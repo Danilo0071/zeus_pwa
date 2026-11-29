@@ -10,6 +10,11 @@ import re
 import html
 import threading
 import requests
+from datetime import datetime, timezone, timedelta
+try:
+    from zoneinfo import ZoneInfo
+except Exception:  # Python < 3.9
+    ZoneInfo = None
 
 # ================= CONFIGURAÇÕES =================
 REPO_PADRAO = os.getenv("GITHUB_REPO", "Danilo0071/zeus_pwa").strip()
@@ -24,9 +29,21 @@ B2_BUCKET = os.getenv("B2_BUCKET", os.getenv("B2_BUCKET_NAME", "")).strip().stri
 BINANCE_KEY = os.getenv("BINANCE_API_KEY", os.getenv("BINANCE_KEY", "")).strip().strip('"')
 BINANCE_SECRET = os.getenv("BINANCE_API_SECRET", os.getenv("BINANCE_SECRET", "")).strip().strip('"')
 BINANCE_USE_DEMO = os.getenv("BINANCE_USE_DEMO", "true").lower() == "true"
-BINANCE_MAX_LEVERAGE = min(float(os.getenv("BINANCE_MAX_LEVERAGE", "2")), 2.0)
+LEVERAGE = 4                                   # alavancagem fixa (configurada na Binance antes de cada entrada)
+BINANCE_MAX_LEVERAGE = float(LEVERAGE)
 BINANCE_BASE_URL = "https://demo-fapi.binance.com" if BINANCE_USE_DEMO else "https://fapi.binance.com"
-BINANCE_SYMBOL = os.getenv("BINANCE_SYMBOL", "BTCUSDT").strip().strip('"')
+BINANCE_SYMBOL = "BTCUSDT"  # símbolo principal; a watchlist abaixo também recebe ordens (a melhor da vez)
+# Ativos acompanhados para leitura de mercado. Com OPERAR_WATCHLIST=true também podem receber ordens (LONG/SHORT).
+WATCHLIST_SYMBOLS = list(dict.fromkeys(
+    x.strip().upper() for x in os.getenv("WATCHLIST_SYMBOLS", "BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT").split(",")
+    if x.strip()
+))
+WATCHLIST_MAX = max(1, min(12, int(os.getenv("WATCHLIST_MAX", "5"))))
+# Execução multi-par: abrir e gerir posições também nos ativos da watchlist (false = só BINANCE_SYMBOL, como antes)
+OPERAR_WATCHLIST = True  # opera BTC + os outros pares da watchlist, 1 posição por vez, no melhor sinal da varredura
+MAX_OPEN_POSITIONS = 2                         # até 2 posições simultâneas, sempre em pares DIFERENTES
+MAX_POSICOES_ABERTAS = MAX_OPEN_POSITIONS
+MARGEM_TOTAL_MAX_PCT = 0.10 * MAX_OPEN_POSITIONS   # 10% de margem por trade x 2 posições = no máx. 20% do saldo
 # Margem por operação: padrão 3% do saldo, sempre travada entre 2% e 4% (alavancagem máx. 2x => notional 4%-8% do saldo)
 MARGEM_MIN_PCT = 0.02
 MARGEM_MAX_PCT = 0.04
@@ -44,14 +61,25 @@ TAXA_TAKER_PCT = float(os.getenv("TAXA_TAKER_PCT", "0.05"))        # taxa por la
 SLIPPAGE_PCT = float(os.getenv("SLIPPAGE_PCT", "0.02"))            # folga de slippage por lado (%)
 TAXA_MAKER_PCT = float(os.getenv("TAXA_MAKER_PCT", "0.02"))        # taxa maker por lado (%) para ordens LIMIT post-only
 FUNDING_MARGEM_PCT = float(os.getenv("FUNDING_MARGEM_PCT", "0.01"))  # margem de segurança de funding (%) embutida no custo
-FATOR_TAXA_MIN = max(2.5, float(os.getenv("FATOR_TAXA_MIN", "3")))  # alvo precisa ser >= N x custo total (mín. 2,5x)
+FATOR_TAXA_MIN = max(2.0, float(os.getenv("FATOR_TAXA_MIN", "2")))  # alvo técnico precisa ser >= 2x o custo total ida+volta
 ENTRADA_LIMIT = os.getenv("ENTRADA_LIMIT", "true").lower() == "true"  # entradas via LIMIT post-only (maker)
 LIMIT_FALLBACK_MARKET = os.getenv("LIMIT_FALLBACK_MARKET", "false").lower() == "true"  # entrada a mercado se a limit não executar
 SAIDA_LIMIT_NAO_URGENTE = os.getenv("SAIDA_LIMIT_NAO_URGENTE", "true").lower() == "true"  # TP/trailing/tempo via limit (stop e reversão sempre a mercado)
 LIMIT_ESPERA_SEG = int(os.getenv("LIMIT_ESPERA_SEG", "20"))        # quanto esperar a limit executar antes de cancelar
-BINANCE_PRICE_DECIMALS = int(os.getenv("BINANCE_PRICE_DECIMALS", "1"))  # tick do BTCUSDT = 0.1
-SCORE_MIN = int(os.getenv("SCORE_MIN", "3"))                       # força mínima do sinal técnico (0..4)
-SCORE_FORTE = int(os.getenv("SCORE_FORTE", "4"))
+BINANCE_PRICE_DECIMALS = int(os.getenv("BINANCE_PRICE_DECIMALS", "1"))  # tick do BTCUSDT = 0.1 (sobrescrito pelos filtros reais da Binance)
+
+# ---- Proteção real na Binance, stop no equilíbrio / trailing e filtros do símbolo ----
+PROTECAO_EXCHANGE = os.getenv("PROTECAO_EXCHANGE", "true").lower() == "true"  # stop (STOP_MARKET) + alvo (LIMIT reduce-only) na própria Binance
+PROTECAO_VERIF_SEG = int(os.getenv("PROTECAO_VERIF_SEG", "300"))   # de quanto em quanto tempo confere se as ordens de proteção seguem ativas
+BE_GATILHO_FRACAO = float(os.getenv("BE_GATILHO_FRACAO", "0.5"))   # com o preço na metade do caminho até o alvo, o stop sobe p/ o equilíbrio
+BE_FOLGA_PCT = float(os.getenv("BE_FOLGA_PCT", "0.02"))            # folga acima do custo estimado de taxas no stop de equilíbrio (%)
+TRAIL_FRACAO_STOP = float(os.getenv("TRAIL_FRACAO_STOP", "0.6"))   # trailing a (stop x fração) abaixo do pico, após o gatilho
+STOP_MOVE_STEP_PCT = float(os.getenv("STOP_MOVE_STEP_PCT", "0.01"))  # só move o stop na exchange se melhorar pelo menos isso (%)
+FILTROS_REFRESH_HORAS = float(os.getenv("FILTROS_REFRESH_HORAS", "6"))  # releitura do exchangeInfo (tick, step, notional mínimo)
+# Limiar bidirecional: score >= +SCORE_MIN abre/valida LONG; score <= -SCORE_MIN abre/valida SHORT.
+# Entre -(SCORE_MIN-1) e +(SCORE_MIN-1) (padrão -1..+1) é zona neutra: WAIT sem LLM. Nunca abaixo de 2.
+SCORE_MIN = 2     # fixo: LONG com score >= +2 e SHORT com score <= -2 (não muda por variável de ambiente)
+SCORE_FORTE = 2   # fixo em 2: nenhum caso exige score maior que +2/-2
 EXIGIR_TENDENCIA_ALINHADA = os.getenv("EXIGIR_TENDENCIA_ALINHADA", "true").lower() == "true"  # 15m e 1h na mesma direção
 VOL_RATIO_MIN = float(os.getenv("VOL_RATIO_MIN", "1.0"))           # volume recente (2 candles 15m) / média de 20 candles
 MIN_ATR_PCT = float(os.getenv("MIN_ATR_PCT", "0.08"))              # mercado "morto" abaixo disso
@@ -61,7 +89,8 @@ ATR_STOP_MULT = float(os.getenv("ATR_STOP_MULT", "2.0"))
 RR_MINIMO = max(1.8, float(os.getenv("RR_MINIMO", "1.8")))          # relação mínima risco:retorno (1 : 1,8)
 ALVO_RR = max(RR_MINIMO, float(os.getenv("ALVO_RR", "2.0")))       # take profit = stop x RR (nunca abaixo do mínimo)
 RISCO_POR_TRADE_PCT = float(os.getenv("RISCO_POR_TRADE_PCT", "0.5"))  # % do saldo arriscado se o stop bater
-COOLDOWN_ORDEM_SEG = int(os.getenv("COOLDOWN_ORDEM_SEG", "1800"))  # intervalo mínimo entre operações (30 min)
+COOLDOWN_APOS_STOP_SEG = int(os.getenv("COOLDOWN_APOS_STOP_SEG", "60"))  # cooldown SÓ após STOP_LOSS (lucro: sem cooldown)
+COOLDOWN_ORDEM_SEG = COOLDOWN_APOS_STOP_SEG
 MIN_HOLD_SEG = int(os.getenv("MIN_HOLD_SEG", "300"))
 MAX_HOLD_HORAS = float(os.getenv("MAX_HOLD_HORAS", "4"))
 MAX_PERDAS_SEGUIDAS = int(os.getenv("MAX_PERDAS_SEGUIDAS", "5"))
@@ -71,10 +100,10 @@ FUNDING_VETO_PCT = float(os.getenv("FUNDING_VETO_PCT", "0.05"))
 MIN_AMOSTRA_LADO = int(os.getenv("MIN_AMOSTRA_LADO", "5"))
 TEMPO_GUARDA = int(os.getenv("TEMPO_GUARDA", "60"))                # vigia da posição aberta (stop/alvo)
 LOG_WAIT_INTERVALO_SEG = int(os.getenv("LOG_WAIT_INTERVALO_SEG", "3600"))
-TG_WAIT_A_CADA = int(os.getenv("TG_WAIT_A_CADA", "6"))             # msg de WAIT no Telegram a cada N ciclos
+TG_WAIT_A_CADA = int(os.getenv("TG_WAIT_A_CADA", "180"))             # msg de WAIT no Telegram a cada N ciclos
 ESTUDO_REFRESH_HORAS = float(os.getenv("ESTUDO_REFRESH_HORAS", "24"))
 CACHE_LISTA_SEG = int(os.getenv("CACHE_LISTA_SEG", "300"))
-REPETIR_APOS_PERDA_SEG = int(os.getenv("REPETIR_APOS_PERDA_SEG", "1200"))
+REPETIR_APOS_PERDA_SEG = int(os.getenv("REPETIR_APOS_PERDA_SEG", "300"))  # mesmo par+lado após prejuízo: espera 5 min
 # Modo aprendizado: se nenhum LLM responder, segue o sinal técnico local em vez de ficar parado
 MODO_APRENDIZADO = os.getenv("MODO_APRENDIZADO", "true").lower() == "true"
 
@@ -109,6 +138,29 @@ TEMPO_ESTUDO = int(os.getenv("TEMPO_ESTUDO", "1800"))
 TEMPO_TRADE = int(os.getenv("TEMPO_TRADE", "300"))
 TEMPO_RELATORIO_HORARIO = int(os.getenv("TEMPO_RELATORIO_HORARIO", "3600"))
 
+# ---- Motor 4x: capital, loop em duas velocidades e trailing em degraus ----
+MAX_CAPITAL_PCT = 0.10          # margem máxima por trade: 10% do capital disponível (x LEVERAGE de notional)
+INTERVALO_VIGILIA_SEG = 3       # com posição aberta (API leve, sem LLM)
+INTERVALO_VARREDURA_SEG = 20    # sem posição (sinais locais/cache)
+STEP_SIZE_USDT = 1.00
+STEP_BUFFER_USDT = 0.10         # degrau N arma quando pnl_liquido >= N*STEP + BUFFER; o stop sobe para N*STEP
+QUICK_TP_CAP_USDT = float(os.getenv("QUICK_TP_CAP_USDT", "0"))  # 0 = SEM teto: o stop continua subindo degrau a degrau (5, 6, 7...)
+MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em USDT)
+MAX_SPREAD_PCT = float(os.getenv("MAX_SPREAD_PCT", "0.03"))   # não entra se o spread bid/ask passar de 0,03%
+MAX_HOLD_SEG = int(os.getenv("MAX_HOLD_SEG", "5400"))         # 90 min sem armar nenhum degrau: libera a vaga (0 desliga)
+PROTECAO_TP_EXCHANGE = False    # sem alvo fixo na Binance: quem realiza lucro são os degraus
+FUNDING_CONSULTA_SEG = 60
+LLM_VETO_CACHE_SEG = 300        # após veto do LLM, não pergunta de novo (mesmo lado) por 5 min
+CACHE_RESULTADOS_SEG = 60
+CACHE_WATCHLIST_SEG = 20   # sinais de todos os pares atualizados a cada varredura
+PERSISTIR_CONTADORES_SEG = 300
+
+# ---- Meta de lote (relatório 2, enviado ao Telegram) ----
+META_LOTE_USDT = 10.00
+LOTE_ARQUIVO = os.getenv("LOTE_ARQUIVO", "lote_zeus.json")
+LOTE_HISTORICO_ARQUIVO = os.getenv("LOTE_HISTORICO_ARQUIVO", "lote_zeus_historico.json")
+LOTE_B2 = "memoria/lote_atual.json"
+
 # Timeout curto (conexao, leitura) para pular rapido se uma IA demorar ou travar
 TIMEOUT_IA = (4, 8)
 
@@ -121,7 +173,21 @@ _chamadas_llm_evitadas = 0
 _ultimos_aprendizados_sessao = []
 _saldo_inicial_sessao = None
 _contadores_restaurados = False
-_contadores_salvos = (None, None)
+_contadores_salvos = (None, None, None)
+_cont_direcoes = {"LONG": 0, "SHORT": 0, "WAIT": 0}  # ciclos avaliados por direção (persistido no B2)
+_ultimo_sinal_info = {}                               # último ciclo: direção, score e motivo (para o relatório)
+_ultimo_watchlist_txt = "Watchlist ainda não analisada."
+_ultimo_ranking_txt = "Sem ranking ainda."
+_tick_size = 0.1            # atualizado pelos filtros reais do símbolo (exchangeInfo)
+_filtros_ts = 0.0
+_ultimo_arme_ts = 0.0
+_ultima_verif_ts = 0.0
+_filtros_cache = {}          # filtros reais (exchangeInfo) por símbolo
+_filtros_ts_sim = {}         # última leitura de filtros por símbolo
+_alavancagem_simbolos = set()  # símbolos com alavancagem já configurada nesta sessão
+_ultimo_arme_ts_sim = {}     # por símbolo
+_ultima_verif_ts_sim = {}    # por símbolo
+_pendente_custos_sim = {}    # taxas/funding ainda sem fechamento, por símbolo
 _licoes_cache = {"padroes_positivos": [], "alertas_negativos": [], "total_avaliados": 0}
 _licoes_carregadas = False
 _ultimo_pnl_realizado_avaliado = None  # mantido por compatibilidade
@@ -356,9 +422,14 @@ def carregar_estado():
         return _estado
 
 
+def _snapshot_contadores():
+    return (_ordens_executadas_sessao, _chamadas_llm_evitadas,
+            (_cont_direcoes["LONG"], _cont_direcoes["SHORT"], _cont_direcoes["WAIT"]))
+
+
 def _restaurar_contadores():
-    """Recupera do B2 os contadores do relatório (ordens enviadas / chamadas LLM evitadas) uma única vez por processo,
-    para que não zerem quando a nuvem reinicia o bot."""
+    """Recupera do B2 os contadores do relatório (ordens, LLM evitadas, avaliações LONG/SHORT/WAIT) uma única vez
+    por processo, para que não zerem quando a nuvem reinicia o bot."""
     global _contadores_restaurados, _ordens_executadas_sessao, _chamadas_llm_evitadas, _contadores_salvos
     if _contadores_restaurados:
         return
@@ -366,12 +437,18 @@ def _restaurar_contadores():
     with _lock_estado:
         if _contadores_restaurados:
             return
+        cd = est.get("cont_direcoes") if isinstance(est.get("cont_direcoes"), dict) else {}
         try:
             _ordens_executadas_sessao += int(est.get("cont_ordens_enviadas") or 0)
             _chamadas_llm_evitadas += int(est.get("cont_llm_evitadas") or 0)
+            for k in _cont_direcoes:
+                _cont_direcoes[k] += int(cd.get(k) or 0)
         except (TypeError, ValueError):
             pass
-        _contadores_salvos = (est.get("cont_ordens_enviadas"), est.get("cont_llm_evitadas"))
+        _contadores_salvos = (
+            est.get("cont_ordens_enviadas"), est.get("cont_llm_evitadas"),
+            (int(cd.get("LONG") or 0), int(cd.get("SHORT") or 0), int(cd.get("WAIT") or 0)) if cd else None,
+        )
         _contadores_restaurados = True
 
 
@@ -383,7 +460,8 @@ def salvar_estado(**mudancas):
         _estado.update(mudancas)
         _estado["cont_ordens_enviadas"] = _ordens_executadas_sessao
         _estado["cont_llm_evitadas"] = _chamadas_llm_evitadas
-        _contadores_salvos = (_ordens_executadas_sessao, _chamadas_llm_evitadas)
+        _estado["cont_direcoes"] = dict(_cont_direcoes)
+        _contadores_salvos = _snapshot_contadores()
         snap = dict(_estado)
     b2_salvar(ARQUIVO_ESTADO_B2, snap)
 
@@ -391,7 +469,7 @@ def salvar_estado(**mudancas):
 def _persistir_contadores():
     """Grava os contadores no B2 só se mudaram desde o último save (no máx. 1 escrita por ciclo)."""
     _restaurar_contadores()
-    if (_ordens_executadas_sessao, _chamadas_llm_evitadas) != _contadores_salvos:
+    if _snapshot_contadores() != _contadores_salvos:
         salvar_estado()
 
 
@@ -412,15 +490,16 @@ def carregar_licoes_trades():
     return _licoes_cache
 
 
-def registrar_licao_trade(resultado_liquido, lado, preco, motivo, custo_taxas=0.0, extras=None):
+def registrar_licao_trade(resultado_liquido, lado, preco, motivo, custo_taxas=0.0, extras=None, simbolo=None):
     """Salva o que funcionou (lucro líquido) ou falhou (prejuízo líquido / taxa alta) no B2."""
+    simbolo = simbolo or BINANCE_SYMBOL
     licoes = carregar_licoes_trades()
     with _lock_licoes:
         licoes["total_avaliados"] = int(licoes.get("total_avaliados", 0)) + 1
 
         registro = {
             "ts": int(time.time()),
-            "simbolo": BINANCE_SYMBOL,
+            "simbolo": simbolo,
             "lado": lado,
             "preco": round(float(preco or 0.0), 2),
             "resultado_liquido_usdt": round(float(resultado_liquido), 4),
@@ -436,7 +515,7 @@ def registrar_licao_trade(resultado_liquido, lado, preco, motivo, custo_taxas=0.
             nota = f"Padrão positivo ({lado} @ {registro['preco']}): líquido {resultado_liquido:+.4f} USDT"
             tipo_arq, arq_prefixo = "padrao_positivo", "acerto"
             resumo_extra = "Repetir critérios alinhados a esse contexto."
-            topico = f"Acerto trade {BINANCE_SYMBOL} ({lado})"
+            topico = f"Acerto trade {simbolo} ({lado})"
         else:
             licoes["alertas_negativos"].append(registro)
             licoes["alertas_negativos"] = licoes["alertas_negativos"][-25:]
@@ -446,9 +525,9 @@ def registrar_licao_trade(resultado_liquido, lado, preco, motivo, custo_taxas=0.
             )
             tipo_arq, arq_prefixo = "alerta_negativo", "erro"
             resumo_extra = "Evitar entrada apressada ou excesso de giro."
-            topico = f"Alerta de erro {BINANCE_SYMBOL} ({lado})"
+            topico = f"Alerta de erro {simbolo} ({lado})"
 
-        _ultimos_aprendizados_sessao.append(nota[:130])
+        _ultimos_aprendizados_sessao.append(nota)
         if len(_ultimos_aprendizados_sessao) > 12:
             del _ultimos_aprendizados_sessao[:-12]
         snap = json.loads(json.dumps(licoes))
@@ -977,7 +1056,7 @@ def estudar_e_salvar(tema):
         b2_salvar(f"estudo_trade/{slug}_{ts}.json", dados)
         b2_salvar(f"memoria/{slug}_{ts}.json", dados)
 
-        resumo_curto = resp.replace("\n", " ").strip()[:130]
+        resumo_curto = _recortar_em_frases(resp, 300)
         _ultimos_aprendizados_sessao.append(f"{tema}: {resumo_curto}")
         if len(_ultimos_aprendizados_sessao) > 12:
             del _ultimos_aprendizados_sessao[:-12]
@@ -1047,6 +1126,7 @@ def consultar_saldo():
     return {
         "saldo": saldo_atual,
         "pnl": float(conta.get("totalUnrealizedProfit", 0)),
+        "disponivel": float(conta.get("availableBalance", saldo_atual) or saldo_atual),
     }
 
 
@@ -1105,17 +1185,20 @@ def consultar_resultados_binance():
     }
 
 
-def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo_motivo):
+def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo_motivo, simbolo=None):
     """Detecta trades FECHADOS (REALIZED_PNL novo), soma as taxas/funding do trade e salva a lição no B2.
     Cada lançamento da Binance é contado uma única vez (por tranId), sem depender da janela móvel de 24h."""
     global _pendente_custos
+    simbolo = simbolo or BINANCE_SYMBOL
     if not res_binance:
         return
     corte_ms = int(_inicio_bot_ts * 1000)
     novos = []
     for it in res_binance.get("itens") or []:
         sym = str(it.get("symbol") or "")
-        if sym and sym != BINANCE_SYMBOL:
+        if sym and sym != simbolo:
+            continue
+        if not sym and simbolo != BINANCE_SYMBOL:  # lançamentos sem símbolo ficam com o principal
             continue
         try:
             ts_ms = int(it.get("time", 0) or 0)
@@ -1139,33 +1222,39 @@ def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo
         elif tipo in ("COMMISSION", "FUNDING_FEE"):
             custos += valor
 
+    pendente = _pendente_custos_sim.get(simbolo, 0.0)
     if realizado == 0.0:
-        # só taxa de abertura/funding: acumula e espera o fechamento do trade
-        _pendente_custos += custos
-        return
+        # só taxa de abertura/funding: acumula (por símbolo) e espera o fechamento do trade
+        _pendente_custos_sim[simbolo] = pendente + custos
+        return False
 
-    liquido = realizado + custos + _pendente_custos
-    taxas = custos + _pendente_custos
-    _pendente_custos = 0.0
+    liquido = realizado + custos + pendente
+    taxas = custos + pendente
+    _pendente_custos_sim[simbolo] = 0.0
 
+    fila = _fechados_pendentes.get(simbolo) or []
+    ctx_fechado = fila.pop(0) if fila else None  # contexto do trade que acabou de fechar (preços, motivo, horários)
     estado = carregar_estado()
-    lado = estado.get("entrada_lado") or ultimo_lado or "MERCADO"
-    entrada_ts = int(estado.get("entrada_ts", 0) or 0)
+    lado = estado.get(_k("entrada_lado", simbolo)) or ultimo_lado or "MERCADO"
+    entrada_ts = int(estado.get(_k("entrada_ts", simbolo), 0) or 0)
     extras = {
-        "score": estado.get("entrada_score"),
-        "sl_pct": estado.get("sl_pct"),
-        "tp_pct": estado.get("tp_pct"),
+        "score": estado.get(_k("entrada_score", simbolo)),
+        "sl_pct": estado.get(_k("sl_pct", simbolo)),
+        "tp_pct": estado.get(_k("tp_pct", simbolo)),
         "duracao_min": round((time.time() - entrada_ts) / 60.0, 1) if entrada_ts else None,
-        "saida": estado.get("ultimo_motivo_saida"),
+        "saida": estado.get(_k("ultimo_motivo_saida", simbolo)),
     }
     registrar_licao_trade(
         resultado_liquido=liquido,
         lado=lado,
-        preco=estado.get("entrada_preco") or preco,
-        motivo=estado.get("entrada_motivo") or ultimo_motivo or "Fechamento avaliado na Demo",
+        preco=estado.get(_k("entrada_preco", simbolo)) or preco,
+        motivo=estado.get(_k("entrada_motivo", simbolo)) or ultimo_motivo or "Fechamento avaliado na Demo",
         custo_taxas=taxas,
         extras=extras,
+        simbolo=simbolo,
     )
+
+    _seguro(_registrar_trade_lote_fechado, simbolo, ctx_fechado, realizado, taxas, liquido, estado)
 
     # Disjuntor: perdas líquidas seguidas pausam novas entradas
     seguidas = int(estado.get("perdas_seguidas", 0) or 0)
@@ -1181,6 +1270,7 @@ def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo
         log(f"[Risco] {msg}")
         enviar_telegram(msg)
     salvar_estado(**mudancas)
+    return True
 
 
 # ================= SINAL TÉCNICO LOCAL (SEM LLM) =================
@@ -1239,11 +1329,11 @@ def buscar_klines(intervalo, limite=100, simbolo=None):
     return None
 
 
-def _funding_atual_pct():
+def _funding_atual_pct(simbolo=None):
     try:
         r = requests.get(
             f"{BINANCE_BASE_URL}/fapi/v1/premiumIndex",
-            params={"symbol": BINANCE_SYMBOL},
+            params={"symbol": simbolo or BINANCE_SYMBOL},
             timeout=(4, 7),
         )
         if r.status_code == 200:
@@ -1253,11 +1343,12 @@ def _funding_atual_pct():
     return None
 
 
-def calcular_sinal_tecnico():
+def calcular_sinal_tecnico(simbolo=None):
     """Score de -4 a +4 (positivo = compra). Usa só dados públicos da Binance: zero custo de LLM.
     Componentes: EMA9/21 em 15m, EMA9/21 em 1h, RSI 15m (zona de tendência) e momentum de 2h."""
-    k15 = buscar_klines("15m", 100)
-    k1h = buscar_klines("1h", 100)
+    simbolo = simbolo or BINANCE_SYMBOL
+    k15 = buscar_klines("15m", 100, simbolo)
+    k1h = buscar_klines("1h", 100, simbolo)
     if not k15 or not k1h or len(k15) < 30 or len(k1h) < 30:
         return None
     c15 = [c[3] for c in k15]
@@ -1290,11 +1381,104 @@ def calcular_sinal_tecnico():
         "atr_pct": round(atr, 3),
         "mom_2h_pct": round(mom_2h, 3),
         "tendencia_1h": "alta" if s2 > 0 else "baixa",
-        "funding_pct": _funding_atual_pct(),
+        "funding_pct": _funding_atual_pct(simbolo),
+        "componentes": {"ema15m": s1, "ema1h": s2, "rsi": s3, "mom2h": s4},
         "tend_15m": s1,
         "tend_1h": s2,
         "vol_ratio": round(vol_ratio, 2) if vol_ratio is not None else None,
     }
+
+
+def analisar_watchlist():
+    """Lê o sinal dos outros contratos USDT-M da watchlist (ordens neles só com OPERAR_WATCHLIST); ordena os mais fortes."""
+    resultados = []
+    simbolos = _watchlist_outros()
+    for simbolo in simbolos:
+        sinal = calcular_sinal_tecnico(simbolo)
+        if not sinal:
+            continue
+        av = _avaliar_direcoes(sinal)
+        resultados.append({"simbolo": simbolo, "sinal": sinal, "direcao": av["direcao"]})
+    resultados.sort(key=lambda x: abs(x["sinal"].get("score", 0)), reverse=True)
+    return resultados
+
+
+def resumo_watchlist(resultados):
+    if not resultados:
+        return "Watchlist: sem dados suficientes nos outros ativos."
+    partes = []
+    for item in resultados:
+        sig = item["sinal"]
+        partes.append(
+            f"{item['simbolo']} {item['direcao']} ({sig['score']:+d}/4, RSI {sig['rsi']}, ATR {sig['atr_pct']}%)"
+        )
+    rotulo = (
+        "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem)"
+        if _multi_ativo_ativo() else
+        "Watchlist (somente análise; ordens continuam restritas ao símbolo principal)"
+    )
+    return rotulo + ": " + " | ".join(partes)
+
+
+_NOMES_COMPONENTES = (("ema15m", "EMA 15m"), ("ema1h", "EMA 1h"), ("rsi", "RSI"), ("mom2h", "Mom 2h"))
+
+
+def _nome_direcao(lado):
+    """BUY -> LONG, SELL -> SHORT (a ordem enviada à Binance continua BUY/SELL)."""
+    return {"BUY": "LONG", "SELL": "SHORT"}.get(lado, "WAIT")
+
+
+def _avaliar_direcoes(sinal):
+    """Avalia o mercado nas duas direções com o mesmo critério (simétrico):
+    score >= +SCORE_MIN -> LONG | score <= -SCORE_MIN -> SHORT | caso contrário WAIT (zona neutra, sem LLM)."""
+    if not sinal:
+        return None
+    score = int(sinal["score"])
+    if score >= SCORE_MIN:
+        direcao, lado = "LONG", "BUY"
+    elif score <= -SCORE_MIN:
+        direcao, lado = "SHORT", "SELL"
+    else:
+        direcao, lado = "WAIT", None
+    comp = sinal.get("componentes") or {}
+    detalhe = " | ".join(f"{nome} {comp[k]:+d}" for k, nome in _NOMES_COMPONENTES if k in comp)
+    return {"direcao": direcao, "lado": lado, "score": score, "detalhe": detalhe}
+
+
+def _anotar_decisao(decisao, av):
+    """Grava na decisão a direção avaliada (pelo score) e a acionada (pela ação), para logs e relatórios."""
+    acao = str(decisao.get("acao", "WAIT")).upper()
+    decisao["direcao_avaliada"] = av["direcao"] if av else "WAIT"
+    decisao["score"] = av["score"] if av else None
+    decisao["direcao"] = {"BUY": "LONG", "SELL": "SHORT", "FECHAR": "FECHAR"}.get(acao, "WAIT")
+    sim = decisao.get("simbolo")
+    motivo = str(decisao.get("motivo", ""))
+    if sim and sim != BINANCE_SYMBOL and not motivo.startswith(f"[{sim}]"):
+        decisao["motivo"] = f"[{sim}] {motivo}"  # deixa claro em qual par a decisão vale
+    return decisao
+
+
+def _resumo_direcao(decisao):
+    sc = decisao.get("score")
+    sc_txt = f"{sc:+d}" if isinstance(sc, int) else "n/d"
+    sim = decisao.get("simbolo")
+    sufixo = f" em {sim}" if sim and sim != BINANCE_SYMBOL else ""
+    return f"avaliado {decisao.get('direcao_avaliada', 'WAIT')} (score {sc_txt}) -> acionado {decisao.get('direcao', 'WAIT')}{sufixo}"
+
+
+def _concluir_ciclo(decisao, av):
+    """Fecha o ciclo: anota direção/score, conta a avaliação, guarda o último sinal e registra no log."""
+    _anotar_decisao(decisao, av)
+    if av:
+        _cont_direcoes[av["direcao"]] += 1
+    _ultimo_sinal_info.update({
+        "resumo": _resumo_direcao(decisao),
+        "detalhe": av["detalhe"] if av else "",
+        "motivo": str(decisao.get("motivo", ""))[:140],
+        "ts": int(time.time()),
+    })
+    log(f"[Trade] Direção: {_resumo_direcao(decisao)} | {av['detalhe'] if av else 'sem sinal técnico'} | {str(decisao.get('motivo', ''))[:160]}")
+    return decisao
 
 
 def _vetos_sinal(lado, sinal):
@@ -1346,79 +1530,192 @@ def _planejar_stop_alvo(atr_pct, lado=None, funding_pct=None):
 
 
 # ================= POSIÇÃO / ORDENS =================
-def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None):
-    """Quantidade com alavancagem controlada (<=2x). Margem 2%-4% do saldo (padrão 3%), limitada pelo risco no stop,
-    pelo teto rígido de margem (MARGEM_HARD_MAX_PCT) e por uma checagem de distância de liquidação.
-    Retorna 0.0 se não der para respeitar o notional mínimo dentro desses limites."""
-    if preco <= 0 or saldo_usdt <= 0:
+# ---- Multi-ativo: chaves de estado por símbolo, listas de símbolos e filtros por símbolo ----
+def _k(chave, simbolo=None):
+    """Chave do estado por símbolo. O símbolo principal mantém as chaves originais (compatível com o B2 atual);
+    os demais usam o sufixo @SIMBOLO, evitando misturar dados entre pares."""
+    simbolo = simbolo or BINANCE_SYMBOL
+    return chave if simbolo == BINANCE_SYMBOL else f"{chave}@{simbolo}"
+
+
+def _salvar_pos(simbolo, **campos):
+    """salvar_estado() para campos de posição/cooldown de UM símbolo."""
+    salvar_estado(**{_k(c, simbolo): v for c, v in campos.items()})
+
+
+def _watchlist_outros():
+    return [s for s in WATCHLIST_SYMBOLS if s != BINANCE_SYMBOL][:WATCHLIST_MAX]
+
+
+def _multi_ativo_ativo():
+    """Execução multi-par: só com OPERAR_WATCHLIST=true, fora do modo de teste e com outros ativos na watchlist."""
+    return OPERAR_WATCHLIST and not TESTE_AUTO_DEMO and bool(_watchlist_outros())
+
+
+def _simbolos_operaveis():
+    return [BINANCE_SYMBOL] + (_watchlist_outros() if _multi_ativo_ativo() else [])
+
+
+def _simbolos_gerenciados():
+    """Operáveis + qualquer símbolo que ainda tenha proteção registrada no estado (nunca abandona posição aberta)."""
+    lista = list(_simbolos_operaveis())
+    estado = carregar_estado()
+    for chave, valor in list(estado.items()):
+        if "@" in chave and valor and chave.split("@", 1)[0] in ("stop_ex", "tp_ex"):
+            s = chave.split("@", 1)[1]
+            if s and s not in lista:
+                lista.append(s)
+    return lista
+
+
+def _filtros_simbolo(simbolo=None):
+    """Filtros reais do símbolo (casas de qty/preço, tick, notional mínimo). Para o principal, cai nos valores
+    padrão/ambiente enquanto o exchangeInfo não foi lido; para os demais, None (nunca usa dados de outro par)."""
+    simbolo = simbolo or BINANCE_SYMBOL
+    f = _filtros_cache.get(simbolo)
+    if f:
+        return f
+    if simbolo == BINANCE_SYMBOL:
+        return {"qty_dec": BINANCE_QTY_DECIMALS, "preco_dec": BINANCE_PRICE_DECIMALS,
+                "notional": BINANCE_MIN_NOTIONAL, "tick": _tick_size, "step": None}
+    return None
+
+
+def _preco_atual(simbolo=None):
+    t = binance_request("GET", "/fapi/v1/ticker/price", {"symbol": simbolo or BINANCE_SYMBOL}, assinado=False)
+    try:
+        return float(t["price"])
+    except Exception:
         return 0.0
-    alav = max(1.0, min(BINANCE_MAX_LEVERAGE, 2.0))
-    margem_pct = min(MARGEM_MAX_PCT, max(MARGEM_MIN_PCT, BINANCE_MARGEM_PCT))
-    notional = saldo_usdt * margem_pct * alav
+
+
+def _spread_pct(simbolo):
+    """Spread bid/ask em % (None se indisponível). Spread largo é custo escondido na entrada e na saída."""
+    r = binance_request("GET", "/fapi/v1/ticker/bookTicker", {"symbol": simbolo}, assinado=False)
+    try:
+        bid, ask = float(r["bidPrice"]), float(r["askPrice"])
+        return (ask - bid) / ((ask + bid) / 2.0) * 100.0 if bid > 0 and ask > 0 else None
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
+def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None):
+    """Tamanho da posição: margem <= MAX_CAPITAL_PCT (10%) do capital disponível, com alavancagem LEVERAGE (4x)
+    aplicada sobre essa margem (notional máx. = capital x 10% x 4). Usa os filtros do próprio símbolo e confere a
+    distância de liquidação. Retorna 0.0 se o notional mínimo da Binance não couber dentro do teto."""
+    f = _filtros_simbolo(simbolo)
+    if f is None or preco <= 0 or saldo_usdt <= 0:
+        return 0.0
+    min_notional, qty_dec = f["notional"], f["qty_dec"]
+    alav = float(LEVERAGE)
     if stop_pct and stop_pct > 0:
-        notional = min(notional, (saldo_usdt * RISCO_POR_TRADE_PCT / 100.0) / (stop_pct / 100.0))
         dist_liq_pct = 100.0 / alav - 1.0  # estimativa conservadora da distância até a liquidação (isolada)
         if stop_pct * LIQ_BUFFER_FATOR >= dist_liq_pct:
             return 0.0
-    teto = min(saldo_usdt * alav * 0.9, saldo_usdt * MARGEM_HARD_MAX_PCT * alav)
-    notional = min(notional, teto)
-    notional = max(notional, BINANCE_MIN_NOTIONAL)
-    if notional > teto:
+    teto_notional = saldo_usdt * MAX_CAPITAL_PCT * alav
+    if teto_notional < min_notional:
         return 0.0
-    fator = 10 ** BINANCE_QTY_DECIMALS
-    qtd = math.floor(notional / preco * fator) / fator
-    if qtd * preco < BINANCE_MIN_NOTIONAL:  # o arredondamento p/ baixo não pode ficar abaixo do notional mínimo da Binance
-        qtd = math.ceil(BINANCE_MIN_NOTIONAL / preco * fator) / fator
-        if qtd * preco > teto:
+    fator = 10 ** qty_dec
+    qtd = math.floor(teto_notional / preco * fator) / fator
+    if qtd * preco < min_notional:  # arredonda para cima só se ainda couber no teto
+        qtd = math.ceil(min_notional / preco * fator) / fator
+        if qtd * preco > teto_notional:
             return 0.0
     return qtd if qtd > 0 else 0.0
 
 
-def _posicao_atual_simbolo():
-    posicoes = binance_request("GET", "/fapi/v2/positionRisk", {"symbol": BINANCE_SYMBOL})
+def _montar_posicao(p):
+    qtd = float(p.get("positionAmt", 0.0) or 0.0)
+    if qtd == 0:
+        return None
+    mark = float(p.get("markPrice", 0.0) or 0.0)
+    try:
+        alav = float(p.get("leverage") or 0.0)
+    except (TypeError, ValueError):
+        alav = 0.0
+    if alav <= 0:
+        alav = float(LEVERAGE)
+    return {
+        "simbolo": p.get("symbol"),
+        "qtd": qtd,
+        "entrada": float(p.get("entryPrice", 0.0) or 0.0),
+        "mark": mark,
+        "pnl_nr": float(p.get("unRealizedProfit", 0.0) or 0.0),
+        "margem": abs(qtd) * mark / alav,  # margem usada (USDT) = notional / alavancagem
+    }
+
+
+def _posicao_atual_simbolo(simbolo=None):
+    simbolo = simbolo or BINANCE_SYMBOL
+    posicoes = binance_request("GET", "/fapi/v2/positionRisk", {"symbol": simbolo})
     if isinstance(posicoes, list):
         for p in posicoes:
-            if p.get("symbol") == BINANCE_SYMBOL:
+            if p.get("symbol") == simbolo:
                 return float(p.get("positionAmt", 0.0) or 0.0)
     return 0.0
 
 
-def _posicao_detalhe():
-    posicoes = binance_request("GET", "/fapi/v2/positionRisk", {"symbol": BINANCE_SYMBOL})
+def _posicao_detalhe(simbolo=None):
+    simbolo = simbolo or BINANCE_SYMBOL
+    posicoes = binance_request("GET", "/fapi/v2/positionRisk", {"symbol": simbolo})
     if isinstance(posicoes, list):
         for p in posicoes:
-            if p.get("symbol") == BINANCE_SYMBOL:
-                qtd = float(p.get("positionAmt", 0.0) or 0.0)
-                if qtd != 0:
-                    return {
-                        "qtd": qtd,
-                        "entrada": float(p.get("entryPrice", 0.0) or 0.0),
-                        "mark": float(p.get("markPrice", 0.0) or 0.0),
-                    }
+            if p.get("symbol") == simbolo:
+                return _montar_posicao(p)
     return None
 
 
-def garantir_alavancagem():
-    """Define a alavancagem (<=2x) uma vez por sessão, em vez de a cada ordem."""
+def _posicoes_abertas():
+    """Todas as posições abertas dos símbolos gerenciados, numa única chamada. None se a Binance não respondeu
+    (falha de API nunca é lida como 'sem posições')."""
+    posicoes = binance_request("GET", "/fapi/v2/positionRisk")
+    if not isinstance(posicoes, list):
+        return None
+    permitidos = set(_simbolos_gerenciados())
+    abertas = []
+    for p in posicoes:
+        if p.get("symbol") in permitidos:
+            pos = _montar_posicao(p)
+            if pos:
+                abertas.append(pos)
+    return abertas
+
+
+def garantir_alavancagem(simbolo=None, forcar=False):
+    """Configura a alavancagem fixa (LEVERAGE) via API. Com forcar=True reenvia sempre (usado antes de cada entrada).
+    Retorna True só se a Binance confirmou a alavancagem esperada."""
     global _alavancagem_ok
-    if _alavancagem_ok:
-        return
-    alav_int = int(max(1, min(BINANCE_MAX_LEVERAGE, 2)))
-    r = binance_request("POST", "/fapi/v1/leverage", {"symbol": BINANCE_SYMBOL, "leverage": alav_int})
-    if isinstance(r, dict) and r.get("leverage"):
-        _alavancagem_ok = True
+    simbolo = simbolo or BINANCE_SYMBOL
+    if simbolo in _alavancagem_simbolos and not forcar:
+        return True
+    r = binance_request("POST", "/fapi/v1/leverage", {"symbol": simbolo, "leverage": LEVERAGE})
+    try:
+        ok = isinstance(r, dict) and int(float(r.get("leverage"))) == LEVERAGE
+    except (TypeError, ValueError):
+        ok = False
+    if ok:
+        _alavancagem_simbolos.add(simbolo)
+        if simbolo == BINANCE_SYMBOL:
+            _alavancagem_ok = True
+    else:
+        log(f"[Binance] Não consegui confirmar alavancagem {LEVERAGE}x em {simbolo}: {str(r)[:120]}")
+    return ok
 
 
-def enviar_ordem(lado, qtd, reduce_only=False):
+def enviar_ordem(lado, qtd, reduce_only=False, simbolo=None):
     """Envia ordem a mercado. Só conta como executada se a Binance devolver orderId."""
     global _ordens_executadas_sessao
+    simbolo = simbolo or BINANCE_SYMBOL
+    f = _filtros_simbolo(simbolo)
+    if f is None:
+        return {"erro": f"filtros de {simbolo} indisponíveis"}, False
     with _lock_ordens:
-        garantir_alavancagem()
+        garantir_alavancagem(simbolo)
         params = {
-            "symbol": BINANCE_SYMBOL,
+            "symbol": simbolo,
             "side": lado,
             "type": "MARKET",
-            "quantity": f"{qtd:.{BINANCE_QTY_DECIMALS}f}",
+            "quantity": f"{qtd:.{f['qty_dec']}f}",
         }
         if reduce_only:
             params["reduceOnly"] = "true"
@@ -1429,20 +1726,24 @@ def enviar_ordem(lado, qtd, reduce_only=False):
         return ordem, ok
 
 
-def _estado_ordem(order_id):
-    st = binance_request("GET", "/fapi/v1/order", {"symbol": BINANCE_SYMBOL, "orderId": order_id})
+def _estado_ordem(order_id, simbolo=None):
+    st = binance_request("GET", "/fapi/v1/order", {"symbol": simbolo or BINANCE_SYMBOL, "orderId": order_id})
     return st if isinstance(st, dict) and st.get("status") else None
 
 
-def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espera_seg=None):
+def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espera_seg=None, simbolo=None):
     """Ordem LIMIT post-only (GTX) no melhor bid/ask para pagar taxa maker. Espera até espera_seg; o que não executar
     é cancelado e, só se fallback_market=True, completado a mercado. Retorna (ordem, ok, qtd_executada)."""
     global _ordens_executadas_sessao
+    simbolo = simbolo or BINANCE_SYMBOL
+    f = _filtros_simbolo(simbolo)
+    if f is None:
+        return {"erro": f"filtros de {simbolo} indisponíveis"}, False, 0.0
     espera = LIMIT_ESPERA_SEG if espera_seg is None else espera_seg
-    fator = 10 ** BINANCE_QTY_DECIMALS
+    fator = 10 ** f["qty_dec"]
     with _lock_ordens:
-        garantir_alavancagem()
-        book = binance_request("GET", "/fapi/v1/ticker/bookTicker", {"symbol": BINANCE_SYMBOL}, assinado=False)
+        garantir_alavancagem(simbolo)
+        book = binance_request("GET", "/fapi/v1/ticker/bookTicker", {"symbol": simbolo}, assinado=False)
         try:
             preco_lim = float(book["bidPrice"] if lado == "BUY" else book["askPrice"])
         except Exception:
@@ -1451,8 +1752,8 @@ def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espe
         ordem, executado = None, 0.0
         if preco_lim > 0:
             params = {
-                "symbol": BINANCE_SYMBOL, "side": lado, "type": "LIMIT", "timeInForce": "GTX",
-                "quantity": f"{qtd:.{BINANCE_QTY_DECIMALS}f}", "price": f"{preco_lim:.{BINANCE_PRICE_DECIMALS}f}",
+                "symbol": simbolo, "side": lado, "type": "LIMIT", "timeInForce": "GTX",
+                "quantity": f"{qtd:.{f['qty_dec']}f}", "price": f"{preco_lim:.{f['preco_dec']}f}",
             }
             if reduce_only:
                 params["reduceOnly"] = "true"
@@ -1463,13 +1764,13 @@ def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espe
                 fim = time.time() + max(0, espera)
                 st = ordem
                 while True:
-                    st = _estado_ordem(oid) or st
+                    st = _estado_ordem(oid, simbolo) or st
                     if str(st.get("status", "")) in finais or time.time() >= fim:
                         break
                     time.sleep(2)
                 if str(st.get("status", "")) not in finais:
-                    binance_request("DELETE", "/fapi/v1/order", {"symbol": BINANCE_SYMBOL, "orderId": oid})
-                    st = _estado_ordem(oid) or st
+                    binance_request("DELETE", "/fapi/v1/order", {"symbol": simbolo, "orderId": oid})
+                    st = _estado_ordem(oid, simbolo) or st
                 try:
                     executado = float(st.get("executedQty", 0) or 0)
                 except (TypeError, ValueError):
@@ -1481,7 +1782,7 @@ def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espe
         restante = math.floor(max(0.0, qtd - executado) * fator + 1e-9) / fator
         ok_m = False
         if restante > 0 and fallback_market:
-            ordem_m, ok_m = enviar_ordem(lado, restante, reduce_only=reduce_only)
+            ordem_m, ok_m = enviar_ordem(lado, restante, reduce_only=reduce_only, simbolo=simbolo)
             if ok_m:
                 executado += restante
                 ordem = ordem_m
@@ -1490,87 +1791,619 @@ def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espe
         return ordem, ok, executado
 
 
-def fechar_posicao(pos, motivo):
-    lado_fecha = "SELL" if pos["qtd"] > 0 else "BUY"
-    urgente = motivo.startswith("Stop loss") or motivo.startswith("Reversão")
-    if SAIDA_LIMIT_NAO_URGENTE and not urgente:
-        # Take profit / trailing / tempo máximo: tenta maker primeiro; o resto vai a mercado para garantir o fechamento
-        ordem, ok, _q = enviar_ordem_limit(lado_fecha, abs(pos["qtd"]), reduce_only=True, fallback_market=True, espera_seg=15)
-    else:
-        ordem, ok = enviar_ordem(lado_fecha, abs(pos["qtd"]), reduce_only=True)
-    if ok:
-        salvar_estado(ultima_ordem_ts=time.time(), ultimo_motivo_saida=motivo, pico_pct=0.0)
-        log(f"[Trade] Posição fechada ({motivo}).")
-        b2_salvar(f"trades/log_{int(time.time())}.json", {
-            "preco": pos["mark"], "decisao": {"acao": "FECHAR", "motivo": motivo},
-            "ordem": ordem, "ts": int(time.time()),
-        })
-    else:
-        log(f"[Trade] Falha ao fechar posição ({motivo}): {ordem}")
-    return ok
-
-
-def gerir_posicao(sinal=None):
-    """Gestão de posição 100% local (sem LLM): stop adaptativo, alvo, trailing, tempo máximo e reversão forte.
-    Retorna decisão (dict) se fechou, None caso contrário."""
-    with _lock_ordens:
-        pos = _posicao_detalhe()
-        estado = carregar_estado()
-        if not pos or pos["entrada"] <= 0:
-            if estado.get("pico_pct"):
-                salvar_estado(pico_pct=0.0)
-            return None
-
-        direcao = 1 if pos["qtd"] > 0 else -1
-        pct = (pos["mark"] - pos["entrada"]) / pos["entrada"] * 100.0 * direcao
-        sl = float(estado.get("sl_pct") or STOP_MIN_PCT * 2)
-        tp = float(estado.get("tp_pct") or sl * ALVO_RR)
-        entrada_ts = float(estado.get("entrada_ts") or 0)
-        if not entrada_ts:
-            entrada_ts = time.time()
-            salvar_estado(entrada_ts=entrada_ts)
-        idade = time.time() - entrada_ts
-        pico = max(float(estado.get("pico_pct") or 0.0), pct)
-        if pico > float(estado.get("pico_pct") or 0.0) + 0.05:
-            _estado["pico_pct"] = pico  # atualiza em memória; persiste no próximo salvar_estado
-
-        motivo = None
-        if pct <= -sl:
-            motivo = f"Stop loss ({pct:+.2f}% <= -{sl:.2f}%)"
-        elif pct >= tp:
-            motivo = f"Take profit ({pct:+.2f}% >= {tp:.2f}%)"
-        elif pico >= tp * 0.5 and pct <= pico * 0.4:
-            motivo = f"Trailing: devolveu ganho (pico {pico:+.2f}% -> {pct:+.2f}%)"
-        elif idade > MAX_HOLD_HORAS * 3600:
-            motivo = f"Tempo máximo na posição ({idade/3600:.1f}h)"
-        elif (
-            sinal and idade >= MIN_HOLD_SEG
-            and sinal["score"] * direcao <= -SCORE_FORTE
-        ):
-            motivo = f"Reversão forte do sinal técnico (score {sinal['score']:+d})"
-
-        if not motivo:
-            return None
-        if fechar_posicao(pos, motivo):
-            enviar_telegram(f"🔒 Zeus fechou posição {BINANCE_SYMBOL} ({pos['qtd']}): {motivo}")
-            return {"acao": "FECHAR", "motivo": motivo, "tamanho": abs(pos["qtd"])}
+def _seguro(fn, *args, **kwargs):
+    """Executa uma rotina auxiliar sem nunca derrubar o ciclo de trade."""
+    try:
+        return fn(*args, **kwargs)
+    except Exception as e:
+        log(f"[Proteção] Erro em {getattr(fn, '__name__', 'rotina')}: {e}")
         return None
 
 
-def rotina_guarda_posicao():
-    """Vigia leve (1 chamada/min) para o stop/alvo não esperar o ciclo de 15 min."""
-    while True:
-        time.sleep(TEMPO_GUARDA)
+# ---------- Filtros reais do símbolo (tick, step, notional mínimo) ----------
+def _decimais_de_passo(x):
+    s = f"{float(x):.10f}".rstrip("0")
+    return len(s.split(".")[1]) if "." in s else 0
+
+
+def carregar_filtros_exchange(forcar=False, simbolo=None):
+    """Lê o exchangeInfo do símbolo e guarda casas decimais de quantidade/preço, tick e notional mínimo.
+    Cada par tem seus próprios filtros. Para o símbolo principal, também atualiza as variáveis globais legadas.
+    Se a leitura falhar, mantém o que havia e tenta de novo em ~10 min."""
+    global BINANCE_QTY_DECIMALS, BINANCE_PRICE_DECIMALS, BINANCE_MIN_NOTIONAL, _tick_size, _filtros_ts
+    simbolo = simbolo or BINANCE_SYMBOL
+    agora = time.time()
+    if not forcar and agora - _filtros_ts_sim.get(simbolo, 0.0) < FILTROS_REFRESH_HORAS * 3600:
+        return False
+    _filtros_ts_sim[simbolo] = agora - FILTROS_REFRESH_HORAS * 3600 + 600  # se falhar, nova tentativa em ~10 min
+    if simbolo == BINANCE_SYMBOL:
+        _filtros_ts = _filtros_ts_sim[simbolo]
+    info = binance_request("GET", "/fapi/v1/exchangeInfo", {"symbol": simbolo}, assinado=False)
+    if not isinstance(info, dict):
+        return False
+    for s in info.get("symbols", []):
+        if s.get("symbol") != simbolo:
+            continue
+        tick = step = notional = None
+        for flt in s.get("filters", []):
+            t = flt.get("filterType")
+            try:
+                if t == "PRICE_FILTER":
+                    tick = float(flt.get("tickSize"))
+                elif t == "LOT_SIZE":
+                    step = float(flt.get("stepSize"))
+                elif t == "MIN_NOTIONAL":
+                    notional = float(flt.get("notional") or flt.get("minNotional"))
+            except (TypeError, ValueError):
+                pass
+        if not (tick and tick > 0 and step and step > 0):
+            return False
+        novo_qty, novo_preco = _decimais_de_passo(step), _decimais_de_passo(tick)
+        if not (0 <= novo_qty <= 8 and 0 <= novo_preco <= 8):
+            return False
+        anterior = _filtros_cache.get(simbolo)
+        if not (notional and notional > 0):
+            notional = anterior["notional"] if anterior else BINANCE_MIN_NOTIONAL
+        novo = {"qty_dec": novo_qty, "preco_dec": novo_preco, "notional": notional, "tick": tick, "step": step}
+        _filtros_cache[simbolo] = novo
+        if simbolo == BINANCE_SYMBOL:
+            BINANCE_QTY_DECIMALS, BINANCE_PRICE_DECIMALS, _tick_size = novo_qty, novo_preco, tick
+            BINANCE_MIN_NOTIONAL = notional
+        _filtros_ts_sim[simbolo] = agora
+        if simbolo == BINANCE_SYMBOL:
+            _filtros_ts = agora
+        if novo != anterior:
+            log(f"[Filtros] {simbolo}: qty {novo_qty} casas, preço {novo_preco} casas (tick {tick}), notional mín. {notional}")
+        return True
+    return False
+
+
+# ---------- Proteção real na Binance (stop + alvo), por símbolo ----------
+def _fmt_preco(p, simbolo=None):
+    f = _filtros_simbolo(simbolo)
+    if f is None:
+        return None
+    tick = f["tick"] if f.get("tick") and f["tick"] > 0 else 0.1
+    return f"{round(p / tick) * tick:.{f['preco_dec']}f}"
+
+
+def _preco_nivel(entrada, direcao, nivel_pct):
+    """Preço correspondente a um nível de resultado em % (positivo = lucro, negativo = prejuízo) para a direção."""
+    return entrada * (1.0 + direcao * nivel_pct / 100.0)
+
+
+def _posicao_zerada_confirmada(simbolo=None):
+    """True só se a Binance respondeu e a posição realmente está zerada (falha de API não conta como zero)."""
+    simbolo = simbolo or BINANCE_SYMBOL
+    posicoes = binance_request("GET", "/fapi/v2/positionRisk", {"symbol": simbolo})
+    if not isinstance(posicoes, list):
+        return False
+    for p in posicoes:
+        if p.get("symbol") == simbolo and abs(float(p.get("positionAmt", 0.0) or 0.0)) > 0:
+            return False
+    return True
+
+
+def _colocar_stop_exchange(direcao, preco_stop, simbolo=None):
+    """STOP_MARKET que fecha a posição inteira (closePosition) pelo preço de referência (mark).
+    Conditional orders de futuros usam a Algo Order API; se ela não existir no ambiente, tenta o endpoint antigo."""
+    simbolo = simbolo or BINANCE_SYMBOL
+    lado_ord = "SELL" if direcao > 0 else "BUY"
+    px = _fmt_preco(preco_stop, simbolo)
+    if px is None:
+        return None
+    r = binance_request("POST", "/fapi/v1/algoOrder", {
+        "algoType": "CONDITIONAL", "symbol": simbolo, "side": lado_ord, "type": "STOP_MARKET",
+        "triggerPrice": px, "closePosition": "true", "workingType": "MARK_PRICE",
+    })
+    if isinstance(r, dict) and r.get("algoId"):
+        return {"id": r["algoId"], "algo": True, "preco": px}
+    r2 = binance_request("POST", "/fapi/v1/order", {
+        "symbol": simbolo, "side": lado_ord, "type": "STOP_MARKET",
+        "stopPrice": px, "closePosition": "true", "workingType": "MARK_PRICE",
+    })
+    if isinstance(r2, dict) and r2.get("orderId"):
+        return {"id": r2["orderId"], "algo": False, "preco": px}
+    log(f"[Proteção] Stop na exchange não aceito em {simbolo} {px}: {str(r)[:100]} | {str(r2)[:100]}")
+    return None
+
+
+def _colocar_tp_exchange(direcao, qtd, preco_tp, simbolo=None):
+    """Alvo como LIMIT reduce-only parado no livro: executa como maker (taxa menor) e sem derrapagem."""
+    simbolo = simbolo or BINANCE_SYMBOL
+    f = _filtros_simbolo(simbolo)
+    px = _fmt_preco(preco_tp, simbolo)
+    if f is None or px is None:
+        return None
+    lado_ord = "SELL" if direcao > 0 else "BUY"
+    r = binance_request("POST", "/fapi/v1/order", {
+        "symbol": simbolo, "side": lado_ord, "type": "LIMIT", "timeInForce": "GTC",
+        "quantity": f"{abs(qtd):.{f['qty_dec']}f}", "price": px, "reduceOnly": "true",
+    })
+    if isinstance(r, dict) and r.get("orderId"):
+        return {"id": r["orderId"], "algo": False, "preco": px}
+    log(f"[Proteção] Alvo na exchange não aceito em {simbolo} {px}: {str(r)[:120]}")
+    return None
+
+
+def _cancelar_ordem_protecao(ref, simbolo=None):
+    if not ref or not ref.get("id"):
+        return
+    if ref.get("algo"):
+        binance_request("DELETE", "/fapi/v1/algoOrder", {"algoId": ref["id"]})
+    else:
+        binance_request("DELETE", "/fapi/v1/order", {"symbol": simbolo or BINANCE_SYMBOL, "orderId": ref["id"]})
+
+
+def _limpar_ordens_protecao(force=False, simbolo=None):
+    """Cancela as ordens abertas DO SÍMBOLO (stop, alvo, restos) e zera o registro dele no estado."""
+    simbolo = simbolo or BINANCE_SYMBOL
+    est = carregar_estado()
+    armado = bool(est.get(_k("stop_ex", simbolo)) or est.get(_k("tp_ex", simbolo)))
+    if not force and not armado:
+        return
+    binance_request("DELETE", "/fapi/v1/allOpenOrders", {"symbol": simbolo})
+    binance_request("DELETE", "/fapi/v1/algoOpenOrders", {"symbol": simbolo})
+    if armado or est.get(_k("stop_ex_pct", simbolo)) is not None:
+        _salvar_pos(simbolo, stop_ex=None, tp_ex=None, stop_ex_pct=None)
+
+
+def armar_protecoes_exchange(pos=None, sl_pct=None, tp_pct=None, nivel_stop_pct=None, simbolo=None):
+    """Depois da entrada, deixa stop e alvo reais na Binance, calculados sobre o preço médio real de entrada."""
+    if not PROTECAO_EXCHANGE:
+        return False
+    simbolo = simbolo or (pos.get("simbolo") if isinstance(pos, dict) else None) or BINANCE_SYMBOL
+    if _filtros_simbolo(simbolo) is None:
+        carregar_filtros_exchange(True, simbolo)
+        if _filtros_simbolo(simbolo) is None:
+            log(f"[Proteção] Sem filtros de {simbolo}; proteção na exchange não armada (guarda local segue ativa).")
+            return False
+    with _lock_ordens:
+        pos = pos or _posicao_detalhe(simbolo)
+        if not pos or pos["entrada"] <= 0:
+            return False
+        est = carregar_estado()
+        sl = float(sl_pct or est.get(_k("sl_pct", simbolo)) or STOP_MIN_PCT * 2)
+        tp = float(tp_pct or est.get(_k("tp_pct", simbolo)) or sl * ALVO_RR)
+        direcao = 1 if pos["qtd"] > 0 else -1
+        nivel = float(nivel_stop_pct) if nivel_stop_pct is not None else -sl
+        _limpar_ordens_protecao(force=True, simbolo=simbolo)
+        stop = _colocar_stop_exchange(direcao, _preco_nivel(pos["entrada"], direcao, nivel), simbolo)
+        alvo = (_colocar_tp_exchange(direcao, pos["qtd"], _preco_nivel(pos["entrada"], direcao, tp), simbolo)
+                if PROTECAO_TP_EXCHANGE else None)
+        _salvar_pos(simbolo, stop_ex=stop, tp_ex=alvo, stop_ex_pct=(nivel if stop else None))
+        nome = "LONG" if direcao > 0 else "SHORT"
+        pre = f"{simbolo} " if simbolo != BINANCE_SYMBOL else ""
+        if stop or alvo:
+            msg = (f"🛡️ Proteção na Binance ({pre}{nome} {pos['qtd']}): stop {stop['preco'] if stop else 'NÃO ARMADO'} | "
+                   f"alvo {alvo['preco'] if alvo else ('sem alvo fixo (degraus)' if not PROTECAO_TP_EXCHANGE else 'NÃO ARMADO')}")
+            log(f"[Proteção] {msg}")
+            enviar_telegram(msg)
+        else:
+            log(f"[Proteção] Nenhuma ordem de proteção aceita em {simbolo}; a guarda local (a cada 60s) continua cuidando da posição.")
+        return bool(stop)
+
+
+def _stop_movel_pct(pico, sl, tp, direcao):
+    """Nível mínimo de resultado (%) abaixo do qual o stop móvel fecha; None enquanto o gatilho não foi atingido.
+    Gatilho: pico >= BE_GATILHO_FRACAO x alvo. Depois sobe p/ o equilíbrio (custo+folga) e acompanha o pico a
+    TRAIL_FRACAO_STOP x stop de distância, sem nunca ficar abaixo do equilíbrio."""
+    if tp <= 0 or pico < tp * BE_GATILHO_FRACAO:
+        return None
+    lado = "BUY" if direcao > 0 else "SELL"
+    equilibrio = _custo_total_taxas_pct(lado) + BE_FOLGA_PCT
+    return max(equilibrio, pico - sl * TRAIL_FRACAO_STOP)
+
+
+def _atualizar_stop_exchange(pos, stop_mov, simbolo=None):
+    """Sobe o stop na Binance quando o stop móvel melhora; coloca o novo antes de cancelar o antigo (nunca fica sem stop)."""
+    simbolo = simbolo or pos.get("simbolo") or BINANCE_SYMBOL
+    est = carregar_estado()
+    ref = est.get(_k("stop_ex", simbolo))
+    if not ref or stop_mov is None:
+        return False
+    atual = est.get(_k("stop_ex_pct", simbolo))
+    atual = float(atual) if atual is not None else -float(est.get(_k("sl_pct", simbolo)) or STOP_MIN_PCT * 2)
+    if stop_mov < atual + STOP_MOVE_STEP_PCT:
+        return False
+    direcao = 1 if pos["qtd"] > 0 else -1
+    px = _preco_nivel(pos["entrada"], direcao, stop_mov)
+    if direcao * (pos["mark"] - px) <= 0:  # preço já passou do nível: a guarda local fecha
+        return False
+    novo = _colocar_stop_exchange(direcao, px, simbolo)
+    if not novo:
+        return False
+    _cancelar_ordem_protecao(ref, simbolo)
+    _salvar_pos(simbolo, stop_ex=novo, stop_ex_pct=stop_mov)
+    log(f"[Proteção] Stop de {simbolo} movido na Binance para {novo['preco']} ({stop_mov:+.2f}% sobre a entrada).")
+    return True
+
+
+def _protecao_comprometida(est, simbolo=None):
+    simbolo = simbolo or BINANCE_SYMBOL
+    ruins = ("CANCELED", "CANCELLED", "EXPIRED", "REJECTED")
+    ref, tp = est.get(_k("stop_ex", simbolo)), est.get(_k("tp_ex", simbolo))
+    if ref and ref.get("id"):
+        if ref.get("algo"):
+            r = binance_request("GET", "/fapi/v1/algoOrder", {"algoId": ref["id"]})
+            status = r.get("algoStatus") if isinstance(r, dict) else None
+        else:
+            st = _estado_ordem(ref["id"], simbolo)
+            status = st.get("status") if st else None
+        if status in ruins:
+            return True
+    if tp and tp.get("id"):
+        st = _estado_ordem(tp["id"], simbolo)
+        if st and st.get("status") in ruins:
+            return True
+    return False
+
+
+def _manter_protecoes_exchange(pos, stop_mov, simbolo=None):
+    """Chamada a cada vigia com posição aberta: arma se faltar, confere se seguem ativas e sobe o stop quando couber."""
+    if not PROTECAO_EXCHANGE:
+        return
+    simbolo = simbolo or pos.get("simbolo") or BINANCE_SYMBOL
+    est = carregar_estado()
+    agora = time.time()
+    if not est.get(_k("stop_ex", simbolo)):
+        if agora - _ultimo_arme_ts_sim.get(simbolo, 0.0) >= 120:
+            _ultimo_arme_ts_sim[simbolo] = agora
+            armar_protecoes_exchange(pos, nivel_stop_pct=stop_mov, simbolo=simbolo)
+        return
+    if agora - _ultima_verif_ts_sim.get(simbolo, 0.0) >= PROTECAO_VERIF_SEG:
+        _ultima_verif_ts_sim[simbolo] = agora
+        if _protecao_comprometida(est, simbolo):
+            log(f"[Proteção] Ordem de proteção de {simbolo} cancelada/expirada; rearmando.")
+            armar_protecoes_exchange(pos, nivel_stop_pct=est.get(_k("stop_ex_pct", simbolo)), simbolo=simbolo)
+            return
+    _atualizar_stop_exchange(pos, stop_mov, simbolo)
+
+
+def _conciliar_saida_exchange(simbolo=None):
+    """Havia proteção armada e a posição sumiu: a Binance fechou por stop ou alvo. Limpa o que sobrou, inicia o
+    cooldown do símbolo e avisa. Só age se a Binance confirmar posição zerada."""
+    simbolo = simbolo or BINANCE_SYMBOL
+    est = carregar_estado()
+    if not (est.get(_k("stop_ex", simbolo)) or est.get(_k("tp_ex", simbolo))):
+        return None
+    if not _posicao_zerada_confirmada(simbolo):
+        return None
+    stop_liq_ex = est.get(_k("stop_liquido_atual", simbolo))
+    ult_ex = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
+    if stop_liq_ex is not None and float(stop_liq_ex) > 0:
+        motivo = f"STEP_TRAILING_TP — stop do degrau {ult_ex} acionado na Binance ({float(stop_liq_ex):+.2f} USDT líquidos)"
+    else:
+        motivo = "STOP_LOSS — stop acionado na Binance"
+    tp = est.get(_k("tp_ex", simbolo))
+    if tp and tp.get("id"):
+        st = _estado_ordem(tp["id"], simbolo)
+        if st and st.get("status") == "FILLED":
+            motivo = "Take profit executado na Binance (limit/maker)"
+    _limpar_ordens_protecao(force=True, simbolo=simbolo)
+    _salvar_pos(simbolo, ultima_ordem_ts=time.time(), ultimo_motivo_saida=motivo, pico_pct=0.0)
+    log(f"[Proteção] Posição {simbolo} encerrada na exchange: {motivo}.")
+    enviar_telegram(f"🔒 Zeus: posição {simbolo} encerrada na Binance: {motivo}")
+    return motivo
+
+
+def fechar_posicao(pos, motivo, simbolo=None):
+    simbolo = simbolo or pos.get("simbolo") or BINANCE_SYMBOL
+    lado_fecha = "SELL" if pos["qtd"] > 0 else "BUY"
+    # Libera as ordens de proteção para não conflitar com o fechamento (reduce-only duplicado); rearma se falhar
+    nivel_prev = carregar_estado().get(_k("stop_ex_pct", simbolo))
+    _seguro(_limpar_ordens_protecao, False, simbolo)
+    urgente = motivo.startswith(("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS", "STEP_TRAILING_TP", "QUICK_TP", "TIMEOUT"))
+    if SAIDA_LIMIT_NAO_URGENTE and not urgente:
+        # Take profit / trailing / tempo máximo: tenta maker primeiro; o resto vai a mercado para garantir o fechamento
+        ordem, ok, _q = enviar_ordem_limit(lado_fecha, abs(pos["qtd"]), reduce_only=True, fallback_market=True,
+                                           espera_seg=15, simbolo=simbolo)
+    else:
+        ordem, ok = enviar_ordem(lado_fecha, abs(pos["qtd"]), reduce_only=True, simbolo=simbolo)
+    if ok:
+        _salvar_pos(simbolo, ultima_ordem_ts=time.time(), ultimo_motivo_saida=motivo, pico_pct=0.0)
+        log(f"[Trade] Posição {simbolo} fechada ({motivo}).")
+        b2_salvar(f"trades/log_{int(time.time())}.json", {
+            "simbolo": simbolo, "preco": pos["mark"], "decisao": {"acao": "FECHAR", "motivo": motivo},
+            "ordem": ordem, "ts": int(time.time()),
+        })
+    else:
+        log(f"[Trade] Falha ao fechar posição {simbolo} ({motivo}): {ordem}")
+        _seguro(armar_protecoes_exchange, pos, None, None, nivel_prev, simbolo)
+    return ok
+
+
+# ================= MOTOR 4x: VIGÍLIA RÁPIDA + TRAILING EM DEGRAUS (LUCRO LÍQUIDO REAL) =================
+_SEM_POS = "auto"  # sentinela mantida por compatibilidade
+_info_vigia = {}          # símbolo -> último cálculo da vigília (pnl líquido, stop, degrau, entrada, qtd...)
+_funding_cache = {}       # símbolo -> (ts_consulta, desde_ms, funding_pago)
+_fechados_pendentes = {}  # símbolo -> contextos de trades fechados aguardando o REALIZED_PNL da Binance
+_llm_veto = {}            # (símbolo, lado) -> (ts, motivo): evita reperguntar ao LLM a cada varredura de 20s
+_res_cache = {"ts": 0.0, "dados": None}
+_wl_cache = {"ts": 0.0, "lista": [], "txt": "Watchlist ainda não analisada."}
+_ultimo_log_vigia = {}
+
+
+def _resultados_cache(forcar=False):
+    """consultar_resultados_binance() com cache curto: a varredura de 20s não precisa reler 1000 lançamentos."""
+    if not forcar and _res_cache["dados"] and time.time() - _res_cache["ts"] < CACHE_RESULTADOS_SEG:
+        return _res_cache["dados"]
+    d = consultar_resultados_binance()
+    if d:
+        _res_cache.update(ts=time.time(), dados=d)
+    return d
+
+
+def _watchlist_cache_get():
+    """Leitura dos outros pares (só informativa nesta fase) com cache: não roda a cada 20s."""
+    if time.time() - _wl_cache["ts"] >= CACHE_WATCHLIST_SEG:
+        lista = analisar_watchlist()
+        _wl_cache.update(ts=time.time(), lista=lista, txt=resumo_watchlist(lista))
+    return _wl_cache["lista"], _wl_cache["txt"]
+
+
+def _ler_posicao(simbolo=None):
+    """(ok, pos). ok=False quando a API falhou: falha de API nunca é lida como 'sem posição'."""
+    simbolo = simbolo or BINANCE_SYMBOL
+    r = binance_request("GET", "/fapi/v2/positionRisk", {"symbol": simbolo})
+    if not isinstance(r, list):
+        return False, None
+    for p in r:
+        if p.get("symbol") == simbolo:
+            return True, _montar_posicao(p)
+    return True, None
+
+
+def _fills_desde(simbolo, desde_ms):
+    r = binance_request("GET", "/fapi/v1/userTrades",
+                        {"symbol": simbolo, "startTime": int(desde_ms), "limit": 200})
+    return r if isinstance(r, list) else []
+
+
+def _resumo_fills(fills, lado=None):
+    """(qtd, preço médio, comissão em USDT) dos fills do lado indicado (BUY/SELL)."""
+    qtd = notional = comissao = 0.0
+    for t in fills or []:
+        if lado and str(t.get("side")) != lado:
+            continue
         try:
-            if BINANCE_KEY and BINANCE_SECRET:
-                gerir_posicao(sinal=None)
-        except Exception as e:
-            log(f"[Guarda] Erro: {e}")
+            q, p = float(t.get("qty", 0) or 0), float(t.get("price", 0) or 0)
+            c = float(t.get("commission", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        qtd += q
+        notional += q * p
+        if str(t.get("commissionAsset", "USDT")).upper() in ("USDT", "BUSD", "USDC"):
+            comissao += c
+        else:  # taxa paga em outro ativo (ex.: BNB): estima pelo notional
+            comissao += q * p * TAXA_TAKER_PCT / 100.0
+    return qtd, (notional / qtd if qtd else 0.0), comissao
+
+
+def _inicio_posicao_ms(est, simbolo):
+    envio = float(est.get(_k("entrada_envio_ts", simbolo)) or 0)
+    if envio > 0:
+        t = envio
+    else:
+        ent = float(est.get(_k("entrada_ts", simbolo)) or 0)
+        t = (ent - (LIMIT_ESPERA_SEG + 60)) if ent > 0 else (time.time() - 3600)
+    return int((t - 2) * 1000)
+
+
+def _garantir_estado_degraus(pos, simbolo):
+    """Inicializa uma vez por posição: taxa de entrada realmente paga, stop_liquido_atual e ultimo_degrau_armado.
+    O stop inicial vem da estratégia (sl_pct sobre o notional) e é limitado a MAX_STOP_MULTIPLIER x o alvo."""
+    est = carregar_estado()
+    if (est.get(_k("stop_liquido_atual", simbolo)) is not None
+            and est.get(_k("taxa_entrada_usdt", simbolo)) is not None):
+        return est
+    qtd = abs(pos["qtd"])
+    notional = qtd * pos["entrada"]
+    taxa_ent = est.get(_k("taxa_entrada_usdt", simbolo))
+    if taxa_ent is None:
+        lado_ent = "BUY" if pos["qtd"] > 0 else "SELL"
+        _q, _p, com = _resumo_fills(_fills_desde(simbolo, _inicio_posicao_ms(est, simbolo)), lado_ent)
+        taxa_ent = com if com > 0 else notional * (
+            TAXA_MAKER_PCT if ENTRADA_LIMIT else (TAXA_TAKER_PCT + SLIPPAGE_PCT)) / 100.0
+    stop_liq = est.get(_k("stop_liquido_atual", simbolo))
+    if stop_liq is None:
+        sl = float(est.get(_k("sl_pct", simbolo)) or STOP_MIN_PCT * 2)
+        tp = float(est.get(_k("tp_pct", simbolo)) or sl * ALVO_RR)
+        risco_usdt = notional * sl / 100.0
+        alvo_usdt = notional * tp / 100.0
+        stop_liq = -min(risco_usdt, MAX_STOP_MULTIPLIER * alvo_usdt)
+    entrada_ts = float(est.get(_k("entrada_ts", simbolo)) or 0) or time.time()
+    _salvar_pos(
+        simbolo,
+        taxa_entrada_usdt=round(float(taxa_ent), 6),
+        stop_liquido_atual=round(float(stop_liq), 6),
+        stop_liquido_inicial=round(float(stop_liq), 6),
+        ultimo_degrau_armado=int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0),
+        entrada_ts=entrada_ts,
+    )
+    return carregar_estado()
+
+
+def _funding_pago_desde(simbolo, desde_ms):
+    """Funding acumulado PAGO na posição atual (positivo = custo). Consulta no máx. 1x por minuto."""
+    agora = time.time()
+    c = _funding_cache.get(simbolo)
+    if c and c[1] == desde_ms and agora - c[0] < FUNDING_CONSULTA_SEG:
+        return c[2]
+    r = binance_request("GET", "/fapi/v1/income",
+                        {"symbol": simbolo, "incomeType": "FUNDING_FEE", "startTime": int(desde_ms), "limit": 100})
+    if isinstance(r, list):
+        pago = -sum(float(i.get("income", 0) or 0) for i in r)
+        _funding_cache[simbolo] = (agora, desde_ms, pago)
+        return pago
+    return c[2] if c and c[1] == desde_ms else 0.0
+
+
+def calcular_pnl_liquido(pos, simbolo, est=None):
+    """pnl_liquido = pnl_nao_realizado - taxa_entrada_paga - taxa_saida_estimada - funding_acumulado."""
+    est = est or carregar_estado()
+    qtd = abs(pos["qtd"])
+    taxa_ent = float(est.get(_k("taxa_entrada_usdt", simbolo)) or 0.0)
+    taxa_saida = qtd * pos["mark"] * (TAXA_TAKER_PCT + SLIPPAGE_PCT) / 100.0  # saída a mercado (conservador)
+    funding = _funding_pago_desde(simbolo, _inicio_posicao_ms(est, simbolo))
+    pnl = pos["pnl_nr"] - taxa_ent - taxa_saida - funding
+    return pnl, {"pnl_nr": pos["pnl_nr"], "taxa_entrada": taxa_ent, "taxa_saida_est": taxa_saida, "funding": funding}
+
+
+def avaliar_degraus(pnl_liquido, stop_liquido_atual, ultimo_degrau_armado):
+    """Para o maior N >= 1 com pnl_liquido >= N*STEP + BUFFER e N > ultimo_degrau_armado: arma o degrau N e sobe o
+    stop para N*STEP (nunca recua). Retorna (stop_liquido_atual, ultimo_degrau_armado)."""
+    n = int(math.floor((pnl_liquido - STEP_BUFFER_USDT) / STEP_SIZE_USDT + 1e-9))
+    if n >= 1 and n > ultimo_degrau_armado:
+        return max(stop_liquido_atual, n * STEP_SIZE_USDT), n
+    return stop_liquido_atual, ultimo_degrau_armado
+
+
+def decidir_saida_degraus(pnl_liquido, stop_liquido_atual):
+    """Código do motivo de saída (ou None): QUICK_TP, STEP_TRAILING_TP (stop > 0) ou STOP_LOSS (stop <= 0)."""
+    if QUICK_TP_CAP_USDT and pnl_liquido >= QUICK_TP_CAP_USDT:
+        return "QUICK_TP"
+    if pnl_liquido <= stop_liquido_atual:
+        return "STEP_TRAILING_TP" if stop_liquido_atual > 0 else "STOP_LOSS"
+    return None
+
+
+def _pct_stop_liquido(pos, stop_liq, comp):
+    """Converte o stop líquido (USDT) em % sobre a preço de entrada, para espelhar o stop na Binance."""
+    bruto_no_stop = stop_liq + comp["taxa_entrada"] + comp["taxa_saida_est"] + comp["funding"]
+    base = abs(pos["qtd"]) * pos["entrada"]
+    return bruto_no_stop / base * 100.0 if base > 0 else None
+
+
+def vigiar_posicao_rapida(pos, simbolo=None):
+    """Vigília de 3s (sem LLM): lucro líquido real, degraus do trailing e saída imediata a mercado.
+    Retorna a decisão (dict) se fechou, None caso contrário."""
+    simbolo = simbolo or (pos.get("simbolo") if isinstance(pos, dict) else None) or BINANCE_SYMBOL
+    if not pos or pos["entrada"] <= 0:
+        return None
+    with _lock_ordens:
+        est = _garantir_estado_degraus(pos, simbolo)
+        pnl, comp = calcular_pnl_liquido(pos, simbolo, est)
+        stop = float(est.get(_k("stop_liquido_atual", simbolo)))
+        ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
+        stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult)
+        lado = "LONG" if pos["qtd"] > 0 else "SHORT"
+        if ult_novo != ult or stop_novo != stop:
+            _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
+            msg = (f"🪜 Zeus {lado} {simbolo}: degrau {ult_novo} armado — pnl líquido {pnl:+.2f} USDT, "
+                   f"stop líquido travado em {stop_novo:+.2f} USDT")
+            log(f"[Degraus] {msg}")
+            enviar_telegram(msg)
+        _info_vigia[simbolo] = {
+            "lado": lado, "qtd": abs(pos["qtd"]), "entrada": pos["entrada"], "mark": pos["mark"],
+            "pnl_liquido": pnl, "stop_liquido_atual": stop_novo, "ultimo_degrau_armado": ult_novo,
+            "entrada_ts": float(est.get(_k("entrada_ts", simbolo)) or 0),
+            "envio_ts": float(est.get(_k("entrada_envio_ts", simbolo)) or 0), "ts": time.time(),
+        }
+        if time.time() - _ultimo_log_vigia.get(simbolo, 0.0) >= 60:
+            _ultimo_log_vigia[simbolo] = time.time()
+            log(f"[Vigília] {simbolo} {lado} mark {pos['mark']:.2f} | pnl líq {pnl:+.4f} "
+                f"(nr {comp['pnl_nr']:+.4f} - tx.ent {comp['taxa_entrada']:.4f} - tx.saída {comp['taxa_saida_est']:.4f} "
+                f"- funding {comp['funding']:+.4f}) | stop líq {stop_novo:+.2f} | degrau {ult_novo}")
+
+        codigo = decidir_saida_degraus(pnl, stop_novo)
+        ent_ts = float(est.get(_k("entrada_ts", simbolo)) or 0)
+        if (not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
+                and time.time() - ent_ts >= MAX_HOLD_SEG):
+            codigo = "TIMEOUT"
+        if codigo:
+            if codigo == "STEP_TRAILING_TP":
+                motivo = (f"STEP_TRAILING_TP — degrau {ult_novo} travado em {stop_novo:+.2f} USDT líquidos "
+                          f"(pnl líquido {pnl:+.4f})")
+            elif codigo == "TIMEOUT":
+                motivo = (f"TIMEOUT — {int((time.time() - ent_ts) // 60)} min sem armar degrau (pnl líquido {pnl:+.4f}); "
+                          f"libero a vaga para o melhor sinal")
+            elif codigo == "QUICK_TP":
+                motivo = f"QUICK_TP — teto de {QUICK_TP_CAP_USDT:.2f} USDT atingido (pnl líquido {pnl:+.4f})"
+            else:
+                motivo = f"STOP_LOSS — pnl líquido {pnl:+.4f} <= stop {stop_novo:+.4f} USDT"
+            if fechar_posicao(pos, motivo, simbolo):
+                enviar_telegram(f"🔒 Zeus fechou {lado} {simbolo} ({pos['qtd']}): {motivo}")
+                return {"acao": "FECHAR", "motivo": motivo, "tamanho": abs(pos["qtd"]), "simbolo": simbolo,
+                        "codigo": codigo, "pnl_liquido": pnl}
+            return None  # falhou: tenta de novo no próximo tick (3s)
+        _seguro(_manter_protecoes_exchange, pos, _pct_stop_liquido(pos, stop_novo, comp), simbolo)
+        return None
+
+
+def _processar_pos_fechamento(simbolo, decisao=None):
+    """Pós-fechamento (por qualquer via): preço real de saída, REALIZED_PNL → lição + lote, limpa o estado da
+    posição e arma o cooldown de 60s SOMENTE após STOP_LOSS (lucro volta direto à varredura)."""
+    info = dict(_info_vigia.get(simbolo) or {})
+    est = carregar_estado()
+    motivo = ((decisao or {}).get("motivo") or est.get(_k("ultimo_motivo_saida", simbolo))
+              or "Fechamento externo/exchange")
+    lado = info.get("lado") or ("LONG" if est.get(_k("entrada_lado", simbolo)) == "BUY" else "SHORT")
+    ctx = {"simbolo": simbolo, "lado": lado, "entrada_preco": info.get("entrada"),
+           "saida_preco": info.get("mark"), "motivo": motivo, "entrada_ts": info.get("entrada_ts") or None,
+           "saida_ts": time.time()}
+    try:
+        fills = _fills_desde(simbolo, _inicio_posicao_ms(est, simbolo))
+        lado_fecha = "SELL" if lado == "LONG" else "BUY"
+        lado_abre = "BUY" if lado == "LONG" else "SELL"
+        _q, p_saida, _c = _resumo_fills(fills, lado_fecha)
+        _q2, p_ent, _c2 = _resumo_fills(fills, lado_abre)
+        if p_saida > 0:
+            ctx["saida_preco"] = p_saida
+        if p_ent > 0 and not ctx["entrada_preco"]:
+            ctx["entrada_preco"] = p_ent
+    except Exception as e:
+        log(f"[Fechamento] Falha ao ler fills de {simbolo}: {e}")
+    _fechados_pendentes.setdefault(simbolo, []).append(ctx)
+
+    for _ in range(4):  # o REALIZED_PNL pode demorar um pouco para aparecer no /income
+        time.sleep(1.5)
+        res = _resultados_cache(forcar=True)
+        if _avaliar_mudanca_resultado_realizado(res, ctx.get("saida_preco") or 0.0, "BUY" if lado == "LONG" else "SELL",
+                                                motivo, simbolo):
+            break
+
+    mud = {"stop_liquido_atual": None, "ultimo_degrau_armado": 0, "taxa_entrada_usdt": None}
+    if str(motivo).startswith("STOP_LOSS"):
+        mud["cooldown_ate"] = time.time() + COOLDOWN_APOS_STOP_SEG
+        log(f"[Trade] STOP_LOSS: cooldown de {COOLDOWN_APOS_STOP_SEG}s antes de novas entradas.")
+    else:
+        mud["cooldown_ate"] = 0.0  # lucro (ou saída neutra): volta imediatamente ao Modo Varredura
+    cd = mud.pop("cooldown_ate")
+    salvar_estado(**{**{_k(c, simbolo): v for c, v in mud.items()}, "cooldown_ate": cd})
+    _info_vigia.pop(simbolo, None)
+
+
+def gerir_posicao(sinal=None, simbolo=None, pos=_SEM_POS):
+    """Compatibilidade: um tick da vigília para o símbolo (a lógica antiga de TP/trailing por % foi substituída)."""
+    simbolo = simbolo or BINANCE_SYMBOL
+    if isinstance(pos, str):
+        ok, pos = _ler_posicao(simbolo)
+        if not ok:
+            return None
+    if not pos:
+        return None
+    dec = vigiar_posicao_rapida(pos, simbolo)
+    if dec:
+        _processar_pos_fechamento(simbolo, dec)
+    return dec
+
+
+def gerir_posicoes(sinais=None):
+    """Um tick da vigília para cada posição aberta (uma leitura de posições para todos os pares)."""
+    fechamentos = []
+    abertas = _posicoes_abertas()
+    for pos in abertas or []:
+        d = gerir_posicao(None, pos["simbolo"], pos)
+        if d:
+            fechamentos.append(d)
+    return fechamentos
 
 
 # ================= DECISÃO DE TRADE =================
-def _bloqueio_entrada(saldo_usdt, res_detalhado):
-    """Bloqueios objetivos antes de qualquer análise cara (LLM/web). Retorna texto ou None."""
+def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
+    """Bloqueios objetivos antes de qualquer análise cara (LLM/web). Retorna texto ou None.
+    Pausas e perda diária valem para a conta toda; o cooldown pós-ordem é por símbolo."""
     estado = carregar_estado()
     agora = time.time()
     if _pausa_manual:
@@ -1578,9 +2411,9 @@ def _bloqueio_entrada(saldo_usdt, res_detalhado):
     pausa_ate = float(estado.get("pausa_ate") or 0)
     if pausa_ate > agora:
         return f"Pausa por perdas seguidas por mais {(pausa_ate - agora)/3600:.1f}h."
-    ultima = float(estado.get("ultima_ordem_ts") or 0)
-    if agora - ultima < COOLDOWN_ORDEM_SEG:
-        return f"Cooldown pós-ordem: faltam {int(COOLDOWN_ORDEM_SEG - (agora - ultima))//60} min."
+    cooldown_ate = float(estado.get("cooldown_ate") or 0)
+    if cooldown_ate > agora:
+        return f"Cooldown pós-STOP_LOSS: faltam {int(cooldown_ate - agora) + 1}s."
     if res_detalhado and saldo_usdt > 0:
         liq24 = (
             res_detalhado["ganhos_realizados"]
@@ -1601,153 +2434,305 @@ def _registrar_wait(log_acao, motivo, preco):
     log(f"[Trade] Aguardando (WAIT) em {preco}: {motivo}")
 
 
+def _motivo_margem_total(saldo_usdt, qtd, preco, abertas):
+    """Limite de margem total somada entre as posições abertas + a nova. Retorna o motivo do bloqueio ou None."""
+    alav = float(LEVERAGE)
+    margem_nova = qtd * preco / alav
+    margem_atual = sum(p["margem"] for p in (abertas or []))
+    limite = saldo_usdt * MARGEM_TOTAL_MAX_PCT
+    if margem_atual + margem_nova > limite:
+        return (f"Margem total estouraria: {margem_atual:.2f} + {margem_nova:.2f} USDT > "
+                f"{MARGEM_TOTAL_MAX_PCT*100:.0f}% do saldo ({limite:.2f}).")
+    return None
+
+
+def _checar_dimensionamento(saldo_usdt, preco, stop_pct, simbolo, abertas, saldo_total=None):
+    """Multi-ativo: antes de gastar uma chamada de LLM, confere se a ordem cabe nos limites (notional mínimo do par
+    e margem total). Retorna o motivo do bloqueio ou None."""
+    qtd = _calcular_quantidade_demo(saldo_usdt, preco, stop_pct, simbolo)
+    if qtd <= 0:
+        return "Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem (4x)."
+    # tamanho pelo capital DISPONÍVEL; teto de margem somada pelo saldo TOTAL (20% = 2 x 10%)
+    return _motivo_margem_total(saldo_total or saldo_usdt, qtd, preco, abertas)
+
+
+def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
+    """Filtros locais (sem LLM) de um ativo: bloqueios, força do score, vetos, custo/alvo e repetição após perda.
+    Mesmos critérios e mensagens para todos os pares; 'eligivel' = pode seguir para confirmação/entrada."""
+    r = {"simbolo": simbolo, "sinal": sinal, "av": _avaliar_direcoes(sinal), "eligivel": False, "motivo": ""}
+    bloqueio = _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo)
+    if bloqueio:
+        r["motivo"] = bloqueio
+        return r
+    if not sinal:
+        r["motivo"] = "Sem dados técnicos (klines) neste ciclo."
+        return r
+
+    forca = abs(sinal["score"])
+    lado_local = "BUY" if sinal["score"] > 0 else "SELL"
+    stats = estatisticas_lado(lado_local) if forca else {"n": 0, "winrate": None, "media": 0.0}
+    lado_ruim = (
+        stats["n"] >= MIN_AMOSTRA_LADO and stats["winrate"] < 0.35 and stats["media"] < 0
+    )
+    exigido = SCORE_FORTE if lado_ruim else SCORE_MIN
+    licoes = carregar_licoes_trades()
+    ultimo_neg = next(
+        (x for x in reversed(licoes.get("alertas_negativos", []))
+         if x.get("lado") == lado_local and (x.get("simbolo") or BINANCE_SYMBOL) == simbolo),
+        None,
+    )
+    veto = _vetos_sinal(lado_local, sinal) if forca else None
+    sl_pct, tp_alvo, custo_rt, alvo_ok = _planejar_stop_alvo(sinal["atr_pct"], lado_local, sinal.get("funding_pct"))
+    r.update({"forca": forca, "lado_local": lado_local, "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
+              "sl_pct": sl_pct, "tp_alvo": tp_alvo, "custo_rt": custo_rt})
+
+    if forca < exigido:
+        if forca < SCORE_MIN:
+            r["motivo"] = (
+                f"WAIT: score {sinal['score']:+d} na zona neutra (-{SCORE_MIN - 1}..+{SCORE_MIN - 1}); "
+                f"LONG exige >= +{SCORE_MIN} e SHORT <= -{SCORE_MIN}; sem chamar LLM."
+            )
+        else:
+            r["motivo"] = (
+                f"Sinal {_nome_direcao(lado_local)} fraco (score {sinal['score']:+d}, exigido {exigido}"
+                f"{' - lado com histórico ruim' if lado_ruim else ''}); sem chamar LLM."
+            )
+    elif veto:
+        r["motivo"] = f"Veto {_nome_direcao(lado_local)} (score {sinal['score']:+d}): {veto}."
+    elif not alvo_ok:
+        r["motivo"] = (
+            f"Alvo {tp_alvo:.2f}% não cobre {FATOR_TAXA_MIN:g}x o custo total estimado ({custo_rt:.2f}% taxas+funding)."
+        )
+    elif ultimo_neg and (time.time() - int(ultimo_neg.get("ts", 0))) < REPETIR_APOS_PERDA_SEG:
+        r["motivo"] = (
+            f"Evitando repetir {lado_local} após prejuízo recente "
+            f"({ultimo_neg.get('resultado_liquido_usdt'):+.4f} USDT)."
+        )
+    elif (_v := _llm_veto.get((simbolo, lado_local))) and time.time() - _v[0] < LLM_VETO_CACHE_SEG:
+        r["motivo"] = (f"LLM vetou {lado_local} há {int(time.time() - _v[0])}s ({_v[1]}); "
+                       f"só reavalio após {LLM_VETO_CACHE_SEG}s.")
+    else:
+        r["eligivel"] = True
+    return r
+
+
 def analisar_e_operar():
-    global _chamadas_llm_evitadas
+    global _chamadas_llm_evitadas, _ultimo_watchlist_txt, _ultimo_ranking_txt
     _restaurar_contadores()
+    _seguro(carregar_filtros_exchange)  # tick, step e notional mínimo reais do símbolo principal
 
     if not BINANCE_KEY or not BINANCE_SECRET:
         log("[Trade] Binance sem chave/segredo configurados.")
-        return {"acao": "WAIT", "motivo": "Chaves da Binance não configuradas", "tamanho": 0}
+        return _concluir_ciclo({"acao": "WAIT", "motivo": "Chaves da Binance não configuradas", "tamanho": 0}, None)
 
     ticker = binance_request("GET", "/fapi/v1/ticker/price", {"symbol": BINANCE_SYMBOL}, assinado=False)
     if not ticker or "price" not in ticker:
-        return {"acao": "WAIT", "motivo": "Falha ao obter preço da Binance", "tamanho": 0}
+        return _concluir_ciclo({"acao": "WAIT", "motivo": "Falha ao obter preço da Binance", "tamanho": 0}, None)
     preco = float(ticker["price"])
 
     saldo_info = consultar_saldo()
     saldo_usdt = saldo_info["saldo"] if saldo_info else 100.0
-    pos_atual = _posicao_atual_simbolo()
+    capital_disp = min(saldo_usdt, saldo_info.get("disponivel", saldo_usdt)) if saldo_info else saldo_usdt
+    operar_multi = _multi_ativo_ativo()  # OPERAR_WATCHLIST=true com outros ativos na watchlist (fora do modo de teste)
+    pos_atual = _posicao_atual_simbolo(BINANCE_SYMBOL)
 
-    res_detalhado = consultar_resultados_binance()
+    res_detalhado = _resultados_cache()
     estado = carregar_estado()
-    _avaliar_mudanca_resultado_realizado(
-        res_detalhado,
-        preco,
-        estado.get("entrada_lado") or ("BUY" if pos_atual >= 0 else "SELL"),
-        estado.get("entrada_motivo") or "Ciclo de avaliação da Demo",
-    )
+    for s_aval in (_simbolos_gerenciados() if operar_multi else [BINANCE_SYMBOL]):
+        principal = s_aval == BINANCE_SYMBOL
+        _avaliar_mudanca_resultado_realizado(
+            res_detalhado,
+            preco if principal else 0.0,
+            estado.get(_k("entrada_lado", s_aval)) or (("BUY" if pos_atual >= 0 else "SELL") if principal else "MERCADO"),
+            estado.get(_k("entrada_motivo", s_aval)) or "Ciclo de avaliação da Demo",
+            s_aval,
+        )
 
-    sinal = calcular_sinal_tecnico()
-    log_acao = {"preco": preco, "sinal": sinal, "ts": int(time.time())}
+    if not operar_multi and pos_atual == 0:
+        _seguro(_conciliar_saida_exchange)  # stop/alvo executado na Binance: limpa restos e inicia o cooldown
 
-    # 1) Posição aberta: gestão local, sem LLM e sem abrir ordem nova na mesma direção (evita empilhar posição)
-    if pos_atual != 0 and not TESTE_AUTO_DEMO:
+    sinal = calcular_sinal_tecnico(BINANCE_SYMBOL)
+    watchlist, watchlist_txt = _watchlist_cache_get()
+    _ultimo_watchlist_txt = watchlist_txt
+    log(f"[Mercado] {watchlist_txt}")
+    av = _avaliar_direcoes(sinal)  # LONG / SHORT / WAIT pelo score, nas duas direções
+    log_acao = {"simbolo": BINANCE_SYMBOL, "preco": preco, "sinal": sinal,
+                "direcao_avaliada": av["direcao"] if av else "WAIT",
+                "score": av["score"] if av else None, "ts": int(time.time())}
+    sinais = {BINANCE_SYMBOL: sinal}
+    for w in watchlist:
+        sinais[w["simbolo"]] = w["sinal"]
+
+    abertas = []
+    if operar_multi:
+        # 1a) Multi-ativo: gestão local de TODAS as posições abertas (sem LLM) e limites de posições/margem
+        fechamentos = gerir_posicoes(sinais)
+        if fechamentos:
+            d0 = fechamentos[0]
+            return _concluir_ciclo(d0, _avaliar_direcoes(sinais.get(d0.get("simbolo"))))
+        abertas = _posicoes_abertas()
+        if abertas is None:
+            _chamadas_llm_evitadas += 1
+            d = {"acao": "WAIT", "motivo": "Sem leitura das posições abertas; entradas novas suspensas neste ciclo.", "tamanho": 0}
+            _anotar_decisao(d, av)
+            _registrar_wait({**log_acao, "decisao": d}, d["motivo"], preco)
+            return _concluir_ciclo(d, av)
+        if abertas:
+            margem_total = sum(p["margem"] for p in abertas)
+            resumo_pos = ", ".join(f"{'LONG' if p['qtd'] > 0 else 'SHORT'} {p['simbolo']} ({p['qtd']})" for p in abertas)
+            limite_motivo = None
+            if len(abertas) >= MAX_POSICOES_ABERTAS:
+                limite_motivo = f"Limite de {MAX_POSICOES_ABERTAS} posições abertas atingido"
+            elif margem_total >= saldo_usdt * MARGEM_TOTAL_MAX_PCT:
+                limite_motivo = (f"Margem total {margem_total:.2f} USDT já no limite de "
+                                 f"{MARGEM_TOTAL_MAX_PCT*100:.0f}% do saldo")
+            if limite_motivo:
+                _chamadas_llm_evitadas += 1
+                d = {"acao": "WAIT", "motivo": f"{limite_motivo}. Mantendo: {resumo_pos}; stop/alvo sob gestão local.", "tamanho": 0}
+                _anotar_decisao(d, av)
+                _registrar_wait({**log_acao, "decisao": d}, d["motivo"], preco)
+                return _concluir_ciclo(d, av)
+    elif pos_atual != 0 and not TESTE_AUTO_DEMO:
+        # 1) Posição aberta: gestão local, sem LLM e sem abrir ordem nova na mesma direção (evita empilhar posição)
         fechou = gerir_posicao(sinal)
         if fechou:
-            return fechou
+            return _concluir_ciclo(fechou, av)
         _chamadas_llm_evitadas += 1  # posição aberta: gestão 100% local, sem LLM
-        d = {"acao": "WAIT", "motivo": f"Mantendo posição aberta ({pos_atual}); stop/alvo sob gestão local.", "tamanho": 0}
+        lado_pos = "LONG" if pos_atual > 0 else "SHORT"
+        d = {"acao": "WAIT", "motivo": f"Mantendo posição {lado_pos} aberta ({pos_atual}); stop/alvo sob gestão local.", "tamanho": 0}
+        _anotar_decisao(d, av)
         _registrar_wait({**log_acao, "decisao": d}, d["motivo"], preco)
-        return d
+        return _concluir_ciclo(d, av)
 
+    simbolos_abertos = {p["simbolo"] for p in (abertas or [])}
     decisao = {"acao": "WAIT", "motivo": "Sem vantagem clara", "tamanho": 0}
     acao = "WAIT"
     stop_pct = tp_pct = None
+    simbolo = BINANCE_SYMBOL  # ativo em que esta decisão (e a eventual ordem) vale
 
     if not TESTE_AUTO_DEMO:
-        # 2) Bloqueios objetivos (cooldown, pausa, limite diário)
-        bloqueio = _bloqueio_entrada(saldo_usdt, res_detalhado)
-        if bloqueio:
-            decisao["motivo"] = bloqueio
+        # 2) Candidatos: principal + watchlist operável, só os que ainda não têm posição aberta
+        candidatos = []
+        if BINANCE_SYMBOL not in simbolos_abertos:
+            candidatos.append({"simbolo": BINANCE_SYMBOL, "sinal": sinal})
+        if operar_multi:
+            candidatos += [{"simbolo": w["simbolo"], "sinal": w["sinal"]} for w in watchlist
+                           if w["simbolo"] not in simbolos_abertos]
+        if not candidatos:
             _chamadas_llm_evitadas += 1
-        elif not sinal:
-            decisao["motivo"] = "Sem dados técnicos (klines) neste ciclo."
+            d = {"acao": "WAIT", "motivo": "Todos os ativos operáveis já têm posição aberta.", "tamanho": 0}
+            _anotar_decisao(d, av)
+            _registrar_wait({**log_acao, "decisao": d}, d["motivo"], preco)
+            return _concluir_ciclo(d, av)
+
+        # 3) Filtros locais (cooldown, pausa, limite diário, score ±SCORE_MIN, vetos, custo/alvo) em cada ativo
+        avaliacoes = [_avaliar_candidato(c["simbolo"], c["sinal"], saldo_usdt, res_detalhado) for c in candidatos]
+        elegiveis = [a for a in avaliacoes if a["eligivel"]]
+        def _nota(a):  # |score| > relação alvo/custo (retorno líquido esperado) > volume
+            sg = a["sinal"] or {}
+            razao = (a["tp_alvo"] / a["custo_rt"]) if a.get("tp_alvo") and a.get("custo_rt") else 0.0
+            return (abs(sg.get("score", 0)), razao, sg.get("vol_ratio") or 0.0)
+        if elegiveis:  # o melhor da lista leva a única vaga
+            sel = max(elegiveis, key=_nota)
+        else:
+            sel = max(avaliacoes, key=lambda a: abs(a["sinal"]["score"]) if a["sinal"] else -1)
+        _ultimo_ranking_txt = " > ".join(
+            f"{a['simbolo']} {a['sinal']['score']:+d}"
+            + (f" (alvo/custo {a['tp_alvo'] / a['custo_rt']:.1f}x)" if a.get("tp_alvo") and a.get("custo_rt") else "")
+            + (" ✓" if a["eligivel"] else "")
+            for a in sorted([x for x in avaliacoes if x["sinal"]], key=_nota, reverse=True)
+        ) or "sem sinais"
+        log(f"[Ranking] {_ultimo_ranking_txt} | escolhido: {sel['simbolo']}")
+        simbolo, sinal, av = sel["simbolo"], sel["sinal"], sel["av"]
+        if simbolo != BINANCE_SYMBOL:
+            preco = _preco_atual(simbolo)
+            pos_atual = 0.0  # a posição do principal não se aplica ao ativo escolhido
+        log_acao.update({"simbolo": simbolo, "preco": preco, "sinal": sinal,
+                         "direcao_avaliada": av["direcao"] if av else "WAIT", "score": av["score"] if av else None})
+        decisao["simbolo"] = simbolo
+
+        if not elegiveis:
+            decisao["motivo"] = sel["motivo"]
+            _chamadas_llm_evitadas += 1
+        elif preco <= 0:
+            decisao["motivo"] = f"Falha ao obter preço de {simbolo}."
+            _chamadas_llm_evitadas += 1
+        elif _filtros_simbolo(simbolo) is None and not (carregar_filtros_exchange(True, simbolo) and _filtros_simbolo(simbolo)):
+            decisao["motivo"] = f"Filtros de {simbolo} indisponíveis (exchangeInfo); sem operar este ativo."
+            _chamadas_llm_evitadas += 1
+        elif operar_multi and (motivo_dim := _checar_dimensionamento(capital_disp, preco, sel["sl_pct"], simbolo, abertas, saldo_usdt)):
+            decisao["motivo"] = motivo_dim  # tamanho/margem não cabem: nem chama o LLM
             _chamadas_llm_evitadas += 1
         else:
-            forca = abs(sinal["score"])
-            lado_local = "BUY" if sinal["score"] > 0 else "SELL"
-            stats = estatisticas_lado(lado_local) if forca else {"n": 0, "winrate": None, "media": 0.0}
-            lado_ruim = (
-                stats["n"] >= MIN_AMOSTRA_LADO and stats["winrate"] < 0.35 and stats["media"] < 0
+            forca, lado_local, stats = sel["forca"], sel["lado_local"], sel["stats"]
+            sl_pct, tp_alvo, custo_rt = sel["sl_pct"], sel["tp_alvo"], sel["custo_rt"]
+            linha_rank = ""
+            if len(elegiveis) > 1:
+                linha_rank = ("Candidatos elegíveis neste ciclo (escolhido o de maior score): "
+                              + ", ".join(f"{a['simbolo']} {a['sinal']['score']:+d}" for a in elegiveis) + "\n")
+            # Sinal local forte e histórico favorável dispensam o LLM; senão o LLM só confirma/veta
+            dispensa_llm = (
+                forca >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
+                and stats["winrate"] >= 0.6 and stats["media"] > 0
             )
-            exigido = SCORE_FORTE if lado_ruim else SCORE_MIN
-            licoes = carregar_licoes_trades()
-            ultimo_neg = next(
-                (x for x in reversed(licoes.get("alertas_negativos", [])) if x.get("lado") == lado_local),
-                None,
-            )
-            veto = _vetos_sinal(lado_local, sinal) if forca else None
-            sl_pct, tp_alvo, custo_rt, alvo_ok = _planejar_stop_alvo(sinal["atr_pct"], lado_local, sinal.get("funding_pct"))
-
-            if forca < exigido:
-                decisao["motivo"] = (
-                    f"Sinal fraco (score {sinal['score']:+d}, exigido {exigido}"
-                    f"{' - lado com histórico ruim' if lado_ruim else ''}); sem chamar LLM."
-                )
+            if dispensa_llm:
                 _chamadas_llm_evitadas += 1
-            elif veto:
-                decisao["motivo"] = f"Veto: {veto}."
-                _chamadas_llm_evitadas += 1
-            elif not alvo_ok:
-                decisao["motivo"] = (
-                    f"Alvo {tp_alvo:.2f}% não cobre {FATOR_TAXA_MIN:g}x o custo total estimado ({custo_rt:.2f}% taxas+funding)."
-                )
-                _chamadas_llm_evitadas += 1
-            elif ultimo_neg and (time.time() - int(ultimo_neg.get("ts", 0))) < REPETIR_APOS_PERDA_SEG:
-                decisao["motivo"] = (
-                    f"Evitando repetir {lado_local} após prejuízo recente "
-                    f"({ultimo_neg.get('resultado_liquido_usdt'):+.4f} USDT)."
-                )
-                _chamadas_llm_evitadas += 1
+                acao = lado_local
+                decisao = {
+                    "acao": acao,
+                    "motivo": f"Sinal técnico forte ({sinal['score']:+d}) + histórico {lado_local} favorável (sem LLM)",
+                    "tamanho": 0,
+                    "simbolo": simbolo,
+                }
             else:
-                # Sinal local forte e histórico favorável dispensam o LLM; senão o LLM só confirma/veta
-                dispensa_llm = (
-                    forca >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
-                    and stats["winrate"] >= 0.6 and stats["media"] > 0
+                estudos = buscar_estudos_trade_b2(
+                    f"trade alavancagem {simbolo}", limite=3, incluir_licoes=False
                 )
-                if dispensa_llm:
-                    _chamadas_llm_evitadas += 1
-                    acao = lado_local
-                    decisao = {
-                        "acao": acao,
-                        "motivo": f"Sinal técnico forte ({sinal['score']:+d}) + histórico {lado_local} favorável (sem LLM)",
-                        "tamanho": 0,
-                    }
-                else:
-                    estudos = buscar_estudos_trade_b2(
-                        f"trade alavancagem {BINANCE_SYMBOL}", limite=3, incluir_licoes=False
+                estrategia = "Estratégia acumulada: seguir tendência, usar alavancagem de 4x e evitar giro excessivo."
+                if estudos:
+                    estrategia = "\n".join(
+                        f"- {e.get('topico','')}: {e.get('resumo','')[:280]}" for e in estudos
                     )
-                    estrategia = "Estratégia acumulada: seguir tendência, usar alavancagem até 2x e evitar giro excessivo."
-                    if estudos:
-                        estrategia = "\n".join(
-                            f"- {e.get('topico','')}: {e.get('resumo','')[:280]}" for e in estudos
-                        )
-                    licoes_txt = resumo_licoes_para_prompt()
-                    dados_mercado = buscar_dados_mercado_diretos(BINANCE_SYMBOL)
-                    prompt = f"""Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.
+                licoes_txt = resumo_licoes_para_prompt()
+                dados_mercado = buscar_dados_mercado_diretos(simbolo)
+                prompt = f"""Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.
 Objetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.
-O sinal técnico local sugere {lado_local} (score {sinal['score']:+d} de 4): RSI15m={sinal['rsi']}, ATR15m={sinal['atr_pct']}%, momentum 2h={sinal['mom_2h_pct']}%, tendência 1h={sinal['tendencia_1h']}, funding={sinal.get('funding_pct')}%.
+O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia {_nome_direcao(lado_local)} / {lado_local} (score {sinal['score']:+d} de 4; limiar ±{SCORE_MIN}): RSI15m={sinal['rsi']}, ATR15m={sinal['atr_pct']}%, momentum 2h={sinal['mom_2h_pct']}%, tendência 1h={sinal['tendencia_1h']}, funding={sinal.get('funding_pct')}%.
 Plano: stop {sl_pct:.2f}%, alvo {tp_alvo:.2f}% (RR 1:{ALVO_RR:g}), custo total estimado (taxas+funding) ~{custo_rt:.2f}%.
 Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.
 Dados diretos de mercado: {dados_mercado}
+{linha_rank}Leitura de outros ativos: {watchlist_txt}
 Conhecimento acumulado em estudo_trade/: {estrategia}
 Histórico de acertos e erros próprios: {licoes_txt or 'Ainda sem histórico suficiente; seja cauteloso.'}
-Preço atual do {BINANCE_SYMBOL}: {preco} | Saldo Demo: {saldo_usdt:.2f} USDT | Alavancagem máxima: {int(BINANCE_MAX_LEVERAGE)}x
+Preço atual do {simbolo}: {preco} | Saldo Demo: {saldo_usdt:.2f} USDT | Alavancagem máxima: {int(BINANCE_MAX_LEVERAGE)}x
 Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": "texto curto em português"}}"""
-                    resp = chamar_ia(prompt, dados_mercado, json_mode=True)
-                    dec_llm = extrair_json(resp) or {}
-                    acao_llm = str(dec_llm.get("acao", "WAIT")).upper().strip()
-                    llm_fora = (not dec_llm) or str(dec_llm.get("motivo", "")).startswith("IAs em limite")
-                    if llm_fora and MODO_APRENDIZADO:
-                        acao = lado_local
-                        decisao = {
-                            "acao": acao,
-                            "motivo": f"[{sinal['score']:+d}] LLM indisponível; seguindo sinal técnico (modo aprendizado)",
-                            "tamanho": 0,
-                        }
-                    elif acao_llm == lado_local:
-                        acao = lado_local
-                        decisao = {
-                            "acao": acao,
-                            "motivo": f"[{sinal['score']:+d}] {str(dec_llm.get('motivo', ''))[:140]}",
-                            "tamanho": 0,
-                        }
-                    else:
-                        decisao["motivo"] = (
-                            f"LLM não confirmou {lado_local}: {str(dec_llm.get('motivo', 'indisponível'))[:120]}"
-                        )
-                if acao in ("BUY", "SELL"):
-                    stop_pct, tp_pct = sl_pct, tp_alvo
+                resp = chamar_ia(prompt, dados_mercado, json_mode=True)
+                dec_llm = extrair_json(resp) or {}
+                acao_llm = str(dec_llm.get("acao", "WAIT")).upper().strip()
+                llm_fora = (not dec_llm) or str(dec_llm.get("motivo", "")).startswith("IAs em limite")
+                if llm_fora and MODO_APRENDIZADO:
+                    acao = lado_local
+                    decisao = {
+                        "acao": acao,
+                        "motivo": f"[{sinal['score']:+d}] LLM indisponível; seguindo sinal técnico (modo aprendizado)",
+                        "tamanho": 0,
+                        "simbolo": simbolo,
+                    }
+                elif acao_llm == lado_local:
+                    acao = lado_local
+                    decisao = {
+                        "acao": acao,
+                        "motivo": f"[{sinal['score']:+d}] {str(dec_llm.get('motivo', ''))[:140]}",
+                        "tamanho": 0,
+                        "simbolo": simbolo,
+                    }
+                else:
+                    decisao["motivo"] = (
+                        f"LLM não confirmou {lado_local}: {str(dec_llm.get('motivo', 'indisponível'))[:120]}"
+                    )
+                    _llm_veto[(simbolo, lado_local)] = (time.time(), str(dec_llm.get("motivo", "sem motivo"))[:80])
+            if acao in ("BUY", "SELL"):
+                stop_pct, tp_pct = sl_pct, tp_alvo
     else:
         # Modo de teste explícito (TESTE_AUTO_DEMO=true): alterna posição como antes, sem filtros
         if pos_atual > 0:
@@ -1764,6 +2749,8 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                 "tamanho": 0,
             }
 
+    decisao["simbolo"] = simbolo
+    _anotar_decisao(decisao, av)
     log_acao["decisao"] = decisao
 
     if acao in ("BUY", "SELL"):
@@ -1771,11 +2758,21 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
         if fechando:
             qtd_final = abs(pos_atual)
         else:
-            qtd_final = _calcular_quantidade_demo(saldo_usdt, preco, stop_pct)
+            qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo)
         if qtd_final <= 0:
-            decisao.update({"acao": "WAIT", "motivo": "Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem (2x).", "tamanho": 0})
+            decisao.update({"acao": "WAIT", "motivo": "Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem (4x).", "tamanho": 0})
+            _anotar_decisao(decisao, av)
             _registrar_wait(log_acao, decisao["motivo"], preco)
-            return decisao
+            return _concluir_ciclo(decisao, av)
+
+        # Limite de margem total somada entre as posições abertas (só no modo multi-ativo)
+        if operar_multi and not fechando:
+            motivo_margem = _motivo_margem_total(saldo_usdt, qtd_final, preco, abertas)
+            if motivo_margem:
+                decisao.update({"acao": "WAIT", "tamanho": 0, "motivo": motivo_margem})
+                _anotar_decisao(decisao, av)
+                _registrar_wait(log_acao, decisao["motivo"], preco)
+                return _concluir_ciclo(decisao, av)
 
         # Trava final anti-taxa / risco-retorno, imediatamente antes de abrir qualquer posição nova
         if not fechando and stop_pct and tp_pct:
@@ -1785,65 +2782,94 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                     "acao": "WAIT", "tamanho": 0,
                     "motivo": f"Trava anti-taxa: alvo {tp_pct:.2f}% < {FATOR_TAXA_MIN:g}x custo {custo_pre:.2f}% ou RR < 1:{RR_MINIMO:g}.",
                 })
+                _anotar_decisao(decisao, av)
                 _registrar_wait(log_acao, decisao["motivo"], preco)
-                return decisao
+                return _concluir_ciclo(decisao, av)
 
+        if not fechando and not TESTE_AUTO_DEMO:
+            sp = _spread_pct(simbolo)
+            if sp is not None and sp > MAX_SPREAD_PCT:
+                decisao.update({"acao": "WAIT", "tamanho": 0,
+                                "motivo": f"Spread de {simbolo} em {sp:.3f}% (> {MAX_SPREAD_PCT:.3f}%): entrada adiada."})
+                _anotar_decisao(decisao, av)
+                _registrar_wait(log_acao, decisao["motivo"], preco)
+                return _concluir_ciclo(decisao, av)
+
+        if not fechando and not garantir_alavancagem(simbolo, forcar=True):
+            decisao.update({"acao": "WAIT", "tamanho": 0,
+                            "motivo": f"Não consegui configurar alavancagem {LEVERAGE}x na Binance; entrada cancelada."})
+            _anotar_decisao(decisao, av)
+            _registrar_wait(log_acao, decisao["motivo"], preco)
+            return _concluir_ciclo(decisao, av)
+
+        if not fechando and PROTECAO_EXCHANGE:
+            _seguro(_limpar_ordens_protecao, True, simbolo)  # nenhuma ordem velha pendurada antes de abrir posição nova
+        t_envio = time.time()
         via_limit = False
         if fechando or TESTE_AUTO_DEMO or not ENTRADA_LIMIT:
-            ordem, ok = enviar_ordem(acao, qtd_final, reduce_only=fechando)
+            ordem, ok = enviar_ordem(acao, qtd_final, reduce_only=fechando, simbolo=simbolo)
         else:
             via_limit = True
-            ordem, ok, qtd_exec = enviar_ordem_limit(acao, qtd_final, False, fallback_market=LIMIT_FALLBACK_MARKET)
+            ordem, ok, qtd_exec = enviar_ordem_limit(acao, qtd_final, False, fallback_market=LIMIT_FALLBACK_MARKET, simbolo=simbolo,
+                                                  espera_seg=(6 if abertas else None))
             if ok and qtd_exec > 0:
                 qtd_final = qtd_exec
         log_acao["ordem"] = ordem
         b2_salvar(f"trades/log_{int(time.time())}.json", log_acao)
         if ok:
             decisao["tamanho"] = qtd_final
-            novo = {"ultima_ordem_ts": time.time()}
+            novo = {_k("ultima_ordem_ts", simbolo): time.time()}
             if not fechando:
                 novo.update({
-                    "entrada_ts": time.time(),
-                    "entrada_lado": acao,
-                    "entrada_preco": preco,
-                    "entrada_motivo": decisao.get("motivo", "")[:160],
-                    "entrada_score": sinal["score"] if sinal else None,
-                    "sl_pct": stop_pct,
-                    "tp_pct": tp_pct,
-                    "pico_pct": 0.0,
-                    "ultimo_motivo_saida": None,
+                    _k("entrada_ts", simbolo): time.time(),
+                    _k("entrada_lado", simbolo): acao,
+                    _k("entrada_preco", simbolo): preco,
+                    _k("entrada_motivo", simbolo): decisao.get("motivo", "")[:160],
+                    _k("entrada_score", simbolo): sinal["score"] if sinal else None,
+                    _k("sl_pct", simbolo): stop_pct,
+                    _k("tp_pct", simbolo): tp_pct,
+                    _k("pico_pct", simbolo): 0.0,
+                    _k("ultimo_motivo_saida", simbolo): None,
+                    _k("entrada_envio_ts", simbolo): t_envio,
+                    _k("stop_liquido_atual", simbolo): None,   # a vigília inicializa (stop inicial da estratégia)
+                    _k("stop_liquido_inicial", simbolo): None,
+                    _k("ultimo_degrau_armado", simbolo): 0,
+                    _k("taxa_entrada_usdt", simbolo): None,
                 })
             else:
-                novo["ultimo_motivo_saida"] = "TESTE_AUTO_DEMO"
+                novo[_k("ultimo_motivo_saida", simbolo)] = "TESTE_AUTO_DEMO"
             salvar_estado(**novo)
-            alav_int = int(max(1, min(BINANCE_MAX_LEVERAGE, 2)))
-            log(f"[Trade] Ordem {acao} ({qtd_final} {BINANCE_SYMBOL} @ {alav_int}x) enviada na Demo em {preco}.")
+            if not fechando:
+                _seguro(armar_protecoes_exchange, None, stop_pct, tp_pct, None, simbolo)  # stop + alvo reais na Binance
+            alav_int = LEVERAGE
+            log(f"[Trade] Ordem {acao} ({qtd_final} {simbolo} @ {alav_int}x) enviada na Demo em {preco}.")
         else:
             if via_limit:
                 motivo_falha = f"Limit post-only não executou em {LIMIT_ESPERA_SEG}s; entrada cancelada sem pagar taker ({str(ordem)[:80]})"
             else:
                 motivo_falha = f"Ordem rejeitada pela Binance: {str(ordem)[:120]}"
             decisao.update({"acao": "WAIT", "motivo": motivo_falha, "tamanho": 0})
-            log(f"[Trade] Ordem {acao} rejeitada: {ordem}")
+            log(f"[Trade] Ordem {acao} {simbolo} rejeitada: {ordem}")
     else:
         decisao["tamanho"] = 0
         _registrar_wait(log_acao, decisao.get("motivo", ""), preco)
 
-    return decisao
+    return _concluir_ciclo(decisao, av)
 
 
 def enviar_telegram(msg, chat_id=None):
     destino = str(chat_id or TG_CHAT_ID).strip()
     if not TG_TOKEN or not destino:
-        return
+        return False
     try:
-        requests.post(
+        r = requests.post(
             f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
             json={"chat_id": destino, "text": msg[:4000]},
             timeout=(4, 8),
         )
+        return r.status_code == 200 and bool(r.json().get("ok"))
     except Exception:
-        pass
+        return False
 
 
 def montar_relatorio_de_hora_em_hora():
@@ -1872,32 +2898,45 @@ def montar_relatorio_de_hora_em_hora():
             f"📊 Resultado líquido realizado (24h): {resultado_realizado_liquido:+.4f} USDT\n"
             f"📈 PnL aberto agora: {res['pnl_aberto']:+.4f} USDT\n"
             f"🧮 Resultado total (realizado + aberto): {resultado_total_com_aberto:+.4f} USDT\n"
-            "📌 Posições abertas: "
-            + (
-                ", ".join(res["posicoes_abertas"])
-                if res["posicoes_abertas"]
-                else "nenhuma"
-            )
+            f"📌 Posições abertas: {_texto_posicoes_degraus(res)}"
         )
     else:
         bloco_binance = "⚠️ Não consegui ler os dados da Binance Demo neste ciclo."
 
-    if _ultimos_aprendizados_sessao:
-        bloco_aprendizado = "\n".join(f"• {item}" for item in _ultimos_aprendizados_sessao[-4:])
-    else:
-        estudos = buscar_estudos_trade_b2("", limite=4, incluir_licoes=False)
-        topicos = [str(e.get("topico", "")).strip() for e in estudos if e.get("topico")]
-        bloco_aprendizado = (
-            "\n".join(f"• {t}" for t in topicos[:4])
-            if topicos
-            else "• Aguardando próximo ciclo de estudo em estudo_trade/ no B2."
-        )
+    bloco_aprendizado = _resumo_aprendizado_limpo()
 
     desenvoltura = (
         f"⏱️ Online há {horas_ativas:.1f}h | Ciclos de trade: {_ciclos_trade_rodados} "
         f"| Ordens enviadas: {_ordens_executadas_sessao} | Ciclos de estudo: {_ciclos_estudo_rodados} "
         f"| Chamadas LLM evitadas: {_chamadas_llm_evitadas}"
     )
+
+    bloco_dir = (
+        f"\n🧭 Direção (avaliações acumuladas): LONG {_cont_direcoes['LONG']} | SHORT {_cont_direcoes['SHORT']} "
+        f"| WAIT {_cont_direcoes['WAIT']} | limiar LONG >= +{SCORE_MIN} / SHORT <= -{SCORE_MIN}"
+    )
+    if _ultimo_sinal_info:
+        bloco_dir += f"\n🧭 Último ciclo: {_ultimo_sinal_info.get('resumo', '')}"
+        if _ultimo_sinal_info.get("detalhe"):
+            bloco_dir += f" [{_ultimo_sinal_info['detalhe']}]"
+        bloco_dir += f"\n📝 Motivo: {_ultimo_sinal_info.get('motivo', '')}"
+    desenvoltura += bloco_dir
+    desenvoltura += _linha_lote()
+    desenvoltura += f"\n🏆 Ranking da última varredura: {_ultimo_ranking_txt}"
+    _est_p = carregar_estado()
+    desenvoltura += (
+        f"\n🛡️ Proteção na Binance: {'ligada' if PROTECAO_EXCHANGE else 'desligada'}"
+        f" | stop {'armado' if _est_p.get('stop_ex') else 'não armado'} | alvo {'armado' if _est_p.get('tp_ex') else 'não armado'}"
+    )
+    if _multi_ativo_ativo():
+        desenvoltura += (
+            f"\n🌐 Multi-ativo: operando {', '.join(_simbolos_operaveis())} | máx. {MAX_POSICOES_ABERTAS} posições abertas "
+            f"| margem total <= {MARGEM_TOTAL_MAX_PCT*100:.0f}% do saldo"
+        )
+        protegidos = [s for s in _simbolos_gerenciados() if s != BINANCE_SYMBOL
+                      and (_est_p.get(_k("stop_ex", s)) or _est_p.get(_k("tp_ex", s)))]
+        if protegidos:
+            desenvoltura += f"\n🛡️ Também protegidos na Binance: {', '.join(protegidos)}"
 
     estado = carregar_estado()
     pausa_ate = float(estado.get("pausa_ate") or 0)
@@ -1921,46 +2960,365 @@ def montar_relatorio_de_hora_em_hora():
     )
 
 
-def rotina_relatorio_horario():
-    """Envia o relatório no Telegram a cada 1 hora (3600s) sem interromper os outros loops."""
-    while True:
-        time.sleep(TEMPO_RELATORIO_HORARIO)
+# ================= DATA/HORA (BRT) =================
+try:
+    _TZ_BR = ZoneInfo("America/Sao_Paulo")
+except Exception:
+    _TZ_BR = timezone(timedelta(hours=-3))
+
+
+def _fmt_dt(ts):
+    try:
+        return datetime.fromtimestamp(float(ts), _TZ_BR).strftime("%d/%m/%Y %H:%M:%S")
+    except Exception:
+        return "-"
+
+
+def enviar_telegram_longo(msg, chat_id=None):
+    """Envia texto grande em blocos de até 3800 caracteres (quebrando em linhas). Cada bloco tem 2 tentativas.
+    Retorna True SÓ se o Telegram aceitou todos os blocos."""
+    destino = str(chat_id or TG_CHAT_ID).strip()
+    if not TG_TOKEN or not destino:
+        log("[Telegram] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID não configurados; mensagem NÃO enviada.")
+        return False
+    blocos, atual = [], ""
+    for linha in str(msg).split("\n"):
+        while len(linha) > 3800:
+            if atual:
+                blocos.append(atual)
+                atual = ""
+            blocos.append(linha[:3800])
+            linha = linha[3800:]
+        if atual and len(atual) + len(linha) + 1 > 3800:
+            blocos.append(atual)
+            atual = linha
+        else:
+            atual = f"{atual}\n{linha}" if atual else linha
+    if atual:
+        blocos.append(atual)
+    for bloco in blocos:
+        if not (enviar_telegram(bloco, destino) or (time.sleep(2) or enviar_telegram(bloco, destino))):
+            log("[Telegram] Falha ao enviar um bloco da mensagem.")
+            return False
+    return True
+
+
+# ================= LOTE DE META (+10 USDT LÍQUIDOS) — PERSISTIDO EM JSON LOCAL =================
+_lock_lote = threading.RLock()
+_lock_envio_lote = threading.Lock()
+
+
+def _lote_padrao(numero=1):
+    return {"lote_numero": numero, "lucro_liquido_lote_atual": 0.0, "trades": [], "iniciado_em": int(time.time())}
+
+
+def _lote_carregar():
+    with _lock_lote:
         try:
-            if TG_TOKEN and TG_CHAT_ID:
-                msg = montar_relatorio_de_hora_em_hora()
-                enviar_telegram(msg, chat_id=TG_CHAT_ID)
-                log("✅ Relatório horário enviado ao Telegram.")
+            with open(LOTE_ARQUIVO, encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict) and isinstance(d.get("trades"), list):
+                d.setdefault("lote_numero", 1)
+                d["lucro_liquido_lote_atual"] = round(sum(float(t.get("liquido", 0) or 0) for t in d["trades"]), 6)
+                return d
+            log("[Lote] Arquivo do lote com formato inesperado; ignorando.")
+        except FileNotFoundError:
+            d = None
+            try:  # espelho no B2 (a nuvem pode apagar o disco local ao reiniciar)
+                d = b2_baixar(LOTE_B2)
+            except Exception:
+                d = None
+            if isinstance(d, dict) and isinstance(d.get("trades"), list):
+                d["lucro_liquido_lote_atual"] = round(sum(float(t.get("liquido", 0) or 0) for t in d["trades"]), 6)
+                return d
+        except Exception as e:
+            log(f"[Lote] Erro ao ler {LOTE_ARQUIVO}: {e}")
+        return _lote_padrao()
+
+
+def _lote_salvar(d):
+    with _lock_lote:
+        d["lucro_liquido_lote_atual"] = round(sum(float(t.get("liquido", 0) or 0) for t in d["trades"]), 6)
+        tmp = LOTE_ARQUIVO + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, LOTE_ARQUIVO)  # gravação atômica
+    try:
+        b2_salvar(LOTE_B2, d)
+    except Exception:
+        pass
+
+
+def registrar_trade_lote(trade):
+    """Acrescenta um trade fechado ao lote (sem duplicar pelo id) e verifica se a meta foi batida."""
+    with _lock_lote:
+        d = _lote_carregar()
+        if any(t.get("id") == trade.get("id") for t in d["trades"]):
+            return
+        d["trades"].append(trade)
+        _lote_salvar(d)
+        log(f"[Lote] Trade {trade.get('lado')} registrado: líquido {trade.get('liquido', 0):+.4f} | "
+            f"lote {d['lucro_liquido_lote_atual']:+.4f}/{META_LOTE_USDT:.2f} USDT")
+    verificar_meta_lote()
+
+
+def _registrar_trade_lote_fechado(simbolo, ctx, realizado, taxas, liquido, estado):
+    ctx = ctx or {}
+    lado = ctx.get("lado") or ("LONG" if estado.get(_k("entrada_lado", simbolo)) == "BUY" else "SHORT")
+    saida_ts = float(ctx.get("saida_ts") or time.time())
+    registrar_trade_lote({
+        "id": f"{simbolo}-{int(saida_ts * 1000)}",
+        "simbolo": simbolo,
+        "lado": lado,
+        "entrada_preco": ctx.get("entrada_preco") or estado.get(_k("entrada_preco", simbolo)),
+        "saida_preco": ctx.get("saida_preco"),
+        "entrada_ts": ctx.get("entrada_ts") or estado.get(_k("entrada_ts", simbolo)),
+        "saida_ts": saida_ts,
+        "motivo_saida": ctx.get("motivo") or estado.get(_k("ultimo_motivo_saida", simbolo)) or "n/d",
+        "pnl_bruto": round(float(realizado), 6),
+        "taxas_funding": round(float(taxas), 6),
+        "liquido": round(float(liquido), 6),
+    })
+
+
+def _num(v, casas=2):
+    try:
+        return f"{float(v):,.{casas}f}"
+    except (TypeError, ValueError):
+        return "-"
+
+
+def _montar_mensagem_meta(trades, total, numero):
+    trades = sorted(trades, key=lambda t: float(t.get("saida_ts") or 0))
+    assunto = f"[ZEUS] Meta de +10 USDT Atingida — Lote de +{total:.2f} USDT Líquidos"
+    linhas = [f"Lote #{numero} fechado com {len(trades)} trade(s) em ordem cronológica.", ""]
+    for i, t in enumerate(trades, 1):
+        linhas.append(
+            f"{i}) {t.get('simbolo')} {t.get('lado')} | {_fmt_dt(t.get('saida_ts'))}\n"
+            f"   entrada {_num(t.get('entrada_preco'), 4)} → saída {_num(t.get('saida_preco'), 4)}\n"
+            f"   saída: {t.get('motivo_saida')}\n"
+            f"   PnL bruto {float(t.get('pnl_bruto', 0) or 0):+.4f} | taxas/funding {float(t.get('taxas_funding', 0) or 0):+.4f}"
+            f" | líquido {float(t.get('liquido', 0) or 0):+.4f} USDT"
+        )
+    linhas += ["", f"✅ TOTAL LÍQUIDO DO LOTE: {total:+.4f} USDT"]
+    return assunto, "\n".join(linhas)
+
+
+def verificar_meta_lote():
+    """Se lucro_liquido_lote_atual >= META_LOTE_USDT: envia ao Telegram o relatório com TODO o acumulado e só então zera o lote
+    (remove da lista exatamente os trades que foram enviados). Falha de envio mantém tudo para nova tentativa."""
+    if not _lock_envio_lote.acquire(blocking=False):
+        return False
+    try:
+        with _lock_lote:
+            d = _lote_carregar()
+            enviados = list(d["trades"])
+            total = round(sum(float(t.get("liquido", 0) or 0) for t in enviados), 6)
+            numero = int(d.get("lote_numero", 1))
+        if not enviados or total < META_LOTE_USDT - 1e-9:
+            return False
+        assunto, texto = _montar_mensagem_meta(enviados, total, numero)
+        if not enviar_telegram_longo(f"🎯 {assunto}\n\n{texto}"):
+            log(f"[Lote] Meta batida ({total:+.2f} USDT) mas o envio ao Telegram falhou; lote mantido, nova tentativa em 60s.")
+            return False
+        with _lock_lote:  # envio confirmado: agora sim zera
+            atual = _lote_carregar()
+            ids = {t.get("id") for t in enviados}
+            restantes = [t for t in atual["trades"] if t.get("id") not in ids]
+            try:
+                try:
+                    with open(LOTE_HISTORICO_ARQUIVO, encoding="utf-8") as f:
+                        hist = json.load(f)
+                except Exception:
+                    hist = []
+                hist.append({"lote_numero": numero, "total_liquido": total, "enviado_em": int(time.time()),
+                             "trades": enviados})
+                with open(LOTE_HISTORICO_ARQUIVO, "w", encoding="utf-8") as f:
+                    json.dump(hist, f, ensure_ascii=False, indent=2)
+            except Exception as e:
+                log(f"[Lote] Aviso: histórico não gravado: {e}")
+            novo = _lote_padrao(numero + 1)
+            novo["trades"] = restantes
+            _lote_salvar(novo)
+        log(f"[Lote] Lote #{numero} enviado ({total:+.2f} USDT) e zerado.")
+        return True
+    finally:
+        _lock_envio_lote.release()
+
+
+def _linha_lote():
+    d = _lote_carregar()
+    return (f"\n🎯 Lote atual: {d['lucro_liquido_lote_atual']:+.2f} / {META_LOTE_USDT:.2f} USDT líquidos "
+            f"({len(d['trades'])} trades)")
+
+
+# ================= TEXTO LIMPO DE APRENDIZADO (SEM CORTAR FRASES) =================
+def _recortar_em_frases(texto, limite=300):
+    """Resume em frases COMPLETAS: soma frases inteiras até o limite; nunca corta uma frase no meio."""
+    t = re.sub(r"\s+", " ", re.sub(r"[#*`>_]+", " ", str(texto or ""))).strip()
+    if len(t) <= limite and t and t[-1] in ".!?":
+        return t
+    frases = [f for f in re.split(r"(?<=[.!?])\s+", t) if f]
+    saida = ""
+    for fr in frases:
+        if fr[-1] not in ".!?":  # última frase incompleta (texto truncado): descarta
+            break
+        cand = (saida + " " + fr).strip()
+        if len(cand) > limite and saida:
+            break
+        saida = cand
+        if len(saida) >= limite:
+            break
+    if saida:
+        return saida
+    return (t[:limite].rsplit(" ", 1)[0] + "…") if t else ""
+
+
+def _resumo_aprendizado_limpo(max_estudos=3, max_licoes=3):
+    linhas = []
+    try:
+        for e in buscar_estudos_trade_b2("", limite=max_estudos, incluir_licoes=False):
+            topico = str(e.get("topico", "")).strip()
+            resumo = _recortar_em_frases(e.get("resumo", ""), 320)
+            if topico and resumo:
+                linhas.append(f"• {topico}: {resumo}")
+            elif topico:
+                linhas.append(f"• {topico}")
+    except Exception as ex:
+        log(f"[Relatório] Falha ao ler estudos: {ex}")
+    for nota in _ultimos_aprendizados_sessao[-max_licoes:]:
+        n = _recortar_em_frases(nota, 320)
+        if n and not any(n[:40] in l for l in linhas):
+            linhas.append(f"• {n}")
+    return "\n".join(linhas) if linhas else "• Aguardando o próximo ciclo de estudo em estudo_trade/ no B2."
+
+
+def _texto_posicoes_degraus(res):
+    """Posições abertas (todos os pares) com pnl_liquido e stop_liquido_atual (mesmo cálculo da vigília)."""
+    abertas = _posicoes_abertas()
+    if abertas is None:
+        return ", ".join(res.get("posicoes_abertas") or []) or "indisponível (falha ao ler a Binance)"
+    if not abertas:
+        return "nenhuma"
+    linhas = []
+    for pos in abertas:
+        simbolo = pos["simbolo"]
+        with _lock_ordens:
+            est = _garantir_estado_degraus(pos, simbolo)
+            pnl, comp = calcular_pnl_liquido(pos, simbolo, est)
+        stop = float(est.get(_k("stop_liquido_atual", simbolo)) or 0.0)
+        ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
+        lado = "LONG" if pos["qtd"] > 0 else "SHORT"
+        linhas.append(f"{simbolo} {lado} {abs(pos['qtd'])} @ {pos['entrada']:.4f} ({LEVERAGE}x) | "
+                      f"PnL não realizado {comp['pnl_nr']:+.4f} | pnl_liquido {pnl:+.4f} USDT | "
+                      f"stop_liquido_atual {stop:+.2f} USDT (degrau {ult})")
+    return "; ".join(linhas)
+
+
+def rotina_relatorio_horario():
+    """Relatório 1 (desempenho e aprendizado) no Telegram a cada 1 hora, em horários fixos (sem acumular atraso)."""
+    intervalo = max(60, TEMPO_RELATORIO_HORARIO)
+    proximo = time.time() + intervalo
+    while True:
+        time.sleep(max(0.0, proximo - time.time()))
+        proximo += intervalo
+        if proximo < time.time():  # processo ficou parado: realinha
+            proximo = time.time() + intervalo
+        try:
+            texto = montar_relatorio_de_hora_em_hora()
+            enviado = enviar_telegram_longo(texto)
+            for _ in range(3):  # reenvia (a cada 60s) se falhou, sem passar do próximo horário
+                if enviado or time.time() + 60 >= proximo:
+                    break
+                time.sleep(60)
+                enviado = enviar_telegram_longo(texto)
+            log("✅ Relatório horário enviado ao Telegram." if enviado else "⚠️ Relatório horário NÃO foi enviado.")
         except Exception as e:
             log(f"[Relatório Horário] Erro: {e}")
 
 
-def rotina_trade():
-    global _ciclos_trade_rodados
+def rotina_meta_lote():
+    """Reenvia o relatório de meta ao Telegram se um envio anterior falhou (o lote só é zerado após o envio confirmado)."""
     while True:
+        time.sleep(60)
         try:
-            _ciclos_trade_rodados += 1
-            log("[Trade] Iniciando ciclo de análise e operação...")
-            decisao = analisar_e_operar()
-            try:
-                _persistir_contadores()
-            except Exception as e:
-                log(f"[Trade] Falha ao persistir contadores: {e}")
-            saldo = consultar_saldo()
+            verificar_meta_lote()
+        except Exception as e:
+            log(f"[Lote] Erro: {e}")
 
-            # WAIT repetido não precisa de mensagem a cada ciclo; ações sempre são notificadas
-            notificar = decisao.get("acao", "WAIT") != "WAIT" or (_ciclos_trade_rodados % max(1, TG_WAIT_A_CADA) == 0)
-            if saldo and notificar:
-                msg = (
-                    "🤖 Relatório Zeus Trader\n"
-                    f"💰 Saldo: {saldo['saldo']:.2f} USDT\n"
-                    f"📈 PnL: {saldo['pnl']:.2f} USDT\n"
-                    f"🎯 Ação: {decisao.get('acao', 'WAIT')} ({decisao.get('tamanho', 0)})\n"
-                    f"🧠 Motivo: {decisao.get('motivo', 'Sem detalhes')}"
-                )
-                enviar_telegram(msg)
+
+def rotina_trade():
+    """Loop em duas velocidades (até MAX_OPEN_POSITIONS posições simultâneas, em pares diferentes):
+    - Vigília rápida (posições abertas): a cada INTERVALO_VIGILIA_SEG (3s), só API leve, sem LLM.
+    - Varredura contínua (enquanto houver vaga): a cada INTERVALO_VARREDURA_SEG (20s), compara os pares livres e entra no melhor.
+    Após lucro volta direto à varredura; após STOP_LOSS há cooldown de 60s (em _bloqueio_entrada)."""
+    global _ciclos_trade_rodados
+    abertos_prev = set()
+    ultimo_persist = 0.0
+    ultimo_scan = 0.0
+    while True:
+        espera = INTERVALO_VARREDURA_SEG
+        try:
+            if not (BINANCE_KEY and BINANCE_SECRET):
+                log("[Trade] Binance sem chave/segredo configurados.")
+                time.sleep(INTERVALO_VARREDURA_SEG)
+                continue
+            abertas = _posicoes_abertas()
+            if abertas is None:  # API falhou: nunca tratar como "sem posição"
+                time.sleep(INTERVALO_VIGILIA_SEG)
+                continue
+
+            # posição que sumiu sem o bot fechar: stop na Binance (ou fechamento externo)
+            for simb in sorted(abertos_prev - {p["simbolo"] for p in abertas}):
+                _seguro(_conciliar_saida_exchange, simb)
+                _processar_pos_fechamento(simb, None)
+
+            # ---------- MODO VIGÍLIA RÁPIDA ----------
+            restantes = set()
+            for pos in abertas:
+                dec = vigiar_posicao_rapida(pos, pos["simbolo"])
+                if dec:
+                    _processar_pos_fechamento(pos["simbolo"], dec)
+                else:
+                    restantes.add(pos["simbolo"])
+            abertos_prev = restantes
+            if restantes and (len(restantes) >= MAX_OPEN_POSITIONS
+                              or time.time() - ultimo_scan < INTERVALO_VARREDURA_SEG):
+                time.sleep(INTERVALO_VIGILIA_SEG)  # vagas cheias, ou ainda não é hora da próxima varredura (20s)
+                continue
+            # há vaga livre (inclusive logo após fechar): varredura em busca da próxima entrada
+            ultimo_scan = time.time()
+
+            # ---------- MODO VARREDURA CONTÍNUA ----------
+            _ciclos_trade_rodados += 1
+            decisao = analisar_e_operar()
+            if time.time() - ultimo_persist >= PERSISTIR_CONTADORES_SEG:
+                ultimo_persist = time.time()
+                try:
+                    _persistir_contadores()
+                except Exception as e:
+                    log(f"[Trade] Falha ao persistir contadores: {e}")
+
+            acao = decisao.get("acao", "WAIT")
+            notificar = acao != "WAIT" or (_ciclos_trade_rodados % max(1, TG_WAIT_A_CADA) == 0)
+            if notificar:
+                saldo = consultar_saldo()
+                if saldo:
+                    enviar_telegram(
+                        "🤖 Relatório Zeus Trader\n"
+                        f"💰 Saldo: {saldo['saldo']:.2f} USDT\n"
+                        f"📈 PnL: {saldo['pnl']:.2f} USDT\n"
+                        f"🧭 Direção: {_resumo_direcao(decisao)}\n"
+                        f"🎯 Ação: {acao} {decisao.get('simbolo', '')} ({decisao.get('tamanho', 0)})\n"
+                        f"🧠 Motivo: {decisao.get('motivo', 'Sem detalhes')}\n"
+                        f"🏆 Ranking: {_ultimo_ranking_txt}\n"
+                        f"🔎 {_ultimo_watchlist_txt[:700]}"
+                    )
+            if acao in ("BUY", "SELL") or restantes:
+                espera = INTERVALO_VIGILIA_SEG  # entrou / há posição aberta: continua na vigília rápida
         except Exception as e:
             log(f"[Trade] Erro na rotina: {e}")
-        time.sleep(TEMPO_TRADE)
+        time.sleep(espera)
 
 
 # ================= TELEGRAM LOOP (MAIN) =================
@@ -2051,12 +3409,29 @@ def main():
         return
 
     log(resumo_provedores())
-    log(f"[Config] Binance {'DEMO' if BINANCE_USE_DEMO else 'REAL'} -> {BINANCE_BASE_URL} | TESTE_AUTO_DEMO={TESTE_AUTO_DEMO} | ciclo de trade {TEMPO_TRADE}s")
+    log(f"[Config] Binance {'DEMO' if BINANCE_USE_DEMO else 'REAL'} -> {BINANCE_BASE_URL} | TESTE_AUTO_DEMO={TESTE_AUTO_DEMO} | vigília {INTERVALO_VIGILIA_SEG}s / varredura {INTERVALO_VARREDURA_SEG}s")
+    log(
+        f"[Config] Watchlist: {', '.join(WATCHLIST_SYMBOLS[:WATCHLIST_MAX])} | "
+        + (
+            f"execução multi-ativo em {', '.join(_simbolos_operaveis())} (máx. {MAX_POSICOES_ABERTAS} posições, "
+            f"margem total <= {MARGEM_TOTAL_MAX_PCT*100:.0f}% do saldo)"
+            if _multi_ativo_ativo() else f"execução somente em {BINANCE_SYMBOL}"
+        )
+    )
     custo_rt = _custo_total_taxas_pct()
     log(
-        f"[Config] Alavancagem máx {BINANCE_MAX_LEVERAGE}x | margem {BINANCE_MARGEM_PCT*100:.1f}% | custo total est. ~{custo_rt:.2f}% | "
-        f"stop {STOP_MIN_PCT}-{STOP_MAX_PCT}% | RR {ALVO_RR} | score mín {SCORE_MIN} | cooldown {COOLDOWN_ORDEM_SEG}s"
+        f"[Config] Alavancagem fixa {LEVERAGE}x | margem máx. {MAX_CAPITAL_PCT*100:.0f}% por trade | até {MAX_OPEN_POSITIONS} posições simultâneas (pares diferentes) | pares: {', '.join(_simbolos_operaveis())} | custo total est. ~{custo_rt:.2f}% | "
+        f"stop {STOP_MIN_PCT}-{STOP_MAX_PCT}% | RR {ALVO_RR} | LONG >= +{SCORE_MIN} / SHORT <= -{SCORE_MIN} | cooldown {COOLDOWN_ORDEM_SEG}s"
     )
+
+    log(
+        f"[Config] Proteção na Binance {'ligada' if PROTECAO_EXCHANGE else 'desligada'} | degraus {STEP_SIZE_USDT:.2f} USDT "
+        f"(+{STEP_BUFFER_USDT:.2f} de folga) | QUICK_TP {'sem teto' if not QUICK_TP_CAP_USDT else f'{QUICK_TP_CAP_USDT:.2f}'} | vigília {INTERVALO_VIGILIA_SEG}s / "
+        f"varredura {INTERVALO_VARREDURA_SEG}s | cooldown só após STOP_LOSS ({COOLDOWN_APOS_STOP_SEG}s)"
+    )
+    if not TG_CHAT_ID:
+        log("[Config] ⚠️ TELEGRAM_CHAT_ID ausente: relatórios horários e de meta NÃO serão enviados.")
+    log(f"[Config] Relatórios no Telegram (horário + meta de lote) | lote em {LOTE_ARQUIVO} (meta {META_LOTE_USDT:.2f} USDT)")
 
     if ZEUS_MODO == "janela":
         base = f"https://api.telegram.org/bot{TG_TOKEN}"
@@ -2100,7 +3475,7 @@ def main():
     threading.Thread(target=rotina_trade, daemon=True).start()
     time.sleep(2)
     threading.Thread(target=rotina_relatorio_horario, daemon=True).start()
-    threading.Thread(target=rotina_guarda_posicao, daemon=True).start()
+    threading.Thread(target=rotina_meta_lote, daemon=True).start()
 
     offset = None
     while True:
