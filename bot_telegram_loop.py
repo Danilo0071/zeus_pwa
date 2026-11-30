@@ -146,6 +146,9 @@ STEP_SIZE_USDT = 1.00
 STEP_BUFFER_USDT = 0.10         # degrau N arma quando pnl_liquido >= N*STEP + BUFFER; o stop sobe para N*STEP
 QUICK_TP_CAP_USDT = float(os.getenv("QUICK_TP_CAP_USDT", "0"))  # 0 = SEM teto: o stop continua subindo degrau a degrau (5, 6, 7...)
 MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em USDT)
+MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # teto da perda LÍQUIDA por trade: 0,40% do notional (0 desliga)
+BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "0.60"))   # lucro líquido que arma a trava de empate (0 desliga)
+BE_STOP_USDT = float(os.getenv("BE_STOP_USDT", "-0.30"))        # stop líquido depois de armada a trava de empate
 MAX_SPREAD_PCT = float(os.getenv("MAX_SPREAD_PCT", "0.03"))   # não entra se o spread bid/ask passar de 0,03%
 MAX_HOLD_SEG = int(os.getenv("MAX_HOLD_SEG", "5400"))         # 90 min sem armar nenhum degrau: libera a vaga (0 desliga)
 PROTECAO_TP_EXCHANGE = False    # sem alvo fixo na Binance: quem realiza lucro são os degraus
@@ -2073,6 +2076,8 @@ def _conciliar_saida_exchange(simbolo=None):
     ult_ex = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
     if stop_liq_ex is not None and float(stop_liq_ex) > 0:
         motivo = f"STEP_TRAILING_TP — stop do degrau {ult_ex} acionado na Binance ({float(stop_liq_ex):+.2f} USDT líquidos)"
+    elif BE_GATILHO_USDT and stop_liq_ex is not None and abs(float(stop_liq_ex) - BE_STOP_USDT) < 1e-6:
+        motivo = f"BREAKEVEN_STOP — trava de empate acionada na Binance ({float(stop_liq_ex):+.2f} USDT líquidos)"
     else:
         motivo = "STOP_LOSS — stop acionado na Binance"
     tp = est.get(_k("tp_ex", simbolo))
@@ -2093,7 +2098,7 @@ def fechar_posicao(pos, motivo, simbolo=None):
     # Libera as ordens de proteção para não conflitar com o fechamento (reduce-only duplicado); rearma se falhar
     nivel_prev = carregar_estado().get(_k("stop_ex_pct", simbolo))
     _seguro(_limpar_ordens_protecao, False, simbolo)
-    urgente = motivo.startswith(("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS", "STEP_TRAILING_TP", "QUICK_TP", "TIMEOUT"))
+    urgente = motivo.startswith(("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS", "STEP_TRAILING_TP", "QUICK_TP", "TIMEOUT", "BREAKEVEN_STOP"))
     if SAIDA_LIMIT_NAO_URGENTE and not urgente:
         # Take profit / trailing / tempo máximo: tenta maker primeiro; o resto vai a mercado para garantir o fechamento
         ordem, ok, _q = enviar_ordem_limit(lado_fecha, abs(pos["qtd"]), reduce_only=True, fallback_market=True,
@@ -2211,7 +2216,8 @@ def _garantir_estado_degraus(pos, simbolo):
         tp = float(est.get(_k("tp_pct", simbolo)) or sl * ALVO_RR)
         risco_usdt = notional * sl / 100.0
         alvo_usdt = notional * tp / 100.0
-        stop_liq = -min(risco_usdt, MAX_STOP_MULTIPLIER * alvo_usdt)
+        teto_perda = notional * MAX_PERDA_NOTIONAL_PCT / 100.0 if MAX_PERDA_NOTIONAL_PCT else float("inf")
+        stop_liq = -min(risco_usdt, MAX_STOP_MULTIPLIER * alvo_usdt, teto_perda)
     entrada_ts = float(est.get(_k("entrada_ts", simbolo)) or 0) or time.time()
     _salvar_pos(
         simbolo,
@@ -2260,11 +2266,16 @@ def avaliar_degraus(pnl_liquido, stop_liquido_atual, ultimo_degrau_armado):
 
 
 def decidir_saida_degraus(pnl_liquido, stop_liquido_atual):
-    """Código do motivo de saída (ou None): QUICK_TP, STEP_TRAILING_TP (stop > 0) ou STOP_LOSS (stop <= 0)."""
+    """Código do motivo de saída (ou None): QUICK_TP, STEP_TRAILING_TP (stop > 0), BREAKEVEN_STOP (trava de empate)
+    ou STOP_LOSS."""
     if QUICK_TP_CAP_USDT and pnl_liquido >= QUICK_TP_CAP_USDT:
         return "QUICK_TP"
     if pnl_liquido <= stop_liquido_atual:
-        return "STEP_TRAILING_TP" if stop_liquido_atual > 0 else "STOP_LOSS"
+        if stop_liquido_atual > 0:
+            return "STEP_TRAILING_TP"
+        if BE_GATILHO_USDT and abs(stop_liquido_atual - BE_STOP_USDT) < 1e-6:
+            return "BREAKEVEN_STOP"
+        return "STOP_LOSS"
     return None
 
 
@@ -2288,10 +2299,17 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
         stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult)
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
+        titulo = f"degrau {ult_novo} armado"
+        if MAX_PERDA_NOTIONAL_PCT:  # teto de perda por trade (vale também para posição já aberta)
+            teto = abs(pos["qtd"]) * pos["entrada"] * MAX_PERDA_NOTIONAL_PCT / 100.0
+            if stop_novo < -teto:
+                stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
+        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= BE_GATILHO_USDT and stop_novo < BE_STOP_USDT):
+            stop_novo, titulo = BE_STOP_USDT, "trava de empate armada"
         if ult_novo != ult or stop_novo != stop:
             _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
-            msg = (f"🪜 Zeus {lado} {simbolo}: degrau {ult_novo} armado — pnl líquido {pnl:+.2f} USDT, "
-                   f"stop líquido travado em {stop_novo:+.2f} USDT")
+            msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
+                   f"stop líquido em {stop_novo:+.2f} USDT")
             log(f"[Degraus] {msg}")
             enviar_telegram(msg)
         _info_vigia[simbolo] = {
@@ -2315,6 +2333,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             if codigo == "STEP_TRAILING_TP":
                 motivo = (f"STEP_TRAILING_TP — degrau {ult_novo} travado em {stop_novo:+.2f} USDT líquidos "
                           f"(pnl líquido {pnl:+.4f})")
+            elif codigo == "BREAKEVEN_STOP":
+                motivo = (f"BREAKEVEN_STOP — trava de empate acionada (pnl líquido {pnl:+.4f}, "
+                          f"stop {stop_novo:+.2f} USDT)")
             elif codigo == "TIMEOUT":
                 motivo = (f"TIMEOUT — {int((time.time() - ent_ts) // 60)} min sem armar degrau (pnl líquido {pnl:+.4f}); "
                           f"libero a vaga para o melhor sinal")
@@ -3154,13 +3175,24 @@ def _linha_lote():
 
 # ================= TEXTO LIMPO DE APRENDIZADO (SEM CORTAR FRASES) =================
 def _recortar_em_frases(texto, limite=300):
-    """Resume em frases COMPLETAS: soma frases inteiras até o limite; nunca corta uma frase no meio."""
-    t = re.sub(r"\s+", " ", re.sub(r"[#*`>_]+", " ", str(texto or ""))).strip()
-    if len(t) <= limite and t and t[-1] in ".!?":
-        return t
+    """Resume em frases COMPLETAS (nunca corta no meio): remove markdown, 'persona' e títulos em caixa alta."""
+    t = re.sub(r"-{2,}|={2,}", " ", str(texto or ""))
+    t = re.sub(r"\s+", " ", re.sub(r"[#*`>_]+", " ", t)).strip()
+    t = re.sub(r"\s+\d+\.?$", "", t).strip()  # numeração solta no fim ("... 1.")
+    if not t:
+        return ""
     frases = [f for f in re.split(r"(?<=[.!?])\s+", t) if f]
+
+    def _lixo(fr):
+        letras = [c for c in fr if c.isalpha()]
+        caixa_alta = len(letras) > 12 and sum(c.isupper() for c in letras) / len(letras) > 0.6
+        return caixa_alta or bool(re.match(r"^(eu sou|ou[cç]a|aqui est[aá]|zeus[,:]?\s)", fr.strip(), re.I))
+
+    limpas = [f for f in frases if not _lixo(f)] or frases
+    if len(limpas) == 1 and len(limpas[0]) <= limite:  # nota curta e completa (mesmo sem ponto final)
+        return limpas[0].rstrip()
     saida = ""
-    for fr in frases:
+    for fr in limpas:
         if fr[-1] not in ".!?":  # última frase incompleta (texto truncado): descarta
             break
         cand = (saida + " " + fr).strip()
@@ -3169,9 +3201,7 @@ def _recortar_em_frases(texto, limite=300):
         saida = cand
         if len(saida) >= limite:
             break
-    if saida:
-        return saida
-    return (t[:limite].rsplit(" ", 1)[0] + "…") if t else ""
+    return saida or limpas[0][:limite].rsplit(" ", 1)[0]
 
 
 def _resumo_aprendizado_limpo(max_estudos=3, max_licoes=3):
