@@ -82,6 +82,8 @@ FILTROS_REFRESH_HORAS = float(os.getenv("FILTROS_REFRESH_HORAS", "6"))  # releit
 SCORE_MIN = 2     # fixo: LONG com score >= +2 e SHORT com score <= -2 (não muda por variável de ambiente)
 SCORE_FORTE = 2   # fixo em 2: nenhum caso exige score maior que +2/-2
 EXIGIR_TENDENCIA_ALINHADA = os.getenv("EXIGIR_TENDENCIA_ALINHADA", "true").lower() == "true"  # 15m e 1h na mesma direção
+EXIGIR_EMA200_1H = os.getenv("EXIGIR_EMA200_1H", "true").lower() == "true"  # LONG só acima / SHORT só abaixo da EMA200 de 1h
+EMA200_CRUZAMENTOS_MAX = int(os.getenv("EMA200_CRUZAMENTOS_MAX", "4"))     # >= 4 cruzamentos em 24h = lateral: não opera
 VOL_RATIO_MIN = float(os.getenv("VOL_RATIO_MIN", "0.7"))           # volume recente (2 candles 15m) / média de 20 candles
 MIN_ATR_PCT = float(os.getenv("MIN_ATR_PCT", "0.08"))              # mercado "morto" abaixo disso
 STOP_MIN_PCT = float(os.getenv("STOP_MIN_PCT", "0.6"))
@@ -159,8 +161,12 @@ RISK_OFF_JANELA = 6                # últimos 6 trades (todos os pares)
 RISK_OFF_PERDA_USDT = float(os.getenv("RISK_OFF_PERDA_USDT", "6"))
 RISK_OFF_FATOR = 0.5               # tamanho cai para 50% enquanto a sequência estiver ruim
 AUDITORIA_A_CADA_TRADES = 5        # o auditor manda análise ao Telegram a cada 5 trades fechados
-SEL_MIN_TRADES = 12                # amostra mínima por regime (score / volume) para o seletor agir
-SEL_JANELA = 12                    # últimos 12 trades de cada regime
+SEL_MIN_TRADES = 10                # amostra mínima por regime (score, volume, ATR, RSI, hora, par, lado) para o seletor agir
+SEL_JANELA = 20                    # últimos 20 trades de cada regime
+SEL_PERDA_MIN_USDT = 3.0           # só pausa o regime que somou pelo menos -3 USDT
+SALDO_INICIAL_REF = float(os.getenv("SALDO_INICIAL_REF", "5000"))  # banca de referência para o placar
+PLACAR_MARCO_USDT = 10.0           # avisa no Telegram a cada +10 USDT recuperados desde o fundo
+LOTE_PISO_RECOMECO_USDT = 10.0     # lote que afunda -10 USDT é arquivado e a contagem dos +10 recomeça do zero
 FUNDING_GUARDA_PCT = float(os.getenv("FUNDING_GUARDA_PCT", "0.005"))  # funding contra o lado a partir de 0,005%...
 FUNDING_GUARDA_MIN = int(os.getenv("FUNDING_GUARDA_MIN", "15"))       # ...não abre faltando <= 15 min p/ a cobrança
 MAX_SPREAD_PCT = float(os.getenv("MAX_SPREAD_PCT", "0.03"))   # não entra se o spread bid/ask passar de 0,03%
@@ -1361,18 +1367,40 @@ def _funding_atual_pct(simbolo=None):
     return None
 
 
+def _ema200_e_cruzamentos(c1h, janela=24):
+    """(EMA200 de 1h, nº de vezes que o preço cruzou a EMA200 nas últimas `janela` horas). (None, 0) sem histórico."""
+    if len(c1h) < 200 + janela:
+        return None, 0
+    k = 2.0 / 201.0
+    e = sum(c1h[:200]) / 200.0
+    serie = []
+    for v in c1h[200:]:
+        e = v * k + e * (1.0 - k)
+        serie.append(e)
+    ult = c1h[-janela:]
+    lado_prev, cruz = None, 0
+    for v, em in zip(ult, serie[-janela:]):
+        lado_atual = 1 if v > em else -1
+        if lado_prev is not None and lado_atual != lado_prev:
+            cruz += 1
+        lado_prev = lado_atual
+    return serie[-1], cruz
+
+
 def calcular_sinal_tecnico(simbolo=None):
     """Score de -4 a +4 (positivo = compra). Usa só dados públicos da Binance: zero custo de LLM.
     Componentes: EMA9/21 em 15m, EMA9/21 em 1h, RSI 15m (zona de tendência) e momentum de 2h."""
     simbolo = simbolo or BINANCE_SYMBOL
     k15 = buscar_klines("15m", 100, simbolo)
-    k1h = buscar_klines("1h", 100, simbolo)
+    k1h = buscar_klines("1h", 260, simbolo)  # 260 candles: dá histórico para a EMA200 (EMA9/21 seguem nos últimos 100)
     if not k15 or not k1h or len(k15) < 30 or len(k1h) < 30:
         return None
     c15 = [c[3] for c in k15]
-    c1h = [c[3] for c in k1h]
+    c1h_full = [c[3] for c in k1h]
+    c1h = c1h_full[-100:]
     ema9_15, ema21_15 = _ema(c15, 9), _ema(c15, 21)
     ema9_1h, ema21_1h = _ema(c1h, 9), _ema(c1h, 21)
+    ema200_1h, cruz_ema200 = _ema200_e_cruzamentos(c1h_full)
     rsi = _rsi(c15, 14)
     atr = _atr_pct(k15, 14)
     if rsi is None or atr is None:
@@ -1404,6 +1432,9 @@ def calcular_sinal_tecnico(simbolo=None):
         "tend_15m": s1,
         "tend_1h": s2,
         "vol_ratio": round(vol_ratio, 2) if vol_ratio is not None else None,
+        "preco": c15[-1],
+        "ema200_1h": round(ema200_1h, 4) if ema200_1h is not None else None,
+        "cruz_ema200": cruz_ema200,
     }
 
 
@@ -1501,12 +1532,23 @@ def _concluir_ciclo(decisao, av):
 
 def _vetos_sinal(lado, sinal):
     """Condições que impedem a entrada mesmo com score alto (custo, esticado, mercado morto)."""
-    if sinal["atr_pct"] < MIN_ATR_PCT:
-        return f"volatilidade baixa demais (ATR {sinal['atr_pct']}% < {MIN_ATR_PCT}%): não cobre as taxas"
+    piso_atr = max(MIN_ATR_PCT, FATOR_TAXA_MIN * _custo_total_taxas_pct())  # movimento típico >= 2x o custo ida+volta
+    if sinal["atr_pct"] < piso_atr:
+        return f"volatilidade baixa demais (ATR {sinal['atr_pct']}% < {piso_atr:.2f}%): não cobre as taxas"
     if EXIGIR_TENDENCIA_ALINHADA:
         dirn = 1 if lado == "BUY" else -1
         if sinal.get("tend_15m") != dirn or sinal.get("tend_1h") != dirn:
             return "tendência 15m/1h não alinhada com a direção da entrada"
+    e200 = sinal.get("ema200_1h")
+    if EXIGIR_EMA200_1H and e200:
+        preco_ref = sinal.get("preco") or 0.0
+        if sinal.get("cruz_ema200", 0) >= EMA200_CRUZAMENTOS_MAX:
+            return (f"mercado lateral: preço cruzou a EMA200 de 1h {sinal['cruz_ema200']}x nas últimas 24h "
+                    f"(>= {EMA200_CRUZAMENTOS_MAX})")
+        if lado == "BUY" and preco_ref <= e200:
+            return f"preço abaixo da EMA200 de 1h ({e200:.2f}): LONG contra o regime"
+        if lado == "SELL" and preco_ref >= e200:
+            return f"preço acima da EMA200 de 1h ({e200:.2f}): SHORT contra o regime"
     vr = sinal.get("vol_ratio")
     if vr is not None and vr < VOL_RATIO_MIN:
         return f"volume fraco (x{vr:.2f} da média < x{VOL_RATIO_MIN:.2f}): movimento sem confirmação"
@@ -2384,7 +2426,7 @@ def _processar_pos_fechamento(simbolo, decisao=None):
     ctx = {"simbolo": simbolo, "lado": lado, "entrada_preco": info.get("entrada"),
            "saida_preco": info.get("mark"), "motivo": motivo, "entrada_ts": info.get("entrada_ts") or None,
            "saida_ts": time.time(), "score": est.get(_k("entrada_score", simbolo)),
-           "vol_ratio": est.get(_k("entrada_vol", simbolo))}
+           "vol_ratio": est.get(_k("entrada_vol", simbolo)), "feat": est.get(_k("entrada_feat", simbolo)) or {}}
     try:
         fills = _fills_desde(simbolo, _inicio_posicao_ms(est, simbolo))
         lado_fecha = "SELL" if lado == "LONG" else "BUY"
@@ -2478,7 +2520,8 @@ def _categoria_bloqueio(motivo):
     if m.startswith("llm"):
         return "LLM não confirmou"
     for chave, nome in (
-        ("supervisor", "supervisor (pausa do par)"), ("seletor", "seletor (regime que perde)"), ("volume fraco", "volume fraco"),
+        ("supervisor", "supervisor (pausa do par)"), ("seletor", "seletor (regime que perde)"), ("lateral", "mercado lateral (EMA200)"),
+        ("ema200", "contra a EMA200 de 1h"), ("volume fraco", "volume fraco"),
         ("tendência 15m/1h", "tendência 15m/1h desalinhada"), ("volatilidade baixa", "volatilidade baixa"),
         ("rsi esticado", "RSI esticado"), ("funding", "funding caro"), ("zona neutra", "score neutro (abaixo de 2)"),
         ("fraco (score", "score fraco"), ("cooldown", "cooldown pós-stop"), ("pausa", "pausa por perdas/manual"),
@@ -2596,7 +2639,7 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
         )
     elif (_sup := _seguro(_supervisor_bloqueia, simbolo, lado_local)):
         r["motivo"] = _sup
-    elif (_sel := _seguro(_seletor_bloqueia, sinal)):
+    elif (_sel := _seguro(_seletor_bloqueia, sinal, simbolo, lado_local)):
         r["motivo"] = _sel
     elif (_v := _llm_veto.get((simbolo, lado_local))) and time.time() - _v[0] < LLM_VETO_CACHE_SEG:
         r["motivo"] = (f"LLM vetou {lado_local} há {int(time.time() - _v[0])}s ({_v[1]}); "
@@ -2623,6 +2666,8 @@ def analisar_e_operar():
     saldo_info = consultar_saldo()
     saldo_usdt = saldo_info["saldo"] if saldo_info else 100.0
     capital_disp = min(saldo_usdt, saldo_info.get("disponivel", saldo_usdt)) if saldo_info else saldo_usdt
+    if saldo_info:
+        _seguro(_placar_atualizar, saldo_usdt)
     operar_multi = _multi_ativo_ativo()  # OPERAR_WATCHLIST=true com outros ativos na watchlist (fora do modo de teste)
     pos_atual = _posicao_atual_simbolo(BINANCE_SYMBOL)
 
@@ -2918,6 +2963,8 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                     _k("entrada_motivo", simbolo): decisao.get("motivo", "")[:160],
                     _k("entrada_score", simbolo): sinal["score"] if sinal else None,
                     _k("entrada_vol", simbolo): sinal.get("vol_ratio") if sinal else None,
+                    _k("entrada_feat", simbolo): ({"atr": sinal.get("atr_pct"), "rsi": sinal.get("rsi"),
+                                                   "hora": time.gmtime().tm_hour} if sinal else {}),
                     _k("sl_pct", simbolo): stop_pct,
                     _k("tp_pct", simbolo): tp_pct,
                     _k("pico_pct", simbolo): 0.0,
@@ -3013,6 +3060,7 @@ def montar_relatorio_de_hora_em_hora():
             bloco_dir += f" [{_ultimo_sinal_info['detalhe']}]"
         bloco_dir += f"\n📝 Motivo: {_ultimo_sinal_info.get('motivo', '')}"
     desenvoltura += bloco_dir
+    desenvoltura += (_seguro(_linha_placar, (res or {}).get("saldo")) or "")
     desenvoltura += _linha_lote()
     desenvoltura += (_seguro(_linha_supervisor) or "")
     desenvoltura += (_seguro(_linha_bloqueios) or "")
@@ -3179,6 +3227,9 @@ def _registrar_trade_lote_fechado(simbolo, ctx, realizado, taxas, liquido, estad
         "motivo_saida": ctx.get("motivo") or estado.get(_k("ultimo_motivo_saida", simbolo)) or "n/d",
         "score": ctx.get("score") if ctx.get("score") is not None else estado.get(_k("entrada_score", simbolo)),
         "vol_ratio": ctx.get("vol_ratio") if ctx.get("vol_ratio") is not None else estado.get(_k("entrada_vol", simbolo)),
+        "atr": (ctx.get("feat") or estado.get(_k("entrada_feat", simbolo)) or {}).get("atr"),
+        "rsi": (ctx.get("feat") or estado.get(_k("entrada_feat", simbolo)) or {}).get("rsi"),
+        "hora": (ctx.get("feat") or estado.get(_k("entrada_feat", simbolo)) or {}).get("hora"),
         "pnl_bruto": round(float(realizado), 6),
         "taxas_funding": round(float(taxas), 6),
         "liquido": round(float(liquido), 6),
@@ -3214,7 +3265,7 @@ def _hist_registrar(trade):
         if any(t.get("id") == trade.get("id") for t in h):
             return
         h.append({k: trade.get(k) for k in ("id", "simbolo", "lado", "liquido", "pnl_bruto", "taxas_funding",
-                                           "motivo_saida", "entrada_ts", "saida_ts", "score", "vol_ratio")})
+                                           "motivo_saida", "entrada_ts", "saida_ts", "score", "vol_ratio", "atr", "rsi", "hora")})
         del h[:-200]
         try:
             tmp = HISTORICO_ARQUIVO + ".tmp"
@@ -3271,52 +3322,81 @@ def _linha_supervisor():
                 pausados.append(f"{simb} {'LONG' if lado == 'BUY' else 'SHORT'}")
     return (f"\n🧑‍⚖️ Supervisor: modo {modo} | últimos {len(ult)} trades: {sum(_liq(t) for t in ult):+.2f} USDT"
             + (f" | pausados: {', '.join(pausados)}" if pausados else "")
-            + (f" | regimes pausados: {', '.join(_seletor_pausados())}" if _seletor_pausados() else ""))
+            + (f" | regimes pausados: {', '.join(n for (_d, n) in _seletor_pausados())}" if _seletor_pausados() else ""))
 
 
-_OPOSTO = {"score 2": "score 3+", "score 3+": "score 2",
-           "volume baixo (<1.0)": "volume alto (>=1.0)", "volume alto (>=1.0)": "volume baixo (<1.0)"}
-
-
-def _buckets_de(score, vol):
-    b = []
+def _feat_buckets(score, vol, atr, rsi, hora, simbolo, lado):
+    """Regime do trade em cada dimensão: {dimensão: nome}. Dimensões sem dado ficam de fora."""
+    d = {}
     if score is not None:
-        b.append("score 2" if abs(int(score)) <= 2 else "score 3+")
+        d["score"] = "score 2" if abs(int(score)) <= 2 else "score 3+"
     if vol is not None:
-        b.append("volume baixo (<1.0)" if float(vol) < 1.0 else "volume alto (>=1.0)")
-    return b
+        d["volume"] = "volume baixo (<1.0)" if float(vol) < 1.0 else "volume alto (>=1.0)"
+    if atr is not None:
+        d["atr"] = "ATR baixo (<0.35%)" if float(atr) < 0.35 else "ATR alto (>=0.35%)"
+    if rsi is not None:
+        r = float(rsi) if lado == "LONG" else 100.0 - float(rsi)  # espelhado para SHORT
+        d["rsi"] = "RSI frio (<55)" if r < 55 else ("RSI médio (55-65)" if r < 65 else "RSI quente (>=65)")
+    if hora is not None:
+        h0 = int(hora) // 6 * 6
+        d["hora"] = f"UTC {h0:02d}-{h0 + 6:02d}h"
+    if simbolo:
+        d["par"] = str(simbolo)
+    if lado:
+        d["lado"] = lado
+    return d
 
 
 def _bucket_stats():
-    """{regime: (n, soma líquida, último fechamento)} sobre os últimos SEL_JANELA trades de cada regime."""
+    """{(dimensão, regime): (n, soma líquida, último fechamento)} sobre os últimos SEL_JANELA trades do regime."""
     grupos = {}
     for t in _hist_carregar():
-        for b in _buckets_de(t.get("score"), t.get("vol_ratio")):
-            grupos.setdefault(b, []).append(t)
-    return {b: (len(v[-SEL_JANELA:]), sum(_liq(x) for x in v[-SEL_JANELA:]),
-                max(float(x.get("saida_ts") or 0) for x in v[-SEL_JANELA:])) for b, v in grupos.items()}
+        for dim, nome in _feat_buckets(t.get("score"), t.get("vol_ratio"), t.get("atr"), t.get("rsi"),
+                                       t.get("hora"), t.get("simbolo"), t.get("lado")).items():
+            grupos.setdefault((dim, nome), []).append(t)
+    return {k: (len(v[-SEL_JANELA:]), sum(_liq(x) for x in v[-SEL_JANELA:]),
+                max(float(x.get("saida_ts") or 0) for x in v[-SEL_JANELA:])) for k, v in grupos.items()}
 
 
 def _seletor_pausados(st=None):
-    """Regimes pausados: soma negativa nos últimos trades ENQUANTO o regime oposto está positivo (pausa de 2h).
-    Se os dois regimes perdem, o seletor não bloqueia (quem age é o risk-off do supervisor)."""
+    """Em cada dimensão pausa (2h) o PIOR regime se ele perde de verdade (>= SEL_MIN_TRADES trades e soma <=
+    -SEL_PERDA_MIN_USDT) e existe outro regime da mesma dimensão rendendo mais por trade. O melhor nunca é pausado,
+    então o robô sempre concentra nos regimes que pagam em vez de ficar parado."""
     st = st or _bucket_stats()
+    por_dim = {}
+    for (dim, nome), (n, soma, ult) in st.items():
+        por_dim.setdefault(dim, []).append((nome, n, soma, ult))
     pausados = {}
-    for b, (n, soma, ult) in st.items():
-        if n < SEL_MIN_TRADES or soma >= 0 or time.time() - ult >= SUP_PAUSA_SEG:
+    for dim, itens in por_dim.items():
+        base = [x for x in itens if x[1] >= 5]
+        if len(base) < 2:
             continue
-        n2, soma2, _u = st.get(_OPOSTO[b], (0, 0.0, 0.0))
-        if n2 >= 5 and soma2 > 0:
-            pausados[b] = (n, soma, _OPOSTO[b], soma2)
+        melhor = max(base, key=lambda x: x[2] / x[1])
+        candidatos = [x for x in itens if x[1] >= SEL_MIN_TRADES and x[2] <= -SEL_PERDA_MIN_USDT
+                      and time.time() - x[3] < SUP_PAUSA_SEG and x[0] != melhor[0]
+                      and (x[2] / x[1]) < (melhor[2] / melhor[1])]
+        if candidatos:
+            pior = min(candidatos, key=lambda x: x[2] / x[1])
+            pausados[(dim, pior[0])] = (pior[1], pior[2], melhor[0], melhor[2])
     return pausados
 
 
-def _seletor_bloqueia(sinal):
+def _seletor_bloqueia(sinal, simbolo=None, lado=None):
     p = _seletor_pausados()
-    for b in _buckets_de(sinal.get("score"), sinal.get("vol_ratio")):
-        if b in p:
-            n, soma, outro, soma2 = p[b]
-            return (f"Seletor: regime '{b}' somou {soma:+.2f} USDT nos últimos {n} trades, enquanto '{outro}' "
+    if not p:
+        return None
+    if lado in ("BUY", "LONG"):
+        L = "LONG"
+    elif lado in ("SELL", "SHORT"):
+        L = "SHORT"
+    else:
+        L = "LONG" if sinal.get("score", 0) > 0 else "SHORT"
+    meus = _feat_buckets(sinal.get("score"), sinal.get("vol_ratio"), sinal.get("atr_pct"), sinal.get("rsi"),
+                         time.gmtime().tm_hour, simbolo, L)
+    for dim, nome in meus.items():
+        if (dim, nome) in p:
+            n, soma, outro, soma2 = p[(dim, nome)]
+            return (f"Seletor: {dim} '{nome}' somou {soma:+.2f} USDT nos últimos {n} trades, enquanto '{outro}' "
                     f"somou {soma2:+.2f}; priorizando o que paga.")
     return None
 
@@ -3333,7 +3413,14 @@ def _linhas_extras_auditoria():
         linhas.append("Por tipo de saída: " + " | ".join(f"{k} {n}x {v:+.2f}" for k, (n, v) in sorted(por_saida.items())))
     st = _bucket_stats()
     if st:
-        linhas.append("Por regime: " + " | ".join(f"{b} {n} trades {v:+.2f}" for b, (n, v, _u) in sorted(st.items())))
+        top = sorted((x for x in st.items() if x[1][0] >= 5), key=lambda x: x[1][1] / x[1][0])
+        pior = [x for x in top if x[1][1] < 0][:2]
+        melhor = [x for x in top[::-1] if x[1][1] > 0][:2]
+        fmt = lambda it: f"{it[0][1]} ({it[1][0]} trades, {it[1][1]:+.2f})"
+        if pior:
+            linhas.append("Regimes que mais perdem: " + " | ".join(fmt(i) for i in pior))
+        if melhor:
+            linhas.append("Regimes que mais pagam: " + " | ".join(fmt(i) for i in melhor))
     return linhas
 
 
@@ -3422,6 +3509,30 @@ def verificar_meta_lote():
             enviados = list(d["trades"])
             total = round(sum(float(t.get("liquido", 0) or 0) for t in enviados), 6)
             numero = int(d.get("lote_numero", 1))
+        if enviados and total <= -LOTE_PISO_RECOMECO_USDT:
+            with _lock_lote:  # arquiva o lote negativo (fica no histórico) e a contagem dos +10 recomeça do zero
+                atual = _lote_carregar()
+                ids = {t.get("id") for t in enviados}
+                restantes = [t for t in atual["trades"] if t.get("id") not in ids]
+                try:
+                    try:
+                        with open(LOTE_HISTORICO_ARQUIVO, encoding="utf-8") as f:
+                            hist = json.load(f)
+                    except Exception:
+                        hist = []
+                    hist.append({"lote_numero": numero, "total_liquido": total, "tipo": "prejuizo_arquivado",
+                                 "arquivado_em": int(time.time()), "trades": enviados})
+                    with open(LOTE_HISTORICO_ARQUIVO, "w", encoding="utf-8") as f:
+                        json.dump(hist, f, ensure_ascii=False, indent=2)
+                except Exception as e:
+                    log(f"[Lote] Aviso: histórico não gravado: {e}")
+                novo = _lote_padrao(numero + 1)
+                novo["trades"] = restantes
+                _lote_salvar(novo)
+            enviar_telegram(f"🔄 Lote #{numero} arquivado com {total:+.2f} USDT ({len(enviados)} trades). "
+                            f"A meta de +{META_LOTE_USDT:.0f} USDT recomeça do zero no lote #{numero + 1}; "
+                            f"o placar da banca continua mostrando a diferença real até {SALDO_INICIAL_REF:.0f}.")
+            return False
         if not enviados or total < META_LOTE_USDT - 1e-9:
             return False
         assunto, texto = _montar_mensagem_meta(enviados, total, numero)
@@ -3451,6 +3562,37 @@ def verificar_meta_lote():
         return True
     finally:
         _lock_envio_lote.release()
+
+
+_placar = {"min": None, "marco": 0}
+
+
+def _placar_atualizar(saldo):
+    """Marcos de +10 USDT desde o fundo da banca: avisa no Telegram a cada novo marco e quando passa da banca inicial."""
+    if saldo is None:
+        return
+    if _placar["min"] is None or saldo < _placar["min"]:
+        _placar["min"], _placar["marco"] = saldo, 0
+        return
+    marco = int((saldo - _placar["min"]) // PLACAR_MARCO_USDT)
+    if marco > _placar["marco"]:
+        _placar["marco"] = marco
+        faltam = SALDO_INICIAL_REF - saldo
+        enviar_telegram(
+            f"📈 Zeus recuperou +{marco * PLACAR_MARCO_USDT:.0f} USDT desde o fundo ({_placar['min']:.2f} → {saldo:.2f}). "
+            + (f"Faltam {faltam:.2f} para voltar a {SALDO_INICIAL_REF:.0f}." if faltam > 0
+               else f"🏆 Acima da banca inicial de {SALDO_INICIAL_REF:.0f}!")
+        )
+
+
+def _linha_placar(saldo):
+    if saldo is None:
+        return ""
+    fundo = _placar["min"] if _placar["min"] is not None else saldo
+    faltam = SALDO_INICIAL_REF - saldo
+    return (f"\n🏁 Placar: banca {saldo:.2f} | referência {SALDO_INICIAL_REF:.0f} | "
+            + (f"faltam {faltam:.2f} para voltar" if faltam > 0 else f"{-faltam:.2f} acima da referência")
+            + f" | fundo da sessão {fundo:.2f} ({saldo - fundo:+.2f})")
 
 
 def _linha_lote():
