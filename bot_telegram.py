@@ -3153,6 +3153,76 @@ def enviar_telegram_longo(msg, chat_id=None):
     return True
 
 
+# ================= ACESSIBILIDADE — mensagens claras no Telegram ====
+try:
+    import sys as _sys_tg_acess
+    _dir_tg_acess = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _dir_tg_acess not in _sys_tg_acess.path:
+        _sys_tg_acess.path.insert(0, _dir_tg_acess)
+    from zeus_acessibilidade import (
+        formatar_mensagem_telegram as _tg_formatar_mensagem,
+        formatar_resposta_clara as _tg_formatar_resposta,
+    )
+    from zeus_resiliencia import erro_amigavel as _tg_erro_amigavel
+    _TG_ACESS_OK = True
+except Exception:
+    _tg_formatar_mensagem = None
+    _tg_formatar_resposta = None
+    _tg_erro_amigavel = None
+    _TG_ACESS_OK = False
+
+
+def _tg_acess_enviar(chat_id: str, titulo: str, resumo: str,
+                     detalhes: str = "", acao: str = "") -> bool:
+    """Envia uma mensagem estruturada e legível ao Telegram.
+
+    Formata com formatar_mensagem_telegram (título + resumo + detalhes +
+    ação, em texto puro, respeitando 4000 caracteres) e envia com
+    enviar_telegram_longo. Sem o módulo, envia o texto simples montado
+    na mão. Nunca levanta erro para o loop do Telegram.
+    """
+    try:
+        if _TG_ACESS_OK:
+            _msg = _tg_formatar_mensagem(titulo, resumo, detalhes, acao)
+        else:
+            _partes = [titulo, "", resumo]
+            if detalhes:
+                _partes += ["", detalhes]
+            if acao:
+                _partes += ["", acao]
+            _msg = "\n".join(_partes)
+        return bool(enviar_telegram_longo(_msg, chat_id=chat_id))
+    except Exception:
+        return False
+
+
+def _tg_acess_resposta(resp: str) -> str:
+    """Formata a resposta do bot para leitura fácil (resumo + detalhes).
+
+    Textos curtos (até 400 caracteres) voltam como estão. Sem o módulo,
+    devolve a resposta como está. Nunca levanta erro.
+    """
+    if not _TG_ACESS_OK or not (resp or "").strip() or len(resp) <= 400:
+        return resp
+    try:
+        return _tg_formatar_resposta(resp)
+    except Exception:
+        return resp
+
+
+def _tg_acess_erro(o_que_aconteceu: str, tentado=None, proximo_passo: str = "",
+                   detalhe_tecnico: str = "") -> str:
+    """Monta um erro amigável para o usuário do Telegram. Nunca levanta erro."""
+    if not _TG_ACESS_OK:
+        return "❌ %s" % (o_que_aconteceu or "Algo não saiu como esperado.")
+    try:
+        return _tg_erro_amigavel(o_que_aconteceu, tentado=tentado,
+                                 proximo_passo=proximo_passo,
+                                 detalhe_tecnico=detalhe_tecnico)
+    except Exception:
+        return "❌ %s" % (o_que_aconteceu or "Algo não saiu como esperado.")
+
+
 # ================= LOTE DE META (+10 USDT LÍQUIDOS) — PERSISTIDO EM JSON LOCAL =================
 _lock_lote = threading.RLock()
 _lock_envio_lote = threading.Lock()
@@ -3892,6 +3962,8 @@ def tratar_update(att):
         resp = "▶️ Entradas retomadas."
     else:
         resp = gerar_resposta(texto)
+
+    resp = _tg_acess_resposta(resp)
 
     enviar_telegram(resp, chat_id=chat_id)
 
