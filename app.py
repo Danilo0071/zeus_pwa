@@ -4403,15 +4403,40 @@ def _avatar_component(_html_hash: str):
     return components.declare_component(f"zeus_avatar_{_html_hash}", path=pasta)
 
 
-# Só 4 avatares no seletor, como era antigamente: o rosto que
-# fala (padrão), a esfera 3D, o olho e o robô. As outras views
-# Zeus saíram da lista a pedido do Danilo.
+# 6 avatares no seletor, como era antigamente: o rosto que fala
+# (padrão), a esfera 3D, os dois Zeus 3D, o olho e o robô. A imagem
+# estática ("Zeus Mitológico (imagem)") NÃO volta: o Danilo
+# rejeitou imagem parada.
 AVATAR_MAP = {
     "Zeus Rosto Cyberpunk (fala)": "zeus_face",
     "Esfera 3D (Cyberpunk)": "sphere",
+    "Zeus 3D (com raios)": "zeus",
+    "Zeus Animado (personagem 3D)": "zeus_animado",
     "Olho Cibernético": "eye",
     "Robô Digital": "robot",
 }
+
+
+# Rótulos curtos dos botões rápidos de troca de avatar.
+_ZF_ROTULOS_RAPIDOS = {
+    "Zeus Rosto Cyberpunk (fala)": "Rosto",
+    "Esfera 3D (Cyberpunk)": "Esfera",
+    "Zeus 3D (com raios)": "Zeus 3D",
+    "Zeus Animado (personagem 3D)": "Animado",
+    "Olho Cibernético": "Olho",
+    "Robô Digital": "Robô",
+}
+
+
+def _zf_trocar_avatar(nome):
+    # Callback dos botões rápidos de avatar: o Streamlit roda o
+    # callback ANTES da próxima execução do script, então definir
+    # session_state["avatar_sel"] aqui é seguro — é o jeito certo
+    # de trocar o valor de um widget por botão, e NÃO dispara o
+    # StreamlitWidgetAlreadyInstantiatedError que os botões antigos
+    # causavam (eles atribuíam DEPOIS do selectbox já criado no
+    # mesmo run). O selectbox lê o novo valor no próximo run.
+    st.session_state["avatar_sel"] = nome
 
 
 # Avatar PADRÃO do topo: Zeus Rosto Cyberpunk (fala). O usuário
@@ -4484,13 +4509,29 @@ with st.sidebar:
     # os botõezinhos antigos atribuíam st.session_state["avatar_sel"]
     # DEPOIS que o selectbox já tinha sido criado no mesmo run, e
     # o Streamlit proíbe isso — o app quebrava inteiro. Os botões
-    # foram removidos; fica SÓ o selectbox abaixo. E se a sessão
+    # rápidos voltaram do JEITO SEGURO: cada um usa on_click com
+    # callback (_zf_trocar_avatar), que roda ANTES da próxima
+    # execução — nunca há atribuição de session_state["avatar_sel"]
+    # no fluxo principal depois do selectbox criado. E se a sessão
     # guardou uma opção antiga que não existe mais (ex.: a view
-    # 3D que o Danilo tinha selecionada), reseta para o rosto
-    # ANTES de criar o widget — atribuir antes é permitido.
+    # que o Danilo tinha selecionada), reseta para o rosto ANTES
+    # de criar o widget — atribuir antes é permitido.
     if st.session_state.get("avatar_sel") not in AVATAR_MAP:
         st.session_state["avatar_sel"] = ZEUS_AVATAR_FIXO
     avatar_type = st.selectbox("🤖 Avatar do Zeus", list(AVATAR_MAP.keys()), index=0, key="avatar_sel")
+    # Botões rápidos de troca de avatar (seguros: on_click).
+    st.caption("Troca rápida:")
+    _zf_cols = st.columns(3)
+    for _i, _nome_opcao in enumerate(AVATAR_MAP.keys()):
+        with _zf_cols[_i % 3]:
+            st.button(
+                _ZF_ROTULOS_RAPIDOS[_nome_opcao],
+                key=f"view_rapida_{AVATAR_MAP[_nome_opcao]}",
+                on_click=_zf_trocar_avatar,
+                args=(_nome_opcao,),
+                disabled=(_nome_opcao == avatar_type),
+                use_container_width=True,
+            )
     model_choice = st.selectbox("🧠 Modelo LLM", PROVIDERS, index=0, key="model_sel")
     st.subheader("🎙️ Voz")
     stt_label = st.selectbox("👂 Reconhecimento", ["Whisper (Groq) — melhor no celular", "Navegador — mais rápido, menos preciso"], key="stt_sel")
