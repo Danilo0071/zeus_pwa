@@ -173,6 +173,74 @@ def _zf_memoria_rotina() -> str:
             f"{res.get('novas', 0)} fato(s) novo(s). "
             f"Consolidação: {cons.get('antes', 0)} -> {cons.get('depois', 0)} fatos.")
 # ============================================================
+# ============================================================
+# AUTOAPRENDIZADO VIA LLMs — auto_aprendizado.py (2026-12-06)
+# Import opcional: sem esse arquivo ao lado do app.py, o Zeus
+# continua funcionando normalmente, só sem o autoaprendizado.
+# Não lê secrets.toml, não tem chave nenhuma aqui, não faz
+# fine-tuning e não baixa modelo local. Avatares não foram
+# tocados por esta integração.
+# ============================================================
+try:
+    import auto_aprendizado as _auto_apr
+    from auto_aprendizado import (
+        aprender_com_llm_em_segundo_plano,
+        contexto_para_prompt,
+        processar_aprenda_manual,
+        ciclo_evolucao_llm,
+    )
+    ZEUS_AUTO_OK = True
+except Exception:
+    _auto_apr = None
+    aprender_com_llm_em_segundo_plano = None
+    contexto_para_prompt = None
+    processar_aprenda_manual = None
+    ciclo_evolucao_llm = None
+    ZEUS_AUTO_OK = False
+
+
+def _zf_auto_contexto(prompt_texto: str) -> str:
+    """Contexto RAG (top 3) para injetar no system prompt. Nunca levanta erro."""
+    if not ZEUS_AUTO_OK:
+        return ""
+    try:
+        return str(contexto_para_prompt(prompt_texto) or "")
+    except Exception:
+        return ""
+
+
+def _zf_auto_aprender(prompt_usuario: str, resposta_llm: str, fonte_llm: str = "") -> None:
+    """Dispara o aprendizado em segundo plano. Nunca levanta erro."""
+    if not ZEUS_AUTO_OK:
+        return
+    try:
+        aprender_com_llm_em_segundo_plano(
+            prompt_usuario, resposta_llm, fonte_llm=fonte_llm,
+            ler_memoria=lambda: zf_mem_ler(),
+        )
+    except Exception:
+        pass
+
+
+def _zf_auto_estudar(tema: str) -> str:
+    """Modo Estudo: especialista + revisor, salva o consenso. Nunca levanta erro."""
+    if not ZEUS_AUTO_OK:
+        return "❌ Autoaprendizado indisponível: auto_aprendizado.py não está ao lado do app.py."
+    try:
+        res = ciclo_evolucao_llm(tema, ler_memoria=lambda: zf_mem_ler())
+    except Exception as e:
+        return f"❌ Falha no ciclo de evolução: {e}"
+    if not res.get("consenso"):
+        return f"❌ Sem consenso técnico claro sobre '{tema}': {res.get('motivo', '')}."
+    consenso = res["consenso"]
+    if res.get("aprendido"):
+        detalhe = "consenso salvo na memória (B2)."
+    else:
+        detalhe = "consenso extraído, mas já existia na memória (" + str(res.get("motivo", "")) + ")."
+    return (f"✅ Estudo concluído sobre '{tema}': {detalhe} "
+            f"Conhecimento: {consenso.get('conhecimento', '')}")
+
+
 # CONFIGURAÇÃO DA PÁGINA
 # ============================================================
 st.set_page_config(
@@ -1276,6 +1344,14 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
     resposta_cofre = tratar_comando_cofre_chat(prompt)
     if resposta_cofre is not None:
         return True, resposta_cofre, "cofre_b2", []
+
+    # --- Autoaprendizado (RAG): injeta os top 3 conhecimentos no system prompt ---
+    try:
+        _ctx_auto = _zf_auto_contexto(prompt)
+    except Exception:
+        _ctx_auto = ""
+    if _ctx_auto:
+        system = (system or SYS_PROMPT) + "\n\n" + _ctx_auto
 
     msgs = _normalize((get_recent_context(session_id) if use_history else []) + [{"role": "user", "content": prompt}])
     order = [model_choice] + [p for p in PROVIDERS if p != model_choice]
@@ -4787,6 +4863,35 @@ def interceptar_comando_autonomo(texto):
 def processar_prompt(prompt):
     """Substitui a versão original: primeiro verifica se é um comando de
     ação reconhecido; se não for, cai no comportamento normal de chat."""
+    # --- Autoaprendizado: atalho manual e modo estudo (não passam pela LLM normal) ---
+    if ZEUS_AUTO_OK:
+        _manual = None
+        try:
+            _manual = processar_aprenda_manual(prompt)
+        except Exception:
+            _manual = None
+        if _manual is not None:
+            sid = st.session_state.session_id
+            if _manual.get("aprendido"):
+                resposta = f"✅ Aprendido e guardado no B2: {_manual['item']['pergunta_chave']} => {_manual['item']['conhecimento']}"
+            else:
+                resposta = f"❌ Não aprendi: {_manual.get('motivo', '')}"
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "🧠 Aprendido manualmente"
+            return resposta
+        _m_estudo = re.match(r"(?i)^(?:zeus[,:]?\s*)?estudar\s+(.+)$", (prompt or "").strip())
+        if _m_estudo and _m_estudo.group(1).strip():
+            sid = st.session_state.session_id
+            resposta = _zf_auto_estudar(_m_estudo.group(1).strip())
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "🧠 Ciclo de evolução executado"
+            return resposta
     # --- Comandos de aprendizado por memória (não passam pela LLM normal) ---
     _txt_mem = (prompt or "").strip().lower()
     if _txt_mem in ("zeus aprender", "aprender memoria", "memória aprender",
@@ -4831,6 +4936,11 @@ def processar_prompt(prompt):
         st.session_state.last_info = "⚡ Comando autônomo executado"
         return resposta
     resposta = _processar_prompt_original(prompt)
+    # --- Autoaprendizado: aprende com a resposta em segundo plano, sem travar o chat ---
+    try:
+        _zf_auto_aprender(prompt, resposta, fonte_llm=str(st.session_state.get("model_sel", "groq")))
+    except Exception:
+        pass
     # --- Aprendizado automático, a cada 5 mensagens, sem nunca quebrar o chat ---
     try:
         _cont = int(st.session_state.get("_zf_memoria_contador", 0)) + 1
