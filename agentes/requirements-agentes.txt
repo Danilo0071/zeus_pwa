@@ -1,0 +1,17 @@
+# Dependências do sistema de agentes autônomos do Zeus (pasta agentes/).
+# O que já existe no requirements.txt do repo (não duplicar lá):
+#   requests  — usado por agente_github.py, agente_navegador.py (fallback) e
+#               orquestrador_evolucao.py (Telegram). Já está no requirements.txt.
+#   boto3     — NÃO é usado pelos agentes (a memória em B2 continua no app.py).
+#
+# Este arquivo lista apenas o que é NOVO/opcional para os agentes:
+#
+# Opcionais (o agente funciona sem eles; o navegador cai para o fallback
+# urllib/requests e os testes caem de pytest para unittest):
+# playwright>=1.40    # motor headless preferido de agente_navegador.py
+# selenium>=4.15      # motor headless alternativo de agente_navegador.py
+# pytest>=7.4         # runner preferido de agente_testes.py (sem ele, unittest)
+#
+# Instalação (somente se quiser os opcionais):
+#   pip install -r agentes/requirements-agentes.txt
+#   python -m playwright install chromium   # só se for usar o Playwright
