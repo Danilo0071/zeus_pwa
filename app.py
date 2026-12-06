@@ -84,6 +84,94 @@ try:
     processar_prompt = zeus_lab.instalar(globals())
 except Exception:
     pass
+
+# ============================================================
+# APRENDIZADO POR MEMÓRIA — zeus_memoria_treino.py (2026-12-06)
+# Import opcional: sem esse arquivo ao lado do app.py, o Zeus
+# continua funcionando normalmente, só sem o aprendizado novo.
+# Não lê secrets.toml, não tem chave nenhuma aqui, não faz
+# fine-tuning e não baixa modelo local. Avatares não foram
+# tocados por esta integração.
+# ============================================================
+try:
+    import zeus_memoria_treino as _mem_treino
+    ZEUS_MEMORIA_OK = True
+except Exception:
+    _mem_treino = None
+    ZEUS_MEMORIA_OK = False
+
+
+def _zf_memoria_llm(prompt_texto: str, session_id: str) -> str:
+    """Chama a LLM do próprio app e devolve só o texto (para extrair fatos)."""
+    try:
+        resultado = get_llm_response(
+            session_id, prompt_texto, "groq",
+            system="Você extrai fatos duráveis de conversas. Responda só com JSON.",
+            use_history=False,
+        )
+        if isinstance(resultado, tuple) and len(resultado) >= 2:
+            return str(resultado[1] or "")
+        return str(resultado or "")
+    except Exception:
+        return ""
+
+
+def _zf_memoria_aprender(session_id: str) -> str:
+    """Aprende com a sessão e grava só os fatos novos no B2. Nunca levanta erro."""
+    if not ZEUS_MEMORIA_OK:
+        return "❌ Aprendizado por memória indisponível: zeus_memoria_treino.py não está ao lado do app.py."
+    try:
+        res = _mem_treino.aprender_da_conversa(
+            session_id, limite=20,
+            llm_fn=lambda p: _zf_memoria_llm(p, session_id),
+            ler_memoria=lambda: zf_mem_ler(),
+            ensinar=zf_mem_ensinar,
+            obter_historico=get_recent_context,
+        )
+    except Exception as e:
+        return f"❌ Falha no aprendizado por memória: {e}"
+    if res.get("erro"):
+        return f"❌ Aprendizado por memória: {res['erro']}"
+    return (f"✅ Aprendizado por memória: {res.get('analisadas', 0)} mensagens analisadas, "
+            f"{res.get('novas', 0)} fato(s) novo(s) guardado(s) no B2, "
+            f"{res.get('ignoradas', 0)} ignorado(s) (duplicado ou sensível).")
+
+
+def _zf_memoria_consolidar() -> str:
+    """Junta duplicados na memória do B2, com backup antes de regravar."""
+    if not ZEUS_MEMORIA_OK:
+        return "❌ Aprendizado por memória indisponível: zeus_memoria_treino.py não está ao lado do app.py."
+    try:
+        res = _mem_treino.consolidar_memoria(
+            ler_memoria=lambda: zf_mem_ler(), gravar_b2=zf_b2_put_v2)
+    except Exception as e:
+        return f"❌ Falha na consolidação da memória: {e}"
+    if res.get("erro"):
+        return f"❌ Consolidação da memória: {res['erro']}"
+    return (f"✅ Memória consolidada: {res.get('antes', 0)} -> {res.get('depois', 0)} fatos, "
+            f"{res.get('removidos', 0)} removido(s). Backup: {res.get('backup', '') or '—'}.")
+
+
+def _zf_memoria_rotina() -> str:
+    """Roda aprendizado nas 5 sessões mais recentes + consolidação (uso manual e GitHub Actions)."""
+    if not ZEUS_MEMORIA_OK:
+        return "❌ Aprendizado por memória indisponível: zeus_memoria_treino.py não está ao lado do app.py."
+    try:
+        sid = st.session_state.get("session_id", "zeus_master")
+        res = _mem_treino.rotina_aprendizado_autonomo(
+            llm_fn=lambda p: _zf_memoria_llm(p, sid),
+            ler_memoria=lambda: zf_mem_ler(),
+            ensinar=zf_mem_ensinar,
+            obter_historico=get_recent_context,
+        )
+    except Exception as e:
+        return f"❌ Falha na rotina de aprendizado: {e}"
+    if res.get("erro"):
+        return f"❌ Rotina de aprendizado: {res['erro']}"
+    cons = res.get("consolidacao", {}) or {}
+    return (f"✅ Rotina de aprendizado: {res.get('sessoes', 0)} sessão(ões), "
+            f"{res.get('novas', 0)} fato(s) novo(s). "
+            f"Consolidação: {cons.get('antes', 0)} -> {cons.get('depois', 0)} fatos.")
 # ============================================================
 # CONFIGURAÇÃO DA PÁGINA
 # ============================================================
@@ -3680,6 +3768,26 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
+    st.subheader("🧠 Memória (aprendizado)")
+    if not ZEUS_MEMORIA_OK:
+        st.caption("Aprendizado por memória indisponível: zeus_memoria_treino.py não está ao lado do app.py.")
+    else:
+        if st.button("📚 Aprender desta conversa", key="btn_mem_aprender"):
+            with st.spinner("Aprendendo com a conversa..."):
+                _res_mem = _zf_memoria_aprender(st.session_state.session_id)
+            if _res_mem.startswith("❌"):
+                st.error(_res_mem)
+            else:
+                st.success(_res_mem)
+        if st.button("🧹 Consolidar memória", key="btn_mem_consolidar"):
+            with st.spinner("Consolidando a memória..."):
+                _res_mem = _zf_memoria_consolidar()
+            if _res_mem.startswith("❌"):
+                st.error(_res_mem)
+            else:
+                st.success(_res_mem)
+
+    st.divider()
     st.subheader("🌐 Internet")
     st.selectbox("Busca na web", ["Automática", "Sempre", "Desligada"], key="web_mode")
     st.divider()
@@ -4679,6 +4787,40 @@ def interceptar_comando_autonomo(texto):
 def processar_prompt(prompt):
     """Substitui a versão original: primeiro verifica se é um comando de
     ação reconhecido; se não for, cai no comportamento normal de chat."""
+    # --- Comandos de aprendizado por memória (não passam pela LLM normal) ---
+    _txt_mem = (prompt or "").strip().lower()
+    if _txt_mem in ("zeus aprender", "aprender memoria", "memória aprender",
+                    "memoria aprender", "zeus aprender memoria"):
+        sid = st.session_state.session_id
+        resposta = _zf_memoria_aprender(sid)
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🧠 Aprendizado por memória executado"
+        return resposta
+    if _txt_mem in ("zeus consolidar memoria", "consolidar memoria",
+                    "memória consolidar", "memoria consolidar",
+                    "zeus consolidar memória"):
+        sid = st.session_state.session_id
+        resposta = _zf_memoria_consolidar()
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🧠 Memória consolidada"
+        return resposta
+    if _txt_mem in ("zeus rotina memoria", "rotina memoria",
+                    "rotina memória", "aprendizado autonomo",
+                    "aprendizado autônomo", "zeus rotina memória"):
+        sid = st.session_state.session_id
+        resposta = _zf_memoria_rotina()
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🧠 Rotina de aprendizado executada"
+        return resposta
     tratado, resposta = interceptar_comando_autonomo(prompt)
     if tratado:
         sid = st.session_state.session_id
@@ -4688,7 +4830,16 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "⚡ Comando autônomo executado"
         return resposta
-    return _processar_prompt_original(prompt)
+    resposta = _processar_prompt_original(prompt)
+    # --- Aprendizado automático, a cada 5 mensagens, sem nunca quebrar o chat ---
+    try:
+        _cont = int(st.session_state.get("_zf_memoria_contador", 0)) + 1
+        st.session_state["_zf_memoria_contador"] = _cont
+        if _cont % 5 == 0:
+            _zf_memoria_aprender(st.session_state.session_id)
+    except Exception:
+        pass
+    return resposta
 
 
 try:
