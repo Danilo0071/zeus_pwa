@@ -287,13 +287,25 @@ def _zf_acess_simples(texto: str) -> str:
 
 
 def _zf_acess_ajuda() -> str:
-    """Comando 'zeus ajuda': lista os 7 comandos do dia a dia."""
+    """Comando 'zeus ajuda': lista os comandos do dia a dia."""
     if not ZEUS_ACESSIBILIDADE_OK:
         return "❌ Ajuda indisponível: pasta agentes/ não encontrada ou import falhou."
     try:
-        return _acess_texto_ajuda()
+        _ajuda = _acess_texto_ajuda()
     except Exception:
         return "❌ Não consegui mostrar a ajuda agora."
+    # Comandos da dark web entram aqui (e nao no modulo de
+    # acessibilidade) para a ligacao ficar so no app.py.
+    _linhas_dw = [
+        "zeus darkweb <termo> — busca sites .onion na dark web",
+        "zeus darkweb abrir <nº ou URL .onion> — abre a página e traz as informações",
+    ]
+    if "zeus ajuda — mostra esta lista de comandos" in _ajuda:
+        return _ajuda.replace(
+            "zeus ajuda — mostra esta lista de comandos",
+            "\n".join(_linhas_dw) + "\nzeus ajuda — mostra esta lista de comandos",
+        )
+    return _ajuda + "\n" + "\n".join(_linhas_dw)
 
 
 def _zf_acess_formatar(resposta: str) -> str:
@@ -455,6 +467,63 @@ def _zf_agentes_propostas() -> str:
                           ", ".join(a.get("path", "") for a in (_p.get("arquivos") or []))))
     _linhas.append("Responda no Telegram com CONFIRMAR <id> ou CANCELAR <id>.")
     return "\n".join(_linhas)
+
+
+# ============================================================
+# Dark web (pasta agentes/): busca no indice Ahmia + leitura
+# de paginas .onion via Tor (subprocesso). So quando o Danilo
+# pede (`zeus darkweb ...`) -- nunca automatico. NAO compra,
+# NAO faz login, NAO faz transacao: o modulo nao tem codigo
+# para isso. Padrao igual ao dos agentes: import tolerante, flag
+# ZEUS_DARKWEB_OK, e nenhuma funcao aqui levanta erro para o app.
+# Fica ANTES da chamada do chat (ver aviso no wrapper).
+# ============================================================
+try:
+    import sys as _sys_darkweb
+    import os as _os_darkweb
+    _DARKWEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _DARKWEB_DIR not in _sys_darkweb.path:
+        _sys_darkweb.path.insert(0, _DARKWEB_DIR)
+    from zeus_darkweb import (
+        buscar_darkweb as _dw_buscar_darkweb,
+        abrir_pagina as _dw_abrir_pagina,
+        formatar_resultados_busca as _dw_formatar_busca,
+        formatar_pagina_aberta as _dw_formatar_pagina,
+    )
+    ZEUS_DARKWEB_OK = True
+except Exception:
+    _dw_buscar_darkweb = None
+    _dw_abrir_pagina = None
+    _dw_formatar_busca = None
+    _dw_formatar_pagina = None
+    ZEUS_DARKWEB_OK = False
+
+
+def _zf_darkweb_buscar(termo: str) -> str:
+    """Comando 'zeus darkweb <termo>': busca sites .onion no indice Ahmia.
+
+    Sem o modulo, devolve aviso. Nunca levanta erro.
+    """
+    if not ZEUS_DARKWEB_OK:
+        return "❌ Busca na dark web indisponível: pasta agentes/ não encontrada ou import falhou."
+    try:
+        return _dw_formatar_busca(_dw_buscar_darkweb(termo))
+    except Exception:
+        return "❌ Não consegui buscar na dark web agora. Tente de novo mais tarde."
+
+
+def _zf_darkweb_abrir(destino: str) -> str:
+    """Comando 'zeus darkweb abrir <nº ou URL .onion>': abre a pagina e traz o texto.
+
+    Sem o modulo, devolve aviso. Nunca levanta erro. Se o Tor nao
+    subir neste servidor, o proprio modulo explica e sugere a busca.
+    """
+    if not ZEUS_DARKWEB_OK:
+        return "❌ Abertura de páginas .onion indisponível: pasta agentes/ não encontrada ou import falhou."
+    try:
+        return _dw_formatar_pagina(_dw_abrir_pagina(destino))
+    except Exception:
+        return "❌ Não consegui abrir essa página .onion agora. Tente de novo mais tarde."
 
 
 def _zf_auto_contexto(prompt_texto: str) -> str:
@@ -5033,6 +5102,36 @@ def processar_prompt(prompt):
         st.session_state.messages.append({"role": "assistant", "content": resposta})
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "📝 Ajuda mostrada"
+        return resposta
+    # --- Dark web: SÓ quando o Danilo pede, com o prefixo "zeus" ---
+    # O prefixo e obrigatorio aqui (diferente dos outros comandos):
+    # busca e abertura de .onion sao sensiveis e nunca disparam
+    # por acidente em conversa normal. O ramo "abrir" vem antes
+    # do ramo de busca porque ele e mais especifico.
+    _m_dw_abrir = re.match(r"(?i)^zeus[,:]?\s+darkweb\s+abrir\s*(.*)$", (prompt or "").strip())
+    if _m_dw_abrir:
+        sid = st.session_state.session_id
+        _dest = _m_dw_abrir.group(1).strip()
+        if _dest:
+            resposta = _zf_darkweb_abrir(_dest)
+        else:
+            resposta = ("Para abrir uma página .onion, use: `zeus darkweb abrir <número do resultado ou URL .onion>`.\n"
+                        "Busque primeiro com `zeus darkweb <termo>` para ver os resultados numerados.")
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🕸️ Página .onion aberta"
+        return resposta
+    _m_dw = re.match(r"(?i)^zeus[,:]?\s+darkweb\s+(.+)$", (prompt or "").strip())
+    if _m_dw and _m_dw.group(1).strip():
+        sid = st.session_state.session_id
+        resposta = _zf_darkweb_buscar(_m_dw.group(1).strip())
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🕸️ Busca na dark web"
         return resposta
     # --- Autoaprendizado: atalho manual e modo estudo (só estes dois dependem do flag) ---
     if ZEUS_AUTO_OK:
