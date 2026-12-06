@@ -2104,14 +2104,74 @@ def transcrever_audio(audio_bytes: bytes, mime: str = ""):
         return "", f"Erro na transcrição: {e}"
 
 
-def _limpar_para_fala(texto: str, limite: int = 700) -> str:
+def _limpar_para_fala(texto: str, limite: int = None) -> str:
+    # Limpa markdown/código para a fala, SEM cortar o texto: o
+    # limite antigo de 700 caracteres cortava toda resposta longa
+    # (só os primeiros ~700 caracteres viravam áudio; o resto só
+    # aparecia escrito). O corte só acontece se um limite for
+    # passado explicitamente por quem chama.
     texto = re.sub(r"```.*?```", " (código omitido) ", texto, flags=re.S)
     texto = re.sub(r"[*#`_>~|]", "", texto).strip()
-    if len(texto) > limite:
+    texto = re.sub(r"\s+", " ", texto).strip()
+    if limite is not None and len(texto) > limite:
         corte = texto[:limite]
         fim = max(corte.rfind(". "), corte.rfind("! "), corte.rfind("? "))
         texto = corte[: fim + 1] if fim > 200 else corte
     return texto
+
+
+def _dividir_em_frases(texto: str, max_chars: int = 600) -> list:
+    # Divide o texto limpo em pedaços para o TTS, sem perder nada:
+    # " ".join(pedaços) == texto. Cada pedaço tem no máximo
+    # max_chars, quebrado de preferência no fim de frase; frase
+    # longa demais é quebrada por palavras e, no limite, no meio
+    # da palavra. Pedaços curtos = síntese rápida por pedaço e
+    # timeout por pedaço (não um único timeout para a resposta
+    # inteira), então resposta longa não estoura o teto nem é
+    # cortada.
+    texto = re.sub(r"\s+", " ", (texto or "")).strip()
+    if not texto:
+        return []
+    frases = [f.strip() for f in re.findall(r"[^.!?…]+(?:[.!?…]+|$)", texto)]
+    frases = [f for f in frases if f]
+    pedacos, atual = [], ""
+
+    def _empurrar(unidade):
+        nonlocal atual
+        while len(unidade) > max_chars:
+            if atual:
+                pedacos.append(atual)
+                atual = ""
+            pedacos.append(unidade[:max_chars])
+            unidade = unidade[max_chars:].lstrip()
+        if not unidade:
+            return
+        if not atual:
+            atual = unidade
+        elif len(atual) + 1 + len(unidade) <= max_chars:
+            atual += " " + unidade
+        else:
+            pedacos.append(atual)
+            atual = unidade
+
+    for frase in frases:
+        if len(frase) <= max_chars:
+            _empurrar(frase)
+        else:
+            resto = ""
+            for palavra in frase.split(" "):
+                if not resto:
+                    resto = palavra
+                elif len(resto) + 1 + len(palavra) <= max_chars:
+                    resto += " " + palavra
+                else:
+                    _empurrar(resto)
+                    resto = palavra
+            if resto:
+                _empurrar(resto)
+    if atual:
+        pedacos.append(atual)
+    return pedacos
 
 
 PITCH_ATUAL = "+0Hz"
@@ -2127,21 +2187,39 @@ async def _edge_synth(texto, voz, rate):
     return b"".join(chunks)
 
 
-def sintetizar(texto, voz, rate=1.0):
-    texto = _limpar_para_fala(texto)
-    if not texto:
+def _edge_sintetizar_pedaco(texto, voz, rate=1.0, timeout=20):
+    # Sintetiza UM pedaço, com timeout próprio (20s). Um pedaço
+    # que falha (timeout/rede) devolve None e NÃO derruba os
+    # outros: a fala continua com os demais pedaços.
+    if not (texto or "").strip():
         return None
     pct = f"{int(round((rate - 1) * 100)):+d}%"
     try:
-        return asyncio.run(asyncio.wait_for(_edge_synth(texto, voz, pct), timeout=25)) or None
+        return asyncio.run(asyncio.wait_for(_edge_synth(texto, voz, pct), timeout=timeout)) or None
     except Exception as e:
         st.session_state.tts_erro = str(e)[:150]
         return None
 
 
+def sintetizar(texto, voz, rate=1.0):
+    # Fala a resposta INTEIRA, em pedaços: devolve a LISTA de MP3s
+    # (um por pedaço), ou None se nenhum pedaço sintetizou. Quem
+    # chama e precisa de um único bytes (prévia, botão de teste)
+    # junta com b"".join(lista).
+    texto = _limpar_para_fala(texto)
+    if not texto:
+        return None
+    audios = []
+    for pedaco in _dividir_em_frases(texto):
+        mp3 = _edge_sintetizar_pedaco(pedaco, voz, rate)
+        if mp3:
+            audios.append(mp3)
+    return audios or None
+
+
 FALLBACK_VOZES = {
-    "Francisca (pt-BR ♀)": "pt-BR-FranciscaNeural",
     "Antonio (pt-BR ♂)": "pt-BR-AntonioNeural",
+    "Francisca (pt-BR ♀)": "pt-BR-FranciscaNeural",
     "Raquel (pt-PT ♀)": "pt-PT-RaquelNeural",
     "Duarte (pt-PT ♂)": "pt-PT-DuarteNeural",
 }
@@ -2157,6 +2235,9 @@ def listar_vozes_edge():
         for v in pt:
             nome = v["ShortName"].split("-", 2)[-1].replace("Neural", "")
             vozes[f"{nome} ({v['Locale']} {'♀' if v['Gender'] == 'Female' else '♂'})"] = v["ShortName"]
+        # Voz padrão do Zeus é o Antônio: ele fica em primeiro na
+        # lista, qualquer que seja a ordem que a API devolver.
+        vozes = dict(sorted(vozes.items(), key=lambda kv: 0 if kv[1] == "pt-BR-AntonioNeural" else 1))
         return vozes or FALLBACK_VOZES
     except Exception:
         return FALLBACK_VOZES
@@ -3134,8 +3215,8 @@ def render_visao_gerar_sidebar():
 
 
 FALLBACK_VOZES_EXTRA = {
-    "Thalita multilíngue (pt-BR ♀)": "pt-BR-ThalitaMultilingualNeural", "Francisca (pt-BR ♀)": "pt-BR-FranciscaNeural",
-    "Antonio (pt-BR ♂)": "pt-BR-AntonioNeural", "Raquel (pt-PT ♀)": "pt-PT-RaquelNeural", "Duarte (pt-PT ♂)": "pt-PT-DuarteNeural",
+    "Antonio (pt-BR ♂)": "pt-BR-AntonioNeural", "Thalita multilíngue (pt-BR ♀)": "pt-BR-ThalitaMultilingualNeural", "Francisca (pt-BR ♀)": "pt-BR-FranciscaNeural",
+    "Raquel (pt-PT ♀)": "pt-PT-RaquelNeural", "Duarte (pt-PT ♂)": "pt-PT-DuarteNeural",
     "Ava multilíngue (en-US ♀)": "en-US-AvaMultilingualNeural", "Andrew multilíngue (en-US ♂)": "en-US-AndrewMultilingualNeural",
     "Emma multilíngue (en-US ♀)": "en-US-EmmaMultilingualNeural", "Brian multilíngue (en-US ♂)": "en-US-BrianMultilingualNeural",
     "Vivienne multilíngue (fr-FR ♀)": "fr-FR-VivienneMultilingualNeural", "Remy multilíngue (fr-FR ♂)": "fr-FR-RemyMultilingualNeural",
@@ -3480,7 +3561,7 @@ def testar_chaves():
 
 
 AVATAR_HTML = r"""
-<!-- ZEUS AVATAR v11 — Zeus Cyberpunk (fala): cabeça 2D, sem foto de fundo; olho/robô 2D corrigidos — resize durante o rerun não zera mais o canvas (2026-12-06) -->
+<!-- ZEUS AVATAR v12 — Zeus Cyberpunk (fala): cabeça 2D SEM o círculo ao redor do rosto (removido a pedido do Danilo, 2026-12-06); voz do navegador prefere Antônio; áudio Edge chega em pedaços (audio_list/audio_id) e toca em sequência — a resposta inteira é falada, sem o corte de 700 caracteres -->
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -3591,9 +3672,18 @@ window.addEventListener("message", function (e) {
         // Boca garantida: mexe por um tempo proporcional ao tamanho
         // da resposta (4s a 30s), mesmo que o áudio falhe ou não exista.
         ensureSpeakingFor(Math.min(30000, Math.max(4000, (a.reply || "").length * 120)));
-        speakReply(a.reply, a.audio_b64, a.audio_mime);
+        playReplyId = a.reply_id; playAudioId = a.audio_id || 0;
+        speakReply(a.reply, (a.audio_list && a.audio_list.length ? a.audio_list : (a.audio_b64 ? [a.audio_b64] : null)), a.audio_mime);
       }
     }
+  } else if (a.audio_list && (a.audio_id || 0) !== playAudioId && a.audio_list.length > playQueue.length) {
+    // Mesma resposta, novos pedaços chegaram do Python (a síntese
+    // continua nos reruns seguintes): enfileira SEM reiniciar o
+    // que já está tocando; se a fala já tinha encerrado por falta
+    // de pedaços, retoma do ponto onde parou.
+    playAudioId = a.audio_id || 0;
+    playQueue = playQueue.concat(a.audio_list.slice(playQueue.length));
+    if (!playActive) { playActive = true; setState("speaking"); playNextChunk(); }
   }
 });
 
@@ -3641,26 +3731,62 @@ function unlockAudio() {
 document.addEventListener("pointerdown", unlockAudio);
 document.addEventListener("touchstart", unlockAudio);
 
+function isAntonio(v) {
+  // Casa "Antônio"/"Antonio" com ou sem acento (o nome da voz no
+  // aparelho pode vir com ou sem acento, conforme o sistema).
+  if (!v || !v.name) return false;
+  const n = v.name.normalize ? v.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : v.name;
+  return /antonio/i.test(n);
+}
 function loadVoices() {
   if (!("speechSynthesis" in window)) return;
   let vs = window.speechSynthesis.getVoices();
   const pt = vs.filter(function (v) { return /^pt/i.test(v.lang); });
   vs = pt.concat(vs.filter(function (v) { return !/^pt/i.test(v.lang); }));
   const saved = lsGet("zeusVoice");
+  // Voz padrão do navegador é a do Antônio, quando o aparelho tem
+  // uma voz com esse nome; a escolha salva do usuário continua
+  // valendo acima do padrão. Sem Antônio no aparelho, fica a
+  // primeira pt-BR (limitação do aparelho, não do código).
+  let pickedAntonio = false;
   voiceSel.innerHTML = "";
-  vs.forEach(function (v) { const o = document.createElement("option"); o.value = v.name; o.textContent = v.name + " (" + v.lang + ")"; if (v.name === saved) o.selected = true; voiceSel.appendChild(o); });
+  vs.forEach(function (v) { const o = document.createElement("option"); o.value = v.name; o.textContent = v.name + " (" + v.lang + ")"; if (v.name === saved) o.selected = true; else if (!saved && !pickedAntonio && isAntonio(v)) { o.selected = true; pickedAntonio = true; } voiceSel.appendChild(o); });
 }
 if ("speechSynthesis" in window) { loadVoices(); window.speechSynthesis.onvoiceschanged = loadVoices; }
 voiceSel.addEventListener("change", function () { lsSet("zeusVoice", voiceSel.value); });
 
-function speakReply(text, b64, mime) {
-  if (TTS === "edge" && b64) {
+// Fila de áudio Edge: a resposta chega do Python em pedaços
+// (audio_list) e toca em sequência, sem esperar o áudio inteiro
+// para começar — o primeiro pedaço toca assim que chega, e os
+// seguintes entram na fila enquanto são sintetizados.
+let playQueue = [], playPos = 0, playReplyId = 0, playAudioId = 0, playActive = false, playIdleTimer = null, playMime = "audio/mpeg";
+function playNextChunk() {
+  clearTimeout(playIdleTimer); playIdleTimer = null;
+  if (playPos >= playQueue.length) {
+    // Fila vazia por enquanto: os próximos pedaços podem ainda
+    // estar sendo sintetizados no Python — espera 3s antes de
+    // encerrar a fala, para não cortar a sequência.
+    playIdleTimer = setTimeout(function () {
+      playIdleTimer = null;
+      if (playPos < playQueue.length) { playNextChunk(); return; }
+      playActive = false; afterSpeak();
+    }, 3000);
+    return;
+  }
+  const b64 = playQueue[playPos];
+  player.onended = function () { playPos++; playNextChunk(); };
+  player.onerror = function () { playPos++; playNextChunk(); };
+  player.src = "data:" + (playMime || "audio/mpeg") + ";base64," + b64;
+  let p = null;
+  try { p = player.play(); } catch (e) { playPos++; playNextChunk(); return; }
+  if (p && p.catch) p.catch(function () { playPos++; playNextChunk(); });
+}
+function speakReply(text, list, mime) {
+  if (TTS === "edge" && list && list.length) {
     setState("speaking");
-    player.onended = afterSpeak;
-    player.onerror = function () { speakBrowser(text); };
-    player.src = "data:" + (mime || "audio/mpeg") + ";base64," + b64;
-    const p = player.play();
-    if (p && p.catch) p.catch(function () { speakBrowser(text); });
+    playMime = mime || "audio/mpeg";
+    playActive = true; playQueue = list.slice(); playPos = 0;
+    playNextChunk();
   } else { speakBrowser(text); }
 }
 function speakBrowser(text) {
@@ -3669,7 +3795,7 @@ function speakBrowser(text) {
   const u = new SpeechSynthesisUtterance(text.replace(/[*#`_>]/g, ""));
   u.lang = "pt-BR"; u.rate = TTS_RATE; u.pitch = 0.95;
   const vs = window.speechSynthesis.getVoices();
-  const chosen = vs.find(function (v) { return v.name === voiceSel.value; }) || vs.find(function (v) { return /pt[-_]BR/i.test(v.lang); });
+  const chosen = vs.find(function (v) { return v.name === voiceSel.value; }) || vs.find(function (v) { return /pt[-_]BR/i.test(v.lang) && isAntonio(v); }) || vs.find(function (v) { return /pt[-_]BR/i.test(v.lang); });
   if (chosen) u.voice = chosen;
   let started = false;
   u.onstart = function () { started = true; }; u.onend = afterSpeak; u.onerror = afterSpeak;
@@ -4425,12 +4551,7 @@ function drawZeusCyber(t) {
   ctx.beginPath(); ctx.arc(U * 0.006, -U * 0.004, U * 0.004, 0, 7); ctx.fill();
   ctx.restore();
   ctx.restore();
-  // --- Brilho cyberpunk ao redor do rosto + HUD ---
-  glow(ac, 12 + (sp ? 10 : 0));
-  ctx.strokeStyle = ac; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.ellipse(fx, fy, FW * 0.52, FH * 0.52, 0, 0, 7); ctx.stroke(); noGlow();
-  ctx.strokeStyle = "#ffd700"; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(fx, fy, FW * 0.56, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+  // --- HUD (sem o círculo/elipse ao redor do rosto: removido a pedido do Danilo, 2026-12-06) ---
   ctx.font = "10px 'Courier New', monospace"; ctx.fillStyle = ac; ctx.textAlign = "left";
   ctx.fillText("ZEUS // CYBERPUNK", 12, H - 34);
   ctx.fillText(state.toUpperCase() + " • BOCA " + Math.round(openM * 100) + "%", 12, H - 20);
@@ -4642,6 +4763,27 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
     # componente (iframe novo), em vez de reutilizar o iframe
     # antigo com o JS antigo e só mandar novos args para ele.
     _html_hash = hashlib.md5(AVATAR_HTML.encode("utf-8")).hexdigest()[:10]
+    # Compat: sessões antigas guardavam avatar_audio como uma
+    # string base64 única; o formato novo é lista de pedaços.
+    if isinstance(st.session_state.get("avatar_audio"), str):
+        st.session_state.avatar_audio = [st.session_state.avatar_audio]
+    # DRENO da fala em pedaços: depois que a resposta chega, só o
+    # PRIMEIRO pedaço é sintetizado na hora (a primeira fala começa
+    # rápido); os demais pedaços são sintetizados um por rerun e
+    # anexados a avatar_audio, e o JS os enfileira sem reiniciar o
+    # que já toca (audio_id sobe a cada pedaço novo). Cada rerun
+    # tira um pedaço da fila, então a cadeia sempre termina.
+    _pendentes = st.session_state.get("avatar_audio_pendentes") or []
+    if _pendentes:
+        _voz_p = st.session_state.get("avatar_audio_voz", voz)
+        _rate_p = st.session_state.get("avatar_audio_rate", tts_rate)
+        _mp3_p = _edge_sintetizar_pedaco(_pendentes[0], _voz_p, _rate_p)
+        if _mp3_p:
+            _lista = list(st.session_state.get("avatar_audio") or [])
+            _lista.append(base64.b64encode(_mp3_p).decode())
+            st.session_state.avatar_audio = _lista
+            st.session_state.avatar_audio_id = st.session_state.get("avatar_audio_id", 0) + 1
+        st.session_state.avatar_audio_pendentes = _pendentes[1:]
     comp = _avatar_component(_html_hash)
     ev = comp(
         avatar=avatar_key,
@@ -4652,7 +4794,9 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
         stt_engine=stt_engine,
         tts_engine=tts_engine,
         tts_rate=tts_rate,
-        audio_b64=st.session_state.get("avatar_audio"),
+        audio_b64=(st.session_state.get("avatar_audio") or [None])[0],
+        audio_list=st.session_state.get("avatar_audio"),
+        audio_id=st.session_state.get("avatar_audio_id", 0),
         audio_mime="audio/mpeg",
         transcript=st.session_state.get("avatar_transcript"),
         key=f"zeus_avatar_{_html_hash}",
@@ -4674,13 +4818,31 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
         if texto:
             resposta = processar_prompt(texto)
         audio = None
+        pendentes = []
         if texto and tts_engine == "edge" and not resposta.startswith(("❌", "⚠️")):
-            mp3 = sintetizar(resposta, voz, tts_rate)
-            audio = base64.b64encode(mp3).decode() if mp3 else None
+            # Fala a resposta INTEIRA, sem o corte de 700 caracteres:
+            # sintetiza só o primeiro pedaço agora (primeira fala
+            # rápida) e deixa o resto para o dreno acima. Se o
+            # primeiro pedaço falhar, audio fica None e o JS cai
+            # para a voz do navegador com o texto completo.
+            _pedacos = _dividir_em_frases(_limpar_para_fala(resposta))
+            if _pedacos:
+                _mp3_0 = _edge_sintetizar_pedaco(_pedacos[0], voz, tts_rate)
+                if _mp3_0:
+                    audio = [base64.b64encode(_mp3_0).decode()]
+                    pendentes = _pedacos[1:]
         st.session_state.avatar_reply = resposta
         st.session_state.avatar_reply_id = ev["id"]
         st.session_state.avatar_audio = audio
+        st.session_state.avatar_audio_id = st.session_state.get("avatar_audio_id", 0) + 1
+        st.session_state.avatar_audio_pendentes = pendentes
+        st.session_state.avatar_audio_voz = voz
+        st.session_state.avatar_audio_rate = tts_rate
         st.session_state.avatar_transcript = texto if veio_de_audio else ""
+        st.rerun()
+    elif st.session_state.get("avatar_audio_pendentes"):
+        # Ainda há pedaços para sintetizar: novo rerun drena o
+        # próximo (o componente já recebeu a lista atualizada).
         st.rerun()
 
 
@@ -5181,7 +5343,11 @@ with st.sidebar:
     stt_label = st.selectbox("👂 Reconhecimento", ["Whisper (Groq) — melhor no celular", "Navegador — mais rápido, menos preciso"], key="stt_sel")
     tts_label = st.selectbox("🔊 Motor de voz", ["Neural (Edge) — voz natural", "Navegador — voz do aparelho"], key="tts_sel")
     _vozes = listar_vozes_edge()
-    voz_nome = st.selectbox("🗣️ Voz do Zeus", list(_vozes.keys()), key="voz_sel")
+    # Voz padrão do Zeus é a do Antônio (pt-BR-AntonioNeural). O
+    # index= vale na primeira criação do widget; a escolha do
+    # usuário depois continua valendo na sessão.
+    _idx_antonio = next((i for i, v in enumerate(_vozes.values()) if v == "pt-BR-AntonioNeural"), 0)
+    voz_nome = st.selectbox("🗣️ Voz do Zeus", list(_vozes.keys()), index=_idx_antonio, key="voz_sel")
     tts_rate = st.slider("⚡ Velocidade da fala", 0.8, 1.5, 1.0, 0.05, key="rate_sel")
     silence_s = st.slider("⏱️ Silêncio para enviar (s)", 1, 10, 2, key="silence_sel")
     stt_key = "whisper" if stt_label.startswith("Whisper") else "browser"
@@ -5199,7 +5365,8 @@ with st.sidebar:
     PITCH_ATUAL = f"{_tom:+d}Hz"
     VOLUME_ATUAL = f"{_vol:+d}%"
     if st.button("🔊 Testar voz"):
-        _mp3 = sintetizar("Olá, eu sou o Zeus. Como posso ajudar?", voz_edge, tts_rate)
+        _mp3s = sintetizar("Olá, eu sou o Zeus. Como posso ajudar?", voz_edge, tts_rate)
+        _mp3 = b"".join(_mp3s) if _mp3s else None
         if _mp3:
             st.audio(_mp3, format="audio/mp3")
         else:
@@ -5558,9 +5725,11 @@ def zf_falar(texto: str, voz: str = None):
     fn_sint = globals().get("sintetizar")
     if not fn_sint:
         return None
-    voz_usar = voz or st.session_state.get("zf_voz_ativa", "pt-BR-FranciscaNeural")
+    voz_usar = voz or st.session_state.get("zf_voz_ativa", "pt-BR-AntonioNeural")
     try:
-        return fn_sint(texto, voz_usar)
+        _res = fn_sint(texto, voz_usar)
+        # sintetizar() devolve a lista de MP3s (um por pedaço).
+        return b"".join(_res) if isinstance(_res, list) else _res
     except Exception:
         return None
 
@@ -5860,14 +6029,15 @@ def zf_render_painel():
             st.session_state.zeus_avatar_ativo = st.session_state.get("avatar_sel", ZEUS_AVATAR_FIXO)
 
             fn_vozes = globals().get("listar_todas_vozes_edge") or globals().get("listar_vozes_edge")
-            vozes_disp = fn_vozes() if fn_vozes else globals().get("FALLBACK_VOZES", {"Francisca (pt-BR)": "pt-BR-FranciscaNeural"})
+            vozes_disp = fn_vozes() if fn_vozes else globals().get("FALLBACK_VOZES", {"Antonio (pt-BR)": "pt-BR-AntonioNeural", "Francisca (pt-BR)": "pt-BR-FranciscaNeural"})
 
             filtro_voz = st.text_input("Filtrar vozes (ex: pt-BR, en-US)", key="zf_filtro_voz")
             vozes_filtradas = {k: v for k, v in vozes_disp.items() if filtro_voz.lower() in k.lower()} if filtro_voz else vozes_disp
             if not vozes_filtradas:
                 vozes_filtradas = vozes_disp
 
-            nome_voz = st.selectbox("Voz do Zeus", list(vozes_filtradas.keys()), key="zf_voz_nome")
+            _idx_antonio_painel = next((i for i, v in enumerate(vozes_filtradas.values()) if v == "pt-BR-AntonioNeural"), 0)
+            nome_voz = st.selectbox("Voz do Zeus", list(vozes_filtradas.keys()), index=_idx_antonio_painel, key="zf_voz_nome")
             st.session_state.zf_voz_ativa = vozes_filtradas[nome_voz]
 
             if st.button("Ouvir previa", key="zf_btn_previa"):
