@@ -3006,7 +3006,7 @@ ZF_ZEUS_IMG_B64 = "/9j/4AAQSkZJRgABAQAASABIAAD/4QCMRXhpZgAATU0AKgAAAAgABQESAAMAA
 
 
 AVATAR_HTML = r"""
-<!-- ZEUS AVATAR v6 — rosto falante garantido + raios sempre visíveis (2026-12-06) -->
+<!-- ZEUS AVATAR v7 — remonta garantida (2026-12-06) -->
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -4350,7 +4350,11 @@ requestAnimationFrame(frame);
 AVATAR_HTML = AVATAR_HTML.replace("__ZEUS_IMG_B64__", ZF_ZEUS_IMG_B64)
 
 
-@st.cache_resource
+# SEM @st.cache_resource aqui, de propósito: um componente declarado
+# em cache devolvia o objeto declarado antigo mesmo quando o
+# AVATAR_HTML mudava, e o Streamlit reutilizava o iframe antigo
+# com o JS antigo (o rosto não aparecia, só o robô). Declarar
+# toda vez garante que o HTML novo seja escrito e servido.
 def _avatar_component(_html_hash: str):
     pasta = os.path.join(tempfile.gettempdir(), f"zeus_avatar_{_html_hash}")
     os.makedirs(pasta, exist_ok=True)
@@ -4377,7 +4381,12 @@ ZEUS_AVATAR_FIXO = "Zeus Rosto Cyberpunk (fala)"
 
 
 def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_rate):
-    comp = _avatar_component(hashlib.md5(AVATAR_HTML.encode("utf-8")).hexdigest()[:10])
+    # O hash do HTML vai na key do componente também: quando o
+    # AVATAR_HTML mudar, o Streamlit cria uma INSTÂNCIA NOVA do
+    # componente (iframe novo), em vez de reutilizar o iframe
+    # antigo com o JS antigo e só mandar novos args para ele.
+    _html_hash = hashlib.md5(AVATAR_HTML.encode("utf-8")).hexdigest()[:10]
+    comp = _avatar_component(_html_hash)
     ev = comp(
         avatar=avatar_key,
         reply=st.session_state.get("avatar_reply"),
@@ -4390,7 +4399,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
         audio_b64=st.session_state.get("avatar_audio"),
         audio_mime="audio/mpeg",
         transcript=st.session_state.get("avatar_transcript"),
-        key="zeus_avatar",
+        key=f"zeus_avatar_{_html_hash}",
         default=None,
     )
     if ev and ev.get("id") != st.session_state.get("last_event_id"):
