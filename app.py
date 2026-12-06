@@ -4150,7 +4150,7 @@ window.addEventListener("resize", onResize); onResize(); setTimeout(onResize, 30
 
 let last = performance.now(); const t0 = last;
 // =====================================================================
-// ZEUS MITOLOGIA 3D COM RAIOS (v9)
+// ZEUS MITOLOGIA 3D COM RAIOS (v10)
 // Adaptado do bloco colado pelo usuário, com todos os nomes
 // renomeados para o prefixo zm*. O robô FICA (o comentário do bloco
 // colado dizia que ele substituía o robô — ignorado por decisão do
@@ -4240,11 +4240,13 @@ function buildZmMitologia() {
     zmGroup = new THREE.Group();
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
-    // Imagem de alta qualidade de uma estátua de Zeus (cabelo/barba brancos)
-    const zmImgUrl = 'https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?q=80&w=1024&auto=format&fit=crop';
+    // Estátua de Zeus (Júpiter) do Hermitage, mármore, barba branca, cetro e águia
+    // (Wikimedia Commons, verificada visualmente antes de usar — a URL anterior do
+    // Unsplash era uma pintura de flores, não Zeus). Imagem 1280x2040 (retrato).
+    const zmImgUrl = 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/Statue_of_Zeus_%28Hermitage%29_-_%D0%A1%D1%82%D0%B0%D1%82%D1%83%D1%8F_%D0%AE%D0%BF%D0%B8%D1%82%D0%B5%D1%80%D0%B0.jpg/1280px-Statue_of_Zeus_%28Hermitage%29_-_%D0%A1%D1%82%D0%B0%D1%82%D1%83%D1%8F_%D0%AE%D0%BF%D0%B8%D1%82%D0%B5%D1%80%D0%B0.jpg';
     loader.load(zmImgUrl, function (texture) {
       if (zmFallbackBuilt) return; // onError já construiu a figura
-      const planeGeo = new THREE.PlaneGeometry(4.5, 4.5);
+      const planeGeo = new THREE.PlaneGeometry(2.82, 4.5); // retrato 1280x2040: largura 4.5 x 0.627
       const planeMat = new THREE.MeshStandardMaterial({
         map: texture,
         transparent: true,
@@ -4256,7 +4258,7 @@ function buildZmMitologia() {
       const planeMesh = new THREE.Mesh(planeGeo, planeMat);
       planeMesh.position.y = 2.2;
       zmGroup.add(planeMesh);
-      const auraGeo = new THREE.PlaneGeometry(5.5, 5.5);
+      const auraGeo = new THREE.PlaneGeometry(3.45, 5.5); // mesma proporção do plano da imagem
       const auraMat = new THREE.MeshBasicMaterial({
         color: 0x0044ff,
         transparent: true,
@@ -4283,7 +4285,7 @@ function buildZmMitologia() {
     const boltMesh = new THREE.Mesh(boltGeo, boltMat);
     boltMesh.scale.set(0.3, 0.3, 0.3);
     // Posição aproximada da mão dele na imagem
-    boltMesh.position.set(1.4, 2.4, 1);
+    boltMesh.position.set(0.65, 3.5, 1); // mão erguida com o cetro na foto do Hermitage
     boltMesh.rotation.z = -0.5;
     boltMesh.rotation.y = 0.5;
     const sparkCount = 50;
@@ -4362,7 +4364,7 @@ function zmShootLightning() {
     zmStrikeLight.intensity = 15;
     zmStrikeLight.position.set((Math.random() - 0.5) * 2, 3 + Math.random() * 2, 2 + Math.random() * 2);
   }
-  const startPoint = new THREE.Vector3(1.4, 2.4, 1);
+  const startPoint = new THREE.Vector3(0.65, 3.5, 1); // nasce da mão com o cetro
   const endPoint = new THREE.Vector3(
     zmMouseVec.x * 5,
     zmMouseVec.y * 5 + 2,
