@@ -4629,6 +4629,215 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
 
 
 # ============================================================
+# CAMADAS 1 E 2 MOVIDAS PARA CA DE PROPOSITO (2026-12-06):
+# cofre B2 + memoria evolutiva (zf_b2_*_v2, zf_mem_ler,
+# zf_mem_ensinar, zf_mem_contexto) PRECISAM existir no momento
+# da chamada do chat (render_avatar_voice), porque os comandos
+# do wrapper (zeus aprender / consolidar memoria / zeus rotina
+# memoria) usam essas funcoes. Antes elas estavam no final do
+# arquivo e o chat rodava antes de existirem -- "zeus aprender"
+# falhava com NameError (zf_mem_ensinar is not defined). NAO
+# MOVER este bloco para depois da chamada do chat.
+# Efeito colateral conhecido e aceito: os guardas "if ... in
+# globals()" do trecho do trader (que testam _zf_b2_s3_resiliente
+# / zf_b2_get_v2 / zf_b2_put_v2) passam a disparar e definir
+# _zf_b2_cliente / _zf_b2_get / zf_b2_salvar -- o salvar/ler do
+# trader no B2, que antes era um no-op silencioso, passa a
+# funcionar como o codigo pretendia (tudo com try/except e
+# mensagem de erro amigavel).
+# ============================================================
+
+# CAMADA 1 - COFRE B2 RESILIENTE (S3 + FALLBACK NATIVO SEM QUEBRAR)
+# MOVIDO para antes do wrapper processar_prompt (antes ficava no final do app.py).
+# ==============================================================================
+import html as _zf_html
+import urllib.error as _zf_uerr
+import urllib.parse as _zf_uparse
+import urllib.request as _zf_ureq
+from difflib import SequenceMatcher as _zf_SeqMatcher
+
+_ZF_PROTEGIDOS = {"banco/zeus_chat.db", "autonomo/diario.json", "memoria/fatos.json"}
+
+
+def _zf_secret_limpo(chave: str, padrao: str = "") -> str:
+    try:
+        sec = st.secrets
+        val = sec.get(chave)
+        if not val:
+            for _, bloco in sec.items():
+                if hasattr(bloco, "get"):
+                    val = bloco.get(chave)
+                    if val:
+                        break
+        if val:
+            v = re.sub(r"\s+", "", str(val)).strip("\"'")
+            return "" if v.lower().startswith(("cole", "sua_chave", "seu_", "your_")) else v
+    except Exception:
+        pass
+    v = re.sub(r"\s+", "", str(os.environ.get(chave) or padrao)).strip("\"'")
+    return "" if v.lower().startswith(("cole", "sua_chave", "seu_", "your_")) else v
+
+
+def _zf_detalhe_erro_b2(e: Exception) -> str:
+    resp = getattr(e, "response", None) or {}
+    err = resp.get("Error") or {}
+    base = f"{type(e).__name__}: {e}"
+    if err.get("Code"):
+        base += f" [{err.get('Code')}]"
+    return base[:300]
+
+
+def _zf_b2_nao_encontrado(e: Exception) -> bool:
+    resp = getattr(e, "response", None) or {}
+    cod = (resp.get("Error") or {}).get("Code", "")
+    status = (resp.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+    if cod == "NoSuchBucket":
+        return False
+    return cod in ("NoSuchKey", "404", "NotFound") or status == 404 or type(e).__name__ == "FileNotPresent"
+
+
+@st.cache_resource
+def _zf_b2_s3_resiliente(endpoint: str, key_id: str, app_key: str):
+    import boto3
+    from botocore.config import Config
+    m = re.search(r"s3\.([a-z0-9-]+)\.backblazeb2\.com", endpoint)
+    base = dict(
+        signature_version="s3v4",
+        connect_timeout=10,
+        read_timeout=25,
+        retries={"max_attempts": 2, "mode": "standard"},
+    )
+    try:
+        cfg = Config(
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+            **base,
+        )
+    except TypeError:
+        cfg = Config(**base)
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        aws_access_key_id=key_id,
+        aws_secret_access_key=app_key,
+        region_name=m.group(1) if m else None,
+        config=cfg,
+    )
+
+
+def _zf_b2_exec(fn_s3):
+    endpoint = _zf_secret_limpo("B2_ENDPOINT", "https://s3.us-east-005.backblazeb2.com")
+    if endpoint and not endpoint.startswith("http"):
+        endpoint = "https://" + endpoint
+    bucket = _zf_secret_limpo("B2_BUCKET")
+    key_id = _zf_secret_limpo("B2_KEY_ID")
+    app_key = _zf_secret_limpo("B2_APP_KEY")
+    if not (bucket and key_id and app_key):
+        raise RuntimeError("Cofre B2 sem credenciais nos Secrets (B2_BUCKET, B2_KEY_ID, B2_APP_KEY).")
+    try:
+        return fn_s3(_zf_b2_s3_resiliente(endpoint, key_id, app_key), bucket)
+    except Exception as e:
+        if _zf_b2_nao_encontrado(e):
+            raise FileNotFoundError("Arquivo nao encontrado no cofre B2.") from e
+        raise RuntimeError(_zf_detalhe_erro_b2(e)) from e
+
+
+def zf_b2_put_v2(chave: str, dados: bytes | str, ctype: str = "application/octet-stream"):
+    body = dados.encode("utf-8") if isinstance(dados, str) else dados
+    _zf_b2_exec(lambda s3, b: s3.put_object(Bucket=b, Key=chave, Body=body, ContentType=ctype))
+    return True, f"Salvo no B2: {chave}"
+
+
+def zf_b2_get_v2(chave: str) -> bytes:
+    return _zf_b2_exec(lambda s3, b: s3.get_object(Bucket=b, Key=chave)["Body"].read())
+
+
+def zf_b2_list_v2(prefixo: str = "", limite: int = 40) -> list[tuple[str, int]]:
+    def _s3(c, b):
+        r = c.list_objects_v2(Bucket=b, Prefix=prefixo, MaxKeys=limite)
+        return [(o["Key"], o.get("Size", 0)) for o in r.get("Contents", [])]
+    return _zf_b2_exec(_s3)
+
+
+def zf_b2_delete_v2(chave: str) -> tuple[bool, str]:
+    if chave in _ZF_PROTEGIDOS:
+        return False, f"Arquivo protegido: {chave}"
+    def _s3(c, b):
+        c.head_object(Bucket=b, Key=chave)
+        c.delete_object(Bucket=b, Key=chave)
+    _zf_b2_exec(_s3)
+    return True, f"Apagado do B2: {chave}"
+# ==============================================================================
+# CAMADA 2 - MEMORIA EVOLUTIVA NO B2 (COM CACHE SEGURO E SEM SOBRESCRITA CEGA)
+# Fica logo abaixo da Camada 1, como antes.
+# ==============================================================================
+_ZF_MEM_KEY = "memoria/fatos.json"
+
+
+def _zf_norm_txt(txt: str) -> str:
+    t = unicodedata.normalize("NFKD", str(txt or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9\s]", " ", t)
+
+
+def zf_mem_ler(forcar: bool = False) -> list[dict]:
+    cache = st.session_state.get("_zf_mem_cache")
+    if cache and not forcar and (time.time() - cache["ts"] < 120):
+        return cache["fatos"]
+    try:
+        raw = zf_b2_get_v2(_ZF_MEM_KEY)
+        fatos = json.loads(raw.decode("utf-8"))
+    except FileNotFoundError:
+        fatos = []
+    except Exception:
+        return (cache or {}).get("fatos", [])
+    st.session_state["_zf_mem_cache"] = {"ts": time.time(), "fatos": fatos}
+    return fatos
+
+
+def zf_mem_ensinar(pergunta: str, resposta: str) -> str:
+    try:
+        fatos = json.loads(zf_b2_get_v2(_ZF_MEM_KEY).decode("utf-8"))
+    except FileNotFoundError:
+        fatos = []
+    except Exception as e:
+        return f"Nao consegui ler a memoria (nao sobrescrevi): {_zf_detalhe_erro_b2(e)}"
+    ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    fatos.append({"p": pergunta.strip(), "r": resposta.strip(), "ts": ts})
+    fatos = fatos[-500:]
+    try:
+        zf_b2_put_v2(_ZF_MEM_KEY, json.dumps(fatos, ensure_ascii=False, indent=1), "application/json; charset=utf-8")
+    except Exception as e:
+        return f"Nao consegui gravar a memoria: {_zf_detalhe_erro_b2(e)}"
+    st.session_state["_zf_mem_cache"] = {"ts": time.time(), "fatos": fatos}
+    return f"Aprendido e guardado no cofre B2 ({len(fatos)} fatos na memoria)."
+
+
+def _zf_mem_sim(a: str, b: str) -> float:
+    stop = {"a", "o", "as", "os", "de", "da", "do", "das", "dos", "e", "em", "um", "uma", "que", "eh", "me", "se", "no", "na"}
+    wa = " ".join(w for w in _zf_norm_txt(a).split() if w not in stop)
+    wb = " ".join(w for w in _zf_norm_txt(b).split() if w not in stop)
+    ta, tb = set(wa.split()), set(wb.split())
+    if not ta or not tb:
+        return 0.0
+    return 0.5 * len(ta & tb) / len(ta | tb) + 0.5 * _zf_SeqMatcher(None, wa, wb).ratio()
+
+
+def zf_mem_contexto(pergunta: str, n: int = 4) -> str:
+    fatos = zf_mem_ler()
+    if not fatos:
+        return ""
+    pontuados = sorted(((_zf_mem_sim(pergunta, f.get("p", "")), f) for f in fatos), key=lambda x: x[0], reverse=True)
+    uteis = [f for s, f in pontuados[:n] if s >= 0.2]
+    uteis += [f for f in fatos[-2:] if f not in uteis]
+    if not uteis:
+        return ""
+    linhas = ["[MEMORIA ENSINADA PELO CRIADOR - PRIORIZAR]"]
+    for f in uteis[: n + 2]:
+        linhas.append(f"- {f['p']}" + (f" => {f['r']}" if f.get("r") != f.get("p") else ""))
+    return "\n".join(linhas)
+
+# ============================================================
 # processar_prompt (wrapper com os comandos) -- DEFINIDO AQUI
 # DE PROPOSITO, ANTES DA CHAMADA DO CHAT (render_avatar_voice).
 # Por que: o Python resolve o nome global `processar_prompt` no
@@ -4736,7 +4945,10 @@ def processar_prompt(prompt):
         add_message(sid, "user", prompt)
         st.session_state.messages.append({"role": "assistant", "content": resposta})
         add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "🧠 Aprendizado por memória executado"
+        if resposta.startswith("✅"):
+            st.session_state.last_info = "🧠 Aprendizado por memória executado"
+        else:
+            st.session_state.last_info = "❌ Aprendizado por memória falhou"
         return resposta
     if _txt_mem in ("zeus consolidar memoria", "consolidar memoria",
                     "memória consolidar", "memoria consolidar",
@@ -4747,7 +4959,10 @@ def processar_prompt(prompt):
         add_message(sid, "user", prompt)
         st.session_state.messages.append({"role": "assistant", "content": resposta})
         add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "🧠 Memória consolidada"
+        if resposta.startswith("✅"):
+            st.session_state.last_info = "🧠 Memória consolidada"
+        else:
+            st.session_state.last_info = "❌ Consolidação da memória falhou"
         return resposta
     if _txt_mem in ("zeus rotina memoria", "rotina memoria",
                     "rotina memória", "aprendizado autonomo",
@@ -4758,7 +4973,10 @@ def processar_prompt(prompt):
         add_message(sid, "user", prompt)
         st.session_state.messages.append({"role": "assistant", "content": resposta})
         add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "🧠 Rotina de aprendizado executada"
+        if resposta.startswith("✅"):
+            st.session_state.last_info = "🧠 Rotina de aprendizado executada"
+        else:
+            st.session_state.last_info = "❌ Rotina de aprendizado falhou"
         return resposta
     # O interceptador autonomo e definido mais abaixo no arquivo
     # (usa funcoes definidas depois do trecho do chat). Quando o
@@ -6899,195 +7117,11 @@ except Exception as _zf_err_tr_ui:
 
 
 # ==============================================================================
-# CAMADA 1 - COFRE B2 RESILIENTE (S3 + FALLBACK NATIVO SEM QUEBRAR)
-# Cole este bloco no final do app.py
-# ==============================================================================
-import html as _zf_html
-import urllib.error as _zf_uerr
-import urllib.parse as _zf_uparse
-import urllib.request as _zf_ureq
-from difflib import SequenceMatcher as _zf_SeqMatcher
+# (As Camadas 1 e 2 -- cofre B2 + memoria evolutiva -- foram MOVIDAS
+# para antes do wrapper processar_prompt: os comandos "zeus aprender" /
+# "consolidar memoria" / "zeus rotina memoria" precisam delas no
+# momento da chamada do chat. NAO recriar as funcoes aqui.)
 
-_ZF_PROTEGIDOS = {"banco/zeus_chat.db", "autonomo/diario.json", "memoria/fatos.json"}
-
-
-def _zf_secret_limpo(chave: str, padrao: str = "") -> str:
-    try:
-        sec = st.secrets
-        val = sec.get(chave)
-        if not val:
-            for _, bloco in sec.items():
-                if hasattr(bloco, "get"):
-                    val = bloco.get(chave)
-                    if val:
-                        break
-        if val:
-            v = re.sub(r"\s+", "", str(val)).strip("\"'")
-            return "" if v.lower().startswith(("cole", "sua_chave", "seu_", "your_")) else v
-    except Exception:
-        pass
-    v = re.sub(r"\s+", "", str(os.environ.get(chave) or padrao)).strip("\"'")
-    return "" if v.lower().startswith(("cole", "sua_chave", "seu_", "your_")) else v
-
-
-def _zf_detalhe_erro_b2(e: Exception) -> str:
-    resp = getattr(e, "response", None) or {}
-    err = resp.get("Error") or {}
-    base = f"{type(e).__name__}: {e}"
-    if err.get("Code"):
-        base += f" [{err.get('Code')}]"
-    return base[:300]
-
-
-def _zf_b2_nao_encontrado(e: Exception) -> bool:
-    resp = getattr(e, "response", None) or {}
-    cod = (resp.get("Error") or {}).get("Code", "")
-    status = (resp.get("ResponseMetadata") or {}).get("HTTPStatusCode")
-    if cod == "NoSuchBucket":
-        return False
-    return cod in ("NoSuchKey", "404", "NotFound") or status == 404 or type(e).__name__ == "FileNotPresent"
-
-
-@st.cache_resource
-def _zf_b2_s3_resiliente(endpoint: str, key_id: str, app_key: str):
-    import boto3
-    from botocore.config import Config
-    m = re.search(r"s3\.([a-z0-9-]+)\.backblazeb2\.com", endpoint)
-    base = dict(
-        signature_version="s3v4",
-        connect_timeout=10,
-        read_timeout=25,
-        retries={"max_attempts": 2, "mode": "standard"},
-    )
-    try:
-        cfg = Config(
-            request_checksum_calculation="when_required",
-            response_checksum_validation="when_required",
-            **base,
-        )
-    except TypeError:
-        cfg = Config(**base)
-    return boto3.client(
-        "s3",
-        endpoint_url=endpoint,
-        aws_access_key_id=key_id,
-        aws_secret_access_key=app_key,
-        region_name=m.group(1) if m else None,
-        config=cfg,
-    )
-
-
-def _zf_b2_exec(fn_s3):
-    endpoint = _zf_secret_limpo("B2_ENDPOINT", "https://s3.us-east-005.backblazeb2.com")
-    if endpoint and not endpoint.startswith("http"):
-        endpoint = "https://" + endpoint
-    bucket = _zf_secret_limpo("B2_BUCKET")
-    key_id = _zf_secret_limpo("B2_KEY_ID")
-    app_key = _zf_secret_limpo("B2_APP_KEY")
-    if not (bucket and key_id and app_key):
-        raise RuntimeError("Cofre B2 sem credenciais nos Secrets (B2_BUCKET, B2_KEY_ID, B2_APP_KEY).")
-    try:
-        return fn_s3(_zf_b2_s3_resiliente(endpoint, key_id, app_key), bucket)
-    except Exception as e:
-        if _zf_b2_nao_encontrado(e):
-            raise FileNotFoundError("Arquivo nao encontrado no cofre B2.") from e
-        raise RuntimeError(_zf_detalhe_erro_b2(e)) from e
-
-
-def zf_b2_put_v2(chave: str, dados: bytes | str, ctype: str = "application/octet-stream"):
-    body = dados.encode("utf-8") if isinstance(dados, str) else dados
-    _zf_b2_exec(lambda s3, b: s3.put_object(Bucket=b, Key=chave, Body=body, ContentType=ctype))
-    return True, f"Salvo no B2: {chave}"
-
-
-def zf_b2_get_v2(chave: str) -> bytes:
-    return _zf_b2_exec(lambda s3, b: s3.get_object(Bucket=b, Key=chave)["Body"].read())
-
-
-def zf_b2_list_v2(prefixo: str = "", limite: int = 40) -> list[tuple[str, int]]:
-    def _s3(c, b):
-        r = c.list_objects_v2(Bucket=b, Prefix=prefixo, MaxKeys=limite)
-        return [(o["Key"], o.get("Size", 0)) for o in r.get("Contents", [])]
-    return _zf_b2_exec(_s3)
-
-
-def zf_b2_delete_v2(chave: str) -> tuple[bool, str]:
-    if chave in _ZF_PROTEGIDOS:
-        return False, f"Arquivo protegido: {chave}"
-    def _s3(c, b):
-        c.head_object(Bucket=b, Key=chave)
-        c.delete_object(Bucket=b, Key=chave)
-    _zf_b2_exec(_s3)
-    return True, f"Apagado do B2: {chave}"
-# ==============================================================================
-# CAMADA 2 - MEMORIA EVOLUTIVA NO B2 (COM CACHE SEGURO E SEM SOBRESCRITA CEGA)
-# Cole abaixo da Camada 1 no final do app.py
-# ==============================================================================
-_ZF_MEM_KEY = "memoria/fatos.json"
-
-
-def _zf_norm_txt(txt: str) -> str:
-    t = unicodedata.normalize("NFKD", str(txt or "").lower())
-    t = "".join(c for c in t if not unicodedata.combining(c))
-    return re.sub(r"[^a-z0-9\s]", " ", t)
-
-
-def zf_mem_ler(forcar: bool = False) -> list[dict]:
-    cache = st.session_state.get("_zf_mem_cache")
-    if cache and not forcar and (time.time() - cache["ts"] < 120):
-        return cache["fatos"]
-    try:
-        raw = zf_b2_get_v2(_ZF_MEM_KEY)
-        fatos = json.loads(raw.decode("utf-8"))
-    except FileNotFoundError:
-        fatos = []
-    except Exception:
-        return (cache or {}).get("fatos", [])
-    st.session_state["_zf_mem_cache"] = {"ts": time.time(), "fatos": fatos}
-    return fatos
-
-
-def zf_mem_ensinar(pergunta: str, resposta: str) -> str:
-    try:
-        fatos = json.loads(zf_b2_get_v2(_ZF_MEM_KEY).decode("utf-8"))
-    except FileNotFoundError:
-        fatos = []
-    except Exception as e:
-        return f"Nao consegui ler a memoria (nao sobrescrevi): {_zf_detalhe_erro_b2(e)}"
-    ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    fatos.append({"p": pergunta.strip(), "r": resposta.strip(), "ts": ts})
-    fatos = fatos[-500:]
-    try:
-        zf_b2_put_v2(_ZF_MEM_KEY, json.dumps(fatos, ensure_ascii=False, indent=1), "application/json; charset=utf-8")
-    except Exception as e:
-        return f"Nao consegui gravar a memoria: {_zf_detalhe_erro_b2(e)}"
-    st.session_state["_zf_mem_cache"] = {"ts": time.time(), "fatos": fatos}
-    return f"Aprendido e guardado no cofre B2 ({len(fatos)} fatos na memoria)."
-
-
-def _zf_mem_sim(a: str, b: str) -> float:
-    stop = {"a", "o", "as", "os", "de", "da", "do", "das", "dos", "e", "em", "um", "uma", "que", "eh", "me", "se", "no", "na"}
-    wa = " ".join(w for w in _zf_norm_txt(a).split() if w not in stop)
-    wb = " ".join(w for w in _zf_norm_txt(b).split() if w not in stop)
-    ta, tb = set(wa.split()), set(wb.split())
-    if not ta or not tb:
-        return 0.0
-    return 0.5 * len(ta & tb) / len(ta | tb) + 0.5 * _zf_SeqMatcher(None, wa, wb).ratio()
-
-
-def zf_mem_contexto(pergunta: str, n: int = 4) -> str:
-    fatos = zf_mem_ler()
-    if not fatos:
-        return ""
-    pontuados = sorted(((_zf_mem_sim(pergunta, f.get("p", "")), f) for f in fatos), key=lambda x: x[0], reverse=True)
-    uteis = [f for s, f in pontuados[:n] if s >= 0.2]
-    uteis += [f for f in fatos[-2:] if f not in uteis]
-    if not uteis:
-        return ""
-    linhas = ["[MEMORIA ENSINADA PELO CRIADOR - PRIORIZAR]"]
-    for f in uteis[: n + 2]:
-        linhas.append(f"- {f['p']}" + (f" => {f['r']}" if f.get("r") != f.get("p") else ""))
-    return "\n".join(linhas)
 # ==============================================================================
 # CAMADA 3 - MERCADO (BINANCE + BCB + GRAFICO SVG + LEITURA TECNICA DIRETA)
 # Cole abaixo da Camada 2 no final do app.py
