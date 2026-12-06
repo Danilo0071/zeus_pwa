@@ -4342,20 +4342,20 @@ def _avatar_component(_html_hash: str):
     return components.declare_component(f"zeus_avatar_{_html_hash}", path=pasta)
 
 
+# Só 4 avatares no seletor, como era antigamente: o rosto que
+# fala (padrão), a esfera 3D, o olho e o robô. As outras views
+# Zeus saíram da lista a pedido do Danilo.
 AVATAR_MAP = {
     "Zeus Rosto Cyberpunk (fala)": "zeus_face",
-    "Zeus Animado (personagem 3D)": "zeus_animado",
-    "Zeus Mitológico (imagem)": "zeus_img",
     "Esfera 3D (Cyberpunk)": "sphere",
     "Olho Cibernético": "eye",
     "Robô Digital": "robot",
-    "Zeus Mitológico 3D (com raios)": "zeus",
 }
 
 
 # Avatar PADRÃO do topo: Zeus Rosto Cyberpunk (fala). O usuário
-# pode trocar pelo selectbox / botõezinhos na sidebar
-# (session_state "avatar_sel"); sem escolha, cai neste padrão.
+# pode trocar pelo selectbox na sidebar (session_state
+# "avatar_sel"); sem escolha, cai neste padrão.
 ZEUS_AVATAR_FIXO = "Zeus Rosto Cyberpunk (fala)"
 
 
@@ -4414,22 +4414,17 @@ if "messages" not in st.session_state:
 with st.sidebar:
     st.header("⚙️ Configuração")
     theme_name = st.selectbox("🎨 Interface", list(THEMES.keys()), index=0, key="zeus_theme_selector_main")
+    # CORREÇÃO DO ERRO StreamlitWidgetAlreadyInstantiatedError:
+    # os botõezinhos antigos atribuíam st.session_state["avatar_sel"]
+    # DEPOIS que o selectbox já tinha sido criado no mesmo run, e
+    # o Streamlit proíbe isso — o app quebrava inteiro. Os botões
+    # foram removidos; fica SÓ o selectbox abaixo. E se a sessão
+    # guardou uma opção antiga que não existe mais (ex.: a view
+    # 3D que o Danilo tinha selecionada), reseta para o rosto
+    # ANTES de criar o widget — atribuir antes é permitido.
+    if st.session_state.get("avatar_sel") not in AVATAR_MAP:
+        st.session_state["avatar_sel"] = ZEUS_AVATAR_FIXO
     avatar_type = st.selectbox("🤖 Avatar do Zeus", list(AVATAR_MAP.keys()), index=0, key="avatar_sel")
-    # Botõezinhos rápidos de troca de view, ao lado do seletor, no topo.
-    _views_rapidas = [
-        ("🗣️ Rosto", "Zeus Rosto Cyberpunk (fala)"),
-        ("⚡ Zeus Animado", "Zeus Animado (personagem 3D)"),
-        ("🖼️ Imagem", "Zeus Mitológico (imagem)"),
-        ("Esfera", "Esfera 3D (Cyberpunk)"),
-        ("Olho", "Olho Cibernético"),
-        ("Robô", "Robô Digital"),
-        ("⚡ Zeus 3D", "Zeus Mitológico 3D (com raios)"),
-    ]
-    _cols_view = st.columns(7)
-    for _i, (_rotulo_view, _nome_view) in enumerate(_views_rapidas):
-        if _cols_view[_i].button(_rotulo_view, key=f"view_rapida_{_i}", help=f"Trocar para {_nome_view}"):
-            st.session_state["avatar_sel"] = _nome_view
-            st.rerun()
     model_choice = st.selectbox("🧠 Modelo LLM", PROVIDERS, index=0, key="model_sel")
     st.subheader("🎙️ Voz")
     stt_label = st.selectbox("👂 Reconhecimento", ["Whisper (Groq) — melhor no celular", "Navegador — mais rápido, menos preciso"], key="stt_sel")
@@ -5110,7 +5105,7 @@ def zf_render_painel():
             _nome_topo = st.session_state.get("avatar_sel", ZEUS_AVATAR_FIXO)
             st.markdown("**Avatar no topo:**")
             st.markdown(f"⚡ {_nome_topo}")
-            st.caption("Troque a view pelos botõezinhos ao lado do seletor de avatar, na sidebar.")
+            st.caption("Troque pelo seletor 'Avatar do Zeus', na sidebar.")
         with col_cfg:
             # (Sem preview de avatar no painel: o avatar fica só no topo.)
             st.session_state.zeus_avatar_ativo = st.session_state.get("avatar_sel", ZEUS_AVATAR_FIXO)
