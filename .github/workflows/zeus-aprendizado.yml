@@ -1,0 +1,70 @@
+# ============================================================
+# Zeus — Aprendizado autônomo (1x por dia, 07:00 de Brasília)
+#
+# O que faz (python agentes/rotina_diaria.py):
+# - baixa do Backblaze B2 o banco de conversas e a memória;
+# - aprende com as conversas recentes e consolida memoria/fatos.json
+#   (backup versionado no B2 antes de regravar);
+# - estuda um tema rotativo por dia da semana (especialista + revisor);
+# - prepara um RASCUNHO de evolução validado em sandbox e, se houver
+#   algo para evoluir, envia uma SUGESTÃO ao Telegram do Danilo.
+#
+# O que NUNCA faz:
+# - commit, branch, pull request ou merge no GitHub;
+# - aplicar uma proposta de evolução no código;
+# - pedir confirmação (CONFIRMAR) no Telegram. A mensagem é só uma
+#   sugestão: para preparar a proposta formal, o Danilo pede no app
+#   "zeus evoluir <tema>". Motivo: a proposta vive em propostas.json
+#   local, que morre com o runner efêmero do Actions, e o bot vivo não
+#   encontraria o ID para confirmar (ver agentes/rotina_diaria.py).
+#
+# Segredos: os do Streamlit Cloud NÃO valem para o Actions. Os nomes
+# abaixo precisam existir em Settings -> Secrets and variables ->
+# Actions do repositório (só os nomes; nenhum valor aparece aqui).
+# GITHUB_TOKEN é fornecido automaticamente pelo Actions.
+# ============================================================
+name: Zeus — Aprendizado autônomo
+
+on:
+  # Todo dia às 10:00 UTC = 07:00 em Brasília (America/Sao_Paulo).
+  schedule:
+    - cron: "0 10 * * *"
+  # Permite rodar na mão, em Actions > Run workflow.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zeus-aprendizado
+  cancel-in-progress: false
+
+jobs:
+  aprender:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Rodar o aprendizado autônomo
+        env:
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_API_KEY: ${{ secrets.GITHUB_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python agentes/rotina_diaria.py
