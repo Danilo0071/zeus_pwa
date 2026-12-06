@@ -3480,7 +3480,7 @@ def testar_chaves():
 
 
 AVATAR_HTML = r"""
-<!-- ZEUS AVATAR v9 — Zeus Mitologia 3D com raios (2026-12-06) -->
+<!-- ZEUS AVATAR v11 — Zeus Cyberpunk (fala): cabeça 2D, sem foto de fundo; olho/robô 2D corrigidos — resize durante o rerun não zera mais o canvas (2026-12-06) -->
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -3528,13 +3528,13 @@ sendMsg("streamlit:componentReady", {apiVersion: 1});
 sendMsg("streamlit:setFrameHeight", {height: 700});
 
 const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-let avatar = "zeus_mitologia", SILENCE = 2, STT = "whisper", TTS = "edge", TTS_RATE = 1;
+let avatar = "zeus_cyber", SILENCE = 2, STT = "whisper", TTS = "edge", TTS_RATE = 1;
 let initialized = false, lastReplyId = 0, pendingEl = null, pendingUserEl = null;
 let state = "idle", pulse = 0;
 let speakUntil = 0, speakEndTimer = null;
 let micOn = false, pausedForBot = false, buffer = "", silenceTimer = null, silenceDeadline = 0, thinkTimer = null, lastAfter = 0;
 let rec = null, mediaRec = null;
-const TITLES = { sphere: "[ CYBER-SPHERE v3.0 ]", eye: "[ CYBER-EYE v3.0 ]", robot: "[ CYBER-BOT v3.0 ]", zeus_mitologia: "[ ZEUS MITOLOGIA 3D ]" };
+const TITLES = { sphere: "[ CYBER-SPHERE v3.0 ]", eye: "[ CYBER-EYE v3.0 ]", robot: "[ CYBER-BOT v3.0 ]", zeus_cyber: "[ ZEUS — CYBERPUNK ]" };
 const STATE_TXT = { idle: "ONLINE", listening: "OUVINDO", thinking: "PROCESSANDO", speaking: "FALANDO" };
 const statusEl = document.getElementById("status"), input = document.getElementById("userInput"), micBtn = document.getElementById("micBtn"), voiceSel = document.getElementById("voiceSel");
 
@@ -3570,7 +3570,7 @@ window.addEventListener("message", function (e) {
   // "sphere" e o applyAvatar() do ramo antigo não rodava quando
   // a.avatar já era igual — era isso que deixava o robô na tela.
   if (a.avatar) { avatar = a.avatar; applyAvatar(); try { onResize(); __zeusLastRender = 0; } catch (e) {} }
-  else if (!initialized) { avatar = "zeus_mitologia"; applyAvatar(); }
+  else if (!initialized) { avatar = "zeus_cyber"; applyAvatar(); }
   SILENCE = a.silence_s || 2; STT = a.stt_engine || "whisper"; TTS = a.tts_engine || "edge"; TTS_RATE = a.tts_rate || 1;
   voiceSel.style.display = (TTS === "browser") ? "block" : "none";
   if (!initialized) {
@@ -3820,7 +3820,19 @@ function updateCommon(now, dt, t) {
 
 const cv = document.getElementById("c2"), ctx = cv.getContext("2d");
 let W = 0, H = 0;
-function resize2d() { const d = window.devicePixelRatio || 1; W = cv.clientWidth; H = cv.clientHeight; cv.width = W * d; cv.height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0); }
+function resize2d() {
+  // NUNCA zerar o canvas: durante o rerun do Streamlit o
+  // iframe pode medir 0x0 por um instante, e atribuir
+  // cv.width/height LIMPA o canvas 2D. Um resize nesse
+  // momento zerava W/H e deixava olho/robô pretos para
+  // sempre (desenhos com R = 0 são invisíveis, sem erro).
+  // Só aplica o tamanho quando ele é válido; senão mantém
+  // o último tamanho bom (o frame() mede de novo no próximo
+  // frame, até recuperar).
+  const d = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (w < 10 || h < 10) return;
+  W = w; H = h; cv.width = W * d; cv.height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0);
+}
 const parts = []; for (let i = 0; i < 70; i++) parts.push({ x: Math.random(), y: Math.random(), s: Math.random() * 1.8 + 0.4, v: Math.random() * 0.02 + 0.005 });
 function glow(c, b) { ctx.shadowColor = c; ctx.shadowBlur = b; }
 function noGlow() { ctx.shadowBlur = 0; }
@@ -3850,7 +3862,7 @@ const PAL = ["#00e5ff", "#ff2bd6", "#3dffb0", "#ffb02e", "#8b5cff"];
 const HUES = [190, 315, 150, 38, 265];
 let palIdx = 0, startle = 0, ripples = [];
 const ptr = { x: 0, y: 0, active: false, last: 0 };
-function ptrXY(e) { const r = ((avatar === "sphere" || avatar === "zeus_mitologia") ? document.getElementById("three-box") : cv).getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.active = true; ptr.last = performance.now(); }
+function ptrXY(e) { const r = ((avatar === "sphere") ? document.getElementById("three-box") : cv).getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.active = true; ptr.last = performance.now(); }
 document.addEventListener("pointermove", ptrXY);
 document.addEventListener("pointerdown", function (e) {
   ptrXY(e);
@@ -4073,12 +4085,366 @@ function drawRobot(t) {
 }
 
 
+// ---- ZEUS CYBERPUNK (fala de verdade) ----
+// Cabeça futurista em Canvas 2D (mesmo estilo de drawEye /
+// drawRobot, sem Three.js, sem foto de fundo): rosto humano,
+// barba branca longa, louro dourado, olhos ciano que seguem
+// o mouse e piscam, boca que abre e fecha falando, águia no
+// ombro, raios DESCENDO no céu. Adaptada da cara do
+// AVATAR_HTML v8 (confirmada ao vivo em 2026-12-06); a boca
+// segue o estado do Zeus: falando = abre/fecha rápido, com
+// a garantia de ensureSpeakingFor (4-30s após cada resposta).
+let zcbBolt = null, zcbBoltNext = 0;
+let zcbBolt2 = null, zcbBolt2Next = 600;
+function zcbNewBolt() {
+  // Zigue-zague FORTE e alternado: cada segmento salta para o lado
+  // oposto do anterior (3,6-7,8% da largura do canvas por salto), para o raio
+  // ser inconfundível. Antes o desvio era um passeio aleatório de
+  // só ~1-2% da largura por segmento e, no celular, o raio parecia
+  // uma linha vertical fina — era por isso que o Danilo não via
+  // raio nenhum, só "faixas de luz".
+  const segs = [];
+  let x = 0, dir = Math.random() < 0.5 ? 1 : -1;
+  for (let i = 0; i < 8; i++) { x += dir * (0.12 + Math.random() * 0.14); dir = -dir; segs.push(x); }
+  // O raio CAI do topo: nasce em born e desce em ~0,8-1,2s; depois
+  // some e renasce logo (next = fim + 300ms), para o raio estar
+  // visível quase o tempo todo. Antes ele só voltava a cada 2-4s
+  // e ficava invisível ~2/3 do tempo — era por isso que o Danilo
+  // não via raio nenhum.
+  const _born = performance.now(), _dur = 800 + Math.random() * 400;
+  return { x: 0.12 + Math.random() * 0.76, segs: segs, born: _born, dur: _dur, next: _born + _dur + 300 };
+}
+function zcbDrawBolt(b, yTop, yBot, alpha) {
+  if (!b) return;
+  const age = performance.now() - b.born;
+  if (age < 0 || age > b.dur + 150) return; // já caiu e sumiu
+  const p = Math.min(1, age / b.dur); // 0 no topo -> 1 embaixo
+  if (age > b.dur) alpha = alpha * (1 - (age - b.dur) / 150); // some rápido
+  const endY = yTop + (yBot - yTop) * p;
+  // Pontos do zigue-zague (calculados uma vez, usados em todas as
+  // passadas). O desvio horizontal agora é 0.30 * W por unidade de
+  // "segs" (antes era 0.12 * W), e os "segs" alternam de lado a
+  // cada segmento — cada salto lateral é de 3,6-7,8% da largura do
+  // canvas, o raio fica bem quebrado, como relâmpago.
+  const pts = [[b.x * W, yTop]];
+  let px = b.x * W, py = yTop;
+  for (let i = 1; i <= 8; i++) {
+    const nx = b.x * W + b.segs[i - 1] * W * 0.30;
+    const ny = yTop + (yBot - yTop) * i / 8;
+    if (ny <= endY) { pts.push([nx, ny]); px = nx; py = ny; }
+    else {
+      const f = (endY - py) / (ny - py || 1);
+      pts.push([px + (nx - px) * f, endY]);
+      px = px + (nx - px) * f; py = endY;
+      break;
+    }
+  }
+  ctx.save();
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  // Passada 1: halo grosso azul (brilho forte)
+  glow("#7fd4ff", 26);
+  ctx.strokeStyle = "rgba(110,190,255," + (alpha * 0.55) + ")";
+  ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke();
+  // Passada 2: corpo do raio, azul bem claro e grosso
+  ctx.strokeStyle = "rgba(200,238,255," + alpha + ")";
+  ctx.lineWidth = 4.5;
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke();
+  // Passada 3: núcleo branco bem fino no meio
+  ctx.strokeStyle = "rgba(255,255,255," + alpha + ")";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke();
+  // Ramo secundário: sai do meio do raio e desce na diagonal
+  if (pts.length > 4) {
+    const bx = pts[3][0], by = pts[3][1];
+    const bdir = b.segs[3] >= 0 ? 1 : -1;
+    const ex = bx + bdir * W * 0.10, ey = Math.min(by + (yBot - yTop) * 0.18, endY);
+    if (ey > by) {
+      ctx.strokeStyle = "rgba(190,230,255," + (alpha * 0.8) + ")";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(bx, by);
+      ctx.lineTo(bx + bdir * W * 0.05, by + (ey - by) * 0.5);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+    }
+  }
+  // cabeça do raio: ponto brilhante na ponta que está caindo
+  ctx.fillStyle = "rgba(255,255,255," + alpha + ")";
+  ctx.beginPath(); ctx.arc(px, py, 5 + 4 * alpha, 0, 7); ctx.fill();
+  ctx.restore();
+  noGlow();
+}
+function drawZeusCyber(t) {
+  // Canvas ainda sem tamanho (troca de view antes do layout): tenta
+  // medir de novo e pula este frame, sem travar no frame anterior.
+  if (W < 10 || H < 10) { resize2d(); if (W < 10 || H < 10) return; }
+  const cx = W / 2, U = Math.min(W, H), rad = Math.PI / 180;
+  const FW = U * 0.46, FH = U * 0.58, cy = H * 0.42;
+  const ac = accent(), hue = HUES[palIdx];
+  const sp = state === "speaking" || performance.now() < speakUntil, ls = state === "listening", th = state === "thinking";
+  const now = performance.now();
+  const fx = cx + look.x * U * 0.012, fy = cy + look.y * U * 0.008;
+  trackPointer(cx, cy, U * 0.5);
+  // --- Céu de tempestade: nuvens escuras à deriva ---
+  for (let i = 0; i < 5; i++) {
+    const nx = (((i * 0.23 + t * 0.006 * (1 + i * 0.25)) % 1.3) - 0.15) * W;
+    const ny = H * (0.05 + i * 0.06);
+    ctx.fillStyle = "rgba(18,26,46,0.9)";
+    ctx.beginPath(); ctx.ellipse(nx, ny, U * 0.16, U * 0.045, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(nx + U * 0.07, ny + U * 0.015, U * 0.11, U * 0.035, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = "rgba(0,229,255,0.25)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(nx, ny - U * 0.01, U * 0.16, U * 0.045, 0, Math.PI, Math.PI * 2); ctx.stroke();
+  }
+  // --- Raios CAINDO do topo (descem em ~1s, renascem logo: sempre visíveis) ---
+  // Dois raios com ciclos desencontrados: enquanto um termina, o
+  // outro já está caindo — sempre há raio visível no céu.
+  if (!zcbBolt || now > zcbBolt.next) { zcbBolt = zcbNewBolt(); }
+  if (!zcbBolt2 || now > zcbBolt2.next) { zcbBolt2 = zcbNewBolt(); }
+  if (zcbBolt) zcbDrawBolt(zcbBolt, -10, H * 0.55, 0.95);
+  if (zcbBolt2) zcbDrawBolt(zcbBolt2, -10, H * 0.45, 0.7);
+  // --- Ombros / toga branca + cinto dourado (parte de baixo) ---
+  const shY = cy + FH * 0.52;
+  ctx.fillStyle = lg(cx - FW * 0.7, shY, cx + FW * 0.7, shY, [[0, "#f4f6f8"], [0.5, "#dfe3e8"], [1, "#b9bec6"]]);
+  ctx.beginPath();
+  ctx.moveTo(cx - FW * 0.72, H);
+  ctx.lineTo(cx - FW * 0.62, shY);
+  ctx.quadraticCurveTo(cx, shY - U * 0.03, cx + FW * 0.62, shY);
+  ctx.lineTo(cx + FW * 0.72, H);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(120,130,150,0.5)"; ctx.lineWidth = 1.5;
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(cx + i * FW * 0.16, shY + U * 0.01);
+    ctx.quadraticCurveTo(cx + i * FW * 0.16 + Math.sin(t * 0.8 + i) * 4, H * 0.8, cx + i * FW * 0.19, H);
+    ctx.stroke();
+  }
+  ctx.fillStyle = lg(cx, H * 0.90, cx, H * 0.97, [[0, "#ffe27a"], [0.5, "#c9a227"], [1, "#8a6d1d"]]);
+  ctx.fillRect(cx - FW * 0.72, H * 0.90, FW * 1.44, H * 0.05);
+  ctx.fillStyle = "#ffd700"; glow("#ffd700", 10);
+  ctx.beginPath(); ctx.arc(cx, H * 0.925, U * 0.028, 0, 7); ctx.fill(); noGlow();
+  // --- Pescoço ---
+  ctx.fillStyle = lg(cx - FW * 0.12, 0, cx + FW * 0.12, 0, [[0, "#c98f5f"], [0.5, "#d9a06f"], [1, "#a8763f"]]);
+  ctx.fillRect(cx - FW * 0.11, cy + FH * 0.34, FW * 0.22, FH * 0.22);
+  // --- Cabelo branco atrás (massa) ---
+  ctx.fillStyle = "#ececf2";
+  ctx.beginPath();
+  ctx.moveTo(fx - FW * 0.52, fy - FH * 0.05);
+  ctx.quadraticCurveTo(fx - FW * 0.55, fy - FH * 0.55, fx, fy - FH * 0.56);
+  ctx.quadraticCurveTo(fx + FW * 0.55, fy - FH * 0.55, fx + FW * 0.52, fy - FH * 0.05);
+  ctx.quadraticCurveTo(fx + FW * 0.48, fy - FH * 0.28, fx + FW * 0.40, fy - FH * 0.30);
+  ctx.quadraticCurveTo(fx, fy - FH * 0.46, fx - FW * 0.40, fy - FH * 0.30);
+  ctx.quadraticCurveTo(fx - FW * 0.48, fy - FH * 0.28, fx - FW * 0.52, fy - FH * 0.05);
+  ctx.closePath(); ctx.fill();
+  // --- Formato do rosto ---
+  ctx.fillStyle = lg(fx - FW * 0.5, fy - FH * 0.5, fx + FW * 0.5, fy + FH * 0.5, [[0, "#e8b98a"], [0.45, "#d9a06f"], [0.8, "#c08a54"], [1, "#a8763f"]]);
+  ctx.beginPath();
+  ctx.moveTo(fx - FW * 0.42, fy - FH * 0.30);
+  ctx.quadraticCurveTo(fx - FW * 0.50, fy - FH * 0.05, fx - FW * 0.40, fy + FH * 0.22);
+  ctx.quadraticCurveTo(fx - FW * 0.22, fy + FH * 0.46, fx, fy + FH * 0.48);
+  ctx.quadraticCurveTo(fx + FW * 0.22, fy + FH * 0.46, fx + FW * 0.40, fy + FH * 0.22);
+  ctx.quadraticCurveTo(fx + FW * 0.50, fy - FH * 0.05, fx + FW * 0.42, fy - FH * 0.30);
+  ctx.quadraticCurveTo(fx, fy - FH * 0.52, fx - FW * 0.42, fy - FH * 0.30);
+  ctx.closePath(); ctx.fill();
+  // sombra lateral + luz na testa
+  ctx.fillStyle = "rgba(120,70,30,0.25)";
+  ctx.beginPath(); ctx.ellipse(fx + FW * 0.30, fy + FH * 0.05, FW * 0.16, FH * 0.30, 0.2, 0, 7); ctx.fill();
+  ctx.fillStyle = "rgba(255,235,200,0.35)";
+  ctx.beginPath(); ctx.ellipse(fx - FW * 0.12, fy - FH * 0.28, FW * 0.20, FH * 0.10, -0.2, 0, 7); ctx.fill();
+  // orelhas
+  ctx.fillStyle = "#c98f5f";
+  ctx.beginPath(); ctx.ellipse(fx - FW * 0.50, fy - FH * 0.02, U * 0.018, U * 0.045, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(fx + FW * 0.50, fy - FH * 0.02, U * 0.018, U * 0.045, 0, 0, 7); ctx.fill();
+  // mechas da frente do cabelo (laterais)
+  ctx.fillStyle = "#f0f0f5";
+  [-1, 1].forEach(function (s) {
+    ctx.beginPath();
+    ctx.moveTo(fx + s * FW * 0.44, fy - FH * 0.30);
+    ctx.quadraticCurveTo(fx + s * FW * 0.52, fy - FH * 0.05, fx + s * FW * 0.44, fy + FH * 0.18);
+    ctx.quadraticCurveTo(fx + s * FW * 0.38, fy - FH * 0.02, fx + s * FW * 0.40, fy - FH * 0.30);
+    ctx.closePath(); ctx.fill();
+  });
+  // --- Coroa de louro dourada ---
+  for (let i = 0; i < 9; i++) {
+    const a = (-70 + i * 17.5) * rad;
+    const lx = fx + Math.sin(a) * FW * 0.42;
+    const ly = fy - FH * 0.40 + (1 - Math.cos(a)) * FH * 0.12;
+    ctx.save(); ctx.translate(lx, ly); ctx.rotate(a * 0.7);
+    ctx.fillStyle = "#ffd700"; glow("#ffd700", 6);
+    ctx.beginPath(); ctx.ellipse(0, 0, U * 0.026, U * 0.010, 0, 0, 7); ctx.fill();
+    ctx.restore(); noGlow();
+  }
+  // --- Olhos humanos (piscam com `open`, pupilas seguem o mouse) ---
+  const ey = fy - FH * 0.06, er = U * 0.042;
+  [-1, 1].forEach(function (s) {
+    const ex = fx + s * FW * 0.20 + look.x * U * 0.004;
+    // sobrancelha branca grossa
+    ctx.save(); ctx.translate(ex, ey - er * 1.5); ctx.rotate(s * (th ? -0.22 : 0.08));
+    ctx.strokeStyle = "#f0f0f5"; ctx.lineWidth = U * 0.012; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-er * 1.15, er * 0.25); ctx.quadraticCurveTo(0, -er * 0.55, er * 1.15, er * 0.1); ctx.stroke();
+    ctx.restore();
+    // pálpebra / olho (fecha com o piscar: escala Y = open)
+    ctx.save(); ctx.translate(ex, ey); ctx.scale(1, Math.max(0.08, open));
+    ctx.beginPath();
+    ctx.moveTo(-er * 1.15, 0);
+    ctx.quadraticCurveTo(0, -er * 1.05, er * 1.15, 0);
+    ctx.quadraticCurveTo(0, er * 0.85, -er * 1.15, 0);
+    ctx.closePath();
+    ctx.fillStyle = "#f2f2ee"; ctx.fill();
+    ctx.save(); ctx.clip();
+    const ix = look.x * er * 0.38, iy = look.y * er * 0.28;
+    ctx.fillStyle = rg(ix, iy, 0, er * 0.95, [[0, "#eaffff"], [0.25, "#00e5ff"], [0.6, "hsl(" + (hue + 40) + ",100%,45%)"], [1, "#02121f"]]);
+    ctx.beginPath(); ctx.arc(ix, iy, er * 0.95, 0, 7); ctx.fill();
+    if (sp || th) { glow(ac, 14); }
+    ctx.fillStyle = "#000";
+    ctx.beginPath(); ctx.arc(ix, iy, er * 0.30 * pupil, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.95)";
+    ctx.beginPath(); ctx.arc(ix - er * 0.30, iy - er * 0.32, er * 0.14, 0, 7); ctx.fill();
+    ctx.restore(); noGlow();
+    ctx.strokeStyle = "rgba(60,35,15,0.8)"; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-er * 1.15, 0);
+    ctx.quadraticCurveTo(0, -er * 1.05, er * 1.15, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-er * 1.15, 0);
+    ctx.quadraticCurveTo(0, er * 0.85, er * 1.15, 0);
+    ctx.stroke();
+    ctx.restore();
+  });
+  // --- Nariz ---
+  ctx.strokeStyle = "rgba(120,70,30,0.55)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(fx - U * 0.004, ey + er * 1.3); ctx.lineTo(fx + look.x * 2, fy + FH * 0.20); ctx.stroke();
+  ctx.fillStyle = "rgba(255,235,200,0.4)";
+  ctx.beginPath(); ctx.ellipse(fx + U * 0.004, fy + FH * 0.16, U * 0.006, U * 0.02, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = "rgba(90,50,20,0.5)";
+  ctx.beginPath(); ctx.ellipse(fx - U * 0.012, fy + FH * 0.205, U * 0.010, U * 0.006, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(fx + U * 0.012, fy + FH * 0.205, U * 0.010, U * 0.006, 0, 0, 7); ctx.fill();
+  // --- Boca que FALA (a mandíbula e a barba descem junto) ---
+  const my = fy + FH * 0.28, MW = FW * 0.30;
+  let openM;
+  if (sp) openM = 0.15 + 0.85 * Math.abs(Math.sin(t * 11) * Math.sin(t * 4.7 + 1));
+  else if (ls) openM = 0.22;
+  else if (th) openM = 0.03;
+  else openM = 0.06 + 0.02 * Math.sin(t * 1.6);
+  const jawDrop = openM * U * 0.030;
+  const mouthH = openM * U * 0.085 + 2;
+  // bigode branco acima da boca
+  ctx.fillStyle = "#f0f0f5";
+  [-1, 1].forEach(function (s) {
+    ctx.beginPath();
+    ctx.moveTo(fx, my - U * 0.014);
+    ctx.quadraticCurveTo(fx + s * MW * 0.28, my - U * 0.030, fx + s * MW * 0.52, my - U * 0.004);
+    ctx.quadraticCurveTo(fx + s * MW * 0.30, my + U * 0.008, fx, my - U * 0.002);
+    ctx.closePath(); ctx.fill();
+  });
+  // interior da boca
+  ctx.beginPath();
+  ctx.moveTo(fx - MW / 2, my);
+  ctx.quadraticCurveTo(fx, my - U * 0.010, fx + MW / 2, my);
+  ctx.quadraticCurveTo(fx, my + mouthH, fx - MW / 2, my);
+  ctx.closePath();
+  ctx.fillStyle = rg(fx, my, 0, mouthH + 8, [[0, "#5a1212"], [1, "#1c0505"]]);
+  ctx.fill();
+  ctx.save(); ctx.clip();
+  if (openM > 0.35) {
+    ctx.fillStyle = "#f4f4ee";
+    ctx.fillRect(fx - MW * 0.32, my - U * 0.008, MW * 0.64, mouthH * 0.38);
+  }
+  if (openM > 0.55) {
+    ctx.fillStyle = "#c25a6a";
+    ctx.beginPath(); ctx.ellipse(fx, my + mouthH * 0.72, MW * 0.26, mouthH * 0.32, 0, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+  // lábios
+  ctx.strokeStyle = "#a8763f"; ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(fx - MW / 2, my);
+  ctx.quadraticCurveTo(fx, my - U * 0.010, fx + MW / 2, my);
+  ctx.stroke();
+  ctx.strokeStyle = "#c98f5f"; ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(fx - MW / 2, my);
+  ctx.quadraticCurveTo(fx, my + mouthH, fx + MW / 2, my);
+  ctx.stroke();
+  // sorriso leve quando parado (cantos para cima)
+  if (!sp && !ls && !th) {
+    ctx.strokeStyle = "rgba(90,50,20,0.6)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(fx - MW / 2, my); ctx.quadraticCurveTo(fx - MW / 2 - 4, my - 5, fx - MW / 2 - 2, my - 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(fx + MW / 2, my); ctx.quadraticCurveTo(fx + MW / 2 + 4, my - 5, fx + MW / 2 + 2, my - 7); ctx.stroke();
+  }
+  // --- Barba branca LONGA (mechas separadas, balançam, descem com a mandíbula) ---
+  const chinY = fy + FH * 0.40;
+  ctx.fillStyle = "#e6e6ec";
+  ctx.beginPath();
+  ctx.moveTo(fx - FW * 0.34, chinY - U * 0.02);
+  ctx.quadraticCurveTo(fx - FW * 0.30, H * 0.85, fx - FW * 0.10, H * 0.985);
+  ctx.lineTo(fx + FW * 0.10, H * 0.985);
+  ctx.quadraticCurveTo(fx + FW * 0.30, H * 0.85, fx + FW * 0.34, chinY - U * 0.02);
+  ctx.quadraticCurveTo(fx, chinY + U * 0.06, fx - FW * 0.34, chinY - U * 0.02);
+  ctx.closePath(); ctx.fill();
+  for (let i = 0; i < 7; i++) {
+    const bx = fx + (i - 3) * FW * 0.085;
+    const w = FW * 0.075;
+    const sway = Math.sin(t * 1.1 + i * 0.8) * U * 0.006;
+    const y0 = chinY + jawDrop * 0.4 + (Math.abs(i - 3) >= 2 ? -U * 0.10 : 0);
+    const midY = chinY + (H * 0.985 - chinY) * 0.5;
+    const tipY = H * 0.985 + jawDrop;
+    ctx.fillStyle = (i % 2 === 0) ? "#ececf2" : "#d8d8e0";
+    ctx.beginPath();
+    ctx.moveTo(bx - w, y0);
+    ctx.quadraticCurveTo(bx - w + sway, midY, bx + sway * 1.5, tipY);
+    ctx.quadraticCurveTo(bx + w + sway, midY, bx + w, y0);
+    ctx.closePath(); ctx.fill();
+  }
+  // --- Águia / falcão no ombro direito (asas batem devagar) ---
+  const ex0 = cx + FW * 0.60, ey0 = shY - U * 0.10;
+  const flap = Math.sin(t * 2.2) * 0.45;
+  ctx.save(); ctx.translate(ex0, ey0);
+  [-1, 1].forEach(function (s) {
+    ctx.save(); ctx.rotate(s * (0.5 + flap * (s < 0 ? 1 : -1)));
+    ctx.fillStyle = "#4a3828";
+    ctx.beginPath(); ctx.ellipse(s * U * 0.055, -U * 0.01, U * 0.055, U * 0.016, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(200,170,120,0.6)";
+    ctx.beginPath(); ctx.ellipse(s * U * 0.055, -U * 0.016, U * 0.05, U * 0.008, 0, 0, 7); ctx.fill();
+    ctx.restore();
+  });
+  ctx.fillStyle = "#5a4632";
+  ctx.beginPath(); ctx.ellipse(0, 0, U * 0.032, U * 0.042, -0.3, 0, 7); ctx.fill();
+  ctx.save(); ctx.translate(0, -U * 0.038); ctx.rotate(Math.sin(t * 0.5) * 0.3);
+  ctx.fillStyle = "#e8e8e8";
+  ctx.beginPath(); ctx.arc(0, 0, U * 0.020, 0, 7); ctx.fill();
+  ctx.fillStyle = "#ffd700";
+  ctx.beginPath(); ctx.moveTo(U * 0.012, -U * 0.004); ctx.lineTo(U * 0.034, U * 0.002); ctx.lineTo(U * 0.012, U * 0.010); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#000";
+  ctx.beginPath(); ctx.arc(U * 0.006, -U * 0.004, U * 0.004, 0, 7); ctx.fill();
+  ctx.restore();
+  ctx.restore();
+  // --- Brilho cyberpunk ao redor do rosto + HUD ---
+  glow(ac, 12 + (sp ? 10 : 0));
+  ctx.strokeStyle = ac; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(fx, fy, FW * 0.52, FH * 0.52, 0, 0, 7); ctx.stroke(); noGlow();
+  ctx.strokeStyle = "#ffd700"; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(fx, fy, FW * 0.56, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+  ctx.font = "10px 'Courier New', monospace"; ctx.fillStyle = ac; ctx.textAlign = "left";
+  ctx.fillText("ZEUS // CYBERPUNK", 12, H - 34);
+  ctx.fillText(state.toUpperCase() + " • BOCA " + Math.round(openM * 100) + "%", 12, H - 20);
+  ctx.textAlign = "right";
+  ctx.fillText("olhos seguem o mouse", W - 12, H - 20);
+  ctx.textAlign = "left";
+  drawPointerFx(t, ac);
+  ctx.fillStyle = "rgba(0,0,0,0.12)"; for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
+}
+
 const HAS3 = typeof THREE !== "undefined";
 const box = document.getElementById("three-box");
 let scene, camera, renderer, sphereGroup, wireMaterial, pointLight1, pointLight2, particlesMesh, rings = [], clock;
 let col3, coreMesh, glowShell, arcLines, arcMat, frameN = 0; const sats = [];
-let zmGroup = null, zmBoltHandGroup = null, zmStarsPoints = null, zmStrikeLight = null, zmFlashOverlay = null, zmFallbackBuilt = false;
-let zmActiveLines = [], zmActiveSparks = [], zmMouseVec = { x: 0, y: 0 }, zmMouseCooldown = false;
 function updateArcs() {
   const p = arcLines.geometry.attributes.position.array; let k = 0;
   for (let a = 0; a < 6; a++) {
@@ -4136,307 +4502,29 @@ if (HAS3) {
 
 }
 function applyAvatar() {
-  document.getElementById("title").textContent = TITLES[avatar] || TITLES.zeus_mitologia;
-  box.style.display = (avatar === "sphere" || avatar === "zeus_mitologia") ? "block" : "none";
-  cv.style.display = (avatar === "sphere" || avatar === "zeus_mitologia") ? "none" : "block";
+  document.getElementById("title").textContent = TITLES[avatar] || TITLES.zeus_cyber;
+  box.style.display = (avatar === "sphere") ? "block" : "none";
+  cv.style.display = (avatar === "sphere") ? "none" : "block";
   if (sphereGroup) sphereGroup.visible = (avatar === "sphere");
-  if (zmGroup) zmGroup.visible = (avatar === "zeus_mitologia");
-  // updateZmMitologia fixa a câmera em (0, 2.5, 7); ao voltar para a
-  // esfera, restaura a câmera padrão da esfera (0, 0, 6).
+  // Ao voltar para a esfera, restaura a câmera padrão (0, 0, 6).
   if (avatar === "sphere" && camera) { try { camera.position.set(0, 0, 6); } catch (e) {} }
   onResize(); setTimeout(onResize, 300);
 }
 window.addEventListener("resize", onResize); onResize(); setTimeout(onResize, 300); setTimeout(onResize, 1000);
 
 let last = performance.now(); const t0 = last;
-// =====================================================================
-// ZEUS MITOLOGIA 3D COM RAIOS (v10)
-// Adaptado do bloco colado pelo usuário, com todos os nomes
-// renomeados para o prefixo zm*. O robô FICA (o comentário do bloco
-// colado dizia que ele substituía o robô — ignorado por decisão do
-// usuário). Reutiliza scene/camera/renderer/THREE existentes: nunca
-// cria um segundo renderer. O raio na mão e as estrelas existem
-// independentemente da imagem; se o TextureLoader falhar (onError),
-// uma figura procedural simples é construída para o avatar nunca
-// ficar vazio.
-// =====================================================================
-function zmEnsureFlash() {
-  if (zmFlashOverlay) return zmFlashOverlay;
-  const parent = (renderer && renderer.domElement && renderer.domElement.parentElement) || document.body;
-  const div = document.createElement('div');
-  div.style.position = 'absolute';
-  div.style.inset = '0';
-  div.style.background = '#ffffff';
-  div.style.opacity = '0';
-  div.style.pointerEvents = 'none';
-  div.style.zIndex = '5';
-  div.style.transition = 'opacity 0.1s ease-out';
-  parent.appendChild(div);
-  zmFlashOverlay = div;
-  return div;
-}
-
-function zmBindMouse() {
-  if (window.__zmMouseBound) return;
-  window.__zmMouseBound = true;
-  window.addEventListener('mousemove', function (ev) {
-    const rect = (renderer && renderer.domElement && renderer.domElement.getBoundingClientRect()) || {
-      left: 0, top: 0, width: window.innerWidth, height: window.innerHeight
-    };
-    const w = rect.width || window.innerWidth;
-    const h = rect.height || window.innerHeight;
-    zmMouseVec.x = ((ev.clientX - rect.left) / w) * 2 - 1;
-    zmMouseVec.y = -((ev.clientY - rect.top) / h) * 2 + 1;
-    // Dispara raios 3D só quando o avatar ativo é o Zeus Mitologia.
-    if (!zmMouseCooldown && typeof avatar !== 'undefined' && avatar === "zeus_mitologia") {
-      zmShootLightning();
-      zmMouseCooldown = true;
-      setTimeout(function () { zmMouseCooldown = false; }, 300);
-    }
-  });
-}
-
-function zmBuildFallbackFigure() {
-  // Figura procedural simples (só geometrias básicas), usada quando
-  // a imagem do Unsplash não carrega. Mesma pose/posição do plano
-  // da imagem (centro ~y 2.2), para a câmera (0, 2.5, 7) continuar
-  // enquadrando.
-  if (zmFallbackBuilt || !zmGroup) return;
-  zmFallbackBuilt = true;
-  const peleMat = new THREE.MeshStandardMaterial({ color: 0xc9966a, roughness: 0.6, metalness: 0.05 });
-  const togaMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.75, metalness: 0.0 });
-  const barbaMat = new THREE.MeshStandardMaterial({ color: 0xf0f0f5, roughness: 0.8, metalness: 0.0 });
-  const ouroMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.3, metalness: 0.8 });
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.35, 2.6, 24), togaMat);
-  torso.position.y = 1.1; zmGroup.add(torso);
-  const cabeca = new THREE.Mesh(new THREE.SphereGeometry(0.62, 32, 32), peleMat);
-  cabeca.position.y = 2.9; zmGroup.add(cabeca);
-  const barba = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.05, 20), barbaMat);
-  barba.position.set(0, 2.3, 0.08); barba.rotation.x = Math.PI; zmGroup.add(barba);
-  const cabelo = new THREE.Mesh(new THREE.SphereGeometry(0.68, 20, 20, 0, Math.PI * 2, 0, Math.PI * 0.62), barbaMat);
-  cabelo.position.y = 2.97; zmGroup.add(cabelo);
-  const louro = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 20), ouroMat);
-  louro.position.y = 3.05; louro.rotation.x = Math.PI / 2 - 0.25; zmGroup.add(louro);
-  const olhoGeo = new THREE.SphereGeometry(0.075, 12, 12);
-  const olhoMat = new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 2 });
-  const olhoE = new THREE.Mesh(olhoGeo, olhoMat);
-  olhoE.position.set(-0.2, 2.95, 0.52); zmGroup.add(olhoE);
-  const olhoD = new THREE.Mesh(olhoGeo, olhoMat);
-  olhoD.position.set(0.2, 2.95, 0.52); zmGroup.add(olhoD);
-  const cinto = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.07, 8, 20), ouroMat);
-  cinto.position.y = 1.15; cinto.rotation.x = Math.PI / 2; zmGroup.add(cinto);
-}
-
-function buildZmMitologia() {
-  if (!HAS3 || !scene) return;
-  zmBindMouse();
-  zmEnsureFlash();
-  if (!zmStrikeLight) {
-    zmStrikeLight = new THREE.PointLight(0xaaccff, 0, 20);
-    zmStrikeLight.position.set(0, 3, 2);
-    scene.add(zmStrikeLight);
-  }
-  if (!zmGroup) {
-    zmGroup = new THREE.Group();
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin('anonymous');
-    // Estátua de Zeus (Júpiter) do Hermitage, mármore, barba branca, cetro e águia
-    // (Wikimedia Commons, verificada visualmente antes de usar — a URL anterior do
-    // Unsplash era uma pintura de flores, não Zeus). Imagem 1280x2040 (retrato).
-    const zmImgUrl = 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/Statue_of_Zeus_%28Hermitage%29_-_%D0%A1%D1%82%D0%B0%D1%82%D1%83%D1%8F_%D0%AE%D0%BF%D0%B8%D1%82%D0%B5%D1%80%D0%B0.jpg/1280px-Statue_of_Zeus_%28Hermitage%29_-_%D0%A1%D1%82%D0%B0%D1%82%D1%83%D1%8F_%D0%AE%D0%BF%D0%B8%D1%82%D0%B5%D1%80%D0%B0.jpg';
-    loader.load(zmImgUrl, function (texture) {
-      if (zmFallbackBuilt) return; // onError já construiu a figura
-      const planeGeo = new THREE.PlaneGeometry(2.82, 4.5); // retrato 1280x2040: largura 4.5 x 0.627
-      const planeMat = new THREE.MeshStandardMaterial({
-        map: texture,
-        transparent: true,
-        opacity: 0.95,
-        roughness: 0.6,
-        metalness: 0.1,
-        side: THREE.DoubleSide
-      });
-      const planeMesh = new THREE.Mesh(planeGeo, planeMat);
-      planeMesh.position.y = 2.2;
-      zmGroup.add(planeMesh);
-      const auraGeo = new THREE.PlaneGeometry(3.45, 5.5); // mesma proporção do plano da imagem
-      const auraMat = new THREE.MeshBasicMaterial({
-        color: 0x0044ff,
-        transparent: true,
-        opacity: 0.15,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      });
-      const auraMesh = new THREE.Mesh(auraGeo, auraMat);
-      auraMesh.position.set(0, 2.2, -0.1);
-      zmGroup.add(auraMesh);
-    }, undefined, function () { zmBuildFallbackFigure(); });
-    scene.add(zmGroup);
-  }
-  if (!zmBoltHandGroup) {
-    zmBoltHandGroup = new THREE.Group();
-    const boltShape = new THREE.Shape();
-    boltShape.moveTo(0, 1.5); boltShape.lineTo(-0.5, 0.2); boltShape.lineTo(0.1, 0.2);
-    boltShape.lineTo(-0.3, -1.5); boltShape.lineTo(0.6, 0); boltShape.lineTo(0, 0); boltShape.lineTo(0.5, 1.5);
-    const extrudeSettings = { depth: 0.1, bevelEnabled: true, bevelSegments: 2, steps: 2, bevelSize: 0.05, bevelThickness: 0.05 };
-    const boltGeo = new THREE.ExtrudeGeometry(boltShape, extrudeSettings);
-    const boltMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff, emissive: 0x88ccff, emissiveIntensity: 5, roughness: 0.1, metalness: 0.8
-    });
-    const boltMesh = new THREE.Mesh(boltGeo, boltMat);
-    boltMesh.scale.set(0.3, 0.3, 0.3);
-    // Posição aproximada da mão dele na imagem
-    boltMesh.position.set(0.65, 3.5, 1); // mão erguida com o cetro na foto do Hermitage
-    boltMesh.rotation.z = -0.5;
-    boltMesh.rotation.y = 0.5;
-    const sparkCount = 50;
-    const sparkPos = new Float32Array(sparkCount * 3);
-    for (let i = 0; i < sparkCount * 3; i += 3) {
-      sparkPos[i] = (Math.random() - 0.5) * 1; sparkPos[i + 1] = (Math.random() - 0.5) * 2; sparkPos[i + 2] = (Math.random() - 0.5) * 1;
-    }
-    const sparkGeo = new THREE.BufferGeometry();
-    sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
-    const sparkMat = new THREE.PointsMaterial({
-      color: 0xaaddff, size: 0.05, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false
-    });
-    const sparks = new THREE.Points(sparkGeo, sparkMat);
-    zmBoltHandGroup.add(boltMesh);
-    zmBoltHandGroup.add(sparks);
-    scene.add(zmBoltHandGroup);
-  }
-  if (!zmStarsPoints) {
-    const starsCount = 1500;
-    const starsPos = new Float32Array(starsCount * 3);
-    for (let i = 0; i < starsCount * 3; i += 3) {
-      starsPos[i] = (Math.random() - 0.5) * 50; starsPos[i + 1] = (Math.random() - 0.5) * 30; starsPos[i + 2] = (Math.random() - 0.5) * 50 - 10;
-    }
-    const starsGeo = new THREE.BufferGeometry();
-    starsGeo.setAttribute('position', new THREE.BufferAttribute(starsPos, 3));
-    const starsMat = new THREE.PointsMaterial({
-      color: 0x88aaff, size: 0.08, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false
-    });
-    zmStarsPoints = new THREE.Points(starsGeo, starsMat);
-    scene.add(zmStarsPoints);
-  }
-}
-
-function zmCreateStrike(start, end) {
-  const points = [start];
-  const segments = 15;
-  for (let i = 1; i < segments; i++) {
-    const frac = i / segments;
-    const mid = new THREE.Vector3().lerpVectors(start, end, frac);
-    const spread = 1.5 * Math.sin(frac * Math.PI);
-    mid.x += (Math.random() - 0.5) * spread;
-    mid.y += (Math.random() - 0.5) * spread;
-    mid.z += (Math.random() - 0.5) * spread;
-    points.push(mid);
-  }
-  points.push(end);
-  const geometry = new THREE.BufferGeometry().setFromPoints(points);
-  const material = new THREE.LineBasicMaterial({ color: 0xaaddff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending });
-  const line = new THREE.Line(geometry, material);
-  scene.add(line);
-  const pCount = 40;
-  const pPos = new Float32Array(pCount * 3);
-  const pVels = [];
-  for (let i = 0; i < pCount; i++) {
-    pPos[i * 3] = end.x; pPos[i * 3 + 1] = end.y; pPos[i * 3 + 2] = end.z;
-    pVels.push({ x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 6 });
-  }
-  const pGeo = new THREE.BufferGeometry();
-  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
-  const pMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.1, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
-  const particles = new THREE.Points(pGeo, pMat);
-  particles.userData = { vels: pVels, life: 1.0 };
-  scene.add(particles);
-  zmActiveLines.push({ mesh: line, life: 0.5 });
-  zmActiveSparks.push(particles);
-}
-
-function zmShootLightning() {
-  buildZmMitologia();
-  if (!HAS3 || !scene) return;
-  if (zmFlashOverlay) {
-    zmFlashOverlay.style.opacity = '0.8';
-    setTimeout(function () { if (zmFlashOverlay) zmFlashOverlay.style.opacity = '0'; }, 100);
-  }
-  if (zmStrikeLight) {
-    zmStrikeLight.intensity = 15;
-    zmStrikeLight.position.set((Math.random() - 0.5) * 2, 3 + Math.random() * 2, 2 + Math.random() * 2);
-  }
-  const startPoint = new THREE.Vector3(0.65, 3.5, 1); // nasce da mão com o cetro
-  const endPoint = new THREE.Vector3(
-    zmMouseVec.x * 5,
-    zmMouseVec.y * 5 + 2,
-    (Math.random() - 0.5) * 3 + 1
-  );
-  zmCreateStrike(startPoint, endPoint);
-  for (let i = 0; i < 2; i++) {
-    const bgStart = new THREE.Vector3((Math.random() - 0.5) * 4, 5, -2);
-    const bgEnd = new THREE.Vector3((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 3);
-    zmCreateStrike(bgStart, bgEnd);
-  }
-}
-
-function updateZmMitologia(t, dt) {
-  if (!HAS3 || !scene) return;
-  buildZmMitologia();
-  if (zmGroup) {
-    zmGroup.visible = true;
-    zmGroup.rotation.y += (zmMouseVec.x * 0.2 - zmGroup.rotation.y) * 0.05;
-    zmGroup.rotation.x += (-zmMouseVec.y * 0.1 - zmGroup.rotation.x) * 0.05;
-    zmGroup.position.x += (zmMouseVec.x * 0.2 - zmGroup.position.x) * 0.05;
-  }
-  if (zmBoltHandGroup) {
-    zmBoltHandGroup.visible = true;
-    zmBoltHandGroup.rotation.y += dt * 2;
-    zmBoltHandGroup.position.y = Math.sin(t * 3) * 0.1;
-  }
-  if (zmStarsPoints) {
-    zmStarsPoints.visible = true;
-    zmStarsPoints.rotation.y += dt * 0.01;
-  }
-  if (zmStrikeLight && zmStrikeLight.intensity > 0) {
-    zmStrikeLight.intensity -= dt * 20;
-    if (zmStrikeLight.intensity < 0) zmStrikeLight.intensity = 0;
-  }
-  for (let i = zmActiveLines.length - 1; i >= 0; i--) {
-    const item = zmActiveLines[i];
-    item.life -= dt;
-    item.mesh.material.opacity = Math.max(0, item.life * 2);
-    if (item.life <= 0) {
-      scene.remove(item.mesh); item.mesh.geometry.dispose(); item.mesh.material.dispose(); zmActiveLines.splice(i, 1);
-    }
-  }
-  for (let i = zmActiveSparks.length - 1; i >= 0; i--) {
-    const p = zmActiveSparks[i];
-    const positions = p.geometry.attributes.position.array;
-    for (let j = 0; j < p.userData.vels.length; j++) {
-      positions[j * 3] += p.userData.vels[j].x * dt;
-      positions[j * 3 + 1] += p.userData.vels[j].y * dt;
-      positions[j * 3 + 2] += p.userData.vels[j].z * dt;
-      p.userData.vels[j].y -= dt * 2;
-    }
-    p.geometry.attributes.position.needsUpdate = true;
-    p.userData.life -= dt;
-    p.material.opacity = Math.max(0, p.userData.life);
-    if (p.userData.life <= 0) {
-      scene.remove(p); p.geometry.dispose(); p.material.dispose(); zmActiveSparks.splice(i, 1);
-    }
-  }
-  // Só dentro do ramo zeus_mitologia (o dispatch de frame() garante):
-  // fixa a câmera no enquadramento da estátua.
-  camera.position.set(0, 2.5, 7);
-  camera.lookAt(0, 2, 0);
-}
-
 // Correção avatar 3D (trava no Streamlit): o loop rodava a 60fps para
 // sempre, mesmo com a aba escondida, e cada rerun criava um novo
 // contexto WebGL sem descartar o anterior. Agora: ~30fps, pausa com
 // document.hidden / fora da tela (IntersectionObserver) e dispose
 // no beforeunload.
 let __zeusFrameId = 0, __zeusLastRender = 0, __zeusVisible = true;
-if ("IntersectionObserver" in window) { try { new IntersectionObserver(function (es) { __zeusVisible = !!(es[0] && es[0].isIntersecting); }).observe(box); } catch (e) {} }
+// Observa o <body>, não o #three-box: o box fica
+// display:none nos avatares 2D (olho/robô/cabeça), e um
+// observer sobre ele marcaria o avatar como "fora da
+// tela" e pararia o loop justo com o desenho 2D na tela.
+// O body só some quando o iframe inteiro sai da tela.
+if ("IntersectionObserver" in window) { try { new IntersectionObserver(function (es) { __zeusVisible = !!(es[0] && es[0].isIntersecting); }).observe(document.body); } catch (e) {} }
 window.addEventListener("beforeunload", function () { try { cancelAnimationFrame(__zeusFrameId); } catch (e) {} try { if (renderer) renderer.dispose(); } catch (e) {} });
 function frame(now) {
   __zeusFrameId = requestAnimationFrame(frame);
@@ -4445,12 +4533,11 @@ function frame(now) {
   __zeusLastRender = now;
   const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = (now - t0) / 1000;
   updateCommon(now, dt, t);
-  if (avatar === "zeus_mitologia") {
-    if (!HAS3) return;
-    trackPointer(W / 2 || 150, H * 0.4 || 150, 220);
-    updateZmMitologia(t, dt);
-    renderer.render(scene, camera);
-  } else if (avatar === "sphere") {
+  // Se o canvas 2D ficou sem tamanho (resize durante o
+  // rerun), mede de novo todo frame até recuperar — sem
+  // isso, olho/robô desenhavam com W/H = 0 (invisível).
+  if (W < 10 || H < 10) resize2d();
+  if (avatar === "sphere") {
     if (!HAS3) return;
     const th = state === "thinking", sp = state === "speaking", ls = state === "listening";
     sphereGroup.rotation.y += th ? 0.04 : 0.005; sphereGroup.rotation.x += 0.002;
@@ -4479,7 +4566,7 @@ function frame(now) {
   } else {
     try {
       drawBg(t, dt);
-      if (avatar === "eye") drawEye(t); else drawRobot(t); // fallback: robô, nunca o rosto removido
+      if (avatar === "eye") drawEye(t); else if (avatar === "robot") drawRobot(t); else drawZeusCyber(t); // fallback: cabeça cyberpunk, nunca o robô
     } catch (err) {
       // Nunca travar no frame anterior: mostra o
       // erro no título e tenta de novo no próximo frame.
@@ -4509,12 +4596,14 @@ def _avatar_component(_html_hash: str):
     return components.declare_component(f"zeus_avatar_{_html_hash}", path=pasta)
 
 
-# 4 avatares no seletor: o Zeus Mitologia 3D com raios (padrão),
-# a esfera 3D, o olho e o robô. Os outros Zeus (rosto, 3D antigo,
-# animado) foram removidos. A imagem estática ("Zeus Mitológico
-# (imagem)") NÃO volta: o Danilo rejeitou imagem parada.
+# 4 avatares no seletor: a cabeça Zeus Cyberpunk (fala) (padrão),
+# a esfera 3D, o olho e o robô. A estátua ("Zeus Mitologia 3D
+# com raios") foi removida a pedido do Danilo (imagem azulada,
+# chapada); os outros Zeus (rosto antigo, 3D antigo, animado)
+# continuam fora. A imagem estática ("Zeus Mitológico (imagem)")
+# NÃO volta: o Danilo rejeitou imagem parada.
 AVATAR_MAP = {
-    "Zeus Mitologia 3D com raios": "zeus_mitologia",
+    "Zeus Cyberpunk (fala)": "zeus_cyber",
     "Esfera 3D (Cyberpunk)": "sphere",
     "Olho Cibernético": "eye",
     "Robô Digital": "robot",
@@ -4523,7 +4612,7 @@ AVATAR_MAP = {
 
 # Rótulos curtos dos botões rápidos de troca de avatar.
 _ZF_ROTULOS_RAPIDOS = {
-    "Zeus Mitologia 3D com raios": "Mitologia",
+    "Zeus Cyberpunk (fala)": "Cyberpunk",
     "Esfera 3D (Cyberpunk)": "Esfera",
     "Olho Cibernético": "Olho",
     "Robô Digital": "Robô",
@@ -4541,10 +4630,10 @@ def _zf_trocar_avatar(nome):
     st.session_state["avatar_sel"] = nome
 
 
-# Avatar PADRÃO do topo: Zeus Mitologia 3D com raios. O usuário
-# pode trocar pelo selectbox na sidebar (session_state
-# "avatar_sel"); sem escolha, cai neste padrão.
-ZEUS_AVATAR_FIXO = "Zeus Mitologia 3D com raios"
+# Avatar PADRÃO do topo: Zeus Cyberpunk (fala). O usuário pode
+# trocar pelo selectbox na sidebar (session_state "avatar_sel");
+# sem escolha, cai neste padrão.
+ZEUS_AVATAR_FIXO = "Zeus Cyberpunk (fala)"
 
 
 def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_rate):
@@ -5162,19 +5251,17 @@ with st.sidebar:
 
 inject_theme(theme_name)
 st.title("⚡ ZEUS // CYBER-CORE")
-# REGRA ANTI-TRAVA: nunca rodar os dois avatares 3D juntos. Se o
-# painel 3D estiver ativo (ligado pelo checkbox na sessão anterior),
-# o componente principal fica no modo esfera leve, mesmo que o
-# usuário tenha escolhido o Zeus 3D na sidebar.
+# REGRA ANTI-TRAVA: nunca rodar os dois avatares 3D juntos. O
+# painel 3D não existe mais como renderer (zf_render_painel só
+# mostra configuração e zf_painel_3d_ativo é sempre False), e a
+# cabeça cyberpunk é Canvas 2D leve — não há fallback para a
+# esfera aqui.
 # Avatar do topo: escolha do usuário na sidebar (session_state)
 # ou, sem escolha, o padrão (ZEUS_AVATAR_FIXO).
 _nome_avatar_topo = st.session_state.get("avatar_sel", ZEUS_AVATAR_FIXO)
 if _nome_avatar_topo not in AVATAR_MAP:
     _nome_avatar_topo = ZEUS_AVATAR_FIXO
 _avatar_principal = AVATAR_MAP[_nome_avatar_topo]
-if st.session_state.get("zf_painel_3d_ativo", False) and _avatar_principal == "zeus_mitologia":
-    _avatar_principal = "sphere"
-    st.caption("Avatar 3D do painel ativo: o avatar principal ficou na esfera leve para não travar o app.")
 render_avatar_voice(_avatar_principal, silence_s, stt_key, tts_key, voz_edge, tts_rate)
 render_pipeline_ui()
 render_estudio_ui()
