@@ -3071,7 +3071,7 @@ let initialized = false, lastReplyId = 0, pendingEl = null, pendingUserEl = null
 let state = "idle", pulse = 0;
 let micOn = false, pausedForBot = false, buffer = "", silenceTimer = null, silenceDeadline = 0, thinkTimer = null, lastAfter = 0;
 let rec = null, mediaRec = null;
-const TITLES = { sphere: "[ CYBER-SPHERE v3.0 ]", eye: "[ CYBER-EYE v3.0 ]", robot: "[ CYBER-BOT v3.0 ]", zeus: "[ ZEUS 3D ]", zeus_img: "[ ZEUS MITOLÓGICO ]" };
+const TITLES = { sphere: "[ CYBER-SPHERE v3.0 ]", eye: "[ CYBER-EYE v3.0 ]", robot: "[ CYBER-BOT v3.0 ]", zeus: "[ ZEUS 3D ]", zeus_img: "[ ZEUS MITOLÓGICO ]", zeus_animado: "[ ZEUS ANIMADO ]" };
 const STATE_TXT = { idle: "ONLINE", listening: "OUVINDO", thinking: "PROCESSANDO", speaking: "FALANDO" };
 const statusEl = document.getElementById("status"), input = document.getElementById("userInput"), micBtn = document.getElementById("micBtn"), voiceSel = document.getElementById("voiceSel");
 
@@ -3362,7 +3362,7 @@ const PAL = ["#00e5ff", "#ff2bd6", "#3dffb0", "#ffb02e", "#8b5cff"];
 const HUES = [190, 315, 150, 38, 265];
 let palIdx = 0, startle = 0, ripples = [];
 const ptr = { x: 0, y: 0, active: false, last: 0 };
-function ptrXY(e) { const r = ((avatar === "sphere" || avatar === "zeus") ? document.getElementById("three-box") : cv).getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.active = true; ptr.last = performance.now(); }
+function ptrXY(e) { const r = ((avatar === "sphere" || avatar === "zeus" || avatar === "zeus_animado") ? document.getElementById("three-box") : cv).getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.active = true; ptr.last = performance.now(); }
 document.addEventListener("pointermove", ptrXY);
 document.addEventListener("pointerdown", function (e) {
   ptrXY(e);
@@ -3588,7 +3588,8 @@ const HAS3 = typeof THREE !== "undefined";
 const box = document.getElementById("three-box");
 let scene, camera, renderer, sphereGroup, wireMaterial, pointLight1, pointLight2, particlesMesh, rings = [], clock;
 let col3, coreMesh, glowShell, arcLines, arcMat, frameN = 0; const sats = [];
-let zeusGroup, raioMat, zRaio;
+let zeusGroup, raioMat, zRaio, zOlhoEsq, zOlhoDir, zLuzOlhos;
+let zA_group, zA_torso, zA_head, zA_eyeL, zA_eyeR, zA_eyeLight, zA_shR, zA_elR, zA_shL, zA_elL, zA_bolt, zA_boltMat, zA_boltLight, zA_hips, zA_legL, zA_legR, zA_wingL, zA_wingR, zA_clouds = [];
 function updateArcs() {
   const p = arcLines.geometry.attributes.position.array; let k = 0;
   for (let a = 0; a < 6; a++) {
@@ -3664,10 +3665,10 @@ if (HAS3) {
   zCabelo.position.y = 1.62; zeusGroup.add(zCabelo);
 
   const olhoGeo = new THREE.SphereGeometry(0.075, 12, 12);
-  const zOlhoEsq = new THREE.Mesh(olhoGeo, new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 2 }));
+  zOlhoEsq = new THREE.Mesh(olhoGeo, new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 2 }));
   zOlhoEsq.position.set(-0.2, 1.6, 0.52); zeusGroup.add(zOlhoEsq);
-  const zOlhoDir = zOlhoEsq.clone(); zOlhoDir.position.x = 0.2; zeusGroup.add(zOlhoDir);
-  const zLuzOlhos = new THREE.PointLight(0x00e5ff, 1.2, 3); zLuzOlhos.position.set(0, 1.6, 0.6); zeusGroup.add(zLuzOlhos);
+  zOlhoDir = zOlhoEsq.clone(); zOlhoDir.position.x = 0.2; zeusGroup.add(zOlhoDir);
+  zLuzOlhos = new THREE.PointLight(0x00e5ff, 1.2, 3); zLuzOlhos.position.set(0, 1.6, 0.6); zeusGroup.add(zLuzOlhos);
 
   const bracoGeo = new THREE.CylinderGeometry(0.16, 0.13, 1.25, 14);
   const zBracoEsq = new THREE.Mesh(bracoGeo, peleMat);
@@ -3685,16 +3686,153 @@ if (HAS3) {
   zRaio.scale.set(1.3, 1.3, 1.3); zRaio.position.set(1.55, 1.85, 0.05); zRaio.rotation.z = -0.3;
   zeusGroup.add(zRaio);
 
+
+  // ---- ZEUS ANIMADO (personagem 3D procedural, articulado) ----
+  // Só o personagem, sem imagem estática: toga branca, cinto e
+  // braçadeiras douradas, barba e cabelo brancos, coroa de louro,
+  // olhos ciano, raio dourado na mão direita, águia atrás com
+  // asas que batem, rocha e templo grego ao fundo, nuvens.
+  // Cada parte é um grupo com pivô próprio (ombro, cotovelo,
+  // quadril, cabeça, asas), para o movimento ser articulado.
+  const zA_pele = new THREE.MeshStandardMaterial({ color: 0xc9966a, roughness: 0.6, metalness: 0.05 });
+  const zA_toga = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.75, metalness: 0.0 });
+  const zA_ouro = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.3, metalness: 0.8 });
+  const zA_barba = new THREE.MeshStandardMaterial({ color: 0xf0f0f5, roughness: 0.8, metalness: 0.0 });
+  const zA_rocha = new THREE.MeshStandardMaterial({ color: 0x4a4a55, roughness: 0.95, metalness: 0.0 });
+  const zA_coluna = new THREE.MeshStandardMaterial({ color: 0xd8d0c0, roughness: 0.7, metalness: 0.05 });
+  const zA_nuvem = new THREE.MeshStandardMaterial({ color: 0x2a3550, roughness: 1.0, metalness: 0.0, transparent: true, opacity: 0.85 });
+
+  zA_group = new THREE.Group(); zA_group.visible = false; scene.add(zA_group);
+
+  // Rocha (base) + templo grego ao fundo
+  const zA_rock = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.9, 0.5, 10), zA_rocha);
+  zA_rock.position.y = -1.95; zA_group.add(zA_rock);
+  const zA_templo = new THREE.Group(); zA_templo.position.set(0, -0.6, -2.4); zA_group.add(zA_templo);
+  const zA_baseT = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 0.6), zA_coluna);
+  zA_baseT.position.y = 0.1; zA_templo.add(zA_baseT);
+  for (let _ci = 0; _ci < 4; _ci++) {
+    const _col = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.5, 8), zA_coluna);
+    _col.position.set(-0.9 + _ci * 0.6, 0.95, 0); zA_templo.add(_col);
+  }
+  const zA_frontao = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 1.5, 0.7, 4), zA_coluna);
+  zA_frontao.position.y = 2.0; zA_frontao.rotation.y = Math.PI / 4; zA_frontao.scale.z = 0.4; zA_templo.add(zA_frontao);
+
+  // Nuvens escuras ao redor (derivam devagar)
+  zA_clouds = [];
+  for (let _ni = 0; _ni < 6; _ni++) {
+    const _nuv = new THREE.Group();
+    for (let _nj = 0; _nj < 3; _nj++) {
+      const _bola = new THREE.Mesh(new THREE.SphereGeometry(0.45 + _nj * 0.12, 10, 8), zA_nuvem);
+      _bola.position.set(_nj * 0.5 - 0.5, _nj * 0.12, 0); _bola.scale.y = 0.55; _nuv.add(_bola);
+    }
+    _nuv.position.set(-3 + _ni * 1.2, -1 + (_ni % 3) * 1.1, -1.5 - (_ni % 2) * 0.8);
+    _nuv.userData.v = 0.08 + (_ni % 3) * 0.04;
+    zA_clouds.push(_nuv); zA_group.add(_nuv);
+  }
+
+  // Águia atrás (corpo + cabeça + asas com pivô próprio)
+  const zA_aguia = new THREE.Group(); zA_aguia.position.set(0, 2.7, -1.1); zA_group.add(zA_aguia);
+  const zA_agCorpo = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.8 }));
+  zA_agCorpo.scale.set(0.8, 0.7, 1.4); zA_aguia.add(zA_agCorpo);
+  const zA_agCab = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.8 }));
+  zA_agCab.position.set(0, 0.18, 0.4); zA_aguia.add(zA_agCab);
+  const zA_agBico = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 8), zA_ouro);
+  zA_agBico.position.set(0, 0.14, 0.62); zA_agBico.rotation.x = Math.PI / 2; zA_aguia.add(zA_agBico);
+  zA_wingL = new THREE.Group(); zA_wingL.position.set(-0.2, 0.05, 0); zA_aguia.add(zA_wingL);
+  const _asaL = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.07, 0.55), new THREE.MeshStandardMaterial({ color: 0x4a3828, roughness: 0.85 }));
+  _asaL.position.x = -0.75; zA_wingL.add(_asaL);
+  zA_wingR = new THREE.Group(); zA_wingR.position.set(0.2, 0.05, 0); zA_aguia.add(zA_wingR);
+  const _asaR = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.07, 0.55), new THREE.MeshStandardMaterial({ color: 0x4a3828, roughness: 0.85 }));
+  _asaR.position.x = 0.75; zA_wingR.add(_asaR);
+
+  // Quadril (pivô das pernas e do torso)
+  zA_hips = new THREE.Group(); zA_hips.position.y = -0.1; zA_group.add(zA_hips);
+  // Pernas (pivô no quadril: passo leve / agachamento)
+  function _zA_perna(lado) {
+    const perna = new THREE.Group(); perna.position.set(0.28 * lado, -0.15, 0); zA_hips.add(perna);
+    const coxa = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.65, 10), zA_pele);
+    coxa.position.y = -0.32; perna.add(coxa);
+    const canela = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.6, 10), zA_ouro);
+    canela.position.y = -0.9; perna.add(canela);
+    const pe = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.4), zA_pele);
+    pe.position.set(0, -1.22, 0.08); perna.add(pe);
+    return perna;
+  }
+  zA_legL = _zA_perna(-1); zA_legR = _zA_perna(1);
+
+  // Torso (pivô na cintura: respiração, inclinação, balanço da toga)
+  zA_torso = new THREE.Group(); zA_torso.position.y = 0.2; zA_hips.add(zA_torso);
+  const zA_togaM = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.92, 1.35, 12), zA_toga);
+  zA_togaM.position.y = 0.55; zA_torso.add(zA_togaM);
+  const zA_peito = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), zA_pele);
+  zA_peito.position.y = 1.15; zA_peito.scale.set(1.15, 0.85, 0.8); zA_torso.add(zA_peito);
+  const zA_cinto = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.07, 8, 20), zA_ouro);
+  zA_cinto.position.y = 0.05; zA_cinto.rotation.x = Math.PI / 2; zA_torso.add(zA_cinto);
+
+  // Cabeça (pivô no pescoço: olha para o mouse, inclina ao ouvir)
+  zA_head = new THREE.Group(); zA_head.position.y = 1.62; zA_torso.add(zA_head);
+  const zA_cabeca = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 16), zA_pele);
+  zA_head.add(zA_cabeca);
+  const zA_barbaM = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.6, 12), zA_barba);
+  zA_barbaM.position.set(0, -0.38, 0.12); zA_barbaM.rotation.x = Math.PI; zA_head.add(zA_barbaM);
+  const zA_cabeloM = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), zA_barba);
+  zA_cabeloM.position.y = 0.06; zA_head.add(zA_cabeloM);
+  const zA_louro = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.045, 8, 20), zA_ouro);
+  zA_louro.position.y = 0.12; zA_louro.rotation.x = Math.PI / 2 - 0.25; zA_head.add(zA_louro);
+  const zA_olhoGeo = new THREE.SphereGeometry(0.06, 10, 8);
+  zA_eyeL = new THREE.Mesh(zA_olhoGeo, new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 1.6 }));
+  zA_eyeL.position.set(-0.14, 0.04, 0.36); zA_head.add(zA_eyeL);
+  zA_eyeR = new THREE.Mesh(zA_olhoGeo, new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 1.6 }));
+  zA_eyeR.position.set(0.14, 0.04, 0.36); zA_head.add(zA_eyeR);
+  zA_eyeLight = new THREE.PointLight(0x00e5ff, 1.0, 3); zA_eyeLight.position.set(0, 0.05, 0.6); zA_head.add(zA_eyeLight);
+
+  // Braço direito levantado (ombro + cotovelo) segurando o raio
+  zA_shR = new THREE.Group(); zA_shR.position.set(0.62, 1.25, 0); zA_torso.add(zA_shR);
+  const zA_bracoR = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.6, 10), zA_pele);
+  zA_bracoR.position.y = -0.3; zA_shR.add(zA_bracoR);
+  const zA_bracR = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 8, 12), zA_ouro);
+  zA_bracR.position.y = -0.45; zA_bracR.rotation.x = Math.PI / 2; zA_shR.add(zA_bracR);
+  zA_elR = new THREE.Group(); zA_elR.position.y = -0.6; zA_shR.add(zA_elR);
+  const zA_anteR = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.55, 10), zA_pele);
+  zA_anteR.position.y = -0.27; zA_elR.add(zA_anteR);
+  const zA_maoR = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), zA_pele);
+  zA_maoR.position.y = -0.6; zA_elR.add(zA_maoR);
+  zA_bolt = new THREE.Group(); zA_bolt.position.y = -0.6; zA_elR.add(zA_bolt);
+  const zA_raioShape = new THREE.Shape();
+  zA_raioShape.moveTo(0, 0.55); zA_raioShape.lineTo(-0.16, 0.1); zA_raioShape.lineTo(-0.02, 0.1);
+  zA_raioShape.lineTo(-0.2, -0.5); zA_raioShape.lineTo(0.2, 0.0); zA_raioShape.lineTo(0.04, 0.0); zA_raioShape.lineTo(0, 0.55);
+  zA_boltMat = new THREE.MeshBasicMaterial({ color: 0xffee55, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending });
+  const zA_raioM = new THREE.Mesh(new THREE.ExtrudeGeometry(zA_raioShape, { depth: 0.04, bevelEnabled: false }), zA_boltMat);
+  zA_raioM.scale.set(1.2, 1.2, 1.2); zA_bolt.add(zA_raioM);
+  const zA_boltGlow = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffcc00, transparent: true, opacity: 0.3 }));
+  zA_boltGlow.position.y = 0.1; zA_bolt.add(zA_boltGlow);
+  zA_boltLight = new THREE.PointLight(0xffcc00, 1.6, 6); zA_boltLight.position.y = 0.2; zA_bolt.add(zA_boltLight);
+
+  // Braço esquerdo livre (ombro + cotovelo, balança)
+  zA_shL = new THREE.Group(); zA_shL.position.set(-0.62, 1.25, 0); zA_torso.add(zA_shL);
+  const zA_bracoL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.6, 10), zA_pele);
+  zA_bracoL.position.y = -0.3; zA_shL.add(zA_bracoL);
+  const zA_bracL = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 8, 12), zA_ouro);
+  zA_bracL.position.y = -0.45; zA_bracL.rotation.x = Math.PI / 2; zA_shL.add(zA_bracL);
+  zA_elL = new THREE.Group(); zA_elL.position.y = -0.6; zA_shL.add(zA_elL);
+  const zA_anteL = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.55, 10), zA_pele);
+  zA_anteL.position.y = -0.27; zA_elL.add(zA_anteL);
+  const zA_maoL = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), zA_pele);
+  zA_maoL.position.y = -0.6; zA_elL.add(zA_maoL);
+
+  zA_group.position.y = -0.4;
+
   zeusGroup.position.y = -0.4;
 }
 function applyAvatar() {
   document.getElementById("title").textContent = TITLES[avatar] || TITLES.sphere;
   var imgBox = document.getElementById("zeus-img-box");
   if (imgBox) imgBox.classList.toggle("on", avatar === "zeus_img");
-  box.style.display = (avatar === "sphere" || avatar === "zeus") ? "block" : "none";
-  cv.style.display = (avatar === "sphere" || avatar === "zeus") ? "none" : "block";
+  box.style.display = (avatar === "sphere" || avatar === "zeus" || avatar === "zeus_animado") ? "block" : "none";
+  cv.style.display = (avatar === "sphere" || avatar === "zeus" || avatar === "zeus_animado") ? "none" : "block";
   if (sphereGroup) sphereGroup.visible = (avatar === "sphere");
   if (zeusGroup) zeusGroup.visible = (avatar === "zeus");
+  if (zA_group) zA_group.visible = (avatar === "zeus_animado");
   onResize(); setTimeout(onResize, 300);
 }
 window.addEventListener("resize", onResize); onResize(); setTimeout(onResize, 300); setTimeout(onResize, 1000);
@@ -3712,6 +3850,53 @@ function updateZeus(t, dt) {
   raioMat.opacity = Math.min(1, cintilar);
   const escalaRaio = 1.3 + (sp || ls ? 0.08 * Math.abs(Math.sin(t * 10)) : 0);
   zRaio.scale.set(escalaRaio, escalaRaio, escalaRaio);
+  camera.lookAt(0, 0.6, 0);
+}
+
+function updateZeusAnimado(t, dt) {
+  if (!zA_group) return;
+  const th = state === "thinking", sp = state === "speaking", ls = state === "listening";
+  // Respiração + inclinação do torso (a toga balança junto, é filha do torso)
+  zA_torso.scale.y = 1 + 0.025 * Math.sin(t * 1.8);
+  zA_torso.rotation.x = 0.03 * Math.sin(t * 1.8);
+  zA_torso.rotation.z = 0.02 * Math.sin(t * 0.9);
+  zA_torso.rotation.y = Math.sin(t * 0.7) * 0.06;
+  // Cabeça segue o mouse (look.x/y já suavizados por updateCommon)
+  zA_head.rotation.y = look.x * 0.5;
+  zA_head.rotation.x = -look.y * 0.25 + (ls ? 0.12 : 0);
+  // Piscar: a escala vertical dos olhos segue `open` (updateCommon)
+  const _abrir = Math.max(0.1, (typeof open !== "undefined" ? open : 1));
+  zA_eyeL.scale.y = _abrir; zA_eyeR.scale.y = _abrir;
+  zA_eyeL.material.emissiveIntensity = th ? 2.2 : 1.4;
+  zA_eyeR.material.emissiveIntensity = th ? 2.2 : 1.4;
+  zA_eyeLight.intensity = 0.8 + _abrir * 0.6;
+  // Braço direito levanta o raio (mais forte falando / pensando)
+  const _amp = sp ? 0.35 : (th ? 0.25 : 0.12);
+  zA_shR.rotation.z = -1.05 + Math.sin(t * 1.6) * _amp;
+  zA_shR.rotation.x = -0.25 + Math.sin(t * 1.1) * 0.08;
+  zA_elR.rotation.z = -0.35 + Math.sin(t * 2.2) * 0.12;
+  // Braço esquerdo balança livre
+  zA_shL.rotation.z = 0.55 + Math.sin(t * 1.3) * 0.1;
+  zA_elL.rotation.z = 0.25 + Math.sin(t * 1.3 + 1) * 0.08;
+  // Pernas: passo leve / agachamento suave com a respiração
+  zA_hips.position.y = -0.1 + Math.sin(t * 1.8) * 0.03;
+  zA_legL.rotation.x = Math.sin(t * 1.8) * 0.08;
+  zA_legR.rotation.x = -Math.sin(t * 1.8) * 0.08;
+  // Raio pisca (mais forte pensando / falando)
+  const _flash = th ? (0.85 + 0.15 * Math.sin(t * 9)) : sp ? (0.7 + 0.3 * Math.abs(Math.sin(t * 12))) : (0.55 + 0.25 * Math.sin(t * 5));
+  zA_boltMat.opacity = Math.min(1, _flash);
+  zA_boltLight.intensity = 1.2 + _flash * 1.6;
+  zA_bolt.rotation.z = Math.sin(t * 6) * 0.08;
+  const _esc = 1 + (sp ? 0.08 * Math.abs(Math.sin(t * 10)) : 0);
+  zA_bolt.scale.set(_esc, _esc, _esc);
+  // Águia bate as asas devagar
+  const _asa = Math.sin(t * 2.2) * 0.55;
+  zA_wingL.rotation.z = 0.35 + _asa;
+  zA_wingR.rotation.z = -0.35 - _asa;
+  // Nuvens derivam devagar
+  zA_clouds.forEach(function (c) { c.position.x += c.userData.v * dt; if (c.position.x > 4) c.position.x = -4; });
+  // Corpo inteiro gira levemente com o mouse
+  zA_group.rotation.y = look.x * 0.2;
   camera.lookAt(0, 0.6, 0);
 }
 
@@ -3734,7 +3919,12 @@ function frame(now) {
   // zeusGroup pode nem existir) — o loop só retorna, barato.
   if (avatar === "zeus_img") { return; }
   updateCommon(now, dt, t);
-  if (avatar === "zeus") {
+  if (avatar === "zeus_animado") {
+    if (!HAS3) return;
+    trackPointer(W / 2 || 150, H * 0.4 || 150, 220);
+    updateZeusAnimado(t, dt);
+    renderer.render(scene, camera);
+  } else if (avatar === "zeus") {
     if (!HAS3) return;
     trackPointer(W / 2 || 150, H * 0.4 || 150, 220);
     updateZeus(t, dt);
@@ -3818,6 +4008,7 @@ def _avatar_component(_html_hash: str):
 
 
 AVATAR_MAP = {
+    "Zeus Animado (personagem 3D)": "zeus_animado",
     "Zeus Mitológico (imagem)": "zeus_img",
     "Esfera 3D (Cyberpunk)": "sphere",
     "Olho Cibernético": "eye",
@@ -3884,13 +4075,14 @@ with st.sidebar:
     avatar_type = st.selectbox("🤖 Avatar do Zeus", list(AVATAR_MAP.keys()), index=0, key="avatar_sel")
     # Botõezinhos rápidos de troca de view, ao lado do seletor, no topo.
     _views_rapidas = [
+        ("⚡ Zeus Animado", "Zeus Animado (personagem 3D)"),
         ("🖼️ Imagem", "Zeus Mitológico (imagem)"),
         ("Esfera", "Esfera 3D (Cyberpunk)"),
         ("Olho", "Olho Cibernético"),
         ("Robô", "Robô Digital"),
         ("⚡ Zeus 3D", "Zeus Mitológico 3D (com raios)"),
     ]
-    _cols_view = st.columns(5)
+    _cols_view = st.columns(6)
     for _i, (_rotulo_view, _nome_view) in enumerate(_views_rapidas):
         if _cols_view[_i].button(_rotulo_view, key=f"view_rapida_{_i}", help=f"Trocar para {_nome_view}"):
             st.session_state["avatar_sel"] = _nome_view
@@ -4567,13 +4759,13 @@ def zf_render_painel():
             # sem preview de imagem e sem 3D — era isso que travava o
             # Streamlit (dois renderers ao mesmo tempo).
             st.session_state["zf_painel_3d_ativo"] = False
-            _nome_topo = st.session_state.get("avatar_sel", "Zeus Mitológico (imagem)")
+            _nome_topo = st.session_state.get("avatar_sel", "Zeus Animado (personagem 3D)")
             st.markdown("**Avatar no topo:**")
             st.markdown(f"⚡ {_nome_topo}")
             st.caption("Troque a view pelos botõezinhos ao lado do seletor de avatar, na sidebar.")
         with col_cfg:
             # (Sem preview de avatar no painel: o avatar fica só no topo.)
-            st.session_state.zeus_avatar_ativo = st.session_state.get("avatar_sel", "Zeus Mitológico (imagem)")
+            st.session_state.zeus_avatar_ativo = st.session_state.get("avatar_sel", "Zeus Animado (personagem 3D)")
 
             fn_vozes = globals().get("listar_todas_vozes_edge") or globals().get("listar_vozes_edge")
             vozes_disp = fn_vozes() if fn_vozes else globals().get("FALLBACK_VOZES", {"Francisca (pt-BR)": "pt-BR-FranciscaNeural"})
