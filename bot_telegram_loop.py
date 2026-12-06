@@ -17,6 +17,30 @@ try:
 except Exception:  # Python < 3.9
     ZoneInfo = None
 
+# ===== ZEUS ASSISTENTE (aditivo) — imports tolerantes ========================
+# O assistente vive dentro deste mesmo processo (mesmo token, mesmo
+# TELEGRAM_CHAT_ID). Se os módulos agentes/ não estiverem no host, as
+# variáveis ficam None e o handler responde com mensagens amigáveis —
+# o loop do trader nunca quebra por causa do assistente.
+try:
+    import sys as _sys_assistente
+    _ASSISTENTE_DIR = os.path.dirname(os.path.abspath(__file__))
+    for _d in (_ASSISTENTE_DIR, os.path.join(_ASSISTENTE_DIR, "agentes")):
+        if _d not in _sys_assistente.path:
+            _sys_assistente.path.insert(0, _d)
+except Exception:
+    _ASSISTENTE_DIR = os.getcwd()
+try:
+    import zeus_perfil as _PERFIL_MOD
+except Exception:
+    _PERFIL_MOD = None
+try:
+    import zeus_ferramentas as _FERRAMENTAS_MOD
+except Exception:
+    _FERRAMENTAS_MOD = None
+_ASSISTENTE_ESTADO_ARQUIVO = os.path.join(_ASSISTENTE_DIR, "assistente_estado.json")
+# (orquestrador e TEMAS são importados de forma preguiçosa, só quando usados)
+
 # ================= CONFIGURAÇÕES =================
 REPO_PADRAO = os.getenv("GITHUB_REPO", "Danilo0071/zeus_pwa").strip()
 BRANCH_PADRAO = os.getenv("GITHUB_BRANCH", "main").strip()
@@ -4330,6 +4354,682 @@ def rotina_trade():
         time.sleep(espera)
 
 
+# ===== ZEUS ASSISTENTE (aditivo) ============================================
+# Assistente pessoal dentro do mesmo processo do trader: mesmo token,
+# mesmo TELEGRAM_CHAT_ID, nenhum segredo novo. Só recebe as mensagens
+# que NÃO casaram com nenhuma branch do trader (ver tratar_update).
+# Regras: só PREPARA propostas de evolução e pede CONFIRMAR/CANCELAR —
+# nunca aplica nada sozinho; nunca compra nada; o filtro de conteúdo
+# ilegal e o banimento de compra na dark web ficam no módulo
+# zeus_darkweb (via ferramentas) e NÃO são reimplementados aqui.
+# Tudo é tolerante: sem os módulos agentes/, o assistente responde
+# com mensagens amigáveis e o trader continua intacto.
+# ============================================================================
+import unicodedata
+
+#: Temas de estudo do dia (segunda = 0 ... domingo = 6). Cópia local da
+#: lista de agentes/rotina_diaria.py — usada quando a rotina não é
+#: importável aqui. Os textos são os mesmos da rotina.
+_ASSISTENTE_TEMAS_LOCAL = (
+    "Respostas claras e diretas: como o Zeus pode responder de forma "
+    "mais curta, clara e útil, sem enrolação",
+    "Memória e aprendizado: como o Zeus pode lembrar melhor das "
+    "preferências do usuário e aprender com as conversas",
+    "Comandos no Telegram: como melhorar os comandos do Zeus no "
+    "Telegram (ajuda, resumo, aprender, evoluir)",
+    "Resumos e versões simples: como o Zeus pode resumir conversas e "
+    "explicar as coisas de forma mais simples",
+    "Busca na dark web e segurança: como melhorar a busca na dark web "
+    "e proteger o usuário contra golpes e links perigosos",
+    "Estabilidade e erros: como o Zeus pode falhar menos e explicar os "
+    "erros de forma mais amigável quando algo dá errado",
+    "Acessibilidade: como deixar as respostas do Zeus mais legíveis e "
+    "fáceis de usar para todos",
+)
+
+_ASSISTENTE_TEMAS_CACHE = None
+_ASSISTENTE_ORQUESTRADOR_CLS = None
+_ASSISTENTE_ESTADO = None
+
+_GROQ_URL_ASSISTENTE = "https://api.groq.com/openai/v1/chat/completions"
+_GROQ_MODEL_ASSISTENTE = "llama-3.3-70b-versatile"
+_AHMIA_BUSCA_URL = "https://ahmia.fi/search/?q=teste"
+
+_SECOES_ROTULOS_ASSISTENTE = {
+    "preferencias": "preferências",
+    "projetos": "projetos",
+    "objetivos": "objetivos",
+    "notas": "notas",
+}
+
+
+def _assistente_normalizar(txt):
+    """Minúsculas, sem acento, espaços únicos (para casar comandos)."""
+    t = unicodedata.normalize("NFKD", str(txt or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return " ".join(t.split())
+
+
+def _assistente_agora_brasilia():
+    """Agora em America/Sao_Paulo (UTC-3 fixo se zoneinfo faltar)."""
+    try:
+        if ZoneInfo is not None:
+            return datetime.now(ZoneInfo("America/Sao_Paulo"))
+    except Exception:
+        pass
+    return datetime.now(timezone.utc) + timedelta(hours=-3)
+
+
+# ---------------------------------------------------------------------------
+# B2 (reusa as funções nativas do loop) e perfil
+# ---------------------------------------------------------------------------
+
+def _assistente_b2_get(chave):
+    """Adaptador b2_get(chave) -> bytes|None para carregar_perfil."""
+    try:
+        dados = b2_baixar(chave)
+    except Exception:
+        return None
+    if dados is None:
+        return None
+    try:
+        return json.dumps(dados, ensure_ascii=False).encode("utf-8")
+    except Exception:
+        return None
+
+
+def _assistente_b2_put(chave, dados_bytes):
+    """Adaptador b2_put(chave, bytes) -> bool para salvar_perfil."""
+    try:
+        if isinstance(dados_bytes, (bytes, bytearray)):
+            dados_bytes = bytes(dados_bytes).decode("utf-8")
+        dados = json.loads(dados_bytes)
+    except Exception:
+        return False
+    try:
+        return bool(b2_salvar(chave, dados))
+    except Exception:
+        return False
+
+
+def _assistente_carregar_perfil():
+    """Perfil do B2 (ou cache local/vazio). None se o módulo faltar."""
+    if _PERFIL_MOD is None:
+        return None
+    try:
+        return _PERFIL_MOD.carregar_perfil(b2_get=_assistente_b2_get)
+    except Exception:
+        return None
+
+
+def _assistente_salvar_perfil(perfil):
+    """Salva o perfil (B2 + cache local). Nunca levanta exceção."""
+    if _PERFIL_MOD is None:
+        return False
+    try:
+        return bool(_PERFIL_MOD.salvar_perfil(perfil, b2_put=_assistente_b2_put))
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# LLM (Groq direto via HTTP — mesmo padrão de agentes/rotina_diaria.py)
+# ---------------------------------------------------------------------------
+
+def _assistente_chamar_groq(prompt, system=None):
+    """Groq (llama-3.3-70b-versatile). Devolve (ok, texto)."""
+    chave = (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip()
+    if not chave:
+        return False, ""
+    try:
+        resp = requests.post(
+            _GROQ_URL_ASSISTENTE,
+            headers={"Authorization": "Bearer %s" % chave,
+                     "Content-Type": "application/json"},
+            json={
+                "model": _GROQ_MODEL_ASSISTENTE,
+                "messages": [
+                    {"role": "system",
+                     "content": system or "Você é o Zeus, um assistente útil."},
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0.4,
+                "max_tokens": 1200,
+            },
+            timeout=60,
+        )
+    except Exception:
+        return False, ""
+    if resp.status_code != 200:
+        return False, ""
+    try:
+        texto = (resp.json()["choices"][0]["message"].get("content") or "").strip()
+    except Exception:
+        return False, ""
+    return True, texto
+
+
+def _assistente_llm_fn(prompt, papel):
+    """Adaptador llm_fn(prompt, papel) -> texto para o orquestrador."""
+    ok, texto = _assistente_chamar_groq(
+        prompt,
+        system="Você é o Zeus. Papel: %s. Responda em português do Brasil." % papel,
+    )
+    return texto if ok else ""
+
+
+# ---------------------------------------------------------------------------
+# Temas, Ahmia, fatos e propostas (resumo da manhã)
+# ---------------------------------------------------------------------------
+
+def _assistente_temas():
+    """TEMAS[weekday] da rotina_diaria se importável, senão a cópia local."""
+    global _ASSISTENTE_TEMAS_CACHE
+    if _ASSISTENTE_TEMAS_CACHE:
+        return _ASSISTENTE_TEMAS_CACHE
+    temas = None
+    try:
+        import rotina_diaria as _rot
+        temas = getattr(_rot, "TEMAS", None)
+    except Exception:
+        temas = None
+    if not temas or len(temas) < 7:
+        temas = _ASSISTENTE_TEMAS_LOCAL
+    _ASSISTENTE_TEMAS_CACHE = tuple(temas)
+    return _ASSISTENTE_TEMAS_CACHE
+
+
+def _assistente_status_ahmia():
+    """Checagem leve do índice Ahmia: 200 -> respondendo, resto -> fora do ar."""
+    try:
+        r = requests.get(_AHMIA_BUSCA_URL, timeout=10)
+        return "respondendo" if r.status_code == 200 else "fora do ar"
+    except Exception:
+        return "fora do ar"
+
+
+def _assistente_fatos_recentes():
+    """Contagem de fatos em memoria/fatos.json no B2; None se indisponível."""
+    try:
+        dados = b2_baixar("memoria/fatos.json")
+    except Exception:
+        return None
+    if isinstance(dados, list):
+        return len(dados)
+    if isinstance(dados, dict):
+        return len(dados.get("fatos") or [])
+    return None
+
+
+def _assistente_propostas_pendentes():
+    """Propostas com status pendente (propostas.json na raiz ou em agentes/)."""
+    pendentes = []
+    vistos = set()
+    caminhos = (
+        os.path.join(os.getcwd(), "propostas.json"),
+        os.path.join(_ASSISTENTE_DIR, "propostas.json"),
+        os.path.join(_ASSISTENTE_DIR, "agentes", "propostas.json"),
+    )
+    for caminho in caminhos:
+        try:
+            with open(caminho, "r", encoding="utf-8") as f:
+                dados = json.load(f)
+        except Exception:
+            continue
+        lista = dados if isinstance(dados, list) else (dados.get("propostas") or [])
+        for p in lista:
+            if (isinstance(p, dict) and p.get("status") == "pendente"
+                    and p.get("id") not in vistos):
+                vistos.add(p.get("id"))
+                pendentes.append(p)
+    return pendentes
+
+
+def _assistente_montar_resumo_manha():
+    """Monta o texto do resumo da manhã (não envia)."""
+    agora = _assistente_agora_brasilia()
+    temas = _assistente_temas()
+    tema = temas[agora.weekday() % len(temas)]
+    linhas = ["🌅 Bom dia! Resumo da manhã — %s" % agora.strftime("%d/%m/%Y"), ""]
+    n_fatos = _assistente_fatos_recentes()
+    if n_fatos is None:
+        linhas.append("📚 Aprendido: não consegui ler os fatos recentes agora.")
+    elif n_fatos == 0:
+        linhas.append("📚 Aprendido: nenhum fato novo registrado.")
+    elif n_fatos == 1:
+        linhas.append("📚 Aprendido: 1 fato registrado na memória.")
+    else:
+        linhas.append("📚 Aprendido: %d fatos registrados na memória." % n_fatos)
+    linhas.append("📖 Tema de estudo do dia: %s" % tema)
+    pendentes = _assistente_propostas_pendentes()
+    if pendentes:
+        ids = ", ".join(str(p.get("id")) for p in pendentes[:5])
+        linhas.append("📬 Propostas pendentes: %d (%s). Responda CONFIRMAR <id> ou CANCELAR <id>."
+                      % (len(pendentes), ids))
+    else:
+        linhas.append("📬 Propostas pendentes: nenhuma.")
+    linhas.append("🔍 Índice Ahmia: %s" % _assistente_status_ahmia())
+    linhas.append("")
+    linhas.append("Diga \"ajuda\" para ver o que posso fazer.")
+    return "\n".join(linhas)
+
+
+# ---------------------------------------------------------------------------
+# Estado do agendador (memória + arquivo pequeno assistente_estado.json)
+# ---------------------------------------------------------------------------
+
+def _assistente_estado_carregar():
+    global _ASSISTENTE_ESTADO
+    if _ASSISTENTE_ESTADO is not None:
+        return _ASSISTENTE_ESTADO
+    estado = {"ultimo_resumo_data": "", "ahmia_ultimo_status": "",
+              "ahmia_ultima_checagem_ts": 0}
+    try:
+        with open(_ASSISTENTE_ESTADO_ARQUIVO, "r", encoding="utf-8") as f:
+            dados = json.load(f)
+        if isinstance(dados, dict):
+            estado.update(dados)
+    except Exception:
+        pass
+    _ASSISTENTE_ESTADO = estado
+    return estado
+
+
+def _assistente_estado_salvar(estado):
+    global _ASSISTENTE_ESTADO
+    _ASSISTENTE_ESTADO = dict(estado)
+    try:
+        tmp = _ASSISTENTE_ESTADO_ARQUIVO + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_ASSISTENTE_ESTADO, f, ensure_ascii=False)
+        os.replace(tmp, _ASSISTENTE_ESTADO_ARQUIVO)
+    except Exception as exc:
+        try:
+            log("[Assistente] não consegui salvar o estado: %s" % exc)
+        except Exception:
+            pass
+
+
+def _assistente_tick_agendador():
+    """Checagem barata 1x por iteração do loop: resumo 07:30 (1x/dia) +
+    alerta quando o Ahmia volta (checado no máximo 1x/hora).
+    Nunca levanta exceção e nunca toca nos trades."""
+    try:
+        agora = _assistente_agora_brasilia()
+        estado = _assistente_estado_carregar()
+        hoje = agora.strftime("%Y-%m-%d")
+        # Resumo da manhã: primeira iteração a partir das 07:30 (até 12:00),
+        # uma vez por dia. Se enviar_telegram_longo falhar, não marca como
+        # enviado e tenta de novo na próxima iteração.
+        if (estado.get("ultimo_resumo_data") != hoje
+                and (7, 30) <= (agora.hour, agora.minute) and agora.hour < 12):
+            if enviar_telegram_longo(_assistente_montar_resumo_manha()):
+                estado["ultimo_resumo_data"] = hoje
+                _assistente_estado_salvar(estado)
+        # Ahmia: no máximo 1x por hora; alerta só na virada
+        # "fora do ar" -> "respondendo".
+        agora_ts = time.time()
+        ultima = float(estado.get("ahmia_ultima_checagem_ts") or 0)
+        if agora_ts - ultima >= 3600:
+            anterior = estado.get("ahmia_ultimo_status") or ""
+            atual = _assistente_status_ahmia()
+            estado["ahmia_ultimo_status"] = atual
+            estado["ahmia_ultima_checagem_ts"] = agora_ts
+            _assistente_estado_salvar(estado)
+            if anterior == "fora do ar" and atual == "respondendo":
+                enviar_telegram("✅ O índice Ahmia voltou a responder. "
+                                "A busca na dark web deve voltar a funcionar — "
+                                "tente \"busca <termo> na dark web\".")
+    except Exception as exc:
+        try:
+            log("[Assistente] erro no agendador: %s" % exc)
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Guardar / esquecer (perfil)
+# ---------------------------------------------------------------------------
+
+def _assistente_limpar_valor(valor):
+    """Tira artigos/preposições do início e pontuação das pontas."""
+    v = str(valor or "").strip().strip(" .!?,;:'\"")
+    for prefixo in ("e ", "eh ", "que ", "minha ", "meu ", "o ", "a ", "os ",
+                    "as ", "de ", "do ", "da ", "por ", "sobre "):
+        if v.startswith(prefixo):
+            v = v[len(prefixo):].strip()
+    return v.strip().strip(" .!?,;:'\"")
+
+
+def _assistente_extrair_guardar(texto):
+    """Devolve (secao, valor) ou (None, None) se não dá para extrair com segurança."""
+    n = _assistente_normalizar(texto)
+    resto = re.sub(r"^(guarda|guarde|anota|anote|lembra|lembre|lembre-se|registra|registre)\s+(que\s+)?(de\s+que\s+)?", "", n).strip()
+    resto = re.sub(r"^(que|de que|eu)\s+", "", resto).strip()
+    if not resto or len(resto) < 2:
+        return None, None
+    m = re.search(r"projeto\s+(?:novo\s+)?(?:chamado\s+|de\s+|do\s+|da\s+)?(.+)", resto)
+    if m and m.group(1).strip():
+        valor = _assistente_limpar_valor(m.group(1))
+        if valor:
+            return "projetos", valor
+    m = re.search(r"preferencia\s*(?:e|eh|:)?\s*(.+)", resto)
+    if m and m.group(1).strip():
+        valor = _assistente_limpar_valor(m.group(1))
+        if valor:
+            return "preferencias", valor
+    m = re.search(r"(?:objetivo|meta)\s*(?:e|eh|:)?\s*(.+)", resto)
+    if m and m.group(1).strip():
+        valor = _assistente_limpar_valor(m.group(1))
+        if valor:
+            return "objetivos", valor
+    m = re.search(r"nota\s*(?:e|eh|:)?\s*(.+)", resto)
+    if m and m.group(1).strip():
+        valor = _assistente_limpar_valor(m.group(1))
+        if valor:
+            return "notas", valor
+    if re.search(r"^(prefiro|gosto de|nao gosto de)\b", resto):
+        return "preferencias", _assistente_limpar_valor(resto)
+    if re.search(r"^quero\b", resto):
+        return "objetivos", _assistente_limpar_valor(resto)
+    return None, None
+
+
+def _assistente_extrair_esquecer(texto):
+    """Devolve (secao, alvo): secao None = procurar em todas as listas;
+    alvo '' = perguntar o quê."""
+    n = _assistente_normalizar(texto)
+    resto = re.sub(r"^(esquece|esqueca)\s+", "", n).strip()
+    resto = re.sub(r"^(de|que)\s+", "", resto).strip()
+    if not resto:
+        return None, ""
+    for palavra, secao in (("projeto", "projetos"), ("preferencia", "preferencias"),
+                           ("objetivo", "objetivos"), ("nota", "notas")):
+        m = re.search(r"\b%s s?\b\s*(.*)" % palavra, resto)
+        if m:
+            return secao, _assistente_limpar_valor(m.group(1))
+    return None, _assistente_limpar_valor(resto)
+
+
+# ---------------------------------------------------------------------------
+# Ferramentas e evolução
+# ---------------------------------------------------------------------------
+
+def _assistente_ferramenta_texto(nome, titulo, **kwargs):
+    """Chama executar_ferramenta e formata o retorno em texto curto."""
+    if _FERRAMENTAS_MOD is None:
+        return ("❌ A ferramenta %s não está disponível neste robô "
+                "(módulo de ferramentas ausente)." % nome)
+    try:
+        res = _FERRAMENTAS_MOD.executar_ferramenta(nome, **kwargs)
+    except Exception as exc:
+        return "❌ A ferramenta falhou: %s" % str(exc)[:200]
+    if not isinstance(res, dict):
+        return str(res)[:3500] if res else "❌ A ferramenta não devolveu nada."
+    if not res.get("ok"):
+        return "❌ %s" % (res.get("erro") or "a ferramenta falhou.")
+    texto = (res.get("texto") or res.get("conteudo") or res.get("resumo") or "")
+    titulo_txt = res.get("titulo") or titulo
+    corpo = ("%s\n\n%s" % (titulo_txt, texto)).strip()
+    return corpo[:3500] if corpo else "✅ Pronto."
+
+
+def _assistente_orquestrador_cls():
+    """Classe OrquestradorEvolucao (import preguiçoso, com cache)."""
+    global _ASSISTENTE_ORQUESTRADOR_CLS
+    if _ASSISTENTE_ORQUESTRADOR_CLS is not None:
+        return _ASSISTENTE_ORQUESTRADOR_CLS or None
+    try:
+        from orquestrador_evolucao import OrquestradorEvolucao as _cls
+        _ASSISTENTE_ORQUESTRADOR_CLS = _cls
+    except Exception:
+        _ASSISTENTE_ORQUESTRADOR_CLS = False
+    return _ASSISTENTE_ORQUESTRADOR_CLS or None
+
+
+def _assistente_formatar_confirmacao(proposta):
+    """Texto de CONFIRMAR/CANCELAR (do orquestrador, ou versão simples)."""
+    try:
+        from orquestrador_evolucao import formatar_mensagem_confirmacao as _fmt
+        return _fmt(proposta)
+    except Exception:
+        pass
+    pid = proposta.get("id", "?")
+    arquivos = ", ".join(str(a.get("path", ""))
+                         for a in (proposta.get("arquivos") or [])) or "(nenhum)"
+    return (
+        "⚡ ZEUS — PROPOSTA DE EVOLUÇÃO\n\n"
+        "ID: %s\nTítulo: %s\n\nMOTIVO:\n%s\n\nARQUIVOS: %s\n\n"
+        "NADA será aplicado sem a sua confirmação.\n\n"
+        "Para confirmar, responda exatamente:\nCONFIRMAR %s\n"
+        "Para cancelar, responda exatamente:\nCANCELAR %s"
+        % (pid, proposta.get("titulo", "?"), proposta.get("motivo", ""),
+           arquivos, pid, pid)
+    )
+
+
+def _assistente_evoluir(tema, chat_id):
+    """Prepara a proposta e envia para confirmação. NUNCA aplica sozinho:
+    a aplicação só acontece pelo CONFIRMAR, no handler já existente
+    (_tg_agentes_confirmacao), que é o único caminho autorizado."""
+    cls = _assistente_orquestrador_cls()
+    if cls is None:
+        return ("❌ A evolução não está disponível neste robô: o módulo "
+                "de evolução não foi encontrado. Avise o Danilo.")
+    try:
+        orc = cls(llm_fn=_assistente_llm_fn,
+                  chat_id_autorizado=TG_CHAT_ID,
+                  token_telegram=TG_TOKEN)
+        proposta = orc.preparar_proposta(tema)
+    except Exception as exc:
+        try:
+            log("[Assistente] evoluir falhou: %s" % exc)
+        except Exception:
+            pass
+        return ("❌ Não consegui preparar a proposta de evolução agora. "
+                "Tente de novo com um tema mais específico.")
+    if not isinstance(proposta, dict) or proposta.get("status") != "pendente":
+        status = proposta.get("status", "?") if isinstance(proposta, dict) else "?"
+        detalhe = ""
+        if isinstance(proposta, dict):
+            detalhe = str(proposta.get("erro") or proposta.get("motivo") or "")[:200]
+        return ("❌ A proposta não ficou pronta (status: %s). %s"
+                % (status, detalhe)).strip()
+    pid = proposta.get("id", "?")
+    enviar_telegram_longo(_assistente_formatar_confirmacao(proposta), chat_id=chat_id)
+    return ("📬 Proposta %s preparada e enviada para confirmação. "
+            "Responda CONFIRMAR %s para aplicar ou CANCELAR %s para descartar. "
+            "Nada será aplicado sem a sua confirmação." % (pid, pid, pid))
+
+
+def _assistente_ajuda():
+    return (
+        "⚡ Zeus — comandos\n\n"
+        "🤖 Assistente:\n"
+        "• \"o que você sabe sobre mim?\" — mostra o seu perfil\n"
+        "• \"guarda que ...\" — guarda preferência, projeto, objetivo ou nota\n"
+        "• \"esquece ...\" — remove algo do perfil\n"
+        "• \"resumo da manhã\" / \"bom dia\" — resumo do dia\n"
+        "• \"busca <termo> na dark web\" — busca no índice Ahmia\n"
+        "• \"abre <url .onion>\" — abre uma página .onion\n"
+        "• \"zeus evoluir <tema>\" — prepara uma proposta (só aplica com CONFIRMAR)\n"
+        "• \"zeus propostas\" — propostas pendentes\n"
+        "• \"ajuda\" — esta lista\n\n"
+        "📈 Trader:\n"
+        "• \"status trade\", \"relatorio\", \"licoes\", \"regras\", \"vetos\"\n"
+        "• \"pausar trade\" / \"retomar trade\"\n"
+        "• CONFIRMAR <id> / CANCELAR <id> — decide uma proposta de evolução"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Roteador do assistente (só recebe o que não casou com o trader)
+# ---------------------------------------------------------------------------
+
+def _assistente_responder(texto, chat_id):
+    """Roteia a mensagem do assistente. Devolve a resposta, ou None
+    quando o assistente não tratou (o chamador cai no gerar_resposta
+    original). Nunca levanta exceção."""
+    try:
+        return _assistente_responder_interno(texto, chat_id)
+    except Exception as exc:
+        try:
+            log("[Assistente] erro ao responder: %s" % exc)
+        except Exception:
+            pass
+        return None
+
+
+def _assistente_responder_interno(texto, chat_id):
+    n = _assistente_normalizar(texto)
+
+    # Perfil: "o que você sabe sobre mim?"
+    if "sabe sobre mim" in n or "sabe de mim" in n:
+        if _PERFIL_MOD is None:
+            return ("Ainda não consigo ver o seu perfil aqui "
+                    "(módulo de perfil indisponível).")
+        perfil = _assistente_carregar_perfil()
+        if perfil is None:
+            return "Não consegui carregar o seu perfil agora."
+        return _PERFIL_MOD.responder_perfil(perfil)
+
+    # Esquecer: "esquece ..."
+    if n.startswith("esquece") or n.startswith("esqueca"):
+        if _PERFIL_MOD is None:
+            return ("Ainda não consigo mexer no seu perfil aqui "
+                    "(módulo de perfil indisponível).")
+        secao, alvo = _assistente_extrair_esquecer(texto)
+        perfil = _assistente_carregar_perfil()
+        if perfil is None:
+            return "Não consegui carregar o seu perfil agora."
+        if secao is None and not alvo:
+            return "O que devo esquecer?"
+        if secao and not alvo:
+            return "O que devo esquecer em %s?" % _SECOES_ROTULOS_ASSISTENTE[secao]
+        if secao:
+            antes = list(perfil.get(secao) or [])
+            perfil2 = _PERFIL_MOD.remover_item(perfil, secao, alvo)
+            depois = list(perfil2.get(secao) or [])
+            if len(depois) == len(antes):
+                return ("Não encontrei \"%s\" em %s."
+                        % (alvo, _SECOES_ROTULOS_ASSISTENTE[secao]))
+            removido = next((x for x in antes if x not in depois), alvo)
+            _assistente_salvar_perfil(perfil2)
+            return ("Esqueci: \"%s\" (de %s)."
+                    % (removido, _SECOES_ROTULOS_ASSISTENTE[secao]))
+        achados = []
+        for s in ("preferencias", "projetos", "objetivos", "notas"):
+            for item in (perfil.get(s) or []):
+                if alvo and _assistente_normalizar(alvo) in _assistente_normalizar(item):
+                    achados.append((s, item))
+        if not achados:
+            return ("Não encontrei \"%s\" em nenhuma lista. Em qual lista devo "
+                    "procurar (preferências, projetos, objetivos ou notas)?" % alvo)
+        if len(achados) > 1:
+            listas = ", ".join(sorted(set(_SECOES_ROTULOS_ASSISTENTE[s]
+                                          for s, _ in achados)))
+            return ("Encontrei \"%s\" em mais de uma lista. Diga em qual: %s."
+                    % (alvo, listas))
+        s, item = achados[0]
+        perfil2 = _PERFIL_MOD.remover_item(perfil, s, item)
+        _assistente_salvar_perfil(perfil2)
+        return "Esqueci: \"%s\" (de %s)." % (item, _SECOES_ROTULOS_ASSISTENTE[s])
+
+    # Guardar: pedido explícito ("guarda ...", "lembra ...")
+    pedido_explicito = False
+    if _PERFIL_MOD is not None:
+        try:
+            pedido_explicito = bool(_PERFIL_MOD.eh_pedido_explicito(texto))
+        except Exception:
+            pedido_explicito = False
+    if pedido_explicito:
+        secao, valor = _assistente_extrair_guardar(texto)
+        if not secao or not valor:
+            return ("O que devo guardar, e em qual lista "
+                    "(preferências, projetos, objetivos ou notas)?")
+        perfil = _assistente_carregar_perfil()
+        if perfil is None:
+            return "Não consegui carregar o seu perfil agora."
+        antes = len(perfil.get(secao) or [])
+        perfil2 = _PERFIL_MOD.atualizar_perfil(perfil, secao, valor)
+        depois = len(perfil2.get(secao) or [])
+        if depois == antes:
+            return "Isso já estava guardado em %s." % _SECOES_ROTULOS_ASSISTENTE[secao]
+        _assistente_salvar_perfil(perfil2)
+        return "Guardei em %s: \"%s\"." % (_SECOES_ROTULOS_ASSISTENTE[secao], valor)
+
+    # Dark web: abrir .onion
+    m_onion = re.search(r"(https?://\S+|\S+\.onion\S*)", texto, re.IGNORECASE)
+    if (m_onion and ".onion" in m_onion.group(1).lower()
+            and ("abre" in n or "abrir" in n or "dark" in n
+                 or n.startswith("zeus darkweb"))):
+        return _assistente_ferramenta_texto("abrir_onion",
+                                            titulo="Página .onion",
+                                            destino=m_onion.group(1))
+
+    # Dark web: busca ("busca X na dark web")
+    if "dark web" in n or "darkweb" in n:
+        m = re.search(r"(?:busca|buscar|pesquisa|pesquisar|procura|procurar)\s+(.+?)\s+na\s+dark\s*web", n)
+        termo = m.group(1).strip() if m else ""
+        if not termo:
+            return "O que devo buscar na dark web?"
+        url = "https://ahmia.fi/search/?q=" + urllib.parse.quote_plus(termo)
+        return _assistente_ferramenta_texto("buscar_pagina",
+                                            titulo="Busca na dark web: %s" % termo,
+                                            url=url)
+
+    # Resumo da manhã (sob demanda)
+    if n.startswith("resumo da manha") or "bom dia" in n:
+        return _assistente_montar_resumo_manha()
+
+    # Evoluir: "zeus evoluir <tema>"
+    if n.startswith("zeus evoluir") or n.startswith("evoluir "):
+        tema = re.sub(r"^(zeus\s+)?evoluir\s+", "", n).strip()
+        if not tema:
+            return "Qual tema devo evoluir? Ex.: \"zeus evoluir respostas mais curtas\"."
+        return _assistente_evoluir(tema, chat_id)
+
+    # Propostas pendentes
+    if n in ("zeus propostas", "propostas", "propostas pendentes",
+             "ver propostas", "listar propostas"):
+        pendentes = _assistente_propostas_pendentes()
+        if not pendentes:
+            return "📬 Nenhuma proposta pendente no momento."
+        linhas = ["📬 Propostas pendentes:"]
+        for p in pendentes:
+            linhas.append("• %s — %s" % (p.get("id", "?"), p.get("titulo", "?")))
+        linhas.append("")
+        linhas.append("Responda CONFIRMAR <id> ou CANCELAR <id>.")
+        return "\n".join(linhas)
+
+    # Ajuda
+    if n in ("ajuda", "zeus ajuda", "help", "comandos", "o que voce faz"):
+        return _assistente_ajuda()
+
+    # Qualquer outra mensagem: LLM (Groq) com o contexto do perfil.
+    perfil = _assistente_carregar_perfil()
+    ctx = ""
+    if perfil is not None and _PERFIL_MOD is not None:
+        try:
+            ctx = _PERFIL_MOD.contexto_perfil(perfil) or ""
+        except Exception:
+            ctx = ""
+    system = ("Você é o Zeus, assistente pessoal do Danilo. Responda sempre "
+              "em português do Brasil, de forma direta e útil.")
+    if ctx:
+        system += "\n" + ctx
+    ok, resposta = _assistente_chamar_groq(texto, system=system)
+    if ok and resposta:
+        return resposta
+    chave = (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip()
+    if not chave:
+        return ("Ainda não tenho uma chave de LLM configurada neste robô, "
+                "então não consigo conversar por aqui. Peça ao Danilo para "
+                "configurar a chave e tente de novo.")
+    return None  # Groq com chave falhou -> fallback gerar_resposta
+
+
+
 # ================= TELEGRAM LOOP (MAIN) =================
 def gerar_resposta(texto):
     estudos = buscar_estudos_trade_b2(texto, limite=2, incluir_licoes=False)
@@ -4413,7 +5113,12 @@ def tratar_update(att):
     elif re.match(r"(?i)^(confirmar|cancelar)\s+\S+\s*$", texto_lower):
         resp = _tg_agentes_confirmacao(texto, chat_id)
     else:
-        resp = gerar_resposta(texto)
+        # ZEUS ASSISTENTE (aditivo): só o que não casou com nenhuma branch
+        # acima chega aqui. None = o assistente não tratou -> fallback
+        # original (gerar_resposta), sem mudar o comportamento do trader.
+        resp = _assistente_responder(texto, chat_id)
+        if resp is None:
+            resp = gerar_resposta(texto)
 
     enviar_telegram(resp, chat_id=chat_id)
 
@@ -4515,6 +5220,11 @@ def main():
             for att in r.json().get("result", []):
                 offset = att["update_id"] + 1
                 tratar_update(att)
+
+            # ZEUS ASSISTENTE (aditivo): checagem barata de horário, 1x por
+            # iteração; nunca toca nos trades — só lê a hora e, no máximo,
+            # envia o resumo das 07:30 / alerta do Ahmia.
+            _assistente_tick_agendador()
 
         except Exception as e:
             log(f"Erro no loop do Telegram: {e}")
