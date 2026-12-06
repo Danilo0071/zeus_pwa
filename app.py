@@ -197,6 +197,12 @@ def _zf_memoria_rotina() -> str:
 # tocados por esta integração.
 # ============================================================
 try:
+    # Garante que a pasta do app.py esteja no sys.path antes de importar:
+    # no Streamlit Cloud o import direto já falhou silenciosamente (o que
+    # deixava ZEUS_AUTO_OK=False e matava todos os comandos do bloco).
+    _auto_dir = os.path.dirname(os.path.abspath(__file__))
+    if _auto_dir and _auto_dir not in sys.path:
+        sys.path.insert(0, _auto_dir)
     import auto_aprendizado as _auto_apr
     from auto_aprendizado import (
         aprender_com_llm_em_segundo_plano,
@@ -5776,7 +5782,51 @@ def interceptar_comando_autonomo(texto):
 def processar_prompt(prompt):
     """Substitui a versão original: primeiro verifica se é um comando de
     ação reconhecido; se não for, cai no comportamento normal de chat."""
-    # --- Autoaprendizado: atalho manual e modo estudo (não passam pela LLM normal) ---
+    # --- Acessibilidade: NÃO dependem do autoaprendizado ---
+    # Estes três comandos só usam os helpers _zf_acess_* (que já avisam
+    # se a pasta agentes/ faltar). Antes eles estavam dentro do bloco
+    # `if ZEUS_AUTO_OK:`, e como o import de auto_aprendizado falhava
+    # silenciosamente no Streamlit Cloud, o bloco inteiro ficava morto:
+    # "zeus ajuda" / "zeus resumo" / "zeus versao simples" caíam na
+    # busca da web em vez de responder o comando.
+    _m_resumo = re.match(r"(?i)^(?:zeus[,:]?\s*)?resumo\s+(.+)$", (prompt or "").strip())
+    if _m_resumo and _m_resumo.group(1).strip():
+        sid = st.session_state.session_id
+        resposta = _zf_acess_resumo(_m_resumo.group(1).strip())
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "📝 Resumo gerado"
+        return resposta
+    _txt_acess = (prompt or "").strip().lower()
+    if _txt_acess in ("zeus versao simples", "zeus versão simples", "versao simples", "versão simples"):
+        sid = st.session_state.session_id
+        _ultima = ""
+        for _m in reversed(st.session_state.messages or []):
+            if _m.get("role") == "assistant" and (_m.get("content") or "").strip():
+                _ultima = _m["content"]
+                break
+        if not _ultima:
+            resposta = "Ainda não há uma resposta para simplificar. Pergunte algo ao Zeus primeiro."
+        else:
+            resposta = _zf_acess_simples(_ultima)
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "📝 Versão simples gerada"
+        return resposta
+    if _txt_acess in ("zeus ajuda", "ajuda", "zeus comandos", "comandos"):
+        sid = st.session_state.session_id
+        resposta = _zf_acess_ajuda()
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "📝 Ajuda mostrada"
+        return resposta
+    # --- Autoaprendizado: atalho manual e modo estudo (só estes dois dependem do flag) ---
     if ZEUS_AUTO_OK:
         _manual = None
         try:
@@ -5804,43 +5854,6 @@ def processar_prompt(prompt):
             st.session_state.messages.append({"role": "assistant", "content": resposta})
             add_message(sid, "assistant", resposta)
             st.session_state.last_info = "🧠 Ciclo de evolução executado"
-            return resposta
-        _m_resumo = re.match(r"(?i)^(?:zeus[,:]?\s*)?resumo\s+(.+)$", (prompt or "").strip())
-        if _m_resumo and _m_resumo.group(1).strip():
-            sid = st.session_state.session_id
-            resposta = _zf_acess_resumo(_m_resumo.group(1).strip())
-            st.session_state.messages.append({"role": "user", "content": prompt})
-            add_message(sid, "user", prompt)
-            st.session_state.messages.append({"role": "assistant", "content": resposta})
-            add_message(sid, "assistant", resposta)
-            st.session_state.last_info = "📝 Resumo gerado"
-            return resposta
-        _txt_acess = (prompt or "").strip().lower()
-        if _txt_acess in ("zeus versao simples", "zeus versão simples", "versao simples", "versão simples"):
-            sid = st.session_state.session_id
-            _ultima = ""
-            for _m in reversed(st.session_state.messages or []):
-                if _m.get("role") == "assistant" and (_m.get("content") or "").strip():
-                    _ultima = _m["content"]
-                    break
-            if not _ultima:
-                resposta = "Ainda não há uma resposta para simplificar. Pergunte algo ao Zeus primeiro."
-            else:
-                resposta = _zf_acess_simples(_ultima)
-            st.session_state.messages.append({"role": "user", "content": prompt})
-            add_message(sid, "user", prompt)
-            st.session_state.messages.append({"role": "assistant", "content": resposta})
-            add_message(sid, "assistant", resposta)
-            st.session_state.last_info = "📝 Versão simples gerada"
-            return resposta
-        if _txt_acess in ("zeus ajuda", "ajuda", "zeus comandos", "comandos"):
-            sid = st.session_state.session_id
-            resposta = _zf_acess_ajuda()
-            st.session_state.messages.append({"role": "user", "content": prompt})
-            add_message(sid, "user", prompt)
-            st.session_state.messages.append({"role": "assistant", "content": resposta})
-            add_message(sid, "assistant", resposta)
-            st.session_state.last_info = "📝 Ajuda mostrada"
             return resposta
     # --- Comandos de aprendizado por memória (não passam pela LLM normal) ---
     _txt_mem = (prompt or "").strip().lower()
