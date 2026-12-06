@@ -1497,6 +1497,56 @@ MODELS = {
 }
 TRANSIENT = (500, 502, 503, 504, 529)
 
+# --- Resposta completa: teto de tokens + continuação automática -----------
+# Antes, Groq/openai-compat/deepinfra fixavam max_tokens=700 (Claude 1024)
+# e o código ignorava o finish_reason: quando o modelo atingia o teto, a
+# API devolvia HTTP 200 com o texto parcial e finish_reason="length", e o
+# Zeus tratava como sucesso total, sem aviso e sem continuação. O modelo
+# de raciocínio gpt-oss ainda desconta os tokens de raciocínio oculto do
+# mesmo teto, então o texto visível cabia ~500-550 tokens (~2.200 chars).
+MAX_TOKENS_RESPOSTA = 4096
+# Nº máximo de continuações automáticas por resposta (proteção de custo/loop).
+MAX_CONTINUACOES = 2
+_MSG_CONTINUAR = "Continue exatamente de onde você parou, sem repetir o que já foi dito e sem recomeçar a resposta."
+_AVISO_RESPOSTA_CORTADA = (
+    "\n\n⚠️ A resposta foi cortada pelo limite de tamanho do modelo. "
+    "Peça para eu continuar que eu completo o restante."
+)
+
+
+def _completar_resposta_cortada(chamar, msgs, texto, cortada):
+    """Completa uma resposta cortada pelo teto de tokens, se preciso.
+
+    `chamar(conversa)` faz UMA chamada ao provedor com a conversa dada e
+    devolve (code, texto, cortada), onde `cortada` é True quando o provedor
+    avisou que parou por limite de tokens (finish_reason "length",
+    stop_reason "max_tokens" ou finishReason "MAX_TOKENS"). Quando cortada,
+    pede a continuação incluindo o texto parcial como mensagem do assistente
+    e concatena o resultado, até MAX_CONTINUACOES vezes. Se ainda estiver
+    cortada depois disso, anexa um aviso em pt-BR ao final. Resposta com
+    término normal ("stop") volta intacta, sem nenhuma chamada extra.
+    """
+    total = (texto or "").strip()
+    tentativas = 0
+    while cortada and tentativas < MAX_CONTINUACOES:
+        tentativas += 1
+        conversa = list(msgs) + [
+            {"role": "assistant", "content": total},
+            {"role": "user", "content": _MSG_CONTINUAR},
+        ]
+        try:
+            code, novo, cortada = chamar(conversa)
+        except Exception:
+            cortada = True
+            break
+        if code != 200 or not (novo or "").strip():
+            cortada = True
+            break
+        total = total + novo if total else novo  # concatena direto: a continuação retoma o fluxo de tokens
+    if cortada:
+        total = (total.rstrip() + _AVISO_RESPOSTA_CORTADA).strip() if total.strip() else _AVISO_RESPOSTA_CORTADA.strip()
+    return total.strip()
+
 def _normalize(msgs):
     out = []
     for m in msgs:
@@ -1517,6 +1567,9 @@ def _try_models(candidates, fn):
         for attempt in range(2):
             code, text = fn(model)
             if code == 200:
+                # Os callers já completam a resposta quando o provedor avisa
+                # finish_reason="length" (ver _completar_resposta_cortada);
+                # um 200 aqui é resposta completa — ou com aviso de corte.
                 return True, text
             last = f"({code}) {text[:200]}"
             if code in TRANSIENT and attempt == 0:
@@ -1532,67 +1585,116 @@ def _try_models(candidates, fn):
 
 
 def _groq_payload(model, msgs, system=None):
-    p = {"model": model, "messages": [{"role": "system", "content": system or SYS_PROMPT}] + msgs, "temperature": 0.4, "max_tokens": 700}
+    p = {"model": model, "messages": [{"role": "system", "content": system or SYS_PROMPT}] + msgs, "temperature": 0.4}
     if model.startswith("openai/gpt-oss"):
+        # Modelos de raciocínio: a Groq marca max_tokens como depreciado em
+        # favor de max_completion_tokens — o teto cobre os tokens de
+        # raciocínio oculto + o texto visível.
+        p["max_completion_tokens"] = MAX_TOKENS_RESPOSTA
         p["reasoning_effort"] = "low"
+    else:
+        p["max_tokens"] = MAX_TOKENS_RESPOSTA
     return p
 
 
 def _call_groq(api_key, model, msgs, system=None):
-    r = requests.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json=_groq_payload(model, msgs, system),
-        timeout=60,
-    )
-    if r.status_code == 200:
-        return 200, (r.json()["choices"][0]["message"].get("content") or "").strip()
-    return r.status_code, r.text
+    def _uma_chamada(conversa):
+        r = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json=_groq_payload(model, conversa, system),
+            timeout=60,
+        )
+        if r.status_code != 200:
+            return r.status_code, r.text, False
+        data = r.json()
+        if not data.get("choices"):
+            raise ValueError("Groq devolveu 200 sem choices")
+        ch = data["choices"][0]
+        texto = ((ch.get("message") or {}).get("content") or "").strip()
+        return 200, texto, ch.get("finish_reason") == "length"
+
+    code, texto, cortada = _uma_chamada(msgs)
+    if code != 200:
+        return code, texto
+    return 200, _completar_resposta_cortada(_uma_chamada, msgs, texto, cortada)
 
 
 def _call_claude(api_key, model, msgs, system=None):
-    r = requests.post(
-        "https://api.anthropic.com/v1/messages",
-        headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"},
-        json={"model": model, "max_tokens": 1024, "system": system or SYS_PROMPT, "messages": msgs},
-        timeout=60,
-    )
-    if r.status_code == 200:
-        return 200, "".join(b.get("text", "") for b in r.json()["content"])
-    return r.status_code, r.text
+    def _uma_chamada(conversa):
+        r = requests.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"},
+            json={"model": model, "max_tokens": MAX_TOKENS_RESPOSTA, "system": system or SYS_PROMPT, "messages": conversa},
+            timeout=60,
+        )
+        if r.status_code != 200:
+            return r.status_code, r.text, False
+        data = r.json()
+        if data.get("content") is None:
+            raise ValueError("Claude devolveu 200 sem content")
+        texto = "".join(b.get("text", "") for b in data["content"])
+        return 200, texto, data.get("stop_reason") == "max_tokens"
+
+    code, texto, cortada = _uma_chamada(msgs)
+    if code != 200:
+        return code, texto
+    return 200, _completar_resposta_cortada(_uma_chamada, msgs, texto, cortada)
 
 
 def _call_gemini(api_key, model, msgs, system=None, ver="v1"):
-    contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in msgs]
-    r = requests.post(
-        f"https://generativelanguage.googleapis.com/{ver}/models/{model}:generateContent",
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-        json={"systemInstruction": {"parts": [{"text": system or SYS_PROMPT}]}, "contents": contents},
-        timeout=60,
-    )
-    if r.status_code == 200:
-        parts = r.json()["candidates"][0]["content"]["parts"]
-        return 200, "".join(p.get("text", "") for p in parts)
-    return r.status_code, r.text
+    def _uma_chamada(conversa):
+        contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in conversa]
+        r = requests.post(
+            f"https://generativelanguage.googleapis.com/{ver}/models/{model}:generateContent",
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            json={"systemInstruction": {"parts": [{"text": system or SYS_PROMPT}]}, "contents": contents},
+            timeout=60,
+        )
+        if r.status_code != 200:
+            return r.status_code, r.text, False
+        data = r.json()
+        cand = (data.get("candidates") or [{}])[0]
+        parts = ((cand.get("content") or {}).get("parts") or [])
+        if not parts and cand.get("finishReason") != "MAX_TOKENS":
+            raise ValueError("Gemini devolveu 200 sem candidates/parts")
+        texto = "".join(p.get("text", "") for p in parts)
+        return 200, texto, cand.get("finishReason") == "MAX_TOKENS"
+
+    code, texto, cortada = _uma_chamada(msgs)
+    if code != 200:
+        return code, texto
+    return 200, _completar_resposta_cortada(_uma_chamada, msgs, texto, cortada)
 
 
 def _call_openai_compat(url, api_key, model, msgs, system=None, extra_headers=None):
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     if extra_headers:
         headers.update(extra_headers)
-    r = requests.post(
-        url,
-        headers=headers,
-        json={"model": model, "messages": [{"role": "system", "content": system or SYS_PROMPT}] + msgs, "temperature": 0.4, "max_tokens": 700},
-        timeout=60,
-    )
-    if r.status_code == 200:
-            try:
-                data = r.json()
-            except Exception:
-                return 200, (r.text or "").strip()
-            return 200, (data["choices"][0]["message"].get("content") or "").strip()
-            return r.status_code, r.text
+
+    def _uma_chamada(conversa):
+        r = requests.post(
+            url,
+            headers=headers,
+            json={"model": model, "messages": [{"role": "system", "content": system or SYS_PROMPT}] + conversa, "temperature": 0.4, "max_tokens": MAX_TOKENS_RESPOSTA},
+            timeout=60,
+        )
+        if r.status_code != 200:
+            return r.status_code, r.text, False
+        try:
+            data = r.json()
+        except Exception:
+            return 200, (r.text or "").strip(), False
+        if not data.get("choices"):
+            raise ValueError("provedor OpenAI-compatível devolveu 200 sem choices")
+        ch = data["choices"][0]
+        texto = ((ch.get("message") or {}).get("content") or "").strip()
+        return 200, texto, ch.get("finish_reason") == "length"
+
+    code, texto, cortada = _uma_chamada(msgs)
+    if code != 200:
+        return code, texto
+    return 200, _completar_resposta_cortada(_uma_chamada, msgs, texto, cortada)
 
 
 def _call_huggingface(api_key, model, msgs, system=None):
@@ -1744,11 +1846,17 @@ def _call_deepinfra(api_key, model, msgs, system=None):
     if OpenAI is not None:
         try:
             client = OpenAI(api_key=api_key, base_url=base, timeout=60)
-            resp = client.chat.completions.create(
-                model=model, temperature=0.4, max_tokens=700,
-                messages=[{"role": "system", "content": system or SYS_PROMPT}] + msgs,
-            )
-            return 200, (resp.choices[0].message.content or "").strip()
+
+            def _uma_chamada(conversa):
+                resp = client.chat.completions.create(
+                    model=model, temperature=0.4, max_tokens=MAX_TOKENS_RESPOSTA,
+                    messages=[{"role": "system", "content": system or SYS_PROMPT}] + conversa,
+                )
+                ch = resp.choices[0]
+                return 200, (ch.message.content or "").strip(), ch.finish_reason == "length"
+
+            code, texto, cortada = _uma_chamada(msgs)
+            return code, _completar_resposta_cortada(_uma_chamada, msgs, texto, cortada)
         except Exception as e:
             return (getattr(e, "status_code", None) or 500), str(e)
     return _call_openai_compat(base + "/chat/completions", api_key, model, msgs, system)
