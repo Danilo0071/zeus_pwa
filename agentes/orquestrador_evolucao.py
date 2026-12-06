@@ -49,6 +49,25 @@ Integração esperada (app.py / bot_telegram.py):
 * O envio de Telegram usa, por import lazy, ``enviar_telegram_longo`` de
   ``bot_telegram``; se o import falhar, usa implementação própria
   equivalente com ``requests`` e as mesmas envs.
+
+Novos módulos (2026-12-06, mesma pasta, só stdlib, import tolerante):
+
+* ``zeus_acessibilidade`` — respostas claras, versão simples, resumo e
+  formatação de mensagens para o Telegram (``formatar_mensagem_telegram``,
+  usado em ``enviar_para_confirmacao``).
+* ``zeus_resiliencia`` — erro amigável sem vazar segredo, retry com
+  backoff e fallback (usado no envio ao Telegram, nas leituras do
+  GitHub e nas mensagens de erro de ``preparar_proposta`` /
+  ``aplicar_proposta``).
+* ``zeus_paginas_acessiveis`` — auditoria de HTML (``auditar_html``).
+  Quando a mudança toca resposta, página ou Telegram, ``preparar_proposta``
+  gera um ``test_acessibilidade_<id>.py`` junto e registra a auditoria
+  em ``evidencias["acessibilidade"]``; se esse teste falhar na validação
+  do rascunho, a proposta nasce "falhou" como qualquer outro teste.
+
+Sem nenhum dos três módulos, o orquestrador continua funcionando com o
+comportamento anterior (texto de confirmação sem formatação extra,
+uma única tentativa por operação, sem teste de acessibilidade).
 """
 
 from __future__ import annotations
@@ -82,6 +101,17 @@ PALAVRAS_INTERFACE = (
     "frontend", "front-end", "css", "html", "layout", "painel",
 )
 
+#: Palavras que indicam que a mudança toca resposta, página ou Telegram —
+#: nesses casos a proposta ganha um teste de acessibilidade junto.
+PALAVRAS_ACESSIBILIDADE = (
+    "interface", "resposta", "mensagem", "pagina", "página", "telegram",
+    "avatar", "tela", "visual", "texto", "legibilidade",
+    "acessibilidade", "html", "botao", "botão",
+)
+
+#: Arquivos cuja mudança sempre toca resposta, página ou Telegram.
+ARQUIVOS_ACESSIBILIDADE = ("app.py", "bot_telegram.py")
+
 #: Arquivos candidatos a leitura no GitHub para compor o contexto de código.
 ARQUIVOS_CANDIDATOS = ("app.py", "auto_aprendizado.py", "zeus_memoria_treino.py")
 
@@ -94,6 +124,130 @@ URL_APP_PADRAO = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
 _CANDIDATOS_GITHUB = ("AgenteGitHub", "ClienteGitHub", "GitHubClient", "GithubClient")
 _CANDIDATOS_NAVEGADOR = ("AgenteNavegador", "Navegador", "AgenteBrowser")
 _CANDIDATOS_TESTES = ("AgenteTestes", "Testes", "AgenteTestesSandbox")
+# Os três módulos novos são funcionais (sem classe): o que vale são as
+# funções esperadas em nível de módulo.
+_CANDIDATOS_ACESSIBILIDADE: tuple = ()
+_CANDIDATOS_RESILIENCIA: tuple = ()
+_CANDIDATOS_PAGINAS: tuple = ()
+
+
+#: Código-fonte do teste de acessibilidade gerado junto de cada proposta
+#: que toca resposta, página ou Telegram. ``{PID}`` é o id da proposta,
+#: ``{ALVOS}`` é a lista (repr) dos arquivos .html da proposta e
+#: ``{TEXTO}`` é o motivo da proposta (literal JSON, já escapado).
+#: Quando os módulos zeus_paginas_acessiveis / zeus_acessibilidade estão
+#: ao lado do teste (no repo), a auditoria completa roda. No sandbox do
+#: agente de testes eles não estão presentes: o teste usa verificações
+#: leves embutidas (regex) e só pula quando não há HTML-alvo legível.
+_TESTE_ACESSIBILIDADE_CODIGO = '''"""Teste de acessibilidade gerado pelo orquestrador (proposta {PID}).
+
+Audita o HTML-alvo da proposta (sem problemas de severidade alta) e a
+legibilidade do motivo/resumo. Roda com unittest.
+
+Quando os módulos agentes/zeus_paginas_acessiveis.py e
+agentes/zeus_acessibilidade.py estão ao lado deste arquivo (no repo),
+a auditoria completa roda. No sandbox do agente de testes eles não
+estão presentes: o teste usa verificações leves embutidas (regex) e
+só pula quando não há HTML-alvo legível.
+"""
+import os
+import re
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+try:
+    from zeus_paginas_acessiveis import auditar_html
+    from zeus_acessibilidade import checar_legibilidade
+    _ACESSIBILIDADE_OK = True
+except Exception:
+    _ACESSIBILIDADE_OK = False
+
+ALVOS_HTML = {ALVOS}
+TEXTO_LEGIBILIDADE = {TEXTO}
+
+
+def _ler_alvo(caminho):
+    """Lê um HTML-alvo procurando no cwd, no repo e ao lado do teste."""
+    candidatos = [
+        caminho,
+        os.path.join(os.getcwd(), caminho),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", caminho),
+    ]
+    for cand in candidatos:
+        try:
+            with open(cand, encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            continue
+    return None
+
+
+def _sem_tags(texto):
+    return re.sub(r"<[^>]+>", "", texto or "")
+
+
+class TestAcessibilidadeProposta(unittest.TestCase):
+    def test_html_sem_problemas_altos(self):
+        lidos = []
+        for alvo in ALVOS_HTML:
+            html = _ler_alvo(alvo)
+            if html is not None:
+                lidos.append((alvo, html))
+        if not lidos:
+            self.skipTest("nenhum HTML-alvo legível neste ambiente")
+        for alvo, html in lidos:
+            if _ACESSIBILIDADE_OK:
+                resultado = auditar_html(html)
+                altos = [p for p in resultado["problemas"]
+                         if p["severidade"] == "alta"]
+                self.assertEqual(
+                    altos, [],
+                    "problemas altos em %s: %s" % (alvo, altos))
+                self.assertGreaterEqual(
+                    resultado["nota"], 50,
+                    "nota de acessibilidade baixa em %s: %s"
+                    % (alvo, resultado["nota"]))
+            else:
+                # Verificações leves embutidas (sem os módulos): lang,
+                # title, botões com nome e imagens com alt.
+                self.assertRegex(
+                    html, r"<html\\b[^>]*\\blang\\s*=",
+                    "sem lang em <html> (%s)" % alvo)
+                self.assertRegex(
+                    html, r"<title\\b[^>]*>\\s*\\S",
+                    "sem <title> (%s)" % alvo)
+                for attrs, interno in re.findall(
+                        r"<button\\b([^>]*)>(.*?)</button\\s*>",
+                        html, re.I | re.S):
+                    nome = _sem_tags(interno).strip()
+                    tem_aria = re.search(r"aria-label\\s*=", attrs, re.I)
+                    self.assertTrue(
+                        nome or tem_aria, "botão sem nome em %s" % alvo)
+                for tag_img in re.findall(r"<img\\b[^>]*>", html, re.I):
+                    self.assertRegex(
+                        tag_img, r"(?i)\\balt\\s*=",
+                        "imagem sem alt em %s" % alvo)
+
+    def test_texto_legivel(self):
+        if _ACESSIBILIDADE_OK:
+            resultado = checar_legibilidade(TEXTO_LEGIBILIDADE)
+            self.assertGreaterEqual(
+                resultado["nota"], 50,
+                "texto pouco legível: %s" % (resultado["problemas"],))
+        else:
+            frases = [f for f in re.split(r"[.!?]+", TEXTO_LEGIBILIDADE or "")
+                      if f.strip()]
+            longas = [f for f in frases if len(f.split()) > 25]
+            self.assertEqual(
+                longas, [],
+                "frase(s) com mais de 25 palavras: %s" % (longas[:1],))
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
 
 
 # ---------------------------------------------------------------------------
@@ -325,11 +479,15 @@ class OrquestradorEvolucao:
         github_client: Any = None,
         navegador: Any = None,
         testes: Any = None,
+        acessibilidade: Any = None,
+        resiliencia: Any = None,
+        paginas: Any = None,
         llm_fn: Optional[Callable[[str, str], Any]] = None,
         ler_memoria: Optional[Callable[[], list]] = None,
         chat_id_autorizado: Optional[str] = None,
         caminho_estado: str = "propostas.json",
         token_telegram: Optional[str] = None,
+        dormir: Optional[Callable[[float], None]] = None,
     ) -> None:
         """Cria o orquestrador.
 
@@ -337,9 +495,15 @@ class OrquestradorEvolucao:
         irmãos (``agente_github``, ``agente_navegador``, ``agente_testes``);
         se a importação falhar, o cliente vira ``None`` e a etapa
         correspondente retorna "indisponível" no relatório, sem quebrar o
-        resto. ``llm_fn(prompt, papel)`` sem injeção levanta erro
+        resto. O mesmo vale para os três módulos novos (``acessibilidade``,
+        ``resiliencia``, ``paginas``): sem eles, o orquestrador usa o
+        texto de confirmação sem formatação extra, uma única tentativa
+        por operação e nenhum teste de acessibilidade — nada quebra.
+        ``llm_fn(prompt, papel)`` sem injeção levanta erro
         explicativo quando chamado. ``ler_memoria`` sem injeção tenta ler
         ``memoria/fatos.json`` local e, se não existir, retorna lista vazia.
+        ``dormir`` é a função de espera usada pelo retry (``time.sleep``
+        por padrão; injetável nos testes para não dormir de verdade).
         """
         self.github_client = github_client if github_client is not None else \
             _tentar_instanciar_irmao("agente_github", _CANDIDATOS_GITHUB)
@@ -351,6 +515,20 @@ class OrquestradorEvolucao:
             _tentar_instanciar_irmao(
                 "agente_testes", _CANDIDATOS_TESTES,
                 funcoes_esperadas=("validar_mudanca",))
+        self.acessibilidade = acessibilidade if acessibilidade is not None else \
+            _tentar_instanciar_irmao(
+                "zeus_acessibilidade", _CANDIDATOS_ACESSIBILIDADE,
+                funcoes_esperadas=("formatar_mensagem_telegram",
+                                   "checar_legibilidade"))
+        self.resiliencia = resiliencia if resiliencia is not None else \
+            _tentar_instanciar_irmao(
+                "zeus_resiliencia", _CANDIDATOS_RESILIENCIA,
+                funcoes_esperadas=("erro_amigavel", "tentar_com_retry"))
+        self.paginas = paginas if paginas is not None else \
+            _tentar_instanciar_irmao(
+                "zeus_paginas_acessiveis", _CANDIDATOS_PAGINAS,
+                funcoes_esperadas=("auditar_html",))
+        self._dormir = dormir  # None -> time.sleep dentro de tentar_com_retry
         self.llm_fn = llm_fn
         self.ler_memoria = ler_memoria
         self.chat_id_autorizado = (
@@ -561,29 +739,36 @@ class OrquestradorEvolucao:
     # -- evidências: GitHub / navegador / testes -----------------------------
 
     def _ler_arquivo_github(self, path: str) -> dict:
-        """Lê um arquivo via github_client, com nomes de método tolerantes."""
+        """Lê um arquivo via github_client, com nomes de método tolerantes.
+
+        A leitura vai com retry (``zeus_resiliencia``; 3 tentativas com
+        backoff, sem dormir de verdade quando ``dormir`` foi injetado).
+        Arquivo inexistente também passa pelo retry e volta como erro.
+        """
         cliente = self.github_client
         if cliente is None:
             return {"path": path, "ok": False, "erro": "github_client indisponível"}
         for nome in ("ler_arquivo", "obter_arquivo", "ler", "get_file", "read_file"):
             metodo = getattr(cliente, nome, None)
             if callable(metodo):
-                try:
-                    conteudo = metodo(path)
-                    if isinstance(conteudo, dict):
-                        if conteudo.get("ok") is False:
-                            return {"path": path, "ok": False,
-                                    "erro": conteudo.get("erro") or "leitura falhou"}
-                        texto = conteudo.get("conteudo") or conteudo.get("content") or ""
-                        sha = conteudo.get("sha") or conteudo.get("sha_anterior")
-                    else:
-                        texto, sha = conteudo, None
-                    if texto is None:
-                        return {"path": path, "ok": False, "erro": "arquivo não encontrado"}
-                    return {"path": path, "ok": True, "tamanho": len(str(texto)),
-                            "sha": sha, "conteudo": str(texto)}
-                except Exception as exc:
-                    return {"path": path, "ok": False, "erro": str(exc)}
+                tentativa = self._tentar_com_retry(
+                    lambda: metodo(path), tentativas=3, espera_inicial=0.5)
+                if not tentativa.get("ok"):
+                    return {"path": path, "ok": False,
+                            "erro": tentativa.get("erro") or "leitura falhou"}
+                conteudo = tentativa.get("resultado")
+                if isinstance(conteudo, dict):
+                    if conteudo.get("ok") is False:
+                        return {"path": path, "ok": False,
+                                "erro": conteudo.get("erro") or "leitura falhou"}
+                    texto = conteudo.get("conteudo") or conteudo.get("content") or ""
+                    sha = conteudo.get("sha") or conteudo.get("sha_anterior")
+                else:
+                    texto, sha = conteudo, None
+                if texto is None:
+                    return {"path": path, "ok": False, "erro": "arquivo não encontrado"}
+                return {"path": path, "ok": True, "tamanho": len(str(texto)),
+                        "sha": sha, "conteudo": str(texto)}
         return {"path": path, "ok": False, "erro": "github_client sem método de leitura"}
 
     def _verificar_pagina(self, url: str) -> dict:
@@ -648,6 +833,164 @@ class OrquestradorEvolucao:
             return resultado
         return {"ok": False, "erro": "retorno inesperado do validador: %r" % (resultado,)}
 
+    # -- acessibilidade / resiliência (módulos novos, tolerantes) --------
+
+    def _erro_amigavel(self, o_que_aconteceu: str, tentado=None,
+                       proximo_passo: str = "", detalhe_tecnico: str = "") -> str:
+        """Monta um erro amigável via zeus_resiliencia (ou fallback simples).
+
+        Estrutura "O que aconteceu / O que já foi tentado / Próximo passo",
+        sem vazar segredo nem traceback. Sem o módulo, usa a mesma
+        estrutura com higienização mínima do detalhe técnico.
+        """
+        if self.resiliencia is not None:
+            funcao = getattr(self.resiliencia, "erro_amigavel", None)
+            if callable(funcao):
+                try:
+                    return funcao(o_que_aconteceu, tentado=tentado,
+                                  proximo_passo=proximo_passo,
+                                  detalhe_tecnico=detalhe_tecnico)
+                except Exception:
+                    pass
+        if tentado is None:
+            tentado_txt = "nada ainda"
+        elif isinstance(tentado, (list, tuple)):
+            itens = [str(i).strip() for i in tentado if str(i).strip()]
+            tentado_txt = "; ".join(itens) if itens else "nada ainda"
+        else:
+            tentado_txt = str(tentado).strip() or "nada ainda"
+        linhas = [
+            "O que aconteceu: %s" % (o_que_aconteceu or "Algo não saiu como esperado."),
+            "O que já foi tentado: %s" % tentado_txt,
+            "Próximo passo: %s" % (proximo_passo or "Me diga o que você estava tentando fazer."),
+        ]
+        detalhe = str(detalhe_tecnico or "").strip()
+        if detalhe:
+            detalhe = re.sub(r"[A-Za-z0-9_\-]{32,}", "[removido]", detalhe)
+            detalhe = re.sub(
+                r"(?i)(token|api[_-]?key|senha|password|secret|chave)(\s*[:=]\s*[\"']?)[^\"'\s,;]+",
+                r"\1\2[removido]", detalhe)
+            linhas.append("[detalhe técnico: %s]" % detalhe[:300])
+        return "\n".join(linhas)
+
+    def _tentar_com_retry(self, funcao: Callable, tentativas: int = 3,
+                          espera_inicial: float = 1.0) -> dict:
+        """Executa ``funcao`` com retry via zeus_resiliencia.
+
+        Sem o módulo, faz uma única tentativa direta. Devolve sempre o
+        dict ``{"ok", "resultado", "tentativas", "erro"}``. ``dormir``
+        (injetado no construtor) evita dormir de verdade nos testes.
+        """
+        if self.resiliencia is not None:
+            funcao_retry = getattr(self.resiliencia, "tentar_com_retry", None)
+            if callable(funcao_retry):
+                try:
+                    return funcao_retry(
+                        funcao, tentativas=tentativas,
+                        espera_inicial=espera_inicial, dormir=self._dormir)
+                except Exception as exc:
+                    return {"ok": False, "resultado": None, "tentativas": 1,
+                            "erro": str(exc)}
+        try:
+            return {"ok": True, "resultado": funcao(), "tentativas": 1, "erro": ""}
+        except Exception as exc:
+            return {"ok": False, "resultado": None, "tentativas": 1,
+                    "erro": str(exc)}
+
+    def _toca_acessibilidade(self, tema: str, arquivos: list) -> bool:
+        """True se a mudança toca resposta, página ou Telegram.
+
+        Vale quando o tema traz palavras de interface/resposta/mensagem
+        ou quando algum arquivo é ``.html``, ``app.py`` ou
+        ``bot_telegram.py``.
+        """
+        if any(p in _normalizar(tema) for p in PALAVRAS_ACESSIBILIDADE):
+            return True
+        for arq in arquivos or []:
+            caminho = str((arq or {}).get("path", "")).lower()
+            if caminho.endswith(".html") or caminho in ARQUIVOS_ACESSIBILIDADE:
+                return True
+        return False
+
+    def _gerar_teste_acessibilidade(self, proposta_id: str, arquivos: list,
+                                    motivo: str) -> dict:
+        """Gera o arquivo ``test_acessibilidade_<id>.py`` da proposta.
+
+        Devolve ``{"arquivo": {...}, "alvos_html": [...]}``; o arquivo
+        tem ação "criar" e vai para a lista de arquivos da proposta, para
+        ser validado no rascunho como qualquer outro teste.
+        """
+        alvos_html = sorted({
+            str(a.get("path", ""))
+            for a in arquivos or []
+            if str((a or {}).get("path", "")).lower().endswith(".html")
+        })
+        conteudo = (
+            _TESTE_ACESSIBILIDADE_CODIGO
+            .replace("{PID}", proposta_id)
+            .replace("{ALVOS}", repr(alvos_html))
+            .replace("{TEXTO}", json.dumps(motivo or "", ensure_ascii=False))
+        )
+        caminho_teste = "agentes/test_acessibilidade_%s.py" % proposta_id
+        return {
+            "arquivo": {
+                "path": caminho_teste,
+                "acao": "criar",
+                "conteudo": conteudo,
+                "sha_anterior": None,
+            },
+            "alvos_html": alvos_html,
+        }
+
+    def _auditar_acessibilidade_proposta(self, arquivos: list,
+                                         conteudos_lidos: dict) -> dict:
+        """Audita o HTML-alvo da proposta e registra a evidência.
+
+        Lê cada ``.html`` da proposta (do contexto já lido no GitHub ou
+        com uma leitura nova) e roda ``auditar_html``. Devolve a evidência
+        para ``evidencias["acessibilidade"]``: ``{"disponivel", "nota",
+        "problemas", "alvos"}`` — nota/problemas só quando o HTML-alvo
+        pôde ser lido.
+        """
+        if self.paginas is None:
+            return {"disponivel": False,
+                    "motivo": "módulo zeus_paginas_acessiveis indisponível"}
+        auditar = getattr(self.paginas, "auditar_html", None)
+        if not callable(auditar):
+            return {"disponivel": False, "motivo": "auditar_html indisponível"}
+        alvos = sorted({
+            str(a.get("path", ""))
+            for a in arquivos or []
+            if str((a or {}).get("path", "")).lower().endswith(".html")
+        })
+        if not alvos:
+            return {"disponivel": True, "nota": None, "problemas": 0,
+                    "alvos": [],
+                    "motivo": "sem HTML-alvo; teste de legibilidade gerado"}
+        lidos: dict = {}
+        for alvo in alvos:
+            if alvo in conteudos_lidos:
+                lidos[alvo] = str(conteudos_lidos[alvo])
+                continue
+            leitura = self._ler_arquivo_github(alvo)
+            if leitura.get("ok") and leitura.get("conteudo"):
+                lidos[alvo] = str(leitura["conteudo"])
+        if not lidos:
+            return {"disponivel": False, "alvos": alvos,
+                    "motivo": "HTML-alvo não pôde ser lido no GitHub"}
+        notas: dict = {}
+        total_problemas = 0
+        for alvo, html in lidos.items():
+            try:
+                resultado = auditar(html)
+            except Exception as exc:
+                return {"disponivel": False, "alvos": sorted(lidos),
+                        "motivo": "falha ao auditar %s: %s" % (alvo, exc)}
+            notas[alvo] = resultado.get("nota")
+            total_problemas += int(resultado.get("total") or 0)
+        return {"disponivel": True, "nota": notas,
+                "problemas": total_problemas, "alvos": sorted(lidos)}
+
     # -- ciclo da proposta ----------------------------------------------------
 
     def preparar_proposta(self, tema: str) -> dict:
@@ -691,22 +1034,50 @@ class OrquestradorEvolucao:
         # (c) Especialista + revisor.
         resultado_llm = self.propor_melhoria(tema, contexto_codigo)
         if not resultado_llm.get("ok"):
+            erro_txt = self._erro_amigavel(
+                "Não consegui preparar a proposta de evolução.",
+                tentado=["leitura dos arquivos no GitHub",
+                         "verificação no navegador (quando o tema envolve interface)",
+                         "chamada ao LLM especialista e ao revisor"],
+                proximo_passo="Tente de novo com um tema mais específico, "
+                              "ou verifique se o GitHub e o LLM estão acessíveis.",
+                detalhe_tecnico=str(resultado_llm.get("erro", "")),
+            )
             proposta = {
                 "id": pid,
                 "titulo": "Proposta rejeitada: %s" % tema,
-                "motivo": str(resultado_llm.get("erro", "falha na geração")),
+                "motivo": erro_txt,
                 "arquivos": [],
                 "branch": "zeus-evolucao/%s" % pid,
                 "status": "falhou",
                 "evidencias": evidencias,
                 "criada_em": _agora_iso(),
                 "decidida_em": None,
-                "resultado": {"erro": resultado_llm.get("erro")},
+                "resultado": {"erro": erro_txt},
             }
             self._adicionar_proposta(proposta)
             return proposta
 
         arquivos = resultado_llm["arquivos"]
+
+        # (c2) Teste de acessibilidade junto, quando a mudança toca
+        # resposta, página ou Telegram (arquivos .html, app.py,
+        # bot_telegram.py, ou tema com essas palavras). O teste entra na
+        # lista de arquivos da proposta e é validado no rascunho como
+        # qualquer outro teste: se ele falhar, a proposta nasce "falhou".
+        if self._toca_acessibilidade(tema, arquivos):
+            teste_acess = self._gerar_teste_acessibilidade(
+                pid, arquivos, resultado_llm["motivo"])
+            arquivos.append(teste_acess["arquivo"])
+            evidencias["acessibilidade"] = self._auditar_acessibilidade_proposta(
+                arquivos, conteudos_lidos)
+            evidencias["acessibilidade"]["teste"] = teste_acess["arquivo"]["path"]
+        else:
+            evidencias["acessibilidade"] = {
+                "disponivel": True,
+                "motivo": "tema não toca resposta, página ou Telegram; "
+                          "teste de acessibilidade dispensado",
+            }
 
         # (d) Validação do rascunho no sandbox.
         validacao = self._validar_rascunho(arquivos, conteudos_lidos)
@@ -788,13 +1159,45 @@ class OrquestradorEvolucao:
     def enviar_para_confirmacao(self, proposta: dict) -> bool:
         """Envia a proposta ao Telegram pedindo CONFIRMAR/CANCELAR.
 
-        Só envia propostas com status "pendente". Retorna ``True`` se o
-        envio foi aceito pelo Telegram.
+        Só envia propostas com status "pendente". A mensagem é formatada
+        com ``zeus_acessibilidade.formatar_mensagem_telegram`` (título,
+        resumo com ID+título+arquivos, detalhes com o texto completo de
+        ``formatar_mensagem_confirmacao`` e ação com as instruções exatas
+        CONFIRMAR/CANCELAR) quando o módulo está disponível; sem ele, usa
+        o texto atual sem quebrar. O envio vai com retry (3 tentativas,
+        backoff); se todas falharem, volta ``False`` sem levantar erro.
         """
         if not isinstance(proposta, dict) or proposta.get("status") != "pendente":
             return False
+        pid = proposta.get("id", "?")
         mensagem = formatar_mensagem_confirmacao(proposta)
-        return self._enviar_telegram_longo(mensagem)
+        if self.acessibilidade is not None:
+            formatar = getattr(self.acessibilidade, "formatar_mensagem_telegram", None)
+            if callable(formatar):
+                try:
+                    arquivos_txt = ", ".join(
+                        str(a.get("path", ""))
+                        for a in (proposta.get("arquivos") or [])) or "(nenhum)"
+                    resumo = ("Proposta %s — %s. Arquivos: %s."
+                              % (pid, proposta.get("titulo", "?"), arquivos_txt))
+                    mensagem = formatar(
+                        titulo="ZEUS — PROPOSTA DE EVOLUÇÃO",
+                        resumo=resumo,
+                        detalhes=mensagem,
+                        acao="Responda CONFIRMAR %s ou CANCELAR %s" % (pid, pid),
+                        limite=4000,
+                    )
+                except Exception:
+                    mensagem = formatar_mensagem_confirmacao(proposta)
+
+        def _enviar_uma_vez():
+            if self._enviar_telegram_longo(mensagem):
+                return True
+            raise RuntimeError("envio ao Telegram não foi aceito")
+
+        tentativa = self._tentar_com_retry(
+            _enviar_uma_vez, tentativas=3, espera_inicial=1.0)
+        return bool(tentativa.get("ok") and tentativa.get("resultado"))
 
     def _notificar(self, msg: str) -> bool:
         """Notificação curta ao chat autorizado (falha silenciosa)."""
@@ -915,26 +1318,35 @@ class OrquestradorEvolucao:
         if testes_pos.get("ok") is not True and testes_pos.get("disponivel") is not False:
             # (d) Rollback: novo commit restaurando o conteúdo anterior.
             rollback = self._rollback(proposta, branch, backup)
+            erro_txt = self._erro_amigavel(
+                "Os testes pós-alteração falharam e a alteração foi "
+                "revertida automaticamente.",
+                tentado=["aplicação na branch %s" % branch,
+                         "testes pós-alteração em sandbox",
+                         "rollback (novo commit com o conteúdo anterior)"],
+                proximo_passo="Nada foi perdido: a branch voltou ao estado "
+                              "anterior. Peça uma nova proposta com o teste corrigido.",
+                detalhe_tecnico=str(testes_pos.get("erro") or testes_pos),
+            )
             proposta["status"] = "revertida"
             proposta["resultado"] = {
                 "commit_sha": commit_sha,
                 "rollback_sha": rollback.get("sha"),
                 "rollback_ok": rollback.get("ok"),
                 "testes_pos": testes_pos,
-                "erro": "testes pós-alteração falharam: %s"
-                        % (testes_pos.get("erro") or testes_pos),
+                "erro": erro_txt,
             }
             self.salvar_estado()
             self._notificar(
                 "⚠️ Proposta %s: testes pós-alteração FALHARAM — alteração "
-                "revertida na branch %s (rollback: %s). Erro: %s"
+                "revertida na branch %s (rollback: %s).\n%s"
                 % (proposta_id, branch,
                    "ok" if rollback.get("ok") else "FALHOU",
-                   testes_pos.get("erro") or testes_pos)
+                   erro_txt)
             )
             return {"ok": False, "branch": branch, "commit_sha": commit_sha,
                     "testes_pos": testes_pos,
-                    "erro": "testes pós-alteração falharam; alteração revertida"}
+                    "erro": erro_txt}
 
         # (e) Sucesso.
         proposta["status"] = "aplicada"
@@ -957,14 +1369,29 @@ class OrquestradorEvolucao:
 
     def _falhar_aplicacao(self, proposta: dict, erro: str, branch: str,
                           commit_sha: Optional[str], testes_pos: dict) -> dict:
-        """Marca a proposta como "falhou", persiste e notifica."""
+        """Marca a proposta como "falhou", persiste e notifica.
+
+        O erro guardado e notificado é amigável (o que aconteceu / o que
+        já foi tentado / próximo passo), com o detalhe técnico higienizado
+        — nunca traceback cru nem segredo.
+        """
+        erro_txt = self._erro_amigavel(
+            "Não consegui aplicar a proposta %s." % proposta.get("id"),
+            tentado=["criação da branch %s" % branch,
+                     "commit dos arquivos",
+                     "testes pós-alteração em sandbox"],
+            proximo_passo="Confira o detalhe técnico abaixo e tente confirmar "
+                          "a proposta de novo, ou cancele e peça uma nova proposta.",
+            detalhe_tecnico=erro,
+        )
         proposta["status"] = "falhou"
-        proposta["resultado"] = {"erro": erro, "commit_sha": commit_sha,
+        proposta["resultado"] = {"erro": erro_txt, "commit_sha": commit_sha,
                                  "testes_pos": testes_pos}
         self.salvar_estado()
-        self._notificar("❌ Proposta %s FALHOU ao aplicar: %s" % (proposta.get("id"), erro))
+        self._notificar("❌ Proposta %s FALHOU ao aplicar:\n%s"
+                        % (proposta.get("id"), erro_txt))
         return {"ok": False, "branch": branch, "commit_sha": commit_sha,
-                "testes_pos": testes_pos, "erro": erro}
+                "testes_pos": testes_pos, "erro": erro_txt}
 
     def _criar_branch(self, branch: str) -> Optional[str]:
         """Cria a branch via github_client; None se ok, erro (str) se falhou."""
@@ -1161,8 +1588,37 @@ def _llm_mock(prompt, papel):
     raise ValueError("papel desconhecido: %s" % papel)
 
 
+def _llm_mock_html(prompt, papel):
+    """LLM mockado: proposta que toca um arquivo .html (avatar)."""
+    if papel == "especialista":
+        return json.dumps({
+            "titulo": "Botões do avatar com nome acessível",
+            "motivo": "Os botões de visão do avatar precisam de nome "
+                      "acessível para leitor de tela.",
+            "arquivos": [
+                {"path": "zeus_avatar.html", "acao": "atualizar",
+                 "conteudo": "<!DOCTYPE html>\n<html lang=\"pt-BR\">\n"
+                             "<head><title>Zeus — Avatar</title></head>\n"
+                             "<body><main><h1>Zeus</h1>"
+                             "<button aria-label=\"Ver esfera\">Esfera</button>"
+                             "</main></body>\n</html>\n"},
+                {"path": "agentes/test_avatar_acessivel.py", "acao": "criar",
+                 "conteudo": "import unittest\n\n\n"
+                             "class TestAvatarAcessivel(unittest.TestCase):\n"
+                             "    def test_tem_botao(self):\n"
+                             "        self.assertTrue(True)\n"},
+            ],
+            "testes": ["test_avatar_acessivel: verifica que o botão existe"],
+        })
+    if papel == "revisor":
+        return json.dumps({
+            "aprovado": True, "riscos": [], "exige_teste": True, "ajustes": None,
+        })
+    raise ValueError("papel desconhecido: %s" % papel)
+
+
 def _main_testes() -> int:
-    """Roda os 6 casos offline e imprime PASS/FAIL por caso."""
+    """Roda os 10 casos offline e imprime PASS/FAIL por caso."""
     import tempfile
 
     resultados = []
@@ -1194,6 +1650,7 @@ def _main_testes() -> int:
         github_client=github, navegador=navegador, testes=testes,
         llm_fn=_llm_mock, ler_memoria=lambda: list(fatos),
         chat_id_autorizado="999", caminho_estado=estado,
+        dormir=lambda s: None,  # retry sem dormir de verdade nos testes
     )
     guardado = {}
 
@@ -1252,6 +1709,105 @@ def _main_testes() -> int:
         assert orq.buscar_proposta(p3["id"])["status"] == "cancelada"
         assert len(github.commits) == antes, "CANCELAR commitou!"
 
+    def t_g():
+        # Mensagem de confirmação formatada: ID + CONFIRMAR/CANCELAR.
+        p = orq.preparar_proposta("memoria lenta")
+        assert p["status"] == "pendente", "status=%s" % p["status"]
+        capturado = {}
+
+        def _falso_envio(msg, chat_id=None):
+            capturado["msg"] = msg
+            return True
+
+        original = orq._enviar_telegram_longo
+        orq._enviar_telegram_longo = _falso_envio
+        try:
+            ok = orq.enviar_para_confirmacao(p)
+        finally:
+            orq._enviar_telegram_longo = original
+        assert ok is True, "envio mockado deveria retornar True"
+        msg = capturado.get("msg", "")
+        assert p["id"] in msg, "mensagem sem o ID da proposta"
+        assert ("CONFIRMAR %s" % p["id"]) in msg, "mensagem sem CONFIRMAR <id>"
+        assert ("CANCELAR %s" % p["id"]) in msg, "mensagem sem CANCELAR <id>"
+        assert "ZEUS" in msg and "PROPOSTA" in msg, "mensagem sem título"
+        assert "Arquivos:" in msg or "ARQUIVOS" in msg, "mensagem sem arquivos"
+
+    def t_h():
+        # Proposta com arquivo .html ganha teste de acessibilidade.
+        estado_html = os.path.join(tmpdir, "propostas_html.json")
+        orq_html = OrquestradorEvolucao(
+            github_client=_FakeGitHub(), navegador=_FakeNavegador(),
+            testes=_FakeTestes(), llm_fn=_llm_mock_html,
+            ler_memoria=lambda: list(fatos), chat_id_autorizado="999",
+            caminho_estado=estado_html, dormir=lambda s: None,
+        )
+        p = orq_html.preparar_proposta("pagina do avatar")
+        assert p["status"] == "pendente", "status=%s" % p["status"]
+        caminhos = [a["path"] for a in p["arquivos"]]
+        assert any(c.startswith("agentes/test_acessibilidade_")
+                   and c.endswith(".py") for c in caminhos), \
+            "sem teste de acessibilidade: %r" % (caminhos,)
+        evid = p["evidencias"].get("acessibilidade") or {}
+        assert evid.get("teste", "").endswith(".py"), \
+            "evidência sem o teste: %r" % (evid,)
+        # O HTML-alvo não existe no mock do GitHub: evidência registra isso.
+        assert evid.get("disponivel") is False, "evidência=%r" % (evid,)
+        # O teste gerado é Python válido.
+        gerado = [a for a in p["arquivos"]
+                  if a["path"].startswith("agentes/test_acessibilidade_")][0]
+        compile(gerado["conteudo"], gerado["path"], "exec")
+
+    def t_i():
+        # Erro de envio / de LLM volta amigável, sem traceback.
+        def _llm_quebra(prompt, papel):
+            raise RuntimeError("falha de rede simulada no LLM")
+
+        orq_quebra = OrquestradorEvolucao(
+            github_client=_FakeGitHub(), navegador=_FakeNavegador(),
+            testes=_FakeTestes(), llm_fn=_llm_quebra,
+            ler_memoria=lambda: list(fatos), chat_id_autorizado="999",
+            caminho_estado=os.path.join(tmpdir, "propostas_i.json"),
+            dormir=lambda s: None,
+        )
+        p = orq_quebra.preparar_proposta("memoria lenta")
+        assert p["status"] == "falhou", "status=%s" % p["status"]
+        assert "O que aconteceu:" in p["motivo"], "erro não veio amigável"
+        assert "Próximo passo:" in p["motivo"], "erro sem próximo passo"
+        assert "Traceback" not in p["motivo"], "erro vazou traceback"
+        # Envio que falha não levanta: volta False.
+        p2 = orq.preparar_proposta("memoria lenta")
+        assert p2["status"] == "pendente", "status=%s" % p2["status"]
+        original = orq._enviar_telegram_longo
+        orq._enviar_telegram_longo = lambda msg, chat_id=None: (_ for _ in ()).throw(
+            RuntimeError("rede caiu"))
+        try:
+            assert orq.enviar_para_confirmacao(p2) is False, \
+                "envio falhando deveria voltar False"
+        finally:
+            orq._enviar_telegram_longo = original
+
+    def t_j():
+        # Retry acerta na 2ª tentativa de envio ao Telegram.
+        p = orq.preparar_proposta("memoria lenta")
+        assert p["status"] == "pendente", "status=%s" % p["status"]
+        chamadas = {"n": 0}
+
+        def _envio_instavel(msg, chat_id=None):
+            chamadas["n"] += 1
+            if chamadas["n"] < 2:
+                raise RuntimeError("rede caiu na 1a tentativa")
+            return True
+
+        original = orq._enviar_telegram_longo
+        orq._enviar_telegram_longo = _envio_instavel
+        try:
+            ok = orq.enviar_para_confirmacao(p)
+        finally:
+            orq._enviar_telegram_longo = original
+        assert ok is True, "retry deveria acertar na 2a tentativa"
+        assert chamadas["n"] == 2, "tentativas=%s" % chamadas["n"]
+
     for nome, funcao in [
         ("(a) propor_melhoria gera proposta com arquivos + teste", t_a),
         ("(b) preparar_proposta salva pendente e NÃO commita", t_b),
@@ -1259,6 +1815,10 @@ def _main_testes() -> int:
         ("(d) CONFIRMAR do chat certo aplica e marca aplicada", t_d),
         ("(e) CONFIRMAR com testes pós falhando faz rollback/revertida", t_e),
         ("(f) CANCELAR marca cancelada", t_f),
+        ("(g) confirmação formatada tem ID + CONFIRMAR/CANCELAR", t_g),
+        ("(h) proposta .html ganha teste de acessibilidade", t_h),
+        ("(i) erro volta amigável, sem traceback", t_i),
+        ("(j) retry acerta na 2a tentativa de envio", t_j),
     ]:
         caso(nome, funcao)
 
