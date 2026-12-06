@@ -10,6 +10,7 @@ import re
 import html
 import threading
 import requests
+from collections import deque
 from datetime import datetime, timezone, timedelta
 try:
     from zoneinfo import ZoneInfo
@@ -29,7 +30,7 @@ B2_BUCKET = os.getenv("B2_BUCKET", os.getenv("B2_BUCKET_NAME", "")).strip().stri
 BINANCE_KEY = os.getenv("BINANCE_API_KEY", os.getenv("BINANCE_KEY", "")).strip().strip('"')
 BINANCE_SECRET = os.getenv("BINANCE_API_SECRET", os.getenv("BINANCE_SECRET", "")).strip().strip('"')
 BINANCE_USE_DEMO = os.getenv("BINANCE_USE_DEMO", "true").lower() == "true"
-LEVERAGE = 4                                   # alavancagem fixa (configurada na Binance antes de cada entrada)
+LEVERAGE = max(1, int(os.getenv("ZEUS_LEVERAGE", "2")))  # alavancagem fixa (configurada na Binance antes de cada entrada); padrão 2x enquanto a estratégia é validada
 BINANCE_MAX_LEVERAGE = float(LEVERAGE)
 BINANCE_BASE_URL = "https://demo-fapi.binance.com" if BINANCE_USE_DEMO else "https://fapi.binance.com"
 BINANCE_SYMBOL = "BTCUSDT"  # símbolo principal; a watchlist abaixo também recebe ordens (a melhor da vez)
@@ -77,12 +78,16 @@ TRAIL_FRACAO_STOP = float(os.getenv("TRAIL_FRACAO_STOP", "0.6"))   # trailing a 
 STOP_MOVE_STEP_PCT = float(os.getenv("STOP_MOVE_STEP_PCT", "0.01"))  # só move o stop na exchange se melhorar pelo menos isso (%)
 FILTROS_REFRESH_HORAS = float(os.getenv("FILTROS_REFRESH_HORAS", "6"))  # releitura do exchangeInfo (tick, step, notional mínimo)
 # Limiar bidirecional: score >= +SCORE_MIN abre/valida LONG; score <= -SCORE_MIN abre/valida SHORT.
-# Entre -(SCORE_MIN-1) e +(SCORE_MIN-1) (padrão -1..+1) é zona neutra: WAIT sem LLM. Nunca abaixo de 2.
-SCORE_MIN = 2     # fixo: LONG com score >= +2 e SHORT com score <= -2 (não muda por variável de ambiente)
-SCORE_FORTE = 2   # fixo em 2: nenhum caso exige score maior que +2/-2
+# Entre -(SCORE_MIN-1) e +(SCORE_MIN-1) (padrão -2..+2) é zona neutra: WAIT sem LLM. Piso rígido 3: a variável de
+# ambiente só pode apertar (subir), nunca afrouxar — o relatório ao vivo mostrou o bot operando com limiar ±2
+# (env SCORE_MIN=2), o que derrubou a seletividade e multiplicou os trades.
+SCORE_MIN = max(3, int(os.getenv("SCORE_MIN", "3")))  # LONG com score >= +3 e SHORT com score <= -3 (mais seletivo: menos trades, menos taxa)
+SCORE_FORTE = max(SCORE_MIN, int(os.getenv("SCORE_FORTE", "3")))
 EXIGIR_TENDENCIA_ALINHADA = os.getenv("EXIGIR_TENDENCIA_ALINHADA", "true").lower() == "true"  # 15m e 1h na mesma direção
-VOL_RATIO_MIN = float(os.getenv("VOL_RATIO_MIN", "1.0"))           # volume recente (2 candles 15m) / média de 20 candles
-MIN_ATR_PCT = float(os.getenv("MIN_ATR_PCT", "0.08"))              # mercado "morto" abaixo disso
+EXIGIR_EMA200_1H = os.getenv("EXIGIR_EMA200_1H", "true").lower() == "true"  # LONG só acima / SHORT só abaixo da EMA200 de 1h
+EMA200_CRUZAMENTOS_MAX = int(os.getenv("EMA200_CRUZAMENTOS_MAX", "4"))     # >= 4 cruzamentos em 24h = lateral: não opera
+VOL_RATIO_MIN = max(1.2, float(os.getenv("VOL_RATIO_MIN", "1.2")))  # volume recente (2 candles 15m) / média de 20 candles; piso rígido 1.2 (ao vivo estava 1.00)
+MIN_ATR_PCT = max(0.12, float(os.getenv("MIN_ATR_PCT", "0.12")))   # mercado "morto" abaixo disso; piso rígido 0.12
 STOP_MIN_PCT = float(os.getenv("STOP_MIN_PCT", "0.6"))
 STOP_MAX_PCT = float(os.getenv("STOP_MAX_PCT", "1.5"))
 ATR_STOP_MULT = float(os.getenv("ATR_STOP_MULT", "2.0"))
@@ -97,7 +102,7 @@ MAX_PERDAS_SEGUIDAS = int(os.getenv("MAX_PERDAS_SEGUIDAS", "5"))
 PAUSA_PERDAS_HORAS = float(os.getenv("PAUSA_PERDAS_HORAS", "1"))
 LIMITE_PERDA_DIA_PCT = float(os.getenv("LIMITE_PERDA_DIA_PCT", "2.0"))
 FUNDING_VETO_PCT = float(os.getenv("FUNDING_VETO_PCT", "0.05"))
-MIN_AMOSTRA_LADO = int(os.getenv("MIN_AMOSTRA_LADO", "5"))
+MIN_AMOSTRA_LADO = int(os.getenv("MIN_AMOSTRA_LADO", "30"))  # amostra mínima para o histórico de um lado pesar nas decisões
 TEMPO_GUARDA = int(os.getenv("TEMPO_GUARDA", "60"))                # vigia da posição aberta (stop/alvo)
 LOG_WAIT_INTERVALO_SEG = int(os.getenv("LOG_WAIT_INTERVALO_SEG", "3600"))
 TG_WAIT_A_CADA = int(os.getenv("TG_WAIT_A_CADA", "180"))             # msg de WAIT no Telegram a cada N ciclos
@@ -106,6 +111,31 @@ CACHE_LISTA_SEG = int(os.getenv("CACHE_LISTA_SEG", "300"))
 REPETIR_APOS_PERDA_SEG = int(os.getenv("REPETIR_APOS_PERDA_SEG", "300"))  # mesmo par+lado após prejuízo: espera 5 min
 # Modo aprendizado: se nenhum LLM responder, segue o sinal técnico local em vez de ficar parado
 MODO_APRENDIZADO = os.getenv("MODO_APRENDIZADO", "true").lower() == "true"
+
+# ---- Menos trades, mais assertividade, relatório por trade e auditoria dos vetos do LLM ----
+# Teto rígido: a variável de ambiente só aperta (menos trades), nunca afrouxa nem desliga (0). Ao vivo o bot fez
+# ~50 trades/dia apesar de o arquivo prever 8/dia — ou o env desligava o limite ou a cópia ao vivo era mais antiga.
+MAX_TRADES_HORA = max(1, min(2, int(os.getenv("MAX_TRADES_HORA", "2"))))  # no máximo 2 entradas por hora
+MAX_TRADES_DIA = max(1, min(8, int(os.getenv("MAX_TRADES_DIA", "8"))))    # no máximo 8 entradas em 24h
+MAX_MESMA_DIRECAO = int(os.getenv("MAX_MESMA_DIRECAO", "1"))        # posições abertas na mesma direção (cripto anda junta)
+ATR_HORIZ_MULT = float(os.getenv("ATR_HORIZ_MULT", "4"))            # movimento esperado = ATR 15m x 4 (cerca de 1 hora)
+FATOR_MOV_CUSTO = max(6.0, float(os.getenv("FATOR_MOV_CUSTO", "6")))  # movimento esperado precisa ser >= 6x o custo de ida e volta; piso rígido 6
+VETOS_ARQUIVO = os.getenv("VETOS_ARQUIVO", "vetos_zeus.json")
+VETO_AUDIT_MIN = int(os.getenv("VETO_AUDIT_MIN", "30"))             # minutos até conferir se o veto do LLM acertou
+VETO_RESUMO_A_CADA = int(os.getenv("VETO_RESUMO_A_CADA", "10"))     # resumo no Telegram a cada N vetos avaliados
+RELATAR_TRADE_TELEGRAM = os.getenv("RELATAR_TRADE_TELEGRAM", "true").lower() == "true"
+# ---- Aprendizado que vira regra (sombra -> ativa -> revalidação) e controle do veto do LLM ----
+REGRAS_ARQUIVO = os.getenv("REGRAS_ARQUIVO", "regras_zeus.json")
+REGRA_MIN_N = int(os.getenv("REGRA_MIN_N", "12"))                    # amostra mínima da condição no histórico
+REGRA_MEDIA_MAX = float(os.getenv("REGRA_MEDIA_MAX", "-0.20"))       # média líquida por trade igual ou pior que isso
+REGRA_WINRATE_MAX = float(os.getenv("REGRA_WINRATE_MAX", "0.40"))    # e acerto de no máximo 40%
+REGRA_T_MAX = float(os.getenv("REGRA_T_MAX", "-1.0"))                # e sinal estatístico (média / erro-padrão) <= -1
+REGRA_SOMBRA_N = int(os.getenv("REGRA_SOMBRA_N", "6"))               # trades em sombra para confirmar a regra
+REGRA_VALIDADE_DIAS = int(os.getenv("REGRA_VALIDADE_DIAS", "7"))     # regra ativa volta para a sombra depois disso
+REGRA_MAX_VIVAS = int(os.getenv("REGRA_MAX_VIVAS", "12"))            # no máximo 12 regras em sombra + ativas
+LLM_VETO_AUDIT_MIN_N = int(os.getenv("LLM_VETO_AUDIT_MIN_N", "20"))  # vetos avaliados antes de julgar o LLM
+LLM_VETO_ACERTO_MIN = float(os.getenv("LLM_VETO_ACERTO_MIN", "0.40"))  # abaixo disso o veto do LLM é ignorado
+SAIDA_MAKER_QUICK_TP_SEG = int(os.getenv("SAIDA_MAKER_QUICK_TP_SEG", "4"))  # QUICK_TP tenta ordem limit (maker) por N s; 0 desliga
 
 # Fontes diretas de mercado e referência (sem depender de LLM)
 FONTES_REFERENCIA_CRIPTO = [
@@ -148,9 +178,27 @@ QUICK_TP_CAP_USDT = float(os.getenv("QUICK_TP_CAP_USDT", "0"))  # 0 = SEM teto: 
 MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em USDT)
 MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # teto da perda LÍQUIDA por trade: 0,40% do notional (0 desliga)
 BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "0.60"))   # lucro líquido que arma a trava de empate (0 desliga)
-BE_STOP_USDT = float(os.getenv("BE_STOP_USDT", "-0.30"))        # stop líquido depois de armada a trava de empate
+BE_STOP_USDT = max(0.0, float(os.getenv("BE_STOP_USDT", "0.00")))  # stop líquido depois de armada a trava de empate: 0.00 = empate de verdade (antes -0.30 transformava um ganho de +0.60 em perda de -0.30)
+
+# ---- Agentes (supervisor + auditor) ----
+HISTORICO_ARQUIVO = os.getenv("HISTORICO_ARQUIVO", "historico_zeus.json")
+SUP_MIN_TRADES = 6                 # amostra mínima por par+lado para o supervisor pausar
+SUP_PAUSA_SEG = 7200               # pausa de 2h (a contar do último fechamento do par+lado)
+RISK_OFF_JANELA = 6                # últimos 6 trades (todos os pares)
+RISK_OFF_PERDA_USDT = float(os.getenv("RISK_OFF_PERDA_USDT", "6"))
+RISK_OFF_FATOR = 0.5               # tamanho cai para 50% enquanto a sequência estiver ruim
+AUDITORIA_A_CADA_TRADES = 5        # o auditor manda análise ao Telegram a cada 5 trades fechados
+SEL_MIN_TRADES = 10                # amostra mínima por regime (score, volume, ATR, RSI, hora, par, lado) para o seletor agir
+SEL_JANELA = 20                    # últimos 20 trades de cada regime
+SEL_PERDA_MIN_USDT = 3.0           # só pausa o regime que somou pelo menos -3 USDT
+SALDO_INICIAL_REF = float(os.getenv("SALDO_INICIAL_REF", "5000"))  # banca de referência para o placar
+PLACAR_MARCO_USDT = 10.0           # avisa no Telegram a cada +10 USDT recuperados desde o fundo
+LOTE_PISO_RECOMECO_USDT = 10.0     # lote que afunda -10 USDT é arquivado e a contagem dos +10 recomeça do zero
+FUNDING_GUARDA_PCT = float(os.getenv("FUNDING_GUARDA_PCT", "0.005"))  # funding contra o lado a partir de 0,005%...
+FUNDING_GUARDA_MIN = int(os.getenv("FUNDING_GUARDA_MIN", "15"))       # ...não abre faltando <= 15 min p/ a cobrança
 MAX_SPREAD_PCT = float(os.getenv("MAX_SPREAD_PCT", "0.03"))   # não entra se o spread bid/ask passar de 0,03%
 MAX_HOLD_SEG = int(os.getenv("MAX_HOLD_SEG", "5400"))         # 90 min sem armar nenhum degrau: libera a vaga (0 desliga)
+IDLE_ALERTA_SEG = 1800   # sem entrar há 30 min (e sem posição): avisa no Telegram o porquê
 PROTECAO_TP_EXCHANGE = False    # sem alvo fixo na Binance: quem realiza lucro são os degraus
 FUNDING_CONSULTA_SEG = 60
 LLM_VETO_CACHE_SEG = 300        # após veto do LLM, não pergunta de novo (mesmo lado) por 5 min
@@ -578,7 +626,7 @@ def resumo_licoes_para_prompt():
         )
     for lado in ("BUY", "SELL"):
         e = estatisticas_lado(lado)
-        if e["n"] >= 3:
+        if e["n"] >= MIN_AMOSTRA_LADO:  # amostra pequena é ruído: não vai para o prompt do LLM
             partes.append(f"Histórico {lado}: {e['n']} trades, acerto {e['winrate']*100:.0f}%, média {e['media']:+.4f} USDT")
     return "\n".join(partes)
 
@@ -1346,18 +1394,40 @@ def _funding_atual_pct(simbolo=None):
     return None
 
 
+def _ema200_e_cruzamentos(c1h, janela=24):
+    """(EMA200 de 1h, nº de vezes que o preço cruzou a EMA200 nas últimas `janela` horas). (None, 0) sem histórico."""
+    if len(c1h) < 200 + janela:
+        return None, 0
+    k = 2.0 / 201.0
+    e = sum(c1h[:200]) / 200.0
+    serie = []
+    for v in c1h[200:]:
+        e = v * k + e * (1.0 - k)
+        serie.append(e)
+    ult = c1h[-janela:]
+    lado_prev, cruz = None, 0
+    for v, em in zip(ult, serie[-janela:]):
+        lado_atual = 1 if v > em else -1
+        if lado_prev is not None and lado_atual != lado_prev:
+            cruz += 1
+        lado_prev = lado_atual
+    return serie[-1], cruz
+
+
 def calcular_sinal_tecnico(simbolo=None):
     """Score de -4 a +4 (positivo = compra). Usa só dados públicos da Binance: zero custo de LLM.
     Componentes: EMA9/21 em 15m, EMA9/21 em 1h, RSI 15m (zona de tendência) e momentum de 2h."""
     simbolo = simbolo or BINANCE_SYMBOL
     k15 = buscar_klines("15m", 100, simbolo)
-    k1h = buscar_klines("1h", 100, simbolo)
+    k1h = buscar_klines("1h", 260, simbolo)  # 260 candles: dá histórico para a EMA200 (EMA9/21 seguem nos últimos 100)
     if not k15 or not k1h or len(k15) < 30 or len(k1h) < 30:
         return None
     c15 = [c[3] for c in k15]
-    c1h = [c[3] for c in k1h]
+    c1h_full = [c[3] for c in k1h]
+    c1h = c1h_full[-100:]
     ema9_15, ema21_15 = _ema(c15, 9), _ema(c15, 21)
     ema9_1h, ema21_1h = _ema(c1h, 9), _ema(c1h, 21)
+    ema200_1h, cruz_ema200 = _ema200_e_cruzamentos(c1h_full)
     rsi = _rsi(c15, 14)
     atr = _atr_pct(k15, 14)
     if rsi is None or atr is None:
@@ -1389,6 +1459,9 @@ def calcular_sinal_tecnico(simbolo=None):
         "tend_15m": s1,
         "tend_1h": s2,
         "vol_ratio": round(vol_ratio, 2) if vol_ratio is not None else None,
+        "preco": c15[-1],
+        "ema200_1h": round(ema200_1h, 4) if ema200_1h is not None else None,
+        "cruz_ema200": cruz_ema200,
     }
 
 
@@ -1486,12 +1559,23 @@ def _concluir_ciclo(decisao, av):
 
 def _vetos_sinal(lado, sinal):
     """Condições que impedem a entrada mesmo com score alto (custo, esticado, mercado morto)."""
-    if sinal["atr_pct"] < MIN_ATR_PCT:
-        return f"volatilidade baixa demais (ATR {sinal['atr_pct']}% < {MIN_ATR_PCT}%): não cobre as taxas"
+    piso_atr = max(MIN_ATR_PCT, FATOR_TAXA_MIN * _custo_total_taxas_pct())  # movimento típico >= 2x o custo ida+volta
+    if sinal["atr_pct"] < piso_atr:
+        return f"volatilidade baixa demais (ATR {sinal['atr_pct']}% < {piso_atr:.2f}%): não cobre as taxas"
     if EXIGIR_TENDENCIA_ALINHADA:
         dirn = 1 if lado == "BUY" else -1
         if sinal.get("tend_15m") != dirn or sinal.get("tend_1h") != dirn:
             return "tendência 15m/1h não alinhada com a direção da entrada"
+    e200 = sinal.get("ema200_1h")
+    if EXIGIR_EMA200_1H and e200:
+        preco_ref = sinal.get("preco") or 0.0
+        if sinal.get("cruz_ema200", 0) >= EMA200_CRUZAMENTOS_MAX:
+            return (f"mercado lateral: preço cruzou a EMA200 de 1h {sinal['cruz_ema200']}x nas últimas 24h "
+                    f"(>= {EMA200_CRUZAMENTOS_MAX})")
+        if lado == "BUY" and preco_ref <= e200:
+            return f"preço abaixo da EMA200 de 1h ({e200:.2f}): LONG contra o regime"
+        if lado == "SELL" and preco_ref >= e200:
+            return f"preço acima da EMA200 de 1h ({e200:.2f}): SHORT contra o regime"
     vr = sinal.get("vol_ratio")
     if vr is not None and vr < VOL_RATIO_MIN:
         return f"volume fraco (x{vr:.2f} da média < x{VOL_RATIO_MIN:.2f}): movimento sem confirmação"
@@ -1505,6 +1589,12 @@ def _vetos_sinal(lado, sinal):
             return f"funding {f:+.4f}% caro para comprado"
         if lado == "SELL" and f < -FUNDING_VETO_PCT:
             return f"funding {f:+.4f}% caro para vendido"
+        adverso = f if lado == "BUY" else -f
+        if adverso >= FUNDING_GUARDA_PCT:  # funding contra o lado e cobrança iminente: espera passar
+            agora_utc = time.gmtime()
+            min_cobranca = 480 - ((agora_utc.tm_hour % 8) * 60 + agora_utc.tm_min)
+            if min_cobranca <= FUNDING_GUARDA_MIN:
+                return f"funding {f:+.4f}% contra {lado} será cobrado em {min_cobranca} min"
     return None
 
 
@@ -1603,8 +1693,8 @@ def _spread_pct(simbolo):
 
 
 def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None):
-    """Tamanho da posição: margem <= MAX_CAPITAL_PCT (10%) do capital disponível, com alavancagem LEVERAGE (4x)
-    aplicada sobre essa margem (notional máx. = capital x 10% x 4). Usa os filtros do próprio símbolo e confere a
+    """Tamanho da posição: margem <= MAX_CAPITAL_PCT (10%) do capital disponível, com alavancagem LEVERAGE (2x)
+    aplicada sobre essa margem (notional máx. = capital x 10% x LEVERAGE). Usa os filtros do próprio símbolo e confere a
     distância de liquidação. Retorna 0.0 se o notional mínimo da Binance não couber dentro do teto."""
     f = _filtros_simbolo(simbolo)
     if f is None or preco <= 0 or saldo_usdt <= 0:
@@ -1615,7 +1705,7 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None):
         dist_liq_pct = 100.0 / alav - 1.0  # estimativa conservadora da distância até a liquidação (isolada)
         if stop_pct * LIQ_BUFFER_FATOR >= dist_liq_pct:
             return 0.0
-    teto_notional = saldo_usdt * MAX_CAPITAL_PCT * alav
+    teto_notional = saldo_usdt * MAX_CAPITAL_PCT * alav * (_seguro(_fator_risco) or 1.0)  # risk-off: 50% após sequência ruim
     if teto_notional < min_notional:
         return 0.0
     fator = 10 ** qty_dec
@@ -2098,11 +2188,13 @@ def fechar_posicao(pos, motivo, simbolo=None):
     # Libera as ordens de proteção para não conflitar com o fechamento (reduce-only duplicado); rearma se falhar
     nivel_prev = carregar_estado().get(_k("stop_ex_pct", simbolo))
     _seguro(_limpar_ordens_protecao, False, simbolo)
-    urgente = motivo.startswith(("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS", "STEP_TRAILING_TP", "QUICK_TP", "TIMEOUT", "BREAKEVEN_STOP"))
-    if SAIDA_LIMIT_NAO_URGENTE and not urgente:
-        # Take profit / trailing / tempo máximo: tenta maker primeiro; o resto vai a mercado para garantir o fechamento
+    quick_maker = SAIDA_MAKER_QUICK_TP_SEG > 0 and motivo.startswith("QUICK_TP")
+    urgente = motivo.startswith(("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS", "STEP_TRAILING_TP", "BREAKEVEN_STOP")) \
+        or (motivo.startswith("QUICK_TP") and not quick_maker)
+    if (SAIDA_LIMIT_NAO_URGENTE and not urgente) or quick_maker:
+        # QUICK_TP (o preço está a favor) / tempo máximo: tenta maker primeiro; o resto vai a mercado para garantir o fechamento
         ordem, ok, _q = enviar_ordem_limit(lado_fecha, abs(pos["qtd"]), reduce_only=True, fallback_market=True,
-                                           espera_seg=15, simbolo=simbolo)
+                                           espera_seg=(SAIDA_MAKER_QUICK_TP_SEG if quick_maker else 6), simbolo=simbolo)
     else:
         ordem, ok = enviar_ordem(lado_fecha, abs(pos["qtd"]), reduce_only=True, simbolo=simbolo)
     if ok:
@@ -2315,6 +2407,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _info_vigia[simbolo] = {
             "lado": lado, "qtd": abs(pos["qtd"]), "entrada": pos["entrada"], "mark": pos["mark"],
             "pnl_liquido": pnl, "stop_liquido_atual": stop_novo, "ultimo_degrau_armado": ult_novo,
+            "pico_pnl": max(float((_info_vigia.get(simbolo) or {}).get("pico_pnl", pnl)), pnl),
             "entrada_ts": float(est.get(_k("entrada_ts", simbolo)) or 0),
             "envio_ts": float(est.get(_k("entrada_envio_ts", simbolo)) or 0), "ts": time.time(),
         }
@@ -2362,7 +2455,11 @@ def _processar_pos_fechamento(simbolo, decisao=None):
     lado = info.get("lado") or ("LONG" if est.get(_k("entrada_lado", simbolo)) == "BUY" else "SHORT")
     ctx = {"simbolo": simbolo, "lado": lado, "entrada_preco": info.get("entrada"),
            "saida_preco": info.get("mark"), "motivo": motivo, "entrada_ts": info.get("entrada_ts") or None,
-           "saida_ts": time.time()}
+           "saida_ts": time.time(), "score": est.get(_k("entrada_score", simbolo)),
+           "vol_ratio": est.get(_k("entrada_vol", simbolo)), "feat": est.get(_k("entrada_feat", simbolo)) or {},
+           "pico_pnl": info.get("pico_pnl"), "comp": est.get(_k("entrada_comp", simbolo)),
+           "piso": info.get("stop_liquido_atual"), "regras": est.get(_k("entrada_regras", simbolo)),
+           "motivo_entrada": est.get(_k("entrada_motivo", simbolo))}
     try:
         fills = _fills_desde(simbolo, _inicio_posicao_ms(est, simbolo))
         lado_fecha = "SELL" if lado == "LONG" else "BUY"
@@ -2435,6 +2532,11 @@ def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
     cooldown_ate = float(estado.get("cooldown_ate") or 0)
     if cooldown_ate > agora:
         return f"Cooldown pós-STOP_LOSS: faltam {int(cooldown_ate - agora) + 1}s."
+    ent = [float(t) for t in (estado.get("entradas_ts") or []) if agora - float(t) < 86400]
+    if MAX_TRADES_DIA and len(ent) >= MAX_TRADES_DIA:
+        return f"Limite de trades no dia atingido ({len(ent)}/{MAX_TRADES_DIA}): menos trades, menos taxa."
+    if MAX_TRADES_HORA and sum(1 for t in ent if agora - t < 3600) >= MAX_TRADES_HORA:
+        return f"Limite de trades na hora atingido ({MAX_TRADES_HORA}/h): só entra de novo quando abrir vaga."
     if res_detalhado and saldo_usdt > 0:
         liq24 = (
             res_detalhado["ganhos_realizados"]
@@ -2444,6 +2546,54 @@ def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
         if liq24 <= -saldo_usdt * LIMITE_PERDA_DIA_PCT / 100.0:
             return f"Limite de perda diária atingido ({liq24:+.2f} USDT em 24h)."
     return None
+
+
+_bloqueios_eventos = deque(maxlen=6000)  # (timestamp, categoria) de cada candidato barrado
+_ultima_entrada_ts = time.time()
+_ultimo_alerta_ocioso = 0.0
+
+
+def _categoria_bloqueio(motivo):
+    m = str(motivo).lower()
+    if m.startswith("llm"):
+        return "LLM não confirmou"
+    for chave, nome in (
+        ("supervisor", "supervisor (pausa do par)"), ("seletor", "seletor (regime que perde)"), ("lateral", "mercado lateral (EMA200)"),
+        ("ema200", "contra a EMA200 de 1h"), ("volume fraco", "volume fraco"),
+        ("tendência 15m/1h", "tendência 15m/1h desalinhada"), ("volatilidade baixa", "volatilidade baixa"),
+        ("rsi esticado", "RSI esticado"), ("funding", "funding caro"), ("zona neutra", "score neutro"),
+        ("fraco (score", "score fraco"), ("cooldown", "cooldown pós-stop"), ("pausa", "pausa por perdas/manual"),
+        ("limite de perda", "limite de perda diária"), ("evitando repetir", "repetição após prejuízo"),
+        ("não cobre", "alvo não cobre o custo"), ("margem", "limite de margem"), ("spread", "spread largo"),
+        ("sem dados", "sem dados técnicos"),
+        ("movimento esperado", "movimento esperado não paga o custo"),
+        ("regra aprendida", "regra aprendida (sombra confirmada)"),
+        ("direção já aberta", "mesma direção já aberta"),
+        ("limite de trades", "limite de trades (hora/dia)"),
+    ):
+        if chave in m:
+            return nome
+    return "outros"
+
+
+def _contar_bloqueios(avaliacoes):
+    agora = time.time()
+    for a in avaliacoes:
+        if not a.get("eligivel"):
+            _bloqueios_eventos.append((agora, _categoria_bloqueio(a.get("motivo", ""))))
+
+
+def _linha_bloqueios(janela_seg=3600):
+    corte = time.time() - janela_seg
+    cont = {}
+    for ts, cat in list(_bloqueios_eventos):
+        if ts >= corte:
+            cont[cat] = cont.get(cat, 0) + 1
+    total = sum(cont.values())
+    if not total:
+        return ""
+    top = sorted(cont.items(), key=lambda x: -x[1])[:4]
+    return "\n🚧 Por que não entrou (última hora): " + " | ".join(f"{k} {v * 100 // total}%" for k, v in top)
 
 
 def _registrar_wait(log_acao, motivo, preco):
@@ -2472,7 +2622,7 @@ def _checar_dimensionamento(saldo_usdt, preco, stop_pct, simbolo, abertas, saldo
     e margem total). Retorna o motivo do bloqueio ou None."""
     qtd = _calcular_quantidade_demo(saldo_usdt, preco, stop_pct, simbolo)
     if qtd <= 0:
-        return "Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem (4x)."
+        return f"Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem ({LEVERAGE}x)."
     # tamanho pelo capital DISPONÍVEL; teto de margem somada pelo saldo TOTAL (20% = 2 x 10%)
     return _motivo_margem_total(saldo_total or saldo_usdt, qtd, preco, abertas)
 
@@ -2506,6 +2656,8 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
     sl_pct, tp_alvo, custo_rt, alvo_ok = _planejar_stop_alvo(sinal["atr_pct"], lado_local, sinal.get("funding_pct"))
     r.update({"forca": forca, "lado_local": lado_local, "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
               "sl_pct": sl_pct, "tp_alvo": tp_alvo, "custo_rt": custo_rt})
+    mov_esp = float(sinal["atr_pct"]) * ATR_HORIZ_MULT  # quanto o mercado costuma andar em ~1h
+    r["mov_esp"] = mov_esp
 
     if forca < exigido:
         if forca < SCORE_MIN:
@@ -2524,11 +2676,22 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
         r["motivo"] = (
             f"Alvo {tp_alvo:.2f}% não cobre {FATOR_TAXA_MIN:g}x o custo total estimado ({custo_rt:.2f}% taxas+funding)."
         )
+    elif mov_esp < FATOR_MOV_CUSTO * custo_rt:
+        r["motivo"] = (
+            f"Movimento esperado {mov_esp:.2f}% (ATR {sinal['atr_pct']}% x {ATR_HORIZ_MULT:g}) não paga {FATOR_MOV_CUSTO:g}x o custo "
+            f"de ida e volta ({custo_rt:.2f}%)."
+        )
     elif ultimo_neg and (time.time() - int(ultimo_neg.get("ts", 0))) < REPETIR_APOS_PERDA_SEG:
         r["motivo"] = (
             f"Evitando repetir {lado_local} após prejuízo recente "
             f"({ultimo_neg.get('resultado_liquido_usdt'):+.4f} USDT)."
         )
+    elif (_sup := _seguro(_supervisor_bloqueia, simbolo, lado_local)):
+        r["motivo"] = _sup
+    elif (_sel := _seguro(_seletor_bloqueia, sinal, simbolo, lado_local)):
+        r["motivo"] = _sel
+    elif (_reg := _seguro(_regras_bloqueia, sinal, simbolo, lado_local)):
+        r["motivo"] = _reg
     elif (_v := _llm_veto.get((simbolo, lado_local))) and time.time() - _v[0] < LLM_VETO_CACHE_SEG:
         r["motivo"] = (f"LLM vetou {lado_local} há {int(time.time() - _v[0])}s ({_v[1]}); "
                        f"só reavalio após {LLM_VETO_CACHE_SEG}s.")
@@ -2554,6 +2717,8 @@ def analisar_e_operar():
     saldo_info = consultar_saldo()
     saldo_usdt = saldo_info["saldo"] if saldo_info else 100.0
     capital_disp = min(saldo_usdt, saldo_info.get("disponivel", saldo_usdt)) if saldo_info else saldo_usdt
+    if saldo_info:
+        _seguro(_placar_atualizar, saldo_usdt)
     operar_multi = _multi_ativo_ativo()  # OPERAR_WATCHLIST=true com outros ativos na watchlist (fora do modo de teste)
     pos_atual = _posicao_atual_simbolo(BINANCE_SYMBOL)
 
@@ -2648,10 +2813,21 @@ def analisar_e_operar():
 
         # 3) Filtros locais (cooldown, pausa, limite diário, score ±SCORE_MIN, vetos, custo/alvo) em cada ativo
         avaliacoes = [_avaliar_candidato(c["simbolo"], c["sinal"], saldo_usdt, res_detalhado) for c in candidatos]
+        # Cripto anda junta: não abre outra posição na mesma direção de uma que já está aberta
+        _dir_abertas = {}
+        for _p in (abertas or []):
+            _d = "BUY" if _p["qtd"] > 0 else "SELL"
+            _dir_abertas[_d] = _dir_abertas.get(_d, 0) + 1
+        for _a in avaliacoes:
+            if _a["eligivel"] and MAX_MESMA_DIRECAO and _dir_abertas.get(_a["lado_local"], 0) >= MAX_MESMA_DIRECAO:
+                _a["eligivel"] = False
+                _a["motivo"] = (f"Direção já aberta: {_dir_abertas[_a['lado_local']]} posição(ões) "
+                                f"{_nome_direcao(_a['lado_local'])} (pares correlacionados; máx. {MAX_MESMA_DIRECAO} por direção).")
+        _contar_bloqueios(avaliacoes)
         elegiveis = [a for a in avaliacoes if a["eligivel"]]
         def _nota(a):  # |score| > relação alvo/custo (retorno líquido esperado) > volume
             sg = a["sinal"] or {}
-            razao = (a["tp_alvo"] / a["custo_rt"]) if a.get("tp_alvo") and a.get("custo_rt") else 0.0
+            razao = ((a.get("mov_esp") or a["tp_alvo"]) / a["custo_rt"]) if (a.get("mov_esp") or a.get("tp_alvo")) and a.get("custo_rt") else 0.0
             return (abs(sg.get("score", 0)), razao, sg.get("vol_ratio") or 0.0)
         if elegiveis:  # o melhor da lista leva a única vaga
             sel = max(elegiveis, key=_nota)
@@ -2659,7 +2835,7 @@ def analisar_e_operar():
             sel = max(avaliacoes, key=lambda a: abs(a["sinal"]["score"]) if a["sinal"] else -1)
         _ultimo_ranking_txt = " > ".join(
             f"{a['simbolo']} {a['sinal']['score']:+d}"
-            + (f" (alvo/custo {a['tp_alvo'] / a['custo_rt']:.1f}x)" if a.get("tp_alvo") and a.get("custo_rt") else "")
+            + (f" (mov/custo {(a.get('mov_esp') or a['tp_alvo']) / a['custo_rt']:.1f}x)" if (a.get("mov_esp") or a.get("tp_alvo")) and a.get("custo_rt") else "")
             + (" ✓" if a["eligivel"] else "")
             for a in sorted([x for x in avaliacoes if x["sinal"]], key=_nota, reverse=True)
         ) or "sem sinais"
@@ -2709,10 +2885,10 @@ def analisar_e_operar():
                 estudos = buscar_estudos_trade_b2(
                     f"trade alavancagem {simbolo}", limite=3, incluir_licoes=False
                 )
-                estrategia = "Estratégia acumulada: seguir tendência, usar alavancagem de 4x e evitar giro excessivo."
+                estrategia = f"Estratégia acumulada: seguir tendência, usar alavancagem de {LEVERAGE}x e evitar giro excessivo."
                 if estudos:
                     estrategia = "\n".join(
-                        f"- {e.get('topico','')}: {e.get('resumo','')[:280]}" for e in estudos
+                        f"- {e.get('topico','')}: {_recortar_em_frases(e.get('resumo',''), 280)}" for e in estudos
                     )
                 licoes_txt = resumo_licoes_para_prompt()
                 dados_mercado = buscar_dados_mercado_diretos(simbolo)
@@ -2748,10 +2924,23 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                         "simbolo": simbolo,
                     }
                 else:
-                    decisao["motivo"] = (
-                        f"LLM não confirmou {lado_local}: {str(dec_llm.get('motivo', 'indisponível'))[:120]}"
-                    )
-                    _llm_veto[(simbolo, lado_local)] = (time.time(), str(dec_llm.get("motivo", "sem motivo"))[:80])
+                    _seguro(_veto_registrar, simbolo, lado_local, preco, str(dec_llm.get("motivo", "sem motivo")), sinal)
+                    _vale, _taxa_llm, _n_llm = _seguro(_llm_veto_vale) or (True, None, 0)
+                    if not _vale:
+                        # a auditoria mostra que o veto dele erra mais do que acerta: o sinal local decide
+                        acao = lado_local
+                        decisao = {
+                            "acao": acao,
+                            "motivo": (f"[{sinal['score']:+d}] LLM vetou, mas a auditoria dos vetos ({_taxa_llm * 100:.0f}% de acerto em "
+                                       f"{_n_llm}) mostra que ele erra mais do que acerta; seguindo o sinal local."),
+                            "tamanho": 0,
+                            "simbolo": simbolo,
+                        }
+                    else:
+                        decisao["motivo"] = (
+                            f"LLM não confirmou {lado_local}: {str(dec_llm.get('motivo', 'indisponível'))[:120]}"
+                        )
+                        _llm_veto[(simbolo, lado_local)] = (time.time(), str(dec_llm.get("motivo", "sem motivo"))[:80])
             if acao in ("BUY", "SELL"):
                 stop_pct, tp_pct = sl_pct, tp_alvo
     else:
@@ -2781,7 +2970,7 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
         else:
             qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo)
         if qtd_final <= 0:
-            decisao.update({"acao": "WAIT", "motivo": "Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem (4x).", "tamanho": 0})
+            decisao.update({"acao": "WAIT", "motivo": f"Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem ({LEVERAGE}x).", "tamanho": 0})
             _anotar_decisao(decisao, av)
             _registrar_wait(log_acao, decisao["motivo"], preco)
             return _concluir_ciclo(decisao, av)
@@ -2847,6 +3036,12 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                     _k("entrada_preco", simbolo): preco,
                     _k("entrada_motivo", simbolo): decisao.get("motivo", "")[:160],
                     _k("entrada_score", simbolo): sinal["score"] if sinal else None,
+                    _k("entrada_vol", simbolo): sinal.get("vol_ratio") if sinal else None,
+                    _k("entrada_comp", simbolo): (sinal.get("componentes") if sinal else None),
+                    _k("entrada_regras", simbolo): (_seguro(_regras_casam_sombra, sinal, simbolo, acao) or []),
+                    "entradas_ts": [float(t) for t in (estado.get("entradas_ts") or []) if time.time() - float(t) < 86400] + [time.time()],
+                    _k("entrada_feat", simbolo): ({"atr": sinal.get("atr_pct"), "rsi": sinal.get("rsi"),
+                                                   "hora": time.gmtime().tm_hour} if sinal else {}),
                     _k("sl_pct", simbolo): stop_pct,
                     _k("tp_pct", simbolo): tp_pct,
                     _k("pico_pct", simbolo): 0.0,
@@ -2942,12 +3137,24 @@ def montar_relatorio_de_hora_em_hora():
             bloco_dir += f" [{_ultimo_sinal_info['detalhe']}]"
         bloco_dir += f"\n📝 Motivo: {_ultimo_sinal_info.get('motivo', '')}"
     desenvoltura += bloco_dir
+    desenvoltura += (_seguro(_linha_placar, (res or {}).get("saldo")) or "")
     desenvoltura += _linha_lote()
+    desenvoltura += (_seguro(_linha_supervisor) or "")
+    desenvoltura += (_seguro(_linha_aprendizado) or "")
+    desenvoltura += (_seguro(_linha_bloqueios) or "")
     desenvoltura += f"\n🏆 Ranking da última varredura: {_ultimo_ranking_txt}"
     _est_p = carregar_estado()
+    _ab = _posicoes_abertas()
+    if _ab is None:
+        _txt_prot = "posições indisponíveis agora"
+    elif not _ab:
+        _txt_prot = "sem posição aberta"
+    else:
+        _arm = sum(1 for p in _ab if _est_p.get(_k("stop_ex", p["simbolo"])))
+        _txt_prot = f"stop armado em {_arm} de {len(_ab)} posição(ões)"
     desenvoltura += (
-        f"\n🛡️ Proteção na Binance: {'ligada' if PROTECAO_EXCHANGE else 'desligada'}"
-        f" | stop {'armado' if _est_p.get('stop_ex') else 'não armado'} | alvo {'armado' if _est_p.get('tp_ex') else 'não armado'}"
+        f"\n🛡️ Proteção na Binance: {'ligada' if PROTECAO_EXCHANGE else 'desligada'} | {_txt_prot} "
+        f"| saída de lucro pelos degraus (sem alvo fixo)"
     )
     if _multi_ativo_ativo():
         desenvoltura += (
@@ -3024,6 +3231,41 @@ def enviar_telegram_longo(msg, chat_id=None):
     return True
 
 
+# ================= AGENTES AUTÔNOMOS — CONFIRMAR/CANCELAR (trava de segurança) ====
+def _tg_agentes_confirmacao(texto: str, chat_id: str) -> str:
+    """Trata CONFIRMAR <id> / CANCELAR <id> do Telegram via orquestrador.
+
+    Só o CHAT_ID autorizado decide (o orquestrador ignora qualquer outro
+    chat). CONFIRMAR executa aplicar_proposta (branch + commit + testes
+    pós-alteração + rollback automático se falhar) e o próprio orquestrador
+    envia a notificação detalhada do resultado; aqui volta só um resumo.
+    Nunca levanta erro para o loop do Telegram.
+    """
+    try:
+        import sys as _sys_tg
+        _dir_tg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+        if _dir_tg not in _sys_tg.path:
+            _sys_tg.path.insert(0, _dir_tg)
+        from orquestrador_evolucao import OrquestradorEvolucao
+        _orc = OrquestradorEvolucao()  # lê TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID do ambiente
+        _res = _orc.tratar_resposta_telegram(texto, chat_id)
+    except Exception as _e:
+        return "❌ Falha ao processar a confirmação dos agentes: %s" % _e
+    _pid = _res.get("proposta_id") or "?"
+    _acao = _res.get("acao")
+    if _acao == "confirmada" and _res.get("ok"):
+        return ("✅ Proposta %s confirmada e aplicada. "
+                "O resultado detalhado (arquivos, branch e testes) chegou/chega em seguida." % _pid)
+    if _acao == "confirmada":
+        return ("⚠️ Confirmação da proposta %s recebida, mas a aplicação falhou: %s"
+                % (_pid, _res.get("erro") or "erro desconhecido"))
+    if _acao == "cancelada":
+        return "🚫 Proposta %s cancelada. Nada foi aplicado." % _pid
+    return ("ℹ️ Não apliquei nada: %s"
+            % (_res.get("erro") or "comando não reconhecido ou chat não autorizado."))
+
+
+
 # ================= LOTE DE META (+10 USDT LÍQUIDOS) — PERSISTIDO EM JSON LOCAL =================
 _lock_lote = threading.RLock()
 _lock_envio_lote = threading.Lock()
@@ -3087,7 +3329,7 @@ def _registrar_trade_lote_fechado(simbolo, ctx, realizado, taxas, liquido, estad
     ctx = ctx or {}
     lado = ctx.get("lado") or ("LONG" if estado.get(_k("entrada_lado", simbolo)) == "BUY" else "SHORT")
     saida_ts = float(ctx.get("saida_ts") or time.time())
-    registrar_trade_lote({
+    trade = ({
         "id": f"{simbolo}-{int(saida_ts * 1000)}",
         "simbolo": simbolo,
         "lado": lado,
@@ -3096,10 +3338,263 @@ def _registrar_trade_lote_fechado(simbolo, ctx, realizado, taxas, liquido, estad
         "entrada_ts": ctx.get("entrada_ts") or estado.get(_k("entrada_ts", simbolo)),
         "saida_ts": saida_ts,
         "motivo_saida": ctx.get("motivo") or estado.get(_k("ultimo_motivo_saida", simbolo)) or "n/d",
+        "score": ctx.get("score") if ctx.get("score") is not None else estado.get(_k("entrada_score", simbolo)),
+        "vol_ratio": ctx.get("vol_ratio") if ctx.get("vol_ratio") is not None else estado.get(_k("entrada_vol", simbolo)),
+        "atr": (ctx.get("feat") or estado.get(_k("entrada_feat", simbolo)) or {}).get("atr"),
+        "rsi": (ctx.get("feat") or estado.get(_k("entrada_feat", simbolo)) or {}).get("rsi"),
+        "hora": (ctx.get("feat") or estado.get(_k("entrada_feat", simbolo)) or {}).get("hora"),
         "pnl_bruto": round(float(realizado), 6),
         "taxas_funding": round(float(taxas), 6),
         "liquido": round(float(liquido), 6),
+        "pico_pnl": ctx.get("pico_pnl"),
+        "piso": ctx.get("piso"),
+        "regras_sombra": ctx.get("regras") or estado.get(_k("entrada_regras", simbolo)) or [],
+        "comp": ctx.get("comp") or estado.get(_k("entrada_comp", simbolo)),
+        "motivo_entrada": ctx.get("motivo_entrada") or estado.get(_k("entrada_motivo", simbolo)),
     })
+    _hist_registrar(trade)       # alimenta supervisor (pausa/risk-off) e auditor
+    registrar_trade_lote(trade)  # alimenta o lote de meta
+    _seguro(_regras_atualizar, trade)  # o resultado deste trade confirma ou derruba regras em sombra e descobre novas
+    _seguro(_relatar_trade_telegram, trade)  # mini relatório deste trade no Telegram
+
+
+# ================= AGENTES: SUPERVISOR DE DESEMPENHO + AUDITOR (aprendem com os trades REAIS) =================
+_lock_hist = threading.RLock()
+_hist_cache = None
+_novos_desde_auditoria = 0
+
+
+def _hist_carregar():
+    global _hist_cache
+    with _lock_hist:
+        if _hist_cache is None:
+            try:
+                with open(HISTORICO_ARQUIVO, encoding="utf-8") as f:
+                    d = json.load(f)
+                _hist_cache = d if isinstance(d, list) else []
+            except Exception:
+                _hist_cache = []
+        return _hist_cache
+
+
+def _hist_registrar(trade):
+    """Guarda os últimos 200 trades fechados (líquido, bruto, taxas) e dispara a auditoria a cada N trades."""
+    global _novos_desde_auditoria
+    with _lock_hist:
+        h = _hist_carregar()
+        if any(t.get("id") == trade.get("id") for t in h):
+            return
+        h.append({k: trade.get(k) for k in ("id", "simbolo", "lado", "liquido", "pnl_bruto", "taxas_funding",
+                                           "motivo_saida", "entrada_ts", "saida_ts", "score", "vol_ratio", "atr", "rsi", "hora",
+                                           "entrada_preco", "saida_preco", "pico_pnl", "comp", "motivo_entrada", "piso", "regras_sombra")})
+        del h[:-200]
+        try:
+            tmp = HISTORICO_ARQUIVO + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(h, f, ensure_ascii=False)
+            os.replace(tmp, HISTORICO_ARQUIVO)
+            _seguro(b2_salvar, "memoria/historico_trades.json", h)  # cópia no B2: não some se a hospedagem reinstalar
+        except Exception as e:
+            log(f"[Supervisor] Histórico não gravado: {e}")
+        _novos_desde_auditoria += 1
+        disparar = _novos_desde_auditoria >= AUDITORIA_A_CADA_TRADES
+        if disparar:
+            _novos_desde_auditoria = 0
+    if disparar:
+        threading.Thread(target=_auditar_desempenho, daemon=True).start()
+
+
+def _liq(t):
+    return float(t.get("liquido") or 0.0)
+
+
+def _supervisor_bloqueia(simbolo, lado):
+    """Pausa o par+lado quando os últimos SUP_MIN_TRADES trades dele somam negativo: espera SUP_PAUSA_SEG
+    desde o último fechamento e então volta a tentar (se perder de novo, pausa de novo)."""
+    L = "LONG" if lado in ("BUY", "LONG") else "SHORT"
+    h = [t for t in _hist_carregar() if t.get("simbolo") == simbolo and t.get("lado") == L][-SUP_MIN_TRADES:]
+    if len(h) < SUP_MIN_TRADES:
+        return None
+    soma = sum(_liq(t) for t in h)
+    ultimo = max(float(t.get("saida_ts") or 0) for t in h)
+    resta = SUP_PAUSA_SEG - (time.time() - ultimo)
+    if soma < 0 and resta > 0:
+        return (f"Supervisor: {simbolo} {L} somou {soma:+.2f} USDT nos últimos {len(h)} trades; "
+                f"pausado por mais {int(resta // 60)} min.")
+    return None
+
+
+def _fator_risco():
+    """RISK-OFF: se os últimos RISK_OFF_JANELA trades (qualquer par) somam <= -RISK_OFF_PERDA_USDT, o tamanho cai
+    para RISK_OFF_FATOR (50%) até a sequência se recuperar. Nunca aumenta além do teto de 10% de margem."""
+    h = _hist_carregar()[-RISK_OFF_JANELA:]
+    if len(h) >= RISK_OFF_JANELA and sum(_liq(t) for t in h) <= -RISK_OFF_PERDA_USDT:
+        return RISK_OFF_FATOR
+    return 1.0
+
+
+def _linha_supervisor():
+    h = _hist_carregar()
+    ult = h[-RISK_OFF_JANELA:]
+    modo = f"RISK-OFF (tamanho {int(RISK_OFF_FATOR * 100)}%)" if _fator_risco() < 1.0 else "normal"
+    pausados = []
+    for simb in sorted({t.get("simbolo") for t in h if t.get("simbolo")}):
+        for lado in ("BUY", "SELL"):
+            if _supervisor_bloqueia(simb, lado):
+                pausados.append(f"{simb} {'LONG' if lado == 'BUY' else 'SHORT'}")
+    return (f"\n🧑‍⚖️ Supervisor: modo {modo} | últimos {len(ult)} trades: {sum(_liq(t) for t in ult):+.2f} USDT"
+            + (f" | pausados: {', '.join(pausados)}" if pausados else "")
+            + (f" | regimes pausados: {', '.join(n for (_d, n) in _seletor_pausados())}" if _seletor_pausados() else ""))
+
+
+def _feat_buckets(score, vol, atr, rsi, hora, simbolo, lado):
+    """Regime do trade em cada dimensão: {dimensão: nome}. Dimensões sem dado ficam de fora."""
+    d = {}
+    if score is not None:
+        d["score"] = "score 2" if abs(int(score)) <= 2 else "score 3+"
+    if vol is not None:
+        d["volume"] = "volume baixo (<1.0)" if float(vol) < 1.0 else "volume alto (>=1.0)"
+    if atr is not None:
+        d["atr"] = "ATR baixo (<0.35%)" if float(atr) < 0.35 else "ATR alto (>=0.35%)"
+    if rsi is not None:
+        r = float(rsi) if lado == "LONG" else 100.0 - float(rsi)  # espelhado para SHORT
+        d["rsi"] = "RSI frio (<55)" if r < 55 else ("RSI médio (55-65)" if r < 65 else "RSI quente (>=65)")
+    if hora is not None:
+        h0 = int(hora) // 6 * 6
+        d["hora"] = f"UTC {h0:02d}-{h0 + 6:02d}h"
+    if simbolo:
+        d["par"] = str(simbolo)
+    if lado:
+        d["lado"] = lado
+    return d
+
+
+def _bucket_stats():
+    """{(dimensão, regime): (n, soma líquida, último fechamento)} sobre os últimos SEL_JANELA trades do regime."""
+    grupos = {}
+    for t in _hist_carregar():
+        for dim, nome in _feat_buckets(t.get("score"), t.get("vol_ratio"), t.get("atr"), t.get("rsi"),
+                                       t.get("hora"), t.get("simbolo"), t.get("lado")).items():
+            grupos.setdefault((dim, nome), []).append(t)
+    return {k: (len(v[-SEL_JANELA:]), sum(_liq(x) for x in v[-SEL_JANELA:]),
+                max(float(x.get("saida_ts") or 0) for x in v[-SEL_JANELA:])) for k, v in grupos.items()}
+
+
+def _seletor_pausados(st=None):
+    """Em cada dimensão pausa (2h) o PIOR regime se ele perde de verdade (>= SEL_MIN_TRADES trades e soma <=
+    -SEL_PERDA_MIN_USDT) e existe outro regime da mesma dimensão rendendo mais por trade. O melhor nunca é pausado,
+    então o robô sempre concentra nos regimes que pagam em vez de ficar parado."""
+    st = st or _bucket_stats()
+    por_dim = {}
+    for (dim, nome), (n, soma, ult) in st.items():
+        por_dim.setdefault(dim, []).append((nome, n, soma, ult))
+    pausados = {}
+    for dim, itens in por_dim.items():
+        base = [x for x in itens if x[1] >= 5]
+        if len(base) < 2:
+            continue
+        melhor = max(base, key=lambda x: x[2] / x[1])
+        candidatos = [x for x in itens if x[1] >= SEL_MIN_TRADES and x[2] <= -SEL_PERDA_MIN_USDT
+                      and time.time() - x[3] < SUP_PAUSA_SEG and x[0] != melhor[0]
+                      and (x[2] / x[1]) < (melhor[2] / melhor[1])]
+        if candidatos:
+            pior = min(candidatos, key=lambda x: x[2] / x[1])
+            pausados[(dim, pior[0])] = (pior[1], pior[2], melhor[0], melhor[2])
+    return pausados
+
+
+def _seletor_bloqueia(sinal, simbolo=None, lado=None):
+    p = _seletor_pausados()
+    if not p:
+        return None
+    if lado in ("BUY", "LONG"):
+        L = "LONG"
+    elif lado in ("SELL", "SHORT"):
+        L = "SHORT"
+    else:
+        L = "LONG" if sinal.get("score", 0) > 0 else "SHORT"
+    meus = _feat_buckets(sinal.get("score"), sinal.get("vol_ratio"), sinal.get("atr_pct"), sinal.get("rsi"),
+                         time.gmtime().tm_hour, simbolo, L)
+    for dim, nome in meus.items():
+        if (dim, nome) in p:
+            n, soma, outro, soma2 = p[(dim, nome)]
+            return (f"Seletor: {dim} '{nome}' somou {soma:+.2f} USDT nos últimos {n} trades, enquanto '{outro}' "
+                    f"somou {soma2:+.2f}; priorizando o que paga.")
+    return None
+
+
+def _linhas_extras_auditoria():
+    h = _hist_carregar()[-40:]
+    linhas = []
+    por_saida = {}
+    for t in h:
+        cod = str(t.get("motivo_saida") or "n/d").split(" —")[0].split(" ")[0]
+        n, v = por_saida.get(cod, (0, 0.0))
+        por_saida[cod] = (n + 1, v + _liq(t))
+    if por_saida:
+        linhas.append("Por tipo de saída: " + " | ".join(f"{k} {n}x {v:+.2f}" for k, (n, v) in sorted(por_saida.items())))
+    st = _bucket_stats()
+    if st:
+        top = sorted((x for x in st.items() if x[1][0] >= 5), key=lambda x: x[1][1] / x[1][0])
+        pior = [x for x in top if x[1][1] < 0][:2]
+        melhor = [x for x in top[::-1] if x[1][1] > 0][:2]
+        fmt = lambda it: f"{it[0][1]} ({it[1][0]} trades, {it[1][1]:+.2f})"
+        if pior:
+            linhas.append("Regimes que mais perdem: " + " | ".join(fmt(i) for i in pior))
+        if melhor:
+            linhas.append("Regimes que mais pagam: " + " | ".join(fmt(i) for i in melhor))
+    return linhas
+
+
+def _estatisticas_hist(n=20):
+    h = _hist_carregar()[-n:]
+    if not h:
+        return None
+    ganhos = [_liq(t) for t in h if _liq(t) > 0]
+    perdas = [_liq(t) for t in h if _liq(t) <= 0]
+    mg = sum(ganhos) / len(ganhos) if ganhos else 0.0
+    mp = abs(sum(perdas) / len(perdas)) if perdas else 0.0
+    bruto = sum(float(t.get("pnl_bruto") or 0) for t in h)
+    taxas = sum(float(t.get("taxas_funding") or 0) for t in h)
+    grupos = {}
+    for t in h:
+        grupos.setdefault((t.get("simbolo"), t.get("lado")), []).append(_liq(t))
+    return {"n": len(h), "acerto": len(ganhos) / len(h) * 100, "ganho_medio": mg, "perda_media": mp,
+            "equilibrio": (mp / (mg + mp) * 100) if (mg + mp) else 0.0, "liquido": sum(_liq(t) for t in h),
+            "bruto": bruto, "taxas": taxas, "grupos": {f"{k[0]} {k[1]}": (len(v), sum(v)) for k, v in grupos.items()}}
+
+
+def _auditar_desempenho():
+    """Agente Auditor: números reais dos últimos trades (sempre) + comentário do LLM (se houver cota)."""
+    try:
+        e = _estatisticas_hist(20)
+        if not e:
+            return
+        grupos = " | ".join(f"{k}: {n} trades, {v:+.2f}" for k, (n, v) in sorted(e["grupos"].items(), key=lambda x: x[1][1]))
+        texto = (
+            f"🔎 AUDITORIA DO ZEUS (últimos {e['n']} trades)\n"
+            f"Líquido {e['liquido']:+.2f} USDT = bruto {e['bruto']:+.2f} + taxas/funding {e['taxas']:+.2f}\n"
+            f"Acerto {e['acerto']:.0f}% | ganho médio +{e['ganho_medio']:.2f} | perda média -{e['perda_media']:.2f}\n"
+            f"Para empatar com esse payoff, o acerto precisa ser {e['equilibrio']:.0f}%\n"
+            f"Taxa média por trade {abs(e['taxas']) / e['n']:.2f} USDT | bruto médio por trade {e['bruto'] / e['n']:+.2f} USDT\n"
+            f"Por par/lado (pior → melhor): {grupos}"
+        )
+        for linha in _linhas_extras_auditoria():
+            texto += "\n" + linha
+        prompt = (
+            "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, "
+            "aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. "
+            "Não prometa lucro.\n" + texto
+        )
+        try:
+            comentario = chamar_ia(prompt, "", json_mode=False)
+        except Exception:
+            comentario = None
+        if comentario:
+            texto += "\n\n🧠 Auditor (IA):\n" + _recortar_em_frases(comentario, 700)
+        enviar_telegram_longo(texto)
+    except Exception as ex:
+        log(f"[Auditor] Erro: {ex}")
 
 
 def _num(v, casas=2):
@@ -3136,6 +3631,30 @@ def verificar_meta_lote():
             enviados = list(d["trades"])
             total = round(sum(float(t.get("liquido", 0) or 0) for t in enviados), 6)
             numero = int(d.get("lote_numero", 1))
+        if enviados and total <= -LOTE_PISO_RECOMECO_USDT:
+            with _lock_lote:  # arquiva o lote negativo (fica no histórico) e a contagem dos +10 recomeça do zero
+                atual = _lote_carregar()
+                ids = {t.get("id") for t in enviados}
+                restantes = [t for t in atual["trades"] if t.get("id") not in ids]
+                try:
+                    try:
+                        with open(LOTE_HISTORICO_ARQUIVO, encoding="utf-8") as f:
+                            hist = json.load(f)
+                    except Exception:
+                        hist = []
+                    hist.append({"lote_numero": numero, "total_liquido": total, "tipo": "prejuizo_arquivado",
+                                 "arquivado_em": int(time.time()), "trades": enviados})
+                    with open(LOTE_HISTORICO_ARQUIVO, "w", encoding="utf-8") as f:
+                        json.dump(hist, f, ensure_ascii=False, indent=2)
+                except Exception as e:
+                    log(f"[Lote] Aviso: histórico não gravado: {e}")
+                novo = _lote_padrao(numero + 1)
+                novo["trades"] = restantes
+                _lote_salvar(novo)
+            enviar_telegram(f"🔄 Lote #{numero} arquivado com {total:+.2f} USDT ({len(enviados)} trades). "
+                            f"A meta de +{META_LOTE_USDT:.0f} USDT recomeça do zero no lote #{numero + 1}; "
+                            f"o placar da banca continua mostrando a diferença real até {SALDO_INICIAL_REF:.0f}.")
+            return False
         if not enviados or total < META_LOTE_USDT - 1e-9:
             return False
         assunto, texto = _montar_mensagem_meta(enviados, total, numero)
@@ -3167,6 +3686,37 @@ def verificar_meta_lote():
         _lock_envio_lote.release()
 
 
+_placar = {"min": None, "marco": 0}
+
+
+def _placar_atualizar(saldo):
+    """Marcos de +10 USDT desde o fundo da banca: avisa no Telegram a cada novo marco e quando passa da banca inicial."""
+    if saldo is None:
+        return
+    if _placar["min"] is None or saldo < _placar["min"]:
+        _placar["min"], _placar["marco"] = saldo, 0
+        return
+    marco = int((saldo - _placar["min"]) // PLACAR_MARCO_USDT)
+    if marco > _placar["marco"]:
+        _placar["marco"] = marco
+        faltam = SALDO_INICIAL_REF - saldo
+        enviar_telegram(
+            f"📈 Zeus recuperou +{marco * PLACAR_MARCO_USDT:.0f} USDT desde o fundo ({_placar['min']:.2f} → {saldo:.2f}). "
+            + (f"Faltam {faltam:.2f} para voltar a {SALDO_INICIAL_REF:.0f}." if faltam > 0
+               else f"🏆 Acima da banca inicial de {SALDO_INICIAL_REF:.0f}!")
+        )
+
+
+def _linha_placar(saldo):
+    if saldo is None:
+        return ""
+    fundo = _placar["min"] if _placar["min"] is not None else saldo
+    faltam = SALDO_INICIAL_REF - saldo
+    return (f"\n🏁 Placar: banca {saldo:.2f} | referência {SALDO_INICIAL_REF:.0f} | "
+            + (f"faltam {faltam:.2f} para voltar" if faltam > 0 else f"{-faltam:.2f} acima da referência")
+            + f" | fundo da sessão {fundo:.2f} ({saldo - fundo:+.2f})")
+
+
 def _linha_lote():
     d = _lote_carregar()
     return (f"\n🎯 Lote atual: {d['lucro_liquido_lote_atual']:+.2f} / {META_LOTE_USDT:.2f} USDT líquidos "
@@ -3175,10 +3725,15 @@ def _linha_lote():
 
 # ================= TEXTO LIMPO DE APRENDIZADO (SEM CORTAR FRASES) =================
 def _recortar_em_frases(texto, limite=300):
-    """Resume em frases COMPLETAS (nunca corta no meio): remove markdown, 'persona' e títulos em caixa alta."""
+    """Resume em frases COMPLETAS e úteis (nunca corta no meio): tira markdown, títulos, numeração, 'persona',
+    frases de enrolação ('guia', 'siga este...') e frases-título com vários ':'. Sem frase boa devolve ''."""
     t = re.sub(r"-{2,}|={2,}", " ", str(texto or ""))
     t = re.sub(r"\s+", " ", re.sub(r"[#*`>_]+", " ", t)).strip()
-    t = re.sub(r"\s+\d+\.?$", "", t).strip()  # numeração solta no fim ("... 1.")
+    t = re.sub(r"\s+\d+\.?$", "", t).strip()                                   # numeração solta no fim
+    t = re.sub(r"^(?:[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,}[\s,/()\-–]*)+:\s*", "", t)              # título em caixa alta: "GUIA X:"
+    t = re.sub(r"(?:\b[A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-ZÁÉÍÓÚÂÊÔÃÕÇ\-]*\b[\s,:/()\-–]*){3,}", " ", t)  # trecho de título em CAIXA ALTA
+    t = re.sub(r"\b\d+\.\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])", "", t)                        # "1. Título"
+    t = re.sub(r"\b(vs|ex|etc|aprox|obs|máx|mín|ref|fig|cap)\.", lambda m: m.group(1) + "\x00", t, flags=re.I)
     if not t:
         return ""
     frases = [f for f in re.split(r"(?<=[.!?])\s+", t) if f]
@@ -3186,14 +3741,24 @@ def _recortar_em_frases(texto, limite=300):
     def _lixo(fr):
         letras = [c for c in fr if c.isalpha()]
         caixa_alta = len(letras) > 12 and sum(c.isupper() for c in letras) / len(letras) > 0.6
-        return caixa_alta or bool(re.match(r"^(eu sou|ou[cç]a|aqui est[aá]|zeus[,:]?\s)", fr.strip(), re.I))
+        enrolacao = re.search(r"\b(guia|siga este|aqui est[aá]|a seguir|neste guia|ou[cç]a)\b|^eu sou", fr, re.I)
+        return bool(caixa_alta or enrolacao or fr.count(":") >= 2)
 
-    limpas = [f for f in frases if not _lixo(f)] or frases
-    if len(limpas) == 1 and len(limpas[0]) <= limite:  # nota curta e completa (mesmo sem ponto final)
-        return limpas[0].rstrip()
+    def _sem_rotulo(fr):  # "Alavancagem Segura e Margem: Texto..." -> "Texto..."
+        m = re.match(r"^([^.:]{3,80}):\s+(?=\S)", fr)
+        if m:
+            palavras = [w for w in m.group(1).split() if len(w) > 3]
+            if palavras and sum(w[0].isupper() for w in palavras) / len(palavras) >= 0.6:
+                return fr[m.end():]
+        return fr
+
+    boas = [_sem_rotulo(f) for f in frases if not _lixo(f)]
+    boas = [f for f in boas if f]
+    if len(frases) == 1 and len(boas) == 1 and len(boas[0]) <= limite:  # nota curta e completa
+        return boas[0].replace("\x00", ".").rstrip()
     saida = ""
-    for fr in limpas:
-        if fr[-1] not in ".!?":  # última frase incompleta (texto truncado): descarta
+    for fr in boas:
+        if fr[-1] not in ".!?":  # inclui abreviação no fim ("vs.") ou texto truncado: descarta
             break
         cand = (saida + " " + fr).strip()
         if len(cand) > limite and saida:
@@ -3201,7 +3766,7 @@ def _recortar_em_frases(texto, limite=300):
         saida = cand
         if len(saida) >= limite:
             break
-    return saida or limpas[0][:limite].rsplit(" ", 1)[0]
+    return saida.replace("\x00", ".")
 
 
 def _resumo_aprendizado_limpo(max_estudos=3, max_licoes=3):
@@ -3277,16 +3842,413 @@ def rotina_meta_lote():
             log(f"[Lote] Erro: {e}")
 
 
+# ================= APRENDIZADO QUE VIRA REGRA: SOMBRA -> ATIVA -> REVALIDAÇÃO =================
+# O que o robô aprende deixa de ser texto: o histórico de trades gera regras medidas ("este par+lado perde", "esta faixa
+# de horário/volume/ATR perde"). Toda regra nova nasce EM SOMBRA (não bloqueia, só observa os trades que ela pegaria).
+# Se a sombra confirma que continuam perdendo, a regra vira ATIVA e passa a barrar a entrada. Regra ativa expira em
+# REGRA_VALIDADE_DIAS e volta para a sombra: o mercado muda e nenhuma conclusão vale para sempre.
+_lock_regras = threading.RLock()
+_regras_cache = None
+
+
+def _regras_carregar():
+    global _regras_cache
+    with _lock_regras:
+        if _regras_cache is None:
+            d = None
+            try:
+                with open(REGRAS_ARQUIVO, encoding="utf-8") as f:
+                    d = json.load(f)
+            except Exception:
+                d = None
+            if d is None:
+                d = _seguro(b2_baixar, "memoria/regras_aprendidas.json")
+            _regras_cache = d if isinstance(d, dict) and isinstance(d.get("regras"), dict) else {"regras": {}}
+        return _regras_cache
+
+
+def _regras_salvar():
+    try:
+        with _lock_regras:
+            d = _regras_carregar()
+            tmp = REGRAS_ARQUIVO + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, REGRAS_ARQUIVO)
+        _seguro(b2_salvar, "memoria/regras_aprendidas.json", d)
+    except Exception as e:
+        log(f"[Regras] Arquivo não gravado: {e}")
+
+
+def _condicoes(simbolo, lado, score, vol, atr, rsi, hora):
+    """Condições (simples e combinadas) de um trade ou candidato: [(id, {dimensão: valor})]. Mesmo vocabulário no
+    histórico e na entrada, então a regra aprendida de um é aplicada no outro."""
+    L = "LONG" if lado in ("BUY", "LONG") else "SHORT"
+    f = {"par": str(simbolo), "lado": L}
+    try:
+        if score is not None:
+            f["score"] = f"score {abs(int(score))}"
+        if vol is not None:
+            v = float(vol)
+            f["volume"] = "volume <1.2" if v < 1.2 else ("volume 1.2-1.8" if v < 1.8 else "volume >=1.8")
+        if atr is not None:
+            a = float(atr)
+            f["atr"] = "ATR <0.25%" if a < 0.25 else ("ATR 0.25-0.5%" if a < 0.5 else "ATR >=0.5%")
+        if rsi is not None:
+            r = float(rsi) if L == "LONG" else 100.0 - float(rsi)  # espelhado para SHORT
+            f["rsi"] = "RSI frio <55" if r < 55 else ("RSI médio 55-65" if r < 65 else "RSI quente >=65")
+        if hora is not None:
+            h0 = int(hora) // 6 * 6
+            f["hora"] = f"UTC {h0:02d}-{h0 + 6:02d}h"
+    except (TypeError, ValueError):
+        pass
+    out = [(f"{d}={v}", {d: v}) for d, v in f.items()]
+    for a, b in (("par", "lado"), ("lado", "hora"), ("par", "hora"), ("score", "lado"), ("volume", "lado"),
+                 ("atr", "lado"), ("rsi", "lado")):
+        if a in f and b in f:
+            out.append((f"{a}={f[a]} & {b}={f[b]}", {a: f[a], b: f[b]}))
+    return out
+
+
+def _desc_regra(dims):
+    return " + ".join(str(v) for v in dims.values())
+
+
+def _regras_descobrir(regras):
+    """Procura no histórico as condições que perdem de verdade: amostra mínima, média negativa, poucos acertos e
+    sinal estatístico (média / erro-padrão). Devolve só as piores, para a sombra não encher de regras."""
+    h = _hist_carregar()
+    if len(h) < REGRA_MIN_N:
+        return []
+    grupos = {}
+    for t in h:
+        for rid, dims in _condicoes(t.get("simbolo"), t.get("lado"), t.get("score"), t.get("vol_ratio"),
+                                    t.get("atr"), t.get("rsi"), t.get("hora")):
+            grupos.setdefault(rid, {"dims": dims, "liq": []})["liq"].append(_liq(t))
+    achados = []
+    for rid, g in grupos.items():
+        xs = g["liq"]
+        n = len(xs)
+        if n < REGRA_MIN_N:
+            continue
+        media = sum(xs) / n
+        wr = sum(1 for x in xs if x > 0) / n
+        var = sum((x - media) ** 2 for x in xs) / max(1, n - 1)
+        t_stat = media / (math.sqrt(var / n)) if var > 0 else (-9.0 if media < 0 else 9.0)
+        if media <= REGRA_MEDIA_MAX and wr <= REGRA_WINRATE_MAX and t_stat <= REGRA_T_MAX and sum(xs) <= -3.0:
+            achados.append((t_stat, rid, g["dims"], n, media, wr, sum(xs)))
+    achados.sort(key=lambda x: x[0])
+    return achados[:3]
+
+
+def _regras_atualizar(trade=None):
+    """Roda a cada trade fechado (e no início): registra o resultado da sombra, promove/descarta/revalida regras e
+    descobre novas. Cada mudança vai para o Telegram."""
+    eventos = []
+    agora = time.time()
+    with _lock_regras:
+        regras = _regras_carregar()["regras"]
+        if trade:
+            for rid in trade.get("regras_sombra") or []:
+                r = regras.get(rid)
+                if r and r.get("estado") == "sombra":
+                    r["sombra_n"] = int(r.get("sombra_n", 0)) + 1
+                    r["sombra_soma"] = float(r.get("sombra_soma", 0.0)) + _liq(trade)
+        for r in list(regras.values()):
+            if r["estado"] == "sombra" and r.get("sombra_n", 0) >= REGRA_SOMBRA_N:
+                m = r["sombra_soma"] / r["sombra_n"]
+                if m <= -0.10:
+                    r.update(estado="ativa", ativada_ts=agora, valida_ate=agora + REGRA_VALIDADE_DIAS * 86400, bloqueios=0)
+                    eventos.append(f"✅ Regra ATIVADA: {r['desc']}. Em sombra, {r['sombra_n']} trades dessa condição somaram "
+                                   f"{r['sombra_soma']:+.2f} USDT ({m:+.2f} por trade). Passa a barrar a entrada.")
+                elif m >= 0.10 or r["sombra_n"] >= 2 * REGRA_SOMBRA_N:
+                    r.update(estado="descartada", descartada_ts=agora)
+                    eventos.append(f"🗑️ Regra DESCARTADA: {r['desc']}. Em sombra os trades dessa condição não confirmaram a perda "
+                                   f"({r['sombra_soma']:+.2f} USDT em {r['sombra_n']}).")
+            elif r["estado"] == "ativa" and agora > float(r.get("valida_ate") or 0):
+                r.update(estado="sombra", sombra_n=0, sombra_soma=0.0, revalidacoes=int(r.get("revalidacoes", 0)) + 1)
+                eventos.append(f"🔁 Regra em REVALIDAÇÃO: {r['desc']} (venceu {REGRA_VALIDADE_DIAS} dias; volta para a sombra "
+                               f"e só barra de novo se continuar perdendo).")
+        vivas = [r for r in regras.values() if r["estado"] in ("sombra", "ativa")]
+        for t_stat, rid, dims, n, media, wr, soma in _regras_descobrir(regras):
+            if len(vivas) >= REGRA_MAX_VIVAS:
+                break
+            ex = regras.get(rid)
+            if ex and (ex["estado"] in ("sombra", "ativa") or agora - float(ex.get("descartada_ts") or 0) < 7 * 86400):
+                continue
+            if any((r["estado"] in ("sombra", "ativa")
+                    or (r["estado"] == "descartada" and agora - float(r.get("descartada_ts") or 0) < 7 * 86400))
+                   and set(r["dims"].items()) <= set(dims.items()) for r in regras.values()):
+                continue  # uma regra mais simples já cobre esta (ou já foi testada e descartada há pouco)
+            regras[rid] = {"id": rid, "dims": dims, "desc": _desc_regra(dims), "estado": "sombra", "criada_ts": agora,
+                           "n_base": n, "media_base": round(media, 4), "wr_base": round(wr, 3), "soma_base": round(soma, 3),
+                           "t_stat": round(t_stat, 2), "sombra_n": 0, "sombra_soma": 0.0, "bloqueios": 0}
+            vivas.append(regras[rid])
+            eventos.append(f"🧪 Nova regra EM SOMBRA: {regras[rid]['desc']}. No histórico: {n} trades, média {media:+.2f} USDT, "
+                           f"acerto {wr * 100:.0f}%. Ainda não barra nada; confirmo em {REGRA_SOMBRA_N} trades reais.")
+        for rid in [k for k, r in regras.items() if r["estado"] == "descartada" and agora - float(r.get("descartada_ts") or 0) > 14 * 86400]:
+            del regras[rid]
+    if eventos or trade:
+        _regras_salvar()
+    for ev in eventos:
+        enviar_telegram("🧠 Aprendizado: " + ev)
+
+
+def _regras_casam_sombra(sinal, simbolo, lado):
+    """Ids das regras EM SOMBRA que este candidato casa (guardados na entrada e conferidos quando o trade fecha)."""
+    if not sinal:
+        return []
+    ids = {rid for rid, _ in _condicoes(simbolo, lado, sinal.get("score"), sinal.get("vol_ratio"), sinal.get("atr_pct"),
+                                        sinal.get("rsi"), time.gmtime().tm_hour)}
+    with _lock_regras:
+        return [rid for rid, r in _regras_carregar()["regras"].items() if r["estado"] == "sombra" and rid in ids]
+
+
+def _regras_bloqueia(sinal, simbolo=None, lado=None):
+    """Regra ATIVA que casa com o candidato barra a entrada, com o motivo medido."""
+    if not sinal:
+        return None
+    ids = {rid for rid, _ in _condicoes(simbolo, lado, sinal.get("score"), sinal.get("vol_ratio"), sinal.get("atr_pct"),
+                                        sinal.get("rsi"), time.gmtime().tm_hour)}
+    with _lock_regras:
+        for rid, r in _regras_carregar()["regras"].items():
+            if r["estado"] == "ativa" and rid in ids:
+                r["bloqueios"] = int(r.get("bloqueios", 0)) + 1
+                return (f"Regra aprendida: {r['desc']} perdeu {r['soma_base']:+.2f} USDT em {r['n_base']} trades "
+                        f"(acerto {float(r['wr_base']) * 100:.0f}%) e a sombra confirmou ({r['sombra_soma']:+.2f} em {r['sombra_n']}).")
+    return None
+
+
+def _llm_veto_vale():
+    """(vale, taxa_de_acerto, n). Se a auditoria dos vetos do LLM mostra que ele erra mais do que acerta, o veto dele
+    deixa de barrar a entrada (continua sendo registrado e auditado) até voltar a acertar."""
+    vs = [v for v in _vetos_carregar() if v.get("status") == "avaliado"][-40:]
+    if len(vs) < LLM_VETO_AUDIT_MIN_N:
+        return True, None, len(vs)
+    taxa = sum(1 for v in vs if v.get("acertou")) / len(vs)
+    return taxa >= LLM_VETO_ACERTO_MIN, taxa, len(vs)
+
+
+def _linha_aprendizado():
+    with _lock_regras:
+        regras = list(_regras_carregar()["regras"].values())
+    ativas = [r for r in regras if r["estado"] == "ativa"]
+    sombra = [r for r in regras if r["estado"] == "sombra"]
+    desc = [r for r in regras if r["estado"] == "descartada"]
+    linha = (f"\n🧠 Aprendizado aplicado: {len(ativas)} regras ATIVAS (barram entrada) | {len(sombra)} em sombra (testando) | "
+             f"{len(desc)} descartadas | bloqueios por regra: {sum(int(r.get('bloqueios', 0)) for r in ativas)}")
+    for r in ativas[:3]:
+        linha += f"\n   • ATIVA: {r['desc']} ({r['soma_base']:+.2f} USDT em {r['n_base']} trades)"
+    for r in sombra[:2]:
+        linha += f"\n   • sombra: {r['desc']} (confirmou {r.get('sombra_n', 0)}/{REGRA_SOMBRA_N})"
+    vale, taxa, n = _llm_veto_vale()
+    if taxa is None:
+        linha += f"\n🤖 Vetos do LLM: {n}/{LLM_VETO_AUDIT_MIN_N} avaliados (ainda medindo; valem normalmente)."
+    else:
+        linha += (f"\n🤖 Vetos do LLM: acertaram {taxa * 100:.0f}% de {n} -> "
+                  + ("valendo." if vale else "IGNORADOS (erram mais do que acertam); o sinal local decide."))
+    desl = [(_liq(t) - float(t["piso"])) for t in _hist_carregar()[-40:]
+            if t.get("piso") is not None and str(t.get("motivo_saida") or "").startswith(("BREAKEVEN_STOP", "STEP_TRAILING_TP", "STOP_LOSS"))]
+    if desl:
+        linha += f"\n🎚️ Deslize médio das saídas de proteção: {sum(desl) / len(desl):+.2f} USDT em {len(desl)} trades (negativo = fechou pior que o piso)."
+    return linha
+
+
+def _texto_regras():
+    with _lock_regras:
+        regras = sorted(_regras_carregar()["regras"].values(), key=lambda r: {"ativa": 0, "sombra": 1, "descartada": 2}[r["estado"]])
+    if not regras:
+        return "🧠 Ainda não há regras aprendidas (preciso de pelo menos " + str(REGRA_MIN_N) + " trades fechados por condição)."
+    linhas = ["🧠 Regras aprendidas:"]
+    for r in regras:
+        base = f"{r['desc']} | histórico {r['soma_base']:+.2f} USDT em {r['n_base']} trades (acerto {float(r['wr_base']) * 100:.0f}%)"
+        if r["estado"] == "ativa":
+            vence = max(0, int((float(r.get("valida_ate") or 0) - time.time()) / 86400))
+            linhas.append(f"✅ ATIVA ({int(r.get('bloqueios', 0))} bloqueios, revalida em {vence}d): {base}")
+        elif r["estado"] == "sombra":
+            linhas.append(f"🧪 sombra {r.get('sombra_n', 0)}/{REGRA_SOMBRA_N} ({float(r.get('sombra_soma', 0)):+.2f} USDT): {base}")
+        else:
+            linhas.append(f"🗑️ descartada: {base}")
+    return "\n".join(linhas)[:3800]
+
+
+def _texto_vetos():
+    vs = [v for v in _vetos_carregar() if v.get("status") == "avaliado"]
+    pend = sum(1 for v in _vetos_carregar() if v.get("status") == "pendente")
+    vale, taxa, n = _llm_veto_vale()
+    if not vs:
+        return f"🤖 Ainda sem vetos avaliados ({pend} aguardando {VETO_AUDIT_MIN} min para conferência)."
+    ac = sum(1 for v in vs if v.get("acertou"))
+    return (f"🤖 Vetos do LLM: {len(vs)} avaliados, {ac} certos ({ac * 100 // len(vs)}%), {pend} pendentes.\n"
+            f"Hoje o veto dele está {'valendo' if vale else 'IGNORADO (erra mais do que acerta)'}"
+            f"{'' if taxa is None else f' (acerto nos últimos {n}: {taxa * 100:.0f}%)'}.")
+
+
+# ================= RELATÓRIO POR TRADE, AUDITORIA DOS VETOS DO LLM E LOTE NOVO =================
+_lock_vetos = threading.RLock()
+_vetos_cache = None
+
+
+def _vetos_carregar():
+    global _vetos_cache
+    with _lock_vetos:
+        if _vetos_cache is None:
+            try:
+                with open(VETOS_ARQUIVO, encoding="utf-8") as f:
+                    d = json.load(f)
+                _vetos_cache = d if isinstance(d, list) else []
+            except Exception:
+                _vetos_cache = []
+        return _vetos_cache
+
+
+def _vetos_salvar():
+    try:
+        tmp = VETOS_ARQUIVO + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_vetos_carregar(), f, ensure_ascii=False)
+        os.replace(tmp, VETOS_ARQUIVO)
+    except Exception as e:
+        log(f"[Vetos] Arquivo não gravado: {e}")
+
+
+def _veto_registrar(simbolo, lado, preco, motivo, sinal):
+    """Guarda cada veto do LLM com o preço da hora; depois o preço decide se o veto acertou."""
+    with _lock_vetos:
+        v = _vetos_carregar()
+        v.append({"id": f"{simbolo}-{int(time.time() * 1000)}", "ts": time.time(), "simbolo": simbolo,
+                  "lado": "LONG" if lado in ("BUY", "LONG") else "SHORT", "preco": float(preco or 0.0),
+                  "motivo": str(motivo)[:160], "score": (sinal or {}).get("score"), "status": "pendente"})
+        del v[:-300]
+    _vetos_salvar()
+
+
+def _vetos_avaliar():
+    """Depois de VETO_AUDIT_MIN minutos confere o que o preço fez: se o movimento a favor do lado vetado não pagaria
+    o custo de ida e volta, o veto acertou. A cada VETO_RESUMO_A_CADA vetos avaliados manda o resumo no Telegram."""
+    agora = time.time()
+    with _lock_vetos:
+        lista = _vetos_carregar()
+        pend = [v for v in lista if v.get("status") == "pendente" and agora - float(v.get("ts") or 0) >= VETO_AUDIT_MIN * 60]
+    mudou = False
+    for v in pend[:5]:
+        p = _preco_atual(v["simbolo"])
+        if p <= 0 or not v.get("preco"):
+            continue
+        mov = (p / v["preco"] - 1.0) * 100.0 * (1 if v["lado"] == "LONG" else -1)
+        custo = _custo_total_taxas_pct()
+        with _lock_vetos:
+            v.update({"status": "avaliado", "mov_pct": round(mov, 3), "custo_pct": round(custo, 3),
+                      "acertou": mov < custo, "ts_aval": agora})
+        mudou = True
+    if not mudou:
+        return
+    _vetos_salvar()
+    with _lock_vetos:
+        novos = [v for v in lista if v.get("status") == "avaliado" and not v.get("resumido")]
+        if len(novos) < VETO_RESUMO_A_CADA:
+            return
+        ac = sum(1 for v in novos if v.get("acertou"))
+        er = len(novos) - ac
+        mov_med = sum(float(v.get("mov_pct") or 0) for v in novos) / len(novos)
+        for v in novos:
+            v["resumido"] = True
+    _vetos_salvar()
+    taxa = ac * 100 // len(novos)
+    parecer = ("O LLM está ajudando: os vetos evitaram entradas que não pagariam a taxa." if taxa >= 60 else
+               "O LLM está atrapalhando: boa parte do que ele vetou teria pago a taxa." if taxa < 40 else
+               "O veto do LLM está neutro (acerta perto de metade).")
+    enviar_telegram(
+        f"🧪 Auditoria dos vetos do LLM (últimos {len(novos)}, avaliados {VETO_AUDIT_MIN} min depois)\n"
+        f"✅ Veto certo (movimento não pagaria o custo): {ac} ({taxa}%)\n"
+        f"❌ Veto errado (teria pago o custo): {er}\n"
+        f"📐 Movimento médio a favor do lado vetado: {mov_med:+.2f}%\n{parecer}"
+    )
+
+
+def _relatar_trade_telegram(trade):
+    """Um mini relatório por trade fechado: sinal, entrada, pico, saída e resultado líquido."""
+    if not RELATAR_TRADE_TELEGRAM:
+        return
+    liq = float(trade.get("liquido") or 0.0)
+    comp = trade.get("comp") or {}
+    comp_txt = " | ".join(f"{nome} {comp[k]:+d}" for k, nome in _NOMES_COMPONENTES if k in comp)
+    ent_ts, sai_ts = trade.get("entrada_ts"), trade.get("saida_ts")
+    try:
+        dur = f"{(float(sai_ts) - float(ent_ts)) / 60.0:.0f} min"
+    except (TypeError, ValueError):
+        dur = "n/d"
+    h = _hist_carregar()
+    ult10 = h[-10:]
+    soma10 = sum(_liq(t) for t in ult10)
+    lote = _lote_carregar()
+    def _f(x, nd=2):
+        return f"{float(x):.{nd}f}" if x is not None else "n/d"
+    pico = trade.get("pico_pnl")
+    msg = (
+        f"{'✅' if liq > 0 else '❌'} TRADE FECHADO #{len(h)}: {trade.get('simbolo')} {trade.get('lado')}\n"
+        f"📊 Sinal: score {trade.get('score') if trade.get('score') is not None else 'n/d'}"
+        f"{' [' + comp_txt + ']' if comp_txt else ''} | volume x{_f(trade.get('vol_ratio'))} | ATR {_f(trade.get('atr'), 3)}% "
+        f"| RSI {_f(trade.get('rsi'), 1)} | {trade.get('hora') if trade.get('hora') is not None else 'n/d'}h UTC\n"
+        f"💡 Entrada: {str(trade.get('motivo_entrada') or 'n/d')[:150]}\n"
+        f"📈 {_f(trade.get('entrada_preco'), 4)} -> {_f(trade.get('saida_preco'), 4)} | duração {dur} | "
+        f"pico de lucro {('+' + _f(pico)) if pico is not None else 'n/d'} USDT\n"
+        f"🚪 Saída: {str(trade.get('motivo_saida'))[:140]}\n"
+        f"💵 Bruto {float(trade.get('pnl_bruto') or 0):+.2f} | taxas/funding {float(trade.get('taxas_funding') or 0):+.2f} "
+        f"| líquido {liq:+.2f} USDT\n"
+        f"🧮 Últimos {len(ult10)} trades: {soma10:+.2f} USDT | lote: {float(lote.get('lucro_liquido_lote_atual') or 0):+.2f} "
+        f"/ {META_LOTE_USDT:.0f} USDT"
+    )
+    if trade.get("piso") is not None:
+        msg += f"\n🎚️ Piso no fechamento {float(trade['piso']):+.2f} | deslize {liq - float(trade['piso']):+.2f} USDT"
+    if trade.get("regras_sombra"):
+        msg += "\n🧪 Regras em teste que este trade casou: " + ", ".join(trade["regras_sombra"])[:160]
+    enviar_telegram(msg)
+
+
+def _lote_reset_baseline():
+    """Uma única vez: arquiva o lote antigo e começa a contar do zero com esta versão."""
+    est = carregar_estado()
+    if est.get("lote_baseline_v3"):
+        return
+    d = _lote_carregar()
+    if d.get("trades"):
+        numero = int(d.get("lote_numero", 1))
+        total = round(sum(float(t.get("liquido", 0) or 0) for t in d["trades"]), 6)
+        try:
+            try:
+                with open(LOTE_HISTORICO_ARQUIVO, encoding="utf-8") as f:
+                    hist = json.load(f)
+            except Exception:
+                hist = []
+            hist.append({"lote_numero": numero, "total_liquido": total, "tipo": "reset_nova_versao",
+                         "arquivado_em": int(time.time()), "trades": d["trades"]})
+            with open(LOTE_HISTORICO_ARQUIVO, "w", encoding="utf-8") as f:
+                json.dump(hist, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            log(f"[Lote] Aviso: histórico não gravado: {e}")
+        _lote_salvar(_lote_padrao(numero + 1))
+        enviar_telegram(f"🔄 Lote #{numero} arquivado ({total:+.2f} USDT, {len(d['trades'])} trades) para recomeçar do zero "
+                        f"com esta versão. O lote #{numero + 1} começa agora; o placar da banca segue mostrando a diferença real.")
+    salvar_estado(lote_baseline_v3=True)
+
+
 def rotina_trade():
     """Loop em duas velocidades (até MAX_OPEN_POSITIONS posições simultâneas, em pares diferentes):
     - Vigília rápida (posições abertas): a cada INTERVALO_VIGILIA_SEG (3s), só API leve, sem LLM.
     - Varredura contínua (enquanto houver vaga): a cada INTERVALO_VARREDURA_SEG (20s), compara os pares livres e entra no melhor.
     Após lucro volta direto à varredura; após STOP_LOSS há cooldown de 60s (em _bloqueio_entrada)."""
-    global _ciclos_trade_rodados
+    global _ciclos_trade_rodados, _ultima_entrada_ts, _ultimo_alerta_ocioso
+    _seguro(_lote_reset_baseline)  # lote novo (uma vez): conta só os trades desta versão
+    _seguro(_regras_atualizar)     # descobre regras (em sombra) a partir do histórico que já existe
     abertos_prev = set()
     ultimo_persist = 0.0
     ultimo_scan = 0.0
+    erros_seguidos, houve_erro, ultimo_alerta_erro = 0, False, 0.0
     while True:
+        if not houve_erro:
+            erros_seguidos = 0
+        houve_erro = False
         espera = INTERVALO_VARREDURA_SEG
         try:
             if not (BINANCE_KEY and BINANCE_SECRET):
@@ -3312,6 +4274,8 @@ def rotina_trade():
                 else:
                     restantes.add(pos["simbolo"])
             abertos_prev = restantes
+            if restantes:
+                _ultima_entrada_ts = time.time()  # com posição aberta não está ocioso
             if restantes and (len(restantes) >= MAX_OPEN_POSITIONS
                               or time.time() - ultimo_scan < INTERVALO_VARREDURA_SEG):
                 time.sleep(INTERVALO_VIGILIA_SEG)  # vagas cheias, ou ainda não é hora da próxima varredura (20s)
@@ -3322,6 +4286,7 @@ def rotina_trade():
             # ---------- MODO VARREDURA CONTÍNUA ----------
             _ciclos_trade_rodados += 1
             decisao = analisar_e_operar()
+            _seguro(_vetos_avaliar)  # confere se os vetos antigos do LLM acertaram
             if time.time() - ultimo_persist >= PERSISTIR_CONTADORES_SEG:
                 ultimo_persist = time.time()
                 try:
@@ -3330,6 +4295,15 @@ def rotina_trade():
                     log(f"[Trade] Falha ao persistir contadores: {e}")
 
             acao = decisao.get("acao", "WAIT")
+            if acao in ("BUY", "SELL"):
+                _ultima_entrada_ts = time.time()
+            elif (not restantes and time.time() - _ultima_entrada_ts >= IDLE_ALERTA_SEG
+                  and time.time() - _ultimo_alerta_ocioso >= IDLE_ALERTA_SEG):
+                _ultimo_alerta_ocioso = time.time()
+                enviar_telegram(
+                    f"⏸️ Zeus sem entradas há {int((time.time() - _ultima_entrada_ts) // 60)} min (nenhuma posição aberta).\n"
+                    f"🏆 Ranking: {_ultimo_ranking_txt}\n" + (_linha_bloqueios().strip() or "🚧 sem dados de bloqueio ainda")
+                )
             notificar = acao != "WAIT" or (_ciclos_trade_rodados % max(1, TG_WAIT_A_CADA) == 0)
             if notificar:
                 saldo = consultar_saldo()
@@ -3347,7 +4321,12 @@ def rotina_trade():
             if acao in ("BUY", "SELL") or restantes:
                 espera = INTERVALO_VIGILIA_SEG  # entrou / há posição aberta: continua na vigília rápida
         except Exception as e:
+            houve_erro = True
+            erros_seguidos += 1
             log(f"[Trade] Erro na rotina: {e}")
+            if erros_seguidos >= 3 and time.time() - ultimo_alerta_erro >= 600:
+                ultimo_alerta_erro = time.time()
+                enviar_telegram(f"⚠️ Zeus com erro repetido na rotina de trade ({erros_seguidos}x): {str(e)[:300]}")
         time.sleep(espera)
 
 
@@ -3420,6 +4399,10 @@ def tratar_update(att):
             resp = "Ainda não há arquivos em estudo_trade/ no B2. Aguarde o próximo ciclo de estudo."
     elif texto_lower in ("licoes", "lições", "licoes trade", "lições trade"):
         resp = "📒 Diário de trades:\n\n" + (resumo_licoes_para_prompt() or "Ainda sem trades fechados avaliados.")
+    elif texto_lower in ("regras", "aprendizado", "regras aprendidas"):
+        resp = _seguro(_texto_regras) or "Sem regras no momento."
+    elif texto_lower in ("vetos", "vetos llm", "auditoria llm"):
+        resp = _seguro(_texto_vetos) or "Sem vetos no momento."
     elif texto_lower == "pausar trade":
         _pausa_manual = True
         resp = "⏸️ Novas entradas pausadas. Posições abertas continuam sob stop/alvo. Envie 'retomar trade' para voltar."
@@ -3427,6 +4410,8 @@ def tratar_update(att):
         _pausa_manual = False
         salvar_estado(pausa_ate=0, perdas_seguidas=0)
         resp = "▶️ Entradas retomadas."
+    elif re.match(r"(?i)^(confirmar|cancelar)\s+\S+\s*$", texto_lower):
+        resp = _tg_agentes_confirmacao(texto, chat_id)
     else:
         resp = gerar_resposta(texto)
 
