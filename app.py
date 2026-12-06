@@ -3066,7 +3066,7 @@ sendMsg("streamlit:componentReady", {apiVersion: 1});
 sendMsg("streamlit:setFrameHeight", {height: 700});
 
 const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-let avatar = "sphere", SILENCE = 2, STT = "whisper", TTS = "edge", TTS_RATE = 1;
+let avatar = "zeus_face", SILENCE = 2, STT = "whisper", TTS = "edge", TTS_RATE = 1;
 let initialized = false, lastReplyId = 0, pendingEl = null, pendingUserEl = null;
 let state = "idle", pulse = 0;
 let speakUntil = 0, speakEndTimer = null;
@@ -3102,8 +3102,13 @@ function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 window.addEventListener("message", function (e) {
   if (!e.data || e.data.type !== "streamlit:render") return;
   const a = e.data.args || {};
-  if (a.avatar && a.avatar !== avatar) { avatar = a.avatar; applyAvatar(); }
-  else if (!initialized) { applyAvatar(); }
+  // O avatar sempre vem do Python (escolha do usuário na sidebar
+  // ou o rosto padrão). Aplica SEMPRE que vier, mesmo que seja
+  // igual ao atual: no primeiro render o avatar inicial era
+  // "sphere" e o applyAvatar() do ramo antigo não rodava quando
+  // a.avatar já era igual — era isso que deixava o robô na tela.
+  if (a.avatar) { avatar = a.avatar; applyAvatar(); }
+  else if (!initialized) { avatar = "zeus_face"; applyAvatar(); }
   SILENCE = a.silence_s || 2; STT = a.stt_engine || "whisper"; TTS = a.tts_engine || "edge"; TTS_RATE = a.tts_rate || 1;
   voiceSel.style.display = (TTS === "browser") ? "block" : "none";
   if (!initialized) {
@@ -4155,7 +4160,7 @@ if (HAS3) {
   zeusGroup.position.y = -0.4;
 }
 function applyAvatar() {
-  document.getElementById("title").textContent = TITLES[avatar] || TITLES.sphere;
+  document.getElementById("title").textContent = TITLES[avatar] || TITLES.zeus_face;
   var imgBox = document.getElementById("zeus-img-box");
   if (imgBox) imgBox.classList.toggle("on", avatar === "zeus_img");
   box.style.display = (avatar === "sphere" || avatar === "zeus" || avatar === "zeus_animado") ? "block" : "none";
@@ -4287,7 +4292,7 @@ function frame(now) {
     renderer.render(scene, camera);
   } else {
     drawBg(t, dt);
-    if (avatar === "eye") drawEye(t); else if (avatar === "zeus_face") drawZeusFace(t); else drawRobot(t);
+    if (avatar === "eye") drawEye(t); else if (avatar === "robot") drawRobot(t); else drawZeusFace(t); // fallback: rosto, nunca robô
   }
 }
 // ---- View zeus_img: animação leve (só CSS/JS, sem Three.js) ----
@@ -4348,10 +4353,9 @@ AVATAR_MAP = {
 }
 
 
-# Avatar FIXO do topo: Zeus Rosto Cyberpunk (fala). Sem botões nem
-# selectbox de troca — o Danilo pediu para tirar os controles de
-# avatar. Para trocar a view um dia, mude SÓ esta constante para
-# outra chave de AVATAR_MAP (ex.: "Zeus Animado (personagem 3D)").
+# Avatar PADRÃO do topo: Zeus Rosto Cyberpunk (fala). O usuário
+# pode trocar pelo selectbox / botõezinhos na sidebar
+# (session_state "avatar_sel"); sem escolha, cai neste padrão.
 ZEUS_AVATAR_FIXO = "Zeus Rosto Cyberpunk (fala)"
 
 
@@ -4410,8 +4414,22 @@ if "messages" not in st.session_state:
 with st.sidebar:
     st.header("⚙️ Configuração")
     theme_name = st.selectbox("🎨 Interface", list(THEMES.keys()), index=0, key="zeus_theme_selector_main")
-    # (Sem selectbox nem botõezinhos de avatar aqui: o avatar do topo
-    # é fixo — Zeus Rosto Cyberpunk (fala). Ver ZEUS_AVATAR_FIXO.)
+    avatar_type = st.selectbox("🤖 Avatar do Zeus", list(AVATAR_MAP.keys()), index=0, key="avatar_sel")
+    # Botõezinhos rápidos de troca de view, ao lado do seletor, no topo.
+    _views_rapidas = [
+        ("🗣️ Rosto", "Zeus Rosto Cyberpunk (fala)"),
+        ("⚡ Zeus Animado", "Zeus Animado (personagem 3D)"),
+        ("🖼️ Imagem", "Zeus Mitológico (imagem)"),
+        ("Esfera", "Esfera 3D (Cyberpunk)"),
+        ("Olho", "Olho Cibernético"),
+        ("Robô", "Robô Digital"),
+        ("⚡ Zeus 3D", "Zeus Mitológico 3D (com raios)"),
+    ]
+    _cols_view = st.columns(7)
+    for _i, (_rotulo_view, _nome_view) in enumerate(_views_rapidas):
+        if _cols_view[_i].button(_rotulo_view, key=f"view_rapida_{_i}", help=f"Trocar para {_nome_view}"):
+            st.session_state["avatar_sel"] = _nome_view
+            st.rerun()
     model_choice = st.selectbox("🧠 Modelo LLM", PROVIDERS, index=0, key="model_sel")
     st.subheader("🎙️ Voz")
     stt_label = st.selectbox("👂 Reconhecimento", ["Whisper (Groq) — melhor no celular", "Navegador — mais rápido, menos preciso"], key="stt_sel")
@@ -4491,7 +4509,12 @@ st.title("⚡ ZEUS // CYBER-CORE")
 # painel 3D estiver ativo (ligado pelo checkbox na sessão anterior),
 # o componente principal fica no modo esfera leve, mesmo que o
 # usuário tenha escolhido o Zeus 3D na sidebar.
-_avatar_principal = AVATAR_MAP[ZEUS_AVATAR_FIXO]
+# Avatar do topo: escolha do usuário na sidebar (session_state)
+# ou, sem escolha, o rosto padrão (ZEUS_AVATAR_FIXO).
+_nome_avatar_topo = st.session_state.get("avatar_sel", ZEUS_AVATAR_FIXO)
+if _nome_avatar_topo not in AVATAR_MAP:
+    _nome_avatar_topo = ZEUS_AVATAR_FIXO
+_avatar_principal = AVATAR_MAP[_nome_avatar_topo]
 if st.session_state.get("zf_painel_3d_ativo", False) and _avatar_principal == "zeus":
     _avatar_principal = "sphere"
     st.caption("Avatar 3D do painel ativo: o avatar principal ficou na esfera leve para não travar o app.")
@@ -5084,13 +5107,13 @@ def zf_render_painel():
             # sem preview de imagem e sem 3D — era isso que travava o
             # Streamlit (dois renderers ao mesmo tempo).
             st.session_state["zf_painel_3d_ativo"] = False
-            _nome_topo = ZEUS_AVATAR_FIXO
+            _nome_topo = st.session_state.get("avatar_sel", ZEUS_AVATAR_FIXO)
             st.markdown("**Avatar no topo:**")
             st.markdown(f"⚡ {_nome_topo}")
-            st.caption("Avatar fixo no topo: o rosto fala quando o Zeus responde.")
+            st.caption("Troque a view pelos botõezinhos ao lado do seletor de avatar, na sidebar.")
         with col_cfg:
             # (Sem preview de avatar no painel: o avatar fica só no topo.)
-            st.session_state.zeus_avatar_ativo = ZEUS_AVATAR_FIXO
+            st.session_state.zeus_avatar_ativo = st.session_state.get("avatar_sel", ZEUS_AVATAR_FIXO)
 
             fn_vozes = globals().get("listar_todas_vozes_edge") or globals().get("listar_vozes_edge")
             vozes_disp = fn_vozes() if fn_vozes else globals().get("FALLBACK_VOZES", {"Francisca (pt-BR)": "pt-BR-FranciscaNeural"})
