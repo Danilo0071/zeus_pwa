@@ -3006,7 +3006,7 @@ ZF_ZEUS_IMG_B64 = "/9j/4AAQSkZJRgABAQAASABIAAD/4QCMRXhpZgAATU0AKgAAAAgABQESAAMAA
 
 
 AVATAR_HTML = r"""
-<!-- ZEUS AVATAR v6 — rosto falante garantido + raios sempre visíveis (2026-12-06) -->
+<!-- ZEUS AVATAR v7 — remonta garantida (2026-12-06) -->
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
