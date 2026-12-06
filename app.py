@@ -3006,7 +3006,7 @@ ZF_ZEUS_IMG_B64 = "/9j/4AAQSkZJRgABAQAASABIAAD/4QCMRXhpZgAATU0AKgAAAAgABQESAAMAA
 
 
 AVATAR_HTML = r"""
-<!-- ZEUS AVATAR v7 — remonta garantida (2026-12-06) -->
+<!-- ZEUS AVATAR v8 — raios em zigue-zague bem visíveis (2026-12-06) -->
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -3625,9 +3625,15 @@ function drawRobot(t) {
 let zfcBolt = null, zfcBoltNext = 0;
 let zfcBolt2 = null, zfcBolt2Next = 600;
 function zfcNewBolt() {
+  // Zigue-zague FORTE e alternado: cada segmento salta para o lado
+  // oposto do anterior (3,6-7,8% da largura do canvas por salto), para o raio
+  // ser inconfundível. Antes o desvio era um passeio aleatório de
+  // só ~1-2% da largura por segmento e, no celular, o raio parecia
+  // uma linha vertical fina — era por isso que o Danilo não via
+  // raio nenhum, só "faixas de luz".
   const segs = [];
-  let x = 0;
-  for (let i = 0; i < 8; i++) { x += (Math.random() - 0.5) * 0.10; segs.push(x); }
+  let x = 0, dir = Math.random() < 0.5 ? 1 : -1;
+  for (let i = 0; i < 8; i++) { x += dir * (0.12 + Math.random() * 0.14); dir = -dir; segs.push(x); }
   // O raio CAI do topo: nasce em born e desce em ~0,8-1,2s; depois
   // some e renasce logo (next = fim + 300ms), para o raio estar
   // visível quase o tempo todo. Antes ele só voltava a cada 2-4s
@@ -3643,28 +3649,62 @@ function zfcDrawBolt(b, yTop, yBot, alpha) {
   const p = Math.min(1, age / b.dur); // 0 no topo -> 1 embaixo
   if (age > b.dur) alpha = alpha * (1 - (age - b.dur) / 150); // some rápido
   const endY = yTop + (yBot - yTop) * p;
-  ctx.save();
-  ctx.strokeStyle = "rgba(190,235,255," + alpha + ")";
-  ctx.lineWidth = 3;
-  glow("#aee6ff", 20);
-  ctx.beginPath();
-  ctx.moveTo(b.x * W, yTop);
+  // Pontos do zigue-zague (calculados uma vez, usados em todas as
+  // passadas). O desvio horizontal agora é 0.30 * W por unidade de
+  // "segs" (antes era 0.12 * W), e os "segs" alternam de lado a
+  // cada segmento — cada salto lateral é de 3,6-7,8% da largura do
+  // canvas, o raio fica bem quebrado, como relâmpago.
+  const pts = [[b.x * W, yTop]];
   let px = b.x * W, py = yTop;
   for (let i = 1; i <= 8; i++) {
-    const nx = b.x * W + b.segs[i - 1] * W * 0.12;
+    const nx = b.x * W + b.segs[i - 1] * W * 0.30;
     const ny = yTop + (yBot - yTop) * i / 8;
-    if (ny <= endY) { ctx.lineTo(nx, ny); px = nx; py = ny; }
+    if (ny <= endY) { pts.push([nx, ny]); px = nx; py = ny; }
     else {
       const f = (endY - py) / (ny - py || 1);
-      ctx.lineTo(px + (nx - px) * f, endY);
+      pts.push([px + (nx - px) * f, endY]);
       px = px + (nx - px) * f; py = endY;
       break;
     }
   }
+  ctx.save();
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  // Passada 1: halo grosso azul (brilho forte)
+  glow("#7fd4ff", 26);
+  ctx.strokeStyle = "rgba(110,190,255," + (alpha * 0.55) + ")";
+  ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
   ctx.stroke();
+  // Passada 2: corpo do raio, azul bem claro e grosso
+  ctx.strokeStyle = "rgba(200,238,255," + alpha + ")";
+  ctx.lineWidth = 4.5;
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke();
+  // Passada 3: núcleo branco bem fino no meio
+  ctx.strokeStyle = "rgba(255,255,255," + alpha + ")";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke();
+  // Ramo secundário: sai do meio do raio e desce na diagonal
+  if (pts.length > 4) {
+    const bx = pts[3][0], by = pts[3][1];
+    const bdir = b.segs[3] >= 0 ? 1 : -1;
+    const ex = bx + bdir * W * 0.10, ey = Math.min(by + (yBot - yTop) * 0.18, endY);
+    if (ey > by) {
+      ctx.strokeStyle = "rgba(190,230,255," + (alpha * 0.8) + ")";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(bx, by);
+      ctx.lineTo(bx + bdir * W * 0.05, by + (ey - by) * 0.5);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+    }
+  }
   // cabeça do raio: ponto brilhante na ponta que está caindo
   ctx.fillStyle = "rgba(255,255,255," + alpha + ")";
-  ctx.beginPath(); ctx.arc(px, py, 4 + 3 * alpha, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(px, py, 5 + 4 * alpha, 0, 7); ctx.fill();
   ctx.restore();
   noGlow();
 }
