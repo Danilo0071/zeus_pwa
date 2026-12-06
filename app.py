@@ -573,6 +573,156 @@ def _zf_auto_estudar(tema: str) -> str:
             f"Conhecimento: {consenso.get('conhecimento', '')}")
 
 
+# --- Linguagem natural (intencoes em pt-BR): import tolerante, igual aos
+# outros blocos. O modulo zeus_intencoes.py APENAS detecta a intencao e
+# extrai o argumento; ele nao executa nada. Se o import falhar, a flag
+# fica False e o chat segue exatamente como antes (so os comandos
+# "zeus ..." funcionam).
+try:
+    import sys as _sys_nl
+    _NL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _NL_DIR not in _sys_nl.path:
+        _sys_nl.path.insert(0, _NL_DIR)
+    from zeus_intencoes import detectar_intencao as _nl_detectar_intencao
+    ZEUS_INTENCOES_OK = True
+except Exception:
+    _nl_detectar_intencao = None
+    ZEUS_INTENCOES_OK = False
+
+
+def _zf_nl_ultima_resposta():
+    """Ultima resposta do assistente no historico (ou "" se nao houver)."""
+    try:
+        for _m in reversed(st.session_state.messages or []):
+            if _m.get("role") == "assistant" and (_m.get("content") or "").strip():
+                return _m["content"]
+    except Exception:
+        pass
+    return ""
+
+
+def _zf_nl_responder(prompt):
+    """Linguagem natural: detecta a intencao e roteia para os handlers
+    que JA EXISTEM (os mesmos dos comandos "zeus ...").
+
+    Devolve (resposta, last_info) ou (None, None) quando nao ha intencao
+    de acao clara -- nesse caso o wrapper segue para o fluxo normal.
+    Nunca levanta erro. Nunca edita nem commita nada: "evoluir" so
+    prepara a proposta (o commit exige CONFIRMAR no Telegram).
+    """
+    if not ZEUS_INTENCOES_OK or _nl_detectar_intencao is None:
+        return None, None
+    try:
+        _det = _nl_detectar_intencao(prompt)
+    except Exception:
+        return None, None
+    if not isinstance(_det, dict):
+        return None, None
+    _int = _det.get("intencao")
+    _arg = _det.get("argumento")
+    _cmd = _det.get("comando")
+
+    # -- Dark web: capacidade (pergunta, nao busca) --
+    if _int == "darkweb_capacidade":
+        return ("Sim, eu consigo buscar na dark web e abrir páginas .onion para trazer as informações. "
+                "É só pedir, por exemplo: “busca bitcoin na dark web” ou “abre http://exemplo.onion”. "
+                "Só não compro nada por lá — só trago o texto.", "🕸️ Dark web")
+
+    # -- Dark web: abrir --
+    if _int == "darkweb_abrir":
+        if not _arg:
+            return ("Para abrir uma página .onion, me diz o endereço — por exemplo: "
+                    "“abre http://exemplo.onion”.", "🕸️ Dark web")
+        return _zf_darkweb_abrir(_arg), "🕸️ Página .onion aberta"
+
+    # -- Dark web: buscar --
+    if _int == "darkweb_buscar":
+        if not _arg:
+            return ("O que você quer buscar na dark web? Me diz o termo que eu procuro pra você.",
+                    "🕸️ Dark web")
+        return _zf_darkweb_buscar(_arg), "🕸️ Busca na dark web"
+
+    # -- Aprender / guardar na memoria --
+    if _int == "aprender_memoria":
+        if not _cmd:
+            # Pergunta sobre a capacidade ("se eu pedir pra aprender..."):
+            # explica, nao executa.
+            return ("Sim, eu aprendo. É só dizer “aprende isso” ou “guarda isso na memória” "
+                    "que eu guardo o que a gente conversou na minha memória. "
+                    "Também posso estudar um tema pra você — é só dizer “estuda <tema>”.",
+                    "🧠 Aprendizado")
+        try:
+            _resp = _zf_memoria_aprender(st.session_state.session_id)
+        except Exception:
+            return None, None
+        if _resp.startswith("✅"):
+            return _resp, "🧠 Aprendizado por memória executado"
+        return _resp, "❌ Aprendizado por memória falhou"
+
+    # -- Estudar um tema (mesmo guarda do ramo exato: so com ZEUS_AUTO_OK) --
+    if _int == "estudar":
+        if not ZEUS_AUTO_OK:
+            return None, None
+        if not _arg:
+            return ("Sobre o que você quer que eu estude? Me diz o tema.",
+                    "🧠 Estudo")
+        return _zf_auto_estudar(_arg), "🧠 Ciclo de evolução executado"
+
+    # -- Evoluir / editar codigo: so prepara a proposta (CONFIRMAR no Telegram) --
+    if _int == "evoluir":
+        if not _cmd:
+            # Pergunta sobre a capacidade ("se eu pedir pra editar..."):
+            # explica, nao executa.
+            return ("Sim, eu consigo. É só me dizer o que mudar no código — por exemplo: "
+                    "“edita o código pra ficar mais rápido” — que eu preparo uma proposta "
+                    "e mando no seu Telegram pra você confirmar com CONFIRMAR. "
+                    "Eu nunca mudo o código direto sem a sua aprovação.",
+                    "🤖 Evolução")
+        if not ZEUS_AUTO_OK:
+            return None, None
+        if not _arg:
+            return ("O que você quer que eu mude no código? Me diz a mudança.",
+                    "🤖 Evolução")
+        return _zf_agentes_evoluir(_arg), "🤖 Proposta de evolução preparada"
+
+    # -- Propostas pendentes (mesmo guarda do ramo exato) --
+    if _int == "propostas":
+        if not ZEUS_AUTO_OK:
+            return None, None
+        return _zf_agentes_propostas(), "🤖 Propostas listadas"
+
+    # -- Resumo: texto colado apos o verbo, ou a ultima resposta --
+    if _int == "resumo":
+        _texto = None
+        try:
+            _m_txt = re.search(r"(?i)\bresum\w*\b[^:]{0,60}:\s*(.{40,})\s*$",
+                               (prompt or ""), re.DOTALL)
+            if _m_txt:
+                _texto = _m_txt.group(1).strip()
+        except Exception:
+            _texto = None
+        if not _texto:
+            _texto = _zf_nl_ultima_resposta()
+        if not _texto:
+            return ("Ainda não há uma resposta para resumir. Pergunte algo ao Zeus primeiro.",
+                    "📝 Resumo")
+        return _zf_acess_resumo(_texto), "📝 Resumo gerado"
+
+    # -- Versao simples: reescreve a ultima resposta --
+    if _int == "versao_simples":
+        _ultima = _zf_nl_ultima_resposta()
+        if not _ultima:
+            return ("Ainda não há uma resposta para simplificar. Pergunte algo ao Zeus primeiro.",
+                    "📝 Versão simples")
+        return _zf_acess_simples(_ultima), "📝 Versão simples gerada"
+
+    # -- Ajuda --
+    if _int == "ajuda":
+        return _zf_acess_ajuda(), "📝 Ajuda mostrada"
+
+    return None, None
+
+
 # CONFIGURAÇÃO DA PÁGINA
 # ============================================================
 st.set_page_config(
@@ -4843,6 +4993,21 @@ def processar_prompt(prompt):
         else:
             st.session_state.last_info = "❌ Rotina de aprendizado falhou"
         return resposta
+
+    # --- Linguagem natural: DEPOIS de todos os ramos exatos, ANTES do
+    # interceptador autonomo e do fallback. So dispara com intencao
+    # explicita; em duvida, _zf_nl_responder devolve (None, None) e o
+    # fluxo segue normal. NAO MOVER para depois da chamada do chat.
+    _nl_resposta, _nl_info = _zf_nl_responder(prompt)
+    if _nl_resposta is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": _nl_resposta})
+        add_message(sid, "assistant", _nl_resposta)
+        st.session_state.last_info = _nl_info
+        return _nl_resposta
+
     # O interceptador autonomo e definido mais abaixo no arquivo
     # (usa funcoes definidas depois do trecho do chat). Quando o
     # chat chama este wrapper, ele ainda nao existe -- resolve por
