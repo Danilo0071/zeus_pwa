@@ -3006,6 +3006,7 @@ ZF_ZEUS_IMG_B64 = "/9j/4AAQSkZJRgABAQAASABIAAD/4QCMRXhpZgAATU0AKgAAAAgABQESAAMAA
 
 
 AVATAR_HTML = r"""
+<!-- ZEUS AVATAR v6 — rosto falante garantido + raios sempre visíveis (2026-12-06) -->
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -3107,7 +3108,7 @@ window.addEventListener("message", function (e) {
   // igual ao atual: no primeiro render o avatar inicial era
   // "sphere" e o applyAvatar() do ramo antigo não rodava quando
   // a.avatar já era igual — era isso que deixava o robô na tela.
-  if (a.avatar) { avatar = a.avatar; applyAvatar(); }
+  if (a.avatar) { avatar = a.avatar; applyAvatar(); try { onResize(); __zeusLastRender = 0; } catch (e) {} }
   else if (!initialized) { avatar = "zeus_face"; applyAvatar(); }
   SILENCE = a.silence_s || 2; STT = a.stt_engine || "whisper"; TTS = a.tts_engine || "edge"; TTS_RATE = a.tts_rate || 1;
   voiceSel.style.display = (TTS === "browser") ? "block" : "none";
@@ -3622,14 +3623,18 @@ function drawRobot(t) {
 // parado = fechada, leve sorriso. A mandíbula e a barba de baixo
 // descem junto com a boca (jawDrop).
 let zfcBolt = null, zfcBoltNext = 0;
-let zfcBolt2 = null, zfcBolt2Next = 3000;
+let zfcBolt2 = null, zfcBolt2Next = 600;
 function zfcNewBolt() {
   const segs = [];
   let x = 0;
   for (let i = 0; i < 8; i++) { x += (Math.random() - 0.5) * 0.10; segs.push(x); }
-  // O raio CAI do topo: nasce em born e desce em ~0,5-0,75s; depois
-  // some e só volta a cada 2-4s (next). Antes ele só piscava parado.
-  return { x: 0.12 + Math.random() * 0.76, segs: segs, born: performance.now(), dur: 500 + Math.random() * 250, next: performance.now() + 2200 + Math.random() * 2400 };
+  // O raio CAI do topo: nasce em born e desce em ~0,8-1,2s; depois
+  // some e renasce logo (next = fim + 300ms), para o raio estar
+  // visível quase o tempo todo. Antes ele só voltava a cada 2-4s
+  // e ficava invisível ~2/3 do tempo — era por isso que o Danilo
+  // não via raio nenhum.
+  const _born = performance.now(), _dur = 800 + Math.random() * 400;
+  return { x: 0.12 + Math.random() * 0.76, segs: segs, born: _born, dur: _dur, next: _born + _dur + 300 };
 }
 function zfcDrawBolt(b, yTop, yBot, alpha) {
   if (!b) return;
@@ -3640,8 +3645,8 @@ function zfcDrawBolt(b, yTop, yBot, alpha) {
   const endY = yTop + (yBot - yTop) * p;
   ctx.save();
   ctx.strokeStyle = "rgba(190,235,255," + alpha + ")";
-  ctx.lineWidth = 2.5;
-  glow("#aee6ff", 16);
+  ctx.lineWidth = 3;
+  glow("#aee6ff", 20);
   ctx.beginPath();
   ctx.moveTo(b.x * W, yTop);
   let px = b.x * W, py = yTop;
@@ -3664,6 +3669,9 @@ function zfcDrawBolt(b, yTop, yBot, alpha) {
   noGlow();
 }
 function drawZeusFace(t) {
+  // Canvas ainda sem tamanho (troca de view antes do layout): tenta
+  // medir de novo e pula este frame, sem travar no frame anterior.
+  if (W < 10 || H < 10) { resize2d(); if (W < 10 || H < 10) return; }
   const cx = W / 2, U = Math.min(W, H), rad = Math.PI / 180;
   const FW = U * 0.46, FH = U * 0.58, cy = H * 0.42;
   const ac = accent(), hue = HUES[palIdx];
@@ -3681,11 +3689,13 @@ function drawZeusFace(t) {
     ctx.strokeStyle = "rgba(0,229,255,0.25)"; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.ellipse(nx, ny - U * 0.01, U * 0.16, U * 0.045, 0, Math.PI, Math.PI * 2); ctx.stroke();
   }
-  // --- Raios CAINDO do topo (descem em ~0,6s, regeneram a cada 2-4s) ---
+  // --- Raios CAINDO do topo (descem em ~1s, renascem logo: sempre visíveis) ---
+  // Dois raios com ciclos desencontrados: enquanto um termina, o
+  // outro já está caindo — sempre há raio visível no céu.
   if (!zfcBolt || now > zfcBolt.next) { zfcBolt = zfcNewBolt(); }
-  if (!zfcBolt2 || now > zfcBolt2.next) { zfcBolt2 = zfcNewBolt(); zfcBolt2.next = now + 3500 + Math.random() * 2500; }
-  if (zfcBolt) zfcDrawBolt(zfcBolt, -10, H * 0.55, (now % 120 < 60) ? 0.95 : 0.35);
-  if (zfcBolt2) zfcDrawBolt(zfcBolt2, -10, H * 0.45, 0.5);
+  if (!zfcBolt2 || now > zfcBolt2.next) { zfcBolt2 = zfcNewBolt(); }
+  if (zfcBolt) zfcDrawBolt(zfcBolt, -10, H * 0.55, 0.95);
+  if (zfcBolt2) zfcDrawBolt(zfcBolt2, -10, H * 0.45, 0.7);
   // --- Ombros / toga branca + cinto dourado (parte de baixo) ---
   const shY = cy + FH * 0.52;
   ctx.fillStyle = lg(cx - FW * 0.7, shY, cx + FW * 0.7, shY, [[0, "#f4f6f8"], [0.5, "#dfe3e8"], [1, "#b9bec6"]]);
@@ -4291,8 +4301,15 @@ function frame(now) {
     camera.lookAt(0, 0, 0);
     renderer.render(scene, camera);
   } else {
-    drawBg(t, dt);
-    if (avatar === "eye") drawEye(t); else if (avatar === "robot") drawRobot(t); else drawZeusFace(t); // fallback: rosto, nunca robô
+    try {
+      drawBg(t, dt);
+      if (avatar === "eye") drawEye(t); else if (avatar === "robot") drawRobot(t); else drawZeusFace(t); // fallback: rosto, nunca robô
+    } catch (err) {
+      // Nunca travar no robô antigo nem no frame anterior: mostra o
+      // erro no título e tenta de novo no próximo frame.
+      try { document.getElementById("title").textContent = "[ ZEUS — ERRO ] " + (err && err.message ? err.message : String(err)); } catch (e2) {}
+      try { if (typeof console !== "undefined" && console.error) console.error("[zeus-face]", err); } catch (e3) {}
+    }
   }
 }
 // ---- View zeus_img: animação leve (só CSS/JS, sem Three.js) ----
