@@ -3069,6 +3069,7 @@ const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 let avatar = "sphere", SILENCE = 2, STT = "whisper", TTS = "edge", TTS_RATE = 1;
 let initialized = false, lastReplyId = 0, pendingEl = null, pendingUserEl = null;
 let state = "idle", pulse = 0;
+let speakUntil = 0, speakEndTimer = null;
 let micOn = false, pausedForBot = false, buffer = "", silenceTimer = null, silenceDeadline = 0, thinkTimer = null, lastAfter = 0;
 let rec = null, mediaRec = null;
 const TITLES = { sphere: "[ CYBER-SPHERE v3.0 ]", eye: "[ CYBER-EYE v3.0 ]", robot: "[ CYBER-BOT v3.0 ]", zeus: "[ ZEUS 3D ]", zeus_img: "[ ZEUS MITOLÓGICO ]", zeus_animado: "[ ZEUS ANIMADO ]", zeus_face: "[ ZEUS — ROSTO CYBERPUNK ]" };
@@ -3076,6 +3077,16 @@ const STATE_TXT = { idle: "ONLINE", listening: "OUVINDO", thinking: "PROCESSANDO
 const statusEl = document.getElementById("status"), input = document.getElementById("userInput"), micBtn = document.getElementById("micBtn"), voiceSel = document.getElementById("voiceSel");
 
 function setState(s) { state = s; renderStatus(); }
+// Garante a boca falando: quando uma resposta nova chega, a boca
+// mexe por um tempo proporcional ao tamanho da resposta, mesmo que
+// o áudio falhe ou não exista (sem voz). O timer só deixa voltar
+// para idle quando esse tempo acaba.
+function ensureSpeakingFor(ms) {
+  const until = performance.now() + ms;
+  if (until > speakUntil) speakUntil = until;
+  clearTimeout(speakEndTimer);
+  speakEndTimer = setTimeout(function () { if (state === "speaking") afterSpeak(true); }, Math.max(0, speakUntil - performance.now()) + 50);
+}
 function renderStatus() {
   let txt = "STATUS: " + STATE_TXT[state];
   if (micOn && state === "listening" && silenceDeadline > 0) {
@@ -3108,7 +3119,13 @@ window.addEventListener("message", function (e) {
     if (pendingUserEl) { if (a.transcript) pendingUserEl.textContent = a.transcript; else pendingUserEl.remove(); pendingUserEl = null; }
     if (a.reply) {
       addMessage(a.reply, "ai");
-      if (/^(❌|⚠️)/.test(a.reply)) afterSpeak(); else speakReply(a.reply, a.audio_b64, a.audio_mime);
+      if (/^(❌|⚠️)/.test(a.reply)) afterSpeak();
+      else {
+        // Boca garantida: mexe por um tempo proporcional ao tamanho
+        // da resposta (4s a 30s), mesmo que o áudio falhe ou não exista.
+        ensureSpeakingFor(Math.min(30000, Math.max(4000, (a.reply || "").length * 120)));
+        speakReply(a.reply, a.audio_b64, a.audio_mime);
+      }
     }
   }
 });
@@ -3192,8 +3209,12 @@ function speakBrowser(text) {
   window.speechSynthesis.speak(u);
   setTimeout(function () { if (!started && state === "speaking") { window.speechSynthesis.cancel(); afterSpeak(); } }, 4000);
 }
-function afterSpeak() {
-  const n = Date.now(); if (n - lastAfter < 600) return; lastAfter = n;
+function afterSpeak(force) {
+  const n = Date.now(); if (!force && n - lastAfter < 600) return; lastAfter = n;
+  // A boca ainda tem tempo garantido de fala (resposta nova chegou):
+  // não volta para idle agora; o timer de ensureSpeakingFor chama
+  // afterSpeak(true) quando o tempo acabar.
+  if (state === "speaking" && performance.now() < speakUntil) { ensureSpeakingFor(0); return; }
   setState("idle"); pausedForBot = false;
   if (!micOn) return;
   if (STT === "whisper") setTimeout(function () { if (micOn && stream) beginRecording(); }, 300);
@@ -3601,20 +3622,39 @@ function zfcNewBolt() {
   const segs = [];
   let x = 0;
   for (let i = 0; i < 8; i++) { x += (Math.random() - 0.5) * 0.10; segs.push(x); }
-  return { x: 0.12 + Math.random() * 0.76, segs: segs, until: performance.now() + 140 + Math.random() * 220, next: performance.now() + 2200 + Math.random() * 2400 };
+  // O raio CAI do topo: nasce em born e desce em ~0,5-0,75s; depois
+  // some e só volta a cada 2-4s (next). Antes ele só piscava parado.
+  return { x: 0.12 + Math.random() * 0.76, segs: segs, born: performance.now(), dur: 500 + Math.random() * 250, next: performance.now() + 2200 + Math.random() * 2400 };
 }
 function zfcDrawBolt(b, yTop, yBot, alpha) {
   if (!b) return;
+  const age = performance.now() - b.born;
+  if (age < 0 || age > b.dur + 150) return; // já caiu e sumiu
+  const p = Math.min(1, age / b.dur); // 0 no topo -> 1 embaixo
+  if (age > b.dur) alpha = alpha * (1 - (age - b.dur) / 150); // some rápido
+  const endY = yTop + (yBot - yTop) * p;
   ctx.save();
   ctx.strokeStyle = "rgba(190,235,255," + alpha + ")";
   ctx.lineWidth = 2.5;
   glow("#aee6ff", 16);
   ctx.beginPath();
   ctx.moveTo(b.x * W, yTop);
+  let px = b.x * W, py = yTop;
   for (let i = 1; i <= 8; i++) {
-    ctx.lineTo(b.x * W + b.segs[i - 1] * W * 0.12, yTop + (yBot - yTop) * i / 8);
+    const nx = b.x * W + b.segs[i - 1] * W * 0.12;
+    const ny = yTop + (yBot - yTop) * i / 8;
+    if (ny <= endY) { ctx.lineTo(nx, ny); px = nx; py = ny; }
+    else {
+      const f = (endY - py) / (ny - py || 1);
+      ctx.lineTo(px + (nx - px) * f, endY);
+      px = px + (nx - px) * f; py = endY;
+      break;
+    }
   }
   ctx.stroke();
+  // cabeça do raio: ponto brilhante na ponta que está caindo
+  ctx.fillStyle = "rgba(255,255,255," + alpha + ")";
+  ctx.beginPath(); ctx.arc(px, py, 4 + 3 * alpha, 0, 7); ctx.fill();
   ctx.restore();
   noGlow();
 }
@@ -3622,7 +3662,7 @@ function drawZeusFace(t) {
   const cx = W / 2, U = Math.min(W, H), rad = Math.PI / 180;
   const FW = U * 0.46, FH = U * 0.58, cy = H * 0.42;
   const ac = accent(), hue = HUES[palIdx];
-  const sp = state === "speaking", ls = state === "listening", th = state === "thinking";
+  const sp = state === "speaking" || performance.now() < speakUntil, ls = state === "listening", th = state === "thinking";
   const now = performance.now();
   const fx = cx + look.x * U * 0.012, fy = cy + look.y * U * 0.008;
   trackPointer(cx, cy, U * 0.5);
@@ -3636,11 +3676,11 @@ function drawZeusFace(t) {
     ctx.strokeStyle = "rgba(0,229,255,0.25)"; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.ellipse(nx, ny - U * 0.01, U * 0.16, U * 0.045, 0, Math.PI, Math.PI * 2); ctx.stroke();
   }
-  // --- Raios DESCENDO do topo (regeneram a cada 2-4s, piscam) ---
+  // --- Raios CAINDO do topo (descem em ~0,6s, regeneram a cada 2-4s) ---
   if (!zfcBolt || now > zfcBolt.next) { zfcBolt = zfcNewBolt(); }
   if (!zfcBolt2 || now > zfcBolt2.next) { zfcBolt2 = zfcNewBolt(); zfcBolt2.next = now + 3500 + Math.random() * 2500; }
-  if (now < zfcBolt.until) zfcDrawBolt(zfcBolt, -10, H * 0.55, (now % 120 < 60) ? 0.95 : 0.35);
-  if (now < zfcBolt2.until) zfcDrawBolt(zfcBolt2, -10, H * 0.45, 0.5);
+  if (zfcBolt) zfcDrawBolt(zfcBolt, -10, H * 0.55, (now % 120 < 60) ? 0.95 : 0.35);
+  if (zfcBolt2) zfcDrawBolt(zfcBolt2, -10, H * 0.45, 0.5);
   // --- Ombros / toga branca + cinto dourado (parte de baixo) ---
   const shY = cy + FH * 0.52;
   ctx.fillStyle = lg(cx - FW * 0.7, shY, cx + FW * 0.7, shY, [[0, "#f4f6f8"], [0.5, "#dfe3e8"], [1, "#b9bec6"]]);
@@ -4308,6 +4348,13 @@ AVATAR_MAP = {
 }
 
 
+# Avatar FIXO do topo: Zeus Rosto Cyberpunk (fala). Sem botões nem
+# selectbox de troca — o Danilo pediu para tirar os controles de
+# avatar. Para trocar a view um dia, mude SÓ esta constante para
+# outra chave de AVATAR_MAP (ex.: "Zeus Animado (personagem 3D)").
+ZEUS_AVATAR_FIXO = "Zeus Rosto Cyberpunk (fala)"
+
+
 def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_rate):
     comp = _avatar_component(hashlib.md5(AVATAR_HTML.encode("utf-8")).hexdigest()[:10])
     ev = comp(
@@ -4363,22 +4410,8 @@ if "messages" not in st.session_state:
 with st.sidebar:
     st.header("⚙️ Configuração")
     theme_name = st.selectbox("🎨 Interface", list(THEMES.keys()), index=0, key="zeus_theme_selector_main")
-    avatar_type = st.selectbox("🤖 Avatar do Zeus", list(AVATAR_MAP.keys()), index=0, key="avatar_sel")
-    # Botõezinhos rápidos de troca de view, ao lado do seletor, no topo.
-    _views_rapidas = [
-        ("🗣️ Rosto", "Zeus Rosto Cyberpunk (fala)"),
-        ("⚡ Zeus Animado", "Zeus Animado (personagem 3D)"),
-        ("🖼️ Imagem", "Zeus Mitológico (imagem)"),
-        ("Esfera", "Esfera 3D (Cyberpunk)"),
-        ("Olho", "Olho Cibernético"),
-        ("Robô", "Robô Digital"),
-        ("⚡ Zeus 3D", "Zeus Mitológico 3D (com raios)"),
-    ]
-    _cols_view = st.columns(7)
-    for _i, (_rotulo_view, _nome_view) in enumerate(_views_rapidas):
-        if _cols_view[_i].button(_rotulo_view, key=f"view_rapida_{_i}", help=f"Trocar para {_nome_view}"):
-            st.session_state["avatar_sel"] = _nome_view
-            st.rerun()
+    # (Sem selectbox nem botõezinhos de avatar aqui: o avatar do topo
+    # é fixo — Zeus Rosto Cyberpunk (fala). Ver ZEUS_AVATAR_FIXO.)
     model_choice = st.selectbox("🧠 Modelo LLM", PROVIDERS, index=0, key="model_sel")
     st.subheader("🎙️ Voz")
     stt_label = st.selectbox("👂 Reconhecimento", ["Whisper (Groq) — melhor no celular", "Navegador — mais rápido, menos preciso"], key="stt_sel")
@@ -4458,7 +4491,7 @@ st.title("⚡ ZEUS // CYBER-CORE")
 # painel 3D estiver ativo (ligado pelo checkbox na sessão anterior),
 # o componente principal fica no modo esfera leve, mesmo que o
 # usuário tenha escolhido o Zeus 3D na sidebar.
-_avatar_principal = AVATAR_MAP[avatar_type]
+_avatar_principal = AVATAR_MAP[ZEUS_AVATAR_FIXO]
 if st.session_state.get("zf_painel_3d_ativo", False) and _avatar_principal == "zeus":
     _avatar_principal = "sphere"
     st.caption("Avatar 3D do painel ativo: o avatar principal ficou na esfera leve para não travar o app.")
@@ -5051,13 +5084,13 @@ def zf_render_painel():
             # sem preview de imagem e sem 3D — era isso que travava o
             # Streamlit (dois renderers ao mesmo tempo).
             st.session_state["zf_painel_3d_ativo"] = False
-            _nome_topo = st.session_state.get("avatar_sel", "Zeus Rosto Cyberpunk (fala)")
+            _nome_topo = ZEUS_AVATAR_FIXO
             st.markdown("**Avatar no topo:**")
             st.markdown(f"⚡ {_nome_topo}")
-            st.caption("Troque a view pelos botõezinhos ao lado do seletor de avatar, na sidebar.")
+            st.caption("Avatar fixo no topo: o rosto fala quando o Zeus responde.")
         with col_cfg:
             # (Sem preview de avatar no painel: o avatar fica só no topo.)
-            st.session_state.zeus_avatar_ativo = st.session_state.get("avatar_sel", "Zeus Rosto Cyberpunk (fala)")
+            st.session_state.zeus_avatar_ativo = ZEUS_AVATAR_FIXO
 
             fn_vozes = globals().get("listar_todas_vozes_edge") or globals().get("listar_vozes_edge")
             vozes_disp = fn_vozes() if fn_vozes else globals().get("FALLBACK_VOZES", {"Francisca (pt-BR)": "pt-BR-FranciscaNeural"})
