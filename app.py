@@ -329,6 +329,134 @@ def _zf_acess_erro(o_que_aconteceu: str, tentado=None, proximo_passo: str = "",
         return "❌ %s" % (o_que_aconteceu or "Algo não saiu como esperado.")
 
 
+# ============================================================
+# Agentes autônomos (pasta agentes/): GitHub + navegador +
+# testes em sandbox + orquestrador com trava de Telegram.
+# O orquestrador NUNCA commita sem CONFIRMAR <id> no Telegram.
+# Padrão igual ao do auto_aprendizado: import tolerante, flag
+# ZEUS_AGENTES_OK, e nenhuma função aqui levanta erro para o app.
+# ============================================================
+try:
+    import sys as _sys_agentes
+    import os as _os_agentes
+    _AGENTES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _AGENTES_DIR not in _sys_agentes.path:
+        _sys_agentes.path.insert(0, _AGENTES_DIR)
+    from orquestrador_evolucao import OrquestradorEvolucao as _OrquestradorEvolucao
+    from agente_github import GitHubClient as _GitHubClient
+    ZEUS_AGENTES_OK = True
+except Exception:
+    _OrquestradorEvolucao = None
+    _GitHubClient = None
+    ZEUS_AGENTES_OK = False
+
+
+def _zf_agentes_segredo(nome: str) -> str:
+    """Lê um segredo de st.secrets (Streamlit Cloud) ou do ambiente. Nunca loga."""
+    try:
+        _v = st.secrets.get(nome)
+        if _v:
+            return str(_v).strip()
+    except Exception:
+        pass
+    return str(os.environ.get(nome, "") or "").strip()
+
+
+def _zf_agentes_llm(prompt: str, papel: str):
+    """Adapta get_llm_response para o llm_fn(prompt, papel) do orquestrador.
+
+    Retorna a tupla (ok, texto, provedor, erros) — o orquestrador aceita
+    esse formato e extrai o texto. Nunca levanta erro.
+    """
+    try:
+        return get_llm_response(
+            st.session_state.session_id, prompt, "auto",
+            system=("Você é um agente de evolução do chatbot Zeus. "
+                    "Papel nesta chamada: %s. Responda SOMENTE com o JSON pedido." % papel),
+            use_history=False,
+        )
+    except Exception as _e:
+        return (False, "", "", [str(_e)])
+
+
+def _zf_agentes_orquestrador():
+    """Cria (e guarda em cache na sessão) o OrquestradorEvolucao. None se indisponível."""
+    if not ZEUS_AGENTES_OK:
+        return None
+    _orc = st.session_state.get("_zf_orquestrador_evolucao")
+    if _orc is not None:
+        return _orc
+    try:
+        _token_gh = _zf_agentes_segredo("GITHUB_API_KEY") or _zf_agentes_segredo("GITHUB_TOKEN")
+        _orc = _OrquestradorEvolucao(
+            github_client=_GitHubClient(repo="Danilo0071/zeus_pwa", token=_token_gh or None),
+            llm_fn=_zf_agentes_llm,
+            ler_memoria=lambda: zf_mem_ler(),
+            chat_id_autorizado=_zf_agentes_segredo("TELEGRAM_CHAT_ID") or None,
+            token_telegram=_zf_agentes_segredo("TELEGRAM_BOT_TOKEN") or None,
+            caminho_estado=os.path.join(_AGENTES_DIR, "propostas.json"),
+        )
+    except Exception:
+        return None
+    st.session_state["_zf_orquestrador_evolucao"] = _orc
+    return _orc
+
+
+def _zf_agentes_evoluir(tema: str) -> str:
+    """Comando 'zeus evoluir <tema>': prepara a proposta e pede confirmação no Telegram.
+
+    Pesquisa no GitHub, inspeciona o navegador e valida em sandbox — tudo em
+    rascunho. NÃO commita nada: o commit só acontece após CONFIRMAR <id>.
+    Pode demorar de 10 a 60 segundos (leituras + navegador + testes).
+    """
+    _orc = _zf_agentes_orquestrador()
+    if _orc is None:
+        return "❌ Agentes autônomos indisponíveis: pasta agentes/ não encontrada ou import falhou."
+    try:
+        _prop = _orc.preparar_proposta(tema)
+    except Exception as _e:
+        return "❌ Falha ao preparar a proposta de evolução: %s" % _e
+    if not isinstance(_prop, dict) or not _prop.get("id"):
+        return "❌ O orquestrador não devolveu uma proposta válida."
+    if _prop.get("status") == "falhou":
+        return ("❌ Proposta %s nasceu com falha e NÃO foi enviada ao Telegram.\nMotivo: %s"
+                % (_prop.get("id"), _prop.get("motivo", "")))
+    _enviou = False
+    try:
+        _enviou = bool(_orc.enviar_para_confirmacao(_prop))
+    except Exception:
+        _enviou = False
+    if not _enviou:
+        return ("⚠️ Proposta %s preparada, mas o Telegram não confirmou o envio. "
+                "Confira o token/chat e tente de novo." % _prop.get("id"))
+    return ("🤖 Proposta de evolução %s pronta e enviada ao seu Telegram.\n"
+            "Título: %s\nArquivos: %s\n"
+            "Responda no Telegram com CONFIRMAR %s para aplicar, ou CANCELAR %s para descartar."
+            % (_prop.get("id"), _prop.get("titulo", ""),
+               ", ".join(a.get("path", "") for a in (_prop.get("arquivos") or [])),
+               _prop.get("id"), _prop.get("id")))
+
+
+def _zf_agentes_propostas() -> str:
+    """Comando 'zeus propostas': lista as propostas pendentes no Telegram."""
+    _orc = _zf_agentes_orquestrador()
+    if _orc is None:
+        return "❌ Agentes autônomos indisponíveis."
+    try:
+        _lista = _orc.listar_propostas(status="pendente") or []
+    except Exception as _e:
+        return "❌ Falha ao listar propostas: %s" % _e
+    if not _lista:
+        return "📋 Nenhuma proposta de evolução pendente no momento."
+    _linhas = ["📋 Propostas pendentes de confirmação no Telegram:"]
+    for _p in _lista:
+        _linhas.append("• %s — %s (arquivos: %s)"
+                       % (_p.get("id"), _p.get("titulo", ""),
+                          ", ".join(a.get("path", "") for a in (_p.get("arquivos") or []))))
+    _linhas.append("Responda no Telegram com CONFIRMAR <id> ou CANCELAR <id>.")
+    return "\n".join(_linhas)
+
+
 def _zf_auto_contexto(prompt_texto: str) -> str:
     """Contexto RAG (top 3) para injetar no system prompt. Nunca levanta erro."""
     if not ZEUS_AUTO_OK:
@@ -4934,6 +5062,26 @@ def processar_prompt(prompt):
             st.session_state.messages.append({"role": "assistant", "content": resposta})
             add_message(sid, "assistant", resposta)
             st.session_state.last_info = "🧠 Ciclo de evolução executado"
+            return resposta
+        _m_evoluir = re.match(r"(?i)^(?:zeus[,:]?\s*)?evoluir\s+(.+)$", (prompt or "").strip())
+        if _m_evoluir and _m_evoluir.group(1).strip():
+            sid = st.session_state.session_id
+            resposta = _zf_agentes_evoluir(_m_evoluir.group(1).strip())
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "🤖 Proposta de evolução preparada"
+            return resposta
+        _txt_evo = (prompt or "").strip().lower()
+        if _txt_evo in ("zeus propostas", "propostas", "listar propostas"):
+            sid = st.session_state.session_id
+            resposta = _zf_agentes_propostas()
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "🤖 Propostas listadas"
             return resposta
     # --- Comandos de aprendizado por memória (não passam pela LLM normal) ---
     _txt_mem = (prompt or "").strip().lower()

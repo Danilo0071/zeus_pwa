@@ -3223,6 +3223,40 @@ def _tg_acess_erro(o_que_aconteceu: str, tentado=None, proximo_passo: str = "",
         return "❌ %s" % (o_que_aconteceu or "Algo não saiu como esperado.")
 
 
+# ================= AGENTES AUTÔNOMOS — CONFIRMAR/CANCELAR (trava de segurança) ====
+def _tg_agentes_confirmacao(texto: str, chat_id: str) -> str:
+    """Trata CONFIRMAR <id> / CANCELAR <id> do Telegram via orquestrador.
+
+    Só o CHAT_ID autorizado decide (o orquestrador ignora qualquer outro
+    chat). CONFIRMAR executa aplicar_proposta (branch + commit + testes
+    pós-alteração + rollback automático se falhar) e o próprio orquestrador
+    envia a notificação detalhada do resultado; aqui volta só um resumo.
+    Nunca levanta erro para o loop do Telegram.
+    """
+    try:
+        import sys as _sys_tg
+        _dir_tg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+        if _dir_tg not in _sys_tg.path:
+            _sys_tg.path.insert(0, _dir_tg)
+        from orquestrador_evolucao import OrquestradorEvolucao
+        _orc = OrquestradorEvolucao()  # lê TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID do ambiente
+        _res = _orc.tratar_resposta_telegram(texto, chat_id)
+    except Exception as _e:
+        return "❌ Falha ao processar a confirmação dos agentes: %s" % _e
+    _pid = _res.get("proposta_id") or "?"
+    _acao = _res.get("acao")
+    if _acao == "confirmada" and _res.get("ok"):
+        return ("✅ Proposta %s confirmada e aplicada. "
+                "O resultado detalhado (arquivos, branch e testes) chegou/chega em seguida." % _pid)
+    if _acao == "confirmada":
+        return ("⚠️ Confirmação da proposta %s recebida, mas a aplicação falhou: %s"
+                % (_pid, _res.get("erro") or "erro desconhecido"))
+    if _acao == "cancelada":
+        return "🚫 Proposta %s cancelada. Nada foi aplicado." % _pid
+    return ("ℹ️ Não apliquei nada: %s"
+            % (_res.get("erro") or "comando não reconhecido ou chat não autorizado."))
+
+
 # ================= LOTE DE META (+10 USDT LÍQUIDOS) — PERSISTIDO EM JSON LOCAL =================
 _lock_lote = threading.RLock()
 _lock_envio_lote = threading.Lock()
@@ -3960,6 +3994,8 @@ def tratar_update(att):
         _pausa_manual = False
         salvar_estado(pausa_ate=0, perdas_seguidas=0)
         resp = "▶️ Entradas retomadas."
+    elif re.match(r"(?i)^(confirmar|cancelar)\s+\S+\s*$", texto_lower):
+        resp = _tg_agentes_confirmacao(texto, chat_id)
     else:
         resp = gerar_resposta(texto)
 
