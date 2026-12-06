@@ -129,7 +129,12 @@ def _zf_memoria_aprender(session_id: str) -> str:
             obter_historico=get_recent_context,
         )
     except Exception as e:
-        return f"❌ Falha no aprendizado por memória: {e}"
+        return _zf_acess_erro(
+            "Não consegui aprender com a memória.",
+            tentado=['leitura das mensagens', 'chamada ao LLM'],
+            proximo_passo="Tente de novo em instantes, ou escreva 'zeus ajuda' para ver os comandos.",
+            detalhe_tecnico=str(e),
+        )
     if res.get("erro"):
         return f"❌ Aprendizado por memória: {res['erro']}"
     return (f"✅ Aprendizado por memória: {res.get('analisadas', 0)} mensagens analisadas, "
@@ -145,7 +150,12 @@ def _zf_memoria_consolidar() -> str:
         res = _mem_treino.consolidar_memoria(
             ler_memoria=lambda: zf_mem_ler(), gravar_b2=zf_b2_put_v2)
     except Exception as e:
-        return f"❌ Falha na consolidação da memória: {e}"
+        return _zf_acess_erro(
+            "Não consegui consolidar a memória.",
+            tentado=['leitura da memória', 'gravação no B2'],
+            proximo_passo="Tente de novo em instantes, ou escreva 'zeus ajuda' para ver os comandos.",
+            detalhe_tecnico=str(e),
+        )
     if res.get("erro"):
         return f"❌ Consolidação da memória: {res['erro']}"
     return (f"✅ Memória consolidada: {res.get('antes', 0)} -> {res.get('depois', 0)} fatos, "
@@ -165,7 +175,12 @@ def _zf_memoria_rotina() -> str:
             obter_historico=get_recent_context,
         )
     except Exception as e:
-        return f"❌ Falha na rotina de aprendizado: {e}"
+        return _zf_acess_erro(
+            "Não consegui rodar a rotina de aprendizado.",
+            tentado=['leitura da memória', 'chamada ao LLM'],
+            proximo_passo="Tente de novo em instantes, ou escreva 'zeus ajuda' para ver os comandos.",
+            detalhe_tecnico=str(e),
+        )
     if res.get("erro"):
         return f"❌ Rotina de aprendizado: {res['erro']}"
     cons = res.get("consolidacao", {}) or {}
@@ -199,6 +214,115 @@ except Exception:
     ZEUS_AUTO_OK = False
 
 
+# ============================================================
+# Acessibilidade (pasta agentes/): respostas claras, versão
+# simples, resumos, ajuda e legibilidade — zeus_acessibilidade.py;
+# erros amigáveis e retry — zeus_resiliencia.py.
+# Padrão igual ao do auto_aprendizado: import tolerante, flag
+# ZEUS_ACESSIBILIDADE_OK, e nenhuma função aqui levanta erro para o app.
+# ============================================================
+try:
+    import sys as _sys_acess
+    import os as _os_acess
+    _ACESS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _ACESS_DIR not in _sys_acess.path:
+        _sys_acess.path.insert(0, _ACESS_DIR)
+    from zeus_acessibilidade import (
+        formatar_resposta_clara as _acess_formatar_resposta_clara,
+        versao_simples as _acess_versao_simples,
+        resumir_texto as _acess_resumir_texto,
+        texto_ajuda as _acess_texto_ajuda,
+        checar_legibilidade as _acess_checar_legibilidade,
+    )
+    from zeus_resiliencia import erro_amigavel as _acess_erro_amigavel
+    ZEUS_ACESSIBILIDADE_OK = True
+except Exception:
+    _acess_formatar_resposta_clara = None
+    _acess_versao_simples = None
+    _acess_resumir_texto = None
+    _acess_texto_ajuda = None
+    _acess_checar_legibilidade = None
+    _acess_erro_amigavel = None
+    ZEUS_ACESSIBILIDADE_OK = False
+
+
+def _zf_acess_resumo(texto: str) -> str:
+    """Comando 'zeus resumo <texto>': resumo + pontos + próxima ação.
+
+    Sem o módulo, devolve aviso. Nunca levanta erro.
+    """
+    if not ZEUS_ACESSIBILIDADE_OK:
+        return "❌ Recurso de resumo indisponível: pasta agentes/ não encontrada ou import falhou."
+    try:
+        _r = _acess_resumir_texto(texto or "")
+    except Exception:
+        return "❌ Não consegui resumir esse texto."
+    if not _r.get("resumo"):
+        return "❌ Não há texto suficiente para resumir."
+    _linhas = ["Resumo: %s" % _r["resumo"]]
+    for _p in (_r.get("pontos") or []):
+        _linhas.append("• %s" % _p)
+    if _r.get("acao"):
+        _linhas.append("Próximo passo: %s" % _r["acao"])
+    return "\n".join(_linhas)
+
+
+def _zf_acess_simples(texto: str) -> str:
+    """Reescreve um texto em linguagem simples (sem jargão, frases curtas).
+
+    Sem o módulo, devolve o texto como está. Nunca levanta erro.
+    """
+    if not ZEUS_ACESSIBILIDADE_OK or not (texto or "").strip():
+        return texto or ""
+    try:
+        return _acess_versao_simples(texto)
+    except Exception:
+        return texto
+
+
+def _zf_acess_ajuda() -> str:
+    """Comando 'zeus ajuda': lista os 7 comandos do dia a dia."""
+    if not ZEUS_ACESSIBILIDADE_OK:
+        return "❌ Ajuda indisponível: pasta agentes/ não encontrada ou import falhou."
+    try:
+        return _acess_texto_ajuda()
+    except Exception:
+        return "❌ Não consegui mostrar a ajuda agora."
+
+
+def _zf_acess_formatar(resposta: str) -> str:
+    """Formata a resposta final do Zeus (resumo + detalhes).
+
+    Textos curtos (até 400 caracteres) voltam como estão. Sem o módulo,
+    devolve a resposta como está. Nunca levanta erro.
+    """
+    if not ZEUS_ACESSIBILIDADE_OK or not (resposta or "").strip():
+        return resposta
+    if len(resposta) <= 400:
+        return resposta
+    try:
+        return _acess_formatar_resposta_clara(resposta)
+    except Exception:
+        return resposta
+
+
+def _zf_acess_erro(o_que_aconteceu: str, tentado=None, proximo_passo: str = "",
+                   detalhe_tecnico: str = "") -> str:
+    """Monta um erro amigável (o que aconteceu / tentado / próximo passo).
+
+    Sem o módulo, devolve "❌ <o que aconteceu>". Nunca levanta erro e
+    nunca inclui segredo (o módulo higieniza o detalhe técnico).
+    """
+    if not ZEUS_ACESSIBILIDADE_OK:
+        return "❌ %s" % (o_que_aconteceu or "Algo não saiu como esperado.")
+    try:
+        return _acess_erro_amigavel(o_que_aconteceu, tentado=tentado,
+                                    proximo_passo=proximo_passo,
+                                    detalhe_tecnico=detalhe_tecnico)
+    except Exception:
+        return "❌ %s" % (o_que_aconteceu or "Algo não saiu como esperado.")
+
+
 def _zf_auto_contexto(prompt_texto: str) -> str:
     """Contexto RAG (top 3) para injetar no system prompt. Nunca levanta erro."""
     if not ZEUS_AUTO_OK:
@@ -229,7 +353,12 @@ def _zf_auto_estudar(tema: str) -> str:
     try:
         res = ciclo_evolucao_llm(tema, ler_memoria=lambda: zf_mem_ler())
     except Exception as e:
-        return f"❌ Falha no ciclo de evolução: {e}"
+        return _zf_acess_erro(
+            "Não consegui rodar o ciclo de evolução.",
+            tentado=['consulta aos LLMs', 'leitura da memória'],
+            proximo_passo="Tente de novo em instantes, ou escreva 'zeus ajuda' para ver os comandos.",
+            detalhe_tecnico=str(e),
+        )
     if not res.get("consenso"):
         return f"❌ Sem consenso técnico claro sobre '{tema}': {res.get('motivo', '')}."
     consenso = res["consenso"]
@@ -5676,6 +5805,43 @@ def processar_prompt(prompt):
             add_message(sid, "assistant", resposta)
             st.session_state.last_info = "🧠 Ciclo de evolução executado"
             return resposta
+        _m_resumo = re.match(r"(?i)^(?:zeus[,:]?\s*)?resumo\s+(.+)$", (prompt or "").strip())
+        if _m_resumo and _m_resumo.group(1).strip():
+            sid = st.session_state.session_id
+            resposta = _zf_acess_resumo(_m_resumo.group(1).strip())
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "📝 Resumo gerado"
+            return resposta
+        _txt_acess = (prompt or "").strip().lower()
+        if _txt_acess in ("zeus versao simples", "zeus versão simples", "versao simples", "versão simples"):
+            sid = st.session_state.session_id
+            _ultima = ""
+            for _m in reversed(st.session_state.messages or []):
+                if _m.get("role") == "assistant" and (_m.get("content") or "").strip():
+                    _ultima = _m["content"]
+                    break
+            if not _ultima:
+                resposta = "Ainda não há uma resposta para simplificar. Pergunte algo ao Zeus primeiro."
+            else:
+                resposta = _zf_acess_simples(_ultima)
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "📝 Versão simples gerada"
+            return resposta
+        if _txt_acess in ("zeus ajuda", "ajuda", "zeus comandos", "comandos"):
+            sid = st.session_state.session_id
+            resposta = _zf_acess_ajuda()
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "📝 Ajuda mostrada"
+            return resposta
     # --- Comandos de aprendizado por memória (não passam pela LLM normal) ---
     _txt_mem = (prompt or "").strip().lower()
     if _txt_mem in ("zeus aprender", "aprender memoria", "memória aprender",
@@ -5733,6 +5899,7 @@ def processar_prompt(prompt):
             _zf_memoria_aprender(st.session_state.session_id)
     except Exception:
         pass
+    resposta = _zf_acess_formatar(resposta)
     return resposta
 
 
