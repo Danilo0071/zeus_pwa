@@ -21,11 +21,36 @@ O que este modulo NAO FAZ -- proibido, sem excecao:
     o filtro abaixo): nesses casos responde que a pagina nao
     pode ser exibida.
 
-Por que Ahmia e nao Tor para a BUSCA:
+Por que Ahmia e nao Tor para a BUSCA (primeira tentativa):
   o Zeus roda no Streamlit Cloud, onde rodar um daemon Tor so
   para buscar ja seria fragil (pacote de sistema, processo
   extra, rede bloqueada). O Ahmia funciona por HTTPS normal,
   entao a busca funciona la sem nada extra.
+
+Ordem de fallback da BUSCA (buscar_darkweb):
+  1. Ahmia clearnet (https://ahmia.fi/search/), com headers de
+     navegador, timeout maior e 2 tentativas na busca.
+  2. Ahmia .onion VIA TOR (o endereco .onion do proprio Ahmia),
+     reutilizando a camada Tor/SOCKS deste modulo. O parse da
+     pagina e o mesmo nos dois caminhos.
+  3. Se os dois falharem: mensagem amigavel dizendo que nenhum
+     caminho respondeu. O app nunca quebra por causa disso.
+  Estado verificado em 2026-12-06: a home do Ahmia clearnet
+  responde (200), mas /search/ devolve HTTP 504 apos ~31 s
+  (o backend de busca dele esta fora do ar), com ou sem o
+  campo hidden do formulario. Outros indices clearnet foram
+  testados de verdade e NAO servem: darksearch.io e
+  onionland.net nao respondem (conexao fechada), onion.city
+  idem, dark.fail responde mas e um diretorio de status sem
+  busca e sem links .onion no HTML, e o Hidden Wiki
+  (thehiddenwiki.org) e um diretorio cuja propria busca nao
+  devolve links .onion. Por isso nenhum segundo indice foi
+  incluido: nao existe outro indice .onion confiavel por
+  clearnet. O caminho via Tor nao pode ser verificado neste
+  sandbox (o Tor nao completa o bootstrap aqui: os handshakes
+  TLS com os relays falham, rede bloqueada para Tor), entao o
+  fallback via Tor foi testado com servidor SOCKS5 simulado;
+  no Streamlit Cloud ele depende do Tor subir la.
 
 Por que Tor para ABRIR a pagina:
   paginas .onion so existem dentro da rede Tor. Para abri-las
@@ -88,9 +113,20 @@ from html.parser import HTMLParser
 
 AHMIA_BASE = "https://ahmia.fi"
 AHMIA_BUSCA = "https://ahmia.fi/search/"
+# Endereco .onion do proprio Ahmia (fallback da busca via Tor).
+AHMIA_ONION_BASE = "http://juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion"
+AHMIA_ONION_BUSCA = AHMIA_ONION_BASE + "/search/"
 USER_AGENT = "Zeus/3.0 (busca dark web; contato via github.com/Danilo0071/zeus_pwa)"
+# Headers de navegador para o Ahmia clearnet: a busca dele e
+# servida por um gateway que responde melhor a um cliente comum.
+USER_AGENT_NAVEGADOR = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/120.0.0.0 Safari/537.36")
 
-TEMPO_LIMITE_BUSCA = 25          # segundos: GET na pagina de busca do Ahmia
+TEMPO_LIMITE_HOME = 15           # segundos: GET na pagina inicial do Ahmia
+TEMPO_LIMITE_BUSCA = 45          # segundos: GET na pagina de busca do Ahmia
+TEMPO_LIMITE_BUSCA_TOR = 90      # segundos: busca no Ahmia .onion via Tor
+TENTATIVAS_BUSCA = 2             # tentativas da busca clearnet (backend instavel)
 TEMPO_LIMITE_PAGINA = 30         # segundos: GET de uma pagina .onion via Tor
 TAMANHO_MAXIMO_PAGINA = 200 * 1024  # bytes: so texto, nada de baixar arquivo
 TEMPO_BOOTSTRAP_TOR = 75         # segundos: tempo maximo para o Tor subir
@@ -330,9 +366,17 @@ def _extrair_url_onion(href):
         return ""
 
 
-def _buscar_html(url, tempo_limite=25):
-    """GET simples por HTTPS/HTTP com User-Agent. Devolve o texto ou levanta erro."""
-    _req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def _buscar_html(url, tempo_limite=45):
+    """GET simples por HTTPS/HTTP com headers de navegador.
+
+    Devolve o texto ou levanta erro. Os headers de navegador
+    importam: o gateway do Ahmia atende melhor um cliente comum.
+    """
+    _req = urllib.request.Request(url, headers={
+        "User-Agent": USER_AGENT_NAVEGADOR,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+    })
     with urllib.request.urlopen(_req, timeout=tempo_limite) as _resp:
         return _resp.read().decode("utf-8", errors="replace")
 
@@ -364,17 +408,78 @@ def _campo_oculto_busca(html_pagina_inicial):
     return "", ""
 
 
-def buscar_darkweb(termo, limite=5, buscar_fn=None):
-    """Pesquisa sites .onion no indice do Ahmia.
+def _buscar_html_via_tor(url, tempo_limite=TEMPO_LIMITE_BUSCA_TOR):
+    """GET de uma URL via Tor, no formato buscar_fn(url, tempo) -> html.
+
+    Adaptador sobre _buscar_via_tor (que devolve status, url, html):
+    levanta erro quando o destino responde com HTTP >= 400.
+    """
+    _status, _url_final, _html = _buscar_via_tor(url, tempo_limite=tempo_limite)
+    if _status and int(_status) >= 400:
+        raise OSError("o destino respondeu com erro HTTP %s" % _status)
+    return _html
+
+
+def _buscar_no_ahmia(termo, buscar_fn, base, busca_url, tempo_home,
+                     tempo_busca, tentativas=1):
+    """Uma tentativa de busca no Ahmia por um caminho (clearnet ou .onion).
+
+    Args:
+        termo: o que buscar.
+        buscar_fn: buscar_fn(url, tempo) -> html (clearnet ou via Tor).
+        base: URL base do Ahmia nesse caminho (para a pagina inicial).
+        busca_url: URL da pagina de busca nesse caminho.
+        tempo_home, tempo_busca: timeouts em segundos.
+        tentativas: quantas vezes tentar o GET da busca antes de desistir.
+
+    Returns:
+        O HTML da pagina de resultados. Levanta Exception se falhar.
+        A pagina inicial (campo hidden) e melhor esforco: se ela
+        falhar, a busca segue so com `q`.
+    """
+    _nome, _valor = "", ""
+    try:
+        _home = buscar_fn(base + "/", tempo_home)
+        _nome, _valor = _campo_oculto_busca(_home)
+    except Exception:
+        _nome, _valor = "", ""
+    _params = {"q": termo}
+    if _nome:
+        _params[_nome] = _valor
+    _url = busca_url + "?" + urllib.parse.urlencode(_params)
+    _ultimo_erro = None
+    for _tentativa in range(max(1, int(tentativas))):
+        try:
+            return buscar_fn(_url, tempo_busca)
+        except Exception as _e:
+            _ultimo_erro = _e
+            if _tentativa + 1 < max(1, int(tentativas)):
+                time.sleep(2)
+    raise _ultimo_erro
+
+
+def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
+                   garantir_tor_fn=None):
+    """Pesquisa sites .onion no indice do Ahmia, com fallback.
+
+    Ordem das tentativas:
+      1. Ahmia clearnet (headers de navegador, timeout maior, retry).
+      2. Ahmia .onion via Tor (mesmo parse da pagina).
+      3. Se os dois falharem: erro amigavel, sem levantar erro.
 
     Args:
         termo: o que buscar (texto livre).
         limite: maximo de resultados visiveis devolvidos.
-        buscar_fn: injetavel para testes; buscar_fn(url, tempo) -> html.
+        buscar_fn: injetavel para testes; buscar_fn(url, tempo) -> html
+            (caminho clearnet).
+        buscar_tor_fn: injetavel para testes; mesmo formato, mas o
+            fetch e feito via Tor (caminho .onion).
+        garantir_tor_fn: injetavel para testes; () -> (ok, mensagem).
 
     Returns:
         {"ok": True, "termo", "resultados": [{"titulo","url","descricao"}],
-         "ocultos": n}  ou  {"ok": False, "erro": mensagem amigavel}.
+         "ocultos": n, "fonte": "ahmia-clearnet" | "ahmia-tor"}  ou
+        {"ok": False, "erro": mensagem amigavel}.
         Nunca levanta erro. Os resultados ficam em ULTIMOS_RESULTADOS
         para o comando `zeus darkweb abrir <numero>`.
     """
@@ -385,26 +490,40 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None):
     if len(_termo) > 200:
         _termo = _termo[:200]
     ULTIMO_TERMO_BUSCA = _termo
-    _fn = buscar_fn or _buscar_html
+    _html_busca = None
+    _fonte = ""
+    # 1) Ahmia clearnet, com retry na busca.
     try:
-        # A busca do Ahmia espera o campo hidden do formulario inicial.
-        _nome, _valor = "", ""
-        try:
-            _home = _fn(AHMIA_BASE + "/", 10)
-            _nome, _valor = _campo_oculto_busca(_home)
-        except Exception:
-            _nome, _valor = "", ""
-        _params = {"q": _termo}
-        if _nome:
-            _params[_nome] = _valor
-        _url = AHMIA_BUSCA + "?" + urllib.parse.urlencode(_params)
-        _html_busca = _fn(_url, TEMPO_LIMITE_BUSCA)
+        _html_busca = _buscar_no_ahmia(
+            _termo, buscar_fn or _buscar_html,
+            AHMIA_BASE, AHMIA_BUSCA,
+            TEMPO_LIMITE_HOME, TEMPO_LIMITE_BUSCA, TENTATIVAS_BUSCA)
+        _fonte = "ahmia-clearnet"
     except Exception:
+        _html_busca = None
+    # 2) Ahmia .onion via Tor (mesma pagina, mesmo parse).
+    if _html_busca is None:
+        _garantir = garantir_tor_fn or garantir_tor
+        try:
+            _ok_tor, _msg_tor = _garantir()
+        except Exception as _e:
+            _ok_tor, _msg_tor = False, str(_e)
+        if _ok_tor:
+            try:
+                _html_busca = _buscar_no_ahmia(
+                    _termo, buscar_tor_fn or _buscar_html_via_tor,
+                    AHMIA_ONION_BASE, AHMIA_ONION_BUSCA,
+                    60, TEMPO_LIMITE_BUSCA_TOR, 1)
+                _fonte = "ahmia-tor"
+            except Exception:
+                _html_busca = None
+    if _html_busca is None:
         ULTIMOS_RESULTADOS = []
         return {
             "ok": False,
             "erro": ("A busca na dark web está indisponível no momento: "
-                     "o índice Ahmia não respondeu. Tente de novo mais tarde."),
+                     "o índice Ahmia não respondeu nem pela internet normal "
+                     "nem pela rede Tor. Tente de novo mais tarde."),
         }
     try:
         _parser = _ParserResultadosAhmia()
@@ -427,6 +546,7 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None):
         "termo": _termo,
         "resultados": _visiveis,
         "ocultos": _ocultos,
+        "fonte": _fonte,
     }
 
 
@@ -859,8 +979,9 @@ def formatar_resultados_busca(resposta):
     if not isinstance(resposta, dict) or not resposta.get("ok"):
         return "❌ %s" % ((resposta or {}).get("erro") or "Busca indisponível.")
     _res = resposta.get("resultados") or []
-    _linhas = ["🕸️ Busca na dark web por “%s” — %d resultado(s) do índice Ahmia:"
-               % (resposta.get("termo", ""), len(_res))]
+    _via = " (via rede Tor)" if resposta.get("fonte") == "ahmia-tor" else ""
+    _linhas = ["🕸️ Busca na dark web por “%s” — %d resultado(s) do índice Ahmia%s:"
+               % (resposta.get("termo", ""), len(_res), _via)]
     for _i, _r in enumerate(_res, 1):
         _linhas.append("")
         _linhas.append("%d. %s" % (_i, _r.get("titulo") or "(sem título)"))
@@ -953,12 +1074,65 @@ def _teste_busca_fake():
         return _HTML_HOME_FAKE
     _r = buscar_darkweb("privacidade", limite=5, buscar_fn=_fake)
     assert _r["ok"], _r
+    assert _r.get("fonte") == "ahmia-clearnet", _r
     assert len(_r["resultados"]) == 3, _r["resultados"]  # 1 ilegal ocultado
     assert _r["ocultos"] == 1, _r
     assert _r["resultados"][0]["titulo"] == "The Hidden Wiki"
     assert _r["resultados"][0]["url"] == "http://exemploabc1234567.onion/"
     assert len(ULTIMOS_RESULTADOS) == 3
-    return "busca fake: 3 visíveis, 1 ocultado, URLs resolvidas"
+    return "busca fake: 3 visíveis, 1 ocultado, URLs resolvidas, fonte clearnet"
+
+
+def _teste_busca_fallback_tor():
+    """Clearnet falha -> busca via Tor (simulada) resolve: fallback funciona."""
+    def _falha_clearnet(url, tempo):
+        raise OSError("Ahmia clearnet fora do ar (simulado)")
+
+    def _tor_ok():
+        return True, "ok (simulado)"
+
+    def _fake_tor(url, tempo):
+        if "/search/" in url:
+            return _HTML_BUSCA_FAKE
+        return _HTML_HOME_FAKE
+    _r = buscar_darkweb("privacidade", limite=5, buscar_fn=_falha_clearnet,
+                        buscar_tor_fn=_fake_tor, garantir_tor_fn=_tor_ok)
+    assert _r["ok"], _r
+    assert _r.get("fonte") == "ahmia-tor", _r
+    assert len(_r["resultados"]) == 3, _r["resultados"]
+    assert _r["ocultos"] == 1, _r
+    assert len(ULTIMOS_RESULTADOS) == 3
+    _texto = formatar_resultados_busca(_r)
+    assert "via rede Tor" in _texto
+    return "fallback Tor: clearnet falhou, .onion via Tor trouxe 3 resultados"
+
+
+def _teste_busca_tudo_falha():
+    """Clearnet falha + Tor indisponivel -> erro amigavel, sem levantar erro."""
+    def _falha(url, tempo):
+        raise OSError("tudo fora do ar (simulado)")
+
+    def _tor_nao():
+        return False, "Tor indisponível (simulado)"
+    _r = buscar_darkweb("privacidade", buscar_fn=_falha,
+                        buscar_tor_fn=_falha, garantir_tor_fn=_tor_nao)
+    assert not _r.get("ok"), _r
+    assert "nem pela internet normal" in _r["erro"] and "rede Tor" in _r["erro"], _r
+    assert ULTIMOS_RESULTADOS == []
+    return "tudo falha: erro amigável citando os dois caminhos, cache limpo"
+
+
+def _teste_busca_tor_falha():
+    """Clearnet falha + Tor sobe mas a busca .onion falha -> erro amigavel."""
+    def _falha(url, tempo):
+        raise OSError("falha (simulado)")
+
+    def _tor_ok():
+        return True, "ok (simulado)"
+    _r = buscar_darkweb("privacidade", buscar_fn=_falha,
+                        buscar_tor_fn=_falha, garantir_tor_fn=_tor_ok)
+    assert not _r.get("ok"), _r
+    return "Tor sobe mas busca .onion falha: erro amigável"
 
 
 def _teste_filtro():
@@ -1092,25 +1266,51 @@ def _teste_tor_ausente():
 
 
 def _teste_ahmia_real():
-    """Tentativa real (benigna) no Ahmia. Pode falhar no sandbox: vira 'pulado'."""
+    """Tentativa real (benigna) no Ahmia clearnet. Pode falhar: vira 'pulado'.
+
+    Estado em 2026-12-06: a home responde, mas /search/ devolve
+    HTTP 504 (backend de busca fora do ar) -- esperado ate la.
+    """
     try:
         _r = buscar_darkweb("privacy", limite=2)
     except Exception as _e:  # nunca deve levantar, mas garante o teste
         return "ahmia real: erro inesperado (%s) — tratado como pulado" % _e
     if not _r.get("ok"):
-        return "ahmia real: indisponível neste ambiente (esperado no sandbox) — pulado"
-    return "ahmia real: %d resultado(s) para 'privacy'" % len(_r.get("resultados") or [])
+        return "ahmia real: indisponível neste ambiente (504 do backend) — pulado"
+    return "ahmia real: %d resultado(s) para 'privacy' via %s" % (
+        len(_r.get("resultados") or []), _r.get("fonte"))
+
+
+def _teste_ahmia_tor_real():
+    """Tentativa real no Ahmia .onion via Tor. So roda se o Tor ja estiver
+    em execucao (nao tenta subir o daemon aqui: o bootstrap e lento e
+    pode ser bloqueado neste ambiente)."""
+    if not _tor_esta_rodando():
+        return "ahmia .onion via Tor: Tor nao esta rodando neste ambiente — pulado"
+    try:
+        _html = _buscar_no_ahmia("privacy", _buscar_html_via_tor,
+                                 AHMIA_ONION_BASE, AHMIA_ONION_BUSCA,
+                                 60, TEMPO_LIMITE_BUSCA_TOR, 1)
+    except Exception as _e:
+        return "ahmia .onion via Tor: falhou (%s) — pulado" % _e
+    _parser = _ParserResultadosAhmia()
+    _parser.feed(_html)
+    return "ahmia .onion via Tor: %d resultado(s) para 'privacy'" % len(_parser.resultados)
 
 
 if __name__ == "__main__":
     _testes = [
         ("busca fake (parser + filtro + cache)", _teste_busca_fake),
+        ("busca fallback via Tor (mock)", _teste_busca_fallback_tor),
+        ("busca tudo falha (erro amigável)", _teste_busca_tudo_falha),
+        ("busca Tor sobe mas .onion falha", _teste_busca_tor_falha),
         ("filtro de conteúdo ilegal", _teste_filtro),
         ("extração de texto + resumo", _teste_extracao_resumo),
         ("SOCKS5 mock + fetch via Tor", _teste_socks5_mock),
         ("abrir: resolução e recusa", _teste_abrir_resolucao),
         ("tor ausente (falha amigável)", _teste_tor_ausente),
         ("ahmia real (pode pular)", _teste_ahmia_real),
+        ("ahmia .onion via Tor real (pode pular)", _teste_ahmia_tor_real),
     ]
     _passaram = 0
     for _nome, _fn in _testes:
