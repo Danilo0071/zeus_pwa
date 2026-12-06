@@ -4629,6 +4629,176 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
 
 
 # ============================================================
+# processar_prompt (wrapper com os comandos) -- DEFINIDO AQUI
+# DE PROPOSITO, ANTES DA CHAMADA DO CHAT (render_avatar_voice).
+# Por que: o Python resolve o nome global `processar_prompt` no
+# momento da CHAMADA. O chat (render_avatar_voice, chamado no
+# fluxo principal logo abaixo) executava ANTES da definicao
+# deste wrapper, que ficava la embaixo no arquivo -- entao o
+# chat sempre usava o processar_prompt ORIGINAL do zeus_acoes
+# e nenhum comando disparava (zeus ajuda / zeus resumo / zeus
+# versao simples / zeus aprender / zeus estudar / aprenda:):
+# tudo caia na busca da web. Definindo o wrapper AQUI, o chat
+# ja enxerga os comandos. Nada muda para o Telegram (que passa
+# processar_prompt depois, no fim do arquivo) nem para os
+# wrappers trader/v3 (que envolvem o processar_prompt que
+# encontrarem em globals()). NAO MOVER este bloco para depois
+# da chamada do chat.
+# ============================================================
+
+
+_processar_prompt_original = processar_prompt
+
+
+def processar_prompt(prompt):
+    """Substitui a versão original: primeiro verifica se é um comando de
+    ação reconhecido; se não for, cai no comportamento normal de chat."""
+    # --- Acessibilidade: NÃO dependem do autoaprendizado ---
+    # Estes três comandos só usam os helpers _zf_acess_* (que já avisam
+    # se a pasta agentes/ faltar). Antes eles estavam dentro do bloco
+    # `if ZEUS_AUTO_OK:`, e como o import de auto_aprendizado falhava
+    # silenciosamente no Streamlit Cloud, o bloco inteiro ficava morto:
+    # "zeus ajuda" / "zeus resumo" / "zeus versao simples" caíam na
+    # busca da web em vez de responder o comando.
+    _m_resumo = re.match(r"(?i)^(?:zeus[,:]?\s*)?resumo\s+(.+)$", (prompt or "").strip())
+    if _m_resumo and _m_resumo.group(1).strip():
+        sid = st.session_state.session_id
+        resposta = _zf_acess_resumo(_m_resumo.group(1).strip())
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "📝 Resumo gerado"
+        return resposta
+    _txt_acess = (prompt or "").strip().lower()
+    if _txt_acess in ("zeus versao simples", "zeus versão simples", "versao simples", "versão simples"):
+        sid = st.session_state.session_id
+        _ultima = ""
+        for _m in reversed(st.session_state.messages or []):
+            if _m.get("role") == "assistant" and (_m.get("content") or "").strip():
+                _ultima = _m["content"]
+                break
+        if not _ultima:
+            resposta = "Ainda não há uma resposta para simplificar. Pergunte algo ao Zeus primeiro."
+        else:
+            resposta = _zf_acess_simples(_ultima)
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "📝 Versão simples gerada"
+        return resposta
+    if _txt_acess in ("zeus ajuda", "ajuda", "zeus comandos", "comandos"):
+        sid = st.session_state.session_id
+        resposta = _zf_acess_ajuda()
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "📝 Ajuda mostrada"
+        return resposta
+    # --- Autoaprendizado: atalho manual e modo estudo (só estes dois dependem do flag) ---
+    if ZEUS_AUTO_OK:
+        _manual = None
+        try:
+            _manual = processar_aprenda_manual(prompt)
+        except Exception:
+            _manual = None
+        if _manual is not None:
+            sid = st.session_state.session_id
+            if _manual.get("aprendido"):
+                resposta = f"✅ Aprendido e guardado no B2: {_manual['item']['pergunta_chave']} => {_manual['item']['conhecimento']}"
+            else:
+                resposta = f"❌ Não aprendi: {_manual.get('motivo', '')}"
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "🧠 Aprendido manualmente"
+            return resposta
+        _m_estudo = re.match(r"(?i)^(?:zeus[,:]?\s*)?estudar\s+(.+)$", (prompt or "").strip())
+        if _m_estudo and _m_estudo.group(1).strip():
+            sid = st.session_state.session_id
+            resposta = _zf_auto_estudar(_m_estudo.group(1).strip())
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "🧠 Ciclo de evolução executado"
+            return resposta
+    # --- Comandos de aprendizado por memória (não passam pela LLM normal) ---
+    _txt_mem = (prompt or "").strip().lower()
+    if _txt_mem in ("zeus aprender", "aprender memoria", "memória aprender",
+                    "memoria aprender", "zeus aprender memoria"):
+        sid = st.session_state.session_id
+        resposta = _zf_memoria_aprender(sid)
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🧠 Aprendizado por memória executado"
+        return resposta
+    if _txt_mem in ("zeus consolidar memoria", "consolidar memoria",
+                    "memória consolidar", "memoria consolidar",
+                    "zeus consolidar memória"):
+        sid = st.session_state.session_id
+        resposta = _zf_memoria_consolidar()
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🧠 Memória consolidada"
+        return resposta
+    if _txt_mem in ("zeus rotina memoria", "rotina memoria",
+                    "rotina memória", "aprendizado autonomo",
+                    "aprendizado autônomo", "zeus rotina memória"):
+        sid = st.session_state.session_id
+        resposta = _zf_memoria_rotina()
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🧠 Rotina de aprendizado executada"
+        return resposta
+    # O interceptador autonomo e definido mais abaixo no arquivo
+    # (usa funcoes definidas depois do trecho do chat). Quando o
+    # chat chama este wrapper, ele ainda nao existe -- resolve por
+    # lazy lookup: se nao existir ainda, o comando cai no
+    # processar_prompt original (que ja trata telegram/email e
+    # aprenda:). No Telegram, que roda depois, ele ja existe e
+    # funciona normalmente.
+    _fn_auto = globals().get("interceptar_comando_autonomo")
+    if callable(_fn_auto):
+        tratado, resposta = _fn_auto(prompt)
+    else:
+        tratado, resposta = False, ""
+    if tratado:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "⚡ Comando autônomo executado"
+        return resposta
+    resposta = _processar_prompt_original(prompt)
+    # --- Autoaprendizado: aprende com a resposta em segundo plano, sem travar o chat ---
+    try:
+        _zf_auto_aprender(prompt, resposta, fonte_llm=str(st.session_state.get("model_sel", "groq")))
+    except Exception:
+        pass
+    # --- Aprendizado automático, a cada 5 mensagens, sem nunca quebrar o chat ---
+    try:
+        _cont = int(st.session_state.get("_zf_memoria_contador", 0)) + 1
+        st.session_state["_zf_memoria_contador"] = _cont
+        if _cont % 5 == 0:
+            _zf_memoria_aprender(st.session_state.session_id)
+    except Exception:
+        pass
+    resposta = _zf_acess_formatar(resposta)
+    return resposta
+
+
+# ============================================================
 # APP PRINCIPAL
 # ============================================================
 init_db()
@@ -5715,10 +5885,6 @@ def _rt_comando_email(texto):
         assunto = "Mensagem do Zeus"
     return zf_enviar_email(para, assunto, corpo)
 
-
-_processar_prompt_original = processar_prompt
-
-
 def _rt_extrair_pedido(texto, remover):
     t = texto
     for termo in remover:
@@ -5777,143 +5943,6 @@ def interceptar_comando_autonomo(texto):
         if re.search(padrao, texto, re.I):
             return True, fn(texto)
     return False, ""
-
-
-def processar_prompt(prompt):
-    """Substitui a versão original: primeiro verifica se é um comando de
-    ação reconhecido; se não for, cai no comportamento normal de chat."""
-    # --- Acessibilidade: NÃO dependem do autoaprendizado ---
-    # Estes três comandos só usam os helpers _zf_acess_* (que já avisam
-    # se a pasta agentes/ faltar). Antes eles estavam dentro do bloco
-    # `if ZEUS_AUTO_OK:`, e como o import de auto_aprendizado falhava
-    # silenciosamente no Streamlit Cloud, o bloco inteiro ficava morto:
-    # "zeus ajuda" / "zeus resumo" / "zeus versao simples" caíam na
-    # busca da web em vez de responder o comando.
-    _m_resumo = re.match(r"(?i)^(?:zeus[,:]?\s*)?resumo\s+(.+)$", (prompt or "").strip())
-    if _m_resumo and _m_resumo.group(1).strip():
-        sid = st.session_state.session_id
-        resposta = _zf_acess_resumo(_m_resumo.group(1).strip())
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append({"role": "assistant", "content": resposta})
-        add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "📝 Resumo gerado"
-        return resposta
-    _txt_acess = (prompt or "").strip().lower()
-    if _txt_acess in ("zeus versao simples", "zeus versão simples", "versao simples", "versão simples"):
-        sid = st.session_state.session_id
-        _ultima = ""
-        for _m in reversed(st.session_state.messages or []):
-            if _m.get("role") == "assistant" and (_m.get("content") or "").strip():
-                _ultima = _m["content"]
-                break
-        if not _ultima:
-            resposta = "Ainda não há uma resposta para simplificar. Pergunte algo ao Zeus primeiro."
-        else:
-            resposta = _zf_acess_simples(_ultima)
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append({"role": "assistant", "content": resposta})
-        add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "📝 Versão simples gerada"
-        return resposta
-    if _txt_acess in ("zeus ajuda", "ajuda", "zeus comandos", "comandos"):
-        sid = st.session_state.session_id
-        resposta = _zf_acess_ajuda()
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append({"role": "assistant", "content": resposta})
-        add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "📝 Ajuda mostrada"
-        return resposta
-    # --- Autoaprendizado: atalho manual e modo estudo (só estes dois dependem do flag) ---
-    if ZEUS_AUTO_OK:
-        _manual = None
-        try:
-            _manual = processar_aprenda_manual(prompt)
-        except Exception:
-            _manual = None
-        if _manual is not None:
-            sid = st.session_state.session_id
-            if _manual.get("aprendido"):
-                resposta = f"✅ Aprendido e guardado no B2: {_manual['item']['pergunta_chave']} => {_manual['item']['conhecimento']}"
-            else:
-                resposta = f"❌ Não aprendi: {_manual.get('motivo', '')}"
-            st.session_state.messages.append({"role": "user", "content": prompt})
-            add_message(sid, "user", prompt)
-            st.session_state.messages.append({"role": "assistant", "content": resposta})
-            add_message(sid, "assistant", resposta)
-            st.session_state.last_info = "🧠 Aprendido manualmente"
-            return resposta
-        _m_estudo = re.match(r"(?i)^(?:zeus[,:]?\s*)?estudar\s+(.+)$", (prompt or "").strip())
-        if _m_estudo and _m_estudo.group(1).strip():
-            sid = st.session_state.session_id
-            resposta = _zf_auto_estudar(_m_estudo.group(1).strip())
-            st.session_state.messages.append({"role": "user", "content": prompt})
-            add_message(sid, "user", prompt)
-            st.session_state.messages.append({"role": "assistant", "content": resposta})
-            add_message(sid, "assistant", resposta)
-            st.session_state.last_info = "🧠 Ciclo de evolução executado"
-            return resposta
-    # --- Comandos de aprendizado por memória (não passam pela LLM normal) ---
-    _txt_mem = (prompt or "").strip().lower()
-    if _txt_mem in ("zeus aprender", "aprender memoria", "memória aprender",
-                    "memoria aprender", "zeus aprender memoria"):
-        sid = st.session_state.session_id
-        resposta = _zf_memoria_aprender(sid)
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append({"role": "assistant", "content": resposta})
-        add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "🧠 Aprendizado por memória executado"
-        return resposta
-    if _txt_mem in ("zeus consolidar memoria", "consolidar memoria",
-                    "memória consolidar", "memoria consolidar",
-                    "zeus consolidar memória"):
-        sid = st.session_state.session_id
-        resposta = _zf_memoria_consolidar()
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append({"role": "assistant", "content": resposta})
-        add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "🧠 Memória consolidada"
-        return resposta
-    if _txt_mem in ("zeus rotina memoria", "rotina memoria",
-                    "rotina memória", "aprendizado autonomo",
-                    "aprendizado autônomo", "zeus rotina memória"):
-        sid = st.session_state.session_id
-        resposta = _zf_memoria_rotina()
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append({"role": "assistant", "content": resposta})
-        add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "🧠 Rotina de aprendizado executada"
-        return resposta
-    tratado, resposta = interceptar_comando_autonomo(prompt)
-    if tratado:
-        sid = st.session_state.session_id
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append({"role": "assistant", "content": resposta})
-        add_message(sid, "assistant", resposta)
-        st.session_state.last_info = "⚡ Comando autônomo executado"
-        return resposta
-    resposta = _processar_prompt_original(prompt)
-    # --- Autoaprendizado: aprende com a resposta em segundo plano, sem travar o chat ---
-    try:
-        _zf_auto_aprender(prompt, resposta, fonte_llm=str(st.session_state.get("model_sel", "groq")))
-    except Exception:
-        pass
-    # --- Aprendizado automático, a cada 5 mensagens, sem nunca quebrar o chat ---
-    try:
-        _cont = int(st.session_state.get("_zf_memoria_contador", 0)) + 1
-        st.session_state["_zf_memoria_contador"] = _cont
-        if _cont % 5 == 0:
-            _zf_memoria_aprender(st.session_state.session_id)
-    except Exception:
-        pass
-    resposta = _zf_acess_formatar(resposta)
-    return resposta
 
 
 try:
