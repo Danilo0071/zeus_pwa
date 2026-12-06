@@ -3589,12 +3589,12 @@ function onResize() {
 if (HAS3) {
   scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x030308, 0.03);
   camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000); camera.position.z = 6;
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); box.appendChild(renderer.domElement);
+  renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "low-power" }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1)); box.appendChild(renderer.domElement);
   scene.add(new THREE.AmbientLight(0xffffff, 0.5));
   pointLight1 = new THREE.PointLight(0x00ffff, 3, 50); pointLight1.position.set(5, 5, 5); scene.add(pointLight1);
   pointLight2 = new THREE.PointLight(0xff00ff, 3, 50); pointLight2.position.set(-5, -5, 5); scene.add(pointLight2);
   sphereGroup = new THREE.Group(); scene.add(sphereGroup);
-  sphereGroup.add(new THREE.Mesh(new THREE.SphereGeometry(2, 64, 64), new THREE.MeshStandardMaterial({ color: 0x111625, metalness: 0.95, roughness: 0.2 })));
+  sphereGroup.add(new THREE.Mesh(new THREE.SphereGeometry(2, 32, 32), new THREE.MeshStandardMaterial({ color: 0x111625, metalness: 0.95, roughness: 0.2 })));
   wireMaterial = new THREE.MeshBasicMaterial({ color: 0x00ffff, wireframe: true, transparent: true, opacity: 0.25 });
   sphereGroup.add(new THREE.Mesh(new THREE.SphereGeometry(2.03, 32, 32), wireMaterial));
   for (let i = 0; i < 4; i++) {
@@ -3602,7 +3602,7 @@ if (HAS3) {
     ringM.rotation.x = Math.random() * Math.PI; ringM.rotation.y = Math.random() * Math.PI;
     sphereGroup.add(ringM); rings.push({ mesh: ringM, sx: (Math.random() - 0.5) * 0.01, sy: (Math.random() - 0.5) * 0.01 });
   }
-  const pc = 500, pa = new Float32Array(pc * 3); for (let i = 0; i < pc * 3; i++) pa[i] = (Math.random() - 0.5) * 15;
+  const pc = 200, pa = new Float32Array(pc * 3); for (let i = 0; i < pc * 3; i++) pa[i] = (Math.random() - 0.5) * 15;
   const pg = new THREE.BufferGeometry(); pg.setAttribute("position", new THREE.BufferAttribute(pa, 3));
   particlesMesh = new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.03, color: 0x00ffff, transparent: true, opacity: 0.8 })); scene.add(particlesMesh);
   clock = new THREE.Clock();
@@ -3690,8 +3690,19 @@ function updateZeus(t, dt) {
   camera.lookAt(0, 0.6, 0);
 }
 
+// Correção avatar 3D (trava no Streamlit): o loop rodava a 60fps para
+// sempre, mesmo com a aba escondida, e cada rerun criava um novo
+// contexto WebGL sem descartar o anterior. Agora: ~30fps, pausa com
+// document.hidden / fora da tela (IntersectionObserver) e dispose
+// no beforeunload.
+let __zeusFrameId = 0, __zeusLastRender = 0, __zeusVisible = true;
+if ("IntersectionObserver" in window) { try { new IntersectionObserver(function (es) { __zeusVisible = !!(es[0] && es[0].isIntersecting); }).observe(box); } catch (e) {} }
+window.addEventListener("beforeunload", function () { try { cancelAnimationFrame(__zeusFrameId); } catch (e) {} try { if (renderer) renderer.dispose(); } catch (e) {} });
 function frame(now) {
-  requestAnimationFrame(frame);
+  __zeusFrameId = requestAnimationFrame(frame);
+  if (document.hidden || !__zeusVisible) { last = now; return; }
+  if (now - __zeusLastRender < 33) { return; }
+  __zeusLastRender = now;
   const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = (now - t0) / 1000;
   updateCommon(now, dt, t);
   if (avatar === "zeus") {
@@ -3885,7 +3896,15 @@ with st.sidebar:
 
 inject_theme(theme_name)
 st.title("⚡ ZEUS // CYBER-CORE")
-render_avatar_voice(AVATAR_MAP[avatar_type], silence_s, stt_key, tts_key, voz_edge, tts_rate)
+# REGRA ANTI-TRAVA: nunca rodar os dois avatares 3D juntos. Se o
+# painel 3D estiver ativo (ligado pelo checkbox na sessão anterior),
+# o componente principal fica no modo esfera leve, mesmo que o
+# usuário tenha escolhido o Zeus 3D na sidebar.
+_avatar_principal = AVATAR_MAP[avatar_type]
+if st.session_state.get("zf_painel_3d_ativo", False) and _avatar_principal == "zeus":
+    _avatar_principal = "sphere"
+    st.caption("Avatar 3D do painel ativo: o avatar principal ficou na esfera leve para não travar o app.")
+render_avatar_voice(_avatar_principal, silence_s, stt_key, tts_key, voz_edge, tts_rate)
 render_pipeline_ui()
 render_estudio_ui()
 render_evolucao_ui()
@@ -4277,7 +4296,20 @@ def zf_tocar_musica(nome_musica: str) -> str:
 # 5. INTERFACE (tela principal, nao escondida na sidebar)
 # ------------------------------------------------------------
 def zf_html_zeus_3d():
-    """Avatar 3D realista de Zeus mitológico com raios nas mãos (Three.js)."""
+    """Avatar 3D realista de Zeus mitológico com raios nas mãos (Three.js).
+
+    CORREÇÃO ANTI-TRAVA (2026-12-06): a versão anterior criava um
+    WebGLRenderer novo a cada rerun do Streamlit, com loop
+    requestAnimationFrame a 60fps para sempre, sem pausa nem dispose.
+    Com o componente principal (AVATAR_HTML) rodando junto, eram dois
+    renderers ao mesmo tempo e o navegador esgotava os contextos
+    WebGL — o app travava. Esta versão mantém o mesmo visual
+    (túnica dourada, barba branca, olhos ciano, raios dourados nas
+    mãos, anel de energia), mas: pixelRatio máx. 1.25, antialias off,
+    loop limitado a ~30fps, pausa com aba escondida / fora da tela,
+    guarda contra dupla inicialização, dispose no beforeunload e
+    resize com ResizeObserver debounced (nunca a cada frame).
+    """
     return """
 <!DOCTYPE html>
 <html>
@@ -4292,127 +4324,161 @@ def zf_html_zeus_3d():
 <body>
 <canvas id="c"></canvas>
 <script>
-const canvas = document.getElementById("c");
-const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-camera.position.set(0, 1.4, 4.2);
+(function () {
+  // Guarda contra dupla inicialização no mesmo documento.
+  if (window.__zeus3d_started) return;
+  window.__zeus3d_started = true;
 
-scene.add(new THREE.AmbientLight(0x334466, 0.7));
-const key = new THREE.DirectionalLight(0xfff0d0, 1.1);
-key.position.set(3, 5, 4);
-scene.add(key);
-const rim = new THREE.PointLight(0x00ccff, 1.4, 12);
-rim.position.set(-3, 2, 2);
-scene.add(rim);
-const glow = new THREE.PointLight(0xffaa00, 2.2, 8);
-glow.position.set(0, 2.5, 0);
-scene.add(glow);
+  const canvas = document.getElementById("c");
+  const renderer = new THREE.WebGLRenderer({canvas: canvas, antialias: false, alpha: true, powerPreference: "low-power"});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+  camera.position.set(0, 1.4, 4.2);
 
-const group = new THREE.Group();
-scene.add(group);
+  scene.add(new THREE.AmbientLight(0x334466, 0.7));
+  const key = new THREE.DirectionalLight(0xfff0d0, 1.1);
+  key.position.set(3, 5, 4);
+  scene.add(key);
+  const rim = new THREE.PointLight(0x00ccff, 1.4, 12);
+  rim.position.set(-3, 2, 2);
+  scene.add(rim);
+  const glow = new THREE.PointLight(0xffaa00, 2.2, 8);
+  glow.position.set(0, 2.5, 0);
+  scene.add(glow);
 
-// Corpo / torso
-const torsoMat = new THREE.MeshStandardMaterial({color:0xc4a574, metalness:0.15, roughness:0.55});
-const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 1.3, 16), torsoMat);
-torso.position.y = 0.9;
-group.add(torso);
+  const group = new THREE.Group();
+  scene.add(group);
 
-// Cabeça
-const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 24), torsoMat);
-head.position.y = 1.85;
-group.add(head);
+  // Corpo / torso (túnica dourada)
+  const torsoMat = new THREE.MeshStandardMaterial({color:0xc4a574, metalness:0.15, roughness:0.55});
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 1.3, 16), torsoMat);
+  torso.position.y = 0.9;
+  group.add(torso);
 
-// Cabelo / barba branca
-const hairMat = new THREE.MeshStandardMaterial({color:0xf0f0f5, metalness:0.05, roughness:0.7});
-const hair = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 16), hairMat);
-hair.position.y = 2.05;
-hair.scale.y = 0.7;
-group.add(hair);
-const beard = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.55, 12), hairMat);
-beard.position.set(0, 1.55, 0.28);
-beard.rotation.x = Math.PI;
-group.add(beard);
+  // Cabeça
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 24), torsoMat);
+  head.position.y = 1.85;
+  group.add(head);
 
-// Olhos brilhantes
-const eyeMat = new THREE.MeshBasicMaterial({color:0x00eeff});
-const le = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), eyeMat);
-le.position.set(-0.14, 1.88, 0.36);
-const re = le.clone(); re.position.x = 0.14;
-group.add(le, re);
+  // Cabelo / barba branca
+  const hairMat = new THREE.MeshStandardMaterial({color:0xf0f0f5, metalness:0.05, roughness:0.7});
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 16), hairMat);
+  hair.position.y = 2.05;
+  hair.scale.y = 0.7;
+  group.add(hair);
+  const beard = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.55, 12), hairMat);
+  beard.position.set(0, 1.55, 0.28);
+  beard.rotation.x = Math.PI;
+  group.add(beard);
 
-// Braços
-const armMat = new THREE.MeshStandardMaterial({color:0xb8956a, metalness:0.1, roughness:0.6});
-const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.1, 10), armMat);
-armL.position.set(-0.85, 1.15, 0.1);
-armL.rotation.z = 0.55;
-const armR = armL.clone();
-armR.position.set(0.85, 1.15, 0.1);
-armR.rotation.z = -0.55;
-group.add(armL, armR);
+  // Olhos ciano brilhantes
+  const eyeMat = new THREE.MeshBasicMaterial({color:0x00eeff});
+  const le = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), eyeMat);
+  le.position.set(-0.14, 1.88, 0.36);
+  const re = le.clone(); re.position.x = 0.14;
+  group.add(le, re);
 
-// Raios (raios dourados nas mãos)
-function makeBolt(x, y, z, rotZ) {
-  const boltGroup = new THREE.Group();
-  const boltMat = new THREE.MeshBasicMaterial({color:0xffee55, transparent:true, opacity:0.95});
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.02, 1.3, 6), boltMat);
-  core.position.y = 0.65;
-  boltGroup.add(core);
-  // ramificações
-  for (let i=0; i<4; i++) {
-    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.01, 0.45, 5), boltMat);
-    branch.position.set((i%2===0?0.12:-0.12), 0.4 + i*0.22, 0);
-    branch.rotation.z = (i%2===0?0.6:-0.6);
-    boltGroup.add(branch);
+  // Braços
+  const armMat = new THREE.MeshStandardMaterial({color:0xb8956a, metalness:0.1, roughness:0.6});
+  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.1, 10), armMat);
+  armL.position.set(-0.85, 1.15, 0.1);
+  armL.rotation.z = 0.55;
+  const armR = armL.clone();
+  armR.position.set(0.85, 1.15, 0.1);
+  armR.rotation.z = -0.55;
+  group.add(armL, armR);
+
+  // Raios dourados nas mãos
+  function makeBolt(x, y, z, rotZ) {
+    const boltGroup = new THREE.Group();
+    const boltMat = new THREE.MeshBasicMaterial({color:0xffee55, transparent:true, opacity:0.95});
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.02, 1.3, 6), boltMat);
+    core.position.y = 0.65;
+    boltGroup.add(core);
+    for (let i=0; i<4; i++) {
+      const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.01, 0.45, 5), boltMat);
+      branch.position.set((i%2===0?0.12:-0.12), 0.4 + i*0.22, 0);
+      branch.rotation.z = (i%2===0?0.6:-0.6);
+      boltGroup.add(branch);
+    }
+    const glowMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.25, 12, 12),
+      new THREE.MeshBasicMaterial({color:0xffcc00, transparent:true, opacity:0.25})
+    );
+    glowMesh.position.y = 0.3;
+    boltGroup.add(glowMesh);
+    boltGroup.position.set(x, y, z);
+    boltGroup.rotation.z = rotZ;
+    return boltGroup;
   }
-  // glow
-  const glowMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.25, 12, 12),
-    new THREE.MeshBasicMaterial({color:0xffcc00, transparent:true, opacity:0.25})
+  const boltL = makeBolt(-1.35, 0.7, 0.2, 0.4);
+  const boltR = makeBolt(1.35, 0.7, 0.2, -0.4);
+  group.add(boltL, boltR);
+
+  // Anel de energia (toro com 32 segmentos, era 64)
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.6, 0.03, 12, 32),
+    new THREE.MeshBasicMaterial({color:0x00ffff, transparent:true, opacity:0.6})
   );
-  glowMesh.position.y = 0.3;
-  boltGroup.add(glowMesh);
+  ring.rotation.x = Math.PI/2.4;
+  ring.position.y = 0.9;
+  group.add(ring);
 
-  boltGroup.position.set(x, y, z);
-  boltGroup.rotation.z = rotZ;
-  return boltGroup;
-}
-const boltL = makeBolt(-1.35, 0.7, 0.2, 0.4);
-const boltR = makeBolt(1.35, 0.7, 0.2, -0.4);
-group.add(boltL, boltR);
+  // Resize debounced: nunca a cada frame (o zeus_olimpico.py fazia
+  // renderer.setSize() dentro do animate() — é um dos defeitos).
+  function resize() {
+    const w = canvas.clientWidth || 280;
+    const h = canvas.clientHeight || 280;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  let __resizeTimer = null;
+  function __resizeDebounced() {
+    if (__resizeTimer) clearTimeout(__resizeTimer);
+    __resizeTimer = setTimeout(resize, 200);
+  }
+  if ("ResizeObserver" in window) {
+    try { new ResizeObserver(__resizeDebounced).observe(canvas); } catch (e) {}
+  }
+  window.addEventListener("resize", __resizeDebounced);
+  resize();
 
-// Anel de energia
-const ring = new THREE.Mesh(
-  new THREE.TorusGeometry(1.6, 0.03, 12, 64),
-  new THREE.MeshBasicMaterial({color:0x00ffff, transparent:true, opacity:0.6})
-);
-ring.rotation.x = Math.PI/2.4;
-ring.position.y = 0.9;
-group.add(ring);
+  // Pausa quando fora da tela.
+  let __zeus3dVisible = true;
+  if ("IntersectionObserver" in window) {
+    try {
+      new IntersectionObserver(function (es) {
+        __zeus3dVisible = !!(es[0] && es[0].isIntersecting);
+      }).observe(canvas);
+    } catch (e) {}
+  }
 
-function resize() {
-  const w = canvas.clientWidth || 280;
-  const h = canvas.clientHeight || 280;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-}
-window.addEventListener("resize", resize);
-resize();
+  // Dispose ao sair: cancela o loop e libera o contexto WebGL.
+  let __zeus3dRaf = 0;
+  window.addEventListener("beforeunload", function () {
+    try { cancelAnimationFrame(__zeus3dRaf); } catch (e) {}
+    try { renderer.dispose(); } catch (e) {}
+  });
 
-let t = 0;
-function animate() {
-  requestAnimationFrame(animate);
-  t += 0.016;
-  group.rotation.y = Math.sin(t * 0.4) * 0.25;
-  boltL.rotation.z = 0.4 + Math.sin(t * 6) * 0.08;
-  boltR.rotation.z = -0.4 + Math.sin(t * 6 + 1) * 0.08;
-  ring.rotation.z += 0.012;
-  glow.intensity = 1.8 + Math.sin(t * 5) * 0.6;
-  renderer.render(scene, camera);
-}
-animate();
+  let t = 0;
+  let __zeus3dLast = 0;
+  function animate(now) {
+    __zeus3dRaf = requestAnimationFrame(animate);
+    if (document.hidden || !__zeus3dVisible) return;
+    if (now - __zeus3dLast < 33) return; // ~30fps, não 60fps
+    __zeus3dLast = now;
+    t += 0.033;
+    group.rotation.y = Math.sin(t * 0.4) * 0.25;
+    boltL.rotation.z = 0.4 + Math.sin(t * 6) * 0.08;
+    boltR.rotation.z = -0.4 + Math.sin(t * 6 + 1) * 0.08;
+    ring.rotation.z += 0.012;
+    glow.intensity = 1.8 + Math.sin(t * 5) * 0.6;
+    renderer.render(scene, camera);
+  }
+  animate(0);
+})();
 </script>
 </body>
 </html>
@@ -4422,15 +4488,29 @@ def zf_render_painel():
     with st.container(border=True):
         col_av, col_cfg = st.columns([1, 2])
         with col_av:
-            nome_avatar = st.session_state.get("zf_avatar_nome", list(ZF_AVATARES.keys())[-1])
+            nome_avatar = st.session_state.get("zf_avatar_nome", "Zeus Supremo (olhos vermelhos, tempestade, animado)")
             avatar_val = ZF_AVATARES.get(nome_avatar, ZF_AVATAR_SUPREMO)
-            if avatar_val == ZF_AVATAR_3D_FLAG:
+            # REGRA ANTI-TRAVA: os dois avatares 3D NUNCA rodam juntos.
+            # O painel 3D só liga com escolha explícita + checkbox, e
+            # quando ele está ativo o componente principal (AVATAR_HTML)
+            # é forçado para o modo esfera leve (ver a chamada de
+            # render_avatar_voice). Sem isso, dois renderers WebGL
+            # rodavam ao mesmo tempo e o app travava.
+            _ativar_3d = st.session_state.get("zf_avatar_3d_ativo", False)
+            st.session_state["zf_painel_3d_ativo"] = bool(
+                avatar_val == ZF_AVATAR_3D_FLAG and _ativar_3d)
+            if avatar_val == ZF_AVATAR_3D_FLAG and _ativar_3d:
                 import streamlit.components.v1 as components
-                components.html(zf_html_zeus_3d(), height=280, width=280)
+                components.html(zf_html_zeus_3d(), height=280, width=280, scrolling=False)
+            elif avatar_val == ZF_AVATAR_3D_FLAG:
+                st.image(ZF_AVATAR_SUPREMO, width=160)
+                st.caption("Avatar 3D desligado: mostrando o Zeus Supremo (leve). Ligue o checkbox abaixo para ativar o 3D.")
             else:
                 st.image(avatar_val, width=160)
         with col_cfg:
-            nome_avatar = st.selectbox("Preview do painel (não controla a tela principal)", list(ZF_AVATARES.keys()), key="zf_avatar_nome")
+            nome_avatar = st.selectbox("Preview do painel (não controla a tela principal)", list(ZF_AVATARES.keys()), index=2, key="zf_avatar_nome")
+            st.checkbox("Ativar avatar 3D (pode pesar no celular)", value=False, key="zf_avatar_3d_ativo",
+                        help="Só ligue se quiser ver o Zeus 3D do painel. Desligado, o painel mostra o Zeus Supremo (leve) e o app não trava.")
             st.session_state.zeus_avatar_ativo = ZF_AVATARES[nome_avatar]
 
             fn_vozes = globals().get("listar_todas_vozes_edge") or globals().get("listar_vozes_edge")
