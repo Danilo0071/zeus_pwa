@@ -4059,9 +4059,14 @@ def _tg_spotify_cliente():
     """Cliente spotipy pronto (ou None sem credencial / sem biblioteca).
 
     Mesmo fluxo do app: SpotifyOAuth com cache_path=None +
-    refresh_access_token a cada uso, mesmo scope.
+    refresh_access_token a cada uso, mesmo scope. O MOTIVO do None vai
+    para o log (so a categoria + o nome das variaveis que faltam, nunca
+    valores/segredos) para distinguir "sem credencial" de "import
+    falhou" de "refresh falhou" — antes todos colapsavam na mesma
+    mensagem "nao conectado". A mensagem ao usuario continua a mesma.
     """
     if _SPOTIPY_BOT is None or _SPOTIFY_OAUTH_BOT is None:
+        log("[Spotify] cliente indisponivel: biblioteca spotipy nao importada")
         return None
     client_id = os.getenv("SPOTIFY_CLIENT_ID", "").strip().strip('"')
     client_secret = os.getenv("SPOTIFY_CLIENT_SECRET", "").strip().strip('"')
@@ -4069,6 +4074,13 @@ def _tg_spotify_cliente():
     redirect_uri = os.getenv("SPOTIFY_REDIRECT_URI", "").strip().strip('"') \
         or _TG_SPOTIFY_REDIRECT_URI_PADRAO
     if not (client_id and client_secret and refresh_token):
+        _faltam = [nome for nome, valor in (
+            ("SPOTIFY_CLIENT_ID", client_id),
+            ("SPOTIFY_CLIENT_SECRET", client_secret),
+            ("SPOTIFY_REFRESH_TOKEN", refresh_token),
+        ) if not valor]
+        log("[Spotify] cliente indisponivel: sem credencial (%s)"
+            % ", ".join(_faltam))
         return None
     try:
         auth_manager = _SPOTIFY_OAUTH_BOT(
@@ -4080,7 +4092,9 @@ def _tg_spotify_cliente():
         )
         token_info = auth_manager.refresh_access_token(refresh_token)
         return _SPOTIPY_BOT.Spotify(auth=token_info["access_token"])
-    except Exception:
+    except Exception as e:
+        log("[Spotify] cliente indisponivel: refresh do token falhou (%s)"
+            % type(e).__name__)
         return None
 
 
@@ -4260,7 +4274,16 @@ def _tg_spotify_comando(acao, argumento=None):
         if not arg:
             return "Qual música você quer ouvir?"
         termo = re.sub(r"(?i)\s+no\s+spotify\s*$", "", arg).strip()
-        if not termo:
+        # Limpeza igual a do detector (_limpar_termo_musica): o termo
+        # chega aqui cru pelo portao "zeus" ("a musica Evidencia") ou
+        # ja limpo pelo detector ("evidencia"). Sem isso a busca ia
+        # poluida. Com acento aqui porque este caminho recebe o texto
+        # original ("Evidência"), nao o normalizado do detector.
+        termo = re.sub(r"(?i)^(a|o|uma|aquela|essa)\s+m[uú]sica(?:\s+|$)",
+                       "", termo).strip()
+        if not termo or termo.lower() in ("musica", "música"):
+            # Pedido vago ("toca uma musica", "toca aquela musica"):
+            # pergunta qual musica em vez de buscar "uma musica".
             return "Qual música você quer ouvir?"
         _m_pl = re.match(r"(?i)^a\s+playlist\s+(.+)$", termo)
         if _m_pl:
@@ -6625,6 +6648,30 @@ def _assistente_responder_interno(texto, chat_id):
                     return "Qual site devo testar? Me manda o endereço — por exemplo: “testa https://exemplo.com”."
                 return _assistente_ferramenta_texto(
                     "testar_pagina", titulo="Teste de página", url=_arg2)
+            if _int2 in ("spotify_tocar", "spotify_playlist", "spotify_pausar",
+                         "spotify_continuar", "spotify_proxima", "spotify_anterior",
+                         "spotify_volume", "spotify_volume_mais",
+                         "spotify_volume_menos", "spotify_tocando"):
+                # Spotify em linguagem natural ("toca imagine", "toca a
+                # musica Evidencia no Spotify", "quero ouvir imagine"):
+                # o detector ja devolve a acao + o argumento limpo.
+                # Despacha DIRETO para _tg_spotify_comando, sem passar
+                # por _tg_spotify (cujas regexes exigem o prefixo
+                # "zeus"). Antes este ramo nao existia: o intent era
+                # computado e descartado e a frase caia na LLM.
+                _acao_sp = {
+                    "spotify_tocar": "tocar",
+                    "spotify_playlist": "playlist",
+                    "spotify_pausar": "pausar",
+                    "spotify_continuar": "continuar",
+                    "spotify_proxima": "proxima",
+                    "spotify_anterior": "anterior",
+                    "spotify_volume": "volume",
+                    "spotify_volume_mais": "volume_mais",
+                    "spotify_volume_menos": "volume_menos",
+                    "spotify_tocando": "tocando",
+                }[_int2]
+                return _tg_spotify_comando(_acao_sp, _arg2)
 
     # Resumo da manhã (sob demanda)
     if n.startswith("resumo da manha") or "bom dia" in n:

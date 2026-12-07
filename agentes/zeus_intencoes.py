@@ -969,12 +969,14 @@ def _limpar_termo_musica(termo):
 
     Remove "a musica" no inicio e "pra mim"/"por favor" no fim. Devolve
     None se nao sobrar termo claro. O "de <artista>" fica: faz parte
-    da busca ("imagine de john lennon").
+    da busca ("imagine de john lennon"). Termos vagos demais para
+    buscar ("uma musica", "aquela musica", "essa musica", "musica"
+    sozinha) tambem devolvem None: quem chamou pergunta qual musica.
     """
     termo = (termo or "").strip()
-    termo = re.sub(r"^(a|o)\s+musica\s+", "", termo).strip()
+    termo = re.sub(r"^(a|o|uma|aquela|essa)\s+musica(?:\s+|$)", "", termo).strip()
     termo = re.sub(r"\s*(pra mim|por favor|por gentileza)\s*$", "", termo).strip()
-    if not termo or termo in _TERMO_INVALIDO:
+    if not termo or termo in _TERMO_INVALIDO or termo == "musica":
         return None
     return termo
 
@@ -1002,10 +1004,21 @@ def _detectar_spotify(texto):
             return _resultado("spotify_playlist", None, None, 0.7)
         return _resultado("spotify_playlist", nome, "zeus playlist " + nome, 0.9)
 
+    # -- "coloca X pra tocar" (só com o sufixo: "coloca o volume em 70"
+    # continua sendo volume, tratado abaixo) --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:coloca|colocar)\s+(.+?)\s+pra\s+tocar\s*$", texto)
+    if m:
+        termo = _limpar_termo_musica(m.group(1))
+        if termo is None:
+            return _resultado("spotify_tocar", None, None, 0.7)
+        return _resultado("spotify_tocar", termo, "zeus toca " + termo, 0.9)
+
     # -- Tocar ("toca X", "toca X de Y", "toca X no spotify") --
-    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque)\s*$", texto):
+    # "poe" (sem acento: o texto chega normalizado) e "quero ouvir" /
+    # "ouvir" sao o mesmo pedido em linguagem natural.
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|poe|quero\s+ouvir|ouvir)\s*$", texto):
         return _resultado("spotify_tocar", None, None, 0.7)
-    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque)\s+(.+)$", texto)
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|poe|quero\s+ouvir|ouvir)\s+(.+)$", texto)
     if m:
         termo = re.sub(r"\s+no spotify\s*$", "", m.group(1)).strip()
         if termo == "a playlist":
@@ -1283,6 +1296,16 @@ _AUTOTESTE = [
     ("toca imagine no spotify", "spotify_tocar", "imagine"),
     ("zeus toca imagine", "spotify_tocar", "imagine"),
     ("toca a musica imagine", "spotify_tocar", "imagine"),
+    ("toca a musica evidencia no spotify", "spotify_tocar", "evidencia"),
+    ("coloca imagine pra tocar", "spotify_tocar", "imagine"),
+    ("quero ouvir imagine", "spotify_tocar", "imagine"),
+    ("ouvir imagine", "spotify_tocar", "imagine"),
+    ("poe imagine no spotify", "spotify_tocar", "imagine"),
+    ("toca uma musica", "spotify_tocar", None),
+    ("toca aquela musica", "spotify_tocar", None),
+    ("toca essa musica", "spotify_tocar", None),
+    ("toca musica", "spotify_tocar", None),
+    ("toca a musica", "spotify_tocar", None),
     ("toca", "spotify_tocar", None),
     ("toca a playlist rock anos 80", "spotify_playlist", "rock anos 80"),
     ("continua a playlist treino", "spotify_playlist", "treino"),
