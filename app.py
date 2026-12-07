@@ -1243,12 +1243,25 @@ def _zf_nl_responder(prompt):
     prepara a proposta (o commit exige CONFIRMAR no Telegram).
     """
     if not ZEUS_INTENCOES_OK or _nl_detectar_intencao is None:
-        return None, None
-    try:
-        _det = _nl_detectar_intencao(prompt)
-    except Exception:
-        return None, None
+        _det = None
+    else:
+        try:
+            _det = _nl_detectar_intencao(prompt)
+        except Exception:
+            _det = None
     if not isinstance(_det, dict):
+        # Segunda chance (fallback generoso): o detector nao reconheceu,
+        # mas a frase fala de trades/resultado/ganhos/perdas/historico
+        # ("qual o resultado das minhas trades?", "soma meus ganhos e
+        # perdas"). Sem ela, a pergunta caia na LLM, que alucinava uma
+        # busca no repositorio GitHub. Cobre tambem o caso sem o modulo
+        # de intencoes (padroes curtos de _zf_trader_estado_acao).
+        try:
+            _acao_fb = _zf_trader_estado_acao(prompt)
+        except Exception:
+            _acao_fb = None
+        if _acao_fb:
+            return _zf_trader_estado_comando(_acao_fb), "📈 Trader"
         return None, None
     _int = _det.get("intencao")
     _arg = _det.get("argumento")
@@ -2212,10 +2225,17 @@ SYS_PROMPT = (
     "Você pode enviar mensagens no Telegram e e-mails quando o usuário pedir. "
     "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa, abrir páginas da web "
     "e endereços .onion e testar se um site carrega para trazer as informações: nunca diga que não navega em repositórios, nunca diga "
-    "que não tem acesso ao GitHub e nunca peça para colar o código na conversa. Quando o Danilo pedir algo "
-    "do GitHub, use a ferramenta e traga o conteúdo. Você nunca compra nada, nunca faz login e nunca faz "
-    "transações. Mudanças no código só acontecem como proposta enviada ao Telegram do Danilo, e só são "
-    "aplicadas depois que ele confirma com CONFIRMAR. "
+    "que não tem acesso ao GitHub e nunca peça para colar o código na conversa. Pedidos do GitHub são "
+    "atendidos pelo roteador do Zeus (leitura do repositório), não por você diretamente: você não abre "
+    "arquivos. Perguntas sobre saldo, trades, resultados, ganhos/perdas e histórico do trader NÃO são "
+    "respondidas por você a partir do GitHub: esses dados vivem no trader e no B2 "
+    "(memoria/historico_trades.json) e só chegam até você quando já estão no contexto. Se a pergunta for "
+    "sobre trades e você não recebeu esses dados no contexto, diga que não consegue ver esses dados no "
+    "momento e sugira perguntar 'quantos trades fiz hoje?' ou 'qual meu saldo?' — nunca afirme que "
+    "procurou no repositório, nunca diga que não achou arquivo nenhum lá e nunca peça ao Danilo que "
+    "indique onde estão os dados (arquivo, planilha, CSV ou corretora). Você nunca compra nada, nunca faz "
+    "login e nunca faz transações. Mudanças no código só acontecem como proposta enviada ao Telegram do "
+    "Danilo, e só são aplicadas depois que ele confirma com CONFIRMAR. "
     "Responda em português. Seja objetivo (respostas serão faladas em voz alta quando possível)."
 )
 PROVIDERS = ["nvidia", "groq", "gemini", "github", "cloudflare", "local"]
@@ -3257,6 +3277,7 @@ _REGRAS_WEB_LIVRE = (
     "1. Priorize os fatos presentes em [DADOS DA INTERNET] quando houver resultados relevantes.\n"
     "2. Se [DADOS DA INTERNET] estiver vazio, incompleto ou não trouxer a resposta exata, responda livremente usando seu conhecimento geral (LLMs) de forma clara e útil, sem dizer que falhou ou travou.\n"
     "3. Nunca invente URLs que não estejam no texto; se citar links, use apenas os que aparecerem.\n"
+    "4. A regra 2 NÃO vale para dados pessoais do Danilo (saldo, trades, resultados, ganhos/perdas e histórico do trader): se o dado não estiver no contexto, diga que não tem esse dado aqui — sem inventar números, sem afirmar que procurou no repositório GitHub e sem pedir que ele indique onde os dados estão.\n"
 )
 
 
@@ -5839,6 +5860,87 @@ def _zf_trader_estado_comando(acao, argumento=None):
         return "❌ Não consegui ler o estado do trader no B2 agora. Tente de novo em instantes."
 
 
+def _zf_trader_estado_acao(texto):
+    """Acao de leitura do trader ("saldo"|"posicoes"|"trades"|"regras"|
+    "motivos"|"resumo") ou None.
+
+    Segunda chance sem depender do modulo de intencoes: usa o detector
+    quando ele existe e, se ele nao reconhecer, os padroes curtos de
+    estado abaixo (os mesmos do guarda _zf_trader_estado_eh_pergunta).
+    Perguntas sobre resultados, ganhos/perdas e historico de trades
+    sao estado -- nunca analise tecnica. Pedidos de ordem nunca casam
+    aqui (o detector devolve trader_ordem_recusada, que nao esta no
+    mapa, e nenhum padrao abaixo casa com "compra bitcoin").
+    """
+    try:
+        det = _nl_detectar_intencao(texto) if ZEUS_INTENCOES_OK and _nl_detectar_intencao is not None else None
+    except Exception:
+        det = None
+    if isinstance(det, dict):
+        _acao = {
+            "trader_saldo": "saldo",
+            "trader_posicoes": "posicoes",
+            "trader_trades": "trades",
+            "trader_regras": "regras",
+            "trader_motivos": "motivos",
+            "trader_resumo": "resumo",
+        }.get(str(det.get("intencao") or ""))
+        if _acao:
+            return _acao
+    # Fallback: padroes curtos sobre o texto normalizado (minusculas,
+    # sem acento). Ordem: motivos, saldo, posicoes, trades, regras,
+    # resumo -- a mesma do fallback do bot (_tg_trader_nl_acao).
+    try:
+        n = _zf_norm_txt(texto or "")
+    except Exception:
+        return None
+    _m_cmd = re.match(r"^zeus (saldo|posicoes|trades|regras|resumo trader|"
+                      r"resumo do trader|por que nao entrou|por que nao entra)\b", n)
+    if _m_cmd:
+        _cmd = _m_cmd.group(1)
+        if _cmd.startswith("por que"):
+            return "motivos"
+        if _cmd.startswith("resumo"):
+            return "resumo"
+        return _cmd
+    if re.search(r"\bpor que nao (entrou|entra|ta operando|esta operando)\b", n):
+        return "motivos"
+    if re.search(r"\bsaldo\b|\bquanto .* tenho na binance\b", n):
+        return "saldo"
+    if re.search(r"\bposic\w* abert\w*\b|\bta aberto agora\b|\besta aberto agora\b", n):
+        return "posicoes"
+    _trades = (
+        r"\bquantos trades\b", r"\bmeus trades\b", r"\bultimos trades\b",
+        r"\btrades hoje\b", r"\btrades de hoje\b",
+        r"\bcomo foram meus trades\b",
+        r"\bme mostra\b.{0,40}\btrades\b", r"\bmostra\b.{0,30}\btrades?\b",
+        r"\b(como|quantos|me diz|me fala|me conta)\b.{0,40}\btrades?\b",
+        r"\btrades?\b.{0,30}\b(ficaram|foram|estao|tiveram)\b",
+        r"\btrades (de )?(ontem|essa semana|esse mes)\b",
+        r"\bqual o resultado de hoje\b", r"\bresultado de hoje\b",
+        r"\bresultado do dia\b",
+        r"\bresultados?\b.{0,35}\b(trades?|minhas|meus)\b",
+        r"\bmeus resultados\b",
+        r"\b(ganhos e perdas|perdas e ganhos)\b",
+        r"\b(meus|minhas) (ganhos|perdas|lucros?|prejuizos?|resultados?)\b",
+        r"\b(soma|somar|some)\b.{0,30}\b(ganhos|perdas|lucro|trades?)\b",
+        r"\b(ganhei|perdi)\b.{0,30}\b(trades?|trader|binance)\b",
+        r"\b(trades?|trader|binance)\b.{0,30}\b(ganhei|perdi|ganhos|perdas|lucro|prejuizo)\b",
+        r"\b(ganhos|perdas|lucro|prejuizo)\b.{0,25}\b(trades?|trader|binance|hoje|ontem|mes|semana)\b",
+        r"\bquanto (eu )?(ganhei|perdi)\b.{0,30}\b(trades?|trader|binance)\b",
+        r"\bhistorico\b.{0,30}\btrades?\b",
+        r"\btrades?\b.{0,25}\bhistorico\b",
+        r"\bhistorico (do|da|de|das|dos) (trader|trade)\b",
+    )
+    if any(re.search(p, n) for p in _trades):
+        return "trades"
+    if re.search(r"\bregras aprendidas\b", n):
+        return "regras"
+    if re.search(r"\bresumo (do |da )?(trader|trade|dos trades)\b|\bcomo (esta|ta) o trader\b", n):
+        return "resumo"
+    return None
+
+
 def _zf_trader_estado_eh_pergunta(texto):
     """True quando a frase pede o ESTADO do trader (numeros reais), nao
     analise tecnica de candles. Usado pelo interceptador de roteamento
@@ -5849,32 +5951,14 @@ def _zf_trader_estado_eh_pergunta(texto):
         det = None
     if isinstance(det, dict) and str(det.get("intencao") or "").startswith("trader_"):
         return True
-    # Fallback sem o modulo de intencoes: frases exatas e padroes curtos
-    # de estado (normalizado: minusculas, sem acento). Inclui os
-    # comandos exatos "zeus ..." -- "zeus trades" sozinho nao casa com
-    # nenhum padrao de linguagem natural, mas e comando de estado.
+    # Fallback sem o modulo de intencoes (ou sem reconhecimento): os
+    # padroes curtos de _zf_trader_estado_acao -- inclui resultados,
+    # ganhos/perdas e historico, para o interceptador nao desviar essas
+    # perguntas para a analise tecnica.
     try:
-        n = _zf_norm_txt(texto or "")
+        return _zf_trader_estado_acao(texto) is not None
     except Exception:
         return False
-    if re.match(r"^zeus (saldo|posicoes|trades|regras|resumo trader|"
-                r"resumo do trader|por que nao entrou|por que nao entra)\b", n):
-        return True
-    padroes = (
-        r"\bquantos trades\b", r"\bmeus trades\b", r"\bultimos trades\b",
-        r"\btrades hoje\b", r"\btrades de hoje\b",
-        r"\bcomo foram meus trades\b", r"\bqual o resultado de hoje\b",
-        r"\bresultado de hoje\b", r"\bresultado do dia\b",
-        r"\bsaldo\b", r"\bmeu saldo\b", r"\bqual o saldo\b",
-        r"\bquanto .* tenho na binance\b",
-        r"\bposicoes abertas\b", r"\bposicao aberta\b",
-        r"\bta aberto agora\b", r"\besta aberto agora\b",
-        r"\bpor que nao entrou\b", r"\bpor que nao entra\b",
-        r"\bpor que nao ta operando\b", r"\bregras aprendidas\b",
-        r"\bresumo do trader\b", r"\bresumo trader\b",
-        r"\bcomo esta o trader\b",
-    )
-    return any(re.search(p, n) for p in padroes)
 
 
 # ============================================================
