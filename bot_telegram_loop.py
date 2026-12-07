@@ -1623,9 +1623,15 @@ def _vetos_sinal(lado, sinal):
         if sinal.get("cruz_ema200", 0) >= EMA200_CRUZAMENTOS_MAX:
             return (f"mercado lateral: preço cruzou a EMA200 de 1h {sinal['cruz_ema200']}x nas últimas 24h "
                     f"(>= {EMA200_CRUZAMENTOS_MAX})")
-        if lado == "BUY" and preco_ref <= e200:
-            return f"preço abaixo da EMA200 de 1h ({e200:.2f}): LONG contra o regime"
-        if lado == "SELL" and preco_ref >= e200:
+        # Contra o regime (preço do lado "errado" da EMA200 1h) só entra com score FORTE: o veto de
+        # regime era o bloqueador dominante (72% das não-entradas) e travava até sinais com RSI+momentum
+        # confirmando. Score ±3/±4 exige 3+ dos 4 componentes alinhados; score ±2 continua vetado.
+        # O veto de mercado lateral (cruzamentos) acima continua absoluto. SCORE_FORTE já é o limiar
+        # de "lado arriscado" do código (lado com histórico ruim também exige ±3).
+        contra_regime = (lado == "BUY" and preco_ref <= e200) or (lado == "SELL" and preco_ref >= e200)
+        if contra_regime and abs(int(sinal.get("score", 0))) < SCORE_FORTE:
+            if lado == "BUY":
+                return f"preço abaixo da EMA200 de 1h ({e200:.2f}): LONG contra o regime"
             return f"preço acima da EMA200 de 1h ({e200:.2f}): SHORT contra o regime"
     vr = sinal.get("vol_ratio")
     if vr is not None and vr < VOL_RATIO_MIN:
