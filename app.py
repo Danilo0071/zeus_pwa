@@ -299,6 +299,7 @@ def _zf_acess_ajuda() -> str:
         "zeus darkweb <termo> — busca sites .onion na dark web",
         "zeus darkweb abrir <nº ou URL .onion> — abre a página e traz as informações",
         "abre <URL> — abre uma página e traz o texto (sem JavaScript neste servidor)",
+        "testa <URL> — testa se o site carrega e mostra o resultado (sem JavaScript neste servidor)",
         "lê o arquivo <caminho> no GitHub — lê do repositório Danilo0071/zeus_pwa",
         "busca <termo> no código — procura no repositório",
         "lista os arquivos do repositório — mostra a estrutura",
@@ -422,6 +423,18 @@ except Exception:
     _buscar_multi_motor = None
     _abrir_pagina_segura = None
     _NAVEGADOR_OK = False
+# Relatorio de teste de site: implementacao unica em zeus_ferramentas
+# (mesmo navegador autonomo de _zf_navegador_abrir); o app so formata.
+try:
+    import sys as _sys_ferramentas_teste
+    _FERRAMENTAS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _FERRAMENTAS_DIR not in _sys_ferramentas_teste.path:
+        _sys_ferramentas_teste.path.insert(0, _FERRAMENTAS_DIR)
+    from zeus_ferramentas import testar_pagina as _testar_pagina
+    _TESTAR_PAGINA_OK = True
+except Exception:
+    _testar_pagina = None
+    _TESTAR_PAGINA_OK = False
 
 
 def _zf_agentes_segredo(nome: str) -> str:
@@ -1108,6 +1121,32 @@ def _zf_navegador_abrir(url) -> str:
             % (_resp.get("titulo") or _url, _url, _texto, _corte, _nota_fonte))
 
 
+def _zf_navegador_testar(url) -> str:
+    """Testa se um site carrega e devolve o relatorio de teste.
+
+    So leitura, sem gate (como abrir/ler): usa a ferramenta
+    ``testar_pagina`` (mesmo navegador autonomo de
+    ``_zf_navegador_abrir``). Nunca inventa resultado: se nao
+    carregou, o relatorio diz que nao carregou e o motivo.
+    """
+    _url = (url or "").strip()
+    if not _url:
+        return "Qual site devo testar? Me manda o endereço — por exemplo: “testa https://exemplo.com”."
+    if not _TESTAR_PAGINA_OK or _testar_pagina is None:
+        return "❌ Teste indisponível: módulo de ferramentas não encontrado."
+    try:
+        _r = _testar_pagina(_url)
+    except Exception:
+        return "❌ Não consegui testar esse site agora. Tente de novo mais tarde."
+    if not isinstance(_r, dict):
+        return "❌ Não consegui testar esse site agora. Tente de novo mais tarde."
+    _titulo = str(_r.get("titulo") or "🧪 Teste")
+    if _r.get("ok"):
+        _texto = str(_r.get("texto") or "")
+        return ("%s\n\n%s" % (_titulo, _texto)).strip() if _texto else _titulo
+    return "%s\n\n❌ %s" % (_titulo, str(_r.get("erro") or "Não consegui testar esse site."))
+
+
 def _zf_auto_contexto(prompt_texto: str) -> str:
     """Contexto RAG (top 3) para injetar no system prompt. Nunca levanta erro."""
     if not ZEUS_AUTO_OK:
@@ -1266,6 +1305,13 @@ def _zf_nl_responder(prompt):
             return ("Qual página devo abrir? Me manda o endereço — por exemplo: “abre https://exemplo.com”.",
                     "🌐 Navegador")
         return _zf_navegador_abrir(_arg), "🌐 Página aberta"
+
+    # -- Navegador: testar se um site carrega (so leitura, sem gate) --
+    if _int == "navegador_testar":
+        if not _arg:
+            return ("Qual site devo testar? Me manda o endereço — por exemplo: “testa https://exemplo.com”.",
+                    "🧪 Teste de site")
+        return _zf_navegador_testar(_arg), "🧪 Teste de site"
 
     # -- Aprender / guardar na memoria --
     if _int == "aprender_memoria":
@@ -2164,8 +2210,8 @@ SYS_PROMPT = (
     "Você evolui continuamente: aprende com outras IAs, com a web e com o usuário. "
     "Quando as IAs falham, você busca na internet por conta própria e responde com o que encontrar. "
     "Você pode enviar mensagens no Telegram e e-mails quando o usuário pedir. "
-    "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas da web "
-    "e endereços .onion para trazer as informações: nunca diga que não navega em repositórios, nunca diga "
+    "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa, abrir páginas da web "
+    "e endereços .onion e testar se um site carrega para trazer as informações: nunca diga que não navega em repositórios, nunca diga "
     "que não tem acesso ao GitHub e nunca peça para colar o código na conversa. Quando o Danilo pedir algo "
     "do GitHub, use a ferramenta e traga o conteúdo. Você nunca compra nada, nunca faz login e nunca faz "
     "transações. Mudanças no código só acontecem como proposta enviada ao Telegram do Danilo, e só são "

@@ -5947,6 +5947,7 @@ def _assistente_ajuda():
         "• \"busca <termo> na dark web\" — busca no índice Ahmia\n"
         "• \"abre <url .onion>\" — abre uma página .onion\n"
         "• \"abre <URL>\" — abre uma página e traz o texto\n"
+        "• \"testa <URL>\" — testa se o site carrega e mostra o resultado\n"
         "• \"abre o GitHub\" — abre o repositório\n"
         "• \"lê o arquivo <caminho> no GitHub\" — lê do repositório Danilo0071/zeus_pwa\n"
         "• \"busca <termo> no código\" — procura no repositório\n"
@@ -6137,6 +6138,11 @@ def _assistente_responder_interno(texto, chat_id):
                     return "Qual página devo abrir? Me manda o endereço — por exemplo: “abre https://exemplo.com”."
                 return _assistente_ferramenta_texto(
                     "abrir_pagina", titulo="Página aberta", url=_arg2)
+            if _int2 == "navegador_testar":
+                if not _arg2:
+                    return "Qual site devo testar? Me manda o endereço — por exemplo: “testa https://exemplo.com”."
+                return _assistente_ferramenta_texto(
+                    "testar_pagina", titulo="Teste de página", url=_arg2)
 
     # Resumo da manhã (sob demanda)
     if n.startswith("resumo da manha") or "bom dia" in n:
@@ -6216,7 +6222,7 @@ def _assistente_responder_interno(texto, chat_id):
     system = ("Você é o Zeus, assistente pessoal do Danilo. Responda sempre "
               "em português do Brasil, de forma direta e útil. "
               "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas "
-              "da web e endereços .onion para trazer as informações: nunca diga que não navega em "
+              "da web e endereços .onion e testar se um site carrega para trazer as informações: nunca diga que não navega em "
               "repositórios, nunca diga que não tem acesso ao GitHub e nunca peça para colar o código na "
               "conversa. Você nunca compra nada, nunca faz login e nunca faz transações. Mudanças no código "
               "só acontecem como proposta enviada ao Telegram do Danilo, e só são aplicadas depois que ele "
@@ -6257,7 +6263,7 @@ def gerar_resposta(texto):
     prompt = (
         "VOCÊ É O ZEUS. Responda SEMPRE em português do Brasil, de forma direta e amigável.\n"
         "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas da "
-        "web e endereços .onion para trazer as informações: nunca diga que não navega em repositórios nem "
+        "web e endereços .onion e testar se um site carrega para trazer as informações: nunca diga que não navega em repositórios nem "
         "peça para colar o código na conversa. Você nunca compra nada, nunca faz login e nunca faz transações. "
         "Mudanças no código só acontecem como proposta enviada ao Telegram, e só são aplicadas depois que o "
         "Danilo confirma com CONFIRMAR.\n"

@@ -29,11 +29,11 @@ Ordem de checagem (importante):
    Zeus faz, nao pedidos de acao imediatos);
 3. perguntas sobre a CAPACIDADE da dark web ("voce consegue acessar...?");
 4. acoes: abrir ``.onion``, buscar na dark web, GitHub (capacidade,
-   ler arquivo, buscar no codigo, listar arquivos), abrir pagina
-   na web, estudar, aprender (memoria), evoluir (editar codigo),
-   resumo, versao simples, propostas, ajuda, Spotify (tocar,
-   playlist, pausar, continuar, proxima, anterior, volume, o que
-   esta tocando), trader (saldo, posicoes, trades, regras,
+   ler arquivo, buscar no codigo, listar arquivos), testar se um site
+   carrega, abrir pagina na web, estudar, aprender (memoria), evoluir
+   (editar codigo), resumo, versao simples, propostas, ajuda, Spotify
+   (tocar, playlist, pausar, continuar, proxima, anterior, volume, o
+   que esta tocando), trader (saldo, posicoes, trades, regras,
    motivos, resumo -- SO LEITURA: o estado real do trader; pedidos de
    compra/venda sao recusados com ``trader_ordem_recusada``).
 
@@ -543,6 +543,60 @@ def _detectar_github_listar(texto):
     return None
 
 
+# Verbos de teste de site (navegador_testar).
+_VERBOS_TESTAR = (
+    r"\b(?:testa|testar|teste|verifica|verificar|checa|checar|confere|"
+    r"conferir)\b"
+)
+
+# Alvo vago de teste ("o site", "o app"): sem URL, o integrador pede o
+# endereco. "o codigo" NAO esta aqui: "testa o codigo" nao e teste de site.
+_ALVOS_TESTAR = r"\b(?:site|app|pagina|aplicativo)\b"
+
+# Sinais de que o site deveria estar funcionando.
+_SINAIS_FUNCIONANDO = r"\b(?:funcionando|no ar|carrega|carregando|abre|online)\b"
+
+
+def _detectar_navegador_testar(texto):
+    """Testar se um site carrega: "testa <url>", "testa o GitHub",
+    "ve se o site esta funcionando", "abre e testa o app".
+
+    Devolve a intencao ``navegador_testar`` com a URL (ou a URL do
+    repositorio padrao para "testa o github"), ou com argumento None
+    quando o alvo e vago ("testa o site", "ve se esta funcionando")
+    -- o integrador pede o endereco. URLs .onion nao chegam aqui
+    (``_detectar_abrir`` roda antes e trata qualquer .onion).
+    """
+    if re.match(
+        r"^(?:zeus\s+)?(?:por favor\s+)?(?:testa|testar|teste|verifica|"
+        r"verificar|checa|checar)\s+(?:o\s+)?(?:github|repositorio|repo)\s*$",
+        texto,
+    ):
+        return _resultado("navegador_testar", _URL_REPO_PADRAO,
+                          "zeus testar " + _URL_REPO_PADRAO, 0.9)
+    m = re.search(
+        _VERBOS_TESTAR + r"\b.{0,30}?"
+        r"((?:https?://)?(?:www\.)?[a-z0-9][a-z0-9\-]*\.[a-z]{2,}(?:/[^\s]*)?)",
+        texto,
+    )
+    if m:
+        _url = m.group(1)
+        if ".onion" in _url:
+            return None
+        if not _url.startswith("http"):
+            _url = "https://" + _url
+        return _resultado("navegador_testar", _url, "zeus testar " + _url, 0.9)
+    if re.search(_VERBOS_TESTAR + r"\b.{0,30}?" + _ALVOS_TESTAR, texto):
+        return _resultado("navegador_testar", None, None, 0.7)
+    if re.search(
+        r"\b(?:ve|ver)\b.{0,30}" + _ALVOS_TESTAR + r".{0,20}"
+        + _SINAIS_FUNCIONANDO,
+        texto,
+    ):
+        return _resultado("navegador_testar", None, None, 0.7)
+    return None
+
+
 def _detectar_navegador_abrir(texto):
     """Abrir uma pagina na web: "abre <url>", "abre o GitHub",
     "abre essa pagina" ou so a URL como mensagem inteira.
@@ -966,6 +1020,12 @@ def detectar_intencao(texto):
     if resultado is not None:
         return resultado
 
+    # Testar vem antes de abrir: "abre e testa <url>" e teste, nao
+    # abertura simples.
+    resultado = _detectar_navegador_testar(n)
+    if resultado is not None:
+        return resultado
+
     resultado = _detectar_navegador_abrir(n)
     if resultado is not None:
         return resultado
@@ -1050,6 +1110,16 @@ _AUTOTESTE = [
     ("abre https://exemplo.com/pagina", "navegador_abrir", "https://exemplo.com/pagina"),
     ("abre o github", "navegador_abrir", "https://github.com/Danilo0071/zeus_pwa"),
     ("abre essa pagina", "navegador_abrir", None),
+    # Navegador: testar se um site carrega
+    ("testa https://exemplo.com", "navegador_testar", "https://exemplo.com"),
+    ("testa o site https://exemplo.com/pagina", "navegador_testar", "https://exemplo.com/pagina"),
+    ("testa exemplo.com", "navegador_testar", "https://exemplo.com"),
+    ("abre e testa o app", "navegador_testar", None),
+    ("ve se o site esta funcionando", "navegador_testar", None),
+    ("verifica se o site esta no ar", "navegador_testar", None),
+    ("testa o github", "navegador_testar", "https://github.com/Danilo0071/zeus_pwa"),
+    ("testa o site", "navegador_testar", None),
+    ("testa o codigo", None, None),
     ("o que e o github?", None, None),
     ("se eu pedir pra buscar na dark web pelo chat, ele busca", "darkweb_capacidade", None),
     ("aprende isso", "aprender_memoria", None),

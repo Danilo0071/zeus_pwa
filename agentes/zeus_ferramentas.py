@@ -21,6 +21,7 @@ assinaturas):
 - abrir_onion(destino)
 - buscar_darkweb(termo, limite=5)
 - abrir_pagina(url, timeout=60)
+- testar_pagina(url, timeout=60)
 - buscar_github(termo, owner="Danilo0071", repo="zeus_pwa", token=None, branch="main")
 - listar_github(owner="Danilo0071", repo="zeus_pwa", caminho="", token=None, branch="main")
 - status_gmail() / status_calendario()
@@ -44,6 +45,7 @@ __all__ = [
     "abrir_onion",
     "buscar_darkweb",
     "abrir_pagina",
+    "testar_pagina",
     "buscar_github",
     "listar_github",
     "status_gmail",
@@ -493,6 +495,74 @@ def abrir_pagina(url, timeout=60):
 
 
 # ---------------------------------------------------------------------------
+# testar_pagina (relatorio de teste sobre abrir_pagina)
+# ---------------------------------------------------------------------------
+
+def testar_pagina(url, timeout=60):
+    """Testa se uma pagina carrega e devolve um relatorio de teste.
+
+    So leitura: abre a pagina pelo mesmo caminho de ``abrir_pagina``
+    (navegador autonomo: Playwright quando instalado, Tor para
+    .onion, requests para o resto) e relata se carregou ou nao,
+    titulo e amostra do texto. Nunca inventa resultado: sem texto
+    legivel, o relatorio diz que nao carregou e o motivo -- inclusive
+    quando a pagina precisa de JavaScript (sem Playwright neste
+    servidor). O status HTTP exato nao vem no retorno de
+    ``abrir_pagina``: o relatorio diz "respondeu sem erro HTTP" quando
+    carregou, e repassa o codigo (ex.: HTTP 404) quando o erro o traz.
+    Nunca compra, nunca faz login, nunca transaciona. Nunca levanta erro.
+    """
+    url = (url or "").strip()
+    if not url:
+        return {"ok": False, "titulo": "", "texto": "",
+                "fonte": "nenhum",
+                "erro": "Informe o endereço do site para testar."}
+    if not url.startswith("http"):
+        url = "https://" + url
+    r = abrir_pagina(url, timeout=timeout)
+    if not isinstance(r, dict):
+        return {"ok": False, "titulo": "🧪 Teste: %s" % url, "texto": "",
+                "fonte": "nenhum",
+                "erro": "Não carregou: o navegador não devolveu nada."}
+    _titulo = "🧪 Teste: %s" % url
+    if not r.get("ok"):
+        _erro = str(r.get("erro") or "Não consegui abrir a página.")
+        _msg = "Não carregou: %s" % _erro
+        if "JavaScript" in _erro or "Playwright" in _erro:
+            _msg += (
+                "\n⚠️ A página provavelmente precisa de JavaScript para "
+                "mostrar o conteúdo, e neste servidor não há navegador com "
+                "JavaScript (Playwright não está instalado) — só consigo "
+                "testar o HTML direto, não o que só renderiza com JS.")
+        return {"ok": False, "titulo": _titulo, "texto": "",
+                "fonte": r.get("fonte") or "nenhum", "erro": _msg}
+    _fonte = r.get("fonte") or "nenhum"
+    _texto = str(r.get("texto") or "")
+    _amostra = _texto[:800]
+    _corte = "\n… (mostrei só o começo do texto.)" if len(_texto) > 800 else ""
+    if _fonte == "tor":
+        _status = "✅ Carregou via Tor."
+    elif _fonte == "playwright":
+        _status = "✅ Carregou no navegador (com JavaScript)."
+    else:
+        _status = "✅ Carregou — respondeu sem erro HTTP."
+    _linhas = [_status,
+               "Título: %s" % (r.get("titulo") or url),
+               "Amostra do texto: %s%s" % (_amostra, _corte)]
+    if _fonte == "requests":
+        _linhas.append(
+            "— lido via HTML, sem JavaScript (Playwright não instalado "
+            "neste servidor): o teste confirma que a página responde, não "
+            "o comportamento de um aplicativo que só renderiza com JS.")
+    elif _fonte == "tor":
+        _linhas.append("— aberto via Tor.")
+    elif _fonte == "playwright":
+        _linhas.append("— aberto no navegador (com JavaScript).")
+    return {"ok": True, "titulo": _titulo,
+            "texto": "\n".join(_linhas), "fonte": _fonte, "erro": None}
+
+
+# ---------------------------------------------------------------------------
 # GitHub: buscar no codigo e listar arquivos (via agente_github)
 # ---------------------------------------------------------------------------
 
@@ -636,6 +706,7 @@ _FERRAMENTAS = {
     "abrir_onion": abrir_onion,
     "buscar_darkweb": buscar_darkweb,
     "abrir_pagina": abrir_pagina,
+    "testar_pagina": testar_pagina,
     "buscar_github": buscar_github,
     "listar_github": listar_github,
     "gmail": lambda **_kw: status_gmail(),
@@ -647,7 +718,7 @@ def executar_ferramenta(nome, **kwargs):
     """Despacha uma ferramenta pelo nome.
 
     Nomes: "buscar_pagina", "ler_github", "ler_b2", "abrir_onion",
-    "buscar_darkweb", "abrir_pagina", "buscar_github", "listar_github",
+    "buscar_darkweb", "abrir_pagina", "testar_pagina", "buscar_github", "listar_github",
     "gmail", "calendario". Nome desconhecido devolve erro. Nunca
     levanta excecao.
     """
@@ -938,6 +1009,65 @@ if __name__ == "__main__":
         assert not r["ok"] and "Tor" in r["erro"], r
         return "sem navegador: .onion avisa que precisa do Tor"
 
+    def _t_testar_pagina_ok():
+        original = _importar_navegador
+        globals()["_importar_navegador"] = lambda: (
+            lambda url, timeout=60: {"ok": True, "titulo": "Artigo",
+                                     "texto": "Texto legivel da pagina.",
+                                     "fonte": "requests", "erro": None})
+        try:
+            r = testar_pagina("https://exemplo.com/artigo")
+            d = executar_ferramenta("testar_pagina", url="https://exemplo.com/artigo")
+        finally:
+            globals()["_importar_navegador"] = original
+        assert r["ok"] and "✅ Carregou" in r["texto"], r
+        assert "Artigo" in r["texto"] and "Texto legivel" in r["texto"], r
+        assert "sem JavaScript" in r["texto"], r
+        assert d["ok"] and d is not r, d
+        return "relatório: carregou + título + amostra + aviso sem-JS"
+
+    def _t_testar_pagina_http404():
+        original = _importar_navegador
+        globals()["_importar_navegador"] = lambda: (
+            lambda url, timeout=60: {
+                "ok": False, "titulo": "", "texto": "", "fonte": "requests",
+                "erro": ("A página respondeu com erro HTTP 404 — ela pode "
+                         "estar fora do ar.")})
+        try:
+            r = testar_pagina("https://exemplo.com/falta")
+        finally:
+            globals()["_importar_navegador"] = original
+        assert not r["ok"], r
+        assert "Não carregou" in r["erro"] and "HTTP 404" in r["erro"], r
+        assert "JavaScript" not in r["erro"], r
+        return "404: não carregou, com o status HTTP, sem aviso de JS"
+
+    def _t_testar_pagina_precisa_js():
+        original = _importar_navegador
+        globals()["_importar_navegador"] = lambda: (
+            lambda url, timeout=60: {
+                "ok": False, "titulo": "", "texto": "", "fonte": "requests",
+                "erro": ("A página abriu, mas não trouxe texto legível. Ela "
+                         "provavelmente precisa de JavaScript para mostrar o "
+                         "conteúdo, e neste servidor não há navegador com "
+                         "JavaScript (Playwright não está instalado) — só "
+                         "consigo ler o HTML direto.")})
+        try:
+            r = testar_pagina("https://exemplo.com/app")
+        finally:
+            globals()["_importar_navegador"] = original
+        assert not r["ok"], r
+        assert "Não carregou" in r["erro"], r
+        assert "⚠️" in r["erro"] and "JavaScript" in r["erro"], r
+        assert "Playwright" in r["erro"], r
+        assert "✅ Carregou" not in r["erro"], r
+        return "página JS: aviso explícito, sem fingir que carregou"
+
+    def _t_testar_pagina_sem_url():
+        r = testar_pagina("")
+        assert not r["ok"] and "Informe o endereço" in r["erro"], r
+        return "sem URL -> pede o endereço, sem chamar o navegador"
+
     def _t_buscar_github_ok():
         class _ClienteFake:
             def __init__(self, repo="", token=None, branch_padrao="main"):
@@ -998,6 +1128,10 @@ if __name__ == "__main__":
         ("buscar_darkweb repassa e formata", _t_buscar_darkweb_ok),
         ("buscar_darkweb import falho", _t_buscar_darkweb_import_falho),
         ("abrir_pagina via navegador", _t_abrir_pagina_ok),
+        ("testar_pagina carrega (relatório)", _t_testar_pagina_ok),
+        ("testar_pagina HTTP 404", _t_testar_pagina_http404),
+        ("testar_pagina precisa de JS", _t_testar_pagina_precisa_js),
+        ("testar_pagina sem URL", _t_testar_pagina_sem_url),
         ("abrir_pagina sem navegador (clearnet)", _t_abrir_pagina_sem_navegador_clearnet),
         ("abrir_pagina sem navegador (.onion)", _t_abrir_pagina_sem_navegador_onion),
         ("buscar/listar GitHub", _t_buscar_github_ok),
