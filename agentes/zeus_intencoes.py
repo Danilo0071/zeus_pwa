@@ -972,7 +972,25 @@ def _detectar_trader(texto):
 # Spotify
 # ---------------------------------------------------------------------------
 
-_PALAVRAS_VOLUME = {"um": 1, "dois": 2, "tres": 3}
+_PALAVRAS_VOLUME = {"um": 1, "dois": 2, "tres": 3, "quatro": 4,
+                    "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                    "nove": 9, "dez": 10}
+
+# Alternancia de numero por extenso (um..dez) para os ramos de volume
+# ("mais N", numero puro, "menos N", "por cento"). A escala de volume
+# do Danilo e 1-10: um nivel vale 10 pontos na escala 0-100 do
+# Spotify; "por cento" e ponto, nao nivel (ver _detectar_spotify).
+_NUMERO_VOLUME = "um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez"
+
+
+def _numero_volume(token):
+    """Numero de volume (1-10) a partir do token casado: digito ou
+    palavra por extenso. Fora da escala, devolve 1 (o chamador aplica
+    o clamp)."""
+    token = (token or "").strip().lower()
+    if token.isdigit():
+        return int(token)
+    return _PALAVRAS_VOLUME.get(token, 1)
 
 
 def _limpar_termo_musica(termo):
@@ -1081,18 +1099,24 @@ def _detectar_spotify(texto):
         if nome in ("curtidas", "de curtidas", "minhas curtidas",
                     "musicas curtidas", "mais curtidas",
                     "as curtidas", "as musicas curtidas",
+                    "musicas mais curtidas", "as musicas mais curtidas",
                     "de musicas curtidas", "de minhas curtidas",
-                    "das curtidas", "das musicas curtidas"):
+                    "de musicas mais curtidas", "das curtidas",
+                    "das musicas curtidas", "das musicas mais curtidas"):
             return _resultado("spotify_curtidas", None,
                               "zeus toca minhas curtidas", 0.9)
         return _resultado("spotify_playlist", nome, "zeus playlist " + nome, 0.9)
 
     # -- Musicas curtidas ("toca minhas curtidas", "toca as musicas
-    # curtidas"): intencao propria -- usa /me/tracks, nao busca. --
+    # curtidas"): intencao propria -- usa /me/tracks, nao busca. O
+    # "mais" entre "musicas" e "curtidas" ("toca as musicas MAIS
+    # curtidas do meu Spotify") tambem vale: sem ele a frase caia no
+    # "toca X" generico e buscava uma faixa chamada "as musicas mais
+    # curtidas". --
     if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
                 r"colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+"
-                r"(?:(?:as\s+)?minhas\s+(?:musicas\s+)?curtidas|"
-                r"(?:as\s+)?musicas\s+curtidas)\s*(?:no\s+spotify)?\s*$",
+                r"(?:(?:as\s+)?minhas\s+(?:musicas\s+)?(?:mais\s+)?curtidas|"
+                r"(?:as\s+)?musicas\s+(?:mais\s+)?curtidas)\s*(?:no\s+spotify)?\s*$",
                 texto):
         return _resultado("spotify_curtidas", None,
                           "zeus toca minhas curtidas", 0.9)
@@ -1171,6 +1195,18 @@ def _detectar_spotify(texto):
         return _resultado("spotify_album", termo,
                           "zeus toca o album " + termo, 0.9)
 
+    # -- Album / CD vago ("toca outro CD", "toca um outro CD",
+    # "coloca outro CD"): o pedido nao nomeia o album -- pergunta
+    # qual CD em vez de buscar uma faixa chamada "outro cd". Vem
+    # antes do "toca X" generico, que engoliria a frase como busca de
+    # faixa (e antes da safety net de album, inalcançavel quando o
+    # generico casa primeiro). --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
+                r"colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+"
+                r"(?:(?:o|um|uma)\s+)?outro\s+(?:cd|album|disco)"
+                r"(?:\s+pra\s+tocar|\s+para\s+tocar)?\s*$", texto):
+        return _resultado("spotify_album", None, None, 0.7)
+
     # -- "coloca X pra tocar" (só com o sufixo: "coloca o volume em 70"
     # continua sendo volume, tratado abaixo). "poe" e "puxa" sao o
     # mesmo pedido ("poe X pra tocar", "puxa X pra tocar"). --
@@ -1189,6 +1225,12 @@ def _detectar_spotify(texto):
         return _resultado("spotify_tocar", None, None, 0.7)
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+(.+)$", texto)
     if m and not re.match(r"^(?:o\s+)?(?:volume|som)\b", m.group(1)):
+        # Guarda: "toca X e me lembra as 15h" mistura dois pedidos
+        # (tocar + lembrete) -- nao e uma busca de faixa. Devolve None
+        # para o fluxo normal tratar (o pedido duplo ja recusou a
+        # frase: nem todas as partes sao Spotify).
+        if re.search(r"\be\s+(?:me\s+)?(?:lembra|lembre|avisa|avise|recorda|recorde)\b", m.group(1)):
+            return None
         # Guarda: "bota/puxa o volume em 70" e "coloca o volume mais
         # alto" nao sao pedido de musica -- deixam cair para o detector
         # de volume abaixo. (A guarda antiga so cobria "volume em N".)
@@ -1226,6 +1268,16 @@ def _detectar_spotify(texto):
         _cmd = "zeus volta" if m.group(1) in ("volta", "voltar") else "zeus anterior"
         return _resultado("spotify_anterior", None, _cmd, 0.9)
 
+    # -- Troca de musica vaga ("troca pra mim a musica", "troca a
+    # musica", "troca a musica pra mim"): sem nome, pergunta qual
+    # musica em vez de cair na LLM. "troca/muda + playlist/curtidas"
+    # ja foi tratado acima (curtidas / playlist); aqui nao ha
+    # playlist, curtidas nem nome. --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:troca|trocar)\s+"
+                r"(?:pra\s+mim\s+)?(?:a\s+)?musica"
+                r"(?:\s+pra\s+mim)?\s*$", texto):
+        return _resultado("spotify_tocar", None, None, 0.7)
+
     # -- Volume mais alto / mais baixo ("deixa o volume mais alto") --
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:deixa|deixar|coloca|"
                  r"colocar|bota)\s+(?:o\s+)?(?:volume|som)\s+mais\s+"
@@ -1248,16 +1300,15 @@ def _detectar_spotify(texto):
     # sao N passos, como "mais dois" ("aumenta o volume em mais 2"
     # = +2; antes nao casava em nenhum padrao e caia na LLM).
     _sufixo_vol = r"(?:\s+(?:um\s+pouco|mais|ai|por\s+favor|pra\s+mim))*\s*$"
+    _num_vol = r"(" + _NUMERO_VOLUME + r"|\d{1,3})"
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:aumenta|aumentar|sobe|subir)"
                  r"\s+(?:mais\s+)?(?:o\s+)?(?:volume|som)"
-                 r"(?:\s+(?:em\s+)?mais\s+(um|dois|tres|\d{1,3}))?"
+                 r"(?:\s+(?:em\s+)?mais\s+" + _num_vol + r")?"
                  r"(?:\s+em\s+(\d{1,3}))?" + _sufixo_vol, texto)
     if m:
         if m.group(1):
             # "mais N": N passos ("mais dois" e "em mais 2" sao +2).
-            _g = m.group(1)
-            _n = max(1, min(10, int(_g) if _g.isdigit()
-                            else _PALAVRAS_VOLUME.get(_g, 1)))
+            _n = max(1, min(10, _numero_volume(m.group(1))))
         elif m.group(2):
             # "em N": N pontos ("em 20" = +2 passos de 10).
             _n = max(1, min(10, int(m.group(2)) // 10 or 1))
@@ -1267,17 +1318,15 @@ def _detectar_spotify(texto):
         if m.group(1):
             _cmd += " mais " + m.group(1)
         return _resultado("spotify_volume_mais", "+%d" % _n, _cmd, 0.9)
-    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:diminui|diminuir|abaixa|"
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:diminui|diminuir|diminua|abaixa|"
                  r"abaixar|baixa|baixar|reduz|reduzir)"
                  r"\s+(?:mais\s+)?(?:o\s+)?(?:volume|som)"
-                 r"(?:\s+(?:em\s+)?mais\s+(um|dois|tres|\d{1,3}))?"
+                 r"(?:\s+(?:em\s+)?mais\s+" + _num_vol + r")?"
                  r"(?:\s+em\s+(\d{1,3}))?" + _sufixo_vol, texto)
     if m:
         if m.group(1):
             # "mais N": N passos ("mais dois" e "em mais 2" sao -2).
-            _g = m.group(1)
-            _n = max(1, min(10, int(_g) if _g.isdigit()
-                            else _PALAVRAS_VOLUME.get(_g, 1)))
+            _n = max(1, min(10, _numero_volume(m.group(1))))
         elif m.group(2):
             # "em N": N pontos ("em 20" = -2 passos de 10).
             _n = max(1, min(10, int(m.group(2)) // 10 or 1))
@@ -1287,6 +1336,60 @@ def _detectar_spotify(texto):
         if m.group(1):
             _cmd += " mais " + m.group(1)
         return _resultado("spotify_volume_menos", "-%d" % _n, _cmd, 0.9)
+
+    # -- Volume em pontos ("aumenta um por cento" = +1 PONTO, nao
+    # nivel; "diminui menos dois por cento" = -2 pontos): unidade
+    # nova, caminho distinto de +N niveis (cada nivel vale 10
+    # pontos). Intencoes proprias (spotify_volume_*_pontos) para o
+    # despacho nao multiplicar por 10. --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:aumenta|aumentar|sobe|subir)"
+                 r"\s+(?:mais\s+)?" + _num_vol +
+                 r"\s+por\s+cento"
+                 r"(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?" + _sufixo_vol, texto)
+    if m:
+        _n = max(1, min(100, _numero_volume(m.group(1))))
+        return _resultado("spotify_volume_mais_pontos", "+%d" % _n,
+                          "zeus aumenta o volume", 0.9)
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:diminui|diminuir|diminua|abaixa|"
+                 r"abaixar|baixa|baixar|reduz|reduzir)"
+                 r"\s+(?:mais\s+|menos\s+)?" + _num_vol +
+                 r"\s+por\s+cento"
+                 r"(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?" + _sufixo_vol, texto)
+    if m:
+        _n = max(1, min(100, _numero_volume(m.group(1))))
+        return _resultado("spotify_volume_menos_pontos", "-%d" % _n,
+                          "zeus diminui o volume", 0.9)
+
+    # -- Volume com numero puro ("aumenta dois", "aumenta tres o
+    # volume", "aumenta quatro volume", "aumenta mais um/dois",
+    # "aumenta de um", "diminui menos um/dois", "abaixa dois"): o
+    # verbo + numero por extenso ou digito, com ou sem a palavra
+    # volume/som, numero antes ou depois do volume. O numero e N
+    # niveis (N x 10 pontos), como o "mais N" acima. --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:aumenta|aumentar|sobe|subir)"
+                 r"\s+(?:mais\s+|de\s+)?" + _num_vol +
+                 r"(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?" + _sufixo_vol, texto)
+    if m:
+        _n = max(1, min(10, _numero_volume(m.group(1))))
+        return _resultado("spotify_volume_mais", "+%d" % _n,
+                          "zeus aumenta o volume", 0.9)
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:diminui|diminuir|diminua|abaixa|"
+                 r"abaixar|baixa|baixar|reduz|reduzir)"
+                 r"\s+(?:mais\s+|de\s+|menos\s+)?" + _num_vol +
+                 r"(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?" + _sufixo_vol, texto)
+    if m:
+        _n = max(1, min(10, _numero_volume(m.group(1))))
+        return _resultado("spotify_volume_menos", "-%d" % _n,
+                          "zeus diminui o volume", 0.9)
+
+    # -- "menos N" nu ("menos dois" = -2 niveis): so quando a mensagem
+    # inteira e "menos <numero>", para nao roubar outros contextos. --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?menos\s+" + _num_vol +
+                 r"\s*$", texto)
+    if m:
+        _n = max(1, min(10, _numero_volume(m.group(1))))
+        return _resultado("spotify_volume_menos", "-%d" % _n,
+                          "zeus diminui o volume", 0.9)
 
     # -- Volume absoluto ("volume 50", "coloca o volume em 70") --
     # "bota"/"puxa" tambem chegam aqui: o ramo "toca X" acima os aceita
@@ -1846,6 +1949,58 @@ _AUTOTESTE = [
     ("o que ta tocando?", "spotify_tocando", None),
     ("o que esta tocando agora", "spotify_tocando", None),
     ("tocando agora", "spotify_tocando", None),
+    # Frases naturais (07/12/2026 ~17:44-17:51): numero puro por
+    # extenso, "por cento" (+N pontos, nao niveis), "menos N",
+    # "de um", "diminua", "troca a musica" vaga, "outro CD" vago,
+    # "mais curtidas" apos "toca" -- e as regressoes que nao podem
+    # quebrar (TV, pergunta sobre o volume, pedido misto).
+    ("zeus aumenta o volume no spotify", "spotify_volume_mais", "+1"),
+    ("zeus aumenta um por cento", "spotify_volume_mais_pontos", "+1"),
+    ("zeus aumenta cinco por cento", "spotify_volume_mais_pontos", "+5"),
+    ("diminui dois por cento", "spotify_volume_menos_pontos", "-2"),
+    ("aumenta dois", "spotify_volume_mais", "+2"),
+    ("aumenta tres o volume", "spotify_volume_mais", "+3"),
+    ("aumenta quatro volume", "spotify_volume_mais", "+4"),
+    ("zeus abaixa tres", "spotify_volume_menos", "-3"),
+    ("abaixa dois volume", "spotify_volume_menos", "-2"),
+    ("zeus aumenta tres", "spotify_volume_mais", "+3"),
+    ("aumenta mais tres no volume", "spotify_volume_mais", "+3"),
+    ("diminua mais tres no volume do spotify", "spotify_volume_menos", "-3"),
+    ("zeus aumenta um", "spotify_volume_mais", "+1"),
+    ("aumenta quatro", "spotify_volume_mais", "+4"),
+    ("aumenta cinco", "spotify_volume_mais", "+5"),
+    ("aumenta dez", "spotify_volume_mais", "+10"),
+    ("diminui dez", "spotify_volume_menos", "-10"),
+    ("zeus abaixa dois", "spotify_volume_menos", "-2"),
+    ("diminui menos um", "spotify_volume_menos", "-1"),
+    ("diminui menos dois", "spotify_volume_menos", "-2"),
+    ("menos dois", "spotify_volume_menos", "-2"),
+    ("menos um", "spotify_volume_menos", "-1"),
+    ("aumenta de um", "spotify_volume_mais", "+1"),
+    ("aumenta mais um", "spotify_volume_mais", "+1"),
+    ("aumenta mais dois", "spotify_volume_mais", "+2"),
+    ("diminui um", "spotify_volume_menos", "-1"),
+    ("diminui dois", "spotify_volume_menos", "-2"),
+    ("diminui tres", "spotify_volume_menos", "-3"),
+    ("aumenta o volume mais quatro", "spotify_volume_mais", "+4"),
+    ("aumenta dois o volume", "spotify_volume_mais", "+2"),
+    ("sobe dois", "spotify_volume_mais", "+2"),
+    ("zeus troca pra mim a musica", "spotify_tocar", None),
+    ("troca a musica", "spotify_tocar", None),
+    ("troca a musica pra mim", "spotify_tocar", None),
+    ("toca outro cd", "spotify_album", None),
+    ("toca um outro cd", "spotify_album", None),
+    ("coloca outro cd", "spotify_album", None),
+    ("toca outro album", "spotify_album", None),
+    ("toca as musicas mais curtidas do meu spotify", "spotify_curtidas", None),
+    ("zeus toca as musicas mais curtidas do meu spotify", "spotify_curtidas", None),
+    ("tocar as musicas mais curtidas do meu spotify", "spotify_curtidas", None),
+    ("toca minhas musicas mais curtidas", "spotify_curtidas", None),
+    ("zeus coloca o cd musica tal no spotify", "spotify_album", "musica tal"),
+    ("zeus coloca o cd completo da marilia mendonca no spotify", "spotify_album", "marilia mendonca"),
+    ("toca imagine e me lembra as 15h", None, None),
+    ("aumenta o volume da tv", None, None),
+    ("o volume aumenta sozinho?", None, None),
     ("o que e spotify?", None, None),
     ("voce consegue tocar musica?", None, None),
     # Trader (estado, so leitura)

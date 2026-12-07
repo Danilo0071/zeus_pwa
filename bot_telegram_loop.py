@@ -4686,8 +4686,11 @@ def _tg_spotify_playlist(nome):
     if _tg_spotify_normalizar(nome) in (
             "curtidas", "de curtidas", "minhas curtidas",
             "musicas curtidas", "mais curtidas", "as curtidas",
-            "as musicas curtidas", "de musicas curtidas",
-            "de minhas curtidas", "das curtidas", "das musicas curtidas"):
+            "as musicas curtidas", "musicas mais curtidas",
+            "as musicas mais curtidas", "de musicas curtidas",
+            "de minhas curtidas", "de musicas mais curtidas",
+            "das curtidas", "das musicas curtidas",
+            "das musicas mais curtidas"):
         return _tg_spotify_curtidas()
     sp = _tg_spotify_cliente()
     if sp is None:
@@ -4938,22 +4941,28 @@ def _tg_spotify_volume_chamar(sp, novo):
         raise
 
 
-def _tg_spotify_volume(nivel=None, delta=None):
-    """Ajusta o volume: nivel absoluto (0-100) ou delta em passos de 10
-    (mesmo passo dos botoes da sidebar do app)."""
+def _tg_spotify_volume(nivel=None, delta=None, delta_pontos=None):
+    """Ajusta o volume: nivel absoluto (0-100), delta em passos de 10
+    (mesmo passo dos botoes da sidebar do app) ou delta em PONTOS
+    ("aumenta um por cento" = +1 ponto, nao nivel)."""
     sp = _tg_spotify_cliente()
     if sp is None:
         return _TG_SPOTIFY_SEM_CREDENCIAL
     try:
         if nivel is not None:
             novo = max(0, min(100, int(nivel)))
+        elif delta_pontos is not None:
+            novo = max(0, min(100, _tg_spotify_volume_atual(sp)
+                               + int(delta_pontos)))
         elif delta is not None:
             novo = max(0, min(100, _tg_spotify_volume_atual(sp)
                                + int(delta) * _TG_SPOTIFY_PASSO_VOLUME))
         else:
             return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
         _tg_spotify_volume_chamar(sp, novo)
-        icone = "🔉" if (delta is not None and int(delta) < 0) else "🔊"
+        icone = "🔉" if ((delta is not None and int(delta) < 0)
+                         or (delta_pontos is not None
+                             and int(delta_pontos) < 0)) else "🔊"
         return "%s Volume: %d%%." % (icone, novo)
     except Exception as e:
         return _tg_spotify_erro(e)
@@ -4983,7 +4992,9 @@ def _tg_spotify_comando(acao, argumento=None):
     do _zf_spotify_comando do app). Devolve sempre uma string em pt-BR.
     Acoes: tocar, playlist (inclui as privadas do usuario), curtidas
     (musicas curtidas), album (album/CD por nome), pausar, continuar,
-    proxima, anterior, volume, volume_mais/volume_menos, tocando."""
+    proxima, anterior, volume, volume_mais/volume_menos,
+    volume_mais_pontos/volume_menos_pontos ("por cento": pontos, nao
+    niveis), tocando."""
     acao = (acao or "").strip().lower()
     arg = "" if argumento is None else str(argumento).strip()
     if acao == "curtidas":
@@ -4993,7 +5004,7 @@ def _tg_spotify_comando(acao, argumento=None):
     if acao == "tocar":
         if not arg:
             return "Qual música você quer ouvir?"
-        termo = re.sub(r"(?i)\s+no\s+spotify\s*$", "", arg).strip()
+        termo = re.sub(r"(?i)\s+(?:(?:no|do|em)\s+)?(?:meu\s+)?spotify\s*$", "", arg).strip()
         # Limpeza igual a do detector (_limpar_termo_musica): o termo
         # chega aqui cru pelo portao "zeus" ("a musica Evidencia") ou
         # ja limpo pelo detector ("evidencia"). Sem isso a busca ia
@@ -5008,9 +5019,20 @@ def _tg_spotify_comando(acao, argumento=None):
             # Pedido vago ("toca uma musica", "toca aquela musica"):
             # pergunta qual musica em vez de buscar "uma musica".
             return "Qual música você quer ouvir?"
-        if re.match(r"(?i)^(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?curtidas\s*$", termo) \
-                or re.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+curtidas\s*$", termo):
+        # Pedido duplo misturado ("toca X e me lembra as 15h", que
+        # chega aqui pelo portao "zeus" sem passar pelo detector):
+        # nao busca o termo poluido; pergunta qual musica primeiro.
+        if re.search(r"(?i)\be\s+(?:me\s+)?(?:lembra|lembre|avisa|avise|recorda|recorde)\b", termo):
+            return ("Você pediu duas coisas juntas (tocar e um lembrete). "
+                    "Qual música você quer ouvir primeiro?")
+        if re.match(r"(?i)^(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?(?:mais\s+)?curtidas\s*$", termo) \
+                or re.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+(?:mais\s+)?curtidas\s*$", termo):
             return _tg_spotify_curtidas()
+        # "outro CD" vago ("toca outro cd", "toca um outro cd"): o
+        # pedido nao nomeia o album -- pergunta qual CD em vez de
+        # buscar uma faixa chamada "outro cd".
+        if re.match(r"(?i)^(?:(?:o|um|uma)\s+)?outro\s+(?:cd|album|álbum|disco)\s*$", termo):
+            return _tg_spotify_album("")
         _m_al = re.match(r"(?i)^(?:o\s+)?(?:cd|album|álbum|disco)\s+(.+)$", termo)
         if _m_al:
             return _tg_spotify_album(_m_al.group(1))
@@ -5051,6 +5073,16 @@ def _tg_spotify_comando(acao, argumento=None):
         passos = max(1, min(10, passos))
         return _tg_spotify_volume(
             delta=passos if acao == "volume_mais" else -passos)
+    if acao in ("volume_mais_pontos", "volume_menos_pontos"):
+        # "por cento": pontos na escala 0-100, nao niveis de 10.
+        pontos = 1
+        try:
+            pontos = abs(int(arg.lstrip("+"))) if arg else 1
+        except Exception:
+            pontos = 1
+        pontos = max(1, min(100, pontos))
+        return _tg_spotify_volume(
+            delta_pontos=pontos if acao == "volume_mais_pontos" else -pontos)
     if acao == "tocando":
         return _tg_spotify_tocando()
     return "Não entendi o comando de Spotify. Tente `zeus ajuda` para ver os comandos."
@@ -5069,6 +5101,8 @@ _SPOTIFY_DUPLO_ACOES = {
     "spotify_volume": "volume",
     "spotify_volume_mais": "volume_mais",
     "spotify_volume_menos": "volume_menos",
+    "spotify_volume_mais_pontos": "volume_mais_pontos",
+    "spotify_volume_menos_pontos": "volume_menos_pontos",
     "spotify_tocando": "tocando",
 }
 
@@ -5111,6 +5145,8 @@ _TG_SPOTIFY_DUPLO_ROTULOS = {
     "volume": "ajustar o volume",
     "volume_mais": "aumentar o volume",
     "volume_menos": "diminuir o volume",
+    "volume_mais_pontos": "aumentar o volume",
+    "volume_menos_pontos": "diminuir o volume",
     "tocando": "ver o que está tocando",
 }
 
@@ -5192,8 +5228,8 @@ def _tg_spotify(texto, chat_id):
     """
     _t = (texto or "").strip()
     _m = re.match(r"(?i)^zeus[,:]?\s+(?:toca|tocar|toque)\s+"
-                  r"(?:(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?curtidas|"
-                  r"(?:as\s+)?m[uú]sicas\s+curtidas)\s*$", _t)
+                  r"(?:(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?(?:mais\s+)?curtidas|"
+                  r"(?:as\s+)?m[uú]sicas\s+(?:mais\s+)?curtidas)\s*$", _t)
     if _m:
         return _tg_spotify_comando("curtidas")
     _m = re.match(r"(?i)^zeus[,:]?\s+(?:toca|tocar|toque)\s+"
@@ -5216,28 +5252,68 @@ def _tg_spotify(texto, chat_id):
         if _nivel_tg is None:
             _nivel_tg = "100" if _m.group(2).lower().startswith("max") else "0"
         return _tg_spotify_comando("volume", _nivel_tg)
-    _m = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3}))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
     if _m:
         if _m.group(2):
             _passos = max(1, min(10, int(_m.group(2)) // 10 or 1))
         else:
-            _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
-                (_m.group(1) or "um").lower(), 1)
+            _g1 = _m.group(1) or "um"
+            _passos = int(_g1) if _g1.isdigit() else {"um": 1, "dois": 2, "tres": 3, "três": 3, "quatro": 4,
+                       "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                       "nove": 9, "dez": 10}.get(_g1.lower(), 1)
         return _tg_spotify_comando("volume_mais", "+%d" % _passos)
-    _m = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|diminua|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3}))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
     if _m:
         if _m.group(2):
             _passos = max(1, min(10, int(_m.group(2)) // 10 or 1))
         else:
-            _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
-                (_m.group(1) or "um").lower(), 1)
+            _g1 = _m.group(1) or "um"
+            _passos = int(_g1) if _g1.isdigit() else {"um": 1, "dois": 2, "tres": 3, "três": 3, "quatro": 4,
+                       "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                       "nove": 9, "dez": 10}.get(_g1.lower(), 1)
         return _tg_spotify_comando("volume_menos", "-%d" % _passos)
+    # Numero puro e "por cento" no portao ("zeus aumenta dois", "zeus
+    # aumenta um por cento"): sem isto o portao engolia a frase em
+    # silencio (tratar_update retorna sem responder quando _tg_spotify
+    # devolve None) e o detector nunca era consultado.
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?(um|dois|tres|três|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})\s+por\s+cento(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
+    if _m:
+        _pts = {"um": 1, "dois": 2, "tres": 3, "três": 3, "quatro": 4,
+                "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                "nove": 9, "dez": 10}.get(_m.group(1).lower(), 1) \
+            if not _m.group(1).isdigit() else int(_m.group(1))
+        return _tg_spotify_comando("volume_mais_pontos",
+                                   "+%d" % max(1, min(100, _pts)))
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|diminua|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+|menos\s+)?(um|dois|tres|três|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})\s+por\s+cento(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
+    if _m:
+        _pts = {"um": 1, "dois": 2, "tres": 3, "três": 3, "quatro": 4,
+                "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                "nove": 9, "dez": 10}.get(_m.group(1).lower(), 1) \
+            if not _m.group(1).isdigit() else int(_m.group(1))
+        return _tg_spotify_comando("volume_menos_pontos",
+                                   "-%d" % max(1, min(100, _pts)))
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+|de\s+)?(um|dois|tres|três|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
+    if _m:
+        _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3, "quatro": 4,
+                   "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                   "nove": 9, "dez": 10}.get(_m.group(1).lower(), 1) \
+            if not _m.group(1).isdigit() else int(_m.group(1))
+        return _tg_spotify_comando("volume_mais",
+                                   "+%d" % max(1, min(10, _passos)))
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|diminua|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+|de\s+|menos\s+)?(um|dois|tres|três|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
+    if _m:
+        _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3, "quatro": 4,
+                   "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                   "nove": 9, "dez": 10}.get(_m.group(1).lower(), 1) \
+            if not _m.group(1).isdigit() else int(_m.group(1))
+        return _tg_spotify_comando("volume_menos",
+                                   "-%d" % max(1, min(10, _passos)))
     # Variacoes sem numero/passo: respondem em vez de cair no silencio.
     if re.match(r"(?i)^zeus[,:]?\s+volume\b", _t):
         return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
     if re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?o\s+(?:volume|som)\b", _t):
         return _tg_spotify_comando("volume_mais", "+1")
-    if re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)\b", _t):
+    if re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|diminua|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)\b", _t):
         return _tg_spotify_comando("volume_menos", "-1")
     _tl = _t.lower()
     _simples = (
@@ -7604,28 +7680,65 @@ def _assistente_termo_e_so_noticia(termo):
 # Roteador do assistente (só recebe o que não casou com o trader)
 # ---------------------------------------------------------------------------
 
+# Numero de passos (1-10) numa frase de volume, para a safety net:
+# "mais N" primeiro, depois numero solto por extenso/digito (antes ou
+# depois de volume/som). Espelho em app.py (_zf_spotify_volume_passos).
+_TG_SPOTIFY_PALAVRAS_VOLUME = {"um": 1, "dois": 2, "tres": 3, "quatro": 4,
+                               "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                               "nove": 9, "dez": 10}
+
+
+def _assistente_spotify_volume_passos(n):
+    m = re.search(r"\bmais\s+(um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})\b", n)
+    if m:
+        _g = m.group(1)
+        return max(1, min(10, int(_g) if _g.isdigit()
+                          else _TG_SPOTIFY_PALAVRAS_VOLUME.get(_g, 1)))
+    m = re.search(r"\b(um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})\b", n)
+    if m:
+        _g = m.group(1)
+        return max(1, min(10, int(_g) if _g.isdigit()
+                          else _TG_SPOTIFY_PALAVRAS_VOLUME.get(_g, 1)))
+    return 1
+
+
 def _assistente_spotify_volume_nl(texto):
     """Fallback de volume em linguagem natural: ("acao", argumento) ou
     None. So dispara quando a frase fala de volume/som COM verbo de
     subir/descer ou numero -- "o volume esta alto" (pergunta) nao
-    casa. Espelho de _zf_spotify_volume_nl do app."""
+    casa. A magnitude vem do numero solto ("aumenta tres o volume"
+    = +3, nao +1) e "por cento" vira pontos, nao niveis. Guardas:
+    volume de outro aparelho ("aumenta o volume da tv") e pergunta/
+    afirmacao sobre o volume ("o volume aumenta sozinho?") nao sao
+    comando de volume do Spotify. Espelho de _zf_spotify_volume_nl
+    do app."""
     try:
         n = _assistente_normalizar(texto or "")
     except Exception:
         n = (texto or "").strip().lower()
+    if re.search(r"\b(tv|televisao)\b", n):
+        return None
+    if re.search(r"^(?:o\s+)?(?:volume|som)\s+(?:aumenta|aumentar|sobe|subir|"
+                 r"diminui|diminuir|diminua|abaixa|abaixar|baixa|baixar|"
+                 r"reduz|reduzir)\b", n):
+        return None
     if not re.search(r"\b(volume|som)\b", n):
         return None
+    _m_pc = re.search(r"\b(um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})\s+por\s+cento\b", n)
+    if _m_pc:
+        _g = _m_pc.group(1)
+        _pts = max(1, min(100, int(_g) if _g.isdigit()
+                          else _TG_SPOTIFY_PALAVRAS_VOLUME.get(_g, 1)))
+        if re.search(r"\b(aumenta|aumentar|sobe|subir|mais alto)\b", n):
+            return ("volume_mais_pontos", "+%d" % _pts)
+        if re.search(r"\b(diminui|diminuir|diminua|abaixa|abaixar|baixa|baixar|reduz|"
+                     r"reduzir|mais baixo)\b", n):
+            return ("volume_menos_pontos", "-%d" % _pts)
     if re.search(r"\b(aumenta|aumentar|sobe|subir|mais alto)\b", n):
-        m = re.search(r"\bmais\s+(um|dois|tres)\b", n)
-        passos = {"um": 1, "dois": 2, "tres": 3}.get(
-            m.group(1), 1) if m else 1
-        return ("volume_mais", "+%d" % passos)
-    if re.search(r"\b(diminui|diminuir|abaixa|abaixar|baixa|baixar|reduz|"
+        return ("volume_mais", "+%d" % _assistente_spotify_volume_passos(n))
+    if re.search(r"\b(diminui|diminuir|diminua|abaixa|abaixar|baixa|baixar|reduz|"
                  r"reduzir|mais baixo)\b", n):
-        m = re.search(r"\bmais\s+(um|dois|tres)\b", n)
-        passos = {"um": 1, "dois": 2, "tres": 3}.get(
-            m.group(1), 1) if m else 1
-        return ("volume_menos", "-%d" % passos)
+        return ("volume_menos", "-%d" % _assistente_spotify_volume_passos(n))
     m = re.search(r"\b(volume|som)\s+no\s+(maximo|minimo)\b", n)
     if m:
         return ("volume", "100" if m.group(2) == "maximo" else "0")
@@ -7870,7 +7983,8 @@ def _assistente_responder_interno(texto, chat_id):
                          "spotify_album", "spotify_pausar",
                          "spotify_continuar", "spotify_proxima", "spotify_anterior",
                          "spotify_volume", "spotify_volume_mais",
-                         "spotify_volume_menos", "spotify_tocando"):
+                         "spotify_volume_menos", "spotify_volume_mais_pontos",
+                         "spotify_volume_menos_pontos", "spotify_tocando"):
                 # Spotify em linguagem natural ("toca imagine", "toca a
                 # musica Evidencia no Spotify", "quero ouvir imagine"):
                 # o detector ja devolve a acao + o argumento limpo.
@@ -7890,6 +8004,8 @@ def _assistente_responder_interno(texto, chat_id):
                     "spotify_volume": "volume",
                     "spotify_volume_mais": "volume_mais",
                     "spotify_volume_menos": "volume_menos",
+                    "spotify_volume_mais_pontos": "volume_mais_pontos",
+                    "spotify_volume_menos_pontos": "volume_menos_pontos",
                     "spotify_tocando": "tocando",
                 }[_int2]
                 return _tg_spotify_comando(_acao_sp, _arg2)
