@@ -9118,7 +9118,8 @@ def _zf_chamada_groq_direta(prompt_texto: str) -> str:
         api_key = ""
     if not api_key:
         return ""
-    for modelo in ("llama-3.3-70b-versatile", "llama-3.1-8b-instant"):
+    # Groq aposentou os dois llama em 16/08/2026 (free/dev): HTTP 400.
+    for modelo in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
         try:
             r = requests.post(
                 "https://api.groq.com/openai/v1/chat/completions",

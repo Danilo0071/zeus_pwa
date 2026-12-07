@@ -5315,7 +5315,10 @@ _ASSISTENTE_ORQUESTRADOR_CLS = None
 _ASSISTENTE_ESTADO = None
 
 _GROQ_URL_ASSISTENTE = "https://api.groq.com/openai/v1/chat/completions"
-_GROQ_MODEL_ASSISTENTE = "llama-3.3-70b-versatile"
+# Groq aposentou o llama-3.3-70b-versatile em 16/08/2026 (free/dev):
+# chamadas com ele devolvem HTTP 400 model_decommissioned. Substituto
+# oficial da Groq: openai/gpt-oss-120b.
+_GROQ_MODEL_ASSISTENTE = "openai/gpt-oss-120b"
 _NVIDIA_URL_ASSISTENTE = "https://integrate.api.nvidia.com/v1/chat/completions"
 _NVIDIA_MODEL_ASSISTENTE = "nvidia/nemotron-3.5-lightning-30b-a3b"  # rapido (padrao)
 _AHMIA_BUSCA_URL = "https://ahmia.fi/search/?q=teste"
@@ -5402,7 +5405,7 @@ def _assistente_salvar_perfil(perfil):
 # ---------------------------------------------------------------------------
 
 def _assistente_chamar_groq(prompt, system=None):
-    """Groq (llama-3.3-70b-versatile). Devolve (ok, texto)."""
+    """Groq (openai/gpt-oss-120b). Devolve (ok, texto)."""
     chave = (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip()
     if not chave:
         return False, ""
@@ -5419,7 +5422,10 @@ def _assistente_chamar_groq(prompt, system=None):
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0.4,
-                "max_tokens": 1200,
+                # gpt-oss é modelo de raciocínio: os tokens de raciocínio
+                # oculto descontam do mesmo teto (ver app.py); 4096 dá
+                # margem para a resposta visível não ser cortada.
+                "max_tokens": 4096,
             },
             timeout=60,
         )
