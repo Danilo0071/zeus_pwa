@@ -71,12 +71,23 @@ Uso no Actions: ``python agentes/rotina_diaria.py`` (a partir da raiz
 do repo). Testes offline com mocks: ``python agentes/rotina_diaria.py
 --testes``. Saída: exit 0 quando rodou sem crash (passos pulados são
 informados no resumo); exit != 0 só em exceção inesperada.
+
+Rate limit (HTTP 429): as chamadas de LLM tentam de novo com
+backoff exponencial (respeitando Retry-After, no máximo 3
+tentativas por modelo) e, se o 429 persistir na Groq, o
+``_chamar_groq`` cai para o fallback openai/gpt-oss-20b, que tem
+balde próprio de cota. Se o fallback também limitar, a rotina
+degrada com honestidade: o erro fica no resumo e o passo segue
+vazio, sem travar o run. Limite diário esgotado não se resolve
+com retry — nesse caso o run pode voltar vazio do mesmo jeito.
 """
 
 import json
 import os
+import random
 import sqlite3
 import sys
+import time
 import types
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -140,6 +151,31 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # oficial da Groq: openai/gpt-oss-120b (o outro indicado,
 # qwen/qwen3.6-27b, também foi aposentado em 14/09/2026 — não usar).
 GROQ_MODEL = "openai/gpt-oss-120b"
+# Fallback quando o principal limita (HTTP 429 persistente): o
+# openai/gpt-oss-20b é modelo de produção, NÃO está aposentado (a
+# página oficial de deprecações da Groq lista como aposentados o
+# llama-3.1-8b-instant e o llama-3.3-70b-versatile, ambos em
+# 16/08/2026, e o qwen/qwen3.6-27b em 14/09/2026 — nenhum deles
+# pode ser fallback) e é o substituto oficial indicado pela Groq
+# para o llama-3.1-8b-instant. Os limites da Groq são POR MODELO
+# (free tier, console.groq.com/docs/rate-limits, lido em
+# 2026-12-07: 30 req/min, 1.000 req/dia, 8.000 tokens/min e
+# 200.000 tokens/dia tanto para o 120b quanto para o 20b), então
+# o fallback tem um balde próprio de cota; sendo menor, também
+# gasta menos tokens de raciocínio por chamada. Não depende de
+# GEMINI_API_KEY (ausente nos secrets do Actions).
+GROQ_MODEL_FALLBACK = "openai/gpt-oss-20b"
+# Retry em HTTP 429 (Groq e Gemini): no máximo 3 tentativas por
+# modelo. Espera com backoff exponencial (base 2 s, dobra a cada
+# tentativa, + jitter de até 1 s), respeitando o header
+# Retry-After quando ele vem; cada espera é limitada a 30 s e o
+# total esperado por modelo a 30 s, para o run caber no timeout
+# de 30 min do workflow (.github/workflows/zeus-aprendizado.yml)
+# mesmo se várias chamadas limitarem no mesmo dia.
+LLM_TENTATIVAS_MAX = 3
+LLM_ESPERA_BASE_S = 2.0
+LLM_ESPERA_MAX_S = 30.0
+LLM_ESPERA_TOTAL_MAX_S = 30.0
 GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
@@ -321,83 +357,195 @@ def _registrar_erro_llm(texto):
     _ULTIMO_ERRO_LLM = str(texto or "")[:300]
 
 
+def _espera_apos_429(tentativa, resposta=None, ja_esperado=0.0):
+    """Segundos a esperar antes da próxima tentativa após HTTP 429.
+
+    Respeita o header Retry-After quando ele vem (a Groq o envia
+    junto com o 429); senão, backoff exponencial a partir de
+    LLM_ESPERA_BASE_S (2 s, 4 s, ...) com jitter de até 1 s.
+    Cada espera é limitada a LLM_ESPERA_MAX_S e o total esperado
+    por modelo a LLM_ESPERA_TOTAL_MAX_S; devolve 0 quando não há
+    mais orçamento de espera (o chamador desiste do retry).
+    """
+    restante = LLM_ESPERA_TOTAL_MAX_S - float(ja_esperado or 0.0)
+    if restante <= 0:
+        return 0.0
+    retry_after = None
+    try:
+        cabecalhos = getattr(resposta, "headers", None) or {}
+        retry_after = float(cabecalhos.get("retry-after", "") or "")
+    except (AttributeError, TypeError, ValueError):
+        retry_after = None
+    if retry_after is not None and retry_after > 0:
+        espera = min(retry_after, LLM_ESPERA_MAX_S, restante)
+    else:
+        espera = min(
+            LLM_ESPERA_BASE_S * (2 ** (int(tentativa) - 1)) + random.uniform(0, 1.0),
+            LLM_ESPERA_MAX_S,
+            restante,
+        )
+    return max(espera, 0.0)
+
+
+def _chamar_groq_modelo(modelo, chave, prompt, system=None):
+    """Uma chamada Groq num modelo, com retry em 429.
+
+    Devolve (ok, texto, erros, limitou): ``limitou`` é True só
+    quando o 429 persistiu após todas as tentativas — é o sinal
+    para o chamador tentar o modelo de fallback. Outros erros
+    (400, 500, rede, resposta inválida) não têm retry e voltam
+    com ``limitou`` False, como antes.
+    """
+    erros = []
+    esperado = 0.0
+    for tentativa in range(1, LLM_TENTATIVAS_MAX + 1):
+        try:
+            resp = requests.post(
+                GROQ_URL,
+                headers={"Authorization": "Bearer %s" % chave,
+                         "Content-Type": "application/json"},
+                json={
+                    "model": modelo,
+                    "messages": [
+                        {"role": "system", "content": system or "Você é o Zeus, um assistente útil."},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "temperature": 0.4,
+                    # gpt-oss é modelo de raciocínio: os tokens de raciocínio
+                    # oculto descontam do mesmo teto (ver app.py); 4096 dá
+                    # margem para a resposta visível não ser cortada.
+                    "max_tokens": 4096,
+                },
+                timeout=90,
+            )
+        except Exception as exc:
+            erro = "rede Groq: %s" % str(exc)[:120]
+            _registrar_erro_llm(erro)
+            return False, "", [erro], False
+        if resp.status_code == 200:
+            try:
+                texto = (resp.json()["choices"][0]["message"].get("content") or "").strip()
+            except Exception as exc:
+                erro = "resposta Groq inválida: %s" % str(exc)[:120]
+                _registrar_erro_llm(erro)
+                return False, "", [erro], False
+            return True, texto, [], False
+        if resp.status_code != 429:
+            # O corpo traz o motivo real (ex.: model_decommissioned);
+            # sem ele o log só mostra o código e a pane fica invisível.
+            erro = "Groq HTTP %s: %s" % (resp.status_code, resp.text[:300].strip())
+            _registrar_erro_llm(erro)
+            return False, "", [erro], False
+        # 429: rate limit. O log do run #3 (2026-12-07) mostrou que
+        # uma única tentativa mata a chamada na hora e a rotina
+        # inteira volta vazia; daqui em diante há retry + fallback.
+        erro = "Groq HTTP 429: %s" % resp.text[:300].strip()
+        erros.append(erro)
+        if tentativa >= LLM_TENTATIVAS_MAX:
+            break
+        espera = _espera_apos_429(tentativa, resp, esperado)
+        if espera <= 0:
+            _registrar_erro_llm(
+                "Groq 429 no modelo %s: sem orçamento de espera (%.0fs)"
+                % (modelo, LLM_ESPERA_TOTAL_MAX_S))
+            break
+        _registrar_erro_llm(
+            "Groq 429 no modelo %s (tentativa %d/%d): nova tentativa em %.1fs"
+            % (modelo, tentativa, LLM_TENTATIVAS_MAX, espera))
+        time.sleep(espera)
+        esperado += espera
+    erro = ("Groq 429 persistiu após %d tentativas no modelo %s"
+            % (LLM_TENTATIVAS_MAX, modelo))
+    _registrar_erro_llm(erro)
+    return False, "", erros + [erro], True
+
+
 def _chamar_groq(prompt, system=None):
-    """Groq (openai/gpt-oss-120b). Devolve (ok, texto, provedor, erros)."""
+    """Groq (openai/gpt-oss-120b). Devolve (ok, texto, provedor, erros).
+
+    Se o principal limitar (429) mesmo após os retries, tenta de
+    novo com o fallback openai/gpt-oss-20b, que tem balde próprio
+    de cota na Groq. Sem 429, o comportamento não muda: uma única
+    chamada no modelo principal, mesma resposta.
+    """
     chave = _segredo("GROQ_API_KEY")
     if not chave:
         _registrar_erro_llm("GROQ_API_KEY ausente")
         return False, "", "groq", ["GROQ_API_KEY ausente"]
-    try:
-        resp = requests.post(
-            GROQ_URL,
-            headers={"Authorization": "Bearer %s" % chave,
-                     "Content-Type": "application/json"},
-            json={
-                "model": GROQ_MODEL,
-                "messages": [
-                    {"role": "system", "content": system or "Você é o Zeus, um assistente útil."},
-                    {"role": "user", "content": prompt},
-                ],
-                "temperature": 0.4,
-                # gpt-oss é modelo de raciocínio: os tokens de raciocínio
-                # oculto descontam do mesmo teto (ver app.py); 4096 dá
-                # margem para a resposta visível não ser cortada.
-                "max_tokens": 4096,
-            },
-            timeout=90,
-        )
-    except Exception as exc:
-        erro = "rede Groq: %s" % str(exc)[:120]
-        _registrar_erro_llm(erro)
-        return False, "", "groq", [erro]
-    if resp.status_code != 200:
-        # O corpo traz o motivo real (ex.: model_decommissioned);
-        # sem ele o log só mostra o código e a pane fica invisível.
-        erro = "Groq HTTP %s: %s" % (resp.status_code, resp.text[:300].strip())
-        _registrar_erro_llm(erro)
-        return False, "", "groq", [erro]
-    try:
-        texto = (resp.json()["choices"][0]["message"].get("content") or "").strip()
-    except Exception as exc:
-        erro = "resposta Groq inválida: %s" % str(exc)[:120]
-        _registrar_erro_llm(erro)
-        return False, "", "groq", [erro]
-    return True, texto, "groq", []
+    ok, texto, erros, limitou = _chamar_groq_modelo(GROQ_MODEL, chave, prompt, system)
+    if ok:
+        return True, texto, "groq", []
+    if not limitou:
+        return False, "", "groq", erros
+    _registrar_erro_llm(
+        "Groq 429 persistiu no modelo %s; tentando fallback %s"
+        % (GROQ_MODEL, GROQ_MODEL_FALLBACK))
+    ok, texto, erros_fb, _limitou_fb = _chamar_groq_modelo(
+        GROQ_MODEL_FALLBACK, chave, prompt, system)
+    if ok:
+        return True, texto, "groq", []
+    erro = ("Groq 429 também no fallback %s; rotina segue sem esta resposta"
+            % GROQ_MODEL_FALLBACK)
+    _registrar_erro_llm(erro)
+    return False, "", "groq", erros + erros_fb + [erro]
 
 
 def _chamar_gemini(prompt, system=None):
-    """Gemini (gemini-2.5-flash). Devolve (ok, texto, provedor, erros)."""
+    """Gemini (gemini-2.5-flash). Devolve (ok, texto, provedor, erros).
+
+    Mesmo retry em 429 da Groq, por simetria (o revisor usa o
+    Gemini quando há chave). Sem 429, o comportamento não muda.
+    """
     chave = _segredo("GEMINI_API_KEY")
     if not chave:
         _registrar_erro_llm("GEMINI_API_KEY ausente")
         return False, "", "gemini", ["GEMINI_API_KEY ausente"]
-    try:
-        resp = requests.post(
-            GEMINI_URL,
-            headers={"Content-Type": "application/json", "x-goog-api-key": chave},
-            json={
-                "systemInstruction": {"parts": [{"text": system or "Você é o Zeus, um assistente útil."}]},
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.4, "maxOutputTokens": 2000},
-            },
-            timeout=90,
-        )
-    except Exception as exc:
-        erro = "rede Gemini: %s" % str(exc)[:120]
-        _registrar_erro_llm(erro)
-        return False, "", "gemini", [erro]
-    if resp.status_code != 200:
-        erro = "Gemini HTTP %s: %s" % (resp.status_code, resp.text[:300].strip())
-        _registrar_erro_llm(erro)
-        return False, "", "gemini", [erro]
-    try:
-        partes = resp.json()["candidates"][0]["content"]["parts"]
-        texto = "".join(p.get("text", "") for p in partes).strip()
-    except Exception as exc:
-        erro = "resposta Gemini inválida: %s" % str(exc)[:120]
-        _registrar_erro_llm(erro)
-        return False, "", "gemini", [erro]
-    return True, texto, "gemini", []
+    esperado = 0.0
+    for tentativa in range(1, LLM_TENTATIVAS_MAX + 1):
+        try:
+            resp = requests.post(
+                GEMINI_URL,
+                headers={"Content-Type": "application/json", "x-goog-api-key": chave},
+                json={
+                    "systemInstruction": {"parts": [{"text": system or "Você é o Zeus, um assistente útil."}]},
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.4, "maxOutputTokens": 2000},
+                },
+                timeout=90,
+            )
+        except Exception as exc:
+            erro = "rede Gemini: %s" % str(exc)[:120]
+            _registrar_erro_llm(erro)
+            return False, "", "gemini", [erro]
+        if resp.status_code == 200:
+            try:
+                partes = resp.json()["candidates"][0]["content"]["parts"]
+                texto = "".join(p.get("text", "") for p in partes).strip()
+            except Exception as exc:
+                erro = "resposta Gemini inválida: %s" % str(exc)[:120]
+                _registrar_erro_llm(erro)
+                return False, "", "gemini", [erro]
+            return True, texto, "gemini", []
+        if resp.status_code != 429:
+            erro = "Gemini HTTP %s: %s" % (resp.status_code, resp.text[:300].strip())
+            _registrar_erro_llm(erro)
+            return False, "", "gemini", [erro]
+        erro = "Gemini HTTP 429: %s" % resp.text[:300].strip()
+        if tentativa >= LLM_TENTATIVAS_MAX:
+            _registrar_erro_llm(
+                "Gemini 429 persistiu após %d tentativas" % LLM_TENTATIVAS_MAX)
+            return False, "", "gemini", [erro]
+        espera = _espera_apos_429(tentativa, resp, esperado)
+        if espera <= 0:
+            _registrar_erro_llm(
+                "Gemini 429: sem orçamento de espera (%.0fs)"
+                % LLM_ESPERA_TOTAL_MAX_S)
+            return False, "", "gemini", [erro]
+        _registrar_erro_llm(
+            "Gemini 429 (tentativa %d/%d): nova tentativa em %.1fs"
+            % (tentativa, LLM_TENTATIVAS_MAX, espera))
+        time.sleep(espera)
+        esperado += espera
 
 
 def _llm_tupla(prompt, papel):
@@ -857,9 +1005,11 @@ def _testes():
             os.environ[nome] = valor
 
     class _RespostaFalsa:
-        def __init__(self, status=200, dados=None):
+        def __init__(self, status=200, dados=None, text=None, headers=None):
             self.status_code = status
             self._dados = dados if dados is not None else {"ok": True, "result": {"message_id": 1}}
+            self.text = text if text is not None else json.dumps(self._dados, ensure_ascii=False)
+            self.headers = headers or {}
 
         def json(self):
             return self._dados
@@ -1121,6 +1271,159 @@ def _testes():
                 self.assertEqual(texto, "")
                 ok, texto, provedor, erros = _chamar_gemini("oi")
                 self.assertFalse(ok)
+
+        # --- Retry em 429 + fallback Groq (run #3, 2026-12-07) ---
+        def _resposta_groq_ok(self, texto="resposta ok"):
+            return _RespostaFalsa(
+                status=200,
+                dados={"choices": [{"message": {"content": texto}}]},
+                text=json.dumps({"choices": [{"message": {"content": texto}}]}))
+
+        def _resposta_429(self, retry_after=None):
+            cabecalhos = {}
+            if retry_after is not None:
+                cabecalhos["retry-after"] = str(retry_after)
+            return _RespostaFalsa(
+                status=429,
+                dados={"error": {"message": "Rate limit reached"}},
+                text='{"error": {"message": "Rate limit reached"}}',
+                headers=cabecalhos)
+
+        def test_groq_429_com_retry_after_tenta_de_novo_e_vence(self):
+            """(a) 429 com Retry-After: retry no mesmo modelo e sucesso."""
+            guardados = _sem_segredos()
+            self.addCleanup(_restaurar_segredos, guardados)
+            os.environ["GROQ_API_KEY"] = "fake-groq"
+            chamadas = []
+
+            def _post(url, **kw):
+                chamadas.append(kw["json"]["model"])
+                if len(chamadas) == 1:
+                    return self._resposta_429(retry_after=1)
+                return self._resposta_groq_ok("depois do 429")
+
+            with mock.patch.object(requests, "post", side_effect=_post), \
+                    mock.patch.object(time, "sleep") as dormir:
+                ok, texto, provedor, erros = _chamar_groq("oi")
+            self.assertTrue(ok)
+            self.assertEqual(texto, "depois do 429")
+            self.assertEqual(provedor, "groq")
+            self.assertEqual(erros, [])
+            # Só o modelo principal foi usado, 2 chamadas no total.
+            self.assertEqual(chamadas, [GROQ_MODEL, GROQ_MODEL])
+            # Retry-After: 1 foi respeitado (espera exata, sem backoff).
+            dormir.assert_called_once_with(1.0)
+
+        def test_groq_429_persistente_cai_para_fallback_e_gera_resposta(self):
+            """(b) 429 persistente no principal: fallback gera a resposta."""
+            guardados = _sem_segredos()
+            self.addCleanup(_restaurar_segredos, guardados)
+            os.environ["GROQ_API_KEY"] = "fake-groq"
+            chamadas = []
+
+            def _post(url, **kw):
+                modelo = kw["json"]["model"]
+                chamadas.append(modelo)
+                if modelo == GROQ_MODEL:
+                    return self._resposta_429()  # sem Retry-After: backoff
+                return self._resposta_groq_ok("via fallback")
+
+            with mock.patch.object(requests, "post", side_effect=_post), \
+                    mock.patch.object(time, "sleep") as dormir, \
+                    mock.patch.object(random, "uniform", return_value=0.0):
+                ok, texto, provedor, erros = _chamar_groq("oi")
+            self.assertTrue(ok)
+            self.assertEqual(texto, "via fallback")
+            self.assertEqual(provedor, "groq")
+            self.assertEqual(erros, [])
+            # 3 tentativas no principal, 1 no fallback.
+            self.assertEqual(chamadas, [GROQ_MODEL] * 3 + [GROQ_MODEL_FALLBACK])
+            # Backoff exponencial sem Retry-After: 2 s, depois 4 s.
+            self.assertEqual([c.args[0] for c in dormir.call_args_list], [2.0, 4.0])
+            # O log registra a troca para o fallback.
+            self.assertIn(GROQ_MODEL_FALLBACK, _ULTIMO_ERRO_LLM)
+
+        def test_groq_sem_429_nao_muda_comportamento(self):
+            """(c) Sem 429: uma chamada no principal, mesma resposta."""
+            guardados = _sem_segredos()
+            self.addCleanup(_restaurar_segredos, guardados)
+            os.environ["GROQ_API_KEY"] = "fake-groq"
+            chamadas = []
+
+            def _post(url, **kw):
+                chamadas.append(kw["json"]["model"])
+                return self._resposta_groq_ok("resposta direta")
+
+            with mock.patch.object(requests, "post", side_effect=_post), \
+                    mock.patch.object(time, "sleep") as dormir:
+                ok, texto, provedor, erros = _chamar_groq("oi")
+            self.assertTrue(ok)
+            self.assertEqual(texto, "resposta direta")
+            self.assertEqual(chamadas, [GROQ_MODEL])
+            dormir.assert_not_called()
+
+        def test_groq_429_nos_dois_modelos_falha_com_honestidade(self):
+            """429 nos dois modelos: falha, mas registra o motivo no log."""
+            guardados = _sem_segredos()
+            self.addCleanup(_restaurar_segredos, guardados)
+            os.environ["GROQ_API_KEY"] = "fake-groq"
+            chamadas = []
+
+            def _post(url, **kw):
+                chamadas.append(kw["json"]["model"])
+                return self._resposta_429()
+
+            with mock.patch.object(requests, "post", side_effect=_post), \
+                    mock.patch.object(time, "sleep"), \
+                    mock.patch.object(random, "uniform", return_value=0.0):
+                ok, texto, provedor, erros = _chamar_groq("oi")
+            self.assertFalse(ok)
+            self.assertEqual(texto, "")
+            self.assertEqual(chamadas, [GROQ_MODEL] * 3 + [GROQ_MODEL_FALLBACK] * 3)
+            self.assertTrue(any("429" in e for e in erros))
+            self.assertIn(GROQ_MODEL_FALLBACK, _ULTIMO_ERRO_LLM)
+
+        def test_gemini_429_tenta_de_novo(self):
+            """Gemini também retenta em 429, por simetria."""
+            guardados = _sem_segredos()
+            self.addCleanup(_restaurar_segredos, guardados)
+            os.environ["GEMINI_API_KEY"] = "fake-gemini"
+            chamadas = [0]
+
+            def _post(url, **kw):
+                chamadas[0] += 1
+                if chamadas[0] == 1:
+                    return self._resposta_429(retry_after=2)
+                return _RespostaFalsa(
+                    status=200,
+                    dados={"candidates": [{"content": {"parts": [{"text": "revisado"}]}}]})
+
+            with mock.patch.object(requests, "post", side_effect=_post), \
+                    mock.patch.object(time, "sleep") as dormir:
+                ok, texto, provedor, erros = _chamar_gemini("oi")
+            self.assertTrue(ok)
+            self.assertEqual(texto, "revisado")
+            self.assertEqual(chamadas[0], 2)
+            dormir.assert_called_once_with(2.0)
+
+        def test_groq_erro_400_nao_tenta_de_novo_nem_fallback(self):
+            """400 (ex.: modelo aposentado) não é 429: sem retry, sem fallback."""
+            guardados = _sem_segredos()
+            self.addCleanup(_restaurar_segredos, guardados)
+            os.environ["GROQ_API_KEY"] = "fake-groq"
+            chamadas = []
+
+            def _post(url, **kw):
+                chamadas.append(kw["json"]["model"])
+                return _RespostaFalsa(status=400, text="model_decommissioned")
+
+            with mock.patch.object(requests, "post", side_effect=_post), \
+                    mock.patch.object(time, "sleep") as dormir:
+                ok, texto, provedor, erros = _chamar_groq("oi")
+            self.assertFalse(ok)
+            self.assertEqual(chamadas, [GROQ_MODEL])
+            dormir.assert_not_called()
+            self.assertTrue(any("400" in e for e in erros))
 
     suite = unittest.TestLoader().loadTestsFromTestCase(TestRotinaDiaria)
     resultado = unittest.TextTestRunner(verbosity=2).run(suite)
