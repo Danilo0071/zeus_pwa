@@ -3262,6 +3262,37 @@ def enviar_telegram_longo(msg, chat_id=None, reply_markup=None):
 
 
 # ================= AGENTES AUTÔNOMOS — CONFIRMAR/CANCELAR (trava de segurança) ====
+def _tg_b2_propostas_saude():
+    """Saúde da leitura do espelho B2 de propostas (``memoria/propostas.json``).
+
+    Devolve "ok" | "sem_credenciais" | "sem_espelho" | "falha_leitura".
+    Nunca levanta. "sem_espelho" = B2 acessível mas o arquivo ainda não
+    existe (nenhuma proposta do app chegou); "ok" = arquivo lido.
+    "sem_credenciais"/"falha_leitura" = o bot NÃO consegue saber se há
+    propostas pendentes — nesse caso um "sim" ou CONFIRMAR não pode ser
+    tratado como "não há propostas" (ao vivo, isso virava conversa
+    genérica e a confirmação se perdia em silêncio). Só usa as funções
+    de B2 já existentes; roda só no caminho de confirmação, nunca por ciclo.
+    """
+    try:
+        if b2_authorize() is None:
+            return "sem_credenciais"
+    except Exception:
+        return "falha_leitura"
+    try:
+        arquivos = b2_listar("memoria/")
+    except Exception:
+        return "falha_leitura"
+    nomes = {str((a or {}).get("fileName") or "") for a in (arquivos or [])}
+    if "memoria/propostas.json" not in nomes:
+        return "sem_espelho"
+    try:
+        dados = b2_baixar("memoria/propostas.json")
+    except Exception:
+        return "falha_leitura"
+    return "ok" if dados is not None else "falha_leitura"
+
+
 def _tg_agentes_confirmacao(texto: str, chat_id: str) -> str:
     """Trata CONFIRMAR <id> / CANCELAR <id> do Telegram via orquestrador.
 
@@ -3295,8 +3326,15 @@ def _tg_agentes_confirmacao(texto: str, chat_id: str) -> str:
                 % (_pid, _res.get("erro") or "erro desconhecido"))
     if _acao == "cancelada":
         return "🚫 Proposta %s cancelada. Nada foi aplicado." % _pid
-    return ("ℹ️ Não apliquei nada: %s"
-            % (_res.get("erro") or "comando não reconhecido ou chat não autorizado."))
+    _erro = _res.get("erro") or "comando não reconhecido ou chat não autorizado."
+    if _erro == "proposta não encontrada" and _tg_b2_propostas_saude() in (
+            "sem_credenciais", "falha_leitura"):
+        # O espelho B2 não pôde ser lido: "não encontrada" mentiria — o
+        # problema pode ser o cofre, não a proposta. Nada foi aplicado.
+        return ("⚠️ Não consegui ler as propostas no B2 agora (o cofre não "
+                "respondeu), então não sei se a proposta %s existe. Tente de "
+                "novo em instantes — nada foi aplicado." % _pid)
+    return ("ℹ️ Não apliquei nada: %s" % _erro)
 
 
 def _tg_responder_callback(callback_query_id, texto=None):
@@ -3421,10 +3459,25 @@ def _tg_agentes_sim_nao(texto_lower, chat_id):
     if _orc is None:
         return None
     try:
+        # Recarrega local + espelho B2 antes de listar (o CONFIRMAR já faz
+        # isso ao não achar a proposta): sem o reload, uma falha transitória
+        # na carga do construtor deixava a lista vazia e o "sim" caía na
+        # conversa genérica sem ninguém perceber.
+        _orc.carregar_estado()
+    except Exception:
+        pass
+    try:
         _pendentes = _orc.listar_propostas(status="pendente")
     except Exception:
         return None
     if not _pendentes:
+        # Lista vazia pode ser "não há propostas" OU "não consegui ler o
+        # B2": sem o espelho, um "sim" não pode virar conversa genérica —
+        # avisa que o cofre não respondeu em vez de perder a confirmação.
+        if _tg_b2_propostas_saude() in ("sem_credenciais", "falha_leitura"):
+            return ("⚠️ Não consegui ler as propostas pendentes no B2 agora "
+                    "(o cofre não respondeu). Tente de novo em instantes — "
+                    "a proposta continua pendente e nada foi aplicado.")
         return None
     if len(_pendentes) > 1:
         _ids = ", ".join(str(p.get("id")) for p in _pendentes[:5])
