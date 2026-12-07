@@ -407,6 +407,22 @@ def _zf_agentes_segredo(nome: str) -> str:
         _v = st.secrets.get(nome)
         if _v:
             return str(_v).strip()
+        # Seções [telegram] etc.: o ID pode estar como "chat_id" e o
+        # token como "token" dentro de [telegram], que é como o resto
+        # do app (_obter_credenciais_telegram) os lê.
+        for _, _bloco in st.secrets.items():
+            if hasattr(_bloco, "get"):
+                _v = _bloco.get(nome)
+                if _v:
+                    return str(_v).strip()
+        if nome == "TELEGRAM_CHAT_ID":
+            _v = st.secrets.get("telegram", {}).get("chat_id")
+            if _v:
+                return str(_v).strip()
+        if nome == "TELEGRAM_BOT_TOKEN":
+            _v = st.secrets.get("telegram", {}).get("token")
+            if _v:
+                return str(_v).strip()
     except Exception:
         pass
     return str(os.environ.get(nome, "") or "").strip()
@@ -624,6 +640,10 @@ def _zf_missao(ordem: str) -> str:
         return "❌ Agentes autônomos indisponíveis: pasta agentes/ não encontrada ou import falhou."
     try:
         _id_operador = _zf_agentes_segredo("TELEGRAM_CHAT_ID") or None
+        if _id_operador is None:
+            # Sem segredo configurado não dá para distinguir "não
+            # autorizado" de "não configurado": avisar explicitamente.
+            return "❌ Missão indisponível: TELEGRAM_CHAT_ID não configurado nos Secrets."
         _res = _executar_missao(
             ordem,
             _id_operador,
