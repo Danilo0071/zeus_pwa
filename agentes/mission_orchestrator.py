@@ -537,7 +537,8 @@ def executar_missao(ordem, chat_id, chamar_llm=None, executor=None,
             "Etapas concluídas: %d/%d.\n"
             "Arquivos:\n%s\n"
             "Resumo das mudanças:\n%s\n"
-            "Responda CONFIRMAR %s para aplicar, ou CANCELAR %s para descartar."
+            "No Telegram, toque em ✅ Sim, confirmar ou ❌ Não, cancelar — ou "
+            "responda CONFIRMAR %s / CANCELAR %s para descartar."
             % (_mid, _ordem, len(_subtarefas), len(_subtarefas),
                "\n".join(_linhas_arq),
                _diff or "(sem resumo)",

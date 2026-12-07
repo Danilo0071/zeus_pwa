@@ -3084,14 +3084,17 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
     return _concluir_ciclo(decisao, av)
 
 
-def enviar_telegram(msg, chat_id=None):
+def enviar_telegram(msg, chat_id=None, reply_markup=None):
     destino = str(chat_id or TG_CHAT_ID).strip()
     if not TG_TOKEN or not destino:
         return False
     try:
+        _payload = {"chat_id": destino, "text": msg[:4000]}
+        if reply_markup is not None:
+            _payload["reply_markup"] = reply_markup
         r = requests.post(
             f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
-            json={"chat_id": destino, "text": msg[:4000]},
+            json=_payload,
             timeout=(4, 8),
         )
         return r.status_code == 200 and bool(r.json().get("ok"))
@@ -3213,9 +3216,10 @@ def _fmt_dt(ts):
         return "-"
 
 
-def enviar_telegram_longo(msg, chat_id=None):
+def enviar_telegram_longo(msg, chat_id=None, reply_markup=None):
     """Envia texto grande em blocos de até 3800 caracteres (quebrando em linhas). Cada bloco tem 2 tentativas.
-    Retorna True SÓ se o Telegram aceitou todos os blocos."""
+    Retorna True SÓ se o Telegram aceitou todos os blocos. ``reply_markup``
+    (teclado inline, ex.: sim/não da proposta) vai só no ÚLTIMO bloco."""
     destino = str(chat_id or TG_CHAT_ID).strip()
     if not TG_TOKEN or not destino:
         log("[Telegram] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID não configurados; mensagem NÃO enviada.")
@@ -3235,8 +3239,9 @@ def enviar_telegram_longo(msg, chat_id=None):
             atual = f"{atual}\n{linha}" if atual else linha
     if atual:
         blocos.append(atual)
-    for bloco in blocos:
-        if not (enviar_telegram(bloco, destino) or (time.sleep(2) or enviar_telegram(bloco, destino))):
+    for _i, bloco in enumerate(blocos):
+        _teclado = reply_markup if _i == len(blocos) - 1 else None
+        if not (enviar_telegram(bloco, destino, reply_markup=_teclado) or (time.sleep(2) or enviar_telegram(bloco, destino, reply_markup=_teclado))):
             log("[Telegram] Falha ao enviar um bloco da mensagem.")
             return False
     return True
@@ -3278,6 +3283,144 @@ def _tg_agentes_confirmacao(texto: str, chat_id: str) -> str:
         return "🚫 Proposta %s cancelada. Nada foi aplicado." % _pid
     return ("ℹ️ Não apliquei nada: %s"
             % (_res.get("erro") or "comando não reconhecido ou chat não autorizado."))
+
+
+def _tg_responder_callback(callback_query_id, texto=None):
+    """Responde um callback_query (para o botão parar de girar). Best-effort: nunca levanta."""
+    if not TG_TOKEN or not callback_query_id:
+        return False
+    try:
+        _payload = {"callback_query_id": callback_query_id}
+        if texto:
+            _payload["text"] = str(texto)[:200]
+        r = requests.post(
+            f"https://api.telegram.org/bot{TG_TOKEN}/answerCallbackQuery",
+            json=_payload,
+            timeout=(4, 8),
+        )
+        return r.status_code == 200 and bool(r.json().get("ok"))
+    except Exception:
+        return False
+
+
+def _tg_remover_teclado_proposta(chat_id, message_id):
+    """Remove o teclado inline da mensagem da proposta (marca a decisão). Best-effort."""
+    if not TG_TOKEN or not chat_id or not message_id:
+        return False
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{TG_TOKEN}/editMessageReplyMarkup",
+            json={"chat_id": str(chat_id), "message_id": int(message_id),
+                  "reply_markup": {"inline_keyboard": []}},
+            timeout=(4, 8),
+        )
+        return r.status_code == 200 and bool(r.json().get("ok"))
+    except Exception:
+        return False
+
+
+def _tg_orquestrador_agentes():
+    """Orquestrador para decisões de propostas no bot (ou None se indisponível).
+
+    Mesmo padrão de _tg_agentes_confirmacao: lê TELEGRAM_BOT_TOKEN/
+    TELEGRAM_CHAT_ID do ambiente e espelha propostas no B2.
+    """
+    try:
+        import sys as _sys_tg
+        _dir_tg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+        if _dir_tg not in _sys_tg.path:
+            _sys_tg.path.insert(0, _dir_tg)
+        from orquestrador_evolucao import OrquestradorEvolucao
+        return OrquestradorEvolucao(
+            b2_get=_assistente_b2_get, b2_put=_assistente_b2_put,
+        )  # lê TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID do ambiente
+    except Exception:
+        return None
+
+
+def _tg_callback_query(cb):
+    """Trata o toque num botão inline sim/não de uma proposta.
+
+    Responde o callback (para o botão parar de girar), verifica que quem
+    tocou é o chat autorizado e reutiliza _tg_agentes_confirmacao — a
+    MESMA lógica de CONFIRMAR <id> / CANCELAR <id>, incluindo o espelho
+    B2 de propostas. Depois envia o resultado e, quando a proposta foi
+    decidida (aplicada, cancelada ou já decidida antes), remove o teclado
+    da mensagem original; se a aplicação falhou, os botões ficam para
+    tentar de novo. Nunca levanta erro para o loop do Telegram.
+    """
+    _cq_id = (cb or {}).get("id")
+    try:
+        _data = str((cb or {}).get("data") or "")
+        _quem = str(((cb or {}).get("from") or {}).get("id") or "")
+        _msg = (cb or {}).get("message") or {}
+        _chat = str((_msg.get("chat") or {}).get("id") or _quem)
+        _msg_id = _msg.get("message_id")
+        if TG_CHAT_ID and _quem and _quem != TG_CHAT_ID:
+            _tg_responder_callback(_cq_id, "⛔ Só o operador autorizado decide propostas.")
+            return
+        try:
+            import sys as _sys_cb
+            _dir_cb = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+            if _dir_cb not in _sys_cb.path:
+                _sys_cb.path.insert(0, _dir_cb)
+            from orquestrador_evolucao import interpretar_callback_confirmacao as _decodificar
+            _acao, _pid = _decodificar(_data)
+        except Exception:
+            _acao, _pid = (None, None)
+        if _acao is None:
+            _tg_responder_callback(_cq_id, "Botão não reconhecido.")
+            return
+        _tg_responder_callback(_cq_id)
+        _resp = _tg_agentes_confirmacao("%s %s" % (_acao, _pid), _quem or _chat)
+        enviar_telegram(_resp, chat_id=_chat)
+        if (_resp.startswith("✅") or _resp.startswith("🚫")
+                or "já decidida" in _resp):
+            _tg_remover_teclado_proposta(_chat, _msg_id)
+    except Exception:
+        try:
+            _tg_responder_callback(_cq_id)
+        except Exception:
+            pass
+
+
+def _tg_agentes_sim_nao(texto_lower, chat_id):
+    """'sim'/'não' decide a ÚNICA proposta pendente; com várias, pede escolha.
+
+    Devolve a resposta (str) ou None quando não deve interceptar: texto
+    que não é sim/não, nenhuma proposta pendente (aí "sim" é conversa
+    normal, e o assistente responde) ou orquestrador indisponível. Com
+    exatamente uma pendente, reutiliza _tg_agentes_confirmacao (mesma
+    lógica e mesmo portão de CONFIRMAR/CANCELAR <id>). Só o chat
+    autorizado chega aqui (o tratar_update já filtra); o orquestrador
+    valida o chat de novo antes de aplicar.
+    """
+    import unicodedata as _ud
+    _norm = _ud.normalize("NFKD", texto_lower or "").encode("ascii", "ignore").decode("ascii").strip()
+    if _norm in ("sim", "s"):
+        _acao = "CONFIRMAR"
+    elif _norm in ("nao", "n"):
+        _acao = "CANCELAR"
+    else:
+        return None
+    _orc = _tg_orquestrador_agentes()
+    if _orc is None:
+        return None
+    try:
+        _pendentes = _orc.listar_propostas(status="pendente")
+    except Exception:
+        return None
+    if not _pendentes:
+        return None
+    if len(_pendentes) > 1:
+        _ids = ", ".join(str(p.get("id")) for p in _pendentes[:5])
+        return ("📬 Há %d propostas pendentes (%s). Toque no botão da proposta certa "
+                "ou responda CONFIRMAR <id> / CANCELAR <id> — não sei qual você quis dizer."
+                % (len(_pendentes), _ids))
+    _pid = str(_pendentes[0].get("id") or "")
+    if not _pid:
+        return None
+    return _tg_agentes_confirmacao("%s %s" % (_acao, _pid), chat_id)
 
 
 def _llm_missao_bot(prompt, papel):
@@ -5086,7 +5229,7 @@ def _assistente_formatar_confirmacao(proposta):
         "⚡ ZEUS — PROPOSTA DE EVOLUÇÃO\n\n"
         "ID: %s\nTítulo: %s\n\nMOTIVO:\n%s\n\nARQUIVOS: %s\n\n"
         "NADA será aplicado sem a sua confirmação.\n\n"
-        "Para confirmar, responda exatamente:\nCONFIRMAR %s\n"
+        "Toque em ✅ Sim, confirmar ou ❌ Não, cancelar — ou responda exatamente:\nCONFIRMAR %s\n"
         "Para cancelar, responda exatamente:\nCANCELAR %s"
         % (pid, proposta.get("titulo", "?"), proposta.get("motivo", ""),
            arquivos, pid, pid)
@@ -5121,9 +5264,19 @@ def _assistente_evoluir(tema, chat_id):
         return ("❌ A proposta não ficou pronta (status: %s). %s"
                 % (status, detalhe)).strip()
     pid = proposta.get("id", "?")
-    enviar_telegram_longo(_assistente_formatar_confirmacao(proposta), chat_id=chat_id)
+    # A proposta também vai com o teclado inline sim/não (mesmo formato
+    # do enviar_para_confirmacao do orquestrador); sem o módulo, envia
+    # só o texto, como antes.
+    try:
+        from orquestrador_evolucao import montar_teclado_confirmacao as _teclado
+        _reply_markup = _teclado(pid)
+    except Exception:
+        _reply_markup = None
+    enviar_telegram_longo(_assistente_formatar_confirmacao(proposta), chat_id=chat_id,
+                          reply_markup=_reply_markup)
     return ("📬 Proposta %s preparada e enviada para confirmação. "
-            "Responda CONFIRMAR %s para aplicar ou CANCELAR %s para descartar. "
+            "Toque em ✅ Sim, confirmar ou ❌ Não, cancelar — ou responda "
+            "CONFIRMAR %s para aplicar ou CANCELAR %s para descartar. "
             "Nada será aplicado sem a sua confirmação." % (pid, pid, pid))
 
 
@@ -5143,7 +5296,9 @@ def _assistente_ajuda():
         "📈 Trader:\n"
         "• \"status trade\", \"relatorio\", \"licoes\", \"regras\", \"vetos\"\n"
         "• \"pausar trade\" / \"retomar trade\"\n"
-        "• CONFIRMAR <id> / CANCELAR <id> — decide uma proposta de evolução"
+        "• CONFIRMAR <id> / CANCELAR <id> — decide uma proposta de evolução\n"
+        "  (ou toque em ✅ Sim / ❌ Não na mensagem da proposta; com uma só\n"
+        "  pendente, responder só “sim” ou “não” também decide)"
     )
 
 
@@ -5284,7 +5439,7 @@ def _assistente_responder_interno(texto, chat_id):
         for p in pendentes:
             linhas.append("• %s — %s" % (p.get("id", "?"), p.get("titulo", "?")))
         linhas.append("")
-        linhas.append("Responda CONFIRMAR <id> ou CANCELAR <id>.")
+        linhas.append("Toque em ✅ Sim / ❌ Não na mensagem da proposta, ou responda CONFIRMAR <id> / CANCELAR <id>.")
         return "\n".join(linhas)
 
     # Ajuda
@@ -5445,6 +5600,9 @@ def _tg_curiosidade_responder(texto, chat_id):
 
 def tratar_update(att):
     global _pausa_manual
+    if isinstance(att, dict) and "callback_query" in att:
+        _tg_callback_query(att.get("callback_query") or {})
+        return
     msg = att.get("message") or att.get("edited_message") or {}
     texto = (msg.get("text") or "").strip()
     chat_id = str(msg.get("chat", {}).get("id", ""))
@@ -5458,6 +5616,14 @@ def tratar_update(att):
         return
 
     texto_lower = texto.lower()
+    if texto_lower in ("sim", "s", "não", "nao", "n"):
+        # "sim"/"não" decide a ÚNICA proposta pendente; sem pendente (ou
+        # com várias, ou sem orquestrador) devolve None e a mensagem segue
+        # o fluxo normal (assistente/conversa).
+        _resp_sn = _tg_agentes_sim_nao(texto_lower, chat_id)
+        if _resp_sn is not None:
+            enviar_telegram(_resp_sn, chat_id=chat_id)
+            return
     if texto_lower == "status trade":
         s = consultar_saldo()
         resp = (

@@ -375,11 +375,48 @@ def formatar_mensagem_confirmacao(proposta: dict) -> str:
     linhas.append("Branch que será criada: %s" % proposta.get("branch", "?"))
     linhas.append("NADA será aplicado sem a sua confirmação.")
     linhas.append("")
-    linhas.append("Para confirmar, responda exatamente:")
+    linhas.append("Toque em ✅ Sim, confirmar ou ❌ Não, cancelar — ou responda exatamente:")
     linhas.append("CONFIRMAR %s" % pid)
     linhas.append("Para cancelar, responda exatamente:")
     linhas.append("CANCELAR %s" % pid)
     return "\n".join(linhas)
+
+
+def montar_teclado_confirmacao(proposta_id: str) -> dict:
+    """Teclado inline sim/não para a mensagem de confirmação da proposta.
+
+    ``callback_data`` tem no máximo 64 bytes no Telegram; o ID
+    (MIS-/EV-/BP-...) cabe folgado. O formato ``confirmar:<id>`` /
+    ``cancelar:<id>`` é lido de volta por
+    ``interpretar_callback_confirmacao`` (bot) e reutiliza a mesma
+    lógica de CONFIRMAR/CANCELAR — nada muda no portão.
+    """
+    pid = str(proposta_id or "?")[:40]
+    return {
+        "inline_keyboard": [[
+            {"text": "✅ Sim, confirmar", "callback_data": "confirmar:%s" % pid},
+            {"text": "❌ Não, cancelar", "callback_data": "cancelar:%s" % pid},
+        ]]
+    }
+
+
+def interpretar_callback_confirmacao(data: Any):
+    """Decodifica o ``callback_data`` de um botão sim/não da proposta.
+
+    Devolve ``("CONFIRMAR", id)`` / ``("CANCELAR", id)`` ou
+    ``(None, None)`` quando o dado não é um botão de confirmação.
+    """
+    if not isinstance(data, str):
+        return (None, None)
+    partes = data.strip().split(":", 1)
+    if len(partes) != 2:
+        return (None, None)
+    acao, pid = partes[0].strip().lower(), partes[1].strip()
+    if acao == "confirmar" and pid:
+        return ("CONFIRMAR", pid)
+    if acao == "cancelar" and pid:
+        return ("CANCELAR", pid)
+    return (None, None)
 
 
 def _resumo_evidencia(valor: Any) -> str:
@@ -1410,12 +1447,15 @@ class OrquestradorEvolucao:
 
     # -- Telegram -------------------------------------------------------------
 
-    def _enviar_telegram_proprio(self, msg: str, chat_id: Optional[str] = None) -> bool:
+    def _enviar_telegram_proprio(self, msg: str, chat_id: Optional[str] = None,
+                                  reply_markup: Optional[dict] = None) -> bool:
         """Implementação própria de envio longo (fallback sem bot_telegram).
 
         Divide em blocos de 3800 caracteres e faz POST com timeout (4, 8).
         Nunca loga o token. Registra o motivo da falha em
         ``self._ultimo_erro_envio`` (sem segredos) para o app explicar.
+        ``reply_markup`` (teclado inline, ex.: sim/não da proposta) vai
+        só no ÚLTIMO bloco, para os botões aparecerem no fim da mensagem.
         """
         try:
             import requests
@@ -1436,12 +1476,16 @@ class OrquestradorEvolucao:
                 "(nem nos Secrets nem no ambiente)")
             return False
         url = "https://api.telegram.org/bot%s/sendMessage" % token
-        for inicio in range(0, len(msg), TELEGRAM_BLOCO_MAX):
-            bloco = msg[inicio:inicio + TELEGRAM_BLOCO_MAX]
+        blocos = [msg[inicio:inicio + TELEGRAM_BLOCO_MAX]
+                  for inicio in range(0, len(msg), TELEGRAM_BLOCO_MAX)]
+        for _i, bloco in enumerate(blocos):
+            _payload = {"chat_id": destino, "text": bloco}
+            if reply_markup is not None and _i == len(blocos) - 1:
+                _payload["reply_markup"] = reply_markup
             try:
                 resp = requests.post(
                     url,
-                    json={"chat_id": destino, "text": bloco},
+                    json=_payload,
                     timeout=TELEGRAM_TIMEOUT,
                 )
                 if resp.status_code != 200:
@@ -1456,7 +1500,8 @@ class OrquestradorEvolucao:
             time.sleep(0.1)
         return True
 
-    def _enviar_telegram_longo(self, msg: str, chat_id: Optional[str] = None) -> bool:
+    def _enviar_telegram_longo(self, msg: str, chat_id: Optional[str] = None,
+                                reply_markup: Optional[dict] = None) -> bool:
         """Envia mensagem longa ao Telegram, com fallback entre as vias.
 
         Com token injetado no construtor (app: st.secrets), o envio
@@ -1468,6 +1513,8 @@ class OrquestradorEvolucao:
         (comportamento anterior no host do bot) e cai no próprio se ele
         devolver ``False`` ou levantar exceção. ``False`` limpo do
         ``bot_telegram`` agora conta como falha, não como fim da tentativa.
+        ``reply_markup`` (teclado inline) é repassado às duas vias, para
+        valer no caminho do app e no do bot.
         """
         self._ultimo_erro_envio = ""
         if self._token_telegram_injetado and self.token_telegram:
@@ -1476,7 +1523,8 @@ class OrquestradorEvolucao:
             ordem = ("bot", "proprio")
         for _via in ordem:
             if _via == "proprio":
-                if self._enviar_telegram_proprio(msg, chat_id=chat_id):
+                if self._enviar_telegram_proprio(msg, chat_id=chat_id,
+                                                 reply_markup=reply_markup):
                     return True
                 continue
             try:
@@ -1487,7 +1535,8 @@ class OrquestradorEvolucao:
 
                 enviar = getattr(bot_telegram, "enviar_telegram_longo", None)
                 if callable(enviar):
-                    if bool(enviar(msg, chat_id=chat_id or self.chat_id_autorizado)):
+                    if bool(enviar(msg, chat_id=chat_id or self.chat_id_autorizado,
+                                   reply_markup=reply_markup)):
                         return True
                     if not self._ultimo_erro_envio:
                         self._ultimo_erro_envio = (
@@ -1510,8 +1559,10 @@ class OrquestradorEvolucao:
         resumo com ID+título+arquivos, detalhes com o texto completo de
         ``formatar_mensagem_confirmacao`` e ação com as instruções exatas
         CONFIRMAR/CANCELAR) quando o módulo está disponível; sem ele, usa
-        o texto atual sem quebrar. O envio vai com retry (3 tentativas,
-        backoff); se todas falharem, volta ``False`` sem levantar erro.
+        o texto atual sem quebrar. A mensagem vai com o teclado inline
+        sim/não (``montar_teclado_confirmacao``), que vale para o caminho
+        do app (token injetado) e para o do bot. O envio vai com retry
+        (3 tentativas, backoff); se todas falharem, volta ``False`` sem levantar erro.
         O motivo da falha fica em ``self._ultimo_erro_envio`` (sem
         segredos) para o app explicar ao usuário.
         """
@@ -1537,14 +1588,15 @@ class OrquestradorEvolucao:
                         titulo="ZEUS — PROPOSTA DE EVOLUÇÃO",
                         resumo=resumo,
                         detalhes=mensagem,
-                        acao="Responda CONFIRMAR %s ou CANCELAR %s" % (pid, pid),
+                        acao="Toque em ✅ Sim, confirmar ou ❌ Não, cancelar — ou responda CONFIRMAR %s / CANCELAR %s" % (pid, pid),
                         limite=4000,
                     )
                 except Exception:
                     mensagem = formatar_mensagem_confirmacao(proposta)
 
         def _enviar_uma_vez():
-            if self._enviar_telegram_longo(mensagem):
+            if self._enviar_telegram_longo(
+                    mensagem, reply_markup=montar_teclado_confirmacao(pid)):
                 return True
             raise RuntimeError("envio ao Telegram não foi aceito")
 
@@ -2209,8 +2261,9 @@ def _main_testes() -> int:
         assert p["status"] == "pendente", "status=%s" % p["status"]
         capturado = {}
 
-        def _falso_envio(msg, chat_id=None):
+        def _falso_envio(msg, chat_id=None, reply_markup=None):
             capturado["msg"] = msg
+            capturado["reply_markup"] = reply_markup
             return True
 
         original = orq._enviar_telegram_longo
@@ -2226,6 +2279,21 @@ def _main_testes() -> int:
         assert ("CANCELAR %s" % p["id"]) in msg, "mensagem sem CANCELAR <id>"
         assert "ZEUS" in msg and "PROPOSTA" in msg, "mensagem sem título"
         assert "Arquivos:" in msg or "ARQUIVOS" in msg, "mensagem sem arquivos"
+        # Teclado inline sim/não: dois botões, callback_data com o ID.
+        _teclado = capturado.get("reply_markup") or {}
+        _botoes = (_teclado.get("inline_keyboard") or [[]])[0]
+        assert len(_botoes) == 2, "teclado sem os 2 botões: %r" % (_teclado,)
+        assert _botoes[0].get("callback_data") == "confirmar:%s" % p["id"], \
+            "botão sim sem o ID: %r" % (_botoes,)
+        assert _botoes[1].get("callback_data") == "cancelar:%s" % p["id"], \
+            "botão não sem o ID: %r" % (_botoes,)
+        assert all(len(str(b.get("callback_data") or "")) <= 64
+                   for b in _botoes), "callback_data acima de 64 bytes"
+        # O formato do botão é lido de volta pelo bot.
+        assert interpretar_callback_confirmacao("confirmar:%s" % p["id"]) == ("CONFIRMAR", p["id"])
+        assert interpretar_callback_confirmacao("cancelar:%s" % p["id"]) == ("CANCELAR", p["id"])
+        assert interpretar_callback_confirmacao("outra coisa") == (None, None)
+        assert interpretar_callback_confirmacao(None) == (None, None)
 
     def t_h():
         # Proposta com arquivo .html ganha teste de acessibilidade.
@@ -2273,7 +2341,7 @@ def _main_testes() -> int:
         p2 = orq.preparar_proposta("memoria lenta")
         assert p2["status"] == "pendente", "status=%s" % p2["status"]
         original = orq._enviar_telegram_longo
-        orq._enviar_telegram_longo = lambda msg, chat_id=None: (_ for _ in ()).throw(
+        orq._enviar_telegram_longo = lambda msg, chat_id=None, reply_markup=None: (_ for _ in ()).throw(
             RuntimeError("rede caiu"))
         try:
             assert orq.enviar_para_confirmacao(p2) is False, \
@@ -2287,7 +2355,7 @@ def _main_testes() -> int:
         assert p["status"] == "pendente", "status=%s" % p["status"]
         chamadas = {"n": 0}
 
-        def _envio_instavel(msg, chat_id=None):
+        def _envio_instavel(msg, chat_id=None, reply_markup=None):
             chamadas["n"] += 1
             if chamadas["n"] < 2:
                 raise RuntimeError("rede caiu na 1a tentativa")

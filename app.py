@@ -551,7 +551,7 @@ def _zf_agentes_evoluir(tema: str) -> str:
             _orc, _motivo_envio)
     return ("🤖 Proposta de evolução %s pronta e enviada ao seu Telegram.\n"
             "Título: %s\nArquivos: %s\n"
-            "Responda no Telegram com CONFIRMAR %s para aplicar, ou CANCELAR %s para descartar."
+            "No Telegram, toque em ✅ Sim, confirmar ou ❌ Não, cancelar — ou responda CONFIRMAR %s / CANCELAR %s."
             % (_prop.get("id"), _prop.get("titulo", ""),
                ", ".join(a.get("path", "") for a in (_prop.get("arquivos") or [])),
                _prop.get("id"), _prop.get("id")))
@@ -856,7 +856,7 @@ def _zf_agentes_blueprint(nome: str, dominio: str) -> str:
             _orc, _motivo_envio)
     return ("🤖 Blueprint do agente %s pronto e enviado ao seu Telegram.\n"
             "Arquivos: %d em blueprints/%s/\n"
-            "Responda no Telegram com CONFIRMAR %s para aplicar, ou CANCELAR %s para descartar."
+            "No Telegram, toque em ✅ Sim, confirmar ou ❌ Não, cancelar — ou responda CONFIRMAR %s / CANCELAR %s."
             % (nome, len(_lista_arq), nome, _prop.get("id"), _prop.get("id")))
 
 
