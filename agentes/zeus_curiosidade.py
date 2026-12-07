@@ -8,11 +8,16 @@ bot vivo é outro módulo; aqui só criamos e persistimos o pendente).
 
 Fluxo:
 
-1. ``escolher_temas`` olha o perfil do usuário, as conversas
-   recentes e os fatos que já existem, e devolve até 3 temas por
-   dia, com o motivo de cada um (``perfil`` | ``conversa`` |
-   ``lacuna`` | ``rotativo``). Sem nenhum sinal, cai para o tema
-   rotativo do dia da semana — a rotina nunca trava.
+1. ``escolher_temas`` olha primeiro os tópicos prioritários do
+   usuário (Binance/trading de cripto, depois Python/análise/
+   estudo — ver ``TOPICOS_PRIORITARIOS``), depois o perfil, as
+   conversas recentes e os fatos que já existem, e devolve até 3
+   temas por dia, com o motivo de cada um (``prioridade_trade`` |
+   ``prioridade_estudo`` | ``perfil`` | ``conversa`` | ``lacuna`` |
+   ``rotativo``). Temas que já viraram fatos ou que já estão
+   pendentes (aguardando SALVAR/DESCARTAR) não são reestudados.
+   Sem nenhum sinal, cai para o tema rotativo do dia da semana —
+   a rotina nunca trava.
 2. A rotina diária estuda cada tema com o ciclo existente
    (``ciclo_evolucao_llm`` — especialista + revisor) e, com o
    consenso pronto, chama ``novo_candidato`` + ``adicionar_pendente``
@@ -107,6 +112,60 @@ TEMAS_ROTATIVOS = (
     "Acessibilidade: como deixar as respostas do Zeus mais legíveis e "
     "fáceis de usar para todos",
 )
+
+#: Tópicos prioritários de aprendizado autônomo, na ordem pedida
+#: pelo usuário (2026-12-07): primeiro Binance e trading de
+#: cripto, depois Python, análise e estudo. "Binance" é o termo
+#: principal — o usuário esclareceu que o "Meriva Trade" que ele
+#: citou antes era a Binance, corretora/exchange de criptomoedas
+#: (futuros, alavancagem etc.). Nada aqui é uma definição
+#: inventada: são os termos literais que ele pediu para priorizar.
+#: O 1º item da lista de trade é a âncora (Binance): quando
+#: disponível, ele tenta a 1ª vaga de trade do dia; depois de
+#: salvo (virar fato), não volta — a rotação assume.
+#: ``escolher_temas`` estuda estes temas antes de perfil, lacunas
+#: e conversas, mas nunca salva nada sozinho: cada tema estudado
+#: vira um candidato pendente que só entra na memória com SALVAR
+#: no Telegram (o gate SALVAR/DESCARTAR corrige o rumo se um tema
+#: for estudado na direção errada).
+TOPICOS_PRIORITARIOS_TRADE = (
+    "Binance: como funciona a corretora/exchange de criptomoedas — "
+    "conta, depósitos, saques, taxas e segurança",
+    "Trading de criptomoedas na Binance: futuros, alavancagem, "
+    "margem e gestão de risco",
+    "Análise técnica para trading de cripto: suportes, "
+    "resistências, tendências e indicadores",
+    "Estratégias de trade de criptomoedas: scalping, day trade, "
+    "swing trade e quando entrar ou sair",
+    "Corretoras e exchanges de criptomoedas: como comparar e "
+    "escolher (taxas, liquidez, segurança)",
+    "Futuros de Bitcoin e altcoins: como funcionam os contratos, "
+    "funding e liquidação",
+    "Ordens no trading de cripto: mercado, limite, stop loss, take "
+    "profit e OCO",
+    "Alavancagem no trading de cripto: como funciona, riscos e como "
+    "evitar a liquidação",
+)
+
+TOPICOS_PRIORITARIOS_ESTUDO = (
+    "Escrever em Python: boas práticas, organização de código e "
+    "automação de tarefas",
+    "Análise de dados em Python: pandas, gráficos e como tirar "
+    "conclusões dos dados",
+    "Métodos de estudo: como aprender melhor e reter o que se estuda",
+    "Python para trading: como ler dados de mercado e calcular "
+    "indicadores com Python",
+)
+
+#: Todos os tópicos prioritários, trade primeiro.
+TOPICOS_PRIORITARIOS = TOPICOS_PRIORITARIOS_TRADE + TOPICOS_PRIORITARIOS_ESTUDO
+
+#: Máximo de vagas do dia ocupadas por tópicos prioritários de
+#: trade: com 3 candidatos/dia, no máximo 2 são de trade — a vaga
+#: restante fica para Python/análise/estudo quando houver tema
+#: disponível, para o estudo não virar só trade. Sem tema de estudo
+#: disponível, trade ocupa as vagas restantes.
+MAX_PRIORITARIOS_TRADE_POR_DIA = 2
 
 #: Padrões de dado sensível — cópia exata de ``PADROES_SENSIVEIS``
 #: de ``auto_aprendizado.py`` (manter os dois iguais).
@@ -311,23 +370,53 @@ def _lacunas(conversas):
     return lacunas
 
 
+def _ordem_rotativa(lista, data):
+    """Itens da lista em ordem rotativa a partir da data.
+
+    O ponto de partida gira um passo por dia (ordinal da data),
+    para um tema descartado (DESCARTAR) não ser reestudado no dia
+    seguinte e o estudo variar ao longo da semana. Determinístico
+    por data: mesma data, mesma ordem.
+    """
+    lista = list(lista or [])
+    if not lista:
+        return []
+    try:
+        ordinal = data.toordinal()
+    except Exception:
+        ordinal = 0
+    inicio = ordinal % len(lista)
+    return lista[inicio:] + lista[:inicio]
+
+
 def escolher_temas(perfil, conversas_recentes, fatos, criados_hoje=0,
-                   max_n=3, temas_rotativos=None, dia_semana=None):
+                   max_n=3, temas_rotativos=None, dia_semana=None,
+                   temas_ja_pendentes=None, data=None):
     """Escolhe os temas de estudo do dia, com o motivo de cada um.
 
-    Prioridade: (a) interesses/projetos explícitos do perfil que
-    ainda não viraram fatos; (b) lacunas — perguntas recentes que
-    o Zeus respondeu que não sabia; (c) temas que apareceram nas
-    conversas recentes e não viraram conhecimento. Sem nenhum
+    Prioridade: (0) tópicos prioritários do usuário — Binance/
+    trading de cripto primeiro (a âncora Binance tenta a 1ª vaga
+    de trade do dia; no máximo 2 de trade por dia), depois
+    Python/análise/estudo — que ainda não viraram fatos nem já
+    estão pendentes; (a) interesses/projetos explícitos do perfil
+    que ainda não viraram fatos; (b) lacunas — perguntas recentes
+    que o Zeus respondeu que não sabia; (c) temas que apareceram
+    nas conversas recentes e não viraram conhecimento. Sem nenhum
     sinal, cai para o tema rotativo do dia da semana.
 
     ``criados_hoje`` é quantos candidatos já foram criados hoje:
     se já chegou a ``MAX_CANDIDATOS_DIA``, devolve lista vazia.
     ``dia_semana`` (0 = segunda ... 6 = domingo) só serve ao
     fallback rotativo; sem ele, usa o dia atual (UTC).
+    ``temas_ja_pendentes`` é a lista de temas dos candidatos que
+    já aguardam SALVAR/DESCARTAR (a rotina passa os temas de
+    ``memoria/pendentes.json``): um tema pendente nunca é
+    reestudado. ``data`` é a data da rotação dos tópicos
+    prioritários; sem ela, usa o dia atual.
 
     Devolve lista de dicts ``{"tema": str, "motivo": str}`` com
-    motivo em "perfil" | "conversa" | "lacuna" | "rotativo".
+    motivo em "prioridade_trade" | "prioridade_estudo" | "perfil" |
+    "conversa" | "lacuna" | "rotativo".
     Determinística: mesma entrada, mesma saída, sem rede.
     """
     try:
@@ -358,6 +447,57 @@ def escolher_temas(perfil, conversas_recentes, fatos, criados_hoje=0,
             return
         vistos.add(chave)
         escolhidos.append({"tema": tema, "motivo": motivo})
+
+    # (0) Prioridade do usuário: Binance/trading de cripto
+    # primeiro, Python/análise/estudo depois. Só entram temas que
+    # ainda não viraram fatos nem já estão pendentes (aguardando
+    # SALVAR/DESCARTAR) — um tema descartado só volta quando a
+    # rotação chegar nele de novo, e um tema pendente nunca é
+    # reestudado. No máximo 2 vagas de trade por dia: a vaga
+    # restante fica para estudo quando houver tema disponível.
+    pendentes = set()
+    for tema_pendente in temas_ja_pendentes or []:
+        chave_p = " ".join(_normalizar(tema_pendente).split())
+        if chave_p:
+            pendentes.add(chave_p)
+    if data is None:
+        data = date.today()
+
+    def _disponivel_prioritario(tema):
+        chave = " ".join(_normalizar(tema).split())
+        if not chave or chave in pendentes:
+            return False
+        return not _coberto(tema, fatos)
+
+    vagas_trade = min(MAX_PRIORITARIOS_TRADE_POR_DIA, limite)
+    n_trade = 0
+    # Âncora: o tema principal (Binance, 1º da lista) tenta a 1ª
+    # vaga de trade do dia quando disponível. Depois de salvo
+    # (fato), não volta — a rotação assume.
+    if vagas_trade > 0 and _disponivel_prioritario(TOPICOS_PRIORITARIOS_TRADE[0]):
+        antes = len(escolhidos)
+        _adicionar(TOPICOS_PRIORITARIOS_TRADE[0], "prioridade_trade")
+        if len(escolhidos) > antes:
+            n_trade += 1
+    for tema in _ordem_rotativa(TOPICOS_PRIORITARIOS_TRADE, data):
+        if n_trade >= vagas_trade or len(escolhidos) >= limite:
+            break
+        if _disponivel_prioritario(tema):
+            antes = len(escolhidos)
+            _adicionar(tema, "prioridade_trade")
+            if len(escolhidos) > antes:
+                n_trade += 1
+    for tema in _ordem_rotativa(TOPICOS_PRIORITARIOS_ESTUDO, data):
+        if len(escolhidos) >= limite:
+            break
+        if _disponivel_prioritario(tema):
+            _adicionar(tema, "prioridade_estudo")
+    # Sem tema de estudo disponível, trade ocupa as vagas restantes.
+    for tema in _ordem_rotativa(TOPICOS_PRIORITARIOS_TRADE, data):
+        if len(escolhidos) >= limite:
+            break
+        if _disponivel_prioritario(tema):
+            _adicionar(tema, "prioridade_trade")
 
     # (a) Perfil: interesses/projetos que ainda não viraram fatos.
     for item in _itens_perfil(perfil):
@@ -663,15 +803,69 @@ def _autoteste():
     temas = escolher_temas(perfil, conversas, fatos)
     _check("escolher_temas devolve até 3 temas", 0 < len(temas) <= 3, str(temas))
     motivos = [t["motivo"] for t in temas]
-    _check("perfil vem antes da lacuna", motivos[0] == "perfil", str(motivos))
-    _check("lacuna detectada", "lacuna" in motivos, str(motivos))
-    _check("preferência já virada em fato não vira tema",
-           all("respostas curtas" not in t["tema"] for t in temas))
+    _check("prioridade primeiro: 2 trade + 1 estudo",
+           motivos == ["prioridade_trade", "prioridade_trade",
+                       "prioridade_estudo"], str(motivos))
+    _check("tema principal é Binance (âncora, 1º tema do dia)",
+           temas[0]["tema"] == TOPICOS_PRIORITARIOS_TRADE[0], str(temas))
 
     _check("limite diário: 3 já criados -> sem temas",
            escolher_temas(perfil, conversas, fatos, criados_hoje=3) == [])
+    _check("limite diário: 2 já criados -> só 1 tema (trade)",
+           [t["motivo"] for t in escolher_temas(
+               perfil, conversas, fatos, criados_hoje=2)]
+           == ["prioridade_trade"])
+
+    # Sem tópicos prioritários disponíveis, volta a ordem antiga:
+    # perfil, lacuna, conversa, rotativo.
+    sem_prioridade = escolher_temas(perfil, conversas, fatos,
+                                    temas_ja_pendentes=list(TOPICOS_PRIORITARIOS))
+    motivos_sp = [t["motivo"] for t in sem_prioridade]
+    _check("sem prioridade: perfil vem antes da lacuna",
+           motivos_sp[0] == "perfil", str(motivos_sp))
+    _check("sem prioridade: lacuna detectada",
+           "lacuna" in motivos_sp, str(motivos_sp))
+    _check("preferência já virada em fato não vira tema",
+           all("respostas curtas" not in t["tema"] for t in sem_prioridade))
+
     _check("fallback rotativo sem sinal",
-           escolher_temas({}, [], [], dia_semana=0)[0]["motivo"] == "rotativo")
+           escolher_temas({}, [], [], dia_semana=0,
+                          temas_ja_pendentes=list(TOPICOS_PRIORITARIOS)
+                          )[0]["motivo"] == "rotativo")
+
+    # Tema prioritário pendente não é reestudado; o próximo da
+    # rotação ocupa a vaga (ainda 3 temas, sem repetir o pendente).
+    primeiro_trade = _ordem_rotativa(TOPICOS_PRIORITARIOS_TRADE,
+                                     date.today())[0]
+    temas_sem_pendente = escolher_temas(
+        perfil, conversas, fatos, temas_ja_pendentes=[primeiro_trade])
+    _check("tema prioritário pendente não é reestudado",
+           all(t["tema"] != primeiro_trade for t in temas_sem_pendente)
+           and len(temas_sem_pendente) == 3,
+           str(temas_sem_pendente))
+
+    # Tema prioritário já virado em fato não volta.
+    fatos_com_trade = list(fatos) + [{
+        "p": primeiro_trade,
+        "r": "conteúdo já aprendido sobre o tema",
+        "ts": "2026-12-06",
+    }]
+    _check("tema prioritário já virado em fato não volta",
+           all(t["tema"] != primeiro_trade
+               for t in escolher_temas(perfil, conversas, fatos_com_trade)),
+           primeiro_trade)
+
+    # Rotação: mesma data, mesma ordem; outro dia, outro começo.
+    _check("rotação determinística por data",
+           _ordem_rotativa(TOPICOS_PRIORITARIOS_TRADE, date(2026, 12, 7))
+           == _ordem_rotativa(TOPICOS_PRIORITARIOS_TRADE, date(2026, 12, 7)))
+    _check("rotação muda o ponto de partida no dia seguinte",
+           _ordem_rotativa(TOPICOS_PRIORITARIOS_TRADE, date(2026, 12, 7))[0]
+           != _ordem_rotativa(TOPICOS_PRIORITARIOS_TRADE, date(2026, 12, 8))[0])
+    _check("rotação é permutação (não perde nem duplica temas)",
+           sorted(_ordem_rotativa(TOPICOS_PRIORITARIOS_TRADE,
+                                  date(2026, 12, 7)))
+           == sorted(TOPICOS_PRIORITARIOS_TRADE))
 
     cand = novo_candidato("halving do Bitcoin", "O que é o halving?",
                           "O halving reduz a recompensa pela metade.",
