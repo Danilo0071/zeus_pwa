@@ -2,9 +2,13 @@
 
 Este módulo decide O QUE o Zeus quer aprender por conta própria e
 guarda cada aprendizado como um CANDIDATO PENDENTE — nunca direto
-na memória. O usuário autoriza cada um no Telegram com
-``SALVAR <id>`` ou joga fora com ``DESCARTAR <id>`` (o handler no
-bot vivo é outro módulo; aqui só criamos e persistimos o pendente).
+na memória. O usuário autoriza cada um no Telegram tocando em
+✅ Salvar (ou respondendo ``SALVAR <id>``) ou joga fora tocando em
+❌ Descartar (ou respondendo ``DESCARTAR <id>``). Os botões são o
+teclado inline de ``teclado_curiosidade``; os comandos digitados
+continuam funcionando como fallback (o handler no bot vivo é outro
+módulo; aqui só criamos e persistimos o pendente, e montamos o
+teclado e o decodificador do ``callback_data``).
 
 Fluxo:
 
@@ -21,10 +25,16 @@ Fluxo:
 2. A rotina diária estuda cada tema com o ciclo existente
    (``ciclo_evolucao_llm`` — especialista + revisor) e, com o
    consenso pronto, chama ``novo_candidato`` + ``adicionar_pendente``
-   e envia ``candidato_para_telegram`` no Telegram.
-3. Quando o usuário responde ``SALVAR <id>``, o bot vivo chama
-   ``resolver_pendente`` e depois ``registrar_fato`` — só aí o
-   conhecimento entra em ``memoria/fatos.json``.
+   e envia ``candidato_para_telegram`` no Telegram com os botões
+   ✅ Salvar / ❌ Descartar (``teclado_curiosidade``). O resumo da
+   manhã do bot lista os pendentes com um teclado por pendente
+   (``teclado_pendentes_curiosidade``).
+3. Quando o usuário toca em ✅ Salvar (ou responde ``SALVAR <id>``),
+   o bot vivo chama ``resolver_pendente`` e depois ``registrar_fato``
+   — só aí o conhecimento entra em ``memoria/fatos.json``. O toque
+   no botão chega como ``callback_data`` ``salvar:<id>`` /
+   ``descartar:<id>`` e é decodificado por
+   ``interpretar_callback_curiosidade``.
 
 Só stdlib. Nenhuma rede, nenhum arquivo local, nenhum segredo:
 o acesso ao B2 chega por callables injetados — ``b2_get(chave)``
@@ -92,6 +102,20 @@ MAX_FATOS = 500
 
 #: Limiar de duplicado (mesmo de ``auto_aprendizado.py``).
 LIMIAR_DUPLICADO = 0.65
+
+#: Tamanho máximo do ``callback_data`` de um botão inline no Telegram
+#: (64 bytes). O ID do candidato tem 22 caracteres ("AP-AAAAMMDD-
+#: HHMMSS-XXXX"), então "salvar:<id>" / "descartar:<id>" cabem
+#: folgadamente; o limite é conferido mesmo assim em
+#: ``_id_valido_para_botao`` — sem ele, o Telegram recusaria a
+#: mensagem inteira.
+CALLBACK_MAX_BYTES = 64
+
+#: Máximo de pendentes com botões no teclado do resumo da manhã
+#: (uma linha por pendente, 2 botões por linha). O dia só cria 3,
+#: mas pendentes podem acumular; acima disso o resumo continua só
+#: com o texto SALVAR <id> / DESCARTAR <id>.
+MAX_PENDENTES_TECLADO = 10
 
 #: Temas rotativos de fallback — os mesmos 7 de ``rotina_diaria.py``
 #: (um por dia da semana, segunda = 0 ... domingo = 6). A rotina
@@ -576,7 +600,9 @@ def candidato_para_telegram(c):
     """Mensagem pt-BR do candidato para o Telegram.
 
     Título, tema, o conhecimento (resumido se muito longo), o ID
-    em destaque e a instrução exata para guardar ou descartar.
+    em destaque e a instrução exata para guardar ou descartar: os
+    botões ✅ Salvar / ❌ Descartar (``teclado_curiosidade``) e, como
+    fallback, os comandos digitados SALVAR <id> / DESCARTAR <id>.
     """
     c = c or {}
     conhecimento = str(c.get("conhecimento") or "").strip()
@@ -591,13 +617,95 @@ def candidato_para_telegram(c):
         "",
         "ID: %s" % str(c.get("id") or ""),
         "",
-        "Para guardar na memória, responda:",
+        "Para guardar na memória, toque em ✅ Salvar abaixo — ou responda:",
         "SALVAR %s" % str(c.get("id") or ""),
         "",
-        "Para jogar fora, responda:",
+        "Para jogar fora, toque em ❌ Descartar abaixo — ou responda:",
         "DESCARTAR %s" % str(c.get("id") or ""),
     ]
     return "\n".join(linhas)[:3800]
+
+
+#: Formato dos IDs de candidato aceitos nos botões (o mesmo de
+#: ``novo_candidato``: "AP-AAAAMMDD-HHMMSS-XXXX").
+_ID_CANDIDATO_RE = re.compile(r"^AP-[A-Za-z0-9-]+$")
+
+
+def _id_valido_para_botao(candidato_id):
+    """ID usável num ``callback_data``: formato AP-... e cabe em 64
+    bytes com o prefixo "salvar:" / "descartar:" (o mais longo é
+    "descartar:", conferido aqui)."""
+    cid = str(candidato_id or "").strip()
+    if not cid or _ID_CANDIDATO_RE.match(cid) is None:
+        return False
+    return len(("descartar:%s" % cid).encode("utf-8")) <= CALLBACK_MAX_BYTES
+
+
+def teclado_curiosidade(candidato_id):
+    """Teclado inline [✅ Salvar] [❌ Descartar] de UM candidato.
+
+    Mesmo formato de ``montar_teclado_confirmacao`` do orquestrador
+    (``confirmar:<id>`` / ``cancelar:<id>``): ``callback_data`` é
+    ``salvar:<id>`` / ``descartar:<id>``, lido de volta por
+    ``interpretar_callback_curiosidade`` no bot vivo, que reutiliza a
+    mesma lógica de SALVAR/DESCARTAR — nada muda no portão.
+
+    Devolve None quando o ID é inválido ou não cabe em 64 bytes: sem
+    teclado, a mensagem sai só com o texto SALVAR/DESCARTAR.
+    """
+    cid = str(candidato_id or "").strip()
+    if not _id_valido_para_botao(cid):
+        return None
+    return {
+        "inline_keyboard": [[
+            {"text": "✅ Salvar", "callback_data": "salvar:%s" % cid},
+            {"text": "❌ Descartar", "callback_data": "descartar:%s" % cid},
+        ]]
+    }
+
+
+def teclado_pendentes_curiosidade(pendentes, max_pendentes=MAX_PENDENTES_TECLADO):
+    """Teclado inline dos pendentes (resumo da manhã): uma linha por
+    pendente, [✅ Salvar <id>] [❌ Descartar <id>].
+
+    Pendentes sem ID válido são pulados; None quando não sobra nenhum
+    (o resumo sai só com o texto). Limitado a ``max_pendentes`` linhas.
+    """
+    linhas = []
+    for p in (pendentes or []):
+        if len(linhas) >= max(1, int(max_pendentes or 0)):
+            break
+        if not isinstance(p, dict):
+            continue
+        cid = str(p.get("id") or "").strip()
+        if not _id_valido_para_botao(cid):
+            continue
+        linhas.append([
+            {"text": "✅ Salvar %s" % cid, "callback_data": "salvar:%s" % cid},
+            {"text": "❌ Descartar %s" % cid, "callback_data": "descartar:%s" % cid},
+        ])
+    if not linhas:
+        return None
+    return {"inline_keyboard": linhas}
+
+
+def interpretar_callback_curiosidade(data):
+    """Decodifica o ``callback_data`` de um botão Salvar/Descartar.
+
+    Devolve ``("SALVAR", id)`` / ``("DESCARTAR", id)`` ou
+    ``(None, None)`` quando o dado não é um botão de curiosidade.
+    """
+    if not isinstance(data, str):
+        return (None, None)
+    partes = data.strip().split(":", 1)
+    if len(partes) != 2:
+        return (None, None)
+    acao, cid = partes[0].strip().lower(), partes[1].strip()
+    if acao == "salvar" and _id_valido_para_botao(cid):
+        return ("SALVAR", cid)
+    if acao == "descartar" and _id_valido_para_botao(cid):
+        return ("DESCARTAR", cid)
+    return (None, None)
 
 
 def pendentes_para_resumo(pendentes):
@@ -887,6 +995,47 @@ def _autoteste():
            ("SALVAR %s" % cand["id"]) in msg)
     _check("telegram traz DESCARTAR <id>",
            ("DESCARTAR %s" % cand["id"]) in msg)
+    _check("telegram menciona os botoes",
+           "✅ Salvar" in msg and "❌ Descartar" in msg)
+
+    # Botões inline Salvar/Descartar (mesmo padrão do Sim/Não da proposta).
+    teclado = teclado_curiosidade(cand["id"])
+    _check("teclado tem Salvar e Descartar",
+           isinstance(teclado, dict)
+           and [b["callback_data"] for b in teclado["inline_keyboard"][0]]
+           == ["salvar:%s" % cand["id"], "descartar:%s" % cand["id"]])
+    _check("callback_data cabe em 64 bytes",
+           all(len(b["callback_data"].encode("utf-8")) <= CALLBACK_MAX_BYTES
+               for linha in teclado["inline_keyboard"] for b in linha))
+    _check("callback salvar decodifica",
+           interpretar_callback_curiosidade("salvar:%s" % cand["id"])
+           == ("SALVAR", cand["id"]))
+    _check("callback descartar decodifica",
+           interpretar_callback_curiosidade("descartar:%s" % cand["id"])
+           == ("DESCARTAR", cand["id"]))
+    _check("callback estranho -> (None, None)",
+           interpretar_callback_curiosidade("confirmar:%s" % cand["id"])
+           == (None, None)
+           and interpretar_callback_curiosidade("salvar:") == (None, None)
+           and interpretar_callback_curiosidade("salvar:ID-INVALIDO") == (None, None)
+           and interpretar_callback_curiosidade(None) == (None, None))
+    _check("teclado com id invalido -> None",
+           teclado_curiosidade("") is None
+           and teclado_curiosidade("AP-" + "X" * 60) is None)
+    _teclado_varios = teclado_pendentes_curiosidade(
+        [cand, {"id": "AP-20261206-070013-CD34"}])
+    _check("teclado de varios pendentes tem uma linha por id",
+           isinstance(_teclado_varios, dict)
+           and len(_teclado_varios["inline_keyboard"]) == 2
+           and _teclado_varios["inline_keyboard"][1][0]["callback_data"]
+           == "salvar:AP-20261206-070013-CD34")
+    _check("teclado vazio -> None",
+           teclado_pendentes_curiosidade([]) is None
+           and teclado_pendentes_curiosidade([{"id": ""}]) is None)
+    _check("teclado de varios respeita o limite de linhas",
+           len(teclado_pendentes_curiosidade(
+               [{"id": "AP-20261206-0700%02d-AB12" % i} for i in range(15)],
+               max_pendentes=3)["inline_keyboard"]) == 3)
 
     _check("resumo vazio sem pendentes", pendentes_para_resumo([]) == "")
     resumo = pendentes_para_resumo([cand])
