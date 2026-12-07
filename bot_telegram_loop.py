@@ -44,6 +44,10 @@ except Exception:
     _CURIOSIDADE_MOD = None
 ZEUS_CURIOSIDADE_OK = _CURIOSIDADE_MOD is not None
 try:
+    import zeus_licoes as _LICOES_MOD
+except Exception:
+    _LICOES_MOD = None
+try:
     import llm_local_fallback as _LOCAL_MOD
 except Exception:
     _LOCAL_MOD = None
@@ -177,6 +181,16 @@ REGRA_T_MAX = float(os.getenv("REGRA_T_MAX", "-1.0"))                # e sinal e
 REGRA_SOMBRA_N = int(os.getenv("REGRA_SOMBRA_N", "6"))               # trades em sombra para confirmar a regra
 REGRA_VALIDADE_DIAS = int(os.getenv("REGRA_VALIDADE_DIAS", "7"))     # regra ativa volta para a sombra depois disso
 REGRA_MAX_VIVAS = int(os.getenv("REGRA_MAX_VIVAS", "12"))            # no máximo 12 regras em sombra + ativas
+# Limiar de soma da descoberta: o antigo -3,0 USDT fixo era incoerente com REGRA_MEDIA_MAX (-0,20) na amostra
+# mínima (12 trades a -0,20 somam -2,40 e nunca passavam). A materialidade agora é 1 USDT no total; média,
+# acerto e t continuam mandando. O reforço é o espelho: mesma amostra, média/acerto/t positivos.
+REGRA_SOMA_MIN = float(os.getenv("REGRA_SOMA_MIN", "-1.0"))          # soma líquida mínima (negativa) p/ virar regra
+REGRA_GANHO_MIN = float(os.getenv("REGRA_GANHO_MIN", "0.20"))        # média líquida por trade p/ virar reforço
+REGRA_WINRATE_MIN = float(os.getenv("REGRA_WINRATE_MIN", "0.60"))    # acerto mínimo p/ virar reforço
+REGRA_T_MIN = float(os.getenv("REGRA_T_MIN", "1.0"))                 # t-stat mínimo p/ virar reforço
+REGRA_SOMA_GANHO_MIN = float(os.getenv("REGRA_SOMA_GANHO_MIN", "1.0"))  # soma líquida mínima (positiva) p/ reforço
+HIST_B2 = "memoria/historico_trades.json"      # espelho do histórico no B2 (antes era literal solto no código)
+REGRAS_B2 = "memoria/regras_aprendidas.json"   # regras aprendidas no B2 (antes era literal solto no código)
 LLM_VETO_AUDIT_MIN_N = int(os.getenv("LLM_VETO_AUDIT_MIN_N", "20"))  # vetos avaliados antes de julgar o LLM
 LLM_VETO_ACERTO_MIN = float(os.getenv("LLM_VETO_ACERTO_MIN", "0.40"))  # abaixo disso o veto do LLM é ignorado
 SAIDA_MAKER_QUICK_TP_SEG = int(os.getenv("SAIDA_MAKER_QUICK_TP_SEG", "4"))  # QUICK_TP tenta ordem limit (maker) por N s; 0 desliga
@@ -3675,8 +3689,59 @@ _hist_cache = None
 _novos_desde_auditoria = 0
 
 
+_hist_b2_len_conhecido = 0  # nº de trades já vistos no espelho B2 nesta sessão (guarda contra encolher o espelho)
+_hist_tentou_mesclar_b2 = False  # a mescla com o B2 roda uma vez por processo, no primeiro carregamento
+
+
+def _hist_restaurar_b2():
+    """Lê o espelho do histórico no B2. Devolve a lista válida ou None.
+
+    None significa "não sei": b2_baixar devolve None tanto quando o arquivo não existe quanto quando a
+    leitura falhou (rede/auth). Quem chama NUNCA pode tratar None como "B2 vazio" e apagar dados.
+    """
+    global _hist_b2_len_conhecido
+    d = _seguro(b2_baixar, HIST_B2)
+    if isinstance(d, list):
+        validos = [t for t in d if isinstance(t, dict)]
+        _hist_b2_len_conhecido = max(_hist_b2_len_conhecido, len(validos))
+        return validos
+    return None
+
+
+def _hist_mesclar_b2(local):
+    """União por ID entre o histórico local e o espelho B2 (o local vence no conflito). Devolve a lista
+    mesclada (últimos 200, por saída) ou None quando o B2 não pôde ser lido — nesse caso o local fica como está."""
+    remoto = _hist_restaurar_b2()
+    if remoto is None:
+        return None
+    por_id = {}
+    sem_id = []
+    for t in remoto + list(local or []):
+        if isinstance(t, dict) and t.get("id"):
+            por_id[t["id"]] = t  # o local vem depois na lista, então vence no conflito
+        elif isinstance(t, dict):
+            sem_id.append(t)
+    mesclado = sorted(por_id.values(), key=lambda t: float(t.get("saida_ts") or 0))
+    return (mesclado + sem_id)[-200:]
+
+
+def _hist_espelhar_b2(h):
+    """Espelha o histórico no B2 mesclando por ID com o que já está lá. Se a leitura do B2 falhar, NÃO
+    sobrescreve o espelho quando já vimos um espelho maior nesta sessão — uma leitura falhada nunca apaga dados."""
+    global _hist_b2_len_conhecido
+    mesclado = _hist_mesclar_b2(h)
+    if mesclado is None:
+        if len(h) < _hist_b2_len_conhecido:
+            log("[Supervisor] Espelho B2 não atualizado: leitura falhou e o espelho conhecido é maior; local preservado.")
+            return
+        _seguro(b2_salvar, HIST_B2, h)
+        return
+    _hist_b2_len_conhecido = max(_hist_b2_len_conhecido, len(mesclado))
+    _seguro(b2_salvar, HIST_B2, mesclado)
+
+
 def _hist_carregar():
-    global _hist_cache
+    global _hist_cache, _hist_tentou_mesclar_b2
     with _lock_hist:
         if _hist_cache is None:
             try:
@@ -3685,6 +3750,22 @@ def _hist_carregar():
                 _hist_cache = d if isinstance(d, list) else []
             except Exception:
                 _hist_cache = []
+            # ANTES: o espelho B2 era só escrita — se o disco local zerasse (reinstalação), o histórico
+            # voltava a zero e a descoberta de regras recomeçava do zero, mesmo com o espelho intacto.
+            # Agora o primeiro carregamento mescla o B2 (por ID, local vence) e regrava o arquivo local.
+            if not _hist_tentou_mesclar_b2:
+                _hist_tentou_mesclar_b2 = True
+                mesclado = _hist_mesclar_b2(_hist_cache)
+                if mesclado is not None and len(mesclado) > len(_hist_cache):
+                    _hist_cache = mesclado
+                    try:
+                        tmp = HISTORICO_ARQUIVO + ".tmp"
+                        with open(tmp, "w", encoding="utf-8") as f:
+                            json.dump(_hist_cache, f, ensure_ascii=False)
+                        os.replace(tmp, HISTORICO_ARQUIVO)
+                    except Exception as e:
+                        log(f"[Supervisor] Histórico restaurado do B2 não gravado localmente: {e}")
+                    log(f"[Supervisor] Histórico restaurado do B2: {len(_hist_cache)} trades.")
         return _hist_cache
 
 
@@ -3704,7 +3785,7 @@ def _hist_registrar(trade):
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(h, f, ensure_ascii=False)
             os.replace(tmp, HISTORICO_ARQUIVO)
-            _seguro(b2_salvar, "memoria/historico_trades.json", h)  # cópia no B2: não some se a hospedagem reinstalar
+            _seguro(_hist_espelhar_b2, h)  # mescla por ID com o espelho B2: nunca encolhe o espelho por uma leitura falhada
         except Exception as e:
             log(f"[Supervisor] Histórico não gravado: {e}")
         _novos_desde_auditoria += 1
@@ -4131,6 +4212,9 @@ def rotina_relatorio_horario():
         if proximo < time.time():  # processo ficou parado: realinha
             proximo = time.time() + intervalo
         try:
+            # Análise periódica: expiração/revalidação de regras é temporal — sem trades novos, só este
+            # gancho (e o boot) a faria acontecer. A descoberta em si já roda a cada trade fechado.
+            _seguro(_regras_atualizar)
             texto = montar_relatorio_de_hora_em_hora()
             enviado = enviar_telegram_longo(texto)
             for _ in range(3):  # reenvia (a cada 60s) se falhou, sem passar do próximo horário
@@ -4158,6 +4242,9 @@ def rotina_meta_lote():
 # de horário/volume/ATR perde"). Toda regra nova nasce EM SOMBRA (não bloqueia, só observa os trades que ela pegaria).
 # Se a sombra confirma que continuam perdendo, a regra vira ATIVA e passa a barrar a entrada. Regra ativa expira em
 # REGRA_VALIDADE_DIAS e volta para a sombra: o mercado muda e nenhuma conclusão vale para sempre.
+# O espelho são os REFORÇOS: condições que pagam de verdade viram registro (nunca barram entrada) e a contagem
+# de evidência (n_base) sobe a cada descoberta; expiram se não confirmarem. Promoção e descarte viram lição
+# em memoria/licoes.json (PR #36) para a próxima evolução consultar o que o trader já testou.
 _lock_regras = threading.RLock()
 _regras_cache = None
 
@@ -4172,8 +4259,24 @@ def _regras_carregar():
                     d = json.load(f)
             except Exception:
                 d = None
-            if d is None:
-                d = _seguro(b2_baixar, "memoria/regras_aprendidas.json")
+            if not (isinstance(d, dict) and isinstance(d.get("regras"), dict)):
+                d = None
+            # ANTES: o B2 só era consultado quando a leitura local falhava; com o arquivo local presente
+            # porém vazio, as regras do B2 eram ignoradas. Agora há união por ID (o local vence no conflito).
+            # Uma leitura falhada do B2 devolve None e não apaga nada; descartadas com mais de 14 dias não
+            # são ressuscitadas do B2 (o ciclo normal já as teria apagado).
+            remoto = _seguro(b2_baixar, REGRAS_B2)
+            if isinstance(remoto, dict) and isinstance(remoto.get("regras"), dict):
+                agora = time.time()
+                mesclado = {}
+                for rid, r in (remoto.get("regras") or {}).items():
+                    if not isinstance(r, dict):
+                        continue
+                    if r.get("estado") == "descartada" and agora - float(r.get("descartada_ts") or 0) > 14 * 86400:
+                        continue
+                    mesclado[rid] = r
+                mesclado.update((d or {}).get("regras") or {})
+                d = {"regras": mesclado}
             _regras_cache = d if isinstance(d, dict) and isinstance(d.get("regras"), dict) else {"regras": {}}
         return _regras_cache
 
@@ -4186,7 +4289,7 @@ def _regras_salvar():
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f, ensure_ascii=False, indent=1)
             os.replace(tmp, REGRAS_ARQUIVO)
-        _seguro(b2_salvar, "memoria/regras_aprendidas.json", d)
+        _seguro(b2_salvar, REGRAS_B2, d)
     except Exception as e:
         log(f"[Regras] Arquivo não gravado: {e}")
 
@@ -4226,17 +4329,26 @@ def _desc_regra(dims):
 
 
 def _regras_descobrir(regras):
-    """Procura no histórico as condições que perdem de verdade: amostra mínima, média negativa, poucos acertos e
-    sinal estatístico (média / erro-padrão). Devolve só as piores, para a sombra não encher de regras."""
+    """Procura no histórico as condições que perdem de verdade (regras) e as que pagam (reforços).
+
+    Perdedora: amostra mínima, média negativa, poucos acertos e sinal estatístico (média / erro-padrão).
+    Devolve só as piores, para a sombra não encher de regras. Vencedora: o espelho (média positiva, acerto
+    alto, t positivo) — vira REFORÇO, que nunca barra entrada, só registra o que paga.
+
+    Limiar de soma: o antigo `soma <= -3.0` fixo era incoerente com `média <= -0.20` na amostra mínima
+    (12 trades a -0,20 somam -2,40 e nunca passavam). Agora a materialidade é `soma <= REGRA_SOMA_MIN`
+    (-1,00 USDT no total); média, acerto e t continuam mandando. O mesmo vale para o reforço (+1,00).
+    """
     h = _hist_carregar()
     if len(h) < REGRA_MIN_N:
-        return []
+        return [], []
     grupos = {}
     for t in h:
         for rid, dims in _condicoes(t.get("simbolo"), t.get("lado"), t.get("score"), t.get("vol_ratio"),
                                     t.get("atr"), t.get("rsi"), t.get("hora")):
             grupos.setdefault(rid, {"dims": dims, "liq": []})["liq"].append(_liq(t))
-    achados = []
+    perdedoras = []
+    vencedoras = []
     for rid, g in grupos.items():
         xs = g["liq"]
         n = len(xs)
@@ -4246,16 +4358,22 @@ def _regras_descobrir(regras):
         wr = sum(1 for x in xs if x > 0) / n
         var = sum((x - media) ** 2 for x in xs) / max(1, n - 1)
         t_stat = media / (math.sqrt(var / n)) if var > 0 else (-9.0 if media < 0 else 9.0)
-        if media <= REGRA_MEDIA_MAX and wr <= REGRA_WINRATE_MAX and t_stat <= REGRA_T_MAX and sum(xs) <= -3.0:
-            achados.append((t_stat, rid, g["dims"], n, media, wr, sum(xs)))
-    achados.sort(key=lambda x: x[0])
-    return achados[:3]
+        soma = sum(xs)
+        if media <= REGRA_MEDIA_MAX and wr <= REGRA_WINRATE_MAX and t_stat <= REGRA_T_MAX and soma <= REGRA_SOMA_MIN:
+            perdedoras.append((t_stat, rid, g["dims"], n, media, wr, soma))
+        elif media >= REGRA_GANHO_MIN and wr >= REGRA_WINRATE_MIN and t_stat >= REGRA_T_MIN and soma >= REGRA_SOMA_GANHO_MIN:
+            vencedoras.append((t_stat, rid, g["dims"], n, media, wr, soma))
+    perdedoras.sort(key=lambda x: x[0])
+    vencedoras.sort(key=lambda x: -x[0])
+    return perdedoras[:3], vencedoras[:3]
 
 
 def _regras_atualizar(trade=None):
-    """Roda a cada trade fechado (e no início): registra o resultado da sombra, promove/descarta/revalida regras e
-    descobre novas. Cada mudança vai para o Telegram."""
+    """Roda a cada trade fechado, no início e a cada hora (relatório): registra o resultado da sombra,
+    promove/descarta/revalida regras, descobre novas (perdedoras e reforços) e registra lições de trade
+    (módulo da PR #36) quando uma regra é promovida ou descartada. Cada mudança vai para o Telegram."""
     eventos = []
+    licoes_regra = []  # (tipo, snapshot) — registradas DEPOIS de soltar o lock (B2 é rede; não trava o ciclo)
     agora = time.time()
     with _lock_regras:
         regras = _regras_carregar()["regras"]
@@ -4265,23 +4383,31 @@ def _regras_atualizar(trade=None):
                 if r and r.get("estado") == "sombra":
                     r["sombra_n"] = int(r.get("sombra_n", 0)) + 1
                     r["sombra_soma"] = float(r.get("sombra_soma", 0.0)) + _liq(trade)
-        for r in list(regras.values()):
+        perdedoras, vencedoras = _regras_descobrir(regras)
+        ids_vencedores = {rid for _, rid, _, _, _, _, _ in vencedoras}
+        for rid, r in list(regras.items()):
             if r["estado"] == "sombra" and r.get("sombra_n", 0) >= REGRA_SOMBRA_N:
                 m = r["sombra_soma"] / r["sombra_n"]
                 if m <= -0.10:
                     r.update(estado="ativa", ativada_ts=agora, valida_ate=agora + REGRA_VALIDADE_DIAS * 86400, bloqueios=0)
                     eventos.append(f"✅ Regra ATIVADA: {r['desc']}. Em sombra, {r['sombra_n']} trades dessa condição somaram "
                                    f"{r['sombra_soma']:+.2f} USDT ({m:+.2f} por trade). Passa a barrar a entrada.")
+                    licoes_regra.append(("promocao", dict(r)))
                 elif m >= 0.10 or r["sombra_n"] >= 2 * REGRA_SOMBRA_N:
                     r.update(estado="descartada", descartada_ts=agora)
                     eventos.append(f"🗑️ Regra DESCARTADA: {r['desc']}. Em sombra os trades dessa condição não confirmaram a perda "
                                    f"({r['sombra_soma']:+.2f} USDT em {r['sombra_n']}).")
+                    licoes_regra.append(("descarte", dict(r)))
             elif r["estado"] == "ativa" and agora > float(r.get("valida_ate") or 0):
                 r.update(estado="sombra", sombra_n=0, sombra_soma=0.0, revalidacoes=int(r.get("revalidacoes", 0)) + 1)
                 eventos.append(f"🔁 Regra em REVALIDAÇÃO: {r['desc']} (venceu {REGRA_VALIDADE_DIAS} dias; volta para a sombra "
                                f"e só barra de novo se continuar perdendo).")
+            elif r["estado"] == "reforco" and agora > float(r.get("valida_ate") or 0) and rid not in ids_vencedores:
+                # Reforço vencido e sem confirmação no histórico atual: some; a descoberta recria se voltar a pagar.
+                del regras[rid]
+                eventos.append(f"⌛ Reforço expirado: {r['desc']} (não confirmou no histórico atual).")
         vivas = [r for r in regras.values() if r["estado"] in ("sombra", "ativa")]
-        for t_stat, rid, dims, n, media, wr, soma in _regras_descobrir(regras):
+        for t_stat, rid, dims, n, media, wr, soma in perdedoras:
             if len(vivas) >= REGRA_MAX_VIVAS:
                 break
             ex = regras.get(rid)
@@ -4297,12 +4423,58 @@ def _regras_atualizar(trade=None):
             vivas.append(regras[rid])
             eventos.append(f"🧪 Nova regra EM SOMBRA: {regras[rid]['desc']}. No histórico: {n} trades, média {media:+.2f} USDT, "
                            f"acerto {wr * 100:.0f}%. Ainda não barra nada; confirmo em {REGRA_SOMBRA_N} trades reais.")
+        for t_stat, rid, dims, n, media, wr, soma in vencedoras:
+            ex = regras.get(rid)
+            if ex and ex.get("estado") == "reforco":
+                # Reforço: a contagem de evidência sobe com o histórico; renova a validade.
+                ex.update(n_base=n, media_base=round(media, 4), wr_base=round(wr, 3), soma_base=round(soma, 3),
+                          t_stat=round(t_stat, 2), valida_ate=agora + REGRA_VALIDADE_DIAS * 86400, atualizada_ts=agora)
+                continue
+            if ex:
+                continue  # já existe como sombra/ativa/descartada: o lado perdedor manda; não empilha reforço em cima
+            regras[rid] = {"id": rid, "dims": dims, "desc": _desc_regra(dims), "estado": "reforco", "criada_ts": agora,
+                           "valida_ate": agora + REGRA_VALIDADE_DIAS * 86400,
+                           "n_base": n, "media_base": round(media, 4), "wr_base": round(wr, 3), "soma_base": round(soma, 3),
+                           "t_stat": round(t_stat, 2), "atualizada_ts": agora}
+            eventos.append(f"💪 Reforço: {regras[rid]['desc']}. No histórico: {n} trades, média {media:+.2f} USDT, "
+                           f"acerto {wr * 100:.0f}%. Não barra nada; só registra o que paga.")
         for rid in [k for k, r in regras.items() if r["estado"] == "descartada" and agora - float(r.get("descartada_ts") or 0) > 14 * 86400]:
             del regras[rid]
     if eventos or trade:
         _regras_salvar()
     for ev in eventos:
         enviar_telegram("🧠 Aprendizado: " + ev)
+    for tipo, snap in licoes_regra:
+        _seguro(_registrar_licao_regra, tipo, snap)
+
+
+def _registrar_licao_regra(tipo, regra):
+    """Passo 3: promoção/descarte de regra vira lição em memoria/licoes.json (módulo da PR #36, consultado
+    antes das propostas de evolução), para o próximo ciclo de evolução saber o que o trader já testou.
+    Nunca levanta exceção; sem o módulo, não faz nada. O módulo lê o B2 de forma estrita: se a leitura
+    falhar, ele devolve None em vez de sobrescrever o arquivo — uma falha de rede nunca apaga lições."""
+    if _LICOES_MOD is None:
+        return None
+    desc = str(regra.get("desc") or "?")
+    base = (f"histórico {float(regra.get('soma_base') or 0):+.2f} USDT em {int(regra.get('n_base') or 0)} trades "
+            f"(acerto {float(regra.get('wr_base') or 0) * 100:.0f}%)")
+    if tipo == "promocao":
+        return _LICOES_MOD.registrar_licao(
+            b2_get=_assistente_b2_get, b2_put=_assistente_b2_put,
+            problema=f"Regra aprendida confirmada em sombra e ativada: {desc}. {base}.",
+            causa_raiz=f"A condição '{desc}' perdeu de forma consistente no histórico e a sombra confirmou a perda.",
+            solucao_aplicada=f"Regra ATIVA: barrar entradas com '{desc}'.",
+            regra_preventiva=f"Não entrar quando a condição '{desc}' estiver presente; revalidar em {REGRA_VALIDADE_DIAS} dias.",
+            origem="trader: regras aprendidas", resultado="aplicada")
+    if tipo == "descarte":
+        return _LICOES_MOD.registrar_licao(
+            b2_get=_assistente_b2_get, b2_put=_assistente_b2_put,
+            problema=f"Regra aprendida descartada após sombra: {desc}. {base}.",
+            causa_raiz=f"A condição '{desc}' parecia perdedora no histórico, mas a sombra não confirmou a perda.",
+            solucao_aplicada="Regra descartada: voltar a aceitar entradas com essa condição.",
+            regra_preventiva=f"Não recriar regra para '{desc}' sem novo histórico (o descarte vale por 7 dias).",
+            origem="trader: regras aprendidas", resultado="cancelada")
+    return None
 
 
 def _regras_casam_sombra(sinal, simbolo, lado):
@@ -4345,13 +4517,16 @@ def _linha_aprendizado():
         regras = list(_regras_carregar()["regras"].values())
     ativas = [r for r in regras if r["estado"] == "ativa"]
     sombra = [r for r in regras if r["estado"] == "sombra"]
+    reforcos = [r for r in regras if r["estado"] == "reforco"]
     desc = [r for r in regras if r["estado"] == "descartada"]
     linha = (f"\n🧠 Aprendizado aplicado: {len(ativas)} regras ATIVAS (barram entrada) | {len(sombra)} em sombra (testando) | "
-             f"{len(desc)} descartadas | bloqueios por regra: {sum(int(r.get('bloqueios', 0)) for r in ativas)}")
+             f"{len(reforcos)} reforços (o que paga, nunca barram) | {len(desc)} descartadas | bloqueios por regra: {sum(int(r.get('bloqueios', 0)) for r in ativas)}")
     for r in ativas[:3]:
         linha += f"\n   • ATIVA: {r['desc']} ({r['soma_base']:+.2f} USDT em {r['n_base']} trades)"
     for r in sombra[:2]:
         linha += f"\n   • sombra: {r['desc']} (confirmou {r.get('sombra_n', 0)}/{REGRA_SOMBRA_N})"
+    for r in reforcos[:2]:
+        linha += f"\n   • reforço: {r['desc']} ({r['soma_base']:+.2f} USDT em {r['n_base']} trades)"
     vale, taxa, n = _llm_veto_vale()
     if taxa is None:
         linha += f"\n🤖 Vetos do LLM: {n}/{LLM_VETO_AUDIT_MIN_N} avaliados (ainda medindo; valem normalmente)."
@@ -4367,7 +4542,7 @@ def _linha_aprendizado():
 
 def _texto_regras():
     with _lock_regras:
-        regras = sorted(_regras_carregar()["regras"].values(), key=lambda r: {"ativa": 0, "sombra": 1, "descartada": 2}[r["estado"]])
+        regras = sorted(_regras_carregar()["regras"].values(), key=lambda r: {"ativa": 0, "sombra": 1, "reforco": 2, "descartada": 3}.get(r["estado"], 9))
     if not regras:
         return "🧠 Ainda não há regras aprendidas (preciso de pelo menos " + str(REGRA_MIN_N) + " trades fechados por condição)."
     linhas = ["🧠 Regras aprendidas:"]
@@ -4378,6 +4553,8 @@ def _texto_regras():
             linhas.append(f"✅ ATIVA ({int(r.get('bloqueios', 0))} bloqueios, revalida em {vence}d): {base}")
         elif r["estado"] == "sombra":
             linhas.append(f"🧪 sombra {r.get('sombra_n', 0)}/{REGRA_SOMBRA_N} ({float(r.get('sombra_soma', 0)):+.2f} USDT): {base}")
+        elif r["estado"] == "reforco":
+            linhas.append(f"💪 reforço ({r['soma_base']:+.2f} USDT em {r['n_base']} trades, acerto {float(r['wr_base']) * 100:.0f}%): {base} — não barra entrada")
         else:
             linhas.append(f"🗑️ descartada: {base}")
     return "\n".join(linhas)[:3800]
