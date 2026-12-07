@@ -86,6 +86,7 @@ com retry — nesse caso o run pode voltar vazio do mesmo jeito.
 import json
 import os
 import random
+import re
 import sqlite3
 import sys
 import time
@@ -611,6 +612,168 @@ def _enviar_telegram(token, chat_id, texto, reply_markup=None):
     return True, "enviado"
 
 
+# ---------------------------------------------------------------------------
+# Voz nos envios da rotina (mesma voz do bot vivo: Edge TTS, Antonio
+# pt-BR-AntonioNeural, MP3 via sendAudio). O runner do Actions ja instala
+# o edge-tts (requirements.txt), mas a importacao e preguicosa: sem ele,
+# ou se o TTS falhar, so o texto chega e o run nao quebra. Desliga com
+# ZEUS_RESPOSTA_VOZ=0 (mesma variavel do bot vivo). Mensagem longa fala
+# o resumo do comeco (ver _voz_resumo_para_fala), igual ao bot vivo.
+# ---------------------------------------------------------------------------
+_VOZ_EDGE = "pt-BR-AntonioNeural"
+_VOZ_MAX_CHARS = 2500
+_VOZ_RESUMO_CHARS = 600
+
+
+def _voz_ativa():
+    """Voz ligada, salvo ZEUS_RESPOSTA_VOZ=0/false/nao."""
+    return _segredo("ZEUS_RESPOSTA_VOZ").strip().lower() not in ("0", "false", "nao", "não")
+
+
+def _voz_limpar_para_fala(texto):
+    """Limpa markdown/codigo para a fala (mesma ideia do bot vivo)."""
+    texto = re.sub(r"```.*?```", " (codigo omitido) ", texto or "", flags=re.S)
+    texto = re.sub(r"[*#`_>~|]", "", texto).strip()
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+def _voz_resumo_para_fala(texto):
+    """Texto que vai para a voz: tudo, ou o comeco (resumo) se for longo.
+
+    O dado mais importante esta no topo (tema e fato no candidato,
+    titulo na sugestao); falar o texto inteiro geraria audios de
+    varios minutos. Corta no ultimo fim de frase (ou espaco) dentro
+    da janela de _VOZ_RESUMO_CHARS caracteres. Nunca levanta.
+    """
+    try:
+        limpo = _voz_limpar_para_fala(texto)
+        if len(limpo) <= _VOZ_MAX_CHARS:
+            return limpo
+        janela = limpo[:_VOZ_RESUMO_CHARS]
+        corte = max(janela.rfind("."), janela.rfind("!"), janela.rfind("?"),
+                    janela.rfind("\u2026"))
+        if corte < 200:
+            corte = janela.rfind(" ")
+        if corte >= 200:
+            return janela[:corte + 1].strip() if janela[corte] != " " else janela[:corte].strip()
+        return janela.strip()
+    except Exception:
+        return ""
+
+
+def _voz_dividir_em_frases(texto, max_chars=600):
+    """Divide o texto limpo em pedacos de ate max_chars, de preferencia
+    no fim de frase. Pedaco nenhum e descartado. Nunca levanta.
+    """
+    try:
+        texto = re.sub(r"\s+", " ", (texto or "")).strip()
+        if not texto:
+            return []
+        frases = [f.strip() for f in re.findall(r"[^.!?…]+(?:[.!?…]+|$)", texto)]
+        frases = [f for f in frases if f]
+        pedacos, atual = [], ""
+        for frase in frases:
+            while len(frase) > max_chars:
+                if atual:
+                    pedacos.append(atual)
+                    atual = ""
+                pedacos.append(frase[:max_chars])
+                frase = frase[max_chars:].lstrip()
+            if not frase:
+                continue
+            if not atual:
+                atual = frase
+            elif len(atual) + 1 + len(frase) <= max_chars:
+                atual += " " + frase
+            else:
+                pedacos.append(atual)
+                atual = frase
+        if atual:
+            pedacos.append(atual)
+        return pedacos
+    except Exception:
+        return [texto] if texto else []
+
+
+def _voz_sintetizar(texto):
+    """Sintetiza com Edge TTS (voz Antonio). Devolve os bytes MP3 ou
+    None quando o TTS nao esta disponivel/falhou. Importacao
+    preguicosa: sem edge-tts no runner, devolve None sem levantar.
+    Um pedaco que falha nao derruba os outros.
+    """
+    texto = _voz_limpar_para_fala(texto)
+    if not texto:
+        return None
+    try:
+        import asyncio
+        import edge_tts
+    except Exception:
+        return None
+
+    def _sintetizar_pedaco(pedaco, timeout=20):
+        async def _synth():
+            partes = []
+            async for c in edge_tts.Communicate(
+                    pedaco, _VOZ_EDGE, rate="+0%", volume="+0%",
+                    pitch="+0Hz").stream():
+                if c.get("type") == "audio":
+                    partes.append(c["data"])
+            return b"".join(partes)
+        try:
+            return asyncio.run(asyncio.wait_for(_synth(), timeout=timeout)) or None
+        except Exception:
+            return None
+
+    audios = []
+    for pedaco in _voz_dividir_em_frases(texto):
+        mp3 = _sintetizar_pedaco(pedaco)
+        if mp3:
+            audios.append(mp3)
+    if not audios:
+        return None
+    return b"".join(audios)
+
+
+def _enviar_audio_telegram(token, chat_id, mp3_bytes):
+    """Envia o MP3 via sendAudio. Devolve True quando o Telegram
+    aceitou. Nunca levanta."""
+    if not token or not chat_id or not mp3_bytes:
+        return False
+    try:
+        resp = requests.post(
+            "https://api.telegram.org/bot%s/sendAudio" % token,
+            data={"chat_id": chat_id},
+            files={"audio": ("zeus.mp3", mp3_bytes, "audio/mpeg")},
+            timeout=(10, 60),
+        )
+        return resp.status_code == 200 and bool((resp.json() or {}).get("ok"))
+    except Exception:
+        return False
+
+
+def _enviar_telegram_com_voz(token, chat_id, texto, reply_markup=None):
+    """Texto (sempre) + voz (melhor esforco). Devolve (ok, detalhe)
+    DO TEXTO — a mesma semantica de _enviar_telegram — para o resumo
+    do run e o status do candidato/sugestao nao mudarem: a voz nunca
+    transforma um envio certo em erro, e o teclado inline (ex.:
+    Salvar/Descartar) vai junto com o texto, como antes. A voz so e
+    tentada quando o texto foi aceito. Nunca levanta.
+    """
+    ok, detalhe = _enviar_telegram(token, chat_id, texto, reply_markup=reply_markup)
+    if not ok or not _voz_ativa():
+        return ok, detalhe
+    try:
+        falado = _voz_resumo_para_fala(texto)
+        if not falado:
+            return ok, detalhe
+        mp3 = _voz_sintetizar(falado)
+        if mp3:
+            _enviar_audio_telegram(token, chat_id, mp3)
+    except Exception:
+        pass
+    return ok, detalhe
+
+
 def _montar_sugestao(tema, proposta):
     """Texto da mensagem de SUGESTÃO (sem ID, sem pedido de confirmação).
 
@@ -921,7 +1084,7 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
                 resumo["erros"].append("curiosidade: candidato %s criado, mas sem Telegram"
                                       % candidato["id"])
                 continue
-            ok_envio, det_envio = _enviar_telegram(
+            ok_envio, det_envio = _enviar_telegram_com_voz(
                 token_tg, chat_tg, candidato_para_telegram(candidato),
                 reply_markup=teclado_curiosidade(candidato["id"]),
             )
@@ -965,7 +1128,7 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
             proposta = orquestrador.preparar_proposta(tema)
             status = str(proposta.get("status") or "")
             if status == "pendente":
-                ok_envio, det_envio = _enviar_telegram(
+                ok_envio, det_envio = _enviar_telegram_com_voz(
                     token_tg, chat_tg, _montar_sugestao(tema, proposta)
                 )
                 resumo["sugestao"] = {
