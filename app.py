@@ -307,7 +307,9 @@ def _zf_acess_ajuda() -> str:
     ]
     _linhas_spotify = [
         "zeus toca <música> [de <artista>] — toca no Spotify",
-        "zeus playlist <nome> — toca a playlist no Spotify",
+        "zeus playlist <nome> — toca a playlist no Spotify (inclusive as suas privadas)",
+        "zeus toca minhas curtidas — toca suas músicas curtidas no Spotify",
+        "zeus toca o álbum <nome> / o CD <nome> — toca o álbum no Spotify",
         "zeus pausa / zeus continua — pausa ou retoma a música",
         "zeus pula / zeus volta — próxima ou anterior",
         "zeus volume <0-100> — ajusta o volume",
@@ -1410,13 +1412,16 @@ def _zf_nl_responder(prompt):
     # -- Spotify: controle da reproducao em linguagem natural (mesmo
     # despachante dos ramos exatos: _zf_spotify_comando). Sem gate
     # CONFIRMAR: reproducao e comando direto e reversivel. --
-    if _int in ("spotify_tocar", "spotify_playlist", "spotify_pausar",
+    if _int in ("spotify_tocar", "spotify_playlist", "spotify_curtidas",
+                "spotify_album", "spotify_pausar",
                 "spotify_continuar", "spotify_proxima", "spotify_anterior",
                 "spotify_volume", "spotify_volume_mais", "spotify_volume_menos",
                 "spotify_tocando"):
         _acao_sp = {
             "spotify_tocar": "tocar",
             "spotify_playlist": "playlist",
+            "spotify_curtidas": "curtidas",
+            "spotify_album": "album",
             "spotify_pausar": "pausar",
             "spotify_continuar": "continuar",
             "spotify_proxima": "proxima",
@@ -1426,9 +1431,12 @@ def _zf_nl_responder(prompt):
             "spotify_volume_menos": "volume_menos",
             "spotify_tocando": "tocando",
         }[_int]
-        if _acao_sp in ("tocar", "playlist") and not _arg:
-            _pergunta_sp = ("Qual música você quer ouvir?" if _acao_sp == "tocar"
-                            else "Qual playlist você quer ouvir?")
+        if _acao_sp in ("tocar", "playlist", "album") and not _arg:
+            _pergunta_sp = {
+                "tocar": "Qual música você quer ouvir?",
+                "playlist": "Qual playlist você quer ouvir?",
+                "album": "Qual álbum você quer ouvir?",
+            }[_acao_sp]
             return _pergunta_sp, "🎵 Spotify"
         return _zf_spotify_comando(_acao_sp, _arg), "🎵 Spotify"
 
@@ -6022,7 +6030,7 @@ def zf_tocar_musica(nome_musica: str) -> str:
             client_id=client_id,
             client_secret=client_secret,
             redirect_uri=redirect_uri,
-            scope="user-modify-playback-state user-read-playback-state",
+            scope="user-modify-playback-state user-read-playback-state playlist-read-private user-library-read playlist-read-collaborative",
             cache_path=None,
         )
         token_info = auth_manager.refresh_access_token(refresh_token)
@@ -6071,10 +6079,22 @@ def zf_tocar_musica(nome_musica: str) -> str:
 # reproducao e comando direto e reversivel do usuario.
 # Nunca levanta erro: devolve sempre uma string em pt-BR.
 # ------------------------------------------------------------
-_ZF_SPOTIFY_SCOPE = "user-modify-playback-state user-read-playback-state"
+_ZF_SPOTIFY_SCOPE = "user-modify-playback-state user-read-playback-state playlist-read-private user-library-read playlist-read-collaborative"
 _ZF_SPOTIFY_REDIRECT_URI_PADRAO = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
 _ZF_SPOTIFY_SEM_CREDENCIAL = (
     "O Spotify ainda não foi conectado ao Zeus. Autorize uma vez e tente de novo."
+)
+# Sem o escopo novo (playlist-read-private / user-library-read) o
+# refresh token atual NAO da acesso ao conteudo privado: o codigo
+# detecta o 403 de escopo insuficiente e responde com esta mensagem
+# honesta em vez de inventar ou quebrar. O acesso pleno so vem
+# depois da re-autorizacao do Danilo com o escopo ampliado (o novo
+# refresh token); ate la, playlists publicas e albuns continuam
+# funcionando com o token atual.
+_ZF_SPOTIFY_SEM_ESCOPO_PRIVADO = (
+    "Não tenho acesso às suas playlists privadas nem às suas músicas "
+    "curtidas — o Spotify precisa ser re-autorizado com o acesso a "
+    "conteúdo privado. Playlists públicas e álbuns continuam funcionando."
 )
 _ZF_SPOTIFY_PASSO_VOLUME = 10
 
@@ -6175,6 +6195,26 @@ def _zf_spotify_volume_atual(sp):
         return 50
 
 
+def _zf_spotify_sem_escopo(e):
+    """True se o erro for falta de escopo OAuth (403 "Insufficient
+    client scope" do Spotify): o token atual nao cobre o endpoint
+    (playlists privadas / musicas curtidas). Nao confunde com o 403
+    de Premium, que nao menciona escopo."""
+    if getattr(e, "http_status", None) != 403:
+        return False
+    texto = str(e).upper()
+    return "SCOPE" in texto or "INSUFFICIENT" in texto
+
+
+def _zf_spotify_normalizar(nome):
+    """Normaliza um nome para comparar playlists: minusculas, sem
+    acentos, espacos colapsados ("Rock Anos 80" == "rock anos 80")."""
+    import unicodedata as _ud
+    txt = _ud.normalize("NFD", str(nome or "").lower())
+    txt = "".join(c for c in txt if _ud.category(c) != "Mn")
+    return " ".join(txt.split())
+
+
 def _zf_spotify_erro(e):
     """Mensagem curta em pt-BR para um erro do spotipy."""
     codigo = getattr(e, "http_status", None)
@@ -6186,11 +6226,16 @@ def _zf_spotify_erro(e):
 
 
 def _zf_spotify_playlist(nome: str) -> str:
-    """Toca uma playlist pelo nome (busca publica type="playlist").
+    """Toca uma playlist pelo nome.
 
-    O scope atual nao inclui playlist-read-private: playlists privadas
-    do usuario podem nao aparecer na busca — nesse caso a resposta
-    avisa que falta autorizar o acesso a playlists privadas.
+    1) Busca nas playlists DO USUARIO (current_user_playlists: inclui
+       as privadas e as colaborativas) por nome exato, ignorando
+       maiusculas/minusculas e acentos; 2) se nao achar, cai na busca
+       publica (type="playlist") -- mantem o comportamento atual para
+       playlists publicas. Com o token antigo (sem playlist-read-
+       private) o passo 1 devolve 403 de escopo insuficiente: nesse
+       caso NAO falha -- segue para a busca publica e, se nada for
+       achado, avisa que falta re-autorizar para ver as privadas.
     """
     nome = (nome or "").strip()
     if not nome:
@@ -6198,16 +6243,109 @@ def _zf_spotify_playlist(nome: str) -> str:
     sp = _zf_spotify_cliente()
     if sp is None:
         return _ZF_SPOTIFY_SEM_CREDENCIAL
+    sem_escopo_privado = False
     try:
+        alvo = _zf_spotify_normalizar(nome)
+        achada = None
+        try:
+            offset = 0
+            while achada is None and offset < 200:
+                pagina = sp.current_user_playlists(limit=50, offset=offset)
+                itens = pagina.get("items", []) if isinstance(pagina, dict) else []
+                for pl in itens:
+                    if _zf_spotify_normalizar(pl.get("name") or "") == alvo:
+                        achada = pl
+                        break
+                if not pagina.get("next") or not itens:
+                    break
+                offset += len(itens)
+        except Exception as e:
+            # Sem o escopo novo o endpoint nega (403): segue para a
+            # busca publica em vez de quebrar o comando.
+            if _zf_spotify_sem_escopo(e):
+                sem_escopo_privado = True
+            else:
+                raise
+        if achada is not None:
+            sp.start_playback(device_id=_zf_spotify_dispositivo(sp),
+                              context_uri=achada["uri"])
+            return "🎵 Tocando a playlist %s no Spotify." % (achada.get("name") or nome)
         results = sp.search(q=nome, limit=1, type="playlist")
         itens = results.get("playlists", {}).get("items", [])
         if not itens:
-            return ("Não encontrei a playlist “%s” no Spotify. Se ela for privada, "
-                    "o acesso a playlists privadas ainda não está autorizado." % nome)
+            if sem_escopo_privado:
+                return ("Não encontrei a playlist “%s” no Spotify. Se ela for privada, "
+                        "o acesso a playlists privadas ainda não está autorizado — "
+                        "precisa re-autorizar o Spotify." % nome)
+            return "Não encontrei a playlist “%s” no Spotify." % nome
         pl = itens[0]
         sp.start_playback(device_id=_zf_spotify_dispositivo(sp),
                           context_uri=pl["uri"])
         return "🎵 Tocando a playlist %s no Spotify." % (pl.get("name") or nome)
+    except Exception as e:
+        return _zf_spotify_erro(e)
+
+
+def _zf_spotify_curtidas() -> str:
+    """Toca as musicas curtidas do usuario (/me/tracks).
+
+    Le ate 50 faixas salvas e da play na lista de URIs, na ordem em
+    que o Spotify devolve (mais recentes primeiro). Sem o escopo
+    user-library-read o endpoint nega (403): resposta honesta
+    pedindo a re-autorizacao, sem inventar faixa nenhuma. Sem
+    curtidas salvas, diz isso honestamente.
+    """
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _ZF_SPOTIFY_SEM_CREDENCIAL
+    try:
+        uris = []
+        offset = 0
+        while len(uris) < 50:
+            pagina = sp.current_user_saved_tracks(limit=50, offset=offset)
+            itens = pagina.get("items", []) if isinstance(pagina, dict) else []
+            for item in itens:
+                faixa = (item or {}).get("track") or {}
+                if faixa.get("uri"):
+                    uris.append(faixa["uri"])
+            if not pagina.get("next") or not itens:
+                break
+            offset += len(itens)
+        if not uris:
+            return "Você ainda não tem músicas curtidas no Spotify."
+        sp.start_playback(device_id=_zf_spotify_dispositivo(sp), uris=uris)
+        return "🎵 Tocando suas músicas curtidas no Spotify (%d faixas)." % len(uris)
+    except Exception as e:
+        if _zf_spotify_sem_escopo(e):
+            return _ZF_SPOTIFY_SEM_ESCOPO_PRIVADO
+        return _zf_spotify_erro(e)
+
+
+def _zf_spotify_album(nome: str) -> str:
+    """Toca um album/CD pelo nome (busca type="album", context_uri).
+
+    Album publico nao precisa do escopo novo: funciona com o token
+    atual. Se nao achar, responde honestamente sem inventar album.
+    """
+    nome = (nome or "").strip()
+    if not nome:
+        return "Qual álbum você quer ouvir?"
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _ZF_SPOTIFY_SEM_CREDENCIAL
+    try:
+        results = sp.search(q=nome, limit=1, type="album")
+        itens = results.get("albums", {}).get("items", [])
+        if not itens:
+            return "Não encontrei o álbum “%s” no Spotify." % nome
+        al = itens[0]
+        sp.start_playback(device_id=_zf_spotify_dispositivo(sp),
+                          context_uri=al["uri"])
+        artistas = ", ".join(a.get("name", "") for a in al.get("artists", []))
+        desc = al.get("name") or nome
+        if artistas:
+            desc = "%s — %s" % (desc, artistas)
+        return "🎵 Tocando o álbum %s no Spotify." % desc
     except Exception as e:
         return _zf_spotify_erro(e)
 
@@ -6303,18 +6441,32 @@ def _zf_spotify_tocando() -> str:
 def _zf_spotify_comando(acao: str, argumento=None) -> str:
     """Despachante dos comandos de Spotify do chat (ramos exatos e
     linguagem natural usam o mesmo). Devolve sempre uma string em
-    pt-BR. Acoes: tocar, playlist, pausar, continuar, proxima,
-    anterior, volume (nivel 0-100), volume_mais/volume_menos (passos
-    de 10: argumento '+N'/'-N', padrao 1 passo), tocando."""
+    pt-BR. Acoes: tocar, playlist (inclui as privadas do usuario),
+    curtidas (musicas curtidas), album (album/CD por nome), pausar,
+    continuar, proxima, anterior, volume (nivel 0-100),
+    volume_mais/volume_menos (passos de 10: argumento '+N'/'-N',
+    padrao 1 passo), tocando."""
     acao = (acao or "").strip().lower()
     arg = "" if argumento is None else str(argumento).strip()
+    if acao == "curtidas":
+        return _zf_spotify_curtidas()
+    if acao == "album":
+        return _zf_spotify_album(arg)
     if acao == "tocar":
         if not arg:
             return "Qual música você quer ouvir?"
         termo = _re_zf.sub(r"(?i)\s+no\s+spotify\s*$", "", arg).strip()
         if not termo:
             return "Qual música você quer ouvir?"
-        _m_pl = _re_zf.match(r"(?i)^a\s+playlist\s+(.+)$", termo)
+        if _re_zf.match(r"(?i)^(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?curtidas\s*$", termo) \
+                or _re_zf.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+curtidas\s*$", termo):
+            return _zf_spotify_curtidas()
+        _m_al = _re_zf.match(r"(?i)^(?:o\s+)?(?:cd|album|álbum|disco)\s+(.+)$", termo)
+        if _m_al:
+            return _zf_spotify_album(_m_al.group(1))
+        if _re_zf.match(r"(?i)^(?:o\s+)?(?:cd|album|álbum|disco)\s*$", termo):
+            return "Qual álbum você quer ouvir?"
+        _m_pl = _re_zf.match(r"(?i)^(?:a\s+)?(?:minha\s+)?playlist\s+(.+)$", termo)
         if _m_pl:
             return _zf_spotify_playlist(_m_pl.group(1))
         res = zf_tocar_musica(termo)
@@ -7420,7 +7572,7 @@ def zf_render_painel():
                 client_id=cid,
                 client_secret=csec,
                 redirect_uri=ruri,
-                scope="user-modify-playback-state user-read-playback-state",
+                scope="user-modify-playback-state user-read-playback-state playlist-read-private user-library-read playlist-read-collaborative",
                 cache_path=None,
             ).refresh_access_token(rtok)
             return spotipy.Spotify(auth=tok["access_token"])

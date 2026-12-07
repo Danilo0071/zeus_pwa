@@ -35,8 +35,9 @@ Ordem de checagem (importante):
    ler arquivo, buscar no codigo, listar arquivos), testar se um site
    carrega, abrir pagina na web, estudar, aprender (memoria), evoluir
    (editar codigo), resumo, versao simples, propostas, ajuda, Spotify
-   (tocar, playlist, pausar, continuar, proxima, anterior, volume, o
-   que esta tocando), trader (saldo, posicoes, trades, resultados /
+   (tocar, playlist -- inclusive a playlist privada do usuario por
+   nome --, musicas curtidas, album/CD, pausar, continuar, proxima,
+   anterior, volume, o que esta tocando), trader (saldo, posicoes, trades, resultados /
    ganhos / perdas / historico, regras, motivos, resumo -- SO LEITURA:
    o estado real do trader; pedidos de compra/venda sao recusados com
    ``trader_ordem_recusada``).
@@ -1000,15 +1001,46 @@ def _detectar_spotify(texto):
                  r"|\bsabe tocar\b", texto):
         return None
 
-    # -- Playlist ("toca a playlist X", "continua a playlist X") --
+    # -- Playlist ("toca a playlist X", "toca minha playlist X",
+    # "continua a playlist X"): busca primeiro nas playlists DO
+    # USUARIO (inclui as privadas) e depois na busca publica. --
     m = re.match(
         r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|continua|continuar|"
-        r"coloca|colocar)\s+a playlist\s+(.+)$", texto)
+        r"coloca|colocar)\s+(?:(?:a\s+)?(?:minha\s+)?playlist)\s+(.+)$", texto)
     if m:
         nome = _limpar_termo_musica(m.group(1))
         if nome is None:
             return _resultado("spotify_playlist", None, None, 0.7)
         return _resultado("spotify_playlist", nome, "zeus playlist " + nome, 0.9)
+
+    # -- Musicas curtidas ("toca minhas curtidas", "toca as musicas
+    # curtidas"): intencao propria -- usa /me/tracks, nao busca. --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
+                r"colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+"
+                r"(?:(?:as\s+)?minhas\s+(?:musicas\s+)?curtidas|"
+                r"(?:as\s+)?musicas\s+curtidas)\s*(?:no\s+spotify)?\s*$",
+                texto):
+        return _resultado("spotify_curtidas", None,
+                          "zeus toca minhas curtidas", 0.9)
+
+    # -- Album / CD ("toca o cd X", "toca o album X", "coloca o album
+    # X pra tocar"): vem antes do "toca X" generico e do "coloca X
+    # pra tocar", que engoliriam o pedido como busca de faixa. --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
+                r"colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+"
+                r"(?:o\s+)?(?:cd|album|disco)\s*(?:no\s+spotify)?\s*$",
+                texto):
+        return _resultado("spotify_album", None, None, 0.7)
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
+                 r"colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+"
+                 r"(?:o\s+)?(?:cd|album|disco)\s+(.+)$", texto)
+    if m:
+        termo = re.sub(r"\s+no spotify\s*$", "", m.group(1)).strip()
+        termo = _limpar_termo_musica(termo)
+        if termo is None:
+            return _resultado("spotify_album", None, None, 0.7)
+        return _resultado("spotify_album", termo,
+                          "zeus toca o album " + termo, 0.9)
 
     # -- "coloca X pra tocar" (só com o sufixo: "coloca o volume em 70"
     # continua sendo volume, tratado abaixo). "poe" e "puxa" sao o
@@ -1328,6 +1360,21 @@ _AUTOTESTE = [
     ("toca a musica", "spotify_tocar", None),
     ("toca", "spotify_tocar", None),
     ("toca a playlist rock anos 80", "spotify_playlist", "rock anos 80"),
+    ("toca minha playlist treino", "spotify_playlist", "treino"),
+    ("toca a minha playlist rock anos 80", "spotify_playlist", "rock anos 80"),
+    ("toca playlist treino", "spotify_playlist", "treino"),
+    ("toca minhas curtidas", "spotify_curtidas", None),
+    ("toca minhas musicas curtidas", "spotify_curtidas", None),
+    ("toca as musicas curtidas", "spotify_curtidas", None),
+    ("zeus toca minhas curtidas", "spotify_curtidas", None),
+    ("quero ouvir minhas curtidas", "spotify_curtidas", None),
+    ("toca o cd abbey road", "spotify_album", "abbey road"),
+    ("toca o album thriller", "spotify_album", "thriller"),
+    ("toca o album thriller no spotify", "spotify_album", "thriller"),
+    ("toca o disco dark side of the moon", "spotify_album", "dark side of the moon"),
+    ("coloca o album dark side of the moon pra tocar", "spotify_album", "dark side of the moon"),
+    ("toca o cd", "spotify_album", None),
+    ("toca o album", "spotify_album", None),
     ("continua a playlist treino", "spotify_playlist", "treino"),
     ("pausa", "spotify_pausar", None),
     ("pausa a musica", "spotify_pausar", None),

@@ -4128,9 +4128,22 @@ except Exception:
     _SPOTIPY_BOT = None
     _SPOTIFY_OAUTH_BOT = None
 
-_TG_SPOTIFY_SCOPE = "user-modify-playback-state user-read-playback-state"
+_TG_SPOTIFY_SCOPE = ("user-modify-playback-state user-read-playback-state "
+                     "playlist-read-private user-library-read "
+                     "playlist-read-collaborative")
 _TG_SPOTIFY_REDIRECT_URI_PADRAO = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
 _TG_SPOTIFY_SEM_CREDENCIAL = "O Spotify ainda não foi conectado ao Zeus. Autorize uma vez e tente de novo."
+# Sem o escopo novo (playlist-read-private / user-library-read) o
+# refresh token atual NAO da acesso ao conteudo privado: o codigo
+# detecta o 403 de escopo insuficiente e responde com esta mensagem
+# honesta em vez de inventar ou quebrar. O acesso pleno so vem
+# depois da re-autorizacao do Danilo com o escopo ampliado (o novo
+# refresh token); ate la, playlists publicas e albuns continuam
+# funcionando com o token atual.
+_TG_SPOTIFY_SEM_ESCOPO_PRIVADO = (
+    "Não tenho acesso às suas playlists privadas nem às suas músicas "
+    "curtidas — o Spotify precisa ser re-autorizado com o acesso a "
+    "conteúdo privado. Playlists públicas e álbuns continuam funcionando.")
 _TG_SPOTIFY_PASSO_VOLUME = 10
 
 
@@ -4189,6 +4202,26 @@ def _tg_spotify_dispositivo(sp):
     return ativo or devs[0].get("id")
 
 
+def _tg_spotify_sem_escopo(e):
+    """True se o erro for falta de escopo OAuth (403 "Insufficient
+    client scope" do Spotify): o token atual nao cobre o endpoint
+    (playlists privadas / musicas curtidas). Nao confunde com o 403
+    de Premium, que nao menciona escopo."""
+    if getattr(e, "http_status", None) != 403:
+        return False
+    texto = str(e).upper()
+    return "SCOPE" in texto or "INSUFFICIENT" in texto
+
+
+def _tg_spotify_normalizar(nome):
+    """Normaliza um nome para comparar playlists: minusculas, sem
+    acentos, espacos colapsados ("Rock Anos 80" == "rock anos 80")."""
+    import unicodedata as _ud
+    txt = _ud.normalize("NFD", str(nome or "").lower())
+    txt = "".join(c for c in txt if _ud.category(c) != "Mn")
+    return " ".join(txt.split())
+
+
 def _tg_spotify_erro(e):
     """Mensagem curta em pt-BR para um erro do spotipy."""
     codigo = getattr(e, "http_status", None)
@@ -4222,10 +4255,16 @@ def _tg_spotify_tocar(nome):
 
 
 def _tg_spotify_playlist(nome):
-    """Toca uma playlist pelo nome (busca publica type='playlist').
+    """Toca uma playlist pelo nome.
 
-    O scope atual nao inclui playlist-read-private: playlists privadas
-    do usuario podem nao aparecer na busca.
+    1) Busca nas playlists DO USUARIO (current_user_playlists: inclui
+       as privadas e as colaborativas) por nome exato, ignorando
+       maiusculas/minusculas e acentos; 2) se nao achar, cai na busca
+       publica (type='playlist') -- mantem o comportamento atual para
+       playlists publicas. Com o token antigo (sem playlist-read-
+       private) o passo 1 devolve 403 de escopo insuficiente: nesse
+       caso NAO falha -- segue para a busca publica e, se nada for
+       achado, avisa que falta re-autorizar para ver as privadas.
     """
     nome = (nome or "").strip()
     if not nome:
@@ -4233,16 +4272,109 @@ def _tg_spotify_playlist(nome):
     sp = _tg_spotify_cliente()
     if sp is None:
         return _TG_SPOTIFY_SEM_CREDENCIAL
+    sem_escopo_privado = False
     try:
+        alvo = _tg_spotify_normalizar(nome)
+        achada = None
+        try:
+            offset = 0
+            while achada is None and offset < 200:
+                pagina = sp.current_user_playlists(limit=50, offset=offset)
+                itens = pagina.get("items", []) if isinstance(pagina, dict) else []
+                for pl in itens:
+                    if _tg_spotify_normalizar(pl.get("name") or "") == alvo:
+                        achada = pl
+                        break
+                if not pagina.get("next") or not itens:
+                    break
+                offset += len(itens)
+        except Exception as e:
+            # Sem o escopo novo o endpoint nega (403): segue para a
+            # busca publica em vez de quebrar o comando.
+            if _tg_spotify_sem_escopo(e):
+                sem_escopo_privado = True
+            else:
+                raise
+        if achada is not None:
+            sp.start_playback(device_id=_tg_spotify_dispositivo(sp),
+                              context_uri=achada["uri"])
+            return "🎵 Tocando a playlist %s no Spotify." % (achada.get("name") or nome)
         results = sp.search(q=nome, limit=1, type="playlist")
         itens = results.get("playlists", {}).get("items", [])
         if not itens:
-            return ("Não encontrei a playlist “%s” no Spotify. Se ela for privada, "
-                    "o acesso a playlists privadas ainda não está autorizado." % nome)
+            if sem_escopo_privado:
+                return ("Não encontrei a playlist “%s” no Spotify. Se ela for privada, "
+                        "o acesso a playlists privadas ainda não está autorizado — "
+                        "precisa re-autorizar o Spotify." % nome)
+            return "Não encontrei a playlist “%s” no Spotify." % nome
         pl = itens[0]
         sp.start_playback(device_id=_tg_spotify_dispositivo(sp),
                           context_uri=pl["uri"])
         return "🎵 Tocando a playlist %s no Spotify." % (pl.get("name") or nome)
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_curtidas():
+    """Toca as musicas curtidas do usuario (/me/tracks).
+
+    Le ate 50 faixas salvas e da play na lista de URIs, na ordem em
+    que o Spotify devolve (mais recentes primeiro). Sem o escopo
+    user-library-read o endpoint nega (403): resposta honesta
+    pedindo a re-autorizacao, sem inventar faixa nenhuma. Sem
+    curtidas salvas, diz isso honestamente.
+    """
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        uris = []
+        offset = 0
+        while len(uris) < 50:
+            pagina = sp.current_user_saved_tracks(limit=50, offset=offset)
+            itens = pagina.get("items", []) if isinstance(pagina, dict) else []
+            for item in itens:
+                faixa = (item or {}).get("track") or {}
+                if faixa.get("uri"):
+                    uris.append(faixa["uri"])
+            if not pagina.get("next") or not itens:
+                break
+            offset += len(itens)
+        if not uris:
+            return "Você ainda não tem músicas curtidas no Spotify."
+        sp.start_playback(device_id=_tg_spotify_dispositivo(sp), uris=uris)
+        return "🎵 Tocando suas músicas curtidas no Spotify (%d faixas)." % len(uris)
+    except Exception as e:
+        if _tg_spotify_sem_escopo(e):
+            return _TG_SPOTIFY_SEM_ESCOPO_PRIVADO
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_album(nome):
+    """Toca um album/CD pelo nome (busca type='album', context_uri).
+
+    Album publico nao precisa do escopo novo: funciona com o token
+    atual. Se nao achar, responde honestamente sem inventar album.
+    """
+    nome = (nome or "").strip()
+    if not nome:
+        return "Qual álbum você quer ouvir?"
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        results = sp.search(q=nome, limit=1, type="album")
+        itens = results.get("albums", {}).get("items", [])
+        if not itens:
+            return "Não encontrei o álbum “%s” no Spotify." % nome
+        al = itens[0]
+        sp.start_playback(device_id=_tg_spotify_dispositivo(sp),
+                          context_uri=al["uri"])
+        artistas = ", ".join(a.get("name", "") for a in al.get("artists", []))
+        desc = al.get("name") or nome
+        if artistas:
+            desc = "%s — %s" % (desc, artistas)
+        return "🎵 Tocando o álbum %s no Spotify." % desc
     except Exception as e:
         return _tg_spotify_erro(e)
 
@@ -4346,9 +4478,16 @@ def _tg_spotify_tocando():
 
 def _tg_spotify_comando(acao, argumento=None):
     """Despachante dos comandos de Spotify no Telegram (mesma semantica
-    do _zf_spotify_comando do app). Devolve sempre uma string em pt-BR."""
+    do _zf_spotify_comando do app). Devolve sempre uma string em pt-BR.
+    Acoes: tocar, playlist (inclui as privadas do usuario), curtidas
+    (musicas curtidas), album (album/CD por nome), pausar, continuar,
+    proxima, anterior, volume, volume_mais/volume_menos, tocando."""
     acao = (acao or "").strip().lower()
     arg = "" if argumento is None else str(argumento).strip()
+    if acao == "curtidas":
+        return _tg_spotify_curtidas()
+    if acao == "album":
+        return _tg_spotify_album(arg)
     if acao == "tocar":
         if not arg:
             return "Qual música você quer ouvir?"
@@ -4367,7 +4506,15 @@ def _tg_spotify_comando(acao, argumento=None):
             # Pedido vago ("toca uma musica", "toca aquela musica"):
             # pergunta qual musica em vez de buscar "uma musica".
             return "Qual música você quer ouvir?"
-        _m_pl = re.match(r"(?i)^a\s+playlist\s+(.+)$", termo)
+        if re.match(r"(?i)^(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?curtidas\s*$", termo) \
+                or re.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+curtidas\s*$", termo):
+            return _tg_spotify_curtidas()
+        _m_al = re.match(r"(?i)^(?:o\s+)?(?:cd|album|álbum|disco)\s+(.+)$", termo)
+        if _m_al:
+            return _tg_spotify_album(_m_al.group(1))
+        if re.match(r"(?i)^(?:o\s+)?(?:cd|album|álbum|disco)\s*$", termo):
+            return "Qual álbum você quer ouvir?"
+        _m_pl = re.match(r"(?i)^(?:a\s+)?(?:minha\s+)?playlist\s+(.+)$", termo)
         if _m_pl:
             return _tg_spotify_playlist(_m_pl.group(1))
         # Artigo solto no inicio ("toca a Evidência" -> "Evidência").
@@ -4416,6 +4563,19 @@ def _tg_spotify(texto, chat_id):
     chamador cai no assistente). Nunca levanta erro.
     """
     _t = (texto or "").strip()
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:toca|tocar|toque)\s+"
+                  r"(?:(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?curtidas|"
+                  r"(?:as\s+)?m[uú]sicas\s+curtidas)\s*$", _t)
+    if _m:
+        return _tg_spotify_comando("curtidas")
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:toca|tocar|toque)\s+"
+                  r"(?:o\s+)?(?:cd|album|álbum|disco)\s+(.+)$", _t)
+    if _m:
+        return _tg_spotify_comando("album", _m.group(1).strip())
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:toca|tocar|toque)\s+"
+                  r"(?:o\s+)?(?:cd|album|álbum|disco)\s*$", _t)
+    if _m:
+        return "Qual álbum você quer ouvir?"
     _m = re.match(r"(?i)^zeus[,:]?\s+(?:toca|tocar|toque)\s+(.+)$", _t)
     if _m:
         return _tg_spotify_comando("tocar", _m.group(1).strip())
@@ -6737,7 +6897,8 @@ def _assistente_responder_interno(texto, chat_id):
                     return "Qual site devo testar? Me manda o endereço — por exemplo: “testa https://exemplo.com”."
                 return _assistente_ferramenta_texto(
                     "testar_pagina", titulo="Teste de página", url=_arg2)
-            if _int2 in ("spotify_tocar", "spotify_playlist", "spotify_pausar",
+            if _int2 in ("spotify_tocar", "spotify_playlist", "spotify_curtidas",
+                         "spotify_album", "spotify_pausar",
                          "spotify_continuar", "spotify_proxima", "spotify_anterior",
                          "spotify_volume", "spotify_volume_mais",
                          "spotify_volume_menos", "spotify_tocando"):
@@ -6751,6 +6912,8 @@ def _assistente_responder_interno(texto, chat_id):
                 _acao_sp = {
                     "spotify_tocar": "tocar",
                     "spotify_playlist": "playlist",
+                    "spotify_curtidas": "curtidas",
+                    "spotify_album": "album",
                     "spotify_pausar": "pausar",
                     "spotify_continuar": "continuar",
                     "spotify_proxima": "proxima",
