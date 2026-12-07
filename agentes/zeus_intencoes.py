@@ -411,6 +411,33 @@ def _detectar_evoluir(texto):
     return _resultado("evoluir", descricao, "zeus evoluir " + descricao, 0.9)
 
 
+_BLUEPRINT_PADROES = [
+    r"\bcria (?:um )?(?:novo )?agente\b",
+    r"\bcria (?:um )?(?:novo )?bot\b",
+    r"\breplica (?:o )?zeus\b",
+]
+
+
+def _detectar_blueprint(texto):
+    """Pedir um novo agente: "cria um agente para X" / "replica o Zeus para X".
+
+    O argumento é o DOMÍNIO (depois de "para/pra/de"); o nome explícito
+    ("chamado X") o integrador extrai da frase original. Sem domínio nem
+    nome, devolve a intenção com argumento None (o integrador pergunta).
+    """
+    if not _casa(_BLUEPRINT_PADROES, texto):
+        return None
+    m = re.search(r"\b(?:para|pra|de)\s+(.+)$", texto)
+    dominio = m.group(1).strip() if m else ""
+    dominio = re.sub(r"\s*(por favor|pra mim)\s*$", "", dominio).strip()
+    if not dominio:
+        m_nome = re.search(r"\bchamado\s+([a-z0-9_ ]+)$", texto)
+        dominio = m_nome.group(1).strip() if m_nome else ""
+    if not dominio:
+        return _resultado("blueprint", None, None, 0.7)
+    return _resultado("blueprint", dominio, "blueprint " + dominio, 0.9)
+
+
 # ---------------------------------------------------------------------------
 # Funcao principal
 # ---------------------------------------------------------------------------
@@ -464,6 +491,10 @@ def detectar_intencao(texto):
     if resultado is not None:
         return resultado
 
+    resultado = _detectar_blueprint(n)
+    if resultado is not None:
+        return resultado
+
     if _casa(_RESUMO_PADROES, n):
         return _resultado("resumo", None, None, 0.9)
 
@@ -499,6 +530,11 @@ _AUTOTESTE = [
     ("explica de forma simples", "versao_simples", None),
     ("me ajuda", "ajuda", None),
     ("tem alguma proposta?", "propostas", None),
+    ("cria um novo agente para financas", "blueprint", "financas"),
+    ("replica o zeus para vendas", "blueprint", "vendas"),
+    ("cria um agente chamado oraculo para financas", "blueprint", "financas"),
+    ("cria um agente", "blueprint", None),
+    ("o que e um agente?", None, None),
     ("se eu pedir pra ele editar algum codigo, ele edita", "evoluir", None),
     ("o que e dark web?", None, None),
     ("como funciona a dark web?", None, None),

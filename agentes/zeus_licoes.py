@@ -1,0 +1,553 @@
+"""Zeus — lições aprendidas (destilação de aprendizado).
+
+Guarda LIÇÕES destiladas das evoluções do Zeus: para cada problema
+que apareceu (bug, comportamento errado, decisão que deu errado),
+registra a causa raiz, a solução aplicada e a regra preventiva que
+evita que o problema volte. É a memória de "o que o Zeus já
+aprendeu com os próprios erros", consultada antes de evoluir de
+novo — para não repetir o mesmo erro duas vezes.
+
+NÃO confundir com ``memoria/licoes_trades.json``: aquele arquivo
+é do TRADER (lições sobre operações de trading, outro formato,
+outro módulo) e NÃO deve ser tocado por este módulo. Aqui a chave
+é ``memoria/licoes.json`` e o formato é o da lição abaixo — os
+dois arquivos vivem lado a lado no B2 sem se misturar.
+
+Formato da lição::
+
+    {
+        "id": "LC-20261206-223000-AB12",
+        "problema": "o avatar ficava preto ao trocar de opção",
+        "causa_raiz": "resize2d() zerava W/H quando o iframe media 0x0",
+        "solucao_aplicada": "resize2d nunca aplica tamanho inválido",
+        "regra_preventiva": "nunca aplicar tamanho 0 num canvas 2D",
+        "data": "2026-12-06",
+        "origem": "orquestrador:EV-20261206-220000-AB12",
+        "resultado": "aplicada",  # "aplicada" | "revertida" | "cancelada"
+    }
+
+Só stdlib. Nenhuma rede, nenhum segredo: o acesso ao B2 chega
+por callables injetados — ``b2_get(chave)`` devolve bytes/str ou
+None, ``b2_put(chave, dados_bytes)`` grava (mesmo contrato de
+``zf_b2_get_v2`` / ``zf_b2_put_v2`` e de ``zeus_curiosidade.py``).
+O módulo nunca importa ``boto3`` nem toca em arquivo local,
+exceto pelo fallback explícito de ``caminho_local`` (só para
+testes, quando ``b2_get`` e ``b2_put`` são ambos ``None``).
+
+Filtro de dados sensíveis e dedup: os mesmos de
+``auto_aprendizado.py`` (``PADROES_SENSIVEIS`` e similaridade
+>= 0.65). Registrar só acrescenta no final (máx. 200, as mais
+recentes ficam) ou ATUALIZA a lição existente quando o problema
+já foi registrado.
+
+Uso rápido (harness com mocks)::
+
+    python agentes/zeus_licoes.py
+"""
+
+import json
+import os
+import re
+import secrets
+import unicodedata
+from datetime import date, datetime, timezone
+from difflib import SequenceMatcher
+
+# ---------------------------------------------------------------------------
+# Constantes
+# ---------------------------------------------------------------------------
+
+PREFIXO_ID = "LC-"  # LC = "lição"
+# Chave das lições no B2. NÃO é memoria/licoes_trades.json (do
+# trader — outro formato, outro módulo, não tocar nele).
+CHAVE_LICOES = "memoria/licoes.json"
+MAX_LICOES = 200  # teto: as mais recentes ficam
+LIMIAR_DUPLICADO = 0.65  # mesmo de auto_aprendizado.py
+LIMIAR_RELEVANCIA = 0.20  # mesmo de auto_aprendizado.py
+TOP_N = 3
+RESULTADOS_VALIDOS = ("aplicada", "revertida", "cancelada")
+
+# Padrões de dado sensível — cópia exata de PADROES_SENSIVEIS de
+# auto_aprendizado.py (manter os dois iguais). Só vale quando o
+# import lazy abaixo falha.
+_PADROES_SENSIVEIS_LOCAL = [
+    r"senha", r"password", r"api[_-]?key", r"api[_-]?token",
+    r"secret", r"token\s*[:=]", r"chave\s+(secreta|privada|api)",
+    r"\bcpf\b", r"\brg\b\s*\d", r"cart[aã]o\s+de\s+cr[eé]dito",
+    r"\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}",
+]
+
+
+def _carregar_padroes_sensiveis():
+    """Padrões de auto_aprendizado se der para importar.
+
+    Import lazy: no app o módulo vizinho auto_aprendizado.py já
+    existe; fora dele (teste isolado, outro diretório), cai para
+    a cópia local — que é a mesma lista, sem divergência.
+    """
+    try:
+        from auto_aprendizado import PADROES_SENSIVEIS as importados
+        if isinstance(importados, list) and importados:
+            return list(importados)
+    except Exception:
+        pass
+    return list(_PADROES_SENSIVEIS_LOCAL)
+
+
+PADROES_SENSIVEIS = _carregar_padroes_sensiveis()
+
+
+# ---------------------------------------------------------------------------
+# Utilidades (mesma lógica de auto_aprendizado.py, sem importar o app)
+# ---------------------------------------------------------------------------
+
+def _normalizar(txt):
+    """Minúsculas, sem acento, só letras/números/espaços."""
+    t = unicodedata.normalize("NFKD", str(txt or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9\s]", " ", t)
+
+
+def _similaridade(a, b):
+    """Similaridade 0..1 (mesma fórmula de auto_aprendizado.py)."""
+    stop = {"a", "o", "as", "os", "de", "da", "do", "das", "dos",
+            "e", "em", "um", "uma", "que", "me", "se", "no", "na"}
+    wa = " ".join(w for w in _normalizar(a).split() if w not in stop)
+    wb = " ".join(w for w in _normalizar(b).split() if w not in stop)
+    ta, tb = set(wa.split()), set(wb.split())
+    if not ta or not tb:
+        return 0.0
+    jaccard = len(ta & tb) / len(ta | tb)
+    return 0.5 * jaccard + 0.5 * SequenceMatcher(None, wa, wb).ratio()
+
+
+def _hoje_iso():
+    return date.today().isoformat()
+
+
+def _agora_utc():
+    return datetime.now(timezone.utc)
+
+
+def gerar_id_licao():
+    """Id ``LC-AAAAMMDD-HHMMSS-XXXX`` (XXXX = 4 hex).
+
+    Mesmo estilo de gerar_id() do orquestrador (``EV-...``),
+    só muda o prefixo.
+    """
+    agora = _agora_utc()
+    return "%s%s-%s-%s" % (PREFIXO_ID, agora.strftime("%Y%m%d"),
+                           agora.strftime("%H%M%S"),
+                           secrets.token_hex(2).upper())
+
+
+def contem_sensivel(texto):
+    """True se o texto tem dado sensível (mesmos termos de
+    auto_aprendizado.py: senha, chave/token, CPF, cartão...)."""
+    return any(re.search(p, str(texto or "").lower()) for p in PADROES_SENSIVEIS)
+
+
+def _texto_chave(licao):
+    """Texto comparado no dedup e na consulta: problema + causa."""
+    licao = licao or {}
+    return (str(licao.get("problema") or "").strip() + " "
+            + str(licao.get("causa_raiz") or "").strip()).strip()
+
+
+# ---------------------------------------------------------------------------
+# Persistência (via B2 injetado, mesma semântica de zeus_curiosidade.py)
+# ---------------------------------------------------------------------------
+
+def _decodificar_lista(bruto):
+    """Decodifica bytes/str JSON em lista de dicts. [] se inválido."""
+    if bruto is None:
+        return []
+    try:
+        if isinstance(bruto, bytes):
+            bruto = bruto.decode("utf-8")
+        dados = json.loads(bruto)
+    except Exception:
+        return []
+    if isinstance(dados, list):
+        return [d for d in dados if isinstance(d, dict)]
+    if isinstance(dados, dict) and isinstance(dados.get("licoes"), list):
+        return [d for d in dados["licoes"] if isinstance(d, dict)]
+    return []
+
+
+def _ler_json_b2(b2_get, chave):
+    """Lê uma lista JSON do B2. Tolerante: ausente/corrompido -> []."""
+    try:
+        bruto = b2_get(chave)
+    except Exception:
+        return []
+    return _decodificar_lista(bruto)
+
+
+def _ler_json_b2_estrito(b2_get, chave):
+    """Como _ler_json_b2, mas levanta exceção se o B2 falhar.
+
+    Ausente/corrompido continua valendo [] — só a falha de LEITURA
+    (exceção do b2_get) levanta. É o que registrar_licao usa:
+    gravar por cima sem saber o que já existe poderia apagar a
+    memória inteira (mesma razão do "erro" de registrar_fato em
+    zeus_curiosidade.py).
+    """
+    return _decodificar_lista(b2_get(chave))
+
+
+def _gravar_json_b2(b2_put, chave, lista):
+    """Grava uma lista JSON no B2. Levanta exceção se falhar."""
+    dados = json.dumps(list(lista or []), ensure_ascii=False, indent=1)
+    b2_put(chave, dados.encode("utf-8"))
+
+
+def _ler_json_local(caminho):
+    """Lê uma lista JSON de um arquivo local. Tolerante -> []."""
+    try:
+        with open(caminho, "r", encoding="utf-8") as f:
+            return _decodificar_lista(f.read())
+    except Exception:
+        return []
+
+
+def _gravar_json_local(caminho, lista):
+    """Grava uma lista JSON num arquivo local. Levanta se falhar."""
+    pasta = os.path.dirname(caminho)
+    if pasta:
+        os.makedirs(pasta, exist_ok=True)
+    with open(caminho, "w", encoding="utf-8") as f:
+        json.dump(list(lista or []), f, ensure_ascii=False, indent=1)
+
+
+def _carregar_licoes(b2_get=None, caminho_local=None):
+    """Lições guardadas, por B2 (se houver) ou arquivo local.
+
+    Tolerante: qualquer falha -> []. Sem backend e sem caminho
+    local, também [].
+    """
+    if b2_get is not None:
+        return _ler_json_b2(b2_get, CHAVE_LICOES)
+    if caminho_local:
+        return _ler_json_local(caminho_local)
+    return []
+
+
+# ---------------------------------------------------------------------------
+# Registro de lições
+# ---------------------------------------------------------------------------
+
+def _aplicar_registro(licoes, nova):
+    """Aplica o registro na lista e devolve (lista, lição).
+
+    Dedup: se já existe lição com similaridade >= 0.65 no texto
+    (problema + causa_raiz), ATUALIZA essa lição (resultado, data,
+    origem e, se não vazios, solução/regra) em vez de duplicar.
+    Senão acrescenta no final, respeitando o teto MAX_LICOES
+    (mantém as mais recentes).
+    """
+    texto_novo = _texto_chave(nova)
+    for i, existente in enumerate(licoes):
+        if not isinstance(existente, dict):
+            continue
+        if _similaridade(texto_novo, _texto_chave(existente)) >= LIMIAR_DUPLICADO:
+            atualizada = dict(existente)
+            atualizada["resultado"] = nova["resultado"]
+            atualizada["data"] = nova["data"]
+            atualizada["origem"] = nova["origem"]
+            if nova.get("solucao_aplicada"):
+                atualizada["solucao_aplicada"] = nova["solucao_aplicada"]
+            if nova.get("regra_preventiva"):
+                atualizada["regra_preventiva"] = nova["regra_preventiva"]
+            licoes[i] = atualizada
+            return licoes, atualizada
+    licoes = list(licoes or []) + [dict(nova)]
+    return licoes[-MAX_LICOES:], dict(nova)
+
+
+def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
+                    regra_preventiva, origem="", resultado="aplicada",
+                    caminho_local=None):
+    """Registra uma lição. Devolve o dict da lição ou None.
+
+    None quando: algum campo contém dado sensível, algum campo
+    obrigatório está vazio, o resultado é inválido, ou a gravação
+    falhou (B2 fora ou arquivo local sem escrita). Se o problema
+    já foi registrado (similaridade >= 0.65), atualiza a lição
+    existente em vez de duplicar e devolve a lição atualizada.
+
+    Fallback de arquivo local: SÓ quando b2_get e b2_put forem
+    ambos None E caminho_local for dado (para testes). Com B2
+    injetado, o arquivo local nunca é tocado.
+    """
+    problema = str(problema or "").strip()
+    causa_raiz = str(causa_raiz or "").strip()
+    solucao_aplicada = str(solucao_aplicada or "").strip()
+    regra_preventiva = str(regra_preventiva or "").strip()
+    origem = str(origem or "").strip()
+    resultado = str(resultado or "").strip()
+    if (not problema or not causa_raiz or not solucao_aplicada
+            or not regra_preventiva or resultado not in RESULTADOS_VALIDOS):
+        return None
+    for campo in (problema, causa_raiz, solucao_aplicada,
+                  regra_preventiva, origem):
+        if contem_sensivel(campo):
+            return None
+    nova = {"id": gerar_id_licao(), "problema": problema,
+            "causa_raiz": causa_raiz, "solucao_aplicada": solucao_aplicada,
+            "regra_preventiva": regra_preventiva, "data": _hoje_iso(),
+            "origem": origem, "resultado": resultado}
+    if b2_get is None and b2_put is None and caminho_local:
+        try:
+            atualizadas, licao = _aplicar_registro(
+                _ler_json_local(caminho_local), nova)
+            _gravar_json_local(caminho_local, atualizadas)
+            return licao
+        except Exception:
+            return None
+    if b2_get is None or b2_put is None:
+        return None
+    try:
+        atualizadas, licao = _aplicar_registro(
+            _ler_json_b2_estrito(b2_get, CHAVE_LICOES), nova)
+        _gravar_json_b2(b2_put, CHAVE_LICOES, atualizadas)
+        return licao
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Consulta e listagem
+# ---------------------------------------------------------------------------
+
+def consultar_licoes(tema, b2_get=None, caminho_local=None, n=3):
+    """Top n lições mais relevantes para o tema.
+
+    Ranqueia por similaridade contra (problema + causa_raiz).
+    Só entram lições com score >= 0.20. Tolerante: qualquer
+    falha -> [].
+    """
+    if not str(tema or "").strip():
+        return []
+    try:
+        limite = int(n or 0)
+    except (TypeError, ValueError):
+        return []
+    if limite <= 0:
+        return []
+    try:
+        licoes = _carregar_licoes(b2_get=b2_get, caminho_local=caminho_local)
+    except Exception:
+        return []
+    pontuadas = sorted(
+        ((_similaridade(tema, _texto_chave(l)), l) for l in licoes or []),
+        key=lambda x: x[0], reverse=True)
+    return [l for s, l in pontuadas[:limite] if s >= LIMIAR_RELEVANCIA]
+
+
+def listar_licoes(b2_get=None, caminho_local=None, n=10):
+    """Lições mais recentes primeiro (data desc; em empate de
+    data, a registrada por último primeiro). Tolerante -> []."""
+    try:
+        limite = int(n or 0)
+    except (TypeError, ValueError):
+        return []
+    if limite <= 0:
+        return []
+    try:
+        licoes = _carregar_licoes(b2_get=b2_get, caminho_local=caminho_local)
+    except Exception:
+        return []
+    # Reverte antes do sort estável: em empate de data, a ordem de
+    # inserção decide (a última registrada fica primeiro).
+    ordenadas = sorted(
+        reversed([l for l in licoes or [] if isinstance(l, dict)]),
+        key=lambda l: str(l.get("data") or ""), reverse=True)
+    return ordenadas[:limite]
+
+
+def formatar_licao(licao):
+    """Uma linha curta em pt-BR (id, problema, resultado).
+
+    Ex.: "LC-20261206-223000-AB12 — avatar preto ao trocar [aplicada]".
+    """
+    licao = licao or {}
+    problema = str(licao.get("problema") or "").strip() or "(sem problema)"
+    if len(problema) > 80:
+        problema = problema[:80].rstrip() + " …"
+    return "%s — %s [%s]" % (str(licao.get("id") or "(sem id)"),
+                             problema, str(licao.get("resultado") or "?"))
+
+
+# ---------------------------------------------------------------------------
+# Autoteste (python agentes/zeus_licoes.py — sem rede, sem B2 real)
+# ---------------------------------------------------------------------------
+
+def _autoteste():
+    """Autoteste offline com mocks. Devolve 0 (ok) ou 1 (falha)."""
+    import tempfile
+
+    falhas = []
+
+    def _check(nome, condicao, detalhe=""):
+        print("[%s] %s%s" % ("OK  " if condicao else "FALHOU", nome,
+                             (" — " + detalhe) if detalhe else ""))
+        if not condicao:
+            falhas.append(nome)
+
+    b2 = {}
+
+    def b2_get(chave):
+        return b2.get(chave)
+
+    def b2_put(chave, dados):
+        b2[chave] = dados if isinstance(dados, bytes) else dados.encode("utf-8")
+
+    # (a) Registrar -> listar -> consultar (acerto e não-acerto).
+    l1 = registrar_licao(b2_get, b2_put,
+                         "o avatar ficava preto ao trocar de opção",
+                         "resize2d zerava W e H quando o iframe media 0x0",
+                         "resize2d nunca aplica tamanho inválido",
+                         "nunca aplicar tamanho zero num canvas 2D",
+                         origem="orquestrador:EV-20261206-220000-AB12")
+    _check("id no formato LC-AAAAMMDD-HHMMSS-XXXX",
+           l1 is not None and re.fullmatch(r"LC-\d{8}-\d{6}-[0-9A-F]{4}",
+                                           l1["id"]) is not None,
+           str(l1["id"]) if l1 else "None")
+    _check("lição tem os 8 campos",
+           l1 is not None and set(l1) == {"id", "problema", "causa_raiz",
+                                          "solucao_aplicada", "regra_preventiva",
+                                          "data", "origem", "resultado"})
+    _check("resultado padrão é aplicada",
+           l1 is not None and l1["resultado"] == "aplicada")
+    _check("data no formato AAAA-MM-DD",
+           l1 is not None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", l1["data"]) is not None,
+           str(l1["data"]) if l1 else "None")
+    _check("listar devolve a lição registrada",
+           len(listar_licoes(b2_get=b2_get)) == 1)
+    achadas = consultar_licoes("avatar preto ao trocar de opção", b2_get=b2_get)
+    _check("consultar acerta o tema",
+           len(achadas) == 1 and achadas[0]["id"] == l1["id"])
+    _check("consultar não acerta tema alheio",
+           consultar_licoes("receita de bolo de chocolate", b2_get=b2_get) == [])
+    linha = formatar_licao(l1)
+    _check("formatar traz id, problema e resultado",
+           l1["id"] in linha and "avatar" in linha and "[aplicada]" in linha, linha)
+
+    # (b) Dado sensível bloqueado (senha e CPF).
+    _check("sensível: senha bloqueada",
+           registrar_licao(b2_get, b2_put, "a senha do usuário vazou no log",
+                           "log sem filtro", "filtrar o log",
+                           "nunca logar credenciais") is None)
+    _check("sensível: CPF bloqueado",
+           registrar_licao(b2_get, b2_put,
+                           "o CPF 123.456.789-00 apareceu na resposta",
+                           "resposta sem filtro", "filtrar a resposta",
+                           "filtrar dados pessoais") is None)
+    _check("sensível: nada extra foi gravado",
+           len(listar_licoes(b2_get=b2_get)) == 1)
+    _check("contem_sensivel: texto normal passa",
+           not contem_sensivel("o avatar ficava preto ao trocar de opção"))
+
+    # (c) Campo obrigatório vazio e resultado inválido -> None.
+    _check("campo vazio bloqueado",
+           registrar_licao(b2_get, b2_put, "", "alguma causa",
+                           "alguma solução", "alguma regra") is None)
+    _check("resultado inválido bloqueado",
+           registrar_licao(b2_get, b2_put, "problema novo e diferente",
+                           "causa nova e diferente", "solução nova",
+                           "regra nova", resultado="talvez") is None)
+
+    # (d) Dedup: mesmo problema atualiza em vez de duplicar.
+    l2 = registrar_licao(b2_get, b2_put,
+                         "o avatar ficava preto ao trocar de opção",
+                         "resize2d zerava W e H quando o iframe media 0x0",
+                         "frame re-mede o tamanho a cada quadro",
+                         "re-medir o canvas enquanto W ou H for menor que 10",
+                         origem="orquestrador:EV-20261206-230000-CD34")
+    _check("dedup: mesmo id da lição original",
+           l2 is not None and l2["id"] == l1["id"])
+    _check("dedup: não duplicou", len(listar_licoes(b2_get=b2_get)) == 1)
+    _check("dedup: solução e regra atualizadas",
+           l2 is not None
+           and l2["solucao_aplicada"] == "frame re-mede o tamanho a cada quadro"
+           and l2["regra_preventiva"].startswith("re-medir o canvas"))
+    _check("dedup: origem atualizada",
+           l2 is not None and l2["origem"] == "orquestrador:EV-20261206-230000-CD34")
+
+    # (e) Resultado "revertida" numa lição nova.
+    l3 = registrar_licao(b2_get, b2_put,
+                         "a voz padrão lia só metade da resposta",
+                         "limite de 700 caracteres cortava o texto antes da síntese",
+                         "dividir em blocos de até 600 caracteres sem cortar nada",
+                         "nunca truncar texto antes de sintetizar a fala",
+                         origem="orquestrador:EV-20261206-231500-EF56",
+                         resultado="revertida")
+    _check("resultado revertida registrado",
+           l3 is not None and l3["resultado"] == "revertida")
+    lista2 = listar_licoes(b2_get=b2_get)
+    _check("listar com 2 lições, mais recente primeiro",
+           len(lista2) == 2 and lista2[0]["id"] == l3["id"])
+    _check("consultar respeita n=1",
+           len(consultar_licoes("a voz padrão lia só metade da resposta",
+                                b2_get=b2_get, n=1)) == 1)
+
+    # (f) B2 fora -> [] / None, sem apagar a memória.
+    def b2_get_quebrado(chave):
+        raise RuntimeError("B2 fora do ar")
+
+    def b2_put_quebrado(chave, dados):
+        raise RuntimeError("B2 fora do ar")
+
+    _check("B2 fora: listar -> []", listar_licoes(b2_get=b2_get_quebrado) == [])
+    _check("B2 fora: consultar -> []",
+           consultar_licoes("avatar", b2_get=b2_get_quebrado) == [])
+    _check("B2 fora: registrar -> None",
+           registrar_licao(b2_get_quebrado, b2_put_quebrado,
+                           "problema com B2 fora do ar", "B2 indisponível",
+                           "tentar de novo depois",
+                           "não gravar por cima sem ler antes") is None)
+    _check("B2 fora: memória intacta", len(listar_licoes(b2_get=b2_get)) == 2)
+
+    # (g) B2 corrompido -> [] (sem quebrar).
+    def b2_get_ruim(chave):
+        return b"{isto nao e json"
+
+    _check("B2 corrompido: listar -> []",
+           listar_licoes(b2_get=b2_get_ruim) == [])
+
+    # (h) Fallback de arquivo local (só com b2_get e b2_put None).
+    pasta_tmp = tempfile.mkdtemp(prefix="zeus_licoes_teste_")
+    arquivo_teste = os.path.join(pasta_tmp, "licoes.json")
+    ll = registrar_licao(None, None,
+                         "o resumo da manhã não listava os pendentes",
+                         "a rotina não lia memoria/pendentes.json",
+                         "ler os pendentes e listar no resumo",
+                         "o resumo sempre inclui pendentes quando houver",
+                         origem="teste-local", caminho_local=arquivo_teste)
+    _check("fallback local: registra sem B2",
+           ll is not None and ll["id"].startswith("LC-"))
+    _check("fallback local: arquivo existe no disco",
+           os.path.exists(arquivo_teste))
+    _check("fallback local: listar lê do arquivo",
+           len(listar_licoes(caminho_local=arquivo_teste)) == 1)
+    _check("fallback local: consultar acerta no arquivo",
+           len(consultar_licoes("resumo da manhã pendentes",
+                                caminho_local=arquivo_teste)) == 1)
+    _check("sem backend e sem caminho local: registrar -> None",
+           registrar_licao(None, None, "problema sem backend", "sem backend",
+                           "nada", "nada") is None)
+    _check("sem backend e sem caminho local: listar -> []", listar_licoes() == [])
+    _check("sem backend e sem caminho local: consultar -> []",
+           consultar_licoes("qualquer tema") == [])
+
+    print()
+    if falhas:
+        print("RESULTADO: %d teste(s) falharam: %s" % (len(falhas), ", ".join(falhas)))
+        return 1
+    print("RESULTADO: todos os testes passaram.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_autoteste())

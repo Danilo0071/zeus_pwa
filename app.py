@@ -293,11 +293,12 @@ def _zf_acess_ajuda() -> str:
         _ajuda = _acess_texto_ajuda()
     except Exception:
         return "❌ Não consegui mostrar a ajuda agora."
-    # Comandos da dark web entram aqui (e nao no modulo de
+    # Comandos da dark web e das lições entram aqui (e nao no modulo de
     # acessibilidade) para a ligacao ficar so no app.py.
     _linhas_dw = [
         "zeus darkweb <termo> — busca sites .onion na dark web",
         "zeus darkweb abrir <nº ou URL .onion> — abre a página e traz as informações",
+        "zeus licoes — lista as lições aprendidas nas evoluções",
     ]
     if "zeus ajuda — mostra esta lista de comandos" in _ajuda:
         return _ajuda.replace(
@@ -406,6 +407,8 @@ def _zf_agentes_orquestrador():
             chat_id_autorizado=_zf_agentes_segredo("TELEGRAM_CHAT_ID") or None,
             token_telegram=_zf_agentes_segredo("TELEGRAM_BOT_TOKEN") or None,
             caminho_estado=os.path.join(_AGENTES_DIR, "propostas.json"),
+            b2_get=zf_b2_get_v2,
+            b2_put=zf_b2_put_v2,
         )
     except Exception:
         return None
@@ -466,6 +469,140 @@ def _zf_agentes_propostas() -> str:
                           ", ".join(a.get("path", "") for a in (_p.get("arquivos") or []))))
     _linhas.append("Responda no Telegram com CONFIRMAR <id> ou CANCELAR <id>.")
     return "\n".join(_linhas)
+
+
+# ============================================================
+# Lições de evolução + Blueprint Factory (agentes/zeus_licoes.py e
+# agentes/zeus_blueprint.py): import tolerante, igual aos outros
+# blocos. Sem eles, "zeus licoes" avisa e a rota de blueprint cai
+# no "evoluir". Fica ANTES da chamada do chat (ver aviso no wrapper).
+# ============================================================
+try:
+    import sys as _sys_licoes
+    _LICOES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _LICOES_DIR not in _sys_licoes.path:
+        _sys_licoes.path.insert(0, _LICOES_DIR)
+    from zeus_licoes import (
+        listar_licoes as _licoes_listar,
+        formatar_licao as _licoes_formatar,
+    )
+    from zeus_blueprint import (
+        gerar_blueprint as _bp_gerar,
+        validar_blueprint as _bp_validar,
+    )
+    ZEUS_LICOES_OK = True
+except Exception:
+    _licoes_listar = None
+    _licoes_formatar = None
+    _bp_gerar = None
+    _bp_validar = None
+    ZEUS_LICOES_OK = False
+
+
+def _zf_licoes_listar(n: int = 10) -> str:
+    """Comando 'zeus licoes': lista as lições recentes de evolução."""
+    if not ZEUS_LICOES_OK or _licoes_listar is None:
+        return "❌ Lições indisponíveis: pasta agentes/ não encontrada ou import falhou."
+    try:
+        _lista = _licoes_listar(b2_get=zf_b2_get_v2, n=n) or []
+    except Exception as _e:
+        return "❌ Falha ao listar lições: %s" % _e
+    if not _lista:
+        return "📋 Nenhuma lição de evolução registrada ainda."
+    _linhas = ["📋 Lições aprendidas (mais recentes primeiro):"]
+    for _l in _lista:
+        try:
+            _linhas.append("• %s" % _licoes_formatar(_l))
+        except Exception:
+            _linhas.append("• %s" % (_l.get("problema", "?"),))
+    return "\n".join(_linhas)
+
+
+def _zf_bp_sanitizar(nome: str) -> str:
+    """Nome de agente seguro para pasta: minúsculas, sem acento, [a-z0-9_]."""
+    try:
+        import unicodedata as _ud
+        _t = _ud.normalize("NFKD", str(nome or "").lower())
+        _t = "".join(c for c in _t if not _ud.combining(c))
+        _t = re.sub(r"[^a-z0-9]+", "_", _t).strip("_")
+        return _t
+    except Exception:
+        return ""
+
+
+def _zf_bp_nome_dominio(prompt: str, argumento):
+    """Extrai (nome, dominio) de 'cria um agente...'.
+
+    Nome vem de "chamado X"; sem ele, o nome é o domínio sanitizado.
+    """
+    _nome = ""
+    try:
+        _m = re.search(r"(?i)\bchamado\s+([A-Za-zÀ-ÿ0-9_ ]+?)(?:\s+para\b|\s+pra\b|\s*$)", prompt or "")
+        if _m:
+            _nome = _m.group(1).strip()
+    except Exception:
+        _nome = ""
+    _dominio = (argumento or "").strip()
+    if not _nome:
+        _nome = _dominio
+    return _zf_bp_sanitizar(_nome), _dominio
+
+
+def _zf_agentes_blueprint(nome: str, dominio: str) -> str:
+    """Rota 'cria um agente...': gera o blueprint e propõe via evolução.
+
+    O scaffold é determinístico (gerado por zeus_blueprint, sem LLM);
+    a proposta só aplica após CONFIRMAR <id> no Telegram, como
+    qualquer evolução. Nada é criado no repo antes da confirmação.
+    """
+    if not ZEUS_LICOES_OK or _bp_gerar is None:
+        return "❌ Blueprint indisponível: pasta agentes/ não encontrada ou import falhou."
+    if not nome or not dominio:
+        return ("Para criar um novo agente, me diz para quê — por exemplo: "
+                "“cria um agente para finanças” ou “replica o Zeus para vendas”.")
+    try:
+        _arquivos = _bp_gerar(
+            nome, dominio,
+            "Agente especializado em %s" % dominio,
+            "Atender pedidos sobre %s com as mesmas capacidades do Zeus (memória, ferramentas, evolução)" % dominio,
+        )
+    except ValueError as _e:
+        return "❌ Não consegui gerar o blueprint: %s" % _e
+    except Exception as _e:
+        return "❌ Falha ao gerar o blueprint: %s" % _e
+    try:
+        _valid = _bp_validar(_arquivos)
+    except Exception as _e:
+        return "❌ Falha ao validar o blueprint: %s" % _e
+    if not isinstance(_valid, dict) or not _valid.get("ok"):
+        return "❌ Blueprint gerado com problemas: %s" % "; ".join((_valid or {}).get("erros") or ["validação falhou"])
+    _orc = _zf_agentes_orquestrador()
+    if _orc is None:
+        return "❌ Agentes autônomos indisponíveis."
+    try:
+        _lista_arq = [
+            {"path": "blueprints/%s/%s" % (nome, _rel), "conteudo": _cont, "acao": "criar"}
+            for _rel, _cont in sorted(_arquivos.items())
+        ]
+        _prop = _orc.preparar_proposta_blueprint(nome, dominio, _lista_arq)
+    except Exception as _e:
+        return "❌ Falha ao preparar a proposta do blueprint: %s" % _e
+    if not isinstance(_prop, dict) or not _prop.get("id"):
+        return "❌ O orquestrador não devolveu uma proposta válida."
+    if _prop.get("status") == "falhou":
+        return ("❌ Proposta %s nasceu com falha e NÃO foi enviada ao Telegram.\nMotivo: %s"
+                % (_prop.get("id"), _prop.get("motivo", "")))
+    try:
+        _enviou = bool(_orc.enviar_para_confirmacao(_prop))
+    except Exception:
+        _enviou = False
+    if not _enviou:
+        return ("⚠️ Proposta %s preparada, mas o Telegram não confirmou o envio. "
+                "Confira o token/chat e tente de novo." % _prop.get("id"))
+    return ("🤖 Blueprint do agente %s pronto e enviado ao seu Telegram.\n"
+            "Arquivos: %d em blueprints/%s/\n"
+            "Responda no Telegram com CONFIRMAR %s para aplicar, ou CANCELAR %s para descartar."
+            % (nome, len(_lista_arq), nome, _prop.get("id"), _prop.get("id")))
 
 
 # ============================================================
@@ -683,6 +820,20 @@ def _zf_nl_responder(prompt):
             return ("O que você quer que eu mude no código? Me diz a mudança.",
                     "🤖 Evolução")
         return _zf_agentes_evoluir(_arg), "🤖 Proposta de evolução preparada"
+
+    # -- Blueprint: criar um novo agente (só prepara a proposta) --
+    if _int == "blueprint":
+        if not _cmd:
+            return ("Para criar um novo agente, me diz para quê — por exemplo: "
+                    "“cria um agente para finanças” ou “replica o Zeus para vendas”.",
+                    "🤖 Blueprint")
+        if not ZEUS_AUTO_OK:
+            return None, None
+        _nome_bp, _dom_bp = _zf_bp_nome_dominio(prompt, _arg)
+        if not _dom_bp:
+            return ("Para criar um novo agente, me diz para quê — por exemplo: "
+                    "“cria um agente para finanças”.", "🤖 Blueprint")
+        return _zf_agentes_blueprint(_nome_bp, _dom_bp), "🤖 Blueprint proposto"
 
     # -- Propostas pendentes (mesmo guarda do ramo exato) --
     if _int == "propostas":
@@ -5182,6 +5333,16 @@ def processar_prompt(prompt):
             st.session_state.last_info = "🧠 Rotina de aprendizado executada"
         else:
             st.session_state.last_info = "❌ Rotina de aprendizado falhou"
+        return resposta
+    if _txt_mem in ("zeus licoes", "licoes", "lições", "zeus lições",
+                    "listar licoes", "listar lições"):
+        sid = st.session_state.session_id
+        resposta = _zf_licoes_listar()
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "📋 Lições listadas"
         return resposta
 
     # --- Linguagem natural: DEPOIS de todos os ramos exatos, ANTES do
