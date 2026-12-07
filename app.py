@@ -7196,8 +7196,31 @@ def _zf_spotify_comando(acao: str, argumento=None) -> str:
             return ("Você pediu duas coisas juntas (tocar e um lembrete). "
                     "Qual música você quer ouvir primeiro?")
         if _re_zf.match(r"(?i)^(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?(?:mais\s+)?curtidas\s*$", termo) \
-                or _re_zf.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+(?:mais\s+)?curtidas\s*$", termo):
+                or _re_zf.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+(?:mais\s+)?curtidas\s*$", termo) \
+                or _re_zf.match(r"(?i)^(?:as\s+)?curtidas\s*$", termo):
             return _zf_spotify_curtidas()
+        # "pasta" = playlist ("toca a pasta rock" -> playlist "rock");
+        # "pasta ... curtidas" e as curtidas, nao busca de faixa; "toca
+        # a (minha) pasta" vago pergunta qual playlist (a pasta em si
+        # nao tem context_uri). "toca a proxima musica" / "toca a
+        # musica anterior" sao proxima / anterior, nao busca de faixa.
+        if _re_zf.search(r"(?i)\bpasta\b", termo) \
+                and _re_zf.search(r"(?i)\bcurtidas\b", termo):
+            return _zf_spotify_curtidas()
+        _m_pasta = _re_zf.match(r"(?i)^(?:a\s+)?(?:minha\s+)?pasta\s+(.+)$", termo)
+        if _m_pasta:
+            # "pasta de X" = a playlist X: o "de" e conector, nao
+            # parte do nome (igual ao detector).
+            _nome_pasta = _re_zf.sub(r"(?i)^(de|da|do|das|dos)\s+", "",
+                                     _m_pasta.group(1)).strip()
+            return _zf_spotify_playlist(_nome_pasta)
+        if _re_zf.match(r"(?i)^(?:a\s+)?(?:minha\s+)?pasta\s*$", termo):
+            return _zf_spotify_playlist("")
+        if _re_zf.match(r"(?i)^(?:a\s+)?pr[oó]xima(?:\s+(?:musica|música))?\s*$", termo):
+            return _zf_spotify_proxima()
+        if _re_zf.match(r"(?i)^(?:a\s+)?(?:musica|música)\s+anterior\s*$", termo) \
+                or _re_zf.match(r"(?i)^anterior\s*$", termo):
+            return _zf_spotify_anterior()
         # "outro CD" vago ("toca outro cd", "toca um outro cd"): o
         # pedido nao nomeia o album -- pergunta qual CD em vez de
         # buscar uma faixa chamada "outro cd".
@@ -7499,7 +7522,10 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "🎵 Spotify"
         return resposta
-    _txt_sp = (prompt or "").strip().lower()
+    # Virgula apos "zeus" ("Zeus, pula"): igual ao portao do bot, a
+    # comparacao exata abaixo falhava com a virgula. Normaliza antes.
+    _txt_sp = re.sub(r"^zeus[,:]?\s+", "zeus ",
+                     (prompt or "").strip().lower()).strip()
     _sp_simples = (
         (("zeus toca", "zeus tocar", "zeus toque"), None, "Qual música você quer ouvir?"),
         (("zeus playlist",), None, "Qual playlist você quer ouvir?"),
