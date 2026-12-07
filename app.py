@@ -1235,6 +1235,38 @@ def _zf_nl_ultima_resposta():
     return ""
 
 
+def _zf_spotify_volume_nl(prompt):
+    """Fallback de volume em linguagem natural: ("acao", argumento) ou
+    None. So dispara quando a frase fala de volume/som COM verbo de
+    subir/descer ou numero -- "o volume esta alto" (pergunta) nao
+    casa. Rede de seguranca para formulacoes que o detector nao
+    conhece: sem ela, caiam na LLM (tutorial generico)."""
+    try:
+        n = _zf_norm_txt(prompt or "")
+    except Exception:
+        n = (prompt or "").strip().lower()
+    if not re.search(r"\b(volume|som)\b", n):
+        return None
+    if re.search(r"\b(aumenta|aumentar|sobe|subir|mais alto)\b", n):
+        m = re.search(r"\bmais\s+(um|dois|tres)\b", n)
+        passos = {"um": 1, "dois": 2, "tres": 3}.get(
+            m.group(1), 1) if m else 1
+        return ("volume_mais", "+%d" % passos)
+    if re.search(r"\b(diminui|diminuir|abaixa|abaixar|baixa|baixar|reduz|"
+                 r"reduzir|mais baixo)\b", n):
+        m = re.search(r"\bmais\s+(um|dois|tres)\b", n)
+        passos = {"um": 1, "dois": 2, "tres": 3}.get(
+            m.group(1), 1) if m else 1
+        return ("volume_menos", "-%d" % passos)
+    m = re.search(r"\b(volume|som)\s+no\s+(maximo|minimo)\b", n)
+    if m:
+        return ("volume", "100" if m.group(2) == "maximo" else "0")
+    m = re.search(r"\b(volume|som)\b.{0,12}\b(\d{1,3})\b", n)
+    if m:
+        return ("volume", m.group(2))
+    return None
+
+
 def _zf_nl_responder(prompt):
     """Linguagem natural: detecta a intencao e roteia para os handlers
     que JA EXISTEM (os mesmos dos comandos "zeus ...").
@@ -1264,6 +1296,16 @@ def _zf_nl_responder(prompt):
             _acao_fb = None
         if _acao_fb:
             return _zf_trader_estado_comando(_acao_fb), "📈 Trader"
+        # Segunda chance (fallback generoso) para VOLUME: o detector nao
+        # reconheceu a formulacao, mas a frase fala de volume/som com
+        # verbo de subir/descer ou numero -- roteia para o volume em
+        # vez de cair na LLM, que devolvia um tutorial generico.
+        try:
+            _vol_fb = _zf_spotify_volume_nl(prompt)
+        except Exception:
+            _vol_fb = None
+        if _vol_fb is not None:
+            return _zf_spotify_comando(_vol_fb[0], _vol_fb[1]), "🎵 Spotify"
         return None, None
     _int = _det.get("intencao")
     _arg = _det.get("argumento")
@@ -6321,28 +6363,93 @@ def _zf_spotify_curtidas() -> str:
         return _zf_spotify_erro(e)
 
 
-def _zf_spotify_album(nome: str) -> str:
-    """Toca um album/CD pelo nome (busca type="album", context_uri).
-
-    Album publico nao precisa do escopo novo: funciona com o token
-    atual. Se nao achar, responde honestamente sem inventar album.
+def _zf_spotify_limpar_album(nome):
+    """Limpa um termo de album/CD (espelho de _limpar_termo_album do
+    detector): o portao "zeus" do chat passa o texto cru, entao o
+    termo chega aqui com "do/novo/completo" -- sem isto a busca ia
+    poluida ("novo do eduardo costa"). Devolve "" se nao sobrar nome.
     """
     nome = (nome or "").strip()
+    nome = _re_zf.sub(r"(?i)\s+no\s+spotify\s*$", "", nome).strip()
+    nome = _re_zf.sub(r"(?i)\s+(e\s+toca|pra\s+tocar|para\s+tocar)\s*$",
+                      "", nome).strip()
+    nome = _re_zf.sub(r"(?i)(?:\s+|^)(completo|completa|inteiro|inteira)\s*$",
+                      "", nome).strip()
+    while True:
+        novo = _re_zf.sub(r"(?i)^(novo|nova|do|da|de|dos|das|o|a|os|as)\s+",
+                          "", nome)
+        if novo == nome:
+            break
+        nome = novo
+    return nome.strip()
+
+
+def _zf_spotify_album(nome: str) -> str:
+    """Toca um album/CD pelo nome (albuns salvos -> busca publica,
+    context_uri: toca o CD INTEIRO, nao so uma faixa).
+
+    1) Albuns SALVOS do usuario (current_user_saved_albums: casa por
+       nome do album OU do artista, ignorando maiusculas/acentos):
+       e o CD que o Danilo ja guardou. 2) Busca publica (type="album");
+       se o termo for um artista ("eduardo costa"), tenta tambem
+       q="artist:<nome>". Com o token ANTIGO (so 2 escopos, sem
+       user-library-read) o passo 1 devolve 403: NAO falha -- segue
+       para a busca publica e, se nada for achado, avisa que os
+       albuns salvos precisam de re-autorizacao (mesmo padrao de
+       _zf_spotify_playlist). O passo 2 funciona com o token antigo.
+    """
+    nome = _zf_spotify_limpar_album(nome)
     if not nome:
         return "Qual álbum você quer ouvir?"
     sp = _zf_spotify_cliente()
     if sp is None:
         return _ZF_SPOTIFY_SEM_CREDENCIAL
+    sem_escopo_salvos = False
     try:
-        results = sp.search(q=nome, limit=1, type="album")
-        itens = results.get("albums", {}).get("items", [])
-        if not itens:
+        alvo = _zf_spotify_normalizar(nome)
+        achado = None
+        try:
+            offset = 0
+            while achado is None and offset < 200:
+                pagina = sp.current_user_saved_albums(limit=50, offset=offset)
+                itens = pagina.get("items", []) if isinstance(pagina, dict) else []
+                for item in itens:
+                    al = (item or {}).get("album") or {}
+                    nomes = [al.get("name") or ""]
+                    nomes += [a.get("name", "") for a in al.get("artists", [])]
+                    if any(_zf_spotify_normalizar(nm) == alvo for nm in nomes):
+                        achado = al
+                        break
+                if not pagina.get("next") or not itens:
+                    break
+                offset += len(itens)
+        except Exception as e:
+            # Sem o escopo novo o endpoint nega (403): segue para a
+            # busca publica em vez de quebrar o comando.
+            if _zf_spotify_sem_escopo(e):
+                sem_escopo_salvos = True
+            else:
+                raise
+        if achado is None:
+            results = sp.search(q=nome, limit=1, type="album")
+            itens = results.get("albums", {}).get("items", [])
+            if not itens:
+                # Termo de artista ("eduardo costa"): a busca por nome
+                # de album nao casa; tenta pelo artista.
+                results = sp.search(q="artist:" + nome, limit=1, type="album")
+                itens = results.get("albums", {}).get("items", [])
+            if itens:
+                achado = itens[0]
+        if achado is None:
+            if sem_escopo_salvos:
+                return ("Não encontrei o álbum “%s” no Spotify. Se ele estiver "
+                        "entre os seus álbuns salvos, o acesso a eles ainda não "
+                        "está autorizado — precisa re-autorizar o Spotify." % nome)
             return "Não encontrei o álbum “%s” no Spotify." % nome
-        al = itens[0]
         sp.start_playback(device_id=_zf_spotify_dispositivo(sp),
-                          context_uri=al["uri"])
-        artistas = ", ".join(a.get("name", "") for a in al.get("artists", []))
-        desc = al.get("name") or nome
+                          context_uri=achado["uri"])
+        artistas = ", ".join(a.get("name", "") for a in achado.get("artists", []))
+        desc = achado.get("name") or nome
         if artistas:
             desc = "%s — %s" % (desc, artistas)
         return "🎵 Tocando o álbum %s no Spotify." % desc
@@ -6408,7 +6515,7 @@ def _zf_spotify_volume(nivel=None, delta=None) -> str:
                                + int(delta) * _ZF_SPOTIFY_PASSO_VOLUME))
         else:
             return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
-        sp.volume(novo)
+        sp.volume(novo, device_id=_zf_spotify_dispositivo(sp))
         try:
             st.session_state["zf_sp_vol"] = novo
         except Exception:
@@ -6631,20 +6738,26 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "🎵 Spotify"
         return resposta
-    _m_sp_vol = re.match(r"(?i)^zeus[,:]?\s+volume\s+(\d{1,3})\s*$", (prompt or "").strip())
+    _m_sp_vol = re.match(r"(?i)^zeus[,:]?\s+volume\s+(?:(\d{1,3})|no\s+(maximo|máximo|minimo|mínimo))\s*$", (prompt or "").strip())
     if _m_sp_vol:
+        _nivel_vol = _m_sp_vol.group(1)
+        if _nivel_vol is None:
+            _nivel_vol = "100" if _m_sp_vol.group(2).lower().startswith("max") else "0"
         sid = st.session_state.session_id
-        resposta = _zf_spotify_comando("volume", _m_sp_vol.group(1))
+        resposta = _zf_spotify_comando("volume", _nivel_vol)
         st.session_state.messages.append({"role": "user", "content": prompt})
         add_message(sid, "user", prompt)
         st.session_state.messages.append({"role": "assistant", "content": resposta})
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "🎵 Spotify"
         return resposta
-    _m_sp_vol_mais = re.match(r"(?i)^zeus[,:]?\s+aumenta(?:r)?\s+o\s+volume(?:\s+mais\s+(um|dois|tres|três))?\s*$", (prompt or "").strip())
+    _m_sp_vol_mais = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
     if _m_sp_vol_mais:
-        _passos_mais = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
-            (_m_sp_vol_mais.group(1) or "um").lower(), 1)
+        if _m_sp_vol_mais.group(2):
+            _passos_mais = max(1, min(10, int(_m_sp_vol_mais.group(2)) // 10 or 1))
+        else:
+            _passos_mais = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
+                (_m_sp_vol_mais.group(1) or "um").lower(), 1)
         sid = st.session_state.session_id
         resposta = _zf_spotify_comando("volume_mais", "+%d" % _passos_mais)
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -6653,10 +6766,13 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "🎵 Spotify"
         return resposta
-    _m_sp_vol_menos = re.match(r"(?i)^zeus[,:]?\s+diminui(?:r)?\s+o\s+volume(?:\s+mais\s+(um|dois|tres|três))?\s*$", (prompt or "").strip())
+    _m_sp_vol_menos = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
     if _m_sp_vol_menos:
-        _passos_menos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
-            (_m_sp_vol_menos.group(1) or "um").lower(), 1)
+        if _m_sp_vol_menos.group(2):
+            _passos_menos = max(1, min(10, int(_m_sp_vol_menos.group(2)) // 10 or 1))
+        else:
+            _passos_menos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
+                (_m_sp_vol_menos.group(1) or "um").lower(), 1)
         sid = st.session_state.session_id
         resposta = _zf_spotify_comando("volume_menos", "-%d" % _passos_menos)
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -6670,6 +6786,10 @@ def processar_prompt(prompt):
         (("zeus toca", "zeus tocar", "zeus toque"), None, "Qual música você quer ouvir?"),
         (("zeus playlist",), None, "Qual playlist você quer ouvir?"),
         (("zeus volume",), None, "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."),
+        (("zeus deixa o volume mais alto", "zeus coloca o volume mais alto",
+          "zeus bota o volume mais alto"), "volume_mais", None),
+        (("zeus deixa o volume mais baixo", "zeus coloca o volume mais baixo",
+          "zeus bota o volume mais baixo"), "volume_menos", None),
         (("zeus pausa", "zeus pausar", "zeus pause",
           "zeus pausa a musica", "zeus pausa a música"), "pausar", None),
         (("zeus continua", "zeus continuar", "zeus retoma", "zeus retomar",
