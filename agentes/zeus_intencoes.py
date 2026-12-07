@@ -746,6 +746,16 @@ def _detectar_evoluir(texto):
     Sem alvo de codigo nao roteia ("melhora esse texto" -> None).
     A descricao e o resto da frase apos o verbo.
     """
+    # "troca/muda a playlist (por X)" e "troca/muda ... curtidas" sao
+    # comandos de Spotify, nao pedidos de edicao de codigo: o "zeus"
+    # do inicio e so o prefixo de fala, nao alvo de codigo ("muda a
+    # playlist pras curtidas" virava evoluir por causa dele). O
+    # Spotify trata essas frases em _detectar_spotify, que roda depois
+    # daqui. Outros verbos de edicao ("melhora a playlist") continuam
+    # sendo evoluir.
+    if (re.search(r"\b(?:troca|trocar|muda|mudar)\b", texto)
+            and re.search(r"\b(?:playlist|curtidas)\b", texto)):
+        return None
     if not re.search(_VERBOS_EDITAR, texto):
         return None
     if not re.search(_ALVOS_CODIGO, texto):
@@ -1065,6 +1075,16 @@ def _detectar_spotify(texto):
         nome = _limpar_termo_musica(m.group(1))
         if nome is None:
             return _resultado("spotify_playlist", None, None, 0.7)
+        # "toca a playlist de curtidas" e a playlist DE curtidas, nao
+        # uma playlist chamada "de curtidas" (que nao existe e cairia
+        # numa busca publica aleatoria).
+        if nome in ("curtidas", "de curtidas", "minhas curtidas",
+                    "musicas curtidas", "mais curtidas",
+                    "as curtidas", "as musicas curtidas",
+                    "de musicas curtidas", "de minhas curtidas",
+                    "das curtidas", "das musicas curtidas"):
+            return _resultado("spotify_curtidas", None,
+                              "zeus toca minhas curtidas", 0.9)
         return _resultado("spotify_playlist", nome, "zeus playlist " + nome, 0.9)
 
     # -- Musicas curtidas ("toca minhas curtidas", "toca as musicas
@@ -1076,6 +1096,34 @@ def _detectar_spotify(texto):
                 texto):
         return _resultado("spotify_curtidas", None,
                           "zeus toca minhas curtidas", 0.9)
+
+    # -- Troca de playlist / curtidas ("troca a playlist pra mim por
+    # mais curtidas", "muda a playlist pras curtidas", "troca a
+    # playlist por rock"): "troca/muda" e o verbo de trocar de
+    # playlist em linguagem natural e nao estava em nenhum ramo -- a
+    # frase caia na LLM, que dizia nao ter acesso as curtidas. O ramo
+    # de curtidas vem antes do de playlist ("troca a playlist por mais
+    # curtidas" senao viraria playlist "mais curtidas"). --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:troca|trocar|muda|mudar)\s+"
+                r"(?:(?:a\s+)?(?:minha\s+)?playlist\s+)?"
+                r"(?:pra\s+mim\s+)?"
+                r"(?:por|para|pra|pras|pros)?\s*"
+                r"(?:(?:as\s+)?minhas\s+(?:musicas\s+)?curtidas|"
+                r"(?:as\s+)?musicas\s+curtidas|mais\s+curtidas|curtidas)"
+                r"(?:\s+(?:pra\s+mim|no\s+spotify))*\s*$", texto):
+        return _resultado("spotify_curtidas", None,
+                          "zeus toca minhas curtidas", 0.9)
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:troca|trocar|muda|mudar)\s+"
+                 r"(?:(?:a\s+)?(?:minha\s+)?playlist)\s+"
+                 r"(?:por|para|pra|pras|pros)\s+(.+)$", texto)
+    if m:
+        nome = _limpar_termo_musica(m.group(1))
+        if nome is None:
+            return _resultado("spotify_playlist", None, None, 0.7)
+        return _resultado("spotify_playlist", nome, "zeus playlist " + nome, 0.9)
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:troca|trocar|muda|mudar)\s+"
+                r"(?:(?:a\s+)?(?:minha\s+)?playlist)\s*$", texto):
+        return _resultado("spotify_playlist", None, None, 0.7)
 
     # -- Album / CD ("toca o cd X", "toca o album X", "coloca o album
     # X pra tocar"): vem antes do "toca X" generico e do "coloca X
@@ -1675,6 +1723,26 @@ _AUTOTESTE = [
     ("toca as musicas curtidas", "spotify_curtidas", None),
     ("zeus toca minhas curtidas", "spotify_curtidas", None),
     ("quero ouvir minhas curtidas", "spotify_curtidas", None),
+    # Falha ao vivo 07/12/2026 16:51 (voz no Telegram): "troca a
+    # playlist pra mim por mais curtidas" caia na LLM, que dizia nao
+    # ter acesso as curtidas; "muda a playlist pras curtidas" ainda
+    # virava evoluir (o "zeus" do prefixo casava alvo de codigo).
+    ("zeus troca a playlist pra mim por mais curtidas", "spotify_curtidas", None),
+    ("troca a playlist pra mim por mais curtidas", "spotify_curtidas", None),
+    ("troca a playlist por mais curtidas", "spotify_curtidas", None),
+    ("troca a playlist por curtidas", "spotify_curtidas", None),
+    ("muda a playlist pras curtidas", "spotify_curtidas", None),
+    ("troca pras curtidas", "spotify_curtidas", None),
+    ("muda pra minhas curtidas", "spotify_curtidas", None),
+    ("troca a playlist por rock", "spotify_playlist", "rock"),
+    ("troca a playlist por rock anos 80", "spotify_playlist", "rock anos 80"),
+    ("muda a playlist pra treino", "spotify_playlist", "treino"),
+    ("troca a playlist", "spotify_playlist", None),
+    ("toca a playlist de curtidas", "spotify_curtidas", None),
+    ("toca a playlist de musicas curtidas", "spotify_curtidas", None),
+    # "melhora a playlist" continua sendo evoluir (outro verbo de
+    # edicao, nao troca/muda): a guarda so cobre os verbos de troca.
+    ("melhora a playlist do app", "evoluir", "a playlist do app"),
     ("toca o cd do eduardo costa", "spotify_album", "eduardo costa"),
     ("toca o cd novo do eduardo costa", "spotify_album", "eduardo costa"),
     ("toca o album novo do eduardo costa", "spotify_album", "eduardo costa"),

@@ -4275,6 +4275,17 @@ def _tg_spotify_playlist(nome):
     nome = (nome or "").strip()
     if not nome:
         return "Qual playlist você quer ouvir?"
+    # "playlist de curtidas" e a playlist DE curtidas, nao uma
+    # playlist chamada "de curtidas": toca as curtidas. (O detector ja
+    # trata "toca a playlist de curtidas" no caminho do assistente;
+    # isto cobre o portao "zeus playlist ...", que nao passa pelo
+    # detector.)
+    if _tg_spotify_normalizar(nome) in (
+            "curtidas", "de curtidas", "minhas curtidas",
+            "musicas curtidas", "mais curtidas", "as curtidas",
+            "as musicas curtidas", "de musicas curtidas",
+            "de minhas curtidas", "das curtidas", "das musicas curtidas"):
+        return _tg_spotify_curtidas()
     sp = _tg_spotify_cliente()
     if sp is None:
         return _TG_SPOTIFY_SEM_CREDENCIAL
@@ -4621,6 +4632,81 @@ def _tg_spotify_comando(acao, argumento=None):
     if acao == "tocando":
         return _tg_spotify_tocando()
     return "Não entendi o comando de Spotify. Tente `zeus ajuda` para ver os comandos."
+
+
+# -- Pedido duplo de Spotify ("toca X e aumenta o volume") --
+_SPOTIFY_DUPLO_ACOES = {
+    "spotify_tocar": "tocar",
+    "spotify_playlist": "playlist",
+    "spotify_curtidas": "curtidas",
+    "spotify_album": "album",
+    "spotify_pausar": "pausar",
+    "spotify_continuar": "continuar",
+    "spotify_proxima": "proxima",
+    "spotify_anterior": "anterior",
+    "spotify_volume": "volume",
+    "spotify_volume_mais": "volume_mais",
+    "spotify_volume_menos": "volume_menos",
+    "spotify_tocando": "tocando",
+}
+
+
+def _tg_spotify_duplo_parte(parte):
+    """Roteia UMA parte de um pedido duplo como comando de Spotify.
+
+    Devolve (acao, argumento) pronto para _tg_spotify_comando, ou None
+    quando a parte nao e um comando de Spotify sozinha. Usa o detector
+    (quando carregado) e a safety net de volume como segunda chance."""
+    parte = (parte or "").strip()
+    if not parte:
+        return None
+    if _INTENCOES_MOD is not None:
+        try:
+            _det = _INTENCOES_MOD.detectar_intencao(parte)
+        except Exception:
+            _det = None
+        if isinstance(_det, dict):
+            _acao = _SPOTIFY_DUPLO_ACOES.get(_det.get("intencao"))
+            if _acao is not None:
+                return (_acao, _det.get("argumento"))
+    _vol = _assistente_spotify_volume_nl(parte)
+    if _vol is not None:
+        return (_vol[0], _vol[1])
+    return None
+
+
+def _tg_spotify_duplo(texto):
+    """Pedido duplo de Spotify numa so mensagem ("toca Marilia
+    Mendonca no Spotify e aumenta o volume", "aumenta o volume e toca
+    X"): executa as acoes em ordem e junta as respostas com quebra de
+    linha. So dispara quando a frase se divide (por " e " / ", e " /
+    " e depois ") em 2+ partes e TODAS roteiam sozinhas para uma acao
+    de Spotify (detector ou safety net de volume). Se qualquer parte
+    nao for Spotify, devolve None e o fluxo normal trata a frase sem
+    mudar nada: nomes de musica com " e " ("Tom e Jerry", "Simon e
+    Garfunkel") e pedidos mistos ("toca X e me lembra as 15h") nunca
+    viram duplo. Devolve a resposta junta ou None. Nunca levanta."""
+    try:
+        _t = (texto or "").strip()
+        if " e " not in (" " + _t.lower() + " "):
+            return None
+        _partes = [p.strip() for p in
+                   re.split(r"\s*,?\s+e\s+(?:depois\s+)?", _t)]
+        _partes = [p for p in _partes if p]
+        if len(_partes) < 2:
+            return None
+        _acoes = []
+        for _p in _partes:
+            _uma = _tg_spotify_duplo_parte(_p)
+            if _uma is None:
+                return None
+            _acoes.append(_uma)
+        _resps = []
+        for _acao, _arg in _acoes:
+            _resps.append(_tg_spotify_comando(_acao, _arg))
+        return "\n".join(_resps)
+    except Exception:
+        return None
 
 
 def _tg_spotify(texto, chat_id):
@@ -7593,6 +7679,45 @@ def _tg_curiosidade_responder(texto, chat_id):
             "Tente de novo mais tarde.")
 
 
+def _tg_versao():
+    """Diagnostico do processo ao vivo ("zeus versao"): detector,
+    safety net de volume e cliente Spotify. Existe porque o log do
+    host nao e acessivel: sem ele, uma falha de roteamento ao vivo
+    (ex.: "aumenta o volume" caindo na LLM) nao pode ser distinguida
+    entre detector fora do ar, processo velho e transcricao errada.
+    Nunca expoe segredos: so diz OK/FALHOU. Nunca levanta."""
+    _linhas = ["🔧 Zeus (Telegram) — diagnóstico deste processo:"]
+    _linhas.append("• Detector de intenções: %s"
+                   % ("OK" if ZEUS_INTENCOES_OK else
+                      "FALHOU (frases sem 'zeus' vão para a LLM)"))
+    # Auto-teste do roteamento de volume com a frase exata do incidente.
+    _det_teste = None
+    if _INTENCOES_MOD is not None:
+        try:
+            _det_teste = _INTENCOES_MOD.detectar_intencao("aumenta o volume")
+        except Exception:
+            _det_teste = None
+    _ok_det = (isinstance(_det_teste, dict)
+               and _det_teste.get("intencao") == "spotify_volume_mais")
+    _vol_teste = _assistente_spotify_volume_nl("aumenta o volume")
+    _ok_vol = _vol_teste is not None and _vol_teste[0] == "volume_mais"
+    _linhas.append("• Auto-teste 'aumenta o volume': detector %s, safety net %s"
+                   % ("OK" if _ok_det else "FALHOU",
+                      "OK" if _ok_vol else "FALHOU"))
+    try:
+        _ok_sp = _tg_spotify_cliente() is not None
+    except Exception:
+        _ok_sp = False
+    _linhas.append("• Spotify (refresh do token): %s"
+                   % ("OK" if _ok_sp else "FALHOU"))
+    try:
+        _up = int(time.time() - _inicio_bot_ts)
+        _linhas.append("• Uptime deste processo: %d min" % (_up // 60))
+    except Exception:
+        pass
+    return "\n".join(_linhas)
+
+
 def tratar_update(att):
     global _pausa_manual
     if isinstance(att, dict) and "callback_query" in att:
@@ -7637,13 +7762,25 @@ def tratar_update(att):
         if _resp_sn is not None:
             _tg_responder_com_voz(_resp_sn, chat_id)
             return
-    if texto_lower == "status trade":
+    # Pedido duplo de Spotify ("toca X e aumenta o volume"): duas
+    # acoes numa so mensagem (ver _tg_spotify_duplo). So dispara quando
+    # TODAS as partes sao comandos de Spotify; senao o fluxo normal
+    # trata a frase sem mudar nada.
+    _resp_duplo = _tg_spotify_duplo(texto)
+    if _resp_duplo is not None:
+        resp = _resp_duplo
+    elif texto_lower == "status trade":
         s = consultar_saldo()
         resp = (
             f"💰 Saldo: {s['saldo']:.2f} | 📈 PnL: {s['pnl']:.2f}"
             if s
             else "❌ Erro ao acessar Binance Demo."
         )
+    elif texto_lower in ("zeus versao", "zeus versão", "versao", "versão"):
+        # Diagnostico ao vivo do processo (detector, safety net de
+        # volume, Spotify): ver _tg_versao. "zeus versao simples" nao
+        # casa aqui (comparacao exata) e segue para o assistente.
+        resp = _tg_versao()
     elif texto_lower in ("relatorio", "relatório"):
         resp = montar_relatorio_de_hora_em_hora()
     elif texto_lower in ("estudos trade", "ver estudos", "estudo trade"):
