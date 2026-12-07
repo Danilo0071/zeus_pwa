@@ -36,9 +36,10 @@ Ordem de checagem (importante):
    carrega, abrir pagina na web, estudar, aprender (memoria), evoluir
    (editar codigo), resumo, versao simples, propostas, ajuda, Spotify
    (tocar, playlist, pausar, continuar, proxima, anterior, volume, o
-   que esta tocando), trader (saldo, posicoes, trades, regras,
-   motivos, resumo -- SO LEITURA: o estado real do trader; pedidos de
-   compra/venda sao recusados com ``trader_ordem_recusada``).
+   que esta tocando), trader (saldo, posicoes, trades, resultados /
+   ganhos / perdas / historico, regras, motivos, resumo -- SO LEITURA:
+   o estado real do trader; pedidos de compra/venda sao recusados com
+   ``trader_ordem_recusada``).
 
 Um pedido de acao claro sempre vence uma mencao casual ao tema.
 
@@ -841,6 +842,23 @@ def _detectar_trader_ordem(texto):
     return None
 
 
+def _eh_pergunta_resultado_trader(texto):
+    """True quando a frase pede resultado/ganhos/perdas/historico de trades.
+
+    Mesmo com mencao ao repositorio ("... no repositorio"), a pergunta
+    e sobre o ESTADO do trader: os dados vivem no B2, nunca no repo.
+    Usado em detectar_intencao para dar prioridade ao trader sobre o
+    GitHub nesses casos -- sem isso, "me mostra o historico das minhas
+    trades no repositorio" iria para github_buscar.
+    """
+    return re.search(
+        r"\btrades?\b.{0,40}\b(resultados?|ganhos|perdas|ganhei|perdi|historico|lucro|prejuizo)\b|"
+        r"\b(resultados?|ganhos|perdas|ganhei|perdi|historico|lucro|prejuizo)\b.{0,40}\btrades?\b|"
+        r"\b(ganhos e perdas|perdas e ganhos)\b|"
+        r"\bmeus? (ganhos|perdas|lucros?|resultados?)\b",
+        texto) is not None
+
+
 def _detectar_trader(texto):
     """Estado do trader em linguagem natural (SO LEITURA).
 
@@ -848,10 +866,13 @@ def _detectar_trader(texto):
     devolvem ``trader_capacidade`` (o integrador explica, sem buscar
     dados). Perguntas SOBRE o tema ("o que e trade?") ja foram
     bloqueadas antes por _eh_pergunta_sobre_tema e nao chegam aqui.
+    Perguntas sobre resultados, ganhos/perdas e historico tambem sao
+    estado (``trader_trades``): os dados vivem no B2, nunca no repo.
     """
     # Capacidade, nao acao: "voce consegue mostrar meu saldo?" -> explica.
     if re.search(r"\bvoce consegue\b.{0,30}\b(mostrar|ver|dizer|me falar|"
-                 r"acompanhar)\b.{0,25}\b(saldo|trades|posic|regras|resultado)\b",
+                 r"acompanhar)\b.{0,25}\b(saldo|trades|posic|regras|resultado|"
+                 r"ganhos|perdas|historico|lucro)\b",
                  texto):
         return _resultado("trader_capacidade", None, None, 0.9)
 
@@ -876,12 +897,50 @@ def _detectar_trader(texto):
         return _resultado("trader_posicoes", None, "zeus posicoes", 0.85)
 
     # -- Trades ("quantos trades fiz hoje?", "qual o resultado de hoje?") --
+    # O limite de distancia do "me mostra" e 40 (nao 20): "me mostra o
+    # resultado das minhas trades" tem "trades" a ~28 caracteres -- com
+    # 20 nao casava. "mostra ... trades" sem "me" tambem vale. O guarda-
+    # chuva no fim cobre formulacoes livres ("e os trades, como
+    # ficaram?", "os trades de ontem"): "qual o melhor trade?" NAO casa
+    # (pergunta de recomendacao, nao de estado).
     if re.search(r"\bquantos trades\b|\bmeus trades\b|\bultimos trades\b|"
                  r"\btrades (de )?hoje\b|\bcomo foram (os )?meus trades\b|"
-                 r"\bme mostra\b.{0,20}\btrades\b", texto):
+                 r"\bme mostra\b.{0,40}\btrades\b|"
+                 r"\bmostra\b.{0,30}\btrades?\b|"
+                 r"\b(como|quantos|me diz|me fala|me conta)\b.{0,40}\btrades?\b|"
+                 r"\btrades?\b.{0,30}\b(ficaram|foram|estao|tiveram)\b|"
+                 r"\btrades (de )?(ontem|essa semana|esse mes)\b", texto):
         return _resultado("trader_trades", None, "zeus trades hoje", 0.9)
     if re.search(r"\bqual o resultado\b.{0,15}\b(hoje|do dia|dos trades)\b|"
                  r"\bresultado (de )?hoje\b|\bresultado do dia\b", texto):
+        return _resultado("trader_trades", None, "zeus trades hoje", 0.9)
+
+    # -- Resultados ("qual o resultado das minhas trades?", "mostra meus
+    # resultados de trades", "quais os resultados das minhas trades?").
+    # "de hoje"/"do dia" NAO entram aqui: ja estao no padrao acima, e
+    # como companhia fraca ("qual o resultado da reuniao de hoje?")
+    # desviariam perguntas que nao sao do trader.
+    if re.search(r"\bresultados?\b.{0,35}\b(trades?|minhas|meus)\b|"
+                 r"\bmeus resultados\b", texto):
+        return _resultado("trader_trades", None, "zeus trades hoje", 0.9)
+
+    # -- Ganhos / perdas / lucro ("soma meus ganhos e perdas", "quais
+    # foram meus ganhos e perdas?", "quanto eu ganhei nas trades?"). --
+    if re.search(r"\b(ganhos e perdas|perdas e ganhos)\b|"
+                 r"\b(meus|minhas) (ganhos|perdas|lucros?|prejuizos?|resultados?)\b|"
+                 r"\b(soma|somar|some)\b.{0,30}\b(ganhos|perdas|lucro|trades?)\b|"
+                 r"\b(ganhei|perdi)\b.{0,30}\b(trades?|trader|binance)\b|"
+                 r"\b(trades?|trader|binance)\b.{0,30}\b(ganhei|perdi|ganhos|perdas|lucro|prejuizo)\b|"
+                 r"\b(ganhos|perdas|lucro|prejuizo)\b.{0,25}\b(trades?|trader|binance|hoje|ontem|mes|semana)\b|"
+                 r"\bquanto (eu )?(ganhei|perdi)\b.{0,30}\b(trades?|trader|binance)\b", texto):
+        return _resultado("trader_trades", None, "zeus trades hoje", 0.9)
+
+    # -- Historico ("historico de trades", "me mostra o historico de
+    # trades", "historico das minhas trades"). "historico" sozinho nao
+    # basta ("me mostra o historico da conversa" nao e trader). --
+    if re.search(r"\bhistorico\b.{0,30}\btrades?\b|"
+                 r"\btrades?\b.{0,25}\bhistorico\b|"
+                 r"\bhistorico (do|da|de|das|dos) (trader|trade)\b", texto):
         return _resultado("trader_trades", None, "zeus trades hoje", 0.9)
 
     # -- Regras ("quais regras voce aprendeu?", "o que voce aprendeu com os trades?") --
@@ -1056,6 +1115,15 @@ def detectar_intencao(texto):
     resultado = _detectar_abrir(n)
     if resultado is not None:
         return resultado
+
+    # Trader tem prioridade sobre o GitHub quando a pergunta e sobre o
+    # RESULTADO do trader ("qual o resultado das minhas trades no
+    # repositorio"): os dados vivem no B2, nunca no repo. Sem isso, a
+    # pergunta iria para github_buscar e a resposta viria do codigo.
+    if _eh_pergunta_resultado_trader(n):
+        resultado = _detectar_trader(n)
+        if resultado is not None:
+            return resultado
 
     # GitHub antes da busca na dark web: "busca darkweb no codigo"
     # e busca no repositorio, nao busca na dark web.
@@ -1252,6 +1320,39 @@ _AUTOTESTE = [
     ("como foram meus trades hoje?", "trader_trades", None),
     ("me mostra meus ultimos trades", "trader_trades", None),
     ("qual o resultado de hoje?", "trader_trades", None),
+    # Resultados / ganhos / perdas / historico (falha 07/12/2026 ~12:27:
+    # estas perguntas nao casavam com nada e caiam na LLM, que alucinava
+    # uma busca no repositorio GitHub).
+    ("qual o resultado das minhas trades?", "trader_trades", None),
+    ("soma meus ganhos e perdas", "trader_trades", None),
+    ("me mostra o histórico de trades", "trader_trades", None),
+    ("quais foram meus ganhos e perdas?", "trader_trades", None),
+    ("mostra meus resultados de trades", "trader_trades", None),
+    ("me mostra o resultado das minhas trades", "trader_trades", None),
+    ("quanto eu ganhei e perdi nas trades?", "trader_trades", None),
+    ("histórico de trades", "trader_trades", None),
+    ("quais os resultados das minhas trades?", "trader_trades", None),
+    ("qual o resultado dos meus trades?", "trader_trades", None),
+    ("quanto eu ganhei nas trades?", "trader_trades", None),
+    ("qual o lucro das minhas trades?", "trader_trades", None),
+    ("voce consegue mostrar meus ganhos?", "trader_capacidade", None),
+    # Resultado do trader tem prioridade sobre o GitHub, mesmo com
+    # mencao ao repositorio; busca no codigo continua sendo GitHub.
+    ("me mostra o historico das minhas trades no repositorio", "trader_trades", None),
+    ("qual o resultado das minhas trades no repositorio?", "trader_trades", None),
+    ("busca trades no repositorio", "github_buscar", "Danilo0071/zeus_pwa|trades"),
+    # Negativos: "resultado"/"historico"/"ganhei" fora do dominio do
+    # trader nao podem virar trader_trades.
+    ("qual o resultado do jogo de ontem?", None, None),
+    ("me mostra o historico da conversa", None, None),
+    ("quanto eu ganhei na loteria?", None, None),
+    ("perdi a senha", None, None),
+    # Guarda-chuva (formulacoes livres) e perguntas SOBRE o tema.
+    ("e os trades, como ficaram?", "trader_trades", None),
+    ("os trades de ontem", "trader_trades", None),
+    ("como ficaram os trades?", "trader_trades", None),
+    ("o que sao trades?", None, None),
+    ("qual o melhor trade?", None, None),
     ("por que voce nao entrou hoje?", "trader_motivos", None),
     ("por que nao ta operando?", "trader_motivos", None),
     ("quais regras voce aprendeu?", "trader_regras", None),

@@ -4403,7 +4403,16 @@ def _tg_trader_nl_acao(n):
     """Fallback de linguagem natural sem zeus_intencoes: devolve a acao
     de leitura do trader ou None. ``n`` ja vem normalizado por
     _assistente_normalizar (minusculas, sem acento). So as 6 acoes de
-    leitura -- pedidos de ordem nunca casam aqui."""
+    leitura -- pedidos de ordem nunca casam aqui.
+
+    Segunda chance no caminho normal: _assistente_responder_interno
+    chama esta funcao quando o detector nao reconhece a frase (antes
+    ela so rodava quando o modulo de intencoes nao carregava). Cobre
+    resultados, ganhos/perdas e historico. "resultado" sozinho nao
+    basta ("qual o resultado do jogo?" nao e trader): ele precisa de
+    uma palavra do dominio (trade, ganhos, perdas, historico, lucro).
+    O mesmo vale para "ganhei"/"perdi" ("perdi a senha" nao e trader).
+    """
     if "por que" in n and "nao" in n and (
             "entrou" in n or "entra" in n or "operando" in n or "opera" in n):
         return "motivos"
@@ -4413,7 +4422,19 @@ def _tg_trader_nl_acao(n):
         return "posicoes"
     if "ta aberto" in n or "esta aberto" in n:
         return "posicoes"
-    if "trades" in n or "resultado" in n:
+    if "trades" in n or re.search(r"\btrade\b", n):
+        return "trades"
+    if "ganhos" in n or "perdas" in n or "lucro" in n or "prejuizo" in n:
+        return "trades"
+    if "historico" in n and ("trade" in n or "trader" in n):
+        return "trades"
+    if "resultado" in n and ("trade" in n or "ganho" in n or "perda" in n
+                             or "historico" in n or "lucro" in n
+                             or "prejuizo" in n):
+        return "trades"
+    if ("ganhei" in n or "perdi" in n) and ("trade" in n or "trader" in n
+                                            or "binance" in n or "ganhos" in n
+                                            or "perdas" in n or "lucro" in n):
         return "trades"
     if "regras" in n:
         return "regras"
@@ -6659,12 +6680,22 @@ def _assistente_responder_interno(texto, chat_id):
                     "trader_motivos": "motivos", "trader_resumo": "resumo"}
         if _int_tr in _mapa_tr:
             return _tg_trader_comando(_mapa_tr[_int_tr])
-    elif _nl_detectar_intencao is None:
-        # Sem o modulo de intencoes: regex curto sobre o texto
-        # normalizado (mesmas 6 acoes de leitura, nada de ordem).
-        _acao_tr = _tg_trader_nl_acao(n)
-        if _acao_tr is not None:
-            return _tg_trader_comando(_acao_tr)
+    else:
+        # Segunda chance: o detector nao reconheceu a frase, mas ela
+        # pode falar de trades/resultado/ganhos/perdas (ex.: "soma
+        # meus ganhos e perdas"). Antes este fallback so rodava quando
+        # o modulo de intencoes nao carregava (elif _nl_detectar_
+        # intencao is None); com ele presente, a pergunta caia na LLM,
+        # que alucinava uma busca no repositorio GitHub. O fallback so
+        # devolve acoes de leitura -- pedidos de ordem nunca casam.
+        # Perguntas SOBRE o tema ("o que e trade?", "o que sao trades?")
+        # nao sao estado: o detector devolve None de proposito para
+        # virarem conversa normal -- o fallback nao pode sequestra-las.
+        if not re.search(r"\bo que (e|sao|significa)\b|\bcomo funcion\w*\b|"
+                         r"\bo que voce acha\b|\bme explica\b", n):
+            _acao_tr = _tg_trader_nl_acao(n)
+            if _acao_tr is not None:
+                return _tg_trader_comando(_acao_tr)
 
     # Resposta direta da memória (sem LLM): só pergunta quase idêntica.
     direta = _assistente_resposta_direta_memoria(texto)
@@ -6687,7 +6718,12 @@ def _assistente_responder_interno(texto, chat_id):
               "repositórios, nunca diga que não tem acesso ao GitHub e nunca peça para colar o código na "
               "conversa. Você nunca compra nada, nunca faz login e nunca faz transações. Mudanças no código "
               "só acontecem como proposta enviada ao Telegram do Danilo, e só são aplicadas depois que ele "
-              "confirma com CONFIRMAR.")
+              "confirma com CONFIRMAR. "
+              "Perguntas sobre saldo, trades, resultados, ganhos/perdas e histórico do trader NÃO são respondidas por você a partir do GitHub: "
+              "esses dados vivem no trader e no B2 (memoria/historico_trades.json) e só chegam até você quando já estão no contexto. "
+              "Se a pergunta for sobre trades e você não recebeu esses dados no contexto, diga que não consegue ver esses dados no momento "
+              "e sugira perguntar 'quantos trades fiz hoje?' ou 'qual meu saldo?' — nunca afirme que procurou no repositório, nunca diga que "
+              "não achou arquivo nenhum lá e nunca peça ao Danilo que indique onde estão os dados (arquivo, planilha, CSV ou corretora).")
     if ctx:
         system += "\n" + ctx
     ok, resposta = _assistente_chamar_nvidia(texto, system=system)
@@ -6728,6 +6764,11 @@ def gerar_resposta(texto):
         "peça para colar o código na conversa. Você nunca compra nada, nunca faz login e nunca faz transações. "
         "Mudanças no código só acontecem como proposta enviada ao Telegram, e só são aplicadas depois que o "
         "Danilo confirma com CONFIRMAR.\n"
+        "Perguntas sobre saldo, trades, resultados, ganhos/perdas e histórico do trader NÃO são respondidas a partir do GitHub: "
+        "esses dados vivem no trader e no B2 (memoria/historico_trades.json) e só chegam até você quando já estão no contexto. "
+        "Se a pergunta for sobre trades e você não recebeu esses dados no contexto, diga que não consegue ver esses dados no momento "
+        "e sugira perguntar 'quantos trades fiz hoje?' ou 'qual meu saldo?' — nunca afirme que procurou no repositório, nunca diga que "
+        "não achou arquivo nenhum lá e nunca peça ao Danilo que indique onde estão os dados (arquivo, planilha, CSV ou corretora).\n"
         f"Usuário: {texto}\n"
     )
     if estudos:
