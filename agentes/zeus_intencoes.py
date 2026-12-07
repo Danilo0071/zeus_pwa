@@ -994,13 +994,19 @@ def _limpar_termo_album(termo):
     Alem da limpeza de musica (_limpar_termo_musica), tira o "novo/
     nova" ("o CD novo do Eduardo Costa" -> busca pelo artista) e as
     preposicoes/artigos que sobram no inicio ("do Eduardo Costa" ->
-    "eduardo costa"), e o "completo/inteiro" no fim ("toca o CD
-    completo" -> sem nome: quem chamou pergunta qual album; com
-    nome, o CD inteiro ja toca via context_uri). Devolve None se nao
-    sobrar nome.
+    "eduardo costa"), o "completo/inteiro" no fim e tambem no inicio
+    ("toca o CD completo do Eduardo Costa" -> busca pelo artista;
+    "toca o CD completo" -> sem nome: quem chamou pergunta qual
+    album; com nome, o CD inteiro ja toca via context_uri) e o
+    "no meu spotify"/"no spotify" em qualquer posicao ("thriller no
+    meu spotify" -> "thriller"). Devolve None se nao sobrar nome.
     """
     termo = (termo or "").strip()
-    termo = re.sub(r"\s+no spotify\s*$", "", termo).strip()
+    # "no meu spotify" / "no spotify" e fluff de fala e pode aparecer em
+    # qualquer posicao ("thriller no meu spotify"); tira em qualquer
+    # lugar, nao so no fim.
+    termo = re.sub(r"\s+(?:(?:no|do|em)\s+)?(?:meu\s+)?spotify\b", "",
+                   termo).strip()
     termo = re.sub(r"\s+(e\s+toca|pra\s+tocar|para\s+tocar)\s*$",
                    "", termo).strip()
     termo = _limpar_termo_musica(termo)
@@ -1009,9 +1015,10 @@ def _limpar_termo_album(termo):
     # "completo/inteiro" no fim e modificador (CD inteiro), nao nome.
     termo = re.sub(r"(?:\s+|^)(completo|completa|inteiro|inteira)\s*$",
                    "", termo).strip()
-    # "novo/nova" no inicio ("CD novo do X") e "do/da/de" + artigo.
+    # "novo/nova" e "completo/inteiro" no inicio ("CD completo do X",
+    # "CD novo do X") e "do/da/de" + artigo.
     while True:
-        novo = re.sub(r"^(novo|nova|do|da|de|dos|das|o|a|os|as)\s+",
+        novo = re.sub(r"^(completo|completa|inteiro|inteira|novo|nova|do|da|de|dos|das|o|a|os|as)\s+",
                       "", termo)
         if novo == termo:
             break
@@ -1030,6 +1037,13 @@ def _detectar_spotify(texto):
     ("toca X", "pausa", "aumenta o volume mais dois") roteia para o
     comando canonico "zeus ..." equivalente.
     """
+    # "no meu spotify" / "no spotify" e fluff de fala ("toca o CD do
+    # Eduardo Costa no meu Spotify", "aumenta o volume no meu Spotify
+    # em mais 2"): tira em qualquer posicao antes de casar os padroes
+    # ancorados, para nao quebrar o volume nem poluir os termos de
+    # busca. Nenhum nome real de musica/album/playlist e "spotify".
+    texto = re.sub(r"\s+(?:(?:no|do|em)\s+)?(?:meu\s+)?spotify\b", "", texto).strip()
+
     # Capacidade, nao acao: "voce consegue tocar musica?" -> None.
     if re.search(r"\bvoce consegue\b|\bconsegue (?:tocar|pausar|colocar)\b"
                  r"|\bsabe tocar\b", texto):
@@ -1159,17 +1173,25 @@ def _detectar_spotify(texto):
     # de "volume" na fala; "um pouco"/"ai"/"mais" no fim e "mais"
     # antes do volume sao fluff e nao podem quebrar o casamento.
     # "em <n>" apos o volume e o delta em pontos ("aumenta o volume
-    # em 20" = +2 passos de 10).
+    # em 20" = +2 passos de 10). "mais <n>" com digito e "em mais <n>"
+    # sao N passos, como "mais dois" ("aumenta o volume em mais 2"
+    # = +2; antes nao casava em nenhum padrao e caia na LLM).
     _sufixo_vol = r"(?:\s+(?:um\s+pouco|mais|ai|por\s+favor|pra\s+mim))*\s*$"
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:aumenta|aumentar|sobe|subir)"
                  r"\s+(?:mais\s+)?(?:o\s+)?(?:volume|som)"
-                 r"(?:\s+mais\s+(um|dois|tres))?"
+                 r"(?:\s+(?:em\s+)?mais\s+(um|dois|tres|\d{1,3}))?"
                  r"(?:\s+em\s+(\d{1,3}))?" + _sufixo_vol, texto)
     if m:
-        if m.group(2):
+        if m.group(1):
+            # "mais N": N passos ("mais dois" e "em mais 2" sao +2).
+            _g = m.group(1)
+            _n = max(1, min(10, int(_g) if _g.isdigit()
+                            else _PALAVRAS_VOLUME.get(_g, 1)))
+        elif m.group(2):
+            # "em N": N pontos ("em 20" = +2 passos de 10).
             _n = max(1, min(10, int(m.group(2)) // 10 or 1))
         else:
-            _n = _PALAVRAS_VOLUME.get(m.group(1) or "um", 1)
+            _n = 1
         _cmd = "zeus aumenta o volume"
         if m.group(1):
             _cmd += " mais " + m.group(1)
@@ -1177,13 +1199,19 @@ def _detectar_spotify(texto):
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:diminui|diminuir|abaixa|"
                  r"abaixar|baixa|baixar|reduz|reduzir)"
                  r"\s+(?:mais\s+)?(?:o\s+)?(?:volume|som)"
-                 r"(?:\s+mais\s+(um|dois|tres))?"
+                 r"(?:\s+(?:em\s+)?mais\s+(um|dois|tres|\d{1,3}))?"
                  r"(?:\s+em\s+(\d{1,3}))?" + _sufixo_vol, texto)
     if m:
-        if m.group(2):
+        if m.group(1):
+            # "mais N": N passos ("mais dois" e "em mais 2" sao -2).
+            _g = m.group(1)
+            _n = max(1, min(10, int(_g) if _g.isdigit()
+                            else _PALAVRAS_VOLUME.get(_g, 1)))
+        elif m.group(2):
+            # "em N": N pontos ("em 20" = -2 passos de 10).
             _n = max(1, min(10, int(m.group(2)) // 10 or 1))
         else:
-            _n = _PALAVRAS_VOLUME.get(m.group(1) or "um", 1)
+            _n = 1
         _cmd = "zeus diminui o volume"
         if m.group(1):
             _cmd += " mais " + m.group(1)
@@ -1610,6 +1638,15 @@ _AUTOTESTE = [
     ("toca o cd abbey road", "spotify_album", "abbey road"),
     ("toca o album thriller", "spotify_album", "thriller"),
     ("toca o album thriller no spotify", "spotify_album", "thriller"),
+    # Falha ao vivo 07/12/2026 15:43 (voz no Telegram): "no meu spotify"
+    # no fim poluía o termo do album e a busca nao achava nada.
+    ("toca o cd completo do eduardo costa no meu spotify", "spotify_album", "eduardo costa"),
+    ("toca o cd do eduardo costa no meu spotify", "spotify_album", "eduardo costa"),
+    ("toca o cd completo do eduardo costa", "spotify_album", "eduardo costa"),
+    ("toca o cd novo do eduardo costa no meu spotify", "spotify_album", "eduardo costa"),
+    ("toca o cd thriller no meu spotify", "spotify_album", "thriller"),
+    ("toca imagine no meu spotify", "spotify_tocar", "imagine"),
+    ("toca minhas curtidas no meu spotify", "spotify_curtidas", None),
     ("toca o disco dark side of the moon", "spotify_album", "dark side of the moon"),
     ("coloca o album dark side of the moon pra tocar", "spotify_album", "dark side of the moon"),
     ("toca o cd", "spotify_album", None),
@@ -1642,6 +1679,17 @@ _AUTOTESTE = [
     ("deixa o volume mais alto", "spotify_volume_mais", "+1"),
     ("deixa o volume mais baixo", "spotify_volume_menos", "-1"),
     ("aumenta o volume em 20", "spotify_volume_mais", "+2"),
+    # Falha ao vivo 07/12/2026 15:43 (voz no Telegram): "no meu spotify"
+    # no meio quebrava o volume e "em mais 2" nao existia em nenhum
+    # padrao — as duas frases caiam na LLM em vez de executar.
+    ("aumenta o volume no meu spotify em mais 2", "spotify_volume_mais", "+2"),
+    ("aumenta o volume em mais 2", "spotify_volume_mais", "+2"),
+    ("aumenta o volume mais 2", "spotify_volume_mais", "+2"),
+    ("abaixa o volume no meu spotify em mais 2", "spotify_volume_menos", "-2"),
+    ("zeus aumenta o volume no meu spotify em mais 2", "spotify_volume_mais", "+2"),
+    ("aumenta o volume no meu spotify", "spotify_volume_mais", "+1"),
+    ("aumenta o volume em mais dois", "spotify_volume_mais", "+2"),
+    ("aumenta o volume em 2", "spotify_volume_mais", "+1"),
     ("abaixa o volume para 30", "spotify_volume", "30"),
     ("coloca o volume no maximo", "spotify_volume", "100"),
     ("coloca o volume no minimo", "spotify_volume", "0"),
