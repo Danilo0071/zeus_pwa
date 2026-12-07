@@ -247,6 +247,11 @@ ZEUS_RESPOSTA_VOZ = os.getenv("ZEUS_RESPOSTA_VOZ", "1").strip().lower() not in (
 ZEUS_VOZ_MAX_SEG = max(10, int(os.getenv("ZEUS_VOZ_MAX_SEG", "120")))
 ZEUS_VOZ_MAX_MB = max(1, int(os.getenv("ZEUS_VOZ_MAX_MB", "20")))
 ZEUS_VOZ_MAX_CHARS = max(200, int(os.getenv("ZEUS_VOZ_MAX_CHARS", "2500")))
+# Tamanho do resumo falado quando a mensagem passa de ZEUS_VOZ_MAX_CHARS:
+# fala-se o comeco da mensagem (o dado mais importante esta no topo:
+# saldo/resultado no relatorio horario, titulo na proposta, tema no
+# candidato), cortado no fim de frase. Evita audios de varios minutos.
+ZEUS_VOZ_RESUMO_CHARS = max(200, int(os.getenv("ZEUS_VOZ_RESUMO_CHARS", "600")))
 ZEUS_VOZ_MODELO_WHISPER = "whisper-large-v3-turbo"
 ZEUS_VOZ_EDGE = "pt-BR-AntonioNeural"
 
@@ -1370,7 +1375,7 @@ def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo
         mudancas["perdas_seguidas"] = 0
         msg = f"⏸️ Zeus pausou novas entradas por {PAUSA_PERDAS_HORAS:.0f}h após {seguidas} perdas líquidas seguidas."
         log(f"[Risco] {msg}")
-        enviar_telegram(msg)
+        _tg_enviar_com_voz(msg)
     salvar_estado(**mudancas)
     return True
 
@@ -2128,7 +2133,7 @@ def armar_protecoes_exchange(pos=None, sl_pct=None, tp_pct=None, nivel_stop_pct=
             msg = (f"🛡️ Proteção na Binance ({pre}{nome} {pos['qtd']}): stop {stop['preco'] if stop else 'NÃO ARMADO'} | "
                    f"alvo {alvo['preco'] if alvo else ('sem alvo fixo (degraus)' if not PROTECAO_TP_EXCHANGE else 'NÃO ARMADO')}")
             log(f"[Proteção] {msg}")
-            enviar_telegram(msg)
+            _tg_enviar_com_voz(msg)
         else:
             log(f"[Proteção] Nenhuma ordem de proteção aceita em {simbolo}; a guarda local (a cada 60s) continua cuidando da posição.")
         return bool(stop)
@@ -2235,7 +2240,7 @@ def _conciliar_saida_exchange(simbolo=None):
     _limpar_ordens_protecao(force=True, simbolo=simbolo)
     _salvar_pos(simbolo, ultima_ordem_ts=time.time(), ultimo_motivo_saida=motivo, pico_pct=0.0)
     log(f"[Proteção] Posição {simbolo} encerrada na exchange: {motivo}.")
-    enviar_telegram(f"🔒 Zeus: posição {simbolo} encerrada na Binance: {motivo}")
+    _tg_enviar_com_voz(f"🔒 Zeus: posição {simbolo} encerrada na Binance: {motivo}")
     return motivo
 
 
@@ -2460,7 +2465,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
                    f"stop líquido em {stop_novo:+.2f} USDT")
             log(f"[Degraus] {msg}")
-            enviar_telegram(msg)
+            _tg_enviar_com_voz(msg)
         _info_vigia[simbolo] = {
             "lado": lado, "qtd": abs(pos["qtd"]), "entrada": pos["entrada"], "mark": pos["mark"],
             "pnl_liquido": pnl, "stop_liquido_atual": stop_novo, "ultimo_degrau_armado": ult_novo,
@@ -2494,7 +2499,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             else:
                 motivo = f"STOP_LOSS — pnl líquido {pnl:+.4f} <= stop {stop_novo:+.4f} USDT"
             if fechar_posicao(pos, motivo, simbolo):
-                enviar_telegram(f"🔒 Zeus fechou {lado} {simbolo} ({pos['qtd']}): {motivo}")
+                _tg_enviar_com_voz(f"🔒 Zeus fechou {lado} {simbolo} ({pos['qtd']}): {motivo}")
                 return {"acao": "FECHAR", "motivo": motivo, "tamanho": abs(pos["qtd"]), "simbolo": simbolo,
                         "codigo": codigo, "pnl_liquido": pnl}
             return None  # falhou: tenta de novo no próximo tick (3s)
@@ -3489,29 +3494,92 @@ def _tg_enviar_audio(mp3_bytes, chat_id):
         return False
 
 
-def _tg_responder_com_voz(texto, chat_id):
-    """Envia a resposta em texto (sempre) e, quando der, tambem em voz.
+def _tg_voz_resumo_para_fala(texto):
+    """Texto que vai para a voz: a mensagem inteira, ou o resumo falado.
 
-    O texto usa o mesmo enviar_telegram de antes (mesmo limite de 4000
-    caracteres). A voz e melhor esforco: desligada por
-    ZEUS_RESPOSTA_VOZ=0, pulada quando a resposta e longa demais para
-    falar (ZEUS_VOZ_MAX_CHARS) e com fallback silencioso para texto se
-    o TTS ou o envio falharem. Nunca levanta.
+    Mensagem curta (ate ZEUS_VOZ_MAX_CHARS): fala tudo, como antes.
+    Mensagem longa: fala o COMECO da mensagem limpa, ate
+    ZEUS_VOZ_RESUMO_CHARS caracteres, cortado no ultimo fim de frase
+    (ou no ultimo espaco) dentro da janela. O dado mais importante
+    destas mensagens esta no topo (saldo/resultado no relatorio
+    horario, titulo na proposta, tema no candidato, primeira linha do
+    briefing); falar o texto inteiro geraria audios de varios minutos
+    e atrasaria o loop do bot. Nunca levanta.
     """
-    enviar_telegram(texto, chat_id=chat_id)
-    if not ZEUS_RESPOSTA_VOZ:
-        return
     try:
         limpo = _tg_voz_limpar_para_fala(texto)
-        if not limpo or len(limpo) > ZEUS_VOZ_MAX_CHARS:
-            if len(limpo) > ZEUS_VOZ_MAX_CHARS:
-                log("[Voz] Resposta longa demais para falar (%d caracteres); so texto." % len(limpo))
-            return
-        mp3 = _tg_voz_sintetizar(limpo)
-        if mp3:
-            _tg_enviar_audio(mp3, chat_id)
+        if len(limpo) <= ZEUS_VOZ_MAX_CHARS:
+            return limpo
+        janela = limpo[:ZEUS_VOZ_RESUMO_CHARS]
+        corte = max(janela.rfind("."), janela.rfind("!"), janela.rfind("?"),
+                    janela.rfind("\u2026"))
+        if corte < 200:
+            corte = janela.rfind(" ")
+        if corte >= 200:
+            return janela[:corte + 1].strip() if janela[corte] != " " else janela[:corte].strip()
+        return janela.strip()
+    except Exception:
+        return ""
+
+
+def _tg_falar(texto, chat_id):
+    """Envia SO o audio (sendAudio) de um texto ja enviado em texto.
+
+    Melhor esforco, igual ao comportamento da PR #52: desligado por
+    ZEUS_RESPOSTA_VOZ=0, TTS com importacao preguicosa (sem edge-tts
+    no host, so o texto chega) e falha silenciosa — nunca levanta e
+    nunca derruba o loop. Devolve True quando o Telegram aceitou o
+    audio. Mensagem longa vira resumo falado (_tg_voz_resumo_para_fala).
+    """
+    if not ZEUS_RESPOSTA_VOZ:
+        return False
+    try:
+        falado = _tg_voz_resumo_para_fala(texto)
+        if not falado:
+            return False
+        mp3 = _tg_voz_sintetizar(falado)
+        if not mp3:
+            return False
+        return bool(_tg_enviar_audio(mp3, chat_id))
     except Exception as e:
-        log("[Voz] Resposta por voz falhou (texto ja enviado): %s" % e)
+        log("[Voz] Falha ao falar (texto ja enviado): %s" % e)
+        return False
+
+
+def _tg_enviar_com_voz(msg, chat_id=None, reply_markup=None):
+    """CAMINHO UNICO de envio de mensagem ao Telegram: texto + voz.
+
+    O texto vai por enviar_telegram_longo (texto curto sai num bloco
+    so; texto longo e dividido em blocos de ate 3800 caracteres e o
+    teclado inline, quando ha, vai so no ULTIMO bloco, como antes).
+    Depois, se o texto foi aceito, tenta a voz com _tg_falar: mensagem
+    curta e falada inteira; mensagem longa fala o resumo do comeco
+    (ver _tg_voz_resumo_para_fala). A voz e melhor esforco e NUNCA
+    muda o retorno: devolve True SÓ se o Telegram aceitou o texto
+    (mesma semantica de enviar_telegram_longo), para os chamadores
+    que reenviam ou mantem o lote quando o envio falha continuarem
+    funcionando. Nunca levanta.
+    """
+    try:
+        ok = enviar_telegram_longo(msg, chat_id=chat_id, reply_markup=reply_markup)
+    except Exception as e:
+        log("[Telegram] Falha ao enviar mensagem: %s" % e)
+        return False
+    if ok:
+        _tg_falar(msg, chat_id)
+    return bool(ok)
+
+
+def _tg_responder_com_voz(texto, chat_id):
+    """Resposta de chat: texto + voz (atalho para _tg_enviar_com_voz).
+
+    Mantido com o mesmo nome da PR #52 para nao mexer nos chamadores
+    (tratar_update). Diferenca em relacao a PR #52: resposta longa
+    nao e mais cortada em 4000 caracteres — e dividida em blocos
+    (enviar_telegram_longo) — e a voz fala o resumo do comeco em vez
+    de pular. Nunca levanta.
+    """
+    return _tg_enviar_com_voz(texto, chat_id=chat_id)
 
 
 def _tg_tratar_voz(msg, chat_id):
@@ -3529,26 +3597,26 @@ def _tg_tratar_voz(msg, chat_id):
     duracao = int(voz.get("duration") or 0)
     tamanho = int(voz.get("file_size") or 0)
     if duracao > ZEUS_VOZ_MAX_SEG:
-        enviar_telegram(
+        _tg_enviar_com_voz(
             "🎙️ Áudio muito longo — manda até %d segundos, por favor."
             % ZEUS_VOZ_MAX_SEG,
             chat_id=chat_id)
         return None
     if tamanho and tamanho > ZEUS_VOZ_MAX_MB * 1024 * 1024:
-        enviar_telegram("🎙️ Áudio muito grande — manda um áudio mais curto, por favor.",
+        _tg_enviar_com_voz("🎙️ Áudio muito grande — manda um áudio mais curto, por favor.",
                         chat_id=chat_id)
         return None
     audio_bytes, mime_ou_erro = _tg_voz_baixar(file_id)
     if audio_bytes is None:
         log("[Voz] Download falhou: %s" % mime_ou_erro)
-        enviar_telegram("🎙️ Não consegui baixar o áudio. Tenta mandar de novo?",
+        _tg_enviar_com_voz("🎙️ Não consegui baixar o áudio. Tenta mandar de novo?",
                         chat_id=chat_id)
         return None
     texto, erro = _tg_transcrever_audio(audio_bytes, mime_ou_erro)
     if erro:
         log("[Voz] Transcricao falhou: %s" % erro)
     if not texto:
-        enviar_telegram(
+        _tg_enviar_com_voz(
             "🎙️ Não consegui entender o áudio — pode repetir? "
             "Se preferir, digita a mensagem.",
             chat_id=chat_id)
@@ -3747,9 +3815,9 @@ def _tg_curiosidade_callback(verbo, candidato_id, quem, chat, msg_id, cq_id):
                          "(o cofre não respondeu), então não sei se o aprendizado %s "
                          "existe. Tente de novo em instantes — nada foi aplicado."
                          % candidato_id)
-                enviar_telegram(_resp, chat_id=chat)
+                _tg_enviar_com_voz(_resp, chat_id=chat)
                 return  # botões ficam para tentar de novo
-        enviar_telegram(_resp, chat_id=chat)
+        _tg_enviar_com_voz(_resp, chat_id=chat)
         if (_resp.startswith("✅") or _resp.startswith("🗑️")
                 or _resp.startswith("Não encontrei")):
             _tg_remover_teclado_proposta(chat, msg_id)
@@ -3813,7 +3881,7 @@ def _tg_callback_query(cb):
             return
         _tg_responder_callback(_cq_id)
         _resp = _tg_agentes_confirmacao("%s %s" % (_acao, _pid), _quem or _chat)
-        enviar_telegram(_resp, chat_id=_chat)
+        _tg_enviar_com_voz(_resp, chat_id=_chat)
         if (_resp.startswith("✅") or _resp.startswith("🚫")
                 or "já decidida" in _resp):
             _tg_remover_teclado_proposta(_chat, _msg_id)
@@ -4861,7 +4929,7 @@ def _auditar_desempenho():
             comentario = None
         if comentario:
             texto += "\n\n🧠 Auditor (IA):\n" + _recortar_em_frases(comentario, 700)
-        enviar_telegram_longo(texto)
+        _tg_enviar_com_voz(texto)
     except Exception as ex:
         log(f"[Auditor] Erro: {ex}")
 
@@ -4920,14 +4988,14 @@ def verificar_meta_lote():
                 novo = _lote_padrao(numero + 1)
                 novo["trades"] = restantes
                 _lote_salvar(novo)
-            enviar_telegram(f"🔄 Lote #{numero} arquivado com {total:+.2f} USDT ({len(enviados)} trades). "
+            _tg_enviar_com_voz(f"🔄 Lote #{numero} arquivado com {total:+.2f} USDT ({len(enviados)} trades). "
                             f"A meta de +{META_LOTE_USDT:.0f} USDT recomeça do zero no lote #{numero + 1}; "
                             f"o placar da banca continua mostrando a diferença real até {SALDO_INICIAL_REF:.0f}.")
             return False
         if not enviados or total < META_LOTE_USDT - 1e-9:
             return False
         assunto, texto = _montar_mensagem_meta(enviados, total, numero)
-        if not enviar_telegram_longo(f"🎯 {assunto}\n\n{texto}"):
+        if not _tg_enviar_com_voz(f"🎯 {assunto}\n\n{texto}"):
             log(f"[Lote] Meta batida ({total:+.2f} USDT) mas o envio ao Telegram falhou; lote mantido, nova tentativa em 60s.")
             return False
         with _lock_lote:  # envio confirmado: agora sim zera
@@ -4969,7 +5037,7 @@ def _placar_atualizar(saldo):
     if marco > _placar["marco"]:
         _placar["marco"] = marco
         faltam = SALDO_INICIAL_REF - saldo
-        enviar_telegram(
+        _tg_enviar_com_voz(
             f"📈 Zeus recuperou +{marco * PLACAR_MARCO_USDT:.0f} USDT desde o fundo ({_placar['min']:.2f} → {saldo:.2f}). "
             + (f"Faltam {faltam:.2f} para voltar a {SALDO_INICIAL_REF:.0f}." if faltam > 0
                else f"🏆 Acima da banca inicial de {SALDO_INICIAL_REF:.0f}!")
@@ -5093,12 +5161,12 @@ def rotina_relatorio_horario():
             # gancho (e o boot) a faria acontecer. A descoberta em si já roda a cada trade fechado.
             _seguro(_regras_atualizar)
             texto = montar_relatorio_de_hora_em_hora()
-            enviado = enviar_telegram_longo(texto)
+            enviado = _tg_enviar_com_voz(texto)
             for _ in range(3):  # reenvia (a cada 60s) se falhou, sem passar do próximo horário
                 if enviado or time.time() + 60 >= proximo:
                     break
                 time.sleep(60)
-                enviado = enviar_telegram_longo(texto)
+                enviado = _tg_enviar_com_voz(texto)
             log("✅ Relatório horário enviado ao Telegram." if enviado else "⚠️ Relatório horário NÃO foi enviado.")
         except Exception as e:
             log(f"[Relatório Horário] Erro: {e}")
@@ -5320,7 +5388,7 @@ def _regras_atualizar(trade=None):
     if eventos or trade:
         _regras_salvar()
     for ev in eventos:
-        enviar_telegram("🧠 Aprendizado: " + ev)
+        _tg_enviar_com_voz("🧠 Aprendizado: " + ev)
     for tipo, snap in licoes_regra:
         _seguro(_registrar_licao_regra, tipo, snap)
 
@@ -5523,7 +5591,7 @@ def _vetos_avaliar():
     parecer = ("O LLM está ajudando: os vetos evitaram entradas que não pagariam a taxa." if taxa >= 60 else
                "O LLM está atrapalhando: boa parte do que ele vetou teria pago a taxa." if taxa < 40 else
                "O veto do LLM está neutro (acerta perto de metade).")
-    enviar_telegram(
+    _tg_enviar_com_voz(
         f"🧪 Auditoria dos vetos do LLM (últimos {len(novos)}, avaliados {VETO_AUDIT_MIN} min depois)\n"
         f"✅ Veto certo (movimento não pagaria o custo): {ac} ({taxa}%)\n"
         f"❌ Veto errado (teria pago o custo): {er}\n"
@@ -5568,7 +5636,7 @@ def _relatar_trade_telegram(trade):
         msg += f"\n🎚️ Piso no fechamento {float(trade['piso']):+.2f} | deslize {liq - float(trade['piso']):+.2f} USDT"
     if trade.get("regras_sombra"):
         msg += "\n🧪 Regras em teste que este trade casou: " + ", ".join(trade["regras_sombra"])[:160]
-    enviar_telegram(msg)
+    _tg_enviar_com_voz(msg)
 
 
 def _lote_reset_baseline():
@@ -5593,7 +5661,7 @@ def _lote_reset_baseline():
         except Exception as e:
             log(f"[Lote] Aviso: histórico não gravado: {e}")
         _lote_salvar(_lote_padrao(numero + 1))
-        enviar_telegram(f"🔄 Lote #{numero} arquivado ({total:+.2f} USDT, {len(d['trades'])} trades) para recomeçar do zero "
+        _tg_enviar_com_voz(f"🔄 Lote #{numero} arquivado ({total:+.2f} USDT, {len(d['trades'])} trades) para recomeçar do zero "
                         f"com esta versão. O lote #{numero + 1} começa agora; o placar da banca segue mostrando a diferença real.")
     salvar_estado(lote_baseline_v3=True)
 
@@ -5665,7 +5733,7 @@ def rotina_trade():
             elif (not restantes and time.time() - _ultima_entrada_ts >= IDLE_ALERTA_SEG
                   and time.time() - _ultimo_alerta_ocioso >= IDLE_ALERTA_SEG):
                 _ultimo_alerta_ocioso = time.time()
-                enviar_telegram(
+                _tg_enviar_com_voz(
                     f"⏸️ Zeus sem entradas há {int((time.time() - _ultima_entrada_ts) // 60)} min (nenhuma posição aberta).\n"
                     f"🏆 Ranking: {_ultimo_ranking_txt}\n" + (_linha_bloqueios().strip() or "🚧 sem dados de bloqueio ainda")
                 )
@@ -5673,7 +5741,7 @@ def rotina_trade():
             if notificar:
                 saldo = consultar_saldo()
                 if saldo:
-                    enviar_telegram(
+                    _tg_enviar_com_voz(
                         "🤖 Relatório Zeus Trader\n"
                         f"💰 Saldo: {saldo['saldo']:.2f} USDT\n"
                         f"📈 PnL: {saldo['pnl']:.2f} USDT\n"
@@ -5691,7 +5759,7 @@ def rotina_trade():
             log(f"[Trade] Erro na rotina: {e}")
             if erros_seguidos >= 3 and time.time() - ultimo_alerta_erro >= 600:
                 ultimo_alerta_erro = time.time()
-                enviar_telegram(f"⚠️ Zeus com erro repetido na rotina de trade ({erros_seguidos}x): {str(e)[:300]}")
+                _tg_enviar_com_voz(f"⚠️ Zeus com erro repetido na rotina de trade ({erros_seguidos}x): {str(e)[:300]}")
         time.sleep(espera)
 
 
@@ -6168,7 +6236,7 @@ def _assistente_tick_agendador():
         # enviado e tenta de novo na próxima iteração.
         if (estado.get("ultimo_resumo_data") != hoje
                 and (7, 30) <= (agora.hour, agora.minute) and agora.hour < 12):
-            if enviar_telegram_longo(
+            if _tg_enviar_com_voz(
                     _assistente_montar_resumo_manha(),
                     reply_markup=_assistente_teclado_pendentes_curiosidade()):
                 estado["ultimo_resumo_data"] = hoje
@@ -6184,7 +6252,7 @@ def _assistente_tick_agendador():
             estado["ahmia_ultima_checagem_ts"] = agora_ts
             _assistente_estado_salvar(estado)
             if anterior == "fora do ar" and atual == "respondendo":
-                enviar_telegram("✅ O índice Ahmia voltou a responder. "
+                _tg_enviar_com_voz("✅ O índice Ahmia voltou a responder. "
                                 "A busca na dark web deve voltar a funcionar — "
                                 "tente \"busca <termo> na dark web\".")
     except Exception as exc:
@@ -6371,7 +6439,7 @@ def _assistente_evoluir(tema, chat_id):
         _reply_markup = _teclado(pid)
     except Exception:
         _reply_markup = None
-    enviar_telegram_longo(_assistente_formatar_confirmacao(proposta), chat_id=chat_id,
+    _tg_enviar_com_voz(_assistente_formatar_confirmacao(proposta), chat_id=chat_id,
                           reply_markup=_reply_markup)
     return ("📬 Proposta %s preparada e enviada para confirmação. "
             "Toque em ✅ Sim, confirmar ou ❌ Não, cancelar — ou responda "
