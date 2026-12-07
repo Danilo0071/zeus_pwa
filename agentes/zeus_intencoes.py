@@ -25,6 +25,9 @@ exemplo pedindo o termo ou usando a ultima resposta).
 Ordem de checagem (importante):
 
 1. perguntas SOBRE o tema -- bloqueiam (ex.: "o que e dark web?");
+   noticias SOBRE a dark web tambem bloqueiam a busca dentro dela
+   (ex.: "busca as principais noticias na dark web" -> None: o termo
+   e so fluff de noticia, e a pergunta vai para a busca na web);
 2. frases condicionais -- "se eu pedir pra ..." (perguntas sobre o que o
    Zeus faz, nao pedidos de acao imediatos);
 3. perguntas sobre a CAPACIDADE da dark web ("voce consegue acessar...?");
@@ -281,6 +284,43 @@ def _limpar_tema(tema):
     return tema
 
 
+# Palavras de pedido de NOTICIAS / novidades SOBRE um tema (nao busca
+# dentro da dark web): "as principais noticias", "novidades", "o que
+# esta acontecendo", "noticias de hoje". Sozinhas, nao formam um termo
+# de busca na dark web: a pergunta vai para a conversa normal (que usa
+# a busca na web, rapida), nunca para o indice Ahmia (fora do ar).
+# Espelho em bot_telegram_loop.py (_ASSISTENTE_PALAVRAS_NOTICIA_SOBRE):
+# manter os dois iguais.
+_PALAVRAS_NOTICIA_SOBRE = {
+    "noticia", "noticias", "novidade", "novidades", "manchete", "manchetes",
+    "principais", "ultimas", "ultima", "recentes", "recente",
+    "acontecendo", "acontece", "rolando", "resumo", "hoje", "agora",
+}
+
+# Palavras que nao contam como conteudo de um termo (artigos,
+# preposicoes e ligacoes): ignoradas ao decidir se o termo e so noticia.
+_PALAVRAS_VAZIAS_TERMO = {
+    "a", "o", "as", "os", "de", "da", "do", "das", "dos", "sobre",
+    "em", "na", "no", "nas", "nos", "que", "e",
+}
+
+
+def _termo_e_so_noticia(termo):
+    """True se o termo extraido e so 'fluff' de noticias/sobre o tema.
+
+    Ex.: "principais noticias", "novidades", "noticias de hoje" ->
+    True (pergunta SOBRE a dark web: vai para a busca na web).
+    "bitcoin", "noticias sobre bitcoin" -> False (ha termo concreto:
+    busca DENTRO da dark web). None -> False ("busca isso na dark web"
+    continua pedindo o termo, como antes).
+    """
+    if not termo:
+        return False
+    _palavras = [p for p in re.split(r"\s+", termo.strip())
+                 if p not in _PALAVRAS_VAZIAS_TERMO]
+    return bool(_palavras) and all(p in _PALAVRAS_NOTICIA_SOBRE for p in _palavras)
+
+
 # ---------------------------------------------------------------------------
 # Deteccao por intencao
 # ---------------------------------------------------------------------------
@@ -370,12 +410,23 @@ def _detectar_abrir(texto):
 
 
 def _detectar_busca_darkweb(texto):
-    """Busca na dark web: mencao a dark web + verbo de busca."""
+    """Busca na dark web: mencao a dark web + verbo de busca.
+
+    So dispara para busca DENTRO da dark web com termo concreto
+    ("busca bitcoin na dark web"). Pedido de noticias SOBRE a dark web
+    ("busca as principais noticias na dark web", "pesquisa novidades
+    na dark web") NAO e busca dentro dela: o termo e so fluff de
+    noticia, entao devolve None e a frase segue para a conversa normal
+    (busca na web, rapida) em vez de travar ~2 min no indice Ahmia,
+    que esta fora do ar.
+    """
     if not _tem_darkweb(texto):
         return None
     if not re.search(_VERBOS_BUSCA, texto) and not re.search(r"\bo que tem\b", texto):
         return None
     termo = _extrair_termo_busca(texto)
+    if termo is not None and _termo_e_so_noticia(termo):
+        return None
     if termo is None:
         return _resultado("darkweb_buscar", None, None, 0.85)
     return _resultado("darkweb_buscar", termo, "zeus darkweb " + termo, 0.95)
@@ -1092,6 +1143,19 @@ _AUTOTESTE = [
     # (frase, intencao esperada, argumento esperado)
     ("Busca ISSO na Dark Web!", "darkweb_buscar", None),
     ("busca bitcoin na dark web", "darkweb_buscar", "bitcoin"),
+    # Noticias SOBRE a dark web: conversa normal (busca na web), nunca
+    # busca dentro da dark web (o indice Ahmia esta fora do ar e a
+    # busca dentro dela travaria o bot por ~2 min).
+    ("traz as principais notícias sobre a dark web", None, None),
+    ("busca as principais notícias na dark web", None, None),
+    ("pesquisa as principais notícias na dark web", None, None),
+    ("pesquisa novidades na dark web", None, None),
+    ("busca novidades na dark web", None, None),
+    ("busca as notícias de hoje na dark web", None, None),
+    ("o que está acontecendo na dark web", None, None),
+    ("quais as últimas notícias da dark web?", None, None),
+    # Termo concreto junto com "noticias": continua sendo busca dentro.
+    ("busca notícias sobre bitcoin na dark web", "darkweb_buscar", "noticias sobre bitcoin"),
     ("abre http://abc123.onion", "darkweb_abrir", "http://abc123.onion"),
     ("voce consegue acessar a dark web?", "darkweb_capacidade", None),
     # GitHub como o Muse: ler, buscar, listar, capacidade
