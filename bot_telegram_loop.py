@@ -6249,6 +6249,34 @@ def _assistente_ajuda():
     )
 
 
+# Palavras de pedido de NOTICIAS / novidades SOBRE a dark web (nao
+# busca dentro dela). Espelho de zeus_intencoes._PALAVRAS_NOTICIA_SOBRE:
+# manter os dois iguais.
+_ASSISTENTE_PALAVRAS_NOTICIA_SOBRE = {
+    "noticia", "noticias", "novidade", "novidades", "manchete", "manchetes",
+    "principais", "ultimas", "ultima", "recentes", "recente",
+    "acontecendo", "acontece", "rolando", "resumo", "hoje", "agora",
+}
+
+
+def _assistente_termo_e_so_noticia(termo):
+    """True se o termo extraido e so 'fluff' de noticias/sobre o tema.
+
+    Ex.: "as principais noticias", "novidades" -> True (pergunta
+    SOBRE a dark web: segue para o fluxo normal, com busca na web).
+    "bitcoin", "noticias sobre bitcoin" -> False (ha termo concreto:
+    busca DENTRO da dark web).
+    """
+    if not termo:
+        return False
+    _palavras = [p for p in re.split(r"\s+", (termo or "").strip())
+                 if p not in ("a", "o", "as", "os", "de", "da", "do", "das",
+                              "dos", "sobre", "em", "na", "no", "nas", "nos",
+                              "que", "e")]
+    return bool(_palavras) and all(
+        p in _ASSISTENTE_PALAVRAS_NOTICIA_SOBRE for p in _palavras)
+
+
 # ---------------------------------------------------------------------------
 # Roteador do assistente (só recebe o que não casou com o trader)
 # ---------------------------------------------------------------------------
@@ -6358,17 +6386,48 @@ def _assistente_responder_interno(texto, chat_id):
                                             titulo="Página .onion",
                                             destino=m_onion.group(1))
 
-    # Dark web: busca ("busca X na dark web"). Usa o modulo de dark web
-    # (Ahmia via Tor primeiro, com disjuntor) -- nunca a URL de busca
-    # do Ahmia no clearnet, que esta com o backend fora do ar.
+    # Dark web: busca DENTRO dela -- SO para pedido explicito:
+    # "zeus darkweb <termo>" ou "busca X na dark web" com termo
+    # concreto. Perguntas e noticias SOBRE a dark web ("traz as
+    # principais noticias sobre a dark web", "o que e dark web",
+    # "o que esta acontecendo na dark web") NAO caem aqui: este bloco
+    # devolve None e a mensagem segue para o fluxo normal (busca na
+    # web + LLM), que e rapido. Antes, qualquer mencao a "dark web"
+    # caia neste bloco: "busca as principais noticias na dark web"
+    # virava buscar_darkweb("as principais noticias") e a primeira
+    # tentativa apos o disjuntor expirar travava o bot por ~2 min no
+    # indice Ahmia, que esta fora do ar (2026-12-07).
+    _m_dw_cmd = re.match(r"zeus[,:]?\s+darkweb\s+(.+)$", n)
+    if _m_dw_cmd:
+        _termo_dw = _m_dw_cmd.group(1).strip().strip("!?,.;:")
+        if _termo_dw == "abrir" or _termo_dw.startswith("abrir "):
+            # "abrir" sem destino valido (URL .onion e numero ja foram
+            # tratados acima): orienta, em vez de buscar "abrir".
+            return ("Para abrir uma página .onion, use: `zeus darkweb abrir <número do resultado ou URL .onion>`. "
+                    "Busque primeiro com `zeus darkweb <termo>` para ver os resultados numerados.")
+        if _termo_dw:
+            return _assistente_ferramenta_texto("buscar_darkweb",
+                                                titulo="Busca na dark web: %s" % _termo_dw,
+                                                termo=_termo_dw)
     if "dark web" in n or "darkweb" in n:
         m = re.search(r"(?:busca|buscar|pesquisa|pesquisar|procura|procurar)\s+(.+?)\s+na\s+dark\s*web", n)
         termo = m.group(1).strip() if m else ""
-        if not termo:
+        if termo and not _assistente_termo_e_so_noticia(termo):
+            return _assistente_ferramenta_texto("buscar_darkweb",
+                                                titulo="Busca na dark web: %s" % termo,
+                                                termo=termo)
+        if termo:
+            # Pedido de noticias SOBRE a dark web ("busca as principais
+            # noticias na dark web"): nao e busca dentro dela. None =
+            # fluxo normal, com busca na web (o chamador cai no
+            # gerar_resposta, que enriquece com buscar_web).
+            return None
+        if re.search(r"\b(?:busca|buscar|pesquisa|pesquisar|procura|procurar)\b", n):
+            # Verbo de busca sem termo ("busca na dark web"): pergunta
+            # o que buscar, sem chamar a busca lenta.
             return "O que devo buscar na dark web?"
-        return _assistente_ferramenta_texto("buscar_darkweb",
-                                            titulo="Busca na dark web: %s" % termo,
-                                            termo=termo)
+        # So mencao ao tema ("o que e dark web?"): fluxo normal.
+        return None
 
     # GitHub como o Muse + navegador: intencoes em linguagem natural
     # (zeus_intencoes). So leitura: nada aqui edita, commita ou abre

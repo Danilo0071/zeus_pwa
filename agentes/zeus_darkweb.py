@@ -42,16 +42,34 @@ onionland.net nao respondem (conexao fechada), onion.city idem,
 dark.fail e um diretorio de status sem busca, e o Hidden Wiki
 nao devolve links .onion na propria busca.
 
+Revisao de velocidade 2026-12-07 (falha ao vivo: pergunta sobre
+noticias da dark web travou o bot por ~2 min): a primeira busca
+apos o disjuntor expirar ainda queimava ate 75 s esperando o Tor
+subir + 60 s de busca via Tor + clearnet, teto de 120 s -- e o
+.onion do Ahmia usa o mesmo backend fora do ar, entao o caminho
+via Tor falha do mesmo jeito. Desde entao: a busca NUNCA sobe o
+Tor (so usa ele se ja estiver no ar), timeouts curtos em cada
+fase (home Tor 8 s, busca Tor 15 s, busca clearnet 15 s) e teto
+total de 40 s. Perguntas SOBRE a dark web (noticias, "o que e")
+nem chegam aqui: o roteamento manda elas para a busca na web.
+
 Ordem da BUSCA (buscar_darkweb):
   1. Ahmia .onion VIA TOR (o endereco .onion do proprio Ahmia),
-     reutilizando a camada Tor/SOCKS deste modulo. O parse da
-     pagina e o mesmo nos dois caminhos.
+     reutilizando a camada Tor/SOCKS deste modulo -- MAS SO SE O TOR
+     JA ESTIVER NO AR. A busca NUNCA sobe o Tor: subir o daemon leva
+     ate 75 s e o .onion do Ahmia usa o mesmo backend de busca fora
+     do ar do clearnet, entao esperar o bootstrap para uma busca que
+     vai falhar do mesmo jeito e o que travava o bot por ~2 min na
+     primeira tentativa apos o disjuntor expirar (2026-12-07). Quem
+     sobe o Tor e abrir_pagina (abrir um .onion conhecido); depois
+     que ele esta no ar, a busca usa ele. O parse da pagina e o mesmo
+     nos dois caminhos.
   2. Ahmia clearnet (https://ahmia.fi/search/), com headers de
      navegador, 1 tentativa e timeout curto: so um fallback
      rapido, caso o backend volte.
   3. Se os dois falharem: mensagem amigavel dizendo que nenhum
      caminho respondeu. O app nunca quebra por causa disso.
-  Teto total de 120 s para a busca inteira (os timeouts de cada
+  Teto total de 40 s para a busca inteira (os timeouts de cada
   fase sao cortados pelo tempo restante) e disjuntor: se a
   ultima busca falhou ha menos de 5 minutos, a proxima responde
   na hora, sem fazer o usuario esperar de novo.
@@ -133,11 +151,11 @@ USER_AGENT_NAVEGADOR = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                         "Chrome/120.0.0.0 Safari/537.36")
 
 TEMPO_LIMITE_HOME = 10           # segundos: GET na home do Ahmia (clearnet)
-TEMPO_LIMITE_HOME_TOR = 15       # segundos: GET na home .onion via Tor (best effort)
-TEMPO_LIMITE_BUSCA = 20          # segundos: GET na busca clearnet (1 tentativa)
-TEMPO_LIMITE_BUSCA_TOR = 60      # segundos: busca no Ahmia .onion via Tor
+TEMPO_LIMITE_HOME_TOR = 8        # segundos: GET na home .onion via Tor (best effort)
+TEMPO_LIMITE_BUSCA = 15          # segundos: GET na busca clearnet (1 tentativa)
+TEMPO_LIMITE_BUSCA_TOR = 15      # segundos: busca no Ahmia .onion via Tor
 TENTATIVAS_BUSCA = 1             # tentativas da busca clearnet (fallback rapido)
-TEMPO_LIMITE_TOTAL_BUSCA = 120   # segundos: teto total da busca (Tor + clearnet)
+TEMPO_LIMITE_TOTAL_BUSCA = 40    # segundos: teto total da busca (Tor + clearnet)
 CIRCUITO_FALHA_SEGUNDOS = 300    # segundos: apos uma falha, responde na hora
 TEMPO_LIMITE_PAGINA = 30         # segundos: GET de uma pagina .onion via Tor
 TAMANHO_MAXIMO_PAGINA = 200 * 1024  # bytes: so texto, nada de baixar arquivo
@@ -485,13 +503,16 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
     """Pesquisa sites .onion no indice do Ahmia, com fallback.
 
     Ordem das tentativas (desde 2026-12-06, revisao de velocidade):
-      1. Ahmia .onion via Tor PRIMEIRO: o clearnet /search/ esta com
-         o backend fora do ar (HTTP 504 apos ~31-35 s) e tentar ele
-         antes queimava ~65 s num caminho que ja se sabe morto.
+      1. Ahmia .onion via Tor PRIMEIRO -- SO SE O TOR JA ESTIVER NO
+         AR. A busca nunca sobe o Tor (subir leva ate 75 s e o .onion
+         do Ahmia usa o mesmo backend fora do ar do clearnet, entao
+         esperar o bootstrap para uma busca que vai falhar do mesmo
+         jeito travava o bot por ~2 min na primeira tentativa apos o
+         disjuntor expirar). Quem sobe o Tor e abrir_pagina.
       2. Ahmia clearnet, rapido (1 tentativa, timeout curto): so um
          fallback, caso o backend volte.
       3. Se os dois falharem: erro amigavel, sem levantar erro.
-    Teto total de tempo (padrao 120 s) para a busca inteira e
+    Teto total de tempo (padrao 40 s) para a busca inteira e
     disjuntor: se a ultima busca falhou ha menos de 5 minutos, a
     proxima responde na hora, sem fazer o usuario esperar de novo.
 
@@ -529,14 +550,27 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
     _prazo = time.time() + _teto
     _html_busca = None
     _fonte = ""
-    # 1) Ahmia .onion via Tor PRIMEIRO (mesma pagina, mesmo parse).
+    # 1) Ahmia .onion via Tor PRIMEIRO (mesma pagina, mesmo parse) --
+    #    SO SE O TOR JA ESTIVER NO AR. A busca nunca chama
+    #    garantir_tor(): subir o daemon leva ate 75 s e o .onion do
+    #    Ahmia usa o mesmo backend de busca fora do ar do clearnet,
+    #    entao esperar o bootstrap para uma busca que vai falhar do
+    #    mesmo jeito travava o bot por ~2 min na primeira tentativa
+    #    apos o disjuntor expirar (2026-12-07). Quem sobe o Tor e
+    #    abrir_pagina; depois que ele esta no ar, a busca usa ele.
+    #    (garantir_tor_fn injetado -- testes -- continua sendo chamado
+    #    como antes: o duplo simula "Tor no ar".)
+    _tor_no_ar = False
     if _tempo_restante(_prazo) > 5:
-        _garantir = garantir_tor_fn or garantir_tor
-        try:
-            _ok_tor, _msg_tor = _garantir()
-        except Exception as _e:
-            _ok_tor, _msg_tor = False, str(_e)
-        if _ok_tor and _tempo_restante(_prazo) > 5:
+        if garantir_tor_fn is not None:
+            try:
+                _ok_tor, _msg_tor = garantir_tor_fn()
+            except Exception as _e:
+                _ok_tor, _msg_tor = False, str(_e)
+            _tor_no_ar = bool(_ok_tor)
+        else:
+            _tor_no_ar = _tor_esta_rodando()
+        if _tor_no_ar and _tempo_restante(_prazo) > 5:
             try:
                 _html_busca = _buscar_no_ahmia(
                     _termo, buscar_tor_fn or _buscar_html_via_tor,
@@ -1505,13 +1539,41 @@ def _teste_tor_ausente():
     return "tor ausente: falha amigável, sem quebrar"
 
 
+def _teste_busca_falha_rapido():
+    """Falha rapida (2026-12-07): com o Ahmia fora do ar, a primeira
+    busca apos o disjuntor expirar nao pode travar o bot por ~2 min.
+
+    Sem Tor no ar e sem duplo de garantir: a busca NAO sobe o Tor
+    (nada de bootstrap de 75 s) e desiste dentro do teto de 40 s,
+    com erro amigavel. O fetch lento respeita o timeout recebido.
+    """
+    global _ULTIMA_FALHA_BUSCA
+    _ULTIMA_FALHA_BUSCA = time.time() - (CIRCUITO_FALHA_SEGUNDOS + 60)
+
+    def _lento(url, tempo):
+        time.sleep(min(tempo, 30))
+        raise OSError("Ahmia fora do ar (simulado)")
+
+    _inicio = time.time()
+    _r = buscar_darkweb("privacidade", buscar_fn=_lento,
+                        buscar_tor_fn=_lento)
+    _duracao = time.time() - _inicio
+    assert not _r.get("ok"), _r
+    assert "indisponível" in _r["erro"], _r
+    assert _duracao < TEMPO_LIMITE_TOTAL_BUSCA + 5, _duracao
+    assert _TOR_PROCESSO is None, "a busca nao pode subir o Tor"
+    _ULTIMA_FALHA_BUSCA = 0.0
+    return "falha rápida: Ahmia fora, sem Tor no ar, desistiu em %.1f s (teto %d s), sem subir o Tor" % (
+        _duracao, TEMPO_LIMITE_TOTAL_BUSCA)
+
+
 def _teste_ahmia_real():
     """Tentativa real (benigna) no Ahmia clearnet. Pode falhar: vira 'pulado'.
 
     Estado em 2026-12-06: a home responde (200 em ~1 s), mas /search/
     devolve HTTP 504 apos ~31-35 s (backend de busca fora do ar). Com a
-    revisao de velocidade, o clearnet aborta em ~20 s e o Tor falha
-    rapido sem o binario neste ambiente -- esperado ate la.
+    revisao de velocidade, o clearnet aborta em ~15 s e o Tor nem e
+    tentado sem estar no ar -- esperado ate la.
     """
     try:
         _r = buscar_darkweb("privacy", limite=2)
@@ -1547,6 +1609,7 @@ if __name__ == "__main__":
         ("busca Tor falha, clearnet resolve", _teste_busca_tor_falha_clearnet_resolve),
         ("disjuntor de falha recente", _teste_circuito_falha),
         ("teto total de tempo", _teste_teto_tempo),
+        ("falha rápida sem Tor no ar", _teste_busca_falha_rapido),
         ("busca tudo falha (erro amigável)", _teste_busca_tudo_falha),
         ("busca Tor sobe mas .onion falha", _teste_busca_tor_falha),
         ("filtro de conteúdo ilegal", _teste_filtro),
