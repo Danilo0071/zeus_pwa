@@ -31,7 +31,9 @@ Ordem de checagem (importante):
 4. acoes: abrir ``.onion``, buscar na dark web, estudar, aprender
    (memoria), evoluir (editar codigo), resumo, versao simples, propostas,
    ajuda, Spotify (tocar, playlist, pausar, continuar, proxima, anterior,
-   volume, o que esta tocando).
+   volume, o que esta tocando), trader (saldo, posicoes, trades, regras,
+   motivos, resumo -- SO LEITURA: o estado real do trader; pedidos de
+   compra/venda sao recusados com ``trader_ordem_recusada``).
 
 Um pedido de acao claro sempre vence uma mencao casual ao tema.
 """
@@ -268,6 +270,8 @@ def _detectar_condicional(texto):
         return _resultado("darkweb_capacidade", None, None, 0.7)
     if re.search(r"\baprender\b|\baprende\b|\baprenda\b", texto):
         return _resultado("aprender_memoria", None, None, 0.7)
+    if re.search(r"\b(trade|trader|saldo|posic|regras? aprendidas|binance)\b", texto):
+        return _resultado("trader_capacidade", None, None, 0.7)
     if re.search(_VERBOS_EDITAR, texto) and re.search(_ALVOS_CODIGO, texto):
         return _resultado("evoluir", None, None, 0.7)
     if re.search(r"\bresum", texto):
@@ -470,6 +474,91 @@ def _detectar_blueprint(texto):
 
 
 # ---------------------------------------------------------------------------
+# Trader (estado, so leitura)
+# ---------------------------------------------------------------------------
+
+_ORDEM_ATIVOS = (r"bitcoin|btc|ethereum|eth|solana|sol|bnb|xrp|ada|doge|"
+                 r"cripto|trade|long|short|posicao|tudo")
+
+def _detectar_trader_ordem(texto):
+    """Pedido de COMPRA/VENDA (ou abrir/fechar posicao) pelo chat.
+
+    O chat NUNCA executa ordens: devolve ``trader_ordem_recusada`` e o
+    integrador responde com a recusa explicita. Sem alvo de trade nao
+    roteia ("compra pao" -> None; "o que e comprar bitcoin?" ja foi
+    bloqueado antes por _eh_pergunta_sobre_tema).
+    """
+    if re.search(r"\b(compra|comprar|compre|vende|vender|venda)\b.{0,25}\b("
+                 + _ORDEM_ATIVOS + r")\b", texto):
+        return _resultado("trader_ordem_recusada", None, None, 0.9)
+    if re.search(r"\b(abre|abrir|abra|fecha|fechar|feche|entra|entrar|entre|"
+                 r"sai|sair|saia)\b.{0,20}\b(long|short|posicao|trade|"
+                 r"comprado|comprada|vendido|vendida)\b", texto):
+        return _resultado("trader_ordem_recusada", None, None, 0.9)
+    if re.search(r"\bopera\b.{0,20}\b(" + _ORDEM_ATIVOS + r"|pra mim|por mim)\b",
+                 texto):
+        return _resultado("trader_ordem_recusada", None, None, 0.85)
+    return None
+
+
+def _detectar_trader(texto):
+    """Estado do trader em linguagem natural (SO LEITURA).
+
+    Perguntas sobre a capacidade ("voce consegue mostrar meu saldo?")
+    devolvem ``trader_capacidade`` (o integrador explica, sem buscar
+    dados). Perguntas SOBRE o tema ("o que e trade?") ja foram
+    bloqueadas antes por _eh_pergunta_sobre_tema e nao chegam aqui.
+    """
+    # Capacidade, nao acao: "voce consegue mostrar meu saldo?" -> explica.
+    if re.search(r"\bvoce consegue\b.{0,30}\b(mostrar|ver|dizer|me falar|"
+                 r"acompanhar)\b.{0,25}\b(saldo|trades|posic|regras|resultado)\b",
+                 texto):
+        return _resultado("trader_capacidade", None, None, 0.9)
+
+    # -- Motivos ("por que voce nao entrou hoje?", "por que nao ta operando?") --
+    if re.search(r"\bpor que (voce )?nao (entrou|entra|operou|opera|"
+                 r"esta operando|ta operando)\b", texto):
+        return _resultado("trader_motivos", None, "zeus por que nao entrou", 0.9)
+    if re.search(r"\bpor que (o )?trader nao (entrou|entra|opera)\b", texto):
+        return _resultado("trader_motivos", None, "zeus por que nao entrou", 0.9)
+
+    # -- Saldo ("qual meu saldo?", "quanto eu tenho na binance?") --
+    if re.search(r"\b(saldo|meu saldo|qual o saldo)\b", texto):
+        return _resultado("trader_saldo", None, "zeus saldo", 0.9)
+    if re.search(r"\bquanto (eu )?tenho\b.{0,20}\b(binance|saldo|na conta|"
+                 r"em cripto|investido)\b", texto):
+        return _resultado("trader_saldo", None, "zeus saldo", 0.85)
+
+    # -- Posicoes ("tem posicao aberta?", "o que ta aberto agora?") --
+    if re.search(r"\bposic\w* (aberta|abertas|aberto|abertos)\b", texto):
+        return _resultado("trader_posicoes", None, "zeus posicoes", 0.9)
+    if re.search(r"\b(o que )?(ta|esta) aberto(s)?( agora)?\s*$", texto):
+        return _resultado("trader_posicoes", None, "zeus posicoes", 0.85)
+
+    # -- Trades ("quantos trades fiz hoje?", "qual o resultado de hoje?") --
+    if re.search(r"\bquantos trades\b|\bmeus trades\b|\bultimos trades\b|"
+                 r"\btrades (de )?hoje\b|\bcomo foram (os )?meus trades\b|"
+                 r"\bme mostra\b.{0,20}\btrades\b", texto):
+        return _resultado("trader_trades", None, "zeus trades hoje", 0.9)
+    if re.search(r"\bqual o resultado\b.{0,15}\b(hoje|do dia|dos trades)\b|"
+                 r"\bresultado (de )?hoje\b|\bresultado do dia\b", texto):
+        return _resultado("trader_trades", None, "zeus trades hoje", 0.9)
+
+    # -- Regras ("quais regras voce aprendeu?", "o que voce aprendeu com os trades?") --
+    if re.search(r"\bquais (as )?regras\b|\bregras aprendidas\b|"
+                 r"\bo que voce aprendeu\b.{0,20}\b(trades?|operando)\b|"
+                 r"\baprendizados\b.{0,15}\btrades?\b", texto):
+        return _resultado("trader_regras", None, "zeus regras", 0.9)
+
+    # -- Resumo ("me da um resumo do trader", "como esta o trader?") --
+    if re.search(r"\bresumo (do |da )?(trader|trade|dos trades)\b|"
+                 r"\bcomo (esta|ta) o trader\b", texto):
+        return _resultado("trader_resumo", None, "zeus resumo trader", 0.9)
+
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Spotify
 # ---------------------------------------------------------------------------
 
@@ -648,6 +737,17 @@ def detectar_intencao(texto):
     if resultado is not None:
         return resultado
 
+    # Pedido de ordem pelo chat: recusado (nunca executa compra/venda).
+    resultado = _detectar_trader_ordem(n)
+    if resultado is not None:
+        return resultado
+
+    # Estado do trader (so leitura): saldo, posicoes, trades, regras,
+    # motivos, resumo. Antes do Spotify: "o que ta aberto" nao e musica.
+    resultado = _detectar_trader(n)
+    if resultado is not None:
+        return resultado
+
     resultado = _detectar_spotify(n)
     if resultado is not None:
         return resultado
@@ -734,6 +834,30 @@ _AUTOTESTE = [
     ("tocando agora", "spotify_tocando", None),
     ("o que e spotify?", None, None),
     ("voce consegue tocar musica?", None, None),
+    # Trader (estado, so leitura)
+    ("qual meu saldo?", "trader_saldo", None),
+    ("quanto eu tenho na binance?", "trader_saldo", None),
+    ("meu saldo", "trader_saldo", None),
+    ("tem posicao aberta?", "trader_posicoes", None),
+    ("o que ta aberto agora?", "trader_posicoes", None),
+    ("quantos trades fiz hoje?", "trader_trades", None),
+    ("como foram meus trades hoje?", "trader_trades", None),
+    ("me mostra meus ultimos trades", "trader_trades", None),
+    ("qual o resultado de hoje?", "trader_trades", None),
+    ("por que voce nao entrou hoje?", "trader_motivos", None),
+    ("por que nao ta operando?", "trader_motivos", None),
+    ("quais regras voce aprendeu?", "trader_regras", None),
+    ("o que voce aprendeu com os trades?", "trader_regras", None),
+    ("me da um resumo do trader", "trader_resumo", None),
+    ("como esta o trader?", "trader_resumo", None),
+    ("voce consegue mostrar meu saldo?", "trader_capacidade", None),
+    ("se eu pedir pra ver meu saldo, ele mostra?", "trader_capacidade", None),
+    ("compra bitcoin pra mim", "trader_ordem_recusada", None),
+    ("vende btc agora", "trader_ordem_recusada", None),
+    ("abre um long de bitcoin", "trader_ordem_recusada", None),
+    ("fecha a posicao", "trader_ordem_recusada", None),
+    ("o que e trade?", None, None),
+    ("o que e um trader?", None, None),
 ]
 
 
