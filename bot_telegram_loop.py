@@ -181,6 +181,14 @@ ARQUIVO_ESTADO_B2 = "memoria/estado_trade.json"
 GEMINI_KEY = os.getenv("GEMINI_API_KEY", "").strip().strip('"')
 GROQ_KEY = os.getenv("GROQ_API_KEY", "").strip().strip('"')
 OPENROUTER_KEY = os.getenv("OPENROUTER_API_KEY", "").strip().strip('"')
+# NVIDIA NIM (build.nvidia.com) — inferência hospedada gratuita, endpoint
+# OpenAI-compatível em https://integrate.api.nvidia.com/v1. Chave gratuita
+# (nvapi-...), conta no NVIDIA Developer Program, sem cartão. Vale
+# NVIDIA_API_KEY primeiro; NVIDIA_NIM_API_KEY é o fallback (mesma chave,
+# outro nome). Tier gratuito: ~40 req/min; teto publicado de 10.000
+# req/dia por conta (limites variam por modelo). Ressalva: há relatos de
+# chaves novas que listam os modelos mas recebem 404 nas chamadas de chat.
+NVIDIA_KEY = (os.getenv("NVIDIA_API_KEY", "") or os.getenv("NVIDIA_NIM_API_KEY", "")).strip().strip('"')
 ANTHROPIC_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip().strip('"')
 CLAUDE_MODELO = os.getenv("CLAUDE_MODELO", "claude-haiku-5-5").strip()
 MISTRAL_KEY = os.getenv("MISTRAL_API_KEY", "").strip().strip('"')
@@ -918,6 +926,57 @@ def chamar_groq(prompt):
     return None
 
 
+def chamar_nvidia(prompt):
+    if not NVIDIA_KEY:
+        return None
+    modelos_nvidia = [
+        "nvidia/nemotron-3.5-lightning-30b-a3b",  # rápido (padrão)
+        "z-ai/glm-5.3-flash",  # rápido
+        "poolside/laguna-xs-2.1",  # pequeno
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",  # raciocínio
+        "nvidia/nemotron-3-ultra-550b-a55b",  # forte
+    ]
+    for modelo in modelos_nvidia:
+        log(f"[IA] Tentando NVIDIA ({modelo})...")
+        try:
+            r = requests.post(
+                "https://integrate.api.nvidia.com/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {NVIDIA_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": modelo,
+                    "messages": [
+                        {"role": "system", "content": "Você é o Zeus. Responda sempre em português do Brasil."},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "temperature": 0.4,
+                    "max_tokens": 1200,
+                },
+                timeout=TIMEOUT_IA,
+            )
+            if r.status_code == 200:
+                txt = r.json().get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+                if txt:
+                    return txt
+            elif r.status_code == 404:
+                log(f"Aviso NVIDIA ({modelo}): 404; tentando próximo modelo NVIDIA...")
+            elif r.status_code == 429:
+                log("Aviso NVIDIA: limite 429; pulando para próxima IA...")
+                return None
+            else:
+                log(f"Aviso NVIDIA ({modelo}): {r.status_code}; pulando para próxima IA...")
+                return None
+        except requests.Timeout:
+            log(f"Tempo esgotado na NVIDIA ({modelo}); pulando para próxima IA...")
+            return None
+        except Exception as e:
+            log(f"Erro NVIDIA ({modelo}): {e}; pulando...")
+            return None
+    return None
+
+
 def chamar_openrouter(prompt):
     if not OPENROUTER_KEY:
         return None
@@ -1027,7 +1086,7 @@ def chamar_ia(prompt, contexto_web="", json_mode=False):
         f"{prompt}"
     )
 
-    for provedor in (chamar_gemini, chamar_groq, chamar_openrouter, chamar_claude, chamar_mistral):
+    for provedor in (chamar_gemini, chamar_groq, chamar_nvidia, chamar_openrouter, chamar_claude, chamar_mistral):
         resp = provedor(prompt_pt, json_mode) if provedor == chamar_gemini else provedor(prompt_pt)
         if resp:
             return resp
