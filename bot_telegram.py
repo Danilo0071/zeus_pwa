@@ -2996,14 +2996,17 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
     return _concluir_ciclo(decisao, av)
 
 
-def enviar_telegram(msg, chat_id=None):
+def enviar_telegram(msg, chat_id=None, reply_markup=None):
     destino = str(chat_id or TG_CHAT_ID).strip()
     if not TG_TOKEN or not destino:
         return False
     try:
+        _payload = {"chat_id": destino, "text": msg[:4000]}
+        if reply_markup is not None:
+            _payload["reply_markup"] = reply_markup
         r = requests.post(
             f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
-            json={"chat_id": destino, "text": msg[:4000]},
+            json=_payload,
             timeout=(4, 8),
         )
         return r.status_code == 200 and bool(r.json().get("ok"))
@@ -3124,9 +3127,10 @@ def _fmt_dt(ts):
         return "-"
 
 
-def enviar_telegram_longo(msg, chat_id=None):
+def enviar_telegram_longo(msg, chat_id=None, reply_markup=None):
     """Envia texto grande em blocos de até 3800 caracteres (quebrando em linhas). Cada bloco tem 2 tentativas.
-    Retorna True SÓ se o Telegram aceitou todos os blocos."""
+    Retorna True SÓ se o Telegram aceitou todos os blocos. ``reply_markup``
+    (teclado inline, ex.: sim/não da proposta) vai só no ÚLTIMO bloco."""
     destino = str(chat_id or TG_CHAT_ID).strip()
     if not TG_TOKEN or not destino:
         log("[Telegram] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID não configurados; mensagem NÃO enviada.")
@@ -3146,8 +3150,9 @@ def enviar_telegram_longo(msg, chat_id=None):
             atual = f"{atual}\n{linha}" if atual else linha
     if atual:
         blocos.append(atual)
-    for bloco in blocos:
-        if not (enviar_telegram(bloco, destino) or (time.sleep(2) or enviar_telegram(bloco, destino))):
+    for _i, bloco in enumerate(blocos):
+        _teclado = reply_markup if _i == len(blocos) - 1 else None
+        if not (enviar_telegram(bloco, destino, reply_markup=_teclado) or (time.sleep(2) or enviar_telegram(bloco, destino, reply_markup=_teclado))):
             log("[Telegram] Falha ao enviar um bloco da mensagem.")
             return False
     return True
