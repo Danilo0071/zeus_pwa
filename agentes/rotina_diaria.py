@@ -9,8 +9,16 @@ Roda 1x por dia (07:00 de Brasília, via workflow
 3. memória: aprende com as conversas recentes
    (``rotina_aprendizado_autonomo``) e consolida os fatos
    (``consolidar_memoria`` — backup versionado no B2 antes de regravar);
-4. estudo: um tema rotativo por dia da semana
-   (``ciclo_evolucao_llm`` — especialista + revisor, consenso salvo);
+4. estudo com curiosidade: escolhe até 3 temas do dia
+   (``escolher_temas`` — perfil, lacunas e conversas recentes, com
+   fallback para o tema rotativo do dia da semana), estuda cada um
+   com o ciclo existente (``ciclo_evolucao_llm`` — especialista +
+   revisor) e, com o consenso pronto, cria um CANDIDATO pendente
+   (``novo_candidato`` + ``adicionar_pendente`` no B2) e envia ao
+   Telegram a mensagem ``candidato_para_telegram`` — o usuário
+   autoriza com ``SALVAR <id>`` ou descarta com ``DESCARTAR <id>``.
+   O consenso NÃO é salvo direto em ``memoria/fatos.json``: só
+   entra na memória depois do SALVAR (o handler é do bot vivo);
 5. sugestão de evolução: ``preparar_proposta`` monta um rascunho
    validado em sandbox e, se o status for "pendente", envia ao Telegram
    uma mensagem de SUGESTÃO (sem ID confirmável);
@@ -19,7 +27,16 @@ Roda 1x por dia (07:00 de Brasília, via workflow
 O que esta rotina NUNCA faz sozinha (por decisão de design):
 - commit, branch, pull request ou merge no GitHub;
 - aplicar uma proposta de evolução no código;
-- enviar pedido de confirmação ao Telegram.
+- enviar pedido de confirmação de EVOLUÇÃO DE CÓDIGO ao Telegram
+  (o CONFIRMAR/CANCELAR de proposta continua sendo só do bot vivo).
+
+Exceção consciente (não é evolução de código): os candidatos a
+conhecimento do passo 4 PEDEM autorização no Telegram
+(``SALVAR <id>`` / ``DESCARTAR <id>``). Isso funciona — e a
+proposta formal de código não funcionaria — porque o estado dos
+pendentes vive no B2 (``memoria/pendentes.json``, compartilhado
+entre a rotina e o bot vivo), enquanto a proposta de código vive
+no ``propostas.json`` LOCAL, que morre com o runner efêmero.
 
 Os identificadores proibidos aqui são: aplicar_proposta,
 enviar_para_confirmacao, criar_commit, criar_branch,
@@ -82,6 +99,26 @@ from zeus_memoria_treino import consolidar_memoria, rotina_aprendizado_autonomo
 from auto_aprendizado import ciclo_evolucao_llm
 from orquestrador_evolucao import OrquestradorEvolucao
 from agente_github import GitHubClient
+from zeus_perfil import carregar_perfil
+
+# Curiosidade com autorização: o módulo pode não existir em
+# checkouts antigos; sem ele, o passo de estudo é pulado e a
+# rotina segue (o resumo registra o motivo).
+try:
+    from zeus_curiosidade import (
+        CHAVE_PENDENTES,
+        MAX_CANDIDATOS_DIA,
+        adicionar_pendente,
+        candidato_para_telegram,
+        carregar_pendentes,
+        contem_sensivel,
+        escolher_temas,
+        novo_candidato,
+        pendentes_para_resumo,
+    )
+    _TEM_CURIOSIDADE = True
+except ImportError:  # pragma: no cover - módulo novo, pode faltar
+    _TEM_CURIOSIDADE = False
 
 # ---------------------------------------------------------------------------
 # Constantes
@@ -231,6 +268,26 @@ def _historico_local(db_path, session_id, limite=20):
                 "SELECT role, content FROM messages "
                 "WHERE session_id = ? ORDER BY id DESC LIMIT ?",
                 (session_id, limite),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [{"role": r[0], "content": r[1]} for r in reversed(linhas)]
+    except Exception:
+        return []
+
+
+def _conversas_recentes(db_path, limite=40):
+    """Últimas mensagens do zeus_chat.db (todas as sessões), em ordem
+    cronológica, no formato {"role", "content"} que ``escolher_temas``
+    entende. Sem banco/tabela, devolve [] (a escolha de temas cai
+    para o perfil e, sem sinal, para o rotativo)."""
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=10)
+        try:
+            linhas = conn.execute(
+                "SELECT role, content FROM messages "
+                "ORDER BY id DESC LIMIT ?",
+                (limite,),
             ).fetchall()
         finally:
             conn.close()
@@ -409,6 +466,7 @@ def main(raiz=None, caminho_estado=None):
         "b2": {},
         "memoria": {},
         "estudo": {},
+        "curiosidade": {},
         "sugestao": {},
         "erros": [],
     }
@@ -464,6 +522,36 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
             raise RuntimeError("B2 indisponível: sem credenciais")
         _gravar_b2(cliente_b2, key, conteudo, content_type)
 
+    def b2_get_bytes(key):
+        """b2_get para os módulos injetáveis (perfil/curiosidade).
+
+        Baixa a chave para um arquivo temporário e devolve os bytes;
+        None quando o B2 está fora ou a chave não existe.
+        """
+        if cliente_b2 is None:
+            return None
+        import tempfile
+
+        fd, tmp = tempfile.mkstemp(prefix="zeus_b2_")
+        os.close(fd)
+        try:
+            ok, _det = _baixar_b2(cliente_b2, key, tmp)
+            if not ok:
+                return None
+            with open(tmp, "rb") as f:
+                return f.read()
+        except Exception:
+            return None
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+    def b2_put_bytes(key, dados):
+        """b2_put para os módulos injetáveis (perfil/curiosidade)."""
+        gravar_b2(key, dados, "application/json; charset=utf-8")
+
     def obter_historico(session_id, limite=20):
         return _historico_local(db_local, session_id, limite)
 
@@ -514,50 +602,136 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
         resumo["memoria"]["consolidacao"] = {"erro": str(exc)[:300]}
         resumo["erros"].append("memoria/consolidacao: %s" % str(exc)[:200])
 
-    # 4. Estudo: tema rotativo por dia da semana.
+    # 4. Estudo com curiosidade: temas escolhidos pelo perfil, pelas
+    # lacunas e pelas conversas recentes (fallback: tema rotativo do
+    # dia). O consenso de cada tema vira CANDIDATO pendente no B2 e
+    # vai ao Telegram para autorização — NUNCA é salvo direto em
+    # memoria/fatos.json neste caminho (só entra depois do SALVAR,
+    # pelo handler do bot vivo). O ciclo de estudo em si é o mesmo
+    # de antes (ciclo_evolucao_llm), só com escrita nula: o consenso
+    # é devolvido no retorno, sem persistir.
+    # O tema rotativo continua sendo o tema da sugestão de evolução
+    # (passo 5), por isso segue guardado em `tema`.
     tema = TEMAS[date.today().weekday()]
     resumo["tema"] = tema
-    try:
-        antes_estudo = list(fatos)
-        estudo = ciclo_evolucao_llm(
-            tema,
-            llm_fn_especialista=_llm_texto,
-            llm_fn_revisor=_llm_texto_revisor,
-            llm_fn_extrator=_llm_texto,
-            ler_memoria=ler_memoria,
-            salvar_memoria=salvar_memoria,
-            ensinar=ensinar,
+    resumo["curiosidade"] = {"temas": [], "candidatos_criados": 0, "detalhe": []}
+    resumo["estudo"] = {"tema": tema, "candidatos": 0, "aprendido": False}
+    if not _TEM_CURIOSIDADE:
+        resumo["curiosidade"]["status"] = "pulado"
+        resumo["curiosidade"]["motivo"] = "módulo zeus_curiosidade não encontrado"
+    elif cliente_b2 is None:
+        resumo["curiosidade"]["status"] = "pulado"
+        resumo["curiosidade"]["motivo"] = (
+            "sem B2: o candidato não poderia ser persistido, então "
+            "nenhum Telegram com ID seria resolvível pelo bot"
         )
+    else:
+        token_tg = _segredo("TELEGRAM_BOT_TOKEN")
+        chat_tg = _segredo("TELEGRAM_CHAT_ID")
+        try:
+            perfil = carregar_perfil(
+                b2_get=b2_get_bytes,
+                caminho_local=str(raiz / "memoria" / "perfil.json"),
+            )
+        except Exception:
+            perfil = {"nome": "Danilo", "preferencias": [], "projetos": [],
+                      "objetivos": [], "notas": []}
+        conversas = _conversas_recentes(db_local)
+        pendentes_atuais = carregar_pendentes(b2_get_bytes)
+        hoje = date.today().isoformat()
+        criados_hoje = sum(
+            1 for p in pendentes_atuais
+            if isinstance(p, dict) and str(p.get("data") or "") == hoje
+        )
+        temas_escolhidos = escolher_temas(
+            perfil, conversas, ler_memoria(),
+            criados_hoje=criados_hoje, max_n=MAX_CANDIDATOS_DIA,
+            temas_rotativos=TEMAS,
+        )
+        resumo["curiosidade"]["temas"] = [
+            {"tema": t["tema"], "motivo": t["motivo"]} for t in temas_escolhidos
+        ]
+
+        def _salvar_memoria_nula(novos):
+            """Escrita nula do ciclo: o consenso não persiste aqui."""
+
+        def _ensinar_nulo(pergunta, resposta):
+            """Escrita nula do ciclo: nada vai para fatos.json."""
+
+        for escolha in temas_escolhidos:
+            tema_estudo = escolha["tema"]
+            motivo_tema = escolha["motivo"]
+            detalhe = {"tema": tema_estudo, "motivo": motivo_tema}
+            try:
+                estudo = ciclo_evolucao_llm(
+                    tema_estudo,
+                    llm_fn_especialista=_llm_texto,
+                    llm_fn_revisor=_llm_texto_revisor,
+                    llm_fn_extrator=_llm_texto,
+                    ler_memoria=ler_memoria,
+                    salvar_memoria=_salvar_memoria_nula,
+                    ensinar=_ensinar_nulo,
+                )
+            except Exception as exc:
+                detalhe["status"] = "erro"
+                detalhe["erro"] = str(exc)[:300]
+                resumo["curiosidade"]["detalhe"].append(detalhe)
+                resumo["erros"].append("estudo: %s" % str(exc)[:200])
+                continue
+            consenso = estudo.get("consenso") or {}
+            conhecimento = str(consenso.get("conhecimento") or "").strip()
+            pergunta_chave = str(consenso.get("pergunta_chave") or tema_estudo).strip()
+            if not estudo.get("aprendido") or not conhecimento:
+                detalhe["status"] = "sem_consenso"
+                detalhe["motivo"] = estudo.get("motivo") or "sem consenso aproveitável"
+                resumo["curiosidade"]["detalhe"].append(detalhe)
+                continue
+            if contem_sensivel(pergunta_chave + " " + conhecimento):
+                # Sensível: pula silenciosamente (só conta no resumo).
+                detalhe["status"] = "sensivel"
+                resumo["curiosidade"]["detalhe"].append(detalhe)
+                continue
+            candidato = novo_candidato(
+                tema_estudo, pergunta_chave, conhecimento,
+                str(consenso.get("fonte_llm") or "especialista+revisor"),
+                motivo=motivo_tema,
+            )
+            if not adicionar_pendente(b2_get_bytes, b2_put_bytes, candidato):
+                detalhe["status"] = "falhou_persistir"
+                detalhe["motivo"] = "não consegui gravar %s no B2" % CHAVE_PENDENTES
+                resumo["curiosidade"]["detalhe"].append(detalhe)
+                resumo["erros"].append("curiosidade: %s" % detalhe["motivo"])
+                continue
+            detalhe["id"] = candidato["id"]
+            if not token_tg or not chat_tg:
+                detalhe["status"] = "pendente_sem_telegram"
+                detalhe["motivo"] = "sem TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID"
+                resumo["curiosidade"]["detalhe"].append(detalhe)
+                resumo["erros"].append("curiosidade: candidato %s criado, mas sem Telegram"
+                                      % candidato["id"])
+                continue
+            ok_envio, det_envio = _enviar_telegram(
+                token_tg, chat_tg, candidato_para_telegram(candidato)
+            )
+            detalhe["status"] = "enviado" if ok_envio else "falhou_envio"
+            detalhe["detalhe"] = det_envio
+            if not ok_envio:
+                resumo["erros"].append("curiosidade/envio: %s" % det_envio[:200])
+            resumo["curiosidade"]["detalhe"].append(detalhe)
+        criados = sum(
+            1 for d in resumo["curiosidade"]["detalhe"]
+            if d.get("status") in ("enviado", "pendente_sem_telegram")
+        )
+        resumo["curiosidade"]["candidatos_criados"] = criados
+        resumo["curiosidade"]["status"] = "ok"
         resumo["estudo"] = {
             "tema": tema,
-            "aprendido": bool(estudo.get("aprendido")),
-            "motivo": estudo.get("motivo"),
-            "consenso": estudo.get("consenso"),
+            "candidatos": criados,
+            "aprendido": bool(criados),
         }
-        if estudo.get("aprendido"):
-            if cliente_b2 is None:
-                resumo["estudo"]["upload_b2"] = {
-                    "ok": False,
-                    "detalhe": "consenso salvo só no arquivo local; sem B2",
-                }
-            else:
-                try:
-                    backup_key = "memoria/fatos_backup_%s.json" % datetime.now(timezone.utc).strftime("%Y-%m-%d_%H%M%S")
-                    gravar_b2(
-                        backup_key,
-                        json.dumps(antes_estudo, ensure_ascii=False, indent=1),
-                        "application/json; charset=utf-8",
-                    )
-                    resumo["estudo"]["backup_b2"] = backup_key
-                except Exception as exc:
-                    resumo["estudo"]["backup_b2"] = {"erro": str(exc)[:200]}
-                    resumo["erros"].append("estudo/backup: %s" % str(exc)[:200])
-                resumo["estudo"]["upload_b2"] = enviar_fatos_ao_b2()
-        elif estudo.get("motivo"):
-            resumo["erros"].append("estudo: %s" % str(estudo["motivo"])[:200])
-    except Exception as exc:
-        resumo["estudo"] = {"tema": tema, "erro": str(exc)[:300]}
-        resumo["erros"].append("estudo: %s" % str(exc)[:200])
+        pendentes_finais = carregar_pendentes(b2_get_bytes)
+        resumo["curiosidade"]["pendentes"] = len(pendentes_finais)
+        resumo["curiosidade"]["pendentes_resumo"] = pendentes_para_resumo(pendentes_finais)
 
     # 5. Sugestão de evolução (rascunho + Telegram, sem confirmação).
     token_tg = _segredo("TELEGRAM_BOT_TOKEN")
@@ -642,8 +816,16 @@ def _testes():
         def __init__(self, fatos_iniciais):
             self.fatos_iniciais = fatos_iniciais
             self.puts = []
+            # Chaves gravadas via put_object, para download_file
+            # devolver o que foi gravado (como o B2 real faz).
+            self.arquivos = {}
 
         def download_file(self, bucket, key, destino):
+            if key in self.arquivos:
+                Path(destino).parent.mkdir(parents=True, exist_ok=True)
+                with open(destino, "wb") as f:
+                    f.write(self.arquivos[key])
+                return
             if key == MEMORIA_KEY_B2:
                 Path(destino).parent.mkdir(parents=True, exist_ok=True)
                 with open(destino, "w", encoding="utf-8") as f:
@@ -653,6 +835,7 @@ def _testes():
 
         def put_object(self, Bucket, Key, Body, ContentType):
             self.puts.append({"Bucket": Bucket, "Key": Key, "Body": Body})
+            self.arquivos[Key] = Body if isinstance(Body, bytes) else Body.encode("utf-8")
             return {"ETag": '"mock"'}
 
     class _FakeGitHub:
@@ -749,7 +932,7 @@ def _testes():
                 self.assertFalse(resumo["b2"].get("disponivel"))
 
         def test_caminho_feliz_mockado(self):
-            """Com mocks: aprende, estuda, sugere e envia ao Telegram."""
+            """Com mocks: aprende, estuda com curiosidade, sugere e envia ao Telegram."""
             guardados = _sem_segredos()
             self.addCleanup(_restaurar_segredos, guardados)
             os.environ.update({
@@ -785,21 +968,59 @@ def _testes():
                 self.assertEqual(resumo["b2"]["banco"]["ok"], False)  # sem db no B2
                 self.assertEqual(resumo["b2"]["memoria"]["ok"], True)
                 self.assertGreaterEqual(resumo["memoria"]["rotina"].get("novos_fatos") or 0, 1)
+                # Curiosidade: 1 tema estudado virou candidato pendente.
+                self.assertEqual(resumo["curiosidade"]["status"], "ok")
+                self.assertEqual(resumo["curiosidade"]["candidatos_criados"], 1)
+                self.assertEqual(resumo["curiosidade"]["pendentes"], 1)
                 self.assertTrue(resumo["estudo"].get("aprendido"))
                 self.assertEqual(resumo["sugestao"]["status"], "enviada")
-                self.assertEqual(len(chamadas_tg), 1)
-                texto_tg = chamadas_tg[0]["json"]["text"]
-                self.assertIn("api.telegram.org", chamadas_tg[0]["url"])
-                self.assertIn("zeus evoluir", texto_tg)
-                self.assertNotIn("CONFIRMAR", texto_tg)
+                # 2 envios ao Telegram: candidato + sugestão de evolução.
+                self.assertEqual(len(chamadas_tg), 2)
+                textos_tg = [c["json"]["text"] for c in chamadas_tg]
+                for chamada in chamadas_tg:
+                    self.assertIn("api.telegram.org", chamada["url"])
+                texto_candidato = [t for t in textos_tg if "SALVAR AP-" in t]
+                self.assertEqual(len(texto_candidato), 1)
+                self.assertIn("DESCARTAR AP-", texto_candidato[0])
+                texto_sugestao = [t for t in textos_tg if "zeus evoluir" in t]
+                self.assertEqual(len(texto_sugestao), 1)
+                self.assertNotIn("CONFIRMAR", texto_sugestao[0])
                 estado = json.loads(Path(tmp, "propostas.json").read_text(encoding="utf-8"))
                 propostas = estado.get("propostas") if isinstance(estado, dict) else estado
                 self.assertTrue(propostas)
                 for proposta in propostas:
-                    self.assertNotIn(str(proposta.get("id", "")), texto_tg)
+                    self.assertNotIn(str(proposta.get("id", "")), texto_sugestao[0])
                 chaves_b2 = [p["Key"] for p in fake_b2.puts]
                 self.assertIn(MEMORIA_KEY_B2, chaves_b2)
-                self.assertTrue(any(k.startswith("memoria/fatos_backup_") for k in chaves_b2))
+                self.assertIn("memoria/pendentes.json", chaves_b2)
+                # O consenso NÃO foi salvo direto em fatos.json: sem
+                # backup do estudo e sem o conhecimento do consenso
+                # no arquivo local de fatos.
+                self.assertFalse(any(k.startswith("memoria/fatos_backup_") for k in chaves_b2))
+                corpo_pendentes = next(
+                    p["Body"] for p in fake_b2.puts
+                    if p["Key"] == "memoria/pendentes.json"
+                )
+                if isinstance(corpo_pendentes, bytes):
+                    corpo_pendentes = corpo_pendentes.decode("utf-8")
+                pendentes = json.loads(corpo_pendentes)
+                self.assertEqual(len(pendentes), 1)
+                self.assertTrue(str(pendentes[0].get("id") or "").startswith("AP-"))
+                self.assertEqual(pendentes[0].get("status"), "pendente")
+                fatos_local = Path(tmp, "memoria", "fatos.json").read_text(encoding="utf-8")
+                self.assertNotIn("com só o essencial, são mais úteis", fatos_local)
+
+        def test_conversas_recentes(self):
+            """_conversas_recentes lê todas as sessões, em ordem."""
+            with tempfile.TemporaryDirectory() as tmp:
+                _criar_banco(tmp)
+                conversas = _conversas_recentes(Path(tmp) / "zeus_chat.db")
+                self.assertEqual(len(conversas), 2)
+                self.assertEqual(conversas[0]["role"], "user")
+                self.assertIn("respostas curtas", conversas[0]["content"])
+                self.assertEqual(conversas[1]["role"], "assistant")
+                # Sem banco, [] sem exceção.
+                self.assertEqual(_conversas_recentes(Path(tmp) / "sem_banco.db"), [])
 
         def test_sem_chamadas_proibidas(self):
             """O runner não chama os métodos proibidos fora do docstring."""

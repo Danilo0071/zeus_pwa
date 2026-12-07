@@ -1,0 +1,759 @@
+"""Zeus — curiosidade com autorização (candidatos a conhecimento).
+
+Este módulo decide O QUE o Zeus quer aprender por conta própria e
+guarda cada aprendizado como um CANDIDATO PENDENTE — nunca direto
+na memória. O usuário autoriza cada um no Telegram com
+``SALVAR <id>`` ou joga fora com ``DESCARTAR <id>`` (o handler no
+bot vivo é outro módulo; aqui só criamos e persistimos o pendente).
+
+Fluxo:
+
+1. ``escolher_temas`` olha o perfil do usuário, as conversas
+   recentes e os fatos que já existem, e devolve até 3 temas por
+   dia, com o motivo de cada um (``perfil`` | ``conversa`` |
+   ``lacuna`` | ``rotativo``). Sem nenhum sinal, cai para o tema
+   rotativo do dia da semana — a rotina nunca trava.
+2. A rotina diária estuda cada tema com o ciclo existente
+   (``ciclo_evolucao_llm`` — especialista + revisor) e, com o
+   consenso pronto, chama ``novo_candidato`` + ``adicionar_pendente``
+   e envia ``candidato_para_telegram`` no Telegram.
+3. Quando o usuário responde ``SALVAR <id>``, o bot vivo chama
+   ``resolver_pendente`` e depois ``registrar_fato`` — só aí o
+   conhecimento entra em ``memoria/fatos.json``.
+
+Só stdlib. Nenhuma rede, nenhum arquivo local, nenhum segredo:
+o acesso ao B2 chega por callables injetados — ``b2_get(chave)``
+devolve bytes/str ou None, ``b2_put(chave, dados_bytes)`` grava
+(mesmo contrato de ``zf_b2_get_v2`` / ``zf_b2_put_v2`` e de
+``carregar_perfil`` em ``zeus_perfil.py``). O módulo nunca importa
+``boto3`` nem toca em arquivo local.
+
+Formato do candidato (pendente)::
+
+    {
+        "id": "AP-20261206-070012-AB12",
+        "tema": "halving do Bitcoin",
+        "pergunta_chave": "O que é o halving do Bitcoin?",
+        "conhecimento": "O halving reduz pela metade ...",
+        "fonte_llm": "especialista+revisor",
+        "data": "2026-12-06",
+        "motivo": "lacuna",
+        "status": "pendente",
+    }
+
+Formato do fato (só depois do SALVAR — igual a
+``_para_formato_b2`` de ``auto_aprendizado.py``)::
+
+    {"p": ..., "r": ..., "ts": ..., "topico": ..., "fonte_llm": ...}
+
+Filtro de dados sensíveis e dedup: os mesmos de
+``auto_aprendizado.py`` (``PADROES_SENSIVEIS`` e similaridade
+>= 0.65 ou igualdade exata em p/r). Nada aqui apaga fatos
+antigos: ``registrar_fato`` só acrescenta no final.
+
+Uso rápido (harness com mocks)::
+
+    python agentes/zeus_curiosidade.py
+"""
+
+import json
+import re
+import secrets
+import unicodedata
+from datetime import date, datetime, timezone
+from difflib import SequenceMatcher
+
+# ---------------------------------------------------------------------------
+# Constantes
+# ---------------------------------------------------------------------------
+
+#: Prefixo dos IDs de candidato (AP = "aguardando permissão").
+PREFIXO_ID = "AP-"
+
+#: Chave dos candidatos pendentes no B2 (estado compartilhado entre
+#: a rotina diária do GitHub Actions e o bot vivo — ao contrário do
+#: ``propostas.json`` local, que morre com o runner efêmero).
+CHAVE_PENDENTES = "memoria/pendentes.json"
+
+#: Chave dos fatos salvos no B2 (só entra aqui depois do SALVAR).
+CHAVE_FATOS = "memoria/fatos.json"
+
+#: Máximo de candidatos criados por dia (o 4º tema do dia não gera
+#: candidato — a rotina registra "limite_diario" e segue).
+MAX_CANDIDATOS_DIA = 3
+
+#: Máximo de fatos guardados (mesmo teto de ``auto_aprendizado.py``).
+MAX_FATOS = 500
+
+#: Limiar de duplicado (mesmo de ``auto_aprendizado.py``).
+LIMIAR_DUPLICADO = 0.65
+
+#: Temas rotativos de fallback — os mesmos 7 de ``rotina_diaria.py``
+#: (um por dia da semana, segunda = 0 ... domingo = 6). A rotina
+#: pode passar os dela em ``temas_rotativos``; sem isso, estes valem.
+TEMAS_ROTATIVOS = (
+    "Respostas claras e diretas: como o Zeus pode responder de forma "
+    "mais curta, clara e útil, sem enrolação",
+    "Memória e aprendizado: como o Zeus pode lembrar melhor das "
+    "preferências do usuário e aprender com as conversas",
+    "Comandos no Telegram: como melhorar os comandos do Zeus no "
+    "Telegram (ajuda, resumo, aprender, evoluir)",
+    "Resumos e versões simples: como o Zeus pode resumir conversas e "
+    "explicar as coisas de forma mais simples",
+    "Busca na dark web e segurança: como melhorar a busca na dark web "
+    "e proteger o usuário contra golpes e links perigosos",
+    "Estabilidade e erros: como o Zeus pode falhar menos e explicar os "
+    "erros de forma mais amigável quando algo dá errado",
+    "Acessibilidade: como deixar as respostas do Zeus mais legíveis e "
+    "fáceis de usar para todos",
+)
+
+#: Padrões de dado sensível — cópia exata de ``PADROES_SENSIVEIS``
+#: de ``auto_aprendizado.py`` (manter os dois iguais).
+PADROES_SENSIVEIS = [
+    r"senha",
+    r"password",
+    r"api[_-]?key",
+    r"api[_-]?token",
+    r"secret",
+    r"token\s*[:=]",
+    r"chave\s+(secreta|privada|api)",
+    r"\bcpf\b",
+    r"\brg\b\s*\d",
+    r"cart[aã]o\s+de\s+cr[eé]dito",
+    r"\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}",
+]
+
+#: Frases de "não sei" do assistente — sinal de lacuna: o usuário
+#: perguntou algo e o Zeus respondeu que não sabia.
+_FRASES_NAO_SEI = (
+    "não sei",
+    "nao sei",
+    "não tenho essa informação",
+    "nao tenho essa informacao",
+    "não tenho informação",
+    "não sei dizer",
+    "não sei te dizer",
+    "não consigo responder",
+    "não tenho dados sobre",
+    "não encontrei informação",
+)
+
+#: Saudações e mensagens curtas demais para virar tema de estudo.
+_SAUDACOES = (
+    "oi", "olá", "ola", "bom dia", "boa tarde", "boa noite",
+    "tudo bem", "tudo bom", "obrigado", "obrigada", "valeu",
+    "tchau", "até mais", "ate mais",
+)
+
+#: Tamanho mínimo (em caracteres) de uma mensagem de usuário para
+#: virar tema de estudo.
+_MIN_TAMANHO_TEMA = 20
+
+#: Palavras ignoradas na comparação de cobertura (mesmo conjunto de
+#: ``_similaridade`` em ``auto_aprendizado.py``).
+_STOPWORDS = {
+    "a", "o", "as", "os", "de", "da", "do", "das", "dos",
+    "e", "em", "um", "uma", "que", "me", "se", "no", "na",
+}
+
+
+# ---------------------------------------------------------------------------
+# Utilidades (mesma lógica de auto_aprendizado.py, sem importar o app)
+# ---------------------------------------------------------------------------
+
+def _normalizar(txt):
+    """Minúsculas, sem acento, só letras/números/espaços."""
+    t = unicodedata.normalize("NFKD", str(txt or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9\s]", " ", t)
+
+
+def _palavras(txt):
+    """Palavras de conteúdo (sem stopwords) de um texto."""
+    return [w for w in _normalizar(txt).split() if w not in _STOPWORDS]
+
+
+def _similaridade(a, b):
+    """Similaridade 0..1 (mesma fórmula de ``auto_aprendizado.py``)."""
+    wa = " ".join(_palavras(a))
+    wb = " ".join(_palavras(b))
+    ta, tb = set(wa.split()), set(wb.split())
+    if not ta or not tb:
+        return 0.0
+    jaccard = len(ta & tb) / len(ta | tb)
+    return 0.5 * jaccard + 0.5 * SequenceMatcher(None, wa, wb).ratio()
+
+
+def _texto_do_conhecimento(item):
+    """Texto único de um fato, aceitando os dois formatos.
+
+    Formato novo: {"pergunta_chave", "conhecimento"}.
+    Formato antigo do B2: {"p", "r"}.
+    """
+    item = item or {}
+    p = item.get("pergunta_chave") or item.get("p") or item.get("pergunta") or ""
+    r = item.get("conhecimento") or item.get("r") or item.get("resposta") or ""
+    if r and r != p:
+        return "%s => %s" % (p, r)
+    return str(p)
+
+
+def _coberto(texto, fatos):
+    """True se algum fato já cobre o texto (similaridade >= 0.65 ou
+    um contém o outro, sem acento/maiúscula)."""
+    palavras = set(_palavras(texto))
+    if not palavras:
+        return False
+    normalizado = " ".join(_normalizar(texto).split())
+    for fato in fatos or []:
+        texto_fato = _texto_do_conhecimento(fato)
+        if _similaridade(texto, texto_fato) >= LIMIAR_DUPLICADO:
+            return True
+        normalizado_fato = " ".join(_normalizar(texto_fato).split())
+        if normalizado and normalizado_fato and (
+            normalizado in normalizado_fato or normalizado_fato in normalizado
+        ):
+            return True
+    return False
+
+
+def _hoje_iso():
+    return date.today().isoformat()
+
+
+def _agora_utc():
+    return datetime.now(timezone.utc)
+
+
+# ---------------------------------------------------------------------------
+# Escolha de temas (determinística, sem rede)
+# ---------------------------------------------------------------------------
+
+def _itens_perfil(perfil):
+    """Itens de texto do perfil, na ordem das seções.
+
+    Ordem: projetos, objetivos, preferencias, notas — o que o
+    usuário faz/quer fazer primeiro, depois o que ele prefere.
+    """
+    perfil = perfil or {}
+    itens = []
+    for secao in ("projetos", "objetivos", "preferencias", "notas"):
+        for item in perfil.get(secao) or []:
+            texto = str(item or "").strip()
+            if texto:
+                itens.append(texto)
+    return itens
+
+
+def _mensagens_usuario(conversas):
+    """Mensagens do usuário, em ordem cronológica.
+
+    Aceita dicts {"role", "content"} (formato de ``_historico_local``
+    da rotina) ou strings soltas (tratadas como mensagem do usuário).
+    """
+    mensagens = []
+    for msg in conversas or []:
+        if isinstance(msg, str):
+            if msg.strip():
+                mensagens.append(msg.strip())
+        elif isinstance(msg, dict):
+            if str(msg.get("role") or "").lower() == "user":
+                conteudo = str(msg.get("content") or "").strip()
+                if conteudo:
+                    mensagens.append(conteudo)
+    return mensagens
+
+
+def _eh_saudacao_ou_comando(texto):
+    """True para saudação, comando do Zeus ou mensagem curta demais."""
+    limpo = str(texto or "").strip()
+    if len(limpo) < _MIN_TAMANHO_TEMA:
+        return True
+    normalizado = " ".join(_normalizar(limpo).split())
+    for saudacao in _SAUDACOES:
+        if normalizado == saudacao or normalizado.startswith(saudacao + " "):
+            return True
+    minusculo = limpo.lower()
+    if minusculo.startswith("zeus ") or minusculo.startswith("zeus,"):
+        return True
+    if minusculo.startswith("aprenda:"):
+        return True
+    return False
+
+
+def _lacunas(conversas):
+    """Temas que o Zeus admitiu não saber.
+
+    Para cada resposta do assistente com frase de "não sei", pega
+    a pergunta do usuário imediatamente anterior. Devolve a lista
+    de perguntas, em ordem cronológica, sem repetir.
+    """
+    lacunas = []
+    vistos = set()
+    anterior_usuario = ""
+    for msg in conversas or []:
+        if isinstance(msg, str):
+            continue
+        if not isinstance(msg, dict):
+            continue
+        papel = str(msg.get("role") or "").lower()
+        conteudo = str(msg.get("content") or "").strip()
+        if papel == "user":
+            anterior_usuario = conteudo
+        elif papel == "assistant" and conteudo and anterior_usuario:
+            normalizado = _normalizar(conteudo)
+            if any(frase in normalizado for frase in _FRASES_NAO_SEI):
+                chave = " ".join(_normalizar(anterior_usuario).split())
+                if chave and chave not in vistos and not _eh_saudacao_ou_comando(anterior_usuario):
+                    vistos.add(chave)
+                    lacunas.append(anterior_usuario)
+    return lacunas
+
+
+def escolher_temas(perfil, conversas_recentes, fatos, criados_hoje=0,
+                   max_n=3, temas_rotativos=None, dia_semana=None):
+    """Escolhe os temas de estudo do dia, com o motivo de cada um.
+
+    Prioridade: (a) interesses/projetos explícitos do perfil que
+    ainda não viraram fatos; (b) lacunas — perguntas recentes que
+    o Zeus respondeu que não sabia; (c) temas que apareceram nas
+    conversas recentes e não viraram conhecimento. Sem nenhum
+    sinal, cai para o tema rotativo do dia da semana.
+
+    ``criados_hoje`` é quantos candidatos já foram criados hoje:
+    se já chegou a ``MAX_CANDIDATOS_DIA``, devolve lista vazia.
+    ``dia_semana`` (0 = segunda ... 6 = domingo) só serve ao
+    fallback rotativo; sem ele, usa o dia atual (UTC).
+
+    Devolve lista de dicts ``{"tema": str, "motivo": str}`` com
+    motivo em "perfil" | "conversa" | "lacuna" | "rotativo".
+    Determinística: mesma entrada, mesma saída, sem rede.
+    """
+    try:
+        criados = int(criados_hoje or 0)
+    except (TypeError, ValueError):
+        criados = 0
+    vagas = MAX_CANDIDATOS_DIA - criados
+    if vagas <= 0:
+        return []
+    try:
+        limite = int(max_n or 0)
+    except (TypeError, ValueError):
+        limite = 0
+    limite = max(0, min(limite, vagas))
+
+    fatos = list(fatos or [])
+    escolhidos = []
+    vistos = set()
+
+    def _adicionar(tema, motivo):
+        if len(escolhidos) >= limite:
+            return
+        tema = str(tema or "").strip()
+        if not tema:
+            return
+        chave = " ".join(_normalizar(tema).split())
+        if not chave or chave in vistos:
+            return
+        vistos.add(chave)
+        escolhidos.append({"tema": tema, "motivo": motivo})
+
+    # (a) Perfil: interesses/projetos que ainda não viraram fatos.
+    for item in _itens_perfil(perfil):
+        if len(escolhidos) >= limite:
+            break
+        if not _coberto(item, fatos):
+            _adicionar(item, "perfil")
+
+    # (b) Lacunas: o Zeus disse que não sabia — aprender é prioridade.
+    for pergunta in _lacunas(conversas_recentes):
+        if len(escolhidos) >= limite:
+            break
+        if not _coberto(pergunta, fatos):
+            _adicionar(pergunta, "lacuna")
+
+    # (c) Conversas: temas perguntados que não viraram conhecimento.
+    for mensagem in _mensagens_usuario(conversas_recentes):
+        if len(escolhidos) >= limite:
+            break
+        if _eh_saudacao_ou_comando(mensagem):
+            continue
+        if not _coberto(mensagem, fatos):
+            _adicionar(mensagem, "conversa")
+
+    # Fallback rotativo: sem nenhum sinal, o tema do dia da semana.
+    if not escolhidos:
+        rotativos = list(temas_rotativos or TEMAS_ROTATIVOS)
+        if rotativos:
+            if dia_semana is None:
+                dia_semana = date.today().weekday()
+            try:
+                indice = int(dia_semana) % len(rotativos)
+            except (TypeError, ValueError):
+                indice = 0
+            _adicionar(rotativos[indice], "rotativo")
+
+    return escolhidos
+
+
+# ---------------------------------------------------------------------------
+# Candidatos
+# ---------------------------------------------------------------------------
+
+def novo_candidato(tema, pergunta_chave, conhecimento, fonte_llm, motivo=""):
+    """Cria um candidato pendente (ainda NÃO está na memória).
+
+    ID no formato ``AP-AAAAMMDD-HHMMSS-XXXX`` (XXXX = 4 hex
+    aleatórios, UTC).
+    """
+    agora = _agora_utc()
+    sufixo = secrets.token_hex(2).upper()
+    return {
+        "id": "%s%s-%s-%s" % (
+            PREFIXO_ID,
+            agora.strftime("%Y%m%d"),
+            agora.strftime("%H%M%S"),
+            sufixo,
+        ),
+        "tema": str(tema or "").strip(),
+        "pergunta_chave": str(pergunta_chave or "").strip(),
+        "conhecimento": str(conhecimento or "").strip(),
+        "fonte_llm": str(fonte_llm or "").strip(),
+        "data": _hoje_iso(),
+        "motivo": str(motivo or "").strip(),
+        "status": "pendente",
+    }
+
+
+def contem_sensivel(texto):
+    """True se o texto tem dado sensível (mesmos termos de
+    ``auto_aprendizado.py``: senha, chave/token, CPF, cartão...)."""
+    return any(re.search(p, str(texto or "").lower()) for p in PADROES_SENSIVEIS)
+
+
+def candidato_para_telegram(c):
+    """Mensagem pt-BR do candidato para o Telegram.
+
+    Título, tema, o conhecimento (resumido se muito longo), o ID
+    em destaque e a instrução exata para guardar ou descartar.
+    """
+    c = c or {}
+    conhecimento = str(c.get("conhecimento") or "").strip()
+    if len(conhecimento) > 1200:
+        conhecimento = conhecimento[:1200].rstrip() + " …"
+    linhas = [
+        "🧠 Zeus aprendeu algo novo — aguardando sua autorização",
+        "",
+        "Tema: %s" % (str(c.get("tema") or "").strip() or "(sem tema)"),
+        "",
+        conhecimento or "(sem conteúdo)",
+        "",
+        "ID: %s" % str(c.get("id") or ""),
+        "",
+        "Para guardar na memória, responda:",
+        "SALVAR %s" % str(c.get("id") or ""),
+        "",
+        "Para jogar fora, responda:",
+        "DESCARTAR %s" % str(c.get("id") or ""),
+    ]
+    return "\n".join(linhas)[:3800]
+
+
+def pendentes_para_resumo(pendentes):
+    """Linhas dos pendentes para o resumo da manhã (07:30).
+
+    Ex.: "🧠 Aguardando sua autorização (2): <tema> — SALVAR AP-...".
+    String vazia se não houver pendentes.
+    """
+    pendentes = [p for p in (pendentes or []) if isinstance(p, dict)]
+    if not pendentes:
+        return ""
+    linhas = ["🧠 Aguardando sua autorização (%d):" % len(pendentes)]
+    for p in pendentes:
+        linhas.append("- %s — SALVAR %s" % (
+            str(p.get("tema") or "").strip() or "(sem tema)",
+            str(p.get("id") or ""),
+        ))
+    return "\n".join(linhas)
+
+
+# ---------------------------------------------------------------------------
+# Persistência dos pendentes (via B2 injetado)
+# ---------------------------------------------------------------------------
+
+def _ler_json_b2(b2_get, chave):
+    """Lê uma lista JSON do B2. Tolerante: ausente/corrompido -> []."""
+    try:
+        bruto = b2_get(chave)
+    except Exception:
+        return []
+    if bruto is None:
+        return []
+    try:
+        if isinstance(bruto, bytes):
+            bruto = bruto.decode("utf-8")
+        dados = json.loads(bruto)
+    except Exception:
+        return []
+    if isinstance(dados, list):
+        return [d for d in dados if isinstance(d, dict)]
+    if isinstance(dados, dict) and isinstance(dados.get("pendentes"), list):
+        return [d for d in dados["pendentes"] if isinstance(d, dict)]
+    return []
+
+
+def _gravar_json_b2(b2_put, chave, lista):
+    """Grava uma lista JSON no B2. Levanta exceção se falhar."""
+    dados = json.dumps(list(lista or []), ensure_ascii=False, indent=1)
+    if isinstance(dados, str):
+        dados = dados.encode("utf-8")
+    b2_put(chave, dados)
+
+
+def carregar_pendentes(b2_get):
+    """Lista de candidatos pendentes (B2 ausente/corrompido -> [])."""
+    return _ler_json_b2(b2_get, CHAVE_PENDENTES)
+
+
+def adicionar_pendente(b2_get, b2_put, candidato):
+    """Acrescenta um candidato aos pendentes. Devolve True/False.
+
+    Idempotente pelo ID: se o ID já existe, não duplica e devolve
+    True. False só quando não conseguiu gravar no B2.
+    """
+    if not isinstance(candidato, dict) or not str(candidato.get("id") or ""):
+        return False
+    try:
+        pendentes = _ler_json_b2(b2_get, CHAVE_PENDENTES)
+        if any(str(p.get("id") or "") == str(candidato.get("id")) for p in pendentes):
+            return True
+        pendentes.append(dict(candidato))
+        _gravar_json_b2(b2_put, CHAVE_PENDENTES, pendentes)
+        return True
+    except Exception:
+        return False
+
+
+def resolver_pendente(b2_get, b2_put, candidato_id):
+    """Remove um pendente e o devolve (None se não existir).
+
+    É o passo do ``SALVAR``/``DESCARTAR``: o bot vivo resolve o
+    pendente e, no caso do SALVAR, grava o fato com
+    ``registrar_fato``. Se a gravação falhar, devolve None e o
+    pendente continua lá.
+    """
+    candidato_id = str(candidato_id or "").strip()
+    if not candidato_id:
+        return None
+    try:
+        pendentes = _ler_json_b2(b2_get, CHAVE_PENDENTES)
+        for i, p in enumerate(pendentes):
+            if str(p.get("id") or "") == candidato_id:
+                candidato = pendentes.pop(i)
+                _gravar_json_b2(b2_put, CHAVE_PENDENTES, pendentes)
+                return candidato
+    except Exception:
+        return None
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Fatos (só depois do SALVAR)
+# ---------------------------------------------------------------------------
+
+def fato_de_candidato(c):
+    """Converte o candidato para o formato de ``memoria/fatos.json``.
+
+    Mesmo formato de ``_para_formato_b2`` em ``auto_aprendizado.py``:
+    ``{"p", "r", "ts", "topico", "fonte_llm"}``.
+    """
+    c = c or {}
+    return {
+        "p": str(c.get("pergunta_chave") or "").strip(),
+        "r": str(c.get("conhecimento") or "").strip(),
+        "ts": str(c.get("data") or _hoje_iso()),
+        "topico": str(c.get("tema") or "").strip(),
+        "fonte_llm": str(c.get("fonte_llm") or "").strip(),
+    }
+
+
+def _eh_duplicado_fato(novo, fatos_existentes):
+    """True se o fato já existe: igualdade exata em p/r ou
+    similaridade >= 0.65 com algum fato existente."""
+    texto_novo = _texto_do_conhecimento(novo)
+    p_novo = str(novo.get("p") or "").strip()
+    r_novo = str(novo.get("r") or "").strip()
+    for fato in fatos_existentes or []:
+        if not isinstance(fato, dict):
+            continue
+        if (str(fato.get("p") or "").strip() == p_novo and p_novo
+                and str(fato.get("r") or "").strip() == r_novo and r_novo):
+            return True
+        if _similaridade(texto_novo, _texto_do_conhecimento(fato)) >= LIMIAR_DUPLICADO:
+            return True
+    return False
+
+
+def registrar_fato(b2_get, b2_put, fato):
+    """Grava um fato em ``memoria/fatos.json`` no B2.
+
+    Devolve "salvo" | "duplicado" | "erro". Nunca apaga fatos
+    antigos: só acrescenta no final (máx. 500, os mais recentes
+    ficam).
+
+    "erro" quando a memória atual não pôde ser lida (B2 fora ou
+    JSON corrompido), quando a gravação falhou ou quando o fato é
+    inválido: gravar por cima sem saber o que já existe poderia
+    apagar a memória inteira. O bot vivo NÃO pode tratar "erro"
+    como "já existe" — é "não consegui acessar a memória agora,
+    tente de novo". "duplicado" é só quando o fato já está lá.
+    """
+    if not isinstance(fato, dict):
+        return "erro"
+    if not str(fato.get("p") or "").strip() or not str(fato.get("r") or "").strip():
+        return "erro"
+    try:
+        bruto = b2_get(CHAVE_FATOS)
+    except Exception:
+        return "erro"
+    if bruto is None:
+        fatos = []
+    else:
+        try:
+            if isinstance(bruto, bytes):
+                bruto = bruto.decode("utf-8")
+            dados = json.loads(bruto)
+            fatos = list(dados or []) if isinstance(dados, list) else []
+        except Exception:
+            return "erro"
+    if _eh_duplicado_fato(fato, fatos):
+        return "duplicado"
+    try:
+        _gravar_json_b2(b2_put, CHAVE_FATOS, (fatos + [dict(fato)])[-MAX_FATOS:])
+        return "salvo"
+    except Exception:
+        return "erro"
+
+
+# ---------------------------------------------------------------------------
+# Autoteste (python agentes/zeus_curiosidade.py — sem rede, sem B2 real)
+# ---------------------------------------------------------------------------
+
+def _autoteste():
+    """Autoteste offline com mocks. Devolve 0 (ok) ou 1 (falha)."""
+    falhas = []
+
+    def _check(nome, condicao, detalhe=""):
+        print("[%s] %s%s" % ("OK  " if condicao else "FALHOU", nome,
+                             (" — " + detalhe) if detalhe else ""))
+        if not condicao:
+            falhas.append(nome)
+
+    perfil = {"nome": "Danilo", "projetos": ["bot de trading de Bitcoin"],
+              "preferencias": ["respostas curtas"], "objetivos": [], "notas": []}
+    conversas = [
+        {"role": "user", "content": "O que é o halving do Bitcoin?"},
+        {"role": "assistant", "content": "Não sei te dizer com certeza."},
+        {"role": "user", "content": "Me explica como funciona o stop loss no trading?"},
+    ]
+    fatos = [{"p": "o usuário prefere respostas curtas",
+              "r": "responder de forma curta e direta", "ts": "2026-12-01"}]
+
+    temas = escolher_temas(perfil, conversas, fatos)
+    _check("escolher_temas devolve até 3 temas", 0 < len(temas) <= 3, str(temas))
+    motivos = [t["motivo"] for t in temas]
+    _check("perfil vem antes da lacuna", motivos[0] == "perfil", str(motivos))
+    _check("lacuna detectada", "lacuna" in motivos, str(motivos))
+    _check("preferência já virada em fato não vira tema",
+           all("respostas curtas" not in t["tema"] for t in temas))
+
+    _check("limite diário: 3 já criados -> sem temas",
+           escolher_temas(perfil, conversas, fatos, criados_hoje=3) == [])
+    _check("fallback rotativo sem sinal",
+           escolher_temas({}, [], [], dia_semana=0)[0]["motivo"] == "rotativo")
+
+    cand = novo_candidato("halving do Bitcoin", "O que é o halving?",
+                          "O halving reduz a recompensa pela metade.",
+                          "especialista+revisor", motivo="lacuna")
+    _check("ID no formato AP-AAAAMMDD-HHMMSS-XXXX",
+           re.fullmatch(r"AP-\d{8}-\d{6}-[0-9A-F]{4}", cand["id"]) is not None,
+           cand["id"])
+    _check("candidato nasce pendente", cand["status"] == "pendente")
+
+    _check("sensível: senha bloqueada", contem_sensivel("minha senha é 1234"))
+    _check("sensível: CPF bloqueado", contem_sensivel("meu CPF é 123.456.789-00"))
+    _check("sensível: cartão bloqueado",
+           contem_sensivel("cartão de crédito 4111 1111 1111 1111"))
+    _check("sensível: texto normal passa",
+           not contem_sensivel("O halving reduz a recompensa pela metade."))
+
+    msg = candidato_para_telegram(cand)
+    _check("telegram traz SALVAR <id>",
+           ("SALVAR %s" % cand["id"]) in msg)
+    _check("telegram traz DESCARTAR <id>",
+           ("DESCARTAR %s" % cand["id"]) in msg)
+
+    _check("resumo vazio sem pendentes", pendentes_para_resumo([]) == "")
+    resumo = pendentes_para_resumo([cand])
+    _check("resumo lista o pendente",
+           "SALVAR %s" % cand["id"] in resumo, resumo)
+
+    # B2 falso (em memória).
+    b2 = {}
+
+    def b2_get(chave):
+        return b2.get(chave)
+
+    def b2_put(chave, dados):
+        b2[chave] = dados if isinstance(dados, bytes) else dados.encode("utf-8")
+
+    _check("carregar_pendentes sem B2 -> []", carregar_pendentes(b2_get) == [])
+    _check("adicionar_pendente salva", adicionar_pendente(b2_get, b2_put, cand))
+    _check("pendente carregado de volta",
+           len(carregar_pendentes(b2_get)) == 1)
+    _check("candidato NÃO está em fatos.json sem autorização",
+           CHAVE_FATOS not in b2)
+
+    fato = fato_de_candidato(cand)
+    _check("fato tem formato p/r/ts/topico/fonte_llm",
+           set(fato) == {"p", "r", "ts", "topico", "fonte_llm"} and fato["p"]
+           and fato["r"], str(fato))
+    _check("registrar_fato salva", registrar_fato(b2_get, b2_put, fato) == "salvo")
+    _check("registrar_fato duplicado recusa",
+           registrar_fato(b2_get, b2_put, fato) == "duplicado")
+    _check("fato salvo sem apagar o anterior",
+           len(json.loads(b2[CHAVE_FATOS])) == 1)
+    resolvido = resolver_pendente(b2_get, b2_put, cand["id"])
+    _check("resolver_pendente devolve o candidato",
+           resolvido is not None and resolvido["id"] == cand["id"])
+    _check("resolver_pendente remove da lista",
+           carregar_pendentes(b2_get) == [])
+    _check("resolver_pendente inexistente -> None",
+           resolver_pendente(b2_get, b2_put, "AP-00000000-000000-FFFF") is None)
+
+    # B2 corrompido não quebra nada.
+    def b2_get_ruim(chave):
+        return b"{isto nao e json"
+
+    def b2_get_quebrado(chave):
+        raise RuntimeError("B2 fora do ar")
+
+    _check("B2 corrompido -> []", carregar_pendentes(b2_get_ruim) == [])
+    _check("registrar_fato com B2 fora -> erro",
+           registrar_fato(b2_get_quebrado, b2_put, fato) == "erro")
+    _check("registrar_fato com B2 fora nao apaga a memoria",
+           len(json.loads(b2[CHAVE_FATOS])) == 1)
+    _check("registrar_fato com JSON corrompido -> erro",
+           registrar_fato(b2_get_ruim, b2_put, fato) == "erro")
+
+    print()
+    if falhas:
+        print("RESULTADO: %d teste(s) falharam: %s" % (len(falhas), ", ".join(falhas)))
+        return 1
+    print("RESULTADO: todos os testes passaram.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_autoteste())
