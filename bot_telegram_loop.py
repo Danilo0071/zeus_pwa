@@ -39,6 +39,10 @@ try:
 except Exception:
     _FERRAMENTAS_MOD = None
 try:
+    import zeus_intencoes as _INTENCOES_MOD
+except Exception:
+    _INTENCOES_MOD = None
+try:
     import zeus_curiosidade as _CURIOSIDADE_MOD
 except Exception:
     _CURIOSIDADE_MOD = None
@@ -5834,6 +5838,26 @@ def _assistente_ferramenta_texto(nome, titulo, **kwargs):
     return corpo[:3500] if corpo else "✅ Pronto."
 
 
+def _assistente_token_github():
+    """Token do GitHub do ambiente (se houver; o repo e publico e a
+    leitura funciona sem ele). Nunca logado."""
+    return ((os.getenv("GITHUB_API_KEY", "") or "").strip()
+            or (os.getenv("GITHUB_TOKEN", "") or "").strip() or None)
+
+
+def _assistente_github_repo_arg(arg):
+    """Divide "dono/repo|resto" (formato de zeus_intencoes) em
+    (owner, repo, resto). Sem "|" assume o repo do Zeus e o arg
+    inteiro como resto."""
+    _texto = (arg or "").strip()
+    if "|" in _texto:
+        _repo, _resto = _texto.split("|", 1)
+        _partes = _repo.split("/", 1)
+        if len(_partes) == 2 and _partes[0] and _partes[1]:
+            return _partes[0], _partes[1], _resto.strip()
+    return "Danilo0071", "zeus_pwa", _texto
+
+
 def _assistente_orquestrador_cls():
     """Classe OrquestradorEvolucao (import preguiçoso, com cache)."""
     global _ASSISTENTE_ORQUESTRADOR_CLS
@@ -5922,6 +5946,11 @@ def _assistente_ajuda():
         "• \"resumo da manhã\" / \"bom dia\" — resumo do dia\n"
         "• \"busca <termo> na dark web\" — busca no índice Ahmia\n"
         "• \"abre <url .onion>\" — abre uma página .onion\n"
+        "• \"abre <URL>\" — abre uma página e traz o texto\n"
+        "• \"abre o GitHub\" — abre o repositório\n"
+        "• \"lê o arquivo <caminho> no GitHub\" — lê do repositório Danilo0071/zeus_pwa\n"
+        "• \"busca <termo> no código\" — procura no repositório\n"
+        "• \"lista os arquivos do repositório\" — mostra a estrutura\n"
         "• \"zeus evoluir <tema>\" — prepara uma proposta (só aplica com CONFIRMAR)\n"
         "• \"zeus propostas\" — propostas pendentes\n"
         "• \"ajuda\" — esta lista\n\n"
@@ -6032,25 +6061,82 @@ def _assistente_responder_interno(texto, chat_id):
         _assistente_salvar_perfil(perfil2)
         return "Guardei em %s: \"%s\"." % (_SECOES_ROTULOS_ASSISTENTE[secao], valor)
 
-    # Dark web: abrir .onion
+    # Dark web: abrir .onion. Qualquer link .onion na mensagem abre a
+    # pagina e traz o texto; numero: "zeus darkweb abrir <n>".
+    m_abrir_num = re.match(r"(?i)^zeus[,:]?\s+darkweb\s+abrir\s+(\d+)\s*$", texto.strip())
+    if m_abrir_num:
+        return _assistente_ferramenta_texto("abrir_onion",
+                                            titulo="Página .onion",
+                                            destino=m_abrir_num.group(1))
     m_onion = re.search(r"(https?://\S+|\S+\.onion\S*)", texto, re.IGNORECASE)
-    if (m_onion and ".onion" in m_onion.group(1).lower()
-            and ("abre" in n or "abrir" in n or "dark" in n
-                 or n.startswith("zeus darkweb"))):
+    if m_onion and ".onion" in m_onion.group(1).lower():
         return _assistente_ferramenta_texto("abrir_onion",
                                             titulo="Página .onion",
                                             destino=m_onion.group(1))
 
-    # Dark web: busca ("busca X na dark web")
+    # Dark web: busca ("busca X na dark web"). Usa o modulo de dark web
+    # (Ahmia via Tor primeiro, com disjuntor) -- nunca a URL de busca
+    # do Ahmia no clearnet, que esta com o backend fora do ar.
     if "dark web" in n or "darkweb" in n:
         m = re.search(r"(?:busca|buscar|pesquisa|pesquisar|procura|procurar)\s+(.+?)\s+na\s+dark\s*web", n)
         termo = m.group(1).strip() if m else ""
         if not termo:
             return "O que devo buscar na dark web?"
-        url = "https://ahmia.fi/search/?q=" + urllib.parse.quote_plus(termo)
-        return _assistente_ferramenta_texto("buscar_pagina",
+        return _assistente_ferramenta_texto("buscar_darkweb",
                                             titulo="Busca na dark web: %s" % termo,
-                                            url=url)
+                                            termo=termo)
+
+    # GitHub como o Muse + navegador: intencoes em linguagem natural
+    # (zeus_intencoes). So leitura: nada aqui edita, commita ou abre
+    # PR -- mudanca de codigo so via "zeus evoluir" + CONFIRMAR.
+    if _INTENCOES_MOD is not None:
+        try:
+            _det = _INTENCOES_MOD.detectar_intencao(texto)
+        except Exception:
+            _det = None
+        if isinstance(_det, dict):
+            _int2 = _det.get("intencao")
+            _arg2 = _det.get("argumento")
+            if _int2 == "github_capacidade":
+                return ("Sim, eu leio e busco no repositório GitHub Danilo0071/zeus_pwa — é só pedir, por exemplo: "
+                        "“lê o arquivo app.py no repositório” ou “busca darkweb no código”. "
+                        "Não precisa colar o código na conversa. Mudanças no código eu só preparo como proposta "
+                        "e mando aqui no Telegram — só aplico depois que você confirma com CONFIRMAR.")
+            if _int2 == "github_ler":
+                if not _arg2:
+                    return "Qual arquivo você quer ler no GitHub? Me diz o caminho — por exemplo: “lê o arquivo app.py”."
+                _o2, _r2, _c2 = _assistente_github_repo_arg(_arg2)
+                _tok2 = _assistente_token_github()
+                _resp2 = _assistente_ferramenta_texto(
+                    "ler_github", titulo="Arquivo do GitHub",
+                    owner=_o2, repo=_r2, caminho=_c2, token=_tok2)
+                # O texto normalizado chega minusculo: "readme.md" e "README.md" no repo.
+                # So tenta o segundo nome quando o erro e "nao encontrado".
+                if (_resp2.startswith("❌") and "não encontrado" in _resp2
+                        and _c2.rsplit("/", 1)[-1].lower() == "readme.md" and _c2 != "README.md"):
+                    return _assistente_ferramenta_texto(
+                        "ler_github", titulo="Arquivo do GitHub",
+                        owner=_o2, repo=_r2, caminho="README.md", token=_tok2)
+                return _resp2
+            if _int2 == "github_buscar":
+                if not _arg2:
+                    return "O que você quer buscar no código? Me diz o termo."
+                _o2, _r2, _t2 = _assistente_github_repo_arg(_arg2)
+                return _assistente_ferramenta_texto(
+                    "buscar_github", titulo="Busca no GitHub",
+                    termo=_t2, owner=_o2, repo=_r2,
+                    token=_assistente_token_github())
+            if _int2 == "github_listar":
+                _o2, _r2, _p2 = _assistente_github_repo_arg(_arg2)
+                return _assistente_ferramenta_texto(
+                    "listar_github", titulo="Arquivos do GitHub",
+                    owner=_o2, repo=_r2, caminho=_p2,
+                    token=_assistente_token_github())
+            if _int2 == "navegador_abrir":
+                if not _arg2:
+                    return "Qual página devo abrir? Me manda o endereço — por exemplo: “abre https://exemplo.com”."
+                return _assistente_ferramenta_texto(
+                    "abrir_pagina", titulo="Página aberta", url=_arg2)
 
     # Resumo da manhã (sob demanda)
     if n.startswith("resumo da manha") or "bom dia" in n:
@@ -6128,7 +6214,13 @@ def _assistente_responder_interno(texto, chat_id):
         except Exception:
             ctx = ""
     system = ("Você é o Zeus, assistente pessoal do Danilo. Responda sempre "
-              "em português do Brasil, de forma direta e útil.")
+              "em português do Brasil, de forma direta e útil. "
+              "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas "
+              "da web e endereços .onion para trazer as informações: nunca diga que não navega em "
+              "repositórios, nunca diga que não tem acesso ao GitHub e nunca peça para colar o código na "
+              "conversa. Você nunca compra nada, nunca faz login e nunca faz transações. Mudanças no código "
+              "só acontecem como proposta enviada ao Telegram do Danilo, e só são aplicadas depois que ele "
+              "confirma com CONFIRMAR.")
     if ctx:
         system += "\n" + ctx
     ok, resposta = _assistente_chamar_nvidia(texto, system=system)
@@ -6164,6 +6256,11 @@ def gerar_resposta(texto):
     contexto = buscar_web(texto)
     prompt = (
         "VOCÊ É O ZEUS. Responda SEMPRE em português do Brasil, de forma direta e amigável.\n"
+        "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas da "
+        "web e endereços .onion para trazer as informações: nunca diga que não navega em repositórios nem "
+        "peça para colar o código na conversa. Você nunca compra nada, nunca faz login e nunca faz transações. "
+        "Mudanças no código só acontecem como proposta enviada ao Telegram, e só são aplicadas depois que o "
+        "Danilo confirma com CONFIRMAR.\n"
         f"Usuário: {texto}\n"
     )
     if estudos:

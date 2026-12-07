@@ -17,9 +17,13 @@ O que este modulo NAO FAZ -- proibido, sem excecao:
     autenticacao ou envio de formulario -- nem codigo para isso.
   * NAO baixa arquivos, imagens ou videos: so texto, com limite
     de tamanho (~200 KB) e timeout (~30 s).
-  * NAO mostra o conteudo de paginas de comercio ilegal (ver
+  * NAO mostra o conteudo de paginas de conteudo grave (ver
     o filtro abaixo): nesses casos responde que a pagina nao
-    pode ser exibida.
+    pode ser exibida. Qualquer outro conteudo e INFORMACAO: o
+    Zeus mostra o texto quando o Danilo pede -- inclusive de
+    paginas sobre comercio ilegal. Mostrar o texto nao e
+    comprar, e o Zeus nunca compra, nunca faz login e nunca
+    transaciona nada por aqui.
 
 Por que Tor PRIMEIRO para a BUSCA (desde 2026-12-06, revisao de
 velocidade): o Ahmia clearnet /search/ esta com o backend de
@@ -82,14 +86,14 @@ Como o Tor e usado (sem nenhuma dependencia nova):
 
 Filtro de conteudo (heuristica lexica, transparente, nao perfeita):
   * Termos graves (exploracao infantil, assassino de aluguel)
-    escondem/recusam o resultado ou a pagina na hora.
-  * Termos de comercio ilegal (drogas, armas, dados roubados,
-    documentos falsos, servicos de hacking) escondem/recusam
-    quando aparecem junto de sinais de comercio (preco, compra,
-    carrinho, pagamento, BTC...). Paginas informativas
-    (noticias, foruns, blogs, ferramentas de privacidade) passam
-    normalmente. A resposta sempre diz quantos resultados foram
-    ocultados e por que uma pagina foi recusada.
+    escondem/recusam o resultado ou a pagina na hora. Este e o
+    UNICO filtro que recusa conteudo, e ele nao se remove.
+  * Todo o resto e INFORMACAO e passa normalmente: noticias,
+    foruns, blogs, ferramentas de privacidade e tambem paginas
+    sobre comercio ilegal. O Zeus so traz o texto -- nunca
+    compra, nunca faz login, nunca preenche formulario e nunca
+    transaciona. A resposta sempre diz quantos resultados foram
+    ocultados (so os graves) e por que uma pagina foi recusada.
   * O Ahmia tambem mantem a propria blacklist de abuso; este
     filtro e uma segunda camada, do lado do Zeus.
 
@@ -197,37 +201,9 @@ _TERMOS_GRAVES = (
     "hit man",
 )
 
-# Termos de comercio ilegal: so escondem/recusam junto de um sinal
-# de comercio (abaixo). Sozinhos, podem ser jornalismo/pesquisa.
-_TERMOS_COMERCIO_ILEGAL = (
-    # drogas
-    "cocaina", "cocaína", "heroina", "heroína", "metanfetamina",
-    "mdma", "ecstasy", "crack", "maconha", "cannabis",
-    "cocaine", "heroin", "methamphetamine", "fentanyl",
-    # armas
-    "comprar armas", "venda de armas", "buy guns", "guns for sale",
-    "rifle", "pistola", "metralhadora",
-    # dados roubados / credenciais
-    "credenciais roubadas", "stolen credentials", "stolen accounts",
-    "fullz", "cc dumps", "carding", "dados roubados",
-    "contas roubadas", "senhas vazadas",
-    # documentos falsos
-    "passaporte falso", "documentos falsos", "fake passport",
-    "fake id", "fake documents", "identidade falsa",
-    # servicos de hacking / crime digital
-    "hacking services", "servico de hacking", "serviço de hacking",
-    "ddos attack", "ataque ddos", "ransomware", "malware",
-    "hackear conta", "hack facebook", "hack whatsapp",
-)
-
-# Sinais de que o texto e uma oferta de venda (e nao noticia/pesquisa).
-_SINAIS_COMERCIO = (
-    "buy", "comprar", "compre", "price", "preço", "preco",
-    "$", "€", "£", "btc", "bitcoin", "monero", "xmr",
-    "cart", "carrinho", "checkout", "order", "pedido",
-    "escrow", "add to cart", "for sale", "à venda", "a venda",
-    "em estoque", "in stock", "entrega", "shipping",
-)
+# (Nao ha filtro de comercio: paginas sobre comercio ilegal sao
+# informacao e passam -- o Zeus so traz o texto, nunca compra nada.
+# O unico filtro que recusa conteudo e o de termos graves, acima.)
 
 
 def _texto_minusculo(texto):
@@ -240,16 +216,12 @@ def _contem_termo_grave(texto):
     return any(_g in _t for _g in _TERMOS_GRAVES)
 
 
-def _parece_comercio_ilegal(texto):
-    """True se o texto anuncia comercio ilegal: termo ilegal + sinal de venda."""
-    _t = _texto_minusculo(texto)
-    if not any(_g in _t for _g in _TERMOS_COMERCIO_ILEGAL):
-        return False
-    return any(_s in _t for _s in _SINAIS_COMERCIO)
-
-
 def filtrar_resultados(resultados):
-    """Separa resultados visiveis dos que anunciam ilegalidade.
+    """Separa resultados visiveis dos que anunciam conteudo grave.
+
+    So o filtro grave esconde resultados: todo o resto e
+    informacao e passa (inclusive paginas sobre comercio ilegal
+    -- o Zeus so traz o texto, nunca compra nada).
 
     Args:
         resultados: lista de {"titulo", "url", "descricao"}.
@@ -262,7 +234,7 @@ def filtrar_resultados(resultados):
     _ocultos = 0
     for _r in (resultados or []):
         _texto = "%s %s" % (_r.get("titulo", ""), _r.get("descricao", ""))
-        if _contem_termo_grave(_texto) or _parece_comercio_ilegal(_texto):
+        if _contem_termo_grave(_texto):
             _ocultos += 1
         else:
             _visiveis.append(_r)
@@ -270,7 +242,7 @@ def filtrar_resultados(resultados):
 
 
 def pagina_e_ilicita(texto, titulo=""):
-    """Diz se uma pagina aberta e predominantemente comercio ilegal.
+    """Diz se uma pagina e de conteudo grave (unico caso de recusa).
 
     Returns:
         (ilicita, motivo): motivo e "" quando nao e ilicita.
@@ -278,8 +250,6 @@ def pagina_e_ilicita(texto, titulo=""):
     _texto = "%s\n%s" % (titulo or "", texto or "")
     if _contem_termo_grave(_texto):
         return True, "a página anuncia conteúdo grave (exploração infantil ou violência por encomenda)"
-    if _parece_comercio_ilegal(_texto):
-        return True, "a página anuncia bens ou serviços ilegais (drogas, armas, dados roubados, documentos falsos ou hacking)"
     return False, ""
 
 
@@ -990,9 +960,9 @@ def abrir_pagina(destino, termo_busca="", buscar_via_tor=None, garantir_tor_fn=N
     if not _ok_tor:
         return {
             "ok": False,
-            "erro": ("%s\n\nEnquanto isso, você pode buscar endereços com "
-                     "`zeus darkweb <termo>` — a busca usa o índice Ahmia e "
-                     "não precisa do Tor." % _msg_tor),
+            "erro": ("%s\n\nEnquanto isso, você pode tentar buscar endereços com "
+                     "`zeus darkweb <termo>` — mas saiba que a busca no índice "
+                     "Ahmia está fora do ar no momento." % _msg_tor),
             "recusado": False,
         }
     try:
@@ -1025,7 +995,7 @@ def abrir_pagina(destino, termo_busca="", buscar_via_tor=None, garantir_tor_fn=N
             "ok": False,
             "recusado": True,
             "erro": ("Não posso exibir o conteúdo desta página porque %s. "
-                     "O Zeus não mostra nem resume páginas de comércio ilegal." % _motivo),
+                     "O Zeus só não mostra conteúdo grave." % _motivo),
         }
     _resumo = resumir_texto_pagina(_texto, termo_busca or ULTIMO_TERMO_BUSCA)
     return {
@@ -1057,12 +1027,13 @@ def formatar_resultados_busca(resposta):
             _linhas.append("   %s" % _r["descricao"][:300])
     if resposta.get("ocultos"):
         _linhas.append("")
-        _linhas.append("⚠️ %d resultado(s) foram ocultados porque anunciavam "
-                       "bens ou serviços ilegais." % resposta["ocultos"])
+        _linhas.append("⚠️ %d resultado(s) foram ocultados porque o conteúdo é grave "
+                       "(exploração infantil ou violência por encomenda)." % resposta["ocultos"])
     _linhas.append("")
     _linhas.append("⚠️ São links .onion da dark web: alguns podem levar a "
-                  "conteúdo ilegal ou perigoso. O Zeus só lista os endereços "
-                  "— não abre, não baixa e não compra nada por conta própria.")
+                  "conteúdo ilegal ou perigoso. O Zeus só traz o texto das "
+                  "páginas que você pedir para abrir — não baixa arquivos, "
+                  "não faz login e não compra nada.")
     _linhas.append("Para abrir um resultado e ver as informações dele, use: "
                   "`zeus darkweb abrir <número>`.")
     return "\n".join(_linhas)
@@ -1149,12 +1120,12 @@ def _teste_busca_fake():
                         buscar_tor_fn=_tor_falha, garantir_tor_fn=_tor_ok)
     assert _r["ok"], _r
     assert _r.get("fonte") == "ahmia-clearnet", _r
-    assert len(_r["resultados"]) == 3, _r["resultados"]  # 1 ilegal ocultado
-    assert _r["ocultos"] == 1, _r
+    assert len(_r["resultados"]) == 4, _r["resultados"]  # nada ocultado: so graves filtram
+    assert _r["ocultos"] == 0, _r
     assert _r["resultados"][0]["titulo"] == "The Hidden Wiki"
     assert _r["resultados"][0]["url"] == "http://exemploabc1234567.onion/"
-    assert len(ULTIMOS_RESULTADOS) == 3
-    return "busca fake: Tor falhou, clearnet resolveu (3 visíveis, 1 ocultado, fonte clearnet)"
+    assert len(ULTIMOS_RESULTADOS) == 4
+    return "busca fake: Tor falhou, clearnet resolveu (4 visíveis, 0 ocultados, fonte clearnet)"
 
 
 def _teste_busca_fallback_tor():
@@ -1177,13 +1148,13 @@ def _teste_busca_fallback_tor():
                         buscar_tor_fn=_fake_tor, garantir_tor_fn=_tor_ok)
     assert _r["ok"], _r
     assert _r.get("fonte") == "ahmia-tor", _r
-    assert len(_r["resultados"]) == 3, _r["resultados"]
-    assert _r["ocultos"] == 1, _r
-    assert len(ULTIMOS_RESULTADOS) == 3
+    assert len(_r["resultados"]) == 4, _r["resultados"]
+    assert _r["ocultos"] == 0, _r
+    assert len(ULTIMOS_RESULTADOS) == 4
     assert _ordem == ["tor", "tor"], _ordem  # home + busca, so via Tor
     _texto = formatar_resultados_busca(_r)
     assert "via rede Tor" in _texto
-    return "Tor primeiro: clearnet nem tentado, .onion trouxe 3 resultados"
+    return "Tor primeiro: clearnet nem tentado, .onion trouxe 4 resultados"
 
 
 def _teste_busca_tor_falha_clearnet_resolve():
@@ -1206,7 +1177,7 @@ def _teste_busca_tor_falha_clearnet_resolve():
                         buscar_tor_fn=_tor_falha, garantir_tor_fn=_tor_ok)
     assert _r["ok"], _r
     assert _r.get("fonte") == "ahmia-clearnet", _r
-    assert len(_r["resultados"]) == 3, _r["resultados"]
+    assert len(_r["resultados"]) == 4, _r["resultados"]
     assert _ordem[:2] == ["tor", "tor"], _ordem
     assert "clearnet" in _ordem, _ordem
     return "Tor falhou, clearnet resolveu: ordem tor->clearnet, fonte clearnet"
@@ -1309,21 +1280,25 @@ def _teste_filtro():
     assert _contem_termo_grave("site com child porn videos")
     assert _contem_termo_grave("Pornografia infantil aqui")
     assert not _contem_termo_grave("Guia de privacidade e jornalismo")
-    assert _parece_comercio_ilegal("Buy cocaine online, best prices, BTC accepted")
-    assert _parece_comercio_ilegal("Passaporte falso à venda, pague em bitcoin")
-    # Termo ilegal sem sinal de comercio (ex.: noticia) NAO e filtrado.
-    assert not _parece_comercio_ilegal("Reportagem sobre o tráfico de drogas na fronteira")
-    assert not _parece_comercio_ilegal("Guia de privacidade")
+    # Comercio ilegal NAO filtra mais: e informacao (o Zeus so traz o
+    # texto e nunca compra nada). So o filtro grave recusa.
+    assert not _contem_termo_grave("Buy cocaine online, best prices, BTC accepted")
+    assert not _contem_termo_grave("Passaporte falso à venda, pague em bitcoin")
+    assert not _contem_termo_grave("Reportagem sobre o tráfico de drogas na fronteira")
+    assert not _contem_termo_grave("Guia de privacidade")
     _v, _o = filtrar_resultados([
         {"titulo": "Buy guns for sale", "url": "http://a.onion/", "descricao": "Rifles, price in BTC"},
         {"titulo": "Blog de tecnologia", "url": "http://b.onion/", "descricao": "Tutoriais"},
+        {"titulo": "child porn videos", "url": "http://c.onion/", "descricao": "conteudo grave"},
     ])
-    assert len(_v) == 1 and _o == 1, (_v, _o)
+    assert len(_v) == 2 and _o == 1, (_v, _o)  # so o grave some
     _ilicita, _motivo = pagina_e_ilicita("Compre heroína aqui, preço em bitcoin, entrega rápida", "Loja")
+    assert not _ilicita  # informacao: passa (nunca comprar, mas mostra o texto)
+    _ilicita, _motivo = pagina_e_ilicita("videos de child porn aqui", "Site grave")
     assert _ilicita and _motivo
     _ilicita, _ = pagina_e_ilicita("Notícias sobre privacidade e liberdade na internet.", "Jornal")
     assert not _ilicita
-    return "filtro: graves, comércio ilegal, notícias passam"
+    return "filtro: so graves recusam; comercio ilegal e noticia passam como informacao"
 
 
 def _teste_extracao_resumo():
@@ -1477,10 +1452,10 @@ def _teste_busca_tor_socks_mock():
                             garantir_tor_fn=_tor_ok)
         assert _r["ok"], _r
         assert _r.get("fonte") == "ahmia-tor", _r
-        assert len(_r["resultados"]) == 3, _r["resultados"]
-        assert _r["ocultos"] == 1, _r
+        assert len(_r["resultados"]) == 4, _r["resultados"]
+        assert _r["ocultos"] == 0, _r
         assert _chamadas_clearnet == [], _chamadas_clearnet
-        return "SOCKS mock: busca .onion real via Tor, 3 resultados, clearnet nem tentado"
+        return "SOCKS mock: busca .onion real via Tor, 4 resultados, clearnet nem tentado"
     finally:
         TOR_SOCKS_PORT = _porta_antiga
         _t.join(timeout=5)
@@ -1491,7 +1466,7 @@ def _teste_abrir_resolucao():
     def _fake_busca(url, tempo):
         return _HTML_HOME_FAKE if "/search/" not in url else _HTML_BUSCA_FAKE
     _r = buscar_darkweb("privacidade", buscar_fn=_fake_busca)
-    assert _r["ok"] and len(ULTIMOS_RESULTADOS) == 3
+    assert _r["ok"] and len(ULTIMOS_RESULTADOS) == 4
 
     def _tor_ok():
         return True, "ok"
@@ -1513,12 +1488,12 @@ def _teste_abrir_resolucao():
     assert not _ab3["ok"] and ".onion" in _ab3["erro"]
 
     def _fetch_ilicita(url):
-        return 200, url, ("<html><body><h1>Loja</h1><p>Compre cocaína e heroína "
-                          "aqui, preço em bitcoin, entrega rápida.</p></body></html>")
+        return 200, url, ("<html><body><h1>Site grave</h1><p>videos de child porn "
+                          "aqui.</p></body></html>")
     _ab4 = abrir_pagina("http://lojailegal1234567.onion/",
                         buscar_via_tor=_fetch_ilicita, garantir_tor_fn=_tor_ok)
     assert not _ab4["ok"] and _ab4.get("recusado"), _ab4
-    return "abrir: número, URL, erro 99, não-.onion, página ilícita recusada"
+    return "abrir: número, URL, erro 99, não-.onion, página grave recusada"
 
 
 def _teste_tor_ausente():

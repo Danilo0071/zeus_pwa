@@ -28,14 +28,25 @@ Ordem de checagem (importante):
 2. frases condicionais -- "se eu pedir pra ..." (perguntas sobre o que o
    Zeus faz, nao pedidos de acao imediatos);
 3. perguntas sobre a CAPACIDADE da dark web ("voce consegue acessar...?");
-4. acoes: abrir ``.onion``, buscar na dark web, estudar, aprender
-   (memoria), evoluir (editar codigo), resumo, versao simples, propostas,
-   ajuda, Spotify (tocar, playlist, pausar, continuar, proxima, anterior,
-   volume, o que esta tocando), trader (saldo, posicoes, trades, regras,
+4. acoes: abrir ``.onion``, buscar na dark web, GitHub (capacidade,
+   ler arquivo, buscar no codigo, listar arquivos), abrir pagina
+   na web, estudar, aprender (memoria), evoluir (editar codigo),
+   resumo, versao simples, propostas, ajuda, Spotify (tocar,
+   playlist, pausar, continuar, proxima, anterior, volume, o que
+   esta tocando), trader (saldo, posicoes, trades, regras,
    motivos, resumo -- SO LEITURA: o estado real do trader; pedidos de
    compra/venda sao recusados com ``trader_ordem_recusada``).
 
 Um pedido de acao claro sempre vence uma mencao casual ao tema.
+
+GitHub (intencoes ``github_*``): o repositorio padrao do Zeus e
+``Danilo0071/zeus_pwa``. O argumento das intencoes de leitura,
+busca e listagem e sempre ``"dono/repo|resto"`` -- ``resto`` e o
+caminho do arquivo (``github_ler``), o termo (``github_buscar``)
+ou o prefixo de pasta, vazio para a raiz (``github_listar``).
+O texto normalizado e minusculo, entao caminhos chegam em
+minusculas (ex.: ``readme.md``): o integrador tenta o caminho
+exato e, se o GitHub responder 404, tenta ``README.md``.
 """
 
 from __future__ import annotations
@@ -84,8 +95,25 @@ def normalizar(texto):
 # Constantes e padroes
 # ---------------------------------------------------------------------------
 
-# Mencao a dark web / deep web / rede Tor / .onion.
-_DARKWEB = r"(?:dark\s*web|deep\s*web|darkweb|dark\s*net|rede\s*tor|\.onion\b)"
+# Mencao a dark web / deep web / rede Tor / .onion. O "darkweb" exige
+# comeco de palavra: "zeus_darkweb" (nome de arquivo) nao e mencao.
+_DARKWEB = r"(?:dark\s*web|deep\s*web|(?<![a-z0-9_])darkweb|dark\s*net|rede\s*tor|\.onion\b)"
+
+# Mencao ao GitHub / repositorio.
+_GITHUB = r"(?:github|repositorios?|repos?\b)"
+
+# Repositorio padrao do Zeus (o proprio repo do projeto).
+_REPO_PADRAO_OWNER = "Danilo0071"
+_REPO_PADRAO_NOME = "zeus_pwa"
+_URL_REPO_PADRAO = "https://github.com/Danilo0071/zeus_pwa"
+
+# Verbos de leitura/abertura de arquivo.
+_VERBOS_LER = r"\b(?:le|leia|ler|mostra|mostre|abre|abrir|ver|veja|tem)\b"
+
+# Verbos de busca no codigo.
+_VERBOS_BUSCAR_CODIGO = (
+    r"\b(?:busca|buscar|busque|pesquisa|pesquisar|procura|procurar)\b"
+)
 
 _VERBOS_BUSCA = (
     r"\b(?:buscar|busca|busque|pesquisar|pesquisa|pesquise|procurar|procura|"
@@ -268,6 +296,8 @@ def _detectar_condicional(texto):
         return None
     if _tem_darkweb(texto):
         return _resultado("darkweb_capacidade", None, None, 0.7)
+    if re.search(_GITHUB, texto):
+        return _resultado("github_capacidade", None, None, 0.7)
     if re.search(r"\baprender\b|\baprende\b|\baprenda\b", texto):
         return _resultado("aprender_memoria", None, None, 0.7)
     if re.search(r"\b(trade|trader|saldo|posic|regras? aprendidas|binance)\b", texto):
@@ -349,6 +379,211 @@ def _detectar_busca_darkweb(texto):
     if termo is None:
         return _resultado("darkweb_buscar", None, None, 0.85)
     return _resultado("darkweb_buscar", termo, "zeus darkweb " + termo, 0.95)
+
+
+# ---------------------------------------------------------------------------
+# GitHub (ler arquivo, buscar no codigo, listar arquivos) e navegador
+# ---------------------------------------------------------------------------
+
+def _extrair_repo(texto):
+    """(owner, repo) de um link github.com na frase, ou o repo padrao.
+
+    O texto normalizado e minusculo: o repo padrao volta com a
+    caixa original (Danilo0071/zeus_pwa); outro repo volta como
+    aparece (a API do GitHub aceita dono/repo sem diferenciar
+    maiusculas e minusculas).
+    """
+    m = re.search(r"github\.com/([a-z0-9_.\-]+)/([a-z0-9_.\-]+)", texto)
+    if m:
+        _owner, _repo = m.group(1), m.group(2)
+        if _owner == "danilo0071" and _repo == "zeus_pwa":
+            return _REPO_PADRAO_OWNER, _REPO_PADRAO_NOME
+        return _owner, _repo
+    return _REPO_PADRAO_OWNER, _REPO_PADRAO_NOME
+
+
+def _repo_arg(owner, repo, resto):
+    """Argumento padrao das intencoes github_*: "dono/repo|resto"."""
+    return "%s/%s|%s" % (owner, repo, resto or "")
+
+
+def _limpar_termo_github(termo):
+    """Limpa um termo de busca no codigo (sem tirar "dark web": aqui
+    "darkweb" pode ser o proprio termo buscado no codigo)."""
+    termo = (termo or "").strip()
+    termo = re.sub(r"\s+", " ", termo).strip()
+    termo = re.sub(r"\s*(pra mim|por favor|por gentileza|ai)\s*$", "", termo).strip()
+    while True:
+        novo = re.sub(
+            r"^(por|para|pra|sobre|de|em|na|no|a|o|um|uma|os|as)\s+",
+            "",
+            termo,
+        )
+        if novo == termo:
+            break
+        termo = novo
+    termo = termo.strip()
+    if not termo or termo in _TERMO_INVALIDO:
+        return None
+    return termo
+
+
+def _extrair_caminho_github(texto):
+    """Caminho de arquivo numa frase sobre o GitHub, ou None.
+
+    Ordem: link blob/tree/raw (github.com/dono/repo/blob/<ref>/caminho),
+    "arquivo <caminho>", verbo de leitura + <caminho.ext>, "o que tem
+    no arquivo <caminho>".
+    """
+    m = re.search(
+        r"github\.com/[a-z0-9_.\-]+/[a-z0-9_.\-]+/(?:blob|tree|raw)/[^/\s]+/(\S+)",
+        texto,
+    )
+    if m:
+        return m.group(1).rstrip(".,;")
+    m = re.search(r"\barquivo\s+([a-z0-9_.\-/]+)", texto)
+    if m:
+        return m.group(1).rstrip(".,;")
+    m = re.search(
+        r"\b(?:le|leia|mostra|mostre|abre|abrir|ver|veja)\s+(?:o\s+|a\s+)?"
+        r"(?:arquivo\s+)?([a-z0-9_.\-/]+\.[a-z0-9]{1,10})\b",
+        texto,
+    )
+    if m:
+        return m.group(1)
+    return None
+
+
+def _detectar_github_capacidade(texto):
+    """Pergunta sobre a CAPACIDADE de mexer no GitHub (nao e acao)."""
+    if not re.search(_GITHUB, texto):
+        return None
+    if re.search(
+        r"\bvoce (?:consegue|pode|sabe|tem como)\b.{0,40}"
+        r"\b(?:mexer|acessar|entrar|navegar|ler|usar|buscar|ver)\b",
+        texto,
+    ):
+        return _resultado("github_capacidade", None, None, 0.9)
+    if re.search(
+        r"\bvoce (?:navega|mexe|acessa|le|entra|trabalha)\b.{0,30}" + _GITHUB,
+        texto,
+    ):
+        return _resultado("github_capacidade", None, None, 0.9)
+    if re.search(r"\bvoce tem acesso\b.{0,20}" + _GITHUB, texto):
+        return _resultado("github_capacidade", None, None, 0.9)
+    return None
+
+
+def _detectar_github_ler(texto):
+    """Ler um arquivo do repositorio: "le o arquivo X no GitHub" ou
+    um link blob/tree/raw do GitHub (com verbo de leitura, ou sozinho
+    quando e o texto inteiro). "mostra/le o arquivo <caminho>" sem
+    mencionar o repo tambem vale quando o caminho indica o repo
+    (pasta ou extensao de codigo)."""
+    _caminho = _extrair_caminho_github(texto)
+    if _caminho is None:
+        return None
+    _eh_blob = bool(re.search(
+        r"github\.com/[a-z0-9_.\-]+/[a-z0-9_.\-]+/(?:blob|tree|raw)/", texto))
+    if not _eh_blob and not re.search(_VERBOS_LER, texto):
+        return None
+    _tem_repo = "github.com" in texto or re.search(_GITHUB, texto) is not None
+    if not _tem_repo:
+        if "/" not in _caminho and not re.search(
+                r"\.(py|md|txt|json|toml|yaml|yml|js|ts|html|css|sh|sql|lock)$",
+                _caminho):
+            return None
+    _owner, _repo = _extrair_repo(texto)
+    return _resultado("github_ler", _repo_arg(_owner, _repo, _caminho),
+                      "zeus github ler " + _caminho, 0.9)
+
+
+def _detectar_github_buscar(texto):
+    """Buscar um termo no codigo: "busca X no codigo/repositorio/GitHub"."""
+    if not re.search(_GITHUB, texto) and "no codigo" not in texto:
+        return None
+    m = re.search(
+        _VERBOS_BUSCAR_CODIGO + r"\s+(?:por\s+|sobre\s+)?(.+?)\s+no\s+"
+        r"(?:codigo|repositorio|github|repo)\b",
+        texto,
+    )
+    if not m:
+        return None
+    termo = _limpar_termo_github(m.group(1))
+    if termo is None:
+        return _resultado("github_buscar", None, None, 0.7)
+    _owner, _repo = _extrair_repo(texto)
+    return _resultado("github_buscar", _repo_arg(_owner, _repo, termo),
+                      "zeus github buscar " + termo, 0.9)
+
+
+def _detectar_github_listar(texto):
+    """Listar arquivos do repositorio: "lista os arquivos do repo" /
+    "o que tem no repositorio" / "quais arquivos tem no repo"."""
+    if not re.search(_GITHUB, texto):
+        return None
+    _owner, _repo = _extrair_repo(texto)
+    if re.search(
+        r"\b(?:lista|listar|liste|mostra|mostre)\b.{0,30}"
+        r"\b(?:arquivos|estrutura)\b",
+        texto,
+    ):
+        _prefixo = ""
+        m = re.search(r"\b(?:pasta|diretorio)\s+([a-z0-9_.\-/]+)", texto)
+        if m:
+            _prefixo = m.group(1)
+        return _resultado("github_listar", _repo_arg(_owner, _repo, _prefixo),
+                          "zeus github listar", 0.9)
+    if re.search(r"\bo que tem no\s+" + _GITHUB, texto):
+        return _resultado("github_listar", _repo_arg(_owner, _repo, ""),
+                          "zeus github listar", 0.85)
+    if re.search(r"\bquais (?:arquivos|pastas)\b.{0,20}" + _GITHUB, texto):
+        return _resultado("github_listar", _repo_arg(_owner, _repo, ""),
+                          "zeus github listar", 0.85)
+    return None
+
+
+def _detectar_navegador_abrir(texto):
+    """Abrir uma pagina na web: "abre <url>", "abre o GitHub",
+    "abre essa pagina" ou so a URL como mensagem inteira.
+
+    URLs .onion nao chegam aqui (``_detectar_abrir`` roda antes) e
+    links blob do GitHub tambem nao (``_detectar_github_ler`` roda
+    antes). "abre o 1" nao casa: nao ha URL nem pagina anaforica.
+    """
+    if re.match(
+        r"^(?:zeus\s+)?(?:por favor\s+)?(?:abre|abrir)\s+(?:o\s+)?"
+        r"(?:github|repositorio|repo)\s*$",
+        texto,
+    ):
+        return _resultado("navegador_abrir", _URL_REPO_PADRAO,
+                          "zeus abrir " + _URL_REPO_PADRAO, 0.9)
+    if re.search(r"\b(?:abre|abrir)\s+(?:essa|esta|a)\s+pagina\b", texto):
+        return _resultado("navegador_abrir", None, None, 0.7)
+    m = re.search(
+        r"\b(?:abre|abrir|vai|entra)\b.{0,20}?"
+        r"((?:https?://)?(?:www\.)?[a-z0-9][a-z0-9\-]*\.[a-z]{2,}(?:/[^\s]*)?)",
+        texto,
+    )
+    if m:
+        _url = m.group(1)
+        if ".onion" in _url:
+            return None
+        if not _url.startswith("http"):
+            _url = "https://" + _url
+        return _resultado("navegador_abrir", _url, "zeus abrir " + _url, 0.9)
+    m = re.fullmatch(
+        r"((?:https?://)?(?:www\.)?[a-z0-9][a-z0-9\-]*\.[a-z]{2,}(?:/[^\s]*)?)",
+        texto,
+    )
+    if m:
+        _url = m.group(1)
+        if ".onion" in _url:
+            return None
+        if not _url.startswith("http"):
+            _url = "https://" + _url
+        return _resultado("navegador_abrir", _url, "zeus abrir " + _url, 0.85)
+    return None
 
 
 def _detectar_estudar(texto):
@@ -703,13 +938,35 @@ def detectar_intencao(texto):
     if resultado is not None:
         return resultado
 
-    # 3. Pergunta sobre a CAPACIDADE da dark web.
+    # 3. Pergunta sobre a CAPACIDADE da dark web / do GitHub.
     resultado = _detectar_capacidade(n)
+    if resultado is not None:
+        return resultado
+
+    resultado = _detectar_github_capacidade(n)
     if resultado is not None:
         return resultado
 
     # 4. Acoes.
     resultado = _detectar_abrir(n)
+    if resultado is not None:
+        return resultado
+
+    # GitHub antes da busca na dark web: "busca darkweb no codigo"
+    # e busca no repositorio, nao busca na dark web.
+    resultado = _detectar_github_ler(n)
+    if resultado is not None:
+        return resultado
+
+    resultado = _detectar_github_buscar(n)
+    if resultado is not None:
+        return resultado
+
+    resultado = _detectar_github_listar(n)
+    if resultado is not None:
+        return resultado
+
+    resultado = _detectar_navegador_abrir(n)
     if resultado is not None:
         return resultado
 
@@ -777,6 +1034,23 @@ _AUTOTESTE = [
     ("busca bitcoin na dark web", "darkweb_buscar", "bitcoin"),
     ("abre http://abc123.onion", "darkweb_abrir", "http://abc123.onion"),
     ("voce consegue acessar a dark web?", "darkweb_capacidade", None),
+    # GitHub como o Muse: ler, buscar, listar, capacidade
+    ("voce consegue mexer no github?", "github_capacidade", None),
+    ("voce navega em repositorios?", "github_capacidade", None),
+    ("se eu pedir pra voce ler o github, voce le", "github_capacidade", None),
+    ("le o arquivo app.py no repositorio", "github_ler", "Danilo0071/zeus_pwa|app.py"),
+    ("mostra o arquivo agentes/zeus_darkweb.py", "github_ler", "Danilo0071/zeus_pwa|agentes/zeus_darkweb.py"),
+    ("vai no repositorio e le o readme.md", "github_ler", "Danilo0071/zeus_pwa|readme.md"),
+    ("le https://github.com/Danilo0071/zeus_pwa/blob/main/app.py", "github_ler", "Danilo0071/zeus_pwa|app.py"),
+    ("busca darkweb no codigo", "github_buscar", "Danilo0071/zeus_pwa|darkweb"),
+    ("procura zeus_darkweb no repositorio", "github_buscar", "Danilo0071/zeus_pwa|zeus_darkweb"),
+    ("lista os arquivos do repositorio", "github_listar", "Danilo0071/zeus_pwa|"),
+    ("o que tem no repositorio?", "github_listar", "Danilo0071/zeus_pwa|"),
+    # Navegador: abrir pagina na web
+    ("abre https://exemplo.com/pagina", "navegador_abrir", "https://exemplo.com/pagina"),
+    ("abre o github", "navegador_abrir", "https://github.com/Danilo0071/zeus_pwa"),
+    ("abre essa pagina", "navegador_abrir", None),
+    ("o que e o github?", None, None),
     ("se eu pedir pra buscar na dark web pelo chat, ele busca", "darkweb_capacidade", None),
     ("aprende isso", "aprender_memoria", None),
     ("guarda isso na memoria", "aprender_memoria", None),

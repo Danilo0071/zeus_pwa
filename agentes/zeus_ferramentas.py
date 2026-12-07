@@ -19,6 +19,10 @@ assinaturas):
 - ler_arquivo_github(owner, repo, caminho, token=None, branch="main")
 - ler_b2(chave, b2_get=None)
 - abrir_onion(destino)
+- buscar_darkweb(termo, limite=5)
+- abrir_pagina(url, timeout=60)
+- buscar_github(termo, owner="Danilo0071", repo="zeus_pwa", token=None, branch="main")
+- listar_github(owner="Danilo0071", repo="zeus_pwa", caminho="", token=None, branch="main")
 - status_gmail() / status_calendario()
 - executar_ferramenta(nome, **kwargs)
 """
@@ -38,6 +42,10 @@ __all__ = [
     "ler_arquivo_github",
     "ler_b2",
     "abrir_onion",
+    "buscar_darkweb",
+    "abrir_pagina",
+    "buscar_github",
+    "listar_github",
     "status_gmail",
     "status_calendario",
     "executar_ferramenta",
@@ -359,6 +367,233 @@ def abrir_onion(destino):
 
 
 # ---------------------------------------------------------------------------
+# buscar_darkweb (wrapper fino sobre zeus_darkweb.buscar_darkweb)
+# ---------------------------------------------------------------------------
+
+def _importar_buscar_darkweb():
+    """Importa (buscar_darkweb, formatar_resultados_busca).
+
+    Levanta ImportError quando o modulo nao esta disponivel. Funcao
+    separada para os testes poderem simular a falta do modulo.
+    """
+    try:
+        from agentes.zeus_darkweb import (
+            buscar_darkweb as _buscar, formatar_resultados_busca as _fmt)
+        return _buscar, _fmt
+    except ImportError:
+        pass
+    from zeus_darkweb import (
+        buscar_darkweb as _buscar, formatar_resultados_busca as _fmt)
+    return _buscar, _fmt
+
+
+def buscar_darkweb(termo, limite=5):
+    """Busca sites .onion no indice Ahmia (Tor primeiro, clearnet depois).
+
+    Wrapper fino sobre ``zeus_darkweb.buscar_darkweb``: repassa o
+    retorno dela, formatado para o chat. O filtro de conteudo grave
+    e o banimento de compra continuam sendo os dela. Nunca levanta erro.
+    """
+    try:
+        _buscar, _fmt = _importar_buscar_darkweb()
+    except ImportError:
+        return {"ok": False, "erro": "módulo dark web indisponível"}
+    except Exception as exc:
+        return {"ok": False,
+                "erro": "módulo dark web indisponível (%s)" % str(exc)[:100]}
+    try:
+        resp = _buscar(termo, limite=limite)
+    except Exception as exc:
+        return {"ok": False,
+                "erro": "Não consegui buscar na dark web: %s" % str(exc)[:200]}
+    if not isinstance(resp, dict) or not resp.get("ok"):
+        return {"ok": False,
+                "erro": (resp or {}).get("erro") or "Busca indisponível."}
+    try:
+        texto = _fmt(resp)
+    except Exception:
+        texto = ""
+    return {
+        "ok": True,
+        "titulo": "Busca na dark web: %s" % (resp.get("termo") or termo),
+        "texto": texto,
+        "resultados": resp.get("resultados") or [],
+        "fonte": resp.get("fonte") or "",
+        "ocultos": resp.get("ocultos") or 0,
+        "erro": None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# abrir_pagina (wrapper fino sobre autonomous_browser.abrir_pagina_segura)
+# ---------------------------------------------------------------------------
+
+def _importar_navegador():
+    """Importa ``abrir_pagina_segura`` de ``agentes.autonomous_browser``.
+
+    Levanta ImportError quando o modulo nao esta disponivel. Funcao
+    separada para os testes poderem simular a falta do modulo.
+    """
+    try:
+        from agentes.autonomous_browser import abrir_pagina_segura as _fn
+        return _fn
+    except ImportError:
+        pass
+    from autonomous_browser import abrir_pagina_segura as _fn
+    return _fn
+
+
+def abrir_pagina(url, timeout=60):
+    """Abre uma pagina (web ou .onion) e traz titulo + texto.
+
+    Wrapper fino sobre ``autonomous_browser.abrir_pagina_segura``:
+    Playwright quando instalado, Tor para .onion, requests para o
+    resto. Sem o modulo do navegador, usa ``buscar_pagina`` para
+    paginas comuns e avisa que .onion precisa do Tor. Nunca compra,
+    nunca faz login, nunca transaciona. Nunca levanta erro.
+    """
+    url = (url or "").strip()
+    if not url:
+        return {"ok": False, "titulo": "", "texto": "",
+                "fonte": "nenhum", "erro": "Informe o endereço da página."}
+    try:
+        _fn = _importar_navegador()
+    except Exception:
+        _fn = None
+    if _fn is None:
+        if ".onion" in url.lower():
+            return {"ok": False, "titulo": "", "texto": "",
+                    "fonte": "nenhum",
+                    "erro": ("Não consigo abrir páginas .onion aqui: o módulo "
+                             "do navegador (camada Tor) não está disponível "
+                             "neste host.")}
+        r = buscar_pagina(url, timeout=timeout)
+        if not r.get("ok"):
+            return {"ok": False, "titulo": "", "texto": "",
+                    "fonte": "nenhum", "erro": r.get("erro") or "Não consegui abrir a página."}
+        return {"ok": True, "titulo": r.get("titulo") or url,
+                "texto": r.get("texto") or "", "fonte": "requests",
+                "erro": None}
+    try:
+        resp = _fn(url, timeout=timeout)
+    except Exception as exc:
+        return {"ok": False, "titulo": "", "texto": "",
+                "fonte": "nenhum",
+                "erro": "Não consegui abrir a página: %s" % str(exc)[:200]}
+    if not isinstance(resp, dict):
+        return {"ok": False, "titulo": "", "texto": "",
+                "fonte": "nenhum", "erro": "O navegador não devolveu nada."}
+    return {
+        "ok": bool(resp.get("ok")),
+        "titulo": resp.get("titulo") or url,
+        "texto": resp.get("texto") or "",
+        "fonte": resp.get("fonte") or "nenhum",
+        "erro": resp.get("erro") if not resp.get("ok") else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# GitHub: buscar no codigo e listar arquivos (via agente_github)
+# ---------------------------------------------------------------------------
+
+def _importar_github_client():
+    """Importa ``GitHubClient`` de ``agentes.agente_github``.
+
+    Levanta ImportError quando o modulo nao esta disponivel. Funcao
+    separada para os testes poderem simular a falta do modulo.
+    """
+    try:
+        from agentes.agente_github import GitHubClient as _cls
+        return _cls
+    except ImportError:
+        pass
+    from agente_github import GitHubClient as _cls
+    return _cls
+
+
+def buscar_github(termo, owner="Danilo0071", repo="zeus_pwa", token=None, branch="main"):
+    """Busca um termo no codigo do repositorio e devolve os trechos.
+
+    Leitura apenas: nunca edita, commita ou abre PR. Sem token, o
+    cliente usa o fallback local (arvore + leitura dos .py); com
+    token, usa a API de busca do GitHub. Nunca levanta erro.
+    """
+    termo = (termo or "").strip()
+    if not termo:
+        return {"ok": False, "trechos": [], "texto": "",
+                "erro": "Informe o termo para buscar no código."}
+    try:
+        _cls = _importar_github_client()
+    except ImportError:
+        return {"ok": False, "trechos": [], "texto": "",
+                "erro": "módulo do GitHub indisponível"}
+    except Exception as exc:
+        return {"ok": False, "trechos": [], "texto": "",
+                "erro": "módulo do GitHub indisponível (%s)" % str(exc)[:100]}
+    try:
+        _cliente = _cls(repo="%s/%s" % (owner, repo), token=token,
+                        branch_padrao=branch)
+        trechos = _cliente.buscar_no_codigo(termo, ref=branch)
+    except Exception as exc:
+        return {"ok": False, "trechos": [], "texto": "",
+                "erro": "Não consegui buscar no GitHub: %s" % str(exc)[:200]}
+    if not trechos:
+        return {"ok": False, "trechos": [], "texto": "",
+                "erro": ("Não encontrei \"%s\" no código de %s/%s (branch %s)."
+                         % (termo, owner, repo, branch))}
+    linhas = ["🔍 GitHub — \"%s\" em %s/%s:" % (termo, owner, repo)]
+    for _t in trechos[:15]:
+        linhas.append("• %s:%s — %s" % (_t.get("path", "?"),
+                                        _t.get("linha", "?"),
+                                        (_t.get("trecho") or "")[:200]))
+    if len(trechos) > 15:
+        linhas.append("… e mais %d trecho(s)." % (len(trechos) - 15))
+    return {"ok": True, "trechos": trechos, "texto": "\n".join(linhas),
+            "erro": None}
+
+
+def listar_github(owner="Danilo0071", repo="zeus_pwa", caminho="", token=None, branch="main"):
+    """Lista arquivos do repositorio (arvore recursiva, so leitura).
+
+    ``caminho`` filtra por prefixo (ex.: "agentes"). Nunca levanta erro.
+    """
+    try:
+        _cls = _importar_github_client()
+    except ImportError:
+        return {"ok": False, "arquivos": [], "texto": "",
+                "erro": "módulo do GitHub indisponível"}
+    except Exception as exc:
+        return {"ok": False, "arquivos": [], "texto": "",
+                "erro": "módulo do GitHub indisponível (%s)" % str(exc)[:100]}
+    try:
+        _cliente = _cls(repo="%s/%s" % (owner, repo), token=token,
+                        branch_padrao=branch)
+        itens = _cliente.listar_arvore(ref=branch, caminho=(caminho or "").strip())
+    except Exception as exc:
+        return {"ok": False, "arquivos": [], "texto": "",
+                "erro": "Não consegui listar o GitHub: %s" % str(exc)[:200]}
+    if not itens:
+        return {"ok": False, "arquivos": [], "texto": "",
+                "erro": ("Não consegui listar %s/%s (branch %s): o repositório "
+                         "pode estar vazio ou sem acesso." % (owner, repo, branch))}
+    arquivos = [i.get("path", "") for i in itens if i.get("tipo") == "arquivo"]
+    diretorios = sorted(set(i.get("path", "") for i in itens
+                            if i.get("tipo") == "diretorio"))
+    titulo = "📂 GitHub — %s/%s" % (owner, repo)
+    if caminho:
+        titulo += " — %s" % caminho
+    linhas = ["%s (%d arquivo(s)):" % (titulo, len(arquivos))]
+    for _d in diretorios[:20]:
+        linhas.append("  %s/" % _d)
+    for _a in arquivos[:60]:
+        linhas.append("• %s" % _a)
+    if len(arquivos) > 60:
+        linhas.append("… e mais %d arquivo(s)." % (len(arquivos) - 60))
+    return {"ok": True, "arquivos": arquivos, "texto": "\n".join(linhas),
+            "erro": None}
+
+
+# ---------------------------------------------------------------------------
 # Gmail / Calendario (ainda nao ligados -- so status)
 # ---------------------------------------------------------------------------
 
@@ -399,6 +634,10 @@ _FERRAMENTAS = {
     "ler_github": ler_arquivo_github,
     "ler_b2": ler_b2,
     "abrir_onion": abrir_onion,
+    "buscar_darkweb": buscar_darkweb,
+    "abrir_pagina": abrir_pagina,
+    "buscar_github": buscar_github,
+    "listar_github": listar_github,
     "gmail": lambda **_kw: status_gmail(),
     "calendario": lambda **_kw: status_calendario(),
 }
@@ -408,6 +647,7 @@ def executar_ferramenta(nome, **kwargs):
     """Despacha uma ferramenta pelo nome.
 
     Nomes: "buscar_pagina", "ler_github", "ler_b2", "abrir_onion",
+    "buscar_darkweb", "abrir_pagina", "buscar_github", "listar_github",
     "gmail", "calendario". Nome desconhecido devolve erro. Nunca
     levanta excecao.
     """
@@ -631,6 +871,114 @@ if __name__ == "__main__":
         assert g["conectado"] is False, g
         return "despacha buscar_pagina e gmail"
 
+    def _t_buscar_darkweb_ok():
+        _resp_fake = {"ok": True, "termo": "privacidade", "fonte": "ahmia-tor",
+                      "resultados": [{"titulo": "Guia", "url": "http://guia.onion/",
+                                      "descricao": "Privacidade."}],
+                      "ocultos": 0}
+        original = _importar_buscar_darkweb
+        globals()["_importar_buscar_darkweb"] = lambda: (
+            lambda termo, limite=5: _resp_fake,
+            lambda resp: "🕸️ Busca por “privacidade” — %s" % (
+                resp["resultados"][0]["titulo"]))
+        try:
+            r = buscar_darkweb("privacidade")
+        finally:
+            globals()["_importar_buscar_darkweb"] = original
+        assert r["ok"] and "Guia" in r["texto"], r
+        assert r["resultados"][0]["url"] == "http://guia.onion/", r
+        return "busca dark web repassada e formatada"
+
+    def _t_buscar_darkweb_import_falho():
+        original = _importar_buscar_darkweb
+        globals()["_importar_buscar_darkweb"] = lambda: (_ for _ in ()).throw(
+            ImportError("sem modulo"))
+        try:
+            r = buscar_darkweb("privacidade")
+        finally:
+            globals()["_importar_buscar_darkweb"] = original
+        assert not r["ok"] and r["erro"] == "módulo dark web indisponível", r
+        return "import falho -> erro amigável"
+
+    def _t_abrir_pagina_ok():
+        original = _importar_navegador
+        globals()["_importar_navegador"] = lambda: (
+            lambda url, timeout=60: {"ok": True, "titulo": "Artigo",
+                                     "texto": "Texto legivel.", "fonte": "requests",
+                                     "erro": None})
+        try:
+            r = abrir_pagina("https://exemplo.com/artigo")
+        finally:
+            globals()["_importar_navegador"] = original
+        assert r["ok"] and r["fonte"] == "requests" and "Texto legivel" in r["texto"], r
+        return "navegador repassado (titulo + texto + fonte)"
+
+    def _t_abrir_pagina_sem_navegador_clearnet():
+        original = _importar_navegador
+        globals()["_importar_navegador"] = lambda: (_ for _ in ()).throw(
+            ImportError("sem modulo"))
+        restaurar = _trocar_requests_get(
+            lambda url, **kw: _RespostaFalsa(200, _HTML, url=url))
+        try:
+            r = abrir_pagina("https://exemplo.com/x")
+        finally:
+            globals()["_importar_navegador"] = original
+            restaurar()
+        assert r["ok"] and r["fonte"] == "requests" and r["titulo"] == "Teste Zeus", r
+        return "sem navegador: clearnet cai para buscar_pagina"
+
+    def _t_abrir_pagina_sem_navegador_onion():
+        original = _importar_navegador
+        globals()["_importar_navegador"] = lambda: (_ for _ in ()).throw(
+            ImportError("sem modulo"))
+        try:
+            r = abrir_pagina("http://abc123.onion/")
+        finally:
+            globals()["_importar_navegador"] = original
+        assert not r["ok"] and "Tor" in r["erro"], r
+        return "sem navegador: .onion avisa que precisa do Tor"
+
+    def _t_buscar_github_ok():
+        class _ClienteFake:
+            def __init__(self, repo="", token=None, branch_padrao="main"):
+                self.repo = repo
+
+            def buscar_no_codigo(self, termo, ref="main"):
+                return [{"path": "app.py", "linha": 10,
+                         "trecho": "x = zeus_darkweb aqui"}]
+
+            def listar_arvore(self, ref="main", caminho=""):
+                return [{"path": "app.py", "tipo": "arquivo", "tamanho": 100},
+                        {"path": "agentes", "tipo": "diretorio", "tamanho": 0}]
+
+        original = _importar_github_client
+        globals()["_importar_github_client"] = lambda: _ClienteFake
+        try:
+            r = buscar_github("zeus_darkweb")
+            l = listar_github()
+        finally:
+            globals()["_importar_github_client"] = original
+        assert r["ok"] and "app.py:10" in r["texto"], r
+        assert l["ok"] and "app.py" in l["texto"] and "agentes/" in l["texto"], l
+        return "buscar/listar GitHub via cliente injetado"
+
+    def _t_buscar_github_sem_resultado():
+        class _ClienteVazio:
+            def __init__(self, repo="", token=None, branch_padrao="main"):
+                pass
+
+            def buscar_no_codigo(self, termo, ref="main"):
+                return []
+
+        original = _importar_github_client
+        globals()["_importar_github_client"] = lambda: _ClienteVazio
+        try:
+            r = buscar_github("nada_aqui")
+        finally:
+            globals()["_importar_github_client"] = original
+        assert not r["ok"] and "Não encontrei" in r["erro"], r
+        return "sem trechos -> erro amigável"
+
     _testes = [
         ("buscar_pagina com HTML mockado", _t_buscar_pagina_ok),
         ("buscar_pagina segue redirect", _t_buscar_pagina_redirect_ok),
@@ -647,6 +995,13 @@ if __name__ == "__main__":
         ("gmail/calendario não conectado", _t_gmail_calendario),
         ("despachante nome desconhecido", _t_despachante_desconhecido),
         ("despachante buscar_pagina + gmail", _t_despachante_buscar_pagina),
+        ("buscar_darkweb repassa e formata", _t_buscar_darkweb_ok),
+        ("buscar_darkweb import falho", _t_buscar_darkweb_import_falho),
+        ("abrir_pagina via navegador", _t_abrir_pagina_ok),
+        ("abrir_pagina sem navegador (clearnet)", _t_abrir_pagina_sem_navegador_clearnet),
+        ("abrir_pagina sem navegador (.onion)", _t_abrir_pagina_sem_navegador_onion),
+        ("buscar/listar GitHub", _t_buscar_github_ok),
+        ("buscar_github sem resultado", _t_buscar_github_sem_resultado),
     ]
     _passaram = 0
     for _nome, _fn in _testes:

@@ -298,6 +298,10 @@ def _zf_acess_ajuda() -> str:
     _linhas_dw = [
         "zeus darkweb <termo> — busca sites .onion na dark web",
         "zeus darkweb abrir <nº ou URL .onion> — abre a página e traz as informações",
+        "abre <URL> — abre uma página e traz o texto (sem JavaScript neste servidor)",
+        "lê o arquivo <caminho> no GitHub — lê do repositório Danilo0071/zeus_pwa",
+        "busca <termo> no código — procura no repositório",
+        "lista os arquivos do repositório — mostra a estrutura",
         "zeus licoes — lista as lições aprendidas nas evoluções",
     ]
     _linhas_spotify = [
@@ -412,9 +416,11 @@ try:
     if _NAVEGADOR_DIR not in _sys_navegador.path:
         _sys_navegador.path.insert(0, _NAVEGADOR_DIR)
     from autonomous_browser import buscar_multi_motor as _buscar_multi_motor
+    from autonomous_browser import abrir_pagina_segura as _abrir_pagina_segura
     _NAVEGADOR_OK = True
 except Exception:
     _buscar_multi_motor = None
+    _abrir_pagina_segura = None
     _NAVEGADOR_OK = False
 
 
@@ -934,6 +940,174 @@ def _zf_darkweb_abrir(destino: str) -> str:
         return "❌ Não consegui abrir essa página .onion agora. Tente de novo mais tarde."
 
 
+# --- GitHub como o Muse + navegador (leitura, sem escrita) ---------------
+# O assistente LE o repositorio Danilo0071/zeus_pwa quando o Danilo pede
+# ("le o arquivo X", "busca Y no codigo", "lista os arquivos") e ABRE
+# paginas da web ("abre <URL>") trazendo o texto. Nenhuma funcao aqui
+# edita, commita ou abre PR: mudanca de codigo so existe como proposta
+# do orquestrador, aplicada so depois do CONFIRMAR no Telegram.
+# Sem o modulo de agentes, devolve aviso. Nunca levanta erro.
+_ZF_GITHUB_REPO = "Danilo0071/zeus_pwa"
+
+
+def _zf_github_repo_arg(arg):
+    """Divide "dono/repo|resto" (formato de zeus_intencoes) em
+    (owner, repo, resto). Sem "|" assume o repo do Zeus e o arg
+    inteiro como resto."""
+    _texto = (arg or "").strip()
+    if "|" in _texto:
+        _repo, _resto = _texto.split("|", 1)
+        _partes = _repo.split("/", 1)
+        if len(_partes) == 2 and _partes[0] and _partes[1]:
+            return _partes[0], _partes[1], _resto.strip()
+    return "Danilo0071", "zeus_pwa", _texto
+
+
+def _zf_github_cliente():
+    """GitHubClient pronto para LEITURA do repo do Zeus. None se indisponível."""
+    global _GitHubClient, ZEUS_AGENTES_OK
+    if not ZEUS_AGENTES_OK or _GitHubClient is None:
+        try:
+            _dir_retry = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+            if _dir_retry not in sys.path:
+                sys.path.insert(0, _dir_retry)
+            from agente_github import GitHubClient as _GhRetry
+            _GitHubClient = _GhRetry
+            ZEUS_AGENTES_OK = True
+        except Exception:
+            return None
+    try:
+        _token = _zf_agentes_segredo("GITHUB_API_KEY") or _zf_agentes_segredo("GITHUB_TOKEN")
+        return _GitHubClient(repo=_ZF_GITHUB_REPO, token=_token or None)
+    except Exception:
+        return None
+
+
+def _zf_github_ler(arg) -> str:
+    """Le um arquivo do repositorio e devolve o conteudo formatado."""
+    _owner, _repo, _caminho = _zf_github_repo_arg(arg)
+    if not _caminho:
+        return "Qual arquivo você quer ler no GitHub? Me diz o caminho — por exemplo: “lê o arquivo app.py”."
+    _cliente = _zf_github_cliente()
+    if _cliente is None:
+        return "❌ Leitura do GitHub indisponível: módulo de agentes não encontrado."
+    _tentativas = [_caminho]
+    # O texto normalizado chega minusculo: "readme.md" e "README.md" no repo.
+    if _caminho.rsplit("/", 1)[-1].lower() == "readme.md" and _caminho != "README.md":
+        _tentativas.append("README.md")
+    for _tent in _tentativas:
+        try:
+            _r = _cliente.ler_arquivo(_tent, ref="main")
+        except Exception:
+            return "❌ Não consegui ler do GitHub agora. Tente de novo mais tarde."
+        if isinstance(_r, dict) and _r.get("ok"):
+            _conteudo = str(_r.get("conteudo") or "")
+            _corte = ""
+            if len(_conteudo) > 6000:
+                _conteudo = _conteudo[:6000]
+                _corte = "\n\n… (arquivo maior; mostrei o começo.)"
+            return ("📂 GitHub — %s/%s — %s\n\n%s%s\n\n— lido do repositório; nada foi alterado."
+                    % (_owner, _repo, _tent, _conteudo, _corte))
+        # So tenta o proximo nome quando o erro e "nao encontrado";
+        # outro erro (rede, limite) volta como erro, nao como 404.
+        _erro = str((_r or {}).get("erro") or "")
+        if "Not Found" not in _erro and "404" not in _erro:
+            return "❌ Não consegui ler do GitHub agora. Tente de novo mais tarde."
+    return ("❌ Arquivo não encontrado no GitHub: %s/%s:%s (branch main). "
+            "Confira o caminho com “lista os arquivos do repositório”."
+            % (_owner, _repo, _caminho))
+
+
+def _zf_github_buscar(arg) -> str:
+    """Busca um termo no codigo do repositorio e devolve os trechos."""
+    _owner, _repo, _termo = _zf_github_repo_arg(arg)
+    if not _termo:
+        return "O que você quer buscar no código? Me diz o termo."
+    _cliente = _zf_github_cliente()
+    if _cliente is None:
+        return "❌ Busca no GitHub indisponível: módulo de agentes não encontrado."
+    try:
+        _trechos = _cliente.buscar_no_codigo(_termo, ref="main")
+    except Exception:
+        return "❌ Não consegui buscar no GitHub agora. Tente de novo mais tarde."
+    if not _trechos:
+        return ("Não encontrei “%s” no código de %s/%s (branch main)."
+                % (_termo, _owner, _repo))
+    _linhas = ["🔍 GitHub — “%s” em %s/%s:" % (_termo, _owner, _repo)]
+    for _t in _trechos[:15]:
+        _linhas.append("• %s:%s — %s" % (_t.get("path", "?"), _t.get("linha", "?"),
+                                         str(_t.get("trecho") or "")[:200]))
+    if len(_trechos) > 15:
+        _linhas.append("… e mais %d trecho(s)." % (len(_trechos) - 15))
+    return "\n".join(_linhas)
+
+
+def _zf_github_listar(arg) -> str:
+    """Lista arquivos do repositorio (estrutura, so leitura)."""
+    _owner, _repo, _prefixo = _zf_github_repo_arg(arg)
+    _cliente = _zf_github_cliente()
+    if _cliente is None:
+        return "❌ Listagem do GitHub indisponível: módulo de agentes não encontrado."
+    try:
+        _itens = _cliente.listar_arvore(ref="main", caminho=_prefixo)
+    except Exception:
+        return "❌ Não consegui listar o GitHub agora. Tente de novo mais tarde."
+    if not _itens:
+        return ("❌ Não consegui listar %s/%s (branch main): o repositório "
+                "pode estar vazio ou sem acesso." % (_owner, _repo))
+    _arquivos = [i.get("path", "") for i in _itens if i.get("tipo") == "arquivo"]
+    _dirs = sorted(set(i.get("path", "") for i in _itens if i.get("tipo") == "diretorio"))
+    _titulo = "📂 GitHub — %s/%s" % (_owner, _repo)
+    if _prefixo:
+        _titulo += " — %s" % _prefixo
+    _linhas = ["%s (%d arquivo(s)):" % (_titulo, len(_arquivos))]
+    for _d in _dirs[:20]:
+        _linhas.append("  %s/" % _d)
+    for _a in _arquivos[:60]:
+        _linhas.append("• %s" % _a)
+    if len(_arquivos) > 60:
+        _linhas.append("… e mais %d arquivo(s)." % (len(_arquivos) - 60))
+    return "\n".join(_linhas)
+
+
+def _zf_navegador_abrir(url) -> str:
+    """Abre uma pagina (web ou .onion) e traz titulo + texto.
+
+    Sem Playwright neste servidor, paginas que precisam de JavaScript
+    nao renderizam: o modulo avisa isso em vez de falhar em silencio.
+    Nunca compra, nunca faz login, nunca transaciona."""
+    _url = (url or "").strip()
+    if not _url:
+        return "Qual página devo abrir? Me manda o endereço — por exemplo: “abre https://exemplo.com”."
+    if not _url.startswith("http"):
+        _url = "https://" + _url
+    if re.search(r"://[^/]*\.onion(?=/|$)", _url.lower()):
+        return _zf_darkweb_abrir(_url)
+    if not _NAVEGADOR_OK or _abrir_pagina_segura is None:
+        return "❌ Navegador indisponível: pasta agentes/ não encontrada ou import falhou."
+    try:
+        _resp = _abrir_pagina_segura(_url)
+    except Exception:
+        return "❌ Não consegui abrir essa página agora. Tente de novo mais tarde."
+    if not isinstance(_resp, dict) or not _resp.get("ok"):
+        return "❌ %s" % ((_resp or {}).get("erro") or "Não consegui abrir a página.")
+    _texto = str(_resp.get("texto") or "")
+    _corte = ""
+    if len(_texto) > 3500:
+        _texto = _texto[:3500]
+        _corte = "\n\n… (página maior; mostrei o começo.)"
+    _fonte = _resp.get("fonte") or ""
+    _nota_fonte = ""
+    if _fonte == "requests":
+        _nota_fonte = "\n— lido via HTML, sem JavaScript (Playwright não instalado neste servidor)."
+    elif _fonte == "tor":
+        _nota_fonte = "\n— aberto via Tor."
+    elif _fonte == "playwright":
+        _nota_fonte = "\n— aberto no navegador (com JavaScript)."
+    return ("🌐 %s\n%s\n\n%s%s%s"
+            % (_resp.get("titulo") or _url, _url, _texto, _corte, _nota_fonte))
+
+
 def _zf_auto_contexto(prompt_texto: str) -> str:
     """Contexto RAG (top 3) para injetar no system prompt. Nunca levanta erro."""
     if not ZEUS_AUTO_OK:
@@ -1060,6 +1234,38 @@ def _zf_nl_responder(prompt):
             return ("O que você quer buscar na dark web? Me diz o termo que eu procuro pra você.",
                     "🕸️ Dark web")
         return _zf_darkweb_buscar(_arg), "🕸️ Busca na dark web"
+
+    # -- GitHub: capacidade (pergunta, nao acao) --
+    if _int == "github_capacidade":
+        return ("Sim, eu leio e busco no repositório GitHub Danilo0071/zeus_pwa — é só pedir, por exemplo: "
+                "“lê o arquivo app.py no repositório” ou “busca darkweb no código”. "
+                "Não precisa colar o código na conversa. Mudanças no código eu só preparo como proposta "
+                "e mando no seu Telegram — só aplico depois que você confirma com CONFIRMAR.",
+                "📂 GitHub")
+
+    # -- GitHub: ler arquivo --
+    if _int == "github_ler":
+        if not _arg:
+            return ("Qual arquivo você quer ler no GitHub? Me diz o caminho — por exemplo: “lê o arquivo app.py”.",
+                    "📂 GitHub")
+        return _zf_github_ler(_arg), "📂 Arquivo do GitHub"
+
+    # -- GitHub: buscar no codigo --
+    if _int == "github_buscar":
+        if not _arg:
+            return ("O que você quer buscar no código? Me diz o termo.", "📂 GitHub")
+        return _zf_github_buscar(_arg), "🔍 Busca no GitHub"
+
+    # -- GitHub: listar arquivos --
+    if _int == "github_listar":
+        return _zf_github_listar(_arg), "📂 Arquivos do GitHub"
+
+    # -- Navegador: abrir pagina --
+    if _int == "navegador_abrir":
+        if not _arg:
+            return ("Qual página devo abrir? Me manda o endereço — por exemplo: “abre https://exemplo.com”.",
+                    "🌐 Navegador")
+        return _zf_navegador_abrir(_arg), "🌐 Página aberta"
 
     # -- Aprender / guardar na memoria --
     if _int == "aprender_memoria":
@@ -1958,6 +2164,12 @@ SYS_PROMPT = (
     "Você evolui continuamente: aprende com outras IAs, com a web e com o usuário. "
     "Quando as IAs falham, você busca na internet por conta própria e responde com o que encontrar. "
     "Você pode enviar mensagens no Telegram e e-mails quando o usuário pedir. "
+    "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas da web "
+    "e endereços .onion para trazer as informações: nunca diga que não navega em repositórios, nunca diga "
+    "que não tem acesso ao GitHub e nunca peça para colar o código na conversa. Quando o Danilo pedir algo "
+    "do GitHub, use a ferramenta e traga o conteúdo. Você nunca compra nada, nunca faz login e nunca faz "
+    "transações. Mudanças no código só acontecem como proposta enviada ao Telegram do Danilo, e só são "
+    "aplicadas depois que ele confirma com CONFIRMAR. "
     "Responda em português. Seja objetivo (respostas serão faladas em voz alta quando possível)."
 )
 PROVIDERS = ["nvidia", "groq", "gemini", "github", "cloudflare", "local"]
