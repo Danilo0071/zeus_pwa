@@ -4322,7 +4322,7 @@ def _tg_spotify_erro(e):
 # em _tg_spotify_erro/_tg_spotify_tentar (PR #68, ja no main).
 _TG_SPOTIFY_SEPARADORES_ARTISTA = re.compile(
     r"\s+(?:é|e|de|do|da|dos|das)\s+|\s*[-–—,]\s+")
-_TG_SPOTIFY_PENDENTE = {"ts": 0.0, "candidatos": []}
+_TG_SPOTIFY_PENDENTE = {"ts": 0.0, "candidatos": [], "termo": ""}
 _TG_SPOTIFY_PENDENTE_TTL_SEG = 600
 _TG_SPOTIFY_ESCOLHA = {"1": 0, "um": 0, "primeira": 0, "primeiro": 0,
                        "2": 1, "dois": 1, "segunda": 1, "segundo": 1,
@@ -4548,14 +4548,18 @@ def _tg_spotify_pergunta_faixa(termo, candidatos):
     return "\n".join(linhas)
 
 
-def _tg_spotify_pendente_guardar(candidatos):
+def _tg_spotify_pendente_guardar(candidatos, termo=None):
     _TG_SPOTIFY_PENDENTE["ts"] = time.time()
     _TG_SPOTIFY_PENDENTE["candidatos"] = list(candidatos or [])[:3]
+    # O termo buscado ("um quilo") e o que a lista de pendencias
+    # mostra; sem ele so restariam os 3 titulos soltos.
+    _TG_SPOTIFY_PENDENTE["termo"] = str(termo or "")[:160]
 
 
 def _tg_spotify_pendente_limpar():
     _TG_SPOTIFY_PENDENTE["ts"] = 0.0
     _TG_SPOTIFY_PENDENTE["candidatos"] = []
+    _TG_SPOTIFY_PENDENTE["termo"] = ""
 
 
 def _tg_spotify_tocar_uri(uri, nome, artista, sp=None):
@@ -4659,7 +4663,7 @@ def _tg_spotify_tocar(nome):
         _arts = ", ".join(a.get("name", "") for a in (escolhida.get("artists") or []))
         return _tg_spotify_tocar_uri(escolhida.get("uri"), _nome,
                                      _arts or "desconhecido", sp=sp)
-    _tg_spotify_pendente_guardar(top3)
+    _tg_spotify_pendente_guardar(top3, nome)
     return _tg_spotify_pergunta_faixa(nome, top3)
 
 
@@ -7380,6 +7384,166 @@ def _assistente_teclado_pendentes_curiosidade():
 
 
 # ---------------------------------------------------------------------------
+# Pendencias ("Zeus, o que ficou pendente?") — agregacao em tempo de
+# consulta, sem registro novo e sem escrita.
+#
+# As fontes de verdade continuam sendo os arquivos que ja existem; a
+# funcao so LE e agrupa:
+#   1) candidatos de aprendizado em memoria/pendentes.json (B2), via
+#      zeus_curiosidade.carregar_pendentes — NUNCA expiram, so saem
+#      com SALVAR/DESCARTAR do Danilo (resolver_pendente);
+#   2) propostas em status pendente, mesma fonte do resumo da manha
+#      e de "zeus propostas" (_assistente_propostas_pendentes) — so
+#      saem com CONFIRMAR/CANCELAR (ou Sim/Nao);
+#   3) a pergunta de faixa "Voce quis dizer: 1) 2) 3)" (PR #69), que
+#      vive so em memoria (_TG_SPOTIFY_PENDENTE) e expira com o TTL
+#      de 10 min — expirada, some da lista.
+# As perguntas vagas ("Qual musica voce quer ouvir?", "Qual playlist
+# voce quer ouvir?") NAO sao pendencia: sao respondidas na hora, sem
+# estado, e nao ha nada para listar depois.
+# Lista vazia no B2 nao e "nao sei": so vira "nao consegui ler" quando
+# a saude do B2 diz que a leitura falhou (sem_credenciais /
+# falha_leitura) — mesmo contrato de _tg_b2_propostas_saude — ou quando
+# a saude diz "ok" mas o bruto nao parseia como lista (JSON corrompido:
+# carregar colapsa em [], entao _tg_pendencias valida o bruto antes de
+# afirmar "Nada pendente."). Nunca inventa pendencia: sem item, responde
+# "Nada pendente."
+# ---------------------------------------------------------------------------
+
+def _tg_spotify_pendente_viva():
+    """Pergunta de faixa ainda aberta: {"termo", "candidatos"} ou None.
+
+    None sem pergunta ou com o TTL de 10 min estourado (a expirada e
+    limpa aqui, com a mesma semantica preguicosa de
+    _tg_spotify_pendente_responder). Nunca levanta."""
+    try:
+        cands = _TG_SPOTIFY_PENDENTE.get("candidatos") or []
+        if not cands:
+            return None
+        if time.time() - float(_TG_SPOTIFY_PENDENTE.get("ts") or 0) > _TG_SPOTIFY_PENDENTE_TTL_SEG:
+            _tg_spotify_pendente_limpar()
+            return None
+        return {"termo": str(_TG_SPOTIFY_PENDENTE.get("termo") or ""),
+                "candidatos": list(cands)}
+    except Exception:
+        return None
+
+
+def _tg_pendencias_formatar(candidatos, propostas, pergunta):
+    """Texto curto das pendencias, agrupado por tipo.
+
+    ``candidatos`` / ``propostas``: lista ou None (None = nao consegui
+    ler — vira aviso honesto, nunca "nenhum"). ``pergunta``: dict de
+    _tg_spotify_pendente_viva ou None. Pura (sem B2, sem estado):
+    o harness testa aqui, e o app tem o espelho _zf_pendencias_formatar
+    com as mesmas strings. Max. 3 itens por secao + "e mais N"."""
+    linhas = ["📋 Pendências:"]
+    tem_alguma = False
+    if candidatos is None:
+        linhas.append("⚠️ Não consegui ler os aprendizados pendentes agora.")
+    elif candidatos:
+        tem_alguma = True
+        itens = []
+        for p in list(candidatos)[:3]:
+            if not isinstance(p, dict):
+                continue
+            itens.append("%s — SALVAR %s" % (
+                (str(p.get("tema") or "").strip() or "(sem tema)")[:80],
+                str(p.get("id") or "?")))
+        linhas.append("🧠 Aprendizado aguardando você (%d): %s%s"
+                     % (len(candidatos), "; ".join(itens),
+                        ("; e mais %d" % (len(candidatos) - 3))
+                        if len(candidatos) > 3 else ""))
+    if propostas is None:
+        linhas.append("⚠️ Não consegui ler as propostas pendentes agora.")
+    elif propostas:
+        tem_alguma = True
+        itens = []
+        for p in list(propostas)[:3]:
+            if not isinstance(p, dict):
+                continue
+            itens.append("%s — %s" % (str(p.get("id") or "?"),
+                                      (str(p.get("titulo") or "").strip()
+                                       or "(sem título)")[:80]))
+        linhas.append("📬 Propostas aguardando confirmação (%d): %s%s"
+                     % (len(propostas), "; ".join(itens),
+                        ("; e mais %d" % (len(propostas) - 3))
+                        if len(propostas) > 3 else ""))
+    if pergunta:
+        tem_alguma = True
+        cands = list((pergunta or {}).get("candidatos") or [])[:3]
+        itens = []
+        for i, it in enumerate(cands, 1):
+            nome = (it or {}).get("name") or "?"
+            arts = ", ".join(a.get("name", "") for a in ((it or {}).get("artists") or []))
+            itens.append("%d) %s — %s" % (i, str(nome)[:60], (arts or "?")[:60]))
+        termo = str((pergunta or {}).get("termo") or "").strip()
+        linhas.append("🎵 Pergunta sem resposta: “Você quis dizer”%s %s — responda 1, 2 ou 3."
+                     % (" para “%s”" % termo[:80] if termo else "",
+                        "; ".join(itens)))
+    if not tem_alguma and candidatos is not None and propostas is not None:
+        return "Nada pendente."
+    return "\n".join(linhas)
+
+
+def _tg_pendencias():
+    """Agrega as pendencias das 3 fontes e formata. So leitura; nunca
+    levanta e nunca escreve no B2 (nada aqui resolve pendencia: a
+    baixa acontece nos fluxos que ja existem — SALVAR/DESCARTAR,
+    CONFIRMAR/CANCELAR, responder 1/2/3 ou o TTL)."""
+    candidatos = None
+    if ZEUS_CURIOSIDADE_OK and _CURIOSIDADE_MOD is not None:
+        try:
+            candidatos = _CURIOSIDADE_MOD.carregar_pendentes(
+                b2_get=_assistente_b2_get) or []
+        except Exception:
+            candidatos = None
+        if candidatos == []:
+            _saude_pend = _tg_b2_pendentes_saude()
+            if _saude_pend in ("sem_credenciais", "falha_leitura"):
+                candidatos = None
+            elif _saude_pend == "ok":
+                # O arquivo existe e baixou ("ok"), mas carregar_pendentes
+                # devolveu [] — e carregar colapsa ausente/corrompido/
+                # erro em [] (zeus_curiosidade._ler_json_b2), enquanto a
+                # saude so verifica o download, nao o parse. [] aqui pode
+                # ser lista vazia legitima OU JSON corrompido: sem validar
+                # o bruto, o corrompido viraria "Nada pendente." inventado.
+                # Valida o bruto (lista, ou dict com "pendentes"); se nao
+                # parsear, aviso honesto. "sem_espelho" (arquivo ausente)
+                # nao passa por aqui: ausente continua sendo vazio
+                # legitimo. So leitura, nunca levanta.
+                try:
+                    _bruto = _assistente_b2_get("memoria/pendentes.json")
+                    if isinstance(_bruto, (bytes, bytearray)):
+                        _bruto = bytes(_bruto).decode("utf-8")
+                    _dados = (_bruto if isinstance(_bruto, (list, dict))
+                              else json.loads(_bruto))
+                    _bruto_ok = (isinstance(_dados, list) or
+                                 (isinstance(_dados, dict)
+                                  and isinstance(_dados.get("pendentes"), list)))
+                except Exception:
+                    _bruto_ok = False
+                if not _bruto_ok:
+                    candidatos = None
+    try:
+        propostas = _assistente_propostas_pendentes() or []
+    except Exception:
+        propostas = None
+    if propostas == [] and _tg_b2_propostas_saude() in (
+            "sem_credenciais", "falha_leitura"):
+        propostas = None
+    try:
+        pergunta = _tg_spotify_pendente_viva()
+    except Exception:
+        pergunta = None
+    try:
+        return _tg_pendencias_formatar(candidatos, propostas, pergunta)
+    except Exception:
+        return "Não consegui listar as pendências agora. Tenta de novo em instantes."
+
+
+# ---------------------------------------------------------------------------
 # Estado do agendador (memória + arquivo pequeno assistente_estado.json)
 # ---------------------------------------------------------------------------
 
@@ -7683,6 +7847,7 @@ def _assistente_ajuda():
         "• \"lista os arquivos do repositório\" — mostra a estrutura\n"
         "• \"zeus evoluir <tema>\" — prepara uma proposta (só aplica com CONFIRMAR)\n"
         "• \"zeus propostas\" — propostas pendentes\n"
+        "• \"o que ficou pendente?\" — o que está aguardando você (aprendizados, propostas e perguntas)\n"
         "• SALVAR <id> / DESCARTAR <id> — decide um aprendizado pendente\n"
         "  (ou toque em ✅ Salvar / ❌ Descartar na mensagem dele)\n"
         "• \"ajuda\" — esta lista\n"
@@ -8059,6 +8224,10 @@ def _assistente_responder_interno(texto, chat_id):
                     "spotify_tocando": "tocando",
                 }[_int2]
                 return _tg_spotify_comando(_acao_sp, _arg2)
+            if _int2 == "pendencias":
+                # "Zeus, o que ficou pendente?" — agregacao das 3
+                # fontes (candidatos, propostas, pergunta de faixa).
+                return _tg_pendencias()
 
     # Volume em linguagem natural (rede de seguranca): o detector nao
     # reconheceu a formulacao, mas a frase fala de volume/som com
@@ -8091,6 +8260,20 @@ def _assistente_responder_interno(texto, chat_id):
         linhas.append("")
         linhas.append("Toque em ✅ Sim / ❌ Não na mensagem da proposta, ou responda CONFIRMAR <id> / CANCELAR <id>.")
         return "\n".join(linhas)
+
+    # Pendencias (mesmo guarda do ramo exato de propostas: funciona
+    # mesmo sem o detector). "Zeus, ..." com virgula e "?" sao
+    # normalizados antes de comparar — sem isso "zeus, o que ficou
+    # pendente?" nao casaria (mesma classe do bug da virgula da #71).
+    _n_pend = re.sub(r"^zeus[,:]?\s+", "zeus ",
+                     n.strip(" ?,!.:;")).strip()
+    if _n_pend in ("zeus pendencias", "pendencias",
+                   "zeus o que ficou pendente", "o que ficou pendente",
+                   "zeus o que ta pendente", "o que ta pendente",
+                   "zeus tem alguma pendencia", "tem alguma pendencia",
+                   "zeus o que ficou aberto", "o que ficou aberto",
+                   "zeus o que eu tenho pendente", "o que eu tenho pendente"):
+        return _tg_pendencias()
 
     # Ajuda
     if n in ("ajuda", "zeus ajuda", "help", "comandos", "o que voce faz"):

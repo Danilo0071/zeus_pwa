@@ -326,6 +326,9 @@ def _zf_acess_ajuda() -> str:
     ]
     _linha_missao = ("zeus missao <ordem> — executa uma missão em etapas "
                      "(só aplica com CONFIRMAR no Telegram)")
+    _linhas_pendencias = [
+        "o que ficou pendente? — o que está aguardando você (aprendizados, propostas e perguntas)",
+    ]
     if "zeus missao <ordem>" not in _ajuda:
         _ajuda = _ajuda.replace(
             "zeus ajuda — mostra esta lista de comandos",
@@ -335,9 +338,9 @@ def _zf_acess_ajuda() -> str:
     if "zeus ajuda — mostra esta lista de comandos" in _ajuda:
         return _ajuda.replace(
             "zeus ajuda — mostra esta lista de comandos",
-            "\n".join(_linhas_dw + _linhas_spotify + _linhas_trader) + "\nzeus ajuda — mostra esta lista de comandos",
+            "\n".join(_linhas_dw + _linhas_spotify + _linhas_trader + _linhas_pendencias) + "\nzeus ajuda — mostra esta lista de comandos",
         )
-    return _ajuda + "\n" + "\n".join(_linhas_dw + _linhas_spotify + _linhas_trader)
+    return _ajuda + "\n" + "\n".join(_linhas_dw + _linhas_spotify + _linhas_trader + _linhas_pendencias)
 
 
 def _zf_acess_formatar(resposta: str) -> str:
@@ -613,6 +616,156 @@ def _zf_agentes_propostas() -> str:
                           ", ".join(a.get("path", "") for a in (_p.get("arquivos") or []))))
     _linhas.append("Responda no Telegram com CONFIRMAR <id> ou CANCELAR <id>.")
     return "\n".join(_linhas)
+
+
+# ---------------------------------------------------------------------------
+# Pendencias ("Zeus, o que ficou pendente?") — espelho de _tg_pendencias
+# do bot: agregacao em tempo de consulta, sem registro novo e sem
+# escrita. Fontes de verdade (so leitura):
+#   1) candidatos de aprendizado em memoria/pendentes.json (B2) — o app
+#      nao importa zeus_curiosidade, entao le a chave direto com
+#      zf_b2_get_v2 (mesma tolerancia de _ler_json_b2: ausente -> [];
+#      erro real -> None, "nao consegui ler"). NUNCA expiram, so saem
+#      com SALVAR/DESCARTAR no Telegram;
+#   2) propostas em status pendente, via orquestrador (mesma fonte de
+#      _zf_agentes_propostas) — so saem com CONFIRMAR/CANCELAR;
+#   3) a pergunta de faixa "Voce quis dizer: 1) 2) 3)" (PR #69), que
+#      vive so em st.session_state e expira com o TTL de 10 min.
+# As perguntas vagas ("Qual musica voce quer ouvir?") NAO sao
+# pendencia: sao respondidas na hora, sem estado. Nunca inventa
+# pendencia: sem item, responde "Nada pendente."
+# ---------------------------------------------------------------------------
+
+def _zf_pendencias_candidatos():
+    """Candidatos de aprendizado pendentes: lista ou None (None = nao
+    consegui ler o B2). So leitura; nunca levanta."""
+    try:
+        _raw = zf_b2_get_v2("memoria/pendentes.json")
+    except FileNotFoundError:
+        return []
+    except Exception:
+        return None
+    try:
+        _dados = json.loads(_raw.decode("utf-8") if isinstance(_raw, (bytes, bytearray)) else _raw)
+    except Exception:
+        return None
+    if isinstance(_dados, dict):
+        _dados = _dados.get("pendentes") or []
+    if not isinstance(_dados, list):
+        return None
+    return [d for d in _dados if isinstance(d, dict)]
+
+
+def _zf_pendencias_propostas():
+    """Propostas pendentes: lista ou None (None = orquestrador
+    indisponivel ou falha ao listar). So leitura; nunca levanta."""
+    try:
+        _orc = _zf_agentes_orquestrador()
+    except Exception:
+        return None
+    if _orc is None:
+        return None
+    try:
+        return list(_orc.listar_propostas(status="pendente") or [])
+    except Exception:
+        return None
+
+
+def _zf_spotify_pendente_viva():
+    """Pergunta de faixa ainda aberta: {"termo", "candidatos"} ou None.
+
+    None sem pergunta ou com o TTL de 10 min estourado (a expirada e
+    limpa aqui, com a mesma semantica preguicosa de
+    _zf_spotify_pendente_responder). Nunca levanta."""
+    try:
+        _pendente = st.session_state.get(_ZF_SPOTIFY_PENDENTE_CHAVE) or {}
+        _cands = _pendente.get("candidatos") or []
+        if not _cands:
+            return None
+        if time.time() - float(_pendente.get("ts") or 0) > _ZF_SPOTIFY_PENDENTE_TTL_SEG:
+            _zf_spotify_pendente_limpar()
+            return None
+        return {"termo": str(_pendente.get("termo") or ""),
+                "candidatos": list(_cands)}
+    except Exception:
+        return None
+
+
+def _zf_pendencias_formatar(candidatos, propostas, pergunta):
+    """Texto curto das pendencias, agrupado por tipo. Espelho exato de
+    _tg_pendencias_formatar do bot (mesmas strings): ``candidatos`` /
+    ``propostas`` sao lista ou None (None = nao consegui ler);
+    ``pergunta`` e dict de _zf_spotify_pendente_viva ou None. Pura."""
+    linhas = ["📋 Pendências:"]
+    tem_alguma = False
+    if candidatos is None:
+        linhas.append("⚠️ Não consegui ler os aprendizados pendentes agora.")
+    elif candidatos:
+        tem_alguma = True
+        itens = []
+        for p in list(candidatos)[:3]:
+            if not isinstance(p, dict):
+                continue
+            itens.append("%s — SALVAR %s" % (
+                (str(p.get("tema") or "").strip() or "(sem tema)")[:80],
+                str(p.get("id") or "?")))
+        linhas.append("🧠 Aprendizado aguardando você (%d): %s%s"
+                     % (len(candidatos), "; ".join(itens),
+                        ("; e mais %d" % (len(candidatos) - 3))
+                        if len(candidatos) > 3 else ""))
+    if propostas is None:
+        linhas.append("⚠️ Não consegui ler as propostas pendentes agora.")
+    elif propostas:
+        tem_alguma = True
+        itens = []
+        for p in list(propostas)[:3]:
+            if not isinstance(p, dict):
+                continue
+            itens.append("%s — %s" % (str(p.get("id") or "?"),
+                                      (str(p.get("titulo") or "").strip()
+                                       or "(sem título)")[:80]))
+        linhas.append("📬 Propostas aguardando confirmação (%d): %s%s"
+                     % (len(propostas), "; ".join(itens),
+                        ("; e mais %d" % (len(propostas) - 3))
+                        if len(propostas) > 3 else ""))
+    if pergunta:
+        tem_alguma = True
+        cands = list((pergunta or {}).get("candidatos") or [])[:3]
+        itens = []
+        for i, it in enumerate(cands, 1):
+            nome = (it or {}).get("name") or "?"
+            arts = ", ".join(a.get("name", "") for a in ((it or {}).get("artists") or []))
+            itens.append("%d) %s — %s" % (i, str(nome)[:60], (arts or "?")[:60]))
+        termo = str((pergunta or {}).get("termo") or "").strip()
+        linhas.append("🎵 Pergunta sem resposta: “Você quis dizer”%s %s — responda 1, 2 ou 3."
+                     % (" para “%s”" % termo[:80] if termo else "",
+                        "; ".join(itens)))
+    if not tem_alguma and candidatos is not None and propostas is not None:
+        return "Nada pendente."
+    return "\n".join(linhas)
+
+
+def _zf_pendencias() -> str:
+    """Agrega as pendencias das 3 fontes e formata. So leitura; nunca
+    levanta e nunca escreve no B2 (a baixa acontece nos fluxos que ja
+    existem — SALVAR/DESCARTAR, CONFIRMAR/CANCELAR, responder 1/2/3
+    ou o TTL)."""
+    try:
+        _candidatos = _zf_pendencias_candidatos()
+    except Exception:
+        _candidatos = None
+    try:
+        _propostas = _zf_pendencias_propostas()
+    except Exception:
+        _propostas = None
+    try:
+        _pergunta = _zf_spotify_pendente_viva()
+    except Exception:
+        _pergunta = None
+    try:
+        return _zf_pendencias_formatar(_candidatos, _propostas, _pergunta)
+    except Exception:
+        return "Não consegui listar as pendências agora. Tenta de novo em instantes."
 
 
 def _zf_missao_executor(subtarefa, contexto):
@@ -1678,6 +1831,14 @@ def _zf_nl_responder(prompt):
         if not ZEUS_AUTO_OK:
             return None, None
         return _zf_agentes_propostas(), "🤖 Propostas listadas"
+
+    # -- Pendencias: agregacao em tempo de consulta (candidatos do B2,
+    # propostas do orquestrador, pergunta de faixa da sessao). So
+    # leitura: SEM o guarda ZEUS_AUTO_OK das propostas — mesmo sem o
+    # autoaprendizado, responde com o que conseguiu ler e avisa o que
+    # nao conseguiu (nunca inventa pendencia). --
+    if _int == "pendencias":
+        return _zf_pendencias(), "📋 Pendências"
 
     # -- Resumo: texto colado apos o verbo, ou a ultima resposta --
     if _int == "resumo":
@@ -6286,7 +6447,7 @@ def zf_tocar_musica(nome_musica: str) -> str:
             return f"Nenhuma faixa encontrada para {nome_musica}."
         escolhida, top3 = _zf_spotify_escolher_faixa(nome_musica, itens)
         if escolhida is None:
-            _zf_spotify_pendente_guardar(top3)
+            _zf_spotify_pendente_guardar(top3, nome_musica)
             return _zf_spotify_pergunta_faixa(nome_musica, top3)
 
         track = escolhida
@@ -6782,10 +6943,13 @@ def _zf_spotify_pergunta_faixa(termo, candidatos):
     return "\n".join(linhas)
 
 
-def _zf_spotify_pendente_guardar(candidatos):
+def _zf_spotify_pendente_guardar(candidatos, termo=None):
     try:
         st.session_state[_ZF_SPOTIFY_PENDENTE_CHAVE] = {
-            "ts": time.time(), "candidatos": list(candidatos or [])[:3]}
+            "ts": time.time(), "candidatos": list(candidatos or [])[:3],
+            # O termo buscado ("um quilo") e o que a lista de pendencias
+            # mostra; sem ele so restariam os 3 titulos soltos.
+            "termo": str(termo or "")[:160]}
     except Exception:
         pass
 
@@ -7644,6 +7808,25 @@ def processar_prompt(prompt):
             st.session_state.messages.append({"role": "assistant", "content": resposta})
             add_message(sid, "assistant", resposta)
             st.session_state.last_info = "🤖 Propostas listadas"
+            return resposta
+        # Pendencias (ramo exato, mesmo guarda do de propostas): as
+        # formas naturais caem no detector (_zf_nl_responder) mais
+        # abaixo; aqui so as canonicas, com/sem "zeus".
+        _txt_pend = re.sub(r"^zeus[,:]?\s+", "zeus ",
+                           (prompt or "").strip().lower().strip(" ?,!.:;")).strip()
+        if _txt_pend in ("zeus pendencias", "pendencias",
+                         "zeus o que ficou pendente", "o que ficou pendente",
+                         "zeus o que ta pendente", "o que ta pendente",
+                         "zeus tem alguma pendencia", "tem alguma pendencia",
+                         "zeus o que ficou aberto", "o que ficou aberto",
+                         "zeus o que eu tenho pendente", "o que eu tenho pendente"):
+            sid = st.session_state.session_id
+            resposta = _zf_pendencias()
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "📋 Pendências"
             return resposta
     # --- Comandos de aprendizado por memória (não passam pela LLM normal) ---
     _txt_mem = (prompt or "").strip().lower()

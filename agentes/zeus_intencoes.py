@@ -199,6 +199,31 @@ _PROPOSTAS_PADROES = [
     r"\blista (?:as )?propostas\b",
 ]
 
+# Pendencias: o que ficou aberto aguardando o Danilo (candidatos de
+# aprendizado, propostas de evolucao e perguntas sem resposta).
+# "propostas pendentes" NAO casa aqui: _PROPOSTAS_PADROES e checado
+# antes (ver detectar_intencao) e fica com "propostas". "o que e
+# pendente?" tambem nao casa: e pergunta SOBRE o tema e os
+# bloqueadores devolvem None antes. "o que ta aberto" e do trader
+# (posicoes): o padrao do trader exige "ta/esta aberto", e "ficou
+# aberto" nao casa la.
+_PENDENCIAS_PADROES = [
+    r"\bo que (ficou|esta|ta|tem|ha) (de )?pendente",
+    r"\bo que (ficou|esta) aberto",
+    r"\bo que eu tenho pendente",
+    r"\bo que tem de pendente",
+    r"\btem alguma pendencia",
+    r"\btem pendencia",
+    r"\bficou alguma pendencia",
+    r"\bficou algo pendente",
+    r"\balguma pendencia\b",
+    r"\bmostr[ae] (?:as )?(?:minhas )?pendencias\b",
+    r"\blista (?:as )?(?:minhas )?pendencias\b",
+    r"\bquais (?:as )?(?:minhas )?pendencias\b",
+    r"\bminhas pendencias\b",
+    r"\bpendencias\b",
+]
+
 _AJUDA_PADROES = [
     r"\bme ajuda\b",
     r"\bme ajude\b",
@@ -1767,6 +1792,12 @@ def detectar_intencao(texto):
     if _casa(_PROPOSTAS_PADROES, n):
         return _resultado("propostas", None, "zeus propostas", 0.9)
 
+    # Pendencias DEPOIS de propostas: "propostas pendentes" ja voltou
+    # como "propostas" acima; aqui so o que ficou aberto em geral
+    # (candidatos, propostas e perguntas sem resposta juntos).
+    if _casa(_PENDENCIAS_PADROES, n):
+        return _resultado("pendencias", None, "zeus pendencias", 0.9)
+
     if _casa(_AJUDA_PADROES, n):
         return _resultado("ajuda", None, "zeus ajuda", 0.9)
 
@@ -1855,6 +1886,31 @@ _AUTOTESTE = [
     ("explica de forma simples", "versao_simples", None),
     ("me ajuda", "ajuda", None),
     ("tem alguma proposta?", "propostas", None),
+    # Pendencias (o que ficou aberto aguardando o Danilo): as 5
+    # frases do pedido + variacoes com/sem "Zeus", com/sem "?".
+    ("o que ficou pendente?", "pendencias", None),
+    ("o que tá pendente?", "pendencias", None),
+    ("tem alguma pendência?", "pendencias", None),
+    ("o que ficou aberto?", "pendencias", None),
+    ("o que eu tenho pendente?", "pendencias", None),
+    ("Zeus, o que ficou pendente?", "pendencias", None),
+    ("zeus o que ta pendente", "pendencias", None),
+    ("o que ficou pendente", "pendencias", None),
+    ("o que tem de pendente?", "pendencias", None),
+    ("tem alguma pendencia pra mim?", "pendencias", None),
+    ("ficou alguma pendência?", "pendencias", None),
+    ("mostra minhas pendências", "pendencias", None),
+    ("lista as pendências", "pendencias", None),
+    ("quais são as minhas pendências?", "pendencias", None),
+    ("pendências", "pendencias", None),
+    ("tem pendência?", "pendencias", None),
+    # Guardas: pergunta SOBRE o tema nao e pedido ("o que e
+    # pendente?" -> None, bloqueador); "propostas pendentes" continua
+    # sendo "propostas"; "o que ta aberto" continua sendo o trader.
+    ("o que é pendente?", None, None),
+    ("propostas pendentes", "propostas", None),
+    ("tem alguma proposta pendente?", "propostas", None),
+    ("tem trade pendente?", None, None),
     ("cria um novo agente para financas", "blueprint", "financas"),
     ("replica o zeus para vendas", "blueprint", "vendas"),
     ("cria um agente chamado oraculo para financas", "blueprint", "financas"),
