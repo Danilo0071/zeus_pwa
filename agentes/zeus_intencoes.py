@@ -967,15 +967,21 @@ _PALAVRAS_VOLUME = {"um": 1, "dois": 2, "tres": 3}
 def _limpar_termo_musica(termo):
     """Limpa um termo de musica/playlist extraido da frase.
 
-    Remove "a musica" no inicio e "pra mim"/"por favor" no fim. Devolve
-    None se nao sobrar termo claro. O "de <artista>" fica: faz parte
-    da busca ("imagine de john lennon"). Termos vagos demais para
-    buscar ("uma musica", "aquela musica", "essa musica", "musica"
-    sozinha) tambem devolvem None: quem chamou pergunta qual musica.
+    Remove "a musica" no inicio, o artigo solto inicial ("a"/"o") e
+    "pra mim"/"por favor"/"pra tocar" no fim. Devolve None se nao
+    sobrar termo claro. O "de <artista>" fica: faz parte da busca
+    ("imagine de john lennon"). Termos vagos demais para buscar
+    ("uma musica", "aquela musica", "essa musica", "musica" sozinha)
+    tambem devolvem None: quem chamou pergunta qual musica.
     """
     termo = (termo or "").strip()
     termo = re.sub(r"^(a|o|uma|aquela|essa)\s+musica(?:\s+|$)", "", termo).strip()
     termo = re.sub(r"\s*(pra mim|por favor|por gentileza)\s*$", "", termo).strip()
+    # "poe X pra tocar" chega com o sufixo ("evidencia pra tocar"):
+    # tira para a busca nao ir poluida.
+    termo = re.sub(r"\s+pra\s+tocar\s*$", "", termo).strip()
+    # Artigo solto no inicio ("toca a evidencia" -> "evidencia").
+    termo = re.sub(r"^(a|o)\s+", "", termo).strip()
     if not termo or termo in _TERMO_INVALIDO or termo == "musica":
         return None
     return termo
@@ -1005,8 +1011,9 @@ def _detectar_spotify(texto):
         return _resultado("spotify_playlist", nome, "zeus playlist " + nome, 0.9)
 
     # -- "coloca X pra tocar" (só com o sufixo: "coloca o volume em 70"
-    # continua sendo volume, tratado abaixo) --
-    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:coloca|colocar)\s+(.+?)\s+pra\s+tocar\s*$", texto)
+    # continua sendo volume, tratado abaixo). "poe" e "puxa" sao o
+    # mesmo pedido ("poe X pra tocar", "puxa X pra tocar"). --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:coloca|colocar|poe|puxa)\s+(.+?)\s+pra\s+tocar\s*$", texto)
     if m:
         termo = _limpar_termo_musica(m.group(1))
         if termo is None:
@@ -1014,12 +1021,15 @@ def _detectar_spotify(texto):
         return _resultado("spotify_tocar", termo, "zeus toca " + termo, 0.9)
 
     # -- Tocar ("toca X", "toca X de Y", "toca X no spotify") --
-    # "poe" (sem acento: o texto chega normalizado) e "quero ouvir" /
-    # "ouvir" sao o mesmo pedido em linguagem natural.
-    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|poe|quero\s+ouvir|ouvir)\s*$", texto):
+    # "poe" (sem acento: o texto chega normalizado), "puxa", "bota" e
+    # "reproduz" sao o mesmo pedido em linguagem natural, assim como
+    # "quero ouvir" / "ouvir".
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s*$", texto):
         return _resultado("spotify_tocar", None, None, 0.7)
-    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|poe|quero\s+ouvir|ouvir)\s+(.+)$", texto)
-    if m:
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+(.+)$", texto)
+    if m and not re.match(r"^(?:o\s+)?volume\s+(?:em\s+|para\s+|pra\s+)?\d{1,3}\s*$", m.group(1)):
+        # Guarda: "bota/puxa o volume em 70" nao e pedido de musica --
+        # deixa cair para o detector de volume absoluto abaixo.
         termo = re.sub(r"\s+no spotify\s*$", "", m.group(1)).strip()
         if termo == "a playlist":
             return _resultado("spotify_playlist", None, None, 0.7)
@@ -1073,8 +1083,10 @@ def _detectar_spotify(texto):
         return _resultado("spotify_volume_menos", "-%d" % _n, _cmd, 0.9)
 
     # -- Volume absoluto ("volume 50", "coloca o volume em 70") --
+    # "bota"/"puxa" tambem chegam aqui: o ramo "toca X" acima os aceita
+    # como verbos de musica, mas a guarda la deixa o volume passar.
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:coloca|colocar|deixa|deixar|"
-                 r"ajusta|ajustar)?\s*(?:o\s+)?volume\s+(?:em\s+|para\s+|pra\s+)?"
+                 r"ajusta|ajustar|bota|puxa)?\s*(?:o\s+)?volume\s+(?:em\s+|para\s+|pra\s+)?"
                  r"(\d{1,3})\s*$", texto)
     if m:
         return _resultado("spotify_volume", m.group(1),
@@ -1298,6 +1310,14 @@ _AUTOTESTE = [
     ("toca a musica imagine", "spotify_tocar", "imagine"),
     ("toca a musica evidencia no spotify", "spotify_tocar", "evidencia"),
     ("coloca imagine pra tocar", "spotify_tocar", "imagine"),
+    ("poe imagine pra tocar", "spotify_tocar", "imagine"),
+    ("puxa imagine pra tocar", "spotify_tocar", "imagine"),
+    ("bota imagine pra tocar", "spotify_tocar", "imagine"),
+    ("puxa a musica imagine", "spotify_tocar", "imagine"),
+    ("reproduz imagine", "spotify_tocar", "imagine"),
+    ("toca a imagine", "spotify_tocar", "imagine"),
+    ("bota o volume em 70", "spotify_volume", "70"),
+    ("puxa o volume em 70", "spotify_volume", "70"),
     ("quero ouvir imagine", "spotify_tocar", "imagine"),
     ("ouvir imagine", "spotify_tocar", "imagine"),
     ("poe imagine no spotify", "spotify_tocar", "imagine"),

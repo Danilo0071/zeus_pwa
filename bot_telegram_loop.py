@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import time
 import hmac
@@ -40,7 +41,14 @@ except Exception:
     _FERRAMENTAS_MOD = None
 try:
     import zeus_intencoes as _INTENCOES_MOD
-except Exception:
+except Exception as _e_intencoes:
+    # (log() ainda nao existe aqui: o import roda antes de `def log`.)
+    # NUNCA engolir calado: se o modulo nao carregar, o roteamento em
+    # linguagem natural some e as frases caem na LLM sem ninguem ver.
+    print(f"[zeus_intencoes] FALHOU ao importar zeus_intencoes: "
+          f"{type(_e_intencoes).__name__}: {_e_intencoes} — roteamento "
+          f"em linguagem natural (Spotify, GitHub, trader) DESLIGADO.",
+          flush=True)
     _INTENCOES_MOD = None
 try:
     import zeus_curiosidade as _CURIOSIDADE_MOD
@@ -58,7 +66,10 @@ except Exception:
 ZEUS_TRADER_ESTADO_OK = _TRADER_ESTADO_MOD is not None
 try:
     from zeus_intencoes import detectar_intencao as _nl_detectar_intencao
-except Exception:
+except Exception as _e_nl:
+    print(f"[zeus_intencoes] FALHOU ao importar detectar_intencao: "
+          f"{type(_e_nl).__name__}: {_e_nl} — perguntas ao trader em "
+          f"linguagem natural DESLIGADAS.", flush=True)
     _nl_detectar_intencao = None
 ZEUS_INTENCOES_OK = _nl_detectar_intencao is not None
 try:
@@ -4349,6 +4360,9 @@ def _tg_spotify_comando(acao, argumento=None):
         # original ("Evidência"), nao o normalizado do detector.
         termo = re.sub(r"(?i)^(a|o|uma|aquela|essa)\s+m[uú]sica(?:\s+|$)",
                        "", termo).strip()
+        # "poe Evidência pra tocar" chegava a busca como
+        # q="evidencia pra tocar": tira o sufixo.
+        termo = re.sub(r"(?i)\s+pr[aá]\s+tocar\s*$", "", termo).strip()
         if not termo or termo.lower() in ("musica", "música"):
             # Pedido vago ("toca uma musica", "toca aquela musica"):
             # pergunta qual musica em vez de buscar "uma musica".
@@ -4356,6 +4370,13 @@ def _tg_spotify_comando(acao, argumento=None):
         _m_pl = re.match(r"(?i)^a\s+playlist\s+(.+)$", termo)
         if _m_pl:
             return _tg_spotify_playlist(_m_pl.group(1))
+        # Artigo solto no inicio ("toca a Evidência" -> "Evidência").
+        # Depois do teste de playlist, para "a playlist X" nao virar
+        # "playlist X" e perder o ramo acima. Um "a"/"o" sozinho vira
+        # vazio e cai no "Qual música..." abaixo.
+        termo = re.sub(r"(?i)^(a|o)(?:\s+|$)", "", termo).strip()
+        if not termo:
+            return "Qual música você quer ouvir?"
         return _tg_spotify_tocar(termo)
     if acao == "playlist":
         return _tg_spotify_playlist(arg)
@@ -7109,6 +7130,11 @@ def main():
         return
 
     log(resumo_provedores())
+    # Linha de boot obrigatoria: se o detector nao carregou, isso tem
+    # que aparecer no log do host na primeira linha do boot (antes, a
+    # variavel existia e nunca era usada/logada em lugar nenhum).
+    log(f"[Assistente] ZEUS_INTENCOES_OK={ZEUS_INTENCOES_OK} "
+        f"({'detector de intencoes em linguagem natural ativo' if ZEUS_INTENCOES_OK else 'FALHOU — frases sem o prefixo zeus vao para a LLM'})")
     log(f"[Config] Binance {'DEMO' if BINANCE_USE_DEMO else 'REAL'} -> {BINANCE_BASE_URL} | TESTE_AUTO_DEMO={TESTE_AUTO_DEMO} | vigília {INTERVALO_VIGILIA_SEG}s / varredura {INTERVALO_VARREDURA_SEG}s")
     log(
         f"[Config] Watchlist: {', '.join(WATCHLIST_SYMBOLS[:WATCHLIST_MAX])} | "
@@ -7169,6 +7195,15 @@ def main():
                 pass
         return
 
+    # Modo continuo (polling): derruba um webhook pendurado UMA vez na
+    # partida (espelho do modo janela), para o webhook nao roubar os
+    # updates do polling.
+    try:
+        requests.get(f"https://api.telegram.org/bot{TG_TOKEN}/deleteWebhook",
+                     timeout=(4, 8))
+    except Exception:
+        pass
+
     carregar_estado()
     threading.Thread(target=rotina_estudo, daemon=True).start()
     time.sleep(3)
@@ -7178,6 +7213,9 @@ def main():
     threading.Thread(target=rotina_meta_lote, daemon=True).start()
 
     offset = None
+    # 409s seguidos: outro processo esta lendo com o mesmo token. Um
+    # 200 zera (prova que este processo voltou a ler).
+    _conflitos_409 = 0
     while True:
         try:
             params = {"timeout": 20}
@@ -7190,12 +7228,21 @@ def main():
                 timeout=25,
             )
             if r.status_code == 409:
-                log("Aviso 409: outro leitor ativo no mesmo token; aguardando 10s...")
+                _conflitos_409 += 1
+                log(f"ERRO 409 ({_conflitos_409}/5): outro leitor ativo no mesmo token; aguardando 10s...")
+                if _conflitos_409 >= 5:
+                    # Antes o loop esperava 10s para sempre e o processo
+                    # velho segurava o token indefinidamente enquanto o
+                    # novo fingia saude. Encerra: o deployment mostra a
+                    # falha em vez de esconde-la.
+                    log("ERRO 409 x5: outro processo segura o token ha ~50s; ENCERRANDO este processo.")
+                    sys.exit(1)
                 time.sleep(10)
                 continue
             if r.status_code != 200:
                 time.sleep(3)
                 continue
+            _conflitos_409 = 0
 
             for att in r.json().get("result", []):
                 offset = att["update_id"] + 1
