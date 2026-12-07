@@ -124,6 +124,7 @@ URL_APP_PADRAO = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
 _CANDIDATOS_GITHUB = ("AgenteGitHub", "ClienteGitHub", "GitHubClient", "GithubClient")
 _CANDIDATOS_NAVEGADOR = ("AgenteNavegador", "Navegador", "AgenteBrowser")
 _CANDIDATOS_TESTES = ("AgenteTestes", "Testes", "AgenteTestesSandbox")
+_CANDIDATOS_SANDBOX = ()  # sandbox_executor e funcional; vale pelas funcoes
 # Os três módulos novos são funcionais (sem classe): o que vale são as
 # funções esperadas em nível de módulo.
 _CANDIDATOS_ACESSIBILIDADE: tuple = ()
@@ -500,6 +501,7 @@ class OrquestradorEvolucao:
         github_client: Any = None,
         navegador: Any = None,
         testes: Any = None,
+        sandbox: Any = None,
         acessibilidade: Any = None,
         resiliencia: Any = None,
         paginas: Any = None,
@@ -541,6 +543,11 @@ class OrquestradorEvolucao:
             _tentar_instanciar_irmao(
                 "agente_testes", _CANDIDATOS_TESTES,
                 funcoes_esperadas=("validar_mudanca",))
+        self.sandbox = sandbox if sandbox is not None else \
+            _tentar_instanciar_irmao(
+                "sandbox_executor", _CANDIDATOS_SANDBOX,
+                funcoes_esperadas=("executar_codigo", "empacotar_modulo",
+                                   "validar_sintaxe"))
         self.acessibilidade = acessibilidade if acessibilidade is not None else \
             _tentar_instanciar_irmao(
                 "zeus_acessibilidade", _CANDIDATOS_ACESSIBILIDADE,
@@ -859,46 +866,140 @@ class OrquestradorEvolucao:
         arquivos: list,
         arquivos_antes: Optional[dict] = None,
     ) -> dict:
-        """Valida os arquivos em rascunho no sandbox via agente de testes.
+        """Valida os arquivos em rascunho no sandbox.
 
-        Chama a assinatura real do módulo irmão,
-        ``validar_mudanca(arquivos_antes, arquivos_depois, testes=[...])``
-        (dicts ``{path: conteudo}``; os testes vão como código-fonte), com
-        fallback para a assinatura simples ``validar_mudanca(arquivos)``
-        usada pelos mocks.
+        Precedencia (decisao de integracao):
+        1. Cliente ``testes`` injetado (ou auto-instanciado) continua
+           sendo o validador quando existe — o caminho antigo, sem
+           mudanca de comportamento. O sandbox nao o substitui: o
+           cliente ``testes`` e o validador de referencia e o __main__
+           deste modulo depende dele (mock injetado com flag de falha).
+        2. Sem cliente ``testes``, o sandbox_executor valida: sintaxe
+           de cada .py com validar_sintaxe + execucao dos arquivos de
+           teste com executar_codigo, com os arquivos do rascunho
+           materializados num diretorio temporario para os testes
+           importarem os modulos gerados.
+        3. Sem nenhum dos dois, {"disponivel": False}.
+        A pre-validacao de sintaxe (WIRING_A §3.1) roda antes de tudo:
+        erro de sintaxe reprova o rascunho sem executar nada.
         """
-        if self.testes is None:
-            return {"disponivel": False, "motivo": "agente de testes indisponível"}
-        metodo = getattr(self.testes, "validar_mudanca", None)
-        if not callable(metodo):
-            return {"disponivel": False, "motivo": "testes sem validar_mudanca"}
         depois = {a.get("path", ""): a.get("conteudo", "")
                   for a in arquivos if isinstance(a, dict) and a.get("path")}
-        antes = dict(arquivos_antes or {})
         testes_codigo = [a.get("conteudo", "") for a in arquivos
                          if isinstance(a, dict)
                          and "test" in str(a.get("path", "")).lower()]
+        # Pre-validacao de sintaxe (sandbox_executor, WIRING_A §3.1):
+        # barato e sem executar nada. Erro de sintaxe reprova o rascunho
+        # aqui mesmo, sem chegar a nenhum executor de testes.
         try:
-            resultado = metodo(antes, depois,
-                               testes=testes_codigo or None)
-        except TypeError:
+            from sandbox_executor import validar_sintaxe as _validar_sintaxe
+            for _arq in arquivos:
+                if not isinstance(_arq, dict) or not _arq.get("path"):
+                    continue
+                _caminho = str(_arq.get("path", ""))
+                _ling = "python" if _caminho.endswith(".py") else (
+                    "bash" if _caminho.endswith(".sh") else None)
+                if _ling is None:
+                    continue
+                _ok, _erro = _validar_sintaxe(_arq.get("conteudo", ""), _ling)
+                if not _ok:
+                    return {"ok": False,
+                            "erro": "sintaxe inválida em %s: %s" % (_caminho, _erro)}
+        except ImportError:
+            pass  # sem sandbox_executor no host: segue sem a pre-validacao
+        if self.testes is not None:
+            metodo = getattr(self.testes, "validar_mudanca", None)
+            if not callable(metodo):
+                return {"disponivel": False, "motivo": "testes sem validar_mudanca"}
+            antes = dict(arquivos_antes or {})
             try:
-                resultado = metodo(arquivos)
+                resultado = metodo(antes, depois,
+                                   testes=testes_codigo or None)
             except TypeError:
                 try:
-                    resultado = metodo(arquivos=arquivos)
+                    resultado = metodo(arquivos)
+                except TypeError:
+                    try:
+                        resultado = metodo(arquivos=arquivos)
+                    except Exception as exc:
+                        return {"ok": False, "via": "agente_testes",
+                                "erro": "falha ao validar rascunho: %s" % exc}
                 except Exception as exc:
-                    return {"ok": False, "erro": "falha ao validar rascunho: %s" % exc}
+                    return {"ok": False, "via": "agente_testes",
+                            "erro": "falha ao validar rascunho: %s" % exc}
             except Exception as exc:
-                return {"ok": False, "erro": "falha ao validar rascunho: %s" % exc}
-        except Exception as exc:
-            return {"ok": False, "erro": "falha ao validar rascunho: %s" % exc}
-        if isinstance(resultado, bool):
-            return {"ok": resultado}
-        if isinstance(resultado, dict):
-            resultado.setdefault("ok", False)
-            return resultado
-        return {"ok": False, "erro": "retorno inesperado do validador: %r" % (resultado,)}
+                return {"ok": False, "via": "agente_testes",
+                        "erro": "falha ao validar rascunho: %s" % exc}
+            if isinstance(resultado, bool):
+                return {"ok": resultado, "via": "agente_testes"}
+            if isinstance(resultado, dict):
+                resultado.setdefault("ok", False)
+                resultado.setdefault("via", "agente_testes")
+                return resultado
+            return {"ok": False, "via": "agente_testes",
+                    "erro": "retorno inesperado do validador: %r" % (resultado,)}
+        if getattr(self, "sandbox", None) is not None:
+            _val = getattr(self.sandbox, "validar_sintaxe", None)
+            _exe = getattr(self.sandbox, "executar_codigo", None)
+            if callable(_val) and callable(_exe):
+                for _p, _c in depois.items():
+                    if not _p.endswith(".py"):
+                        continue
+                    try:
+                        _ok_s, _err_s = _val(_c, "python")
+                    except Exception as _e:
+                        return {"ok": False, "via": "sandbox_executor",
+                                "erro": "falha ao validar sintaxe: %s" % _e}
+                    if not _ok_s:
+                        return {"ok": False, "via": "sandbox_executor",
+                                "erro": "sintaxe inválida em %s: %s" % (_p, _err_s)}
+                if not testes_codigo:
+                    return {"ok": True, "via": "sandbox_executor",
+                            "sintaxe_ok": True, "testes": None, "erro": None}
+                # Materializa o rascunho num diretorio temporario para os
+                # testes importarem os modulos gerados (sem isso, todo
+                # teste que importa o modulo do rascunho falha com
+                # ModuleNotFoundError). Caminhos sao higienizados: so
+                # entram .py relativos, sem ".." nem caminho absoluto.
+                import shutil
+                import tempfile
+                _dir_rascunho = tempfile.mkdtemp(prefix="zeus_rascunho_")
+                try:
+                    for _p, _c in depois.items():
+                        if not _p.endswith(".py"):
+                            continue
+                        _partes = [q for q in str(_p).split("/")
+                                   if q not in ("", ".", "..")]
+                        if not _partes:
+                            continue
+                        _dest = os.path.join(_dir_rascunho, *_partes)
+                        os.makedirs(os.path.dirname(_dest), exist_ok=True)
+                        with open(_dest, "w", encoding="utf-8") as _f:
+                            _f.write(_c)
+                    for _i, _tc in enumerate(testes_codigo):
+                        _pre = ("import sys as _sys_rascunho\n"
+                                "_sys_rascunho.path.insert(0, %r)\n"
+                                % _dir_rascunho)
+                        try:
+                            _r = _exe(_pre + _tc, linguagem="python",
+                                      timeout=60, usar_docker=False)
+                        except Exception as _e:
+                            return {"ok": False, "via": "sandbox_executor",
+                                    "erro": "falha ao rodar teste %d: %s" % (_i, _e)}
+                        if not isinstance(_r, dict) or not _r.get("ok"):
+                            return {"ok": False, "via": "sandbox_executor",
+                                    "sintaxe_ok": True,
+                                    "testes": _r,
+                                    "erro": (_r or {}).get("stderr")
+                                            or "teste %d falhou na sandbox" % _i}
+                finally:
+                    shutil.rmtree(_dir_rascunho, ignore_errors=True)
+                return {"ok": True, "via": "sandbox_executor",
+                        "sintaxe_ok": True,
+                        "testes": {"ok": True, "rodados": len(testes_codigo)},
+                        "erro": None}
+        return {"disponivel": False, "motivo": "agente de testes indisponível"}
+
 
     # -- acessibilidade / resiliência (módulos novos, tolerantes) --------
 
@@ -1256,6 +1357,38 @@ class OrquestradorEvolucao:
         }
         self._adicionar_proposta(proposta)
         return proposta
+
+    def registrar_proposta_externa(self, proposta_id: str, titulo: str,
+                                   motivo: str, arquivos: dict,
+                                   evidencias: Optional[dict] = None) -> dict:
+        """Registra uma proposta cujos arquivos ja existem (ex.: pacote
+        de uma missao). Nao gera nada via LLM e nao valida nada aqui:
+        a validacao aconteceu durante a missao. A proposta nasce
+        "pendente" e so e aplicada por tratar_resposta_telegram apos
+        CONFIRMAR <id> do chat autorizado -- o mesmo portao de
+        preparar_proposta. Devolve {"ok", "proposta"} ou
+        {"ok": False, "erro"}.
+        """
+        if self.buscar_proposta(proposta_id) is not None:
+            return {"ok": False,
+                    "erro": "proposta já existe: %s" % proposta_id}
+        _arquivos = [{"path": str(p), "acao": "criar",
+                      "conteudo": str(c or "")}
+                     for p, c in (arquivos or {}).items()]
+        _prop = {
+            "id": str(proposta_id),
+            "titulo": str(titulo or ""),
+            "motivo": str(motivo or ""),
+            "arquivos": _arquivos,
+            "branch": "zeus-evolucao/%s" % proposta_id,
+            "status": "pendente",
+            "evidencias": evidencias or {"origem": "externa"},
+            "criada_em": _agora_iso(),
+            "decidida_em": None,
+            "resultado": None,
+        }
+        self._adicionar_proposta(_prop)
+        return {"ok": True, "proposta": _prop}
 
     def _adicionar_proposta(self, proposta: dict) -> None:
         """Acrescenta a proposta ao estado em memória e persiste."""

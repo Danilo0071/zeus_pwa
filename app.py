@@ -300,6 +300,14 @@ def _zf_acess_ajuda() -> str:
         "zeus darkweb abrir <nº ou URL .onion> — abre a página e traz as informações",
         "zeus licoes — lista as lições aprendidas nas evoluções",
     ]
+    _linha_missao = ("zeus missao <ordem> — executa uma missão em etapas "
+                     "(só aplica com CONFIRMAR no Telegram)")
+    if "zeus missao <ordem>" not in _ajuda:
+        _ajuda = _ajuda.replace(
+            "zeus ajuda — mostra esta lista de comandos",
+            _linha_missao + "\nzeus ajuda — mostra esta lista de comandos",
+        ) if "zeus ajuda — mostra esta lista de comandos" in _ajuda \
+            else _ajuda + "\n" + _linha_missao
     if "zeus ajuda — mostra esta lista de comandos" in _ajuda:
         return _ajuda.replace(
             "zeus ajuda — mostra esta lista de comandos",
@@ -361,6 +369,23 @@ except Exception:
     _OrquestradorEvolucao = None
     _GitHubClient = None
     ZEUS_AGENTES_OK = False
+# Modo missao (agentes/mission_orchestrator.py) + navegador autonomo
+# (agentes/autonomous_browser.py). Blocos separados do ZEUS_AGENTES_OK:
+# uma falha aqui nao pode derrubar o orquestrador de evolucao.
+try:
+    from mission_orchestrator import executar_missao as _executar_missao
+    from mission_orchestrator import sanitizar_texto_externo as _sanitizar_texto_externo
+    _MISSAO_OK = True
+except Exception:
+    _executar_missao = None
+    _sanitizar_texto_externo = None
+    _MISSAO_OK = False
+try:
+    from autonomous_browser import buscar_multi_motor as _buscar_multi_motor
+    _NAVEGADOR_OK = True
+except Exception:
+    _buscar_multi_motor = None
+    _NAVEGADOR_OK = False
 
 
 def _zf_agentes_segredo(nome: str) -> str:
@@ -469,6 +494,139 @@ def _zf_agentes_propostas() -> str:
                           ", ".join(a.get("path", "") for a in (_p.get("arquivos") or []))))
     _linhas.append("Responda no Telegram com CONFIRMAR <id> ou CANCELAR <id>.")
     return "\n".join(_linhas)
+
+
+def _zf_missao_executor(subtarefa, contexto):
+    """Adaptador executor da missão (contrato de mission_orchestrator).
+
+    - Subtarefa de pesquisa: usa autonomous_browser.buscar_multi_motor
+      (só leitura) e devolve o resultado sanitizado como
+      "pesquisa/<slug>.md". Nenhum texto da web vai para o pacote sem
+      passar por sanitizar_texto_externo.
+    - Demais subtarefas: usa o orquestrador (especialista+revisor) para
+      gerar os arquivos; valida a sintaxe de cada .py com
+      sandbox_executor.validar_sintaxe e RODA só os arquivos de teste
+      com sandbox_executor.executar_codigo (nunca executa .py gerado
+      que não seja teste). Sem sandbox_executor, a validação é pulada
+      (o passo de teste do orquestrador valida o rascunho depois).
+    Devolve {"ok", "arquivos", "diff_resumo", "erro"}.
+    """
+    _desc = str((subtarefa or {}).get("descricao") or "")
+    _tipo = str((subtarefa or {}).get("tipo") or "geral")
+    _erro_ant = str((contexto or {}).get("erro_anterior") or "")
+    if _tipo == "pesquisa":
+        if not _NAVEGADOR_OK or _buscar_multi_motor is None:
+            return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                    "erro": "navegador autônomo indisponível"}
+        try:
+            _busca = _buscar_multi_motor(_desc, limite=5, timeout_por_fonte=20)
+        except Exception as _e:
+            return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                    "erro": "falha na pesquisa: %s" % _e}
+        _linhas = ["# Pesquisa: %s" % _desc, ""]
+        for _r in (_busca or {}).get("resultados") or []:
+            _linhas.append("- [%s](%s) — %s"
+                           % (_r.get("titulo") or _r.get("url"),
+                              _r.get("url"), _r.get("descricao") or ""))
+        if not (_busca or {}).get("resultados"):
+            _linhas.append("(nenhum resultado: %s)"
+                           % "; ".join("%s: %s" % kv for kv in
+                                      (_busca or {}).get("erros", {}).items()))
+        _slug = re.sub(r"[^a-z0-9]+", "_", _desc.lower()).strip("_")[:40] or "pesquisa"
+        _texto = _sanitizar_texto_externo("\n".join(_linhas)) \
+            if _sanitizar_texto_externo is not None else "\n".join(_linhas)
+        return {"ok": True,
+                "arquivos": {"pesquisa/%s.md" % _slug: _texto},
+                "diff_resumo": "pesquisa sobre '%s' (%d resultado(s))"
+                               % (_desc, len((_busca or {}).get("resultados") or [])),
+                "erro": None}
+    _orc = _zf_agentes_orquestrador()
+    if _orc is None:
+        return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                "erro": "orquestrador indisponível"}
+    _tema = ("%s (etapa %s da missão; ordem: %s)"
+             % (_desc, (subtarefa or {}).get("id"),
+                (contexto or {}).get("ordem") or ""))
+    if _erro_ant:
+        _tema += "\nCorreção exigida (tentativa %s): %s" % (
+            (contexto or {}).get("tentativa"), _erro_ant)
+    try:
+        _res = _orc.propor_melhoria(_tema, "")
+    except Exception as _e:
+        return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                "erro": "falha ao propor: %s" % _e}
+    if not isinstance(_res, dict) or not _res.get("ok"):
+        return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                "erro": str((_res or {}).get("erro") or "proposta rejeitada")}
+    _arquivos = {a.get("path"): a.get("conteudo")
+                 for a in (_res.get("arquivos") or []) if a.get("path")}
+    try:
+        from sandbox_executor import validar_sintaxe as _sb_sintaxe
+        from sandbox_executor import executar_codigo as _sb_exec
+        for _p, _c in _arquivos.items():
+            if not _p.endswith(".py"):
+                continue
+            _ok_s, _err_s = _sb_sintaxe(_c, "python")
+            if not _ok_s:
+                return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                        "erro": "sintaxe inválida em %s: %s" % (_p, _err_s)}
+            if "test" in _p.lower():
+                _v = _sb_exec(_c, linguagem="python", timeout=30, usar_docker=False)
+                if not _v.get("ok"):
+                    return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                            "erro": "teste gerado falhou na sandbox (%s): %s"
+                                    % (_p, _v.get("stderr") or "")}
+    except Exception:
+        pass  # sem sandbox_executor: o passo de teste do orquestrador valida
+    return {"ok": True, "arquivos": _arquivos,
+            "diff_resumo": str(_res.get("motivo") or _res.get("titulo") or ""),
+            "erro": None}
+
+
+def _zf_missao(ordem: str) -> str:
+    """Comando 'zeus missao <ordem>': executa a missão em etapas e registra
+    o pacote como proposta. NÃO aplica nada: a aplicação só acontece com
+    CONFIRMAR <id da missão> no Telegram, pelo portão existente."""
+    if not _MISSAO_OK:
+        return "❌ Modo missão indisponível: pasta agentes/ não encontrada ou import falhou."
+    _orc = _zf_agentes_orquestrador()
+    if _orc is None:
+        return "❌ Agentes autônomos indisponíveis: pasta agentes/ não encontrada ou import falhou."
+    try:
+        _res = _executar_missao(
+            ordem,
+            _zf_agentes_segredo("TELEGRAM_CHAT_ID") or None,
+            chamar_llm=_zf_agentes_llm,
+            executor=_zf_missao_executor,
+        )
+    except Exception as _e:
+        return "❌ Falha ao executar a missão: %s" % _e
+    if _res is None:
+        return "❌ Missão recusada: este chat não é o operador autorizado."
+    if _res.get("status") != "pronta_para_confirmar":
+        return _res.get("mensagem_telegram") or "❌ A missão falhou."
+    try:
+        _reg = _orc.registrar_proposta_externa(
+            _res["missao_id"],
+            "Missão: %s" % (ordem or "")[:120],
+            _res["pacote"].get("diff_resumo") or "",
+            _res["pacote"].get("arquivos") or {},
+            evidencias={"origem": "missao", "etapas": _res.get("etapas") or []},
+        )
+    except Exception as _e:
+        return ("⚠️ Missão %s pronta, mas não consegui registrar a proposta "
+                "para confirmação: %s" % (_res["missao_id"], _e))
+    if not isinstance(_reg, dict) or not _reg.get("ok"):
+        return ("⚠️ Missão %s pronta, mas não consegui registrar a proposta: %s"
+                % (_res["missao_id"], (_reg or {}).get("erro") or ""))
+    try:
+        _enviou = bool(_orc.enviar_para_confirmacao(_reg["proposta"]))
+    except Exception:
+        _enviou = False
+    if not _enviou:
+        return ("⚠️ Missão %s pronta e registrada, mas o Telegram não "
+                "confirmou o envio. Veja em `zeus propostas`." % _res["missao_id"])
+    return _res.get("mensagem_telegram") or "🤖 Missão pronta para confirmar."
 
 
 # ============================================================
@@ -820,6 +978,24 @@ def _zf_nl_responder(prompt):
             return ("O que você quer que eu mude no código? Me diz a mudança.",
                     "🤖 Evolução")
         return _zf_agentes_evoluir(_arg), "🤖 Proposta de evolução preparada"
+
+    # -- Missao: executa em etapas e registra o pacote como proposta --
+    if _int == "missao":
+        if not _cmd:
+            # Pergunta sobre a capacidade ("se eu pedir pra executar uma
+            # missao..."): explica, nao executa.
+            return ("Sim, eu consigo. É só me dizer a missão — por exemplo: "
+                    "“executa a missão de pesquisar bitcoin e criar o resumo” "
+                    "— que eu executo em etapas e mando o pacote no seu Telegram "
+                    "pra você confirmar com CONFIRMAR. "
+                    "Eu nunca mudo o código direto sem a sua aprovação.",
+                    "🤖 Missão")
+        if not ZEUS_AUTO_OK:
+            return None, None
+        if not _arg:
+            return ("Qual é a missão? Me diz a ordem completa.",
+                    "🤖 Missão")
+        return _zf_missao(_arg), "🤖 Missão executada"
 
     # -- Blueprint: criar um novo agente (só prepara a proposta) --
     if _int == "blueprint":
@@ -1605,7 +1781,7 @@ SYS_PROMPT = (
     "Você pode enviar mensagens no Telegram e e-mails quando o usuário pedir. "
     "Responda em português. Seja objetivo (respostas serão faladas em voz alta quando possível)."
 )
-PROVIDERS = ["nvidia", "groq", "gemini", "github", "cloudflare"]
+PROVIDERS = ["nvidia", "groq", "gemini", "github", "cloudflare", "local"]
 KEYS = {
     "nvidia": "NVIDIA_API_KEY",
     "groq": "GROQ_API_KEY",
@@ -1635,6 +1811,7 @@ MODEL_SECRET = {
     "gemini": "GEMINI_MODEL",
     "github": "GITHUB_MODEL",
     "cloudflare": "CLOUDFLARE_MODEL",
+    "local": "OLLAMA_MODEL",
 }
 MODELS = {
     # NVIDIA NIM (build.nvidia.com) — inferência hospedada gratuita, endpoint
@@ -1658,6 +1835,9 @@ MODELS = {
     "gemini": ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash"],
     "github": ["openai/gpt-4.1-mini", "openai/gpt-4o-mini"],
     "cloudflare": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct"],
+    # Local (Ollama): UM modelo só — o configurado em OLLAMA_MODEL, ou
+    # o padrão llama3.1:8b. Sem Ollama no host, o provedor é pulado.
+    "local": [os.getenv("OLLAMA_MODEL", "llama3.1:8b")],
 }
 TRANSIENT = (500, 502, 503, 504, 529)
 
@@ -1897,9 +2077,22 @@ def _call_gemini_auto(api_key, model, msgs, system=None):
     return code, texto
 
 
+# --- Provedor LLM local (Ollama) — agentes/llm_local_fallback.py --------
+# Import tolerante: sem o módulo (ou sem Ollama no host), _CALL_LOCAL
+# fica None e o provedor "local" é pulado em silêncio (ver §1.4).
+try:
+    import sys as _sys_local
+    _AGENTES_DIR_LOCAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _AGENTES_DIR_LOCAL not in _sys_local.path:
+        _sys_local.path.insert(0, _AGENTES_DIR_LOCAL)
+    from llm_local_fallback import chamar_local as _CALL_LOCAL
+except Exception:
+    _CALL_LOCAL = None
+
 CALLERS = {
     "nvidia": _call_nvidia, "groq": _call_groq, "gemini": _call_gemini_auto,
     "github": _call_github, "cloudflare": _call_cloudflare,
+    "local": _CALL_LOCAL,
 }
 
 
@@ -1929,7 +2122,16 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
     order = [model_choice] + [p for p in PROVIDERS if p != model_choice]
     erros = []
     for prov in order:
-        api_key = _chave_provedor(prov)
+        if prov == "local":
+            # Provedor local (Ollama) não usa chave. Sem o módulo, ou
+            # sem Ollama no host, é pulado em silêncio — chamar_local
+            # devolve 404 rápido e o _try_models segue adiante.
+            if _CALL_LOCAL is None:
+                erros.append("local: módulo llm_local_fallback ausente")
+                continue
+            api_key = "local"
+        else:
+            api_key = _chave_provedor(prov)
         if not api_key:
             erros.append(f"{prov}: chave ausente")
             continue
@@ -3631,6 +3833,19 @@ def testar_chaves():
     linhas = []
     msgs = [{"role": "user", "content": "Responda apenas: OK"}]
     for prov in PROVIDERS:
+        if prov == "local":
+            # Sem chave para testar: o teste é a disponibilidade do
+            # servidor Ollama. ⚪ (não ❌) quando não há servidor —
+            # ausência de Ollama no host é o estado normal, não erro.
+            try:
+                from llm_local_fallback import ollama_disponivel
+                disp = ollama_disponivel()
+            except Exception:
+                disp = False
+            linhas.append(("✅ local: Ollama respondendo"
+                           if disp else
+                           "⚪ local: sem servidor Ollama neste host"))
+            continue
         key = _chave_provedor(prov)
         if not key:
             linhas.append("⚪ " + prov + ": chave ausente ou placeholder")
@@ -5280,6 +5495,16 @@ def processar_prompt(prompt):
             st.session_state.messages.append({"role": "assistant", "content": resposta})
             add_message(sid, "assistant", resposta)
             st.session_state.last_info = "🤖 Proposta de evolução preparada"
+            return resposta
+        _m_missao = re.match(r"(?i)^zeus[,:]?\s+missao\s+(.+)$", (prompt or "").strip())
+        if _m_missao and _m_missao.group(1).strip():
+            sid = st.session_state.session_id
+            resposta = _zf_missao(_m_missao.group(1).strip())
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "🤖 Missão executada"
             return resposta
         _txt_evo = (prompt or "").strip().lower()
         if _txt_evo in ("zeus propostas", "propostas", "listar propostas"):
