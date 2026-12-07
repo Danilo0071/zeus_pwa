@@ -4568,6 +4568,71 @@ def _assistente_fatos_recentes():
     return None
 
 
+# Resposta direta da memória (sem LLM): mesmo limiar do Streamlit
+# (LIMIAR_DIRETA = 0.88 em zeus_acoes.py). Só pergunta quase idêntica à
+# guardada dispensa a LLM. O bot NÃO pode importar zeus_acoes (ele importa
+# Streamlit, inexistente no host): a similaridade vem de
+# auto_aprendizado._similaridade (só biblioteca padrão) e a lista de
+# informação fresca é cópia local da de zeus_acoes.py.
+_ASSISTENTE_LIMIAR_DIRETA = 0.88
+
+_ASSISTENTE_PALAVRAS_INFO_FRESCA = {
+    "preco", "cotacao", "dolar", "hoje", "agora", "atual", "atualizado",
+    "atualizada", "noticia", "noticias", "ultimo", "ultima", "recente",
+    "recentes", "clima", "previsao", "resultado", "placar", "ao vivo",
+    "nesse momento", "neste momento", "quanto custa", "quanto esta",
+    "quanto ta", "selic", "ipca",
+}
+
+
+def _assistente_eh_info_fresca(texto):
+    """True se a pergunta pede dado atual (preço, notícia, clima...)."""
+    # Normalização própria (minúsculas, sem acento, pontuação -> espaço):
+    # _assistente_normalizar mantém a pontuação, e "clima?" não casaria
+    # com " clima " — por isso o tratamento aqui, igual a zeus_acoes._norm.
+    t = unicodedata.normalize("NFKD", str(texto or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = " " + re.sub(r"[^a-z0-9\s]", " ", t) + " "
+    return any((" " + g + " ") in t or t.startswith(g + " ") or t.endswith(" " + g)
+               for g in _ASSISTENTE_PALAVRAS_INFO_FRESCA)
+
+
+def _assistente_resposta_direta_memoria(texto):
+    """Resposta direta da memória (sem LLM). Devolve str ou None.
+
+    Regras: mesma fórmula de similaridade do Streamlit (0,5 Jaccard +
+    0,5 SequenceMatcher, sem stopwords), só contra a pergunta_chave ("p"),
+    limiar 0.88, pula fatos p == r, não dispara para informação fresca.
+    """
+    if not (texto or "").strip():
+        return None
+    if _assistente_eh_info_fresca(texto):
+        return None
+    try:
+        from auto_aprendizado import _similaridade as _sim_mem
+    except Exception:
+        _sim_mem = None
+    if _sim_mem is None:
+        return None
+    try:
+        dados = b2_baixar("memoria/fatos.json")
+    except Exception:
+        return None
+    fatos = dados if isinstance(dados, list) else []
+    melhor, s_melhor = None, 0.0
+    for f in fatos:
+        if not isinstance(f, dict):
+            continue
+        if f.get("p") == f.get("r"):
+            continue
+        s = _sim_mem(texto, f.get("p", ""))
+        if s > s_melhor:
+            melhor, s_melhor = f, s
+    if melhor and s_melhor >= _ASSISTENTE_LIMIAR_DIRETA:
+        return str(melhor.get("r") or "") + "\n\n🧠 respondi direto da memória"
+    return None
+
+
 def _assistente_propostas_pendentes():
     """Propostas com status pendente (propostas.json na raiz ou em agentes/)."""
     pendentes = []
@@ -5036,6 +5101,11 @@ def _assistente_responder_interno(texto, chat_id):
     # Ajuda
     if n in ("ajuda", "zeus ajuda", "help", "comandos", "o que voce faz"):
         return _assistente_ajuda()
+
+    # Resposta direta da memória (sem LLM): só pergunta quase idêntica.
+    direta = _assistente_resposta_direta_memoria(texto)
+    if direta:
+        return direta
 
     # Qualquer outra mensagem: LLM (Groq) com o contexto do perfil.
     perfil = _assistente_carregar_perfil()

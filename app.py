@@ -5390,11 +5390,21 @@ def processar_prompt(prompt):
         st.session_state.last_info = "⚡ Comando autônomo executado"
         return resposta
     resposta = _processar_prompt_original(prompt)
+    # Resposta direta da memória NÃO realimenta o extrator: ela já está
+    # guardada, e o extrator chamaria uma LLM à toa. O sinal é o last_info
+    # setado por _chat_normal (zeus_acoes.py) — o texto novo
+    # "🧠 Memória direta: ..." ou o antigo "🧠 Respondido pela memória...".
+    _veio_da_memoria = (
+        str(st.session_state.get("last_info") or "").startswith("🧠 Memória direta")
+        or str(st.session_state.get("last_info") or "")
+        == "🧠 Respondido pela memória que você me ensinou"
+    )
     # --- Autoaprendizado: aprende com a resposta em segundo plano, sem travar o chat ---
-    try:
-        _zf_auto_aprender(prompt, resposta, fonte_llm=str(st.session_state.get("model_sel", "groq")))
-    except Exception:
-        pass
+    if not _veio_da_memoria:
+        try:
+            _zf_auto_aprender(prompt, resposta, fonte_llm=str(st.session_state.get("model_sel", "groq")))
+        except Exception:
+            pass
     # --- Aprendizado automático, a cada 5 mensagens, sem nunca quebrar o chat ---
     try:
         _cont = int(st.session_state.get("_zf_memoria_contador", 0)) + 1

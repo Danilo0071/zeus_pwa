@@ -293,6 +293,32 @@ def mem_ensinar(pergunta: str, resposta: str) -> str:
 
 _STOP = {"a", "o", "as", "os", "de", "da", "do", "das", "dos", "e", "em", "um", "uma", "que", "eh", "me", "se", "no", "na"}
 
+# Escada de limiares de similaridade (0,5 x Jaccard + 0,5 x SequenceMatcher):
+#   RAG (contexto p/ LLM) >= 0.20 | dedup (não gravar 2x) >= 0.65 |
+#   resposta direta (sem LLM) >= LIMIAR_DIRETA. Só pergunta quase
+#   idêntica à guardada dispensa a LLM; o resto vira contexto p/ ela decidir.
+LIMIAR_DIRETA = 0.88
+
+# Palavras que indicam pedido de dado atual. O casamento com a pergunta
+# guardada mede redação, não estabilidade do conteúdo: sem esta guarda,
+# "qual o preço do bitcoin?" repetida à risca casaria 1,00 com um fato
+# velho e seria respondida com o valor guardado. Casar por palavra sobre
+# o texto já normalizado (sem acento, pontuação virando espaço).
+PALAVRAS_INFO_FRESCA = {
+    "preco", "cotacao", "dolar", "hoje", "agora", "atual", "atualizado",
+    "atualizada", "noticia", "noticias", "ultimo", "ultima", "recente",
+    "recentes", "clima", "previsao", "resultado", "placar", "ao vivo",
+    "nesse momento", "neste momento", "quanto custa", "quanto esta",
+    "quanto ta", "selic", "ipca",
+}
+
+
+def _eh_info_fresca(pergunta: str) -> bool:
+    """True se a pergunta pede dado atual (preço, notícia, clima...)."""
+    t = " " + _norm(pergunta or "") + " "
+    return any((" " + g + " ") in t or t.startswith(g + " ") or t.endswith(" " + g)
+               for g in PALAVRAS_INFO_FRESCA)
+
 
 def _sim(a: str, b: str) -> float:
     a = " ".join(w for w in _norm(a).split() if w not in _STOP)
@@ -304,6 +330,14 @@ def _sim(a: str, b: str) -> float:
 
 
 def mem_resposta_direta(pergunta: str):
+    """Devolve (texto, fato, score) ou (None, None, 0.0).
+
+    Resposta direta só para pergunta quase idêntica à guardada
+    (score >= LIMIAR_DIRETA), sem LLM e sem web. Não dispara para
+    informação fresca nem para fatos p == r (preferências/lembretes).
+    """
+    if _eh_info_fresca(pergunta):
+        return None, None, 0.0
     melhor, s_melhor = None, 0.0
     for f in _mem_ler():
         if f.get("p") == f.get("r"):
@@ -311,7 +345,9 @@ def mem_resposta_direta(pergunta: str):
         s = _sim(pergunta, f.get("p", ""))
         if s > s_melhor:
             melhor, s_melhor = f, s
-    return melhor["r"] if melhor and s_melhor >= 0.88 else None
+    if melhor and s_melhor >= LIMIAR_DIRETA:
+        return melhor["r"], melhor, s_melhor
+    return None, None, 0.0
 
 
 def mem_contexto(pergunta: str, n: int = 3) -> str:
@@ -510,12 +546,14 @@ def _chat_normal(prompt: str) -> str:
     escolhido = ss.get("model_sel", "groq")
     ss.messages.append({"role": "user", "content": prompt})
 
-    direta = mem_resposta_direta(prompt)
+    direta, fato_direto, score_direto = mem_resposta_direta(prompt)
     if direta:
         ss.messages.append({"role": "assistant", "content": direta})
         g["add_message"](sid, "user", prompt)
         g["add_message"](sid, "assistant", direta)
-        ss.last_info = "🧠 Respondido pela memória que você me ensinou"
+        ss.last_info = (
+            f"🧠 Memória direta: “{(fato_direto or {}).get('p', '')}” ({score_direto:.2f})"
+        )
         return direta
 
     prompt_llm, fonte_web = g["enriquecer_com_web"](prompt)
