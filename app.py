@@ -309,6 +309,14 @@ def _zf_acess_ajuda() -> str:
         "zeus aumenta o volume [mais um/dois] / zeus diminui o volume — volume em passos de 10",
         "zeus o que ta tocando — mostra a música atual",
     ]
+    _linhas_trader = [
+        "zeus saldo — saldo demo (ao vivo só no Telegram; aqui, o resultado dos últimos trades salvos no B2)",
+        "zeus posicoes — posições abertas (ao vivo só no Telegram)",
+        "zeus trades [hoje] — trades das últimas 24h e últimos fechados",
+        "zeus regras — regras aprendidas com os trades",
+        "zeus por que nao entrou — por que o trader não entrou (ao vivo só no Telegram)",
+        "zeus resumo trader — resumo: saldo, 24h, posições, trades e regras",
+    ]
     _linha_missao = ("zeus missao <ordem> — executa uma missão em etapas "
                      "(só aplica com CONFIRMAR no Telegram)")
     if "zeus missao <ordem>" not in _ajuda:
@@ -320,9 +328,9 @@ def _zf_acess_ajuda() -> str:
     if "zeus ajuda — mostra esta lista de comandos" in _ajuda:
         return _ajuda.replace(
             "zeus ajuda — mostra esta lista de comandos",
-            "\n".join(_linhas_dw + _linhas_spotify) + "\nzeus ajuda — mostra esta lista de comandos",
+            "\n".join(_linhas_dw + _linhas_spotify + _linhas_trader) + "\nzeus ajuda — mostra esta lista de comandos",
         )
-    return _ajuda + "\n" + "\n".join(_linhas_dw + _linhas_spotify)
+    return _ajuda + "\n" + "\n".join(_linhas_dw + _linhas_spotify + _linhas_trader)
 
 
 def _zf_acess_formatar(resposta: str) -> str:
@@ -989,6 +997,17 @@ except Exception:
     _nl_detectar_intencao = None
     ZEUS_INTENCOES_OK = False
 
+# Estado do trader (so leitura do B2): import tolerante, igual ao de
+# intencoes. O modulo zeus_trader_estado.py so le o B2 e formata
+# respostas; ele nao executa nada. Se o import falhar, a flag fica
+# False e o chat segue exatamente como antes.
+try:
+    import zeus_trader_estado as _zf_trader_estado_mod
+    ZEUS_TRADER_ESTADO_OK = True
+except Exception:
+    _zf_trader_estado_mod = None
+    ZEUS_TRADER_ESTADO_OK = False
+
 
 def _zf_nl_ultima_resposta():
     """Ultima resposta do assistente no historico (ou "" se nao houver)."""
@@ -1147,6 +1166,29 @@ def _zf_nl_responder(prompt):
                             else "Qual playlist você quer ouvir?")
             return _pergunta_sp, "🎵 Spotify"
         return _zf_spotify_comando(_acao_sp, _arg), "🎵 Spotify"
+
+    # -- Trader: estado em linguagem natural (so leitura do B2). --
+    if _int in ("trader_saldo", "trader_posicoes", "trader_trades",
+                "trader_regras", "trader_motivos", "trader_resumo"):
+        _acao_tr = {
+            "trader_saldo": "saldo",
+            "trader_posicoes": "posicoes",
+            "trader_trades": "trades",
+            "trader_regras": "regras",
+            "trader_motivos": "motivos",
+            "trader_resumo": "resumo",
+        }[_int]
+        return _zf_trader_estado_comando(_acao_tr), "📈 Trader"
+    if _int == "trader_capacidade":
+        return ("Consigo te mostrar o estado do trader a partir do último estado salvo no B2: "
+                "trades de hoje (últimas 24h), regras aprendidas e o resultado dos últimos trades. "
+                "Saldo e posições ao vivo só no Telegram — aqui vejo o último estado salvo. "
+                "É só perguntar, por exemplo: “quantos trades fiz hoje?” ou “quais as regras aprendidas?”. "
+                "Só não executo ordens pelo chat.", "📈 Trader")
+    if _int == "trader_ordem_recusada":
+        return ("Não executo ordens pelo chat — não compro, não vendo nem fecho posições por aqui. "
+                "O trader automático continua operando sozinho com as regras dele (demo, 2x, máx. 8 trades/dia). "
+                "Se quiser ver o estado, pergunta o saldo, as posições ou os trades de hoje.", "📈 Trader")
 
     # -- Propostas pendentes (mesmo guarda do ramo exato) --
     if _int == "propostas":
@@ -5496,6 +5538,88 @@ def zf_mem_contexto(pergunta: str, n: int = 4) -> str:
     return "\n".join(linhas)
 
 # ============================================================
+# TRADER: ESTADO PARA O CHAT (SO LEITURA DO B2) -- DEFINIDO AQUI DE
+# PROPOSITO, ANTES DA CHAMADA DO CHAT (render_avatar_voice), como as
+# Camadas 1 e 2: o wrapper processar_prompt e _zf_nl_responder usam
+# _zf_trader_estado_comando, e o chat roda antes das funcoes definidas
+# no final do arquivo existirem (o mesmo motivo que fez mover as
+# Camadas 1 e 2 para ca: NameError). NAO MOVER para depois do chat.
+# O app NAO opera: saldo, posicoes abertas e motivos da ultima hora
+# so existem ao vivo no Telegram; aqui tudo vem do ultimo estado
+# salvo no B2, com a hora da leitura e o aviso de frescor.
+# ============================================================
+
+
+def _zf_trader_b2_get(chave):
+    """Adaptador b2_get(chave) -> bytes|None para zeus_trader_estado.
+
+    zf_b2_get_v2 levanta FileNotFoundError (chave ausente) ou
+    RuntimeError (sem credenciais / erro de rede): os dois viram None
+    -- o modulo trata None como "nao sei" e responde com aviso, nunca
+    com zero inventado. So leitura: nunca escreve no B2."""
+    try:
+        return zf_b2_get_v2(chave)
+    except Exception:
+        return None
+
+
+def _zf_trader_estado_comando(acao, argumento=None):
+    """Despachante dos comandos de estado do trader no app (espelho do
+    _tg_trader_comando do bot, mas SO B2: nunca as funcoes embutidas do
+    app, nunca a Binance). Devolve sempre uma string em pt-BR; nunca
+    levanta. Acoes: saldo, posicoes, trades, regras, motivos, resumo."""
+    acao = (acao or "").strip().lower()
+    if acao not in ("saldo", "posicoes", "trades", "regras", "motivos", "resumo"):
+        return "Não entendi o comando do trader. Tente `zeus ajuda` para ver os comandos."
+    if not ZEUS_TRADER_ESTADO_OK or _zf_trader_estado_mod is None:
+        return ("❌ O estado do trader não está disponível aqui agora "
+                "(módulo indisponível).")
+    try:
+        snap = _zf_trader_estado_mod.coletar_snapshot_b2(_zf_trader_b2_get)
+        return _zf_trader_estado_mod.responder_snapshot(snap, acao)
+    except Exception:
+        return "❌ Não consegui ler o estado do trader no B2 agora. Tente de novo em instantes."
+
+
+def _zf_trader_estado_eh_pergunta(texto):
+    """True quando a frase pede o ESTADO do trader (numeros reais), nao
+    analise tecnica de candles. Usado pelo interceptador de roteamento
+    para nao sequestrar essas perguntas para o modo trader/B2."""
+    try:
+        det = _nl_detectar_intencao(texto) if ZEUS_INTENCOES_OK and _nl_detectar_intencao is not None else None
+    except Exception:
+        det = None
+    if isinstance(det, dict) and str(det.get("intencao") or "").startswith("trader_"):
+        return True
+    # Fallback sem o modulo de intencoes: frases exatas e padroes curtos
+    # de estado (normalizado: minusculas, sem acento). Inclui os
+    # comandos exatos "zeus ..." -- "zeus trades" sozinho nao casa com
+    # nenhum padrao de linguagem natural, mas e comando de estado.
+    try:
+        n = _zf_norm_txt(texto or "")
+    except Exception:
+        return False
+    if re.match(r"^zeus (saldo|posicoes|trades|regras|resumo trader|"
+                r"resumo do trader|por que nao entrou|por que nao entra)\b", n):
+        return True
+    padroes = (
+        r"\bquantos trades\b", r"\bmeus trades\b", r"\bultimos trades\b",
+        r"\btrades hoje\b", r"\btrades de hoje\b",
+        r"\bcomo foram meus trades\b", r"\bqual o resultado de hoje\b",
+        r"\bresultado de hoje\b", r"\bresultado do dia\b",
+        r"\bsaldo\b", r"\bmeu saldo\b", r"\bqual o saldo\b",
+        r"\bquanto .* tenho na binance\b",
+        r"\bposicoes abertas\b", r"\bposicao aberta\b",
+        r"\bta aberto agora\b", r"\besta aberto agora\b",
+        r"\bpor que nao entrou\b", r"\bpor que nao entra\b",
+        r"\bpor que nao ta operando\b", r"\bregras aprendidas\b",
+        r"\bresumo do trader\b", r"\bresumo trader\b",
+        r"\bcomo esta o trader\b",
+    )
+    return any(re.search(p, n) for p in padroes)
+
+
+# ============================================================
 # processar_prompt (wrapper com os comandos) -- DEFINIDO AQUI
 # DE PROPOSITO, ANTES DA CHAMADA DO CHAT (render_avatar_voice).
 # Por que: o Python resolve o nome global `processar_prompt` no
@@ -5685,6 +5809,28 @@ def processar_prompt(prompt):
             st.session_state.messages.append({"role": "assistant", "content": resposta})
             add_message(sid, "assistant", resposta)
             st.session_state.last_info = "🎵 Spotify"
+            return resposta
+    # --- Trader (estado, so leitura do B2): saldo, posicoes, trades,
+    # regras, motivos e resumo. Mesmo formato dos ramos exatos acima.
+    # Fica ANTES de _zf_nl_responder e do interceptador autonomo.
+    _txt_tr = (prompt or "").strip().lower()
+    _tr_simples = (
+        (("zeus saldo", "zeus saldo trade", "zeus meu saldo"), "saldo", None),
+        (("zeus posicoes", "zeus posições", "zeus posicoes abertas", "zeus posições abertas"), "posicoes", None),
+        (("zeus trades", "zeus trades hoje", "zeus ultimos trades", "zeus últimos trades", "zeus meus trades"), "trades", None),
+        (("zeus regras", "zeus regras aprendidas", "zeus aprendizado"), "regras", None),
+        (("zeus por que nao entrou", "zeus por que não entrou", "zeus por que nao entra", "zeus por que não entra"), "motivos", None),
+        (("zeus resumo trader", "zeus resumo do trader"), "resumo", None),
+    )
+    for _frases_tr, _acao_tr, _fixa_tr in _tr_simples:
+        if _txt_tr in _frases_tr:
+            sid = st.session_state.session_id
+            resposta = _fixa_tr if _fixa_tr is not None else _zf_trader_estado_comando(_acao_tr)
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "📈 Trader"
             return resposta
     # --- Autoaprendizado: atalho manual e modo estudo (só estes dois dependem do flag) ---
     if ZEUS_AUTO_OK:
@@ -8198,6 +8344,16 @@ def _zf_interceptar_roteamento_chat_trader(prompt_usuario: str) -> str | None:
     t = (prompt_usuario or "").strip()
     if not t:
         return None
+    # Estado do trader (saldo, trades, regras...) NAO e analise tecnica:
+    # devolve None para o wrapper processar_prompt responder com os
+    # numeros reais do B2 (ramos exatos + linguagem natural). Sem isso,
+    # "quantos trades hoje?" casaria `trad\w*` e receberia analise de
+    # candles em vez do estado.
+    try:
+        if _zf_trader_estado_eh_pergunta(t):
+            return None
+    except Exception:
+        pass
     low = t.lower()
     if re.search(r"\b(trad\w*|opera\w*\s+mercado|analis\w*\s+(?:o\s+)?(?:mercado|gr[aá]fico|btc|bitcoin|eth|ethusdt|btcusdt|sol|solusdt|cripto|ativo)|estrat[eé]gia|investimento|carteira|risco|stop|rsi|ema|sma|cofre|b2|selic|d[oó]lar)\b", low):
         try:

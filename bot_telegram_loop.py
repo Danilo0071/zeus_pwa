@@ -48,6 +48,16 @@ try:
 except Exception:
     _LICOES_MOD = None
 try:
+    import zeus_trader_estado as _TRADER_ESTADO_MOD
+except Exception:
+    _TRADER_ESTADO_MOD = None
+ZEUS_TRADER_ESTADO_OK = _TRADER_ESTADO_MOD is not None
+try:
+    from zeus_intencoes import detectar_intencao as _nl_detectar_intencao
+except Exception:
+    _nl_detectar_intencao = None
+ZEUS_INTENCOES_OK = _nl_detectar_intencao is not None
+try:
     import llm_local_fallback as _LOCAL_MOD
 except Exception:
     _LOCAL_MOD = None
@@ -3968,6 +3978,74 @@ def _tg_spotify(texto, chat_id):
     return None
 
 
+# ================= TRADER: ESTADO PARA O CHAT (SO LEITURA) =================
+# O chat passa a ENXERGAR o trader: saldo, posicoes, trades, regras,
+# motivos e resumo, com os numeros reais deste processo (Binance Demo ao
+# vivo + historico/regras do B2). Nenhum caminho de ordem e exposto: o
+# despachante so conhece as 6 acoes de leitura de
+# zeus_trader_estado.ACOES_LEITURA.
+
+_TRADER_ACOES_LEITURA = ("saldo", "posicoes", "trades", "regras", "motivos", "resumo")
+
+
+def _tg_trader_comando(acao, argumento=None):
+    """Despachante dos comandos de estado do trader no Telegram (mesma
+    semantica do _zf_trader_estado_comando do app, mas com dados AO VIVO:
+    Binance no momento da pergunta + memoria deste processo). Devolve
+    sempre uma string em pt-BR; nunca levanta."""
+    acao = (acao or "").strip().lower()
+    if acao not in _TRADER_ACOES_LEITURA:
+        return "Não entendi o comando do trader. Tente `zeus ajuda` para ver os comandos."
+    if _TRADER_ESTADO_MOD is None:
+        return ("❌ O módulo de estado do trader não está disponível neste robô "
+                "(pasta agentes/ incompleta).")
+    try:
+        snap = _TRADER_ESTADO_MOD.coletar_snapshot_live(
+            consultar_resultados=_resultados_cache,
+            posicoes_abertas=_posicoes_abertas,
+            texto_posicoes=_texto_posicoes_degraus,
+            hist_carregar=_hist_carregar,
+            hist_espelho=_hist_restaurar_b2,
+            regras_carregar=_regras_carregar,
+            linha_bloqueios=_linha_bloqueios,
+            ultimo_sinal_info=_ultimo_sinal_info,
+            carregar_estado=carregar_estado,
+            max_trades_dia=MAX_TRADES_DIA,
+            max_trades_hora=MAX_TRADES_HORA)
+        return _TRADER_ESTADO_MOD.responder_snapshot(snap, acao)
+    except Exception as e:
+        try:
+            log("[Trader chat] erro ao montar estado: %s" % e)
+        except Exception:
+            pass
+        return "❌ Não consegui montar o estado do trader agora. Tente de novo em instantes."
+
+
+def _tg_trader_nl_acao(n):
+    """Fallback de linguagem natural sem zeus_intencoes: devolve a acao
+    de leitura do trader ou None. ``n`` ja vem normalizado por
+    _assistente_normalizar (minusculas, sem acento). So as 6 acoes de
+    leitura -- pedidos de ordem nunca casam aqui."""
+    if "por que" in n and "nao" in n and (
+            "entrou" in n or "entra" in n or "operando" in n or "opera" in n):
+        return "motivos"
+    if "saldo" in n:
+        return "saldo"
+    if "posic" in n and ("abert" in n or "agora" in n):
+        return "posicoes"
+    if "ta aberto" in n or "esta aberto" in n:
+        return "posicoes"
+    if "trades" in n or "resultado" in n:
+        return "trades"
+    if "regras" in n:
+        return "regras"
+    if "resumo" in n and "trader" in n:
+        return "resumo"
+    if "trader" in n and ("como esta" in n or "como ta" in n):
+        return "resumo"
+    return None
+
+
 # ================= LOTE DE META (+10 USDT LÍQUIDOS) — PERSISTIDO EM JSON LOCAL =================
 _lock_lote = threading.RLock()
 _lock_envio_lote = threading.Lock()
@@ -5849,6 +5927,8 @@ def _assistente_ajuda():
         "• \"ajuda\" — esta lista\n\n"
         "📈 Trader:\n"
         "• \"status trade\", \"relatorio\", \"licoes\", \"regras\", \"vetos\"\n"
+        "• \"saldo\", \"posicoes\", \"trades\", \"por que não entrou\", \"resumo trader\"\n"
+        "• ou em linguagem natural: \"qual meu saldo?\", \"quantos trades fiz hoje?\", \"por que não entrou?\"\n"
         "• \"pausar trade\" / \"retomar trade\"\n"
         "• CONFIRMAR <id> / CANCELAR <id> — decide uma proposta de evolução\n"
         "  (ou toque em ✅ Sim / ❌ Não na mensagem da proposta; com uma só\n"
@@ -5999,6 +6079,39 @@ def _assistente_responder_interno(texto, chat_id):
     # Ajuda
     if n in ("ajuda", "zeus ajuda", "help", "comandos", "o que voce faz"):
         return _assistente_ajuda()
+
+    # Trader (linguagem natural): perguntas sobre saldo, posicoes,
+    # trades, regras, motivos e resumo usam os numeros reais do trader
+    # (ao vivo, neste processo) -- nunca a LLM. Antes da memoria direta
+    # e da LLM para a pergunta nao ser respondida com generalidade.
+    _det_tr = None
+    if _nl_detectar_intencao is not None:
+        try:
+            _det_tr = _nl_detectar_intencao(texto)
+        except Exception:
+            _det_tr = None
+    if isinstance(_det_tr, dict):
+        _int_tr = _det_tr.get("intencao")
+        if _int_tr == "trader_capacidade":
+            return ("Consigo te mostrar o estado do trader ao vivo: saldo demo, posições abertas, "
+                    "trades de hoje (últimas 24h), regras aprendidas e por que ele não entrou. "
+                    "É só perguntar, por exemplo: “qual meu saldo?” ou “por que não entrou?”. "
+                    "Só não executo ordens pelo chat — compra e venda continuam só no trader automático.")
+        if _int_tr == "trader_ordem_recusada":
+            return ("Não executo ordens pelo chat — não compro, não vendo nem fecho posições por aqui. "
+                    "O trader automático continua operando sozinho com as regras dele (demo, 2x, máx. 8 trades/dia). "
+                    "Se quiser ver o estado, pergunta o saldo, as posições ou os trades de hoje.")
+        _mapa_tr = {"trader_saldo": "saldo", "trader_posicoes": "posicoes",
+                    "trader_trades": "trades", "trader_regras": "regras",
+                    "trader_motivos": "motivos", "trader_resumo": "resumo"}
+        if _int_tr in _mapa_tr:
+            return _tg_trader_comando(_mapa_tr[_int_tr])
+    elif _nl_detectar_intencao is None:
+        # Sem o modulo de intencoes: regex curto sobre o texto
+        # normalizado (mesmas 6 acoes de leitura, nada de ordem).
+        _acao_tr = _tg_trader_nl_acao(n)
+        if _acao_tr is not None:
+            return _tg_trader_comando(_acao_tr)
 
     # Resposta direta da memória (sem LLM): só pergunta quase idêntica.
     direta = _assistente_resposta_direta_memoria(texto)
@@ -6200,6 +6313,17 @@ def tratar_update(att):
         resp = _seguro(_texto_regras) or "Sem regras no momento."
     elif texto_lower in ("vetos", "vetos llm", "auditoria llm"):
         resp = _seguro(_texto_vetos) or "Sem vetos no momento."
+    elif texto_lower in ("saldo", "saldo trade", "meu saldo"):
+        resp = _tg_trader_comando("saldo")
+    elif texto_lower in ("posicoes", "posições", "posicoes abertas", "posições abertas"):
+        resp = _tg_trader_comando("posicoes")
+    elif texto_lower in ("trades", "trades hoje", "ultimos trades", "últimos trades", "meus trades"):
+        resp = _tg_trader_comando("trades")
+    elif texto_lower in ("por que nao entrou", "por que não entrou", "por que nao entra", "por que não entra",
+                         "por que nao entrou hoje", "por que não entrou hoje"):
+        resp = _tg_trader_comando("motivos")
+    elif texto_lower in ("resumo trader", "resumo do trader"):
+        resp = _tg_trader_comando("resumo")
     elif texto_lower == "pausar trade":
         _pausa_manual = True
         resp = "⏸️ Novas entradas pausadas. Posições abertas continuam sob stop/alvo. Envie 'retomar trade' para voltar."
