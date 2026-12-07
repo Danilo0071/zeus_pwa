@@ -10,13 +10,17 @@ Roda 1x por dia (07:00 de Brasília, via workflow
    (``rotina_aprendizado_autonomo``) e consolida os fatos
    (``consolidar_memoria`` — backup versionado no B2 antes de regravar);
 4. estudo com curiosidade: escolhe até 3 temas do dia
-   (``escolher_temas`` — perfil, lacunas e conversas recentes, com
-   fallback para o tema rotativo do dia da semana), estuda cada um
-   com o ciclo existente (``ciclo_evolucao_llm`` — especialista +
-   revisor) e, com o consenso pronto, cria um CANDIDATO pendente
-   (``novo_candidato`` + ``adicionar_pendente`` no B2) e envia ao
-   Telegram a mensagem ``candidato_para_telegram`` — o usuário
-   autoriza com ``SALVAR <id>`` ou descarta com ``DESCARTAR <id>``.
+   (``escolher_temas`` — primeiro os tópicos prioritários do
+   usuário: Binance/trading de cripto e Python/análise/estudo;
+   depois perfil, lacunas e conversas recentes, com fallback
+   para o tema rotativo do dia da semana; temas já pendentes,
+   aguardando SALVAR/DESCARTAR, não são reestudados), estuda
+   cada um com o ciclo existente (``ciclo_evolucao_llm`` —
+   especialista + revisor) e, com o consenso pronto, cria um
+   CANDIDATO pendente (``novo_candidato`` + ``adicionar_pendente``
+   no B2) e envia ao Telegram a mensagem
+   ``candidato_para_telegram`` — o usuário autoriza com
+   ``SALVAR <id>`` ou descarta com ``DESCARTAR <id>``.
    O consenso NÃO é salvo direto em ``memoria/fatos.json``: só
    entra na memória depois do SALVAR (o handler é do bot vivo);
 5. sugestão de evolução: ``preparar_proposta`` monta um rascunho
@@ -647,6 +651,13 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
             perfil, conversas, ler_memoria(),
             criados_hoje=criados_hoje, max_n=MAX_CANDIDATOS_DIA,
             temas_rotativos=TEMAS,
+            # Temas já pendentes (aguardando SALVAR/DESCARTAR) não
+            # são reestudados: a escolha avança para o próximo
+            # tópico prioritário da rotação.
+            temas_ja_pendentes=[
+                str(p.get("tema") or "") for p in pendentes_atuais
+                if isinstance(p, dict)
+            ],
         )
         resumo["curiosidade"]["temas"] = [
             {"tema": t["tema"], "motivo": t["motivo"]} for t in temas_escolhidos
@@ -968,20 +979,32 @@ def _testes():
                 self.assertEqual(resumo["b2"]["banco"]["ok"], False)  # sem db no B2
                 self.assertEqual(resumo["b2"]["memoria"]["ok"], True)
                 self.assertGreaterEqual(resumo["memoria"]["rotina"].get("novos_fatos") or 0, 1)
-                # Curiosidade: 1 tema estudado virou candidato pendente.
+                # Curiosidade: 3 temas estudados viraram candidatos
+                # pendentes — 2 de trade (âncora Binance + rotação)
+                # e 1 de estudo (Python/análise/estudo). Perfil vazio
+                # e 1 conversa não chegam a ser usados: a prioridade
+                # preenche as 3 vagas do dia.
                 self.assertEqual(resumo["curiosidade"]["status"], "ok")
-                self.assertEqual(resumo["curiosidade"]["candidatos_criados"], 1)
-                self.assertEqual(resumo["curiosidade"]["pendentes"], 1)
+                self.assertEqual(resumo["curiosidade"]["candidatos_criados"], 3)
+                self.assertEqual(resumo["curiosidade"]["pendentes"], 3)
                 self.assertTrue(resumo["estudo"].get("aprendido"))
+                self.assertEqual(
+                    [t["motivo"] for t in resumo["curiosidade"]["temas"]],
+                    ["prioridade_trade", "prioridade_trade",
+                     "prioridade_estudo"])
+                self.assertTrue(
+                    resumo["curiosidade"]["temas"][0]["tema"].startswith("Binance"),
+                    "a âncora Binance é o 1º tema do dia")
                 self.assertEqual(resumo["sugestao"]["status"], "enviada")
-                # 2 envios ao Telegram: candidato + sugestão de evolução.
-                self.assertEqual(len(chamadas_tg), 2)
+                # 4 envios ao Telegram: 3 candidatos + sugestão de evolução.
+                self.assertEqual(len(chamadas_tg), 4)
                 textos_tg = [c["json"]["text"] for c in chamadas_tg]
                 for chamada in chamadas_tg:
                     self.assertIn("api.telegram.org", chamada["url"])
                 texto_candidato = [t for t in textos_tg if "SALVAR AP-" in t]
-                self.assertEqual(len(texto_candidato), 1)
-                self.assertIn("DESCARTAR AP-", texto_candidato[0])
+                self.assertEqual(len(texto_candidato), 3)
+                for texto in texto_candidato:
+                    self.assertIn("DESCARTAR AP-", texto)
                 texto_sugestao = [t for t in textos_tg if "zeus evoluir" in t]
                 self.assertEqual(len(texto_sugestao), 1)
                 self.assertNotIn("CONFIRMAR", texto_sugestao[0])
@@ -1004,9 +1027,14 @@ def _testes():
                 if isinstance(corpo_pendentes, bytes):
                     corpo_pendentes = corpo_pendentes.decode("utf-8")
                 pendentes = json.loads(corpo_pendentes)
-                self.assertEqual(len(pendentes), 1)
-                self.assertTrue(str(pendentes[0].get("id") or "").startswith("AP-"))
-                self.assertEqual(pendentes[0].get("status"), "pendente")
+                self.assertEqual(len(pendentes), 3)
+                for pendente in pendentes:
+                    self.assertTrue(str(pendente.get("id") or "").startswith("AP-"))
+                    self.assertEqual(pendente.get("status"), "pendente")
+                self.assertEqual(
+                    [p.get("motivo") for p in pendentes],
+                    ["prioridade_trade", "prioridade_trade",
+                     "prioridade_estudo"])
                 fatos_local = Path(tmp, "memoria", "fatos.json").read_text(encoding="utf-8")
                 self.assertNotIn("com só o essencial, são mais úteis", fatos_local)
 
