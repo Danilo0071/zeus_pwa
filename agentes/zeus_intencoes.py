@@ -1085,38 +1085,79 @@ def _detectar_spotify(texto):
 
     # -- Playlist ("toca a playlist X", "toca minha playlist X",
     # "continua a playlist X"): busca primeiro nas playlists DO
-    # USUARIO (inclui as privadas) e depois na busca publica. --
+    # USUARIO (inclui as privadas) e depois na busca publica. "Pasta"
+    # e sinonimo de playlist em linguagem natural ("toca a pasta
+    # rock" = playlist "rock"; a API do Spotify nao expoe pastas, so
+    # playlists -- ver _tg_spotify_playlist). --
     m = re.match(
         r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|continua|continuar|"
-        r"coloca|colocar)\s+(?:(?:a\s+)?(?:minha\s+)?playlist)\s+(.+)$", texto)
+        r"coloca|colocar|quero\s+ouvir|ouvir)\s+(?:(?:a\s+)?(?:minha\s+)?(?:playlist|pasta))\s+(.+)$", texto)
     if m:
         nome = _limpar_termo_musica(m.group(1))
         if nome is None:
             return _resultado("spotify_playlist", None, None, 0.7)
-        # "toca a playlist de curtidas" e a playlist DE curtidas, nao
-        # uma playlist chamada "de curtidas" (que nao existe e cairia
-        # numa busca publica aleatoria).
-        if nome in ("curtidas", "de curtidas", "minhas curtidas",
-                    "musicas curtidas", "mais curtidas",
-                    "as curtidas", "as musicas curtidas",
-                    "musicas mais curtidas", "as musicas mais curtidas",
-                    "de musicas curtidas", "de minhas curtidas",
-                    "de musicas mais curtidas", "das curtidas",
-                    "das musicas curtidas", "das musicas mais curtidas"):
+        # "toca a playlist/pasta de curtidas" e a playlist DE
+        # curtidas, nao uma playlist chamada "de curtidas" (que nao
+        # existe e cairia numa busca publica aleatoria). O padrao
+        # cobre tambem "pasta que eu tenho de musicas curtidas" e
+        # "pasta das minhas musicas curtidas".
+        if re.match(
+                r"^(?:(?:de|das?|da)\s+)?(?:as\s+)?(?:minhas\s+)?"
+                r"(?:musicas\s+)?(?:mais\s+)?curtidas$",
+                nome) or re.search(
+                r"que eu tenho de\s+(?:musicas\s+)?(?:mais\s+)?curtidas$",
+                nome):
             return _resultado("spotify_curtidas", None,
                               "zeus toca minhas curtidas", 0.9)
+        # "pasta/playlist de X" = a playlist X: o "de" e conector,
+        # nao parte do nome ("toca a pasta de rock" -> "rock"). So
+        # depois da checagem de curtidas acima, que precisa do "de".
+        nome = re.sub(r"^(de|da|do|das|dos)\s+", "", nome)
         return _resultado("spotify_playlist", nome, "zeus playlist " + nome, 0.9)
+
+    # -- Playlist/pasta vaga ("toca a playlist", "toca a minha
+    # pasta"): pergunta qual playlist em vez de buscar uma faixa
+    # chamada "minha pasta". Uma pasta em si nao pode ser tocada
+    # (nao ha context_uri de pasta na API do Spotify). --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
+                r"colocar|quero\s+ouvir|ouvir)\s+"
+                r"(?:(?:a\s+)?(?:minha\s+)?(?:playlist|pasta))\s*$",
+                texto):
+        return _resultado("spotify_playlist", None, None, 0.7)
 
     # -- Musicas curtidas ("toca minhas curtidas", "toca as musicas
     # curtidas"): intencao propria -- usa /me/tracks, nao busca. O
     # "mais" entre "musicas" e "curtidas" ("toca as musicas MAIS
     # curtidas do meu Spotify") tambem vale: sem ele a frase caia no
     # "toca X" generico e buscava uma faixa chamada "as musicas mais
-    # curtidas". --
+    # curtidas". "toca as curtidas" (sem "musicas"), "mostra as
+    # musicas curtidas", "musicas que eu curti/curto" e o sufixo
+    # "da minha pasta" valem tambem. --
     if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
-                r"colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+"
+                r"colocar|poe|puxa|bota|reproduz|mostra|mostrar|quero\s+ouvir|ouvir)\s+"
                 r"(?:(?:as\s+)?minhas\s+(?:musicas\s+)?(?:mais\s+)?curtidas|"
-                r"(?:as\s+)?musicas\s+(?:mais\s+)?curtidas)\s*(?:no\s+spotify)?\s*$",
+                r"(?:as\s+)?musicas\s+(?:mais\s+)?curtidas|"
+                r"(?:as\s+)?curtidas|"
+                r"(?:as\s+)?musicas\s+que\s+eu\s+(?:curti|curto|curte))"
+                r"(?:\s+(?:da|de)\s+(?:minha\s+)?pasta)?"
+                r"\s*(?:no\s+spotify)?\s*$",
+                texto):
+        return _resultado("spotify_curtidas", None,
+                          "zeus toca minhas curtidas", 0.9)
+
+    # -- Curtidas NUAS ("as musicas curtidas", "a pasta das curtidas",
+    # "musicas que eu curto"): sem verbo -- e o que sobra quando o
+    # Whisper come o verbo ("toca as musicas curtidas" -> "as musicas
+    # curtidas"). Sem este ramo a frase caia na LLM (foi assim que
+    # veio a alucinacao de Vue/localStorage). "quais sao as musicas
+    # curtidas" continua sendo pergunta (None): comeca com "quais" e
+    # nao casa aqui. Vem antes do "toca X" generico. --
+    if re.match(r"^(?:zeus\s+)?"
+                r"(?:(?:a\s+)?(?:minha\s+)?pasta\s+(?:de\s+|das\s+|da\s+)?)?"
+                r"(?:(?:as\s+)?(?:minhas\s+)?(?:musicas\s+)?(?:mais\s+)?curtidas|"
+                r"(?:as\s+)?musicas\s+que\s+eu\s+(?:curti|curto|curte))"
+                r"(?:\s+(?:da|de)\s+(?:minha\s+)?pasta)?"
+                r"\s*(?:no\s+spotify)?\s*$",
                 texto):
         return _resultado("spotify_curtidas", None,
                           "zeus toca minhas curtidas", 0.9)
@@ -1217,6 +1258,16 @@ def _detectar_spotify(texto):
             return _resultado("spotify_tocar", None, None, 0.7)
         return _resultado("spotify_tocar", termo, "zeus toca " + termo, 0.9)
 
+    # -- "toca a proxima musica" / "toca a musica anterior": proxima /
+    # anterior, nao busca de faixa. Vem antes do "toca X" generico,
+    # que engoliria o pedido como busca de faixa ("proxima musica"). --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
+                r"colocar)\s+(?:a\s+)?proxima(?:\s+musica)?\s*$", texto):
+        return _resultado("spotify_proxima", None, "zeus proxima", 0.9)
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
+                r"colocar)\s+(?:a\s+)?(?:musica\s+)?anterior\s*$", texto):
+        return _resultado("spotify_anterior", None, "zeus anterior", 0.9)
+
     # -- Tocar ("toca X", "toca X de Y", "toca X no spotify") --
     # "poe" (sem acento: o texto chega normalizado), "puxa", "bota" e
     # "reproduz" sao o mesmo pedido em linguagem natural, assim como
@@ -1255,15 +1306,41 @@ def _detectar_spotify(texto):
         return _resultado("spotify_continuar", None, "zeus continua", 0.9)
 
     # -- Proxima / pula --
+    # "pula para a proxima musica", "pula pra proxima", "vai para a
+    # proxima musica", "passa pra proxima": o "para/pra + proxima"
+    # nao existia em nenhum padrao e a frase caia na LLM (app) ou no
+    # silencio (bot, portao). "pula a musica pra proxima" idem.
+    # "avanca/passa a musica" e pular sem dizer "proxima". --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:pula|pular|avanca|avancar|"
+                r"passa|passar|vai|ir)\s+(?:para\s+|pra\s+)?(?:a\s+)?proxima"
+                r"(?:\s+musica)?\s*$", texto):
+        return _resultado("spotify_proxima", None, "zeus proxima", 0.9)
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:pula|pular|passa|passar)\s+"
+                r"(?:a\s+)?musica\s+(?:para\s+|pra\s+)?(?:a\s+)?proxima\s*$",
+                texto):
+        return _resultado("spotify_proxima", None, "zeus proxima", 0.9)
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:avanca|avancar|passa|passar)"
+                r"\s+(?:a\s+)?musica\s*$", texto):
+        return _resultado("spotify_proxima", None, "zeus proxima", 0.9)
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(pula|pular|proxima|proximo)"
-                 r"(?:\s+(?:essa|a musica|a faixa))?\s*$", texto)
+                 r"(?:\s+(?:essa|a musica|musica|a faixa|faixa))?\s*$", texto)
     if m:
         _cmd = "zeus pula" if m.group(1) in ("pula", "pular") else "zeus proxima"
         return _resultado("spotify_proxima", None, _cmd, 0.9)
 
     # -- Anterior / volta --
+    # "volta para/pra a musica anterior", "volta uma musica" e
+    # "musica anterior" nua nao existiam em nenhum padrao: caiam na
+    # LLM (app) ou no silencio (bot, portao). --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:volta|voltar)\s+"
+                r"(?:para\s+|pra\s+)?(?:a\s+)?(?:musica\s+)?anterior\s*$",
+                texto):
+        return _resultado("spotify_anterior", None, "zeus anterior", 0.9)
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:a\s+)?musica\s+anterior\s*$",
+                texto):
+        return _resultado("spotify_anterior", None, "zeus anterior", 0.9)
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(volta|voltar|anterior)"
-                 r"(?:\s+(?:a musica|a faixa|essa musica))?\s*$", texto)
+                 r"(?:\s+(?:a musica|uma musica|musica|a faixa|essa musica))?\s*$", texto)
     if m:
         _cmd = "zeus volta" if m.group(1) in ("volta", "voltar") else "zeus anterior"
         return _resultado("spotify_anterior", None, _cmd, 0.9)
@@ -1908,6 +1985,46 @@ _AUTOTESTE = [
     ("volta", "spotify_anterior", None),
     ("volta a musica", "spotify_anterior", None),
     ("anterior", "spotify_anterior", None),
+    # Curtidas/"pasta" e pula/anterior naturais (07/12/2026 ~19:30):
+    # "pasta" e sinonimo de playlist; formas nuas (o que sobra quando
+    # o Whisper come o verbo); "pula para a proxima musica".
+    ("toca a pasta de musicas curtidas", "spotify_curtidas", None),
+    ("toca a pasta das curtidas", "spotify_curtidas", None),
+    ("toca a pasta que eu tenho de musicas curtidas", "spotify_curtidas", None),
+    ("toca a pasta das minhas musicas curtidas", "spotify_curtidas", None),
+    ("toca minha pasta de musicas curtidas", "spotify_curtidas", None),
+    ("toca as curtidas", "spotify_curtidas", None),
+    ("coloca as musicas que eu curti", "spotify_curtidas", None),
+    ("musicas que eu curto", "spotify_curtidas", None),
+    ("a pasta das curtidas", "spotify_curtidas", None),
+    ("a pasta de musicas curtidas", "spotify_curtidas", None),
+    ("as musicas curtidas", "spotify_curtidas", None),
+    ("mostra as musicas curtidas", "spotify_curtidas", None),
+    ("toca as musicas curtidas da minha pasta", "spotify_curtidas", None),
+    ("coloca a pasta de musicas curtidas pra tocar", "spotify_curtidas", None),
+    ("quero ouvir a pasta de musicas curtidas", "spotify_curtidas", None),
+    ("zeus toca a pasta de musicas curtidas no spotify", "spotify_curtidas", None),
+    ("toca a pasta rock", "spotify_playlist", "rock"),
+    ("toca a pasta de rock", "spotify_playlist", "rock"),
+    ("toca a minha pasta", "spotify_playlist", None),
+    ("quais sao as musicas curtidas", None, None),
+    ("pula para a proxima musica", "spotify_proxima", None),
+    ("pula pra proxima", "spotify_proxima", None),
+    ("proxima musica", "spotify_proxima", None),
+    ("avanca a musica", "spotify_proxima", None),
+    ("passa a musica", "spotify_proxima", None),
+    ("passa pra proxima", "spotify_proxima", None),
+    ("vai para a proxima musica", "spotify_proxima", None),
+    ("pula a musica pra proxima", "spotify_proxima", None),
+    ("toca a proxima musica", "spotify_proxima", None),
+    ("zeus pula para a proxima musica", "spotify_proxima", None),
+    ("zeus toca a proxima musica", "spotify_proxima", None),
+    ("volta pra musica anterior", "spotify_anterior", None),
+    ("musica anterior", "spotify_anterior", None),
+    ("volta uma musica", "spotify_anterior", None),
+    ("volta para a musica anterior", "spotify_anterior", None),
+    ("toca a musica anterior", "spotify_anterior", None),
+    ("zeus volta pra musica anterior", "spotify_anterior", None),
     ("aumenta o volume", "spotify_volume_mais", "+1"),
     ("abaixa o volume", "spotify_volume_menos", "-1"),
     ("abaixar o volume", "spotify_volume_menos", "-1"),

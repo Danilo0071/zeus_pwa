@@ -5026,8 +5026,33 @@ def _tg_spotify_comando(acao, argumento=None):
             return ("Você pediu duas coisas juntas (tocar e um lembrete). "
                     "Qual música você quer ouvir primeiro?")
         if re.match(r"(?i)^(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?(?:mais\s+)?curtidas\s*$", termo) \
-                or re.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+(?:mais\s+)?curtidas\s*$", termo):
+                or re.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+(?:mais\s+)?curtidas\s*$", termo) \
+                or re.match(r"(?i)^(?:as\s+)?curtidas\s*$", termo):
             return _tg_spotify_curtidas()
+        # "pasta" = playlist ("toca a pasta rock" -> playlist "rock");
+        # "pasta ... curtidas" e as curtidas, nao busca de faixa; "toca
+        # a (minha) pasta" vago pergunta qual playlist (a pasta em si
+        # nao tem context_uri). "toca a proxima musica" / "toca a
+        # musica anterior" sao proxima / anterior, nao busca de faixa.
+        # (O "a musica" inicial ja foi tirado acima: "a musica
+        # anterior" chega aqui como "anterior".)
+        if re.search(r"(?i)\bpasta\b", termo) \
+                and re.search(r"(?i)\bcurtidas\b", termo):
+            return _tg_spotify_curtidas()
+        _m_pasta = re.match(r"(?i)^(?:a\s+)?(?:minha\s+)?pasta\s+(.+)$", termo)
+        if _m_pasta:
+            # "pasta de X" = a playlist X: o "de" e conector, nao
+            # parte do nome (igual ao detector).
+            _nome_pasta = re.sub(r"(?i)^(de|da|do|das|dos)\s+", "",
+                                 _m_pasta.group(1)).strip()
+            return _tg_spotify_playlist(_nome_pasta)
+        if re.match(r"(?i)^(?:a\s+)?(?:minha\s+)?pasta\s*$", termo):
+            return _tg_spotify_playlist("")
+        if re.match(r"(?i)^(?:a\s+)?pr[oó]xima(?:\s+(?:musica|música))?\s*$", termo):
+            return _tg_spotify_proxima()
+        if re.match(r"(?i)^(?:a\s+)?(?:musica|música)\s+anterior\s*$", termo) \
+                or re.match(r"(?i)^anterior\s*$", termo):
+            return _tg_spotify_anterior()
         # "outro CD" vago ("toca outro cd", "toca um outro cd"): o
         # pedido nao nomeia o album -- pergunta qual CD em vez de
         # buscar uma faixa chamada "outro cd".
@@ -5315,7 +5340,32 @@ def _tg_spotify(texto, chat_id):
         return _tg_spotify_comando("volume_mais", "+1")
     if re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|diminua|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)\b", _t):
         return _tg_spotify_comando("volume_menos", "-1")
-    _tl = _t.lower()
+    # Pula/proxima/anterior em linguagem natural ("zeus pula para a
+    # proxima musica", "zeus volta pra musica anterior", "zeus pula a
+    # musica"): sem isto o portao devolvia None e tratar_update
+    # engolia a frase em silencio -- o detector nunca era consultado
+    # porque o portao ja tinha casado o verbo ("pula"/"volta"/
+    # "proxima") em tratar_update. ("Zeus, toca a proxima musica" ja
+    # vai pelo "toca (.+)" generico acima, para o dispatch.)
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:pula|pular)\s+(?:para\s+|pra\s+)?(?:a\s+)?pr[oó]xima(?:\s+(?:musica|música))?\s*$", _t)
+    if _m:
+        return _tg_spotify_comando("proxima")
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:pula|pular)\s+(?:a\s+)?(?:musica|música)\s+(?:para\s+|pra\s+)?(?:a\s+)?pr[oó]xima\s*$", _t)
+    if _m:
+        return _tg_spotify_comando("proxima")
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:pula|pular)\s+(?:(?:a\s+)?(?:musica|música)|essa(?:\s+(?:musica|música))?)?\s*$", _t)
+    if _m:
+        return _tg_spotify_comando("proxima")
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:volta|voltar)\s+(?:para\s+|pra\s+)?(?:a\s+)?(?:(?:musica|música)\s+)?anterior\s*$", _t)
+    if _m:
+        return _tg_spotify_comando("anterior")
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:volta|voltar)\s+uma\s+(?:musica|música)\s*$", _t)
+    if _m:
+        return _tg_spotify_comando("anterior")
+    # A virgula apos "zeus" ("Zeus, pula") quebrava a comparacao exata
+    # abaixo ("zeus, pula" != "zeus pula") e o portao engolia a frase
+    # em silencio. Normaliza antes de comparar.
+    _tl = re.sub(r"^zeus[,:]?\s+", "zeus ", _t.lower()).strip()
     _simples = (
         (("zeus toca", "zeus tocar", "zeus toque"), None, "Qual música você quer ouvir?"),
         (("zeus playlist",), None, "Qual playlist você quer ouvir?"),
