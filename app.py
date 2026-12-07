@@ -5878,6 +5878,398 @@ def _zf_trader_estado_eh_pergunta(texto):
 
 
 # ============================================================
+# SPOTIFY PELO CHAT -- DEFINIDO AQUI, DE PROPOSITO, ANTES DA
+# CHAMADA DO CHAT (render_avatar_voice, no fluxo principal
+# logo abaixo). Mesmo padrao das PRs #13/#47 (processar_prompt):
+# o Python resolve o nome global no momento da CHAMADA, e o
+# chat executava ANTES destas definicoes -- "zeus toca ..."
+# caia em NameError. O `import re as _re_zf` vem junto porque
+# _zf_spotify_comando usa _re_zf e o import original ficava
+# DEPOIS da chamada do chat. NAO MOVER este bloco para depois
+# da chamada do chat.
+# ============================================================
+import re as _re_zf
+
+
+def zf_tocar_musica(nome_musica: str) -> str:
+    sp_mod = globals().get("spotipy")
+    auth_cls = globals().get("SpotifyOAuth")
+    if not sp_mod or not auth_cls:
+        try:
+            import spotipy as _sp_mod
+            from spotipy.oauth2 import SpotifyOAuth as _auth_cls
+            sp_mod, auth_cls = _sp_mod, _auth_cls
+        except Exception:
+            return "Biblioteca spotipy nao instalada."
+
+    nome_musica = (nome_musica or "").strip()
+    if not nome_musica:
+        return "Nome da musica vazio."
+
+    try:
+        fn_sec = globals().get("_secret")
+        def _ler_segredo(chave: str, padrao: str = "") -> str:
+            if callable(fn_sec):
+                try:
+                    v = fn_sec(chave)
+                    if v:
+                        return str(v)
+                except Exception:
+                    pass
+            try:
+                if "st" in globals() and hasattr(st, "secrets") and chave in st.secrets:
+                    return str(st.secrets[chave])
+            except Exception:
+                pass
+            import os as _os_zf
+            return _os_zf.environ.get(chave, padrao)
+
+        client_id = _ler_segredo("SPOTIFY_CLIENT_ID")
+        client_secret = _ler_segredo("SPOTIFY_CLIENT_SECRET")
+        refresh_token = _ler_segredo("SPOTIFY_REFRESH_TOKEN")
+        redirect_uri = _ler_segredo(
+            "SPOTIFY_REDIRECT_URI",
+            "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/",
+        )
+        if not (client_id and client_secret and refresh_token):
+            return "Faltam credenciais do Spotify nos Secrets."
+
+        auth_manager = auth_cls(
+            client_id=client_id,
+            client_secret=client_secret,
+            redirect_uri=redirect_uri,
+            scope="user-modify-playback-state user-read-playback-state",
+            cache_path=None,
+        )
+        token_info = auth_manager.refresh_access_token(refresh_token)
+        sp = sp_mod.Spotify(auth=token_info["access_token"])
+
+        results = sp.search(q=nome_musica, limit=1, type="track")
+        tracks = results.get("tracks", {}).get("items", [])
+        if not tracks:
+            return f"Nenhuma faixa encontrada para {nome_musica}."
+
+        track = tracks[0]
+        dev_id = None
+        try:
+            if callable(globals().get("_zf_sp_device")):
+                dev_id = globals()["_zf_sp_device"](sp)
+            else:
+                devs = sp.devices().get("devices", [])
+                escolhido = st.session_state.get("zf2_dev_id") if "st" in globals() else None
+                if escolhido and any(d.get("id") == escolhido for d in devs):
+                    dev_id = escolhido
+                else:
+                    ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
+                    dev_id = ativo or (devs[0].get("id") if devs else None)
+        except Exception:
+            dev_id = None
+
+        try:
+            sp.start_playback(device_id=dev_id, uris=[track["uri"]])
+            artista = track["artists"][0]["name"] if track.get("artists") else "desconhecido"
+            return f"Tocando agora: {track['name']} - {artista}"
+        except Exception as e:
+            codigo = getattr(e, "http_status", None)
+            if codigo == 404 or "NO_ACTIVE_DEVICE" in str(e):
+                return "Nenhum aparelho ativo. Abra o Spotify e de play em algo primeiro."
+            return f"Erro do Spotify: {str(e)[:150]}"
+    except Exception as e:
+        return f"Erro no Spotify: {str(e)[:150]}"
+
+
+# ------------------------------------------------------------
+# SPOTIFY PELO CHAT (reutiliza as MESMAS funcoes do painel da
+# sidebar: zf_tocar_musica + cliente spotipy via SpotifyOAuth).
+# O painel continua com a sua copia aninhada _zf_sp_cli(); aqui
+# fica a versao em nivel de modulo para o chat (mesmos segredos,
+# mesmo scope, mesmo fluxo de refresh). Sem gate CONFIRMAR:
+# reproducao e comando direto e reversivel do usuario.
+# Nunca levanta erro: devolve sempre uma string em pt-BR.
+# ------------------------------------------------------------
+_ZF_SPOTIFY_SCOPE = "user-modify-playback-state user-read-playback-state"
+_ZF_SPOTIFY_REDIRECT_URI_PADRAO = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
+_ZF_SPOTIFY_SEM_CREDENCIAL = (
+    "O Spotify ainda não foi conectado ao Zeus. Autorize uma vez e tente de novo."
+)
+_ZF_SPOTIFY_PASSO_VOLUME = 10
+
+
+def _zf_spotify_segredo(chave: str, padrao: str = "") -> str:
+    """Le um segredo do Spotify: _secret() -> st.secrets -> ambiente.
+
+    Mesmo caminho do _ler_segredo interno de zf_tocar_musica().
+    """
+    fn_sec = globals().get("_secret")
+    if callable(fn_sec):
+        try:
+            v = fn_sec(chave)
+            if v:
+                return str(v)
+        except Exception:
+            pass
+    try:
+        if "st" in globals() and hasattr(st, "secrets") and chave in st.secrets:
+            return str(st.secrets[chave])
+    except Exception:
+        pass
+    import os as _os_sp
+    return _os_sp.environ.get(chave, padrao)
+
+
+def _zf_spotify_cliente():
+    """Cliente spotipy pronto (ou None sem credencial / sem biblioteca).
+
+    Mesma fabrica do _zf_sp_cli() aninhado na sidebar: SpotifyOAuth com
+    cache_path=None + refresh_access_token a cada uso, mesmo scope.
+    """
+    sp_mod = globals().get("spotipy")
+    auth_cls = globals().get("SpotifyOAuth")
+    if not sp_mod or not auth_cls:
+        try:
+            import spotipy as _sp_mod
+            from spotipy.oauth2 import SpotifyOAuth as _auth_cls
+            sp_mod, auth_cls = _sp_mod, _auth_cls
+        except Exception:
+            return None
+    client_id = _zf_spotify_segredo("SPOTIFY_CLIENT_ID")
+    client_secret = _zf_spotify_segredo("SPOTIFY_CLIENT_SECRET")
+    refresh_token = _zf_spotify_segredo("SPOTIFY_REFRESH_TOKEN")
+    redirect_uri = _zf_spotify_segredo(
+        "SPOTIFY_REDIRECT_URI", _ZF_SPOTIFY_REDIRECT_URI_PADRAO)
+    if not (client_id and client_secret and refresh_token):
+        return None
+    try:
+        auth_manager = auth_cls(
+            client_id=client_id,
+            client_secret=client_secret,
+            redirect_uri=redirect_uri,
+            scope=_ZF_SPOTIFY_SCOPE,
+            cache_path=None,
+        )
+        token_info = auth_manager.refresh_access_token(refresh_token)
+        return sp_mod.Spotify(auth=token_info["access_token"])
+    except Exception:
+        return None
+
+
+def _zf_spotify_dispositivo(sp):
+    """Dispositivo para tocar: o de session_state (zf2_dev_id) se valido,
+    senao o ativo, senao o primeiro da lista. Mesmo criterio de
+    zf_tocar_musica() (o gancho _zf_sp_device nao existe em lugar
+    nenhum do app, entao nao e usado aqui)."""
+    try:
+        devs = sp.devices().get("devices", [])
+    except Exception:
+        return None
+    if not devs:
+        return None
+    try:
+        escolhido = st.session_state.get("zf2_dev_id") if "st" in globals() else None
+    except Exception:
+        escolhido = None
+    if escolhido and any(d.get("id") == escolhido for d in devs):
+        return escolhido
+    ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
+    return ativo or devs[0].get("id")
+
+
+def _zf_spotify_volume_atual(sp):
+    """Volume atual (0-100): do dispositivo em reproducao; senao do
+    session_state (zf_sp_vol, igual a sidebar); senao 50."""
+    try:
+        pb = sp.current_playback()
+        if isinstance(pb, dict) and isinstance(pb.get("device"), dict):
+            vol = pb["device"].get("volume_percent")
+            if vol is not None:
+                return int(vol)
+    except Exception:
+        pass
+    try:
+        return int(st.session_state.get("zf_sp_vol", 50))
+    except Exception:
+        return 50
+
+
+def _zf_spotify_erro(e):
+    """Mensagem curta em pt-BR para um erro do spotipy."""
+    codigo = getattr(e, "http_status", None)
+    if codigo == 404 or "NO_ACTIVE_DEVICE" in str(e):
+        return "Nenhum aparelho ativo. Abra o Spotify e dê play em algo primeiro."
+    if codigo == 403 or "PREMIUM" in str(e).upper():
+        return "O controle da reprodução precisa do Spotify Premium."
+    return "Erro do Spotify: %s" % str(e)[:150]
+
+
+def _zf_spotify_playlist(nome: str) -> str:
+    """Toca uma playlist pelo nome (busca publica type="playlist").
+
+    O scope atual nao inclui playlist-read-private: playlists privadas
+    do usuario podem nao aparecer na busca — nesse caso a resposta
+    avisa que falta autorizar o acesso a playlists privadas.
+    """
+    nome = (nome or "").strip()
+    if not nome:
+        return "Qual playlist você quer ouvir?"
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _ZF_SPOTIFY_SEM_CREDENCIAL
+    try:
+        results = sp.search(q=nome, limit=1, type="playlist")
+        itens = results.get("playlists", {}).get("items", [])
+        if not itens:
+            return ("Não encontrei a playlist “%s” no Spotify. Se ela for privada, "
+                    "o acesso a playlists privadas ainda não está autorizado." % nome)
+        pl = itens[0]
+        sp.start_playback(device_id=_zf_spotify_dispositivo(sp),
+                          context_uri=pl["uri"])
+        return "🎵 Tocando a playlist %s no Spotify." % (pl.get("name") or nome)
+    except Exception as e:
+        return _zf_spotify_erro(e)
+
+
+def _zf_spotify_pausar() -> str:
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _ZF_SPOTIFY_SEM_CREDENCIAL
+    try:
+        sp.pause_playback()
+        return "⏸️ Música pausada."
+    except Exception as e:
+        return _zf_spotify_erro(e)
+
+
+def _zf_spotify_continuar() -> str:
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _ZF_SPOTIFY_SEM_CREDENCIAL
+    try:
+        sp.start_playback()
+        return "▶️ Continuando a música."
+    except Exception as e:
+        return _zf_spotify_erro(e)
+
+
+def _zf_spotify_proxima() -> str:
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _ZF_SPOTIFY_SEM_CREDENCIAL
+    try:
+        sp.next_track()
+        return "⏭️ Próxima música."
+    except Exception as e:
+        return _zf_spotify_erro(e)
+
+
+def _zf_spotify_anterior() -> str:
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _ZF_SPOTIFY_SEM_CREDENCIAL
+    try:
+        sp.previous_track()
+        return "⏮️ Voltando para a música anterior."
+    except Exception as e:
+        return _zf_spotify_erro(e)
+
+
+def _zf_spotify_volume(nivel=None, delta=None) -> str:
+    """Ajusta o volume: nivel absoluto (0-100) ou delta em passos de 10
+    (mesmo passo dos botoes 🔉/🔊 da sidebar)."""
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _ZF_SPOTIFY_SEM_CREDENCIAL
+    try:
+        if nivel is not None:
+            novo = max(0, min(100, int(nivel)))
+        elif delta is not None:
+            novo = max(0, min(100, _zf_spotify_volume_atual(sp)
+                               + int(delta) * _ZF_SPOTIFY_PASSO_VOLUME))
+        else:
+            return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
+        sp.volume(novo)
+        try:
+            st.session_state["zf_sp_vol"] = novo
+        except Exception:
+            pass
+        icone = "🔉" if (delta is not None and int(delta) < 0) else "🔊"
+        return "%s Volume: %d%%." % (icone, novo)
+    except Exception as e:
+        return _zf_spotify_erro(e)
+
+
+def _zf_spotify_tocando() -> str:
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _ZF_SPOTIFY_SEM_CREDENCIAL
+    try:
+        pb = sp.current_playback()
+        if not pb or not pb.get("item"):
+            return "Nada tocando no Spotify agora."
+        item = pb["item"]
+        artistas = ", ".join(a.get("name", "") for a in item.get("artists", []))
+        nome = item.get("name", "")
+        desc = "%s — %s" % (nome, artistas) if artistas else nome
+        if pb.get("is_playing"):
+            return "🎵 Tocando agora: %s." % desc
+        return "⏸️ Pausado: %s." % desc
+    except Exception as e:
+        return _zf_spotify_erro(e)
+
+
+def _zf_spotify_comando(acao: str, argumento=None) -> str:
+    """Despachante dos comandos de Spotify do chat (ramos exatos e
+    linguagem natural usam o mesmo). Devolve sempre uma string em
+    pt-BR. Acoes: tocar, playlist, pausar, continuar, proxima,
+    anterior, volume (nivel 0-100), volume_mais/volume_menos (passos
+    de 10: argumento '+N'/'-N', padrao 1 passo), tocando."""
+    acao = (acao or "").strip().lower()
+    arg = "" if argumento is None else str(argumento).strip()
+    if acao == "tocar":
+        if not arg:
+            return "Qual música você quer ouvir?"
+        termo = _re_zf.sub(r"(?i)\s+no\s+spotify\s*$", "", arg).strip()
+        if not termo:
+            return "Qual música você quer ouvir?"
+        _m_pl = _re_zf.match(r"(?i)^a\s+playlist\s+(.+)$", termo)
+        if _m_pl:
+            return _zf_spotify_playlist(_m_pl.group(1))
+        res = zf_tocar_musica(termo)
+        if res == "Faltam credenciais do Spotify nos Secrets.":
+            return _ZF_SPOTIFY_SEM_CREDENCIAL
+        m = _re_zf.match(r"^Tocando agora: (.+) - (.+)$", res or "")
+        if m:
+            return "🎵 Tocando %s — %s no Spotify." % (m.group(1), m.group(2))
+        return res
+    if acao == "playlist":
+        return _zf_spotify_playlist(arg)
+    if acao == "pausar":
+        return _zf_spotify_pausar()
+    if acao == "continuar":
+        return _zf_spotify_continuar()
+    if acao == "proxima":
+        return _zf_spotify_proxima()
+    if acao == "anterior":
+        return _zf_spotify_anterior()
+    if acao == "volume":
+        try:
+            return _zf_spotify_volume(nivel=int(arg))
+        except Exception:
+            return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
+    if acao in ("volume_mais", "volume_menos"):
+        passos = 1
+        try:
+            passos = abs(int(arg.lstrip("+"))) if arg else 1
+        except Exception:
+            passos = 1
+        passos = max(1, min(10, passos))
+        return _zf_spotify_volume(
+            delta=passos if acao == "volume_mais" else -passos)
+    if acao == "tocando":
+        return _zf_spotify_tocando()
+    return "Não entendi o comando de Spotify. Tente `zeus ajuda` para ver os comandos."
+
+
+# ============================================================
 # processar_prompt (wrapper com os comandos) -- DEFINIDO AQUI
 # DE PROPOSITO, ANTES DA CHAMADA DO CHAT (render_avatar_voice).
 # Por que: o Python resolve o nome global `processar_prompt` no
@@ -6417,7 +6809,6 @@ with st.expander("📜 Histórico da conversa"):
 # ============================================================
 import base64 as _b64_zf
 import requests as _req_zf
-import re as _re_zf
 import ast as _ast_zf
 import inspect as _insp_zf
 
@@ -6702,384 +7093,6 @@ def zf_falar(texto: str, voz: str = None):
         return b"".join(_res) if isinstance(_res, list) else _res
     except Exception:
         return None
-
-
-def zf_tocar_musica(nome_musica: str) -> str:
-    sp_mod = globals().get("spotipy")
-    auth_cls = globals().get("SpotifyOAuth")
-    if not sp_mod or not auth_cls:
-        try:
-            import spotipy as _sp_mod
-            from spotipy.oauth2 import SpotifyOAuth as _auth_cls
-            sp_mod, auth_cls = _sp_mod, _auth_cls
-        except Exception:
-            return "Biblioteca spotipy nao instalada."
-
-    nome_musica = (nome_musica or "").strip()
-    if not nome_musica:
-        return "Nome da musica vazio."
-
-    try:
-        fn_sec = globals().get("_secret")
-        def _ler_segredo(chave: str, padrao: str = "") -> str:
-            if callable(fn_sec):
-                try:
-                    v = fn_sec(chave)
-                    if v:
-                        return str(v)
-                except Exception:
-                    pass
-            try:
-                if "st" in globals() and hasattr(st, "secrets") and chave in st.secrets:
-                    return str(st.secrets[chave])
-            except Exception:
-                pass
-            import os as _os_zf
-            return _os_zf.environ.get(chave, padrao)
-
-        client_id = _ler_segredo("SPOTIFY_CLIENT_ID")
-        client_secret = _ler_segredo("SPOTIFY_CLIENT_SECRET")
-        refresh_token = _ler_segredo("SPOTIFY_REFRESH_TOKEN")
-        redirect_uri = _ler_segredo(
-            "SPOTIFY_REDIRECT_URI",
-            "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/",
-        )
-        if not (client_id and client_secret and refresh_token):
-            return "Faltam credenciais do Spotify nos Secrets."
-
-        auth_manager = auth_cls(
-            client_id=client_id,
-            client_secret=client_secret,
-            redirect_uri=redirect_uri,
-            scope="user-modify-playback-state user-read-playback-state",
-            cache_path=None,
-        )
-        token_info = auth_manager.refresh_access_token(refresh_token)
-        sp = sp_mod.Spotify(auth=token_info["access_token"])
-
-        results = sp.search(q=nome_musica, limit=1, type="track")
-        tracks = results.get("tracks", {}).get("items", [])
-        if not tracks:
-            return f"Nenhuma faixa encontrada para {nome_musica}."
-
-        track = tracks[0]
-        dev_id = None
-        try:
-            if callable(globals().get("_zf_sp_device")):
-                dev_id = globals()["_zf_sp_device"](sp)
-            else:
-                devs = sp.devices().get("devices", [])
-                escolhido = st.session_state.get("zf2_dev_id") if "st" in globals() else None
-                if escolhido and any(d.get("id") == escolhido for d in devs):
-                    dev_id = escolhido
-                else:
-                    ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
-                    dev_id = ativo or (devs[0].get("id") if devs else None)
-        except Exception:
-            dev_id = None
-
-        try:
-            sp.start_playback(device_id=dev_id, uris=[track["uri"]])
-            artista = track["artists"][0]["name"] if track.get("artists") else "desconhecido"
-            return f"Tocando agora: {track['name']} - {artista}"
-        except Exception as e:
-            codigo = getattr(e, "http_status", None)
-            if codigo == 404 or "NO_ACTIVE_DEVICE" in str(e):
-                return "Nenhum aparelho ativo. Abra o Spotify e de play em algo primeiro."
-            return f"Erro do Spotify: {str(e)[:150]}"
-    except Exception as e:
-        return f"Erro no Spotify: {str(e)[:150]}"
-
-
-# ------------------------------------------------------------
-# SPOTIFY PELO CHAT (reutiliza as MESMAS funcoes do painel da
-# sidebar: zf_tocar_musica + cliente spotipy via SpotifyOAuth).
-# O painel continua com a sua copia aninhada _zf_sp_cli(); aqui
-# fica a versao em nivel de modulo para o chat (mesmos segredos,
-# mesmo scope, mesmo fluxo de refresh). Sem gate CONFIRMAR:
-# reproducao e comando direto e reversivel do usuario.
-# Nunca levanta erro: devolve sempre uma string em pt-BR.
-# ------------------------------------------------------------
-_ZF_SPOTIFY_SCOPE = "user-modify-playback-state user-read-playback-state"
-_ZF_SPOTIFY_REDIRECT_URI_PADRAO = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
-_ZF_SPOTIFY_SEM_CREDENCIAL = (
-    "O Spotify ainda não foi conectado ao Zeus. Autorize uma vez e tente de novo."
-)
-_ZF_SPOTIFY_PASSO_VOLUME = 10
-
-
-def _zf_spotify_segredo(chave: str, padrao: str = "") -> str:
-    """Le um segredo do Spotify: _secret() -> st.secrets -> ambiente.
-
-    Mesmo caminho do _ler_segredo interno de zf_tocar_musica().
-    """
-    fn_sec = globals().get("_secret")
-    if callable(fn_sec):
-        try:
-            v = fn_sec(chave)
-            if v:
-                return str(v)
-        except Exception:
-            pass
-    try:
-        if "st" in globals() and hasattr(st, "secrets") and chave in st.secrets:
-            return str(st.secrets[chave])
-    except Exception:
-        pass
-    import os as _os_sp
-    return _os_sp.environ.get(chave, padrao)
-
-
-def _zf_spotify_cliente():
-    """Cliente spotipy pronto (ou None sem credencial / sem biblioteca).
-
-    Mesma fabrica do _zf_sp_cli() aninhado na sidebar: SpotifyOAuth com
-    cache_path=None + refresh_access_token a cada uso, mesmo scope.
-    """
-    sp_mod = globals().get("spotipy")
-    auth_cls = globals().get("SpotifyOAuth")
-    if not sp_mod or not auth_cls:
-        try:
-            import spotipy as _sp_mod
-            from spotipy.oauth2 import SpotifyOAuth as _auth_cls
-            sp_mod, auth_cls = _sp_mod, _auth_cls
-        except Exception:
-            return None
-    client_id = _zf_spotify_segredo("SPOTIFY_CLIENT_ID")
-    client_secret = _zf_spotify_segredo("SPOTIFY_CLIENT_SECRET")
-    refresh_token = _zf_spotify_segredo("SPOTIFY_REFRESH_TOKEN")
-    redirect_uri = _zf_spotify_segredo(
-        "SPOTIFY_REDIRECT_URI", _ZF_SPOTIFY_REDIRECT_URI_PADRAO)
-    if not (client_id and client_secret and refresh_token):
-        return None
-    try:
-        auth_manager = auth_cls(
-            client_id=client_id,
-            client_secret=client_secret,
-            redirect_uri=redirect_uri,
-            scope=_ZF_SPOTIFY_SCOPE,
-            cache_path=None,
-        )
-        token_info = auth_manager.refresh_access_token(refresh_token)
-        return sp_mod.Spotify(auth=token_info["access_token"])
-    except Exception:
-        return None
-
-
-def _zf_spotify_dispositivo(sp):
-    """Dispositivo para tocar: o de session_state (zf2_dev_id) se valido,
-    senao o ativo, senao o primeiro da lista. Mesmo criterio de
-    zf_tocar_musica() (o gancho _zf_sp_device nao existe em lugar
-    nenhum do app, entao nao e usado aqui)."""
-    try:
-        devs = sp.devices().get("devices", [])
-    except Exception:
-        return None
-    if not devs:
-        return None
-    try:
-        escolhido = st.session_state.get("zf2_dev_id") if "st" in globals() else None
-    except Exception:
-        escolhido = None
-    if escolhido and any(d.get("id") == escolhido for d in devs):
-        return escolhido
-    ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
-    return ativo or devs[0].get("id")
-
-
-def _zf_spotify_volume_atual(sp):
-    """Volume atual (0-100): do dispositivo em reproducao; senao do
-    session_state (zf_sp_vol, igual a sidebar); senao 50."""
-    try:
-        pb = sp.current_playback()
-        if isinstance(pb, dict) and isinstance(pb.get("device"), dict):
-            vol = pb["device"].get("volume_percent")
-            if vol is not None:
-                return int(vol)
-    except Exception:
-        pass
-    try:
-        return int(st.session_state.get("zf_sp_vol", 50))
-    except Exception:
-        return 50
-
-
-def _zf_spotify_erro(e):
-    """Mensagem curta em pt-BR para um erro do spotipy."""
-    codigo = getattr(e, "http_status", None)
-    if codigo == 404 or "NO_ACTIVE_DEVICE" in str(e):
-        return "Nenhum aparelho ativo. Abra o Spotify e dê play em algo primeiro."
-    if codigo == 403 or "PREMIUM" in str(e).upper():
-        return "O controle da reprodução precisa do Spotify Premium."
-    return "Erro do Spotify: %s" % str(e)[:150]
-
-
-def _zf_spotify_playlist(nome: str) -> str:
-    """Toca uma playlist pelo nome (busca publica type="playlist").
-
-    O scope atual nao inclui playlist-read-private: playlists privadas
-    do usuario podem nao aparecer na busca — nesse caso a resposta
-    avisa que falta autorizar o acesso a playlists privadas.
-    """
-    nome = (nome or "").strip()
-    if not nome:
-        return "Qual playlist você quer ouvir?"
-    sp = _zf_spotify_cliente()
-    if sp is None:
-        return _ZF_SPOTIFY_SEM_CREDENCIAL
-    try:
-        results = sp.search(q=nome, limit=1, type="playlist")
-        itens = results.get("playlists", {}).get("items", [])
-        if not itens:
-            return ("Não encontrei a playlist “%s” no Spotify. Se ela for privada, "
-                    "o acesso a playlists privadas ainda não está autorizado." % nome)
-        pl = itens[0]
-        sp.start_playback(device_id=_zf_spotify_dispositivo(sp),
-                          context_uri=pl["uri"])
-        return "🎵 Tocando a playlist %s no Spotify." % (pl.get("name") or nome)
-    except Exception as e:
-        return _zf_spotify_erro(e)
-
-
-def _zf_spotify_pausar() -> str:
-    sp = _zf_spotify_cliente()
-    if sp is None:
-        return _ZF_SPOTIFY_SEM_CREDENCIAL
-    try:
-        sp.pause_playback()
-        return "⏸️ Música pausada."
-    except Exception as e:
-        return _zf_spotify_erro(e)
-
-
-def _zf_spotify_continuar() -> str:
-    sp = _zf_spotify_cliente()
-    if sp is None:
-        return _ZF_SPOTIFY_SEM_CREDENCIAL
-    try:
-        sp.start_playback()
-        return "▶️ Continuando a música."
-    except Exception as e:
-        return _zf_spotify_erro(e)
-
-
-def _zf_spotify_proxima() -> str:
-    sp = _zf_spotify_cliente()
-    if sp is None:
-        return _ZF_SPOTIFY_SEM_CREDENCIAL
-    try:
-        sp.next_track()
-        return "⏭️ Próxima música."
-    except Exception as e:
-        return _zf_spotify_erro(e)
-
-
-def _zf_spotify_anterior() -> str:
-    sp = _zf_spotify_cliente()
-    if sp is None:
-        return _ZF_SPOTIFY_SEM_CREDENCIAL
-    try:
-        sp.previous_track()
-        return "⏮️ Voltando para a música anterior."
-    except Exception as e:
-        return _zf_spotify_erro(e)
-
-
-def _zf_spotify_volume(nivel=None, delta=None) -> str:
-    """Ajusta o volume: nivel absoluto (0-100) ou delta em passos de 10
-    (mesmo passo dos botoes 🔉/🔊 da sidebar)."""
-    sp = _zf_spotify_cliente()
-    if sp is None:
-        return _ZF_SPOTIFY_SEM_CREDENCIAL
-    try:
-        if nivel is not None:
-            novo = max(0, min(100, int(nivel)))
-        elif delta is not None:
-            novo = max(0, min(100, _zf_spotify_volume_atual(sp)
-                               + int(delta) * _ZF_SPOTIFY_PASSO_VOLUME))
-        else:
-            return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
-        sp.volume(novo)
-        try:
-            st.session_state["zf_sp_vol"] = novo
-        except Exception:
-            pass
-        icone = "🔉" if (delta is not None and int(delta) < 0) else "🔊"
-        return "%s Volume: %d%%." % (icone, novo)
-    except Exception as e:
-        return _zf_spotify_erro(e)
-
-
-def _zf_spotify_tocando() -> str:
-    sp = _zf_spotify_cliente()
-    if sp is None:
-        return _ZF_SPOTIFY_SEM_CREDENCIAL
-    try:
-        pb = sp.current_playback()
-        if not pb or not pb.get("item"):
-            return "Nada tocando no Spotify agora."
-        item = pb["item"]
-        artistas = ", ".join(a.get("name", "") for a in item.get("artists", []))
-        nome = item.get("name", "")
-        desc = "%s — %s" % (nome, artistas) if artistas else nome
-        if pb.get("is_playing"):
-            return "🎵 Tocando agora: %s." % desc
-        return "⏸️ Pausado: %s." % desc
-    except Exception as e:
-        return _zf_spotify_erro(e)
-
-
-def _zf_spotify_comando(acao: str, argumento=None) -> str:
-    """Despachante dos comandos de Spotify do chat (ramos exatos e
-    linguagem natural usam o mesmo). Devolve sempre uma string em
-    pt-BR. Acoes: tocar, playlist, pausar, continuar, proxima,
-    anterior, volume (nivel 0-100), volume_mais/volume_menos (passos
-    de 10: argumento '+N'/'-N', padrao 1 passo), tocando."""
-    acao = (acao or "").strip().lower()
-    arg = "" if argumento is None else str(argumento).strip()
-    if acao == "tocar":
-        if not arg:
-            return "Qual música você quer ouvir?"
-        termo = _re_zf.sub(r"(?i)\s+no\s+spotify\s*$", "", arg).strip()
-        if not termo:
-            return "Qual música você quer ouvir?"
-        _m_pl = _re_zf.match(r"(?i)^a\s+playlist\s+(.+)$", termo)
-        if _m_pl:
-            return _zf_spotify_playlist(_m_pl.group(1))
-        res = zf_tocar_musica(termo)
-        if res == "Faltam credenciais do Spotify nos Secrets.":
-            return _ZF_SPOTIFY_SEM_CREDENCIAL
-        m = _re_zf.match(r"^Tocando agora: (.+) - (.+)$", res or "")
-        if m:
-            return "🎵 Tocando %s — %s no Spotify." % (m.group(1), m.group(2))
-        return res
-    if acao == "playlist":
-        return _zf_spotify_playlist(arg)
-    if acao == "pausar":
-        return _zf_spotify_pausar()
-    if acao == "continuar":
-        return _zf_spotify_continuar()
-    if acao == "proxima":
-        return _zf_spotify_proxima()
-    if acao == "anterior":
-        return _zf_spotify_anterior()
-    if acao == "volume":
-        try:
-            return _zf_spotify_volume(nivel=int(arg))
-        except Exception:
-            return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
-    if acao in ("volume_mais", "volume_menos"):
-        passos = 1
-        try:
-            passos = abs(int(arg.lstrip("+"))) if arg else 1
-        except Exception:
-            passos = 1
-        passos = max(1, min(10, passos))
-        return _zf_spotify_volume(
-            delta=passos if acao == "volume_mais" else -passos)
-    if acao == "tocando":
-        return _zf_spotify_tocando()
-    return "Não entendi o comando de Spotify. Tente `zeus ajuda` para ver os comandos."
 
 
 # ------------------------------------------------------------
