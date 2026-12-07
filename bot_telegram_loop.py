@@ -38,6 +38,11 @@ try:
     import zeus_ferramentas as _FERRAMENTAS_MOD
 except Exception:
     _FERRAMENTAS_MOD = None
+try:
+    import zeus_curiosidade as _CURIOSIDADE_MOD
+except Exception:
+    _CURIOSIDADE_MOD = None
+ZEUS_CURIOSIDADE_OK = _CURIOSIDADE_MOD is not None
 _ASSISTENTE_ESTADO_ARQUIVO = os.path.join(_ASSISTENTE_DIR, "assistente_estado.json")
 # (orquestrador e TEMAS são importados de forma preguiçosa, só quando usados)
 
@@ -4609,9 +4614,33 @@ def _assistente_montar_resumo_manha():
     else:
         linhas.append("📬 Propostas pendentes: nenhuma.")
     linhas.append("🔍 Índice Ahmia: %s" % _assistente_status_ahmia())
+    linhas.extend(_assistente_pendentes_curiosidade_linhas())
     linhas.append("")
     linhas.append("Diga \"ajuda\" para ver o que posso fazer.")
     return "\n".join(linhas)
+
+
+def _assistente_pendentes_curiosidade_linhas():
+    """Secao de aprendizados pendentes (curiosidade) do resumo da manha.
+
+    Tolerante: se o modulo nao existir, se o B2 falhar ou se nao houver
+    pendentes, devolve [] e a secao some do resumo, sem erro.
+    """
+    if not ZEUS_CURIOSIDADE_OK:
+        return []
+    try:
+        pendentes = _CURIOSIDADE_MOD.carregar_pendentes(b2_get=_assistente_b2_get)
+    except Exception:
+        return []
+    try:
+        texto = _CURIOSIDADE_MOD.pendentes_para_resumo(pendentes)
+    except Exception:
+        return []
+    if not texto:
+        return []
+    if isinstance(texto, (list, tuple)):
+        return [str(t) for t in texto if str(t).strip()]
+    return [str(texto)]
 
 
 # ---------------------------------------------------------------------------
@@ -5066,6 +5095,89 @@ def gerar_resposta(texto):
     return resp or "Poxa, meus servidores estão ocupados. Tente novamente em instantes!"
 
 
+# ================= CURIOSIDADE — SALVAR/DESCARTAR (gate do Danilo) ===============
+# Os candidatos a conhecimento gerados pela rotina diaria (GitHub Actions)
+# ficam em memoria/pendentes.json no B2. O bot vivo so decide o destino de
+# cada um: SALVAR grava o fato na memoria, DESCARTAR apaga sem salvar.
+# Contrato do modulo agentes/zeus_curiosidade.py (stdlib):
+#   carregar_pendentes(b2_get) -> lista de candidatos
+#   resolver_pendente(b2_get, b2_put, candidato_id) -> candidato (dict) ou None
+#       (remove o candidato dos pendentes; None = ID desconhecido)
+#   fato_de_candidato(c) -> fato (dict)
+#   registrar_fato(b2_get, b2_put, fato) -> "salvo" | "duplicado" | "erro":
+#       "salvo" = fato gravado agora; "duplicado" = fato ja estava na
+#       memoria; "erro" = nao conseguiu LER a memoria no B2 (B2 fora
+#       ou JSON corrompido) ou a gravacao falhou — NUNCA tratar como
+#       "ja existe": e erro amigavel ("tente de novo").
+#       Por compatibilidade defensiva, aceita tambem o retorno legado
+#       True (salvou) / False ou dict com "duplicado" (ja estava).
+#   pendentes_para_resumo(pendentes) -> str (ou lista de linhas); vazio se nao ha.
+_CURIOSIDADE_RE = re.compile(r"^\s*((?i:salvar|descartar))\s+(AP-[A-Za-z0-9-]+)\s*$")
+
+
+def _tg_curiosidade_responder(texto, chat_id):
+    """Trata SALVAR <id> / DESCARTAR <id> de aprendizados pendentes.
+
+    Devolve a resposta a enviar, ou None quando o comando deve ser ignorado
+    silenciosamente (chat nao autorizado, ou texto que nao e um comando de
+    curiosidade). Nunca levanta excecao para o loop do Telegram.
+    """
+    if TG_CHAT_ID and str(chat_id) != TG_CHAT_ID:
+        return None  # chat nao autorizado: ignorado silenciosamente
+    m = _CURIOSIDADE_RE.match(texto or "")
+    if not m:
+        return None
+    if not ZEUS_CURIOSIDADE_OK:
+        return ("❌ O módulo de curiosidade não está disponível agora. "
+                "Tente de novo mais tarde.")
+    verbo = m.group(1).lower()
+    candidato_id = m.group(2)
+    try:
+        candidato = _CURIOSIDADE_MOD.resolver_pendente(
+            b2_get=_assistente_b2_get, b2_put=_assistente_b2_put,
+            candidato_id=candidato_id)
+    except Exception:
+        return ("❌ Não consegui acessar os aprendizados pendentes agora. "
+                "Tente de novo mais tarde.")
+    if candidato is None:
+        return "Não encontrei um aprendizado pendente com esse ID."
+    if verbo == "descartar":
+        return "🗑️ Descartado — não foi salvo na memória."
+    # SALVAR: transforma o candidato em fato e registra na memoria.
+    try:
+        fato = _CURIOSIDADE_MOD.fato_de_candidato(candidato)
+        resultado = _CURIOSIDADE_MOD.registrar_fato(
+            b2_get=_assistente_b2_get, b2_put=_assistente_b2_put, fato=fato)
+    except Exception:
+        return "❌ Não consegui salvar na memória agora. Tente de novo mais tarde."
+    tema = ""
+    if isinstance(candidato, dict):
+        tema = str(candidato.get("tema") or "")
+    if not tema and isinstance(fato, dict):
+        tema = str(fato.get("tema") or "")
+    if not tema:
+        tema = candidato_id
+    if resultado == "salvo":
+        return "✅ Salvo na memória: %s" % tema
+    if resultado == "duplicado":
+        return "✅ Esse aprendizado já estava na memória: %s" % tema
+    if resultado == "erro":
+        return ("❌ Não consegui acessar a memória agora para salvar. "
+                "Tente de novo mais tarde.")
+    # Compatibilidade defensiva com o retorno legado (bool/dict) de
+    # versões antigas do módulo: True = salvou, False ou dict com
+    # "duplicado" = já estava. Qualquer outro valor é erro.
+    if resultado is True:
+        return "✅ Salvo na memória: %s" % tema
+    if resultado is False or (isinstance(resultado, dict)
+                             and (resultado.get("duplicado")
+                                  or resultado.get("ja_existe")
+                                  or resultado.get("ja_presente"))):
+        return "✅ Esse aprendizado já estava na memória: %s" % tema
+    return ("❌ Não consegui acessar a memória agora para salvar. "
+            "Tente de novo mais tarde.")
+
+
 def tratar_update(att):
     global _pausa_manual
     msg = att.get("message") or att.get("edited_message") or {}
@@ -5112,6 +5224,10 @@ def tratar_update(att):
         resp = "▶️ Entradas retomadas."
     elif re.match(r"(?i)^(confirmar|cancelar)\s+\S+\s*$", texto_lower):
         resp = _tg_agentes_confirmacao(texto, chat_id)
+    elif _CURIOSIDADE_RE.match(texto):
+        resp = _tg_curiosidade_responder(texto, chat_id)
+        if resp is None:
+            return  # chat nao autorizado: ignorado silenciosamente
     else:
         # ZEUS ASSISTENTE (aditivo): só o que não casou com nenhuma branch
         # acima chega aqui. None = o assistente não tratou -> fallback
