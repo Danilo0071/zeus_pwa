@@ -1235,29 +1235,67 @@ def _zf_nl_ultima_resposta():
     return ""
 
 
+# Numero de passos (1-10) numa frase de volume, para a safety net:
+# "mais N" primeiro, depois numero solto por extenso/digito (antes ou
+# depois de volume/som). Espelho em bot_telegram_loop.py
+# (_assistente_spotify_volume_passos).
+_ZF_SPOTIFY_PALAVRAS_VOLUME = {"um": 1, "dois": 2, "tres": 3, "quatro": 4,
+                               "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                               "nove": 9, "dez": 10}
+
+
+def _zf_spotify_volume_passos(n):
+    m = re.search(r"\bmais\s+(um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})\b", n)
+    if m:
+        _g = m.group(1)
+        return max(1, min(10, int(_g) if _g.isdigit()
+                          else _ZF_SPOTIFY_PALAVRAS_VOLUME.get(_g, 1)))
+    m = re.search(r"\b(um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})\b", n)
+    if m:
+        _g = m.group(1)
+        return max(1, min(10, int(_g) if _g.isdigit()
+                          else _ZF_SPOTIFY_PALAVRAS_VOLUME.get(_g, 1)))
+    return 1
+
+
 def _zf_spotify_volume_nl(prompt):
     """Fallback de volume em linguagem natural: ("acao", argumento) ou
     None. So dispara quando a frase fala de volume/som COM verbo de
     subir/descer ou numero -- "o volume esta alto" (pergunta) nao
-    casa. Rede de seguranca para formulacoes que o detector nao
-    conhece: sem ela, caiam na LLM (tutorial generico)."""
+    casa. A magnitude vem do numero solto ("aumenta tres o volume"
+    = +3, nao +1) e "por cento" vira pontos, nao niveis. Guardas:
+    volume de outro aparelho ("aumenta o volume da tv") e pergunta/
+    afirmacao sobre o volume ("o volume aumenta sozinho?") nao sao
+    comando de volume do Spotify. Rede de seguranca para formulacoes
+    que o detector nao conhece: sem ela, caiam na LLM (tutorial
+    generico)."""
     try:
         n = _zf_norm_txt(prompt or "")
     except Exception:
         n = (prompt or "").strip().lower()
+    if re.search(r"\b(tv|televisao)\b", n):
+        return None
+    if re.search(r"^(?:o\s+)?(?:volume|som)\s+(?:aumenta|aumentar|sobe|subir|"
+                 r"diminui|diminuir|diminua|abaixa|abaixar|baixa|baixar|"
+                 r"reduz|reduzir)\b", n):
+        return None
     if not re.search(r"\b(volume|som)\b", n):
         return None
+    _m_pc = re.search(r"\b(um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})\s+por\s+cento\b", n)
+    if _m_pc:
+        _g = _m_pc.group(1)
+        _pts = max(1, min(100, int(_g) if _g.isdigit()
+                          else _ZF_SPOTIFY_PALAVRAS_VOLUME.get(_g, 1)))
+        if re.search(r"\b(aumenta|aumentar|sobe|subir|mais alto)\b", n):
+            return ("volume_mais_pontos", "+%d" % _pts)
+        if re.search(r"\b(diminui|diminuir|diminua|abaixa|abaixar|baixa|baixar|reduz|"
+                     r"reduzir|mais baixo)\b", n):
+            return ("volume_menos_pontos", "-%d" % _pts)
     if re.search(r"\b(aumenta|aumentar|sobe|subir|mais alto)\b", n):
-        m = re.search(r"\bmais\s+(um|dois|tres)\b", n)
-        passos = {"um": 1, "dois": 2, "tres": 3}.get(
-            m.group(1), 1) if m else 1
-        return ("volume_mais", "+%d" % passos)
-    if re.search(r"\b(diminui|diminuir|abaixa|abaixar|baixa|baixar|reduz|"
+        return ("volume_mais", "+%d" % _zf_spotify_volume_passos(n))
+    if re.search(r"\b(diminui|diminuir|diminua|abaixa|abaixar|baixa|baixar|reduz|"
                  r"reduzir|mais baixo)\b", n):
-        m = re.search(r"\bmais\s+(um|dois|tres)\b", n)
-        passos = {"um": 1, "dois": 2, "tres": 3}.get(
-            m.group(1), 1) if m else 1
-        return ("volume_menos", "-%d" % passos)
+        return ("volume_menos", "-%d" % _zf_spotify_volume_passos(n))
     m = re.search(r"\b(volume|som)\s+no\s+(maximo|minimo)\b", n)
     if m:
         return ("volume", "100" if m.group(2) == "maximo" else "0")
@@ -1280,6 +1318,8 @@ _ZF_SPOTIFY_DUPLO_ACOES = {
     "spotify_volume": "volume",
     "spotify_volume_mais": "volume_mais",
     "spotify_volume_menos": "volume_menos",
+    "spotify_volume_mais_pontos": "volume_mais_pontos",
+    "spotify_volume_menos_pontos": "volume_menos_pontos",
     "spotify_tocando": "tocando",
 }
 
@@ -1298,6 +1338,8 @@ _ZF_SPOTIFY_DUPLO_ROTULOS = {
     "volume": "ajustar o volume",
     "volume_mais": "aumentar o volume",
     "volume_menos": "diminuir o volume",
+    "volume_mais_pontos": "aumentar o volume",
+    "volume_menos_pontos": "diminuir o volume",
     "tocando": "ver o que está tocando",
 }
 
@@ -1581,6 +1623,7 @@ def _zf_nl_responder(prompt):
                 "spotify_album", "spotify_pausar",
                 "spotify_continuar", "spotify_proxima", "spotify_anterior",
                 "spotify_volume", "spotify_volume_mais", "spotify_volume_menos",
+                "spotify_volume_mais_pontos", "spotify_volume_menos_pontos",
                 "spotify_tocando"):
         _acao_sp = {
             "spotify_tocar": "tocar",
@@ -1594,6 +1637,8 @@ def _zf_nl_responder(prompt):
             "spotify_volume": "volume",
             "spotify_volume_mais": "volume_mais",
             "spotify_volume_menos": "volume_menos",
+            "spotify_volume_mais_pontos": "volume_mais_pontos",
+            "spotify_volume_menos_pontos": "volume_menos_pontos",
             "spotify_tocando": "tocando",
         }[_int]
         if _acao_sp in ("tocar", "playlist", "album") and not _arg:
@@ -6824,8 +6869,11 @@ def _zf_spotify_playlist(nome: str) -> str:
     if _zf_spotify_normalizar(nome) in (
             "curtidas", "de curtidas", "minhas curtidas",
             "musicas curtidas", "mais curtidas", "as curtidas",
-            "as musicas curtidas", "de musicas curtidas",
-            "de minhas curtidas", "das curtidas", "das musicas curtidas"):
+            "as musicas curtidas", "musicas mais curtidas",
+            "as musicas mais curtidas", "de musicas curtidas",
+            "de minhas curtidas", "de musicas mais curtidas",
+            "das curtidas", "das musicas curtidas",
+            "das musicas mais curtidas"):
         return _zf_spotify_curtidas()
     sp = _zf_spotify_cliente()
     if sp is None:
@@ -7065,15 +7113,19 @@ def _zf_spotify_volume_chamar(sp, novo):
         raise
 
 
-def _zf_spotify_volume(nivel=None, delta=None) -> str:
-    """Ajusta o volume: nivel absoluto (0-100) ou delta em passos de 10
-    (mesmo passo dos botoes 🔉/🔊 da sidebar)."""
+def _zf_spotify_volume(nivel=None, delta=None, delta_pontos=None) -> str:
+    """Ajusta o volume: nivel absoluto (0-100), delta em passos de 10
+    (mesmo passo dos botoes 🔉/🔊 da sidebar) ou delta em PONTOS
+    ("aumenta um por cento" = +1 ponto, nao nivel)."""
     sp = _zf_spotify_cliente()
     if sp is None:
         return _ZF_SPOTIFY_SEM_CREDENCIAL
     try:
         if nivel is not None:
             novo = max(0, min(100, int(nivel)))
+        elif delta_pontos is not None:
+            novo = max(0, min(100, _zf_spotify_volume_atual(sp)
+                               + int(delta_pontos)))
         elif delta is not None:
             novo = max(0, min(100, _zf_spotify_volume_atual(sp)
                                + int(delta) * _ZF_SPOTIFY_PASSO_VOLUME))
@@ -7084,7 +7136,9 @@ def _zf_spotify_volume(nivel=None, delta=None) -> str:
             st.session_state["zf_sp_vol"] = novo
         except Exception:
             pass
-        icone = "🔉" if (delta is not None and int(delta) < 0) else "🔊"
+        icone = "🔉" if ((delta is not None and int(delta) < 0)
+                         or (delta_pontos is not None
+                             and int(delta_pontos) < 0)) else "🔊"
         return "%s Volume: %d%%." % (icone, novo)
     except Exception as e:
         return _zf_spotify_erro(e)
@@ -7116,7 +7170,8 @@ def _zf_spotify_comando(acao: str, argumento=None) -> str:
     curtidas (musicas curtidas), album (album/CD por nome), pausar,
     continuar, proxima, anterior, volume (nivel 0-100),
     volume_mais/volume_menos (passos de 10: argumento '+N'/'-N',
-    padrao 1 passo), tocando."""
+    padrao 1 passo), volume_mais_pontos/volume_menos_pontos ("por
+    cento": pontos, nao niveis), tocando."""
     acao = (acao or "").strip().lower()
     arg = "" if argumento is None else str(argumento).strip()
     if acao == "curtidas":
@@ -7126,12 +7181,23 @@ def _zf_spotify_comando(acao: str, argumento=None) -> str:
     if acao == "tocar":
         if not arg:
             return "Qual música você quer ouvir?"
-        termo = _re_zf.sub(r"(?i)\s+no\s+spotify\s*$", "", arg).strip()
+        termo = _re_zf.sub(r"(?i)\s+(?:(?:no|do|em)\s+)?(?:meu\s+)?spotify\s*$", "", arg).strip()
         if not termo:
             return "Qual música você quer ouvir?"
-        if _re_zf.match(r"(?i)^(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?curtidas\s*$", termo) \
-                or _re_zf.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+curtidas\s*$", termo):
+        # Pedido duplo misturado ("toca X e me lembra as 15h", que
+        # chega aqui pelo portao "zeus" sem passar pelo detector):
+        # nao busca o termo poluido; pergunta qual musica primeiro.
+        if _re_zf.search(r"(?i)\be\s+(?:me\s+)?(?:lembra|lembre|avisa|avise|recorda|recorde)\b", termo):
+            return ("Você pediu duas coisas juntas (tocar e um lembrete). "
+                    "Qual música você quer ouvir primeiro?")
+        if _re_zf.match(r"(?i)^(?:as\s+)?minhas\s+(?:m[uú]sicas\s+)?(?:mais\s+)?curtidas\s*$", termo) \
+                or _re_zf.match(r"(?i)^(?:as\s+)?m[uú]sicas\s+(?:mais\s+)?curtidas\s*$", termo):
             return _zf_spotify_curtidas()
+        # "outro CD" vago ("toca outro cd", "toca um outro cd"): o
+        # pedido nao nomeia o album -- pergunta qual CD em vez de
+        # buscar uma faixa chamada "outro cd".
+        if _re_zf.match(r"(?i)^(?:(?:o|um|uma)\s+)?outro\s+(?:cd|album|álbum|disco)\s*$", termo):
+            return _zf_spotify_album("")
         _m_al = _re_zf.match(r"(?i)^(?:o\s+)?(?:cd|album|álbum|disco)\s+(.+)$", termo)
         if _m_al:
             return _zf_spotify_album(_m_al.group(1))
@@ -7171,6 +7237,16 @@ def _zf_spotify_comando(acao: str, argumento=None) -> str:
         passos = max(1, min(10, passos))
         return _zf_spotify_volume(
             delta=passos if acao == "volume_mais" else -passos)
+    if acao in ("volume_mais_pontos", "volume_menos_pontos"):
+        # "por cento": pontos na escala 0-100, nao niveis de 10.
+        pontos = 1
+        try:
+            pontos = abs(int(arg.lstrip("+"))) if arg else 1
+        except Exception:
+            pontos = 1
+        pontos = max(1, min(100, pontos))
+        return _zf_spotify_volume(
+            delta_pontos=pontos if acao == "volume_mais_pontos" else -pontos)
     if acao == "tocando":
         return _zf_spotify_tocando()
     return "Não entendi o comando de Spotify. Tente `zeus ajuda` para ver os comandos."
@@ -7328,13 +7404,15 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "🎵 Spotify"
         return resposta
-    _m_sp_vol_mais = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
+    _m_sp_vol_mais = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3}))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
     if _m_sp_vol_mais:
         if _m_sp_vol_mais.group(2):
             _passos_mais = max(1, min(10, int(_m_sp_vol_mais.group(2)) // 10 or 1))
         else:
-            _passos_mais = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
-                (_m_sp_vol_mais.group(1) or "um").lower(), 1)
+            _g1_mais = _m_sp_vol_mais.group(1) or "um"
+            _passos_mais = int(_g1_mais) if _g1_mais.isdigit() else {"um": 1, "dois": 2, "tres": 3, "três": 3, "quatro": 4,
+                            "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                            "nove": 9, "dez": 10}.get(_g1_mais.lower(), 1)
         sid = st.session_state.session_id
         resposta = _zf_spotify_comando("volume_mais", "+%d" % _passos_mais)
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -7343,15 +7421,73 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "🎵 Spotify"
         return resposta
-    _m_sp_vol_menos = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
+    _m_sp_vol_menos = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|diminua|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3}))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
     if _m_sp_vol_menos:
         if _m_sp_vol_menos.group(2):
             _passos_menos = max(1, min(10, int(_m_sp_vol_menos.group(2)) // 10 or 1))
         else:
-            _passos_menos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
-                (_m_sp_vol_menos.group(1) or "um").lower(), 1)
+            _g1_menos = _m_sp_vol_menos.group(1) or "um"
+            _passos_menos = int(_g1_menos) if _g1_menos.isdigit() else {"um": 1, "dois": 2, "tres": 3, "três": 3, "quatro": 4,
+                             "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                             "nove": 9, "dez": 10}.get(_g1_menos.lower(), 1)
         sid = st.session_state.session_id
         resposta = _zf_spotify_comando("volume_menos", "-%d" % _passos_menos)
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🎵 Spotify"
+        return resposta
+    # Numero puro e "por cento" no portao ("zeus aumenta dois", "zeus
+    # aumenta um por cento"): sem isto o portao nao casa e a frase
+    # seguia para o detector (que agora tambem cobre, mas o portao
+    # fica simetrico ao do bot).
+    _num_gate_zf = r"(um|dois|tres|três|quatro|cinco|seis|sete|oito|nove|dez|\d{1,3})"
+    _passos_gate_zf = {"um": 1, "dois": 2, "tres": 3, "três": 3, "quatro": 4,
+                       "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+                       "nove": 9, "dez": 10}
+    _m_sp_vol_pc_mais = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?" + _num_gate_zf + r"\s+por\s+cento(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
+    if _m_sp_vol_pc_mais:
+        _g_pc = _m_sp_vol_pc_mais.group(1)
+        _pts_pc = int(_g_pc) if _g_pc.isdigit() else _passos_gate_zf.get(_g_pc.lower(), 1)
+        sid = st.session_state.session_id
+        resposta = _zf_spotify_comando("volume_mais_pontos", "+%d" % max(1, min(100, _pts_pc)))
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🎵 Spotify"
+        return resposta
+    _m_sp_vol_pc_menos = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|diminua|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+|menos\s+)?" + _num_gate_zf + r"\s+por\s+cento(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
+    if _m_sp_vol_pc_menos:
+        _g_pc = _m_sp_vol_pc_menos.group(1)
+        _pts_pc = int(_g_pc) if _g_pc.isdigit() else _passos_gate_zf.get(_g_pc.lower(), 1)
+        sid = st.session_state.session_id
+        resposta = _zf_spotify_comando("volume_menos_pontos", "-%d" % max(1, min(100, _pts_pc)))
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🎵 Spotify"
+        return resposta
+    _m_sp_vol_nu_mais = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+|de\s+)?" + _num_gate_zf + r"(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
+    if _m_sp_vol_nu_mais:
+        _g_nu = _m_sp_vol_nu_mais.group(1)
+        _pas_nu = int(_g_nu) if _g_nu.isdigit() else _passos_gate_zf.get(_g_nu.lower(), 1)
+        sid = st.session_state.session_id
+        resposta = _zf_spotify_comando("volume_mais", "+%d" % max(1, min(10, _pas_nu)))
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+        add_message(sid, "assistant", resposta)
+        st.session_state.last_info = "🎵 Spotify"
+        return resposta
+    _m_sp_vol_nu_menos = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|diminua|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+|de\s+|menos\s+)?" + _num_gate_zf + r"(?:\s+(?:no\s+)?(?:o\s+)?(?:volume|som))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", (prompt or "").strip())
+    if _m_sp_vol_nu_menos:
+        _g_nu = _m_sp_vol_nu_menos.group(1)
+        _pas_nu = int(_g_nu) if _g_nu.isdigit() else _passos_gate_zf.get(_g_nu.lower(), 1)
+        sid = st.session_state.session_id
+        resposta = _zf_spotify_comando("volume_menos", "-%d" % max(1, min(10, _pas_nu)))
         st.session_state.messages.append({"role": "user", "content": prompt})
         add_message(sid, "user", prompt)
         st.session_state.messages.append({"role": "assistant", "content": resposta})
