@@ -4228,14 +4228,84 @@ def _tg_spotify_normalizar(nome):
     return " ".join(txt.split())
 
 
-def _tg_spotify_erro(e):
-    """Mensagem curta em pt-BR para um erro do spotipy."""
+# -- Erro transitorio do Spotify (429/502/5xx/MaxRetryError) --
+# O caso ao vivo (17:19): "http status: 429, code: -1 - .../play:
+# Max Retries, reason: too many 502 error responses" — o 429/code -1
+# e a convencao do spotipy para o MaxRetryError do urllib3; os erros
+# reais foram 502 repetidos do api.spotify.com. Instabilidade do lado
+# do Spotify, NAO 403, NAO Premium, NAO escopo.
+_TG_SPOTIFY_TRANSITORIO_STATUS = (429, 500, 502, 503, 504)
+_TG_SPOTIFY_MSG_TRANSITORIO = (
+    "O Spotify está instável/lento no momento (erro temporário) — "
+    "tenta de novo em instantes.")
+_TG_SPOTIFY_MSG_RECUSADO_403 = (
+    "O Spotify recusou este comando (erro 403). Se continuar, tente "
+    "re-autorizar o Spotify e tente de novo.")
+
+
+def _tg_spotify_transitorio(e):
+    """True se o erro do spotipy for transitorio (vale a pena tentar
+    de novo): 429/5xx, code -1 (convencao do spotipy para o
+    MaxRetryError do urllib3) ou texto de erro temporario. Um 403/404
+    nunca e transitorio."""
     codigo = getattr(e, "http_status", None)
-    if codigo == 404 or "NO_ACTIVE_DEVICE" in str(e):
+    if codigo in _TG_SPOTIFY_TRANSITORIO_STATUS:
+        return True
+    if getattr(e, "code", None) == -1:
+        return True
+    texto = str(e).upper()
+    return any(_m in texto for _m in (
+        "MAX RETRIES", "TOO MANY 502", "BAD GATEWAY",
+        "SERVICE UNAVAILABLE", "GATEWAY TIMEOUT",
+        "TOO MANY REQUESTS", "TEMPORARY", "TIMEOUT",
+        "CONNECTION ERROR", "CONNECTION RESET"))
+
+
+def _tg_spotify_tentar(funcao, *args, **kwargs):
+    """Executa uma chamada ao Spotify com retry curto em erro
+    transitorio: ate 2 novas tentativas (espera ~1s e ~2s; no maximo
+    ~3s a mais). Erro definitivo (403/404/...) nao retenta: volta na
+    hora. Devolve o retorno da chamada ou levanta a ultima excecao.
+    O spotipy ja retenta internamente contra 502s (e a demora ao vivo
+    — 'troca o CD' funcionou, mas devagar); este retry e curto e
+    limitado de proposito, para nao empilhar espera silenciosa."""
+    _ultimo = None
+    for _tentativa in range(3):
+        try:
+            return funcao(*args, **kwargs)
+        except Exception as e:
+            _ultimo = e
+            if not _tg_spotify_transitorio(e) or _tentativa >= 2:
+                raise
+            time.sleep(1.0 if _tentativa == 0 else 2.0)
+    raise _ultimo
+
+
+def _tg_spotify_erro(e):
+    """Mensagem curta em pt-BR para um erro do spotipy.
+
+    A ordem importa: (1) sem aparelho ativo — inclui o 403 'No active
+    device found', que o Spotify devolve as vezes no lugar do 404;
+    (2) erro transitorio (429/502/5xx/MaxRetryError) — instabilidade
+    do Spotify, nunca Premium; (3) Premium, SO quando o erro diz
+    Premium (403 PREMIUM_REQUIRED); (4) outro 403 — recusado, sem
+    inventar motivo. Antes, QUALQUER 403 virava 'precisa do Premium':
+    foi assim que o volume, que falhava por outro motivo, ganhou a
+    mensagem mentirosa ao vivo (a conta e Premium e o play funciona).
+    """
+    codigo = getattr(e, "http_status", None)
+    texto = str(e)
+    texto_up = texto.upper()
+    if (codigo == 404 or "NO_ACTIVE_DEVICE" in texto_up
+            or "NO ACTIVE DEVICE" in texto_up):
         return "Nenhum aparelho ativo. Abra o Spotify e dê play em algo primeiro."
-    if codigo == 403 or "PREMIUM" in str(e).upper():
+    if _tg_spotify_transitorio(e):
+        return _TG_SPOTIFY_MSG_TRANSITORIO
+    if "PREMIUM" in texto_up:
         return "O controle da reprodução precisa do Spotify Premium."
-    return "Erro do Spotify: %s" % str(e)[:150]
+    if codigo == 403:
+        return _TG_SPOTIFY_MSG_RECUSADO_403
+    return "Erro do Spotify: %s" % texto[:150]
 
 
 def _tg_spotify_tocar(nome):
@@ -4253,7 +4323,7 @@ def _tg_spotify_tocar(nome):
         if not tracks:
             return "Nenhuma faixa encontrada para %s." % nome
         track = tracks[0]
-        sp.start_playback(device_id=_tg_spotify_dispositivo(sp), uris=[track["uri"]])
+        _tg_spotify_tentar(sp.start_playback, device_id=_tg_spotify_dispositivo(sp), uris=[track["uri"]])
         artista = track["artists"][0]["name"] if track.get("artists") else "desconhecido"
         return "🎵 Tocando %s — %s no Spotify." % (track["name"], artista)
     except Exception as e:
@@ -4313,7 +4383,7 @@ def _tg_spotify_playlist(nome):
             else:
                 raise
         if achada is not None:
-            sp.start_playback(device_id=_tg_spotify_dispositivo(sp),
+            _tg_spotify_tentar(sp.start_playback, device_id=_tg_spotify_dispositivo(sp),
                               context_uri=achada["uri"])
             return "🎵 Tocando a playlist %s no Spotify." % (achada.get("name") or nome)
         results = sp.search(q=nome, limit=1, type="playlist")
@@ -4325,7 +4395,7 @@ def _tg_spotify_playlist(nome):
                         "precisa re-autorizar o Spotify." % nome)
             return "Não encontrei a playlist “%s” no Spotify." % nome
         pl = itens[0]
-        sp.start_playback(device_id=_tg_spotify_dispositivo(sp),
+        _tg_spotify_tentar(sp.start_playback, device_id=_tg_spotify_dispositivo(sp),
                           context_uri=pl["uri"])
         return "🎵 Tocando a playlist %s no Spotify." % (pl.get("name") or nome)
     except Exception as e:
@@ -4359,7 +4429,7 @@ def _tg_spotify_curtidas():
             offset += len(itens)
         if not uris:
             return "Você ainda não tem músicas curtidas no Spotify."
-        sp.start_playback(device_id=_tg_spotify_dispositivo(sp), uris=uris)
+        _tg_spotify_tentar(sp.start_playback, device_id=_tg_spotify_dispositivo(sp), uris=uris)
         return "🎵 Tocando suas músicas curtidas no Spotify (%d faixas)." % len(uris)
     except Exception as e:
         if _tg_spotify_sem_escopo(e):
@@ -4448,7 +4518,7 @@ def _tg_spotify_album(nome):
                         "entre os seus álbuns salvos, o acesso a eles ainda não "
                         "está autorizado — precisa re-autorizar o Spotify." % nome)
             return "Não encontrei o álbum “%s” no Spotify." % nome
-        sp.start_playback(device_id=_tg_spotify_dispositivo(sp),
+        _tg_spotify_tentar(sp.start_playback, device_id=_tg_spotify_dispositivo(sp),
                           context_uri=achado["uri"])
         artistas = ", ".join(a.get("name", "") for a in achado.get("artists", []))
         desc = achado.get("name") or nome
@@ -4475,7 +4545,7 @@ def _tg_spotify_continuar():
     if sp is None:
         return _TG_SPOTIFY_SEM_CREDENCIAL
     try:
-        sp.start_playback()
+        _tg_spotify_tentar(sp.start_playback)
         return "▶️ Continuando a música."
     except Exception as e:
         return _tg_spotify_erro(e)
@@ -4516,6 +4586,25 @@ def _tg_spotify_volume_atual(sp):
     return 50
 
 
+def _tg_spotify_volume_chamar(sp, novo):
+    """PUT /v1/me/player/volume com retry curto em erro transitorio.
+
+    Se falhar com 403/404 usando um device_id, tenta uma vez SEM
+    device_id (o Spotify usa o aparelho ativo): o id vem de uma foto
+    de devices() e pode estar desatualizado logo depois do play
+    comecar — o aparelho ativo muda quando a musica comeca. So o
+    volume tem este fallback: e o unico caminho que falhava de forma
+    consistente ao vivo, enquanto o play funcionava. Levanta a
+    ultima excecao quando tudo falha."""
+    _dev = _tg_spotify_dispositivo(sp)
+    try:
+        return _tg_spotify_tentar(sp.volume, novo, device_id=_dev)
+    except Exception as _e:
+        if _dev is not None and getattr(_e, "http_status", None) in (403, 404):
+            return _tg_spotify_tentar(sp.volume, novo)
+        raise
+
+
 def _tg_spotify_volume(nivel=None, delta=None):
     """Ajusta o volume: nivel absoluto (0-100) ou delta em passos de 10
     (mesmo passo dos botoes da sidebar do app)."""
@@ -4530,7 +4619,7 @@ def _tg_spotify_volume(nivel=None, delta=None):
                                + int(delta) * _TG_SPOTIFY_PASSO_VOLUME))
         else:
             return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
-        sp.volume(novo, device_id=_tg_spotify_dispositivo(sp))
+        _tg_spotify_volume_chamar(sp, novo)
         icone = "🔉" if (delta is not None and int(delta) < 0) else "🔊"
         return "%s Volume: %d%%." % (icone, novo)
     except Exception as e:
@@ -4675,6 +4764,56 @@ def _tg_spotify_duplo_parte(parte):
     return None
 
 
+# Rotulos em pt-BR das acoes de Spotify, para o pedido duplo dizer
+# QUAL metade falhou (em vez de juntar duas mensagens sem contexto).
+_TG_SPOTIFY_DUPLO_ROTULOS = {
+    "tocar": "tocar a música",
+    "playlist": "tocar a playlist",
+    "curtidas": "tocar as curtidas",
+    "album": "tocar o álbum",
+    "pausar": "pausar",
+    "continuar": "continuar",
+    "proxima": "próxima música",
+    "anterior": "música anterior",
+    "volume": "ajustar o volume",
+    "volume_mais": "aumentar o volume",
+    "volume_menos": "diminuir o volume",
+    "tocando": "ver o que está tocando",
+}
+
+
+def _tg_spotify_e_erro(resposta):
+    """True se a resposta de um comando de Spotify for um erro (e nao
+    sucesso nem resposta honesta de 'nada encontrado'). Usado pelo
+    pedido duplo para marcar qual metade falhou, sem inventar sucesso."""
+    _r = str(resposta or "")
+    return _r.startswith((
+        "Erro do Spotify:", "Erro no Spotify:",
+        "O Spotify está instável",
+        "O controle da reprodução precisa",
+        "Nenhum aparelho ativo",
+        "O Spotify ainda não foi conectado",
+        "O Spotify recusou",
+        "Não tenho acesso às suas playlists privadas",
+    ))
+
+
+def _tg_spotify_duplo_juntar(resultados):
+    """Junta as respostas das metades de um pedido duplo
+    ([(rotulo, resposta), ...]). Metade com sucesso sai como antes;
+    metade que falhou sai marcada ('⚠️ <rotulo> falhou: <msg>').
+    As metades sao independentes: uma falha (mesmo 403) nao impede a
+    outra de tentar — o incidente ao vivo mostrou as duas metades
+    falhando de jeitos diferentes, e so a marcacao deixa isso visivel."""
+    _linhas = []
+    for _rotulo, _resp in resultados:
+        if _tg_spotify_e_erro(_resp):
+            _linhas.append("⚠️ %s falhou: %s" % (_rotulo, _resp))
+        else:
+            _linhas.append(_resp)
+    return "\n".join(_linhas)
+
+
 def _tg_spotify_duplo(texto):
     """Pedido duplo de Spotify numa so mensagem ("toca Marilia
     Mendonca no Spotify e aumenta o volume", "aumenta o volume e toca
@@ -4703,8 +4842,9 @@ def _tg_spotify_duplo(texto):
             _acoes.append(_uma)
         _resps = []
         for _acao, _arg in _acoes:
-            _resps.append(_tg_spotify_comando(_acao, _arg))
-        return "\n".join(_resps)
+            _resps.append((_TG_SPOTIFY_DUPLO_ROTULOS.get(_acao, _acao),
+                           _tg_spotify_comando(_acao, _arg)))
+        return _tg_spotify_duplo_juntar(_resps)
     except Exception:
         return None
 
