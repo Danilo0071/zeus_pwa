@@ -6050,12 +6050,17 @@ def zf_mem_contexto(pergunta: str, n: int = 4) -> str:
 def _zf_trader_b2_get(chave):
     """Adaptador b2_get(chave) -> bytes|None para zeus_trader_estado.
 
-    zf_b2_get_v2 levanta FileNotFoundError (chave ausente) ou
-    RuntimeError (sem credenciais / erro de rede): os dois viram None
-    -- o modulo trata None como "nao sei" e responde com aviso, nunca
-    com zero inventado. So leitura: nunca escreve no B2."""
+    zf_b2_get_v2 levanta FileNotFoundError (chave ausente, confirmada
+    pelo S3 como NoSuchKey/404) ou RuntimeError (sem credenciais / erro
+    de rede). FileNotFoundError PROPAGA: o modulo distingue "chave
+    ausente" (arquivo nunca escrito -- historico vazio, sem regras)
+    de "nao sei" e responde com o vazio honesto, nunca com erro. So
+    as demais excecoes viram None ("nao sei"). So leitura: nunca
+    escreve no B2."""
     try:
         return zf_b2_get_v2(chave)
+    except FileNotFoundError:
+        raise
     except Exception:
         return None
 
