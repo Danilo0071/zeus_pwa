@@ -4228,6 +4228,250 @@ def _tg_spotify_normalizar(nome):
     return " ".join(txt.split())
 
 
+# --- Busca precisa de faixa (incidente 07/12/2026 ~17:25: "Um Quilo"
+# de Poesia Acustica tocou uma faixa da Ana Castela) -------------------
+# Antes, _tg_spotify_tocar buscava q=termo, limit=1 e tocava tracks[0]
+# sem verificar nada: no ranking de busca livre a popularidade manda
+# e o artista pedido nem entrava na busca. Agora: 1) o termo e dividido
+# em (titulo, artista) quando a frase traz o artista ("X de Y",
+# "X do/da Y", "X e/e Y", "X - Y", "X, Y"); 2) busca qualificada
+# track:"titulo" artist:"artista" (limit=5) + busca livre (limit=5);
+# 3) cada candidato e pontuado por titulo e artista e so toca com bom
+# match; 4) sem bom match, pergunta qual faixa (1/2/3) em vez de tocar
+# a errada. Espelho em app.py (_zf_spotify_*). Nao mexe em volume nem
+# em _tg_spotify_erro (PR paralela de volume).
+_TG_SPOTIFY_SEPARADORES_ARTISTA = re.compile(
+    r"\s+(?:é|e|de|do|da|dos|das)\s+|\s*[-–—,]\s+")
+_TG_SPOTIFY_PENDENTE = {"ts": 0.0, "candidatos": []}
+_TG_SPOTIFY_PENDENTE_TTL_SEG = 600
+_TG_SPOTIFY_ESCOLHA = {"1": 0, "um": 0, "primeira": 0, "primeiro": 0,
+                       "2": 1, "dois": 1, "segunda": 1, "segundo": 1,
+                       "3": 2, "tres": 2, "terceira": 2, "terceiro": 2}
+
+
+def _tg_spotify_dividir_titulo_artista(termo):
+    """Divide "titulo + artista" ("imagine de john lennon" ->
+    ("imagine", "john lennon"); "um quilo e poesia acustica" ->
+    ("um quilo", "poesia acustica")). O "e" da fala vira "e" depois
+    da normalizacao do detector ("um quilo e poesia acustica" era
+    "um quilo E poesia acustica"), por isso " e " tambem separa.
+    Sem separador, devolve (termo, None). A divisao e so uma
+    tentativa: se a busca qualificada nao achar nada bom, a escolha
+    volta a pontuar o termo inteiro como titulo (ver
+    _tg_spotify_escolher_faixa), entao titulo com "de"/"e" ("cidade
+    de deus", "tom e jerry") nao quebra."""
+    termo = (termo or "").strip()
+    if not termo:
+        return ("", None)
+    _cortes = list(_TG_SPOTIFY_SEPARADORES_ARTISTA.finditer(termo.lower()))
+    if not _cortes:
+        return (termo, None)
+    _m = _cortes[-1]
+    _titulo = termo[:_m.start()].strip(" ,-–—")
+    _artista = termo[_m.end():].strip(" ,-–—")
+    if len(_titulo) < 2 or len(_artista) < 2:
+        return (termo, None)
+    return (_titulo, _artista)
+
+
+def _tg_spotify_titulo_limpo(nome):
+    """Titulo normalizado para comparar: tira sufixo entre parenteses
+    ("Imagine (Remastered)") e " - <versao>" ("Imagine - Remastered
+    2010"), que nao fazem parte do titulo pedido."""
+    txt = _tg_spotify_normalizar(nome)
+    txt = re.sub(r"\s*\([^)]*\)\s*$", "", txt).strip()
+    txt = re.sub(r"\s+-\s+(remaster\w*|live|acustic\w*|acoustic\w*|"
+                 r"versao\w*|version|edit|remix|radio\w*)\b.*$",
+                 "", txt).strip()
+    return txt
+
+
+def _tg_spotify_casa_titulo(pedido, nome):
+    """0-100: quao bem o titulo pedido casa com o titulo da faixa.
+    100 exato, 80 prefixo (um sentido ou outro), 60 substring,
+    50 todas as palavras presentes (fora de ordem)."""
+    pedido = _tg_spotify_normalizar(pedido)
+    nome = _tg_spotify_normalizar(nome)
+    if not pedido or not nome:
+        return 0
+    if nome == pedido:
+        return 100
+    if nome.startswith(pedido) or pedido.startswith(nome):
+        return 80
+    if pedido in nome:
+        return 60
+    if all(p in nome.split() for p in pedido.split()):
+        return 50
+    return 0
+
+
+def _tg_spotify_casa_artista(pedido, faixa):
+    """0-100: quao bem o artista pedido casa com os artistas da faixa.
+    100 exato, 70 substring ou mesmo conjunto de palavras (ignorando
+    "e"/"&"). Sem artista pedido, quem chamou passa None e nem chama."""
+    pedido = _tg_spotify_normalizar(pedido)
+    if not pedido:
+        return 0
+    artistas = [_tg_spotify_normalizar(a.get("name") or "")
+                for a in (faixa.get("artists") or [])]
+    artistas = [a for a in artistas if a]
+    if not artistas:
+        return 0
+    if pedido in artistas:
+        return 100
+    for a in artistas:
+        if len(pedido) >= 4 and pedido in a:
+            return 70
+        if len(a) >= 4 and a in pedido:
+            return 70
+    _ignorar = {"e", "&", "and"}
+    _ped = [p for p in pedido.split() if p not in _ignorar]
+    for a in artistas:
+        _art = [p for p in a.split() if p not in _ignorar]
+        if _ped and all(p in _art for p in _ped):
+            return 70
+        if _art and all(p in _ped for p in _art):
+            return 70
+    return 0
+
+
+def _tg_spotify_escolher_faixa(termo, itens):
+    """Escolhe a faixa a tocar entre os candidatos (dicts do Spotify).
+    Devolve (faixa_ou_None, top3_para_perguntar). Tres leituras do
+    termo, nesta ordem: (A) titulo+artista divididos — toca se o
+    titulo casa (>=50) E o artista casa (>=70), ou titulo exato (100)
+    com artista parcial (>=50); (B) termo inteiro como titulo exato
+    (salva titulo com "de"/"e", ex. "cidade de deus", "tom e jerry");
+    (C) termo inteiro como artista (pedido so com o artista, ex.
+    "toca marilia mendonca": toca uma faixa DELA, nunca de outro
+    artista). Sem bom match em nenhuma leitura, devolve (None, top3)
+    e quem chamou pergunta em vez de tocar a errada."""
+    titulo, artista = _tg_spotify_dividir_titulo_artista(termo)
+    _avaliados = []
+    for _it in itens or []:
+        if not isinstance(_it, dict) or not _it.get("uri"):
+            continue
+        _nome = _tg_spotify_titulo_limpo(_it.get("name") or "")
+        _pt_a = _tg_spotify_casa_titulo(titulo, _nome) if artista else 0
+        _pa_a = _tg_spotify_casa_artista(artista, _it) if artista else 0
+        _pt_b = _tg_spotify_casa_titulo(termo, _nome)
+        _pa_c = _tg_spotify_casa_artista(termo, _it)
+        _avaliados.append((_pt_a, _pa_a, _pt_b, _pa_c, _it))
+    if not _avaliados:
+        return None, []
+    _top3 = [a[4] for a in sorted(
+        _avaliados,
+        key=lambda a: (max(a[0], a[2]), max(a[1], a[3])),
+        reverse=True)[:3]]
+    if artista:
+        _bons_a = [a for a in _avaliados
+                   if (a[0] >= 50 and a[1] >= 70)
+                   or (a[0] == 100 and a[1] >= 50)]
+        if _bons_a:
+            _bons_a.sort(key=lambda a: (a[1], a[0]), reverse=True)
+            return _bons_a[0][4], _top3
+        # Conflito titulo x artista: o titulo casa com uma faixa e o
+        # artista pedido com OUTRA ("um quilo de ana castela": titulo
+        # "um quilo" e da Poesia Acustica, "ana castela" e de outra
+        # faixa). Nenhuma leitura pode desempatar: pergunta em vez de
+        # tocar a errada (nem a leitura C, "uma faixa da Ana", que
+        # ignoraria o titulo pedido).
+        _titulo_sem_artista = any(a[0] >= 50 and a[1] < 70
+                                  for a in _avaliados)
+        _artista_sem_titulo = any(a[1] >= 70 and a[0] < 50
+                                  for a in _avaliados)
+        if _titulo_sem_artista and _artista_sem_titulo:
+            return None, _top3
+    # (B) termo inteiro como titulo exato (salva titulo com "de"/"e",
+    # ex. "cidade de deus", "tom e jerry"); sem artista pedido, o
+    # prefixo tambem vale (>=80: "evidencia" toca "Evidencias").
+    # Com artista pedido, B fica so no exato: o prefixo ja foi
+    # avaliado em (A) com o artista junto.
+    _bons_b = [a for a in _avaliados
+               if a[2] == 100 or (artista is None and a[2] >= 80)]
+    if _bons_b:
+        _bons_b.sort(key=lambda a: a[2], reverse=True)
+        return _bons_b[0][4], _top3
+    _bons_c = [a for a in _avaliados if a[3] >= 70]
+    if _bons_c:
+        _bons_c.sort(key=lambda a: a[3], reverse=True)
+        return _bons_c[0][4], _top3
+    return None, _top3
+
+
+def _tg_spotify_pergunta_faixa(termo, candidatos):
+    """Pergunta de desambiguacao: lista ate 3 candidatos e pede o
+    numero. Nunca toca nada aqui: a escolha volta em
+    _tg_spotify_pendente_responder."""
+    linhas = ["Não encontrei uma faixa exata para “%s”." % termo,
+             "Você quis dizer:"]
+    for i, it in enumerate(list(candidatos or [])[:3], 1):
+        nome = (it or {}).get("name") or "?"
+        arts = ", ".join(a.get("name", "") for a in ((it or {}).get("artists") or []))
+        linhas.append("%d) %s — %s" % (i, nome, arts or "?"))
+    linhas.append("Responda com o número (1, 2 ou 3) que eu toco ela.")
+    return "\n".join(linhas)
+
+
+def _tg_spotify_pendente_guardar(candidatos):
+    _TG_SPOTIFY_PENDENTE["ts"] = time.time()
+    _TG_SPOTIFY_PENDENTE["candidatos"] = list(candidatos or [])[:3]
+
+
+def _tg_spotify_pendente_limpar():
+    _TG_SPOTIFY_PENDENTE["ts"] = 0.0
+    _TG_SPOTIFY_PENDENTE["candidatos"] = []
+
+
+def _tg_spotify_tocar_uri(uri, nome, artista, sp=None):
+    """Da play numa faixa ja escolhida (por URI). sp opcional: quem
+    ja tem o cliente passa; a resposta a pergunta (pendente) cria um
+    novo. Erro de playback usa a mesma mensagem de _tg_spotify_erro
+    (nao confundir com a pergunta de desambiguacao)."""
+    if sp is None:
+        sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        sp.start_playback(device_id=_tg_spotify_dispositivo(sp), uris=[uri])
+        return "🎵 Tocando %s — %s no Spotify." % (nome, artista)
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_pendente_responder(texto, chat_id):
+    """Se ha uma pergunta de faixa pendente e o texto e a escolha
+    (1/2/3, "a primeira", "toca a 2"), toca a faixa e limpa. Sem
+    pendente (ou expirada) devolve None. Com pendente mas outro
+    texto, limpa e devolve None (o fluxo normal trata a mensagem).
+    Nunca levanta erro. O bot atende um so chat autorizado, por isso
+    o pendente e unico (sem chave por chat)."""
+    try:
+        _pend = _TG_SPOTIFY_PENDENTE.get("candidatos") or []
+        if not _pend:
+            return None
+        if time.time() - float(_TG_SPOTIFY_PENDENTE.get("ts") or 0) > _TG_SPOTIFY_PENDENTE_TTL_SEG:
+            _tg_spotify_pendente_limpar()
+            return None
+        _t = _tg_spotify_normalizar(texto or "").strip(" .,!?:-")
+        for _pref in ("toca a ", "toca ", "a numero ", "a opcao ",
+                      "numero ", "opcao ", "a "):
+            if _t.startswith(_pref):
+                _t = _t[len(_pref):].strip()
+                break
+        _idx = _TG_SPOTIFY_ESCOLHA.get(_t)
+        _tg_spotify_pendente_limpar()
+        if _idx is None or _idx >= len(_pend):
+            return None
+        _faixa = _pend[_idx]
+        _nome = _faixa.get("name") or "?"
+        _arts = ", ".join(a.get("name", "") for a in (_faixa.get("artists") or []))
+        return _tg_spotify_tocar_uri(_faixa.get("uri"), _nome,
+                                     _arts or "desconhecido")
+    except Exception:
+        return None
+
+
 def _tg_spotify_erro(e):
     """Mensagem curta em pt-BR para um erro do spotipy."""
     codigo = getattr(e, "http_status", None)
@@ -4239,25 +4483,53 @@ def _tg_spotify_erro(e):
 
 
 def _tg_spotify_tocar(nome):
-    """Busca a faixa (type='track', 1o resultado) e da play — igual a
-    zf_tocar_musica() do app."""
+    """Busca a faixa e da play — com verificacao de titulo/artista
+    (incidente 07/12/2026 ~17:25: "Um Quilo" de Poesia Acustica tocou
+    uma faixa da Ana Castela). Antes: sp.search(q=nome, limit=1) e
+    tracks[0] sem verificar nada — igual a zf_tocar_musica() do app.
+    Agora: busca qualificada track:"titulo" artist:"artista" (quando
+    a frase traz o artista) + busca livre (limit=5 cada), pontua os
+    candidatos (_tg_spotify_escolher_faixa) e so toca com bom match;
+    sem bom match, pergunta qual faixa (1/2/3) em vez de tocar a
+    errada. Falha de busca nas duas tentativas mantem a mensagem de
+    erro antiga (_tg_spotify_erro)."""
     nome = (nome or "").strip()
     if not nome:
         return "Qual música você quer ouvir?"
     sp = _tg_spotify_cliente()
     if sp is None:
         return _TG_SPOTIFY_SEM_CREDENCIAL
-    try:
-        results = sp.search(q=nome, limit=1, type="track")
-        tracks = results.get("tracks", {}).get("items", [])
-        if not tracks:
-            return "Nenhuma faixa encontrada para %s." % nome
-        track = tracks[0]
-        sp.start_playback(device_id=_tg_spotify_dispositivo(sp), uris=[track["uri"]])
-        artista = track["artists"][0]["name"] if track.get("artists") else "desconhecido"
-        return "🎵 Tocando %s — %s no Spotify." % (track["name"], artista)
-    except Exception as e:
-        return _tg_spotify_erro(e)
+    titulo, artista = _tg_spotify_dividir_titulo_artista(nome)
+    itens, vistos = [], set()
+    erro_busca = None
+
+    def _coletar(q):
+        nonlocal erro_busca
+        try:
+            r = sp.search(q=q, limit=5, type="track")
+            for it in (r.get("tracks", {}) or {}).get("items", []) or []:
+                uri = (it or {}).get("uri")
+                if uri and uri not in vistos:
+                    vistos.add(uri)
+                    itens.append(it)
+        except Exception as e:
+            erro_busca = e
+
+    if artista:
+        _coletar('track:"%s" artist:"%s"' % (titulo, artista))
+    _coletar(nome)
+    if not itens:
+        if erro_busca is not None:
+            return _tg_spotify_erro(erro_busca)
+        return "Nenhuma faixa encontrada para %s." % nome
+    escolhida, top3 = _tg_spotify_escolher_faixa(nome, itens)
+    if escolhida is not None:
+        _nome = escolhida.get("name") or nome
+        _arts = ", ".join(a.get("name", "") for a in (escolhida.get("artists") or []))
+        return _tg_spotify_tocar_uri(escolhida.get("uri"), _nome,
+                                     _arts or "desconhecido", sp=sp)
+    _tg_spotify_pendente_guardar(top3)
+    return _tg_spotify_pergunta_faixa(nome, top3)
 
 
 def _tg_spotify_playlist(nome):
@@ -7751,6 +8023,15 @@ def tratar_update(att):
     if TG_CHAT_ID and chat_id != TG_CHAT_ID:
         return
     if ZEUS_MODO == "janela" and data_msg and (time.time() - data_msg) > TG_MAX_IDADE:
+        return
+
+    # Resposta a pergunta de faixa pendente ("1", "a primeira",
+    # "toca a 2"): toca a faixa escolhida. Devolve None sem pendente
+    # (fluxo normal segue). Antes do "sim"/"não" (numeros nao colidem
+    # com sim/nao) e antes do pedido duplo de Spotify.
+    _resp_pend_sp = _tg_spotify_pendente_responder(texto, chat_id)
+    if _resp_pend_sp is not None:
+        _tg_responder_com_voz(_resp_pend_sp, chat_id)
         return
 
     texto_lower = texto.lower()
