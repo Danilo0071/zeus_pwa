@@ -979,7 +979,7 @@ def chamar_ia(prompt, contexto_web="", json_mode=False):
         f"{prompt}"
     )
 
-    for provedor in (chamar_gemini, chamar_groq, chamar_nvidia):
+    for provedor in (chamar_nvidia, chamar_gemini, chamar_groq):
         resp = provedor(prompt_pt, json_mode) if provedor == chamar_gemini else provedor(prompt_pt)
         if resp:
             return resp
@@ -4346,6 +4346,8 @@ _ASSISTENTE_ESTADO = None
 
 _GROQ_URL_ASSISTENTE = "https://api.groq.com/openai/v1/chat/completions"
 _GROQ_MODEL_ASSISTENTE = "llama-3.3-70b-versatile"
+_NVIDIA_URL_ASSISTENTE = "https://integrate.api.nvidia.com/v1/chat/completions"
+_NVIDIA_MODEL_ASSISTENTE = "nvidia/nemotron-3.5-lightning-30b-a3b"  # rapido (padrao)
 _AHMIA_BUSCA_URL = "https://ahmia.fi/search/?q=teste"
 
 _SECOES_ROTULOS_ASSISTENTE = {
@@ -4426,7 +4428,7 @@ def _assistente_salvar_perfil(perfil):
 
 
 # ---------------------------------------------------------------------------
-# LLM (Groq direto via HTTP — mesmo padrão de agentes/rotina_diaria.py)
+# LLM (NVIDIA primeiro, Groq como fallback — direto via HTTP, mesmo padrão de agentes/rotina_diaria.py)
 # ---------------------------------------------------------------------------
 
 def _assistente_chamar_groq(prompt, system=None):
@@ -4462,8 +4464,49 @@ def _assistente_chamar_groq(prompt, system=None):
     return True, texto
 
 
+
+def _assistente_chamar_nvidia(prompt, system=None):
+    """NVIDIA (nemotron-3.5-lightning-30b-a3b, rapido). Devolve (ok, texto)."""
+    chave = (NVIDIA_KEY or os.getenv("NVIDIA_API_KEY", "")
+             or os.getenv("NVIDIA_NIM_API_KEY", "") or "").strip()
+    if not chave:
+        return False, ""
+    try:
+        resp = requests.post(
+            _NVIDIA_URL_ASSISTENTE,
+            headers={"Authorization": "Bearer %s" % chave,
+                     "Content-Type": "application/json"},
+            json={
+                "model": _NVIDIA_MODEL_ASSISTENTE,
+                "messages": [
+                    {"role": "system",
+                     "content": system or "Você é o Zeus, um assistente útil."},
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0.4,
+                "max_tokens": 1200,
+            },
+            timeout=60,
+        )
+    except Exception:
+        return False, ""
+    if resp.status_code != 200:
+        return False, ""
+    try:
+        texto = (resp.json()["choices"][0]["message"].get("content") or "").strip()
+    except Exception:
+        return False, ""
+    return True, texto
+
+
 def _assistente_llm_fn(prompt, papel):
     """Adaptador llm_fn(prompt, papel) -> texto para o orquestrador."""
+    ok, texto = _assistente_chamar_nvidia(
+        prompt,
+        system="Você é o Zeus. Papel: %s. Responda em português do Brasil." % papel,
+    )
+    if ok and texto:
+        return texto
     ok, texto = _assistente_chamar_groq(
         prompt,
         system="Você é o Zeus. Papel: %s. Responda em português do Brasil." % papel,
@@ -5053,7 +5096,8 @@ def _assistente_responder_interno(texto, chat_id):
     if direta:
         return direta
 
-    # Qualquer outra mensagem: LLM (Groq) com o contexto do perfil.
+    # Qualquer outra mensagem: LLM (NVIDIA primeiro, Groq como
+    # fallback) com o contexto do perfil.
     perfil = _assistente_carregar_perfil()
     ctx = ""
     if perfil is not None and _PERFIL_MOD is not None:
@@ -5065,15 +5109,18 @@ def _assistente_responder_interno(texto, chat_id):
               "em português do Brasil, de forma direta e útil.")
     if ctx:
         system += "\n" + ctx
-    ok, resposta = _assistente_chamar_groq(texto, system=system)
+    ok, resposta = _assistente_chamar_nvidia(texto, system=system)
+    if not ok or not resposta:
+        ok, resposta = _assistente_chamar_groq(texto, system=system)
     if ok and resposta:
         return resposta
-    chave = (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip()
+    chave = ((NVIDIA_KEY or os.getenv("NVIDIA_API_KEY", "") or "").strip()
+             or (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip())
     if not chave:
         return ("Ainda não tenho uma chave de LLM configurada neste robô, "
                 "então não consigo conversar por aqui. Peça ao Danilo para "
                 "configurar a chave e tente de novo.")
-    return None  # Groq com chave falhou -> fallback gerar_resposta
+    return None  # NVIDIA e Groq com chave falharam -> fallback gerar_resposta
 
 
 
