@@ -238,6 +238,18 @@ TG_MAX_IDADE = int(os.getenv("TG_MAX_IDADE", "3600"))
 ZEUS_JANELA_SEG = int(os.getenv("ZEUS_JANELA_SEG", "240"))
 ZEUS_MODO = os.getenv("ZEUS_MODO", "continuo").strip().lower()
 
+# Voz no Telegram: mensagens de voz sao transcritas com o Whisper da
+# Groq (mesma API do app) e a resposta sai em texto + voz (Edge TTS,
+# voz Antonio pt-BR-AntonioNeural, igual a do app). ZEUS_RESPOSTA_VOZ=0
+# desliga so a resposta por voz (o texto continua). Nenhum segredo novo:
+# usa GROQ_API_KEY e TELEGRAM_BOT_TOKEN que o bot ja tem no ambiente.
+ZEUS_RESPOSTA_VOZ = os.getenv("ZEUS_RESPOSTA_VOZ", "1").strip().lower() not in ("0", "false", "nao", "não")
+ZEUS_VOZ_MAX_SEG = max(10, int(os.getenv("ZEUS_VOZ_MAX_SEG", "120")))
+ZEUS_VOZ_MAX_MB = max(1, int(os.getenv("ZEUS_VOZ_MAX_MB", "20")))
+ZEUS_VOZ_MAX_CHARS = max(200, int(os.getenv("ZEUS_VOZ_MAX_CHARS", "2500")))
+ZEUS_VOZ_MODELO_WHISPER = "whisper-large-v3-turbo"
+ZEUS_VOZ_EDGE = "pt-BR-AntonioNeural"
+
 # Ciclos: estudo a cada 30 min (1800s), trade a cada 15 min (900s), relatório a cada 1h (3600s)
 TEMPO_ESTUDO = int(os.getenv("TEMPO_ESTUDO", "1800"))
 TEMPO_TRADE = int(os.getenv("TEMPO_TRADE", "300"))
@@ -3275,6 +3287,270 @@ def enviar_telegram_longo(msg, chat_id=None, reply_markup=None):
     return True
 
 
+# ================= VOZ NO TELEGRAM (transcricao Whisper + resposta falada) ===
+# O app (app.py, transcrever_audio) transcreve com o Whisper da Groq por
+# HTTP puro (requests, sem SDK): POST em
+# https://api.groq.com/openai/v1/audio/transcriptions, modelo
+# whisper-large-v3-turbo, language=pt. O bot NAO importa o app.py: o app
+# e um programa Streamlit (importa-lo executaria a interface e exigiria
+# st.secrets); em vez disso o bot replica a mesma chamada HTTP, com os
+# mesmos parametros, usando o requests que o bot ja importa e a
+# GROQ_API_KEY do ambiente do bot-hosting. O TTS segue o mesmo padrao do
+# app (edge_tts, voz pt-BR-AntonioNeural), mas com importacao preguicosa:
+# se o edge-tts nao estiver instalado no host do bot, a resposta sai so
+# em texto e o loop do bot nunca quebra por causa da voz.
+
+def _tg_voz_baixar(file_id):
+    """Baixa um arquivo de voz do Telegram (getFile + download).
+
+    Devolve (bytes, mime) ou (None, erro_em_pt-BR). Nunca levanta.
+    """
+    if not TG_TOKEN or not file_id:
+        return None, "Token do Telegram ou file_id ausente."
+    try:
+        r = requests.get(
+            "https://api.telegram.org/bot%s/getFile" % TG_TOKEN,
+            params={"file_id": file_id},
+            timeout=(4, 8),
+        )
+        if r.status_code != 200:
+            return None, "getFile falhou (%s)." % r.status_code
+        caminho = ((r.json() or {}).get("result") or {}).get("file_path") or ""
+        if not caminho:
+            return None, "Telegram nao devolveu o caminho do arquivo."
+        r2 = requests.get(
+            "https://api.telegram.org/file/bot%s/%s" % (TG_TOKEN, caminho),
+            timeout=(4, 60),
+        )
+        if r2.status_code != 200 or not r2.content:
+            return None, "Download do audio falhou (%s)." % r2.status_code
+        mime = "audio/ogg" if caminho.lower().endswith(".ogg") else "audio/mpeg"
+        return r2.content, mime
+    except Exception as e:
+        return None, "Erro ao baixar o audio: %s" % e
+
+
+def _tg_transcrever_audio(audio_bytes, mime="audio/ogg"):
+    """Transcreve audio com o Whisper da Groq (mesma chamada do app.py).
+
+    Devolve (texto, erro): texto vazio + erro vazio significa audio sem
+    fala aproveitavel (curto demais ou so ruido/legenda). Nunca levanta.
+    """
+    chave = (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip()
+    if not chave:
+        return "", "GROQ_API_KEY ausente (necessaria para o reconhecimento Whisper)."
+    if not audio_bytes:
+        return "", "Audio vazio."
+    base = (mime or "audio/ogg").split(";")[0]
+    ext = "mp4" if "mp4" in base else "ogg" if "ogg" in base else "webm"
+    try:
+        r = requests.post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            headers={"Authorization": "Bearer %s" % chave},
+            files={"file": ("audio.%s" % ext, audio_bytes, base)},
+            data={"model": ZEUS_VOZ_MODELO_WHISPER, "language": "pt",
+                  "temperature": "0",
+                  "prompt": "Conversa em português do Brasil com o assistente Zeus."},
+            timeout=60,
+        )
+        if r.status_code != 200:
+            return "", "Transcricao falhou (%s): %s" % (r.status_code, r.text[:120])
+        texto = (r.json().get("text", "") or "").strip()
+        if len(texto) < 2 or "legendas pela comunidade" in texto.lower():
+            return "", ""
+        return texto, ""
+    except Exception as e:
+        return "", "Erro na transcricao: %s" % e
+
+
+def _tg_voz_limpar_para_fala(texto):
+    """Limpa markdown/codigo para a fala (mesma ideia do app.py)."""
+    texto = re.sub(r"```.*?```", " (codigo omitido) ", texto or "", flags=re.S)
+    texto = re.sub(r"[*#`_>~|]", "", texto).strip()
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+def _tg_voz_dividir_em_frases(texto, max_chars=600):
+    """Divide o texto limpo em pedacos de ate max_chars, de preferencia
+    no fim de frase (mesma ideia do app.py). Pedaco nenhum e descartado.
+    """
+    texto = re.sub(r"\s+", " ", (texto or "")).strip()
+    if not texto:
+        return []
+    frases = [f.strip() for f in re.findall(r"[^.!?…]+(?:[.!?…]+|$)", texto)]
+    frases = [f for f in frases if f]
+    pedacos, atual = [], ""
+
+    def _empurrar(unidade):
+        nonlocal atual
+        while len(unidade) > max_chars:
+            if atual:
+                pedacos.append(atual)
+                atual = ""
+            pedacos.append(unidade[:max_chars])
+            unidade = unidade[max_chars:].lstrip()
+        if not unidade:
+            return
+        if not atual:
+            atual = unidade
+        elif len(atual) + 1 + len(unidade) <= max_chars:
+            atual += " " + unidade
+        else:
+            pedacos.append(atual)
+            atual = unidade
+
+    for frase in frases:
+        if len(frase) <= max_chars:
+            _empurrar(frase)
+        else:
+            resto = ""
+            for palavra in frase.split(" "):
+                if not resto:
+                    resto = palavra
+                elif len(resto) + 1 + len(palavra) <= max_chars:
+                    resto += " " + palavra
+                else:
+                    _empurrar(resto)
+                    resto = palavra
+            if resto:
+                _empurrar(resto)
+    if atual:
+        pedacos.append(atual)
+    return pedacos
+
+
+def _tg_voz_sintetizar(texto):
+    """Sintetiza a resposta com Edge TTS (voz Antonio, igual a do app).
+
+    Devolve os bytes MP3 (pedacos concatenados) ou None quando o TTS
+    nao esta disponivel/falhou. Importacao preguicosa: se o edge-tts nao
+    estiver instalado no host do bot, devolve None sem levantar. Um
+    pedaco que falha nao derruba os outros.
+    """
+    texto = _tg_voz_limpar_para_fala(texto)
+    if not texto:
+        return None
+    try:
+        import asyncio
+        import edge_tts
+    except Exception as e:
+        log("[Voz] Edge TTS indisponivel neste host: %s" % e)
+        return None
+
+    def _sintetizar_pedaco(pedaco, timeout=20):
+        async def _synth():
+            partes = []
+            async for c in edge_tts.Communicate(
+                    pedaco, ZEUS_VOZ_EDGE, rate="+0%", volume="+0%",
+                    pitch="+0Hz").stream():
+                if c.get("type") == "audio":
+                    partes.append(c["data"])
+            return b"".join(partes)
+        try:
+            return asyncio.run(asyncio.wait_for(_synth(), timeout=timeout)) or None
+        except Exception:
+            return None
+
+    audios = []
+    for pedaco in _tg_voz_dividir_em_frases(texto):
+        mp3 = _sintetizar_pedaco(pedaco)
+        if mp3:
+            audios.append(mp3)
+    if not audios:
+        log("[Voz] Edge TTS nao gerou audio para a resposta.")
+        return None
+    return b"".join(audios)
+
+
+def _tg_enviar_audio(mp3_bytes, chat_id):
+    """Envia a resposta falada como audio do Telegram (sendAudio, MP3).
+
+    Devolve True quando o Telegram aceitou. Nunca levanta.
+    """
+    destino = str(chat_id or TG_CHAT_ID).strip()
+    if not TG_TOKEN or not destino or not mp3_bytes:
+        return False
+    try:
+        r = requests.post(
+            "https://api.telegram.org/bot%s/sendAudio" % TG_TOKEN,
+            data={"chat_id": destino},
+            files={"audio": ("zeus.mp3", mp3_bytes, "audio/mpeg")},
+            timeout=(4, 30),
+        )
+        return r.status_code == 200 and bool((r.json() or {}).get("ok"))
+    except Exception as e:
+        log("[Voz] Falha ao enviar audio: %s" % e)
+        return False
+
+
+def _tg_responder_com_voz(texto, chat_id):
+    """Envia a resposta em texto (sempre) e, quando der, tambem em voz.
+
+    O texto usa o mesmo enviar_telegram de antes (mesmo limite de 4000
+    caracteres). A voz e melhor esforco: desligada por
+    ZEUS_RESPOSTA_VOZ=0, pulada quando a resposta e longa demais para
+    falar (ZEUS_VOZ_MAX_CHARS) e com fallback silencioso para texto se
+    o TTS ou o envio falharem. Nunca levanta.
+    """
+    enviar_telegram(texto, chat_id=chat_id)
+    if not ZEUS_RESPOSTA_VOZ:
+        return
+    try:
+        limpo = _tg_voz_limpar_para_fala(texto)
+        if not limpo or len(limpo) > ZEUS_VOZ_MAX_CHARS:
+            if len(limpo) > ZEUS_VOZ_MAX_CHARS:
+                log("[Voz] Resposta longa demais para falar (%d caracteres); so texto." % len(limpo))
+            return
+        mp3 = _tg_voz_sintetizar(limpo)
+        if mp3:
+            _tg_enviar_audio(mp3, chat_id)
+    except Exception as e:
+        log("[Voz] Resposta por voz falhou (texto ja enviado): %s" % e)
+
+
+def _tg_tratar_voz(msg, chat_id):
+    """Trata uma mensagem de voz: baixa, transcreve e devolve o texto.
+
+    Devolve o texto transcrito, pronto para entrar no pipeline normal
+    de chat (tratar_update) exatamente como se tivesse sido digitado.
+    Devolve None quando ja respondeu ao usuario (audio longo demais,
+    download ou transcricao falhou): nesse caso o chamador nao continua
+    o fluxo. A falha de transcricao responde honestamente, sem inventar
+    o que foi dito. Nunca levanta.
+    """
+    voz = msg.get("voice") or {}
+    file_id = voz.get("file_id") or ""
+    duracao = int(voz.get("duration") or 0)
+    tamanho = int(voz.get("file_size") or 0)
+    if duracao > ZEUS_VOZ_MAX_SEG:
+        enviar_telegram(
+            "🎙️ Áudio muito longo — manda até %d segundos, por favor."
+            % ZEUS_VOZ_MAX_SEG,
+            chat_id=chat_id)
+        return None
+    if tamanho and tamanho > ZEUS_VOZ_MAX_MB * 1024 * 1024:
+        enviar_telegram("🎙️ Áudio muito grande — manda um áudio mais curto, por favor.",
+                        chat_id=chat_id)
+        return None
+    audio_bytes, mime_ou_erro = _tg_voz_baixar(file_id)
+    if audio_bytes is None:
+        log("[Voz] Download falhou: %s" % mime_ou_erro)
+        enviar_telegram("🎙️ Não consegui baixar o áudio. Tenta mandar de novo?",
+                        chat_id=chat_id)
+        return None
+    texto, erro = _tg_transcrever_audio(audio_bytes, mime_ou_erro)
+    if erro:
+        log("[Voz] Transcricao falhou: %s" % erro)
+    if not texto:
+        enviar_telegram(
+            "🎙️ Não consegui entender o áudio — pode repetir? "
+            "Se preferir, digita a mensagem.",
+            chat_id=chat_id)
+        return None
+    log("[Voz] Transcrito (%ds): %s" % (duracao, texto[:120]))
+    return texto
+
+
 # ================= AGENTES AUTÔNOMOS — CONFIRMAR/CANCELAR (trava de segurança) ====
 def _tg_b2_propostas_saude():
     """Saúde da leitura do espelho B2 de propostas (``memoria/propostas.json``).
@@ -5960,7 +6236,8 @@ def _assistente_ajuda():
         "• \"lista os arquivos do repositório\" — mostra a estrutura\n"
         "• \"zeus evoluir <tema>\" — prepara uma proposta (só aplica com CONFIRMAR)\n"
         "• \"zeus propostas\" — propostas pendentes\n"
-        "• \"ajuda\" — esta lista\n\n"
+        "• \"ajuda\" — esta lista\n"
+        "• 🎙️ pode mandar áudio: eu transcrevo e respondo (texto + voz)\n\n"
         "📈 Trader:\n"
         "• \"status trade\", \"relatorio\", \"licoes\", \"regras\", \"vetos\"\n"
         "• \"saldo\", \"posicoes\", \"trades\", \"por que não entrou\", \"resumo trader\"\n"
@@ -6384,6 +6661,24 @@ def tratar_update(att):
     chat_id = str(msg.get("chat", {}).get("id", ""))
     data_msg = int(msg.get("date", 0) or 0)
 
+    _voz = msg.get("voice") or {}
+    if _voz.get("file_id"):
+        # Mensagem de voz: sem texto digitado. O gate de chat autorizado
+        # e o filtro de idade sao os mesmos das mensagens de texto; a
+        # transcricao vira o texto e cai no pipeline normal abaixo
+        # (Spotify, trader, GitHub, assistente...). Falha de download ou
+        # de transcricao ja responde dentro de _tg_tratar_voz e devolve
+        # None, encerrando aqui sem inventar nada.
+        if not chat_id:
+            return
+        if TG_CHAT_ID and chat_id != TG_CHAT_ID:
+            return
+        if ZEUS_MODO == "janela" and data_msg and (time.time() - data_msg) > TG_MAX_IDADE:
+            return
+        texto = _tg_tratar_voz(msg, chat_id)
+        if not texto:
+            return
+
     if not texto or not chat_id:
         return
     if TG_CHAT_ID and chat_id != TG_CHAT_ID:
@@ -6398,7 +6693,7 @@ def tratar_update(att):
         # o fluxo normal (assistente/conversa).
         _resp_sn = _tg_agentes_sim_nao(texto_lower, chat_id)
         if _resp_sn is not None:
-            enviar_telegram(_resp_sn, chat_id=chat_id)
+            _tg_responder_com_voz(_resp_sn, chat_id)
             return
     if texto_lower == "status trade":
         s = consultar_saldo()
@@ -6465,7 +6760,7 @@ def tratar_update(att):
         if resp is None:
             resp = gerar_resposta(texto)
 
-    enviar_telegram(resp, chat_id=chat_id)
+    _tg_responder_com_voz(resp, chat_id)
 
 
 def main():
