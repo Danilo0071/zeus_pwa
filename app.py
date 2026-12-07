@@ -623,11 +623,13 @@ def _zf_missao(ordem: str) -> str:
     if _orc is None:
         return "❌ Agentes autônomos indisponíveis: pasta agentes/ não encontrada ou import falhou."
     try:
+        _id_operador = _zf_agentes_segredo("TELEGRAM_CHAT_ID") or None
         _res = _executar_missao(
             ordem,
-            _zf_agentes_segredo("TELEGRAM_CHAT_ID") or None,
+            _id_operador,
             chamar_llm=_zf_agentes_llm,
             executor=_zf_missao_executor,
+            chat_id_autorizado=_id_operador,
         )
     except Exception as _e:
         return "❌ Falha ao executar a missão: %s" % _e

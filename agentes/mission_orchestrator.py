@@ -145,13 +145,16 @@ def _importar_sandbox_executor():
 # 1. Autorizacao do operador
 # ---------------------------------------------------------------------------
 
-def operador_autorizado(chat_id) -> bool:
-    """True somente se ``str(chat_id)`` for o ``TELEGRAM_CHAT_ID`` do
-    ambiente. O ID autorizado nunca e fixo no codigo e nunca e logado
-    aqui. Sem ``TELEGRAM_CHAT_ID`` configurado, ninguem e autorizado
-    (falha fechada). Nunca levanta erro."""
+def operador_autorizado(chat_id, autorizado=None) -> bool:
+    """True somente se ``str(chat_id)`` for o ID autorizado. Por padrao
+    o ID autorizado e o ``TELEGRAM_CHAT_ID`` do ambiente; o chamador
+    pode injeta-lo com ``autorizado`` (ex.: lido de st.secrets no app,
+    onde o ambiente nao tem o segredo). O ID autorizado nunca e fixo
+    no codigo e nunca e logado aqui. Sem ID autorizado configurado,
+    ninguem e autorizado (falha fechada). Nunca levanta erro."""
     try:
-        _autorizado = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+        _autorizado = (str(autorizado).strip() if autorizado is not None
+                       else (os.getenv("TELEGRAM_CHAT_ID") or "").strip())
         if not _autorizado:
             return False
         if chat_id is None:
@@ -453,7 +456,7 @@ def _executar_com_correcao(subtarefa: dict, executor, contexto: dict):
 # ---------------------------------------------------------------------------
 
 def executar_missao(ordem, chat_id, chamar_llm=None, executor=None,
-                    notificar=None) -> dict | None:
+                    notificar=None, chat_id_autorizado=None) -> dict | None:
     """Executa uma missao soberana. Devolve None quando o chat nao e o
     operador autorizado (ignorado em silencio, sem erro e sem log com
     o ID). Caso contrario devolve::
@@ -471,7 +474,7 @@ def executar_missao(ordem, chat_id, chamar_llm=None, executor=None,
     ``notificar`` (callable, opcional) so e chamado UMA vez, ao
     concluir -- nunca por etapa.
     """
-    if not operador_autorizado(chat_id):
+    if not operador_autorizado(chat_id, autorizado=chat_id_autorizado):
         return None
     _ordem = (ordem or "").strip()
     _mid = gerar_id_missao()
