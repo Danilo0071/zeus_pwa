@@ -983,6 +983,12 @@ def _limpar_termo_musica(termo):
     termo = re.sub(r"\s+pra\s+tocar\s*$", "", termo).strip()
     # Artigo solto no inicio ("toca a evidencia" -> "evidencia").
     termo = re.sub(r"^(a|o)\s+", "", termo).strip()
+    # Filler de fala ("vc", "no spotify"/"no meu spotify"): nunca faz
+    # parte do nome ("coloca X no Spotify vc completo", "toca imagine
+    # no spotify vc"). Tira em qualquer posicao do termo.
+    termo = re.sub(r"\bno\s+meu\s+spotify\b|\bno\s+spotify\b|\bvc\b",
+                   " ", termo)
+    termo = re.sub(r"\s+", " ", termo).strip()
     if not termo or termo in _TERMO_INVALIDO or termo == "musica":
         return None
     return termo
@@ -1087,6 +1093,22 @@ def _detectar_spotify(texto):
         return _resultado("spotify_album", termo,
                           "zeus toca o album " + termo, 0.9)
 
+    # -- Album / CD SEM a palavra cd/album/disco ("coloca Marilia
+    # Mendonca no Spotify vc completo", "toca Marilia Mendonca
+    # completo"): o "completo/inteiro" no fim marca obra inteira, nao
+    # faixa. Vem antes do "toca X" generico, que engoliria o pedido
+    # como busca de faixa ("marilia mendonca completo"). --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|"
+                 r"colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+"
+                 r"(.+?)\s+(?:no\s+spotify\s+)?(?:vc\s+)?"
+                 r"(completo|completa|inteiro|inteira)\s*$", texto)
+    if m:
+        termo = _limpar_termo_album(m.group(1))
+        if termo is None:
+            return _resultado("spotify_album", None, None, 0.7)
+        return _resultado("spotify_album", termo,
+                          "zeus toca o album " + termo, 0.9)
+
     # -- "coloca X pra tocar" (só com o sufixo: "coloca o volume em 70"
     # continua sendo volume, tratado abaixo). "poe" e "puxa" sao o
     # mesmo pedido ("poe X pra tocar", "puxa X pra tocar"). --
@@ -1101,12 +1123,13 @@ def _detectar_spotify(texto):
     # "poe" (sem acento: o texto chega normalizado), "puxa", "bota" e
     # "reproduz" sao o mesmo pedido em linguagem natural, assim como
     # "quero ouvir" / "ouvir".
-    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s*$", texto):
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s*$", texto):
         return _resultado("spotify_tocar", None, None, 0.7)
-    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+(.+)$", texto)
-    if m and not re.match(r"^(?:o\s+)?volume\s+(?:em\s+|para\s+|pra\s+)?\d{1,3}\s*$", m.group(1)):
-        # Guarda: "bota/puxa o volume em 70" nao e pedido de musica --
-        # deixa cair para o detector de volume absoluto abaixo.
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|coloca|colocar|poe|puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+(.+)$", texto)
+    if m and not re.match(r"^(?:o\s+)?(?:volume|som)\b", m.group(1)):
+        # Guarda: "bota/puxa o volume em 70" e "coloca o volume mais
+        # alto" nao sao pedido de musica -- deixam cair para o detector
+        # de volume abaixo. (A guarda antiga so cobria "volume em N".)
         termo = re.sub(r"\s+no spotify\s*$", "", m.group(1)).strip()
         if termo == "a playlist":
             return _resultado("spotify_playlist", None, None, 0.7)
@@ -1215,6 +1238,31 @@ def _detectar_spotify(texto):
     if re.match(r"^(?:zeus\s+)?(?:o que (?:ta|esta) tocando(?: agora)?|"
                 r"que musica (?:ta|esta) tocando|tocando agora)\s*$", texto):
         return _resultado("spotify_tocando", None, "zeus o que ta tocando", 0.9)
+
+    # -- Safety net de album (analoga a de volume, que vive no bot/app):
+    # frase com verbo de tocar + (cd/album/disco/completo/inteiro) que
+    # nao casou com nenhum ramo acima NAO cai na LLM. Toca o album do
+    # termo limpo, ou pergunta qual album quando nao ha termo.
+    # Dispara so com verbo + palavra de album/obra-completa: perguntas
+    # ("o que e um album?"), trader, GitHub e conversa normal nao
+    # chegam aqui (esses ramos ja rodaram antes do Spotify).
+    if (re.search(r"\b(toca|tocar|toque|coloca|colocar|poe|puxa|bota|"
+                  r"reproduz|ouvir)\b", texto)
+            and re.search(r"\b(cd|album|disco|completo|completa|"
+                          r"inteiro|inteira)\b", texto)):
+        _t = re.sub(r"^(?:zeus\s+)?(?:por favor\s+)?", "", texto)
+        _t = re.sub(r"^(?:me\s+)?(?:toca|tocar|toque|coloca|colocar|poe|"
+                    r"puxa|bota|reproduz|quero\s+ouvir|ouvir)\s+", "", _t)
+        _t = re.sub(r"\b(cd|album|disco|completo|completa|inteiro|inteira)\b",
+                    " ", _t)
+        _t = re.sub(r"\bno\s+spotify\b|\bvc\b|\bpra\s+tocar\b|"
+                    r"\bpara\s+tocar\b", " ", _t)
+        _t = re.sub(r"\s+", " ", _t).strip()
+        termo = _limpar_termo_album(_t)
+        if termo is None:
+            return _resultado("spotify_album", None, None, 0.7)
+        return _resultado("spotify_album", termo,
+                          "zeus toca o album " + termo, 0.85)
 
     return None
 
@@ -1612,6 +1660,23 @@ _AUTOTESTE = [
     ("toca o album thriller no spotify", "spotify_album", "thriller"),
     ("toca o disco dark side of the moon", "spotify_album", "dark side of the moon"),
     ("coloca o album dark side of the moon pra tocar", "spotify_album", "dark side of the moon"),
+    # Frase 2 (Telegram, digitada, 07/12/2026 16:13): "coloca" nao era
+    # verbo do "toca X" generico, nao havia cd/album/disco nem "pra
+    # tocar", e "vc" poluia o termo -- caia na LLM.
+    ("coloca marilia mendonca no spotify vc completo",
+     "spotify_album", "marilia mendonca"),
+    ("toca marilia mendonca completo", "spotify_album", "marilia mendonca"),
+    ("coloca marilia mendonca no spotify", "spotify_tocar", "marilia mendonca"),
+    ("coloca imagine", "spotify_tocar", "imagine"),
+    ("me coloca o album completo da marilia mendonca",
+     "spotify_album", "marilia mendonca"),
+    ("toca imagine no spotify vc", "spotify_tocar", "imagine"),
+    ("coloca o cd da marilia mendonca vc", "spotify_album", "marilia mendonca"),
+    ("coloca marilia mendonca pra tocar", "spotify_tocar", "marilia mendonca"),
+    ("toca o cd da marilia mendonca", "spotify_album", "marilia mendonca"),
+    # Guarda: "coloca" nao pode roubar o volume.
+    ("coloca o volume mais alto", "spotify_volume_mais", "+1"),
+    ("coloca o volume em 70", "spotify_volume", "70"),
     ("toca o cd", "spotify_album", None),
     ("toca o album", "spotify_album", None),
     ("continua a playlist treino", "spotify_playlist", "treino"),
