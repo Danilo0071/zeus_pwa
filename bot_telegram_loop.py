@@ -180,7 +180,6 @@ ARQUIVO_ESTADO_B2 = "memoria/estado_trade.json"
 # IAs e Busca Web
 GEMINI_KEY = os.getenv("GEMINI_API_KEY", "").strip().strip('"')
 GROQ_KEY = os.getenv("GROQ_API_KEY", "").strip().strip('"')
-OPENROUTER_KEY = os.getenv("OPENROUTER_API_KEY", "").strip().strip('"')
 # NVIDIA NIM (build.nvidia.com) — inferência hospedada gratuita, endpoint
 # OpenAI-compatível em https://integrate.api.nvidia.com/v1. Chave gratuita
 # (nvapi-...), conta no NVIDIA Developer Program, sem cartão. Vale
@@ -189,10 +188,6 @@ OPENROUTER_KEY = os.getenv("OPENROUTER_API_KEY", "").strip().strip('"')
 # req/dia por conta (limites variam por modelo). Ressalva: há relatos de
 # chaves novas que listam os modelos mas recebem 404 nas chamadas de chat.
 NVIDIA_KEY = (os.getenv("NVIDIA_API_KEY", "") or os.getenv("NVIDIA_NIM_API_KEY", "")).strip().strip('"')
-ANTHROPIC_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip().strip('"')
-CLAUDE_MODELO = os.getenv("CLAUDE_MODELO", "claude-haiku-5-5").strip()
-MISTRAL_KEY = os.getenv("MISTRAL_API_KEY", "").strip().strip('"')
-USAR_MISTRAL = os.getenv("USAR_MISTRAL", "true").lower() == "true"
 TAVILY_KEY = os.getenv("tavily_api_key", os.getenv("TAVILY_API_KEY", "")).strip().strip('"')
 
 # Telegram e execução
@@ -977,108 +972,6 @@ def chamar_nvidia(prompt):
     return None
 
 
-def chamar_openrouter(prompt):
-    if not OPENROUTER_KEY:
-        return None
-    log("[IA] Tentando OpenRouter (openrouter/free)...")
-    try:
-        r = requests.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {OPENROUTER_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": "openrouter/free",
-                "messages": [
-                    {"role": "system", "content": "Você é o Zeus. Responda sempre em português do Brasil."},
-                    {"role": "user", "content": prompt},
-                ],
-                "temperature": 0.4,
-            },
-            timeout=TIMEOUT_IA,
-        )
-        if r.status_code == 200:
-            txt = r.json().get("choices", [{}])[0].get("message", {}).get("content", "").strip()
-            if txt:
-                return txt
-        else:
-            log(f"Aviso OpenRouter: {r.status_code}; pulando para próxima IA...")
-    except requests.Timeout:
-        log("Tempo esgotado no OpenRouter; pulando para próxima IA...")
-    except Exception as e:
-        log(f"Erro OpenRouter: {e}; pulando...")
-    return None
-
-
-def chamar_claude(prompt):
-    if not ANTHROPIC_KEY:
-        return None
-    log("[IA] Tentando Claude...")
-    try:
-        r = requests.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={
-                "x-api-key": ANTHROPIC_KEY,
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-            json={
-                "model": CLAUDE_MODELO,
-                "max_tokens": 800,
-                "system": "Você é o Zeus. Responda SEMPRE em português do Brasil, de forma clara e objetiva.",
-                "messages": [{"role": "user", "content": prompt}],
-            },
-            timeout=TIMEOUT_IA,
-        )
-        if r.status_code == 200:
-            blocos = r.json().get("content", [])
-            txt = "".join(b.get("text", "") for b in blocos if b.get("type") == "text").strip()
-            if txt:
-                return txt
-        else:
-            log(f"Aviso Claude: {r.status_code}; pulando para próxima IA...")
-    except requests.Timeout:
-        log("Tempo esgotado no Claude; pulando para próxima IA...")
-    except Exception as e:
-        log(f"Erro Claude: {e}; pulando...")
-    return None
-
-
-def chamar_mistral(prompt):
-    if not MISTRAL_KEY or not USAR_MISTRAL:
-        return None
-    log("[IA] Tentando Mistral...")
-    try:
-        r = requests.post(
-            "https://api.mistral.ai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {MISTRAL_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": "mistral-small-latest",
-                "messages": [
-                    {"role": "system", "content": "Responda sempre em português do Brasil."},
-                    {"role": "user", "content": prompt},
-                ],
-                "temperature": 0.4,
-            },
-            timeout=TIMEOUT_IA,
-        )
-        if r.status_code == 200:
-            return r.json().get("choices", [{}])[0].get("message", {}).get("content", "").strip()
-        elif r.status_code in (401, 402, 403):
-            log(f"Aviso Mistral ({r.status_code}): ignorando neste ciclo.")
-        else:
-            log(f"Aviso Mistral: {r.status_code}; pulando.")
-    except requests.Timeout:
-        log("Tempo esgotado no Mistral; pulando.")
-    except Exception:
-        pass
-    return None
-
-
 def chamar_ia(prompt, contexto_web="", json_mode=False):
     prompt_pt = (
         "Responda SEMPRE em português do Brasil, de forma clara e objetiva, "
@@ -1086,7 +979,7 @@ def chamar_ia(prompt, contexto_web="", json_mode=False):
         f"{prompt}"
     )
 
-    for provedor in (chamar_gemini, chamar_groq, chamar_nvidia, chamar_openrouter, chamar_claude, chamar_mistral):
+    for provedor in (chamar_gemini, chamar_groq, chamar_nvidia):
         resp = provedor(prompt_pt, json_mode) if provedor == chamar_gemini else provedor(prompt_pt)
         if resp:
             return resp
@@ -1134,12 +1027,6 @@ def resumo_provedores():
         ativos.append("Gemini")
     if GROQ_KEY:
         ativos.append("Groq")
-    if OPENROUTER_KEY:
-        ativos.append("OpenRouter")
-    if ANTHROPIC_KEY:
-        ativos.append("Claude")
-    if MISTRAL_KEY and USAR_MISTRAL:
-        ativos.append("Mistral")
     if TAVILY_KEY:
         ativos.append("Tavily")
     if BINANCE_KEY and BINANCE_SECRET:

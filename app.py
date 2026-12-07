@@ -3,10 +3,7 @@
 # CHAVES: nunca coloque no código. Use .streamlit/secrets.toml (e adicione ao .gitignore)
 # ou Settings > Secrets no Streamlit Cloud:
 #   GROQ_API_KEY = "..."          GEMINI_API_KEY = "..."
-#   ANTHROPIC_API_KEY = "..."     HUGGINGFACE_API_KEY = "..."
 #   GITHUB_API_KEY = "..."        (token com acesso ao GitHub Models)
-#   DEEPINFRA_API_KEY = "..."     (deepinfra.com/dash/api_keys: Dolphin, imagem e edição de foto)
-#   OPENROUTER_API_KEY = "..."    (openrouter.ai/keys)
 #   NVIDIA_API_KEY = "..."  (NVIDIA NIM, build.nvidia.com — inferência gratuita;
 #     aceita também NVIDIA_NIM_API_KEY como fallback, nessa ordem)
 #   GITHUB_USER = "..."  GITHUB_REPO = "..."   (auto-evolução: token com Contents: Read and write)
@@ -1446,7 +1443,7 @@ def tratar_comando_cofre_chat(mensagem: str) -> str | None:
     return None
 
 # ============================================================
-# CLIENTE LLM (GROQ, GEMINI, CLAUDE) COM RETENTATIVA E FALLBACK
+# CLIENTE LLM (GROQ, GEMINI, GITHUB, CLOUDFLARE, NVIDIA) COM RETENTATIVA E FALLBACK
 # ============================================================
 SYS_PROMPT = (
     "Você é o Zeus, uma inteligência artificial soberana e autônoma criada por Danilo. "
@@ -1457,16 +1454,11 @@ SYS_PROMPT = (
     "Você pode enviar mensagens no Telegram e e-mails quando o usuário pedir. "
     "Responda em português. Seja objetivo (respostas serão faladas em voz alta quando possível)."
 )
-PROVIDERS = ["groq", "gemini", "claude", "huggingface", "github", "deepinfra", "openrouter", "mistral", "cloudflare", "nvidia"]
+PROVIDERS = ["groq", "gemini", "github", "cloudflare", "nvidia"]
 KEYS = {
     "groq": "GROQ_API_KEY",
     "gemini": "GEMINI_API_KEY",
-    "claude": "ANTHROPIC_API_KEY",
-    "huggingface": "HUGGINGFACE_API_KEY",
     "github": "GITHUB_API_KEY",
-    "deepinfra": "DEEPINFRA_API_KEY",
-    "openrouter": "OPENROUTER_API_KEY",
-    "mistral": "MISTRAL_API_KEY",
     "cloudflare": "CLOUDFLARE_API_KEY",
     "cloudflare_account": "CLOUDFLARE_ACCOUNT_ID",
     "nvidia": "NVIDIA_API_KEY",
@@ -1489,29 +1481,14 @@ def _chave_provedor(prov):
 MODEL_SECRET = {
     "groq": "GROQ_MODEL",
     "gemini": "GEMINI_MODEL",
-    "claude": "ANTHROPIC_MODEL",
-    "huggingface": "HF_MODEL",
     "github": "GITHUB_MODEL",
-    "deepinfra": "DEEPINFRA_MODEL",
-    "openrouter": "OPENROUTER_MODEL",
-    "mistral": "MISTRAL_MODEL",
     "cloudflare": "CLOUDFLARE_MODEL",
     "nvidia": "NVIDIA_MODEL",
 }
 MODELS = {
     "groq": ["openai/gpt-oss-120b", "qwen/qwen3.6-27b", "openai/gpt-oss-20b"],
     "gemini": ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash"],
-    "claude": ["claude-3-5-haiku-20241022", "claude-haiku-5-5", "claude-sonnet-5-5"],
-    "huggingface": ["meta-llama/Llama-3.3-70B-Instruct", "Qwen/Qwen2.5-72B-Instruct"],
     "github": ["openai/gpt-4.1-mini", "openai/gpt-4o-mini"],
-    "deepinfra": [
-        "cognitivecomputations/dolphin-2.9-llama3-8b",
-        "cognitivecomputations/dolphin-2.6-mixtral-8x7b",
-        "meta-llama/Llama-3.3-70B-Instruct",
-        "deepseek-ai/DeepSeek-V3",
-    ],
-    "openrouter": ["google/gemini-2.5-flash", "openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct"],
-    "mistral": ["mistral-small-latest", "open-mistral-nemo"],
     "cloudflare": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct"],
     # NVIDIA NIM (build.nvidia.com) — inferência hospedada gratuita, endpoint
     # OpenAI-compatível. Lista revalidada no catálogo ao vivo em 2026-12-06
@@ -1656,28 +1633,6 @@ def _call_groq(api_key, model, msgs, system=None):
     return 200, _completar_resposta_cortada(_uma_chamada, msgs, texto, cortada)
 
 
-def _call_claude(api_key, model, msgs, system=None):
-    def _uma_chamada(conversa):
-        r = requests.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"},
-            json={"model": model, "max_tokens": MAX_TOKENS_RESPOSTA, "system": system or SYS_PROMPT, "messages": conversa},
-            timeout=60,
-        )
-        if r.status_code != 200:
-            return r.status_code, r.text, False
-        data = r.json()
-        if data.get("content") is None:
-            raise ValueError("Claude devolveu 200 sem content")
-        texto = "".join(b.get("text", "") for b in data["content"])
-        return 200, texto, data.get("stop_reason") == "max_tokens"
-
-    code, texto, cortada = _uma_chamada(msgs)
-    if code != 200:
-        return code, texto
-    return 200, _completar_resposta_cortada(_uma_chamada, msgs, texto, cortada)
-
-
 def _call_gemini(api_key, model, msgs, system=None, ver="v1"):
     def _uma_chamada(conversa):
         contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in conversa]
@@ -1733,79 +1688,6 @@ def _call_openai_compat(url, api_key, model, msgs, system=None, extra_headers=No
     return 200, _completar_resposta_cortada(_uma_chamada, msgs, texto, cortada)
 
 
-def _call_huggingface(api_key, model, msgs, system=None):
-    chave = (
-        (api_key or "").strip()
-        or (_get_secret("HF_TOKEN") if "_get_secret" in globals() else "")
-        or (_get_secret("HUNGER_FACE_API_KEY") if "_get_secret" in globals() else "")
-        or (_get_secret("HUGGINGFACE_API_KEY") if "_get_secret" in globals() else "")
-        or os.getenv("HF_TOKEN", "")
-        or os.getenv("HUNGER_FACE_API_KEY", "")
-    ).strip()
-    if not chave:
-        return False, "chave do Hugging Face não encontrada nos Secrets."
-
-    modelo_limpo = (model or "").strip()
-    if not modelo_limpo or modelo_limpo.lower() in ("default", "auto", "none"):
-        modelo_limpo = "Qwen/Qwen2.5-7B-Instruct"
-
-    try:
-        res = _call_openai_compat(
-            "https://router.huggingface.co/v1/chat/completions",
-            chave,
-            modelo_limpo,
-            msgs,
-            system,
-        )
-        if isinstance(res, tuple) and len(res) == 2:
-            ok, info = res
-            if ok and info not in (None, ""):
-                return True, info
-            if info not in (None, ""):
-                return False, str(info)
-        elif res not in (None, ""):
-            return True, str(res)
-    except Exception:
-        pass
-
-    try:
-        import requests
-
-        mensagens = []
-        if system:
-            mensagens.append({"role": "system", "content": system})
-        for m in (msgs or []):
-            if isinstance(m, dict) and "role" in m and "content" in m:
-                mensagens.append({"role": m["role"], "content": m["content"]})
-        if not mensagens:
-            mensagens = [{"role": "user", "content": "Responda apenas: ok"}]
-
-        resp = requests.post(
-            "https://router.huggingface.co/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {chave}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": modelo_limpo,
-                "messages": mensagens,
-                "max_tokens": 64,
-            },
-            timeout=25,
-        )
-        if resp.status_code == 200:
-            dados = resp.json()
-            escolhas = dados.get("choices") or []
-            if escolhas:
-                texto = ((escolhas[0].get("message") or {}).get("content") or "").strip()
-                if texto:
-                    return True, texto
-            return False, f"HTTP 200 sem conteúdo de texto: {resp.text[:200]}"
-        return False, f"HTTP {resp.status_code}: {resp.text[:200]}"
-    except Exception as e:
-        return False, f"falha na conexão com Hugging Face: {e}"
-
-
 def _call_github(api_key, model, msgs, system=None):
     return _call_openai_compat(
         "https://models.github.ai/inference/chat/completions",
@@ -1848,114 +1730,11 @@ def _get_secret(name):
     return os.getenv(name, "")
 
 
-def _call_mistral(api_key, model, msgs, system=None):
-    key = (api_key or _secret("MISTRAL_API_KEY") or "").strip()
-    if not key:
-        return False, "chave MISTRAL_API_KEY ausente"
-
-    payload_msgs = []
-    if system:
-        payload_msgs.append({"role": "system", "content": system})
-    payload_msgs.extend(msgs)
-
-    try:
-        resp = requests.post(
-            "https://api.mistral.ai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": model or "mistral-small-latest",
-                "messages": payload_msgs,
-            },
-            timeout=30,
-        )
-        data = resp.json()
-        if resp.status_code != 200:
-            msg = data.get("message") or data.get("error") or resp.text
-            return False, f"HTTP {resp.status_code}: {msg}"
-
-        texto = (
-            data.get("choices", [{}])[0]
-            .get("message", {})
-            .get("content", "")
-        )
-        if not texto:
-            return False, "API retornou conteúdo vazio"
-        return True, texto
-    except Exception as e:
-        return False, f"falha na requisição: {e}"
-
-
 def _call_cloudflare(api_key, model, msgs, system=None, account_id=None):
     key = api_key or _get_secret("CLOUDFLARE_API_KEY")
     acc = account_id or _get_secret("CLOUDFLARE_ACCOUNT_ID")
     url = f"https://api.cloudflare.com/client/v4/accounts/{acc}/ai/v1/chat/completions"
     return _call_openai_compat(url, key, model, msgs, system)
-
-def _call_deepinfra(api_key, model, msgs, system=None):
-    base = (_secret("DEEPINFRA_BASE_URL") or "https://api.deepinfra.com/v1/openai").rstrip("/")
-    if OpenAI is not None:
-        try:
-            client = OpenAI(api_key=api_key, base_url=base, timeout=60)
-
-            def _uma_chamada(conversa):
-                resp = client.chat.completions.create(
-                    model=model, temperature=0.4, max_tokens=MAX_TOKENS_RESPOSTA,
-                    messages=[{"role": "system", "content": system or SYS_PROMPT}] + conversa,
-                )
-                ch = resp.choices[0]
-                return 200, (ch.message.content or "").strip(), ch.finish_reason == "length"
-
-            code, texto, cortada = _uma_chamada(msgs)
-            return code, _completar_resposta_cortada(_uma_chamada, msgs, texto, cortada)
-        except Exception as e:
-            return (getattr(e, "status_code", None) or 500), str(e)
-    return _call_openai_compat(base + "/chat/completions", api_key, model, msgs, system)
-
-
-def _call_openrouter(api_key, model, msgs, system=None):
-    key = (api_key or _get_secret("OPENROUTER_API_KEY") or "").strip()
-    if not key:
-        return False, "chave OPENROUTER_API_KEY ausente"
-
-    payload_msgs = []
-    if system:
-        payload_msgs.append({"role": "system", "content": system})
-    payload_msgs.extend(msgs)
-
-    try:
-        resp = requests.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": "https://streamlit.io",
-                "X-Title": "Zeus 3.0",
-            },
-            json={
-                "model": model or "openrouter/free",
-                "messages": payload_msgs,
-            },
-            timeout=30,
-        )
-        data = resp.json()
-        if resp.status_code != 200:
-            err = data.get("error")
-            msg = err.get("message") if isinstance(err, dict) else (err or data.get("message") or resp.text)
-            return False, f"HTTP {resp.status_code}: {msg}"
-
-        texto = (
-            data.get("choices", [{}])[0]
-            .get("message", {})
-            .get("content", "")
-        )
-        if not texto:
-            return False, "API retornou conteúdo vazio"
-        return True, texto
-    except Exception as e:
-        return False, f"falha na requisição: {e}"
 
 
 def _call_gemini_auto(api_key, model, msgs, system=None):
@@ -1968,10 +1747,8 @@ def _call_gemini_auto(api_key, model, msgs, system=None):
 
 
 CALLERS = {
-    "groq": _call_groq, "gemini": _call_gemini_auto, "claude": _call_claude,
-    "huggingface": _call_huggingface, "github": _call_github, "deepinfra": _call_deepinfra, "openrouter": _call_openrouter,
-    "mistral": _call_mistral, "cloudflare": _call_cloudflare,
-    "nvidia": _call_nvidia,
+    "groq": _call_groq, "gemini": _call_gemini_auto, "github": _call_github,
+    "cloudflare": _call_cloudflare, "nvidia": _call_nvidia,
 }
 
 
@@ -3462,7 +3239,8 @@ def _claude_raw(sistema, pedido, max_tokens):
     key = _secret("ANTHROPIC_API_KEY")
     if not key:
         return 401, "ANTHROPIC_API_KEY ausente"
-    candidatos = [m for m in [_secret("ANTHROPIC_MODEL")] if m] + MODELS["claude"]
+    # Lista antes em MODELS["claude"]; inline porque MODELS só lista os provedores ativos do chat.
+    candidatos = [m for m in [_secret("ANTHROPIC_MODEL")] if m] + ["claude-3-5-haiku-20241022", "claude-haiku-5-5", "claude-sonnet-5-5"]
     ultimo = (0, "")
     for modelo in candidatos:
         try:
@@ -3616,13 +3394,9 @@ def criar_projeto_zip(descricao):
 
 SECRETS_EXEMPLO = """GROQ_API_KEY = "cole_aqui"
 GEMINI_API_KEY = "cole_aqui"
-ANTHROPIC_API_KEY = "cole_aqui"
-HUGGINGFACE_API_KEY = "cole_aqui"
 GITHUB_API_KEY = "cole_aqui"      # token com Contents: Read and write (e Models: read)
 GITHUB_USER = "seu_usuario"
 GITHUB_REPO = "seu_repositorio"
-DEEPINFRA_API_KEY = "cole_aqui"
-OPENROUTER_API_KEY = "cole_aqui"
 NVIDIA_API_KEY = "cole_aqui"      # NVIDIA NIM (build.nvidia.com) — inferência gratuita
 """
 
@@ -7845,7 +7619,7 @@ def zf_b2_ler_csv_candles(simbolo: str = "BTCUSDT", intervalo: str = "1h"):
 # ==============================================================================
 def _zf_chaves_ia_resumo() -> dict:
     """Diagnostica quais chaves de IA estao presentes e validas sem expor segredos."""
-    chaves = ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "MISTRAL_API_KEY", "COHERE_API_KEY")
+    chaves = ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "COHERE_API_KEY")
     ativas = []
     for k in chaves:
         val = ""
@@ -8180,11 +7954,6 @@ ARQUIVO_ESTADO_B2 = "memoria/estado_trade.json"
 # IAs e Busca Web
 GEMINI_KEY = os.getenv("GEMINI_API_KEY", "").strip().strip('"')
 GROQ_KEY = os.getenv("GROQ_API_KEY", "").strip().strip('"')
-OPENROUTER_KEY = os.getenv("OPENROUTER_API_KEY", "").strip().strip('"')
-ANTHROPIC_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip().strip('"')
-CLAUDE_MODELO = os.getenv("CLAUDE_MODELO", "claude-haiku-5-5").strip()
-MISTRAL_KEY = os.getenv("MISTRAL_API_KEY", "").strip().strip('"')
-USAR_MISTRAL = os.getenv("USAR_MISTRAL", "true").lower() == "true"
 TAVILY_KEY = os.getenv("tavily_api_key", os.getenv("TAVILY_API_KEY", "")).strip().strip('"')
 
 # Telegram e execução
@@ -8918,108 +8687,6 @@ def chamar_groq(prompt):
     return None
 
 
-def chamar_openrouter(prompt):
-    if not OPENROUTER_KEY:
-        return None
-    log("[IA] Tentando OpenRouter (openrouter/free)...")
-    try:
-        r = requests.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {OPENROUTER_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": "openrouter/free",
-                "messages": [
-                    {"role": "system", "content": "Você é o Zeus. Responda sempre em português do Brasil."},
-                    {"role": "user", "content": prompt},
-                ],
-                "temperature": 0.4,
-            },
-            timeout=TIMEOUT_IA,
-        )
-        if r.status_code == 200:
-            txt = r.json().get("choices", [{}])[0].get("message", {}).get("content", "").strip()
-            if txt:
-                return txt
-        else:
-            log(f"Aviso OpenRouter: {r.status_code}; pulando para próxima IA...")
-    except requests.Timeout:
-        log("Tempo esgotado no OpenRouter; pulando para próxima IA...")
-    except Exception as e:
-        log(f"Erro OpenRouter: {e}; pulando...")
-    return None
-
-
-def chamar_claude(prompt):
-    if not ANTHROPIC_KEY:
-        return None
-    log("[IA] Tentando Claude...")
-    try:
-        r = requests.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={
-                "x-api-key": ANTHROPIC_KEY,
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-            json={
-                "model": CLAUDE_MODELO,
-                "max_tokens": 800,
-                "system": "Você é o Zeus. Responda SEMPRE em português do Brasil, de forma clara e objetiva.",
-                "messages": [{"role": "user", "content": prompt}],
-            },
-            timeout=TIMEOUT_IA,
-        )
-        if r.status_code == 200:
-            blocos = r.json().get("content", [])
-            txt = "".join(b.get("text", "") for b in blocos if b.get("type") == "text").strip()
-            if txt:
-                return txt
-        else:
-            log(f"Aviso Claude: {r.status_code}; pulando para próxima IA...")
-    except requests.Timeout:
-        log("Tempo esgotado no Claude; pulando para próxima IA...")
-    except Exception as e:
-        log(f"Erro Claude: {e}; pulando...")
-    return None
-
-
-def chamar_mistral(prompt):
-    if not MISTRAL_KEY or not USAR_MISTRAL:
-        return None
-    log("[IA] Tentando Mistral...")
-    try:
-        r = requests.post(
-            "https://api.mistral.ai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {MISTRAL_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": "mistral-small-latest",
-                "messages": [
-                    {"role": "system", "content": "Responda sempre em português do Brasil."},
-                    {"role": "user", "content": prompt},
-                ],
-                "temperature": 0.4,
-            },
-            timeout=TIMEOUT_IA,
-        )
-        if r.status_code == 200:
-            return r.json().get("choices", [{}])[0].get("message", {}).get("content", "").strip()
-        elif r.status_code in (401, 402, 403):
-            log(f"Aviso Mistral ({r.status_code}): ignorando neste ciclo.")
-        else:
-            log(f"Aviso Mistral: {r.status_code}; pulando.")
-    except requests.Timeout:
-        log("Tempo esgotado no Mistral; pulando.")
-    except Exception:
-        pass
-    return None
-
-
 def chamar_ia(prompt, contexto_web="", json_mode=False):
     prompt_pt = (
         "Responda SEMPRE em português do Brasil, de forma clara e objetiva, "
@@ -9027,7 +8694,7 @@ def chamar_ia(prompt, contexto_web="", json_mode=False):
         f"{prompt}"
     )
 
-    for provedor in (chamar_gemini, chamar_groq, chamar_openrouter, chamar_claude, chamar_mistral):
+    for provedor in (chamar_gemini, chamar_groq):
         resp = provedor(prompt_pt, json_mode) if provedor == chamar_gemini else provedor(prompt_pt)
         if resp:
             return resp
@@ -9075,12 +8742,6 @@ def resumo_provedores():
         ativos.append("Gemini")
     if GROQ_KEY:
         ativos.append("Groq")
-    if OPENROUTER_KEY:
-        ativos.append("OpenRouter")
-    if ANTHROPIC_KEY:
-        ativos.append("Claude")
-    if MISTRAL_KEY and USAR_MISTRAL:
-        ativos.append("Mistral")
     if TAVILY_KEY:
         ativos.append("Tavily")
     if BINANCE_KEY and BINANCE_SECRET:
