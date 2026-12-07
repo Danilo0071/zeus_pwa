@@ -3591,6 +3591,330 @@ def _tg_missao(texto: str, chat_id: str):
     return _res.get("mensagem_telegram") or "🤖 Missão pronta para confirmar."
 
 
+# ================= SPOTIFY (controle pelo Telegram) =================
+# Mesmo cliente do app (spotipy + SpotifyOAuth com refresh token), mas
+# lendo as credenciais de os.environ — o bot nao tem st.secrets.
+# Env vars (bot-hosting, mesmos valores dos Secrets do Streamlit):
+#   SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN
+#   e SPOTIFY_REDIRECT_URI (opcional; padrao = URL do app Streamlit).
+# Sem credencial -> mensagem amigavel, sem detalhe tecnico. Sem gate
+# CONFIRMAR: reproducao e comando direto e reversivel do usuario.
+# O gate de chat autorizado ja aconteceu em tratar_update (so o
+# TG_CHAT_ID chega aqui). Nunca levanta erro para o loop do Telegram.
+try:
+    import spotipy as _SPOTIPY_BOT
+    from spotipy.oauth2 import SpotifyOAuth as _SPOTIFY_OAUTH_BOT
+except Exception:
+    _SPOTIPY_BOT = None
+    _SPOTIFY_OAUTH_BOT = None
+
+_TG_SPOTIFY_SCOPE = "user-modify-playback-state user-read-playback-state"
+_TG_SPOTIFY_REDIRECT_URI_PADRAO = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
+_TG_SPOTIFY_SEM_CREDENCIAL = "O Spotify ainda não foi conectado ao Zeus. Autorize uma vez e tente de novo."
+_TG_SPOTIFY_PASSO_VOLUME = 10
+
+
+def _tg_spotify_cliente():
+    """Cliente spotipy pronto (ou None sem credencial / sem biblioteca).
+
+    Mesmo fluxo do app: SpotifyOAuth com cache_path=None +
+    refresh_access_token a cada uso, mesmo scope.
+    """
+    if _SPOTIPY_BOT is None or _SPOTIFY_OAUTH_BOT is None:
+        return None
+    client_id = os.getenv("SPOTIFY_CLIENT_ID", "").strip().strip('"')
+    client_secret = os.getenv("SPOTIFY_CLIENT_SECRET", "").strip().strip('"')
+    refresh_token = os.getenv("SPOTIFY_REFRESH_TOKEN", "").strip().strip('"')
+    redirect_uri = os.getenv("SPOTIFY_REDIRECT_URI", "").strip().strip('"') \
+        or _TG_SPOTIFY_REDIRECT_URI_PADRAO
+    if not (client_id and client_secret and refresh_token):
+        return None
+    try:
+        auth_manager = _SPOTIFY_OAUTH_BOT(
+            client_id=client_id,
+            client_secret=client_secret,
+            redirect_uri=redirect_uri,
+            scope=_TG_SPOTIFY_SCOPE,
+            cache_path=None,
+        )
+        token_info = auth_manager.refresh_access_token(refresh_token)
+        return _SPOTIPY_BOT.Spotify(auth=token_info["access_token"])
+    except Exception:
+        return None
+
+
+def _tg_spotify_dispositivo(sp):
+    """Dispositivo ativo, senao o primeiro da lista (mesmo criterio do app)."""
+    try:
+        devs = sp.devices().get("devices", [])
+    except Exception:
+        return None
+    if not devs:
+        return None
+    ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
+    return ativo or devs[0].get("id")
+
+
+def _tg_spotify_erro(e):
+    """Mensagem curta em pt-BR para um erro do spotipy."""
+    codigo = getattr(e, "http_status", None)
+    if codigo == 404 or "NO_ACTIVE_DEVICE" in str(e):
+        return "Nenhum aparelho ativo. Abra o Spotify e dê play em algo primeiro."
+    if codigo == 403 or "PREMIUM" in str(e).upper():
+        return "O controle da reprodução precisa do Spotify Premium."
+    return "Erro do Spotify: %s" % str(e)[:150]
+
+
+def _tg_spotify_tocar(nome):
+    """Busca a faixa (type='track', 1o resultado) e da play — igual a
+    zf_tocar_musica() do app."""
+    nome = (nome or "").strip()
+    if not nome:
+        return "Qual música você quer ouvir?"
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        results = sp.search(q=nome, limit=1, type="track")
+        tracks = results.get("tracks", {}).get("items", [])
+        if not tracks:
+            return "Nenhuma faixa encontrada para %s." % nome
+        track = tracks[0]
+        sp.start_playback(device_id=_tg_spotify_dispositivo(sp), uris=[track["uri"]])
+        artista = track["artists"][0]["name"] if track.get("artists") else "desconhecido"
+        return "🎵 Tocando %s — %s no Spotify." % (track["name"], artista)
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_playlist(nome):
+    """Toca uma playlist pelo nome (busca publica type='playlist').
+
+    O scope atual nao inclui playlist-read-private: playlists privadas
+    do usuario podem nao aparecer na busca.
+    """
+    nome = (nome or "").strip()
+    if not nome:
+        return "Qual playlist você quer ouvir?"
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        results = sp.search(q=nome, limit=1, type="playlist")
+        itens = results.get("playlists", {}).get("items", [])
+        if not itens:
+            return ("Não encontrei a playlist “%s” no Spotify. Se ela for privada, "
+                    "o acesso a playlists privadas ainda não está autorizado." % nome)
+        pl = itens[0]
+        sp.start_playback(device_id=_tg_spotify_dispositivo(sp),
+                          context_uri=pl["uri"])
+        return "🎵 Tocando a playlist %s no Spotify." % (pl.get("name") or nome)
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_pausar():
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        sp.pause_playback()
+        return "⏸️ Música pausada."
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_continuar():
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        sp.start_playback()
+        return "▶️ Continuando a música."
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_proxima():
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        sp.next_track()
+        return "⏭️ Próxima música."
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_anterior():
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        sp.previous_track()
+        return "⏮️ Voltando para a música anterior."
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_volume_atual(sp):
+    """Volume atual (0-100): do dispositivo em reproducao; senao 50."""
+    try:
+        pb = sp.current_playback()
+        if isinstance(pb, dict) and isinstance(pb.get("device"), dict):
+            vol = pb["device"].get("volume_percent")
+            if vol is not None:
+                return int(vol)
+    except Exception:
+        pass
+    return 50
+
+
+def _tg_spotify_volume(nivel=None, delta=None):
+    """Ajusta o volume: nivel absoluto (0-100) ou delta em passos de 10
+    (mesmo passo dos botoes da sidebar do app)."""
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        if nivel is not None:
+            novo = max(0, min(100, int(nivel)))
+        elif delta is not None:
+            novo = max(0, min(100, _tg_spotify_volume_atual(sp)
+                               + int(delta) * _TG_SPOTIFY_PASSO_VOLUME))
+        else:
+            return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
+        sp.volume(novo)
+        icone = "🔉" if (delta is not None and int(delta) < 0) else "🔊"
+        return "%s Volume: %d%%." % (icone, novo)
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_tocando():
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        pb = sp.current_playback()
+        if not pb or not pb.get("item"):
+            return "Nada tocando no Spotify agora."
+        item = pb["item"]
+        artistas = ", ".join(a.get("name", "") for a in item.get("artists", []))
+        nome = item.get("name", "")
+        desc = "%s — %s" % (nome, artistas) if artistas else nome
+        if pb.get("is_playing"):
+            return "🎵 Tocando agora: %s." % desc
+        return "⏸️ Pausado: %s." % desc
+    except Exception as e:
+        return _tg_spotify_erro(e)
+
+
+def _tg_spotify_comando(acao, argumento=None):
+    """Despachante dos comandos de Spotify no Telegram (mesma semantica
+    do _zf_spotify_comando do app). Devolve sempre uma string em pt-BR."""
+    acao = (acao or "").strip().lower()
+    arg = "" if argumento is None else str(argumento).strip()
+    if acao == "tocar":
+        if not arg:
+            return "Qual música você quer ouvir?"
+        termo = re.sub(r"(?i)\s+no\s+spotify\s*$", "", arg).strip()
+        if not termo:
+            return "Qual música você quer ouvir?"
+        _m_pl = re.match(r"(?i)^a\s+playlist\s+(.+)$", termo)
+        if _m_pl:
+            return _tg_spotify_playlist(_m_pl.group(1))
+        return _tg_spotify_tocar(termo)
+    if acao == "playlist":
+        return _tg_spotify_playlist(arg)
+    if acao == "pausar":
+        return _tg_spotify_pausar()
+    if acao == "continuar":
+        return _tg_spotify_continuar()
+    if acao == "proxima":
+        return _tg_spotify_proxima()
+    if acao == "anterior":
+        return _tg_spotify_anterior()
+    if acao == "volume":
+        try:
+            return _tg_spotify_volume(nivel=int(arg))
+        except Exception:
+            return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
+    if acao in ("volume_mais", "volume_menos"):
+        passos = 1
+        try:
+            passos = abs(int(arg.lstrip("+"))) if arg else 1
+        except Exception:
+            passos = 1
+        passos = max(1, min(10, passos))
+        return _tg_spotify_volume(
+            delta=passos if acao == "volume_mais" else -passos)
+    if acao == "tocando":
+        return _tg_spotify_tocando()
+    return "Não entendi o comando de Spotify. Tente `zeus ajuda` para ver os comandos."
+
+
+def _tg_spotify(texto, chat_id):
+    """Trata os comandos de Spotify no Telegram.
+
+    O gate de chat autorizado ja aconteceu em tratar_update (so o
+    TG_CHAT_ID chega aqui) — igual a _tg_missao. Devolve a resposta
+    (str) ou None quando o texto nao e um comando de Spotify (o
+    chamador cai no assistente). Nunca levanta erro.
+    """
+    _t = (texto or "").strip()
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:toca|tocar|toque)\s+(.+)$", _t)
+    if _m:
+        return _tg_spotify_comando("tocar", _m.group(1).strip())
+    _m = re.match(r"(?i)^zeus[,:]?\s+playlist\s+(.+)$", _t)
+    if _m:
+        return _tg_spotify_comando("playlist", _m.group(1).strip())
+    _m = re.match(r"(?i)^zeus[,:]?\s+volume\s+(\d{1,3})\s*$", _t)
+    if _m:
+        return _tg_spotify_comando("volume", _m.group(1))
+    _m = re.match(r"(?i)^zeus[,:]?\s+aumenta(?:r)?\s+o\s+volume(?:\s+mais\s+(um|dois|tres|três))?\s*$", _t)
+    if _m:
+        _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
+            (_m.group(1) or "um").lower(), 1)
+        return _tg_spotify_comando("volume_mais", "+%d" % _passos)
+    _m = re.match(r"(?i)^zeus[,:]?\s+diminui(?:r)?\s+o\s+volume(?:\s+mais\s+(um|dois|tres|três))?\s*$", _t)
+    if _m:
+        _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
+            (_m.group(1) or "um").lower(), 1)
+        return _tg_spotify_comando("volume_menos", "-%d" % _passos)
+    # Variacoes sem numero/passo: respondem em vez de cair no silencio.
+    if re.match(r"(?i)^zeus[,:]?\s+volume\b", _t):
+        return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
+    if re.match(r"(?i)^zeus[,:]?\s+aumenta(?:r)?\s+o\s+volume\b", _t):
+        return _tg_spotify_comando("volume_mais", "+1")
+    if re.match(r"(?i)^zeus[,:]?\s+diminui(?:r)?\s+o\s+volume\b", _t):
+        return _tg_spotify_comando("volume_menos", "-1")
+    _tl = _t.lower()
+    _simples = (
+        (("zeus toca", "zeus tocar", "zeus toque"), None, "Qual música você quer ouvir?"),
+        (("zeus playlist",), None, "Qual playlist você quer ouvir?"),
+        (("zeus pausa", "zeus pausar", "zeus pause",
+          "zeus pausa a musica", "zeus pausa a música"), "pausar", None),
+        (("zeus continua", "zeus continuar", "zeus retoma", "zeus retomar",
+          "zeus continua tocando", "zeus continua a musica",
+          "zeus continua a música"), "continuar", None),
+        (("zeus pula", "zeus pular", "zeus proxima", "zeus próxima",
+          "zeus pula essa", "zeus proxima musica",
+          "zeus próxima música"), "proxima", None),
+        (("zeus volta", "zeus voltar", "zeus anterior",
+          "zeus volta a musica", "zeus volta a música",
+          "zeus musica anterior", "zeus música anterior"), "anterior", None),
+        (("zeus o que ta tocando", "zeus o que tá tocando", "zeus o que esta tocando",
+          "zeus o que está tocando", "zeus o que esta tocando agora",
+          "zeus o que está tocando agora", "zeus tocando agora",
+          "zeus que musica ta tocando"), "tocando", None),
+    )
+    for _frases, _acao, _fixa in _simples:
+        if _tl in _frases:
+            return _fixa if _fixa is not None else _tg_spotify_comando(_acao)
+    return None
+
+
 # ================= LOTE DE META (+10 USDT LÍQUIDOS) — PERSISTIDO EM JSON LOCAL =================
 _lock_lote = threading.RLock()
 _lock_envio_lote = threading.Lock()
@@ -5840,6 +6164,13 @@ def tratar_update(att):
         resp = _tg_missao(texto, chat_id)
         if resp is None:
             return  # modulo indisponivel ou chat nao autorizado: silencio
+    elif re.match(r"(?i)^zeus[,:]?\s+(toca|tocar|toque|playlist|pausa|pausar|continua|continuar|retoma|pula|pular|proxima|próxima|volta|voltar|anterior|volume|aumenta|diminui|o que ta tocando|o que tá tocando|o que esta tocando|o que está tocando|que musica ta tocando|tocando agora)\b", texto):
+        # Spotify pelo Telegram: mesmo gate de chat autorizado dos outros
+        # comandos (tratar_update ja descartou outros chats acima). Sem
+        # gate CONFIRMAR: reproducao e comando direto e reversivel.
+        resp = _tg_spotify(texto, chat_id)
+        if resp is None:
+            return  # nao e um comando de Spotify: silencio
     else:
         # ZEUS ASSISTENTE (aditivo): só o que não casou com nenhuma branch
         # acima chega aqui. None = o assistente não tratou -> fallback
