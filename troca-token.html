@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Troca de código Spotify</title></head>
+<body>
+<h1>Troca de código Spotify por tokens</h1>
+<p>Preencha o código e o client secret e envie. A resposta do Spotify (JSON com access_token, refresh_token e scope) aparece na página seguinte.</p>
+<form method="post" action="https://accounts.spotify.com/api/token">
+  <p><label>grant_type<br><input name="grant_type" value="authorization_code" readonly size="30"></label></p>
+  <p><label>code<br><input name="code" value="" size="100"></label></p>
+  <p><label>redirect_uri<br><input name="redirect_uri" value="https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/" readonly size="100"></label></p>
+  <p><label>client_id<br><input name="client_id" value="b6efaeba117f4c67bb3eefadfa5aabe8" readonly size="60"></label></p>
+  <p><label>client_secret<br><input name="client_secret" type="password" value="" size="60"></label></p>
+  <p><button type="submit">Trocar código por tokens</button></p>
+</form>
+</body>
+</html>
