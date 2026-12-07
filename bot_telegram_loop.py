@@ -91,7 +91,7 @@ TAXA_TAKER_PCT = float(os.getenv("TAXA_TAKER_PCT", "0.05"))        # taxa por la
 SLIPPAGE_PCT = float(os.getenv("SLIPPAGE_PCT", "0.02"))            # folga de slippage por lado (%)
 TAXA_MAKER_PCT = float(os.getenv("TAXA_MAKER_PCT", "0.02"))        # taxa maker por lado (%) para ordens LIMIT post-only
 FUNDING_MARGEM_PCT = float(os.getenv("FUNDING_MARGEM_PCT", "0.01"))  # margem de segurança de funding (%) embutida no custo
-FATOR_TAXA_MIN = max(2.0, float(os.getenv("FATOR_TAXA_MIN", "2")))  # alvo técnico precisa ser >= 2x o custo total ida+volta
+FATOR_TAXA_MIN = max(1.5, float(os.getenv("FATOR_TAXA_MIN", "1.5")))  # alvo técnico precisa ser >= 1,5x o custo total ida+volta; piso rígido 1,5 (antes 2,0 — o piso de ATR em _vetos_sinal é max(MIN_ATR_PCT, FATOR_TAXA_MIN x custo), então 2,0x0,10% = 0,20% dominava o MIN_ATR_PCT e travava o ATR; 1,5x0,10% = 0,15%)
 ENTRADA_LIMIT = os.getenv("ENTRADA_LIMIT", "true").lower() == "true"  # entradas via LIMIT post-only (maker)
 LIMIT_FALLBACK_MARKET = os.getenv("LIMIT_FALLBACK_MARKET", "false").lower() == "true"  # entrada a mercado se a limit não executar
 SAIDA_LIMIT_NAO_URGENTE = os.getenv("SAIDA_LIMIT_NAO_URGENTE", "true").lower() == "true"  # TP/trailing/tempo via limit (stop e reversão sempre a mercado)
@@ -107,16 +107,18 @@ TRAIL_FRACAO_STOP = float(os.getenv("TRAIL_FRACAO_STOP", "0.6"))   # trailing a 
 STOP_MOVE_STEP_PCT = float(os.getenv("STOP_MOVE_STEP_PCT", "0.01"))  # só move o stop na exchange se melhorar pelo menos isso (%)
 FILTROS_REFRESH_HORAS = float(os.getenv("FILTROS_REFRESH_HORAS", "6"))  # releitura do exchangeInfo (tick, step, notional mínimo)
 # Limiar bidirecional: score >= +SCORE_MIN abre/valida LONG; score <= -SCORE_MIN abre/valida SHORT.
-# Entre -(SCORE_MIN-1) e +(SCORE_MIN-1) (padrão -2..+2) é zona neutra: WAIT sem LLM. Piso rígido 3: a variável de
-# ambiente só pode apertar (subir), nunca afrouxar — o relatório ao vivo mostrou o bot operando com limiar ±2
-# (env SCORE_MIN=2), o que derrubou a seletividade e multiplicou os trades.
-SCORE_MIN = max(3, int(os.getenv("SCORE_MIN", "3")))  # LONG com score >= +3 e SHORT com score <= -3 (mais seletivo: menos trades, menos taxa)
-SCORE_FORTE = max(SCORE_MIN, int(os.getenv("SCORE_FORTE", "3")))
+# Entre -(SCORE_MIN-1) e +(SCORE_MIN-1) (padrão -1..+1) é zona neutra: WAIT sem LLM. Piso rígido 2: a variável de
+# ambiente só pode apertar (subir), nunca afrouxar — afrouxado de 3 para 2 em 06/12/2026 (meta >= 4 trades/dia):
+# o score é a soma de 4 componentes (±1/0) e +2 já exige 2 deles alinhados; com piso 3 o bot ficava em WAIT
+# na maioria dos ciclos e não entrava em nada. O teto de 8 trades/dia continua sendo o freio contra o giro.
+SCORE_MIN = max(2, int(os.getenv("SCORE_MIN", "2")))  # LONG com score >= +2 e SHORT com score <= -2
+# Lado com histórico ruim continua exigindo score forte (±3): SCORE_FORTE não acompanha o SCORE_MIN para baixo.
+SCORE_FORTE = max(3, int(os.getenv("SCORE_FORTE", "3")))
 EXIGIR_TENDENCIA_ALINHADA = os.getenv("EXIGIR_TENDENCIA_ALINHADA", "true").lower() == "true"  # 15m e 1h na mesma direção
 EXIGIR_EMA200_1H = os.getenv("EXIGIR_EMA200_1H", "true").lower() == "true"  # LONG só acima / SHORT só abaixo da EMA200 de 1h
 EMA200_CRUZAMENTOS_MAX = int(os.getenv("EMA200_CRUZAMENTOS_MAX", "4"))     # >= 4 cruzamentos em 24h = lateral: não opera
-VOL_RATIO_MIN = max(1.2, float(os.getenv("VOL_RATIO_MIN", "1.2")))  # volume recente (2 candles 15m) / média de 20 candles; piso rígido 1.2 (ao vivo estava 1.00)
-MIN_ATR_PCT = max(0.12, float(os.getenv("MIN_ATR_PCT", "0.12")))   # mercado "morto" abaixo disso; piso rígido 0.12
+VOL_RATIO_MIN = max(1.0, float(os.getenv("VOL_RATIO_MIN", "1.0")))  # volume recente (2 candles 15m) / média de 20 candles; piso rígido 1.0 (antes 1.2). O ratio tem mediana ~1,0 por construção (média recente vs a própria média móvel): exigir 1,2 vetava a maioria dos candles — inclusive um LONG +4 com x0,74. Com 1,0 o volume só precisa estar na média; volume fraco de verdade (x0,74) continua vetado.
+MIN_ATR_PCT = max(0.08, float(os.getenv("MIN_ATR_PCT", "0.08")))   # mercado "morto" abaixo disso; piso rígido 0.08 (antes 0.12 — mas o piso efetivo era 0,20% via FATOR_TAXA_MIN x custo; ver FATOR_TAXA_MIN)
 STOP_MIN_PCT = float(os.getenv("STOP_MIN_PCT", "0.6"))
 STOP_MAX_PCT = float(os.getenv("STOP_MAX_PCT", "1.5"))
 ATR_STOP_MULT = float(os.getenv("ATR_STOP_MULT", "2.0"))
@@ -148,7 +150,7 @@ MAX_TRADES_HORA = max(1, min(2, int(os.getenv("MAX_TRADES_HORA", "2"))))  # no m
 MAX_TRADES_DIA = max(1, min(8, int(os.getenv("MAX_TRADES_DIA", "8"))))    # no máximo 8 entradas em 24h
 MAX_MESMA_DIRECAO = int(os.getenv("MAX_MESMA_DIRECAO", "1"))        # posições abertas na mesma direção (cripto anda junta)
 ATR_HORIZ_MULT = float(os.getenv("ATR_HORIZ_MULT", "4"))            # movimento esperado = ATR 15m x 4 (cerca de 1 hora)
-FATOR_MOV_CUSTO = max(6.0, float(os.getenv("FATOR_MOV_CUSTO", "6")))  # movimento esperado precisa ser >= 6x o custo de ida e volta; piso rígido 6
+FATOR_MOV_CUSTO = max(4.0, float(os.getenv("FATOR_MOV_CUSTO", "4")))  # movimento esperado precisa ser >= 4x o custo de ida e volta; piso rígido 4 (antes 6). Com custo base 0,10%, 6x exigia ATR >= 0,15% só por este filtro; 4x exige ATR >= 0,10% — o piso efetivo de ATR passa a ser 0,15% (via FATOR_TAXA_MIN), e o filtro de movimento só volta a morder quando o funding adverso infla o custo (ex.: custo 0,15% -> ATR >= 0,15%).
 VETOS_ARQUIVO = os.getenv("VETOS_ARQUIVO", "vetos_zeus.json")
 VETO_AUDIT_MIN = int(os.getenv("VETO_AUDIT_MIN", "30"))             # minutos até conferir se o veto do LLM acertou
 VETO_RESUMO_A_CADA = int(os.getenv("VETO_RESUMO_A_CADA", "10"))     # resumo no Telegram a cada N vetos avaliados
