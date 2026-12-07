@@ -33,10 +33,15 @@ Uso no app (so o B2; o processo do app nao opera)::
 
 Regras de honestidade (valem para os dois lados):
 
-* ``b2_get`` devolve ``None`` tanto quando a chave nao existe quanto
-  quando a leitura falhou -- os dois casos viram "nao sei" (erro
-  ``sem_resposta``), nunca "zero trades" ou "sem regras". Quem formata
-  a resposta diz que nao conseguiu ler.
+* ``b2_get`` devolve ``None`` quando a leitura falhou -- isso vira
+  "nao sei" (erro ``sem_resposta``), nunca "zero trades" ou "sem
+  regras". Quando a chave comprovadamente NAO EXISTE no B2, o
+  ``b2_get`` pode levantar ``FileNotFoundError`` (e o app propaga):
+  isso vira "ausente" (erro ``ausente``) e o leitor devolve o vazio
+  honesto -- [] para o historico, {} para regras/estado/licoes/lote --
+  porque um arquivo nunca escrito significa "nada registrado ainda",
+  nao "nao sei". Quem formata a resposta diz que nao conseguiu ler
+  so quando o erro e real.
 * "Hoje" e sempre a janela movel das ultimas 24h, nao o dia civil --
   e a resposta diz isso.
 * Saldo, posicoes abertas e motivos de nao-entrada da ultima hora so
@@ -109,6 +114,7 @@ JANELA_24H_SEG = 86400  # "hoje" = ultimas 24h (janela movel, nao dia civil)
 ACOES_LEITURA = ("saldo", "posicoes", "trades", "regras", "motivos", "resumo")
 
 _ERRO_SEM_RESP = "sem_resposta"  # b2_get devolveu None ou levantou
+_ERRO_AUSENTE = "ausente"          # b2_get levantou FileNotFoundError: chave nao existe
 _ERRO_INVALIDO = "invalido"          # bytes nao sao JSON valido
 _ERRO_FORMATO = "formato"            # JSON valido, mas nao tem o formato esperado
 
@@ -185,13 +191,19 @@ def formatar_hora_brt(ts):
 def _ler_json_b2(b2_get, chave):
     """Le e decodifica um JSON do B2 via ``b2_get``.
 
-    ``b2_get(chave)`` pode devolver bytes, str, dict/list ou None.
-    Devolve (dados, None) quando ok, ou (None, erro) com erro em
-    ``sem_resposta`` | ``invalido``. Ausencia e falha sao o mesmo
-    "nao sei": o chamador nunca pode tratar None como "vazio".
+    ``b2_get(chave)`` pode devolver bytes, str, dict/list ou None, ou
+    levantar ``FileNotFoundError`` quando a chave comprovadamente nao
+    existe. Devolve (dados, None) quando ok, ou (None, erro) com erro
+    em ``sem_resposta`` | ``ausente`` | ``invalido``. Ausencia
+    (``ausente``) e falha (``sem_resposta``) sao coisas diferentes:
+    ausencia significa "nunca escrito, nada registrado"; falha
+    significa "nao sei". O chamador nunca pode tratar None como
+    "vazio" -- so o erro ``ausente`` vira vazio, no leitor especifico.
     """
     try:
         bruto = b2_get(chave)
+    except FileNotFoundError:
+        return None, _ERRO_AUSENTE
     except Exception:
         return None, _ERRO_SEM_RESP
     if bruto is None:
@@ -212,10 +224,14 @@ def ler_historico_b2(b2_get, limite=200):
     """Historico de trades do B2 (lista de dicts, ordenada por saida_ts).
 
     Devolve (lista, None) ou (None, erro). Lista vazia significa
-    "sem trades registrados" SOMENTE quando o B2 respondeu com uma
-    lista vazia valida; (None, erro) significa "nao sei".
+    "sem trades registrados" quando o B2 respondeu com uma lista
+    vazia valida OU quando a chave nao existe (``ausente``: o espelho
+    so e escrito ao fechar um trade, entao 0 trades = chave ausente);
+    (None, erro) significa "nao sei".
     """
     dados, erro = _ler_json_b2(b2_get, CHAVE_HISTORICO)
+    if erro == _ERRO_AUSENTE:
+        return [], None
     if erro is not None:
         return None, erro
     if not isinstance(dados, list):
@@ -226,9 +242,13 @@ def ler_historico_b2(b2_get, limite=200):
 def ler_regras_b2(b2_get):
     """Regras aprendidas do B2: {"regras": {id: regra}}.
 
-    Devolve (dict_regras, None) ou (None, erro).
+    Devolve (dict_regras, None) ou (None, erro). Chave ausente
+    (``ausente``) significa "nenhuma regra aprendida ainda" -- as
+    regras so sao salvas apos trades -- e devolve ({}, None).
     """
     dados, erro = _ler_json_b2(b2_get, CHAVE_REGRAS)
+    if erro == _ERRO_AUSENTE:
+        return {}, None
     if erro is not None:
         return None, erro
     if not isinstance(dados, dict) or not isinstance(dados.get("regras"), dict):
@@ -239,9 +259,12 @@ def ler_regras_b2(b2_get):
 def ler_estado_b2(b2_get):
     """Estado do trader do B2 (entradas_ts, pausas, contexto da entrada).
 
-    Devolve (dict, None) ou (None, erro).
+    Devolve (dict, None) ou (None, erro). Chave ausente devolve
+    ({}, None): nenhum estado salvo ainda.
     """
     dados, erro = _ler_json_b2(b2_get, CHAVE_ESTADO)
+    if erro == _ERRO_AUSENTE:
+        return {}, None
     if erro is not None:
         return None, erro
     if not isinstance(dados, dict):
@@ -252,9 +275,12 @@ def ler_estado_b2(b2_get):
 def ler_licoes_b2(b2_get):
     """Licoes de trade do B2 (padroes positivos / alertas negativos).
 
-    Devolve (dict, None) ou (None, erro).
+    Devolve (dict, None) ou (None, erro). Chave ausente devolve
+    ({}, None): nenhuma licao registrada ainda.
     """
     dados, erro = _ler_json_b2(b2_get, CHAVE_LICOES)
+    if erro == _ERRO_AUSENTE:
+        return {}, None
     if erro is not None:
         return None, erro
     if not isinstance(dados, dict):
@@ -265,9 +291,12 @@ def ler_licoes_b2(b2_get):
 def ler_lote_b2(b2_get):
     """Lote de meta do B2 (lote_numero, lucro, trades do lote).
 
-    Devolve (dict, None) ou (None, erro).
+    Devolve (dict, None) ou (None, erro). Chave ausente devolve
+    ({}, None): nenhum lote registrado ainda.
     """
     dados, erro = _ler_json_b2(b2_get, CHAVE_LOTE)
+    if erro == _ERRO_AUSENTE:
+        return {}, None
     if erro is not None:
         return None, erro
     if not isinstance(dados, dict):
@@ -652,11 +681,14 @@ def formatar_rodape_b2(snapshot):
     snap = snapshot or {}
     lido = formatar_hora_brt(snap.get("ts"))
     ultimo = snap.get("ultimo_trade_ts")
-    ultimo_txt = (formatar_dt_brt(ultimo) if ultimo
-                  else "sem trades registrados")
-    return ("📅 Lido do B2 às %s (BRT) • último trade fechado em %s.\n"
+    if ultimo:
+        return ("📅 Lido do B2 às %s (BRT) • último trade fechado em %s.\n"
+                "⚠️ Saldo e posições ao vivo só no Telegram — aqui vejo o "
+                "último estado salvo no B2."
+                % (lido, formatar_dt_brt(ultimo)))
+    return ("📅 Lido do B2 às %s (BRT) • nenhum trade fechado ainda.\n"
             "⚠️ Saldo e posições ao vivo só no Telegram — aqui vejo o "
-            "último estado salvo no B2." % (lido, ultimo_txt))
+            "último estado salvo no B2." % lido)
 
 
 def formatar_saldo_b2(snapshot):
@@ -751,6 +783,9 @@ def formatar_motivos_b2(snapshot):
         else:
             linhas.append("🧠 Nenhuma regra ativa no momento — nenhuma "
                          "condição aprendida está barrando entradas.")
+    elif snap.get("regras_ok"):
+        linhas.append("🧠 Ainda não há regras aprendidas no B2 — nenhuma "
+                     "condição aprendida está barrando entradas.")
     elif snap.get("regras_erro"):
         linhas.append("❌ Não consegui ler as regras no B2 agora.")
     linhas.append("")
@@ -989,6 +1024,36 @@ def _autoteste():
     _ok("ler_regras_b2 devolve dict de regras",
         erro_r is None and len(regras) == 2)
 
+    # -- Chave ausente (FileNotFoundError) != erro real --
+    def _b2_ausente(chave):
+        raise FileNotFoundError("Arquivo nao encontrado no cofre B2.")
+    hist_aus, erro_aus = ler_historico_b2(_b2_ausente)
+    _ok("ler_historico_b2 chave ausente -> ([], None)",
+        hist_aus == [] and erro_aus is None)
+    regras_aus, erro_ra = ler_regras_b2(_b2_ausente)
+    _ok("ler_regras_b2 chave ausente -> ({}, None)",
+        regras_aus == {} and erro_ra is None)
+    estado_aus, erro_ea = ler_estado_b2(_b2_ausente)
+    _ok("ler_estado_b2 chave ausente -> ({}, None)",
+        estado_aus == {} and erro_ea is None)
+    lote_aus, erro_la = ler_lote_b2(_b2_ausente)
+    licoes_aus, erro_li = ler_licoes_b2(_b2_ausente)
+    _ok("ler_lote_b2/ler_licoes_b2 chave ausente -> ({}, None)",
+        lote_aus == {} and erro_la is None
+        and licoes_aus == {} and erro_li is None)
+
+    def _b2_erro(chave):
+        raise RuntimeError("rede caiu")
+    hist_err, erro_err = ler_historico_b2(_b2_erro)
+    _ok("ler_historico_b2 erro real -> (None, sem_resposta)",
+        hist_err is None and erro_err == "sem_resposta")
+    regras_err, erro_re = ler_regras_b2(_b2_erro)
+    _ok("ler_regras_b2 erro real -> (None, sem_resposta)",
+        regras_err is None and erro_re == "sem_resposta")
+    hist_vazia, erro_vazia = ler_historico_b2(_b2_fake({CHAVE_HISTORICO: []}))
+    _ok("ler_historico_b2 lista vazia valida -> ([], None)",
+        hist_vazia == [] and erro_vazia is None)
+
     # -- Formatadores honestos --
     _ok("formatar_saldo(None) diz que nao conseguiu ler",
         "Não consegui ler" in formatar_saldo(None))
@@ -1045,6 +1110,49 @@ def _autoteste():
     _ok("responder_snapshot b2/resumo: traz fechados, regras e rodape",
         "2 fechados" in resp_res_b2 and "1 ativas" in resp_res_b2
         and "Lido do B2" in resp_res_b2)
+
+    # -- Snapshot B2 com TODAS as chaves ausentes (0 trades: baseline) --
+    snap_aus = coletar_snapshot_b2(_b2_ausente, agora=agora)
+    _ok("snapshot_b2 ausente: historico_ok True, 0 fechados, regras_ok True",
+        snap_aus["historico_ok"] is True and snap_aus["fechados_24h"] == 0
+        and snap_aus["regras_ok"] is True and snap_aus["regras"] == {})
+    _ok("snapshot_b2 ausente: entradas 0, estado_ok True, lote/licoes {}",
+        snap_aus["entradas_24h"] == 0 and snap_aus["estado_ok"] is True
+        and snap_aus["lote"] == {} and snap_aus["licoes"] == {})
+    _ok("formatar_rodape_b2 sem trades: 'nenhum trade fechado ainda'",
+        "nenhum trade fechado ainda" in formatar_rodape_b2(snap_aus)
+        and "sem trades registrados" not in formatar_rodape_b2(snap_aus))
+    _ok("responder_snapshot b2/trades ausente: 'Ainda nao ha trades'",
+        "Ainda não há trades fechados registrados"
+        in responder_snapshot(snap_aus, "trades")
+        and "Não consegui ler" not in responder_snapshot(snap_aus, "trades"))
+    _ok("responder_snapshot b2/regras ausente: 'Ainda nao ha regras'",
+        "Ainda não há regras aprendidas"
+        in responder_snapshot(snap_aus, "regras")
+        and "Não consegui ler" not in responder_snapshot(snap_aus, "regras"))
+    resp_mo_aus = responder_snapshot(snap_aus, "motivos")
+    _ok("responder_snapshot b2/motivos ausente: sem erro, avisa ao vivo",
+        "só o bot ao vivo" in resp_mo_aus
+        and "Não consegui ler" not in resp_mo_aus
+        and "Ainda não há regras aprendidas" in resp_mo_aus)
+    resp_sa_aus = responder_snapshot(snap_aus, "saldo")
+    _ok("responder_snapshot b2/saldo ausente: 0 fechados, sem erro",
+        "0 fechados" in resp_sa_aus and "Não consegui ler" not in resp_sa_aus)
+    resp_re_aus = responder_snapshot(snap_aus, "resumo")
+    _ok("responder_snapshot b2/resumo ausente: 0 trades, sem erro",
+        "0 trades" in resp_re_aus
+        and "ainda nenhuma aprendida" in resp_re_aus
+        and "Não consegui ler" not in resp_re_aus
+        and "não consegui ler" not in resp_re_aus)
+
+    # -- Erro real continua "nao consegui ler" --
+    snap_erro = coletar_snapshot_b2(_b2_erro, agora=agora)
+    _ok("snapshot_b2 erro real: historico_ok False, regras_ok False",
+        snap_erro["historico_ok"] is False and snap_erro["regras_ok"] is False)
+    _ok("responder_snapshot b2/trades erro real: 'Nao consegui ler'",
+        "Não consegui ler" in responder_snapshot(snap_erro, "trades"))
+    _ok("responder_snapshot b2/regras erro real: 'Nao consegui ler'",
+        "Não consegui ler" in responder_snapshot(snap_erro, "regras"))
 
     # -- Snapshot live (leitores injetados) --
     snap_live = coletar_snapshot_live(
