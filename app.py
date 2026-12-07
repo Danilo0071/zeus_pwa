@@ -7,6 +7,8 @@
 #   GITHUB_API_KEY = "..."        (token com acesso ao GitHub Models)
 #   DEEPINFRA_API_KEY = "..."     (deepinfra.com/dash/api_keys: Dolphin, imagem e edição de foto)
 #   OPENROUTER_API_KEY = "..."    (openrouter.ai/keys)
+#   NVIDIA_API_KEY = "..."  (NVIDIA NIM, build.nvidia.com — inferência gratuita;
+#     aceita também NVIDIA_NIM_API_KEY como fallback, nessa ordem)
 #   GITHUB_USER = "..."  GITHUB_REPO = "..."   (auto-evolução: token com Contents: Read and write)
 # Opcionais (busca Google oficial): GOOGLE_API_KEY e GOOGLE_CSE_ID
 # Dependências: streamlit requests edge-tts duckduckgo-search huggingface_hub openai
@@ -1455,7 +1457,7 @@ SYS_PROMPT = (
     "Você pode enviar mensagens no Telegram e e-mails quando o usuário pedir. "
     "Responda em português. Seja objetivo (respostas serão faladas em voz alta quando possível)."
 )
-PROVIDERS = ["groq", "gemini", "claude", "huggingface", "github", "deepinfra", "openrouter", "mistral", "cloudflare"]
+PROVIDERS = ["groq", "gemini", "claude", "huggingface", "github", "deepinfra", "openrouter", "mistral", "cloudflare", "nvidia"]
 KEYS = {
     "groq": "GROQ_API_KEY",
     "gemini": "GEMINI_API_KEY",
@@ -1467,7 +1469,23 @@ KEYS = {
     "mistral": "MISTRAL_API_KEY",
     "cloudflare": "CLOUDFLARE_API_KEY",
     "cloudflare_account": "CLOUDFLARE_ACCOUNT_ID",
+    "nvidia": "NVIDIA_API_KEY",
 }
+# Nome alternativo aceito para a chave de um provedor (só a NVIDIA tem
+# hoje). NVIDIA_API_KEY vale primeiro; NVIDIA_NIM_API_KEY é o fallback
+# (mesma chave, outro nome — útil para quem já a guardou assim no env).
+KEYS_ALT = {"nvidia": "NVIDIA_NIM_API_KEY"}
+
+
+def _chave_provedor(prov):
+    """Chave efetiva de um provedor: a principal, ou o nome alternativo."""
+    chave = _secret(KEYS[prov])
+    alt = KEYS_ALT.get(prov)
+    if not chave and alt:
+        chave = _secret(alt)
+    return chave
+
+
 MODEL_SECRET = {
     "groq": "GROQ_MODEL",
     "gemini": "GEMINI_MODEL",
@@ -1478,6 +1496,7 @@ MODEL_SECRET = {
     "openrouter": "OPENROUTER_MODEL",
     "mistral": "MISTRAL_MODEL",
     "cloudflare": "CLOUDFLARE_MODEL",
+    "nvidia": "NVIDIA_MODEL",
 }
 MODELS = {
     "groq": ["openai/gpt-oss-120b", "qwen/qwen3.6-27b", "openai/gpt-oss-20b"],
@@ -1494,6 +1513,23 @@ MODELS = {
     "openrouter": ["google/gemini-2.5-flash", "openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct"],
     "mistral": ["mistral-small-latest", "open-mistral-nemo"],
     "cloudflare": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct"],
+    # NVIDIA NIM (build.nvidia.com) — inferência hospedada gratuita, endpoint
+    # OpenAI-compatível. Lista revalidada no catálogo ao vivo em 2026-12-06
+    # (GET https://integrate.api.nvidia.com/v1/models, 32 modelos): SÓ estes
+    # 5 IDs estavam na lista verificada de gratuitos E continuam no catálogo.
+    # A API não traz flag de "Free Endpoint" (só existe no site), por isso a
+    # lista precisa ser revalidada no catálogo de tempos em tempos — o catálogo
+    # muda: desde 2026-10-15 sumiram z-ai/glm-5.3, deepseek-ai/deepseek-v4.1-flash,
+    # nvidia/nemotron-3-super-120b-a12b, google/gemma-4-31b-it, meta/muse-glimmer-30b,
+    # openai/gpt-oss-20b, google/diffusiongemma-26b-a4b-it e os llama-3.2-vision.
+    # Ordem: rápido primeiro (tenta o próximo em 404, via _try_models).
+    "nvidia": [
+        "nvidia/nemotron-3.5-lightning-30b-a3b",  # rápido (padrão)
+        "z-ai/glm-5.3-flash",  # rápido
+        "poolside/laguna-xs-2.1",  # pequeno
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",  # raciocínio
+        "nvidia/nemotron-3-ultra-550b-a55b",  # forte
+    ],
 }
 TRANSIENT = (500, 502, 503, 504, 529)
 
@@ -1786,6 +1822,23 @@ def _call_github(api_key, model, msgs, system=None):
     )
 
 
+# NVIDIA NIM — endpoint OpenAI-compatível em https://integrate.api.nvidia.com/v1.
+# Tier gratuito: ~40 req/min; teto publicado de 10.000 req/dia por conta
+# (limites variam por modelo). Ressalvas: há relatos de chaves novas que
+# listam os modelos mas recebem 404 nas chamadas de chat (nesse caso o
+# _try_models tenta o próximo modelo e depois o próximo provedor); a
+# NVIDIA diz que input/output do trial pode ser usado para treinar/melhorar
+# modelos. É sandbox de prototipação, não assinatura.
+def _call_nvidia(api_key, model, msgs, system=None):
+    key = (api_key or _secret("NVIDIA_NIM_API_KEY") or "").strip()
+    if not key:
+        return 401, "chave NVIDIA_API_KEY ausente"
+    return _call_openai_compat(
+        "https://integrate.api.nvidia.com/v1/chat/completions",
+        key, model, msgs, system,
+    )
+
+
 def _get_secret(name):
     try:
         if name in st.secrets:
@@ -1918,6 +1971,7 @@ CALLERS = {
     "groq": _call_groq, "gemini": _call_gemini_auto, "claude": _call_claude,
     "huggingface": _call_huggingface, "github": _call_github, "deepinfra": _call_deepinfra, "openrouter": _call_openrouter,
     "mistral": _call_mistral, "cloudflare": _call_cloudflare,
+    "nvidia": _call_nvidia,
 }
 
 
@@ -1947,7 +2001,7 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
     order = [model_choice] + [p for p in PROVIDERS if p != model_choice]
     erros = []
     for prov in order:
-        api_key = _secret(KEYS[prov])
+        api_key = _chave_provedor(prov)
         if not api_key:
             erros.append(f"{prov}: chave ausente")
             continue
@@ -3569,6 +3623,7 @@ GITHUB_USER = "seu_usuario"
 GITHUB_REPO = "seu_repositorio"
 DEEPINFRA_API_KEY = "cole_aqui"
 OPENROUTER_API_KEY = "cole_aqui"
+NVIDIA_API_KEY = "cole_aqui"      # NVIDIA NIM (build.nvidia.com) — inferência gratuita
 """
 
 
@@ -3651,7 +3706,7 @@ def testar_chaves():
     linhas = []
     msgs = [{"role": "user", "content": "Responda apenas: OK"}]
     for prov in PROVIDERS:
-        key = _secret(KEYS[prov])
+        key = _chave_provedor(prov)
         if not key:
             linhas.append("⚪ " + prov + ": chave ausente ou placeholder")
             continue
