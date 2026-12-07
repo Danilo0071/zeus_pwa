@@ -23,9 +23,12 @@ O que este modulo NAO FAZ -- proibido, sem excecao:
     compra, transacao financeira ou envio de credenciais.
   * NAO baixa arquivos, imagens ou videos: so texto, com limite de
     tamanho e timeout.
-  * NAO mostra o conteudo de paginas de comercio ilegal: o filtro de
+  * NAO mostra o conteudo de paginas de conteudo grave: o filtro de
     ``zeus_darkweb.pagina_e_ilicita`` (quando o modulo esta disponivel)
-    recusa a pagina, como no comando ``zeus darkweb abrir``.
+    recusa a pagina, como no comando ``zeus darkweb abrir``. Todo o
+    resto e INFORMACAO e passa: o Zeus traz o texto quando o Danilo
+    pede -- inclusive de paginas sobre comercio ilegal. Mostrar o
+    texto nao e comprar, e o Zeus nunca compra nada por aqui.
 
 Fato conhecido e respeitado aqui: hoje NAO existe indice .onion
 alternativo funcionando. O Ahmia esta com o backend de busca fora do
@@ -154,21 +157,17 @@ _FRASES_CREDENCIAL = (
     "digite sua seed", "enter your seed phrase",
 )
 
-# Termos de comercio ilegal + sinais de comercio (fallback local quando
-# zeus_darkweb nao esta disponivel; a referencia e o filtro dele).
-_TERMOS_COMERCIO_ILEGAL_LOCAL = (
-    "cocaina", "cocaína", "heroina", "heroína", "metanfetamina", "mdma",
-    "ecstasy", "crack", "maconha", "cannabis", "cocaine", "heroin",
-    "fentanyl", "comprar armas", "venda de armas", "buy guns",
-    "credenciais roubadas", "stolen credentials", "fullz", "carding",
-    "dados roubados", "passaporte falso", "documentos falsos",
-    "fake passport", "fake id", "hacking services", "ransomware",
-)
-_SINAIS_COMERCIO_LOCAL = (
-    "buy", "comprar", "compre", "price", "preço", "preco",
-    "$", "€", "£", "btc", "bitcoin", "monero", "xmr",
-    "cart", "carrinho", "checkout", "order", "pedido",
-    "escrow", "for sale", "à venda", "a venda", "em estoque",
+# Termos graves (fallback local quando zeus_darkweb nao esta
+# disponivel; a referencia e o filtro dele). So conteudo grave
+# bloqueia a exibicao: paginas sobre comercio ilegal sao
+# informacao e passam -- o Zeus so traz o texto, nunca compra nada.
+_TERMOS_GRAVES_LOCAL = (
+    "pornografia infantil", "pornografia de menores",
+    "exploracao infantil", "abuso infantil",
+    "child porn", "child sex", "child abuse",
+    "preteen", "lolita",
+    "assassino de aluguel", "matador de aluguel",
+    "hitman", "hit man",
 )
 
 # ---------------------------------------------------------------------------
@@ -353,9 +352,11 @@ def acao_permitida(url: str, acao: str) -> bool:
 def bloqueado_por_seguranca(url_ou_texto: str) -> str | None:
     """Diz por que um URL ou texto esta bloqueado, ou None se esta livre.
 
-    Bloqueia: (a) pedido de credenciais/senha; (b) pagina de comercio
-    ilegal (filtro de ``zeus_darkweb`` quando disponivel, senao a
-    heuristica local). Devolve o motivo em pt-BR, ou None.
+    Bloqueia: (a) pedido de credenciais/senha; (b) pagina de conteudo
+    grave (filtro de ``zeus_darkweb`` quando disponivel, senao a
+    heuristica local). Paginas sobre comercio ilegal NAO bloqueiam:
+    sao informacao -- o Zeus traz o texto e nunca compra nada.
+    Devolve o motivo em pt-BR, ou None.
     """
     _texto = str(url_ou_texto or "")
     if not _texto.strip():
@@ -370,14 +371,12 @@ def bloqueado_por_seguranca(url_ou_texto: str) -> str | None:
             try:
                 _ilicita, _motivo = _fn(_texto)
                 if _ilicita:
-                    return _motivo or "a página anuncia bens ou serviços ilegais"
+                    return _motivo or "a página anuncia conteúdo grave"
             except Exception:
                 pass
             return None
-    _tem_termo = any(_sem_acento(t) in _baixo for t in _TERMOS_COMERCIO_ILEGAL_LOCAL)
-    _tem_sinal = any(_sem_acento(s) in _baixo for s in _SINAIS_COMERCIO_LOCAL)
-    if _tem_termo and _tem_sinal:
-        return "a página anuncia bens ou serviços ilegais"
+    if any(_sem_acento(t) in _baixo for t in _TERMOS_GRAVES_LOCAL):
+        return "a página anuncia conteúdo grave (exploração infantil ou violência por encomenda)"
     return None
 
 
@@ -835,8 +834,12 @@ def abrir_pagina_segura(url, timeout=60, http_get=None) -> dict:
     _titulo, _texto = _extrair_texto_html(_corpo or "")
     if not _texto.strip():
         _falha["fonte"] = "requests"
-        _falha["erro"] = ("A página abriu, mas não trouxe texto legível "
-                          "(pode ser só imagens ou scripts).")
+        _falha["erro"] = (
+            "A página abriu, mas não trouxe texto legível. Ela provavelmente "
+            "precisa de JavaScript para mostrar o conteúdo, e neste servidor "
+            "não há navegador com JavaScript (Playwright não está instalado) "
+            "— só consigo ler o HTML direto. Se a página for um aplicativo "
+            "que só renderiza com JS, não vou conseguir ler o texto dela aqui.")
         return _falha
     _motivo = bloqueado_por_seguranca("%s\n%s" % (_titulo, _texto))
     if _motivo:
@@ -895,8 +898,10 @@ def _rodar_testes() -> int:
           bloqueado_por_seguranca("Para continuar, digite sua senha") is not None)
     _caso("texto normal livre",
           bloqueado_por_seguranca("Noticias sobre tecnologia e ciencia") is None)
-    _caso("comercio ilegal com preco bloqueado",
-          bloqueado_por_seguranca("cocaina pura, preço $50, compre agora") is not None)
+    _caso("conteudo grave bloqueado",
+          bloqueado_por_seguranca("videos de child porn aqui") is not None)
+    _caso("comercio ilegal NAO bloqueia (e informacao; nunca comprar)",
+          bloqueado_por_seguranca("cocaina pura, preço $50, compre agora") is None)
     _caso("termo isolado sem comercio livre (pode ser jornalismo)",
           bloqueado_por_seguranca("Reportagem sobre cocaina na fronteira") is None)
 
@@ -1000,12 +1005,19 @@ def _rodar_testes() -> int:
           abrir_pagina_segura("http://abc123.onion", timeout=5,
                               http_get=_http_pagina).get("ok") is False
           if _DARKWEB is None else True)
-    _caso("abrir pagina ilicita recusada",
+    _caso("abrir pagina grave recusada",
           abrir_pagina_segura(
               "https://exemplo.com/x", timeout=5,
-              http_get=lambda u, t: (200, "<html><body><p>cocaina pura "
-                                     "preço $50 compre agora</p></body></html>"))
+              http_get=lambda u, t: (200, "<html><body><p>videos de child porn "
+                                     "aqui</p></body></html>"))
           .get("ok") is False)
+    _caso("abrir pagina sem texto avisa que falta JavaScript/Playwright",
+          (lambda _e: "JavaScript" in (_e or "") and "Playwright" in (_e or ""))(
+              abrir_pagina_segura(
+                  "https://exemplo.com/x", timeout=5,
+                  http_get=lambda u, t: (200, "<html><head><title>App</title></head>"
+                                         "<body><div id=\"root\"></div></body></html>"))
+              .get("erro")))
     _caso("abrir pagina fora do ar: erro amigavel",
           abrir_pagina_segura("https://exemplo.com/x", timeout=5,
                               http_get=_http_falha).get("ok") is False)
