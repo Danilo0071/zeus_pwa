@@ -3589,6 +3589,36 @@ def _tg_b2_propostas_saude():
     return "ok" if dados is not None else "falha_leitura"
 
 
+def _tg_b2_pendentes_saude():
+    """Saúde da leitura dos pendentes de curiosidade no B2
+    (``memoria/pendentes.json``). Mesmo contrato de
+    ``_tg_b2_propostas_saude``: "ok" | "sem_credenciais" |
+    "sem_espelho" | "falha_leitura". Nunca levanta. "sem_espelho" =
+    B2 acessível mas o arquivo ainda não existe (nenhum candidato
+    chegou); "ok" = arquivo lido. Com "sem_credenciais" ou
+    "falha_leitura" o bot NÃO sabe se o candidato existe — um
+    "não encontrei" aí mentiria, então o botão mantém os botões
+    para tentar de novo. Roda só no caminho do botão, nunca por ciclo.
+    """
+    try:
+        if b2_authorize() is None:
+            return "sem_credenciais"
+    except Exception:
+        return "falha_leitura"
+    try:
+        arquivos = b2_listar("memoria/")
+    except Exception:
+        return "falha_leitura"
+    nomes = {str((a or {}).get("fileName") or "") for a in (arquivos or [])}
+    if "memoria/pendentes.json" not in nomes:
+        return "sem_espelho"
+    try:
+        dados = b2_baixar("memoria/pendentes.json")
+    except Exception:
+        return "falha_leitura"
+    return "ok" if dados is not None else "falha_leitura"
+
+
 def _tg_agentes_confirmacao(texto: str, chat_id: str) -> str:
     """Trata CONFIRMAR <id> / CANCELAR <id> do Telegram via orquestrador.
 
@@ -3686,16 +3716,63 @@ def _tg_orquestrador_agentes():
         return None
 
 
+def _tg_curiosidade_callback(verbo, candidato_id, quem, chat, msg_id, cq_id):
+    """Trata o toque em ✅ Salvar / ❌ Descartar de um candidato.
+
+    Responde o callback (para o botão parar de girar) e reutiliza
+    ``_tg_curiosidade_responder`` — a MESMA lógica de SALVAR <id> /
+    DESCARTAR <id> digitado, incluindo o portão do chat autorizado.
+    Depois envia o resultado e, quando o candidato foi decidido
+    (salvo, já estava na memória, descartado ou já resolvido antes),
+    remove o teclado da mensagem original; se a aplicação falhou
+    (módulo fora, B2 fora, memória inacessível), os botões ficam para
+    tentar de novo. Nunca levanta erro para o loop do Telegram.
+    """
+    try:
+        _tg_responder_callback(cq_id)
+        _resp = _tg_curiosidade_responder("%s %s" % (verbo, candidato_id),
+                                          quem or chat)
+        if _resp is None:
+            # Chat não autorizado (o filtro do callback já cobre; defesa
+            # extra, na mesma linha do filtro de propostas).
+            _tg_responder_callback(cq_id, "⛔ Só o operador autorizado decide aprendizados.")
+            return
+        if _resp.startswith("Não encontrei"):
+            # "Não encontrei" pode ser o B2 fora do ar mentindo (o
+            # resolver devolve None tanto para ID desconhecido quanto
+            # para falha de leitura): só remove o teclado quando o
+            # cofre foi lido de verdade.
+            if _tg_b2_pendentes_saude() in ("sem_credenciais", "falha_leitura"):
+                _resp = ("⚠️ Não consegui ler os aprendizados pendentes no B2 agora "
+                         "(o cofre não respondeu), então não sei se o aprendizado %s "
+                         "existe. Tente de novo em instantes — nada foi aplicado."
+                         % candidato_id)
+                enviar_telegram(_resp, chat_id=chat)
+                return  # botões ficam para tentar de novo
+        enviar_telegram(_resp, chat_id=chat)
+        if (_resp.startswith("✅") or _resp.startswith("🗑️")
+                or _resp.startswith("Não encontrei")):
+            _tg_remover_teclado_proposta(chat, msg_id)
+    except Exception:
+        try:
+            _tg_responder_callback(cq_id)
+        except Exception:
+            pass
+
+
 def _tg_callback_query(cb):
-    """Trata o toque num botão inline sim/não de uma proposta.
+    """Trata o toque num botão inline: sim/não de uma proposta ou
+    ✅ Salvar / ❌ Descartar de um candidato de curiosidade.
 
     Responde o callback (para o botão parar de girar), verifica que quem
-    tocou é o chat autorizado e reutiliza _tg_agentes_confirmacao — a
-    MESMA lógica de CONFIRMAR <id> / CANCELAR <id>, incluindo o espelho
-    B2 de propostas. Depois envia o resultado e, quando a proposta foi
-    decidida (aplicada, cancelada ou já decidida antes), remove o teclado
-    da mensagem original; se a aplicação falhou, os botões ficam para
-    tentar de novo. Nunca levanta erro para o loop do Telegram.
+    tocou é o chat autorizado e reutiliza a MESMA lógica do comando
+    digitado — _tg_agentes_confirmacao (CONFIRMAR/CANCELAR) para as
+    propostas, _tg_curiosidade_responder (SALVAR/DESCARTAR) para os
+    candidatos, incluindo o espelho B2. Depois envia o resultado e,
+    quando o item foi decidido (aplicado, cancelado, salvo, descartado
+    ou já decidido antes), remove o teclado da mensagem original; se a
+    aplicação falhou, os botões ficam para tentar de novo. Nunca levanta
+    erro para o loop do Telegram.
     """
     _cq_id = (cb or {}).get("id")
     try:
@@ -3705,7 +3782,10 @@ def _tg_callback_query(cb):
         _chat = str((_msg.get("chat") or {}).get("id") or _quem)
         _msg_id = _msg.get("message_id")
         if TG_CHAT_ID and _quem and _quem != TG_CHAT_ID:
-            _tg_responder_callback(_cq_id, "⛔ Só o operador autorizado decide propostas.")
+            if _data.startswith(("salvar:", "descartar:")):
+                _tg_responder_callback(_cq_id, "⛔ Só o operador autorizado decide aprendizados.")
+            else:
+                _tg_responder_callback(_cq_id, "⛔ Só o operador autorizado decide propostas.")
             return
         try:
             import sys as _sys_cb
@@ -3717,6 +3797,18 @@ def _tg_callback_query(cb):
         except Exception:
             _acao, _pid = (None, None)
         if _acao is None:
+            # Botão de curiosidade (✅ Salvar / ❌ Descartar): mesma
+            # lógica de SALVAR <id> / DESCARTAR <id> digitado.
+            try:
+                if ZEUS_CURIOSIDADE_OK and _CURIOSIDADE_MOD is not None:
+                    _acao_c, _pid_c = _CURIOSIDADE_MOD.interpretar_callback_curiosidade(_data)
+                else:
+                    _acao_c, _pid_c = (None, None)
+            except Exception:
+                _acao_c, _pid_c = (None, None)
+            if _acao_c is not None:
+                _tg_curiosidade_callback(_acao_c, _pid_c, _quem, _chat, _msg_id, _cq_id)
+                return
             _tg_responder_callback(_cq_id, "Botão não reconhecido.")
             return
         _tg_responder_callback(_cq_id)
@@ -5966,6 +6058,23 @@ def _assistente_pendentes_curiosidade_linhas():
     return [str(texto)]
 
 
+def _assistente_teclado_pendentes_curiosidade():
+    """Teclado inline Salvar/Descartar dos pendentes (resumo da manhã).
+
+    Uma linha por pendente, com o ID no botão — o toque cai no mesmo
+    handler dos botões do candidato. None sem módulo, sem B2 ou sem
+    pendentes: o resumo sai só com o texto SALVAR <id> / DESCARTAR <id>.
+    Nunca levanta.
+    """
+    if not ZEUS_CURIOSIDADE_OK:
+        return None
+    try:
+        pendentes = _CURIOSIDADE_MOD.carregar_pendentes(b2_get=_assistente_b2_get)
+        return _CURIOSIDADE_MOD.teclado_pendentes_curiosidade(pendentes)
+    except Exception:
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Estado do agendador (memória + arquivo pequeno assistente_estado.json)
 # ---------------------------------------------------------------------------
@@ -6015,7 +6124,9 @@ def _assistente_tick_agendador():
         # enviado e tenta de novo na próxima iteração.
         if (estado.get("ultimo_resumo_data") != hoje
                 and (7, 30) <= (agora.hour, agora.minute) and agora.hour < 12):
-            if enviar_telegram_longo(_assistente_montar_resumo_manha()):
+            if enviar_telegram_longo(
+                    _assistente_montar_resumo_manha(),
+                    reply_markup=_assistente_teclado_pendentes_curiosidade()):
                 estado["ultimo_resumo_data"] = hoje
                 _assistente_estado_salvar(estado)
         # Ahmia: no máximo 1x por hora; alerta só na virada
@@ -6242,6 +6353,8 @@ def _assistente_ajuda():
         "• \"lista os arquivos do repositório\" — mostra a estrutura\n"
         "• \"zeus evoluir <tema>\" — prepara uma proposta (só aplica com CONFIRMAR)\n"
         "• \"zeus propostas\" — propostas pendentes\n"
+        "• SALVAR <id> / DESCARTAR <id> — decide um aprendizado pendente\n"
+        "  (ou toque em ✅ Salvar / ❌ Descartar na mensagem dele)\n"
         "• \"ajuda\" — esta lista\n"
         "• 🎙️ pode mandar áudio: eu transcrevo e respondo (texto + voz)\n\n"
         "📈 Trader:\n"
@@ -6650,6 +6763,12 @@ def gerar_resposta(texto):
 #       Por compatibilidade defensiva, aceita tambem o retorno legado
 #       True (salvou) / False ou dict com "duplicado" (ja estava).
 #   pendentes_para_resumo(pendentes) -> str (ou lista de linhas); vazio se nao ha.
+#   teclado_curiosidade(id) -> teclado inline [Salvar] [Descartar] (ou None
+#       quando o ID nao cabe em 64 bytes); teclado_pendentes_curiosidade
+#       (pendentes) -> uma linha por pendente (resumo da manha).
+#   interpretar_callback_curiosidade(data) -> ("SALVAR"/"DESCARTAR", id)
+#       ou (None, None); o toque no botao cai em _tg_callback_query, que
+#       reutiliza _tg_curiosidade_responder (mesma logica do digitado).
 _CURIOSIDADE_RE = re.compile(r"^\s*((?i:salvar|descartar))\s+(AP-[A-Za-z0-9-]+)\s*$")
 
 

@@ -19,8 +19,9 @@ Roda 1x por dia (07:00 de Brasília, via workflow
    especialista + revisor) e, com o consenso pronto, cria um
    CANDIDATO pendente (``novo_candidato`` + ``adicionar_pendente``
    no B2) e envia ao Telegram a mensagem
-   ``candidato_para_telegram`` — o usuário autoriza com
-   ``SALVAR <id>`` ou descarta com ``DESCARTAR <id>``.
+   ``candidato_para_telegram`` com os botões ✅ Salvar / ❌ Descartar
+   (``teclado_curiosidade``) — o usuário autoriza tocando no botão
+   ou com ``SALVAR <id>`` / ``DESCARTAR <id>``.
    O consenso NÃO é salvo direto em ``memoria/fatos.json``: só
    entra na memória depois do SALVAR (o handler é do bot vivo);
 5. sugestão de evolução: ``preparar_proposta`` monta um rascunho
@@ -130,6 +131,7 @@ try:
         escolher_temas,
         novo_candidato,
         pendentes_para_resumo,
+        teclado_curiosidade,
     )
     _TEM_CURIOSIDADE = True
 except ImportError:  # pragma: no cover - módulo novo, pode faltar
@@ -577,14 +579,23 @@ def _llm_texto_revisor(prompt, system=None):
 
 
 # ---------------------------------------------------------------------------
-# Telegram (só SUGESTÃO — nunca pedido de confirmação; ver docstring)
+# Telegram (a sugestão NÃO pede confirmação; os candidatos pedem
+# SALVAR/DESCARTAR com botões inline — ver docstring)
 # ---------------------------------------------------------------------------
-def _enviar_telegram(token, chat_id, texto):
-    """Envia uma mensagem via Bot API. Devolve (ok, detalhe)."""
+def _enviar_telegram(token, chat_id, texto, reply_markup=None):
+    """Envia uma mensagem via Bot API. Devolve (ok, detalhe).
+
+    ``reply_markup`` (opcional) é o teclado inline — ex.: os botões
+    Salvar/Descartar do candidato de curiosidade. Sem ele, a mensagem
+    sai só com o texto, como antes.
+    """
     try:
+        corpo = {"chat_id": chat_id, "text": texto}
+        if reply_markup is not None:
+            corpo["reply_markup"] = reply_markup
         resp = requests.post(
             "https://api.telegram.org/bot%s/sendMessage" % token,
-            json={"chat_id": chat_id, "text": texto},
+            json=corpo,
             timeout=(10, 30),
         )
     except Exception as exc:
@@ -911,7 +922,8 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
                                       % candidato["id"])
                 continue
             ok_envio, det_envio = _enviar_telegram(
-                token_tg, chat_tg, candidato_para_telegram(candidato)
+                token_tg, chat_tg, candidato_para_telegram(candidato),
+                reply_markup=teclado_curiosidade(candidato["id"]),
             )
             detalhe["status"] = "enviado" if ok_envio else "falhou_envio"
             detalhe["detalhe"] = det_envio
@@ -1196,6 +1208,26 @@ def _testes():
                 self.assertEqual(len(texto_candidato), 3)
                 for texto in texto_candidato:
                     self.assertIn("DESCARTAR AP-", texto)
+                # Cada candidato vai com os botões inline Salvar/Descartar
+                # (mesmo ID do texto); a sugestão (sem ID confirmável)
+                # vai só com texto, sem teclado.
+                for chamada in chamadas_tg:
+                    corpo = chamada["json"]
+                    texto = corpo["text"]
+                    if "SALVAR AP-" not in texto:
+                        self.assertNotIn("reply_markup", corpo)
+                        continue
+                    teclado = corpo.get("reply_markup")
+                    self.assertIsNotNone(teclado, "candidato sem botões")
+                    botoes = [b for linha in teclado["inline_keyboard"]
+                              for b in linha]
+                    dados = [b["callback_data"] for b in botoes]
+                    self.assertEqual(len(dados), 2)
+                    self.assertTrue(dados[0].startswith("salvar:AP-"))
+                    self.assertTrue(dados[1].startswith("descartar:AP-"))
+                    self.assertEqual(dados[0][len("salvar:"):],
+                                     dados[1][len("descartar:"):])
+                    self.assertIn(dados[0][len("salvar:"):], texto)
                 texto_sugestao = [t for t in textos_tg if "zeus evoluir" in t]
                 self.assertEqual(len(texto_sugestao), 1)
                 self.assertNotIn("CONFIRMAR", texto_sugestao[0])
@@ -1228,6 +1260,26 @@ def _testes():
                      "prioridade_estudo"])
                 fatos_local = Path(tmp, "memoria", "fatos.json").read_text(encoding="utf-8")
                 self.assertNotIn("com só o essencial, são mais úteis", fatos_local)
+
+        def test_enviar_telegram_com_e_sem_teclado(self):
+            """_enviar_telegram só manda reply_markup quando recebe um."""
+            enviados = []
+
+            def _post(url, **kw):
+                enviados.append(kw.get("json") or {})
+                return _RespostaFalsa()
+
+            with mock.patch.object(requests, "post", side_effect=_post):
+                ok, _det = _enviar_telegram("tok", "123", "oi")
+                self.assertTrue(ok)
+                self.assertNotIn("reply_markup", enviados[-1])
+                teclado = {"inline_keyboard": [[
+                    {"text": "✅ Salvar", "callback_data": "salvar:AP-1"},
+                    {"text": "❌ Descartar", "callback_data": "descartar:AP-1"}]]}
+                ok, _det = _enviar_telegram("tok", "123", "oi",
+                                            reply_markup=teclado)
+                self.assertTrue(ok)
+                self.assertEqual(enviados[-1]["reply_markup"], teclado)
 
         def test_conversas_recentes(self):
             """_conversas_recentes lê todas as sessões, em ordem."""
