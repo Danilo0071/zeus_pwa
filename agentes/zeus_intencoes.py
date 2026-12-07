@@ -1692,15 +1692,6 @@ _AUTOTESTE = [
     # Spotify
     ("toca imagine", "spotify_tocar", "imagine"),
     ("toca bohemian rhapsody de queen", "spotify_tocar", "bohemian rhapsody de queen"),
-    # Incidente 07/12/2026 ~17:25 (voz no Telegram): "Um Quilo" de
-    # Poesia Acustica tocou uma faixa da Ana Castela. O termo chega
-    # intacto ao _tg_spotify_tocar / zf_tocar_musica (o "e" do "e
-    # poesia acustica" e o "e" normalizado; a busca e que nao
-    # verificava titulo/artista — o fix e na selecao, nao no detector).
-    ("toca um quilo e poesia acustica", "spotify_tocar", "um quilo e poesia acustica"),
-    ("toca um quilo de poesia acustica", "spotify_tocar", "um quilo de poesia acustica"),
-    ("zeus toca um quilo e poesia acustica", "spotify_tocar", "um quilo e poesia acustica"),
-    ("toca imagine de john lennon", "spotify_tocar", "imagine de john lennon"),
     ("toca imagine no spotify", "spotify_tocar", "imagine"),
     ("zeus toca imagine", "spotify_tocar", "imagine"),
     ("toca a musica imagine", "spotify_tocar", "imagine"),

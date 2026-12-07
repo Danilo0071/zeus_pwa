@@ -1284,6 +1284,56 @@ _ZF_SPOTIFY_DUPLO_ACOES = {
 }
 
 
+# Rotulos em pt-BR das acoes de Spotify, para o pedido duplo dizer
+# QUAL metade falhou (em vez de juntar duas mensagens sem contexto).
+_ZF_SPOTIFY_DUPLO_ROTULOS = {
+    "tocar": "tocar a música",
+    "playlist": "tocar a playlist",
+    "curtidas": "tocar as curtidas",
+    "album": "tocar o álbum",
+    "pausar": "pausar",
+    "continuar": "continuar",
+    "proxima": "próxima música",
+    "anterior": "música anterior",
+    "volume": "ajustar o volume",
+    "volume_mais": "aumentar o volume",
+    "volume_menos": "diminuir o volume",
+    "tocando": "ver o que está tocando",
+}
+
+
+def _zf_spotify_e_erro(resposta):
+    """True se a resposta de um comando de Spotify for um erro (e nao
+    sucesso nem resposta honesta de 'nada encontrado'). Usado pelo
+    pedido duplo para marcar qual metade falhou, sem inventar sucesso."""
+    _r = str(resposta or "")
+    return _r.startswith((
+        "Erro do Spotify:", "Erro no Spotify:",
+        "O Spotify está instável",
+        "O controle da reprodução precisa",
+        "Nenhum aparelho ativo",
+        "O Spotify ainda não foi conectado",
+        "O Spotify recusou",
+        "Não tenho acesso às suas playlists privadas",
+    ))
+
+
+def _zf_spotify_duplo_juntar(resultados):
+    """Junta as respostas das metades de um pedido duplo
+    ([(rotulo, resposta), ...]). Metade com sucesso sai como antes;
+    metade que falhou sai marcada ('⚠️ <rotulo> falhou: <msg>').
+    As metades sao independentes: uma falha (mesmo 403) nao impede a
+    outra de tentar — o incidente ao vivo mostrou as duas metades
+    falhando de jeitos diferentes, e so a marcacao deixa isso visivel."""
+    _linhas = []
+    for _rotulo, _resp in resultados:
+        if _zf_spotify_e_erro(_resp):
+            _linhas.append("⚠️ %s falhou: %s" % (_rotulo, _resp))
+        else:
+            _linhas.append(_resp)
+    return "\n".join(_linhas)
+
+
 def _zf_spotify_duplo(prompt):
     """Pedido duplo de Spotify numa so mensagem ("toca X e aumenta o
     volume"): mesma ideia do _tg_spotify_duplo do bot -- executa as
@@ -1327,8 +1377,9 @@ def _zf_spotify_duplo(prompt):
             _acoes.append(_uma)
         _resps = []
         for _acao, _arg in _acoes:
-            _resps.append(_zf_spotify_comando(_acao, _arg))
-        return "\n".join(_resps), "🎵 Spotify"
+            _resps.append((_ZF_SPOTIFY_DUPLO_ROTULOS.get(_acao, _acao),
+                           _zf_spotify_comando(_acao, _arg)))
+        return _zf_spotify_duplo_juntar(_resps), "🎵 Spotify"
     except Exception:
         return None, None
 
@@ -6150,45 +6201,12 @@ def zf_tocar_musica(nome_musica: str) -> str:
         token_info = auth_manager.refresh_access_token(refresh_token)
         sp = sp_mod.Spotify(auth=token_info["access_token"])
 
-        # Busca precisa de faixa (incidente 07/12/2026 ~17:25: "Um Quilo"
-        # de Poesia Acustica tocou uma faixa da Ana Castela). Antes:
-        # sp.search(q=nome_musica, limit=1) e tracks[0] sem verificar
-        # nada — igual a _tg_spotify_tocar() do bot. Agora: busca
-        # qualificada track:"titulo" artist:"artista" (quando a frase
-        # traz o artista) + busca livre (limit=5 cada), pontua os
-        # candidatos (_zf_spotify_escolher_faixa) e so toca com bom
-        # match; sem bom match, pergunta qual faixa (1/2/3) em vez de
-        # tocar a errada. Falha de busca nas duas tentativas mantem a
-        # mensagem de erro antiga.
-        titulo, artista = _zf_spotify_dividir_titulo_artista(nome_musica)
-        itens, vistos = [], set()
-        erro_busca = None
-
-        def _coletar(q):
-            nonlocal erro_busca
-            try:
-                r = sp.search(q=q, limit=5, type="track")
-                for it in (r.get("tracks", {}) or {}).get("items", []) or []:
-                    uri = (it or {}).get("uri")
-                    if uri and uri not in vistos:
-                        vistos.add(uri)
-                        itens.append(it)
-            except Exception as e:
-                erro_busca = e
-
-        if artista:
-            _coletar('track:"%s" artist:"%s"' % (titulo, artista))
-        _coletar(nome_musica)
-        if not itens:
-            if erro_busca is not None:
-                return f"Erro no Spotify: {str(erro_busca)[:150]}"
+        results = sp.search(q=nome_musica, limit=1, type="track")
+        tracks = results.get("tracks", {}).get("items", [])
+        if not tracks:
             return f"Nenhuma faixa encontrada para {nome_musica}."
-        escolhida, top3 = _zf_spotify_escolher_faixa(nome_musica, itens)
-        if escolhida is None:
-            _zf_spotify_pendente_guardar(top3)
-            return _zf_spotify_pergunta_faixa(nome_musica, top3)
 
-        track = escolhida
+        track = tracks[0]
         dev_id = None
         try:
             if callable(globals().get("_zf_sp_device")):
@@ -6205,16 +6223,14 @@ def zf_tocar_musica(nome_musica: str) -> str:
             dev_id = None
 
         try:
-            sp.start_playback(device_id=dev_id, uris=[track["uri"]])
+            _zf_spotify_tentar(sp.start_playback, device_id=dev_id,
+                               uris=[track["uri"]])
             artista = track["artists"][0]["name"] if track.get("artists") else "desconhecido"
             return f"Tocando agora: {track['name']} - {artista}"
         except Exception as e:
-            codigo = getattr(e, "http_status", None)
-            if codigo == 404 or "NO_ACTIVE_DEVICE" in str(e):
-                return "Nenhum aparelho ativo. Abra o Spotify e de play em algo primeiro."
-            return f"Erro do Spotify: {str(e)[:150]}"
+            return _zf_spotify_erro(e)
     except Exception as e:
-        return f"Erro no Spotify: {str(e)[:150]}"
+        return _zf_spotify_erro(e)
 
 
 # ------------------------------------------------------------
@@ -6362,265 +6378,84 @@ def _zf_spotify_normalizar(nome):
     return " ".join(txt.split())
 
 
-# --- Busca precisa de faixa (incidente 07/12/2026 ~17:25: "Um Quilo"
-# de Poesia Acustica tocou uma faixa da Ana Castela) -------------------
-# Antes, _zf_spotify_tocar buscava q=termo, limit=1 e tocava tracks[0]
-# sem verificar nada: no ranking de busca livre a popularidade manda
-# e o artista pedido nem entrava na busca. Agora: 1) o termo e dividido
-# em (titulo, artista) quando a frase traz o artista ("X de Y",
-# "X do/da Y", "X e/e Y", "X - Y", "X, Y"); 2) busca qualificada
-# track:"titulo" artist:"artista" (limit=5) + busca livre (limit=5);
-# 3) cada candidato e pontuado por titulo e artista e so toca com bom
-# match; 4) sem bom match, pergunta qual faixa (1/2/3) em vez de tocar
-# a errada. Espelho em app.py (_zf_spotify_*). Nao mexe em volume nem
-# em _zf_spotify_erro (PR paralela de volume).
-_ZF_SPOTIFY_SEPARADORES_ARTISTA = re.compile(
-    r"\s+(?:é|e|de|do|da|dos|das)\s+|\s*[-–—,]\s+")
-_ZF_SPOTIFY_PENDENTE_CHAVE = "zf_spotify_pendente"
-_ZF_SPOTIFY_PENDENTE_TTL_SEG = 600
-_ZF_SPOTIFY_ESCOLHA = {"1": 0, "um": 0, "primeira": 0, "primeiro": 0,
-                       "2": 1, "dois": 1, "segunda": 1, "segundo": 1,
-                       "3": 2, "tres": 2, "terceira": 2, "terceiro": 2}
+# -- Erro transitorio do Spotify (429/502/5xx/MaxRetryError) --
+# O caso ao vivo (17:19): "http status: 429, code: -1 - .../play:
+# Max Retries, reason: too many 502 error responses" — o 429/code -1
+# e a convencao do spotipy para o MaxRetryError do urllib3; os erros
+# reais foram 502 repetidos do api.spotify.com. Instabilidade do lado
+# do Spotify, NAO 403, NAO Premium, NAO escopo.
+_ZF_SPOTIFY_TRANSITORIO_STATUS = (429, 500, 502, 503, 504)
+_ZF_SPOTIFY_MSG_TRANSITORIO = (
+    "O Spotify está instável/lento no momento (erro temporário) — "
+    "tenta de novo em instantes.")
+_ZF_SPOTIFY_MSG_RECUSADO_403 = (
+    "O Spotify recusou este comando (erro 403). Se continuar, tente "
+    "re-autorizar o Spotify e tente de novo.")
 
 
-def _zf_spotify_dividir_titulo_artista(termo):
-    """Divide "titulo + artista" ("imagine de john lennon" ->
-    ("imagine", "john lennon"); "um quilo e poesia acustica" ->
-    ("um quilo", "poesia acustica")). O "e" da fala vira "e" depois
-    da normalizacao do detector ("um quilo e poesia acustica" era
-    "um quilo E poesia acustica"), por isso " e " tambem separa.
-    Sem separador, devolve (termo, None). A divisao e so uma
-    tentativa: se a busca qualificada nao achar nada bom, a escolha
-    volta a pontuar o termo inteiro como titulo (ver
-    _zf_spotify_escolher_faixa), entao titulo com "de"/"e" ("cidade
-    de deus", "tom e jerry") nao quebra."""
-    termo = (termo or "").strip()
-    if not termo:
-        return ("", None)
-    _cortes = list(_ZF_SPOTIFY_SEPARADORES_ARTISTA.finditer(termo.lower()))
-    if not _cortes:
-        return (termo, None)
-    _m = _cortes[-1]
-    _titulo = termo[:_m.start()].strip(" ,-–—")
-    _artista = termo[_m.end():].strip(" ,-–—")
-    if len(_titulo) < 2 or len(_artista) < 2:
-        return (termo, None)
-    return (_titulo, _artista)
+def _zf_spotify_transitorio(e):
+    """True se o erro do spotipy for transitorio (vale a pena tentar
+    de novo): 429/5xx, code -1 (convencao do spotipy para o
+    MaxRetryError do urllib3) ou texto de erro temporario. Um 403/404
+    nunca e transitorio."""
+    codigo = getattr(e, "http_status", None)
+    if codigo in _ZF_SPOTIFY_TRANSITORIO_STATUS:
+        return True
+    if getattr(e, "code", None) == -1:
+        return True
+    texto = str(e).upper()
+    return any(_m in texto for _m in (
+        "MAX RETRIES", "TOO MANY 502", "BAD GATEWAY",
+        "SERVICE UNAVAILABLE", "GATEWAY TIMEOUT",
+        "TOO MANY REQUESTS", "TEMPORARY", "TIMEOUT",
+        "CONNECTION ERROR", "CONNECTION RESET"))
 
 
-def _zf_spotify_titulo_limpo(nome):
-    """Titulo normalizado para comparar: tira sufixo entre parenteses
-    ("Imagine (Remastered)") e " - <versao>" ("Imagine - Remastered
-    2010"), que nao fazem parte do titulo pedido."""
-    txt = _zf_spotify_normalizar(nome)
-    txt = re.sub(r"\s*\([^)]*\)\s*$", "", txt).strip()
-    txt = re.sub(r"\s+-\s+(remaster\w*|live|acustic\w*|acoustic\w*|"
-                 r"versao\w*|version|edit|remix|radio\w*)\b.*$",
-                 "", txt).strip()
-    return txt
-
-
-def _zf_spotify_casa_titulo(pedido, nome):
-    """0-100: quao bem o titulo pedido casa com o titulo da faixa.
-    100 exato, 80 prefixo (um sentido ou outro), 60 substring,
-    50 todas as palavras presentes (fora de ordem)."""
-    pedido = _zf_spotify_normalizar(pedido)
-    nome = _zf_spotify_normalizar(nome)
-    if not pedido or not nome:
-        return 0
-    if nome == pedido:
-        return 100
-    if nome.startswith(pedido) or pedido.startswith(nome):
-        return 80
-    if pedido in nome:
-        return 60
-    if all(p in nome.split() for p in pedido.split()):
-        return 50
-    return 0
-
-
-def _zf_spotify_casa_artista(pedido, faixa):
-    """0-100: quao bem o artista pedido casa com os artistas da faixa.
-    100 exato, 70 substring ou mesmo conjunto de palavras (ignorando
-    "e"/"&"). Sem artista pedido, quem chamou passa None e nem chama."""
-    pedido = _zf_spotify_normalizar(pedido)
-    if not pedido:
-        return 0
-    artistas = [_zf_spotify_normalizar(a.get("name") or "")
-                for a in (faixa.get("artists") or [])]
-    artistas = [a for a in artistas if a]
-    if not artistas:
-        return 0
-    if pedido in artistas:
-        return 100
-    for a in artistas:
-        if len(pedido) >= 4 and pedido in a:
-            return 70
-        if len(a) >= 4 and a in pedido:
-            return 70
-    _ignorar = {"e", "&", "and"}
-    _ped = [p for p in pedido.split() if p not in _ignorar]
-    for a in artistas:
-        _art = [p for p in a.split() if p not in _ignorar]
-        if _ped and all(p in _art for p in _ped):
-            return 70
-        if _art and all(p in _ped for p in _art):
-            return 70
-    return 0
-
-
-def _zf_spotify_escolher_faixa(termo, itens):
-    """Escolhe a faixa a tocar entre os candidatos (dicts do Spotify).
-    Devolve (faixa_ou_None, top3_para_perguntar). Tres leituras do
-    termo, nesta ordem: (A) titulo+artista divididos — toca se o
-    titulo casa (>=50) E o artista casa (>=70), ou titulo exato (100)
-    com artista parcial (>=50); (B) termo inteiro como titulo exato
-    (salva titulo com "de"/"e", ex. "cidade de deus", "tom e jerry");
-    (C) termo inteiro como artista (pedido so com o artista, ex.
-    "toca marilia mendonca": toca uma faixa DELA, nunca de outro
-    artista). Sem bom match em nenhuma leitura, devolve (None, top3)
-    e quem chamou pergunta em vez de tocar a errada."""
-    titulo, artista = _zf_spotify_dividir_titulo_artista(termo)
-    _avaliados = []
-    for _it in itens or []:
-        if not isinstance(_it, dict) or not _it.get("uri"):
-            continue
-        _nome = _zf_spotify_titulo_limpo(_it.get("name") or "")
-        _pt_a = _zf_spotify_casa_titulo(titulo, _nome) if artista else 0
-        _pa_a = _zf_spotify_casa_artista(artista, _it) if artista else 0
-        _pt_b = _zf_spotify_casa_titulo(termo, _nome)
-        _pa_c = _zf_spotify_casa_artista(termo, _it)
-        _avaliados.append((_pt_a, _pa_a, _pt_b, _pa_c, _it))
-    if not _avaliados:
-        return None, []
-    _top3 = [a[4] for a in sorted(
-        _avaliados,
-        key=lambda a: (max(a[0], a[2]), max(a[1], a[3])),
-        reverse=True)[:3]]
-    if artista:
-        _bons_a = [a for a in _avaliados
-                   if (a[0] >= 50 and a[1] >= 70)
-                   or (a[0] == 100 and a[1] >= 50)]
-        if _bons_a:
-            _bons_a.sort(key=lambda a: (a[1], a[0]), reverse=True)
-            return _bons_a[0][4], _top3
-        # Conflito titulo x artista: o titulo casa com uma faixa e o
-        # artista pedido com OUTRA ("um quilo de ana castela": titulo
-        # "um quilo" e da Poesia Acustica, "ana castela" e de outra
-        # faixa). Nenhuma leitura pode desempatar: pergunta em vez de
-        # tocar a errada (nem a leitura C, "uma faixa da Ana", que
-        # ignoraria o titulo pedido).
-        _titulo_sem_artista = any(a[0] >= 50 and a[1] < 70
-                                  for a in _avaliados)
-        _artista_sem_titulo = any(a[1] >= 70 and a[0] < 50
-                                  for a in _avaliados)
-        if _titulo_sem_artista and _artista_sem_titulo:
-            return None, _top3
-    # (B) termo inteiro como titulo exato (salva titulo com "de"/"e",
-    # ex. "cidade de deus", "tom e jerry"); sem artista pedido, o
-    # prefixo tambem vale (>=80: "evidencia" toca "Evidencias").
-    # Com artista pedido, B fica so no exato: o prefixo ja foi
-    # avaliado em (A) com o artista junto.
-    _bons_b = [a for a in _avaliados
-               if a[2] == 100 or (artista is None and a[2] >= 80)]
-    if _bons_b:
-        _bons_b.sort(key=lambda a: a[2], reverse=True)
-        return _bons_b[0][4], _top3
-    _bons_c = [a for a in _avaliados if a[3] >= 70]
-    if _bons_c:
-        _bons_c.sort(key=lambda a: a[3], reverse=True)
-        return _bons_c[0][4], _top3
-    return None, _top3
-
-
-def _zf_spotify_pergunta_faixa(termo, candidatos):
-    """Pergunta de desambiguacao: lista ate 3 candidatos e pede o
-    numero. Nunca toca nada aqui: a escolha volta em
-    _zf_spotify_pendente_responder."""
-    linhas = ["Não encontrei uma faixa exata para “%s”." % termo,
-             "Você quis dizer:"]
-    for i, it in enumerate(list(candidatos or [])[:3], 1):
-        nome = (it or {}).get("name") or "?"
-        arts = ", ".join(a.get("name", "") for a in ((it or {}).get("artists") or []))
-        linhas.append("%d) %s — %s" % (i, nome, arts or "?"))
-    linhas.append("Responda com o número (1, 2 ou 3) que eu toco ela.")
-    return "\n".join(linhas)
-
-
-def _zf_spotify_pendente_guardar(candidatos):
-    try:
-        st.session_state[_ZF_SPOTIFY_PENDENTE_CHAVE] = {
-            "ts": time.time(), "candidatos": list(candidatos or [])[:3]}
-    except Exception:
-        pass
-
-
-def _zf_spotify_pendente_limpar():
-    try:
-        st.session_state.pop(_ZF_SPOTIFY_PENDENTE_CHAVE, None)
-    except Exception:
-        pass
-
-
-def _zf_spotify_tocar_uri(uri, nome, artista, sp=None):
-    """Da play numa faixa ja escolhida (por URI). sp opcional: quem
-    ja tem o cliente passa; a resposta a pergunta (pendente) cria um
-    novo. Erro de playback usa a mesma mensagem de _zf_spotify_erro
-    (nao confundir com a pergunta de desambiguacao)."""
-    if sp is None:
-        sp = _zf_spotify_cliente()
-    if sp is None:
-        return _ZF_SPOTIFY_SEM_CREDENCIAL
-    try:
-        sp.start_playback(device_id=_zf_spotify_dispositivo(sp), uris=[uri])
-        return "🎵 Tocando %s — %s no Spotify." % (nome, artista)
-    except Exception as e:
-        return _zf_spotify_erro(e)
-
-
-def _zf_spotify_pendente_responder(texto):
-    """Se ha uma pergunta de faixa pendente e o texto e a escolha
-    (1/2/3, "a primeira", "toca a 2"), toca a faixa e limpa. Sem
-    pendente (ou expirada) devolve None. Com pendente mas outro
-    texto, limpa e devolve None (o fluxo normal trata a mensagem).
-    Nunca levanta erro. Chamado no topo de processar_prompt, antes
-    do detector/LLM. Recebe o prompt cru (com acentos); a escolha
-    ("1", "a primeira") e normalizada aqui dentro."""
-    try:
-        _pendente = st.session_state.get(_ZF_SPOTIFY_PENDENTE_CHAVE) or {}
-        _pend = _pendente.get("candidatos") or []
-        if not _pend:
-            return None
-        if time.time() - float(_pendente.get("ts") or 0) > _ZF_SPOTIFY_PENDENTE_TTL_SEG:
-            _zf_spotify_pendente_limpar()
-            return None
-        _t = _zf_spotify_normalizar(texto or "").strip(" .,!?:-")
-        for _pref in ("toca a ", "toca ", "a numero ", "a opcao ",
-                      "numero ", "opcao ", "a "):
-            if _t.startswith(_pref):
-                _t = _t[len(_pref):].strip()
-                break
-        _idx = _ZF_SPOTIFY_ESCOLHA.get(_t)
-        _zf_spotify_pendente_limpar()
-        if _idx is None or _idx >= len(_pend):
-            return None
-        _faixa = _pend[_idx]
-        _nome = _faixa.get("name") or "?"
-        _arts = ", ".join(a.get("name", "") for a in (_faixa.get("artists") or []))
-        return _zf_spotify_tocar_uri(_faixa.get("uri"), _nome,
-                                     _arts or "desconhecido")
-    except Exception:
-        return None
+def _zf_spotify_tentar(funcao, *args, **kwargs):
+    """Executa uma chamada ao Spotify com retry curto em erro
+    transitorio: ate 2 novas tentativas (espera ~1s e ~2s; no maximo
+    ~3s a mais). Erro definitivo (403/404/...) nao retenta: volta na
+    hora. Devolve o retorno da chamada ou levanta a ultima excecao.
+    O spotipy ja retenta internamente contra 502s (e a demora ao vivo
+    — 'troca o CD' funcionou, mas devagar); este retry e curto e
+    limitado de proposito, para nao empilhar espera silenciosa."""
+    _ultimo = None
+    for _tentativa in range(3):
+        try:
+            return funcao(*args, **kwargs)
+        except Exception as e:
+            _ultimo = e
+            if not _zf_spotify_transitorio(e) or _tentativa >= 2:
+                raise
+            time.sleep(1.0 if _tentativa == 0 else 2.0)
+    raise _ultimo
 
 
 def _zf_spotify_erro(e):
-    """Mensagem curta em pt-BR para um erro do spotipy."""
+    """Mensagem curta em pt-BR para um erro do spotipy.
+
+    A ordem importa: (1) sem aparelho ativo — inclui o 403 'No active
+    device found', que o Spotify devolve as vezes no lugar do 404;
+    (2) erro transitorio (429/502/5xx/MaxRetryError) — instabilidade
+    do Spotify, nunca Premium; (3) Premium, SO quando o erro diz
+    Premium (403 PREMIUM_REQUIRED); (4) outro 403 — recusado, sem
+    inventar motivo. Antes, QUALQUER 403 virava 'precisa do Premium':
+    foi assim que o volume, que falhava por outro motivo, ganhou a
+    mensagem mentirosa ao vivo (a conta e Premium e o play funciona).
+    """
     codigo = getattr(e, "http_status", None)
-    if codigo == 404 or "NO_ACTIVE_DEVICE" in str(e):
+    texto = str(e)
+    texto_up = texto.upper()
+    if (codigo == 404 or "NO_ACTIVE_DEVICE" in texto_up
+            or "NO ACTIVE DEVICE" in texto_up):
         return "Nenhum aparelho ativo. Abra o Spotify e dê play em algo primeiro."
-    if codigo == 403 or "PREMIUM" in str(e).upper():
+    if _zf_spotify_transitorio(e):
+        return _ZF_SPOTIFY_MSG_TRANSITORIO
+    if "PREMIUM" in texto_up:
         return "O controle da reprodução precisa do Spotify Premium."
-    return "Erro do Spotify: %s" % str(e)[:150]
+    if codigo == 403:
+        return _ZF_SPOTIFY_MSG_RECUSADO_403
+    return "Erro do Spotify: %s" % texto[:150]
 
 
 def _zf_spotify_playlist(nome: str) -> str:
@@ -6673,7 +6508,7 @@ def _zf_spotify_playlist(nome: str) -> str:
             else:
                 raise
         if achada is not None:
-            sp.start_playback(device_id=_zf_spotify_dispositivo(sp),
+            _zf_spotify_tentar(sp.start_playback, device_id=_zf_spotify_dispositivo(sp),
                               context_uri=achada["uri"])
             return "🎵 Tocando a playlist %s no Spotify." % (achada.get("name") or nome)
         results = sp.search(q=nome, limit=1, type="playlist")
@@ -6685,7 +6520,7 @@ def _zf_spotify_playlist(nome: str) -> str:
                         "precisa re-autorizar o Spotify." % nome)
             return "Não encontrei a playlist “%s” no Spotify." % nome
         pl = itens[0]
-        sp.start_playback(device_id=_zf_spotify_dispositivo(sp),
+        _zf_spotify_tentar(sp.start_playback, device_id=_zf_spotify_dispositivo(sp),
                           context_uri=pl["uri"])
         return "🎵 Tocando a playlist %s no Spotify." % (pl.get("name") or nome)
     except Exception as e:
@@ -6719,7 +6554,7 @@ def _zf_spotify_curtidas() -> str:
             offset += len(itens)
         if not uris:
             return "Você ainda não tem músicas curtidas no Spotify."
-        sp.start_playback(device_id=_zf_spotify_dispositivo(sp), uris=uris)
+        _zf_spotify_tentar(sp.start_playback, device_id=_zf_spotify_dispositivo(sp), uris=uris)
         return "🎵 Tocando suas músicas curtidas no Spotify (%d faixas)." % len(uris)
     except Exception as e:
         if _zf_spotify_sem_escopo(e):
@@ -6810,7 +6645,7 @@ def _zf_spotify_album(nome: str) -> str:
                         "entre os seus álbuns salvos, o acesso a eles ainda não "
                         "está autorizado — precisa re-autorizar o Spotify." % nome)
             return "Não encontrei o álbum “%s” no Spotify." % nome
-        sp.start_playback(device_id=_zf_spotify_dispositivo(sp),
+        _zf_spotify_tentar(sp.start_playback, device_id=_zf_spotify_dispositivo(sp),
                           context_uri=achado["uri"])
         artistas = ", ".join(a.get("name", "") for a in achado.get("artists", []))
         desc = achado.get("name") or nome
@@ -6837,7 +6672,7 @@ def _zf_spotify_continuar() -> str:
     if sp is None:
         return _ZF_SPOTIFY_SEM_CREDENCIAL
     try:
-        sp.start_playback()
+        _zf_spotify_tentar(sp.start_playback)
         return "▶️ Continuando a música."
     except Exception as e:
         return _zf_spotify_erro(e)
@@ -6865,6 +6700,25 @@ def _zf_spotify_anterior() -> str:
         return _zf_spotify_erro(e)
 
 
+def _zf_spotify_volume_chamar(sp, novo):
+    """PUT /v1/me/player/volume com retry curto em erro transitorio.
+
+    Se falhar com 403/404 usando um device_id, tenta uma vez SEM
+    device_id (o Spotify usa o aparelho ativo): o id vem de uma foto
+    de devices() e pode estar desatualizado logo depois do play
+    comecar — o aparelho ativo muda quando a musica comeca. So o
+    volume tem este fallback: e o unico caminho que falhava de forma
+    consistente ao vivo, enquanto o play funcionava. Levanta a
+    ultima excecao quando tudo falha."""
+    _dev = _zf_spotify_dispositivo(sp)
+    try:
+        return _zf_spotify_tentar(sp.volume, novo, device_id=_dev)
+    except Exception as _e:
+        if _dev is not None and getattr(_e, "http_status", None) in (403, 404):
+            return _zf_spotify_tentar(sp.volume, novo)
+        raise
+
+
 def _zf_spotify_volume(nivel=None, delta=None) -> str:
     """Ajusta o volume: nivel absoluto (0-100) ou delta em passos de 10
     (mesmo passo dos botoes 🔉/🔊 da sidebar)."""
@@ -6879,7 +6733,7 @@ def _zf_spotify_volume(nivel=None, delta=None) -> str:
                                + int(delta) * _ZF_SPOTIFY_PASSO_VOLUME))
         else:
             return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
-        sp.volume(novo, device_id=_zf_spotify_dispositivo(sp))
+        _zf_spotify_volume_chamar(sp, novo)
         try:
             st.session_state["zf_sp_vol"] = novo
         except Exception:
@@ -7001,19 +6855,6 @@ _processar_prompt_original = processar_prompt
 def processar_prompt(prompt):
     """Substitui a versão original: primeiro verifica se é um comando de
     ação reconhecido; se não for, cai no comportamento normal de chat."""
-    # Resposta a pergunta de faixa pendente ("1", "a primeira",
-    # "toca a 2"): toca a faixa escolhida sem passar pelo detector
-    # nem pela LLM. Devolve None sem pendente (fluxo normal segue).
-    _resp_pend = _zf_spotify_pendente_responder(prompt)
-    if _resp_pend is not None:
-        sid = st.session_state.session_id
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append({"role": "assistant", "content": _resp_pend})
-        add_message(sid, "assistant", _resp_pend)
-        st.session_state.last_info = "🎵 Spotify"
-        return _resp_pend
-
     # --- Acessibilidade: NÃO dependem do autoaprendizado ---
     # Estes três comandos só usam os helpers _zf_acess_* (que já avisam
     # se a pasta agentes/ faltar). Antes eles estavam dentro do bloco
