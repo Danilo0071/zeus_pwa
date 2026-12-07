@@ -1323,7 +1323,7 @@ def _detectar_spotify(texto):
                 r"\s+(?:a\s+)?musica\s*$", texto):
         return _resultado("spotify_proxima", None, "zeus proxima", 0.9)
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(pula|pular|proxima|proximo)"
-                 r"(?:\s+(?:essa|a musica|musica|a faixa|faixa))?\s*$", texto)
+                 r"(?:\s+(?:essa|essa musica|a musica|musica|a faixa|faixa))?\s*$", texto)
     if m:
         _cmd = "zeus pula" if m.group(1) in ("pula", "pular") else "zeus proxima"
         return _resultado("spotify_proxima", None, _cmd, 0.9)
@@ -1981,6 +1981,8 @@ _AUTOTESTE = [
     ("retoma", "spotify_continuar", None),
     ("pula", "spotify_proxima", None),
     ("pula essa", "spotify_proxima", None),
+    ("pula essa musica", "spotify_proxima", None),
+    ("zeus pula essa musica", "spotify_proxima", None),
     ("proxima", "spotify_proxima", None),
     ("volta", "spotify_anterior", None),
     ("volta a musica", "spotify_anterior", None),
