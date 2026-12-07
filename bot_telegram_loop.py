@@ -4356,28 +4356,91 @@ def _tg_spotify_curtidas():
         return _tg_spotify_erro(e)
 
 
-def _tg_spotify_album(nome):
-    """Toca um album/CD pelo nome (busca type='album', context_uri).
-
-    Album publico nao precisa do escopo novo: funciona com o token
-    atual. Se nao achar, responde honestamente sem inventar album.
-    """
+def _tg_spotify_limpar_album(nome):
+    """Limpa um termo de album/CD (espelho de _limpar_termo_album do
+    detector e de _zf_spotify_limpar_album do app): o portao "zeus"
+    passa o texto cru, entao o termo chega aqui com "do/novo/
+    completo" -- sem isto a busca ia poluida ("novo do eduardo
+    costa"). Devolve "" se nao sobrar nome."""
     nome = (nome or "").strip()
+    nome = re.sub(r"(?i)\s+no\s+spotify\s*$", "", nome).strip()
+    nome = re.sub(r"(?i)\s+(e\s+toca|pra\s+tocar|para\s+tocar)\s*$",
+                  "", nome).strip()
+    nome = re.sub(r"(?i)(?:\s+|^)(completo|completa|inteiro|inteira)\s*$",
+                  "", nome).strip()
+    while True:
+        novo = re.sub(r"(?i)^(novo|nova|do|da|de|dos|das|o|a|os|as)\s+",
+                      "", nome)
+        if novo == nome:
+            break
+        nome = novo
+    return nome.strip()
+
+
+def _tg_spotify_album(nome):
+    """Toca um album/CD pelo nome (albuns salvos -> busca publica,
+    context_uri: toca o CD INTEIRO, nao so uma faixa).
+
+    1) Albuns SALVOS do usuario (current_user_saved_albums: casa por
+       nome do album OU do artista, ignorando maiusculas/acentos).
+    2) Busca publica (type="album"); se o termo for um artista
+       ("eduardo costa"), tenta tambem q="artist:<nome>". Com o token
+       ANTIGO (so 2 escopos, sem user-library-read) o passo 1 devolve
+       403: NAO falha -- segue para a busca publica e, se nada for
+       achado, avisa que os albuns salvos precisam de re-autorizacao
+       (mesmo padrao de _tg_spotify_playlist). O passo 2 funciona com
+       o token antigo.
+    """
+    nome = _tg_spotify_limpar_album(nome)
     if not nome:
         return "Qual álbum você quer ouvir?"
     sp = _tg_spotify_cliente()
     if sp is None:
         return _TG_SPOTIFY_SEM_CREDENCIAL
+    sem_escopo_salvos = False
     try:
-        results = sp.search(q=nome, limit=1, type="album")
-        itens = results.get("albums", {}).get("items", [])
-        if not itens:
+        alvo = _tg_spotify_normalizar(nome)
+        achado = None
+        try:
+            offset = 0
+            while achado is None and offset < 200:
+                pagina = sp.current_user_saved_albums(limit=50, offset=offset)
+                itens = pagina.get("items", []) if isinstance(pagina, dict) else []
+                for item in itens:
+                    al = (item or {}).get("album") or {}
+                    nomes = [al.get("name") or ""]
+                    nomes += [a.get("name", "") for a in al.get("artists", [])]
+                    if any(_tg_spotify_normalizar(nm) == alvo for nm in nomes):
+                        achado = al
+                        break
+                if not pagina.get("next") or not itens:
+                    break
+                offset += len(itens)
+        except Exception as e:
+            if _tg_spotify_sem_escopo(e):
+                sem_escopo_salvos = True
+            else:
+                raise
+        if achado is None:
+            results = sp.search(q=nome, limit=1, type="album")
+            itens = results.get("albums", {}).get("items", [])
+            if not itens:
+                # Termo de artista ("eduardo costa"): a busca por nome
+                # de album nao casa; tenta pelo artista.
+                results = sp.search(q="artist:" + nome, limit=1, type="album")
+                itens = results.get("albums", {}).get("items", [])
+            if itens:
+                achado = itens[0]
+        if achado is None:
+            if sem_escopo_salvos:
+                return ("Não encontrei o álbum “%s” no Spotify. Se ele estiver "
+                        "entre os seus álbuns salvos, o acesso a eles ainda não "
+                        "está autorizado — precisa re-autorizar o Spotify." % nome)
             return "Não encontrei o álbum “%s” no Spotify." % nome
-        al = itens[0]
         sp.start_playback(device_id=_tg_spotify_dispositivo(sp),
-                          context_uri=al["uri"])
-        artistas = ", ".join(a.get("name", "") for a in al.get("artists", []))
-        desc = al.get("name") or nome
+                          context_uri=achado["uri"])
+        artistas = ", ".join(a.get("name", "") for a in achado.get("artists", []))
+        desc = achado.get("name") or nome
         if artistas:
             desc = "%s — %s" % (desc, artistas)
         return "🎵 Tocando o álbum %s no Spotify." % desc
@@ -4456,7 +4519,7 @@ def _tg_spotify_volume(nivel=None, delta=None):
                                + int(delta) * _TG_SPOTIFY_PASSO_VOLUME))
         else:
             return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
-        sp.volume(novo)
+        sp.volume(novo, device_id=_tg_spotify_dispositivo(sp))
         icone = "🔉" if (delta is not None and int(delta) < 0) else "🔊"
         return "%s Volume: %d%%." % (icone, novo)
     except Exception as e:
@@ -4588,30 +4651,43 @@ def _tg_spotify(texto, chat_id):
     _m = re.match(r"(?i)^zeus[,:]?\s+playlist\s+(.+)$", _t)
     if _m:
         return _tg_spotify_comando("playlist", _m.group(1).strip())
-    _m = re.match(r"(?i)^zeus[,:]?\s+volume\s+(\d{1,3})\s*$", _t)
+    _m = re.match(r"(?i)^zeus[,:]?\s+volume\s+(?:(\d{1,3})|no\s+(maximo|máximo|minimo|mínimo))\s*$", _t)
     if _m:
-        return _tg_spotify_comando("volume", _m.group(1))
-    _m = re.match(r"(?i)^zeus[,:]?\s+aumenta(?:r)?\s+o\s+volume(?:\s+mais\s+(um|dois|tres|três))?\s*$", _t)
+        _nivel_tg = _m.group(1)
+        if _nivel_tg is None:
+            _nivel_tg = "100" if _m.group(2).lower().startswith("max") else "0"
+        return _tg_spotify_comando("volume", _nivel_tg)
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
     if _m:
-        _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
-            (_m.group(1) or "um").lower(), 1)
+        if _m.group(2):
+            _passos = max(1, min(10, int(_m.group(2)) // 10 or 1))
+        else:
+            _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
+                (_m.group(1) or "um").lower(), 1)
         return _tg_spotify_comando("volume_mais", "+%d" % _passos)
-    _m = re.match(r"(?i)^zeus[,:]?\s+diminui(?:r)?\s+o\s+volume(?:\s+mais\s+(um|dois|tres|três))?\s*$", _t)
+    _m = re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)(?:\s+mais\s+(um|dois|tres|três))?(?:\s+em\s+(\d{1,3}))?(?:\s+(?:um\s+pouco|mais|ai|por\s+favor))?\s*$", _t)
     if _m:
-        _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
-            (_m.group(1) or "um").lower(), 1)
+        if _m.group(2):
+            _passos = max(1, min(10, int(_m.group(2)) // 10 or 1))
+        else:
+            _passos = {"um": 1, "dois": 2, "tres": 3, "três": 3}.get(
+                (_m.group(1) or "um").lower(), 1)
         return _tg_spotify_comando("volume_menos", "-%d" % _passos)
     # Variacoes sem numero/passo: respondem em vez de cair no silencio.
     if re.match(r"(?i)^zeus[,:]?\s+volume\b", _t):
         return "Diz o volume de 0 a 100 — por exemplo: `zeus volume 50`."
-    if re.match(r"(?i)^zeus[,:]?\s+aumenta(?:r)?\s+o\s+volume\b", _t):
+    if re.match(r"(?i)^zeus[,:]?\s+(?:aumenta(?:r)?|sobe|subir)\s+(?:mais\s+)?o\s+(?:volume|som)\b", _t):
         return _tg_spotify_comando("volume_mais", "+1")
-    if re.match(r"(?i)^zeus[,:]?\s+diminui(?:r)?\s+o\s+volume\b", _t):
+    if re.match(r"(?i)^zeus[,:]?\s+(?:diminui(?:r)?|abaixa(?:r)?|baixa(?:r)?|reduz(?:ir)?)\s+(?:mais\s+)?o\s+(?:volume|som)\b", _t):
         return _tg_spotify_comando("volume_menos", "-1")
     _tl = _t.lower()
     _simples = (
         (("zeus toca", "zeus tocar", "zeus toque"), None, "Qual música você quer ouvir?"),
         (("zeus playlist",), None, "Qual playlist você quer ouvir?"),
+        (("zeus deixa o volume mais alto", "zeus coloca o volume mais alto",
+          "zeus bota o volume mais alto"), "volume_mais", None),
+        (("zeus deixa o volume mais baixo", "zeus coloca o volume mais baixo",
+          "zeus bota o volume mais baixo"), "volume_menos", None),
         (("zeus pausa", "zeus pausar", "zeus pause",
           "zeus pausa a musica", "zeus pausa a música"), "pausar", None),
         (("zeus continua", "zeus continuar", "zeus retoma", "zeus retomar",
@@ -6969,6 +7045,37 @@ def _assistente_termo_e_so_noticia(termo):
 # Roteador do assistente (só recebe o que não casou com o trader)
 # ---------------------------------------------------------------------------
 
+def _assistente_spotify_volume_nl(texto):
+    """Fallback de volume em linguagem natural: ("acao", argumento) ou
+    None. So dispara quando a frase fala de volume/som COM verbo de
+    subir/descer ou numero -- "o volume esta alto" (pergunta) nao
+    casa. Espelho de _zf_spotify_volume_nl do app."""
+    try:
+        n = _assistente_normalizar(texto or "")
+    except Exception:
+        n = (texto or "").strip().lower()
+    if not re.search(r"\b(volume|som)\b", n):
+        return None
+    if re.search(r"\b(aumenta|aumentar|sobe|subir|mais alto)\b", n):
+        m = re.search(r"\bmais\s+(um|dois|tres)\b", n)
+        passos = {"um": 1, "dois": 2, "tres": 3}.get(
+            m.group(1), 1) if m else 1
+        return ("volume_mais", "+%d" % passos)
+    if re.search(r"\b(diminui|diminuir|abaixa|abaixar|baixa|baixar|reduz|"
+                 r"reduzir|mais baixo)\b", n):
+        m = re.search(r"\bmais\s+(um|dois|tres)\b", n)
+        passos = {"um": 1, "dois": 2, "tres": 3}.get(
+            m.group(1), 1) if m else 1
+        return ("volume_menos", "-%d" % passos)
+    m = re.search(r"\b(volume|som)\s+no\s+(maximo|minimo)\b", n)
+    if m:
+        return ("volume", "100" if m.group(2) == "maximo" else "0")
+    m = re.search(r"\b(volume|som)\b.{0,12}\b(\d{1,3})\b", n)
+    if m:
+        return ("volume", m.group(2))
+    return None
+
+
 def _assistente_responder(texto, chat_id):
     """Roteia a mensagem do assistente. Devolve a resposta, ou None
     quando o assistente não tratou (o chamador cai no gerar_resposta
@@ -7227,6 +7334,14 @@ def _assistente_responder_interno(texto, chat_id):
                     "spotify_tocando": "tocando",
                 }[_int2]
                 return _tg_spotify_comando(_acao_sp, _arg2)
+
+    # Volume em linguagem natural (rede de seguranca): o detector nao
+    # reconheceu a formulacao, mas a frase fala de volume/som com
+    # verbo de subir/descer ou numero -- roteia para o volume em vez
+    # da LLM (tutorial generico). Antes da memoria direta e da LLM.
+    _vol_fb = _assistente_spotify_volume_nl(texto)
+    if _vol_fb is not None:
+        return _tg_spotify_comando(_vol_fb[0], _vol_fb[1])
 
     # Resumo da manhã (sob demanda)
     if n.startswith("resumo da manha") or "bom dia" in n:
@@ -7572,7 +7687,7 @@ def tratar_update(att):
         resp = _tg_missao(texto, chat_id)
         if resp is None:
             return  # modulo indisponivel ou chat nao autorizado: silencio
-    elif re.match(r"(?i)^zeus[,:]?\s+(toca|tocar|toque|playlist|pausa|pausar|continua|continuar|retoma|pula|pular|proxima|próxima|volta|voltar|anterior|volume|aumenta|diminui|o que ta tocando|o que tá tocando|o que esta tocando|o que está tocando|que musica ta tocando|tocando agora)\b", texto):
+    elif re.match(r"(?i)^zeus[,:]?\s+(toca|tocar|toque|playlist|pausa|pausar|continua|continuar|retoma|pula|pular|proxima|próxima|volta|voltar|anterior|volume|aumenta|diminui|abaixa|baixa|sobe|subir|reduz|o que ta tocando|o que tá tocando|o que esta tocando|o que está tocando|que musica ta tocando|tocando agora)\b", texto):
         # Spotify pelo Telegram: mesmo gate de chat autorizado dos outros
         # comandos (tratar_update ja descartou outros chats acima). Sem
         # gate CONFIRMAR: reproducao e comando direto e reversivel.
