@@ -30,7 +30,8 @@ Ordem de checagem (importante):
 3. perguntas sobre a CAPACIDADE da dark web ("voce consegue acessar...?");
 4. acoes: abrir ``.onion``, buscar na dark web, estudar, aprender
    (memoria), evoluir (editar codigo), resumo, versao simples, propostas,
-   ajuda.
+   ajuda, Spotify (tocar, playlist, pausar, continuar, proxima, anterior,
+   volume, o que esta tocando).
 
 Um pedido de acao claro sempre vence uma mencao casual ao tema.
 """
@@ -469,6 +470,124 @@ def _detectar_blueprint(texto):
 
 
 # ---------------------------------------------------------------------------
+# Spotify
+# ---------------------------------------------------------------------------
+
+_PALAVRAS_VOLUME = {"um": 1, "dois": 2, "tres": 3}
+
+
+def _limpar_termo_musica(termo):
+    """Limpa um termo de musica/playlist extraido da frase.
+
+    Remove "a musica" no inicio e "pra mim"/"por favor" no fim. Devolve
+    None se nao sobrar termo claro. O "de <artista>" fica: faz parte
+    da busca ("imagine de john lennon").
+    """
+    termo = (termo or "").strip()
+    termo = re.sub(r"^(a|o)\s+musica\s+", "", termo).strip()
+    termo = re.sub(r"\s*(pra mim|por favor|por gentileza)\s*$", "", termo).strip()
+    if not termo or termo in _TERMO_INVALIDO:
+        return None
+    return termo
+
+
+def _detectar_spotify(texto):
+    """Comandos de Spotify em linguagem natural.
+
+    Perguntas SOBRE a capacidade ("voce consegue tocar musica?") nao
+    roteiam: sao conversa normal (None). Um pedido de acao claro
+    ("toca X", "pausa", "aumenta o volume mais dois") roteia para o
+    comando canonico "zeus ..." equivalente.
+    """
+    # Capacidade, nao acao: "voce consegue tocar musica?" -> None.
+    if re.search(r"\bvoce consegue\b|\bconsegue (?:tocar|pausar|colocar)\b"
+                 r"|\bsabe tocar\b", texto):
+        return None
+
+    # -- Playlist ("toca a playlist X", "continua a playlist X") --
+    m = re.match(
+        r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque|continua|continuar|"
+        r"coloca|colocar)\s+a playlist\s+(.+)$", texto)
+    if m:
+        nome = _limpar_termo_musica(m.group(1))
+        if nome is None:
+            return _resultado("spotify_playlist", None, None, 0.7)
+        return _resultado("spotify_playlist", nome, "zeus playlist " + nome, 0.9)
+
+    # -- Tocar ("toca X", "toca X de Y", "toca X no spotify") --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque)\s*$", texto):
+        return _resultado("spotify_tocar", None, None, 0.7)
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:toca|tocar|toque)\s+(.+)$", texto)
+    if m:
+        termo = re.sub(r"\s+no spotify\s*$", "", m.group(1)).strip()
+        if termo == "a playlist":
+            return _resultado("spotify_playlist", None, None, 0.7)
+        termo = _limpar_termo_musica(termo)
+        if termo is None:
+            return _resultado("spotify_tocar", None, None, 0.7)
+        return _resultado("spotify_tocar", termo, "zeus toca " + termo, 0.9)
+
+    # -- Pausar --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:pausa|pausar|pause)"
+                r"(?:\s+a musica)?\s*$", texto):
+        return _resultado("spotify_pausar", None, "zeus pausa", 0.9)
+    if re.match(r"^(?:zeus\s+)?para (?:a|essa) musica\s*$", texto):
+        return _resultado("spotify_pausar", None, "zeus pausa", 0.85)
+
+    # -- Continuar / retomar --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:continua|continuar|retoma|retomar)"
+                r"(?:\s+(?:a musica|tocando|o som))?\s*$", texto):
+        return _resultado("spotify_continuar", None, "zeus continua", 0.9)
+
+    # -- Proxima / pula --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(pula|pular|proxima|proximo)"
+                 r"(?:\s+(?:essa|a musica|a faixa))?\s*$", texto)
+    if m:
+        _cmd = "zeus pula" if m.group(1) in ("pula", "pular") else "zeus proxima"
+        return _resultado("spotify_proxima", None, _cmd, 0.9)
+
+    # -- Anterior / volta --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(volta|voltar|anterior)"
+                 r"(?:\s+(?:a musica|a faixa|essa musica))?\s*$", texto)
+    if m:
+        _cmd = "zeus volta" if m.group(1) in ("volta", "voltar") else "zeus anterior"
+        return _resultado("spotify_anterior", None, _cmd, 0.9)
+
+    # -- Volume mais / menos ("aumenta o volume mais dois") --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:aumenta|aumentar)\s+(?:o\s+)?volume"
+                 r"(?:\s+mais\s+(um|dois|tres))?\s*$", texto)
+    if m:
+        _n = _PALAVRAS_VOLUME.get(m.group(1) or "um", 1)
+        _cmd = "zeus aumenta o volume"
+        if m.group(1):
+            _cmd += " mais " + m.group(1)
+        return _resultado("spotify_volume_mais", "+%d" % _n, _cmd, 0.9)
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:diminui|diminuir)\s+(?:o\s+)?volume"
+                 r"(?:\s+mais\s+(um|dois|tres))?\s*$", texto)
+    if m:
+        _n = _PALAVRAS_VOLUME.get(m.group(1) or "um", 1)
+        _cmd = "zeus diminui o volume"
+        if m.group(1):
+            _cmd += " mais " + m.group(1)
+        return _resultado("spotify_volume_menos", "-%d" % _n, _cmd, 0.9)
+
+    # -- Volume absoluto ("volume 50", "coloca o volume em 70") --
+    m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:coloca|colocar|deixa|deixar|"
+                 r"ajusta|ajustar)?\s*(?:o\s+)?volume\s+(?:em\s+|para\s+|pra\s+)?"
+                 r"(\d{1,3})\s*$", texto)
+    if m:
+        return _resultado("spotify_volume", m.group(1),
+                          "zeus volume " + m.group(1), 0.9)
+
+    # -- O que esta tocando --
+    if re.match(r"^(?:zeus\s+)?(?:o que (?:ta|esta) tocando(?: agora)?|"
+                r"que musica (?:ta|esta) tocando|tocando agora)\s*$", texto):
+        return _resultado("spotify_tocando", None, "zeus o que ta tocando", 0.9)
+
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Funcao principal
 # ---------------------------------------------------------------------------
 
@@ -529,6 +648,10 @@ def detectar_intencao(texto):
     if resultado is not None:
         return resultado
 
+    resultado = _detectar_spotify(n)
+    if resultado is not None:
+        return resultado
+
     if _casa(_RESUMO_PADROES, n):
         return _resultado("resumo", None, None, 0.9)
 
@@ -578,6 +701,39 @@ _AUTOTESTE = [
     ("executa a missao de pesquisar bitcoin e criar o resumo", "missao", "pesquisar bitcoin e criar o resumo"),
     ("missao: pesquisa bitcoin; depois cria o resumo", "missao", "pesquisa bitcoin depois cria o resumo"),
     ("o que e uma missao?", None, None),
+    # Spotify
+    ("toca imagine", "spotify_tocar", "imagine"),
+    ("toca bohemian rhapsody de queen", "spotify_tocar", "bohemian rhapsody de queen"),
+    ("toca imagine no spotify", "spotify_tocar", "imagine"),
+    ("zeus toca imagine", "spotify_tocar", "imagine"),
+    ("toca a musica imagine", "spotify_tocar", "imagine"),
+    ("toca", "spotify_tocar", None),
+    ("toca a playlist rock anos 80", "spotify_playlist", "rock anos 80"),
+    ("continua a playlist treino", "spotify_playlist", "treino"),
+    ("pausa", "spotify_pausar", None),
+    ("pausa a musica", "spotify_pausar", None),
+    ("continua", "spotify_continuar", None),
+    ("continua tocando", "spotify_continuar", None),
+    ("retoma", "spotify_continuar", None),
+    ("pula", "spotify_proxima", None),
+    ("pula essa", "spotify_proxima", None),
+    ("proxima", "spotify_proxima", None),
+    ("volta", "spotify_anterior", None),
+    ("volta a musica", "spotify_anterior", None),
+    ("anterior", "spotify_anterior", None),
+    ("aumenta o volume", "spotify_volume_mais", "+1"),
+    ("aumenta o volume mais dois", "spotify_volume_mais", "+2"),
+    ("aumenta o volume mais tres", "spotify_volume_mais", "+3"),
+    ("diminui o volume", "spotify_volume_menos", "-1"),
+    ("diminui o volume mais um", "spotify_volume_menos", "-1"),
+    ("diminui o volume mais dois", "spotify_volume_menos", "-2"),
+    ("volume 50", "spotify_volume", "50"),
+    ("coloca o volume em 70", "spotify_volume", "70"),
+    ("o que ta tocando?", "spotify_tocando", None),
+    ("o que esta tocando agora", "spotify_tocando", None),
+    ("tocando agora", "spotify_tocando", None),
+    ("o que e spotify?", None, None),
+    ("voce consegue tocar musica?", None, None),
 ]
 
 
