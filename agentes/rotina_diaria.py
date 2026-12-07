@@ -135,7 +135,11 @@ DB_KEY_B2 = "banco/zeus_chat.db"
 MEMORIA_KEY_B2 = "memoria/fatos.json"
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+# Groq aposentou o llama-3.3-70b-versatile em 16/08/2026 (free/dev):
+# chamadas com ele devolvem HTTP 400 model_decommissioned. Substituto
+# oficial da Groq: openai/gpt-oss-120b (o outro indicado,
+# qwen/qwen3.6-27b, também foi aposentado em 14/09/2026 — não usar).
+GROQ_MODEL = "openai/gpt-oss-120b"
 GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
@@ -303,10 +307,25 @@ def _conversas_recentes(db_path, limite=40):
 # ---------------------------------------------------------------------------
 # LLM por HTTP direto (mesmo formato do app.py: tupla ok/texto/provedor/erros)
 # ---------------------------------------------------------------------------
+# Último erro de LLM (só o texto do erro, nunca segredos). A rotina
+# engole falhas de LLM por desenho (_llm_texto devolve ""), então sem
+# isto a próxima pane de provedor seria invisível no log — como foi a
+# do modelo Groq aposentado em 2026-08-16 (run #2: 0 candidatos, 2 s,
+# "erro": null). O loop de estudo anexa este erro ao motivo.
+_ULTIMO_ERRO_LLM = ""
+
+
+def _registrar_erro_llm(texto):
+    """Guarda o último erro de LLM para o resumo (diagnóstico)."""
+    global _ULTIMO_ERRO_LLM
+    _ULTIMO_ERRO_LLM = str(texto or "")[:300]
+
+
 def _chamar_groq(prompt, system=None):
-    """Groq (llama-3.3-70b-versatile). Devolve (ok, texto, provedor, erros)."""
+    """Groq (openai/gpt-oss-120b). Devolve (ok, texto, provedor, erros)."""
     chave = _segredo("GROQ_API_KEY")
     if not chave:
+        _registrar_erro_llm("GROQ_API_KEY ausente")
         return False, "", "groq", ["GROQ_API_KEY ausente"]
     try:
         resp = requests.post(
@@ -320,18 +339,29 @@ def _chamar_groq(prompt, system=None):
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0.4,
-                "max_tokens": 2000,
+                # gpt-oss é modelo de raciocínio: os tokens de raciocínio
+                # oculto descontam do mesmo teto (ver app.py); 4096 dá
+                # margem para a resposta visível não ser cortada.
+                "max_tokens": 4096,
             },
             timeout=90,
         )
     except Exception as exc:
-        return False, "", "groq", ["rede Groq: %s" % str(exc)[:120]]
+        erro = "rede Groq: %s" % str(exc)[:120]
+        _registrar_erro_llm(erro)
+        return False, "", "groq", [erro]
     if resp.status_code != 200:
-        return False, "", "groq", ["Groq HTTP %s" % resp.status_code]
+        # O corpo traz o motivo real (ex.: model_decommissioned);
+        # sem ele o log só mostra o código e a pane fica invisível.
+        erro = "Groq HTTP %s: %s" % (resp.status_code, resp.text[:300].strip())
+        _registrar_erro_llm(erro)
+        return False, "", "groq", [erro]
     try:
         texto = (resp.json()["choices"][0]["message"].get("content") or "").strip()
     except Exception as exc:
-        return False, "", "groq", ["resposta Groq inválida: %s" % str(exc)[:120]]
+        erro = "resposta Groq inválida: %s" % str(exc)[:120]
+        _registrar_erro_llm(erro)
+        return False, "", "groq", [erro]
     return True, texto, "groq", []
 
 
@@ -339,6 +369,7 @@ def _chamar_gemini(prompt, system=None):
     """Gemini (gemini-2.5-flash). Devolve (ok, texto, provedor, erros)."""
     chave = _segredo("GEMINI_API_KEY")
     if not chave:
+        _registrar_erro_llm("GEMINI_API_KEY ausente")
         return False, "", "gemini", ["GEMINI_API_KEY ausente"]
     try:
         resp = requests.post(
@@ -352,14 +383,20 @@ def _chamar_gemini(prompt, system=None):
             timeout=90,
         )
     except Exception as exc:
-        return False, "", "gemini", ["rede Gemini: %s" % str(exc)[:120]]
+        erro = "rede Gemini: %s" % str(exc)[:120]
+        _registrar_erro_llm(erro)
+        return False, "", "gemini", [erro]
     if resp.status_code != 200:
-        return False, "", "gemini", ["Gemini HTTP %s" % resp.status_code]
+        erro = "Gemini HTTP %s: %s" % (resp.status_code, resp.text[:300].strip())
+        _registrar_erro_llm(erro)
+        return False, "", "gemini", [erro]
     try:
         partes = resp.json()["candidates"][0]["content"]["parts"]
         texto = "".join(p.get("text", "") for p in partes).strip()
     except Exception as exc:
-        return False, "", "gemini", ["resposta Gemini inválida: %s" % str(exc)[:120]]
+        erro = "resposta Gemini inválida: %s" % str(exc)[:120]
+        _registrar_erro_llm(erro)
+        return False, "", "gemini", [erro]
     return True, texto, "gemini", []
 
 
@@ -673,6 +710,7 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
             tema_estudo = escolha["tema"]
             motivo_tema = escolha["motivo"]
             detalhe = {"tema": tema_estudo, "motivo": motivo_tema}
+            _registrar_erro_llm("")  # o erro anexado abaixo é só deste tema
             try:
                 estudo = ciclo_evolucao_llm(
                     tema_estudo,
@@ -694,7 +732,10 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
             pergunta_chave = str(consenso.get("pergunta_chave") or tema_estudo).strip()
             if not estudo.get("aprendido") or not conhecimento:
                 detalhe["status"] = "sem_consenso"
-                detalhe["motivo"] = estudo.get("motivo") or "sem consenso aproveitável"
+                motivo_estudo = estudo.get("motivo") or "sem consenso aproveitável"
+                if _ULTIMO_ERRO_LLM:
+                    motivo_estudo += " (último erro LLM: %s)" % _ULTIMO_ERRO_LLM
+                detalhe["motivo"] = motivo_estudo
                 resumo["curiosidade"]["detalhe"].append(detalhe)
                 continue
             if contem_sensivel(pergunta_chave + " " + conhecimento):
