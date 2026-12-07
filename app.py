@@ -104,7 +104,7 @@ def _zf_memoria_llm(prompt_texto: str, session_id: str) -> str:
     """Chama a LLM do próprio app e devolve só o texto (para extrair fatos)."""
     try:
         resultado = get_llm_response(
-            session_id, prompt_texto, "groq",
+            session_id, prompt_texto, "nvidia",
             system="Você extrai fatos duráveis de conversas. Responda só com JSON.",
             use_history=False,
         )
@@ -1443,7 +1443,7 @@ def tratar_comando_cofre_chat(mensagem: str) -> str | None:
     return None
 
 # ============================================================
-# CLIENTE LLM (GROQ, GEMINI, GITHUB, CLOUDFLARE, NVIDIA) COM RETENTATIVA E FALLBACK
+# CLIENTE LLM (NVIDIA, GROQ, GEMINI, GITHUB, CLOUDFLARE) COM RETENTATIVA E FALLBACK
 # ============================================================
 SYS_PROMPT = (
     "Você é o Zeus, uma inteligência artificial soberana e autônoma criada por Danilo. "
@@ -1454,14 +1454,14 @@ SYS_PROMPT = (
     "Você pode enviar mensagens no Telegram e e-mails quando o usuário pedir. "
     "Responda em português. Seja objetivo (respostas serão faladas em voz alta quando possível)."
 )
-PROVIDERS = ["groq", "gemini", "github", "cloudflare", "nvidia"]
+PROVIDERS = ["nvidia", "groq", "gemini", "github", "cloudflare"]
 KEYS = {
+    "nvidia": "NVIDIA_API_KEY",
     "groq": "GROQ_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "github": "GITHUB_API_KEY",
     "cloudflare": "CLOUDFLARE_API_KEY",
     "cloudflare_account": "CLOUDFLARE_ACCOUNT_ID",
-    "nvidia": "NVIDIA_API_KEY",
 }
 # Nome alternativo aceito para a chave de um provedor (só a NVIDIA tem
 # hoje). NVIDIA_API_KEY vale primeiro; NVIDIA_NIM_API_KEY é o fallback
@@ -1479,17 +1479,13 @@ def _chave_provedor(prov):
 
 
 MODEL_SECRET = {
+    "nvidia": "NVIDIA_MODEL",
     "groq": "GROQ_MODEL",
     "gemini": "GEMINI_MODEL",
     "github": "GITHUB_MODEL",
     "cloudflare": "CLOUDFLARE_MODEL",
-    "nvidia": "NVIDIA_MODEL",
 }
 MODELS = {
-    "groq": ["openai/gpt-oss-120b", "qwen/qwen3.6-27b", "openai/gpt-oss-20b"],
-    "gemini": ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash"],
-    "github": ["openai/gpt-4.1-mini", "openai/gpt-4o-mini"],
-    "cloudflare": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct"],
     # NVIDIA NIM (build.nvidia.com) — inferência hospedada gratuita, endpoint
     # OpenAI-compatível. Lista revalidada no catálogo ao vivo em 2026-12-06
     # (GET https://integrate.api.nvidia.com/v1/models, 32 modelos): SÓ estes
@@ -1507,6 +1503,10 @@ MODELS = {
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",  # raciocínio
         "nvidia/nemotron-3-ultra-550b-a55b",  # forte
     ],
+    "groq": ["openai/gpt-oss-120b", "qwen/qwen3.6-27b", "openai/gpt-oss-20b"],
+    "gemini": ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash"],
+    "github": ["openai/gpt-4.1-mini", "openai/gpt-4o-mini"],
+    "cloudflare": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct"],
 }
 TRANSIENT = (500, 502, 503, 504, 529)
 
@@ -1747,8 +1747,8 @@ def _call_gemini_auto(api_key, model, msgs, system=None):
 
 
 CALLERS = {
-    "groq": _call_groq, "gemini": _call_gemini_auto, "github": _call_github,
-    "cloudflare": _call_cloudflare, "nvidia": _call_nvidia,
+    "nvidia": _call_nvidia, "groq": _call_groq, "gemini": _call_gemini_auto,
+    "github": _call_github, "cloudflare": _call_cloudflare,
 }
 
 
@@ -2792,7 +2792,7 @@ def make_video(prompt, log, img=None):
 # ============================================================
 def _llm(prompt, system, log, etapa):
     ok, texto, prov, erros = get_llm_response(
-        st.session_state.session_id, prompt, st.session_state.get("model_sel", "groq"), system=system, use_history=False,
+        st.session_state.session_id, prompt, st.session_state.get("model_sel", "nvidia"), system=system, use_history=False,
     )
     if ok:
         extra = " (fallback: " + "; ".join(erros) + ")" if erros else ""
@@ -2952,7 +2952,7 @@ VISION_CASCADE = {
 
 def ask_vision(img_bytes, comando):
     img_b64, mime = base64.b64encode(img_bytes).decode(), _mime_img(img_bytes)
-    escolhido = st.session_state.get("model_sel", "groq")
+    escolhido = st.session_state.get("model_sel", "nvidia")
     ordem = []
     for p_ in ["gemini", escolhido] + PROVIDERS:
         if p_ not in ordem:
@@ -5231,7 +5231,7 @@ def processar_prompt(prompt):
     # --- Autoaprendizado: aprende com a resposta em segundo plano, sem travar o chat ---
     if not _veio_da_memoria:
         try:
-            _zf_auto_aprender(prompt, resposta, fonte_llm=str(st.session_state.get("model_sel", "groq")))
+            _zf_auto_aprender(prompt, resposta, fonte_llm=str(st.session_state.get("model_sel", "nvidia")))
         except Exception:
             pass
     # --- Aprendizado automático, a cada 5 mensagens, sem nunca quebrar o chat ---
@@ -5561,7 +5561,7 @@ def _zf_chamar_ia(prompt: str, sistema: str, preferir: str = None):
         return fn_prioridade(sistema, prompt, max_tokens=2000)
     fn_llm = globals().get("get_llm_response")
     if fn_llm and "session_id" in st.session_state:
-        provedor = preferir or st.session_state.get("model_sel", "groq")
+        provedor = preferir or st.session_state.get("model_sel", "nvidia")
         ok, texto, prov, _erros = fn_llm(st.session_state.session_id, prompt, provedor, system=sistema, use_history=False)
         return (texto, prov) if ok else (None, None)
     return None, None
@@ -7619,7 +7619,7 @@ def zf_b2_ler_csv_candles(simbolo: str = "BTCUSDT", intervalo: str = "1h"):
 # ==============================================================================
 def _zf_chaves_ia_resumo() -> dict:
     """Diagnostica quais chaves de IA estao presentes e validas sem expor segredos."""
-    chaves = ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "COHERE_API_KEY")
+    chaves = ("NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "COHERE_API_KEY")
     ativas = []
     for k in chaves:
         val = ""
@@ -7720,6 +7720,66 @@ def _zf_chamada_gemini_direta(prompt_texto: str) -> str:
     return ""
 
 
+
+def _zf_chamada_nvidia_direta(prompt_texto: str) -> str:
+    """NVIDIA direto (nemotron-3.5-lightning-30b-a3b, rapido) — primeira rota."""
+    api_key = ""
+    for nome_k in ("NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"):
+        try:
+            if callable(globals().get("_zf_secret_limpo")):
+                api_key = str(globals()["_zf_secret_limpo"](nome_k, "") or "").strip()
+            elif callable(globals().get("_secret")):
+                api_key = str(globals()["_secret"](nome_k) or "").strip()
+        except Exception:
+            api_key = ""
+        if api_key:
+            break
+    if not api_key:
+        return ""
+    modelos = []
+    try:
+        if callable(globals().get("_zf_secret_limpo")):
+            _m = str(globals()["_zf_secret_limpo"]("NVIDIA_MODEL", "") or "").strip()
+        elif callable(globals().get("_secret")):
+            _m = str(globals()["_secret"]("NVIDIA_MODEL") or "").strip()
+        else:
+            _m = ""
+        if _m and _m not in modelos:
+            modelos.append(_m)
+    except Exception:
+        pass
+    for padrao in ("nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash"):
+        if padrao not in modelos:
+            modelos.append(padrao)
+    for modelo in modelos:
+        try:
+            r = requests.post(
+                "https://integrate.api.nvidia.com/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": modelo,
+                    "messages": [{"role": "user", "content": prompt_texto}],
+                    "temperature": 0.4,
+                },
+                timeout=30,
+            )
+            if r.status_code != 200:
+                continue
+            choices = r.json().get("choices") or []
+            if not choices:
+                continue
+            msg = ((choices[0].get("message") or {}).get("content") or "").strip()
+            msg = _zf_limpar_resposta_ia_invalida(msg)
+            if msg:
+                return msg
+        except Exception:
+            continue
+    return ""
+
+
 def _zf_chamada_groq_direta(prompt_texto: str) -> str:
     """Fallback rapido via Groq caso exista GROQ_API_KEY valida."""
     api_key = ""
@@ -7762,7 +7822,7 @@ def _zf_chamada_groq_direta(prompt_texto: str) -> str:
 
 
 def _zf_rotas_ia_resilientes(prompt_texto: str, fn_legada=None, args=(), kwargs=None) -> str:
-    """Executa rotas de IA em ordem resiliente (funcao legada valida -> Gemini -> Groq) sem vazar erro tecnico."""
+    """Executa rotas de IA em ordem resiliente (funcao legada valida -> NVIDIA -> Gemini -> Groq) sem vazar erro tecnico."""
     kwargs = kwargs or {}
     if callable(fn_legada):
         try:
@@ -7773,7 +7833,7 @@ def _zf_rotas_ia_resilientes(prompt_texto: str, fn_legada=None, args=(), kwargs=
         except Exception:
             pass
 
-    for fn_direta in (_zf_chamada_gemini_direta, _zf_chamada_groq_direta):
+    for fn_direta in (_zf_chamada_nvidia_direta, _zf_chamada_gemini_direta, _zf_chamada_groq_direta):
         try:
             resp_dir = fn_direta(prompt_texto)
             if resp_dir:
@@ -7784,7 +7844,7 @@ def _zf_rotas_ia_resilientes(prompt_texto: str, fn_legada=None, args=(), kwargs=
     diag = _zf_chaves_ia_resumo()
     if diag["total"] == 0:
         return (
-            "Nenhuma chave de IA válida foi encontrada nos Secrets (`GEMINI_API_KEY` ou `GROQ_API_KEY`). "
+            "Nenhuma chave de IA válida foi encontrada nos Secrets (`NVIDIA_API_KEY`, `GEMINI_API_KEY` ou `GROQ_API_KEY`). "
             "Adicione uma chave ativa nos Secrets do Streamlit para o chat principal responder."
         )
     return (
