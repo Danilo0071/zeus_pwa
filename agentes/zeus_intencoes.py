@@ -1133,6 +1133,116 @@ def _detectar_spotify(texto):
 
 
 # ---------------------------------------------------------------------------
+# Rotina forte: lembretes e pesquisa profunda
+# ---------------------------------------------------------------------------
+
+def _extrair_conteudo_lembrete(resto):
+    """Tira o horario / dia do resto e o conector ("de", "pra"...).
+
+    Ex.: "as 15h de ligar pra fulano" -> "ligar pra fulano";
+    "em 20 minutos de tirar o frango do forno" -> "tirar o frango do forno".
+    """
+    r = resto or ""
+    r = re.sub(r"^(?:amanh[a]\s+)?(?:as\s+\d{1,2}(?::\d{2}|h\d{0,2})?\s*)?",
+               "", r)
+    r = re.sub(r"^(?:em|daqui(?:\s+a)?)\s+\d+\s*(?:minutos?|mins?|horas?|hrs?)\s*",
+               "", r)
+    r = re.sub(r"^(?:de|que|para|pra|em)\s+", "", r)
+    return r.strip(" .!?,;:") or None
+
+
+def _detectar_lembrete(texto):
+    """Lembretes em linguagem natural: criar, listar e cancelar.
+
+    "me lembra as 15h de ligar pra fulano" -> lembrete_criar.
+    "lembra que..." NAO casa aqui (e guardar perfil) e "voce lembra de
+    mim?" tambem nao (pergunta: o verbo nao esta no inicio).
+    """
+    n = texto
+    if re.search(r"\b(quais|lista|liste|mostra|mostre|ver|veja)\b.{0,25}"
+                 r"\bmeus?\s+lembretes?\b", n):
+        return _resultado("lembrete_listar", None, None, 0.9)
+    if n.strip() in ("meus lembretes", "lembretes", "quais meus lembretes",
+                     "tem algum lembrete", "tenho algum lembrete",
+                     "tenho lembretes"):
+        return _resultado("lembrete_listar", None, None, 0.9)
+    m = re.search(r"\b(cancela|cancelar|apaga|apagar|remove|remover|"
+                  r"desmarca|desmarcar|tira|tirar)\b.{0,20}\blembrete\b"
+                  r"\s*(?:das?|de|do)?\s*(.*)$", n)
+    if m:
+        alvo = (m.group(2) or "").strip(" .!?,;:")
+        return _resultado("lembrete_cancelar", alvo or None, None, 0.9)
+    m = re.match(r"^(?:zeus\s*[:,]?\s*)?(?:me\s+)?"
+                 r"(lembra|lembre|avisa|avise|recorda|recorde)\b\s*(.*)$", n)
+    if m:
+        resto = (m.group(2) or "").strip()
+        if resto.startswith("que "):
+            return None  # "lembra que..." = guardar perfil
+        if resto in ("disso", "disto", "isso", "isto", "dessa", "desta"):
+            return None  # "lembra disso" = memorizar
+        return _resultado("lembrete_criar",
+                          _extrair_conteudo_lembrete(resto), None, 0.9)
+    return None
+
+
+_PP_COMPLEXA_MARCADORES = (
+    r"\bcompar",
+    r"\bdiferenca",
+    r"\bpros e contras",
+    r"\bvantagens e desvantagens",
+    r"\bo que mudou",
+    r"\bquais (sao|seriam|foram) os\b",
+    r"\bpor que\b.{0,80}\be\b.{0,80}\bo que\b",
+)
+_PP_COMPLEXA_EXCLUIR = re.compile(
+    r"\b(meu saldo|meus trades|minhas trades|quantos trades|"
+    r"por que nao entrou|posicoes abertas|minhas posicoes)\b")
+
+
+def _detectar_pesquisa_profunda(texto):
+    """Pesquisa profunda: gatilho explicito ("pesquisa profunda sobre X",
+    "pesquisa a fundo", "investiga X") ou pergunta complexa (longa,
+    pedindo comparacao / causas / "o que mudou"). Pergunta simples
+    ("qual o preco do bitcoin?") -> None. Perguntas sobre o estado do
+    trader nunca disparam aqui (vao para o trader)."""
+    n = texto
+    m = re.search(r"\bpesquisa\s+profunda\b(?:\s+(?:sobre|de|a respeito de))?"
+                  r"\s+(.+)$", n)
+    if m:
+        tema = _limpar_tema(m.group(1))
+        if tema:
+            return _resultado("pesquisa_profunda", tema, None, 0.95)
+    m = re.search(r"\bpesquisa\s+a\s+fundo\b(?:\s+(?:sobre|de))?\s+(.+)$", n)
+    if m:
+        tema = _limpar_tema(m.group(1))
+        if tema:
+            return _resultado("pesquisa_profunda", tema, None, 0.95)
+    m = re.search(r"\bpesquisa\s+(?:completa|detalhada|aprofundada)\b"
+                  r"(?:\s+(?:sobre|de))?\s+(.+)$", n)
+    if m:
+        tema = _limpar_tema(m.group(1))
+        if tema:
+            return _resultado("pesquisa_profunda", tema, None, 0.95)
+    m = re.search(r"\b(?:investiga|investigue|investigar)\b"
+                  r"\s+(?:sobre\s+|a\s+respeito\s+de\s+)?(.+)$", n)
+    if m:
+        tema = _limpar_tema(m.group(1))
+        if tema:
+            return _resultado("pesquisa_profunda", tema, None, 0.95)
+    m = re.search(r"\bfaz\s+uma\s+pesquisa\b(?:\s+profunda)?"
+                  r"\s*(?:sobre\s+|de\s+)?(.+)$", n)
+    if m:
+        tema = _limpar_tema(m.group(1))
+        if tema:
+            return _resultado("pesquisa_profunda", tema, None, 0.9)
+    if len(n) >= 80 and not _PP_COMPLEXA_EXCLUIR.search(n):
+        if not re.match(r"\s*o que (e|sao|significa)\b", n):
+            if _casa(_PP_COMPLEXA_MARCADORES, n):
+                return _resultado("pesquisa_profunda", n.strip(), None, 0.65)
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Funcao principal
 # ---------------------------------------------------------------------------
 
@@ -1165,6 +1275,18 @@ def detectar_intencao(texto):
         return resultado
 
     resultado = _detectar_github_capacidade(n)
+    if resultado is not None:
+        return resultado
+
+    # Rotina forte: lembrete e pesquisa profunda tem prioridade sobre a
+    # busca na dark web / estudo / memorizar ("me lembra as 15h de..."
+    # nao e guardar perfil; "pesquisa profunda sobre a dark web" nao e
+    # busca DENTRO dela).
+    resultado = _detectar_lembrete(n)
+    if resultado is not None:
+        return resultado
+
+    resultado = _detectar_pesquisa_profunda(n)
     if resultado is not None:
         return resultado
 
@@ -1309,6 +1431,28 @@ _AUTOTESTE = [
     ("testa o github", "navegador_testar", "https://github.com/Danilo0071/zeus_pwa"),
     ("testa o site", "navegador_testar", None),
     ("testa o codigo", None, None),
+    # Rotina forte: lembretes
+    ("me lembra às 15h de ligar pra fulano", "lembrete_criar", "ligar pra fulano"),
+    ("Zeus, me lembra às 15h de ligar pra fulano", "lembrete_criar", "ligar pra fulano"),
+    ("me lembra em 20 minutos de tirar o frango do forno", "lembrete_criar", "tirar o frango do forno"),
+    ("me lembra amanhã às 9h de tomar o remédio", "lembrete_criar", "tomar o remedio"),
+    ("me lembra às 15:30 de regar as plantas", "lembrete_criar", "regar as plantas"),
+    ("me lembra de comprar pão", "lembrete_criar", "comprar pao"),
+    ("quais meus lembretes?", "lembrete_listar", None),
+    ("meus lembretes", "lembrete_listar", None),
+    ("cancela o lembrete das 15h", "lembrete_cancelar", "15h"),
+    ("cancela o lembrete de ligar pra fulano", "lembrete_cancelar", "ligar pra fulano"),
+    ("lembra que meu aniversário é em maio", None, None),
+    ("você lembra de mim?", None, None),
+    ("lembra disso", "aprender_memoria", None),
+    # Rotina forte: pesquisa profunda
+    ("pesquisa profunda sobre o preço do bitcoin", "pesquisa_profunda", "preco do bitcoin"),
+    ("pesquisa a fundo sobre inteligência artificial", "pesquisa_profunda", "inteligencia artificial"),
+    ("investiga a alta do dólar", "pesquisa_profunda", "alta do dolar"),
+    ("faz uma pesquisa profunda sobre energia solar", "pesquisa_profunda", "energia solar"),
+    ("o que mudou no mercado de cripto essa semana, quais moedas subiram e por que o bitcoin caiu tanto?", "pesquisa_profunda", "o que mudou no mercado de cripto essa semana quais moedas subiram e por que o bitcoin caiu tanto"),
+    ("qual o preço do bitcoin?", None, None),
+    ("o que é bitcoin?", None, None),
     ("o que e o github?", None, None),
     ("se eu pedir pra buscar na dark web pelo chat, ele busca", "darkweb_capacidade", None),
     ("aprende isso", "aprender_memoria", None),
