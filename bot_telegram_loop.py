@@ -3224,7 +3224,11 @@ def _tg_agentes_confirmacao(texto: str, chat_id: str) -> str:
         if _dir_tg not in _sys_tg.path:
             _sys_tg.path.insert(0, _dir_tg)
         from orquestrador_evolucao import OrquestradorEvolucao
-        _orc = OrquestradorEvolucao()  # lê TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID do ambiente
+        # B2 do assistente alimenta as lições (aplicada/revertida); sem
+        # ele, o orquestrador funciona como antes (lições desativadas).
+        _orc = OrquestradorEvolucao(
+            b2_get=_assistente_b2_get, b2_put=_assistente_b2_put,
+        )  # lê TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID do ambiente
         _res = _orc.tratar_resposta_telegram(texto, chat_id)
     except Exception as _e:
         return "❌ Falha ao processar a confirmação dos agentes: %s" % _e

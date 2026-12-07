@@ -351,6 +351,11 @@ def formatar_mensagem_confirmacao(proposta: dict) -> str:
     linhas.append("• GitHub: %s" % _resumo_evidencia(evid.get("github")))
     linhas.append("• Navegador: %s" % _resumo_evidencia(evid.get("navegador")))
     linhas.append("• Testes (rascunho): %s" % _resumo_evidencia(evid.get("testes")))
+    lic = evid.get("licoes") or []
+    if lic:
+        linhas.append("• Lições consultadas: %d" % len(lic))
+        for l in lic[:3]:
+            linhas.append("  - [%s] %s" % (l.get("resultado", "?"), l.get("problema", "")))
 
     linhas.append("")
     linhas.append("O QUE MUDA NA PRÁTICA:")
@@ -461,6 +466,19 @@ def _buscar_top3_lazy(pergunta: str, ler_memoria: Callable) -> list:
         return []
 
 
+def _carregar_modulo_licoes():
+    """Tenta importar ``zeus_licoes`` (módulo irmão); None se faltar."""
+    try:
+        diretorio = str(Path(__file__).resolve().parent)
+        if diretorio not in sys.path:
+            sys.path.insert(0, diretorio)
+        import zeus_licoes  # noqa: E402
+
+        return zeus_licoes
+    except Exception:
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Orquestrador
 # ---------------------------------------------------------------------------
@@ -468,10 +486,13 @@ def _buscar_top3_lazy(pergunta: str, ler_memoria: Callable) -> list:
 class OrquestradorEvolucao:
     """Orquestra o ciclo de evolução autônoma do Zeus.
 
-    Fluxo: memória -> proposta (especialista + revisor) -> evidências
-    (GitHub + navegador + testes em rascunho) -> Telegram (CONFIRMAR /
-    CANCELAR) -> aplicação em branch dedicada com rollback se os testes
     pós-alteração falharem.
+
+    Lições (``agentes/zeus_licoes.py``, B2 ``memoria/licoes.json``):
+    antes de propor, o orquestrador consulta as lições de evoluções
+    passadas sobre o tema; depois de aplicar ou reverter, registra uma
+    lição (resultado "aplicada"/"revertida"). Sem o módulo ou sem B2,
+    tudo funciona como antes — as lições são opcionais.
     """
 
     def __init__(
@@ -485,6 +506,8 @@ class OrquestradorEvolucao:
         llm_fn: Optional[Callable[[str, str], Any]] = None,
         ler_memoria: Optional[Callable[[], list]] = None,
         chat_id_autorizado: Optional[str] = None,
+        b2_get: Optional[Callable] = None,
+        b2_put: Optional[Callable] = None,
         caminho_estado: str = "propostas.json",
         token_telegram: Optional[str] = None,
         dormir: Optional[Callable[[float], None]] = None,
@@ -504,6 +527,9 @@ class OrquestradorEvolucao:
         ``memoria/fatos.json`` local e, se não existir, retorna lista vazia.
         ``dormir`` é a função de espera usada pelo retry (``time.sleep``
         por padrão; injetável nos testes para não dormir de verdade).
+        ``b2_get``/``b2_put`` (mesmo contrato de ``zeus_curiosidade``)
+        alimentam as lições; sem eles, as lições ficam desativadas e
+        nada muda no fluxo.
         """
         self.github_client = github_client if github_client is not None else \
             _tentar_instanciar_irmao("agente_github", _CANDIDATOS_GITHUB)
@@ -529,6 +555,9 @@ class OrquestradorEvolucao:
                 "zeus_paginas_acessiveis", _CANDIDATOS_PAGINAS,
                 funcoes_esperadas=("auditar_html",))
         self._dormir = dormir  # None -> time.sleep dentro de tentar_com_retry
+        self.b2_get = b2_get
+        self.b2_put = b2_put
+        self._licoes_mod = _carregar_modulo_licoes()
         self.llm_fn = llm_fn
         self.ler_memoria = ler_memoria
         self.chat_id_autorizado = (
@@ -612,6 +641,44 @@ class OrquestradorEvolucao:
             return (relevantes or ranqueados)[:n]
         except Exception:
             return []
+
+    def carregar_licoes(self, tema: str, n: int = 3) -> list:
+        """Lições de evoluções passadas relevantes para o tema (ou []).
+
+        Usa o módulo ``zeus_licoes`` (B2 ``memoria/licoes.json``) quando
+        disponível; sem o módulo ou sem B2, devolve [] sem quebrar nada.
+        """
+        try:
+            mod = self._licoes_mod
+            if mod is None:
+                return []
+            fn = getattr(mod, "consultar_licoes", None)
+            if not callable(fn):
+                return []
+            if self.b2_get is not None:
+                return list(fn(tema, b2_get=self.b2_get, n=n) or [])
+            return list(fn(tema, n=n) or [])
+        except Exception:
+            return []
+
+    def _registrar_licao(self, problema: str, causa_raiz: str,
+                         solucao_aplicada: str, regra_preventiva: str,
+                         origem: str, resultado: str):
+        """Registra uma lição no B2; nunca quebra o fluxo (tolerante)."""
+        try:
+            mod = self._licoes_mod
+            if mod is None or self.b2_get is None or self.b2_put is None:
+                return None
+            fn = getattr(mod, "registrar_licao", None)
+            if not callable(fn):
+                return None
+            return fn(
+                self.b2_get, self.b2_put, problema, causa_raiz,
+                solucao_aplicada, regra_preventiva,
+                origem=origem, resultado=resultado,
+            )
+        except Exception:
+            return None
 
     # -- LLM (especialista + revisor) ---------------------------------------
 
@@ -1021,6 +1088,41 @@ class OrquestradorEvolucao:
                 )
         contexto_codigo = "\n\n".join(trechos)
 
+        # (a2) Lições de evoluções passadas: o que já deu certo/errado
+        # sobre este tema, para não repetir uma abordagem que falhou.
+        # O bloco também entra no contexto do especialista/revisor, e
+        # o diagnóstico estruturado fica nas evidências da proposta.
+        licoes = self.carregar_licoes(tema)
+        evidencias["licoes"] = [
+            {k: lic.get(k) for k in (
+                "id", "problema", "causa_raiz", "solucao_aplicada",
+                "regra_preventiva", "resultado")}
+            for lic in (licoes or [])
+        ]
+        evidencias["diagnostico"] = {
+            "tema": tema,
+            "causa_raiz_conhecida": (
+                (licoes[0].get("causa_raiz") or "") if licoes else ""),
+            "licoes_relevantes": len(licoes or []),
+            "arquivos_afetados": sorted(conteudos_lidos.keys()),
+            "impacto_latencia_memoria": (
+                "não medido na preparação: a proposta é validada em "
+                "sandbox (sintaxe/testes) e, após CONFIRMAR, testada de "
+                "novo pós-alteração, com rollback automático se falhar"),
+        }
+        if licoes:
+            trechos.append(
+                "### LIÇÕES DE EVOLUÇÕES PASSADAS (não repetir o que falhou)\n"
+                + "\n".join(
+                    "- [%s] %s — causa: %s — solução: %s — regra: %s"
+                    % (lic.get("resultado", "?"), lic.get("problema", ""),
+                       lic.get("causa_raiz", ""), lic.get("solucao_aplicada", ""),
+                       lic.get("regra_preventiva", ""))
+                    for lic in licoes
+                )
+            )
+            contexto_codigo = "\n\n".join(trechos)
+
         # (b) Navegador, só quando o tema envolve interface.
         if any(p in _normalizar(tema) for p in PALAVRAS_INTERFACE):
             url_app = os.environ.get("ZEUS_APP_URL", URL_APP_PADRAO)
@@ -1098,6 +1200,58 @@ class OrquestradorEvolucao:
             "resultado": (
                 None if status == "pendente"
                 else {"erro": "validação do rascunho falhou", "validacao": validacao}
+            ),
+        }
+        self._adicionar_proposta(proposta)
+        return proposta
+
+    def preparar_proposta_blueprint(self, nome: str, dominio: str,
+                                    arquivos: list) -> dict:
+        """Monta uma proposta de blueprint (scaffold determinístico, sem LLM).
+
+        Os arquivos já vêm gerados por ``zeus_blueprint.gerar_blueprint``;
+        aqui só validamos o rascunho no sandbox e salvamos como pendente.
+        NUNCA commita: o commit só acontece após CONFIRMAR <id>.
+        """
+        pid = gerar_id()
+        evidencias: dict = {
+            "github": [],
+            "navegador": {"disponivel": False,
+                          "motivo": "blueprint: verificação dispensada"},
+            "testes": {},
+            "licoes": [],
+            "diagnostico": {
+                "tema": "blueprint %s (%s)" % (nome, dominio),
+                "causa_raiz_conhecida": "",
+                "licoes_relevantes": 0,
+                "arquivos_afetados": [a.get("path", "") for a in arquivos],
+                "impacto_latencia_memoria": (
+                    "arquivos novos sob blueprints/%s/; "
+                    "nada existente é alterado" % nome),
+            },
+        }
+        validacao = self._validar_rascunho(arquivos, {})
+        evidencias["testes"] = validacao
+        validacao_ok = validacao.get("ok") is True
+        validacao_indisponivel = validacao.get("disponivel") is False
+        status = "pendente" if (validacao_ok or validacao_indisponivel) else "falhou"
+        proposta = {
+            "id": pid,
+            "titulo": "Blueprint do agente %s (%s)" % (nome, dominio),
+            "motivo": ("Scaffold completo de um novo agente especializado (%s), "
+                       "gerado pela Blueprint Factory: motor separado de "
+                       "configuração, sem segredos no código. "
+                       "Nada existente é alterado." % dominio),
+            "arquivos": arquivos,
+            "branch": "zeus-evolucao/%s" % pid,
+            "status": status,
+            "evidencias": evidencias,
+            "criada_em": _agora_iso(),
+            "decidida_em": None,
+            "resultado": (
+                None if status == "pendente"
+                else {"erro": "validação do rascunho falhou",
+                      "validacao": validacao}
             ),
         }
         self._adicionar_proposta(proposta)
@@ -1337,6 +1491,14 @@ class OrquestradorEvolucao:
                 "erro": erro_txt,
             }
             self.salvar_estado()
+            self._registrar_licao(
+                problema="Aplicação revertida: %s" % proposta.get("titulo", proposta_id),
+                causa_raiz=str(testes_pos.get("erro") or testes_pos)[:500],
+                solucao_aplicada="Rollback automático na branch %s (novo commit com o conteúdo anterior)" % branch,
+                regra_preventiva="Revisar o teste em rascunho: a validação em rascunho passou, mas o teste pós-alteração falhou — o rascunho precisa cobrir o caso que falhou.",
+                origem="orquestrador:%s" % proposta_id,
+                resultado="revertida",
+            )
             self._notificar(
                 "⚠️ Proposta %s: testes pós-alteração FALHARAM — alteração "
                 "revertida na branch %s (rollback: %s).\n%s"
@@ -1356,6 +1518,14 @@ class OrquestradorEvolucao:
             "testes_pos": testes_pos,
         }
         self.salvar_estado()
+        self._registrar_licao(
+            problema="Evolução aplicada: %s" % proposta.get("titulo", proposta_id),
+            causa_raiz=str(proposta.get("motivo", ""))[:500],
+            solucao_aplicada="Aplicada na branch %s (commit %s)" % (branch, commit_sha or "?"),
+            regra_preventiva="Manter o teste que validou esta mudança; validar em sandbox antes de aplicar e reverter se os testes pós-alteração falharem.",
+            origem="orquestrador:%s" % proposta_id,
+            resultado="aplicada",
+        )
         repo = os.environ.get("ZEUS_REPO_URL", "")
         link = ("%s/tree/%s" % (repo.rstrip("/"), branch)) if repo else branch
         self._notificar(
@@ -1618,7 +1788,7 @@ def _llm_mock_html(prompt, papel):
 
 
 def _main_testes() -> int:
-    """Roda os 10 casos offline e imprime PASS/FAIL por caso."""
+    """Roda os 14 casos offline e imprime PASS/FAIL por caso."""
     import tempfile
 
     resultados = []
@@ -1653,6 +1823,38 @@ def _main_testes() -> int:
         dormir=lambda s: None,  # retry sem dormir de verdade nos testes
     )
     guardado = {}
+
+    # -- Lições (módulo real zeus_licoes + B2 falso em memória) --
+    import zeus_licoes as _licoes_mod
+    _b2_licoes: dict = {}
+
+    def _b2_get_lic(chave):
+        return _b2_licoes.get(chave)
+
+    def _b2_put_lic(chave, dados):
+        _b2_licoes[chave] = (
+            dados.decode("utf-8") if isinstance(dados, (bytes, bytearray)) else dados
+        )
+        return True
+
+    _github_lic = _FakeGitHub()
+    _testes_lic = _FakeTestes()
+    _lic_setup = _licoes_mod.registrar_licao(
+        _b2_get_lic, _b2_put_lic,
+        problema="avatar trava ao trocar",
+        causa_raiz="dois renderizadores 3d ao mesmo tempo",
+        solucao_aplicada="um só renderizador, com pausa quando oculto",
+        regra_preventiva="nunca subir dois renderizadores 3d juntos",
+        origem="manual:testes", resultado="aplicada",
+    )
+    assert _lic_setup is not None, "registrar_licao falhou no setup dos testes"
+    orq_lic = OrquestradorEvolucao(
+        github_client=_github_lic, navegador=_FakeNavegador(),
+        testes=_testes_lic, llm_fn=_llm_mock,
+        ler_memoria=lambda: list(fatos), chat_id_autorizado="999",
+        caminho_estado=os.path.join(tmpdir, "propostas_lic.json"),
+        dormir=lambda s: None, b2_get=_b2_get_lic, b2_put=_b2_put_lic,
+    )
 
     def t_a():
         r = orq.propor_melhoria("memoria lenta", "# app.py\n")
@@ -1808,6 +2010,74 @@ def _main_testes() -> int:
         assert ok is True, "retry deveria acertar na 2a tentativa"
         assert chamadas["n"] == 2, "tentativas=%s" % chamadas["n"]
 
+    def t_k():
+        # preparar_proposta consulta as lições e as inclui nas evidências.
+        p = orq_lic.preparar_proposta("avatar trava no celular")
+        assert p["status"] == "pendente", "status=%s" % p["status"]
+        lics = (p.get("evidencias") or {}).get("licoes") or []
+        assert len(lics) >= 1, "proposta sem lições: %r" % (p.get("evidencias"),)
+        assert any("avatar trava" in (l.get("problema") or "") for l in lics), \
+            "lição errada: %r" % (lics,)
+        diag = (p.get("evidencias") or {}).get("diagnostico") or {}
+        assert diag.get("tema") == "avatar trava no celular", \
+            "diagnóstico sem tema: %r" % (diag,)
+        assert diag.get("licoes_relevantes", 0) >= 1, "diagnóstico sem lições"
+        assert diag.get("arquivos_afetados") is not None, "diagnóstico sem arquivos"
+
+    def t_l():
+        # CONFIRMAR aplica e registra lição "aplicada" no B2 falso.
+        antes = len(_licoes_mod.listar_licoes(_b2_get_lic) or [])
+        p = orq_lic.preparar_proposta("memoria lenta")
+        assert p["status"] == "pendente", "status=%s" % p["status"]
+        r = orq_lic.tratar_resposta_telegram("CONFIRMAR %s" % p["id"], "999")
+        assert r.get("ok") is True, "CONFIRMAR falhou: %r" % (r,)
+        depois = _licoes_mod.listar_licoes(_b2_get_lic) or []
+        assert len(depois) == antes + 1, \
+            "lição aplicada não registrada: %d -> %d" % (antes, len(depois))
+        assert depois[0].get("resultado") == "aplicada", \
+            "resultado=%r" % (depois[0],)
+        assert p["id"] in (depois[0].get("origem") or ""), \
+            "origem sem o id: %r" % (depois[0],)
+
+    def t_m():
+        # Rollback registra lição "revertida" no B2 falso.
+        p = orq_lic.preparar_proposta("memoria lenta")
+        assert p["status"] == "pendente", "status=%s" % p["status"]
+        _testes_lic.falhar = True  # só os testes PÓS-alteração falham
+        r = orq_lic.tratar_resposta_telegram("CONFIRMAR %s" % p["id"], "999")
+        _testes_lic.falhar = False
+        assert r.get("ok") is False, "deveria falhar nos testes pós"
+        assert orq_lic.buscar_proposta(p["id"])["status"] == "revertida"
+        lics = _licoes_mod.listar_licoes(_b2_get_lic) or []
+        assert any(l.get("resultado") == "revertida"
+                   and p["id"] in (l.get("origem") or "")
+                   for l in lics), \
+            "lição revertida não registrada: %r" % (lics,)
+
+    def t_n():
+        # Blueprint: proposta determinística, sem LLM, sem commit;
+        # CONFIRMAR aplica e commita na branch.
+        import zeus_blueprint as _bp_mod
+        _arqs = _bp_mod.gerar_blueprint(
+            "assistente_teste", "financas pessoais",
+            "Agente de financas", "Ajudar com orcamento")
+        _lista = [{"path": "blueprints/assistente_teste/%s" % rel,
+                   "conteudo": cont, "acao": "criar"}
+                  for rel, cont in sorted(_arqs.items())]
+        _antes = len(_github_lic.commits)
+        p = orq_lic.preparar_proposta_blueprint(
+            "assistente_teste", "financas pessoais", _lista)
+        assert p["status"] == "pendente", "status=%s" % p["status"]
+        assert any(a["path"].startswith("blueprints/assistente_teste/")
+                   for a in p["arquivos"]), "arquivos fora de blueprints/"
+        assert len(_github_lic.commits) == _antes, \
+            "preparar_proposta_blueprint commitou!"
+        r = orq_lic.tratar_resposta_telegram("CONFIRMAR %s" % p["id"], "999")
+        assert r.get("ok") is True, "CONFIRMAR do blueprint falhou: %r" % (r,)
+        assert orq_lic.buscar_proposta(p["id"])["status"] == "aplicada"
+        assert any(c.get("branch") == p["branch"]
+                   for c in _github_lic.commits), "commit sem branch"
+
     for nome, funcao in [
         ("(a) propor_melhoria gera proposta com arquivos + teste", t_a),
         ("(b) preparar_proposta salva pendente e NÃO commita", t_b),
@@ -1819,6 +2089,10 @@ def _main_testes() -> int:
         ("(h) proposta .html ganha teste de acessibilidade", t_h),
         ("(i) erro volta amigável, sem traceback", t_i),
         ("(j) retry acerta na 2a tentativa de envio", t_j),
+        ("(k) preparar_proposta consulta lições + diagnóstico", t_k),
+        ("(l) CONFIRMAR aplica e registra lição aplicada", t_l),
+        ("(m) rollback registra lição revertida", t_m),
+        ("(n) blueprint: proposta sem LLM, CONFIRMAR aplica", t_n),
     ]:
         caso(nome, funcao)
 
