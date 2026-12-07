@@ -1267,6 +1267,72 @@ def _zf_spotify_volume_nl(prompt):
     return None
 
 
+# -- Pedido duplo de Spotify ("toca X e aumenta o volume") --
+_ZF_SPOTIFY_DUPLO_ACOES = {
+    "spotify_tocar": "tocar",
+    "spotify_playlist": "playlist",
+    "spotify_curtidas": "curtidas",
+    "spotify_album": "album",
+    "spotify_pausar": "pausar",
+    "spotify_continuar": "continuar",
+    "spotify_proxima": "proxima",
+    "spotify_anterior": "anterior",
+    "spotify_volume": "volume",
+    "spotify_volume_mais": "volume_mais",
+    "spotify_volume_menos": "volume_menos",
+    "spotify_tocando": "tocando",
+}
+
+
+def _zf_spotify_duplo(prompt):
+    """Pedido duplo de Spotify numa so mensagem ("toca X e aumenta o
+    volume"): mesma ideia do _tg_spotify_duplo do bot -- executa as
+    acoes em ordem e junta as respostas. So dispara quando a frase se
+    divide (por " e " / ", e " / " e depois ") em 2+ partes e TODAS
+    roteiam sozinhas para uma acao de Spotify (detector ou safety net
+    de volume). Se qualquer parte nao for Spotify, devolve
+    (None, None) e o fluxo normal trata a frase sem mudar nada: nomes
+    de musica com " e " e pedidos mistos nunca viram duplo. Devolve
+    (resposta, last_info) ou (None, None). Nunca levanta."""
+    try:
+        _t = (prompt or "").strip()
+        if " e " not in (" " + _t.lower() + " "):
+            return None, None
+        _partes = [p.strip() for p in
+                   re.split(r"\s*,?\s+e\s+(?:depois\s+)?", _t)]
+        _partes = [p for p in _partes if p]
+        if len(_partes) < 2:
+            return None, None
+        _acoes = []
+        for _p in _partes:
+            _uma = None
+            if ZEUS_INTENCOES_OK and _nl_detectar_intencao is not None:
+                try:
+                    _det = _nl_detectar_intencao(_p)
+                except Exception:
+                    _det = None
+                if isinstance(_det, dict):
+                    _acao = _ZF_SPOTIFY_DUPLO_ACOES.get(_det.get("intencao"))
+                    if _acao is not None:
+                        _uma = (_acao, _det.get("argumento"))
+            if _uma is None:
+                try:
+                    _vol = _zf_spotify_volume_nl(_p)
+                except Exception:
+                    _vol = None
+                if _vol is not None:
+                    _uma = (_vol[0], _vol[1])
+            if _uma is None:
+                return None, None
+            _acoes.append(_uma)
+        _resps = []
+        for _acao, _arg in _acoes:
+            _resps.append(_zf_spotify_comando(_acao, _arg))
+        return "\n".join(_resps), "🎵 Spotify"
+    except Exception:
+        return None, None
+
+
 def _zf_nl_responder(prompt):
     """Linguagem natural: detecta a intencao e roteia para os handlers
     que JA EXISTEM (os mesmos dos comandos "zeus ...").
@@ -1276,6 +1342,12 @@ def _zf_nl_responder(prompt):
     Nunca levanta erro. Nunca edita nem commita nada: "evoluir" so
     prepara a proposta (o commit exige CONFIRMAR no Telegram).
     """
+    # Pedido duplo de Spotify ("toca X e aumenta o volume"): ver
+    # _zf_spotify_duplo. So dispara quando TODAS as partes sao
+    # comandos de Spotify; senao o fluxo normal trata a frase.
+    _duplo_resp, _duplo_info = _zf_spotify_duplo(prompt)
+    if _duplo_resp is not None:
+        return _duplo_resp, _duplo_info
     if not ZEUS_INTENCOES_OK or _nl_detectar_intencao is None:
         _det = None
     else:
@@ -6282,6 +6354,14 @@ def _zf_spotify_playlist(nome: str) -> str:
     nome = (nome or "").strip()
     if not nome:
         return "Qual playlist você quer ouvir?"
+    # "playlist de curtidas" e a playlist DE curtidas, nao uma
+    # playlist chamada "de curtidas": toca as curtidas.
+    if _zf_spotify_normalizar(nome) in (
+            "curtidas", "de curtidas", "minhas curtidas",
+            "musicas curtidas", "mais curtidas", "as curtidas",
+            "as musicas curtidas", "de musicas curtidas",
+            "de minhas curtidas", "das curtidas", "das musicas curtidas"):
+        return _zf_spotify_curtidas()
     sp = _zf_spotify_cliente()
     if sp is None:
         return _ZF_SPOTIFY_SEM_CREDENCIAL
