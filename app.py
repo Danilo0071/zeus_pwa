@@ -372,7 +372,16 @@ except Exception:
 # Modo missao (agentes/mission_orchestrator.py) + navegador autonomo
 # (agentes/autonomous_browser.py). Blocos separados do ZEUS_AGENTES_OK:
 # uma falha aqui nao pode derrubar o orquestrador de evolucao.
+# Cada bloco insere agentes/ no sys.path por conta propria, no mesmo
+# padrao dos blocos de licoes/dark web/local (PR #13): antes eles
+# dependiam do efeito colateral do bloco de agentes acima, e sem ele
+# o import falhava com ModuleNotFoundError em qualquer CWD -- no
+# Streamlit Cloud a pasta do app.py nao e o diretorio de trabalho.
 try:
+    import sys as _sys_missao
+    _MISSAO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _MISSAO_DIR not in _sys_missao.path:
+        _sys_missao.path.insert(0, _MISSAO_DIR)
     from mission_orchestrator import executar_missao as _executar_missao
     from mission_orchestrator import sanitizar_texto_externo as _sanitizar_texto_externo
     _MISSAO_OK = True
@@ -381,6 +390,10 @@ except Exception:
     _sanitizar_texto_externo = None
     _MISSAO_OK = False
 try:
+    import sys as _sys_navegador
+    _NAVEGADOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _NAVEGADOR_DIR not in _sys_navegador.path:
+        _sys_navegador.path.insert(0, _NAVEGADOR_DIR)
     from autonomous_browser import buscar_multi_motor as _buscar_multi_motor
     _NAVEGADOR_OK = True
 except Exception:
@@ -418,8 +431,25 @@ def _zf_agentes_llm(prompt: str, papel: str):
 
 def _zf_agentes_orquestrador():
     """Cria (e guarda em cache na sessão) o OrquestradorEvolucao. None se indisponível."""
+    global _OrquestradorEvolucao, _GitHubClient, ZEUS_AGENTES_OK
     if not ZEUS_AGENTES_OK:
-        return None
+        # Segunda chance: o bloco de import do topo pode ter falhado
+        # (ou rodado sem inserir agentes/ no sys.path). Reinsere a
+        # pasta do app.py e tenta importar de novo, no mesmo padrao
+        # tolerante dos outros blocos -- sem isso, uma falha no boot
+        # deixava ZEUS_AGENTES_OK=False para sempre e toda missao (e
+        # todo "evoluir") caia no "Agentes autônomos indisponíveis".
+        try:
+            _dir_retry = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+            if _dir_retry not in sys.path:
+                sys.path.insert(0, _dir_retry)
+            from orquestrador_evolucao import OrquestradorEvolucao as _OrcRetry
+            from agente_github import GitHubClient as _GhRetry
+            _OrquestradorEvolucao = _OrcRetry
+            _GitHubClient = _GhRetry
+            ZEUS_AGENTES_OK = True
+        except Exception:
+            return None
     _orc = st.session_state.get("_zf_orquestrador_evolucao")
     if _orc is not None:
         return _orc
@@ -995,7 +1025,13 @@ def _zf_nl_responder(prompt):
         if not _arg:
             return ("Qual é a missão? Me diz a ordem completa.",
                     "🤖 Missão")
-        return _zf_missao(_arg), "🤖 Missão executada"
+        _resp_missao = _zf_missao(_arg)
+        # Status honesto (mesmo padrao da PR #15): sucesso so quando a
+        # missao realmente concluiu (resposta "🤖 ... pronta para
+        # confirmar"); erro/aviso ("❌"/"⚠️") nunca mostra "executada".
+        if _resp_missao.startswith("🤖"):
+            return _resp_missao, "🤖 Missão executada"
+        return _resp_missao, "❌ Missão falhou"
 
     # -- Blueprint: criar um novo agente (só prepara a proposta) --
     if _int == "blueprint":
@@ -5504,7 +5540,12 @@ def processar_prompt(prompt):
             add_message(sid, "user", prompt)
             st.session_state.messages.append({"role": "assistant", "content": resposta})
             add_message(sid, "assistant", resposta)
-            st.session_state.last_info = "🤖 Missão executada"
+            # Status honesto (mesmo padrao da PR #15): "executada" so
+            # quando a missao realmente concluiu (resposta comeca com
+            # "🤖"); em erro/aviso mostra falha, nunca sucesso.
+            st.session_state.last_info = ("🤖 Missão executada"
+                                          if resposta.startswith("🤖")
+                                          else "❌ Missão falhou")
             return resposta
         _txt_evo = (prompt or "").strip().lower()
         if _txt_evo in ("zeus propostas", "propostas", "listar propostas"):
