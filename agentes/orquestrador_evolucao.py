@@ -93,6 +93,10 @@ TELEGRAM_BLOCO_MAX = 3800
 #: Timeout (connect, read) das chamadas ao Telegram, igual ao bot_telegram.
 TELEGRAM_TIMEOUT = (4, 8)
 
+#: Chave B2 do espelho de propostas (mesmo padrão das lições,
+#: ``memoria/licoes.json``): ponte app <-> bot para o CONFIRMAR.
+CHAVE_PROPOSTAS_B2 = "memoria/propostas.json"
+
 #: Palavras que indicam que o tema envolve interface e, portanto, que a
 #: URL do app deve ser inspecionada no navegador antes de propor.
 PALAVRAS_INTERFACE = (
@@ -573,6 +577,14 @@ class OrquestradorEvolucao:
             else os.environ.get("TELEGRAM_CHAT_ID")
         )
         self.token_telegram = token_telegram or os.environ.get("TELEGRAM_BOT_TOKEN")
+        # True quando o token veio explícito no construtor (app: st.secrets;
+        # bot: env). Com token injetado, o envio próprio usa as credenciais
+        # certas e não depende do bot_telegram (que só lê o ambiente).
+        self._token_telegram_injetado = bool(
+            token_telegram and str(token_telegram).strip())
+        # Último motivo de falha de envio ao Telegram (sem segredos):
+        # lido pelo app para explicar o "⚠️ ... não confirmou o envio".
+        self._ultimo_erro_envio = ""
         self.caminho_estado = self._resolver_caminho_estado(caminho_estado)
         self._lock = threading.Lock()
         # Autorizações one-shot de CONFIRMAR, registradas SOMENTE por
@@ -1402,15 +1414,26 @@ class OrquestradorEvolucao:
         """Implementação própria de envio longo (fallback sem bot_telegram).
 
         Divide em blocos de 3800 caracteres e faz POST com timeout (4, 8).
-        Nunca loga o token.
+        Nunca loga o token. Registra o motivo da falha em
+        ``self._ultimo_erro_envio`` (sem segredos) para o app explicar.
         """
         try:
             import requests
         except Exception:
+            self._ultimo_erro_envio = (
+                "biblioteca requests indisponível para enviar ao Telegram")
             return False
         token = self.token_telegram
         destino = chat_id or self.chat_id_autorizado
-        if not token or not destino:
+        if not token:
+            self._ultimo_erro_envio = (
+                "token do Telegram não configurado "
+                "(nem nos Secrets nem no ambiente)")
+            return False
+        if not destino:
+            self._ultimo_erro_envio = (
+                "chat_id autorizado não configurado "
+                "(nem nos Secrets nem no ambiente)")
             return False
         url = "https://api.telegram.org/bot%s/sendMessage" % token
         for inicio in range(0, len(msg), TELEGRAM_BLOCO_MAX):
@@ -1422,26 +1445,62 @@ class OrquestradorEvolucao:
                     timeout=TELEGRAM_TIMEOUT,
                 )
                 if resp.status_code != 200:
+                    self._ultimo_erro_envio = (
+                        "Telegram respondeu HTTP %s ao enviar a mensagem"
+                        % resp.status_code)
                     return False
-            except Exception:
+            except Exception as _e:
+                self._ultimo_erro_envio = (
+                    "falha de rede ao enviar ao Telegram: %s" % _e)
                 return False
             time.sleep(0.1)
         return True
 
     def _enviar_telegram_longo(self, msg: str, chat_id: Optional[str] = None) -> bool:
-        """Envia mensagem longa via bot_telegram (lazy) ou fallback próprio."""
-        try:
-            raiz = Path(__file__).resolve().parent.parent
-            if str(raiz) not in sys.path:
-                sys.path.insert(0, str(raiz))
-            import bot_telegram  # noqa: E402
+        """Envia mensagem longa ao Telegram, com fallback entre as vias.
 
-            enviar = getattr(bot_telegram, "enviar_telegram_longo", None)
-            if callable(enviar):
-                return bool(enviar(msg, chat_id=chat_id or self.chat_id_autorizado))
-        except Exception:
-            pass
-        return self._enviar_telegram_proprio(msg, chat_id=chat_id)
+        Com token injetado no construtor (app: st.secrets), o envio
+        próprio vai primeiro: ele usa as credenciais certas, enquanto
+        ``bot_telegram`` lê TG_TOKEN/TG_CHAT_ID só do ambiente — vazio
+        no Streamlit Cloud — e devolvia ``False`` limpo, sem exceção,
+        então o fallback nunca era alcançado e o retry repetia a mesma
+        falha. Sem token injetado (bot), tenta ``bot_telegram`` primeiro
+        (comportamento anterior no host do bot) e cai no próprio se ele
+        devolver ``False`` ou levantar exceção. ``False`` limpo do
+        ``bot_telegram`` agora conta como falha, não como fim da tentativa.
+        """
+        self._ultimo_erro_envio = ""
+        if self._token_telegram_injetado and self.token_telegram:
+            ordem = ("proprio", "bot")
+        else:
+            ordem = ("bot", "proprio")
+        for _via in ordem:
+            if _via == "proprio":
+                if self._enviar_telegram_proprio(msg, chat_id=chat_id):
+                    return True
+                continue
+            try:
+                raiz = Path(__file__).resolve().parent.parent
+                if str(raiz) not in sys.path:
+                    sys.path.insert(0, str(raiz))
+                import bot_telegram  # noqa: E402
+
+                enviar = getattr(bot_telegram, "enviar_telegram_longo", None)
+                if callable(enviar):
+                    if bool(enviar(msg, chat_id=chat_id or self.chat_id_autorizado)):
+                        return True
+                    if not self._ultimo_erro_envio:
+                        self._ultimo_erro_envio = (
+                            "bot_telegram.enviar_telegram_longo devolveu False "
+                            "(token do ambiente ausente?)")
+                elif not self._ultimo_erro_envio:
+                    self._ultimo_erro_envio = (
+                        "bot_telegram sem enviar_telegram_longo")
+            except Exception as _e:
+                if not self._ultimo_erro_envio:
+                    self._ultimo_erro_envio = (
+                        "bot_telegram indisponível: %s" % _e)
+        return False
 
     def enviar_para_confirmacao(self, proposta: dict) -> bool:
         """Envia a proposta ao Telegram pedindo CONFIRMAR/CANCELAR.
@@ -1453,8 +1512,15 @@ class OrquestradorEvolucao:
         CONFIRMAR/CANCELAR) quando o módulo está disponível; sem ele, usa
         o texto atual sem quebrar. O envio vai com retry (3 tentativas,
         backoff); se todas falharem, volta ``False`` sem levantar erro.
+        O motivo da falha fica em ``self._ultimo_erro_envio`` (sem
+        segredos) para o app explicar ao usuário.
         """
+        self._ultimo_erro_envio = ""
         if not isinstance(proposta, dict) or proposta.get("status") != "pendente":
+            self._ultimo_erro_envio = (
+                "proposta não está pendente (status: %s)"
+                % (proposta.get("status")
+                   if isinstance(proposta, dict) else "?"))
             return False
         pid = proposta.get("id", "?")
         mensagem = formatar_mensagem_confirmacao(proposta)
@@ -1484,7 +1550,12 @@ class OrquestradorEvolucao:
 
         tentativa = self._tentar_com_retry(
             _enviar_uma_vez, tentativas=3, espera_inicial=1.0)
-        return bool(tentativa.get("ok") and tentativa.get("resultado"))
+        if tentativa.get("ok") and tentativa.get("resultado"):
+            return True
+        if not self._ultimo_erro_envio:
+            self._ultimo_erro_envio = str(
+                tentativa.get("erro") or "envio não confirmado")
+        return False
 
     def _notificar(self, msg: str) -> bool:
         """Notificação curta ao chat autorizado (falha silenciosa)."""
@@ -1512,6 +1583,15 @@ class OrquestradorEvolucao:
                     "erro": "comando não reconhecido"}
         comando, pid = match.group(1).upper(), match.group(2)
         proposta = self.buscar_proposta(pid)
+        if proposta is None:
+            # Pode ter sido criada noutro host (app, disco efêmero do
+            # Streamlit) e espelhada no B2 depois que este orquestrador
+            # foi construído: recarrega (local + B2) e tenta de novo.
+            try:
+                self.carregar_estado()
+            except Exception:
+                pass
+            proposta = self.buscar_proposta(pid)
         if proposta is None:
             return {"ok": False, "acao": "ignorada", "proposta_id": pid,
                     "erro": "proposta não encontrada"}
@@ -1774,7 +1854,18 @@ class OrquestradorEvolucao:
     # -- estado ---------------------------------------------------------------
 
     def salvar_estado(self) -> None:
-        """Persiste propostas + backups em JSON com escrita atômica."""
+        """Persiste propostas + backups em JSON com escrita atômica.
+
+        Antes de escrever, mescla o espelho do B2 (best-effort): assim
+        um host com estado antigo não regride para "pendente" uma
+        proposta já decidida noutro host. Depois espelha o resultado no
+        B2 (``memoria/propostas.json``), ponte app <-> bot para o
+        CONFIRMAR. Falha do B2 nunca quebra o save local.
+        """
+        try:
+            self._mesclar_propostas_b2()
+        except Exception:
+            pass
         dados = {"propostas": self._propostas, "backups": self._backups}
         self.caminho_estado.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.caminho_estado.with_suffix(".tmp")
@@ -1782,9 +1873,73 @@ class OrquestradorEvolucao:
             json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         os.replace(tmp, self.caminho_estado)
+        self._espelhar_propostas_b2(dados)
+
+    def _espelhar_propostas_b2(self, dados: dict) -> bool:
+        """Espelha o estado das propostas no B2 (best-effort, nunca levanta)."""
+        if self.b2_put is None:
+            return False
+        try:
+            bruto = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+            self.b2_put(CHAVE_PROPOSTAS_B2, bruto)
+            return True
+        except Exception:
+            return False
+
+    def _mesclar_propostas_b2(self) -> None:
+        """Mescla propostas/backups do B2 no estado em memória (best-effort).
+
+        Por ID, sem perder propostas locais: propostas só no B2 entram;
+        para o mesmo ID, uma proposta decidida no B2 prevalece sobre a
+        mesma ID ainda pendente no local (o contrário — local decidido —
+        prevalece, pois o local nunca é rebaixado). Backups se unem, com
+        o local prevalecendo em conflito. Sem B2 ou com B2 falho, nada muda.
+        """
+        if self.b2_get is None:
+            return
+        try:
+            bruto = self.b2_get(CHAVE_PROPOSTAS_B2)
+        except Exception:
+            return
+        if bruto is None:
+            return
+        try:
+            if isinstance(bruto, bytes):
+                bruto = bruto.decode("utf-8")
+            dados = json.loads(bruto)
+        except Exception:
+            return
+        if not isinstance(dados, dict):
+            return
+        try:
+            por_id = {str(p.get("id")): p for p in self._propostas
+                      if isinstance(p, dict) and p.get("id")}
+            for _p in (dados.get("propostas") or []):
+                if not isinstance(_p, dict) or not _p.get("id"):
+                    continue
+                _pid = str(_p.get("id"))
+                _local = por_id.get(_pid)
+                if _local is None:
+                    self._propostas.append(_p)
+                    por_id[_pid] = _p
+                elif (_local.get("status") == "pendente"
+                        and _p.get("status") != "pendente"):
+                    # Decidida no outro host: o status decidido prevalece.
+                    _idx = self._propostas.index(_local)
+                    self._propostas[_idx] = _p
+                    por_id[_pid] = _p
+            for _k, _v in (dados.get("backups") or {}).items():
+                self._backups.setdefault(_k, _v)
+        except Exception:
+            return
 
     def carregar_estado(self) -> list:
-        """Carrega propostas/backups do arquivo de estado (ou [] se ausente)."""
+        """Carrega propostas/backups do arquivo de estado (ou [] se ausente).
+
+        Depois do arquivo local, mescla o espelho do B2: propostas
+        criadas no app (disco efêmero do Streamlit) chegam ao bot via
+        ``memoria/propostas.json`` e vice-versa.
+        """
         try:
             if self.caminho_estado.exists():
                 dados = json.loads(self.caminho_estado.read_text(encoding="utf-8"))
@@ -1795,6 +1950,10 @@ class OrquestradorEvolucao:
                     self._propostas = dados
         except Exception:
             self._propostas, self._backups = [], {}
+        try:
+            self._mesclar_propostas_b2()
+        except Exception:
+            pass
         return self._propostas
 
     def buscar_proposta(self, proposta_id: str) -> Optional[dict]:

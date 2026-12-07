@@ -487,6 +487,37 @@ def _zf_agentes_orquestrador():
     return _orc
 
 
+def _zf_mensagem_envio_falhou(prefixo: str, _orc, _motivo_excecao: str = "") -> str:
+    """Mensagem ⚠️ de envio não confirmado, com o motivo (sem segredos).
+
+    O motivo vem do orquestrador (``_ultimo_erro_envio``) ou da exceção
+    do envio; sem motivo, cai na mensagem genérica anterior. O motivo
+    também vai para o log (``zeus.agentes``) para diagnóstico.
+    """
+    _motivo = (_motivo_excecao
+               or getattr(_orc, "_ultimo_erro_envio", "") or "").strip()
+    if _motivo:
+        logging.getLogger("zeus.agentes").warning(
+            "Telegram não confirmou o envio: %s", _motivo)
+        return "%s Motivo: %s" % (prefixo, _motivo)
+    return prefixo
+
+
+def _zf_status_missao(resposta: str) -> str:
+    """Status da sidebar para a resposta de `zeus missao`.
+
+    "🤖 ..." = executada; "⚠️ ... pronta e registrada" = registrada mas
+    sem confirmação do Telegram (sucesso parcial); resto = falhou.
+    O "pronta e registrada" é exigido para não mascarar falhas reais.
+    """
+    _resp = resposta or ""
+    if _resp.startswith("🤖"):
+        return "🤖 Missão executada"
+    if _resp.startswith("⚠️") and "pronta e registrada" in _resp:
+        return "⚠️ Missão registrada — Telegram não confirmou"
+    return "❌ Missão falhou"
+
+
 def _zf_agentes_evoluir(tema: str) -> str:
     """Comando 'zeus evoluir <tema>': prepara a proposta e pede confirmação no Telegram.
 
@@ -507,13 +538,17 @@ def _zf_agentes_evoluir(tema: str) -> str:
         return ("❌ Proposta %s nasceu com falha e NÃO foi enviada ao Telegram.\nMotivo: %s"
                 % (_prop.get("id"), _prop.get("motivo", "")))
     _enviou = False
+    _motivo_envio = ""
     try:
         _enviou = bool(_orc.enviar_para_confirmacao(_prop))
-    except Exception:
+    except Exception as _e:
         _enviou = False
+        _motivo_envio = "erro ao enviar: %s" % _e
     if not _enviou:
-        return ("⚠️ Proposta %s preparada, mas o Telegram não confirmou o envio. "
-                "Confira o token/chat e tente de novo." % _prop.get("id"))
+        return _zf_mensagem_envio_falhou(
+            "⚠️ Proposta %s preparada, mas o Telegram não confirmou o envio. "
+            "Confira o token/chat e tente de novo." % _prop.get("id"),
+            _orc, _motivo_envio)
     return ("🤖 Proposta de evolução %s pronta e enviada ao seu Telegram.\n"
             "Título: %s\nArquivos: %s\n"
             "Responda no Telegram com CONFIRMAR %s para aplicar, ou CANCELAR %s para descartar."
@@ -671,13 +706,18 @@ def _zf_missao(ordem: str) -> str:
     if not isinstance(_reg, dict) or not _reg.get("ok"):
         return ("⚠️ Missão %s pronta, mas não consegui registrar a proposta: %s"
                 % (_res["missao_id"], (_reg or {}).get("erro") or ""))
+    _enviou = False
+    _motivo_envio = ""
     try:
         _enviou = bool(_orc.enviar_para_confirmacao(_reg["proposta"]))
-    except Exception:
+    except Exception as _e:
         _enviou = False
+        _motivo_envio = "erro ao enviar: %s" % _e
     if not _enviou:
-        return ("⚠️ Missão %s pronta e registrada, mas o Telegram não "
-                "confirmou o envio. Veja em `zeus propostas`." % _res["missao_id"])
+        return _zf_mensagem_envio_falhou(
+            "⚠️ Missão %s pronta e registrada, mas o Telegram não "
+            "confirmou o envio. Veja em `zeus propostas`." % _res["missao_id"],
+            _orc, _motivo_envio)
     return _res.get("mensagem_telegram") or "🤖 Missão pronta para confirmar."
 
 
@@ -802,13 +842,18 @@ def _zf_agentes_blueprint(nome: str, dominio: str) -> str:
     if _prop.get("status") == "falhou":
         return ("❌ Proposta %s nasceu com falha e NÃO foi enviada ao Telegram.\nMotivo: %s"
                 % (_prop.get("id"), _prop.get("motivo", "")))
+    _enviou = False
+    _motivo_envio = ""
     try:
         _enviou = bool(_orc.enviar_para_confirmacao(_prop))
-    except Exception:
+    except Exception as _e:
         _enviou = False
+        _motivo_envio = "erro ao enviar: %s" % _e
     if not _enviou:
-        return ("⚠️ Proposta %s preparada, mas o Telegram não confirmou o envio. "
-                "Confira o token/chat e tente de novo." % _prop.get("id"))
+        return _zf_mensagem_envio_falhou(
+            "⚠️ Proposta %s preparada, mas o Telegram não confirmou o envio. "
+            "Confira o token/chat e tente de novo." % _prop.get("id"),
+            _orc, _motivo_envio)
     return ("🤖 Blueprint do agente %s pronto e enviado ao seu Telegram.\n"
             "Arquivos: %d em blueprints/%s/\n"
             "Responda no Telegram com CONFIRMAR %s para aplicar, ou CANCELAR %s para descartar."
@@ -1050,10 +1095,10 @@ def _zf_nl_responder(prompt):
         _resp_missao = _zf_missao(_arg)
         # Status honesto (mesmo padrao da PR #15): sucesso so quando a
         # missao realmente concluiu (resposta "🤖 ... pronta para
-        # confirmar"); erro/aviso ("❌"/"⚠️") nunca mostra "executada".
-        if _resp_missao.startswith("🤖"):
-            return _resp_missao, "🤖 Missão executada"
-        return _resp_missao, "❌ Missão falhou"
+        # confirmar"); "⚠️ ... pronta e registrada" e sucesso parcial
+        # (registrada, Telegram nao confirmou); erro/aviso ("❌"/outros
+        # "⚠️") nunca mostra "executada".
+        return _resp_missao, _zf_status_missao(_resp_missao)
 
     # -- Blueprint: criar um novo agente (só prepara a proposta) --
     if _int == "blueprint":
@@ -5564,10 +5609,9 @@ def processar_prompt(prompt):
             add_message(sid, "assistant", resposta)
             # Status honesto (mesmo padrao da PR #15): "executada" so
             # quando a missao realmente concluiu (resposta comeca com
-            # "🤖"); em erro/aviso mostra falha, nunca sucesso.
-            st.session_state.last_info = ("🤖 Missão executada"
-                                          if resposta.startswith("🤖")
-                                          else "❌ Missão falhou")
+            # "🤖"); "⚠️ ... pronta e registrada" e sucesso parcial; em
+            # erro/aviso mostra falha, nunca sucesso.
+            st.session_state.last_info = _zf_status_missao(resposta)
             return resposta
         _txt_evo = (prompt or "").strip().lower()
         if _txt_evo in ("zeus propostas", "propostas", "listar propostas"):
