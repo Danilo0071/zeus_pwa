@@ -411,6 +411,36 @@ def _detectar_evoluir(texto):
     return _resultado("evoluir", descricao, "zeus evoluir " + descricao, 0.9)
 
 
+_MISSAO_PADROES = (
+    r"\bmissao\b.*\b(executa|executa|faca|faz|inicia|roda|realiza)\b",
+    r"\b(executa|faca|faz|inicia|roda|realiza)\b.*\bmissao\b",
+    r"\bmissao\s*:\s*(.+)",
+)
+
+
+def _detectar_missao(texto):
+    """Missao em linguagem natural: "executa a missao de ..." / "faz uma
+    missao pra ...". Exige a palavra "missao" + verbo de execucao (ou
+    "missao: <ordem>"); sem isso nao roteia ("o que e uma missao?" -> None,
+    porque _eh_pergunta_sobre_tema bloqueia antes)."""
+    _m = re.search(r"(?i)\bmissao\s*:\s*(.+)$", texto)
+    if _m and _m.group(1).strip():
+        _ordem = _m.group(1).strip()
+        return _resultado("missao", _ordem, "zeus missao " + _ordem, 0.9)
+    if not re.search(r"(?i)\bmissao\b", texto):
+        return None
+    if not re.search(r"(?i)\b(executa|executa|faca|faz|inicia|roda|realiza|cria)\b",
+                     texto):
+        return None
+    _ordem = re.sub(r"(?i)^\s*(executa|faca|faz|inicia|roda|realiza|cria)\s+"
+                    r"(a\s+)?(uma\s+)?missao\s*(de\s+|para\s+|pra\s+)?", "",
+                    texto).strip()
+    _ordem = re.sub(r"(?i)\s*(pra mim|por favor|por gentileza)\s*$", "", _ordem).strip()
+    if not _ordem or _ordem in _DESCRICAO_TRIVIAL:
+        return None
+    return _resultado("missao", _ordem, "zeus missao " + _ordem, 0.9)
+
+
 _BLUEPRINT_PADROES = [
     r"\bcria (?:um )?(?:novo )?agente\b",
     r"\bcria (?:um )?(?:novo )?bot\b",
@@ -491,6 +521,10 @@ def detectar_intencao(texto):
     if resultado is not None:
         return resultado
 
+    resultado = _detectar_missao(n)
+    if resultado is not None:
+        return resultado
+
     resultado = _detectar_blueprint(n)
     if resultado is not None:
         return resultado
@@ -541,6 +575,9 @@ _AUTOTESTE = [
     ("o que voce acha de bitcoin?", None, None),
     ("melhora esse texto", None, None),
     ("abre o 1", None, None),
+    ("executa a missao de pesquisar bitcoin e criar o resumo", "missao", "pesquisar bitcoin e criar o resumo"),
+    ("missao: pesquisa bitcoin; depois cria o resumo", "missao", "pesquisa bitcoin depois cria o resumo"),
+    ("o que e uma missao?", None, None),
 ]
 
 

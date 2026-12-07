@@ -43,6 +43,19 @@ try:
 except Exception:
     _CURIOSIDADE_MOD = None
 ZEUS_CURIOSIDADE_OK = _CURIOSIDADE_MOD is not None
+try:
+    import llm_local_fallback as _LOCAL_MOD
+except Exception:
+    _LOCAL_MOD = None
+try:
+    import sandbox_executor as _SANDBOX_MOD
+except Exception:
+    _SANDBOX_MOD = None
+try:
+    import mission_orchestrator as _MISSAO_MOD
+except Exception:
+    _MISSAO_MOD = None
+ZEUS_MISSAO_OK = _MISSAO_MOD is not None
 _ASSISTENTE_ESTADO_ARQUIVO = os.path.join(_ASSISTENTE_DIR, "assistente_estado.json")
 # (orquestrador e TEMAS são importados de forma preguiçosa, só quando usados)
 
@@ -972,6 +985,23 @@ def chamar_nvidia(prompt):
     return None
 
 
+def chamar_ollama_bot(prompt):
+    """Ollama local (6º provedor, por último). Devolve o texto ou None.
+
+    Nunca levanta exceção e nunca trava o trade: sem Ollama no host
+    (Streamlit Cloud / bot-hosting.net), o probe em cache devolve None
+    em milissegundos. Em json_mode o texto livre do Ollama pode não ser
+    JSON — o chamador já trata isso (extrair_json / fallback WAIT).
+    """
+    if _LOCAL_MOD is None:
+        return None
+    try:
+        return _LOCAL_MOD.chamar_ollama(prompt)
+    except Exception as e:
+        log("[IA] Erro Ollama local: %s; pulando..." % e)
+        return None
+
+
 def chamar_ia(prompt, contexto_web="", json_mode=False):
     prompt_pt = (
         "Responda SEMPRE em português do Brasil, de forma clara e objetiva, "
@@ -979,7 +1009,11 @@ def chamar_ia(prompt, contexto_web="", json_mode=False):
         f"{prompt}"
     )
 
-    for provedor in (chamar_nvidia, chamar_gemini, chamar_groq):
+    # Ollama local POR ÚLTIMO: só é tentado se NVIDIA, Gemini e Groq
+    # falharem — e só responde se houver Ollama no host (nunca há nos
+    # hosts atuais). Não entra no caminho do trade: chamar_ia já é o
+    # fallback das decisões, e o probe local é curto/em cache.
+    for provedor in (chamar_nvidia, chamar_gemini, chamar_groq, chamar_ollama_bot):
         resp = provedor(prompt_pt, json_mode) if provedor == chamar_gemini else provedor(prompt_pt)
         if resp:
             return resp
@@ -3246,6 +3280,159 @@ def _tg_agentes_confirmacao(texto: str, chat_id: str) -> str:
             % (_res.get("erro") or "comando não reconhecido ou chat não autorizado."))
 
 
+def _llm_missao_bot(prompt, papel):
+    """Adapta NVIDIA/Groq para o chamar_llm(prompt, papel) da missao.
+    Devolve (ok, texto, provedor, erros). Nunca levanta erro."""
+    _sistema = ("Você é um agente de evolução do chatbot Zeus. "
+                "Papel nesta chamada: %s. Responda SOMENTE com o JSON pedido." % papel)
+    try:
+        _ok, _txt = _assistente_chamar_nvidia(prompt, system=_sistema)
+        if _ok and _txt:
+            return (True, _txt, "nvidia", None)
+    except Exception:
+        pass
+    try:
+        _ok, _txt = _assistente_chamar_groq(prompt, system=_sistema)
+        if _ok and _txt:
+            return (True, _txt, "groq", None)
+    except Exception:
+        pass
+    return (False, "", None, "LLM indisponível")
+
+
+def _executor_missao_bot(subtarefa, contexto):
+    """Executor-adaptador da missao no bot: igual ao _zf_missao_executor
+    do app.py, mas com o orquestrador criado aqui (o bot nao tem
+    _zf_agentes_orquestrador). Pesquisa usa autonomous_browser;
+    edicao usa OrquestradorEvolucao.propor_melhoria + validacao no
+    sandbox_executor quando disponivel. Devolve o contrato da missao."""
+    _desc = str((subtarefa or {}).get("descricao") or "")
+    _tipo = str((subtarefa or {}).get("tipo") or "geral")
+    _erro_ant = str((contexto or {}).get("erro_anterior") or "")
+    if _tipo == "pesquisa":
+        try:
+            import autonomous_browser as _ab
+            _busca = _ab.buscar_multi_motor(_desc, limite=5, timeout_por_fonte=20)
+        except Exception as _e:
+            return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                    "erro": "pesquisa indisponível: %s" % _e}
+        _linhas = ["# Pesquisa: %s" % _desc, ""]
+        for _r in (_busca or {}).get("resultados") or []:
+            _linhas.append("- [%s](%s) — %s"
+                           % (_r.get("titulo") or _r.get("url"),
+                              _r.get("url"), _r.get("descricao") or ""))
+        if not (_busca or {}).get("resultados"):
+            _linhas.append("(nenhum resultado: %s)"
+                           % "; ".join("%s: %s" % kv for kv in
+                                      (_busca or {}).get("erros", {}).items()))
+        _slug = re.sub(r"[^a-z0-9]+", "_", _desc.lower()).strip("_")[:40] or "pesquisa"
+        _texto = "\n".join(_linhas)
+        try:
+            _texto = _MISSAO_MOD.sanitizar_texto_externo(_texto)
+        except Exception:
+            pass
+        return {"ok": True,
+                "arquivos": {"pesquisa/%s.md" % _slug: _texto},
+                "diff_resumo": "pesquisa sobre '%s' (%d resultado(s))"
+                               % (_desc, len((_busca or {}).get("resultados") or [])),
+                "erro": None}
+    try:
+        from orquestrador_evolucao import OrquestradorEvolucao as _OrcMs
+        _orc = _OrcMs()  # le TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID do ambiente
+    except Exception as _e:
+        return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                "erro": "orquestrador indisponível: %s" % _e}
+    _tema = ("%s (etapa %s da missão; ordem: %s)"
+             % (_desc, (subtarefa or {}).get("id"),
+                (contexto or {}).get("ordem") or ""))
+    if _erro_ant:
+        _tema += "\nCorreção exigida (tentativa %s): %s" % (
+            (contexto or {}).get("tentativa"), _erro_ant)
+    try:
+        _res = _orc.propor_melhoria(_tema, "")
+    except Exception as _e:
+        return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                "erro": "falha ao propor: %s" % _e}
+    if not isinstance(_res, dict) or not _res.get("ok"):
+        return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                "erro": str((_res or {}).get("erro") or "proposta rejeitada")}
+    _arquivos = {a.get("path"): a.get("conteudo")
+                 for a in (_res.get("arquivos") or []) if a.get("path")}
+    try:
+        from sandbox_executor import validar_sintaxe as _sb_sintaxe
+        from sandbox_executor import executar_codigo as _sb_exec
+        for _p, _c in _arquivos.items():
+            if not _p.endswith(".py"):
+                continue
+            _ok_s, _err_s = _sb_sintaxe(_c, "python")
+            if not _ok_s:
+                return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                        "erro": "sintaxe inválida em %s: %s" % (_p, _err_s)}
+            if "test" in _p.lower():
+                _v = _sb_exec(_c, linguagem="python", timeout=30, usar_docker=False)
+                if not _v.get("ok"):
+                    return {"ok": False, "arquivos": {}, "diff_resumo": "",
+                            "erro": "teste gerado falhou na sandbox (%s): %s"
+                                    % (_p, _v.get("stderr") or "")}
+    except Exception:
+        pass
+    return {"ok": True, "arquivos": _arquivos,
+            "diff_resumo": str(_res.get("motivo") or _res.get("titulo") or ""),
+            "erro": None}
+
+
+def _tg_missao(texto: str, chat_id: str):
+    """Trata 'zeus missao <ordem>' no Telegram.
+
+    Devolve a resposta (str) ou None quando o modulo nao esta disponivel
+    (o chamador cai no assistente/gerar_resposta). Chat nao autorizado:
+    executar_missao devolve None e aqui volta None tambem -- o
+    tratar_update ja descarta chats nao autorizados antes, entao isso
+    so acontece se TELEGRAM_CHAT_ID estiver ausente no ambiente.
+    Nunca levanta erro para o loop do Telegram.
+    """
+    if _MISSAO_MOD is None:
+        return None
+    _m = re.match(r"(?i)^zeus[,:]?\s+missao\s+(.+)$", (texto or "").strip())
+    if not _m or not _m.group(1).strip():
+        return "Diga a ordem da missão: `zeus missao <ordem>`."
+    try:
+        _res = _MISSAO_MOD.executar_missao(
+            _m.group(1).strip(), chat_id,
+            chamar_llm=_llm_missao_bot,
+            executor=_executor_missao_bot,
+        )
+    except Exception as _e:
+        return "❌ Falha ao executar a missão: %s" % _e
+    if _res is None:
+        return None  # chat nao autorizado: ignorado em silencio
+    if _res.get("status") != "pronta_para_confirmar":
+        return _res.get("mensagem_telegram") or "❌ A missão falhou."
+    try:
+        from orquestrador_evolucao import OrquestradorEvolucao as _OrcMs2
+        _orc = _OrcMs2()
+        _reg = _orc.registrar_proposta_externa(
+            _res["missao_id"],
+            "Missão: %s" % (_m.group(1).strip()[:120]),
+            _res["pacote"].get("diff_resumo") or "",
+            _res["pacote"].get("arquivos") or {},
+            evidencias={"origem": "missao", "etapas": _res.get("etapas") or []},
+        )
+    except Exception as _e:
+        return ("⚠️ Missão %s pronta, mas não consegui registrar a proposta: %s"
+                % (_res["missao_id"], _e))
+    if not isinstance(_reg, dict) or not _reg.get("ok"):
+        return ("⚠️ Missão %s pronta, mas não consegui registrar a proposta: %s"
+                % (_res["missao_id"], (_reg or {}).get("erro") or ""))
+    try:
+        _enviou = bool(_orc.enviar_para_confirmacao(_reg["proposta"]))
+    except Exception:
+        _enviou = False
+    if not _enviou:
+        return ("⚠️ Missão %s pronta e registrada, mas o Telegram não "
+                "confirmou o envio. Veja em `zeus propostas`." % _res["missao_id"])
+    return _res.get("mensagem_telegram") or "🤖 Missão pronta para confirmar."
+
 
 # ================= LOTE DE META (+10 USDT LÍQUIDOS) — PERSISTIDO EM JSON LOCAL =================
 _lock_lote = threading.RLock()
@@ -4515,7 +4702,16 @@ def _assistente_llm_fn(prompt, papel):
         prompt,
         system="Você é o Zeus. Papel: %s. Responda em português do Brasil." % papel,
     )
-    return texto if ok else ""
+    if ok and texto:
+        return texto
+    if _LOCAL_MOD is not None:
+        try:
+            texto_local = _LOCAL_MOD.chamar_ollama(prompt)
+        except Exception:
+            texto_local = None
+        if texto_local:
+            return texto_local
+    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -5297,6 +5493,10 @@ def tratar_update(att):
         resp = _tg_curiosidade_responder(texto, chat_id)
         if resp is None:
             return  # chat nao autorizado: ignorado silenciosamente
+    elif re.match(r"(?i)^zeus[,:]?\s+missao\s+.+$", texto):
+        resp = _tg_missao(texto, chat_id)
+        if resp is None:
+            return  # modulo indisponivel ou chat nao autorizado: silencio
     else:
         # ZEUS ASSISTENTE (aditivo): só o que não casou com nenhuma branch
         # acima chega aqui. None = o assistente não tratou -> fallback
