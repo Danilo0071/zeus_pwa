@@ -56,6 +56,11 @@ except Exception:
     _CURIOSIDADE_MOD = None
 ZEUS_CURIOSIDADE_OK = _CURIOSIDADE_MOD is not None
 try:
+    import zeus_rotina_forte as _ROTINA_FORTE_MOD
+except Exception:
+    _ROTINA_FORTE_MOD = None
+ZEUS_ROTINA_FORTE_OK = _ROTINA_FORTE_MOD is not None
+try:
     import zeus_licoes as _LICOES_MOD
 except Exception:
     _LICOES_MOD = None
@@ -263,6 +268,7 @@ ZEUS_VOZ_MAX_CHARS = max(200, int(os.getenv("ZEUS_VOZ_MAX_CHARS", "2500")))
 # saldo/resultado no relatorio horario, titulo na proposta, tema no
 # candidato), cortado no fim de frase. Evita audios de varios minutos.
 ZEUS_VOZ_RESUMO_CHARS = max(200, int(os.getenv("ZEUS_VOZ_RESUMO_CHARS", "600")))
+ZEUS_RESUMO_NOITE_HORA = os.getenv("ZEUS_RESUMO_NOITE_HORA", "21:00").strip()  # resumo da noite (Brasilia); formato HH:MM
 ZEUS_VOZ_MODELO_WHISPER = "whisper-large-v3-turbo"
 ZEUS_VOZ_EDGE = "pt-BR-AntonioNeural"
 
@@ -6138,6 +6144,249 @@ def _assistente_propostas_pendentes():
     return pendentes
 
 
+# ---------------------------------------------------------------------------
+# Rotina forte: lembretes, noticias no briefing, resumo da noite,
+# pesquisa profunda (agentes/zeus_rotina_forte.py)
+# ---------------------------------------------------------------------------
+
+_NOTICIAS_CACHE = {"ts": 0.0, "linhas": []}
+
+
+def _assistente_b2_existe(chave):
+    """True se o arquivo existe no B2 (via listagem). False tambem quando
+    a listagem falha — o modulo distingue erro de ausencia e nunca apaga
+    nada por causa disso."""
+    try:
+        arquivos = b2_listar(chave)
+    except Exception:
+        return False
+    try:
+        return any((a or {}).get("fileName") == chave for a in (arquivos or []))
+    except Exception:
+        return False
+
+
+def _assistente_lembrete_criar(texto):
+    """Cria um lembrete ("me lembra as 15h de..."). Devolve a confirmacao
+    (ou a pergunta / o erro honesto). Nunca levanta."""
+    if _ROTINA_FORTE_MOD is None:
+        return ("Ainda não consigo criar lembretes aqui "
+                "(módulo de rotina indisponível).")
+    try:
+        _status, msg, _novo = _ROTINA_FORTE_MOD.criar_lembrete(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put, texto=texto,
+            agora=_assistente_agora_brasilia())
+        return msg
+    except Exception as exc:
+        try:
+            log("[RotinaForte] erro ao criar lembrete: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui criar o lembrete agora. Tenta de novo em um minuto."
+
+
+def _assistente_lembrete_listar():
+    """Lista os lembretes ativos. Nunca levanta."""
+    if _ROTINA_FORTE_MOD is None:
+        return ("Ainda não consigo ver seus lembretes aqui "
+                "(módulo de rotina indisponível).")
+    try:
+        lembretes, erro = _ROTINA_FORTE_MOD.carregar_lembretes(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+    except Exception:
+        return "Não consegui ler seus lembretes no B2 agora. Tenta de novo em um minuto."
+    if erro:
+        return "Não consegui ler seus lembretes no B2 agora. Tenta de novo em um minuto."
+    try:
+        return _ROTINA_FORTE_MOD.listar_lembretes_texto(
+            lembretes, agora=_assistente_agora_brasilia())
+    except Exception:
+        return "Não consegui listar seus lembretes agora."
+
+
+def _assistente_lembrete_cancelar(texto, argumento):
+    """Cancela um lembrete por horario ("15h") ou por trecho do texto.
+    Nunca levanta."""
+    if _ROTINA_FORTE_MOD is None:
+        return ("Ainda não consigo cancelar lembretes aqui "
+                "(módulo de rotina indisponível).")
+    try:
+        _status, msg = _ROTINA_FORTE_MOD.cancelar_lembrete(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put, alvo=argumento or texto,
+            agora=_assistente_agora_brasilia())
+        return msg
+    except Exception as exc:
+        try:
+            log("[RotinaForte] erro ao cancelar lembrete: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui cancelar o lembrete agora. Tenta de novo em um minuto."
+
+
+def _assistente_pesquisa_profunda(tema):
+    """Pesquisa profunda: varias fontes, resposta curta em primeira
+    pessoa, fontes citadas no fim. Nunca levanta."""
+    if _ROTINA_FORTE_MOD is None:
+        return ("Ainda não consigo fazer pesquisa profunda aqui "
+                "(módulo de rotina indisponível).")
+    try:
+        return _ROTINA_FORTE_MOD.pesquisa_profunda(
+            tema, llm_fn=_assistente_llm_fn)
+    except Exception as exc:
+        try:
+            log("[RotinaForte] erro na pesquisa profunda: %s" % exc)
+        except Exception:
+            pass
+        return ("Não consegui concluir a pesquisa profunda agora. "
+                "Tenta de novo em um minuto.")
+
+
+def _assistente_noticias_briefing():
+    """Linhas de noticias do briefing (cache de 30 min em memoria, so
+    quando a busca deu certo). [] sem modulo; linha honesta quando a
+    busca falha — nunca inventa manchete."""
+    if _ROTINA_FORTE_MOD is None:
+        return []
+    agora_ts = time.time()
+    if (_NOTICIAS_CACHE.get("linhas")
+            and agora_ts - float(_NOTICIAS_CACHE.get("ts") or 0) < 1800):
+        return list(_NOTICIAS_CACHE["linhas"])
+    try:
+        noticias, erro = _ROTINA_FORTE_MOD.buscar_noticias()
+        linhas = _ROTINA_FORTE_MOD.montar_secao_noticias(
+            noticias, erro, llm_fn=_assistente_llm_fn)
+    except Exception as exc:
+        try:
+            log("[RotinaForte] erro ao buscar noticias: %s" % exc)
+        except Exception:
+            pass
+        linhas = ["📰 Notícias: não consegui buscar as notícias agora — "
+                   "o briefing segue sem elas."]
+        return list(linhas)
+    if not erro:
+        _NOTICIAS_CACHE["ts"] = agora_ts
+        _NOTICIAS_CACHE["linhas"] = list(linhas)
+    return list(linhas)
+
+
+def _assistente_hora_noite():
+    """(hora, minuto) do resumo da noite (env ZEUS_RESUMO_NOITE_HORA)."""
+    if _ROTINA_FORTE_MOD is not None:
+        try:
+            return _ROTINA_FORTE_MOD.hora_noite_valida(ZEUS_RESUMO_NOITE_HORA)
+        except Exception:
+            pass
+    return 21, 0
+
+
+def _assistente_montar_resumo_noite():
+    """Monta o texto do resumo da noite (nao envia). Numeros do trader
+    vem do B2 (historico); saldo ao vivo nao entra aqui — continua em
+    "resumo trader"."""
+    agora = _assistente_agora_brasilia()
+    trader = None
+    if ZEUS_TRADER_ESTADO_OK:
+        try:
+            snap = _TRADER_ESTADO_MOD.coletar_snapshot_b2(
+                b2_get=_assistente_b2_get)
+            snap = snap or {}
+            liquido = snap.get("liquido_24h")
+            if liquido is None:
+                liquido = snap.get("liquido_fechados_24h")
+            trader = {
+                "historico_ok": bool(snap.get("historico_ok")),
+                "trades_hoje": snap.get("fechados_24h"),
+                "liquido_24h": liquido,
+                "ganhos": snap.get("ganhos_realizados"),
+                "perdas": snap.get("perdas_realizadas"),
+                "taxas": snap.get("taxas_e_funding"),
+            }
+        except Exception:
+            trader = None
+    pendentes = []
+    if ZEUS_CURIOSIDADE_OK:
+        try:
+            pendentes = _CURIOSIDADE_MOD.carregar_pendentes(
+                b2_get=_assistente_b2_get) or []
+        except Exception:
+            pendentes = []
+    try:
+        propostas = _assistente_propostas_pendentes()
+    except Exception:
+        propostas = []
+    lembretes = []
+    if _ROTINA_FORTE_MOD is not None:
+        try:
+            lembretes, _erro = _ROTINA_FORTE_MOD.carregar_lembretes(
+                b2_get=_assistente_b2_get,
+                b2_existe=_assistente_b2_existe)
+        except Exception:
+            lembretes = []
+    temas = _assistente_temas()
+    tema_amanha = temas[(agora.weekday() + 1) % len(temas)] if temas else ""
+    if _ROTINA_FORTE_MOD is not None:
+        try:
+            return _ROTINA_FORTE_MOD.montar_resumo_noite(
+                trader=trader, pendentes_curiosidade=pendentes,
+                propostas=propostas, lembretes=lembretes,
+                tema_amanha=tema_amanha, agora=agora)
+        except Exception:
+            pass
+    return ("🌙 Resumo da noite — %s\n\n"
+            "Não consegui montar o resumo da noite agora."
+            % agora.strftime("%d/%m/%Y"))
+
+
+def _assistente_verificar_lembretes(estado):
+    """Dispara os lembretes vencidos (texto + voz). Nunca levanta.
+    B2 ilegivel: nao dispara nada e tenta de novo no proximo minuto.
+    Marcacao de disparado so apos o Telegram aceitar o texto; se a
+    gravacao no B2 falhar, o id fica no estado local (assistente_estado)
+    para nao duplicar nesta vida do processo."""
+    if _ROTINA_FORTE_MOD is None:
+        return
+    try:
+        agora_ts = time.time()
+        lembretes, erro = _ROTINA_FORTE_MOD.carregar_lembretes(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+        if erro:
+            log("[Lembretes] B2 ilegível — nenhum disparo; tento de novo no próximo minuto.")
+            return
+        disparados_memoria = set(estado.get("lembretes_disparados") or [])
+        devidos = [l for l in _ROTINA_FORTE_MOD.vencidos(lembretes, agora_ts)
+                   if l.get("id") not in disparados_memoria]
+        if not devidos:
+            return
+        ids_ok = []
+        for lembrete in devidos:
+            marcado = _ROTINA_FORTE_MOD.marcar_disparados(
+                [lembrete], [lembrete.get("id")], agora_ts)[0]
+            if _tg_enviar_com_voz(
+                    _ROTINA_FORTE_MOD.formatar_disparo(marcado)):
+                ids_ok.append(lembrete.get("id"))
+            else:
+                log("[Lembretes] falhou o envio do lembrete %s; tento de novo no próximo minuto."
+                    % lembrete.get("id"))
+        if not ids_ok:
+            return
+        nova_lista = _ROTINA_FORTE_MOD.marcar_disparados(
+            lembretes, ids_ok, agora_ts)
+        if not _ROTINA_FORTE_MOD.salvar_lembretes(
+                _assistente_b2_put, nova_lista):
+            log("[Lembretes] ENVIEI %d lembrete(s) mas NÃO consegui gravar no B2 — ids guardados no estado local para não duplicar."
+                % len(ids_ok))
+        disparados_memoria.update(i for i in ids_ok if i)
+        estado["lembretes_disparados"] = sorted(disparados_memoria)[-200:]
+        _assistente_estado_salvar(estado)
+    except Exception as exc:
+        try:
+            log("[Lembretes] erro ao verificar lembretes: %s" % exc)
+        except Exception:
+            pass
+
+
 def _assistente_montar_resumo_manha():
     """Monta o texto do resumo da manhã (não envia)."""
     agora = _assistente_agora_brasilia()
@@ -6153,6 +6402,7 @@ def _assistente_montar_resumo_manha():
         linhas.append("📚 Aprendido: 1 fato registrado na memória.")
     else:
         linhas.append("📚 Aprendido: %d fatos registrados na memória." % n_fatos)
+    linhas.extend(_assistente_noticias_briefing())
     linhas.append("📖 Tema de estudo do dia: %s" % tema)
     pendentes = _assistente_propostas_pendentes()
     if pendentes:
@@ -6217,7 +6467,10 @@ def _assistente_estado_carregar():
     if _ASSISTENTE_ESTADO is not None:
         return _ASSISTENTE_ESTADO
     estado = {"ultimo_resumo_data": "", "ahmia_ultimo_status": "",
-              "ahmia_ultima_checagem_ts": 0}
+              "ahmia_ultima_checagem_ts": 0,
+              "ultimo_resumo_noite_data": "",
+              "lembretes_ultima_checagem_ts": 0,
+              "lembretes_disparados": []}
     try:
         with open(_ASSISTENTE_ESTADO_ARQUIVO, "r", encoding="utf-8") as f:
             dados = json.load(f)
@@ -6246,8 +6499,9 @@ def _assistente_estado_salvar(estado):
 
 def _assistente_tick_agendador():
     """Checagem barata 1x por iteração do loop: resumo 07:30 (1x/dia) +
-    alerta quando o Ahmia volta (checado no máximo 1x/hora).
-    Nunca levanta exceção e nunca toca nos trades."""
+    resumo da noite (1x/dia, horario configuravel) + lembretes vencidos
+    (no maximo 1x/minuto) + alerta quando o Ahmia volta (no maximo
+    1x/hora). Nunca levanta exceção e nunca toca nos trades."""
     try:
         agora = _assistente_agora_brasilia()
         estado = _assistente_estado_carregar()
@@ -6262,6 +6516,24 @@ def _assistente_tick_agendador():
                     reply_markup=_assistente_teclado_pendentes_curiosidade()):
                 estado["ultimo_resumo_data"] = hoje
                 _assistente_estado_salvar(estado)
+        # Resumo da noite: primeira iteração a partir do horário
+        # configurado (ZEUS_RESUMO_NOITE_HORA, padrão 21:00) até 23:59,
+        # uma vez por dia. Se o envio falhar, não marca como enviado.
+        _hora_noite, _min_noite = _assistente_hora_noite()
+        if (estado.get("ultimo_resumo_noite_data") != hoje
+                and (agora.hour, agora.minute) >= (_hora_noite, _min_noite)):
+            if _tg_enviar_com_voz(
+                    _assistente_montar_resumo_noite(),
+                    reply_markup=_assistente_teclado_pendentes_curiosidade()):
+                estado["ultimo_resumo_noite_data"] = hoje
+                _assistente_estado_salvar(estado)
+        # Lembretes: no máximo 1x/minuto; B2 ilegível não dispara nada.
+        agora_ts = time.time()
+        ultima_lemb = float(estado.get("lembretes_ultima_checagem_ts") or 0)
+        if agora_ts - ultima_lemb >= 60:
+            estado["lembretes_ultima_checagem_ts"] = agora_ts
+            _assistente_estado_salvar(estado)
+            _assistente_verificar_lembretes(estado)
         # Ahmia: no máximo 1x por hora; alerta só na virada
         # "fora do ar" -> "respondendo".
         agora_ts = time.time()
@@ -6475,7 +6747,11 @@ def _assistente_ajuda():
         "• \"o que você sabe sobre mim?\" — mostra o seu perfil\n"
         "• \"guarda que ...\" — guarda preferência, projeto, objetivo ou nota\n"
         "• \"esquece ...\" — remove algo do perfil\n"
-        "• \"resumo da manhã\" / \"bom dia\" — resumo do dia\n"
+        "• \"resumo da manhã\" / \"bom dia\" — resumo do dia (com notícias)\n"
+        "• \"me lembra às 15h de ...\" — cria um lembrete (\"em 20 minutos\", \"amanhã às 9h\")\n"
+        "• \"quais meus lembretes?\" / \"cancela o lembrete das 15h\"\n"
+        "• \"pesquisa profunda sobre <tema>\" — pesquisa em várias fontes, resposta curta\n"
+        "• resumo da noite às 21:00 — trades do dia, pendentes e lembretes\n"
         "• \"busca <termo> na dark web\" — busca no índice Ahmia\n"
         "• \"abre <url .onion>\" — abre uma página .onion\n"
         "• \"abre <URL>\" — abre uma página e traz o texto\n"
@@ -6549,6 +6825,33 @@ def _assistente_responder(texto, chat_id):
 
 def _assistente_responder_interno(texto, chat_id):
     n = _assistente_normalizar(texto)
+
+    # Rotina forte (ANTES do guardar-perfil): "me lembra as 15h de..."
+    # e lembrete, nao "guardar" — o guardar engoliria o pedido quando
+    # comeca com "lembra de". Pesquisa profunda tambem entra aqui.
+    if _ROTINA_FORTE_MOD is not None and _INTENCOES_MOD is not None:
+        try:
+            _det_rf = _INTENCOES_MOD.detectar_intencao(texto)
+        except Exception:
+            _det_rf = None
+        if isinstance(_det_rf, dict):
+            _int_rf = _det_rf.get("intencao")
+            if _int_rf == "lembrete_criar":
+                return _assistente_lembrete_criar(texto)
+            if _int_rf == "lembrete_listar":
+                return _assistente_lembrete_listar()
+            if _int_rf == "lembrete_cancelar":
+                return _assistente_lembrete_cancelar(
+                    texto, _det_rf.get("argumento"))
+            if _int_rf == "pesquisa_profunda":
+                _tema_pp = None
+                try:
+                    _ok_pp, _tema_pp = (
+                        _ROTINA_FORTE_MOD.eh_pesquisa_profunda(texto))
+                except Exception:
+                    _ok_pp, _tema_pp = False, None
+                return _assistente_pesquisa_profunda(
+                    _tema_pp or _det_rf.get("argumento") or texto)
 
     # Perfil: "o que você sabe sobre mim?"
     if "sabe sobre mim" in n or "sabe de mim" in n:
@@ -7135,6 +7438,9 @@ def main():
     # variavel existia e nunca era usada/logada em lugar nenhum).
     log(f"[Assistente] ZEUS_INTENCOES_OK={ZEUS_INTENCOES_OK} "
         f"({'detector de intencoes em linguagem natural ativo' if ZEUS_INTENCOES_OK else 'FALHOU — frases sem o prefixo zeus vao para a LLM'})")
+    log(f"[RotinaForte] ZEUS_ROTINA_FORTE_OK={ZEUS_ROTINA_FORTE_OK} "
+        f"(lembretes, notícias no briefing, resumo da noite às "
+        f"{ZEUS_RESUMO_NOITE_HORA} e pesquisa profunda)")
     log(f"[Config] Binance {'DEMO' if BINANCE_USE_DEMO else 'REAL'} -> {BINANCE_BASE_URL} | TESTE_AUTO_DEMO={TESTE_AUTO_DEMO} | vigília {INTERVALO_VIGILIA_SEG}s / varredura {INTERVALO_VARREDURA_SEG}s")
     log(
         f"[Config] Watchlist: {', '.join(WATCHLIST_SYMBOLS[:WATCHLIST_MAX])} | "
