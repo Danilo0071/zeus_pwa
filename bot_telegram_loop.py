@@ -1598,6 +1598,10 @@ def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo
     )
 
     _seguro(_registrar_trade_lote_fechado, simbolo, ctx_fechado, realizado, taxas, liquido, estado)
+    if _SENTIMENTO_MOD is not None:
+        _seguro(_SENTIMENTO_MOD.registrar_resultado_moeda_b2, _assistente_b2_get,
+                _assistente_b2_existe, _assistente_b2_put, simbolo, liquido,
+                "ganho" if liquido > 0 else ("perda" if liquido < 0 else "zero"))
 
     # Disjuntor: perdas líquidas seguidas pausam novas entradas
     seguidas = int(estado.get("perdas_seguidas", 0) or 0)
