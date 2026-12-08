@@ -504,6 +504,8 @@ HISTERESE_PCT = 0.003        # 0,30% — re-arme exige voltar 0,30% p/ o outro l
 COOLDOWN_NIVEL_SEG = 900     # 15 min entre dois eventos do mesmo nível
 COOLDOWN_MOEDA_SEG = 300     # 5 min entre dois gatilhos de re-pontuação da moeda
 EXPIRACAO_EVENTO_SEG = 300   # 5 min: evento confirmado sem reavaliação expira
+CRUZAMENTOS_RETENCAO_DIAS = 180  # retenção de cruzamentos[] no B2 (em linha com a de decisoes_grupo/limiares[]; nunca implementado para cruzamentos[])
+CRUZAMENTOS_RETENCAO_SEG = CRUZAMENTOS_RETENCAO_DIAS * 86400
 EMA200_BANDA_PCT = 0.005     # ±0,50% da EMA200 (corte R1f/R4 do limiar dinâmico)
 SWING_MIN_PCT = 0.003        # S1: movimento >= 0,30% em <= 15 min
 SWING_JANELA_SEG = 900       # 15 min
@@ -672,10 +674,18 @@ def _valores_moveis(par, preco, ema200=None, open24h=None):
         return valores
     if isinstance(ema200, (int, float)) and ema200 > 0:
         valores["ema200"] = (float(ema200), 1 if preco > ema200 else -1)
-        banda = (ema200 * (1.0 + EMA200_BANDA_PCT) if preco >= ema200
-                 else ema200 * (1.0 - EMA200_BANDA_PCT))
-        valores["ema200_banda"] = (float(banda),
-                                   1 if preco > banda else -1)
+        # Banda ±0,50%: DOIS niveis fixos (acima e abaixo da EMA200), nao
+        # um nivel que troca de lado quando o preco cruza a EMA200. Antes,
+        # a banda era ema200*1,005 com preco acima e ema200*0,995 com preco
+        # abaixo: ao cruzar a EMA200 o lado da banda virava junto e nascia
+        # um evento-fantasma ("ema200_banda", direcao oposta a do
+        # cruzamento real) em TODO cruzamento de EMA200.
+        banda_acima = float(ema200 * (1.0 + EMA200_BANDA_PCT))
+        banda_abaixo = float(ema200 * (1.0 - EMA200_BANDA_PCT))
+        valores["ema200_banda_acima"] = (
+            banda_acima, 1 if preco > banda_acima else -1)
+        valores["ema200_banda_abaixo"] = (
+            banda_abaixo, 1 if preco > banda_abaixo else -1)
     if isinstance(open24h, (int, float)) and open24h > 0:
         for pct in BANDAS_VARIACAO:
             for sinal in (1, -1):
@@ -1060,6 +1070,27 @@ def _salvar_estudos(b2_put, dados):
         return False
 
 
+def _podar_cruzamentos_antigos(lista, agora_ts):
+    """Tira de cruzamentos[] os eventos com mais de 180 dias. Devolve
+    quantos sairam. Evento sem ts interpretavel e mantido (nunca apaga
+    o que nao consegue datar)."""
+    agora_ts = _para_ts(agora_ts)
+    mantidos, removidos = [], 0
+    for evento in (lista or []):
+        if not isinstance(evento, dict):
+            mantidos.append(evento)  # entrada estranha: a poda por idade nao a toca
+            continue
+        ts_ev = evento.get("_ts_epoch")
+        if ts_ev is None:
+            ts_ev = _ts_epoch(evento.get("ts"))
+        if ts_ev is not None and agora_ts - int(ts_ev) > CRUZAMENTOS_RETENCAO_SEG:
+            removidos += 1
+            continue
+        mantidos.append(evento)
+    lista[:] = mantidos
+    return removidos
+
+
 def registrar_cruzamento(b2_get, b2_existe, b2_put, evento):
     """Anexa o evento a cruzamentos[] (mescla por id, como o PR #44 faz
     em historico_trades.json). True só quando o B2 confirmou a escrita.
@@ -1074,6 +1105,7 @@ def registrar_cruzamento(b2_get, b2_existe, b2_put, evento):
     if not isinstance(lista, list):
         lista = []
         dados["cruzamentos"] = lista
+    _podar_cruzamentos_antigos(lista, None)
     limpo = _sem_chaves_privadas(evento)
     for i, existente in enumerate(lista):
         if isinstance(existente, dict) and existente.get("id") == limpo["id"]:
@@ -1135,7 +1167,8 @@ def varrer_expirados(b2_get, b2_existe, b2_put, boot_ts, agora_ts):
         evento["acao"] = "nenhuma"
         evento["decisao"] = "WAIT: " + motivo
         marcados += 1
-    if not marcados:
+    podados = _podar_cruzamentos_antigos(lista, agora_ts)
+    if not marcados and not podados:
         return 0, False
     if not _salvar_estudos(b2_put, dados):
         return 0, True

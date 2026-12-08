@@ -9550,8 +9550,9 @@ def _assistente_verificar_alertas_preco(estado):
 # ================= AL1: TICK DE CRUZAMENTOS (ASSISTENTE) =================
 # Roda 1x/min dentro do bloco de alertas de preço (PR #79). Reutiliza os
 # preços já buscados p/ os alertas do usuário; busca os que faltam (até
-# 4 pares, ticker/price público, sem assinatura). Níveis armados do
-# usuário + redondos + EMA200 ±0,50% + bandas ±2%/±5% vs abertura 24h.
+# 2 pares — só o leque, ticker/price público, sem assinatura). Níveis
+# armados do usuário + redondos + EMA200 ±0,50% + bandas ±2%/±5% vs
+# abertura 24h.
 # Confirmação no 2º tick (60 s); ruídos e confirmados vão p/ o B2
 # (estudos_mercado.json, cruzamentos[]); confirmados entram na fila
 # cruzamentos_pendentes (máx. 20) p/ o próximo ciclo do trader.
@@ -9622,8 +9623,17 @@ def _assistente_verificar_cruzamentos_analista(estado, alertas, precos, devidos)
     if _ALERTAS_PRECO_MOD is None:
         return
     try:
-        pares = list(WATCHLIST_SYMBOLS) if WATCHLIST_SYMBOLS else [BINANCE_SYMBOL]
-        precos_atuais = dict(precos or {})
+        # O tick segue o leque (BTC ancora + 2a vaga do grupo), nao a
+        # watchlist fixa: a 2a vaga rotacionada passa a ser observada e
+        # as moedas fora do leque deixam de gerar cruzamentos. Sem chave
+        # "leque" no B2, _leque_pares_cache() devolve a watchlist legada
+        # (fail-open: nada muda ate o leque existir de verdade).
+        pares = _leque_pares_cache() or [BINANCE_SYMBOL]
+        # precos_atuais SO com os pares do leque: o tick_cruzamentos
+        # itera precos.items() — um par fora do leque aqui voltaria a
+        # ser avaliado mesmo com `pares` certo (ex.: precos dos alertas
+        # do usuario, que podem ser de qualquer par).
+        precos_atuais = {par: (precos or {}).get(par) for par in pares}
         for par in pares:
             if precos_atuais.get(par) is None:
                 try:
@@ -9635,6 +9645,32 @@ def _assistente_verificar_cruzamentos_analista(estado, alertas, precos, devidos)
         estado_crz = estado_a.get("cruzamentos_estado") or {}
         if not isinstance(estado_crz, dict):
             estado_crz = {}
+        # Rotacao do leque: a moeda que saiu nao e mais candidata nem
+        # consumivel — descarta os pendentes, o cooldown e os candidatos
+        # em confirmacao dela. O varredor marcaria os pendentes como
+        # expirados em ate 5 min; aqui o descarte e imediato e explicito.
+        # Primeiro tick apos o deploy: sem "cruzamentos_leque_visto",
+        # so registra o leque atual (nada e descartado).
+        visto = estado_a.get("cruzamentos_leque_visto")
+        if isinstance(visto, list) and set(visto) != set(pares):
+            saiu = [p for p in visto if p not in pares]
+            if saiu:
+                estado_a["cruzamentos_pendentes"] = [
+                    p for p in (estado_a.get("cruzamentos_pendentes") or [])
+                    if not (isinstance(p, dict) and p.get("simbolo") in saiu)]
+                ultimo_gatilho = estado_a.get("cruzamentos_ultimo_gatilho") or {}
+                if isinstance(ultimo_gatilho, dict):
+                    for p in saiu:
+                        ultimo_gatilho.pop(p, None)
+                    estado_a["cruzamentos_ultimo_gatilho"] = ultimo_gatilho
+                estado_crz["candidatos"] = [
+                    c for c in (estado_crz.get("candidatos") or [])
+                    if not (isinstance(c, dict) and c.get("par") in saiu)]
+                estado_a["cruzamentos_estado"] = estado_crz
+                log("[Cruzamentos] leque mudou (%s); pendentes/cooldowns de %s descartados."
+                    % (" + ".join(pares), ", ".join(saiu)))
+                _assistente_estado_salvar(estado_a)
+        estado_a["cruzamentos_leque_visto"] = list(pares)
         # devidos = [(alerta, preco)] que a #79 disparou neste minuto
         # (é o que o módulo usa p/ o dedup usuário×redondo); sem alerta
         # devido, [] — o analista não depende dos alertas do usuário.
