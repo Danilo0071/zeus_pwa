@@ -4605,7 +4605,9 @@ def analisar_e_operar():
         # sem LD1). Nunca abre posição nem burla a cadeia (N1–N10).
         _cruzamentos_consumir_entrada(candidatos, sinal, simbolos_abertos)
         # 3) Filtros locais (cooldown, pausa, limite diário, score ±limiar dinâmico, vetos, custo/alvo) em cada ativo
-        avaliacoes = [_avaliar_candidato(c["simbolo"], c["sinal"], saldo_usdt, res_detalhado) for c in candidatos]
+                avaliacoes = [_avaliar_candidato(c["simbolo"], c["sinal"], saldo_usdt, res_detalhado,
+                                                                                          bonus_boato=_boato_bonus(c["simbolo"]))
+                                                    for c in candidatos]
         _cruzamentos_anotar_avaliacoes(avaliacoes)
         # Cripto anda junta: não abre outra posição na mesma direção de uma que já está aberta
         _dir_abertas = {}
