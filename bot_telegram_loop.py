@@ -4444,10 +4444,12 @@ stats = estatisticas_lado(lado_local) if forca else {"n": 0, "winrate": None, "m
             lado_nome = _nome_direcao(lado_local)
             exig_txt = f">= +{lim['limiar']}" if lado_local == "BUY" else f"<= -{lim['limiar']}"
             r["motivo"] = (
-                f"WAIT: score {sinal['score']:+d} abaixo do limiar {lado_nome} {lim['limiar']} "
-                f"({lim['motivo']}); {lado_nome} exige {exig_txt} neste ciclo; sem chamar LLM."
+                                f"WAIT: score {score_av:+d} abaixo do limiar {lado_nome} {lim['limiar']} "
+                        f"({lim['motivo']}); {lado_nome} exige {exig_txt} neste ciclo; sem chamar LLM."
+                        + (f" (tecnico {sinal['score']:+d}, bonus boato {int(bonus_boato or 0):+d})"
+                                              if bonus_boato else "")
             )
-        else:
+                           else:
             r["motivo"] = (
                 f"Sinal {_nome_direcao(lado_local)} fraco (score {sinal['score']:+d}, limiar {lim['limiar']} "
                 f"({lim['motivo']}), exigido {exigido} - lado com histórico ruim); sem chamar LLM."
