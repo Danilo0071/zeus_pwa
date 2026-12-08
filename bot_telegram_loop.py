@@ -4869,6 +4869,7 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                 _seguro(_SENTIMENTO_MOD.definir_segunda_vaga_b2, _assistente_b2_get,
                         _assistente_b2_existe, _assistente_b2_put,
                         prop_vaga["par"], prop_vaga["motivo"])
+                                        _leque_cache.update(ts=0.0, pares=None)
         t_envio = time.time()
         via_limit = False
         if fechando or TESTE_AUTO_DEMO or not ENTRADA_LIMIT:
