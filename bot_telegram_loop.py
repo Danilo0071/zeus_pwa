@@ -1598,6 +1598,10 @@ def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo
     )
 
     _seguro(_registrar_trade_lote_fechado, simbolo, ctx_fechado, realizado, taxas, liquido, estado)
+    if _SENTIMENTO_MOD is not None:
+        _seguro(_SENTIMENTO_MOD.registrar_resultado_moeda_b2, _assistente_b2_get,
+                _assistente_b2_existe, _assistente_b2_put, simbolo, liquido,
+                "ganho" if liquido > 0 else ("perda" if liquido < 0 else "zero"))
 
     # Disjuntor: perdas líquidas seguidas pausam novas entradas
     seguidas = int(estado.get("perdas_seguidas", 0) or 0)
@@ -2737,8 +2741,29 @@ def _salvar_pos(simbolo, **campos):
     salvar_estado(**{_k(c, simbolo): v for c, v in campos.items()})
 
 
+_leque_cache = {"ts": 0.0, "pares": None}
+
+
+def _leque_pares_cache():
+    """Leque vigente (BTC âncora + 2ª vaga do grupo) lido de estudos_mercado.json, com cache de 60 s.
+    Sem módulo ou sem leitura do B2, devolve a watchlist legada — fail-open, nada muda."""
+    agora = time.time()
+    if _leque_cache["pares"] is not None and agora - _leque_cache["ts"] < 60:
+        return list(_leque_cache["pares"])
+    pares = list(WATCHLIST_SYMBOLS) or [BINANCE_SYMBOL]
+    try:
+        if _SENTIMENTO_MOD is not None:
+            estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+            if estado == "ok" and isinstance(dados, dict):
+                pares = list(_SENTIMENTO_MOD.leque_pares(dados))
+    except Exception:
+        pass
+    _leque_cache.update(ts=agora, pares=list(pares))
+    return list(pares)
+
+
 def _watchlist_outros():
-    return [s for s in WATCHLIST_SYMBOLS if s != BINANCE_SYMBOL][:WATCHLIST_MAX]
+    return [s for s in _leque_pares_cache() if s != BINANCE_SYMBOL][:WATCHLIST_MAX]
 
 
 def _multi_ativo_ativo():
@@ -3920,6 +3945,10 @@ def _sentimento_varrer():
             % (resumo.get("novas_noticias"), resumo.get("novos_boatos"),
                resumo.get("llm_chamadas"), resumo.get("fontes_ok"),
                resumo.get("falhas") or "nenhuma"))
+        for alerta in (resumo.get("alertas_fora_do_leque") or []):
+            texto = (alerta or {}).get("texto") or ""
+            if texto:
+                _seguro(_tg_enviar_com_voz, texto)
     except Exception as exc:
         try:
             log("[Sentimento] erro na varredura: %s" % exc)
@@ -4343,6 +4372,7 @@ def analisar_e_operar():
     simbolos_abertos = {p["simbolo"] for p in (abertas or [])}
     decisao = {"acao": "WAIT", "motivo": "Sem vantagem clara", "tamanho": 0}
     acao = "WAIT"
+    prop_vaga = {}
     stop_pct = tp_pct = None
     simbolo = BINANCE_SYMBOL  # ativo em que esta decisão (e a eventual ordem) vale
 
@@ -4426,6 +4456,7 @@ def analisar_e_operar():
                               + ", ".join(f"{a['simbolo']} {a['sinal']['score']:+d}" for a in elegiveis) + "\n")
             # Sinal local forte e histórico favorável dispensam o LLM; senão o LLM só confirma/veta
             sent_lev = {}  # GRUPO DECIDE: levantamento de sentimento (1 leitura do B2); o LLM recebe a linha
+            prop_vaga = {}  # proposta de rotação da 2ª vaga do leque (LLM, com motivo) — só vale se o grupo aprovar a entrada
             dispensa_llm = (
                 forca >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
                 and stats["winrate"] >= 0.6 and stats["media"] > 0
@@ -4487,13 +4518,17 @@ O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local
 Plano: stop {sl_pct:.2f}%, alvo {tp_alvo:.2f}% (RR 1:{ALVO_RR:g}), custo total estimado (taxas+funding) ~{custo_rt:.2f}%.
 Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.
 Dados diretos de mercado: {dados_mercado}
-{linha_rank}{linha_cruzamento}{linha_sentimento}Leitura de outros ativos: {watchlist_txt}
+{linha_rank}{linha_cruzamento}{linha_sentimento}Leque atual: {' + '.join(_leque_pares_cache())} (BTC é a âncora fixa, nunca sai; só proponha trocar a segunda vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: {watchlist_txt}\n
 Conhecimento acumulado em estudo_trade/: {estrategia}
 Histórico de acertos e erros próprios: {licoes_txt or 'Ainda sem histórico suficiente; seja cauteloso.'}
 Preço atual do {simbolo}: {preco} | Saldo Demo: {saldo_usdt:.2f} USDT | Alavancagem máxima: {int(BINANCE_MAX_LEVERAGE)}x
-Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": "texto curto em português"}}"""
+Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": "texto curto em português", "segunda_vaga": {{"par": "XXXUSDT", "motivo": "..."}} ou null}}"""
                 resp = chamar_ia(prompt, dados_mercado, json_mode=True)
                 dec_llm = extrair_json(resp) or {}
+                _pv = dec_llm.get("segunda_vaga") or {}
+                if isinstance(_pv, dict) and _pv.get("par") and _pv.get("motivo"):
+                    prop_vaga = {"par": str(_pv.get("par")).strip().upper(),
+                                 "motivo": str(_pv.get("motivo") or "")[:160]}
                 acao_llm = str(dec_llm.get("acao", "WAIT")).upper().strip()
                 llm_fora = (not dec_llm) or str(dec_llm.get("motivo", "")).startswith("IAs em limite")
                 if llm_fora and MODO_APRENDIZADO:
@@ -4619,6 +4654,13 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                 _anotar_decisao(decisao, av)
                 _registrar_wait(log_acao, decisao["motivo"], preco)
                 return _concluir_ciclo(decisao, av)
+        if _SENTIMENTO_MOD is not None and prop_vaga.get("par"):
+            _atual = _leque_pares_cache()
+            _segunda_atual = _atual[1] if len(_atual) > 1 else None
+            if prop_vaga["par"] != _segunda_atual:
+                _seguro(_SENTIMENTO_MOD.definir_segunda_vaga_b2, _assistente_b2_get,
+                        _assistente_b2_existe, _assistente_b2_put,
+                        prop_vaga["par"], prop_vaga["motivo"])
         t_envio = time.time()
         via_limit = False
         if fechando or TESTE_AUTO_DEMO or not ENTRADA_LIMIT:
