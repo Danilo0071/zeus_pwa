@@ -3729,7 +3729,21 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             saida_ctx = {"codigo": codigo, "motivo": motivo, "pnl": pnl, "stop": stop_novo,
                          "degrau": ult_novo, "ent_ts": ent_ts, "lado": lado, "comp": comp}
         else:
-            _seguro(_manter_protecoes_exchange, pos, _pct_stop_liquido(pos, stop_novo, comp), simbolo)
+            stop_pct_alvo = _pct_stop_liquido(pos, stop_novo, comp)
+            if _SAIDA_MOD is not None:
+                try:
+                    est_sim = _saida_estado_sim(simbolo)
+                    cod_seg = (est_sim or {}).get(_SAIDA_MOD.CHAVE_SEGURAR_CODIGO)
+                    stop_seg = (est_sim or {}).get(_SAIDA_MOD.CHAVE_SEGURAR_STOP)
+                    if cod_seg and stop_seg is not None:
+                        ativo_seg, _info_seg = _SAIDA_MOD.segurar_ativo(est_sim, cod_seg, ult_novo, pnl)
+                        if ativo_seg:
+                            pct_seg = _pct_stop_liquido(pos, float(stop_seg), comp)
+                            if pct_seg is not None:
+                                stop_pct_alvo = pct_seg
+                except Exception:
+                    pass
+            _seguro(_manter_protecoes_exchange, pos, stop_pct_alvo, simbolo)
     # FIM do `with _lock_ordens`: a consulta ao analista (LLM) roda FORA do
     # lock — a vigília é de 3 s sem LLM e o chamar_ia pode levar ~30 s no pior
     # caso (4 provedores x TIMEOUT_IA=(4, 8)). O stop na exchange continua
