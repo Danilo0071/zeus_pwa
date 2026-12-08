@@ -4394,12 +4394,16 @@ def _checar_dimensionamento(saldo_usdt, preco, stop_pct, simbolo, abertas, saldo
     return _motivo_margem_total(saldo_total or saldo_usdt, qtd, preco, abertas)
 
 
-def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
-    """Filtros locais (sem LLM) de um ativo: bloqueios, força do score, vetos, custo/alvo e repetição após perda.
-    Mesmos critérios e mensagens para todos os pares; 'eligivel' = pode seguir para confirmação/entrada.
-    O limiar aqui é o DINÂMICO (LD1): calculado antes de r["av"] porque a direção avaliada já depende
-    dele — o score só vira LONG/SHORT se passar do limiar daquele par e direção neste ciclo."""
-    lim = limiar_dinamico(simbolo, "BUY" if (sinal and sinal["score"] > 0) else "SELL", sinal) if sinal else None
+def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0):
+        """Filtros locais (sem LLM) de um ativo: bloqueios, força do score, vetos, custo/alvo e repetição após perda.
+            Mesmos critérios e mensagens para todos os pares; 'eligivel' = pode seguir para confirmação/entrada.
+                O limiar aqui é o DINÂMICO (LD1): calculado antes de r["av"] porque a direção avaliada já depende
+                    dele — o score só vira LONG/SHORT se passar do limiar daquele par e direção neste ciclo.
+                        bonus_boato: delta do boato >=60% que convocou a moeda (gatilho, E-B2). O score avaliado e o AJUSTADO
+                            (tecnico + bonus, clamp +/-4) e o limiar e o da direcao do score ajustado. Ciclo normal passa 0: nada muda."""
+        # Score avaliado (ajustado): sem bonus, e identico ao tecnico.
+    score_av = max(-4, min(4, int((sinal or {}).get("score") or 0) + int(bonus_boato or 0))) if sinal else 0
+    lim = limiar_dinamico(simbolo, "BUY" if score_av > 0 else "SELL", sinal) if sinal else None
     r = {"simbolo": simbolo, "sinal": sinal, "av": _avaliar_direcoes(sinal, lim["limiar"] if lim else None), "eligivel": False, "motivo": ""}
     bloqueio = _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo)
     if bloqueio:
