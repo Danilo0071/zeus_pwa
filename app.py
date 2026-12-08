@@ -2085,7 +2085,7 @@ def _detalhe_erro(e: Exception) -> str:
     err = resp.get("Error") or {}
     codigo = err.get("Code", "")
     msg = err.get("Message", "")
-    base = f"{type(e)._name_}: {e}"
+    base = f"{type(e).__name__}: {e}"
     if codigo or msg:
         return f"{base} [{codigo} - {msg}]"
     return base
