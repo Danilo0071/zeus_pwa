@@ -3845,8 +3845,10 @@ def _persistir_bloqueios_b2():
 # limiares, notícias, boatos E as decisões do grupo com motivo (chave
 # "decisoes_grupo"). Cada decisão registra QUEM contribuiu com o QUÊ.
 # Esta PR (1ª de 2): fim dos tetos de contagem + decisão conjunta de ENTRADA.
-# A 2ª PR: saídas (o analista é consultado no gatilho da escada/stop/timeout e
-# decide sair ou segurar), stops, escadas e tamanho decididos pelo grupo.
+# A 2ª PR (saídas analisadas pelo analista — zeus_saida_analista): o analista é
+# consultado no gatilho (STEP/BE/TIMEOUT/QUICK_TP) e decide sair ou segurar;
+# STOP_LOSS e o teto duro saem na hora, sem consulta. Stops, escadas e tamanho
+# decididos pelo grupo ficam p/ PR futura (§7.2).
 # ENVELOPE DE SEGURANÇA (fixo, fora da decisão do grupo): (1) modo demo
 # (BINANCE_USE_DEMO — nunca opera com dinheiro real); (2) kill-switch diário
 # de -2% (LIMITE_PERDA_DIA_PCT); (3) teto de perda por trade
