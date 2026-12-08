@@ -2203,6 +2203,7 @@ def _resumo_direcao(decisao):
 
 def _concluir_ciclo(decisao, av):
     """Fecha o ciclo: anota direção/score, conta a avaliação, guarda o último sinal e registra no log."""
+    _cruzamento_fechar_ciclo(decisao, av)  # AL1: fecha o evento de cruzamento consumido neste ciclo
     _anotar_decisao(decisao, av)
     if av:
         _cont_direcoes[av["direcao"]] += 1
@@ -2214,6 +2215,428 @@ def _concluir_ciclo(decisao, av):
     })
     log(f"[Trade] Direção: {_resumo_direcao(decisao)} | {av['detalhe'] if av else 'sem sinal técnico'} | {str(decisao.get('motivo', ''))[:160]}")
     return decisao
+
+
+# ================= AL1: CRUZAMENTO DE PREÇO -> ANALISTA =================
+# Agência de trade, item 4 (ALERTAS_ANALISTA.md, base 36e230fe). O
+# cruzamento confirmado (módulo zeus_alertas_preco) vira gatilho de
+# reavaliação: a moeda afetada é re-pontuada no próximo ciclo e a cadeia
+# normal (vetos -> supervisor -> seletor -> regras -> ranking -> LLM ->
+# travas -> ordem) decide. O cruzamento NUNCA abre/fecha posição, nunca
+# muda limiar fora de [1, 4] (sem LD1, limiar fixo ±2, motivo
+# "limiar_fixo"), nunca muda tamanho/stop/alavancagem/loss cap e nunca
+# pula o LLM (N1–N10). Tudo aqui é best-effort: qualquer falha vira log
+# e o ciclo segue como sem cruzamento.
+_CRZ_CICLO = {}           # simbolo -> {evento, score_antes/depois, limiar_*, sinal, avaliacao}
+_CRZ_SAIDA_PENDENTE = {}  # simbolo -> evento de posição aguardando o registro do fechamento
+_CRZ_ULTIMO_SCORE = {}    # simbolo -> score do último ciclo (p/ score_antes)
+
+
+def _cruzamento_limiar_fn():
+    """O gancho da LD1: `limiar_dinamico` ainda não existe no repo (zero
+    ocorrências no HEAD 36e230fe) — devolve None e o limiar fica o fixo.
+    Quando a LD1 for implementada, o gancho passa a existir sozinho."""
+    fn = globals().get("limiar_dinamico")
+    return fn if callable(fn) else None
+
+
+def _cruzamento_ema200_guardar(simbolo, ema200):
+    """Guarda a EMA200 1h do ciclo no cache em memória do assistente
+    (TTL 300 s, lido pelo tick de alertas) — sem chamada nova à Binance."""
+    try:
+        estado_a = _assistente_estado_carregar()
+        cache = estado_a.setdefault("cruzamentos_ema200", {})
+        cache[simbolo] = {"valor": float(ema200), "ts": time.time()}
+    except Exception:
+        pass
+
+
+def _cruzamento_contar_sem_registro():
+    """Contador de eventos sem registro no B2 (§6.3) — no estado do assistente."""
+    try:
+        estado_a = _assistente_estado_carregar()
+        hoje = datetime.now(timezone(timedelta(hours=-3))).strftime("%Y-%m-%d")
+        cont = estado_a.get("cruzamentos_sem_registro_24h") or {}
+        if not isinstance(cont, dict) or cont.get("data") != hoje:
+            cont = {"data": hoje, "n": 0}
+        cont["n"] = int(cont.get("n") or 0) + 1
+        estado_a["cruzamentos_sem_registro_24h"] = cont
+    except Exception:
+        pass
+
+
+def _cruzamento_fechar_ciclo(decisao, av):
+    """Fecha os eventos de entrada consumidos neste ciclo (§3.1 passo 8):
+    score/limiar antes e depois, decisão e trade_id no registro do B2.
+    Roda dentro de _concluir_ciclo — por isso cobre TODAS as saídas do
+    ciclo (WAIT por veto, LLM, travas, ordem enviada ou rejeitada)."""
+    global _CRZ_CICLO, _CRZ_ULTIMO_SCORE
+    try:
+        if av and isinstance(decisao, dict) and decisao.get("simbolo"):
+            try:
+                _CRZ_ULTIMO_SCORE[decisao["simbolo"]] = av.get("score")
+            except Exception:
+                pass
+        if not _CRZ_CICLO or _ALERTAS_PRECO_MOD is None:
+            return
+        simbolo_sel = (decisao or {}).get("simbolo")
+        acao = (decisao or {}).get("acao")
+        motivo = str((decisao or {}).get("motivo") or "")
+        for simbolo, slot in list(_CRZ_CICLO.items()):
+            evento = slot.get("evento") or {}
+            campos = {
+                "score_antes": slot.get("score_antes"),
+                "score_depois": slot.get("score_depois"),
+                "limiar_antes": slot.get("limiar_antes"),
+                "limiar_depois": slot.get("limiar_depois"),
+                "limiar_motivo": slot.get("limiar_motivo"),
+                "acao": "reavaliacao_entrada",
+            }
+            if simbolo == simbolo_sel:
+                if acao in ("BUY", "SELL") and (decisao or {}).get("tamanho", 0):
+                    lado = "long" if acao == "BUY" else "short"
+                    base = simbolo.lower().replace("usdt", "")
+                    ts_txt = datetime.now(timezone(timedelta(hours=-3))).strftime("%Y%m%d_%H%M")
+                    campos["decisao"] = "entrada"
+                    campos["trade_id"] = "%s_%s_%s" % (base, lado, ts_txt)
+                else:
+                    campos["decisao"] = "WAIT: " + (motivo or "sem motivo")
+            else:
+                avl = slot.get("avaliacao") or {}
+                if avl and not avl.get("eligivel"):
+                    campos["decisao"] = "WAIT: " + str(avl.get("motivo") or "sem motivo")
+                else:
+                    campos["decisao"] = ("WAIT: não selecionado "
+                                         "(ranking escolheu %s)" % (simbolo_sel or "?"))
+            ok = _seguro(_ALERTAS_PRECO_MOD.atualizar_cruzamento,
+                         _assistente_b2_get, _assistente_b2_existe, _assistente_b2_put,
+                         evento.get("id"), campos)
+            if not ok:
+                _cruzamento_contar_sem_registro()
+                log("[Cruzamentos] não consegui fechar o evento %s no B2." % evento.get("id"))
+        _CRZ_CICLO = {}
+    except Exception as exc:
+        try:
+            log("[Cruzamentos] erro ao fechar evento do ciclo: %s" % exc)
+        except Exception:
+            pass
+        _CRZ_CICLO = {}
+
+
+def _cruzamentos_consumir_entrada(candidatos, sinal_principal, simbolos_abertos):
+    """Consome os eventos confirmados pendentes p/ ENTRADA (§3.1 passos 5–6):
+    re-pontua a moeda afetada com dados frescos e marca o slot do ciclo.
+    Respeita o cooldown de 5 min por moeda (§2.3) e a expiração de 5 min
+    (§6.2). Sem LD1, limiar fixo ±2, motivo "limiar_fixo"."""
+    global _CRZ_CICLO
+    try:
+        _CRZ_CICLO.clear()
+        if _ALERTAS_PRECO_MOD is None or TESTE_AUTO_DEMO:
+            return
+        estado_a = _assistente_estado_carregar()
+        pendentes = estado_a.get("cruzamentos_pendentes") or []
+        if not pendentes:
+            return
+        vivos, _exp = _ALERTAS_PRECO_MOD.podar_pendentes_expirados(pendentes, time.time())
+        if len(vivos) != len(pendentes):
+            estado_a["cruzamentos_pendentes"] = vivos
+            _assistente_estado_salvar(estado_a)
+        if not vivos:
+            return
+        por_simbolo = {}
+        for cand in (candidatos or []):
+            if isinstance(cand, dict) and cand.get("simbolo"):
+                por_simbolo[cand["simbolo"]] = cand
+        if not por_simbolo:
+            return
+        ultimo_gatilho = estado_a.get("cruzamentos_ultimo_gatilho") or {}
+        if not isinstance(ultimo_gatilho, dict):
+            ultimo_gatilho = {}
+        agora = time.time()
+        mudou = False
+        for evento in list(vivos):
+            if not isinstance(evento, dict):
+                continue
+            simbolo = evento.get("simbolo")
+            cand = por_simbolo.get(simbolo)
+            if cand is None:
+                continue  # sem candidato neste ciclo (não operável aqui)
+            if simbolo in (simbolos_abertos or set()):
+                continue  # posição aberta: é evento de posição, outro caminho
+            ultimo = ultimo_gatilho.get(simbolo)
+            if (isinstance(ultimo, (int, float))
+                    and agora - ultimo < _ALERTAS_PRECO_MOD.COOLDOWN_MOEDA_SEG):
+                _seguro(_ALERTAS_PRECO_MOD.atualizar_cruzamento,
+                        _assistente_b2_get, _assistente_b2_existe, _assistente_b2_put,
+                        evento.get("id"),
+                        {"acao": "nenhuma",
+                         "decisao": "WAIT: cooldown_moeda_5min"})
+                vivos.remove(evento)
+                mudou = True
+                continue
+            # Re-pontuação fresca (P2): o principal já foi calculado no topo
+            # do ciclo; os demais usam calcular_sinal_tecnico agora.
+            sinal_antigo = cand.get("sinal") or {}
+            score_antes = _CRZ_ULTIMO_SCORE.get(simbolo)
+            if score_antes is None:
+                score_antes = (sinal_antigo.get("score")
+                               if isinstance(sinal_antigo, dict) else None)
+            if simbolo == BINANCE_SYMBOL:
+                sinal_fresco = sinal_principal
+            else:
+                sinal_fresco = _seguro(calcular_sinal_tecnico, simbolo) or sinal_antigo
+            if isinstance(sinal_fresco, dict) and sinal_fresco:
+                cand["sinal"] = sinal_fresco
+            score_depois = ((sinal_fresco or {}).get("score")
+                            if isinstance(sinal_fresco, dict) else score_antes)
+            fn_limiar = _cruzamento_limiar_fn()
+            lado_antes = ("LONG" if (score_antes or 0) > 0
+                          else "SHORT" if (score_antes or 0) < 0 else None)
+            lado_depois = ("LONG" if (score_depois or 0) > 0
+                           else "SHORT" if (score_depois or 0) < 0 else None)
+            limiar_antes, _mot_a = _ALERTAS_PRECO_MOD.limiar_vigente(
+                fn_limiar, simbolo, lado_antes, sinal_antigo, SCORE_MIN)
+            limiar_depois, motivo = _ALERTAS_PRECO_MOD.limiar_vigente(
+                fn_limiar, simbolo, lado_depois, sinal_fresco, SCORE_MIN)
+            _CRZ_CICLO[simbolo] = {"evento": evento, "score_antes": score_antes,
+                                   "score_depois": score_depois,
+                                   "limiar_antes": limiar_antes,
+                                   "limiar_depois": limiar_depois,
+                                   "limiar_motivo": motivo,
+                                   "sinal": (sinal_fresco
+                                             if isinstance(sinal_fresco, dict)
+                                             else None),
+                                   "avaliacao": None}
+            ultimo_gatilho[simbolo] = agora
+            vivos.remove(evento)
+            mudou = True
+            log("[Cruzamentos] %s: re-pontuação imediata (score %s→%s, limiar %s→%s, %s)."
+                % (simbolo, score_antes, score_depois,
+                   limiar_antes, limiar_depois, motivo))
+        if mudou:
+            estado_a["cruzamentos_pendentes"] = vivos
+            estado_a["cruzamentos_ultimo_gatilho"] = ultimo_gatilho
+            _assistente_estado_salvar(estado_a)
+    except Exception as exc:
+        try:
+            log("[Cruzamentos] erro ao consumir eventos de entrada: %s" % exc)
+        except Exception:
+            pass
+
+
+def _cruzamentos_anotar_avaliacoes(avaliacoes):
+    """Guarda no slot o resultado dos filtros locais p/ a moeda do evento
+    (p/ fechar o evento com o motivo exato quando outro ativo é escolhido)."""
+    try:
+        if not _CRZ_CICLO:
+            return
+        for av in (avaliacoes or []):
+            if isinstance(av, dict) and av.get("simbolo") in _CRZ_CICLO:
+                _CRZ_CICLO[av["simbolo"]]["avaliacao"] = av
+    except Exception:
+        pass
+
+
+def _cruzamento_linha_prompt(simbolo, sinal):
+    """A linha do §3.4 p/ o prompt do LLM ("" sem evento p/ o símbolo)."""
+    try:
+        if _ALERTAS_PRECO_MOD is None:
+            return ""
+        slot = _CRZ_CICLO.get(simbolo) or {}
+        evento = slot.get("evento")
+        if not evento:
+            return ""
+        sinal_evt = slot.get("sinal") or sinal
+        linha = _ALERTAS_PRECO_MOD.linha_cruzamento_prompt(
+            evento, sinal_evt, slot.get("limiar_depois", SCORE_MIN),
+            slot.get("limiar_motivo", "limiar_fixo"))
+        return (linha + "\n") if linha else ""
+    except Exception:
+        return ""
+
+
+def _cruzamento_checar_risco_p4(simbolo, saldo_usdt, res_detalhado):
+    """Checagem P4 (§4.2, regra única): qualquer cruzamento confirmado
+    contra posição aberta verifica se o kill-switch diário (2%) ou a
+    pausa por perdas está ativa ou próxima. Só checa e registra — não
+    muda nenhuma decisão (N2). Devolve (bloqueio, perda_proxima)."""
+    bloqueio = None
+    perda_proxima = False
+    try:
+        bloqueio = _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo)
+    except Exception:
+        bloqueio = None
+    try:
+        if res_detalhado and saldo_usdt and saldo_usdt > 0:
+            liq24 = (float(res_detalhado.get("ganhos_realizados") or 0)
+                     + float(res_detalhado.get("perdas_realizadas") or 0)
+                     + float(res_detalhado.get("taxas_e_funding") or 0))
+            limite = -float(saldo_usdt) * LIMITE_PERDA_DIA_PCT / 100.0
+            perda_proxima = liq24 <= 0.5 * limite
+    except Exception:
+        perda_proxima = False
+    return bloqueio, perda_proxima
+
+
+def _cruzamentos_consumir_posicao(saldo_usdt, res_detalhado):
+    """Consome os eventos confirmados de moedas COM posição aberta (§4.1):
+    registra posição/pnl, faz a checagem P4 e deixa o evento no aguardo
+    do desfecho da vigília neste ciclo (o fechamento é ligado ao trade
+    em _registrar_trade_lote_fechado, via _CRZ_SAIDA_PENDENTE)."""
+    try:
+        if _ALERTAS_PRECO_MOD is None or TESTE_AUTO_DEMO:
+            return
+        estado_a = _assistente_estado_carregar()
+        pendentes = estado_a.get("cruzamentos_pendentes") or []
+        if not pendentes:
+            return
+        abertas = _posicoes_abertas()
+        if abertas is None:
+            return  # Binance não respondeu: falha nunca é lida como "sem posições"
+        por_simbolo = {}
+        for pos in abertas:
+            if isinstance(pos, dict) and pos.get("simbolo"):
+                por_simbolo[pos["simbolo"]] = pos
+        if not por_simbolo:
+            return
+        agora = time.time()
+        mudou = False
+        for evento in list(pendentes):
+            if not isinstance(evento, dict):
+                continue
+            simbolo = evento.get("simbolo")
+            pos = por_simbolo.get(simbolo)
+            if pos is None:
+                continue  # sem posição aberta: é evento de entrada
+            lado = "LONG" if (pos.get("qtd") or 0) > 0 else "SHORT"
+            pnl = None
+            try:
+                pnl, _comp = calcular_pnl_liquido(pos, simbolo)
+            except Exception:
+                pnl = None
+            bloqueio, perda_proxima = _cruzamento_checar_risco_p4(
+                simbolo, saldo_usdt, res_detalhado)
+            log("[Cruzamentos] %s: cruzamento contra posição %s aberta (pnl %s USDT); "
+                "P4 checado (bloqueio=%s, perda diária próxima=%s)."
+                % (simbolo, lado,
+                   ("%.4f" % pnl) if isinstance(pnl, (int, float)) else "n/d",
+                   bool(bloqueio), bool(perda_proxima)))
+            ok = _seguro(_ALERTAS_PRECO_MOD.atualizar_cruzamento,
+                         _assistente_b2_get, _assistente_b2_existe, _assistente_b2_put,
+                         evento.get("id"),
+                         {"acao": "reavaliacao_posicao", "posicao_aberta": lado,
+                          "pnl_no_cruzamento": pnl, "risco_checado": True})
+            if not ok:
+                _cruzamento_contar_sem_registro()
+            _CRZ_SAIDA_PENDENTE[simbolo] = evento
+            pendentes.remove(evento)
+            mudou = True
+        # Prune de saídas antigas (posição que nunca fechou por aqui):
+        # o evento fecha como WAIT, para não ficar órfão no B2.
+        for simb in list(_CRZ_SAIDA_PENDENTE):
+            ev = _CRZ_SAIDA_PENDENTE[simb]
+            ts_ev = (ev or {}).get("_ts_epoch")
+            if isinstance(ts_ev, (int, float)) and agora - ts_ev > 3600:
+                _seguro(_ALERTAS_PRECO_MOD.atualizar_cruzamento,
+                        _assistente_b2_get, _assistente_b2_existe,
+                        _assistente_b2_put, (ev or {}).get("id"),
+                        {"decisao": "WAIT: mantendo posição aberta "
+                                    "(evento expirado sem fechamento em 1h)",
+                         "acao_posicao": "nenhuma"})
+                del _CRZ_SAIDA_PENDENTE[simb]
+        if mudou:
+            estado_a["cruzamentos_pendentes"] = pendentes
+            _assistente_estado_salvar(estado_a)
+    except Exception as exc:
+        try:
+            log("[Cruzamentos] erro ao consumir eventos de posição: %s" % exc)
+        except Exception:
+            pass
+
+
+def _cruzamentos_fechar_posicao(fechamentos):
+    """Fecha os eventos de posição deste ciclo (§4.1 passo 4). Os que
+    NÃO encerraram a posição viram WAIT mantendo a posição; os que
+    encerraram já foram ligados ao trade em _registrar_trade_lote_fechado
+    — aqui só lhes falta a decisão de saída quando o registro do trade
+    ainda não rodou (o stash fica p/ o trade_id chegar depois)."""
+    try:
+        if _ALERTAS_PRECO_MOD is None or not _CRZ_SAIDA_PENDENTE:
+            return
+        por_simbolo = {}
+        for dec in (fechamentos or []):
+            if isinstance(dec, dict) and dec.get("simbolo"):
+                por_simbolo[dec["simbolo"]] = dec
+        for simbolo, evento in list(_CRZ_SAIDA_PENDENTE.items()):
+            dec = por_simbolo.get(simbolo)
+            if dec is None:
+                # Posição mantida: o evento fica aberto até o fechamento
+                # real (ou o prune de 1h) — é no fechamento que ele ganha
+                # "saida: ..." + trade_id. Nada a escrever neste ciclo.
+                continue
+            codigo = str(dec.get("codigo") or "")
+            acao_pos = {"STEP_TRAILING_TP": "degrau_armado",
+                        "BREAKEVEN_STOP": "be_armado",
+                        "STOP_LOSS": "stop_acionado",
+                        "TIMEOUT": "timeout"}.get(codigo, "nenhuma")
+            _seguro(_ALERTAS_PRECO_MOD.atualizar_cruzamento,
+                    _assistente_b2_get, _assistente_b2_existe,
+                    _assistente_b2_put, evento.get("id"),
+                    {"decisao": "saida: " + str(dec.get("motivo") or "")[:160],
+                     "acao_posicao": acao_pos})
+            # O stash fica: _registrar_trade_lote_fechado o consome e
+            # grava o trade_id no evento (mesma decisão, sem duplicar).
+    except Exception as exc:
+        try:
+            log("[Cruzamentos] erro ao fechar eventos de posição: %s" % exc)
+        except Exception:
+            pass
+
+
+def _cruzamento_registrar_saida(evento, trade_id, motivo_saida):
+    """Liga o evento de saída ao trade fechado (§5.2): trade_id real +
+    decisão de saída. Best-effort (o B2 pode falhar; o trade já carrega
+    o cruzamento_id)."""
+    if _ALERTAS_PRECO_MOD is None or not isinstance(evento, dict):
+        return
+    codigo = ""
+    for prefixo in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "STOP_LOSS",
+                    "TIMEOUT", "QUICK_TP"):
+        if str(motivo_saida or "").startswith(prefixo):
+            codigo = prefixo
+            break
+    acao_pos = {"STEP_TRAILING_TP": "degrau_armado",
+                "BREAKEVEN_STOP": "be_armado",
+                "STOP_LOSS": "stop_acionado",
+                "TIMEOUT": "timeout"}.get(codigo, "nenhuma")
+    ok = _ALERTAS_PRECO_MOD.atualizar_cruzamento(
+        _assistente_b2_get, _assistente_b2_existe, _assistente_b2_put,
+        evento.get("id"),
+        {"trade_id": trade_id,
+         "decisao": "saida: " + str(motivo_saida or "")[:160],
+         "acao_posicao": acao_pos})
+    if not ok:
+        _cruzamento_contar_sem_registro()
+        log("[Cruzamentos] não consegui ligar o evento %s ao trade %s no B2."
+            % (evento.get("id"), trade_id))
+
+
+def _cruzamento_atualizar_trade_id(cruzamento_id, trade_id):
+    """No fechamento, o trade_id do evento de ENTRADA passa do rótulo
+    (btc_long_AAAAMMDD_HHMM) para o id real do histórico
+    ({simbolo}-{saida_ts_ms}) — é o que liga o evento ao trade (§5.2)."""
+    if _ALERTAS_PRECO_MOD is None or not cruzamento_id:
+        return
+    ok = _ALERTAS_PRECO_MOD.atualizar_cruzamento(
+        _assistente_b2_get, _assistente_b2_existe, _assistente_b2_put,
+        cruzamento_id, {"trade_id": trade_id})
+    if not ok:
+        _cruzamento_contar_sem_registro()
+
+
+def _cruzamento_evento_do_ciclo(simbolo):
+    slot = _CRZ_CICLO.get(simbolo) or {}
+    return slot.get("evento")
 
 
 def _vetos_sinal(lado, sinal):
@@ -3481,6 +3904,7 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
 def analisar_e_operar():
     global _chamadas_llm_evitadas, _ultimo_watchlist_txt, _ultimo_ranking_txt
     _restaurar_contadores()
+    _CRZ_CICLO.clear()  # AL1: eventos do ciclo anterior já foram fechados por _concluir_ciclo
     _seguro(carregar_filtros_exchange)  # tick, step e notional mínimo reais do símbolo principal
 
     if not BINANCE_KEY or not BINANCE_SECRET:
@@ -3516,6 +3940,9 @@ def analisar_e_operar():
         _seguro(_conciliar_saida_exchange)  # stop/alvo executado na Binance: limpa restos e inicia o cooldown
 
     sinal = calcular_sinal_tecnico(BINANCE_SYMBOL)
+    if isinstance(sinal, dict) and sinal.get("ema200_1h"):
+        # AL1: alimenta o cache de EMA200 lido pelo tick de alertas (sem chamada nova).
+        _cruzamento_ema200_guardar(BINANCE_SYMBOL, sinal["ema200_1h"])
     watchlist, watchlist_txt = _watchlist_cache_get()
     _ultimo_watchlist_txt = watchlist_txt
     log(f"[Mercado] {watchlist_txt}")
@@ -3531,7 +3958,11 @@ def analisar_e_operar():
     abertas = []
     if operar_multi:
         # 1a) Multi-ativo: gestão local de TODAS as posições abertas (sem LLM) e limites de posições/margem
+        # AL1 §4.1: antes da vigília, o cruzamento contra posição aberta é
+        # registrado e a checagem P4 roda; depois, os desfechos alimentam o evento.
+        _cruzamentos_consumir_posicao(saldo_usdt, res_detalhado)
         fechamentos = gerir_posicoes(sinais)
+        _cruzamentos_fechar_posicao(fechamentos)
         if fechamentos:
             d0 = fechamentos[0]
             return _concluir_ciclo(d0, _avaliar_direcoes(sinais.get(d0.get("simbolo"))))
@@ -3560,6 +3991,8 @@ def analisar_e_operar():
     elif pos_atual != 0 and not TESTE_AUTO_DEMO:
         # 1) Posição aberta: gestão local, sem LLM e sem abrir ordem nova na mesma direção (evita empilhar posição)
         fechou = gerir_posicao(sinal)
+        # AL1 §4.1: o desfecho da vigília (fechar ou manter) alimenta o evento.
+        _cruzamentos_fechar_posicao([fechou] if fechou else [])
         if fechou:
             return _concluir_ciclo(fechou, av)
         _chamadas_llm_evitadas += 1  # posição aberta: gestão 100% local, sem LLM
@@ -3590,8 +4023,14 @@ def analisar_e_operar():
             _registrar_wait({**log_acao, "decisao": d}, d["motivo"], preco)
             return _concluir_ciclo(d, av)
 
+        # 3) Filtros locais (cooldown, pausa, limite diário, score ±SCORE_MIN, vetos, custo/alvo) em cada ativo
+        # AL1 §3.1: cruzamentos confirmados consumidos aqui — a moeda afetada
+        # é re-pontuada com dados frescos e o limiar é recalculado (fixo,
+        # sem LD1). Nunca abre posição nem burla a cadeia (N1–N10).
+        _cruzamentos_consumir_entrada(candidatos, sinal, simbolos_abertos)
         # 3) Filtros locais (cooldown, pausa, limite diário, score ±limiar dinâmico, vetos, custo/alvo) em cada ativo
         avaliacoes = [_avaliar_candidato(c["simbolo"], c["sinal"], saldo_usdt, res_detalhado) for c in candidatos]
+        _cruzamentos_anotar_avaliacoes(avaliacoes)
         # Cripto anda junta: não abre outra posição na mesma direção de uma que já está aberta
         _dir_abertas = {}
         for _p in (abertas or []):
@@ -3672,6 +4111,9 @@ def analisar_e_operar():
                     )
                 licoes_txt = resumo_licoes_para_prompt()
                 dados_mercado = buscar_dados_mercado_diretos(simbolo)
+                # AL1 §3.4: quando o símbolo foi escolhido por cruzamento
+                # confirmado, o LLM recebe o contexto do evento.
+                linha_cruzamento = _cruzamento_linha_prompt(simbolo, sinal)
                 dist_txt = f"{sel['limiar_dist']:+.2f}%" if sel.get("limiar_dist") is not None else "n/d"
                 cruz_txt = sel.get("limiar_cruz") if sel.get("limiar_cruz") is not None else "n/d"
                 atr_txt = f"{sel.get('limiar_atr')}%" if sel.get("limiar_atr") is not None else "n/d"
@@ -3685,7 +4127,7 @@ O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local
 Plano: stop {sl_pct:.2f}%, alvo {tp_alvo:.2f}% (RR 1:{ALVO_RR:g}), custo total estimado (taxas+funding) ~{custo_rt:.2f}%.
 Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.
 Dados diretos de mercado: {dados_mercado}
-{linha_rank}Leitura de outros ativos: {watchlist_txt}
+{linha_rank}{linha_cruzamento}Leitura de outros ativos: {watchlist_txt}
 Conhecimento acumulado em estudo_trade/: {estrategia}
 Histórico de acertos e erros próprios: {licoes_txt or 'Ainda sem histórico suficiente; seja cauteloso.'}
 Preço atual do {simbolo}: {preco} | Saldo Demo: {saldo_usdt:.2f} USDT | Alavancagem máxima: {int(BINANCE_MAX_LEVERAGE)}x
@@ -3821,6 +4263,8 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
         b2_salvar(f"trades/log_{int(time.time())}.json", log_acao)
         if ok:
             decisao["tamanho"] = qtd_final
+            # AL1 §5.2: liga a entrada ao evento que a provocou (None quando não houve).
+            _ev_crz = _cruzamento_evento_do_ciclo(simbolo)
             novo = {_k("ultima_ordem_ts", simbolo): time.time()}
             if not fechando:
                 novo.update({
@@ -3852,6 +4296,8 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                     _k("tp_pct", simbolo): tp_pct,
                     _k("pico_pct", simbolo): 0.0,
                     _k("ultimo_motivo_saida", simbolo): None,
+                    _k("entrada_cruzamento_id", simbolo): (_ev_crz or {}).get("id"),
+                    _k("entrada_cruzamento_origem", simbolo): (_ev_crz or {}).get("origem"),
                     _k("entrada_envio_ts", simbolo): t_envio,
                     _k("stop_liquido_atual", simbolo): None,   # a vigília inicializa (stop inicial da estratégia)
                     _k("stop_liquido_inicial", simbolo): None,
@@ -6351,6 +6797,22 @@ def _registrar_trade_lote_fechado(simbolo, ctx, realizado, taxas, liquido, estad
         "parcial_50": bool(estado.get(_k("parcial_50_feita", simbolo))),  # L2: a parcial executou?
         "decisao_6_secoes": estado.get(_k("entrada_decisao_6_secoes", simbolo)),  # L3: formato P1–P6
     })
+    # AL1 §5.2: liga o trade ao evento de cruzamento (entrada e/ou saída).
+    # O evento de entrada vira cruzamento_id do trade e tem seu trade_id
+    # atualizado do rótulo p/ o id real; o evento de saída (se houver)
+    # ganha trade_id + decisão de saída. Tudo best-effort.
+    _ev_entrada_id = estado.get(_k("entrada_cruzamento_id", simbolo))
+    _ev_entrada_org = estado.get(_k("entrada_cruzamento_origem", simbolo))
+    _ev_saida = _CRZ_SAIDA_PENDENTE.pop(simbolo, None)
+    if _ev_entrada_id:
+        trade["cruzamento_id"] = _ev_entrada_id
+        trade["cruzamento_origem"] = _ev_entrada_org
+        _cruzamento_atualizar_trade_id(_ev_entrada_id, trade["id"])
+    if isinstance(_ev_saida, dict) and _ev_saida.get("id"):
+        if not trade.get("cruzamento_id"):
+            trade["cruzamento_id"] = _ev_saida.get("id")
+            trade["cruzamento_origem"] = _ev_saida.get("origem")
+        _cruzamento_registrar_saida(_ev_saida, trade["id"], trade.get("motivo_saida"))
     _hist_registrar(trade)       # alimenta supervisor (pausa/risk-off) e auditor
     _seguro(_limiar_registrar_entrada, trade)   # LD4: 1 registro por entrada em limiares[] (B2)
     _seguro(_limiar_kill_switch_verificar)      # LD3: média(|s|=1) <= -0,50 com n>=12 desliga R4/R5
@@ -6457,8 +6919,9 @@ def _hist_registrar(trade):
                                            "entrada_preco", "saida_preco", "pico_pnl", "comp", "motivo_entrada", "piso", "regras_sombra",
                                            "limiar_entrada", "limiar_motivo", "limiar_base", "dist_ema200_pct", "cruz_ema200", "atr_entrada_pct",
                                            # L3: campos novos de instrumentação (P1/P6)
-                                           "ema200_1h", "spread_pct", "duracao_min",
-                                           "taxa_entrada_usdt", "taxa_saida_usdt", "funding_usdt", "overshoot_usdt", "parcial_50")})
+                                                           "ema200_1h", "spread_pct", "duracao_min",
+                                           "taxa_entrada_usdt", "taxa_saida_usdt", "funding_usdt", "overshoot_usdt", "parcial_50",
+                                           "cruzamento_id", "cruzamento_origem")})
         del h[:-200]
         try:
             tmp = HISTORICO_ARQUIVO + ".tmp"
@@ -8278,6 +8741,9 @@ def _assistente_verificar_alertas_preco(estado):
                   if isinstance(a, dict) and a.get("status") == "ativo"
                   and a.get("id") not in disparados_memoria]
         if not ativos:
+            # AL1: sem alerta de usuário ativo, o analista ainda roda
+            # (os níveis do analista independem dos alertas do usuário).
+            _assistente_verificar_cruzamentos_analista(estado, alertas, {}, [])
             return
         pares = sorted({a.get("par") for a in ativos if a.get("par")})
         precos = {}
@@ -8290,6 +8756,9 @@ def _assistente_verificar_alertas_preco(estado):
                            and preco > 0 else None)
         devidos = _ALERTAS_PRECO_MOD.disparados(ativos, precos)
         if not devidos:
+            # AL1: nenhum alerta de usuário devido neste minuto — o analista
+            # ainda roda com os preços já buscados.
+            _assistente_verificar_cruzamentos_analista(estado, alertas, precos, devidos)
             return
         ids_ok = []
         for alerta, _preco in devidos:
@@ -8312,9 +8781,175 @@ def _assistente_verificar_alertas_preco(estado):
         disparados_memoria.update(i for i in ids_ok if i)
         estado["alertas_preco_disparados"] = sorted(disparados_memoria)[-200:]
         _assistente_estado_salvar(estado)
+        # AL1: alertas de usuário disparados; o analista roda em seguida.
+        _assistente_verificar_cruzamentos_analista(estado, alertas, precos, devidos)
     except Exception as exc:
         try:
             log("[AlertasPreco] erro ao verificar alertas: %s" % exc)
+        except Exception:
+            pass
+
+
+
+# ================= AL1: TICK DE CRUZAMENTOS (ASSISTENTE) =================
+# Roda 1x/min dentro do bloco de alertas de preço (PR #79). Reutiliza os
+# preços já buscados p/ os alertas do usuário; busca os que faltam (até
+# 4 pares, ticker/price público, sem assinatura). Níveis armados do
+# usuário + redondos + EMA200 ±0,50% + bandas ±2%/±5% vs abertura 24h.
+# Confirmação no 2º tick (60 s); ruídos e confirmados vão p/ o B2
+# (estudos_mercado.json, cruzamentos[]); confirmados entram na fila
+# cruzamentos_pendentes (máx. 20) p/ o próximo ciclo do trader.
+
+def _cruzamentos_ema200_por_par():
+    """EMA200 1h por par p/ o tick: cache do assistente (TTL 300 s,
+    alimentado por analisar_e_operar) + leitura direta de _wl_cache
+    (sem refresh — nunca dispara chamada nova à Binance aqui)."""
+    out = {}
+    try:
+        estado_a = _assistente_estado_carregar()
+        cache = estado_a.get("cruzamentos_ema200") or {}
+        agora = time.time()
+        for par, item in (cache.items() if isinstance(cache, dict) else []):
+            if isinstance(item, dict) and item.get("valor"):
+                if agora - float(item.get("ts") or 0) <= 300:
+                    out[par] = float(item["valor"])
+        for w in (_wl_cache.get("lista") or []):
+            if isinstance(w, dict) and w.get("simbolo") and w.get("sinal"):
+                ema = (w.get("sinal") or {}).get("ema200_1h")
+                if ema:
+                    out[w["simbolo"]] = float(ema)
+    except Exception:
+        pass
+    return out
+
+
+def _cruzamentos_abertura_24h(pares):
+    """Abertura 24h por par (ticker/24hr, openPrice) p/ as bandas ±2%/±5%.
+    Cache de 900 s no estado do assistente (~0,27 chamada/min no total)."""
+    out = {}
+    try:
+        estado_a = _assistente_estado_carregar()
+        cache = estado_a.get("cruzamentos_abertura_24h") or {}
+        if not isinstance(cache, dict):
+            cache = {}
+        agora = time.time()
+        faltam = []
+        for par in (pares or []):
+            item = cache.get(par)
+            if isinstance(item, dict) and item.get("valor") and agora - float(item.get("ts") or 0) <= 900:
+                out[par] = float(item["valor"])
+            else:
+                faltam.append(par)
+        for par in faltam:
+            try:
+                t = binance_request("GET", "/fapi/v1/ticker/24hr", {"symbol": par}, assinado=False)
+                abertura = float((t or {}).get("openPrice") or 0)
+            except Exception:
+                abertura = 0.0
+            if abertura > 0:
+                out[par] = abertura
+                cache[par] = {"valor": abertura, "ts": agora}
+        if faltam:
+            estado_a["cruzamentos_abertura_24h"] = cache
+            _assistente_estado_salvar(estado_a)
+    except Exception:
+        pass
+    return out
+
+
+def _assistente_verificar_cruzamentos_analista(estado, alertas, precos, devidos):
+    """Tick do analista (§2): roda o tick_cruzamentos do módulo, registra
+    ruídos + confirmados no B2 e enfileira os confirmados p/ o trader.
+    Nunca levanta; nunca toca nos trades. O dedup usuário×redondo usa
+    os alertas que a #79 disparou neste minuto (mesmo nível, mesma
+    direção, 15 min)."""
+    if _ALERTAS_PRECO_MOD is None:
+        return
+    try:
+        pares = list(WATCHLIST_SYMBOLS) if WATCHLIST_SYMBOLS else [BINANCE_SYMBOL]
+        precos_atuais = dict(precos or {})
+        for par in pares:
+            if precos_atuais.get(par) is None:
+                try:
+                    p = _preco_atual(par)
+                    precos_atuais[par] = p if isinstance(p, (int, float)) and p > 0 else None
+                except Exception:
+                    precos_atuais[par] = None
+        estado_a = _assistente_estado_carregar()
+        estado_crz = estado_a.get("cruzamentos_estado") or {}
+        if not isinstance(estado_crz, dict):
+            estado_crz = {}
+        # devidos = [(alerta, preco)] que a #79 disparou neste minuto
+        # (é o que o módulo usa p/ o dedup usuário×redondo); sem alerta
+        # devido, [] — o analista não depende dos alertas do usuário.
+        # O módulo devolve a tupla (confirmados, ruidos, cruz_estado).
+        resultado = _ALERTAS_PRECO_MOD.tick_cruzamentos(
+            estado_crz, precos_atuais,
+            ema200_por_par=_cruzamentos_ema200_por_par(),
+            open24h_por_par=_cruzamentos_abertura_24h(pares),
+            alertas_usuario_devidos=list(devidos or []),
+            agora=time.time())
+        if not isinstance(resultado, (tuple, list)) or len(resultado) != 3:
+            return
+        confirmados, ruidos, estado_crz_novo = resultado
+        if isinstance(estado_crz_novo, dict):
+            estado_crz = estado_crz_novo
+        estado_a["cruzamentos_estado"] = estado_crz
+        _assistente_estado_salvar(estado_a)
+        # 1) Registro no B2 (ruídos + confirmados, merge por id).
+        for evento in (ruidos or []) + (confirmados or []):
+            ok = _seguro(_ALERTAS_PRECO_MOD.registrar_cruzamento,
+                         _assistente_b2_get, _assistente_b2_existe, _assistente_b2_put,
+                         evento)
+            if not ok:
+                _cruzamento_contar_sem_registro()
+        # 2) Confirmados -> fila p/ o próximo ciclo do trader (máx. 20).
+        confirmados = confirmados or []
+        if confirmados:
+            pendentes = estado_a.get("cruzamentos_pendentes") or []
+            for evento in confirmados:
+                if not any(isinstance(p, dict) and p.get("id") == evento.get("id") for p in pendentes):
+                    pendentes.append(evento)
+            while len(pendentes) > 20:
+                pendentes.pop(0)  # o mais antigo sai (o varredor já o marcaria expirado)
+            estado_a["cruzamentos_pendentes"] = pendentes
+            _assistente_estado_salvar(estado_a)
+            log("[Cruzamentos] %d confirmado(s) enfileirado(s) p/ o próximo ciclo: %s."
+                % (len(confirmados),
+                   ", ".join("%s %s %s" % (e.get("simbolo"), e.get("origem"), e.get("nivel"))
+                             for e in confirmados)))
+        for evento in (ruidos or []):
+            log("[Cruzamentos] ruído descartado: %s %s %s (pavio, sem confirmação no 2º tick)."
+                % (evento.get("simbolo"), evento.get("origem"), evento.get("nivel")))
+    except Exception as exc:
+        try:
+            log("[Cruzamentos] erro no tick do analista: %s" % exc)
+        except Exception:
+            pass
+
+
+def _assistente_varrer_cruzamentos_expirados(estado):
+    """Varredor 1x/min (§6.2): marca no B2 os eventos confirmados há +5 min
+    sem reavaliação (ou órfãos de restart — boot em _inicio_bot_ts, C4)
+    e poda a fila de pendentes. Nunca levanta."""
+    if _ALERTAS_PRECO_MOD is None:
+        return
+    try:
+        estado_a = _assistente_estado_carregar()
+        n = _seguro(_ALERTAS_PRECO_MOD.varrer_expirados,
+                    _assistente_b2_get, _assistente_b2_existe, _assistente_b2_put,
+                    _inicio_bot_ts, time.time())
+        if isinstance(n, int) and n > 0:
+            log("[Cruzamentos] varredor marcou %d evento(s) expirado(s)/órfão(s) no B2." % n)
+        pendentes = estado_a.get("cruzamentos_pendentes") or []
+        vivos, expirados = _ALERTAS_PRECO_MOD.podar_pendentes_expirados(pendentes, time.time())
+        if len(vivos) != len(pendentes):
+            estado_a["cruzamentos_pendentes"] = vivos
+            _assistente_estado_salvar(estado_a)
+            log("[Cruzamentos] varredor podou %d pendente(s) expirado(s)." % len(expirados))
+    except Exception as exc:
+        try:
+            log("[Cruzamentos] erro no varredor de cruzamentos: %s" % exc)
         except Exception:
             pass
 
@@ -8564,7 +9199,14 @@ def _assistente_estado_carregar():
               "lembretes_ultima_checagem_ts": 0,
               "lembretes_disparados": [],
               "alertas_preco_ultima_checagem_ts": 0,
-              "alertas_preco_disparados": []}
+              "alertas_preco_disparados": [],
+              # AL1: estado dos cruzamentos (níveis armados, pendentes, caches).
+              "cruzamentos_estado": {},
+              "cruzamentos_ema200": {},
+              "cruzamentos_abertura_24h": {},
+              "cruzamentos_pendentes": [],
+              "cruzamentos_ultimo_gatilho": {},
+              "cruzamentos_sem_registro_24h": {}}
     try:
         with open(_ASSISTENTE_ESTADO_ARQUIVO, "r", encoding="utf-8") as f:
             dados = json.load(f)
@@ -8572,6 +9214,10 @@ def _assistente_estado_carregar():
             estado.update(dados)
     except Exception:
         pass
+    # AL1: filas transitórias não sobrevivem ao restart (o fato fica no B2;
+    # o varredor marca os eventos órfãos). Só limpa o que veio do disco.
+    estado.pop("cruzamentos_pendentes", None)
+    (estado.get("cruzamentos_estado") or {}).pop("candidatos", None)
     _ASSISTENTE_ESTADO = estado
     return estado
 
@@ -8596,7 +9242,8 @@ def _assistente_tick_agendador():
     resumo da noite (1x/dia, horario configuravel) + lembretes vencidos
     (no maximo 1x/minuto) + alertas de preco (no maximo 1x/minuto) +
     alerta quando o Ahmia volta (no maximo 1x/hora). Nunca levanta
-    exceção e nunca toca nos trades."""
+    exceção; alimenta o analista com cruzamentos confirmados, mas nunca
+    abre/fecha ordens nem muda parâmetros de risco (AL1, N1–N10)."""
     try:
         agora = _assistente_agora_brasilia()
         estado = _assistente_estado_carregar()
@@ -8637,6 +9284,8 @@ def _assistente_tick_agendador():
             estado["alertas_preco_ultima_checagem_ts"] = agora_ts
             _assistente_estado_salvar(estado)
             _assistente_verificar_alertas_preco(estado)
+            # AL1: expira eventos órfãos (5 min sem reavaliação / restart).
+            _assistente_varrer_cruzamentos_expirados(estado)
         # Ahmia: no máximo 1x por hora; alerta só na virada
         # "fora do ar" -> "respondendo".
         agora_ts = time.time()
@@ -9937,8 +10586,9 @@ def main():
                 tratar_update(att)
 
             # ZEUS ASSISTENTE (aditivo): checagem barata de horário, 1x por
-            # iteração; nunca toca nos trades — só lê a hora e, no máximo,
-            # envia o resumo das 07:30 / alerta do Ahmia.
+            # iteração; não abre/fecha ordens — só lê a hora, alimenta o
+            # analista com cruzamentos (AL1) e, no máximo, envia o resumo
+            # das 07:30 / alerta do Ahmia.
             _assistente_tick_agendador()
 
         except Exception as e:
