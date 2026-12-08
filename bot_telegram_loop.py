@@ -4372,6 +4372,7 @@ def analisar_e_operar():
     simbolos_abertos = {p["simbolo"] for p in (abertas or [])}
     decisao = {"acao": "WAIT", "motivo": "Sem vantagem clara", "tamanho": 0}
     acao = "WAIT"
+    prop_vaga = {}
     stop_pct = tp_pct = None
     simbolo = BINANCE_SYMBOL  # ativo em que esta decisão (e a eventual ordem) vale
 
