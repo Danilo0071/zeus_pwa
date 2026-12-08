@@ -7069,6 +7069,24 @@ def _assistente_propostas_pendentes():
     return pendentes
 
 
+def _assistente_propostas_listar():
+    """Lista as propostas pendentes (mesmo texto do ramo exato).
+
+    Usado pelo ramo exato ("propostas") e pelo ramo do detector
+    ("tem alguma proposta?"): a mesma listagem nos dois caminhos.
+    So leitura; nunca inventa proposta.
+    """
+    pendentes = _assistente_propostas_pendentes()
+    if not pendentes:
+        return "📬 Nenhuma proposta pendente no momento."
+    linhas = ["📬 Propostas pendentes:"]
+    for p in pendentes:
+        linhas.append("• %s — %s" % (p.get("id", "?"), p.get("titulo", "?")))
+    linhas.append("")
+    linhas.append("Toque em ✅ Sim / ❌ Não na mensagem da proposta, ou responda CONFIRMAR <id> / CANCELAR <id>.")
+    return "\n".join(linhas)
+
+
 # ---------------------------------------------------------------------------
 # Rotina forte: lembretes, noticias no briefing, resumo da noite,
 # pesquisa profunda (agentes/zeus_rotina_forte.py)
@@ -8224,6 +8242,12 @@ def _assistente_responder_interno(texto, chat_id):
                     "spotify_tocando": "tocando",
                 }[_int2]
                 return _tg_spotify_comando(_acao_sp, _arg2)
+            if _int2 == "propostas":
+                # "Tem alguma proposta?" — o detector ja reconhece as
+                # formas naturais; antes nao havia ramo e a frase caia
+                # na LLM. Mesma listagem do ramo exato abaixo (antes
+                # de pendencias, como no detector e no app).
+                return _assistente_propostas_listar()
             if _int2 == "pendencias":
                 # "Zeus, o que ficou pendente?" — agregacao das 3
                 # fontes (candidatos, propostas, pergunta de faixa).
@@ -8251,15 +8275,7 @@ def _assistente_responder_interno(texto, chat_id):
     # Propostas pendentes
     if n in ("zeus propostas", "propostas", "propostas pendentes",
              "ver propostas", "listar propostas"):
-        pendentes = _assistente_propostas_pendentes()
-        if not pendentes:
-            return "📬 Nenhuma proposta pendente no momento."
-        linhas = ["📬 Propostas pendentes:"]
-        for p in pendentes:
-            linhas.append("• %s — %s" % (p.get("id", "?"), p.get("titulo", "?")))
-        linhas.append("")
-        linhas.append("Toque em ✅ Sim / ❌ Não na mensagem da proposta, ou responda CONFIRMAR <id> / CANCELAR <id>.")
-        return "\n".join(linhas)
+        return _assistente_propostas_listar()
 
     # Pendencias (mesmo guarda do ramo exato de propostas: funciona
     # mesmo sem o detector). "Zeus, ..." com virgula e "?" sao
