@@ -71,6 +71,11 @@ except Exception:
     _SENTIMENTO_MOD = None
 ZEUS_SENTIMENTO_OK = _SENTIMENTO_MOD is not None
 try:
+    import zeus_saida_analista as _SAIDA_MOD
+except Exception:
+    _SAIDA_MOD = None
+ZEUS_SAIDA_OK = _SAIDA_MOD is not None
+try:
     import zeus_licoes as _LICOES_MOD
 except Exception:
     _LICOES_MOD = None
