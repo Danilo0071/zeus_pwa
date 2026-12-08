@@ -151,7 +151,7 @@ TAXA_TAKER_PCT = float(os.getenv("TAXA_TAKER_PCT", "0.05"))        # taxa por la
 SLIPPAGE_PCT = float(os.getenv("SLIPPAGE_PCT", "0.02"))            # folga de slippage por lado (%)
 TAXA_MAKER_PCT = float(os.getenv("TAXA_MAKER_PCT", "0.02"))        # taxa maker por lado (%) para ordens LIMIT post-only
 FUNDING_MARGEM_PCT = float(os.getenv("FUNDING_MARGEM_PCT", "0.01"))  # margem de segurança de funding (%) embutida no custo
-FATOR_TAXA_MIN = max(1.5, float(os.getenv("FATOR_TAXA_MIN", "1.5")))  # alvo técnico precisa ser >= 1,5x o custo total ida+volta; piso rígido 1,5 (antes 2,0 — o piso de ATR em _vetos_sinal é max(MIN_ATR_PCT, FATOR_TAXA_MIN x custo), então 2,0x0,10% = 0,20% dominava o MIN_ATR_PCT e travava o ATR; 1,5x0,10% = 0,15%)
+FATOR_TAXA_MIN = max(0.8, float(os.getenv("FATOR_TAXA_MIN", "0.8")))  # alvo técnico precisa ser >= 0,8x o custo total ida+volta; piso rígido 0,8 (antes 1,5 — o piso de ATR em _vetos_sinal é max(MIN_ATR_PCT, FATOR_TAXA_MIN x custo), então 0,8x0,10% = 0,08% = MIN_ATR_PCT; 1,5x0,10% = 0,15% travava o ATR)
 ENTRADA_LIMIT = os.getenv("ENTRADA_LIMIT", "true").lower() == "true"  # entradas via LIMIT post-only (maker)
 LIMIT_FALLBACK_MARKET = os.getenv("LIMIT_FALLBACK_MARKET", "false").lower() == "true"  # entrada a mercado se a limit não executar
 SAIDA_LIMIT_NAO_URGENTE = os.getenv("SAIDA_LIMIT_NAO_URGENTE", "true").lower() == "true"  # TP/trailing/tempo via limit (stop e reversão sempre a mercado)
@@ -177,10 +177,10 @@ SCORE_FORTE = max(3, int(os.getenv("SCORE_FORTE", "3")))
 EXIGIR_TENDENCIA_ALINHADA = os.getenv("EXIGIR_TENDENCIA_ALINHADA", "true").lower() == "true"  # 15m e 1h na mesma direção
 EXIGIR_EMA200_1H = os.getenv("EXIGIR_EMA200_1H", "true").lower() == "true"  # LONG só acima / SHORT só abaixo da EMA200 de 1h
 EMA200_CRUZAMENTOS_MAX = int(os.getenv("EMA200_CRUZAMENTOS_MAX", "4"))     # >= 4 cruzamentos em 24h = lateral: não opera
-VOL_RATIO_MIN = max(1.0, float(os.getenv("VOL_RATIO_MIN", "1.0")))  # volume recente (2 candles 15m) / média de 20 candles; piso rígido 1.0 (antes 1.2). O ratio tem mediana ~1,0 por construção (média recente vs a própria média móvel): exigir 1,2 vetava a maioria dos candles — inclusive um LONG +4 com x0,74. Com 1,0 o volume só precisa estar na média; volume fraco de verdade (x0,74) continua vetado.
+VOL_RATIO_MIN = max(0.85, float(os.getenv("VOL_RATIO_MIN", "0.85")))  # volume recente (2 candles 15m) / média de 20 candles; piso rígido 0.85 (antes 1.0). O ratio tem mediana ~1,0 por construção (média recente vs a própria média móvel): exigir 1,2 vetava a maioria dos candles — inclusive um LONG +4 com x0,74. Com 0,85 o volume pode estar 15% abaixo da média; volume fraco de verdade (x0,74) continua vetado.
 MIN_ATR_PCT = max(0.08, float(os.getenv("MIN_ATR_PCT", "0.08")))   # mercado "morto" abaixo disso; piso rígido 0.08 (antes 0.12 — mas o piso efetivo era 0,20% via FATOR_TAXA_MIN x custo; ver FATOR_TAXA_MIN)
-STOP_MIN_PCT = float(os.getenv("STOP_MIN_PCT", "0.6"))
-STOP_MAX_PCT = float(os.getenv("STOP_MAX_PCT", "1.5"))
+STOP_MIN_PCT = float(os.getenv("STOP_MIN_PCT", "1.2"))
+STOP_MAX_PCT = float(os.getenv("STOP_MAX_PCT", "3.0"))
 ATR_STOP_MULT = float(os.getenv("ATR_STOP_MULT", "2.0"))
 RR_MINIMO = max(1.8, float(os.getenv("RR_MINIMO", "1.8")))          # relação mínima risco:retorno (1 : 1,8)
 ALVO_RR = max(RR_MINIMO, float(os.getenv("ALVO_RR", "2.0")))       # take profit = stop x RR (nunca abaixo do mínimo)
@@ -234,6 +234,7 @@ REGRA_T_MIN = float(os.getenv("REGRA_T_MIN", "1.0"))                 # t-stat m�
 REGRA_SOMA_GANHO_MIN = float(os.getenv("REGRA_SOMA_GANHO_MIN", "1.0"))  # soma líquida mínima (positiva) p/ reforço
 HIST_B2 = "memoria/historico_trades.json"      # espelho do histórico no B2 (antes era literal solto no código)
 REGRAS_B2 = "memoria/regras_aprendidas.json"   # regras aprendidas no B2 (antes era literal solto no código)
+BLOQUEIOS_B2 = "memoria/bloqueios_trades.json"  # L3: contadores de bloqueio por hora no B2 (P6)
 LLM_VETO_AUDIT_MIN_N = int(os.getenv("LLM_VETO_AUDIT_MIN_N", "20"))  # vetos avaliados antes de julgar o LLM
 LLM_VETO_ACERTO_MIN = float(os.getenv("LLM_VETO_ACERTO_MIN", "0.40"))  # abaixo disso o veto do LLM é ignorado
 SAIDA_MAKER_QUICK_TP_SEG = int(os.getenv("SAIDA_MAKER_QUICK_TP_SEG", "4"))  # QUICK_TP tenta ordem limit (maker) por N s; 0 desliga
@@ -291,16 +292,16 @@ TEMPO_TRADE = int(os.getenv("TEMPO_TRADE", "300"))
 TEMPO_RELATORIO_HORARIO = int(os.getenv("TEMPO_RELATORIO_HORARIO", "3600"))
 
 # ---- Motor 4x: capital, loop em duas velocidades e trailing em degraus ----
-MAX_CAPITAL_PCT = 0.10          # margem máxima por trade: 10% do capital disponível (x LEVERAGE de notional)
+MAX_CAPITAL_PCT = 0.05          # margem máxima por trade: 5% do capital disponível (x LEVERAGE de notional)
 INTERVALO_VIGILIA_SEG = 3       # com posição aberta (API leve, sem LLM)
 INTERVALO_VARREDURA_SEG = 20    # sem posição (sinais locais/cache)
-STEP_SIZE_USDT = 1.00
-STEP_BUFFER_USDT = 0.10         # degrau N arma quando pnl_liquido >= N*STEP + BUFFER; o stop sobe para N*STEP
+STEP_SIZE_USDT = 2.00
+STEP_BUFFER_USDT = 0.20         # degrau N arma quando pnl_liquido >= N*STEP + BUFFER; o stop sobe para N*STEP
 QUICK_TP_CAP_USDT = float(os.getenv("QUICK_TP_CAP_USDT", "0"))  # 0 = SEM teto: o stop continua subindo degrau a degrau (5, 6, 7...)
 MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em USDT)
-MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # teto da perda LÍQUIDA por trade: 0,40% do notional (0 desliga)
-BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "0.60"))   # lucro líquido que arma a trava de empate (0 desliga)
-BE_STOP_USDT = max(0.0, float(os.getenv("BE_STOP_USDT", "0.30")))  # stop líquido depois de armada a trava de empate: +0.30 garante lucro quando a trava arma (antes 0.00 = empate de verdade)
+MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.80"))  # teto da perda LÍQUIDA por trade: 0,80% do notional (0 desliga) — MESMO teto em USDT (3,747): o % dobra SÓ porque o notional cai pela metade
+BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "1.20"))   # lucro líquido que arma a trava de empate (0 desliga)
+BE_STOP_USDT = max(0.0, float(os.getenv("BE_STOP_USDT", "0.60")))  # stop líquido depois de armada a trava de empate: +0.60 garante lucro quando a trava arma (antes +0.30)
 
 # ---- Agentes (supervisor + auditor) ----
 HISTORICO_ARQUIVO = os.getenv("HISTORICO_ARQUIVO", "historico_zeus.json")
@@ -319,7 +320,7 @@ LOTE_PISO_RECOMECO_USDT = 10.0     # lote que afunda -10 USDT é arquivado e a c
 FUNDING_GUARDA_PCT = float(os.getenv("FUNDING_GUARDA_PCT", "0.005"))  # funding contra o lado a partir de 0,005%...
 FUNDING_GUARDA_MIN = int(os.getenv("FUNDING_GUARDA_MIN", "15"))       # ...não abre faltando <= 15 min p/ a cobrança
 MAX_SPREAD_PCT = float(os.getenv("MAX_SPREAD_PCT", "0.03"))   # não entra se o spread bid/ask passar de 0,03%
-MAX_HOLD_SEG = int(os.getenv("MAX_HOLD_SEG", "5400"))         # 90 min sem armar nenhum degrau: libera a vaga (0 desliga)
+MAX_HOLD_SEG = int(os.getenv("MAX_HOLD_SEG", "14400"))        # 240 min sem armar nenhum degrau: libera a vaga (0 desliga)
 IDLE_ALERTA_SEG = 1800   # sem entrar há 30 min (e sem posição): avisa no Telegram o porquê
 PROTECAO_TP_EXCHANGE = False    # sem alvo fixo na Binance: quem realiza lucro são os degraus
 FUNDING_CONSULTA_SEG = 60
@@ -361,6 +362,7 @@ _alavancagem_simbolos = set()  # símbolos com alavancagem já configurada nesta
 _ultimo_arme_ts_sim = {}     # por símbolo
 _ultima_verif_ts_sim = {}    # por símbolo
 _pendente_custos_sim = {}    # taxas/funding ainda sem fechamento, por símbolo
+_pendente_realizado_sim = {}  # L2: REALIZED_PNL de parciais ainda sem fechamento, por símbolo
 _licoes_cache = {"padroes_positivos": [], "alertas_negativos": [], "total_avaliados": 0}
 _licoes_carregadas = False
 _ultimo_pnl_realizado_avaliado = None  # mantido por compatibilidade
@@ -777,6 +779,7 @@ def _persistir_contadores():
     _restaurar_contadores()
     if _snapshot_contadores() != _contadores_salvos:
         salvar_estado()
+    _seguro(_persistir_bloqueios_b2)  # L3: snapshot dos bloqueios 1x/hora no B2
 
 
 # ================= DIÁRIO DE ACERTO E ERRO NOS TRADES (B2) =================
@@ -1542,6 +1545,17 @@ def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo
         _pendente_custos_sim[simbolo] = pendente + custos
         return False
 
+    # L2: um REALIZED_PNL com a posição ainda aberta é a parcial de 50% — acumula e espera o
+    # fechamento final, em vez de registrar um trade fantasma. O bucket some no restart (mesma
+    # limitação do _pendente_custos_sim); nesse caso o trade final subconta a parcial.
+    pendente_realizado = _pendente_realizado_sim.get(simbolo, 0.0)
+    if _posicao_atual_simbolo(simbolo) != 0:
+        _pendente_realizado_sim[simbolo] = pendente_realizado + realizado
+        _pendente_custos_sim[simbolo] = pendente + custos
+        return False
+    realizado += pendente_realizado
+    _pendente_realizado_sim[simbolo] = 0.0
+
     liquido = realizado + custos + pendente
     taxas = custos + pendente
     _pendente_custos_sim[simbolo] = 0.0
@@ -1784,6 +1798,37 @@ def _avaliar_direcoes(sinal):
     return {"direcao": direcao, "lado": lado, "score": score, "detalhe": detalhe}
 
 
+def _decisao_6_secoes(sinal, simbolo, lado, preco, qtd, stop_pct, tp_pct, motivo, spread_pct=None):
+    """Formato de decisão em 6 seções (agência P1–P6, §7.5 do desenho): SÓ REGISTRO, zero mudança em
+    decisão. Vai para o log_acao no B2 (trades/log_*.json) de cada entrada e é re-renderizado no
+    relatório por trade (_relatar_trade_telegram). Valores exatos, sem LLM."""
+    sinal = sinal or {}
+    comp = sinal.get("componentes") or {}
+    comp_txt = " | ".join(f"{nome} {comp[k]:+d}" for k, nome in _NOMES_COMPONENTES if k in comp)
+    stop_usdt = -abs(qtd) * preco * float(stop_pct or 0.0) / 100.0 if qtd and preco else None
+    alvo_usdt = abs(qtd) * preco * float(tp_pct or 0.0) / 100.0 if qtd and preco else None
+    return {
+        "dados": {"simbolo": simbolo, "spread_pct": spread_pct,
+                  "funding_pct": sinal.get("funding_pct"), "preco": preco},
+        "analista": {"score": sinal.get("score"), "componentes": comp_txt or None,
+                     "ema200_1h": sinal.get("ema200_1h"), "cruz_ema200": sinal.get("cruz_ema200"),
+                     "regime_1h": sinal.get("tendencia_1h"), "atr_pct": sinal.get("atr_pct"),
+                     "rsi": sinal.get("rsi"), "vol_ratio": sinal.get("vol_ratio")},
+        "estrategista": {"par_escolhido": simbolo, "lado": lado},
+        "gerente_risco": {"stop_pct": stop_pct,
+                          "stop_usdt": round(stop_usdt, 4) if stop_usdt is not None else None,
+                          "alvo_pct": tp_pct,
+                          "alvo_usdt": round(alvo_usdt, 4) if alvo_usdt is not None else None,
+                          "rr": round(float(tp_pct) / float(stop_pct), 2) if stop_pct and tp_pct else None,
+                          "veredito": "APROVADO"},
+        "execucao": {"entrada_preco": preco, "qtd": qtd, "alavancagem": LEVERAGE,
+                     "parcial_50_em_usdt": 1.10,
+                     "alvo_final": "escada (degraus de 1,00 USDT, stop acompanha)",
+                     "protecao": "stop na exchange + guarda local"},
+        "validador_final": {"veredito": "EXECUTAR", "justificativa": (motivo or "")[:160]},
+    }
+
+
 def _anotar_decisao(decisao, av):
     """Grava na decisão a direção avaliada (pelo score) e a acionada (pela ação), para logs e relatórios."""
     acao = str(decisao.get("acao", "WAIT")).upper()
@@ -1832,13 +1877,13 @@ def _vetos_sinal(lado, sinal):
     e200 = sinal.get("ema200_1h")
     if EXIGIR_EMA200_1H and e200:
         preco_ref = sinal.get("preco") or 0.0
-        if sinal.get("cruz_ema200", 0) >= EMA200_CRUZAMENTOS_MAX:
+        if sinal.get("cruz_ema200", 0) >= EMA200_CRUZAMENTOS_MAX and abs(int(sinal.get("score", 0))) != 4:
             return (f"mercado lateral: preço cruzou a EMA200 de 1h {sinal['cruz_ema200']}x nas últimas 24h "
                     f"(>= {EMA200_CRUZAMENTOS_MAX})")
         # Contra o regime (preço do lado "errado" da EMA200 1h) só entra com score FORTE: o veto de
         # regime era o bloqueador dominante (72% das não-entradas) e travava até sinais com RSI+momentum
         # confirmando. Score ±3/±4 exige 3+ dos 4 componentes alinhados; score ±2 continua vetado.
-        # O veto de mercado lateral (cruzamentos) acima continua absoluto. SCORE_FORTE já é o limiar
+        # O veto de mercado lateral (cruzamentos) acima dispensa com score ±4 (os 4 componentes alinhados). SCORE_FORTE já é o limiar
         # de "lado arriscado" do código (lado com histórico ruim também exige ±3).
         contra_regime = (lado == "BUY" and preco_ref <= e200) or (lado == "SELL" and preco_ref >= e200)
         if contra_regime and abs(int(sinal.get("score", 0))) < SCORE_FORTE:
@@ -1848,9 +1893,9 @@ def _vetos_sinal(lado, sinal):
     vr = sinal.get("vol_ratio")
     if vr is not None and vr < VOL_RATIO_MIN:
         return f"volume fraco (x{vr:.2f} da média < x{VOL_RATIO_MIN:.2f}): movimento sem confirmação"
-    if lado == "BUY" and sinal["rsi"] >= 75:
+    if lado == "BUY" and sinal["rsi"] >= 80:
         return f"RSI esticado ({sinal['rsi']}): evitando comprar topo"
-    if lado == "SELL" and sinal["rsi"] <= 25:
+    if lado == "SELL" and sinal["rsi"] <= 20:
         return f"RSI esticado ({sinal['rsi']}): evitando vender fundo"
     f = sinal.get("funding_pct")
     if f is not None:
@@ -1962,8 +2007,8 @@ def _spread_pct(simbolo):
 
 
 def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None):
-    """Tamanho da posição: margem <= MAX_CAPITAL_PCT (10%) do capital disponível, com alavancagem LEVERAGE (2x)
-    aplicada sobre essa margem (notional máx. = capital x 10% x LEVERAGE). Usa os filtros do próprio símbolo e confere a
+    """Tamanho da posição: margem <= MAX_CAPITAL_PCT (5%) do capital disponível, com alavancagem LEVERAGE (2x)
+    aplicada sobre essa margem (notional máx. = capital x 5% x LEVERAGE). Usa os filtros do próprio símbolo e confere a
     distância de liquidação. Retorna 0.0 se o notional mínimo da Binance não couber dentro do teto."""
     f = _filtros_simbolo(simbolo)
     if f is None or preco <= 0 or saldo_usdt <= 0:
@@ -2457,11 +2502,14 @@ def fechar_posicao(pos, motivo, simbolo=None):
     # Libera as ordens de proteção para não conflitar com o fechamento (reduce-only duplicado); rearma se falhar
     nivel_prev = carregar_estado().get(_k("stop_ex_pct", simbolo))
     _seguro(_limpar_ordens_protecao, False, simbolo)
-    quick_maker = SAIDA_MAKER_QUICK_TP_SEG > 0 and motivo.startswith("QUICK_TP")
-    urgente = motivo.startswith(("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS", "STEP_TRAILING_TP", "BREAKEVEN_STOP")) \
+    # L1 (agência P5/A1): BREAKEVEN_STOP e STEP_TRAILING_TP NÃO são urgentes — o preço está a favor
+    # (degrau) ou no zero (trava); tentam maker primeiro (LIMIT reduce-only GTX por 4 s, fallback a
+    # mercado). STOP_LOSS continua a mercado: é urgente e não pode esperar o livro.
+    quick_maker = SAIDA_MAKER_QUICK_TP_SEG > 0 and motivo.startswith(("QUICK_TP", "BREAKEVEN_STOP", "STEP_TRAILING_TP"))
+    urgente = motivo.startswith(("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS")) \
         or (motivo.startswith("QUICK_TP") and not quick_maker)
     if (SAIDA_LIMIT_NAO_URGENTE and not urgente) or quick_maker:
-        # QUICK_TP (o preço está a favor) / tempo máximo: tenta maker primeiro; o resto vai a mercado para garantir o fechamento
+        # BE / degrau / QUICK_TP (preço a favor ou no zero) / tempo máximo: tenta maker primeiro; o resto vai a mercado para garantir o fechamento
         ordem, ok, _q = enviar_ordem_limit(lado_fecha, abs(pos["qtd"]), reduce_only=True, fallback_market=True,
                                            espera_seg=(SAIDA_MAKER_QUICK_TP_SEG if quick_maker else 6), simbolo=simbolo)
     else:
@@ -2617,13 +2665,24 @@ def calcular_pnl_liquido(pos, simbolo, est=None):
     return pnl, {"pnl_nr": pos["pnl_nr"], "taxa_entrada": taxa_ent, "taxa_saida_est": taxa_saida, "funding": funding}
 
 
-def avaliar_degraus(pnl_liquido, stop_liquido_atual, ultimo_degrau_armado):
+def avaliar_degraus(pnl_liquido, stop_liquido_atual, ultimo_degrau_armado, step=None, buffer=None):
     """Para o maior N >= 1 com pnl_liquido >= N*STEP + BUFFER e N > ultimo_degrau_armado: arma o degrau N e sobe o
-    stop para N*STEP (nunca recua). Retorna (stop_liquido_atual, ultimo_degrau_armado)."""
-    n = int(math.floor((pnl_liquido - STEP_BUFFER_USDT) / STEP_SIZE_USDT + 1e-9))
+    stop para N*STEP (nunca recua). Retorna (stop_liquido_atual, ultimo_degrau_armado). step/buffer são os
+    degraus em USDT (padrão 1,00/0,10); após a parcial de 50% (L2) valem a metade (0,50/0,05)."""
+    step = STEP_SIZE_USDT if step is None else step
+    buffer = STEP_BUFFER_USDT if buffer is None else buffer
+    n = int(math.floor((pnl_liquido - buffer) / step + 1e-9))
     if n >= 1 and n > ultimo_degrau_armado:
-        return max(stop_liquido_atual, n * STEP_SIZE_USDT), n
+        return max(stop_liquido_atual, n * step), n
     return stop_liquido_atual, ultimo_degrau_armado
+
+
+def _escala_degraus(est, simbolo):
+    """(step, buffer) dos degraus em USDT. Após a parcial de 50% (L2), a metade restante rende metade
+    do pnl por movimento de preço — os degraus escalam junto (0,50/0,05 em vez de 1,00/0,10), para o
+    degrau 2 da metade restante equivaler ao mesmo preço do degrau 2 da posição cheia."""
+    fator = float(est.get(_k("parcial_fator", simbolo)) or 1.0)
+    return STEP_SIZE_USDT * fator, STEP_BUFFER_USDT * fator
 
 
 def decidir_saida_degraus(pnl_liquido, stop_liquido_atual):
@@ -2638,6 +2697,45 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual):
             return "BREAKEVEN_STOP"
         return "STOP_LOSS"
     return None
+
+
+def _fechar_parcial_50(pos, simbolo, pnl_liquido):
+    """L2 (agência P5 — parcial): ao tocar o degrau 1 (+1,10 USDT líquidos), realiza 50% da posição
+    via maker-first (LIMIT reduce-only GTX por SAIDA_MAKER_QUICK_TP_SEG, fallback a mercado) e escala
+    os stops pela metade restante (stop líquido e taxa de entrada x fração restante; degraus passam a
+    0,50/0,05). O resto segue na escada; a parcial NÃO fecha o trade. O stop espelhado na exchange é
+    closePosition, então continua válido para a metade restante sem rearme. Retorna True se executou
+    alguma quantidade (a escala usa a fração realmente restante, não 0,5 presumido)."""
+    est = carregar_estado()
+    if est.get(_k("parcial_50_feita", simbolo)):
+        return False
+    qtd_total = abs(pos["qtd"])
+    f = _filtros_simbolo(simbolo)
+    if f is None or qtd_total <= 0:
+        return False
+    fator = 10 ** f["qty_dec"]
+    qtd_parcial = math.floor(qtd_total * 0.5 * fator + 1e-9) / fator
+    if qtd_parcial <= 0 or qtd_total - qtd_parcial <= 0:
+        return False
+    lado_fecha = "SELL" if pos["qtd"] > 0 else "BUY"
+    ordem, ok, executado = enviar_ordem_limit(lado_fecha, qtd_parcial, reduce_only=True, fallback_market=True,
+                                               espera_seg=SAIDA_MAKER_QUICK_TP_SEG, simbolo=simbolo)
+    if executado <= 0:
+        log(f"[Parcial] Falha ao realizar 50% de {simbolo} (pnl {pnl_liquido:+.2f}): {ordem}")
+        return False
+    fracao_restante = max(0.0, (qtd_total - executado) / qtd_total)
+    stop_atual = float(est.get(_k("stop_liquido_atual", simbolo)) or 0.0)
+    taxa_ent = float(est.get(_k("taxa_entrada_usdt", simbolo)) or 0.0)
+    _salvar_pos(simbolo,
+                stop_liquido_atual=round(stop_atual * fracao_restante, 6),
+                taxa_entrada_usdt=round(taxa_ent * fracao_restante, 6),
+                parcial_50_feita=True,
+                parcial_fator=fracao_restante)
+    _tg_enviar_com_voz(f"✂️ Zeus parcial 50% {simbolo}: {executado} realizados em +{pnl_liquido:.2f} USDT líquidos "
+                       f"(maker); o resto segue na escada com stop em {stop_atual * fracao_restante:+.2f} USDT.")
+    log(f"[Parcial] 50% de {simbolo} realizados ({executado} @ pnl {pnl_liquido:+.2f}); "
+        f"stop {stop_atual:+.2f} -> {stop_atual * fracao_restante:+.2f}.")
+    return True
 
 
 def _pct_stop_liquido(pos, stop_liq, comp):
@@ -2658,7 +2756,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         pnl, comp = calcular_pnl_liquido(pos, simbolo, est)
         stop = float(est.get(_k("stop_liquido_atual", simbolo)))
         ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
-        stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult)
+        passo, folga = _escala_degraus(est, simbolo)
+        stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         if MAX_PERDA_NOTIONAL_PCT:  # teto de perda por trade (vale também para posição já aberta)
@@ -2667,6 +2766,17 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= BE_GATILHO_USDT and stop_novo < BE_STOP_USDT):
             stop_novo, titulo = BE_STOP_USDT, "trava de empate armada"
+        # L2 — parcial de 50% no degrau 1 (+1,10 USDT líquidos): só na primeira vez que o degrau 1
+        # arma (ult 0 -> >= 1). Se executar, recalcula pnl/stop contra a metade restante.
+        if ult_novo >= 1 and ult == 0 and not est.get(_k("parcial_50_feita", simbolo)):
+            if _seguro(_fechar_parcial_50, pos, simbolo, pnl):
+                pos = _posicao_detalhe(simbolo) or pos
+                est = carregar_estado()
+                pnl, comp = calcular_pnl_liquido(pos, simbolo, est)
+                stop = float(est.get(_k("stop_liquido_atual", simbolo)) or 0.0)
+                ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
+                passo, folga = _escala_degraus(est, simbolo)
+                stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
         if ult_novo != ult or stop_novo != stop:
             _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
             msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
@@ -2739,6 +2849,13 @@ def _processar_pos_fechamento(simbolo, decisao=None):
             ctx["saida_preco"] = p_saida
         if p_ent > 0 and not ctx["entrada_preco"]:
             ctx["entrada_preco"] = p_ent
+        # L3 — split de custos pelos fills (entrada/saída) + funding acumulado na posição.
+        ctx["taxa_entrada_usdt"] = round(float(_c2), 6)
+        ctx["taxa_saida_usdt"] = round(float(_c), 6)
+        try:
+            ctx["funding_usdt"] = round(float(_funding_pago_desde(simbolo, _inicio_posicao_ms(est, simbolo))), 6)
+        except Exception:
+            ctx["funding_usdt"] = None
     except Exception as e:
         log(f"[Fechamento] Falha ao ler fills de {simbolo}: {e}")
     _fechados_pendentes.setdefault(simbolo, []).append(ctx)
@@ -2750,7 +2867,8 @@ def _processar_pos_fechamento(simbolo, decisao=None):
                                                 motivo, simbolo):
             break
 
-    mud = {"stop_liquido_atual": None, "ultimo_degrau_armado": 0, "taxa_entrada_usdt": None}
+    mud = {"stop_liquido_atual": None, "ultimo_degrau_armado": 0, "taxa_entrada_usdt": None,
+           "parcial_50_feita": None, "parcial_fator": None}  # L2: limpa os flags da parcial
     if str(motivo).startswith("STOP_LOSS"):
         mud["cooldown_ate"] = time.time() + COOLDOWN_APOS_STOP_SEG
         log(f"[Trade] STOP_LOSS: cooldown de {COOLDOWN_APOS_STOP_SEG}s antes de novas entradas.")
@@ -2863,6 +2981,28 @@ def _linha_bloqueios(janela_seg=3600):
         return ""
     top = sorted(cont.items(), key=lambda x: -x[1])[:4]
     return "\n🚧 Por que não entrou (última hora): " + " | ".join(f"{k} {v * 100 // total}%" for k, v in top)
+
+
+_ultimo_bloqueios_b2_ts = 0.0  # L3: última escrita dos bloqueios no B2 (gate de 1h)
+
+
+def _persistir_bloqueios_b2():
+    """Snapshot 1x/hora dos bloqueios da última hora no B2 (P6: o 'por que não entrou' não some no
+    restart). Só registro — zero efeito em decisão. Chamado por _persistir_contadores (a cada 300 s)
+    com gate próprio de 3600 s."""
+    global _ultimo_bloqueios_b2_ts
+    if time.time() - _ultimo_bloqueios_b2_ts < 3600:
+        return
+    _ultimo_bloqueios_b2_ts = time.time()
+    corte = time.time() - 3600
+    cont = {}
+    for ts, cat in list(_bloqueios_eventos):
+        if ts >= corte:
+            cont[cat] = cont.get(cat, 0) + 1
+    if not cont:
+        return
+    _seguro(b2_salvar, BLOQUEIOS_B2, {"ts": int(time.time()), "janela_seg": 3600,
+                                      "total": sum(cont.values()), "contagem": cont})
 
 
 def _registrar_wait(log_acao, motivo, preco):
@@ -3265,6 +3405,7 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                 _registrar_wait(log_acao, decisao["motivo"], preco)
                 return _concluir_ciclo(decisao, av)
 
+        sp = None  # spread medido na entrada (L3: registrado por trade; None se não medido)
         if not fechando and not TESTE_AUTO_DEMO:
             sp = _spread_pct(simbolo)
             if sp is not None and sp > MAX_SPREAD_PCT:
@@ -3293,6 +3434,10 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                                                   espera_seg=(6 if abertas else None))
             if ok and qtd_exec > 0:
                 qtd_final = qtd_exec
+        if not fechando:
+            # L3: registra a decisão de entrada no formato de 6 seções (P1–P6) no log do B2.
+            log_acao["decisao_6_secoes"] = _decisao_6_secoes(
+                sinal, simbolo, acao, preco, qtd_final, stop_pct, tp_pct, decisao.get("motivo", ""), sp)
         log_acao["ordem"] = ordem
         b2_salvar(f"trades/log_{int(time.time())}.json", log_acao)
         if ok:
@@ -3310,7 +3455,14 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                     _k("entrada_regras", simbolo): (_seguro(_regras_casam_sombra, sinal, simbolo, acao) or []),
                     "entradas_ts": [float(t) for t in (estado.get("entradas_ts") or []) if time.time() - float(t) < 86400] + [time.time()],
                     _k("entrada_feat", simbolo): ({"atr": sinal.get("atr_pct"), "rsi": sinal.get("rsi"),
-                                                   "hora": time.gmtime().tm_hour} if sinal else {}),
+                                                   "hora": time.gmtime().tm_hour,
+                                                   # L3: regime na entrada (habilita o teste do veto EMA200)
+                                                   "ema200_1h": sinal.get("ema200_1h"),
+                                                   "cruz_ema200": sinal.get("cruz_ema200")} if sinal else {}),
+                    _k("entrada_spread_pct", simbolo): sp,  # L3: spread bid/ask na entrada (%)
+                    _k("entrada_decisao_6_secoes", simbolo): log_acao.get("decisao_6_secoes"),  # L3
+                    _k("parcial_50_feita", simbolo): False,  # L2: parcial de 50% ainda não executada
+                    _k("parcial_fator", simbolo): 1.0,  # L2: escala dos degraus (0,5 após a parcial)
                     _k("sl_pct", simbolo): stop_pct,
                     _k("tp_pct", simbolo): tp_pct,
                     _k("pico_pct", simbolo): 0.0,
@@ -5766,15 +5918,24 @@ def _registrar_trade_lote_fechado(simbolo, ctx, realizado, taxas, liquido, estad
     ctx = ctx or {}
     lado = ctx.get("lado") or ("LONG" if estado.get(_k("entrada_lado", simbolo)) == "BUY" else "SHORT")
     saida_ts = float(ctx.get("saida_ts") or time.time())
+    entrada_ts = ctx.get("entrada_ts") or estado.get(_k("entrada_ts", simbolo))
+    duracao_min = round((saida_ts - float(entrada_ts)) / 60.0, 1) if entrada_ts else None
+    motivo_saida = ctx.get("motivo") or estado.get(_k("ultimo_motivo_saida", simbolo)) or "n/d"
+    feat = ctx.get("feat") or estado.get(_k("entrada_feat", simbolo)) or {}
+    stop_inicial = estado.get(_k("stop_liquido_inicial", simbolo))
+    # Overshoot do stop: quanto o fechamento por STOP_LOSS passou do stop inicial (ex.: -4,35 vs -3,747
+    # = 0,60). Só faz sentido para STOP_LOSS; nas demais saídas é 0. Usa o stop inicial original.
+    overshoot = round(max(0.0, float(stop_inicial) - float(liquido)), 6) \
+        if (str(motivo_saida).startswith("STOP_LOSS") and stop_inicial is not None) else 0.0
     trade = ({
         "id": f"{simbolo}-{int(saida_ts * 1000)}",
         "simbolo": simbolo,
         "lado": lado,
         "entrada_preco": ctx.get("entrada_preco") or estado.get(_k("entrada_preco", simbolo)),
         "saida_preco": ctx.get("saida_preco"),
-        "entrada_ts": ctx.get("entrada_ts") or estado.get(_k("entrada_ts", simbolo)),
+        "entrada_ts": entrada_ts,
         "saida_ts": saida_ts,
-        "motivo_saida": ctx.get("motivo") or estado.get(_k("ultimo_motivo_saida", simbolo)) or "n/d",
+        "motivo_saida": motivo_saida,
         "score": ctx.get("score") if ctx.get("score") is not None else estado.get(_k("entrada_score", simbolo)),
         "vol_ratio": ctx.get("vol_ratio") if ctx.get("vol_ratio") is not None else estado.get(_k("entrada_vol", simbolo)),
         "atr": (ctx.get("feat") or estado.get(_k("entrada_feat", simbolo)) or {}).get("atr"),
@@ -5788,6 +5949,17 @@ def _registrar_trade_lote_fechado(simbolo, ctx, realizado, taxas, liquido, estad
         "regras_sombra": ctx.get("regras") or estado.get(_k("entrada_regras", simbolo)) or [],
         "comp": ctx.get("comp") or estado.get(_k("entrada_comp", simbolo)),
         "motivo_entrada": ctx.get("motivo_entrada") or estado.get(_k("entrada_motivo", simbolo)),
+        # L3 (instrumentação P1/P6 — só registro, zero mudança em decisão):
+        "ema200_1h": feat.get("ema200_1h"),  # EMA200 de 1h na entrada (habilita o teste do veto EMA200)
+        "cruz_ema200": feat.get("cruz_ema200"),  # cruzamentos da EMA200 em 24h na entrada
+        "spread_pct": estado.get(_k("entrada_spread_pct", simbolo)),  # spread bid/ask na entrada (%)
+        "duracao_min": duracao_min,  # duração do trade (antes só existia em licoes_trades.json)
+        "taxa_entrada_usdt": ctx.get("taxa_entrada_usdt") if ctx.get("taxa_entrada_usdt") is not None else estado.get(_k("taxa_entrada_usdt", simbolo)),
+        "taxa_saida_usdt": ctx.get("taxa_saida_usdt"),  # comissão de saída (fills; inclui a parcial)
+        "funding_usdt": ctx.get("funding_usdt"),  # funding pago na posição (positivo = custo)
+        "overshoot_usdt": overshoot,  # quanto o STOP_LOSS passou do stop inicial
+        "parcial_50": bool(estado.get(_k("parcial_50_feita", simbolo))),  # L2: a parcial executou?
+        "decisao_6_secoes": estado.get(_k("entrada_decisao_6_secoes", simbolo)),  # L3: formato P1–P6
     })
     _hist_registrar(trade)       # alimenta supervisor (pausa/risk-off) e auditor
     registrar_trade_lote(trade)  # alimenta o lote de meta
@@ -5890,7 +6062,10 @@ def _hist_registrar(trade):
             return
         h.append({k: trade.get(k) for k in ("id", "simbolo", "lado", "liquido", "pnl_bruto", "taxas_funding",
                                            "motivo_saida", "entrada_ts", "saida_ts", "score", "vol_ratio", "atr", "rsi", "hora",
-                                           "entrada_preco", "saida_preco", "pico_pnl", "comp", "motivo_entrada", "piso", "regras_sombra")})
+                                           "entrada_preco", "saida_preco", "pico_pnl", "comp", "motivo_entrada", "piso", "regras_sombra",
+                                           # L3: campos novos de instrumentação (P1/P6)
+                                           "ema200_1h", "cruz_ema200", "spread_pct", "duracao_min",
+                                           "taxa_entrada_usdt", "taxa_saida_usdt", "funding_usdt", "overshoot_usdt", "parcial_50")})
         del h[:-200]
         try:
             tmp = HISTORICO_ARQUIVO + ".tmp"
@@ -6027,6 +6202,33 @@ def _seletor_bloqueia(sinal, simbolo=None, lado=None):
     return None
 
 
+def _gate_l4_score_min():
+    """Gate FECHADO da L4 (condicional E1): avalia no histórico se subir SCORE_MIN 2 -> 3 seria
+    justificado — média(|score|=2) <= -0,50 E média(|score|>=3) >= +0,50, n >= 12 em cada — mas NUNCA
+    muda SCORE_MIN. Devolve (condicao_satisfeita, linha): a mudança só pode ser aplicada por decisão
+    humana após este gate mostrá-la satisfeita com dados suficientes. Sem histórico, 'sem dados'."""
+    h = _hist_carregar()
+    g2, g3 = [], []
+    for t in h:
+        try:
+            sc = int(t.get("score"))
+        except (TypeError, ValueError):
+            continue
+        if abs(sc) == 2:
+            g2.append(float(t.get("liquido") or 0.0))
+        elif abs(sc) >= 3:
+            g3.append(float(t.get("liquido") or 0.0))
+    if len(g2) < 12 or len(g3) < 12:
+        return False, (f"Gate L4 (SCORE_MIN 2->3): FECHADO — sem dados suficientes "
+                       f"(|score|=2: n={len(g2)}; |score|>=3: n={len(g3)}; precisa n>=12 cada)")
+    m2 = sum(g2) / len(g2)
+    m3 = sum(g3) / len(g3)
+    ok = m2 <= -0.50 and m3 >= 0.50
+    return ok, (f"Gate L4 (SCORE_MIN 2->3): {'CONDIÇÃO SATISFEITA — aplicar exige aprovação humana (o gate nunca muda o parâmetro sozinho)' if ok else 'FECHADO'} "
+                f"(|score|=2: n={len(g2)}, média {m2:+.2f}; |score|>=3: n={len(g3)}, média {m3:+.2f}; "
+                f"critério: média(2)<=-0,50 e média(3+)>=+0,50)")
+
+
 def _linhas_extras_auditoria():
     h = _hist_carregar()[-40:]
     linhas = []
@@ -6047,6 +6249,8 @@ def _linhas_extras_auditoria():
             linhas.append("Regimes que mais perdem: " + " | ".join(fmt(i) for i in pior))
         if melhor:
             linhas.append("Regimes que mais pagam: " + " | ".join(fmt(i) for i in melhor))
+    _aplica, linha_gate = _gate_l4_score_min()  # L4: só avalia e mostra; nunca muda SCORE_MIN
+    linhas.append(linha_gate)
     return linhas
 
 
@@ -6803,6 +7007,24 @@ def _relatar_trade_telegram(trade):
         msg += f"\n🎚️ Piso no fechamento {float(trade['piso']):+.2f} | deslize {liq - float(trade['piso']):+.2f} USDT"
     if trade.get("regras_sombra"):
         msg += "\n🧪 Regras em teste que este trade casou: " + ", ".join(trade["regras_sombra"])[:160]
+    # L3: decisão de entrada re-renderizada no formato de 6 seções (P1–P6), com os valores registrados.
+    sec = trade.get("decisao_6_secoes") or {}
+    if sec:
+        da = sec.get("dados") or {}
+        an = sec.get("analista") or {}
+        es = sec.get("estrategista") or {}
+        gr = sec.get("gerente_risco") or {}
+        ex = sec.get("execucao") or {}
+        vf = sec.get("validador_final") or {}
+        msg += (
+            f"\n[DADOS] spread {_f(da.get('spread_pct'), 3)}% | funding {da.get('funding_pct')}%"
+            f"\n[ANALISTA] EMA200 1h {_f(an.get('ema200_1h'), 2)} ({an.get('cruz_ema200')}x/24h) | regime {an.get('regime_1h')}"
+            f"\n[ESTRATEGISTA] {es.get('par_escolhido')} {es.get('lado')}"
+            f"\n[GERENTE DE RISCO] stop {gr.get('stop_usdt')} USDT | R:R 1:{gr.get('rr')} | {gr.get('veredito')}"
+            f"\n[EXECUÇÃO] parcial 50% em +1,10 USDT: {'executada' if trade.get('parcial_50') else 'não tocada'}"
+            f" | alvo: {ex.get('alvo_final')}"
+            f"\n[VALIDADOR FINAL] {vf.get('veredito')}"
+        )
     _tg_enviar_com_voz(msg)
 
 
