@@ -7,7 +7,12 @@ vetar, aprovar, abrir, fechar ou alterar nenhuma ordem, parametro ou
 limite de risco. Quem decide continua sendo a cadeia P1–P6 + o Danilo.
 
 Desenho: ``~/workspace/zeus-trader-vantagem-direcional/MONITOR_AO_VIVO.md``
-(verificado; correcao R1 aplicada). Base do repo: main 36e230fe.
+(verificado; correcao R1 aplicada). Base do repo: main 98dcdf91.
+
+Correcao D1/D2 (pre-segunda-implantacao, PR #80): OI em USDT via
+markPrice do ``premiumIndex`` (a resposta real de ``openInterest``
+NAO traz markPrice); ``book_imbalance_entrada`` = None na Fase A
+(nao ha fonte honesta para o livro no momento da entrada).
 
 FASE A (este modulo, sem tocar no trader):
 - poll de 5 min em ``memoria/historico_trades.json`` (B2) para detectar
@@ -370,10 +375,12 @@ def buscar_klines_com_ts(http_get, simbolo, intervalo, limite=100):
 
 
 def buscar_premium_index(http_get, simbolo):
-    """(funding_pct_em_%, proximo_funding_ts_epoch|None)."""
+    """(funding_pct_em_%, proximo_funding_ts_epoch|None, mark_price|None).
+    O premiumIndex real traz ``markPrice`` — e ele que converte o OI
+    de unidades-base para USDT (ver D1 em buscar_open_interest)."""
     dados = http_get(f"{BINANCE_REST}/fapi/v1/premiumIndex", {"symbol": simbolo})
     if not isinstance(dados, dict):
-        return None, None
+        return None, None, None
     try:
         funding = float(dados.get("lastFundingRate", 0.0) or 0.0) * 100.0
     except Exception:
@@ -383,7 +390,11 @@ def buscar_premium_index(http_get, simbolo):
         proximo = int(proximo) / 1000.0 if proximo is not None else None
     except Exception:
         proximo = None
-    return funding, proximo
+    try:
+        mark_price = float(dados.get("markPrice"))
+    except Exception:
+        mark_price = None
+    return funding, proximo, mark_price
 
 
 def buscar_book_ticker(http_get, simbolo):
@@ -403,7 +414,9 @@ def buscar_book_ticker(http_get, simbolo):
 
 
 def buscar_depth_imbalance(http_get, simbolo, limite=20):
-    """(bid-ask)/(bid+ask) no top `limite` do livro, -1 a +1. None sem dado."""
+    """(bid-ask)/(bid+ask) no top `limite` do livro, -1 a +1. None sem dado.
+    Fase A NAO o chama (D2): sem ring buffer de depth, nao ha leitura
+    honesta do livro no momento da entrada — fica para a Fase B."""
     dados = http_get(f"{BINANCE_REST}/fapi/v1/depth",
                      {"symbol": simbolo, "limit": limite})
     if not isinstance(dados, dict):
@@ -419,16 +432,30 @@ def buscar_depth_imbalance(http_get, simbolo, limite=20):
     return (soma_bid - soma_ask) / total
 
 
-def buscar_open_interest(http_get, simbolo):
-    """Open interest em USDT (openInterest * markPrice). None sem dado."""
+def buscar_open_interest(http_get, simbolo, mark_price=None):
+    """Open interest em USDT = openInterest [unidades-base] * markPrice.
+    A resposta real de GET /fapi/v1/openInterest NAO traz markPrice
+    (so ``openInterest``/``symbol``/``time``) — o markPrice vem do
+    premiumIndex (D1). Sem markPrice, devolve None: nunca o valor cru
+    em unidades-base rotulado como USDT. Quando ``mark_price`` nao e
+    passado, busca o premiumIndex aqui (1 chamada REST, peso 1)."""
     dados = http_get(f"{BINANCE_REST}/fapi/v1/openInterest", {"symbol": simbolo})
     if not isinstance(dados, dict):
         return None
     try:
-        return float(dados["openInterest"]) * float(dados.get("markPrice") or 0.0) \
-            if dados.get("markPrice") else float(dados["openInterest"])
+        oi_base = float(dados["openInterest"])
     except Exception:
         return None
+    mp = mark_price
+    if mp is None:
+        _funding, _prox, mp = buscar_premium_index(http_get, simbolo)
+    try:
+        mp = float(mp)
+    except Exception:
+        return None
+    if mp <= 0:
+        return None
+    return oi_base * mp
 
 
 # ---------------------------------------------------------------------------
@@ -459,8 +486,8 @@ def montar_snapshot(http_get, simbolo, agora=None, estado_ws=None):
         media_vol = sum(vols[-22:-2]) / 20.0
         if media_vol > 0:
             vol_ratio = (sum(vols[-2:]) / 2.0) / media_vol
-    funding, _prox = buscar_premium_index(http_get, simbolo)
-    oi = buscar_open_interest(http_get, simbolo)
+    funding, _prox, mark_price = buscar_premium_index(http_get, simbolo)
+    oi = buscar_open_interest(http_get, simbolo, mark_price=mark_price)
     spread, _bid, _ask = buscar_book_ticker(http_get, simbolo)
     if estado_ws is not None:
         fresco = estado_ws.get("spread_fresco", False)
@@ -1557,11 +1584,17 @@ class MonitorAoVivo:
             snap_s = self._snapshot(simbolo, agora)
         swing_e = self._swing_proximo(dados, simbolo, entrada_ts)
         swing_s = self._swing_proximo(dados, simbolo, saida_ts)
-        imbalance = buscar_depth_imbalance(self.http_get, simbolo) \
-            if simbolo in self.pares else None
+        # D2 (correcao pre-segunda-implantacao): book_imbalance_entrada
+        # = None. Na Fase A nao ha fonte honesta para o livro NO MOMENTO
+        # DA ENTRADA: nao existe ring buffer de depth e os snapshots nao
+        # guardam imbalance — a leitura ao vivo aqui seria o livro do
+        # ciclo que detecta o fechamento (ate 5 min DEPOIS da saida),
+        # nao o da entrada. Campo sem fonte vira None (padrao do
+        # modulo); preencher de verdade fica para a Fase B / ring
+        # buffer (decisao separada).
         return montar_estudo_trade(
             trade, snap_e, snap_s, swing_e, swing_s,
-            book_imbalance_entrada=imbalance)
+            book_imbalance_entrada=None)
 
     def _swing_proximo(self, dados, simbolo, ts_epoch, janela_seg=1800):
         melhor = None
@@ -1707,14 +1740,16 @@ def _autoteste():
                 return _klines(min(limite, 100), base, passo=1.0)
             if url.endswith("/fapi/v1/premiumIndex"):
                 return {"lastFundingRate": "0.0001",
-                        "nextFundingTime": int((AGORA_TS + 3600) * 1000)}
+                        "nextFundingTime": int((AGORA_TS + 3600) * 1000),
+                        "markPrice": str(base)}
             if url.endswith("/fapi/v1/ticker/bookTicker"):
                 return {"bidPrice": str(base - 0.5), "askPrice": str(base + 0.5)}
             if url.endswith("/fapi/v1/depth"):
                 return {"bids": [[str(base - 1), "10"], [str(base - 2), "5"]],
                         "asks": [[str(base + 1), "8"], [str(base + 2), "4"]]}
             if url.endswith("/fapi/v1/openInterest"):
-                return {"openInterest": "13500", "markPrice": str(base)}
+                # formato REAL: sem markPrice (a API nunca o devolve)
+                return {"openInterest": "13500"}
             return None
 
     def _trade(n=1, **kw):
@@ -1781,6 +1816,54 @@ def _autoteste():
             self.assertIsNone(estudo["spread_pct_entrada"])
             self.assertEqual(estudo["padrao_entrada"], "nenhum")
             self.assertIn("Sem snapshot", estudo["notas"])
+
+        # -- D1: OI em USDT via markPrice do premiumIndex --
+        def test_oi_em_usdt_d1(self):
+            http = _HTTPFake()
+            # formato REAL de /fapi/v1/openInterest: sem markPrice —
+            # o valor vem do premiumIndex (13500 * 91234.5 USDT)
+            oi = buscar_open_interest(http, "BTCUSDT")
+            self.assertAlmostEqual(oi, 13500 * 91234.5, places=1)
+            # com markPrice explicito (o que montar_snapshot passa)
+            oi2 = buscar_open_interest(http, "BTCUSDT", mark_price=100000.0)
+            self.assertAlmostEqual(oi2, 13500 * 100000.0, places=1)
+            # sem markPrice em lugar nenhum -> None (nunca o valor cru
+            # em unidades-base rotulado como USDT)
+            def http_sem_mark(url, params=None, timeout=None):
+                if url.endswith("/fapi/v1/openInterest"):
+                    return {"openInterest": "13500"}
+                if url.endswith("/fapi/v1/premiumIndex"):
+                    return {"lastFundingRate": "0.0001",
+                            "nextFundingTime": int((AGORA_TS + 3600) * 1000)}
+                return None
+            self.assertIsNone(buscar_open_interest(http_sem_mark, "BTCUSDT"))
+            # snapshot carrega o OI em USDT (nao em unidades-base)
+            snap = montar_snapshot(_HTTPFake(), "BTCUSDT")
+            self.assertEqual(snap["oi_usdt"], int(13500 * 91234.5))
+
+        # -- D2: imbalance de entrada = None na Fase A --
+        def test_imbalance_entrada_none_d2(self):
+            # o helper continua funcionando (para a Fase B), mas o
+            # estudo nao usa a leitura ao vivo do ciclo de deteccao
+            http = _HTTPFake()
+            imb = buscar_depth_imbalance(http, "BTCUSDT")
+            self.assertIsNotNone(imb)
+            self.assertGreater(imb, -1.0)
+            self.assertLess(imb, 1.0)
+            b2 = _B2Fake({CHAVE_HISTORICO: [_trade(1)]})
+            http2 = _HTTPFake()  # http novo: so as chamadas do ciclo contam
+            monitor = MonitorAoVivo(b2.get, b2.existe, b2.put,
+                                    http_get=http2, usar_ws=False,
+                                    agora_fn=lambda: AGORA_TS,
+                                    dormir=lambda s: None)
+            feito = monitor.ciclo()
+            self.assertEqual(feito["novos_estudos"], 1)
+            dados, _ = carregar_estudos(b2.get, b2.existe)
+            estudo = dados["estudos_trade"][0]
+            self.assertIsNone(estudo["book_imbalance_entrada"])
+            # nenhuma chamada de depth no ciclo (nada de livro ao vivo)
+            self.assertFalse(any(u.endswith("/fapi/v1/depth")
+                                 for u, _p in http2.chamadas))
 
         # -- indicadores (mesmas formulas do trader) --
         def test_indicadores(self):
