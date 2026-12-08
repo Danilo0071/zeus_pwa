@@ -34,8 +34,9 @@ Ordem de checagem (importante):
 4. acoes: abrir ``.onion``, buscar na dark web, GitHub (capacidade,
    ler arquivo, buscar no codigo, listar arquivos), testar se um site
    carrega, abrir pagina na web, estudar, aprender (memoria), evoluir
-   (editar codigo), resumo, versao simples, propostas, ajuda, Spotify
-   (tocar, playlist -- inclusive a playlist privada do usuario por
+   (editar codigo), resumo, versao simples, propostas, ajuda, lembretes,
+   alertas de preco (só leitura de preco: "me avisa quando o bitcoin
+   passar de 100 mil"), Spotify (tocar, playlist -- inclusive a playlist privada do usuario por
    nome --, musicas curtidas, album/CD, pausar, continuar, proxima,
    anterior, volume, o que esta tocando), trader (saldo, posicoes, trades, resultados /
    ganhos / perdas / historico, regras, motivos, resumo -- SO LEITURA:
@@ -1601,6 +1602,232 @@ def _detectar_lembrete(texto):
     return None
 
 
+# ---------------------------------------------------------------------------
+# Rotina forte: alertas de preco (como os lembretes, modulo proprio em
+# agentes/zeus_alertas_preco.py). O argumento de criar e canonico:
+# "PAR|direcao|valor" (ex.: "BTCUSDT|acima|100000"); valor vazio quando
+# o detector nao conseguiu extrair ("me avisa quando o bitcoin passar
+# de..." -> o modulo pergunta "passar de quanto?").
+# ---------------------------------------------------------------------------
+
+# Moedas com alerta de preco: os pares do trader (watchlist).
+_MOEDA_ALERTA = r"bitcoin|btc|ethereum|eth|solana|sol|bnb"
+_MOEDAS_ALERTA = {
+    "bitcoin": "BTCUSDT", "btc": "BTCUSDT",
+    "ethereum": "ETHUSDT", "eth": "ETHUSDT",
+    "solana": "SOLUSDT", "sol": "SOLUSDT",
+    "bnb": "BNBUSDT",
+}
+
+# Direcao do alerta. "bater / chegar a / atingir" sem direcao explicita
+# e "acima": o preco chega la vindo de baixo (se ja estiver acima, o
+# alerta dispara na proxima checagem). O \b no fim impede que "passar
+# das 15h" vire alerta.
+_DIRECAO_ALERTA_ACIMA = (
+    r"(?:passar de\b|ultrapassar\b|ficar acima de\b|"
+    r"subir (?:acima de |pra |para |a )|chegar (?:a|em)\b|"
+    r"atingir\b|bater\b)"
+)
+_DIRECAO_ALERTA_ABAIXO = (
+    r"(?:cair abaixo de\b|ficar abaixo de\b|descer abaixo de\b|"
+    r"cair (?:pra |para |a )|descer (?:pra |para |a ))"
+)
+
+_NUMERO_EXTENSO_UNIDADES = {
+    "zero": 0, "um": 1, "dois": 2, "tres": 3, "quatro": 4, "cinco": 5,
+    "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10,
+    "onze": 11, "doze": 12, "treze": 13, "quatorze": 14, "quinze": 15,
+    "dezesseis": 16, "dezessete": 17, "dezoito": 18, "dezenove": 19,
+    "vinte": 20,
+}
+_NUMERO_EXTENSO_DEZENAS = {
+    "trinta": 30, "quarenta": 40, "cinquenta": 50, "sessenta": 60,
+    "setenta": 70, "oitenta": 80, "noventa": 90,
+}
+_NUMERO_EXTENSO_CENTENAS = {
+    "cem": 100, "cento": 100, "duzentos": 200, "trezentos": 300,
+    "quatrocentos": 400, "quinhentos": 500, "seiscentos": 600,
+    "setecentos": 700, "oitocentos": 800, "novecentos": 900,
+}
+_MULTIPLICADORES_EXTENSO = {
+    "mil": 1000, "milhao": 1000000, "milhoes": 1000000,
+    "bilhao": 1000000000, "bilhoes": 1000000000,
+}
+
+
+def _normalizar_manter_virgula(texto):
+    """Como normalizar(), mas mantendo a virgula: "100,50" nao vira
+    "100 50". Usado so pelo parser de valor dos alertas de preco."""
+    if texto is None:
+        return ""
+    texto = str(texto).lower()
+    texto = unicodedata.normalize("NFD", texto)
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    texto = "".join(
+        c if (c.isalnum() or c in _CARACTERES_URL or c == "," or c.isspace())
+        else " "
+        for c in texto
+    )
+    texto = re.sub(r"\s+", " ", texto).strip()
+    texto = texto.strip("!?,;:()[]{}\"'")
+    texto = texto.rstrip(".")
+    return texto.strip()
+
+
+def _numero_ptbr(token):
+    """Numero pt-BR: "100.000" -> 100000; "100,50" -> 100.5; "100.50" ->
+    100.5 (ponto decimal quando o ultimo grupo tem 1-2 digitos).
+    Devolve float ou None."""
+    token = (token or "").strip().rstrip(".,")
+    if not token or not re.fullmatch(r"[\d.,]+", token):
+        return None
+    if "," in token:
+        inteiro, _, frac = token.rpartition(",")
+        inteiro = inteiro.replace(".", "")
+        try:
+            return float("%s.%s" % (inteiro or "0", frac))
+        except ValueError:
+            return None
+    if "." in token:
+        partes = token.split(".")
+        if len(partes) > 1 and len(partes[-1]) == 3:
+            try:
+                return float(token.replace(".", ""))
+            except ValueError:
+                return None
+        try:
+            return float(token)
+        except ValueError:
+            return None
+    try:
+        return float(token)
+    except ValueError:
+        return None
+
+
+def _valor_por_extenso(segmento):
+    """Valor escrito por extenso ("cem mil", "dois mil e quinhentos",
+    "um milhao"). Devolve float ou None quando nao ha numero por
+    extenso no comeco do segmento."""
+    palavras = re.findall(r"[a-z]+", (segmento or "").lower())
+    total = 0
+    atual = 0
+    viu_numero = False
+    for palavra in palavras:
+        if palavra == "e":
+            continue
+        if palavra in _NUMERO_EXTENSO_UNIDADES:
+            atual += _NUMERO_EXTENSO_UNIDADES[palavra]
+            viu_numero = True
+        elif palavra in _NUMERO_EXTENSO_DEZENAS:
+            atual += _NUMERO_EXTENSO_DEZENAS[palavra]
+            viu_numero = True
+        elif palavra in _NUMERO_EXTENSO_CENTENAS:
+            atual += _NUMERO_EXTENSO_CENTENAS[palavra]
+            viu_numero = True
+        elif palavra in _MULTIPLICADORES_EXTENSO:
+            mult = _MULTIPLICADORES_EXTENSO[palavra]
+            total += (atual or 1) * mult
+            atual = 0
+            viu_numero = True
+        else:
+            break
+    if not viu_numero:
+        return None
+    return float(total + atual)
+
+
+def _parse_valor_alerta(segmento):
+    """Valor do alerta a partir do comeco do segmento: digitos
+    ("100 mil", "100k", "100.000", "100,50") ou por extenso ("cem
+    mil"). Devolve float ou None."""
+    resto = (segmento or "").strip()
+    m = re.match(r"(\d[\d.,]*)\s*(milhao|milhoes|bilhao|bilhoes|mil|k)?\b",
+                 resto)
+    if m:
+        valor = _numero_ptbr(m.group(1))
+        if valor is None:
+            return None
+        mult = m.group(2)
+        if mult in ("mil", "k"):
+            valor *= 1000
+        elif mult in ("milhao", "milhoes"):
+            valor *= 1000000
+        elif mult in ("bilhao", "bilhoes"):
+            valor *= 1000000000
+        # "100 mil e 500": soma o resto depois do "e".
+        m2 = re.match(r"\s*e\s+(\d[\d.,]*)", resto[m.end():])
+        if m2:
+            extra = _numero_ptbr(m2.group(1))
+            if extra is not None:
+                valor += extra
+        return valor if valor > 0 else None
+    return _valor_por_extenso(resto)
+
+
+def _detectar_alerta_preco(texto, bruto=None):
+    """Alertas de preco em linguagem natural: criar, listar e cancelar.
+
+    "me avisa quando o bitcoin passar de 100 mil" -> alerta_preco_criar
+    com argumento "BTCUSDT|acima|100000". "quais meus alertas?" ->
+    alerta_preco_listar. "cancela o alerta do bitcoin" ->
+    alerta_preco_cancelar ("bitcoin"). "cancela todos os alertas" ->
+    alerta_preco_cancelar ("todos"). Sem "avisa" + moeda + direcao,
+    devolve None (a frase segue para lembrete/LLM: "me avisa quando a
+    reuniao comecar" continua sendo lembrete; moeda fora da watchlist
+    vira alerta_preco_criar com par vazio e o modulo responde
+    honestamente quais moedas acompanha).
+    """
+    n = _normalizar_manter_virgula(bruto if bruto is not None else texto)
+    if re.search(r"\b(quais|lista|liste|mostra|mostre|ver|veja)\b.{0,25}"
+                 r"\bmeus?\s+alertas?\b", n):
+        return _resultado("alerta_preco_listar", None, None, 0.9)
+    if n.strip() in ("meus alertas", "alertas", "quais meus alertas",
+                     "tem algum alerta", "tenho algum alerta",
+                     "tenho alertas", "quais alertas eu tenho",
+                     "meus alertas de preco"):
+        return _resultado("alerta_preco_listar", None, None, 0.9)
+    if re.search(r"\b(cancela|cancelar|apaga|apagar|remove|remover|"
+                 r"desmarca|desmarcar|tira|tirar)\b.{0,25}\btodos\b.{0,15}"
+                 r"\balerta", n):
+        return _resultado("alerta_preco_cancelar", "todos", None, 0.9)
+    m = re.search(r"\b(cancela|cancelar|apaga|apagar|remove|remover|"
+                  r"desmarca|desmarcar|tira|tirar)\b.{0,20}\balerta[s]?\b"
+                  r"\s*(?:das?|de|do)?\s*(.*)$", n)
+    if m:
+        alvo = (m.group(2) or "").strip(" .!?,;:")
+        return _resultado("alerta_preco_cancelar", alvo or None, None, 0.9)
+    m_avisa = re.search(r"\b(avisa|avise)\b", n)
+    if not m_avisa:
+        return None
+    resto_avisa = n[m_avisa.end():]
+    m_moeda = re.search(r"\b(" + _MOEDA_ALERTA + r")\b", resto_avisa[:80])
+    if m_moeda:
+        moeda = _MOEDAS_ALERTA[m_moeda.group(1)]
+        resto = resto_avisa[m_moeda.end():]
+    else:
+        moeda = ""
+        resto = resto_avisa
+    m_acima = re.search(_DIRECAO_ALERTA_ACIMA, resto[:80])
+    m_abaixo = re.search(_DIRECAO_ALERTA_ABAIXO, resto[:80])
+    if m_acima is None and m_abaixo is None:
+        return None
+    if m_abaixo is None or (m_acima is not None
+                            and m_acima.start() < m_abaixo.start()):
+        direcao, m_dir = "acima", m_acima
+    else:
+        direcao, m_dir = "abaixo", m_abaixo
+    valor = _parse_valor_alerta(resto[m_dir.end():])
+    if valor is not None and valor == int(valor):
+        valor_txt = str(int(valor))
+    elif valor is not None:
+        valor_txt = repr(valor)
+    else:
+        valor_txt = ""
+    argumento = "%s|%s|%s" % (moeda, direcao, valor_txt)
+    return _resultado("alerta_preco_criar", argumento, None, 0.9)
+
+
 _PP_COMPLEXA_MARCADORES = (
     r"\bcompar",
     r"\bdiferenca",
@@ -1694,10 +1921,16 @@ def detectar_intencao(texto):
     if resultado is not None:
         return resultado
 
-    # Rotina forte: lembrete e pesquisa profunda tem prioridade sobre a
-    # busca na dark web / estudo / memorizar ("me lembra as 15h de..."
-    # nao e guardar perfil; "pesquisa profunda sobre a dark web" nao e
-    # busca DENTRO dela).
+    # Rotina forte: alerta de preco ANTES do lembrete ("me avisa quando
+    # o bitcoin passar de 100 mil" e alerta, nao lembrete — o "avisa"
+    # do lembrete engoliria o pedido). Lembrete e pesquisa profunda tem
+    # prioridade sobre a busca na dark web / estudo / memorizar ("me
+    # lembra as 15h de..." nao e guardar perfil; "pesquisa profunda
+    # sobre a dark web" nao e busca DENTRO dela).
+    resultado = _detectar_alerta_preco(n, texto)
+    if resultado is not None:
+        return resultado
+
     resultado = _detectar_lembrete(n)
     if resultado is not None:
         return resultado
@@ -1867,6 +2100,37 @@ _AUTOTESTE = [
     ("lembra que meu aniversário é em maio", None, None),
     ("você lembra de mim?", None, None),
     ("lembra disso", "aprender_memoria", None),
+    # Rotina forte: alertas de preco (antes do lembrete: "me avisa
+    # quando o bitcoin..." e alerta, nao lembrete)
+    ("me avisa quando o bitcoin passar de 100 mil", "alerta_preco_criar", "BTCUSDT|acima|100000"),
+    ("Zeus, me avisa quando o bitcoin passar de 100 mil", "alerta_preco_criar", "BTCUSDT|acima|100000"),
+    ("me avisa quando o ethereum cair abaixo de 3000", "alerta_preco_criar", "ETHUSDT|abaixo|3000"),
+    ("me avisa quando a solana passar de 200", "alerta_preco_criar", "SOLUSDT|acima|200"),
+    ("avisa quando o bnb cair pra 500", "alerta_preco_criar", "BNBUSDT|abaixo|500"),
+    ("me avisa quando o btc passar de 100k", "alerta_preco_criar", "BTCUSDT|acima|100000"),
+    ("me avisa quando o bitcoin passar de 100.000", "alerta_preco_criar", "BTCUSDT|acima|100000"),
+    ("me avisa quando o bitcoin passar de 100,50", "alerta_preco_criar", "BTCUSDT|acima|100.5"),
+    ("me avisa quando o bitcoin passar de cem mil", "alerta_preco_criar", "BTCUSDT|acima|100000"),
+    ("me avisa quando o ethereum cair abaixo de tres mil", "alerta_preco_criar", "ETHUSDT|abaixo|3000"),
+    ("me avisa quando o bitcoin bater 120 mil", "alerta_preco_criar", "BTCUSDT|acima|120000"),
+    ("me avisa quando o bitcoin chegar a 90 mil", "alerta_preco_criar", "BTCUSDT|acima|90000"),
+    ("me avisa quando o bitcoin subir pra 110 mil", "alerta_preco_criar", "BTCUSDT|acima|110000"),
+    ("me avisa quando o bitcoin passar de 100 mil e 500", "alerta_preco_criar", "BTCUSDT|acima|100500"),
+    ("me avisa quando o bitcoin passar de 1.000.000", "alerta_preco_criar", "BTCUSDT|acima|1000000"),
+    ("me avisa quando o bitcoin passar de", "alerta_preco_criar", "BTCUSDT|acima|"),
+    ("me avisa quando o dogecoin passar de 1 real", "alerta_preco_criar", "|acima|1"),
+    ("quais meus alertas?", "alerta_preco_listar", None),
+    ("meus alertas", "alerta_preco_listar", None),
+    ("tem algum alerta?", "alerta_preco_listar", None),
+    ("cancela o alerta do bitcoin", "alerta_preco_cancelar", "bitcoin"),
+    ("cancela todos os alertas", "alerta_preco_cancelar", "todos"),
+    ("cancela o alerta do ethereum de 3000", "alerta_preco_cancelar", "ethereum de 3000"),
+    # Guardas: sem direcao / sem "avisa" nao e alerta; "me avisa
+    # quando..." sem moeda nem preco cai no lembrete (o detector de
+    # lembrete assume depois e pergunta "quando?").
+    ("me avisa quando a reunião começar", "lembrete_criar", "quando a reuniao comecar"),
+    ("me avisa quando o bitcoin subir", "lembrete_criar", "quando o bitcoin subir"),
+    ("qual o preço do bitcoin?", None, None),
     # Rotina forte: pesquisa profunda
     ("pesquisa profunda sobre o preço do bitcoin", "pesquisa_profunda", "preco do bitcoin"),
     ("pesquisa a fundo sobre inteligência artificial", "pesquisa_profunda", "inteligencia artificial"),

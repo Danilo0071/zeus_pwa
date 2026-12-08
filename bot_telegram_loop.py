@@ -61,6 +61,11 @@ except Exception:
     _ROTINA_FORTE_MOD = None
 ZEUS_ROTINA_FORTE_OK = _ROTINA_FORTE_MOD is not None
 try:
+    import zeus_alertas_preco as _ALERTAS_PRECO_MOD
+except Exception:
+    _ALERTAS_PRECO_MOD = None
+ZEUS_ALERTAS_PRECO_OK = _ALERTAS_PRECO_MOD is not None
+try:
     import zeus_licoes as _LICOES_MOD
 except Exception:
     _LICOES_MOD = None
@@ -7410,6 +7415,66 @@ def _assistente_lembrete_cancelar(texto, argumento):
         return "Não consegui cancelar o lembrete agora. Tenta de novo em um minuto."
 
 
+def _assistente_alerta_criar(texto, argumento):
+    """Cria um alerta de preco ("me avisa quando o bitcoin passar de
+    100 mil"). Devolve a confirmacao (ou a pergunta / o erro honesto).
+    Nunca levanta."""
+    if _ALERTAS_PRECO_MOD is None:
+        return ("Ainda não consigo criar alertas de preço aqui "
+                "(módulo de alertas indisponível).")
+    try:
+        _status, msg, _novo = _ALERTAS_PRECO_MOD.criar_alerta(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put, argumento=argumento,
+            agora=_assistente_agora_brasilia())
+        return msg
+    except Exception as exc:
+        try:
+            log("[AlertasPreco] erro ao criar alerta: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui criar o alerta agora. Tenta de novo em um minuto."
+
+
+def _assistente_alerta_listar():
+    """Lista os alertas de preco ativos. Nunca levanta."""
+    if _ALERTAS_PRECO_MOD is None:
+        return ("Ainda não consigo ver seus alertas de preço aqui "
+                "(módulo de alertas indisponível).")
+    try:
+        alertas, erro = _ALERTAS_PRECO_MOD.carregar_alertas(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+    except Exception:
+        return "Não consegui ler seus alertas no B2 agora. Tenta de novo em um minuto."
+    if erro:
+        return "Não consegui ler seus alertas no B2 agora. Tenta de novo em um minuto."
+    try:
+        return _ALERTAS_PRECO_MOD.listar_alertas_texto(
+            alertas, agora=_assistente_agora_brasilia())
+    except Exception:
+        return "Não consegui listar seus alertas agora."
+
+
+def _assistente_alerta_cancelar(texto, argumento):
+    """Cancela um alerta de preco por moeda ("bitcoin") ou todos
+    ("todos"). Nunca levanta."""
+    if _ALERTAS_PRECO_MOD is None:
+        return ("Ainda não consigo cancelar alertas de preço aqui "
+                "(módulo de alertas indisponível).")
+    try:
+        _status, msg = _ALERTAS_PRECO_MOD.cancelar_alerta(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put, alvo=argumento or texto,
+            agora=_assistente_agora_brasilia())
+        return msg
+    except Exception as exc:
+        try:
+            log("[AlertasPreco] erro ao cancelar alerta: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui cancelar o alerta agora. Tenta de novo em um minuto."
+
+
 def _assistente_pesquisa_profunda(tema):
     """Pesquisa profunda: varias fontes, resposta curta em primeira
     pessoa, fontes citadas no fim. Nunca levanta."""
@@ -7568,6 +7633,70 @@ def _assistente_verificar_lembretes(estado):
     except Exception as exc:
         try:
             log("[Lembretes] erro ao verificar lembretes: %s" % exc)
+        except Exception:
+            pass
+
+
+def _assistente_verificar_alertas_preco(estado):
+    """Dispara os alertas de preco atingidos (texto + voz). Nunca levanta.
+    B2 ilegivel: nao dispara nada e tenta de novo no proximo minuto.
+    Sem preco (Binance fora / retorno invalido): nao dispara nada e
+    tenta de novo no proximo minuto — o alerta continua ativo. O preco
+    vem de ``_preco_atual`` (a mesma fonte do trader: Binance
+    /fapi/v1/ticker/price, sem assinatura, sem chave); 0.0 e "sem
+    preco". Marcacao de disparado so apos o Telegram aceitar o texto;
+    se a gravacao no B2 falhar, o id fica no estado local
+    (assistente_estado) para nao duplicar nesta vida do processo."""
+    if _ALERTAS_PRECO_MOD is None:
+        return
+    try:
+        alertas, erro = _ALERTAS_PRECO_MOD.carregar_alertas(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+        if erro:
+            log("[AlertasPreco] B2 ilegível — nenhum disparo; tento de novo no próximo minuto.")
+            return
+        disparados_memoria = set(estado.get("alertas_preco_disparados") or [])
+        ativos = [a for a in (alertas or [])
+                  if isinstance(a, dict) and a.get("status") == "ativo"
+                  and a.get("id") not in disparados_memoria]
+        if not ativos:
+            return
+        pares = sorted({a.get("par") for a in ativos if a.get("par")})
+        precos = {}
+        for par in pares:
+            try:
+                preco = _preco_atual(par)
+            except Exception:
+                preco = 0.0
+            precos[par] = (preco if isinstance(preco, (int, float))
+                           and preco > 0 else None)
+        devidos = _ALERTAS_PRECO_MOD.disparados(ativos, precos)
+        if not devidos:
+            return
+        ids_ok = []
+        for alerta, _preco in devidos:
+            marcado = _ALERTAS_PRECO_MOD.marcar_disparados(
+                [alerta], [alerta.get("id")], precos)[0]
+            if _tg_enviar_com_voz(
+                    _ALERTAS_PRECO_MOD.formatar_disparo(marcado)):
+                ids_ok.append(alerta.get("id"))
+            else:
+                log("[AlertasPreco] falhou o envio do alerta %s; tento de novo no próximo minuto."
+                    % alerta.get("id"))
+        if not ids_ok:
+            return
+        nova_lista = _ALERTAS_PRECO_MOD.marcar_disparados(
+            alertas, ids_ok, precos)
+        if not _ALERTAS_PRECO_MOD.salvar_alertas(
+                _assistente_b2_put, nova_lista):
+            log("[AlertasPreco] ENVIEI %d alerta(s) mas NÃO consegui gravar no B2 — ids guardados no estado local para não duplicar."
+                % len(ids_ok))
+        disparados_memoria.update(i for i in ids_ok if i)
+        estado["alertas_preco_disparados"] = sorted(disparados_memoria)[-200:]
+        _assistente_estado_salvar(estado)
+    except Exception as exc:
+        try:
+            log("[AlertasPreco] erro ao verificar alertas: %s" % exc)
         except Exception:
             pass
 
@@ -7815,7 +7944,9 @@ def _assistente_estado_carregar():
               "ahmia_ultima_checagem_ts": 0,
               "ultimo_resumo_noite_data": "",
               "lembretes_ultima_checagem_ts": 0,
-              "lembretes_disparados": []}
+              "lembretes_disparados": [],
+              "alertas_preco_ultima_checagem_ts": 0,
+              "alertas_preco_disparados": []}
     try:
         with open(_ASSISTENTE_ESTADO_ARQUIVO, "r", encoding="utf-8") as f:
             dados = json.load(f)
@@ -7845,8 +7976,9 @@ def _assistente_estado_salvar(estado):
 def _assistente_tick_agendador():
     """Checagem barata 1x por iteração do loop: resumo 07:30 (1x/dia) +
     resumo da noite (1x/dia, horario configuravel) + lembretes vencidos
-    (no maximo 1x/minuto) + alerta quando o Ahmia volta (no maximo
-    1x/hora). Nunca levanta exceção e nunca toca nos trades."""
+    (no maximo 1x/minuto) + alertas de preco (no maximo 1x/minuto) +
+    alerta quando o Ahmia volta (no maximo 1x/hora). Nunca levanta
+    exceção e nunca toca nos trades."""
     try:
         agora = _assistente_agora_brasilia()
         estado = _assistente_estado_carregar()
@@ -7879,6 +8011,14 @@ def _assistente_tick_agendador():
             estado["lembretes_ultima_checagem_ts"] = agora_ts
             _assistente_estado_salvar(estado)
             _assistente_verificar_lembretes(estado)
+        # Alertas de preco: no máximo 1x/minuto; B2 ilegível ou sem
+        # preço não dispara nada (o alerta continua ativo).
+        agora_ts = time.time()
+        ultima_al = float(estado.get("alertas_preco_ultima_checagem_ts") or 0)
+        if agora_ts - ultima_al >= 60:
+            estado["alertas_preco_ultima_checagem_ts"] = agora_ts
+            _assistente_estado_salvar(estado)
+            _assistente_verificar_alertas_preco(estado)
         # Ahmia: no máximo 1x por hora; alerta só na virada
         # "fora do ar" -> "respondendo".
         agora_ts = time.time()
@@ -8095,6 +8235,8 @@ def _assistente_ajuda():
         "• \"resumo da manhã\" / \"bom dia\" — resumo do dia (com notícias)\n"
         "• \"me lembra às 15h de ...\" — cria um lembrete (\"em 20 minutos\", \"amanhã às 9h\")\n"
         "• \"quais meus lembretes?\" / \"cancela o lembrete das 15h\"\n"
+        "• \"me avisa quando o bitcoin passar de 100 mil\" — cria um alerta de preço (\"cair abaixo de 3000\"; bitcoin, ethereum, solana, bnb)\n"
+        "• \"quais meus alertas?\" / \"cancela o alerta do bitcoin\" / \"cancela todos os alertas\"\n"
         "• \"pesquisa profunda sobre <tema>\" — pesquisa em várias fontes, resposta curta\n"
         "• resumo da noite às 21:00 — trades do dia, pendentes e lembretes\n"
         "• \"busca <termo> na dark web\" — busca no índice Ahmia\n"
@@ -8267,6 +8409,28 @@ def _assistente_responder_interno(texto, chat_id):
                     _ok_pp, _tema_pp = False, None
                 return _assistente_pesquisa_profunda(
                     _tema_pp or _det_rf.get("argumento") or texto)
+
+    # Alertas de preco (mesmo padrao dos lembretes, modulo proprio):
+    # "me avisa quando o bitcoin passar de 100 mil" nao e guardar
+    # perfil nem lembrete. O pre-filtro ("alerta"/"avisa") evita rodar
+    # o detector de novo em toda mensagem.
+    if _ALERTAS_PRECO_MOD is not None and _INTENCOES_MOD is not None:
+        _n_al = _assistente_normalizar(texto)
+        if "alerta" in _n_al or "avisa" in _n_al or "avise" in _n_al:
+            try:
+                _det_al = _INTENCOES_MOD.detectar_intencao(texto)
+            except Exception:
+                _det_al = None
+            if isinstance(_det_al, dict):
+                _int_al = _det_al.get("intencao")
+                if _int_al == "alerta_preco_criar":
+                    return _assistente_alerta_criar(
+                        texto, _det_al.get("argumento"))
+                if _int_al == "alerta_preco_listar":
+                    return _assistente_alerta_listar()
+                if _int_al == "alerta_preco_cancelar":
+                    return _assistente_alerta_cancelar(
+                        texto, _det_al.get("argumento"))
 
     # Perfil: "o que você sabe sobre mim?"
     if "sabe sobre mim" in n or "sabe de mim" in n:
