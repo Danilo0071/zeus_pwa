@@ -12,6 +12,13 @@
 # selenium>=4.15      # motor headless alternativo de agente_navegador.py
 # pytest>=7.4         # runner preferido de agente_testes.py (sem ele, unittest)
 #
+# Monitor Ao Vivo (P7, Fase A — zeus_monitor_ao_vivo.py):
+# websocket-client>=1.8  # streams da Binance (kline/markPrice/bookTicker/depth).
+#   OPCIONAL: sem ele o monitor roda só com REST (a Fase A continua
+#   completa: poll de 5 min + snapshots + swings via klines) e avisa
+#   no log; o módulo detecta a ausência sozinho.
+#
 # Instalação (somente se quiser os opcionais):
 #   pip install -r agentes/requirements-agentes.txt
 #   python -m playwright install chromium   # só se for usar o Playwright
+#
