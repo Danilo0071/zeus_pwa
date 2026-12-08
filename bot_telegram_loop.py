@@ -9550,8 +9550,9 @@ def _assistente_verificar_alertas_preco(estado):
 # ================= AL1: TICK DE CRUZAMENTOS (ASSISTENTE) =================
 # Roda 1x/min dentro do bloco de alertas de preço (PR #79). Reutiliza os
 # preços já buscados p/ os alertas do usuário; busca os que faltam (até
-# 4 pares, ticker/price público, sem assinatura). Níveis armados do
-# usuário + redondos + EMA200 ±0,50% + bandas ±2%/±5% vs abertura 24h.
+# 2 pares — só o leque, ticker/price público, sem assinatura). Níveis
+# armados do usuário + redondos + EMA200 ±0,50% + bandas ±2%/±5% vs
+# abertura 24h.
 # Confirmação no 2º tick (60 s); ruídos e confirmados vão p/ o B2
 # (estudos_mercado.json, cruzamentos[]); confirmados entram na fila
 # cruzamentos_pendentes (máx. 20) p/ o próximo ciclo do trader.
