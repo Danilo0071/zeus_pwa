@@ -176,8 +176,9 @@ FILTROS_REFRESH_HORAS = float(os.getenv("FILTROS_REFRESH_HORAS", "6"))  # releit
 # SCORE_MIN virou só o PISO via env: a variável de ambiente só pode apertar (subir) o limiar, nunca
 # afrouxar. O piso rígido 2 (max(2, ...)) foi REMOVIDO por decisão explícita do Danilo (LD1) — sem isso
 # o ±1 não existia: o score é a soma de 4 componentes (±1/0) e o limiar 1 admite score ±1 (EMAs alinhados)
-# quando a tendência é forte (R4) ou o volume está em spike (R5). O teto de 8 trades/dia continua sendo
-# o freio contra o giro. Sem env, o piso é 1 (o mínimo do score).
+# quando a tendência é forte (R4) ou o volume está em spike (R5). Sem env, o piso é 1 (o mínimo do score).
+# (Grupo decide, 13:24 -03: o teto de 8 trades/dia NÃO é mais freio — virou só referência p/ o monitor.
+# Contra o giro, o freio é o grupo + o envelope fixo: demo, kill-switch -2% e teto de perda por trade.)
 SCORE_MIN = max(1, int(os.getenv("SCORE_MIN", "1")))  # piso do limiar dinâmico via env (só aperta)
 # Lado com histórico ruim continua exigindo score forte (±3): SCORE_FORTE não acompanha o SCORE_MIN para baixo.
 SCORE_FORTE = max(3, int(os.getenv("SCORE_FORTE", "3")))
@@ -3854,6 +3855,78 @@ def _grupo_sentimento_levantar(simbolo):
         return vazio
 
 
+# ================= SENTIMENTO — VARREDURA PERIÓDICA (20 min) =================
+# Absorção da ligação do sentimento (PR parada por sobreposição com esta
+# #86 — o Danilo já aprovou "Sim, liga o agente no bot"): o pedaço que só
+# a ligação faria e esta PR ainda não tinha — a varredura periódica que
+# alimenta a memória comum com notícias/boatos novos; sem ela, nada novo
+# entra em estudos_mercado.json sozinho. O gancho no analista (linha no
+# prompt + delta no registro do grupo) JÁ existe nesta PR
+# (_grupo_sentimento_levantar) e NÃO é duplicado aqui: a varredura só
+# escreve a memória; quem lê é o gancho do grupo.
+#   (a) varredura a cada 20 min no tick do agendador (RSS públicos +
+#       LLM em lote via chamar_ia, 1 chamada/varredura no máx.), salva em
+#       memoria/estudos_mercado.json (a memória comum do grupo);
+#   (b) o score ajustado (técnico + delta do sentimento, clamp ±4) é
+#       exibido SÓ no prompt do LLM — os filtros locais continuam com o
+#       score técnico puro.
+# Guardrails (grupo decide tudo, 13:24 -03): o sentimento NUNCA veta
+# sozinho, NUNCA cria entrada (só alcança o LLM quem já passou nos
+# filtros locais), NUNCA muda limiar, tamanho, stop, alavancagem ou loss
+# cap. Limiar e contagem são decisões do grupo, não regras fixas — os
+# únicos freios fixos são demo, kill-switch e teto de perda por trade.
+# Tudo aqui é best-effort: qualquer falha vira log e o ciclo segue como
+# sem sentimento (fail-open).
+_SENTIMENTO_INTERVALO_SEG = 1200  # 20 min entre varreduras
+
+
+def _sentimento_llm_fn(prompt):
+    """Adaptador fn_llm(prompt) -> texto p/ a varredura: a cadeia de LLMs
+    que o bot já usa no trade (chamar_ia: NVIDIA -> Gemini -> Groq ->
+    Ollama). None/falha -> o módulo segue com as regras (fail-open)."""
+    try:
+        return chamar_ia(prompt, "", json_mode=False)
+    except Exception:
+        return None
+
+
+def _sentimento_varrer():
+    """Uma varredura (20 min): RSS + LLM em lote + salva no B2. Nunca
+    levanta; nunca toca nos trades. Antes de varrer, distingue 'ausente'
+    de 'ilegível' com o adaptador estrito: o adaptador legado devolve
+    None nos dois casos e o b2_existe devolve False quando a listagem
+    falha — sem essa checagem, uma falha do B2 seria lida como 'ausente'
+    e a varredura reescreveria o estudos_mercado.json do zero (perderia
+    cruzamentos/limiares/decisoes_grupo)."""
+    if _SENTIMENTO_MOD is None:
+        return
+    try:
+        try:
+            _assistente_b2_get_estrito(GRUPO_ESTUDOS_B2)
+        except FileNotFoundError:
+            pass  # ausente de verdade: a varredura pode criar o arquivo
+        except Exception as exc:
+            log("[Sentimento] B2 ilegível (%s); varredura adiada, nada escrito." % exc)
+            return
+        resumo, erro = _SENTIMENTO_MOD.varredura_sentimento(
+            http_get=None, fn_llm=_sentimento_llm_fn,
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put)
+        if erro:
+            log("[Sentimento] varredura abortada: B2 ilegível (nada escrito).")
+            return
+        log("[Sentimento] varredura: %s notícia(s), %s boato(s), %s chamada(s) LLM; "
+            "fontes ok: %s; falhas: %s."
+            % (resumo.get("novas_noticias"), resumo.get("novos_boatos"),
+               resumo.get("llm_chamadas"), resumo.get("fontes_ok"),
+               resumo.get("falhas") or "nenhuma"))
+    except Exception as exc:
+        try:
+            log("[Sentimento] erro na varredura: %s" % exc)
+        except Exception:
+            pass
+
+
 def _grupo_sentimento_contribuicao(simbolo, lado, sent_lev=None):
     """Contribuição do agente de sentimento para a decisão do grupo. Sem o
     levantamento (ou sem módulo/B2), registra ABSTENÇÃO com o motivo — nunca
@@ -4384,6 +4457,23 @@ def analisar_e_operar():
                 # notícia/boato na mesa (1 leitura do B2; "" sem sinal).
                 sent_lev = _seguro(_grupo_sentimento_levantar, simbolo) or {}
                 linha_sentimento = sent_lev.get("linha_prompt") or ""
+                # SENTIMENTO (absorção da ligação parada): o analista vê o
+                # score ajustado pelo sentimento (delta ±1; boato p>=60%
+                # como fato) — SÓ no prompt do LLM. Os filtros locais acima
+                # já rodaram com o score técnico puro; o sentimento não
+                # muda elegibilidade, veto, ranking nem dispensa do LLM.
+                try:
+                    delta_sentimento = int(sent_lev.get("delta") or 0)
+                except Exception:
+                    delta_sentimento = 0
+                delta_sentimento = max(-1, min(1, delta_sentimento))
+                score_ajustado = max(-4, min(4, sinal["score"] + delta_sentimento))
+                score_txt = f"score {sinal['score']:+d} de 4"
+                if score_ajustado != sinal["score"]:
+                    score_txt = (f"score {score_ajustado:+d} de 4 "
+                                 f"(técnico {sinal['score']:+d}, sentimento {delta_sentimento:+d})")
+                    log(f"[Sentimento] {simbolo}: score técnico {sinal['score']:+d} "
+                        f"-> {score_ajustado:+d} ({sent_lev.get('motivo') or 'sem motivo'}).")
                 dist_txt = f"{sel['limiar_dist']:+.2f}%" if sel.get("limiar_dist") is not None else "n/d"
                 cruz_txt = sel.get("limiar_cruz") if sel.get("limiar_cruz") is not None else "n/d"
                 atr_txt = f"{sel.get('limiar_atr')}%" if sel.get("limiar_atr") is not None else "n/d"
@@ -4393,7 +4483,7 @@ def analisar_e_operar():
                            f"ATR {atr_txt} | vol {vol_txt}")
                 prompt = f"""Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.
 Objetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.
-O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia {_nome_direcao(lado_local)} / {lado_local} (score {sinal['score']:+d} de 4; {lim_txt}): RSI15m={sinal['rsi']}, ATR15m={sinal['atr_pct']}%, momentum 2h={sinal['mom_2h_pct']}%, tendência 1h={sinal['tendencia_1h']}, funding={sinal.get('funding_pct')}%.
+O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia {_nome_direcao(lado_local)} / {lado_local} ({score_txt}; {lim_txt}): RSI15m={sinal['rsi']}, ATR15m={sinal['atr_pct']}%, momentum 2h={sinal['mom_2h_pct']}%, tendência 1h={sinal['tendencia_1h']}, funding={sinal.get('funding_pct')}%.
 Plano: stop {sl_pct:.2f}%, alvo {tp_alvo:.2f}% (RR 1:{ALVO_RR:g}), custo total estimado (taxas+funding) ~{custo_rt:.2f}%.
 Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.
 Dados diretos de mercado: {dados_mercado}
@@ -9526,8 +9616,9 @@ def _assistente_tick_agendador():
     resumo da noite (1x/dia, horario configuravel) + lembretes vencidos
     (no maximo 1x/minuto) + alertas de preco (no maximo 1x/minuto) +
     alerta quando o Ahmia volta (no maximo 1x/hora). Nunca levanta
-    exceção; alimenta o analista com cruzamentos confirmados, mas nunca
-    abre/fecha ordens nem muda parâmetros de risco (AL1, N1–N10)."""
+    exceção; alimenta o analista com cruzamentos confirmados e com o
+    sentimento (varredura 20 min), mas nunca abre/fecha ordens nem muda
+    parâmetros de risco (AL1, N1–N10)."""
     try:
         agora = _assistente_agora_brasilia()
         estado = _assistente_estado_carregar()
@@ -9570,6 +9661,17 @@ def _assistente_tick_agendador():
             _assistente_verificar_alertas_preco(estado)
             # AL1: expira eventos órfãos (5 min sem reavaliação / restart).
             _assistente_varrer_cruzamentos_expirados(estado)
+        # Sentimento (absorção da ligação parada): varredura no máximo
+        # 1x/20 min; módulo ausente ou B2 ilegível adia sem tocar no
+        # trader (fail-open). O timestamp é marcado antes de varrer, como
+        # nos lembretes/alertas acima, para uma varredura com falha não
+        # tentar de novo a cada iteração.
+        agora_ts = time.time()
+        ultima_sent = float(estado.get("sentimento_ultima_varredura_ts") or 0)
+        if agora_ts - ultima_sent >= _SENTIMENTO_INTERVALO_SEG:
+            estado["sentimento_ultima_varredura_ts"] = agora_ts
+            _assistente_estado_salvar(estado)
+            _sentimento_varrer()
         # Ahmia: no máximo 1x por hora; alerta só na virada
         # "fora do ar" -> "respondendo".
         agora_ts = time.time()
