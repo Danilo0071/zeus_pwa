@@ -4029,6 +4029,224 @@ def run_pipeline(pedido, quer_img, quer_vid):
     return {"log": log, "resumo": resumo, "prompt_img": prompt_img, "prompt_vid": prompt_vid, "img": img, "vid": vid}
 
 
+# ---------------------------------------------------------------------------
+# FASE C — Graficos ao vivo (TradingView) + painel do trader (somente leitura)
+# ---------------------------------------------------------------------------
+_GRAFICO_ALTURA = 560
+_GRAFICO_ARQUIVO_ESTUDOS = "memoria/estudos_mercado.json"
+_GRAFICO_ARQUIVO_VIVO = "memoria/posicoes_abertas.json"
+_GRAFICO_ARQUIVO_HISTORICO = "memoria/historico_trades.json"
+_GRAFICO_LEQUE_TTL_SEG = 300
+_GRAFICO_PAINEL_TTL_SEG = 300
+_GRAFICO_INTERVALOS = {"15 min": "15", "1 hora": "60", "4 horas": "240", "1 dia": "D"}
+
+
+def _grafico_tv_html(simbolo_tv, intervalo_tv):
+    """HTML do widget Advanced Real-Time Chart do TradingView (embed
+    gratuito, sem chave e sem conta — docs oficiais do widget, ver
+    RELATORIO.md). So leitura: o grafico mostra o preco, nao executa
+    nada e nao recebe dados da nossa conta."""
+    config = {
+        "autosize": True,
+        "symbol": simbolo_tv,
+        "interval": intervalo_tv,
+        "timezone": "America/Sao_Paulo",
+        "theme": "dark",
+        "backgroundColor": "rgba(11, 15, 25, 1)",
+        "style": "1",
+        "locale": "pt",
+        "allow_symbol_change": True,
+        "calendar": False,
+        "support_host": "https://www.tradingview.com",
+        "withdateranges": True,
+        "hide_side_toolbar": False,
+        "details": True,
+        "hotlist": False,
+        "save_image": False,
+    }
+    par = (simbolo_tv or "").split(":", 1)[-1]
+    return (
+        '<div class="tradingview-widget-container" style="height:100%;width:100%">'
+        '<div class="tradingview-widget-container__widget" style="height:calc(100% - 32px);width:100%"></div>'
+        '<div class="tradingview-widget-copyright"><a href="https://www.tradingview.com/symbols/BINANCE-'
+        + par + '/?utm_source=www.tradingview.com&amp;utm_medium=widget_new&amp;utm_campaign=advanced-chart" '
+        'rel="noopener nofollow" target="_blank"><span class="blue-text">' + par + ' chart</span></a>'
+        '<span class="trademark"> by TradingView</span></div>'
+        '<script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async>'
+        + json.dumps(config, ensure_ascii=False)
+        + '</script></div>'
+    )
+
+
+def _grafico_par_valido(par):
+    """Par valido pela mesma regra do bot (leque_pares em
+    agentes/zeus_sentimento.py): [A-Z]{2,12}USDT exato — sem espacos,
+    sem minusculas, sem sufixo solto. N2: o endswith("USDT") anterior
+    aceitava "BTC USDT", "USDT" sozinho e "XUSDT"."""
+    import re
+    return isinstance(par, str) and re.fullmatch(r"[A-Z]{2,12}USDT", par) is not None
+
+
+def _grafico_leque_pares():
+    """Pares do leque para o seletor: ancora + 2a vaga do grupo (lidas
+    de estudos_mercado.json no B2), ou a watchlist legada sem a chave.
+    Regra identica a do bot: ancora invalida/ausente vira BTCUSDT (N2).
+    Fail-open: qualquer falha devolve a watchlist. Cache de 5 min em
+    session_state para nao baixar o arquivo a cada rerun."""
+    try:
+        agora = time.time()
+        cache = st.session_state.get("grafico_leque_cache") or {}
+        if isinstance(cache, dict) and cache.get("pares") and (agora - float(cache.get("ts") or 0)) < _GRAFICO_LEQUE_TTL_SEG:
+            return list(cache["pares"])
+        pares = [p for p in (WATCHLIST_SYMBOLS or []) if isinstance(p, str) and p.strip()]
+        try:
+            dados = b2_baixar(_GRAFICO_ARQUIVO_ESTUDOS, usar_cache=False)
+            leque = (dados or {}).get("leque") if isinstance(dados, dict) else None
+            if isinstance(leque, dict):
+                ancora = leque.get("ancora") if _grafico_par_valido(leque.get("ancora")) else "BTCUSDT"
+                novos = [ancora]
+                segunda = leque.get("segunda_vaga")
+                par2 = segunda.get("par") if isinstance(segunda, dict) else None
+                if _grafico_par_valido(par2) and par2 != ancora and par2 not in novos:
+                    novos.append(par2)
+                pares = novos[:2]
+        except Exception:
+            pass
+        if not pares:
+            pares = ["BTCUSDT"]
+        st.session_state["grafico_leque_cache"] = {"pares": list(pares), "ts": agora}
+        return list(pares)
+    except Exception:
+        return [p for p in (WATCHLIST_SYMBOLS or ["BTCUSDT"]) if isinstance(p, str) and p.strip()] or ["BTCUSDT"]
+
+
+def _grafico_ts_epoch(valor):
+    """Epoch (s) de um ts do B2: numero, string numerica ou ISO. None se
+    nao der para datar."""
+    try:
+        if valor is None:
+            return None
+        if isinstance(valor, (int, float)):
+            return float(valor)
+        texto = str(valor).strip()
+        if not texto:
+            return None
+        try:
+            return float(texto)
+        except (TypeError, ValueError):
+            pass
+        from datetime import datetime as _dt
+        return _dt.fromisoformat(texto.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
+def _grafico_painel_linhas():
+    """[(rotulo, valor, detalhe)] do painel. Somente leitura no B2,
+    fail-open: qualquer falha devolve 'indisponivel' — nunca levanta,
+    nunca escreve no B2, nunca chama a Binance. Cache de 5 min em
+    session_state (mesmo TTL do leque, N3): sem ele, cada rerun do
+    Streamlit baixaria 2 arquivos do B2 — com o cap Classe B do B2
+    excedido, isso so piora a cota."""
+    try:
+        agora = time.time()
+        cache = st.session_state.get("grafico_painel_cache") or {}
+        if isinstance(cache, dict) and cache.get("linhas") and (agora - float(cache.get("ts") or 0)) < _GRAFICO_PAINEL_TTL_SEG:
+            return list(cache["linhas"])
+        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+        agora_br = _dt.now(_tz.utc) - _td(hours=3)
+        hoje = agora_br.date()
+        linhas = []
+        # Posicoes abertas (arquivo vivo do monitor, Fase B).
+        try:
+            vivo = b2_baixar(_GRAFICO_ARQUIVO_VIVO)
+            posicoes = (vivo or {}).get("posicoes") if isinstance(vivo, dict) else None
+            if isinstance(posicoes, list) and posicoes:
+                partes = []
+                for p in posicoes:
+                    if not isinstance(p, dict):
+                        continue
+                    pnl = p.get("pnl_pct")
+                    txt_pnl = ("%.2f%%" % float(pnl)) if isinstance(pnl, (int, float)) else "—"
+                    partes.append("%s %s | PnL %s" % (p.get("simbolo") or "?", p.get("lado") or "?", txt_pnl))
+                linhas.append(("Posições abertas", "%d aberta(s)" % len(partes), " · ".join(partes) if partes else "—"))
+            elif isinstance(posicoes, list):
+                linhas.append(("Posições abertas", "Nenhuma", "sem posição aberta agora"))
+            else:
+                linhas.append(("Posições abertas", "—", "indisponível no momento"))
+        except Exception:
+            linhas.append(("Posições abertas", "—", "indisponível no momento"))
+        # Ultimo fechamento + liquido de hoje (historico_trades.json).
+        try:
+            hist = b2_baixar(_GRAFICO_ARQUIVO_HISTORICO)
+            fechados = []
+            if isinstance(hist, list):
+                for t in hist:
+                    if not isinstance(t, dict):
+                        continue
+                    sai = _grafico_ts_epoch(t.get("saida_ts"))
+                    if sai is None:
+                        continue
+                    fechados.append((sai, t))
+            if fechados:
+                fechados.sort(key=lambda x: x[0])
+                sai, ult = fechados[-1]
+                liq = ult.get("liquido")
+                txt_liq = ("%+.2f USDT" % float(liq)) if isinstance(liq, (int, float)) else "—"
+                linhas.append(("Último fechamento", "%s %s %s" % (ult.get("simbolo") or "?", ult.get("lado") or "?", txt_liq),
+                              (_dt.fromtimestamp(sai, tz=_tz.utc) - _td(hours=3)).strftime("%d/%m %H:%M") + " (-03)"))
+                hoje_liq = 0.0
+                hoje_n = 0
+                for sai2, t in fechados:
+                    if (_dt.fromtimestamp(sai2, tz=_tz.utc) - _td(hours=3)).date() == hoje:
+                        v = t.get("liquido")
+                        if isinstance(v, (int, float)):
+                            hoje_liq += float(v)
+                            hoje_n += 1
+                linhas.append(("Hoje (líquido)", "%+.2f USDT" % hoje_liq, "%d trade(s) fechado(s) hoje" % hoje_n))
+            else:
+                linhas.append(("Último fechamento", "—", "sem fechamento registrado"))
+                linhas.append(("Hoje (líquido)", "—", "sem fechamento registrado"))
+        except Exception:
+            linhas.append(("Último fechamento", "—", "indisponível no momento"))
+            linhas.append(("Hoje (líquido)", "—", "indisponível no momento"))
+        st.session_state["grafico_painel_cache"] = {"linhas": list(linhas), "ts": agora}
+        return linhas
+    except Exception:
+        return [("Posições abertas", "—", "indisponível no momento"),
+                ("Último fechamento", "—", "indisponível no momento"),
+                ("Hoje (líquido)", "—", "indisponível no momento")]
+
+
+def render_graficos_ao_vivo():
+    """FASE C — Graficos ao vivo (TradingView) + painel do trader.
+    Somente leitura: o grafico e da TradingView (sem chave, sem conta)
+    e o painel le o B2 (posicoes abertas do monitor + historico). Nada
+    aqui executa trade, escreve no B2 ou toca no sync do chat."""
+    with st.expander("📈 Gráficos ao vivo — TradingView", expanded=True):
+        pares = _grafico_leque_pares()
+        # N1: se o grupo rotacionou a 2a vaga, o par selecionado pode nao
+        # existir mais no leque; um selectbox com valor fora das opcoes
+        # levanta StreamlitAPIException e aborta o resto da pagina.
+        # Reseta para o 1o par do leque antes de criar o widget.
+        if st.session_state.get("grafico_simbolo") not in pares:
+            st.session_state["grafico_simbolo"] = pares[0]
+        c1, c2 = st.columns([2, 1])
+        with c1:
+            simbolo = st.selectbox("Par", pares, index=0, key="grafico_simbolo")
+        with c2:
+            rotulo_intervalo = st.selectbox("Tempo gráfico", list(_GRAFICO_INTERVALOS.keys()), index=1, key="grafico_intervalo")
+        linhas = _grafico_painel_linhas()
+        cols = st.columns(len(linhas))
+        for col, (rotulo, valor, detalhe) in zip(cols, linhas):
+            with col:
+                st.metric(rotulo, valor)
+                st.caption(detalhe)
+        simbolo_tv = "BINANCE:" + (simbolo or "BTCUSDT")
+        components.html(_grafico_tv_html(simbolo_tv, _GRAFICO_INTERVALOS[rotulo_intervalo]), height=_GRAFICO_ALTURA, scrolling=False)
+        st.caption("Gráfico: TradingView (precisa de internet). Só leitura — não executa trades e não mostra dados da conta. Se ficar em branco, verifique a conexão. O gráfico recarrega a cada interação com o app.")
+
+
 def render_pipeline_ui():
     with st.expander("🔗 Pipeline Multi-IA (busca → prompt otimizado → imagem/vídeo)", expanded=False):
         pedido = st.text_area("O que você quer criar?", key="pipe_req", placeholder="Ex.: um dragão de cristal sobre uma cidade futurista em 2026")
