@@ -3920,6 +3920,10 @@ def _sentimento_varrer():
             % (resumo.get("novas_noticias"), resumo.get("novos_boatos"),
                resumo.get("llm_chamadas"), resumo.get("fontes_ok"),
                resumo.get("falhas") or "nenhuma"))
+        for alerta in (resumo.get("alertas_fora_do_leque") or []):
+            texto = (alerta or {}).get("texto") or ""
+            if texto:
+                _seguro(_tg_enviar_com_voz, texto)
     except Exception as exc:
         try:
             log("[Sentimento] erro na varredura: %s" % exc)
