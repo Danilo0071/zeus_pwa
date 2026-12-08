@@ -4426,6 +4426,7 @@ def analisar_e_operar():
                               + ", ".join(f"{a['simbolo']} {a['sinal']['score']:+d}" for a in elegiveis) + "\n")
             # Sinal local forte e histórico favorável dispensam o LLM; senão o LLM só confirma/veta
             sent_lev = {}  # GRUPO DECIDE: levantamento de sentimento (1 leitura do B2); o LLM recebe a linha
+            prop_vaga = {}  # proposta de rotação da 2ª vaga do leque (LLM, com motivo) — só vale se o grupo aprovar a entrada
             dispensa_llm = (
                 forca >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
                 and stats["winrate"] >= 0.6 and stats["media"] > 0
@@ -4487,13 +4488,17 @@ O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local
 Plano: stop {sl_pct:.2f}%, alvo {tp_alvo:.2f}% (RR 1:{ALVO_RR:g}), custo total estimado (taxas+funding) ~{custo_rt:.2f}%.
 Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.
 Dados diretos de mercado: {dados_mercado}
-{linha_rank}{linha_cruzamento}{linha_sentimento}Leitura de outros ativos: {watchlist_txt}
+{linha_rank}{linha_cruzamento}{linha_sentimento}Leque atual: {' + '.join(_leque_pares_cache())} (BTC é a âncora fixa, nunca sai; só proponha trocar a segunda vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: {watchlist_txt}\n
 Conhecimento acumulado em estudo_trade/: {estrategia}
 Histórico de acertos e erros próprios: {licoes_txt or 'Ainda sem histórico suficiente; seja cauteloso.'}
 Preço atual do {simbolo}: {preco} | Saldo Demo: {saldo_usdt:.2f} USDT | Alavancagem máxima: {int(BINANCE_MAX_LEVERAGE)}x
-Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": "texto curto em português"}}"""
+Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": "texto curto em português", "segunda_vaga": {{"par": "XXXUSDT", "motivo": "..."}} ou null}}"""
                 resp = chamar_ia(prompt, dados_mercado, json_mode=True)
                 dec_llm = extrair_json(resp) or {}
+                _pv = dec_llm.get("segunda_vaga") or {}
+                if isinstance(_pv, dict) and _pv.get("par") and _pv.get("motivo"):
+                    prop_vaga = {"par": str(_pv.get("par")).strip().upper(),
+                                 "motivo": str(_pv.get("motivo") or "")[:160]}
                 acao_llm = str(dec_llm.get("acao", "WAIT")).upper().strip()
                 llm_fora = (not dec_llm) or str(dec_llm.get("motivo", "")).startswith("IAs em limite")
                 if llm_fora and MODO_APRENDIZADO:
@@ -4619,6 +4624,13 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                 _anotar_decisao(decisao, av)
                 _registrar_wait(log_acao, decisao["motivo"], preco)
                 return _concluir_ciclo(decisao, av)
+        if _SENTIMENTO_MOD is not None and prop_vaga.get("par"):
+            _atual = _leque_pares_cache()
+            _segunda_atual = _atual[1] if len(_atual) > 1 else None
+            if prop_vaga["par"] != _segunda_atual:
+                _seguro(_SENTIMENTO_MOD.definir_segunda_vaga_b2, _assistente_b2_get,
+                        _assistente_b2_existe, _assistente_b2_put,
+                        prop_vaga["par"], prop_vaga["motivo"])
         t_envio = time.time()
         via_limit = False
         if fechando or TESTE_AUTO_DEMO or not ENTRADA_LIMIT:
