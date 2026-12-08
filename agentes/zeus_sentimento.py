@@ -38,9 +38,53 @@ delta INTEIRO de no maximo +/-1 no score do analista, alem da linha
 ``linha_sentimento_prompt`` que entra no prompt do LLM com fonte e,
 para boato, a probabilidade. O delta nunca abre/fecha posicao, nunca
 muda limiar fora de [1, 4], nunca muda tamanho/stop/alavancagem/loss
-cap, nunca pula o LLM e nunca fura o teto de 8 trades/dia: a cadeia
+cap, nunca pula o LLM: a cadeia
 normal (score >= limiar + gerente de risco com veto) continua
-decidindo. O que muda e so o peso do sinal, nunca o tamanho da aposta.
+decidindo. Limiar e contagem sao decisoes do grupo desde a #86 (os
+tetos fixos de trades/dia cairam em 08/12); os unicos freios fixos
+sao demo, kill-switch e teto de perda por trade. O que muda e so o
+peso do sinal, nunca o tamanho da aposta.
+
+TAXONOMIA DE EVENTOS (esta PR): cada noticia/boato ganha ``tipo_evento``
+— queima_token, lancamento_ia, parceria, listagem, upgrade, fan_token
+ou outro — com a moeda afetada e o motivo. Cada tipo tem sua logica
+de impacto documentada em TIPOS_EVENTO (ex.: queima reduz oferta ->
+pressao de alta; lancamento de IA -> atencao no token ligado ao
+projeto). O padrao "comprar o boato, ganhar no fato" vale para todos
+os tipos, nao so fan token. Tipo e ortogonal a direcao: um upgrade
+adiado e tipo upgrade com sentimento negativo.
+
+LEQUE (decisao do Danilo, 08/12): o universo fixo BTC/ETH/SOL/BNB
+CAIU. O grupo escolhe as moedas entre as listadas na Binance
+(futures, onde o trader opera). Regras do leque: BTC e a ANCORA
+fixa — sempre no leque, nunca sai; UMA vaga rotativa e do grupo
+(segunda moeda, com motivo registrado, trocavel quando a analise
+mudar); NO MAXIMO 2 moedas por vez em trade (uma delas sempre o
+BTC; operar so o BTC por um tempo tambem vale; nunca 3). O
+sentimento pesa para qualquer moeda DO LEQUE (noticia confirmada e
+boato >=60% como fato, igual); fora do leque o peso e ZERO e o
+evento forte vira ALERTA para o Danilo (abaixo). Sem chave "leque"
+em estudos_mercado.json, o modulo mantem o leque legado
+(BTC/ETH/SOL/BNB) para nao mudar o comportamento ao vivo antes da
+ligacao (PR 2).
+
+ALERTA FORA DO LEQUE: evento forte (boato p>=60% ou noticia
+confirmada de alto impacto) numa moeda fora do leque e registrado
+com fonte + URL + horario + probabilidade e devolvido em
+resumo["alertas_fora_do_leque"] com texto pronto para Telegram
+(texto + voz, caminho unico _tg_enviar_com_voz — o envio em si e
+gancho do bot, PR 2). Dedup por id em "alertas_enviados" (teto
+200). O bot nunca compra a moeda alertada sozinho: cabe ao Danilo
+decidir se quer agir.
+
+APRENDIZADO POR MOEDA (esta PR, API no modulo; ligacao no fechamento
+do trade na PR 2): cada trade fechado e registrado em
+"desempenho_moedas"[par] (n, vitorias, derrotas, pnl_total), junto
+com "decisoes_grupo". ``peso_aprendizado_moeda`` devolve um
+multiplicador 0,5-1,5 a partir da taxa de acerto — so com n>=5
+(sem amostra, 1,0: nunca inventa confianca) — aplicado ao fator
+do sentimento em ``efeito_sentimento``. Moedas que dao certo ganham
+mais peso; as que dao errado perdem.
 
 VARREDURA 24H COM LLMs (o bot ja roda 24h no bot-hosting): coleta
 periodica a cada 20 min + analise em LOTES pela cadeia de LLMs que o
@@ -66,7 +110,8 @@ Guardrails (resumo): sem veto absoluto do sentimento; sem chamadas de
 ordem; sem mudanca de margem/alavancagem/limites; sem segredo novo;
 respeitar rate limit das fontes (1 fetch por fonte a cada 20 min,
 timeout 10 s, sem retry em rajada); dedup por URL/titulo; retencao
-~30 dias e teto de tamanho (200 noticias + 200 boatos).
+~30 dias e teto de tamanho (200 noticias + 200 boatos + 200 ids de
+alertas enviados + 50 trocas no historico do leque).
 """
 
 import json
@@ -86,9 +131,10 @@ ESTUDOS_CHAVE = "memoria/estudos_mercado.json"
 # Brasilia nao tem horario de verao desde 2019: UTC-3 fixo.
 BRASILIA = timezone(timedelta(hours=-3))
 
-# Moedas do trader (watchlist). Boatos de outros ativos (ex.: fan tokens)
-# sao registrados para aprendizado/relatorio, mas nao alimentam o analista
-# (par=None, peso 0) — expandir o universo e decisao separada do Danilo.
+# Mapa dos majors (nomes -> par). A deteccao de moedas e generica
+# (moedas_no_texto): qualquer moeda citada vira par XXXUSDT; quem
+# decide o peso e o LEQUE (BTC ancora + 1 vaga do grupo) — ver
+# leque_pares / efeito_sentimento. Fora do leque: peso zero + alerta.
 MOEDAS = {
     "bitcoin": "BTCUSDT", "btc": "BTCUSDT",
     "ethereum": "ETHUSDT", "eth": "ETHUSDT",
@@ -102,6 +148,120 @@ PARES = {
     "SOLUSDT": ("Solana", "SOL"),
     "BNBUSDT": ("BNB", "BNB"),
 }
+
+# Nomes de projeto conhecidos (palavras-chave; $TICKER e XXXUSDT cobrem
+# o resto). So entram nomes sem ambiguidade com palavra comum — ex.:
+# "optimism" e "ripple" estao FORA de proposito ("otimismo" do mercado
+# e "ripple effects" marcariam o token errado).
+NOMES_MOEDAS = {
+    "fetch.ai": "FET", "render network": "RENDER", "bittensor": "TAO",
+    "chainlink": "LINK", "filecoin": "FIL", "arbitrum": "ARB",
+    "uniswap": "UNI", "avalanche": "AVAX", "polkadot": "DOT",
+    "cardano": "ADA", "dogecoin": "DOGE", "litecoin": "LTC",
+    "polygon": "MATIC", "cosmos": "ATOM", "near protocol": "NEAR",
+    "the sandbox": "SAND", "decentraland": "MANA", "aave": "AAVE",
+    "pepe": "PEPE", "shiba inu": "SHIB", "worldcoin": "WLD",
+}
+
+# Siglas comuns que NAO sao moeda (o ticker em CAIXA ALTA no texto
+# original so vira moeda se nao estiver aqui — ex.: "FED anuncia
+# juros" nao marca FEDUSDT; "US Bitcoin ETFs" nao marca USUSDT).
+STOPLIST_TICKER = {
+    "AI", "IA", "US", "USA", "UK", "EU", "UN", "ETF", "SEC", "FED", "CPI",
+    "GDP", "IPO", "CEO", "CFO", "CTO", "AMA", "FAQ", "FBI", "IRS",
+    "NFT", "USDT", "USDC", "BUSD", "DAI", "TUSD", "TV", "WWW",
+    "HTTP", "HTTPS", "IOS", "API", "PDF", "RSI", "MACD", "ATH", "ATL",
+    "KYC", "AML",
+}
+
+# --- Taxonomia de eventos -------------------------------------------------
+# Cada tipo tem sua logica de impacto documentada: e ela que justifica
+# por que o evento move (ou nao) o token. O tipo NAO muda o teto do
+# peso (+/-1 no score): ele diz QUAL historia o mercado esta
+# precificando, e decide o que e "alto impacto" para o alerta.
+TIPOS_EVENTO = {
+    "queima_token": {
+        "rotulo": "Queima de token",
+        "logica": ("Queima reduz a oferta circulante: com a demanda "
+                   "mantida, a pressao e de alta. Efeito maior quando a "
+                   "queima e grande frente a oferta e confirmada "
+                   "(anuncio oficial/on-chain). Boato de queima: no boato "
+                   "o token esta barato; na confirmacao, o mercado precifica."),
+    },
+    "lancamento_ia": {
+        "rotulo": "Lançamento de IA/produto",
+        "logica": ("Lançamento de IA ou produto ligado ao projeto traz "
+                   "atencao e demanda para o token (ex.: cripto ligada a "
+                   "IA da Meta ou a um lançamento de IA). Vale o padrao "
+                   "boato -> fato: no boato o token esta barato, no "
+                   "anuncio ele sobe; apos o anuncio, o efeito esvazia."),
+    },
+    "parceria": {
+        "rotulo": "Parceria",
+        "logica": ("Parceria amplia uso/distribuicao do projeto e a "
+                   "base de demanda do token. Parceria com nome grande "
+                   "pesa mais; parceria vaga ou sem detalhe pesa menos."),
+    },
+    "listagem": {
+        "rotulo": "Listagem em corretora",
+        "logica": ("Listagem (sobretudo em corretora grande) abre acesso "
+                   "e liquidez: mais gente pode comprar, pressao de alta "
+                   "no curto prazo. Boato de listagem e o classico "
+                   "comprar-o-boato: o anuncio costuma ser o topo local."),
+    },
+    "upgrade": {
+        "rotulo": "Upgrade / hard fork",
+        "logica": ("Upgrade ou hard fork melhora tecnica, escala ou "
+                   "seguranca e atrai atencao; o efeito e de alta quando "
+                   "o upgrade destrava uso. Risco: bug no fork ou "
+                   "adiamento vira o sinal (mesmo tipo, sentimento "
+                   "negativo)."),
+    },
+    "fan_token": {
+        "rotulo": "Fan token",
+        "logica": ("Evento de fan token (contratacao/transferencia, jogo "
+                   "decisivo, anuncio do clube): o token reage ao fato "
+                   "esportivo, nao ao fundamento da rede. Um em um milhao "
+                   "vira o caso Messi — por isso o agente registra e "
+                   "avisa, mas o trader so opera se a moeda estiver no "
+                   "leque."),
+    },
+    "outro": {
+        "rotulo": "Outro",
+        "logica": "Evento sem tipo especifico na taxonomia.",
+    },
+}
+
+# (tipo, palavras-chave normalizadas). Ordem = prioridade quando mais
+# de um tipo casa (ex.: parceria de IA -> lancamento_ia; queima em
+# listagem -> queima_token). O LLM refina quando disponivel.
+PALAVRAS_TIPO_EVENTO = (
+    ("queima_token", ("queima", "burn", "burned", "token burn",
+                      "queimado", "queimados")),
+    ("lancamento_ia", ("inteligencia artificial", "artificial intelligence",
+                       "lancamento de ia", "modelo de ia", "agente de ia",
+                       "meta ai", "openai", "chatgpt", "ia generativa",
+                       "generative ai")),
+    ("listagem", ("listagem", "listing", "listed", "listada", "listado")),
+    ("parceria", ("parceria", "partnership", "partner")),
+    ("upgrade", ("upgrade", "hard fork", "fork", "atualizacao", "mainnet")),
+    ("fan_token", ("fan token", "fan-token", "token do clube",
+                   "token de torcedor")),
+)
+
+# Tipos que contam como "alto impacto" para o alerta fora do leque
+# (quando a noticia e confirmada e o sentimento nao e neutro).
+TIPOS_ALTO_IMPACTO = ("queima_token", "lancamento_ia", "parceria",
+                      "listagem", "upgrade", "fan_token")
+
+# --- Leque ------------------------------------------------------------------
+# BTC e a ancora fixa; UMA vaga rotativa do grupo; no maximo 2 moedas.
+LEQUE_LEGADO = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT")
+ANCORA_LEQUE = "BTCUSDT"
+LEQUE_MAX_MOEDAS = 2
+LEQUE_HISTORICO_MAX = 50
+ALERTAS_ENVIADOS_MAX = 200
+DESEMPENHO_MIN_AMOSTRA = 5
 
 # --- Fontes ---------------------------------------------------------------
 # (nome, url, confiavel, tipo). "confiavel" = fonte de noticia estabelecida.
@@ -149,7 +309,8 @@ POSITIVAS = (
     "approve", "adot", "adoption", "parceria", "partnership", "lanc",
     "launch", "alta", "surge", "recorde", "record high", "compra",
     "bought", "accumulat", "acumula", "bullish", "otimismo", "upgrade",
-    "integra", "listagem", "listing", "reserva", "reserve",
+    "integra", "listagem", "listing", "reserva", "reserve", "queima",
+    "burn", "pump",
 )
 NEGATIVAS = (
     "hack", "exploit", "roubo", "stolen", "vazamento", "breach", "queda",
@@ -317,13 +478,44 @@ def parse_feed(xml_texto, fonte_nome):
 # ---------------------------------------------------------------------------
 
 def moedas_no_texto(texto):
-    """Pares do trader mencionados no texto (ordem de aparicao)."""
+    """Pares mencionados no texto (ordem de aparicao) — QUALQUER moeda,
+    nao so as do leque: mapa dos majors + nomes de projeto + $TICKER
+    e XXXUSDT + ticker em CAIXA ALTA no texto original (com stoplist
+    de siglas comuns). O leque decide o peso depois
+    (efeito_sentimento); aqui so se detecta a moeda afetada."""
     norm = _normalizar_txt(texto)
     achados = []
-    for palavra, par in MOEDAS.items():
-        if re.search(r"\b%s\b" % re.escape(palavra), norm) and par not in achados:
+
+    def _add(par):
+        if par and par not in achados:
             achados.append(par)
+
+    for palavra, par in MOEDAS.items():
+        if re.search(r"\b%s\b" % re.escape(palavra), norm):
+            _add(par)
+    for nome, simbolo in NOMES_MOEDAS.items():
+        if re.search(r"\b%s\b" % re.escape(nome), norm):
+            _add(simbolo + "USDT")
+    for simbolo in re.findall(r"\$([a-z]{2,10})\b", norm):
+        _add(simbolo.upper() + "USDT")
+    for simbolo in re.findall(r"\b([a-z]{2,12})usdt\b", norm):
+        _add(simbolo.upper() + "USDT")
+    # Ticker em caixa alta no texto original ("FET anuncia queima...").
+    # Palpite, nao certeza: o LLM pode corrigir a moeda depois.
+    for simbolo in re.findall(r"\b([A-Z]{2,10})\b", str(texto or "")):
+        if simbolo not in STOPLIST_TICKER:
+            # "RENDERUSDT" ja e o par; "FET" vira FETUSDT.
+            _add(simbolo if simbolo.endswith("USDT") else simbolo + "USDT")
     return achados
+
+
+def moeda_no_texto(texto):
+    """Simbolo da moeda afetada (sem USDT), ex. 'FET', 'ARG', 'BTC' —
+    ou None quando o texto nao identifica nenhuma moeda."""
+    pares = moedas_no_texto(texto)
+    if not pares:
+        return None
+    return pares[0].replace("USDT", "")
 
 
 def eh_boato(texto):
@@ -342,6 +534,18 @@ def classificar_regras(item):
     if neg > pos:
         return "negativo", "regras: %d pista(s) negativa(s) x %d positiva(s)" % (neg, pos)
     return "neutro", "regras: sem pista clara (%d x %d)" % (pos, neg)
+
+
+def classificar_evento(item):
+    """(tipo_evento, motivo). Regras por palavras-chave na ordem de
+    prioridade de PALAVRAS_TIPO_EVENTO; o LLM refina quando disponivel.
+    Tipo e ortogonal a direcao: 'upgrade adiado' e upgrade negativo."""
+    texto = "%s %s" % (item.get("titulo") or "", item.get("resumo") or "")
+    norm = _normalizar_txt(texto)
+    for tipo, palavras in PALAVRAS_TIPO_EVENTO:
+        if _contem(norm, palavras):
+            return tipo, "regras: pista de %s" % TIPOS_EVENTO[tipo]["rotulo"].lower()
+    return "outro", "regras: sem pista de tipo de evento"
 
 # ---------------------------------------------------------------------------
 # Boato: probabilidade de virar fato + peso (regra dos 60%)
@@ -474,6 +678,260 @@ def registrar_resultado_boato(b2_get, b2_existe, b2_put, boato_id, resultado):
 
 
 # ---------------------------------------------------------------------------
+# Leque: BTC ancora + 1 vaga rotativa do grupo (max. 2 moedas por vez)
+# ---------------------------------------------------------------------------
+
+def _par_valido(par):
+    return isinstance(par, str) and re.fullmatch(r"[A-Z]{2,12}USDT", par) is not None
+
+
+def leque_pares(dados):
+    """Pares do leque, ancora primeiro. Sem chave 'leque' valida: o
+    leque legado (BTC/ETH/SOL/BNB) — nao muda o comportamento ao vivo
+    antes da ligacao (PR 2)."""
+    leque = (dados or {}).get("leque")
+    if not isinstance(leque, dict):
+        return list(LEQUE_LEGADO)
+    ancora = leque.get("ancora") if _par_valido(leque.get("ancora")) else ANCORA_LEQUE
+    pares = [ancora]
+    segunda = leque.get("segunda_vaga")
+    if isinstance(segunda, dict) and _par_valido(segunda.get("par")):
+        if segunda["par"] != ancora and segunda["par"] not in pares:
+            pares.append(segunda["par"])
+    return pares[:LEQUE_MAX_MOEDAS]
+
+
+def leque_contem(par, dados):
+    return par in leque_pares(dados)
+
+
+def leque_resumo(dados):
+    """Linha curta para relatorios: 'BTCUSDT (ancora) + SOLUSDT'."""
+    pares = leque_pares(dados)
+    if len(pares) > 1:
+        return "%s (ancora) + %s (vaga do grupo)" % (pares[0], pares[1])
+    return "%s (ancora; vaga do grupo vazia)" % pares[0]
+
+
+def definir_segunda_vaga(dados, par, motivo, agora=None):
+    """O grupo escolhe (ou troca) a segunda vaga do leque. (ok, msg).
+    Regras: par XXXUSDT valido; nunca o BTC (ancora fixa); motivo
+    obrigatorio (fica registrado). A troca vai para 'historico'
+    (teto 50). Nao salva no B2 — quem chama salva (ver
+    definir_segunda_vaga_b2)."""
+    if not _par_valido(par):
+        return False, "par invalido: %r (esperado XXXUSDT)" % (par,)
+    if par == ANCORA_LEQUE:
+        return False, "BTC e a ancora fixa e nao pode ocupar a segunda vaga"
+    if not (motivo or "").strip():
+        return False, "motivo obrigatorio para escolher a segunda vaga"
+    if not isinstance(dados, dict):
+        return False, "dados invalidos"
+    agora_ts = _para_ts(agora)
+    leque = dados.get("leque")
+    if not isinstance(leque, dict):
+        leque = {"ancora": ANCORA_LEQUE, "segunda_vaga": None, "historico": []}
+        dados["leque"] = leque
+    leque["ancora"] = ANCORA_LEQUE
+    anterior = leque.get("segunda_vaga")
+    if isinstance(anterior, dict) and _par_valido(anterior.get("par")):
+        hist = leque.get("historico")
+        if not isinstance(hist, list):
+            hist = []
+            leque["historico"] = hist
+        hist.append({"par": anterior["par"], "motivo": anterior.get("motivo") or "",
+                     "decidido_ts": anterior.get("decidido_ts") or 0,
+                     "saiu_ts": agora_ts,
+                     "motivo_saida": "trocada por %s: %s" % (par, motivo)})
+        leque["historico"] = hist[-LEQUE_HISTORICO_MAX:]
+    leque["segunda_vaga"] = {"par": par, "motivo": motivo,
+                             "decidido_ts": agora_ts, "decidido_por": "grupo"}
+    return True, "segunda vaga: %s (%s)" % (par, motivo)
+
+
+def definir_segunda_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None):
+    """Versao com B2 de definir_segunda_vaga. True so quando o B2
+    confirmou a escrita. B2 ilegivel -> False, nada escrito."""
+    dados, erro = carregar_estudos(b2_get, b2_existe)
+    if erro or dados is None:
+        return False
+    ok, _msg = definir_segunda_vaga(dados, par, motivo, agora)
+    if not ok:
+        return False
+    return _salvar_estudos(b2_put, dados)
+
+
+# ---------------------------------------------------------------------------
+# Aprendizado por moeda: erros e acertos calibram o peso do sentimento
+# ---------------------------------------------------------------------------
+
+def peso_aprendizado_moeda(par, dados):
+    """(multiplicador 0,5-1,5, motivo). Taxa de acerto da moeda em
+    trades fechados: 0,5 + taxa (50% -> 1,0; 100% -> 1,5; 0% -> 0,5).
+    Com menos de 5 trades fechados, 1,0 — sem amostra, sem confianca
+    inventada. Moeda sem registro: 1,0."""
+    desempenho = (dados or {}).get("desempenho_moedas") or {}
+    reg = desempenho.get(par) if isinstance(desempenho, dict) else None
+    if not isinstance(reg, dict):
+        return 1.0, ""
+    n = int(reg.get("n") or 0)
+    if n < DESEMPENHO_MIN_AMOSTRA:
+        return 1.0, ""
+    vitorias = int(reg.get("vitorias") or 0)
+    taxa = vitorias / float(n)
+    mult = max(0.5, min(1.5, 0.5 + taxa))
+    return mult, ("aprendizado %s: %d trades, %d vitorias (%.0f%%), "
+                  "multiplicador x%.2f" % (par, n, vitorias, 100.0 * taxa, mult))
+
+
+def registrar_resultado_moeda(dados, par, pnl, resultado, agora=None):
+    """Registra UM trade fechado da moeda em 'desempenho_moedas'
+    (junto com 'decisoes_grupo' no mesmo estudos_mercado.json).
+    resultado: 'ganho' | 'perda' | 'zero'; pnl em USDT (negativo na
+    perda). (ok, msg). Nao salva no B2 — ver
+    registrar_resultado_moeda_b2."""
+    if not _par_valido(par):
+        return False, "par invalido: %r" % (par,)
+    if resultado not in ("ganho", "perda", "zero"):
+        return False, "resultado invalido: %r" % (resultado,)
+    try:
+        pnl = float(pnl)
+    except (TypeError, ValueError):
+        return False, "pnl invalido: %r" % (pnl,)
+    if not isinstance(dados, dict):
+        return False, "dados invalidos"
+    desempenho = dados.get("desempenho_moedas")
+    if not isinstance(desempenho, dict):
+        desempenho = {}
+        dados["desempenho_moedas"] = desempenho
+    reg = desempenho.get(par)
+    if not isinstance(reg, dict):
+        reg = {"n": 0, "vitorias": 0, "derrotas": 0, "pnl_total": 0.0}
+        desempenho[par] = reg
+    reg["n"] = int(reg.get("n") or 0) + 1
+    if resultado == "ganho":
+        reg["vitorias"] = int(reg.get("vitorias") or 0) + 1
+    elif resultado == "perda":
+        reg["derrotas"] = int(reg.get("derrotas") or 0) + 1
+    reg["pnl_total"] = float(reg.get("pnl_total") or 0.0) + pnl
+    reg["ultimo_resultado"] = resultado
+    reg["ultimo_pnl"] = pnl
+    reg["atualizado_ts"] = _para_ts(agora)
+    return True, "desempenho %s: %d trades, pnl total %+.2f USDT" % (
+        par, reg["n"], reg["pnl_total"])
+
+
+def registrar_resultado_moeda_b2(b2_get, b2_existe, b2_put, par, pnl,
+                                 resultado, agora=None):
+    """Versao com B2 de registrar_resultado_moeda. True so quando o B2
+    confirmou a escrita; B2 ilegivel -> False, nada escrito."""
+    dados, erro = carregar_estudos(b2_get, b2_existe)
+    if erro or dados is None:
+        return False
+    ok, _msg = registrar_resultado_moeda(dados, par, pnl, resultado, agora)
+    if not ok:
+        return False
+    return _salvar_estudos(b2_put, dados)
+
+
+# ---------------------------------------------------------------------------
+# Alerta fora do leque: evento forte numa moeda que o trader nao opera
+# ---------------------------------------------------------------------------
+
+def evento_eh_forte(item):
+    """Evento forte = boato com p>=60% OU noticia confirmada de alto
+    impacto (tipo da taxonomia, sem ser 'outro'), com sentimento
+    positivo ou negativo. Neutro nunca alerta."""
+    if (item.get("sentimento") or "") not in ("positivo", "negativo"):
+        return False
+    if item.get("tipo") == "boato":
+        return (item.get("probabilidade") or 0) >= LIMIAR_BOATO_FATO
+    return (item.get("tipo_evento") or "outro") in TIPOS_ALTO_IMPACTO
+
+
+def texto_alerta_fora_do_leque(item):
+    """Texto pronto para Telegram (texto + voz): curto, com moeda,
+    tipo de evento, fonte, probabilidade e URL. Deixa claro que o
+    trader NAO opera a moeda e cabe ao Danilo decidir."""
+    moeda = item.get("moeda") or (item.get("par") or "").replace("USDT", "") or "?"
+    tipo = TIPOS_EVENTO.get(item.get("tipo_evento") or "outro", TIPOS_EVENTO["outro"])
+    if item.get("tipo") == "boato":
+        forca = "boato com p=%d%% (≥60%%: tratado como fato)" % int(item.get("probabilidade") or 0)
+    else:
+        forca = "noticia confirmada de alto impacto"
+    ts = item.get("publicado_ts") or item.get("registrado_ts") or 0
+    quando = _ts_iso(ts) if ts else "horario nao informado"
+    texto = ("🚨 Sentimento fora do leque: %s — %s: %s (%s, %s, %s). "
+             "O trader nao opera esta moeda (leque: BTC + 1 vaga); "
+             "voce decide se quer agir. %s"
+             % (tipo["rotulo"], moeda, (item.get("titulo") or "")[:120],
+                forca, item.get("fonte") or "?", quando,
+                item.get("url") or ""))
+    return texto[:600]
+
+
+def alertas_fora_do_leque(itens, dados, agora=None):
+    """Alertas novos para eventos fortes fora do leque. (lista de
+    alertas). Cada alerta: item_id, texto, moeda, par, tipo_evento,
+    probabilidade, fonte, url, titulo. Dedup por id em
+    dados['alertas_enviados'] (teto 200): o mesmo evento nunca alerta
+    duas vezes. Itens sem moeda identificada nao alertam (sem alvo).
+    NAO envia nada: quem envia e o bot (gancho na PR 2), com
+    _tg_enviar_com_voz (texto + voz)."""
+    agora_ts = _para_ts(agora)
+    enviados = (dados or {}).get("alertas_enviados")
+    if not isinstance(enviados, list):
+        enviados = []
+        if isinstance(dados, dict):
+            dados["alertas_enviados"] = enviados
+    vistos = set(enviados)
+    # Dedup por CONTEUDO: o mesmo boato em 2 fontes vira 2 registros
+    # (comportamento da #85), mas o Danilo recebe UM alerta por evento.
+    vistos_conteudo = set()
+    alertas = []
+    for item in itens or []:
+        if not isinstance(item, dict):
+            continue
+        item_id = item.get("id")
+        if not item_id or item_id in vistos:
+            continue
+        par = item.get("par")
+        if par and leque_contem(par, dados):
+            continue
+        if not (item.get("moeda") or par):
+            continue
+        if not evento_eh_forte(item):
+            continue
+        chave_conteudo = ((item.get("moeda") or par or "?"),
+                          item.get("tipo_evento") or "outro",
+                          _normalizar_txt(item.get("titulo") or "")[:80])
+        if chave_conteudo in vistos_conteudo:
+            # Mesmo evento ja alertado nesta leva: marca o id como
+            # enviado (nao alerta de novo) e segue sem duplicar.
+            vistos.add(item_id)
+            enviados.append(item_id)
+            continue
+        vistos_conteudo.add(chave_conteudo)
+        alertas.append({
+            "item_id": item_id,
+            "texto": texto_alerta_fora_do_leque(item),
+            "moeda": item.get("moeda") or (par or "").replace("USDT", ""),
+            "par": par,
+            "tipo_evento": item.get("tipo_evento") or "outro",
+            "probabilidade": int(item.get("probabilidade") or 0),
+            "fonte": item.get("fonte") or "?",
+            "url": item.get("url") or "",
+            "titulo": (item.get("titulo") or "")[:160],
+            "registrado_ts": agora_ts,
+        })
+        vistos.add(item_id)
+        enviados.append(item_id)
+    if isinstance(dados, dict):
+        dados["alertas_enviados"] = enviados[-ALERTAS_ENVIADOS_MAX:]
+    return alertas
+
+
+# ---------------------------------------------------------------------------
 # B2: carregar/salvar estudos_mercado.json (mesmo envelope da #83)
 # ---------------------------------------------------------------------------
 
@@ -527,6 +985,12 @@ def _podar_e_capar(dados, agora_ts):
                  and (i.get("publicado_ts") or i.get("registrado_ts") or 0) >= corte]
         vivos.sort(key=lambda i: i.get("registrado_ts") or 0)
         dados[chave] = vivos[-teto:]
+    enviados = dados.get("alertas_enviados")
+    if isinstance(enviados, list):
+        dados["alertas_enviados"] = enviados[-ALERTAS_ENVIADOS_MAX:]
+    leque = dados.get("leque")
+    if isinstance(leque, dict) and isinstance(leque.get("historico"), list):
+        leque["historico"] = leque["historico"][-LEQUE_HISTORICO_MAX:]
 
 
 # ---------------------------------------------------------------------------
@@ -539,8 +1003,12 @@ def efeito_sentimento(par, dados, agora=None):
     trava em +/-1. Delta 0 = sem sinal liquido. Nunca decide sozinho:
     a entrada continua exigindo score >= limiar + cadeia + veto."""
     agora_ts = _para_ts(agora)
+    if not leque_contem(par, dados):
+        return 0, ("fora do leque (peso zero): %s nao esta no leque atual (%s)"
+                   % (par, leque_resumo(dados))), []
     soma = 0.0
     detalhes = []
+    mult_apr, motivo_apr = peso_aprendizado_moeda(par, dados)
     for chave, janela in (("noticias", JANELA_NOTICIA_SEG),
                           ("boatos", JANELA_BOATO_SEG)):
         lista = (dados or {}).get(chave)
@@ -556,18 +1024,22 @@ def efeito_sentimento(par, dados, agora=None):
                 -1 if item.get("sentimento") == "negativo" else 0)
             if not direcao:
                 continue
-            fator = float(item.get("fator_peso") or 0.0)
+            fator = float(item.get("fator_peso") or 0.0) * mult_apr
             soma += direcao * fator
             rotulo = "BOATO %d%%" % int(item.get("probabilidade") or 0) \
                 if item.get("tipo") == "boato" else "noticia"
-            detalhes.append(("%s %s (%s, %s)"
-                             % (rotulo, item.get("sentimento"),
+            tipo_rot = TIPOS_EVENTO.get(
+                item.get("tipo_evento") or "outro",
+                TIPOS_EVENTO["outro"])["rotulo"]
+            detalhes.append(("%s %s [%s] (%s, %s)"
+                             % (rotulo, item.get("sentimento"), tipo_rot,
                                 item.get("fonte") or "?",
-                                item.get("titulo") or ""))[:120])
+                                item.get("titulo") or ""))[:140])
     soma = max(-2.0, min(2.0, soma))
     delta = 1 if soma >= 1.0 else (-1 if soma <= -1.0 else 0)
-    motivo = ("sentimento %+d (soma ponderada %+.2f, %d sinal(is) recente(s))"
-              % (delta, soma, len(detalhes)) if detalhes
+    motivo = ("sentimento %+d (soma ponderada %+.2f, %d sinal(is) recente(s)%s)"
+              % (delta, soma, len(detalhes),
+                 "; " + motivo_apr if motivo_apr else "") if detalhes
               else "sem sinal de sentimento recente")
     return delta, motivo, detalhes
 
@@ -579,7 +1051,8 @@ def linha_sentimento_prompt(par, dados, agora=None):
     delta, motivo, detalhes = efeito_sentimento(par, dados, agora)
     if delta == 0 or not detalhes:
         return ""
-    nome, simbolo = PARES.get(par, (par or "?", "?"))
+    base = (par or "?").replace("USDT", "")
+    nome, simbolo = PARES.get(par, (base, base))
     lado = "LONG" if delta > 0 else "SHORT"
     return ("📰 Sentimento %s: %s — ajuste %+d no score neste ciclo (%s). "
             "Fontes: %s."
@@ -623,7 +1096,20 @@ def resumo_sentimento_24h(dados, agora=None):
                             % (n, calib.get("acertos") or 0,
                                100.0 * (calib.get("acertos") or 0) / n))
     if not total_linhas:
-        return "📰 Sentimento — 24h\nSem noticias/boatos nas ultimas 24h."
+        return ("📰 Sentimento — 24h\nSem noticias/boatos nas ultimas 24h."
+                "\nLeque: %s" % leque_resumo(dados))
+    total_linhas.append("Leque: %s" % leque_resumo(dados))
+    tipos = {}
+    for chave in ("noticias", "boatos"):
+        lista = (dados or {}).get(chave) or []
+        for item in lista:
+            if isinstance(item, dict) and (item.get("registrado_ts") or 0) >= corte:
+                tipo = item.get("tipo_evento") or "outro"
+                tipos[tipo] = tipos.get(tipo, 0) + 1
+    if tipos:
+        total_linhas.append("Eventos por tipo: " + ", ".join(
+            "%s %d" % (TIPOS_EVENTO.get(t, TIPOS_EVENTO["outro"])["rotulo"], n)
+            for t, n in sorted(tipos.items())))
     return "\n".join([linhas[0]] + total_linhas)
 
 # ---------------------------------------------------------------------------
@@ -639,13 +1125,19 @@ def montar_prompt_lote(itens):
         "Classifique cada noticia/boato de cripto abaixo. Responda SOMENTE "
         "com JSON: uma lista com um objeto por item, nesta ordem, com as "
         "chaves i (numero), sentimento (positivo|negativo|neutro), moedas "
-        "(lista com BTCUSDT, ETHUSDT, SOLUSDT, BNBUSDT — so as citadas), "
+        "(lista com os pares XXXUSDT citados — qualquer moeda da Binance, "
+        "nao so BTC/ETH/SOL/BNB), tipo_evento (queima_token|lancamento_ia|"
+        "parceria|listagem|upgrade|fan_token|outro), moeda (simbolo sem "
+        "USDT, ex. BTC, FET, ARG — '' quando nao identificada), "
         "boato (true quando o texto especula algo nao confirmado, false "
         "quando e fato noticiado), probabilidade (0-100: chance de o boato "
         "virar fato; 0 quando nao e boato), motivo (curto, em pt-BR).",
         "Regras: sem moeda citada, moedas=[]. Boato SEMPRE marcado como "
         "boato, nunca como fato. Probabilidade com base em fonte, "
-        "corroboracao e plausibilidade — nunca 0 ou 100 para boato.",
+        "corroboracao e plausibilidade — nunca 0 ou 100 para boato. "
+        "Tipo de evento pela taxonomia: queima de token, lançamento de "
+        "IA/produto, parceria, listagem em corretora, upgrade/hard fork, "
+        "fan token, outro.",
     ]
     for idx, item in enumerate(itens[:LOTE_LLM_MAX_ITENS]):
         linhas.append("%d. [%s] %s — %s"
@@ -699,18 +1191,26 @@ def analisar_lote_llm(fn_llm, itens):
         if sentimento not in ("positivo", "negativo", "neutro"):
             continue
         moedas = [m for m in (entrada.get("moedas") or [])
-                  if m in PARES]
+                  if isinstance(m, str)
+                  and re.fullmatch(r"[A-Z]{2,12}USDT", m)]
         prob = entrada.get("probabilidade")
         try:
             prob = int(prob) if prob is not None else 0
         except (TypeError, ValueError):
             prob = 0
+        tipo_ev = entrada.get("tipo_evento")
+        if tipo_ev not in TIPOS_EVENTO:
+            tipo_ev = None  # invalido: as regras decidem o tipo depois
+        moeda_llm = entrada.get("moeda")
+        moeda_llm = str(moeda_llm or "").strip().upper()[:12] or None
         resultados[idx] = {
             "sentimento": sentimento,
             "moedas": moedas,
             "boato": bool(entrada.get("boato")),
             "probabilidade": max(0, min(100, prob)),
             "motivo": str(entrada.get("motivo") or "llm")[:200],
+            "tipo_evento": tipo_ev,
+            "moeda": moeda_llm,
         }
     if not resultados:
         return {}, 0, "llm_sem_resultado_valido"
@@ -730,7 +1230,8 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
     varredura segue — fail-open, o trader nunca trava por aqui."""
     agora_ts = _para_ts(agora)
     resumo = {"novas_noticias": 0, "novos_boatos": 0, "llm_chamadas": 0,
-              "falhas": [], "fontes_ok": [], "fontes_falha": []}
+              "falhas": [], "fontes_ok": [], "fontes_falha": [],
+              "alertas_fora_do_leque": [], "leque": []}
     dados, erro = carregar_estudos(b2_get, b2_existe)
     if erro or dados is None:
         return resumo, True
@@ -773,14 +1274,18 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
             pares = moedas_no_texto(texto_item)
             item["par"] = pares[0] if pares else None
             item["eh_boato_candidato"] = eh_boato(texto_item)
-            # So vai para o LLM o que e relevante: tem moeda do trader
-            # ou e candidato a boato. O resto classifica por regras.
+            # So vai para o LLM o que e relevante: tem moeda citada
+            # (qualquer uma, nao so do leque) ou e candidato a boato.
+            # O resto classifica por regras.
             if pares or item["eh_boato_candidato"]:
                 candidatos_llm.append(item)
             else:
                 sentimento, motivo = classificar_regras(item)
+                tipo_ev, _mot_tipo = classificar_evento(item)
                 item.update({"tipo": "noticia", "sentimento": sentimento,
                              "motivo": motivo, "probabilidade": 0,
+                             "tipo_evento": tipo_ev,
+                             "moeda": moeda_no_texto(texto_item),
                              "fator_peso": 1.0 if sentimento != "neutro" else 0.0,
                              "registrado_ts": agora_ts,
                              "id": "NOT-%d-%d" % (agora_ts, len(novos_registros))})
@@ -806,12 +1311,22 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
             pares = analise["moedas"] or (
                 [item["par"]] if item["par"] else [])
             prob_llm = analise["probabilidade"]
+            tipo_ev = analise.get("tipo_evento")
+            moeda_llm = analise.get("moeda")
         else:
             sentimento, motivo = classificar_regras(item)
             motivo = "regras (sem LLM): " + motivo
             eh_boato_item = item["eh_boato_candidato"]
             pares = [item["par"]] if item["par"] else []
             prob_llm = None
+            tipo_ev = None
+            moeda_llm = None
+        if tipo_ev not in TIPOS_EVENTO:
+            tipo_ev, _mot_tipo = classificar_evento(item)
+        texto_item2 = "%s %s" % (item.get("titulo") or "",
+                                 item.get("resumo") or "")
+        moeda_item = moeda_llm or moeda_no_texto(texto_item2) or (
+            pares[0].replace("USDT", "") if pares else None)
         n_fontes = len(chaves_boato.get(_chave_boato(item), {item["fonte"]}))
         if eh_boato_item:
             prob, evidencias = estimar_probabilidade_boato(
@@ -826,6 +1341,7 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
             item.update({"tipo": "boato", "sentimento": sentimento,
                          "motivo": motivo + "; " + "; ".join(evidencias),
                          "probabilidade": prob,
+                         "tipo_evento": tipo_ev, "moeda": moeda_item,
                          "fator_peso": fator_peso(prob, True),
                          "fontes_n": n_fontes,
                          "registrado_ts": agora_ts,
@@ -833,6 +1349,7 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
         else:
             item.update({"tipo": "noticia", "sentimento": sentimento,
                          "motivo": motivo, "probabilidade": 0,
+                         "tipo_evento": tipo_ev, "moeda": moeda_item,
                          "fator_peso": 1.0 if sentimento != "neutro" else 0.0,
                          "registrado_ts": agora_ts,
                          "id": "NOT-%d-%d" % (agora_ts, idx)})
@@ -849,6 +1366,12 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
             resumo["novos_boatos"] += 1
         else:
             resumo["novas_noticias"] += 1
+    # Alertas fora do leque: gerados aqui, enviados pelo bot (PR 2).
+    # Os ids entram em dados["alertas_enviados"] e sao salvos junto —
+    # o mesmo evento nunca alerta duas vezes.
+    resumo["alertas_fora_do_leque"] = alertas_fora_do_leque(
+        novos_registros, dados, agora_ts)
+    resumo["leque"] = leque_pares(dados)
     _podar_e_capar(dados, agora_ts)
     if not _salvar_estudos(b2_put, dados):
         return resumo, True
@@ -1252,6 +1775,225 @@ def _autoteste():
             self.assertIn("Calibracao boatos: 4 fechados, 3 acertos", texto)
             self.assertIn("Sem noticias",
                           resumo_sentimento_24h({}, AGORA))
+
+
+        # -- taxonomia de eventos --
+        def test_classificar_evento_cada_tipo(self):
+            casos = [
+                ("Exchange burns 1B tokens in quarterly burn", "queima_token"),
+                ("Projeto anuncia queima de 10 milhoes de tokens", "queima_token"),
+                ("Meta AI lanca novo modelo e token de IA dispara", "lancamento_ia"),
+                ("Startup de inteligencia artificial lanca agente de IA", "lancamento_ia"),
+                ("Projeto fecha parceria com grande exchange", "parceria"),
+                ("Token anuncia partnership com banco", "parceria"),
+                ("Corretora confirma listagem do token na segunda", "listagem"),
+                ("Token gets listed on major exchange", "listagem"),
+                ("Rede ativa upgrade com hard fork na mainnet", "upgrade"),
+                ("Fan token do clube dispara com rumor de contratacao", "fan_token"),
+                ("Agenda da semana no mercado", "outro"),
+            ]
+            for titulo, esperado in casos:
+                tipo, _mot = classificar_evento({"titulo": titulo, "resumo": ""})
+                self.assertEqual(tipo, esperado, titulo)
+
+        def test_moedas_genericas(self):
+            self.assertEqual(moedas_no_texto("Rumores sobre $FET e IA"), ["FETUSDT"])
+            self.assertEqual(moedas_no_texto("RENDERUSDT dispara apos anuncio"), ["RENDERUSDT"])
+            self.assertEqual(moedas_no_texto("Fan token $ARG em alta"), ["ARGUSDT"])
+            self.assertEqual(moedas_no_texto("Chainlink fecha parceria"), ["LINKUSDT"])
+            self.assertEqual(moedas_no_texto("FET anuncia queima de tokens"), ["FETUSDT"])
+            self.assertEqual(moedas_no_texto("FED anuncia juros e Bitcoin ETFs sobem"), ["BTCUSDT"])
+            self.assertEqual(moeda_no_texto("Rumores sobre $FET e IA"), "FET")
+            self.assertIsNone(moeda_no_texto("nada aqui"))
+
+        # -- leque: BTC ancora + 1 vaga rotativa, max. 2 --
+        def test_leque_padrao_legado_e_ancora(self):
+            self.assertEqual(leque_pares({}), list(LEQUE_LEGADO))
+            self.assertTrue(leque_contem("BTCUSDT", {}))
+            self.assertEqual(leque_pares({"leque": {"ancora": "BTCUSDT", "segunda_vaga": None}}),
+                             ["BTCUSDT"])
+            resumo = leque_resumo({"leque": {"ancora": "BTCUSDT",
+                                             "segunda_vaga": {"par": "SOLUSDT", "motivo": "x", "decidido_ts": 1}}})
+            self.assertIn("BTCUSDT (ancora) + SOLUSDT", resumo)
+
+        def test_definir_segunda_vaga(self):
+            dados = {}
+            ok, _ = definir_segunda_vaga(dados, "SOLUSDT", "volume e sinal forte", AGORA)
+            self.assertTrue(ok)
+            self.assertEqual(leque_pares(dados), ["BTCUSDT", "SOLUSDT"])
+            self.assertFalse(definir_segunda_vaga(dados, "BTCUSDT", "ancora", AGORA)[0])
+            self.assertFalse(definir_segunda_vaga(dados, "SOL", "sem usdt", AGORA)[0])
+            self.assertFalse(definir_segunda_vaga(dados, "FETUSDT", "", AGORA)[0])
+            ok, _ = definir_segunda_vaga(dados, "FETUSDT", "lancamento de IA", AGORA)
+            self.assertTrue(ok)
+            self.assertEqual(leque_pares(dados), ["BTCUSDT", "FETUSDT"])
+            self.assertEqual(len(dados["leque"]["historico"]), 1)
+            self.assertEqual(dados["leque"]["historico"][0]["par"], "SOLUSDT")
+
+        def test_efeito_sentimento_fora_do_leque_zero(self):
+            dados = {"leque": {"ancora": "BTCUSDT",
+                               "segunda_vaga": {"par": "SOLUSDT", "motivo": "x", "decidido_ts": 1}},
+                     "noticias": [
+                         {"par": "FETUSDT", "tipo": "noticia", "sentimento": "positivo",
+                          "fator_peso": 1.0, "fonte": "CT", "titulo": "IA",
+                          "publicado_ts": AGORA_TS - 60}],
+                     "boatos": []}
+            delta, motivo, _d = efeito_sentimento("FETUSDT", dados, AGORA)
+            self.assertEqual(delta, 0)
+            self.assertIn("fora do leque", motivo)
+            dados["noticias"][0]["par"] = "SOLUSDT"
+            self.assertEqual(efeito_sentimento("SOLUSDT", dados, AGORA)[0], 1)
+
+        # -- aprendizado por moeda --
+        def test_aprendizado_peso(self):
+            mult, _ = peso_aprendizado_moeda("SOLUSDT", {})
+            self.assertEqual(mult, 1.0)
+            dados = {"desempenho_moedas": {"SOLUSDT": {"n": 3, "vitorias": 3, "derrotas": 0, "pnl_total": 5.0}}}
+            mult, _ = peso_aprendizado_moeda("SOLUSDT", dados)
+            self.assertEqual(mult, 1.0)  # n<5: sem amostra
+            dados["desempenho_moedas"]["SOLUSDT"] = {"n": 8, "vitorias": 7, "derrotas": 1, "pnl_total": 9.0}
+            mult, mot = peso_aprendizado_moeda("SOLUSDT", dados)
+            self.assertAlmostEqual(mult, 1.375)
+            self.assertIn("88%", mot)
+            dados["desempenho_moedas"]["SOLUSDT"] = {"n": 8, "vitorias": 1, "derrotas": 7, "pnl_total": -9.0}
+            mult, _ = peso_aprendizado_moeda("SOLUSDT", dados)
+            self.assertAlmostEqual(mult, 0.625)
+
+        def test_registrar_resultado_moeda(self):
+            b2 = _B2Fake()
+            self.assertTrue(registrar_resultado_moeda_b2(
+                b2.get, b2.existe, b2.put, "SOLUSDT", 2.5, "ganho", AGORA))
+            dados, _ = carregar_estudos(b2.get, b2.existe)
+            reg = dados["desempenho_moedas"]["SOLUSDT"]
+            self.assertEqual((reg["n"], reg["vitorias"], reg["pnl_total"]), (1, 1, 2.5))
+            self.assertTrue(registrar_resultado_moeda_b2(
+                b2.get, b2.existe, b2.put, "SOLUSDT", -1.0, "perda", AGORA))
+            dados, _ = carregar_estudos(b2.get, b2.existe)
+            reg = dados["desempenho_moedas"]["SOLUSDT"]
+            self.assertEqual((reg["n"], reg["derrotas"], reg["pnl_total"]), (2, 1, 1.5))
+            self.assertFalse(registrar_resultado_moeda_b2(
+                b2.get, b2.existe, b2.put, "SOLUSDT", 1.0, "talvez", AGORA))
+            self.assertFalse(registrar_resultado_moeda_b2(
+                b2.get, b2.existe, b2.put, "SOL", 1.0, "ganho", AGORA))
+
+        # -- alertas fora do leque --
+        def test_alertas_fora_do_leque(self):
+            dados = {"leque": {"ancora": "BTCUSDT", "segunda_vaga": None}}
+            itens = [
+                {"id": "BOATO-1", "tipo": "boato", "tipo_evento": "fan_token",
+                 "par": "ARGUSDT", "moeda": "ARG", "sentimento": "positivo",
+                 "probabilidade": 75, "fonte": "CoinTelegraph",
+                 "url": "https://x/arg", "titulo": "Messi pode ir para o clube",
+                 "publicado_ts": AGORA_TS, "registrado_ts": AGORA_TS},
+                {"id": "NOT-1", "tipo": "noticia", "tipo_evento": "queima_token",
+                 "par": "FETUSDT", "moeda": "FET", "sentimento": "positivo",
+                 "probabilidade": 0, "fonte": "Binance Blog",
+                 "url": "https://x/fet", "titulo": "FET queima 10 milhoes de tokens",
+                 "publicado_ts": AGORA_TS, "registrado_ts": AGORA_TS},
+                {"id": "NOT-2", "tipo": "noticia", "tipo_evento": "lancamento_ia",
+                 "par": "BTCUSDT", "moeda": "BTC", "sentimento": "positivo",
+                 "probabilidade": 0, "fonte": "CT",
+                 "url": "https://x/btc", "titulo": "BTC e IA",
+                 "publicado_ts": AGORA_TS, "registrado_ts": AGORA_TS},
+            ]
+            alertas = alertas_fora_do_leque(itens, dados, AGORA)
+            self.assertEqual(len(alertas), 2)  # ARG e FET; BTC esta no leque
+            self.assertIn("ARG", alertas[0]["texto"])
+            self.assertIn("nao opera", alertas[0]["texto"])
+            self.assertIn("75%", alertas[0]["texto"])
+            # dedup: segunda chamada nao repete
+            self.assertEqual(alertas_fora_do_leque(itens, dados, AGORA), [])
+
+        def test_alertas_dedup_por_conteudo(self):
+            dados = {"leque": {"ancora": "BTCUSDT", "segunda_vaga": None}}
+            base = {"tipo": "boato", "tipo_evento": "fan_token",
+                    "par": "ARGUSDT", "moeda": "ARG", "sentimento": "positivo",
+                    "probabilidade": 75, "fonte": "CoinTelegraph",
+                    "url": "https://x/arg", "titulo": "Messi pode ir para o clube",
+                    "publicado_ts": AGORA_TS, "registrado_ts": AGORA_TS}
+            item_a = dict(base, id="BOATO-1")
+            item_b = dict(base, id="BOATO-2", fonte="Binance Blog",
+                          url="https://y/arg")
+            alertas = alertas_fora_do_leque([item_a, item_b], dados, AGORA)
+            self.assertEqual(len(alertas), 1)  # 1 alerta, nao 2
+            self.assertEqual(set(dados["alertas_enviados"]),
+                             {"BOATO-1", "BOATO-2"})
+
+        def test_evento_forte_regras(self):
+            self.assertTrue(evento_eh_forte({"tipo": "boato", "sentimento": "positivo", "probabilidade": 60}))
+            self.assertFalse(evento_eh_forte({"tipo": "boato", "sentimento": "positivo", "probabilidade": 59}))
+            self.assertTrue(evento_eh_forte({"tipo": "noticia", "tipo_evento": "listagem", "sentimento": "negativo"}))
+            self.assertFalse(evento_eh_forte({"tipo": "noticia", "tipo_evento": "outro", "sentimento": "positivo"}))
+            self.assertFalse(evento_eh_forte({"tipo": "noticia", "tipo_evento": "listagem", "sentimento": "neutro"}))
+
+        def test_llm_tipo_evento_validado(self):
+            def _llm_tipo(prompt):
+                return ('[{"i": 0, "sentimento": "positivo", "moedas": ["FETUSDT"], '
+                        '"boato": false, "probabilidade": 0, "tipo_evento": "lancamento_ia", '
+                        '"moeda": "FET", "motivo": "novo modelo de IA"}, '
+                        '{"i": 1, "sentimento": "positivo", "moedas": [], '
+                        '"boato": true, "probabilidade": 50, "tipo_evento": "tipo_inventado", '
+                        '"moeda": "XXX", "motivo": "x"}]')
+            itens = [{"titulo": "FET lanca IA", "resumo": "", "fonte": "CT"},
+                     {"titulo": "rumor x", "resumo": "", "fonte": "CT"}]
+            res, chamadas, falha = analisar_lote_llm(_llm_tipo, itens)
+            self.assertEqual(chamadas, 1)
+            self.assertIsNone(falha)
+            self.assertEqual(res[0]["tipo_evento"], "lancamento_ia")
+            self.assertEqual(res[0]["moeda"], "FET")
+            self.assertEqual(res[0]["moedas"], ["FETUSDT"])
+            self.assertIsNone(res[1]["tipo_evento"])  # invalido -> regras decidem
+            self.assertIn("tipo_evento", montar_prompt_lote(itens))
+
+        def test_resumo_24h_leque_e_tipos(self):
+            dados = {"leque": {"ancora": "BTCUSDT",
+                               "segunda_vaga": {"par": "FETUSDT", "motivo": "IA", "decidido_ts": 1}},
+                     "noticias": [{"par": "FETUSDT", "sentimento": "positivo",
+                                   "tipo_evento": "lancamento_ia",
+                                   "registrado_ts": AGORA_TS - 3600}],
+                     "boatos": []}
+            texto = resumo_sentimento_24h(dados, AGORA)
+            self.assertIn("BTCUSDT (ancora) + FETUSDT", texto)
+            self.assertIn("Lançamento de IA", texto)
+
+        # -- varredura com eventos: tipos + alertas no resumo --
+        def test_varredura_eventos_e_alertas(self):
+            feed = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>CT</title>
+<item><title>FET anuncia queima de 10 milhoes de tokens</title>
+<link>https://ct/x/fet-burn</link>
+<description>Projeto de IA queima tokens e reduz oferta.</description>
+<pubDate>Mon, 08 Dec 2026 09:30:00 +0000</pubDate></item>
+<item><title>Sources say $ARG fan token may pump as Messi rumors grow</title>
+<link>https://ct/x/arg-rumor</link>
+<description>Sources say the star reportedly could sign; documento interno citado.</description>
+<pubDate>Mon, 08 Dec 2026 09:40:00 +0000</pubDate></item>
+<item><title>Bitcoin upgrade ativa hard fork na mainnet</title>
+<link>https://ct/x/btc-upgrade</link>
+<description>Upgrade melhora a rede Bitcoin.</description>
+<pubDate>Mon, 08 Dec 2026 09:50:00 +0000</pubDate></item>
+</channel></rss>"""
+            def _http(url):
+                if "cointelegraph" in url:
+                    return feed
+                raise IOError("fonte fora do ar (mock)")
+            b2 = _B2Fake()
+            resumo, erro = varredura_sentimento(_http, None, b2.get, b2.existe, b2.put, AGORA)
+            self.assertFalse(erro)
+            dados, _ = carregar_estudos(b2.get, b2.existe)
+            self.assertEqual(dados["noticias"][0]["tipo_evento"], "queima_token")
+            self.assertEqual(dados["noticias"][0]["moeda"], "FET")
+            self.assertEqual(dados["noticias"][0]["par"], "FETUSDT")
+            self.assertEqual(dados["boatos"][0]["tipo_evento"], "fan_token")
+            self.assertEqual(dados["noticias"][1]["tipo_evento"], "upgrade")
+            # FET fora do leque legado -> alerta de queima; BTC dentro -> sem alerta
+            alertas = resumo.get("alertas_fora_do_leque") or []
+            self.assertTrue(any(a["moeda"] == "FET" for a in alertas))
+            self.assertFalse(any(a["moeda"] == "BTC" for a in alertas))
+            # o boato ARG ficou com p<60 (fonte unica) -> sem alerta, peso reduzido
+            self.assertFalse(any(a["moeda"] == "ARG" for a in alertas))
+            self.assertLess(dados["boatos"][0]["probabilidade"], 60)
+            self.assertLess(dados["boatos"][0]["fator_peso"], 1.0)
 
     suite = unittest.TestLoader().loadTestsFromTestCase(TestSentimento)
     resultado = unittest.TextTestRunner(verbosity=2).run(suite)
