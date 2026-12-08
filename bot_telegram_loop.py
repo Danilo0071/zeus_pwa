@@ -9623,8 +9623,17 @@ def _assistente_verificar_cruzamentos_analista(estado, alertas, precos, devidos)
     if _ALERTAS_PRECO_MOD is None:
         return
     try:
-        pares = list(WATCHLIST_SYMBOLS) if WATCHLIST_SYMBOLS else [BINANCE_SYMBOL]
-        precos_atuais = dict(precos or {})
+        # O tick segue o leque (BTC ancora + 2a vaga do grupo), nao a
+        # watchlist fixa: a 2a vaga rotacionada passa a ser observada e
+        # as moedas fora do leque deixam de gerar cruzamentos. Sem chave
+        # "leque" no B2, _leque_pares_cache() devolve a watchlist legada
+        # (fail-open: nada muda ate o leque existir de verdade).
+        pares = _leque_pares_cache() or [BINANCE_SYMBOL]
+        # precos_atuais SO com os pares do leque: o tick_cruzamentos
+        # itera precos.items() — um par fora do leque aqui voltaria a
+        # ser avaliado mesmo com `pares` certo (ex.: precos dos alertas
+        # do usuario, que podem ser de qualquer par).
+        precos_atuais = {par: (precos or {}).get(par) for par in pares}
         for par in pares:
             if precos_atuais.get(par) is None:
                 try:
