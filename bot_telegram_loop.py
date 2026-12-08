@@ -9645,6 +9645,32 @@ def _assistente_verificar_cruzamentos_analista(estado, alertas, precos, devidos)
         estado_crz = estado_a.get("cruzamentos_estado") or {}
         if not isinstance(estado_crz, dict):
             estado_crz = {}
+        # Rotacao do leque: a moeda que saiu nao e mais candidata nem
+        # consumivel — descarta os pendentes, o cooldown e os candidatos
+        # em confirmacao dela. O varredor marcaria os pendentes como
+        # expirados em ate 5 min; aqui o descarte e imediato e explicito.
+        # Primeiro tick apos o deploy: sem "cruzamentos_leque_visto",
+        # so registra o leque atual (nada e descartado).
+        visto = estado_a.get("cruzamentos_leque_visto")
+        if isinstance(visto, list) and set(visto) != set(pares):
+            saiu = [p for p in visto if p not in pares]
+            if saiu:
+                estado_a["cruzamentos_pendentes"] = [
+                    p for p in (estado_a.get("cruzamentos_pendentes") or [])
+                    if not (isinstance(p, dict) and p.get("simbolo") in saiu)]
+                ultimo_gatilho = estado_a.get("cruzamentos_ultimo_gatilho") or {}
+                if isinstance(ultimo_gatilho, dict):
+                    for p in saiu:
+                        ultimo_gatilho.pop(p, None)
+                    estado_a["cruzamentos_ultimo_gatilho"] = ultimo_gatilho
+                estado_crz["candidatos"] = [
+                    c for c in (estado_crz.get("candidatos") or [])
+                    if not (isinstance(c, dict) and c.get("par") in saiu)]
+                estado_a["cruzamentos_estado"] = estado_crz
+                log("[Cruzamentos] leque mudou (%s); pendentes/cooldowns de %s descartados."
+                    % (" + ".join(pares), ", ".join(saiu)))
+                _assistente_estado_salvar(estado_a)
+        estado_a["cruzamentos_leque_visto"] = list(pares)
         # devidos = [(alerta, preco)] que a #79 disparou neste minuto
         # (é o que o módulo usa p/ o dedup usuário×redondo); sem alerta
         # devido, [] — o analista não depende dos alertas do usuário.
