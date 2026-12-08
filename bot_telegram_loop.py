@@ -447,6 +447,7 @@ def b2_listar(prefixo, usar_cache=True):
         return []
     arquivos = []
     inicio = None
+    _tentou_401 = False
     try:
         for _ in range(3):
             corpo = {"bucketId": bucket_alvo, "prefix": prefixo, "maxFileCount": 1000}
@@ -458,6 +459,16 @@ def b2_listar(prefixo, usar_cache=True):
                 json=corpo,
                 timeout=(4, 8),
             )
+            if r.status_code == 401 and not _tentou_401:
+                # Token expirado no meio da listagem: limpa e tenta
+                # de novo com auth fresca (1x) em vez de desistir —
+                # o mesmo desenho do download (fix SALVAR, §8.1).
+                _tentou_401 = True
+                _b2_auth.clear()
+                auth = b2_authorize()
+                if not auth:
+                    break
+                continue
             if r.status_code == 401:
                 _b2_auth.clear()
                 break
@@ -476,28 +487,101 @@ def b2_listar(prefixo, usar_cache=True):
     return arquivos
 
 
-def b2_baixar(nome_arquivo, usar_cache=False):
-    """usar_cache=True só para arquivos que nunca são sobrescritos (estudos, logs)."""
+# Status HTTP transitórios no B2 (mesma classe do retry do Spotify
+# da PR #68): timeout/rede e estes status merecem nova tentativa.
+_B2_TRANSITORIO_STATUS = frozenset({408, 429, 500, 502, 503, 504})
+_B2_TENTATIVAS_MAX = 3  # 1 tentativa + até 2 retries (~1s, ~2s)
+
+
+class _B2ErroLeitura(Exception):
+    """Leitura do B2 falhou (não é "ausente").
+
+    ``.estado``: "sem_credenciais" | "erro". É o que o adaptador
+    estrito (``_assistente_b2_get_estrito``) levanta para o caminho
+    SALVAR/DESCARTAR distinguir "não sei" de "não existe".
+    """
+
+    def __init__(self, estado, detalhe=""):
+        super().__init__(detalhe or estado)
+        self.estado = estado
+
+
+def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
+    """Download do B2 com o motivo distinguido (fix SALVAR, §8.1).
+
+    Devolve ``(estado, dados)``. ``estado``: "ok" | "ausente" |
+    "sem_credenciais" | "erro". Nunca levanta.
+
+    - "ausente": HTTP 404 — a chave não existe (sem retry).
+    - "sem_credenciais": sem B2_KEY_ID/B2_APP_KEY/B2_BUCKET, ou o
+      authorize falhou (sem retry).
+    - "erro": qualquer outra falha (403, 5xx após os retries,
+      timeout, JSON inválido/corrompido).
+    - Retry com backoff SÓ em transitório (timeout/rede ou status
+      em ``_B2_TRANSITORIO_STATUS``): até 3 tentativas, esperas
+      ~1s e ~2s — o mesmo desenho de ``_tg_spotify_tentar`` (PR
+      #68). 404/403 nunca retentam. 401: limpa o token e tenta de
+      novo com auth fresca (1x), em vez de limpar e desistir.
+    """
     if usar_cache and nome_arquivo in _cache_b2_arquivos:
-        return _cache_b2_arquivos[nome_arquivo]
+        return "ok", _cache_b2_arquivos[nome_arquivo]
     auth = b2_authorize()
     if not auth or not B2_BUCKET:
-        return None
-    try:
-        url = f"{auth['download_url']}/file/{B2_BUCKET}/{urllib.parse.quote(nome_arquivo)}"
-        r = requests.get(url, headers={"Authorization": auth["token"]}, timeout=(4, 8))
+        return "sem_credenciais", None
+    _tentou_401 = False
+    for _tentativa in range(_B2_TENTATIVAS_MAX):
+        try:
+            url = (f"{auth['download_url']}/file/{B2_BUCKET}/"
+                   f"{urllib.parse.quote(nome_arquivo)}")
+            r = requests.get(url, headers={"Authorization": auth["token"]},
+                             timeout=(4, 8))
+        except Exception:
+            # Timeout/rede: transitório — tenta de novo com backoff.
+            if _tentativa < _B2_TENTATIVAS_MAX - 1:
+                time.sleep(1.0 if _tentativa == 0 else 2.0)
+                continue
+            return "erro", None
         if r.status_code == 200:
-            dados = r.json()
+            try:
+                dados = r.json()
+            except Exception:
+                return "erro", None  # arquivo corrompido (JSON inválido)
             if usar_cache:
                 if len(_cache_b2_arquivos) > 300:
                     _cache_b2_arquivos.clear()
                 _cache_b2_arquivos[nome_arquivo] = dados
-            return dados
-        if r.status_code == 401:
+            return "ok", dados
+        if r.status_code == 404:
+            return "ausente", None
+        if r.status_code == 401 and not _tentou_401:
+            _tentou_401 = True
             _b2_auth.clear()
-    except Exception:
-        pass
-    return None
+            auth = b2_authorize()
+            if not auth:
+                return "sem_credenciais", None
+            continue
+        if r.status_code in _B2_TRANSITORIO_STATUS:
+            if _tentativa < _B2_TENTATIVAS_MAX - 1:
+                time.sleep(1.0 if _tentativa == 0 else 2.0)
+                continue
+            return "erro", None
+        return "erro", None
+    return "erro", None
+
+
+def b2_baixar(nome_arquivo, usar_cache=False):
+    """usar_cache=True só para arquivos que nunca são sobrescritos (estudos, logs).
+
+    Contrato legado mantido: dados ou None em qualquer falha — os
+    demais leitores do bot (estado do trader, fatos, estudos...)
+    continuam tratando None como "não consegui ler". Por dentro
+    usa ``_b2_baixar_detalhado``: todo leitor ganha o retry com
+    backoff em erro transitório sem mudar de contrato. Quem
+    precisa distinguir "ausente" de "erro" usa
+    ``_b2_baixar_detalhado`` (ou ``_assistente_b2_get_estrito``).
+    """
+    _estado, dados = _b2_baixar_detalhado(nome_arquivo, usar_cache=usar_cache)
+    return dados if _estado == "ok" else None
 
 
 def b2_salvar(nome_arquivo, dados):
@@ -3683,7 +3767,13 @@ def _tg_b2_pendentes_saude():
     chegou); "ok" = arquivo lido. Com "sem_credenciais" ou
     "falha_leitura" o bot NÃO sabe se o candidato existe — um
     "não encontrei" aí mentiria, então o botão mantém os botões
-    para tentar de novo. Roda só no caminho do botão, nunca por ciclo.
+    para tentar de novo. Roda só no caminho de curiosidade, nunca
+    por ciclo.
+
+    O veredito vem do download detalhado (``_b2_baixar_detalhado``),
+    não da listagem: ``b2_listar`` engole falhas (-> []) e a
+    listagem mascarava falha de leitura como "sem_espelho" — o
+    botão era removido com um "não encontrei" mentiroso.
     """
     try:
         if b2_authorize() is None:
@@ -3691,17 +3781,36 @@ def _tg_b2_pendentes_saude():
     except Exception:
         return "falha_leitura"
     try:
-        arquivos = b2_listar("memoria/")
+        estado, _dados = _b2_baixar_detalhado("memoria/pendentes.json")
     except Exception:
         return "falha_leitura"
-    nomes = {str((a or {}).get("fileName") or "") for a in (arquivos or [])}
-    if "memoria/pendentes.json" not in nomes:
+    if estado == "ok":
+        return "ok"
+    if estado == "sem_credenciais":
+        return "sem_credenciais"
+    if estado == "ausente":
         return "sem_espelho"
-    try:
-        dados = b2_baixar("memoria/pendentes.json")
-    except Exception:
-        return "falha_leitura"
-    return "ok" if dados is not None else "falha_leitura"
+    return "falha_leitura"
+
+
+def _tg_msg_cofre_pendentes(saude, candidato_id):
+    """Mensagem do cofre com o motivo distinguido (fix SALVAR, §8.1).
+
+    ``saude`` é o valor de ``_tg_b2_pendentes_saude``. Antes, a
+    mensagem colapsava "sem credenciais" e "falha de leitura" num
+    só "(o cofre não respondeu)" — e nada distinguia as hipóteses
+    do incidente ao vivo. O texto mantém o mesmo começo ("⚠️ Não
+    consegui ler os aprendizados pendentes no B2 agora (") para não
+    quebrar quem casa a mensagem pelo prefixo.
+    """
+    if saude == "sem_credenciais":
+        motivo = "o cofre está sem credenciais (o bot não conseguiu se autorizar no B2)"
+    else:  # falha_leitura (ou qualquer outro "não sei")
+        motivo = "o cofre não respondeu à leitura (falha de leitura no B2)"
+    return ("⚠️ Não consegui ler os aprendizados pendentes no B2 agora "
+            "(%s), então não sei se o aprendizado %s existe. "
+            "Tente de novo em instantes — nada foi aplicado."
+            % (motivo, candidato_id))
 
 
 def _tg_agentes_confirmacao(texto: str, chat_id: str) -> str:
@@ -3825,13 +3934,13 @@ def _tg_curiosidade_callback(verbo, candidato_id, quem, chat, msg_id, cq_id):
         if _resp.startswith("Não encontrei"):
             # "Não encontrei" pode ser o B2 fora do ar mentindo (o
             # resolver devolve None tanto para ID desconhecido quanto
-            # para falha de leitura): só remove o teclado quando o
-            # cofre foi lido de verdade.
-            if _tg_b2_pendentes_saude() in ("sem_credenciais", "falha_leitura"):
-                _resp = ("⚠️ Não consegui ler os aprendizados pendentes no B2 agora "
-                         "(o cofre não respondeu), então não sei se o aprendizado %s "
-                         "existe. Tente de novo em instantes — nada foi aplicado."
-                         % candidato_id)
+            # para falha de gravação): só remove o teclado quando o
+            # cofre foi lido de verdade. (Falha de LEITURA já volta
+            # do responder como mensagem do cofre distinguida e nem
+            # chega aqui; isto é a rede de segurança.)
+            _saude = _tg_b2_pendentes_saude()
+            if _saude in ("sem_credenciais", "falha_leitura"):
+                _resp = _tg_msg_cofre_pendentes(_saude, candidato_id)
                 _tg_enviar_com_voz(_resp, chat_id=chat)
                 return  # botões ficam para tentar de novo
         _tg_enviar_com_voz(_resp, chat_id=chat)
@@ -6791,7 +6900,17 @@ def _assistente_agora_brasilia():
 # ---------------------------------------------------------------------------
 
 def _assistente_b2_get(chave):
-    """Adaptador b2_get(chave) -> bytes|None para carregar_perfil."""
+    """Adaptador b2_get(chave) -> bytes|None para carregar_perfil.
+
+    Contrato LEGADO, mantido de propósito: qualquer falha (ausente
+    ou erro) vira None. Lembretes (``zeus_rotina_forte``) e lições
+    (``zeus_licoes``) tratam QUALQUER exceção do b2_get como erro,
+    e o arquivo ausente é o caso normal deles (primeiro lembrete /
+    primeira lição) — levantar FileNotFoundError aqui transformaria
+    "ainda não há nada" em "não consegui ler". Quem precisa
+    distinguir "ausente" de "erro" usa ``_assistente_b2_get_estrito``
+    (fix SALVAR, §8.1).
+    """
     try:
         dados = b2_baixar(chave)
     except Exception:
@@ -6802,6 +6921,28 @@ def _assistente_b2_get(chave):
         return json.dumps(dados, ensure_ascii=False).encode("utf-8")
     except Exception:
         return None
+
+
+def _assistente_b2_get_estrito(chave):
+    """Adaptador b2_get(chave) -> bytes, ESTRITO (fix SALVAR, §8.1).
+
+    Mesmo contrato da PR #72 no app (``zf_b2_get_v2``): chave
+    ausente -> levanta ``FileNotFoundError``; erro de leitura ->
+    levanta ``_B2ErroLeitura`` (``.estado`` = "sem_credenciais" |
+    "erro"); ok -> bytes. É o adaptador do caminho SALVAR/
+    DESCARTAR (``resolver_pendente``/``registrar_fato`` em
+    ``zeus_curiosidade``), que precisa distinguir "não existe" de
+    "não sei" — sem isso nada acima consegue distinguir.
+    """
+    estado, dados = _b2_baixar_detalhado(chave)
+    if estado == "ok":
+        try:
+            return json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        except Exception:
+            raise _B2ErroLeitura("erro", "falha ao serializar %s" % chave)
+    if estado == "ausente":
+        raise FileNotFoundError("Arquivo nao encontrado no cofre B2: %s" % chave)
+    raise _B2ErroLeitura(estado, "falha ao ler %s no B2: %s" % (chave, estado))
 
 
 def _assistente_b2_put(chave, dados_bytes):
@@ -8473,8 +8614,17 @@ def _tg_curiosidade_responder(texto, chat_id):
     candidato_id = m.group(2)
     try:
         candidato = _CURIOSIDADE_MOD.resolver_pendente(
-            b2_get=_assistente_b2_get, b2_put=_assistente_b2_put,
+            b2_get=_assistente_b2_get_estrito, b2_put=_assistente_b2_put,
             candidato_id=candidato_id)
+    except _CURIOSIDADE_MOD.ErroLeituraB2:
+        # A leitura falhou ("não sei", não "não existe"): o caminho
+        # digitado passa pela mesma checagem de saúde do botão, com
+        # a mensagem do cofre distinguida — nunca "não encontrei".
+        _saude = _tg_b2_pendentes_saude()
+        if _saude in ("sem_credenciais", "falha_leitura"):
+            return _tg_msg_cofre_pendentes(_saude, candidato_id)
+        return ("❌ Não consegui acessar os aprendizados pendentes agora. "
+                "Tente de novo mais tarde.")
     except Exception:
         return ("❌ Não consegui acessar os aprendizados pendentes agora. "
                 "Tente de novo mais tarde.")
@@ -8486,7 +8636,7 @@ def _tg_curiosidade_responder(texto, chat_id):
     try:
         fato = _CURIOSIDADE_MOD.fato_de_candidato(candidato)
         resultado = _CURIOSIDADE_MOD.registrar_fato(
-            b2_get=_assistente_b2_get, b2_put=_assistente_b2_put, fato=fato)
+            b2_get=_assistente_b2_get_estrito, b2_put=_assistente_b2_put, fato=fato)
     except Exception:
         return "❌ Não consegui salvar na memória agora. Tente de novo mais tarde."
     tema = ""
@@ -8553,6 +8703,25 @@ def _tg_versao():
         _linhas.append("• Uptime deste processo: %d min" % (_up // 60))
     except Exception:
         pass
+    # Saúde do B2 (fix SALVAR, §8.1/§3.4): é o que discrimina ao
+    # vivo entre "sem credenciais" e "falha de leitura" — só
+    # categorias, nunca valores de segredos.
+    try:
+        _saude_b2 = _tg_b2_pendentes_saude()
+    except Exception:
+        _saude_b2 = "falha_leitura"
+    try:
+        _auth_b2 = b2_authorize() is not None
+    except Exception:
+        _auth_b2 = False
+    try:
+        _n_b2_memoria = len(b2_listar("memoria/") or [])
+    except Exception:
+        _n_b2_memoria = -1
+    _linhas.append("• B2: authorize %s, pendentes %s, %s em memoria/"
+                   % ("OK" if _auth_b2 else "FALHOU", _saude_b2,
+                      ("%d arquivo(s)" % _n_b2_memoria)
+                      if _n_b2_memoria >= 0 else "?"))
     return "\n".join(_linhas)
 
 
