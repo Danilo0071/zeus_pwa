@@ -45,7 +45,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 
-VERSAO = "1.0.0"
+VERSAO = "1.1.0"
 
 # Chave do arquivo vivo do monitor ao vivo (Fase B) no B2.
 GRUPO_SAIDA_VIVO_B2 = "memoria/posicoes_abertas.json"
@@ -168,6 +168,29 @@ def validar_segurar(novo_alvo_usdt, novo_stop_usdt, pnl_liquido, teto_perda):
         if stop is not None and alvo <= stop:
             return False, "novo alvo %.2f USDT abaixo do novo stop %.2f USDT." % (alvo, stop)
     return True, "SEGURAR válido."
+
+
+def decidir_mover_stop_segurar(pct_atual, pct_novo, passo_min_pct=0.01):
+    """(acao, motivo). Para que lado o stop da exchange anda no SEGURAR.
+
+    Pura (sem B2/rede): ``pct`` é o nível do stop em % sobre a entrada
+    (ver ``_pct_stop_liquido`` do bot). Pct maior = stop mais perto do
+    mark — mais apertado — para LONG e SHORT; pct menor = mais folga.
+    QUEM decide o que é melhor é o grupo (analista + veto do risco);
+    aqui só há geometria, com histerese de um passo mínimo (o
+    ``STOP_MOVE_STEP_PCT`` do bot) para não reemitir ordem a cada tick.
+    """
+    try:
+        atual = float(pct_atual)
+        novo = float(pct_novo)
+        passo = float(passo_min_pct)
+    except (TypeError, ValueError):
+        return "manter", "stop atual ou novo inválido; stop antigo mantido."
+    if novo >= atual + passo:
+        return "subir", "novo stop %+.4f%% acima do atual (%+.4f%%): aperta a proteção." % (novo, atual)
+    if novo <= atual - passo:
+        return "descer", "novo stop %+.4f%% abaixo do atual (%+.4f%%): dá mais folga ao trade." % (novo, atual)
+    return "manter", "diferença menor que o passo mínimo (%.4f%%); stop antigo mantido." % passo
 
 
 # ---------------------------------------------------------------------------
@@ -505,12 +528,17 @@ def contribuicao_observador_saida(simbolo, linha_vivo):
             "fonte": "memoria/posicoes_abertas.json (Fase B)"}
 
 
-def montar_registro_saida(ctx, decisao, contribuicoes, consenso, motivo):
-    """Um item de ``decisoes_grupo`` (``tipo: "saida"``) — mesmo formato da entrada."""
+def montar_registro_saida(ctx, decisao, contribuicoes, consenso, motivo, stop_exchange=None):
+    """Um item de ``decisoes_grupo`` (``tipo: "saida"``) — mesmo formato da entrada.
+
+    ``stop_exchange`` (opcional): dict com o resultado do movimento do stop
+    na Binance após um SEGURAR (movido, motivo, pct atual/novo, preço novo,
+    direção). Quando ausente, o registro é byte a byte igual ao de antes.
+    """
     ctx = ctx or {}
     dec = decisao or {}
     agora = time.time()
-    return {
+    registro = {
         "tipo": "saida",
         "ts": _ts_brasilia(agora),
         "ts_epoch": int(agora),
@@ -532,6 +560,9 @@ def montar_registro_saida(ctx, decisao, contribuicoes, consenso, motivo):
         "consenso": consenso,
         "motivo": motivo,
     }
+    if stop_exchange is not None:
+        registro["stop_exchange"] = dict(stop_exchange)
+    return registro
 
 
 def resumo_decisao_para_telegram(decisao, ctx):
