@@ -8335,6 +8335,7 @@ if _nome_avatar_topo not in AVATAR_MAP:
     _nome_avatar_topo = ZEUS_AVATAR_FIXO
 _avatar_principal = AVATAR_MAP[_nome_avatar_topo]
 render_avatar_voice(_avatar_principal, silence_s, stt_key, tts_key, voz_edge, tts_rate)
+render_graficos_ao_vivo()
 render_pipeline_ui()
 render_estudio_ui()
 render_evolucao_ui()
