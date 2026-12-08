@@ -1,12 +1,16 @@
-"""Entry point do Monitor Ao Vivo (P7) — FASE A.
+"""Entry point do Monitor Ao Vivo (P7) — FASES A + B.
 
 Processo SEPARADO do trader (deployment proprio no bot-hosting.net;
 um deployment = um programa — ver o cabecalho de
 ``agentes/zeus_monitor_ao_vivo.py``). Comunicacao com o trader SO via
-B2: le ``memoria/historico_trades.json`` (poll de 5 min) e escreve
-``memoria/estudos_mercado.json``. Nao importa o bot nem o app, nao
-usa a chave da Binance (so a API publica), nao toca em Telegram nem
-em ordens — nao tem como vetar ou mudar nenhum trade.
+B2: le ``memoria/historico_trades.json`` (poll de 5 min) e
+``memoria/estado_trade.json`` (tick de 20 s, Fase B) e escreve
+``memoria/estudos_mercado.json`` e ``memoria/posicoes_abertas.json``.
+Nao importa o bot nem o app, nao usa a chave da Binance (so a API
+publica), nao toca em Telegram nem em ordens — nao tem como vetar ou
+mudar nenhum trade. A Fase B roda no MESMO processo da Fase A (o tick
+de 20 s vive dentro de ``MonitorAoVivo.rodar()``); quando a segunda
+implantacao for criada, ela roda A+B juntas.
 
 Uso no host (segunda implantacao)::
 
@@ -16,10 +20,14 @@ Variaveis de ambiente (os MESMOS nomes do bot; nada de novo):
 ``B2_KEY_ID``, ``B2_APPLICATION_KEY`` (ou ``B2_APP_KEY``),
 ``B2_BUCKET`` (nome ou id). Opcionais: ``MONITOR_POLL_SEG`` (padrao
 300), ``MONITOR_SOMENTE_REST=1`` (desliga o WebSocket e roda so com
-REST — a Fase A continua completa), ``MONITOR_LOG=1`` (log por ciclo).
+REST — a Fase A continua completa), ``MONITOR_LOG=1`` (log por ciclo),
+``MONITOR_FASE_B`` (padrao "1"; "0" desliga o tick da Fase B e o
+monitor volta a ser so a Fase A), ``MONITOR_TICK_SEG`` (padrao 20,
+min. 10 — o tick rapido da Fase B).
 
 Sem ``websocket-client`` instalado, o monitor roda em modo REST e
-avisa no log (a Fase A nao depende do WS).
+avisa no log (a Fase A nao depende do WS; a Fase B usa REST para o
+preco quando o WS nao esta disponivel).
 """
 
 import base64
@@ -194,13 +202,21 @@ def main():
         monitor.POLL_SEG = max(60, int(os.getenv("MONITOR_POLL_SEG", "300")))
     except Exception:
         pass
+    try:
+        tick_seg = max(10, int(os.getenv("MONITOR_TICK_SEG", "20")))
+    except Exception:
+        tick_seg = 20
+    fase_b = os.getenv("MONITOR_FASE_B", "1") != "0"
     usar_ws = os.getenv("MONITOR_SOMENTE_REST", "0") != "1"
     log_fn = _log if os.getenv("MONITOR_LOG", "1") == "1" else (lambda *a: None)
-    _log("Monitor Ao Vivo (P7) — FASE A iniciando. Poll %ds, WS %s." % (
-        monitor.POLL_SEG, "ligado" if usar_ws else "desligado (REST)"))
-    _log("B2: chave %s (teto 10 MB). Sem veto, sem ordens." % monitor.CHAVE_ESTUDOS)
+    _log("Monitor Ao Vivo (P7) — FASE A + FASE B iniciando. Poll %ds, "
+         "tick Fase B %ds, WS %s." % (
+             monitor.POLL_SEG, tick_seg if fase_b else 0,
+             "ligado" if usar_ws else "desligado (REST)"))
+    _log("B2: chaves %s + %s (tetos 10 MB + 100 KB). Sem veto, sem ordens."
+         % (monitor.CHAVE_ESTUDOS, monitor.CHAVE_VIVO))
     m = monitor.MonitorAoVivo(b2.get, b2.existe, b2.put, usar_ws=usar_ws,
-                              log=log_fn)
+                              log=log_fn, fase_b=fase_b, tick_seg=tick_seg)
     try:
         m.rodar()
     except KeyboardInterrupt:

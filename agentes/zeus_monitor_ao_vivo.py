@@ -1,4 +1,4 @@
-"""Monitor Ao Vivo (P7) da agencia de trade Zeus — FASE A.
+"""Monitor Ao Vivo (P7) da agencia de trade Zeus — FASES A + B.
 
 Observa o mercado ao vivo nos 4 pares do trader (BTC/ETH/SOL/BNB),
 registra por transacao o que o grafico mostrava na entrada e na saida,
@@ -8,6 +8,7 @@ limite de risco. Quem decide continua sendo a cadeia P1–P6 + o Danilo.
 
 Desenho: ``~/workspace/zeus-trader-vantagem-direcional/MONITOR_AO_VIVO.md``
 (verificado; correcao R1 aplicada). Base do repo: main 98dcdf91.
+FASE B construida sobre main 66f0b04b (merge da #88), branch proprio.
 
 Correcao D1/D2 (pre-segunda-implantacao, PR #80): OI em USDT via
 markPrice do ``premiumIndex`` (a resposta real de ``openInterest``
@@ -30,14 +31,36 @@ FASE A (este modulo, sem tocar no trader):
   espelho -> ``validado``). ``validado``/``refutado`` NAO mudam o
   trader: viram evidencia no relatorio diario e insumo para P2/P3/P4.
 - relatorio 24h em ``gerar_relatorio_24h`` (08:18 -03, junto ao
-  monitor diario do trader, chat principal, pt-BR, ~15 linhas max;
+  monitor diario do trader, chat principal, pt-BR, <= 20 linhas max
+  (Fase A ~15 + Fase B ~5);
   1 linha se nada novo; 1 linha se o monitor estiver fora do ar).
   O relatorio e SO LEITURA: nao executa, nao aprova, nao aplica nada.
 
-FASE B (posicao aberta ao vivo, ``posicoes_abertas.json``) NAO ENTRA
-aqui — decisao separada. A secao ``[MONITOR]`` vive, na Fase A, SO
-no B2 e no relatorio diario — nao entra no log de decisao nem no
-relatorio por trade do trader (ver D2 da correcao).
+FASE B (posicao aberta ao vivo, ``memoria/posicoes_abertas.json``):
+- tick rapido de 20 s (``TICK_FASE_B_SEG``): le ``memoria/estado_trade.json``
+  (o estado do trader no B2) e detecta aberturas/fechamentos; a cada tick
+  amostra mark price, PnL% ao vivo, degrau, stop movel, funding e spread
+  da posicao aberta. O ``ciclo()`` de 5 min da Fase A continua identico,
+  rodando a cada 15 ticks.
+- posicao aberta <=> ``entrada_ts`` presente E ``entrada_ts >=
+  ultima_ordem_ts`` (na entrada os dois sao gravados juntos, entrada_ts
+  depois; no fechamento so ``ultima_ordem_ts`` avanca — o fechamento NAO
+  apaga ``entrada_*``; verificado no bot, ``fechar_posicao`` /
+  ``_conciliar_saida_exchange``). Ausencia de ``entrada_*`` NAO significa
+  fechado: o fechamento tambem e cruzado com o historico (mesmo simbolo
+  + entrada_ts).
+- PnL ao vivo SO em % (``pnl_usdt`` sempre None): a quantidade NAO existe
+  no B2 — o USDT real so chega no fechamento, via ``liquido`` do historico.
+- BE armado <=> ``stop_liquido_atual > 0`` E ``ultimo_degrau_armado == 0``
+  (o unico caminho que deixa o stop positivo com degrau 0 e a trava; o
+  VALOR da trava e lido do proprio estado, nunca hardcodado). Parcial de
+  50% detectada por ``parcial_50_feita`` / ``parcial_fator``.
+- ao fechar, o resumo (MFE/MAE, tempo por degrau, tempo ate o BE, motivo,
+  liquido quando o historico ja trouxe) vai para ``acompanhamentos`` em
+  ``estudos_mercado.json`` (retencao 180 dias) e a posicao sai do vivo.
+A secao ``[MONITOR]`` vive, na Fase A, SO no B2 e no relatorio diario —
+nao entra no log de decisao nem no relatorio por trade do trader (ver
+D2 da correcao).
 
 Fonte de dados — Binance PUBLICA (sem chave, sem assinatura):
 os simbolos ``BINANCE:*`` do TradingView usam dados da Binance, a
@@ -62,7 +85,10 @@ Deployment (checagem no bot-hosting.net, 08/12/2026 10:34, so leitura):
 segundo PROCESSO dentro do mesmo deployment NAO e suportado (um
 deployment = um programa, um unico arquivo de entrada e comando).
 Segunda IMPLANTACAO e a via prevista: o plano Starter+ permite 4
-deployments, so 1 em uso, 3 vagas livres. WebSocket de saida nao esta
+deployments, so 1 em uso, 3 vagas livres. A Fase B roda NO MESMO processo
+da Fase A (o tick de 20 s vive dentro de ``MonitorAoVivo.rodar()``);
+quando a segunda implantacao for criada, ela roda A+B juntas.
+WebSocket de saida nao esta
 na lista de bloqueios do host (SMTP 25/465/587, SSH 22, faixas
 privadas, BitTorrent, tuneis) — mas nao ha afirmacao explicita de que
 e permitido, so a regra geral de conexao livre a internet. A Fase A
@@ -155,6 +181,22 @@ WS_STREAMS_MARKET = ("kline_1m", "markPrice@1s", "aggTrade")
 WS_STREAMS_PUBLIC = ("bookTicker", "depth20")
 
 MOTIVOS_REVERSAO_POS_BE = ("BREAKEVEN_STOP", "STEP_TRAILING_TP")
+
+# --- FASE B: posicao aberta ao vivo (posicoes_abertas.json) ---
+CHAVE_ESTADO = "memoria/estado_trade.json"
+CHAVE_VIVO = "memoria/posicoes_abertas.json"
+SIMBOLO_ANCORA = "BTCUSDT"   # chaves simples no estado sao do BTC (_k do bot)
+TICK_FASE_B_SEG = 20          # tick rapido da Fase B (min. 10)
+TICK_FASE_B_MIN_SEG = 10
+AMOSTRAS_MAX = 360            # ring buffer por posicao (~2 h a 20 s)
+TETO_VIVO_BYTES = 100 * 1024  # teto de posicoes_abertas.json
+SAVE_VIVO_SEG = 60            # escrita no B2 no max. 1x/60 s (+ imediata em eventos)
+WS_MARK_FRESCO_SEG = 5        # markPrice WS vale se chegou ha < 5 s
+FUNDING_CACHE_SEG = 900       # funding muda a cada 8 h: cache de 15 min
+ALAVANCAGEM_PADRAO = 2        # ZEUS_LEVERAGE padrao do bot; rotulo de pnl_margem_pct
+TOL_ENTRADA_HIST_SEG = 60     # casa historico com estado pela entrada_ts
+SEM_AMOSTRA_MIN = 5           # posicao aberta sem amostra com preco ha > 5 min
+MAX_EVENTOS_POSICAO = 64      # eventos guardados por posicao no arquivo vivo
 
 
 # ---------------------------------------------------------------------------
@@ -734,6 +776,7 @@ def novo_estudos_vazio(agora=None):
         "swings": [],
         "validacoes": [],
         "agregados_diarios": [],
+        "acompanhamentos": [],
     }
 
 
@@ -769,7 +812,8 @@ def carregar_estudos(b2_get, b2_existe=None):
         return None, True
     if not isinstance(dados, dict) or "estudos_trade" not in dados:
         return None, True
-    for chave in ("snapshots", "swings", "validacoes", "agregados_diarios"):
+    for chave in ("snapshots", "swings", "validacoes", "agregados_diarios",
+                "acompanhamentos"):
         dados.setdefault(chave, [])
     dados.setdefault("versao", VERSAO_ESQUEMA)
     return dados, False
@@ -943,6 +987,26 @@ def compactar(dados, agora=None):
         arquivos[nome]["estudos_trade"].append(e)
     estudos = manter
 
+    # 1b) Acompanhamentos (Fase B) > 180 dias -> mesmo arquivo mensal
+    # (chave "acompanhamentos" no arquivo do mes; retencao igual a de
+    # estudos_trade).
+    limite_acomp = agora_ts - RETENCAO_ESTUDOS_DIAS * 86400
+    manter_ac, arquivar_ac = [], []
+    for a in dados.get("acompanhamentos", []):
+        ts = _para_epoch(a.get("saida_ts"))
+        if ts is not None and ts < limite_acomp:
+            arquivar_ac.append(a)
+        else:
+            manter_ac.append(a)
+    for a in arquivar_ac:
+        ts = _para_epoch(a.get("saida_ts"))
+        mes = datetime.fromtimestamp(ts, tz=BRASILIA).strftime("%Y-%m")
+        nome = "memoria/estudos_mercado_arquivo_%s.json" % mes
+        arquivos.setdefault(nome, {"versao": VERSAO_ESQUEMA,
+                                   "mes": mes, "estudos_trade": []})
+        arquivos[nome].setdefault("acompanhamentos", []).append(a)
+    dados["acompanhamentos"] = manter_ac
+
     # 2) Snapshots > 30 dias -> agregado diario (1 linha/simbolo/dia)
     limite_snaps = agora_ts - RETENCAO_SNAPSHOTS_DIAS * 86400
     manter_snaps, velhos = [], []
@@ -1027,6 +1091,24 @@ def compactar(dados, agora=None):
         ids_tirar = {id(e) for e in tirar}
         dados["estudos_trade"] = [e for e in dados["estudos_trade"]
                                   if id(e) not in ids_tirar]
+    # 4b) Teto de 10 MB: se ainda estourar, arquiva os meses mais
+    # antigos de acompanhamentos (mesma regra dos estudos de trade).
+    while tamanho_bytes(dados) > TETO_BYTES and dados.get("acompanhamentos"):
+        mais_antigo = min(
+            (_para_epoch(a.get("saida_ts")) or agora_ts)
+            for a in dados["acompanhamentos"])
+        mes = datetime.fromtimestamp(mais_antigo, tz=BRASILIA).strftime("%Y-%m")
+        tirar = [a for a in dados["acompanhamentos"]
+                 if datetime.fromtimestamp(
+                     _para_epoch(a.get("saida_ts")) or agora_ts,
+                     tz=BRASILIA).strftime("%Y-%m") == mes]
+        nome = "memoria/estudos_mercado_arquivo_%s.json" % mes
+        arquivos.setdefault(nome, {"versao": VERSAO_ESQUEMA,
+                                   "mes": mes, "estudos_trade": []})
+        arquivos[nome].setdefault("acompanhamentos", []).extend(tirar)
+        ids_tirar = {id(a) for a in tirar}
+        dados["acompanhamentos"] = [a for a in dados["acompanhamentos"]
+                                    if id(a) not in ids_tirar]
     while tamanho_bytes(dados) > TETO_BYTES and len(dados["snapshots"]) > 24:
         dados["snapshots"] = dados["snapshots"][24:]
     return dados, arquivos
@@ -1039,9 +1121,12 @@ def compactar(dados, agora=None):
 # formata o texto a partir de `estudos_mercado.json`.
 # ---------------------------------------------------------------------------
 
-def gerar_relatorio_24h(dados, agora=None):
+def gerar_relatorio_24h(dados, agora=None, vivo=None):
     """Texto do relatorio das ultimas 24h. `dados` e o conteudo de
-    estudos_mercado.json (ou None, quando a leitura falhou)."""
+    estudos_mercado.json (ou None, quando a leitura falhou); `vivo` e o
+    conteudo de posicoes_abertas.json (opcional — sem ele, a secao da
+    Fase B mostra so os acompanhamentos fechados e avisa que o vivo nao
+    foi lido)."""
     agora_dt = _para_dt(agora)
     inicio = agora_dt - timedelta(hours=24)
     janela_txt = "%s 08:18 → %s 08:18" % (
@@ -1055,10 +1140,20 @@ def gerar_relatorio_24h(dados, agora=None):
         ts = _para_epoch(s.get("ts"))
         if ts is not None and (ultimo_snap_ts is None or ts > ultimo_snap_ts):
             ultimo_snap_ts = ts
-    if ultimo_snap_ts is None:
+    # Fase B: o vivo fresco tambem prova que o monitor esta vivo (o
+    # processo e o mesmo; snapshots e ticks rodam juntos).
+    vivo_fresco = False
+    if vivo:
+        for p in vivo.get("posicoes", []) or []:
+            ts = _para_epoch(p.get("ultima_amostra_com_preco_ts"))
+            if ts is not None and agora_dt.timestamp() - ts <= SEM_AMOSTRA_MIN * 60:
+                vivo_fresco = True
+    if ultimo_snap_ts is None and not vivo_fresco:
         return ("📊 Monitor ao vivo — 24h: sem dados — monitor sem registro "
                 "(nenhum snapshot no B2 — verificar o processo).")
-    if agora_dt.timestamp() - ultimo_snap_ts > MONITOR_PARADO_MIN * 60:
+    if (ultimo_snap_ts is not None
+            and agora_dt.timestamp() - ultimo_snap_ts > MONITOR_PARADO_MIN * 60
+            and not vivo_fresco):
         desde = datetime.fromtimestamp(ultimo_snap_ts, tz=BRASILIA)
         return ("📊 Monitor ao vivo — 24h: sem dados — monitor sem registro "
                 "desde %s (verificar o processo)." % desde.strftime("%H:%M"))
@@ -1076,10 +1171,15 @@ def gerar_relatorio_24h(dados, agora=None):
     estudos_24h = _em_janela(dados.get("estudos_trade", []), "saida_ts")
     snaps_24h = _em_janela(snaps, "ts")
     swings_24h = _em_janela(dados.get("swings", []), "ts_fim")
+    acomp_24h = _em_janela(dados.get("acompanhamentos", []), "saida_ts")
+    abertas_agora = []
+    if vivo:
+        abertas_agora = vivo.get("posicoes", []) or []
     # "Nada novo" (§8.5) = nenhum trade fechado, nenhum swing, nenhum
-    # estudo novo. Snapshots de rotina (1x/hora) nao contam como novo:
-    # sem eles o relatorio de um dia sem trades nunca seria de 1 linha.
-    if not estudos_24h and not swings_24h:
+    # estudo novo e nenhum acompanhamento (Fase B). Snapshots de rotina
+    # (1x/hora) nao contam como novo: sem eles o relatorio de um dia sem
+    # trades nunca seria de 1 linha.
+    if not estudos_24h and not swings_24h and not acomp_24h and not abertas_agora:
         return ("📊 Monitor ao vivo — 24h: nada novo — nenhum trade fechado, "
                 "nenhum swing registrado, nada salvo no B2.")
 
@@ -1173,7 +1273,10 @@ def gerar_relatorio_24h(dados, agora=None):
     # 5) Como isso ajudou a analise (P2/P3/P4 + calibracao) — so o que
     # os numeros das 24h sustentam; sem efeito, escreve "nada muda".
     linhas.extend(_linhas_analise(estudos_24h, validacoes))
-    return "\n".join(linhas[:15])
+    # 6) Fase B: o que aconteceu DURANTE os trades + o que esta aberto
+    # agora (max. 5 linhas; o total fica em <= 20 linhas).
+    linhas.extend(_linhas_fase_b(acomp_24h, vivo, agora_dt))
+    return "\n".join(linhas[:20])
 
 
 def _linhas_analise(estudos_24h, validacoes):
@@ -1231,6 +1334,87 @@ def _linhas_analise(estudos_24h, validacoes):
     if not linhas:
         linhas.append("Nada muda em P2/P3/P4 e na calibração hoje.")
     return linhas
+
+
+def _linhas_fase_b(acomp_24h, vivo, agora_dt):
+    """Secao da Fase B (max. 5 linhas): acompanhamentos fechados nas 24h
+    (simbolo, lado, duracao, MFE/MAE, desfecho, escada/BE) + posicoes
+    abertas AGORA (simbolo, lado, PnL% ao vivo, tempo em posicao, degrau).
+    Posicao aberta sem amostra com preco ha > 5 min e sinalizada."""
+    linhas = []
+    if acomp_24h:
+        partes = []
+        for a in sorted(acomp_24h,
+                        key=lambda x: _para_epoch(x.get("saida_ts")) or 0,
+                        reverse=True)[:3]:
+            nome = NOMES_PARES.get(a.get("simbolo"), a.get("simbolo") or "?")
+            escada = []
+            if a.get("be_armado"):
+                tbe = a.get("tempo_ate_be_min")
+                escada.append("BE aos %d min" % tbe if tbe is not None
+                              else "BE armado")
+            if (a.get("degrau_max") or 0) >= 1:
+                escada.append("degrau %d" % a["degrau_max"])
+            if a.get("parcial_50"):
+                escada.append("parcial 50%")
+            desfecho = a.get("motivo_saida") or "sem motivo"
+            # motivo longo do bot ("STEP_TRAILING_TP — degrau 2 travado
+            # em ..."): so o codigo antes do " — ".
+            desfecho = desfecho.split(" — ")[0].split(" - ")[0]
+            liq = a.get("liquido")
+            liq_txt = " (%s)" % _fmt_usdt(liq) if liq is not None else ""
+            partes.append("%s %s %d min | MFE %s%% / MAE %s%% | %s | %s%s" % (
+                nome, a.get("lado"), a.get("duracao_min") or 0,
+                _fmt_num(a.get("mfe_pct")), _fmt_num(a.get("mae_pct")),
+                "; ".join(escada) if escada else "sem degrau/BE",
+                desfecho, liq_txt))
+        if len(acomp_24h) > 3:
+            partes.append("e mais %d" % (len(acomp_24h) - 3))
+        linhas.append("Ao vivo — fechadas: %s" % "; ".join(partes))
+    abertas = []
+    if vivo:
+        abertas = vivo.get("posicoes", []) or []
+    if abertas:
+        partes = []
+        for p in abertas:
+            nome = NOMES_PARES.get(p.get("simbolo"), p.get("simbolo") or "?")
+            ent_ts = _para_epoch(p.get("entrada_ts"))
+            tempo = int((agora_dt.timestamp() - ent_ts) / 60.0) if ent_ts else 0
+            pnl = p.get("pnl_pct")
+            marg = p.get("pnl_margem_pct")
+            if pnl is not None:
+                pnl_txt = "%s%% (margem 2x: %s%%)" % (_fmt_num(pnl), _fmt_num(marg))
+            else:
+                pnl_txt = "PnL sem preco"
+            extra = []
+            if p.get("be_armado"):
+                extra.append("BE armado")
+            if p.get("parcial_50_feita"):
+                extra.append("parcial 50%")
+            ult_ts = _para_epoch(p.get("ultima_amostra_com_preco_ts"))
+            if ult_ts is None or agora_dt.timestamp() - ult_ts > SEM_AMOSTRA_MIN * 60:
+                desde = (datetime.fromtimestamp(ult_ts, tz=BRASILIA).strftime("%H:%M")
+                         if ult_ts else "??:??")
+                extra.append("sem acompanhamento ao vivo desde %s" % desde)
+            partes.append("%s %s %s · %d min · degrau %d%s" % (
+                nome, p.get("lado"), pnl_txt, tempo,
+                p.get("degrau") or 0,
+                (" · " + ", ".join(extra)) if extra else ""))
+        linhas.append("Ao vivo — aberto agora: %s" % "; ".join(partes))
+    if not acomp_24h and not abertas:
+        if vivo is None:
+            linhas.append("Ao vivo: nada fechado acompanhado nas 24h; "
+                         "posições abertas agora não lidas "
+                         "(ver posicoes_abertas.json).")
+        else:
+            linhas.append("Ao vivo: nada acompanhado nas 24h e nenhuma "
+                         "posição aberta.")
+    elif vivo is None:
+        # ha fechadas para mostrar, mas sem o vivo nao se sabe o que esta
+        # aberto agora: avisar em vez de calar.
+        linhas.append("(posições abertas agora não lidas — "
+                     "ver posicoes_abertas.json)")
+    return linhas[:5]
 
 
 def formatar_secao_monitor(estudo):
@@ -1306,6 +1490,7 @@ class EstadoWS:
     def __init__(self):
         self._trava = threading.Lock()
         self.mark_price = {}
+        self.mark_price_ts = {}
         self.spread_pct = {}
         self.spread_ts = {}
         self.imbalance = {}
@@ -1327,6 +1512,7 @@ class EstadoWS:
                 if simbolo in PARES:
                     with self._trava:
                         self.mark_price[simbolo] = float(dados["p"])
+                        self.mark_price_ts[simbolo] = time.time()
             elif "bookTicker" in stream or dados.get("e") == "bookTicker":
                 simbolo = str(dados.get("s") or "").upper()
                 if simbolo in PARES:
@@ -1355,6 +1541,17 @@ class EstadoWS:
             if ts is None or agora - ts > max_idade_seg:
                 return self.spread_pct.get(simbolo), False
             return self.spread_pct.get(simbolo), True
+
+    def mark_price_fresco(self, simbolo, agora=None,
+                          max_idade_seg=WS_MARK_FRESCO_SEG):
+        """(mark_price, fresco?) — fresco = chegou ha < 5 s (Fase B).
+        Sem timestamp (nunca chegou), devolve (None, False)."""
+        agora = agora or time.time()
+        with self._trava:
+            ts = self.mark_price_ts.get(simbolo)
+            if ts is None or agora - ts > max_idade_seg:
+                return self.mark_price.get(simbolo), False
+            return self.mark_price.get(simbolo), True
 
     def serie_1m(self, simbolo):
         with self._trava:
@@ -1428,6 +1625,321 @@ class ClienteWSBinance:
 
 
 # ---------------------------------------------------------------------------
+# FASE B — posicao aberta ao vivo (posicoes_abertas.json).
+#
+# Leitura do estado do trader (``memoria/estado_trade.json``, dict plano
+# que o bot grava com ``salvar_estado``): o bot escreve, na entrada,
+# ``ultima_ordem_ts`` e DEPOIS ``entrada_ts`` (no mesmo update); no
+# fechamento (``fechar_posicao`` / ``_conciliar_saida_exchange``) ele
+# grava SO ``ultima_ordem_ts`` + ``ultimo_motivo_saida`` + ``pico_pct=0.0``
+# — ``entrada_*`` NAO e apagado. Portanto:
+#   aberta <=> entrada_ts presente E entrada_ts >= ultima_ordem_ts
+#   fechada <=> ultima_ordem_ts > entrada_ts (prova positiva)
+# Ausencia de ``entrada_*`` NAO significa fechado: sem prova positiva de
+# fechamento, a posicao continua acompanhada (o fechamento tambem e
+# cruzado com o historico). Chaves por simbolo: espelho de ``_k`` do bot
+# (o ancora BTCUSDT usa a chave simples; os demais, ``@SIMBOLO``).
+#
+# PnL ao vivo SO em %: a quantidade NAO existe no B2 (nem no estado nem
+# no historico) — ``pnl_usdt`` e sempre None e o USDT real so chega no
+# fechamento, via ``liquido`` do historico. Nunca estimar notional/margem.
+# ``pnl_margem_pct`` assume a alavancagem padrao 2x do bot (ZEUS_LEVERAGE)
+# e e ROTULADA como tal; o estado nao registra a alavancagem por trade.
+#
+# BE armado <=> stop_liquido_atual > 0 E ultimo_degrau_armado == 0.
+# Derivacao (bot ``vigiar_posicao_rapida``, main 66f0b04b, sem hardcodar
+# a calibragem C-B): o stop inicial e negativo; a escada so sobe o stop
+# para N*step quando arma o degrau N (>= 1); o UNICO caminho que deixa o
+# stop positivo com degrau 0 e a trava de empate. O VALOR da trava e lido
+# do proprio estado (stop no momento do evento). A parcial de 50% e
+# detectada por ``parcial_50_feita`` / ``parcial_fator``
+# (``_fechar_parcial_50``: no degrau 1, stop e taxa x fracao restante).
+# Divergencia honesta do bot (verificada): em ``decidir_saida_degraus``
+# o teste ``stop > 0`` vem ANTES do teste de igualdade com a trava, entao
+# uma saida com a trava armada sai rotulada STEP_TRAILING_TP (nao
+# BREAKEVEN_STOP) — o monitor registra o EVENTO "BE armado" pela
+# transicao de estado e o motivo de saida como registrado.
+# ---------------------------------------------------------------------------
+
+def _k_estado(chave, simbolo=None):
+    """Espelho de _k do bot (bot_telegram_loop.py): o ancora BTCUSDT usa
+    a chave simples; os demais simbolos usam ``chave@SIMBOLO``."""
+    simbolo = simbolo or SIMBOLO_ANCORA
+    return chave if simbolo == SIMBOLO_ANCORA else "%s@%s" % (chave, simbolo)
+
+
+def simbolos_com_entrada(estado):
+    """Simbolos com entrada registrada no estado (chaves ``entrada_ts`` /
+    ``entrada_ts@SIMBOLO``). O leque pode trazer qualquer moeda da
+    Binance — nao se limita a PARES."""
+    simbolos = []
+    for chave in (estado or {}):
+        if chave == "entrada_ts":
+            simbolos.append(SIMBOLO_ANCORA)
+        elif chave.startswith("entrada_ts@"):
+            simbolos.append(chave[len("entrada_ts@"):])
+    return sorted(set(simbolos))
+
+
+def _num_estado(estado, chave, simbolo):
+    try:
+        valor = estado.get(_k_estado(chave, simbolo))
+        return float(valor) if valor is not None else None
+    except Exception:
+        return None
+
+
+def ler_posicao_estado(estado, simbolo):
+    """Le a posicao de UM simbolo do estado. None sem ``entrada_ts``.
+    ``entrada_vol`` e o vol_ratio (NAO e quantidade)."""
+    estado = estado or {}
+    entrada_ts = _para_epoch(estado.get(_k_estado("entrada_ts", simbolo)))
+    if entrada_ts is None:
+        return None
+    lado_raw = estado.get(_k_estado("entrada_lado", simbolo))
+    lado = {"BUY": "LONG", "SELL": "SHORT"}.get(str(lado_raw or "").upper())
+    return {
+        "simbolo": simbolo,
+        "entrada_ts": entrada_ts,
+        "lado": lado,
+        "entrada_preco": _num_estado(estado, "entrada_preco", simbolo),
+        "entrada_motivo": estado.get(_k_estado("entrada_motivo", simbolo)),
+        "entrada_score": estado.get(_k_estado("entrada_score", simbolo)),
+        "degrau": int(estado.get(_k_estado("ultimo_degrau_armado", simbolo)) or 0),
+        "stop_liquido_atual": _num_estado(estado, "stop_liquido_atual", simbolo),
+        "parcial_50_feita": bool(estado.get(_k_estado("parcial_50_feita", simbolo))),
+        "parcial_fator": _num_estado(estado, "parcial_fator", simbolo),
+        "ultima_ordem_ts": _para_epoch(estado.get(_k_estado("ultima_ordem_ts", simbolo))),
+        "ultimo_motivo_saida": estado.get(_k_estado("ultimo_motivo_saida", simbolo)),
+    }
+
+
+def posicao_aberta(reg):
+    """Aberta <=> entrada_ts presente E entrada_ts >= ultima_ordem_ts.
+    Sem ultima_ordem_ts nao ha prova de fechamento: trata como aberta."""
+    if reg is None:
+        return False
+    ult = reg.get("ultima_ordem_ts")
+    if ult is None:
+        return True
+    return reg["entrada_ts"] >= ult
+
+
+def be_armado_por_estado(stop_liquido_atual, ultimo_degrau_armado):
+    """BE armado <=> stop > 0 E degrau == 0 (derivacao no cabecalho da
+    secao; o valor da trava vem do estado, nunca hardcodado)."""
+    if stop_liquido_atual is None:
+        return False
+    try:
+        stop = float(stop_liquido_atual)
+        degrau = int(ultimo_degrau_armado or 0)
+    except Exception:
+        return False
+    return stop > 0 and degrau == 0
+
+
+def calcular_pnl_pct(lado, entrada_preco, mark):
+    """(pnl_pct, pnl_margem_pct). pnl_usdt e None SEMPRE na Fase B (sem
+    quantidade no B2). pnl_margem_pct assume 2x (rotulado)."""
+    if not entrada_preco or not mark:
+        return None, None
+    try:
+        sinal = 1.0 if lado == "LONG" else -1.0
+        pnl = sinal * (float(mark) - float(entrada_preco)) / float(entrada_preco) * 100.0
+    except Exception:
+        return None, None
+    return pnl, pnl * ALAVANCAGEM_PADRAO
+
+
+def casar_historico(historico, simbolo, entrada_ts,
+                    tolerancia_seg=TOL_ENTRADA_HIST_SEG):
+    """Trade fechado do historico com o mesmo simbolo e entrada_ts
+    proxima (o historico registra a mesma entrada_ts do estado)."""
+    melhor = None
+    for t in historico or []:
+        if not isinstance(t, dict):
+            continue
+        if t.get("simbolo") != simbolo:
+            continue
+        ets = _para_epoch(t.get("entrada_ts"))
+        if ets is None or abs(ets - entrada_ts) > tolerancia_seg:
+            continue
+        if melhor is None or (_para_epoch(t.get("saida_ts")) or 0) > (_para_epoch(melhor.get("saida_ts")) or 0):
+            melhor = t
+    return melhor
+
+
+def novo_vivo_vazio(agora=None):
+    return {"versao": VERSAO_ESQUEMA,
+            "atualizado_ts": _para_dt(agora).isoformat(),
+            "estado_b2_ok": True, "posicoes": []}
+
+
+def carregar_vivo(b2_get, b2_existe=None):
+    """Espelho de carregar_estudos para posicoes_abertas.json: (dados,
+    erro). Erro -> NAO usar e NAO salvar por cima (fail-closed)."""
+    try:
+        bruto = b2_get(CHAVE_VIVO)
+    except FileNotFoundError:
+        return novo_vivo_vazio(), False
+    except Exception:
+        return None, True
+    if bruto is None:
+        if b2_existe is not None:
+            try:
+                if not b2_existe(CHAVE_VIVO):
+                    return novo_vivo_vazio(), False
+            except Exception:
+                return None, True
+        return None, True
+    if isinstance(bruto, dict):
+        dados = bruto
+    elif isinstance(bruto, (str, bytes)):
+        try:
+            dados = json.loads(bruto)
+        except Exception:
+            return None, True
+    else:
+        return None, True
+    if not isinstance(dados, dict) or not isinstance(dados.get("posicoes"), list):
+        return None, True
+    dados.setdefault("versao", VERSAO_ESQUEMA)
+    dados.setdefault("estado_b2_ok", True)
+    return dados, False
+
+
+def salvar_vivo(b2_put, dados, agora=None):
+    """Escreve o arquivo vivo inteiro. Nunca chamado com erro de
+    leitura pendente (ver carregar_vivo)."""
+    dados = dict(dados)
+    dados["atualizado_ts"] = _para_dt(agora).isoformat()
+    try:
+        return bool(b2_put(CHAVE_VIVO, dados))
+    except Exception:
+        return False
+
+
+def nova_posicao_acompanhada(reg, agora=None):
+    """Registro vivo de uma posicao recem-detectada. Apos restart, o
+    registro vem do arquivo vivo (retomado), nao daqui — sem duplicar."""
+    return {
+        "simbolo": reg["simbolo"],
+        "lado": reg.get("lado"),
+        "entrada_ts": _iso(reg["entrada_ts"]),
+        "entrada_preco": reg.get("entrada_preco"),
+        "entrada_motivo": reg.get("entrada_motivo"),
+        "entrada_score": reg.get("entrada_score"),
+        "abertura_detectada_ts": _iso(_para_ts(agora)),
+        "retomado": False,
+        "ultimo_mark": None,
+        "pnl_pct": None,
+        "pnl_margem_pct": None,
+        "pnl_usdt": None,  # sem quantidade no B2: nunca estimado
+        "degrau": int(reg.get("degrau") or 0),
+        "stop_liquido_atual": reg.get("stop_liquido_atual"),
+        "be_armado": False,
+        "be_trava_usdt": None,
+        "be_armado_ts": None,
+        "parcial_50_feita": bool(reg.get("parcial_50_feita")),
+        "parcial_fator": reg.get("parcial_fator"),
+        "amostras": [],
+        "eventos": [{"ts": _iso(_para_ts(agora)), "tipo": "abertura",
+                     "detalhe": "entrada %s @ %s" % (
+                         reg.get("lado"),
+                         _fmt_num(reg.get("entrada_preco"), 4))}],
+        "ultima_amostra_ts": None,
+        "ultima_amostra_com_preco_ts": None,
+    }
+
+
+def downsample_amostras(amostras):
+    """Ring buffer no teto: a metade mais antiga vira 1/min (1 a cada 3
+    amostras); a metade recente mantem 20 s. Repete a cada teto: a
+    resolucao antiga degrada (1 min -> 3 min), a recente fica fina."""
+    n = len(amostras)
+    metade = n // 2
+    antigas = [a for i, a in enumerate(amostras[:metade]) if i % 3 == 0]
+    return antigas + amostras[metade:]
+
+
+def finalizar_acompanhamento(pos, motivo_saida=None, liquido=None,
+                             trade_id=None, saida_ts=None, agora=None):
+    """Resumo compacto do que aconteceu DURANTE o trade (MFE/MAE, tempo
+    por degrau, tempo ate o BE). ``liquido``/``trade_id`` so quando o
+    historico ja trouxe — senao None (preenchido depois)."""
+    amostras = pos.get("amostras", []) or []
+    pnls = [a["pnl_pct"] for a in amostras if a.get("pnl_pct") is not None]
+    entrada_ts = _para_epoch(pos.get("entrada_ts"))
+    fim_ts = saida_ts if saida_ts is not None else _para_ts(agora)
+    eventos = sorted(pos.get("eventos", []) or [],
+                     key=lambda e: _para_epoch(e.get("ts")) or 0)
+    # tempo por degrau: do evento que arma o nivel ate o proximo evento
+    # de degrau (ou o fechamento); nivel 0 = da entrada ate o 1o evento.
+    tempo_por_degrau = {}
+    nivel_atual, inicio_nivel = 0, entrada_ts
+    for ev in eventos:
+        if ev.get("tipo") != "degrau":
+            continue
+        ts_ev = _para_epoch(ev.get("ts"))
+        if ts_ev is None or inicio_nivel is None:
+            continue
+        try:
+            nivel_novo = int(ev.get("nivel"))
+        except Exception:
+            continue
+        tempo_por_degrau[str(nivel_atual)] = tempo_por_degrau.get(
+            str(nivel_atual), 0) + max(0, int(round((ts_ev - inicio_nivel) / 60.0)))
+        nivel_atual, inicio_nivel = nivel_novo, ts_ev
+    if inicio_nivel is not None and fim_ts is not None:
+        tempo_por_degrau[str(nivel_atual)] = tempo_por_degrau.get(
+            str(nivel_atual), 0) + max(0, int(round((fim_ts - inicio_nivel) / 60.0)))
+    be_ts = _para_epoch(pos.get("be_armado_ts"))
+    fontes = {a.get("fonte") for a in amostras if a.get("fonte")}
+    if fontes == {"ws"}:
+        fonte_preco = "ws"
+    elif fontes == {"rest"}:
+        fonte_preco = "rest"
+    elif fontes:
+        fonte_preco = "misto"
+    else:
+        fonte_preco = None
+    notas = []
+    if pos.get("be_armado"):
+        if be_ts is not None and entrada_ts is not None:
+            notas.append("BE armou aos %d min." % int(round((be_ts - entrada_ts) / 60.0)))
+        else:
+            notas.append("BE armado durante o trade.")
+    if (pos.get("degrau") or 0) >= 1:
+        notas.append("Escada chegou ao degrau %d." % pos["degrau"])
+    if pos.get("parcial_50_feita"):
+        notas.append("Parcial de 50% realizada.")
+    if not notas:
+        notas.append("Sem degrau, BE ou parcial durante o trade.")
+    return {
+        "trade_id": trade_id,
+        "simbolo": pos.get("simbolo"),
+        "lado": pos.get("lado"),
+        "entrada_ts": pos.get("entrada_ts"),
+        "saida_ts": _iso(fim_ts),
+        "duracao_min": (int(round((fim_ts - entrada_ts) / 60.0))
+                        if entrada_ts is not None and fim_ts is not None else None),
+        "mfe_pct": round(max(pnls), 3) if pnls else None,
+        "mae_pct": round(min(pnls), 3) if pnls else None,
+        "degrau_max": pos.get("degrau") or 0,
+        "tempo_por_degrau_min": tempo_por_degrau,
+        "tempo_ate_be_min": (int(round((be_ts - entrada_ts) / 60.0))
+                             if be_ts is not None and entrada_ts is not None else None),
+        "be_armado": bool(pos.get("be_armado")),
+        "be_trava_usdt": pos.get("be_trava_usdt"),
+        "parcial_50": bool(pos.get("parcial_50_feita")),
+        "motivo_saida": motivo_saida,
+        "liquido": liquido,
+        "n_amostras": len(amostras),
+        "fonte_preco": fonte_preco,
+        "notas": " ".join(notas),
+    }
+
+# ---------------------------------------------------------------------------
 # Loop do monitor (Fase A) — 1 ciclo = poll + snapshots devidos + swings
 # + movimento pos-saida + validacao + compactacao + save (so se mudou).
 # `rodar_monitor` repete o ciclo a cada POLL_SEG ate parar. Sem veto,
@@ -1440,7 +1952,8 @@ class MonitorAoVivo:
 
     def __init__(self, b2_get, b2_existe, b2_put, http_get=None,
                  usar_ws=True, pares=PARES, log=None,
-                 agora_fn=None, dormir=None):
+                 agora_fn=None, dormir=None,
+                 fase_b=True, tick_seg=TICK_FASE_B_SEG):
         self.b2_get = b2_get
         self.b2_existe = b2_existe
         self.b2_put = b2_put
@@ -1456,6 +1969,23 @@ class MonitorAoVivo:
         self._ultimo_snapshot = {}   # simbolo -> epoch do ultimo snapshot
         self._ultimo_swing_ts = {}   # simbolo -> epoch do ultimo swing emitido
         self.ciclos = 0
+        # -- Fase B: tick rapido da posicao aberta --
+        self.fase_b = bool(fase_b)
+        try:
+            self.tick_seg = max(TICK_FASE_B_MIN_SEG,
+                                int(tick_seg or TICK_FASE_B_SEG))
+        except Exception:
+            self.tick_seg = TICK_FASE_B_SEG
+        self.ticks_fase_b = 0
+        self._vivo = None            # None = ainda nao carregado do B2
+        self._vivo_ok = False        # False = leitura do vivo falhou (nao salvar por cima)
+        self._estado_b2_ok = True
+        self._ultimo_save_vivo = 0.0
+        self._ultimo_ciclo_ts = 0.0
+        self._funding_cache = {}
+        self._acompanhamentos_pendentes = []  # resumos a gravar em estudos_mercado.json
+        self._retro_pendente = True  # 1a passada cobre restos de execucao anterior
+        self._ultimo_retro_ts = 0.0
 
     def parar(self):
         self._parar.set()
@@ -1553,6 +2083,10 @@ class MonitorAoVivo:
             ts = _para_epoch(e.get("saida_ts"))
             if ts is not None and ts < limite_e:
                 return True
+        for a in dados.get("acompanhamentos", []):
+            ts = _para_epoch(a.get("saida_ts"))
+            if ts is not None and ts < limite_e:
+                return True
         limite_s = agora - RETENCAO_SNAPSHOTS_DIAS * 86400
         for s in dados.get("snapshots", []):
             ts = _para_epoch(s.get("ts"))
@@ -1648,27 +2182,381 @@ class MonitorAoVivo:
             n += 1
         return n
 
+    # -- Fase B: tick rapido (20 s) -------------------------------------
+    def tick_fase_b(self, agora=None):
+        """1 tick da Fase B: le o estado do trader, detecta aberturas/
+        fechamentos, amostra o preco ao vivo das posicoes abertas e
+        mantem posicoes_abertas.json (max. 1 escrita/60 s + imediata em
+        eventos). Devolve dict com o que foi feito. Nunca levanta."""
+        agora = _para_ts(agora) if agora is not None else self.agora_fn()
+        feito = {"tick": self.ticks_fase_b + 1, "aberturas": [],
+                 "fechamentos": [], "eventos": 0, "amostras": 0,
+                 "salvou_vivo": False, "erro_b2": False,
+                 "estado_b2_ok": True}
+        if not self.fase_b:
+            return feito
+        # 1) Arquivo vivo (1a vez: carrega do B2 — o restart no meio da
+        # posicao retoma o registro sem duplicar).
+        if self._vivo is None:
+            vivo, erro = carregar_vivo(self.b2_get, self.b2_existe)
+            if erro or vivo is None:
+                feito["erro_b2"] = True
+                self.ticks_fase_b += 1
+                feito["tick"] = self.ticks_fase_b
+                return feito
+            self._vivo = vivo
+            self._vivo_ok = True
+        # 2) Estado do trader (fail-closed: erro = mantem o ultimo
+        # registro, sinaliza, e so amostra preco — sem detectar nada).
+        estado = None
+        estado_ok = True
+        try:
+            estado = self.b2_get(CHAVE_ESTADO)
+        except Exception:
+            estado_ok = False
+        if estado is not None and not isinstance(estado, dict):
+            estado_ok = False
+            estado = None
+        self._estado_b2_ok = estado_ok
+        feito["estado_b2_ok"] = estado_ok
+        self._vivo["estado_b2_ok"] = estado_ok
+        # 3) Historico (para fechar por historico e preencher liquido).
+        historico = None
+        try:
+            historico = self.b2_get(CHAVE_HISTORICO)
+        except Exception:
+            historico = None
+        if isinstance(historico, dict):
+            historico = historico.get("trades") or historico.get("historico") or []
+        if not isinstance(historico, list):
+            historico = None
+        # 4) Detectar aberturas/fechamentos e amostrar.
+        evento_agora = False
+        posicoes = self._vivo.get("posicoes", [])
+        por_simbolo = {p.get("simbolo"): p for p in posicoes}
+        simbolos = set(por_simbolo)
+        if estado_ok and estado is not None:
+            simbolos |= set(simbolos_com_entrada(estado))
+        for simbolo in sorted(simbolos):
+            reg = ler_posicao_estado(estado, simbolo) if estado_ok else None
+            pos = por_simbolo.get(simbolo)
+            if reg is not None and posicao_aberta(reg):
+                if pos is None:
+                    pos = nova_posicao_acompanhada(reg, agora)
+                    posicoes.append(pos)
+                    por_simbolo[simbolo] = pos
+                    feito["aberturas"].append(simbolo)
+                    evento_agora = True
+                elif abs((_para_epoch(pos.get("entrada_ts")) or 0)
+                         - reg["entrada_ts"]) > 1:
+                    # entrada nova no mesmo simbolo sem fechamento
+                    # observado (ex.: monitor parado no fechamento):
+                    # finaliza o registro antigo como nao observado.
+                    self._finalizar_registro(
+                        pos, motivo_saida="fechamento_nao_observado",
+                        saida_ts=_para_epoch(pos.get("ultima_amostra_ts")) or agora,
+                        historico=historico, agora=agora)
+                    feito["fechamentos"].append(simbolo)
+                    evento_agora = True
+                    pos = nova_posicao_acompanhada(reg, agora)
+                    posicoes.append(pos)
+                    por_simbolo[simbolo] = pos
+                    feito["aberturas"].append(simbolo)
+                n_ev = self._atualizar_estado_posicao(pos, reg, agora)
+                feito["eventos"] += n_ev
+                evento_agora = evento_agora or n_ev > 0
+            elif reg is not None and pos is not None:
+                # prova positiva de fechamento pelo estado
+                trade_hist = (casar_historico(
+                    historico, simbolo,
+                    _para_epoch(pos.get("entrada_ts")) or reg["entrada_ts"])
+                    if historico else None)
+                motivo = ((trade_hist or {}).get("motivo_saida")
+                          or reg.get("ultimo_motivo_saida"))
+                self._finalizar_registro(
+                    pos, motivo_saida=motivo,
+                    saida_ts=reg.get("ultima_ordem_ts") or agora,
+                    liquido=(trade_hist or {}).get("liquido"),
+                    trade_id=(trade_hist or {}).get("id"),
+                    historico=historico, agora=agora)
+                feito["fechamentos"].append(simbolo)
+                evento_agora = True
+                pos = None
+            elif reg is None and pos is not None and historico:
+                # sem chaves de entrada no estado: so o historico prova
+                trade_hist = casar_historico(
+                    historico, simbolo, _para_epoch(pos.get("entrada_ts")) or 0)
+                if trade_hist is not None:
+                    self._finalizar_registro(
+                        pos, motivo_saida=trade_hist.get("motivo_saida"),
+                        saida_ts=_para_epoch(trade_hist.get("saida_ts")) or agora,
+                        liquido=trade_hist.get("liquido"),
+                        trade_id=trade_hist.get("id"),
+                        historico=historico, agora=agora)
+                    feito["fechamentos"].append(simbolo)
+                    evento_agora = True
+                    pos = None
+            # 5) Amostra de preco da posicao aberta (mesmo com o estado
+            # ilegivel: o preco continua sendo acompanhado).
+            if pos is not None and any(p is pos for p in posicoes):
+                self._amostrar_posicao(pos, agora)
+                feito["amostras"] += 1
+        self._vivo["posicoes"] = posicoes
+        # 6) Retro-preencher liquido/trade_id dos acompanhamentos que
+        # fecharam antes do historico trazer o trade (no max. 1x/60 s).
+        if historico and self._retro_pendente \
+                and agora - self._ultimo_retro_ts >= 60:
+            self._ultimo_retro_ts = agora
+            res = self._retro_preencher(historico, agora)
+            if res is False:
+                self._retro_pendente = False
+        # 7) Salvar o vivo (max. 1x/60 s + imediato em eventos).
+        if self._vivo_ok:
+            if evento_agora or agora - self._ultimo_save_vivo >= SAVE_VIVO_SEG:
+                feito["salvou_vivo"] = self._salvar_vivo(agora)
+        self.ticks_fase_b += 1
+        feito["tick"] = self.ticks_fase_b
+        return feito
+
+    def _atualizar_estado_posicao(self, pos, reg, agora):
+        """Compara o estado novo com o registro; devolve nº de eventos
+        novos (degrau, BE, parcial). O stop/degrau do registro passam a
+        ser os do estado."""
+        n = 0
+        degrau_novo = int(reg.get("degrau") or 0)
+        if degrau_novo > (pos.get("degrau") or 0):
+            pos["eventos"].append({
+                "ts": _iso(agora), "tipo": "degrau", "nivel": degrau_novo,
+                "detalhe": "degrau %d armado (stop %s USDT)" % (
+                    degrau_novo, _fmt_num(reg.get("stop_liquido_atual")))})
+            n += 1
+        pos["degrau"] = degrau_novo
+        if be_armado_por_estado(reg.get("stop_liquido_atual"),
+                                reg.get("degrau")) and not pos.get("be_armado"):
+            pos["be_armado"] = True
+            pos["be_trava_usdt"] = reg.get("stop_liquido_atual")
+            pos["be_armado_ts"] = _iso(agora)
+            pos["eventos"].append({
+                "ts": _iso(agora), "tipo": "be_armado",
+                "detalhe": "trava de empate armada (stop %s USDT)" % (
+                    _fmt_num(reg.get("stop_liquido_atual")))})
+            n += 1
+        if reg.get("parcial_50_feita") and not pos.get("parcial_50_feita"):
+            pos["parcial_50_feita"] = True
+            pos["eventos"].append({
+                "ts": _iso(agora), "tipo": "parcial_50",
+                "detalhe": "parcial 50%% realizada (fator restante %s)" % (
+                    _fmt_num(reg.get("parcial_fator")))})
+            n += 1
+        pos["parcial_fator"] = reg.get("parcial_fator")
+        pos["stop_liquido_atual"] = reg.get("stop_liquido_atual")
+        if len(pos.get("eventos", [])) > MAX_EVENTOS_POSICAO:
+            pos["eventos"] = pos["eventos"][-MAX_EVENTOS_POSICAO:]
+        return n
+
+    def _amostrar_posicao(self, pos, agora):
+        """1 amostra do tick: mark (WS fresco < 5 s ou REST), PnL% (+
+        margem 2x rotulada), degrau/stop do registro, funding (cache
+        15 min), spread se disponivel. Sem preco, os campos de PnL
+        ficam None (nunca inventados)."""
+        mark, fonte, funding, spread = self._preco_ao_vivo(pos["simbolo"], agora)
+        pnl_pct, pnl_marg = calcular_pnl_pct(pos.get("lado"),
+                                             pos.get("entrada_preco"), mark)
+        amostra = {
+            "ts": _iso(agora),
+            "mark": round(mark, 4) if mark else None,
+            "fonte": fonte,
+            "pnl_pct": round(pnl_pct, 3) if pnl_pct is not None else None,
+            "pnl_margem_pct": round(pnl_marg, 3) if pnl_marg is not None else None,
+            "degrau": pos.get("degrau") or 0,
+            "stop_liquido_atual": pos.get("stop_liquido_atual"),
+            "funding_pct": round(funding, 4) if funding is not None else None,
+            "spread_pct": round(spread, 4) if spread is not None else None,
+            "estado_ok": bool(self._estado_b2_ok),
+        }
+        pos["amostras"].append(amostra)
+        if len(pos["amostras"]) > AMOSTRAS_MAX:
+            pos["amostras"] = downsample_amostras(pos["amostras"])
+        if mark is not None:
+            pos["ultimo_mark"] = round(mark, 4)
+            pos["pnl_pct"] = amostra["pnl_pct"]
+            pos["pnl_margem_pct"] = amostra["pnl_margem_pct"]
+            pos["ultima_amostra_com_preco_ts"] = _iso(agora)
+        pos["ultima_amostra_ts"] = _iso(agora)
+        return amostra
+
+    def _preco_ao_vivo(self, simbolo, agora):
+        """(mark, fonte, funding_pct, spread_pct). WS markPrice@1s fresco
+        (< 5 s) para simbolos em PARES; senao REST premiumIndex (mark +
+        funding, peso 1). Simbolos fora de PARES vao SO por REST — o WS
+        do monitor so assina PARES (o leque pode trazer qualquer moeda).
+        Funding em cache de 15 min quando o preco vem do WS."""
+        mark = fonte = None
+        if simbolo in self.pares and self.estado_ws is not None:
+            mark, fresco = self.estado_ws.mark_price_fresco(simbolo, agora)
+            if fresco and mark:
+                fonte = "ws"
+            else:
+                mark = None
+        funding = None
+        cache = self._funding_cache.get(simbolo)
+        if cache and agora - cache[0] <= FUNDING_CACHE_SEG:
+            funding = cache[1]
+        spread = None
+        if self.estado_ws is not None:
+            spread, _fresco = self.estado_ws.spread_fresco(simbolo, agora)
+        if fonte != "ws" or funding is None:
+            f2, _prox, mp = buscar_premium_index(self.http_get, simbolo)
+            if funding is None and f2 is not None:
+                funding = f2
+                self._funding_cache[simbolo] = (agora, f2)
+            if fonte != "ws" and mp:
+                mark, fonte = mp, "rest"
+        return mark, fonte, funding, spread
+
+    def _finalizar_registro(self, pos, motivo_saida=None, saida_ts=None,
+                            liquido=None, trade_id=None, historico=None,
+                            agora=None):
+        """Tira a posicao do arquivo vivo e enfileira o resumo para
+        ``acompanhamentos`` (a gravacao em estudos_mercado.json tenta
+        agora e, se falhar, fica pendente para os proximos ticks)."""
+        vivo_pos = self._vivo.get("posicoes", []) if self._vivo else []
+        if any(p is pos for p in vivo_pos):
+            vivo_pos.remove(pos)
+        entrada_ts = _para_epoch(pos.get("entrada_ts")) or 0
+        if (liquido is None or trade_id is None) and historico:
+            trade_hist = casar_historico(historico, pos.get("simbolo"), entrada_ts)
+            if trade_hist is not None:
+                if liquido is None:
+                    liquido = trade_hist.get("liquido")
+                if trade_id is None:
+                    trade_id = trade_hist.get("id")
+                if motivo_saida in (None, "fechamento_nao_observado"):
+                    motivo_saida = trade_hist.get("motivo_saida") or motivo_saida
+        resumo = finalizar_acompanhamento(pos, motivo_saida=motivo_saida,
+                                          liquido=liquido, trade_id=trade_id,
+                                          saida_ts=saida_ts, agora=agora)
+        self._acompanhamentos_pendentes.append(resumo)
+        if resumo.get("trade_id") is None:
+            self._retro_pendente = True
+        self._gravar_acompanhamentos_pendentes(agora)
+        return resumo
+
+    def _gravar_acompanhamentos_pendentes(self, agora=None):
+        """Anexa os resumos pendentes a estudos_mercado.json (fail-closed:
+        erro de leitura/escrita = tenta de novo no proximo tick)."""
+        if not self._acompanhamentos_pendentes:
+            return False
+        try:
+            dados, erro = carregar_estudos(self.b2_get, self.b2_existe)
+        except Exception:
+            return False
+        if erro or dados is None:
+            return False
+        dados.setdefault("acompanhamentos", [])
+        vistos = {(a.get("simbolo"), a.get("entrada_ts"))
+                  for a in dados["acompanhamentos"]}
+        for resumo in self._acompanhamentos_pendentes:
+            chave = (resumo.get("simbolo"), resumo.get("entrada_ts"))
+            if chave in vistos:
+                continue
+            dados["acompanhamentos"].append(resumo)
+            vistos.add(chave)
+        ok = salvar_estudos(self.b2_put, dados, agora)
+        if ok:
+            self._acompanhamentos_pendentes = []
+        return ok
+
+    def _retro_preencher(self, historico, agora=None):
+        """Preenche liquido/trade_id/motivo dos acompanhamentos ja salvos
+        que fecharam antes do historico trazer o trade. Devolve True
+        (escreveu ou ainda ha pendentes), False (nada pendente) ou
+        None (erro — tenta depois)."""
+        try:
+            dados, erro = carregar_estudos(self.b2_get, self.b2_existe)
+        except Exception:
+            return None
+        if erro or dados is None:
+            return None
+        pendentes = [a for a in dados.get("acompanhamentos", [])
+                     if a.get("trade_id") is None]
+        if not pendentes:
+            return False
+        mudou = False
+        for a in pendentes:
+            trade_hist = casar_historico(historico, a.get("simbolo"),
+                                         _para_epoch(a.get("entrada_ts")) or 0)
+            if trade_hist is None:
+                continue
+            a["trade_id"] = trade_hist.get("id")
+            if a.get("liquido") is None:
+                a["liquido"] = trade_hist.get("liquido")
+            if not a.get("motivo_saida"):
+                a["motivo_saida"] = trade_hist.get("motivo_saida")
+            mudou = True
+        if mudou:
+            return salvar_estudos(self.b2_put, dados, agora) or None
+        return True
+
+    def _salvar_vivo(self, agora):
+        """Escreve posicoes_abertas.json (fail-closed: nunca com erro de
+        leitura pendente). Antes de estourar o teto de 100 KB, faz
+        downsample das amostras antigas para 1/min."""
+        if not self._vivo_ok or self._vivo is None:
+            return False
+        vivo = dict(self._vivo)
+        vivo["estado_b2_ok"] = self._estado_b2_ok
+        tentativas = 0
+        while tamanho_bytes(vivo) > TETO_VIVO_BYTES and tentativas < 5:
+            houve = False
+            for p in vivo.get("posicoes", []):
+                if len(p.get("amostras", [])) > 60:
+                    p["amostras"] = downsample_amostras(p["amostras"])
+                    houve = True
+            tentativas += 1
+            if not houve:
+                break
+        ok = salvar_vivo(self.b2_put, vivo, agora)
+        if ok:
+            self._ultimo_save_vivo = agora
+        return ok
+
     # -- loop continuo ----------------------------------------------------
     def rodar(self, max_ciclos=None):
-        """Loop 24h: ciclo a cada POLL_SEG. Para com parar() ou com
-        max_ciclos (testes)."""
+        """Loop 24h: tick rapido da Fase B a cada tick_seg (20 s padrao)
+        + ciclo da Fase A a cada POLL_SEG (a cada 15 ticks nos padroes).
+        Para com parar() ou com max_ciclos (testes: nº de ciclos da
+        Fase A)."""
         self.iniciar_ws()
+        self._ultimo_ciclo_ts = 0.0
         while not self._parar.is_set():
+            agora = self.agora_fn()
             try:
-                feito = self.ciclo()
-                self.log("monitor ciclo %s: %s" % (feito["ciclo"], feito))
+                if self.fase_b:
+                    feito_b = self.tick_fase_b(agora)
+                    if (feito_b.get("aberturas") or feito_b.get("fechamentos")
+                            or feito_b.get("eventos")):
+                        self.log("monitor fase B: %s" % feito_b)
+                    elif feito_b.get("erro_b2"):
+                        self.log("monitor fase B: erro B2 (mantem o ultimo registro)")
+                if agora - self._ultimo_ciclo_ts >= POLL_SEG:
+                    self._ultimo_ciclo_ts = agora
+                    feito = self.ciclo()
+                    self.log("monitor ciclo %s: %s" % (feito["ciclo"], feito))
             except Exception as e:
-                self.log("monitor ciclo erro: %s" % e)
+                self.log("monitor erro: %s" % e)
             if max_ciclos is not None and self.ciclos >= max_ciclos:
                 break
-            self._parar.wait(POLL_SEG)
+            self._parar.wait(self.tick_seg if self.fase_b else POLL_SEG)
 
 
 def rodar_monitor(b2_get, b2_existe, b2_put, http_get=None, usar_ws=True,
-                  max_ciclos=None, log=None):
+                  max_ciclos=None, log=None, fase_b=True,
+                  tick_seg=TICK_FASE_B_SEG):
     """Atalho: cria o MonitorAoVivo e roda o loop. Para testes."""
     monitor = MonitorAoVivo(b2_get, b2_existe, b2_put, http_get=http_get,
-                            usar_ws=usar_ws, log=log)
+                            usar_ws=usar_ws, log=log, fase_b=fase_b,
+                            tick_seg=tick_seg)
     try:
         monitor.rodar(max_ciclos=max_ciclos)
     finally:
@@ -2101,7 +2989,426 @@ def _autoteste():
             texto = formatar_secao_monitor(estudo)
             self.assertTrue(texto.startswith("[MONITOR] BTCUSDT LONG"))
 
-    suite = unittest.TestLoader().loadTestsFromTestCase(TestMonitorAoVivo)
+    # -- FASE B: helpers de teste ---------------------------------------
+    class _HTTPFaseB:
+        """Binance falsa com preco mutavel por simbolo (para o PnL ao vivo)
+        + klines estaveis para o ciclo da Fase A."""
+        def __init__(self):
+            self.preco = {"BTCUSDT": 90000.0, "ETHUSDT": 3200.0,
+                          "SOLUSDT": 210.0, "BNBUSDT": 640.0}
+            self.chamadas = []
+
+        def __call__(self, url, params=None, timeout=None):
+            self.chamadas.append((url, params or {}))
+            simbolo = (params or {}).get("symbol", "BTCUSDT")
+            base = self.preco.get(simbolo, 100.0)
+            if url.endswith("/fapi/v1/premiumIndex"):
+                return {"lastFundingRate": "0.0001",
+                        "nextFundingTime": int((AGORA_TS + 3600) * 1000),
+                        "markPrice": str(base)}
+            if url.endswith("/fapi/v1/ticker/bookTicker"):
+                return {"bidPrice": str(base - 0.5), "askPrice": str(base + 0.5)}
+            if url.endswith("/fapi/v1/klines"):
+                intervalo = (params or {}).get("interval")
+                limite = int((params or {}).get("limit", 100))
+                if intervalo == "1m":
+                    return [[int((AGORA_TS - (limite - i) * 60) * 1000),
+                             base, base + 1, base - 1, base, 10.0]
+                            for i in range(limite + 1)]
+                n = min(limite, 260 if intervalo == "1h" else 100)
+                passo = 0.5 if intervalo == "1h" else 1.0
+                return _klines(n, base, passo=passo)
+            if url.endswith("/fapi/v1/openInterest"):
+                return {"openInterest": "13500"}
+            if url.endswith("/fapi/v1/depth"):
+                return {"bids": [[str(base - 1), "10"]],
+                        "asks": [[str(base + 1), "8"]]}
+            return None
+
+    def _estado_posicao(simbolo="BTCUSDT", lado="BUY", entrada_preco=90000.0,
+                        entrada_ago=600, ultima_ordem_ago=601, degrau=0,
+                        stop=None, parcial=False, fator=1.0, motivo=None):
+        """Estado do trader (dict plano) com 1 posicao. Sufixo @SIMBOLO
+        para nao-BTC (espelho de _k do bot)."""
+        def k(chave):
+            return chave if simbolo == "BTCUSDT" else "%s@%s" % (chave, simbolo)
+        est = {
+            k("entrada_ts"): AGORA_TS - entrada_ago,
+            k("entrada_lado"): lado,
+            k("entrada_preco"): entrada_preco,
+            k("entrada_motivo"): "teste",
+            k("entrada_score"): 2,
+            k("entrada_vol"): 1.12,
+            k("ultima_ordem_ts"): AGORA_TS - ultima_ordem_ago,
+            k("ultimo_degrau_armado"): degrau,
+            k("stop_liquido_atual"): stop,
+            k("parcial_50_feita"): parcial,
+            k("parcial_fator"): fator,
+        }
+        if motivo is not None:
+            est[k("ultimo_motivo_saida")] = motivo
+        return est
+
+    def _monitor_fase_b(b2, http):
+        return MonitorAoVivo(b2.get, b2.existe, b2.put, http_get=http,
+                             usar_ws=False, agora_fn=lambda: AGORA_TS,
+                             dormir=lambda s: None)
+
+    class TestMonitorFaseB(unittest.TestCase):
+        def test_abertura_btc_e_sol(self):
+            est = {}
+            est.update(_estado_posicao("BTCUSDT", "BUY", 90000.0))
+            est.update(_estado_posicao("SOLUSDT", "SELL", 210.0))
+            b2 = _B2Fake({CHAVE_ESTADO: est})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            feito = m.tick_fase_b(AGORA_TS)
+            self.assertEqual(sorted(feito["aberturas"]), ["BTCUSDT", "SOLUSDT"])
+            self.assertEqual(feito["amostras"], 2)
+            self.assertTrue(feito["salvou_vivo"])
+            vivo, erro = carregar_vivo(b2.get, b2.existe)
+            self.assertFalse(erro)
+            self.assertEqual(len(vivo["posicoes"]), 2)
+            btc = [p for p in vivo["posicoes"] if p["simbolo"] == "BTCUSDT"][0]
+            self.assertEqual(btc["lado"], "LONG")
+            self.assertIsNone(btc["pnl_usdt"])
+            self.assertEqual(len(btc["eventos"]), 1)
+            self.assertEqual(btc["eventos"][0]["tipo"], "abertura")
+            # SOL usa chaves @SOLUSDT — lado SELL vira SHORT
+            sol = [p for p in vivo["posicoes"] if p["simbolo"] == "SOLUSDT"][0]
+            self.assertEqual(sol["lado"], "SHORT")
+
+        def test_fechamento_por_estado(self):
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0)
+            b2 = _B2Fake({CHAVE_ESTADO: est})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            m.tick_fase_b(AGORA_TS)
+            http.preco["BTCUSDT"] = 90900.0
+            m.tick_fase_b(AGORA_TS + 20)
+            http.preco["BTCUSDT"] = 89500.0
+            m.tick_fase_b(AGORA_TS + 40)
+            est["ultima_ordem_ts"] = AGORA_TS + 60
+            est["ultimo_motivo_saida"] = "STOP_LOSS — pnl líquido -5,00 <= stop -4,00 USDT"
+            feito = m.tick_fase_b(AGORA_TS + 60)
+            self.assertEqual(feito["fechamentos"], ["BTCUSDT"])
+            vivo, _ = carregar_vivo(b2.get, b2.existe)
+            self.assertEqual(vivo["posicoes"], [])
+            dados, _ = carregar_estudos(b2.get, b2.existe)
+            self.assertEqual(len(dados["acompanhamentos"]), 1)
+            a = dados["acompanhamentos"][0]
+            self.assertEqual(a["simbolo"], "BTCUSDT")
+            self.assertTrue(a["motivo_saida"].startswith("STOP_LOSS"))
+            self.assertAlmostEqual(a["mfe_pct"], 1.0, places=2)
+            self.assertAlmostEqual(a["mae_pct"], -0.556, places=2)
+            self.assertEqual(a["duracao_min"], 11)
+            self.assertEqual(a["n_amostras"], 3)
+            self.assertIsNone(a["liquido"])  # historico ainda nao trouxe
+            self.assertIsNone(a["trade_id"])
+
+        def test_fechamento_por_historico(self):
+            # estado sem chaves de entrada + historico com o trade: fecha
+            # pelo historico (com liquido e trade_id)
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0)
+            b2 = _B2Fake({CHAVE_ESTADO: est})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            m.tick_fase_b(AGORA_TS)
+            b2.arquivos[CHAVE_ESTADO] = {}
+            trade = _trade(9, id="trade_9", simbolo="BTCUSDT", lado="LONG",
+                           entrada_ts=AGORA_TS - 600, saida_ts=AGORA_TS + 60,
+                           entrada_preco=90000.0, saida_preco=90100.0,
+                           motivo_saida="STEP_TRAILING_TP", liquido=0.63)
+            b2.arquivos[CHAVE_HISTORICO] = [trade]
+            feito = m.tick_fase_b(AGORA_TS + 60)
+            self.assertEqual(feito["fechamentos"], ["BTCUSDT"])
+            dados, _ = carregar_estudos(b2.get, b2.existe)
+            a = dados["acompanhamentos"][0]
+            self.assertEqual(a["trade_id"], "trade_9")
+            self.assertEqual(a["liquido"], 0.63)
+            self.assertEqual(a["motivo_saida"], "STEP_TRAILING_TP")
+
+        def test_restart_retoma_sem_duplicar(self):
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0)
+            b2 = _B2Fake({CHAVE_ESTADO: est})
+            http = _HTTPFaseB()
+            m1 = _monitor_fase_b(b2, http)
+            for i in range(4):
+                m1.tick_fase_b(AGORA_TS + i * 20)
+            # restart: novo Monitor, mesmo B2 — o vivo vem do B2
+            m2 = _monitor_fase_b(b2, http)
+            feito = m2.tick_fase_b(AGORA_TS + 100)
+            self.assertEqual(feito["aberturas"], [])
+            vivo, _ = carregar_vivo(b2.get, b2.existe)
+            self.assertEqual(len(vivo["posicoes"]), 1)
+            pos = vivo["posicoes"][0]
+            self.assertEqual(len(pos["amostras"]), 5)
+            self.assertEqual(len(pos["eventos"]), 1)  # so a abertura original
+            self.assertEqual(pos["eventos"][0]["tipo"], "abertura")
+
+        def test_preco_ws_fresco_vs_rest(self):
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0)
+            b2 = _B2Fake({CHAVE_ESTADO: est})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            # WS fresco (< 5 s): vale o mark do WS
+            m.estado_ws.mark_price["BTCUSDT"] = 91000.0
+            m.estado_ws.mark_price_ts["BTCUSDT"] = AGORA_TS
+            m.tick_fase_b(AGORA_TS)
+            pos = m._vivo["posicoes"][0]
+            self.assertEqual(pos["amostras"][-1]["fonte"], "ws")
+            self.assertEqual(pos["amostras"][-1]["mark"], 91000.0)
+            self.assertAlmostEqual(pos["amostras"][-1]["pnl_pct"], 1.111, places=2)
+            # WS velho (> 5 s): cai para o REST (premiumIndex)
+            m.estado_ws.mark_price_ts["BTCUSDT"] = AGORA_TS - 10
+            http.preco["BTCUSDT"] = 90500.0
+            m.tick_fase_b(AGORA_TS + 20)
+            pos = m._vivo["posicoes"][0]
+            self.assertEqual(pos["amostras"][-1]["fonte"], "rest")
+            self.assertEqual(pos["amostras"][-1]["mark"], 90500.0)
+
+        def test_pnl_long_short_e_margem(self):
+            pnl, marg = calcular_pnl_pct("LONG", 100.0, 101.0)
+            self.assertAlmostEqual(pnl, 1.0)
+            self.assertAlmostEqual(marg, 2.0)  # margem 2x rotulada
+            pnl, marg = calcular_pnl_pct("SHORT", 100.0, 99.0)
+            self.assertAlmostEqual(pnl, 1.0)
+            pnl, marg = calcular_pnl_pct("SHORT", 100.0, 101.0)
+            self.assertAlmostEqual(pnl, -1.0)
+            self.assertAlmostEqual(marg, -2.0)
+            self.assertEqual(calcular_pnl_pct("LONG", 100.0, None), (None, None))
+            self.assertEqual(calcular_pnl_pct("LONG", None, 100.0), (None, None))
+
+        def test_eventos_degrau_be_parcial(self):
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0, stop=-4.0)
+            b2 = _B2Fake({CHAVE_ESTADO: est})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            m.tick_fase_b(AGORA_TS)
+            # trava de empate: stop positivo com degrau 0 — o VALOR vem
+            # do estado (0,60 aqui; 0,75 no SOL prova que nao e hardcoded)
+            est["stop_liquido_atual"] = 0.60
+            m.tick_fase_b(AGORA_TS + 20)
+            pos = m._vivo["posicoes"][0]
+            self.assertTrue(pos["be_armado"])
+            self.assertEqual(pos["be_trava_usdt"], 0.60)
+            self.assertEqual(pos["be_armado_ts"], _iso(AGORA_TS + 20))
+            self.assertEqual([e["tipo"] for e in pos["eventos"]],
+                             ["abertura", "be_armado"])
+            # degrau 1 arma (stop 2,00) e a parcial de 50% executa
+            est["stop_liquido_atual"] = 2.00
+            est["ultimo_degrau_armado"] = 1
+            m.tick_fase_b(AGORA_TS + 40)
+            est["parcial_50_feita"] = True
+            est["parcial_fator"] = 0.5
+            est["stop_liquido_atual"] = 1.00
+            m.tick_fase_b(AGORA_TS + 60)
+            pos = m._vivo["posicoes"][0]
+            self.assertEqual([e["tipo"] for e in pos["eventos"]],
+                             ["abertura", "be_armado", "degrau", "parcial_50"])
+            self.assertEqual(pos["degrau"], 1)
+            self.assertTrue(pos["parcial_50_feita"])
+            # BE com outro valor (0,75): a regra le o estado, nao a calibragem
+            est2 = _estado_posicao("SOLUSDT", "SELL", 210.0, stop=0.75)
+            b2.arquivos[CHAVE_ESTADO].update(est2)
+            m.tick_fase_b(AGORA_TS + 80)
+            sol = [p for p in m._vivo["posicoes"] if p["simbolo"] == "SOLUSDT"][0]
+            self.assertTrue(sol["be_armado"])
+            self.assertEqual(sol["be_trava_usdt"], 0.75)
+
+        def test_ring_buffer_teto_downsample(self):
+            amostras = [{"ts": _iso(AGORA_TS + i * 20), "pnl_pct": 0.1}
+                        for i in range(361)]
+            reduzidas = downsample_amostras(amostras)
+            self.assertLess(len(reduzidas), 361)
+            self.assertEqual(reduzidas[0]["ts"], amostras[0]["ts"])
+            self.assertEqual(reduzidas[-1]["ts"], amostras[-1]["ts"])
+            # integracao: o tick corta o buffer ao passar de 360
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0)
+            b2 = _B2Fake({CHAVE_ESTADO: est})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            m.tick_fase_b(AGORA_TS)
+            pos = m._vivo["posicoes"][0]
+            pos["amostras"] = [{"ts": _iso(AGORA_TS + i * 20), "pnl_pct": 0.1,
+                                "fonte": "rest", "degrau": 0,
+                                "stop_liquido_atual": None, "funding_pct": None,
+                                "spread_pct": None, "estado_ok": True,
+                                "mark": 90000.0, "pnl_margem_pct": 0.2}
+                               for i in range(360)]
+            m.tick_fase_b(AGORA_TS + 20)
+            self.assertEqual(len(pos["amostras"]), 241)
+
+        def test_finalizacao_resumo_e_remocao(self):
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0, stop=-4.0)
+            b2 = _B2Fake({CHAVE_ESTADO: est})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            m.tick_fase_b(AGORA_TS)
+            est["stop_liquido_atual"] = 0.60
+            m.tick_fase_b(AGORA_TS + 20)  # BE aos ~10 min de trade
+            est["stop_liquido_atual"] = 2.00
+            est["ultimo_degrau_armado"] = 1
+            http.preco["BTCUSDT"] = 90900.0
+            m.tick_fase_b(AGORA_TS + 40)
+            http.preco["BTCUSDT"] = 90450.0
+            m.tick_fase_b(AGORA_TS + 60)
+            trade = _trade(9, id="trade_9", simbolo="BTCUSDT", lado="LONG",
+                           entrada_ts=AGORA_TS - 600, saida_ts=AGORA_TS + 120,
+                           entrada_preco=90000.0, saida_preco=90450.0,
+                           motivo_saida="STEP_TRAILING_TP — degrau 1 travado em +1,00 USDT líquidos (pnl líquido +1,00)",
+                           liquido=0.63)
+            b2.arquivos[CHAVE_HISTORICO] = [trade]
+            est["ultima_ordem_ts"] = AGORA_TS + 120
+            est["ultimo_motivo_saida"] = "STEP_TRAILING_TP — degrau 1 travado em +1,00 USDT líquidos (pnl líquido +1,00)"
+            feito = m.tick_fase_b(AGORA_TS + 120)
+            self.assertEqual(feito["fechamentos"], ["BTCUSDT"])
+            self.assertEqual(m._vivo["posicoes"], [])
+            dados, _ = carregar_estudos(b2.get, b2.existe)
+            a = dados["acompanhamentos"][0]
+            self.assertEqual(a["trade_id"], "trade_9")
+            self.assertEqual(a["liquido"], 0.63)
+            self.assertTrue(a["motivo_saida"].startswith("STEP_TRAILING_TP"))
+            self.assertEqual(a["degrau_max"], 1)
+            self.assertTrue(a["be_armado"])
+            self.assertEqual(a["be_trava_usdt"], 0.60)
+            self.assertEqual(a["tempo_ate_be_min"], 10)
+            self.assertEqual(a["duracao_min"], 12)
+            self.assertAlmostEqual(a["mfe_pct"], 1.0, places=2)
+            self.assertAlmostEqual(a["mae_pct"], 0.0, places=2)
+            self.assertEqual(a["tempo_por_degrau_min"], {"0": 11, "1": 1})
+            self.assertEqual(a["n_amostras"], 4)
+            self.assertIn("BE armou", a["notas"])
+
+        def test_fail_closed(self):
+            # (a) vivo ilegivel: o tick nao escreve nada por cima
+            b2 = _B2Fake({CHAVE_ESTADO: _estado_posicao("BTCUSDT")},
+                         falhar_leitura=True)
+            m = _monitor_fase_b(b2, _HTTPFaseB())
+            feito = m.tick_fase_b(AGORA_TS)
+            self.assertTrue(feito["erro_b2"])
+            self.assertEqual(b2.puts, [])
+            # (b) estado ilegivel no meio do acompanhamento: mantem o
+            # ultimo registro, sinaliza e continua amostrando o preco
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0)
+            b2b = _B2Fake({CHAVE_ESTADO: est})
+            m2 = _monitor_fase_b(b2b, _HTTPFaseB())
+            m2.tick_fase_b(AGORA_TS)
+            self.assertEqual(len(m2._vivo["posicoes"]), 1)
+            orig_get = b2b.get
+
+            def get_falha_estado(chave):
+                if chave == CHAVE_ESTADO:
+                    raise RuntimeError("B2 fora do ar (mock)")
+                return orig_get(chave)
+
+            m2.b2_get = get_falha_estado
+            feito = m2.tick_fase_b(AGORA_TS + 20)
+            self.assertFalse(feito["estado_b2_ok"])
+            self.assertEqual(feito["fechamentos"], [])
+            self.assertEqual(len(m2._vivo["posicoes"]), 1)
+            self.assertFalse(m2._vivo["posicoes"][0]["amostras"][-1]["estado_ok"])
+            self.assertEqual(len(m2._vivo["posicoes"][0]["amostras"]), 2)
+
+        def test_vivo_teto_bytes_downsample(self):
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0)
+            b2 = _B2Fake({CHAVE_ESTADO: est})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            m.tick_fase_b(AGORA_TS)
+            pos = m._vivo["posicoes"][0]
+            pos["amostras"] = [{"ts": _iso(AGORA_TS + i * 20),
+                                "mark": 90000.0, "fonte": "rest",
+                                "pnl_pct": 0.1, "pnl_margem_pct": 0.2,
+                                "degrau": 0, "stop_liquido_atual": -4.0,
+                                "funding_pct": 0.01, "spread_pct": 0.014,
+                                "estado_ok": True}
+                               for i in range(360)]
+            # 2a posicao cheia tambem (SOL)
+            est2 = _estado_posicao("SOLUSDT", "SELL", 210.0)
+            b2.arquivos[CHAVE_ESTADO].update(est2)
+            m.tick_fase_b(AGORA_TS + 20)
+            sol = [p for p in m._vivo["posicoes"] if p["simbolo"] == "SOLUSDT"][0]
+            sol["amostras"] = [dict(a) for a in m._vivo["posicoes"][0]["amostras"]]
+            ok = m._salvar_vivo(AGORA_TS + 20)
+            self.assertTrue(ok)
+            salvo = b2.arquivos[CHAVE_VIVO]
+            self.assertLessEqual(tamanho_bytes(salvo), TETO_VIVO_BYTES)
+
+        def test_relatorio_fase_b(self):
+            dados = novo_estudos_vazio(AGORA)
+            dados["snapshots"] = [_snap(AGORA_TS - 3600)]
+            a = finalizar_acompanhamento(
+                {"simbolo": "BTCUSDT", "lado": "LONG",
+                 "entrada_ts": _iso(AGORA_TS - 3600),
+                 "degrau": 2, "be_armado": True,
+                 "be_trava_usdt": 0.60, "be_armado_ts": _iso(AGORA_TS - 3000),
+                 "parcial_50_feita": True,
+                 "amostras": [{"pnl_pct": 0.85}, {"pnl_pct": -0.31},
+                              {"pnl_pct": 0.40}],
+                 "eventos": [{"ts": _iso(AGORA_TS - 3000), "tipo": "be_armado",
+                              "detalhe": "trava"},
+                             {"ts": _iso(AGORA_TS - 2400), "tipo": "degrau",
+                              "nivel": 1, "detalhe": "degrau 1 armado"},
+                             {"ts": _iso(AGORA_TS - 1200), "tipo": "degrau",
+                              "nivel": 2, "detalhe": "degrau 2 armado"}]},
+                motivo_saida="STEP_TRAILING_TP", liquido=0.63,
+                trade_id="trade_9", saida_ts=AGORA_TS - 60, agora=AGORA)
+            dados["acompanhamentos"] = [a]
+            vivo = novo_vivo_vazio(AGORA)
+            vivo["posicoes"] = [{
+                "simbolo": "SOLUSDT", "lado": "SHORT",
+                "entrada_ts": _iso(AGORA_TS - 2100),
+                "pnl_pct": -0.42, "pnl_margem_pct": -0.84, "degrau": 1,
+                "be_armado": True, "parcial_50_feita": False,
+                "ultima_amostra_com_preco_ts": _iso(AGORA_TS - 60)}]
+            texto = gerar_relatorio_24h(dados, AGORA, vivo=vivo)
+            linhas = texto.split("\n")
+            self.assertLessEqual(len(linhas), 20)
+            self.assertIn("Ao vivo — fechadas: BTC LONG", texto)
+            self.assertIn("MFE 0,85%", texto)
+            self.assertIn("MAE -0,31%", texto)
+            self.assertIn("BE aos 10 min", texto)
+            self.assertIn("degrau 2", texto)
+            self.assertIn("parcial 50%", texto)
+            self.assertIn("Ao vivo — aberto agora: SOL SHORT", texto)
+            self.assertIn("-0,42% (margem 2x: -0,84%)", texto)
+            # sem acompanhamento: amostra com preco ha > 5 min
+            vivo["posicoes"][0]["ultima_amostra_com_preco_ts"] = _iso(AGORA_TS - 600)
+            texto2 = gerar_relatorio_24h(dados, AGORA, vivo=vivo)
+            self.assertIn("sem acompanhamento ao vivo desde", texto2)
+
+        def test_tick_e_ciclo_ritmo(self):
+            # rodar(): tick de 20 s + ciclo da Fase A a cada 300 s
+            # (15 ticks). Relogio simulado: o wait avancado pelo teste.
+            b2 = _B2Fake()
+            http = _HTTPFaseB()
+            relogio = [AGORA_TS]
+            m = MonitorAoVivo(b2.get, b2.existe, b2.put, http_get=http,
+                              usar_ws=False, agora_fn=lambda: relogio[0],
+                              dormir=lambda s: None)
+            m._parar.wait = lambda t: (relogio.__setitem__(0, relogio[0] + t),
+                                       False)[1]
+            m.rodar(max_ciclos=2)
+            self.assertEqual(m.ciclos, 2)
+            self.assertEqual(m.ticks_fase_b, 16)
+
+        def test_compactar_acompanhamentos(self):
+            dados = novo_estudos_vazio(AGORA)
+            velho = {"trade_id": "velho", "simbolo": "BTCUSDT",
+                     "saida_ts": _iso(AGORA_TS - 200 * 86400)}
+            dados["acompanhamentos"] = [velho]
+            dados, arquivos = compactar(dados, AGORA)
+            self.assertEqual(dados["acompanhamentos"], [])
+            self.assertEqual(len(arquivos), 1)
+            nome = list(arquivos.keys())[0]
+            self.assertEqual(arquivos[nome]["acompanhamentos"][0]["trade_id"],
+                             "velho")
+
+
+    suite = unittest.TestSuite()
+    suite.addTests(unittest.TestLoader().loadTestsFromTestCase(TestMonitorAoVivo))
+    suite.addTests(unittest.TestLoader().loadTestsFromTestCase(TestMonitorFaseB))
     resultado = unittest.TextTestRunner(verbosity=1).run(suite)
     return 0 if resultado.wasSuccessful() else 1
 
