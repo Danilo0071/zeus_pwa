@@ -1376,6 +1376,17 @@ except Exception:
     _zf_trader_estado_mod = None
     ZEUS_TRADER_ESTADO_OK = False
 
+# Caminhos aprendidos (fontes diretas): import tolerante, igual aos
+# outros blocos. O modulo zeus_fontes.py so guarda o CAMINHO (URL +
+# extrator) em memoria/fontes.json; sem ele, o chat segue exatamente
+# como antes (busca + LLM, sem fonte direta).
+try:
+    import zeus_fontes as _fontes_mod
+    _FONTES_OK = True
+except Exception:
+    _fontes_mod = None
+    _FONTES_OK = False
+
 
 def _zf_nl_ultima_resposta():
     """Ultima resposta do assistente no historico (ou "" se nao houver)."""
@@ -7882,6 +7893,32 @@ def processar_prompt(prompt):
         st.session_state.last_info = "📋 Lições listadas"
         return resposta
 
+    # --- Caminhos aprendidos: "fontes" lista as fontes diretas salvas e
+    # "esquecer fonte <tema>" apaga uma. Rota preferencial, nao fato:
+    # nao passa pelo SALVAR/DESCARTAR. Antes de _zf_nl_responder para
+    # o detector nao sequestrar a frase.
+    if _FONTES_OK:
+        _alvo_esq = _fontes_mod.comando_esquecer_alvo(prompt)
+        if _alvo_esq is not None:
+            sid = st.session_state.session_id
+            resposta = _fontes_mod.esquecer(
+                _alvo_esq, zf_b2_get_v2, zf_b2_put_v2)
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "🛡️ Fonte esquecida"
+            return resposta
+        if _fontes_mod.comando_listar(prompt):
+            sid = st.session_state.session_id
+            resposta = _fontes_mod.listar(zf_b2_get_v2)
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            add_message(sid, "assistant", resposta)
+            st.session_state.last_info = "🛡️ Fontes aprendidas"
+            return resposta
+
     # --- Linguagem natural: DEPOIS de todos os ramos exatos, ANTES do
     # interceptador autonomo e do fallback. So dispara com intencao
     # explicita; em duvida, _zf_nl_responder devolve (None, None) e o
@@ -7921,10 +7958,15 @@ def processar_prompt(prompt):
     # guardada, e o extrator chamaria uma LLM à toa. O sinal é o last_info
     # setado por _chat_normal (zeus_acoes.py) — o texto novo
     # "🧠 Memória direta: ..." ou o antigo "🧠 Respondido pela memória...".
+    # O mesmo vale para a resposta de fonte direta ("🛡️ Fonte direta: ..."):
+    # ela traz um valor fresco (ex.: dólar de agora) que NUNCA pode virar
+    # fato candidato no auto-aprender — senão o Danilo seria chamado a
+    # SALVAR um número velho como se fosse conhecimento.
     _veio_da_memoria = (
         str(st.session_state.get("last_info") or "").startswith("🧠 Memória direta")
         or str(st.session_state.get("last_info") or "")
         == "🧠 Respondido pela memória que você me ensinou"
+        or str(st.session_state.get("last_info") or "").startswith("🛡️ Fonte direta")
     )
     # --- Autoaprendizado: aprende com a resposta em segundo plano, sem travar o chat ---
     if not _veio_da_memoria:
