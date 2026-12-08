@@ -730,12 +730,44 @@ def pendentes_para_resumo(pendentes):
 # Persistência dos pendentes (via B2 injetado)
 # ---------------------------------------------------------------------------
 
+class ErroLeituraB2(Exception):
+    """A leitura do B2 falhou e não se sabe o que há na chave.
+
+    É o "não sei" — diferente de "não existe". Quem resolve um
+    pendente (SALVAR/DESCARTAR) deve tratar isto como erro honesto
+    (avisar o cofre), nunca como "ID desconhecido".
+    """
+
+
+class _ErroLeituraSentinela:
+    """Sentinela devolvida por ``_ler_json_b2`` quando a leitura falhou."""
+
+    def __repr__(self):
+        return "<erro-leitura-b2>"
+
+
+_ERRO_LEITURA = _ErroLeituraSentinela()
+
+
 def _ler_json_b2(b2_get, chave):
-    """Lê uma lista JSON do B2. Tolerante: ausente/corrompido -> []."""
+    """Lê uma lista JSON do B2. Devolve a lista, [] ou _ERRO_LEITURA.
+
+    [] só quando a chave comprovadamente não existe
+    (``FileNotFoundError`` do adaptador) ou a lista é vazia de
+    verdade. _ERRO_LEITURA quando a leitura falhou (exceção do
+    adaptador, JSON corrompido, formato inesperado): "não sei",
+    nunca "não há". ``None`` do adaptador continua valendo [] — o
+    adaptador da rotina (boto3) devolve None tanto para ausente
+    quanto para erro, e a rotina não distingue; quem precisa
+    distinguir (o bot) usa um adaptador que levanta exceção em vez
+    de devolver None (ver ``_assistente_b2_get_estrito`` no bot).
+    """
     try:
         bruto = b2_get(chave)
-    except Exception:
+    except FileNotFoundError:
         return []
+    except Exception:
+        return _ERRO_LEITURA
     if bruto is None:
         return []
     try:
@@ -743,25 +775,41 @@ def _ler_json_b2(b2_get, chave):
             bruto = bruto.decode("utf-8")
         dados = json.loads(bruto)
     except Exception:
-        return []
+        return _ERRO_LEITURA
     if isinstance(dados, list):
         return [d for d in dados if isinstance(d, dict)]
     if isinstance(dados, dict) and isinstance(dados.get("pendentes"), list):
         return [d for d in dados["pendentes"] if isinstance(d, dict)]
-    return []
+    return _ERRO_LEITURA
 
 
 def _gravar_json_b2(b2_put, chave, lista):
-    """Grava uma lista JSON no B2. Levanta exceção se falhar."""
+    """Grava uma lista JSON no B2. Devolve True se o B2 confirmou.
+
+    Levanta exceção se ``b2_put`` levantar (adaptador da rotina);
+    devolve False se ``b2_put`` devolver False (adaptador do bot).
+    Quem chama DEVE verificar o retorno: ignorá-lo resolve um
+    pendente que continua no B2 (fantasma).
+    """
     dados = json.dumps(list(lista or []), ensure_ascii=False, indent=1)
     if isinstance(dados, str):
         dados = dados.encode("utf-8")
-    b2_put(chave, dados)
+    return bool(b2_put(chave, dados))
 
 
 def carregar_pendentes(b2_get):
-    """Lista de candidatos pendentes (B2 ausente/corrompido -> [])."""
-    return _ler_json_b2(b2_get, CHAVE_PENDENTES)
+    """Lista de candidatos pendentes.
+
+    Tolerante por desenho (resumo da manhã): B2 ausente,
+    corrompido ou fora -> []. [] aqui significa "não sei", não
+    "não há" — quem precisa distinguir (SALVAR/DESCARTAR, "o que
+    ficou pendente?") usa ``resolver_pendente`` (que levanta
+    ``ErroLeituraB2``) ou a saúde do B2 no bot.
+    """
+    dados = _ler_json_b2(b2_get, CHAVE_PENDENTES)
+    if dados is _ERRO_LEITURA:
+        return []
+    return dados
 
 
 def adicionar_pendente(b2_get, b2_put, candidato):
@@ -774,11 +822,12 @@ def adicionar_pendente(b2_get, b2_put, candidato):
         return False
     try:
         pendentes = _ler_json_b2(b2_get, CHAVE_PENDENTES)
+        if pendentes is _ERRO_LEITURA:
+            return False  # não sei o que há lá: não sobrescrever
         if any(str(p.get("id") or "") == str(candidato.get("id")) for p in pendentes):
             return True
         pendentes.append(dict(candidato))
-        _gravar_json_b2(b2_put, CHAVE_PENDENTES, pendentes)
-        return True
+        return bool(_gravar_json_b2(b2_put, CHAVE_PENDENTES, pendentes))
     except Exception:
         return False
 
@@ -789,20 +838,27 @@ def resolver_pendente(b2_get, b2_put, candidato_id):
     É o passo do ``SALVAR``/``DESCARTAR``: o bot vivo resolve o
     pendente e, no caso do SALVAR, grava o fato com
     ``registrar_fato``. Se a gravação falhar, devolve None e o
-    pendente continua lá.
+    pendente continua lá. Se a LEITURA falhar, levanta
+    ``ErroLeituraB2`` — "não sei" não é "não existe" e o bot
+    precisa avisar o cofre em vez de dizer "não encontrei".
     """
     candidato_id = str(candidato_id or "").strip()
     if not candidato_id:
         return None
-    try:
-        pendentes = _ler_json_b2(b2_get, CHAVE_PENDENTES)
-        for i, p in enumerate(pendentes):
-            if str(p.get("id") or "") == candidato_id:
-                candidato = pendentes.pop(i)
-                _gravar_json_b2(b2_put, CHAVE_PENDENTES, pendentes)
-                return candidato
-    except Exception:
-        return None
+    pendentes = _ler_json_b2(b2_get, CHAVE_PENDENTES)
+    if pendentes is _ERRO_LEITURA:
+        raise ErroLeituraB2(
+            "não consegui ler %s no B2" % CHAVE_PENDENTES)
+    for i, p in enumerate(pendentes):
+        if str(p.get("id") or "") == candidato_id:
+            candidato = pendentes.pop(i)
+            try:
+                ok = _gravar_json_b2(b2_put, CHAVE_PENDENTES, pendentes)
+            except Exception:
+                return None
+            if not ok:
+                return None  # gravação não confirmada: pendente mantido
+            return candidato
     return None
 
 
@@ -863,11 +919,18 @@ def registrar_fato(b2_get, b2_put, fato):
         return "erro"
     try:
         bruto = b2_get(CHAVE_FATOS)
+    except FileNotFoundError:
+        fatos = []  # memória nunca escrita: primeiro fato
     except Exception:
         return "erro"
-    if bruto is None:
-        fatos = []
     else:
+        if bruto is None:
+            # "Não sei" não é "vazio": gravar por cima sem saber o
+            # que já existe apagaria a memória inteira (o bug
+            # fail-open do SALVAR). O adaptador do bot levanta
+            # exceção em erro e FileNotFoundError quando ausente;
+            # None aqui é leitura sem resposta — fail-closed.
+            return "erro"
         try:
             if isinstance(bruto, bytes):
                 bruto = bruto.decode("utf-8")
@@ -878,7 +941,9 @@ def registrar_fato(b2_get, b2_put, fato):
     if _eh_duplicado_fato(fato, fatos):
         return "duplicado"
     try:
-        _gravar_json_b2(b2_put, CHAVE_FATOS, (fatos + [dict(fato)])[-MAX_FATOS:])
+        if not _gravar_json_b2(b2_put, CHAVE_FATOS,
+                               (fatos + [dict(fato)])[-MAX_FATOS:]):
+            return "erro"  # gravação não confirmada: nada salvo
         return "salvo"
     except Exception:
         return "erro"
@@ -1042,14 +1107,19 @@ def _autoteste():
     _check("resumo lista o pendente",
            "SALVAR %s" % cand["id"] in resumo, resumo)
 
-    # B2 falso (em memória).
+    # B2 falso (em memória). Segue o contrato estrito do adaptador
+    # do bot (_assistente_b2_get_estrito): ausente levanta
+    # FileNotFoundError, erro levanta, ok devolve bytes.
     b2 = {}
 
     def b2_get(chave):
+        if chave not in b2:
+            raise FileNotFoundError(chave)
         return b2.get(chave)
 
     def b2_put(chave, dados):
         b2[chave] = dados if isinstance(dados, bytes) else dados.encode("utf-8")
+        return True
 
     _check("carregar_pendentes sem B2 -> []", carregar_pendentes(b2_get) == [])
     _check("adicionar_pendente salva", adicionar_pendente(b2_get, b2_put, cand))
@@ -1089,6 +1159,73 @@ def _autoteste():
            len(json.loads(b2[CHAVE_FATOS])) == 1)
     _check("registrar_fato com JSON corrompido -> erro",
            registrar_fato(b2_get_ruim, b2_put, fato) == "erro")
+
+    # Fix SALVAR (§8): erro distinguido de ausente; put verificado.
+    def b2_get_fnf(chave):
+        raise FileNotFoundError(chave)
+
+    def b2_get_none(chave):
+        return None  # adaptador que não distingue: "não sei" vira None
+
+    def b2_put_falso(chave, dados):
+        return False  # adaptador do bot: falha sem levantar
+
+    def _put_levanta(chave, dados):
+        raise ConnectionError("put falhou")
+
+    _fatos3 = [{"p": "p1", "r": "r1"}, {"p": "p2", "r": "r2"},
+               {"p": "p3", "r": "r3"}]
+    b2_fatos = {CHAVE_FATOS: json.dumps(_fatos3).encode("utf-8")}
+
+    def b2_get_3fatos(chave):
+        return b2_fatos.get(chave)
+
+    _check("registrar_fato com leitura None -> 'erro' (fail-closed, C1)",
+           registrar_fato(b2_get_none, b2_put, fato) == "erro")
+    _check("registrar_fato com leitura None nao apaga os 3 fatos",
+           json.loads(b2_fatos[CHAVE_FATOS]) == _fatos3)
+    _check("registrar_fato com fatos ausentes (FileNotFoundError) salva o 1o",
+           registrar_fato(b2_get_fnf, b2_put, fato) == "salvo")
+    _check("registrar_fato com put False -> 'erro' (nada salvo)",
+           registrar_fato(b2_get_3fatos, b2_put_falso, fato) == "erro")
+    _check("registrar_fato com put False nao apaga os 3 fatos",
+           json.loads(b2_fatos[CHAVE_FATOS]) == _fatos3)
+
+    b2_pend = {CHAVE_PENDENTES: json.dumps([dict(cand)]).encode("utf-8")}
+
+    def b2_get_pend(chave):
+        return b2_pend.get(chave)
+
+    def b2_put_pend(chave, dados):
+        b2_pend[chave] = dados if isinstance(dados, bytes) else dados.encode("utf-8")
+        return True
+
+    _check("resolver_pendente com put False -> None e pendente mantido",
+           resolver_pendente(b2_get_pend, b2_put_falso, cand["id"]) is None
+           and len(carregar_pendentes(b2_get_pend)) == 1)
+    _check("resolver_pendente com put que levanta -> None e pendente mantido",
+           resolver_pendente(b2_get_pend, _put_levanta, cand["id"]) is None
+           and len(carregar_pendentes(b2_get_pend)) == 1)
+    try:
+        resolver_pendente(b2_get_quebrado, b2_put_pend, cand["id"])
+        _levantou_erro_leitura = False
+    except ErroLeituraB2:
+        _levantou_erro_leitura = True
+    _check("resolver_pendente com B2 fora -> levanta ErroLeituraB2",
+           _levantou_erro_leitura)
+    try:
+        resolver_pendente(b2_get_ruim, b2_put_pend, cand["id"])
+        _levantou_corrompido = False
+    except ErroLeituraB2:
+        _levantou_corrompido = True
+    _check("resolver_pendente com JSON corrompido -> levanta ErroLeituraB2",
+           _levantou_corrompido)
+    _check("carregar_pendentes com B2 fora -> [] (tolerante, resumo)",
+           carregar_pendentes(b2_get_quebrado) == [])
+    _check("adicionar_pendente com B2 fora -> False (nao sobrescreve)",
+           not adicionar_pendente(b2_get_quebrado, b2_put_pend, cand))
+    _check("adicionar_pendente com B2 ausente (None, rotina) salva o 1o",
+           adicionar_pendente(b2_get_none, b2_put_pend, cand))
 
     print()
     if falhas:
