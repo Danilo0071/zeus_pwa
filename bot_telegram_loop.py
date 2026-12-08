@@ -4413,9 +4413,9 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
         r["motivo"] = "Sem dados técnicos (klines) neste ciclo."
         return r
 
-    forca = abs(sinal["score"])
-    lado_local = "BUY" if sinal["score"] > 0 else "SELL"
-    stats = estatisticas_lado(lado_local) if forca else {"n": 0, "winrate": None, "media": 0.0}
+    forca = abs(score_av)
+        lado_local = "BUY" if score_av > 0 else "SELL"
+stats = estatisticas_lado(lado_local) if forca else {"n": 0, "winrate": None, "media": 0.0}
     lado_ruim = (
         stats["n"] >= MIN_AMOSTRA_LADO and stats["winrate"] < 0.35 and stats["media"] < 0
     )
