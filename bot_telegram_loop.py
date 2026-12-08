@@ -4428,8 +4428,35 @@ def _saida_consultar_analista(pos, simbolo, saida_ctx):
         if str(decisao.get("acao") or "").upper() == "SEGURAR":
             _seguro(_salvar_pos, simbolo,
                     **_SAIDA_MOD.campos_segurar(decisao, codigo, degrau))
-            _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev)
-            _seguro(_tg_enviar_com_voz, _SAIDA_MOD.resumo_decisao_para_telegram(decisao, ctx_saida))
+            registro = _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev)
+            motivo_move = None
+            if registro is not None and registro.get("consenso") == "segurar":
+                pos_fresca = _posicao_detalhe(simbolo)
+                if pos_fresca and pos_fresca.get("qtd"):
+                    est_fresco = carregar_estado()
+                    pnl_f, comp_f = calcular_pnl_liquido(pos_fresca, simbolo, est_fresco)
+                    res_move = _seguro(_aplicar_stop_segurar_exchange, pos_fresca, simbolo,
+                                       decisao.get("novo_stop_usdt"), comp_f, teto, pnl_f)
+                    if not isinstance(res_move, tuple) or len(res_move) != 3:
+                        res_move = (False, "falha interna ao mover o stop; stop antigo mantido.", {})
+                    movido, motivo_move, info_move = res_move
+                    registro2 = _SAIDA_MOD.montar_registro_saida(
+                        ctx_saida, decisao,
+                        {"executor": {"agente": "executor",
+                                      "voto": "a favor" if movido else "abstencao",
+                                      "motivo": motivo_move}},
+                        "stop exchange movido" if movido else "stop exchange mantido",
+                        "Stop na exchange após SEGURAR: %s" % motivo_move,
+                        stop_exchange={"movido": bool(movido), "motivo": motivo_move,
+                                       "pct_atual": info_move.get("pct_atual"),
+                                       "pct_novo": info_move.get("pct_novo"),
+                                       "preco_novo": info_move.get("preco_novo"),
+                                       "direcao": info_move.get("direcao")})
+                    _seguro(_grupo_registrar_decisao, registro2)
+            msg_tg = _SAIDA_MOD.resumo_decisao_para_telegram(decisao, ctx_saida)
+            if motivo_move:
+                msg_tg = (msg_tg + " Stop na Binance: " + motivo_move) if msg_tg else motivo_move
+            _seguro(_tg_enviar_com_voz, msg_tg)
             return {"acao": "SEGURAR", "revalidar": False}
         _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev)
         pos_fresca = _posicao_detalhe(simbolo)
