@@ -126,6 +126,7 @@ try:
         CHAVE_PENDENTES,
         MAX_CANDIDATOS_DIA,
         adicionar_pendente,
+        adicionar_pendente_detalhado,
         candidato_para_telegram,
         carregar_pendentes,
         contem_sensivel,
@@ -278,10 +279,15 @@ def _gravar_b2(cliente, key, conteudo, content_type):
     """Grava no B2 (callable no formato esperado por consolidar_memoria).
 
     Levanta exceção quando falha — é assim que consolidar_memoria sabe
-    que o backup falhou e aborta sem regravar.
+    que o backup falhou e aborta sem regravar. Devolve a resposta do
+    ``put_object`` (truthy quando o B2 confirmou): ``_gravar_json_b2``
+    verifica esse retorno, então NÃO pode devolver None — foi o que
+    quebrou a rotina no run #6 (a PR #75 passou a verificar o retorno
+    do put, mas este caminho não devolvia nada e todo persistir virava
+    "falhou_persistir" mesmo com o PUT confirmado).
     """
     corpo = conteudo.encode("utf-8") if isinstance(conteudo, str) else conteudo
-    cliente.put_object(
+    return cliente.put_object(
         Bucket=_bucket_b2(), Key=key, Body=corpo, ContentType=content_type
     )
 
@@ -883,7 +889,7 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
     def gravar_b2(key, conteudo, content_type):
         if cliente_b2 is None:
             raise RuntimeError("B2 indisponível: sem credenciais")
-        _gravar_b2(cliente_b2, key, conteudo, content_type)
+        return _gravar_b2(cliente_b2, key, conteudo, content_type)
 
     def b2_get_bytes(key):
         """b2_get para os módulos injetáveis (perfil/curiosidade).
@@ -911,9 +917,51 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
             except OSError:
                 pass
 
+    def b2_get_bytes_estrito(key):
+        """b2_get ESTRITO para o caminho de escrita (read-modify-write).
+
+        O ``b2_get_bytes`` tolerante devolve None em qualquer falha e o
+        ``_ler_json_b2`` trata None como [] ("ausente"): se o download
+        falhasse dentro de ``adicionar_pendente``, a rotina regravaria
+        por cima dos pendentes existentes com só o candidato novo —
+        apagando-os (o mesmo fail-open que a PR #75 corrigiu em
+        ``registrar_fato`` no bot). Aqui: 404/NoSuchKey levanta
+        ``FileNotFoundError`` (arquivo ainda não existe: começar do
+        zero é correto); qualquer outra falha levanta ``RuntimeError``
+        com o motivo truncado (sem segredos) — e ``adicionar_pendente``
+        devolve False sem sobrescrever. Só o passo de curiosidade usa
+        este getter; as leituras só-leitura mantêm o tolerante.
+        """
+        if cliente_b2 is None:
+            raise RuntimeError("B2 indisponível: sem credenciais")
+        import tempfile
+
+        fd, tmp = tempfile.mkstemp(prefix="zeus_b2_")
+        os.close(fd)
+        try:
+            ok, det = _baixar_b2(cliente_b2, key, tmp)
+            if not ok:
+                if "404" in det or "NoSuchKey" in det or "Not Found" in det:
+                    raise FileNotFoundError(
+                        "Arquivo nao encontrado no cofre B2: %s" % key)
+                raise RuntimeError(
+                    "falha ao baixar %s no B2: %s" % (key, det[:200]))
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
     def b2_put_bytes(key, dados):
-        """b2_put para os módulos injetáveis (perfil/curiosidade)."""
-        gravar_b2(key, dados, "application/json; charset=utf-8")
+        """b2_put para os módulos injetáveis (perfil/curiosidade).
+
+        Devolve a resposta do put (truthy): ``_gravar_json_b2`` verifica
+        esse retorno — devolver None faria todo persistir parecer falha
+        (regressão que o run #6 expôs).
+        """
+        return gravar_b2(key, dados, "application/json; charset=utf-8")
 
     def obter_historico(session_id, limite=20):
         return _historico_local(db_local, session_id, limite)
@@ -1070,13 +1118,21 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
                 str(consenso.get("fonte_llm") or "especialista+revisor"),
                 motivo=motivo_tema,
             )
-            if not adicionar_pendente(b2_get_bytes, b2_put_bytes, candidato):
+            # O ID vai para o resumo ANTES da tentativa: no run #6 os 3
+            # candidatos perdidos não tinham nem ID no log. O motivo é
+            # distinguido (leitura/serialização/gravação) e o getter é o
+            # estrito: leitura que falha não pode virar lista vazia e
+            # apagar os pendentes existentes (fail-open).
+            detalhe["id"] = candidato["id"]
+            ok_persistir, motivo_persistir = adicionar_pendente_detalhado(
+                b2_get_bytes_estrito, b2_put_bytes, candidato)
+            if not ok_persistir:
                 detalhe["status"] = "falhou_persistir"
-                detalhe["motivo"] = "não consegui gravar %s no B2" % CHAVE_PENDENTES
+                detalhe["motivo"] = ("não consegui gravar %s no B2: %s"
+                                     % (CHAVE_PENDENTES, motivo_persistir))
                 resumo["curiosidade"]["detalhe"].append(detalhe)
                 resumo["erros"].append("curiosidade: %s" % detalhe["motivo"])
                 continue
-            detalhe["id"] = candidato["id"]
             if not token_tg or not chat_tg:
                 detalhe["status"] = "pendente_sem_telegram"
                 detalhe["motivo"] = "sem TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID"

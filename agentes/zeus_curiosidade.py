@@ -783,6 +783,32 @@ def _ler_json_b2(b2_get, chave):
     return _ERRO_LEITURA
 
 
+def _sem_surrogados_soltos(obj):
+    """Devolve uma cópia de ``obj`` sem surrogates solitários.
+
+    Um surrogate solitário (U+D800–U+DFFF) pode chegar num texto gerado
+    por LLM: o ``json.loads`` do Python aceita o escape ``"\\ud83d"`` e
+    devolve um ``str`` com o surrogate. Ele serializa bem com
+    ``ensure_ascii=False``, mas o ``.encode("utf-8")`` levanta
+    ``UnicodeEncodeError`` — e a escrita inteira da lista falha (foi o
+    que matou os 3 candidatos do run #6 do workflow, 21:30–21:35). Trocar
+    por U+FFFD mantém o texto legível e o arquivo JSON válido.
+    """
+    if isinstance(obj, str):
+        return "".join(
+            ch if not 0xD800 <= ord(ch) <= 0xDFFF else "\ufffd"
+            for ch in obj
+        )
+    if isinstance(obj, list):
+        return [_sem_surrogados_soltos(item) for item in obj]
+    if isinstance(obj, dict):
+        return {
+            _sem_surrogados_soltos(chave): _sem_surrogados_soltos(valor)
+            for chave, valor in obj.items()
+        }
+    return obj
+
+
 def _gravar_json_b2(b2_put, chave, lista):
     """Grava uma lista JSON no B2. Devolve True se o B2 confirmou.
 
@@ -790,10 +816,18 @@ def _gravar_json_b2(b2_put, chave, lista):
     devolve False se ``b2_put`` devolver False (adaptador do bot).
     Quem chama DEVE verificar o retorno: ignorá-lo resolve um
     pendente que continua no B2 (fantasma).
+
+    A lista é sanitizada antes de serializar (``_sem_surrogados_soltos``):
+    texto de LLM pode trazer surrogate solitário, que quebra o
+    ``.encode("utf-8")`` e derrubaria a escrita inteira.
     """
-    dados = json.dumps(list(lista or []), ensure_ascii=False, indent=1)
-    if isinstance(dados, str):
-        dados = dados.encode("utf-8")
+    try:
+        dados = json.dumps(_sem_surrogados_soltos(list(lista or [])),
+                           ensure_ascii=False, indent=1)
+        if isinstance(dados, str):
+            dados = dados.encode("utf-8")
+    except Exception as exc:
+        raise ValueError("serialização JSON falhou: %s" % str(exc)[:200])
     return bool(b2_put(chave, dados))
 
 
@@ -812,24 +846,51 @@ def carregar_pendentes(b2_get):
     return dados
 
 
+def adicionar_pendente_detalhado(b2_get, b2_put, candidato):
+    """Acrescenta um candidato aos pendentes, com o motivo distinguido.
+
+    Devolve ``(ok, motivo)``. ``motivo`` é "ok" | "já existe" |
+    "candidato inválido (sem id)" | "leitura falhou ..." |
+    "serialização falhou: ..." | "gravação falhou: ..." |
+    "gravação não confirmada pelo B2". A exceção real vai truncada no
+    motivo (sem segredos): é o que faltou no run #6, cujo resumo só
+    dizia "não consegui gravar" sem dizer por quê. Idempotente pelo ID.
+    """
+    if not isinstance(candidato, dict) or not str(candidato.get("id") or ""):
+        return False, "candidato inválido (sem id)"
+    try:
+        pendentes = _ler_json_b2(b2_get, CHAVE_PENDENTES)
+    except Exception as exc:
+        return False, "leitura falhou: %s" % str(exc)[:200]
+    if pendentes is _ERRO_LEITURA:
+        return False, ("leitura falhou (não sei o que há em %s)"
+                       % CHAVE_PENDENTES)
+    if any(str(p.get("id") or "") == str(candidato.get("id")) for p in pendentes):
+        return True, "já existe"
+    pendentes.append(dict(candidato))
+    try:
+        ok = _gravar_json_b2(b2_put, CHAVE_PENDENTES, pendentes)
+    except Exception as exc:
+        # A serialização levanta ValueError com o prefixo
+        # "serialização JSON falhou:"; qualquer outra exceção é do put.
+        if isinstance(exc, ValueError) and str(exc).startswith(
+                "serialização JSON falhou:"):
+            return False, "serialização falhou: %s" % str(exc)[:200]
+        return False, "gravação falhou: %s" % str(exc)[:200]
+    if not ok:
+        return False, "gravação não confirmada pelo B2"
+    return True, "ok"
+
+
 def adicionar_pendente(b2_get, b2_put, candidato):
     """Acrescenta um candidato aos pendentes. Devolve True/False.
 
     Idempotente pelo ID: se o ID já existe, não duplica e devolve
-    True. False só quando não conseguiu gravar no B2.
+    True. False só quando não conseguiu gravar no B2. O motivo
+    distinguido está em ``adicionar_pendente_detalhado``.
     """
-    if not isinstance(candidato, dict) or not str(candidato.get("id") or ""):
-        return False
-    try:
-        pendentes = _ler_json_b2(b2_get, CHAVE_PENDENTES)
-        if pendentes is _ERRO_LEITURA:
-            return False  # não sei o que há lá: não sobrescrever
-        if any(str(p.get("id") or "") == str(candidato.get("id")) for p in pendentes):
-            return True
-        pendentes.append(dict(candidato))
-        return bool(_gravar_json_b2(b2_put, CHAVE_PENDENTES, pendentes))
-    except Exception:
-        return False
+    ok, _motivo = adicionar_pendente_detalhado(b2_get, b2_put, candidato)
+    return ok
 
 
 def resolver_pendente(b2_get, b2_put, candidato_id):
@@ -1226,6 +1287,80 @@ def _autoteste():
            not adicionar_pendente(b2_get_quebrado, b2_put_pend, cand))
     _check("adicionar_pendente com B2 ausente (None, rotina) salva o 1o",
            adicionar_pendente(b2_get_none, b2_put_pend, cand))
+
+    # Fix escrita pendentes (run #6): surrogate solitário de LLM não
+    # pode mais derrubar a escrita; o motivo da falha é distinguido.
+    cand_surr = novo_candidato(
+        "Ordens no trading de cripto", "O que é uma ordem limite?",
+        "Uma ordem limite só executa no preço definido \ud83d.",
+        "especialista+revisor", motivo="prioridade_trade")
+    b2_surr = {}
+
+    def b2_get_surr(chave):
+        if chave not in b2_surr:
+            raise FileNotFoundError(chave)
+        return b2_surr.get(chave)
+
+    def b2_put_surr(chave, dados):
+        b2_surr[chave] = dados if isinstance(dados, bytes) else dados.encode("utf-8")
+        return True
+
+    _check("candidato com surrogate solitário salva (não derruba a escrita)",
+           adicionar_pendente(b2_get_surr, b2_put_surr, cand_surr))
+    _gravado_surr = json.loads(b2_surr[CHAVE_PENDENTES].decode("utf-8"))
+    _check("bytes gravados são UTF-8 válido e o surrogate virou U+FFFD",
+           len(_gravado_surr) == 1
+           and "\ufffd" in _gravado_surr[0]["conhecimento"]
+           and "\ud83d" not in _gravado_surr[0]["conhecimento"])
+    _check("detalhado: duplicado devolve (True, 'já existe')",
+           adicionar_pendente_detalhado(b2_get_surr, b2_put_surr, cand_surr)
+           == (True, "já existe"))
+    _check("detalhado: candidato sem id devolve motivo distinguido",
+           adicionar_pendente_detalhado(b2_get_surr, b2_put_surr, {"tema": "x"})
+           == (False, "candidato inválido (sem id)"))
+    _check("detalhado: B2 fora devolve 'leitura falhou' (não sobrescreve)",
+           adicionar_pendente_detalhado(
+               b2_get_quebrado, b2_put_surr, cand_surr)[0] is False
+           and adicionar_pendente_detalhado(
+               b2_get_quebrado, b2_put_surr, cand_surr)[1].startswith(
+                   "leitura falhou"))
+    _ok_403, _mot_403 = adicionar_pendente_detalhado(
+        b2_get_surr, _put_levanta, novo_candidato(
+            "Alavancagem no trading de cripto", "O que é alavancagem?",
+            "Multiplica exposição e risco.", "especialista+revisor"))
+    _check("detalhado: put que levanta devolve 'gravação falhou: ...'",
+           _ok_403 is False and _mot_403.startswith("gravação falhou: ")
+           and "put falhou" in _mot_403)
+    _ok_falso, _mot_falso = adicionar_pendente_detalhado(
+        b2_get_surr, b2_put_falso, novo_candidato(
+            "Métodos de estudo", "Como revisar?", "Revisão espaçada.",
+            "especialista+revisor"))
+    _check("detalhado: put False devolve 'gravação não confirmada'",
+           _ok_falso is False
+           and _mot_falso == "gravação não confirmada pelo B2")
+    # Lista existente já envenenada (surrogate num item antigo): a
+    # escrita reserializa a lista inteira e também não pode falhar.
+    b2_velho = {CHAVE_PENDENTES: json.dumps(
+        [{"id": "AP-20261207-000000-AAAA", "tema": "antigo",
+          "conhecimento": "texto com surrogate \ud83d no meio."}],
+        ensure_ascii=True).encode("utf-8")}
+
+    def b2_get_velho(chave):
+        return b2_velho.get(chave)
+
+    def b2_put_velho(chave, dados):
+        b2_velho[chave] = dados if isinstance(dados, bytes) else dados.encode("utf-8")
+        return True
+
+    _check("lista existente com surrogate salva o novo candidato",
+           adicionar_pendente(b2_get_velho, b2_put_velho, cand_surr)
+           and len(carregar_pendentes(b2_get_velho)) == 2)
+    # registrar_fato compartilha _gravar_json_b2: fato com surrogate
+    # também não pode derrubar a escrita de fatos.json.
+    _check("registrar_fato com surrogate salva",
+           registrar_fato(b2_get, b2_put, {
+               "p": "o que é stop?", "r": "ordem \ud83d de saída."})
+           == "salvo")
 
     print()
     if falhas:
