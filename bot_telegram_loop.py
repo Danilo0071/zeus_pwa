@@ -66,6 +66,11 @@ except Exception:
     _ALERTAS_PRECO_MOD = None
 ZEUS_ALERTAS_PRECO_OK = _ALERTAS_PRECO_MOD is not None
 try:
+    import zeus_sentimento as _SENTIMENTO_MOD
+except Exception:
+    _SENTIMENTO_MOD = None
+ZEUS_SENTIMENTO_OK = _SENTIMENTO_MOD is not None
+try:
     import zeus_licoes as _LICOES_MOD
 except Exception:
     _LICOES_MOD = None
@@ -205,11 +210,18 @@ REPETIR_APOS_PERDA_SEG = int(os.getenv("REPETIR_APOS_PERDA_SEG", "300"))  # mesm
 # Modo aprendizado: se nenhum LLM responder, segue o sinal técnico local em vez de ficar parado
 MODO_APRENDIZADO = os.getenv("MODO_APRENDIZADO", "true").lower() == "true"
 
-# ---- Menos trades, mais assertividade, relatório por trade e auditoria dos vetos do LLM ----
-# Teto rígido: a variável de ambiente só aperta (menos trades), nunca afrouxa nem desliga (0). Ao vivo o bot fez
-# ~50 trades/dia apesar de o arquivo prever 8/dia — ou o env desligava o limite ou a cópia ao vivo era mais antiga.
-MAX_TRADES_HORA = max(1, min(2, int(os.getenv("MAX_TRADES_HORA", "2"))))  # no máximo 2 entradas por hora
-MAX_TRADES_DIA = max(1, min(8, int(os.getenv("MAX_TRADES_DIA", "8"))))    # no máximo 8 entradas em 24h
+# ---- Fim do teto de contagem (grupo decide) ----
+# As constantes abaixo viraram REFERÊNCIA para o monitor (quantas entradas houve), não limite:
+# o teto de 8 trades/dia e 2/hora NÃO bloqueia mais nenhuma entrada. Motivo (caso real, 08/12):
+# o BTC estava com score +4 e ficou 272 min sem entrar porque o contador estava no teto —
+# "limite de trades (hora/dia) 100%" no relatório. Quem decide se vale entrar agora é o GRUPO
+# (analista + sentimento + observador + gerente de risco + executor, com o LLM arbitrando em
+# conjunto — ver seção "GRUPO DECIDE" mais abaixo). Os valores antigos (8/dia, 2/hora) ficam
+# guardados aqui como referência de reversão: para recolocar o teto, basta reativar o bloqueio
+# em _bloqueio_entrada com estes valores. Antes: a variável de ambiente só apertava (menos
+# trades), nunca afrouxava nem desligava (0).
+MAX_TRADES_HORA = max(1, min(2, int(os.getenv("MAX_TRADES_HORA", "2"))))  # referência p/ o monitor; NÃO bloqueia
+MAX_TRADES_DIA = max(1, min(8, int(os.getenv("MAX_TRADES_DIA", "8"))))    # referência p/ o monitor; NÃO bloqueia
 MAX_MESMA_DIRECAO = int(os.getenv("MAX_MESMA_DIRECAO", "1"))        # posições abertas na mesma direção (cripto anda junta)
 ATR_HORIZ_MULT = float(os.getenv("ATR_HORIZ_MULT", "4"))            # movimento esperado = ATR 15m x 4 (cerca de 1 hora)
 FATOR_MOV_CUSTO = max(4.0, float(os.getenv("FATOR_MOV_CUSTO", "4")))  # movimento esperado precisa ser >= 4x o custo de ida e volta; piso rígido 4 (antes 6). Com custo base 0,10%, 6x exigia ATR >= 0,15% só por este filtro; 4x exige ATR >= 0,10% — o piso efetivo de ATR passa a ser 0,15% (via FATOR_TAXA_MIN), e o filtro de movimento só volta a morder quando o funding adverso infla o custo (ex.: custo 0,15% -> ATR >= 0,15%).
@@ -3700,10 +3712,18 @@ def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
     if cooldown_ate > agora:
         return f"Cooldown pós-STOP_LOSS: faltam {int(cooldown_ate - agora) + 1}s."
     ent = [float(t) for t in (estado.get("entradas_ts") or []) if agora - float(t) < 86400]
-    if MAX_TRADES_DIA and len(ent) >= MAX_TRADES_DIA:
-        return f"Limite de trades no dia atingido ({len(ent)}/{MAX_TRADES_DIA}): menos trades, menos taxa."
-    if MAX_TRADES_HORA and sum(1 for t in ent if agora - t < 3600) >= MAX_TRADES_HORA:
-        return f"Limite de trades na hora atingido ({MAX_TRADES_HORA}/h): só entra de novo quando abrir vaga."
+    # FIM DO TETO DE CONTAGEM (grupo decide): a contagem continua — o monitor e o relatório
+    # "por que não entrou" usam estes números — mas NÃO bloqueia mais. Antes, estas duas
+    # condições devolviam "Limite de trades..." e o candidato morria aqui; foi o que travou
+    # o BTC +4 por 272 min em 08/12. Agora só registra (log 1x/hora); quem barra a entrada
+    # é o grupo (analista/limiar, sentimento, gerente de risco, executor).
+    global _ultimo_log_teto_contagem_ts
+    ent_1h = sum(1 for t in ent if agora - t < 3600)
+    if (MAX_TRADES_DIA and len(ent) >= MAX_TRADES_DIA) or (MAX_TRADES_HORA and ent_1h >= MAX_TRADES_HORA):
+        if time.time() - _ultimo_log_teto_contagem_ts >= 3600:
+            _ultimo_log_teto_contagem_ts = time.time()
+            log(f"[Grupo] Contagem no teto antigo ({len(ent)}/{MAX_TRADES_DIA} em 24h, "
+                f"{ent_1h}/{MAX_TRADES_HORA} na hora) — teto de contagem NÃO bloqueia; decide o grupo.")
     if res_detalhado and saldo_usdt > 0:
         liq24 = (
             res_detalhado["ganhos_realizados"]
@@ -3716,6 +3736,7 @@ def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
 
 
 _bloqueios_eventos = deque(maxlen=6000)  # (timestamp, categoria) de cada candidato barrado
+_ultimo_log_teto_contagem_ts = 0.0  # log 1x/hora quando a contagem passa o teto antigo (grupo decide)
 _ultima_entrada_ts = time.time()
 _ultimo_alerta_ocioso = 0.0
 
@@ -3786,6 +3807,250 @@ def _persistir_bloqueios_b2():
         return
     _seguro(b2_salvar, BLOQUEIOS_B2, {"ts": int(time.time()), "janela_seg": 3600,
                                       "total": sum(cont.values()), "contagem": cont})
+
+# ================= GRUPO DECIDE — FIM DAS REGRAS FIXAS DE TRADE =================
+# (desenho: agentes/GRUPO_DECIDE.md) Nenhum agente decide sozinho: todos trabalham
+# EM CONJUNTO, senão a informação morre num agente só. Fluxo de informação:
+#   observador (monitor ao vivo, cruzamentos, watchlist) -> analista
+#   sentimento/boatos (zeus_sentimento; noticias/boatos no B2) -> analista
+#   analista <-> gerente de risco (o gerente mantém VETO; o analista arbitra o resto)
+#   analista -> executor (só executa o que o grupo aprovou)
+# Memória comum do grupo: memoria/estudos_mercado.json no B2 — cruzamentos,
+# limiares, notícias, boatos E as decisões do grupo com motivo (chave
+# "decisoes_grupo"). Cada decisão registra QUEM contribuiu com o QUÊ.
+# Esta PR (1ª de 2): fim dos tetos de contagem + decisão conjunta de ENTRADA.
+# A 2ª PR: saídas (o analista é consultado no gatilho da escada/stop/timeout e
+# decide sair ou segurar), stops, escadas e tamanho decididos pelo grupo.
+# ENVELOPE DE SEGURANÇA (fixo, fora da decisão do grupo): (1) modo demo
+# (BINANCE_USE_DEMO — nunca opera com dinheiro real); (2) kill-switch diário
+# de -2% (LIMITE_PERDA_DIA_PCT); (3) teto de perda por trade
+# (MAX_PERDA_NOTIONAL_PCT, 0,80% do notional = 3,747 USDT). Sem eles, um erro
+# em cadeia dos agentes poderia zerar a conta em minutos sem ninguém para parar.
+GRUPO_ESTUDOS_B2 = "memoria/estudos_mercado.json"  # memória comum do grupo (mesmo arquivo da #83/#85)
+GRUPO_DECISOES_MAX = 200          # últimas 200 decisões do grupo na memória comum
+GRUPO_DECISOES_RETENCAO_DIAS = 180
+
+
+def _grupo_sentimento_levantar(simbolo):
+    """Levanta o sentimento do símbolo na memória comum (1 leitura do B2):
+    delta (-1/0/+1), motivo, detalhes e a linha p/ o prompt do LLM. Nunca
+    levanta: sem módulo ou sem leitura do B2, devolve ok=False — o analista
+    decide sem o sentimento e isso fica registrado como abstenção."""
+    vazio = {"ok": False, "delta": 0, "motivo": "", "detalhes": [], "linha_prompt": ""}
+    try:
+        if _SENTIMENTO_MOD is None:
+            vazio["motivo"] = "módulo zeus_sentimento indisponível neste host"
+            return vazio
+        estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+        if estado != "ok" or not isinstance(dados, dict):
+            vazio["motivo"] = f"memória comum ilegível no B2 (estado={estado})"
+            return vazio
+        delta, motivo, detalhes = _SENTIMENTO_MOD.efeito_sentimento(simbolo, dados)
+        linha = _SENTIMENTO_MOD.linha_sentimento_prompt(simbolo, dados) or ""
+        return {"ok": True, "delta": int(delta), "motivo": motivo,
+                "detalhes": (detalhes or [])[:3], "linha_prompt": (linha + "\n") if linha else ""}
+    except Exception as e:
+        vazio["motivo"] = f"falha ao levantar sentimento: {e}"
+        return vazio
+
+
+def _grupo_sentimento_contribuicao(simbolo, lado, sent_lev=None):
+    """Contribuição do agente de sentimento para a decisão do grupo. Sem o
+    levantamento (ou sem módulo/B2), registra ABSTENÇÃO com o motivo — nunca
+    inventa sinal e nunca veta sozinho: sentimento é consultivo; quem arbitra
+    é o analista (o LLM recebe a linha de sentimento no prompt)."""
+    lev = sent_lev if isinstance(sent_lev, dict) and sent_lev else _grupo_sentimento_levantar(simbolo)
+    base = {"agente": "sentimento", "fonte": "estudos_mercado.json (noticias/boatos)",
+            "delta": lev.get("delta", 0), "motivo": lev.get("motivo", ""),
+            "detalhes": (lev.get("detalhes") or [])[:3]}
+    if not lev.get("ok"):
+        base["voto"] = "abstencao"
+        return base
+    delta = int(lev.get("delta") or 0)
+    dir_delta = 1 if delta > 0 else (-1 if delta < 0 else 0)
+    dir_lado = 1 if lado == "BUY" else -1
+    if dir_delta == 0:
+        base["voto"] = "neutro"
+    elif dir_delta == dir_lado:
+        base["voto"] = "a favor"
+    else:
+        base["voto"] = "contra"
+    return base
+
+
+def _grupo_observador_contribuicao(simbolo, sinal):
+    """Contribuição do observador (monitor ao vivo): o que ele viu neste ciclo —
+    cruzamento confirmado, regime 1h, score. O observador INFORMA; não vota
+    contra nem a favor sozinho: os fatos dele alimentam o analista."""
+    ev = _seguro(_cruzamento_evento_do_ciclo, simbolo)
+    sinal = sinal or {}
+    cruz = None
+    if isinstance(ev, dict):
+        cruz = {"id": ev.get("id"), "origem": ev.get("origem")}
+    return {"agente": "observador", "voto": "informa",
+            "motivo": ("cruzamento confirmado %s neste ciclo; regime 1h %s"
+                       % (cruz.get("id") if cruz else "nenhum",
+                          sinal.get("tendencia_1h") or "n/d")),
+            "cruzamento": cruz, "regime_1h": sinal.get("tendencia_1h"),
+            "score": sinal.get("score")}
+
+
+def _grupo_analista_contribuicao(simbolo, lado, sel, sinal, motivo_decisao):
+    """Contribuição do analista: score vs limiar dinâmico + o motivo da
+    confirmação (LLM ou sinal local forte). O analista é o árbitro do grupo:
+    é ele quem pesa as contribuições de sentimento e observador."""
+    sel = sel or {}
+    sinal = sinal or {}
+    score = sinal.get("score")
+    limiar = sel.get("limiar")
+    lim_motivo = sel.get("limiar_motivo") or ""
+    if isinstance(score, int) and limiar is not None:
+        motivo = (f"score {score:+d} vs limiar dinâmico {limiar} ({lim_motivo}); "
+                  f"{str(motivo_decisao)[:120]}")
+    else:
+        motivo = str(motivo_decisao)[:160]
+    return {"agente": "analista", "voto": "a favor", "motivo": motivo,
+            "score": score, "limiar": limiar, "limiar_motivo": lim_motivo}
+
+
+def _grupo_risco_contribuicao(simbolo, sel, qtd, preco, saldo_usdt, abertas, capital_disp, res_detalhado):
+    """Contribuição do gerente de risco — o ÚNICO com veto no grupo. Checa o
+    envelope: kill-switch diário (-2%), dimensionamento/margem total e o teto
+    de perda por trade. Veto registrado com o motivo; sem veto, registra os
+    limites que continuam valendo."""
+    teto_perda = None
+    if qtd and preco and MAX_PERDA_NOTIONAL_PCT:
+        teto_perda = round(abs(qtd) * preco * MAX_PERDA_NOTIONAL_PCT / 100.0, 4)
+    veto = None
+    if res_detalhado and saldo_usdt and saldo_usdt > 0:
+        liq24 = (float(res_detalhado.get("ganhos_realizados") or 0)
+                 + float(res_detalhado.get("perdas_realizadas") or 0)
+                 + float(res_detalhado.get("taxas_e_funding") or 0))
+        if liq24 <= -saldo_usdt * LIMITE_PERDA_DIA_PCT / 100.0:
+            veto = (f"kill-switch diário -{LIMITE_PERDA_DIA_PCT:.0f}%: "
+                    f"resultado 24h {liq24:+.2f} USDT.")
+    if veto is None and sel:
+        dim = _seguro(_checar_dimensionamento, capital_disp, preco, sel.get("sl_pct"),
+                      simbolo, abertas, saldo_usdt)
+        if dim:
+            veto = f"dimensionamento: {dim}"
+    if veto is None:
+        mg = _seguro(_motivo_margem_total, saldo_usdt, qtd, preco, abertas)
+        if mg:
+            veto = f"margem total: {mg}"
+    if veto:
+        return {"agente": "gerente_risco", "voto": "veto", "motivo": veto,
+                "teto_perda_usdt": teto_perda, "kill_switch_pct": LIMITE_PERDA_DIA_PCT}
+    return {"agente": "gerente_risco", "voto": "a favor",
+            "motivo": (f"aprovado: teto de perda por trade {teto_perda} USDT; "
+                       f"kill-switch -{LIMITE_PERDA_DIA_PCT:.0f}% armado; margem ok"),
+            "teto_perda_usdt": teto_perda, "kill_switch_pct": LIMITE_PERDA_DIA_PCT}
+
+
+def _grupo_executor_contribuicao(simbolo, sp):
+    """Contribuição do executor: spread medido, alavancagem e filtros — as
+    travas dele já rodaram antes da ordem neste ciclo. Se alguma travou, o
+    grupo nem se reúne (a decisão já é WAIT); aqui ele confirma que está apto."""
+    if sp is None:
+        motivo = f"apto (spread não medido neste ciclo; alavancagem {LEVERAGE}x; filtros ok)"
+    else:
+        motivo = (f"apto: spread {sp:.3f}% (teto {MAX_SPREAD_PCT:.3f}%), "
+                  f"alavancagem {LEVERAGE}x, filtros ok")
+    return {"agente": "executor", "voto": "a favor", "motivo": motivo,
+            "spread_pct": sp}
+
+
+def _grupo_registrar_decisao(registro):
+    """Grava a decisão do grupo na memória comum (estudos_mercado.json, chave
+    "decisoes_grupo") — mesmo padrão de _limiar_estudos_gravar: leitura falhada
+    NUNCA sobrescreve o arquivo (as outras chaves — cruzamentos, limiares,
+    noticias, boatos — não podem sumir por uma leitura falhada). Retenção de
+    180 dias, teto de 200 decisões. Nunca levanta; falha vira log e o ciclo
+    segue (o registro também vai para trades/log_*.json via log_acao)."""
+    try:
+        with _lock_limiar:
+            estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+            if estado in ("erro", "sem_credenciais"):
+                log(f"[Grupo] Memória comum ilegível (estado={estado}); decisão registrada só no log do trade.")
+                return False
+            if estado == "ausente":
+                dados = {}
+            if not isinstance(dados, dict):
+                log("[Grupo] estudos_mercado.json inválido no B2; decisão registrada só no log do trade.")
+                return False
+            lista = dados.get("decisoes_grupo")
+            if not isinstance(lista, list):
+                lista = []
+            lista = [r for r in lista if isinstance(r, dict)]
+            lista.append(registro)
+            agora = time.time()
+            lista = [r for r in lista
+                     if agora - float(r.get("ts_epoch") or agora) <= GRUPO_DECISOES_RETENCAO_DIAS * 86400]
+            dados["decisoes_grupo"] = lista[-GRUPO_DECISOES_MAX:]
+            return bool(_seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados))
+    except Exception as e:
+        log(f"[Grupo] Falha ao gravar decisão na memória comum: {e}")
+        return False
+
+
+def _decisao_conjunta_entrada(simbolo, lado, sel, sinal, decisao, saldo_usdt, abertas,
+                              capital_disp, preco, qtd_final, sp, res_detalhado, sent_lev=None):
+    """Decisão conjunta de ENTRADA do grupo. Monta as contribuições dos cinco
+    agentes, aplica a regra de consenso e REGISTRA tudo na memória comum.
+    Regra de consenso: entra se analista a favor E gerente de risco não veta
+    E executor apto. Sentimento e observador são consultivos — pesam na
+    arbitragem do analista (o LLM recebe a linha de sentimento no prompt) e
+    ficam registrados, sem veto próprio. Devolve (aprovado, registro). Nunca
+    levanta: em falha interna, registra o erro e NÃO aprova (fail-safe: sem
+    grupo, sem entrada)."""
+    try:
+        analista = _grupo_analista_contribuicao(simbolo, lado, sel, sinal, (decisao or {}).get("motivo", ""))
+        sentimento = _grupo_sentimento_contribuicao(simbolo, lado, sent_lev)
+        observador = _grupo_observador_contribuicao(simbolo, sinal)
+        risco = _grupo_risco_contribuicao(simbolo, sel, qtd_final, preco, saldo_usdt, abertas, capital_disp, res_detalhado)
+        executor = _grupo_executor_contribuicao(simbolo, sp)
+        contribs = {"analista": analista, "sentimento": sentimento, "observador": observador,
+                    "gerente_risco": risco, "executor": executor}
+        veto_risco = risco.get("voto") == "veto"
+        aprovado = analista.get("voto") == "a favor" and not veto_risco and executor.get("voto") == "a favor"
+        if aprovado:
+            consenso = "aprovado"
+            motivo = (f"Grupo aprovou {lado} {simbolo}: analista (score vs limiar) + "
+                      f"gerente de risco sem veto + executor apto. "
+                      f"Sentimento: {sentimento.get('voto')} ({(sentimento.get('motivo') or '')[:80]}).")
+        elif veto_risco:
+            consenso = "vetado pelo gerente de risco"
+            motivo = f"Grupo VETOU {lado} {simbolo}: {risco.get('motivo')}"
+        else:
+            consenso = "sem consenso"
+            motivo = (f"Grupo não aprovou {lado} {simbolo}: analista={analista.get('voto')}, "
+                      f"executor={executor.get('voto')}.")
+        estado = carregar_estado()
+        agora = time.time()
+        ent = [float(t) for t in (estado.get("entradas_ts") or []) if agora - float(t) < 86400]
+        registro = {
+            "tipo": "entrada",
+            "ts": datetime.now(timezone(timedelta(hours=-3))).strftime("%Y-%m-%dT%H:%M:%S-03:00"),
+            "ts_epoch": int(agora),
+            "simbolo": simbolo, "lado": lado,
+            "score": analista.get("score"), "limiar": analista.get("limiar"),
+            "entradas_24h": len(ent),
+            "entradas_1h": sum(1 for t in ent if agora - t < 3600),
+            "contribuicoes": contribs,
+            "consenso": consenso,
+            "motivo": motivo,
+        }
+        _seguro(_grupo_registrar_decisao, registro)
+        log(f"[Grupo] Decisão de entrada {simbolo} {lado}: {consenso} — {motivo[:160]}")
+        return aprovado, registro
+    except Exception as e:
+        registro = {"tipo": "entrada",
+                    "ts": datetime.now(timezone(timedelta(hours=-3))).strftime("%Y-%m-%dT%H:%M:%S-03:00"),
+                    "ts_epoch": int(time.time()), "simbolo": simbolo, "lado": lado,
+                    "contribuicoes": {}, "consenso": "erro",
+                    "motivo": f"falha na decisão conjunta ({e}); entrada NÃO aprovada (fail-safe)."}
+        _seguro(_grupo_registrar_decisao, registro)
+        return False, registro
 
 
 def _registrar_wait(log_acao, motivo, preco):
@@ -4087,6 +4352,7 @@ def analisar_e_operar():
                 linha_rank = ("Candidatos elegíveis neste ciclo (escolhido o de maior score): "
                               + ", ".join(f"{a['simbolo']} {a['sinal']['score']:+d}" for a in elegiveis) + "\n")
             # Sinal local forte e histórico favorável dispensam o LLM; senão o LLM só confirma/veta
+            sent_lev = {}  # GRUPO DECIDE: levantamento de sentimento (1 leitura do B2); o LLM recebe a linha
             dispensa_llm = (
                 forca >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
                 and stats["winrate"] >= 0.6 and stats["media"] > 0
@@ -4114,6 +4380,10 @@ def analisar_e_operar():
                 # AL1 §3.4: quando o símbolo foi escolhido por cruzamento
                 # confirmado, o LLM recebe o contexto do evento.
                 linha_cruzamento = _cruzamento_linha_prompt(simbolo, sinal)
+                # GRUPO DECIDE: fluxo sentimento -> analista — o LLM arbitra com a
+                # notícia/boato na mesa (1 leitura do B2; "" sem sinal).
+                sent_lev = _seguro(_grupo_sentimento_levantar, simbolo) or {}
+                linha_sentimento = sent_lev.get("linha_prompt") or ""
                 dist_txt = f"{sel['limiar_dist']:+.2f}%" if sel.get("limiar_dist") is not None else "n/d"
                 cruz_txt = sel.get("limiar_cruz") if sel.get("limiar_cruz") is not None else "n/d"
                 atr_txt = f"{sel.get('limiar_atr')}%" if sel.get("limiar_atr") is not None else "n/d"
@@ -4127,7 +4397,7 @@ O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local
 Plano: stop {sl_pct:.2f}%, alvo {tp_alvo:.2f}% (RR 1:{ALVO_RR:g}), custo total estimado (taxas+funding) ~{custo_rt:.2f}%.
 Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.
 Dados diretos de mercado: {dados_mercado}
-{linha_rank}{linha_cruzamento}Leitura de outros ativos: {watchlist_txt}
+{linha_rank}{linha_cruzamento}{linha_sentimento}Leitura de outros ativos: {watchlist_txt}
 Conhecimento acumulado em estudo_trade/: {estrategia}
 Histórico de acertos e erros próprios: {licoes_txt or 'Ainda sem histórico suficiente; seja cauteloso.'}
 Preço atual do {simbolo}: {preco} | Saldo Demo: {saldo_usdt:.2f} USDT | Alavancagem máxima: {int(BINANCE_MAX_LEVERAGE)}x
@@ -4245,6 +4515,20 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
 
         if not fechando and PROTECAO_EXCHANGE:
             _seguro(_limpar_ordens_protecao, True, simbolo)  # nenhuma ordem velha pendurada antes de abrir posição nova
+        if not fechando and not TESTE_AUTO_DEMO:
+            # GRUPO DECIDE: a entrada só acontece com o grupo — analista,
+            # sentimento, observador, gerente de risco (com veto) e executor, cada
+            # um com a sua contribuição registrada na memória comum. Sem consenso,
+            # não há ordem (WAIT com o motivo do grupo).
+            _grupo_ok, _grupo_reg = _decisao_conjunta_entrada(
+                simbolo, acao, sel, sinal, decisao, saldo_usdt, abertas, capital_disp,
+                preco, qtd_final, sp, res_detalhado, sent_lev)
+            log_acao["decisao_grupo"] = _grupo_reg
+            if not _grupo_ok:
+                decisao.update({"acao": "WAIT", "tamanho": 0, "motivo": _grupo_reg["motivo"]})
+                _anotar_decisao(decisao, av)
+                _registrar_wait(log_acao, decisao["motivo"], preco)
+                return _concluir_ciclo(decisao, av)
         t_envio = time.time()
         via_limit = False
         if fechando or TESTE_AUTO_DEMO or not ENTRADA_LIMIT:

@@ -380,8 +380,10 @@ def formatar_trades(historico, n=5, agora=None, entradas_24h=None,
 
     ``historico`` None = "nao consegui ler" (honesto); [] = "sem
     trades registrados". ``entradas_24h``/``entradas_1h`` (quando
-    conhecidos, via ``entradas_ts`` do estado) mostram o consumo dos
-    limites; sem eles, so os fechados sao mostrados.
+    conhecidos, via ``entradas_ts`` do estado) mostram a contagem;
+    sem eles, so os fechados sao mostrados. Sem teto de contagem
+    (grupo decide): a contagem continua, mas nao ha mais "/8 por
+    dia" nem "/2 na hora" — quem decide e o grupo.
     """
     if historico is None:
         return ("❌ Não consegui ler o histórico de trades agora. "
@@ -391,10 +393,10 @@ def formatar_trades(historico, n=5, agora=None, entradas_24h=None,
     liquido_24h = sum(_num(t.get("liquido")) or 0.0 for t in fechados_24h)
     linhas = ["📉 Trades — últimas 24h (janela móvel, não dia civil):"]
     if entradas_24h is not None:
-        linhas.append("• Entradas nas últimas 24h: %d/%d por dia"
-                     % (entradas_24h, max_trades_dia))
+        linhas.append("• Entradas nas últimas 24h: %d (sem teto — decide o grupo)"
+                     % entradas_24h)
         if entradas_1h is not None:
-            linhas[-1] += " | %d/%d na última hora" % (entradas_1h, max_trades_hora)
+            linhas[-1] += " | %d na última hora" % entradas_1h
     linhas.append("• Fechados nas últimas 24h: %d (líquido %+.4f USDT)"
                  % (len(fechados_24h), liquido_24h))
     if not historico:
@@ -846,9 +848,10 @@ def formatar_resumo_trader(snapshot):
     entradas = snap.get("entradas_24h")
     fechados = snap.get("fechados_24h")
     if entradas is not None:
-        linhas.append("🔢 Trades (24h): %d entradas (limite %d/dia, %d/hora)%s"
-                     % (entradas, snap.get("max_trades_dia", 8),
-                        snap.get("max_trades_hora", 2),
+        # Sem teto de contagem (grupo decide): só a contagem; o "/dia" e
+        # "/hora" antigos (8/2) não limitam mais nada.
+        linhas.append("🔢 Trades (24h): %d entradas (sem teto de contagem — decide o grupo)%s"
+                     % (entradas,
                         (" | %d fechados" % fechados)
                         if fechados is not None else ""))
     elif fechados is not None:
