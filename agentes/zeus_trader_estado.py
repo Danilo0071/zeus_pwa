@@ -1078,7 +1078,7 @@ def _autoteste():
                                  entradas_24h=1, entradas_1h=1)
     _ok("formatar_trades mostra ultimos e janela de 24h",
         "ETHUSDT SHORT" in txt_trades and "últimas 24h" in txt_trades
-        and "1/8" in txt_trades and "STOP_LOSS" in txt_trades)
+        and "(sem teto — decide o grupo)" in txt_trades and "STOP_LOSS" in txt_trades)
     _ok("formatar_regras(None) diz que nao conseguiu ler",
         "Não consegui ler" in formatar_regras(None))
     _ok("formatar_regras({}) diz que ainda nao ha regras",
