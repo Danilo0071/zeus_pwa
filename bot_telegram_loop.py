@@ -6922,7 +6922,7 @@ def _hist_registrar(trade):
                                                            "ema200_1h", "spread_pct", "duracao_min",
                                            "taxa_entrada_usdt", "taxa_saida_usdt", "funding_usdt", "overshoot_usdt", "parcial_50",
                                            "cruzamento_id", "cruzamento_origem")})
-                                           
+        del h[:-200]
         try:
             tmp = HISTORICO_ARQUIVO + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
