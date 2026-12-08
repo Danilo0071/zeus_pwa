@@ -4155,6 +4155,176 @@ def _decisao_conjunta_entrada(simbolo, lado, sel, sinal, decisao, saldo_usdt, ab
         return False, registro
 
 
+def _saida_estado_sim(simbolo):
+    """Recorte do estado com as chaves base `saida_*` de UM símbolo (sem sufixo)."""
+    est = carregar_estado()
+    chaves = _SAIDA_MOD.CHAVES_SAIDA_ESTADO if _SAIDA_MOD is not None else ()
+    out = {chave: est.get(_k(chave, simbolo)) for chave in chaves}
+    if _SAIDA_MOD is not None and simbolo in _saida_em_consulta:
+        out[_SAIDA_MOD.CHAVE_CONSULTA_EM_ANDAMENTO_TS] = _saida_em_consulta[simbolo]
+    return out
+
+
+def _saida_vivo_levantar(simbolo):
+    """(dados, erro): posicoes_abertas.json (Fase B) com cache de 60 s.
+
+    Best-effort: sem leitura, o analista decide só com os dados do bot.
+    """
+    agora = time.time()
+    if _saida_vivo_cache["dados"] is not None and agora - _saida_vivo_cache["ts"] < 60:
+        return _saida_vivo_cache["dados"], False
+    try:
+        estado, dados = _seguro(_b2_baixar_detalhado, _SAIDA_MOD.GRUPO_SAIDA_VIVO_B2) or ("erro", None)
+        if estado != "ok" or not isinstance(dados, dict):
+            return None, True
+        _saida_vivo_cache.update(ts=agora, dados=dados)
+        return dados, False
+    except Exception:
+        return None, True
+
+
+def _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev=None):
+    """Monta as contribuições dos cinco agentes p/ a saída e REGISTRA na memória comum.
+
+    Espelho de `_decisao_conjunta_entrada`, com o vocabulário de saída (votos
+    "sair"/"segurar"). O veto do gerente de risco derruba SEGURAR p/ SAIR.
+    Devolve o registro (ou None se o módulo estiver ausente). Nunca levanta.
+    """
+    try:
+        if _SAIDA_MOD is None:
+            return None
+        analista = _SAIDA_MOD.contribuicao_analista_saida(ctx_saida, decisao)
+        sentimento = _grupo_sentimento_contribuicao(simbolo, lado, sent_lev)
+        sentimento = dict(sentimento)
+        sentimento["voto"] = _SAIDA_MOD.traduzir_voto_sentimento_saida(sentimento.get("voto"))
+        observador = _SAIDA_MOD.contribuicao_observador_saida(simbolo, linha_vivo)
+        risco = _SAIDA_MOD.contribuicao_risco_saida(
+            ctx_saida.get("teto_perda_usdt"), (decisao or {}).get("novo_stop_usdt"))
+        executor = _grupo_executor_contribuicao(simbolo, None)
+        contribs = {"analista": analista, "sentimento": sentimento, "observador": observador,
+                    "gerente_risco": risco, "executor": executor}
+        acao = str((decisao or {}).get("acao") or "SAIR").upper()
+        if risco.get("voto") == "veto" and acao == "SEGURAR":
+            acao = "SAIR"
+            decisao = dict(decisao or {})
+            decisao.update({"acao": "SAIR",
+                            "motivo": "veto do gerente de risco: %s" % risco.get("motivo"),
+                            "novo_alvo_usdt": None, "novo_stop_usdt": None, "fail_safe": True})
+        if acao == "SEGURAR":
+            consenso = "segurar"
+            motivo = ("Grupo segura %s %s (%s): %s"
+                      % (lado, simbolo, ctx_saida.get("codigo"), (decisao or {}).get("motivo") or ""))
+        elif (decisao or {}).get("fail_safe"):
+            consenso = "sair (fail-safe)"
+            motivo = ("Grupo sai de %s %s (%s): %s"
+                      % (lado, simbolo, ctx_saida.get("codigo"), (decisao or {}).get("motivo") or ""))
+        else:
+            consenso = "sair como planejado"
+            motivo = ("Grupo sai de %s %s (%s): %s"
+                      % (lado, simbolo, ctx_saida.get("codigo"), (decisao or {}).get("motivo") or ""))
+        registro = _SAIDA_MOD.montar_registro_saida(ctx_saida, decisao, contribs, consenso, motivo)
+        _seguro(_grupo_registrar_decisao, registro)
+        log(f"[Grupo] Decisão de saída {simbolo} {lado}: {consenso} — {motivo[:160]}")
+        return registro
+    except Exception as e:
+        log(f"[Grupo] Falha na decisão conjunta de saída {simbolo}: {e}")
+        return None
+
+
+def _saida_consultar_analista(pos, simbolo, saida_ctx):
+    """Consulta o analista no gatilho. Devolve {"acao": "SAIR"|"SEGURAR", "revalidar": bool}.
+
+    Nunca levanta: qualquer falha interna vira SAIR sem revalidar (a saída
+    executa como planejado). SEGURAR só volta com cache + registro persistidos.
+    """
+    sair = {"acao": "SAIR", "revalidar": False}
+    codigo = saida_ctx["codigo"]
+    motivo_planejado = saida_ctx["motivo"]
+    pnl = saida_ctx["pnl"]
+    stop_novo = saida_ctx["stop"]
+    degrau = saida_ctx["degrau"]
+    ent_ts = saida_ctx["ent_ts"]
+    lado = saida_ctx["lado"]
+    comp = saida_ctx["comp"]
+    try:
+        if _SAIDA_MOD is None:
+            log("[Saída] Módulo zeus_saida_analista indisponível; sai como planejado (fail-safe).")
+            return sair
+        teto = _SAIDA_MOD.teto_perda_usdt(abs(pos["qtd"]), pos["entrada"], MAX_PERDA_NOTIONAL_PCT)
+        est_sim = _saida_estado_sim(simbolo)
+        consultar, motivo_portao = _SAIDA_MOD.deve_consultar(codigo, pnl, stop_novo, teto, est_sim, degrau)
+        info = dict(_info_vigia.get(simbolo) or {})
+        ctx_saida = {
+            "simbolo": simbolo, "lado": lado, "codigo": codigo,
+            "motivo_planejado": motivo_planejado,
+            "entrada": pos["entrada"], "mark": pos["mark"],
+            "pnl_liquido": pnl, "pnl_nr": comp.get("pnl_nr"),
+            "taxa_entrada": comp.get("taxa_entrada"), "taxa_saida_est": comp.get("taxa_saida_est"),
+            "funding": comp.get("funding"),
+            "degrau": degrau, "stop_liquido": stop_novo,
+            "teto_perda_usdt": teto,
+            "tempo_min": (time.time() - ent_ts) / 60.0 if ent_ts else None,
+            "pico_pnl": info.get("pico_pnl"),
+            "parcial_50_feita": bool(carregar_estado().get(_k("parcial_50_feita", simbolo))),
+            "be_armado": bool(degrau == 0 and stop_novo > 0),
+        }
+        sent_lev = _grupo_sentimento_levantar(simbolo)
+        linha_sentimento = (sent_lev or {}).get("linha_prompt") or ""
+        vivo, _erro_vivo = _saida_vivo_levantar(simbolo)
+        linha_vivo = _SAIDA_MOD.linha_observador_vivo(vivo, simbolo)
+        if not consultar:
+            if "SEGURAR ativo" in motivo_portao:
+                log(f"[Saída] {simbolo}: {motivo_portao} Mantendo, sem nova consulta.")
+                return {"acao": "SEGURAR", "revalidar": False, "cache": True}
+            if codigo == _SAIDA_MOD.CODIGO_STOP_DURO or pnl <= -teto:
+                try:
+                    ultimo_reg = float(est_sim.get(_SAIDA_MOD.CHAVE_CONSULTA_TS))
+                except (TypeError, ValueError):
+                    ultimo_reg = None
+                if ultimo_reg is None or time.time() - ultimo_reg >= 60:
+                    decisao = {"acao": "SAIR", "motivo": "%s Sai como planejado." % motivo_portao,
+                               "novo_alvo_usdt": None, "novo_stop_usdt": None, "fail_safe": False}
+                    _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev)
+                    _seguro(_salvar_pos, simbolo, saida_ultima_consulta_ts=int(time.time()))
+            return sair
+        _saida_em_consulta[simbolo] = time.time()
+        try:
+            decisao = _SAIDA_MOD.consultar_saida_analista(
+                ctx_saida,
+                lambda prompt: chamar_ia(prompt, "", json_mode=True),
+                linha_sentimento, linha_vivo)
+        finally:
+            _saida_em_consulta.pop(simbolo, None)
+        _seguro(_salvar_pos, simbolo, saida_ultima_consulta_ts=int(time.time()))
+        if str(decisao.get("acao") or "").upper() == "SEGURAR":
+            _seguro(_salvar_pos, simbolo,
+                    **_SAIDA_MOD.campos_segurar(decisao, codigo, degrau))
+            _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev)
+            _seguro(_tg_enviar_com_voz, _SAIDA_MOD.resumo_decisao_para_telegram(decisao, ctx_saida))
+            return {"acao": "SEGURAR", "revalidar": False}
+        _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev)
+        pos_fresca = _posicao_detalhe(simbolo)
+        if not pos_fresca or not pos_fresca.get("qtd"):
+            return {"acao": "SAIR", "revalidar": True}
+        if codigo == "TIMEOUT":
+            est_fresco = carregar_estado()
+            ult_f = int(est_fresco.get(_k("ultimo_degrau_armado", simbolo)) or 0)
+            ent_f = float(est_fresco.get(_k("entrada_ts", simbolo)) or 0)
+            if ult_f != 0 or not (MAX_HOLD_SEG and ent_f > 0 and time.time() - ent_f >= MAX_HOLD_SEG):
+                return {"acao": "SAIR", "revalidar": True}
+            return sair
+        est_fresco = carregar_estado()
+        pnl_f, _comp_f = calcular_pnl_liquido(pos_fresca, simbolo, est_fresco)
+        stop_f = float(est_fresco.get(_k("stop_liquido_atual", simbolo)) or 0.0)
+        if not _SAIDA_MOD.saida_por_pnl_valida(pnl_f, stop_f, teto):
+            return {"acao": "SAIR", "revalidar": True}
+        return sair
+    except Exception as e:
+        log(f"[Saída] Falha na consulta ao analista ({simbolo}): {e}; sai como planejado (fail-safe).")
+        _saida_em_consulta.pop(simbolo, None)
+        return sair
+
+
 def _registrar_wait(log_acao, motivo, preco):
     """Salva log de WAIT no B2 no máximo 1x por LOG_WAIT_INTERVALO_SEG (evita ~96 arquivos/dia)."""
     global _ultimo_log_wait_ts
