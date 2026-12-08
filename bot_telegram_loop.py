@@ -151,7 +151,7 @@ TAXA_TAKER_PCT = float(os.getenv("TAXA_TAKER_PCT", "0.05"))        # taxa por la
 SLIPPAGE_PCT = float(os.getenv("SLIPPAGE_PCT", "0.02"))            # folga de slippage por lado (%)
 TAXA_MAKER_PCT = float(os.getenv("TAXA_MAKER_PCT", "0.02"))        # taxa maker por lado (%) para ordens LIMIT post-only
 FUNDING_MARGEM_PCT = float(os.getenv("FUNDING_MARGEM_PCT", "0.01"))  # margem de segurança de funding (%) embutida no custo
-FATOR_TAXA_MIN = max(1.5, float(os.getenv("FATOR_TAXA_MIN", "1.5")))  # alvo técnico precisa ser >= 1,5x o custo total ida+volta; piso rígido 1,5 (antes 2,0 — o piso de ATR em _vetos_sinal é max(MIN_ATR_PCT, FATOR_TAXA_MIN x custo), então 2,0x0,10% = 0,20% dominava o MIN_ATR_PCT e travava o ATR; 1,5x0,10% = 0,15%)
+FATOR_TAXA_MIN = max(0.8, float(os.getenv("FATOR_TAXA_MIN", "0.8")))  # alvo técnico precisa ser >= 0,8x o custo total ida+volta; piso rígido 0,8 (antes 1,5 — o piso de ATR em _vetos_sinal é max(MIN_ATR_PCT, FATOR_TAXA_MIN x custo), então 0,8x0,10% = 0,08% = MIN_ATR_PCT; 1,5x0,10% = 0,15% travava o ATR)
 ENTRADA_LIMIT = os.getenv("ENTRADA_LIMIT", "true").lower() == "true"  # entradas via LIMIT post-only (maker)
 LIMIT_FALLBACK_MARKET = os.getenv("LIMIT_FALLBACK_MARKET", "false").lower() == "true"  # entrada a mercado se a limit não executar
 SAIDA_LIMIT_NAO_URGENTE = os.getenv("SAIDA_LIMIT_NAO_URGENTE", "true").lower() == "true"  # TP/trailing/tempo via limit (stop e reversão sempre a mercado)
@@ -177,10 +177,10 @@ SCORE_FORTE = max(3, int(os.getenv("SCORE_FORTE", "3")))
 EXIGIR_TENDENCIA_ALINHADA = os.getenv("EXIGIR_TENDENCIA_ALINHADA", "true").lower() == "true"  # 15m e 1h na mesma direção
 EXIGIR_EMA200_1H = os.getenv("EXIGIR_EMA200_1H", "true").lower() == "true"  # LONG só acima / SHORT só abaixo da EMA200 de 1h
 EMA200_CRUZAMENTOS_MAX = int(os.getenv("EMA200_CRUZAMENTOS_MAX", "4"))     # >= 4 cruzamentos em 24h = lateral: não opera
-VOL_RATIO_MIN = max(1.0, float(os.getenv("VOL_RATIO_MIN", "1.0")))  # volume recente (2 candles 15m) / média de 20 candles; piso rígido 1.0 (antes 1.2). O ratio tem mediana ~1,0 por construção (média recente vs a própria média móvel): exigir 1,2 vetava a maioria dos candles — inclusive um LONG +4 com x0,74. Com 1,0 o volume só precisa estar na média; volume fraco de verdade (x0,74) continua vetado.
+VOL_RATIO_MIN = max(0.85, float(os.getenv("VOL_RATIO_MIN", "0.85")))  # volume recente (2 candles 15m) / média de 20 candles; piso rígido 0.85 (antes 1.0). O ratio tem mediana ~1,0 por construção (média recente vs a própria média móvel): exigir 1,2 vetava a maioria dos candles — inclusive um LONG +4 com x0,74. Com 0,85 o volume pode estar 15% abaixo da média; volume fraco de verdade (x0,74) continua vetado.
 MIN_ATR_PCT = max(0.08, float(os.getenv("MIN_ATR_PCT", "0.08")))   # mercado "morto" abaixo disso; piso rígido 0.08 (antes 0.12 — mas o piso efetivo era 0,20% via FATOR_TAXA_MIN x custo; ver FATOR_TAXA_MIN)
-STOP_MIN_PCT = float(os.getenv("STOP_MIN_PCT", "0.6"))
-STOP_MAX_PCT = float(os.getenv("STOP_MAX_PCT", "1.5"))
+STOP_MIN_PCT = float(os.getenv("STOP_MIN_PCT", "1.2"))
+STOP_MAX_PCT = float(os.getenv("STOP_MAX_PCT", "3.0"))
 ATR_STOP_MULT = float(os.getenv("ATR_STOP_MULT", "2.0"))
 RR_MINIMO = max(1.8, float(os.getenv("RR_MINIMO", "1.8")))          # relação mínima risco:retorno (1 : 1,8)
 ALVO_RR = max(RR_MINIMO, float(os.getenv("ALVO_RR", "2.0")))       # take profit = stop x RR (nunca abaixo do mínimo)
@@ -292,16 +292,16 @@ TEMPO_TRADE = int(os.getenv("TEMPO_TRADE", "300"))
 TEMPO_RELATORIO_HORARIO = int(os.getenv("TEMPO_RELATORIO_HORARIO", "3600"))
 
 # ---- Motor 4x: capital, loop em duas velocidades e trailing em degraus ----
-MAX_CAPITAL_PCT = 0.10          # margem máxima por trade: 10% do capital disponível (x LEVERAGE de notional)
+MAX_CAPITAL_PCT = 0.05          # margem máxima por trade: 5% do capital disponível (x LEVERAGE de notional)
 INTERVALO_VIGILIA_SEG = 3       # com posição aberta (API leve, sem LLM)
 INTERVALO_VARREDURA_SEG = 20    # sem posição (sinais locais/cache)
-STEP_SIZE_USDT = 1.00
-STEP_BUFFER_USDT = 0.10         # degrau N arma quando pnl_liquido >= N*STEP + BUFFER; o stop sobe para N*STEP
+STEP_SIZE_USDT = 2.00
+STEP_BUFFER_USDT = 0.20         # degrau N arma quando pnl_liquido >= N*STEP + BUFFER; o stop sobe para N*STEP
 QUICK_TP_CAP_USDT = float(os.getenv("QUICK_TP_CAP_USDT", "0"))  # 0 = SEM teto: o stop continua subindo degrau a degrau (5, 6, 7...)
 MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em USDT)
-MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # teto da perda LÍQUIDA por trade: 0,40% do notional (0 desliga)
-BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "0.60"))   # lucro líquido que arma a trava de empate (0 desliga)
-BE_STOP_USDT = max(0.0, float(os.getenv("BE_STOP_USDT", "0.30")))  # stop líquido depois de armada a trava de empate: +0.30 garante lucro quando a trava arma (antes 0.00 = empate de verdade)
+MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.80"))  # teto da perda LÍQUIDA por trade: 0,80% do notional (0 desliga) — MESMO teto em USDT (3,747): o % dobra SÓ porque o notional cai pela metade
+BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "1.20"))   # lucro líquido que arma a trava de empate (0 desliga)
+BE_STOP_USDT = max(0.0, float(os.getenv("BE_STOP_USDT", "0.60")))  # stop líquido depois de armada a trava de empate: +0.60 garante lucro quando a trava arma (antes +0.30)
 
 # ---- Agentes (supervisor + auditor) ----
 HISTORICO_ARQUIVO = os.getenv("HISTORICO_ARQUIVO", "historico_zeus.json")
@@ -320,7 +320,7 @@ LOTE_PISO_RECOMECO_USDT = 10.0     # lote que afunda -10 USDT é arquivado e a c
 FUNDING_GUARDA_PCT = float(os.getenv("FUNDING_GUARDA_PCT", "0.005"))  # funding contra o lado a partir de 0,005%...
 FUNDING_GUARDA_MIN = int(os.getenv("FUNDING_GUARDA_MIN", "15"))       # ...não abre faltando <= 15 min p/ a cobrança
 MAX_SPREAD_PCT = float(os.getenv("MAX_SPREAD_PCT", "0.03"))   # não entra se o spread bid/ask passar de 0,03%
-MAX_HOLD_SEG = int(os.getenv("MAX_HOLD_SEG", "5400"))         # 90 min sem armar nenhum degrau: libera a vaga (0 desliga)
+MAX_HOLD_SEG = int(os.getenv("MAX_HOLD_SEG", "14400"))        # 240 min sem armar nenhum degrau: libera a vaga (0 desliga)
 IDLE_ALERTA_SEG = 1800   # sem entrar há 30 min (e sem posição): avisa no Telegram o porquê
 PROTECAO_TP_EXCHANGE = False    # sem alvo fixo na Binance: quem realiza lucro são os degraus
 FUNDING_CONSULTA_SEG = 60
@@ -1877,13 +1877,13 @@ def _vetos_sinal(lado, sinal):
     e200 = sinal.get("ema200_1h")
     if EXIGIR_EMA200_1H and e200:
         preco_ref = sinal.get("preco") or 0.0
-        if sinal.get("cruz_ema200", 0) >= EMA200_CRUZAMENTOS_MAX:
+        if sinal.get("cruz_ema200", 0) >= EMA200_CRUZAMENTOS_MAX and abs(int(sinal.get("score", 0))) != 4:
             return (f"mercado lateral: preço cruzou a EMA200 de 1h {sinal['cruz_ema200']}x nas últimas 24h "
                     f"(>= {EMA200_CRUZAMENTOS_MAX})")
         # Contra o regime (preço do lado "errado" da EMA200 1h) só entra com score FORTE: o veto de
         # regime era o bloqueador dominante (72% das não-entradas) e travava até sinais com RSI+momentum
         # confirmando. Score ±3/±4 exige 3+ dos 4 componentes alinhados; score ±2 continua vetado.
-        # O veto de mercado lateral (cruzamentos) acima continua absoluto. SCORE_FORTE já é o limiar
+        # O veto de mercado lateral (cruzamentos) acima dispensa com score ±4 (os 4 componentes alinhados). SCORE_FORTE já é o limiar
         # de "lado arriscado" do código (lado com histórico ruim também exige ±3).
         contra_regime = (lado == "BUY" and preco_ref <= e200) or (lado == "SELL" and preco_ref >= e200)
         if contra_regime and abs(int(sinal.get("score", 0))) < SCORE_FORTE:
@@ -1893,9 +1893,9 @@ def _vetos_sinal(lado, sinal):
     vr = sinal.get("vol_ratio")
     if vr is not None and vr < VOL_RATIO_MIN:
         return f"volume fraco (x{vr:.2f} da média < x{VOL_RATIO_MIN:.2f}): movimento sem confirmação"
-    if lado == "BUY" and sinal["rsi"] >= 75:
+    if lado == "BUY" and sinal["rsi"] >= 80:
         return f"RSI esticado ({sinal['rsi']}): evitando comprar topo"
-    if lado == "SELL" and sinal["rsi"] <= 25:
+    if lado == "SELL" and sinal["rsi"] <= 20:
         return f"RSI esticado ({sinal['rsi']}): evitando vender fundo"
     f = sinal.get("funding_pct")
     if f is not None:
@@ -2007,8 +2007,8 @@ def _spread_pct(simbolo):
 
 
 def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None):
-    """Tamanho da posição: margem <= MAX_CAPITAL_PCT (10%) do capital disponível, com alavancagem LEVERAGE (2x)
-    aplicada sobre essa margem (notional máx. = capital x 10% x LEVERAGE). Usa os filtros do próprio símbolo e confere a
+    """Tamanho da posição: margem <= MAX_CAPITAL_PCT (5%) do capital disponível, com alavancagem LEVERAGE (2x)
+    aplicada sobre essa margem (notional máx. = capital x 5% x LEVERAGE). Usa os filtros do próprio símbolo e confere a
     distância de liquidação. Retorna 0.0 se o notional mínimo da Binance não couber dentro do teto."""
     f = _filtros_simbolo(simbolo)
     if f is None or preco <= 0 or saldo_usdt <= 0:
