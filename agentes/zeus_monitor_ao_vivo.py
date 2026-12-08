@@ -104,6 +104,14 @@ Seguranca / honestidade (mesmo padrao dos modulos de agentes):
 - Este modulo nao importa o bot nem o app, nao chama Telegram, nao
   le segredo nenhum (os unicos identificadores sao as chaves B2 e as
   URLs publicas da Binance) e nao escreve em nenhuma outra chave B2.
+
+Robustez contra quedas (correcao pos-#89): excecao dentro de um
+tick/ciclo e logada com traceback e o loop continua; so
+KeyboardInterrupt/parada explicita encerram o processo. O entry
+point (``monitor_ao_vivo.py``) reinicia o loop com backoff quando
+``rodar()`` morre e grava o traceback em
+``memoria/monitor_erro.json`` (chave so de diagnostico, escrita pelo
+entry point via callback — este modulo nunca escreve nela direto).
 """
 
 import json
@@ -111,6 +119,7 @@ import math
 import re
 import threading
 import time
+import traceback
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
@@ -562,6 +571,8 @@ def snapshot_mais_proximo(snapshots, simbolo, ts_epoch, janela_seg=JANELA_ENTRAD
     None quando nao ha nenhum (o estudo registra None, sem inventar)."""
     melhor, melhor_dist = None, None
     for s in snapshots or []:
+        if not isinstance(s, dict):
+            continue  # entrada corrompida no B2: ignora, nao derruba o ciclo
         if s.get("simbolo") != simbolo:
             continue
         ts = _para_epoch(s.get("ts"))
@@ -889,10 +900,16 @@ def _grupos_hipoteses(estudos):
     def _add(chave, texto, liquido):
         if liquido is None:
             return
+        try:
+            valor = float(liquido)
+        except Exception:
+            return  # liquido nao-numerico no B2: ignora, nao derruba o ciclo
         g = grupos.setdefault(chave, {"hipotese": texto, "valores": []})
-        g["valores"].append(float(liquido))
+        g["valores"].append(valor)
 
     for e in estudos:
+        if not isinstance(e, dict):
+            continue  # entrada corrompida no B2: ignora, nao derruba o ciclo
         liq = e.get("liquido")
         regime = e.get("regime_entrada")
         if regime in ("abaixo_ema200", "acima_ema200"):
@@ -904,7 +921,11 @@ def _grupos_hipoteses(estudos):
             _add(("padrao_entrada", padrao),
                  "trades com padrao de entrada %s" % padrao, liq)
         vol = e.get("vol_ratio")
-        if vol is not None and 0.85 <= float(vol) < 1.0:
+        try:
+            vol_num = float(vol) if vol is not None else None
+        except Exception:
+            vol_num = None
+        if vol_num is not None and 0.85 <= vol_num < 1.0:
             _add(("vol_ratio", "0,85-1,0"),
                  "trades com vol_ratio 0,85-1,0", liq)
         if e.get("padrao_saida") == "reversao_pos_be":
@@ -973,6 +994,9 @@ def compactar(dados, agora=None):
     limite_estudos = agora_ts - RETENCAO_ESTUDOS_DIAS * 86400
     manter, arquivar = [], []
     for e in estudos:
+        if not isinstance(e, dict):
+            manter.append(e)  # corrompido: preserva, nao derruba a compactacao
+            continue
         ts = _para_epoch(e.get("saida_ts"))
         if ts is not None and ts < limite_estudos:
             arquivar.append(e)
@@ -993,6 +1017,9 @@ def compactar(dados, agora=None):
     limite_acomp = agora_ts - RETENCAO_ESTUDOS_DIAS * 86400
     manter_ac, arquivar_ac = [], []
     for a in dados.get("acompanhamentos", []):
+        if not isinstance(a, dict):
+            manter_ac.append(a)  # corrompido: preserva, nao derruba a compactacao
+            continue
         ts = _para_epoch(a.get("saida_ts"))
         if ts is not None and ts < limite_acomp:
             arquivar_ac.append(a)
@@ -1011,6 +1038,9 @@ def compactar(dados, agora=None):
     limite_snaps = agora_ts - RETENCAO_SNAPSHOTS_DIAS * 86400
     manter_snaps, velhos = [], []
     for s in snaps:
+        if not isinstance(s, dict):
+            manter_snaps.append(s)  # corrompido: preserva, nao derruba a compactacao
+            continue
         ts = _para_epoch(s.get("ts"))
         if ts is not None and ts < limite_snaps:
             velhos.append(s)
@@ -1031,6 +1061,8 @@ def compactar(dados, agora=None):
         if s.get("funding_pct") is not None:
             g["fundings"].append(s["funding_pct"])
     for s in dados.get("swings", []):
+        if not isinstance(s, dict):
+            continue  # entrada corrompida no B2: ignora, nao derruba o ciclo
         ts = _para_epoch(s.get("ts_fim"))
         if ts is None or ts >= limite_snaps:
             continue
@@ -1039,7 +1071,8 @@ def compactar(dados, agora=None):
         if g is not None:
             g["n_swings"] += 1
     for (dia, simbolo), g in sorted(por_dia.items()):
-        if any(a.get("dia") == dia and a.get("simbolo") == simbolo
+        if any(isinstance(a, dict) and a.get("dia") == dia
+               and a.get("simbolo") == simbolo
                for a in agregados):
             continue
         regime_dom = None
@@ -1137,6 +1170,8 @@ def gerar_relatorio_24h(dados, agora=None, vivo=None):
     snaps = dados.get("snapshots", []) or []
     ultimo_snap_ts = None
     for s in snaps:
+        if not isinstance(s, dict):
+            continue  # entrada corrompida no B2: ignora
         ts = _para_epoch(s.get("ts"))
         if ts is not None and (ultimo_snap_ts is None or ts > ultimo_snap_ts):
             ultimo_snap_ts = ts
@@ -1145,6 +1180,8 @@ def gerar_relatorio_24h(dados, agora=None, vivo=None):
     vivo_fresco = False
     if vivo:
         for p in vivo.get("posicoes", []) or []:
+            if not isinstance(p, dict):
+                continue  # entrada corrompida no B2: ignora
             ts = _para_epoch(p.get("ultima_amostra_com_preco_ts"))
             if ts is not None and agora_dt.timestamp() - ts <= SEM_AMOSTRA_MIN * 60:
                 vivo_fresco = True
@@ -1698,6 +1735,11 @@ def ler_posicao_estado(estado, simbolo):
         return None
     lado_raw = estado.get(_k_estado("entrada_lado", simbolo))
     lado = {"BUY": "LONG", "SELL": "SHORT"}.get(str(lado_raw or "").upper())
+    try:
+        # o estado vem do B2: valor nao-numerico nao pode derrubar o tick
+        degrau = int(estado.get(_k_estado("ultimo_degrau_armado", simbolo)) or 0)
+    except Exception:
+        degrau = 0
     return {
         "simbolo": simbolo,
         "entrada_ts": entrada_ts,
@@ -1705,7 +1747,7 @@ def ler_posicao_estado(estado, simbolo):
         "entrada_preco": _num_estado(estado, "entrada_preco", simbolo),
         "entrada_motivo": estado.get(_k_estado("entrada_motivo", simbolo)),
         "entrada_score": estado.get(_k_estado("entrada_score", simbolo)),
-        "degrau": int(estado.get(_k_estado("ultimo_degrau_armado", simbolo)) or 0),
+        "degrau": degrau,
         "stop_liquido_atual": _num_estado(estado, "stop_liquido_atual", simbolo),
         "parcial_50_feita": bool(estado.get(_k_estado("parcial_50_feita", simbolo))),
         "parcial_fator": _num_estado(estado, "parcial_fator", simbolo),
@@ -1805,6 +1847,15 @@ def carregar_vivo(b2_get, b2_existe=None):
         return None, True
     dados.setdefault("versao", VERSAO_ESQUEMA)
     dados.setdefault("estado_b2_ok", True)
+    for p in dados["posicoes"]:
+        if not isinstance(p, dict):
+            continue
+        # posicao sem o esquema completo (ex.: escrita a mao ou de
+        # versao antiga): normaliza em vez de derrubar o tick
+        if not isinstance(p.get("amostras"), list):
+            p["amostras"] = []
+        if not isinstance(p.get("eventos"), list):
+            p["eventos"] = []
     return dados, False
 
 
@@ -1867,11 +1918,13 @@ def finalizar_acompanhamento(pos, motivo_saida=None, liquido=None,
     """Resumo compacto do que aconteceu DURANTE o trade (MFE/MAE, tempo
     por degrau, tempo ate o BE). ``liquido``/``trade_id`` so quando o
     historico ja trouxe — senao None (preenchido depois)."""
-    amostras = pos.get("amostras", []) or []
+    amostras = [a for a in (pos.get("amostras", []) or [])
+                if isinstance(a, dict)]
     pnls = [a["pnl_pct"] for a in amostras if a.get("pnl_pct") is not None]
     entrada_ts = _para_epoch(pos.get("entrada_ts"))
     fim_ts = saida_ts if saida_ts is not None else _para_ts(agora)
-    eventos = sorted(pos.get("eventos", []) or [],
+    eventos = sorted([e for e in (pos.get("eventos", []) or [])
+                      if isinstance(e, dict)],
                      key=lambda e: _para_epoch(e.get("ts")) or 0)
     # tempo por degrau: do evento que arma o nivel ate o proximo evento
     # de degrau (ou o fechamento); nivel 0 = da entrada ate o 1o evento.
@@ -1953,7 +2006,7 @@ class MonitorAoVivo:
     def __init__(self, b2_get, b2_existe, b2_put, http_get=None,
                  usar_ws=True, pares=PARES, log=None,
                  agora_fn=None, dormir=None,
-                 fase_b=True, tick_seg=TICK_FASE_B_SEG):
+                 fase_b=True, tick_seg=TICK_FASE_B_SEG, ao_erro=None):
         self.b2_get = b2_get
         self.b2_existe = b2_existe
         self.b2_put = b2_put
@@ -1983,9 +2036,22 @@ class MonitorAoVivo:
         self._ultimo_save_vivo = 0.0
         self._ultimo_ciclo_ts = 0.0
         self._funding_cache = {}
+        # ao_erro(contexto, traceback_str): callback opcional (ex.: o
+        # entry point grava o traceback no B2). Fail-open, nunca levanta.
+        self.ao_erro = ao_erro
         self._acompanhamentos_pendentes = []  # resumos a gravar em estudos_mercado.json
         self._retro_pendente = True  # 1a passada cobre restos de execucao anterior
         self._ultimo_retro_ts = 0.0
+
+    def _registrar_erro(self, contexto, tb):
+        """Entrega o traceback ao callback de erro. Fail-open: nunca
+        levanta (o callback e o B2 nao podem derrubar o loop)."""
+        if self.ao_erro is None:
+            return
+        try:
+            self.ao_erro(contexto, tb)
+        except Exception:
+            pass
 
     def parar(self):
         self._parar.set()
@@ -2000,7 +2066,21 @@ class MonitorAoVivo:
     # -- um ciclo ---------------------------------------------------------
     def ciclo(self):
         """Executa 1 ciclo completo. Devolve dict com o que foi feito
-        (para logs e testes). Nunca levanta."""
+        (para logs e testes). Nunca levanta: qualquer excecao dentro do
+        ciclo vira ``erro_ciclo=True`` (com traceback no log) e o
+        proximo ciclo continua — um ciclo ruim nao derruba o processo."""
+        try:
+            return self._ciclo_impl()
+        except Exception:
+            tb = traceback.format_exc()
+            self.log("monitor ciclo erro:\n%s" % tb)
+            self._registrar_erro("ciclo", tb)
+            return {"ciclo": self.ciclos + 1, "novos_estudos": 0,
+                    "snapshots": 0, "swings": 0, "movimentos_preenchidos": 0,
+                    "salvou": False, "erro_b2": False, "erro_ciclo": True}
+
+    def _ciclo_impl(self):
+        """Corpo do ciclo (ver ``ciclo``)."""
         agora = self.agora_fn()
         feito = {"ciclo": self.ciclos + 1, "novos_estudos": 0,
                  "snapshots": 0, "swings": 0, "movimentos_preenchidos": 0,
@@ -2038,7 +2118,8 @@ class MonitorAoVivo:
         if isinstance(historico, dict):
             historico = historico.get("trades") or historico.get("historico") or []
         if isinstance(historico, list):
-            ids = [e.get("trade_id") for e in dados.get("estudos_trade", [])]
+            ids = [e.get("trade_id") for e in dados.get("estudos_trade", [])
+                   if isinstance(e, dict)]
             novos = detectar_fechamentos(historico, ids)
             for trade in novos:
                 estudo = self._estudo_para_trade(trade, dados, agora)
@@ -2048,6 +2129,8 @@ class MonitorAoVivo:
                     mudou = True
         # 3) Movimento pos-saida (15 min apos o fechamento).
         for estudo in dados.get("estudos_trade", []):
+            if not isinstance(estudo, dict):
+                continue  # entrada corrompida no B2: ignora, nao derruba o ciclo
             if estudo.get("movimento_pos_saida_15m_pct") is not None:
                 continue
             valor = preencher_movimento_pos_saida(
@@ -2080,15 +2163,21 @@ class MonitorAoVivo:
     def _ha_retencao_vencida(self, dados, agora):
         limite_e = agora - RETENCAO_ESTUDOS_DIAS * 86400
         for e in dados.get("estudos_trade", []):
+            if not isinstance(e, dict):
+                continue  # entrada corrompida no B2: ignora, nao derruba o ciclo
             ts = _para_epoch(e.get("saida_ts"))
             if ts is not None and ts < limite_e:
                 return True
         for a in dados.get("acompanhamentos", []):
+            if not isinstance(a, dict):
+                continue  # entrada corrompida no B2: ignora, nao derruba o ciclo
             ts = _para_epoch(a.get("saida_ts"))
             if ts is not None and ts < limite_e:
                 return True
         limite_s = agora - RETENCAO_SNAPSHOTS_DIAS * 86400
         for s in dados.get("snapshots", []):
+            if not isinstance(s, dict):
+                continue  # entrada corrompida no B2: ignora, nao derruba o ciclo
             ts = _para_epoch(s.get("ts"))
             if ts is not None and ts < limite_s:
                 return True
@@ -2133,6 +2222,8 @@ class MonitorAoVivo:
     def _swing_proximo(self, dados, simbolo, ts_epoch, janela_seg=1800):
         melhor = None
         for s in dados.get("swings", []):
+            if not isinstance(s, dict):
+                continue  # entrada corrompida no B2: ignora, nao derruba o ciclo
             if s.get("simbolo") != simbolo:
                 continue
             ts_fim = _para_epoch(s.get("ts_fim"))
@@ -2161,7 +2252,8 @@ class MonitorAoVivo:
             return 0
         novos = detectar_swings_em_serie(serie, simbolo)
         existentes = {(s.get("simbolo"), s.get("ts_inicio"))
-                      for s in dados.get("swings", [])}
+                      for s in dados.get("swings", [])
+                      if isinstance(s, dict)}
         n = 0
         for sw in novos:
             chave = (sw["simbolo"], sw["ts_inicio"])
@@ -2187,7 +2279,23 @@ class MonitorAoVivo:
         """1 tick da Fase B: le o estado do trader, detecta aberturas/
         fechamentos, amostra o preco ao vivo das posicoes abertas e
         mantem posicoes_abertas.json (max. 1 escrita/60 s + imediata em
-        eventos). Devolve dict com o que foi feito. Nunca levanta."""
+        eventos). Devolve dict com o que foi feito. Nunca levanta:
+        qualquer excecao dentro do tick vira ``erro_tick=True`` (com
+        traceback no log) e o proximo tick continua."""
+        try:
+            return self._tick_fase_b_impl(agora)
+        except Exception:
+            tb = traceback.format_exc()
+            self.log("monitor tick fase B erro:\n%s" % tb)
+            self._registrar_erro("tick_fase_b", tb)
+            self.ticks_fase_b += 1
+            return {"tick": self.ticks_fase_b, "aberturas": [],
+                    "fechamentos": [], "eventos": 0, "amostras": 0,
+                    "salvou_vivo": False, "erro_b2": False,
+                    "estado_b2_ok": self._estado_b2_ok, "erro_tick": True}
+
+    def _tick_fase_b_impl(self, agora=None):
+        """Corpo do tick (ver ``tick_fase_b``)."""
         agora = _para_ts(agora) if agora is not None else self.agora_fn()
         feito = {"tick": self.ticks_fase_b + 1, "aberturas": [],
                  "fechamentos": [], "eventos": 0, "amostras": 0,
@@ -2233,6 +2341,14 @@ class MonitorAoVivo:
         # 4) Detectar aberturas/fechamentos e amostrar.
         evento_agora = False
         posicoes = self._vivo.get("posicoes", [])
+        if not isinstance(posicoes, list):
+            posicoes = []
+            self._vivo["posicoes"] = posicoes
+        # filtra IN PLACE (mesma lista): _finalizar_registro remove
+        # posicoes desta lista — uma copia quebraria a remocao
+        posicoes[:] = [p for p in posicoes
+                       if isinstance(p, dict)
+                       and isinstance(p.get("simbolo"), str)]
         por_simbolo = {p.get("simbolo"): p for p in posicoes}
         simbolos = set(por_simbolo)
         if estado_ok and estado is not None:
@@ -2325,7 +2441,7 @@ class MonitorAoVivo:
         n = 0
         degrau_novo = int(reg.get("degrau") or 0)
         if degrau_novo > (pos.get("degrau") or 0):
-            pos["eventos"].append({
+            pos.setdefault("eventos", []).append({
                 "ts": _iso(agora), "tipo": "degrau", "nivel": degrau_novo,
                 "detalhe": "degrau %d armado (stop %s USDT)" % (
                     degrau_novo, _fmt_num(reg.get("stop_liquido_atual")))})
@@ -2336,14 +2452,14 @@ class MonitorAoVivo:
             pos["be_armado"] = True
             pos["be_trava_usdt"] = reg.get("stop_liquido_atual")
             pos["be_armado_ts"] = _iso(agora)
-            pos["eventos"].append({
+            pos.setdefault("eventos", []).append({
                 "ts": _iso(agora), "tipo": "be_armado",
                 "detalhe": "trava de empate armada (stop %s USDT)" % (
                     _fmt_num(reg.get("stop_liquido_atual")))})
             n += 1
         if reg.get("parcial_50_feita") and not pos.get("parcial_50_feita"):
             pos["parcial_50_feita"] = True
-            pos["eventos"].append({
+            pos.setdefault("eventos", []).append({
                 "ts": _iso(agora), "tipo": "parcial_50",
                 "detalhe": "parcial 50%% realizada (fator restante %s)" % (
                     _fmt_num(reg.get("parcial_fator")))})
@@ -2374,7 +2490,7 @@ class MonitorAoVivo:
             "spread_pct": round(spread, 4) if spread is not None else None,
             "estado_ok": bool(self._estado_b2_ok),
         }
-        pos["amostras"].append(amostra)
+        pos.setdefault("amostras", []).append(amostra)
         if len(pos["amostras"]) > AMOSTRAS_MAX:
             pos["amostras"] = downsample_amostras(pos["amostras"])
         if mark is not None:
@@ -2455,7 +2571,8 @@ class MonitorAoVivo:
             return False
         dados.setdefault("acompanhamentos", [])
         vistos = {(a.get("simbolo"), a.get("entrada_ts"))
-                  for a in dados["acompanhamentos"]}
+                  for a in dados["acompanhamentos"]
+                  if isinstance(a, dict)}
         for resumo in self._acompanhamentos_pendentes:
             chave = (resumo.get("simbolo"), resumo.get("entrada_ts"))
             if chave in vistos:
@@ -2479,7 +2596,7 @@ class MonitorAoVivo:
         if erro or dados is None:
             return None
         pendentes = [a for a in dados.get("acompanhamentos", [])
-                     if a.get("trade_id") is None]
+                     if isinstance(a, dict) and a.get("trade_id") is None]
         if not pendentes:
             return False
         mudou = False
@@ -2526,8 +2643,16 @@ class MonitorAoVivo:
         """Loop 24h: tick rapido da Fase B a cada tick_seg (20 s padrao)
         + ciclo da Fase A a cada POLL_SEG (a cada 15 ticks nos padroes).
         Para com parar() ou com max_ciclos (testes: nº de ciclos da
-        Fase A)."""
-        self.iniciar_ws()
+        Fase A). Excecao dentro de um tick/ciclo e logada COM traceback
+        e o loop continua — so KeyboardInterrupt (ou parada explicita)
+        encerra o processo. A partida do WebSocket tambem nao derruba
+        o loop: se falhar, o monitor segue em modo REST."""
+        try:
+            self.iniciar_ws()
+        except Exception:
+            tb = traceback.format_exc()
+            self.log("monitor WS nao iniciou (segue em REST):\n%s" % tb)
+            self._registrar_erro("iniciar_ws", tb)
         self._ultimo_ciclo_ts = 0.0
         while not self._parar.is_set():
             agora = self.agora_fn()
@@ -2543,20 +2668,25 @@ class MonitorAoVivo:
                     self._ultimo_ciclo_ts = agora
                     feito = self.ciclo()
                     self.log("monitor ciclo %s: %s" % (feito["ciclo"], feito))
-            except Exception as e:
-                self.log("monitor erro: %s" % e)
+            except Exception:
+                tb = traceback.format_exc()
+                self.log("monitor erro:\n%s" % tb)
+                self._registrar_erro("rodar", tb)
             if max_ciclos is not None and self.ciclos >= max_ciclos:
                 break
-            self._parar.wait(self.tick_seg if self.fase_b else POLL_SEG)
+            try:
+                self._parar.wait(self.tick_seg if self.fase_b else POLL_SEG)
+            except Exception:
+                pass
 
 
 def rodar_monitor(b2_get, b2_existe, b2_put, http_get=None, usar_ws=True,
                   max_ciclos=None, log=None, fase_b=True,
-                  tick_seg=TICK_FASE_B_SEG):
+                  tick_seg=TICK_FASE_B_SEG, ao_erro=None):
     """Atalho: cria o MonitorAoVivo e roda o loop. Para testes."""
     monitor = MonitorAoVivo(b2_get, b2_existe, b2_put, http_get=http_get,
                             usar_ws=usar_ws, log=log, fase_b=fase_b,
-                            tick_seg=tick_seg)
+                            tick_seg=tick_seg, ao_erro=ao_erro)
     try:
         monitor.rodar(max_ciclos=max_ciclos)
     finally:
@@ -3392,6 +3522,86 @@ def _autoteste():
             m.rodar(max_ciclos=2)
             self.assertEqual(m.ciclos, 2)
             self.assertEqual(m.ticks_fase_b, 16)
+
+        # -- robustez contra quedas (correcao pos-#89): excecao num
+        # ciclo/tick nao derruba o processo; dado corrompido no B2 e
+        # ignorado por entrada, nao pelo arquivo inteiro --
+        def test_ciclo_nao_morre_com_entrada_corrompida(self):
+            dados = novo_estudos_vazio(AGORA)
+            dados["estudos_trade"] = ["lixo", {"trade_id": "x"}]
+            dados["snapshots"] = ["lixo"]
+            dados["swings"] = ["lixo"]
+            dados["acompanhamentos"] = ["lixo"]
+            b2 = _B2Fake({CHAVE_ESTUDOS: dados,
+                          CHAVE_HISTORICO: {"trades": []}})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            feito = m.ciclo()
+            self.assertNotIn("erro_ciclo", feito)
+            self.assertEqual(m.ciclos, 1)
+
+        def test_tick_nao_morre_com_posicao_corrompida(self):
+            vivo = novo_vivo_vazio(AGORA)
+            vivo["posicoes"] = ["lixo", {"simbolo": "BTCUSDT"}]
+            b2 = _B2Fake({CHAVE_VIVO: vivo, CHAVE_ESTADO: {},
+                          CHAVE_HISTORICO: {"trades": []}})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            feito = m.tick_fase_b()
+            self.assertNotIn("erro_tick", feito)
+
+        def test_tick_degrau_texto_no_estado(self):
+            est = _estado_posicao("BTCUSDT", "BUY", 90000.0)
+            est["ultimo_degrau_armado"] = "abc"  # nao-numerico no B2
+            b2 = _B2Fake({CHAVE_ESTADO: est,
+                          CHAVE_HISTORICO: {"trades": []}})
+            http = _HTTPFaseB()
+            m = _monitor_fase_b(b2, http)
+            feito = m.tick_fase_b()
+            self.assertNotIn("erro_tick", feito)
+            self.assertIn("BTCUSDT", feito["aberturas"])
+
+        def test_rodar_sobrevive_a_erro_no_ciclo(self):
+            b2 = _B2Fake()
+            http = _HTTPFaseB()
+            relogio = [AGORA_TS]
+            logs = []
+            m = MonitorAoVivo(b2.get, b2.existe, b2.put, http_get=http,
+                              usar_ws=False, agora_fn=lambda: relogio[0],
+                              dormir=lambda s: None,
+                              log=lambda *a: logs.append(" ".join(str(x) for x in a)))
+            m._parar.wait = lambda t: (relogio.__setitem__(0, relogio[0] + t),
+                                       False)[1]
+            original = m._ciclo_impl
+            chamadas = []
+
+            def flaky():
+                chamadas.append(1)
+                if len(chamadas) == 1:
+                    raise RuntimeError("ciclo quebrado (teste)")
+                return original()
+
+            m._ciclo_impl = flaky
+            m.rodar(max_ciclos=1)
+            self.assertEqual(m.ciclos, 1)
+            self.assertTrue(any("Traceback" in l for l in logs))
+
+        def test_rodar_sobrevive_a_falha_no_ws(self):
+            b2 = _B2Fake()
+            http = _HTTPFaseB()
+            relogio = [AGORA_TS]
+            m = MonitorAoVivo(b2.get, b2.existe, b2.put, http_get=http,
+                              usar_ws=False, agora_fn=lambda: relogio[0],
+                              dormir=lambda s: None)
+            m._parar.wait = lambda t: (relogio.__setitem__(0, relogio[0] + t),
+                                       False)[1]
+
+            def quebrado():
+                raise RuntimeError("thread WS nao sobe (teste)")
+
+            m.iniciar_ws = quebrado
+            m.rodar(max_ciclos=1)
+            self.assertEqual(m.ciclos, 1)
 
         def test_compactar_acompanhamentos(self):
             dados = novo_estudos_vazio(AGORA)

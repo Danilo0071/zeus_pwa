@@ -28,6 +28,14 @@ min. 10 — o tick rapido da Fase B).
 Sem ``websocket-client`` instalado, o monitor roda em modo REST e
 avisa no log (a Fase A nao depende do WS; a Fase B usa REST para o
 preco quando o WS nao esta disponivel).
+
+Robustez contra quedas (correcao pos-#89): excecao dentro de um
+tick/ciclo e logada com traceback e o loop continua; se ``rodar()``
+morrer mesmo assim, o ``main()`` reinicia o loop com backoff
+(5 s, 10 s, 20 s, 40 s, teto 60 s) e grava o traceback em
+``memoria/monitor_erro.json`` no B2 (chave so de diagnostico — nunca
+sobrescreve estudos nem o vivo). So KeyboardInterrupt/parada
+explicita encerram o processo.
 """
 
 import base64
@@ -36,6 +44,7 @@ import json
 import os
 import sys
 import time
+import traceback
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -50,7 +59,50 @@ import zeus_monitor_ao_vivo as monitor  # noqa: E402
 
 
 def _log(msg):
-    print("[%s] %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg), flush=True)
+    # Fail-open de proposito: se a saida do console quebrar (pipe
+    # fechado pelo host), o log nao pode ser o que derruba o monitor.
+    try:
+        print("[%s] %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg), flush=True)
+    except Exception:
+        pass
+
+
+CHAVE_ERRO = "memoria/monitor_erro.json"
+
+
+def registrar_erro_fatal(b2, contexto, erro_txt):
+    """Grava o ultimo traceback em memoria/monitor_erro.json (B2)
+    para a proxima investigacao nao depender do console do painel.
+    Fail-open: nunca levanta e nunca toca em estudos nem no vivo."""
+    if b2 is None:
+        return False
+    registro = {
+        "versao": 1,
+        "atualizado_ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "contexto": contexto,
+        "erro": (erro_txt or "")[-4000:],
+    }
+    try:
+        return bool(b2.put(CHAVE_ERRO, registro))
+    except Exception as e:
+        _log("Nao consegui gravar o erro no B2: %s" % e)
+        return False
+
+
+def _callback_erro(b2, intervalo_min_seg=60):
+    """Devolve ao_erro(contexto, tb) com throttle: no max. 1 escrita
+    no B2 a cada intervalo_min_seg — o loop nao pode encher o B2 de
+    erros repetidos a cada tick (20 s)."""
+    ultimo = [0.0]
+
+    def ao_erro(contexto, tb):
+        agora = time.time()
+        if agora - ultimo[0] < intervalo_min_seg:
+            return
+        ultimo[0] = agora
+        registrar_erro_fatal(b2, contexto, tb)
+
+    return ao_erro
 
 
 class ClienteB2:
@@ -215,15 +267,44 @@ def main():
              "ligado" if usar_ws else "desligado (REST)"))
     _log("B2: chaves %s + %s (tetos 10 MB + 100 KB). Sem veto, sem ordens."
          % (monitor.CHAVE_ESTUDOS, monitor.CHAVE_VIVO))
-    m = monitor.MonitorAoVivo(b2.get, b2.existe, b2.put, usar_ws=usar_ws,
-                              log=log_fn, fase_b=fase_b, tick_seg=tick_seg)
-    try:
-        m.rodar()
-    except KeyboardInterrupt:
-        _log("Monitor parado (teclado).")
-    finally:
-        m.parar()
-    return 0
+    ao_erro = _callback_erro(b2)
+    tentativas = 0
+    while True:
+        m = None
+        try:
+            m = monitor.MonitorAoVivo(b2.get, b2.existe, b2.put,
+                                      usar_ws=usar_ws, log=log_fn,
+                                      fase_b=fase_b, tick_seg=tick_seg,
+                                      ao_erro=ao_erro)
+            m.rodar()
+        except KeyboardInterrupt:
+            _log("Monitor parado (teclado).")
+            if m is not None:
+                try:
+                    m.parar()
+                except Exception:
+                    pass
+            return 0
+        except Exception:
+            try:
+                tb = traceback.format_exc()
+            except Exception:
+                tb = "<traceback indisponivel>"
+            espera = min(60, 5 * (2 ** tentativas))
+            tentativas += 1
+            _log("ERRO FATAL no loop do monitor — reiniciando em %ds "
+                 "(tentativa %d):\n%s" % (espera, tentativas, tb))
+            registrar_erro_fatal(b2, "main", tb)
+            if m is not None:
+                try:
+                    m.parar()
+                except Exception:
+                    pass
+            try:
+                time.sleep(espera)
+            except KeyboardInterrupt:
+                _log("Monitor parado (teclado).")
+                return 0
 
 
 if __name__ == "__main__":
