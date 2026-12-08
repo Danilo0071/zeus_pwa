@@ -2085,7 +2085,7 @@ def _detalhe_erro(e: Exception) -> str:
     err = resp.get("Error") or {}
     codigo = err.get("Code", "")
     msg = err.get("Message", "")
-    base = f"{type(e)._name_}: {e}"
+    base = f"{type(e).__name__}: {e}"
     if codigo or msg:
         return f"{base} [{codigo} - {msg}]"
     return base
@@ -3165,7 +3165,7 @@ def sincronizar_e_responder_telegram(responder_fn=None) -> int:
                     )
                     fonte = "Wikipédia"
             except Exception as e_web:
-                ctx_web = f"[erro busca web: {type(e_web)._name_}: {e_web}]"
+                ctx_web = f"[erro busca web: {type(e_web).__name__}: {e_web}]"
                 fonte = "Diagnóstico"
         if ctx_web and ctx_web.strip():
             response = (
