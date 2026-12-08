@@ -1919,6 +1919,8 @@ def limiar_dinamico(simbolo, lado, sinal):
                 motivos.append("faixa_1_desligada_media_1m")
             limiar = max(1, min(4, base + ajustes))
         motivo = "+".join(motivos) if motivos else "base"
+        if vol is None:
+            motivo += "+vol=None"  # §2.4: vol_ratio ausente fica marcado no motivo (R5 não avaliado)
         # Piso via env (SCORE_MIN): só aperta, nunca afrouxa (§2.4). Com o padrão 1, não prende nada.
         if limiar < SCORE_MIN:
             limiar = SCORE_MIN
@@ -1957,8 +1959,17 @@ def _limiar_estudos_gravar(novos, cfg_override=None):
     global _limiar_config_cache, _limiar_config_cache_ts
     with _lock_limiar:
         try:
-            dados = _seguro(b2_baixar, LIMIAR_ESTUDOS_B2)
-            if dados is None:
+            estado, dados = _seguro(_b2_baixar_detalhado, LIMIAR_ESTUDOS_B2) or ("erro", None)
+            if estado in ("erro", "sem_credenciais"):
+                # Falha de leitura NÃO sobrescreve (D1, PR #81): b2_baixar devolve None em
+                # QUALQUER falha, então "ausente" é o único caso em que se começa do zero;
+                # "erro" (5xx após retries, timeout, JSON corrompido) e "sem_credenciais"
+                # descartam o registro sem escrever — senão as chaves do monitor P7 no
+                # mesmo arquivo seriam apagadas por uma leitura falhada.
+                log(f"[Limiar] Leitura de estudos_mercado.json falhou no B2 (estado={estado}); "
+                    "registro descartado sem sobrescrever o arquivo.")
+                return False
+            if estado == "ausente":
                 dados = {}
             if not isinstance(dados, dict):
                 log("[Limiar] estudos_mercado.json inválido no B2; registro descartado para não corromper.")
