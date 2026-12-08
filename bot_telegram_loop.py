@@ -295,7 +295,7 @@ QUICK_TP_CAP_USDT = float(os.getenv("QUICK_TP_CAP_USDT", "0"))  # 0 = SEM teto: 
 MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em USDT)
 MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # teto da perda LÍQUIDA por trade: 0,40% do notional (0 desliga)
 BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "0.60"))   # lucro líquido que arma a trava de empate (0 desliga)
-BE_STOP_USDT = max(0.0, float(os.getenv("BE_STOP_USDT", "0.00")))  # stop líquido depois de armada a trava de empate: 0.00 = empate de verdade (antes -0.30 transformava um ganho de +0.60 em perda de -0.30)
+BE_STOP_USDT = max(0.0, float(os.getenv("BE_STOP_USDT", "0.30")))  # stop líquido depois de armada a trava de empate: +0.30 garante lucro quando a trava arma (antes 0.00 = empate de verdade)
 
 # ---- Agentes (supervisor + auditor) ----
 HISTORICO_ARQUIVO = os.getenv("HISTORICO_ARQUIVO", "historico_zeus.json")
