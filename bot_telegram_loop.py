@@ -166,12 +166,14 @@ BE_FOLGA_PCT = float(os.getenv("BE_FOLGA_PCT", "0.02"))            # folga acima
 TRAIL_FRACAO_STOP = float(os.getenv("TRAIL_FRACAO_STOP", "0.6"))   # trailing a (stop x fração) abaixo do pico, após o gatilho
 STOP_MOVE_STEP_PCT = float(os.getenv("STOP_MOVE_STEP_PCT", "0.01"))  # só move o stop na exchange se melhorar pelo menos isso (%)
 FILTROS_REFRESH_HORAS = float(os.getenv("FILTROS_REFRESH_HORAS", "6"))  # releitura do exchangeInfo (tick, step, notional mínimo)
-# Limiar bidirecional: score >= +SCORE_MIN abre/valida LONG; score <= -SCORE_MIN abre/valida SHORT.
-# Entre -(SCORE_MIN-1) e +(SCORE_MIN-1) (padrão -1..+1) é zona neutra: WAIT sem LLM. Piso rígido 2: a variável de
-# ambiente só pode apertar (subir), nunca afrouxar — afrouxado de 3 para 2 em 06/12/2026 (meta >= 4 trades/dia):
-# o score é a soma de 4 componentes (±1/0) e +2 já exige 2 deles alinhados; com piso 3 o bot ficava em WAIT
-# na maioria dos ciclos e não entrava em nada. O teto de 8 trades/dia continua sendo o freio contra o giro.
-SCORE_MIN = max(2, int(os.getenv("SCORE_MIN", "2")))  # LONG com score >= +2 e SHORT com score <= -2
+# Limiar de entrada DINÂMICO (LD1, 08/12/2026): o limiar varia por moeda, direção e momento — base 2,
+# ajustes R1–R5, faixa [1, 4] — e é calculado por limiar_dinamico() a cada avaliação de candidato.
+# SCORE_MIN virou só o PISO via env: a variável de ambiente só pode apertar (subir) o limiar, nunca
+# afrouxar. O piso rígido 2 (max(2, ...)) foi REMOVIDO por decisão explícita do Danilo (LD1) — sem isso
+# o ±1 não existia: o score é a soma de 4 componentes (±1/0) e o limiar 1 admite score ±1 (EMAs alinhados)
+# quando a tendência é forte (R4) ou o volume está em spike (R5). O teto de 8 trades/dia continua sendo
+# o freio contra o giro. Sem env, o piso é 1 (o mínimo do score).
+SCORE_MIN = max(1, int(os.getenv("SCORE_MIN", "1")))  # piso do limiar dinâmico via env (só aperta)
 # Lado com histórico ruim continua exigindo score forte (±3): SCORE_FORTE não acompanha o SCORE_MIN para baixo.
 SCORE_FORTE = max(3, int(os.getenv("SCORE_FORTE", "3")))
 EXIGIR_TENDENCIA_ALINHADA = os.getenv("EXIGIR_TENDENCIA_ALINHADA", "true").lower() == "true"  # 15m e 1h na mesma direção
@@ -1767,15 +1769,353 @@ def _nome_direcao(lado):
     return {"BUY": "LONG", "SELL": "SHORT"}.get(lado, "WAIT")
 
 
-def _avaliar_direcoes(sinal):
+# ================= LIMIAR DE ENTRADA DINÂMICO (LD1–LD6, 08/12/2026) =================
+# O limiar fixo ±2 acabou: o analista (P2) decide o limiar POR MOEDA, POR DIREÇÃO E POR CICLO, a partir
+# do `sinal` que calcular_sinal_tecnico já devolve — nenhuma chamada nova à Binance, nenhum custo novo.
+# Regra (LIMIAR_DINAMICO.md §1.2): base 2; R1 contra-regime +1 (forte |dist| >= 0,50% -> +2, ABSOLUTO,
+# não soma à base); R2 cruzamentos EMA200 2–3 +1; R3 ATR >= 0,30% +1; R4 tendência forte a favor
+# (dist >= 0,50%) -1; R5 volume em spike (vol_ratio >= 1,5 e dist >= 0,30%) -1; soma com clamp [1, 4].
+# R1 domina: em contra-regime R2–R5 não se aplicam. Simétrico LONG/SHORT (mesmos cortes, sinal trocado).
+# A base 2 vira 3 só pelo gatilho L4 (LD5) e só com aprovação do Danilo — nunca automaticamente.
+# Faixa [1, 4] é o intervalo inteiro do score: limiar 0 admitiria score 0 (ausência de sinal) e limiar 5
+# não admitiria nenhum trade. O ±4 fixo permanente é PROIBIDO pelos números (2,8–3,2 trades/dia, abaixo
+# do piso de 4/dia) — o 4 só existe como estado temporário por moeda (R1f ou R2+R3).
+LIMIAR_ESTUDOS_B2 = "memoria/estudos_mercado.json"  # limiares[] + limiar_config (LD4)
+LIMIAR_RETENCAO_SNAPSHOT_DIAS = 30   # snapshots detalhados 30 dias (MONITOR §3.5)
+LIMIAR_RETENCAO_ENTRADA_DIAS = 180   # registros de entrada 180 dias (estudos de trade)
+LIMIAR_MAX_REGISTROS = 8000          # teto do array limiares[] (~1,7 MB)
+_LIMIAR_CONFIG_PADRAO = {"base": 2, "faixa_1_ativa": True, "faixa_1_off": [],
+                         "fallbacks_24h": 0, "erros_24h": 0, "contadores_data": None}
+_limiar_config_cache = None
+_limiar_config_cache_ts = 0.0
+_limiar_contadores = {"data": None, "fallbacks_24h": 0, "erros_24h": 0}
+_limiar_ultimo_snapshot_hora = None
+_lock_limiar = threading.RLock()
+
+
+def _limiar_data_hoje():
+    return datetime.now(timezone(timedelta(hours=-3))).date().isoformat()
+
+
+def _limiar_config_carregar(forcar=False):
+    """limiar_config persistido em estudos_mercado.json (LD4/LD5): base vigente (2, ou 3 pelo gatilho L4),
+    se a faixa ±1 está ativa (kill-switch LD3) e os contadores do dia. Cache de 1h; em qualquer falha de
+    leitura usa os padrões (base 2, faixa ±1 ativa) — o trader nunca para por causa do limiar."""
+    global _limiar_config_cache, _limiar_config_cache_ts, _limiar_contadores
+    agora = time.time()
+    if not forcar and _limiar_config_cache is not None and agora - _limiar_config_cache_ts < 3600:
+        return dict(_limiar_config_cache)
+    cfg = dict(_LIMIAR_CONFIG_PADRAO)
+    try:
+        dados = _seguro(b2_baixar, LIMIAR_ESTUDOS_B2)
+        if isinstance(dados, dict) and isinstance(dados.get("limiar_config"), dict):
+            for k, v in dados["limiar_config"].items():
+                if k in cfg:
+                    cfg[k] = v
+    except Exception as e:
+        log(f"[Limiar] Config não lida do B2 ({e}); usando padrões.")
+    if cfg.get("contadores_data") == _limiar_data_hoje():
+        _limiar_contadores = {"data": cfg["contadores_data"],
+                              "fallbacks_24h": int(cfg.get("fallbacks_24h") or 0),
+                              "erros_24h": int(cfg.get("erros_24h") or 0)}
+    _limiar_config_cache = dict(cfg)
+    _limiar_config_cache_ts = agora
+    return dict(cfg)
+
+
+def _limiar_config_salvar(cfg):
+    """Persiste limiar_config no B2 (via _limiar_estudos_gravar, sem novos registros) e invalida o cache."""
+    global _limiar_config_cache, _limiar_config_cache_ts
+    _limiar_config_cache = dict(cfg)
+    _limiar_config_cache_ts = time.time()
+    _limiar_estudos_gravar([], cfg_override=dict(cfg))
+
+
+def _limiar_base():
+    """Base vigente do limiar (LD5): 2 normal; 3 só se o gatilho L4 tiver movido a base com aprovação
+    do Danilo. Qualquer valor fora de (2, 3) no config volta para 2."""
+    try:
+        base = int(_limiar_config_carregar().get("base", 2))
+    except (TypeError, ValueError):
+        base = 2
+    return base if base in (2, 3) else 2
+
+
+def _limiar_faixa1_ativa(simbolo):
+    """Faixa ±1 ativa? Global (kill-switch LD3) e por símbolo: se os |s|=1 de um par perdem, desliga-se
+    só o dele. Religar só com aprovação do Danilo."""
+    cfg = _limiar_config_carregar()
+    if not cfg.get("faixa_1_ativa", True):
+        return False
+    return (simbolo or "") not in (cfg.get("faixa_1_off") or [])
+
+
+def _limiar_contar(tipo):
+    """Contadores do dia (fallbacks/erros) para o limiar_config; viram o dia em -03 e recomeçam."""
+    global _limiar_contadores
+    hoje = _limiar_data_hoje()
+    if _limiar_contadores.get("data") != hoje:
+        _limiar_contadores = {"data": hoje, "fallbacks_24h": 0, "erros_24h": 0}
+    if tipo in ("fallbacks", "erros"):
+        _limiar_contadores[tipo + "_24h"] = int(_limiar_contadores.get(tipo + "_24h") or 0) + 1
+
+
+def _limiar_resultado(limiar, motivo, base, dist, cruz, atr, vol, fallback=False):
+    return {"limiar": int(limiar), "motivo": motivo, "base": int(base),
+            "dist_ema200_pct": (round(float(dist), 4) if dist is not None else None),
+            "cruz_ema200": (int(cruz) if cruz is not None else None),
+            "atr_pct": atr, "vol_ratio": vol, "fallback": bool(fallback)}
+
+
+def limiar_dinamico(simbolo, lado, sinal):
+    """Limiar de entrada DINÂMICO (LD1, §1.2). Função pura do `sinal` do ciclo: devolve
+    {"limiar", "motivo", "base", "dist_ema200_pct", "cruz_ema200", "atr_pct", "vol_ratio", "fallback"}.
+    Fallback: sem EMA200 -> fixo ±2, motivo limiar_fallback_sem_ema200; qualquer exceção -> fixo ±2,
+    motivo limiar_fallback_erro. O loop do trader nunca quebra por causa do limiar."""
+    base = _limiar_base()
+    if not sinal:
+        _limiar_contar("fallbacks")
+        return _limiar_resultado(2, "limiar_fallback_sem_sinal", base, None, None, None, None, True)
+    try:
+        ema200 = sinal.get("ema200_1h")
+        preco = sinal.get("preco")
+        if ema200 is None or not preco:
+            _limiar_contar("fallbacks")
+            return _limiar_resultado(2, "limiar_fallback_sem_ema200", base, None,
+                                     sinal.get("cruz_ema200"), sinal.get("atr_pct"),
+                                     sinal.get("vol_ratio"), True)
+        dirn = 1 if lado == "BUY" else -1
+        dist = dirn * (float(preco) - float(ema200)) / float(ema200) * 100.0
+        cruz = int(sinal.get("cruz_ema200") or 0)
+        atr = sinal.get("atr_pct")
+        vol = sinal.get("vol_ratio")
+        if dist < 0:
+            # R1/R1f DOMINAM e são ABSOLUTOS (3/4, nunca base+1/base+2 — §5 item 3): R2–R5 não somam.
+            if abs(dist) >= 0.50:
+                limiar, motivos = 4, ["contra-regime forte"]  # R1f
+            else:
+                limiar, motivos = 3, ["contra-regime"]        # R1
+        else:
+            ajustes, motivos = 0, []
+            r4 = dist >= 0.50
+            r5 = vol is not None and float(vol) >= 1.5 and dist >= 0.30
+            if 2 <= cruz <= 3:                    # R2: mercado que cruza muito
+                ajustes += 1
+                motivos.append("cruz EMA200 2-3")
+            if atr is not None and float(atr) >= 0.30:  # R3: ATR alto (stop a 1,33 ATR)
+                ajustes += 1
+                motivos.append("ATR>=0,30%")
+            faixa1 = _limiar_faixa1_ativa(simbolo)
+            if faixa1:
+                if r4:                            # R4: tendência forte a favor
+                    ajustes -= 1
+                    motivos.append("tendencia forte")
+                if r5:                            # R5: volume em spike com tendência
+                    ajustes -= 1
+                    motivos.append("volume em spike")
+            elif r4 or r5:
+                # Kill-switch LD3: R4/R5 desligados — o piso efetivo volta a 2. Sem R2/R3 o motivo é
+                # exatamente faixa_1_desligada_media_1m (§3.3); com eles, o motivo os preserva e soma o flag.
+                motivos.append("faixa_1_desligada_media_1m")
+            limiar = max(1, min(4, base + ajustes))
+        motivo = "+".join(motivos) if motivos else "base"
+        # Piso via env (SCORE_MIN): só aperta, nunca afrouxa (§2.4). Com o padrão 1, não prende nada.
+        if limiar < SCORE_MIN:
+            limiar = SCORE_MIN
+            motivo += "+piso_env"
+        if limiar > 4:  # env SCORE_MIN > 4 seria veto disfarçado, não limiar: trava em 4 e avisa
+            log(f"[Limiar] SCORE_MIN env ({SCORE_MIN}) acima de 4; limiar travado em 4.")
+            limiar = 4
+        return _limiar_resultado(limiar, motivo, base, dist, cruz, atr, vol, False)
+    except Exception as e:
+        log(f"[Limiar] Erro ao calcular limiar {simbolo} {lado}: {e}; fallback ±2.")
+        _limiar_contar("erros")
+        return _limiar_resultado(2, "limiar_fallback_erro", base, None,
+                                 sinal.get("cruz_ema200"), sinal.get("atr_pct"),
+                                 sinal.get("vol_ratio"), True)
+
+
+def _limiar_iso(ts):
+    try:
+        return datetime.fromtimestamp(float(ts), tz=timezone(timedelta(hours=-3))).isoformat(timespec="seconds")
+    except (TypeError, ValueError, OSError):
+        return datetime.now(timezone(timedelta(hours=-3))).isoformat(timespec="seconds")
+
+
+def _limiar_ts_epoch(ts_txt):
+    try:
+        return datetime.fromisoformat(str(ts_txt)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _limiar_estudos_gravar(novos, cfg_override=None):
+    """LD4: anexa registros a limiares[] em memoria/estudos_mercado.json e persiste limiar_config.
+    Preserva as demais chaves do arquivo (o monitor P7 escreve as dele no mesmo arquivo). Retenção:
+    snapshots 30 dias, entradas 180 dias, teto de 8000 registros. Nunca levanta; em falha de leitura
+    do B2 NÃO sobrescreve o arquivo (um espelho que não se lê nunca é apagado por uma leitura falhada)."""
+    global _limiar_config_cache, _limiar_config_cache_ts
+    with _lock_limiar:
+        try:
+            dados = _seguro(b2_baixar, LIMIAR_ESTUDOS_B2)
+            if dados is None:
+                dados = {}
+            if not isinstance(dados, dict):
+                log("[Limiar] estudos_mercado.json inválido no B2; registro descartado para não corromper.")
+                return False
+            limiares = dados.get("limiares")
+            if not isinstance(limiares, list):
+                limiares = []
+            limiares = [r for r in limiares if isinstance(r, dict)]
+            limiares.extend(novos or [])
+            agora = time.time()
+            mantidos = []
+            for r in limiares:
+                ts_ep = _limiar_ts_epoch(r.get("ts"))
+                if ts_ep is None:
+                    mantidos.append(r)
+                    continue
+                idade = agora - ts_ep
+                if r.get("tipo") == "snapshot" and idade > LIMIAR_RETENCAO_SNAPSHOT_DIAS * 86400:
+                    continue
+                if r.get("tipo") == "entrada" and idade > LIMIAR_RETENCAO_ENTRADA_DIAS * 86400:
+                    continue
+                mantidos.append(r)
+            if len(mantidos) > LIMIAR_MAX_REGISTROS:
+                snaps = [r for r in mantidos if r.get("tipo") == "snapshot"]
+                outros = [r for r in mantidos if r.get("tipo") != "snapshot"]
+                excesso = len(mantidos) - LIMIAR_MAX_REGISTROS
+                snaps = sorted(snaps, key=lambda r: str(r.get("ts") or ""))[excesso:]
+                mantidos = outros + snaps
+            dados["limiares"] = mantidos
+            cfg = dict(_LIMIAR_CONFIG_PADRAO)
+            if isinstance(dados.get("limiar_config"), dict):
+                for k, v in dados["limiar_config"].items():
+                    if k in cfg:
+                        cfg[k] = v
+            if cfg_override is not None:
+                for k, v in cfg_override.items():
+                    if k in cfg:
+                        cfg[k] = v
+            cfg["fallbacks_24h"] = int(_limiar_contadores.get("fallbacks_24h") or 0)
+            cfg["erros_24h"] = int(_limiar_contadores.get("erros_24h") or 0)
+            cfg["contadores_data"] = _limiar_contadores.get("data") or _limiar_data_hoje()
+            dados["limiar_config"] = cfg
+            ok = _seguro(b2_salvar, LIMIAR_ESTUDOS_B2, dados)
+            if ok:
+                _limiar_config_cache = dict(cfg)
+                _limiar_config_cache_ts = time.time()
+            return bool(ok)
+        except Exception as e:
+            log(f"[Limiar] Falha ao gravar estudos_mercado.json: {e}")
+            return False
+
+
+def _limiar_snapshot_horario(sinais):
+    """LD4: 1 snapshot/hora por símbolo e direção (4 símbolos x 2 direções x 24h = 192/dia, ~40 KB/dia).
+    Chamado a cada varredura com os sinais do ciclo; só grava quando a hora (Brasília) virou."""
+    global _limiar_ultimo_snapshot_hora
+    try:
+        agora_br = datetime.now(timezone(timedelta(hours=-3)))
+        hora = agora_br.strftime("%Y-%m-%dT%H")
+        if hora == _limiar_ultimo_snapshot_hora:
+            return
+        _limiar_ultimo_snapshot_hora = hora
+        ts = agora_br.isoformat(timespec="seconds")
+        novos = []
+        for simbolo, sinal in (sinais or {}).items():
+            if not sinal:
+                continue
+            for lado, lado_nome in (("BUY", "LONG"), ("SELL", "SHORT")):
+                lim = limiar_dinamico(simbolo, lado, sinal)
+                novos.append({"ts": ts, "tipo": "snapshot", "simbolo": simbolo, "lado": lado_nome,
+                              "limiar": lim["limiar"], "motivo": lim["motivo"],
+                              "dist_ema200_pct": lim["dist_ema200_pct"], "cruz_ema200": lim["cruz_ema200"],
+                              "atr_pct": lim["atr_pct"], "vol_ratio": lim["vol_ratio"],
+                              "score_atual": sinal.get("score")})
+        if novos:
+            _limiar_estudos_gravar(novos)
+            log(f"[Limiar] Snapshot horário: {len(novos)} registros (hora {hora}).")
+    except Exception as e:
+        log(f"[Limiar] Snapshot horário não gravado: {e}")
+
+
+def _limiar_registrar_entrada(trade):
+    """LD4: 1 registro por entrada em limiares[] (tipo 'entrada'), com trade_id ligando ao
+    historico_trades.json. Só existe se o trade carrega o limiar da entrada (trades abertos antes
+    desta versão fecham sem ele — e ficam sem o registro, sem erro)."""
+    try:
+        if trade.get("limiar_entrada") is None:
+            return
+        ts = trade.get("entrada_ts") or trade.get("saida_ts") or time.time()
+        _limiar_estudos_gravar([{
+            "ts": _limiar_iso(ts), "tipo": "entrada", "simbolo": trade.get("simbolo"),
+            "lado": trade.get("lado"), "limiar": trade.get("limiar_entrada"),
+            "motivo": trade.get("limiar_motivo"), "dist_ema200_pct": trade.get("dist_ema200_pct"),
+            "cruz_ema200": trade.get("cruz_ema200"), "atr_pct": trade.get("atr_entrada_pct"),
+            "vol_ratio": trade.get("vol_ratio"), "score_atual": trade.get("score"),
+            "trade_id": trade.get("id"),
+        }])
+    except Exception as e:
+        log(f"[Limiar] Registro de entrada não gravado: {e}")
+
+
+def _limiar_kill_switch_verificar():
+    """LD3: kill-switch da faixa ±1. Se os trades admitidos com |score|=1 perdem em média <= -0,50 USDT
+    com n>=12, R4/R5 são desligados (o piso efetivo volta a 2) — global, ou só o símbolo quando só ele
+    perde. Aviso imediato no Telegram; religar só com aprovação do Danilo."""
+    try:
+        h = _hist_carregar()
+        s1 = [t for t in h if isinstance(t, dict) and t.get("score") is not None
+              and abs(int(t["score"])) == 1 and t.get("liquido") is not None]
+        if len(s1) < 12:
+            return
+        cfg = _limiar_config_carregar()
+        if not cfg.get("faixa_1_ativa", True):
+            return  # já desligado globalmente: nada a fazer
+        mudou, linhas = False, []
+        media = sum(float(t["liquido"]) for t in s1) / len(s1)
+        if media <= -0.50:
+            cfg["faixa_1_ativa"] = False
+            mudou = True
+            linhas.append(f"todos os pares: média(|s|=1) {media:+.2f} USDT em n={len(s1)}")
+        else:
+            por_sim = {}
+            for t in s1:
+                por_sim.setdefault(t.get("simbolo"), []).append(t)
+            off = list(cfg.get("faixa_1_off") or [])
+            for simb, trades in sorted(por_sim.items()):
+                if len(trades) >= 12:
+                    m = sum(float(t["liquido"]) for t in trades) / len(trades)
+                    if m <= -0.50 and simb not in off:
+                        off.append(simb)
+                        linhas.append(f"{simb}: média(|s|=1) {m:+.2f} USDT em n={len(trades)}")
+            if linhas:
+                cfg["faixa_1_off"] = off
+                mudou = True
+        if mudou:
+            _limiar_config_salvar(cfg)
+            msg = ("⚠️ Kill-switch do limiar ±1: R4/R5 desligados — o piso efetivo volta a 2.\n"
+                   + "\n".join("• " + l for l in linhas)
+                   + "\nReligar só com aprovação do Danilo.")
+            log(f"[Limiar] {msg}")
+            _seguro(_tg_enviar_com_voz, msg)
+    except Exception as e:
+        log(f"[Limiar] Kill-switch não verificado: {e}")
+
+
+def _avaliar_direcoes(sinal, limiar=None):
     """Avalia o mercado nas duas direções com o mesmo critério (simétrico):
-    score >= +SCORE_MIN -> LONG | score <= -SCORE_MIN -> SHORT | caso contrário WAIT (zona neutra, sem LLM)."""
+    score >= +limiar -> LONG | score <= -limiar -> SHORT | caso contrário WAIT (zona neutra, sem LLM).
+    limiar=None usa SCORE_MIN (piso via env, padrão 1): os call sites de exibição (watchlist, resumo do
+    ciclo) mantêm o comportamento antigo; _avaliar_candidato passa o limiar dinâmico do candidato."""
     if not sinal:
         return None
+    lim = int(limiar) if limiar is not None else SCORE_MIN
     score = int(sinal["score"])
-    if score >= SCORE_MIN:
+    if score >= lim:
         direcao, lado = "LONG", "BUY"
-    elif score <= -SCORE_MIN:
+    elif score <= -lim:
         direcao, lado = "SHORT", "SELL"
     else:
         direcao, lado = "WAIT", None
@@ -2728,7 +3068,13 @@ def _processar_pos_fechamento(simbolo, decisao=None):
            "vol_ratio": est.get(_k("entrada_vol", simbolo)), "feat": est.get(_k("entrada_feat", simbolo)) or {},
            "pico_pnl": info.get("pico_pnl"), "comp": est.get(_k("entrada_comp", simbolo)),
            "piso": info.get("stop_liquido_atual"), "regras": est.get(_k("entrada_regras", simbolo)),
-           "motivo_entrada": est.get(_k("entrada_motivo", simbolo))}
+           "motivo_entrada": est.get(_k("entrada_motivo", simbolo)),
+           "limiar_entrada": est.get(_k("entrada_limiar", simbolo)),
+           "limiar_motivo": est.get(_k("entrada_limiar_motivo", simbolo)),
+           "limiar_base": est.get(_k("entrada_limiar_base", simbolo)),
+           "dist_ema200_pct": est.get(_k("entrada_limiar_dist", simbolo)),
+           "cruz_ema200": est.get(_k("entrada_limiar_cruz", simbolo)),
+           "atr_entrada_pct": est.get(_k("entrada_limiar_atr", simbolo))}
     try:
         fills = _fills_desde(simbolo, _inicio_posicao_ms(est, simbolo))
         lado_fecha = "SELL" if lado == "LONG" else "BUY"
@@ -2827,11 +3173,14 @@ def _categoria_bloqueio(motivo):
     if m.startswith("llm"):
         return "LLM não confirmou"
     for chave, nome in (
+        # "abaixo do limiar" e "fraco (score" primeiro: as mensagens WAIT do limiar dinâmico citam o motivo
+        # (ex.: "cruz EMA200 2-3") e cairiam em "contra a EMA200 de 1h" se "ema200" fosse checado antes.
+        ("abaixo do limiar", "score abaixo do limiar"), ("fraco (score", "score fraco"),
         ("supervisor", "supervisor (pausa do par)"), ("seletor", "seletor (regime que perde)"), ("lateral", "mercado lateral (EMA200)"),
         ("ema200", "contra a EMA200 de 1h"), ("volume fraco", "volume fraco"),
         ("tendência 15m/1h", "tendência 15m/1h desalinhada"), ("volatilidade baixa", "volatilidade baixa"),
         ("rsi esticado", "RSI esticado"), ("funding", "funding caro"), ("zona neutra", "score neutro"),
-        ("fraco (score", "score fraco"), ("cooldown", "cooldown pós-stop"), ("pausa", "pausa por perdas/manual"),
+        ("cooldown", "cooldown pós-stop"), ("pausa", "pausa por perdas/manual"),
         ("limite de perda", "limite de perda diária"), ("evitando repetir", "repetição após prejuízo"),
         ("não cobre", "alvo não cobre o custo"), ("margem", "limite de margem"), ("spread", "spread largo"),
         ("sem dados", "sem dados técnicos"),
@@ -2898,8 +3247,11 @@ def _checar_dimensionamento(saldo_usdt, preco, stop_pct, simbolo, abertas, saldo
 
 def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
     """Filtros locais (sem LLM) de um ativo: bloqueios, força do score, vetos, custo/alvo e repetição após perda.
-    Mesmos critérios e mensagens para todos os pares; 'eligivel' = pode seguir para confirmação/entrada."""
-    r = {"simbolo": simbolo, "sinal": sinal, "av": _avaliar_direcoes(sinal), "eligivel": False, "motivo": ""}
+    Mesmos critérios e mensagens para todos os pares; 'eligivel' = pode seguir para confirmação/entrada.
+    O limiar aqui é o DINÂMICO (LD1): calculado antes de r["av"] porque a direção avaliada já depende
+    dele — o score só vira LONG/SHORT se passar do limiar daquele par e direção neste ciclo."""
+    lim = limiar_dinamico(simbolo, "BUY" if (sinal and sinal["score"] > 0) else "SELL", sinal) if sinal else None
+    r = {"simbolo": simbolo, "sinal": sinal, "av": _avaliar_direcoes(sinal, lim["limiar"] if lim else None), "eligivel": False, "motivo": ""}
     bloqueio = _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo)
     if bloqueio:
         r["motivo"] = bloqueio
@@ -2914,7 +3266,7 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
     lado_ruim = (
         stats["n"] >= MIN_AMOSTRA_LADO and stats["winrate"] < 0.35 and stats["media"] < 0
     )
-    exigido = SCORE_FORTE if lado_ruim else SCORE_MIN
+    exigido = max(lim["limiar"], SCORE_FORTE) if lado_ruim else lim["limiar"]  # LD1/LD2: lado ruim mantém o piso ±3
     licoes = carregar_licoes_trades()
     ultimo_neg = next(
         (x for x in reversed(licoes.get("alertas_negativos", []))
@@ -2924,20 +3276,26 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
     veto = _vetos_sinal(lado_local, sinal) if forca else None
     sl_pct, tp_alvo, custo_rt, alvo_ok = _planejar_stop_alvo(sinal["atr_pct"], lado_local, sinal.get("funding_pct"))
     r.update({"forca": forca, "lado_local": lado_local, "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
-              "sl_pct": sl_pct, "tp_alvo": tp_alvo, "custo_rt": custo_rt})
+              "sl_pct": sl_pct, "tp_alvo": tp_alvo, "custo_rt": custo_rt,
+              "limiar": lim["limiar"], "limiar_motivo": lim["motivo"], "limiar_base": lim["base"],
+              "limiar_dist": lim["dist_ema200_pct"], "limiar_cruz": lim["cruz_ema200"],
+              "limiar_atr": lim["atr_pct"], "limiar_vol": lim["vol_ratio"],
+              "limiar_fallback": lim["fallback"]})
     mov_esp = float(sinal["atr_pct"]) * ATR_HORIZ_MULT  # quanto o mercado costuma andar em ~1h
     r["mov_esp"] = mov_esp
 
     if forca < exigido:
-        if forca < SCORE_MIN:
+        if forca < lim["limiar"]:
+            lado_nome = _nome_direcao(lado_local)
+            exig_txt = f">= +{lim['limiar']}" if lado_local == "BUY" else f"<= -{lim['limiar']}"
             r["motivo"] = (
-                f"WAIT: score {sinal['score']:+d} na zona neutra (-{SCORE_MIN - 1}..+{SCORE_MIN - 1}); "
-                f"LONG exige >= +{SCORE_MIN} e SHORT <= -{SCORE_MIN}; sem chamar LLM."
+                f"WAIT: score {sinal['score']:+d} abaixo do limiar {lado_nome} {lim['limiar']} "
+                f"({lim['motivo']}); {lado_nome} exige {exig_txt} neste ciclo; sem chamar LLM."
             )
         else:
             r["motivo"] = (
-                f"Sinal {_nome_direcao(lado_local)} fraco (score {sinal['score']:+d}, exigido {exigido}"
-                f"{' - lado com histórico ruim' if lado_ruim else ''}); sem chamar LLM."
+                f"Sinal {_nome_direcao(lado_local)} fraco (score {sinal['score']:+d}, limiar {lim['limiar']} "
+                f"({lim['motivo']}), exigido {exigido} - lado com histórico ruim); sem chamar LLM."
             )
     elif veto:
         r["motivo"] = f"Veto {_nome_direcao(lado_local)} (score {sinal['score']:+d}): {veto}."
@@ -3017,6 +3375,7 @@ def analisar_e_operar():
     sinais = {BINANCE_SYMBOL: sinal}
     for w in watchlist:
         sinais[w["simbolo"]] = w["sinal"]
+    _seguro(_limiar_snapshot_horario, sinais)  # LD4: 1 snapshot/hora por símbolo e direção
 
     abertas = []
     if operar_multi:
@@ -3080,7 +3439,7 @@ def analisar_e_operar():
             _registrar_wait({**log_acao, "decisao": d}, d["motivo"], preco)
             return _concluir_ciclo(d, av)
 
-        # 3) Filtros locais (cooldown, pausa, limite diário, score ±SCORE_MIN, vetos, custo/alvo) em cada ativo
+        # 3) Filtros locais (cooldown, pausa, limite diário, score ±limiar dinâmico, vetos, custo/alvo) em cada ativo
         avaliacoes = [_avaliar_candidato(c["simbolo"], c["sinal"], saldo_usdt, res_detalhado) for c in candidatos]
         # Cripto anda junta: não abre outra posição na mesma direção de uma que já está aberta
         _dir_abertas = {}
@@ -3094,10 +3453,11 @@ def analisar_e_operar():
                                 f"{_nome_direcao(_a['lado_local'])} (pares correlacionados; máx. {MAX_MESMA_DIRECAO} por direção).")
         _contar_bloqueios(avaliacoes)
         elegiveis = [a for a in avaliacoes if a["eligivel"]]
-        def _nota(a):  # |score| > relação alvo/custo (retorno líquido esperado) > volume
+        def _nota(a):  # margem acima do limiar dinâmico > |score| > relação alvo/custo > volume (LD2/P3)
             sg = a["sinal"] or {}
             razao = ((a.get("mov_esp") or a["tp_alvo"]) / a["custo_rt"]) if (a.get("mov_esp") or a.get("tp_alvo")) and a.get("custo_rt") else 0.0
-            return (abs(sg.get("score", 0)), razao, sg.get("vol_ratio") or 0.0)
+            lim = a.get("limiar") or 2
+            return (abs(sg.get("score", 0)) - lim, abs(sg.get("score", 0)), razao, sg.get("vol_ratio") or 0.0)
         if elegiveis:  # o melhor da lista leva a única vaga
             sel = max(elegiveis, key=_nota)
         else:
@@ -3161,9 +3521,16 @@ def analisar_e_operar():
                     )
                 licoes_txt = resumo_licoes_para_prompt()
                 dados_mercado = buscar_dados_mercado_diretos(simbolo)
+                dist_txt = f"{sel['limiar_dist']:+.2f}%" if sel.get("limiar_dist") is not None else "n/d"
+                cruz_txt = sel.get("limiar_cruz") if sel.get("limiar_cruz") is not None else "n/d"
+                atr_txt = f"{sel.get('limiar_atr')}%" if sel.get("limiar_atr") is not None else "n/d"
+                vol_txt = f"x{sel.get('limiar_vol')}" if sel.get("limiar_vol") is not None else "n/d"
+                lim_txt = (f"limiar {lado_local} {sel.get('limiar')} neste ciclo (base {sel.get('limiar_base')}, "
+                           f"{sel.get('limiar_motivo')}); dist. EMA200 {dist_txt} | {cruz_txt} cruz./24h | "
+                           f"ATR {atr_txt} | vol {vol_txt}")
                 prompt = f"""Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.
 Objetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.
-O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia {_nome_direcao(lado_local)} / {lado_local} (score {sinal['score']:+d} de 4; limiar ±{SCORE_MIN}): RSI15m={sinal['rsi']}, ATR15m={sinal['atr_pct']}%, momentum 2h={sinal['mom_2h_pct']}%, tendência 1h={sinal['tendencia_1h']}, funding={sinal.get('funding_pct')}%.
+O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia {_nome_direcao(lado_local)} / {lado_local} (score {sinal['score']:+d} de 4; {lim_txt}): RSI15m={sinal['rsi']}, ATR15m={sinal['atr_pct']}%, momentum 2h={sinal['mom_2h_pct']}%, tendência 1h={sinal['tendencia_1h']}, funding={sinal.get('funding_pct')}%.
 Plano: stop {sl_pct:.2f}%, alvo {tp_alvo:.2f}% (RR 1:{ALVO_RR:g}), custo total estimado (taxas+funding) ~{custo_rt:.2f}%.
 Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.
 Dados diretos de mercado: {dados_mercado}
@@ -3229,6 +3596,7 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
             }
 
     decisao["simbolo"] = simbolo
+    lim_entrada = sel if not TESTE_AUTO_DEMO else None  # limiar dinâmico do candidato escolhido (LD1/LD4)
     _anotar_decisao(decisao, av)
     log_acao["decisao"] = decisao
 
@@ -3307,6 +3675,12 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                     _k("entrada_score", simbolo): sinal["score"] if sinal else None,
                     _k("entrada_vol", simbolo): sinal.get("vol_ratio") if sinal else None,
                     _k("entrada_comp", simbolo): (sinal.get("componentes") if sinal else None),
+                    _k("entrada_limiar", simbolo): (lim_entrada or {}).get("limiar"),
+                    _k("entrada_limiar_motivo", simbolo): (lim_entrada or {}).get("limiar_motivo"),
+                    _k("entrada_limiar_base", simbolo): (lim_entrada or {}).get("limiar_base"),
+                    _k("entrada_limiar_dist", simbolo): (lim_entrada or {}).get("limiar_dist"),
+                    _k("entrada_limiar_cruz", simbolo): (lim_entrada or {}).get("limiar_cruz"),
+                    _k("entrada_limiar_atr", simbolo): (lim_entrada or {}).get("limiar_atr"),
                     _k("entrada_regras", simbolo): (_seguro(_regras_casam_sombra, sinal, simbolo, acao) or []),
                     "entradas_ts": [float(t) for t in (estado.get("entradas_ts") or []) if time.time() - float(t) < 86400] + [time.time()],
                     _k("entrada_feat", simbolo): ({"atr": sinal.get("atr_pct"), "rsi": sinal.get("rsi"),
@@ -3401,7 +3775,7 @@ def montar_relatorio_de_hora_em_hora():
 
     bloco_dir = (
         f"\n🧭 Direção (avaliações acumuladas): LONG {_cont_direcoes['LONG']} | SHORT {_cont_direcoes['SHORT']} "
-        f"| WAIT {_cont_direcoes['WAIT']} | limiar LONG >= +{SCORE_MIN} / SHORT <= -{SCORE_MIN}"
+        f"| WAIT {_cont_direcoes['WAIT']} | limiar dinâmico 1–4 (por moeda/momento)"
     )
     if _ultimo_sinal_info:
         bloco_dir += f"\n🧭 Último ciclo: {_ultimo_sinal_info.get('resumo', '')}"
@@ -5788,8 +6162,16 @@ def _registrar_trade_lote_fechado(simbolo, ctx, realizado, taxas, liquido, estad
         "regras_sombra": ctx.get("regras") or estado.get(_k("entrada_regras", simbolo)) or [],
         "comp": ctx.get("comp") or estado.get(_k("entrada_comp", simbolo)),
         "motivo_entrada": ctx.get("motivo_entrada") or estado.get(_k("entrada_motivo", simbolo)),
+        "limiar_entrada": ctx.get("limiar_entrada") if ctx.get("limiar_entrada") is not None else estado.get(_k("entrada_limiar", simbolo)),
+        "limiar_motivo": ctx.get("limiar_motivo") or estado.get(_k("entrada_limiar_motivo", simbolo)),
+        "limiar_base": ctx.get("limiar_base") if ctx.get("limiar_base") is not None else estado.get(_k("entrada_limiar_base", simbolo)),
+        "dist_ema200_pct": ctx.get("dist_ema200_pct") if ctx.get("dist_ema200_pct") is not None else estado.get(_k("entrada_limiar_dist", simbolo)),
+        "cruz_ema200": ctx.get("cruz_ema200") if ctx.get("cruz_ema200") is not None else estado.get(_k("entrada_limiar_cruz", simbolo)),
+        "atr_entrada_pct": ctx.get("atr_entrada_pct") if ctx.get("atr_entrada_pct") is not None else estado.get(_k("entrada_limiar_atr", simbolo)),
     })
     _hist_registrar(trade)       # alimenta supervisor (pausa/risk-off) e auditor
+    _seguro(_limiar_registrar_entrada, trade)   # LD4: 1 registro por entrada em limiares[] (B2)
+    _seguro(_limiar_kill_switch_verificar)      # LD3: média(|s|=1) <= -0,50 com n>=12 desliga R4/R5
     registrar_trade_lote(trade)  # alimenta o lote de meta
     _seguro(_regras_atualizar, trade)  # o resultado deste trade confirma ou derruba regras em sombra e descobre novas
     _seguro(_relatar_trade_telegram, trade)  # mini relatório deste trade no Telegram
@@ -5890,7 +6272,8 @@ def _hist_registrar(trade):
             return
         h.append({k: trade.get(k) for k in ("id", "simbolo", "lado", "liquido", "pnl_bruto", "taxas_funding",
                                            "motivo_saida", "entrada_ts", "saida_ts", "score", "vol_ratio", "atr", "rsi", "hora",
-                                           "entrada_preco", "saida_preco", "pico_pnl", "comp", "motivo_entrada", "piso", "regras_sombra")})
+                                           "entrada_preco", "saida_preco", "pico_pnl", "comp", "motivo_entrada", "piso", "regras_sombra",
+                                           "limiar_entrada", "limiar_motivo", "limiar_base", "dist_ema200_pct", "cruz_ema200", "atr_entrada_pct")})
         del h[:-200]
         try:
             tmp = HISTORICO_ARQUIVO + ".tmp"
@@ -6803,6 +7186,9 @@ def _relatar_trade_telegram(trade):
         msg += f"\n🎚️ Piso no fechamento {float(trade['piso']):+.2f} | deslize {liq - float(trade['piso']):+.2f} USDT"
     if trade.get("regras_sombra"):
         msg += "\n🧪 Regras em teste que este trade casou: " + ", ".join(trade["regras_sombra"])[:160]
+    if trade.get("limiar_entrada") is not None:
+        msg += (f"\n🎯 Limiar de entrada {trade['limiar_entrada']} (base {trade.get('limiar_base')}, "
+                f"{trade.get('limiar_motivo')})")
     _tg_enviar_com_voz(msg)
 
 
@@ -9217,7 +9603,7 @@ def main():
     custo_rt = _custo_total_taxas_pct()
     log(
         f"[Config] Alavancagem fixa {LEVERAGE}x | margem máx. {MAX_CAPITAL_PCT*100:.0f}% por trade | até {MAX_OPEN_POSITIONS} posições simultâneas (pares diferentes) | pares: {', '.join(_simbolos_operaveis())} | custo total est. ~{custo_rt:.2f}% | "
-        f"stop {STOP_MIN_PCT}-{STOP_MAX_PCT}% | RR {ALVO_RR} | LONG >= +{SCORE_MIN} / SHORT <= -{SCORE_MIN} | cooldown {COOLDOWN_ORDEM_SEG}s"
+        f"stop {STOP_MIN_PCT}-{STOP_MAX_PCT}% | RR {ALVO_RR} | limiar dinâmico 1-4 (piso env SCORE_MIN={SCORE_MIN}) | cooldown {COOLDOWN_ORDEM_SEG}s"
     )
 
     log(
