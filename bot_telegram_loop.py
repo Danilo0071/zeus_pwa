@@ -2737,8 +2737,29 @@ def _salvar_pos(simbolo, **campos):
     salvar_estado(**{_k(c, simbolo): v for c, v in campos.items()})
 
 
+_leque_cache = {"ts": 0.0, "pares": None}
+
+
+def _leque_pares_cache():
+    """Leque vigente (BTC âncora + 2ª vaga do grupo) lido de estudos_mercado.json, com cache de 60 s.
+    Sem módulo ou sem leitura do B2, devolve a watchlist legada — fail-open, nada muda."""
+    agora = time.time()
+    if _leque_cache["pares"] is not None and agora - _leque_cache["ts"] < 60:
+        return list(_leque_cache["pares"])
+    pares = list(WATCHLIST_SYMBOLS) or [BINANCE_SYMBOL]
+    try:
+        if _SENTIMENTO_MOD is not None:
+            estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+            if estado == "ok" and isinstance(dados, dict):
+                pares = list(_SENTIMENTO_MOD.leque_pares(dados))
+    except Exception:
+        pass
+    _leque_cache.update(ts=agora, pares=list(pares))
+    return list(pares)
+
+
 def _watchlist_outros():
-    return [s for s in WATCHLIST_SYMBOLS if s != BINANCE_SYMBOL][:WATCHLIST_MAX]
+    return [s for s in _leque_pares_cache() if s != BINANCE_SYMBOL][:WATCHLIST_MAX]
 
 
 def _multi_ativo_ativo():
