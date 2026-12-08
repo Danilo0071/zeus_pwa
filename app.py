@@ -3165,7 +3165,7 @@ def sincronizar_e_responder_telegram(responder_fn=None) -> int:
                     )
                     fonte = "Wikipédia"
             except Exception as e_web:
-                ctx_web = f"[erro busca web: {type(e_web)._name_}: {e_web}]"
+                ctx_web = f"[erro busca web: {type(e_web).__name__}: {e_web}]"
                 fonte = "Diagnóstico"
         if ctx_web and ctx_web.strip():
             response = (
