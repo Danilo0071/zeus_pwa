@@ -3613,6 +3613,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         if (not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
                 and time.time() - ent_ts >= MAX_HOLD_SEG):
             codigo = "TIMEOUT"
+        saida_ctx = None
         if codigo:
             if codigo == "STEP_TRAILING_TP":
                 motivo = (f"STEP_TRAILING_TP — degrau {ult_novo} travado em {stop_novo:+.2f} USDT líquidos "
@@ -3627,13 +3628,36 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 motivo = f"QUICK_TP — teto de {QUICK_TP_CAP_USDT:.2f} USDT atingido (pnl líquido {pnl:+.4f})"
             else:
                 motivo = f"STOP_LOSS — pnl líquido {pnl:+.4f} <= stop {stop_novo:+.4f} USDT"
-            if fechar_posicao(pos, motivo, simbolo):
-                _tg_enviar_com_voz(f"🔒 Zeus fechou {lado} {simbolo} ({pos['qtd']}): {motivo}")
-                return {"acao": "FECHAR", "motivo": motivo, "tamanho": abs(pos["qtd"]), "simbolo": simbolo,
-                        "codigo": codigo, "pnl_liquido": pnl}
-            return None  # falhou: tenta de novo no próximo tick (3s)
-        _seguro(_manter_protecoes_exchange, pos, _pct_stop_liquido(pos, stop_novo, comp), simbolo)
+            saida_ctx = {"codigo": codigo, "motivo": motivo, "pnl": pnl, "stop": stop_novo,
+                         "degrau": ult_novo, "ent_ts": ent_ts, "lado": lado, "comp": comp}
+        else:
+            _seguro(_manter_protecoes_exchange, pos, _pct_stop_liquido(pos, stop_novo, comp), simbolo)
+    # FIM do `with _lock_ordens`: a consulta ao analista (LLM) roda FORA do
+    # lock — a vigília é de 3 s sem LLM e o chamar_ia pode levar ~30 s no pior
+    # caso (4 provedores x TIMEOUT_IA=(4, 8)). O stop na exchange continua
+    # armado enquanto o analista decide; o próximo tick reavalia tudo.
+    if saida_ctx is None:
         return None
+    codigo = saida_ctx["codigo"]
+    motivo = saida_ctx["motivo"]
+    pnl = saida_ctx["pnl"]
+    stop_novo = saida_ctx["stop"]
+    ult_novo = saida_ctx["degrau"]
+    ent_ts = saida_ctx["ent_ts"]
+    lado = saida_ctx["lado"]
+    if _SAIDA_MOD is not None:
+        dec_saida = _seguro(_saida_consultar_analista, pos, simbolo, saida_ctx)
+        if isinstance(dec_saida, dict) and dec_saida.get("acao") == "SEGURAR":
+            return None  # analista segurou (cache + registro já feitos); o próximo tick vigia
+        if isinstance(dec_saida, dict) and dec_saida.get("acao") == "SAIR" and dec_saida.get("revalidar"):
+            log(f"[Saída] {simbolo}: gatilho {codigo} desfeito durante a consulta ao analista; mantendo.")
+            return None
+    # Sem módulo, sem consulta ou com SAIR: executa a saída como planejado.
+    if fechar_posicao(pos, motivo, simbolo):
+        _tg_enviar_com_voz(f"🔒 Zeus fechou {lado} {simbolo} ({pos['qtd']}): {motivo}")
+        return {"acao": "FECHAR", "motivo": motivo, "tamanho": abs(pos["qtd"]), "simbolo": simbolo,
+                "codigo": codigo, "pnl_liquido": pnl}
+    return None  # falhou: tenta de novo no próximo tick (3s)
 
 
 def _processar_pos_fechamento(simbolo, decisao=None):
