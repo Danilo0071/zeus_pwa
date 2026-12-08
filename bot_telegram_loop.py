@@ -3686,7 +3686,11 @@ def _processar_pos_fechamento(simbolo, decisao=None):
             break
 
     mud = {"stop_liquido_atual": None, "ultimo_degrau_armado": 0, "taxa_entrada_usdt": None,
-           "parcial_50_feita": None, "parcial_fator": None}  # L2: limpa os flags da parcial
+           "parcial_50_feita": None, "parcial_fator": None,
+           "saida_segurar_ate": None, "saida_segurar_codigo": None, "saida_segurar_degrau": None,
+           "saida_segurar_alvo_usdt": None, "saida_segurar_stop_usdt": None,
+           "saida_segurar_motivo": None, "saida_segurar_ts": None,
+           "saida_ultima_consulta_ts": None, "saida_consulta_ts": None}  # L2: limpa os flags da parcial + o cache de SEGURAR da saída analisada
     if str(motivo).startswith("STOP_LOSS"):
         mud["cooldown_ate"] = time.time() + COOLDOWN_APOS_STOP_SEG
         log(f"[Trade] STOP_LOSS: cooldown de {COOLDOWN_APOS_STOP_SEG}s antes de novas entradas.")
@@ -3695,6 +3699,7 @@ def _processar_pos_fechamento(simbolo, decisao=None):
     cd = mud.pop("cooldown_ate")
     salvar_estado(**{**{_k(c, simbolo): v for c, v in mud.items()}, "cooldown_ate": cd})
     _info_vigia.pop(simbolo, None)
+    _saida_em_consulta.pop(simbolo, None)  # consulta em andamento (se houver) morre com a posição
 
 
 def gerir_posicao(sinal=None, simbolo=None, pos=_SEM_POS):
