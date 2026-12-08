@@ -24,11 +24,11 @@ preservadas na escrita):
 
 REGRA DOS 60% (Danilo, 08/12): o agente ELE MESMO averigua o boato
 (fontes, quem espalhou, corroboracao, historico, plausibilidade) e
-estima a probabilidade de virar fato. Se p > 60%, o boato ARRISCA COMO
+estima a probabilidade de virar fato. Se p ≥ 60%, o boato ARRISCA COMO
 FATO: pesa no analista com o MESMO peso de uma noticia confirmada.
 Abaixo disso, peso reduzido proporcional a probabilidade (fator p/100).
 Logica: quem compra no boato ganha no fato; quem espera o fato ja
-perdeu a onda. O salto em 60 -> 61 (fator 0,60 -> 1,00) e deliberado
+perdeu a onda. O salto em 59 -> 60 (fator 0,59 -> 1,00) e deliberado
 e esta registrado no motivo de cada boato.
 
 COMO PESA NO ANALISTA (mesmo padrao da #83, sem veto, sem entrada
@@ -129,7 +129,7 @@ MAX_NOTICIAS = 200
 MAX_BOATOS = 200
 MAX_ITENS_FONTE = 50             # teto de itens lidos por fonte/varredura
 LOTE_LLM_MAX_ITENS = 10          # teto de itens por chamada LLM
-LIMIAR_BOATO_FATO = 60           # p > 60 => pesa como fato (fator 1,0)
+LIMIAR_BOATO_FATO = 60           # p >= 60 => pesa como fato (fator 1,0)
 HTTP_TIMEOUT_SEG = 10
 
 # Palavras de rumor (texto normalizado, sem acento). Um item com qualquer
@@ -403,11 +403,11 @@ def estimar_probabilidade_boato(item, n_fontes=1, fonte_confiavel=False,
 
 def _ajuste_calibracao(prob, calibracao):
     """+/-10 max, so com amostra minima (n>=10 na faixa): se a faixa
-    >60% acertou pouco no passado, a base cai; se acertou muito, sobe.
+    ≥60% acertou pouco no passado, a base cai; se acertou muito, sobe.
     Sem historico suficiente, 0 (nunca inventa confianca)."""
     if not isinstance(calibracao, dict):
         return 0
-    faixa = "acima60" if prob > LIMIAR_BOATO_FATO else "ate60"
+    faixa = "acima60" if prob >= LIMIAR_BOATO_FATO else "ate60"
     por_faixa = calibracao.get("por_faixa") or {}
     banda = por_faixa.get(faixa) or {}
     n = banda.get("n") or 0
@@ -420,11 +420,11 @@ def _ajuste_calibracao(prob, calibracao):
 
 def fator_peso(probabilidade, eh_boato_item):
     """Fator de peso no analista. Noticia confirmada: 1,0. Boato com
-    p > 60%: 1,0 (arrisca como fato). Boato com p <= 60%: p/100
-    (proporcional a probabilidade). O salto 60 -> 61 e a regra do Danilo."""
+    p ≥ 60%: 1,0 (arrisca como fato). Boato com p < 60%: p/100
+    (proporcional a probabilidade). O salto 59 -> 60 e a regra do Danilo."""
     if not eh_boato_item:
         return 1.0
-    if probabilidade > LIMIAR_BOATO_FATO:
+    if probabilidade >= LIMIAR_BOATO_FATO:
         return 1.0
     return max(0.05, min(1.0, float(probabilidade) / 100.0))
 
@@ -432,8 +432,8 @@ def fator_peso(probabilidade, eh_boato_item):
 def registrar_resultado_boato(b2_get, b2_existe, b2_put, boato_id, resultado):
     """Fecha um boato: resultado em confirmado|desmentido|expirado.
     Atualiza o boato e a calibracao (taxa de acerto por faixa) para o
-    proximo calculo de probabilidade. Previsao 'vai virar fato' = p>60:
-    acerto = (p>60 e confirmado) ou (p<=60 e desmentido/expirado).
+    proximo calculo de probabilidade. Previsao 'vai virar fato' = p>=60:
+    acerto = (p>=60 e confirmado) ou (p<60 e desmentido/expirado).
     Devolve True so quando o B2 confirmou a escrita."""
     if not boato_id or resultado not in ("confirmado", "desmentido", "expirado"):
         return False
@@ -459,8 +459,8 @@ def registrar_resultado_boato(b2_get, b2_existe, b2_put, boato_id, resultado):
                                "acima60": {"n": 0, "acertos": 0}}}
         dados["calibracao_boatos"] = calib
     prob = alvo.get("probabilidade") or 0
-    faixa = "acima60" if prob > LIMIAR_BOATO_FATO else "ate60"
-    previu_fato = prob > LIMIAR_BOATO_FATO
+    faixa = "acima60" if prob >= LIMIAR_BOATO_FATO else "ate60"
+    previu_fato = prob >= LIMIAR_BOATO_FATO
     virou_fato = resultado == "confirmado"
     acerto = (previu_fato and virou_fato) or (not previu_fato and not virou_fato)
     calib["n"] = int(calib.get("n") or 0) + 1
@@ -607,8 +607,8 @@ def resumo_sentimento_24h(dados, agora=None):
                             % (rotulo, len(recentes), pos, neg, neu))
         if chave == "boatos":
             acima = [i for i in recentes
-                     if (i.get("probabilidade") or 0) > LIMIAR_BOATO_FATO]
-            total_linhas.append("  boatos >60%% (pesando como fato): %d"
+                     if (i.get("probabilidade") or 0) >= LIMIAR_BOATO_FATO]
+            total_linhas.append("  boatos ≥60%% (pesando como fato): %d"
                                 % len(acima))
             for item in acima[:5]:
                 total_linhas.append("  • %s — %s (p=%d%%, %s)"
@@ -993,7 +993,8 @@ def _autoteste():
 
         def test_regra_60_limite(self):
             self.assertEqual(fator_peso(61, True), 1.0)
-            self.assertAlmostEqual(fator_peso(60, True), 0.60)
+            self.assertEqual(fator_peso(60, True), 1.0)
+            self.assertAlmostEqual(fator_peso(59, True), 0.59)
             self.assertEqual(fator_peso(90, False), 1.0)
 
         def test_probabilidade_nunca_0_ou_100(self):
@@ -1208,7 +1209,7 @@ def _autoteste():
             dados2, _ = carregar_estudos(b2.get, b2.existe)
             calib = dados2["calibracao_boatos"]
             self.assertEqual(calib["n"], 1)
-            esperado = 1 if prob > 60 else 0
+            esperado = 1 if prob >= 60 else 0
             self.assertEqual(calib["acertos"], esperado)
             self.assertFalse(registrar_resultado_boato(
                 b2.get, b2.existe, b2.put, "BOATO-inexistente", "confirmado"))
@@ -1247,7 +1248,7 @@ def _autoteste():
                                       "por_faixa": {}}}
             texto = resumo_sentimento_24h(dados, AGORA)
             self.assertIn("Sentimento", texto)
-            self.assertIn("boatos >60%", texto)
+            self.assertIn("boatos ≥60%", texto)
             self.assertIn("Calibracao boatos: 4 fechados, 3 acertos", texto)
             self.assertIn("Sem noticias",
                           resumo_sentimento_24h({}, AGORA))

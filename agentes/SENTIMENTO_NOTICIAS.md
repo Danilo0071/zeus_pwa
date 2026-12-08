@@ -65,14 +65,14 @@ nunca 0 nem 100; cada evidência fica registrada no `motivo`):
 
 ### Regra dos 60% (Danilo, 08/12)
 
-> Se a probabilidade estimada for **maior que 60% de se tornar fato, o
+> Se a probabilidade estimada for **60% ou mais de se tornar fato, o
 > boato arrisca como fato** — pesa no analista com o MESMO peso de uma
 > notícia confirmada. Abaixo disso, peso reduzido proporcional à
 > probabilidade (fator = p/100).
 
 Função `fator_peso(prob, eh_boato)`: notícia confirmada → 1,0; boato
-com p > 60 → 1,0; boato com p ≤ 60 → p/100 (ex.: p=30 → 0,30; p=60 →
-0,60). O salto de 0,60 para 1,00 entre p=60 e p=61 é deliberado — é a
+com p ≥ 60 → 1,0; boato com p < 60 → p/100 (ex.: p=30 → 0,30; p=59 →
+0,59). O salto de 0,59 para 1,00 entre p=59 e p=60 é deliberado — é a
 regra do Danilo: quem compra no boato ganha no fato; quem espera o
 fato já perdeu a onda. A probabilidade e o motivo (quais evidências
 pesaram) ficam registrados em cada boato.
@@ -82,7 +82,7 @@ pesaram) ficam registrados em cada boato.
 `registrar_resultado_boato(id, "confirmado"|"desmentido"|"expirado")`
 fecha o boato e atualiza `calibracao_boatos`: `{n, acertos, por_faixa:
 {ate60: {n, acertos}, acima60: {n, acertos}}}`. Acerto = previu fato
-(p>60) e confirmou, ou previu não-fato (p≤60) e desmentiu/expirou.
+(p≥60) e confirmou, ou previu não-fato (p<60) e desmentiu/expirou.
 Com n ≥ 10 numa faixa, o histórico ajusta a base da próxima estimativa
 em até ±10 (`_ajuste_calibracao`) — o agente aprende a calibrar. Sem
 amostra mínima, ajuste zero: nunca inventa confiança.
@@ -100,8 +100,8 @@ para boato, a probabilidade — nunca apresentado como fato.
 | Sinal | Peso no analista |
 |---|---|
 | Notícia confirmada positiva/negativa | ±1,0 (fator cheio) |
-| Boato p > 60% | ±1,0 (como fato — regra dos 60%) |
-| Boato p ≤ 60% | ±p/100 (ex.: p=45 → ±0,45) |
+| Boato p ≥ 60% | ±1,0 (como fato — regra dos 60%) |
+| Boato p < 60% | ±p/100 (ex.: p=45 → ±0,45) |
 | Soma por par (travada em ±2) | delta +1 se soma ≥ +1; −1 se soma ≤ −1; senão 0 |
 
 Exemplo (Messi): boato "Messi pode ir para o time X" com p=75%,
@@ -213,8 +213,8 @@ prompt += linha_sentimento_prompt(par, estudos)
 `python3 agentes/zeus_sentimento.py` — 29 testes mockados, todos PASS
 (B2 em memória, HTTP falso, LLM falso): parse RSS válido/quebrado/vazio;
 regras positiva/negativa/neutra; moedas; detecção de boato; probabilidade
-(corroborado >60, fonte única fraca ≤60, limites 5–95, regra 60→61);
-efeito no analista (notícia ±1, boato >60 como fato, boato fraco não
+(corroborado >60, fonte única fraca ≤60, limites 5–95, regra 59→60);
+efeito no analista (notícia ±1, boato ≥60 como fato, boato fraco não
 decide sozinho, trava em ±1, janela expirada); B2 (preserva `cruzamentos`,
 ilegível não vira ausente); LLM (lote 1 chamada, falha → regras, lote
 vazio → 0 chamadas, teto de 10); varredura completa (dedup, 2ª varredura
