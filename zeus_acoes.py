@@ -21,6 +21,15 @@ from email.message import EmailMessage
 
 import streamlit as st
 
+# Caminhos aprendidos (fontes diretas): import tolerante — sem este
+# arquivo ao lado, o chat segue exatamente como antes.
+try:
+    import zeus_fontes as _fontes
+    _FONTES_OK = True
+except Exception:
+    _fontes = None
+    _FONTES_OK = False
+
 _G = {}
 UA = {"User-Agent": "Mozilla/5.0 (Zeus/3.0)"}
 BINANCE_URL = "https://data-api.binance.vision/api/v3"
@@ -556,7 +565,25 @@ def _chat_normal(prompt: str) -> str:
         )
         return direta
 
+    # Caminhos aprendidos: fonte direta salva (memoria/fontes.json) —
+    # fetch ao vivo, sem LLM e sem busca. Dado fresco: nunca responde
+    # de memoria antiga; a fonte so guarda o CAMINHO (URL + extrator).
+    _tentou_fonte, _host_fonte = False, None
+    if _FONTES_OK:
+        try:
+            _resp_fonte, _tentou_fonte, _host_fonte = _fontes.responder(
+                prompt, b2_get, b2_put)
+        except Exception:
+            _resp_fonte, _tentou_fonte, _host_fonte = None, False, None
+        if _resp_fonte:
+            ss.messages.append({"role": "assistant", "content": _resp_fonte})
+            g["add_message"](sid, "user", prompt)
+            g["add_message"](sid, "assistant", _resp_fonte)
+            ss.last_info = "🛡️ Fonte direta: " + (_host_fonte or "")
+            return _resp_fonte
+
     prompt_llm, fonte_web = g["enriquecer_com_web"](prompt)
+    _texto_fontes = prompt_llm
     ctx = mem_contexto(prompt)
     base_sys = g.get("SYS_PROMPT", "")
     if ctx:
@@ -577,11 +604,28 @@ def _chat_normal(prompt: str) -> str:
             resp = ("📡 As IAs não responderam. Busquei na internet por conta própria:\n\n"
                     + ctx_web[:3800] + f"\n\n(Fonte: {fonte})")
             ok, prov, fonte_web = True, "Web Search", fonte
+            _texto_fontes = ctx_web
         else:
             resp = ("Não consegui contatar as IAs nem obter resultado útil na web agora. "
                     "Tente reformular ou veja o status das chaves no menu lateral.")
             prov = "sem resposta"
             ss.last_info = "⚠️ IAs e web indisponíveis no momento"
+    if ok and _FONTES_OK and fonte_web not in ("llm_direto", "fallback_llm"):
+        # Aprende o caminho a partir do texto da busca (que traz as
+        # URLs). prompt_llm ja contem o bloco [DADOS DA INTERNET]; no
+        # fallback sem LLM, o texto e ctx_web.
+        try:
+            _fontes.aprender(prompt, _texto_fontes, b2_get, b2_put)
+        except Exception:
+            pass
+    if _tentou_fonte:
+        # Honestidade: a fonte salva falhou e a resposta veio da busca
+        # normal — diz isso, em vez de fingir que foi direto na fonte.
+        # Vale tambem quando a LLM falhou (ok=False): o aviso nao se
+        # perde junto com a resposta (correcao O2).
+        resp += ("\n\n⚠️ Tentei a fonte salva (%s) primeiro, mas não "
+                 "consegui o dado lá — caí para a busca normal."
+                 % (_host_fonte or "fonte direta"))
     g["add_message"](sid, "user", prompt)
     ss.messages.append({"role": "assistant", "content": resp})
     g["add_message"](sid, "assistant", resp)

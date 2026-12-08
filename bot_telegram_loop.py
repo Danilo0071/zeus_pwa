@@ -90,6 +90,14 @@ try:
 except Exception:
     _MISSAO_MOD = None
 ZEUS_MISSAO_OK = _MISSAO_MOD is not None
+try:
+    import zeus_fontes as _FONTES_MOD
+except Exception:
+    _FONTES_MOD = None
+ZEUS_FONTES_OK = _FONTES_MOD is not None
+# Aviso honesto pendente quando a fonte direta falhou e a resposta veio
+# da busca normal (gerar_resposta): host da fonte, ou None.
+_FONTES_FALHA_PENDENTE = None
 _ASSISTENTE_ESTADO_ARQUIVO = os.path.join(_ASSISTENTE_DIR, "assistente_estado.json")
 # (orquestrador e TEMAS são importados de forma preguiçosa, só quando usados)
 
@@ -625,6 +633,55 @@ def b2_salvar(nome_arquivo, dados):
     return False
 
 
+def _tg_fontes_b2_get(chave):
+    """Adaptador b2_get(chave) -> bytes para zeus_fontes.
+
+    FileNotFoundError quando a chave nao existe; RuntimeError quando a
+    leitura falhou de verdade. b2_baixar sozinho nao distingue ausencia
+    de erro (devolve None nos dois casos), e b2_listar com o prefixo
+    da chave tambem nao (lista vazia = ausente OU pane na listagem —
+    foi a fragilidade O1: listar falhando virava "cofre vazio" e o
+    put seguinte sobrescreveria fontes.json). A existencia e
+    confirmada em etapas: primeiro o download; se ele falhar, a
+    listagem de memoria/ (que sempre tem outros arquivos num cofre em
+    uso); so se memoria/ vier vazia e que se sonda a raiz do bucket —
+    raiz com arquivos prova que o cofre esta de pe e a chave nao
+    existe; raiz vazia tambem nao permite afirmar ausencia, e a
+    leitura falha (fail-closed: nada e sobrescrito sem evidencia).
+    b2_listar so guarda cache de resultado nao-vazio, entao a
+    transicao ausente -> presente nao fica presa.
+    """
+    dados = b2_baixar(chave)
+    if dados is not None:
+        return json.dumps(dados, ensure_ascii=False).encode("utf-8")
+    try:
+        arquivos = b2_listar("memoria/")
+    except Exception as e:
+        raise RuntimeError("nao consegui listar o cofre: %s" % e)
+    if any((a or {}).get("fileName") == chave for a in (arquivos or [])):
+        raise RuntimeError("nao consegui baixar %s" % chave)
+    if arquivos:
+        raise FileNotFoundError(chave)
+    # memoria/ vazio: cofre novo ou pane na listagem? Sonda a raiz.
+    try:
+        raiz = b2_listar("")
+    except Exception as e:
+        raise RuntimeError("nao consegui listar o cofre: %s" % e)
+    if raiz:
+        raise FileNotFoundError(chave)
+    raise RuntimeError("nao consegui verificar se %s existe no cofre" % chave)
+
+
+def _tg_fontes_b2_put(chave, dados, ctype="application/json"):
+    """Adaptador b2_put(chave, bytes, ctype) para zeus_fontes."""
+    try:
+        obj = json.loads(bytes(dados).decode("utf-8"))
+    except Exception as e:
+        raise RuntimeError("fontes: dado invalido para gravar: %s" % e)
+    if not b2_salvar(chave, obj):
+        raise RuntimeError("nao consegui gravar %s no cofre" % chave)
+
+
 def buscar_estudos_trade_b2(consulta="", limite=5, incluir_licoes=True):
     """Consulta os estudos salvos em estudo_trade/ no B2 (agora do mais novo para o mais antigo,
     com cache de arquivos já baixados). incluir_licoes=False ignora acerto_/erro_ (já vão no prompt à parte)."""
@@ -859,9 +916,34 @@ def buscar_dados_mercado_diretos(simbolo=BINANCE_SYMBOL):
     return " | ".join(resumo)
 
 
-def buscar_web(consulta):
+def _desembrulhar_ddg(href):
+    """Desembrulha link de resultado do DuckDuckGo HTML
+    (//duckduckgo.com/l/?uddg=<url>). Devolve a URL final ou ""."""
+    if not href:
+        return ""
+    if href.startswith("//"):
+        href = "https:" + href
+    try:
+        parsed = urllib.parse.urlparse(href)
+        if "duckduckgo.com" in (parsed.netloc or "") and "/l/" in parsed.path:
+            qs = urllib.parse.parse_qs(parsed.query)
+            alvo = (qs.get("uddg") or [""])[0]
+            return urllib.parse.unquote(alvo) if alvo else ""
+    except Exception:
+        return ""
+    if href.startswith("http://") or href.startswith("https://"):
+        return href
+    return ""
+
+
+def buscar_web(consulta, retornar_urls=False):
+    """Busca na web (Tavily, senao DuckDuckGo HTML). Devolve o texto
+    (titulos + trechos, sem URLs, como antes). Com retornar_urls=True,
+    devolve (texto, [urls]) — usado para aprender a fonte direta
+    (caminhos aprendidos); os chamadores atuais nao mudam."""
     dados_diretos = buscar_dados_mercado_diretos()
     partes_base = [dados_diretos] if dados_diretos else []
+    urls = []
 
     if TAVILY_KEY:
         try:
@@ -881,8 +963,12 @@ def buscar_web(consulta):
                     partes_base.append(d["answer"])
                 for item in d.get("results", [])[:2]:
                     partes_base.append(f"- {item.get('title','')}: {item.get('content','')[:250]}")
+                    if item.get("url"):
+                        urls.append(item["url"])
                 if partes_base:
                     log("[Web] Dados diretos + Tavily coletados.")
+                    if retornar_urls:
+                        return "\n".join(partes_base), urls
                     return "\n".join(partes_base)
             else:
                 log(f"Aviso Tavily: {r.status_code}")
@@ -904,6 +990,18 @@ def buscar_web(consulta):
                 sl = html.unescape(re.sub(r"<.*?>", "", s)).strip()
                 if tl:
                     partes_base.append(f"- {tl}: {sl}")
+            if retornar_urls:
+                for _tag in re.findall(r'<a[^>]+>', r.text):
+                    if 'result__a' not in _tag:
+                        continue
+                    _m_href = re.search(r'href="([^"]+)"', _tag)
+                    if not _m_href:
+                        continue
+                    _href = _desembrulhar_ddg(_m_href.group(1))
+                    if _href and _href not in urls:
+                        urls.append(_href)
+                    if len(urls) >= 2:
+                        break
     except Exception:
         pass
 
@@ -912,7 +1010,10 @@ def buscar_web(consulta):
             "Fontes de referência para estudo de mercado e gráficos: "
             + ", ".join(FONTES_REFERENCIA_CRIPTO)
         )
-    return "\n".join(partes_base)
+    texto = "\n".join(partes_base)
+    if retornar_urls:
+        return texto, urls
+    return texto
 
 
 # ================= IAs =================
@@ -8137,6 +8238,7 @@ def _assistente_responder(texto, chat_id):
 
 
 def _assistente_responder_interno(texto, chat_id):
+    global _FONTES_FALHA_PENDENTE
     n = _assistente_normalizar(texto)
 
     # Rotina forte (ANTES do guardar-perfil): "me lembra as 15h de..."
@@ -8175,6 +8277,15 @@ def _assistente_responder_interno(texto, chat_id):
         if perfil is None:
             return "Não consegui carregar o seu perfil agora."
         return _PERFIL_MOD.responder_perfil(perfil)
+
+    # Caminhos aprendidos: "esquecer fonte <tema>" apaga a fonte direta.
+    # ANTES do bloco de esquecer do perfil: "esquecer fonte ..." comeca
+    # com "esquece" e cairia la, tentando apagar do perfil.
+    if _FONTES_MOD is not None:
+        _alvo_esq = _FONTES_MOD.comando_esquecer_alvo(texto)
+        if _alvo_esq is not None:
+            return _FONTES_MOD.esquecer(
+                _alvo_esq, _tg_fontes_b2_get, _tg_fontes_b2_put)
 
     # Esquecer: "esquece ..."
     if n.startswith("esquece") or n.startswith("esqueca"):
@@ -8432,6 +8543,12 @@ def _assistente_responder_interno(texto, chat_id):
                    "zeus o que eu tenho pendente", "o que eu tenho pendente"):
         return _tg_pendencias()
 
+    # Caminhos aprendidos: "fontes" lista as fontes diretas salvas.
+    # Mesmo guarda do ramo exato de propostas/pendencias (#73): funciona
+    # mesmo sem o detector.
+    if _FONTES_MOD is not None and _FONTES_MOD.comando_listar(texto):
+        return _FONTES_MOD.listar(_tg_fontes_b2_get)
+
     # Ajuda
     if n in ("ajuda", "zeus ajuda", "help", "comandos", "o que voce faz"):
         return _assistente_ajuda()
@@ -8484,6 +8601,19 @@ def _assistente_responder_interno(texto, chat_id):
     if direta:
         return direta
 
+    # Caminhos aprendidos: fonte direta salva (memoria/fontes.json) —
+    # fetch ao vivo, sem LLM e sem busca. Dado fresco: nunca responde
+    # de memoria antiga; a fonte so guarda o CAMINHO (URL + extrator).
+    _tentou_fonte, _host_fonte = False, None
+    if _FONTES_MOD is not None:
+        try:
+            _resp_fonte, _tentou_fonte, _host_fonte = _FONTES_MOD.responder(
+                texto, _tg_fontes_b2_get, _tg_fontes_b2_put)
+        except Exception:
+            _resp_fonte, _tentou_fonte, _host_fonte = None, False, None
+        if _resp_fonte:
+            return _resp_fonte
+
     # Qualquer outra mensagem: LLM (NVIDIA primeiro, Groq como
     # fallback) com o contexto do perfil.
     perfil = _assistente_carregar_perfil()
@@ -8512,7 +8642,16 @@ def _assistente_responder_interno(texto, chat_id):
     if not ok or not resposta:
         ok, resposta = _assistente_chamar_groq(texto, system=system)
     if ok and resposta:
+        if _tentou_fonte:
+            # Honestidade: a fonte salva falhou e a resposta veio da LLM.
+            resposta += ("\n\n⚠️ Tentei a fonte salva (%s) primeiro, mas não "
+                         "consegui o dado lá — caí para a busca normal."
+                         % (_host_fonte or "fonte direta"))
         return resposta
+    if _tentou_fonte:
+        # A LLM tambem falhou: o aviso vai junto da resposta de
+        # gerar_resposta (fallback), via _FONTES_FALHA_PENDENTE.
+        _FONTES_FALHA_PENDENTE = _host_fonte
     chave = ((NVIDIA_KEY or os.getenv("NVIDIA_API_KEY", "") or "").strip()
              or (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip())
     if not chave:
@@ -8525,6 +8664,12 @@ def _assistente_responder_interno(texto, chat_id):
 
 # ================= TELEGRAM LOOP (MAIN) =================
 def gerar_resposta(texto):
+    global _FONTES_FALHA_PENDENTE
+    # Aviso honesto pendente (a fonte direta falhou antes da LLM):
+    # consome aqui — so vale para a resposta da busca, nao para as de
+    # estudos/memoria que retornam antes.
+    _falha_fonte_pendente = _FONTES_FALHA_PENDENTE
+    _FONTES_FALHA_PENDENTE = None
     estudos = buscar_estudos_trade_b2(texto, limite=2, incluir_licoes=False)
     if estudos and any(k in texto.lower() for k in ("estudo", "trade", "alavanc", "grafico", "gráfico", "suporte", "risco")):
         top = estudos[0]
@@ -8538,7 +8683,7 @@ def gerar_resposta(texto):
         if isinstance(dados, dict) and texto.lower() in dados.get("topico", "").lower():
             return f"📚 Da minha memória:\n\n{dados.get('resumo', '')}"
 
-    contexto = buscar_web(texto)
+    contexto, _urls_web = buscar_web(texto, retornar_urls=True)
     prompt = (
         "VOCÊ É O ZEUS. Responda SEMPRE em português do Brasil, de forma direta e amigável.\n"
         "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas da "
@@ -8560,12 +8705,36 @@ def gerar_resposta(texto):
         prompt += f"Contexto da web e fontes diretas:\n{contexto}\n"
 
     resp = chamar_ia(prompt, contexto)
+    if resp and _FONTES_MOD is not None and _urls_web:
+        # Caminhos aprendidos: aprende a fonte a partir das URLs da
+        # busca (o texto do contexto nao traz URLs; elas vao junto).
+        # So aprende tema de moeda/clima com URL boa; o resto nao casa.
+        try:
+            _FONTES_MOD.aprender(
+                texto, contexto + "\n" + "\n".join(_urls_web),
+                _tg_fontes_b2_get, _tg_fontes_b2_put)
+        except Exception:
+            pass
+    if resp and _falha_fonte_pendente:
+        # Honestidade: a fonte salva falhou antes da LLM e a resposta
+        # veio da busca — diz isso.
+        resp += ("\n\n⚠️ Tentei a fonte salva (%s) primeiro, mas não "
+                 "consegui o dado lá — caí para a busca normal."
+                 % (_falha_fonte_pendente or "fonte direta"))
     if resp and any(k in texto.lower() for k in ("trade", "alavanc", "grafico", "gráfico", "suporte", "risco", "mercado", "btc", "futuros")):
         ts = int(time.time())
         b2_salvar(
             f"estudo_trade/consulta_{ts}.json",
             {"topico": texto[:120], "resumo": resp[:1500], "criado_em": ts},
         )
+    if not resp and _falha_fonte_pendente:
+        # A LLM tambem falhou: o aviso honesto nao se perde (correcao
+        # O2) — vai junto da mensagem de servidores ocupados, em vez
+        # de sumir com a resposta da busca.
+        return ("⚠️ Tentei a fonte salva (%s) primeiro, mas não consegui "
+                "o dado lá — caí para a busca normal.\n\n"
+                "Poxa, meus servidores estão ocupados. Tente novamente em instantes!"
+                % (_falha_fonte_pendente or "fonte direta"))
     return resp or "Poxa, meus servidores estão ocupados. Tente novamente em instantes!"
 
 
