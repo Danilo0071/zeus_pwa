@@ -4428,7 +4428,9 @@ stats = estatisticas_lado(lado_local) if forca else {"n": 0, "winrate": None, "m
     )
     veto = _vetos_sinal(lado_local, sinal) if forca else None
     sl_pct, tp_alvo, custo_rt, alvo_ok = _planejar_stop_alvo(sinal["atr_pct"], lado_local, sinal.get("funding_pct"))
-    r.update({"forca": forca, "lado_local": lado_local, "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
+    r.update({"forca": forca, "lado_local": lado_local, "score_ajustado": score_av,
+                            "bonus_boato": int(bonus_boato or 0),
+                            "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
               "sl_pct": sl_pct, "tp_alvo": tp_alvo, "custo_rt": custo_rt,
               "limiar": lim["limiar"], "limiar_motivo": lim["motivo"], "limiar_base": lim["base"],
               "limiar_dist": lim["dist_ema200_pct"], "limiar_cruz": lim["cruz_ema200"],
