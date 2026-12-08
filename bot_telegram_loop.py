@@ -3348,6 +3348,8 @@ _llm_veto = {}            # (símbolo, lado) -> (ts, motivo): evita reperguntar 
 _res_cache = {"ts": 0.0, "dados": None}
 _wl_cache = {"ts": 0.0, "lista": [], "txt": "Watchlist ainda não analisada."}
 _ultimo_log_vigia = {}
+_saida_vivo_cache = {"ts": 0.0, "dados": None}  # posicoes_abertas.json (Fase B), 1 leitura/60 s
+_saida_em_consulta = {}  # símbolo -> ts do início da consulta ao analista (evita reconsulta)
 
 
 def _resultados_cache(forcar=False):
