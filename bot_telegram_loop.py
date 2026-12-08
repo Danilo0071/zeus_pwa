@@ -3243,6 +3243,97 @@ def _atualizar_stop_exchange(pos, stop_mov, simbolo=None):
     return True
 
 
+def _aplicar_stop_segurar_exchange(pos, simbolo, novo_stop_usdt, comp, teto, pnl=None):
+    """Move o stop da Binance para o novo stop do SEGURAR (GRUPO_DECIDE §7.1; ressalva N1 da PR #91).
+
+    O analista decide SEGURAR com um novo stop (USDT líquidos); o grupo (com o veto do gerente de
+    risco) confirma; ESTA função executa a decisão na exchange. Devolve (movido, motivo, info) e
+    nunca levanta: qualquer falha vira (False, motivo, info) com o stop antigo intocado — o SEGURAR
+    continua valendo para o fechamento do bot (fail-safe) e a posição nunca fica sem stop.
+
+    Regras:
+    * sem novo stop (None) -> mantém o antigo;
+    * novo stop abaixo do teto duro (-teto) -> recusa (o validar_segurar já barrou, aqui é defesa
+      em profundidade — o mover nunca confia só no chamador);
+    * preço do novo stop já passado pelo mark -> recusa (dispararia no ato; a guarda local fecha);
+    * diferença menor que STOP_MOVE_STEP_PCT -> mantém (histerese, sem reemitir ordem a cada tick);
+    * stop NOVO mais apertado (pct maior) -> delega ao _atualizar_stop_exchange (caminho só-sobe);
+    * stop NOVO mais folgado (pct menor) -> caminho NOVO: coloca o novo ANTES de cancelar o antigo;
+    * sem stop armado -> arma o stop do analista direto (nunca deixar a posição sem stop).
+    "Subir/descer" é em % sobre a entrada (ver _pct_stop_liquido): pct maior = stop mais perto do
+    mark, para LONG e SHORT. Quem decide o que é "melhor" é o grupo; o mover só executa dentro do
+    teto duro.
+    """
+    info = {"simbolo": simbolo, "novo_stop_usdt": novo_stop_usdt}
+    try:
+        if not PROTECAO_EXCHANGE:
+            return False, "proteção na exchange desligada; stop antigo mantido.", info
+        if novo_stop_usdt is None:
+            return False, "analista não trouxe novo stop; stop antigo mantido.", info
+        try:
+            novo_stop = float(novo_stop_usdt)
+            teto_f = float(teto)
+        except (TypeError, ValueError):
+            return False, "novo stop inválido; stop antigo mantido.", info
+        if novo_stop < -teto_f:
+            return False, ("novo stop %+.2f USDT abaixo do teto duro (-%.2f USDT); "
+                           "stop antigo mantido." % (novo_stop, teto_f)), info
+        est = carregar_estado()
+        ref = est.get(_k("stop_ex", simbolo))
+        pct_novo = _pct_stop_liquido(pos, novo_stop, comp)
+        if pct_novo is None:
+            return False, "não foi possível converter o novo stop para %; stop antigo mantido.", info
+        direcao = 1 if pos["qtd"] > 0 else -1
+        px = _preco_nivel(pos["entrada"], direcao, pct_novo)
+        if direcao * (pos["mark"] - px) <= 0:
+            return False, "preço do novo stop já passado pelo mark; stop antigo mantido.", info
+        atual = est.get(_k("stop_ex_pct", simbolo))
+        try:
+            atual = float(atual) if atual is not None else -float(est.get(_k("sl_pct", simbolo)) or STOP_MIN_PCT * 2)
+        except (TypeError, ValueError):
+            atual = -float(STOP_MIN_PCT * 2)
+        info.update({"pct_atual": atual, "pct_novo": pct_novo,
+                     "preco_novo": px, "stop_ex_antigo": ref})
+        with _lock_ordens:
+            if not ref:
+                novo = _colocar_stop_exchange(direcao, px, simbolo)
+                if not novo:
+                    return False, "falha ao colocar o stop do SEGURAR na exchange; sem stop armado.", info
+                _salvar_pos(simbolo, stop_ex=novo, stop_ex_pct=pct_novo)
+                log(f"[Proteção] Stop do SEGURAR armado na Binance em {novo['preco']} ({pct_novo:+.2f}% sobre a entrada).")
+                info.update({"stop_ex_novo": novo, "direcao": "armar"})
+                return True, ("stop do SEGURAR armado na Binance em %s (%+.2f%% sobre a entrada)."
+                              % (novo["preco"], pct_novo)), info
+            if _SAIDA_MOD is not None:
+                acao, motivo_dir = _SAIDA_MOD.decidir_mover_stop_segurar(atual, pct_novo, STOP_MOVE_STEP_PCT)
+            elif pct_novo >= atual + STOP_MOVE_STEP_PCT:
+                acao, motivo_dir = "subir", "novo stop acima do atual."
+            elif pct_novo <= atual - STOP_MOVE_STEP_PCT:
+                acao, motivo_dir = "descer", "novo stop abaixo do atual."
+            else:
+                acao, motivo_dir = "manter", "diferença menor que o passo mínimo."
+            info["direcao"] = acao
+            if acao == "manter":
+                return False, motivo_dir, info
+            if acao == "subir":
+                ok = _atualizar_stop_exchange(pos, pct_novo, simbolo)
+                if ok:
+                    log(f"[Proteção] Stop de {simbolo} subido na Binance para o stop do SEGURAR ({pct_novo:+.2f}%).")
+                    return True, "stop subido na Binance para %+.2f%% (%s)." % (pct_novo, motivo_dir), info
+                return False, "falha ao subir o stop na exchange; stop antigo mantido.", info
+            novo = _colocar_stop_exchange(direcao, px, simbolo)
+            if not novo:
+                return False, "falha ao colocar o novo stop na exchange; stop antigo mantido.", info
+            _cancelar_ordem_protecao(ref, simbolo)
+            _salvar_pos(simbolo, stop_ex=novo, stop_ex_pct=pct_novo)
+            log(f"[Proteção] Stop de {simbolo} movido na Binance para {novo['preco']} ({pct_novo:+.2f}% sobre a entrada) — stop do SEGURAR (mais folga, dentro do teto).")
+            info["stop_ex_novo"] = novo
+            return True, ("stop movido na Binance para %s (%+.2f%% sobre a entrada; stop antigo %+.2f%%)."
+                          % (novo["preco"], pct_novo, atual)), info
+    except Exception as e:
+        return False, "falha interna ao mover o stop (%s); stop antigo mantido." % e, info
+
+
 def _protecao_comprometida(est, simbolo=None):
     simbolo = simbolo or BINANCE_SYMBOL
     ruins = ("CANCELED", "CANCELLED", "EXPIRED", "REJECTED")
@@ -3638,7 +3729,21 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             saida_ctx = {"codigo": codigo, "motivo": motivo, "pnl": pnl, "stop": stop_novo,
                          "degrau": ult_novo, "ent_ts": ent_ts, "lado": lado, "comp": comp}
         else:
-            _seguro(_manter_protecoes_exchange, pos, _pct_stop_liquido(pos, stop_novo, comp), simbolo)
+            stop_pct_alvo = _pct_stop_liquido(pos, stop_novo, comp)
+            if _SAIDA_MOD is not None:
+                try:
+                    est_sim = _saida_estado_sim(simbolo)
+                    cod_seg = (est_sim or {}).get(_SAIDA_MOD.CHAVE_SEGURAR_CODIGO)
+                    stop_seg = (est_sim or {}).get(_SAIDA_MOD.CHAVE_SEGURAR_STOP)
+                    if cod_seg and stop_seg is not None:
+                        ativo_seg, _info_seg = _SAIDA_MOD.segurar_ativo(est_sim, cod_seg, ult_novo, pnl)
+                        if ativo_seg:
+                            pct_seg = _pct_stop_liquido(pos, float(stop_seg), comp)
+                            if pct_seg is not None:
+                                stop_pct_alvo = pct_seg
+                except Exception:
+                    pass
+            _seguro(_manter_protecoes_exchange, pos, stop_pct_alvo, simbolo)
     # FIM do `with _lock_ordens`: a consulta ao analista (LLM) roda FORA do
     # lock — a vigília é de 3 s sem LLM e o chamar_ia pode levar ~30 s no pior
     # caso (4 provedores x TIMEOUT_IA=(4, 8)). O stop na exchange continua
@@ -4337,8 +4442,35 @@ def _saida_consultar_analista(pos, simbolo, saida_ctx):
         if str(decisao.get("acao") or "").upper() == "SEGURAR":
             _seguro(_salvar_pos, simbolo,
                     **_SAIDA_MOD.campos_segurar(decisao, codigo, degrau))
-            _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev)
-            _seguro(_tg_enviar_com_voz, _SAIDA_MOD.resumo_decisao_para_telegram(decisao, ctx_saida))
+            registro = _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev)
+            motivo_move = None
+            if registro is not None and registro.get("consenso") == "segurar":
+                pos_fresca = _posicao_detalhe(simbolo)
+                if pos_fresca and pos_fresca.get("qtd"):
+                    est_fresco = carregar_estado()
+                    pnl_f, comp_f = calcular_pnl_liquido(pos_fresca, simbolo, est_fresco)
+                    res_move = _seguro(_aplicar_stop_segurar_exchange, pos_fresca, simbolo,
+                                       decisao.get("novo_stop_usdt"), comp_f, teto, pnl_f)
+                    if not isinstance(res_move, tuple) or len(res_move) != 3:
+                        res_move = (False, "falha interna ao mover o stop; stop antigo mantido.", {})
+                    movido, motivo_move, info_move = res_move
+                    registro2 = _SAIDA_MOD.montar_registro_saida(
+                        ctx_saida, decisao,
+                        {"executor": {"agente": "executor",
+                                      "voto": "a favor" if movido else "abstencao",
+                                      "motivo": motivo_move}},
+                        "stop exchange movido" if movido else "stop exchange mantido",
+                        "Stop na exchange após SEGURAR: %s" % motivo_move,
+                        stop_exchange={"movido": bool(movido), "motivo": motivo_move,
+                                       "pct_atual": info_move.get("pct_atual"),
+                                       "pct_novo": info_move.get("pct_novo"),
+                                       "preco_novo": info_move.get("preco_novo"),
+                                       "direcao": info_move.get("direcao")})
+                    _seguro(_grupo_registrar_decisao, registro2)
+            msg_tg = _SAIDA_MOD.resumo_decisao_para_telegram(decisao, ctx_saida)
+            if motivo_move:
+                msg_tg = (msg_tg + " Stop na Binance: " + motivo_move) if msg_tg else motivo_move
+            _seguro(_tg_enviar_com_voz, msg_tg)
             return {"acao": "SEGURAR", "revalidar": False}
         _decisao_conjunta_saida(simbolo, lado, ctx_saida, decisao, linha_vivo, sent_lev)
         pos_fresca = _posicao_detalhe(simbolo)
