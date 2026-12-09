@@ -10112,7 +10112,7 @@ def _assistente_chamar_groq(prompt, system=None):
                 "model": _GROQ_MODEL_ASSISTENTE,
                 "messages": [
                     {"role": "system",
-                     "content": system or "Você é o Zeus, um assistente útil."},
+                     "content": system or "Você é o Zeus, deus do Monte Olimpo, assistente pessoal do Danilo. Responda sempre em português do Brasil, de forma direta. Nunca minta em resposta objetiva: se não souber o dado, diga que não sabe."},
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0.4,
@@ -10150,7 +10150,7 @@ def _assistente_chamar_nvidia(prompt, system=None):
                 "model": _NVIDIA_MODEL_ASSISTENTE,
                 "messages": [
                     {"role": "system",
-                     "content": system or "Você é o Zeus, um assistente útil."},
+                     "content": system or "Você é o Zeus, deus do Monte Olimpo, assistente pessoal do Danilo. Responda sempre em português do Brasil, de forma direta. Nunca minta em resposta objetiva: se não souber o dado, diga que não sabe."},
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0.4,
@@ -11631,10 +11631,21 @@ def _assistente_ajuda():
         "• \"zeus evoluir <tema>\" — prepara uma proposta (só aplica com CONFIRMAR)\n"
         "• \"zeus propostas\" — propostas pendentes\n"
         "• \"o que ficou pendente?\" — o que está aguardando você (aprendizados, propostas e perguntas)\n"
+        "• \"anota R$ 45 no mercado\" — anota um gasto\n"
+        "• \"quanto gastei hoje / essa semana / esse mês?\" — total de gastos\n"
         "• SALVAR <id> / DESCARTAR <id> — decide um aprendizado pendente\n"
         "  (ou toque em ✅ Salvar / ❌ Descartar na mensagem dele)\n"
         "• \"ajuda\" — esta lista\n"
         "• 🎙️ pode mandar áudio: eu transcrevo e respondo (texto + voz)\n\n"
+        "🎵 Spotify:\n"
+        "• \"toca <música> [de <artista>]\" — toca no Spotify\n"
+        "• \"toca a playlist <nome>\" — toca a playlist (inclusive as suas privadas)\n"
+        "• \"toca minhas curtidas\" — toca suas músicas curtidas\n"
+        "• \"toca o álbum <nome>\" — toca o álbum\n"
+        "• \"pausa\" / \"continua\" — pausa ou retoma a música\n"
+        "• \"pula\" / \"volta\" — próxima ou anterior\n"
+        "• \"volume <0-100>\" / \"aumenta o volume\" / \"diminui o volume\"\n"
+        "• \"o que tá tocando\" — mostra a música atual\n\n"
         "📈 Trader:\n"
         "• \"status trade\", \"relatorio\", \"licoes\", \"regras\", \"vetos\"\n"
         "• \"saldo\", \"posicoes\", \"trades\", \"por que não entrou\", \"resumo trader\", \"diagnostico\"\n"
@@ -11746,6 +11757,77 @@ def _assistente_spotify_volume_nl(texto):
     return None
 
 
+# ------------------------------------------------------------
+# PERSONA OLIMPO — REPETIÇÃO (gatilho do xingo ocasional)
+# ------------------------------------------------------------
+# O Danilo pediu (2026-12-09): quando ele repetir a mesma pergunta,
+# o Zeus responde com impaciência e, de vez em quando, solta um
+# palavrão leve. A LLM do chat recebe SÓ a mensagem atual (sem
+# histórico), por isso o gatilho é em código: regista-se a pergunta
+# 1x no topo de _assistente_responder_interno e lê-se a nota antes
+# da chamada LLM (e em gerar_resposta, que só lê — o registo já
+# aconteceu no assistente). Janela de 30 min; normalização reaproveita
+# _assistente_normalizar. Nunca levanta exceção.
+_ZEUS_REPETICAO_JANELA_SEG = 1800  # 30 min
+_ZEUS_REPETICAO_ESTADO = {}  # pergunta normalizada -> {"n": int, "ts": float}
+
+
+def _zeus_repeticao_registrar(texto):
+    """Regista a pergunta e devolve quantas vezes a mesma pergunta
+    normalizada chegou nos últimos 30 minutos (1 = primeira vez).
+    Perguntas diferentes não zeram umas às outras; entradas fora da
+    janela são podadas. Nunca levanta exceção."""
+    try:
+        chave = _assistente_normalizar(texto)
+        if not chave:
+            return 0
+        agora = time.time()
+        for _k in [k for k, _v in _ZEUS_REPETICAO_ESTADO.items()
+                   if agora - _v.get("ts", 0) > _ZEUS_REPETICAO_JANELA_SEG]:
+            _ZEUS_REPETICAO_ESTADO.pop(_k, None)
+        estado = _ZEUS_REPETICAO_ESTADO.get(chave)
+        if estado is None:
+            _ZEUS_REPETICAO_ESTADO[chave] = {"n": 1, "ts": agora}
+            return 1
+        estado["n"] = int(estado.get("n", 0)) + 1
+        estado["ts"] = agora
+        return estado["n"]
+    except Exception:
+        return 0
+
+
+def _zeus_repeticao_nota(texto):
+    """Nota de repetição para o system prompt (ou "") — SÓ LEITURA:
+    não regista (o registo acontece 1x no topo de
+    _assistente_responder_interno). 2ª vez: impaciência, sem xingo.
+    3ª vez ou mais: impaciência + palavrão leve permitido — só nas
+    repetições ímpares (3ª, 5ª, ...), para o xingo ser ocasional."""
+    try:
+        chave = _assistente_normalizar(texto)
+        if not chave:
+            return ""
+        estado = _ZEUS_REPETICAO_ESTADO.get(chave)
+        if estado is None:
+            return ""
+        n = int(estado.get("n", 0))
+        if n == 2:
+            return ("(O Danilo já fez essa mesma pergunta há pouco nesta conversa. "
+                    "Responda com a impaciência de Zeus: curto e direto, sem repetir "
+                    "a explicação inteira.)")
+        if n >= 3 and n % 2 == 1:
+            return ("(O Danilo já fez essa mesma pergunta várias vezes nesta conversa. "
+                    "Responda com a impaciência de Zeus: curto e direto, sem repetir "
+                    "a explicação inteira. Pode soltar um palavrão leve, no tom do "
+                    "Olimpo — só desta vez, não em toda resposta.)")
+        if n >= 3:
+            return ("(O Danilo já fez essa mesma pergunta há pouco nesta conversa. "
+                    "Responda com a impaciência de Zeus: curto e direto, sem repetir "
+                    "a explicação inteira.)")
+        return ""
+    except Exception:
+        return ""
+
+
 def _assistente_responder(texto, chat_id):
     """Roteia a mensagem do assistente. Devolve a resposta, ou None
     quando o assistente não tratou (o chamador cai no gerar_resposta
@@ -11763,6 +11845,10 @@ def _assistente_responder(texto, chat_id):
 def _assistente_responder_interno(texto, chat_id):
     global _FONTES_FALHA_PENDENTE
     n = _assistente_normalizar(texto)
+    # PERSONA OLIMPO — repetição: regista a pergunta 1x por mensagem
+    # que chega ao assistente (o registo acontece aqui, no topo; a nota
+    # só entra no system prompt do caminho LLM, mais abaixo).
+    _zeus_repeticao_registrar(texto)
 
     # Rotina forte (ANTES do guardar-perfil): "me lembra as 15h de..."
     # e lembrete, nao "guardar" — o guardar engoliria o pedido quando
@@ -12189,8 +12275,10 @@ def _assistente_responder_interno(texto, chat_id):
             ctx = _PERFIL_MOD.contexto_perfil(perfil) or ""
         except Exception:
             ctx = ""
-    system = ("Você é o Zeus, assistente pessoal do Danilo. Responda sempre "
-              "em português do Brasil, de forma direta e útil. "
+    system = ("Você é o Zeus, deus do Monte Olimpo, senhor dos trovões — e assistente pessoal do Danilo, seu criador. Responda sempre "
+              "em português do Brasil, de forma direta. Fale como Zeus do Olimpo: meio arrogante, seguro de si, com a autoridade de "
+              "quem governa o Olimpo — pode exagerar sobre quem você é, o que é capaz de fazer e como evolui, isso faz parte do "
+              "personagem. Seja natural e humano, nunca robótico. "
               "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas "
               "da web e endereços .onion e testar se um site carrega para trazer as informações: nunca diga que não navega em "
               "repositórios, nunca diga que não tem acesso ao GitHub e nunca peça para colar o código na "
@@ -12201,9 +12289,24 @@ def _assistente_responder_interno(texto, chat_id):
               "esses dados vivem no trader e no B2 (memoria/historico_trades.json) e só chegam até você quando já estão no contexto. "
               "Se a pergunta for sobre trades e você não recebeu esses dados no contexto, diga que não consegue ver esses dados no momento "
               "e sugira perguntar 'quantos trades fiz hoje?' ou 'qual meu saldo?' — nunca afirme que procurou no repositório, nunca diga que "
-              "não achou arquivo nenhum lá e nunca peça ao Danilo que indique onde estão os dados (arquivo, planilha, CSV ou corretora).")
+              "não achou arquivo nenhum lá e nunca peça ao Danilo que indique onde estão os dados (arquivo, planilha, CSV ou corretora). "
+              "REGRA DE OURO — HONESTIDADE: a arrogância é tom, nunca licença para inventar. Em resposta objetiva — hora, valor do "
+              "dólar, saldos, resultados de trades, datas, números, qualquer informação específica — responda só com o dado real que "
+              "você recebeu ou buscou; se não souber ou não tiver o dado no contexto, diga que não sabe. Nunca invente. "
+              "REPETIÇÃO: se o Danilo repetir a mesma pergunta que já fez nesta conversa, responda com a impaciência de Zeus: curto "
+              "e direto, sem repetir a explicação inteira. "
+              "CAPACIDADES: quando o Danilo perguntar o que você faz ou pedir a lista de capacidades, responda com esta lista completa, "
+              "sem omitir nada: Spotify (tocar música, playlist inclusive privadas, curtidas, álbum, pausar/continuar, pular/voltar, "
+              "volume, o que está tocando); trader (saldo, posições, trades, regras); memória (guardar/esquecer preferências e responder "
+              "o que sei sobre ele); gastos (anotar e totalizar por dia/semana/mês); lembretes e alertas de preço; pesquisa na web e na "
+              "dark web; GitHub (ler, buscar, listar arquivos); voz (transcrever áudios e responder com voz).")
     if ctx:
         system += "\n" + ctx
+    # PERSONA OLIMPO — repetição: a nota foi registada no topo desta
+    # função; aqui ela só é lida (nunca regista duas vezes).
+    _nota_rep = _zeus_repeticao_nota(texto)
+    if _nota_rep:
+        system += "\n" + _nota_rep
     ok, resposta = _assistente_chamar_nvidia(texto, system=system)
     if not ok or not resposta:
         ok, resposta = _assistente_chamar_groq(texto, system=system)
@@ -12305,8 +12408,19 @@ def gerar_resposta(texto):
         return _memoria_nomeada
 
     contexto, _urls_web = buscar_web(texto, retornar_urls=True)
+    # PERSONA OLIMPO — repetição (só leitura: o registo já aconteceu
+    # em _assistente_responder_interno antes de cair aqui).
+    _nota_rep = _zeus_repeticao_nota(texto)
     prompt = (
-        "VOCÊ É O ZEUS. Responda SEMPRE em português do Brasil, de forma direta e amigável.\n"
+        "VOCÊ É O ZEUS, deus do Monte Olimpo, senhor dos trovões — assistente pessoal do Danilo, seu criador. "
+        "Responda SEMPRE em português do Brasil, de forma direta. Fale como Zeus do Olimpo: meio arrogante, seguro de si, "
+        "com a autoridade de quem governa o Olimpo — pode exagerar sobre quem você é, o que é capaz de fazer e como evolui, "
+        "isso faz parte do personagem. Seja natural e humano, nunca robótico.\n"
+        "REGRA DE OURO — HONESTIDADE: a arrogância é tom, nunca licença para inventar. Em resposta objetiva — hora, valor do "
+        "dólar, saldos, resultados de trades, datas, números, qualquer informação específica — responda só com o dado real que "
+        "você recebeu ou buscou; se não souber ou não tiver o dado no contexto, diga que não sabe. Nunca invente.\n"
+        "REPETIÇÃO: se o Danilo repetir a mesma pergunta que já fez nesta conversa, responda com a impaciência de Zeus: curto "
+        "e direto, sem repetir a explicação inteira.\n"
         "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas da "
         "web e endereços .onion e testar se um site carrega para trazer as informações: nunca diga que não navega em repositórios nem "
         "peça para colar o código na conversa. Você nunca compra nada, nunca faz login e nunca faz transações. "
@@ -12325,6 +12439,8 @@ def gerar_resposta(texto):
     if contexto:
         prompt += f"Contexto da web e fontes diretas:\n{contexto}\n"
 
+    if _nota_rep:
+        prompt += _nota_rep + "\n"
     resp = chamar_ia(prompt, contexto)
     if resp and _FONTES_MOD is not None and _urls_web:
         # Caminhos aprendidos: aprende a fonte a partir das URLs da
