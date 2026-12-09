@@ -73,6 +73,33 @@ import zeus_roteador
 zeus_roteador.instalar(globals())
 
 try:
+    from agentes import zeus_cerebro_gate as _cerebro_gate
+    from agentes import zeus_cerebro_criador as _cerebro_criador
+    from agentes import zeus_cerebro_skills as _cerebro_skills
+    ZEUS_CEREBRO_OK = True
+except Exception:
+    # Fallback no padrao flat do app (agentes/ no sys.path, como o
+    # bloco ZEUS_AGENTES_OK em app.py:389-398): o pacote `agentes`
+    # nao tem __init__.py, entao o import acima depende de namespace
+    # package (raiz no sys.path, o que o Streamlit faz). Se ele
+    # falhar, o flat funciona -- os dois jeitos sao tentados antes
+    # de desligar o cerebro.
+    try:
+        _cerebro_dir = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "agentes")
+        if _cerebro_dir not in sys.path:
+            sys.path.insert(0, _cerebro_dir)
+        import zeus_cerebro_gate as _cerebro_gate
+        import zeus_cerebro_criador as _cerebro_criador
+        import zeus_cerebro_skills as _cerebro_skills
+        ZEUS_CEREBRO_OK = True
+    except Exception:
+        _cerebro_gate = None
+        _cerebro_criador = None
+        _cerebro_skills = None
+        ZEUS_CEREBRO_OK = False
+
+try:
     import zeus_agente
     processar_prompt = zeus_agente.instalar(globals())
 except Exception:
@@ -4963,17 +4990,37 @@ def aprender_nova_habilidade(prompt_usuario):
             st.code(codigo, language="python")
         return False
     st.session_state.ultima_habilidade = {"pedido": prompt_usuario, "codigo": codigo, "provedor": prov}
-    if salvar_no_github is None:
-        st.error("❌ github_manager.py não encontrado ao lado do app.py. Use a pasta completa do projeto.")
+    # CEREBRO — o commit direto na main foi FECHADO (bypass do gate):
+    # a habilidade agora vira proposta e so e aplicada apos CONFIRMAR
+    # no Telegram (zeus_cerebro_gate.rotear_aprender_habilidade).
+    if _cerebro_gate is None:
+        st.error("❌ Módulo do cérebro indisponível: a habilidade não foi salva (nada foi commitado).")
         return False
-    ok2, msg2 = salvar_no_github(codigo, "Zeus: nova habilidade - " + prompt_usuario[:60])
-    if not ok2:
-        st.error("❌ Não consegui salvar no GitHub: " + msg2)
+    _orc = _zf_agentes_orquestrador()
+    if _orc is None:
+        st.error("❌ Orquestrador indisponível: a habilidade não foi salva (nada foi commitado).")
         return False
-    _recarregar_skills()
-    st.success("✅ Habilidade validada e salva! O app vai recarregar em 3 segundos.")
-    time.sleep(3)
-    st.rerun()
+    try:
+        _atual = ""
+        _caminho_skills = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zeus_skills.py")
+        if os.path.exists(_caminho_skills):
+            with open(_caminho_skills, "r", encoding="utf-8") as _f:
+                _atual = _f.read()
+        else:  # sem arquivo local: le da main no GitHub
+            _atual = _GitHubClient(repo="Danilo0071/zeus_pwa",
+                                   token=_zf_agentes_segredo("GITHUB_API_KEY") or None).ler_arquivo("zeus_skills.py").get("conteudo") or ""
+    except Exception as _e:
+        st.error("❌ Não consegui ler o zeus_skills.py atual: %s (nada foi commitado)." % _e)
+        return False
+    _completo = (_atual.rstrip() + "\n\n" + codigo.strip() + "\n") if _atual.strip() else (codigo.strip() + "\n")
+    _res_gate = _cerebro_gate.rotear_aprender_habilidade(
+        _orc, prompt_usuario, codigo, _completo, provedor=prov)
+    if not _res_gate.get("ok"):
+        st.error("❌ Habilidade recusada: %s" % (_res_gate.get("erro") or "erro desconhecido"))
+        return False
+    st.session_state["cerebro_proposta_habilidade"] = _res_gate.get("proposta_id")
+    st.success(_res_gate.get("mensagem") or "Proposta enviada ao Telegram.")
+    return False  # ainda NAO aplicada: so apos CONFIRMAR no Telegram
 
 
 SYS_PROJETO = (
@@ -9027,6 +9074,20 @@ with st.expander("📜 Histórico da conversa"):
     for msg in st.session_state.messages:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
+
+# CEREBRO — exibe a midia gerada no turno (o hunk A3.1 guarda em
+# st.session_state["cerebro_midia"]). Uma vez so (pop): no rerun
+# seguinte a chave ja sumiu. Imagem via st.image, video via st.video.
+_midia_cerebro = st.session_state.pop("cerebro_midia", None)
+if _midia_cerebro:
+    try:
+        _bytes_cerebro, _mime_cerebro = _midia_cerebro
+        if str(_mime_cerebro or "").startswith("video/"):
+            st.video(_bytes_cerebro, format=_mime_cerebro or "video/mp4")
+        else:
+            st.image(_bytes_cerebro)
+    except Exception:
+        pass
           
 # ============================================================
 # ZEUS FINAL - NUCLEO CONSOLIDADO UNICO
