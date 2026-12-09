@@ -11442,6 +11442,56 @@ def _assistente_estado_salvar(estado):
             pass
 
 
+def _assistente_enviar_rollbacks_cerebro(estado):
+    """Envia ao Telegram as propostas de rollback do cerebro (tipo
+    cerebro/rollback) que o monitor registrou no B2 e ainda nao foram
+    enviadas (hunk F1b). Roda no maximo 1x/hora, pelo agendador.
+    Devolve o nº de propostas enviadas. Nunca levanta: sem
+    orquestrador, sem B2 ou sem Telegram, so adia para a proxima hora.
+    So envia; nunca aplica nada (a aplicacao continua sendo CONFIRMAR
+    do Danilo, no orquestrador)."""
+    try:
+        agora_ts = time.time()
+        ultima = float(estado.get("cerebro_rollback_ultimo_envio_ts") or 0)
+        if agora_ts - ultima < 3600:
+            return 0
+        estado["cerebro_rollback_ultimo_envio_ts"] = agora_ts
+        _assistente_estado_salvar(estado)
+        orc = _tg_orquestrador_agentes()
+        if orc is None:
+            return 0
+        enviadas = 0
+        for prop in orc.listar_propostas(status="pendente") or []:
+            if not isinstance(prop, dict):
+                continue
+            if prop.get("tipo") != "cerebro/rollback":
+                continue
+            if prop.get("enviada_telegram"):
+                continue
+            if not (prop.get("arquivos") or []):
+                continue
+            try:
+                if not orc.enviar_para_confirmacao(prop):
+                    continue
+            except Exception:
+                continue
+            try:
+                prop["enviada_telegram"] = True
+                prop["enviada_em"] = time.strftime(
+                    "%Y-%m-%dT%H:%M:%S-03:00", time.localtime())
+                orc.salvar_estado()
+                enviadas += 1
+            except Exception:
+                pass
+        return enviadas
+    except Exception as exc:
+        try:
+            log("[Cerebro] envio de rollbacks falhou: %s" % exc)
+        except Exception:
+            pass
+        return 0
+
+
 def _assistente_tick_agendador():
     """Checagem barata 1x por iteração do loop: resumo 07:30 (1x/dia) +
     resumo da noite (1x/dia, horario configuravel) + lembretes vencidos
@@ -11518,6 +11568,10 @@ def _assistente_tick_agendador():
                 _tg_enviar_com_voz("✅ O índice Ahmia voltou a responder. "
                                 "A busca na dark web deve voltar a funcionar — "
                                 "tente \"busca <termo> na dark web\".")
+        # Cerebro (F1): envia no maximo 1x/hora as propostas de
+        # rollback que o monitor registrou (tipo cerebro/rollback) e
+        # ainda nao foram ao Telegram. So envia; nunca aplica nada.
+        _assistente_enviar_rollbacks_cerebro(estado)
     except Exception as exc:
         try:
             log("[Assistente] erro no agendador: %s" % exc)
