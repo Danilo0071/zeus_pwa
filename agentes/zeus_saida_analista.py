@@ -557,6 +557,10 @@ def montar_registro_saida(ctx, decisao, contribuicoes, consenso, motivo, stop_ex
             if str(dec.get("acao") or "").upper() == "SEGURAR" else None),
         "fail_safe": bool(dec.get("fail_safe")),
         "contribuicoes": contribuicoes or {},
+        "agentes": {(_n): ((_c or {}).get("voto") if isinstance(_c, dict) else None)
+                    for _n, _c in (contribuicoes or {}).items()},
+        "veto": next((_n for _n, _c in (contribuicoes or {}).items()
+                      if isinstance(_c, dict) and _c.get("voto") == "veto"), None),
         "consenso": consenso,
         "motivo": motivo,
     }

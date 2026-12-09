@@ -391,7 +391,7 @@ def formatar_trades(historico, n=5, agora=None, entradas_24h=None,
     agora = agora if agora is not None else time.time()
     fechados_24h = [t for t in historico if _eh_ts_24h(t.get("saida_ts"), agora)]
     liquido_24h = sum(_num(t.get("liquido")) or 0.0 for t in fechados_24h)
-    linhas = ["📉 Trades — últimas 24h (janela móvel, não dia civil):"]
+    linhas = ["📉 Trades — hoje (dia civil) + últimas 24h:"]
     if entradas_24h is not None:
         linhas.append("• Entradas nas últimas 24h: %d (sem teto — decide o grupo)"
                      % entradas_24h)
@@ -539,6 +539,18 @@ def _preencher_historico(snap, historico, agora):
     snap["fechados_24h"] = len(fechados)
     snap["liquido_fechados_24h"] = sum(_num(t.get("liquido")) or 0.0
                                        for t in fechados)
+
+    # Dia civil (-03), ao lado da janela movel de 24h (que continua
+    # existindo). "Hoje" do chat e o dia civil — e o que o painel mostra.
+    from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+    _hoje = (_dt.fromtimestamp(agora, tz=_tz.utc) - _td(hours=3)).date()
+    _fech_hoje = [t for t in hist
+                  if (_dt.fromtimestamp(_num(t.get("saida_ts")) or 0,
+                                        tz=_tz.utc) - _td(hours=3)).date()
+                  == _hoje] if hist else []
+    snap["fechados_hoje_civil"] = len(_fech_hoje)
+    snap["liquido_hoje_civil"] = sum(_num(t.get("liquido")) or 0.0
+                                     for t in _fech_hoje)
     if hist:
         snap["ultimo_trade_ts"] = _num(hist[-1].get("saida_ts"))
 
@@ -933,6 +945,18 @@ def responder_snapshot(snapshot, acao):
             entradas_1h=snap.get("entradas_1h"),
             max_trades_dia=snap.get("max_trades_dia", 8),
             max_trades_hora=snap.get("max_trades_hora", 2))
+        if snap.get("fechados_hoje_civil") is not None:
+            # Dia civil (E-11) ao lado da janela movel de 24h: os dois
+            # numeros vem do snap, sem tocar na assinatura de
+            # formatar_trades (alternativa segura de E-12).
+            _linha_hoje = ("• Hoje (dia civil): %d fechados, líquido %+.4f USDT"
+                           % (snap["fechados_hoje_civil"],
+                              snap["liquido_hoje_civil"]))
+            if "\n" in texto:
+                _primeira, _resto = texto.split("\n", 1)
+                texto = _primeira + "\n" + _linha_hoje + "\n" + _resto
+            else:
+                texto = texto + "\n" + _linha_hoje
         if fonte_b2:
             texto += "\n\n" + formatar_rodape_b2(snap)
         return texto

@@ -864,6 +864,9 @@ def salvar_estado(**mudancas):
     _restaurar_contadores()  # garante que o save nunca sobrescreva contadores guardados com zero
     with _lock_estado:
         _estado.update(mudancas)
+        if _ULTIMO_SALDO.get("usdt") is not None:
+            _estado["saldo_usdt"] = round(float(_ULTIMO_SALDO["usdt"]), 4)
+            _estado["saldo_ts"] = int(_ULTIMO_SALDO.get("ts") or 0)
         _estado["cont_ordens_enviadas"] = _ordens_executadas_sessao
         _estado["cont_llm_evitadas"] = _chamadas_llm_evitadas
         _estado["cont_direcoes"] = dict(_cont_direcoes)
@@ -4301,6 +4304,53 @@ def _sentimento_gatilho_boatos(resumo):
     _seguro(_sentimento_gatilho_boato_um, pendentes[0])
 
 
+def _gatilho_boato_registrar_erro(alerta, par_bruto, motivo_erro, fontes=None):
+    """Erro do gatilho de boato (E-B14): registra o simbolo irresoluvel
+    de forma duravel + log + aviso no Telegram — e NAO cria registro
+    "rotacao_boato" (nem "adiado", nem "erro") em decisoes_grupo.
+    Marca o boato como avaliado (best-effort, mesmo padrao do bloco
+    de aprovado/rejeitado, L4406-4412) para nao re-tentar o mesmo lixo
+    a cada varredura por 24h. Nunca levanta."""
+    boato_id = (alerta or {}).get("item_id") or (alerta or {}).get("id")
+    agora = time.time()
+    ts_iso = datetime.now(timezone(timedelta(hours=-3))).strftime("%Y-%m-%dT%H:%M:%S-03:00")
+    registro = {
+        "ts": ts_iso, "ts_epoch": int(agora),
+        "boato_id": boato_id,
+        "titulo": ((alerta or {}).get("titulo") or "")[:200],
+        "probabilidade": (alerta or {}).get("probabilidade"),
+        "fontes": list(fontes or ([(alerta or {}).get("fonte")] if (alerta or {}).get("fonte") else [])),
+        "par_bruto": par_bruto,
+        "moeda_bruta": (alerta or {}).get("moeda"),
+        "moedas_llm": list((alerta or {}).get("moedas_llm") or []),
+        "motivo_erro": (motivo_erro or "")[:300],
+        "etapa": "gatilho_boato",
+    }
+    try:
+        log("[GatilhoBoato][ERRO] %s | boato=%r p=%s fonte=%s par_bruto=%r moedas_llm=%r"
+            % (motivo_erro, registro["titulo"][:80], registro["probabilidade"],
+               (registro["fontes"] or ["?"])[0], par_bruto, registro["moedas_llm"]))
+    except Exception:
+        pass
+    try:
+        _seguro(_grupo_anexar_lista_estudos, "erros_gatilho_boato", registro, 50)
+    except Exception:
+        pass
+    if boato_id:
+        try:
+            estado2, dados2 = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+            if estado2 == "ok" and isinstance(dados2, dict):
+                _SENTIMENTO_MOD.marcar_boato_avaliado(dados2, boato_id)
+                _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados2)
+        except Exception as exc:
+            log("[GatilhoBoato][ERRO] falha ao marcar boato avaliado %s: %s" % (boato_id, exc))
+    try:
+        _seguro(_tg_enviar_com_voz,
+                ("⚠️ Boato ≥60%% sem simbolo valido — %s: %s" % (par_bruto or "?", motivo_erro or ""))[:600])
+    except Exception:
+        pass
+
+
 def _sentimento_gatilho_boato_um(alerta):
     """Avalia UM boato forte (p>=60%, fora do leque) para a segunda vaga.
     Fail-safe: qualquer excecao -> log + nada muda, sem entrada. So
@@ -4362,7 +4412,26 @@ def _sentimento_gatilho_boato_um(alerta):
             raise RuntimeError("freio da conta")
         sinal = _seguro(calcular_sinal_tecnico, par)
         if not sinal:
-            _decisao = ("adiado", "sem dados tecnicos de %s neste ciclo; o boato sera reavaliado na proxima varredura." % par,
+            # E-B14: sem klines NAO significa "tentar de novo" quando o
+            # par nem existe na Binance (simbolo errado/inexistente).
+            # exchangeInfo publico (sem assinatura) desempata: par
+            # ausente => erro definitivo (sem "adiado", sem re-tentativa,
+            # sem registro "rotacao_boato"); exchangeInfo ilegivel =>
+            # transitorio, mantem "adiado" (tenta na proxima varredura).
+            _info_ex = _seguro(binance_request, "GET", "/fapi/v1/exchangeInfo",
+                               {"symbol": par}, assinado=False)
+            _listado = (isinstance(_info_ex, dict)
+                        and any((s or {}).get("symbol") == par
+                                for s in (_info_ex.get("symbols") or [])))
+            if isinstance(_info_ex, dict) and not _listado:
+                _gatilho_boato_registrar_erro(
+                    alerta, par,
+                    "sem dados tecnicos e par ausente no exchangeInfo da Binance: "
+                    "simbolo nao negociavel (%s); avaliacao encerrada, sem 'adiado'." % par,
+                    fontes=sorted({(b or {}).get("fonte") for b in (dados or {}).get("boatos", [])
+                                   if isinstance(b, dict) and b.get("par") == par and b.get("fonte")}))
+                return
+            _decisao = ("adiado", "sem dados tecnicos de %s neste ciclo (sem preco/klines na Binance — verificar se o simbolo foi extraido certo do boato); o boato sera reavaliado na proxima varredura." % par,
                         {}, None, int(delta), None, None, None)
             raise RuntimeError("sem dados tecnicos")
         # Analista (1/2): score AJUSTADO (tecnico + delta do boato) vs
@@ -4469,6 +4538,8 @@ def _sentimento_gatilho_boato_um(alerta):
     # _decisao sempre existe (default "erro" no inicio da funcao).
     consenso, motivo, contribs, score_tec, delta, score_aj, limiar, lado = _decisao
     try:
+        fontes_boato = sorted({(b or {}).get("fonte") for b in (dados or {}).get("boatos", [])
+                               if isinstance(b, dict) and b.get("par") == par and b.get("fonte")})
         registro = _SENTIMENTO_MOD.montar_registro_rotacao_boato(
             par, lado, score_tec, int(delta or 0), score_aj, limiar,
             {"id": boato_id, "titulo": (alerta or {}).get("titulo"),
@@ -4477,7 +4548,7 @@ def _sentimento_gatilho_boato_um(alerta):
              "url": (alerta or {}).get("url"),
              "tipo_evento": (alerta or {}).get("tipo_evento"),
              "sentimento": (alerta or {}).get("sentimento")},
-            contribs, consenso, motivo)
+            contribs, consenso, motivo, fontes=fontes_boato)
         _seguro(_grupo_registrar_decisao, registro)
     except Exception as exc:
         log("[GatilhoBoato] falha ao registrar decisao %s: %s" % (par, exc))
@@ -4702,6 +4773,295 @@ def _grupo_registrar_decisao(registro):
         log(f"[Grupo] Falha ao gravar decisão na memória comum: {e}")
         return False
 
+_NAO_ENTRADA_MIN_SEG = 900  # throttle de nao_entradas por simbolo (§3.2)
+_ultima_nao_entrada = {}    # simbolo -> (motivo, ts): dedup em memoria
+_ULTIMO_SALDO = {"usdt": None, "ts": 0}  # saldo visto por ultimo (E-B11)
+
+
+def _resumo_agentes(contribs):
+    """(votos, veto): {agente: voto} + nome de quem vetou (ou None)."""
+    contribs = contribs or {}
+    votos = {}
+    veto = None
+    for nome, c in contribs.items():
+        voto = (c or {}).get("voto") if isinstance(c, dict) else None
+        votos[nome] = voto
+        if voto == "veto" and veto is None:
+            veto = nome
+    return votos, veto
+
+
+def _grupo_anexar_lista_estudos(chave, registros, teto):
+    """Anexa 1 registro (dict) ou N (lista) a uma lista de
+    estudos_mercado.json, com teto de mais novos. Mesmo padrao de
+    _grupo_registrar_decisao: download FRESCO (nunca o cache — ele pode
+    estar 60 s atrasado e uma escrita por cima perderia decisoes);
+    leitura falhada NUNCA sobrescreve o arquivo. Nunca levanta."""
+    try:
+        if isinstance(registros, dict):
+            registros = [registros]
+        with _lock_limiar:
+            estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+            if estado in ("erro", "sem_credenciais"):
+                log(f"[Grupo] Memoria comum ilegivel (estado={estado}); registro em '{chave}' so no log.")
+                return False
+            if estado == "ausente":
+                dados = {}
+            if not isinstance(dados, dict):
+                log(f"[Grupo] estudos_mercado.json invalido no B2; registro em '{chave}' so no log.")
+                return False
+            lista = dados.get(chave)
+            if not isinstance(lista, list):
+                lista = []
+            lista = [r for r in lista if isinstance(r, dict)]
+            lista.extend(registros)
+            dados[chave] = lista[-int(teto):]
+            return bool(_seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados))
+    except Exception as e:
+        log(f"[Grupo] Falha ao gravar '{chave}' na memoria comum: {e}")
+        return False
+
+
+def _grupo_escrever_campo_estudos(chave, valor):
+    """Escreve UM campo (dict) em estudos_mercado.json — p/ o resumo
+    derivado do monitor (E-B06). Mesmo padrao fail-safe de cima."""
+    try:
+        with _lock_limiar:
+            estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+            if estado in ("erro", "sem_credenciais") or not isinstance(dados, dict):
+                log(f"[Grupo] Memoria comum ilegivel; campo '{chave}' nao escrito.")
+                return False
+            dados[chave] = valor
+            return bool(_seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados))
+    except Exception as e:
+        log(f"[Grupo] Falha ao gravar campo '{chave}': {e}")
+        return False
+
+
+def _grupo_registrar_nao_entrada(simbolo, score, limiar, motivo, origem="ciclo"):
+    """Uma nao-entrada em 'nao_entradas' (teto 50). Throttle: por
+    simbolo, no maximo 1x a cada _NAO_ENTRADA_MIN_SEG, OU imediato
+    quando o motivo muda em relacao ao ultimo registrado."""
+    agora = time.time()
+    ultimo = _ultima_nao_entrada.get(simbolo) or (None, 0)
+    if (motivo or "") == (ultimo[0] or "") and agora - ultimo[1] < _NAO_ENTRADA_MIN_SEG:
+        return False
+    registro = {
+        "ts": datetime.now(timezone(timedelta(hours=-3))).strftime("%Y-%m-%dT%H:%M:%S-03:00"),
+        "ts_epoch": int(agora),
+        "simbolo": simbolo, "score": score, "limiar": limiar,
+        "motivo": (motivo or "")[:300], "origem": origem,
+    }
+    if _grupo_anexar_lista_estudos("nao_entradas", registro, 50):
+        _ultima_nao_entrada[simbolo] = (motivo or "", agora)
+        return True
+    return False
+
+
+def _grupo_registrar_nao_entradas_de_avaliacoes(avaliacoes):
+    """Todas as avaliacoes nao-elegiveis de UM ciclo viram nao_entradas.
+    Chamar 1x por ciclo, logo apos _contar_bloqueios(avaliacoes)."""
+    n = 0
+    for a in avaliacoes or []:
+        if a.get("eligivel"):
+            continue
+        sinal = a.get("sinal") or {}
+        if _grupo_registrar_nao_entrada(a.get("simbolo"), sinal.get("score"),
+                                        a.get("limiar"), a.get("motivo"), origem="avaliacao"):
+            n += 1
+    return n
+
+
+def _diagnostico_risco_observador():
+    """Diagnostico READ-ONLY (sem ordem, sem mudar parametro), 1x/hora
+    + sob demanda ('zeus diagnostico'). Devolve as linhas de texto p/
+    o relatorio; os registros vao p/ 'diagnosticos' (teto 50, em lote:
+    1 leitura + 1 escrita no B2 por execucao). Nunca levanta."""
+    linhas = []
+    registros = []
+    agora = time.time()
+    ts_iso = datetime.now(timezone(timedelta(hours=-3))).strftime("%Y-%m-%dT%H:%M:%S-03:00")
+
+    def _reg(agente, decisao, motivo, evidencia, entrada=None):
+        registros.append({"agente": agente, "ts": ts_iso,
+                          "entrada": entrada or {}, "decisao": decisao,
+                          "motivo": motivo, "evidencia": evidencia})
+
+    # (a) RISCO — reusa _grupo_risco_contribuicao (bot L4483).
+    try:
+        saldo_info = _seguro(consultar_saldo)
+        saldo_usdt = float((saldo_info or {}).get("saldo") or 0.0) if saldo_info else 0.0
+        capital_disp = float((saldo_info or {}).get("disponivel") or saldo_usdt) if saldo_info else saldo_usdt
+        res_detalhado = _seguro(_resultados_cache) or {}
+        abertas = _seguro(_posicoes_abertas)
+        if saldo_info is None:
+            _reg("gerente_risco", "erro", "sem leitura do saldo na Binance; risco nao avaliado.",
+                 {"saldo_usdt": None})
+            linhas.append("• Risco: sem leitura do saldo (Binance); veredicto adiado.")
+        elif not abertas:
+            risco = _seguro(_grupo_risco_contribuicao, BINANCE_SYMBOL, None, 0,
+                            _seguro(_preco_atual, BINANCE_SYMBOL), saldo_usdt, [], capital_disp, res_detalhado) or {}
+            liq24 = (float(res_detalhado.get("ganhos_realizados") or 0)
+                     + float(res_detalhado.get("perdas_realizadas") or 0)
+                     + float(res_detalhado.get("taxas_e_funding") or 0))
+            _reg("gerente_risco", risco.get("voto") or "erro",
+                 "sem posicao aberta: so o envelope (kill-switch) foi avaliado. %s" % (risco.get("motivo") or ""),
+                 {"teto_perda_usdt": risco.get("teto_perda_usdt"),
+                  "kill_switch_pct": LIMITE_PERDA_DIA_PCT, "liq24_usdt": round(liq24, 4),
+                  "saldo_usdt": saldo_usdt})
+            linhas.append("• Risco: sem posicao aberta — envelope ok (%s; 24h %+.2f USDT)."
+                         % (risco.get("motivo") or "sem veredicto", liq24))
+        else:
+            for p in abertas:
+                simbolo = (p or {}).get("simbolo")
+                preco = _seguro(_preco_atual, simbolo)
+                est = carregar_estado()
+                sel = {"sl_pct": est.get(_k("sl_pct", simbolo))}
+                risco = _seguro(_grupo_risco_contribuicao, simbolo, sel, abs(p.get("qtd") or 0),
+                                preco, saldo_usdt, abertas, capital_disp, res_detalhado) or {}
+                _reg("gerente_risco", risco.get("voto") or "erro", risco.get("motivo") or "",
+                     {"simbolo": simbolo, "qtd": p.get("qtd"), "preco": preco,
+                      "teto_perda_usdt": risco.get("teto_perda_usdt"),
+                      "kill_switch_pct": risco.get("kill_switch_pct")},
+                     entrada={"simbolo": simbolo, "qtd": p.get("qtd")})
+                linhas.append("• Risco %s: %s (%s)." % (simbolo, risco.get("voto") or "?",
+                                                       (risco.get("motivo") or "")[:120]))
+    except Exception as e:
+        _reg("gerente_risco", "erro", "falha no diagnostico de risco: %s" % e, {})
+        linhas.append("• Risco: falha no diagnostico (%s)." % e)
+
+    # (b) OBSERVADOR — scan puro de niveis (sem tocar no tick de 1 min:
+    # nao enfileira, nao registra em 'cruzamentos[]').
+    try:
+        pares = _leque_pares_cache() or [BINANCE_SYMBOL]
+        ema200_por_par = _seguro(_cruzamentos_ema200_por_par) or {}
+        open24h_por_par = _seguro(_cruzamentos_abertura_24h, pares) or {}
+        n_niveis = 0
+        for par in pares:
+            preco = _seguro(_preco_atual, par)
+            if not preco:
+                _reg("observador", "erro", "sem preco de %s na Binance." % par,
+                     {"simbolo": par})
+                continue
+            ema200 = ema200_por_par.get(par)
+            cruz_24h = None
+            k1h = _seguro(buscar_klines, "1h", 260, par)  # 1 chamada/par
+            if k1h:
+                _e, cruz_24h = _ema200_e_cruzamentos([c[3] for c in k1h])
+                if ema200 is None:
+                    ema200 = _e
+            niveis = []
+            if _ALERTAS_PRECO_MOD is not None:
+                niveis = _seguro(_ALERTAS_PRECO_MOD.niveis_armados, par, preco, ema200,
+                                 open24h_por_par.get(par)) or []
+            if not niveis:
+                _reg("observador", "sem_evento",
+                     "nenhum nivel armado em %s (preco %.4f)." % (par, preco),
+                     {"simbolo": par, "preco": preco, "ema200_1h": ema200,
+                      "cruz_ema200_24h": cruz_24h})
+                linhas.append("• Observador %s: sem nivel armado (preco %.4f)." % (par, preco))
+                continue
+            for nv in niveis:
+                valor = nv.get("valor")
+                dist = ((preco - valor) / valor * 100.0) if valor else None
+                _reg("observador", "nivel_armado",
+                     "%s %s em %s: nivel %s %.4f (%.2f%%)." % (
+                         par, nv.get("origem"), nv.get("direcao"),
+                         nv.get("origem_chave"), valor or 0, dist or 0),
+                     {"simbolo": par, "origem": nv.get("origem"),
+                      "origem_chave": nv.get("origem_chave"),
+                      "direcao": nv.get("direcao"), "valor": valor,
+                      "distancia_pct": round(dist, 2) if dist is not None else None,
+                      "preco": preco, "ema200_1h": ema200,
+                      "cruz_ema200_24h": cruz_24h},
+                     entrada={"simbolo": par, "preco": preco})
+                n_niveis += 1
+            linhas.append("• Observador %s: %d nivel(is) armado(s) (%s)." % (
+                par, len(niveis),
+                ", ".join("%s %.4f" % (n.get("origem"), n.get("valor") or 0) for n in niveis[:3])))
+        try:
+            estado_a = _assistente_estado_carregar()
+            sem_reg = (estado_a.get("cruzamentos_sem_registro_24h") or {}).get("n", 0)
+            linhas.append("• Tick cruzamentos 1min: %s (falhas de registro em 24h: %s)."
+                         % ("ok" if not sem_reg else "ATENCÃO", sem_reg))
+        except Exception:
+            pass
+    except Exception as e:
+        _reg("observador", "erro", "falha no diagnostico do observador: %s" % e, {})
+        linhas.append("• Observador: falha no diagnostico (%s)." % e)
+
+    if registros:
+        _seguro(_grupo_anexar_lista_estudos, "diagnosticos", registros, 50)
+    return linhas
+
+
+def _resumo_monitor_24h_escrever():
+    """Deriva 'resumo_monitor_24h' de estudos_trade[] (download em cache;
+    zero leituras novas) e escreve o dict em estudos_mercado.json.
+    Devolve a linha p/ o relatorio. Sem estudos: sem_dados=True."""
+    try:
+        dados = _estudos_comuns_cache_get()
+        estudos = (dados or {}).get("estudos_trade") or []
+        agora = time.time()
+        corte = agora - 86400
+        recentes = []
+        for e in estudos:
+            if not isinstance(e, dict):
+                continue
+            try:
+                ts = datetime.fromisoformat(str(e.get("saida_ts") or "").replace("Z", "+00:00")).timestamp()
+            except Exception:
+                continue
+            if ts >= corte:
+                recentes.append((ts, e))
+        recentes.sort(key=lambda t: -t[0])
+        por_simbolo = {}
+        liquido_total = 0.0
+        for _ts, e in recentes:
+            liq = float(e.get("liquido") or 0.0)
+            liquido_total += liq
+            st = por_simbolo.setdefault(e.get("simbolo") or "?", {"n": 0, "vitorias": 0, "liquido_usdt": 0.0})
+            st["n"] += 1
+            st["liquido_usdt"] = round(st["liquido_usdt"] + liq, 4)
+            if liq > 0:
+                st["vitorias"] += 1
+        resumo = {
+            "ts": datetime.now(timezone(timedelta(hours=-3))).strftime("%Y-%m-%dT%H:%M:%S-03:00"),
+            "ts_epoch": int(agora), "janela_h": 24, "n_estudos": len(recentes),
+            "por_simbolo": por_simbolo,
+            "liquido_total_usdt": round(liquido_total, 4),
+            "mais_recentes": [{"topico": e.get("topico") or "", "simbolo": e.get("simbolo"),
+                               "lado": e.get("lado"), "liquido": e.get("liquido"),
+                               "saida_ts": e.get("saida_ts")} for _ts, e in recentes[:5]],
+            "sem_dados": not recentes,
+        }
+        _seguro(_grupo_escrever_campo_estudos, "resumo_monitor_24h", resumo)
+        if not recentes:
+            return "sem estudos do monitor nas ultimas 24h."
+        return ("%d estudo(s) em 24h, liquido %+.2f USDT; mais recente: %s." % (
+            len(recentes), liquido_total,
+            (resumo["mais_recentes"][0].get("topico") or "")[:80]))
+    except Exception as e:
+        return "falha ao resumir o monitor (%s)." % e
+
+
+def _leque_garantir_e_resumir():
+    """Garante a chave 'leque' (download FRESCO + salvar so se criou) e
+    devolve a linha p/ o relatorio. Sem B2, devolve o resumo do cache."""
+    try:
+        if _SENTIMENTO_MOD is None:
+            return "modulo de sentimento indisponivel."
+        estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+        if estado == "ok" and isinstance(dados, dict):
+            if _SENTIMENTO_MOD.garantir_leque_inicial(dados):
+                _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados)
+                log("[Leque] Chave 'leque' criada (ancora BTC, vaga vazia).")
+            return _SENTIMENTO_MOD.leque_resumo(dados)
+        dados = _estudos_comuns_cache_get()
+        return _SENTIMENTO_MOD.leque_resumo(dados or {})
+    except Exception as e:
+        return "falha ao ler o leque (%s)." % e
+
 
 def _decisao_conjunta_entrada(simbolo, lado, sel, sinal, decisao, saldo_usdt, abertas,
                               capital_disp, preco, qtd_final, sp, res_detalhado, sent_lev=None):
@@ -4750,6 +5110,8 @@ def _decisao_conjunta_entrada(simbolo, lado, sel, sinal, decisao, saldo_usdt, ab
             "entradas_24h": len(ent),
             "entradas_1h": sum(1 for t in ent if agora - t < 3600),
             "contribuicoes": contribs,
+            "agentes": _resumo_agentes(contribs)[0],
+            "veto": _resumo_agentes(contribs)[1],
             "consenso": consenso,
             "motivo": motivo,
         }
@@ -5103,6 +5465,8 @@ def analisar_e_operar():
 
     saldo_info = consultar_saldo()
     saldo_usdt = saldo_info["saldo"] if saldo_info else 100.0
+    if saldo_info:
+        _ULTIMO_SALDO.update(usdt=saldo_usdt, ts=time.time())
     capital_disp = min(saldo_usdt, saldo_info.get("disponivel", saldo_usdt)) if saldo_info else saldo_usdt
     if saldo_info:
         _seguro(_placar_atualizar, saldo_usdt)
@@ -5230,6 +5594,7 @@ def analisar_e_operar():
                 _a["motivo"] = (f"Direção já aberta: {_dir_abertas[_a['lado_local']]} posição(ões) "
                                 f"{_nome_direcao(_a['lado_local'])} (pares correlacionados; máx. {MAX_MESMA_DIRECAO} por direção).")
         _contar_bloqueios(avaliacoes)
+        _seguro(_grupo_registrar_nao_entradas_de_avaliacoes, avaliacoes)
         elegiveis = [a for a in avaliacoes if a["eligivel"]]
         def _nota(a):  # margem acima do limiar dinâmico > |score| > relação alvo/custo > volume (LD2/P3)
             sg = a["sinal"] or {}
@@ -5491,6 +5856,8 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                 preco, qtd_final, sp, res_detalhado, sent_lev)
             log_acao["decisao_grupo"] = _grupo_reg
             if not _grupo_ok:
+                _seguro(_grupo_registrar_nao_entrada, simbolo, (sinal or {}).get("score"),
+                        (sel or {}).get("limiar"), _grupo_reg["motivo"], "grupo_veto")
                 decisao.update({"acao": "WAIT", "tamanho": 0, "motivo": _grupo_reg["motivo"]})
                 _anotar_decisao(decisao, av)
                 _registrar_wait(log_acao, decisao["motivo"], preco)
@@ -5577,6 +5944,10 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
             log(f"[Trade] Ordem {acao} {simbolo} rejeitada: {ordem}")
     else:
         decisao["tamanho"] = 0
+        _seguro(_grupo_registrar_nao_entrada, simbolo,
+                (locals().get("sinal") or {}).get("score"),
+                (locals().get("sel") or {}).get("limiar"),
+                decisao.get("motivo", ""), "llm_ou_ordem")
         _registrar_wait(log_acao, decisao.get("motivo", ""), preco)
 
     return _concluir_ciclo(decisao, av)
@@ -5632,6 +6003,11 @@ def montar_relatorio_de_hora_em_hora():
         bloco_binance = "⚠️ Não consegui ler os dados da Binance Demo neste ciclo."
 
     bloco_aprendizado = _resumo_aprendizado_limpo()
+    # Diagnostico risco/observador + leque + resumo do monitor (1x/hora;
+    # best-effort: nada aqui pode quebrar o relatorio).
+    _linhas_diagnostico = _seguro(_diagnostico_risco_observador) or []
+    _linha_leque = _seguro(_leque_garantir_e_resumir) or ""
+    _linha_resumo_monitor = _seguro(_resumo_monitor_24h_escrever) or ""
 
     desenvoltura = (
         f"⏱️ Online há {horas_ativas:.1f}h | Ciclos de trade: {_ciclos_trade_rodados} "
@@ -5697,7 +6073,11 @@ def montar_relatorio_de_hora_em_hora():
         f"{bloco_binance}\n\n"
         f"⚡ Desenvoltura:\n{desenvoltura}\n"
         f"{bloco_risco}\n\n"
-        f"📚 O que ele aprendeu e acumulou:\n{bloco_aprendizado}"
+        f"📚 O que ele aprendeu e acumulou:\n{bloco_aprendizado}\n\n"
+        f"🔍 Diagnóstico risco/observador:\n"
+        + ("\n".join(_linhas_diagnostico) or "sem diagnóstico neste ciclo.") + "\n"
+        f"🌐 Leque: {_linha_leque}\n"
+        f"📊 Monitor (24h): {_linha_resumo_monitor}"
     )
 
 
@@ -7859,10 +8239,11 @@ def _tg_spotify(texto, chat_id):
 # O chat passa a ENXERGAR o trader: saldo, posicoes, trades, regras,
 # motivos e resumo, com os numeros reais deste processo (Binance Demo ao
 # vivo + historico/regras do B2). Nenhum caminho de ordem e exposto: o
-# despachante so conhece as 6 acoes de leitura de
-# zeus_trader_estado.ACOES_LEITURA.
+# despachante so conhece as 7 acoes de leitura de
+# zeus_trader_estado.ACOES_LEITURA ("diagnostico" e respondido aqui,
+# antes do modulo de estado — ver _tg_trader_comando).
 
-_TRADER_ACOES_LEITURA = ("saldo", "posicoes", "trades", "regras", "motivos", "resumo")
+_TRADER_ACOES_LEITURA = ("saldo", "posicoes", "trades", "regras", "motivos", "resumo", "diagnostico")
 
 
 def _tg_trader_comando(acao, argumento=None):
@@ -7871,6 +8252,10 @@ def _tg_trader_comando(acao, argumento=None):
     Binance no momento da pergunta + memoria deste processo). Devolve
     sempre uma string em pt-BR; nunca levanta."""
     acao = (acao or "").strip().lower()
+    if acao == "diagnostico":
+        linhas = _seguro(_diagnostico_risco_observador) or []
+        return ("🔍 Diagnóstico risco/observador:\n"
+                + ("\n".join(linhas) if linhas else "sem diagnóstico neste ciclo."))
     if acao not in _TRADER_ACOES_LEITURA:
         return "Não entendi o comando do trader. Tente `zeus ajuda` para ver os comandos."
     if _TRADER_ESTADO_MOD is None:
@@ -7901,7 +8286,7 @@ def _tg_trader_comando(acao, argumento=None):
 def _tg_trader_nl_acao(n):
     """Fallback de linguagem natural sem zeus_intencoes: devolve a acao
     de leitura do trader ou None. ``n`` ja vem normalizado por
-    _assistente_normalizar (minusculas, sem acento). So as 6 acoes de
+    _assistente_normalizar (minusculas, sem acento). So as 7 acoes de
     leitura -- pedidos de ordem nunca casam aqui.
 
     Segunda chance no caminho normal: _assistente_responder_interno
@@ -7939,6 +8324,8 @@ def _tg_trader_nl_acao(n):
         return "regras"
     if "resumo" in n and "trader" in n:
         return "resumo"
+    if "diagnostico" in n:
+        return "diagnostico"
     if "trader" in n and ("como esta" in n or "como ta" in n):
         return "resumo"
     return None
@@ -10955,7 +11342,7 @@ def _assistente_ajuda():
         "• 🎙️ pode mandar áudio: eu transcrevo e respondo (texto + voz)\n\n"
         "📈 Trader:\n"
         "• \"status trade\", \"relatorio\", \"licoes\", \"regras\", \"vetos\"\n"
-        "• \"saldo\", \"posicoes\", \"trades\", \"por que não entrou\", \"resumo trader\"\n"
+        "• \"saldo\", \"posicoes\", \"trades\", \"por que não entrou\", \"resumo trader\", \"diagnostico\"\n"
         "• ou em linguagem natural: \"qual meu saldo?\", \"quantos trades fiz hoje?\", \"por que não entrou?\"\n"
         "• \"pausar trade\" / \"retomar trade\"\n"
         "• CONFIRMAR <id> / CANCELAR <id> — decide uma proposta de evolução\n"
