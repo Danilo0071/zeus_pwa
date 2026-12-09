@@ -76,6 +76,7 @@ try:
     from agentes import zeus_cerebro_gate as _cerebro_gate
     from agentes import zeus_cerebro_criador as _cerebro_criador
     from agentes import zeus_cerebro_skills as _cerebro_skills
+    from agentes import zeus_cerebro_catalogo as _cerebro_catalogo
     ZEUS_CEREBRO_OK = True
 except Exception:
     # Fallback no padrao flat do app (agentes/ no sys.path, como o
@@ -92,11 +93,13 @@ except Exception:
         import zeus_cerebro_gate as _cerebro_gate
         import zeus_cerebro_criador as _cerebro_criador
         import zeus_cerebro_skills as _cerebro_skills
+        import zeus_cerebro_catalogo as _cerebro_catalogo
         ZEUS_CEREBRO_OK = True
     except Exception:
         _cerebro_gate = None
         _cerebro_criador = None
         _cerebro_skills = None
+        _cerebro_catalogo = None
         ZEUS_CEREBRO_OK = False
 
 try:
@@ -4064,21 +4067,39 @@ def _vis_openrouter(k, b, m, p):
     )
 
 
+# MIDIA-CHAT: cada entrada carrega a chave que precisa (None = sem
+# chave). A ordem e de quem FUNCIONA primeiro: Gemini, Pollinations
+# sem chave, Hugging Face. DeepInfra (chave revogada em 2026-12-07)
+# e OpenRouter (fora da cadeia) ficam por ultimo e nem sao tentados
+# quando nao ha chave -- antes cada um falhava devagar e a geracao
+# "dava tudo errado" ate cair no Pollinations limitado.
 IMAGE_CASCADE = [
-    ("DeepInfra", _img_deepinfra), ("OpenRouter", _img_openrouter), ("Hugging Face", _img_hf),
-    ("Gemini", _img_gemini), ("Pollinations (sem chave)", _img_pollinations),
+    ("Gemini", _img_gemini, "GEMINI_API_KEY"),
+    ("Pollinations (sem chave)", _img_pollinations, None),
+    ("Hugging Face", _img_hf, "HUGGINGFACE_API_KEY"),
+    ("OpenRouter", _img_openrouter, "OPENROUTER_API_KEY"),
+    ("DeepInfra", _img_deepinfra, "DEEPINFRA_API_KEY"),
 ]
 
 
-def make_image(prompt, log):
-    for nome, fn in IMAGE_CASCADE:
+def _cascata_executar(cascade, log, *args):
+    """Tenta a cascata pulando quem esta sem chave. Devolve o resultado
+    do primeiro provedor que conseguir, ou None. Nunca levanta."""
+    for nome, fn, chave in cascade:
+        if chave and not _secret(chave):
+            log.append("⚪ " + nome + ": sem chave, pulado")
+            continue
         try:
-            data = fn(prompt)
+            data = fn(*args)
             log.append("✅ Imagem criada por: " + nome)
             return data
         except Exception as e:
             log.append("❌ Imagem " + nome + ": " + str(e)[:160])
     return None
+
+
+def make_image(prompt, log):
+    return _cascata_executar(IMAGE_CASCADE, log, prompt)
 
 
 def _edit_gemini(img, prompt):
@@ -4122,19 +4143,35 @@ def _edit_deepinfra(img, prompt):
 
 
 EDIT_CASCADE = [
-    ("DeepInfra (edita a sua foto)", _edit_deepinfra), ("OpenRouter (edita a sua foto)", _edit_openrouter),
-    ("Gemini (edita a sua foto)", _edit_gemini), ("Hugging Face (edita a sua foto)", _edit_hf),
+    ("Gemini (edita a sua foto)", _edit_gemini, "GEMINI_API_KEY"),
+    ("OpenRouter (edita a sua foto)", _edit_openrouter, "OPENROUTER_API_KEY"),
+    ("Hugging Face (edita a sua foto)", _edit_hf, "HUGGINGFACE_API_KEY"),
+    ("DeepInfra (edita a sua foto)", _edit_deepinfra, "DEEPINFRA_API_KEY"),
 ]
 
 
-def editar_imagem(img, prompt_edicao, descricao, log):
-    for nome, fn in EDIT_CASCADE:
+def editar_imagem(img, prompt_edicao, descricao, log, permitir_recriar=True):
+    """Edita a FOTO ORIGINAL com a cascata (pulando quem esta sem chave).
+
+    ``permitir_recriar=False`` (caminho do chat): se nenhum editor
+    conseguir, devolve (None, "") com o erro honesto no log -- NUNCA
+    recria a imagem da descricao e a apresenta como foto editada.
+    Com True (Estudio antigo / aprimorar imagem gerada), mantem o
+    fallback antigo de recriar, com modo "recriada" para o rotulo.
+    """
+    for nome, fn, chave in EDIT_CASCADE:
+        if chave and not _secret(chave):
+            log.append("⚪ " + nome + ": sem chave, pulado")
+            continue
         try:
             out = fn(img, prompt_edicao)
             log.append("✅ Foto editada por: " + nome)
             return out, "editada"
         except Exception as e:
             log.append("❌ " + nome + ": " + str(e)[:160])
+    if not permitir_recriar:
+        log.append("❌ Nenhuma IA conseguiu editar a foto original.")
+        return None, ""
     log.append("↪️ Nenhuma IA editou a foto original; recriando a partir da descrição")
     out = make_image((descricao + ". " + prompt_edicao)[:900], log)
     return out, ("recriada" if out else "")
@@ -4206,6 +4243,128 @@ def run_pipeline(pedido, quer_img, quer_vid):
     img = make_image(prompt_img, log) if quer_img else None
     vid = make_video(prompt_vid, log) if quer_vid else None
     return {"log": log, "resumo": resumo, "prompt_img": prompt_img, "prompt_vid": prompt_vid, "img": img, "vid": vid}
+
+
+# ============================================================
+# MIDIA NO CHAT — video em segundo plano + marketing (2026-12-09)
+# ============================================================
+# O video (Wan) demora minutos: rodar na thread do chat trava a
+# conversa. O job roda numa thread daemon e o fluxo principal
+# mostra o resultado quando fica pronto (ver _video_job_render,
+# chamado no fluxo principal). A thread NUNCA toca
+# st.session_state (nao e seguro fora da thread principal): ela
+# so escreve neste dict de modulo. Jobs com mais de 1h sao
+# descartados na criacao do proximo.
+_MIDIA_VIDEO_JOBS = {}
+_MIDIA_VIDEO_JOB_TTL_SEG = 3600
+
+
+def _video_job_iniciar(prompt, img=None, session_id=""):
+    """Inicia a geracao de video em segundo plano. Devolve o job_id."""
+    import threading
+    import uuid
+    agora = time.time()
+    for _jid in [j for j, _job in _MIDIA_VIDEO_JOBS.items()
+                 if agora - _job.get("ts", 0) > _MIDIA_VIDEO_JOB_TTL_SEG]:
+        _MIDIA_VIDEO_JOBS.pop(_jid, None)
+    job_id = uuid.uuid4().hex[:8]
+    _MIDIA_VIDEO_JOBS[job_id] = {"status": "gerando", "video": None,
+                                 "log": [], "descricao": (prompt or "")[:120],
+                                 "session_id": session_id or "",
+                                 "exibido": False, "ts": agora}
+
+    def _rodar():
+        _log = []
+        try:
+            _vid = make_video(prompt, _log, img)
+        except Exception as exc:
+            _vid, _log = None, _log + ["❌ Vídeo: %s" % str(exc)[:160]]
+        _job = _MIDIA_VIDEO_JOBS.get(job_id) or {}
+        _job["video"] = _vid
+        _job["log"] = _log
+        _job["status"] = "pronto" if _vid else "erro"
+        _MIDIA_VIDEO_JOBS[job_id] = _job
+
+    threading.Thread(target=_rodar, daemon=True).start()
+    return job_id
+
+
+def _video_job_render(session_id=""):
+    """Mostra o video pronto (ou o erro) do job desta sessao, 1x.
+
+    Chamado no fluxo principal a cada rerun: enquanto gera, mostra
+    o aviso + botao para forcar um rerun (o Streamlit nao acorda
+    sozinho quando a thread termina). N4: o job so e marcado
+    "exibido" DEPOIS de renderizar com sucesso -- se st.video
+    levantar, o video NAO se perde: o erro e mostrado com
+    honestidade, o job continua nao-exibido e o proximo rerun (ou
+    o botao de retry) tenta mostrar de novo."""
+    _job_id, _job = None, None
+    for _jid, _j in _MIDIA_VIDEO_JOBS.items():
+        if _j.get("session_id") == (session_id or "") and not _j.get("exibido"):
+            _job_id, _job = _jid, _j
+            break
+    if _job is None:
+        return
+    if _job.get("status") == "gerando":
+        st.caption("🎬 Gerando o vídeo “%s”… pode levar alguns minutos."
+                   % (_job.get("descricao") or ""))
+        if st.button("🔄 Verificar vídeo", key="midia_video_check_" + str(_job_id)):
+            st.rerun()
+        return
+    _render_ok = True
+    if _job.get("status") == "pronto" and _job.get("video"):
+        try:
+            st.video(_job["video"])
+            st.download_button("⬇️ Baixar vídeo", _job["video"],
+                               file_name="zeus_video.mp4", mime="video/mp4",
+                               key="dl_midia_video_" + str(_job_id))
+        except Exception as exc:
+            # N4: nao marcar exibido -- o video continua no job e o
+            # proximo rerun tenta de novo (o botao forca o rerun).
+            _render_ok = False
+            st.error("❌ Não consegui exibir o vídeo agora (%s). "
+                     "Ele continua salvo — tente mostrar de novo."
+                     % str(exc)[:120])
+            if st.button("🔄 Tentar mostrar o vídeo de novo",
+                         key="midia_video_retry_" + str(_job_id)):
+                st.rerun()
+    else:
+        st.error("❌ Não consegui gerar o vídeo. Log: "
+                 + " | ".join((_job.get("log") or [])[-3:]))
+    if _render_ok:
+        _job["exibido"] = True
+    with st.expander("Log do vídeo", expanded=False):
+        st.write("\n\n".join(_job.get("log") or []))
+
+
+def exec_marketing_app(pedido, skill):
+    """Executor midia:marketing do app: pesquisa + copy + imagem.
+
+    Devolve {"ok", "midia", "mime", "texto", "fonte"} -- texto e a
+    copy de marketing, midia e a imagem do post. Os dois vao juntos
+    para o chat (o despacho entrega texto + midia)."""
+    res = run_pipeline(pedido, True, False)
+    log = list(res.get("log") or [])
+    copy_txt = ""
+    if res.get("resumo"):
+        copy_txt = _llm(
+            "Escreva um post de marketing curto em portugues (ate 5 "
+            "linhas, com chamada forte e 3 hashtags) para este tema. "
+            "Use so os fatos abaixo; nao invente precos, datas ou "
+            "promocoes.\n\nFatos:\n" + res["resumo"],
+            "Você é um redator de marketing direto e objetivo. "
+            "Responda só com o texto do post, sem explicações.",
+            log, "Copy de marketing")
+    img = res.get("img")
+    if not img:
+        return {"ok": False, "midia": None, "mime": "image/png",
+                "texto": copy_txt or res.get("resumo") or "",
+                "fonte": "app:marketing",
+                "erro": "; ".join(log[-3:]) or "sem imagem"}
+    return {"ok": True, "midia": img, "mime": "image/png",
+            "texto": (copy_txt or res.get("resumo") or "").strip(),
+            "fonte": "app:marketing"}
 
 
 # ---------------------------------------------------------------------------
@@ -4490,28 +4649,6 @@ def render_graficos_ao_vivo():
         st.caption("Gráfico: TradingView (precisa de internet). Só leitura — não executa trades e não mostra dados da conta. Se ficar em branco, verifique a conexão. O gráfico recarrega a cada interação com o app.")
 
 
-def render_pipeline_ui():
-    with st.expander("🔗 Pipeline Multi-IA (busca → prompt otimizado → imagem/vídeo)", expanded=False):
-        pedido = st.text_area("O que você quer criar?", key="pipe_req", placeholder="Ex.: um dragão de cristal sobre uma cidade futurista em 2026")
-        c1, c2 = st.columns(2)
-        quer_img = c1.checkbox("🖼️ Gerar imagem", value=True, key="pipe_img")
-        quer_vid = c2.checkbox("🎬 Gerar vídeo (experimental)", value=False, key="pipe_vid")
-        if st.button("🚀 Executar pipeline", key="pipe_run") and pedido.strip():
-            with st.spinner("Encadeando IAs..."):
-                st.session_state.pipe_res = run_pipeline(pedido.strip(), quer_img, quer_vid)
-        res = st.session_state.get("pipe_res")
-        if res:
-            if res["resumo"]:
-                st.markdown("**Resumo da pesquisa**")
-                st.write(res["resumo"])
-            st.markdown("**Prompt otimizado (imagem)**")
-            st.code(res["prompt_img"], language="text")
-            if res["img"]:
-                st.image(res["img"], caption="Imagem gerada")
-            if res["vid"]:
-                st.video(res["vid"])
-            with st.expander("Log do pipeline e fallbacks", expanded=not (res["img"] or res["vid"])):
-                st.write("\n\n".join(res["log"]))
 
 
 # ============================================================
@@ -4659,18 +4796,15 @@ MOVIMENTOS_VIDEO = {
 }
 
 
-def executar_estudio(img, comando, acao, estilo="Automático", movimento="Automático"):
-    log = []
+def _estudio_prompts(img, comando, estilo="Automático", movimento="Automático", log=None):
+    """Visao + engenharia de prompt do estudio. Devolve
+    (descricao, prompt_edit, prompt_vid, log). Extraido de
+    executar_estudio sem mudar o comportamento, para o chat poder
+    preparar os prompts e depois rodar o video em segundo plano."""
+    log = log if log is not None else []
     extra_estilo, extra_mov = ESTILOS_FOTO.get(estilo, ""), MOVIMENTOS_VIDEO.get(movimento, "")
-    res = {"orig": img, "acao": acao, "desc": "", "prompt_edit": "", "prompt_vid": "", "img": None, "modo_img": "", "vid": None, "log": log}
-    if acao == "Descrever":
-        txt, prov, vlog = ask_vision(img, comando or "Descreva o que você vê.")
-        log.extend(vlog)
-        res["desc"] = txt or ""
-        return res
     desc, prov, vlog = ask_vision(img, "Describe this photo in detail in English (people, clothing, pose, background, colors, lighting, framing). Max 8 lines.")
     log.extend(vlog)
-    res["desc"] = desc or ""
     sys_p = (
         "You are a prompt engineer for image-editing and video AIs. Reply EXACTLY 2 lines, nothing else:\n"
         "EDIT: <instruction to edit the ORIGINAL photo as requested, keeping the person's identity, pose and composition>\n"
@@ -4683,10 +4817,23 @@ def executar_estudio(img, comando, acao, estilo="Automático", movimento="Autom�
     )
     m_e = re.search(r"EDIT:\s*(.+)", bruto or "")
     m_v = re.search(r"VIDEO:\s*(.+)", bruto or "")
-    res["prompt_edit"] = m_e.group(1).strip() if m_e else ((comando or "enhance this photo, keep identity") + (", " + extra_estilo if extra_estilo else ""))
-    res["prompt_vid"] = m_v.group(1).strip() if m_v else res["prompt_edit"]
+    prompt_edit = m_e.group(1).strip() if m_e else ((comando or "enhance this photo, keep identity") + (", " + extra_estilo if extra_estilo else ""))
+    prompt_vid = m_v.group(1).strip() if m_v else prompt_edit
+    return (desc or ""), prompt_edit, prompt_vid, log
+
+
+def executar_estudio(img, comando, acao, estilo="Automático", movimento="Automático"):
+    log = []
+    res = {"orig": img, "acao": acao, "desc": "", "prompt_edit": "", "prompt_vid": "", "img": None, "modo_img": "", "vid": None, "log": log}
+    if acao == "Descrever":
+        txt, prov, vlog = ask_vision(img, comando or "Descreva o que você vê.")
+        log.extend(vlog)
+        res["desc"] = txt or ""
+        return res
+    res["desc"], res["prompt_edit"], res["prompt_vid"], _ = _estudio_prompts(
+        img, comando, estilo, movimento, log)
     if acao in ("Editar foto", "Editar foto + vídeo"):
-        res["img"], res["modo_img"] = editar_imagem(img, res["prompt_edit"], desc or "", log)
+        res["img"], res["modo_img"] = editar_imagem(img, res["prompt_edit"], res["desc"], log)
     if acao in ("Criar vídeo", "Editar foto + vídeo"):
         res["vid"] = make_video(res["prompt_vid"], log, res["img"] or img)
     return res
@@ -4702,6 +4849,15 @@ def mostrar_estudio_res(res):
     if res.get("img"):
         c1, c2 = st.columns(2)
         c1.image(res["orig"], caption="Original")
+        if res.get("orig"):
+            # ADENDO 18:58: toda midia exibida no chat tem baixar junto
+            # (a original e o arquivo que o proprio Danilo mandou).
+            _mime_orig = _mime_img(res["orig"])
+            _ext_orig = {"image/jpeg": ".jpg",
+                         "image/webp": ".webp"}.get(_mime_orig, ".png")
+            c1.download_button("⬇️ Baixar original", res["orig"],
+                               file_name="zeus_foto_original" + _ext_orig,
+                               mime=_mime_orig, key="dl_estudio_orig")
         legenda = "Foto editada" if res["modo_img"] == "editada" else "Recriada a partir da descrição (nenhuma IA conseguiu editar a original)"
         c2.image(res["img"], caption=legenda)
         c2.download_button("⬇️ Baixar foto", res["img"], file_name="zeus_foto.png", mime="image/png", key="dl_estudio_img")
@@ -4714,62 +4870,8 @@ def mostrar_estudio_res(res):
         st.write("\n\n".join(res["log"]))
 
 
-def render_estudio_ui():
-    tem = bool(st.session_state.get("estudio_res"))
-    with st.expander("🎨 Estúdio Multi-IA (foto → editar → vídeo)", expanded=tem):
-        up = st.file_uploader("📁 Enviar uma foto (ou use a câmera do menu lateral)", type=["jpg", "jpeg", "png", "webp"], key="estudio_up")
-        if up is not None:
-            dados = up.getvalue()
-            h = hashlib.md5(dados).hexdigest()
-            if h != st.session_state.get("up_last"):
-                st.session_state.up_last = h
-                st.session_state.foto_bytes = dados
-        foto = st.session_state.get("foto_bytes")
-        if foto:
-            st.image(foto, caption="Foto ativa", width=220)
-        else:
-            st.info("Tire uma foto na câmera lateral ou envie uma aqui.")
-        comando = st.text_input("O que fazer com a foto?", value="Melhore esta foto deixando-a mais nítida e com visual cyberpunk", key="estudio_cmd")
-        acao = st.radio("Ação", ACOES, index=1, key="estudio_acao", horizontal=True)
-        col_a, col_b = st.columns(2)
-        estilo = col_a.selectbox("🎨 Estilo da foto", list(ESTILOS_FOTO.keys()), key="estudio_estilo")
-        movimento = col_b.selectbox("🎬 Movimento do vídeo", list(MOVIMENTOS_VIDEO.keys()), key="estudio_mov")
-        if st.button("🚀 Executar", key="estudio_run", disabled=not foto):
-            with st.spinner("As IAs estão conversando entre si..."):
-                st.session_state.estudio_res = executar_estudio(foto, comando, acao, estilo, movimento)
-            st.rerun()
-        res = st.session_state.get("estudio_res")
-        if res:
-            mostrar_estudio_res(res)
 
 
-def render_camera_sidebar():
-    st.subheader("📷 Câmera direta")
-    foto = st.camera_input("Tirar foto", key="cam_foto", label_visibility="collapsed")
-    comando = st.text_input("Comando para a foto", value="Descreva o que você vê.", key="cam_cmd")
-    acao = st.selectbox("Ação", ACOES, key="cam_acao")
-    if foto is not None:
-        dados = foto.getvalue()
-        h = hashlib.md5(dados).hexdigest()
-        nova = h != st.session_state.get("cam_last")
-        if nova:
-            st.session_state.foto_bytes = dados
-        if nova or st.button("▶ Rodar de novo", key="cam_run", use_container_width=True):
-            st.session_state.cam_last = h
-            with st.spinner("As IAs estão trabalhando na foto..."):
-                res = executar_estudio(dados, comando, acao)
-            st.session_state.estudio_res = res
-            if acao == "Descrever" and res.get("desc"):
-                sid = st.session_state.session_id
-                st.session_state.messages.append({"role": "user", "content": "📷 " + comando})
-                st.session_state.messages.append({"role": "assistant", "content": res["desc"]})
-                add_message(sid, "user", "📷 " + comando)
-                add_message(sid, "assistant", res["desc"])
-    res = st.session_state.get("estudio_res")
-    if res:
-        if res.get("desc") and res.get("acao") == "Descrever":
-            st.write(res["desc"])
-        st.caption("✅ Resultado e log no 🎨 Estúdio Multi-IA, na página principal.")
 
 
 def render_visao_gerar_sidebar():
@@ -4795,24 +4897,122 @@ def render_visao_gerar_sidebar():
     if st.session_state.get("side_analise"):
         st.write(st.session_state.side_analise)
 
-    st.subheader("🎨 Gerar imagem")
-    estilo_g = st.selectbox("Estilo", list(ESTILOS_FOTO.keys()), key="side_estilo")
-    prompt_img = st.text_input("Prompt da imagem", key="side_prompt")
-    if st.button("✨ Gerar", key="side_gerar", use_container_width=True) and prompt_img.strip():
-        glog = []
-        with st.spinner("Gerando imagem..."):
-            img = make_image(prompt_img.strip() + (", " + ESTILOS_FOTO[estilo_g] if ESTILOS_FOTO.get(estilo_g) else ""), glog)
-        st.session_state.side_img = (img, glog)
-    resg = st.session_state.get("side_img")
-    if resg:
-        img, glog = resg
-        if img:
-            st.image(img)
-            st.download_button("⬇️ Baixar imagem", img, file_name="zeus_imagem.png", mime="image/png", key="dl_side_img")
-        else:
-            st.error("Não consegui gerar a imagem. Veja o log.")
-        with st.expander("Log da geração", expanded=not img):
-            st.write("\n\n".join(glog))
+    # MIDIA-CHAT: a secao "Gerar imagem" da sidebar foi removida a
+    # pedido do Danilo (nao funcionava direito). Gerar imagem agora
+    # e pelo chat (midia:imagem) e a funcao make_image continua
+    # disponivel para ele.
+
+
+# ============================================================
+# MIDIA NO CHAT — foto no chat (2026-12-09)
+# ============================================================
+# Um unico anexo de foto JUNTO ao chat (nao um Estudio separado):
+# foto + o que fazer com ela -> editar_imagem (ou video em 2o
+# plano) -> resultado exibido aqui e registrado no historico.
+# A edicao usa permitir_recriar=False: se nenhum editor conseguir,
+# a resposta e o erro honesto -- nunca uma imagem recriada
+# apresentada como foto editada.
+
+def _chat_foto_editar(foto, comando):
+    """Edita a foto pelo chat. Devolve um res no formato de
+    executar_estudio (para mostrar_estudio_res exibir)."""
+    log = []
+    desc, prompt_edit, prompt_vid, _ = _estudio_prompts(
+        foto, comando, "Automático", "Automático", log)
+    res = {"orig": foto, "acao": "Editar foto", "desc": desc,
+           "prompt_edit": prompt_edit, "prompt_vid": prompt_vid,
+           "img": None, "modo_img": "", "vid": None, "log": log}
+    res["img"], res["modo_img"] = editar_imagem(
+        foto, prompt_edit, desc, log, permitir_recriar=False)
+    return res
+
+
+def render_foto_chat():
+    st.subheader("📷 Foto no chat")
+    st.caption("Manda uma foto e diz o que fazer com ela — ex.: "
+               "“coloca uma pessoa do lado como se fosse numa praia”.")
+    up = st.file_uploader("Enviar uma foto",
+                          type=["jpg", "jpeg", "png", "webp"],
+                          key="chat_foto_up")
+    foto = up.getvalue() if up is not None else None
+    if foto:
+        st.image(foto, caption="Foto enviada", width=220)
+        # ADENDO 18:58: toda midia exibida no chat tem baixar junto.
+        _mime_foto = _mime_img(foto)
+        _ext_foto = {"image/jpeg": ".jpg",
+                     "image/webp": ".webp"}.get(_mime_foto, ".png")
+        st.download_button("⬇️ Baixar foto enviada", foto,
+                           file_name="foto_enviada" + _ext_foto,
+                           mime=_mime_foto, key="dl_chat_foto_orig")
+    comando = st.text_input(
+        "O que fazer com a foto?",
+        value="Coloca uma pessoa do lado como se fosse numa praia",
+        key="chat_foto_cmd")
+    acao = st.selectbox(
+        "Ação", ["Editar foto", "Criar vídeo", "Editar foto + vídeo"],
+        key="chat_foto_acao")
+    if st.button("✨ Fazer no chat", key="chat_foto_run",
+                 disabled=not foto) and foto:
+        sid = st.session_state.session_id
+        if acao == "Editar foto":
+            with st.spinner("Editando a foto..."):
+                res = _chat_foto_editar(foto, comando)
+            st.session_state.chat_foto_res = res
+            _modo = res.get("modo_img") or ""
+            _txt = ("🖼️ Foto editada." if _modo == "editada"
+                    else "❌ Não consegui editar a foto original. "
+                         "Log: " + " | ".join((res.get("log") or [])[-3:]))
+            st.session_state.messages.append(
+                {"role": "user", "content": "📷 " + (comando or "Editar foto")})
+            st.session_state.messages.append(
+                {"role": "assistant", "content": _txt})
+            add_message(sid, "user", "📷 " + (comando or "Editar foto"))
+            add_message(sid, "assistant", _txt)
+            st.rerun()
+        # Video (sozinho ou com edicao): prompts primeiro (rapido) e o
+        # video em segundo plano -- a conversa nao trava.
+        with st.spinner("Preparando o vídeo..."):
+            _log = []
+            _desc, _pe, _pv, _ = _estudio_prompts(
+                foto, comando, "Automático", "Automático", _log)
+            _img_base = foto
+            # N2: se a edicao falhar, o video usa a foto ORIGINAL --
+            # avisar com honestidade em vez de seguir em silencio
+            # (a escolha e avisar, nao recusar: o video pedido ainda
+            # e feito, da foto original, com a falha declarada).
+            _edicao_falhou = False
+            if acao == "Editar foto + vídeo":
+                _img_ed, _modo_ed = editar_imagem(
+                    foto, _pe, _desc, _log, permitir_recriar=False)
+                if _img_ed:
+                    _img_base = _img_ed
+                    st.session_state.chat_foto_res = {
+                        "orig": foto, "acao": "Editar foto + vídeo",
+                        "desc": _desc, "prompt_edit": _pe,
+                        "prompt_vid": _pv, "img": _img_ed,
+                        "modo_img": _modo_ed, "vid": None, "log": _log}
+                else:
+                    _edicao_falhou = True
+        _video_job_iniciar(_pv, _img_base, sid)
+        st.session_state.messages.append(
+            {"role": "user", "content": "📷 " + (comando or "Criar vídeo")})
+        _txt_video = ("🎬 Gerando o vídeo em segundo plano — ele aparece "
+                      "aqui no chat quando ficar pronto.")
+        if _edicao_falhou:
+            _log_txt = " | ".join((_log or [])[-3:])
+            _txt_video = ("❌ Não consegui editar a foto original."
+                          + (" Log: " + _log_txt + "."
+                             if _log_txt else "")
+                          + " O vídeo vai ser gerado a partir da foto "
+                            "original. " + _txt_video)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _txt_video})
+        add_message(sid, "user", "📷 " + (comando or "Criar vídeo"))
+        add_message(sid, "assistant", _txt_video)
+        st.rerun()
+    res = st.session_state.get("chat_foto_res")
+    if res:
+        mostrar_estudio_res(res)
 
 
 FALLBACK_VOZES_EXTRA = {
@@ -9035,9 +9235,6 @@ with st.sidebar:
     st.subheader("🌐 Internet")
     st.selectbox("Busca na web", ["Automática", "Sempre", "Desligada"], key="web_mode")
     st.divider()
-    render_camera_sidebar()
-
-    st.divider()
     render_visao_gerar_sidebar()
 
     st.divider()
@@ -9066,8 +9263,6 @@ if _nome_avatar_topo not in AVATAR_MAP:
 _avatar_principal = AVATAR_MAP[_nome_avatar_topo]
 render_avatar_voice(_avatar_principal, silence_s, stt_key, tts_key, voz_edge, tts_rate)
 render_graficos_ao_vivo()
-render_pipeline_ui()
-render_estudio_ui()
 render_evolucao_ui()
 
 with st.expander("📜 Histórico da conversa"):
@@ -9078,16 +9273,33 @@ with st.expander("📜 Histórico da conversa"):
 # CEREBRO — exibe a midia gerada no turno (o hunk A3.1 guarda em
 # st.session_state["cerebro_midia"]). Uma vez so (pop): no rerun
 # seguinte a chave ja sumiu. Imagem via st.image, video via st.video.
+# ADENDO 2026-12-09 18:58 (Danilo): a midia aparece INLINE no fluxo
+# do chat (nunca em expander separado) e SEMPRE com download_button
+# junto -- a midia some no proximo rerun e o botao e o jeito de o
+# Danilo guardar o arquivo. Sem prometer HD: a qualidade e a do
+# modelo (Wan gratuito = video curto, resolucao modesta).
 _midia_cerebro = st.session_state.pop("cerebro_midia", None)
 if _midia_cerebro:
     try:
         _bytes_cerebro, _mime_cerebro = _midia_cerebro
         if str(_mime_cerebro or "").startswith("video/"):
             st.video(_bytes_cerebro, format=_mime_cerebro or "video/mp4")
+            st.download_button("⬇️ Baixar vídeo", _bytes_cerebro,
+                               file_name="zeus_video.mp4",
+                               mime=_mime_cerebro or "video/mp4",
+                               key="dl_cerebro_midia_vid")
         else:
-            st.image(_bytes_cerebro)
+            st.image(_bytes_cerebro, use_container_width=True)
+            st.download_button("⬇️ Baixar imagem", _bytes_cerebro,
+                               file_name="zeus_imagem.png",
+                               mime=_mime_cerebro or "image/png",
+                               key="dl_cerebro_midia_img")
     except Exception:
         pass
+
+# MIDIA NO CHAT: foto no chat + video em segundo plano desta sessao.
+render_foto_chat()
+_video_job_render(st.session_state.get("session_id", ""))
           
 # ============================================================
 # ZEUS FINAL - NUCLEO CONSOLIDADO UNICO
@@ -10021,6 +10233,10 @@ try:
     if _rt_img_pendente:
         st.markdown("### 🎨 Última imagem gerada por comando")
         st.image(_rt_img_pendente, caption="Gerada via comando no chat")
+        # ADENDO 18:58: toda midia exibida no chat tem baixar junto.
+        st.download_button("⬇️ Baixar imagem", _rt_img_pendente,
+                           file_name="zeus_imagem.png", mime="image/png",
+                           key="dl_rt_img")
 except Exception as _rt_err:
     st.caption("⚠️ Roteador de comandos desativado por erro: " + str(_rt_err)[:200])
 

@@ -73,6 +73,9 @@ __all__ = [
     "aprender_skill",
     "registrar_uso",
     "instalar_sementes",
+    "pontuar_url_ferramenta",
+    "filtrar_fontes_web",
+    "extrair_ferramenta_web",
     "resolver_pedido",
     "RegistroSkills",
 ]
@@ -121,11 +124,64 @@ SEMENTES = [
         "rota": "midia:video",
         "contexto": "Criador pede um video por texto (ou a partir de imagem).",
         "decisao": "Executar Wan (texto->video; foto->video quando houver "
-                   "imagem de entrada) e devolver o arquivo do video.",
+                   "imagem de entrada) em segundo plano e entregar o "
+                   "arquivo do video no chat quando ficar pronto.",
         "resultado": "Video gerado e devolvido como midia (bytes).",
         "licao": "Video exige HUGGINGFACE_API_KEY; sem ela, avisar e "
                  "oferecer imagem em vez de inventar.",
         "parametros": {"provedores": ["wan"]},
+    },
+    {
+        # Gatilhos com VERBO DE ACAO de proposito (nunca "foto" sozinho,
+        # B8): "o que e foto?" nao pode virar edicao. A edicao precisa
+        # de uma foto anexada -- sem ela o executor responde com
+        # honestidade pedindo a foto.
+        "nome": "editar_foto",
+        "gatilhos": ["editar foto", "edita essa foto", "edita a foto",
+                     "edita minha foto", "editar essa foto",
+                     "editar minha foto", "melhora essa foto",
+                     "melhore essa foto", "coloca alguem do lado",
+                     "coloca uma pessoa", "bota alguem do lado",
+                     "troca o fundo", "muda o fundo",
+                     "coloca na praia", "como se fosse numa praia"],
+        "rota": "midia:editar",
+        "contexto": "Criador manda uma foto e pede para edita-la "
+                    "(colocar alguem do lado, trocar o fundo, melhorar).",
+        "decisao": "Editar a FOTO ORIGINAL com a cascata de edicao "
+                   "(Gemini, OpenRouter, Hugging Face) e devolver a "
+                   "foto editada. Se nenhum editor conseguir, avisar "
+                   "com honestidade -- nunca apresentar uma imagem "
+                   "recriada como se fosse a foto editada.",
+        "resultado": "Foto editada devolvida como midia (bytes).",
+        "licao": "Edicao e sobre a foto original: recriar do zero nao "
+                 "e editar.",
+        "parametros": {"provedores": ["gemini", "openrouter", "hf"]},
+    },
+    {
+        # Gatilhos com VERBO DE ACAO de proposito: "o que e marketing?"
+        # nao pode virar geracao. O pedido precisa pedir para FAZER.
+        # N1: os gatilhos SEM verbo ("material de marketing", "post
+        # de marketing", "post para/pro/no instagram") foram
+        # REMOVIDOS -- "o que e material de marketing?" e "o que e
+        # um post para instagram?" casavam com eles e o HIT devolvia
+        # erro honesto "sem foto" em vez de responder a pergunta.
+        "nome": "fazer_marketing",
+        "gatilhos": ["faz um post de marketing", "faz um post",
+                     "cria um post", "criar um post",
+                     "cria um anuncio", "criar um anuncio",
+                     "faz uma propaganda", "fazer uma propaganda",
+                     "faz um material de marketing",
+                     "divulga", "divulgar"],
+        "rota": "midia:marketing",
+        "contexto": "Criador pede material de marketing (post, anuncio) "
+                    "para algo -- com pesquisa, copy curta e imagem.",
+        "decisao": "Pesquisar o tema na web, escrever uma copy curta e "
+                   "gerar a imagem; entregar texto + imagem no chat.",
+        "resultado": "Copy de marketing + imagem devolvidas no chat.",
+        "licao": "Marketing e texto + imagem juntos: nunca entregar "
+                 "so a imagem sem a copy.",
+        "parametros": {"provedores": ["pipeline", "gemini",
+                                      "pollinations"]},
     },
 ]
 
@@ -191,15 +247,42 @@ def validar_skill(skill):
 
 
 def casar_gatilhos(pedido, skill):
-    """True se algum gatilho da skill casa com o pedido (normalizado)."""
+    """True se algum gatilho da skill casa com o pedido (normalizado).
+
+    N1: o gatilho precisa aparecer INTEIRO, com fronteira de
+    palavra dos dois lados (lookarounds, mesmo padrao do B8) --
+    substring dentro de palavra maior nao casa ("post" nao casa
+    "poster", "divulga" nao casa "divulgacao"). E o pedido nao pode
+    ser uma PERGUNTA: pedido normalizado comecando com palavra
+    interrogativa quer uma explicacao, nao a acao -- "o que e
+    material de marketing?" nao dispara marketing, "como troca o
+    fundo da tela do celular?" nao dispara edicao (a fronteira
+    sozinha nao bastaria ali, porque "troca o fundo" e frase
+    inteira). Um "?" no fim, sozinho, nao bloqueia comandos
+    ("faz uma imagem de um dragao?" continua casando).
+    """
     norm = normalizar(pedido)
     if not norm:
         return False
+    for _pergunta in _PERGUNTAS_INICIO:
+        if norm == _pergunta or norm.startswith(_pergunta + " "):
+            return False
     for gatilho in (skill or {}).get("gatilhos") or []:
         g = normalizar(gatilho)
-        if g and g in norm:
+        if not g:
+            continue
+        if re.search(r"(?<!\w)%s(?!\w)" % re.escape(g), norm):
             return True
     return False
+
+
+# N1: inicios de pergunta (normalizados, sem acento). Um pedido que
+# comeca assim pede explicacao, nao execucao de skill de acao.
+_PERGUNTAS_INICIO = (
+    "o que", "como", "por que", "porque", "qual", "quais", "quando",
+    "onde", "quem", "quantos", "quantas", "de onde", "pra que",
+    "para que", "e se",
+)
 
 
 # B8: gatilhos de midia como regex com FRONTEIRA DE PALAVRA (mesmo fix
@@ -244,6 +327,117 @@ def detectar_tipo_midia(pedido):
     if any(rx.search(norm) for rx in _RE_IMAGEM):
         return "imagem"
     return None
+
+
+# ---------------------------------------------------------------------------
+# Busca limpa na web (MIDIA-CHAT): filtrar, pontuar e deduzir fontes
+# ---------------------------------------------------------------------------
+# Quando nenhuma skill cobre o pedido, o MISS busca a ferramenta na
+# web. A busca crua traz lixo (agregadores, encurtadores, paginas de
+# anuncio) e o resultado ia parar na skill aprendida sem nenhum
+# filtro. Estas funcoes sao PURAS (sem rede, sem B2): o chamador
+# passa o resultado de buscar_web_fn e recebe so fontes pontuadas e
+# deduzidas. Nunca baixar nem executar codigo arbitrario da web: o
+# que a busca devolve vira, no maximo, URL registrada como fonte e
+# rota ja conhecida -- codigo novo so entra via validar_skill (e,
+# para codigo Python, validar_codigo_habilidade no app).
+
+_DOMINIOS_CONFIANCA = (
+    "huggingface.co",
+    "github.com",
+    "pollinations.ai",
+    "replicate.com",
+    "fal.ai",
+    "openai.com",
+    "platform.openai.com",
+    "ai.google.dev",
+    "cloud.google.com",
+    "stability.ai",
+    "blackforestlabs.ai",
+    "docs.nvidia.com",
+)
+
+_HOSTS_FRACOS = ("bit.ly", "t.co", "goo.gl", "tinyurl.com", "ow.ly")
+
+
+def pontuar_url_ferramenta(url):
+    """Pontuacao de confianca de uma URL (0..6). Nunca levanta.
+
+    +3 dominio conhecido (doc oficial / API / provedor de midia),
+    +2 host de docs/API ou caminho /docs ou /api, +1 https.
+    Encurtador ou URL sem host: 0.
+    """
+    try:
+        from urllib.parse import urlparse
+        u = urlparse(str(url or "").strip())
+        host = (u.netloc or "").lower()
+        if not host:
+            return 0
+        if host in _HOSTS_FRACOS or host.startswith("ads."):
+            return 0
+        pontos = 1 if u.scheme == "https" else 0
+        if any(host == d or host.endswith("." + d)
+               for d in _DOMINIOS_CONFIANCA):
+            pontos += 3
+        elif (host.startswith("docs.") or host.startswith("developers.")
+              or host.startswith("api.")
+              or "/docs" in (u.path or "") or "/api" in (u.path or "")):
+            pontos += 2
+        return pontos
+    except Exception:
+        return 0
+
+
+def filtrar_fontes_web(busca, max_urls=5, max_texto=4000):
+    """Filtra o resultado de buscar_web_fn: dedup + pontuacao.
+
+    ``busca``: dict {"texto", "urls"} ou str. Devolve
+    {"texto": str, "urls": [top max_urls por pontuacao]}. Nunca
+    levanta; entrada vazia/quebrada devolve estrutura vazia.
+    """
+    texto, urls = "", []
+    try:
+        if isinstance(busca, dict):
+            texto = str(busca.get("texto") or "")
+            urls = list(busca.get("urls") or [])
+        elif isinstance(busca, str):
+            texto = busca
+    except Exception:
+        return {"texto": "", "urls": []}
+    vistas, pontuadas = set(), []
+    for url in urls:
+        u = str(url or "").strip()
+        chave = u.lower().rstrip("/")
+        if not u or chave in vistas:
+            continue
+        vistas.add(chave)
+        pontuadas.append((pontuar_url_ferramenta(u), u))
+    pontuadas.sort(key=lambda p: (-p[0], p[1]))
+    return {"texto": texto[:max_texto],
+            "urls": [u for _, u in pontuadas[:max_urls]]}
+
+
+def extrair_ferramenta_web(busca_filtrada, pedido=""):
+    """Melhor ferramenta candidata nas fontes filtradas, ou None.
+
+    So devolve candidato com pontuacao >= 3 (dominio conhecido ou
+    docs/API): abaixo disso nao ha ferramenta confiavel para
+    registrar no catalogo. Nunca levanta.
+    """
+    try:
+        urls = (busca_filtrada or {}).get("urls") or []
+        if not urls:
+            return None
+        melhor = urls[0]
+        pontos = pontuar_url_ferramenta(melhor)
+        if pontos < 3:
+            return None
+        from urllib.parse import urlparse
+        host = urlparse(melhor).netloc.lower()
+        return {"nome": host, "url": melhor, "confianca": pontos,
+                "pedido": str(pedido or "")[:120]}
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -327,9 +521,22 @@ def salvar_skills(b2_put, dados, cache=None, agora=None):
         if len(bruto) > MAX_BYTES_REGISTRO:
             return False, "registro acima de 256 KB mesmo podado"
     try:
-        b2_put(CHAVE_SKILLS, bruto)
+        _res = b2_put(CHAVE_SKILLS, bruto)
     except Exception as exc:
         return False, "b2_put falhou: %s" % exc
+    # N3: b2_put pode recusar SEM levantar (False na recusa da
+    # regra ou na falha de auth, ver b2_salvar). Honrar o False:
+    # nada persistiu, entao nao atualizar o cache nem devolver ok
+    # (antes, instalar_sementes reportava 3 sementes instaladas
+    # quando nada tinha sido gravado). So False explicito -- ou
+    # tupla (False, ...) -- e recusa; True/None e sucesso, porque
+    # o adaptador real devolve bool e alguns puts nao devolvem nada.
+    if _res is False or (isinstance(_res, tuple) and len(_res) >= 1
+                         and _res[0] is False):
+        _motivo = ""
+        if isinstance(_res, tuple) and len(_res) > 1 and _res[1]:
+            _motivo = ": %s" % str(_res[1])[:120]
+        return False, "b2_put recusou a gravacao%s" % _motivo
     if cache is not None:
         cache["dados"] = dados
         cache["ts"] = agora if agora is not None else time.time()
@@ -407,22 +614,31 @@ def registrar_uso(b2_get, b2_put, nome, ok, cache=None, agora=None):
 
 
 def instalar_sementes(b2_get, b2_put, cache=None):
-    """Semeia o registro vazio com os fluxos de midia do app.
+    """Semeia o registro com os fluxos de midia do app.
 
-    So escreve quando o registro esta vazio/ausente. Devolve o numero
-    de sementes instaladas (0 quando ja havia skills).
+    Escreve quando o registro esta vazio/ausente E mescla as sementes
+    que faltarem num registro ja existente (por nome normalizado) --
+    sem duplicar e sem zerar contadores. Antes so escrevia quando o
+    registro estava vazio, entao registros antigos nunca recebiam as
+    sementes novas (editar_foto, fazer_marketing). Devolve o numero
+    de sementes instaladas nesta chamada (0 quando ja havia todas).
     """
     dados = carregar_skills(b2_get, cache=cache, forcar=True)
-    if dados.get("skills"):
+    existentes = {normalizar(s.get("nome"))
+                  for s in (dados.get("skills") or [])
+                  if isinstance(s, dict)}
+    novas = [s for s in sementes_iniciais()
+             if normalizar(s.get("nome")) not in existentes]
+    if not novas:
         return 0
-    dados["skills"] = sementes_iniciais()
-    for s in dados["skills"]:
+    for s in novas:
         s.setdefault("usos", 0)
         s.setdefault("acertos", 0)
         s.setdefault("ultimo_uso", None)
         s["criado_em"] = _agora_iso()
+    dados.setdefault("skills", []).extend(novas)
     ok, _ = salvar_skills(b2_put, dados, cache=cache)
-    return len(dados["skills"]) if ok else 0
+    return len(novas) if ok else 0
 
 
 # ---------------------------------------------------------------------------
@@ -430,7 +646,7 @@ def instalar_sementes(b2_get, b2_put, cache=None):
 # ---------------------------------------------------------------------------
 
 def resolver_pedido(pedido, b2_get, b2_put, executores, buscar_web_fn=None,
-                    llm_fn=None, cache=None, agora=None):
+                    llm_fn=None, cache=None, agora=None, catalogo_registrar=None):
     """Despacho skill-first. Devolve::
 
         {"origem": "skill"|"aprendido"|"llm"|"falha",
@@ -476,16 +692,15 @@ def resolver_pedido(pedido, b2_get, b2_put, executores, buscar_web_fn=None,
         # caminho), sem chamar LLM ainda.
 
     # (2) MISS -- buscar a ferramenta na web, executar, salvar a skill.
+    # Busca LIMPA: filtra/deduz/pontua antes de usar como fonte (nunca
+    # a busca crua). A melhor ferramenta candidata vai para o catalogo.
     fonte_web = None
     if callable(buscar_web_fn):
         try:
-            busca = buscar_web_fn(pedido)
-            if isinstance(busca, dict):
-                fonte_web = busca
-            elif isinstance(busca, str) and busca.strip():
-                fonte_web = {"texto": busca, "urls": []}
+            fonte_web = filtrar_fontes_web(buscar_web_fn(pedido))
         except Exception:
             fonte_web = None
+    _ferramenta_web = extrair_ferramenta_web(fonte_web, pedido)
 
     tipo = detectar_tipo_midia(pedido)
     rotas_tentadas = []
@@ -507,15 +722,19 @@ def resolver_pedido(pedido, b2_get, b2_put, executores, buscar_web_fn=None,
         if rota.startswith("midia:") and rota != "midia:%s" % tipo:
             continue
         rotas_tentadas.append(rota)
+    _rota_tentada = None
+    _ok_tentado = False
     for rota in rotas_tentadas:
         executor = executores.get(rota)
         if executor is None:
             continue
+        _rota_tentada = rota
         try:
             resultado = executor(pedido, None)
         except Exception as exc:
             resultado = {"ok": False, "erro": str(exc)[:200]}
         if isinstance(resultado, dict) and resultado.get("ok"):
+            _ok_tentado = True
             nome_skill = ("gerar_imagem" if rota == "midia:imagem"
                           else "gerar_video" if rota == "midia:video"
                           else "skill_%s" % rota.replace(":", "_"))
@@ -547,8 +766,32 @@ def resolver_pedido(pedido, b2_get, b2_put, executores, buscar_web_fn=None,
             aprender_skill(b2_get, b2_put, nova, cache=cache, agora=agora)
             registrar_uso(b2_get, b2_put, nome_skill, True,
                           cache=cache, agora=agora)
+            # Catalogo vivo: registra o desfecho da ferramenta usada
+            # (a rota provada, com a URL da fonte filtrada quando ha).
+            if callable(catalogo_registrar):
+                try:
+                    catalogo_registrar(
+                        rota, True,
+                        url=(_ferramenta_web or {}).get("url"),
+                        descricao="rota %s via %s" % (
+                            rota, resultado.get("fonte") or "?"),
+                        tags=["midia", "aprendido"])
+                except Exception:
+                    pass
             return {"origem": "aprendido", "resultado": resultado,
                     "llm_chamadas": 0, "skill": nome_skill, "erro": None}
+    # Nenhum executor conseguiu no MISS: registra a falha da rota
+    # tentada no catalogo (1x por pedido), para a taxa de sucesso
+    # refletir o fracasso em vez de so contar os acertos.
+    if _rota_tentada is not None and callable(catalogo_registrar):
+        try:
+            catalogo_registrar(
+                _rota_tentada, False,
+                url=(_ferramenta_web or {}).get("url"),
+                descricao="rota %s falhou no MISS" % _rota_tentada,
+                tags=["midia", "falha"])
+        except Exception:
+            pass
 
     # (3) LLM -- so quando falta logica nova de verdade.
     if callable(llm_fn):
