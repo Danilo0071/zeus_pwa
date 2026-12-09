@@ -4192,7 +4192,7 @@ def _grafico_painel_linhas():
         linhas = []
         # Posicoes abertas (arquivo vivo do monitor, Fase B).
         try:
-            vivo = b2_baixar(_GRAFICO_ARQUIVO_VIVO)
+            vivo = _grafico_b2_json(_GRAFICO_ARQUIVO_VIVO)
             posicoes = (vivo or {}).get("posicoes") if isinstance(vivo, dict) else None
             if isinstance(posicoes, list) and posicoes:
                 partes = []
