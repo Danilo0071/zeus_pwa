@@ -61,6 +61,11 @@ except Exception:
     _ROTINA_FORTE_MOD = None
 ZEUS_ROTINA_FORTE_OK = _ROTINA_FORTE_MOD is not None
 try:
+    import zeus_gastos as _GASTOS_MOD
+except Exception:
+    _GASTOS_MOD = None
+ZEUS_GASTOS_OK = _GASTOS_MOD is not None
+try:
     import zeus_alertas_preco as _ALERTAS_PRECO_MOD
 except Exception:
     _ALERTAS_PRECO_MOD = None
@@ -10189,6 +10194,45 @@ def _assistente_lembrete_cancelar(texto, argumento):
         return "Não consegui cancelar o lembrete agora. Tenta de novo em um minuto."
 
 
+def _assistente_gasto_anotar(texto):
+    """Anota um gasto ("anota R$ 45 no mercado"). Devolve a confirmacao
+    (ou a pergunta / o erro honesto). Nunca levanta."""
+    if _GASTOS_MOD is None:
+        return ("Ainda não consigo anotar gastos aqui "
+                "(módulo de gastos indisponível).")
+    try:
+        _ok, msg = _GASTOS_MOD.anotar_gasto(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put, texto=texto,
+            agora=_assistente_agora_brasilia(), origem="telegram")
+        return msg
+    except Exception as exc:
+        try:
+            log("[Gastos] erro ao anotar gasto: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui anotar o gasto agora. Tenta de novo em um minuto."
+
+
+def _assistente_gasto_consultar(texto):
+    """Consulta gastos ("quanto gastei essa semana?"). Devolve o total
+    do periodo (+ quebra por categoria). Nunca levanta."""
+    if _GASTOS_MOD is None:
+        return ("Ainda não consigo consultar gastos aqui "
+                "(módulo de gastos indisponível).")
+    try:
+        _ok, msg = _GASTOS_MOD.consultar_gastos(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            texto=texto, agora=_assistente_agora_brasilia())
+        return msg
+    except Exception as exc:
+        try:
+            log("[Gastos] erro ao consultar gastos: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui consultar seus gastos agora. Tenta de novo em um minuto."
+
+
 def _assistente_alerta_criar(texto, argumento):
     """Cria um alerta de preco ("me avisa quando o bitcoin passar de
     100 mil"). Devolve a confirmacao (ou a pergunta / o erro honesto).
@@ -11517,6 +11561,27 @@ def _assistente_responder_interno(texto, chat_id):
                 if _int_al == "alerta_preco_cancelar":
                     return _assistente_alerta_cancelar(
                         texto, _det_al.get("argumento"))
+
+    # Gastos ("anota R$ 45 no mercado", "quanto gastei essa semana?"):
+    # mesmo padrao dos lembretes/alertas, modulo proprio
+    # (agentes/zeus_gastos.py). O pre-filtro ("gast"/"anota") evita
+    # rodar o detector em toda mensagem. A resposta sai pelo caminho
+    # normal (_tg_responder_com_voz) — nenhum segundo caminho de reply.
+    # Voz nao precisa de nada extra: _tg_tratar_voz ja alimenta a
+    # transcricao em tratar_update -> _assistente_responder.
+    if _GASTOS_MOD is not None and _INTENCOES_MOD is not None:
+        _n_gas = _assistente_normalizar(texto)
+        if "gast" in _n_gas or "anota" in _n_gas:
+            try:
+                _det_gas = _INTENCOES_MOD.detectar_intencao(texto)
+            except Exception:
+                _det_gas = None
+            if isinstance(_det_gas, dict):
+                _int_gas = _det_gas.get("intencao")
+                if _int_gas == "gastos_anotar":
+                    return _assistente_gasto_anotar(texto)
+                if _int_gas == "gastos_consultar":
+                    return _assistente_gasto_consultar(texto)
 
     # Perfil: "o que você sabe sobre mim?"
     if "sabe sobre mim" in n or "sabe de mim" in n:

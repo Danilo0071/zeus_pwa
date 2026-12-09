@@ -1385,6 +1385,15 @@ except Exception:
     _zf_painel_mod = None
     ZEUS_PAINEL_TRADER_OK = False
 
+# Gastos ("anota meus gastos"): import tolerante, igual ao do painel
+# do trader. Sem o modulo, o chat segue exatamente como antes.
+try:
+    import zeus_gastos as _zf_gastos_mod
+    ZEUS_GASTOS_OK = True
+except Exception:
+    _zf_gastos_mod = None
+    ZEUS_GASTOS_OK = False
+
 # Caminhos aprendidos (fontes diretas): import tolerante, igual aos
 # outros blocos. O modulo zeus_fontes.py so guarda o CAMINHO (URL +
 # extrator) em memoria/fontes.json; sem ele, o chat segue exatamente
@@ -1845,6 +1854,16 @@ def _zf_nl_responder(prompt):
         return ("Não executo ordens pelo chat — não compro, não vendo nem fecho posições por aqui. "
                 "O trader automático continua operando sozinho com as regras dele (demo, 2x, máx. 8 trades/dia). "
                 "Se quiser ver o estado, pergunta o saldo, as posições ou os trades de hoje.", "📈 Trader")
+
+    # -- Gastos: anotar / consultar (modulo proprio, B2). Depois do
+    # trader, antes das propostas: "quanto gastei essa semana?" e
+    # gasto, nao trade. Sem o modulo, cai no fluxo normal (None, None).
+    if _int in ("gastos_anotar", "gastos_consultar"):
+        if not ZEUS_GASTOS_OK:
+            return None, None
+        if _int == "gastos_anotar":
+            return _zf_gastos_anotar(prompt), "💸 Gastos"
+        return _zf_gastos_consultar(prompt), "💸 Gastos"
 
     # -- Propostas pendentes (mesmo guarda do ramo exato) --
     if _int == "propostas":
@@ -6777,6 +6796,103 @@ def _zf_painel_json(chave):
         return "ok", json.loads(raw)
     except Exception:
         return "falha", None
+
+
+# ---------------------------------------------------------------------------
+# Gastos ("anota meus gastos", modulo agentes/zeus_gastos.py).
+# Leitura com TTL 300 s em session_state (mesmo idioma de
+# _zf_painel_trader_bloco): "quanto gastei?" repetido nao queima a
+# fatia de 300 Class-B/dia do app. A escrita invalida o cache.
+# Os adaptadores servem so a memoria/gastos.json (como
+# _zf_trader_b2_get so serve ao trader).
+# ---------------------------------------------------------------------------
+
+def _zf_gastos_cache_ler(forcar=False):
+    """("ok"|"ausente"|"falha", dados) de memoria/gastos.json, com TTL
+    300 s. Mesmo contrato de _zf_painel_json: "ausente" = o B2
+    confirmou que a chave nao existe; "falha" = nao deu para saber
+    (cap, rede, JSON invalido) — e falha NAO e cacheada, para a
+    proxima pergunta tentar de novo. Nunca levanta, nunca escreve."""
+    _CHAVE = "memoria/gastos.json"
+    _TTL = 300
+    try:
+        _agora = time.time()
+        _cache = st.session_state.get("_zf_gastos_cache") or {}
+        if (not forcar and _cache.get("status") in ("ok", "ausente")
+                and (_agora - float(_cache.get("ts") or 0)) < _TTL):
+            return _cache["status"], _cache.get("dados")
+        _st, _dados = _zf_painel_json(_CHAVE)
+        if _st in ("ok", "ausente"):
+            st.session_state["_zf_gastos_cache"] = {
+                "status": _st, "dados": _dados, "ts": _agora}
+        return _st, _dados
+    except Exception:
+        return "falha", None
+
+
+def _zf_gastos_b2_get(chave):
+    """Adaptador b2_get(chave) -> bytes|None para zeus_gastos.
+    Ausente -> None; falha de leitura -> levanta RuntimeError (o
+    modulo distingue "nunca houve gasto" de "nao sei" e nao
+    sobrescreve nada quando a leitura falha)."""
+    _st, _dados = _zf_gastos_cache_ler()
+    if _st == "ausente":
+        return None
+    if _st != "ok":
+        raise RuntimeError("nao consegui ler %s no B2" % chave)
+    return json.dumps(_dados, ensure_ascii=False).encode("utf-8")
+
+
+def _zf_gastos_b2_existe(chave):
+    """Adaptador b2_existe(chave) -> bool para zeus_gastos (via o
+    mesmo cache de 300 s: zero GET extra). Falha -> levanta."""
+    _st, _dados = _zf_gastos_cache_ler()
+    if _st == "ok":
+        return True
+    if _st == "ausente":
+        return False
+    raise RuntimeError("nao consegui verificar %s no B2" % chave)
+
+
+def _zf_gastos_b2_put(chave, dados_bytes):
+    """Adaptador b2_put(chave, bytes) -> bool sobre zf_b2_put_v2
+    (que devolve (bool, msg)). Invalida o cache de leitura."""
+    _ok, _msg = zf_b2_put_v2(chave, dados_bytes,
+                             "application/json; charset=utf-8")
+    if _ok:
+        try:
+            st.session_state["_zf_gastos_cache"] = {
+                "status": None, "dados": None, "ts": 0.0}
+        except Exception:
+            pass
+    return bool(_ok)
+
+
+def _zf_gastos_anotar(prompt):
+    """Anota um gasto no app. Nunca levanta."""
+    if not ZEUS_GASTOS_OK or _zf_gastos_mod is None:
+        return "Ainda não consigo anotar gastos aqui (módulo de gastos indisponível)."
+    try:
+        _ok, _msg = _zf_gastos_mod.anotar_gasto(
+            b2_get=_zf_gastos_b2_get, b2_existe=_zf_gastos_b2_existe,
+            b2_put=_zf_gastos_b2_put, texto=prompt,
+            agora=datetime.now(_TZ_BR), origem="app")
+        return _msg
+    except Exception:
+        return "Não consegui anotar o gasto agora. Tenta de novo em um minuto."
+
+
+def _zf_gastos_consultar(prompt):
+    """Consulta gastos no app. Nunca levanta."""
+    if not ZEUS_GASTOS_OK or _zf_gastos_mod is None:
+        return "Ainda não consigo consultar gastos aqui (módulo de gastos indisponível)."
+    try:
+        _ok, _msg = _zf_gastos_mod.consultar_gastos(
+            b2_get=_zf_gastos_b2_get, b2_existe=_zf_gastos_b2_existe,
+            texto=prompt, agora=datetime.now(_TZ_BR))
+        return _msg
+    except Exception:
+        return "Não consegui consultar seus gastos agora. Tenta de novo em um minuto."
 
 
 def _zf_painel_trader_bloco(forcar=False):

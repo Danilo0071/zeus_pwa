@@ -71,6 +71,7 @@ download é recusado pelo portão de leitura (função `pode_baixar`, §4).
 | `memoria/propostas.json` | Propostas aguardando CONFIRMAR/CANCELAR | bot `_tg_b2_propostas_saude` (L5939) |
 | `memoria/licoes.json` | Lições das evoluções do Zeus | app `_zf_licoes_listar` (L943) |
 | `memoria/lembretes.json` | Lembretes do usuário | `zeus_rotina_forte.py: carregar_lembretes` (L211); bot L9815 |
+| `memoria/gastos.json` | Gastos do usuário (anotar/consultar) | `zeus_gastos.py: carregar_gastos`; bot `_assistente_gasto_anotar`/`_assistente_gasto_consultar`; app `_zf_gastos_anotar`/`_zf_gastos_consultar` |
 | `memoria/regras_aprendidas.json` | Regras de trade aprendidas | bot `_regras_carregar` (L8544), 6 call sites + a definição |
 | `memoria/bloqueios_trades.json` | Snapshot 1x/hora dos bloqueios ("por que não entrou") | humano (diagnóstico); escritor bot L4053, chamador L807 |
 | `memoria/fatos_backup_*.json` | Backup de `fatos.json` antes de consolidar | humano (restauração) — **só os 2 mais recentes** |
@@ -147,6 +148,7 @@ apagar não faz sentido para ele. Portanto:
 | `memoria/fatos_backup_*.json` | 2 MB | 1x / hora | só os 2 mais recentes |
 | `memoria/estudos_mercado_arquivo_*.json` | 10 MB | 1x / dia | só os 2 mais novos |
 | `memoria/bloqueios_trades.json` | 256 KB | 1x / hora | só o snapshot vigente |
+| `memoria/gastos.json` | 256 KB | quando muda | teto 500 entradas |
 | `estudo_trade/*.json` | 512 KB | quando muda | só os 30 mais novos (job poda o resto) |
 | `cofre/*` | 25 MB por arquivo | livre | o usuário decide |
 | demais chaves `memoria/*.json` | 256–512 KB | quando muda | ver tabela da §1 |
@@ -199,6 +201,7 @@ conservador, nunca menos):
 | `memoria/estudos_mercado.json` | 300 s |
 | `memoria/alertas.json` | 300 s |
 | `memoria/lembretes.json` | 300 s |
+| `memoria/gastos.json` | 300 s |
 | `memoria/fatos.json`, `perfil.json`, `licoes_trades.json`, `lote_atual.json` | 300 s |
 | `memoria/posicoes_abertas.json` | 60 s |
 | qualquer outra chave | 300 s |
