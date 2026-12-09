@@ -184,6 +184,35 @@ ALLOWLIST_EXATA = {
         "intervalo_min_seg": 0,
         "retencao": "permanente",
     },
+
+    "memoria/cerebro_skills.json": {
+        "proposito": "Registro de skills nativas do cerebro (regras, rotas e causalidade: contexto, decisao, resultado, licao). Nunca o valor, nunca segredo.",
+        "leitor": "agentes/zeus_cerebro_skills.py: consultar_skill (cerebro)",
+        "max_bytes": 256 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; teto 100 skills; cada skill <= 4 KB; poda por menor uso + ultimo_uso mais antigo",
+    },
+    "memoria/cerebro_catalogo.json": {
+        "proposito": "Catalogo vivo de ferramentas/APIs/sites/scripts que funcionaram, com taxa de sucesso e ultimo uso.",
+        "leitor": "agentes/zeus_cerebro_catalogo.py: escolher_ferramenta (cerebro)",
+        "max_bytes": 256 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; teto 200 entradas; sem uso ha 90 dias vai para o lixo (job)",
+    },
+    "memoria/cerebro_falhas.json": {
+        "proposito": "Log de falhas pos-mudanca para o auto-heal (anel dos ultimos 50).",
+        "leitor": "humano (diagnostico) + watchdog do monitor (agentes/zeus_cerebro_cura.py)",
+        "max_bytes": 256 * 1024,
+        "intervalo_min_seg": 60,
+        "retencao": "so os ultimos 50 erros (sobrescrito em anel)",
+    },
+    "memoria/cerebro_versoes.json": {
+        "proposito": "Ultima versao estavel conhecida por modulo (para o rollback de deploy).",
+        "leitor": "watchdog de auto-heal (agentes/zeus_cerebro_cura.py)",
+        "max_bytes": 64 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "so a ultima versao por modulo",
+    },
     "memoria/propostas.json": {
         "proposito": "Propostas de evolução aguardando CONFIRMAR/CANCELAR.",
         "leitor": "bot: _tg_b2_propostas_saude (L5939) e "

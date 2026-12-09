@@ -62,6 +62,13 @@ CHAVE_PROPOSTAS = "memoria/propostas.json"
 CHAVE_LEMBRETES = "memoria/lembretes.json"
 CHAVE_ALERTAS = "memoria/alertas.json"
 
+CHAVE_CEREBRO_SKILLS = "memoria/cerebro_skills.json"
+CHAVE_CEREBRO_CATALOGO = "memoria/cerebro_catalogo.json"
+CHAVE_CEREBRO_FALHAS = "memoria/cerebro_falhas.json"
+MAX_CEREBRO_SKILLS = 100
+MAX_CEREBRO_FALHAS = 50
+RETENCAO_CATALOGO_DIAS = 90
+
 
 def _env(nome, padrao=None):
     return os.environ.get(nome) or padrao
@@ -216,6 +223,35 @@ class Limpeza:
         self.podadas_dentro[chave] = (antes, len(mantidos))
         return podados
 
+    def _podar_lista_em_dict(self, chave, campo, manter=None, deve_podar=None):
+        """Poda uma LISTA dentro de um JSON dict ({campo: [...]}).
+        ``manter`` = teto por contagem (mantem os ultimos N); ou
+        ``deve_podar(e)`` = predicado por entrada. Devolve (antes,
+        depois). Sem --aplicar, so mede. As chaves do cerebro sao
+        dicts, por isso o helper de lista pura nao serve para elas.
+        """
+        try:
+            dados = self._baixar_json(chave)
+        except Exception as exc:  # noqa: BLE001
+            print("  %s: não li (%s) — sem poda" % (chave, exc))
+            return None
+        if not isinstance(dados, dict) or not isinstance(dados.get(campo), list):
+            print("  %s: sem lista em %s — sem poda" % (chave, campo))
+            return None
+        lista = list(dados[campo])
+        antes = len(lista)
+        if manter is not None:
+            mantidos = lista[-manter:]
+        elif callable(deve_podar):
+            mantidos = [e for e in lista if not deve_podar(e)]
+        else:
+            return (antes, antes)
+        if len(mantidos) != antes and self.aplicar:
+            dados[campo] = mantidos
+            self._gravar_json(chave, dados)
+        self.podadas_dentro[chave] = (antes, len(mantidos))
+        return (antes, len(mantidos))
+
     # -- execução ------------------------------------------------------
     def executar(self, chaves):
         total_bytes = sum(t for _c, t in chaves)
@@ -311,6 +347,29 @@ class Limpeza:
         self._podar_dentro_arquivo(CHAVE_PROPOSTAS, _decidido_velho)
         self._podar_dentro_arquivo(CHAVE_LEMBRETES, _disparado_velho)
         self._podar_dentro_arquivo(CHAVE_ALERTAS, _disparado_velho)
+
+        # CEREBRO — tetos do registro (mesmos numeros dos modulos).
+        self._podar_lista_em_dict(CHAVE_CEREBRO_SKILLS, "skills",
+                                  manter=MAX_CEREBRO_SKILLS)
+        self._podar_lista_em_dict(CHAVE_CEREBRO_FALHAS, "falhas",
+                                  manter=MAX_CEREBRO_FALHAS)
+
+        def _catalogo_velho(e):
+            # Sem uso ha 90 dias (ultimo_uso, ou criado_em se nunca usado).
+            # Corte PROPRIO de 90 dias: self.corte e o corte de 30 dias
+            # do job (DIAS_LIXO = 30, limpeza.py:54; atribuido em :118)
+            # e NAO serve aqui -- com ele, entradas com 31-89 dias sem
+            # uso seriam podadas, contra o modulo (RETENCAO_DIAS_SEM_USO
+            # = 90) e o texto de retencao do proprio patch.
+            ref = (e.get("ultimo_uso") or e.get("criado_em") or "")[:19]
+            try:
+                from datetime import datetime as _dt, timedelta as _td
+                data = _dt.strptime(ref, "%Y-%m-%dT%H:%M:%S")
+            except Exception:
+                return False
+            return data < (_dt.now() - _td(days=RETENCAO_CATALOGO_DIAS))
+        self._podar_lista_em_dict(CHAVE_CEREBRO_CATALOGO, "ferramentas",
+                                  deve_podar=_catalogo_velho)
         for chave, (antes, depois) in self.podadas_dentro.items():
             print("  %s: %d -> %d entradas%s"
                   % (chave, antes, depois,

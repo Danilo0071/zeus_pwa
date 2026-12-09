@@ -350,6 +350,11 @@ def formatar_mensagem_confirmacao(proposta: dict) -> str:
     if not proposta.get("arquivos"):
         linhas.append("• (nenhum arquivo — proposta inválida)")
 
+    _resumo_diff = proposta.get("resumo_diff")
+    if _resumo_diff:
+        linhas.append("")
+        linhas.append(str(_resumo_diff)[:1500])
+
     evid = proposta.get("evidencias") or {}
     linhas.append("")
     linhas.append("EVIDÊNCIAS:")
@@ -1342,6 +1347,12 @@ class OrquestradorEvolucao:
             "titulo": resultado_llm["titulo"],
             "motivo": resultado_llm["motivo"],
             "arquivos": arquivos,
+
+            # Conteudo anterior (quando lido do GitHub) para o diff
+            # unificado do cerebro: resumo_diff(proposta, antes=...).
+            # Sem ele, o resumo usa linhas + simbolos novos.
+            "antes": {p: c for p, c in conteudos_lidos.items()
+                      if p in {a.get("path") for a in arquivos}},
             "branch": "zeus-evolucao/%s" % pid,
             "status": status,
             "evidencias": evidencias,
@@ -1352,6 +1363,13 @@ class OrquestradorEvolucao:
                 else {"erro": "validação do rascunho falhou", "validacao": validacao}
             ),
         }
+        try:
+            from zeus_cerebro_gate import resumo_diff as _resumo_diff
+            proposta["resumo_diff"] = _resumo_diff(
+                proposta.get("arquivos") or [],
+                antes=proposta.get("antes") or {})
+        except Exception:
+            pass
         self._adicionar_proposta(proposta)
         return proposta
 
