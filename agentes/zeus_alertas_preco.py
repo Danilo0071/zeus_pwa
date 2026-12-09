@@ -1051,7 +1051,20 @@ def carregar_cruzamentos(b2_get, b2_existe):
     """(dados, erro): o dict inteiro de estudos_mercado.json (as outras
     chaves — P7, limiar — são preservadas na escrita). Ausente -> ({},
     False). Ilegível/corrompido -> (None, True): quem chama NÃO
-    sobrescreve e tenta de novo depois (mesma regra da #79)."""
+    sobrescreve e tenta de novo depois (mesma regra da #79).
+
+    Ausente x erro (fix cruzamentos): só é "ausente" quando o adaptador
+    estrito confirma com FileNotFoundError (HTTP 404 — uma leitura que
+    ACONTECEU e disse "não existe"). O adaptador legado devolve None
+    tanto p/ ausente quanto p/ erro, e o b2_existe devolve False quando
+    a listagem falha (também Classe B) — None NUNCA vira "ausente"
+    aqui: B2 ilegível -> (None, True), fail-closed. Sem isso, um teto
+    de Classe B fazia o registrar tratar o arquivo como inexistente e
+    sobrescrever estudos_mercado.json com {"cruzamentos": [1 evento]},
+    apagando decisoes_grupo/limiares/estudos_trade/leque. O parâmetro
+    b2_existe é mantido por compatibilidade de assinatura; a distinção
+    ausente/erro agora vem do adaptador (estrito) via FileNotFoundError.
+    """
     # REGRA B2 (E-10c): cache com TTL 300 s. O dict em cache é o mesmo
     # objeto que varrer_expirados muta e salva — o cache segue
     # consistente sem invalidação (a mutação é in-place). Erro não é
@@ -1067,17 +1080,17 @@ def carregar_cruzamentos(b2_get, b2_existe):
         return _CRZ_CACHE["dados"], False
     try:
         bruto = b2_get(ESTUDOS_CHAVE)
-        falhou = False
+    except FileNotFoundError:
+        # Adaptador estrito: ausência confirmada pelo B2 (HTTP 404).
+        return {}, False
     except Exception:
         return None, True
     if bruto is None:
-        try:
-            existe = bool(b2_existe(ESTUDOS_CHAVE))
-        except Exception:
-            return None, True
-        if existe:
-            return None, True
-        return {}, False
+        # Adaptador legado: None não distingue "ausente" de "erro" —
+        # fail-closed (mesma regra do docstring do módulo: "B2 ilegível
+        # NUNCA vira 'ausente'"). Nem a listagem é tentada: sob o teto
+        # ela falharia junto e custaria 1 transação Classe B por vez.
+        return None, True
     try:
         if isinstance(bruto, (bytes, bytearray)):
             bruto = bytes(bruto).decode("utf-8")
@@ -1384,14 +1397,22 @@ def _autoteste():
         """B2 em memoria, com falha injetavel de leitura/escrita."""
 
         def __init__(self, arquivos=None, falhar_leitura=False,
-                     falhar_escrita=False):
+                     falhar_escrita=False, estrito=False):
             self.arquivos = dict(arquivos or {})
             self.falhar_leitura = falhar_leitura
             self.falhar_escrita = falhar_escrita
+            # estrito=True: reproduz _assistente_b2_get_estrito — chave
+            # ausente levanta FileNotFoundError em vez de devolver None.
+            # É o modo do caminho de produção (o bot passa o adaptador
+            # estrito no registro de cruzamentos); o modo legado (None)
+            # é o que o fix cruzamentos trata como erro, nunca "ausente".
+            self.estrito = estrito
 
         def get(self, chave):
             if self.falhar_leitura:
                 raise IOError("B2 fora do ar (mock)")
+            if self.estrito and chave not in self.arquivos:
+                raise FileNotFoundError("Arquivo nao encontrado: %s" % chave)
             return self.arquivos.get(chave)
 
         def existe(self, chave):
@@ -1626,6 +1647,14 @@ def _autoteste():
             self.assertEqual(_fmt_usd(0.5), "US$ 0,50")
 
     class TestCruzamentosAnalista(unittest.TestCase):
+        def setUp(self):
+            # _CRZ_CACHE é global do módulo (TTL 300 s): sem reset, um
+            # teste reusaria o dict do teste anterior e 3 testes de
+            # registro/varredor falhavam já na base (cache vazando entre
+            # testes no mesmo processo).
+            _CRZ_CACHE["ts"] = 0.0
+            _CRZ_CACHE["dados"] = None
+
         # -- níveis armados --
         def test_niveis_redondos(self):
             niv = niveis_armados("BTCUSDT", 97500.0)
@@ -1963,8 +1992,47 @@ def _autoteste():
                 b2.get, b2.existe, b2.put, ev))
             self.assertEqual(json.loads(b2.arquivos[ESTUDOS_CHAVE]), salvo)
 
+        def test_registrar_b2_none_nao_apaga(self):
+            # REGRESSÃO (fix cruzamentos): o adaptador legado devolve
+            # None tanto p/ ausente quanto p/ erro, e o b2_existe devolve
+            # False quando a listagem falha (também Classe B) — None
+            # NUNCA vira "ausente": registrar devolve False, NENHUM PUT
+            # é tentado e o arquivo sobrevive intacto. O varredor, no
+            # mesmo caso, devolve erro=True (antes devolvia (0, False),
+            # a mesma confusão).
+            salvo = {"decisoes_grupo": [{"id": "dg1"}],
+                     "limiares": {"BTCUSDT": 2},
+                     "estudos_trade": [{"moeda": "BTCUSDT"}],
+                     "leque": {"anchor": "BTCUSDT"},
+                     "cruzamentos": [{"id": "CRUZ-ANTIGO"}]}
+            b2 = _B2Fake({ESTUDOS_CHAVE: json.dumps(salvo)})
+
+            def get_none(chave):
+                return None  # leitura falhou (teto), não "ausente"
+
+            def existe_falso(chave):
+                return False  # listagem falhou junto (Classe B)
+
+            puts = []
+
+            def put_captura(chave, dados):
+                puts.append((chave, dados))
+                return True  # PUT funcionaria: é o regime destrutivo
+
+            ev = novo_evento_cruzamento("BTCUSDT", "acima", 100000,
+                                        "redondo", 100050.0, 100120.0,
+                                        True, agora=AGORA)
+            self.assertFalse(registrar_cruzamento(
+                get_none, existe_falso, put_captura, ev))
+            self.assertEqual(puts, [])
+            self.assertEqual(json.loads(b2.arquivos[ESTUDOS_CHAVE]), salvo)
+            marcados, erro = varrer_expirados(
+                get_none, existe_falso, b2.put,
+                int(AGORA.timestamp()), AGORA)
+            self.assertEqual((marcados, erro), (0, True))
+
         def test_registrar_cria_arquivo_quando_ausente(self):
-            b2 = _B2Fake()
+            b2 = _B2Fake(estrito=True)
             ev = novo_evento_cruzamento("BTCUSDT", "acima", 100000,
                                         "redondo", 100050.0, 100120.0,
                                         True, agora=AGORA)
@@ -1974,7 +2042,7 @@ def _autoteste():
             self.assertEqual(len(dados["cruzamentos"]), 1)
 
         def test_atualizar_cruzamento(self):
-            b2 = _B2Fake()
+            b2 = _B2Fake(estrito=True)
             ev = novo_evento_cruzamento("BTCUSDT", "acima", 100000,
                                         "redondo", 100050.0, 100120.0,
                                         True, agora=AGORA)
@@ -1997,7 +2065,7 @@ def _autoteste():
 
         # -- varredor --
         def test_varredor_expirado_e_restart(self):
-            b2 = _B2Fake()
+            b2 = _B2Fake(estrito=True)
             boot = int(AGORA.timestamp())
             ev_vivo = novo_evento_cruzamento(
                 "BTCUSDT", "acima", 100000, "redondo", 100050.0, 100120.0,
