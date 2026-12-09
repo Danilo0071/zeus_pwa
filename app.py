@@ -1361,9 +1361,15 @@ try:
         _sys_nl.path.insert(0, _NL_DIR)
     from zeus_intencoes import detectar_intencao as _nl_detectar_intencao
     ZEUS_INTENCOES_OK = True
-except Exception:
+    # Visibilidade (o bot já regista isto no boot; o app silenciava):
+    # sem este log, um detector desligado no Streamlit é invisível e
+    # "toca X" sem prefixo cai no fallback morto de zeus_acoes.
+    print("[Zeus app] ZEUS_INTENCOES_OK=True (detector de linguagem natural ativo)", flush=True)
+except Exception as _e_nl:
     _nl_detectar_intencao = None
     ZEUS_INTENCOES_OK = False
+    print(f"[Zeus app] ZEUS_INTENCOES_OK=False (detector desligado: {_e_nl!r}); "
+          "comandos 'zeus ...' continuam, linguagem natural cai na LLM", flush=True)
 
 # Estado do trader (so leitura do B2): import tolerante, igual ao de
 # intencoes. O modulo zeus_trader_estado.py so le o B2 e formata
@@ -5193,6 +5199,9 @@ let initialized = false, lastReplyId = 0, pendingEl = null, pendingUserEl = null
 let state = "idle", pulse = 0;
 let speakUntil = 0, speakEndTimer = null;
 let micOn = false, pausedForBot = false, buffer = "", silenceTimer = null, silenceDeadline = 0, thinkTimer = null, lastAfter = 0;
+// Voz (2ª entrada): estado do re-arme/recuperação do microfone —
+// ver ensureMicAlive()/micBroken() mais abaixo.
+let micRecovering = false, micDeadTicks = 0, micLastRecoverTs = 0, micBrokenFlag = false;
 let rec = null, mediaRec = null;
 const TITLES = { sphere: "[ CYBER-SPHERE v3.0 ]", eye: "[ CYBER-EYE v3.0 ]", robot: "[ CYBER-BOT v3.0 ]", zeus_cyber: "[ ZEUS — CYBERPUNK ]", zeus_muse: "[ ZEUS — MUSE ]" };
 // ZEUS MUSE (o avatar do Muse, escolhido pelo Danilo em 2026-12-08):
@@ -5229,8 +5238,14 @@ function ensureSpeakingFor(ms) {
   speakEndTimer = setTimeout(function () { if (state === "speaking") afterSpeak(true); }, Math.max(0, speakUntil - performance.now()) + 50);
 }
 function renderStatus() {
+  // Microfone quebrado tem prioridade: sem isso o setInterval de
+  // renderStatus (300 ms) apagaria o "MICROFONE BLOQUEADO" logo
+  // após ele ser mostrado (era o que acontecia com o texto direto
+  // que o botão do microfone escrevia em statusEl).
+  if (micBrokenFlag) { statusEl.textContent = "STATUS: MICROFONE BLOQUEADO"; return; }
   let txt = "STATUS: " + STATE_TXT[state];
-  if (micOn && state === "listening" && silenceDeadline > 0) {
+  if (micOn && state === "speaking") { txt += " // AGUARDE O ZEUS TERMINAR"; }
+  else if (micOn && state === "listening" && silenceDeadline > 0) {
     const left = Math.max(0, Math.ceil((silenceDeadline - Date.now()) / 1000));
     txt += " // ENVIA EM " + left + "s";
   } else if (micOn && state === "idle") { txt += " // MIC ATIVO"; }
@@ -5408,7 +5423,7 @@ function afterSpeak(force) {
   if (state === "speaking" && performance.now() < speakUntil) { ensureSpeakingFor(0); return; }
   setState("idle"); pausedForBot = false;
   if (!micOn) return;
-  if (STT === "whisper") setTimeout(function () { if (micOn && stream) beginRecording(); }, 300);
+  if (STT === "whisper") setTimeout(function () { if (micOn) ensureMicAlive().catch(function (e) { micBroken(e); }); }, 300);
   else setTimeout(function () { try { rec.start(); } catch (e) {} }, 400);
 }
 
@@ -5419,6 +5434,40 @@ function pickMime() {
   if (!window.MediaRecorder) return "";
   for (let i = 0; i < c.length; i++) { if (MediaRecorder.isTypeSupported(c[i])) return c[i]; }
   return "";
+}
+// Re-arme pela via completa (a mesma do toque no microfone): se a
+// trilha do microfone morreu durante a reprodução da resposta, ou
+// o AudioContext ficou suspenso, ou o analisador sumiu, recria /
+// retoma tudo antes de gravar. O re-arme antigo chamava
+// beginRecording() direto e morria em silêncio nesses casos — é a
+// hipótese principal (H1) da 2ª entrada de voz seguida surda no app.
+async function ensureMicAlive() {
+  const dead = !stream || stream.getTracks().length === 0 ||
+    stream.getTracks().every(function (t) { return t.readyState === "ended"; });
+  if (dead) {
+    // A trilha morta deixa o MediaRecorder em "recording" sem som:
+    // para o gravador velho antes, senão o beginRecording() de
+    // micStartWhisper() retorna sem criar gravador novo.
+    if (mediaRec && mediaRec.state === "recording") { mediaRec.onstop = null; try { mediaRec.stop(); } catch (e) {} }
+    stream = null;
+    if (ac) { try { ac.close(); } catch (e) {} ac = null; }
+    analyser = null;
+  } else if (!analyser) {
+    // Stream vivo mas sem analisador: recria fonte + analisador.
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ac.createMediaStreamSource(stream);
+    analyser = ac.createAnalyser(); analyser.fftSize = 1024; src.connect(analyser);
+    td = new Uint8Array(analyser.fftSize);
+  }
+  await micStartWhisper();
+}
+function micBroken(e) {
+  // Falha visível, nunca silenciosa: desliga o microfone e mostra
+  // o motivo no status (renderStatus respeita micBrokenFlag).
+  micRecovering = false;
+  micBrokenFlag = true;
+  micOn = false; micBtn.classList.remove("on");
+  renderStatus();
 }
 async function micStartWhisper() {
   if (!stream) {
@@ -5436,15 +5485,40 @@ function beginRecording() {
   if (!stream || (mediaRec && mediaRec.state === "recording")) return;
   chunks = []; speechStarted = false; calib = []; recStart = Date.now();
   const mime = pickMime();
-  mediaRec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-  mediaRec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
-  mediaRec.start(250);
+  try {
+    mediaRec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    mediaRec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+    // Sem este handler o MediaRecorder morria em silêncio no 2º turno.
+    mediaRec.onerror = function (e) { micBroken(e && e.error); };
+    mediaRec.start(250);
+  } catch (e) { micBroken(e); }
 }
 function resetRecorder() {
   if (mediaRec && mediaRec.state === "recording") { mediaRec.onstop = null; try { mediaRec.stop(); } catch (e) {} }
   beginRecording();
 }
 function vadTick() {
+  // Fonte de áudio morta com o mic ligado e o Zeus em silêncio: a
+  // trilha pode ter terminado (ou o AudioContext ficado suspenso)
+  // durante a reprodução da resposta. Tenta recuperar pela via
+  // completa, no máximo 1 vez a cada 5 s — sem isso o VAD ficava
+  // surdo para sempre e nada mais tentava recuperar. Durante a
+  // fala do Zeus (pausedForBot) não se recupera: o re-arme é o
+  // afterSpeak(); aqui é só o retaguarda.
+  if (micOn && !pausedForBot) {
+    const dead = !stream || stream.getTracks().length === 0 ||
+      stream.getTracks().every(function (t) { return t.readyState === "ended"; });
+    const suspenso = (ac && ac.state === "suspended") || !analyser;
+    if (dead || suspenso) {
+      micDeadTicks++;
+      if (micDeadTicks >= 5 && Date.now() - micLastRecoverTs > 5000 && !micRecovering) {
+        micDeadTicks = 0; micLastRecoverTs = Date.now(); micRecovering = true;
+        ensureMicAlive().then(function () { micRecovering = false; }, function (e) { micBroken(e); });
+      }
+      return;
+    }
+    micDeadTicks = 0;
+  }
   if (!micOn || pausedForBot || !analyser || !mediaRec || mediaRec.state !== "recording") return;
   analyser.getByteTimeDomainData(td);
   let sum = 0; for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sum += v * v; }
@@ -5511,11 +5585,13 @@ micBtn.addEventListener("click", async function () {
     pausedForBot = false; buffer = "";
     if (STT === "browser" && !SR) STT = "whisper";
     try {
+      micBrokenFlag = false;
       if (STT === "whisper") await micStartWhisper(); else rec.start();
     } catch (e) {
-      micOn = false; micBtn.classList.remove("on"); statusEl.textContent = "STATUS: MICROFONE BLOQUEADO"; return;
+      micOn = false; micBtn.classList.remove("on"); micBrokenFlag = true; statusEl.textContent = "STATUS: MICROFONE BLOQUEADO"; return;
     }
   } else {
+    micBrokenFlag = false;
     clearTimeout(silenceTimer); silenceDeadline = 0;
     try { rec && rec.stop(); } catch (e) {}
     stopWhisper();
