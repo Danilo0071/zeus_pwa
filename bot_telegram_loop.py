@@ -71,6 +71,16 @@ except Exception:
     _SENTIMENTO_MOD = None
 ZEUS_SENTIMENTO_OK = _SENTIMENTO_MOD is not None
 try:
+    import zeus_backfill as _BACKFILL_MOD
+except Exception:
+    _BACKFILL_MOD = None
+ZEUS_BACKFILL_OK = _BACKFILL_MOD is not None
+try:
+    import zeus_backtest as _BACKTEST_MOD
+except Exception:
+    _BACKTEST_MOD = None
+ZEUS_BACKTEST_OK = _BACKTEST_MOD is not None
+try:
     import zeus_saida_analista as _SAIDA_MOD
 except Exception:
     _SAIDA_MOD = None
@@ -4304,10 +4314,21 @@ def _sentimento_gatilho_boato_um(alerta):
     boato_id = (alerta or {}).get("item_id") or (alerta or {}).get("id")
     if not par:
         return
+    _descartar_boato = False
     # Default fail-safe: qualquer excecao antes de decidir registra "erro".
     _decisao = ("erro", "falha interna na avaliacao do boato %s; nada mudou, sem entrada." % par,
                 {}, None, 0, None, None, None)
     try:
+        # E-F1: par invalido (ex.: USDTUSDT) nao e avaliavel e nao e
+        # retryavel — registra "erro" e marca o boato como avaliado
+        # (diferente de "adiado", que tenta de novo na proxima varredura).
+        _validador_par = (getattr(_SENTIMENTO_MOD, "par_valido", None)
+                          or getattr(_SENTIMENTO_MOD, "_par_valido", None))
+        if callable(_validador_par) and not _validador_par(par):
+            _decisao = ("erro", "par invalido %r; boato descartado sem avaliacao." % par,
+                        {}, None, 0, None, None, None)
+            _descartar_boato = True
+            raise RuntimeError("par invalido descartado")
         estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
         if estado != "ok" or not isinstance(dados, dict):
             _decisao = ("erro", "memoria comum ilegivel no B2; avaliacao do boato adiada, nada mudou.",
@@ -4460,7 +4481,7 @@ def _sentimento_gatilho_boato_um(alerta):
         _seguro(_grupo_registrar_decisao, registro)
     except Exception as exc:
         log("[GatilhoBoato] falha ao registrar decisao %s: %s" % (par, exc))
-    if consenso in ("aprovado", "rejeitado"):
+    if consenso in ("aprovado", "rejeitado") or _descartar_boato:
         try:
             estado2, dados2 = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
             if estado2 == "ok" and isinstance(dados2, dict):
@@ -4538,10 +4559,68 @@ def _grupo_analista_contribuicao(simbolo, lado, sel, sinal, motivo_decisao):
             "score": score, "limiar": limiar, "limiar_motivo": lim_motivo}
 
 
+_GUARDA_PERDA_TOTAL_PCT = 20.0  # halt de novas entradas a 20% de drawdown desde o pico (teto: 30%)
+_GUARDA_CACHE_SALDO = {"ts": 0.0, "patrimonio": None}  # cache 60 s de consultar_saldo()
+
+
+def _guarda_patrimonio():
+    """Patrimônio atual (saldo + pnl não realizado), com cache de 60 s. None se indisponível."""
+    agora = time.time()
+    if (_GUARDA_CACHE_SALDO.get("patrimonio") is not None
+            and agora - float(_GUARDA_CACHE_SALDO.get("ts") or 0) < 60):
+        return _GUARDA_CACHE_SALDO["patrimonio"]
+    saldo = _seguro(consultar_saldo)
+    if saldo:
+        try:
+            patr = float(saldo.get("saldo") or 0) + float(saldo.get("pnl") or 0)
+        except (TypeError, ValueError):
+            patr = None
+        if patr is not None:
+            _GUARDA_CACHE_SALDO["ts"] = agora
+            _GUARDA_CACHE_SALDO["patrimonio"] = patr
+            return patr
+    return _GUARDA_CACHE_SALDO.get("patrimonio")
+
+
+def _guarda_pico_e_drawdown(patrimonio):
+    """Lê/atualiza o pico em estado_trade.json (salvar_estado/carregar_estado);
+    devolve (pico, drawdown_pct). Arma o pico inicial = patrimônio corrente.
+    O pico nunca recua; só é gravado quando há novo máximo."""
+    try:
+        patr = float(patrimonio)
+    except (TypeError, ValueError):
+        return None, 0.0
+    est = _seguro(carregar_estado) or {}
+    try:
+        pico = float(est.get("pico_saldo") or 0) or None
+    except (TypeError, ValueError):
+        pico = None
+    if pico is None or patr > pico:
+        pico = patr
+        _seguro(salvar_estado, pico_saldo=pico,
+                guarda_ativada_ts=int(est.get("guarda_ativada_ts") or time.time()))
+    if not pico or pico <= 0:
+        return pico, 0.0
+    dd = (pico - patr) / pico * 100.0
+    return pico, max(0.0, dd)
+
+
+def _guarda_veto_drawdown(patrimonio):
+    """str com o motivo do veto se drawdown >= 20%, senão None."""
+    pico, dd = _guarda_pico_e_drawdown(patrimonio)
+    if pico is None:
+        return None
+    if dd >= _GUARDA_PERDA_TOTAL_PCT:
+        return ("guarda de perda total: drawdown %.1f%% desde o pico (limite %.0f%%; teto 30%%)"
+                % (dd, _GUARDA_PERDA_TOTAL_PCT))
+    return None
+
+
 def _grupo_risco_contribuicao(simbolo, sel, qtd, preco, saldo_usdt, abertas, capital_disp, res_detalhado):
     """Contribuição do gerente de risco — o ÚNICO com veto no grupo. Checa o
     envelope: kill-switch diário (-2%), dimensionamento/margem total e o teto
-    de perda por trade. Veto registrado com o motivo; sem veto, registra os
+    de perda por trade, mais a guarda de perda total (drawdown >= 20% desde o
+    pico; teto 30%). Veto registrado com o motivo; sem veto, registra os
     limites que continuam valendo."""
     teto_perda = None
     if qtd and preco and MAX_PERDA_NOTIONAL_PCT:
@@ -4554,6 +4633,12 @@ def _grupo_risco_contribuicao(simbolo, sel, qtd, preco, saldo_usdt, abertas, cap
         if liq24 <= -saldo_usdt * LIMITE_PERDA_DIA_PCT / 100.0:
             veto = (f"kill-switch diário -{LIMITE_PERDA_DIA_PCT:.0f}%: "
                     f"resultado 24h {liq24:+.2f} USDT.")
+    if veto is None:
+        _patr = _seguro(_guarda_patrimonio)
+        if _patr is not None:
+            _veto_guarda = _seguro(_guarda_veto_drawdown, _patr)
+            if _veto_guarda:
+                veto = _veto_guarda
     if veto is None and sel:
         dim = _seguro(_checar_dimensionamento, capital_disp, preco, sel.get("sl_pct"),
                       simbolo, abertas, saldo_usdt)
@@ -11730,6 +11815,75 @@ def _tg_versao():
     return "\n".join(_linhas)
 
 
+def _tg_backfill(texto_lower, chat_id):
+    """Backfill do historico: sem argumento = dry-run (so calcula e relata);
+    'aplicar' = executa a semeadura. Roda em thread daemon; responde na hora e
+    avisa ao terminar por voz+texto. Nada e escrito no dry-run."""
+    if _BACKFILL_MOD is None:
+        return "❌ Backfill indisponível (módulo zeus_backfill não carregado)."
+    modo = "aplicar" if "aplicar" in (texto_lower or "") else "dry-run"
+
+    def _trabalho():
+        try:
+            try:
+                abertas = _posicoes_abertas()
+            except Exception:
+                abertas = None
+            pos_aberta = None if abertas is None else bool(abertas)
+            lote = None
+            if _SENTIMENTO_MOD is not None:
+                lote = getattr(_SENTIMENTO_MOD, "registrar_resultados_moeda_lote", None)
+            ok, msg, _info = _BACKFILL_MOD.aplicar_backfill(
+                b2_baixar, b2_salvar, b2_existe=_assistente_b2_existe,
+                registrar_lote=lote, posicao_aberta=pos_aberta,
+                dry_run=(modo == "dry-run"))
+            _tg_responder_com_voz(("✅ " if ok else "❌ ") + msg, chat_id)
+        except Exception as e:
+            log(f"[Backfill] erro: {e}")
+            _tg_responder_com_voz("❌ Backfill falhou: %s" % e, chat_id)
+
+    threading.Thread(target=_trabalho, daemon=True).start()
+    return "🔄 Backfill (%s) iniciado em segundo plano; aviso quando terminar." % modo
+
+
+def _tg_backtest(texto_lower, chat_id):
+    """Backtest nas velas passadas: 'backtest' = 90 dias; 'rapido' = 30 dias.
+    So le klines publicos e B2; nunca executa ordens. Roda em thread daemon.
+    O candidato GATE usa as stats do backfill, recalculadas aqui do historico
+    (sem escrever nada); sem historico, o GATE e pulado com nota."""
+    if _BACKTEST_MOD is None:
+        return "❌ Backtest indisponível (módulo zeus_backtest não carregado)."
+    dias = 30 if ("rapido" in (texto_lower or "") or "rápido" in (texto_lower or "")) else 90
+
+    def _trabalho():
+        try:
+            saldo = _seguro(consultar_saldo)
+            saldo_ref = 4680.0
+            if saldo and saldo.get("saldo"):
+                try:
+                    saldo_ref = float(saldo.get("saldo"))
+                except (TypeError, ValueError):
+                    pass
+            fator = _seguro(_fator_risco) or 1.0
+            cfg = _seguro(_limiar_config_carregar) or {}
+            stats = None
+            if _BACKFILL_MOD is not None:
+                hist = _seguro(b2_baixar, HIST_B2)
+                if isinstance(hist, list) and hist:
+                    stats = _seguro(_BACKFILL_MOD.calcular_backfill, hist)
+            _resultado, resumo, _info = _BACKTEST_MOD.rodar_backtest(
+                dias=dias, b2_baixar=b2_baixar, b2_salvar=b2_salvar,
+                saldo_ref=saldo_ref, fator_risco=fator, limiar_config=cfg,
+                backfill_stats=stats)
+            _tg_responder_com_voz(resumo, chat_id)
+        except Exception as e:
+            log(f"[Backtest] erro: {e}")
+            _tg_responder_com_voz("❌ Backtest falhou: %s" % e, chat_id)
+
+    threading.Thread(target=_trabalho, daemon=True).start()
+    return "🔄 Backtest (%d dias) iniciado em segundo plano; aviso quando terminar." % dias
+
+
 def tratar_update(att):
     global _pausa_manual
     if isinstance(att, dict) and "callback_query" in att:
@@ -11835,6 +11989,10 @@ def tratar_update(att):
         _pausa_manual = False
         salvar_estado(pausa_ate=0, perdas_seguidas=0)
         resp = "▶️ Entradas retomadas."
+    elif texto_lower in ("backfill", "zeus backfill", "backfill aplicar", "zeus backfill aplicar"):
+        resp = _seguro(_tg_backfill, texto_lower, chat_id) or "Backfill indisponível no momento."
+    elif texto_lower in ("backtest", "zeus backtest", "backtest rapido", "backtest rápido", "zeus backtest rapido"):
+        resp = _seguro(_tg_backtest, texto_lower, chat_id) or "Backtest indisponível no momento."
     elif re.match(r"(?i)^(confirmar|cancelar)\s+\S+\s*$", texto_lower):
         resp = _tg_agentes_confirmacao(texto, chat_id)
     elif _CURIOSIDADE_RE.match(texto):
