@@ -4211,7 +4211,7 @@ def _grafico_painel_linhas():
             linhas.append(("Posições abertas", "—", "indisponível no momento"))
         # Ultimo fechamento + liquido de hoje (historico_trades.json).
         try:
-            hist = b2_baixar(_GRAFICO_ARQUIVO_HISTORICO)
+            hist = _grafico_b2_json(_GRAFICO_ARQUIVO_HISTORICO)
             fechados = []
             if isinstance(hist, list):
                 for t in hist:
