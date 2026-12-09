@@ -6032,10 +6032,20 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
             _atual = _leque_pares_cache()
             _segunda_atual = _atual[1] if len(_atual) > 1 else None
             if prop_vaga["par"] != _segunda_atual:
-                _seguro(_SENTIMENTO_MOD.definir_segunda_vaga_b2, _assistente_b2_get,
-                        _assistente_b2_existe, _assistente_b2_put,
-                        prop_vaga["par"], prop_vaga["motivo"])
-                _leque_cache.update(ts=0.0, pares=None)
+                ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_segunda_vaga_b2, _assistente_b2_get,
+                                      _assistente_b2_existe, _assistente_b2_put,
+                                      prop_vaga["par"], prop_vaga["motivo"]))
+                if not ok_rot:
+                    # Rotacao NAO registrada (B2 ilegivel): registra no log
+                    # e NAO invalida o cache — a vaga em memoria continua
+                    # sendo a ultima conhecida. A entrada segue normalmente:
+                    # a falha da rotacao nao veta nem atrasa a ordem
+                    # (assimetria intencional com o gatilho de boato, onde
+                    # a falha da rotacao veta a entrada).
+                    log("[Leque] Rotação pós-entrada de %s falhou no B2; vaga não registrada."
+                        % prop_vaga["par"])
+                else:
+                    _leque_cache.update(ts=0.0, pares=None)
         t_envio = time.time()
         via_limit = False
         if fechando or TESTE_AUTO_DEMO or not ENTRADA_LIMIT:

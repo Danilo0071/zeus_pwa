@@ -772,7 +772,15 @@ def leque_contem(par, dados):
 
 
 def leque_resumo(dados):
-    """Linha curta para relatorios: 'BTCUSDT (ancora) + SOLUSDT'."""
+    """Linha curta para relatorios: 'BTCUSDT (ancora) + SOLUSDT'.
+
+    Sem chave 'leque' valida (B2 ilegivel ou arquivo sem a chave),
+    NAO renderiza o legado como se fosse escolha do grupo: o 2o item
+    do legado (ETHUSDT) nao e uma vaga decidida. Devolve uma linha
+    honesta — a vaga e desconhecida, nao vazia nem ETH."""
+    leque = (dados or {}).get("leque")
+    if not isinstance(leque, dict):
+        return "%s (ancora; vaga do grupo desconhecida — B2 ilegível)" % ANCORA_LEQUE
     pares = leque_pares(dados)
     if len(pares) > 1:
         return "%s (ancora) + %s (vaga do grupo)" % (pares[0], pares[1])
