@@ -1,0 +1,1164 @@
+"""Agente Vigia (TradingView numerico, v1) para o trader do Zeus (pt-BR).
+
+VEREDITO DE VIABILIDADE (pesquisa ~/workspace/zeus-vigia-tradingview/
+research/ANCHOR-REPORT.md, secoes 5-6): leitura VISUAL de grafico do
+TradingView, no host ao vivo, NAO e factivel — nao ha endpoint publico
+da TradingView de imagem/dados, nao ha navegador/Playwright no
+bot-hosting.net e nenhum servico de renderizacao foi contratado. Esta
+v1 e o "vigia numerico": le klines 15m/1h/4h publicos da Binance (os
+mesmos dados que a TradingView mostraria, da mesma fonte), calcula
+indicadores com os helpers que ja existem e manda TEXTO estruturado
+para o LLM da cadeia atual — sem nenhuma mudanca de provedor. Visao
+(Gemini inlineData / Groq Llama 4 / NVIDIA Llama 3.2 Vision) existe
+como caminho tecnico, mas precisaria de uma imagem que hoje nao ha
+como produzir no host; fica para uma v2 fora do host.
+
+O QUE O VIGIA FAZ (e o que NAO faz):
+  - observa SOMENTE o leque (BTC ancora + 2a vaga do grupo), lido de
+    memoria/estudos_mercado.json; segue a rotacao quando
+    leque.segunda_vaga.par muda (o par novo passa a ser vigiado na
+    proxima varredura; o par antigo sai do leque e some do prompt);
+  - estuda a estrutura do grafico por par: tendencia 15m/1h/4h,
+    padroes de candle (engulfing, martelo, estrela cadente, doji),
+    suporte/resistencia (1h, 20 candles), contexto da EMA200 (1h),
+    score tecnico de -4 a +4 (os mesmos 4 componentes do bot);
+  - classifica o padrao dominante pelo CATALOGO DO MONITOR
+    (agentes/zeus_monitor_ao_vivo.py: classificar_padrao — rsi_extremo,
+    spike_volume, funding_extremo, spread_alargando,
+    cruzamento_ema9_21_15m/1h, swing, nenhum), importado quando
+    disponivel; sem o monitor no host, o catalogo degrada para
+    "nenhum" e o vigia segue com vela + tendencia (nunca inventa o
+    catalogo com uma copia local);
+  - resume o padrao novo com no maximo 1 chamada de LLM por rodada,
+    SOMENTE quando ha padrao novo; sem padrao novo, zero chamada;
+  - devolve os registros novos em resumo["novos_registros"]; QUEM
+    ESCREVE e o bot, via _grupo_anexar_lista_estudos("vigia_padroes",
+    registro, 50) — o modulo NUNCA chama b2_put (o parametro existe
+    so pelo molde da casa). Motivo: o monitor tambem escreve o arquivo
+    inteiro; dois escritores do arquivo inteiro sem lock entre
+    processos = risco de perda. O helper do bot baixa fresco, trava
+    com _lock_limiar e capa em 50. A escrita so acontece quando algo
+    mudou (dedup: mesmo (padrao, direcao, tendencia 1h, tendencia 4h)
+    do ultimo registro do par dentro de 6h nao e registrado de novo).
+
+GUARDRAILS (mesmos do sentimento): o vigia NUNCA veta sozinho, NUNCA
+cria entrada, NUNCA muda limiar, tamanho, stop, alavancagem ou loss
+cap; fail-open (qualquer falha vira log no bot e o ciclo segue);
+B2 ilegivel nunca vira "ausente" (carregar_estudos devolve erro=True
+e a varredura aborta sem escrever nada).
+
+CUSTO: por rodada e par, 5 GETs publicos na Binance (klines 15m/1h/4h
++ premiumIndex + bookTicker) — HTTP publico, nao conta no cap B2.
+B2: 1 GET fresco por varredura (a leitura do modulo) + 1 GET + 1 PUT
+por registro novo (o helper do bot); PUT e Classe A (gratis). LLM:
+teto 1/rodada, 15 min -> 96/dia no pior caso (~1% da cota NVIDIA),
+na pratica bem menos (so ha chamada com padrao novo).
+"""
+
+import json
+import re
+import time
+from datetime import datetime, timedelta, timezone
+
+try:
+    import requests
+except Exception:  # pragma: no cover - ambiente sem requests
+    requests = None
+
+# Catalogo de padroes do monitor (reuso, nao duplicacao): o modulo
+# importa a funcao e monta o snapshot no formato exato que ela espera.
+# Sem o monitor no host, _CLASSIFICAR_MONITOR fica None e o catalogo
+# degrada para "nenhum" (a vela e a tendencia continuam funcionando).
+try:
+    from zeus_monitor_ao_vivo import classificar_padrao as _CLASSIFICAR_MONITOR
+except Exception:
+    _CLASSIFICAR_MONITOR = None
+
+BRASILIA = timezone(timedelta(hours=-3))
+BINANCE_REST = "https://fapi.binance.com"
+
+ESTUDOS_CHAVE = "memoria/estudos_mercado.json"
+CHAVE_VIGIA = "vigia_padroes"
+VIGIA_MAX = 50                 # teto da lista (mesmo molde de nao_entradas/diagnosticos)
+RETENCAO_SEG = 30 * 86400      # ~30 dias
+JANELA_LINHA_SEG = 6 * 3600    # linha do prompt so vale por 6h
+JANELA_DEDUP_SEG = 6 * 3600    # mesmo padrao dentro de 6h nao e registrado de novo
+RESUMO_LLM_MAX = 600
+
+# Leque (espelho de zeus_sentimento.leque_pares — acesso a formato de
+# dado, nao logica duplicada: ancora + 2a vaga, legado sem a chave).
+ANCORA_LEQUE = "BTCUSDT"
+LEQUE_LEGADO = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT")
+LEQUE_MAX_MOEDAS = 2
+
+# Limiares do catalogo do monitor (monitor L156-163) — usados SO para
+# montar o snapshot / detectar swing em resolucao 15m; a decisao do
+# catalogo continua sendo a funcao importada, nunca estes numeros.
+LIMIAR_SWING_PCT = 0.30
+LIMIAR_RSI_EXTREMO_ALTO = 75
+LIMIAR_RSI_EXTREMO_BAIXO = 25
+
+
+# ---------------------------------------------------------------------------
+# Utilidades de tempo / texto (mesmo molde de zeus_sentimento.py)
+# ---------------------------------------------------------------------------
+
+def _para_dt(agora):
+    """Aceita datetime, epoch ou None -> datetime ciente (Brasilia)."""
+    if agora is None:
+        return datetime.now(BRASILIA)
+    if isinstance(agora, datetime):
+        return agora if agora.tzinfo is not None else agora.replace(tzinfo=BRASILIA)
+    if isinstance(agora, (int, float)):
+        return datetime.fromtimestamp(agora, tz=BRASILIA)
+    raise TypeError("agora deve ser datetime, epoch ou None")
+
+
+def _para_ts(agora):
+    return int(_para_dt(agora).timestamp())
+
+
+def _ts_iso(agora_ts):
+    return _para_dt(agora_ts).isoformat(timespec="seconds")
+
+
+def _ts_epoch(ts_iso):
+    """ISO com offset -> epoch. None quando nao da para interpretar."""
+    try:
+        dt = datetime.fromisoformat(str(ts_iso or ""))
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=BRASILIA)
+    try:
+        return int(dt.timestamp())
+    except (OverflowError, ValueError):
+        return None
+
+
+def _par_valido(par):
+    return isinstance(par, str) and re.fullmatch(r"[A-Z0-9]{2,12}USDT", par or "") is not None
+
+
+def _leque_pares(dados):
+    """Pares do leque, ancora primeiro. Sem chave 'leque' valida: o
+    leque legado (BTC/ETH/SOL/BNB) — mesmo comportamento do sentimento
+    antes da ligacao do leque."""
+    leque = (dados or {}).get("leque")
+    if not isinstance(leque, dict):
+        return list(LEQUE_LEGADO)
+    ancora = leque.get("ancora") if _par_valido(leque.get("ancora")) else ANCORA_LEQUE
+    pares = [ancora]
+    segunda = leque.get("segunda_vaga")
+    if isinstance(segunda, dict) and _par_valido(segunda.get("par")):
+        if segunda["par"] != ancora and segunda["par"] not in pares:
+            pares.append(segunda["par"])
+    return pares[:LEQUE_MAX_MOEDAS]
+
+
+# ---------------------------------------------------------------------------
+# HTTP publico (Binance) — http_get(url, params) -> json | None
+# ---------------------------------------------------------------------------
+
+def http_get_padrao(url, params=None, timeout=(4, 7)):
+    """GET publico com requests (molde do monitor). None em falha."""
+    if requests is None:
+        return None
+    try:
+        r = requests.get(url, params=params or {}, timeout=timeout)
+        if r.status_code == 200:
+            return r.json()
+    except Exception:
+        pass
+    return None
+
+
+def buscar_klines(http_get, simbolo, intervalo, limite=100):
+    """Candles FECHADOS: lista de (open, high, low, close, volume).
+    Descarta o ultimo, ainda em formacao (mesmo padrao do trader e do
+    monitor)."""
+    dados = http_get(f"{BINANCE_REST}/fapi/v1/klines",
+                     {"symbol": simbolo, "interval": intervalo, "limit": limite})
+    if not isinstance(dados, list) or not dados:
+        return None
+    try:
+        return [(float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]))
+                for k in dados[:-1]]
+    except Exception:
+        return None
+
+
+def _buscar_premium_index(http_get, simbolo):
+    """(funding_pct, mark_price). None em falha — o padrao de funding
+    e pulado, nunca inventado."""
+    dados = http_get(f"{BINANCE_REST}/fapi/v1/premiumIndex", {"symbol": simbolo})
+    if not isinstance(dados, dict):
+        return None, None
+    try:
+        funding = float(dados.get("lastFundingRate", 0.0) or 0.0) * 100.0
+    except Exception:
+        funding = None
+    try:
+        mark = float(dados.get("markPrice"))
+    except Exception:
+        mark = None
+    return funding, mark
+
+
+def _buscar_spread(http_get, simbolo):
+    """spread_pct = (ask-bid)/mid * 100. None em falha."""
+    dados = http_get(f"{BINANCE_REST}/fapi/v1/ticker/bookTicker", {"symbol": simbolo})
+    if not isinstance(dados, dict):
+        return None
+    try:
+        bid, ask = float(dados["bidPrice"]), float(dados["askPrice"])
+        mid = (bid + ask) / 2.0
+        if mid <= 0:
+            return None
+        return (ask - bid) / mid * 100.0
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Matematica (mesmas formulas do bot/monitor — a casa ja duplica estes
+# helpers entre bot_telegram_loop.py e zeus_monitor_ao_vivo.py)
+# ---------------------------------------------------------------------------
+
+def _ema(valores, n):
+    k = 2.0 / (n + 1.0)
+    e = valores[0]
+    for v in valores[1:]:
+        e = v * k + e * (1.0 - k)
+    return e
+
+
+def _rsi(fechamentos, n=14):
+    if len(fechamentos) < n + 1:
+        return None
+    ganhos = perdas = 0.0
+    for i in range(1, n + 1):
+        d = fechamentos[i] - fechamentos[i - 1]
+        ganhos += max(d, 0.0)
+        perdas += max(-d, 0.0)
+    mg, mp = ganhos / n, perdas / n
+    for i in range(n + 1, len(fechamentos)):
+        d = fechamentos[i] - fechamentos[i - 1]
+        mg = (mg * (n - 1) + max(d, 0.0)) / n
+        mp = (mp * (n - 1) + max(-d, 0.0)) / n
+    if mp == 0:
+        return 100.0
+    return 100.0 - 100.0 / (1.0 + mg / mp)
+
+
+def _atr_pct(candles, n=14):
+    trs = []
+    for i in range(1, len(candles)):
+        h, l, pc = candles[i][1], candles[i][2], candles[i - 1][3]
+        trs.append(max(h - l, abs(h - pc), abs(l - pc)))
+    if len(trs) < n or candles[-1][3] <= 0:
+        return None
+    return (sum(trs[-n:]) / n) / candles[-1][3] * 100.0
+
+
+def _ema200_e_cruzamentos(c1h, janela=24):
+    """(EMA200 de 1h, nº de vezes que o preco cruzou a EMA200 nas
+    ultimas `janela` horas). (None, 0) sem historico."""
+    if len(c1h) < 200 + janela:
+        return None, 0
+    k = 2.0 / 201.0
+    e = sum(c1h[:200]) / 200.0
+    serie = []
+    for v in c1h[200:]:
+        e = v * k + e * (1.0 - k)
+        serie.append(e)
+    ult = c1h[-janela:]
+    lado_prev, cruz = None, 0
+    for v, em in zip(ult, serie[-janela:]):
+        lado_atual = 1 if v > em else -1
+        if lado_prev is not None and lado_atual != lado_prev:
+            cruz += 1
+        lado_prev = lado_atual
+    return serie[-1], cruz
+
+
+def _tendencia(preco, ema9, ema21):
+    """alta / baixa / lateral, por EMA9 x EMA21 e preco x EMA21."""
+    if preco is None or ema9 is None or ema21 is None:
+        return "lateral"
+    if preco > ema21 and ema9 > ema21:
+        return "alta"
+    if preco < ema21 and ema9 < ema21:
+        return "baixa"
+    return "lateral"
+
+
+# ---------------------------------------------------------------------------
+# Padroes de candle (15m, 2 ultimos candles fechados)
+# ---------------------------------------------------------------------------
+
+def detectar_padrao_candle(k15):
+    """engulfing_alta / engulfing_baixa / martelo / estrela_cadente /
+    doji / None. Corpo minimo de 0,05% para nao classificar ruido."""
+    if not k15 or len(k15) < 2:
+        return None
+    o1, h1, l1, c1, _v1 = k15[-2]
+    o2, h2, l2, c2, _v2 = k15[-1]
+    if c1 <= 0 or c2 <= 0:
+        return None
+    corpo1 = abs(c1 - o1) / c1
+    corpo2 = abs(c2 - o2) / c2
+    # Doji: corpo quase inexistente no ultimo candle.
+    if corpo2 < 0.0005 and (h2 - l2) / c2 >= 0.002:
+        return "doji"
+    if corpo2 < 0.0005:
+        return None
+    # Engulfing: o corpo do ultimo cobre o corpo do anterior.
+    if c1 < o1 and c2 > o2 and o2 <= c1 and c2 >= o1 and corpo2 > corpo1:
+        return "engulfing_alta"
+    if c1 > o1 and c2 < o2 and o2 >= c1 and c2 <= o1 and corpo2 > corpo1:
+        return "engulfing_baixa"
+    # Martelo: corpo pequeno no topo, pavio inferior >= 2x o corpo.
+    pavio_inf = min(o2, c2) - l2
+    pavio_sup = h2 - max(o2, c2)
+    corpo_abs = abs(c2 - o2)
+    if corpo_abs > 0 and pavio_inf >= 2 * corpo_abs and pavio_sup <= corpo_abs:
+        if c2 > o2:
+            return "martelo"
+    # Estrela cadente: corpo pequeno embaixo, pavio superior >= 2x.
+    if corpo_abs > 0 and pavio_sup >= 2 * corpo_abs and pavio_inf <= corpo_abs:
+        if c2 < o2:
+            return "estrela_cadente"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Direcao de um padrao (para o registro e para a linha do prompt)
+# ---------------------------------------------------------------------------
+
+def _direcao_padrao(padrao, vela, analise):
+    """LONG / SHORT / None. RSI extremo e funding extremo sao lidos
+    como reversao (topo -> SHORT, fundo -> LONG); cruzamento e vela
+    seguem a direcao do movimento; spike segue a tendencia de 1h;
+    spread e doji nao tem direcao."""
+    if padrao == "rsi_extremo":
+        rsi = (analise or {}).get("rsi_15m")
+        if rsi is not None:
+            return "SHORT" if rsi >= LIMIAR_RSI_EXTREMO_ALTO else "LONG"
+        return None
+    if padrao == "funding_extremo":
+        funding = (analise or {}).get("funding_pct")
+        if funding is not None:
+            return "SHORT" if funding > 0 else "LONG"
+        return None
+    if padrao in ("cruzamento_ema9_21_15m", "cruzamento_ema9_21_1h"):
+        tf = "15m" if padrao.endswith("15m") else "1h"
+        tfs = (analise or {}).get("timeframes") or {}
+        ema9 = (tfs.get(tf) or {}).get("ema9")
+        ema21 = (tfs.get(tf) or {}).get("ema21")
+        if ema9 is not None and ema21 is not None:
+            return "LONG" if ema9 > ema21 else "SHORT"
+        return None
+    if padrao == "spike_volume":
+        tfs = (analise or {}).get("timeframes") or {}
+        tend = ((tfs.get("1h") or {}).get("tendencia"))
+        return "LONG" if tend == "alta" else ("SHORT" if tend == "baixa" else None)
+    if padrao == "swing":
+        swing = (analise or {}).get("swing") or {}
+        return "LONG" if swing.get("direcao") == "alta" else (
+            "SHORT" if swing.get("direcao") == "baixa" else None)
+    if vela in ("engulfing_alta", "martelo"):
+        return "LONG"
+    if vela in ("engulfing_baixa", "estrela_cadente"):
+        return "SHORT"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Analise de um par (klines 15m + 1h + 4h)
+# ---------------------------------------------------------------------------
+
+def analisar_par(http_get, par, agora=None):
+    """Analise completa de um par. None sem dados suficientes (o
+    chamador conta como falha e segue — fail-open)."""
+    try:
+        k15 = buscar_klines(http_get, par, "15m", 100)
+        k1h = buscar_klines(http_get, par, "1h", 260)
+        k4h = buscar_klines(http_get, par, "4h", 100)
+        if not k15 or not k1h or not k4h:
+            return None
+        if len(k15) < 30 or len(k1h) < 30 or len(k4h) < 30:
+            return None
+        c15 = [c[3] for c in k15]
+        c1h_full = [c[3] for c in k1h]
+        c1h = c1h_full[-100:]
+        c4h = [c[3] for c in k4h]
+        ema9_15, ema21_15 = _ema(c15, 9), _ema(c15, 21)
+        ema9_1h, ema21_1h = _ema(c1h, 9), _ema(c1h, 21)
+        ema9_4h, ema21_4h = _ema(c4h, 9), _ema(c4h, 21)
+        # EMAs do candle anterior (para o cruzamento do catalogo).
+        ema9_15_ant = _ema(c15[:-1], 9) if len(c15) > 30 else None
+        ema21_15_ant = _ema(c15[:-1], 21) if len(c15) > 30 else None
+        ema9_1h_ant = _ema(c1h[:-1], 9) if len(c1h) > 30 else None
+        ema21_1h_ant = _ema(c1h[:-1], 21) if len(c1h) > 30 else None
+        ema200_1h, cruz_ema200 = _ema200_e_cruzamentos(c1h_full)
+        rsi = _rsi(c15, 14)
+        atr = _atr_pct(k15, 14)
+        if rsi is None or atr is None:
+            return None
+        vols = [c[4] for c in k15]
+        vol_ratio = None
+        if len(vols) >= 22:
+            media_vol = sum(vols[-22:-2]) / 20.0
+            if media_vol > 0:
+                vol_ratio = (sum(vols[-2:]) / 2.0) / media_vol
+        funding, _mark = _buscar_premium_index(http_get, par)
+        spread = _buscar_spread(http_get, par)
+        # Score tecnico: os mesmos 4 componentes do bot
+        # (calcular_sinal_tecnico): EMA 15m, EMA 1h, RSI 15m, momentum 2h.
+        mom_2h = (c15[-1] / c15[-9] - 1.0) * 100.0 if len(c15) >= 9 and c15[-9] > 0 else 0.0
+        s1 = 1 if ema9_15 > ema21_15 else -1
+        s2 = 1 if ema9_1h > ema21_1h else -1
+        s3 = 1 if 52 <= rsi <= 68 else (-1 if 32 <= rsi <= 48 else 0)
+        s4 = 1 if mom_2h > 0.3 else (-1 if mom_2h < -0.3 else 0)
+        score = s1 + s2 + s3 + s4
+        # Swing em resolucao 15m (S1 do catalogo: >= 0,30% em <= 15 min).
+        swing = None
+        if len(c15) >= 2 and c15[-2] > 0:
+            mov = (c15[-1] / c15[-2] - 1.0) * 100.0
+            if abs(mov) >= LIMIAR_SWING_PCT:
+                swing = {"direcao": "alta" if mov > 0 else "baixa",
+                         "amplitude_pct": round(abs(mov), 3)}
+        # Suporte / resistencia: min/max dos ultimos 20 candles de 1h.
+        ult_1h = k1h[-20:]
+        suporte = min(c[2] for c in ult_1h)
+        resistencia = max(c[1] for c in ult_1h)
+        preco = c15[-1]
+        tfs = {
+            "15m": {"rsi": round(rsi, 1), "ema9": round(ema9_15, 4),
+                    "ema21": round(ema21_15, 4),
+                    "tendencia": _tendencia(preco, ema9_15, ema21_15)},
+            "1h": {"ema9": round(ema9_1h, 4), "ema21": round(ema21_1h, 4),
+                   "tendencia": _tendencia(preco, ema9_1h, ema21_1h)},
+            "4h": {"ema9": round(ema9_4h, 4), "ema21": round(ema21_4h, 4),
+                   "tendencia": _tendencia(preco, ema9_4h, ema21_4h)},
+        }
+        analise = {
+            "simbolo": par,
+            "preco": round(preco, 4),
+            "timeframes": tfs,
+            "score_tecnico": score,
+            "componentes": {"ema15m": s1, "ema1h": s2, "rsi": s3, "mom2h": s4},
+            "rsi_15m": round(rsi, 1),
+            "atr_15m_pct": round(atr, 3),
+            "mom_2h_pct": round(mom_2h, 3),
+            "vol_ratio": round(vol_ratio, 2) if vol_ratio is not None else None,
+            "funding_pct": round(funding, 4) if funding is not None else None,
+            "spread_pct": round(spread, 4) if spread is not None else None,
+            "ema200_1h": round(ema200_1h, 4) if ema200_1h is not None else None,
+            "ema200_dist_pct": (round((preco / ema200_1h - 1.0) * 100.0, 2)
+                                if ema200_1h else None),
+            "cruz_ema200_24h": cruz_ema200,
+            "regime": ("acima_ema200" if ema200_1h and preco > ema200_1h else
+                       "abaixo_ema200" if ema200_1h else None),
+            "suporte": round(suporte, 4),
+            "resistencia": round(resistencia, 4),
+            "dist_suporte_pct": round((preco / suporte - 1.0) * 100.0, 2) if suporte > 0 else None,
+            "dist_resistencia_pct": round((resistencia / preco - 1.0) * 100.0, 2) if preco > 0 else None,
+            "swing": swing,
+        }
+        # Catalogo do monitor (snapshot no formato exato dele).
+        snapshot = {
+            "simbolo": par,
+            "preco": analise["preco"],
+            "ema9_15m": round(ema9_15, 4), "ema21_15m": round(ema21_15, 4),
+            "ema9_1h": round(ema9_1h, 4), "ema21_1h": round(ema21_1h, 4),
+            "ema200_1h": analise["ema200_1h"],
+            "rsi_15m": analise["rsi_15m"],
+            "atr_15m_pct": analise["atr_15m_pct"],
+            "vol_ratio": analise["vol_ratio"],
+            "funding_pct": analise["funding_pct"],
+            "spread_pct": analise["spread_pct"],
+            "cruz_ema200_24h": cruz_ema200,
+        }
+        if _CLASSIFICAR_MONITOR is not None:
+            try:
+                padrao = _CLASSIFICAR_MONITOR(
+                    snapshot, swing_recente=swing,
+                    ema9_15m_ant=ema9_15_ant, ema21_15m_ant=ema21_15_ant,
+                    ema9_1h_ant=ema9_1h_ant, ema21_1h_ant=ema21_1h_ant)
+            except Exception:
+                padrao = "nenhum"
+        else:
+            padrao = "nenhum"
+        vela = detectar_padrao_candle(k15)
+        analise["padrao"] = padrao if padrao not in (None, "") else "nenhum"
+        analise["vela"] = vela
+        analise["direcao"] = _direcao_padrao(analise["padrao"], vela, analise)
+        analise["tem_sinal"] = bool(
+            analise["padrao"] != "nenhum" or vela is not None)
+        return analise
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Registro (formato do ANCHOR-REPORT §7) e linha do prompt
+# ---------------------------------------------------------------------------
+
+def montar_resumo(analise):
+    """Frase curta pt-BR com o essencial do padrao (vai para o registro
+    e para a linha do prompt)."""
+    if not analise:
+        return ""
+    tfs = analise.get("timeframes") or {}
+    t15 = (tfs.get("15m") or {}).get("tendencia", "?")
+    t1h = (tfs.get("1h") or {}).get("tendencia", "?")
+    t4h = (tfs.get("4h") or {}).get("tendencia", "?")
+    partes = []
+    padrao = analise.get("padrao") or "nenhum"
+    if padrao != "nenhum":
+        partes.append("padrão %s" % padrao.replace("_", " "))
+    if analise.get("vela"):
+        partes.append("vela %s" % analise["vela"].replace("_", " "))
+    partes.append("RSI15m %s" % analise.get("rsi_15m"))
+    partes.append("15m %s / 1h %s / 4h %s" % (t15, t1h, t4h))
+    if analise.get("ema200_1h") is not None:
+        partes.append("EMA200 1h %s (%+.2f%%, %s cruz./24h)"
+                      % ("acima" if analise.get("regime") == "acima_ema200" else "abaixo",
+                         analise.get("ema200_dist_pct") or 0.0, analise.get("cruz_ema200_24h")))
+    if analise.get("dist_suporte_pct") is not None:
+        partes.append("suporte %s (+%s%%)" % (analise.get("suporte"), analise.get("dist_suporte_pct")))
+    if analise.get("dist_resistencia_pct") is not None:
+        partes.append("resistência %s (+%s%%)" % (analise.get("resistencia"), analise.get("dist_resistencia_pct")))
+    return "; ".join(partes) + "."
+
+
+def montar_registro(par, analise, resumo_llm=None, agora=None):
+    """Registro de vigia_padroes (ANCHOR-REPORT §7)."""
+    agora_ts = _para_ts(agora)
+    tfs = analise.get("timeframes") or {}
+    return {
+        "ts": _ts_iso(agora_ts),
+        "ts_epoch": agora_ts,
+        "simbolo": par,
+        "padrao": analise.get("padrao") or "nenhum",
+        "vela": analise.get("vela"),
+        "direcao": analise.get("direcao"),
+        "timeframes": tfs,
+        "score_tecnico": analise.get("score_tecnico"),
+        "componentes": analise.get("componentes"),
+        "suporte": analise.get("suporte"),
+        "resistencia": analise.get("resistencia"),
+        "dist_suporte_pct": analise.get("dist_suporte_pct"),
+        "dist_resistencia_pct": analise.get("dist_resistencia_pct"),
+        "ema200_1h": analise.get("ema200_1h"),
+        "ema200_dist_pct": analise.get("ema200_dist_pct"),
+        "cruz_ema200_24h": analise.get("cruz_ema200_24h"),
+        "regime": analise.get("regime"),
+        "vol_ratio": analise.get("vol_ratio"),
+        "funding_pct": analise.get("funding_pct"),
+        "spread_pct": analise.get("spread_pct"),
+        "atr_15m_pct": analise.get("atr_15m_pct"),
+        "resumo": montar_resumo(analise),
+        "resumo_llm": (resumo_llm or None),
+        "origem": "vigia",
+    }
+
+
+def _ultimo_registro_par(lista, par):
+    """Registro mais recente de `vigia_padroes` para o par (ou None)."""
+    melhor = None
+    for item in (lista or []):
+        if not isinstance(item, dict) or item.get("simbolo") != par:
+            continue
+        ts = item.get("ts_epoch") or _ts_epoch(item.get("ts"))
+        if ts is None:
+            continue
+        if melhor is None or ts > (melhor.get("ts_epoch") or 0):
+            melhor = dict(item)
+            melhor["ts_epoch"] = ts
+    return melhor
+
+
+def _mesmo_sinal(registro, analise, agora_ts):
+    """True quando o registro ja cobre este sinal (dedup): mesmo
+    (padrao, direcao, tendencia 1h, tendencia 4h) dentro de 6h."""
+    if not registro or not analise:
+        return False
+    if agora_ts - int(registro.get("ts_epoch") or 0) > JANELA_DEDUP_SEG:
+        return False
+    tfs = (analise.get("timeframes") or {})
+    reg_tfs = (registro.get("timeframes") or {})
+    return (
+        registro.get("padrao") == analise.get("padrao")
+        and registro.get("direcao") == analise.get("direcao")
+        and (reg_tfs.get("1h") or {}).get("tendencia") == (tfs.get("1h") or {}).get("tendencia")
+        and (reg_tfs.get("4h") or {}).get("tendencia") == (tfs.get("4h") or {}).get("tendencia")
+    )
+
+
+def linha_vigia_prompt(par, dados, agora=None):
+    """Linha somada ao prompt do LLM do analista (espelho de
+    linha_sentimento_prompt). "" sem sinal — o prompt nao muda.
+    So vale o registro mais recente do par, dentro de 6h — e so se o
+    par ainda esta no leque (vaga antiga nao vaza para o prompt)."""
+    try:
+        lista = (dados or {}).get(CHAVE_VIGIA)
+        if not isinstance(lista, list):
+            return ""
+        if par not in _leque_pares(dados):
+            return ""
+        agora_ts = _para_ts(agora)
+        reg = _ultimo_registro_par(lista, par)
+        if not reg:
+            return ""
+        if agora_ts - int(reg.get("ts_epoch") or 0) > JANELA_LINHA_SEG:
+            return ""
+        if (reg.get("padrao") or "nenhum") == "nenhum" and not reg.get("vela"):
+            return ""
+        base = (par or "?").replace("USDT", "")
+        direcao = reg.get("direcao")
+        dir_txt = "LONG" if direcao == "LONG" else ("SHORT" if direcao == "SHORT" else "sem direção")
+        resumo = (reg.get("resumo") or "").strip()
+        if len(resumo) > 200:
+            resumo = resumo[:197].rstrip() + "…"
+        score = reg.get("score_tecnico")
+        score_txt = ("%+d" % score) if isinstance(score, int) else "n/d"
+        return ("📈 Vigia %s: %s (%s) — %s Score técnico %s/4."
+                % (base, (reg.get("padrao") or "nenhum").replace("_", " "),
+                   dir_txt, resumo, score_txt))
+    except Exception:
+        return ""
+
+
+# ---------------------------------------------------------------------------
+# Leitura do B2 (mesmo contrato de carregar_estudos do sentimento)
+# ---------------------------------------------------------------------------
+
+def carregar_estudos(b2_get, b2_existe):
+    """(dados, erro): o dict inteiro de estudos_mercado.json. Ausente
+    -> ({}, False). Ilegivel/corrompido -> (None, True): quem chama NAO
+    sobrescreve e tenta de novo depois."""
+    try:
+        bruto = b2_get(ESTUDOS_CHAVE)
+    except Exception:
+        return None, True
+    if bruto is None:
+        try:
+            existe = bool(b2_existe(ESTUDOS_CHAVE))
+        except Exception:
+            return None, True
+        if existe:
+            return None, True
+        return {}, False
+    try:
+        if isinstance(bruto, (bytes, bytearray)):
+            bruto = bytes(bruto).decode("utf-8")
+        dados = bruto if isinstance(bruto, dict) else json.loads(bruto)
+    except Exception:
+        return None, True
+    if not isinstance(dados, dict):
+        return None, True
+    return dados, False
+
+
+# ---------------------------------------------------------------------------
+# Varredura
+# ---------------------------------------------------------------------------
+
+def _montar_prompt_llm(novos):
+    """Prompt unico da rodada (no maximo 1 chamada de LLM): resume os
+    padroes novos em pt-BR, sem decidir entrada/saida."""
+    linhas = []
+    for par, analise in novos:
+        linhas.append("- %s: padrão %s, vela %s, direção %s; %s"
+                      % (par, analise.get("padrao"),
+                         analise.get("vela") or "—",
+                         analise.get("direcao") or "—",
+                         montar_resumo(analise)))
+    return ("Você resume padrões de gráfico para o trader Zeus (só "
+            "resumo, nunca decida entrada ou saída). Para cada padrão "
+            "novo abaixo, escreva 1 frase curta em português com o que "
+            "ele significa para o trader (tendência, risco de reversão, "
+            "nível de suporte/resistência próximo). Responda só o "
+            "resumo, sem JSON.\n" + "\n".join(linhas))
+
+
+def varredura_vigia(http_get, fn_llm, b2_get, b2_existe, b2_put, agora=None):
+    """Uma varredura do leque. -> (resumo, erro).
+
+    resumo: pares, analisados, novos_padroes, novos_registros (lista
+    de registros prontos p/ _grupo_anexar_lista_estudos), llm_chamadas,
+    falhas, sem_sinal, duplicados, leque.
+    erro=True -> B2 ilegivel: NADA foi escrito e nada deve ser escrito
+    (o bot aborta antes de gravar).
+    b2_put e recebido pelo molde da casa e NAO e chamado: a escrita e
+    do bot, via _grupo_anexar_lista_estudos (download fresco + lock +
+    teto 50), para nao disputar o arquivo inteiro com o monitor.
+    """
+    agora_ts = _para_ts(agora)
+    if http_get is None:
+        http_get = http_get_padrao
+    dados, erro = carregar_estudos(b2_get, b2_existe)
+    if erro:
+        return {"pares": [], "analisados": 0, "novos_padroes": 0,
+                "novos_registros": [], "llm_chamadas": 0, "falhas": 0,
+                "sem_sinal": 0, "duplicados": 0, "leque": []}, True
+    pares = _leque_pares(dados)
+    lista_vigia = dados.get(CHAVE_VIGIA)
+    if not isinstance(lista_vigia, list):
+        lista_vigia = []
+    novos = []
+    falhas = 0
+    sem_sinal = 0
+    duplicados = 0
+    for par in pares:
+        analise = analisar_par(http_get, par, agora_ts)
+        if analise is None:
+            falhas += 1
+            continue
+        if not analise.get("tem_sinal"):
+            sem_sinal += 1
+            continue
+        ultimo = _ultimo_registro_par(lista_vigia, par)
+        if _mesmo_sinal(ultimo, analise, agora_ts):
+            duplicados += 1
+            continue
+        novos.append((par, analise))
+    llm_chamadas = 0
+    resumo_llm = None
+    if novos and fn_llm is not None:
+        try:
+            texto = fn_llm(_montar_prompt_llm(novos))
+        except Exception:
+            texto = None
+        if isinstance(texto, str) and texto.strip():
+            llm_chamadas = 1
+            resumo_llm = texto.strip()[:RESUMO_LLM_MAX]
+    registros = [montar_registro(par, analise, resumo_llm, agora_ts)
+                 for par, analise in novos]
+    return {"pares": list(pares), "analisados": len(pares) - falhas,
+            "novos_padroes": len(novos), "novos_registros": registros,
+            "llm_chamadas": llm_chamadas, "falhas": falhas,
+            "sem_sinal": sem_sinal, "duplicados": duplicados,
+            "leque": list(pares)}, False
+
+
+# ---------------------------------------------------------------------------
+# Autoteste (molde de zeus_sentimento._autoteste; roda com
+# `python agentes/zeus_vigia.py`). Sem rede e sem segredo.
+# ---------------------------------------------------------------------------
+
+def _autoteste():
+    """Roda os testes mockados. Devolve 0 se tudo passar."""
+    import unittest
+
+    AGORA = datetime(2026, 12, 9, 12, 0, tzinfo=BRASILIA)
+    AGORA_TS = int(AGORA.timestamp())
+
+    def _closes_base(n):
+        """Serie neutra (sem padrao): deriva suave +0,01/candle com
+        oscilacao de +-0,05 (RSI ~55, sem cruzamento, sem swing) e os
+        2 ultimos candles com corpo igual e verde (+0,02), para a vela
+        tambem nao disparar. NOTA: serie constante daria RSI 100 no
+        helper _rsi compartilhado (mp == 0 -> 100.0); por isso a
+        oscilacao."""
+        closes = [100.0 + 0.01 * i + (0.05 if i % 2 else -0.05) for i in range(n)]
+        if n >= 3:
+            closes[-2] = closes[-3] + 0.02
+            closes[-1] = closes[-2] + 0.02
+        return closes
+
+    def _klines_de_closes(closes, vol=100.0, vol_ultimos=None):
+        """Serie de klines brutos da Binance a partir dos closes: open
+        = close anterior, pavio de 0,01% (menor que o corpo da serie
+        neutra, para nao virar martelo/doji por artefato). Devolve N+1
+        raws para que buscar_klines (que descarta o ultimo) retorne N."""
+        raws = []
+        prev = closes[0]
+        for i, c in enumerate(closes):
+            o = prev if i else c
+            h = max(o, c) * 1.0001
+            l = min(o, c) * 0.9999
+            v = vol
+            if vol_ultimos is not None and i >= len(closes) - len(vol_ultimos):
+                v = vol_ultimos[i - (len(closes) - len(vol_ultimos))]
+            raws.append([1700000000000 + i * 900000, "%.4f" % o, "%.4f" % h,
+                         "%.4f" % l, "%.4f" % c, "%.2f" % v,
+                         1700000000000 + (i + 1) * 900000, "0", 0, "0", "0", "0"])
+            prev = c
+        # +1 candle em formacao (descartado por buscar_klines)
+        raws.append([1700000000000 + len(closes) * 900000, "%.4f" % closes[-1],
+                     "%.4f" % (closes[-1] * 1.0005), "%.4f" % (closes[-1] * 0.9995),
+                     "%.4f" % closes[-1], "%.2f" % vol,
+                     1700000000000 + (len(closes) + 1) * 900000, "0", 0, "0", "0", "0"])
+        return raws
+
+    def _flat(n, preco=100.0, vol=100.0):
+        return _klines_de_closes([preco] * n, vol=vol)
+
+    class _B2Fake:
+        """B2 em memoria, com falha injetavel de leitura/escrita."""
+
+        def __init__(self, arquivos=None, falhar_leitura=False):
+            self.arquivos = dict(arquivos or {})
+            self.falhar_leitura = falhar_leitura
+            self.puts = []
+
+        def get(self, chave):
+            if self.falhar_leitura:
+                raise IOError("B2 fora do ar (mock)")
+            return self.arquivos.get(chave)
+
+        def existe(self, chave):
+            return chave in self.arquivos
+
+        def put(self, chave, dados):
+            self.puts.append((chave, dados))
+            self.arquivos[chave] = dados
+            return True
+
+    def _http_fabrica(series, funding=0.0001, spread_bps=1.0):
+        """series: {(par, intervalo): raws}. funding em fracao
+        (0.001 = 0,10%); spread em bps sobre preco 100."""
+        chamadas = {"klines": [], "simbolos": []}
+
+        def _http(url, params=None):
+            params = params or {}
+            if "klines" in url:
+                chamadas["klines"].append((params.get("symbol"), params.get("interval")))
+                chamadas["simbolos"].append(params.get("symbol"))
+                return series.get((params.get("symbol"), params.get("interval")))
+            if "premiumIndex" in url:
+                return {"lastFundingRate": funding, "markPrice": "100.0"}
+            if "bookTicker" in url:
+                mid = 100.0
+                d = spread_bps / 10000.0 * mid / 2.0
+                return {"bidPrice": "%.4f" % (mid - d), "askPrice": "%.4f" % (mid + d)}
+            return None
+
+        _http.chamadas = chamadas
+        return _http
+
+    def _series_padrao(par="BTCUSDT", closes15=None, closes1h=None, closes4h=None):
+        closes15 = closes15 if closes15 is not None else _closes_base(100)
+        closes1h = closes1h if closes1h is not None else _closes_base(260)
+        closes4h = closes4h if closes4h is not None else _closes_base(100)
+        return {(par, "15m"): _klines_de_closes(closes15),
+                (par, "1h"): _klines_de_closes(closes1h),
+                (par, "4h"): _klines_de_closes(closes4h)}
+
+    def _llm_ok(prompt):
+        _llm_ok.chamadas.append(prompt)
+        return "Resumo: padrão de alta com RSI elevado; atenção à resistência próxima."
+    _llm_ok.chamadas = []
+
+    def _b2_com_leque(segunda=None):
+        dados = {"leque": {"ancora": "BTCUSDT",
+                           "segunda_vaga": ({"par": segunda, "motivo": "teste",
+                                             "decidido_ts": AGORA_TS}
+                                            if segunda else None),
+                           "historico": []}}
+        return _B2Fake({ESTUDOS_CHAVE: json.dumps(dados, ensure_ascii=False).encode("utf-8")})
+
+    CATALOGO_OK = _CLASSIFICAR_MONITOR is not None
+
+    class TestVigia(unittest.TestCase):
+        # -- catalogo do monitor (positivos e negativos) --
+        def test_rsi_extremo_positivo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            closes = [100.0 * (1.01 ** i) for i in range(100)]
+            http = _http_fabrica(_series_padrao(closes15=closes))
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["padrao"], "rsi_extremo")
+            self.assertGreaterEqual(a["rsi_15m"], 75)
+
+        def test_rsi_extremo_negativo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            http = _http_fabrica(_series_padrao())
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertNotEqual(a["padrao"], "rsi_extremo")
+
+        def test_spike_volume_positivo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            raws = _klines_de_closes(_closes_base(100), vol=100.0,
+                                     vol_ultimos=[300.0, 300.0])
+            series = _series_padrao()
+            series[("BTCUSDT", "15m")] = raws
+            http = _http_fabrica(series)
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["padrao"], "spike_volume")
+            self.assertGreaterEqual(a["vol_ratio"], 1.5)
+
+        def test_spike_volume_negativo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            http = _http_fabrica(_series_padrao())
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertNotEqual(a["padrao"], "spike_volume")
+
+        def test_funding_extremo_positivo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            http = _http_fabrica(_series_padrao(), funding=0.001)
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["padrao"], "funding_extremo")
+
+        def test_funding_extremo_negativo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            http = _http_fabrica(_series_padrao(), funding=0.0001)
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertNotEqual(a["padrao"], "funding_extremo")
+
+        def test_spread_alargando_positivo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            http = _http_fabrica(_series_padrao(), spread_bps=20.0)
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["padrao"], "spread_alargando")
+
+        def test_spread_alargando_negativo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            http = _http_fabrica(_series_padrao(), spread_bps=1.0)
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertNotEqual(a["padrao"], "spread_alargando")
+
+        def test_cruzamento_ema15m_positivo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            # Queda suave longa (EMA9 < EMA21) + salto final moderado.
+            # Oscilacao previa para o RSI nao disparar antes do cruzamento.
+            closes = [100.0 + (0.3 if i % 2 else -0.3) - 0.05 * i for i in range(99)] + [100.0]
+            http = _http_fabrica(_series_padrao(closes15=closes))
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["padrao"], "cruzamento_ema9_21_15m")
+
+        def test_cruzamento_ema15m_negativo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            http = _http_fabrica(_series_padrao())
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertNotEqual(a["padrao"], "cruzamento_ema9_21_15m")
+
+        def test_cruzamento_ema1h_positivo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            # 15m parado (sem cruzamento) + 1h com cruzamento.
+            closes1h = [100.0 + (0.3 if i % 2 else -0.3) - 0.05 * i for i in range(259)] + [100.0]
+            http = _http_fabrica(_series_padrao(closes1h=closes1h))
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["padrao"], "cruzamento_ema9_21_1h")
+
+        def test_swing_positivo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            base99 = _closes_base(99)
+            closes = base99 + [base99[-1] + 0.6]
+            http = _http_fabrica(_series_padrao(closes15=closes))
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["padrao"], "swing")
+            self.assertEqual((a.get("swing") or {}).get("direcao"), "alta")
+
+        def test_swing_negativo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            http = _http_fabrica(_series_padrao())
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertNotEqual(a["padrao"], "swing")
+
+        # -- velas (padrao proprio do vigia) --
+        def test_engulfing_alta_positivo(self):
+            closes = [100.0 + (0.5 if i % 2 else -0.5) for i in range(98)]
+            # Penultimo candle vermelho, ultimo verde engolfando.
+            series = _series_padrao(closes15=closes + [99.0, 101.0])
+            # Ajusta OHLC dos 2 ultimos: vermelho (100->99), verde (98.5->101).
+            raw = series[("BTCUSDT", "15m")]
+            raw[-3] = [raw[-3][0], "100.0000", "100.0500", "98.9500", "99.0000", "100.00",
+                       raw[-3][6], "0", 0, "0", "0", "0"]
+            raw[-2] = [raw[-2][0], "98.5000", "101.0500", "98.4500", "101.0000", "100.00",
+                       raw[-2][6], "0", 0, "0", "0", "0"]
+            http = _http_fabrica(series)
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["vela"], "engulfing_alta")
+            self.assertEqual(a["direcao"], "LONG")
+
+        def test_engulfing_negativo(self):
+            http = _http_fabrica(_series_padrao())
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertIsNone(a["vela"])
+
+        def test_martelo_positivo(self):
+            closes = [100.0 + (0.5 if i % 2 else -0.5) for i in range(99)] + [100.4]
+            series = _series_padrao(closes15=closes)
+            raw = series[("BTCUSDT", "15m")]
+            # Ultimo: abre 100.0, fecha 100.4, minima 99.0 (pavio 1.0),
+            # maxima 100.45 (pavio sup. 0.05).
+            raw[-2] = [raw[-2][0], "100.0000", "100.4500", "99.0000", "100.4000", "100.00",
+                       raw[-2][6], "0", 0, "0", "0", "0"]
+            http = _http_fabrica(series)
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["vela"], "martelo")
+
+        def test_estrela_cadente_positivo(self):
+            closes = [100.0 + (0.5 if i % 2 else -0.5) for i in range(99)] + [99.6]
+            series = _series_padrao(closes15=closes)
+            raw = series[("BTCUSDT", "15m")]
+            raw[-2] = [raw[-2][0], "100.0000", "101.0000", "99.5500", "99.6000", "100.00",
+                       raw[-2][6], "0", 0, "0", "0", "0"]
+            http = _http_fabrica(series)
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["vela"], "estrela_cadente")
+
+        def test_doji_positivo(self):
+            closes = [100.0 + (0.5 if i % 2 else -0.5) for i in range(99)] + [100.0]
+            series = _series_padrao(closes15=closes)
+            raw = series[("BTCUSDT", "15m")]
+            raw[-2] = [raw[-2][0], "100.0000", "100.3000", "99.7000", "100.0200", "100.00",
+                       raw[-2][6], "0", 0, "0", "0", "0"]
+            http = _http_fabrica(series)
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["vela"], "doji")
+
+        # -- leque, dedup, LLM, B2 --
+        def test_varredura_sem_sinal_nao_chama_llm_nem_escreve(self):
+            b2 = _b2_com_leque("SOLUSDT")
+            series = _series_padrao("BTCUSDT")
+            series.update(_series_padrao("SOLUSDT"))
+            http = _http_fabrica(series)
+            _llm_ok.chamadas.clear()
+            resumo, erro = varredura_vigia(http, _llm_ok, b2.get, b2.existe, b2.put, AGORA_TS)
+            self.assertFalse(erro)
+            self.assertEqual(resumo["novos_padroes"], 0)
+            self.assertEqual(resumo["llm_chamadas"], 0)
+            self.assertEqual(len(_llm_ok.chamadas), 0)
+            self.assertEqual(b2.puts, [])  # o modulo nunca escreve direto
+
+        def test_varredura_com_padrao_uma_chamada_llm(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            b2 = _b2_com_leque("SOLUSDT")
+            closes = [100.0 * (1.01 ** i) for i in range(100)]
+            series = _series_padrao("BTCUSDT", closes15=closes)
+            series.update(_series_padrao("SOLUSDT", closes15=closes))
+            http = _http_fabrica(series)
+            _llm_ok.chamadas.clear()
+            resumo, erro = varredura_vigia(http, _llm_ok, b2.get, b2.existe, b2.put, AGORA_TS)
+            self.assertFalse(erro)
+            self.assertEqual(resumo["novos_padroes"], 2)
+            self.assertEqual(resumo["llm_chamadas"], 1)
+            self.assertEqual(len(_llm_ok.chamadas), 1)
+            self.assertEqual(len(resumo["novos_registros"]), 2)
+            self.assertEqual(resumo["novos_registros"][0]["padrao"], "rsi_extremo")
+            self.assertEqual(b2.puts, [])
+
+        def test_dedup_mesmo_padrao_nao_registra_de_novo(self):
+            if not CATALOGO_OK:
+                self.skipTest("zeus_monitor_ao_vivo indisponivel neste host")
+            b2 = _b2_com_leque("SOLUSDT")
+            closes = [100.0 * (1.01 ** i) for i in range(100)]
+            series = _series_padrao("BTCUSDT", closes15=closes)
+            series.update(_series_padrao("SOLUSDT"))
+            http = _http_fabrica(series)
+            resumo1, erro1 = varredura_vigia(http, _llm_ok, b2.get, b2.existe, b2.put, AGORA_TS)
+            self.assertFalse(erro1)
+            self.assertEqual(resumo1["novos_padroes"], 1)
+            # Simula o bot gravando o registro (o modulo nao grava).
+            dados = json.loads(b2.get(ESTUDOS_CHAVE).decode("utf-8"))
+            dados[CHAVE_VIGIA] = resumo1["novos_registros"]
+            b2.arquivos[ESTUDOS_CHAVE] = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+            resumo2, erro2 = varredura_vigia(http, _llm_ok, b2.get, b2.existe, b2.put, AGORA_TS)
+            self.assertFalse(erro2)
+            self.assertEqual(resumo2["novos_padroes"], 0)
+            self.assertEqual(resumo2["duplicados"], 1)
+
+        def test_b2_ilegivel_aborta_sem_escrever(self):
+            b2 = _B2Fake(falhar_leitura=True)
+            http = _http_fabrica(_series_padrao())
+            resumo, erro = varredura_vigia(http, _llm_ok, b2.get, b2.existe, b2.put, AGORA_TS)
+            self.assertTrue(erro)
+            self.assertEqual(resumo["novos_registros"], [])
+            self.assertEqual(b2.puts, [])
+
+        def test_leque_rotacao_muda_pares_vigiados(self):
+            b2 = _b2_com_leque("SOLUSDT")
+            series = _series_padrao("BTCUSDT")
+            series.update(_series_padrao("SOLUSDT"))
+            series.update(_series_padrao("ETHUSDT"))
+            http = _http_fabrica(series)
+            resumo, erro = varredura_vigia(http, _llm_ok, b2.get, b2.existe, b2.put, AGORA_TS)
+            self.assertFalse(erro)
+            self.assertEqual(resumo["pares"], ["BTCUSDT", "SOLUSDT"])
+            self.assertNotIn("ETHUSDT", http.chamadas["simbolos"])
+            # Rotacao: SOL -> ETH.
+            dados = json.loads(b2.get(ESTUDOS_CHAVE).decode("utf-8"))
+            dados["leque"]["segunda_vaga"] = {"par": "ETHUSDT", "motivo": "rotacao",
+                                              "decidido_ts": AGORA_TS}
+            b2.arquivos[ESTUDOS_CHAVE] = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+            http.chamadas["simbolos"].clear()
+            resumo2, erro2 = varredura_vigia(http, _llm_ok, b2.get, b2.existe, b2.put, AGORA_TS)
+            self.assertFalse(erro2)
+            self.assertEqual(resumo2["pares"], ["BTCUSDT", "ETHUSDT"])
+            self.assertNotIn("SOLUSDT", http.chamadas["simbolos"])
+
+        def test_linha_prompt_vazia_sem_sinal_e_com_registro(self):
+            self.assertEqual(linha_vigia_prompt("BTCUSDT", {}), "")
+            self.assertEqual(linha_vigia_prompt("BTCUSDT", {"vigia_padroes": []}), "")
+            reg = {"ts": _ts_iso(AGORA_TS), "ts_epoch": AGORA_TS, "simbolo": "BTCUSDT",
+                   "padrao": "rsi_extremo", "vela": None, "direcao": "SHORT",
+                   "timeframes": {"15m": {"tendencia": "alta"}, "1h": {"tendencia": "alta"},
+                                  "4h": {"tendencia": "alta"}},
+                   "score_tecnico": 3, "resumo": "padrão rsi extremo; RSI15m 82.0."}
+            linha = linha_vigia_prompt("BTCUSDT", {"vigia_padroes": [reg]}, AGORA_TS)
+            self.assertTrue(linha.startswith("📈 Vigia BTC:"))
+            self.assertIn("SHORT", linha)
+            # Par errado nao vaza para o prompt.
+            self.assertEqual(linha_vigia_prompt("SOLUSDT", {"vigia_padroes": [reg]}, AGORA_TS), "")
+            # Registro velho (> 6h) some do prompt.
+            velho = dict(reg, ts_epoch=AGORA_TS - 7 * 3600)
+            self.assertEqual(linha_vigia_prompt("BTCUSDT", {"vigia_padroes": [velho]}, AGORA_TS), "")
+
+        def test_analisar_par_sem_dados_retorna_none(self):
+            def _http_vazio(url, params=None):
+                return None
+            self.assertIsNone(analisar_par(_http_vazio, "BTCUSDT", AGORA_TS))
+
+        def test_score_tecnico_componentes(self):
+            closes = [100.0 + 0.02 * i + (0.15 if i % 2 else -0.15) for i in range(100)]
+            http = _http_fabrica(_series_padrao(closes15=closes))
+            a = analisar_par(http, "BTCUSDT", AGORA_TS)
+            self.assertIsNotNone(a)
+            self.assertEqual(a["componentes"]["ema15m"], 1)
+            self.assertEqual(a["componentes"]["rsi"], 1)
+            self.assertEqual(a["score_tecnico"], sum(a["componentes"].values()))
+
+    suite = unittest.TestLoader().loadTestsFromTestCase(TestVigia)
+    res = unittest.TextTestRunner(verbosity=2).run(suite)
+    return 0 if res.wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(_autoteste())

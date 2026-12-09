@@ -76,6 +76,11 @@ except Exception:
     _SENTIMENTO_MOD = None
 ZEUS_SENTIMENTO_OK = _SENTIMENTO_MOD is not None
 try:
+    import zeus_vigia as _VIGIA_MOD
+except Exception:
+    _VIGIA_MOD = None
+ZEUS_VIGIA_OK = _VIGIA_MOD is not None
+try:
     import zeus_backfill as _BACKFILL_MOD
 except Exception:
     _BACKFILL_MOD = None
@@ -2940,6 +2945,24 @@ def _aprendizado_moeda_linha(simbolo):
     return f"📊 Aprendizado {simbolo}: {motivo_apr}."
 
 
+def _vigia_linha_prompt(simbolo):
+    """Linha do vigia p/ o prompt do analista: o padrao de grafico
+    mais recente do simbolo (vigia_padroes, ate 6h), lido da memoria
+    comum pelo cache compartilhado (zero leituras novas no B2). ""
+    sem sinal — o prompt nao muda. Nunca decide nada sozinho: o LLM
+    so arbitra com o fato na mesa (mesmo padrao da linha de
+    sentimento)."""
+    try:
+        if _VIGIA_MOD is None:
+            return ""
+        dados = _estudos_comuns_cache_get()
+        if not isinstance(dados, dict) or not dados:
+            return ""
+        return _VIGIA_MOD.linha_vigia_prompt(simbolo, dados) or ""
+    except Exception:
+        return ""
+
+
 def _watchlist_outros():
     return [s for s in _leque_pares_cache() if s != BINANCE_SYMBOL][:WATCHLIST_MAX]
 
@@ -4215,12 +4238,26 @@ def _grupo_sentimento_levantar(simbolo):
 # Tudo aqui é best-effort: qualquer falha vira log e o ciclo segue como
 # sem sentimento (fail-open).
 _SENTIMENTO_INTERVALO_SEG = 1200  # 20 min entre varreduras
+# VIGIA SOB DEMANDA (decisão de Danilo, 13:14 -03, 09/12/2026): o vigia
+# NÃO roda por timer — não há mais _VIGIA_INTERVALO_SEG nem agendamento.
+# Ele roda sob demanda em _vigia_analisar_decisao(), antes da decisão do
+# grupo, sempre que o score passa do limiar (ver § abaixo).
 
 
 def _sentimento_llm_fn(prompt):
     """Adaptador fn_llm(prompt) -> texto p/ a varredura: a cadeia de LLMs
     que o bot já usa no trade (chamar_ia: NVIDIA -> Gemini -> Groq ->
     Ollama). None/falha -> o módulo segue com as regras (fail-open)."""
+    try:
+        return chamar_ia(prompt, "", json_mode=False)
+    except Exception:
+        return None
+
+
+def _vigia_llm_fn(prompt):
+    """Adaptador fn_llm(prompt) -> texto p/ a varredura do vigia: a
+    mesma cadeia (chamar_ia). No maximo 1 chamada por rodada, so quando
+    ha padrao novo; None/falha -> o modulo segue sem o resumo (fail-open)."""
     try:
         return chamar_ia(prompt, "", json_mode=False)
     except Exception:
@@ -4270,6 +4307,114 @@ def _sentimento_varrer():
             log("[Sentimento] erro na varredura: %s" % exc)
         except Exception:
             pass
+
+
+def _vigia_analisar_decisao(simbolo, lado_local):
+    """Analise sob demanda do vigia p/ UM candidato (par/lado), ANTES
+    da decisao do grupo. Decisao de Danilo (13:14 -03, 09/12/2026):
+    nao e por tempo — roda toda vez que o grupo vai decidir um trade,
+    depois que o score passa do limiar e antes da chamada ao LLM.
+    Devolve (linha, opiniao): linha "" sem sinal (o prompt nao muda);
+    opiniao e o dict da analise (ou None) p/ o registro da decisao do
+    grupo (decisoes_grupo) — a entrada depende da opiniao dele.
+    Regras: klines/padroes SEMPRE frescos na decisao; LLM no max. 1
+    chamada por rodada de decisao, SO com padrao novo (dedup 6h do
+    modulo); B2 so via _grupo_anexar_lista_estudos (teto 50); B2
+    ilegivel -> ("", None), nada escrito. Nunca decide entrada/saida
+    sozinho: o analista arbitra com a opiniao na mesa (consultivo,
+    como sentimento/observador)."""
+    if _VIGIA_MOD is None:
+        return "", None
+    try:
+        # Guarda ausente x ilegivel (mesmo guard da varredura antiga):
+        # B2 ilegivel adia a analise e nada e escrito.
+        try:
+            _assistente_b2_get_estrito(GRUPO_ESTUDOS_B2)
+        except FileNotFoundError:
+            pass  # ausente de verdade: a analise pode criar o arquivo
+        except Exception as exc:
+            log("[Vigia] B2 ilegível (%s); análise adiada, nada escrito." % exc)
+            return "", None
+        agora_ts = time.time()
+        dados = _estudos_comuns_cache_get()
+        if not isinstance(dados, dict):
+            dados = {}
+        # So analisa par do leque (o candidato sempre e; a trava evita
+        # vazar analise de vaga antiga p/ o prompt e p/ o B2).
+        if simbolo not in _VIGIA_MOD._leque_pares(dados):
+            return "", None
+        # 1) Klines/padroes SEMPRE frescos na decisao (HTTP publico,
+        # sem B2, sem LLM): 15m/1h/4h + funding + spread do par.
+        analise = _VIGIA_MOD.analisar_par(_VIGIA_MOD.http_get_padrao, simbolo, agora_ts)
+        if not analise:
+            log("[Vigia] sem dados de gráfico p/ %s nesta decisão." % simbolo)
+            return "", None
+        if not analise.get("tem_sinal"):
+            return "", {"simbolo": simbolo, "lado": lado_local, "padrao": "nenhum",
+                        "vela": None, "direcao": None, "tem_sinal": False,
+                        "score_tecnico": analise.get("score_tecnico"),
+                        "resumo": _VIGIA_MOD.montar_resumo(analise),
+                        "origem": "vigia", "fonte": "analise_decisao"}
+        # 2) Reuso: o registro mais recente do par, lido SO pelo cache
+        # compartilhado de 60 s (zero leituras novas no B2). Mesmo
+        # (padrao, direcao, tendencia 1h/4h) dentro de 6h (dedup do
+        # modulo) -> reusa a linha e o resumo LLM: sem LLM, sem escrita.
+        lista = dados.get("vigia_padroes")
+        ultimo = _VIGIA_MOD._ultimo_registro_par(lista, simbolo) if isinstance(lista, list) else None
+        if ultimo and _VIGIA_MOD._mesmo_sinal(ultimo, analise, agora_ts):
+            opiniao = dict(ultimo)
+            opiniao.update({"lado": lado_local, "reutilizado": True,
+                            "fonte": "analise_decisao"})
+            return _vigia_linha_prompt(simbolo), opiniao
+        # 3) Padrao novo: no max. 1 chamada de LLM p/ resumir (fail-open:
+        # sem resumo, o registro vai mesmo assim) + grava o registro
+        # via helper com lock e teto 50.
+        resumo_llm = None
+        try:
+            texto = _vigia_llm_fn(_VIGIA_MOD._montar_prompt_llm([(simbolo, analise)]))
+            if isinstance(texto, str) and texto.strip():
+                resumo_llm = texto.strip()[:_VIGIA_MOD.RESUMO_LLM_MAX]
+        except Exception:
+            resumo_llm = None
+        registro = _VIGIA_MOD.montar_registro(simbolo, analise, resumo_llm, agora_ts)
+        registro["lado"] = lado_local
+        gravado = _seguro(_grupo_anexar_lista_estudos, "vigia_padroes", registro, 50)
+        if not gravado:
+            log("[Vigia] registro de %s não gravado no B2 (segue só na decisão)." % simbolo)
+        else:
+            # O cache compartilhado (60 s) ainda tem o arquivo sem o
+            # registro novo: atualiza-o em memória (mesmo teto 50) para
+            # a próxima decisão (20 s depois) enxergar o dedup — sem
+            # isso, o padrão seria re-resumido e re-gravado até o
+            # cache vencer.
+            try:
+                _cache = _leque_cache.get("dados")
+                if isinstance(_cache, dict):
+                    _lst = _cache.get("vigia_padroes")
+                    _cache["vigia_padroes"] = ((list(_lst) if isinstance(_lst, list) else [])
+                                               + [registro])[-50:]
+            except Exception:
+                pass
+        # Linha com o registro fresco (dados do cache + registro novo,
+        # sem esperar o cache de 60 s): reusa o builder do modulo.
+        dados_linha = dict(dados)
+        dados_linha["vigia_padroes"] = list(lista or []) + [registro]
+        linha = _VIGIA_MOD.linha_vigia_prompt(simbolo, dados_linha) or ""
+        opiniao = dict(registro)
+        opiniao.update({"lado": lado_local, "reutilizado": False,
+                        "fonte": "analise_decisao"})
+        log("[Vigia] decisão %s %s: padrão %s (%s), score %+d%s."
+            % (simbolo, lado_local, analise.get("padrao"),
+               analise.get("direcao") or "sem direção",
+               analise.get("score_tecnico") or 0,
+               " (resumo LLM)" if resumo_llm else ""))
+        return linha, opiniao
+    except Exception as exc:
+        try:
+            log("[Vigia] erro na análise da decisão: %s" % exc)
+        except Exception:
+            pass
+        return "", None
 
 
 _BOATO_BONUS = {}  # par -> (boato_id, delta, expira_ts): bonus de score do
@@ -5069,13 +5214,17 @@ def _leque_garantir_e_resumir():
 
 
 def _decisao_conjunta_entrada(simbolo, lado, sel, sinal, decisao, saldo_usdt, abertas,
-                              capital_disp, preco, qtd_final, sp, res_detalhado, sent_lev=None):
+                              capital_disp, preco, qtd_final, sp, res_detalhado, sent_lev=None,
+                              vigia_opiniao=None):
     """Decisão conjunta de ENTRADA do grupo. Monta as contribuições dos cinco
     agentes, aplica a regra de consenso e REGISTRA tudo na memória comum.
     Regra de consenso: entra se analista a favor E gerente de risco não veta
     E executor apto. Sentimento e observador são consultivos — pesam na
     arbitragem do analista (o LLM recebe a linha de sentimento no prompt) e
-    ficam registrados, sem veto próprio. Devolve (aprovado, registro). Nunca
+    ficam registrados, sem veto próprio. O vigia (TradingView numérico, sob
+    demanda) é consultivo como sentimento/observador: a opinião dele — linha
+    no prompt do analista + campo "vigia" no registro — pesa na arbitragem
+    do analista, sem veto próprio. Devolve (aprovado, registro). Nunca
     levanta: em falha interna, registra o erro e NÃO aprova (fail-safe: sem
     grupo, sem entrada)."""
     try:
@@ -5112,6 +5261,7 @@ def _decisao_conjunta_entrada(simbolo, lado, sel, sinal, decisao, saldo_usdt, ab
             "aprendizado_moeda": {"stats_moeda": (sel or {}).get("stats_moeda"),
                                   "moeda_ruim": bool((sel or {}).get("moeda_ruim")),
                                   "exigido": (sel or {}).get("exigido")},
+            "vigia": vigia_opiniao,
             "entradas_24h": len(ent),
             "entradas_1h": sum(1 for t in ent if agora - t < 3600),
             "contribuicoes": contribs,
@@ -5560,6 +5710,7 @@ def analisar_e_operar():
     decisao = {"acao": "WAIT", "motivo": "Sem vantagem clara", "tamanho": 0}
     acao = "WAIT"
     prop_vaga = {}
+    vigia_opiniao = None  # opinião do vigia p/ o registro da decisão (None = não consultado)
     stop_pct = tp_pct = None
     simbolo = BINANCE_SYMBOL  # ativo em que esta decisão (e a eventual ordem) vale
 
@@ -5644,6 +5795,16 @@ def analisar_e_operar():
             if len(elegiveis) > 1:
                 linha_rank = ("Candidatos elegíveis neste ciclo (escolhido o de maior score): "
                               + ", ".join(f"{a['simbolo']} {a['sinal']['score']:+d}" for a in elegiveis) + "\n")
+            # VIGIA SOB DEMANDA (decisão de Danilo, 13:14 -03, 09/12/2026):
+            # antes de qualquer decisão de trade, o vigia analisa o par/
+            # lado candidato com klines frescos; a opinião dele entra no
+            # prompt do analista (quando há LLM) e no registro da decisão
+            # do grupo. O vigia nunca decide nada sozinho (consultivo,
+            # como sentimento e observador): o analista arbitra com a
+            # opinião na mesa. Este ramo só existe com elegível — score
+            # abaixo do limiar fica em WAIT e nunca chama o vigia (sem
+            # LLM, sem escrita no B2).
+            linha_vigia, vigia_opiniao = _vigia_analisar_decisao(simbolo, lado_local)
             # Sinal local forte e histórico favorável dispensam o LLM; senão o LLM só confirma/veta
             sent_lev = {}  # GRUPO DECIDE: levantamento de sentimento (1 leitura do B2); o LLM recebe a linha
             prop_vaga = {}  # proposta de rotação da 2ª vaga do leque (LLM, com motivo) — só vale se o grupo aprovar a entrada
@@ -5729,7 +5890,7 @@ O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local
 Plano: stop {sl_pct:.2f}%, alvo {tp_alvo:.2f}% (RR 1:{ALVO_RR:g}), custo total estimado (taxas+funding) ~{custo_rt:.2f}%.
 Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.
 Dados diretos de mercado: {dados_mercado}
-{linha_rank}{linha_cruzamento}{linha_sentimento}Leque atual: {' + '.join(_leque_pares_cache())} (BTC é a âncora fixa, nunca sai; só proponha trocar a segunda vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: {watchlist_txt}\n
+{linha_rank}{linha_cruzamento}{linha_vigia}{linha_sentimento}Leque atual: {' + '.join(_leque_pares_cache())} (BTC é a âncora fixa, nunca sai; só proponha trocar a segunda vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: {watchlist_txt}\n
 Conhecimento acumulado em estudo_trade/: {estrategia}
 {linha_licoes_par}{linha_aprendizado}Histórico de acertos e erros próprios: {licoes_txt or 'Ainda sem histórico suficiente; seja cauteloso.'}
 Preço atual do {simbolo}: {preco} | Saldo Demo: {saldo_usdt:.2f} USDT | Alavancagem máxima: {int(BINANCE_MAX_LEVERAGE)}x
@@ -5858,7 +6019,7 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
             # não há ordem (WAIT com o motivo do grupo).
             _grupo_ok, _grupo_reg = _decisao_conjunta_entrada(
                 simbolo, acao, sel, sinal, decisao, saldo_usdt, abertas, capital_disp,
-                preco, qtd_final, sp, res_detalhado, sent_lev)
+                preco, qtd_final, sp, res_detalhado, sent_lev, vigia_opiniao)
             log_acao["decisao_grupo"] = _grupo_reg
             if not _grupo_ok:
                 _seguro(_grupo_registrar_nao_entrada, simbolo, (sinal or {}).get("score"),
@@ -11095,7 +11256,8 @@ def _assistente_tick_agendador():
     alerta quando o Ahmia volta (no maximo 1x/hora). Nunca levanta
     exceção; alimenta o analista com cruzamentos confirmados e com o
     sentimento (varredura 20 min), mas nunca abre/fecha ordens nem muda
-    parâmetros de risco (AL1, N1–N10)."""
+    parâmetros de risco (AL1, N1–N10). O vigia não roda aqui: ele roda
+    sob demanda antes da decisão do grupo (_vigia_analisar_decisao)."""
     try:
         agora = _assistente_agora_brasilia()
         estado = _assistente_estado_carregar()
