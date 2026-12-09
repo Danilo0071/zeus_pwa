@@ -1,0 +1,81 @@
+# ============================================================
+# Zeus — Limpeza semanal do B2
+#
+# O que faz (python3 agentes/zeus_b2_limpeza.py):
+# - lista o bucket zeus-cofre-danilo (paginado, máx. 200 chamadas
+#   Classe C) e reporta tamanho total, 20 maiores chaves e contagem
+#   por prefixo da denylist;
+# - apaga o lixo da denylist (logs de trade, análises antigas, CSVs,
+#   SVGs, duplicatas memoria/<slug>_<ts>.json);
+# - poda retenções: fatos_backup_* além dos 2 mais recentes,
+#   estudos_mercado_arquivo_AAAA-MM.json além dos 2 mais novos,
+#   estudo_trade/ além dos 30 mais novos (D1);
+# - poda por dentro dos arquivos: pendentes sem decisão há 30 dias,
+#   propostas decididas há 30 dias, lembretes/alertas disparados há
+#   30 dias (reescreve o arquivo, não apaga o arquivo);
+# - apaga autonomo/diario.json (órfão — sem leitor nem escritor),
+#   após baixar uma cópia por precaução.
+#
+# Segurança (REGRA B2, E-18):
+# - nunca toca cofre/ (o portão recusa);
+# - nunca apaga chave de PROTEGIDAS_SEM_BACKUP sem antes copiar para
+#   backup_limpeza_AAAA-MM-DD/ e confirmar a leitura do backup; sem
+#   confirmação, aborta tudo antes de apagar qualquer coisa.
+#
+# Por padrão o job é DRY-RUN (só lista e reporta). Para apagar de
+# verdade, rode na mão em Actions > Run workflow com aplicar=true —
+# na primeira vez, só após aprovação do Danilo.
+#
+# Segredos: os nomes abaixo precisam existir em Settings -> Secrets
+# and variables -> Actions do repositório (só os nomes; nenhum valor
+# aparece aqui). São os mesmos segredos do aprendizado autônomo.
+# ============================================================
+name: Zeus — Limpeza semanal do B2
+
+on:
+  # Todo domingo às 03:00 UTC = sábado 24:00 em Brasília.
+  schedule:
+    - cron: "0 3 * * 0"
+  # Permite rodar na mão, em Actions > Run workflow.
+  workflow_dispatch:
+    inputs:
+      aplicar:
+        description: "Apagar de verdade (sem isso, só dry-run)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zeus-b2-limpeza
+  cancel-in-progress: false
+
+jobs:
+  limpar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Limpeza do B2 (dry-run por padrão)
+        env:
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+        run: |
+          if [ "${{ inputs.aplicar }}" = "true" ]; then
+            python3 agentes/zeus_b2_limpeza.py --aplicar
+          else
+            python3 agentes/zeus_b2_limpeza.py
+          fi
