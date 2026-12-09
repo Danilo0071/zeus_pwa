@@ -5484,21 +5484,39 @@ let palIdx = 0, startle = 0, ripples = [];
 const ptr = { x: 0, y: 0, active: false, last: 0 };
 function ptrXY(e) { const r = ((avatar === "sphere") ? document.getElementById("three-box") : cv).getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.active = true; ptr.last = performance.now(); }
 document.addEventListener("pointermove", ptrXY);
-document.addEventListener("pointerdown", function (e) {
+// Reação ao toque/clique no avatar (UM handler, TRÊS eventos):
+// o teste ao vivo (09/12 08:38-08:43) provou que o clique do mouse
+// NÃO reagia no desktop — a reação estava ligada SÓ a "pointerdown".
+// Um clique físico dispara pointerdown + mousedown + click; um toque
+// dispara pointerdown (+ click de compatibilidade). Ligar a reação aos
+// três garante que mouse e toque percorram o MESMO caminho — e o
+// guarda de 500 ms impede que a mesma interação reaja 2-3x (frase
+// repetida/cortada, cor pulando duas casas).
+let lastReactAt = 0;
+function onPointerReact(e) {
+  const now = performance.now();
   ptrXY(e);
   const tg = e.target && e.target.tagName;
   if (tg === "INPUT" || tg === "BUTTON" || tg === "SELECT") return;
-  palIdx = (palIdx + 1) % PAL.length; startle = 1; ripples.push({ x: ptr.x, y: ptr.y, t0: performance.now() });
-  if (avatar === "zeus_muse") {
-    // Toque no Zeus Muse: ele reage — flash do raio na mão (via
-    // startle, desenhado em drawZeusMuse) + frase falada no navegador,
-    // só quando não está falando uma resposta, para não cortar a fala.
-    zeusMuseTap = performance.now();
-    if (state === "idle" && !playActive && "speechSynthesis" in window) {
-      try { speakBrowser(ZEUS_MUSE_FRASES[(zeusMuseTapN++) % ZEUS_MUSE_FRASES.length]); } catch (e) {}
+  if (now - lastReactAt < 500) return;
+  lastReactAt = now;
+  palIdx = (palIdx + 1) % PAL.length; startle = 1; ripples.push({ x: ptr.x, y: ptr.y, t0: now });
+  // Toque/clique no Zeus Muse: ele reage — flash dourado na tela +
+  // brilho do raio na mão (via zeusMuseTap, desenhado em drawZeusMuse)
+  // + pulinho + frase falada no navegador. SÓ quando está parado
+  // (idle e sem áudio tocando): nunca corta uma resposta em andamento.
+  // A boca mexe junto com a frase porque speakBrowser põe o estado
+  // em "speaking" (mesma regra da boca em drawZeusMuse).
+  if (avatar === "zeus_muse" && state === "idle" && !playActive) {
+    zeusMuseTap = now;
+    if ("speechSynthesis" in window) {
+      try { speakBrowser(ZEUS_MUSE_FRASES[(zeusMuseTapN++) % ZEUS_MUSE_FRASES.length]); } catch (e2) {}
     }
   }
-});
+}
+document.addEventListener("pointerdown", onPointerReact);
+document.addEventListener("mousedown", onPointerReact);
+document.addEventListener("click", onPointerReact);
 document.documentElement.addEventListener("pointerleave", function () { ptr.active = false; });
 function accent() { return state === "listening" ? "#ff2bd6" : state === "thinking" ? "#ffb02e" : state === "speaking" ? "#3dffb0" : PAL[palIdx]; }
 function trackPointer(cx, cy, range) {
