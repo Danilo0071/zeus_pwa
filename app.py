@@ -4040,6 +4040,12 @@ _GRAFICO_LEQUE_TTL_SEG = 300
 _GRAFICO_PAINEL_TTL_SEG = 300
 _GRAFICO_INTERVALOS = {"15 min": "15", "1 hora": "60", "4 horas": "240", "1 dia": "D"}
 
+# Watchlist legada LOCAL da Fase C: o WATCHLIST_SYMBOLS do app so e
+# definido na linha 10814, ~2.500 linhas DEPOIS do ponto onde esta secao
+# e chamada (linha 8338) — usar o nome do app aqui levanta NameError e
+# derruba a pagina inteira. Mesmo padrao do env var da linha 10814.
+_GRAFICO_WATCHLIST_LEGADA = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"]
+
 
 def _grafico_tv_html(simbolo_tv, intervalo_tv):
     """HTML do widget Advanced Real-Time Chart do TradingView (embed
