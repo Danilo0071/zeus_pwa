@@ -4144,7 +4144,14 @@ def _grafico_b2_json(chave):
         st.session_state["grafico_leque_cache"] = {"pares": list(pares), "ts": agora}
         return list(pares)
     except Exception:
-        return [p for p in (WATCHLIST_SYMBOLS or ["BTCUSDT"]) if isinstance(p, str) and p.strip()] or ["BTCUSDT"]
+        # Ultima rede de seguranca: este ramo NUNCA pode levantar — um
+        # erro aqui derruba a pagina inteira. Tenta a lista local e, se
+        # ate ela falhar, devolve so o BTC.
+        try:
+                        return list(_GRAFICO_WATCHLIST_LEGADA) or ["BTCUSDT"]
+    except Exception:
+                return ["BTCUSDT"]
+
 
 
 def _grafico_ts_epoch(valor):
