@@ -317,7 +317,7 @@ def _zf_acess_ajuda() -> str:
         "zeus o que ta tocando — mostra a música atual",
     ]
     _linhas_trader = [
-        "zeus saldo — saldo demo (ao vivo só no Telegram; aqui, o resultado dos últimos trades salvos no B2)",
+        "zeus saldo — último saldo salvo no B2 (saldo ao vivo só no Telegram)",
         "zeus posicoes — posições abertas (ao vivo só no Telegram)",
         "zeus trades [hoje] — trades das últimas 24h e últimos fechados",
         "zeus regras — regras aprendidas com os trades",
@@ -1838,7 +1838,7 @@ def _zf_nl_responder(prompt):
     if _int == "trader_capacidade":
         return ("Consigo te mostrar o estado do trader a partir do último estado salvo no B2: "
                 "trades de hoje (últimas 24h), regras aprendidas e o resultado dos últimos trades. "
-                "Saldo e posições ao vivo só no Telegram — aqui vejo o último estado salvo. "
+                "Saldo e posições ao vivo, em tempo real, só no Telegram — aqui vejo o último estado salvo no B2, incluindo o último saldo. "
                 "É só perguntar, por exemplo: “quantos trades fiz hoje?” ou “quais as regras aprendidas?”. "
                 "Só não executo ordens pelo chat.", "📈 Trader")
     if _int == "trader_ordem_recusada":
@@ -6627,22 +6627,27 @@ _ZF_PAINEL_TTL_COM_POSICAO_SEG = 60
 
 
 def _zf_painel_json(chave):
-    """JSON do B2 via _zf_trader_b2_get (zf_b2_get_v2). None em falha —
-    nunca levanta, nunca escreve. So leitura."""
+    """(status, JSON) do B2 via _zf_trader_b2_get (zf_b2_get_v2).
+
+    status: "ok" (leu), "ausente" (o B2 confirmou que a chave nao
+    existe) ou "falha" (nao deu para saber — cap, rede, JSON invalido).
+    Nunca levanta, nunca escreve. So leitura. Quem chama distingue
+    "nao existe" de "nao conseguiu ler" pelo status — nunca pelo None.
+    """
     try:
         raw = _zf_trader_b2_get(chave)
     except FileNotFoundError:
-        return None
+        return "ausente", None
     except Exception:
-        return None
+        return "falha", None
     if raw is None:
-        return None
+        return "falha", None
     try:
         if isinstance(raw, (bytes, bytearray)):
             raw = raw.decode("utf-8")
-        return json.loads(raw)
+        return "ok", json.loads(raw)
     except Exception:
-        return None
+        return "falha", None
 
 
 def _zf_painel_trader_bloco(forcar=False):
@@ -6663,12 +6668,16 @@ def _zf_painel_trader_bloco(forcar=False):
                 and cache.get("texto")
                 and (agora - float(cache.get("ts") or 0)) < ttl):
             return cache["bloco"], cache["texto"]
-        estudos = _zf_painel_json("memoria/estudos_mercado.json")
-        vivo = _zf_painel_json("memoria/posicoes_abertas.json")
-        historico = _zf_painel_json("memoria/historico_trades.json")
-        estado = _zf_painel_json("memoria/estado_trade.json")
+        _st_est, estudos = _zf_painel_json("memoria/estudos_mercado.json")
+        _st_vivo, vivo = _zf_painel_json("memoria/posicoes_abertas.json")
+        _st_hist, historico = _zf_painel_json("memoria/historico_trades.json")
+        _st_estd, estado = _zf_painel_json("memoria/estado_trade.json")
         bloco = _zf_painel_mod.montar_bloco(estudos, vivo, historico,
-                                            estado, agora=agora)
+                                            estado, agora=agora, leitura={
+                                                "estudos": _st_est,
+                                                "vivo": _st_vivo,
+                                                "historico": _st_hist,
+                                                "estado": _st_estd})
         texto = _zf_painel_mod.formatar_bloco(bloco)
         st.session_state["_zf_painel_trader"] = {
             "bloco": bloco, "texto": texto, "ts": agora}
@@ -6686,10 +6695,12 @@ def _zf_leque_diagnostico():
         return {"existe": bool(lq.get("existe")),
                 "ancora": lq.get("ancora") or "BTCUSDT",
                 "segunda": lq.get("segunda"),
-                "segunda_motivo": lq.get("segunda_motivo")}
+                "segunda_motivo": lq.get("segunda_motivo"),
+                "leitura": (bloco.get("leitura") or {}).get("estudos")}
     except Exception:
         return {"existe": None, "ancora": "BTCUSDT",
-                "segunda": None, "segunda_motivo": None}
+                "segunda": None, "segunda_motivo": None,
+                "leitura": "falha"}
 
 
 def _zf_trader_estado_acao(texto):
