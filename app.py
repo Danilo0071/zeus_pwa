@@ -1448,6 +1448,34 @@ try:
 except Exception:
     _zf_gastos_mod = None
     ZEUS_GASTOS_OK = False
+# Google (Gmail + Calendar): import tolerante, igual ao de gastos.
+# D1 (re-derivado): o patch nao trazia hunk de import no app — sem ele,
+# ZEUS_GOOGLE_OK nunca existiria e a rota §5b ficaria morta. Padrao em
+# dois passos da ponte (pacote `agentes`, fallback flat com sys.path):
+# se o Google falhar, so ZEUS_GOOGLE_OK fica False e nada mais e afetado.
+try:
+    from agentes import zeus_google_auth as _zf_google_auth_mod
+    from agentes import zeus_google_gmail as _zf_google_gmail_mod
+    from agentes import zeus_google_calendar as _zf_google_calendar_mod
+    from agentes import zeus_google_chat as _zf_google_chat_mod
+    ZEUS_GOOGLE_OK = True
+except Exception:
+    try:
+        _google_dir = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "agentes")
+        if _google_dir not in sys.path:
+            sys.path.insert(0, _google_dir)
+        import zeus_google_auth as _zf_google_auth_mod
+        import zeus_google_gmail as _zf_google_gmail_mod
+        import zeus_google_calendar as _zf_google_calendar_mod
+        import zeus_google_chat as _zf_google_chat_mod
+        ZEUS_GOOGLE_OK = True
+    except Exception:
+        _zf_google_auth_mod = None
+        _zf_google_gmail_mod = None
+        _zf_google_calendar_mod = None
+        _zf_google_chat_mod = None
+        ZEUS_GOOGLE_OK = False
 
 # Caminhos aprendidos (fontes diretas): import tolerante, igual aos
 # outros blocos. O modulo zeus_fontes.py so guarda o CAMINHO (URL +
@@ -1919,6 +1947,14 @@ def _zf_nl_responder(prompt):
         if _int == "gastos_anotar":
             return _zf_gastos_anotar(prompt), "💸 Gastos"
         return _zf_gastos_consultar(prompt), "💸 Gastos"
+
+    # -- Google: Gmail / Agenda (mesmo molde dos gastos) --
+    if _int in ("google_gmail_buscar", "google_gmail_ler",
+                "google_calendario_listar", "google_calendario_criar",
+                "google_conectar", "google_status", "google_revogar"):
+        if not ZEUS_GOOGLE_OK:
+            return None, None
+        return _zf_google_responder(prompt), "📧 Google"
 
     # -- Propostas pendentes (mesmo guarda do ramo exato) --
     if _int == "propostas":
@@ -7295,6 +7331,119 @@ def _zf_gastos_b2_put(chave, dados_bytes):
     return bool(_ok)
 
 
+# ---------------------------------------------------------------------------
+# Google (Gmail + Agenda): OAuth + roteador de linguagem natural
+# (lote unico, PR 3). Molde _zf_gastos_anotar. Adaptadores B2 proprios
+# (D3): os de gastos leem so a chave de gastos (ignoram a chave) e nao
+# servem aqui. Singleton de clientes (N4) para o cache em memoria do
+# token valer entre reruns.
+# ---------------------------------------------------------------------------
+_GOOGLE_REDIRECT_URI = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
+_ZF_GOOGLE = None  # singleton dos clientes Google (N4: o cache em
+# memória do token só vale se a instância sobreviver entre reruns)
+
+def _zf_google_b2_get(chave):
+    """Adaptador b2_get(chave) -> bytes|None para o cofre do Google.
+    Ausente ou erro -> None (o cofre trata como 'sem token')."""
+    try:
+        return zf_b2_get_v2(chave)
+    except Exception:
+        return None
+
+
+def _zf_google_b2_put(chave, dados_bytes):
+    """Adaptador b2_put(chave, bytes) -> bool para o cofre do Google."""
+    _ok, _msg = zf_b2_put_v2(chave, dados_bytes,
+                             "application/json; charset=utf-8")
+    return bool(_ok)
+
+
+def _zf_google_montar_auth():
+    """Cliente OAuth com _secret + adaptadores B2."""
+    return _zf_google_auth_mod.ClienteGoogleAuth(
+        _secret, _zf_google_b2_get, _zf_google_b2_put)
+
+
+def _zf_google_montar_clientes():
+    """Monta auth/gmail/cal/roteador 1x (molde _zf_gastos_anotar).
+    O provedor passa o flag de refresh (B3)."""
+    auth = _zf_google_montar_auth()
+    provedor = lambda forcar=False: auth.access_token(forcar_refresh=forcar)
+    gmail = _zf_google_gmail_mod.ClienteGmail(provedor)
+    cal = _zf_google_calendar_mod.ClienteCalendario(provedor)
+    return _zf_google_chat_mod.RoteadorGoogle(
+        auth, gmail, cal, redirect_uri=_GOOGLE_REDIRECT_URI)
+
+
+def _zf_google_responder(prompt):
+    """Roteia um pedido de Gmail/agenda no app. Sessão em
+    st.session_state['google_sessao']."""
+    # N4: os clientes são montados 1x por processo (singleton) para o
+    # cache em memória do token valer entre reruns — criar cliente novo
+    # a cada chamada leria o B2 toda vez.
+    global _ZF_GOOGLE
+    if _ZF_GOOGLE is None:
+        _ZF_GOOGLE = _zf_google_montar_clientes()
+    rot = _ZF_GOOGLE
+    sessao = st.session_state.setdefault("google_sessao", {})
+    res = rot.responder(prompt, sessao)
+    if res is None:
+        return None  # não era pedido de Google
+    return res["texto"]
+
+
+def _zf_google_callback():
+    """Se a URL tem ?code=...&state=..., troca pelo token e grava no B2.
+    Chamar em todo rerun, antes do chat (o Streamlit re-executa o
+    arquivo inteiro a cada rerun). Sem ?code=, não faz nada.
+    D2: o patch §5a mandava chamar no início de main(), mas main() é
+    a cópia dormente do bot (roda no FIM do script, depois do chat),
+    não "antes do chat" — a chamada está no nível superior, antes do
+    título/chat (ver abaixo)."""
+    try:
+        params = st.query_params
+    except Exception:
+        return
+    def _um(valor):
+        # N6: em algumas versões do Streamlit, params.get devolve lista.
+        if isinstance(valor, (list, tuple)):
+            return valor[0] if valor else None
+        return valor
+    code = _um(params.get("code"))
+    state = _um(params.get("state"))
+    if not code or not state:
+        return
+    # D4: sem os módulos, não há o que trocar — sai sem levantar.
+    if not ZEUS_GOOGLE_OK:
+        return
+    auth = _zf_google_montar_auth()
+    res = auth.concluir_autorizacao_com_state_guardado(
+        code, state, _GOOGLE_REDIRECT_URI)
+    try:
+        st.query_params.clear()
+    except Exception:
+        pass
+    if res.get("ok"):
+        # N3: preencher o e-mail da conta no token, para o status
+        # mostrar o e-mail real. O módulo já tenta por melhor esforço
+        # em concluir_autorizacao(); este passo explícito cobre o caso
+        # em que o GET do perfil falhou lá. Idempotente: registrar_email
+        # não faz nada se o e-mail já estiver guardado.
+        # D6: usa o módulo já importado (_zf_google_gmail_mod) em vez
+        # do `from zeus_google_gmail import ...` interno do patch.
+        try:
+            _gm = _zf_google_gmail_mod.ClienteGmail(
+                lambda forcar=False: auth.access_token(forcar_refresh=forcar))
+            _pf = _gm.perfil()
+            if _pf.get("ok") and _pf.get("email"):
+                auth.registrar_email(_pf["email"])
+        except Exception:
+            pass  # e-mail é só exibição; a conexão já vale
+        st.success("Google conectado! Já posso ler seus e-mails e sua agenda.")
+    else:
+        st.error("Não consegui conectar o Google: %s" % res.get("erro"))
+
+
 def _zf_gastos_anotar(prompt):
     """Anota um gasto no app. Nunca levanta."""
     if not ZEUS_GASTOS_OK or _zf_gastos_mod is None:
@@ -9266,6 +9415,13 @@ with st.sidebar:
         st.write(("✅ " if _secret(k) else "❌ ") + k)
     if st.session_state.get("last_info"):
         st.caption(st.session_state.last_info)
+
+# GOOGLE (Gmail/Agenda): callback OAuth (?code=...&state=...).
+# D2 (re-derivado): roda em todo rerun, ANTES do chat — o patch §5a
+# mandava chamar no início de main(), mas main() é a cópia dormente
+# do bot no fim do arquivo. Sem ?code=, _zf_google_callback não faz
+# nada (custo zero no rerun normal).
+_zf_google_callback()
 
 inject_theme(theme_name)
 st.title("⚡ ZEUS // CYBER-CORE")
