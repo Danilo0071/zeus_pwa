@@ -33,7 +33,17 @@ except Exception:
 _G = {}
 UA = {"User-Agent": "Mozilla/5.0 (Zeus/3.0)"}
 BINANCE_URL = "https://data-api.binance.vision/api/v3"
-PROTEGIDOS = {"banco/zeus_chat.db", "autonomo/diario.json", "memoria/fatos.json"}
+# REGRA B2 (E-19 (b)/N5 v2): o mesmo conjunto de PROTEGIDAS_SEM_BACKUP
+# do portão (6 chaves). O conjunto antigo tinha só 3 — estado,
+# histórico, lote e estudos podiam ser apagados pelo chat ("apaga
+# memoria/estado_trade.json do cofre") — e incluía o autonomo/diario.json
+# órfão, que sai. O b2_delete (E-02 (h)) usa o conjunto do portão como
+# fonte única quando o módulo importa; este conjunto local é o fallback
+# e o que _cmd_cofre_apagar/_cmd_cofre_salvar checam direto. Os dois
+# conjuntos têm que continuar iguais — ver checklist E-21.
+PROTEGIDOS = {"banco/zeus_chat.db", "memoria/fatos.json",
+              "memoria/historico_trades.json", "memoria/estado_trade.json",
+              "memoria/lote_atual.json", "memoria/estudos_mercado.json"}
 
 
 def _limpar(v: str) -> str:
@@ -166,6 +176,21 @@ def _b2_rodar(fn_s3, fn_nativo):
 
 
 def b2_put(chave: str, dados: bytes, ctype: str = "application/octet-stream"):
+    # REGRA B2 (B1 v2): portão antes de qualquer put. Recusa levanta
+    # RuntimeError com o motivo — os chamadores já tratam exceção
+    # genérica (mem_ensinar devolve "não consegui gravar"; o comando
+    # "salva no cofre" devolve "não consegui salvar"). Sem o módulo,
+    # segue o comportamento antigo (fail-open, M6).
+    try:
+        from zeus_b2_regra import pode_gravar as _regrar
+        _ok, _motivo = _regrar(chave, tamanho_bytes=len(dados or b""))
+        if not _ok:
+            raise RuntimeError("REGRA B2: escrita recusada: %s (%s)"
+                               % (chave, _motivo))
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
     _b2_rodar(
         lambda s3, b: s3.put_object(Bucket=b, Key=chave, Body=dados, ContentType=ctype),
         lambda bk: bk.upload_bytes(dados, chave, content_type=ctype),
@@ -173,6 +198,27 @@ def b2_put(chave: str, dados: bytes, ctype: str = "application/octet-stream"):
 
 
 def b2_get(chave: str) -> bytes:
+    # REGRA B2 (B1 v2): portão de leitura — antes de qualquer rede. A
+    # recusa levanta FileNotFoundError DE PROPÓSITO, com o motivo na
+    # mensagem: o _cmd_cofre_ler tenta os candidatos em ordem ([chave]
+    # e, sem "/", "cofre/"+chave) e só continua para o próximo quando
+    # a falha é FileNotFoundError — um RuntimeError abortaria o loop no
+    # primeiro candidato e um "ler notas.txt do cofre" nunca chegaria
+    # ao cofre/notas.txt (allowlist). A recusa é registrada em log
+    # antes de levantar; sem o módulo, segue o comportamento antigo
+    # (fail-open, M6). Os outros dois chamadores (_mem_ler, mem_ensinar)
+    # usam só MEM_KEY = memoria/fatos.json (allowlist) — a recusa nunca
+    # dispara para eles na prática.
+    try:
+        from zeus_b2_regra import pode_baixar as _pode_baixar
+        _ok, _motivo = _pode_baixar(chave)
+        if not _ok:
+            raise FileNotFoundError("REGRA B2: download recusado: %s (%s)"
+                                    % (chave, _motivo))
+    except FileNotFoundError:
+        raise
+    except Exception:
+        pass
     def nativo(bk):
         buf = io.BytesIO()
         bk.download_file_by_name(chave).save(buf)
@@ -226,6 +272,21 @@ def b2_list_meta(prefixo: str = "", limite: int = 2000):
 
 
 def b2_delete(chave: str):
+    # REGRA B2 (B1/N5 v2): apagar chave protegida pelo chat é proibido.
+    # O _cmd_cofre_apagar recusava só as 3 chaves do PROTEGIDOS antigo
+    # (E-19 (b) alinha o conjunto com as 6 do portão) — estado,
+    # histórico, lote e estudos passavam. O conjunto de referência é o
+    # PROTEGIDAS_SEM_BACKUP do portão (fonte única); sem o módulo, vale
+    # o PROTEGIDOS local. O cofre/ do usuário NÃO está no conjunto:
+    # apagar o próprio arquivo pelo chat continua permitido. Recusa
+    # levanta RuntimeError — o comando já trata exceção genérica.
+    try:
+        from zeus_b2_regra import PROTEGIDAS_SEM_BACKUP as _PROTEGIDAS
+    except Exception:
+        _PROTEGIDAS = PROTEGIDOS
+    if chave in _PROTEGIDAS:
+        raise RuntimeError("REGRA B2: %s é protegido contra apagar "
+                           "pelo chat (só com backup verificado)" % chave)
     def s3(c, b):
         c.head_object(Bucket=b, Key=chave)
         c.delete_object(Bucket=b, Key=chave)
