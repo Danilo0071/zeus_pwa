@@ -1999,6 +1999,18 @@ def finalizar_acompanhamento(pos, motivo_saida=None, liquido=None,
 # sem ordem, sem escrita em nenhuma outra chave B2.
 # ---------------------------------------------------------------------------
 
+def _b2_ttl_monitor(chave, posicao_aberta=False):
+    """TTL de leitura com degradação (E-20): 900 s quando o monitor
+    estourou a fatia (1200/dia); senão o ttl_leitura normal da chave."""
+    try:
+        from zeus_b2_regra import orcamento_ttl as _orc_ttl
+        return _orc_ttl("monitor", chave, posicao_aberta=posicao_aberta)
+    except Exception:
+        if chave == CHAVE_HISTORICO:
+            return 900
+        return 60 if (chave == CHAVE_ESTADO and posicao_aberta) else 300
+
+
 class MonitorAoVivo:
     """Estado do loop. `http_get` injetavel (padrao: REST real);
     `agora_fn`/`dormir` injetaveis para testes."""
@@ -2035,6 +2047,8 @@ class MonitorAoVivo:
         self._estado_b2_ok = True
         self._ultimo_save_vivo = 0.0
         self._ultimo_ciclo_ts = 0.0
+        self._estado_cache = {"ts": 0.0, "valor": None}      # REGRA B2 (E-08)
+        self._historico_cache = {"ts": 0.0, "valor": None}   # REGRA B2 (E-08)
         self._funding_cache = {}
         # ao_erro(contexto, traceback_str): callback opcional (ex.: o
         # entry point grava o traceback no B2). Fail-open, nunca levanta.
@@ -2297,6 +2311,11 @@ class MonitorAoVivo:
     def _tick_fase_b_impl(self, agora=None):
         """Corpo do tick (ver ``tick_fase_b``)."""
         agora = _para_ts(agora) if agora is not None else self.agora_fn()
+        # REGRA B2 (E-08): TTLs do portao (fail-open: sem o modulo, valem os literais).
+        try:
+            from zeus_b2_regra import ttl_leitura as _ttl_leitura
+        except Exception:
+            _ttl_leitura = None
         feito = {"tick": self.ticks_fase_b + 1, "aberturas": [],
                  "fechamentos": [], "eventos": 0, "amostras": 0,
                  "salvou_vivo": False, "erro_b2": False,
@@ -2316,12 +2335,21 @@ class MonitorAoVivo:
             self._vivo_ok = True
         # 2) Estado do trader (fail-closed: erro = mantem o ultimo
         # registro, sinaliza, e so amostra preco — sem detectar nada).
+        # REGRA B2 (E-08): cache com TTL — 300 s, 60 s com posicao aberta.
         estado = None
         estado_ok = True
-        try:
-            estado = self.b2_get(CHAVE_ESTADO)
-        except Exception:
-            estado_ok = False
+        _pos_aberta = bool(self._vivo and self._vivo.get("posicoes"))
+        _ttl_estado = (_b2_ttl_monitor(CHAVE_ESTADO, posicao_aberta=_pos_aberta)
+                       if _ttl_leitura is not None else (60 if _pos_aberta else 300))
+        if (self._estado_cache.get("valor") is not None
+                and agora - self._estado_cache.get("ts", 0) < _ttl_estado):
+            estado = self._estado_cache["valor"]
+        else:
+            try:
+                estado = self.b2_get(CHAVE_ESTADO)
+                self._estado_cache = {"ts": agora, "valor": estado}
+            except Exception:
+                estado_ok = False
         if estado is not None and not isinstance(estado, dict):
             estado_ok = False
             estado = None
@@ -2329,11 +2357,27 @@ class MonitorAoVivo:
         feito["estado_b2_ok"] = estado_ok
         self._vivo["estado_b2_ok"] = estado_ok
         # 3) Historico (para fechar por historico e preencher liquido).
+        # REGRA B2 (E-08): cache com TTL 900 s; baixa imediato quando o
+        # estado indica que uma posicao fechou (o vivo acompanhava um
+        # simbolo que sumiu do estado).
         historico = None
-        try:
-            historico = self.b2_get(CHAVE_HISTORICO)
-        except Exception:
-            historico = None
+        _simbolos_vivo = {p.get("simbolo") for p in (self._vivo.get("posicoes") or [])
+                          if isinstance(p, dict)}
+        _simbolos_estado = (set(simbolos_com_entrada(estado))
+                            if estado is not None else set())
+        _fechou = bool(_simbolos_vivo - _simbolos_estado) and estado is not None
+        _ttl_hist = (_b2_ttl_monitor(CHAVE_HISTORICO)
+                     if _ttl_leitura is not None else 900)
+        if (self._historico_cache.get("valor") is not None
+                and not _fechou
+                and agora - self._historico_cache.get("ts", 0) < _ttl_hist):
+            historico = self._historico_cache["valor"]
+        else:
+            try:
+                historico = self.b2_get(CHAVE_HISTORICO)
+                self._historico_cache = {"ts": agora, "valor": historico}
+            except Exception:
+                historico = None
         if isinstance(historico, dict):
             historico = historico.get("trades") or historico.get("historico") or []
         if not isinstance(historico, list):
