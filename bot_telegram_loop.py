@@ -4092,11 +4092,233 @@ def _sentimento_varrer():
             texto = (alerta or {}).get("texto") or ""
             if texto:
                 _seguro(_tg_enviar_com_voz, texto)
+        # Gatilho boato >=60% -> segunda vaga: avalia NA HORA (rotacao +
+        # entrada pelo grupo), sem esperar a proxima varredura de 20 min.
+        # So convoca o grupo; quem decide a entrada e o grupo (E-B2).
+        _seguro(_sentimento_gatilho_boatos, resumo)
     except Exception as exc:
         try:
             log("[Sentimento] erro na varredura: %s" % exc)
         except Exception:
             pass
+
+
+_BOATO_BONUS = {}  # par -> (boato_id, delta, expira_ts): bonus de score do
+# gatilho boato (>=60%) para a avaliacao da entrada no ciclo seguinte
+# (E-B4). Expira em 24h (janela do boato) ou quando a moeda sai da vaga.
+
+
+def _boato_bonus(simbolo):
+    """Bonus de score do gatilho boato (>=60%) para um candidato: o delta
+    do boato que convocou a moeda. 0 fora do gatilho (o ciclo normal nao
+    muda), 0 se a moeda nao esta mais na segunda vaga, 0 se expirou."""
+    ent = _BOATO_BONUS.get(simbolo) or ()
+    if len(ent) != 3:
+        return 0
+    _bid, delta, expira_ts = ent
+    if time.time() >= expira_ts:
+        return 0
+    try:
+        if simbolo not in _leque_pares_cache():
+            return 0
+    except Exception:
+        return 0
+    return int(delta or 0)
+
+
+def _sentimento_gatilho_boatos(resumo):
+    """Gatilho boato >=60% -> segunda vaga. Para cada boato forte pendente
+    do resumo da varredura, avalia a moeda para a segunda vaga NA HORA.
+    Max. 1 boato por varredura (o de maior p, que ja vem ordenado do
+    modulo); o proximo espera a varredura seguinte (20 min). Nunca
+    levanta; qualquer falha -> nada muda, sem entrada."""
+    if _SENTIMENTO_MOD is None:
+        return
+    pendentes = (resumo or {}).get("boatos_fortes_pendentes") or []
+    if not pendentes:
+        return
+    _seguro(_sentimento_gatilho_boato_um, pendentes[0])
+
+
+def _sentimento_gatilho_boato_um(alerta):
+    """Avalia UM boato forte (p>=60%, fora do leque) para a segunda vaga.
+    Fail-safe: qualquer excecao -> log + nada muda, sem entrada. So
+    registra "rotacao_boato" em decisoes_grupo e marca o boato como
+    avaliado quando o grupo DECIDIU (aprovado/rejeitado). "Adiado"
+    (sem vaga livre, sem dados, B2 falhou) NAO marca: tenta de novo na
+    proxima varredura, enquanto o boato estiver fresco (24h)."""
+    if _SENTIMENTO_MOD is None:
+        return
+    par = (alerta or {}).get("par")
+    boato_id = (alerta or {}).get("item_id") or (alerta or {}).get("id")
+    if not par:
+        return
+    # Default fail-safe: qualquer excecao antes de decidir registra "erro".
+    _decisao = ("erro", "falha interna na avaliacao do boato %s; nada mudou, sem entrada." % par,
+                {}, None, 0, None, None, None)
+    try:
+        estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+        if estado != "ok" or not isinstance(dados, dict):
+            _decisao = ("erro", "memoria comum ilegivel no B2; avaliacao do boato adiada, nada mudou.",
+                        {}, None, 0, None, None, None)
+            raise RuntimeError("memoria comum ilegivel")
+        delta, motivo_boato, detalhes_boato = _SENTIMENTO_MOD.efeito_boato(par, dados)
+        sent_lev = {"ok": True, "delta": int(delta), "motivo": motivo_boato,
+                    "detalhes": (detalhes_boato or [])[:3], "linha_prompt": ""}
+        saldo_info = _seguro(consultar_saldo)
+        saldo_usdt = float(saldo_info.get("saldo") or 0.0) if saldo_info else 0.0
+        capital_disp = float(saldo_info.get("disponivel") or saldo_usdt) if saldo_info else saldo_usdt
+        res_detalhado = _seguro(_resultados_cache) or {}
+        abertas = _seguro(_posicoes_abertas)
+        if abertas is None:
+            _decisao = ("erro", "sem leitura das posicoes abertas; avaliacao do boato adiada, nada mudou.",
+                        {}, None, int(delta), None, None, None)
+            raise RuntimeError("posicoes indisponiveis")
+        if len(abertas) >= MAX_POSICOES_ABERTAS:
+            _decisao = ("adiado", "sem vaga livre: %d posicao(oes) aberta(s); o boato sera reavaliado na proxima varredura." % len(abertas),
+                        {}, None, int(delta), None, None, None)
+            raise RuntimeError("sem vaga livre")
+        if any((p or {}).get("simbolo") == par for p in abertas):
+            _decisao = ("adiado", "posicao ja aberta em %s; nada a avaliar." % par,
+                        {}, None, int(delta), None, None, None)
+            raise RuntimeError("posicao ja aberta")
+        # Freios da conta toda (pausa manual, cooldown, kill-switch diario).
+        bloqueio = _seguro(_bloqueio_entrada, saldo_usdt, res_detalhado, par)
+        if bloqueio:
+            _decisao = ("adiado", "freio da conta: %s; o boato sera reavaliado na proxima varredura." % bloqueio,
+                        {}, None, int(delta), None, None, None)
+            raise RuntimeError("freio da conta")
+        sinal = _seguro(calcular_sinal_tecnico, par)
+        if not sinal:
+            _decisao = ("adiado", "sem dados tecnicos de %s neste ciclo; o boato sera reavaliado na proxima varredura." % par,
+                        {}, None, int(delta), None, None, None)
+            raise RuntimeError("sem dados tecnicos")
+        # Analista (1/2): score AJUSTADO (tecnico + delta do boato) vs
+        # limiar dinamico. Abaixo do limiar, nem o boato >=60% entra.
+        sel = _seguro(_avaliar_candidato, par, sinal, saldo_usdt, res_detalhado,
+                      bonus_boato=int(delta)) or {}
+        score_tec = int(sinal.get("score") or 0)
+        score_aj = int(sel.get("score_ajustado", score_tec + int(delta)))
+        limiar = sel.get("limiar")
+        lado = sel.get("lado_local") or ("BUY" if score_aj > 0 else "SELL")
+        contribs = {
+            "sentimento": _seguro(_grupo_sentimento_contribuicao, par, lado, sent_lev) or {},
+            "observador": _seguro(_grupo_observador_contribuicao, par, sinal) or {},
+        }
+        if not sel.get("eligivel"):
+            _decisao = ("rejeitado",
+                        "Grupo NAO aprovou %s: %s" % (par, sel.get("motivo") or "sem elegibilidade"),
+                        contribs, score_tec, int(delta), score_aj, limiar, lado)
+            raise RuntimeError("rejeitado pelo analista (elegibilidade)")
+        # Analista (2/2): o LLM confirma a entrada citando o boato.
+        preco = _seguro(_preco_atual, par) or 0.0
+        prompt = ("Voce e o Zeus Trader (Binance Futures Demo). Boato forte "
+                  "fora do leque: %s (%s, p=%d%%, %s, %s). Score tecnico %+d, "
+                  "bonus do boato %+d, score ajustado %+d, limiar dinamico %s. "
+                  "Preco atual %s: %s | Saldo Demo: %.2f USDT | Alavancagem %dx. "
+                  "Confirme %s SOMENTE se o boato + o grafico justificam entrar "
+                  "AGORA na segunda vaga (BTC e a ancora fixa); senao WAIT. "
+                  "Responda APENAS um JSON valido com: "
+                  "{\"acao\": \"%s\"|\"WAIT\", \"motivo\": \"texto curto em portugues\"}"
+                  % ((alerta or {}).get("moeda") or par,
+                     (alerta or {}).get("tipo_evento") or "outro",
+                     int((alerta or {}).get("probabilidade") or 0),
+                     (alerta or {}).get("fonte") or "?",
+                     ((alerta or {}).get("titulo") or "")[:100],
+                     score_tec, int(delta), score_aj,
+                     limiar if limiar is not None else "n/d",
+                     par, preco, saldo_usdt, int(LEVERAGE), lado, lado))
+        resp = _seguro(chamar_ia, prompt, "", json_mode=True)
+        dec_llm = _seguro(extrair_json, resp) or {}
+        acao_llm = str(dec_llm.get("acao", "WAIT")).upper().strip()
+        motivo_llm = str(dec_llm.get("motivo", ""))[:140]
+        if acao_llm != lado:
+            _decisao = ("rejeitado",
+                        "Grupo NAO aprovou %s: LLM nao confirmou %s (%s)."
+                        % (par, lado, motivo_llm or "sem motivo"),
+                        contribs, score_tec, int(delta), score_aj, limiar, lado)
+            raise RuntimeError("rejeitado pelo LLM")
+        # Gerente de risco (veto) + executor (filtros/spread).
+        if not (_seguro(carregar_filtros_exchange, True, par) and _filtros_simbolo(par)):
+            _decisao = ("rejeitado",
+                        "Grupo NAO aprovou %s: filtros de %s indisponiveis (exchangeInfo)." % (par, par),
+                        contribs, score_tec, int(delta), score_aj, limiar, lado)
+            raise RuntimeError("filtros indisponiveis")
+        sp = _seguro(_spread_pct, par)
+        if sp is not None and sp > MAX_SPREAD_PCT:
+            _decisao = ("rejeitado",
+                        "Grupo NAO aprovou %s: spread %.3f%% (> %.3f%%)." % (par, sp, MAX_SPREAD_PCT),
+                        contribs, score_tec, int(delta), score_aj, limiar, lado)
+            raise RuntimeError("spread acima do teto")
+        risco = _seguro(_grupo_risco_contribuicao, par, sel, 0, preco, saldo_usdt,
+                        abertas, capital_disp, res_detalhado) or {}
+        executor = _seguro(_grupo_executor_contribuicao, par, sp) or {}
+        contribs["gerente_risco"] = risco
+        contribs["executor"] = executor
+        contribs["analista"] = {"agente": "analista", "voto": "a favor",
+                                "motivo": ("score ajustado %+d (tecnico %+d, bonus boato %+d) "
+                                           "vs limiar dinamico %s; LLM confirmou: %s"
+                                           % (score_aj, score_tec, int(delta),
+                                              limiar if limiar is not None else "n/d",
+                                              motivo_llm or "sem motivo")),
+                                "score": score_aj, "limiar": limiar,
+                                "limiar_motivo": sel.get("limiar_motivo") or ""}
+        if risco.get("voto") == "veto":
+            _decisao = ("rejeitado",
+                        "Grupo VETOU %s: %s" % (par, risco.get("motivo") or "veto do gerente de risco"),
+                        contribs, score_tec, int(delta), score_aj, limiar, lado)
+            raise RuntimeError("vetado pelo gerente de risco")
+        # Rotacao: a moeda entra na segunda vaga do leque. A ENTRADA e
+        # avaliada no ciclo imediatamente seguinte de analisar_e_operar
+        # (a moeda ja e candidata normal, com o bonus do boato — E-B4).
+        motivo_rot = ("boato %s p=%d%% (%s); score ajustado %+d vs limiar %s; LLM confirmou %s"
+                      % (par, int((alerta or {}).get("probabilidade") or 0),
+                         (alerta or {}).get("titulo") or "", score_aj,
+                         limiar if limiar is not None else "n/d", lado))
+        ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_segunda_vaga_b2,
+                              _assistente_b2_get, _assistente_b2_existe,
+                              _assistente_b2_put, par, motivo_rot))
+        if not ok_rot:
+            _decisao = ("erro", "rotacao de %s falhou no B2; nada mudou, sem entrada." % par,
+                        contribs, score_tec, int(delta), score_aj, limiar, lado)
+            raise RuntimeError("rotacao falhou no B2")
+        _leque_cache.update(ts=0.0, pares=None)  # proximo ciclo ve o leque novo
+        _reg_ts = int((alerta or {}).get("registrado_ts") or 0)
+        expira_ts = _reg_ts + 86400 if _reg_ts > 0 else int(time.time() + 86400)
+        _BOATO_BONUS[par] = (boato_id, int(delta), expira_ts)
+        _decisao = ("aprovado",
+                    "Grupo APROVOU %s para a segunda vaga (%s). Entrada avaliada no proximo ciclo."
+                    % (par, motivo_rot),
+                    contribs, score_tec, int(delta), score_aj, limiar, lado)
+    except Exception as exc:
+        log("[GatilhoBoato] %s: %s" % (par, exc))
+    # Registro + aviso (so aviso, sem pergunta). "Adiado"/"erro" nao
+    # marcam o boato como avaliado: tenta de novo na proxima varredura.
+    # _decisao sempre existe (default "erro" no inicio da funcao).
+    consenso, motivo, contribs, score_tec, delta, score_aj, limiar, lado = _decisao
+    try:
+        registro = _SENTIMENTO_MOD.montar_registro_rotacao_boato(
+            par, lado, score_tec, int(delta or 0), score_aj, limiar,
+            {"id": boato_id, "titulo": (alerta or {}).get("titulo"),
+             "probabilidade": (alerta or {}).get("probabilidade"),
+             "fonte": (alerta or {}).get("fonte"),
+             "url": (alerta or {}).get("url"),
+             "tipo_evento": (alerta or {}).get("tipo_evento"),
+             "sentimento": (alerta or {}).get("sentimento")},
+            contribs, consenso, motivo)
+        _seguro(_grupo_registrar_decisao, registro)
+    except Exception as exc:
+        log("[GatilhoBoato] falha ao registrar decisao %s: %s" % (par, exc))
+    if consenso in ("aprovado", "rejeitado"):
+        try:
+            estado2, dados2 = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+            if estado2 == "ok" and isinstance(dados2, dict):
+                _SENTIMENTO_MOD.marcar_boato_avaliado(dados2, boato_id)
+                _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados2)
+        except Exception as exc:
+            log("[GatilhoBoato] falha ao marcar boato avaliado %s: %s" % (boato_id, exc))
+    _seguro(_tg_enviar_com_voz,
+            ("📣 Boato ≥60%% — %s: %s" % (par, motivo))[:600])
 
 
 def _grupo_sentimento_contribuicao(simbolo, lado, sent_lev=None):
@@ -4526,12 +4748,16 @@ def _checar_dimensionamento(saldo_usdt, preco, stop_pct, simbolo, abertas, saldo
     return _motivo_margem_total(saldo_total or saldo_usdt, qtd, preco, abertas)
 
 
-def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
+def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0):
     """Filtros locais (sem LLM) de um ativo: bloqueios, força do score, vetos, custo/alvo e repetição após perda.
     Mesmos critérios e mensagens para todos os pares; 'eligivel' = pode seguir para confirmação/entrada.
     O limiar aqui é o DINÂMICO (LD1): calculado antes de r["av"] porque a direção avaliada já depende
-    dele — o score só vira LONG/SHORT se passar do limiar daquele par e direção neste ciclo."""
-    lim = limiar_dinamico(simbolo, "BUY" if (sinal and sinal["score"] > 0) else "SELL", sinal) if sinal else None
+    dele — o score só vira LONG/SHORT se passar do limiar daquele par e direção neste ciclo.
+    bonus_boato: delta do boato >=60% que convocou a moeda (gatilho, E-B2). O score avaliado e o AJUSTADO
+    (tecnico + bonus, clamp +/-4) e o limiar e o da direcao do score ajustado. Ciclo normal passa 0: nada muda."""
+    # Score avaliado (ajustado): sem bonus, e identico ao tecnico.
+    score_av = max(-4, min(4, int((sinal or {}).get("score") or 0) + int(bonus_boato or 0))) if sinal else 0
+    lim = limiar_dinamico(simbolo, "BUY" if score_av > 0 else "SELL", sinal) if sinal else None
     r = {"simbolo": simbolo, "sinal": sinal, "av": _avaliar_direcoes(sinal, lim["limiar"] if lim else None), "eligivel": False, "motivo": ""}
     bloqueio = _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo)
     if bloqueio:
@@ -4541,8 +4767,8 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
         r["motivo"] = "Sem dados técnicos (klines) neste ciclo."
         return r
 
-    forca = abs(sinal["score"])
-    lado_local = "BUY" if sinal["score"] > 0 else "SELL"
+    forca = abs(score_av)
+    lado_local = "BUY" if score_av > 0 else "SELL"
     stats = estatisticas_lado(lado_local) if forca else {"n": 0, "winrate": None, "media": 0.0}
     lado_ruim = (
         stats["n"] >= MIN_AMOSTRA_LADO and stats["winrate"] < 0.35 and stats["media"] < 0
@@ -4556,7 +4782,9 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
     )
     veto = _vetos_sinal(lado_local, sinal) if forca else None
     sl_pct, tp_alvo, custo_rt, alvo_ok = _planejar_stop_alvo(sinal["atr_pct"], lado_local, sinal.get("funding_pct"))
-    r.update({"forca": forca, "lado_local": lado_local, "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
+    r.update({"forca": forca, "lado_local": lado_local, "score_ajustado": score_av,
+              "bonus_boato": int(bonus_boato or 0),
+              "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
               "sl_pct": sl_pct, "tp_alvo": tp_alvo, "custo_rt": custo_rt,
               "limiar": lim["limiar"], "limiar_motivo": lim["motivo"], "limiar_base": lim["base"],
               "limiar_dist": lim["dist_ema200_pct"], "limiar_cruz": lim["cruz_ema200"],
@@ -4570,8 +4798,10 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado):
             lado_nome = _nome_direcao(lado_local)
             exig_txt = f">= +{lim['limiar']}" if lado_local == "BUY" else f"<= -{lim['limiar']}"
             r["motivo"] = (
-                f"WAIT: score {sinal['score']:+d} abaixo do limiar {lado_nome} {lim['limiar']} "
+                f"WAIT: score {score_av:+d} abaixo do limiar {lado_nome} {lim['limiar']} "
                 f"({lim['motivo']}); {lado_nome} exige {exig_txt} neste ciclo; sem chamar LLM."
+                + (f" (tecnico {sinal['score']:+d}, bonus boato {int(bonus_boato or 0):+d})"
+                   if bonus_boato else "")
             )
         else:
             r["motivo"] = (
@@ -4737,7 +4967,9 @@ def analisar_e_operar():
         # sem LD1). Nunca abre posição nem burla a cadeia (N1–N10).
         _cruzamentos_consumir_entrada(candidatos, sinal, simbolos_abertos)
         # 3) Filtros locais (cooldown, pausa, limite diário, score ±limiar dinâmico, vetos, custo/alvo) em cada ativo
-        avaliacoes = [_avaliar_candidato(c["simbolo"], c["sinal"], saldo_usdt, res_detalhado) for c in candidatos]
+        avaliacoes = [_avaliar_candidato(c["simbolo"], c["sinal"], saldo_usdt, res_detalhado,
+                                         bonus_boato=_boato_bonus(c["simbolo"]))
+                      for c in candidatos]
         _cruzamentos_anotar_avaliacoes(avaliacoes)
         # Cripto anda junta: não abre outra posição na mesma direção de uma que já está aberta
         _dir_abertas = {}
@@ -4798,7 +5030,7 @@ def analisar_e_operar():
             sent_lev = {}  # GRUPO DECIDE: levantamento de sentimento (1 leitura do B2); o LLM recebe a linha
             prop_vaga = {}  # proposta de rotação da 2ª vaga do leque (LLM, com motivo) — só vale se o grupo aprovar a entrada
             dispensa_llm = (
-                forca >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
+                abs(sinal["score"]) >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
                 and stats["winrate"] >= 0.6 and stats["media"] > 0
             )
             if dispensa_llm:
@@ -5001,6 +5233,7 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                 _seguro(_SENTIMENTO_MOD.definir_segunda_vaga_b2, _assistente_b2_get,
                         _assistente_b2_existe, _assistente_b2_put,
                         prop_vaga["par"], prop_vaga["motivo"])
+                _leque_cache.update(ts=0.0, pares=None)
         t_envio = time.time()
         via_limit = False
         if fechando or TESTE_AUTO_DEMO or not ENTRADA_LIMIT:

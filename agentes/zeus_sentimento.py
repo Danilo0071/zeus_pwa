@@ -74,8 +74,23 @@ com fonte + URL + horario + probabilidade e devolvido em
 resumo["alertas_fora_do_leque"] com texto pronto para Telegram
 (texto + voz, caminho unico _tg_enviar_com_voz — o envio em si e
 gancho do bot, PR 2). Dedup por id em "alertas_enviados" (teto
-200). O bot nunca compra a moeda alertada sozinho: cabe ao Danilo
-decidir se quer agir.
+200). O alerta e SO UM AVISO: o Danilo nao decide nem age (o chat
+do trader e so leitura). O que o alerta dispara e o GATILHO BOATO
+(abaixo): o grupo avalia a moeda para a segunda vaga NA HORA.
+GATILHO BOATO (esta PR): boato com p>=60% numa moeda fora do
+leque FORCA a avaliacao imediata da moeda para a segunda vaga
+(rotacao + entrada) pelo grupo, sem esperar a proxima varredura
+de 20 min. O gatilho em si nao entra: ele convoca o grupo, e o
+grupo decide (analista + gerente de risco com veto + executor).
+Cada boato so dispara o gatilho UMA vez (ids em
+"gatilhos_boato_avaliados", teto 200); "adiado" (sem vaga livre,
+sem dados, B2 falhou) NAO marca como avaliado e tenta de novo na
+proxima varredura, enquanto o boato estiver fresco (24h).
+LEQUE INICIAL (esta PR): sem chave "leque" em estudos_mercado.json
+o modulo inicializava o leque LEGADO (BTC/ETH/SOL/BNB) — e nada
+nunca escrevia a chave, entao o leque "aberto" (BTC + 1 vaga) nunca
+existiu ao vivo. Agora a varredura CRIA a chave na primeira vez
+(garantir_leque_inicial): ancora BTC + vaga vazia.
 
 APRENDIZADO POR MOEDA (esta PR, API no modulo; ligacao no fechamento
 do trade na PR 2): cada trade fechado e registrado em
@@ -161,6 +176,9 @@ NOMES_MOEDAS = {
     "polygon": "MATIC", "cosmos": "ATOM", "near protocol": "NEAR",
     "the sandbox": "SAND", "decentraland": "MANA", "aave": "AAVE",
     "pepe": "PEPE", "shiba inu": "SHIB", "worldcoin": "WLD",
+    "ethena": "ENA",
+    # "tether" fica FORA de proposito: Tether e stablecoin (USDT),
+    # nao alvo de trade — mapeado, viraria o par invalido USDTUSDT.
 }
 
 # Siglas comuns que NAO sao moeda (o ticker em CAIXA ALTA no texto
@@ -261,6 +279,7 @@ ANCORA_LEQUE = "BTCUSDT"
 LEQUE_MAX_MOEDAS = 2
 LEQUE_HISTORICO_MAX = 50
 ALERTAS_ENVIADOS_MAX = 200
+GATILHOS_BOATO_AVALIADOS_MAX = 200
 DESEMPENHO_MIN_AMOSTRA = 5
 
 # --- Fontes ---------------------------------------------------------------
@@ -762,6 +781,158 @@ def definir_segunda_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None):
 
 
 # ---------------------------------------------------------------------------
+# Gatilho boato >=60% -> segunda vaga (esta PR)
+# ---------------------------------------------------------------------------
+
+def garantir_leque_inicial(dados, agora=None):
+    """Cria a chave "leque" quando ela nao existe (ou e invalida):
+    ancora BTC + segunda vaga vazia. Devolve True so quando CRIOU.
+    Sem isso o leque "aberto" nunca existia ao vivo: leque_pares
+    caia no LEGADO (BTC/ETH/SOL/BNB) para sempre, porque o unico
+    escritor da chave era a rotacao pos-entrada aprovada — e a
+    rotacao so acontecia para moeda que ja estava no leque.
+    Quem chama salva no B2 (a varredura ja salva no fim)."""
+    if not isinstance(dados, dict):
+        return False
+    leque = dados.get("leque")
+    if isinstance(leque, dict) and _par_valido(leque.get("ancora")):
+        return False
+    dados["leque"] = {"ancora": ANCORA_LEQUE, "segunda_vaga": None,
+                      "historico": []}
+    return True
+
+
+def efeito_boato(par, dados, agora=None):
+    """(delta, motivo, detalhes) do BOATO de um par, IGNORANDO o
+    leque. Efeito_sentimento devolve 0 fora do leque — certo para o
+    ciclo normal, errado para o gatilho: o boato >=60% de uma moeda
+    fora do leque precisa pesar (+/-1) na avaliacao imediata dela.
+    Mesma matematica (janela 24h, fator_peso, aprendizado por moeda,
+    trava +/-1); so nao aplica o corte "fora do leque"."""
+    agora_ts = _para_ts(agora)
+    soma = 0.0
+    detalhes = []
+    mult_apr, motivo_apr = peso_aprendizado_moeda(par, dados)
+    lista = (dados or {}).get("boatos")
+    if isinstance(lista, list):
+        for item in lista:
+            if not isinstance(item, dict) or item.get("par") != par:
+                continue
+            ts = item.get("publicado_ts") or item.get("registrado_ts") or 0
+            if agora_ts - int(ts) > JANELA_BOATO_SEG:
+                continue
+            direcao = 1 if item.get("sentimento") == "positivo" else (
+                -1 if item.get("sentimento") == "negativo" else 0)
+            if not direcao:
+                continue
+            fator = float(item.get("fator_peso") or 0.0) * mult_apr
+            soma += direcao * fator
+            detalhes.append(("BOATO %d%% %s [%s] (%s, %s)"
+                             % (int(item.get("probabilidade") or 0),
+                                item.get("sentimento"),
+                                TIPOS_EVENTO.get(
+                                    item.get("tipo_evento") or "outro",
+                                    TIPOS_EVENTO["outro"])["rotulo"],
+                                item.get("fonte") or "?",
+                                item.get("titulo") or ""))[:140])
+    soma = max(-2.0, min(2.0, soma))
+    delta = 1 if soma >= 1.0 else (-1 if soma <= -1.0 else 0)
+    motivo = ("boato %+d (soma ponderada %+.2f, %d sinal(is) recente(s)%s)"
+              % (delta, soma, len(detalhes),
+                 "; " + motivo_apr if motivo_apr else "") if detalhes
+              else "sem boato recente para %s" % par)
+    return delta, motivo, detalhes
+
+
+def boatos_fortes_pendentes(dados, agora=None):
+    """Boatos que DISPARAM o gatilho agora: tipo boato, p>=60%,
+    sentimento positivo ou negativo, par valido, FORA do leque,
+    fresco (24h) e ainda nao avaliado pelo grupo (id fora de
+    "gatilhos_boato_avaliados"). Ordem: maior p primeiro. Nao
+    marca nada como avaliado — quem marca e o bot, DEPOIS de
+    registrar a decisao do grupo (ver marcar_boato_avaliado)."""
+    agora_ts = _para_ts(agora)
+    avaliados = (dados or {}).get("gatilhos_boato_avaliados")
+    vistos = set(avaliados) if isinstance(avaliados, list) else set()
+    lista = (dados or {}).get("boatos")
+    fortes = []
+    if isinstance(lista, list):
+        for item in lista:
+            if not isinstance(item, dict):
+                continue
+            if item.get("tipo") != "boato":
+                continue
+            if (item.get("probabilidade") or 0) < LIMIAR_BOATO_FATO:
+                continue
+            if (item.get("sentimento") or "") not in ("positivo", "negativo"):
+                continue
+            par = item.get("par")
+            if not _par_valido(par):
+                continue
+            if leque_contem(par, dados):
+                continue
+            ts = item.get("publicado_ts") or item.get("registrado_ts") or 0
+            if agora_ts - int(ts) > JANELA_BOATO_SEG:
+                continue
+            item_id = item.get("id")
+            if not item_id or item_id in vistos:
+                continue
+            fortes.append(item)
+    fortes.sort(key=lambda i: int(i.get("probabilidade") or 0), reverse=True)
+    return fortes
+
+
+def marcar_boato_avaliado(dados, boato_id):
+    """Marca um boato como avaliado pelo grupo (teto 200). So chamar
+    DEPOIS de registrar a decisao em decisoes_grupo. "Adiado" (sem
+    vaga livre, sem dados, B2 falhou) NAO marca: tenta de novo na
+    proxima varredura, enquanto o boato estiver fresco."""
+    if not isinstance(dados, dict) or not boato_id:
+        return False
+    lista = dados.get("gatilhos_boato_avaliados")
+    if not isinstance(lista, list):
+        lista = []
+        dados["gatilhos_boato_avaliados"] = lista
+    if boato_id not in lista:
+        lista.append(boato_id)
+    dados["gatilhos_boato_avaliados"] = lista[-GATILHOS_BOATO_AVALIADOS_MAX:]
+    return True
+
+
+def montar_registro_rotacao_boato(par, lado, score_tecnico, delta_boato,
+                                  score_ajustado, limiar, boato, contribs,
+                                  consenso, motivo, agora=None):
+    """Monta o registro de decisoes_grupo da avaliacao do gatilho
+    (tipo "rotacao_boato") — mesmo envelope da decisao de entrada
+    (GRUPO_DECIDE.md §5), com o boato que disparou e o score
+    ajustado. Quem grava e o bot (_grupo_registrar_decisao)."""
+    agora_ts = _para_ts(agora)
+    return {
+        "tipo": "rotacao_boato",
+        "ts": _ts_iso(agora_ts),
+        "ts_epoch": agora_ts,
+        "simbolo": par,
+        "lado": lado,
+        "score": score_tecnico,
+        "score_ajustado": score_ajustado,
+        "delta_boato": delta_boato,
+        "limiar": limiar,
+        "boato": {
+            "id": (boato or {}).get("id"),
+            "titulo": (boato or {}).get("titulo"),
+            "probabilidade": (boato or {}).get("probabilidade"),
+            "fonte": (boato or {}).get("fonte"),
+            "url": (boato or {}).get("url"),
+            "tipo_evento": (boato or {}).get("tipo_evento"),
+            "sentimento": (boato or {}).get("sentimento"),
+        },
+        "contribuicoes": contribs or {},
+        "consenso": consenso,
+        "motivo": motivo,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Aprendizado por moeda: erros e acertos calibram o peso do sentimento
 # ---------------------------------------------------------------------------
 
@@ -851,22 +1022,26 @@ def evento_eh_forte(item):
 
 def texto_alerta_fora_do_leque(item):
     """Texto pronto para Telegram (texto + voz): curto, com moeda,
-    tipo de evento, fonte, probabilidade e URL. Deixa claro que o
-    trader NAO opera a moeda e cabe ao Danilo decidir."""
+    tipo de evento, fonte, probabilidade e URL. SO UM AVISO: o
+    Danilo nao decide nem age (o chat do trader e so leitura) — o
+    texto diz o que o grupo vai fazer, nunca pergunta nada."""
     moeda = item.get("moeda") or (item.get("par") or "").replace("USDT", "") or "?"
     tipo = TIPOS_EVENTO.get(item.get("tipo_evento") or "outro", TIPOS_EVENTO["outro"])
     if item.get("tipo") == "boato":
         forca = "boato com p=%d%% (≥60%%: tratado como fato)" % int(item.get("probabilidade") or 0)
+        acao = ("O grupo vai avaliar %s para a segunda vaga agora "
+                "e avisa aqui o que decidiu." % moeda)
     else:
         forca = "noticia confirmada de alto impacto"
+        acao = ("O grupo vai avaliar %s para a segunda vaga agora "
+                "e avisa aqui o que decidiu." % moeda)
     ts = item.get("publicado_ts") or item.get("registrado_ts") or 0
     quando = _ts_iso(ts) if ts else "horario nao informado"
     texto = ("🚨 Sentimento fora do leque: %s — %s: %s (%s, %s, %s). "
-             "O trader nao opera esta moeda (leque: BTC + 1 vaga); "
-             "voce decide se quer agir. %s"
+             "%s %s"
              % (tipo["rotulo"], moeda, (item.get("titulo") or "")[:120],
                 forca, item.get("fonte") or "?", quando,
-                item.get("url") or ""))
+                acao, item.get("url") or ""))
     return texto[:600]
 
 
@@ -1231,10 +1406,15 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
     agora_ts = _para_ts(agora)
     resumo = {"novas_noticias": 0, "novos_boatos": 0, "llm_chamadas": 0,
               "falhas": [], "fontes_ok": [], "fontes_falha": [],
-              "alertas_fora_do_leque": [], "leque": []}
+              "alertas_fora_do_leque": [], "boatos_fortes_pendentes": [],
+              "leque": []}
     dados, erro = carregar_estudos(b2_get, b2_existe)
     if erro or dados is None:
         return resumo, True
+    # Leque aberto de verdade: sem a chave, a primeira varredura apos
+    # o deploy cria ancora BTC + vaga vazia (antes, o leque legado
+    # BTC/ETH/SOL/BNB valia para sempre — ver garantir_leque_inicial).
+    garantir_leque_inicial(dados, agora_ts)
     ja_vistos = set()
     for chave in ("noticias", "boatos"):
         lista = dados.get(chave)
@@ -1371,6 +1551,11 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
     # o mesmo evento nunca alerta duas vezes.
     resumo["alertas_fora_do_leque"] = alertas_fora_do_leque(
         novos_registros, dados, agora_ts)
+    # Gatilho boato: fortes (p>=60%) fora do leque e ainda nao
+    # avaliados — o bot avalia cada um NA HORA (rotacao + entrada
+    # pelo grupo), sem esperar a proxima varredura de 20 min.
+    resumo["boatos_fortes_pendentes"] = boatos_fortes_pendentes(
+        dados, agora_ts)
     resumo["leque"] = leque_pares(dados)
     _podar_e_capar(dados, agora_ts)
     if not _salvar_estudos(b2_put, dados):
@@ -1899,7 +2084,9 @@ def _autoteste():
             alertas = alertas_fora_do_leque(itens, dados, AGORA)
             self.assertEqual(len(alertas), 2)  # ARG e FET; BTC esta no leque
             self.assertIn("ARG", alertas[0]["texto"])
-            self.assertIn("nao opera", alertas[0]["texto"])
+            # Texto novo (esta PR): so aviso — o grupo avalia, sem pergunta
+            self.assertIn("grupo vai avaliar", alertas[0]["texto"].lower())
+            self.assertNotIn("voce decide", alertas[0]["texto"].lower())
             self.assertIn("75%", alertas[0]["texto"])
             # dedup: segunda chamada nao repete
             self.assertEqual(alertas_fora_do_leque(itens, dados, AGORA), [])
@@ -1955,6 +2142,116 @@ def _autoteste():
             texto = resumo_sentimento_24h(dados, AGORA)
             self.assertIn("BTCUSDT (ancora) + FETUSDT", texto)
             self.assertIn("Lançamento de IA", texto)
+
+        # -- gatilho boato >=60% -> segunda vaga (esta PR) --
+        def test_leque_inicial_criado_na_varredura(self):
+            # Sem chave "leque": a varredura cria ancora BTC + vaga vazia
+            # (antes, o leque legado valia para sempre — causa raiz).
+            b2 = _B2Fake()
+            resumo, erro = varredura_sentimento(
+                _http_ok, _llm_ok, b2.get, b2.existe, b2.put, AGORA)
+            self.assertFalse(erro)
+            dados, _ = carregar_estudos(b2.get, b2.existe)
+            self.assertEqual(dados["leque"]["ancora"], "BTCUSDT")
+            self.assertIsNone(dados["leque"]["segunda_vaga"])
+            self.assertEqual(resumo["leque"], ["BTCUSDT"])
+            # segunda varredura: nao recria (nao apaga a vaga do grupo)
+            definir_segunda_vaga(dados, "SOLUSDT", "teste", AGORA)
+            _salvar_estudos(b2.put, dados)
+            varredura_sentimento(_http_ok, _llm_ok, b2.get, b2.existe,
+                                 b2.put, AGORA)
+            dados2, _ = carregar_estudos(b2.get, b2.existe)
+            self.assertEqual(dados2["leque"]["segunda_vaga"]["par"], "SOLUSDT")
+
+        def test_garantir_leque_inicial(self):
+            self.assertTrue(garantir_leque_inicial({}))
+            dados = {"leque": {"ancora": "BTCUSDT", "segunda_vaga": None}}
+            self.assertFalse(garantir_leque_inicial(dados))
+            self.assertFalse(garantir_leque_inicial(None))
+
+        def test_boatos_fortes_pendentes(self):
+            dados = {"leque": {"ancora": "BTCUSDT", "segunda_vaga": None},
+                     "boatos": [
+                         {"id": "BOATO-ENA", "tipo": "boato", "par": "ENAUSDT",
+                          "moeda": "ENA", "sentimento": "positivo",
+                          "probabilidade": 62, "fator_peso": 1.0,
+                          "fonte": "CoinTelegraph", "titulo": "Tether e Ethena",
+                          "publicado_ts": AGORA_TS - 3600,
+                          "registrado_ts": AGORA_TS - 3600},
+                         {"id": "BOATO-FRACO", "tipo": "boato", "par": "FETUSDT",
+                          "moeda": "FET", "sentimento": "positivo",
+                          "probabilidade": 59, "fator_peso": 0.59,
+                          "fonte": "CT", "titulo": "talvez",
+                          "publicado_ts": AGORA_TS - 3600,
+                          "registrado_ts": AGORA_TS - 3600},
+                         {"id": "BOATO-BTC", "tipo": "boato", "par": "BTCUSDT",
+                          "moeda": "BTC", "sentimento": "positivo",
+                          "probabilidade": 80, "fator_peso": 1.0,
+                          "fonte": "CT", "titulo": "btc",
+                          "publicado_ts": AGORA_TS - 3600,
+                          "registrado_ts": AGORA_TS - 3600},
+                         {"id": "BOATO-VELHO", "tipo": "boato", "par": "DOGEUSDT",
+                          "moeda": "DOGE", "sentimento": "positivo",
+                          "probabilidade": 90, "fator_peso": 1.0,
+                          "fonte": "CT", "titulo": "velho",
+                          "publicado_ts": AGORA_TS - 25 * 3600,
+                          "registrado_ts": AGORA_TS - 25 * 3600},
+                     ]}
+            pendentes = boatos_fortes_pendentes(dados, AGORA)
+            self.assertEqual([b["id"] for b in pendentes], ["BOATO-ENA"])
+            # 59% nao dispara; BTC ja esta no leque; velho expirou (24h)
+            self.assertTrue(marcar_boato_avaliado(dados, "BOATO-ENA"))
+            self.assertEqual(boatos_fortes_pendentes(dados, AGORA), [])
+
+        def test_efeito_boato_ignora_leque(self):
+            dados = {"leque": {"ancora": "BTCUSDT", "segunda_vaga": None},
+                     "boatos": [
+                         {"par": "ENAUSDT", "tipo": "boato",
+                          "sentimento": "positivo", "probabilidade": 62,
+                          "fator_peso": 1.0, "fonte": "CT", "titulo": "x",
+                          "publicado_ts": AGORA_TS - 60}]}
+            # efeito_sentimento (ciclo normal) zera fora do leque...
+            self.assertEqual(efeito_sentimento("ENAUSDT", dados, AGORA)[0], 0)
+            # ...mas o gatilho pesa o boato mesmo fora do leque
+            delta, _m, _d = efeito_boato("ENAUSDT", dados, AGORA)
+            self.assertEqual(delta, 1)
+
+        def test_alerta_novo_sem_pergunta(self):
+            item = {"tipo": "boato", "tipo_evento": "parceria",
+                    "par": "ENAUSDT", "moeda": "ENA", "sentimento": "positivo",
+                    "probabilidade": 62, "fonte": "CoinTelegraph",
+                    "url": "https://x/ena", "titulo": "Tether e Ethena",
+                    "publicado_ts": AGORA_TS, "registrado_ts": AGORA_TS}
+            texto = texto_alerta_fora_do_leque(item)
+            self.assertNotIn("voce decide", texto.lower())
+            self.assertNotIn("você decide", texto.lower())
+            self.assertNotIn("quer agir", texto.lower())
+            self.assertNotIn("?", texto)
+            self.assertIn("grupo vai avaliar", texto.lower())
+            self.assertIn("62%", texto)
+
+        def test_ethena_detectada(self):
+            self.assertEqual(moedas_no_texto("Ethena anuncia parceria"),
+                             ["ENAUSDT"])
+            self.assertEqual(moeda_no_texto("Tether e Ethena fecham acordo"),
+                             "ENA")
+            # Tether sozinho nao vira par invalido
+            self.assertEqual(moedas_no_texto("Tether anuncia reserva"), [])
+
+        def test_registro_rotacao_boato(self):
+            boato = {"id": "BOATO-ENA", "titulo": "Tether e Ethena",
+                     "probabilidade": 62, "fonte": "CT",
+                     "url": "https://x", "tipo_evento": "parceria",
+                     "sentimento": "positivo"}
+            reg = montar_registro_rotacao_boato(
+                "ENAUSDT", "BUY", 1, 1, 2, 2, boato,
+                {"sentimento": {"voto": "a favor"}},
+                "aprovado", "Grupo aprovou ENA para a segunda vaga.", AGORA)
+            self.assertEqual(reg["tipo"], "rotacao_boato")
+            self.assertEqual(reg["simbolo"], "ENAUSDT")
+            self.assertEqual(reg["score_ajustado"], 2)
+            self.assertEqual(reg["boato"]["probabilidade"], 62)
+            self.assertEqual(reg["consenso"], "aprovado")
 
         # -- varredura com eventos: tipos + alertas no resumo --
         def test_varredura_eventos_e_alertas(self):
