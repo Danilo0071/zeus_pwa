@@ -4125,7 +4125,7 @@ def _grafico_b2_json(chave):
         cache = st.session_state.get("grafico_leque_cache") or {}
         if isinstance(cache, dict) and cache.get("pares") and (agora - float(cache.get("ts") or 0)) < _GRAFICO_LEQUE_TTL_SEG:
             return list(cache["pares"])
-        pares = [p for p in (WATCHLIST_SYMBOLS or []) if isinstance(p, str) and p.strip()]
+        pares = [p for p in (_GRAFICO_WATCHLIST_LEGADA or []) if isinstance(p, str) and p.strip()]
         try:
             dados = b2_baixar(_GRAFICO_ARQUIVO_ESTUDOS, usar_cache=False)
             leque = (dados or {}).get("leque") if isinstance(dados, dict) else None
