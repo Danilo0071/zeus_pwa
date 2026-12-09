@@ -489,6 +489,14 @@ def b2_listar(prefixo, usar_cache=True):
             corpo = {"bucketId": bucket_alvo, "prefix": prefixo, "maxFileCount": 1000}
             if inicio:
                 corpo["startFileName"] = inicio
+            # REGRA B2 (E-20): orçamento — cada página de LIST conta
+            # (por conservadorismo: a fatia do bot cobre o total de
+            # transações do processo); ao bater a fatia, degrada.
+            try:
+                from zeus_b2_regra import orcamento_registrar_leitura as _orc_reg
+                _orc_reg("bot", log_fn=log)
+            except Exception:
+                pass
             r = requests.post(
                 f"{auth['api_url']}/b2api/v2/b2_list_file_names",
                 headers={"Authorization": auth["token"]},
@@ -542,6 +550,16 @@ class _B2ErroLeitura(Exception):
         self.estado = estado
 
 
+def _b2_ttl(chave, posicao_aberta=False):
+    """TTL de leitura com degradação (E-20): 900 s quando o bot estourou
+    a fatia (800/dia); senão o ttl_leitura normal da chave."""
+    try:
+        from zeus_b2_regra import orcamento_ttl as _orc_ttl
+        return _orc_ttl("bot", chave, posicao_aberta=posicao_aberta)
+    except Exception:
+        return 60 if (chave == "memoria/estado_trade.json" and posicao_aberta) else 300
+
+
 def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
     """Download do B2 com o motivo distinguido (fix SALVAR, §8.1).
 
@@ -559,6 +577,18 @@ def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
       #68). 404/403 nunca retentam. 401: limpa o token e tenta de
       novo com auth fresca (1x), em vez de limpar e desistir.
     """
+    # REGRA B2 (B2): portão de leitura — antes de qualquer rede E antes
+    # do cache (o cache nunca serve uma chave fora da allowlist).
+    # Recusa devolve ("erro", None): o chamador trata como falha de
+    # leitura e tenta de novo depois (sem rede, sem custo).
+    try:
+        from zeus_b2_regra import pode_baixar as _pode_baixar
+        _ok, _motivo = _pode_baixar(nome_arquivo)
+        if not _ok:
+            log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)" % (nome_arquivo, _motivo))
+            return "erro", None
+    except Exception:
+        pass
     if usar_cache and nome_arquivo in _cache_b2_arquivos:
         return "ok", _cache_b2_arquivos[nome_arquivo]
     auth = b2_authorize()
@@ -569,6 +599,13 @@ def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
         try:
             url = (f"{auth['download_url']}/file/{B2_BUCKET}/"
                    f"{urllib.parse.quote(nome_arquivo)}")
+            # REGRA B2 (E-20): orçamento — cada GET conta; ao bater a
+            # fatia do bot (800/dia), degrada até as 21:00.
+            try:
+                from zeus_b2_regra import orcamento_registrar_leitura as _orc_reg
+                _orc_reg("bot", log_fn=log)
+            except Exception:
+                pass
             r = requests.get(url, headers={"Authorization": auth["token"]},
                              timeout=(4, 8))
         except Exception:
@@ -616,11 +653,32 @@ def b2_baixar(nome_arquivo, usar_cache=False):
     precisa distinguir "ausente" de "erro" usa
     ``_b2_baixar_detalhado`` (ou ``_assistente_b2_get_estrito``).
     """
+    # REGRA B2 (B2): portão de leitura — antes de qualquer rede.
+    try:
+        from zeus_b2_regra import pode_baixar as _pode_baixar
+        _ok, _motivo = _pode_baixar(nome_arquivo)
+        if not _ok:
+            log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)" % (nome_arquivo, _motivo))
+            return None
+    except Exception:
+        pass
     _estado, dados = _b2_baixar_detalhado(nome_arquivo, usar_cache=usar_cache)
     return dados if _estado == "ok" else None
 
 
 def b2_salvar(nome_arquivo, dados):
+    # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
+    try:
+        from zeus_b2_regra import pode_gravar as _b2_regra_pode_gravar
+        _ok, _motivo = _b2_regra_pode_gravar(
+            nome_arquivo,
+            tamanho_bytes=len(__import__("json").dumps(
+                dados, ensure_ascii=False).encode("utf-8")))
+        if not _ok:
+            log("[B2-Regra] RECUSADO %s (%s)" % (nome_arquivo, _motivo))
+            return False
+    except Exception:
+        pass  # sem o módulo, segue o comportamento antigo (não trava o trade)
     auth = b2_authorize()
     if not auth:
         return False
@@ -662,6 +720,11 @@ def b2_salvar(nome_arquivo, dados):
 
 
 def _tg_fontes_b2_get(chave):
+    # REGRA B2 (E-27, exceção documentada): a listagem de memoria/ aqui é
+    # checagem fail-closed de existência (só quando o download direto de
+    # fontes.json falhou); os downloads passam por b2_baixar (com portão).
+    # Se memoria/ vier vazia, a função sonda a raiz "" (probe L695-699,
+    # descrito no docstring) — mesma checagem fail-closed, sem download.
     """Adaptador b2_get(chave) -> bytes para zeus_fontes.
 
     FileNotFoundError quando a chave nao existe; RuntimeError quando a
@@ -1450,7 +1513,6 @@ def estudar_e_salvar(tema):
             "criado_em": ts,
         }
         b2_salvar(f"estudo_trade/{slug}_{ts}.json", dados)
-        b2_salvar(f"memoria/{slug}_{ts}.json", dados)
 
         resumo_curto = _recortar_em_frases(resp, 300)
         _ultimos_aprendizados_sessao.append(f"{tema}: {resumo_curto}")
@@ -2809,10 +2871,10 @@ _leque_cache = {"ts": 0.0, "pares": None, "dados": None}  # "dados" = estudos_me
 
 
 def _leque_pares_cache():
-    """Leque vigente (BTC âncora + 2ª vaga do grupo) lido de estudos_mercado.json, com cache de 60 s.
+    """Leque vigente (BTC âncora + 2ª vaga do grupo) lido de estudos_mercado.json, com cache de 300 s.
     Sem módulo ou sem leitura do B2, devolve a watchlist legada — fail-open, nada muda."""
     agora = time.time()
-    if _leque_cache["pares"] is not None and agora - _leque_cache["ts"] < 60:
+    if _leque_cache["pares"] is not None and agora - _leque_cache["ts"] < _b2_ttl("memoria/estudos_mercado.json"):
         return list(_leque_cache["pares"])
     pares = list(WATCHLIST_SYMBOLS) or [BINANCE_SYMBOL]
     try:
@@ -3518,10 +3580,6 @@ def fechar_posicao(pos, motivo, simbolo=None):
     if ok:
         _salvar_pos(simbolo, ultima_ordem_ts=time.time(), ultimo_motivo_saida=motivo, pico_pct=0.0)
         log(f"[Trade] Posição {simbolo} fechada ({motivo}).")
-        b2_salvar(f"trades/log_{int(time.time())}.json", {
-            "simbolo": simbolo, "preco": pos["mark"], "decisao": {"acao": "FECHAR", "motivo": motivo},
-            "ordem": ordem, "ts": int(time.time()),
-        })
     else:
         log(f"[Trade] Falha ao fechar posição {simbolo} ({motivo}): {ordem}")
         _seguro(armar_protecoes_exchange, pos, None, None, nivel_prev, simbolo)
@@ -4821,11 +4879,7 @@ def _saida_consultar_analista(pos, simbolo, saida_ctx):
 
 
 def _registrar_wait(log_acao, motivo, preco):
-    """Salva log de WAIT no B2 no máximo 1x por LOG_WAIT_INTERVALO_SEG (evita ~96 arquivos/dia)."""
-    global _ultimo_log_wait_ts
-    if time.time() - _ultimo_log_wait_ts >= LOG_WAIT_INTERVALO_SEG:
-        b2_salvar(f"trades/log_{int(time.time())}.json", log_acao)
-        _ultimo_log_wait_ts = time.time()
+    """Log de WAIT local (o log por arquivo no B2 foi removido pela REGRA B2)."""
     log(f"[Trade] Aguardando (WAIT) em {preco}: {motivo}")
 
 
@@ -5379,7 +5433,6 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
             log_acao["decisao_6_secoes"] = _decisao_6_secoes(
                 sinal, simbolo, acao, preco, qtd_final, stop_pct, tp_pct, decisao.get("motivo", ""), sp)
         log_acao["ordem"] = ordem
-        b2_salvar(f"trades/log_{int(time.time())}.json", log_acao)
         if ok:
             decisao["tamanho"] = qtd_final
             # AL1 §5.2: liga a entrada ao evento que a provocou (None quando não houve).
@@ -5953,18 +6006,18 @@ def _tg_b2_propostas_saude():
             return "sem_credenciais"
     except Exception:
         return "falha_leitura"
+    # REGRA B2 (E-25/B2): sem listar prefixo — leitura direta da chave
+    # nomeada. _assistente_b2_get_estrito distingue "ausente"
+    # (FileNotFoundError) de "erro" (_B2ErroLeitura).
     try:
-        arquivos = b2_listar("memoria/")
-    except Exception:
-        return "falha_leitura"
-    nomes = {str((a or {}).get("fileName") or "") for a in (arquivos or [])}
-    if "memoria/propostas.json" not in nomes:
+        _assistente_b2_get_estrito("memoria/propostas.json")
+    except FileNotFoundError:
         return "sem_espelho"
-    try:
-        dados = b2_baixar("memoria/propostas.json")
+    except _B2ErroLeitura as exc:
+        return "sem_credenciais" if exc.estado == "sem_credenciais" else "falha_leitura"
     except Exception:
         return "falha_leitura"
-    return "ok" if dados is not None else "falha_leitura"
+    return "ok"
 
 
 def _tg_b2_pendentes_saude():
@@ -9240,6 +9293,17 @@ def _assistente_b2_get(chave):
     distinguir "ausente" de "erro" usa ``_assistente_b2_get_estrito``
     (fix SALVAR, §8.1).
     """
+    # REGRA B2 (B2): portão de leitura no adaptador injetado nos módulos
+    # de agentes (lembretes, alertas, lições, fontes...). Recusa = None,
+    # o contrato legado de "não consegui ler".
+    try:
+        from zeus_b2_regra import pode_baixar as _pode_baixar
+        _ok, _motivo = _pode_baixar(chave)
+        if not _ok:
+            log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)" % (chave, _motivo))
+            return None
+    except Exception:
+        pass
     try:
         dados = b2_baixar(chave)
     except Exception:
@@ -9590,6 +9654,7 @@ def _assistente_lembrete_criar(texto):
             b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
             b2_put=_assistente_b2_put, texto=texto,
             agora=_assistente_agora_brasilia())
+        _lembretes_cache["ts"] = 0.0  # REGRA B2 (E-10b): invalidar o cache
         return msg
     except Exception as exc:
         try:
@@ -9605,8 +9670,21 @@ def _assistente_lembrete_listar():
         return ("Ainda não consigo ver seus lembretes aqui "
                 "(módulo de rotina indisponível).")
     try:
-        lembretes, erro = _ROTINA_FORTE_MOD.carregar_lembretes(
-            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+        try:
+            from zeus_b2_regra import ttl_leitura as _ttl_leitura
+            _ttl_lembretes = _b2_ttl("memoria/lembretes.json")
+        except Exception:
+            _ttl_lembretes = 300
+        _agora_cache = time.time()
+        if (_lembretes_cache.get("lista") is not None
+                and _agora_cache - _lembretes_cache.get("ts", 0) < _ttl_lembretes):
+            lembretes, erro = _lembretes_cache["lista"], False
+        else:
+            lembretes, erro = _ROTINA_FORTE_MOD.carregar_lembretes(
+                b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+            if not erro:
+                _lembretes_cache["ts"] = _agora_cache
+                _lembretes_cache["lista"] = lembretes
     except Exception:
         return "Não consegui ler seus lembretes no B2 agora. Tenta de novo em um minuto."
     if erro:
@@ -9629,6 +9707,7 @@ def _assistente_lembrete_cancelar(texto, argumento):
             b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
             b2_put=_assistente_b2_put, alvo=argumento or texto,
             agora=_assistente_agora_brasilia())
+        _lembretes_cache["ts"] = 0.0  # REGRA B2 (E-10b): invalidar o cache
         return msg
     except Exception as exc:
         try:
@@ -9650,6 +9729,7 @@ def _assistente_alerta_criar(texto, argumento):
             b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
             b2_put=_assistente_b2_put, argumento=argumento,
             agora=_assistente_agora_brasilia())
+        _alertas_cache["ts"] = 0.0  # REGRA B2 (E-10): invalidar o cache
         return msg
     except Exception as exc:
         try:
@@ -9665,8 +9745,21 @@ def _assistente_alerta_listar():
         return ("Ainda não consigo ver seus alertas de preço aqui "
                 "(módulo de alertas indisponível).")
     try:
-        alertas, erro = _ALERTAS_PRECO_MOD.carregar_alertas(
-            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+        try:
+            from zeus_b2_regra import ttl_leitura as _ttl_leitura
+            _ttl_alertas = _b2_ttl("memoria/alertas.json")
+        except Exception:
+            _ttl_alertas = 300
+        _agora_cache = time.time()
+        if (_alertas_cache.get("lista") is not None
+                and _agora_cache - _alertas_cache.get("ts", 0) < _ttl_alertas):
+            alertas, erro = _alertas_cache["lista"], False
+        else:
+            alertas, erro = _ALERTAS_PRECO_MOD.carregar_alertas(
+                b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+            if not erro:
+                _alertas_cache["ts"] = _agora_cache
+                _alertas_cache["lista"] = alertas
     except Exception:
         return "Não consegui ler seus alertas no B2 agora. Tenta de novo em um minuto."
     if erro:
@@ -9689,6 +9782,7 @@ def _assistente_alerta_cancelar(texto, argumento):
             b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
             b2_put=_assistente_b2_put, alvo=argumento or texto,
             agora=_assistente_agora_brasilia())
+        _alertas_cache["ts"] = 0.0  # REGRA B2 (E-10): invalidar o cache
         return msg
     except Exception as exc:
         try:
@@ -9790,11 +9884,23 @@ def _assistente_montar_resumo_noite():
     except Exception:
         propostas = []
     lembretes = []
-    if _ROTINA_FORTE_MOD is not None:
+    # REGRA B2 (E-10b): cache de lembretes.json (TTL 300 s).
+    try:
+        from zeus_b2_regra import ttl_leitura as _ttl_leitura
+        _ttl_lembretes = _b2_ttl("memoria/lembretes.json")
+    except Exception:
+        _ttl_lembretes = 300
+    _agora_cache = time.time()
+    if (_lembretes_cache.get("lista") is not None
+            and _agora_cache - _lembretes_cache.get("ts", 0) < _ttl_lembretes):
+        lembretes = _lembretes_cache["lista"]
+    elif _ROTINA_FORTE_MOD is not None:
         try:
             lembretes, _erro = _ROTINA_FORTE_MOD.carregar_lembretes(
                 b2_get=_assistente_b2_get,
                 b2_existe=_assistente_b2_existe)
+            _lembretes_cache["ts"] = _agora_cache
+            _lembretes_cache["lista"] = lembretes
         except Exception:
             lembretes = []
     temas = _assistente_temas()
@@ -9812,6 +9918,9 @@ def _assistente_montar_resumo_noite():
             % agora.strftime("%d/%m/%Y"))
 
 
+_lembretes_cache = {"ts": 0.0, "lista": None}  # REGRA B2 (E-10b): cache de lembretes.json (TTL 300 s)
+
+
 def _assistente_verificar_lembretes(estado):
     """Dispara os lembretes vencidos (texto + voz). Nunca levanta.
     B2 ilegivel: nao dispara nada e tenta de novo no proximo minuto.
@@ -9822,8 +9931,21 @@ def _assistente_verificar_lembretes(estado):
         return
     try:
         agora_ts = time.time()
-        lembretes, erro = _ROTINA_FORTE_MOD.carregar_lembretes(
-            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+        try:
+            from zeus_b2_regra import ttl_leitura as _ttl_leitura
+            _ttl_lembretes = _b2_ttl("memoria/lembretes.json")
+        except Exception:
+            _ttl_lembretes = 300
+        _agora_cache = time.time()
+        if (_lembretes_cache.get("lista") is not None
+                and _agora_cache - _lembretes_cache.get("ts", 0) < _ttl_lembretes):
+            lembretes, erro = _lembretes_cache["lista"], False
+        else:
+            lembretes, erro = _ROTINA_FORTE_MOD.carregar_lembretes(
+                b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+            if not erro:
+                _lembretes_cache["ts"] = _agora_cache
+                _lembretes_cache["lista"] = lembretes
         if erro:
             log("[Lembretes] B2 ilegível — nenhum disparo; tento de novo no próximo minuto.")
             return
@@ -9850,6 +9972,7 @@ def _assistente_verificar_lembretes(estado):
                 _assistente_b2_put, nova_lista):
             log("[Lembretes] ENVIEI %d lembrete(s) mas NÃO consegui gravar no B2 — ids guardados no estado local para não duplicar."
                 % len(ids_ok))
+        _lembretes_cache["ts"] = 0.0  # REGRA B2 (E-10b): invalidar o cache
         disparados_memoria.update(i for i in ids_ok if i)
         estado["lembretes_disparados"] = sorted(disparados_memoria)[-200:]
         _assistente_estado_salvar(estado)
@@ -9858,6 +9981,9 @@ def _assistente_verificar_lembretes(estado):
             log("[Lembretes] erro ao verificar lembretes: %s" % exc)
         except Exception:
             pass
+
+
+_alertas_cache = {"ts": 0.0, "lista": None}  # REGRA B2 (E-10): cache de alertas.json (TTL 300 s)
 
 
 def _assistente_verificar_alertas_preco(estado):
@@ -9873,8 +9999,38 @@ def _assistente_verificar_alertas_preco(estado):
     if _ALERTAS_PRECO_MOD is None:
         return
     try:
-        alertas, erro = _ALERTAS_PRECO_MOD.carregar_alertas(
-            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+        # REGRA B2 (E-20): orçamento estourado e nenhum alerta ativo em
+        # cache -> pula a leitura de alertas.json; o analista ainda roda
+        # com a lista em cache (não há alerta de usuário para disparar).
+        # (Sem cache ainda — primeira carga — a leitura acontece 1x
+        # para saber se há alerta ativo.)
+        if _alertas_cache.get("lista") is not None and not any(
+                isinstance(a, dict) and a.get("status") == "ativo"
+                for a in (_alertas_cache.get("lista") or [])):
+            try:
+                from zeus_b2_regra import orcamento_degradado as _orc_deg
+                from zeus_b2_regra import orcamento_log_degradacao as _orc_log
+                if _orc_deg("bot"):
+                    _orc_log("bot", log)
+                    _assistente_verificar_cruzamentos_analista(estado, _alertas_cache["lista"], {}, [])
+                    return
+            except Exception:
+                pass
+        try:
+            from zeus_b2_regra import ttl_leitura as _ttl_leitura
+            _ttl_alertas = _b2_ttl("memoria/alertas.json")
+        except Exception:
+            _ttl_alertas = 300
+        _agora_cache = time.time()
+        if (_alertas_cache.get("lista") is not None
+                and _agora_cache - _alertas_cache.get("ts", 0) < _ttl_alertas):
+            alertas, erro = _alertas_cache["lista"], False
+        else:
+            alertas, erro = _ALERTAS_PRECO_MOD.carregar_alertas(
+                b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe)
+            if not erro:
+                _alertas_cache["ts"] = _agora_cache
+                _alertas_cache["lista"] = alertas
         if erro:
             log("[AlertasPreco] B2 ilegível — nenhum disparo; tento de novo no próximo minuto.")
             return
@@ -9920,6 +10076,7 @@ def _assistente_verificar_alertas_preco(estado):
                 _assistente_b2_put, nova_lista):
             log("[AlertasPreco] ENVIEI %d alerta(s) mas NÃO consegui gravar no B2 — ids guardados no estado local para não duplicar."
                 % len(ids_ok))
+        _alertas_cache["ts"] = 0.0  # REGRA B2 (E-10): invalidar o cache
         disparados_memoria.update(i for i in ids_ok if i)
         estado["alertas_preco_disparados"] = sorted(disparados_memoria)[-200:]
         _assistente_estado_salvar(estado)
@@ -11284,6 +11441,61 @@ def _assistente_responder_interno(texto, chat_id):
 
 
 # ================= TELEGRAM LOOP (MAIN) =================
+_E13_MEMORIA_CACHE = {"ts": 0.0, "fatos": None, "licoes": None}  # REGRA B2 (E-13): cache de chaves nomeadas (TTL 300 s)
+
+
+def _bot_memoria_nomeada(texto):
+    """Resposta direta das chaves nomeadas (fatos; licoes só p/ trade).
+
+    Devolve a linha "📚 Da minha memória: ..." ou None. Nunca levanta."""
+    try:
+        from zeus_b2_regra import ttl_leitura as _ttl_leitura
+        _ttl = _ttl_leitura("memoria/fatos.json")
+    except Exception:
+        _ttl = 300
+    _agora = time.time()
+    if (_E13_MEMORIA_CACHE.get("fatos") is not None
+            and _agora - _E13_MEMORIA_CACHE.get("ts", 0) < _ttl):
+        _fatos = _E13_MEMORIA_CACHE["fatos"]
+    else:
+        try:
+            _fatos = b2_baixar("memoria/fatos.json")
+        except Exception:
+            _fatos = None
+        _E13_MEMORIA_CACHE["ts"] = _agora
+        _E13_MEMORIA_CACHE["fatos"] = _fatos
+    for _fato in (_fatos or []):
+        if not isinstance(_fato, dict):
+            continue
+        _pergunta_fato = str(_fato.get("p") or "")
+        if _pergunta_fato and (texto.lower() in _pergunta_fato.lower()
+                               or _pergunta_fato.lower() in texto.lower()):
+            return "📚 Da minha memória:\n\n%s" % _fato.get("r", "")
+    if any(k in texto.lower() for k in ("trade", "alavanc", "grafico", "gráfico", "suporte", "risco", "mercado", "btc", "futuros")):
+        if (_E13_MEMORIA_CACHE.get("licoes") is not None
+                and _agora - _E13_MEMORIA_CACHE.get("ts", 0) < _ttl):
+            _licoes = _E13_MEMORIA_CACHE["licoes"]
+        else:
+            try:
+                _licoes = b2_baixar("memoria/licoes_trades.json")
+            except Exception:
+                _licoes = None
+            _E13_MEMORIA_CACHE["ts"] = _agora
+            _E13_MEMORIA_CACHE["licoes"] = _licoes
+        if isinstance(_licoes, dict):
+            for _lista in (_licoes.get("padroes_positivos") or [], _licoes.get("alertas_negativos") or []):
+                for _licao in (_lista or []):
+                    if not isinstance(_licao, dict):
+                        continue
+                    _motivo = str(_licao.get("motivo") or "")
+                    _simbolo = str(_licao.get("simbolo") or "")
+                    if (_motivo and texto.lower() in _motivo.lower()) or (_simbolo and _simbolo.lower() in texto.lower()):
+                        return ("📚 Da minha memória:\n\n%s %s: líquido %+.4f USDT — %s"
+                                % (_simbolo, _licao.get("lado") or "",
+                                   float(_licao.get("resultado_liquido_usdt") or 0.0), _motivo))
+    return None
+
+
 def gerar_resposta(texto):
     global _FONTES_FALHA_PENDENTE
     # Aviso honesto pendente (a fonte direta falhou antes da LLM):
@@ -11296,13 +11508,13 @@ def gerar_resposta(texto):
         top = estudos[0]
         return f"📘 De estudo_trade/ ({top.get('topico','')}):\n\n{top.get('resumo','')}"
 
-    arquivos = b2_listar("memoria/")
-    for arq in reversed(arquivos[-5:]):
-        if arq["fileName"] in (ARQUIVO_LICOES_B2, ARQUIVO_ESTADO_B2):
-            continue
-        dados = b2_baixar(arq["fileName"], usar_cache=True)
-        if isinstance(dados, dict) and texto.lower() in dados.get("topico", "").lower():
-            return f"📚 Da minha memória:\n\n{dados.get('resumo', '')}"
+    # REGRA B2 (E-13): sem scan de prefixo — leitura de chaves nomeadas
+    # com TTL 300 s (fatos; licoes_trades só se a pergunta for de trade),
+    # via b2_baixar (com portão). Zero scan de prefixo memoria/ e zero
+    # downloads de chaves sem nome.
+    _memoria_nomeada = _bot_memoria_nomeada(texto)
+    if _memoria_nomeada:
+        return _memoria_nomeada
 
     contexto, _urls_web = buscar_web(texto, retornar_urls=True)
     prompt = (
@@ -11458,6 +11670,9 @@ def _tg_curiosidade_responder(texto, chat_id):
 
 
 def _tg_versao():
+    # REGRA B2 (E-27, exceção documentada): a listagem de memoria/ aqui só
+    # conta arquivos para uma linha de diagnóstico ("zeus versão"), sob
+    # demanda; 1 LIST por comando, Classe C, nenhum download.
     """Diagnostico do processo ao vivo ("zeus versao"): detector,
     safety net de volume e cliente Spotify. Existe porque o log do
     host nao e acessivel: sem ele, uma falha de roteamento ao vivo

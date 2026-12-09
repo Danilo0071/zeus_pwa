@@ -28,6 +28,7 @@ disparado_ts e preco_disparo) e nunca mais e avaliado. O detector
 import json
 import random
 import re
+import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
@@ -1033,11 +1034,37 @@ def tick_cruzamentos(cruz_estado, precos, ema200_por_par, open24h_por_par,
 # Registro B2 (memoria/estudos_mercado.json, array cruzamentos[])
 # ---------------------------------------------------------------------------
 
+_CRZ_CACHE = {"ts": 0.0, "dados": None}  # REGRA B2 (E-10c): cache de estudos_mercado.json (TTL 300 s)
+
+
+def _b2_ttl_crz():
+    """TTL de leitura com degradação (E-20): 900 s quando o bot estourou
+    a fatia; senão o ttl_leitura normal de estudos_mercado.json (300 s)."""
+    try:
+        from zeus_b2_regra import orcamento_ttl as _orc_ttl
+        return _orc_ttl("bot", ESTUDOS_CHAVE)
+    except Exception:
+        return 300
+
+
 def carregar_cruzamentos(b2_get, b2_existe):
     """(dados, erro): o dict inteiro de estudos_mercado.json (as outras
     chaves — P7, limiar — são preservadas na escrita). Ausente -> ({},
     False). Ilegível/corrompido -> (None, True): quem chama NÃO
     sobrescreve e tenta de novo depois (mesma regra da #79)."""
+    # REGRA B2 (E-10c): cache com TTL 300 s. O dict em cache é o mesmo
+    # objeto que varrer_expirados muta e salva — o cache segue
+    # consistente sem invalidação (a mutação é in-place). Erro não é
+    # cacheado (dados None volta a tentar na próxima chamada).
+    try:
+        from zeus_b2_regra import ttl_leitura as _ttl_leitura
+        _ttl_crz = _b2_ttl_crz()
+    except Exception:
+        _ttl_crz = 300
+    _agora = time.time()
+    if (_CRZ_CACHE.get("dados") is not None
+            and _agora - _CRZ_CACHE.get("ts", 0) < _ttl_crz):
+        return _CRZ_CACHE["dados"], False
     try:
         bruto = b2_get(ESTUDOS_CHAVE)
         falhou = False
@@ -1059,6 +1086,8 @@ def carregar_cruzamentos(b2_get, b2_existe):
         return None, True
     if not isinstance(dados, dict):
         return None, True
+    _CRZ_CACHE["ts"] = _agora
+    _CRZ_CACHE["dados"] = dados
     return dados, False
 
 

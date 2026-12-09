@@ -168,6 +168,18 @@ class ClienteB2:
     def get(self, chave):
         """Devolve o objeto JSON, ou None. Levanta FileNotFoundError
         quando a chave comprovadamente NAO existe (404)."""
+        # REGRA B2 (B2): portão de leitura — antes de qualquer rede.
+        try:
+            from zeus_b2_regra import pode_baixar as _pode_baixar
+            _ok, _motivo = _pode_baixar(chave)
+            if not _ok:
+                _log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)" % (chave, _motivo))
+                raise RuntimeError("REGRA B2: download recusado: %s (%s)"
+                                   % (chave, _motivo))
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
         auth = self._authorize()
         if not auth or not self.bucket:
             raise RuntimeError("B2 sem credenciais")
@@ -176,6 +188,13 @@ class ClienteB2:
                 url = "%s/file/%s/%s" % (
                     auth["download_url"], self.bucket,
                     urllib.parse.quote(chave))
+                # REGRA B2 (E-20): orçamento — cada GET conta; ao bater a
+                # fatia do monitor (1200/dia), degrada até as 21:00.
+                try:
+                    from zeus_b2_regra import orcamento_registrar_leitura as _orc_reg
+                    _orc_reg("monitor", log_fn=_log)
+                except Exception:
+                    pass
                 r = requests.get(url, headers={"Authorization": auth["token"]},
                                  timeout=(4, 8))
             except Exception:
@@ -209,6 +228,18 @@ class ClienteB2:
             raise
 
     def put(self, chave, dados):
+        # REGRA B2 (§7.1): portão antes de qualquer put.
+        try:
+            from zeus_b2_regra import pode_gravar as _regrar
+            _ok, _motivo = _regrar(
+                chave,
+                tamanho_bytes=len(__import__("json").dumps(
+                    dados, ensure_ascii=False).encode("utf-8")))
+            if not _ok:
+                _log("[B2-Regra] RECUSADO %s (%s)" % (chave, _motivo))
+                return False
+        except Exception:
+            pass
         auth = self._authorize()
         if not auth:
             return False

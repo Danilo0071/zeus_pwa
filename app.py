@@ -1996,7 +1996,7 @@ def _secret(key: str, default: str = "") -> str:
 # ------------------------------------------------------------
 DB_FILE = "zeus_chat.db"
 COFRE_DB_KEY = "banco/zeus_chat.db"
-COFRE_INTERVALO_SEG = 5     # no máximo 1 envio a cada 5 s (o resto fica pendente)
+COFRE_INTERVALO_SEG = 60    # REGRA B2 (E-17): no máximo 1 sync a cada 60 s (download + envio)
 COFRE_BACKOFF_SEG = 30      # após uma falha, espera antes de tentar de novo
 
 
@@ -2226,10 +2226,16 @@ def _processar_bytes_nuvem(corpo: bytes) -> str:
 def _baixar_e_mesclar(cliente, bucket: str) -> str:
     """Retorna 'mesclado' | 'ausente' | 'vazio'. Levanta exceção em qualquer falha REAL."""
     ctx = _cofre_ctx()
+    # REGRA B2 (E-17): download do DB no máx. 1x/60 s por sessão. O
+    # throttle fica no funil — cobre sincronizar_db_cofre E
+    # baixar_db_cofre (get_recent_context chama direto, sem backoff).
+    if ctx.get("nuvem_ok") and time.time() - float(ctx.get("ultimo_download", 0) or 0) < 60:
+        return "mesclado"
     _, _, key_id, app_key = _obter_config_cofre()
     try:
         corpo = _baixar_corpo_s3(cliente, bucket)
         ctx["modo_ativo"] = "s3"
+        ctx["ultimo_download"] = time.time()
         return _processar_bytes_nuvem(corpo)
     except Exception as e_s3:
         if _eh_nao_encontrado(e_s3):
@@ -2239,6 +2245,7 @@ def _baixar_e_mesclar(cliente, bucket: str) -> str:
             try:
                 corpo = _baixar_corpo_b2_nativo(key_id, app_key, bucket)
                 ctx["modo_ativo"] = "b2sdk"
+                ctx["ultimo_download"] = time.time()
                 if not corpo:
                     ctx["nuvem_ok"], ctx["resultado_download"] = True, "ausente"
                     return "ausente"
@@ -2249,6 +2256,13 @@ def _baixar_e_mesclar(cliente, bucket: str) -> str:
 
 
 def _enviar_para_nuvem(cliente, bucket: str, corpo: bytes):
+    # REGRA B2 (E-22/B4): portão próprio do upload do chat DB — o
+    # _enviar_corpo_s3 só é chamado daqui, então o portão no funil
+    # cobre o put_object direto. Levantar é seguro: sincronizar_db_cofre
+    # captura a exceção e marca bloqueado_ate (fail-closed preservado).
+    if len(corpo or b"") > 50 * 1024 * 1024:
+        raise RuntimeError("REGRA B2: chat DB acima de 50 MB (%d bytes)"
+                           % len(corpo or b""))
     ctx = _cofre_ctx()
     _, _, key_id, app_key = _obter_config_cofre()
     if ctx.get("modo_ativo") == "b2sdk" and key_id and app_key:
@@ -2474,6 +2488,14 @@ def salvar_arquivo_cofre(nome_arquivo: str, conteudo: str) -> tuple[bool, str]:
         nome_limpo = f"cofre/{nome_limpo}"
 
     dados = (conteudo or "").encode("utf-8")
+    # REGRA B2 (E-23/B4): portão próprio — só cofre/ e no máx. 25 MB.
+    # (O teto de 25 MB já existia em pode_gravar; aqui ele é aplicado
+    # no caminho que importa, que não passa por pode_gravar. Cobre os
+    # dois puts da função: S3 e o fallback b2sdk.)
+    if not nome_limpo.startswith("cofre/"):
+        return False, "REGRA B2: só o prefixo cofre/ é permitido aqui."
+    if len(dados) > 25 * 1024 * 1024:
+        return False, "REGRA B2: arquivo acima de 25 MB."
     cliente, bucket = _obter_cliente_cofre()
     ctx = _cofre_ctx()
     _, _, key_id, app_key = _obter_config_cofre()
@@ -6276,7 +6298,9 @@ import urllib.parse as _zf_uparse
 import urllib.request as _zf_ureq
 from difflib import SequenceMatcher as _zf_SeqMatcher
 
-_ZF_PROTEGIDOS = {"banco/zeus_chat.db", "autonomo/diario.json", "memoria/fatos.json"}
+_ZF_PROTEGIDOS = {"banco/zeus_chat.db", "memoria/fatos.json",
+                  "memoria/historico_trades.json", "memoria/estado_trade.json",
+                  "memoria/lote_atual.json", "memoria/estudos_mercado.json"}
 
 
 def _zf_secret_limpo(chave: str, padrao: str = "") -> str:
@@ -6364,11 +6388,47 @@ def _zf_b2_exec(fn_s3):
 
 def zf_b2_put_v2(chave: str, dados: bytes | str, ctype: str = "application/octet-stream"):
     body = dados.encode("utf-8") if isinstance(dados, str) else dados
+    # REGRA B2 (§7.1): portão antes de qualquer put.
+    try:
+        from zeus_b2_regra import pode_gravar as _regrar
+        _ok, _motivo = _regrar(chave, tamanho_bytes=len(body))
+        if not _ok:
+            return False, f"Recusado pela REGRA B2: {chave} ({_motivo})"
+    except Exception:
+        pass
     _zf_b2_exec(lambda s3, b: s3.put_object(Bucket=b, Key=chave, Body=body, ContentType=ctype))
     return True, f"Salvo no B2: {chave}"
 
 
 def zf_b2_get_v2(chave: str) -> bytes:
+    # REGRA B2 (B2 v2): portão de leitura no funil — antes de qualquer
+    # rede. Recusa levanta RuntimeError com o motivo. Contratos
+    # preservados: _zf_trader_b2_get distingue FileNotFoundError
+    # (ausente) de erro (None) — a recusa é erro, não ausência;
+    # zf_b2_ler_csv_candles tenta o próximo candidato em qualquer
+    # exceção; _zf_pendencias_candidatos devolve None em erro. Os 2
+    # fallbacks do leitor de CSVs (binance/<SIM>_<ITV>_ultimo.csv,
+    # candles/<SIM>_<ITV>.csv) estão na allowlist. A Fase C
+    # (_grafico_b2_json) lê só chaves allowlist (estudos_mercado,
+    # posicoes_abertas, historico_trades) — o portão não a quebra.
+    # Sem o módulo, segue o comportamento antigo (fail-open, M6).
+    try:
+        from zeus_b2_regra import pode_baixar as _pode_baixar
+        _ok, _motivo = _pode_baixar(chave)
+        if not _ok:
+            raise RuntimeError("REGRA B2: download recusado: %s (%s)"
+                               % (chave, _motivo))
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
+    # REGRA B2 (E-20): orçamento — cada GET conta; ao bater a fatia do
+    # app (300/dia), degrada até as 21:00.
+    try:
+        from zeus_b2_regra import orcamento_registrar_leitura as _orc_reg
+        _orc_reg("app", log_fn=log)
+    except Exception:
+        pass
     return _zf_b2_exec(lambda s3, b: s3.get_object(Bucket=b, Key=chave)["Body"].read())
 
 
@@ -6401,8 +6461,14 @@ def _zf_norm_txt(txt: str) -> str:
 
 
 def zf_mem_ler(forcar: bool = False) -> list[dict]:
+    # REGRA B2 (E-20): TTL 120 s, 900 s quando o app estourou a fatia.
+    try:
+        from zeus_b2_regra import orcamento_degradado as _orc_deg
+        _ttl_mem = 900 if _orc_deg("app") else 120
+    except Exception:
+        _ttl_mem = 120
     cache = st.session_state.get("_zf_mem_cache")
-    if cache and not forcar and (time.time() - cache["ts"] < 120):
+    if cache and not forcar and (time.time() - cache["ts"] < _ttl_mem):
         return cache["fatos"]
     try:
         raw = zf_b2_get_v2(_ZF_MEM_KEY)
@@ -9910,6 +9976,15 @@ if "_zf_b2_cliente" not in globals() and "_zf_b2_s3_resiliente" in globals():
 
 if "_zf_b2_get" not in globals() and "zf_b2_get_v2" in globals():
     def _zf_b2_get(chave: str):
+        # REGRA B2 (E-24/B2): portão de leitura no caminho S3 — o
+        # {ts}.csv (denylist) é recusado e só o _ultimo.csv volta.
+        try:
+            from zeus_b2_regra import pode_baixar as _pode_baixar
+            _ok, _motivo = _pode_baixar(chave)
+            if not _ok:
+                return None, "recusado_pela_regra_b2: %s" % _motivo
+        except Exception:
+            pass
         try:
             dados = zf_b2_get_v2(chave)
             return dados, "ok"
@@ -9925,6 +10000,18 @@ if "zf_b2_salvar" not in globals() and "zf_b2_put_v2" in globals():
 
 def zf_b2_salvar_seguro(chave: str, conteudo, content_type: str = "text/plain; charset=utf-8"):
     """Salva no Backblaze B2 usando as funcoes ja existentes do app (sem depender de b2sdk)."""
+    # REGRA B2 (E-05): portão antes de qualquer put — o fallback via
+    # _zf_b2_cliente faz put_object direto e não passa por zf_b2_put_v2
+    # (E-04). Recusa devolve (False, ...) sem tocar na rede; sem o
+    # módulo, segue o comportamento antigo (fail-open, M6).
+    try:
+        from zeus_b2_regra import pode_gravar as _regrar
+        _corpo_gate = conteudo.encode("utf-8") if isinstance(conteudo, str) else (conteudo or b"")
+        _ok, _motivo = _regrar(chave, tamanho_bytes=len(_corpo_gate))
+        if not _ok:
+            return False, "Recusado pela REGRA B2: %s (%s)" % (chave, _motivo)
+    except Exception:
+        pass
     fn_save = globals().get("zf_b2_salvar")
     if callable(fn_save):
         try:
@@ -10138,11 +10225,6 @@ def zf_modo_trader_b2(prompt_usuario: str) -> str:
         f"- **Dados B2:** {json.dumps(ultimo, ensure_ascii=False)}\n\n"
         f"{parecer_tecnico}\n"
     )
-    ok_md, msg_md = zf_b2_salvar_seguro(
-        f"autonomia/trader/analise_{simbolo.lower()}_{intervalo}_{ts}.md",
-        relatorio,
-        "text/markdown; charset=utf-8",
-    )
     log_b2.append(msg_md if ok_md else f"Aviso: {msg_md}")
 
     payload_json = {
@@ -10348,10 +10430,8 @@ def zf_coletar_analisar_binance(simbolo: str = "BTCUSDT", intervalo: str = "1h",
 
     ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
     base = f"dados/binance/{simbolo}_{intervalo}"
-    zf_b2_put_v2(f"{base}_{ts_tag}.csv", buf.getvalue(), "text/csv; charset=utf-8")
     zf_b2_put_v2(f"{base}_ultimo.csv", buf.getvalue(), "text/csv; charset=utf-8")
     svg = _zf_svg_linha(f"{simbolo} {intervalo} fechamento", closes, ini, fim)
-    zf_b2_put_v2(f"dados/graficos/{simbolo}_{intervalo}.svg", svg, "image/svg+xml")
 
     sma20 = sum(closes[-20:]) / min(len(closes), 20)
     ema9 = closes[0]
@@ -10435,7 +10515,6 @@ def zf_trader_rapido_b2(prompt_usuario: str) -> str:
 
     texto_final = "\n".join(relatorio)
     ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    zf_b2_put_v2(f"autonomia/trader/analise_{simbolo.lower()}_{intervalo}_{ts_tag}.md", texto_final, "text/markdown; charset=utf-8")
     return texto_final
 # ==============================================================================
 # CAMADA 4 - DIAGNOSTICO RAPIDO + MINI PAINEL TRADER/DIAGNOSTICO (SEM DUPLICAR SIDEBAR)
@@ -11120,6 +11199,13 @@ def b2_listar(prefixo, usar_cache=True):
             corpo = {"bucketId": bucket_alvo, "prefix": prefixo, "maxFileCount": 1000}
             if inicio:
                 corpo["startFileName"] = inicio
+            # REGRA B2 (E-20): orçamento — cada página de LIST conta
+            # (por conservadorismo); ao bater a fatia, degrada.
+            try:
+                from zeus_b2_regra import orcamento_registrar_leitura as _orc_reg
+                _orc_reg("app", log_fn=log)
+            except Exception:
+                pass
             r = requests.post(
                 f"{auth['api_url']}/b2api/v2/b2_list_file_names",
                 headers={"Authorization": auth["token"]},
@@ -11146,6 +11232,16 @@ def b2_listar(prefixo, usar_cache=True):
 
 def b2_baixar(nome_arquivo, usar_cache=False):
     """usar_cache=True só para arquivos que nunca são sobrescritos (estudos, logs)."""
+    # REGRA B2 (B2): portão de leitura — antes de qualquer rede E antes
+    # do cache (o cache nunca serve uma chave fora da allowlist).
+    try:
+        from zeus_b2_regra import pode_baixar as _pode_baixar
+        _ok, _motivo = _pode_baixar(nome_arquivo)
+        if not _ok:
+            log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)" % (nome_arquivo, _motivo))
+            return None
+    except Exception:
+        pass
     if usar_cache and nome_arquivo in _cache_b2_arquivos:
         return _cache_b2_arquivos[nome_arquivo]
     auth = b2_authorize()
@@ -11153,6 +11249,13 @@ def b2_baixar(nome_arquivo, usar_cache=False):
         return None
     try:
         url = f"{auth['download_url']}/file/{B2_BUCKET}/{urllib.parse.quote(nome_arquivo)}"
+        # REGRA B2 (E-20): orçamento — cada GET conta (a cópia dormente
+        # partilha o contador do app); ao bater a fatia, degrada.
+        try:
+            from zeus_b2_regra import orcamento_registrar_leitura as _orc_reg
+            _orc_reg("app", log_fn=log)
+        except Exception:
+            pass
         r = requests.get(url, headers={"Authorization": auth["token"]}, timeout=(4, 8))
         if r.status_code == 200:
             dados = r.json()
@@ -11169,6 +11272,18 @@ def b2_baixar(nome_arquivo, usar_cache=False):
 
 
 def b2_salvar(nome_arquivo, dados):
+    # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
+    try:
+        from zeus_b2_regra import pode_gravar as _b2_regra_pode_gravar
+        _ok, _motivo = _b2_regra_pode_gravar(
+            nome_arquivo,
+            tamanho_bytes=len(__import__("json").dumps(
+                dados, ensure_ascii=False).encode("utf-8")))
+        if not _ok:
+            log("[B2-Regra] RECUSADO %s (%s)" % (nome_arquivo, _motivo))
+            return False
+    except Exception:
+        pass  # sem o módulo, segue o comportamento antigo (não trava o trade)
     auth = b2_authorize()
     if not auth:
         return False
@@ -11774,7 +11889,6 @@ def estudar_e_salvar(tema):
             "criado_em": ts,
         }
         b2_salvar(f"estudo_trade/{slug}_{ts}.json", dados)
-        b2_salvar(f"memoria/{slug}_{ts}.json", dados)
 
         resumo_curto = _recortar_em_frases(resp, 300)
         _ultimos_aprendizados_sessao.append(f"{tema}: {resumo_curto}")
@@ -12867,10 +12981,6 @@ def fechar_posicao(pos, motivo, simbolo=None):
     if ok:
         _salvar_pos(simbolo, ultima_ordem_ts=time.time(), ultimo_motivo_saida=motivo, pico_pct=0.0)
         log(f"[Trade] Posição {simbolo} fechada ({motivo}).")
-        b2_salvar(f"trades/log_{int(time.time())}.json", {
-            "simbolo": simbolo, "preco": pos["mark"], "decisao": {"acao": "FECHAR", "motivo": motivo},
-            "ordem": ordem, "ts": int(time.time()),
-        })
     else:
         log(f"[Trade] Falha ao fechar posição {simbolo} ({motivo}): {ordem}")
         _seguro(armar_protecoes_exchange, pos, None, None, nivel_prev, simbolo)
@@ -13251,11 +13361,7 @@ def _linha_bloqueios(janela_seg=3600):
 
 
 def _registrar_wait(log_acao, motivo, preco):
-    """Salva log de WAIT no B2 no máximo 1x por LOG_WAIT_INTERVALO_SEG (evita ~96 arquivos/dia)."""
-    global _ultimo_log_wait_ts
-    if time.time() - _ultimo_log_wait_ts >= LOG_WAIT_INTERVALO_SEG:
-        b2_salvar(f"trades/log_{int(time.time())}.json", log_acao)
-        _ultimo_log_wait_ts = time.time()
+    """Log de WAIT local (o log por arquivo no B2 foi removido pela REGRA B2)."""
     log(f"[Trade] Aguardando (WAIT) em {preco}: {motivo}")
 
 
@@ -13647,7 +13753,6 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
             if ok and qtd_exec > 0:
                 qtd_final = qtd_exec
         log_acao["ordem"] = ordem
-        b2_salvar(f"trades/log_{int(time.time())}.json", log_acao)
         if ok:
             decisao["tamanho"] = qtd_final
             novo = {_k("ultima_ordem_ts", simbolo): time.time()}
@@ -14511,19 +14616,69 @@ def rotina_trade():
 
 
 # ================= TELEGRAM LOOP (MAIN) =================
+_E13_LICOES_CACHE = {"ts": 0.0, "dados": None}  # REGRA B2 (E-13): cache de licoes_trades.json (TTL 300 s)
+
+
+def _app_memoria_nomeada(texto):
+    """Resposta direta das chaves nomeadas (fatos; licoes só p/ trade).
+
+    Devolve a linha "📚 Da minha memória: ..." ou None. Nunca levanta."""
+    try:
+        _fatos_mem = zf_mem_ler()
+    except Exception:
+        _fatos_mem = []
+    for _fato in (_fatos_mem or []):
+        if not isinstance(_fato, dict):
+            continue
+        _pergunta_fato = str(_fato.get("p") or "")
+        if _pergunta_fato and (texto.lower() in _pergunta_fato.lower()
+                               or _pergunta_fato.lower() in texto.lower()):
+            return "📚 Da minha memória:\n\n%s" % _fato.get("r", "")
+    if any(k in texto.lower() for k in ("trade", "alavanc", "grafico", "gráfico", "suporte", "risco", "mercado", "btc", "futuros")):
+        try:
+            from zeus_b2_regra import ttl_leitura as _ttl_leitura
+            _ttl = _ttl_leitura("memoria/licoes_trades.json")
+        except Exception:
+            _ttl = 300
+        _agora = time.time()
+        if (_E13_LICOES_CACHE.get("dados") is not None
+                and _agora - _E13_LICOES_CACHE.get("ts", 0) < _ttl):
+            _licoes = _E13_LICOES_CACHE["dados"]
+        else:
+            try:
+                _raw = zf_b2_get_v2("memoria/licoes_trades.json")
+                _licoes = json.loads(_raw.decode("utf-8"))
+            except Exception:
+                return None
+            _E13_LICOES_CACHE["ts"] = _agora
+            _E13_LICOES_CACHE["dados"] = _licoes
+        if isinstance(_licoes, dict):
+            for _lista in (_licoes.get("padroes_positivos") or [], _licoes.get("alertas_negativos") or []):
+                for _licao in (_lista or []):
+                    if not isinstance(_licao, dict):
+                        continue
+                    _motivo = str(_licao.get("motivo") or "")
+                    _simbolo = str(_licao.get("simbolo") or "")
+                    if (_motivo and texto.lower() in _motivo.lower()) or (_simbolo and _simbolo.lower() in texto.lower()):
+                        return ("📚 Da minha memória:\n\n%s %s: líquido %+.4f USDT — %s"
+                                % (_simbolo, _licao.get("lado") or "",
+                                   float(_licao.get("resultado_liquido_usdt") or 0.0), _motivo))
+    return None
+
+
 def gerar_resposta(texto):
     estudos = buscar_estudos_trade_b2(texto, limite=2, incluir_licoes=False)
     if estudos and any(k in texto.lower() for k in ("estudo", "trade", "alavanc", "grafico", "gráfico", "suporte", "risco")):
         top = estudos[0]
         return f"📘 De estudo_trade/ ({top.get('topico','')}):\n\n{top.get('resumo','')}"
 
-    arquivos = b2_listar("memoria/")
-    for arq in reversed(arquivos[-5:]):
-        if arq["fileName"] in (ARQUIVO_LICOES_B2, ARQUIVO_ESTADO_B2):
-            continue
-        dados = b2_baixar(arq["fileName"], usar_cache=True)
-        if isinstance(dados, dict) and texto.lower() in dados.get("topico", "").lower():
-            return f"📚 Da minha memória:\n\n{dados.get('resumo', '')}"
+    # REGRA B2 (E-13): sem scan de prefixo — leitura de chaves nomeadas
+    # com TTL 300 s (fatos via zf_mem_ler; licoes_trades só se a pergunta
+    # for de trade). Zero scan de prefixo memoria/ e zero downloads de
+    # chaves sem nome.
+    _memoria_nomeada = _app_memoria_nomeada(texto)
+    if _memoria_nomeada:
+        return _memoria_nomeada
 
     contexto = buscar_web(texto)
     prompt = (
