@@ -551,20 +551,36 @@ def _rotear(t: str):
         for foco, pad in (("email", r"\be mail\b|\bemail\b"), ("telegram", r"\btelegram\b"), ("cofre", topo_cofre),
                           ("github", r"\bgithub\b|\brobo\b"), ("spotify", r"\bspotify\b")):
             if re.search(pad, low):
-                return diagnostico(foco, enviar_teste=foco in ("email", "telegram"))
-        return diagnostico("tudo")
+                # diagnostico() nunca existiu (neste módulo nem no
+                # app: só existe diagnostico_cofre, outra coisa) —
+                # o ramo levantava NameError. Resposta honesta.
+                return ("❌ O diagnóstico automático não está disponível "
+                        "no chat do app.")
+        return ("❌ O diagnóstico automático não está disponível "
+                "no chat do app.")
 
     m = re.match(r"\s*(?:zeus[,:\s]+)?(?:toca|tocar|toque|poe|põe|coloca)\s+(?:a\s+)?(?:musica\s+)?(.+)$", t, re.I)
     if m and not pergunta:
-        return sp_tocar(re.sub(r"(?i)\s*(no|pelo)\s+spotify\s*$", "", m.group(1)).strip(" .,!?"))
+        # sp_tocar() nunca existiu em lugar nenhum do repo — o ramo
+        # levantava NameError ("name 'sp_tocar' is not defined").
+        # Delega ao app via _G (que instalar() já recebe): o mesmo
+        # despachante que os ramos exatos e a linguagem natural usam.
+        _fn_sp = _G.get("_zf_spotify_comando")
+        if callable(_fn_sp):
+            return _fn_sp("tocar", re.sub(r"(?i)\s*(no|pelo)\s+spotify\s*$", "", m.group(1)).strip(" .,!?"))
+        return "❌ Não consegui tocar no Spotify agora (comando indisponível no app)."
 
     if re.search(r"\b(reativ\w+|habilit\w+)\b", low) and re.search(r"\b(robo\w*|action|workflow|agendamento)\b", low):
-        return gh_habilitar(_workflow(t))
+        # gh_habilitar() e _workflow() nunca existiram — o ramo
+        # levantava NameError. Não há controle de workflows no app.
+        return "❌ Não consigo habilitar workflows do GitHub pelo chat do app."
     if re.search(r"\b(status|situacao|como esta|ultim\w+ (?:execu\w+|rodada)|funcionou)\b", low) and re.search(r"\b(robo\w*|action|workflow)\b", low):
-        return gh_status(_workflow(t))
+        # gh_status() e _workflow() nunca existiram — ver acima.
+        return "❌ Não consigo ver o status de workflows do GitHub pelo chat do app."
     if re.search(r"\b(aciona\w*|roda|rode|rodar|execut\w+|inicia\w*|liga\w*|chama\w*|ativa\w*|dispara\w*)\b", low) \
             and re.search(r"\b(robo\w*|action|workflow)\b", low):
-        return gh_acionar(_workflow(t))
+        # gh_acionar() e _workflow() nunca existiram — ver acima.
+        return "❌ Não consigo acionar workflows do GitHub pelo chat do app."
 
     if re.search(r"\b(apag\w+|delet\w+|remov\w+|exclu\w+)\b", low) and path and (re.search(topo_cofre, low) or "/" in path):
         return _cmd_cofre_apagar(t)
@@ -574,9 +590,11 @@ def _rotear(t: str):
 
     topico = r"\b(binance|cripto\w*|bitcoin|btc|ethereum|eth|banco central|bcb|selic|ipca|dolar|cdi|mercado|trade|trading|grafic\w+)\b"
     if not pergunta and re.search(topico, low) and re.search(r"\b(baix\w+|colet\w+|pega\w*|traz\w*|atualiz\w+)\b", low):
-        return _cmd_dados(t)
+        # _cmd_dados() nunca existiu — o ramo levantava NameError.
+        return "❌ A coleta de dados não está disponível pelo chat do app."
     if not pergunta and re.search(r"\b(coleta\w*|colet\w+)\b.*\b(tudo|dados|automatic\w+)\b", low):
-        return _cmd_dados(t + " tudo")
+        # _cmd_dados() nunca existiu — ver acima.
+        return "❌ A coleta de dados não está disponível pelo chat do app."
 
     if re.search(r"\b(le|ler|abr\w+|mostr\w+)\b", low) and path and "/" in path and re.search(r"\.\w{2,5}$", path):
         return _cmd_cofre_ler(t)
@@ -712,7 +730,7 @@ def processar_prompt(prompt: str) -> str:
     try:
         resposta = _rotear(t)
     except Exception as e:
-        resposta = f"❌ Erro ao executar o comando: {type(e)._name_}: {str(e)[:150]}"
+        resposta = f"❌ Erro ao executar o comando: {type(e).__name__}: {str(e)[:150]}"
     if resposta is not None:
         _registrar(t, resposta)
         st.session_state.last_info = "⚡ Comando executado"
