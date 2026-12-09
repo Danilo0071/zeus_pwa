@@ -4153,7 +4153,6 @@ def _grafico_b2_json(chave):
                 return ["BTCUSDT"]
 
 
-
 def _grafico_ts_epoch(valor):
     """Epoch (s) de um ts do B2: numero, string numerica ou ISO. None se
     nao der para datar."""
