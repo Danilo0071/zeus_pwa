@@ -1944,6 +1944,55 @@ def _detectar_gastos(texto, bruto=None):
     return _resultado("gastos_anotar", n, None, 0.9)
 
 
+def _detectar_google(texto, bruto=None):
+    """Google (Gmail/Agenda) em linguagem natural, molde _detectar_gastos.
+
+    "conectar google" -> google_conectar. "revogar google" ->
+    google_revogar. "google conectado?" -> google_status. "tem e-mail
+    da Ulife?" -> google_gmail_buscar. "le o primeiro" ->
+    google_gmail_ler. "o que eu tenho amanha?" ->
+    google_calendario_listar. "marca reuniao com a Ana amanha as 10h"
+    -> google_calendario_criar. Pergunta sobre a agenda nunca cria
+    (cai no listar, como no roteador).
+    """
+    n = _normalizar_manter_virgula(bruto if bruto is not None else texto)
+    if not n:
+        return None
+    # -- Comandos diretos: conectar / revogar / status --
+    if re.search(r"\b(conectar|ligar)\b.{0,20}\b(google|gmail|agenda)\b", n):
+        return _resultado("google_conectar", n, None, 0.9)
+    if re.search(r"\b(revogar|desconectar)\b.{0,20}\bgoogle\b", n):
+        return _resultado("google_revogar", n, None, 0.9)
+    if re.search(r"\bgoogle conectado\b|\bstatus do google\b", n):
+        return _resultado("google_status", n, None, 0.9)
+    # -- Criar evento: verbo de criacao + reuniao/compromisso/data.
+    # Pergunta sobre a agenda nunca cria (mesma guarda do roteador).
+    _pergunta = re.match(
+        r"^(qual|quais|o que|quando|onde|como|tem|ha|existe|mostra|"
+        r"mostre|me mostra|me mostre)\b", n)
+    _criar = (not _pergunta and "agenda de" not in n
+              and "agenda para" not in n
+              and re.search(r"\b(marca|marcar|agenda|agendar|cria|criar)\b", n)
+              and ("reuniao" in n or "compromisso" in n or "evento" in n
+                   or "dentista" in n or "medico" in n or "aula" in n
+                   or "aniversario" in n or "viagem" in n
+                   or re.search(r"\b(amanha|hoje|dia\s+\d|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b", n)))
+    if _criar:
+        return _resultado("google_calendario_criar", n, None, 0.9)
+    # -- Listar agenda: "o que eu tenho ..." / "minha agenda" --
+    if ("o que eu tenho" in n or "minha agenda" in n
+            or "meus compromissos" in n or "compromissos de" in n
+            or "agenda de" in n or "tenho reuniao" in n
+            or "tenho alguma coisa" in n):
+        return _resultado("google_calendario_listar", n, None, 0.9)
+    # -- Gmail: ler um da ultima busca, ou buscar --
+    if re.search(r"\b(le|ler|abre|mostra)\b.{0,15}\b(primeiro|segundo|terceiro|quarto|quinto)\b", n):
+        return _resultado("google_gmail_ler", n, None, 0.9)
+    if re.search(r"\be-?mails?\b|\bgmail\b|\bcaixa de entrada\b", n):
+        return _resultado("google_gmail_buscar", n, None, 0.9)
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Funcao principal
 # ---------------------------------------------------------------------------
@@ -1998,6 +2047,10 @@ def detectar_intencao(texto):
     # trader, que tambem roda antes do Spotify): "quanto gastei essa
     # semana?" e gasto, nao trade.
     resultado = _detectar_gastos(n, texto)
+    if resultado is not None:
+        return resultado
+
+    resultado = _detectar_google(n, texto)
     if resultado is not None:
         return resultado
 

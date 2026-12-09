@@ -256,6 +256,24 @@ ALLOWLIST_EXATA = {
         "intervalo_min_seg": 0,
         "retencao": "permanente; teto 500 entradas (GASTOS_MAX_ITENS)",
     },
+    # Google (Gmail + Calendar, 2026-12-09): mesmo molde dos gastos.
+    "memoria/google_token.json": {
+        "proposito": "Token OAuth do Google (Gmail readonly + "
+                     "Calendar readonly/events).",
+        "leitor": "agentes/zeus_google_auth.py: CofreToken.carregar; "
+                  "bot _assistente_google_responder; app _zf_google_*",
+        "max_bytes": 4 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente até revogar; marcar_revogado grava "
+                    "marcador inerte",
+    },
+    "memoria/google_oauth_state.json": {
+        "proposito": "State anti-CSRF da autorização OAuth (vale 10 min).",
+        "leitor": "agentes/zeus_google_auth.py: _ler_state_esperado",
+        "max_bytes": 1 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "sobrescrito a cada autorização; sem acúmulo",
+    },
     # B1 (correção da verificação): regras aprendidas de trade.
     "memoria/regras_aprendidas.json": {
         "proposito": "Regras de trade aprendidas (condições de entrada/saída).",
@@ -527,6 +545,7 @@ TTL_LEITURA_SEG = {
     "memoria/alertas.json": 300,
     "memoria/lembretes.json": 300,
     "memoria/gastos.json": 300,
+    "memoria/google_token.json": 300,
     "memoria/fatos.json": 300,
     "memoria/perfil.json": 300,
     "memoria/licoes_trades.json": 300,

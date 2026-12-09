@@ -66,6 +66,15 @@ except Exception:
     _GASTOS_MOD = None
 ZEUS_GASTOS_OK = _GASTOS_MOD is not None
 try:
+    import zeus_google_chat as _GOOGLE_CHAT_MOD
+    from zeus_google_auth import ClienteGoogleAuth as _GoogleAuth
+    from zeus_google_calendar import ClienteCalendario as _GoogleCal
+    from zeus_google_gmail import ClienteGmail as _GoogleGmail
+    _GOOGLE_OK = True
+except ImportError:
+    _GOOGLE_CHAT_MOD = None
+    _GOOGLE_OK = False
+try:
     import zeus_alertas_preco as _ALERTAS_PRECO_MOD
 except Exception:
     _ALERTAS_PRECO_MOD = None
@@ -11052,6 +11061,42 @@ def _assistente_lembrete_cancelar(texto, argumento):
         return "Não consegui cancelar o lembrete agora. Tenta de novo em um minuto."
 
 
+_GOOGLE_REDIRECT_URI = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
+_GOOGLE_SESSOES = {}  # chat_id -> {"ultimos_emails": [...], "codigo_evento": ...}
+_GOOGLE_ROTEADOR = None
+
+def _assistente_google_clientes():
+    """Monta os clientes uma vez (lazy). None se indisponível."""
+    global _GOOGLE_ROTEADOR
+    if _GOOGLE_ROTEADOR is not None:
+        return _GOOGLE_ROTEADOR
+    if not _GOOGLE_OK:
+        return None
+    auth = _GoogleAuth(os.getenv, _assistente_b2_get, _assistente_b2_put)
+    # B3: o flag tem que chegar ao access_token — sem ele o retry de
+    # 401 devolveria o mesmo token recusado.
+    provedor = lambda forcar=False: auth.access_token(forcar_refresh=forcar)
+    gmail = _GoogleGmail(provedor)
+    cal = _GoogleCal(provedor)
+    _GOOGLE_ROTEADOR = _GOOGLE_CHAT_MOD.RoteadorGoogle(
+        auth, gmail, cal, redirect_uri=_GOOGLE_REDIRECT_URI)
+    return _GOOGLE_ROTEADOR
+
+def _assistente_google_responder(texto, chat_id):
+    """Roteia um pedido de Gmail/agenda. Devolve o texto da resposta;
+    a voz sai pelo caminho normal (_tg_responder_com_voz) usando o
+    resumo 'voz' do roteador (<= 600 caracteres)."""
+    rot = _assistente_google_clientes()
+    if rot is None:
+        return ("O Google ainda não está ligado aqui "
+                "(módulo indisponível).")
+    sessao = _GOOGLE_SESSOES.setdefault(chat_id, {})
+    res = rot.responder(texto, sessao)
+    if res is None:
+        return None  # não era pedido de Google; segue o fluxo normal
+    return res["texto"]
+
+
 def _assistente_gasto_anotar(texto):
     """Anota um gasto ("anota R$ 45 no mercado"). Devolve a confirmacao
     (ou a pergunta / o erro honesto). Nunca levanta."""
@@ -12673,6 +12718,38 @@ def _assistente_responder_interno(texto, chat_id):
                     return _assistente_gasto_anotar(texto)
                 if _int_gas == "gastos_consultar":
                     return _assistente_gasto_consultar(texto)
+
+    # Google (Gmail/Agenda): mesmo padrão dos gastos. O pré-filtro
+    # evita rodar o detector em toda mensagem.
+    # D5 (re-derivado): ordinais no pre-filtro — o roteador manda o
+    # usuario dizer "le o primeiro", e sem a palavra o dispatch nunca
+    # chegaria ao detector. O detector (ler+ordinal) segue sendo o
+    # portao: frase sem pedido de Google volta None e o fluxo segue.
+    # D7 (re-verificacao do rebuild): "tenho"/"conectado"/"status" no
+    # pre-filtro — dois exemplos da propria tabela de intencoes do
+    # patch ("o que eu tenho amanha?", "google conectado?") morriam
+    # aqui sem chegar ao detector. Mesma regra: o detector e o portao.
+    if _GOOGLE_OK and _INTENCOES_MOD is not None:
+        _n_goo = _assistente_normalizar(texto)
+        if ("gmail" in _n_goo or "e-mail" in _n_goo or "email" in _n_goo
+                or "agenda" in _n_goo or "calendario" in _n_goo
+                or "reuniao" in _n_goo or "compromisso" in _n_goo
+                or "conectar google" in _n_goo
+                or "revogar google" in _n_goo
+                or "primeiro" in _n_goo or "segundo" in _n_goo
+                or "terceiro" in _n_goo or "quarto" in _n_goo
+                or "quinto" in _n_goo
+                or "tenho" in _n_goo or "conectado" in _n_goo
+                or "status" in _n_goo):
+            try:
+                _det_goo = _INTENCOES_MOD.detectar_intencao(texto)
+            except Exception:
+                _det_goo = None
+            if isinstance(_det_goo, dict) and str(
+                    _det_goo.get("intencao") or "").startswith("google_"):
+                _res_goo = _assistente_google_responder(texto, chat_id)
+                if _res_goo is not None:
+                    return _res_goo
 
     # Perfil: "o que você sabe sobre mim?"
     if "sabe sobre mim" in n or "sabe de mim" in n:

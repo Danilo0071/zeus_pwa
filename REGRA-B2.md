@@ -72,6 +72,8 @@ download é recusado pelo portão de leitura (função `pode_baixar`, §4).
 | `memoria/licoes.json` | Lições das evoluções do Zeus | app `_zf_licoes_listar` (L943) |
 | `memoria/lembretes.json` | Lembretes do usuário | `zeus_rotina_forte.py: carregar_lembretes` (L211); bot L9815 |
 | `memoria/gastos.json` | Gastos do usuário (anotar/consultar) | `zeus_gastos.py: carregar_gastos`; bot `_assistente_gasto_anotar`/`_assistente_gasto_consultar`; app `_zf_gastos_anotar`/`_zf_gastos_consultar` |
+| `memoria/google_token.json` | Token OAuth Google (Gmail/Calendar) | `zeus_google_auth.py: CofreToken.carregar`; bot/app Google |
+| `memoria/google_oauth_state.json` | State anti-CSRF da autorização (10 min) | `zeus_google_auth.py: _ler_state_esperado` |
 | `memoria/regras_aprendidas.json` | Regras de trade aprendidas | bot `_regras_carregar` (L8544), 6 call sites + a definição |
 | `memoria/bloqueios_trades.json` | Snapshot 1x/hora dos bloqueios ("por que não entrou") | humano (diagnóstico); escritor bot L4053, chamador L807 |
 | `memoria/fatos_backup_*.json` | Backup de `fatos.json` antes de consolidar | humano (restauração) — **só os 2 mais recentes** |
@@ -218,6 +220,7 @@ conservador, nunca menos):
 | `memoria/alertas.json` | 300 s |
 | `memoria/lembretes.json` | 300 s |
 | `memoria/gastos.json` | 300 s |
+| `memoria/google_token.json` | 300 s |
 | `memoria/fatos.json`, `perfil.json`, `licoes_trades.json`, `lote_atual.json` | 300 s |
 | `memoria/posicoes_abertas.json` | 60 s |
 | qualquer outra chave | 300 s |
