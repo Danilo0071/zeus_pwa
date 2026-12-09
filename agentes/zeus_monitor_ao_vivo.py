@@ -198,6 +198,29 @@ SIMBOLO_ANCORA = "BTCUSDT"   # chaves simples no estado sao do BTC (_k do bot)
 TICK_FASE_B_SEG = 20          # tick rapido da Fase B (min. 10)
 TICK_FASE_B_MIN_SEG = 10
 AMOSTRAS_MAX = 360            # ring buffer por posicao (~2 h a 20 s)
+
+# --- F1: health-check do cerebro (auto-heal) ---
+CHAVE_PROPOSTAS = "memoria/propostas.json"
+GITHUB_REPO = "Danilo0071/zeus_pwa"
+SAUDE_CEREBRO_INTERVALO_SEG = 3600   # health-check no maximo 1x/hora
+SAUDE_CEREBRO_ERROS_HORA = 3         # >= 3 erros de loop/hora = falha
+SAUDE_CEREBRO_JANELA_ROLLBACK_SEG = 4 * 3600  # janela do avaliar_rollback
+VERSAO_ESTAVEL_INTERVALO_SEG = 6 * 3600  # re-registrar versao estavel no max. 1x/6h
+VERSAO_ESTAVEL_IDADE_MIN_SEG = 1800  # HEAD precisa ter >= 30 min (merge sem restart nao vira "estavel")
+MODULOS_CEREBRO = {
+    # modulo (chave de saude) -> (chave B2, campo no JSON, tipo do campo,
+    # arquivo no repo). ATENCAO: "modulos" em cerebro_versoes.json e um
+    # DICT (modulo -> {sha}), nao lista — checar com o tipo errado
+    # marcaria o estado saudavel como falha para sempre.
+    "cerebro_skills": ("memoria/cerebro_skills.json", "skills", list,
+                       "agentes/zeus_cerebro_skills.py"),
+    "cerebro_catalogo": ("memoria/cerebro_catalogo.json", "ferramentas", list,
+                         "agentes/zeus_cerebro_catalogo.py"),
+    "cerebro_falhas": ("memoria/cerebro_falhas.json", "falhas", list,
+                       "agentes/zeus_cerebro_cura.py"),
+    "cerebro_versoes": ("memoria/cerebro_versoes.json", "modulos", dict,
+                        "agentes/zeus_cerebro_cura.py"),
+}
 TETO_VIVO_BYTES = 100 * 1024  # teto de posicoes_abertas.json
 SAVE_VIVO_SEG = 60            # escrita no B2 no max. 1x/60 s (+ imediata em eventos)
 WS_MARK_FRESCO_SEG = 5        # markPrice WS vale se chegou ha < 5 s
@@ -1999,6 +2022,119 @@ def finalizar_acompanhamento(pos, motivo_saida=None, liquido=None,
 # sem ordem, sem escrita em nenhuma outra chave B2.
 # ---------------------------------------------------------------------------
 
+def _http_get_texto(url, timeout=(4, 30)):
+    """GET que devolve o corpo como texto, ou None. Para buscar o
+    conteudo estavel de um modulo no GitHub raw (F1). Nunca levanta;
+    sem ``requests`` ou fora do ar, devolve None."""
+    if requests is None:
+        return None
+    try:
+        r = requests.get(url, timeout=timeout,
+                         headers={"User-Agent": "zeus-monitor"})
+        if r.status_code != 200:
+            return None
+        return r.text
+    except Exception:
+        return None
+
+
+class _OrquestradorB2Minimo:
+    """Adaptador minimo do OrquestradorEvolucao, so para o gate (F1).
+
+    So o que ``zeus_cerebro_gate.propor_mudanca`` usa:
+    ``registrar_proposta_externa`` + ``salvar_estado`` +
+    ``enviar_para_confirmacao``. O monitor nao tem Telegram nem
+    orquestrador de verdade, entao:
+    - registrar escreve a proposta em ``memoria/propostas.json`` (B2)
+      no MESMO esquema do orquestrador (o bot a mescla no
+      ``carregar_estado`` e a envia — hunk F1b);
+    - enviar devolve False (sem Telegram aqui; o bot envia depois);
+    - salvar re-persiste a lista e LEVANTA se o B2 recusar (o gate
+      engole a falha do segundo save; o chamador verifica depois).
+    Nada aqui commita, aplica ou envia nada. O ``b2_put`` recebido
+    deve aceitar dict (o do monitor) e devolver bool.
+    """
+
+    def __init__(self, b2_get, b2_put, log=None):
+        self.b2_get = b2_get
+        self.b2_put = b2_put
+        self.log = log or (lambda *a: None)
+        self._doc = None        # documento inteiro de propostas.json
+        self._propostas = None  # lista (referencia dentro de _doc)
+
+    def _carregar(self):
+        try:
+            bruto = self.b2_get(CHAVE_PROPOSTAS)
+        except FileNotFoundError:
+            bruto = None
+        if bruto is None:
+            self._doc = {"propostas": [], "backups": {}}
+            self._propostas = self._doc["propostas"]
+            return
+        if isinstance(bruto, (bytes, bytearray)):
+            bruto = bytes(bruto).decode("utf-8", "replace")
+        dados = bruto if isinstance(bruto, dict) else json.loads(bruto)
+        if not isinstance(dados, dict):
+            raise ValueError("memoria/propostas.json com formato inesperado")
+        self._doc = dados
+        if not isinstance(self._doc.get("propostas"), list):
+            self._doc["propostas"] = []
+        if not isinstance(self._doc.get("backups"), dict):
+            self._doc["backups"] = {}
+        self._propostas = self._doc["propostas"]
+
+    def registrar_proposta_externa(self, proposta_id, titulo, motivo,
+                                   arquivos, evidencias=None):
+        """Mesmo contrato do orquestrador: cria a proposta pendente e
+        persiste. Levanta se o B2 recusar (propor_mudanca trata como
+        ok=False)."""
+        if self._propostas is None:
+            self._carregar()
+        for _p in self._propostas:
+            if isinstance(_p, dict) and _p.get("id") == proposta_id:
+                return {"ok": False,
+                        "erro": "proposta já existe: %s" % proposta_id}
+        _prop = {
+            "id": str(proposta_id),
+            "titulo": str(titulo or ""),
+            "motivo": str(motivo or ""),
+            "arquivos": [{"path": str(p), "acao": "criar",
+                          "conteudo": str(c or "")}
+                         for p, c in (arquivos or {}).items()],
+            "branch": "zeus-evolucao/%s" % proposta_id,
+            "status": "pendente",
+            "evidencias": evidencias or {"origem": "externa"},
+            "criada_em": _iso(time.time()),
+            "decidida_em": None,
+            "resultado": None,
+        }
+        self._propostas.append(_prop)
+        self.salvar_estado()
+        return {"ok": True, "proposta": _prop}
+
+    def salvar_estado(self):
+        """Re-persiste a lista em memoria no B2. Levanta se o B2
+        recusar."""
+        if self._doc is None:
+            self._carregar()
+        _ok = self.b2_put(CHAVE_PROPOSTAS, self._doc)
+        if not _ok:
+            raise RuntimeError("b2_put recusou %s" % CHAVE_PROPOSTAS)
+
+    def enviar_para_confirmacao(self, proposta):
+        # O monitor nao tem Telegram: o bot envia (hunk F1b). False =
+        # "registrada, mas nao enviada" (propor_mudanca ja trata).
+        return False
+
+    def buscar_proposta(self, proposta_id):
+        if self._propostas is None:
+            self._carregar()
+        for _p in self._propostas:
+            if isinstance(_p, dict) and _p.get("id") == proposta_id:
+                return _p
+        return None
+
+
 def _b2_ttl_monitor(chave, posicao_aberta=False):
     """TTL de leitura com degradação (E-20): 900 s quando o monitor
     estourou a fatia (1200/dia); senão o ttl_leitura normal da chave."""
@@ -2018,11 +2154,13 @@ class MonitorAoVivo:
     def __init__(self, b2_get, b2_existe, b2_put, http_get=None,
                  usar_ws=True, pares=PARES, log=None,
                  agora_fn=None, dormir=None,
-                 fase_b=True, tick_seg=TICK_FASE_B_SEG, ao_erro=None):
+                 fase_b=True, tick_seg=TICK_FASE_B_SEG, ao_erro=None,
+                 http_get_texto=None):
         self.b2_get = b2_get
         self.b2_existe = b2_existe
         self.b2_put = b2_put
         self.http_get = http_get or _http_get_padrao
+        self.http_get_texto = http_get_texto or _http_get_texto
         self.pares = tuple(pares)
         self.log = log or (lambda *a: None)
         self.agora_fn = agora_fn or time.time
@@ -2056,10 +2194,25 @@ class MonitorAoVivo:
         self._acompanhamentos_pendentes = []  # resumos a gravar em estudos_mercado.json
         self._retro_pendente = True  # 1a passada cobre restos de execucao anterior
         self._ultimo_retro_ts = 0.0
+        # -- F1: health-check do cerebro (auto-heal) --
+        self._erros_recentes = []       # timestamps de erros de ciclo/tick
+        self._ultima_saude_cerebro_ts = 0.0   # throttle do health-check
+        self._ultima_versao_estavel_ts = 0.0  # throttle do registro de versao
+        self._ultimo_head_sha = None          # HEAD ja registrada
 
     def _registrar_erro(self, contexto, tb):
         """Entrega o traceback ao callback de erro. Fail-open: nunca
         levanta (o callback e o B2 nao podem derrubar o loop)."""
+        # F1: conta o erro para o health-check do cerebro (loop com
+        # >= 3 erros/hora e falha) — independente do callback.
+        try:
+            _agora = self.agora_fn()
+            self._erros_recentes.append(_agora)
+            _corte = _agora - 3600
+            self._erros_recentes = [t for t in self._erros_recentes
+                                    if t >= _corte]
+        except Exception:
+            pass
         if self.ao_erro is None:
             return
         try:
@@ -2683,6 +2836,286 @@ class MonitorAoVivo:
         return ok
 
     # -- loop continuo ----------------------------------------------------
+    # -- F1: health-check do cerebro (auto-heal) -------------------------
+    def _b2_put_cerebro(self, chave, dados):
+        """b2_put para os modulos do cerebro: aceita bytes (o padrao do
+        cura/skills) e LEVANTA quando o put e recusado. O cura confia
+        em 'sem excecao = ok' (o retorno bool e ignorado no _salvar);
+        sem o raise, uma recusa da REGRA B2 viraria sucesso silencioso
+        e a falha nunca seria registrada."""
+        if isinstance(dados, (bytes, bytearray)):
+            dados = json.loads(bytes(dados).decode("utf-8", "replace"))
+        _ok = self.b2_put(chave, dados)
+        if not _ok:
+            raise RuntimeError("b2_put recusou %s" % chave)
+        return _ok
+
+    def _saude_cerebro_checar_chave(self, chave, campo, tipo_esperado=list):
+        """Uma checagem do verificar_saude: a chave do cerebro existe e
+        tem o formato esperado. Devolve (ok, detalhe). Nunca levanta.
+
+        - Ausente (404) = o cerebro ainda nao escreveu: NAO e falha.
+        - B2 ilegivel (outro erro) = adiado, NAO e falha do cerebro
+          (a falha e do cofre; registrar falha mentiria e, sob o teto
+          Classe B, proporia rollback a cada hora).
+        - So JSON corrompido / formato inesperado e falha de verdade.
+        """
+        try:
+            bruto = self.b2_get(chave)
+        except FileNotFoundError:
+            return True, "ausente (cerebro ainda nao escreveu)"
+        except Exception as exc:
+            return True, "adiado (B2 ilegivel: %s)" % str(exc)[:120]
+        if bruto is None:
+            return True, "ausente (cerebro ainda nao escreveu)"
+        try:
+            if isinstance(bruto, (bytes, bytearray)):
+                bruto = bytes(bruto).decode("utf-8", "replace")
+            dados = bruto if isinstance(bruto, dict) else json.loads(bruto)
+        except Exception:
+            return False, "JSON corrompido"
+        if not isinstance(dados, dict) or not isinstance(
+                dados.get(campo), tipo_esperado):
+            return False, "formato inesperado (sem %s em %s)" % (
+                tipo_esperado.__name__, campo)
+        return True, "ok"
+
+    def _saude_cerebro_checar_loop(self, agora):
+        """Checagem monitor_loop: < 3 erros de ciclo/tick na ultima
+        hora (contados em _registrar_erro). Devolve (ok, detalhe)."""
+        _n = len([t for t in self._erros_recentes if agora - t <= 3600])
+        if _n < SAUDE_CEREBRO_ERROS_HORA:
+            return True, "%d erro(s) de loop na ultima hora" % _n
+        return False, "%d erros de loop na ultima hora (>= %d)" % (
+            _n, SAUDE_CEREBRO_ERROS_HORA)
+
+    def _github_head_sha(self):
+        """(sha, idade_seg) da HEAD da main, via API publica do GitHub
+        (sem auth, limite 60/h). Devolve (None, None) sem rede/auth.
+        Nunca levanta."""
+        try:
+            dados = self.http_get(
+                "https://api.github.com/repos/%s/commits/main" % GITHUB_REPO)
+        except Exception:
+            return None, None
+        if not isinstance(dados, dict):
+            return None, None
+        sha = dados.get("sha") or ""
+        data = ((dados.get("commit") or {}).get("committer") or {}).get("date") or ""
+        idade = None
+        try:
+            _dt = datetime.strptime(data[:19], "%Y-%m-%dT%H:%M:%S").replace(
+                tzinfo=timezone.utc)
+            idade = self.agora_fn() - _dt.timestamp()
+        except Exception:
+            idade = None
+        return (sha or None), idade
+
+    def _saude_cerebro_registrar_versao_estavel(self, registrar_versao_estavel,
+                                                versao_estavel):
+        """Registra a HEAD como versao estavel dos 4 modulos do cerebro,
+        quando saudavel. So 1x/6h, so se o commit tem >= 30 min (merge
+        sem restart ainda nao virou deploy) e so para modulos cuja
+        versao registrada mudou. Nunca levanta."""
+        agora = self.agora_fn()
+        if agora - self._ultima_versao_estavel_ts < VERSAO_ESTAVEL_INTERVALO_SEG:
+            return
+        sha, idade = self._github_head_sha()
+        if not sha:
+            return
+        if idade is not None and idade < VERSAO_ESTAVEL_IDADE_MIN_SEG:
+            return  # HEAD muito fresca: pode ser merge ainda sem restart
+        self._ultima_versao_estavel_ts = agora
+        self._ultimo_head_sha = sha
+        for modulo in MODULOS_CEREBRO:
+            try:
+                if versao_estavel(self.b2_get, modulo) == sha:
+                    continue
+                registrar_versao_estavel(self.b2_get, self._b2_put_cerebro,
+                                         modulo, sha)
+            except Exception:
+                pass
+
+    def _saude_cerebro_ler_propostas(self):
+        """Lista de propostas em memoria/propostas.json (B2), ou [].
+        None quando o B2 esta ilegivel (o dedup nao pode afirmar nada).
+        Nunca levanta."""
+        try:
+            bruto = self.b2_get(CHAVE_PROPOSTAS)
+        except FileNotFoundError:
+            return []
+        except Exception:
+            return None
+        if bruto is None:
+            return []
+        try:
+            if isinstance(bruto, (bytes, bytearray)):
+                bruto = bytes(bruto).decode("utf-8", "replace")
+            dados = bruto if isinstance(bruto, dict) else json.loads(bruto)
+        except Exception:
+            return None
+        if not isinstance(dados, dict):
+            return None
+        _lista = dados.get("propostas")
+        return _lista if isinstance(_lista, list) else None
+
+    def _saude_cerebro_propor_rollback(self, gate, modulo, arquivo, decisao):
+        """Propoe o rollback de um modulo pelo gate. Devolve o id da
+        proposta ou None. Nunca levanta e nunca aplica nada: a proposta
+        fica pendente em memoria/propostas.json (B2) e o bot a envia ao
+        Telegram (hunk F1b); so CONFIRMAR aplica, via orquestrador."""
+        sha = decisao.get("versao_estavel") or ""
+        titulo = "Rollback cerebro: %s -> %s" % (modulo, (sha or "?")[:7])
+        # Dedup: ja existe pendente igual? (mesmo titulo)
+        try:
+            _lista = self._saude_cerebro_ler_propostas()
+            for _p in (_lista or []):
+                if (isinstance(_p, dict) and _p.get("status") == "pendente"
+                        and _p.get("titulo") == titulo):
+                    self.log("monitor saude cerebro: rollback de %s ja "
+                             "proposto (%s)" % (modulo, _p.get("id")))
+                    return _p.get("id")
+        except Exception:
+            pass
+        # Conteudo estavel do modulo, no SHA conhecido (GitHub raw,
+        # publico, sem auth). Sem ele, nao ha o que reverter.
+        conteudo = None
+        if sha:
+            conteudo = self.http_get_texto(
+                "https://raw.githubusercontent.com/%s/%s/%s"
+                % (GITHUB_REPO, sha, arquivo))
+        if not conteudo:
+            self.log("monitor saude cerebro: sem conteudo estavel de %s "
+                     "em %s — rollback nao proposto"
+                     % (arquivo, (sha or "?")[:7]))
+            return None
+        try:
+            import ast as _ast
+            _ast.parse(conteudo)
+        except Exception:
+            self.log("monitor saude cerebro: conteudo estavel de %s "
+                     "invalido — rollback nao proposto" % arquivo)
+            return None
+        _orc = _OrquestradorB2Minimo(self.b2_get, self.b2_put, self.log)
+        try:
+            _res = gate.propor_mudanca(
+                _orc, titulo,
+                ("Auto-heal do cerebro: %s. %s"
+                 % (modulo, decisao.get("motivo") or "")),
+                [{"path": arquivo, "acao": "modificar",
+                  "conteudo": conteudo}],
+                tipo="cerebro/rollback", antes=None, enviar=True)
+        except Exception as exc:
+            self.log("monitor saude cerebro: propor rollback falhou: %s" % exc)
+            return None
+        if not _res.get("ok"):
+            self.log("monitor saude cerebro: rollback nao proposto: %s"
+                     % (_res.get("erro") or "?"))
+            return None
+        # O gate engole a falha do segundo save: verifica se a proposta
+        # aterrissou no B2 com o tipo certo (senao o bot nunca a envia).
+        try:
+            _lista = self._saude_cerebro_ler_propostas()
+            _ok = any(isinstance(_p, dict)
+                      and _p.get("id") == _res.get("proposta_id")
+                      and _p.get("tipo") == "cerebro/rollback"
+                      for _p in (_lista or []))
+        except Exception:
+            _ok = False
+        if not _ok:
+            self.log("monitor saude cerebro: proposta %s nao confirmada "
+                     "no B2 — rollback nao proposto"
+                     % _res.get("proposta_id"))
+            return None
+        self.log("monitor saude cerebro: rollback de %s proposto (%s, "
+                 "enviada=%s)" % (modulo, _res.get("proposta_id"),
+                                  _res.get("enviada")))
+        return _res.get("proposta_id")
+
+    def _verificar_saude_cerebro(self, agora=None):
+        """Health-check do cerebro (F1), 1x/hora. Devolve dict com o
+        resultado ou None quando adiado/indisponivel. Nunca levanta e
+        nunca bloqueia o loop: qualquer erro interno vira log + None.
+
+        - Import tolerante do cerebro (ausente = indisponivel, o
+          monitor segue como antes).
+        - Checagens: as 4 chaves do cerebro legiveis e bem-formadas +
+          loop do monitor com < 3 erros/hora.
+        - Saudavel (tudo ok): registra a HEAD como versao estavel
+          (1x/6h, so se o commit tem >= 30 min).
+        - Falha: registra no anel de falhas; se avaliar_rollback
+          recomendar (>= 3 falhas em 4h + versao estavel conhecida),
+          propoe o rollback pelo gate (proposta em B2, nunca
+          automatico; o bot envia ao Telegram — hunk F1b).
+        """
+        try:
+            return self._verificar_saude_cerebro_impl(agora)
+        except Exception:
+            tb = traceback.format_exc()
+            try:
+                self.log("monitor saude cerebro erro:\n%s" % tb)
+            except Exception:
+                pass
+            return None
+
+    def _verificar_saude_cerebro_impl(self, agora=None):
+        agora = agora if agora is not None else self.agora_fn()
+        if agora - self._ultima_saude_cerebro_ts < SAUDE_CEREBRO_INTERVALO_SEG:
+            return None  # throttle: 1x/hora
+        self._ultima_saude_cerebro_ts = agora
+        try:
+            from zeus_cerebro_cura import (
+                verificar_saude, registrar_falha, avaliar_rollback,
+                registrar_versao_estavel, versao_estavel)
+            import zeus_cerebro_gate as _gate
+        except Exception:
+            self.log("monitor saude cerebro: modulo do cerebro ausente "
+                     "(indisponivel, monitor segue)")
+            return {"ok": None, "motivo": "cerebro indisponivel"}
+        checagens = {}
+        for modulo, (chave, campo, tipo, _arq) in MODULOS_CEREBRO.items():
+            checagens[modulo] = (
+                lambda chave=chave, campo=campo, tipo=tipo:
+                self._saude_cerebro_checar_chave(chave, campo, tipo))
+        checagens["monitor_loop"] = (
+            lambda: self._saude_cerebro_checar_loop(agora))
+        saude = verificar_saude(checagens)
+        if saude.get("ok"):
+            self._saude_cerebro_registrar_versao_estavel(
+                registrar_versao_estavel, versao_estavel)
+            return {"ok": True, "modulos": saude.get("modulos") or {}}
+        # Falha: registra cada modulo com falha no anel.
+        for nome, res in (saude.get("modulos") or {}).items():
+            if res.get("ok"):
+                continue
+            try:
+                registrar_falha(self.b2_get, self._b2_put_cerebro, nome,
+                                res.get("erro") or "falha")
+            except Exception:
+                pass
+        # Rollback: so para modulos com arquivo estavel conhecido.
+        propostas = []
+        for nome, res in (saude.get("modulos") or {}).items():
+            if res.get("ok"):
+                continue
+            _arq = MODULOS_CEREBRO.get(nome)
+            if not _arq:
+                continue  # monitor_loop: registra, nao propoe rollback
+            try:
+                decisao = avaliar_rollback(
+                    self.b2_get, nome,
+                    janela_seg=SAUDE_CEREBRO_JANELA_ROLLBACK_SEG, limiar=3)
+            except Exception:
+                continue
+            if not decisao.get("recomendar"):
+                continue
+            _prop = self._saude_cerebro_propor_rollback(
+                _gate, nome, _arq[3], decisao)
+            if _prop:
+                propostas.append(_prop)
+        return {"ok": False, "modulos": saude.get("modulos") or {},
+                "propostas": propostas}
+
     def rodar(self, max_ciclos=None):
         """Loop 24h: tick rapido da Fase B a cada tick_seg (20 s padrao)
         + ciclo da Fase A a cada POLL_SEG (a cada 15 ticks nos padroes).
@@ -2712,6 +3145,9 @@ class MonitorAoVivo:
                     self._ultimo_ciclo_ts = agora
                     feito = self.ciclo()
                     self.log("monitor ciclo %s: %s" % (feito["ciclo"], feito))
+                    # CEREBRO (F1) — health-check do cerebro 1x/hora, apos
+                    # o ciclo da Fase A. Nunca levanta nem bloqueia o tick.
+                    self._verificar_saude_cerebro(agora)
             except Exception:
                 tb = traceback.format_exc()
                 self.log("monitor erro:\n%s" % tb)
