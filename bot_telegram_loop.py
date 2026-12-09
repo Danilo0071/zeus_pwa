@@ -4421,6 +4421,14 @@ _BOATO_BONUS = {}  # par -> (boato_id, delta, expira_ts): bonus de score do
 # gatilho boato (>=60%) para a avaliacao da entrada no ciclo seguinte
 # (E-B4). Expira em 24h (janela do boato) ou quando a moeda sai da vaga.
 
+_BOATOS_DECISAO_ENVIADA = set()  # boato_id cuja decisao final ja foi avisada no Telegram
+# Dedup em memoria do alerta curto de decisao de boato (>=60%): cobre o caso
+# em que a marcacao duravel em gatilhos_boato_avaliados nao persistiu no B2
+# (teto Class B) e o boato volta como pendente na proxima varredura, sendo
+# reavaliado. So entra id de decisao FINAL (aprovado/rejeitado); "adiado" /
+# "erro" nunca entram aqui. O conjunto some no restart do processo (o
+# marcador duravel continua sendo gatilhos_boato_avaliados, no B2).
+
 
 def _boato_bonus(simbolo):
     """Bonus de score do gatilho boato (>=60%) para um candidato: o delta
@@ -4438,6 +4446,58 @@ def _boato_bonus(simbolo):
     except Exception:
         return 0
     return int(delta or 0)
+
+
+def _boato_hora_curta(registro, alerta):
+    """Hora da decisao de boato como "dd/mm HH:MM" (Brasilia) p/ o alerta curto.
+
+    Fonte primaria: registro["ts"] (ISO Brasilia, montado por
+    montar_registro_rotacao_boato). Fallback: registrado_ts do alerta (epoch
+    do fato). Ultimo fallback: agora.
+    """
+    ts_iso = (registro or {}).get("ts") or ""
+    try:
+        if isinstance(ts_iso, str) and len(ts_iso) >= 16 and ts_iso[4] == "-" and ts_iso[10] == "T":
+            return "%s/%s %s" % (ts_iso[8:10], ts_iso[5:7], ts_iso[11:16])
+    except Exception:
+        pass
+    try:
+        reg_ts = int((alerta or {}).get("registrado_ts") or 0)
+        if reg_ts > 0:
+            return datetime.fromtimestamp(
+                reg_ts, timezone(timedelta(hours=-3))).strftime("%d/%m %H:%M")
+    except Exception:
+        pass
+    return datetime.now(timezone(timedelta(hours=-3))).strftime("%d/%m %H:%M")
+
+
+def _boato_motivo_curto(consenso, motivo):
+    """(rotulo, detalhe) curtos da decisao final do grupo p/ o alerta de boato.
+
+    "aprovado" = moeda na 2a vaga; a ENTRADA so e avaliada no proximo ciclo
+    (nunca "entrou"/"comprou"). "rejeitado" = nao aprovou ou vetou, com o
+    motivo aparado (sem o prefixo "Grupo NAO aprovou <PAR>: " / "Grupo
+    VETOU <PAR>: ") e limitado a 200 caracteres.
+    """
+    texto = (motivo or "").strip()
+    if consenso == "aprovado":
+        return "APROVADO p/ 2ª vaga", "entrada avaliada no próximo ciclo"
+    rotulo = "VETADO" if "VETOU" in texto.upper() else "NÃO APROVOU"
+    detalhe = re.sub(r"^Grupo (NAO aprovou|VETOU) \S+: ", "", texto)
+    return rotulo, (detalhe or texto or "sem motivo")[:200]
+
+
+def _boato_texto_decisao(par, alerta, consenso, motivo, registro):
+    """Texto curto do alerta de decisao de boato: SO fato, moeda, hora e
+    decisao final. Nada de score/limiar/URL/probabilidade em campo proprio
+    (o cabecalho ja diz "Boato >=60%").
+    """
+    moeda = (alerta or {}).get("moeda") or (par or "").replace("USDT", "")
+    fato = ((alerta or {}).get("titulo") or "").strip() or "(fato sem título)"
+    hora = _boato_hora_curta(registro, alerta)
+    rotulo, detalhe = _boato_motivo_curto(consenso, motivo)
+    return ("📣 Boato ≥60%% — %s\n%s\n🕐 %s\nDecisão: %s — %s"
+            % (moeda, fato, hora, rotulo, detalhe))
 
 
 def _sentimento_gatilho_boatos(resumo):
@@ -4687,6 +4747,7 @@ def _sentimento_gatilho_boato_um(alerta):
     # marcam o boato como avaliado: tenta de novo na proxima varredura.
     # _decisao sempre existe (default "erro" no inicio da funcao).
     consenso, motivo, contribs, score_tec, delta, score_aj, limiar, lado = _decisao
+    registro = {}  # montado abaixo; fica {} se montar_registro falhar
     try:
         fontes_boato = sorted({(b or {}).get("fonte") for b in (dados or {}).get("boatos", [])
                                if isinstance(b, dict) and b.get("par") == par and b.get("fonte")})
@@ -4710,8 +4771,21 @@ def _sentimento_gatilho_boato_um(alerta):
                 _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados2)
         except Exception as exc:
             log("[GatilhoBoato] falha ao marcar boato avaliado %s: %s" % (boato_id, exc))
-    _seguro(_tg_enviar_com_voz,
-            ("📣 Boato ≥60%% — %s: %s" % (par, motivo))[:600])
+    # Alerta curto da DECISAO FINAL (fato, moeda, hora, decisao). So
+    # "aprovado"/"rejeitado": "adiado"/"erro" nao mandam nada — seriam 1
+    # mensagem a cada retry de 20 min enquanto o boato estiver fresco.
+    # Dedup: o B2 ja marca o boato como avaliado acima (gatilhos_boato_
+    # avaliados); o conjunto em memoria cobre o caso em que essa marcacao
+    # nao persistiu e o boato e reavaliado. So marca como enviado se o
+    # Telegram aceitou (retorno True); se o envio falhar, a proxima
+    # avaliacao (se houver) tenta de novo.
+    if consenso in ("aprovado", "rejeitado") and boato_id and boato_id not in _BOATOS_DECISAO_ENVIADA:
+        _ok_boato = _seguro(_tg_enviar_com_voz,
+                            _boato_texto_decisao(par, alerta, consenso, motivo, registro)[:600])
+        if _ok_boato:
+            _BOATOS_DECISAO_ENVIADA.add(boato_id)
+        else:
+            log("[GatilhoBoato] alerta de decisao nao enviado p/ %s (boato %s); decisao so em decisoes_grupo/log." % (par, boato_id))
 
 
 def _grupo_sentimento_contribuicao(simbolo, lado, sent_lev=None):
