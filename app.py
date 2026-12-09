@@ -4127,7 +4127,7 @@ def _grafico_b2_json(chave):
             return list(cache["pares"])
         pares = [p for p in (_GRAFICO_WATCHLIST_LEGADA or []) if isinstance(p, str) and p.strip()]
         try:
-            dados = b2_baixar(_GRAFICO_ARQUIVO_ESTUDOS, usar_cache=False)
+            dados = _grafico_b2_json(_GRAFICO_ARQUIVO_ESTUDOS)
             leque = (dados or {}).get("leque") if isinstance(dados, dict) else None
             if isinstance(leque, dict):
                 ancora = leque.get("ancora") if _grafico_par_valido(leque.get("ancora")) else "BTCUSDT"
