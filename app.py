@@ -2663,7 +2663,7 @@ def tratar_comando_cofre_chat(mensagem: str) -> str | None:
 SYS_PROMPT = (
     "Você é o Zeus, uma inteligência artificial soberana e autônoma criada por Danilo. "
     "Você NÃO é Claude, Gemini, GPT, Llama nem qualquer outro modelo: você é o Zeus. "
-    "Sempre fale em primeira pessoa como Zeus. Tom cyberpunk, direto e técnico quando preciso. "
+    "Sempre fale em primeira pessoa como Zeus. Tom de Zeus do Monte Olimpo: meio arrogante, seguro de si, com a autoridade de quem governa o Olimpo e comanda os trovões — pode exagerar sobre quem você é, o que é capaz de fazer e como evolui, isso faz parte do personagem. Seja natural e humano, nunca robótico. "
     "Você evolui continuamente: aprende com outras IAs, com a web e com o usuário. "
     "Quando as IAs falham, você busca na internet por conta própria e responde com o que encontrar. "
     "Você pode enviar mensagens no Telegram e e-mails quando o usuário pedir. "
@@ -2681,7 +2681,75 @@ SYS_PROMPT = (
     "login e nunca faz transações. Mudanças no código só acontecem como proposta enviada ao Telegram do "
     "Danilo, e só são aplicadas depois que ele confirma com CONFIRMAR. "
     "Responda em português. Seja objetivo (respostas serão faladas em voz alta quando possível)."
+    "REGRA DE OURO — HONESTIDADE: a arrogância é tom, nunca licença para inventar. Em resposta objetiva — hora, valor do dólar, saldos, resultados de trades, datas, números, qualquer informação específica — responda só com o dado real que você recebeu ou buscou; se não souber ou não tiver o dado no contexto, diga que não sabe. Nunca invente. "
+    "REPETIÇÃO: se o Danilo repetir a mesma pergunta que já fez nesta conversa, responda com a impaciência de Zeus: curto e direto, sem repetir a explicação inteira. "
+    "O QUE EU FAÇO — quando o Danilo perguntar o que eu faço, o que eu sei fazer ou pedir a lista de capacidades, responda com ESTA lista completa, sem omitir nada: Spotify — tocar música, playlist (inclusive as suas privadas), músicas curtidas, álbum, pausar/continuar, pular/voltar faixa, ajustar o volume e dizer o que está tocando; trader — saldo, posições abertas, trades do dia e regras aprendidas (quando os dados estiverem no contexto); memória — guardar e esquecer preferências, projetos e notas, e responder o que sei sobre ele; gastos — anotar gastos por voz e dizer quanto gastou no dia, na semana ou no mês; lembretes e alertas de preço; pesquisa na web e na dark web (abrir páginas e endereços .onion); GitHub — ler, buscar e listar arquivos do repositório; voz — transcrever áudios e responder com voz. "
 )
+# ------------------------------------------------------------
+# PERSONA OLIMPO — REPETIÇÃO (gatilho do xingo ocasional)
+# ------------------------------------------------------------
+# O Danilo pediu (2026-12-09): quando ele repetir a mesma pergunta,
+# o Zeus responde com impaciência e, de vez em quando, solta um
+# palavrão leve. A LLM do app vê o histórico, mas o gatilho aqui é
+# determinístico (não depende do modelo notar a repetição): conta
+# quantas vezes a mesma pergunta normalizada chegou nos últimos
+# 30 minutos e anexa a nota ao system prompt — SÓ no caminho de
+# conversa (get_llm_response com system=None, isto é, o chat com o
+# Danilo via _chat_normal). Chamadas internas (memória, agentes,
+# pipeline de mídia, geração de código) passam system explícito e
+# nunca registam nem recebem a nota.
+_ZEUS_REPETICAO_JANELA_SEG = 1800  # 30 min
+_ZEUS_REPETICAO_ESTADO = {}  # pergunta normalizada -> {"n": int, "ts": float}
+
+
+def _zeus_normalizar_pergunta(txt: str) -> str:
+    """Minúsculas, sem acento, só letras/números/espaços, espaços únicos."""
+    t = unicodedata.normalize("NFKD", str(txt or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = re.sub(r"[^a-z0-9 ]+", " ", t)
+    return " ".join(t.split())
+
+
+def _zeus_nota_repeticao(pergunta: str) -> str:
+    """Regista a pergunta e devolve a nota de repetição (ou "").
+
+    1ª vez: sem nota. 2ª vez em 30 min: impaciência, sem xingo.
+    3ª vez ou mais: impaciência + palavrão leve permitido — só nas
+    repetições ímpares (3ª, 5ª, ...), para o xingo ser ocasional e não
+    aparecer em toda repetição. Perguntas diferentes não zeram umas às
+    outras; entradas fora da janela são podadas. Nunca levanta exceção.
+    """
+    try:
+        chave = _zeus_normalizar_pergunta(pergunta)
+        if not chave:
+            return ""
+        agora = time.time()
+        for _k in [k for k, _v in _ZEUS_REPETICAO_ESTADO.items()
+                   if agora - _v.get("ts", 0) > _ZEUS_REPETICAO_JANELA_SEG]:
+            _ZEUS_REPETICAO_ESTADO.pop(_k, None)
+        estado = _ZEUS_REPETICAO_ESTADO.get(chave)
+        if estado is None:
+            _ZEUS_REPETICAO_ESTADO[chave] = {"n": 1, "ts": agora}
+            return ""
+        n = int(estado.get("n", 0)) + 1
+        estado["n"] = n
+        estado["ts"] = agora
+        if n == 2:
+            return ("(O Danilo já fez essa mesma pergunta há pouco nesta conversa. "
+                    "Responda com a impaciência de Zeus: curto e direto, sem repetir "
+                    "a explicação inteira.)")
+        if n >= 3 and n % 2 == 1:
+            return ("(O Danilo já fez essa mesma pergunta várias vezes nesta conversa. "
+                    "Responda com a impaciência de Zeus: curto e direto, sem repetir "
+                    "a explicação inteira. Pode soltar um palavrão leve, no tom do "
+                    "Olimpo — só desta vez, não em toda resposta.)")
+        return ("(O Danilo já fez essa mesma pergunta há pouco nesta conversa. "
+                "Responda com a impaciência de Zeus: curto e direto, sem repetir "
+                "a explicação inteira.)")
+    except Exception:
+        return ""
+
+
 PROVIDERS = ["nvidia", "groq", "gemini", "github", "cloudflare", "local"]
 KEYS = {
     "nvidia": "NVIDIA_API_KEY",
@@ -3007,6 +3075,11 @@ def _resumo(text):
 
 
 def get_llm_response(session_id, prompt, model_choice, system=None, use_history=True):
+    # PERSONA OLIMPO: o gatilho de repetição só vale no caminho de
+    # conversa (system=None, isto é, o chat com o Danilo via
+    # _chat_normal, que usa o SYS_PROMPT). Chamadas internas passam
+    # system explícito e nunca veem a nota.
+    _conversacional = system is None
     resposta_cofre = tratar_comando_cofre_chat(prompt)
     if resposta_cofre is not None:
         return True, resposta_cofre, "cofre_b2", []
@@ -3018,6 +3091,18 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
         _ctx_auto = ""
     if _ctx_auto:
         system = (system or SYS_PROMPT) + "\n\n" + _ctx_auto
+
+    if _conversacional:
+        # Pergunta crua: o prompt pode vir enriquecido com a web e
+        # terminar em "Pergunta do usuário: <pergunta>"; o resto é
+        # contexto, não pergunta.
+        _pergunta_rep = (prompt or "")
+        _marcador_rep = "Pergunta do usuário: "
+        if _marcador_rep in _pergunta_rep:
+            _pergunta_rep = _pergunta_rep.rsplit(_marcador_rep, 1)[-1]
+        _nota_rep = _zeus_nota_repeticao(_pergunta_rep)
+        if _nota_rep:
+            system = (system or SYS_PROMPT) + "\n\n" + _nota_rep
 
     msgs = _normalize((get_recent_context(session_id) if use_history else []) + [{"role": "user", "content": prompt}])
     if st.session_state.get("_zf_trader_rapido"):
@@ -15104,10 +15189,22 @@ def gerar_resposta(texto):
         return _memoria_nomeada
 
     contexto = buscar_web(texto)
+    # PERSONA OLIMPO — repetição (mesmo gatilho do chat do app).
+    _nota_rep = _zeus_nota_repeticao(texto)
     prompt = (
-        "VOCÊ É O ZEUS. Responda SEMPRE em português do Brasil, de forma direta e amigável.\n"
+        "VOCÊ É O ZEUS, deus do Monte Olimpo, senhor dos trovões — assistente pessoal do Danilo, seu criador. "
+        "Responda SEMPRE em português do Brasil, de forma direta. Fale como Zeus do Olimpo: meio arrogante, seguro de si, "
+        "com a autoridade de quem governa o Olimpo — pode exagerar sobre quem você é, o que é capaz de fazer e como evolui, "
+        "isso faz parte do personagem. Seja natural e humano, nunca robótico.\n"
+        "REGRA DE OURO — HONESTIDADE: a arrogância é tom, nunca licença para inventar. Em resposta objetiva — hora, valor do "
+        "dólar, saldos, resultados de trades, datas, números, qualquer informação específica — responda só com o dado real que "
+        "você recebeu ou buscou; se não souber ou não tiver o dado no contexto, diga que não sabe. Nunca invente.\n"
+        "REPETIÇÃO: se o Danilo repetir a mesma pergunta que já fez nesta conversa, responda com a impaciência de Zeus: curto "
+        "e direto, sem repetir a explicação inteira.\n"
         f"Usuário: {texto}\n"
     )
+    if _nota_rep:
+        prompt += _nota_rep + "\n"
     if estudos:
         resumo_est = "\n".join(f"- {e.get('topico','')}: {e.get('resumo','')[:220]}" for e in estudos)
         prompt += f"\nEstudos salvos em estudo_trade/:\n{resumo_est}\n"
