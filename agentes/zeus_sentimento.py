@@ -516,7 +516,8 @@ def moedas_no_texto(texto):
         if re.search(r"\b%s\b" % re.escape(nome), norm):
             _add(simbolo + "USDT")
     for simbolo in re.findall(r"\$([a-z]{2,10})\b", norm):
-        _add(simbolo.upper() + "USDT")
+        if simbolo.upper() not in STOPLIST_TICKER:
+            _add(simbolo.upper() + "USDT")
     for simbolo in re.findall(r"\b([a-z]{2,12})usdt\b", norm):
         _add(simbolo.upper() + "USDT")
     # Ticker em caixa alta no texto original ("FET anuncia queima...").
@@ -700,8 +701,25 @@ def registrar_resultado_boato(b2_get, b2_existe, b2_put, boato_id, resultado):
 # Leque: BTC ancora + 1 vaga rotativa do grupo (max. 2 moedas por vez)
 # ---------------------------------------------------------------------------
 
+# Bases que nunca sao alvo de trade: stablecoins (e vazio). Um par como
+# USDTUSDT ("USDT" + "USDT") passa no regex de formato mas nao e uma moeda.
+_BASES_INVALIDAS_PAR = {"USDT", "USDC", "BUSD", "DAI", "TUSD", "USD", ""}
+
+
+def par_valido(par):
+    """Par de trade valido: formato XXXUSDT com base de ao menos 2 letras
+    que nao seja stablecoin. Publico para o bot validar o par do gatilho
+    de boato antes de avaliar (E-F1)."""
+    if not isinstance(par, str):
+        return False
+    if re.fullmatch(r"[A-Z]{2,12}USDT", par) is None:
+        return False
+    base = par[:-4]
+    return len(base) >= 2 and base not in _BASES_INVALIDAS_PAR
+
+
 def _par_valido(par):
-    return isinstance(par, str) and re.fullmatch(r"[A-Z]{2,12}USDT", par) is not None
+    return par_valido(par)
 
 
 def leque_pares(dados):
@@ -990,6 +1008,21 @@ def registrar_resultado_moeda(dados, par, pnl, resultado, agora=None):
     reg["atualizado_ts"] = _para_ts(agora)
     return True, "desempenho %s: %d trades, pnl total %+.2f USDT" % (
         par, reg["n"], reg["pnl_total"])
+
+
+def registrar_resultados_moeda_lote(b2_get, b2_existe, b2_put, resultados, agora=None):
+    """Aplica N resultados de trades fechados a 'desempenho_moedas' e salva UMA vez.
+    Mesma aritmética de registrar_resultado_moeda por trade (n/vitorias/derrotas/
+    pnl_total/ultimo_resultado/ultimo_pnl/atualizado_ts). Usado só pelo backfill;
+    o caminho ao vivo (um trade por vez) não muda. resultados: lista de
+    (par, pnl, resultado) em ordem cronológica. Devolve (ok, msg)."""
+    dados, erro = carregar_estudos(b2_get, b2_existe)
+    if erro or not isinstance(dados, dict):
+        return False, "estudos ilegíveis; nada escrito"
+    for par, pnl, resultado in resultados:
+        registrar_resultado_moeda(dados, par, pnl, resultado, agora)
+    ok = _salvar_estudos(b2_put, dados)
+    return bool(ok), ("desempenho atualizado em lote: %d trades" % len(resultados)) if ok else "falha ao salvar estudos"
 
 
 def registrar_resultado_moeda_b2(b2_get, b2_existe, b2_put, par, pnl,
@@ -1367,7 +1400,7 @@ def analisar_lote_llm(fn_llm, itens):
             continue
         moedas = [m for m in (entrada.get("moedas") or [])
                   if isinstance(m, str)
-                  and re.fullmatch(r"[A-Z]{2,12}USDT", m)]
+                  and _par_valido(m)]
         prob = entrada.get("probabilidade")
         try:
             prob = int(prob) if prob is not None else 0
