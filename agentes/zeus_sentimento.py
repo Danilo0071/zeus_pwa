@@ -506,7 +506,11 @@ def moedas_no_texto(texto):
     achados = []
 
     def _add(par):
-        if par and par not in achados:
+        # E-S03: so entra par valido (formato + base nao-stablecoin,
+        # _par_valido pos-E-S02). "$USDT" / "USDTUSDT" no texto nao
+        # vira par — o caso ENA nasceu de um par invalido aceito aqui
+        # e na lista da LLM. Nenhum teste espera USDTUSDT.
+        if par and _par_valido(par) and par not in achados:
             achados.append(par)
 
     for palavra, par in MOEDAS.items():
@@ -722,6 +726,31 @@ def _par_valido(par):
     return par_valido(par)
 
 
+# Bases que nunca podem ser a moeda de um par (mesmo conjunto de E-S02
+# — manter sincronizado se a lista mudar): a base nunca pode ser a
+# propria moeda de cotacao.
+_BASES_INVALIDAS = ("USDT", "USDC", "DAI", "BUSD", "FDUSD", "TUSD", "USD")
+
+
+def normalizar_par_candidato(valor):
+    """Par XXXUSDT valido a partir de um candidato bruto (LLM ou texto)
+    — ou None. Aceita "ENA", "ENAUSDT", "enausdt", " ENAUSDT ";
+    rejeita base stablecoin/fiat e qualquer formato fora de
+    [A-Z]{2,12}USDT. A validacao final e _par_valido (pos-E-S02).
+    Nunca levanta."""
+    try:
+        v = str(valor or "").strip().upper()
+    except Exception:
+        return None
+    if not v:
+        return None
+    if v.endswith("USDT"):
+        v = v[:-4]
+    if not v or v in _BASES_INVALIDAS:
+        return None
+    par = v + "USDT"
+    return par if _par_valido(par) else None
+
 def leque_pares(dados):
     """Pares do leque, ancora primeiro. Sem chave 'leque' valida: o
     leque legado (BTC/ETH/SOL/BNB) — nao muda o comportamento ao vivo
@@ -919,7 +948,7 @@ def marcar_boato_avaliado(dados, boato_id):
 
 def montar_registro_rotacao_boato(par, lado, score_tecnico, delta_boato,
                                   score_ajustado, limiar, boato, contribs,
-                                  consenso, motivo, agora=None):
+                                  consenso, motivo, agora=None, fontes=None):
     """Monta o registro de decisoes_grupo da avaliacao do gatilho
     (tipo "rotacao_boato") — mesmo envelope da decisao de entrada
     (GRUPO_DECIDE.md §5), com o boato que disparou e o score
@@ -942,9 +971,14 @@ def montar_registro_rotacao_boato(par, lado, score_tecnico, delta_boato,
             "fonte": (boato or {}).get("fonte"),
             "url": (boato or {}).get("url"),
             "tipo_evento": (boato or {}).get("tipo_evento"),
+            "fontes": list(fontes or []),
             "sentimento": (boato or {}).get("sentimento"),
         },
         "contribuicoes": contribs or {},
+        "agentes": {(_n): ((_c or {}).get("voto") if isinstance(_c, dict) else None)
+                    for _n, _c in (contribs or {}).items()},
+        "veto": next((_n for _n, _c in (contribs or {}).items()
+                      if isinstance(_c, dict) and _c.get("voto") == "veto"), None),
         "consenso": consenso,
         "motivo": motivo,
     }
@@ -1398,9 +1432,13 @@ def analisar_lote_llm(fn_llm, itens):
         sentimento = entrada.get("sentimento")
         if sentimento not in ("positivo", "negativo", "neutro"):
             continue
-        moedas = [m for m in (entrada.get("moedas") or [])
-                  if isinstance(m, str)
-                  and _par_valido(m)]
+        moedas_llm_brutas = [m for m in (entrada.get("moedas") or [])
+                             if isinstance(m, str)]
+        moedas = []
+        for _m in moedas_llm_brutas:
+            _p = normalizar_par_candidato(_m)
+            if _p and _p not in moedas:
+                moedas.append(_p)
         prob = entrada.get("probabilidade")
         try:
             prob = int(prob) if prob is not None else 0
@@ -1410,10 +1448,16 @@ def analisar_lote_llm(fn_llm, itens):
         if tipo_ev not in TIPOS_EVENTO:
             tipo_ev = None  # invalido: as regras decidem o tipo depois
         moeda_llm = entrada.get("moeda")
-        moeda_llm = str(moeda_llm or "").strip().upper()[:12] or None
+        _m = str(moeda_llm or "").strip().upper()
+        if _m.endswith("USDT"):
+            _m = _m[:-4]
+        moeda_llm = _m[:12] or None
+        if moeda_llm in _BASES_INVALIDAS:
+            moeda_llm = None  # a LLM devolveu a stablecoin, nao a moeda do boato
         resultados[idx] = {
             "sentimento": sentimento,
             "moedas": moedas,
+            "moedas_llm": moedas_llm_brutas,
             "boato": bool(entrada.get("boato")),
             "probabilidade": max(0, min(100, prob)),
             "motivo": str(entrada.get("motivo") or "llm")[:200],
@@ -1521,8 +1565,11 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
             sentimento = analise["sentimento"]
             motivo = "llm: %s" % analise["motivo"]
             eh_boato_item = analise["boato"]
-            pares = analise["moedas"] or (
-                [item["par"]] if item["par"] else [])
+            pares = [p for p in (analise["moedas"] or []) if _par_valido(p)]
+            if not pares:
+                # LLM vazia ou so lixo (ex.: ["USDTUSDT"]): volta para
+                # o par das regras, que ja acertou "Ethena" -> ENAUSDT.
+                pares = [item["par"]] if item.get("par") and _par_valido(item["par"]) else []
             prob_llm = analise["probabilidade"]
             tipo_ev = analise.get("tipo_evento")
             moeda_llm = analise.get("moeda")
@@ -1566,7 +1613,21 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
                          "fator_peso": 1.0 if sentimento != "neutro" else 0.0,
                          "registrado_ts": agora_ts,
                          "id": "NOT-%d-%d" % (agora_ts, idx)})
-        item["par"] = pares[0] if pares else None
+        item["par"] = pares[0] if pares and _par_valido(pares[0]) else None
+        if analise is not None:
+            # Simbolos brutos da LLM (p/ diagnostico do E-B14): a lista
+            # original, antes da normalizacao — ex.: ["USDTUSDT"].
+            # _sem_chaves_privadas (L411) so tira chaves "_" — o campo
+            # sobrevive ao B2 dentro de boatos[].
+            item["moedas_llm"] = list(analise.get("moedas_llm") or [])
+        if item.get("tipo") == "boato" and (item.get("probabilidade") or 0) >= LIMIAR_BOATO_FATO and not item.get("par"):
+            # Boato forte sem moeda resolvivel: nao ha o que o grupo
+            # avaliar — e nao some em silencio: vai para o log da
+            # varredura (resumo["falhas"], lido pelo bot em
+            # _sentimento_varrer, bot L4179-4183). Nenhum registro
+            # "rotacao_boato" e criado.
+            resumo["falhas"].append("boato sem moeda: %r (p=%d%%, %s) — simbolo nao extraido do titulo/resumo nem pela LLM; sem avaliacao do grupo."
+                                    % ((item.get("titulo") or "")[:80], int(item.get("probabilidade") or 0), item.get("fonte") or "?"))
         novos_registros.append(item)
     for item in novos_registros:
         chave = "boatos" if item.get("tipo") == "boato" else "noticias"
@@ -2034,6 +2095,16 @@ def _autoteste():
                                              "segunda_vaga": {"par": "SOLUSDT", "motivo": "x", "decidido_ts": 1}}})
             self.assertIn("BTCUSDT (ancora) + SOLUSDT", resumo)
 
+        def test_par_valido_rejeita_base_stablecoin(self):
+            # ENA -> USDTUSDT (3x "adiado", 08/12): a base nunca pode ser
+            # a propria moeda de cotacao (stablecoin/fiat).
+            self.assertFalse(_par_valido("USDTUSDT"))
+            self.assertFalse(_par_valido("USDCUSDT"))
+            self.assertFalse(_par_valido("DAIUSDT"))
+            self.assertFalse(_par_valido("BUSDUSDT"))
+            self.assertTrue(_par_valido("BTCUSDT"))
+            self.assertTrue(_par_valido("ENAUSDT"))
+
         def test_definir_segunda_vaga(self):
             dados = {}
             ok, _ = definir_segunda_vaga(dados, "SOLUSDT", "volume e sinal forte", AGORA)
@@ -2270,6 +2341,61 @@ def _autoteste():
                              "ENA")
             # Tether sozinho nao vira par invalido
             self.assertEqual(moedas_no_texto("Tether anuncia reserva"), [])
+
+        def test_llm_moeda_lixo_nao_vira_par(self):
+            # E-S03 (caso ENA): a LLM devolveu ["USDTUSDT"] / "USDT"
+            # para "Tether plans stake in Ethena Labs" — o par tem de
+            # sair das regras (ENAUSDT), nunca USDTUSDT.
+            def _llm_lixo(prompt):
+                return ('[{"i": 0, "sentimento": "positivo", "moedas": ["USDTUSDT"], '
+                        '"boato": true, "probabilidade": 62, "tipo_evento": "parceria", '
+                        '"moeda": "USDT", "motivo": "tether stake"}]')
+            itens = [{"titulo": "Tether plans stake in Ethena Labs",
+                      "resumo": "", "fonte": "CoinTelegraph"}]
+            res, chamadas, falha = analisar_lote_llm(_llm_lixo, itens)
+            self.assertIsNone(falha)
+            self.assertEqual(res[0]["moedas"], [])  # lixo descartado
+            self.assertEqual(res[0]["moedas_llm"], ["USDTUSDT"])  # bruto p/ diagnostico
+            self.assertIsNone(res[0]["moeda"])  # stablecoin rejeitada
+            self.assertIsNone(normalizar_par_candidato("USDTUSDT"))
+            self.assertEqual(normalizar_par_candidato("ENA"), "ENAUSDT")
+            self.assertEqual(normalizar_par_candidato("ENAUSDT"), "ENAUSDT")
+            self.assertIsNone(normalizar_par_candidato("usdt"))
+            self.assertEqual(moedas_no_texto("preco do $USDT sobe"), [])
+
+        def test_varredura_ena_llm_lixo_vira_enausdt(self):
+            # E-S03 fim-a-fim no modulo: feed com o titulo da ENA +
+            # LLM devolvendo lixo => boatos[0]["par"] == "ENAUSDT" e o
+            # boato entra em boatos_fortes_pendentes (vai ao gatilho).
+            feed = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>CT</title>
+<item><title>Tether plans stake in Ethena Labs</title>
+<link>https://ct/x/ena-tether</link>
+<description>Tether plans to take a stake in Ethena Labs in a new partnership, sources say; documento interno citado.</description>
+<pubDate>Mon, 08 Dec 2026 16:36:00 +0000</pubDate></item>
+</channel></rss>"""
+            # ("partnership" + "documento interno citado" elevam a
+            # estimativa das regras para p>=60, como no caso ao vivo —
+            # la foi a corroboracao em 2+ fontes; aqui o teste e sobre
+            # a EXTRACAO, nao sobre a calibracao de probabilidade.)
+            def _http(url):
+                if "cointelegraph" in url:
+                    return feed
+                raise IOError("fonte fora do ar (mock)")
+            def _llm_lixo(prompt):
+                return ('[{"i": 0, "sentimento": "positivo", "moedas": ["USDTUSDT"], '
+                        '"boato": true, "probabilidade": 62, "tipo_evento": "parceria", '
+                        '"moeda": "USDT", "motivo": "tether stake"}]')
+            b2 = _B2Fake()
+            resumo, erro = varredura_sentimento(_http, _llm_lixo, b2.get, b2.existe, b2.put, AGORA)
+            self.assertFalse(erro)
+            dados, _ = carregar_estudos(b2.get, b2.existe)
+            self.assertEqual(len(dados["boatos"]), 1)
+            boato = dados["boatos"][0]
+            self.assertEqual(boato["par"], "ENAUSDT")
+            self.assertEqual(boato["moeda"], "ENA")
+            self.assertEqual(boato["moedas_llm"], ["USDTUSDT"])
+            self.assertIn(boato, resumo.get("boatos_fortes_pendentes") or [])
 
         def test_registro_rotacao_boato(self):
             boato = {"id": "BOATO-ENA", "titulo": "Tether e Ethena",
