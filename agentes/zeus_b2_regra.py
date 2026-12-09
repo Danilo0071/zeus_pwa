@@ -213,6 +213,20 @@ ALLOWLIST_EXATA = {
         "intervalo_min_seg": 0,
         "retencao": "permanente; lembretes disparados há 30 dias vão para o lixo (job)",
     },
+    # Gastos do usuario ("anota meus gastos", 2026-12-09): mesmo molde
+    # dos lembretes — 5 campos, teto 256 KB, sem intervalo minimo (cada
+    # gasto e uma escrita do usuario, como cada lembrete).
+    "memoria/gastos.json": {
+        "proposito": "Gastos do usuário (anotar/consultar por voz ou chat).",
+        "leitor": "agentes/zeus_gastos.py: carregar_gastos (L367); "
+                  "bot: _assistente_gasto_anotar (L10197)/"
+                  "_assistente_gasto_consultar (L10217); "
+                  "app: _zf_gastos_anotar (L6871)/"
+                  "_zf_gastos_consultar (L6885)",
+        "max_bytes": 256 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; teto 500 entradas (GASTOS_MAX_ITENS)",
+    },
     # B1 (correção da verificação): regras aprendidas de trade.
     "memoria/regras_aprendidas.json": {
         "proposito": "Regras de trade aprendidas (condições de entrada/saída).",
@@ -483,6 +497,7 @@ TTL_LEITURA_SEG = {
     "memoria/estudos_mercado.json": 300,
     "memoria/alertas.json": 300,
     "memoria/lembretes.json": 300,
+    "memoria/gastos.json": 300,
     "memoria/fatos.json": 300,
     "memoria/perfil.json": 300,
     "memoria/licoes_trades.json": 300,

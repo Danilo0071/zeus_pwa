@@ -35,6 +35,8 @@ Ordem de checagem (importante):
    ler arquivo, buscar no codigo, listar arquivos), testar se um site
    carrega, abrir pagina na web, estudar, aprender (memoria), evoluir
    (editar codigo), resumo, versao simples, propostas, ajuda, lembretes,
+   gastos (anotar/consultar: "anota R$ 45 no mercado",
+   "quanto gastei essa semana?"),
    alertas de preco (só leitura de preco: "me avisa quando o bitcoin
    passar de 100 mil"), Spotify (tocar, playlist -- inclusive a playlist privada do usuario por
    nome --, musicas curtidas, album/CD, pausar, continuar, proxima,
@@ -1886,6 +1888,54 @@ def _detectar_pesquisa_profunda(texto):
 
 
 # ---------------------------------------------------------------------------
+# Gastos do usuario ("anota meus gastos", modulo agentes/zeus_gastos.py).
+# CONSERVADOR de proposito: so dispara com verbo de gasto + valor
+# ("anota R$ 45 no mercado", "gastei 120 de gasolina") ou com
+# "quanto gastei ..." + periodo. Pergunta do trader NUNCA casa aqui:
+# "qual o resultado do trader hoje?", "quantas trades hoje?" e "qual
+# meu saldo?" nao tem verbo de gasto nem valor — e qualquer mencao a
+# trader/trades/binance desliga o detector (o trader decide).
+# O argumento e a frase normalizada COM virgula (para "45,50" nao
+# virar "45 50"): quem chama re-parseia o valor a partir dele.
+# ---------------------------------------------------------------------------
+
+def _detectar_gastos(texto, bruto=None):
+    """Gastos em linguagem natural: anotar e consultar.
+
+    "anota R$ 45 no mercado" -> gastos_anotar. "gastei 120 de
+    gasolina" -> gastos_anotar. "quanto gastei essa semana?" ->
+    gastos_consultar. "anota ai meu gasto" (sem valor) -> None.
+    Valor absurdo (> R$ 1.000.000) -> None (falha de parse, nao gasto).
+    """
+    n = _normalizar_manter_virgula(bruto if bruto is not None else texto)
+    if re.search(r"\b(trader|trades?|binance)\b", n):
+        return None
+    # -- Consultar ("quanto gastei ...?", "meus gastos", "gastos de
+    # ontem") --
+    if re.search(r"\bquanto\b.{0,40}\bgast\w*\b", n):
+        return _resultado("gastos_consultar", n, None, 0.9)
+    if re.search(r"\bmeus gastos\b", n):
+        return _resultado("gastos_consultar", n, None, 0.9)
+    if re.search(r"\bgastos?\b.{0,25}\b(hoje|ontem|essa semana|"
+                 r"este mes|esse mes)\b", n):
+        return _resultado("gastos_consultar", n, None, 0.9)
+    # -- Anotar (verbo de gasto + valor, reusando _parse_valor_alerta
+    # e _numero_ptbr: "45", "45,50", "R$ 45", "120 reais", "1.200,50",
+    # "100 mil") --
+    m_verbo = re.search(r"\b(anota|anotar|anote|gastei|gastar|gastou)\b", n)
+    if not m_verbo:
+        return None
+    resto = n[m_verbo.end():]
+    m_num = re.search(r"\d[\d.,]*", resto)
+    if not m_num or m_num.start() > 40:
+        return None
+    valor = _parse_valor_alerta(resto[m_num.start():])
+    if valor is None or valor <= 0 or valor > 1000000:
+        return None
+    return _resultado("gastos_anotar", n, None, 0.9)
+
+
+# ---------------------------------------------------------------------------
 # Funcao principal
 # ---------------------------------------------------------------------------
 
@@ -1932,6 +1982,13 @@ def detectar_intencao(texto):
         return resultado
 
     resultado = _detectar_lembrete(n)
+    if resultado is not None:
+        return resultado
+
+    # Gastos: depois do lembrete/alerta, antes do Spotify (e antes do
+    # trader, que tambem roda antes do Spotify): "quanto gastei essa
+    # semana?" e gasto, nao trade.
+    resultado = _detectar_gastos(n, texto)
     if resultado is not None:
         return resultado
 
@@ -2479,6 +2536,22 @@ _AUTOTESTE = [
     ("me mostra o historico da conversa", None, None),
     ("quanto eu ganhei na loteria?", None, None),
     ("perdi a senha", None, None),
+    # Gastos: anotar (verbo + valor) e consultar ("quanto gastei" +
+    # periodo). Nunca rouba pergunta do trader (sem verbo de gasto
+    # e sem valor, e com guarda para trader/trades/binance).
+    ("anota R$ 45 no mercado", "gastos_anotar", "anota r 45 no mercado"),
+    ("gastei 120 de gasolina", "gastos_anotar", "gastei 120 de gasolina"),
+    ("anota 30 reais de lanche", "gastos_anotar", "anota 30 reais de lanche"),
+    ("anota 45,50 no mercado ontem", "gastos_anotar", "anota 45,50 no mercado ontem"),
+    ("gastei 1.200,50 de conta de luz", "gastos_anotar", "gastei 1.200,50 de conta de luz"),
+    ("quanto gastei essa semana?", "gastos_consultar", "quanto gastei essa semana"),
+    ("quanto gastei no mercado este mês?", "gastos_consultar", "quanto gastei no mercado este mes"),
+    ("quanto gastei ontem?", "gastos_consultar", "quanto gastei ontem"),
+    ("anota ai meu gasto", None, None),
+    ("qual o resultado do trader hoje?", "trader_trades", None),
+    ("quantas trades hoje?", "trader_trades", None),
+    ("qual meu saldo?", "trader_saldo", None),
+    ("quanto gastei no trader?", None, None),
     # Guarda-chuva (formulacoes livres) e perguntas SOBRE o tema.
     ("e os trades, como ficaram?", "trader_trades", None),
     ("os trades de ontem", "trader_trades", None),
