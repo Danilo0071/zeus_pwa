@@ -4886,7 +4886,7 @@ def analisar_e_operar():
             sent_lev = {}  # GRUPO DECIDE: levantamento de sentimento (1 leitura do B2); o LLM recebe a linha
             prop_vaga = {}  # proposta de rotação da 2ª vaga do leque (LLM, com motivo) — só vale se o grupo aprovar a entrada
             dispensa_llm = (
-                forca >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
+                abs(sinal["score"]) >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
                 and stats["winrate"] >= 0.6 and stats["media"] > 0
             )
             if dispensa_llm:
