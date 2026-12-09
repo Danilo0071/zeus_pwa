@@ -207,6 +207,7 @@ PAUSA_PERDAS_HORAS = float(os.getenv("PAUSA_PERDAS_HORAS", "1"))
 LIMITE_PERDA_DIA_PCT = float(os.getenv("LIMITE_PERDA_DIA_PCT", "2.0"))
 FUNDING_VETO_PCT = float(os.getenv("FUNDING_VETO_PCT", "0.05"))
 MIN_AMOSTRA_LADO = int(os.getenv("MIN_AMOSTRA_LADO", "30"))  # amostra mínima para o histórico de um lado pesar nas decisões
+MIN_AMOSTRA_MOEDA = int(os.getenv("MIN_AMOSTRA_MOEDA", "5"))  # amostra mínima por PAR+LADO (mesmo piso de DESEMPENHO_MIN_AMOSTRA=5 do módulo de sentimento)
 TEMPO_GUARDA = int(os.getenv("TEMPO_GUARDA", "60"))                # vigia da posição aberta (stop/alvo)
 LOG_WAIT_INTERVALO_SEG = int(os.getenv("LOG_WAIT_INTERVALO_SEG", "3600"))
 TG_WAIT_A_CADA = int(os.getenv("TG_WAIT_A_CADA", "180"))             # msg de WAIT no Telegram a cada N ciclos
@@ -709,9 +710,11 @@ def _tg_fontes_b2_put(chave, dados, ctype="application/json"):
         raise RuntimeError("nao consegui gravar %s no cofre" % chave)
 
 
-def buscar_estudos_trade_b2(consulta="", limite=5, incluir_licoes=True):
+def buscar_estudos_trade_b2(consulta="", limite=5, incluir_licoes=True, somente_licoes=False):
     """Consulta os estudos salvos em estudo_trade/ no B2 (agora do mais novo para o mais antigo,
-    com cache de arquivos já baixados). incluir_licoes=False ignora acerto_/erro_ (já vão no prompt à parte)."""
+    com cache de arquivos já baixados). incluir_licoes=False ignora acerto_/erro_ (já vão no prompt à parte).
+    somente_licoes=True devolve SÓ acerto_/erro_ (lições de trades fechados) — o analista lê as lições
+    do par/lado que está avaliando; guias e consulta_ ficam fora."""
     arquivos = b2_listar("estudo_trade/")
     if not arquivos:
         return []
@@ -723,6 +726,8 @@ def buscar_estudos_trade_b2(consulta="", limite=5, incluir_licoes=True):
             continue
         base = nome.split("/")[-1]
         if not incluir_licoes and (base.startswith("acerto_") or base.startswith("erro_")):
+            continue
+        if somente_licoes and not (base.startswith("acerto_") or base.startswith("erro_")):
             continue
         dados = b2_baixar(nome, usar_cache=True)
         if not isinstance(dados, dict):
@@ -869,6 +874,16 @@ def registrar_licao_trade(resultado_liquido, lado, preco, motivo, custo_taxas=0.
             "resumo": f"{nota}. Motivo: {registro['motivo']}. {resumo_extra}",
             "tipo": tipo_arq,
             "criado_em": ts,
+            # Campos estruturados (antes só existiam no texto do resumo): o leitor
+            # filtra lições por par+lado sem precisar parsear texto. Arquivos
+            # antigos sem estes campos continuam legíveis (casam pelo tópico).
+            "simbolo": simbolo,
+            "lado": lado,
+            "resultado_liquido_usdt": round(float(resultado_liquido), 4),
+            "taxas_usdt": round(float(custo_taxas), 4),
+            "motivo": registro["motivo"],
+            "score": (extras or {}).get("score"),
+            "duracao_min": (extras or {}).get("duracao_min"),
         },
     )
     b2_salvar(ARQUIVO_LICOES_B2, snap)
@@ -885,6 +900,50 @@ def estatisticas_lado(lado):
         return {"n": 0, "winrate": None, "media": 0.0}
     soma = sum(float(x.get("resultado_liquido_usdt", 0) or 0) for x in pos + neg)
     return {"n": n, "winrate": len(pos) / n, "media": soma / n}
+
+
+def estatisticas_moeda(simbolo, lado):
+    """Taxa de acerto e resultado médio dos trades anteriores NAQUELE PAR E LADO
+    (espelho de estatisticas_lado, que mistura todos os pares). Lê o mesmo cache
+    em processo de carregar_licoes_trades — zero leituras novas no B2."""
+    licoes = carregar_licoes_trades()
+    pos = [x for x in licoes.get("padroes_positivos", [])
+           if x.get("lado") == lado and (x.get("simbolo") or BINANCE_SYMBOL) == simbolo]
+    neg = [x for x in licoes.get("alertas_negativos", [])
+           if x.get("lado") == lado and (x.get("simbolo") or BINANCE_SYMBOL) == simbolo]
+    n = len(pos) + len(neg)
+    if n == 0:
+        return {"n": 0, "winrate": None, "media": 0.0}
+    soma = sum(float(x.get("resultado_liquido_usdt", 0) or 0) for x in pos + neg)
+    return {"n": n, "winrate": len(pos) / n, "media": soma / n}
+
+
+def _moeda_dispensa_ok(stats_moeda):
+    """Dispensa do LLM continua valendo com histórico bom do PAR: sem amostra
+    (n < MIN_AMOSTRA_MOEDA) não opina; com amostra, exige acerto >= 50% no
+    par+lado para dispensar o LLM. Histórico ruim do par FORÇA a confirmação."""
+    n = int((stats_moeda or {}).get("n") or 0)
+    if n < MIN_AMOSTRA_MOEDA:
+        return True
+    wr = (stats_moeda or {}).get("winrate")
+    return wr is not None and wr >= 0.5
+
+
+def _licoes_do_par_lado(licoes, simbolo, lado):
+    """Filtra lições de trades pelo par+lado avaliado (M2).
+    Arquivos novos (E5) trazem os campos estruturados simbolo/lado: casa
+    exato por eles. Arquivos antigos sem os campos casam pelo tópico
+    ("Acerto trade BTCUSDT (BUY)"). Sem o filtro, a consulta por palavras
+    do leitor vazava lições de outro par/lado: "BTCUSDT BUY" casa o "BUY"
+    de uma lição de ETH e o "BTCUSDT" de uma lição SELL."""
+    out = []
+    for e in licoes or []:
+        if e.get("simbolo") or e.get("lado"):
+            if e.get("simbolo") == simbolo and e.get("lado") == lado:
+                out.append(e)
+        elif f"{simbolo} ({lado})" in (e.get("topico") or ""):
+            out.append(e)
+    return out
 
 
 def resumo_licoes_para_prompt():
@@ -2746,7 +2805,7 @@ def _salvar_pos(simbolo, **campos):
     salvar_estado(**{_k(c, simbolo): v for c, v in campos.items()})
 
 
-_leque_cache = {"ts": 0.0, "pares": None}
+_leque_cache = {"ts": 0.0, "pares": None, "dados": None}  # "dados" = estudos_mercado.json inteiro (leque + sentimento + aprendizado leem o MESMO download)
 
 
 def _leque_pares_cache():
@@ -2761,10 +2820,44 @@ def _leque_pares_cache():
             estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
             if estado == "ok" and isinstance(dados, dict):
                 pares = list(_SENTIMENTO_MOD.leque_pares(dados))
+                _leque_cache["dados"] = dados
     except Exception:
         pass
     _leque_cache.update(ts=agora, pares=list(pares))
     return list(pares)
+
+
+def _estudos_comuns_cache_get():
+    """estudos_mercado.json (memória comum do grupo) com cache de 60 s — O MESMO
+    download que _leque_pares_cache já faz a cada 60 s. Zero leituras novas no B2:
+    leque, levantamento de sentimento e aprendizado por moeda leem o mesmo dict
+    em cache. Fail-open: {} sem leitura (quem chama degrada com graça)."""
+    agora = time.time()
+    if _leque_cache.get("dados") is not None and agora - _leque_cache["ts"] < 60:
+        return _leque_cache["dados"]
+    _leque_pares_cache()  # baixa 1x se o cache venceu (ou usa o cache) e guarda "dados"
+    return _leque_cache.get("dados") or {}
+
+
+def _aprendizado_moeda_linha(simbolo):
+    """Linha de aprendizado por moeda p/ o prompt do analista: desempenho da moeda
+    (desempenho_moedas, da memória comum em cache) via peso_aprendizado_moeda do
+    módulo de sentimento. "" sem amostra (n < 5) — o prompt não muda. Não decide
+    nada sozinho: o portão determinístico é moeda_ruim em _avaliar_candidato; aqui
+    o LLM só arbitra com o fato na mesa (mesmo padrão da linha de sentimento)."""
+    if _SENTIMENTO_MOD is None:
+        return ""
+    dados = _estudos_comuns_cache_get()
+    if not isinstance(dados, dict) or not dados:
+        return ""
+    _mult, motivo_apr = _SENTIMENTO_MOD.peso_aprendizado_moeda(simbolo, dados)
+    if not motivo_apr:
+        return ""
+    # N1: motivo_apr já começa com "aprendizado {simbolo}: " — sem o
+    # removeprefix a linha saía duplicada ("Aprendizado BTCUSDT:
+    # aprendizado BTCUSDT: ...").
+    motivo_apr = motivo_apr.removeprefix(f"aprendizado {simbolo}: ")
+    return f"📊 Aprendizado {simbolo}: {motivo_apr}."
 
 
 def _watchlist_outros():
@@ -4010,9 +4103,9 @@ def _grupo_sentimento_levantar(simbolo):
         if _SENTIMENTO_MOD is None:
             vazio["motivo"] = "módulo zeus_sentimento indisponível neste host"
             return vazio
-        estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
-        if estado != "ok" or not isinstance(dados, dict):
-            vazio["motivo"] = f"memória comum ilegível no B2 (estado={estado})"
+        dados = _estudos_comuns_cache_get()
+        if not isinstance(dados, dict) or not dados:
+            vazio["motivo"] = "memória comum ilegível no B2 (cache vazio)"
             return vazio
         delta, motivo, detalhes = _SENTIMENTO_MOD.efeito_sentimento(simbolo, dados)
         linha = _SENTIMENTO_MOD.linha_sentimento_prompt(simbolo, dados) or ""
@@ -4374,6 +4467,13 @@ def _grupo_analista_contribuicao(simbolo, lado, sel, sinal, motivo_decisao):
     if isinstance(score, int) and limiar is not None:
         motivo = (f"score {score:+d} vs limiar dinâmico {limiar} ({lim_motivo}); "
                   f"{str(motivo_decisao)[:120]}")
+        sm = (sel or {}).get("stats_moeda") or {}
+        if sm.get("n"):
+            motivo += f" | {simbolo}: {sm['n']} trades"
+            if sm.get("winrate") is not None:
+                motivo += f", acerto {sm['winrate'] * 100:.0f}%"
+            if (sel or {}).get("moeda_ruim"):
+                motivo += " (moeda ruim: piso ±3)"
     else:
         motivo = str(motivo_decisao)[:160]
     return {"agente": "analista", "voto": "a favor", "motivo": motivo,
@@ -4501,6 +4601,9 @@ def _decisao_conjunta_entrada(simbolo, lado, sel, sinal, decisao, saldo_usdt, ab
             "ts_epoch": int(agora),
             "simbolo": simbolo, "lado": lado,
             "score": analista.get("score"), "limiar": analista.get("limiar"),
+            "aprendizado_moeda": {"stats_moeda": (sel or {}).get("stats_moeda"),
+                                  "moeda_ruim": bool((sel or {}).get("moeda_ruim")),
+                                  "exigido": (sel or {}).get("exigido")},
             "entradas_24h": len(ent),
             "entradas_1h": sum(1 for t in ent if agora - t < 3600),
             "contribuicoes": contribs,
@@ -4773,7 +4876,12 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
     lado_ruim = (
         stats["n"] >= MIN_AMOSTRA_LADO and stats["winrate"] < 0.35 and stats["media"] < 0
     )
-    exigido = max(lim["limiar"], SCORE_FORTE) if lado_ruim else lim["limiar"]  # LD1/LD2: lado ruim mantém o piso ±3
+    stats_moeda = estatisticas_moeda(simbolo, lado_local) if forca else {"n": 0, "winrate": None, "media": 0.0}
+    moeda_ruim = (
+        stats_moeda["n"] >= MIN_AMOSTRA_MOEDA and stats_moeda["winrate"] is not None
+        and stats_moeda["winrate"] < 0.35 and stats_moeda["media"] < 0
+    )
+    exigido = max(lim["limiar"], SCORE_FORTE) if (lado_ruim or moeda_ruim) else lim["limiar"]  # LD1/LD2: lado/moeda ruim mantém o piso ±3
     licoes = carregar_licoes_trades()
     ultimo_neg = next(
         (x for x in reversed(licoes.get("alertas_negativos", []))
@@ -4785,6 +4893,7 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
     r.update({"forca": forca, "lado_local": lado_local, "score_ajustado": score_av,
               "bonus_boato": int(bonus_boato or 0),
               "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
+              "stats_moeda": stats_moeda, "moeda_ruim": moeda_ruim,
               "sl_pct": sl_pct, "tp_alvo": tp_alvo, "custo_rt": custo_rt,
               "limiar": lim["limiar"], "limiar_motivo": lim["motivo"], "limiar_base": lim["base"],
               "limiar_dist": lim["dist_ema200_pct"], "limiar_cruz": lim["cruz_ema200"],
@@ -4806,7 +4915,7 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
         else:
             r["motivo"] = (
                 f"Sinal {_nome_direcao(lado_local)} fraco (score {sinal['score']:+d}, limiar {lim['limiar']} "
-                f"({lim['motivo']}), exigido {exigido} - lado com histórico ruim); sem chamar LLM."
+                f"({lim['motivo']}), exigido {exigido} - {'moeda' if moeda_ruim else 'lado'} com histórico ruim); sem chamar LLM."
             )
     elif veto:
         r["motivo"] = f"Veto {_nome_direcao(lado_local)} (score {sinal['score']:+d}): {veto}."
@@ -5032,6 +5141,7 @@ def analisar_e_operar():
             dispensa_llm = (
                 abs(sinal["score"]) >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
                 and stats["winrate"] >= 0.6 and stats["media"] > 0
+                and _moeda_dispensa_ok((sel or {}).get("stats_moeda"))
             )
             if dispensa_llm:
                 _chamadas_llm_evitadas += 1
@@ -5044,13 +5154,33 @@ def analisar_e_operar():
                 }
             else:
                 estudos = buscar_estudos_trade_b2(
-                    f"trade alavancagem {simbolo}", limite=3, incluir_licoes=False
+                    f"trade alavancagem {simbolo}", limite=2, incluir_licoes=False
                 )
+                licoes_par = buscar_estudos_trade_b2(
+                    f"{simbolo} {lado_local}", limite=5, incluir_licoes=True, somente_licoes=True
+                )
+                # M2: pós-filtro por par+lado ESTRUTURADO (campos do E5); arquivos
+                # antigos sem os campos casam pelo tópico. Busca 5 para o filtro
+                # não esvaziar o slot de 2 quando as primeiras por palavras são
+                # de outro par/lado; o [:2] mantém "até 2 lições" no prompt.
+                licoes_par = _licoes_do_par_lado(licoes_par, simbolo, lado_local)[:2]
                 estrategia = f"Estratégia acumulada: seguir tendência, usar alavancagem de {LEVERAGE}x e evitar giro excessivo."
                 if estudos:
                     estrategia = "\n".join(
                         f"- {e.get('topico','')}: {_recortar_em_frases(e.get('resumo',''), 280)}" for e in estudos
                     )
+                linha_licoes_par = ""
+                if licoes_par:
+                    linha_licoes_par = (
+                        "Lições dos últimos trades neste par/lado: "
+                        + "; ".join(
+                            f"{e.get('topico','')}: {_recortar_em_frases(e.get('resumo',''), 280)}"
+                            for e in licoes_par
+                        ) + "\n"
+                    )
+                linha_aprendizado = _aprendizado_moeda_linha(simbolo)
+                if linha_aprendizado:
+                    linha_aprendizado += "\n"
                 licoes_txt = resumo_licoes_para_prompt()
                 dados_mercado = buscar_dados_mercado_diretos(simbolo)
                 # AL1 §3.4: quando o símbolo foi escolhido por cruzamento
@@ -5092,7 +5222,7 @@ Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso cont
 Dados diretos de mercado: {dados_mercado}
 {linha_rank}{linha_cruzamento}{linha_sentimento}Leque atual: {' + '.join(_leque_pares_cache())} (BTC é a âncora fixa, nunca sai; só proponha trocar a segunda vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: {watchlist_txt}\n
 Conhecimento acumulado em estudo_trade/: {estrategia}
-Histórico de acertos e erros próprios: {licoes_txt or 'Ainda sem histórico suficiente; seja cauteloso.'}
+{linha_licoes_par}{linha_aprendizado}Histórico de acertos e erros próprios: {licoes_txt or 'Ainda sem histórico suficiente; seja cauteloso.'}
 Preço atual do {simbolo}: {preco} | Saldo Demo: {saldo_usdt:.2f} USDT | Alavancagem máxima: {int(BINANCE_MAX_LEVERAGE)}x
 Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": "texto curto em português", "segunda_vaga": {{"par": "XXXUSDT", "motivo": "..."}} ou null}}"""
                 resp = chamar_ia(prompt, dados_mercado, json_mode=True)
@@ -5385,6 +5515,7 @@ def montar_relatorio_de_hora_em_hora():
     desenvoltura += _linha_lote()
     desenvoltura += (_seguro(_linha_supervisor) or "")
     desenvoltura += (_seguro(_linha_aprendizado) or "")
+    desenvoltura += (_seguro(_linha_aprendizado_moeda) or "")
     desenvoltura += (_seguro(_linha_bloqueios) or "")
     desenvoltura += f"\n🏆 Ranking da última varredura: {_ultimo_ranking_txt}"
     _est_p = carregar_estado()
@@ -8699,6 +8830,28 @@ def _linha_aprendizado():
     if desl:
         linha += f"\n🎚️ Deslize médio das saídas de proteção: {sum(desl) / len(desl):+.2f} USDT em {len(desl)} trades (negativo = fechou pior que o piso)."
     return linha
+
+
+def _linha_aprendizado_moeda():
+    """Linha do relatório horário com o aprendizado POR MOEDA (desempenho_moedas
+    da memória comum em cache). "" sem amostra — o relatório não muda. Zero
+    leituras novas no B2 (cache de 60 s)."""
+    if _SENTIMENTO_MOD is None:
+        return ""
+    dados = _estudos_comuns_cache_get()
+    if not isinstance(dados, dict) or not dados:
+        return ""
+    desempenho = dados.get("desempenho_moedas") or {}
+    if not isinstance(desempenho, dict) or not desempenho:
+        return ""
+    partes = []
+    for par in sorted(desempenho):
+        _mult, motivo_apr = _SENTIMENTO_MOD.peso_aprendizado_moeda(par, dados)
+        if motivo_apr:
+            partes.append(motivo_apr)
+    if not partes:
+        return ""
+    return "\n📊 Aprendizado por moeda: " + " | ".join(partes)
 
 
 def _texto_regras():
