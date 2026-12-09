@@ -286,6 +286,20 @@ def _gravar_b2(cliente, key, conteudo, content_type):
     do put, mas este caminho não devolvia nada e todo persistir virava
     "falhou_persistir" mesmo com o PUT confirmado).
     """
+    # REGRA B2 (E-07): portão antes de qualquer put. Recusa levanta
+    # RuntimeError — consolidar_memoria já trata falha de gravação
+    # abortando sem regravar, e o backup versionado depende disso.
+    # Sem o módulo, segue o comportamento antigo (fail-open, M6).
+    try:
+        from zeus_b2_regra import pode_gravar as _regrar
+        _corpo_gate = conteudo.encode("utf-8") if isinstance(conteudo, str) else (conteudo or b"")
+        _ok, _motivo = _regrar(key, tamanho_bytes=len(_corpo_gate))
+        if not _ok:
+            raise RuntimeError("Recusado pela REGRA B2: %s (%s)" % (key, _motivo))
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
     corpo = conteudo.encode("utf-8") if isinstance(conteudo, str) else conteudo
     return cliente.put_object(
         Bucket=_bucket_b2(), Key=key, Body=corpo, ContentType=content_type
