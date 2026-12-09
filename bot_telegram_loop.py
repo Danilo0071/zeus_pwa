@@ -10909,9 +10909,14 @@ def _assistente_verificar_cruzamentos_analista(estado, alertas, precos, devidos)
         estado_a["cruzamentos_estado"] = estado_crz
         _assistente_estado_salvar(estado_a)
         # 1) Registro no B2 (ruídos + confirmados, merge por id).
+        # Adaptador ESTRITO (fix cruzamentos): o legado devolve None
+        # tanto p/ ausente quanto p/ erro e o carregar trataria um teto
+        # de Classe B como "arquivo não existe", sobrescrevendo
+        # estudos_mercado.json com {"cruzamentos": [1 evento]} — o
+        # estrito distingue (FileNotFoundError = ausente de verdade).
         for evento in (ruidos or []) + (confirmados or []):
             ok = _seguro(_ALERTAS_PRECO_MOD.registrar_cruzamento,
-                         _assistente_b2_get, _assistente_b2_existe, _assistente_b2_put,
+                         _assistente_b2_get_estrito, _assistente_b2_existe, _assistente_b2_put,
                          evento)
             if not ok:
                 _cruzamento_contar_sem_registro()
