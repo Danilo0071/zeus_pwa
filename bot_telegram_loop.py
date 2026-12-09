@@ -142,6 +142,18 @@ except Exception:
     _CEREBRO_CATALOGO_MOD = None
     _CEREBRO_CURA_MOD = None
 ZEUS_CEREBRO_OK = _CRIADOR_MOD is not None and _CEREBRO_SKILLS_MOD is not None
+
+# PONTE MUSE (lote unico): import tolerante em bloco SEPARADO do
+# cerebro, de proposito. O RELATORIO §4.1 punha este import dentro do
+# try do cerebro -- ali, se a ponte falhasse, o except anularia o
+# cerebro inteiro (criador/skills/catalogo/cura), e nao so a ponte.
+# Aqui, sem o modulo, so _PONTE_MOD fica None e o bot segue sem a
+# ponte (fail-open), com o cerebro intacto.
+try:
+    import zeus_ponte_muse as _PONTE_MOD
+except Exception:
+    _PONTE_MOD = None
+ZEUS_PONTE_OK = _PONTE_MOD is not None
 # Aviso honesto pendente quando a fonte direta falhou e a resposta veio
 # da busca normal (gerar_resposta): host da fonte, ou None.
 _FONTES_FALHA_PENDENTE = None
@@ -11939,6 +11951,45 @@ def _assistente_estado_salvar(estado):
             pass
 
 
+def _assistente_entregar_ponte_muse(estado):
+    """1x/2 min: busca resultados da ponte e entrega no Telegram."""
+    try:
+        if _PONTE_MOD is None or not ZEUS_PONTE_OK:
+            return 0
+        agora_ts = time.time()
+        ultima = float(estado.get("ponte_ultima_checagem_ts") or 0)
+        if agora_ts - ultima < 120:
+            return 0
+        estado["ponte_ultima_checagem_ts"] = agora_ts
+        pendentes = estado.get("ponte_jobs_pendentes") or []
+        if not pendentes:
+            _assistente_estado_salvar(estado)
+            return 0
+        out = _PONTE_MOD.buscar_resultados_muse(
+            _PONTE_MOD.adaptador_github(), pendentes, agora=agora_ts)
+        estado["ponte_jobs_pendentes"] = out["pendentes"]
+        _assistente_estado_salvar(estado)
+        for exp in out["expirados"]:
+            _tg_enviar_com_voz(_PONTE_MOD.mensagem_entrega(exp, "expirado"),
+                               chat_id=exp.get("chat_id"))
+        entregues = 0
+        for ent in out["entregas"]:
+            if ent.get("status") == "pronto" and ent.get("midia"):
+                _tg_enviar_midia(ent["midia"], ent.get("mime") or "",
+                                 ent.get("chat_id"))
+            _tg_enviar_com_voz(
+                _PONTE_MOD.mensagem_entrega(ent, ent.get("status")),
+                chat_id=ent.get("chat_id"))
+            entregues += 1
+        return entregues
+    except Exception as exc:
+        try:
+            log("[Ponte] entrega falhou: %s" % exc)
+        except Exception:
+            pass
+        return 0
+
+
 def _assistente_enviar_rollbacks_cerebro(estado):
     """Envia ao Telegram as propostas de rollback do cerebro (tipo
     cerebro/rollback) que o monitor registrou no B2 e ainda nao foram
@@ -12069,6 +12120,10 @@ def _assistente_tick_agendador():
         # rollback que o monitor registrou (tipo cerebro/rollback) e
         # ainda nao foram ao Telegram. So envia; nunca aplica nada.
         _assistente_enviar_rollbacks_cerebro(estado)
+        # Ponte Muse: verifica 1x/2 min os jobs pendentes e entrega os
+        # prontos no chat de origem (com voz). So entrega; nunca
+        # executa nada do resultado (a validacao e do modulo).
+        _assistente_entregar_ponte_muse(estado)
     except Exception as exc:
         try:
             log("[Assistente] erro no agendador: %s" % exc)
@@ -12982,6 +13037,72 @@ def _assistente_responder_interno(texto, chat_id):
                 buscar_web_fn=_buscar_web_cerebro,
                 llm_fn=None, cache=_CEREBRO_SKILLS_CACHE,
                 catalogo_registrar=_catalogo_registrar_bot)
+            # PONTE MUSE (ultimo passo): a cascata de midia falhou.
+            # POSICAO RE-DERIVADA no main pos-PR1 (ver RELATORIO-
+            # REBUILD.md): o RELATORIO §4.2 punha este bloco DEPOIS
+            # do `if origem in ("skill", "aprendido")`, mas a PR 1
+            # acrescentou ali um `if _r.get("erro"): return ...` --
+            # e toda falha de skill de midia volta {"ok": False,
+            # "erro": ...}, entao o bloco nunca seria alcancado no
+            # caso B1 (HIT de skill aprendida que falhou), que e
+            # justamente o caso que a ponte tem que cobrir. Aqui,
+            # logo apos o resolver, o bloco intercepta ANTES de
+            # qualquer retorno da cascata; quando nao e pedido de
+            # midia, ele nao faz nada e o fluxo segue exatamente
+            # como a PR 1 escreveu (erro honesto / LLM).
+            # So para pedido de midia; qualquer outra coisa cai para
+            # a LLM (ou para o erro honesto da skill, se houver).
+            # B1: "falhou" = origem "falha" (MISS) OU "skill" com
+            # resultado ok == False (HIT de skill aprendida que falhou).
+            # Depois da primeira imagem com sucesso, a skill e aprendida
+            # e TODA falha seguinte passa pelo HIT — sem o segundo caso
+            # a ponte nunca dispararia para imagem em regime. A decisao
+            # vive em _PONTE_MOD.deve_escalar (testada no harness).
+            _res_falhou = (_PONTE_MOD is not None
+                           and _PONTE_MOD.deve_escalar(_res_skill))
+            if (ZEUS_PONTE_OK and _res_falhou):
+                _tipo_ponte = _CEREBRO_SKILLS_MOD.detectar_tipo_midia(texto)
+                if _tipo_ponte is None:
+                    _t = texto.lower()
+                    if "avatar" in _t:
+                        _tipo_ponte = "avatar"
+                    elif any(p in _t for p in (
+                            "marketing", "anuncio", "propaganda", "flyer",
+                            "cartaz", "post de")):
+                        _tipo_ponte = "marketing"
+                if _tipo_ponte:
+                    # N2: a lista duravel de pendentes (sobrevive ao
+                    # restart) e passada para o escalar — o mesmo
+                    # pedido nao cria um segundo job depois de restart.
+                    _pend_ponte = (_assistente_estado_carregar().get(
+                        "ponte_jobs_pendentes") or [])
+                    _esc = _PONTE_MOD.escalar_para_muse(
+                        _PONTE_MOD.adaptador_github(), texto, _tipo_ponte,
+                        "telegram", chat_id,
+                        pendentes=_pend_ponte,
+                        pendentes_atuais=len(_pend_ponte))
+                    if _esc.get("ok"):
+                        # Nao duplicar a entrada quando o escalar
+                        # reutilizou um job duravel (duplicado=True).
+                        _ids_pend = {p.get("job_id") for p in _pend_ponte
+                                     if isinstance(p, dict)}
+                        if _esc["job_id"] not in _ids_pend:
+                            _estado = _assistente_estado_carregar()
+                            _pend = _estado.get("ponte_jobs_pendentes") or []
+                            _pend.append({"job_id": _esc["job_id"],
+                                          "chat_id": chat_id,
+                                          "origem": "telegram",
+                                          "tipo": _tipo_ponte,
+                                          "pedido": texto,
+                                          "criado_ts": time.time()})
+                            _estado["ponte_jobs_pendentes"] = _pend
+                            _assistente_estado_salvar(_estado)
+                        return _PONTE_MOD.mensagem_entrega(
+                            {"pedido": texto}, "escalado")
+                    # Se a escalada falhou, cai para a LLM com honestidade.
+                    return ("⚠️ Não consegui construir isso sozinho e "
+                            "também não consegui pedir pra Muse (%s)."
+                            % (_esc.get("erro") or "sem detalhe"))
             if _res_skill.get("origem") in ("skill", "aprendido"):
                 _r = _res_skill.get("resultado") or {}
                 if _r.get("midia"):

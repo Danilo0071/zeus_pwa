@@ -102,6 +102,25 @@ except Exception:
         _cerebro_catalogo = None
         ZEUS_CEREBRO_OK = False
 
+# PONTE MUSE (lote unico): import tolerante do modulo da ponte, no
+# mesmo padrao do cerebro acima (pacote `agentes`, fallback flat).
+# O RELATORIO §5.1 usa _G["_ponte_muse"] mas nao trazia o hunk de
+# import -- sem ele, _G.get("_ponte_muse") seria sempre None e a
+# ponte nunca dispararia no app. Bloco SEPARADO de proposito: se a
+# ponte falhar, so _ponte_muse fica None e o cerebro acima nunca e
+# afetado. Sem o modulo, o app segue sem a ponte (fail-open).
+try:
+    from agentes import zeus_ponte_muse as _ponte_muse
+except Exception:
+    try:
+        _ponte_dir = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "agentes")
+        if _ponte_dir not in sys.path:
+            sys.path.insert(0, _ponte_dir)
+        import zeus_ponte_muse as _ponte_muse
+    except Exception:
+        _ponte_muse = None
+
 try:
     import zeus_agente
     processar_prompt = zeus_agente.instalar(globals())
@@ -9269,6 +9288,41 @@ with st.expander("📜 Histórico da conversa"):
     for msg in st.session_state.messages:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
+
+# PONTE MUSE — verifica os jobs pendentes a cada rerun e exibe o
+# resultado no chat (mesmo padrao one-shot do cerebro_midia).
+# ADAPTADO no main pos-PR1 (ver RELATORIO-REBUILD.md): o RELATORIO
+# §5.2 usava _G.get("_ponte_muse") e _registrar(...), mas no app.py
+# nao existe _G nem _registrar -- aqui vai o global _ponte_muse
+# (importado acima) e o padrao do app para registrar mensagens
+# (ss.messages.append + add_message, como faz _registrar em
+# zeus_acoes.py). A entrega roda ANTES do display cerebro_midia
+# abaixo, para a midia pronta aparecer inline ja neste rerun.
+def _ponte_registrar(pedido, texto):
+    st.session_state.messages.append({"role": "user", "content": pedido})
+    st.session_state.messages.append({"role": "assistant", "content": texto})
+    try:
+        _sid_ponte = st.session_state.session_id
+        add_message(_sid_ponte, "user", pedido)
+        add_message(_sid_ponte, "assistant", texto)
+    except Exception:
+        pass
+
+
+_pendentes_ponte = st.session_state.get("ponte_muse_pendentes") or []
+if _pendentes_ponte and _ponte_muse is not None:
+    _out_ponte = _ponte_muse.buscar_resultados_muse(
+        _ponte_muse.adaptador_github(), _pendentes_ponte)
+    st.session_state["ponte_muse_pendentes"] = _out_ponte["pendentes"]
+    for _exp in _out_ponte["expirados"]:
+        _ponte_registrar(_exp.get("pedido") or "",
+                         _ponte_muse.mensagem_entrega(_exp, "expirado"))
+    for _ent in _out_ponte["entregas"]:
+        if _ent.get("status") == "pronto" and _ent.get("midia"):
+            st.session_state["cerebro_midia"] = (_ent["midia"], _ent["mime"])
+        _ponte_registrar(_ent.get("pedido") or "",
+                         _ponte_muse.mensagem_entrega(
+                             _ent, _ent.get("status")))
 
 # CEREBRO — exibe a midia gerada no turno (o hunk A3.1 guarda em
 # st.session_state["cerebro_midia"]). Uma vez so (pop): no rerun
