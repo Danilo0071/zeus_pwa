@@ -130,6 +130,18 @@ try:
 except Exception:
     _FONTES_MOD = None
 ZEUS_FONTES_OK = _FONTES_MOD is not None
+
+try:
+    import zeus_cerebro_criador as _CRIADOR_MOD
+    import zeus_cerebro_skills as _CEREBRO_SKILLS_MOD
+    import zeus_cerebro_catalogo as _CEREBRO_CATALOGO_MOD
+    import zeus_cerebro_cura as _CEREBRO_CURA_MOD
+except Exception:
+    _CRIADOR_MOD = None
+    _CEREBRO_SKILLS_MOD = None
+    _CEREBRO_CATALOGO_MOD = None
+    _CEREBRO_CURA_MOD = None
+ZEUS_CEREBRO_OK = _CRIADOR_MOD is not None and _CEREBRO_SKILLS_MOD is not None
 # Aviso honesto pendente quando a fonte direta falhou e a resposta veio
 # da busca normal (gerar_resposta): host da fonte, ou None.
 _FONTES_FALHA_PENDENTE = None
@@ -6571,6 +6583,36 @@ def _tg_enviar_audio(mp3_bytes, chat_id):
         log("[Voz] Falha ao enviar audio: %s" % e)
         return False
 
+def _tg_enviar_midia(midia_bytes, mime, chat_id):
+    """Envia imagem/video gerado pelo cerebro (sendPhoto/sendVideo).
+
+    ``mime``: "image/png" | "image/jpeg" | "video/mp4" (outros: tenta
+    como documento). Devolve True quando o Telegram aceitou. Nunca
+    levanta. O bot NAO tinha sendPhoto/sendVideo (zero ocorrencias na
+    base d6ee750) -- este helper fecha esse gap para as skills de midia.
+    """
+    destino = str(chat_id or TG_CHAT_ID).strip()
+    if not TG_TOKEN or not destino or not midia_bytes:
+        return False
+    mime = (mime or "").lower()
+    if mime.startswith("image/"):
+        metodo, campo, nome = "sendPhoto", "photo", "zeus.png"
+    elif mime.startswith("video/"):
+        metodo, campo, nome = "sendVideo", "video", "zeus.mp4"
+    else:
+        metodo, campo, nome = "sendDocument", "document", "zeus.bin"
+    try:
+        r = requests.post(
+            "https://api.telegram.org/bot%s/%s" % (TG_TOKEN, metodo),
+            data={"chat_id": destino},
+            files={campo: (nome, midia_bytes, mime or "application/octet-stream")},
+            timeout=(4, 120),
+        )
+        return r.status_code == 200 and bool((r.json() or {}).get("ok"))
+    except Exception as e:
+        log("[Cerebro] Falha ao enviar midia: %s" % e)
+        return False
+
 
 def _tg_voz_resumo_para_fala(texto):
     """Texto que vai para a voz: a mensagem inteira, ou o resumo falado.
@@ -10060,6 +10102,68 @@ def _assistente_b2_get_estrito(chave):
     raise _B2ErroLeitura(estado, "falha ao ler %s no B2: %s" % (chave, estado))
 
 
+_CEREBRO_SKILLS_CACHE = {"dados": None, "ts": 0}
+
+def _executores_cerebro_bot():
+    """Executores de midia do bot (Pollinations sem chave + HF com chave
+    de env). O app usa make_image/make_video; o bot nao tem geracao de
+    midia (zero ocorrencias em bot_telegram_loop.py) nem sendPhoto --
+    por isso os executores e o envio vivem aqui, nao no modulo puro.
+    """
+    import requests as _rq
+
+    def _img_pollinations(pedido, skill):
+        try:
+            import urllib.parse as _up
+            url = ("https://image.pollinations.ai/prompt/%s?width=1024"
+                   "&height=1024&nologo=true" % _up.quote(pedido or ""))
+            r = _rq.get(url, timeout=(5, 120))
+            if r.status_code == 200 and r.content:
+                return {"ok": True, "midia": r.content, "mime": "image/png",
+                        "texto": "", "fonte": "pollinations"}
+            return {"ok": False, "erro": "pollinations: %s" % r.status_code}
+        except Exception as exc:
+            return {"ok": False, "erro": str(exc)[:200]}
+
+    def _img_hf(pedido, skill):
+        chave = (os.getenv("HUGGINGFACE_API_KEY", "") or "").strip()
+        if not chave:
+            return {"ok": False, "erro": "sem HUGGINGFACE_API_KEY"}
+        try:
+            from huggingface_hub import InferenceClient
+            client = InferenceClient(api_key=chave, timeout=120)
+            data = client.text_to_image(pedido or "",
+                                        model="black-forest-labs/FLUX.1-schnell")
+            import io as _io
+            buf = _io.BytesIO()
+            data.save(buf, format="PNG")
+            return {"ok": True, "midia": buf.getvalue(), "mime": "image/png",
+                    "texto": "", "fonte": "flux"}
+        except Exception as exc:
+            return {"ok": False, "erro": str(exc)[:200]}
+
+    def _imagem(pedido, skill):
+        for fn in (_img_pollinations, _img_hf):
+            res = fn(pedido, skill)
+            if res.get("ok"):
+                return res
+        return {"ok": False, "erro": "geracao de imagem falhou nos provedores"}
+
+    def _video(pedido, skill):
+        # Video no bot: sem Wan aqui (o app tem make_video). Devolve o
+        # erro honesto; a skill aprendida registra a limitacao.
+        return {"ok": False,
+                "erro": "geracao de video ainda nao disponivel no Telegram; use o chat do app"}
+    return {"midia:imagem": _imagem, "midia:video": _video}
+
+def _buscar_web_cerebro(pedido):
+    """Adaptador buscar_web -> {"texto", "urls"} para o resolver."""
+    try:
+        texto, urls = buscar_web(pedido, retornar_urls=True)
+        return {"texto": texto, "urls": urls or []}
+    except Exception:
+        return {"texto": "", "urls": []}
+
 def _assistente_b2_put(chave, dados_bytes):
     """Adaptador b2_put(chave, bytes) -> bool para salvar_perfil."""
     try:
@@ -11489,8 +11593,13 @@ def _assistente_extrair_esquecer(texto):
 # Ferramentas e evolução
 # ---------------------------------------------------------------------------
 
-def _assistente_ferramenta_texto(nome, titulo, **kwargs):
-    """Chama executar_ferramenta e formata o retorno em texto curto."""
+def _assistente_ferramenta_texto(nome, titulo, limite=3500, **kwargs):
+    """Chama executar_ferramenta e formata o retorno em texto curto.
+
+    ``limite=None`` = sem corte (listas completas de fontes do Criador;
+    o chamador envia em partes com _tg_enviar_texto_longo, pois o
+    Telegram limita cada mensagem a ~4096 caracteres).
+    """
     if _FERRAMENTAS_MOD is None:
         return ("❌ A ferramenta %s não está disponível neste robô "
                 "(módulo de ferramentas ausente)." % nome)
@@ -11499,13 +11608,38 @@ def _assistente_ferramenta_texto(nome, titulo, **kwargs):
     except Exception as exc:
         return "❌ A ferramenta falhou: %s" % str(exc)[:200]
     if not isinstance(res, dict):
-        return str(res)[:3500] if res else "❌ A ferramenta não devolveu nada."
+        corpo = str(res) if res else "❌ A ferramenta não devolveu nada."
+        return corpo if limite is None else corpo[:limite]
     if not res.get("ok"):
         return "❌ %s" % (res.get("erro") or "a ferramenta falhou.")
     texto = (res.get("texto") or res.get("conteudo") or res.get("resumo") or "")
     titulo_txt = res.get("titulo") or titulo
     corpo = ("%s\n\n%s" % (titulo_txt, texto)).strip()
-    return corpo[:3500] if corpo else "✅ Pronto."
+    if not corpo:
+        return "✅ Pronto."
+    return corpo if limite is None else corpo[:limite]
+
+
+def _tg_enviar_texto_longo(texto, chat_id, limite_parte=3800):
+    """Envia texto longo em partes de ate 3800 chars (mesmo padrao do
+    _enviar_telegram_longo do orquestrador). Devolve True se todas as
+    partes foram aceites. Nunca levanta."""
+    if not TG_TOKEN or not texto:
+        return False
+    partes = [texto[i:i + limite_parte]
+              for i in range(0, len(texto), limite_parte)] or [""]
+    for parte in partes:
+        try:
+            r = requests.post(
+                f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+                json={"chat_id": str(chat_id or TG_CHAT_ID), "text": parte},
+                timeout=(4, 8))
+            if r.status_code != 200:
+                return False
+        except Exception as exc:
+            log("[Cerebro] Falha ao enviar parte longa: %s" % exc)
+            return False
+    return True
 
 
 def _assistente_token_github():
@@ -11845,6 +11979,20 @@ def _assistente_responder(texto, chat_id):
 def _assistente_responder_interno(texto, chat_id):
     global _FONTES_FALHA_PENDENTE
     n = _assistente_normalizar(texto)
+
+    # CEREBRO — modo Criador (reconhecimento + sem-recusa + bloqueio
+    # duro de compra na dark web). Sem o modulo, segue como antes.
+    _dec_criador = {"criador": False, "bloqueado": False,
+                    "resposta_bloqueio": None, "postura": None}
+    if ZEUS_CEREBRO_OK and _CRIADOR_MOD is not None:
+        try:
+            _dec_criador = _CRIADOR_MOD.decidir_atendimento(
+                texto, chat_id=chat_id, chat_id_autorizado=TG_CHAT_ID)
+        except Exception:
+            pass
+    if _dec_criador.get("bloqueado"):
+        return _dec_criador.get("resposta_bloqueio") or (
+            "⛔ Não posso comprar nada na dark web.")
     # PERSONA OLIMPO — repetição: regista a pergunta 1x por mensagem
     # que chega ao assistente (o registo acontece aqui, no topo; a nota
     # só entra no system prompt do caminho LLM, mais abaixo).
@@ -12037,9 +12185,16 @@ def _assistente_responder_interno(texto, chat_id):
             return ("Para abrir uma página .onion, use: `zeus darkweb abrir <número do resultado ou URL .onion>`. "
                     "Busque primeiro com `zeus darkweb <termo>` para ver os resultados numerados.")
         if _termo_dw:
-            return _assistente_ferramenta_texto("buscar_darkweb",
-                                                titulo="Busca na dark web: %s" % _termo_dw,
-                                                termo=_termo_dw)
+            _txt_dw = _assistente_ferramenta_texto(
+                "buscar_darkweb",
+                titulo="Busca na dark web: %s" % _termo_dw,
+                termo=_termo_dw, limite=None)
+            # Lista completa de .onion nao cabe num corte de 3500: envia
+            # em partes (o retorno desta funcao vira a ultima parte).
+            if len(_txt_dw) > 3500:
+                _tg_enviar_texto_longo(_txt_dw[:-3500], chat_id)
+                return _txt_dw[-3500:]
+            return _txt_dw
     if "dark web" in n or "darkweb" in n:
         m = re.search(r"(?:busca|buscar|pesquisa|pesquisar|procura|procurar)\s+(.+?)\s+na\s+dark\s*web", n)
         termo = m.group(1).strip() if m else ""
@@ -12265,6 +12420,24 @@ def _assistente_responder_interno(texto, chat_id):
             _resp_fonte, _tentou_fonte, _host_fonte = None, False, None
         if _resp_fonte:
             return _resp_fonte
+    # CEREBRO — skill-first: registry antes da LLM. HIT executa direto
+    # (ZERO LLM); MISS busca/executa/salva; LLM so se faltar logica nova.
+    if ZEUS_CEREBRO_OK and _CEREBRO_SKILLS_MOD is not None:
+        try:
+            _res_skill = _CEREBRO_SKILLS_MOD.resolver_pedido(
+                texto, _assistente_b2_get, _assistente_b2_put,
+                _executores_cerebro_bot(), buscar_web_fn=_buscar_web_cerebro,
+                llm_fn=None, cache=_CEREBRO_SKILLS_CACHE)
+            if _res_skill.get("origem") in ("skill", "aprendido"):
+                _r = _res_skill.get("resultado") or {}
+                if _r.get("midia"):
+                    _tg_enviar_midia(_r.get("midia"), _r.get("mime") or "",
+                                     chat_id)
+                    return "✅ Pronto — enviei a mídia acima."
+                if _r.get("texto"):
+                    return _r.get("texto")
+        except Exception:
+            pass
 
     # Qualquer outra mensagem: LLM (NVIDIA primeiro, Groq como
     # fallback) com o contexto do perfil.
@@ -12300,6 +12473,12 @@ def _assistente_responder_interno(texto, chat_id):
               "volume, o que está tocando); trader (saldo, posições, trades, regras); memória (guardar/esquecer preferências e responder "
               "o que sei sobre ele); gastos (anotar e totalizar por dia/semana/mês); lembretes e alertas de preço; pesquisa na web e na "
               "dark web; GitHub (ler, buscar, listar arquivos); voz (transcrever áudios e responder com voz).")
+    if _dec_criador.get("criador") and _CRIADOR_MOD is not None:
+        try:
+            system = _CRIADOR_MOD.aplicar_postura_criador(
+                system, {"criador": True})
+        except Exception:
+            pass
     if ctx:
         system += "\n" + ctx
     # PERSONA OLIMPO — repetição: a nota foi registada no topo desta
@@ -12450,6 +12629,14 @@ def gerar_resposta(texto):
             _FONTES_MOD.aprender(
                 texto, contexto + "\n" + "\n".join(_urls_web),
                 _tg_fontes_b2_get, _tg_fontes_b2_put)
+        except Exception:
+            pass
+
+    if resp and _urls_web and _CRIADOR_MOD is not None:
+        # Fontes completas para o Criador: as URLs da busca (que hoje
+        # so alimentam o aprendizado de fontes) vao para a resposta.
+        try:
+            resp = _CRIADOR_MOD.formatar_fontes_de_texto_e_urls(resp, _urls_web)
         except Exception:
             pass
     if resp and _falha_fonte_pendente:

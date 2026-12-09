@@ -633,6 +633,23 @@ def _chat_normal(prompt: str) -> str:
     sid = ss.session_id
     escolhido = ss.get("model_sel", "groq")
     ss.messages.append({"role": "user", "content": prompt})
+    # CEREBRO — modo Criador: bloqueio duro de compra na dark web +
+    # postura diferenciada no SYS_PROMPT desta resposta.
+    try:
+        _mod_c = g.get("_cerebro_criador")
+        if _mod_c is not None:
+            _dec = _mod_c.decidir_atendimento(prompt)
+            if _dec.get("bloqueado"):
+                _resp_bloq = _dec.get("resposta_bloqueio")
+                ss.messages.append({"role": "assistant", "content": _resp_bloq})
+                g["add_message"](sid, "user", prompt)
+                g["add_message"](sid, "assistant", _resp_bloq)
+                return _resp_bloq
+            if _dec.get("criador"):
+                g["_cerebro_postura"] = _dec.get("postura")
+            g["_cerebro_eh_criador"] = bool(_dec.get("criador"))
+    except Exception:
+        pass
 
     direta, fato_direto, score_direto = mem_resposta_direta(prompt)
     if direta:
@@ -672,10 +689,12 @@ def _chat_normal(prompt: str) -> str:
     ctx = mem_contexto(prompt)
     base_sys = g.get("SYS_PROMPT", "")
     _disc_trader = ss.get("_zf_painel_trader_texto") or ""
+    _postura = g.pop("_cerebro_postura", None)
+    _sys_extra = ("\n\n" + _postura) if _postura else ""
     if _disc_trader:
         g["SYS_PROMPT"] = base_sys + "\n\n" + _disc_trader
-    if ctx:
-        g["SYS_PROMPT"] = g.get("SYS_PROMPT", base_sys) + "\n\n" + ctx
+    if ctx or _sys_extra:
+        g["SYS_PROMPT"] = g.get("SYS_PROMPT", base_sys) + ("\n\n" + ctx if ctx else "") + _sys_extra
     try:
         ok, resp, prov, erros = g["get_llm_response"](sid, prompt_llm, escolhido)
     finally:
@@ -714,6 +733,17 @@ def _chat_normal(prompt: str) -> str:
         resp += ("\n\n⚠️ Tentei a fonte salva (%s) primeiro, mas não "
                  "consegui o dado lá — caí para a busca normal."
                  % (_host_fonte or "fonte direta"))
+    # CEREBRO — fontes completas no app (deterministico, fora da LLM).
+    # O flag e consumido aqui (pop) para nao vazar para o proximo turno.
+    try:
+        _mod_c = g.get("_cerebro_criador")
+        if _mod_c is not None and g.pop("_cerebro_eh_criador", None):
+            import re as _re
+            _urls_app = _re.findall(r"https?://[^\s\)\]]+", prompt_llm or "")
+            _urls_app = list(dict.fromkeys(_urls_app))  # dedup, ordem mantida
+            resp = _mod_c.formatar_fontes_de_texto_e_urls(resp, _urls_app)
+    except Exception:
+        pass
     g["add_message"](sid, "user", prompt)
     ss.messages.append({"role": "assistant", "content": resp})
     g["add_message"](sid, "assistant", resp)
@@ -723,10 +753,59 @@ def _chat_normal(prompt: str) -> str:
     return resp
 
 
+def _exec_midia_app(pedido, skill, tipo):
+    """Executor de midia do app: envolve make_image/make_video (_G)."""
+    _log = []
+    try:
+        if tipo == "video":
+            data = _G["make_video"](pedido, _log)
+            mime = "video/mp4"
+        else:
+            data = _G["make_image"](pedido, _log)
+            mime = "image/png"
+    except Exception as exc:
+        return {"ok": False, "erro": str(exc)[:200]}
+    if not data:
+        return {"ok": False, "erro": "; ".join(_log)[:200] or "sem midia"}
+    return {"ok": True, "midia": data, "mime": mime, "texto": "",
+            "fonte": "app:%s" % tipo}
+
+
 def processar_prompt(prompt: str) -> str:
     t = (prompt or "").strip()
     if not t:
         return ""
+    # CEREBRO — skill-first (antes das rotas fixas). _G e o globals()
+    # do app.py (zeus_acoes.instalar, app.py:70).
+    try:
+        _mod = _G.get("_cerebro_skills")
+        if _mod is not None:
+            _res = _mod.resolver_pedido(
+                t, _G.get("zf_b2_get_v2"), _G.get("zf_b2_put_v2"),
+                {"midia:imagem": lambda p, s: _exec_midia_app(p, s, "imagem"),
+                 "midia:video": lambda p, s: _exec_midia_app(p, s, "video")},
+                buscar_web_fn=lambda q: {"texto": _G["web_search"](q)[0],
+                                         "urls": []},
+                llm_fn=None,
+                cache=_G.setdefault("_cerebro_skills_cache",
+                                    {"dados": None, "ts": 0}))
+            if _res.get("origem") in ("skill", "aprendido"):
+                _r = _res.get("resultado") or {}
+                if _r.get("midia"):
+                    # A midia vai para o session_state; o hunk A3.3
+                    # (logo apos o expander do historico, app.py:9026)
+                    # a exibe no fluxo do chat.
+                    st.session_state["cerebro_midia"] = (
+                        _r.get("midia"), _r.get("mime") or "image/png")
+                    # B6: o turno skill-first tambem entra no historico
+                    # (ss.messages + B2); sem isso ele some no rerun.
+                    _registrar(t, "✅ Pronto — gerei a mídia.")
+                    return "✅ Pronto — gerei a mídia."
+                if _r.get("texto"):
+                    _registrar(t, _r.get("texto"))
+                    return _r.get("texto")
+    except Exception:
+        pass
     try:
         resposta = _rotear(t)
     except Exception as e:

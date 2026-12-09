@@ -714,6 +714,16 @@ _FERRAMENTAS = {
 }
 
 
+_CATALOGO_B2_GET = None
+_CATALOGO_B2_PUT = None
+_CATALOGO_ULTIMO_REGISTRO = {}
+_CATALOGO_DEBOUNCE_SEG = 60
+
+def registrar_catalogo(b2_get, b2_put):
+    """Injeta os adaptadores B2 do catalogo (chamado pelo bot/app)."""
+    global _CATALOGO_B2_GET, _CATALOGO_B2_PUT
+    _CATALOGO_B2_GET, _CATALOGO_B2_PUT = b2_get, b2_put
+
 def executar_ferramenta(nome, **kwargs):
     """Despacha uma ferramenta pelo nome.
 
@@ -726,13 +736,34 @@ def executar_ferramenta(nome, **kwargs):
     if fn is None:
         return {"ok": False, "erro": "ferramenta desconhecida: %s" % nome}
     try:
-        return fn(**kwargs)
+        res = fn(**kwargs)
     except TypeError as exc:
-        return {"ok": False,
-                "erro": "Parâmetros inválidos para a ferramenta %s: %s" % (nome, exc)}
+        res = {"ok": False,
+               "erro": "Parâmetros inválidos para a ferramenta %s: %s" % (nome, exc)}
     except Exception as exc:
-        return {"ok": False,
-                "erro": "A ferramenta %s falhou: %s" % (nome, str(exc)[:200])}
+        res = {"ok": False,
+               "erro": "A ferramenta %s falhou: %s" % (nome, str(exc)[:200])}
+    # CEREBRO — catalogo vivo: registra o desfecho (best-effort).
+    # Debounce: no maximo 1 registro/60 s por ferramenta. Sem ele,
+    # cada chamada de ferramenta custaria 1 leitura real no B2
+    # (registrar_resultado forca a leitura) + 1 PUT -- e um loop de
+    # ferramentas comeria a fatia Classe B do bot (800/dia) ate o
+    # pode_baixar comecar a recusar leituras essenciais. O registro
+    # e estatistica aproximada (taxa/ultimo uso); perder um desfecho
+    # dentro da janela nao muda nenhuma decisao.
+    if _CATALOGO_B2_GET is not None and _CATALOGO_B2_PUT is not None:
+        try:
+            import time as _time_cerebro
+            _agora = _time_cerebro.time()
+            _ultimo = _CATALOGO_ULTIMO_REGISTRO.get(nome, 0) or 0
+            if _agora - _ultimo >= _CATALOGO_DEBOUNCE_SEG:
+                _CATALOGO_ULTIMO_REGISTRO[nome] = _agora
+                from zeus_cerebro_catalogo import registrar_resultado as _reg
+                _reg(_CATALOGO_B2_GET, _CATALOGO_B2_PUT, nome,
+                     bool(isinstance(res, dict) and res.get("ok")))
+        except Exception:
+            pass
+    return res
 
 
 # ---------------------------------------------------------------------------
