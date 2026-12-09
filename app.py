@@ -4040,6 +4040,12 @@ _GRAFICO_LEQUE_TTL_SEG = 300
 _GRAFICO_PAINEL_TTL_SEG = 300
 _GRAFICO_INTERVALOS = {"15 min": "15", "1 hora": "60", "4 horas": "240", "1 dia": "D"}
 
+# Watchlist legada LOCAL da Fase C: o WATCHLIST_SYMBOLS do app so e
+# definido na linha 10814, ~2.500 linhas DEPOIS do ponto onde esta secao
+# e chamada (linha 8338) — usar o nome do app aqui levanta NameError e
+# derruba a pagina inteira. Mesmo padrao do env var da linha 10814.
+_GRAFICO_WATCHLIST_LEGADA = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"]
+
 
 def _grafico_tv_html(simbolo_tv, intervalo_tv):
     """HTML do widget Advanced Real-Time Chart do TradingView (embed
@@ -4087,6 +4093,27 @@ def _grafico_par_valido(par):
     return isinstance(par, str) and re.fullmatch(r"[A-Z]{2,12}USDT", par) is not None
 
 
+def _grafico_b2_json(chave):
+    """Le um JSON do B2 e devolve o objeto, ou None em qualquer falha.
+
+    Usa zf_b2_get_v2 (definido na linha 6338, ANTES do ponto da chamada
+    desta secao, 8338) — o leitor da camada de memoria do app, com as
+    mesmas credenciais dos Secrets. NAO usar b2_baixar aqui: ele so e
+    definido na linha 11114, depois da chamada, e levantaria NameError.
+    Padrao copiado de _zf_pendencias_candidatos: ausente/erro -> None,
+    e quem chama degrada para fallback. Nunca levanta."""
+    try:
+        raw = zf_b2_get_v2(chave)
+    except Exception:
+        return None
+    try:
+        if isinstance(raw, (bytes, bytearray)):
+            raw = raw.decode("utf-8")
+        return json.loads(raw)
+    except Exception:
+        return None
+
+
 def _grafico_leque_pares():
     """Pares do leque para o seletor: ancora + 2a vaga do grupo (lidas
     de estudos_mercado.json no B2), ou a watchlist legada sem a chave.
@@ -4098,9 +4125,9 @@ def _grafico_leque_pares():
         cache = st.session_state.get("grafico_leque_cache") or {}
         if isinstance(cache, dict) and cache.get("pares") and (agora - float(cache.get("ts") or 0)) < _GRAFICO_LEQUE_TTL_SEG:
             return list(cache["pares"])
-        pares = [p for p in (WATCHLIST_SYMBOLS or []) if isinstance(p, str) and p.strip()]
+        pares = [p for p in (_GRAFICO_WATCHLIST_LEGADA or []) if isinstance(p, str) and p.strip()]
         try:
-            dados = b2_baixar(_GRAFICO_ARQUIVO_ESTUDOS, usar_cache=False)
+            dados = _grafico_b2_json(_GRAFICO_ARQUIVO_ESTUDOS)
             leque = (dados or {}).get("leque") if isinstance(dados, dict) else None
             if isinstance(leque, dict):
                 ancora = leque.get("ancora") if _grafico_par_valido(leque.get("ancora")) else "BTCUSDT"
@@ -4117,7 +4144,13 @@ def _grafico_leque_pares():
         st.session_state["grafico_leque_cache"] = {"pares": list(pares), "ts": agora}
         return list(pares)
     except Exception:
-        return [p for p in (WATCHLIST_SYMBOLS or ["BTCUSDT"]) if isinstance(p, str) and p.strip()] or ["BTCUSDT"]
+        # Ultima rede de seguranca: este ramo NUNCA pode levantar — um
+        # erro aqui derruba a pagina inteira. Tenta a lista local e, se
+        # ate ela falhar, devolve so o BTC.
+        try:
+            return list(_GRAFICO_WATCHLIST_LEGADA) or ["BTCUSDT"]
+        except Exception:
+            return ["BTCUSDT"]
 
 
 def _grafico_ts_epoch(valor):
@@ -4159,7 +4192,7 @@ def _grafico_painel_linhas():
         linhas = []
         # Posicoes abertas (arquivo vivo do monitor, Fase B).
         try:
-            vivo = b2_baixar(_GRAFICO_ARQUIVO_VIVO)
+            vivo = _grafico_b2_json(_GRAFICO_ARQUIVO_VIVO)
             posicoes = (vivo or {}).get("posicoes") if isinstance(vivo, dict) else None
             if isinstance(posicoes, list) and posicoes:
                 partes = []
@@ -4178,7 +4211,7 @@ def _grafico_painel_linhas():
             linhas.append(("Posições abertas", "—", "indisponível no momento"))
         # Ultimo fechamento + liquido de hoje (historico_trades.json).
         try:
-            hist = b2_baixar(_GRAFICO_ARQUIVO_HISTORICO)
+            hist = _grafico_b2_json(_GRAFICO_ARQUIVO_HISTORICO)
             fechados = []
             if isinstance(hist, list):
                 for t in hist:
