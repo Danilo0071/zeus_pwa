@@ -10507,7 +10507,7 @@ def zf_b2_ler_csv_candles(simbolo: str = "BTCUSDT", intervalo: str = "1h"):
         f"candles/{sim}_{itv}.csv",
     ):
       try:
-            raw = zf_b2_get_v2(chave)
+        raw = zf_b2_get_v2(chave)
         txt = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
         if txt.strip():
           return txt, f"B2 ({chave})"
