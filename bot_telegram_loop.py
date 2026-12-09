@@ -6401,10 +6401,12 @@ def enviar_telegram_longo(msg, chat_id=None, reply_markup=None):
 # se o edge-tts nao estiver instalado no host do bot, a resposta sai so
 # em texto e o loop do bot nunca quebra por causa da voz.
 
-def _tg_voz_baixar(file_id):
-    """Baixa um arquivo de voz do Telegram (getFile + download).
+def _tg_baixar_arquivo(file_id, timeout_dl=60):
+    """Baixa QUALQUER arquivo do Telegram (getFile + download).
 
-    Devolve (bytes, mime) ou (None, erro_em_pt-BR). Nunca levanta.
+    Voz ou foto: o Telegram devolve o caminho e o arquivo baixa do
+    mesmo jeito. Devolve (bytes, mime) ou (None, erro_em_pt-BR).
+    Nunca levanta. Limite do Bot API para download: 20 MB.
     """
     if not TG_TOKEN or not file_id:
         return None, "Token do Telegram ou file_id ausente."
@@ -6421,14 +6423,41 @@ def _tg_voz_baixar(file_id):
             return None, "Telegram nao devolveu o caminho do arquivo."
         r2 = requests.get(
             "https://api.telegram.org/file/bot%s/%s" % (TG_TOKEN, caminho),
-            timeout=(4, 60),
+            timeout=(4, timeout_dl),
         )
         if r2.status_code != 200 or not r2.content:
-            return None, "Download do audio falhou (%s)." % r2.status_code
-        mime = "audio/ogg" if caminho.lower().endswith(".ogg") else "audio/mpeg"
+            return None, "Download falhou (%s)." % r2.status_code
+        _c = caminho.lower()
+        if _c.endswith(".ogg"):
+            mime = "audio/ogg"
+        elif _c.endswith((".jpg", ".jpeg")):
+            mime = "image/jpeg"
+        elif _c.endswith(".png"):
+            mime = "image/png"
+        elif _c.endswith(".webp"):
+            mime = "image/webp"
+        elif _c.endswith(".mp3"):
+            mime = "audio/mpeg"
+        else:
+            mime = "application/octet-stream"
         return r2.content, mime
     except Exception as e:
-        return None, "Erro ao baixar o audio: %s" % e
+        return None, "Erro ao baixar o arquivo: %s" % e
+
+
+def _tg_voz_baixar(file_id):
+    """Baixa um arquivo de voz do Telegram (getFile + download).
+
+    Devolve (bytes, mime) ou (None, erro_em_pt-BR). Nunca levanta.
+    """
+    dados, mime_ou_erro = _tg_baixar_arquivo(file_id, timeout_dl=60)
+    if dados is None:
+        return None, (mime_ou_erro
+                       .replace("Download falhou",
+                                "Download do audio falhou")
+                       .replace("Erro ao baixar o arquivo",
+                                "Erro ao baixar o audio"))
+    return dados, mime_ou_erro
 
 
 def _tg_transcrever_audio(audio_bytes, mime="audio/ogg"):
@@ -6743,6 +6772,323 @@ def _tg_tratar_voz(msg, chat_id):
         return None
     log("[Voz] Transcrito (%ds): %s" % (duracao, texto[:120]))
     return texto
+
+
+# ================= MIDIA NO CHAT — foto no Telegram (2026-12-09) ================
+# Foto + instrucao -> edicao (Gemini/OpenRouter/HF) ou video (Wan),
+# tudo em segundo plano: a cascata de edicao e o Wan demoram minutos
+# e nao podem travar o loop de polling (os trades rodam em threads,
+# mas o Telegram ficaria mudo). O ack ("editando..."/"gerando...") vai
+# na hora; o resultado chega com sendPhoto/sendVideo quando pronto.
+# Foto sem legenda fica pendente 10 min: a proxima mensagem com
+# intencao de edicao/video usa ela (ver _foto_intencao / tratar_update).
+_FOTO_PENDENTE = {}  # chat_id -> {"bytes": b, "ts": float}
+_FOTO_PENDENTE_TTL_SEG = 600
+_VIDEO_JOBS = {}  # chat_id -> {"status": "gerando"|"pronto"|"erro", "ts": float}
+_MIDIA_TG_LIMITE_MB = 50  # Bot API: 50 MB por envio de video
+
+
+def _mime_img_bot(b):
+    if not b:
+        return "image/jpeg"
+    return ("image/png" if b[:4] == b"\x89PNG"
+            else "image/webp" if len(b) > 11 and b[8:12] == b"WEBP"
+            else "image/jpeg")
+
+
+def _bot_to_bytes(obj):
+    """bytes | PIL Image | caminho -> bytes. Nunca levanta."""
+    try:
+        if isinstance(obj, (bytes, bytearray)):
+            return bytes(obj)
+        if isinstance(obj, str) and obj:
+            with open(obj, "rb") as f:
+                return f.read()
+        import io as _io
+        buf = _io.BytesIO()
+        obj.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+def _foto_intencao(texto):
+    """'video' | 'editar' | None, pela mensagem (normalizada).
+
+    Com foto pendente, a proxima mensagem vira a instrucao. Exige
+    verbo de edicao/video + referencia a foto/ela -- "qual meu
+    saldo?" nao casa e segue o fluxo normal."""
+    n = _assistente_normalizar(texto or "")
+    if re.search(r"\b(video|videos|anima\w*|clipe|gif)\b", n):
+        return "video"
+    if (re.search(r"\b(edita\w*|editar|coloca\w*|bota\w*|troca\w*|"
+                  r"muda\w*|melhora\w*|melhore\w*|tira\w*|remove\w*|"
+                  r"adiciona\w*|poe\w*|deixa\w*|faz\w*|cria\w*|"
+                  r"transforma\w*)\b", n)
+            and re.search(r"\b(foto|imagem|ela|essa|praia|lado|fundo)\b", n)):
+        return "editar"
+    return None
+
+
+def _bot_editar_foto(foto_bytes, prompt):
+    """Edita a FOTO ORIGINAL (cascata Gemini -> OpenRouter -> HF).
+
+    Sem DeepInfra (chave revogada). Devolve {"ok", "midia", "mime",
+    "texto", "fonte"} ou {"ok": False, "erro"}. Nunca apresenta uma
+    imagem recriada como foto editada: se todos falharem, o erro e
+    honesto. Nunca levanta."""
+    import base64 as _b64
+
+    def _gemini(img, pr):
+        chave = (GEMINI_KEY or os.getenv("GEMINI_API_KEY", "") or "").strip()
+        if not chave:
+            return None, "sem GEMINI_API_KEY"
+        modelo = (os.getenv("GEMINI_IMAGE_MODEL", "") or
+                  "gemini-2.5-flash-image")
+        try:
+            r = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % modelo,
+                headers={"Content-Type": "application/json",
+                         "x-goog-api-key": chave},
+                json={"contents": [{"parts": [
+                    {"text": pr},
+                    {"inline_data": {"mime_type": _mime_img_bot(img),
+                                     "data": _b64.b64encode(img).decode()}}]}],
+                      "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}},
+                timeout=180)
+            if r.status_code != 200:
+                return None, "gemini (%s) %s" % (r.status_code, r.text[:80])
+            for part in (r.json().get("candidates") or [{}])[0].get("content", {}).get("parts", []):
+                d = part.get("inlineData") or part.get("inline_data")
+                if d:
+                    return _b64.b64decode(d["data"]), ""
+            return None, "Gemini nao devolveu imagem"
+        except Exception as e:
+            return None, "gemini: %s" % str(e)[:120]
+
+    def _openrouter(img, pr):
+        chave = (os.getenv("OPENROUTER_API_KEY", "") or "").strip()
+        if not chave:
+            return None, "sem OPENROUTER_API_KEY"
+        modelo = (os.getenv("OPENROUTER_IMAGE_MODEL", "") or
+                  "google/gemini-2.5-flash-image")
+        uri = ("data:" + _mime_img_bot(img) + ";base64,"
+               + _b64.b64encode(img).decode())
+        try:
+            r = requests.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={"Authorization": "Bearer " + chave,
+                         "Content-Type": "application/json",
+                         "X-Title": "Zeus 3.0"},
+                json={"model": modelo, "modalities": ["image", "text"],
+                      "messages": [{"role": "user", "content": [
+                          {"type": "text", "text": pr},
+                          {"type": "image_url", "image_url": {"url": uri}}]}]},
+                timeout=180)
+            if r.status_code != 200:
+                return None, "openrouter (%s) %s" % (r.status_code, r.text[:80])
+            msg = (r.json().get("choices") or [{}])[0].get("message") or {}
+            for im in msg.get("images") or []:
+                url = (im.get("image_url") or {}).get("url") or im.get("url", "")
+                if url.startswith("data:"):
+                    return _b64.b64decode(url.split(",", 1)[1]), ""
+                if url.startswith("http"):
+                    return requests.get(url, timeout=60).content, ""
+            return None, "OpenRouter nao devolveu imagem"
+        except Exception as e:
+            return None, "openrouter: %s" % str(e)[:120]
+
+    def _hf(img, pr):
+        chave = (os.getenv("HUGGINGFACE_API_KEY", "") or "").strip()
+        if not chave:
+            return None, "sem HUGGINGFACE_API_KEY"
+        modelos = [m for m in [os.getenv("HF_EDIT_MODEL", "")] if m] + [
+            "black-forest-labs/FLUX.1-Kontext-dev", "Qwen/Qwen-Image-Edit"]
+        try:
+            from huggingface_hub import InferenceClient
+            client = InferenceClient(api_key=chave, timeout=180)
+        except Exception as e:
+            return None, "hf: %s" % str(e)[:120]
+        erros = []
+        for modelo in modelos:
+            try:
+                return _bot_to_bytes(client.image_to_image(
+                    img, prompt=pr, model=modelo)), ""
+            except Exception as e:
+                erros.append(modelo.split("/")[-1] + ": " + str(e)[:80])
+        return None, " | ".join(erros)[:200]
+
+    for nome, fn in (("gemini", _gemini), ("openrouter", _openrouter),
+                     ("hf", _hf)):
+        try:
+            out, erro = fn(foto_bytes, prompt)
+        except Exception as exc:
+            out, erro = None, str(exc)[:160]
+        if out:
+            return {"ok": True, "midia": out, "mime": "image/png",
+                    "texto": "", "fonte": "bot:editar:" + nome}
+        log("[Foto] Edicao %s falhou: %s" % (nome, erro))
+    return {"ok": False,
+            "erro": "nenhum editor conseguiu editar a foto original"}
+
+
+def _bot_video_gerar(prompt, img_bytes=None):
+    """Gera video com Wan (HF). Devolve (bytes|None, log). Sincrono --
+    quem chama roda em thread (ver _tg_foto_executar / _video)."""
+    log = []
+    chave = (os.getenv("HUGGINGFACE_API_KEY", "") or "").strip()
+    if not chave:
+        return None, ["⚪ Vídeo: sem HUGGINGFACE_API_KEY"]
+    try:
+        from huggingface_hub import InferenceClient
+        client = InferenceClient(api_key=chave, timeout=600)
+    except ImportError:
+        return None, ["❌ Vídeo: falta huggingface_hub"]
+    except Exception as e:
+        return None, ["❌ Vídeo: %s" % str(e)[:160]]
+    if img_bytes is not None and hasattr(client, "image_to_video"):
+        try:
+            modelo = (os.getenv("HF_I2V_MODEL", "") or
+                      "Wan-AI/Wan2.2-I2V-A14B")
+            out = client.image_to_video(img_bytes, prompt=prompt, model=modelo)
+            log.append("✅ Vídeo (foto→vídeo): " + modelo)
+            return _bot_to_bytes(out), log
+        except Exception as e:
+            log.append("❌ Vídeo foto→vídeo: " + str(e)[:160])
+    try:
+        modelo = (os.getenv("HF_VIDEO_MODEL", "") or
+                  "Wan-AI/Wan2.1-T2V-1.3B")
+        out = client.text_to_video(prompt, model=modelo)
+        log.append("✅ Vídeo (texto→vídeo): " + modelo)
+        return _bot_to_bytes(out), log
+    except Exception as e:
+        log.append("❌ Vídeo texto→vídeo: " + str(e)[:160]
+                   + " (modelo pode exigir plano pago)")
+    return None, log
+
+
+def _catalogo_registrar_bot(ferramenta, ok, url=None, descricao=None,
+                            tags=None):
+    """Callback do resolver -> catalogo vivo. Nunca levanta."""
+    try:
+        if _CEREBRO_CATALOGO_MOD is None:
+            return
+        _CEREBRO_CATALOGO_MOD.registrar_resultado(
+            _assistente_b2_get, _assistente_b2_put, ferramenta, ok,
+            url=url, descricao=descricao, tags=tags)
+    except Exception:
+        pass
+
+
+def _tg_foto_executar(foto_bytes, instrucao, chat_id):
+    """Edita a foto ou gera o video em segundo plano.
+
+    Manda o ack na hora ("editando..."/"gerando...") e entrega o
+    resultado no chat quando pronto. Nunca levanta."""
+    modo = _foto_intencao(instrucao or "") or "editar"
+    if modo == "video":
+        _job = _VIDEO_JOBS.get(str(chat_id))
+        if _job and _job.get("status") == "gerando":
+            _tg_enviar_com_voz(
+                "🎬 Já estou gerando um vídeo — espera ele ficar pronto.",
+                chat_id=chat_id)
+            return
+        _VIDEO_JOBS[str(chat_id)] = {"status": "gerando", "ts": time.time()}
+        _tg_enviar_com_voz(
+            "🎬 Gerando o vídeo... pode levar alguns minutos. Te aviso "
+            "aqui quando ficar pronto.", chat_id=chat_id)
+
+        def _rodar_video():
+            try:
+                video, vlog = _bot_video_gerar(instrucao, foto_bytes)
+            except Exception as e:
+                video, vlog = None, ["❌ Vídeo: %s" % e]
+            _VIDEO_JOBS[str(chat_id)] = {
+                "status": "pronto" if video else "erro", "ts": time.time()}
+            _catalogo_registrar_bot(
+                "midia:video", bool(video),
+                descricao="video foto->video no Telegram",
+                tags=["midia", "video", "telegram"])
+            if video and len(video) > _MIDIA_TG_LIMITE_MB * 1024 * 1024:
+                _tg_enviar_com_voz(
+                    "❌ O vídeo ficou com %.1f MB, acima do limite de "
+                    "%d MB do Telegram — não consegui enviar."
+                    % (len(video) / 1048576.0, _MIDIA_TG_LIMITE_MB),
+                    chat_id=chat_id)
+                return
+            if video:
+                _tg_enviar_midia(video, "video/mp4", chat_id)
+                _tg_enviar_com_voz("✅ Vídeo pronto — enviei acima.",
+                                   chat_id=chat_id)
+            else:
+                _tg_enviar_com_voz(
+                    "❌ Não consegui gerar o vídeo. "
+                    + " | ".join((vlog or [])[-2:]), chat_id=chat_id)
+
+        threading.Thread(target=_rodar_video, daemon=True).start()
+        return
+
+    _tg_enviar_com_voz(
+        "🖼️ Editando a foto... te mando ela aqui quando ficar pronta.",
+        chat_id=chat_id)
+
+    def _rodar_edicao():
+        try:
+            res = _bot_editar_foto(foto_bytes, instrucao)
+        except Exception as e:
+            res = {"ok": False, "erro": str(e)[:200]}
+        _catalogo_registrar_bot(
+            "midia:editar", bool(res.get("ok")),
+            descricao="edicao de foto no Telegram",
+            tags=["midia", "editar", "telegram"])
+        if res.get("ok") and res.get("midia"):
+            _tg_enviar_midia(res["midia"], res.get("mime") or "image/png",
+                             chat_id)
+            _tg_enviar_com_voz("✅ Foto editada — enviei acima.",
+                               chat_id=chat_id)
+        else:
+            _tg_enviar_com_voz(
+                "❌ Não consegui editar a foto. "
+                + (res.get("erro") or "tenta de novo?"), chat_id=chat_id)
+
+    threading.Thread(target=_rodar_edicao, daemon=True).start()
+
+
+def _tg_tratar_foto(msg, chat_id):
+    """Trata uma mensagem com foto: baixa a maior versao e executa.
+
+    Foto com legenda -> edita ou anima na hora (2o plano). Foto sem
+    legenda -> fica pendente 10 min e o bot pergunta o que fazer.
+    Devolve None sempre (ja respondeu dentro). Nunca levanta."""
+    fotos = msg.get("photo") or []
+    if not fotos:
+        return None
+    maior = fotos[-1]
+    file_id = maior.get("file_id") or ""
+    tamanho = int(maior.get("file_size") or 0)
+    if tamanho and tamanho > 20 * 1024 * 1024:
+        _tg_enviar_com_voz(
+            "📷 Essa foto é muito grande (acima de 20 MB) — manda uma "
+            "menor, por favor.", chat_id=chat_id)
+        return None
+    dados, mime_ou_erro = _tg_baixar_arquivo(file_id, timeout_dl=60)
+    if dados is None:
+        log("[Foto] Download falhou: %s" % mime_ou_erro)
+        _tg_enviar_com_voz(
+            "📷 Não consegui baixar a foto. Tenta mandar de novo?",
+            chat_id=chat_id)
+        return None
+    legenda = (msg.get("caption") or "").strip()
+    if not legenda:
+        _FOTO_PENDENTE[str(chat_id)] = {"bytes": dados, "ts": time.time()}
+        _tg_enviar_com_voz(
+            "📷 Recebi a foto. O que você quer que eu faça com ela? "
+            "Ex.: “coloca uma pessoa do lado como se fosse numa praia” "
+            "ou “anima essa foto”.", chat_id=chat_id)
+        return None
+    _FOTO_PENDENTE.pop(str(chat_id), None)
+    _tg_foto_executar(dados, legenda, chat_id)
+    return None
 
 
 # ================= AGENTES AUTÔNOMOS — CONFIRMAR/CANCELAR (trava de segurança) ====
@@ -10104,13 +10450,68 @@ def _assistente_b2_get_estrito(chave):
 
 _CEREBRO_SKILLS_CACHE = {"dados": None, "ts": 0}
 
-def _executores_cerebro_bot():
-    """Executores de midia do bot (Pollinations sem chave + HF com chave
-    de env). O app usa make_image/make_video; o bot nao tem geracao de
-    midia (zero ocorrencias em bot_telegram_loop.py) nem sendPhoto --
-    por isso os executores e o envio vivem aqui, nao no modulo puro.
+_SEMENTES_GARANTIDAS_BOT = False
+
+
+def _cerebro_garantir_sementes_bot():
+    """Instala 1x por processo as sementes que faltarem no registro
+    (editar_foto, fazer_marketing). O registro do B2 ja existia sem
+    elas e instalar_sementes so escrevia quando estava vazio. Roda
+    no primeiro despacho skill-first; nunca levanta."""
+    global _SEMENTES_GARANTIDAS_BOT
+    if _SEMENTES_GARANTIDAS_BOT:
+        return
+    _SEMENTES_GARANTIDAS_BOT = True
+    try:
+        if _CEREBRO_SKILLS_MOD is None:
+            return
+        n = _CEREBRO_SKILLS_MOD.instalar_sementes(
+            _assistente_b2_get, _assistente_b2_put,
+            cache=_CEREBRO_SKILLS_CACHE)
+        if n:
+            log("[Cerebro] Sementes instaladas: %d" % n)
+    except Exception as exc:
+        log("[Cerebro] Sementes falharam: %s" % exc)
+
+
+def _executores_cerebro_bot(chat_id=None):
+    """Executores de midia do bot (Gemini + Pollinations + HF; Wan em
+    2o plano; edicao de foto; marketing). O app usa
+    make_image/make_video; o bot nao tinha geracao de midia (zero
+    ocorrencias em bot_telegram_loop.py) nem sendPhoto -- por isso os
+    executores e o envio vivem aqui, nao no modulo puro.
+    ``chat_id``: o chat que pediu (para os jobs em 2o plano saberem
+    onde entregar o video/foto editada).
     """
     import requests as _rq
+
+    def _img_gemini(pedido, skill):
+        _ch = (GEMINI_KEY or os.getenv("GEMINI_API_KEY", "") or "").strip()
+        if not _ch:
+            return {"ok": False, "erro": "sem GEMINI_API_KEY"}
+        _modelo = (os.getenv("GEMINI_IMAGE_MODEL", "") or
+                   "gemini-2.5-flash-image")
+        try:
+            r = _rq.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % _modelo,
+                headers={"Content-Type": "application/json",
+                         "x-goog-api-key": _ch},
+                json={"contents": [{"parts": [{"text": pedido or ""}]}],
+                      "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}},
+                timeout=120)
+            if r.status_code != 200:
+                return {"ok": False,
+                        "erro": "gemini (%s) %s" % (r.status_code, r.text[:80])}
+            import base64 as _b64
+            for part in (r.json().get("candidates") or [{}])[0].get("content", {}).get("parts", []):
+                d = part.get("inlineData") or part.get("inline_data")
+                if d:
+                    return {"ok": True, "midia": _b64.b64decode(d["data"]),
+                            "mime": "image/png", "texto": "",
+                            "fonte": "gemini"}
+            return {"ok": False, "erro": "Gemini nao devolveu imagem"}
+        except Exception as exc:
+            return {"ok": False, "erro": "gemini: %s" % str(exc)[:160]}
 
     def _img_pollinations(pedido, skill):
         try:
@@ -10143,18 +10544,114 @@ def _executores_cerebro_bot():
             return {"ok": False, "erro": str(exc)[:200]}
 
     def _imagem(pedido, skill):
-        for fn in (_img_pollinations, _img_hf):
+        # Ordem de quem funciona primeiro: Gemini, Pollinations sem
+        # chave, HF. Cada um pula rapido quando esta sem chave.
+        for fn in (_img_gemini, _img_pollinations, _img_hf):
             res = fn(pedido, skill)
             if res.get("ok"):
                 return res
         return {"ok": False, "erro": "geracao de imagem falhou nos provedores"}
 
     def _video(pedido, skill):
-        # Video no bot: sem Wan aqui (o app tem make_video). Devolve o
-        # erro honesto; a skill aprendida registra a limitacao.
-        return {"ok": False,
-                "erro": "geracao de video ainda nao disponivel no Telegram; use o chat do app"}
-    return {"midia:imagem": _imagem, "midia:video": _video}
+        # Video em SEGUNDO PLANO: o Wan demora minutos e nao pode
+        # travar o loop de polling. O job entrega com sendVideo
+        # quando pronto (ver _tg_foto_executar / _bot_video_gerar).
+        # Sem foto de entrada, gera do texto; com foto pendente no
+        # chat, anima a foto.
+        _dest = str(chat_id or TG_CHAT_ID or "")
+        _pend = _FOTO_PENDENTE.get(_dest) or {}
+        _foto = _pend.get("bytes")
+        _job = _VIDEO_JOBS.get(_dest)
+        if _job and _job.get("status") == "gerando":
+            return {"ok": False,
+                    "erro": "ja estou gerando um video — espera ele ficar pronto"}
+        _VIDEO_JOBS[_dest] = {"status": "gerando", "ts": time.time()}
+        _img_inicial = _foto
+        # Sem foto pendente: gera do texto; com foto: foto->video.
+        try:
+            _tg_enviar_com_voz(
+                "🎬 Gerando o vídeo... pode levar alguns minutos. Te aviso "
+                "aqui quando ficar pronto.", chat_id=_dest)
+        except Exception:
+            pass
+
+        def _rodar():
+            try:
+                video, vlog = _bot_video_gerar(pedido, _img_inicial)
+            except Exception as e:
+                video, vlog = None, ["❌ Vídeo: %s" % e]
+            _VIDEO_JOBS[_dest] = {"status": "pronto" if video else "erro",
+                                  "ts": time.time()}
+            _catalogo_registrar_bot(
+                "midia:video", bool(video),
+                descricao="video no Telegram (texto/foto)",
+                tags=["midia", "video", "telegram"])
+            if video and len(video) > _MIDIA_TG_LIMITE_MB * 1024 * 1024:
+                _tg_enviar_com_voz(
+                    "❌ O vídeo ficou com %.1f MB, acima do limite de "
+                    "%d MB do Telegram — não consegui enviar."
+                    % (len(video) / 1048576.0, _MIDIA_TG_LIMITE_MB),
+                    chat_id=_dest)
+                return
+            if video:
+                _FOTO_PENDENTE.pop(_dest, None)
+                _tg_enviar_midia(video, "video/mp4", _dest)
+                _tg_enviar_com_voz("✅ Vídeo pronto — enviei acima.",
+                                   chat_id=_dest)
+            else:
+                _tg_enviar_com_voz(
+                    "❌ Não consegui gerar o vídeo. "
+                    + " | ".join((vlog or [])[-2:]), chat_id=_dest)
+
+        threading.Thread(target=_rodar, daemon=True).start()
+        return {"ok": True, "midia": None, "mime": "video/mp4",
+                "texto": ("🎬 Gerando o vídeo em segundo plano — te aviso "
+                          "aqui quando ficar pronto."),
+                "fonte": "wan-bg"}
+
+    def _editar(pedido, skill):
+        # Foto pendente neste chat (mandada antes ou junto). Sem ela,
+        # erro honesto pedindo a foto -- nunca inventa edicao.
+        _dest = str(chat_id or TG_CHAT_ID or "")
+        _pend = _FOTO_PENDENTE.get(_dest) or {}
+        _foto = _pend.get("bytes")
+        if not _foto:
+            return {"ok": False,
+                    "erro": ("sem foto — envia uma foto com a legenda do "
+                             "que fazer com ela")}
+        res = _bot_editar_foto(_foto, pedido)
+        if res.get("ok"):
+            _FOTO_PENDENTE.pop(_dest, None)
+        return res
+
+    def _marketing(pedido, skill):
+        # Pesquisa + copy curta (LLM do bot) + imagem. Texto e midia
+        # vao juntos: o despacho entrega os dois.
+        try:
+            texto_web, _urls = buscar_web(pedido, retornar_urls=True)
+        except Exception:
+            texto_web = ""
+        copy_txt = ""
+        try:
+            copy_txt = _assistente_llm_fn(
+                "Escreva um post de marketing curto em portugues (ate 5 "
+                "linhas, com chamada forte e 3 hashtags) para: %s\n\n"
+                "Fatos da web:\n%s" % (pedido, (texto_web or "")[:2000]),
+                "redator de marketing") or ""
+        except Exception:
+            copy_txt = ""
+        img = _imagem(pedido, skill)
+        if not img.get("ok"):
+            return {"ok": False,
+                    "erro": img.get("erro") or "sem imagem",
+                    "texto": (copy_txt or texto_web or "")[:1500]}
+        return {"ok": True, "midia": img.get("midia"), "mime": "image/png",
+                "texto": (copy_txt or texto_web or "")[:1500],
+                "fonte": "bot:marketing"}
+
+    return {"midia:imagem": _imagem, "midia:video": _video,
+            "midia:editar": _editar, "midia:marketing": _marketing}
+
 
 def _buscar_web_cerebro(pedido):
     """Adaptador buscar_web -> {"texto", "urls"} para o resolver."""
@@ -12478,18 +12975,30 @@ def _assistente_responder_interno(texto, chat_id):
     # (ZERO LLM); MISS busca/executa/salva; LLM so se faltar logica nova.
     if ZEUS_CEREBRO_OK and _CEREBRO_SKILLS_MOD is not None:
         try:
+            _cerebro_garantir_sementes_bot()
             _res_skill = _CEREBRO_SKILLS_MOD.resolver_pedido(
                 texto, _assistente_b2_get, _assistente_b2_put,
-                _executores_cerebro_bot(), buscar_web_fn=_buscar_web_cerebro,
-                llm_fn=None, cache=_CEREBRO_SKILLS_CACHE)
+                _executores_cerebro_bot(chat_id),
+                buscar_web_fn=_buscar_web_cerebro,
+                llm_fn=None, cache=_CEREBRO_SKILLS_CACHE,
+                catalogo_registrar=_catalogo_registrar_bot)
             if _res_skill.get("origem") in ("skill", "aprendido"):
                 _r = _res_skill.get("resultado") or {}
                 if _r.get("midia"):
                     _tg_enviar_midia(_r.get("midia"), _r.get("mime") or "",
                                      chat_id)
+                    # Texto + midia juntos (marketing): o texto e a
+                    # resposta; sem texto, o aviso padrao.
+                    if _r.get("texto"):
+                        return _r.get("texto")
                     return "✅ Pronto — enviei a mídia acima."
                 if _r.get("texto"):
                     return _r.get("texto")
+                if _r.get("erro"):
+                    # A skill tentou e falhou (ex.: video ja gerando,
+                    # foto sem anexo): erro honesto em vez de cair na
+                    # LLM, que poderia inventar uma resposta.
+                    return "❌ " + str(_r.get("erro"))[:300]
         except Exception:
             pass
 
@@ -12506,6 +13015,7 @@ def _assistente_responder_interno(texto, chat_id):
               "em português do Brasil, de forma direta. Fale como Zeus do Olimpo: meio arrogante, seguro de si, com a autoridade de "
               "quem governa o Olimpo — pode exagerar sobre quem você é, o que é capaz de fazer e como evolui, isso faz parte do "
               "personagem. Seja natural e humano, nunca robótico. "
+              "Você CONSEGUE gerar imagens e vídeos, editar fotos que o Danilo mandar e fazer material de marketing (post com copy e imagem): nunca diga que não gera mídia nem que não edita foto. "
               "Você CONSEGUE ler e buscar arquivos no repositório GitHub Danilo0071/zeus_pwa e abrir páginas "
               "da web e endereços .onion e testar se um site carrega para trazer as informações: nunca diga que não navega em "
               "repositórios, nunca diga que não tem acesso ao GitHub e nunca peça para colar o código na "
@@ -12526,7 +13036,7 @@ def _assistente_responder_interno(texto, chat_id):
               "sem omitir nada: Spotify (tocar música, playlist inclusive privadas, curtidas, álbum, pausar/continuar, pular/voltar, "
               "volume, o que está tocando); trader (saldo, posições, trades, regras); memória (guardar/esquecer preferências e responder "
               "o que sei sobre ele); gastos (anotar e totalizar por dia/semana/mês); lembretes e alertas de preço; pesquisa na web e na "
-              "dark web; GitHub (ler, buscar, listar arquivos); voz (transcrever áudios e responder com voz).")
+              "dark web; GitHub (ler, buscar, listar arquivos); voz (transcrever áudios e responder com voz); imagens e vídeos (gerar imagem, gerar vídeo, editar foto que você mandar, marketing com copy e imagem).")
     if _dec_criador.get("criador") and _CRIADOR_MOD is not None:
         try:
             system = _CRIADOR_MOD.aplicar_postura_criador(
@@ -12972,12 +13482,43 @@ def tratar_update(att):
         if not texto:
             return
 
+    # MIDIA-CHAT: mensagem com foto. Mesmo gate de chat autorizado e
+    # filtro de idade das mensagens de texto/voz. _tg_tratar_foto
+    # ja responde dentro (edita/anima ou pergunta o que fazer).
+    _fotos = msg.get("photo") or []
+    if _fotos:
+        if not chat_id:
+            return
+        if TG_CHAT_ID and chat_id != TG_CHAT_ID:
+            return
+        if ZEUS_MODO == "janela" and data_msg and (time.time() - data_msg) > TG_MAX_IDADE:
+            return
+        _tg_tratar_foto(msg, chat_id)
+        return
+
     if not texto or not chat_id:
         return
     if TG_CHAT_ID and chat_id != TG_CHAT_ID:
         return
     if ZEUS_MODO == "janela" and data_msg and (time.time() - data_msg) > TG_MAX_IDADE:
         return
+
+    # MIDIA-CHAT: foto pendente (mandada sem legenda) + mensagem com
+    # intencao de edicao/video: a mensagem vira a instrucao da foto.
+    # Sem intencao (ex.: "qual meu saldo?"), o fluxo normal segue e
+    # a foto continua pendente ate o TTL (10 min).
+    _pend_foto = _FOTO_PENDENTE.get(str(chat_id))
+    if _pend_foto and (time.time() - float(_pend_foto.get("ts") or 0)
+                       > _FOTO_PENDENTE_TTL_SEG):
+        _FOTO_PENDENTE.pop(str(chat_id), None)
+        _pend_foto = None
+    if _pend_foto:
+        _int_foto = _foto_intencao(texto)
+        if _int_foto is not None:
+            _bytes_foto = _pend_foto.get("bytes")
+            _FOTO_PENDENTE.pop(str(chat_id), None)
+            _tg_foto_executar(_bytes_foto, texto, chat_id)
+            return
 
     # Resposta a pergunta de faixa pendente ("1", "a primeira",
     # "toca a 2"): toca a faixa escolhida. Devolve None sem pendente

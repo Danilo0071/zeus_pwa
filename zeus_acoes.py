@@ -31,6 +31,10 @@ except Exception:
     _FONTES_OK = False
 
 _G = {}
+# MIDIA-CHAT: sementes do cerebro instaladas 1x por processo (o
+# registro do B2 ja existia sem elas) e cache do catalogo vivo.
+_SEMENTES_GARANTIDAS = False
+_CATALOGO_CACHE = {"dados": None, "ts": 0}
 UA = {"User-Agent": "Mozilla/5.0 (Zeus/3.0)"}
 BINANCE_URL = "https://data-api.binance.vision/api/v3"
 # REGRA B2 (E-19 (b)/N5 v2): o mesmo conjunto de PROTEGIDAS_SEM_BACKUP
@@ -754,12 +758,40 @@ def _chat_normal(prompt: str) -> str:
 
 
 def _exec_midia_app(pedido, skill, tipo):
-    """Executor de midia do app: envolve make_image/make_video (_G)."""
+    """Executor de midia do app: envolve make_image/make_video (_G).
+
+    Video vai em segundo plano (helper _video_job_iniciar do app):
+    devolve ok=True com texto de aviso e midia None -- o video
+    aparece no chat quando ficar pronto. Sem o helper (host antigo),
+    cai no make_video sincrono de antes.
+    Marketing usa exec_marketing_app (pesquisa + copy + imagem).
+    Editar precisa de foto anexada: sem ela, erro honesto pedindo
+    a foto no campo "Foto no chat"."""
     _log = []
     try:
         if tipo == "video":
+            _iniciar = _G.get("_video_job_iniciar")
+            if callable(_iniciar):
+                _iniciar(pedido, None,
+                         st.session_state.get("session_id", ""))
+                return {"ok": True, "midia": None, "mime": "video/mp4",
+                        "texto": ("🎬 Gerando o vídeo em segundo plano — "
+                                  "ele aparece aqui no chat quando ficar "
+                                  "pronto (pode levar alguns minutos)."),
+                        "fonte": "app:video-bg"}
             data = _G["make_video"](pedido, _log)
             mime = "video/mp4"
+        elif tipo == "marketing":
+            _mkt = _G.get("exec_marketing_app")
+            if not callable(_mkt):
+                return {"ok": False,
+                        "erro": "marketing indisponivel neste app"}
+            return _mkt(pedido, skill)
+        elif tipo == "editar":
+            return {"ok": False,
+                    "erro": ("Para editar, envia a foto no campo "
+                             "“📷 Foto no chat” e escreve o que fazer "
+                             "com ela.")}
         else:
             data = _G["make_image"](pedido, _log)
             mime = "image/png"
@@ -771,6 +803,41 @@ def _exec_midia_app(pedido, skill, tipo):
             "fonte": "app:%s" % tipo}
 
 
+def _catalogo_registrar_app(ferramenta, ok, url=None, descricao=None,
+                            tags=None):
+    """Callback do resolver -> catalogo vivo (midia: registro do
+    desfecho com taxa de sucesso). Nunca levanta."""
+    try:
+        _mod = _G.get("_cerebro_catalogo")
+        if _mod is None:
+            return
+        _mod.registrar_resultado(
+            _G.get("zf_b2_get_v2"), _G.get("zf_b2_put_v2"), ferramenta, ok,
+            url=url, descricao=descricao, tags=tags,
+            cache=_CATALOGO_CACHE)
+    except Exception:
+        pass
+
+
+def _cerebro_garantir_sementes_app():
+    """Instala 1x por processo as sementes que faltarem no registro
+    (editar_foto, fazer_marketing). Nunca levanta."""
+    global _SEMENTES_GARANTIDAS
+    if _SEMENTES_GARANTIDAS:
+        return
+    _SEMENTES_GARANTIDAS = True
+    try:
+        _mod = _G.get("_cerebro_skills")
+        if _mod is None:
+            return
+        _mod.instalar_sementes(
+            _G.get("zf_b2_get_v2"), _G.get("zf_b2_put_v2"),
+            cache=_G.setdefault("_cerebro_skills_cache",
+                               {"dados": None, "ts": 0}))
+    except Exception:
+        pass
+
+
 def processar_prompt(prompt: str) -> str:
     t = (prompt or "").strip()
     if not t:
@@ -780,15 +847,19 @@ def processar_prompt(prompt: str) -> str:
     try:
         _mod = _G.get("_cerebro_skills")
         if _mod is not None:
+            _cerebro_garantir_sementes_app()
             _res = _mod.resolver_pedido(
                 t, _G.get("zf_b2_get_v2"), _G.get("zf_b2_put_v2"),
                 {"midia:imagem": lambda p, s: _exec_midia_app(p, s, "imagem"),
-                 "midia:video": lambda p, s: _exec_midia_app(p, s, "video")},
+                 "midia:video": lambda p, s: _exec_midia_app(p, s, "video"),
+                 "midia:editar": lambda p, s: _exec_midia_app(p, s, "editar"),
+                 "midia:marketing": lambda p, s: _exec_midia_app(p, s, "marketing")},
                 buscar_web_fn=lambda q: {"texto": _G["web_search"](q)[0],
                                          "urls": []},
                 llm_fn=None,
                 cache=_G.setdefault("_cerebro_skills_cache",
-                                    {"dados": None, "ts": 0}))
+                                    {"dados": None, "ts": 0}),
+                catalogo_registrar=_catalogo_registrar_app)
             if _res.get("origem") in ("skill", "aprendido"):
                 _r = _res.get("resultado") or {}
                 if _r.get("midia"):
@@ -799,11 +870,21 @@ def processar_prompt(prompt: str) -> str:
                         _r.get("midia"), _r.get("mime") or "image/png")
                     # B6: o turno skill-first tambem entra no historico
                     # (ss.messages + B2); sem isso ele some no rerun.
-                    _registrar(t, "✅ Pronto — gerei a mídia.")
-                    return "✅ Pronto — gerei a mídia."
+                    # Texto + midia juntos (marketing): o texto e a
+                    # resposta; sem texto, o aviso padrao.
+                    _txt = _r.get("texto") or "✅ Pronto — gerei a mídia."
+                    _registrar(t, _txt)
+                    return _txt
                 if _r.get("texto"):
                     _registrar(t, _r.get("texto"))
                     return _r.get("texto")
+                if _r.get("erro"):
+                    # A skill tentou e falhou (ex.: sem foto para
+                    # editar): responde o erro honesto em vez de cair
+                    # na LLM, que poderia inventar uma resposta.
+                    _err = "❌ " + str(_r.get("erro"))[:300]
+                    _registrar(t, _err)
+                    return _err
     except Exception:
         pass
     try:
