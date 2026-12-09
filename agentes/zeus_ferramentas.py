@@ -709,8 +709,8 @@ _FERRAMENTAS = {
     "testar_pagina": testar_pagina,
     "buscar_github": buscar_github,
     "listar_github": listar_github,
-    "gmail": lambda **_kw: status_gmail(),
-    "calendario": lambda **_kw: status_calendario(),
+    "gmail": lambda **kw: _ferramenta_google("gmail", **kw),
+    "calendario": lambda **kw: _ferramenta_google("calendario", **kw),
 }
 
 
@@ -718,6 +718,43 @@ _CATALOGO_B2_GET = None
 _CATALOGO_B2_PUT = None
 _CATALOGO_ULTIMO_REGISTRO = {}
 _CATALOGO_DEBOUNCE_SEG = 60
+
+_GOOGLE_ADAPTADORES = None  # (secret_get, b2_get, b2_put, redirect_uri)
+
+def registrar_google(secret_get, b2_get, b2_put, redirect_uri):
+    """Injeta os adaptadores do Google (chamado pelo bot/app)."""
+    global _GOOGLE_ADAPTADORES
+    _GOOGLE_ADAPTADORES = (secret_get, b2_get, b2_put, redirect_uri)
+
+def _ferramenta_google(qual, **kw):
+    """Despacha 'gmail'/'calendario' para o roteador de linguagem
+    natural. Sem adaptadores ou sem conexão, devolve o status antigo
+    (nunca levanta exceção)."""
+    if _GOOGLE_ADAPTADORES is None:
+        return status_gmail() if qual == "gmail" else status_calendario()
+    try:
+        from zeus_google_auth import ClienteGoogleAuth
+        from zeus_google_calendar import ClienteCalendario
+        from zeus_google_chat import RoteadorGoogle
+        from zeus_google_gmail import ClienteGmail
+    except ImportError:
+        return status_gmail() if qual == "gmail" else status_calendario()
+    secret_get, b2_get, b2_put, redirect_uri = _GOOGLE_ADAPTADORES
+    auth = ClienteGoogleAuth(secret_get, b2_get, b2_put)
+    # B3: o flag tem que chegar ao access_token — sem ele o retry de
+    # 401 devolveria o mesmo token recusado.
+    provedor = lambda forcar=False: auth.access_token(forcar_refresh=forcar)
+    gmail = ClienteGmail(provedor)
+    cal = ClienteCalendario(provedor)
+    rot = RoteadorGoogle(auth, gmail, cal, redirect_uri=redirect_uri)
+    texto = kw.get("texto") or kw.get("prompt") or ""
+    sessao = kw.get("sessao") or {}
+    res = rot.responder(texto, sessao)
+    if res is None:
+        return status_gmail() if qual == "gmail" else status_calendario()
+    return {"ok": res["ok"], "texto": res["texto"], "voz": res["voz"],
+            "acao": res.get("acao")}
+
 
 def registrar_catalogo(b2_get, b2_put):
     """Injeta os adaptadores B2 do catalogo (chamado pelo bot/app)."""
