@@ -3987,6 +3987,10 @@ def _sentimento_varrer():
             texto = (alerta or {}).get("texto") or ""
             if texto:
                 _seguro(_tg_enviar_com_voz, texto)
+                        # Gatilho boato >=60% -> segunda vaga: avalia NA HORA (rotacao +
+            # entrada pelo grupo), sem esperar a proxima varredura de 20 min.
+            # So convoca o grupo; quem decide a entrada e o grupo (E-B2).
+            _seguro(_sentimento_gatilho_boatos, resumo)
     except Exception as exc:
         try:
             log("[Sentimento] erro na varredura: %s" % exc)
