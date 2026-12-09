@@ -4093,7 +4093,28 @@ def _grafico_par_valido(par):
     return isinstance(par, str) and re.fullmatch(r"[A-Z]{2,12}USDT", par) is not None
 
 
-def _grafico_leque_pares():
+def _grafico_b2_json(chave):
+        """Le um JSON do B2 e devolve o objeto, ou None em qualquer falha.
+
+            Usa zf_b2_get_v2 (definido na linha 6338, ANTES do ponto da chamada
+                desta secao, 8338) — o leitor da camada de memoria do app, com as
+                    mesmas credenciais dos Secrets. NAO usar b2_baixar aqui: ele so e
+                        definido na linha 11114, depois da chamada, e levantaria NameError.
+                            Padrao copiado de _zf_pendencias_candidatos: ausente/erro -> None,
+                                e quem chama degrada para fallback. Nunca levanta."""
+        try:
+                    raw = zf_b2_get_v2(chave)
+    except Exception:
+            return None
+    try:
+                if isinstance(raw, (bytes, bytearray)):
+                                raw = raw.decode("utf-8")
+                            return json.loads(raw)
+    except Exception:
+            return None
+
+
+    def _grafico_leque_pares():
     """Pares do leque para o seletor: ancora + 2a vaga do grupo (lidas
     de estudos_mercado.json no B2), ou a watchlist legada sem a chave.
     Regra identica a do bot: ancora invalida/ausente vira BTCUSDT (N2).
@@ -10486,7 +10507,7 @@ def zf_b2_ler_csv_candles(simbolo: str = "BTCUSDT", intervalo: str = "1h"):
         f"candles/{sim}_{itv}.csv",
     ):
       try:
-        raw = zf_b2_get_v2(chave)
+            raw = zf_b2_get_v2(chave)
         txt = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
         if txt.strip():
           return txt, f"B2 ({chave})"
