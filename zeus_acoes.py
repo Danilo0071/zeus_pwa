@@ -643,12 +643,21 @@ def _chat_normal(prompt: str) -> str:
             ss.last_info = "🛡️ Fonte direta: " + (_host_fonte or "")
             return _resp_fonte
 
-    prompt_llm, fonte_web = g["enriquecer_com_web"](prompt)
+    _bloco_trader = ss.get("_zf_painel_trader_bloco")
+    if _bloco_trader:
+        # Fato do trader vem do bloco, nao da web (a web trouxe os
+        # CVEs/Spotify da Q6). "llm_direto" pula o aprendizado de fonte.
+        prompt_llm, fonte_web = prompt, "llm_direto"
+    else:
+        prompt_llm, fonte_web = g["enriquecer_com_web"](prompt)
     _texto_fontes = prompt_llm
     ctx = mem_contexto(prompt)
     base_sys = g.get("SYS_PROMPT", "")
+    _disc_trader = ss.get("_zf_painel_trader_texto") or ""
+    if _disc_trader:
+        g["SYS_PROMPT"] = base_sys + "\n\n" + _disc_trader
     if ctx:
-        g["SYS_PROMPT"] = base_sys + "\n\n" + ctx
+        g["SYS_PROMPT"] = g.get("SYS_PROMPT", base_sys) + "\n\n" + ctx
     try:
         ok, resp, prov, erros = g["get_llm_response"](sid, prompt_llm, escolhido)
     finally:
