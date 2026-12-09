@@ -784,6 +784,14 @@ def _detectar_evoluir(texto):
     if (re.search(r"\b(?:troca|trocar|muda|mudar)\b", texto)
             and re.search(r"\b(?:playlist|curtidas)\b", texto)):
         return None
+    # "muda a musica" (com ou sem "zeus") e pular de faixa no Spotify,
+    # nao edicao de codigo: o "zeus" do inicio casa em _ALVOS_CODIGO
+    # e roubaria a frase ("zeus muda a musica" virava evoluir). O
+    # Spotify trata a frase em _detectar_spotify, que roda depois.
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:muda|mudar|mude)\s+"
+                r"(?:pra\s+mim\s+)?(?:a\s+|de\s+)?musica"
+                r"(?:\s+pra\s+mim)?\s*$", texto):
+        return None
     if not re.search(_VERBOS_EDITAR, texto):
         return None
     if not re.search(_ALVOS_CODIGO, texto):
@@ -1351,7 +1359,7 @@ def _detectar_spotify(texto):
                 r"\s+(?:a\s+)?musica\s*$", texto):
         return _resultado("spotify_proxima", None, "zeus proxima", 0.9)
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(pula|pular|proxima|proximo)"
-                 r"(?:\s+(?:essa|essa musica|a musica|musica|a faixa|faixa))?\s*$", texto)
+                 r"(?:\s+(?:essa(?:\s+musica|\s+faixa)?|a musica|musica|a faixa|faixa))?\s*$", texto)
     if m:
         _cmd = "zeus pula" if m.group(1) in ("pula", "pular") else "zeus proxima"
         return _resultado("spotify_proxima", None, _cmd, 0.9)
@@ -1374,14 +1382,15 @@ def _detectar_spotify(texto):
         return _resultado("spotify_anterior", None, _cmd, 0.9)
 
     # -- Troca de musica vaga ("troca pra mim a musica", "troca a
-    # musica", "troca a musica pra mim"): sem nome, pergunta qual
-    # musica em vez de cair na LLM. "troca/muda + playlist/curtidas"
-    # ja foi tratado acima (curtidas / playlist); aqui nao ha
-    # playlist, curtidas nem nome. --
-    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:troca|trocar)\s+"
-                r"(?:pra\s+mim\s+)?(?:a\s+)?musica"
+    # musica", "muda a musica", "muda de musica"): sem nome de faixa,
+    # e pular para a proxima — nao "qual musica?" (o comportamento
+    # antigo perguntava qual musica em vez de pular). "troca/muda +
+    # playlist/curtidas" ja foi tratado acima (curtidas / playlist);
+    # aqui nao ha playlist, curtidas nem nome. --
+    if re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:troca|trocar|muda|mudar|mude)\s+"
+                r"(?:pra\s+mim\s+)?(?:a\s+|de\s+)?musica"
                 r"(?:\s+pra\s+mim)?\s*$", texto):
-        return _resultado("spotify_tocar", None, None, 0.7)
+        return _resultado("spotify_proxima", None, "zeus proxima", 0.9)
 
     # -- Volume mais alto / mais baixo ("deixa o volume mais alto") --
     m = re.match(r"^(?:zeus\s+)?(?:por favor\s+)?(?:deixa|deixar|coloca|"
@@ -2360,6 +2369,12 @@ _AUTOTESTE = [
     ("pula essa", "spotify_proxima", None),
     ("pula essa musica", "spotify_proxima", None),
     ("zeus pula essa musica", "spotify_proxima", None),
+    ("pula essa faixa", "spotify_proxima", None),
+    ("zeus pula essa faixa", "spotify_proxima", None),
+    ("muda a musica", "spotify_proxima", None),
+    ("zeus muda a musica", "spotify_proxima", None),
+    ("muda de musica", "spotify_proxima", None),
+    ("muda a musica pra mim", "spotify_proxima", None),
     ("proxima", "spotify_proxima", None),
     ("volta", "spotify_anterior", None),
     ("volta a musica", "spotify_anterior", None),
@@ -2481,9 +2496,9 @@ _AUTOTESTE = [
     ("aumenta o volume mais quatro", "spotify_volume_mais", "+4"),
     ("aumenta dois o volume", "spotify_volume_mais", "+2"),
     ("sobe dois", "spotify_volume_mais", "+2"),
-    ("zeus troca pra mim a musica", "spotify_tocar", None),
-    ("troca a musica", "spotify_tocar", None),
-    ("troca a musica pra mim", "spotify_tocar", None),
+    ("zeus troca pra mim a musica", "spotify_proxima", None),
+    ("troca a musica", "spotify_proxima", None),
+    ("troca a musica pra mim", "spotify_proxima", None),
     ("toca outro cd", "spotify_album", None),
     ("toca um outro cd", "spotify_album", None),
     ("coloca outro cd", "spotify_album", None),
