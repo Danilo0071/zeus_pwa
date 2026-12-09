@@ -38,7 +38,9 @@ _REGRAS_ACAO = (
     ("boato", ("boato", "rumor", "ena", "ethena", "tether")),
     ("posicao", ("posicao aberta", "posicoes abertas", "ta aberto",
                  "esta aberto", "pnl", "stop")),
-    ("resultado", ("resultado de hoje", "resultado do dia", "quanto ganhei",
+    ("resultado", ("resultado de hoje", "resultado do dia",
+                  "resultado do trader", "resultado do trade",
+                  "resultado hoje", "quanto ganhei",
                   "quanto perdi", "trades de hoje", "trades hoje",
                   "fechados hoje", "liquido de hoje")),
     ("aprendizado", ("o que o monitor aprendeu", "monitor aprendeu",
@@ -58,7 +60,9 @@ DISCIPLINA_TRADER = (
     "Se o bloco nao tiver o dado pedido, responda exatamente: \"nao consigo "
     "ver isso aqui — [o que falta]\", sem completar com palpite. Se o bloco "
     "disser que a 2a vaga esta vazia, diga que esta vazia: nunca afirme que "
-    "uma moeda ocupa a vaga sem o registro do leque. Os unicos agentes sao: "
+    "uma moeda ocupa a vaga sem o registro do leque. Se o bloco disser que "
+    "uma leitura falhou, diga que nao conseguiu ler — nunca afirme que o "
+    "dado nao existe. Os unicos agentes sao: "
     "observador, analista de grafico, gerente de risco, executor, sentimento "
     "e monitor. Nunca liste outros nomes de agentes.\n"
     "\"Hoje\" e o dia civil (00:00–23:59 -03), nao a janela movel de 24h.\n"
@@ -116,13 +120,31 @@ def _fmt_ts_br(ts):
         return None
 
 
-def montar_bloco(estudos, vivo, historico, estado, agora=None):
-    """Monta o bloco a partir dos 4 JSONs (dicts/listas ou None)."""
+def montar_bloco(estudos, vivo, historico, estado, agora=None, leitura=None):
+    """Monta o bloco a partir dos 4 JSONs (dicts/listas ou None).
+
+    ``leitura`` (opcional): {fonte: "ok"|"ausente"|"falha"} — quem leu o
+    B2 diz se a chave existe ("ok"), se o B2 confirmou que ela nao
+    existe ("ausente") ou se a leitura falhou ("falha"). Sem ela,
+    deriva-se do valor: dict/lista -> "ok", None -> "falha"
+    (conservador: nunca se afirma ausencia sem uma leitura
+    bem-sucedida).
+    """
     import time
     from datetime import datetime, timezone, timedelta
     agora = float(agora) if agora is not None else time.time()
     hoje_br = (datetime.fromtimestamp(agora, tz=timezone.utc)
                - timedelta(hours=3)).date()
+    if leitura is None:
+        leitura = {
+            "estudos": "ok" if isinstance(estudos, dict) else "falha",
+            "vivo": "ok" if isinstance(vivo, dict) else "falha",
+            "historico": "ok" if isinstance(historico, list) else "falha",
+            "estado": "ok" if isinstance(estado, dict) else "falha",
+        }
+    else:
+        leitura = {k: (leitura.get(k) or "falha")
+                   for k in ("estudos", "vivo", "historico", "estado")}
     estudos = estudos if isinstance(estudos, dict) else {}
     vivo = vivo if isinstance(vivo, dict) else {}
     historico = historico if isinstance(historico, list) else []
@@ -213,6 +235,7 @@ def montar_bloco(estudos, vivo, historico, estado, agora=None):
     saldo = estado.get("saldo_usdt")
     return {
         "lido_as": _fmt_ts_br(agora),
+        "leitura": leitura,
         "leque": {"existe": leque_existe, "ancora": ancora or "BTCUSDT",
                   "segunda": par2, "segunda_motivo":
                       (segunda or {}).get("motivo") if isinstance(segunda, dict) else None,
@@ -238,11 +261,19 @@ def formatar_bloco(bloco):
     linhas = ["[PAINEL DO TRADER — fatos do B2, lido as %s (-03)]"
                % (b.get("lido_as") or "?")]
     lq = b.get("leque") or {}
-    linhas.append("Leque: ancora %s; 2a vaga: %s%s." % (
-        lq.get("ancora"),
-        lq.get("segunda") or "VAZIA (chave 'leque' %s)" % (
-            "existe, segunda_vaga null" if lq.get("existe") else "NAO EXISTE"),
-        (" (motivo: %s)" % lq.get("segunda_motivo")) if lq.get("segunda_motivo") else ""))
+    _leit_est = (b.get("leitura") or {}).get("estudos", "falha")
+    if _leit_est == "falha":
+        linhas.append("Leque: NAO CONSEGUI LER no B2 (leitura de "
+                       "estudos_mercado.json falhou).")
+    elif _leit_est == "ausente":
+        linhas.append("Leque: ainda nao criado no B2 "
+                       "(estudos_mercado.json nao existe).")
+    else:
+        linhas.append("Leque: ancora %s; 2a vaga: %s%s." % (
+            lq.get("ancora"),
+            lq.get("segunda") or "VAZIA (chave 'leque' %s)" % (
+                "existe, segunda_vaga null" if lq.get("existe") else "NAO EXISTE"),
+            (" (motivo: %s)" % lq.get("segunda_motivo")) if lq.get("segunda_motivo") else ""))
     ud = b.get("ultima_decisao")
     if ud:
         linhas.append("Ultima decisao do grupo: %s %s %s em %s — %s "
@@ -250,6 +281,9 @@ def formatar_bloco(bloco):
                            ud.get("tipo"), ud.get("lado"), ud.get("simbolo"),
                            ud.get("ts"), ud.get("motivo"), ud.get("score"),
                            ud.get("limiar"), ud.get("consenso") or "?"))
+    elif _leit_est == "falha":
+        linhas.append("Ultima decisao do grupo: NAO CONSEGUI LER "
+                       "(leitura do B2 falhou).")
     else:
         linhas.append("Ultima decisao do grupo: SEM REGISTRO em decisoes_grupo.")
     for ne in (b.get("nao_entradas") or []):
@@ -257,8 +291,13 @@ def formatar_bloco(bloco):
             ne.get("simbolo"), ne.get("score"), ne.get("limiar"),
             ne.get("motivo"), ne.get("ts")))
     if not b.get("nao_entradas"):
-        linhas.append("Nao-entradas recentes: SEM REGISTRO em nao_entradas.")
+        if _leit_est == "falha":
+            linhas.append("Nao-entradas recentes: NAO CONSEGUI LER "
+                           "(leitura do B2 falhou).")
+        else:
+            linhas.append("Nao-entradas recentes: SEM REGISTRO em nao_entradas.")
     pa = b.get("posicao_aberta")
+    _leit_vivo = (b.get("leitura") or {}).get("vivo", "falha")
     if pa:
         linhas.append("Posicao aberta: %s %s, entrada %s, PnL %s, stop %s "
                        "(fonte: %s)." % (
@@ -269,11 +308,22 @@ def formatar_bloco(bloco):
                            (str(pa.get("stop_pct")) + "%") if pa.get("stop_pct") is not None
                            else "sem registro no B2",
                            pa.get("fonte")))
+    elif _leit_vivo == "falha":
+        linhas.append("Posicao aberta: NAO CONSEGUI LER (leitura de "
+                       "posicoes_abertas.json falhou).")
+    elif _leit_vivo == "ausente":
+        linhas.append("Posicao aberta: NAO CONSEGUI VER (arquivo de posicoes "
+                       "ainda nao criado no B2).")
     else:
         linhas.append("Posicao aberta: NENHUMA em posicoes_abertas.json.")
     hj = b.get("hoje") or {}
-    linhas.append("Hoje (dia civil): %+.4f USDT, %d fechado(s)." % (
-        hj.get("liquido") or 0.0, hj.get("n") or 0))
+    _leit_hist = (b.get("leitura") or {}).get("historico", "falha")
+    if _leit_hist == "falha":
+        linhas.append("Hoje (dia civil): NAO CONSEGUI LER o historico "
+                       "(leitura falhou).")
+    else:
+        linhas.append("Hoje (dia civil): %+.4f USDT, %d fechado(s)." % (
+            hj.get("liquido") or 0.0, hj.get("n") or 0))
     if hj.get("ultimo"):
         u = hj["ultimo"]
         linhas.append("Ultimo fechamento: %s %s %+.4f USDT em %s." % (
@@ -286,6 +336,9 @@ def formatar_bloco(bloco):
             linhas.append("Monitor aprendeu (24h): %s — %s (%s)." % (
                 e.get("titulo") or e.get("tema") or "?",
                 (e.get("resumo") or "")[:160], e.get("ts")))
+    elif _leit_est == "falha":
+        linhas.append("Monitor aprendeu (24h): NAO CONSEGUI LER "
+                       "(leitura do B2 falhou).")
     else:
         linhas.append("Monitor aprendeu (24h): NENHUM estudo novo nas ultimas 24h.")
     for boato in (b.get("boatos") or [])[-3:]:
@@ -293,19 +346,31 @@ def formatar_bloco(bloco):
             boato.get("titulo") or boato.get("moeda"),
             boato.get("probabilidade"), boato.get("fonte"),
             boato.get("tipo"), boato.get("grupo_agiu", "sem registro")))
+    if not b.get("boatos") and _leit_est == "falha":
+        linhas.append("Boatos: NAO CONSEGUI LER (leitura do B2 falhou).")
     for nome in AGENTES_REAIS:
         a = (b.get("agentes") or {}).get(nome)
         if a:
             linhas.append("Agente %s: ultimo: %s — %s (%s)." % (
                 nome, a.get("voto") or a.get("decisao") or "?",
                 (a.get("motivo") or "")[:120], a.get("ts") or "?"))
+        elif _leit_est == "falha":
+            linhas.append("Agente %s: NAO CONSEGUI LER "
+                           "(leitura do B2 falhou)." % nome)
         else:
             linhas.append("Agente %s: SEM REGISTRO RECENTE." % nome)
     saldo = b.get("saldo") or {}
-    linhas.append("Saldo: %s." % (
-        ("%.2f USDT (snapshot %s)" % (saldo["valor"], saldo.get("ts")))
-        if saldo.get("disponivel") else
-        "NAO DISPONIVEL no B2 (saldo_usdt ausente em estado_trade.json)"))
+    _leit_estado = (b.get("leitura") or {}).get("estado", "falha")
+    if _leit_estado == "falha":
+        linhas.append("Saldo: NAO CONSEGUI LER (leitura de "
+                       "estado_trade.json falhou).")
+    elif saldo.get("disponivel"):
+        linhas.append("Saldo: %.2f USDT (ultimo saldo salvo no B2 as %s)." % (
+            saldo["valor"],
+            _fmt_ts_br(_ts_epoch(saldo.get("ts"))) or "sem horario"))
+    else:
+        linhas.append("Saldo: NAO DISPONIVEL no B2 (nenhum saldo salvo ainda "
+                       "— saldo ao vivo so no Telegram).")
     return "\n".join(linhas)
 
 
@@ -315,12 +380,19 @@ def responder_deterministico(bloco, texto):
     b = bloco or {}
     if acao == "leque":
         lq = b.get("leque") or {}
+        _leit_est = (b.get("leitura") or {}).get("estudos", "falha")
+        if _leit_est == "falha":
+            return ("Não consegui ler o leque no B2 — a leitura de "
+                    "estudos_mercado.json falhou. Tente de novo em instantes.")
+        if _leit_est == "ausente":
+            return ("Leque ainda não criado no B2 — o grupo ainda não "
+                    "registrou o leque.")
         r = ("📊 Leque atual (lido as %s): âncora %s; 2ª vaga: %s."
              % (b.get("lido_as"), lq.get("ancora"),
                 lq.get("segunda") or "vazia — o grupo ainda não escolheu "
                 "uma segunda moeda (chave 'leque' %s)." % (
                     "existe, segunda_vaga null" if lq.get("existe")
-                    else "não existe no B2")))
+                    else "ainda não criada no B2")))
         pa = b.get("posicao_aberta")
         if pa:
             r += (" ⚠️ A posição aberta agora é %s %s — ela NÃO é a 2ª vaga "
@@ -330,6 +402,9 @@ def responder_deterministico(bloco, texto):
     if acao == "decisao":
         ud = b.get("ultima_decisao")
         if not ud:
+            if (b.get("leitura") or {}).get("estudos", "falha") == "falha":
+                return ("Não consigo ver a última decisão do grupo — a "
+                        "leitura do B2 falhou.")
             return ("Não consigo ver a última decisão do grupo — não há "
                     "registro em decisoes_grupo no B2.")
         return ("📋 Última decisão do grupo (%s): %s %s %s — %s "
@@ -351,6 +426,8 @@ def responder_deterministico(bloco, texto):
                 alvo = x
         alvo = alvo or (cands[-1] if cands else None)
         if not alvo:
+            if (b.get("leitura") or {}).get("estudos", "falha") == "falha":
+                return ("Não consigo ver os boatos — a leitura do B2 falhou.")
             return ("Não consigo ver nenhum boato com esse nome no B2 — "
                     "não há registro em estudos_mercado.json (boatos).")
         agiu = alvo.get("grupo_agiu")
@@ -364,6 +441,13 @@ def responder_deterministico(bloco, texto):
     if acao == "posicao":
         pa = b.get("posicao_aberta")
         if not pa:
+            _leit_vivo = (b.get("leitura") or {}).get("vivo", "falha")
+            if _leit_vivo == "falha":
+                return ("Não consigo ver a posição aberta agora — a leitura "
+                        "de posicoes_abertas.json falhou.")
+            if _leit_vivo == "ausente":
+                return ("Não consigo ver a posição aberta — o arquivo de "
+                        "posições ainda não foi criado no B2.")
             return ("Não há posição aberta em posicoes_abertas.json agora.")
         return ("📌 Posição aberta: %s %s, entrada %s, PnL %s, stop %s." % (
             pa.get("simbolo"), pa.get("lado"),
@@ -375,7 +459,15 @@ def responder_deterministico(bloco, texto):
             else "não consigo ver o stop no B2"))
     if acao == "resultado":
         hj = b.get("hoje") or {}
+        _leit_hist = (b.get("leitura") or {}).get("historico", "falha")
+        if _leit_hist == "falha":
+            return ("Não consegui ler o histórico de trades no B2 agora — "
+                    "tente de novo em instantes.")
         u = hj.get("ultimo") or {}
+        if not hj.get("n"):
+            return ("📉 Hoje (dia civil, -03): %+.2f USDT, %d trade(s) fechado(s). "
+                    "Ainda não há trades fechados registrados no B2." % (
+                        hj.get("liquido") or 0.0, hj.get("n") or 0))
         return ("📉 Hoje (dia civil, -03): %+.2f USDT, %d trade(s) fechado(s). "
                 "Último fechamento: %s %s %+.2f USDT em %s." % (
                     hj.get("liquido") or 0.0, hj.get("n") or 0,
@@ -385,6 +477,9 @@ def responder_deterministico(bloco, texto):
     if acao == "aprendizado":
         ap = b.get("aprendizados_24h") or []
         if not ap:
+            if (b.get("leitura") or {}).get("estudos", "falha") == "falha":
+                return ("Não consigo ver o que o monitor aprendeu — a "
+                        "leitura do B2 falhou.")
             return ("Não consigo ver o que o monitor aprendeu — nenhum estudo "
                     "novo nas últimas 24h em estudos_mercado.json.")
         return ("📚 O que o monitor aprendeu nas últimas 24h:\n" + "\n".join(
@@ -394,12 +489,16 @@ def responder_deterministico(bloco, texto):
     if acao == "agentes":
         linhas = ["🤖 Última ação por agente (lido as %s):"
                    % b.get("lido_as")]
+        _leit_est = (b.get("leitura") or {}).get("estudos", "falha")
         for nome in AGENTES_REAIS:
             a = (b.get("agentes") or {}).get(nome)
             if a:
                 linhas.append("• %s: %s — %s (%s)" % (
                     nome, a.get("voto") or a.get("decisao") or "?",
                     (a.get("motivo") or "")[:140], a.get("ts") or "?"))
+            elif _leit_est == "falha":
+                linhas.append("• %s: não consegui ler "
+                             "(leitura do B2 falhou)." % nome)
             else:
                 linhas.append("• %s: sem registro recente no B2." % nome)
         return "\n".join(linhas)

@@ -649,10 +649,12 @@ def coletar_snapshot_live(consultar_resultados=None, posicoes_abertas=None,
 def coletar_snapshot_b2(b2_get, agora=None, max_trades_dia=8, max_trades_hora=2):
     """Snapshot a partir do B2 (SO para o app).
 
-    Saldo, posicoes abertas e motivos da ultima hora NAO existem no B2
-    e ficam None: quem formata diz isso explicitamente. O snapshot
-    carrega a hora da leitura (``ts``) e o ultimo trade fechado, para
-    a resposta mostrar o frescor dos dados.
+    Saldo existe no B2 desde a E-B11 (``saldo_usdt``/``saldo_ts`` em
+    estado_trade.json, escrito pelo bot a cada ciclo); posicoes abertas
+    e motivos da ultima hora NAO existem neste snapshot e ficam None:
+    quem formata diz isso explicitamente. O snapshot carrega a hora da
+    leitura (``ts``) e o ultimo trade fechado, para a resposta mostrar
+    o frescor dos dados.
     """
     agora = agora if agora is not None else time.time()
     snap = _snapshot_vazio("b2", agora, max_trades_dia, max_trades_hora)
@@ -690,27 +692,56 @@ def coletar_snapshot_b2(b2_get, agora=None, max_trades_dia=8, max_trades_hora=2)
 # Respostas do app (B2): honestas sobre o que o B2 nao tem
 # ---------------------------------------------------------------------------
 
-def formatar_rodape_b2(snapshot):
-    """Rodape de frescor: hora da leitura + ultimo trade + aviso ao vivo."""
+def _linha_saldo_b2(snap):
+    """Linha do saldo no rodape/resumo B2 (E-B11): o ultimo saldo SALVO
+    no B2, com a hora — ou a honestidade sobre por que nao ha saldo.
+
+    ``saldo_usdt``/``saldo_ts`` vivem em estado_trade.json (o bot
+    escreve a cada ciclo, sem PUT novo). Sem estado lido -> "nao
+    consegui ler"; estado lido sem saldo -> "nenhum saldo salvo ainda".
+    """
+    estado = snap.get("estado") if isinstance(snap.get("estado"), dict) else None
+    saldo = _num(estado.get("saldo_usdt")) if estado else None
+    if saldo is not None:
+        quando = formatar_hora_brt(_num(estado.get("saldo_ts")))
+        return ("💰 Último saldo salvo no B2: %.2f USDT (às %s)."
+                % (saldo, quando))
+    if snap.get("estado_ok") is False and estado is None:
+        return "💰 Saldo: não consegui ler o estado no B2."
+    return ("⚠️ Saldo ao vivo só no Telegram — nenhum saldo salvo "
+            "no B2 ainda.")
+
+
+def formatar_rodape_b2(snapshot, com_saldo=True):
+    """Rodape de frescor: hora da leitura + ultimo trade + saldo salvo.
+
+    Nunca afirma "nenhum trade fechado" quando a leitura do historico
+    falhou (``historico_ok`` False): nesse caso diz que nao conseguiu
+    ler — era essa a contradicao do Q5 ("nao consegui ler" no texto e
+    "nenhum trade fechado ainda" no rodape). ``com_saldo=False`` omite
+    a linha do saldo (para quem ja a mostra no corpo da resposta).
+    """
     snap = snapshot or {}
     lido = formatar_hora_brt(snap.get("ts"))
     ultimo = snap.get("ultimo_trade_ts")
+    linha_saldo = ("\n%s" % _linha_saldo_b2(snap)) if com_saldo else ""
+    if not snap.get("historico_ok"):
+        return ("📅 Leitura do B2 às %s (BRT) • histórico de trades: "
+                "não consegui ler.%s" % (lido, linha_saldo))
     if ultimo:
-        return ("📅 Lido do B2 às %s (BRT) • último trade fechado em %s.\n"
-                "⚠️ Saldo e posições ao vivo só no Telegram — aqui vejo o "
-                "último estado salvo no B2."
-                % (lido, formatar_dt_brt(ultimo)))
-    return ("📅 Lido do B2 às %s (BRT) • nenhum trade fechado ainda.\n"
-            "⚠️ Saldo e posições ao vivo só no Telegram — aqui vejo o "
-            "último estado salvo no B2." % lido)
+        return ("📅 Lido do B2 às %s (BRT) • último trade fechado em %s.%s"
+                % (lido, formatar_dt_brt(ultimo), linha_saldo))
+    return ("📅 Lido do B2 às %s (BRT) • nenhum trade fechado ainda.%s"
+            % (lido, linha_saldo))
 
 
 def formatar_saldo_b2(snapshot):
-    """Saldo no app: nao existe no B2 -- diz isso e mostra o que o B2
-    prova (resultado dos fechados das ultimas 24h)."""
+    """Saldo no app (E-B11): o ultimo saldo SALVO no B2
+    (``saldo_usdt``/``saldo_ts`` em estado_trade.json, escrito pelo bot
+    a cada ciclo) — ou a honestidade sobre por que nao ha saldo. Mostra
+    tambem o resultado dos fechados das ultimas 24h que o B2 prova."""
     snap = snapshot or {}
-    linhas = ["💰 Saldo ao vivo: não vejo o saldo aqui — ele só existe no "
-             "Telegram, ao vivo no bot."]
+    linhas = [_linha_saldo_b2(snap)]
     if snap.get("historico_ok"):
         fechados = snap.get("fechados_24h") or 0
         liquido = snap.get("liquido_fechados_24h")
@@ -721,7 +752,7 @@ def formatar_saldo_b2(snapshot):
         linhas.append("❌ Não consegui ler o histórico de trades no B2 agora, "
                      "então nem o resultado das últimas 24h eu sei.")
     linhas.append("")
-    linhas.append(formatar_rodape_b2(snap))
+    linhas.append(formatar_rodape_b2(snap, com_saldo=False))
     return "\n".join(linhas)
 
 
@@ -826,8 +857,7 @@ def formatar_resumo_trader(snapshot):
               % formatar_hora_brt(agora))
     linhas = [titulo]
     if fonte_b2:
-        linhas.append("💰 Saldo ao vivo: só no Telegram — aqui vejo o último "
-                     "estado salvo no B2.")
+        linhas.append(_linha_saldo_b2(snap))
     elif snap.get("binance_ok"):
         saldo = _num(snap.get("saldo"))
         linhas.append("💰 Saldo Demo: %s USDT"
@@ -896,7 +926,7 @@ def formatar_resumo_trader(snapshot):
         linhas.append("🚧 Motivos de não-entrada (última hora): só ao vivo "
                      "no Telegram.")
         linhas.append("")
-        linhas.append(formatar_rodape_b2(snap))
+        linhas.append(formatar_rodape_b2(snap, com_saldo=False))
     else:
         bloqueios = snap.get("bloqueios_1h") or ""
         if bloqueios:
@@ -1125,7 +1155,7 @@ def _autoteste():
         and snap_b2["ultimo_trade_ts"] == 1765102000.0)
     _ok("snapshot_b2: entradas_24h = 1 (a de 25h atras fica fora)",
         snap_b2["entradas_24h"] == 1)
-    _ok("snapshot_b2: saldo/posicoes sao None (nao existem no B2)",
+    _ok("snapshot_b2: saldo ao vivo None (o salvo vai em estado)",
         snap_b2["saldo"] is None and snap_b2["posicoes"] is None)
     resp_saldo_b2 = responder_snapshot(snap_b2, "saldo")
     _ok("responder_snapshot b2/saldo: avisa que saldo ao vivo e so no Telegram",
@@ -1180,6 +1210,44 @@ def _autoteste():
         "Não consegui ler" in responder_snapshot(snap_erro, "trades"))
     _ok("responder_snapshot b2/regras erro real: 'Nao consegui ler'",
         "Não consegui ler" in responder_snapshot(snap_erro, "regras"))
+
+    # -- Regressao Q5: rodape nao pode contradizer o texto quando a
+    # leitura do historico falhou ("nao consegui ler" + "nenhum trade
+    # fechado ainda" na mesma resposta). --
+    _ok("rodape erro real: diz que nao leu, nunca 'nenhum trade fechado'",
+        "não consegui ler" in formatar_rodape_b2(snap_erro)
+        and "nenhum trade fechado ainda" not in formatar_rodape_b2(snap_erro))
+    _ok("responder_snapshot b2/trades erro real: sem 'nenhum trade fechado'",
+        "Não consegui ler" in responder_snapshot(snap_erro, "trades")
+        and "nenhum trade fechado ainda"
+        not in responder_snapshot(snap_erro, "trades"))
+
+    # -- Saldo salvo no B2 (E-B11): estado_trade.json com saldo_usdt /
+    # saldo_ts responde com o ultimo saldo salvo e a hora; sem estado
+    # lido, diz que nao conseguiu ler (nunca "saldo so no Telegram"
+    # quando ha saldo salvo). --
+    b2_saldo = _b2_fake({CHAVE_HISTORICO: _AUTOTESTE_HISTORICO,
+                         CHAVE_REGRAS: {"regras": _AUTOTESTE_REGRAS},
+                         CHAVE_ESTADO: {"entradas_ts": [agora - 3600],
+                                        "saldo_usdt": 4684.79,
+                                        "saldo_ts": agora},
+                         CHAVE_LOTE: {"lote_numero": 2,
+                                      "lucro_liquido_lote_atual": 3.5,
+                                      "trades": [{"liquido": 1.0}]}})
+    snap_saldo = coletar_snapshot_b2(b2_saldo, agora=agora)
+    resp_saldo_ok = responder_snapshot(snap_saldo, "saldo")
+    _ok("responder_snapshot b2/saldo com saldo salvo: mostra valor e hora",
+        "4684.79" in resp_saldo_ok
+        and "Último saldo salvo no B2" in resp_saldo_ok
+        and "só no Telegram" not in resp_saldo_ok)
+
+    def _b2_estado_erro(chave):
+        if chave == CHAVE_ESTADO:
+            raise RuntimeError("rede caiu")
+        return b2(chave)
+    snap_est_erro = coletar_snapshot_b2(_b2_estado_erro, agora=agora)
+    _ok("responder_snapshot b2/saldo estado sem leitura: 'nao consegui ler o estado'",
+        "não consegui ler o estado" in responder_snapshot(snap_est_erro, "saldo"))
 
     # -- Snapshot live (leitores injetados) --
     snap_live = coletar_snapshot_live(
