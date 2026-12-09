@@ -1376,6 +1376,15 @@ except Exception:
     _zf_trader_estado_mod = None
     ZEUS_TRADER_ESTADO_OK = False
 
+# Painel do trader (chat certo): import tolerante, igual ao de
+# zeus_trader_estado. Sem o modulo, o chat segue exatamente como antes.
+try:
+    import zeus_painel_trader as _zf_painel_mod
+    ZEUS_PAINEL_TRADER_OK = True
+except Exception:
+    _zf_painel_mod = None
+    ZEUS_PAINEL_TRADER_OK = False
+
 # Caminhos aprendidos (fontes diretas): import tolerante, igual aos
 # outros blocos. O modulo zeus_fontes.py so guarda o CAMINHO (URL +
 # extrator) em memoria/fontes.json; sem ele, o chat segue exatamente
@@ -2373,7 +2382,11 @@ def add_message(session_id, role, content):
     except Exception as e:
         _log.warning("add_message: %s", e)
         return
-    sincronizar_db_cofre()
+    # Nao sincroniza aqui: o sync (download+merge+upload do DB inteiro)
+    # travava o fim de cada turno (4x por resposta). Marca pendente; o
+    # proximo rerun (init_db) envia — mesmo comportamento do throttle
+    # de 5 s de hoje quando o intervalo nao venceu.
+    _cofre_ctx()["pendente"] = True
 
 
 def get_recent_context(session_id, limit=6):
@@ -2988,7 +3001,14 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
         system = (system or SYS_PROMPT) + "\n\n" + _ctx_auto
 
     msgs = _normalize((get_recent_context(session_id) if use_history else []) + [{"role": "user", "content": prompt}])
-    order = [model_choice] + [p for p in PROVIDERS if p != model_choice]
+    if st.session_state.get("_zf_trader_rapido"):
+        # Pergunta de trader com bloco: 1 provedor so. Se falhar, o
+        # _chat_normal responde o "nao consigo ver" honesto em vez de
+        # varrer todos os provedores (cada um ate 60 s). So vale para
+        # trader; as demais perguntas mantem o fallback completo.
+        order = [model_choice]
+    else:
+        order = [model_choice] + [p for p in PROVIDERS if p != model_choice]
     erros = []
     for prov in order:
         if prov == "local":
@@ -4148,10 +4168,12 @@ def _grafico_leque_pares():
         if isinstance(cache, dict) and cache.get("pares") and (agora - float(cache.get("ts") or 0)) < _GRAFICO_LEQUE_TTL_SEG:
             return list(cache["pares"])
         pares = [p for p in (_GRAFICO_WATCHLIST_LEGADA or []) if isinstance(p, str) and p.strip()]
+        leque_existe = None
         try:
             dados = _grafico_b2_json(_GRAFICO_ARQUIVO_ESTUDOS)
             leque = (dados or {}).get("leque") if isinstance(dados, dict) else None
             if isinstance(leque, dict):
+                leque_existe = True
                 ancora = leque.get("ancora") if _grafico_par_valido(leque.get("ancora")) else "BTCUSDT"
                 novos = [ancora]
                 segunda = leque.get("segunda_vaga")
@@ -4159,10 +4181,30 @@ def _grafico_leque_pares():
                 if _grafico_par_valido(par2) and par2 != ancora and par2 not in novos:
                     novos.append(par2)
                 pares = novos[:2]
+                if len(pares) == 1:
+                    # Vaga vazia: o grafico da posicao aberta nunca some
+                    # do seletor (a posicao nao e a vaga do leque).
+                    try:
+                        vivo = _grafico_b2_json(_GRAFICO_ARQUIVO_VIVO)
+                        for p in (vivo or {}).get("posicoes") or []:
+                            s = p.get("simbolo") if isinstance(p, dict) else None
+                            if _grafico_par_valido(s) and s not in pares:
+                                pares.append(s)
+                    except Exception:
+                        pass
+            else:
+                # Chave "leque" ausente: lista legada (como o bot faz)
+                # — e o diagnostico (E-06) diz isso.
+                leque_existe = False
         except Exception:
             pass
         if not pares:
             pares = ["BTCUSDT"]
+        try:
+            st.session_state["grafico_leque_diagnostico"] = {
+                "existe": leque_existe, "pares": list(pares), "ts": agora}
+        except Exception:
+            pass
         st.session_state["grafico_leque_cache"] = {"pares": list(pares), "ts": agora}
         return list(pares)
     except Exception:
@@ -4291,6 +4333,15 @@ def render_graficos_ao_vivo():
             simbolo = st.selectbox("Par", pares, index=0, key="grafico_simbolo")
         with c2:
             rotulo_intervalo = st.selectbox("Tempo gráfico", list(_GRAFICO_INTERVALOS.keys()), index=1, key="grafico_intervalo")
+        _diag_leque = st.session_state.get("grafico_leque_diagnostico") or {}
+        if _diag_leque.get("existe") is False:
+            st.caption("⚠️ Leque ainda não criado no B2 — mostrando a lista legada (BTC/ETH/SOL/BNB).")
+        elif _diag_leque.get("existe") is True:
+            _seg = [p for p in (_diag_leque.get("pares") or []) if p != "BTCUSDT"]
+            st.caption("Leque no B2: âncora BTCUSDT | 2ª vaga: %s." % (
+                _seg[0] if _seg else "vazia — o grupo ainda não escolheu"))
+        else:
+            st.caption("Leque no B2: indisponível no momento.")
         linhas = _grafico_painel_linhas()
         cols = st.columns(len(linhas))
         for col, (rotulo, valor, detalhe) in zip(cols, linhas):
@@ -6571,6 +6622,75 @@ def _zf_trader_estado_comando(acao, argumento=None):
     except Exception:
         return "❌ Não consegui ler o estado do trader no B2 agora. Tente de novo em instantes."
 
+_ZF_PAINEL_TTL_SEM_POSICAO_SEG = 300
+_ZF_PAINEL_TTL_COM_POSICAO_SEG = 60
+
+
+def _zf_painel_json(chave):
+    """JSON do B2 via _zf_trader_b2_get (zf_b2_get_v2). None em falha —
+    nunca levanta, nunca escreve. So leitura."""
+    try:
+        raw = _zf_trader_b2_get(chave)
+    except FileNotFoundError:
+        return None
+    except Exception:
+        return None
+    if raw is None:
+        return None
+    try:
+        if isinstance(raw, (bytes, bytearray)):
+            raw = raw.decode("utf-8")
+        return json.loads(raw)
+    except Exception:
+        return None
+
+
+def _zf_painel_trader_bloco(forcar=False):
+    """(bloco_dict, texto_bloco): o painel do trader em cache
+    (session_state). TTL 300 s sem posicao aberta, 60 s com posicao
+    aberta (REGRA-B2 §4.3). 4 GETs por janela, no maximo — painel e
+    chat compartilham o mesmo cache. Sem o modulo ou sem leitura,
+    devolve ({}, '') e quem chama degrada com graca."""
+    if not ZEUS_PAINEL_TRADER_OK or _zf_painel_mod is None:
+        return {}, ""
+    try:
+        agora = time.time()
+        cache = st.session_state.get("_zf_painel_trader") or {}
+        tem_posicao = bool((cache.get("bloco") or {}).get("posicao_aberta"))
+        ttl = (_ZF_PAINEL_TTL_COM_POSICAO_SEG if tem_posicao
+               else _ZF_PAINEL_TTL_SEM_POSICAO_SEG)
+        if (not forcar and isinstance(cache.get("bloco"), dict)
+                and cache.get("texto")
+                and (agora - float(cache.get("ts") or 0)) < ttl):
+            return cache["bloco"], cache["texto"]
+        estudos = _zf_painel_json("memoria/estudos_mercado.json")
+        vivo = _zf_painel_json("memoria/posicoes_abertas.json")
+        historico = _zf_painel_json("memoria/historico_trades.json")
+        estado = _zf_painel_json("memoria/estado_trade.json")
+        bloco = _zf_painel_mod.montar_bloco(estudos, vivo, historico,
+                                            estado, agora=agora)
+        texto = _zf_painel_mod.formatar_bloco(bloco)
+        st.session_state["_zf_painel_trader"] = {
+            "bloco": bloco, "texto": texto, "ts": agora}
+        return bloco, texto
+    except Exception:
+        return {}, ""
+
+
+def _zf_leque_diagnostico():
+    """{existe, ancora, segunda, segunda_motivo} do leque no B2, pelo
+    cache do painel (zero GET extra). Para o diagnostico do seletor."""
+    try:
+        bloco, _ = _zf_painel_trader_bloco()
+        lq = (bloco or {}).get("leque") or {}
+        return {"existe": bool(lq.get("existe")),
+                "ancora": lq.get("ancora") or "BTCUSDT",
+                "segunda": lq.get("segunda"),
+                "segunda_motivo": lq.get("segunda_motivo")}
+    except Exception:
+        return {"existe": None, "ancora": "BTCUSDT",
+                "segunda": None, "segunda_motivo": None}
+
 
 def _zf_trader_estado_acao(texto):
     """Acao de leitura do trader ("saldo"|"posicoes"|"trades"|"regras"|
@@ -8240,6 +8360,53 @@ def processar_prompt(prompt):
     # interceptador autonomo e do fallback. So dispara com intencao
     # explicita; em duvida, _zf_nl_responder devolve (None, None) e o
     # fluxo segue normal. NAO MOVER para depois da chamada do chat.
+    # --- Painel do trader: ANTES do NL, so para as 7 perguntas de
+    # estado (leque/decisao/boato/posicao/resultado/aprendizado/agentes).
+    # Resposta deterministica nao chama LLM, web ou RAG. "saldo" e os
+    # demais comandos NL continuam no fluxo normal abaixo.
+    if ZEUS_PAINEL_TRADER_OK and _zf_painel_mod is not None:
+        try:
+            _acao_trader = _zf_painel_mod.eh_pergunta_trader(prompt)
+        except Exception:
+            _acao_trader = None
+        if _acao_trader in ("leque", "decisao", "boato", "posicao",
+                            "resultado", "aprendizado", "agentes"):
+            _t0 = time.time()
+            _bloco, _texto_bloco = _zf_painel_trader_bloco()
+            _resp_det = _zf_painel_mod.responder_deterministico(
+                _bloco, prompt)
+            if _resp_det is not None:
+                sid = st.session_state.session_id
+                st.session_state.messages.append(
+                    {"role": "user", "content": prompt})
+                add_message(sid, "user", prompt)
+                st.session_state.messages.append(
+                    {"role": "assistant", "content": _resp_det})
+                add_message(sid, "assistant", _resp_det)
+                st.session_state.last_info = "📊 Painel do trader"
+                st.session_state["_zf_tempo_ultima"] = {
+                    "acao": _acao_trader, "t_bloco": time.time() - _t0,
+                    "t_llm": 0.0}
+                return _resp_det
+            # Sem resposta deterministica: a LLM responde COM o bloco.
+            st.session_state["_zf_painel_trader_bloco"] = _bloco
+            st.session_state["_zf_painel_trader_texto"] = (
+                _zf_painel_mod.DISCIPLINA_TRADER + "\n" + _texto_bloco)
+            st.session_state["_zf_trader_rapido"] = True
+            st.session_state["_zf_tempo_ultima"] = {
+                "acao": _acao_trader, "t_bloco": time.time() - _t0,
+                "t_llm": None}
+        else:
+            # Pergunta fora das 7 de estado: limpa o bloco da pergunta
+            # anterior para _chat_normal nao reutilizar dado velho
+            # (E-07/E-08 so leem o bloco desta pergunta).
+            st.session_state.pop("_zf_painel_trader_bloco", None)
+            st.session_state.pop("_zf_painel_trader_texto", None)
+            st.session_state.pop("_zf_trader_rapido", None)
+    else:
+        st.session_state.pop("_zf_painel_trader_bloco", None)
+        st.session_state.pop("_zf_painel_trader_texto", None)
+        st.session_state.pop("_zf_trader_rapido", None)
     _nl_resposta, _nl_info = _zf_nl_responder(prompt)
     if _nl_resposta is not None:
         sid = st.session_state.session_id
