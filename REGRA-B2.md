@@ -85,8 +85,24 @@ download é recusado pelo portão de leitura (função `pode_baixar`, §4).
 | `memoria/historico_trades.json` | Últimos 200 trades fechados | bot `_hist_carregar` (L8001); monitor Fase A |
 | `memoria/licoes_trades.json` | Padrões positivos/negativos (25+25) | bot `carregar_licoes_trades` (L811) |
 | `estudo_trade/*.json` | Estudos de trade por arquivo (guias, acerto/erro, consulta) | bot `buscar_estudos_trade_b2` (L713, lê só os 30 mais novos) — **manter, retenção 30 (decisão do Danilo, 21:07 -03)** |
-| `memoria/estudos_mercado.json` | Memória comum do grupo | bot (decisões, sentimento, leque); monitor Fase A |
+| `memoria/estudos_mercado.json` | Memória comum do grupo | bot (decisões, sentimento, leque, vigia_padroes); monitor Fase A |
 | `memoria/estudos_mercado_arquivo_AAAA-MM.json` | Arquivo mensal frio (+180 dias) | humano — **só os 2 mais novos** |
+
+**Campo novo (vigia, v1 — só documentação, sem mudança de regra):** `vigia_padroes`
+dentro de `memoria/estudos_mercado.json` — lista, teto 50 registros, retenção ~30 d.
+O vigia (TradingView numérico, `agentes/zeus_vigia.py`) NÃO roda por tempo:
+sob demanda, antes de cada decisão de trade (decisão de Danilo, 13:14 -03,
+09/12/2026), ele analisa o par/lado candidato com klines frescos e grava ali
+1 registro por padrão novo (BTC âncora + 2ª vaga do grupo), com `padrao` do
+catálogo do monitor, `vela`, `direcao`, `timeframes` 15m/1h/4h, `score_tecnico`,
+suporte/resistência e contexto da EMA200; a escrita é do bot, via
+`_grupo_anexar_lista_estudos("vigia_padroes", registro, 50)` (download fresco +
+lock + teto), só quando o padrão é novo (dedup 6h) — score abaixo do limiar
+fica em WAIT e nunca chama o vigia (sem LLM, sem escrita). A opinião do vigia
+entra no prompt do analista como linha `📈 Vigia ...` (registro mais recente
+por símbolo, até 6h, pelo cache compartilhado) e no registro da decisão do
+grupo (`decisoes_grupo`, campo `vigia`). A chave já era allowlist; campo novo
+dentro dela não precisa de entrada nova.
 | `memoria/lote_atual.json` | Lote de meta em andamento | bot `_lote_carregar` (L7818); app (L13861) |
 | `memoria/alertas.json` | Alertas de preço do usuário | `zeus_alertas_preco.py`; bot 1x/min (L9863) |
 | `memoria/posicoes_abertas.json` | Posições acompanhadas (vivo) | monitor Fase B; painel Fase C |
