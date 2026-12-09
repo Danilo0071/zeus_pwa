@@ -860,6 +860,62 @@ def processar_prompt(prompt: str) -> str:
                 cache=_G.setdefault("_cerebro_skills_cache",
                                     {"dados": None, "ts": 0}),
                 catalogo_registrar=_catalogo_registrar_app)
+            # PONTE MUSE (ultimo passo): a cascata do app falhou.
+            # POSICAO RE-DERIVADA no main pos-PR1 (ver RELATORIO-
+            # REBUILD.md): o RELATORIO §5.1 punha este bloco DEPOIS
+            # do `if origem in ("skill", "aprendido")`, mas a PR 1
+            # acrescentou ali um `if _r.get("erro"): return ...` --
+            # e toda falha de skill de midia volta {"ok": False,
+            # "erro": ...}, entao o bloco nunca seria alcancado no
+            # caso B1 (HIT de skill aprendida que falhou). Aqui,
+            # logo apos o resolver, o bloco intercepta ANTES de
+            # qualquer retorno da cascata; quando nao e pedido de
+            # midia, ele nao faz nada e o fluxo segue exatamente
+            # como a PR 1 escreveu (erro honesto / _rotear / LLM).
+            # B1: "falhou" = origem "falha" (MISS) OU "skill" com
+            # resultado ok == False (HIT de skill aprendida que falhou).
+            _ponte_app = _G.get("_ponte_muse")
+            if (_ponte_app is not None
+                    and _ponte_app.deve_escalar(_res)):
+                _tipo = _G["_cerebro_skills"].detectar_tipo_midia(t)  # "imagem"|"video"|None
+                if _tipo is None:
+                    # marketing/avatar: mesma classificacao minima do
+                    # bot (§4.2) -- o RELATORIO §5.1 so citava ("como
+                    # no bot") sem trazer o codigo; sem isto, pedido
+                    # de marketing/avatar nunca escalaria no app.
+                    _ta = t.lower()
+                    if "avatar" in _ta:
+                        _tipo = "avatar"
+                    elif any(p in _ta for p in (
+                            "marketing", "anuncio", "propaganda", "flyer",
+                            "cartaz", "post de")):
+                        _tipo = "marketing"
+                if _tipo:
+                    _gh = _ponte_app.adaptador_github()
+                    _pend = st.session_state.get("ponte_muse_pendentes") or []
+                    # N2: a lista duravel de pendentes (session_state)
+                    # e passada para o escalar — o mesmo pedido nao cria
+                    # um segundo job depois de restart/reload.
+                    _esc = _ponte_app.escalar_para_muse(
+                        _gh, t, _tipo, "app",
+                        st.session_state.session_id,
+                        pendentes=_pend,
+                        pendentes_atuais=len(_pend))
+                    if _esc.get("ok"):
+                        # Nao duplicar a entrada quando o escalar
+                        # reutilizou um job duravel (duplicado=True).
+                        if _esc["job_id"] not in {
+                                p.get("job_id") for p in _pend
+                                if isinstance(p, dict)}:
+                            _pend.append({"job_id": _esc["job_id"],
+                                          "chat_id": st.session_state.session_id,
+                                          "origem": "app", "tipo": _tipo,
+                                          "pedido": t, "criado_ts": time.time()})
+                            st.session_state["ponte_muse_pendentes"] = _pend
+                        _registrar(t, _ponte_app.mensagem_entrega(
+                            {"pedido": t}, "escalado"))
+                        return _ponte_app.mensagem_entrega(
+                            {"pedido": t}, "escalado")
             if _res.get("origem") in ("skill", "aprendido"):
                 _r = _res.get("resultado") or {}
                 if _r.get("midia"):
