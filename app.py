@@ -4822,9 +4822,9 @@ def _grafico_b2_json(chave):
 
 
 def _grafico_leque_pares():
-    """Pares do leque para o seletor: ancora + 2a vaga do grupo (lidas
-    de estudos_mercado.json no B2), ou a watchlist legada sem a chave.
-    Regra identica a do bot: ancora invalida/ausente vira BTCUSDT (N2).
+    """Pares do leque para o seletor: 2 vagas do grupo, sem ancora fixa
+    (P1; lidas de estudos_mercado.json no B2), ou a watchlist legada sem
+    a chave. Formato antigo (ancora + segunda_vaga) migra em leitura.
     Fail-open: qualquer falha devolve a watchlist. Cache de 5 min em
     session_state para nao baixar o arquivo a cada rerun."""
     try:
@@ -4839,12 +4839,24 @@ def _grafico_leque_pares():
             leque = (dados or {}).get("leque") if isinstance(dados, dict) else None
             if isinstance(leque, dict):
                 leque_existe = True
-                ancora = leque.get("ancora") if _grafico_par_valido(leque.get("ancora")) else "BTCUSDT"
-                novos = [ancora]
-                segunda = leque.get("segunda_vaga")
-                par2 = segunda.get("par") if isinstance(segunda, dict) else None
-                if _grafico_par_valido(par2) and par2 != ancora and par2 not in novos:
-                    novos.append(par2)
+                # P1: 2 vagas do grupo, sem ancora fixa; formato antigo
+                # (ancora + segunda_vaga) migra em leitura.
+                vagas = leque.get("vagas")
+                if isinstance(vagas, list):
+                    novos = []
+                    for v in vagas:
+                        par = v.get("par") if isinstance(v, dict) else v
+                        if _grafico_par_valido(par) and par not in novos:
+                            novos.append(par)
+                else:
+                    novos = []
+                    antiga = leque.get("ancora")
+                    if _grafico_par_valido(antiga):
+                        novos.append(antiga)
+                    segunda = leque.get("segunda_vaga")
+                    par2 = segunda.get("par") if isinstance(segunda, dict) else None
+                    if _grafico_par_valido(par2) and par2 not in novos:
+                        novos.append(par2)
                 pares = novos[:2]
                 if len(pares) == 1:
                     # Vaga vazia: o grafico da posicao aberta nunca some
@@ -5002,9 +5014,14 @@ def render_graficos_ao_vivo():
         if _diag_leque.get("existe") is False:
             st.caption("⚠️ Leque ainda não criado no B2 — mostrando a lista legada (BTC/ETH/SOL/BNB).")
         elif _diag_leque.get("existe") is True:
-            _seg = [p for p in (_diag_leque.get("pares") or []) if p != "BTCUSDT"]
-            st.caption("Leque no B2: âncora BTCUSDT | 2ª vaga: %s." % (
-                _seg[0] if _seg else "vazia — o grupo ainda não escolheu"))
+            _pares = list(_diag_leque.get("pares") or [])
+            if len(_pares) > 1:
+                _txt_leque = " + ".join(_pares) + " (2 vagas do grupo)"
+            elif _pares:
+                _txt_leque = _pares[0] + " (1 vaga; outra vazia)"
+            else:
+                _txt_leque = "vazio — o grupo ainda não escolheu as 2 vagas"
+            st.caption("Leque no B2: %s." % _txt_leque)
         else:
             st.caption("Leque no B2: indisponível no momento.")
         linhas = _grafico_painel_linhas()
@@ -8643,19 +8660,29 @@ def _zf_painel_trader_bloco(forcar=False):
 
 
 def _zf_leque_diagnostico():
-    """{existe, ancora, segunda, segunda_motivo} do leque no B2, pelo
-    cache do painel (zero GET extra). Para o diagnostico do seletor."""
+    """{existe, vagas, motivos} do leque no B2, pelo cache do painel
+    (zero GET extra). Para o diagnostico do seletor. Tolera o formato
+    antigo do modulo do painel (ancora + segunda) — ver RELATORIO P1:
+    zeus_painel_trader.py ainda nao foi atualizado p/ o formato novo."""
     try:
         bloco, _ = _zf_painel_trader_bloco()
         lq = (bloco or {}).get("leque") or {}
+        vagas = lq.get("vagas")
+        if isinstance(vagas, list):
+            pares = [v.get("par") if isinstance(v, dict) else v for v in vagas]
+            motivos = [v.get("motivo") if isinstance(v, dict) else "" for v in vagas]
+        else:
+            # Formato antigo do painel: ancora + segunda.
+            pares = [lq.get("ancora")] if lq.get("ancora") else []
+            if lq.get("segunda"):
+                pares.append(lq.get("segunda"))
+            motivos = [lq.get("segunda_motivo") or ""] if len(pares) > 1 else [""]
         return {"existe": bool(lq.get("existe")),
-                "ancora": lq.get("ancora") or "BTCUSDT",
-                "segunda": lq.get("segunda"),
-                "segunda_motivo": lq.get("segunda_motivo"),
+                "vagas": [p for p in pares if p],
+                "motivos": motivos,
                 "leitura": (bloco.get("leitura") or {}).get("estudos")}
     except Exception:
-        return {"existe": None, "ancora": "BTCUSDT",
-                "segunda": None, "segunda_motivo": None,
+        return {"existe": None, "vagas": [], "motivos": [],
                 "leitura": "falha"}
 
 

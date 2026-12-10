@@ -14,10 +14,10 @@ como caminho tecnico, mas precisaria de uma imagem que hoje nao ha
 como produzir no host; fica para uma v2 fora do host.
 
 O QUE O VIGIA FAZ (e o que NAO faz):
-  - observa SOMENTE o leque (BTC ancora + 2a vaga do grupo), lido de
-    memoria/estudos_mercado.json; segue a rotacao quando
-    leque.segunda_vaga.par muda (o par novo passa a ser vigiado na
-    proxima varredura; o par antigo sai do leque e some do prompt);
+  - observa SOMENTE o leque (2 vagas do grupo, sem ancora fixa — P1),
+    lido de memoria/estudos_mercado.json; segue a rotacao quando
+    leque.vagas muda (o par novo passa a ser vigiado na proxima
+    varredura; o par antigo sai do leque e some do prompt);
   - estuda a estrutura do grafico por par: tendencia 15m/1h/4h,
     padroes de candle (engulfing, martelo, estrela cadente, doji),
     suporte/resistencia (1h, 20 candles), contexto da EMA200 (1h),
@@ -86,8 +86,8 @@ JANELA_DEDUP_SEG = 6 * 3600    # mesmo padrao dentro de 6h nao e registrado de n
 RESUMO_LLM_MAX = 600
 
 # Leque (espelho de zeus_sentimento.leque_pares — acesso a formato de
-# dado, nao logica duplicada: ancora + 2a vaga, legado sem a chave).
-ANCORA_LEQUE = "BTCUSDT"
+# dado, nao logica duplicada: 2 vagas do grupo, sem ancora fixa (P1),
+# legado sem a chave; formato antigo migra em leitura).
 LEQUE_LEGADO = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT")
 LEQUE_MAX_MOEDAS = 2
 
@@ -140,20 +140,37 @@ def _par_valido(par):
     return isinstance(par, str) and re.fullmatch(r"[A-Z0-9]{2,12}USDT", par or "") is not None
 
 
+def _leque_migrar_antigo(leque):
+    """Migra o formato antigo {'ancora': ..., 'segunda_vaga': ...} p/ o
+    novo {'vagas': [...]}. Devolve a lista de vagas (o BTC perde a
+    protecao, nao o slot). Espelho de zeus_sentimento."""
+    vagas = []
+    antiga = (leque or {}).get("ancora")
+    if _par_valido(antiga):
+        vagas.append(antiga)
+    seg = (leque or {}).get("segunda_vaga")
+    if isinstance(seg, dict) and _par_valido(seg.get("par")):
+        if seg["par"] not in vagas:
+            vagas.append(seg["par"])
+    return vagas[:LEQUE_MAX_MOEDAS]
+
+
 def _leque_pares(dados):
-    """Pares do leque, ancora primeiro. Sem chave 'leque' valida: o
-    leque legado (BTC/ETH/SOL/BNB) — mesmo comportamento do sentimento
-    antes da ligacao do leque."""
+    """Pares do leque (P1: 2 vagas do grupo, sem ancora fixa). Sem chave
+    'leque' valida: o leque legado (BTC/ETH/SOL/BNB) — fail-open.
+    Formato antigo migra em leitura (ancora -> vaga 1, segunda -> vaga 2)."""
     leque = (dados or {}).get("leque")
     if not isinstance(leque, dict):
         return list(LEQUE_LEGADO)
-    ancora = leque.get("ancora") if _par_valido(leque.get("ancora")) else ANCORA_LEQUE
-    pares = [ancora]
-    segunda = leque.get("segunda_vaga")
-    if isinstance(segunda, dict) and _par_valido(segunda.get("par")):
-        if segunda["par"] != ancora and segunda["par"] not in pares:
-            pares.append(segunda["par"])
-    return pares[:LEQUE_MAX_MOEDAS]
+    vagas = leque.get("vagas")
+    if isinstance(vagas, list):
+        pares = []
+        for v in vagas:
+            par = v.get("par") if isinstance(v, dict) else v
+            if _par_valido(par) and par not in pares:
+                pares.append(par)
+        return pares[:LEQUE_MAX_MOEDAS]
+    return _leque_migrar_antigo(leque)
 
 
 # ---------------------------------------------------------------------------
@@ -855,11 +872,11 @@ def _autoteste():
     _llm_ok.chamadas = []
 
     def _b2_com_leque(segunda=None):
-        dados = {"leque": {"ancora": "BTCUSDT",
-                           "segunda_vaga": ({"par": segunda, "motivo": "teste",
-                                             "decidido_ts": AGORA_TS}
-                                            if segunda else None),
-                           "historico": []}}
+        # P1: formato novo (2 vagas do grupo, sem ancora fixa).
+        vagas = [{"par": "BTCUSDT", "motivo": "teste", "decidido_ts": AGORA_TS}]
+        if segunda:
+            vagas.append({"par": segunda, "motivo": "teste", "decidido_ts": AGORA_TS})
+        dados = {"leque": {"vagas": vagas, "historico": []}}
         return _B2Fake({ESTUDOS_CHAVE: json.dumps(dados, ensure_ascii=False).encode("utf-8")})
 
     CATALOGO_OK = _CLASSIFICAR_MONITOR is not None
@@ -1115,14 +1132,26 @@ def _autoteste():
             self.assertNotIn("ETHUSDT", http.chamadas["simbolos"])
             # Rotacao: SOL -> ETH.
             dados = json.loads(b2.get(ESTUDOS_CHAVE).decode("utf-8"))
-            dados["leque"]["segunda_vaga"] = {"par": "ETHUSDT", "motivo": "rotacao",
-                                              "decidido_ts": AGORA_TS}
+            dados["leque"]["vagas"] = [
+                {"par": "BTCUSDT", "motivo": "teste", "decidido_ts": AGORA_TS},
+                {"par": "ETHUSDT", "motivo": "rotacao", "decidido_ts": AGORA_TS}]
             b2.arquivos[ESTUDOS_CHAVE] = json.dumps(dados, ensure_ascii=False).encode("utf-8")
             http.chamadas["simbolos"].clear()
             resumo2, erro2 = varredura_vigia(http, _llm_ok, b2.get, b2.existe, b2.put, AGORA_TS)
             self.assertFalse(erro2)
             self.assertEqual(resumo2["pares"], ["BTCUSDT", "ETHUSDT"])
             self.assertNotIn("SOLUSDT", http.chamadas["simbolos"])
+
+        def test_leque_migracao_formato_antigo(self):
+            # Formato antigo (ancora + segunda_vaga) migra em leitura (P1).
+            dados = {"leque": {"ancora": "BTCUSDT",
+                               "segunda_vaga": {"par": "SOLUSDT", "motivo": "x", "decidido_ts": 1}}}
+            self.assertEqual(_leque_pares(dados), ["BTCUSDT", "SOLUSDT"])
+            self.assertEqual(_leque_pares({}), list(LEQUE_LEGADO))
+            self.assertEqual(
+                _leque_pares({"leque": {"vagas": [{"par": "FETUSDT", "motivo": "x",
+                                                   "decidido_ts": 1}]}}),
+                ["FETUSDT"])
 
         def test_linha_prompt_vazia_sem_sinal_e_com_registro(self):
             self.assertEqual(linha_vigia_prompt("BTCUSDT", {}), "")
