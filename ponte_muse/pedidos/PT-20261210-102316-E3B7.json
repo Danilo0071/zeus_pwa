@@ -1,0 +1,21 @@
+{
+  "job_id": "PT-20261210-102316-E3B7",
+  "criado_em": "2026-12-10T10:23:16-03:00",
+  "criado_ts": 1796908996.5589929,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "estudo",
+  "pedido": "estudo Stop loss, take profit e proteção contra liquidação",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é um trader especialista em futuros e alavancagem controlada. Crie e acumule um guia prático e direto em português do Brasil sobre: Stop loss, take profit e proteção contra liquidação.\nFoque em leitura de gráficos, estrutura de mercado, pontos de entrada/saída, stop loss, alavancagem segura, impacto de taxas/funding no lucro líquido e prevenção de perdas excessivas.\nLições práticas extraídas dos próprios trades:\nAlertas NEGATIVOS (como NÃO agir): SELL -1.4797 USDT ([-2] Score -2 atinge o limiar 2 com tendência de 1h em baixa, preço 5,31% abaixo da EMA200 (50.911) e RSI 47,9 sem sobrevenda; watchlist reforça )\nContexto atual e fontes diretas:\nBinance BTCUSDT: preço=48440.70 | var24h=-2.509% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3094155.3444 | Mark=48454.72692029 | FundingRate=+0.0021%\nPara reduzir o risco de liquidação nas futures da Binance, a Binance recomenda manter o nível de margem abaixo de 80% e usar ordens de stop e take-profit com gatilhos por Mark Price ou Último Preço. A Price Protection impede que o stop dispare se o último preço estiver longe do Mark Price. Além disso, é aconselhável configurar stop-loss imediatamente após abrir uma posição, em 2-5% de perda, para evitar liquidação.\n- Futuros na Binance no Brasil: taxas, risco e status [2026]: # Futuros na Binance no Brasil: o que a Binance diz, taxas, alavancagem e liquidação \\\n## Liquidação: como acontece, com números\n#### Como reduzir o risco de liquidação\n- Acompanhe o nível de margem e adicione margem: a Binance recomenda manter o nív\n- Futuros Binance 2026: Alavancagem, Margem, Risco | Bitaigen: # Futuros Binance 2026 — Trading com Alavancagem\n## Passos Detalhados\n### Coloque ordem long ou short\nLong = aposta que preço sobe. Short = aposta que cai. Use ordens limite para entrada melhor. Insira quantidade (USDT) e confirme.\n\n### Configure sto\n",
+  "dados": {
+    "tema": "Stop loss, take profit e proteção contra liquidação",
+    "base_anterior": "",
+    "licoes_txt": "Alertas NEGATIVOS (como NÃO agir): SELL -1.4797 USDT ([-2] Score -2 atinge o limiar 2 com tendência de 1h em baixa, preço 5,31% abaixo da EMA200 (50.911) e RSI 47,9 sem sobrevenda; watchlist reforça )",
+    "contexto": "Binance BTCUSDT: preço=48440.70 | var24h=-2.509% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3094155.3444 | Mark=48454.72692029 | FundingRate=+0.0021%\nPara reduzir o risco de liquidação nas futures da Binance, a Binance recomenda manter o nível de margem abaixo de 80% e usar ordens de stop e take-profit com gatilhos por Mark Price ou Último Preço. A Price Protection impede que o stop dispare se o último preço estiver longe do Mark Price. Além disso, é aconselhável configurar stop-loss imediatamente após abrir uma posição, em 2-5% de perda, para evitar liquidação.\n- Futuros na Binance no Brasil: taxas, risco e status [2026]: # Futuros na Binance no Brasil: o que a Binance diz, taxas, alavancagem e liquidação \\\n## Liquidação: como acontece, com números\n#### Como reduzir o risco de liquidação\n- Acompanhe o nível de margem e adicione margem: a Binance recomenda manter o nív\n- Futuros Binance 2026: Alavancagem, Margem, Risco | Bitaigen: # Futuros Binance 2026 — Trading com Alavancagem\n## Passos Detalhados\n### Coloque ordem long ou short\nLong = aposta que preço sobe. Short = aposta que cai. Use ordens limite para entrada melhor. Insira quantidade (USDT) e confirme.\n\n### Configure sto"
+  },
+  "chave_decisao": "estudo:stop_loss_take_profit_e_p",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
