@@ -59,8 +59,8 @@ DISCIPLINA_TRADER = (
     "do trader de hoje — essas fontes nao sabem o estado atual do trader.\n"
     "Se o bloco nao tiver o dado pedido, responda exatamente: \"nao consigo "
     "ver isso aqui — [o que falta]\", sem completar com palpite. Se o bloco "
-    "disser que a 2a vaga esta vazia, diga que esta vazia: nunca afirme que "
-    "uma moeda ocupa a vaga sem o registro do leque. Se o bloco disser que "
+    "disser que uma vaga esta vazia, diga que esta vazia: nunca afirme que "
+    "uma moeda ocupa uma vaga sem o registro do leque. Se o bloco disser que "
     "uma leitura falhou, diga que nao conseguiu ler — nunca afirme que o "
     "dado nao existe. Os unicos agentes sao: "
     "observador, analista de grafico, gerente de risco, executor, sentimento "
@@ -120,6 +120,74 @@ def _fmt_ts_br(ts):
         return None
 
 
+def _leque_vagas(leque):
+    """Vagas normalizadas do leque (P1: 2 vagas do grupo, sem ancora fixa).
+
+    Devolve [{"par": str, "motivo": str|None}, ...] na ordem do registro,
+    no maximo 2. O formato novo {"vagas": [...]} vence; sem ele, o formato
+    antigo {"ancora": ..., "segunda_vaga": ...} migra em leitura (a ancora
+    vira vaga 1, a segunda vira vaga 2 — mesma migracao de
+    zeus_sentimento._leque_migrar_antigo; o BTC perde a protecao, nao o
+    slot). Duplicata (ex.: segunda igual a ancora) aparece uma vez so.
+
+    Validacao leniente de proposito (só exibicao): o par precisa ser uma
+    string nao vazia terminada em USDT. Nao se aplica o _par_valido do
+    bot (que rejeita pares com digitos, ex. 1000PEPE) — o painel mostra
+    o que o grupo registrou, nao filtra elegibilidade de trade.
+    """
+    def _par_ok(par):
+        return (isinstance(par, str) and len(par.strip()) > 4
+                and par.strip().endswith("USDT"))
+
+    def _add(vagas, par, motivo):
+        if not _par_ok(par):
+            return
+        par = par.strip()
+        if par not in [v["par"] for v in vagas]:
+            vagas.append({"par": par, "motivo": motivo
+                          if isinstance(motivo, str) and motivo.strip()
+                          else None})
+
+    if not isinstance(leque, dict):
+        return []
+    vagas = []
+    novas = leque.get("vagas")
+    if isinstance(novas, list):
+        for item in novas:
+            if isinstance(item, dict):
+                _add(vagas, item.get("par"), item.get("motivo"))
+            elif isinstance(item, str):
+                _add(vagas, item, None)
+        return vagas[:2]
+    # Formato antigo: ancora vira vaga 1, segunda_vaga vira vaga 2.
+    _add(vagas, leque.get("ancora"), "âncora antiga (migrada P1)")
+    seg = leque.get("segunda_vaga")
+    if isinstance(seg, dict):
+        _add(vagas, seg.get("par"), seg.get("motivo"))
+    elif isinstance(seg, str):
+        _add(vagas, seg, None)
+    return vagas[:2]
+
+
+def _leque_resumo(lq):
+    """Linha curta do leque, mesmo vocabulario de
+    zeus_sentimento.leque_resumo: 'X + Y (2 vagas do grupo)' /
+    'X (1 vaga; outra vazia)' / 'leque vazio (o grupo ainda nao escolheu
+    as 2 vagas)'. Sem a chave 'leque' (existe=False): 'leque ainda nao
+    registrado no B2' — a chave nao existe, o que e diferente de leque
+    vazio e diferente de B2 ilegivel (esses dois ja tem linha propria)."""
+    lq = lq or {}
+    if not lq.get("existe"):
+        return "leque ainda não registrado no B2"
+    pares = [v.get("par") for v in (lq.get("vagas") or [])
+             if isinstance(v, dict) and v.get("par")]
+    if len(pares) > 1:
+        return "%s + %s (2 vagas do grupo)" % (pares[0], pares[1])
+    if len(pares) == 1:
+        return "%s (1 vaga; outra vazia)" % pares[0]
+    return "leque vazio (o grupo ainda não escolheu as 2 vagas)"
+
+
 def montar_bloco(estudos, vivo, historico, estado, agora=None, leitura=None):
     """Monta o bloco a partir dos 4 JSONs (dicts/listas ou None).
 
@@ -150,12 +218,12 @@ def montar_bloco(estudos, vivo, historico, estado, agora=None, leitura=None):
     historico = historico if isinstance(historico, list) else []
     estado = estado if isinstance(estado, dict) else {}
 
-    # Leque (mesma leitura do bot: zeus_sentimento.leque_pares).
+    # Leque (P1: 2 vagas do grupo, sem ancora fixa — mesmo modelo de
+    # zeus_sentimento.leque_pares/leque_resumo; o formato antigo migra
+    # em leitura: ancora vira vaga 1, segunda_vaga vira vaga 2).
     leque = estudos.get("leque")
     leque_existe = isinstance(leque, dict)
-    ancora = leque.get("ancora") if leque_existe else None
-    segunda = leque.get("segunda_vaga") if leque_existe else None
-    par2 = segunda.get("par") if isinstance(segunda, dict) else None
+    vagas = _leque_vagas(leque) if leque_existe else []
 
     decisoes = [d for d in (estudos.get("decisoes_grupo") or [])
                 if isinstance(d, dict)]
@@ -236,9 +304,7 @@ def montar_bloco(estudos, vivo, historico, estado, agora=None, leitura=None):
     return {
         "lido_as": _fmt_ts_br(agora),
         "leitura": leitura,
-        "leque": {"existe": leque_existe, "ancora": ancora or "BTCUSDT",
-                  "segunda": par2, "segunda_motivo":
-                      (segunda or {}).get("motivo") if isinstance(segunda, dict) else None,
+        "leque": {"existe": leque_existe, "vagas": vagas,
                   "historico_n": len(leque.get("historico") or [])
                                  if leque_existe else 0},
         "ultima_decisao": ultima,
@@ -269,11 +335,12 @@ def formatar_bloco(bloco):
         linhas.append("Leque: ainda nao criado no B2 "
                        "(estudos_mercado.json nao existe).")
     else:
-        linhas.append("Leque: ancora %s; 2a vaga: %s%s." % (
-            lq.get("ancora"),
-            lq.get("segunda") or "VAZIA (chave 'leque' %s)" % (
-                "existe, segunda_vaga null" if lq.get("existe") else "NAO EXISTE"),
-            (" (motivo: %s)" % lq.get("segunda_motivo")) if lq.get("segunda_motivo") else ""))
+        linhas.append("Leque: %s." % _leque_resumo(lq))
+        _motivos = ["%s: %s" % (v["par"], v["motivo"])
+                    for v in (lq.get("vagas") or [])
+                    if isinstance(v, dict) and v.get("par") and v.get("motivo")]
+        if _motivos:
+            linhas.append("Motivos do leque: %s." % "; ".join(_motivos))
     ud = b.get("ultima_decisao")
     if ud:
         linhas.append("Ultima decisao do grupo: %s %s %s em %s — %s "
@@ -387,17 +454,19 @@ def responder_deterministico(bloco, texto):
         if _leit_est == "ausente":
             return ("Leque ainda não criado no B2 — o grupo ainda não "
                     "registrou o leque.")
-        r = ("📊 Leque atual (lido as %s): âncora %s; 2ª vaga: %s."
-             % (b.get("lido_as"), lq.get("ancora"),
-                lq.get("segunda") or "vazia — o grupo ainda não escolheu "
-                "uma segunda moeda (chave 'leque' %s)." % (
-                    "existe, segunda_vaga null" if lq.get("existe")
-                    else "ainda não criada no B2")))
+        r = ("📊 Leque atual (lido as %s): %s."
+             % (b.get("lido_as"), _leque_resumo(lq)))
+        _motivos = ["%s: %s" % (v["par"], v["motivo"])
+                    for v in (lq.get("vagas") or [])
+                    if isinstance(v, dict) and v.get("par") and v.get("motivo")]
+        if _motivos:
+            r += " Motivos: %s." % "; ".join(_motivos)
         pa = b.get("posicao_aberta")
-        if pa:
-            r += (" ⚠️ A posição aberta agora é %s %s — ela NÃO é a 2ª vaga "
-                  "do leque, é uma entrada do universo anterior." % (
-                      pa.get("simbolo"), pa.get("lado")))
+        _pares = [v.get("par") for v in (lq.get("vagas") or [])
+                  if isinstance(v, dict) and v.get("par")]
+        if pa and pa.get("simbolo") and pa["simbolo"] not in _pares:
+            r += (" ⚠️ A posição aberta agora é %s %s — ela NÃO está no leque atual."
+                  % (pa.get("simbolo"), pa.get("lado")))
         return r
     if acao == "decisao":
         ud = b.get("ultima_decisao")
