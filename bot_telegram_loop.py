@@ -12846,6 +12846,30 @@ def _zeus_repeticao_nota(texto):
         return ""
 
 
+def _zeus_trivial_deterministica_bot(texto, n_rep):
+    """Bronca pronta para pergunta trivial de 1a vez no bot (ou "").
+
+    Bravo DETERMINISTICO (2026-12-10): a nota NOTA_TRIVIAL instruia
+    a LLM e ela as vezes ignorava — "2+2" de 1a vez respondeu seco
+    "2 + 2 = 4." mesmo com a nota no prompt. Aqui nao ha LLM:
+    trivial de 1a vez (n_rep == 1, ja registado no topo de
+    _assistente_responder_interno), sem isencao, devolve a
+    FALA_TRIVIAL pronta. Repeticao (n_rep >= 2) devolve "" e segue
+    o comportamento atual (nota p/ LLM); isencao devolve "" (a
+    precedencia isencao > trivial vive em nota_para_turno). Puro
+    em leitura (nao regista, nao muda estado). Sem o modulo, "".
+    Nunca levanta."""
+    try:
+        if n_rep != 1 or _avatar_conversa is None:
+            return ""
+        if (_avatar_conversa.nota_para_turno(1, texto)
+                == _avatar_conversa.NOTA_TRIVIAL):
+            return _avatar_conversa.FALA_TRIVIAL
+        return ""
+    except Exception:
+        return ""
+
+
 def _assistente_responder(texto, chat_id):
     """Roteia a mensagem do assistente. Devolve a resposta, ou None
     quando o assistente não tratou (o chamador cai no gerar_resposta
@@ -12947,6 +12971,19 @@ def _assistente_responder_interno(texto, chat_id):
     except Exception:
         _bravo_t = 0
     globals()["_ZEUS_BRAVO_TURNO"] = _bravo_t
+
+    # BRAVO DETERMINISTICO (2026-12-10): pergunta trivial de 1a vez
+    # (sem isencao) responde a bronca pronta, SEM LLM — a nota
+    # instruia a LLM e ela as vezes ignorava ("2+2" -> "2 + 2 = 4.").
+    # So na 1a vez (_n_rep == 1); repeticao segue o comportamento
+    # atual (nota p/ LLM). A voz brava ja esta armada acima
+    # (_ZEUS_BRAVO_TURNO = 2) e o retorno passa pelo
+    # _tg_responder_com_voz normal. Sem o modulo, segue o fluxo.
+    _bronca_det = _zeus_trivial_deterministica_bot(texto, _n_rep)
+    if _bronca_det:
+        return _bronca_det
+
+    # Rotina forte (ANTES do guardar-perfil): "me lembra as 15h de..."
 
     # Rotina forte (ANTES do guardar-perfil): "me lembra as 15h de..."
     # e lembrete, nao "guardar" — o guardar engoliria o pedido quando

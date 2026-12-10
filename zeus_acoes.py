@@ -902,6 +902,24 @@ def processar_prompt(prompt: str) -> str:
     t = (prompt or "").strip()
     if not t:
         return ""
+    # BRAVO DETERMINISTICO (2026-12-10): pergunta trivial de 1a vez
+    # (sem isencao) responde a bronca pronta, SEM LLM, SEM memoria
+    # direta e SEM skill — instantaneo. A funcao regista n=1 quando
+    # dispara (a voz/cena leem o n depois de processar_prompt) e nao
+    # regista nada quando nao dispara (o registo normal acontece no
+    # caminho LLM, sem duplo registo). Nao-trivial, isento ou
+    # repeticao seguem o fluxo exatamente como antes. Sem a funcao
+    # (app antigo), segue o fluxo antigo.
+    try:
+        _fn_triv = _G.get("_zeus_trivial_deterministica")
+        if callable(_fn_triv):
+            _bronca = _fn_triv(t)
+            if _bronca:
+                _registrar(t, _bronca)
+                st.session_state.last_info = "😠 Bravo (pergunta trivial)"
+                return _bronca
+    except Exception:
+        pass
     # CEREBRO — skill-first (antes das rotas fixas). _G e o globals()
     # do app.py (zeus_acoes.instalar, app.py:70).
     try:
