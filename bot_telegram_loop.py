@@ -90,6 +90,11 @@ except Exception:
     _VIGIA_MOD = None
 ZEUS_VIGIA_OK = _VIGIA_MOD is not None
 try:
+    import zeus_hold as _HOLD_MOD  # P1: HOLD 20% (fora do trade)
+except Exception:
+    _HOLD_MOD = None
+ZEUS_HOLD_OK = _HOLD_MOD is not None
+try:
     import zeus_backfill as _BACKFILL_MOD
 except Exception:
     _BACKFILL_MOD = None
@@ -308,6 +313,18 @@ MAX_PERDAS_SEGUIDAS = int(os.getenv("MAX_PERDAS_SEGUIDAS", "5"))
 PAUSA_PERDAS_HORAS = float(os.getenv("PAUSA_PERDAS_HORAS", "1"))
 LIMITE_PERDA_DIA_PCT = float(os.getenv("LIMITE_PERDA_DIA_PCT", "2.0"))
 FUNDING_VETO_PCT = float(os.getenv("FUNDING_VETO_PCT", "0.05"))
+# P1 (ordem 10/12 10:18 — trading rapido com funding): enquadramento por
+# hora + gatilho de saida rapida. O veto de entrada (acima, 0,05%/8h) ja
+# bloqueia entrar contra funding; o P1 cobre a VIRADA do funding durante
+# o hold (a taxa muda a cada 8h) e da visibilidade do custo/hora ao grupo.
+# A 0,30%/h, num trade normal (stop ~1,5%), o custo e 0,2R/hora — come a
+# primeira trava (0,25R) em ~1,2h. IOTX a ~0,7%/h = 0,47R/h.
+FUNDING_HORA_ATENCAO_PCT = float(os.getenv("FUNDING_HORA_ATENCAO_PCT", "0.10"))  # %/h contra: visibilidade no risco
+FUNDING_HORA_VETO_PCT = float(os.getenv("FUNDING_HORA_VETO_PCT", "0.30"))      # %/h contra: sai rapido
+FUNDING_RECHECAR_SEG = int(os.getenv("FUNDING_RECHECAR_SEG", "300"))            # re-checa o funding a cada 5 min
+FUNDING_SAIDA_CONFIRMACOES = int(os.getenv("FUNDING_SAIDA_CONFIRMACOES", "2"))  # 2 leituras seguidas (~10 min)
+_FUNDING_HORA_CACHE = {}   # simbolo -> {"ts": float, "custo": dict} (re-checagem do gatilho)
+_FUNDING_SAIDA_INFO = {}   # simbolo -> ultimo custo/hora adverso (p/ o motivo da saida)
 MIN_AMOSTRA_LADO = int(os.getenv("MIN_AMOSTRA_LADO", "30"))  # amostra mínima para o histórico de um lado pesar nas decisões
 MIN_AMOSTRA_MOEDA = int(os.getenv("MIN_AMOSTRA_MOEDA", "5"))  # amostra mínima por PAR+LADO (mesmo piso de DESEMPENHO_MIN_AMOSTRA=5 do módulo de sentimento)
 TEMPO_GUARDA = int(os.getenv("TEMPO_GUARDA", "60"))                # vigia da posição aberta (stop/alvo)
@@ -2056,6 +2073,94 @@ def _funding_atual_pct(simbolo=None):
     return None
 
 
+def _funding_custo_hora(simbolo, lado, sinal=None, saldo_usdt=None, notional=None, r_usdt=None, sl_pct=None):
+    """Custo de funding por hora CONTRA o lado, em %/h, USDT/h e R/h (P1).
+    funding_pct e a taxa por 8h (lastFundingRate x 100): LONG paga quando
+    funding > 0; SHORT paga quando funding < 0. Sem leitura: None.
+    notional/R: se nao passados, usa o tamanho NORMAL (R = 0,08% do saldo)
+    e o notional implicito (R / stop). Nunca levanta."""
+    try:
+        f = None
+        if isinstance(sinal, dict) and sinal.get("funding_pct") is not None:
+            f = float(sinal.get("funding_pct"))
+        if f is None:
+            f = _funding_atual_pct(simbolo)
+        if f is None:
+            return None
+        adverso_8h = f if lado == "BUY" else -f
+        if adverso_8h <= 0:
+            return {"funding_pct": f, "hora_pct": 0.0, "hora_usdt": 0.0, "hora_r": 0.0}
+        hora_pct = adverso_8h / 8.0
+        if r_usdt is None:
+            r_usdt = (float(saldo_usdt or 0.0) * 0.0008) if saldo_usdt else 0.0
+        if notional is None:
+            sl = 0.0
+            if sl_pct is not None:
+                sl = float(sl_pct or 0.0)
+            elif isinstance(sinal, dict):
+                sl = float(sinal.get("sl_pct") or 0.0)
+            notional = (r_usdt / (sl / 100.0)) if sl and sl > 0 else 0.0
+        hora_usdt = notional * hora_pct / 100.0 if notional else 0.0
+        hora_r = (hora_usdt / r_usdt) if r_usdt else 0.0
+        return {"funding_pct": f, "hora_pct": hora_pct, "hora_usdt": hora_usdt, "hora_r": hora_r}
+    except Exception:
+        return None
+
+
+def _funding_linha_prompt(simbolo, lado, sinal, saldo_usdt, sl_pct=None):
+    """Linha de funding p/ o prompt do analista (P1): custo por hora contra
+    o lado, em %/h, USDT/h e R/h (tamanho normal). '' sem funding adverso
+    ou sem leitura. Nunca levanta."""
+    try:
+        custo = _funding_custo_hora(simbolo, lado, sinal=sinal, saldo_usdt=saldo_usdt, sl_pct=sl_pct)
+        if not custo or custo["hora_pct"] <= 0:
+            return ""
+        return (" (custo ~%.3f%%/h contra %s = %.2f USDT/h = %.2f R/h no tamanho normal)"
+                % (custo["hora_pct"], lado, custo["hora_usdt"], custo["hora_r"]))
+    except Exception:
+        return ""
+
+
+def _funding_checar_saida_rapida(simbolo, lado, pnl, r_usdt, est, pos):
+    """Gatilho de saida rapida por funding (P1, ordem 10/12 10:18): funding
+    fortemente contra a posicao (>= 0,30%/h) por 2 leituras seguidas (~10 min)
+    e sem lucro travado (>= 0,50R) -> sai agora, antes do prejuizo. Com lucro
+    travado, a trava de empate (BE) ja protege; o contador zera. A saida passa
+    pela consulta ao analista (ponte) como as demais. Devolve "FUNDING_SAIDA"
+    ou None. Nunca levanta."""
+    try:
+        if not r_usdt or r_usdt <= 0:
+            return None
+        cont_chave = _k("funding_adverso_cont", simbolo)
+        if pnl is None or pnl >= 0.50 * r_usdt:
+            if int(est.get(cont_chave) or 0) != 0:
+                _salvar_pos(simbolo, **{cont_chave: 0})
+            return None
+        # So re-checa a cada 300 s (cache do custo/hora): 2 leituras
+        # consecutivas adversas = ~10 min de funding contra.
+        agora = time.time()
+        cache = _FUNDING_HORA_CACHE.get(simbolo) or {}
+        if agora - float(cache.get("ts") or 0.0) < FUNDING_RECHECAR_SEG:
+            return None
+        notional = abs(pos.get("qtd") or 0.0) * float(pos.get("entrada") or 0.0)
+        custo = _funding_custo_hora(simbolo, lado, notional=notional, r_usdt=r_usdt)
+        if not custo:
+            return None
+        _FUNDING_HORA_CACHE[simbolo] = {"ts": agora, "custo": custo}
+        if custo["hora_pct"] < FUNDING_HORA_VETO_PCT:
+            if int(est.get(cont_chave) or 0) != 0:
+                _salvar_pos(simbolo, **{cont_chave: 0})
+            return None
+        cont = int(est.get(cont_chave) or 0) + 1
+        _salvar_pos(simbolo, **{cont_chave: cont})
+        _FUNDING_SAIDA_INFO[simbolo] = custo
+        if cont >= FUNDING_SAIDA_CONFIRMACOES:
+            return "FUNDING_SAIDA"
+        return None
+    except Exception:
+        return None
+
+
 def _ema200_e_cruzamentos(c1h, janela=24):
     """(EMA200 de 1h, nº de vezes que o preço cruzou a EMA200 nas últimas `janela` horas). (None, 0) sem histórico."""
     if len(c1h) < 200 + janela:
@@ -3106,7 +3211,9 @@ def _planejar_stop_alvo(atr_pct, lado=None, funding_pct=None):
 # ---- Multi-ativo: chaves de estado por símbolo, listas de símbolos e filtros por símbolo ----
 def _k(chave, simbolo=None):
     """Chave do estado por símbolo. O símbolo principal mantém as chaves originais (compatível com o B2 atual);
-    os demais usam o sufixo @SIMBOLO, evitando misturar dados entre pares."""
+    os demais usam o sufixo @SIMBOLO, evitando misturar dados entre pares.
+    O "símbolo principal" aqui e so uma convenção de armazenamento (as chaves sem sufixo sao as do
+    BINANCE_SYMBOL); NAO e uma ancora de trade — o leque (P1) decide o que opera."""
     simbolo = simbolo or BINANCE_SYMBOL
     return chave if simbolo == BINANCE_SYMBOL else f"{chave}@{simbolo}"
 
@@ -3120,7 +3227,7 @@ _leque_cache = {"ts": 0.0, "pares": None, "dados": None}  # "dados" = estudos_me
 
 
 def _leque_pares_cache():
-    """Leque vigente (BTC âncora + 2ª vaga do grupo) lido de estudos_mercado.json, com cache de 300 s.
+    """Leque vigente (2 vagas do grupo, sem âncora fixa — P1) lido de estudos_mercado.json, com cache de 300 s.
     Sem módulo ou sem leitura do B2, devolve a watchlist legada — fail-open, nada muda."""
     agora = time.time()
     if _leque_cache["pares"] is not None and agora - _leque_cache["ts"] < _b2_ttl("memoria/estudos_mercado.json"):
@@ -3197,7 +3304,8 @@ def _vigia_linha_prompt(simbolo):
 
 
 def _watchlist_outros():
-    return [s for s in _leque_pares_cache() if s != BINANCE_SYMBOL][:WATCHLIST_MAX]
+    """Demais vagas do leque (todas menos a primeira, que e o principal do ciclo)."""
+    return list(_leque_pares_cache()[1:])[:WATCHLIST_MAX]
 
 
 def _multi_ativo_ativo():
@@ -3206,7 +3314,10 @@ def _multi_ativo_ativo():
 
 
 def _simbolos_operaveis():
-    return [BINANCE_SYMBOL] + (_watchlist_outros() if _multi_ativo_ativo() else [])
+    """Pares do leque (P1: as 2 vagas do grupo). Leque vazio/desconhecido:
+    so BINANCE_SYMBOL (fallback fail-open — nao e ancora, e o ultimo recurso)."""
+    pares = _leque_pares_cache()
+    return list(pares) if pares else [BINANCE_SYMBOL]
 
 
 def _simbolos_gerenciados():
@@ -4191,6 +4302,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         if (not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
                 and time.time() - ent_ts >= MAX_HOLD_SEG):
             codigo = "TIMEOUT"
+        if not codigo:
+            # P1: funding fortemente contra por 2 leituras seguidas -> sai cedo.
+            codigo = _seguro(_funding_checar_saida_rapida, simbolo, lado, pnl, r_usdt, est, pos) or None
         saida_ctx = None
         if codigo:
             if codigo == "STEP_TRAILING_TP":
@@ -4202,6 +4316,11 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             elif codigo == "TIMEOUT":
                 motivo = (f"TIMEOUT — {int((time.time() - ent_ts) // 60)} min sem armar degrau (pnl líquido {pnl:+.4f}); "
                           f"libero a vaga para o melhor sinal")
+            elif codigo == "FUNDING_SAIDA":
+                _fi = _FUNDING_SAIDA_INFO.get(simbolo) or {}
+                motivo = (f"FUNDING_SAIDA — funding contra {lado} a {_fi.get('hora_pct', 0.0):.3f}%/h "
+                          f"(~{_fi.get('hora_usdt', 0.0):.2f} USDT/h = {_fi.get('hora_r', 0.0):.2f} R/h); "
+                          f"saindo cedo antes do prejuízo (pnl líquido {pnl:+.4f})")
             elif codigo == "QUICK_TP":
                 motivo = f"QUICK_TP — teto de {QUICK_TP_CAP_USDT:.2f} USDT atingido (pnl líquido {pnl:+.4f})"
             else:
@@ -4989,14 +5108,14 @@ def _sentimento_gatilho_boato_pos_confirmacao(alerta, par, boato_id, score_tec, 
         return ("rejeitado",
                 "Grupo VETOU %s: %s" % (par, risco.get("motivo") or "veto do gerente de risco"),
                 contribs, score_tec, int(delta), score_aj, limiar, lado)
-    # Rotacao: a moeda entra na segunda vaga do leque. A ENTRADA e
-    # avaliada no ciclo imediatamente seguinte de analisar_e_operar
+    # Rotacao: a moeda entra numa vaga do leque (P1: sem ancora fixa). A
+    # ENTRADA e avaliada no ciclo imediatamente seguinte de analisar_e_operar
     # (a moeda ja e candidata normal, com o bonus do boato — E-B4).
     motivo_rot = ("boato %s p=%d%% (%s); score ajustado %+d vs limiar %s; LLM confirmou %s"
                   % (par, int((alerta or {}).get("probabilidade") or 0),
                      (alerta or {}).get("titulo") or "", score_aj,
                      limiar if limiar is not None else "n/d", lado))
-    ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_segunda_vaga_b2,
+    ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_vaga_b2,
                           _assistente_b2_get, _assistente_b2_existe,
                           _assistente_b2_put, par, motivo_rot))
     if not ok_rot:
@@ -5007,7 +5126,7 @@ def _sentimento_gatilho_boato_pos_confirmacao(alerta, par, boato_id, score_tec, 
     expira_ts = _reg_ts + 86400 if _reg_ts > 0 else int(time.time() + 86400)
     _BOATO_BONUS[par] = (boato_id, int(delta), expira_ts)
     return ("aprovado",
-            "Grupo APROVOU %s para a segunda vaga (%s). Entrada avaliada no proximo ciclo."
+            "Grupo APROVOU %s para uma vaga do leque (%s). Entrada avaliada no proximo ciclo."
             % (par, motivo_rot),
             contribs, score_tec, int(delta), score_aj, limiar, lado)
 
@@ -5059,7 +5178,7 @@ def _sentimento_gatilho_boato_finalizar(alerta, par, boato_id, _decisao, _descar
             % (consenso, par, boato_id))
 
 def _sentimento_gatilho_boato_um(alerta):
-    """Avalia UM boato forte (p>=60%, fora do leque) para a segunda vaga.
+    """Avalia UM boato forte (p>=60%, fora do leque) para uma vaga do leque (P1: sem ancora fixa).
     Fail-safe: qualquer excecao -> log + nada muda, sem entrada. So
     registra "rotacao_boato" em decisoes_grupo e marca o boato como
     avaliado quando o grupo DECIDIU (aprovado/rejeitado). "Adiado"
@@ -5165,7 +5284,7 @@ def _sentimento_gatilho_boato_um(alerta):
                   "bonus do boato %+d, score ajustado %+d, limiar dinamico %s. "
                   "Preco atual %s: %s | Saldo Demo: %.2f USDT | Alavancagem %dx. "
                   "Confirme %s SOMENTE se o boato + o grafico justificam entrar "
-                  "AGORA na segunda vaga (BTC e a ancora fixa); senao WAIT. "
+                  "AGORA numa vaga do leque (sem ancora fixa); senao WAIT. "
                   "Responda APENAS um JSON valido com: "
                   "{\"acao\": \"%s\"|\"WAIT\", \"motivo\": \"texto curto em portugues\"}"
                   % ((alerta or {}).get("moeda") or par,
@@ -5397,9 +5516,24 @@ def _grupo_risco_contribuicao(simbolo, sel, qtd, preco, saldo_usdt, abertas, cap
     if veto:
         return {"agente": "gerente_risco", "voto": "veto", "motivo": veto,
                 "teto_perda_usdt": teto_perda, "kill_switch_pct": LIMITE_PERDA_DIA_PCT}
+    motivo_aprov = (f"aprovado: teto de perda por trade {teto_perda} USDT; "
+                    f"kill-switch -{LIMITE_PERDA_DIA_PCT:.0f}% armado; margem ok")
+    # P1: funding contra o lado a >= 0,10%/h vai visivel no motivo (o veto de
+    # entrada ja bloqueia > 0,05%/8h; aqui o custo/hora fica registrado).
+    try:
+        _sel_sinal = (sel or {}).get("sinal") if isinstance(sel, dict) else None
+        _lado_r = (sel or {}).get("lado_local") if isinstance(sel, dict) else None
+        if _lado_r and qtd and preco:
+            _custo_r = _funding_custo_hora(simbolo, _lado_r, sinal=_sel_sinal,
+                                           notional=abs(qtd) * preco,
+                                           r_usdt=abs(qtd) * preco * float((sel or {}).get("sl_pct") or 0.0) / 100.0)
+            if _custo_r and _custo_r.get("hora_pct", 0.0) >= FUNDING_HORA_ATENCAO_PCT:
+                motivo_aprov += ("; funding contra %s a %.3f%%/h (~%.2f USDT/h = %.2f R/h)"
+                                 % (_lado_r, _custo_r["hora_pct"], _custo_r["hora_usdt"], _custo_r["hora_r"]))
+    except Exception:
+        pass
     return {"agente": "gerente_risco", "voto": "a favor",
-            "motivo": (f"aprovado: teto de perda por trade {teto_perda} USDT; "
-                       f"kill-switch -{LIMITE_PERDA_DIA_PCT:.0f}% armado; margem ok"),
+            "motivo": motivo_aprov,
             "teto_perda_usdt": teto_perda, "kill_switch_pct": LIMITE_PERDA_DIA_PCT}
 
 
@@ -5730,7 +5864,7 @@ def _leque_garantir_e_resumir():
         if estado == "ok" and isinstance(dados, dict):
             if _SENTIMENTO_MOD.garantir_leque_inicial(dados):
                 _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados)
-                log("[Leque] Chave 'leque' criada (ancora BTC, vaga vazia).")
+                log("[Leque] Chave 'leque' criada (vagas vazias — o grupo escolhe as 2 melhores).")
             return _SENTIMENTO_MOD.leque_resumo(dados)
         dados = _estudos_comuns_cache_get()
         return _SENTIMENTO_MOD.leque_resumo(dados or {})
@@ -6195,6 +6329,32 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
     return r
 
 
+def _primeiras_entradas_avisar(simbolo, lado, preco):
+    """P1 (ordem do Danilo 10/12 10:18): nas PRIMEIRAS DUAS entradas do
+    novo leque (sem BTC fixo), avisa o Danilo na hora — ai analisam juntos
+    a margem de lucro da participacao da Muse. Contador em
+    assistente_estado.json (chave 'primeiras_entradas_restantes', padrao
+    2). Decrementa SO se o envio confirmar. Excecao explicita ao P0.5."""
+    try:
+        estado = _assistente_estado_carregar()
+        restantes = estado.get("primeiras_entradas_restantes")
+        if restantes is None:
+            restantes = 2
+        restantes = int(restantes)
+        if restantes <= 0:
+            return
+        n = 3 - restantes  # 1a ou 2a
+        ok = _seguro(_tg_enviar_com_voz,
+                     "%dª das 2 primeiras entradas no novo leque: %s %s @ %.8g USDT."
+                     % (n, lado, simbolo, float(preco or 0.0)))
+        if ok:
+            estado["primeiras_entradas_restantes"] = restantes - 1
+            _assistente_estado_salvar(estado)
+            log("[Leque] aviso da %dª primeira entrada enviado (%s %s)." % (n, lado, simbolo))
+    except Exception as exc:
+        log("[Leque] falha no aviso das primeiras entradas: %s" % exc)
+
+
 def _trade_executar_entrada_aprovada(ctx):
     """Executa a entrada APROVADA (confirmada pela Muse ou dispensada
     do LLM): portoes duros -> arbitragem do grupo -> ordem -> estado.
@@ -6307,9 +6467,8 @@ def _trade_executar_entrada_aprovada(ctx):
             return decisao
     if _SENTIMENTO_MOD is not None and prop_vaga.get("par"):
         _atual = _leque_pares_cache()
-        _segunda_atual = _atual[1] if len(_atual) > 1 else None
-        if prop_vaga["par"] != _segunda_atual:
-            ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_segunda_vaga_b2, _assistente_b2_get,
+        if prop_vaga["par"] not in _atual:
+            ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_vaga_b2, _assistente_b2_get,
                                   _assistente_b2_existe, _assistente_b2_put,
                                   prop_vaga["par"], prop_vaga["motivo"]))
             if not ok_rot:
@@ -6398,6 +6557,8 @@ def _trade_executar_entrada_aprovada(ctx):
             "fechando": bool(fechando), "margem_max_pct": margem_max_pct})
         _seguro(_antecipacao_heartbeat_marcar, "antecipacao_ultima_decisao_ts")  # P5
         _seguro(_antecipacao_checar_cegueira)  # P5: alerta se ha >1h sem analise ao vivo
+        if not fechando:
+            _seguro(_primeiras_entradas_avisar, simbolo, acao, preco)  # P1: 1a/2a entrada do novo leque (ordem 10/12 10:18)
     else:
         if via_limit:
             motivo_falha = f"Limit post-only não executou em {LIMIT_ESPERA_SEG}s; entrada cancelada sem pagar taker ({str(ordem)[:80]})"
@@ -6422,7 +6583,10 @@ def analisar_e_operar():
         log("[Trade] Binance sem chave/segredo configurados.")
         return _concluir_ciclo({"acao": "WAIT", "motivo": "Chaves da Binance não configuradas", "tamanho": 0}, None)
 
-    ticker = binance_request("GET", "/fapi/v1/ticker/price", {"symbol": BINANCE_SYMBOL}, assinado=False)
+    # P1: o simbolo principal e a PRIMEIRA vaga do leque (sem ancora fixa);
+    # BINANCE_SYMBOL so e o fallback quando o leque esta vazio/desconhecido.
+    simbolo_principal = (_simbolos_operaveis() or [BINANCE_SYMBOL])[0]
+    ticker = binance_request("GET", "/fapi/v1/ticker/price", {"symbol": simbolo_principal}, assinado=False)
     if not ticker or "price" not in ticker:
         return _concluir_ciclo({"acao": "WAIT", "motivo": "Falha ao obter preço da Binance", "tamanho": 0}, None)
     preco = float(ticker["price"])
@@ -6432,15 +6596,24 @@ def analisar_e_operar():
     if saldo_info:
         _ULTIMO_SALDO.update(usdt=saldo_usdt, ts=time.time())
     capital_disp = min(saldo_usdt, saldo_info.get("disponivel", saldo_usdt)) if saldo_info else saldo_usdt
+    # P1 (HOLD 20%): em demo (paper) o hold nao saiu da carteira de
+    # futures — subtrai a reserva da base de margem p/ o grupo nao contar
+    # o mesmo dinheiro duas vezes. Em live a transferencia ja encolheu o
+    # saldo real, entao a reserva e 0. O relatorio horario mostra o saldo real.
+    _reserva_hold = _seguro(_hold_reserva_margem) or 0.0
+    saldo_real = saldo_usdt  # B1 (correcao P1): o placar recebe o saldo REAL, nao a base ajustada pela reserva do hold
+    if _reserva_hold > 0:
+        saldo_usdt = max(0.0, saldo_usdt - _reserva_hold)
+        capital_disp = max(0.0, capital_disp - _reserva_hold)
     if saldo_info:
-        _seguro(_placar_atualizar, saldo_usdt)
+        _seguro(_placar_atualizar, saldo_real)
     operar_multi = _multi_ativo_ativo()  # OPERAR_WATCHLIST=true com outros ativos na watchlist (fora do modo de teste)
-    pos_atual = _posicao_atual_simbolo(BINANCE_SYMBOL)
+    pos_atual = _posicao_atual_simbolo(simbolo_principal)
 
     res_detalhado = _resultados_cache()
     estado = carregar_estado()
-    for s_aval in (_simbolos_gerenciados() if operar_multi else [BINANCE_SYMBOL]):
-        principal = s_aval == BINANCE_SYMBOL
+    for s_aval in (_simbolos_gerenciados() if operar_multi else [simbolo_principal]):
+        principal = s_aval == simbolo_principal
         _avaliar_mudanca_resultado_realizado(
             res_detalhado,
             preco if principal else 0.0,
@@ -6452,18 +6625,18 @@ def analisar_e_operar():
     if not operar_multi and pos_atual == 0:
         _seguro(_conciliar_saida_exchange)  # stop/alvo executado na Binance: limpa restos e inicia o cooldown
 
-    sinal = calcular_sinal_tecnico(BINANCE_SYMBOL)
+    sinal = calcular_sinal_tecnico(simbolo_principal)
     if isinstance(sinal, dict) and sinal.get("ema200_1h"):
         # AL1: alimenta o cache de EMA200 lido pelo tick de alertas (sem chamada nova).
-        _cruzamento_ema200_guardar(BINANCE_SYMBOL, sinal["ema200_1h"])
+        _cruzamento_ema200_guardar(simbolo_principal, sinal["ema200_1h"])
     watchlist, watchlist_txt = _watchlist_cache_get()
     _ultimo_watchlist_txt = watchlist_txt
     log(f"[Mercado] {watchlist_txt}")
     av = _avaliar_direcoes(sinal)  # LONG / SHORT / WAIT pelo score, nas duas direções
-    log_acao = {"simbolo": BINANCE_SYMBOL, "preco": preco, "sinal": sinal,
+    log_acao = {"simbolo": simbolo_principal, "preco": preco, "sinal": sinal,
                 "direcao_avaliada": av["direcao"] if av else "WAIT",
                 "score": av["score"] if av else None, "ts": int(time.time())}
-    sinais = {BINANCE_SYMBOL: sinal}
+    sinais = {simbolo_principal: sinal}
     for w in watchlist:
         sinais[w["simbolo"]] = w["sinal"]
     _seguro(_limiar_snapshot_horario, sinais)  # LD4: 1 snapshot/hora por símbolo e direção
@@ -6521,16 +6694,23 @@ def analisar_e_operar():
     prop_vaga = {}
     vigia_opiniao = None  # opinião do vigia p/ o registro da decisão (None = não consultado)
     stop_pct = tp_pct = None
-    simbolo = BINANCE_SYMBOL  # ativo em que esta decisão (e a eventual ordem) vale
+    simbolo = simbolo_principal  # ativo em que esta decisão (e a eventual ordem) vale
 
     if not TESTE_AUTO_DEMO:
         # 2) Candidatos: principal + watchlist operável, só os que ainda não têm posição aberta
         candidatos = []
-        if BINANCE_SYMBOL not in simbolos_abertos:
-            candidatos.append({"simbolo": BINANCE_SYMBOL, "sinal": sinal})
-        if operar_multi:
-            candidatos += [{"simbolo": w["simbolo"], "sinal": w["sinal"]} for w in watchlist
-                           if w["simbolo"] not in simbolos_abertos]
+        # P1: os candidatos sao as vagas do leque (a 1a e o principal, cujo
+        # sinal ja foi calculado; as demais vem da watchlist). Sem multi,
+        # so o principal. O BTC so e candidato se estiver no leque.
+        _ops = _simbolos_operaveis() if operar_multi else _simbolos_operaveis()[:1]
+        for _s in _ops:
+            if _s in simbolos_abertos:
+                continue
+            _sg = sinal if _s == simbolo_principal else next(
+                (w["sinal"] for w in watchlist if w["simbolo"] == _s), None)
+            if _sg is None:
+                continue
+            candidatos.append({"simbolo": _s, "sinal": _sg})
         if not candidatos:
             _chamadas_llm_evitadas += 1
             d = {"acao": "WAIT", "motivo": "Todos os ativos operáveis já têm posição aberta.", "tamanho": 0}
@@ -6578,7 +6758,7 @@ def analisar_e_operar():
         ) or "sem sinais"
         log(f"[Ranking] {_ultimo_ranking_txt} | escolhido: {sel['simbolo']}")
         simbolo, sinal, av = sel["simbolo"], sel["sinal"], sel["av"]
-        if simbolo != BINANCE_SYMBOL:
+        if simbolo != simbolo_principal:
             preco = _preco_atual(simbolo)
             pos_atual = 0.0  # a posição do principal não se aplica ao ativo escolhido
         log_acao.update({"simbolo": simbolo, "preco": preco, "sinal": sinal,
@@ -6616,7 +6796,7 @@ def analisar_e_operar():
             linha_vigia, vigia_opiniao = _vigia_analisar_decisao(simbolo, lado_local)
             # Sinal local forte e histórico favorável dispensam o LLM; senão o LLM só confirma/veta
             sent_lev = {}  # GRUPO DECIDE: levantamento de sentimento (1 leitura do B2); o LLM recebe a linha
-            prop_vaga = {}  # proposta de rotação da 2ª vaga do leque (LLM, com motivo) — só vale se o grupo aprovar a entrada
+            prop_vaga = {}  # proposta de rotação de UMA vaga do leque (LLM, com motivo) — só vale se o grupo aprovar a entrada
             dispensa_llm = (
                 abs(sinal["score"]) >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
                 and stats["winrate"] >= 0.6 and stats["media"] > 0
@@ -6693,17 +6873,20 @@ def analisar_e_operar():
                 lim_txt = (f"limiar {lado_local} {sel.get('limiar')} neste ciclo (base {sel.get('limiar_base')}, "
                            f"{sel.get('limiar_motivo')}); dist. EMA200 {dist_txt} | {cruz_txt} cruz./24h | "
                            f"ATR {atr_txt} | vol {vol_txt}")
+                # P1: custo de funding por hora contra o lado, em %/h, USDT/h e R/h
+                # (visibilidade p/ o analista; o veto de entrada ja existe em _vetos_sinal).
+                linha_funding = _funding_linha_prompt(simbolo, lado_local, sinal, saldo_usdt, sl_pct)
                 prompt = f"""Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.
 Objetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.
-O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia {_nome_direcao(lado_local)} / {lado_local} ({score_txt}; {lim_txt}): RSI15m={sinal['rsi']}, ATR15m={sinal['atr_pct']}%, momentum 2h={sinal['mom_2h_pct']}%, tendência 1h={sinal['tendencia_1h']}, funding={sinal.get('funding_pct')}%.
+O Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia {_nome_direcao(lado_local)} / {lado_local} ({score_txt}; {lim_txt}): RSI15m={sinal['rsi']}, ATR15m={sinal['atr_pct']}%, momentum 2h={sinal['mom_2h_pct']}%, tendência 1h={sinal['tendencia_1h']}, funding={sinal.get('funding_pct')}%{linha_funding}.
 Plano: stop {sl_pct:.2f}%, alvo {tp_alvo:.2f}% (RR 1:{ALVO_RR:g}), custo total estimado (taxas+funding) ~{custo_rt:.2f}%.
 Confirme {lado_local} SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.
 Dados diretos de mercado: {dados_mercado}
-{linha_rank}{linha_cruzamento}{linha_vigia}{linha_sentimento}Leque atual: {' + '.join(_leque_pares_cache())} (BTC é a âncora fixa, nunca sai; só proponha trocar a segunda vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: {watchlist_txt}\n
+{linha_rank}{linha_cruzamento}{linha_vigia}{linha_sentimento}Leque atual: {' + '.join(_leque_pares_cache())} (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: {watchlist_txt}\n
 Conhecimento acumulado em estudo_trade/: {estrategia}
 {linha_licoes_par}{linha_aprendizado}Histórico de acertos e erros próprios: {licoes_txt or 'Ainda sem histórico suficiente; seja cauteloso.'}
 Preço atual do {simbolo}: {preco} | Saldo Demo: {saldo_usdt:.2f} USDT | Alavancagem máxima: {int(BINANCE_MAX_LEVERAGE)}x
-Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": "texto curto em português", "segunda_vaga": {{"par": "XXXUSDT", "motivo": "..."}} ou null}}"""
+Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": "texto curto em português", "vaga": {{"par": "XXXUSDT", "motivo": "..."}} ou null}}"""
                 if _ponte_trade_ativa():
                     # PONTE DE TRADE (E1): a Muse confirma junto com a
                     # Analisa. O job leva o prompt verbatim + snapshot
@@ -6749,7 +6932,7 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                     return _concluir_ciclo(decisao, av)
                 resp = chamar_ia(prompt, dados_mercado, json_mode=True)
                 dec_llm = extrair_json(resp) or {}
-                _pv = dec_llm.get("segunda_vaga") or {}
+                _pv = dec_llm.get("vaga") or dec_llm.get("segunda_vaga") or {}
                 if isinstance(_pv, dict) and _pv.get("par") and _pv.get("motivo"):
                     prop_vaga = {"par": str(_pv.get("par")).strip().upper(),
                                  "motivo": str(_pv.get("motivo") or "")[:160]}
@@ -11000,6 +11183,7 @@ def rotina_trade():
             _ciclos_trade_rodados += 1
             decisao = analisar_e_operar()
             _seguro(_vetos_avaliar)  # confere se os vetos antigos do LLM acertaram
+            _seguro(_hold_tick)  # P1: HOLD 20% (tick 1x/15 min; escolha 1x/dia)
             if time.time() - ultimo_persist >= PERSISTIR_CONTADORES_SEG:
                 ultimo_persist = time.time()
                 try:
@@ -12274,8 +12458,8 @@ def _assistente_verificar_cruzamentos_analista(estado, alertas, precos, devidos)
     if _ALERTAS_PRECO_MOD is None:
         return
     try:
-        # O tick segue o leque (BTC ancora + 2a vaga do grupo), nao a
-        # watchlist fixa: a 2a vaga rotacionada passa a ser observada e
+        # O tick segue o leque (2 vagas do grupo, sem ancora fixa — P1),
+        # nao a watchlist fixa: a vaga rotacionada passa a ser observada e
         # as moedas fora do leque deixam de gerar cruzamentos. Sem chave
         # "leque" no B2, _leque_pares_cache() devolve a watchlist legada
         # (fail-open: nada muda ate o leque existir de verdade).
@@ -13174,6 +13358,300 @@ def _ponte_trade_verificar_e_aplicar(estado):
         return 0
 
 
+
+
+# ================= P1: HOLD 20% (fora do trade) ==============================
+# Ordem do Danilo 10/12 10:15: 20% do saldo num HOLD spot, fora do trade e
+# fora das margens de 20%/40%. Um hold por vez; compra no primeiro momento
+# negociavel apos a listagem; alvo padrao +20% ou dia 6; relatorio do 7o dia
+# no Telegram (excecao explicita ao P0.5, ordenada por Danilo).
+# Estado em B2 memoria/hold.json (via _HOLD_MOD). Em demo o hold e PAPER.
+# Travas: demo APLICA (paper); teto de perda por trade NAO aplica (nao e
+# trade); kill-switch NAO cobre o hold (livro de futures) — risco sinalizado
+# no RELATORIO P1: exposicao de 20% por ate 6 dias, sem stop.
+_HOLD_TICK_ULTIMO = 0.0
+_HOLD_ESCOLHA_ULTIMO_DIA = ""  # data (AAAA-MM-DD) do ultimo job hold_escolha postado
+_HOLD_ESTADO_MEM = None  # copia local do estado do hold (o B2 falha as vezes)
+
+
+def _hold_http(metodo, url, params=None, headers=None):
+    """Adaptador requests p/ o http injetavel de zeus_hold (a assinatura ja
+    vai na URL). Devolve (status, json). Nunca levanta."""
+    try:
+        r = requests.request(metodo, url, params=params, headers=headers or {}, timeout=10)
+        try:
+            return r.status_code, r.json()
+        except Exception:
+            return r.status_code, None
+    except Exception:
+        return 0, None
+
+
+def _hold_carregar_estado():
+    """(estado, ok_b2). Estado do hold: B2, ou a copia em memoria quando o
+    B2 falha; sem nenhum dos dois, sem_hold (nunca inventa hold)."""
+    global _HOLD_ESTADO_MEM
+    try:
+        if _HOLD_MOD is not None:
+            estado_b2, dados = _seguro(_b2_baixar_detalhado, _HOLD_MOD.HOLD_CHAVE_B2) or ("erro", None)
+            if estado_b2 == "ok" and isinstance(dados, dict):
+                _HOLD_ESTADO_MEM = dados
+                return dados, True
+    except Exception:
+        pass
+    if isinstance(_HOLD_ESTADO_MEM, dict):
+        return dict(_HOLD_ESTADO_MEM), False
+    return {"status": "sem_hold"}, False
+
+
+def _hold_salvar_estado(estado):
+    """Salva o estado do hold no B2; mantem a copia em memoria. True se o B2 confirmou."""
+    global _HOLD_ESTADO_MEM
+    _HOLD_ESTADO_MEM = dict(estado)
+    try:
+        return bool(_seguro(b2_salvar, _HOLD_MOD.HOLD_CHAVE_B2, estado))
+    except Exception:
+        return False
+
+
+def _hold_saldo_spot_ou_transferir(valor_usdt):
+    """Garante o valor na carteira SPOT (live): usa o saldo spot; se faltar,
+    transfere futures->spot so o shortfall. Devolve (True, '') ou (False, motivo).
+    Em demo: sempre True (paper — nao ha carteira spot)."""
+    if BINANCE_USE_DEMO:
+        return True, ""
+    if _HOLD_MOD is None:
+        return False, "modulo zeus_hold indisponivel"
+    saldo_spot = _HOLD_MOD.spot_saldo_usdt(BINANCE_KEY, BINANCE_SECRET, http=_hold_http)
+    if saldo_spot is None:
+        return False, "nao consegui ler o saldo spot"
+    if saldo_spot >= valor_usdt:
+        return True, ""
+    ok, motivo = _HOLD_MOD.spot_transferir_futures_para_spot(
+        valor_usdt - saldo_spot, BINANCE_KEY, BINANCE_SECRET, http=_hold_http)
+    if not ok:
+        return False, motivo
+    return True, ""
+
+
+def _hold_executar_compra(estado, saldo_usdt):
+    """Tenta a compra spot do hold aprovado. Devolve (True, msg) ou (False, motivo).
+    Nao listado ainda -> (False, 'nao_listado') (o tick tenta de novo).
+    Em demo: fill PAPER no preco de mercado."""
+    par = estado.get("par")
+    valor = float(estado.get("valor_usdt") or 0.0)
+    if _HOLD_MOD is None:
+        return False, "modulo zeus_hold indisponivel"
+    if not _HOLD_MOD.spot_listado(par, http=_hold_http):
+        return False, "nao_listado"
+    if BINANCE_USE_DEMO:
+        preco = _HOLD_MOD.spot_preco(par, http=_hold_http)
+        if not preco:
+            return False, "sem preco spot p/ fill paper"
+        qtd = valor / preco
+        _HOLD_MOD.hold_registrar_compra(estado, preco, qtd)
+        _hold_salvar_estado(estado)
+        return True, "paper: %s @ %.8g USDT (%.2f USDT)" % (par, preco, valor)
+    ok, motivo = _hold_saldo_spot_ou_transferir(valor)
+    if not ok:
+        return False, motivo
+    ok, fill = _HOLD_MOD.spot_comprar(par, valor, BINANCE_KEY, BINANCE_SECRET, http=_hold_http)
+    if not ok:
+        return False, fill
+    _HOLD_MOD.hold_registrar_compra(estado, fill["preco"], fill["qtd"])
+    _hold_salvar_estado(estado)
+    return True, "%s @ %.8g USDT (%.2f USDT)" % (par, fill["preco"], valor)
+
+
+def _hold_executar_venda(estado, motivo_venda):
+    """Vende o hold aberto (spot ou paper). Devolve (True, texto_relatorio) ou (False, motivo)."""
+    par = estado.get("par")
+    if _HOLD_MOD is None:
+        return False, "modulo zeus_hold indisponivel"
+    preco = _HOLD_MOD.spot_preco(par, http=_hold_http)
+    if not preco:
+        return False, "sem preco spot p/ venda"
+    if BINANCE_USE_DEMO:
+        _HOLD_MOD.hold_registrar_venda(estado, preco, motivo=motivo_venda)
+        _hold_salvar_estado(estado)
+        return True, _HOLD_MOD.hold_relatorio_texto(estado)
+    ok, fill = _HOLD_MOD.spot_vender(par, float(estado.get("qtd") or 0.0),
+                                     BINANCE_KEY, BINANCE_SECRET, http=_hold_http)
+    if not ok:
+        return False, fill
+    _HOLD_MOD.hold_registrar_venda(estado, fill["preco"], motivo=motivo_venda)
+    _hold_salvar_estado(estado)
+    return True, _HOLD_MOD.hold_relatorio_texto(estado)
+
+
+def _hold_reserva_margem():
+    """Reserva do hold (demo paper) a subtrair da base de margem do trade.
+    Usa so a copia em memoria do estado (sem leitura de B2 a cada ciclo —
+    o tick do hold atualiza a copia)."""
+    try:
+        if _HOLD_MOD is None or not BINANCE_USE_DEMO:
+            return 0.0
+        if not isinstance(_HOLD_ESTADO_MEM, dict):
+            return 0.0
+        return float(_HOLD_MOD.hold_reserva_margem(_HOLD_ESTADO_MEM, True) or 0.0)
+    except Exception:
+        return 0.0
+
+
+def _hold_aplicar_escolha(entrega):
+    """Aplica o veredito hold_escolha da ponte: valida (ponte), cria o estado
+    e tenta a compra na hora (se ja listado). Sem hold ativo e sem escolha
+    valida: nada muda. Devolve True (job resolvido)."""
+    if _HOLD_MOD is None or _PONTE_MOD is None:
+        return True
+    veredito = entrega.get("veredito") or {}
+    ok, erro, norm = _PONTE_MOD.validar_veredito("hold_escolha", veredito)
+    if not ok:
+        log("[Hold] veredito hold_escolha invalido: %s" % erro)
+        return True
+    if not norm.get("moeda"):
+        log("[Hold] grupo nao escolheu moeda neste ciclo (moeda null).")
+        return True
+    estado, _ok_b2 = _hold_carregar_estado()
+    if not _HOLD_MOD.hold_pode_escolher(estado):
+        log("[Hold] escolha %s ignorada: ja ha hold %s." % (norm["moeda"], estado.get("status")))
+        return True
+    saldo_info = _seguro(consultar_saldo)
+    saldo_usdt = float((saldo_info or {}).get("saldo") or 0.0)
+    valor = _HOLD_MOD.hold_valor_alocado(saldo_usdt)
+    if valor < _HOLD_MOD.HOLD_SPOT_MIN_NOTIONAL_USDT:
+        log("[Hold] saldo %.2f USDT: 20%% (%.2f) abaixo do minimo spot." % (saldo_usdt, valor))
+        return True
+    estado = _HOLD_MOD.hold_novo_estado(norm["moeda"], norm.get("motivo") or "",
+                                        norm.get("alvo_pct"), valor_usdt=valor)
+    _hold_salvar_estado(estado)
+    _seguro(_ponte_trade_evento, "hold_escolha", {
+        "moeda": norm["moeda"], "alvo_pct": norm.get("alvo_pct"),
+        "valor_usdt": valor, "motivo": norm.get("motivo") or ""})
+    ok, msg = _hold_executar_compra(estado, saldo_usdt)
+    if ok:
+        log("[Hold] compra: %s" % msg)
+        _seguro(_ponte_trade_evento, "hold_compra", {
+            "moeda": norm["moeda"], "preco_compra": estado.get("preco_compra"),
+            "qtd": estado.get("qtd"), "valor_usdt": valor})
+    elif msg == "nao_listado":
+        log("[Hold] %s ainda nao listado; aguardando listagem (ate 7 dias)." % norm["moeda"])
+    else:
+        log("[Hold] compra falhou: %s" % msg)
+        _seguro(_ponte_trade_evento, "hold_erro", {"moeda": norm["moeda"], "motivo": msg})
+    return True
+
+
+def _hold_postar_escolha(estado):
+    """Posta o job hold_escolha 1x/dia (a Muse pesquisa pre-vendas /
+    lancamentos / listagens novas e devolve a moeda + alvo). So com a
+    ponte ativa e sem hold ativo. Nunca levanta."""
+    global _HOLD_ESCOLHA_ULTIMO_DIA
+    try:
+        if not _ponte_trade_ativa():
+            return
+        hoje = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 3 * 3600))
+        if _HOLD_ESCOLHA_ULTIMO_DIA == hoje:
+            return
+        estado_local = _assistente_estado_carregar()
+        if estado_local.get("hold_escolha_ultimo_dia") == hoje:
+            _HOLD_ESCOLHA_ULTIMO_DIA = hoje
+            return
+        saldo_info = _seguro(consultar_saldo) or {}
+        saldo_usdt = float(saldo_info.get("saldo") or 0.0)
+        prompt = ("HOLD 20% (fora do trade): pesquise pre-vendas, lancamentos e "
+                  "listagens novas de criptomoedas na Binance e fora dela e escolha "
+                  "UMA moeda p/ um hold de ate 6 dias com 20% do saldo (spot, sem "
+                  "alavancagem, sem funding). A compra spot acontece no primeiro "
+                  "momento negociavel apos a listagem na Binance; se nao listar em "
+                  "7 dias o hold e cancelado. Prefira lancamento/listagem com data "
+                  "confirmada e catalisador real; evite meme sem utilidade e topo "
+                  "de pump. Se nao houver candidato com conviccao, responda moeda null. "
+                  "Responda APENAS um JSON valido com: {\"moeda\": \"XXXUSDT\"|null, "
+                  "\"alvo_pct\": number|null, \"motivo\": \"texto curto em portugues\"}")
+        dados = {"saldo_usdt": saldo_usdt,
+                 "valor_hold_usdt": _HOLD_MOD.hold_valor_alocado(saldo_usdt)}
+        esc = _seguro(_ponte_trade_escrever, "hold_escolha",
+                      "hold 20% — escolha da moeda do dia", "hold_escolha:%s" % hoje,
+                      prompt, dados)
+        if esc and esc.get("ok"):
+            _HOLD_ESCOLHA_ULTIMO_DIA = hoje
+            estado_local["hold_escolha_ultimo_dia"] = hoje
+            _assistente_estado_salvar(estado_local)
+            log("[Hold] job hold_escolha postado (%s)." % esc.get("job_id"))
+    except Exception as exc:
+        log("[Hold] falha ao postar hold_escolha: %s" % exc)
+
+
+def _hold_tick():
+    """Tick do HOLD (P1), chamado pela rotina de trade no max. 1x/15 min.
+    1) sem hold: posta o job hold_escolha 1x/dia (so com a ponte ativa);
+    2) aguardando listagem: tenta a compra; sem listar em 7 dias, cancela;
+    3) aberto: alvo ou dia 6 -> vende + relatorio do 7o dia no Telegram.
+    Nunca levanta; nunca manda mensagem por trade (so o relatorio do hold)."""
+    global _HOLD_TICK_ULTIMO
+    try:
+        if _HOLD_MOD is None:
+            return
+        agora = time.time()
+        if agora - _HOLD_TICK_ULTIMO < 900:
+            return
+        _HOLD_TICK_ULTIMO = agora
+        estado, _ok_b2 = _hold_carregar_estado()
+        status = estado.get("status") or "sem_hold"
+        if status in ("sem_hold", "vendido"):
+            _hold_postar_escolha(estado)
+            return
+        if status == "aguardando_listagem":
+            if _HOLD_MOD.hold_espera_listagem_estourada(estado, agora):
+                par = estado.get("par")
+                estado["cancelado"] = {"par": par, "motivo": "sem listagem em 7 dias",
+                                       "ts": agora}
+                estado["status"] = "sem_hold"
+                _hold_salvar_estado(estado)
+                log("[Hold] %s nao listou em %d dias: hold cancelado."
+                    % (par, _HOLD_MOD.HOLD_ESPERA_LISTAGEM_DIAS))
+                _seguro(_ponte_trade_evento, "hold_cancelado", {"moeda": par, "motivo": "sem listagem em 7 dias"})
+                return
+            saldo_info = _seguro(consultar_saldo)
+            saldo_usdt = float((saldo_info or {}).get("saldo") or 0.0)
+            ok, msg = _hold_executar_compra(estado, saldo_usdt)
+            if ok:
+                log("[Hold] compra (listagem): %s" % msg)
+                _seguro(_ponte_trade_evento, "hold_compra", {
+                    "moeda": estado.get("par"), "preco_compra": estado.get("preco_compra"),
+                    "qtd": estado.get("qtd"), "valor_usdt": estado.get("valor_usdt")})
+            elif msg != "nao_listado":
+                log("[Hold] compra falhou: %s" % msg)
+                _seguro(_ponte_trade_evento, "hold_erro", {"moeda": estado.get("par"), "motivo": msg})
+            return
+        if status == "aberto":
+            preco = _HOLD_MOD.spot_preco(estado.get("par"), http=_hold_http)
+            if not preco:
+                return
+            acao, motivo = _HOLD_MOD.hold_deve_vender(estado, preco, agora)
+            if not acao:
+                return
+            ok, texto = _hold_executar_venda(estado, motivo)
+            if not ok:
+                log("[Hold] venda falhou: %s" % texto)
+                _seguro(_ponte_trade_evento, "hold_erro", {"moeda": estado.get("par"), "motivo": texto})
+                return
+            _seguro(_ponte_trade_evento, "hold_venda", {
+                "moeda": estado.get("par"), "preco_venda": estado.get("preco_venda"),
+                "lucro_usdt": estado.get("lucro_usdt"), "motivo": motivo})
+            _seguro(_ponte_trade_evento, "hold_relatorio", {"texto": texto})
+            # Relatorio do 7o dia no Telegram (excecao explicita ao P0.5,
+            # ordenada por Danilo 10/12 10:15): moeda, precos, lucro, dias.
+            _seguro(_tg_enviar_com_voz, texto)
+            return
+    except Exception as exc:
+        log("[Hold] tick falhou: %s" % exc)
+
+
+# ================= FIM P1: HOLD 20% ==========================================
+
+
 def _ponte_trade_aplicar(entrega):
     """Aplica UM veredito (ou entrega de erro) pelo tipo. Devolve True
     quando o job esta resolvido (aplicado ou fail-safe executado) e
@@ -13199,6 +13677,8 @@ def _ponte_trade_aplicar(entrega):
             return _ponte_trade_aplicar_estudo(entrega)
         if tipo == "auditoria":
             return _ponte_trade_aplicar_auditoria(entrega)
+        if tipo == "hold_escolha":
+            return _hold_aplicar_escolha(entrega)
         log("[PonteTrade] tipo desconhecido %r; job descartado." % tipo)
         return True
     except Exception as exc:
@@ -13230,6 +13710,11 @@ def _ponte_trade_fail_safe(entrega_ou_job):
             log("[PonteTrade] boato %s: sem veredito (job %s); nao "
                 "avaliado neste ciclo (fail-closed, reavaliado no proximo "
                 "job de boato da ponte)." % (dados.get("par"), job_id))
+            return True
+        if tipo == "hold_escolha":
+            log("[PonteTrade] hold_escolha %s: sem veredito (job %s); sem "
+                "hold neste ciclo (fail-closed, tenta de novo amanha)."
+                % (job_id, job_id))
             return True
         if tipo == "saida":
             return _ponte_trade_saida_timeout(dados, job_id)
@@ -13386,7 +13871,7 @@ def _ponte_trade_aplicar_entrada(entrega):
                 "score": sinal.get("score"), "ts": time.time(),
                 "decisao": decisao}
     estado = carregar_estado()
-    prop_vaga = veredito.get("segunda_vaga") or {}
+    prop_vaga = veredito.get("vaga") or veredito.get("segunda_vaga") or {}
     ponte_info["revalidado"] = True
     decisao = _trade_executar_entrada_aprovada({
         "simbolo": simbolo, "acao": lado, "sel": sel, "sinal": sinal,
