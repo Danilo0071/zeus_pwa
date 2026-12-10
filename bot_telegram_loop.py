@@ -13998,6 +13998,69 @@ def _zeus_repeticao_nota(texto):
         return ""
 
 
+# ---------------------------------------------------------------------------
+# HORA CERTA ("Zeus sabe as horas", 2026-12-10) — deterministico, sem LLM
+# ---------------------------------------------------------------------------
+# Pergunta de horas ("que horas sao?", "qual a hora?", "me diz as
+# horas"...) responde a hora real de Brasilia, direto do relogio.
+# O matcher e ESTREITO e casa a mensagem INTEIRA: "que horas sao o
+# jogo?" NAO e pergunta de horas (tem resto depois do nucleo) e cai
+# no fluxo normal. Sem LLM, sem web, sem B2 — so o relogio.
+_ZEUS_HORA_RES = (
+    re.compile(r"^(?:(?:voce|vc) sabe |sabe |me (?:diz|diga|dizer|fala|fale) )?que horas sao(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:(?:voce|vc) sabe |sabe |me (?:diz|diga|dizer|fala|fale) )?que horas(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:me (?:diz|diga|dizer|fala|fale) )?que hora e(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:me (?:diz|diga|dizer|fala|fale) )?que horas e(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:agora )?sao que horas(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^qual(?: e)? a hora(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:pode )?me (?:diz|diga|dizer|fala|fale) as? horas?(?: de (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:pode )?(?:diz|diga|dizer|fala|fale) as? horas?(?: de (?:brasilia|sao paulo))?$"),
+    re.compile(r"^horas sao(?: agora| ai| aqui)?$"),
+)
+
+
+def _zeus_hora_eh_pergunta(texto):
+    """A mensagem INTEIRA e uma pergunta de horas? (ou False).
+
+    Normaliza com _assistente_normalizar (minusculas, sem acento),
+    tira "zeus"/"por favor" das pontas e casa a frase inteira
+    contra _ZEUS_HORA_RES. Qualquer resto ("o jogo", "voce
+    acorda", "a reuniao") NAO casa — a pergunta segue o fluxo
+    normal. Puro, nunca levanta."""
+    try:
+        t = _assistente_normalizar(texto)
+        if not t:
+            return False
+        t = t.strip(" ?.!,;:")
+        t = re.sub(r"^zeus[,:]?\s+", "", t)
+        t = re.sub(r"\s*,?\s*zeus$", "", t)
+        t = re.sub(r"^por favor[,:]?\s+", "", t)
+        t = re.sub(r"\s+por favor$", "", t)
+        t = t.strip(" ?.!,;:")
+        if not t:
+            return False
+        return any(_rx.match(t) for _rx in _ZEUS_HORA_RES)
+    except Exception:
+        return False
+
+
+def _zeus_hora_resposta(texto):
+    """Hora real de Brasilia para pergunta de horas (ou "").
+
+    Deterministico: usa _assistente_agora_brasilia (ZoneInfo
+    America/Sao_Paulo, UTC-3 fixo se zoneinfo faltar — o bot roda
+    em Helsinque, nunca confia no relogio local). Devolve
+    "Agora são HH:MM (Brasília).". "" = nao e pergunta de horas
+    (ou falhou o relogio) — o fluxo normal segue. Nunca levanta."""
+    try:
+        if not _zeus_hora_eh_pergunta(texto):
+            return ""
+        _agora = _assistente_agora_brasilia()
+        return "Agora são %s (Brasília)." % _agora.strftime("%H:%M")
+    except Exception:
+        return ""
+
+
 def _zeus_trivial_deterministica_bot(texto, n_rep):
     """Bronca pronta para pergunta trivial de 1a vez no bot (ou "").
 
@@ -14123,6 +14186,18 @@ def _assistente_responder_interno(texto, chat_id):
     except Exception:
         _bravo_t = 0
     globals()["_ZEUS_BRAVO_TURNO"] = _bravo_t
+
+    # HORA CERTA (2026-12-10, "Zeus sabe as horas"): pergunta de
+    # horas responde a hora real de Brasilia, direto do relogio,
+    # SEM LLM e SEM web — e NUNCA dispara bravo (o ramo roda antes
+    # do bravo; _ZEUS_BRAVO_TURNO e zerado aqui porque a pergunta
+    # ja foi registada acima e uma repeticao em 30 min marcaria
+    # bravo 1/2). A resposta volta pelo _tg_responder_com_voz
+    # normal (texto + audio). Falha -> "" e o fluxo segue.
+    _hora_det = _zeus_hora_resposta(texto)
+    if _hora_det:
+        globals()["_ZEUS_BRAVO_TURNO"] = 0
+        return _hora_det
 
     # BRAVO DETERMINISTICO (2026-12-10): pergunta trivial de 1a vez
     # (sem isencao) responde a bronca pronta, SEM LLM — a nota
