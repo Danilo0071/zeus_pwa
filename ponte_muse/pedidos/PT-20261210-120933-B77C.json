@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261210-120933-B77C",
+  "criado_em": "2026-12-10T12:09:33-03:00",
+  "criado_ts": 1796915373.4396296,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro BTCUSDT #2 1796915373",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, BTCUSDT): Limit post-only não executou em 20s; entrada cancelada sem pagar taker ({'orderId': 28723149108, 'symbol': 'BTCUSDT', 'status': 'CANCELED', 'clientOrder)",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "lado": "SELL",
+    "motivo": "Limit post-only não executou em 20s; entrada cancelada sem pagar taker ({'orderId': 28723149108, 'symbol': 'BTCUSDT', 'status': 'CANCELED', 'clientOrder)",
+    "score": -4,
+    "limiar": 1,
+    "stop_pct": 1.2,
+    "tp_pct": 2.4,
+    "evento": "erro",
+    "ts": 1796915373,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
