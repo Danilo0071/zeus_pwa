@@ -2842,7 +2842,9 @@ def _zeus_normalizar_pergunta(txt: str) -> str:
 def _zeus_nota_repeticao(pergunta: str) -> str:
     """Regista a pergunta e devolve a nota de repetição (ou "").
 
-    1ª vez: sem nota. 2ª vez em 30 min: impaciência, sem xingo.
+    1ª vez: sem nota — EXCETO pergunta trivial, que ganha a nota
+    brava DE PRIMEIRA (a bronca é a resposta; ver B4 abaixo).
+    2ª vez em 30 min: impaciência, sem xingo.
     3ª vez ou mais: impaciência + palavrão leve permitido — só nas
     repetições ímpares (3ª, 5ª, ...), para o xingo ser ocasional e não
     aparecer em toda repetição. Perguntas diferentes não zeram umas às
@@ -2859,6 +2861,17 @@ def _zeus_nota_repeticao(pergunta: str) -> str:
         estado = _ZEUS_REPETICAO_ESTADO.get(chave)
         if estado is None:
             _ZEUS_REPETICAO_ESTADO[chave] = {"n": 1, "ts": agora}
+            # B4 (bravo de 1a vez, 2026-12-09): pergunta trivial
+            # irrita DE PRIMEIRA — antes, este return "" cego fazia
+            # "1*1" de primeira vez nunca receber a nota brava (a
+            # LLM respondia normal/teatral). A delegacao decide
+            # (isencao > trivial > repeticao); sem o modulo, "" —
+            # nao ha literal trivial no fallback.
+            if _avatar_conversa is not None:
+                try:
+                    return _avatar_conversa.nota_para_turno(1, pergunta)
+                except Exception:
+                    pass
             return ""
         n = int(estado.get("n", 0)) + 1
         estado["n"] = n
@@ -2895,7 +2908,13 @@ def _zeus_nota_repeticao(pergunta: str) -> str:
         return ""
 
 
-PROVIDERS = ["nvidia", "groq", "gemini", "github", "cloudflare", "local"]
+# Ordem do chat (teste de velocidade, 2026-12-09, aprovado pelo
+# Danilo): Groq PRIMEIRO, NVIDIA em segundo — "1*1" no app levou
+# ~30 s com a NVIDIA respondendo primeiro. O resto segue na mesma
+# ordem; o fallback continua completo (nada e removido). Se o teste
+# ao vivo nao melhorar o tempo, reverte-se a ordem. A cascata do
+# TRADE nao usa esta lista (vive em bot_telegram_loop.py::chamar_ia).
+PROVIDERS = ["groq", "nvidia", "gemini", "github", "cloudflare", "local"]
 KEYS = {
     "nvidia": "NVIDIA_API_KEY",
     "groq": "GROQ_API_KEY",
@@ -7495,9 +7514,13 @@ def _bravo_efetivo_turno(texto_turno):
     LLM — a fonte do n e _ZEUS_REPETICAO_ESTADO, lida APOS a
     chamada, como a verificacao prescreveu). Se a resposta veio
     de memoria direta/skill (sem passar pelo LLM), o n e o da
-    ultima vez — o nivel pode ficar um abaixo do real, mas nunca
-    irrita na 1a vez. Precedencia: isencao > trivial > repeticao.
-    Sem o modulo, 0. Nunca levanta.
+    ultima vez — o nivel de REPETICAO pode ficar um abaixo do
+    real; a pergunta TRIVIAL irrita de primeira (nivel 2) com
+    qualquer n, porque o nivel efetivo consulta o texto.
+    Precedencia: isencao > trivial > repeticao. Sem o modulo, 0.
+    Nunca levanta. NOTA: hoje sem chamadores — o caminho vivo da
+    cena/voz brava e voz_brava_para_turno em render_avatar_voice;
+    esta funcao fica como espelho documentado da regra.
     """
     try:
         _chave = _zeus_normalizar_pergunta(texto_turno)
@@ -10379,8 +10402,14 @@ def _ponte_registrar(pedido, texto):
 
 _pendentes_ponte = st.session_state.get("ponte_muse_pendentes") or []
 if _pendentes_ponte and _ponte_muse is not None:
+    # L1: token explicito — o app le a chave dos Secrets e nunca a
+    # exporta para o env; sem ele, a leitura de repo publico funciona
+    # mas a escalada (escrita) falha com "sem chave do GitHub".
     _out_ponte = _ponte_muse.buscar_resultados_muse(
-        _ponte_muse.adaptador_github(), _pendentes_ponte)
+        _ponte_muse.adaptador_github(
+            token=_zf_agentes_segredo("GITHUB_API_KEY")
+            or _zf_agentes_segredo("GITHUB_TOKEN")),
+        _pendentes_ponte)
     st.session_state["ponte_muse_pendentes"] = _out_ponte["pendentes"]
     for _exp in _out_ponte["expirados"]:
         _ponte_registrar(_exp.get("pedido") or "",

@@ -1472,7 +1472,12 @@ def chamar_ollama_bot(prompt):
         return None
 
 
-def chamar_ia(prompt, contexto_web="", json_mode=False):
+def chamar_ia(prompt, contexto_web="", json_mode=False, ordem=None):
+    """Cascata de LLMs (padrao do trade). `ordem` (tupla de funcoes
+    provedoras) SOBRESCREVE a ordem so para quem passa — hoje so
+    gerar_resposta (chat) usa Groq-primeiro. Sem `ordem`, a cascata
+    e NVIDIA -> Gemini -> Groq -> Ollama, como sempre: nenhum call
+    site do trade passa `ordem`, entao o trade nao muda."""
     prompt_pt = (
         "Responda SEMPRE em português do Brasil, de forma clara e objetiva, "
         "mesmo que o contexto esteja em inglês.\n\n"
@@ -1483,7 +1488,8 @@ def chamar_ia(prompt, contexto_web="", json_mode=False):
     # falharem — e só responde se houver Ollama no host (nunca há nos
     # hosts atuais). Não entra no caminho do trade: chamar_ia já é o
     # fallback das decisões, e o probe local é curto/em cache.
-    for provedor in (chamar_nvidia, chamar_gemini, chamar_groq, chamar_ollama_bot):
+    # `ordem` (só o chat usa) reordena sem tocar o padrão do trade.
+    for provedor in (ordem or (chamar_nvidia, chamar_gemini, chamar_groq, chamar_ollama_bot)):
         resp = provedor(prompt_pt, json_mode) if provedor == chamar_gemini else provedor(prompt_pt)
         if resp:
             return resp
@@ -6828,6 +6834,59 @@ def _tg_falar(texto, chat_id):
         return False
 
 
+_RE_IMG_MARKDOWN = re.compile(r"!\[([^\]]*)\]\((https?://[^)\s]+)\)")
+
+
+def _tg_extrair_imagens_markdown(texto):
+    """Separa imagens markdown de um texto.
+
+    Devolve (texto_limpo, [(alt, url), ...]): cada ``![alt](url)``
+    e removida do texto e listada para envio como foto de verdade.
+    O Telegram nao renderiza imagem markdown — sem isto, o usuario
+    receberia um link como se fosse a foto. Nunca levanta."""
+    try:
+        _imgs = []
+
+        def _cortar(m):
+            _imgs.append((m.group(1) or "", m.group(2) or ""))
+            return ""
+
+        _limpo = _RE_IMG_MARKDOWN.sub(_cortar, str(texto or ""))
+        return _limpo, _imgs
+    except Exception:
+        return str(texto or ""), []
+
+
+def _tg_baixar_imagem_url(url):
+    """Baixa uma imagem de URL para envio como foto.
+
+    Devolve (bytes, mime) ou (None, erro). So PNG/JPEG por magic
+    bytes, ate 50 MB (limite do protocolo da ponte). Nunca levanta."""
+    try:
+        if not isinstance(url, str) or not url.startswith("http"):
+            return None, "url invalida"
+        _r = requests.get(url, timeout=(5, 30), stream=True)
+        if _r.status_code != 200:
+            return None, "http %s" % _r.status_code
+        _total = 0
+        _partes = []
+        for _chunk in _r.iter_content(chunk_size=65536):
+            if not _chunk:
+                continue
+            _total += len(_chunk)
+            if _total > 50 * 1024 * 1024:
+                return None, "imagem acima de 50 MB"
+            _partes.append(_chunk)
+        _dados = b"".join(_partes)
+        if _dados[:4] == b"\x89PNG":
+            return _dados, "image/png"
+        if _dados[:3] == b"\xff\xd8\xff":
+            return _dados, "image/jpeg"
+        return None, "o link nao trouxe uma foto (PNG/JPEG)"
+    except Exception as exc:
+        return None, str(exc)[:120]
+
+
 def _tg_enviar_com_voz(msg, chat_id=None, reply_markup=None):
     """CAMINHO UNICO de envio de mensagem ao Telegram: texto + voz.
 
@@ -6842,13 +6901,44 @@ def _tg_enviar_com_voz(msg, chat_id=None, reply_markup=None):
     que reenviam ou mantem o lote quando o envio falha continuarem
     funcionando. Nunca levanta.
     """
+    # Guarda de imagem markdown (2026-12-09): a LLM as vezes responde
+    # a um pedido de imagem com `![alt](url)` em vez de gerar a foto.
+    # O Telegram nao renderiza isso — o usuario receberia um link como
+    # se fosse a imagem. Aqui cada link vira foto de verdade (download
+    # + validacao + sendPhoto, antes do texto, como no fluxo de midia);
+    # se o download/validacao/envio falhar, a sintaxe some do texto e
+    # uma linha honesta avisa. A voz fala o texto LIMPO (sem a URL).
+    _msg_enviar = msg
     try:
-        ok = enviar_telegram_longo(msg, chat_id=chat_id, reply_markup=reply_markup)
+        _msg_limpo, _imgs_md = _tg_extrair_imagens_markdown(msg)
+        _fotos_enviadas = 0
+        _img_falhou = False
+        for _alt_md, _url_md in _imgs_md:
+            _b_md, _mime_md = _tg_baixar_imagem_url(_url_md)
+            if _b_md and _tg_enviar_midia(_b_md, _mime_md, chat_id):
+                _fotos_enviadas += 1
+                continue
+            _img_falhou = True
+        if _imgs_md and not _msg_limpo.strip() and _fotos_enviadas:
+            _msg_limpo = "🖼️ Pronto — enviei a imagem acima."
+        if _img_falhou:
+            _msg_limpo = (_msg_limpo.rstrip()
+                          + "\n\n⚠️ Não consegui entregar a imagem do "
+                            "link — o endereço não trouxe uma foto válida.")
+        _msg_enviar = _msg_limpo
+    except Exception as _e_guarda:
+        try:
+            log("[Telegram] Guarda de imagem markdown falhou: %s" % _e_guarda)
+        except Exception:
+            pass
+        _msg_enviar = msg
+    try:
+        ok = enviar_telegram_longo(_msg_enviar, chat_id=chat_id, reply_markup=reply_markup)
     except Exception as e:
         log("[Telegram] Falha ao enviar mensagem: %s" % e)
         return False
     if ok:
-        _tg_falar(msg, chat_id)
+        _tg_falar(_msg_enviar, chat_id)
     return bool(ok)
 
 
@@ -12704,16 +12794,27 @@ def _zeus_repeticao_nota(texto):
     não regista (o registo acontece 1x no topo de
     _assistente_responder_interno). A nota é a do turno EFETIVO
     (isenção > trivial > repetição — C10/C11): a delegação vive
-    AQUI DENTRO, então os DOIS call sites (13305, caminho LLM;
-    13411, fallback gerar_resposta) ganham a nota nova sem mudar.
-    Sem o módulo, o fallback usa os literais novos do C7b (nunca
-    os brandos antigos)."""
+    AQUI DENTRO, então os DOIS call sites (caminho LLM em
+    _assistente_responder_interno; fallback gerar_resposta) ganham
+    a nota nova sem mudar. Sem o módulo, o fallback usa os
+    literais novos do C7b (nunca os brandos antigos)."""
     try:
         chave = _assistente_normalizar(texto)
         if not chave:
             return ""
         estado = _ZEUS_REPETICAO_ESTADO.get(chave)
         if estado is None:
+            # B4 (bravo de 1a vez, 2026-12-09): sem registo — a
+            # nota foi pedida sem passar pelo topo de
+            # _assistente_responder_interno (ex.: gerar_resposta
+            # apos excecao antes do registo). A pergunta trivial
+            # de primeira vez ganha a nota do mesmo jeito; sem o
+            # modulo, "" (nao ha literal trivial no fallback).
+            if _avatar_conversa is not None:
+                try:
+                    return _avatar_conversa.nota_para_turno(1, texto)
+                except Exception:
+                    pass
             return ""
         n = int(estado.get("n", 0))
         if _avatar_conversa is not None:
@@ -12757,6 +12858,67 @@ def _assistente_responder(texto, chat_id):
         except Exception:
             pass
         return None
+
+
+def _ponte_classificar_tipo(texto):
+    """Tipo da ponte ("imagem" | "video" | "edicao_foto" | "marketing" |
+    "avatar" | None) pelo pedido, ou None quando nao e pedido de midia.
+
+    Ordem: (1) detectar_tipo_midia (palavras foto/imagem/video);
+    (2) palavras de avatar/marketing (regra minima do §4.2);
+    (3) gatilhos das SEMENTES do cerebro (casar_gatilhos, com a
+    guarda N1 de pergunta) — cobre pedidos de edicao/marketing sem
+    as palavras foto/imagem/video ("coloca alguem do lado",
+    "troca o fundo", "como se fosse numa praia" -> edicao_foto).
+    Sem a etapa (3), esse pedido caia na LLM, que inventava um link
+    markdown de imagem. A primeira semente que casa decide (ordem de
+    SEMENTES) — a mesma ordem em que o resolver tenta os executores.
+    Nunca levanta (devolve None na duvida)."""
+    try:
+        _tipo = _CEREBRO_SKILLS_MOD.detectar_tipo_midia(texto)
+        if _tipo is not None:
+            return _tipo
+        _t = (texto or "").lower()
+        if "avatar" in _t:
+            return "avatar"
+        if any(p in _t for p in (
+                "marketing", "anuncio", "propaganda", "flyer",
+                "cartaz", "post de")):
+            return "marketing"
+        for _semente in (_CEREBRO_SKILLS_MOD.SEMENTES or []):
+            if _CEREBRO_SKILLS_MOD.casar_gatilhos(texto, _semente):
+                _rota = _semente.get("rota")
+                if _rota == "midia:editar":
+                    return "edicao_foto"
+                if _rota == "midia:marketing":
+                    return "marketing"
+                if _rota == "midia:imagem":
+                    return "imagem"
+                if _rota == "midia:video":
+                    return "video"
+    except Exception:
+        return None
+    return None
+
+
+def _ponte_foto_pendente(chat_id):
+    """Foto pendente (bytes, mime) para a ponte, ou (None, None).
+
+    Le _FOTO_PENDENTE (foto mandada sem legenda, TTL 10 min): se
+    expirou, tira da pendencia e devolve (None, None). O mime vem de
+    _mime_img_bot (magic bytes). Nunca levanta."""
+    try:
+        _pend = _FOTO_PENDENTE.get(str(chat_id)) or {}
+        if (_pend and (time.time() - float(_pend.get("ts") or 0)
+                       > _FOTO_PENDENTE_TTL_SEG)):
+            _FOTO_PENDENTE.pop(str(chat_id), None)
+            return None, None
+        _foto = (_pend or {}).get("bytes")
+        if not _foto:
+            return None, None
+        return _foto, _mime_img_bot(_foto)
+    except Exception:
+        return None, None
 
 
 def _assistente_responder_interno(texto, chat_id):
@@ -13275,16 +13437,24 @@ def _assistente_responder_interno(texto, chat_id):
             _res_falhou = (_PONTE_MOD is not None
                            and _PONTE_MOD.deve_escalar(_res_skill))
             if (ZEUS_PONTE_OK and _res_falhou):
-                _tipo_ponte = _CEREBRO_SKILLS_MOD.detectar_tipo_midia(texto)
-                if _tipo_ponte is None:
-                    _t = texto.lower()
-                    if "avatar" in _t:
-                        _tipo_ponte = "avatar"
-                    elif any(p in _t for p in (
-                            "marketing", "anuncio", "propaganda", "flyer",
-                            "cartaz", "post de")):
-                        _tipo_ponte = "marketing"
+                # Classificacao pela mesma regra do bot (§4.2), com
+                # gatilhos das sementes (edicao/marketing sem a palavra
+                # foto/imagem/video) — ver _ponte_classificar_tipo.
+                _tipo_ponte = _ponte_classificar_tipo(texto)
                 if _tipo_ponte:
+                    # edicao_foto precisa da FOTO: sem foto pendente
+                    # neste chat, NAO escalar — a resposta honesta do
+                    # executor vale ("sem foto..."). O MISS descarta o
+                    # erro do executor, entao o hook reemite aqui a
+                    # mensagem honesta equivalente (mesmo texto do
+                    # executor midia:editar), em vez de cair na LLM.
+                    _foto_ponte = None
+                    _foto_mime_ponte = None
+                    if _tipo_ponte == "edicao_foto":
+                        _foto_ponte, _foto_mime_ponte = _ponte_foto_pendente(chat_id)
+                        if not _foto_ponte:
+                            return ("❌ sem foto — envia uma foto com a "
+                                    "legenda do que fazer com ela.")
                     # N2: a lista duravel de pendentes (sobrevive ao
                     # restart) e passada para o escalar — o mesmo
                     # pedido nao cria um segundo job depois de restart.
@@ -13293,9 +13463,16 @@ def _assistente_responder_interno(texto, chat_id):
                     _esc = _PONTE_MOD.escalar_para_muse(
                         _PONTE_MOD.adaptador_github(), texto, _tipo_ponte,
                         "telegram", chat_id,
+                        foto_bytes=_foto_ponte,
+                        foto_mime=_foto_mime_ponte,
                         pendentes=_pend_ponte,
                         pendentes_atuais=len(_pend_ponte))
                     if _esc.get("ok"):
+                        # A foto pendente foi consumida pelo job: tira
+                        # da pendencia para nao reeditar a mesma foto
+                        # numa proxima mensagem.
+                        if _tipo_ponte == "edicao_foto":
+                            _FOTO_PENDENTE.pop(str(chat_id), None)
                         # Nao duplicar a entrada quando o escalar
                         # reutilizou um job duravel (duplicado=True).
                         _ids_pend = {p.get("job_id") for p in _pend_ponte
@@ -13385,9 +13562,13 @@ def _assistente_responder_interno(texto, chat_id):
     _nota_rep = _zeus_repeticao_nota(texto)
     if _nota_rep:
         system += "\n" + _nota_rep
-    ok, resposta = _assistente_chamar_nvidia(texto, system=system)
+    # Groq PRIMEIRO no chat (teste de velocidade, 2026-12-09,
+    # aprovado pelo Danilo): "1*1" no app levou ~30 s com a
+    # NVIDIA primeiro. NVIDIA continua como fallback imediato.
+    # O TRADE nao passa aqui (cadeia propria em chamar_ia).
+    ok, resposta = _assistente_chamar_groq(texto, system=system)
     if not ok or not resposta:
-        ok, resposta = _assistente_chamar_groq(texto, system=system)
+        ok, resposta = _assistente_chamar_nvidia(texto, system=system)
     if ok and resposta:
         if _tentou_fonte:
             # Honestidade: a fonte salva falhou e a resposta veio da LLM.
@@ -13519,7 +13700,13 @@ def gerar_resposta(texto):
 
     if _nota_rep:
         prompt += _nota_rep + "\n"
-    resp = chamar_ia(prompt, contexto)
+    # Groq PRIMEIRO no chat (teste de velocidade, 2026-12-09):
+    # mesma ordem do caminho principal; o trade nao passa aqui
+    # (nenhum call site do trade passa `ordem` a chamar_ia).
+    resp = chamar_ia(
+        prompt, contexto,
+        ordem=(chamar_groq, chamar_nvidia, chamar_gemini,
+               chamar_ollama_bot))
     if resp and _FONTES_MOD is not None and _urls_web:
         # Caminhos aprendidos: aprende a fonte a partir das URLs da
         # busca (o texto do contexto nao traz URLs; elas vao junto).
