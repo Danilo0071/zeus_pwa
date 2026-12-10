@@ -1,0 +1,21 @@
+{
+  "job_id": "PT-20261210-121420-EB0C",
+  "criado_em": "2026-12-10T12:14:20-03:00",
+  "criado_ts": 1796915660.0899723,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "estudo",
+  "pedido": "estudo Tendência, volume e confirmação de entrada em futuros",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é um trader especialista em futuros e alavancagem controlada. Crie e acumule um guia prático e direto em português do Brasil sobre: Tendência, volume e confirmação de entrada em futuros.\nFoque em leitura de gráficos, estrutura de mercado, pontos de entrada/saída, stop loss, alavancagem segura, impacto de taxas/funding no lucro líquido e prevenção de perdas excessivas.\nContexto atual e fontes diretas:\nBinance BTCUSDT: preço=48000.00 | var24h=-4.905% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3160452.7012 | Mark=47989.60000000 | FundingRate=+0.0100%\nThe sources provide information on how to use Binance Futures, including the process of entering and managing positions, and the difference between isolated and cross margin modes. They mention the importance of indicators like the entry price, marking price, liquidation price, and unrealized PnL. However, they do not provide specific details on trend, volume, or confirmation of entry in leveraged futures. The sources also discuss technical analysis tools like candlestick patterns, technical indicators, and volume for identifying trends. The premise of specific trend, volume, and entry confirmation details is not supported by the provided sources.\n- Como usar futuros na Binance? Guia 2026 de alavancagem, liquidação, taxa de financiamento e taxas: # 2. Como usar futuros na App da Binance? 7 passos de abrir a fechar\n## Passo 1: entre na página de futuros da Binance\nSe for a sua primeira vez, a Binance pode pedir para completar um questionário de risco, confirmar acordos ou outro processo de adm\n- Binance Futures - cryptobrasil.wiki: # Binance Futures\n## Análise Técnica e Análise Fundamentalista\n* Análise Técnica: Envolve o estudo de gráficos de preços, padrões de velas (Candlestick Patterns), Indicadores Técnicos (Technical Indicators) (como Médias Móveis, RSI, MACD) e Volume (V\n",
+  "dados": {
+    "tema": "Tendência, volume e confirmação de entrada em futuros",
+    "base_anterior": "",
+    "licoes_txt": "",
+    "contexto": "Binance BTCUSDT: preço=48000.00 | var24h=-4.905% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3160452.7012 | Mark=47989.60000000 | FundingRate=+0.0100%\nThe sources provide information on how to use Binance Futures, including the process of entering and managing positions, and the difference between isolated and cross margin modes. They mention the importance of indicators like the entry price, marking price, liquidation price, and unrealized PnL. However, they do not provide specific details on trend, volume, or confirmation of entry in leveraged futures. The sources also discuss technical analysis tools like candlestick patterns, technical indicators, and volume for identifying trends. The premise of specific trend, volume, and entry confirmation details is not supported by the provided sources.\n- Como usar futuros na Binance? Guia 2026 de alavancagem, liquidação, taxa de financiamento e taxas: # 2. Como usar futuros na App da Binance? 7 passos de abrir a fechar\n## Passo 1: entre na página de futuros da Binance\nSe for a sua primeira vez, a Binance pode pedir para completar um questionário de risco, confirmar acordos ou outro processo de adm\n- Binance Futures - cryptobrasil.wiki: # Binance Futures\n## Análise Técnica e Análise Fundamentalista\n* Análise Técnica: Envolve o estudo de gráficos de preços, padrões de velas (Candlestick Patterns), Indicadores Técnicos (Technical Indicators) (como Médias Móveis, RSI, MACD) e Volume (V"
+  },
+  "chave_decisao": "estudo:tendncia_volume_e_confirm",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
