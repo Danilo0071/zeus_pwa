@@ -1481,25 +1481,30 @@ def analisar_lote_llm(fn_llm, itens):
 # Varredura periodica (o bot chama a cada ~20 min, 24h)
 # ---------------------------------------------------------------------------
 
-def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
-                         agora=None):
-    """Uma varredura: busca os feeds, classifica (LLM em lote para os
-    itens novos/relevantes; regras como fallback), salva no B2.
-    Devolve (resumo, erro). erro=True = B2 ilegivel (nada foi escrito).
-    Falha de fonte ou de LLM vira entrada em resumo["falhas"] e a
-    varredura segue — fail-open, o trader nunca trava por aqui."""
+def coletar_varredura(http_get, b2_get, b2_existe, agora=None):
+    """Fase 1 da varredura (SEM LLM): busca os feeds, separa os itens
+    novos/relevantes para o lote e classifica por regras o resto.
+
+    Devolve ``(candidatos_llm, novos_registros, resumo_base, erro)``.
+    ``erro=True`` = B2 ilegivel (nada foi escrito, a varredura
+    aborta). ``candidatos_llm`` sao os itens para o lote (cada um
+    com ``par`` e ``eh_boato_candidato`` ja resolvidos);
+    ``novos_registros`` sao os itens classificados por regras (com
+    id ja atribuido); ``resumo_base`` traz ``fontes_ok``,
+    ``fontes_falha`` e ``falhas`` da coleta. A fase 2
+    (``aplicar_resultado_lote``) faz o merge + salvamento com dados
+    FRESCOS do B2 — e a fase que roda quando o veredito da ponte
+    chega. Ponte de trade (S1): o bot chama esta fase, escreve o
+    job PT ``sentimento_lote`` com os candidatos e so aplica quando
+    o veredito chega; sem candidatos, aplica direto com regras.
+    Nunca levanta (falha de fonte vira entrada em ``falhas``)."""
     agora_ts = _para_ts(agora)
-    resumo = {"novas_noticias": 0, "novos_boatos": 0, "llm_chamadas": 0,
-              "falhas": [], "fontes_ok": [], "fontes_falha": [],
-              "alertas_fora_do_leque": [], "boatos_fortes_pendentes": [],
-              "leque": []}
+    resumo_base = {"falhas": [], "fontes_ok": [], "fontes_falha": []}
     dados, erro = carregar_estudos(b2_get, b2_existe)
     if erro or dados is None:
-        return resumo, True
-    # Leque aberto de verdade: sem a chave, a primeira varredura apos
-    # o deploy cria ancora BTC + vaga vazia (antes, o leque legado
-    # BTC/ETH/SOL/BNB valia para sempre — ver garantir_leque_inicial).
-    garantir_leque_inicial(dados, agora_ts)
+        return [], [], resumo_base, True
+    # O leque inicial e criado na fase 2 (aplicar), sobre os dados
+    # frescos — aqui os dados so servem para ja_vistos.
     ja_vistos = set()
     for chave in ("noticias", "boatos"):
         lista = dados.get(chave)
@@ -1509,8 +1514,6 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
                     ja_vistos.add(_chave_dedup(item))
     candidatos_llm = []
     novos_registros = []
-    calib = dados.get("calibracao_boatos") if isinstance(
-        dados.get("calibracao_boatos"), dict) else None
     http = http_get or http_get_padrao
     for fonte in FONTES:
         try:
@@ -1519,13 +1522,13 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
         except Exception as exc:
             erro_feed = True
             itens = []
-            resumo["falhas"].append("%s: %s" % (fonte["nome"], exc))
+            resumo_base["falhas"].append("%s: %s" % (fonte["nome"], exc))
         if erro_feed:
-            resumo["fontes_falha"].append(fonte["nome"])
-            resumo["falhas"].append("%s: feed ilegivel/fora do ar"
-                                    % fonte["nome"])
+            resumo_base["fontes_falha"].append(fonte["nome"])
+            resumo_base["falhas"].append("%s: feed ilegivel/fora do ar"
+                                         % fonte["nome"])
             continue
-        resumo["fontes_ok"].append(fonte["nome"])
+        resumo_base["fontes_ok"].append(fonte["nome"])
         for bruto in itens:
             item = {"titulo": bruto.get("titulo") or "",
                     "url": bruto.get("url") or "",
@@ -1555,19 +1558,58 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
                              "registrado_ts": agora_ts,
                              "id": "NOT-%d-%d" % (agora_ts, len(novos_registros))})
                 novos_registros.append(item)
-    # Lote unico de LLM (no maximo 1 chamada por varredura).
-    resultados_llm, chamadas, falha_llm = analisar_lote_llm(
-        fn_llm, candidatos_llm)
-    resumo["llm_chamadas"] = chamadas
-    if falha_llm:
-        resumo["falhas"].append(falha_llm)
+    return candidatos_llm, novos_registros, resumo_base, False
+
+
+def aplicar_resultado_lote(b2_get, b2_existe, b2_put, candidatos_llm,
+                           resultados_llm, novos_registros,
+                           resumo_base=None, chamadas=0, agora=None):
+    """Fase 2 da varredura: merge do lote (LLM ou veredito da ponte)
+    com as regras, dedup, alertas e salvamento no B2.
+
+    ``resultados_llm``: dict ``{idx: analise}`` no mesmo formato de
+    ``analisar_lote_llm`` (``sentimento``, ``motivo``, ``boato``,
+    ``moedas``, ``probabilidade``, ``tipo_evento``, ``moeda``).
+    ``chamadas``: quantas chamadas de LLM o lote custou (0 quando o
+    veredito veio da ponte). Devolve ``(resumo, erro)``; ``erro=True``
+    = B2 ilegivel (nada foi escrito — os itens NAO foram salvos e
+    serao re-coletados na proxima varredura). A escrita e idempotente
+    (dedup por ``_chave_dedup`` contra os dados FRESCOS): re-aplicar
+    o mesmo lote nao duplica registros. Falha de LLM ja vem como
+    entrada em ``resumo_base["falhas"]``."""
+    agora_ts = _para_ts(agora)
+    resumo = {"novas_noticias": 0, "novos_boatos": 0, "llm_chamadas": chamadas,
+              "falhas": list((resumo_base or {}).get("falhas") or []),
+              "fontes_ok": list((resumo_base or {}).get("fontes_ok") or []),
+              "fontes_falha": list((resumo_base or {}).get("fontes_falha") or []),
+              "alertas_fora_do_leque": [], "boatos_fortes_pendentes": [],
+              "leque": []}
+    dados, erro = carregar_estudos(b2_get, b2_existe)
+    if erro or dados is None:
+        return resumo, True
+    # Leque aberto de verdade: sem a chave, a primeira varredura apos
+    # o deploy cria ancora BTC + vaga vazia (antes, o leque legado
+    # BTC/ETH/SOL/BNB valia para sempre — ver garantir_leque_inicial).
+    garantir_leque_inicial(dados, agora_ts)
+    calib = dados.get("calibracao_boatos") if isinstance(
+        dados.get("calibracao_boatos"), dict) else None
+    # Dedup contra os dados FRESCOS (a coleta foi ha minutos e outro
+    # processo pode ter salvo os mesmos itens; re-aplicar tambem nao
+    # pode duplicar).
+    ja_vistos = set()
+    for chave in ("noticias", "boatos"):
+        lista = dados.get(chave)
+        if isinstance(lista, list):
+            for item in lista:
+                if isinstance(item, dict):
+                    ja_vistos.add(_chave_dedup(item))
     # Corroboracao de boatos: mesma chave em 2+ fontes.
     chaves_boato = {}
-    for item in candidatos_llm:
-        if item["eh_boato_candidato"]:
+    for item in (candidatos_llm or []):
+        if item.get("eh_boato_candidato"):
             chave = _chave_boato(item)
-            chaves_boato.setdefault(chave, set()).add(item["fonte"])
-    for idx, item in enumerate(candidatos_llm):
+            chaves_boato.setdefault(chave, set()).add(item.get("fonte"))
+    for idx, item in enumerate(candidatos_llm or []):
         analise = resultados_llm.get(idx)
         if analise is not None:
             sentimento = analise["sentimento"]
@@ -1638,6 +1680,11 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
                                     % ((item.get("titulo") or "")[:80], int(item.get("probabilidade") or 0), item.get("fonte") or "?"))
         novos_registros.append(item)
     for item in novos_registros:
+        # Dedup contra os dados frescos: re-aplicar o mesmo lote
+        # (ou um item salvo por outra passada) nao duplica.
+        if _chave_dedup(item) in ja_vistos:
+            continue
+        ja_vistos.add(_chave_dedup(item))
         chave = "boatos" if item.get("tipo") == "boato" else "noticias"
         lista = dados.get(chave)
         if not isinstance(lista, list):
@@ -1663,6 +1710,39 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
     if not _salvar_estudos(b2_put, dados):
         return resumo, True
     return resumo, False
+
+
+def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
+                         agora=None):
+    """Uma varredura: busca os feeds, classifica (LLM em lote para os
+    itens novos/relevantes; regras como fallback), salva no B2.
+    Devolve (resumo, erro). erro=True = B2 ilegivel (nada foi escrito).
+    Falha de fonte ou de LLM vira entrada em resumo["falhas"] e a
+    varredura segue — fail-open, o trader nunca trava por aqui.
+
+    Wrapper sincrono sobre coletar_varredura + analisar_lote_llm +
+    aplicar_resultado_lote (o caminho da ponte usa as fases
+    separadas: coletar, job PT ``sentimento_lote``, aplicar quando o
+    veredito chega)."""
+    candidatos_llm, novos_registros, resumo_base, erro = coletar_varredura(
+        http_get, b2_get, b2_existe, agora=agora)
+    if erro:
+        resumo = {"novas_noticias": 0, "novos_boatos": 0, "llm_chamadas": 0,
+                  "falhas": list(resumo_base.get("falhas") or []),
+                  "fontes_ok": list(resumo_base.get("fontes_ok") or []),
+                  "fontes_falha": list(resumo_base.get("fontes_falha") or []),
+                  "alertas_fora_do_leque": [],
+                  "boatos_fortes_pendentes": [], "leque": []}
+        return resumo, True
+    # Lote unico de LLM (no maximo 1 chamada por varredura).
+    resultados_llm, chamadas, falha_llm = analisar_lote_llm(
+        fn_llm, candidatos_llm)
+    if falha_llm:
+        resumo_base["falhas"].append(falha_llm)
+    return aplicar_resultado_lote(
+        b2_get, b2_existe, b2_put, candidatos_llm, resultados_llm,
+        novos_registros, resumo_base=resumo_base, chamadas=chamadas,
+        agora=agora)
 
 
 # ---------------------------------------------------------------------------
