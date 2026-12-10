@@ -708,6 +708,26 @@ def resolver_pedido(pedido, b2_get, b2_put, executores, buscar_web_fn=None,
         rotas_tentadas = ["midia:imagem"]
     elif tipo == "video":
         rotas_tentadas = ["midia:video"]
+    if not rotas_tentadas:
+        # Fallback (roteamento de midia, 2026-12-09): quando o pedido
+        # nao tem as palavras foto/imagem/video, detectar_tipo_midia
+        # volta None e NENHUMA rota de midia e tentada -- nem do
+        # registro (o filtro B7 abaixo descarta midia:* quando o tipo
+        # e None). Mas os gatilhos das SEMENTES cobrem pedidos de
+        # edicao/marketing sem essas palavras ("coloca alguem do
+        # lado", "troca o fundo", "como se fosse numa praia" ->
+        # midia:editar; "divulga" -> midia:marketing): casar_gatilhos
+        # (com a guarda N1 de pergunta) decide a rota. Sem foto
+        # anexada, o executor de edicao responde com honestidade
+        # pedindo a foto; sem executor para a rota, o MISS segue para
+        # "falha" como antes. As SEMENTES (canonicas, no modulo) sao
+        # a fonte -- nao o registro do B2, que pode estar vazio ou
+        # desatualizado.
+        for _semente in SEMENTES:
+            if casar_gatilhos(pedido, _semente):
+                _rota_semente = _semente.get("rota")
+                if _rota_semente and _rota_semente not in rotas_tentadas:
+                    rotas_tentadas.append(_rota_semente)
     # Rotas genericas registradas, na ordem do registro.
     # B7: rota de midia so entra quando o pedido e de midia DAQUELE
     # tipo. Sem isso, depois do primeiro uso de midia o MISS tentava

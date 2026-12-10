@@ -838,6 +838,66 @@ def _cerebro_garantir_sementes_app():
         pass
 
 
+def _ponte_token_github():
+    """Token do GitHub para a ponte no app (L1).
+
+    O modulo da ponte so le o token de os.environ, mas o app le a
+    chave dos Streamlit Secrets (via _zf_agentes_segredo) e nunca a
+    exporta para o env — sem o token explicito, a escalada no app
+    falha com "sem chave do GitHub". Devolve "" quando nao ha chave
+    (o adaptador volta a se comportar como antes: leitura publica
+    funciona, escrita falha com honestidade). Nunca levanta."""
+    try:
+        _fn = _G.get("_zf_agentes_segredo")
+        if callable(_fn):
+            _tok = (_fn("GITHUB_API_KEY") or _fn("GITHUB_TOKEN") or "").strip()
+            if _tok:
+                return _tok
+    except Exception:
+        pass
+    try:
+        return (os.environ.get("GITHUB_API_KEY", "")
+                or os.environ.get("GITHUB_TOKEN", "") or "").strip()
+    except Exception:
+        return ""
+
+
+def _ponte_classificar_tipo(t):
+    """Tipo da ponte no app (mesma regra do bot, §4.2).
+
+    Ordem: detectar_tipo_midia, palavras de avatar/marketing,
+    gatilhos das SEMENTES (casar_gatilhos). Devolve None quando nao
+    e pedido de midia. Nunca levanta."""
+    try:
+        _mod = _G.get("_cerebro_skills")
+        if _mod is None:
+            return None
+        _tipo = _mod.detectar_tipo_midia(t)
+        if _tipo is not None:
+            return _tipo
+        _ta = (t or "").lower()
+        if "avatar" in _ta:
+            return "avatar"
+        if any(p in _ta for p in (
+                "marketing", "anuncio", "propaganda", "flyer",
+                "cartaz", "post de")):
+            return "marketing"
+        for _semente in (_mod.SEMENTES or []):
+            if _mod.casar_gatilhos(t, _semente):
+                _rota = _semente.get("rota")
+                if _rota == "midia:editar":
+                    return "edicao_foto"
+                if _rota == "midia:marketing":
+                    return "marketing"
+                if _rota == "midia:imagem":
+                    return "imagem"
+                if _rota == "midia:video":
+                    return "video"
+    except Exception:
+        return None
+    return None
+
+
 def processar_prompt(prompt: str) -> str:
     t = (prompt or "").strip()
     if not t:
@@ -877,21 +937,27 @@ def processar_prompt(prompt: str) -> str:
             _ponte_app = _G.get("_ponte_muse")
             if (_ponte_app is not None
                     and _ponte_app.deve_escalar(_res)):
-                _tipo = _G["_cerebro_skills"].detectar_tipo_midia(t)  # "imagem"|"video"|None
-                if _tipo is None:
-                    # marketing/avatar: mesma classificacao minima do
-                    # bot (§4.2) -- o RELATORIO §5.1 so citava ("como
-                    # no bot") sem trazer o codigo; sem isto, pedido
-                    # de marketing/avatar nunca escalaria no app.
-                    _ta = t.lower()
-                    if "avatar" in _ta:
-                        _tipo = "avatar"
-                    elif any(p in _ta for p in (
-                            "marketing", "anuncio", "propaganda", "flyer",
-                            "cartaz", "post de")):
-                        _tipo = "marketing"
+                # Classificacao pela mesma regra do bot (§4.2),
+                # com gatilhos das sementes (edicao/marketing sem a
+                # palavra foto/imagem/video) — ver _ponte_classificar_tipo.
+                _tipo = _ponte_classificar_tipo(t)
                 if _tipo:
-                    _gh = _ponte_app.adaptador_github()
+                    # edicao_foto sem foto: nao escalar. No chat do
+                    # app a foto vai pelo campo "Foto no chat", que
+                    # tem fluxo proprio (render_foto_chat); o prompt
+                    # de texto nunca traz foto. A resposta honesta
+                    # do executor vale (mesmo texto do dispatch
+                    # abaixo, que a origem "falha" nao alcanca).
+                    if _tipo == "edicao_foto":
+                        _err_foto = ("❌ Para editar, envia a foto no campo "
+                                     "“📷 Foto no chat” e escreve o que fazer "
+                                     "com ela.")
+                        _registrar(t, _err_foto)
+                        return _err_foto
+                    # L1: token explicito — o app le a chave dos
+                    # Secrets e nunca a exporta para o env.
+                    _gh = _ponte_app.adaptador_github(
+                        token=_ponte_token_github())
                     _pend = st.session_state.get("ponte_muse_pendentes") or []
                     # N2: a lista duravel de pendentes (session_state)
                     # e passada para o escalar — o mesmo pedido nao cria
