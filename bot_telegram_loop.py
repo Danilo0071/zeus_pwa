@@ -758,6 +758,15 @@ def _b2_ttl(chave, posicao_aberta=False):
         return 60 if (chave == "memoria/estado_trade.json" and posicao_aberta) else 300
 
 
+# LEQUE-R2 (intercalamento): ultima fonte que serviu cada chave com
+# sucesso ("R2" | "B2") — side-channel p/ o log de fonte do leque
+# (2d). So e registrado em download OK; falha nao sobrescreve.
+_B2_ULTIMA_FONTE = {}
+# LEQUE-R2: chaves cujo desvio p/ o R2 (fatia do B2 esgotada) ja foi
+# logado neste processo (1x por chave — nao encher o log).
+_B2_DESVIO_R2_LOGADO = set()
+
+
 def _b2_tentar_r2(nome_arquivo, usar_cache=False):
     """Tentativa de leitura no R2. Devolve ("ok", dados) | ("ausente",
     None) | ("corrompido", None) | ("erro", None). Nunca levanta.
@@ -783,6 +792,7 @@ def _b2_tentar_r2(nome_arquivo, usar_cache=False):
             if len(_cache_b2_arquivos) > 300:
                 _cache_b2_arquivos.clear()
             _cache_b2_arquivos[nome_arquivo] = _r2_dados_json
+        _B2_ULTIMA_FONTE[nome_arquivo] = "R2"
         return "ok", _r2_dados_json
     if _r2_estado == "ausente":
         return "ausente", None
@@ -842,6 +852,7 @@ def _b2_tentar_b2(nome_arquivo, usar_cache=False, r2_ausente=False):
                 if len(_cache_b2_arquivos) > 300:
                     _cache_b2_arquivos.clear()
                 _cache_b2_arquivos[nome_arquivo] = dados
+            _B2_ULTIMA_FONTE[nome_arquivo] = "B2"
             return "ok", dados
         if r.status_code == 404:
             return "ausente", None
@@ -893,8 +904,31 @@ def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
             return "erro", None
     except Exception:
         pass
+    # NB6: o cache vem ANTES do desvio — com a chave em cache nao
+    # ha rede nenhuma (nem no R2); o portao pode_baixar acima ja
+    # garantiu a allowlist.
     if usar_cache and nome_arquivo in _cache_b2_arquivos:
         return "ok", _cache_b2_arquivos[nome_arquivo]
+    # LEQUE-R2 (2a — desvio quando a fatia esgota): com a fatia
+    # diaria do B2 esgotada, o B2 NAO e tentado (nem como segunda
+    # fonte): servir so pelo R2. O R2 e a UNICA fonte — se ele
+    # nao tiver a chave, nao da p/ provar "ausente" sem consultar
+    # o B2, entao o R2-ausente vira "erro" aqui (o mapeamento p/
+    # "erro" e deste desvio, nao do _b2_tentar_r2). O invariante
+    # de "ausente" (so com os dois 404) fica preservado.
+    try:
+        from zeus_b2_regra import orcamento_degradado as _orc_degradado
+        if _orc_degradado("bot"):
+            if nome_arquivo not in _B2_DESVIO_R2_LOGADO:
+                _B2_DESVIO_R2_LOGADO.add(nome_arquivo)
+                log("[B2-Regra] fatia do B2 esgotada — %s servido so pelo R2."
+                    % nome_arquivo)
+            _est, _dados = _b2_tentar_r2(nome_arquivo, usar_cache)
+            if _est == "ok":
+                return "ok", _dados
+            return "erro", None
+    except Exception:
+        pass
     # R2-ESPELHO: decide a fonte da leitura. Sem a decisão (módulo
     # ausente), preserva o comportamento antigo: R2 primeiro.
     _r2_primeiro = True
@@ -911,6 +945,17 @@ def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
             return "ok", _dados
         if _est == "corrompido":
             return "erro", None
+        # LEQUE-R2 (2a): com a fatia diaria do B2 esgotada, o
+        # fallback p/ o B2 NAO acontece — o R2 errou/faltou e o B2
+        # esta fora: devolve "erro" (nunca "ausente" — sem
+        # consultar o B2 nao da p/ provar ausencia). Sem o modulo
+        # da regra, segue o fallback antigo.
+        try:
+            from zeus_b2_regra import orcamento_degradado as _orc_deg2
+            if _orc_deg2("bot"):
+                return "erro", None
+        except Exception:
+            pass
         return _b2_tentar_b2(nome_arquivo, usar_cache,
                              r2_ausente=(_est == "ausente"))
     # B2 primeiro: se o B2 falhar ou não tiver a chave, última chance
@@ -1027,7 +1072,14 @@ def b2_salvar(nome_arquivo, dados):
         # tem guarda anti-reentrância, então chamar aqui é seguro).
         try:
             from zeus_r2_espelho import curar_b2_pendente as _r2_curar
-            _r2_curar(b2_salvar, log_fn=log)
+            # Cura merge-first (LEQUE-R2, 2a correcao, B1 persistente):
+            # sem ler_b2 a cura copiava a copia do R2 por cima do B2
+            # as cegas — depois de um save so-R2 de estudos, o
+            # proximo PUT bem-sucedido de QUALQUER chave apagaria as
+            # chaves pre-06:03 do B2 com o dict parcial do R2. Com
+            # ler_b2 a cura funde por frescor (e nao escreve nada com
+            # o B2 ilegivel), igual a manutencao de fundo.
+            _r2_curar(b2_salvar, log_fn=log, ler_b2=_b2_ler_somente)
         except Exception:
             pass
         return True
@@ -2694,7 +2746,7 @@ def _limiar_estudos_gravar(novos, cfg_override=None):
             cfg["erros_24h"] = int(_limiar_contadores.get("erros_24h") or 0)
             cfg["contadores_data"] = _limiar_contadores.get("data") or _limiar_data_hoje()
             dados["limiar_config"] = cfg
-            ok = _seguro(b2_salvar, LIMIAR_ESTUDOS_B2, dados)
+            ok = _seguro(_estudos_salvar, LIMIAR_ESTUDOS_B2, dados)
             if ok:
                 _limiar_config_cache = dict(cfg)
                 _limiar_config_cache_ts = time.time()
@@ -3435,6 +3487,14 @@ def _leque_pares_cache():
     except Exception:
         pass
     _leque_cache.update(ts=agora, pares=list(pares), b2_ok=b2_ok)
+    # LEQUE-R2 (2d): registra qual fonte serviu a leitura
+    # fresca (B2/R2) — prova o intercalamento ao vivo; falha
+    # nao loga (a fonte guardada seria de leitura anterior).
+    if b2_ok:
+        _fonte = _B2_ULTIMA_FONTE.get(GRUPO_ESTUDOS_B2)
+        if _fonte:
+            _leque_cache["fonte"] = _fonte
+            log("[Leque] fonte: %s (leitura fresca)." % _fonte)
     return list(pares)
 
 
@@ -3472,6 +3532,9 @@ def _leque_info_job():
                             "motivo": str(vaga.get("motivo") or "")[:200],
                             "decidido_ts": vaga.get("decidido_ts") or 0,
                             "decidido_por": str(vaga.get("decidido_por") or "")[:40],
+                            "travada": bool(vaga.get("travada")),
+                            "travada_em": vaga.get("travada_em") or 0,
+                            "motivo_trava": str(vaga.get("motivo_trava") or "")[:200],
                         })
         b2_ok = bool(_leque_cache.get("b2_ok"))
         if not b2_ok:
@@ -3482,21 +3545,40 @@ def _leque_info_job():
             origem = "vazio"
         else:
             origem = "legado"
+        # LEQUE-R2: a trava aparece no relato (a ponte pesa a trava
+        # nos vereditos) e a fonte da ultima leitura fresca.
+        _travada = None
+        if _SENTIMENTO_MOD is not None:
+            _travada = _seguro(_SENTIMENTO_MOD.vaga_travada, dados)
+        _trava_txt = None
+        if _travada:
+            _trava_txt = ("vaga travada em %s desde %s (%s)"
+                          % (_travada.get("par"),
+                             _fmt_dt(_travada.get("travada_em") or 0),
+                             str(_travada.get("motivo_trava") or "")[:80]))
         return {"vagas": vagas, "origem": origem, "b2_legivel": b2_ok,
-                "pares_operaveis": list(pares)}
+                "pares_operaveis": list(pares),
+                "trava": _trava_txt,
+                "fonte": _leque_cache.get("fonte") or "desconhecida"}
     except Exception:
         return {"vagas": [], "origem": "desconhecido", "b2_legivel": False,
-                "pares_operaveis": list(WATCHLIST_SYMBOLS) or [BINANCE_SYMBOL]}
+                "pares_operaveis": list(WATCHLIST_SYMBOLS) or [BINANCE_SYMBOL],
+                "trava": None, "fonte": "desconhecida"}
 
 
 def _vigia_sugestao_prompt(resumo, info):
     """Prompt do job vigia_sugestao: o achado do vigia, com os numeros,
     e o formato exato do veredito esperado (ACEITAR/IGNORAR + vaga)."""
     linhas = ["Vigia — varredura de 20 min (mercado + leque)."]
-    linhas.append("Leque agora: %s (origem: %s; B2 %s)." % (
-        ", ".join(p["par"] for p in info.get("vagas") or [])
+    linhas.append("Leque agora: %s (origem: %s; B2 %s; fonte: %s)." % (
+        ", ".join(p["par"] + (" (travada)" if p.get("travada") else "")
+                  for p in info.get("vagas") or [])
         or "VAZIO", info.get("origem") or "?",
-        "legivel" if info.get("b2_legivel") else "ilegivel"))
+        "legivel" if info.get("b2_legivel") else "ilegivel",
+        info.get("fonte") or "desconhecida"))
+    if info.get("trava"):
+        linhas.append("TRAVA: %s — so o grupo destrava (entrada no par, "
+                      "score fresco < 3 ou decisao explicita)." % info["trava"])
     for c in (resumo.get("candidatos") or []):
         linhas.append("Candidato %s %s: %s; funding %s%%/8h." % (
             c["par"], c["lado"], c.get("motivo") or "",
@@ -3524,8 +3606,10 @@ def _vigia_sugestao_prompt(resumo, info):
     linhas.append('Responda APENAS um JSON valido com: {"acao": '
                   '"ACEITAR"|"IGNORAR", "vaga": {"par": "XXXUSDT", '
                   '"motivo": "texto curto em portugues"}|null, "motivo": '
-                  '"texto curto em portugues"}. ACEITAR com vaga = o bot '
-                  'tenta colocar o par numa vaga; ACEITAR com vaga null = '
+                  '"texto curto em portugues", "destravar": true|false '
+                  '(opcional — so quando o grupo/Danilo decidir liberar '
+                  'a trava da vaga)}. ACEITAR com vaga = o bot tenta '
+                  'colocar o par numa vaga; ACEITAR com vaga null = '
                   'aceita o achado sem ocupar vaga; IGNORAR = nada muda.')
     return "\n".join(linhas)
 
@@ -3541,28 +3625,34 @@ def _vigia_varredura_20min():
         if _VIGIA_MOD is None or not _ponte_trade_ativa():
             return
         info = _leque_info_job()
-        if info.get("origem") == "legado":
-            # O B2 esta legivel mas a chave 'leque' nunca foi escrita
-            # (o bot nao a escreveu desde o deploy P1: a rotacao
-            # pos-entrada so acontece p/ moeda que ja esta no leque).
-            # Download FRESCO + salvar so se criou (espelho de
-            # _leque_garantir_e_resumir; o cache nao serve aqui porque
-            # ele e uma copia sem noticias/boatos e salva-lo apagaria
-            # essas chaves do arquivo).
+        if info.get("origem") in ("legado", "desconhecido"):
+            # LEQUE-R2: a chave 'leque' nunca foi escrita (o bot nao
+            # a escreveu desde o deploy P1; com o B2 em 403 a origem
+            # e "desconhecido", nao "legado"). Cria do zero quando
+            # ausente nos dois lados (via R2, vaga 1 travada em
+            # BTWUSDT); em erro de leitura nao faz nada (fail-open —
+            # tenta de novo na proxima varredura).
             try:
-                estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
-                if estado == "ok" and isinstance(dados, dict) and _SENTIMENTO_MOD is not None:
-                    if _SENTIMENTO_MOD.garantir_leque_inicial(dados):
-                        _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados)
-                        log("[Vigia20] Chave 'leque' criada (vagas vazias — o grupo escolhe as 2 melhores).")
-                        _leque_cache.update(ts=0.0, pares=None)
-                        info = _leque_info_job()
+                _estado, _dados, _criou = _leque_garantir_criar()
+                if _criou:
+                    info = _leque_info_job()
             except Exception:
                 pass
         resumo = _VIGIA_MOD.varredura_leque_20min(
             _VIGIA_MOD.http_get_padrao, _leque_pares_cache(),
             info.get("origem") or "desconhecido", agora=time.time(),
             memoria=_VIGIA_VARREDURA_MEMORIA)
+        # LEQUE-R2 (trava, b): registra QUANDO cada par foi analisado
+        # nesta varredura (score fresco p/ a trava). So os pares
+        # desta varredura ganham o ts de agora — score sem ts recente
+        # e "desconhecido" e NAO libera a trava.
+        try:
+            _ts_v = time.time()
+            _mapa_ts = _VIGIA_VARREDURA_MEMORIA.setdefault("score_fresco_ts", {})
+            for _p in list((_VIGIA_VARREDURA_MEMORIA.get("ultimo_score") or {}).keys()):
+                _mapa_ts[_p] = _ts_v
+        except Exception:
+            pass
         global _VIGIA_ULTIMA_VARREDURA_TS
         _VIGIA_ULTIMA_VARREDURA_TS = time.time()
         _seguro(_antecipacao_heartbeat_marcar, "vigia_varredura_ultima_ts")
@@ -5306,7 +5396,7 @@ def _vigia_gravar_resumo_muse(simbolo, vigia_analise, motivo):
                 return False
             alvo["resumo_llm"] = texto
             alvo["resumo_origem"] = "muse_ponte"
-            if not _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados):
+            if not _seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados):
                 return False
             try:
                 _cache = _leque_cache.get("dados")
@@ -5462,7 +5552,7 @@ def _gatilho_boato_registrar_erro(alerta, par_bruto, motivo_erro, fontes=None):
             estado2, dados2 = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
             if estado2 == "ok" and isinstance(dados2, dict):
                 _SENTIMENTO_MOD.marcar_boato_avaliado(dados2, boato_id)
-                _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados2)
+                _seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados2)
         except Exception as exc:
             log("[GatilhoBoato][ERRO] falha ao marcar boato avaliado %s: %s" % (boato_id, exc))
     # P0.5 (correcao B1): sem mensagem por trade no Telegram — o erro ja
@@ -5516,8 +5606,10 @@ def _sentimento_gatilho_boato_pos_confirmacao(alerta, par, boato_id, score_tec, 
                      (alerta or {}).get("titulo") or "", score_aj,
                      limiar if limiar is not None else "n/d", lado))
     ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_vaga_b2,
-                          _assistente_b2_get, _assistente_b2_existe,
-                          _assistente_b2_put, par, motivo_rot))
+                          _estudos_b2_get_estrito, _assistente_b2_existe,
+                          _assistente_b2_put, par, motivo_rot,
+                          travar=(LEQUE_TRAVA_SEMENTE["motivo"]
+                                  if par == LEQUE_TRAVA_SEMENTE["par"] else None)))
     if not ok_rot:
         return ("erro", "rotacao de %s falhou no B2; nada mudou, sem entrada." % par,
                 contribs, score_tec, int(delta), score_aj, limiar, lado)
@@ -5565,7 +5657,7 @@ def _sentimento_gatilho_boato_finalizar(alerta, par, boato_id, _decisao, _descar
             estado2, dados2 = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
             if estado2 == "ok" and isinstance(dados2, dict):
                 _SENTIMENTO_MOD.marcar_boato_avaliado(dados2, boato_id)
-                _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados2)
+                _seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados2)
         except Exception as exc:
             log("[GatilhoBoato] falha ao marcar boato avaliado %s: %s" % (boato_id, exc))
     # P0.5 (correcao B1): sem mensagem por trade no Telegram — a DECISAO
@@ -5977,7 +6069,7 @@ def _grupo_registrar_decisao(registro):
             lista = [r for r in lista
                      if agora - float(r.get("ts_epoch") or agora) <= GRUPO_DECISOES_RETENCAO_DIAS * 86400]
             dados["decisoes_grupo"] = lista[-GRUPO_DECISOES_MAX:]
-            return bool(_seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados))
+            return bool(_seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados))
     except Exception as e:
         log(f"[Grupo] Falha ao gravar decisão na memória comum: {e}")
         return False
@@ -6025,7 +6117,7 @@ def _grupo_anexar_lista_estudos(chave, registros, teto):
             lista = [r for r in lista if isinstance(r, dict)]
             lista.extend(registros)
             dados[chave] = lista[-int(teto):]
-            return bool(_seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados))
+            return bool(_seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados))
     except Exception as e:
         log(f"[Grupo] Falha ao gravar '{chave}' na memoria comum: {e}")
         return False
@@ -6041,7 +6133,7 @@ def _grupo_escrever_campo_estudos(chave, valor):
                 log(f"[Grupo] Memoria comum ilegivel; campo '{chave}' nao escrito.")
                 return False
             dados[chave] = valor
-            return bool(_seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados))
+            return bool(_seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados))
     except Exception as e:
         log(f"[Grupo] Falha ao gravar campo '{chave}': {e}")
         return False
@@ -6254,20 +6346,374 @@ def _resumo_monitor_24h_escrever():
         return "falha ao resumir o monitor (%s)." % e
 
 
+# ===========================================================================
+# LEQUE-R2 (10/12): o leque nasce no R2 + intercalamento B2/R2 + trava BTW
+# ===========================================================================
+# Danilo 14:20: quando o B2 voltar (reset 21:00), o sistema intercala
+# entre B2 e R2 usando as informacoes dos dois, p/ o B2 nunca mais
+# esgotar — sempre usando o R2 tambem.
+# Danilo 14:24: a vaga 1 fica travada em BTWUSDT ate o grupo decidir a
+# entrada ou o score do BTW deteriorar (a busca NAO para; a 2a vaga
+# segue aberta; a trava e contra a troca a cada varredura).
+
+LEQUE_TRAVA_SEMENTE = {
+    "par": "BTWUSDT",
+    "motivo": "Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)",
+}
+# Limiar de liberacao da trava por deterioracao (b): score fresco do
+# par travado abaixo da barra de aceite (a mesma do vigia,
+# VARREDURA_SCORE_MIN = 3) libera a trava.
+LEQUE_TRAVA_SCORE_MIN = 3
+# Janela de frescor do score p/ a trava (b): 40 min (2 varreduras).
+LEQUE_TRAVA_SCORE_FRESCO_SEG = 2400
+
+
+def _estudos_baixar_fresco():
+    """estudos_mercado.json pela copia MAIS FRESCA (R2 + B2).
+
+    Devolve (estado, dados, fonte): estado "ok" | "ausente" | "erro" |
+    "criar_r2"; fonte "R2" | "B2" | "mesclado" | "iguais" | None.
+    "ausente" SO quando R2 404 E B2 404 (B2 consultado); "criar_r2"
+    quando o R2 nao tem a chave E o B2 nao pode ser consultado (403
+    da pane, fatia esgotada ou erro transitorio) — o caminho de
+    ESCRITA cria SO no R2 (nunca um PUT no B2, que apagaria as
+    outras chaves da copia pre-06:03); o invariante de "ausente"
+    fica preservado. Quando os dois lados tem copias diferentes, funde
+    por frescor (nunca perde chave). Uso: SO nos caminhos de ESCRITA
+    (read-modify-write sempre sobre a copia mais fresca); as leituras
+    do leque seguem o caminho barato intercalado (_b2_baixar_detalhado
+    + log de fonte). Nunca levanta."""
+    try:
+        from zeus_b2_regra import pode_baixar as _pode_baixar
+        _ok, _motivo = _pode_baixar(GRUPO_ESTUDOS_B2)
+        if not _ok:
+            return "erro", None, None
+    except Exception:
+        pass
+    _est_r2, _dados_r2 = "erro", None
+    try:
+        from zeus_r2_espelho import baixar as _r2_baixar
+        _est_r2, _raw_r2 = _r2_baixar(GRUPO_ESTUDOS_B2, log_fn=log)
+        if _est_r2 == "ok" and _raw_r2:
+            try:
+                _dados_r2 = json.loads(bytes(_raw_r2).decode("utf-8"))
+                if not isinstance(_dados_r2, dict):
+                    _est_r2, _dados_r2 = "erro", None
+            except Exception:
+                _est_r2, _dados_r2 = "erro", None
+    except Exception:
+        _est_r2, _dados_r2 = "erro", None
+    _b2_esgotado = False
+    try:
+        from zeus_b2_regra import orcamento_degradado as _orc_deg
+        _b2_esgotado = bool(_orc_deg("bot"))
+    except Exception:
+        _b2_esgotado = False
+    _est_b2, _dados_b2 = "erro", None
+    if not _b2_esgotado:
+        try:
+            _est_b2, _dados_b2 = _seguro(_b2_tentar_b2, GRUPO_ESTUDOS_B2) or ("erro", None)
+        except Exception:
+            _est_b2, _dados_b2 = "erro", None
+    if _est_r2 not in ("ok", "ausente"):
+        _est_r2 = "erro"
+    if _est_b2 not in ("ok", "ausente"):
+        _est_b2 = "erro"
+    if _est_r2 == "ok" and _est_b2 == "ok":
+        if _dados_r2 == _dados_b2:
+            return "ok", _dados_r2, "iguais"
+        try:
+            from zeus_r2_espelho import mesclar_dicts as _mesclar
+            _fundido, _info = _mesclar(_dados_r2, _dados_b2)
+        except Exception:
+            return "ok", _dados_r2, "R2"
+        log("[Leque] mesclado R2+B2 por frescor (R2:%d B2:%d empate:%d)."
+            % (_info.get("a", 0), _info.get("b", 0), _info.get("empate", 0)))
+        return "ok", _fundido, "mesclado"
+    if _est_r2 == "ok":
+        return "ok", _dados_r2, "R2"
+    if _est_b2 == "ok":
+        return "ok", _dados_b2, "B2"
+    if _est_r2 == "ausente" and _est_b2 == "ausente":
+        log("[Leque] ausente nos dois lados (R2 404 + B2 404) — cria do zero.")
+        return "ausente", None, None
+    if _est_r2 == "ausente" and _est_b2 == "erro":
+        # CORRECAO B1 (pane do B2): o R2 nao tem a chave e o B2 nao
+        # pode ser consultado (403, fatia esgotada ou erro
+        # transitorio) — nao da p/ provar que o B2 nao tem a chave,
+        # entao a criacao NAO pode partir de {} e salvar via
+        # b2_salvar (o PUT no B2 apagaria as outras chaves da copia
+        # pre-06:03). O caminho de escrita cria SO no R2
+        # (espelhar_put direto) e a cura por frescor dobra as
+        # chaves do B2 de volta apos o reset. Leitores seguem
+        # vendo "erro" (ver _estudos_b2_get_estrito).
+        log("[Leque] R2 sem a chave e B2 ilegivel — cria so no R2.")
+        return "criar_r2", None, None
+    return "erro", None, None
+
+
+def _estudos_salvar(chave, dados):
+    """Save de estudos_mercado.json SEM o risco do PUT parcial (B1
+    persistente, 2a correcao do LEQUE-R2).
+
+    O PUT no B2 funciona durante a pane de download (o teto e de
+    download; o upload usa b2_get_upload_url + POST), mas o dict
+    carregado durante a pane pode ser PARCIAL: com o B2 ilegivel,
+    todo load devolve ("ok", {leque}) — o dict so com o leque do
+    R2 — e um PUT desse dict apaga `noticias`, `cruzamentos` e
+    `limiar` da copia pre-06:03 do B2, dos DOIS lados (o PUT
+    espelha p/ o R2). Todos os guardas fail-closed do arquivo
+    protegem so contra estado "erro"; o load parcial devolve "ok",
+    entao nenhum deles segura.
+
+    Regra: o save so vai via `b2_salvar` quando a carga FRESCA
+    (neste instante) prova que o B2 contribuiu — fonte "B2",
+    "iguais" ou "mesclado", ou estado "ausente" (nada em lugar
+    nenhum, nada a apagar). Quando a fonte e "R2" (o B2 nao
+    contribuiu: 403, fatia esgotada ou 404 do B2 — o dict pode nao
+    ter as chaves do B2), o save vai SO para o R2 (espelhar_put
+    direto) + marcar_cura_b2 — o mesmo tratamento da criacao. O
+    estado "criar_r2" (R2 sem a chave + B2 inconsultavel) tambem
+    vai so para o R2. Em "erro" (nenhum lado legivel), NAO salva.
+
+    Apos o reset das 21:00, a cura (com fusao por frescor) dobra a
+    copia do R2 de volta para o B2 sem apagar nada. A cura cega
+    dentro de `b2_salvar` foi tornada merge-first (ler_b2) pelo
+    mesmo motivo: sem ler o B2 antes, ela copiaria a copia parcial
+    do R2 por cima da copia completa do B2.
+
+    Mesmo contrato de `b2_salvar(chave, dados)` -> bool. Nunca
+    levanta. Escopado a este arquivo: qualquer outra chave devolve
+    False (erro de programacao — nao e salva por aqui).
+    """
+    try:
+        if chave != GRUPO_ESTUDOS_B2 or not isinstance(dados, dict):
+            return False
+        _estado, _frescos, _fonte = _estudos_baixar_fresco()
+        if _estado == "erro":
+            log("[Leque] save de estudos adiado: carga fresca 'erro' "
+                "(nenhum lado legivel).")
+            return False
+        if _estado == "criar_r2" or (_estado == "ok" and _fonte == "R2"):
+            # O B2 nao contribuiu com a carga: o dict pode nao ter as
+            # chaves do B2 — salva SO no R2 + fila de cura (nunca PUT
+            # no B2 com dict parcial).
+            try:
+                _corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+            except Exception:
+                return False
+            try:
+                from zeus_r2_espelho import espelhar_put as _r2_espelhar
+                from zeus_r2_espelho import marcar_cura_b2 as _r2_marcar
+                if not bool(_r2_espelhar(GRUPO_ESTUDOS_B2, _corpo,
+                                         "application/json", log_fn=log)):
+                    return False
+                _r2_marcar(GRUPO_ESTUDOS_B2)
+            except Exception:
+                return False
+            log("[Leque] estudos salvo so no R2 (B2 nao contribuiu na "
+                "carga fresca — cura pendente).")
+            return True
+        # "ok" com fonte B2/iguais/mesclado, ou "ausente": o B2
+        # contribuiu com a carga (ou nao tem nada) — o PUT via
+        # b2_salvar e seguro (espelha p/ o R2).
+        return bool(_seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados))
+    except Exception as _e:
+        try:
+            log("[Leque] save de estudos falhou: %s" % (_e,))
+        except Exception:
+            pass
+        return False
+
+
+def _estudos_b2_get_estrito(chave):
+    """b2_get ESTRITO so p/ estudos_mercado.json (leque): bytes da copia
+    mais fresca (R2/B2, fundida); FileNotFoundError quando ausente nos
+    dois lados; _B2ErroLeitura quando nao da p/ saber — inclusive no
+    estado "criar_r2" (R2 sem a chave e B2 ilegivel): a criacao so-R2
+    e SO do _leque_garantir_criar, nunca do definir_vaga_b2 (que
+    salvaria via b2_salvar e arriscaria o PUT no B2). Outras chaves
+    delegam p/ _assistente_b2_get_estrito. E o adaptador que
+    definir_vaga_b2 usa p/ o leque nascer no R2."""
+    if chave != GRUPO_ESTUDOS_B2:
+        return _assistente_b2_get_estrito(chave)
+    estado, dados, _fonte = _estudos_baixar_fresco()
+    if estado == "ok":
+        try:
+            return json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        except Exception:
+            raise _B2ErroLeitura("erro", "falha ao serializar %s" % chave)
+    if estado == "ausente":
+        raise FileNotFoundError("Arquivo nao encontrado no cofre: %s" % chave)
+    raise _B2ErroLeitura(estado, "falha ao ler %s: %s" % (chave, estado))
+
+
+def _leque_trava_vigente():
+    """A vaga travada do leque (dict), ou None. Carga fresca (R2/B2);
+    erro de leitura -> None (a trava NAO e presumida — sem dado, a
+    sugestao segue o caminho normal e o definir_vaga_b2, que carrega
+    fresco de novo, barra a troca se a trava estiver la). Nunca levanta."""
+    try:
+        if _SENTIMENTO_MOD is None:
+            return None
+        _estado, _dados, _fonte = _estudos_baixar_fresco()
+        if _estado != "ok" or not isinstance(_dados, dict):
+            return None
+        return _SENTIMENTO_MOD.vaga_travada(_dados)
+    except Exception:
+        return None
+
+
+def _leque_trava_liberada_por_score(par):
+    """True quando a trava de `par` caiu por deterioracao do score
+    fresco (< LEQUE_TRAVA_SCORE_MIN, varredura recente). False = sem
+    score fresco, score fora da janela, ou score ok (a trava fica).
+    Nunca levanta."""
+    try:
+        _ultimos = _VIGIA_VARREDURA_MEMORIA.get("ultimo_score") or {}
+        _score = _ultimos.get(par)
+        if not isinstance(_score, int) or isinstance(_score, bool):
+            return False
+        _ts_map = _VIGIA_VARREDURA_MEMORIA.get("score_fresco_ts") or {}
+        _ts = _ts_map.get(par) or 0
+        if time.time() - float(_ts) > LEQUE_TRAVA_SCORE_FRESCO_SEG:
+            return False
+        if _score >= LEQUE_TRAVA_SCORE_MIN:
+            return False
+        return bool(_leque_liberar_trava(
+            par, "score fresco %+d < %d (deterioracao)" % (_score, LEQUE_TRAVA_SCORE_MIN)))
+    except Exception:
+        return False
+
+
+def _leque_liberar_trava(par, motivo):
+    """Libera a trava da vaga de `par` (mantem a vaga no leque). True
+    quando a trava foi liberada (ou nem existia); False quando nao deu
+    p/ ler/salvar (a trava fica; tenta de novo depois). Nunca levanta."""
+    try:
+        if _SENTIMENTO_MOD is None:
+            return False
+        _estado, _dados, _fonte = _estudos_baixar_fresco()
+        if _estado != "ok" or not isinstance(_dados, dict):
+            return False
+        _ok, _msg = _SENTIMENTO_MOD.liberar_trava(_dados, par, motivo)
+        if not _ok:
+            return False
+        if _msg == "sem trava":
+            return True
+        if not _seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, _dados):
+            log("[Leque] destravar %s falhou ao salvar; trava mantida." % par)
+            return False
+        _leque_cache.update(ts=0.0, pares=None)
+        log("[Leque] trava liberada: %s (%s)." % (par, motivo))
+        return True
+    except Exception as _e:
+        try:
+            log("[Leque] destravar %s falhou: %s" % (par, _e))
+        except Exception:
+            pass
+        return False
+
+
+def _leque_par_no_leque(par):
+    """True quando `par` ja ocupa uma vaga do leque (carga fresca).
+    So p/ distinguir o log de falha do _ponte_trade_aplicar_vigia_sugestao
+    ("ja esta no leque" vs "falhou no B2"). Nunca levanta."""
+    try:
+        if _SENTIMENTO_MOD is None:
+            return False
+        _estado, _dados, _fonte = _estudos_baixar_fresco()
+        if _estado != "ok" or not isinstance(_dados, dict):
+            return False
+        return par in (_SENTIMENTO_MOD.leque_pares(_dados) or [])
+    except Exception:
+        return False
+
+
+def _leque_garantir_criar():
+    """Garante a chave 'leque' (cria do zero quando ausente nos dois
+    lados, com a trava-semente no BTW; migra/cria quando legivel).
+    CORRECAO B1: com o R2 sem a chave e o B2 ilegivel ("criar_r2"),
+    cria SO no R2 (espelhar_put direto, sem PUT no B2 — a copia
+    pre-06:03 do B2 tem outras chaves, que um PUT de {} apagaria).
+    Devolve (estado, dados, criou): estado "ok"|"ausente"|"erro" (o
+    da carga fresca; no caminho "criar_r2" o estado devolvido e "ok"
+    quando a criacao so-R2 salvou — o leque ja existe no R2), dados
+    o dict (ou None), criou True quando a chave foi criada (ou
+    migrada) E salva. Fail-open: se o save falhar, loga e tenta na
+    proxima varredura; nunca trava o ciclo; nunca sobrescreve um
+    leque existente. Nunca levanta."""
+    try:
+        if _SENTIMENTO_MOD is None:
+            return "erro", None, False
+        _estado, _dados, _fonte = _estudos_baixar_fresco()
+        if _estado == "criar_r2":
+            # CORRECAO B1 (pane do B2): o R2 nao tem a chave e o B2
+            # nao pode ser consultado — cria SO no R2 (espelhar_put
+            # direto, sem PUT no B2: a copia pre-06:03 do B2 tem
+            # outras chaves, que um PUT de {} apagaria). A chave
+            # entra na fila de cura, p/ a fusao por frescor dobrar
+            # as chaves do B2 de volta apos o reset.
+            _dados = {}
+            if not _SENTIMENTO_MOD.garantir_leque_inicial(
+                    _dados, travar=LEQUE_TRAVA_SEMENTE):
+                return _estado, _dados, False
+            try:
+                _corpo = json.dumps(_dados, ensure_ascii=False).encode("utf-8")
+            except Exception:
+                return _estado, _dados, False
+            _ok_r2 = False
+            try:
+                from zeus_r2_espelho import espelhar_put as _r2_espelhar
+                from zeus_r2_espelho import marcar_cura_b2 as _r2_marcar
+                _ok_r2 = bool(_r2_espelhar(GRUPO_ESTUDOS_B2, _corpo,
+                                           "application/json", log_fn=log))
+                if _ok_r2:
+                    _r2_marcar(GRUPO_ESTUDOS_B2)
+            except Exception:
+                _ok_r2 = False
+            if not _ok_r2:
+                log("[Leque] criar a chave 'leque' falhou ao salvar so no R2; "
+                    "tenta na proxima varredura.")
+                return _estado, _dados, False
+            log("[Leque] Chave 'leque' criada so no R2 (B2 ilegivel — cura pendente; vaga 1 travada em BTWUSDT — Danilo 14:24).")
+            _leque_cache.update(ts=0.0, pares=None)
+            return "ok", _dados, True
+        if _estado == "ausente":
+            _dados = {}
+        if _estado not in ("ok", "ausente") or not isinstance(_dados, dict):
+            return _estado, None, False
+        if not _SENTIMENTO_MOD.garantir_leque_inicial(
+                _dados, travar=LEQUE_TRAVA_SEMENTE):
+            return _estado, _dados, False
+        if not _seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, _dados):
+            log("[Leque] criar a chave 'leque' falhou ao salvar; "
+                "tenta na proxima varredura.")
+            return _estado, _dados, False
+        log("[Leque] Chave 'leque' criada (vaga 1 travada em BTWUSDT — Danilo 14:24).")
+        _leque_cache.update(ts=0.0, pares=None)
+        return _estado, _dados, True
+    except Exception as _e:
+        try:
+            log("[Leque] garantir a chave falhou: %s" % _e)
+        except Exception:
+            pass
+        return "erro", None, False
+
+
 def _leque_garantir_e_resumir():
-    """Garante a chave 'leque' (download FRESCO + salvar so se criou) e
-    devolve a linha p/ o relatorio. Sem B2, devolve o resumo do cache."""
+    """Garante a chave 'leque' (LEQUE-R2: cria do zero quando ausente
+    nos DOIS lados, via R2, com a vaga 1 travada em BTWUSDT — Danilo
+    14:24; migra o formato antigo quando legivel). Sem leitura,
+    devolve o resumo do cache."""
     try:
         if _SENTIMENTO_MOD is None:
             return "modulo de sentimento indisponivel."
-        estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
-        if estado == "ok" and isinstance(dados, dict):
-            if _SENTIMENTO_MOD.garantir_leque_inicial(dados):
-                _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados)
-                log("[Leque] Chave 'leque' criada (vagas vazias — o grupo escolhe as 2 melhores).")
-            return _SENTIMENTO_MOD.leque_resumo(dados)
-        dados = _estudos_comuns_cache_get()
-        return _SENTIMENTO_MOD.leque_resumo(dados or {})
+        _estado, _dados, _criou = _leque_garantir_criar()
+        if _estado == "ok" and isinstance(_dados, dict):
+            return _SENTIMENTO_MOD.leque_resumo(_dados)
+        _dados2 = _estudos_comuns_cache_get()
+        return _SENTIMENTO_MOD.leque_resumo(_dados2 or {})
     except Exception as e:
         return "falha ao ler o leque (%s)." % e
 
@@ -7023,9 +7469,11 @@ def _trade_executar_entrada_aprovada(ctx):
     if _SENTIMENTO_MOD is not None and prop_vaga.get("par"):
         _atual = _leque_pares_cache()
         if prop_vaga["par"] not in _atual:
-            ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_vaga_b2, _assistente_b2_get,
+            ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_vaga_b2, _estudos_b2_get_estrito,
                                   _assistente_b2_existe, _assistente_b2_put,
-                                  prop_vaga["par"], prop_vaga["motivo"]))
+                                  prop_vaga["par"], prop_vaga["motivo"],
+                                  travar=(LEQUE_TRAVA_SEMENTE["motivo"]
+                                          if prop_vaga["par"] == LEQUE_TRAVA_SEMENTE["par"] else None)))
             if not ok_rot:
                 # Rotacao NAO registrada (B2 ilegivel): registra no log
                 # e NAO invalida o cache — a vaga em memoria continua
@@ -7116,6 +7564,12 @@ def _trade_executar_entrada_aprovada(ctx):
         _seguro(_antecipacao_checar_cegueira)  # P5: alerta se ha >1h sem analise ao vivo
         if not fechando:
             _seguro(_primeiras_entradas_avisar, simbolo, acao, preco)  # P1: 1a/2a entrada do novo leque (ordem 10/12 10:18)
+            # TRAVA DA VAGA (Danilo 14:24, a): a entrada no par travado
+            # libera a trava — a vaga virou posicao; a trava ja cumpriu
+            # o papel (impedir a troca antes da entrada). Best-effort:
+            # se falhar, a trava fica e a proxima entrada no par tenta
+            # de novo (nunca quebra a ordem, que ja executou).
+            _seguro(_leque_liberar_trava, simbolo, "entrada decidida pelo grupo")
     else:
         if via_limit:
             motivo_falha = f"Limit post-only não executou em {LIMIT_ESPERA_SEG}s; entrada cancelada sem pagar taker ({str(ordem)[:80]})"
@@ -7255,7 +7709,7 @@ def _quant_preencher_fantasmas(precos):
             atualizados, _preenchidos = _QUANT_MOD.preencher_fantasmas(fantasmas, precos, agora)
             if atualizados:
                 dados["fantasmas_quant"] = fantasmas[-_QUANT_MOD.FANTASMA_TETO:]
-                _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados)
+                _seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados)
     except Exception as e:
         log(f"[Quant] Preenchimento de fantasmas falhou (fail-open): {e}")
 
@@ -12251,6 +12705,14 @@ def _assistente_b2_put(chave, dados_bytes):
         dados = json.loads(dados_bytes)
     except Exception:
         return False
+    if chave == GRUPO_ESTUDOS_B2 and isinstance(dados, dict):
+        # LEQUE-R2 (2a correcao, B1 persistente): TODA escrita de
+        # estudos_mercado.json passa pelo helper — um PUT de dict
+        # parcial (so {leque}) no B2 durante a pane apagaria as
+        # demais chaves da copia pre-06:03. O portao aqui cobre
+        # definir_vaga_b2 (todas as rotacoes) E registrar_cruzamento
+        # sem tocar no modulo de sentimento.
+        return bool(_estudos_salvar(chave, dados))
     try:
         return bool(b2_salvar(chave, dados))
     except Exception:
@@ -14496,12 +14958,42 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
         return True
     par = vaga["par"]
     motivo = vaga.get("motivo") or ""
+    # TRAVA DA VAGA (Danilo 14:24): a vaga 1 esta travada em BTWUSDT.
+    # A trava so cai por (a) entrada no BTW (ver
+    # _trade_executar_entrada_aprovada), (b) score fresco do BTW < 3,
+    # ou (c) destravar explicito no veredito (grupo/Danilo). Aqui so
+    # tratamos (b) e (c) ANTES da tentativa; o bloqueio em si e do
+    # definir_vaga (recusa so quando o alvo e a vaga travada — com
+    # vaga vazia a sugestao a preenche e a trava fica).
+    _travada = _seguro(_leque_trava_vigente)
+    _par_travado = (_travada or {}).get("par")
+    if _par_travado and par != _par_travado:
+        if bool((veredito or {}).get("destravar")):
+            _seguro(_leque_liberar_trava, _par_travado,
+                    "destravar explicito no veredito (grupo)")
+        else:
+            _seguro(_leque_trava_liberada_por_score, _par_travado)
     ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_vaga_b2,
-                          _assistente_b2_get, _assistente_b2_existe,
-                          _assistente_b2_put, par, motivo))
+                          _estudos_b2_get_estrito, _assistente_b2_existe,
+                          _assistente_b2_put, par, motivo,
+                          travar=(LEQUE_TRAVA_SEMENTE["motivo"]
+                                  if par == LEQUE_TRAVA_SEMENTE["par"] else None)))
     if not ok_rot:
-        log("[Vigia20] definir vaga %s falhou no B2; nada mudou "
-            "(tenta na proxima varredura)." % par)
+        # NB5: o par ja pode estar no leque (a sugestao repetiu o
+        # par da vaga) — nesse caso nao e falha no B2, e "ja esta
+        # no leque". O _leque_par_no_leque carrega fresco e nunca
+        # levanta; em duvida, cai no log de falha no B2.
+        if _seguro(_leque_par_no_leque, par):
+            log("[Vigia20] %s ja esta no leque; nada muda." % par)
+            return True
+        _travada2 = _seguro(_leque_trava_vigente)
+        _par_travado2 = (_travada2 or {}).get("par")
+        if _par_travado2 and par != _par_travado2:
+            log("[Vigia20] vaga travada em %s; sugestao %s nao substitui "
+                "(trava Danilo 14:24 — so o grupo destrava)." % (_par_travado2, par))
+        else:
+            log("[Vigia20] definir vaga %s falhou no B2; nada mudou "
+                "(tenta na proxima varredura)." % par)
         return True
     _leque_cache.update(ts=0.0, pares=None)
     log("[Vigia20] vaga definida: %s (%s)." % (par, motivo))
@@ -16724,6 +17216,25 @@ def tratar_update(att):
     _tg_responder_com_voz(resp, chat_id)
 
 
+def _b2_ler_somente(chave):
+    """Leitura so-B2 p/ reconciliacao/cura: (estado, dados) com estado
+    "ok" | "ausente" | "erro" ("sem_credenciais" vira "erro"; fatia
+    esgotada nem tenta o B2). Nunca levanta."""
+    try:
+        try:
+            from zeus_b2_regra import orcamento_degradado as _orc_deg
+            if _orc_deg("bot"):
+                return "erro", None
+        except Exception:
+            pass
+        _est, _dados = _seguro(_b2_tentar_b2, chave) or ("erro", None)
+        if _est == "sem_credenciais":
+            return "erro", None
+        return _est, _dados
+    except Exception:
+        return "erro", None
+
+
 def _r2_manutencao_fundo():
     """R2-ESPELHO: manutenção em thread de fundo (B2 da correção).
 
@@ -16731,7 +17242,9 @@ def _r2_manutencao_fundo():
     1. backfill B2->R2 (uma vez; o marcador impede repetir — sem
        marcador, tenta de novo a cada volta, ex. B2 em 403);
     2. cura do B2: chaves escritas só no R2 (B2 fora) copiadas de
-       volta para o B2.
+       volta para o B2 (com fusao por frescor — LEQUE-R2).
+    3. reconciliacao do leque (LEQUE-R2): estudos_mercado.json
+       fundido por frescor entre R2 e B2; o lado defasado e curado.
     Best-effort: nunca levanta, nunca segura o ciclo do trade nem o
     loop do Telegram. O sono é longo (6h) — o custo é 1 listagem +
     1 HEAD por chave candidata por volta, quando o backfill ainda
@@ -16753,11 +17266,23 @@ def _r2_manutencao_fundo():
             log("[R2] manutenção: backfill falhou (segue só B2): %s" % _e)
         try:
             from zeus_r2_espelho import curar_b2_pendente as _r2_curar
-            _res = _r2_curar(b2_salvar, log_fn=log, limite=None)
-            if _res.get("curadas"):
+            _res = _r2_curar(b2_salvar, log_fn=log, limite=None,
+                             ler_b2=_b2_ler_somente)
+            if _res.get("curadas") or _res.get("dispensadas"):
                 log("[R2] manutenção: cura do B2: %s" % (_res,))
         except Exception as _e:
             log("[R2] manutenção: cura do B2 falhou: %s" % _e)
+        try:
+            # LEQUE-R2 (2b): reconcilia o leque entre R2 e B2 por
+            # frescor (1x por volta, 6h): o lado defasado e curado
+            # com a copia fundida; nunca apaga nem sobrescreve dado fresco.
+            from zeus_r2_espelho import reconciliar_chave as _r2_reconciliar
+            _res = _r2_reconciliar("memoria/estudos_mercado.json",
+                                   _b2_ler_somente, b2_salvar, log_fn=log)
+            if _res.get("acao") not in ("iguais", "sem_dados"):
+                log("[R2] manutenção: reconciliar estudos: %s" % (_res,))
+        except Exception as _e:
+            log("[R2] manutenção: reconciliar estudos falhou: %s" % _e)
         _tempo.sleep(6 * 3600)
 
 
