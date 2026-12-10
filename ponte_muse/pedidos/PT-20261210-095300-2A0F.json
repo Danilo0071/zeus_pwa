@@ -1,0 +1,21 @@
+{
+  "job_id": "PT-20261210-095300-2A0F",
+  "criado_em": "2026-12-10T09:53:00-03:00",
+  "criado_ts": 1796907180.4044545,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "estudo",
+  "pedido": "estudo Tendência, volume e confirmação de entrada em futuros",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é um trader especialista em futuros e alavancagem controlada. Crie e acumule um guia prático e direto em português do Brasil sobre: Tendência, volume e confirmação de entrada em futuros.\nFoque em leitura de gráficos, estrutura de mercado, pontos de entrada/saída, stop loss, alavancagem segura, impacto de taxas/funding no lucro líquido e prevenção de perdas excessivas.\nContexto atual e fontes diretas:\nBinance BTCUSDT: preço=48164.50 | var24h=-2.697% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3111417.7535 | Mark=48181.04411232 | FundingRate=+0.0081%\nAs of today, the sources indicate a notable trend in Binance futures, with a significant focus on Ethereum futures, which have seen the highest volume since December, suggesting increased willingness for leverage, hedging, and speculative positioning. Altcoins have also shown a recovery in volume, indicating a higher risk appetite, while BTC and ETH together comprised nearly 77% of the volume in late June, which is above the typical 35% to 40% range that suggests a healthier distribution of speculative activity.\n- Altcoins nos futuros da Binance: volume volta a subir: # Altcoins recuperam espaço após rotação defensiva nos futuros\n## O que a composição do volume revela sobre apetite por risco\nConcentração incomum em BTC e ETH nos futuros de uma exchange como a Binance costuma refletir postura defensiva de quem oper\n- Explosão nos futuros de Ethereum: Binance registra maior volume desde dezembro: # Explosão nos futuros de Ethereum: Binance registra maior volume desde dezembro\n## Volume explode na Binance e surpreende analistas\nHoje, porém, o cenário inverteu. O avanço no volume de contratos futuros sugere maior disposição para alavancagem, he\n",
+  "dados": {
+    "tema": "Tendência, volume e confirmação de entrada em futuros",
+    "base_anterior": "",
+    "licoes_txt": "",
+    "contexto": "Binance BTCUSDT: preço=48164.50 | var24h=-2.697% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3111417.7535 | Mark=48181.04411232 | FundingRate=+0.0081%\nAs of today, the sources indicate a notable trend in Binance futures, with a significant focus on Ethereum futures, which have seen the highest volume since December, suggesting increased willingness for leverage, hedging, and speculative positioning. Altcoins have also shown a recovery in volume, indicating a higher risk appetite, while BTC and ETH together comprised nearly 77% of the volume in late June, which is above the typical 35% to 40% range that suggests a healthier distribution of speculative activity.\n- Altcoins nos futuros da Binance: volume volta a subir: # Altcoins recuperam espaço após rotação defensiva nos futuros\n## O que a composição do volume revela sobre apetite por risco\nConcentração incomum em BTC e ETH nos futuros de uma exchange como a Binance costuma refletir postura defensiva de quem oper\n- Explosão nos futuros de Ethereum: Binance registra maior volume desde dezembro: # Explosão nos futuros de Ethereum: Binance registra maior volume desde dezembro\n## Volume explode na Binance e surpreende analistas\nHoje, porém, o cenário inverteu. O avanço no volume de contratos futuros sugere maior disposição para alavancagem, he"
+  },
+  "chave_decisao": "estudo:tendncia_volume_e_confirm",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
