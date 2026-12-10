@@ -7083,14 +7083,26 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                      key="voz_ao_vivo_toggle"):
             _voz_ao_vivo.alternar(_est)
             st.rerun()
-        st.caption(_voz_filtros.resumo_estado_melhorado(_est)) \
-            if _voz_filtros else st.caption(_voz_ao_vivo.resumo_estado(_est))
-        # B5: guardar — sem o módulo não há indicador; o caption com
-        # ternário acima já cobre o caso (sem ele, AttributeError).
-        if _voz_filtros:
-            _ind = _voz_filtros.indicador(_est)
-            st.markdown(f"<span style='color:{_ind['cor']};font-weight:600'>"
-                        f"{_ind['texto_completo']}</span>", unsafe_allow_html=True)
+        # CONSERTO DEFENSIVO (2026-12-09): o status é só uma linha
+        # informativa — nunca pode derrubar o app. O ternário com
+        # continuação por backslash virou if/else simples e o bloco
+        # inteiro ganhou try/except com fallback em duas etapas.
+        try:
+            if _voz_filtros:
+                st.caption(_voz_filtros.resumo_estado_melhorado(_est))
+            else:
+                st.caption(_voz_ao_vivo.resumo_estado(_est))
+            # B5: guardar — sem o módulo não há indicador; o caption
+            # com if/else acima já cobre o caso (sem ele, AttributeError).
+            if _voz_filtros:
+                _ind = _voz_filtros.indicador(_est)
+                st.markdown(f"<span style='color:{_ind['cor']};font-weight:600'>"
+                            f"{_ind['texto_completo']}</span>", unsafe_allow_html=True)
+        except Exception:
+            try:
+                st.caption(_voz_ao_vivo.resumo_estado(_est))
+            except Exception:
+                pass  # sem status: o app segue sem a linha informativa
         # A cada rerun, respeita a parada automática:
         _parar, _mot = _voz_ao_vivo.verificar_limites(_est)
         if _parar:
@@ -7125,8 +7137,10 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
             # da voz ao vivo _est e None — sem elas, AttributeError.
             if _voz_ao_vivo is not None:
                 _voz_ao_vivo.desligar(_est, motivo=ev.get("motivo") or "microfone falhou")
-            st.session_state.avatar_reply = _voz_filtros.mensagem_parada(_est) \
-                if (_voz_filtros and _est is not None) else "⏸️ Parei de escutar."
+            if _voz_filtros and _est is not None:
+                st.session_state.avatar_reply = _voz_filtros.mensagem_parada(_est)
+            else:
+                st.session_state.avatar_reply = "⏸️ Parei de escutar."
             st.rerun()
         elif ev.get("audio"):
             if _voz_ao_vivo is not None:
@@ -7137,9 +7151,11 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                     raw = base64.b64decode(ev["audio"])
                 except Exception:
                     raw = b""
-                _filt = _voz_filtros.preparar_turno(_est, raw, ev.get("mime", "")) \
-                    if _voz_filtros else {"acao": "passar", "audio": raw,
-                                         "mime": ev.get("mime", ""), "mensagem": None, "meta": {}}
+                if _voz_filtros:
+                    _filt = _voz_filtros.preparar_turno(_est, raw, ev.get("mime", ""))
+                else:
+                    _filt = {"acao": "passar", "audio": raw,
+                             "mime": ev.get("mime", ""), "mensagem": None, "meta": {}}
                 if _filt["acao"] == "ignorar":
                     pass  # modo desligado: não faz nada
                 elif _filt["acao"] == "so_ruido":
@@ -7160,9 +7176,11 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                         _voz_filtros.definir_fase(_est, "transcrevendo")
                     _ctx = [m.get("content", "") for m in
                             st.session_state.get("messages", [])[-6:]]
-                    _tr = _voz_filtros.adaptador_transcrever(
-                        transcrever_audio_meta, contexto=_ctx) if _voz_filtros \
-                        else transcrever_audio
+                    if _voz_filtros:
+                        _tr = _voz_filtros.adaptador_transcrever(
+                            transcrever_audio_meta, contexto=_ctx)
+                    else:
+                        _tr = transcrever_audio
                     _r = _voz_ao_vivo.executar_turno(
                         _est, _filt["audio"], _filt["mime"],
                         transcrever=_tr, processar=processar_prompt,
