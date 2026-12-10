@@ -1,0 +1,16 @@
+{
+  "job_id": "PM-20261210-132629-B67B",
+  "criado_em": "2026-12-10T13:26:29-03:00",
+  "criado_ts": 1796919989.8910518,
+  "origem": "telegram",
+  "chat_id": "6832895567",
+  "tipo": "imagem",
+  "pedido": "Eu quero a imagem de um dragão dourado.",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": null,
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
