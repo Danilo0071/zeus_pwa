@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261210-135311-07B7",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "WOOUSDT",
+      "motivo": "Score tecnico maximo +4 (EMA15m, EMA1h, RSI e momentum 2h alinhados), funding negativo (-0,0587%/8h) favorece long e preco fresco confirmado ao vivo: US$ 0,01196, +23,7% em 24h, volume US$ 21,3M. Leque vazio, vaga livre."
+    },
+    "motivo": "ACEITAR WOOUSDT para a vaga: score +4/4 componentes, funding negativo e preco confirmado ao vivo (+23,7%). Ressalva: sem catalisador novo — o rali repete o squeeze de 06-07/12 em microcap (~US$ 16M, livro fino) que desfez 15% no mesmo dia; entrar so com stop/ladder do grupo e saida rapida. BTW tambem tem score +4, mas o preco fresco (~US$ 2,03) ja divergiu do snapshot (US$ 2,49), entao fica para a proxima varredura."
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-10T13:56:23-03:00"
+}
+CONCLUIDO_EM: 2026-12-10T13:56:23-03:00
