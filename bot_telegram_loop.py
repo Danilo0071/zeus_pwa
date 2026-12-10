@@ -168,6 +168,11 @@ except Exception:
     _CEREBRO_SKILLS_MOD = None
     _CEREBRO_CATALOGO_MOD = None
     _CEREBRO_CURA_MOD = None
+try:
+    import zeus_busca_real as _BUSCA_REAL_MOD
+except Exception:
+    _BUSCA_REAL_MOD = None
+ZEUS_BUSCA_REAL_OK = _BUSCA_REAL_MOD is not None
 ZEUS_CEREBRO_OK = _CRIADOR_MOD is not None and _CEREBRO_SKILLS_MOD is not None
 
 # PONTE MUSE (lote unico): import tolerante em bloco SEPARADO do
@@ -16218,6 +16223,60 @@ def _zeus_trivial_deterministica_bot(texto, n_rep):
         return ""
 
 
+def _busca_real_http_get(url, headers=None, timeout=6):
+    """GET via requests no formato do modulo zeus_busca_real.
+
+    Devolve {"status", "texto", "url_final"}. Levanta em falha de
+    rede (o modulo trata como fonte falha, por item). Nunca logado.
+    """
+    resp = requests.get(
+        url, headers=headers or {"User-Agent": "Zeus/1.0"},
+        timeout=timeout, allow_redirects=True)
+    return {"status": resp.status_code,
+            "texto": (resp.text or "")[:200000], "url_final": resp.url}
+
+
+def _busca_real_http_head(url, timeout=4):
+    """HEAD via requests no formato do modulo zeus_busca_real."""
+    resp = requests.head(
+        url, headers={"User-Agent": "Zeus/1.0"},
+        timeout=timeout, allow_redirects=True)
+    return {"status": resp.status_code, "url_final": resp.url}
+
+
+def _busca_real_executar_bot(texto):
+    """Executa a busca real no bot (modo criador).
+
+    Reutiliza o adapter Tavily do sentimento (``_sentimento_tavily``,
+    5 resultados com URL) e o token do GitHub do ambiente (se houver;
+    a busca anonima funciona sem ele). Devolve o dict de
+    ``executar_busca_real`` ou None (modulo ausente, sem consulta ou
+    erro inesperado -- o chamador cai no fluxo normal). Nunca levanta.
+    """
+    if _BUSCA_REAL_MOD is None or _CRIADOR_MOD is None:
+        return None
+    try:
+        consulta = _CRIADOR_MOD.extrair_consulta_busca(texto)
+    except Exception:
+        return None
+    if not consulta:
+        return None
+    try:
+        return _BUSCA_REAL_MOD.executar_busca_real(
+            consulta,
+            fn_tavily=_sentimento_tavily,
+            http_get=_busca_real_http_get,
+            http_head=_busca_real_http_head,
+            token_github=_assistente_token_github(),
+        )
+    except Exception as exc:
+        try:
+            log("[BuscaReal] erro ao executar: %s" % exc)
+        except Exception:
+            pass
+        return None
+
+
 def _assistente_responder(texto, chat_id):
     """Roteia a mensagem do assistente. Devolve a resposta, ou None
     quando o assistente não tratou (o chamador cai no gerar_resposta
@@ -16310,6 +16369,17 @@ def _assistente_responder_interno(texto, chat_id):
     if _dec_criador.get("bloqueado"):
         return _dec_criador.get("resposta_bloqueio") or (
             "⛔ Não posso comprar nada na dark web.")
+    # BUSCA REAL (modo criador): so dispara com intencao de busca; o
+    # pipeline roda no bloco final, antes da LLM (ver o gancho la).
+    # Sem modo ou sem busca, False e nada muda neste turno.
+    _busca_real_aplica = False
+    try:
+        _busca_real_aplica = bool(
+            _dec_criador.get("modo_criador") and _BUSCA_REAL_MOD is not None
+            and _CRIADOR_MOD is not None
+            and _CRIADOR_MOD.eh_intencao_busca(texto))
+    except Exception:
+        _busca_real_aplica = False
     # PERSONA OLIMPO — repetição: regista a pergunta 1x por mensagem
     # que chega ao assistente (o registo acontece aqui, no topo; a nota
     # só entra no system prompt do caminho LLM, mais abaixo).
@@ -16362,7 +16432,12 @@ def _assistente_responder_interno(texto, chat_id):
             if _int_rf == "lembrete_cancelar":
                 return _assistente_lembrete_cancelar(
                     texto, _det_rf.get("argumento"))
-            if _int_rf == "pesquisa_profunda":
+            # BUSCA REAL: com modo criador + intencao de busca, a
+            # pesquisa profunda NAO leva o turno: ele cai no fluxo
+            # normal, onde o gancho da busca real roda antes da LLM
+            # (busca ao vivo + verificacao em codigo). Sem busca real,
+            # a pesquisa profunda segue como antes.
+            if _int_rf == "pesquisa_profunda" and not _busca_real_aplica:
                 _tema_pp = None
                 try:
                     _ok_pp, _tema_pp = (
@@ -16968,6 +17043,25 @@ def _assistente_responder_interno(texto, chat_id):
     _nota_rep = _zeus_repeticao_nota(texto)
     if _nota_rep:
         system += "\n" + _nota_rep
+    # BUSCA REAL (modo criador): busca ao vivo + verificacao em codigo,
+    # ANTES da LLM. Sem itens verificados, a resposta honesta sai daqui
+    # (sem LLM, sem memoria). Com itens, o bloco de evidencias entra no
+    # system e a lista verificada e anexada a resposta, abaixo.
+    _busca_real = None
+    if _busca_real_aplica:
+        try:
+            _busca_real = _busca_real_executar_bot(texto)
+        except Exception:
+            _busca_real = None
+        if _busca_real is not None and not _busca_real.get("itens"):
+            return _BUSCA_REAL_MOD.resposta_busca_sem_resultado(
+                _busca_real.get("consulta") or texto,
+                _busca_real.get("tentativas") or [])
+        if _busca_real is not None:
+            try:
+                system += "\n\n" + _BUSCA_REAL_MOD.montar_bloco_evidencias(_busca_real)
+            except Exception:
+                pass
     # Groq PRIMEIRO no chat (teste de velocidade, 2026-12-09,
     # aprovado pelo Danilo): "1*1" no app levou ~30 s com a
     # NVIDIA primeiro. NVIDIA continua como fallback imediato.
@@ -16976,6 +17070,13 @@ def _assistente_responder_interno(texto, chat_id):
     if not ok or not resposta:
         ok, resposta = _assistente_chamar_nvidia(texto, system=system)
     if ok and resposta:
+        if _busca_real is not None:
+            # Lista deterministica de fontes verificadas: os links da
+            # resposta vem do codigo, nunca da LLM.
+            try:
+                resposta += "\n\n" + _BUSCA_REAL_MOD.formatar_lista_verificada(_busca_real)
+            except Exception:
+                pass
         if _tentou_fonte:
             # Honestidade: a fonte salva falhou e a resposta veio da LLM.
             resposta += ("\n\n⚠️ Tentei a fonte salva (%s) primeiro, mas não "
@@ -16986,6 +17087,13 @@ def _assistente_responder_interno(texto, chat_id):
         # A LLM tambem falhou: o aviso vai junto da resposta de
         # gerar_resposta (fallback), via _FONTES_FALHA_PENDENTE.
         _FONTES_FALHA_PENDENTE = _host_fonte
+    if _busca_real is not None:
+        # A LLM falhou, mas a busca real achou itens verificados: a
+        # resposta e a lista verificada (fatos do codigo, sem LLM).
+        try:
+            return _BUSCA_REAL_MOD.formatar_lista_verificada(_busca_real)
+        except Exception:
+            pass
     chave = ((NVIDIA_KEY or os.getenv("NVIDIA_API_KEY", "") or "").strip()
              or (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip())
     if not chave:

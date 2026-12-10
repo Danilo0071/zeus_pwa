@@ -658,7 +658,44 @@ def _chat_normal(prompt: str) -> str:
     except Exception:
         pass
 
-    direta, fato_direto, score_direto = mem_resposta_direta(prompt)
+    # BUSCA REAL (modo criador): busca ao vivo + verificacao em codigo,
+    # ANTES da memoria direta, das fontes aprendidas e do enriquecimento
+    # web. Dispara so com modo criador ativo + intencao de busca. Sem
+    # itens verificados, a resposta honesta sai daqui (sem LLM, sem
+    # memoria). Com itens, o fluxo segue e o prompt_llm vira o bloco
+    # de evidencias (abaixo), nao o enriquecimento generico.
+    _busca_real = None
+    _busca_real_aplica = False
+    try:
+        _mod_br = g.get("_busca_real")
+        _mod_c2 = g.get("_cerebro_criador")
+        if (_mod_br is not None and _mod_c2 is not None
+                and _dec.get("modo_criador")
+                and _mod_c2.eh_intencao_busca(prompt)):
+            _busca_real_aplica = True
+            _busca_real = g["_executar_busca_real_app"](prompt)
+    except Exception:
+        _busca_real = None
+        _busca_real_aplica = False
+    if _busca_real_aplica and _busca_real is None:
+        # NB-2: executor devolveu None (falha interna sem excecao) —
+        # nao aplicar a busca real; o fluxo normal segue (sem LLM
+        # com prompt vazio).
+        _busca_real_aplica = False
+    if _busca_real_aplica and _busca_real is not None and not _busca_real.get("itens"):
+        _resp_honesta = g.get("_busca_real").resposta_busca_sem_resultado(
+            _busca_real.get("consulta") or prompt,
+            _busca_real.get("tentativas") or [])
+        ss.messages.append({"role": "assistant", "content": _resp_honesta})
+        g["add_message"](sid, "user", prompt)
+        g["add_message"](sid, "assistant", _resp_honesta)
+        ss.last_info = "🔍 Busca real: nada verificado"
+        return _resp_honesta
+
+    if _busca_real_aplica:
+        direta, fato_direto, score_direto = None, None, None
+    else:
+        direta, fato_direto, score_direto = mem_resposta_direta(prompt)
     if direta:
         ss.messages.append({"role": "assistant", "content": direta})
         g["add_message"](sid, "user", prompt)
@@ -671,8 +708,10 @@ def _chat_normal(prompt: str) -> str:
     # Caminhos aprendidos: fonte direta salva (memoria/fontes.json) —
     # fetch ao vivo, sem LLM e sem busca. Dado fresco: nunca responde
     # de memoria antiga; a fonte so guarda o CAMINHO (URL + extrator).
+    # Com busca real, a fonte aprendida NAO entra: a resposta vem so
+    # dos itens verificados ao vivo.
     _tentou_fonte, _host_fonte = False, None
-    if _FONTES_OK:
+    if _FONTES_OK and not _busca_real_aplica:
         try:
             _resp_fonte, _tentou_fonte, _host_fonte = _fontes.responder(
                 prompt, b2_get, b2_put)
@@ -686,7 +725,13 @@ def _chat_normal(prompt: str) -> str:
             return _resp_fonte
 
     _bloco_trader = ss.get("_zf_painel_trader_bloco")
-    if _bloco_trader:
+    if _busca_real_aplica:
+        # O prompt_llm e o bloco de evidencias verificadas (o
+        # enriquecimento web generico, que autoriza cair para a
+        # memoria, NAO entra). Sem LLM, o fallback usa a lista.
+        prompt_llm = g.get("_busca_real").montar_prompt_busca_real(_busca_real, prompt)
+        fonte_web = "busca_real"
+    elif _bloco_trader:
         # Fato do trader vem do bloco, nao da web (a web trouxe os
         # CVEs/Spotify da Q6). "llm_direto" pula o aprendizado de fonte.
         prompt_llm, fonte_web = prompt, "llm_direto"
@@ -708,22 +753,31 @@ def _chat_normal(prompt: str) -> str:
         g["SYS_PROMPT"] = base_sys
 
     if not ok:
-        ctx_web, fonte = "", ""
-        for _ in range(2):
-            ctx_web, fonte = g["web_search"](prompt[:500])
-            if ctx_web and ctx_web.strip():
-                break
-            time.sleep(0.8)
-        if ctx_web and ctx_web.strip():
-            resp = ("📡 As IAs não responderam. Busquei na internet por conta própria:\n\n"
-                    + ctx_web[:3800] + f"\n\n(Fonte: {fonte})")
-            ok, prov, fonte_web = True, "Web Search", fonte
-            _texto_fontes = ctx_web
+        if _busca_real_aplica and _busca_real is not None:
+            # A LLM falhou, mas a busca real achou itens verificados: a
+            # resposta e a lista verificada (fatos do codigo, sem LLM).
+            # Sem web_search de fallback: ele poderia trazer URLs nao
+            # verificadas para o meio da resposta de busca real.
+            resp = g.get("_busca_real").formatar_lista_verificada(_busca_real)
+            ok, prov, fonte_web = True, "Busca real", "busca_real"
+            _texto_fontes = prompt_llm
         else:
-            resp = ("Não consegui contatar as IAs nem obter resultado útil na web agora. "
-                    "Tente reformular ou veja o status das chaves no menu lateral.")
-            prov = "sem resposta"
-            ss.last_info = "⚠️ IAs e web indisponíveis no momento"
+            ctx_web, fonte = "", ""
+            for _ in range(2):
+                ctx_web, fonte = g["web_search"](prompt[:500])
+                if ctx_web and ctx_web.strip():
+                    break
+                time.sleep(0.8)
+            if ctx_web and ctx_web.strip():
+                resp = ("📡 As IAs não responderam. Busquei na internet por conta própria:\n\n"
+                        + ctx_web[:3800] + f"\n\n(Fonte: {fonte})")
+                ok, prov, fonte_web = True, "Web Search", fonte
+                _texto_fontes = ctx_web
+            else:
+                resp = ("Não consegui contatar as IAs nem obter resultado útil na web agora. "
+                        "Tente reformular ou veja o status das chaves no menu lateral.")
+                prov = "sem resposta"
+                ss.last_info = "⚠️ IAs e web indisponíveis no momento"
     if ok and _FONTES_OK and fonte_web not in ("llm_direto", "fallback_llm"):
         # Aprende o caminho a partir do texto da busca (que traz as
         # URLs). prompt_llm ja contem o bloco [DADOS DA INTERNET]; no
@@ -740,11 +794,17 @@ def _chat_normal(prompt: str) -> str:
         resp += ("\n\n⚠️ Tentei a fonte salva (%s) primeiro, mas não "
                  "consegui o dado lá — caí para a busca normal."
                  % (_host_fonte or "fonte direta"))
+    if _busca_real_aplica and _busca_real is not None and ok:
+        # Lista deterministica de fontes verificadas: os links da
+        # resposta vem do codigo, nunca da LLM.
+        resp += "\n\n" + g.get("_busca_real").formatar_lista_verificada(_busca_real)
     # CEREBRO — fontes completas no app (deterministico, fora da LLM).
     # O flag e consumido aqui (pop) para nao vazar para o proximo turno.
+    # Com busca real, o rodape antigo NAO entra: ele extrairia URLs
+    # do prompt_llm e duplicaria a lista verificada acima.
     try:
         _mod_c = g.get("_cerebro_criador")
-        if _mod_c is not None and g.pop("_cerebro_eh_criador", None):
+        if _mod_c is not None and not _busca_real_aplica and g.pop("_cerebro_eh_criador", None):
             import re as _re
             _urls_app = _re.findall(r"https?://[^\s\)\]]+", prompt_llm or "")
             _urls_app = list(dict.fromkeys(_urls_app))  # dedup, ordem mantida

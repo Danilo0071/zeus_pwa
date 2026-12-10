@@ -77,6 +77,7 @@ try:
     from agentes import zeus_cerebro_criador as _cerebro_criador
     from agentes import zeus_cerebro_skills as _cerebro_skills
     from agentes import zeus_cerebro_catalogo as _cerebro_catalogo
+    from agentes import zeus_busca_real as _busca_real
     ZEUS_CEREBRO_OK = True
 except Exception:
     # Fallback no padrao flat do app (agentes/ no sys.path, como o
@@ -94,12 +95,14 @@ except Exception:
         import zeus_cerebro_criador as _cerebro_criador
         import zeus_cerebro_skills as _cerebro_skills
         import zeus_cerebro_catalogo as _cerebro_catalogo
+        import zeus_busca_real as _busca_real
         ZEUS_CEREBRO_OK = True
     except Exception:
         _cerebro_gate = None
         _cerebro_criador = None
         _cerebro_skills = None
         _cerebro_catalogo = None
+        _busca_real = None
         ZEUS_CEREBRO_OK = False
 
 # Voz ao vivo (modo continuo, maos livres): modulo puro em
@@ -4415,14 +4418,22 @@ def precisa_web(prompt):
     )
 
 
-def buscar_web_tavily(query: str, max_results: int = 5) -> str:
+def _tavily_search_raw(query: str, max_results: int = 5):
+    """Uma chamada Tavily, devolvendo o JSON cru (ou None).
+
+    Extraida de ``buscar_web_tavily`` para que a busca real reuse a
+    MESMA chamada (sem segunda requisicao): ``buscar_web_tavily``
+    formata o texto a partir daqui e ``buscar_web_tavily_itens``
+    devolve a lista estruturada. None sem chave, em HTTP != 200 ou
+    em qualquer excecao -- nunca levanta.
+    """
     api_key = (
         (st.secrets.get("TAVILY_API_KEY") if hasattr(st, "secrets") else "")
         or os.getenv("TAVILY_API_KEY")
         or ""
     ).strip()
     if not api_key:
-        return ""
+        return None
     try:
         resp = requests.post(
             "https://api.tavily.com/search",
@@ -4436,20 +4447,107 @@ def buscar_web_tavily(query: str, max_results: int = 5) -> str:
             timeout=15,
         )
         if resp.status_code != 200:
-            return ""
-        data = resp.json()
-        partes = []
-        if data.get("answer"):
-            partes.append(f"Resumo direto: {data['answer']}")
-        for item in data.get("results", []) or []:
-            titulo = (item.get("title") or "").strip()
-            url = (item.get("url") or "").strip()
-            conteudo = (item.get("content") or "").strip()
-            if titulo or conteudo:
-                partes.append(f"- {titulo} ({url}): {conteudo}")
-        return "\n".join(partes)
+            return None
+        return resp.json()
     except Exception:
+        return None
+
+
+def buscar_web_tavily_itens(query: str, max_results: int = 5):
+    """Tavily estruturado: lista de {title, url, content, published_date}.
+
+    Mesma chamada de ``buscar_web_tavily``, sem o ``answer`` (resumo
+    gerado por modelo: NUNCA entra nas evidencias da busca real) e
+    sem formatar texto. [] sem chave ou em qualquer falha. Usado
+    pela busca real (modo criador). Nunca levanta.
+    """
+    data = _tavily_search_raw(query, max_results)
+    if not data:
+        return []
+    itens = []
+    for item in data.get("results", []) or []:
+        titulo = (item.get("title") or "").strip()
+        url = (item.get("url") or "").strip()
+        if titulo or url:
+            itens.append({
+                "title": titulo,
+                "url": url,
+                "content": (item.get("content") or "").strip(),
+                "published_date": (item.get("published_date") or ""),
+            })
+    return itens[:int(max_results or 5)]
+
+
+def buscar_web_tavily(query: str, max_results: int = 5) -> str:
+    data = _tavily_search_raw(query, max_results)
+    if not data:
         return ""
+    partes = []
+    if data.get("answer"):
+        partes.append(f"Resumo direto: {data['answer']}")
+    for item in data.get("results", []) or []:
+        titulo = (item.get("title") or "").strip()
+        url = (item.get("url") or "").strip()
+        conteudo = (item.get("content") or "").strip()
+        if titulo or conteudo:
+            partes.append(f"- {titulo} ({url}): {conteudo}")
+    return "\n".join(partes)
+
+
+# ---------------------------------------------------------------------------
+# Busca real no modo criador (2026-12-10): executor do app
+# ---------------------------------------------------------------------------
+# Reutiliza o Tavily estruturado acima (mesma chave, mesma chamada),
+# a API publica do GitHub (token ja existente nos Secrets/env, quando
+# houver; a busca anonima funciona sem ele) e o modulo puro
+# agentes/zeus_busca_real.py (verifica links e metadados em codigo).
+# Chamado por zeus_acoes._chat_normal via globals()["_executar_busca_real_app"].
+
+def _busca_real_http_get_app(url, headers=None, timeout=6):
+    """GET via requests no formato do modulo zeus_busca_real."""
+    resp = requests.get(
+        url, headers=headers or {"User-Agent": "Zeus/1.0"},
+        timeout=timeout, allow_redirects=True)
+    return {"status": resp.status_code,
+            "texto": (resp.text or "")[:200000], "url_final": resp.url}
+
+
+def _busca_real_http_head_app(url, timeout=4):
+    """HEAD via requests no formato do modulo zeus_busca_real."""
+    resp = requests.head(
+        url, headers={"User-Agent": "Zeus/1.0"},
+        timeout=timeout, allow_redirects=True)
+    return {"status": resp.status_code, "url_final": resp.url}
+
+
+def _executar_busca_real_app(prompt):
+    """Executa a busca real no app (modo criador).
+
+    Devolve o dict de ``zeus_busca_real.executar_busca_real`` ou None
+    (modulo ausente, sem consulta extraivel ou erro inesperado -- o
+    chamador cai no fluxo normal). Nunca levanta.
+    """
+    try:
+        if _busca_real is None or _cerebro_criador is None:
+            return None
+        consulta = _cerebro_criador.extrair_consulta_busca(prompt)
+        if not consulta:
+            return None
+        try:
+            token = ((st.secrets.get("GITHUB_TOKEN") if hasattr(st, "secrets") else "")
+                     or os.getenv("GITHUB_API_KEY")
+                     or os.getenv("GITHUB_TOKEN") or None)
+        except Exception:
+            token = os.getenv("GITHUB_API_KEY") or os.getenv("GITHUB_TOKEN") or None
+        return _busca_real.executar_busca_real(
+            consulta,
+            fn_tavily=lambda q: buscar_web_tavily_itens(q),
+            http_get=_busca_real_http_get_app,
+            http_head=_busca_real_http_head_app,
+            token_github=token,
+        )
+    except Exception:
+        return None
 
 
 _REGRAS_WEB_LIVRE = (
