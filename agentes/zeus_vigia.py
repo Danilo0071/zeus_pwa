@@ -98,6 +98,21 @@ LIMIAR_SWING_PCT = 0.30
 LIMIAR_RSI_EXTREMO_ALTO = 75
 LIMIAR_RSI_EXTREMO_BAIXO = 25
 
+# Varredura do leque a cada 20 min (ordem do Danilo, 10/12/2026): o VIGIA
+# (agente do bot) varre o mercado e o leque; a Muse so valida o que o bot
+# trouxer pela ponte (job vigia_sugestao). Nao salva informacao de
+# varredura (so analisa e descarta); so o que for importante vai para
+# o grupo. Triagem em 2 estagios: 1) universo barato (ticker 24h +
+# premiumIndex, 2 chamadas) -> pares liquidos ordenados por |variacao
+# 24h|; 2) analise funda (o motor analisar_par) so nos top movers +
+# nas vagas do leque.
+VARREDURA_VOLUME_MIN_USDT = 2000000.0  # volume 24h minimo p/ entrar no universo (~117 pares)
+VARREDURA_TOP_ANALISE = 6              # quantos top movers vao p/ analise funda
+VARREDURA_SCORE_MIN = 3                # |score| minimo p/ candidato (limiar minimo do P0)
+VARREDURA_MOV_24H_MIN_PCT = 1.0        # |variacao 24h| minima p/ candidato (movimento real, nao ruido)
+VARREDURA_MOV_BRUSCO_24H_PCT = 10.0    # |variacao 24h| p/ "mudanca brusca" de mercado
+VARREDURA_FUNDING_VETO_PCT = 0.05      # veto de entrada do bot (por 8h): funding adverso alem disso desclassifica
+
 
 # ---------------------------------------------------------------------------
 # Utilidades de tempo / texto (mesmo molde de zeus_sentimento.py)
@@ -760,6 +775,202 @@ def varredura_vigia(http_get, fn_llm, b2_get, b2_existe, b2_put, agora=None):
             "llm_chamadas": llm_chamadas, "falhas": falhas,
             "sem_sinal": sem_sinal, "duplicados": duplicados,
             "leque": list(pares)}, False
+
+
+# ---------------------------------------------------------------------------
+# Varredura do leque a cada 20 min (ordem do Danilo, 10/12/2026)
+# ---------------------------------------------------------------------------
+
+def _eh_token_alavancado(par):
+    """True p/ tokens alavancados (UP/DOWN/BULL/BEAR): decaem com o tempo
+    e nao cabem no modelo de risco do trader — fora do universo.
+    Exige um nome antes do sufixo ("BTCUPUSDT" sim; "UPUSDT" sozinho
+    nao e token alavancado — nao existe esse par)."""
+    if not isinstance(par, str):
+        return False
+    for suf in ("UPUSDT", "DOWNUSDT", "BULLUSDT", "BEARUSDT"):
+        if par.endswith(suf) and len(par) > len(suf):
+            return True
+    return False
+
+
+def buscar_universo_24h(http_get, volume_min_usdt=None):
+    """Triagem do universo (2 chamadas publicas, sem B2, sem LLM).
+    -> (lista, erro): lista de {par, preco, variacao_24h_pct,
+    volume_24h_usdt, funding_pct}, ordenada por |variacao 24h|
+    (desempate por volume). So pares USDT validos, volume >= minimo,
+    sem token alavancado. erro=True -> sem dados (o chamador aborta
+    a rodada)."""
+    if http_get is None:
+        http_get = http_get_padrao
+    volume_min = float(volume_min_usdt if volume_min_usdt is not None
+                       else VARREDURA_VOLUME_MIN_USDT)
+    try:
+        tickers = http_get(f"{BINANCE_REST}/fapi/v1/ticker/24hr")
+    except Exception:
+        tickers = None
+    if not isinstance(tickers, list) or not tickers:
+        return [], True
+    funding = {}
+    try:
+        premios = http_get(f"{BINANCE_REST}/fapi/v1/premiumIndex")
+        if isinstance(premios, list):
+            for item in premios:
+                if isinstance(item, dict) and item.get("symbol"):
+                    try:
+                        funding[str(item["symbol"])] = float(
+                            item.get("lastFundingRate") or 0.0) * 100.0
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+    movers = []
+    for t in tickers:
+        try:
+            if not isinstance(t, dict):
+                continue
+            par = str(t.get("symbol") or "")
+            if not _par_valido(par) or _eh_token_alavancado(par):
+                continue
+            volume = float(t.get("quoteVolume") or 0.0)
+            if volume < volume_min:
+                continue
+            variacao = float(t.get("priceChangePercent") or 0.0)
+            preco = float(t.get("lastPrice") or 0.0)
+            if preco <= 0:
+                continue
+            movers.append({
+                "par": par, "preco": preco,
+                "variacao_24h_pct": round(variacao, 2),
+                "volume_24h_usdt": round(volume, 2),
+                "funding_pct": (round(funding[par], 4)
+                                if par in funding else None),
+            })
+        except Exception:
+            continue
+    movers.sort(key=lambda m: (abs(m["variacao_24h_pct"]),
+                               m["volume_24h_usdt"]), reverse=True)
+    return movers, False
+
+
+def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
+                          memoria=None):
+    """Uma varredura do leque e do mercado (20 min). -> resumo (dict).
+
+    O VIGIA procura candidatos PARA o leque (o ciclo so avalia as vagas;
+    uma moeda fora do leque nunca vira entrada ate entrar numa vaga).
+    Puro: so HTTP publico (triagem + analisar_par); sem B2, sem LLM,
+    sem escrita — a analise e descartada; so o resumo volta (o bot
+    decide se posta o job vigia_sugestao). ``memoria`` (dict do bot,
+    so em memoria): {"ultimo_score": {par: score}} — p/ detectar
+    mudanca brusca; atualizado aqui (nada e salvo em disco/B2).
+
+    resumo: {leque: {vagas, origem}, escaneados_n, analisados_n,
+    falhas, top_movers, candidatos, mudancas, motivo_tipo, importante}.
+    Cada candidato: {par, lado, score_tecnico, componentes, preco,
+    variacao_24h_pct, volume_24h_usdt, funding_pct, funding_adverso,
+    motivo}. ``motivo_tipo``: "candidato_forte" | "leque_vazio" |
+    "mudanca_brusca" | None. ``importante``: True quando ha algo para
+    o grupo (o bot posta o job); False -> nada a trazer.
+    """
+    agora_ts = _para_ts(agora)
+    if http_get is None:
+        http_get = http_get_padrao
+    vagas = [p for p in (leque_pares or []) if _par_valido(p)][:LEQUE_MAX_MOEDAS]
+    origem = str(leque_origem or "desconhecido")
+    mem = memoria if isinstance(memoria, dict) else {}
+    ultimos = mem.get("ultimo_score")
+    if not isinstance(ultimos, dict):
+        ultimos = {}
+        mem["ultimo_score"] = ultimos
+    universo, erro = buscar_universo_24h(http_get)
+    if erro:
+        return {"leque": {"vagas": list(vagas), "origem": origem},
+                "escaneados_n": 0, "analisados_n": 0, "falhas": 1,
+                "top_movers": [], "candidatos": [], "mudancas": [],
+                "motivo_tipo": None, "importante": False}
+    # Alvos da analise funda: top movers fora do leque + vagas (re-checar).
+    alvos = []
+    for m in universo[:VARREDURA_TOP_ANALISE]:
+        if m["par"] not in vagas and m["par"] not in alvos:
+            alvos.append(m["par"])
+    for par in vagas:
+        if par not in alvos:
+            alvos.append(par)
+    mov_por_par = {m["par"]: m for m in universo}
+    candidatos = []
+    mudancas = []
+    falhas = 0
+    analisados = 0
+    for par in alvos:
+        analise = analisar_par(http_get, par, agora_ts)
+        if analise is None:
+            falhas += 1
+            continue
+        analisados += 1
+        score = int(analise.get("score_tecnico") or 0)
+        anterior = ultimos.get(par)
+        ultimos[par] = score
+        lado = "BUY" if score > 0 else ("SELL" if score < 0 else None)
+        # Mudanca brusca de vaga: o score virou de sinal desde a ultima
+        # varredura (o ciclo avalia entradas, nao viradas de tese).
+        if par in vagas and lado is not None:
+            if (isinstance(anterior, int) and anterior != 0
+                    and (anterior > 0) != (score > 0)):
+                mudancas.append({"par": par, "tipo": "virada_score",
+                                 "score_anterior": anterior, "score": score,
+                                 "lado": lado})
+        if par in vagas or lado is None:
+            continue
+        # Candidato: fora do leque, |score| >= minimo, movimento real
+        # em 24h, funding sem veto adverso.
+        mov = mov_por_par.get(par) or {}
+        variacao = abs(mov.get("variacao_24h_pct") or 0.0)
+        funding = analise.get("funding_pct")
+        adverso = False
+        if funding is not None:
+            if lado == "BUY" and funding > VARREDURA_FUNDING_VETO_PCT:
+                adverso = True
+            elif lado == "SELL" and funding < -VARREDURA_FUNDING_VETO_PCT:
+                adverso = True
+        if (abs(score) >= VARREDURA_SCORE_MIN
+                and variacao >= VARREDURA_MOV_24H_MIN_PCT and not adverso):
+            candidatos.append({
+                "par": par, "lado": lado, "score_tecnico": score,
+                "componentes": analise.get("componentes"),
+                "preco": analise.get("preco"),
+                "variacao_24h_pct": mov.get("variacao_24h_pct"),
+                "volume_24h_usdt": mov.get("volume_24h_usdt"),
+                "funding_pct": funding, "funding_adverso": False,
+                "motivo": ("score %+d (limiar minimo %d), variacao 24h "
+                           "%+.2f%%, volume 24h US$ %.0f" % (
+                               score, VARREDURA_SCORE_MIN,
+                               mov.get("variacao_24h_pct") or 0.0,
+                               mov.get("volume_24h_usdt") or 0.0)),
+            })
+    # Mudanca brusca de mercado: top mover com |variacao 24h| grande.
+    for m in universo[:VARREDURA_TOP_ANALISE]:
+        if abs(m["variacao_24h_pct"]) >= VARREDURA_MOV_BRUSCO_24H_PCT:
+            mudancas.append({"par": m["par"], "tipo": "movimento_brusco_24h",
+                             "variacao_24h_pct": m["variacao_24h_pct"],
+                             "volume_24h_usdt": m["volume_24h_usdt"]})
+    candidatos.sort(key=lambda c: (abs(c["score_tecnico"]),
+                                   abs(c["variacao_24h_pct"] or 0.0)),
+                  reverse=True)
+    motivo_tipo = None
+    if candidatos and origem != "grupo":
+        motivo_tipo = "leque_vazio"
+    elif candidatos:
+        motivo_tipo = "candidato_forte"
+    elif mudancas:
+        motivo_tipo = "mudanca_brusca"
+    return {"leque": {"vagas": list(vagas), "origem": origem},
+            "escaneados_n": len(universo), "analisados_n": analisados,
+            "falhas": falhas,
+            "top_movers": universo[:VARREDURA_TOP_ANALISE],
+            "candidatos": candidatos[:LEQUE_MAX_MOEDAS],
+            "mudancas": mudancas, "motivo_tipo": motivo_tipo,
+            "importante": motivo_tipo is not None}
 
 
 # ---------------------------------------------------------------------------

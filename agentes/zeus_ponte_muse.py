@@ -53,17 +53,20 @@ PROTOCOLO (arquivos no repo, branch main, diretorio ``ponte_muse/``):
 PONTE DE TRADE (PT-*): a mesma fila, para as decisoes de trade
 (decisao do Danilo 23:30-23:33 -03, 09/12/2026: TUDO que usa LLM no
 trade passa pela Muse via ponte, junto com a Analisa). Jobs
-``PT-AAAAMMDD-HHMMSS-XXXX``, ``origem == "trade"``, 6 tipos:
+``PT-AAAAMMDD-HHMMSS-XXXX``, ``origem == "trade"``, 9 tipos:
 ``entrada``, ``entrada_boato``, ``saida``, ``sentimento_lote``,
-``estudo``, ``auditoria``. O pedido leva o ``prompt`` verbatim (o
-mesmo que iria para o LLM local) + ``dados`` (snapshot estruturado)
-+ ``chave_decisao`` (canonica, sem preco/timestamp, para dedup).
-O resultado traz ``veredito`` (JSON) e ``arquivo``/``mime`` SEMPRE
-nulos — trade nunca devolve midia. ``validar_veredito`` valida o
-veredito por tipo (ver WORKER-TRADE.md); veredito invalido vira
-entrega de erro e o fail-safe do tipo aplica. Timeouts por tipo
-(``TIMEOUTS_TRADE``): entrada/boato/saida 10 min, sentimento 20
-min, estudo/auditoria 30 min. O marcador ``.entregue`` dos PT-*
+``estudo``, ``auditoria``, ``evento_trade``, ``hold_escolha``,
+``vigia_sugestao`` (o vigia sugere um candidato p/ o leque ou relata
+mudanca brusca; o veredito ACEITAR/IGNORAR decide a vaga). O pedido
+leva o ``prompt`` verbatim (o mesmo que iria para o LLM local) +
+``dados`` (snapshot estruturado) + ``chave_decisao`` (canonica, sem
+preco/timestamp, para dedup). O resultado traz ``veredito`` (JSON) e
+``arquivo``/``mime`` SEMPRE nulos — trade nunca devolve midia.
+``validar_veredito`` valida o veredito por tipo (ver WORKER-TRADE.md);
+veredito invalido vira entrega de erro e o fail-safe do tipo aplica.
+Timeouts por tipo (``TIMEOUTS_TRADE``): entrada/boato/saida 10 min,
+sentimento 20 min, estudo/auditoria/evento_trade/hold_escolha/
+vigia_sugestao 30 min. O marcador ``.entregue`` dos PT-*
 so e escrito pelo bot DEPOIS de aplicar o veredito (nunca ao
 apenas ler o resultado). O worker de midia IGNORA jobs PT-*
 (eles tem worker proprio a cada 2 min); ``buscar_resultados_muse``
@@ -186,11 +189,12 @@ ORIGENS = ("telegram", "app", "trade")
 # sentimento/estudo/auditoria fail-open. evento_trade e RELATO (o bot
 # so posta; nao ha veredito nem fail-safe — o worker le e analisa).
 TIPOS_TRADE = ("entrada", "entrada_boato", "saida", "sentimento_lote",
-               "estudo", "auditoria", "evento_trade", "hold_escolha")
+               "estudo", "auditoria", "evento_trade", "hold_escolha",
+               "vigia_sugestao")
 TIMEOUTS_TRADE = {"entrada": 600, "entrada_boato": 600, "saida": 600,
                   "sentimento_lote": 1200, "estudo": 1800,
                   "auditoria": 1800, "evento_trade": 1800,
-                  "hold_escolha": 1800}
+                  "hold_escolha": 1800, "vigia_sugestao": 1800}
 TIMEOUT_TRADE_MAX_SEG = 1800
 
 # mime -> extensao (a extensao do arquivo TEM que casar com o mime).
@@ -433,6 +437,30 @@ def validar_veredito(tipo, veredito, contexto=None):
         if alvo is not None and not (0 < alvo <= 200):
             return False, "hold_escolha.alvo_pct fora de 0..200: %s" % alvo, None
         return True, None, {"moeda": par, "alvo_pct": alvo,
+                            "motivo": _motivo(veredito.get("motivo"))}
+
+    if tipo == "vigia_sugestao":
+        # Varredura do vigia (20 min): a Muse valida a sugestao do
+        # vigia. ACEITAR com vaga = o bot tenta definir a vaga no B2
+        # (espelho de definir_vaga_b2; falha loga sem invalidar o
+        # cache, como a rotacao P1). IGNORAR = nada muda (a sugestao
+        # expira; a proxima varredura reavalia). vaga null em ACEITAR
+        # = aceita o achado sem ocupar vaga (ex.: mudanca brusca).
+        acao = veredito.get("acao")
+        if acao not in ("ACEITAR", "IGNORAR"):
+            return False, "acao invalida: %s" % (acao,), None
+        vaga = veredito.get("vaga")
+        if vaga is None:
+            return True, None, {"acao": acao, "vaga": None,
+                                "motivo": _motivo(veredito.get("motivo"))}
+        if not isinstance(vaga, dict):
+            return False, "vaga nao e objeto", None
+        par = str(vaga.get("par") or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{3,20}USDT", par):
+            return False, "vaga.par invalido: %s" % par, None
+        return True, None, {"acao": acao,
+                            "vaga": {"par": par,
+                                     "motivo": _motivo(vaga.get("motivo"), 200)},
                             "motivo": _motivo(veredito.get("motivo"))}
 
     if tipo == "saida":
