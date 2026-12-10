@@ -2908,6 +2908,48 @@ def _zeus_nota_repeticao(pergunta: str) -> str:
         return ""
 
 
+def _zeus_trivial_deterministica(pergunta: str) -> str:
+    """Bronca pronta para pergunta trivial de 1a vez (ou "").
+
+    Bravo DETERMINISTICO (2026-12-10): a nota NOTA_TRIVIAL instruia
+    a LLM e ela as vezes ignorava — "2+2" de 1a vez respondeu seco
+    "2 + 2 = 4." mesmo com a nota no system prompt (o Groq recebeu
+    a instrucao e nao obedeceu; "1*1", no mesmo caminho, obedeceu).
+    Aqui nao ha LLM: trivial de 1a vez, sem isencao, devolve a
+    FALA_TRIVIAL pronta — instantaneo e sempre igual.
+    So dispara na PRIMEIRA vez (sem registo na janela de 30 min);
+    repeticao (n>=2) devolve "" e segue o comportamento atual (a
+    nota de repeticao/trivial vai para a LLM). Isencao do Criador
+    devolve "" — a precedencia isencao > trivial vive na delegacao
+    nota_para_turno, fonte unica da decisao. Quando dispara, regista
+    n=1: a voz/cena leem o n de _ZEUS_REPETICAO_ESTADO depois de
+    processar_prompt. Quando nao dispara, NAO regista nada — o
+    registo normal acontece em _zeus_nota_repeticao, no caminho LLM
+    (sem duplo registo). Sem o modulo, "". Nunca levanta excecao."""
+    try:
+        if _avatar_conversa is None:
+            return ""
+        chave = _zeus_normalizar_pergunta(pergunta)
+        if not chave:
+            return ""
+        agora = time.time()
+        for _k in [k for k, _v in _ZEUS_REPETICAO_ESTADO.items()
+                   if agora - _v.get("ts", 0) > _ZEUS_REPETICAO_JANELA_SEG]:
+            _ZEUS_REPETICAO_ESTADO.pop(_k, None)
+        if _ZEUS_REPETICAO_ESTADO.get(chave) is not None:
+            return ""
+        try:
+            _nota = _avatar_conversa.nota_para_turno(1, pergunta)
+        except Exception:
+            return ""
+        if _nota != _avatar_conversa.NOTA_TRIVIAL:
+            return ""
+        _ZEUS_REPETICAO_ESTADO[chave] = {"n": 1, "ts": agora}
+        return _avatar_conversa.FALA_TRIVIAL
+    except Exception:
+        return ""
+
+
 # Ordem do chat (teste de velocidade, 2026-12-09, aprovado pelo
 # Danilo): Groq PRIMEIRO, NVIDIA em segundo — "1*1" no app levou
 # ~30 s com a NVIDIA respondendo primeiro. O resto segue na mesma
