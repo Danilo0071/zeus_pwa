@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261210-171350-7235",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "ALLOUSDT",
+      "motivo": "Candidato forte do vigia: baixa confirmada em 4/4 componentes, devolucao do pump de 09/12 em andamento, com espaco ate a base pre-pump (~US$ 0,11)."
+    },
+    "motivo": "Score -4 forte, 4/4 componentes em baixa (EMA15m, EMA1h, RSI, mom2h), -29,42% em 24h devolvendo o pump de +72% de 09/12 sem noticia fundamental (futuros: longs liquidados, OI caindo com o preco), volume US$ 153M, funding desprezivel. Relaxamento estrito, qualidade forte; R:R >=1,8x e stop 2x ATR revalidados pelo grupo na entrada. Vaga 2 vazia; trava do BTWUSDT intacta.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-10T17:16:21-03:00"
+}
