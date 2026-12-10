@@ -765,14 +765,25 @@ def _exec_midia_app(pedido, skill, tipo):
     aparece no chat quando ficar pronto. Sem o helper (host antigo),
     cai no make_video sincrono de antes.
     Marketing usa exec_marketing_app (pesquisa + copy + imagem).
-    Editar precisa de foto anexada: sem ela, erro honesto pedindo
-    a foto no campo "Foto no chat"."""
+    Editar usa a foto anexada no icone 📷 do chat
+    (session_state["chat_foto_anexo"], com fallback para
+    session_state["foto_bytes"] da sidebar); sem foto, erro
+    honesto pedindo o anexo. A edicao usa permitir_recriar=False:
+    nunca apresenta uma recriacao como foto editada."""
     _log = []
     try:
         if tipo == "video":
             _iniciar = _G.get("_video_job_iniciar")
             if callable(_iniciar):
-                _iniciar(pedido, None,
+                # GEMINI-MIDIA: com foto anexada, o video parte
+                # dela (foto->video); sem anexo, texto->video.
+                _img_video = None
+                _anexo_v = st.session_state.get("chat_foto_anexo") or {}
+                if isinstance(_anexo_v, dict) and _anexo_v.get("bytes"):
+                    _img_video = _anexo_v["bytes"]
+                elif st.session_state.get("foto_bytes"):
+                    _img_video = st.session_state.get("foto_bytes")
+                _iniciar(pedido, _img_video,
                          st.session_state.get("session_id", ""))
                 return {"ok": True, "midia": None, "mime": "video/mp4",
                         "texto": ("🎬 Gerando o vídeo em segundo plano — "
@@ -788,10 +799,36 @@ def _exec_midia_app(pedido, skill, tipo):
                         "erro": "marketing indisponivel neste app"}
             return _mkt(pedido, skill)
         elif tipo == "editar":
-            return {"ok": False,
-                    "erro": ("Para editar, envia a foto no campo "
-                             "“📷 Foto no chat” e escreve o que fazer "
-                             "com ela.")}
+            # GEMINI-MIDIA: edita de verdade com a foto anexada
+            # (antes so devolvia erro mandando para o campo separado).
+            _foto = None
+            _anexo = st.session_state.get("chat_foto_anexo") or {}
+            if isinstance(_anexo, dict) and _anexo.get("bytes"):
+                _foto = _anexo["bytes"]
+            elif st.session_state.get("foto_bytes"):
+                _foto = st.session_state.get("foto_bytes")
+            if not _foto:
+                return {"ok": False,
+                        "erro": ("Para editar, anexa a foto no ícone "
+                                 "📷 do chat e escreve o que fazer "
+                                 "com ela.")}
+            _edit = _G.get("editar_imagem")
+            if not callable(_edit):
+                return {"ok": False,
+                        "erro": "edição de foto indisponível neste app"}
+            _out, _modo = _edit(_foto, pedido, pedido, _log,
+                                permitir_recriar=False)
+            if not _out:
+                _err = "; ".join(_log)[:200] or "sem foto editada"
+                if "LIMITE_DIARIO_GEMINI" in _err:
+                    _err = ("O limite diário do Gemini gratuito "
+                            "estourou — tenta mais tarde ou amanhã. "
+                            + _err)
+                return {"ok": False, "erro": _err}
+            # Consome o anexo (nao vazar para o proximo turno).
+            st.session_state.pop("chat_foto_anexo", None)
+            return {"ok": True, "midia": _out, "mime": "image/png",
+                    "texto": "🖼️ Foto editada.", "fonte": "app:editar"}
         else:
             data = _G["make_image"](pedido, _log)
             mime = "image/png"
@@ -960,15 +997,34 @@ def processar_prompt(prompt: str) -> str:
                 # palavra foto/imagem/video) — ver _ponte_classificar_tipo.
                 _tipo = _ponte_classificar_tipo(t)
                 if _tipo:
-                    # edicao_foto sem foto: nao escalar. No chat do
-                    # app a foto vai pelo campo "Foto no chat", que
-                    # tem fluxo proprio (render_foto_chat); o prompt
-                    # de texto nunca traz foto. A resposta honesta
-                    # do executor vale (mesmo texto do dispatch
-                    # abaixo, que a origem "falha" nao alcanca).
+                    # edicao_foto sem foto: nao escalar (a ponte nao
+                    # transporta foto). Com foto anexada no icone 📷
+                    # do chat, edita aqui mesmo via executor; sem
+                    # foto, a resposta honesta do executor vale.
                     if _tipo == "edicao_foto":
-                        _err_foto = ("❌ Para editar, envia a foto no campo "
-                                     "“📷 Foto no chat” e escreve o que fazer "
+                        _anexo_p = (st.session_state.get("chat_foto_anexo")
+                                    or {})
+                        _tem_foto = bool(
+                            (isinstance(_anexo_p, dict)
+                             and _anexo_p.get("bytes"))
+                            or st.session_state.get("foto_bytes"))
+                        if _tem_foto:
+                            _r_ed = _exec_midia_app(t, None, "editar")
+                            if _r_ed.get("midia"):
+                                st.session_state["cerebro_midia"] = (
+                                    _r_ed.get("midia"),
+                                    _r_ed.get("mime") or "image/png")
+                                _txt_ed = (_r_ed.get("texto")
+                                           or "✅ Foto editada.")
+                                _registrar(t, _txt_ed)
+                                return _txt_ed
+                            _err_ed = ("❌ " + str(
+                                _r_ed.get("erro")
+                                or "sem foto editada")[:300])
+                            _registrar(t, _err_ed)
+                            return _err_ed
+                        _err_foto = ("❌ Para editar, anexa a foto no ícone "
+                                     "📷 do chat e escreve o que fazer "
                                      "com ela.")
                         _registrar(t, _err_foto)
                         return _err_foto
