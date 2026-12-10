@@ -1,0 +1,25 @@
+{
+  "job_id": "PT-20261210-112136-8D5C",
+  "criado_em": "2026-12-10T11:21:36-03:00",
+  "criado_ts": 1796912496.866862,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade hold_escolha BTCUSDT #1 1796912496",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento hold_escolha, BTCUSDT): Listagem spot na Binance confirmada para 11/12 às 10:00 UTC (anúncio oficial de hoje, 10/12): PREDICT/USDT e PREDICT/USDC, com Seed Tag. No mesmo dia, TGE às 09:00 UTC com claims do airdrop Season 1 e",
+  "dados": {
+    "moeda": "PREDICTUSDT",
+    "alvo_pct": 20.0,
+    "valor_usdt": 936.66,
+    "motivo": "Listagem spot na Binance confirmada para 11/12 às 10:00 UTC (anúncio oficial de hoje, 10/12): PREDICT/USDT e PREDICT/USDC, com Seed Tag. No mesmo dia, TGE às 09:00 UTC com claims do airdrop Season 1 e estreia no Binance Alpha. Prediction market na BNB Chain, narrativa aquecida; único listing spot confirmado da Binance nos próximos dias. Compra spot no primeiro momento negociável após a listagem; alvo +20% ou fechamento no dia 6.",
+    "evento": "hold_escolha",
+    "ts": 1796912496,
+    "seq": 1,
+    "simbolo": "BTCUSDT"
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
