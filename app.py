@@ -11088,37 +11088,24 @@ def zf_html_zeus_3d():
 
 def zf_render_painel():
     with st.container(border=True):
-        col_av, col_cfg = st.columns([1, 2])
-        with col_av:
-            # O avatar aparece SÓ no topo do app (componente principal).
-            # O painel aqui é só configuração: sem segunda cópia animada,
-            # sem preview de imagem e sem 3D — era isso que travava o
-            # Streamlit (dois renderers ao mesmo tempo).
-            st.session_state["zf_painel_3d_ativo"] = False
-            _nome_topo = st.session_state.get("avatar_sel", ZEUS_AVATAR_FIXO)
-            st.markdown("**Avatar no topo:**")
-            st.markdown(f"⚡ {_nome_topo}")
-            st.caption("Troque pelo seletor 'Avatar do Zeus', na sidebar.")
-        with col_cfg:
-            # (Sem preview de avatar no painel: o avatar fica só no topo.)
-            st.session_state.zeus_avatar_ativo = st.session_state.get("avatar_sel", ZEUS_AVATAR_FIXO)
+        # (Sem preview de avatar no painel: o avatar fica só no topo.)
 
-            fn_vozes = globals().get("listar_todas_vozes_edge") or globals().get("listar_vozes_edge")
-            vozes_disp = fn_vozes() if fn_vozes else globals().get("FALLBACK_VOZES", {"Antonio (pt-BR)": "pt-BR-AntonioNeural", "Francisca (pt-BR)": "pt-BR-FranciscaNeural"})
+        fn_vozes = globals().get("listar_todas_vozes_edge") or globals().get("listar_vozes_edge")
+        vozes_disp = fn_vozes() if fn_vozes else globals().get("FALLBACK_VOZES", {"Antonio (pt-BR)": "pt-BR-AntonioNeural", "Francisca (pt-BR)": "pt-BR-FranciscaNeural"})
 
-            filtro_voz = st.text_input("Filtrar vozes (ex: pt-BR, en-US)", key="zf_filtro_voz")
-            vozes_filtradas = {k: v for k, v in vozes_disp.items() if filtro_voz.lower() in k.lower()} if filtro_voz else vozes_disp
-            if not vozes_filtradas:
-                vozes_filtradas = vozes_disp
+        filtro_voz = st.text_input("Filtrar vozes (ex: pt-BR, en-US)", key="zf_filtro_voz")
+        vozes_filtradas = {k: v for k, v in vozes_disp.items() if filtro_voz.lower() in k.lower()} if filtro_voz else vozes_disp
+        if not vozes_filtradas:
+            vozes_filtradas = vozes_disp
 
-            _idx_antonio_painel = next((i for i, v in enumerate(vozes_filtradas.values()) if v == "pt-BR-AntonioNeural"), 0)
-            nome_voz = st.selectbox("Voz do Zeus", list(vozes_filtradas.keys()), index=_idx_antonio_painel, key="zf_voz_nome")
-            st.session_state.zf_voz_ativa = vozes_filtradas[nome_voz]
+        _idx_antonio_painel = next((i for i, v in enumerate(vozes_filtradas.values()) if v == "pt-BR-AntonioNeural"), 0)
+        nome_voz = st.selectbox("Voz do Zeus", list(vozes_filtradas.keys()), index=_idx_antonio_painel, key="zf_voz_nome")
+        st.session_state.zf_voz_ativa = vozes_filtradas[nome_voz]
 
-            if st.button("Ouvir previa", key="zf_btn_previa"):
-                with st.spinner("Gerando previa..."):
-                    audio_prev = zf_falar("Ola, Danilo. Eu sou Zeus.", vozes_filtradas[nome_voz])
-                st.audio(audio_prev, format="audio/mp3") if audio_prev else st.error("Nao consegui gerar o audio.")
+        if st.button("Ouvir previa", key="zf_btn_previa"):
+            with st.spinner("Gerando previa..."):
+                audio_prev = zf_falar("Ola, Danilo. Eu sou Zeus.", vozes_filtradas[nome_voz])
+            st.audio(audio_prev, format="audio/mp3") if audio_prev else st.error("Nao consegui gerar o audio.")
 
     with st.sidebar:
         st.divider()
@@ -11269,63 +11256,6 @@ def zf_render_painel():
                         st.rerun()
                 except Exception as e:
                     st.toast(str(e)[:90], icon="⚠️")
-
-    with st.expander("Zeus - Nucleo de Aprendizado, Database (zilsy/) e Midia", expanded=False):
-        aba_criar, aba_memoria, aba_midia = st.tabs(["Aprender (Ensemble)", "Memoria GitHub", "Midia Aprimorada"])
-
-        with aba_criar:
-            instrucao = st.text_input("O que o Zeus deve desenvolver?",
-                                      placeholder="Ex: funcao que calcula sensacao termica...", key="zf_instrucao")
-            linguagem = st.selectbox("Linguagem", ["python", "javascript", "cpp", "java"], key="zf_linguagem")
-            st.caption("Python executa automaticamente. Outras linguagens sao geradas e salvas, sem execucao automatica.")
-            if st.button("Gerar, Revisar e Salvar", key="zf_btn_aprender"):
-                if instrucao.strip():
-                    with st.spinner("Gerando, revisando e salvando..."):
-                        resultado = zf_aprender_ensemble(instrucao.strip(), linguagem)
-                    st.markdown(resultado)
-                else:
-                    st.warning("Insira uma instrucao valida.")
-
-        with aba_memoria:
-            pasta_consulta = st.text_input("Pasta no Database (GitHub):", value=_ZF_PASTA_MODULOS, key="zf_pasta_consulta")
-            if st.button("Listar Arquivos", key="zf_btn_listar"):
-                pasta_segura = _zf_sanitizar_pasta(pasta_consulta)
-                arquivos = zf_listar_memoria_github(pasta_segura)
-                st.session_state.zf_arquivos = arquivos
-                st.success(f"Encontrados {len(arquivos)} arquivos.") if arquivos else st.warning("Nenhum arquivo encontrado.")
-            if st.session_state.get("zf_arquivos"):
-                arq_sel = st.selectbox("Selecione um modulo:", st.session_state.zf_arquivos, key="zf_arq_sel")
-                if st.button("Ler Conteudo", key="zf_btn_ler"):
-                    conteudo = zf_ler_arquivo_github(arq_sel)
-                    st.code(conteudo, language="python") if conteudo else st.error("Erro ao recuperar conteudo.")
-
-        with aba_midia:
-            prompt_midia = st.text_area("Descreva a imagem/video:", key="zf_prompt_midia")
-            tipo_midia = st.radio("Tipo:", ["Imagem aprimorada", "Video aprimorado"], key="zf_tipo_midia", horizontal=True)
-            if st.button("Gerar Midia Aprimorada", key="zf_btn_midia"):
-                if prompt_midia.strip():
-                    log_midia = []
-                    with st.spinner("Gerando e aprimorando..."):
-                        if tipo_midia == "Imagem aprimorada":
-                            img = zf_gerar_imagem_aprimorada(prompt_midia.strip(), log_midia)
-                            if img:
-                                st.image(img, caption="Imagem aprimorada")
-                                st.download_button("Baixar", img, file_name="zeus_imagem.png", key="zf_dl_img")
-                            else:
-                                st.error("Nao consegui gerar a imagem.")
-                        else:
-                            vid, img_base = zf_gerar_video_aprimorado(prompt_midia.strip(), log_midia)
-                            if img_base:
-                                st.image(img_base, caption="Quadro base aprimorado")
-                            if vid:
-                                st.video(vid)
-                                st.download_button("Baixar video", vid, file_name="zeus_video.mp4", key="zf_dl_vid")
-                            else:
-                                st.error("Nao consegui gerar o video.")
-                    with st.expander("Log de geracao", expanded=False):
-                        st.write(chr(10).join(log_midia))
-                else:
-                    st.warning("Descreva o que deseja gerar.")
 
 
 def zf_interceptar_musica():
@@ -12471,43 +12401,11 @@ def _zf_envolver_roteador_chat_existente():
             globals()[nome_fn] = _wrapper
 
 
-def zf_render_painel_trader_b2():
-    """Painel rapido no Streamlit para rodar o Modo Trader + B2 direto na tela."""
-    with st.expander("Trader Zeus + B2", expanded=False):
-        c1, c2 = st.columns([2, 1])
-        with c1:
-            par_tr = st.text_input("Par ou ativo (ex: BTCUSDT, ETHUSDT, SOLUSDT):", value="BTCUSDT", key="zf_tr_par")
-        with c2:
-            itv_tr = st.selectbox(
-                "Timeframe",
-                ["5m", "15m", "1h", "4h", "1d"],
-                index=2,
-                key="zf_tr_itv",
-            )
-        foco_tr = st.text_input(
-            "Foco ou pergunta (opcional):",
-            placeholder="Ex: cenarios, risco e macro SELIC/dolar",
-            key="zf_tr_foco",
-        )
-        if st.button("Analisar e Salvar no B2", key="zf_tr_btn_rodar", use_container_width=True):
-            pergunta = f"Analisar {par_tr.strip() or 'BTCUSDT'} no timeframe {itv_tr}. {foco_tr.strip()}".strip()
-            with st.spinner("Coletando dados da Binance/B2 e gerando analise..."):
-                resp_tr = zf_modo_trader_b2(pergunta)
-            st.markdown(resp_tr)
-
-
 try:
     if callable(globals().get("_zf_envolver_roteador_chat_existente")):
         _zf_envolver_roteador_chat_existente()
 except Exception:
     pass
-
-
-try:
-    if callable(globals().get("zf_render_painel_trader_b2")):
-        zf_render_painel_trader_b2()
-except Exception as _zf_err_tr_ui:
-    st.caption("Trader Zeus + B2: " + str(_zf_err_tr_ui)[:140])
 
 
 # ==============================================================================
@@ -12699,46 +12597,6 @@ def zf_diagnostico_rapido() -> str:
     fatos = zf_mem_ler(forcar=True)
     linhas.append(f"- **Memoria B2:** {len(fatos)} fato(s) carregado(s)")
     return "\n".join(linhas)
-
-
-def zf_render_camadas_extras():
-    with st.expander("Zeus B2: Trader Rapido, Memoria & Diagnostico", expanded=False):
-        tab_tr, tab_mem, tab_diag = st.tabs(["Trader B2", "Ensinar Memoria", "Diagnostico"])
-        with tab_tr:
-            c1, c2 = st.columns([2, 1])
-            with c1:
-                par = st.text_input("Par (ex: BTCUSDT, ETHUSDT, SOLUSDT):", value="BTCUSDT", key="zf_c4_par")
-            with c2:
-                itv = st.selectbox("Timeframe", ["5m", "15m", "1h", "4h", "1d"], index=2, key="zf_c4_itv")
-            incluir_macro = st.checkbox("Incluir SELIC e Dolar (BCB)", value=True, key="zf_c4_macro")
-            if st.button("Analisar & Salvar CSV/SVG/MD no B2", key="zf_c4_btn_tr", use_container_width=True):
-                q = f"Analisar {par} em {itv}" + (" com macro selic e dolar" if incluir_macro else "")
-                with st.spinner("Processando direto na Binance + B2..."):
-                    st.markdown(zf_trader_rapido_b2(q))
-        with tab_mem:
-            p_mem = st.text_input("Pergunta / Gatilho:", placeholder="Ex: Qual minha regra de stop?", key="zf_c4_mp")
-            r_mem = st.text_area("Regra / Resposta para salvar no B2:", placeholder="Ex: Nunca arriscar mais de 1.5% por operacao.", key="zf_c4_mr")
-            if st.button("Salvar na Memoria B2", key="zf_c4_btn_mem", use_container_width=True) and p_mem.strip() and r_mem.strip():
-                st.success(zf_mem_ensinar(p_mem, r_mem))
-            if st.button("Ver Ultimos Fatos", key="zf_c4_btn_list", use_container_width=True):
-                st.json(zf_mem_ler(forcar=True)[-5:])
-        with tab_diag:
-            if st.button("Rodar Diagnostico Agora", key="zf_c4_btn_diag", use_container_width=True):
-                with st.spinner("Testando B2, Binance e Memoria..."):
-                    st.markdown(zf_diagnostico_rapido())
-
-
-try:
-    zf_render_camadas_extras()
-except Exception as _zf_c4_err:
-    st.caption(f"Camadas Zeus B2: {_zf_c4_err}")
-# Ponte de compatibilidade: faz o bloco "Trader Zeus + B2" enxergar a Camada 1
-if "zf_b2_salvar" not in globals() and "zf_b2_put_v2" in globals():
-  zf_b2_salvar = zf_b2_put_v2
-if "zf_b2_ler" not in globals() and "zf_b2_get_v2" in globals():
-  zf_b2_ler = zf_b2_get_v2
-if "zf_b2_listar" not in globals() and "zf_b2_list_v2" in globals():
-  zf_b2_listar = zf_b2_list_v2
 
 
 def zf_b2_ler_csv_candles(simbolo: str = "BTCUSDT", intervalo: str = "1h"):
