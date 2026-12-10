@@ -3363,7 +3363,16 @@ def _salvar_pos(simbolo, **campos):
     salvar_estado(**{_k(c, simbolo): v for c, v in campos.items()})
 
 
-_leque_cache = {"ts": 0.0, "pares": None, "dados": None}  # "dados" = estudos_mercado.json SEM noticias/boatos (P0: o cache de 60 s nunca serve noticia velha; leque + aprendizado leem o MESMO download)
+_leque_cache = {"ts": 0.0, "pares": None, "dados": None, "b2_ok": False}  # "dados" = estudos_mercado.json SEM noticias/boatos (P0: o cache de 60 s nunca serve noticia velha; leque + aprendizado leem o MESMO download). "b2_ok" = o ultimo download do B2 deu certo (vigia 20 min: diz se o leque e do grupo ou o fallback legado)
+
+
+# Varredura do vigia (20 min, ordem do Danilo 10/12/2026): o VIGIA
+# (agente do bot) varre o mercado e o leque; a Muse so valida o que o
+# bot trouxer (job vigia_sugestao). _VIGIA_VARREDURA_MEMORIA vive SO
+# em memoria (ultimo score por par, p/ detectar mudanca brusca) —
+# nada de varredura e salvo.
+VIGIA_VARREDURA_INTERVALO_SEG = 1200
+_VIGIA_VARREDURA_MEMORIA = {}
 
 
 def _leque_pares_cache():
@@ -3373,10 +3382,12 @@ def _leque_pares_cache():
     if _leque_cache["pares"] is not None and agora - _leque_cache["ts"] < _b2_ttl("memoria/estudos_mercado.json"):
         return list(_leque_cache["pares"])
     pares = list(WATCHLIST_SYMBOLS) or [BINANCE_SYMBOL]
+    b2_ok = False
     try:
         if _SENTIMENTO_MOD is not None:
             estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
             if estado == "ok" and isinstance(dados, dict):
+                b2_ok = True
                 pares = list(_SENTIMENTO_MOD.leque_pares(dados))
                 # P0 (redirecionamento 10/12): o cache compartilhado de
                 # 60 s NUNCA serve noticia velha — noticias/boatos sao
@@ -3388,7 +3399,7 @@ def _leque_pares_cache():
                                          if k not in ("noticias", "boatos")}
     except Exception:
         pass
-    _leque_cache.update(ts=agora, pares=list(pares))
+    _leque_cache.update(ts=agora, pares=list(pares), b2_ok=b2_ok)
     return list(pares)
 
 
@@ -3402,6 +3413,162 @@ def _estudos_comuns_cache_get():
         return _leque_cache["dados"]
     _leque_pares_cache()  # baixa 1x se o cache venceu (ou usa o cache) e guarda "dados"
     return _leque_cache.get("dados") or {}
+
+
+def _leque_info_job():
+    """Snapshot honesto do leque p/ os jobs (objetivo 4): as vagas do
+    grupo, de onde vieram e se o B2 foi legivel. A lista "leque" do
+    job continua existindo (compatibilidade); este campo diz se ela
+    e o leque do grupo ou o fallback legado. A operacao fail-open do
+    ciclo NAO muda — so o relato fica honesto. Nunca levanta."""
+    try:
+        pares = _leque_pares_cache()
+        dados = _estudos_comuns_cache_get()
+        vagas = []
+        chave_existe = False
+        if _SENTIMENTO_MOD is not None and isinstance(dados, dict):
+            leque = dados.get("leque")
+            if isinstance(leque, dict):
+                chave_existe = isinstance(leque.get("vagas"), list)
+                for vaga in (leque.get("vagas") or []):
+                    if isinstance(vaga, dict) and vaga.get("par"):
+                        vagas.append({
+                            "par": str(vaga["par"]).strip().upper(),
+                            "motivo": str(vaga.get("motivo") or "")[:200],
+                            "decidido_ts": vaga.get("decidido_ts") or 0,
+                            "decidido_por": str(vaga.get("decidido_por") or "")[:40],
+                        })
+        b2_ok = bool(_leque_cache.get("b2_ok"))
+        if not b2_ok:
+            origem = "desconhecido"
+        elif vagas:
+            origem = "grupo"
+        elif chave_existe:
+            origem = "vazio"
+        else:
+            origem = "legado"
+        return {"vagas": vagas, "origem": origem, "b2_legivel": b2_ok,
+                "pares_operaveis": list(pares)}
+    except Exception:
+        return {"vagas": [], "origem": "desconhecido", "b2_legivel": False,
+                "pares_operaveis": list(WATCHLIST_SYMBOLS) or [BINANCE_SYMBOL]}
+
+
+def _vigia_sugestao_prompt(resumo, info):
+    """Prompt do job vigia_sugestao: o achado do vigia, com os numeros,
+    e o formato exato do veredito esperado (ACEITAR/IGNORAR + vaga)."""
+    linhas = ["Vigia — varredura de 20 min (mercado + leque)."]
+    linhas.append("Leque agora: %s (origem: %s; B2 %s)." % (
+        ", ".join(p["par"] for p in info.get("vagas") or [])
+        or "VAZIO", info.get("origem") or "?",
+        "legivel" if info.get("b2_legivel") else "ilegivel"))
+    for c in (resumo.get("candidatos") or []):
+        linhas.append("Candidato %s %s: %s; funding %s%%/8h." % (
+            c["par"], c["lado"], c.get("motivo") or "",
+            ("%.4f" % c["funding_pct"])
+            if c.get("funding_pct") is not None else "n/d"))
+    for m in (resumo.get("mudancas") or []):
+        if m.get("tipo") == "virada_score":
+            linhas.append("Mudanca brusca: %s virou de score %+d para %+d "
+                          "(lado %s)." % (m["par"], m.get("score_anterior") or 0,
+                                         m.get("score") or 0,
+                                         m.get("lado") or "?"))
+        else:
+            linhas.append("Mudanca brusca: %s variou %+.2f%% em 24h "
+                          "(volume 24h US$ %.0f)." % (
+                              m["par"], m.get("variacao_24h_pct") or 0.0,
+                              m.get("volume_24h_usdt") or 0.0))
+    linhas.append("Escaneados: %d pares liquidos; analisados a fundo: %d; "
+                  "falhas: %d." % (resumo.get("escaneados_n") or 0,
+                                   resumo.get("analisados_n") or 0,
+                                   resumo.get("falhas") or 0))
+    linhas.append("Avalie: o candidato merece uma vaga do leque (max. 2, "
+                  "sem ancora fixa; a vaga vazia e preenchida primeiro, "
+                  "senao a mais antiga e trocada)? Se for mudanca brusca "
+                  "sem candidato, avalie se ela muda alguma decisao.")
+    linhas.append('Responda APENAS um JSON valido com: {"acao": '
+                  '"ACEITAR"|"IGNORAR", "vaga": {"par": "XXXUSDT", '
+                  '"motivo": "texto curto em portugues"}|null, "motivo": '
+                  '"texto curto em portugues"}. ACEITAR com vaga = o bot '
+                  'tenta colocar o par numa vaga; ACEITAR com vaga null = '
+                  'aceita o achado sem ocupar vaga; IGNORAR = nada muda.')
+    return "\n".join(linhas)
+
+
+def _vigia_varredura_20min():
+    """Uma rodada da varredura do vigia (20 min): garante a chave
+    'leque' (so quando o B2 esta legivel e a chave falta — sem ela,
+    dados.leque e sempre o legado), varre mercado+leque pelo modulo
+    do vigia e, se houver algo importante, posta o job vigia_sugestao
+    p/ a Muse validar. Sem LLM, sem escrita de varredura (so o
+    resumo do job). Nunca levanta."""
+    try:
+        if _VIGIA_MOD is None or not _ponte_trade_ativa():
+            return
+        info = _leque_info_job()
+        if info.get("origem") == "legado":
+            # O B2 esta legivel mas a chave 'leque' nunca foi escrita
+            # (o bot nao a escreveu desde o deploy P1: a rotacao
+            # pos-entrada so acontece p/ moeda que ja esta no leque).
+            # Download FRESCO + salvar so se criou (espelho de
+            # _leque_garantir_e_resumir; o cache nao serve aqui porque
+            # ele e uma copia sem noticias/boatos e salva-lo apagaria
+            # essas chaves do arquivo).
+            try:
+                estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+                if estado == "ok" and isinstance(dados, dict) and _SENTIMENTO_MOD is not None:
+                    if _SENTIMENTO_MOD.garantir_leque_inicial(dados):
+                        _seguro(b2_salvar, GRUPO_ESTUDOS_B2, dados)
+                        log("[Vigia20] Chave 'leque' criada (vagas vazias — o grupo escolhe as 2 melhores).")
+                        _leque_cache.update(ts=0.0, pares=None)
+                        info = _leque_info_job()
+            except Exception:
+                pass
+        resumo = _VIGIA_MOD.varredura_leque_20min(
+            _VIGIA_MOD.http_get_padrao, _leque_pares_cache(),
+            info.get("origem") or "desconhecido", agora=time.time(),
+            memoria=_VIGIA_VARREDURA_MEMORIA)
+        _seguro(_antecipacao_heartbeat_marcar, "vigia_varredura_ultima_ts")
+        if not resumo.get("importante"):
+            return
+        candidatos = resumo.get("candidatos") or []
+        mudancas = resumo.get("mudancas") or []
+        if candidatos:
+            prim = candidatos[0]
+            chave = "vigia_sugestao:%s:%s" % (prim["par"], prim["lado"])
+            pedido = "vigia sugere %s %s p/ o leque" % (prim["par"], prim["lado"])
+        else:
+            m0 = mudancas[0]
+            if m0.get("tipo") == "virada_score":
+                sinal = m0.get("lado") or "?"
+            else:
+                sinal = "+" if (m0.get("variacao_24h_pct") or 0) > 0 else "-"
+            chave = "vigia_sugestao:mudanca:%s:%s" % (m0["par"], sinal)
+            pedido = "vigia relata mudanca brusca em %s" % m0["par"]
+        dados = {"motivo_tipo": resumo.get("motivo_tipo"),
+                 "candidatos": candidatos, "mudancas": mudancas,
+                 "leque": _leque_pares_cache(), "leque_info": info,
+                 "escaneados_n": resumo.get("escaneados_n") or 0,
+                 "analisados_n": resumo.get("analisados_n") or 0,
+                 "falhas": resumo.get("falhas") or 0,
+                 "top_movers": resumo.get("top_movers") or []}
+        esc = _seguro(_ponte_trade_escrever, "vigia_sugestao", pedido,
+                      chave, _vigia_sugestao_prompt(resumo, info), dados)
+        if esc and esc.get("ok") and not esc.get("duplicado"):
+            log("[Vigia20] job %s postado (%s)." % (esc.get("job_id"), pedido))
+    except Exception as e:
+        log("[Vigia20] Erro na varredura: %s" % e)
+
+
+def rotina_vigia_varredura():
+    """Thread da varredura do vigia (20 min): trabalha primeiro,
+    dorme depois (espelho de rotina_estudo)."""
+    while True:
+        try:
+            _vigia_varredura_20min()
+        except Exception as e:
+            log("[Vigia20] Erro: %s" % e)
+        time.sleep(VIGIA_VARREDURA_INTERVALO_SEG)
 
 
 def _aprendizado_moeda_linha(simbolo):
@@ -13235,6 +13402,7 @@ def _entrada_dados_job(simbolo, lado, sinal, sel, score_ajustado, sl_pct,
         "alavancagem_max": int(BINANCE_MAX_LEVERAGE),
         "abertas": abertas,
         "leque": _leque_pares_cache(),
+        "leque_info": _leque_info_job(),
         "linha_rank": linha_rank, "linha_cruzamento": linha_cruzamento,
         "linha_vigia": linha_vigia, "vigia_opiniao": vigia_opiniao,
         "linha_sentimento": linha_sentimento, "sent_lev": sent_lev,
@@ -13819,6 +13987,8 @@ def _ponte_trade_aplicar(entrega):
             return _ponte_trade_aplicar_auditoria(entrega)
         if tipo == "hold_escolha":
             return _hold_aplicar_escolha(entrega)
+        if tipo == "vigia_sugestao":
+            return _ponte_trade_aplicar_vigia_sugestao(entrega)
         log("[PonteTrade] tipo desconhecido %r; job descartado." % tipo)
         return True
     except Exception as exc:
@@ -13854,6 +14024,13 @@ def _ponte_trade_fail_safe(entrega_ou_job):
         if tipo == "hold_escolha":
             log("[PonteTrade] hold_escolha %s: sem veredito (job %s); sem "
                 "hold neste ciclo (fail-closed, tenta de novo amanha)."
+                % (job_id, job_id))
+            return True
+        if tipo == "vigia_sugestao":
+            # Fail-safe: a sugestao expira (nada muda no leque); a
+            # proxima varredura (20 min) reavalia o candidato.
+            log("[PonteTrade] vigia_sugestao %s: sem veredito (job %s); "
+                "sugestao expira (reavaliada na proxima varredura)."
                 % (job_id, job_id))
             return True
         if tipo == "saida":
@@ -13912,6 +14089,42 @@ def _ponte_trade_saida_timeout(dados, job_id):
         log("[PonteTrade] falha no fail-safe de saida (job %s): %s"
             % (job_id, exc))
         return True
+
+
+def _ponte_trade_aplicar_vigia_sugestao(entrega):
+    """Aplica o veredito vigia_sugestao: re-valida (ponte). IGNORAR
+    nao muda nada; ACEITAR sem vaga aceita o achado sem ocupar vaga;
+    ACEITAR com vaga tenta definir a vaga no B2 (espelho da rotacao
+    P1: sucesso invalida o cache do leque, falha loga sem invalidar
+    — a proxima varredura reavalia). Devolve True (job resolvido)."""
+    if _PONTE_MOD is None or _SENTIMENTO_MOD is None:
+        return True
+    veredito = entrega.get("veredito") or {}
+    ok, erro, norm = _PONTE_MOD.validar_veredito("vigia_sugestao", veredito)
+    if not ok:
+        log("[Vigia20] veredito vigia_sugestao invalido: %s" % erro)
+        return True
+    if norm.get("acao") != "ACEITAR":
+        log("[Vigia20] sugestao ignorada pela Muse (%s)."
+            % (norm.get("motivo") or "sem motivo"))
+        return True
+    vaga = norm.get("vaga")
+    if not vaga:
+        log("[Vigia20] achado aceito sem vaga (%s)."
+            % (norm.get("motivo") or "sem motivo"))
+        return True
+    par = vaga["par"]
+    motivo = vaga.get("motivo") or ""
+    ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_vaga_b2,
+                          _assistente_b2_get, _assistente_b2_existe,
+                          _assistente_b2_put, par, motivo))
+    if not ok_rot:
+        log("[Vigia20] definir vaga %s falhou no B2; nada mudou "
+            "(tenta na proxima varredura)." % par)
+        return True
+    _leque_cache.update(ts=0.0, pares=None)
+    log("[Vigia20] vaga definida: %s (%s)." % (par, motivo))
+    return True
 
 
 def _ponte_trade_aplicar_entrada(entrega):
@@ -16257,6 +16470,7 @@ def main():
     time.sleep(2)
     threading.Thread(target=rotina_relatorio_horario, daemon=True).start()
     threading.Thread(target=rotina_meta_lote, daemon=True).start()
+    threading.Thread(target=rotina_vigia_varredura, daemon=True).start()
     # R2-ESPELHO (B2 da correção): backfill B2->R2 + cura do B2 em
     # thread de fundo (daemon; 1x na partida e a cada 6h). Nunca
     # segura o ciclo do trade nem o loop do Telegram.
