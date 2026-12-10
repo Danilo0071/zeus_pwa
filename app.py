@@ -4423,23 +4423,22 @@ def _img_hf(prompt):
 
 
 def _gemini_image_call(parts):
+    # GEMINI-MIDIA: Nano Banana centralizado em
+    # agentes/zeus_gemini_midia (mesma chave GEMINI_API_KEY, free
+    # tier). 429/limite vem marcado (LIMITE_DIARIO_GEMINI) para o
+    # log e a mensagem honesta no chat.
+    try:
+        import zeus_gemini_midia as _gm
+    except Exception:
+        raise RuntimeError("sem modulo zeus_gemini_midia")
     key = _secret("GEMINI_API_KEY")
     if not key:
         raise RuntimeError("sem chave")
     model = _secret("GEMINI_IMAGE_MODEL") or "gemini-2.5-flash-image"
-    r = requests.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        headers={"Content-Type": "application/json", "x-goog-api-key": key},
-        json={"contents": [{"parts": parts}], "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}},
-        timeout=120,
-    )
-    if r.status_code != 200:
-        raise RuntimeError(f"({r.status_code}) {r.text[:100]}")
-    for part in r.json()["candidates"][0]["content"]["parts"]:
-        d = part.get("inlineData") or part.get("inline_data")
-        if d:
-            return base64.b64decode(d["data"])
-    raise RuntimeError("Gemini não devolveu imagem (conta sem cota de imagem?)")
+    res = _gm.chamar_imagem(key, parts, modelo=model, timeout=120)
+    if res.get("ok"):
+        return res["midia"]
+    raise RuntimeError(res.get("erro") or "Gemini falhou")
 
 
 def _img_gemini(prompt):
@@ -5416,118 +5415,6 @@ def render_visao_gerar_sidebar():
     # disponivel para ele.
 
 
-# ============================================================
-# MIDIA NO CHAT — foto no chat (2026-12-09)
-# ============================================================
-# Um unico anexo de foto JUNTO ao chat (nao um Estudio separado):
-# foto + o que fazer com ela -> editar_imagem (ou video em 2o
-# plano) -> resultado exibido aqui e registrado no historico.
-# A edicao usa permitir_recriar=False: se nenhum editor conseguir,
-# a resposta e o erro honesto -- nunca uma imagem recriada
-# apresentada como foto editada.
-
-def _chat_foto_editar(foto, comando):
-    """Edita a foto pelo chat. Devolve um res no formato de
-    executar_estudio (para mostrar_estudio_res exibir)."""
-    log = []
-    desc, prompt_edit, prompt_vid, _ = _estudio_prompts(
-        foto, comando, "Automático", "Automático", log)
-    res = {"orig": foto, "acao": "Editar foto", "desc": desc,
-           "prompt_edit": prompt_edit, "prompt_vid": prompt_vid,
-           "img": None, "modo_img": "", "vid": None, "log": log}
-    res["img"], res["modo_img"] = editar_imagem(
-        foto, prompt_edit, desc, log, permitir_recriar=False)
-    return res
-
-
-def render_foto_chat():
-    st.subheader("📷 Foto no chat")
-    st.caption("Manda uma foto e diz o que fazer com ela — ex.: "
-               "“coloca uma pessoa do lado como se fosse numa praia”.")
-    up = st.file_uploader("Enviar uma foto",
-                          type=["jpg", "jpeg", "png", "webp"],
-                          key="chat_foto_up")
-    foto = up.getvalue() if up is not None else None
-    if foto:
-        st.image(foto, caption="Foto enviada", width=220)
-        # ADENDO 18:58: toda midia exibida no chat tem baixar junto.
-        _mime_foto = _mime_img(foto)
-        _ext_foto = {"image/jpeg": ".jpg",
-                     "image/webp": ".webp"}.get(_mime_foto, ".png")
-        st.download_button("⬇️ Baixar foto enviada", foto,
-                           file_name="foto_enviada" + _ext_foto,
-                           mime=_mime_foto, key="dl_chat_foto_orig")
-    comando = st.text_input(
-        "O que fazer com a foto?",
-        value="Coloca uma pessoa do lado como se fosse numa praia",
-        key="chat_foto_cmd")
-    acao = st.selectbox(
-        "Ação", ["Editar foto", "Criar vídeo", "Editar foto + vídeo"],
-        key="chat_foto_acao")
-    if st.button("✨ Fazer no chat", key="chat_foto_run",
-                 disabled=not foto) and foto:
-        sid = st.session_state.session_id
-        if acao == "Editar foto":
-            with st.spinner("Editando a foto..."):
-                res = _chat_foto_editar(foto, comando)
-            st.session_state.chat_foto_res = res
-            _modo = res.get("modo_img") or ""
-            _txt = ("🖼️ Foto editada." if _modo == "editada"
-                    else "❌ Não consegui editar a foto original. "
-                         "Log: " + " | ".join((res.get("log") or [])[-3:]))
-            st.session_state.messages.append(
-                {"role": "user", "content": "📷 " + (comando or "Editar foto")})
-            st.session_state.messages.append(
-                {"role": "assistant", "content": _txt})
-            add_message(sid, "user", "📷 " + (comando or "Editar foto"))
-            add_message(sid, "assistant", _txt)
-            st.rerun()
-        # Video (sozinho ou com edicao): prompts primeiro (rapido) e o
-        # video em segundo plano -- a conversa nao trava.
-        with st.spinner("Preparando o vídeo..."):
-            _log = []
-            _desc, _pe, _pv, _ = _estudio_prompts(
-                foto, comando, "Automático", "Automático", _log)
-            _img_base = foto
-            # N2: se a edicao falhar, o video usa a foto ORIGINAL --
-            # avisar com honestidade em vez de seguir em silencio
-            # (a escolha e avisar, nao recusar: o video pedido ainda
-            # e feito, da foto original, com a falha declarada).
-            _edicao_falhou = False
-            if acao == "Editar foto + vídeo":
-                _img_ed, _modo_ed = editar_imagem(
-                    foto, _pe, _desc, _log, permitir_recriar=False)
-                if _img_ed:
-                    _img_base = _img_ed
-                    st.session_state.chat_foto_res = {
-                        "orig": foto, "acao": "Editar foto + vídeo",
-                        "desc": _desc, "prompt_edit": _pe,
-                        "prompt_vid": _pv, "img": _img_ed,
-                        "modo_img": _modo_ed, "vid": None, "log": _log}
-                else:
-                    _edicao_falhou = True
-        _video_job_iniciar(_pv, _img_base, sid)
-        st.session_state.messages.append(
-            {"role": "user", "content": "📷 " + (comando or "Criar vídeo")})
-        _txt_video = ("🎬 Gerando o vídeo em segundo plano — ele aparece "
-                      "aqui no chat quando ficar pronto.")
-        if _edicao_falhou:
-            _log_txt = " | ".join((_log or [])[-3:])
-            _txt_video = ("❌ Não consegui editar a foto original."
-                          + (" Log: " + _log_txt + "."
-                             if _log_txt else "")
-                          + " O vídeo vai ser gerado a partir da foto "
-                            "original. " + _txt_video)
-        st.session_state.messages.append(
-            {"role": "assistant", "content": _txt_video})
-        add_message(sid, "user", "📷 " + (comando or "Criar vídeo"))
-        add_message(sid, "assistant", _txt_video)
-        st.rerun()
-    res = st.session_state.get("chat_foto_res")
-    if res:
-        mostrar_estudio_res(res)
-
-
 FALLBACK_VOZES_EXTRA = {
     "Antonio (pt-BR ♂)": "pt-BR-AntonioNeural", "Thalita multilíngue (pt-BR ♀)": "pt-BR-ThalitaMultilingualNeural", "Francisca (pt-BR ♀)": "pt-BR-FranciscaNeural",
     "Raquel (pt-PT ♀)": "pt-PT-RaquelNeural", "Duarte (pt-PT ♂)": "pt-PT-DuarteNeural",
@@ -5939,6 +5826,8 @@ AVATAR_HTML = r"""
   input[type="text"] { flex-grow: 1; min-width: 0; background: rgba(0,0,0,0.6); border: 1px solid #00ffff; color: #00ffff; padding: 10px; border-radius: 4px; font-family: inherit; outline: none; box-shadow: inset 0 0 5px rgba(0,255,255,0.5); }
   button { background: linear-gradient(135deg, #00ffff, #ff00ff); border: none; color: #030308; font-weight: bold; padding: 10px 16px; border-radius: 4px; cursor: pointer; text-transform: uppercase; box-shadow: 0 0 10px rgba(0,255,255,0.5); }
   .mic-btn { background: #ff00ff; color: #fff; }
+  .cam-btn { background: #00aaff; color: #fff; }
+  .cam-btn.on { background: #ff8800; }
   .mic-btn.on { background: #ff0000; animation: pulse 1s infinite; }
   @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,0,0,0.7); } 70% { box-shadow: 0 0 0 10px rgba(255,0,0,0); } 100% { box-shadow: 0 0 0 0 rgba(255,0,0,0); } }
 </style>
@@ -5956,6 +5845,8 @@ AVATAR_HTML = r"""
   <div class="chat-history" id="chatHistory"></div>
   <div class="input-group">
     <button id="micBtn" class="mic-btn" title="Falar normal — uma mensagem de voz avulsa">🎙️</button>
+    <button id="camBtn" class="cam-btn" title="Anexar foto — tira uma foto ou escolhe da galeria">📷</button>
+    <input type="file" id="fotoInput" accept="image/*" style="display:none" />
     <input type="text" id="userInput" placeholder="Digite, ou clique 🎙️ e fale..." />
     <button id="sendBtn">Enviar</button>
   </div>
@@ -6108,15 +5999,38 @@ function markThinking() {
   setState("thinking"); pausedForBot = true; clearTimeout(thinkTimer);
   thinkTimer = setTimeout(function () { if (state === "thinking") afterSpeak(); }, 60000);
 }
+// GEMINI-MIDIA (12:47): foto anexada pelo icone 📷 do input.
+// Vai junto com o texto no value (foto: null quando nao ha).
+// Sem widget separado e sem botao novo fora do chat.
+let fotoAnexo = null;  // {data: base64 sem prefixo, mime, name}
 function sendText(text) {
   text = (text || "").trim();
-  if (!text) return;
+  if (!text && !fotoAnexo) return;
   clearTimeout(silenceTimer); silenceDeadline = 0; buffer = ""; input.value = "";
-  addMessage(text, "user");
+  addMessage(text || "📷 foto anexada", "user");
   pendingEl = addMessage("⏳ processando...", "ai");
   haltListening(); markThinking();
-  sendMsg("streamlit:setComponentValue", { value: { id: Date.now(), text: text }, dataType: "json" });
+  sendMsg("streamlit:setComponentValue", { value: { id: Date.now(), text: text, foto: fotoAnexo }, dataType: "json" });
+  fotoAnexo = null;
+  var _cb = document.getElementById("camBtn"); if (_cb) _cb.classList.remove("on");
+  var _st = document.getElementById("status"); if (_st) _st.textContent = "STATUS: ONLINE";
 }
+document.getElementById("camBtn").addEventListener("click", function () { document.getElementById("fotoInput").click(); });
+document.getElementById("fotoInput").addEventListener("change", function () {
+  var f = this.files && this.files[0];
+  if (!f) return;
+  if (f.size > 10 * 1024 * 1024) { var _s2 = document.getElementById("status"); if (_s2) _s2.textContent = "STATUS: FOTO MUITO GRANDE (MÁX 10 MB)"; this.value = ""; return; }
+  var rd = new FileReader();
+  rd.onload = function () {
+    var res = String(rd.result || "");
+    var parts = res.split(",");
+    fotoAnexo = { data: parts[1] || "", mime: f.type || "image/jpeg", name: f.name || "foto" };
+    var _cb2 = document.getElementById("camBtn"); if (_cb2) _cb2.classList.add("on");
+    var _s3 = document.getElementById("status"); if (_s3) _s3.textContent = "STATUS: 📷 FOTO ANEXADA — ESCREVA O QUE FAZER COM ELA";
+  };
+  rd.readAsDataURL(f);
+  this.value = "";
+});
 function submitAudio(b64, mime) {
   pendingUserEl = addMessage("🎙️ transcrevendo...", "user");
   pendingEl = addMessage("⏳ processando...", "ai");
@@ -7913,6 +7827,22 @@ def _sintetizar_bravo(pedaco, voz_brava, bravo, rate=1.0):
         return None
 
 
+def _anexo_e_edicao(texto):
+    """True quando o texto com foto anexada pede EDICAO (ou video
+    a partir da foto). Mesma regra do bot (_foto_intencao).
+    Sem verbo de edicao, a foto + texto vai para a visao."""
+    import re as _re
+    n = (texto or "").lower()
+    if _re.search(r"\b(video|videos|anima\w*|clipe|gif)\b", n):
+        return True
+    return bool(
+        _re.search(r"\b(edita\w*|editar|coloca\w*|bota\w*|troca\w*|"
+                   r"muda\w*|melhora\w*|melhore\w*|tira\w*|remove\w*|"
+                   r"adiciona\w*|poe\w*|deixa\w*|faz\w*|cria\w*|"
+                   r"transforma\w*)\b", n)
+        and _re.search(r"\b(foto|imagem|ela|essa|praia|lado|fundo)\b", n))
+
+
 def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_rate):
     # O hash do HTML vai na key do componente também: quando o
     # AVATAR_HTML mudar, o Streamlit cria uma INSTÂNCIA NOVA do
@@ -8165,14 +8095,56 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                 st.session_state.avatar_audio_rate = tts_rate
                 st.session_state.avatar_transcript = texto if veio_de_audio else ""
                 st.rerun()
-        elif ev.get("text"):
+        elif ev.get("text") or ev.get("foto"):
             # N5: caminho de texto INTACTO, igual ao atual
             # (app.py:6636-6678): texto digitado na caixa do avatar
             # -> processar_prompt -> TTS (so Edge, mesma regra de
             # :6653) -> session state -> rerun. Nao passa pelo
             # modulo (o modulo e so para audio).
-            _texto = ev["text"]
-            _resposta = processar_prompt(_texto)
+            # GEMINI-MIDIA (12:47): foto anexada pelo icone 📷 do
+            # input chega em ev["foto"] {data (b64), mime, name}.
+            _texto = ev.get("text") or ""
+            _foto_anexo = ev.get("foto") or {}
+            _foto_bytes = None
+            if isinstance(_foto_anexo, dict) and _foto_anexo.get("data"):
+                try:
+                    _foto_bytes = base64.b64decode(_foto_anexo["data"])
+                except Exception:
+                    _foto_bytes = None
+            if _foto_bytes:
+                st.session_state["chat_foto_anexo"] = {
+                    "bytes": _foto_bytes,
+                    "mime": _foto_anexo.get("mime") or "image/jpeg",
+                    "ts": time.time()}
+            _sid_anexo = st.session_state.session_id
+            if _foto_bytes and not _texto.strip():
+                # Foto sem pedido: pergunta o que fazer (igual ao
+                # bot) e deixa o anexo pendente p/ a proxima msg.
+                _resposta = ("📷 Recebi a foto. O que você quer que eu faça "
+                             "com ela? Ex.: “coloca uma pessoa do lado como "
+                             "se fosse numa praia”.")
+                st.session_state.messages.append(
+                    {"role": "user", "content": "📷 foto anexada"})
+                add_message(_sid_anexo, "user", "📷 foto anexada")
+                st.session_state.messages.append(
+                    {"role": "assistant", "content": _resposta})
+                add_message(_sid_anexo, "assistant", _resposta)
+            elif _foto_bytes and not _anexo_e_edicao(_texto):
+                # Foto + pergunta sobre ela: visao — a LLM do chat
+                # nao ve a foto e nao pode responder sobre ela sem
+                # alucinar. Consome o anexo.
+                _resposta = analisar_imagem(
+                    base64.b64encode(_foto_bytes).decode("utf-8"),
+                    _foto_anexo.get("mime") or "image/jpeg", _texto)
+                st.session_state.messages.append(
+                    {"role": "user", "content": "📷 " + _texto})
+                add_message(_sid_anexo, "user", "📷 " + _texto)
+                st.session_state.messages.append(
+                    {"role": "assistant", "content": _resposta})
+                add_message(_sid_anexo, "assistant", _resposta)
+                st.session_state.pop("chat_foto_anexo", None)
+            else:
+                _resposta = processar_prompt(_texto)
             # C8a: voz brava pelo nivel EFETIVO (n lido DEPOIS de
             # processar_prompt, que registou a pergunta).
             _voz_fala, _bravo = voz, 0
@@ -10878,8 +10850,9 @@ if _midia_cerebro:
     except Exception:
         pass
 
-# MIDIA NO CHAT: foto no chat + video em segundo plano desta sessao.
-render_foto_chat()
+# MIDIA NO CHAT (GEMINI-MIDIA 12:47): foto SO dentro do chat, pelo
+# icone 📷 do input (render_avatar_voice) — sem secao/widget
+# separado. O video em segundo plano continua aqui.
 _video_job_render(st.session_state.get("session_id", ""))
           
 # ============================================================

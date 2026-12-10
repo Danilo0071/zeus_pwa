@@ -95,6 +95,11 @@ except Exception:
     _HOLD_MOD = None
 ZEUS_HOLD_OK = _HOLD_MOD is not None
 try:
+    import zeus_gemini_midia as _GEMINI_MIDIA_MOD  # Nano Banana (imagem, free tier)
+except Exception:
+    _GEMINI_MIDIA_MOD = None
+ZEUS_GEMINI_MIDIA_OK = _GEMINI_MIDIA_MOD is not None
+try:
     import zeus_backfill as _BACKFILL_MOD
 except Exception:
     _BACKFILL_MOD = None
@@ -8077,31 +8082,19 @@ def _bot_editar_foto(foto_bytes, prompt):
     import base64 as _b64
 
     def _gemini(img, pr):
+        # GEMINI-MIDIA: Nano Banana centralizado em
+        # agentes/zeus_gemini_midia (mesma chave GEMINI_API_KEY,
+        # free tier; 429/limite vem marcado no erro).
+        if _GEMINI_MIDIA_MOD is None:
+            return None, "sem modulo zeus_gemini_midia"
         chave = (GEMINI_KEY or os.getenv("GEMINI_API_KEY", "") or "").strip()
-        if not chave:
-            return None, "sem GEMINI_API_KEY"
         modelo = (os.getenv("GEMINI_IMAGE_MODEL", "") or
                   "gemini-2.5-flash-image")
-        try:
-            r = requests.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % modelo,
-                headers={"Content-Type": "application/json",
-                         "x-goog-api-key": chave},
-                json={"contents": [{"parts": [
-                    {"text": pr},
-                    {"inline_data": {"mime_type": _mime_img_bot(img),
-                                     "data": _b64.b64encode(img).decode()}}]}],
-                      "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}},
-                timeout=180)
-            if r.status_code != 200:
-                return None, "gemini (%s) %s" % (r.status_code, r.text[:80])
-            for part in (r.json().get("candidates") or [{}])[0].get("content", {}).get("parts", []):
-                d = part.get("inlineData") or part.get("inline_data")
-                if d:
-                    return _b64.b64decode(d["data"]), ""
-            return None, "Gemini nao devolveu imagem"
-        except Exception as e:
-            return None, "gemini: %s" % str(e)[:120]
+        res = _GEMINI_MIDIA_MOD.editar_foto(chave, img, pr,
+                                            modelo=modelo, timeout=180)
+        if res.get("ok"):
+            return res["midia"], ""
+        return None, res.get("erro") or "gemini falhou"
 
     def _openrouter(img, pr):
         chave = (os.getenv("OPENROUTER_API_KEY", "") or "").strip()
@@ -8155,6 +8148,7 @@ def _bot_editar_foto(foto_bytes, prompt):
                 erros.append(modelo.split("/")[-1] + ": " + str(e)[:80])
         return None, " | ".join(erros)[:200]
 
+    _limite = False
     for nome, fn in (("gemini", _gemini), ("openrouter", _openrouter),
                      ("hf", _hf)):
         try:
@@ -8164,9 +8158,13 @@ def _bot_editar_foto(foto_bytes, prompt):
         if out:
             return {"ok": True, "midia": out, "mime": "image/png",
                     "texto": "", "fonte": "bot:editar:" + nome}
+        if (_GEMINI_MIDIA_MOD is not None
+                and _GEMINI_MIDIA_MOD.tem_limite(erro)):
+            _limite = True
         log("[Foto] Edicao %s falhou: %s" % (nome, erro))
     return {"ok": False,
-            "erro": "nenhum editor conseguiu editar a foto original"}
+            "erro": "nenhum editor conseguiu editar a foto original",
+            "limite_gemini": _limite}
 
 
 def _bot_video_gerar(prompt, img_bytes=None):
@@ -8284,9 +8282,13 @@ def _tg_foto_executar(foto_bytes, instrucao, chat_id):
             _tg_enviar_com_voz("✅ Foto editada — enviei acima.",
                                chat_id=chat_id)
         else:
+            _msg_falha = "❌ Não consegui editar a foto. "
+            if res.get("limite_gemini"):
+                _msg_falha += ("O limite diário do Gemini gratuito "
+                               "estourou — tenta mais tarde ou amanhã. ")
             _tg_enviar_com_voz(
-                "❌ Não consegui editar a foto. "
-                + (res.get("erro") or "tenta de novo?"), chat_id=chat_id)
+                _msg_falha + (res.get("erro") or "tenta de novo?"),
+                chat_id=chat_id)
 
     threading.Thread(target=_rodar_edicao, daemon=True).start()
 
@@ -11687,32 +11689,20 @@ def _executores_cerebro_bot(chat_id=None):
     import requests as _rq
 
     def _img_gemini(pedido, skill):
+        # GEMINI-MIDIA: Nano Banana centralizado em
+        # agentes/zeus_gemini_midia (free tier; 429 vira limite
+        # marcado no erro — a geracao cai para Pollinations/HF).
+        if _GEMINI_MIDIA_MOD is None:
+            return {"ok": False, "erro": "sem modulo zeus_gemini_midia"}
         _ch = (GEMINI_KEY or os.getenv("GEMINI_API_KEY", "") or "").strip()
-        if not _ch:
-            return {"ok": False, "erro": "sem GEMINI_API_KEY"}
         _modelo = (os.getenv("GEMINI_IMAGE_MODEL", "") or
                    "gemini-2.5-flash-image")
-        try:
-            r = _rq.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % _modelo,
-                headers={"Content-Type": "application/json",
-                         "x-goog-api-key": _ch},
-                json={"contents": [{"parts": [{"text": pedido or ""}]}],
-                      "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}},
-                timeout=120)
-            if r.status_code != 200:
-                return {"ok": False,
-                        "erro": "gemini (%s) %s" % (r.status_code, r.text[:80])}
-            import base64 as _b64
-            for part in (r.json().get("candidates") or [{}])[0].get("content", {}).get("parts", []):
-                d = part.get("inlineData") or part.get("inline_data")
-                if d:
-                    return {"ok": True, "midia": _b64.b64decode(d["data"]),
-                            "mime": "image/png", "texto": "",
-                            "fonte": "gemini"}
-            return {"ok": False, "erro": "Gemini nao devolveu imagem"}
-        except Exception as exc:
-            return {"ok": False, "erro": "gemini: %s" % str(exc)[:160]}
+        res = _GEMINI_MIDIA_MOD.gerar_imagem(_ch, pedido,
+                                             modelo=_modelo, timeout=120)
+        if res.get("ok"):
+            return {"ok": True, "midia": res["midia"], "mime": "image/png",
+                    "texto": "", "fonte": "gemini"}
+        return {"ok": False, "erro": res.get("erro") or "gemini falhou"}
 
     def _img_pollinations(pedido, skill):
         try:
