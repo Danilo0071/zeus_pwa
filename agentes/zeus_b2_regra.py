@@ -690,6 +690,77 @@ def orcamento_total():
 _ORCAMENTO_ESTADO = {}
 
 
+def _orcamento_arquivo(processo):
+    """Arquivo do contador persistido do processo (1 JSON por processo). Diretorio via env
+    B2_ORCAMENTO_DIR; padrao <repo>/orcamento_b2 (irmao de agentes/); fallback /tmp.
+    Nunca levanta; devolve None se nao der para resolver."""
+    try:
+        import os as _os
+        import re as _re
+        import tempfile as _tf
+        base = _os.environ.get("B2_ORCAMENTO_DIR")
+        if not base:
+            try:
+                base = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
+                                     "orcamento_b2")
+            except Exception:
+                base = _os.path.join(_tf.gettempdir(), "zeus_orcamento_b2")
+        try:
+            _os.makedirs(base, exist_ok=True)
+        except Exception:
+            base = _os.path.join(_tf.gettempdir(), "zeus_orcamento_b2")
+            _os.makedirs(base, exist_ok=True)
+        seguro = _re.sub(r"[^A-Za-z0-9_.-]+", "_", str(processo))
+        return _os.path.join(base, "orcamento_b2_%s.json" % seguro)
+    except Exception:
+        return None
+
+
+def _orcamento_carregar(processo):
+    """Carrega o contador do disco (sobrevive ao restart) para a memoria, se o dia for o mesmo.
+    Chamado com preguica: so quando a memoria nao tem o dia atual. Nunca levanta."""
+    try:
+        import json as _json
+        import os as _os
+        hoje = _orcamento_hoje_utc()
+        est = _ORCAMENTO_ESTADO.get(processo)
+        if est is not None and est.get("data") == hoje:
+            return
+        caminho = _orcamento_arquivo(processo)
+        if not caminho or not _os.path.exists(caminho):
+            return
+        with open(caminho, "r", encoding="utf-8") as f:
+            dados = _json.load(f)
+        if isinstance(dados, dict) and dados.get("data") == hoje:
+            _ORCAMENTO_ESTADO[processo] = {
+                "data": hoje,
+                "leituras": int(dados.get("leituras") or 0),
+                "aviso": bool(dados.get("aviso")),
+            }
+    except Exception:
+        pass
+
+
+def _orcamento_salvar(processo):
+    """Persiste o contador do dia em disco (atomico tmp+replace). Nunca levanta."""
+    try:
+        import json as _json
+        import os as _os
+        est = _ORCAMENTO_ESTADO.get(processo)
+        if not est:
+            return
+        caminho = _orcamento_arquivo(processo)
+        if not caminho:
+            return
+        tmp = caminho + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            _json.dump({"data": est.get("data"), "leituras": int(est.get("leituras") or 0),
+                        "aviso": bool(est.get("aviso"))}, f)
+        _os.replace(tmp, caminho)
+    except Exception:
+        pass
+
+
 def _orcamento_hoje_utc():
     """Data UTC atual (AAAA-MM-DD) — o dia vira às 21:00 -03."""
     import time as _time
@@ -706,11 +777,13 @@ def orcamento_registrar_leitura(processo, log_fn=None):
     chamadas seguintes não repetem o log (1x/dia por processo).
     """
     hoje = _orcamento_hoje_utc()
+    _orcamento_carregar(processo)  # P0.3: o contador sobrevive ao restart (disco)
     est = _ORCAMENTO_ESTADO.get(processo)
     if est is None or est.get("data") != hoje:
         est = {"data": hoje, "leituras": 0, "aviso": False}
         _ORCAMENTO_ESTADO[processo] = est
     est["leituras"] += 1
+    _orcamento_salvar(processo)  # P0.3: persiste a cada leitura
     degradado = deve_degradar(processo, est["leituras"])
     if degradado and not est["aviso"]:
         est["aviso"] = True
@@ -725,6 +798,7 @@ def orcamento_registrar_leitura(processo, log_fn=None):
 
 def orcamento_degradado(processo):
     """True se o processo já estourou a fatia hoje (o dia vira às 21:00 -03)."""
+    _orcamento_carregar(processo)  # P0.3: o contador sobrevive ao restart (disco)
     est = _ORCAMENTO_ESTADO.get(processo)
     if est is None or est.get("data") != _orcamento_hoje_utc():
         return False
@@ -741,6 +815,7 @@ def orcamento_log_degradacao(processo, log_fn):
     """
     if log_fn is None:
         return False
+    _orcamento_carregar(processo)  # P0.3: o contador sobrevive ao restart (disco)
     est = _ORCAMENTO_ESTADO.get(processo)
     if est is None or est.get("data") != _orcamento_hoje_utc():
         return False
@@ -765,6 +840,7 @@ def orcamento_ttl(processo, chave, posicao_aberta=False):
 
 def orcamento_contagem(processo):
     """Quantas leituras o processo já registou hoje (0 se nenhuma)."""
+    _orcamento_carregar(processo)  # P0.3: o contador sobrevive ao restart (disco)
     est = _ORCAMENTO_ESTADO.get(processo)
     if est is None or est.get("data") != _orcamento_hoje_utc():
         return 0
@@ -772,5 +848,17 @@ def orcamento_contagem(processo):
 
 
 def orcamento_resetar():
-    """Limpa o estado do orçamento (só para testes)."""
+    """Limpa o estado do orçamento (só para testes) — memoria e disco."""
     _ORCAMENTO_ESTADO.clear()
+    try:
+        import glob as _glob
+        import os as _os
+        caminho = _orcamento_arquivo("x")
+        if caminho:
+            for arq in _glob.glob(_os.path.join(_os.path.dirname(caminho), "orcamento_b2_*.json")):
+                try:
+                    _os.remove(arq)
+                except Exception:
+                    pass
+    except Exception:
+        pass

@@ -179,16 +179,17 @@ TIPOS = ("imagem", "video", "edicao_foto", "marketing", "avatar", "outro")
 ORIGENS = ("telegram", "app", "trade")
 
 # Tipos de trade (ponte PT-*): entrada, entrada_boato, saida,
-# sentimento_lote, estudo, auditoria. Timeouts por tipo (segundos):
-# entrada/boato/saida 10 min, sentimento 20 min, estudo/auditoria
-# 30 min. Fail-safe (no bot): entrada e boato fail-closed (pula o
-# trade), saida fail-safe SAIR, sentimento/estudo/auditoria
-# fail-open.
+# sentimento_lote, estudo, auditoria, evento_trade. Timeouts por tipo
+# (segundos): entrada/boato/saida 10 min, sentimento 20 min,
+# estudo/auditoria/evento_trade 30 min. Fail-safe (no bot): entrada e
+# boato fail-closed (pula o trade), saida fail-safe SAIR,
+# sentimento/estudo/auditoria fail-open. evento_trade e RELATO (o bot
+# so posta; nao ha veredito nem fail-safe — o worker le e analisa).
 TIPOS_TRADE = ("entrada", "entrada_boato", "saida", "sentimento_lote",
-               "estudo", "auditoria")
+               "estudo", "auditoria", "evento_trade")
 TIMEOUTS_TRADE = {"entrada": 600, "entrada_boato": 600, "saida": 600,
                   "sentimento_lote": 1200, "estudo": 1800,
-                  "auditoria": 1800}
+                  "auditoria": 1800, "evento_trade": 1800}
 TIMEOUT_TRADE_MAX_SEG = 1800
 
 # mime -> extensao (a extensao do arquivo TEM que casar com o mime).
@@ -322,6 +323,25 @@ def _veredito_numero(valor):
     return num
 
 
+def _veredito_margem_max_pct(valor, motivo):
+    """Margem total maxima autorizada pelo veredito (% do saldo, 0..40) ou None.
+
+    None = padrao do grupo (20% do saldo). Invalido (nao-numerico, bool,
+    NaN/inf, <0 ou >40) -> None: o campo e ignorado e o veredito continua
+    valido com o teto do grupo — o teto nunca sobe por campo invalido.
+    Acima de 20% sem motivo -> None: a autorizacao maior so vale explicada
+    (o motivo tem que dizer por que a margem maior foi autorizada).
+    """
+    num = _veredito_numero(valor)
+    if num is None:
+        return None
+    if num < 0 or num > 40:
+        return None
+    if num > 20 and not (isinstance(motivo, str) and motivo.strip()):
+        return None
+    return float(num)
+
+
 def validar_veredito(tipo, veredito, contexto=None):
     """Valida (e normaliza) o veredito de um job de trade.
 
@@ -335,8 +355,11 @@ def validar_veredito(tipo, veredito, contexto=None):
 
     - entrada / entrada_boato: ``{"acao": "BUY"|"SELL"|"WAIT",
       "motivo": str, "segunda_vaga": {"par": "XXXUSDT", "motivo": str}
-      | null}`` — ``segunda_vaga`` so em ``entrada``; o lado
-      oposto ao esperado NAO e erro aqui: o bot trata como WAIT
+      | null, "margem_max_pct": number 0..40 | null}`` — ``segunda_vaga``
+      so em ``entrada``; ``margem_max_pct`` ausente/null = teto do grupo
+      (20% do saldo); acima de 20 so vale com motivo (decisao do Danilo
+      2026-12-10: so a Muse libera ate 40%); invalido = ignorado (20%).
+      O lado oposto ao esperado NAO e erro aqui: o bot trata como WAIT
       (veto), igual ao caminho sincrono.
     - saida: ``{"acao": "SAIR"|"SEGURAR", "motivo": str,
       "novo_alvo_usdt": number|null, "novo_stop_usdt": number|null}``
@@ -362,6 +385,7 @@ def validar_veredito(tipo, veredito, contexto=None):
         acao = veredito.get("acao")
         if acao not in ("BUY", "SELL", "WAIT"):
             return False, "acao invalida: %s" % (acao,), None
+        motivo_txt = _motivo(veredito.get("motivo"))
         segunda_vaga = None
         if tipo == "entrada":
             vaga = veredito.get("segunda_vaga")
@@ -377,8 +401,10 @@ def validar_veredito(tipo, veredito, contexto=None):
                 }
         return True, None, {
             "acao": acao,
-            "motivo": _motivo(veredito.get("motivo")),
+            "motivo": motivo_txt,
             "segunda_vaga": segunda_vaga,
+            "margem_max_pct": _veredito_margem_max_pct(
+                veredito.get("margem_max_pct"), motivo_txt),
         }
 
     if tipo == "saida":

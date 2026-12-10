@@ -2348,6 +2348,42 @@ def _mesclar_banco(corpo: bytes):
             os.remove(tmp)
 
 
+def _cofre_etag_arquivo():
+    """Arquivo local do ETag do DB do cofre (ao lado do app.py). Best-effort: None se nao der."""
+    try:
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cofre_etag")
+    except Exception:
+        return None
+
+
+def _cofre_etag_ler(ctx):
+    """ETag do ultimo DB mesclado: primeiro do ctx do processo, senao do arquivo (sobrevive ao restart)."""
+    try:
+        etag = (ctx or {}).get("etag_nuvem")
+        if etag:
+            return etag
+        caminho = _cofre_etag_arquivo()
+        if caminho and os.path.exists(caminho):
+            with open(caminho, "r", encoding="utf-8") as f:
+                return f.read().strip() or None
+    except Exception:
+        pass
+    return None
+
+
+def _cofre_etag_salvar(ctx, etag):
+    """Guarda o ETag no ctx e no arquivo. Best-effort: falhar aqui nunca quebra o sync."""
+    try:
+        if ctx is not None:
+            ctx["etag_nuvem"] = etag
+        caminho = _cofre_etag_arquivo()
+        if caminho and etag:
+            with open(caminho, "w", encoding="utf-8") as f:
+                f.write(str(etag))
+    except Exception:
+        pass
+
+
 def _baixar_corpo_s3(cliente, bucket: str) -> bytes:
     return cliente.get_object(Bucket=bucket, Key=COFRE_DB_KEY)["Body"].read()
 
@@ -2401,11 +2437,29 @@ def _baixar_e_mesclar(cliente, bucket: str) -> str:
     if ctx.get("nuvem_ok") and time.time() - float(ctx.get("ultimo_download", 0) or 0) < 60:
         return "mesclado"
     _, _, key_id, app_key = _obter_config_cofre()
+    # P0.3 (ETag gate): um HEAD barato diz se o DB mudou. ETag igual ao da ultima mesclagem =
+    # nada para baixar — o GET de MB some; o HEAD continua contando como Classe B, mas o
+    # throttle de 60 s ja limita a contagem. Sem ETag (ou se o HEAD falhar), segue o caminho
+    # antigo. O caminho fallback b2sdk nao tem ETag e fica como esta.
+    etag_nuvem = None
+    try:
+        etag_nuvem = cliente.head_object(Bucket=bucket, Key=COFRE_DB_KEY).get("ETag")
+    except Exception as e_head:
+        if _eh_nao_encontrado(e_head):
+            ctx["nuvem_ok"], ctx["resultado_download"], ctx["modo_ativo"] = True, "ausente", "s3"
+            return "ausente"
+        etag_nuvem = None  # HEAD falhou por outro motivo: tenta o GET como antes
+    if etag_nuvem and _cofre_etag_ler(ctx) == etag_nuvem:
+        ctx["resultado_download"] = "sem_mudanca"
+        return "mesclado"
     try:
         corpo = _baixar_corpo_s3(cliente, bucket)
         ctx["modo_ativo"] = "s3"
         ctx["ultimo_download"] = time.time()
-        return _processar_bytes_nuvem(corpo)
+        resultado = _processar_bytes_nuvem(corpo)
+        if etag_nuvem:
+            _cofre_etag_salvar(ctx, etag_nuvem)
+        return resultado
     except Exception as e_s3:
         if _eh_nao_encontrado(e_s3):
             ctx["nuvem_ok"], ctx["resultado_download"], ctx["modo_ativo"] = True, "ausente", "s3"
