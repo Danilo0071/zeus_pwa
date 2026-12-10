@@ -1,0 +1,11 @@
+{
+  "arquivo": null,
+  "concluido_em": "2026-12-10T12:11:28-03:00",
+  "erro": null,
+  "job_id": "PT-20261210-120933-B77C",
+  "mime": null,
+  "status": "ok",
+  "texto": "ANÁLISE DO EVENTO erro (PT-20261210-120933-B77C): entrada SELL BTCUSDT (score -4, limiar 1, stop 1,2%, TP 2,4%) não executou — ordem limit post-only 28723149108 cancelada após 20s sem fill, sem pagar taker.\n\nO QUE ACONTECEU: o sinal era forte e confirmado (score -4/4; Fed subiu os juros e sinalizou mais altas em 2027, BTC perdeu os US$ 50 mil). Mas numa queda rápida a ordem limit post-only de venda — colocada acima do preço de mercado — não foi tocada em 20s e o timeout cancelou. Preço ao vivo agora ~US$ 47,6–48,2 mil, ainda em queda: a entrada perdida teria ido a favor (o mercado continuou caindo), então houve custo de oportunidade, mas NENHUM prejuízo e NENHUMA taxa taker paga.\n\nACERTO: o mecanismo funcionou como projetado — timeout de 20s + post-only protegeram o capital: sem posição aberta, sem taxa, sem exposição. Cancelar em vez de perseguir o preço a mercado é o comportamento certo.\n\nO QUE FAZER: se o score SELL continuar >= limiar e o preço ainda estiver dentro da janela, o grupo pode tentar nova entrada com o limit recolocado mais perto do mercado (revalidar preço e score antes — o bot já faz isso). Em queda rápida, recolocar o limit 1–2 vezes no máximo; depois disso, deixar passar — perseguir queda com ordem a mercado vira taker e come o edge.\n\nO QUE NÃO FAZER: não trocar para ordem a mercado/taker só para \"não perder o trade\"; não reenviar o mesmo limit sem revalidar o preço (o bot revalida 0,5%); não tratar o cancelamento como falha do sistema — é proteção funcionando.",
+  "veredito": null,
+  "versao_protocolo": 1
+}
