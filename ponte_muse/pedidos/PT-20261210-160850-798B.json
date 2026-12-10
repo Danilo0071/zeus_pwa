@@ -1,0 +1,150 @@
+{
+  "job_id": "PT-20261210-160850-798B",
+  "criado_em": "2026-12-10T16:08:50-03:00",
+  "criado_ts": 1796929730.2178087,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere ALLOUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: BTWUSDT (travada) (origem: grupo; B2 legivel; fonte: R2).\nTRAVA: vaga travada em BTWUSDT desde 10/12/2026 16:08:32 (Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)) — so o grupo destrava (entrada no par, score fresco < 3 ou decisao explicita).\nCandidato ALLOUSDT SELL: calor 84.9, score -4 (forte), variacao 24h -29.10%, volume 24h US$ 187091910; funding -0.0173%/8h.\nMudanca brusca: SHELLUSDT variou +38.71% em 24h (volume 24h US$ 100040755).\nMudanca brusca: UMAUSDT variou +38.51% em 24h (volume 24h US$ 285111005).\nMudanca brusca: POWERUSDT variou +35.20% em 24h (volume 24h US$ 177959012).\nMudanca brusca: WOOUSDT variou +29.55% em 24h (volume 24h US$ 35666776).\nMudanca brusca: ALLOUSDT variou -29.10% em 24h (volume 24h US$ 187091910).\nMudanca brusca: SYNUSDT variou +24.72% em 24h (volume 24h US$ 40945678).\nEscaneados: 393 pares liquidos; analisados a fundo: 7; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "ALLOUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.1302,
+        "variacao_24h_pct": -29.1,
+        "volume_24h_usdt": 187091909.93,
+        "funding_pct": -0.0173,
+        "funding_adverso": false,
+        "calor": 84.9,
+        "dist_gatilho_pct": 0.154,
+        "gatilho": "nivel_redondo",
+        "squeeze_15m": false,
+        "tier": "forte",
+        "motivo": "calor 84.9, score -4 (forte), variacao 24h -29.10%, volume 24h US$ 187091910"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "SHELLUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 38.71,
+        "volume_24h_usdt": 100040755.31
+      },
+      {
+        "par": "UMAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 38.51,
+        "volume_24h_usdt": 285111005.39
+      },
+      {
+        "par": "POWERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 35.2,
+        "volume_24h_usdt": 177959012.39
+      },
+      {
+        "par": "WOOUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 29.55,
+        "volume_24h_usdt": 35666776.36
+      },
+      {
+        "par": "ALLOUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -29.1,
+        "volume_24h_usdt": 187091909.93
+      },
+      {
+        "par": "SYNUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 24.72,
+        "volume_24h_usdt": 40945677.52
+      }
+    ],
+    "leque": [
+      "BTWUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "BTWUSDT",
+          "motivo": "Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)",
+          "decidido_ts": 1796929712,
+          "decidido_por": "grupo",
+          "travada": true,
+          "travada_em": 1796929712,
+          "motivo_trava": "Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)"
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "BTWUSDT"
+      ],
+      "trava": "vaga travada em BTWUSDT desde 10/12/2026 16:08:32 (Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9))",
+      "fonte": "R2"
+    },
+    "escaneados_n": 393,
+    "analisados_n": 7,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "SHELLUSDT",
+        "preco": 0.03286,
+        "variacao_24h_pct": 38.71,
+        "volume_24h_usdt": 100040755.31,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "UMAUSDT",
+        "preco": 0.2615,
+        "variacao_24h_pct": 38.51,
+        "volume_24h_usdt": 285111005.39,
+        "funding_pct": -1.2184
+      },
+      {
+        "par": "POWERUSDT",
+        "preco": 0.11673,
+        "variacao_24h_pct": 35.2,
+        "volume_24h_usdt": 177959012.39,
+        "funding_pct": 0.0927
+      },
+      {
+        "par": "WOOUSDT",
+        "preco": 0.01232,
+        "variacao_24h_pct": 29.55,
+        "volume_24h_usdt": 35666776.36,
+        "funding_pct": -0.0915
+      },
+      {
+        "par": "ALLOUSDT",
+        "preco": 0.12898,
+        "variacao_24h_pct": -29.1,
+        "volume_24h_usdt": 187091909.93,
+        "funding_pct": -0.0173
+      },
+      {
+        "par": "SYNUSDT",
+        "preco": 0.07789,
+        "variacao_24h_pct": 24.72,
+        "volume_24h_usdt": 40945677.52,
+        "funding_pct": -0.0133
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:ALLOUSDT:SELL",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
