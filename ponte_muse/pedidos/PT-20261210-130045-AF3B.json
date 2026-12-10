@@ -1,0 +1,25 @@
+{
+  "job_id": "PT-20261210-130045-AF3B",
+  "criado_em": "2026-12-10T13:00:45-03:00",
+  "criado_ts": 1796918445.0733674,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven BNBUSDT #1 1796918445",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, BNBUSDT): ",
+  "dados": {
+    "simbolo": "BNBUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": 2.09197228,
+    "stop_usdt": 0.6,
+    "r_usdt": null,
+    "evento": "breakeven",
+    "ts": 1796918445,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
