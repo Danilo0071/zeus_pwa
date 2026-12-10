@@ -1,0 +1,21 @@
+{
+  "job_id": "PT-20261210-092248-21EE",
+  "criado_em": "2026-12-10T09:22:48-03:00",
+  "criado_ts": 1796905368.4642851,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "estudo",
+  "pedido": "estudo Leitura de gráficos: suporte, resistência e rompimentos",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é um trader especialista em futuros e alavancagem controlada. Crie e acumule um guia prático e direto em português do Brasil sobre: Leitura de gráficos: suporte, resistência e rompimentos.\nFoque em leitura de gráficos, estrutura de mercado, pontos de entrada/saída, stop loss, alavancagem segura, impacto de taxas/funding no lucro líquido e prevenção de perdas excessivas.\nContexto atual e fontes diretas:\nBinance BTCUSDT: preço=48223.80 | var24h=-0.780% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3134902.5599 | Mark=48214.80000000 | FundingRate=+0.0100%\nThe sources discuss the concepts of support and resistance in trading, particularly in the context of Binance futures. They explain that support is a price region where the price has less chance of falling due to high buying demand, while resistance is a region where the price has less chance of breaking through due to high selling demand. They also mention that these levels can be identified on a chart, particularly at the bottoms of troughs and tops of peaks, and that once a resistance level is broken, it can become a new support level. The sources do not provide specific details on leverage or breakouts in Binance futures.\n- AULA COMPLETA DE TRADING EM 30 MINUTOS | CRIPTOMOEDAS E MERCADO FUTUROS DA BINANCE: # AULA COMPLETA DE TRADING EM 30 MINUTOS / CRIPTOMOEDAS E MERCADO FUTUROS DA BINANCE\ngráfica de velas (candlestick), Anatomia do candlestick, A importância da sombra do candlestick, Linhas de tendência, Suporte e resistência, Explicando suporte, Expl\n- Tutorial Suporte e Resistência Para Iniciantes na Binance (Jeito Simples de Entender e Ganhar $$$): # Tutorial Suporte e Resistência Para Iniciantes na Binance (Jeito Simples de Entender e Ganhar $$$)\n## Transcript\nteto Ela bateu no teto do vizinho e ela caiu no chão do vizinho ou seja ela rompeu o nosso teto e o nosso teto que é o chão do vizinho \n",
+  "dados": {
+    "tema": "Leitura de gráficos: suporte, resistência e rompimentos",
+    "base_anterior": "",
+    "licoes_txt": "",
+    "contexto": "Binance BTCUSDT: preço=48223.80 | var24h=-0.780% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3134902.5599 | Mark=48214.80000000 | FundingRate=+0.0100%\nThe sources discuss the concepts of support and resistance in trading, particularly in the context of Binance futures. They explain that support is a price region where the price has less chance of falling due to high buying demand, while resistance is a region where the price has less chance of breaking through due to high selling demand. They also mention that these levels can be identified on a chart, particularly at the bottoms of troughs and tops of peaks, and that once a resistance level is broken, it can become a new support level. The sources do not provide specific details on leverage or breakouts in Binance futures.\n- AULA COMPLETA DE TRADING EM 30 MINUTOS | CRIPTOMOEDAS E MERCADO FUTUROS DA BINANCE: # AULA COMPLETA DE TRADING EM 30 MINUTOS / CRIPTOMOEDAS E MERCADO FUTUROS DA BINANCE\ngráfica de velas (candlestick), Anatomia do candlestick, A importância da sombra do candlestick, Linhas de tendência, Suporte e resistência, Explicando suporte, Expl\n- Tutorial Suporte e Resistência Para Iniciantes na Binance (Jeito Simples de Entender e Ganhar $$$): # Tutorial Suporte e Resistência Para Iniciantes na Binance (Jeito Simples de Entender e Ganhar $$$)\n## Transcript\nteto Ela bateu no teto do vizinho e ela caiu no chão do vizinho ou seja ela rompeu o nosso teto e o nosso teto que é o chão do vizinho "
+  },
+  "chave_decisao": "estudo:leitura_de_grficos_suport",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
