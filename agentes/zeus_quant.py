@@ -49,6 +49,7 @@ do modulo — ajustar por constante, nunca por palpite no codigo.
 """
 
 import math
+import time  # PISO-RR-10X: relógio p/ a janela do override temporário
 
 # ---------------------------------------------------------------------------
 # Constantes REUTILIZADAS do bot (conferidas no codigo — nao reinventar)
@@ -65,6 +66,15 @@ STOP_MAX_PCT = 3.0              # stop: teto do clamp
 ATR_STOP_MULT = 2.0             # stop = 2x ATR 15m
 RR_MINIMO = 1.8                 # piso DURO de assimetria liquida (nunca relaxa)
 RR_LIMIAR_BAIXO = 2.5           # R:R >= 2,5 -> limiar minimo ±2
+# --- PISO-RR-10X: override temporário do piso (ordem do Danilo 10/12 18:14) ---
+# Piso 1,8x -> 1,0x SÓ p/ score forte (|score| == 4) e SÓ até 2026-12-10
+# 23:59:59 -03 (= 2026-12-11 02:59:59 UTC). Depois disso o piso volta a
+# 1,8x SOZINHO (epoch, sem depender de fuso nem de outro deploy). É um
+# TESTE até meia-noite, não uma recalibragem permanente (amostra: 3 vetos,
+# 1 moeda, 1 dia — não prova que 1,0x é +EV em geral).
+RR_MINIMO_RELAXADO = 1.0         # piso vigente p/ score ±4 dentro da janela
+RR_RELAXAMENTO_SCORE_FORTE = 4   # |score| que destrava o piso relaxado
+RR_RELAXAMENTO_FIM_TS = 1796957999  # 2026-12-11 02:59:59 UTC (fim da janela)
 LEVERAGE = 2
 SEM_COTA_MINIMA = True          # (e) nenhuma cota minima de trades
 
@@ -454,15 +464,42 @@ def rr_liquido(alvo_pct, stop_pct, custo_pct):
     return round((alvo - custo) / (stop + custo), 3)
 
 
-def limiar_minimo_por_rr(rr):
-    """Mapeamento R:R -> limiar minimo: >= 2,5 -> ±2; 1,8–2,5 -> ±3;
-    < 1,8 -> None (SEM ENTRADA — piso duro, nunca relaxa)."""
+def relaxamento_rr_ativo(agora_ts=None):
+    """Janela do override temporário aberta? agora_ts em epoch (UTC);
+    None = agora (time.time()). Fail-open p/ False — sem relógio
+    confiável, sem override (o piso fica 1,8x)."""
+    try:
+        agora = float(agora_ts) if agora_ts is not None else time.time()
+    except (TypeError, ValueError):
+        return False
+    return agora <= RR_RELAXAMENTO_FIM_TS
+
+
+def piso_rr_efetivo(score=None, agora_ts=None):
+    """Piso R:R vigente p/ este score neste instante: 1,0x só com
+    |score| == 4 E dentro da janela (até 2026-12-10 23:59:59 -03);
+    qualquer outra coisa -> 1,8x (permanente). Nunca levanta."""
+    try:
+        s = abs(int(float(score))) if score is not None else None
+    except (TypeError, ValueError):
+        s = None
+    if s == RR_RELAXAMENTO_SCORE_FORTE and relaxamento_rr_ativo(agora_ts):
+        return RR_MINIMO_RELAXADO
+    return RR_MINIMO
+
+
+def limiar_minimo_por_rr(rr, score=None, agora_ts=None):
+    """Mapeamento R:R -> limiar minimo: >= 2,5 -> ±2; piso–2,5 -> ±3;
+    < piso -> None (SEM ENTRADA). O piso é o efetivo (1,0 p/ score ±4
+    dentro da janela; 1,8 fora dela). Sem score, o comportamento é o
+    antigo (piso 1,8)."""
     r = _num(rr)
     if r is None:
         return None
+    piso = piso_rr_efetivo(score, agora_ts)
     if r >= RR_LIMIAR_BAIXO:
         return 2
-    if r >= RR_MINIMO:
+    if r >= piso:
         return 3
     return None
 
