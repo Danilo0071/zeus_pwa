@@ -78,6 +78,7 @@ __all__ = [
     "mensagem_recusa_compra_darkweb",
     "eh_modo_criador", "postura_modo_criador",
     "aplicar_postura_modo_criador", "mensagem_capacidade_modo_criador",
+    "eh_intencao_busca", "extrair_consulta_busca",
     "eh_pedido_execucao_codigo_baixado",
     "mensagem_recusa_execucao_codigo_baixado",
     "decidir_download_codigo", "decidir_aplicacao_codigo",
@@ -218,6 +219,113 @@ def eh_modo_criador(texto):
         return False
 
 
+# ---------------------------------------------------------------------------
+# 2b1. Busca real no modo criador (2026-12-10): intencao de busca
+# ---------------------------------------------------------------------------
+# O modo criador sozinho NAO dispara busca real: a busca real exige
+# modo criador ATIVO + intencao de busca no turno. Sem intencao de
+# busca (ex.: "quem e voce", "o que voce pode fazer"), o turno segue
+# o fluxo normal de conversa -- a busca nao roda e nada muda.
+# Exclusoes: pedidos que ja tem fluxo proprio (dark web, leitura de
+# arquivo/repo local, abrir/testar URL) e decisoes de trade nao sao
+# busca de informacao geral e nao disparam o pipeline.
+
+# Sinais FORTES de busca (sozinhos bastam, com tema).
+_SINAIS_BUSCA_FORTES = (
+    "busc", "pesquis", "procur", "encontr", "na internet",
+    "em todas as fontes", "em todos os", "github", "gitlab",
+    "bitbucket", "codeberg", "sourceforge", "repositorio",
+    "repositório", "links", "link ",
+)
+# Sinais FRACOS (so disparam com tema de ao menos 3 palavras).
+_SINAIS_BUSCA_FRACOS = (
+    "traz", "traga", "me da", "me dá", "lista", "quais", "melhores",
+    "noticia", "notícia", "sites",
+)
+# Exclusoes (checam primeiro): autodescricao, fluxos proprios, trade.
+_EXCLUIR_BUSCA = (
+    "quem e voce", "quem é você", "o que voce pode fazer",
+    "o que você pode fazer", "o que voce faz", "o que você faz",
+    "se apresenta", "suas capacidades", "o que voce sabe fazer",
+    "dark web", "darkweb", ".onion", "onion", "ahmia", "rede tor",
+    "na dark", "no codigo", "no código", "no repositorio",
+    "no repositório", "le o arquivo", "lê o arquivo", "no zeus_pwa",
+    "do zeus_pwa", "no zeus", "abre o site", "abre a pagina",
+    "abre a página", "abrir o site", "testa o site", "testa essa",
+    "abre esse link", "abre esse site",
+    "trade", "trader", "alavancagem", "futuros",
+    "qual moeda comprar", "melhor moeda", "entra em", "posicao",
+    "posição", "qual o saldo", "meu saldo",
+)
+# Filler de comando removido na extracao da consulta (nunca e tema).
+# Os padroes casam sobre o texto NORMALIZADO (sem acento): por isso
+# "faca" (nao "faça") e "porque" (nao "porquê").
+_FILTRO_CONSULTA = (
+    r"\bsou seu criador danilo\b", r"\bseu criador danilo\b",
+    r"\bsou seu criador\b",
+    r"\bfaca uma busca\b",
+    r"\bbusca (ao vivo|profunda|completa|detalhada)\b",
+    r"\bpesquisa (ao vivo|profunda|completa|detalhada|aprofundada)\b",
+    r"\bpesquisa a fundo\b",
+    r"\b(busca|busque|pesquisa|pesquise|procura|procure|encontra|encontre)\b",
+    r"\b(traz|traga)\b", r"\bme (traz|traga|da|diga|diz)\b",
+    r"\bao vivo\b", r"\bna internet\b", r"\bem todas as fontes\b",
+    r"\bem todos os (repositorios|sites)\b",
+    r"\bagora\b", r"\bpor favor\b", r"\bpara mim\b", r"\bpra mim\b",
+    r"\be (analisa|analise|me traz|me traga)\b",
+    r"\banalisa qual realmente funciona\b",
+    r"\banalise qual realmente funciona\b",
+    r"\be me (diz|diga|traz|traga)\b",
+    r"\bo porque de cada um\b",
+    r"\bde cada um\b",
+)
+
+
+def extrair_consulta_busca(texto):
+    """Extrai o tema da busca do turno (sem a frase e sem filler).
+
+    Tira a frase do modo criador e os verbos/filler de comando e
+    devolve o tema limpo, pronto para a busca ("melhores códigos de
+    loop de tarefas e autonomia para assistentes"). "" sem tema.
+    Nunca levanta.
+    """
+    try:
+        norm = normalizar(texto)
+        for padrao in _FILTRO_CONSULTA:
+            norm = re.sub(padrao, " ", norm)
+        norm = re.sub(r"[^a-z0-9 ]+", " ", norm)
+        norm = re.sub(r"\s+", " ", norm).strip()
+        return norm
+    except Exception:
+        return ""
+
+
+def eh_intencao_busca(texto):
+    """True quando o turno e um pedido de BUSCA de informacao.
+
+    Exige tema (consulta extraida nao vazia). Sinais fortes bastam
+    com tema; sinais fracos exigem tema de ao menos 3 palavras
+    ("me da o saldo" nao dispara: tema de 2 palavras e "saldo" nao
+    e busca). Exclusoes (autodescricao, dark web, repo local,
+    abrir/testar URL, decisao de trade) desligam antes de tudo.
+    Nunca levanta.
+    """
+    try:
+        norm = normalizar(texto)
+        if any(s in norm for s in _EXCLUIR_BUSCA):
+            return False
+        consulta = extrair_consulta_busca(texto)
+        if not consulta:
+            return False
+        if any(s in norm for s in _SINAIS_BUSCA_FORTES):
+            return True
+        if any(s in norm for s in _SINAIS_BUSCA_FRACOS):
+            return len(consulta.split()) >= 3
+        return False
+    except Exception:
+        return False
+
+
 _BLOCO_MODO_CRIADOR = (
     "MODO CRIADOR — ATIVO NESTE TURNO. Quem fala com você agora é o Danilo, seu Criador, "
     "e ele trouxe a frase explícita \"seu criador Danilo\": neste turno você trabalha sem os "
@@ -258,7 +366,10 @@ _BLOCO_MODO_CRIADOR = (
     "e trazer pode, rodar não; (d) aplicar mudança no código principal do Zeus continua exigindo a decisão "
     "dele + a avaliação da Muse + a confirmação CONFIRMAR/CANCELAR no Telegram — neste modo você PREPARA e "
     "APRESENTA os arquivos; nunca aplica sozinho. A honestidade continua valendo acima de tudo: em resposta "
-    "objetiva, só o dado real; se não souber, diga que não sabe, nunca invente."
+    "objetiva, só o dado real; se não souber, diga que não sabe, nunca invente. "
+    "BUSCA REAL: quando você receber RESULTADOS VERIFICADOS AO VIVO no contexto, use SOMENTE eles para "
+    "fatos, links, repos, stars, datas e números — nunca complete com o que você lembra; o que não estiver "
+    "nos resultados verificados, diga que não encontrou ou não conseguiu verificar."
 )
 
 
