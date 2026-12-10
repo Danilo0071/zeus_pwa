@@ -2155,6 +2155,7 @@ DB_FILE = "zeus_chat.db"
 COFRE_DB_KEY = "banco/zeus_chat.db"
 COFRE_INTERVALO_SEG = 60    # REGRA B2 (E-17): no máximo 1 sync a cada 60 s (download + envio)
 COFRE_BACKOFF_SEG = 30      # após uma falha, espera antes de tentar de novo
+COFRE_SYNC_TETO_SEG = 15    # F1: teto de parede do sync no caminho quente — o turno nunca espera mais que isso pelo cofre
 
 
 @st.cache_resource
@@ -2165,12 +2166,23 @@ def _cofre_ctx():
         "nuvem_ok": False,
         "inicializado": False,
         "pendente": False,
+        # B1: contador de mensagens locais (incrementado por add_message,
+        # escritor unico = thread principal). O sync de fundo so pode
+        # limpar pendente se nenhuma mensagem chegou depois do snapshot
+        # que ele enviou — senao a mensagem ficaria local-only ate a
+        # proxima mensagem (e se perderia no proximo redeploy).
+        "msg_seq": 0,
         "ultimo_envio": 0.0,
         "bloqueado_ate": 0.0,
         "erro": "",
         "ultimo_tamanho": 0,
         "resultado_download": "",
         "modo_ativo": "s3",
+        # F1: guarda do sync de fundo — só a thread do sync toca nestes
+        # dois campos; o lock do cofre NUNCA é usado para consultá-los,
+        # senão o init_db travaria esperando um sync lento.
+        "sync_guard": threading.Lock(),
+        "sync_thread": None,
     }
 
 
@@ -2445,7 +2457,15 @@ def _enviar_para_nuvem(cliente, bucket: str, corpo: bytes):
 def baixar_db_cofre() -> bool:
     """Traz a nuvem para o banco local (mescla). Retorna True se a nuvem foi lida com sucesso."""
     ctx = _cofre_ctx()
-    with ctx["lock"]:
+    if ctx["nuvem_ok"]:
+        return True
+    # F1: nunca espera pelo lock do cofre. Se o sync de fundo estiver
+    # rodando (lock ocupado), volta sem baixar — o sync marca nuvem_ok
+    # ao terminar e a próxima execução tenta de novo. Sem isso, um
+    # turno no caminho LLM travaria no lock enquanto o sync lento roda.
+    if not ctx["lock"].acquire(blocking=False):
+        return False
+    try:
         if ctx["nuvem_ok"]:
             return True
         try:
@@ -2460,6 +2480,8 @@ def baixar_db_cofre() -> bool:
             ctx["erro"] = _detalhe_erro(e)
             _log.warning("Cofre B2 (download): %s", ctx["erro"])
             return False
+    finally:
+        ctx["lock"].release()
 
 
 def sincronizar_db_cofre(forcar: bool = False) -> bool:
@@ -2485,11 +2507,18 @@ def sincronizar_db_cofre(forcar: bool = False) -> bool:
                 ctx["bloqueado_ate"] = agora + COFRE_BACKOFF_SEG
                 return False
             _baixar_e_mesclar(cliente, bucket)
+            # B1: captura ANTES do snapshot. Se add_message rodar
+            # depois daqui (durante o snapshot/upload), o contador
+            # muda e pendente fica True — o proximo init_db
+            # re-sincroniza com a mensagem incluida. Sem isso, o
+            # worker limparia pendente de uma mensagem que o PUT nao
+            # contem (corrida criada pelo F1: sync em thread de fundo).
+            seq = ctx.get("msg_seq", 0)
             corpo = _snapshot_local()
             _enviar_para_nuvem(cliente, bucket, corpo)
             ctx.update(
                 ultimo_envio=time.time(),
-                pendente=False,
+                pendente=(ctx.get("msg_seq", 0) != seq),
                 erro="",
                 ultimo_tamanho=len(corpo),
                 bloqueado_ate=0.0,
@@ -2506,15 +2535,59 @@ def sincronizar_db_cofre(forcar: bool = False) -> bool:
 # ------------------------------------------------------------
 # API USADA PELO RESTO DO APP (mesmos nomes de antes)
 # ------------------------------------------------------------
+def _cofre_sync_trabalho():
+    """Corpo do sync de fundo (roda na thread daemon): executa o sync
+    normal e marca inicializado no sucesso. Exceções nunca propagam —
+    um sync falho deixa pendente=True + bloqueado_ate e a próxima
+    execução tenta de novo. A thread NÃO é morta no timeout do join:
+    ela termina sozinha (sucesso ou falha) e atualiza o ctx — por isso
+    nunca há estado rasgado: o PUT do S3/b2sdk é atômico por objeto e
+    a mescla local só commita depois do download completo."""
+    try:
+        if sincronizar_db_cofre():
+            _cofre_ctx()["inicializado"] = True
+    except Exception as e:
+        _log.warning("cofre sync (fundo): %s", e)
+    finally:
+        ctx = _cofre_ctx()
+        with ctx["sync_guard"]:
+            if ctx.get("sync_thread") is threading.current_thread():
+                ctx["sync_thread"] = None
+
+
+def _cofre_sync_fundo() -> bool:
+    """Dispara o sync do cofre em thread daemon e espera no máximo
+    COFRE_SYNC_TETO_SEG. Retorna True se o sync terminou dentro do
+    teto; False se ainda está rodando ou se já havia um sync em
+    andamento (nesse caso não cria outra thread). O turno nunca espera
+    mais que o teto: se o sync estourar, ele continua em segundo plano
+    e a próxima execução tenta de novo se ainda houver pendência.
+
+    O guarda anti-pilha usa sync_guard (um Lock próprio, segurado só
+    por microssegundos), NUNCA o lock do cofre — senão o init_db
+    travaria esperando o próprio sync lento que deveria evitar."""
+    ctx = _cofre_ctx()
+    with ctx["sync_guard"]:
+        th = ctx.get("sync_thread")
+        if th is not None and th.is_alive():
+            return False
+        th = threading.Thread(target=_cofre_sync_trabalho, daemon=True, name="cofre-sync")
+        th.start()
+        ctx["sync_thread"] = th
+    # join FORA de qualquer lock: o worker precisa do lock do cofre.
+    th.join(timeout=COFRE_SYNC_TETO_SEG)
+    return not th.is_alive()
+
+
 def init_db():
     try:
         _conectar().close()
         ctx = _cofre_ctx()
-        if not ctx["inicializado"]:
-            if sincronizar_db_cofre():
-                ctx["inicializado"] = True
-        elif ctx["pendente"]:
-            sincronizar_db_cofre()
+        # F1: o sync roda em thread de fundo com teto de 15 s — o turno
+        # nunca espera pelo cofre além do teto. Se estourar, o sync
+        # termina sozinho e a próxima execução tenta de novo (pendente).
+        if not ctx["inicializado"] or ctx["pendente"]:
+            _cofre_sync_fundo()
     except Exception as e:
         _log.warning("init_db: %s", e)
 
@@ -2534,7 +2607,11 @@ def add_message(session_id, role, content):
     # travava o fim de cada turno (4x por resposta). Marca pendente; o
     # proximo rerun (init_db) envia — mesmo comportamento do throttle
     # de 5 s de hoje quando o intervalo nao venceu.
-    _cofre_ctx()["pendente"] = True
+    # B1: incrementa o contador DEPOIS do commit — o sync de fundo so
+    # limpa pendente se o contador nao mudou desde o snapshot dele.
+    ctx = _cofre_ctx()
+    ctx["pendente"] = True
+    ctx["msg_seq"] = ctx.get("msg_seq", 0) + 1
 
 
 def get_recent_context(session_id, limit=6):
