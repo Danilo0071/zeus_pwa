@@ -5246,11 +5246,27 @@ FALLBACK_VOZES_EXTRA = {
 }
 
 
+# Teto duro da lista de vozes do Edge (segundos): list_voices() nao
+# aceita timeout e o padrao do aiohttp e 300 s. Sem este teto, uma
+# conexao travada com speech.platform.bing.com congelava o chat por
+# ate 5 min na 1a pergunta apos redeploy (cache frio) — 2026-12-10.
+# NAO usar no caminho quente da resposta: la, usar
+# listar_vozes_edge() (cache aquecido no load). Esta funcao e so
+# para os seletores de voz da UI (sidebar "Mais vozes" e painel 3D).
+LISTAR_VOZES_TIMEOUT_SEG = 10
+
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def listar_todas_vozes_edge():
     try:
         import edge_tts
-        todas = asyncio.run(edge_tts.list_voices())
+
+        async def _listar_com_teto():
+            return await asyncio.wait_for(
+                edge_tts.list_voices(), timeout=LISTAR_VOZES_TIMEOUT_SEG
+            )
+
+        todas = asyncio.run(_listar_com_teto())
         ordenadas = sorted(todas, key=lambda x: (not x["ShortName"].startswith("pt-"), x["Locale"], x["ShortName"]))
         vozes = {}
         for v in ordenadas:
@@ -7780,7 +7796,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                             try:
                                 _n_rep = int((_ZEUS_REPETICAO_ESTADO.get(_zeus_normalizar_pergunta(_r["texto"] or "")) or {}).get("n", 0) or 0)
                                 _voz_fala, _bravo = _avatar_conversa.voz_brava_para_turno(
-                                    _n_rep, _r["texto"] or "", listar_todas_vozes_edge(), voz)
+                                    _n_rep, _r["texto"] or "", listar_vozes_edge(), voz)
                             except Exception:
                                 _voz_fala, _bravo = voz, 0
                         st.session_state["avatar_bravo"] = _bravo
@@ -7830,7 +7846,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                     try:
                         _n_rep = int((_ZEUS_REPETICAO_ESTADO.get(_zeus_normalizar_pergunta(texto)) or {}).get("n", 0) or 0)
                         _voz_fala, _bravo = _avatar_conversa.voz_brava_para_turno(
-                            _n_rep, texto, listar_todas_vozes_edge(), voz)
+                            _n_rep, texto, listar_vozes_edge(), voz)
                     except Exception:
                         _voz_fala, _bravo = voz, 0
                 st.session_state["avatar_bravo"] = _bravo
@@ -7876,7 +7892,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                 try:
                     _n_rep = int((_ZEUS_REPETICAO_ESTADO.get(_zeus_normalizar_pergunta(_texto)) or {}).get("n", 0) or 0)
                     _voz_fala, _bravo = _avatar_conversa.voz_brava_para_turno(
-                        _n_rep, _texto, listar_todas_vozes_edge(), voz)
+                        _n_rep, _texto, listar_vozes_edge(), voz)
                 except Exception:
                     _voz_fala, _bravo = voz, 0
             st.session_state["avatar_bravo"] = _bravo
