@@ -90,7 +90,8 @@ LEQUE INICIAL (esta PR): sem chave "leque" em estudos_mercado.json
 o modulo inicializava o leque LEGADO (BTC/ETH/SOL/BNB) — e nada
 nunca escrevia a chave, entao o leque "aberto" (BTC + 1 vaga) nunca
 existiu ao vivo. Agora a varredura CRIA a chave na primeira vez
-(garantir_leque_inicial): ancora BTC + vaga vazia.
+(garantir_leque_inicial): leque VAZIO — o grupo escolhe as 2 vagas
+(P1: sem ancora fixa; o BTC perdeu a protecao, nao o slot).
 
 APRENDIZADO POR MOEDA (esta PR, API no modulo; ligacao no fechamento
 do trade na PR 2): cada trade fechado e registrado em
@@ -148,7 +149,7 @@ BRASILIA = timezone(timedelta(hours=-3))
 
 # Mapa dos majors (nomes -> par). A deteccao de moedas e generica
 # (moedas_no_texto): qualquer moeda citada vira par XXXUSDT; quem
-# decide o peso e o LEQUE (BTC ancora + 1 vaga do grupo) — ver
+# decide o peso e o LEQUE (2 vagas do grupo, sem ancora fixa) — ver
 # leque_pares / efeito_sentimento. Fora do leque: peso zero + alerta.
 MOEDAS = {
     "bitcoin": "BTCUSDT", "btc": "BTCUSDT",
@@ -273,9 +274,10 @@ TIPOS_ALTO_IMPACTO = ("queima_token", "lancamento_ia", "parceria",
                       "listagem", "upgrade", "fan_token")
 
 # --- Leque ------------------------------------------------------------------
-# BTC e a ancora fixa; UMA vaga rotativa do grupo; no maximo 2 moedas.
+# P1 (10/12): SEM ancora fixa — as 2 vagas sao as melhores moedas do
+# mercado, escolhidas/rotacionadas pelo grupo; qualquer par pode ocupar
+# qualquer vaga, inclusive o BTC. No maximo 2 moedas.
 LEQUE_LEGADO = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT")
-ANCORA_LEQUE = "BTCUSDT"
 LEQUE_MAX_MOEDAS = 2
 LEQUE_HISTORICO_MAX = 50
 ALERTAS_ENVIADOS_MAX = 200
@@ -702,7 +704,7 @@ def registrar_resultado_boato(b2_get, b2_existe, b2_put, boato_id, resultado):
 
 
 # ---------------------------------------------------------------------------
-# Leque: BTC ancora + 1 vaga rotativa do grupo (max. 2 moedas por vez)
+# Leque: 2 vagas do grupo, sem ancora fixa (P1; max. 2 moedas por vez)
 # ---------------------------------------------------------------------------
 
 # Bases que nunca sao alvo de trade: stablecoins (e vazio). Um par como
@@ -751,20 +753,44 @@ def normalizar_par_candidato(valor):
     par = v + "USDT"
     return par if _par_valido(par) else None
 
+def _leque_migrar_antigo(leque):
+    """Migra o formato antigo {'ancora': ..., 'segunda_vaga': ...} p/ o
+    novo {'vagas': [...], 'historico': [...]}. Devolve a lista de vagas
+    (o BTC perde a protecao, nao o slot)."""
+    vagas = []
+    antiga = (leque or {}).get("ancora")
+    if _par_valido(antiga):
+        vagas.append({"par": antiga, "motivo": "ancora antiga (migrada P1)",
+                      "decidido_ts": 0, "decidido_por": "migracao"})
+    seg = (leque or {}).get("segunda_vaga")
+    if isinstance(seg, dict) and _par_valido(seg.get("par")):
+        vagas.append({"par": seg["par"], "motivo": seg.get("motivo") or "",
+                      "decidido_ts": seg.get("decidido_ts") or 0,
+                      "decidido_por": seg.get("decidido_por") or "grupo"})
+    return vagas[:LEQUE_MAX_MOEDAS]
+
+
 def leque_pares(dados):
-    """Pares do leque, ancora primeiro. Sem chave 'leque' valida: o
-    leque legado (BTC/ETH/SOL/BNB) — nao muda o comportamento ao vivo
-    antes da ligacao (PR 2)."""
+    """Pares do leque (P1: 2 vagas do grupo, sem ancora fixa). Sem chave
+    'leque' valida: o leque legado (BTC/ETH/SOL/BNB) — fail-open, nao e
+    escolha do grupo. Leque antigo ({'ancora': ..., 'segunda_vaga': ...})
+    migra em leitura: a ancora vira vaga 1 e a segunda vira vaga 2 (o BTC
+    perde a protecao, nao o slot)."""
     leque = (dados or {}).get("leque")
     if not isinstance(leque, dict):
         return list(LEQUE_LEGADO)
-    ancora = leque.get("ancora") if _par_valido(leque.get("ancora")) else ANCORA_LEQUE
-    pares = [ancora]
-    segunda = leque.get("segunda_vaga")
-    if isinstance(segunda, dict) and _par_valido(segunda.get("par")):
-        if segunda["par"] != ancora and segunda["par"] not in pares:
-            pares.append(segunda["par"])
-    return pares[:LEQUE_MAX_MOEDAS]
+    vagas = leque.get("vagas")
+    if isinstance(vagas, list):
+        pares = []
+        for v in vagas:
+            par = v.get("par") if isinstance(v, dict) else v
+            if _par_valido(par) and par not in pares:
+                pares.append(par)
+        return pares[:LEQUE_MAX_MOEDAS]
+    # Formato antigo: migra e projeta p/ pares (strings — leque_pares
+    # devolve pares, nao dicts de vaga).
+    return [v.get("par") for v in _leque_migrar_antigo(leque)
+            if isinstance(v, dict) and _par_valido(v.get("par"))][:LEQUE_MAX_MOEDAS]
 
 
 def leque_contem(par, dados):
@@ -772,42 +798,64 @@ def leque_contem(par, dados):
 
 
 def leque_resumo(dados):
-    """Linha curta para relatorios: 'BTCUSDT (ancora) + SOLUSDT'.
+    """Linha curta para relatorios: 'FETUSDT + NEARUSDT (2 vagas do grupo)'.
 
     Sem chave 'leque' valida (B2 ilegivel ou arquivo sem a chave),
     NAO renderiza o legado como se fosse escolha do grupo: o 2o item
     do legado (ETHUSDT) nao e uma vaga decidida. Devolve uma linha
-    honesta — a vaga e desconhecida, nao vazia nem ETH."""
+    honesta — as vagas sao desconhecidas, nao vazias nem ETH."""
     leque = (dados or {}).get("leque")
     if not isinstance(leque, dict):
-        return "%s (ancora; vaga do grupo desconhecida — B2 ilegível)" % ANCORA_LEQUE
+        return "vagas do grupo desconhecidas — B2 ilegível"
     pares = leque_pares(dados)
     if len(pares) > 1:
-        return "%s (ancora) + %s (vaga do grupo)" % (pares[0], pares[1])
-    return "%s (ancora; vaga do grupo vazia)" % pares[0]
+        return "%s + %s (2 vagas do grupo)" % (pares[0], pares[1])
+    if len(pares) == 1:
+        return "%s (1 vaga; outra vazia)" % pares[0]
+    return "leque vazio (o grupo ainda nao escolheu as 2 vagas)"
 
 
-def definir_segunda_vaga(dados, par, motivo, agora=None):
-    """O grupo escolhe (ou troca) a segunda vaga do leque. (ok, msg).
-    Regras: par XXXUSDT valido; nunca o BTC (ancora fixa); motivo
-    obrigatorio (fica registrado). A troca vai para 'historico'
-    (teto 50). Nao salva no B2 — quem chama salva (ver
-    definir_segunda_vaga_b2)."""
+def definir_vaga(dados, par, motivo, agora=None, vaga=None):
+    """O grupo escolhe (ou troca) UMA vaga do leque (P1: sem ancora fixa;
+    qualquer par pode ocupar qualquer vaga, inclusive o BTC). (ok, msg).
+    Regras: par XXXUSDT valido; motivo obrigatorio (fica registrado).
+    vaga: indice 0/1 da vaga a trocar; None = preenche a vazia, ou troca
+    a mais antiga. A troca vai para 'historico' (teto 50). Nao salva no
+    B2 — quem chama salva (ver definir_vaga_b2)."""
     if not _par_valido(par):
         return False, "par invalido: %r (esperado XXXUSDT)" % (par,)
-    if par == ANCORA_LEQUE:
-        return False, "BTC e a ancora fixa e nao pode ocupar a segunda vaga"
     if not (motivo or "").strip():
-        return False, "motivo obrigatorio para escolher a segunda vaga"
+        return False, "motivo obrigatorio para escolher a vaga"
     if not isinstance(dados, dict):
         return False, "dados invalidos"
     agora_ts = _para_ts(agora)
     leque = dados.get("leque")
     if not isinstance(leque, dict):
-        leque = {"ancora": ANCORA_LEQUE, "segunda_vaga": None, "historico": []}
+        leque = {"vagas": [], "historico": []}
         dados["leque"] = leque
-    leque["ancora"] = ANCORA_LEQUE
-    anterior = leque.get("segunda_vaga")
+    vagas = leque.get("vagas")
+    if not isinstance(vagas, list):
+        # Migra o formato antigo em escrita: ancora -> vaga 1, segunda -> vaga 2.
+        vagas = _leque_migrar_antigo(leque)
+        leque["vagas"] = vagas
+        leque.pop("ancora", None)
+        leque.pop("segunda_vaga", None)
+    if par in [v.get("par") for v in vagas if isinstance(v, dict)]:
+        return False, "%s ja esta no leque" % par
+    if vaga is None:
+        if len(vagas) < LEQUE_MAX_MOEDAS:
+            idx = len(vagas)
+        else:
+            idx = min(range(len(vagas)),
+                      key=lambda i: (vagas[i] or {}).get("decidido_ts") or 0)
+    else:
+        try:
+            idx = int(vaga)
+        except (TypeError, ValueError):
+            return False, "vaga invalida: %r (0 ou 1)" % (vaga,)
+        if idx < 0 or idx >= LEQUE_MAX_MOEDAS:
+            return False, "vaga invalida: %r (0 ou 1)" % (vaga,)
+    anterior = vagas[idx] if idx < len(vagas) else None
     if isinstance(anterior, dict) and _par_valido(anterior.get("par")):
         hist = leque.get("historico")
         if not isinstance(hist, list):
@@ -818,30 +866,48 @@ def definir_segunda_vaga(dados, par, motivo, agora=None):
                      "saiu_ts": agora_ts,
                      "motivo_saida": "trocada por %s: %s" % (par, motivo)})
         leque["historico"] = hist[-LEQUE_HISTORICO_MAX:]
-    leque["segunda_vaga"] = {"par": par, "motivo": motivo,
-                             "decidido_ts": agora_ts, "decidido_por": "grupo"}
-    return True, "segunda vaga: %s (%s)" % (par, motivo)
+    nova = {"par": par, "motivo": motivo, "decidido_ts": agora_ts,
+            "decidido_por": "grupo"}
+    if idx < len(vagas):
+        vagas[idx] = nova
+    else:
+        vagas.append(nova)
+    leque["vagas"] = vagas[:LEQUE_MAX_MOEDAS]
+    return True, "vaga %d: %s (%s)" % (idx, par, motivo)
 
 
-def definir_segunda_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None):
-    """Versao com B2 de definir_segunda_vaga. True so quando o B2
-    confirmou a escrita. B2 ilegivel -> False, nada escrito."""
+def definir_segunda_vaga(dados, par, motivo, agora=None):
+    """DEPRECIADO (P1): a 'segunda vaga' nao existe mais — o leque tem 2
+    vagas sem ancora. Delega p/ definir_vaga (preenche a vazia ou troca
+    a mais antiga). Mantido p/ compatibilidade com chamadores antigos."""
+    return definir_vaga(dados, par, motivo, agora)
+
+
+def definir_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None, vaga=None):
+    """Versao com B2 de definir_vaga. True so quando o B2 confirmou a
+    escrita. B2 ilegivel -> False, nada escrito."""
     dados, erro = carregar_estudos(b2_get, b2_existe)
     if erro or dados is None:
         return False
-    ok, _msg = definir_segunda_vaga(dados, par, motivo, agora)
+    ok, _msg = definir_vaga(dados, par, motivo, agora, vaga)
     if not ok:
         return False
     return _salvar_estudos(b2_put, dados)
 
 
+def definir_segunda_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None):
+    """DEPRECIADO (P1): delega p/ definir_vaga_b2. Ver definir_vaga."""
+    return definir_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora)
+
+
 # ---------------------------------------------------------------------------
-# Gatilho boato >=60% -> segunda vaga (esta PR)
+# Gatilho boato >=60% -> vaga do leque (P1: sem ancora fixa)
 # ---------------------------------------------------------------------------
 
 def garantir_leque_inicial(dados, agora=None):
     """Cria a chave "leque" quando ela nao existe (ou e invalida):
-    ancora BTC + segunda vaga vazia. Devolve True so quando CRIOU.
+    leque VAZIO (2 vagas a escolher pelo grupo — P1, sem ancora fixa).
+    Devolve True so quando CRIOU (ou MIGROU o formato antigo).
     Sem isso o leque "aberto" nunca existia ao vivo: leque_pares
     caia no LEGADO (BTC/ETH/SOL/BNB) para sempre, porque o unico
     escritor da chave era a rotacao pos-entrada aprovada — e a
@@ -850,10 +916,16 @@ def garantir_leque_inicial(dados, agora=None):
     if not isinstance(dados, dict):
         return False
     leque = dados.get("leque")
-    if isinstance(leque, dict) and _par_valido(leque.get("ancora")):
+    if isinstance(leque, dict) and isinstance(leque.get("vagas"), list):
         return False
-    dados["leque"] = {"ancora": ANCORA_LEQUE, "segunda_vaga": None,
-                      "historico": []}
+    if isinstance(leque, dict) and (_par_valido(leque.get("ancora"))
+                                    or isinstance(leque.get("segunda_vaga"), dict)):
+        # Formato antigo: migra em escrita (ancora -> vaga 1, segunda -> vaga 2).
+        dados["leque"] = {"vagas": _leque_migrar_antigo(leque),
+                          "historico": leque.get("historico")
+                          if isinstance(leque.get("historico"), list) else []}
+        return True
+    dados["leque"] = {"vagas": [], "historico": []}
     return True
 
 
@@ -1588,8 +1660,9 @@ def aplicar_resultado_lote(b2_get, b2_existe, b2_put, candidatos_llm,
     if erro or dados is None:
         return resumo, True
     # Leque aberto de verdade: sem a chave, a primeira varredura apos
-    # o deploy cria ancora BTC + vaga vazia (antes, o leque legado
-    # BTC/ETH/SOL/BNB valia para sempre — ver garantir_leque_inicial).
+    # o deploy cria o leque VAZIO (P1: o grupo escolhe as 2 vagas; antes,
+    # o leque legado BTC/ETH/SOL/BNB valia para sempre — ver
+    # garantir_leque_inicial).
     garantir_leque_inicial(dados, agora_ts)
     calib = dados.get("calibracao_boatos") if isinstance(
         dados.get("calibracao_boatos"), dict) else None
@@ -2173,15 +2246,33 @@ def _autoteste():
             self.assertEqual(moeda_no_texto("Rumores sobre $FET e IA"), "FET")
             self.assertIsNone(moeda_no_texto("nada aqui"))
 
-        # -- leque: BTC ancora + 1 vaga rotativa, max. 2 --
-        def test_leque_padrao_legado_e_ancora(self):
+        # -- leque: 2 vagas do grupo, sem ancora fixa (P1) --
+        def test_leque_sem_ancora(self):
             self.assertEqual(leque_pares({}), list(LEQUE_LEGADO))
             self.assertTrue(leque_contem("BTCUSDT", {}))
+            # Formato novo: 2 vagas do grupo; BTC nao tem protecao.
+            dados = {"leque": {"vagas": [
+                {"par": "FETUSDT", "motivo": "IA", "decidido_ts": 1},
+                {"par": "NEARUSDT", "motivo": "volume", "decidido_ts": 2}],
+                     "historico": []}}
+            self.assertEqual(leque_pares(dados), ["FETUSDT", "NEARUSDT"])
+            self.assertEqual(leque_resumo(dados),
+                             "FETUSDT + NEARUSDT (2 vagas do grupo)")
+            # 1 vaga: a outra esta vazia (nao e BTC por padrao).
+            dados["leque"]["vagas"] = dados["leque"]["vagas"][:1]
+            self.assertEqual(leque_resumo(dados), "FETUSDT (1 vaga; outra vazia)")
+            # Leque vazio: o grupo ainda nao escolheu.
+            self.assertEqual(leque_resumo({"leque": {"vagas": [], "historico": []}}),
+                             "leque vazio (o grupo ainda nao escolheu as 2 vagas)")
+            # Sem chave: vagas desconhecidas (nao o legado como escolha).
+            self.assertEqual(leque_resumo({}),
+                             "vagas do grupo desconhecidas — B2 ilegível")
+            # Migracao do formato antigo em leitura: BTC vira vaga 1, sem protecao.
             self.assertEqual(leque_pares({"leque": {"ancora": "BTCUSDT", "segunda_vaga": None}}),
                              ["BTCUSDT"])
-            resumo = leque_resumo({"leque": {"ancora": "BTCUSDT",
-                                             "segunda_vaga": {"par": "SOLUSDT", "motivo": "x", "decidido_ts": 1}}})
-            self.assertIn("BTCUSDT (ancora) + SOLUSDT", resumo)
+            self.assertEqual(leque_pares({"leque": {"ancora": "BTCUSDT",
+                                                    "segunda_vaga": {"par": "SOLUSDT", "motivo": "x", "decidido_ts": 1}}}),
+                             ["BTCUSDT", "SOLUSDT"])
 
         def test_par_valido_rejeita_base_stablecoin(self):
             # ENA -> USDTUSDT (3x "adiado", 08/12): a base nunca pode ser
@@ -2193,19 +2284,35 @@ def _autoteste():
             self.assertTrue(_par_valido("BTCUSDT"))
             self.assertTrue(_par_valido("ENAUSDT"))
 
-        def test_definir_segunda_vaga(self):
+        def test_definir_vaga(self):
             dados = {}
-            ok, _ = definir_segunda_vaga(dados, "SOLUSDT", "volume e sinal forte", AGORA)
+            ok, _ = definir_vaga(dados, "SOLUSDT", "volume e sinal forte", AGORA)
             self.assertTrue(ok)
-            self.assertEqual(leque_pares(dados), ["BTCUSDT", "SOLUSDT"])
-            self.assertFalse(definir_segunda_vaga(dados, "BTCUSDT", "ancora", AGORA)[0])
-            self.assertFalse(definir_segunda_vaga(dados, "SOL", "sem usdt", AGORA)[0])
-            self.assertFalse(definir_segunda_vaga(dados, "FETUSDT", "", AGORA)[0])
-            ok, _ = definir_segunda_vaga(dados, "FETUSDT", "lancamento de IA", AGORA)
+            self.assertEqual(leque_pares(dados), ["SOLUSDT"])
+            # P1: o BTC PODE ocupar uma vaga (perdeu a protecao, nao o slot).
+            ok, _ = definir_vaga(dados, "BTCUSDT", "btc entre as melhores", AGORA)
             self.assertTrue(ok)
-            self.assertEqual(leque_pares(dados), ["BTCUSDT", "FETUSDT"])
+            self.assertEqual(leque_pares(dados), ["SOLUSDT", "BTCUSDT"])
+            self.assertFalse(definir_vaga(dados, "SOLUSDT", "duplicada", AGORA)[0])
+            self.assertFalse(definir_vaga(dados, "SOL", "sem usdt", AGORA)[0])
+            self.assertFalse(definir_vaga(dados, "FETUSDT", "", AGORA)[0])
+            ok, _ = definir_vaga(dados, "FETUSDT", "lancamento de IA", AGORA)
+            self.assertTrue(ok)
+            # Sem vaga vazia: troca a mais antiga (SOLUSDT).
+            self.assertEqual(leque_pares(dados), ["FETUSDT", "BTCUSDT"])
             self.assertEqual(len(dados["leque"]["historico"]), 1)
             self.assertEqual(dados["leque"]["historico"][0]["par"], "SOLUSDT")
+            # Troca por indice: vaga 1 (BTC) vira NEAR.
+            ok, msg = definir_vaga(dados, "NEARUSDT", "rotacao", AGORA, vaga=1)
+            self.assertTrue(ok)
+            self.assertIn("vaga 1", msg)
+            self.assertEqual(leque_pares(dados), ["FETUSDT", "NEARUSDT"])
+            self.assertFalse(definir_vaga(dados, "DOGEUSDT", "x", AGORA, vaga=2)[0])
+            # Wrapper depreciado delega (mesmo comportamento, sem ancora).
+            dados2 = {}
+            ok, _ = definir_segunda_vaga(dados2, "SOLUSDT", "teste", AGORA)
+            self.assertTrue(ok)
+            self.assertEqual(leque_pares(dados2), ["SOLUSDT"])
 
         def test_efeito_sentimento_fora_do_leque_zero(self):
             dados = {"leque": {"ancora": "BTCUSDT",
@@ -2332,33 +2439,41 @@ def _autoteste():
                                    "registrado_ts": AGORA_TS - 3600}],
                      "boatos": []}
             texto = resumo_sentimento_24h(dados, AGORA)
-            self.assertIn("BTCUSDT (ancora) + FETUSDT", texto)
+            self.assertIn("BTCUSDT + FETUSDT (2 vagas do grupo)", texto)
             self.assertIn("Lançamento de IA", texto)
 
         # -- gatilho boato >=60% -> segunda vaga (esta PR) --
         def test_leque_inicial_criado_na_varredura(self):
-            # Sem chave "leque": a varredura cria ancora BTC + vaga vazia
-            # (antes, o leque legado valia para sempre — causa raiz).
+            # Sem chave "leque": a varredura cria o leque VAZIO (P1 — o
+            # grupo escolhe as 2 vagas; antes, criava ancora BTC + vaga
+            # vazia, e o leque legado valia para sempre — causa raiz).
             b2 = _B2Fake()
             resumo, erro = varredura_sentimento(
                 _http_ok, _llm_ok, b2.get, b2.existe, b2.put, AGORA)
             self.assertFalse(erro)
             dados, _ = carregar_estudos(b2.get, b2.existe)
-            self.assertEqual(dados["leque"]["ancora"], "BTCUSDT")
-            self.assertIsNone(dados["leque"]["segunda_vaga"])
-            self.assertEqual(resumo["leque"], ["BTCUSDT"])
+            self.assertEqual(dados["leque"], {"vagas": [], "historico": []})
+            self.assertEqual(resumo["leque"], [])
             # segunda varredura: nao recria (nao apaga a vaga do grupo)
             definir_segunda_vaga(dados, "SOLUSDT", "teste", AGORA)
             _salvar_estudos(b2.put, dados)
             varredura_sentimento(_http_ok, _llm_ok, b2.get, b2.existe,
                                  b2.put, AGORA)
             dados2, _ = carregar_estudos(b2.get, b2.existe)
-            self.assertEqual(dados2["leque"]["segunda_vaga"]["par"], "SOLUSDT")
+            self.assertEqual(dados2["leque"]["vagas"][0]["par"], "SOLUSDT")
 
         def test_garantir_leque_inicial(self):
-            self.assertTrue(garantir_leque_inicial({}))
-            dados = {"leque": {"ancora": "BTCUSDT", "segunda_vaga": None}}
+            dados = {}
+            self.assertTrue(garantir_leque_inicial(dados))
+            self.assertEqual(dados["leque"], {"vagas": [], "historico": []})
+            # Ja existe (formato novo): nao recria.
             self.assertFalse(garantir_leque_inicial(dados))
+            # Formato antigo: migra em escrita (BTC vira vaga 1).
+            dados = {"leque": {"ancora": "BTCUSDT",
+                               "segunda_vaga": {"par": "SOLUSDT", "motivo": "x", "decidido_ts": 1},
+                               "historico": []}}
+            self.assertTrue(garantir_leque_inicial(dados))
+            self.assertEqual(leque_pares(dados), ["BTCUSDT", "SOLUSDT"])
             self.assertFalse(garantir_leque_inicial(None))
 
         def test_boatos_fortes_pendentes(self):
@@ -2530,10 +2645,12 @@ def _autoteste():
             self.assertEqual(dados["noticias"][0]["par"], "FETUSDT")
             self.assertEqual(dados["boatos"][0]["tipo_evento"], "fan_token")
             self.assertEqual(dados["noticias"][1]["tipo_evento"], "upgrade")
-            # FET fora do leque legado -> alerta de queima; BTC dentro -> sem alerta
+            # FET fora do leque -> alerta de queima; BTC TAMBEM fora (P1: o
+            # leque nasce vazio e o BTC nao tem mais protecao — o grupo
+            # avalia o evento como qualquer outro ate escolher as 2 vagas).
             alertas = resumo.get("alertas_fora_do_leque") or []
             self.assertTrue(any(a["moeda"] == "FET" for a in alertas))
-            self.assertFalse(any(a["moeda"] == "BTC" for a in alertas))
+            self.assertTrue(any(a["moeda"] == "BTC" for a in alertas))
             # o boato ARG ficou com p<60 (fonte unica) -> sem alerta, peso reduzido
             self.assertFalse(any(a["moeda"] == "ARG" for a in alertas))
             self.assertLess(dados["boatos"][0]["probabilidade"], 60)

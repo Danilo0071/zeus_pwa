@@ -186,10 +186,11 @@ ORIGENS = ("telegram", "app", "trade")
 # sentimento/estudo/auditoria fail-open. evento_trade e RELATO (o bot
 # so posta; nao ha veredito nem fail-safe — o worker le e analisa).
 TIPOS_TRADE = ("entrada", "entrada_boato", "saida", "sentimento_lote",
-               "estudo", "auditoria", "evento_trade")
+               "estudo", "auditoria", "evento_trade", "hold_escolha")
 TIMEOUTS_TRADE = {"entrada": 600, "entrada_boato": 600, "saida": 600,
                   "sentimento_lote": 1200, "estudo": 1800,
-                  "auditoria": 1800, "evento_trade": 1800}
+                  "auditoria": 1800, "evento_trade": 1800,
+                  "hold_escolha": 1800}
 TIMEOUT_TRADE_MAX_SEG = 1800
 
 # mime -> extensao (a extensao do arquivo TEM que casar com o mime).
@@ -354,13 +355,18 @@ def validar_veredito(tipo, veredito, contexto=None):
     Formatos por tipo (ver WORKER-TRADE.md):
 
     - entrada / entrada_boato: ``{"acao": "BUY"|"SELL"|"WAIT",
-      "motivo": str, "segunda_vaga": {"par": "XXXUSDT", "motivo": str}
-      | null, "margem_max_pct": number 0..40 | null}`` — ``segunda_vaga``
-      so em ``entrada``; ``margem_max_pct`` ausente/null = teto do grupo
+      "motivo": str, "vaga": {"par": "XXXUSDT", "motivo": str}
+      | null, "margem_max_pct": number 0..40 | null}`` — ``vaga``
+      (alias ``segunda_vaga`` aceito) so em ``entrada``;
+      ``margem_max_pct`` ausente/null = teto do grupo
       (20% do saldo); acima de 20 so vale com motivo (decisao do Danilo
       2026-12-10: so a Muse libera ate 40%); invalido = ignorado (20%).
       O lado oposto ao esperado NAO e erro aqui: o bot trata como WAIT
       (veto), igual ao caminho sincrono.
+    - hold_escolha: ``{"moeda": "XXXUSDT"|null, "alvo_pct": number|null,
+      "motivo": str}`` — escolha da moeda do HOLD 20% (P1, fora do
+      trade); ``moeda`` null = o grupo nao achou candidato com
+      conviccao neste ciclo.
     - saida: ``{"acao": "SAIR"|"SEGURAR", "motivo": str,
       "novo_alvo_usdt": number|null, "novo_stop_usdt": number|null}``
     - sentimento_lote: ``{"classificacoes": [{"i": int, "sentimento":
@@ -388,13 +394,18 @@ def validar_veredito(tipo, veredito, contexto=None):
         motivo_txt = _motivo(veredito.get("motivo"))
         segunda_vaga = None
         if tipo == "entrada":
-            vaga = veredito.get("segunda_vaga")
+            # P1: o campo canonico e "vaga" (o leque tem 2 vagas sem ancora);
+            # "segunda_vaga" continua aceito como alias. O normalizado traz
+            # as duas chaves com o mesmo valor, p/ leitores antigos.
+            vaga = veredito.get("vaga")
+            if vaga is None:
+                vaga = veredito.get("segunda_vaga")
             if vaga is not None:
                 if not isinstance(vaga, dict):
-                    return False, "segunda_vaga nao e objeto", None
+                    return False, "vaga nao e objeto", None
                 par = str(vaga.get("par") or "").strip().upper()
                 if not re.fullmatch(r"[A-Z0-9]{3,20}USDT", par):
-                    return False, "segunda_vaga.par invalido: %s" % par, None
+                    return False, "vaga.par invalido: %s" % par, None
                 segunda_vaga = {
                     "par": par,
                     "motivo": _motivo(vaga.get("motivo"), 200),
@@ -402,10 +413,27 @@ def validar_veredito(tipo, veredito, contexto=None):
         return True, None, {
             "acao": acao,
             "motivo": motivo_txt,
+            "vaga": segunda_vaga,
             "segunda_vaga": segunda_vaga,
             "margem_max_pct": _veredito_margem_max_pct(
                 veredito.get("margem_max_pct"), motivo_txt),
         }
+
+    if tipo == "hold_escolha":
+        # P1: escolha da moeda do HOLD 20% (fora do trade). moeda null =
+        # o grupo nao achou candidato com conviccao neste ciclo.
+        moeda = veredito.get("moeda")
+        if moeda is None:
+            return True, None, {"moeda": None, "alvo_pct": None,
+                                "motivo": _motivo(veredito.get("motivo"))}
+        par = str(moeda or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{3,20}USDT", par):
+            return False, "hold_escolha.moeda invalida: %s" % par, None
+        alvo = _veredito_numero(veredito.get("alvo_pct"))
+        if alvo is not None and not (0 < alvo <= 200):
+            return False, "hold_escolha.alvo_pct fora de 0..200: %s" % alvo, None
+        return True, None, {"moeda": par, "alvo_pct": alvo,
+                            "motivo": _motivo(veredito.get("motivo"))}
 
     if tipo == "saida":
         acao = veredito.get("acao")
