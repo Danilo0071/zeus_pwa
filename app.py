@@ -2428,14 +2428,61 @@ def _processar_bytes_nuvem(corpo: bytes) -> str:
     return "mesclado"
 
 
-def _baixar_e_mesclar(cliente, bucket: str) -> str:
-    """Retorna 'mesclado' | 'ausente' | 'vazio'. Levanta exceção em qualquer falha REAL."""
-    ctx = _cofre_ctx()
-    # REGRA B2 (E-17): download do DB no máx. 1x/60 s por sessão. O
-    # throttle fica no funil — cobre sincronizar_db_cofre E
-    # baixar_db_cofre (get_recent_context chama direto, sem backoff).
-    if ctx.get("nuvem_ok") and time.time() - float(ctx.get("ultimo_download", 0) or 0) < 60:
+def _cofre_r2_curar(corpo: bytes):
+    """Cura preguiçosa do cofre no R2 (N4): o B2 tinha o cofre e o R2
+    não (ou estava desatualizado) — copia os bytes para o R2.
+    Best-effort; nunca levanta. Timeout de 30 s (o cofre tem até
+    50 MB)."""
+    try:
+        from zeus_r2_espelho import espelhar_put as _r2_espelhar
+        _r2_espelhar(COFRE_DB_KEY, corpo, "application/octet-stream",
+                     getenv=lambda n: _zf_secret_limpo(n, ""),
+                     log_fn=_log.warning, timeout=30)
+    except Exception:
+        pass
+
+
+def _cofre_tentar_r2(ctx) -> str | None:
+    """Tentativa de leitura do cofre no R2. Devolve "mesclado" |
+    "ausente" | "vazio" ou None (erro/teto/sem config — o chamador
+    cai para o B2). Levanta ValueError se o objeto não é SQLite
+    (mesmo comportamento do caminho B2). Nunca levanta outra exceção.
+    O ETag salvo continua valendo (mesmos bytes = mesmo ETag)."""
+    try:
+        from zeus_r2_espelho import baixar_com_etag as _r2_baixar_etag
+        _r2_resultado = _r2_baixar_etag(
+            COFRE_DB_KEY, _cofre_etag_ler(ctx),
+            getenv=lambda n: _zf_secret_limpo(n, ""), log_fn=_log.warning)
+    except Exception:
+        return None
+    if _r2_resultado is None:
+        return None
+    _r2_estado, _r2_corpo, _r2_etag = _r2_resultado
+    if _r2_estado == "sem_mudanca":
+        ctx["resultado_download"] = "sem_mudanca"
         return "mesclado"
+    if _r2_estado == "ausente":
+        # B1 (correção): "ausente" no R2 NÃO é definitivo — o R2 pode
+        # ainda não ter o cofre e o B2 ter. Devolve "ausente" para o
+        # orquestrador, que cai para o B2 (sem marcar nuvem_ok aqui:
+        # só o B2 pode dizer que o cofre não existe).
+        return "ausente"
+    if _r2_estado == "ok":
+        ctx["modo_ativo"] = "r2"
+        ctx["ultimo_download"] = time.time()
+        _resultado = _processar_bytes_nuvem(_r2_corpo)
+        if _r2_etag:
+            _cofre_etag_salvar(ctx, _r2_etag)
+        return _resultado
+    return None  # "erro" | "teto" | "nao_configurado": cai para o B2
+
+
+def _cofre_tentar_b2(cliente, bucket: str) -> str:
+    """Tentativa de leitura do cofre no B2. Devolve "mesclado" |
+    "ausente" | "vazio". Levanta exceção em falha REAL (o chamador
+    decide se tenta o R2). Após uma leitura bem-sucedida, cura o R2
+    com os bytes lidos (N4 — o R2 pode estar sem o cofre)."""
+    ctx = _cofre_ctx()
     _, _, key_id, app_key = _obter_config_cofre()
     # P0.3 (ETag gate): um HEAD barato diz se o DB mudou. ETag igual ao da ultima mesclagem =
     # nada para baixar — o GET de MB some; o HEAD continua contando como Classe B, mas o
@@ -2459,6 +2506,7 @@ def _baixar_e_mesclar(cliente, bucket: str) -> str:
         resultado = _processar_bytes_nuvem(corpo)
         if etag_nuvem:
             _cofre_etag_salvar(ctx, etag_nuvem)
+        _cofre_r2_curar(corpo)  # N4: o B2 tinha e o R2 não — cura o R2
         return resultado
     except Exception as e_s3:
         if _eh_nao_encontrado(e_s3):
@@ -2472,10 +2520,55 @@ def _baixar_e_mesclar(cliente, bucket: str) -> str:
                 if not corpo:
                     ctx["nuvem_ok"], ctx["resultado_download"] = True, "ausente"
                     return "ausente"
-                return _processar_bytes_nuvem(corpo)
+                resultado = _processar_bytes_nuvem(corpo)
+                _cofre_r2_curar(corpo)  # N4
+                return resultado
             except Exception:
                 pass
         raise RuntimeError(_detalhe_erro(e_s3)) from e_s3
+
+
+def _baixar_e_mesclar(cliente, bucket: str) -> str:
+    """Retorna 'mesclado' | 'ausente' | 'vazio'. Levanta exceção em qualquer falha REAL."""
+    ctx = _cofre_ctx()
+    # REGRA B2 (E-17): download do DB no máx. 1x/60 s por sessão. O
+    # throttle fica no funil — cobre sincronizar_db_cofre E
+    # baixar_db_cofre (get_recent_context chama direto, sem backoff).
+    if ctx.get("nuvem_ok") and time.time() - float(ctx.get("ultimo_download", 0) or 0) < 60:
+        return "mesclado"
+    # R2-ESPELHO (intercalamento, regra 11:38): as leituras do cofre
+    # também revezam (base 70% R2). Sem a decisão (módulo ausente),
+    # preserva o comportamento antigo: R2 primeiro.
+    _r2_primeiro = True
+    try:
+        from zeus_r2_espelho import escolher_r2_primeiro as _r2_escolher
+        _r2_primeiro = bool(_r2_escolher(
+            "app", getenv=lambda n: _zf_secret_limpo(n, "")))
+    except Exception:
+        _r2_primeiro = True
+    if _r2_primeiro:
+        _res = _cofre_tentar_r2(ctx)
+        if _res in ("mesclado", "vazio"):
+            return _res
+        # "ausente" (B1: não é definitivo — o B2 pode ter) ou None
+        # (erro/teto/sem config): cai para o B2.
+        return _cofre_tentar_b2(cliente, bucket)
+    # B2 primeiro: se o B2 falhar de verdade, última chance no R2;
+    # se o B2 disser "ausente", o R2 ainda pode ter (escrita só-R2
+    # durante pane do B2).
+    try:
+        _res = _cofre_tentar_b2(cliente, bucket)
+    except Exception:
+        _res2 = _cofre_tentar_r2(ctx)
+        if _res2 in ("mesclado", "vazio"):
+            return _res2
+        raise
+    if _res in ("mesclado", "vazio"):
+        return _res
+    _res2 = _cofre_tentar_r2(ctx)
+    if _res2 in ("mesclado", "vazio"):
+        return _res2
+    return "ausente"
 
 
 def _enviar_para_nuvem(cliente, bucket: str, corpo: bytes):
@@ -2490,15 +2583,39 @@ def _enviar_para_nuvem(cliente, bucket: str, corpo: bytes):
     _, _, key_id, app_key = _obter_config_cofre()
     if ctx.get("modo_ativo") == "b2sdk" and key_id and app_key:
         _enviar_corpo_b2_nativo(key_id, app_key, bucket, corpo)
+        # R2-ESPELHO: espelha o cofre (best-effort; nunca quebra o envio).
+        try:
+            from zeus_r2_espelho import espelhar_put as _r2_espelhar
+            _r2_espelhar(COFRE_DB_KEY, corpo, "application/octet-stream",
+                         getenv=lambda n: _zf_secret_limpo(n, ""),
+                         log_fn=_log.warning, timeout=30)  # N1: cofre (até 50 MB)
+        except Exception:
+            pass
         return
     try:
         _enviar_corpo_s3(cliente, bucket, corpo)
         ctx["modo_ativo"] = "s3"
+        # R2-ESPELHO: espelha o cofre (best-effort; nunca quebra o envio).
+        try:
+            from zeus_r2_espelho import espelhar_put as _r2_espelhar
+            _r2_espelhar(COFRE_DB_KEY, corpo, "application/octet-stream",
+                         getenv=lambda n: _zf_secret_limpo(n, ""),
+                         log_fn=_log.warning, timeout=30)  # N1: cofre (até 50 MB)
+        except Exception:
+            pass
     except Exception as e_s3:
         if key_id and app_key:
             try:
                 _enviar_corpo_b2_nativo(key_id, app_key, bucket, corpo)
                 ctx["modo_ativo"] = "b2sdk"
+                # R2-ESPELHO: espelha o cofre (best-effort).
+                try:
+                    from zeus_r2_espelho import espelhar_put as _r2_espelhar
+                    _r2_espelhar(COFRE_DB_KEY, corpo, "application/octet-stream",
+                                 getenv=lambda n: _zf_secret_limpo(n, ""),
+                                 log_fn=_log.warning, timeout=30)  # N1: cofre (até 50 MB)
+                except Exception:
+                    pass
                 return
             except Exception:
                 pass
@@ -2600,6 +2717,16 @@ def _cofre_sync_trabalho():
     try:
         if sincronizar_db_cofre():
             _cofre_ctx()["inicializado"] = True
+            # R2-ESPELHO (cura do B2): o B2 voltou — tenta copiar de
+            # volta as chaves escritas só no R2 (best-effort; roda na
+            # thread de fundo, sem segurar o turno).
+            try:
+                from zeus_r2_espelho import curar_b2_pendente as _r2_curar
+                _r2_curar(lambda c, d: zf_b2_put_v2(c, d)[0],
+                          getenv=lambda n: _zf_secret_limpo(n, ""),
+                          log_fn=_log.warning, como_json=False, limite=None)
+            except Exception:
+                pass
     except Exception as e:
         _log.warning("cofre sync (fundo): %s", e)
     finally:
@@ -8210,7 +8337,32 @@ def zf_b2_put_v2(chave: str, dados: bytes | str, ctype: str = "application/octet
             return False, f"Recusado pela REGRA B2: {chave} ({_motivo})"
     except Exception:
         pass
-    _zf_b2_exec(lambda s3, b: s3.put_object(Bucket=b, Key=chave, Body=body, ContentType=ctype))
+    try:
+        _zf_b2_exec(lambda s3, b: s3.put_object(Bucket=b, Key=chave, Body=body, ContentType=ctype))
+    except Exception:
+        # R2-ESPELHO (fallback de escrita, regra 11:38): o PUT no B2
+        # falhou — a escrita NÃO se perde: vai só para o R2 e a chave
+        # entra na fila de cura do B2 (copiada de volta pelo sync do
+        # cofre quando o B2 voltar). A recusa do portão acima NÃO cai
+        # para o R2 — a allowlist vale nos dois lados.
+        try:
+            from zeus_r2_espelho import espelhar_put as _r2_espelhar
+            from zeus_r2_espelho import marcar_cura_b2 as _r2_marcar
+            if _r2_espelhar(chave, body, ctype,
+                            getenv=lambda n: _zf_secret_limpo(n, ""),
+                            log_fn=log):
+                _r2_marcar(chave)
+                return True, f"Salvo no R2 (B2 pendente): {chave}"
+        except Exception:
+            pass
+        raise
+    # R2-ESPELHO: espelha a escrita (best-effort; nunca muda o retorno).
+    try:
+        from zeus_r2_espelho import espelhar_put as _r2_espelhar
+        _r2_espelhar(chave, body, ctype,
+                     getenv=lambda n: _zf_secret_limpo(n, ""), log_fn=log)
+    except Exception:
+        pass
     return True, f"Salvo no B2: {chave}"
 
 
@@ -8236,14 +8388,56 @@ def zf_b2_get_v2(chave: str) -> bytes:
         raise
     except Exception:
         pass
-    # REGRA B2 (E-20): orçamento — cada GET conta; ao bater a fatia do
-    # app (300/dia), degrada até as 21:00.
+    # R2-ESPELHO (intercalamento, regra 11:38): as leituras revezam
+    # entre R2 e B2 (base 70% R2). A segunda fonte é sempre tentada
+    # quando a primeira falha ou não tem a chave — o R2 pode ter o que
+    # o B2 não tem (escrita só-R2 durante pane do B2) e vice-versa.
+    # No acerto do R2 NÃO registra orçamento B2 (o R2 não consome
+    # Classe B).
+    def _tentar_r2():
+        from zeus_r2_espelho import baixar as _r2_baixar
+        _r2_estado, _r2_dados = _r2_baixar(
+            chave, getenv=lambda n: _zf_secret_limpo(n, ""), log_fn=log)
+        if _r2_estado == "ok":
+            return _r2_dados
+        return None
+
+    def _tentar_b2():
+        # REGRA B2 (E-20): orçamento — cada GET conta; ao bater a fatia do
+        # app (300/dia), degrada até as 21:00.
+        try:
+            from zeus_b2_regra import orcamento_registrar_leitura as _orc_reg
+            _orc_reg("app", log_fn=log)
+        except Exception:
+            pass
+        return _zf_b2_exec(lambda s3, b: s3.get_object(Bucket=b, Key=chave)["Body"].read())
+
+    _r2_primeiro = True
     try:
-        from zeus_b2_regra import orcamento_registrar_leitura as _orc_reg
-        _orc_reg("app", log_fn=log)
+        from zeus_r2_espelho import escolher_r2_primeiro as _r2_escolher
+        _r2_primeiro = bool(_r2_escolher(
+            "app", getenv=lambda n: _zf_secret_limpo(n, "")))
     except Exception:
-        pass
-    return _zf_b2_exec(lambda s3, b: s3.get_object(Bucket=b, Key=chave)["Body"].read())
+        _r2_primeiro = True
+    if _r2_primeiro:
+        try:
+            _dados = _tentar_r2()
+        except Exception:
+            _dados = None
+        if _dados is not None:
+            return _dados
+        return _tentar_b2()
+    try:
+        return _tentar_b2()
+    except Exception:
+        _dados = None
+        try:
+            _dados = _tentar_r2()
+        except Exception:
+            pass
+        if _dados is not None:
+            return _dados
+        raise
 
 
 def zf_b2_list_v2(prefixo: str = "", limite: int = 40) -> list[tuple[str, int]]:
@@ -8260,6 +8454,13 @@ def zf_b2_delete_v2(chave: str) -> tuple[bool, str]:
         c.head_object(Bucket=b, Key=chave)
         c.delete_object(Bucket=b, Key=chave)
     _zf_b2_exec(_s3)
+    # R2-ESPELHO: apaga o espelho também (best-effort).
+    try:
+        from zeus_r2_espelho import espelhar_delete as _r2_apagar
+        _r2_apagar(chave, getenv=lambda n: _zf_secret_limpo(n, ""),
+                   log_fn=log)
+    except Exception:
+        pass
     return True, f"Apagado do B2: {chave}"
 # ==============================================================================
 # CAMADA 2 - MEMORIA EVOLUTIVA NO B2 (COM CACHE SEGURO E SEM SOBRESCRITA CEGA)
