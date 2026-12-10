@@ -165,21 +165,25 @@ class ClienteB2:
         self._bucket_id = self.bucket
         return self._bucket_id
 
-    def get(self, chave):
-        """Devolve o objeto JSON, ou None. Levanta FileNotFoundError
-        quando a chave comprovadamente NAO existe (404)."""
-        # REGRA B2 (B2): portão de leitura — antes de qualquer rede.
+    def _get_r2(self, chave):
+        """Tentativa de leitura no R2. Devolve ("ok", obj) | ("ausente",
+        None) | ("erro", None). Nunca levanta."""
         try:
-            from zeus_b2_regra import pode_baixar as _pode_baixar
-            _ok, _motivo = _pode_baixar(chave)
-            if not _ok:
-                _log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)" % (chave, _motivo))
-                raise RuntimeError("REGRA B2: download recusado: %s (%s)"
-                                   % (chave, _motivo))
-        except RuntimeError:
-            raise
+            from zeus_r2_espelho import baixar as _r2_baixar
+            _r2_estado, _r2_dados = _r2_baixar(chave, log_fn=_log)
+            if _r2_estado == "ok":
+                return "ok", json.loads(_r2_dados.decode("utf-8"))
+            if _r2_estado == "ausente":
+                return "ausente", None
+            return "erro", None
         except Exception:
-            pass
+            return "erro", None
+
+    def _get_b2(self, chave, r2_ausente=False):
+        """Tentativa de leitura no B2 (com retries). Devolve o objeto
+        JSON. Levanta FileNotFoundError (404) ou RuntimeError. Se
+        ``r2_ausente`` e o B2 tem a chave, copia os bytes para o R2
+        (cura preguiçosa, best-effort)."""
         auth = self._authorize()
         if not auth or not self.bucket:
             raise RuntimeError("B2 sem credenciais")
@@ -203,6 +207,15 @@ class ClienteB2:
                     continue
                 raise
             if r.status_code == 200:
+                if r2_ausente:
+                    # R2-ESPELHO (cura preguiçosa): o R2 não tinha a
+                    # chave e o B2 tem — copia para o R2 (best-effort).
+                    try:
+                        from zeus_r2_espelho import espelhar_put as _r2_espelhar
+                        _r2_espelhar(chave, r.content,
+                                     "application/json", log_fn=_log)
+                    except Exception:
+                        pass
                 return r.json()
             if r.status_code == 404:
                 raise FileNotFoundError(chave)
@@ -218,6 +231,46 @@ class ClienteB2:
             raise RuntimeError("B2 download HTTP %s" % r.status_code)
         raise RuntimeError("B2 download falhou")
 
+    def get(self, chave):
+        """Devolve o objeto JSON, ou None. Levanta FileNotFoundError
+        quando a chave comprovadamente NAO existe (404)."""
+        # REGRA B2 (B2): portão de leitura — antes de qualquer rede.
+        try:
+            from zeus_b2_regra import pode_baixar as _pode_baixar
+            _ok, _motivo = _pode_baixar(chave)
+            if not _ok:
+                _log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)" % (chave, _motivo))
+                raise RuntimeError("REGRA B2: download recusado: %s (%s)"
+                                   % (chave, _motivo))
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
+        # R2-ESPELHO (intercalamento, regra 11:38): as leituras revezam
+        # entre R2 e B2 (base 70% R2). A segunda fonte é sempre tentada
+        # quando a primeira falha ou não tem a chave — o R2 pode ter o
+        # que o B2 não tem (escrita só-R2 durante pane do B2) e
+        # vice-versa. No acerto do R2 NÃO registra orçamento B2 (o R2
+        # não consome Classe B). Sem a decisão, R2 primeiro.
+        _r2_primeiro = True
+        try:
+            from zeus_r2_espelho import escolher_r2_primeiro as _r2_escolher
+            _r2_primeiro = bool(_r2_escolher("monitor"))
+        except Exception:
+            _r2_primeiro = True
+        if _r2_primeiro:
+            _est, _obj = self._get_r2(chave)
+            if _est == "ok":
+                return _obj
+            return self._get_b2(chave, r2_ausente=(_est == "ausente"))
+        try:
+            return self._get_b2(chave, r2_ausente=False)
+        except Exception:
+            _est, _obj = self._get_r2(chave)
+            if _est == "ok":
+                return _obj
+            raise
+
     def existe(self, chave):
         try:
             self.get(chave)
@@ -227,8 +280,47 @@ class ClienteB2:
         except Exception:
             raise
 
+    def _put_b2(self, chave, dados):
+        """PUT no B2 (só B2, sem espelho). Devolve (True, corpo) ou
+        (False, corpo_ou_None). Nunca levanta."""
+        auth = self._authorize()
+        if not auth:
+            return False, None
+        bucket_id = self._bucket_id_alvo(auth)
+        if not bucket_id:
+            return False, None
+        try:
+            corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        except Exception as e:
+            _log("B2 salvar erro: %s" % e)
+            return False, None
+        try:
+            r = requests.post(
+                "%s/b2api/v2/b2_get_upload_url" % auth["api_url"],
+                headers={"Authorization": auth["token"]},
+                json={"bucketId": bucket_id}, timeout=(4, 8))
+            if r.status_code == 401:
+                self._auth.clear()
+                return False, corpo
+            if r.status_code != 200:
+                return False, corpo
+            up = r.json()
+            headers = {"Authorization": up["authorizationToken"],
+                       "X-Bz-File-Name": urllib.parse.quote(chave),
+                       "Content-Type": "application/json",
+                       "X-Bz-Content-Sha1": hashlib.sha1(corpo).hexdigest()}
+            r2 = requests.post(up["uploadUrl"], headers=headers, data=corpo,
+                               timeout=(4, 10))
+            if r2.status_code == 200:
+                return True, corpo
+            return False, corpo
+        except Exception as e:
+            _log("B2 salvar erro: %s" % e)
+            return False, corpo
+
     def put(self, chave, dados):
-        # REGRA B2 (§7.1): portão antes de qualquer put.
+        # REGRA B2 (§7.1): portão antes de qualquer put. A recusa é
+        # POLÍTICA: não cai para o R2 — a allowlist vale nos dois lados.
         try:
             from zeus_b2_regra import pode_gravar as _regrar
             _ok, _motivo = _regrar(
@@ -240,35 +332,39 @@ class ClienteB2:
                 return False
         except Exception:
             pass
-        auth = self._authorize()
-        if not auth:
-            return False
-        bucket_id = self._bucket_id_alvo(auth)
-        if not bucket_id:
-            return False
-        try:
-            r = requests.post(
-                "%s/b2api/v2/b2_get_upload_url" % auth["api_url"],
-                headers={"Authorization": auth["token"]},
-                json={"bucketId": bucket_id}, timeout=(4, 8))
-            if r.status_code == 401:
-                self._auth.clear()
-                return False
-            if r.status_code != 200:
-                return False
-            up = r.json()
-            corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
-            headers = {"Authorization": up["authorizationToken"],
-                       "X-Bz-File-Name": urllib.parse.quote(chave),
-                       "Content-Type": "application/json",
-                       "X-Bz-Content-Sha1": hashlib.sha1(corpo).hexdigest()}
-            r2 = requests.post(up["uploadUrl"], headers=headers, data=corpo,
-                               timeout=(4, 10))
-            if r2.status_code == 200:
-                _log("Salvo no B2: %s (%d bytes)" % (chave, len(corpo)))
-                return True
-        except Exception as e:
-            _log("B2 salvar erro: %s" % e)
+        _ok_b2, _corpo = self._put_b2(chave, dados)
+        if _ok_b2:
+            _log("Salvo no B2: %s (%d bytes)" % (chave, len(_corpo)))
+            # R2-ESPELHO: espelha a escrita (best-effort).
+            try:
+                from zeus_r2_espelho import espelhar_put as _r2_espelhar
+                _r2_espelhar(chave, _corpo, "application/json", log_fn=_log)
+            except Exception:
+                pass
+            # R2-ESPELHO (cura do B2): o B2 voltou — tenta copiar de
+            # volta as chaves escritas só no R2 (best-effort; a cura
+            # tem guarda anti-reentrância).
+            try:
+                from zeus_r2_espelho import curar_b2_pendente as _r2_curar
+                _r2_curar(self.put, log_fn=_log)
+            except Exception:
+                pass
+            return True
+        # R2-ESPELHO (fallback de escrita, regra 11:38): o PUT no B2
+        # falhou — a escrita NÃO se perde: vai só para o R2 e a chave
+        # entra na fila de cura do B2 (copiada de volta quando o B2
+        # voltar).
+        if _corpo is not None:
+            try:
+                from zeus_r2_espelho import espelhar_put as _r2_espelhar
+                from zeus_r2_espelho import marcar_cura_b2 as _r2_marcar
+                if _r2_espelhar(chave, _corpo, "application/json", log_fn=_log):
+                    _r2_marcar(chave)
+                    _log("[R2] escrita só-R2 (B2 falhou): %s — cura do B2 pendente"
+                         % chave)
+                    return True
+            except Exception:
+                pass
         return False
 
 

@@ -680,7 +680,15 @@ def _b2_excluir_versao(file_name, file_id):
                 json={"fileName": file_name, "fileId": file_id},
                 timeout=(4, 8),
             )
-        return r.status_code == 200
+        _apagou = (r.status_code == 200)
+        if _apagou:
+            # R2-ESPELHO: apaga o espelho também (best-effort).
+            try:
+                from zeus_r2_espelho import espelhar_delete as _r2_apagar
+                _r2_apagar(file_name, log_fn=log)
+            except Exception:
+                pass
+        return _apagou
     except Exception:
         return False
 
@@ -737,37 +745,48 @@ def _b2_ttl(chave, posicao_aberta=False):
         return 60 if (chave == "memoria/estado_trade.json" and posicao_aberta) else 300
 
 
-def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
-    """Download do B2 com o motivo distinguido (fix SALVAR, §8.1).
+def _b2_tentar_r2(nome_arquivo, usar_cache=False):
+    """Tentativa de leitura no R2. Devolve ("ok", dados) | ("ausente",
+    None) | ("corrompido", None) | ("erro", None). Nunca levanta.
 
-    Devolve ``(estado, dados)``. ``estado``: "ok" | "ausente" |
-    "sem_credenciais" | "erro". Nunca levanta.
-
-    - "ausente": HTTP 404 — a chave não existe (sem retry).
-    - "sem_credenciais": sem B2_KEY_ID/B2_APP_KEY/B2_BUCKET, ou o
-      authorize falhou (sem retry).
-    - "erro": qualquer outra falha (403, 5xx após os retries,
-      timeout, JSON inválido/corrompido).
-    - Retry com backoff SÓ em transitório (timeout/rede ou status
-      em ``_B2_TRANSITORIO_STATUS``): até 3 tentativas, esperas
-      ~1s e ~2s — o mesmo desenho de ``_tg_spotify_tentar`` (PR
-      #68). 404/403 nunca retentam. 401: limpa o token e tenta de
-      novo com auth fresca (1x), em vez de limpar e desistir.
+    Mesmo contrato do caminho B2: devolve o JSON PARSEADO, não bytes.
+    "corrompido" = o R2 tinha a chave mas o JSON é inválido — o
+    chamador devolve "erro" sem tentar o B2 (comportamento verificado
+    da entrega original: o espelho recebe os mesmos bytes do B2, então
+    um JSON inválido no R2 quase sempre é inválido no B2 também).
+    Qualquer outro não-"ok" ("erro", "teto", sem config) cai para o B2.
     """
-    # REGRA B2 (B2): portão de leitura — antes de qualquer rede E antes
-    # do cache (o cache nunca serve uma chave fora da allowlist).
-    # Recusa devolve ("erro", None): o chamador trata como falha de
-    # leitura e tenta de novo depois (sem rede, sem custo).
     try:
-        from zeus_b2_regra import pode_baixar as _pode_baixar
-        _ok, _motivo = _pode_baixar(nome_arquivo)
-        if not _ok:
-            log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)" % (nome_arquivo, _motivo))
-            return "erro", None
+        from zeus_r2_espelho import baixar as _r2_baixar
+        _r2_estado, _r2_dados = _r2_baixar(nome_arquivo, log_fn=log)
     except Exception:
-        pass
-    if usar_cache and nome_arquivo in _cache_b2_arquivos:
-        return "ok", _cache_b2_arquivos[nome_arquivo]
+        return "erro", None
+    if _r2_estado == "ok":
+        try:
+            _r2_dados_json = json.loads(_r2_dados.decode("utf-8"))
+        except Exception:
+            return "corrompido", None
+        if usar_cache:
+            if len(_cache_b2_arquivos) > 300:
+                _cache_b2_arquivos.clear()
+            _cache_b2_arquivos[nome_arquivo] = _r2_dados_json
+        return "ok", _r2_dados_json
+    if _r2_estado == "ausente":
+        return "ausente", None
+    return "erro", None
+
+
+def _b2_tentar_b2(nome_arquivo, usar_cache=False, r2_ausente=False):
+    """Tentativa de leitura no B2 (com retries). Devolve ("ok", dados)
+    | ("ausente", None) | ("sem_credenciais", None) | ("erro", None).
+    Nunca levanta.
+
+    Retry com backoff SÓ em transitório (timeout/rede ou status em
+    ``_B2_TRANSITORIO_STATUS``): até 3 tentativas, esperas ~1s e ~2s.
+    404/403 nunca retentam. 401: limpa o token e tenta de novo com
+    auth fresca (1x). Se ``r2_ausente`` e o B2 tem a chave, copia os
+    bytes para o R2 (cura preguiçosa, best-effort).
+    """
     auth = b2_authorize()
     if not auth or not B2_BUCKET:
         return "sem_credenciais", None
@@ -796,6 +815,16 @@ def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
                 dados = r.json()
             except Exception:
                 return "erro", None  # arquivo corrompido (JSON inválido)
+            if r2_ausente:
+                # R2-ESPELHO (cura preguiçosa): o R2 não tinha a chave
+                # e o B2 tem — copia os bytes para o R2 (best-effort,
+                # nunca quebra a leitura).
+                try:
+                    from zeus_r2_espelho import espelhar_put as _r2_espelhar
+                    _r2_espelhar(nome_arquivo, r.content,
+                                 "application/json", log_fn=log)
+                except Exception:
+                    pass
             if usar_cache:
                 if len(_cache_b2_arquivos) > 300:
                     _cache_b2_arquivos.clear()
@@ -817,6 +846,70 @@ def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
             return "erro", None
         return "erro", None
     return "erro", None
+
+
+def _b2_baixar_detalhado(nome_arquivo, usar_cache=False):
+    """Download do B2 com o motivo distinguido (fix SALVAR, §8.1).
+
+    Devolve ``(estado, dados)``. ``estado``: "ok" | "ausente" |
+    "sem_credenciais" | "erro". Nunca levanta.
+
+    - "ausente": HTTP 404 — a chave não existe (sem retry).
+    - "sem_credenciais": sem B2_KEY_ID/B2_APP_KEY/B2_BUCKET, ou o
+      authorize falhou (sem retry).
+    - "erro": qualquer outra falha (403, 5xx após os retries,
+      timeout, JSON inválido/corrompido).
+
+    R2-ESPELHO (intercalamento, regra 11:38): as leituras revezam
+    entre R2 e B2 (base 70% R2). A decisão respeita os dois guardas
+    (teto mensal do R2 e fatia diária do B2); se um lado está no
+    teto/indisponível, todas as leituras vão para o outro. A segunda
+    fonte é sempre tentada quando a primeira falha ou não tem a
+    chave — o R2 pode ter o que o B2 não tem (escrita só-R2 durante
+    pane do B2) e vice-versa. Sem o módulo R2, segue só B2.
+    """
+    # REGRA B2 (B2): portão de leitura — antes de qualquer rede E antes
+    # do cache (o cache nunca serve uma chave fora da allowlist).
+    # Recusa devolve ("erro", None): o chamador trata como falha de
+    # leitura e tenta de novo depois (sem rede, sem custo).
+    try:
+        from zeus_b2_regra import pode_baixar as _pode_baixar
+        _ok, _motivo = _pode_baixar(nome_arquivo)
+        if not _ok:
+            log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)" % (nome_arquivo, _motivo))
+            return "erro", None
+    except Exception:
+        pass
+    if usar_cache and nome_arquivo in _cache_b2_arquivos:
+        return "ok", _cache_b2_arquivos[nome_arquivo]
+    # R2-ESPELHO: decide a fonte da leitura. Sem a decisão (módulo
+    # ausente), preserva o comportamento antigo: R2 primeiro.
+    _r2_primeiro = True
+    try:
+        from zeus_r2_espelho import escolher_r2_primeiro as _r2_escolher
+        _r2_primeiro = bool(_r2_escolher("bot"))
+    except Exception:
+        _r2_primeiro = True
+    if _r2_primeiro:
+        # R2 primeiro (caminho original): no acerto do R2 NÃO registra
+        # orçamento B2 (o R2 não consome Classe B).
+        _est, _dados = _b2_tentar_r2(nome_arquivo, usar_cache)
+        if _est == "ok":
+            return "ok", _dados
+        if _est == "corrompido":
+            return "erro", None
+        return _b2_tentar_b2(nome_arquivo, usar_cache,
+                             r2_ausente=(_est == "ausente"))
+    # B2 primeiro: se o B2 falhar ou não tiver a chave, última chance
+    # no R2 (que pode ter a escrita só-R2 da pane do B2). Devolve o
+    # resultado do B2 quando o R2 também não tem.
+    _est, _dados = _b2_tentar_b2(nome_arquivo, usar_cache, r2_ausente=False)
+    if _est == "ok":
+        return "ok", _dados
+    _est2, _dados2 = _b2_tentar_r2(nome_arquivo, usar_cache)
+    if _est2 == "ok":
+        return "ok", _dados2
+    return _est, _dados
 
 
 def b2_baixar(nome_arquivo, usar_cache=False):
@@ -843,8 +936,54 @@ def b2_baixar(nome_arquivo, usar_cache=False):
     return dados if _estado == "ok" else None
 
 
+def _b2_salvar_b2(nome_arquivo, dados):
+    """PUT no B2 (só B2, sem espelho). Devolve (True, corpo) ou
+    (False, corpo_ou_None). ``corpo`` é o JSON serializado (bytes) —
+    o chamador usa para o espelho R2 e para o fallback só-R2. Nunca
+    levanta."""
+    auth = b2_authorize()
+    if not auth:
+        return False, None
+    bucket_alvo = b2_bucket_alvo(auth)
+    if not bucket_alvo:
+        return False, None
+    try:
+        corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+    except Exception as e:
+        log(f"B2 salvar erro: {e}")
+        return False, None
+    try:
+        r = requests.post(
+            f"{auth['api_url']}/b2api/v2/b2_get_upload_url",
+            headers={"Authorization": auth["token"]},
+            json={"bucketId": bucket_alvo},
+            timeout=(4, 8),
+        )
+        if r.status_code == 401:
+            _b2_auth.clear()
+            return False, corpo
+        if r.status_code != 200:
+            return False, corpo
+        up = r.json()
+        sha1 = hashlib.sha1(corpo).hexdigest()
+        headers = {
+            "Authorization": up["authorizationToken"],
+            "X-Bz-File-Name": urllib.parse.quote(nome_arquivo),
+            "Content-Type": "application/json",
+            "X-Bz-Content-Sha1": sha1,
+        }
+        r2 = requests.post(up["uploadUrl"], headers=headers, data=corpo, timeout=(4, 10))
+        if r2.status_code == 200:
+            return True, corpo
+        return False, corpo
+    except Exception as e:
+        log(f"B2 salvar erro: {e}")
+        return False, corpo
+
+
 def b2_salvar(nome_arquivo, dados):
     # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
+    # A recusa é POLÍTICA: não cai para o R2 — a allowlist vale nos dois lados.
     try:
         from zeus_b2_regra import pode_gravar as _b2_regra_pode_gravar
         _ok, _motivo = _b2_regra_pode_gravar(
@@ -856,43 +995,44 @@ def b2_salvar(nome_arquivo, dados):
             return False
     except Exception:
         pass  # sem o módulo, segue o comportamento antigo (não trava o trade)
-    auth = b2_authorize()
-    if not auth:
-        return False
-    bucket_alvo = b2_bucket_alvo(auth)
-    if not bucket_alvo:
-        return False
-    try:
-        r = requests.post(
-            f"{auth['api_url']}/b2api/v2/b2_get_upload_url",
-            headers={"Authorization": auth["token"]},
-            json={"bucketId": bucket_alvo},
-            timeout=(4, 8),
-        )
-        if r.status_code == 401:
-            _b2_auth.clear()
-            return False
-        if r.status_code != 200:
-            return False
-        up = r.json()
-        corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
-        sha1 = hashlib.sha1(corpo).hexdigest()
-        headers = {
-            "Authorization": up["authorizationToken"],
-            "X-Bz-File-Name": urllib.parse.quote(nome_arquivo),
-            "Content-Type": "application/json",
-            "X-Bz-Content-Sha1": sha1,
-        }
-        r2 = requests.post(up["uploadUrl"], headers=headers, data=corpo, timeout=(4, 10))
-        if r2.status_code == 200:
-            log(f"✅ Salvo no B2: {nome_arquivo}")
-            # invalida só as listagens em cache cujo prefixo cobre este arquivo
-            for pref in list(_cache_b2_lista.keys()):
-                if nome_arquivo.startswith(pref):
-                    _cache_b2_lista.pop(pref, None)
-            return True
-    except Exception as e:
-        log(f"B2 salvar erro: {e}")
+    _ok_b2, _corpo = _b2_salvar_b2(nome_arquivo, dados)
+    if _ok_b2:
+        log(f"✅ Salvo no B2: {nome_arquivo}")
+        # R2-ESPELHO: espelha a escrita (best-effort; nunca muda o
+        # retorno nem a decisão do trade).
+        try:
+            from zeus_r2_espelho import espelhar_put as _r2_espelhar
+            _r2_espelhar(nome_arquivo, _corpo, "application/json", log_fn=log)
+        except Exception:
+            pass
+        # invalida só as listagens em cache cujo prefixo cobre este arquivo
+        for pref in list(_cache_b2_lista.keys()):
+            if nome_arquivo.startswith(pref):
+                _cache_b2_lista.pop(pref, None)
+        # R2-ESPELHO (cura do B2): o B2 voltou — tenta copiar de volta
+        # as chaves que foram escritas só no R2 (best-effort; a cura
+        # tem guarda anti-reentrância, então chamar aqui é seguro).
+        try:
+            from zeus_r2_espelho import curar_b2_pendente as _r2_curar
+            _r2_curar(b2_salvar, log_fn=log)
+        except Exception:
+            pass
+        return True
+    # R2-ESPELHO (fallback de escrita, regra 11:38): o PUT no B2
+    # falhou — a escrita NÃO se perde: vai só para o R2 e a chave
+    # entra na fila de cura do B2 (copiada de volta quando o B2
+    # voltar). Sem corpo serializado não há o que espelhar.
+    if _corpo is not None:
+        try:
+            from zeus_r2_espelho import espelhar_put as _r2_espelhar
+            from zeus_r2_espelho import marcar_cura_b2 as _r2_marcar
+            if _r2_espelhar(nome_arquivo, _corpo, "application/json", log_fn=log):
+                _r2_marcar(nome_arquivo)
+                log("[R2] escrita só-R2 (B2 falhou): %s — cura do B2 pendente"
+                    % nome_arquivo)
+                return True
+        except Exception:
+            pass
     return False
 
 
@@ -15990,6 +16130,43 @@ def tratar_update(att):
     _tg_responder_com_voz(resp, chat_id)
 
 
+def _r2_manutencao_fundo():
+    """R2-ESPELHO: manutenção em thread de fundo (B2 da correção).
+
+    Roda na partida e a cada 6h, até o processo morrer (daemon):
+    1. backfill B2->R2 (uma vez; o marcador impede repetir — sem
+       marcador, tenta de novo a cada volta, ex. B2 em 403);
+    2. cura do B2: chaves escritas só no R2 (B2 fora) copiadas de
+       volta para o B2.
+    Best-effort: nunca levanta, nunca segura o ciclo do trade nem o
+    loop do Telegram. O sono é longo (6h) — o custo é 1 listagem +
+    1 HEAD por chave candidata por volta, quando o backfill ainda
+    não marcou. ``b2_baixar`` como adaptador do backfill é correto:
+    quando o R2 não tem a chave, ele cai para o B2 e devolve o
+    conteúdo do B2 (é o que o backfill precisa copiar).
+    """
+    import time as _tempo
+    while True:
+        try:
+            from zeus_r2_espelho import backfill as _r2_backfill
+            _res = _r2_backfill(b2_listar, b2_baixar, log_fn=log)
+            log("[R2] manutenção: backfill %s (copiadas=%d, já=%d, "
+                "falhas=%d, puladas=%d, total=%d)"
+                % (_res.get("status"), _res.get("copiadas", 0),
+                   _res.get("ja_existiam", 0), _res.get("falhas", 0),
+                   _res.get("puladas", 0), _res.get("total", 0)))
+        except Exception as _e:
+            log("[R2] manutenção: backfill falhou (segue só B2): %s" % _e)
+        try:
+            from zeus_r2_espelho import curar_b2_pendente as _r2_curar
+            _res = _r2_curar(b2_salvar, log_fn=log, limite=None)
+            if _res.get("curadas"):
+                log("[R2] manutenção: cura do B2: %s" % (_res,))
+        except Exception as _e:
+            log("[R2] manutenção: cura do B2 falhou: %s" % _e)
+        _tempo.sleep(6 * 3600)
+
+
 def main():
     if not TG_TOKEN:
         log("Erro: TELEGRAM_BOT_TOKEN não configurado.")
@@ -16080,6 +16257,11 @@ def main():
     time.sleep(2)
     threading.Thread(target=rotina_relatorio_horario, daemon=True).start()
     threading.Thread(target=rotina_meta_lote, daemon=True).start()
+    # R2-ESPELHO (B2 da correção): backfill B2->R2 + cura do B2 em
+    # thread de fundo (daemon; 1x na partida e a cada 6h). Nunca
+    # segura o ciclo do trade nem o loop do Telegram.
+    threading.Thread(target=_r2_manutencao_fundo, daemon=True,
+                     name="r2-manutencao").start()
 
     offset = None
     # 409s seguidos: outro processo esta lendo com o mesmo token. Um
