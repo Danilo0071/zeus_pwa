@@ -3378,6 +3378,9 @@ _leque_cache = {"ts": 0.0, "pares": None, "dados": None, "b2_ok": False}  # "dad
 # nada de varredura e salvo.
 VIGIA_VARREDURA_INTERVALO_SEG = 1200
 _VIGIA_VARREDURA_MEMORIA = {}
+VIGIA_VARREDURA_MIN_INTERVALO_SEG = 60  # janela minima entre varreduras (anti-spam: fechamento colado numa varredura nao varre 2x seguidas)
+_VIGIA_ACORDAR_EVENTO = threading.Event()  # set() = trade fechou -> varredura imediata (ordem do Danilo 10/12: nunca esperar o proximo ciclo)
+_VIGIA_ULTIMA_VARREDURA_TS = 0.0  # ts da ultima varredura concluida (p/ a janela minima)
 
 
 def _leque_pares_cache():
@@ -3533,6 +3536,8 @@ def _vigia_varredura_20min():
             _VIGIA_MOD.http_get_padrao, _leque_pares_cache(),
             info.get("origem") or "desconhecido", agora=time.time(),
             memoria=_VIGIA_VARREDURA_MEMORIA)
+        global _VIGIA_ULTIMA_VARREDURA_TS
+        _VIGIA_ULTIMA_VARREDURA_TS = time.time()
         _seguro(_antecipacao_heartbeat_marcar, "vigia_varredura_ultima_ts")
         if not resumo.get("importante"):
             return
@@ -3565,15 +3570,31 @@ def _vigia_varredura_20min():
         log("[Vigia20] Erro na varredura: %s" % e)
 
 
+def _vigia_acordar_pos_trade():
+    """Acorda a thread do vigia p/ varredura imediata (trade fechou).
+    Sem efeito se a ultima varredura foi ha menos de
+    VIGIA_VARREDURA_MIN_INTERVALO_SEG (anti-spam: fechamento colado
+    numa varredura nao varre duas vezes seguidas). Nunca levanta."""
+    try:
+        if time.time() - _VIGIA_ULTIMA_VARREDURA_TS < VIGIA_VARREDURA_MIN_INTERVALO_SEG:
+            return
+        _VIGIA_ACORDAR_EVENTO.set()
+    except Exception:
+        pass
+
+
 def rotina_vigia_varredura():
     """Thread da varredura do vigia (20 min): trabalha primeiro,
-    dorme depois (espelho de rotina_estudo)."""
+    dorme depois (espelho de rotina_estudo). O sono e um wait no
+    evento de fechamento: acabou um trade, o vigia acorda NA HORA
+    e varre (ordem do Danilo 10/12) — sem esperar o proximo ciclo."""
     while True:
         try:
             _vigia_varredura_20min()
         except Exception as e:
             log("[Vigia20] Erro: %s" % e)
-        time.sleep(VIGIA_VARREDURA_INTERVALO_SEG)
+        _VIGIA_ACORDAR_EVENTO.clear()
+        _VIGIA_ACORDAR_EVENTO.wait(VIGIA_VARREDURA_INTERVALO_SEG)
 
 
 def _aprendizado_moeda_linha(simbolo):
@@ -4748,6 +4769,12 @@ def _processar_pos_fechamento(simbolo, decisao=None):
     salvar_estado(**{**{_k(c, simbolo): v for c, v in mud.items()}, "cooldown_ate": cd})
     _info_vigia.pop(simbolo, None)
     _saida_em_consulta.pop(simbolo, None)  # consulta em andamento (se houver) morre com a posição
+    # Trade fechou (qualquer motivo: stop, TP, trailing, timeout,
+    # analista, exchange/manual): acorda o vigia NA HORA p/ buscar
+    # a melhor entrada (ordem do Danilo 10/12) — nunca esperar o
+    # proximo ciclo de 20 min. _seguro: se o acordar falhar, a
+    # varredura agendada continua valendo (fail-open).
+    _seguro(_vigia_acordar_pos_trade)
 
 
 def gerir_posicao(sinal=None, simbolo=None, pos=_SEM_POS):
