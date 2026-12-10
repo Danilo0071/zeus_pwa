@@ -7,13 +7,16 @@ preservadas na escrita):
   (a) NOTICIAS CONFIRMADAS — RSS publico de fontes confiaveis, so
       leitura, sem login, sem pagar. Verificado em 08/12/2026:
       CoinTelegraph (https://cointelegraph.com/rss — OK) e Binance Blog
-      (https://www.binance.com/en/blog/rss — OK). CoinDesk
-      (https://www.coindesk.com/arc/outboundfeeds/rss/) devolveu 403 no
-      teste e fica como fonte OPCIONAL: o codigo tenta, registra a falha
-      e segue sem ela (fail-open). Reddit (.rss) nao foi verificavel
-      neste ambiente (dominio bloqueado no teste) e fica opcional do
-      mesmo jeito. Nada de noticia ou sentimento sem fonte: cada item
-      guarda fonte + URL + horario.
+      (https://www.binance.com/en/blog/rss — OK). Conserto 10/12:
+      Google News RSS (2 consultas: Bitcoin/cripto e hack/breach —
+      cobre NYT/Reuters e a imprensa geral) + Tavily (busca na web,
+      chave ja no env do bot; no max. 1 rodada/90 min, 2 consultas).
+      CoinDesk SAIU (403 confirmado em 08/12) e o RSS do CryptoPanic
+      devolve 410 (verificado 10/12) — fora. Reddit (.rss) nao foi
+      verificavel neste ambiente e fica opcional do mesmo jeito.
+      Fonte que falha vira entrada em fontes_falha e a varredura
+      segue (fail-open). Nada de noticia ou sentimento sem fonte:
+      cada item guarda fonte + URL + horario.
   (b) BOATOS COM ANTECIPACAO — o agente capta o boato (mesmas fontes,
       quando o texto e especulativo, + fontes de comunidade opcionais),
       marca SEMPRE como BOATO (nunca como fato), estima a probabilidade
@@ -46,8 +49,11 @@ sao demo, kill-switch e teto de perda por trade. O que muda e so o
 peso do sinal, nunca o tamanho da aposta.
 
 TAXONOMIA DE EVENTOS (esta PR): cada noticia/boato ganha ``tipo_evento``
-— queima_token, lancamento_ia, parceria, listagem, upgrade, fan_token
-ou outro — com a moeda afetada e o motivo. Cada tipo tem sua logica
+— queima_token, seguranca, vazamento_dados, lancamento_ia, parceria,
+listagem, upgrade, fan_token ou outro — com a moeda afetada e o motivo.
+Conserto 10/12: hack/breach (ex.: o hack ligado a China) e vazamento
+de dados (ex.: o leilao 'Isaac') SAO alto impacto — antes caiam em
+"outro" e nunca alertavam. Cada tipo tem sua logica
 de impacto documentada em TIPOS_EVENTO (ex.: queima reduz oferta ->
 pressao de alta; lancamento de IA -> atencao no token ligado ao
 projeto). O padrao "comprar o boato, ganhar no fato" vale para todos
@@ -114,6 +120,17 @@ trava por causa do sentimento. Consumo estimado: tipico 2-4
 chamadas/dia; teto 72/dia (1 por varredura) — 0,72% da cota diaria
 da NVIDIA (10.000/dia; 40 req/min). Ver SENTIMENTO_NOTICIAS.md §6.
 
+VARREDURA VIVA (conserto 10/12, buscador de fato): a varredura
+periodica do P0 morreu sem o B2 e a do P0 foi DESLIGADA (a coleta
+antiga — coletar_varredura/varredura_sentimento — fica dormindo).
+A varredura viva (coletar_varredura_viva) roda 1x/20 min SEM ler
+o B2 e SEM persistir achados (ordem do Danilo 09/24: noticia e
+transitoria — ouvir, analisar, usar na hora, descartar). O que
+ela entrega e o boato >=60% ao grupo NA HORA (gatilho de
+entrada_boato pela ponte) + o alerta resumido no Telegram quando
+o grupo decide. Dedup de avaliados vive em assistente_estado.json
+(local) + memoria — nunca no B2.
+
 Modulo puro (stdlib + requests, que ja existe no projeto): o bot
 (bot_telegram_loop.py) importa de forma tolerante e injeta HTTP / LLM
 / B2. Nada aqui toca em rede ou B2 diretamente quando os adaptadores
@@ -136,6 +153,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from urllib.parse import urlparse
 
 try:
     import requests
@@ -245,6 +263,23 @@ TIPOS_EVENTO = {
                    "avisa, mas o trader so opera se a moeda estiver no "
                    "leque."),
     },
+    "seguranca": {
+        "rotulo": "Seguranca (hack/breach)",
+        "logica": ("Hack, breach ou exploit em agencia, corretora ou "
+                   "protocolo: o mercado precifica o risco de roubo e "
+                   "de venda forcada — um hack que derruba o BTC 30% "
+                   "e alto impacto por qualquer definicao. Boato de "
+                   "ataque: no boato o preco ainda nao precificou; "
+                   "na confirmacao, a queda (ou o repique) vem."),
+    },
+    "vazamento_dados": {
+        "rotulo": "Vazamento de dados",
+        "logica": ("Vazamento ou leilao de dados (cartoes, clientes) "
+                   "pago em cripto: a moeda de pagamento (geralmente "
+                   "BTC/XMR) e o alvo do evento — o grupo avalia a "
+                   "moeda pelo mesmo gatilho >=60% de qualquer "
+                   "boato."),
+    },
     "outro": {
         "rotulo": "Outro",
         "logica": "Evento sem tipo especifico na taxonomia.",
@@ -257,6 +292,15 @@ TIPOS_EVENTO = {
 PALAVRAS_TIPO_EVENTO = (
     ("queima_token", ("queima", "burn", "burned", "token burn",
                       "queimado", "queimados")),
+    ("vazamento_dados", ("vazamento de dados", "data breach", "data leak",
+                        "dados vazados", "leaked data", "leilao de dados",
+                        "credit cards", "cartoes de credito",
+                        "dados de clientes", "dark web", "darkweb")),
+    ("seguranca", ("hack", "hacked", "breach", "exploit", "ataque",
+                  "attack", "roubo", "stolen", "invadido", "invadir",
+                  "ransomware", "phishing", "vulnerabilidade",
+                  "vulnerability", "seguranca cibernetica",
+                  "cybersecurity", "vazamento")),
     ("lancamento_ia", ("inteligencia artificial", "artificial intelligence",
                        "lancamento de ia", "modelo de ia", "agente de ia",
                        "meta ai", "openai", "chatgpt", "ia generativa",
@@ -270,8 +314,9 @@ PALAVRAS_TIPO_EVENTO = (
 
 # Tipos que contam como "alto impacto" para o alerta fora do leque
 # (quando a noticia e confirmada e o sentimento nao e neutro).
-TIPOS_ALTO_IMPACTO = ("queima_token", "lancamento_ia", "parceria",
-                      "listagem", "upgrade", "fan_token")
+TIPOS_ALTO_IMPACTO = ("queima_token", "seguranca", "vazamento_dados",
+                      "lancamento_ia", "parceria", "listagem",
+                      "upgrade", "fan_token")
 
 # --- Leque ------------------------------------------------------------------
 # P1 (10/12): SEM ancora fixa — as 2 vagas sao as melhores moedas do
@@ -286,20 +331,49 @@ DESEMPENHO_MIN_AMOSTRA = 5
 
 # --- Fontes ---------------------------------------------------------------
 # (nome, url, confiavel, tipo). "confiavel" = fonte de noticia estabelecida.
-# CoinDesk e Reddit nao foram confirmados no teste de 08/12 (403 / dominio
-# bloqueado no ambiente de verificacao): ficam opcionais, fail-open.
+# Conserto 10/12: CoinDesk REMOVIDO (403 confirmado em 08/12); entram
+# Google News RSS x2 (agregador da imprensa geral — NYT/Reuters — que o
+# RSS de nicho nao cobre). Google News nao foi verificavel neste
+# ambiente (fetch bloqueado por politica): fail-open como as outras.
+# Reddit segue opcional (nao verificavel). Fonte que falha vira
+# entrada em fontes_falha e a varredura segue.
 FONTES = (
     {"nome": "CoinTelegraph", "url": "https://cointelegraph.com/rss",
      "confiavel": True, "tipo": "noticia"},
     {"nome": "Binance Blog", "url": "https://www.binance.com/en/blog/rss",
      "confiavel": True, "tipo": "noticia"},
-    {"nome": "CoinDesk", "url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
-     "confiavel": True, "tipo": "noticia", "opcional": True},
+    {"nome": "Google News (Bitcoin)",
+     "url": "https://news.google.com/rss/search?q=Bitcoin%20OR%20cryptocurrency&hl=en-US&gl=US&ceid=US:en",
+     "confiavel": True, "tipo": "noticia"},
+    {"nome": "Google News (hack)",
+     "url": "https://news.google.com/rss/search?q=crypto%20hack%20OR%20breach%20OR%20exploit&hl=en-US&gl=US&ceid=US:en",
+     "confiavel": True, "tipo": "noticia"},
     {"nome": "Reddit r/CryptoCurrency",
      "url": "https://www.reddit.com/r/CryptoCurrency/.rss",
      "confiavel": False, "tipo": "comunidade", "opcional": True},
     {"nome": "Reddit r/Bitcoin", "url": "https://www.reddit.com/r/Bitcoin/.rss",
      "confiavel": False, "tipo": "comunidade", "opcional": True},
+)
+
+# Tavily (busca na web; chave ja existe no env do bot): 2 consultas
+# por rodada, no max. 1 rodada/90 min no bot (teto ~32 buscas/dia,
+# ~960/mes — abaixo do free tier de 1.000/mes). Sem chave, a
+# varredura segue so com RSS (fail-open).
+CONSULTAS_TAVILY = (
+    "Bitcoin cryptocurrency news rumor",
+    "crypto hack breach exploit data leak dark web",
+)
+TAVILY_MAX_RESULTADOS = 5
+
+# Dominios tratados como fonte confiavel nos resultados do Tavily
+# (o estimador soma +15 para fonte confiavel). A fonte do item
+# Tavily e o dominio do resultado — nao "Tavily".
+FONTES_CONFIAVEIS_DOMINIOS = (
+    "coindesk.com", "cointelegraph.com", "theblock.co", "decrypt.co",
+    "reuters.com", "bloomberg.com", "nytimes.com", "cnbc.com",
+    "binance.com", "coinbase.com", "kraken.com", "bitstamp.net",
+    "theguardian.com", "forbes.com", "wsj.com", "ft.com",
+    "coinjournal.net", "beincrypto.com", "cryptonews.com",
 )
 
 INTERVALO_VARREDURA_SEG = 1200   # 20 min entre varreduras
@@ -494,6 +568,55 @@ def parse_feed(xml_texto, fonte_nome):
     return itens, False
 
 
+def dominio_de_url(url):
+    """Dominio (sem www.) de uma URL, ou ''."""
+    try:
+        host = (urlparse(str(url or "")).netloc or "").lower()
+    except Exception:
+        return ""
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def eh_dominio_confiavel(url):
+    """True se o dominio (ou o dominio-pai) esta na allowlist."""
+    dom = dominio_de_url(url)
+    if not dom:
+        return False
+    return any(dom == d or dom.endswith("." + d)
+               for d in FONTES_CONFIAVEIS_DOMINIOS)
+
+
+def itens_tavily(resultados, consulta, agora_ts):
+    """Normaliza resultados do Tavily p/ itens da varredura (mesmo
+    formato dos itens RSS): titulo, url, resumo, fonte=dominio,
+    publicado_ts. A fonte e o dominio do resultado (nao 'Tavily'):
+    e o dominio que decide a confiabilidade no estimador. Sem data
+    no resultado, vale o instante da coleta. Nunca levanta."""
+    itens = []
+    for res in (resultados or []):
+        if not isinstance(res, dict):
+            continue
+        titulo = str(res.get("title") or "").strip()
+        url = str(res.get("url") or "").strip()
+        if not titulo and not url:
+            continue
+        data = None
+        if res.get("published_date"):
+            data = _parse_data(str(res.get("published_date")))
+        itens.append({
+            "titulo": titulo,
+            "url": url,
+            "resumo": str(res.get("content") or "")[:400],
+            "fonte": dominio_de_url(url) or "Tavily",
+            "fonte_busca": "tavily",
+            "consulta": consulta,
+            "publicado_ts": data or agora_ts,
+        })
+    return itens
+
+
 # ---------------------------------------------------------------------------
 # Classificacao por regras (fallback quando o LLM falha — fail-open)
 # ---------------------------------------------------------------------------
@@ -589,6 +712,20 @@ def _chave_boato(item):
                 if p not in ("o", "a", "os", "as", "de", "do", "da", "em",
                              "para", "que", "um", "uma", "e", "rumor", "boato")]
     return (par, " ".join(palavras[:4]))
+
+
+def _chave_boato_str(item):
+    """Chave ESTAVEL de um boato p/ dedup entre varreduras:
+    "PAR|palavras" (par + 4 primeiras palavras significativas do
+    titulo normalizado — a mesma de ``_chave_boato``). O id do
+    registro ("BOATO-<ts>-<n>") muda a cada rodada, entao o id
+    sozinho nunca casa entre varreduras; a chave casa enquanto o
+    boato for o mesmo. Sem par ou sem palavras, devolve ""
+    (nao dedupavel — nao entra no conjunto)."""
+    par, palavras = _chave_boato(item)
+    if not par or not palavras:
+        return ""
+    return "%s|%s" % (par, palavras)
 
 
 def estimar_probabilidade_boato(item, n_fontes=1, fonte_confiavel=False,
@@ -1536,7 +1673,7 @@ def montar_prompt_lote(itens):
         "com JSON: uma lista com um objeto por item, nesta ordem, com as "
         "chaves i (numero), sentimento (positivo|negativo|neutro), moedas "
         "(lista com os pares XXXUSDT citados — qualquer moeda da Binance, "
-        "nao so BTC/ETH/SOL/BNB), tipo_evento (queima_token|lancamento_ia|"
+        "nao so BTC/ETH/SOL/BNB), tipo_evento (queima_token|seguranca|vazamento_dados|lancamento_ia|"
         "parceria|listagem|upgrade|fan_token|outro), moeda (simbolo sem "
         "USDT, ex. BTC, FET, ARG — '' quando nao identificada), "
         "boato (true quando o texto especula algo nao confirmado, false "
@@ -1547,7 +1684,7 @@ def montar_prompt_lote(itens):
         "corroboracao e plausibilidade — nunca 0 ou 100 para boato. "
         "Tipo de evento pela taxonomia: queima de token, lançamento de "
         "IA/produto, parceria, listagem em corretora, upgrade/hard fork, "
-        "fan token, outro.",
+        "fan token, seguranca (hack/breach), vazamento de dados, outro.",
     ]
     for idx, item in enumerate(itens[:LOTE_LLM_MAX_ITENS]):
         linhas.append("%d. [%s] %s — %s"
@@ -1904,6 +2041,184 @@ def varredura_sentimento(http_get, fn_llm, b2_get, b2_existe, b2_put,
         b2_get, b2_existe, b2_put, candidatos_llm, resultados_llm,
         novos_registros, resumo_base=resumo_base, chamadas=chamadas,
         agora=agora)
+
+
+# ---------------------------------------------------------------------------
+# Varredura VIVA (conserto 10/12, buscador de fato): coleta SEM B2,
+# em memoria, sem persistir achados. A coleta antiga (acima) fica
+# como esta — dormindo junto com a varredura do P0; nada dela muda.
+# ---------------------------------------------------------------------------
+
+def efeito_boato_vivo(item):
+    """(delta, motivo, detalhes) de UM boato em memoria (sem B2, sem
+    aprendizado por moeda: multiplicador 1,0 — nunca inventa
+    confianca). p>=60% -> fator 1,0 (arrisca como fato); direcao
+    pelo sentimento. Usado pelo gatilho quando a varredura viva
+    entrega o boato."""
+    prob = int(item.get("probabilidade") or 0)
+    sentimento = item.get("sentimento") or ""
+    direcao = 1 if sentimento == "positivo" else (-1 if sentimento == "negativo" else 0)
+    fator = fator_peso(prob, True)
+    soma = direcao * fator
+    delta = 1 if soma >= 1.0 else (-1 if soma <= -1.0 else 0)
+    detalhe = ("BOATO %d%% %s [%s] (%s, %s)"
+               % (prob, sentimento,
+                  TIPOS_EVENTO.get(item.get("tipo_evento") or "outro",
+                                   TIPOS_EVENTO["outro"])["rotulo"],
+                  item.get("fonte") or "?",
+                  (item.get("titulo") or "")[:80]))[:140]
+    motivo = ("boato %+d (p=%d%%, fator %.2f, %s)"
+              % (delta, prob, fator, (item.get("motivo") or "")[:80]))
+    return delta, motivo, [detalhe] if direcao else []
+
+
+def coletar_varredura_viva(http_get, fn_tavily, agora=None, tavily_vez=False):
+    """Fase 1 VIVA (SEM B2): busca RSS multi-fonte (+ Tavily quando
+    tavily_vez=True e fn_tavily dado), classifica por regras e estima
+    a probabilidade dos boatos com corroboracao multi-fonte.
+
+    Devolve ``(registros, resumo_base)``. ``registros`` sao os itens
+    classificados (noticias + boatos, com id, probabilidade,
+    fator_peso, par, moeda, tipo_evento, fonte). NADA e persistido:
+    os registros vivem so nesta chamada; o bot entrega os boatos
+    fortes ao grupo na hora e descarta o resto (ordem do Danilo
+    09/24). ``resumo_base`` traz ``fontes_ok``, ``fontes_falha`` e
+    ``falhas``. Falha de fonte nunca aborta a varredura (fail-open);
+    sem http_get usa ``http_get_padrao``. Nunca levanta."""
+    agora_ts = _para_ts(agora)
+    resumo_base = {"falhas": [], "fontes_ok": [], "fontes_falha": []}
+    brutos = []  # (item, fonte_confiavel)
+    http = http_get or http_get_padrao
+    for fonte in FONTES:
+        try:
+            texto = http(fonte["url"])
+            itens, erro_feed = parse_feed(texto, fonte["nome"])
+        except Exception as exc:
+            erro_feed = True
+            itens = []
+            resumo_base["falhas"].append("%s: %s" % (fonte["nome"], exc))
+        if erro_feed:
+            resumo_base["fontes_falha"].append(fonte["nome"])
+            resumo_base["falhas"].append("%s: feed ilegivel/fora do ar"
+                                         % fonte["nome"])
+            continue
+        resumo_base["fontes_ok"].append(fonte["nome"])
+        for bruto in itens:
+            brutos.append(({
+                "titulo": bruto.get("titulo") or "",
+                "url": bruto.get("url") or "",
+                "resumo": bruto.get("resumo") or "",
+                "fonte": fonte["nome"],
+                "publicado_ts": bruto.get("publicado_ts") or agora_ts,
+            }, bool(fonte.get("confiavel"))))
+    if tavily_vez and callable(fn_tavily):
+        for consulta in CONSULTAS_TAVILY:
+            try:
+                resultados = fn_tavily(consulta)
+            except Exception as exc:
+                resumo_base["falhas"].append("Tavily (%s): %s" % (consulta, exc))
+                continue
+            if not resultados:
+                resumo_base["falhas"].append("Tavily (%s): sem resultados" % consulta)
+                continue
+            resumo_base["fontes_ok"].append("Tavily: %s" % consulta)
+            for item in itens_tavily(resultados, consulta, agora_ts):
+                brutos.append((item, eh_dominio_confiavel(item.get("url"))))
+    # Corroboracao de boatos: mesma chave em 2+ fontes (antes do
+    # dedup — o mesmo boato em 2 fontes sao 2 registros, e a
+    # contagem de fontes distintas decide o +20 do estimador).
+    chaves_boato = {}
+    for item, _conf in brutos:
+        if eh_boato("%s %s" % (item.get("titulo") or "", item.get("resumo") or "")):
+            chave = _chave_boato(item)
+            chaves_boato.setdefault(chave, set()).add(item.get("fonte"))
+    ja_vistos = set()
+    registros = []
+    for item, conf in brutos:
+        chave = _chave_dedup(item)
+        if chave in ja_vistos:
+            continue
+        ja_vistos.add(chave)
+        texto_item = "%s %s" % (item.get("titulo") or "", item.get("resumo") or "")
+        pares = moedas_no_texto(texto_item)
+        item["par"] = pares[0] if pares else None
+        item["eh_boato_candidato"] = eh_boato(texto_item)
+        sentimento, motivo = classificar_regras(item)
+        tipo_ev, _mot_tipo = classificar_evento(item)
+        if item["eh_boato_candidato"]:
+            n_fontes = len(chaves_boato.get(_chave_boato(item), {item.get("fonte")}))
+            prob, evidencias = estimar_probabilidade_boato(
+                item, n_fontes=n_fontes, fonte_confiavel=conf)
+            item.update({"tipo": "boato", "sentimento": sentimento,
+                         "motivo": motivo + "; " + "; ".join(evidencias),
+                         "probabilidade": prob,
+                         "tipo_evento": tipo_ev,
+                         "moeda": moeda_no_texto(texto_item),
+                         "fator_peso": fator_peso(prob, True),
+                         "fontes_n": n_fontes,
+                         "registrado_ts": agora_ts,
+                         "id": "BOATO-%d-%d" % (agora_ts, len(registros))})
+        else:
+            item.update({"tipo": "noticia", "sentimento": sentimento,
+                         "motivo": motivo, "probabilidade": 0,
+                         "tipo_evento": tipo_ev,
+                         "moeda": moeda_no_texto(texto_item),
+                         "fator_peso": 1.0 if sentimento != "neutro" else 0.0,
+                         "registrado_ts": agora_ts,
+                         "id": "NOT-%d-%d" % (agora_ts, len(registros))})
+        registros.append(item)
+    return registros, resumo_base
+
+
+def boatos_fortes_vivos(itens, ja_avaliados, pares_leque=None, agora=None):
+    """Boatos que DISPARAM o gatilho agora, a partir de itens EM
+    MEMORIA (varredura viva): tipo boato, p>=60%, sentimento
+    positivo ou negativo, par valido, fresco (24h) e ainda nao
+    avaliado (id OU chave estavel fora de ``ja_avaliados`` — ver
+    B1). ``pares_leque`` None =
+    leque desconhecido: o filtro de leque e pulado (fail-open — o
+    gatilho avalia e a rotacao decide); lista = exclui pares do
+    leque. Mesmo boato em 2 fontes vira 1 (maior p). Ordem: maior p
+    primeiro. Nao marca nada como avaliado — quem marca e o bot,
+    DEPOIS de registrar a decisao do grupo."""
+    agora_ts = _para_ts(agora)
+    vistos = set(ja_avaliados or [])
+    por_chave = {}
+    for item in (itens or []):
+        if not isinstance(item, dict):
+            continue
+        if item.get("tipo") != "boato":
+            continue
+        if (item.get("probabilidade") or 0) < LIMIAR_BOATO_FATO:
+            continue
+        if (item.get("sentimento") or "") not in ("positivo", "negativo"):
+            continue
+        par = item.get("par")
+        if not _par_valido(par):
+            continue
+        if pares_leque is not None and par in pares_leque:
+            continue
+        ts = item.get("publicado_ts") or item.get("registrado_ts") or 0
+        if agora_ts - int(ts) > JANELA_BOATO_SEG:
+            continue
+        item_id = item.get("id")
+        # Dedup por chave ESTAVEL (correcao B1, 10/12): o id muda a
+        # cada rodada ("BOATO-<ts>-<n>"), entao o id sozinho nunca
+        # casa entre varreduras — o mesmo boato re-disparava o
+        # gatilho (e o alerta) a cada 20 min. A chave (par + 4
+        # palavras do titulo) e a mesma enquanto o boato for o
+        # mesmo. O id continua valendo p/ o caminho antigo (B2:
+        # ids persistidos e estaveis).
+        chave_estavel = _chave_boato_str(item)
+        if not item_id or item_id in vistos or (chave_estavel and chave_estavel in vistos):
+            continue
+        chave = _chave_boato(item)
+        atual = por_chave.get(chave)
+        if atual is None or int(item.get("probabilidade") or 0) > int(atual.get("probabilidade") or 0):
+            por_chave[chave] = item
+    fortes = sorted(por_chave.values(),
+                    key=lambda i: int(i.get("probabilidade") or 0), reverse=True)
+    return fortes
 
 
 # ---------------------------------------------------------------------------

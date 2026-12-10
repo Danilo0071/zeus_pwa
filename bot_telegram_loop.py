@@ -415,6 +415,14 @@ GROQ_KEY = os.getenv("GROQ_API_KEY", "").strip().strip('"')
 # chaves novas que listam os modelos mas recebem 404 nas chamadas de chat.
 NVIDIA_KEY = (os.getenv("NVIDIA_API_KEY", "") or os.getenv("NVIDIA_NIM_API_KEY", "")).strip().strip('"')
 TAVILY_KEY = os.getenv("tavily_api_key", os.getenv("TAVILY_API_KEY", "")).strip().strip('"')
+# Sentimento (buscador de fato, conserto 10/12): intervalo minimo entre
+# rodadas Tavily da varredura viva (90 min -> no max. ~32 buscas/dia,
+# ~960/mes, abaixo do free tier de 1.000/mes). Env
+# SENTIMENTO_TAVILY_INTERVALO_SEG ajusta sem codigo.
+try:
+    SENTIMENTO_TAVILY_INTERVALO_SEG = int(os.getenv("SENTIMENTO_TAVILY_INTERVALO_SEG", "5400") or 5400)
+except Exception:
+    SENTIMENTO_TAVILY_INTERVALO_SEG = 5400
 
 # Telegram e execução
 TG_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip().strip('"')
@@ -1575,6 +1583,43 @@ def buscar_web(consulta, retornar_urls=False):
     if retornar_urls:
         return texto, urls
     return texto
+
+
+def _sentimento_tavily(consulta):
+    """Adapter Tavily p/ a varredura viva do sentimento: POST
+    api.tavily.com/search, no max. 5 resultados, sem answer. Devolve
+    lista de {title, url, content, published_date} ou [] em qualquer
+    falha (fail-open). Sem chave, []. Nunca levanta."""
+    if not TAVILY_KEY:
+        return []
+    try:
+        r = requests.post(
+            "https://api.tavily.com/search",
+            json={
+                "api_key": TAVILY_KEY,
+                "query": consulta,
+                "max_results": 5,
+                "include_answer": False,
+            },
+            timeout=(4, 8),
+        )
+        if r.status_code != 200:
+            log("[Sentimento] Tavily: HTTP %s" % r.status_code)
+            return []
+        d = r.json()
+        resultados = []
+        for item in (d.get("results") or [])[:5]:
+            if isinstance(item, dict) and (item.get("title") or item.get("url")):
+                resultados.append({
+                    "title": item.get("title") or "",
+                    "url": item.get("url") or "",
+                    "content": item.get("content") or "",
+                    "published_date": item.get("published_date") or "",
+                })
+        return resultados
+    except Exception as exc:
+        log("[Sentimento] Tavily falhou (%s): %s" % (consulta, exc))
+        return []
 
 
 # ================= IAs =================
@@ -5108,6 +5153,10 @@ def _grupo_sentimento_levantar(simbolo):
 # ================= SENTIMENTO — VARREDURA PERIÓDICA DESLIGADA (P0) =================
 # Redirecionamento 10/12 (ordem do Danilo): NAO ha mais varredura
 # periodica e NADA da varredura persiste no B2. Noticia e transitoria
+# Conserto 10/12 (buscador de fato): a varredura VIVA
+# (_sentimento_varrer_viva, agendada 1x/20 min) volta a varrer — SEM
+# ler o B2 e SEM persistir achados (a regra acima continua valendo);
+# o que ela entrega e o boato >=60% ao grupo, na hora.
 # (ouvir, analisar, usar na hora para aquela posicao, descartar); a
 # analise ao vivo acontece por DECISAO, no veredito da ponte (o worker
 # busca noticia fresca a cada job de entrada/boato), junto com o
@@ -5239,6 +5288,86 @@ def _sentimento_varrer():
     except Exception as exc:
         try:
             log("[Sentimento] erro na varredura: %s" % exc)
+        except Exception:
+            pass
+
+
+def _sentimento_varrer_viva():
+    """Varredura VIVA do sentimento (conserto do buscador de fato,
+    10/12): RSS multi-fonte + Tavily (no max. 1 rodada/90 min),
+    classificacao por regras, SEM ler o B2 e SEM persistir achados
+    (ordem do Danilo 09/24: noticia e transitoria; o que vale e
+    entregar o boato >=60% ao grupo NA HORA). Boato forte fora do
+    leque -> avaliacao do grupo via _sentimento_gatilho_boato_um
+    (max. 1 por varredura). Dedup de avaliados e de alertas de
+    decisao vive em assistente_estado.json (local) + memoria — nunca
+    no B2. Nunca levanta; nunca toca nos trades."""
+    if _SENTIMENTO_MOD is None:
+        return
+    try:
+        agora = time.time()
+        estado = _assistente_estado_carregar()
+        avaliados = {str(a) for a in (estado.get("sentimento_boatos_avaliados") or []) if a}
+        _SENTIMENTO_AVALIADOS_LOCAL.update(avaliados)
+        # Tavily: no max. 1 rodada por intervalo (teto de custo).
+        tavily_vez = False
+        if TAVILY_KEY:
+            ultimo_tav = float(estado.get("sentimento_ultimo_tavily_ts") or 0)
+            if agora - ultimo_tav >= SENTIMENTO_TAVILY_INTERVALO_SEG:
+                tavily_vez = True
+                estado["sentimento_ultimo_tavily_ts"] = agora
+                _assistente_estado_salvar(estado)
+        registros, resumo_base = _SENTIMENTO_MOD.coletar_varredura_viva(
+            http_get=None,
+            fn_tavily=_sentimento_tavily if tavily_vez else None,
+            agora=None, tavily_vez=tavily_vez)
+        _antecipacao_heartbeat_marcar("sentimento_ultima_varredura_ts")
+        n_boatos = sum(1 for i in registros if i.get("tipo") == "boato")
+        n_fortes = sum(1 for i in registros
+                       if i.get("tipo") == "boato"
+                       and (i.get("probabilidade") or 0) >= _SENTIMENTO_MOD.LIMIAR_BOATO_FATO)
+        log("[Sentimento] varredura viva: %s noticia(s), %s boato(s) (%s >=60%%); "
+            "fontes ok: %s; falhas: %s."
+            % (len(registros) - n_boatos, n_boatos, n_fortes,
+               resumo_base.get("fontes_ok"), resumo_base.get("falhas") or "nenhuma"))
+        # Leque vigente (R2/B2 via cache): sem leitura valida, o filtro
+        # de leque e pulado (fail-open — o gatilho avalia e a rotacao
+        # decide; moeda ja no leque vira "rejeitado", sem retry).
+        pares_leque = None
+        try:
+            _pares = _leque_pares_cache()
+            if bool(_leque_cache.get("b2_ok")):
+                pares_leque = list(_pares or [])
+        except Exception:
+            pares_leque = None
+        fortes = _SENTIMENTO_MOD.boatos_fortes_vivos(
+            registros, set(_SENTIMENTO_AVALIADOS_LOCAL), pares_leque=pares_leque)
+        # Avaliacao em curso (job entrada_boato pendente p/ o par):
+        # nao re-dispara — o veredito em curso vale; o timeout do
+        # job (30 min) libera o retry na proxima varredura.
+        try:
+            _em_curso = {str((j.get("dados") or {}).get("par") or "")
+                       for j in _ponte_trade_pendentes()
+                       if j.get("tipo") == "entrada_boato"}
+            fortes = [f for f in fortes if f.get("par") not in _em_curso]
+        except Exception:
+            pass
+        if fortes:
+            _seguro(_sentimento_gatilho_boato_um, fortes[0],
+                    _item_vivo=fortes[0])
+        # Persiste o dedup local (avaliados + decisoes ja avisadas).
+        try:
+            estado2 = _assistente_estado_carregar()
+            estado2["sentimento_boatos_avaliados"] = sorted(
+                _SENTIMENTO_AVALIADOS_LOCAL)[-200:]
+            estado2["sentimento_alertas_decisao_enviados"] = sorted(
+                _BOATOS_DECISAO_ENVIADA)[-200:]
+            _assistente_estado_salvar(estado2)
+        except Exception:
+            pass
+    except Exception as exc:
+        try:
+            log("[Sentimento] erro na varredura viva: %s" % exc)
         except Exception:
             pass
 
@@ -5423,6 +5552,7 @@ _BOATO_BONUS = {}  # par -> (boato_id, delta, expira_ts): bonus de score do
 # (E-B4). Expira em 24h (janela do boato) ou quando a moeda sai da vaga.
 
 _BOATOS_DECISAO_ENVIADA = set()  # boato_id cuja decisao final ja foi avisada no Telegram
+_SENTIMENTO_AVALIADOS_LOCAL = set()  # boato_id avaliados pelo gatilho (dedup local da varredura viva; espelho em assistente_estado.json)
 # Dedup em memoria do alerta curto de decisao de boato (>=60%): cobre o caso
 # em que a marcacao duravel em gatilhos_boato_avaliados nao persistiu no B2
 # (teto Class B) e o boato volta como pendente na proxima varredura, sendo
@@ -5555,6 +5685,22 @@ def _gatilho_boato_registrar_erro(alerta, par_bruto, motivo_erro, fontes=None):
                 _seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados2)
         except Exception as exc:
             log("[GatilhoBoato][ERRO] falha ao marcar boato avaliado %s: %s" % (boato_id, exc))
+    # Dedup local (varredura viva): o boato-erro nao re-tenta a cada
+    # varredura — vale mesmo com o B2 fora.
+    if boato_id:
+        try:
+            _SENTIMENTO_AVALIADOS_LOCAL.add(str(boato_id))
+        except Exception:
+            pass
+        # Dedup por chave ESTAVEL (correcao B1, 10/12): idem B8a — o
+        # id muda a cada rodada; sem a chave, o boato-erro re-tentava.
+        try:
+            _chave = (_SENTIMENTO_MOD._chave_boato_str(alerta)
+                      if _SENTIMENTO_MOD is not None else "")
+            if _chave:
+                _SENTIMENTO_AVALIADOS_LOCAL.add(_chave)
+        except Exception:
+            pass
     # P0.5 (correcao B1): sem mensagem por trade no Telegram — o erro ja
     # esta no log acima e no registro em erros_gatilho_boato; nada e enviado.
     log("[GatilhoBoato][ERRO] alerta Telegram suprimido (P0.5) | par_bruto=%r motivo=%r"
@@ -5598,6 +5744,18 @@ def _sentimento_gatilho_boato_pos_confirmacao(alerta, par, boato_id, score_tec, 
         return ("rejeitado",
                 "Grupo VETOU %s: %s" % (par, risco.get("motivo") or "veto do gerente de risco"),
                 contribs, score_tec, int(delta), score_aj, limiar, lado)
+    # Varredura viva: moeda JA no leque nao tem o que rotacionar — a
+    # avaliacao do gatilho e so da rotacao; o boato pesa na entrada
+    # pelo ciclo normal (busca fresca do veredito). "Rejeitado" marca
+    # o boato como avaliado (sem retry a cada varredura). So vale com
+    # leitura valida do leque (b2_ok); sem ela, tenta a rotacao.
+    try:
+        if bool(_leque_cache.get("b2_ok")) and par in _leque_pares_cache():
+            return ("rejeitado",
+                    "Grupo NAO aprovou %s: ja esta no leque; nada a rotacionar (o boato pesa na entrada pelo ciclo normal)." % par,
+                    contribs, score_tec, int(delta), score_aj, limiar, lado)
+    except Exception:
+        pass
     # Rotacao: a moeda entra numa vaga do leque (P1: sem ancora fixa). A
     # ENTRADA e avaliada no ciclo imediatamente seguinte de analisar_e_operar
     # (a moeda ja e candidata normal, com o bonus do boato — E-B4).
@@ -5621,6 +5779,29 @@ def _sentimento_gatilho_boato_pos_confirmacao(alerta, par, boato_id, score_tec, 
             "Grupo APROVOU %s para uma vaga do leque (%s). Entrada avaliada no proximo ciclo."
             % (par, motivo_rot),
             contribs, score_tec, int(delta), score_aj, limiar, lado)
+
+
+def _texto_decisao_boato_telegram(alerta, par, consenso, motivo):
+    """Texto RESUMIDO da decisao final do gatilho de boato (Danilo
+    09/12, formato refinado): so o fato, a moeda, a hora e a decisao
+    final (entrou ou nao + porque). Nada alem disso. Nunca levanta."""
+    try:
+        fato = str((alerta or {}).get("titulo") or "")[:120].strip()
+        moeda = str((alerta or {}).get("moeda") or (par or "").replace("USDT", "") or "?")
+        ts = (alerta or {}).get("registrado_ts") or 0
+        try:
+            hora = _fmt_dt(int(ts)) if ts else "horario nao informado"
+        except Exception:
+            hora = "horario nao informado"
+        if consenso == "aprovado":
+            return ("📰 Boato ≥60%: " + fato + " (" + moeda + ") — " + hora +
+                    ". Decisão do grupo: APROVADO p/ vaga; "
+                    "entrada avaliada no próximo ciclo.")[:500]
+        return ("📰 Boato ≥60%: " + fato + " (" + moeda + ") — " + hora +
+                ". Decisão do grupo: NÃO ENTROU — " +
+                str(motivo or "")[:200] + ".")[:500]
+    except Exception:
+        return ""
 
 
 def _sentimento_gatilho_boato_finalizar(alerta, par, boato_id, _decisao, _descartar_boato=False):
@@ -5660,16 +5841,60 @@ def _sentimento_gatilho_boato_finalizar(alerta, par, boato_id, _decisao, _descar
                 _seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados2)
         except Exception as exc:
             log("[GatilhoBoato] falha ao marcar boato avaliado %s: %s" % (boato_id, exc))
-    # P0.5 (correcao B1): sem mensagem por trade no Telegram — a DECISAO
-    # FINAL ("aprovado"/"rejeitado") ja esta registrada em decisoes_grupo
-    # e vai para o resumo horario; nada e enviado aqui. A marcacao do
-    # boato como avaliado (B2, acima) e o dedup em memoria sao mantidos.
-    if consenso in ("aprovado", "rejeitado") and boato_id and boato_id not in _BOATOS_DECISAO_ENVIADA:
-        _BOATOS_DECISAO_ENVIADA.add(boato_id)
-        log("[GatilhoBoato] decisao %s p/ %s (boato %s) registrada; alerta Telegram suprimido (P0.5)."
-            % (consenso, par, boato_id))
+        # Dedup local (varredura viva): vale mesmo com o B2 fora — a
+        # varredura persiste o conjunto em assistente_estado.json.
+        if boato_id:
+            try:
+                _SENTIMENTO_AVALIADOS_LOCAL.add(str(boato_id))
+            except Exception:
+                pass
+            # Dedup por chave ESTAVEL (correcao B1, 10/12): o id muda
+            # a cada rodada; sem a chave, o mesmo boato re-disparava
+            # o gatilho a cada varredura. O id continua valendo p/ o
+            # caminho antigo (B2: ids persistidos).
+            try:
+                _chave = (_SENTIMENTO_MOD._chave_boato_str(alerta)
+                          if _SENTIMENTO_MOD is not None else "")
+                if _chave:
+                    _SENTIMENTO_AVALIADOS_LOCAL.add(_chave)
+            except Exception:
+                pass
+    # Alerta da DECISAO FINAL (Danilo 09/12, formato refinado; ordem
+    # 10/12 16:30 — reverte a supressao da correcao B1 do P0.5): so
+    # quando o gatilho >=60% disparou E o grupo decidiu
+    # ("aprovado"/"rejeitado"): mensagem RESUMIDA — so o fato, a
+    # moeda, a hora e a decisao final (entrou ou nao + porque). Nada
+    # por varredura sem fato; "adiado"/"erro" nao mandam nada. O
+    # dedup vive em _BOATOS_DECISAO_ENVIADA (memoria) e em
+    # assistente_estado.json (a varredura viva persiste).
+    if consenso in ("aprovado", "rejeitado") and boato_id:
+        # Dedup do alerta por chave ESTAVEL (correcao B1, 10/12): o id
+        # muda a cada rodada; sem a chave, o alerta re-enviava a cada
+        # re-decisao do mesmo boato. O id continua valendo p/ o
+        # caminho antigo (B2: ids persistidos).
+        try:
+            _chave_dec = (_SENTIMENTO_MOD._chave_boato_str(alerta)
+                          if _SENTIMENTO_MOD is not None else "")
+        except Exception:
+            _chave_dec = ""
+        if boato_id not in _BOATOS_DECISAO_ENVIADA and not (_chave_dec and _chave_dec in _BOATOS_DECISAO_ENVIADA):
+            _texto_dec = _texto_decisao_boato_telegram(alerta, par, consenso, motivo)
+            if _texto_dec:
+                # Marca SO APOS o envio efetivo (NB-4).
+                if _seguro(_tg_enviar_com_voz, _texto_dec):
+                    _BOATOS_DECISAO_ENVIADA.add(str(boato_id))
+                    if _chave_dec:
+                        _BOATOS_DECISAO_ENVIADA.add(_chave_dec)
+                    log("[GatilhoBoato] decisao %s p/ %s (boato %s) registrada; alerta Telegram enviado."
+                        % (consenso, par, boato_id))
+                else:
+                    log("[GatilhoBoato] decisao %s p/ %s (boato %s) registrada; envio do alerta falhou, sem marcar."
+                        % (consenso, par, boato_id))
+            else:
+                log("[GatilhoBoato] decisao %s p/ %s (boato %s) registrada; alerta vazio, nao enviado."
+                    % (consenso, par, boato_id))
 
-def _sentimento_gatilho_boato_um(alerta):
+def _sentimento_gatilho_boato_um(alerta, _item_vivo=None):
     """Avalia UM boato forte (p>=60%, fora do leque) para uma vaga do leque (P1: sem ancora fixa).
     Fail-safe: qualquer excecao -> log + nada muda, sem entrada. So
     registra "rotacao_boato" em decisoes_grupo e marca o boato como
@@ -5697,12 +5922,20 @@ def _sentimento_gatilho_boato_um(alerta):
                         {}, None, 0, None, None, None)
             _descartar_boato = True
             raise RuntimeError("par invalido descartado")
-        estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
-        if estado != "ok" or not isinstance(dados, dict):
-            _decisao = ("erro", "memoria comum ilegivel no B2; avaliacao do boato adiada, nada mudou.",
-                        {}, None, 0, None, None, None)
-            raise RuntimeError("memoria comum ilegivel")
-        delta, motivo_boato, detalhes_boato = _SENTIMENTO_MOD.efeito_boato(par, dados)
+        if _item_vivo is not None:
+            # VARREDURA VIVA (conserto 10/12): o boato vem em memoria —
+            # o delta sai do item (p>=60% -> fator 1,0), sem ler o B2.
+            # Registro/marcacao continuam best-effort via _estudos_salvar
+            # (R2-only na pane); nada aqui trava sem o B2.
+            delta, motivo_boato, detalhes_boato = _SENTIMENTO_MOD.efeito_boato_vivo(_item_vivo)
+            dados = {}
+        else:
+            estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
+            if estado != "ok" or not isinstance(dados, dict):
+                _decisao = ("erro", "memoria comum ilegivel no B2; avaliacao do boato adiada, nada mudou.",
+                            {}, None, 0, None, None, None)
+                raise RuntimeError("memoria comum ilegivel")
+            delta, motivo_boato, detalhes_boato = _SENTIMENTO_MOD.efeito_boato(par, dados)
         sent_lev = {"ok": True, "delta": int(delta), "motivo": motivo_boato,
                     "detalhes": (detalhes_boato or [])[:3], "linha_prompt": ""}
         saldo_info = _seguro(consultar_saldo)
@@ -15401,6 +15634,20 @@ def _assistente_tick_agendador():
                 _tg_enviar_com_voz("✅ O índice Ahmia voltou a responder. "
                                 "A busca na dark web deve voltar a funcionar — "
                                 "tente \"busca <termo> na dark web\".")
+        # Sentimento (buscador de fato, conserto 10/12): varredura viva
+        # 1x/20 min, SEM depender do B2 (RSS multi-fonte + Tavily).
+        # Carimba ANTES de varrer (falha nao re-tenta a cada iteracao).
+        agora_ts = time.time()
+        _intervalo_var = 1200
+        try:
+            if _SENTIMENTO_MOD is not None:
+                _intervalo_var = int(getattr(_SENTIMENTO_MOD, "INTERVALO_VARREDURA_SEG", 1200) or 1200)
+        except Exception:
+            _intervalo_var = 1200
+        if agora_ts - float(estado.get("sentimento_ultima_varredura_ts") or 0) >= _intervalo_var:
+            estado["sentimento_ultima_varredura_ts"] = agora_ts
+            _assistente_estado_salvar(estado)
+            _seguro(_sentimento_varrer_viva)
         # Cerebro (F1): envia no maximo 1x/hora as propostas de
         # rollback que o monitor registrou (tipo cerebro/rollback) e
         # ainda nao foram ao Telegram. So envia; nunca aplica nada.
