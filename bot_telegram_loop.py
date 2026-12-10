@@ -7381,6 +7381,7 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
     # Fail-open: sem modulo ou sem os campos novos no sinal, nada muda
     # (exigido e vetos atuais continuam valendo).
     _q_regime = _q_rr = _q_lim_min_rr = None
+    _q_piso_rr = RR_MINIMO  # PISO-RR-10X: piso efetivo (1,0 p/ score ±4 na janela; 1,8 fora)
     _q_faixa = "neutro"
     _q_fator_tamanho = 1.0
     _q_fator_risco_qualidade = 1.0
@@ -7436,7 +7437,8 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
                 _q_alvo_pct = (1.0 - float(_q_sup) / float(_q_preco)) * 100.0
             if _q_alvo_pct is not None:
                 _q_rr = _QUANT_MOD.rr_liquido(_q_alvo_pct, sl_pct, custo_rt)
-                _q_lim_min_rr = _QUANT_MOD.limiar_minimo_por_rr(_q_rr)
+                _q_piso_rr = _QUANT_MOD.piso_rr_efetivo(sinal.get("score"))  # PISO-RR-10X
+                _q_lim_min_rr = _QUANT_MOD.limiar_minimo_por_rr(_q_rr, sinal.get("score"))  # PISO-RR-10X
                 if _q_lim_min_rr is not None:
                     exigido = max(exigido, _q_lim_min_rr)
             # Sentimento multiplicador (o bonus do boato >= 60% ja esta no
@@ -7466,6 +7468,7 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
               "bonus_boato": int(bonus_boato or 0),
               "quant_regime": _q_regime, "quant_rr": _q_rr,
               "quant_limiar_min_rr": _q_lim_min_rr,
+              "quant_piso_rr": _q_piso_rr,  # PISO-RR-10X: piso aplicado (1,0/1,8)
               "quant_faixa_sentimento": _q_faixa,
               "fator_tamanho": _q_fator_tamanho,
               "quant_qualidade": _q_qualidade, "quant_tier": _q_tier,
@@ -7503,8 +7506,8 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
         r["motivo"] = f"Veto {_nome_direcao(lado_local)} (score {sinal['score']:+d}): {veto}."
     elif _q_veto_regime:
         r["motivo"] = f"Veto {_nome_direcao(lado_local)} (score {sinal['score']:+d}): {_q_veto_regime}."
-    elif _q_rr is not None and _q_rr < RR_MINIMO:
-        r["motivo"] = (f"R:R líquido {_q_rr:.2f} < 1:{RR_MINIMO:g} (alvo estrutural "
+    elif _q_rr is not None and _q_rr < _q_piso_rr:  # PISO-RR-10X: piso efetivo (1,0/1,8)
+        r["motivo"] = (f"R:R líquido {_q_rr:.2f} < 1:{_q_piso_rr:g} (alvo estrutural "
                        f"{_q_alvo_pct:.2f}% vs stop {sl_pct:.2f}% + custo {custo_rt:.2f}%).")
     elif _q_dist_gatilho is not None and _q_dist_gatilho > _q_tol_gatilho:
         r["motivo"] = (f"Sem gatilho próximo ({_q_gatilho_nome} a {_q_dist_gatilho:.2f}% "
