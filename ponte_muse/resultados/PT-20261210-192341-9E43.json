@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261210-192341-9E43",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "UVXY +23% em 24h ja e o pico realizado: VIX saltou +26,8% hoje (CPI 3,7% + Fed sinalizando mais 2 altas, S&P -2,91%) e o UVXY e produto de volatilidade com decaimento estrutural por contango - comprar agora e perseguir o topo de um spike que reverte rapido, sem R:R liquido apurado neste job. Score +4 reflete o movimento ja ocorrido, nao tendencia sustentavel. Leque mantido; trava da vaga 1 (BTWUSDT) intacta. Movimentos bruscos (SHELL +65,8%, UMA +35,9%) sem confirmacao tecnica neste job nao mudam decisoes.",
+    "destravar": false
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-10T19:27:00-03:00"
+}
