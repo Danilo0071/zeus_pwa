@@ -163,6 +163,14 @@ try:
 except Exception:
     _PONTE_MOD = None
 ZEUS_PONTE_OK = _PONTE_MOD is not None
+
+# Melhorias de voz (filtro de ruido, VAD, indicador): import tolerante
+# em bloco SEPARADO do cerebro (mesmo padrao da ponte): se o modulo
+# falhar, so _voz_filtros fica None e o bot segue sem filtro.
+try:
+    import zeus_voz_filtros as _voz_filtros
+except Exception:
+    _voz_filtros = None
 # Aviso honesto pendente quando a fonte direta falhou e a resposta veio
 # da busca normal (gerar_resposta): host da fonte, ou None.
 _FONTES_FALHA_PENDENTE = None
@@ -6493,7 +6501,7 @@ def _tg_transcrever_audio(audio_bytes, mime="audio/ogg"):
     if not audio_bytes:
         return "", "Audio vazio."
     base = (mime or "audio/ogg").split(";")[0]
-    ext = "mp4" if "mp4" in base else "ogg" if "ogg" in base else "webm"
+    ext = "wav" if "wav" in base else "mp4" if "mp4" in base else "ogg" if "ogg" in base else "webm"
     try:
         r = requests.post(
             "https://api.groq.com/openai/v1/audio/transcriptions",
@@ -6512,6 +6520,49 @@ def _tg_transcrever_audio(audio_bytes, mime="audio/ogg"):
         return texto, ""
     except Exception as e:
         return "", "Erro na transcricao: %s" % e
+
+
+def _tg_transcrever_audio_meta(audio_bytes, mime="audio/ogg", prompt=None):
+    """(texto, erro, meta): meta traz no_speech_prob / avg_logprob
+    dos segmentos quando a Groq devolver (campos OpenAI-compativeis;
+    se nao vierem, meta = {} e as heuristicas assumem)."""
+    chave = (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip()
+    if not chave:
+        return "", "GROQ_API_KEY ausente (necessaria para o reconhecimento Whisper).", {}
+    if not audio_bytes:
+        return "", "Audio vazio.", {}
+    base = (mime or "audio/ogg").split(";")[0]
+    ext = "wav" if "wav" in base else ("mp4" if "mp4" in base else
+          "ogg" if "ogg" in base else "webm")
+    try:
+        r = requests.post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            headers={"Authorization": "Bearer %s" % chave},
+            files={"file": ("audio.%s" % ext, audio_bytes, base)},
+            data={"model": ZEUS_VOZ_MODELO_WHISPER, "language": "pt",
+                  "temperature": "0",
+                  "prompt": prompt or "Conversa em português do Brasil com o assistente Zeus.",
+                  "response_format": "verbose_json",
+                  "timestamp_granularities[]": "segment"},
+            timeout=60,
+        )
+    except Exception as e:
+        return "", "Erro na transcricao: %s" % e, {}
+    if r.status_code != 200:
+        return "", "Transcricao falhou (%s): %s" % (r.status_code, r.text[:120]), {}
+    j = r.json()
+    texto = (j.get("text") or "").strip()
+    meta = {}
+    segs = j.get("segments") or []
+    if segs:
+        try:
+            meta["avg_logprob"] = sum(s.get("avg_logprob", 0.0) for s in segs) / len(segs)
+            meta["no_speech_prob"] = max(s.get("no_speech_prob", 0.0) for s in segs)
+        except Exception:
+            meta = {}
+    if len(texto) < 2 or "legendas pela comunidade" in texto.lower():
+        return "", "", meta
+    return texto, "", meta
 
 
 def _tg_voz_limpar_para_fala(texto):
@@ -6782,7 +6833,13 @@ def _tg_tratar_voz(msg, chat_id):
         _tg_enviar_com_voz("🎙️ Não consegui baixar o áudio. Tenta mandar de novo?",
                         chat_id=chat_id)
         return None
-    texto, erro = _tg_transcrever_audio(audio_bytes, mime_ou_erro)
+    if _voz_filtros:
+        _q = _voz_filtros.transcrever_com_qualidade(
+            audio_bytes, mime_ou_erro,
+            transcrever=_tg_transcrever_audio_meta, contexto=None)
+        texto, erro = (_q["texto"], "") if _q["ok"] else ("", _q["mensagem"] or _q["motivo"])
+    else:
+        texto, erro = _tg_transcrever_audio(audio_bytes, mime_ou_erro)
     if erro:
         log("[Voz] Transcricao falhou: %s" % erro)
     if not texto:

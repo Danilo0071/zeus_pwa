@@ -115,6 +115,18 @@ except Exception:
     except Exception:
         _voz_ao_vivo = None  # sem o modulo, o modo ao vivo fica indisponivel
 
+# Melhorias de voz (filtro de ruido, VAD, indicador): modulo puro em
+# agentes/zeus_voz_filtros.py. Import tolerante, mesmo padrao da voz
+# ao vivo acima (pacote `agentes` e, se falhar, flat): sem o modulo,
+# o turno segue sem filtro.
+try:
+    from agentes import zeus_voz_filtros as _voz_filtros
+except Exception:
+    try:
+        import zeus_voz_filtros as _voz_filtros
+    except Exception:
+        _voz_filtros = None  # sem o modulo, o turno segue sem filtro
+
 # PONTE MUSE (lote unico): import tolerante do modulo da ponte, no
 # mesmo padrao do cerebro acima (pacote `agentes`, fallback flat).
 # O RELATORIO §5.1 usa _G["_ponte_muse"] mas nao trazia o hunk de
@@ -3474,7 +3486,7 @@ def transcrever_audio(audio_bytes: bytes, mime: str = ""):
     if not audio_bytes:
         return "", "Áudio vazio."
     base = (mime or "audio/webm").split(";")[0]
-    ext = "mp4" if "mp4" in base else "ogg" if "ogg" in base else "webm"
+    ext = "wav" if "wav" in base else "mp4" if "mp4" in base else "ogg" if "ogg" in base else "webm"
     try:
         r = requests.post(
             "https://api.groq.com/openai/v1/audio/transcriptions",
@@ -3491,6 +3503,47 @@ def transcrever_audio(audio_bytes: bytes, mime: str = ""):
         return texto, ""
     except Exception as e:
         return "", f"Erro na transcrição: {e}"
+
+
+def transcrever_audio_meta(audio_bytes: bytes, mime: str = "", prompt=None):
+    """(texto, erro, meta): meta traz no_speech_prob / avg_logprob
+    dos segmentos quando a Groq devolver (campos OpenAI-compativeis;
+    se nao vierem, meta = {} e as heuristicas assumem)."""
+    # N1: mesmo acessor de transcrever_audio (app.py:3413) — o
+    # placeholder anterior nao era Python valido (SyntaxError).
+    api_key = _secret("GROQ_API_KEY")
+    if not api_key:
+        return "", "GROQ_API_KEY ausente (necessária para o reconhecimento Whisper).", {}
+    if not audio_bytes:
+        return "", "Áudio vazio.", {}
+    base = (mime or "audio/webm").split(";")[0]
+    ext = "wav" if "wav" in base else ("mp4" if "mp4" in base else
+          "ogg" if "ogg" in base else "webm")
+    r = requests.post(
+        "https://api.groq.com/openai/v1/audio/transcriptions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        files={"file": (f"audio.{ext}", audio_bytes, base)},
+        data={"model": "whisper-large-v3-turbo", "language": "pt",
+              "temperature": "0",
+              "prompt": prompt or "Conversa em português do Brasil com o assistente Zeus.",
+              "response_format": "verbose_json",
+              "timestamp_granularities[]": "segment"},
+        timeout=60)
+    if r.status_code != 200:
+        return "", f"Transcrição falhou ({r.status_code}): {r.text[:120]}", {}
+    j = r.json()
+    texto = (j.get("text") or "").strip()
+    meta = {}
+    segs = j.get("segments") or []
+    if segs:
+        try:
+            meta["avg_logprob"] = sum(s.get("avg_logprob", 0.0) for s in segs) / len(segs)
+            meta["no_speech_prob"] = max(s.get("no_speech_prob", 0.0) for s in segs)
+        except Exception:
+            meta = {}
+    if len(texto) < 2 or "legendas pela comunidade" in texto.lower():
+        return "", "", meta
+    return texto, "", meta
 
 
 def _limpar_para_fala(texto: str, limite: int = None) -> str:
@@ -5763,6 +5816,7 @@ function afterSpeak(force) {
 
 let stream = null, ac = null, analyser = null, chunks = [], vadTimer = null, td = null;
 let speechStarted = false, speechStartTs = 0, lastVoiceTs = 0, recStart = 0, thr = 0.03, calib = [];
+let floor = 0, aboveCount = 0;
 function pickMime() {
   const c = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
   if (!window.MediaRecorder) return "";
@@ -5819,13 +5873,83 @@ function micBroken(e) {
   micBrokenFlag = true;
   micOn = false; micBtn.classList.remove("on");
   renderStatus();
+  try { sendMsg("streamlit:setComponentValue", { value: { id: Date.now(), mic_broken: true, motivo: String((e && e.message) || e || "microfone falhou") }, dataType: "json" }); } catch (err) {}
+}
+let pcmChunks = [], pcmNode = null, pcmGain = null, pcmUrl = null,
+    pcmModuleLoaded = false, micSrc = null, wavMode = false;
+const WORKLET_SRC = `class PcmCap extends AudioWorkletProcessor {
+  process(inputs) { const inp = inputs[0];
+    if (inp && inp.length) this.port.postMessage(inp[0].slice(0)); return true; }
+} registerProcessor('pcm-cap', PcmCap);`;
+async function startPcmCapture() {
+  try {
+    // B2: desconectar o nó anterior ANTES de criar o novo — um nó
+    // novo por turno sem desconectar vazava nós no AudioContext
+    // (resetRecorder e o re-arme de dur < 350 chamam isto).
+    if (pcmNode) { try { pcmNode.disconnect(); } catch (e) {} pcmNode = null; }
+    // n1: o pcmGain antigo também vazava (um GainNode silencioso
+    // por turno, ligado ao destination) — desconectar junto.
+    if (pcmGain) { try { pcmGain.disconnect(); } catch (e) {} pcmGain = null; }
+    if (!pcmModuleLoaded) {
+      pcmUrl = URL.createObjectURL(new Blob([WORKLET_SRC], {type: 'application/javascript'}));
+      try {
+        await ac.audioWorklet.addModule(pcmUrl);
+        pcmModuleLoaded = true;
+      } finally {
+        // A URL só servia para carregar o módulo; revogar logo
+        // após o load (o módulo já está registrado no contexto).
+        // n2: revogar também no caminho de falha — sem o
+        // finally, um addModule rejeitado deixava a URL sem
+        // revogar e a próxima chamada criava outra.
+        URL.revokeObjectURL(pcmUrl); pcmUrl = null;
+      }
+    }
+    // B1: sem fonte na entrada, process() recebe inputs[0] = []
+    // e pcmChunks fica vazio para sempre. A fonte é a mesma do
+    // analyser (micSrc, guardada em micStartWhisper).
+    if (!micSrc) { wavMode = false; return; }
+    pcmNode = new AudioWorkletNode(ac, 'pcm-cap');
+    pcmGain = ac.createGain(); pcmGain.gain.value = 0;
+    pcmNode.port.onmessage = function (e) {
+      pcmChunks.push(e.data);
+      wavMode = true; // B1: só marca WAV após o 1º chunk recebido
+    };
+    micSrc.connect(pcmNode);
+    pcmNode.connect(pcmGain); pcmGain.connect(ac.destination);
+  } catch (e) { wavMode = false; pcmNode = null; pcmGain = null; }
+}
+function pcmToWav(chunks, inRate) {
+  let total = 0; chunks.forEach(function (c) { total += c.length; });
+  const flat = new Float32Array(total); let off = 0;
+  chunks.forEach(function (c) { flat.set(c, off); off += c.length; });
+  const ratio = Math.max(1, Math.round(inRate / 16000)); // 48k -> 16k
+  // N2: a taxa do cabeçalho é a taxa REAL do WAV (inRate / ratio),
+  // não 16000 fixo: a 44,1 kHz o efetivo é 14.700 Hz (~8% de pitch
+  // rotulado errado antes). A Groq reduz para 16 kHz no servidor,
+  // então o WAV rotulado certo é aceito sem distorção.
+  const outRate = Math.round(inRate / ratio);
+  const outLen = Math.floor(total / ratio);
+  const pcm16 = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    let s = 0; for (let j = 0; j < ratio; j++) s += flat[i * ratio + j] || 0;
+    pcm16[i] = Math.max(-32768, Math.min(32767, Math.round(s / ratio * 32767)));
+  }
+  const buf = new ArrayBuffer(44 + outLen * 2), dv = new DataView(buf);
+  function wstr(o, s) { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); }
+  wstr(0, 'RIFF'); dv.setUint32(4, 36 + outLen * 2, true); wstr(8, 'WAVE');
+  wstr(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true); dv.setUint32(24, outRate, true); dv.setUint32(28, outRate * 2, true);
+  dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); wstr(36, 'data');
+  dv.setUint32(40, outLen * 2, true);
+  const bytes = new Uint8Array(buf); bytes.set(new Uint8Array(pcm16.buffer), 44);
+  return new Blob([bytes], {type: 'audio/wav'});
 }
 async function micStartWhisper() {
   if (!stream) {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    const src = ac.createMediaStreamSource(stream);
-    analyser = ac.createAnalyser(); analyser.fftSize = 1024; src.connect(analyser);
+    micSrc = ac.createMediaStreamSource(stream);
+    analyser = ac.createAnalyser(); analyser.fftSize = 1024; micSrc.connect(analyser);
     td = new Uint8Array(analyser.fftSize);
   }
   if (ac.state === "suspended") await ac.resume();
@@ -5835,6 +5959,8 @@ async function micStartWhisper() {
 function beginRecording() {
   if (!stream || (mediaRec && mediaRec.state === "recording")) return;
   chunks = []; speechStarted = false; calib = []; recStart = Date.now();
+  pcmChunks = []; wavMode = false;
+  startPcmCapture();
   const mime = pickMime();
   try {
     mediaRec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -5874,10 +6000,14 @@ function vadTick() {
   analyser.getByteTimeDomainData(td);
   let sum = 0; for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sum += v * v; }
   const rms = Math.sqrt(sum / td.length), now = Date.now();
-  if (calib.length < 8) { calib.push(rms); if (calib.length === 8) { const f = calib.reduce(function (a, b) { return a + b; }, 0) / 8; thr = Math.min(0.08, Math.max(0.025, f * 2.5)); } return; }
-  if (rms > thr) {
-    lastVoiceTs = now; if (!speechStarted) { speechStarted = true; speechStartTs = now; }
-    pulse = Math.min(1, rms * 10); if (state === "idle") setState("listening");
+  // Piso de ruído contínuo: média móvel dos quadros abaixo do limiar;
+  // o limiar acompanha o ambiente (TV ligada, rua, etc.).
+  if (calib.length < 8) { calib.push(rms); if (calib.length === 8) { const f = calib.reduce(function (a, b) { return a + b; }, 0) / 8; floor = f; thr = Math.min(0.08, Math.max(0.025, f * 2.5)); } return; }
+  if (rms < thr) { floor = floor * 0.95 + rms * 0.05; thr = Math.min(0.08, Math.max(0.02, floor * 3.0)); aboveCount = 0; }
+  else {
+    aboveCount++;
+    if (aboveCount >= 3 && !speechStarted) { speechStarted = true; speechStartTs = now; }
+    if (speechStarted) { lastVoiceTs = now; pulse = Math.min(1, rms * 10); if (state === "idle") setState("listening"); }
   }
   if (speechStarted) {
     silenceDeadline = lastVoiceTs + SILENCE * 1000;
@@ -5889,6 +6019,12 @@ function finishRecording() {
   pausedForBot = true; speechStarted = false; silenceDeadline = 0;
   mediaRec.onstop = function () {
     if (dur < 350) { pausedForBot = false; setState("idle"); beginRecording(); return; }
+    if (wavMode && pcmChunks.length) {
+      const blob = pcmToWav(pcmChunks, ac.sampleRate);
+      const fr = new FileReader();
+      fr.onload = function () { submitAudio(String(fr.result).split(",")[1], "audio/wav"); };
+      fr.readAsDataURL(blob); return;
+    }
     const blob = new Blob(chunks, { type: mime });
     const fr = new FileReader();
     fr.onload = function () { submitAudio(String(fr.result).split(",")[1], mime); };
@@ -5901,6 +6037,12 @@ function stopWhisper() {
   if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
   if (ac) { try { ac.close(); } catch (e) {} ac = null; }
   analyser = null; clearInterval(vadTimer); vadTimer = null;
+  try { pcmNode && pcmNode.disconnect(); } catch (e) {}
+  pcmNode = null;
+  try { pcmGain && pcmGain.disconnect(); } catch (e) {}
+  pcmGain = null;
+  if (pcmUrl) { try { URL.revokeObjectURL(pcmUrl); } catch (e) {} pcmUrl = null; }
+  pcmModuleLoaded = false; micSrc = null; wavMode = false; pcmChunks = [];
 }
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -6941,7 +7083,14 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                      key="voz_ao_vivo_toggle"):
             _voz_ao_vivo.alternar(_est)
             st.rerun()
-        st.caption(_voz_ao_vivo.resumo_estado(_est))
+        st.caption(_voz_filtros.resumo_estado_melhorado(_est)) \
+            if _voz_filtros else st.caption(_voz_ao_vivo.resumo_estado(_est))
+        # B5: guardar — sem o módulo não há indicador; o caption com
+        # ternário acima já cobre o caso (sem ele, AttributeError).
+        if _voz_filtros:
+            _ind = _voz_filtros.indicador(_est)
+            st.markdown(f"<span style='color:{_ind['cor']};font-weight:600'>"
+                        f"{_ind['texto_completo']}</span>", unsafe_allow_html=True)
         # A cada rerun, respeita a parada automática:
         _parar, _mot = _voz_ao_vivo.verificar_limites(_est)
         if _parar:
@@ -6970,39 +7119,81 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
         if _voz_ao_vivo is not None and ev.get("live_toggle"):
             _voz_ao_vivo.alternar(_est)
             st.rerun()
+        elif ev.get("mic_broken"):
+            # JS-3: o iframe avisa quando o microfone parou; o Python
+            # desliga o modo com o motivo. Guardas (n5): sem o modulo
+            # da voz ao vivo _est e None — sem elas, AttributeError.
+            if _voz_ao_vivo is not None:
+                _voz_ao_vivo.desligar(_est, motivo=ev.get("motivo") or "microfone falhou")
+            st.session_state.avatar_reply = _voz_filtros.mensagem_parada(_est) \
+                if (_voz_filtros and _est is not None) else "⏸️ Parei de escutar."
+            st.rerun()
         elif ev.get("audio"):
             if _voz_ao_vivo is not None:
-                # Voz ao vivo (P4): turno completo pelo modulo.
-                # n3: o try/except do base64.b64decode e o do codigo
-                # atual (app.py:6640-6643): audio malformado vira
-                # b"" e erro honesto, nunca levanta aqui.
+                # B3 (n3 da voz ao vivo): o try/except do base64.b64decode
+                # e o do P4 (PR-prep app.py:6724–6727) — audio malformado
+                # vira b"" e erro honesto, nunca levanta aqui.
                 try:
                     raw = base64.b64decode(ev["audio"])
                 except Exception:
                     raw = b""
-                _r = _voz_ao_vivo.executar_turno(
-                    _est, raw, ev.get("mime", ""),
-                    transcrever=transcrever_audio, processar=processar_prompt,
-                    # N1: so sintetiza Edge quando o motor escolhido
-                    # for Edge (app.py:6653). Com TTS do navegador o
-                    # adaptador devolve None e o JS fala pela voz do
-                    # navegador, como hoje — sem chamadas Edge a toa
-                    # e sem o dreno sintetizar pendentes.
-                    sintetizar_pedaco=_voz_ao_vivo.adaptador_tts(
-                        _edge_sintetizar_pedaco, tts_engine == "edge"),
-                    dividir_em_frases=_dividir_em_frases,
-                    limpar_para_fala=_limpar_para_fala, voz=voz, rate=tts_rate)
-                if _r["ignorado"]:
+                _filt = _voz_filtros.preparar_turno(_est, raw, ev.get("mime", "")) \
+                    if _voz_filtros else {"acao": "passar", "audio": raw,
+                                         "mime": ev.get("mime", ""), "mensagem": None, "meta": {}}
+                if _filt["acao"] == "ignorar":
                     pass  # modo desligado: não faz nada
-                else:
-                    st.session_state.avatar_reply = _r["resposta"]
+                elif _filt["acao"] == "so_ruido":
+                    _voz_filtros.definir_fase(_est, "ouvindo_ruido")
+                    st.session_state.avatar_reply = _filt["mensagem"]
                     st.session_state.avatar_reply_id = ev["id"]
-                    st.session_state.avatar_audio = _r["audio"]
-                    st.session_state.avatar_audio_id = st.session_state.get("avatar_audio_id", 0) + 1
-                    st.session_state.avatar_audio_pendentes = _r["pendentes"]
-                    st.session_state.avatar_audio_voz = voz
-                    st.session_state.avatar_audio_rate = tts_rate
-                    st.session_state.avatar_transcript = _r["texto"] or ""
+                    st.session_state.avatar_transcript = ""
+                    st.rerun()
+                elif _filt["acao"] == "erro":
+                    st.session_state.avatar_reply = _filt["mensagem"]
+                    st.session_state.avatar_reply_id = ev["id"]
+                    st.rerun()
+                else:
+                    # B5: guardar — com _voz_filtros is None o fallback é
+                    # "passar" e cai aqui; sem guarda, AttributeError no
+                    # rerun (o módulo pode faltar se o upload falhar na PR).
+                    if _voz_filtros:
+                        _voz_filtros.definir_fase(_est, "transcrevendo")
+                    _ctx = [m.get("content", "") for m in
+                            st.session_state.get("messages", [])[-6:]]
+                    _tr = _voz_filtros.adaptador_transcrever(
+                        transcrever_audio_meta, contexto=_ctx) if _voz_filtros \
+                        else transcrever_audio
+                    _r = _voz_ao_vivo.executar_turno(
+                        _est, _filt["audio"], _filt["mime"],
+                        transcrever=_tr, processar=processar_prompt,
+                        # B4 (N1 da voz ao vivo): manter o adaptador_tts do
+                        # P4 (PR-prep app.py:6731-6736) — com TTS do
+                        # navegador, cada turno sintetizaria Edge a toa
+                        # (e o dreno sintetizaria pendentes).
+                        sintetizar_pedaco=_voz_ao_vivo.adaptador_tts(
+                            _edge_sintetizar_pedaco, tts_engine == "edge"),
+                        dividir_em_frases=_dividir_em_frases,
+                        limpar_para_fala=_limpar_para_fala, voz=voz, rate=tts_rate)
+                    if _r["ignorado"]:
+                        pass  # modo desligado: não faz nada
+                    else:
+                        st.session_state.avatar_reply = _r["resposta"]
+                        st.session_state.avatar_reply_id = ev["id"]
+                        st.session_state.avatar_audio = _r["audio"]
+                        st.session_state.avatar_audio_id = st.session_state.get("avatar_audio_id", 0) + 1
+                        st.session_state.avatar_audio_pendentes = _r["pendentes"]
+                        st.session_state.avatar_audio_voz = voz
+                        st.session_state.avatar_audio_rate = tts_rate
+                        st.session_state.avatar_transcript = _r["texto"] or ""
+                        st.rerun()
+                    # B5: guardar como acima — sem o módulo, segue o P4
+                    # sem indicador de fase (o turno não pode quebrar).
+                    if _r["ok"]:
+                        if _voz_filtros:
+                            _voz_filtros.definir_fase(_est, "falando")
+                    elif not _r["desligou"]:
+                        if _voz_filtros:
+                            _voz_filtros.definir_fase(_est, "ouvindo")  # N4: volta a ouvir
                     st.rerun()
             else:
                 # Sem o modulo: caminho atual (um turno de voz avulso).
