@@ -1,1 +1,16 @@
-ewogICJqb2JfaWQiOiAiUFQtMjAyNjEyMTAtMjAzMTU3LTk5NkEiLAogICJzdGF0dXMiOiAicHJvbnRvIiwKICAidmVyZWRpdG8iOiB7CiAgICAiYWNhbyI6ICJJR05PUkFSIiwKICAgICJ2YWdhIjogbnVsbCwKICAgICJtb3Rpdm8iOiAiVVZYWSDDqSBFVE4gYWxhdmFuY2FkbyBkZSB2b2xhdGlsaWRhZGUgY29tIGRlY2FpbWVudG8gZXN0cnV0dXJhbDogbyBzYWx0byBkZSArMjQsNjglIGVtIDI0aCBqw6EgcmVhbGl6b3UgbyBwaWNvIGRvIFZJWCAoKzI2LDUlIGhvamUsIENQSSAzLDclICsgRmVkIGhhd2tpc2ggKyBwYXVzYSBkYSBOc2NhbGUgbm8gZmluYW5jaWFtZW50byBkZSBJQSkuIEVudHJhciBhZ29yYSDDqSBwZXJzZWd1aXIgbyB0b3BvIGRlIHVtIHNwaWtlIGRlIG1lZG8uIFNlbSBBVFIvYWx2by9zdG9wIG5vIGpvYiwgbyBSOlIgbMOtcXVpZG8gbsOjbyDDqSB2ZXJpZmljw6F2ZWwgKHBpc28gdmlnZW50ZSAxLDB4IHBhcmEgfHNjb3JlfCA0IG7Do28gY29tcHJvdmFkbykuIExlcXVlIGNoZWlvIGUgdmFnYSAxIHRyYXZhZGEgZW0gQlRXVVNEVCAoKzM0LDg0JSBlbSAyNGgpIHNlbSBkZWNpc8OjbyBkbyBncnVwbyBwYXJhIGRlc3RyYXZhciwgZW50w6NvIGEgdHJvY2EgZXN0w6EgYmxvcXVlYWRhLiBSZWxheGFtZW50bzogZXN0cml0bzsgcXVhbGlkYWRlOiB0w6ljbmljbyBmb3J0ZSwgUjpSIGZyYWNvOyBSIGVtIFVTRFQ6IG7Do28gY2FsY3Vsw6F2ZWwgc2VtIHN0b3AuIiwKICAgICJkZXN0cmF2YXIiOiBudWxsCiAgfSwKICAiYXJxdWl2byI6IG51bGwsCiAgIm1pbWUiOiBudWxsLAogICJ0ZXh0byI6ICIiLAogICJlcnJvIjogbnVsbCwKICAidmVyc2FvX3Byb3RvY29sbyI6IDEsCiAgImNvbmNsdWlkb19lbSI6ICIyMDI2LTEyLTEwVDIwOjM0OjAwLTAzOjAwIgp9Cg==
+{
+  "job_id": "PT-20261210-203157-996A",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "UVXY é ETN alavancado de volatilidade com decaimento estrutural: o salto de +24,68% em 24h já realizou o pico do VIX (+26,5% hoje, CPI 3,7% + Fed hawkish + pausa da Nscale no financiamento de IA). Entrar agora é perseguir o topo de um spike de medo. Sem ATR/alvo/stop no job, o R:R líquido não é verificável (piso vigente 1,0x para |score| 4 não comprovado). Leque cheio e vaga 1 travada em BTWUSDT (+34,84% em 24h) sem decisão do grupo para destravar, então a troca está bloqueada. Relaxamento: estrito; qualidade: técnico forte, R:R fraco; R em USDT: não calculável sem stop.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-10T20:34:00-03:00"
+}
