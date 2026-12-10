@@ -1099,6 +1099,63 @@ def _limpar_termo_album(termo):
     return termo
 
 
+# ---------------------------------------------------------------------------
+# Guarda de precedencia MIDIA x Spotify (2026-12-10, follow-up da #121)
+# ---------------------------------------------------------------------------
+# "coloca alguem do lado como se fosse numa praia" caia no ramo
+# generico "toca X" de _detectar_spotify (o verbo "coloca" + o resto
+# como nome de faixa) e virava busca no Spotify ("Alguem Me Disse")
+# em vez de chegar no resolver de midia, que responde com honestidade
+# pedindo a foto. As SEMENTES canonicas sao a fonte da verdade (o
+# mesmo casar_gatilhos com a guarda N1 de pergunta que o resolver
+# usa); o detector nao duplica a lista de gatilhos.
+_SKILLS_MOD = None
+_SKILLS_MOD_TENTADO = False
+
+
+def _skills_mod():
+    """Modulo canonico das skills (SEMENTES + casar_gatilhos), lazy.
+
+    Importacao tardia com cache: zeus_cerebro_skills e puro (so
+    stdlib) e nao importa zeus_intencoes, entao nao ha ciclo. Sem o
+    modulo, a guarda nao existe (fail-open para o Spotify, como
+    antes). Nunca levanta.
+    """
+    global _SKILLS_MOD, _SKILLS_MOD_TENTADO
+    if _SKILLS_MOD_TENTADO:
+        return _SKILLS_MOD
+    _SKILLS_MOD_TENTADO = True
+    _m = None
+    try:
+        import zeus_cerebro_skills as _m
+    except Exception:
+        try:
+            from agentes import zeus_cerebro_skills as _m
+        except Exception:
+            _m = None
+    _SKILLS_MOD = _m
+    return _SKILLS_MOD
+
+
+def _casa_semente_midia(texto, _mod=None):
+    """True se a frase casa com alguma SEMENTE de midia.
+
+    Usa o casar_gatilhos canonico (fronteira de palavra + guarda N1:
+    pergunta nao dispara). ``_mod`` e injecao para teste; sem ele, o
+    modulo e carregado lazy. Nunca levanta.
+    """
+    mod = _mod if _mod is not None else _skills_mod()
+    if mod is None:
+        return False
+    try:
+        for _semente in (getattr(mod, "SEMENTES", None) or []):
+            if mod.casar_gatilhos(texto, _semente):
+                return True
+    except Exception:
+        return False
+    return False
+
+
 def _detectar_spotify(texto):
     """Comandos de Spotify em linguagem natural.
 
@@ -1113,6 +1170,13 @@ def _detectar_spotify(texto):
     # ancorados, para nao quebrar o volume nem poluir os termos de
     # busca. Nenhum nome real de musica/album/playlist e "spotify".
     texto = re.sub(r"\s+(?:(?:no|do|em)\s+)?(?:meu\s+)?spotify\b", "", texto).strip()
+
+    # Precedencia MIDIA x Spotify: um pedido de midia (sementes) nunca
+    # e comando de Spotify -- devolve None para o fluxo normal levar a
+    # frase ao resolver de midia (skill-first). Sem o modulo de skills,
+    # a guarda nao existe e o comportamento e o de antes.
+    if _casa_semente_midia(texto):
+        return None
 
     # Capacidade, nao acao: "voce consegue tocar musica?" -> None.
     if re.search(r"\bvoce consegue\b|\bconsegue (?:tocar|pausar|colocar)\b"
