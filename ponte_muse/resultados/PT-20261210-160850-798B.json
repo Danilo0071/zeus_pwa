@@ -1,1 +1,16 @@
-ewogICJqb2JfaWQiOiAiUFQtMjAyNjEyMTAtMTYwODUwLTc5OEIiLAogICJzdGF0dXMiOiAicHJvbnRvIiwKICAidmVyZWRpdG8iOiB7CiAgICAiYWNhbyI6ICJBQ0VJVEFSIiwKICAgICJ2YWdhIjogbnVsbCwKICAgICJtb3Rpdm8iOiAiQUxMTyBlbSBxdWVkYSBmb3J0ZSAoc2NvcmUgLTQsIHRvZG9zIG9zIGNvbXBvbmVudGVzIG5lZ2F0aXZvcywgLTI5JSBlbSAyNGgsIHZvbHVtZSBVUyQgMTg3IG1pKSDigJQgYWNoYWRvIHbDoWxpZG8sIHZhbGUgYWNvbXBhb mhhci4gTWFzIG8gc2hvcnQgYWdvcmEsIG5hIG3DrW5pbWEgZG8gZGlhICgwLDEyOCDigJMwLDEzMCksIG7Do28gcGFzc2Egbm8gcGlzbyBSOlIgMSw4eDogc3RvcCAyeCBBVFIgZmljYXJpYSBsb25nZSBlIG8gYWx2byBuYSBiYXNlIHByw6ktcHVtcCAofjAuLDEwOCkgZMOhIH4xLDB4LCBjb20gYWx0byByaXN jbyBkZSByZXBpcXVlIGFw w7NzIC0yOSUgc2VtIGNhdGFsaXNhZG9yIGNvbmZpcm1hZG8gKGZyZXNjbyB2ZXJpZmljYWRvIGFnb3JhOiBwcmUgw7dvIHBlcnRvIGRhIG3DrW5pbWEgMjRoLCBzZW0gbm90w61jaWEgZG8gZHJpdmVyKS4gUmVsYXhhbWVudG86IGNvbnZpY8Onw6NvIGFsdGEsIHRpbWluZyBydWltOyBSLVIgfjEuMHg7IHF1YWxpZGFkZTogY29udGludWHDp8OjbyBzZW0gZW50cmFkYS4gU2VtIG9jdXBhciB2YWdhOyByZWF2YWxpYXIgYXDDs3MgcmVwaXF1ZS9yZXRlc3RlIG5hIHByw7N4aW1hIHZhcnJlZHVyYS4iLAogICAgImRlc3RyYXZhcjUiOiBudWxsCiAgfSwKICAiYXJxdWl2byI6IG51bGwsCiAgIm1pbWUiOiBudWxsLAogICJ0ZXh0byI6ICIiLAogICJlcnJvIjogbnVsbCwKICAidmVyc2FvX3Byb3RvY29sbyI6IDEsCiAgImNvbmNsdWlkb19lbSI6ICIyMDI2LTEyLTEwVDE2OjEzOjQxLTAzOjAwIgp9Cg==
+{
+  "job_id": "PT-20261210-160850-798B",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": null,
+    "motivo": "ALLO em queda forte (score -4, todos os componentes negativos, -29% em 24h, volume US$ 187 mi) — achado válido, vale acompanhar. Mas o short agora, na mínima do dia (0,128–0,130), não passa no piso R:R 1,8x: stop 2x ATR ficaria longe e o alvo na base pré-pump (~0,108) dá ~1,0x, com alto risco de repique após -29% sem catalisador confirmado (fresco verificado agora: preço perto da mínima 24h, sem notícia do driver). Relaxamento: convicção alta, timing ruim; R:R ~1,0x; qualidade: continuação sem entrada. Sem ocupar vaga; reavaliar após repique/reteste na próxima varredura.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-10T16:13:41-03:00"
+}
