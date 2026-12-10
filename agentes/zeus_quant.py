@@ -247,17 +247,67 @@ def inclinacao_ema200(fechamentos_1h):
     return round((atual / antigo - 1.0) * 100.0, 3)
 
 
-def suporte_resistencia(altas, baixas, n=20):
-    """(suporte, resistencia): min das minimas / max das maximas dos
-    ultimos n candles. (None, None) sem dados."""
+def suporte_resistencia(altas, baixas, n=20, preco=None):
+    """(suporte, resistencia): niveis TESTADOS mais proximos do preco.
+
+    Conserto RR-NIVEL-REAL (2026-12-10): o extremo de 20h (min das
+    minimas / max das maximas) E o preco quando a moeda faz extremos
+    novos — o alvo estrutural vira ~0 e o piso R:R veta exatamente os
+    setups de tendencia forte que o grupo quer (ALLO short, BTW long).
+    Por isso os niveis sao os extremos testados mais proximos: o maior
+    swing low abaixo do preco (suporte) e o menor swing high acima do
+    preco (resistencia). Swing = candle cuja minima/maxima e <=/>= a
+    dos dois vizinhos (o nivel segurou e o preco reagiu). O candle
+    corrente (ultimo) nunca conta — o extremo dele ainda esta sendo
+    formado, e e justamente ele que degenerava o alvo.
+    Sem nivel testado de um lado, cai para o extremo de 20h daquele
+    lado (comportamento da base; o portao R:R veta se for degenerado).
+    Em caso saudavel (os extremos de 20h sao os niveis testados mais
+    proximos) o resultado e IDENTICO ao da base.
+    preco: preco de referencia; None = ponto medio do ultimo candle.
+    A distancia do stop NAO e filtrada aqui: a funcao nao sabe o lado
+    nem o stop, e o portao R:R (inalterado) ja impoe a economia por
+    lado — um nivel mais perto que o stop da R:R abaixo do piso e e
+    vetado. (None, None) sem dados. Nunca levanta."""
     try:
-        h = [float(v) for v in (altas or [])][-int(n):]
-        l = [float(v) for v in (baixas or [])][-int(n):]
+        h = [float(v) for v in (altas or [])]
+        l = [float(v) for v in (baixas or [])]
     except (TypeError, ValueError):
         return None, None
     if not h or not l:
         return None, None
-    return min(l), max(h)
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        n = 20
+    if n < 1:
+        n = 20
+    # Extremos de 20h (base): fallback e caso saudavel.
+    sup20 = min(l[-n:])
+    res20 = max(h[-n:])
+    # Preco de referencia.
+    p = _num(preco)
+    if p is None or p <= 0:
+        p = (h[-1] + l[-1]) / 2.0
+        if p <= 0:
+            return sup20, res20
+    # Niveis testados mais proximos (busca no historico inteiro
+    # entregue — o proximo nivel fica alem da janela de 20h).
+    m = min(len(h), len(l))
+    sup = None
+    res = None
+    for i in range(1, m - 1):
+        if l[i] <= l[i - 1] and l[i] <= l[i + 1] and l[i] < p:
+            if sup is None or l[i] > sup:
+                sup = l[i]
+        if h[i] >= h[i - 1] and h[i] >= h[i + 1] and h[i] > p:
+            if res is None or h[i] < res:
+                res = h[i]
+    if sup is None:
+        sup = sup20
+    if res is None:
+        res = res20
+    return sup, res
 
 
 def nivel_redondo_proximo(preco):
