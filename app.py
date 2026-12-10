@@ -102,6 +102,19 @@ except Exception:
         _cerebro_catalogo = None
         ZEUS_CEREBRO_OK = False
 
+# Voz ao vivo (modo continuo, maos livres): modulo puro em
+# agentes/zeus_voz_ao_vivo.py. Import tolerante, mesmo padrao dos
+# imports do cerebro (pacote `agentes` e, se falhar, flat): sem o
+# modulo, o modo ao vivo fica indisponivel e o resto do app
+# continua igual.
+try:
+    from agentes import zeus_voz_ao_vivo as _voz_ao_vivo
+except Exception:
+    try:
+        import zeus_voz_ao_vivo as _voz_ao_vivo
+    except Exception:
+        _voz_ao_vivo = None  # sem o modulo, o modo ao vivo fica indisponivel
+
 # PONTE MUSE (lote unico): import tolerante do modulo da ponte, no
 # mesmo padrao do cerebro acima (pacote `agentes`, fallback flat).
 # O RELATORIO §5.1 usa _G["_ponte_muse"] mas nao trazia o hunk de
@@ -5501,6 +5514,7 @@ let initialized = false, lastReplyId = 0, pendingEl = null, pendingUserEl = null
 let state = "idle", pulse = 0;
 let speakUntil = 0, speakEndTimer = null;
 let micOn = false, pausedForBot = false, buffer = "", silenceTimer = null, silenceDeadline = 0, thinkTimer = null, lastAfter = 0;
+let liveMode = false, liveNonce = 0;  // Voz ao vivo (P5): espelho de session_state.voz_ao_vivo.
 // Voz (2ª entrada): estado do re-arme/recuperação do microfone —
 // ver ensureMicAlive()/micBroken() mais abaixo.
 let micRecovering = false, micDeadTicks = 0, micLastRecoverTs = 0, micBrokenFlag = false;
@@ -5568,6 +5582,24 @@ window.addEventListener("message", function (e) {
   if (a.avatar) { avatar = a.avatar; applyAvatar(); try { onResize(); __zeusLastRender = 0; } catch (e) {} }
   else if (!initialized) { avatar = "zeus_muse"; applyAvatar(); }
   SILENCE = a.silence_s || 2; STT = a.stt_engine || "whisper"; TTS = a.tts_engine || "edge"; TTS_RATE = a.tts_rate || 1;
+  // Voz ao vivo (P5): o Python e a fonte da verdade. live_mode
+  // liga/desliga o microfone por args (vale ja no primeiro
+  // render apos remontar, antes do early-return de !initialized);
+  // live_nonce sobe a cada ligar/desligar.
+  if (typeof a.live_mode === "boolean") {
+    if (a.live_mode !== liveMode) {
+      liveMode = a.live_mode; liveNonce = a.live_nonce || 0;
+      if (!liveMode) {
+        // Mesmo caminho do toggle off do botao do microfone.
+        micOn = false; micBtn.classList.remove("on"); micBrokenFlag = false;
+        clearTimeout(silenceTimer); silenceDeadline = 0;
+        try { rec && rec.stop(); } catch (e) {}
+        stopWhisper();
+        if (state === "listening") setState("idle");
+        renderStatus();
+      } else if (!micOn && !micBrokenFlag) { autoLive(); }
+    } else if (typeof a.live_nonce === "number") { liveNonce = a.live_nonce; }
+  }
   voiceSel.style.display = (TTS === "browser") ? "block" : "none";
   if (!initialized) {
     initialized = true;
@@ -5743,6 +5775,23 @@ function pickMime() {
 // retoma tudo antes de gravar. O re-arme antigo chamava
 // beginRecording() direto e morria em silêncio nesses casos — é a
 // hipótese principal (H1) da 2ª entrada de voz seguida surda no app.
+// Voz ao vivo (P5): auto-inicio apos remontar o iframe. Mesmo
+// inicio do botao do microfone; sem gesto novo (a permissao ja
+// foi dada quando o modo foi ligado). Se falhar, cai em
+// MICROFONE BLOQUEADO com honestidade (micBroken).
+async function autoLive() {
+  if (!liveMode || micOn || micBrokenFlag) return;
+  micOn = true; micBtn.classList.add("on");
+  pausedForBot = false; buffer = "";
+  try {
+    micBrokenFlag = false;
+    unlockAudio();
+    if (STT === "whisper") await micStartWhisper(); else rec.start();
+  } catch (e) {
+    micOn = false; micBtn.classList.remove("on"); micBrokenFlag = true; statusEl.textContent = "STATUS: MICROFONE BLOQUEADO"; return;
+  }
+  renderStatus();
+}
 async function ensureMicAlive() {
   const dead = !stream || stream.getTracks().length === 0 ||
     stream.getTracks().every(function (t) { return t.readyState === "ended"; });
@@ -5882,6 +5931,14 @@ if (SR) {
 
 micBtn.addEventListener("click", async function () {
   unlockAudio();
+  if (liveMode) {
+    // Voz ao vivo (P5): com o modo ligado, o botao NAO alterna
+    // micOn direto — pede ao Python para desligar o modo; o
+    // microfone so para quando live_mode voltar false nos args
+    // (fonte da verdade: Python).
+    sendMsg("streamlit:setComponentValue", { value: { id: Date.now(), live_toggle: true }, dataType: "json" });
+    return;
+  }
   micOn = !micOn; micBtn.classList.toggle("on", micOn);
   if (micOn) {
     pausedForBot = false; buffer = "";
@@ -6870,6 +6927,25 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
             st.session_state.avatar_audio = _lista
             st.session_state.avatar_audio_id = st.session_state.get("avatar_audio_id", 0) + 1
         st.session_state.avatar_audio_pendentes = _pendentes[1:]
+    # Voz ao vivo (P2): estado em session_state + botao + status.
+    # Sem o modulo, mostra indisponivel e o resto segue igual.
+    _est = None
+    if _voz_ao_vivo is None:
+        st.caption("⚠️ Voz ao vivo indisponível")
+    else:
+        _ss = st.session_state
+        if "voz_ao_vivo" not in _ss:
+            _ss["voz_ao_vivo"] = _voz_ao_vivo.novo_estado()
+        _est = _ss["voz_ao_vivo"]
+        if st.button("🎙️ Voz ao vivo: LIGAR" if not _est["ativo"] else "⏹️ Parar voz ao vivo",
+                     key="voz_ao_vivo_toggle"):
+            _voz_ao_vivo.alternar(_est)
+            st.rerun()
+        st.caption(_voz_ao_vivo.resumo_estado(_est))
+        # A cada rerun, respeita a parada automática:
+        _parar, _mot = _voz_ao_vivo.verificar_limites(_est)
+        if _parar:
+            _voz_ao_vivo.desligar(_est, motivo=_mot)
     comp = _avatar_component(_html_hash)
     ev = comp(
         avatar=avatar_key,
@@ -6884,48 +6960,112 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
         audio_list=st.session_state.get("avatar_audio"),
         audio_id=st.session_state.get("avatar_audio_id", 0),
         audio_mime="audio/mpeg",
+        **(_voz_ao_vivo.args_componente(_est) if _voz_ao_vivo is not None else {}),
         transcript=st.session_state.get("avatar_transcript"),
         key=f"zeus_avatar_{_html_hash}",
         default=None,
     )
     if ev and ev.get("id") != st.session_state.get("last_event_id"):
         st.session_state.last_event_id = ev["id"]
-        texto, resposta, veio_de_audio = ev.get("text"), "", bool(ev.get("audio"))
-        if veio_de_audio:
-            try:
-                raw = base64.b64decode(ev["audio"])
-            except Exception:
-                raw = b""
-            texto, erro = transcrever_audio(raw, ev.get("mime", ""))
-            if erro:
-                resposta, texto = f"⚠️ {erro}", None
-            elif not texto:
-                resposta = "⚠️ Não consegui entender. Pode repetir?"
-        if texto:
-            resposta = processar_prompt(texto)
-        audio = None
-        pendentes = []
-        if texto and tts_engine == "edge" and not resposta.startswith(("❌", "⚠️")):
-            # Fala a resposta INTEIRA, sem o corte de 700 caracteres:
-            # sintetiza só o primeiro pedaço agora (primeira fala
-            # rápida) e deixa o resto para o dreno acima. Se o
-            # primeiro pedaço falhar, audio fica None e o JS cai
-            # para a voz do navegador com o texto completo.
-            _pedacos = _dividir_em_frases(_limpar_para_fala(resposta))
-            if _pedacos:
-                _mp3_0 = _edge_sintetizar_pedaco(_pedacos[0], voz, tts_rate)
-                if _mp3_0:
-                    audio = [base64.b64encode(_mp3_0).decode()]
-                    pendentes = _pedacos[1:]
-        st.session_state.avatar_reply = resposta
-        st.session_state.avatar_reply_id = ev["id"]
-        st.session_state.avatar_audio = audio
-        st.session_state.avatar_audio_id = st.session_state.get("avatar_audio_id", 0) + 1
-        st.session_state.avatar_audio_pendentes = pendentes
-        st.session_state.avatar_audio_voz = voz
-        st.session_state.avatar_audio_rate = tts_rate
-        st.session_state.avatar_transcript = texto if veio_de_audio else ""
-        st.rerun()
+        if _voz_ao_vivo is not None and ev.get("live_toggle"):
+            _voz_ao_vivo.alternar(_est)
+            st.rerun()
+        elif ev.get("audio"):
+            if _voz_ao_vivo is not None:
+                # Voz ao vivo (P4): turno completo pelo modulo.
+                # n3: o try/except do base64.b64decode e o do codigo
+                # atual (app.py:6640-6643): audio malformado vira
+                # b"" e erro honesto, nunca levanta aqui.
+                try:
+                    raw = base64.b64decode(ev["audio"])
+                except Exception:
+                    raw = b""
+                _r = _voz_ao_vivo.executar_turno(
+                    _est, raw, ev.get("mime", ""),
+                    transcrever=transcrever_audio, processar=processar_prompt,
+                    # N1: so sintetiza Edge quando o motor escolhido
+                    # for Edge (app.py:6653). Com TTS do navegador o
+                    # adaptador devolve None e o JS fala pela voz do
+                    # navegador, como hoje — sem chamadas Edge a toa
+                    # e sem o dreno sintetizar pendentes.
+                    sintetizar_pedaco=_voz_ao_vivo.adaptador_tts(
+                        _edge_sintetizar_pedaco, tts_engine == "edge"),
+                    dividir_em_frases=_dividir_em_frases,
+                    limpar_para_fala=_limpar_para_fala, voz=voz, rate=tts_rate)
+                if _r["ignorado"]:
+                    pass  # modo desligado: não faz nada
+                else:
+                    st.session_state.avatar_reply = _r["resposta"]
+                    st.session_state.avatar_reply_id = ev["id"]
+                    st.session_state.avatar_audio = _r["audio"]
+                    st.session_state.avatar_audio_id = st.session_state.get("avatar_audio_id", 0) + 1
+                    st.session_state.avatar_audio_pendentes = _r["pendentes"]
+                    st.session_state.avatar_audio_voz = voz
+                    st.session_state.avatar_audio_rate = tts_rate
+                    st.session_state.avatar_transcript = _r["texto"] or ""
+                    st.rerun()
+            else:
+                # Sem o modulo: caminho atual (um turno de voz avulso).
+                texto, resposta, veio_de_audio = ev.get("text"), "", True
+                try:
+                    raw = base64.b64decode(ev["audio"])
+                except Exception:
+                    raw = b""
+                texto, erro = transcrever_audio(raw, ev.get("mime", ""))
+                if erro:
+                    resposta, texto = f"⚠️ {erro}", None
+                elif not texto:
+                    resposta = "⚠️ Não consegui entender. Pode repetir?"
+                if texto:
+                    resposta = processar_prompt(texto)
+                audio = None
+                pendentes = []
+                if texto and tts_engine == "edge" and not resposta.startswith(("❌", "⚠️")):
+                    # Fala a resposta INTEIRA, sem o corte de 700 caracteres:
+                    # sintetiza só o primeiro pedaço agora (primeira fala
+                    # rápida) e deixa o resto para o dreno acima. Se o
+                    # primeiro pedaço falhar, audio fica None e o JS cai
+                    # para a voz do navegador com o texto completo.
+                    _pedacos = _dividir_em_frases(_limpar_para_fala(resposta))
+                    if _pedacos:
+                        _mp3_0 = _edge_sintetizar_pedaco(_pedacos[0], voz, tts_rate)
+                        if _mp3_0:
+                            audio = [base64.b64encode(_mp3_0).decode()]
+                            pendentes = _pedacos[1:]
+                st.session_state.avatar_reply = resposta
+                st.session_state.avatar_reply_id = ev["id"]
+                st.session_state.avatar_audio = audio
+                st.session_state.avatar_audio_id = st.session_state.get("avatar_audio_id", 0) + 1
+                st.session_state.avatar_audio_pendentes = pendentes
+                st.session_state.avatar_audio_voz = voz
+                st.session_state.avatar_audio_rate = tts_rate
+                st.session_state.avatar_transcript = texto if veio_de_audio else ""
+                st.rerun()
+        elif ev.get("text"):
+            # N5: caminho de texto INTACTO, igual ao atual
+            # (app.py:6636-6678): texto digitado na caixa do avatar
+            # -> processar_prompt -> TTS (so Edge, mesma regra de
+            # :6653) -> session state -> rerun. Nao passa pelo
+            # modulo (o modulo e so para audio).
+            _texto = ev["text"]
+            _resposta = processar_prompt(_texto)
+            _audio, _pendentes = None, []
+            if _texto and tts_engine == "edge" and not _resposta.startswith(("❌", "⚠️")):
+                _pedacos = _dividir_em_frases(_limpar_para_fala(_resposta))
+                if _pedacos:
+                    _mp3_0 = _edge_sintetizar_pedaco(_pedacos[0], voz, tts_rate)
+                    if _mp3_0:
+                        _audio = [base64.b64encode(_mp3_0).decode()]
+                        _pendentes = _pedacos[1:]
+            st.session_state.avatar_reply = _resposta
+            st.session_state.avatar_reply_id = ev["id"]
+            st.session_state.avatar_audio = _audio
+            st.session_state.avatar_audio_id = st.session_state.get("avatar_audio_id", 0) + 1
+            st.session_state.avatar_audio_pendentes = _pendentes
+            st.session_state.avatar_audio_voz = voz
+            st.session_state.avatar_audio_rate = tts_rate
+            st.session_state.avatar_transcript = ""
+            st.rerun()
     elif st.session_state.get("avatar_audio_pendentes"):
         # Ainda há pedaços para sintetizar: novo rerun drena o
         # próximo (o componente já recebeu a lista atualizada).
