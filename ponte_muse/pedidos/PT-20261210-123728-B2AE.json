@@ -1,0 +1,32 @@
+{
+  "job_id": "PT-20261210-123728-B2AE",
+  "criado_em": "2026-12-10T12:37:28-03:00",
+  "criado_ts": 1796917048.4014087,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada BNBUSDT #1 1796917048",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, BNBUSDT): [BNBUSDT] [-4] SELL confirmado: score -4/4 (EMA15m, EMA1h, RSI e momentum 2h todos -1), 15m/1h/4h em baixa, preco -7,66% abaixo da EMA200 1h e volume em sp",
+  "dados": {
+    "simbolo": "BNBUSDT",
+    "lado": "SELL",
+    "preco_entrada": 443.47,
+    "qtd": 2.11,
+    "margem_usdt": 467.8609,
+    "score": -4,
+    "limiar": 2,
+    "stop_pct": 1.2,
+    "tp_pct": 2.4,
+    "motivo": "[BNBUSDT] [-4] SELL confirmado: score -4/4 (EMA15m, EMA1h, RSI e momentum 2h todos -1), 15m/1h/4h em baixa, preco -7,66% abaixo da EMA200 1h e volume em sp",
+    "fechando": false,
+    "margem_max_pct": 30.0,
+    "evento": "entrada",
+    "ts": 1796917048,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
