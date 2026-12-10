@@ -1,0 +1,21 @@
+{
+  "job_id": "PT-20261210-124448-F733",
+  "criado_em": "2026-12-10T12:44:48-03:00",
+  "criado_ts": 1796917488.7164607,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "estudo",
+  "pedido": "estudo Alavancagem na Binance Futures e gestão de risco",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é um trader especialista em futuros e alavancagem controlada. Crie e acumule um guia prático e direto em português do Brasil sobre: Alavancagem na Binance Futures e gestão de risco.\nFoque em leitura de gráficos, estrutura de mercado, pontos de entrada/saída, stop loss, alavancagem segura, impacto de taxas/funding no lucro líquido e prevenção de perdas excessivas.\nContexto atual e fontes diretas:\nBinance BTCUSDT: preço=47610.40 | var24h=-5.995% | máx24h=50990.00 | mín24h=47436.00 | vol24h=3188837.2294 | Mark=47660.85342391 | FundingRate=+0.0100%\nA alavancagem na Binance Futures amplifica lucros e perdas, sendo um instrumento de alto risco que deve ser usado com cautela. A Binance oferece diferentes níveis de alavancagem, e é importante escolher um nível adequado ao seu perfil de risco e experiência. A gestão de risco é essencial na negociação de futuros, e a Binance atualiza frequentemente alavancagem e margens para melhorar a gestão de risco e a estabilidade do mercado de futuros, alinhando as condições de negociação com o perfil de volatilidade e liquidez dos ativos.\n- Binance Futures - cryptobrasil.wiki: # Binance Futures\n## Alavancagem\nEmbora a alavancagem possa amplificar seus lucros, ela também amplifica suas perdas. É um instrumento de alto risco e deve ser usado com cautela. A Binance oferece diferentes níveis de alavancagem, e é importante esco\n- Binance atualiza alavancagem e margens em contratos futuros USDⓈ-M | StableNews: # Binance atualiza alavancagem e margens em contratos futuros USDⓈ-M\nA Binance alerta que posições abertas antes da atualização serão afetadas e que ordens automáticas de grid podem expirar devido às mudanças. Os usuários são orientados a revisar e a\n",
+  "dados": {
+    "tema": "Alavancagem na Binance Futures e gestão de risco",
+    "base_anterior": "",
+    "licoes_txt": "",
+    "contexto": "Binance BTCUSDT: preço=47610.40 | var24h=-5.995% | máx24h=50990.00 | mín24h=47436.00 | vol24h=3188837.2294 | Mark=47660.85342391 | FundingRate=+0.0100%\nA alavancagem na Binance Futures amplifica lucros e perdas, sendo um instrumento de alto risco que deve ser usado com cautela. A Binance oferece diferentes níveis de alavancagem, e é importante escolher um nível adequado ao seu perfil de risco e experiência. A gestão de risco é essencial na negociação de futuros, e a Binance atualiza frequentemente alavancagem e margens para melhorar a gestão de risco e a estabilidade do mercado de futuros, alinhando as condições de negociação com o perfil de volatilidade e liquidez dos ativos.\n- Binance Futures - cryptobrasil.wiki: # Binance Futures\n## Alavancagem\nEmbora a alavancagem possa amplificar seus lucros, ela também amplifica suas perdas. É um instrumento de alto risco e deve ser usado com cautela. A Binance oferece diferentes níveis de alavancagem, e é importante esco\n- Binance atualiza alavancagem e margens em contratos futuros USDⓈ-M | StableNews: # Binance atualiza alavancagem e margens em contratos futuros USDⓈ-M\nA Binance alerta que posições abertas antes da atualização serão afetadas e que ordens automáticas de grid podem expirar devido às mudanças. Os usuários são orientados a revisar e a"
+  },
+  "chave_decisao": "estudo:alavancagem_na_binance_fu",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
