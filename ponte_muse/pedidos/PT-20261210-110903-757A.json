@@ -1,0 +1,21 @@
+{
+  "job_id": "PT-20261210-110903-757A",
+  "criado_em": "2026-12-10T11:09:03-03:00",
+  "criado_ts": 1796911743.4005237,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "estudo",
+  "pedido": "estudo Leitura de gráficos: suporte, resistência e rompimentos",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é um trader especialista em futuros e alavancagem controlada. Crie e acumule um guia prático e direto em português do Brasil sobre: Leitura de gráficos: suporte, resistência e rompimentos.\nFoque em leitura de gráficos, estrutura de mercado, pontos de entrada/saída, stop loss, alavancagem segura, impacto de taxas/funding no lucro líquido e prevenção de perdas excessivas.\nContexto atual e fontes diretas:\nBinance BTCUSDT: preço=48292.30 | var24h=-2.725% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3127360.3022 | Mark=48299.23291667 | FundingRate=+0.0060%\nThe sources explain that suporte is a price region where the price has less chance of falling due to high buying demand, while resistance is a region where the price has less chance of breaking and rising due to high selling demand. To trade using these concepts, one should wait for rejection at the support or resistance zone, confirmed by a long rejection candle. For breakouts, a strong candle closing beyond the resistance or support indicates a buy or sell, respectively. The sources do not provide specific timeframes or detailed strategies beyond these basic concepts.\n- AULA COMPLETA DE TRADING EM 30 MINUTOS | CRIPTOMOEDAS E MERCADO FUTUROS DA BINANCE: # AULA COMPLETA DE TRADING EM 30 MINUTOS / CRIPTOMOEDAS E MERCADO FUTUROS DA BINANCE\n00:10 Termos Importantes\n00:15 Price Action\n00:19 ATH (ALL TIME HIGH)\n00:25 Suporte\n00:34 Resistência\n00:43 Linhas de tendência\n00:59 Rompimento\n01:06 Figuras Gráfic\n- Suporte e resistência na prática | Blog Futura Broker: # Suporte e resistência na prática\n## Como operar suporte e resistência em opções binárias\nA chave é esperar a REJEIÇÃO. Não entre só porque o preço tocou a zona. O candle de rejeição — com pavio longo — é a confirmação de que a zona está segurando. \n",
+  "dados": {
+    "tema": "Leitura de gráficos: suporte, resistência e rompimentos",
+    "base_anterior": "",
+    "licoes_txt": "",
+    "contexto": "Binance BTCUSDT: preço=48292.30 | var24h=-2.725% | máx24h=50990.00 | mín24h=47515.20 | vol24h=3127360.3022 | Mark=48299.23291667 | FundingRate=+0.0060%\nThe sources explain that suporte is a price region where the price has less chance of falling due to high buying demand, while resistance is a region where the price has less chance of breaking and rising due to high selling demand. To trade using these concepts, one should wait for rejection at the support or resistance zone, confirmed by a long rejection candle. For breakouts, a strong candle closing beyond the resistance or support indicates a buy or sell, respectively. The sources do not provide specific timeframes or detailed strategies beyond these basic concepts.\n- AULA COMPLETA DE TRADING EM 30 MINUTOS | CRIPTOMOEDAS E MERCADO FUTUROS DA BINANCE: # AULA COMPLETA DE TRADING EM 30 MINUTOS / CRIPTOMOEDAS E MERCADO FUTUROS DA BINANCE\n00:10 Termos Importantes\n00:15 Price Action\n00:19 ATH (ALL TIME HIGH)\n00:25 Suporte\n00:34 Resistência\n00:43 Linhas de tendência\n00:59 Rompimento\n01:06 Figuras Gráfic\n- Suporte e resistência na prática | Blog Futura Broker: # Suporte e resistência na prática\n## Como operar suporte e resistência em opções binárias\nA chave é esperar a REJEIÇÃO. Não entre só porque o preço tocou a zona. O candle de rejeição — com pavio longo — é a confirmação de que a zona está segurando. "
+  },
+  "chave_decisao": "estudo:leitura_de_grficos_suport",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
