@@ -50,6 +50,25 @@ PROTOCOLO (arquivos no repo, branch main, diretorio ``ponte_muse/``):
   ``job_id`` e ``entregue_em``). O Zeus escreve o marcador DEPOIS de
   entregar; sem ele, o job seria entregue duas vezes.
 
+PONTE DE TRADE (PT-*): a mesma fila, para as decisoes de trade
+(decisao do Danilo 23:30-23:33 -03, 09/12/2026: TUDO que usa LLM no
+trade passa pela Muse via ponte, junto com a Analisa). Jobs
+``PT-AAAAMMDD-HHMMSS-XXXX``, ``origem == "trade"``, 6 tipos:
+``entrada``, ``entrada_boato``, ``saida``, ``sentimento_lote``,
+``estudo``, ``auditoria``. O pedido leva o ``prompt`` verbatim (o
+mesmo que iria para o LLM local) + ``dados`` (snapshot estruturado)
++ ``chave_decisao`` (canonica, sem preco/timestamp, para dedup).
+O resultado traz ``veredito`` (JSON) e ``arquivo``/``mime`` SEMPRE
+nulos — trade nunca devolve midia. ``validar_veredito`` valida o
+veredito por tipo (ver WORKER-TRADE.md); veredito invalido vira
+entrega de erro e o fail-safe do tipo aplica. Timeouts por tipo
+(``TIMEOUTS_TRADE``): entrada/boato/saida 10 min, sentimento 20
+min, estudo/auditoria 30 min. O marcador ``.entregue`` dos PT-*
+so e escrito pelo bot DEPOIS de aplicar o veredito (nunca ao
+apenas ler o resultado). O worker de midia IGNORA jobs PT-*
+(eles tem worker proprio a cada 2 min); ``buscar_resultados_muse``
+tambem os ignora.
+
 REGRAS DURAS (nunca relaxar):
 
 1. A ponte so e chamada quando os provedores do Zeus falharam (fim
@@ -90,7 +109,11 @@ leitura de repo publico funciona sem token.
 INTEGRACAO (descrita em RELATORIO.md, NAO aplicada aqui): o bot
 chama ``escalar_para_muse`` no fim da cascata de midia e
 ``buscar_resultados_muse`` no agendador (1x/2 min); o app faz o
-mesmo no ``processar_prompt`` e na area de rerun do chat.
+mesmo no ``processar_prompt`` e na area de rerun do chat. Trade
+(WORKER-TRADE.md): o bot escreve jobs PT-* nos 7 call sites de LLM
+do trade e aplica os vereditos via ``buscar_resultados_trade``
+(1x/20 s no agendador); o worker proprio ``zeus-ponte-trade-worker``
+roda a cada 2 min.
 """
 
 import base64
@@ -116,10 +139,13 @@ __all__ = [
     "MAX_BYTES_FOTO",
     "MAX_PENDENTES_POR_CHAT",
     "TIPOS",
+    "TIPOS_TRADE",
+    "TIMEOUTS_TRADE",
     "ORIGENS",
     "MIMES_PERMITIDOS",
     "gerar_job_id",
     "validar_pedido",
+    "validar_veredito",
     "deve_escalar",
     "buscar_duplicado_duravel",
     "escalar_para_muse",
@@ -128,6 +154,7 @@ __all__ = [
     "marcar_entregue",
     "job_expirado",
     "buscar_resultados_muse",
+    "buscar_resultados_trade",
     "mensagem_entrega",
     "adaptador_github",
 ]
@@ -149,7 +176,20 @@ MAX_BYTES_FOTO = 10 * 1024 * 1024    # foto de entrada (Telegram: <= 10 MB)
 MAX_PENDENTES_POR_CHAT = 5    # fila cheia: recusar com honestidade
 
 TIPOS = ("imagem", "video", "edicao_foto", "marketing", "avatar", "outro")
-ORIGENS = ("telegram", "app")
+ORIGENS = ("telegram", "app", "trade")
+
+# Tipos de trade (ponte PT-*): entrada, entrada_boato, saida,
+# sentimento_lote, estudo, auditoria. Timeouts por tipo (segundos):
+# entrada/boato/saida 10 min, sentimento 20 min, estudo/auditoria
+# 30 min. Fail-safe (no bot): entrada e boato fail-closed (pula o
+# trade), saida fail-safe SAIR, sentimento/estudo/auditoria
+# fail-open.
+TIPOS_TRADE = ("entrada", "entrada_boato", "saida", "sentimento_lote",
+               "estudo", "auditoria")
+TIMEOUTS_TRADE = {"entrada": 600, "entrada_boato": 600, "saida": 600,
+                  "sentimento_lote": 1200, "estudo": 1800,
+                  "auditoria": 1800}
+TIMEOUT_TRADE_MAX_SEG = 1800
 
 # mime -> extensao (a extensao do arquivo TEM que casar com o mime).
 MIMES_PERMITIDOS = {
@@ -192,11 +232,12 @@ def _normalizar_pedido(pedido):
     return re.sub(r"\s+", " ", str(pedido or "").strip().lower())
 
 
-def gerar_job_id(agora=None):
-    """ID unico e ordenavel: PM-AAAAMMDD-HHMMSS-XXXX (4 hex aleatorios)."""
+def gerar_job_id(agora=None, prefixo="PM"):
+    """ID unico e ordenavel: <prefixo>-AAAAMMDD-HHMMSS-XXXX (4 hex
+    aleatorios). ``prefixo``: "PM" (midia) ou "PT" (trade)."""
     ts = float(agora if agora is not None else time.time())
     dt = datetime.fromtimestamp(ts, tz=timezone(timedelta(hours=-3)))
-    return "PM-%s-%s" % (dt.strftime("%Y%m%d-%H%M%S"),
+    return "%s-%s-%s" % (prefixo, dt.strftime("%Y%m%d-%H%M%S"),
                          secrets.token_hex(2).upper())
 
 
@@ -205,11 +246,34 @@ def _chave_dedup(tipo, origem, chat_id, pedido):
     return hashlib.sha1(base.encode("utf-8")).hexdigest()[:16]
 
 
-def validar_pedido(tipo, pedido, foto_bytes=None, foto_mime=None):
-    """Valida o pedido antes de escrever qualquer coisa. (ok, erro)."""
+def validar_pedido(tipo, pedido, foto_bytes=None, foto_mime=None,
+                   prompt=None, dados=None):
+    """Valida o pedido antes de escrever qualquer coisa. (ok, erro).
+
+    Trade (``tipo`` em TIPOS_TRADE): ``prompt`` (o texto verbatim
+    que iria para o LLM local) e obrigatorio (1..20000 chars);
+    ``dados`` (snapshot estruturado) precisa ser dict; foto nunca
+    vale. Midia: ``prompt``/``dados`` precisam ser None.
+    """
+    if tipo in TIPOS_TRADE:
+        if foto_bytes is not None:
+            return False, "foto nao vale para trade"
+        if not isinstance(prompt, str) or not prompt.strip():
+            return False, "trade exige prompt (verbatim do LLM)"
+        if len(prompt) > 20000:
+            return False, "prompt de trade longo demais (max. 20000)"
+        if dados is not None and not isinstance(dados, dict):
+            return False, "dados de trade precisam ser dict"
+        if not str(pedido or "").strip():
+            return False, "pedido vazio"
+        if len(str(pedido)) > 2000:
+            return False, "pedido longo demais (max. 2000 caracteres)"
+        return True, None
     if tipo not in TIPOS:
         return False, "tipo invalido: %s (esperado um de %s)" % (
-            tipo, ", ".join(TIPOS))
+            tipo, ", ".join(TIPOS + TIPOS_TRADE))
+    if prompt is not None or dados is not None:
+        return False, "prompt/dados so valem para trade"
     if not str(pedido or "").strip():
         return False, "pedido vazio"
     if len(str(pedido)) > 2000:
@@ -224,6 +288,173 @@ def validar_pedido(tipo, pedido, foto_bytes=None, foto_mime=None):
         if len(foto_bytes) == 0:
             return False, "foto vazia"
     return True, None
+
+
+# ---------------------------------------------------------------------------
+# Validacao do veredito de trade (PT-*)
+# ---------------------------------------------------------------------------
+
+def _veredito_moedas(valor):
+    """Normaliza a lista de moedas de uma classificacao: lista de
+    strings maiusculas, sem vazias, sem duplicata, max. 10."""
+    saida = []
+    if isinstance(valor, (list, tuple)):
+        for item in valor:
+            try:
+                texto = str(item or "").strip().upper()
+            except Exception:
+                continue
+            if texto and len(texto) <= 20 and texto not in saida:
+                saida.append(texto)
+    return saida[:10]
+
+
+def _veredito_numero(valor):
+    """Numero finito, ou None."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    try:
+        num = float(valor)
+    except (TypeError, ValueError):
+        return None
+    if num != num or num in (float("inf"), float("-inf")):
+        return None
+    return num
+
+
+def validar_veredito(tipo, veredito, contexto=None):
+    """Valida (e normaliza) o veredito de um job de trade.
+
+    Devolve ``(ok, erro, normalizado)``. ``contexto`` (opcional):
+    ``{"lado": "BUY"|"SELL", "n_itens": int}`` — ``n_itens`` limita
+    o indice das classificacoes do lote de sentimento. Itens de
+    classificacao invalidos sao DESCARTADOS (o lote segue com os
+    validos); se nenhum restar, o veredito e invalido. Nunca levanta.
+
+    Formatos por tipo (ver WORKER-TRADE.md):
+
+    - entrada / entrada_boato: ``{"acao": "BUY"|"SELL"|"WAIT",
+      "motivo": str, "segunda_vaga": {"par": "XXXUSDT", "motivo": str}
+      | null}`` — ``segunda_vaga`` so em ``entrada``; o lado
+      oposto ao esperado NAO e erro aqui: o bot trata como WAIT
+      (veto), igual ao caminho sincrono.
+    - saida: ``{"acao": "SAIR"|"SEGURAR", "motivo": str,
+      "novo_alvo_usdt": number|null, "novo_stop_usdt": number|null}``
+    - sentimento_lote: ``{"classificacoes": [{"i": int, "sentimento":
+      "positivo"|"negativo"|"neutro", "motivo": str, "moedas": [str],
+      "tipo_evento": str|null, "moeda": str|null, "boato": bool,
+      "probabilidade": 0..100}]}``
+    - estudo / auditoria: ``{"texto": str}`` (estudo ate 20000
+      chars, auditoria ate 5000).
+    """
+    if tipo not in TIPOS_TRADE:
+        return False, "tipo de trade desconhecido: %s" % tipo, None
+    if not isinstance(veredito, dict):
+        return False, "veredito nao e objeto JSON", None
+    ctx = contexto or {}
+
+    def _motivo(valor, max_chars=500):
+        if not isinstance(valor, str):
+            return ""
+        return valor.strip()[:max_chars]
+
+    if tipo in ("entrada", "entrada_boato"):
+        acao = veredito.get("acao")
+        if acao not in ("BUY", "SELL", "WAIT"):
+            return False, "acao invalida: %s" % (acao,), None
+        segunda_vaga = None
+        if tipo == "entrada":
+            vaga = veredito.get("segunda_vaga")
+            if vaga is not None:
+                if not isinstance(vaga, dict):
+                    return False, "segunda_vaga nao e objeto", None
+                par = str(vaga.get("par") or "").strip().upper()
+                if not re.fullmatch(r"[A-Z0-9]{3,20}USDT", par):
+                    return False, "segunda_vaga.par invalido: %s" % par, None
+                segunda_vaga = {
+                    "par": par,
+                    "motivo": _motivo(vaga.get("motivo"), 200),
+                }
+        return True, None, {
+            "acao": acao,
+            "motivo": _motivo(veredito.get("motivo")),
+            "segunda_vaga": segunda_vaga,
+        }
+
+    if tipo == "saida":
+        acao = veredito.get("acao")
+        if acao not in ("SAIR", "SEGURAR"):
+            return False, "acao invalida: %s" % (acao,), None
+        alvo = _veredito_numero(veredito.get("novo_alvo_usdt"))
+        stop = _veredito_numero(veredito.get("novo_stop_usdt"))
+        if alvo is not None and alvo <= 0:
+            return False, "novo_alvo_usdt precisa ser > 0", None
+        if stop is not None and stop <= 0:
+            return False, "novo_stop_usdt precisa ser > 0", None
+        return True, None, {
+            "acao": acao,
+            "motivo": _motivo(veredito.get("motivo")),
+            "novo_alvo_usdt": alvo,
+            "novo_stop_usdt": stop,
+        }
+
+    if tipo == "sentimento_lote":
+        n_itens = ctx.get("n_itens")
+        try:
+            n_itens = int(n_itens) if n_itens is not None else None
+        except (TypeError, ValueError):
+            n_itens = None
+        classificacoes = veredito.get("classificacoes")
+        if not isinstance(classificacoes, list):
+            return False, "classificacoes nao e lista", None
+        itens = []
+        vistos = set()
+        for item in classificacoes:
+            try:
+                if not isinstance(item, dict):
+                    continue
+                idx = item.get("i")
+                if isinstance(idx, bool) or not isinstance(idx, int):
+                    continue
+                if idx < 0 or (n_itens is not None and idx >= n_itens):
+                    continue
+                if idx in vistos:
+                    continue
+                sentimento = item.get("sentimento")
+                if sentimento not in ("positivo", "negativo", "neutro"):
+                    continue
+                prob = item.get("probabilidade")
+                if prob is not None:
+                    if isinstance(prob, bool) or not isinstance(
+                            prob, (int, float)):
+                        prob = None
+                    else:
+                        prob = max(0, min(100, int(prob)))
+                vistos.add(idx)
+                itens.append({
+                    "i": idx,
+                    "sentimento": sentimento,
+                    "motivo": _motivo(item.get("motivo"), 300),
+                    "moedas": _veredito_moedas(item.get("moedas")),
+                    "tipo_evento": (str(item.get("tipo_evento")).strip()
+                                    if item.get("tipo_evento") else None),
+                    "moeda": (str(item.get("moeda")).strip().upper()
+                              if item.get("moeda") else None),
+                    "boato": bool(item.get("boato")),
+                    "probabilidade": prob,
+                })
+            except Exception:
+                continue
+        if not itens:
+            return False, "classificacoes vazias/invalidas", None
+        return True, None, {"classificacoes": itens}
+
+    # estudo / auditoria
+    limite = 20000 if tipo == "estudo" else 5000
+    texto = veredito.get("texto")
+    if not isinstance(texto, str) or not texto.strip():
+        return False, "texto vazio", None
+    return True, None, {"texto": texto.strip()[:limite]}
 
 
 def _normalizar_caminho(path):
@@ -251,8 +482,11 @@ def _caminho_permitido(path):
             or normal.startswith(PASTA_RESULTADOS + "/"))
 
 
-def job_expirado(job, agora=None):
-    """True quando o job passou de TIMEOUT_SEG sem resultado.
+def job_expirado(job, agora=None, timeout=None):
+    """True quando o job passou de ``timeout`` sem resultado.
+
+    ``timeout`` (opcional, em segundos; padrao TIMEOUT_SEG): os
+    jobs de trade usam TIMEOUTS_TRADE por tipo.
 
     Um ``criado_ts`` malformado (nao-numerico) e tratado como
     expirado (N4): o job e podado com honestidade em vez de levantar
@@ -262,10 +496,14 @@ def job_expirado(job, agora=None):
     """
     ts = float(agora if agora is not None else time.time())
     try:
+        limite = float(timeout) if timeout is not None else TIMEOUT_SEG
+    except (TypeError, ValueError):
+        limite = TIMEOUT_SEG
+    try:
         criado = float((job or {}).get("criado_ts") or 0)
     except (TypeError, ValueError):
         return True
-    return criado > 0 and (ts - criado) > TIMEOUT_SEG
+    return criado > 0 and (ts - criado) > limite
 
 
 # ---------------------------------------------------------------------------
@@ -335,9 +573,13 @@ def deve_escalar(res_skill):
 
 
 def buscar_duplicado_duravel(pendentes, tipo, origem, chat_id, pedido,
-                             agora=None):
+                             agora=None, chave_decisao=None):
     """Job pendente DURAVEL com mesmo (tipo, origem, chat_id, pedido)
     dentro de 30 min, ou None.
+
+    Com ``chave_decisao`` (jobs de trade): a duplicata e o job com a
+    MESMA chave canonica (sem preco/timestamp) — o pedido textual
+    pode diferir em detalhe, a chave e o que define a decisao.
 
     A lista de pendentes vive no ``assistente_estado.json`` (bot) /
     ``session_state`` (app) e SOBREVIVE ao restart — ao contrario do
@@ -356,7 +598,11 @@ def buscar_duplicado_duravel(pendentes, tipo, origem, chat_id, pedido,
                 continue
             if str(job.get("chat_id") or "") != str(chat_id or ""):
                 continue
-            if _normalizar_pedido(job.get("pedido")) != alvo:
+            if chave_decisao is not None:
+                if str(job.get("chave_decisao") or "") != str(
+                        chave_decisao):
+                    continue
+            elif _normalizar_pedido(job.get("pedido")) != alvo:
                 continue
             criado = job.get("criado_ts")
             if criado is None:
@@ -375,7 +621,8 @@ def buscar_duplicado_duravel(pendentes, tipo, origem, chat_id, pedido,
 
 def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
                       foto_mime=None, pendentes_atuais=0, chave=None,
-                      agora=None, pendentes=None):
+                      agora=None, pendentes=None, prompt=None, dados=None,
+                      chave_decisao=None, prefixo=None):
     """Escreve o pedido na fila do GitHub. Devolve::
 
         {"ok": bool, "job_id": str|None, "duplicado": bool,
@@ -388,16 +635,28 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
     escrever outro arquivo. ``pendentes``: lista DURAVEL de jobs
     pendentes (a do agendador, que sobrevive ao restart) — quando
     passada, e consultada antes de escalar, para o mesmo pedido nao
-    criar um segundo job depois de um restart (N2). Nunca levanta.
+    criar um segundo job depois de um restart (N2). Trade: ``tipo``
+    em TIPOS_TRADE exige ``origem == "trade"`` e ``prompt`` (verbatim
+    do LLM) + ``dados`` (snapshot); ``chave_decisao`` e a chave
+    canonica de dedup (sem preco/timestamp); ``prefixo`` padrao
+    "PT" para trade e "PM" para midia. Nunca levanta.
     """
     ts = float(agora if agora is not None else time.time())
-    ok, erro = validar_pedido(tipo, pedido, foto_bytes, foto_mime)
+    ok, erro = validar_pedido(tipo, pedido, foto_bytes, foto_mime,
+                              prompt=prompt, dados=dados)
     if not ok:
         return {"ok": False, "job_id": None, "duplicado": False,
                 "erro": erro}
     if origem not in ORIGENS:
         return {"ok": False, "job_id": None, "duplicado": False,
                 "erro": "origem invalida: %s" % origem}
+    eh_trade = tipo in TIPOS_TRADE
+    if eh_trade and origem != "trade":
+        return {"ok": False, "job_id": None, "duplicado": False,
+                "erro": "job de trade exige origem 'trade'"}
+    if not eh_trade and origem == "trade":
+        return {"ok": False, "job_id": None, "duplicado": False,
+                "erro": "origem 'trade' so vale para job de trade"}
     if not str(chat_id or "").strip():
         return {"ok": False, "job_id": None, "duplicado": False,
                 "erro": "chat_id vazio"}
@@ -413,7 +672,10 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
         return {"ok": False, "job_id": None, "duplicado": False,
                 "erro": "sem acesso ao GitHub neste host"}
 
-    chave = chave or _chave_dedup(tipo, origem, chat_id, pedido)
+    if chave_decisao is not None:
+        chave = chave or "trade:%s" % str(chave_decisao)
+    else:
+        chave = chave or _chave_dedup(tipo, origem, chat_id, pedido)
     anterior = _REGISTRO_ENVIADOS.get(chave)
     if anterior and (ts - anterior[1]) <= TIMEOUT_SEG:
         return {"ok": True, "job_id": anterior[0], "duplicado": True,
@@ -426,7 +688,8 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
     # 30 min do protocolo.
     if pendentes is not None:
         _dup = buscar_duplicado_duravel(pendentes, tipo, origem, chat_id,
-                                        pedido, ts)
+                                        pedido, ts,
+                                        chave_decisao=chave_decisao)
         if _dup is not None:
             try:
                 _dup_ts = float(_dup.get("criado_ts") or 0)
@@ -437,7 +700,7 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
             return {"ok": True, "job_id": _dup["job_id"],
                     "duplicado": True, "erro": None}
 
-    job_id = gerar_job_id(ts)
+    job_id = gerar_job_id(ts, prefixo or ("PT" if eh_trade else "PM"))
     foto_nome = None
     if foto_bytes is not None:
         foto_nome = "%s.foto.b64" % job_id
@@ -465,6 +728,10 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
         "pedido": str(pedido).strip(),
         "foto": foto_nome,
         "foto_mime": (foto_mime or "").lower() if foto_bytes is not None else None,
+        "prompt": prompt if eh_trade else None,
+        "dados": dados if eh_trade else None,
+        "chave_decisao": (str(chave_decisao) if chave_decisao is not None
+                          else None),
         "status": "pendente",
         "versao_protocolo": VERSAO_PROTOCOLO,
     }
@@ -496,8 +763,8 @@ def ler_resultado(gh, job_id):
     ``{"status": "erro", "erro": ...}`` para nao travar a fila. Nunca
     levanta.
     """
-    if not job_id or not re.fullmatch(r"PM-[0-9]{8}-[0-9]{6}-[0-9A-F]{4}",
-                                      str(job_id)):
+    if not job_id or not re.fullmatch(
+            r"(?:PM|PT)-[0-9]{8}-[0-9]{6}-[0-9A-F]{4}", str(job_id)):
         return {"status": "erro", "job_id": job_id,
                 "erro": "job_id invalido"}
     if gh is None:
@@ -574,6 +841,10 @@ def _verificar_job(gh, job, ts):
     """
     try:
         job_id = job["job_id"]
+        if not str(job_id).startswith("PM-"):
+            # Ponte de trade: job PT-* nao pertence a fila de midia —
+            # sai da lista em silencio; o worker de trade e o dono.
+            return ("descartado", None)
         if job_expirado(job, ts):
             return ("expirado", job)
         if _ja_entregue(gh, job_id):
@@ -674,6 +945,126 @@ def buscar_resultados_muse(gh, pendentes, agora=None):
         elif kind == "pendente":
             restantes.append(payload)
         # "descartado": ja entregue antes; sai da lista em silencio.
+    return {"entregas": entregas, "pendentes": restantes,
+            "expirados": expirados}
+
+
+# ---------------------------------------------------------------------------
+# Verificacao dos pendentes de TRADE (o que o agendador do bot chama
+# 1x/20 s; worker proprio a cada 2 min). Diferencas para a midia:
+# - timeout por tipo (TIMEOUTS_TRADE), nao 30 min fixos;
+# - resultado "pronto" traz ``veredito`` (JSON) e ``arquivo``/``mime``
+#   SEMPRE nulos — trade nunca devolve midia;
+# - o marcador ``.entregue`` NAO e escrito aqui: o bot so o escreve
+#   DEPOIS de aplicar o veredito (ESPEC §5.2). Se o bot cair entre
+#   ler e aplicar, o job volta como "descartado" na proxima passada
+#   (o marcador ja existe) e o fail-safe do tipo ja cuidou do trade.
+# ---------------------------------------------------------------------------
+
+def _entrega_trade(job, status, veredito, erro, ts, texto=""):
+    """Entrega de trade (sem midia). ``latencia_seg``: tempo entre a
+    criacao do job e a leitura do resultado."""
+    try:
+        criado = float(job.get("criado_ts") or 0)
+        latencia = (ts - criado) if criado > 0 else None
+    except (TypeError, ValueError):
+        latencia = None
+    return {
+        "job_id": job.get("job_id"), "chat_id": job.get("chat_id"),
+        "origem": job.get("origem"), "tipo": job.get("tipo"),
+        "pedido": job.get("pedido"),
+        "chave_decisao": job.get("chave_decisao"),
+        "dados": job.get("dados") or {},
+        "criado_ts": job.get("criado_ts"),
+        "latencia_seg": latencia,
+        "status": status,
+        "veredito": veredito,
+        "arquivo": None, "mime": None,
+        "texto": texto or "",
+        "erro": erro,
+    }
+
+
+def _verificar_job_trade(gh, job, ts):
+    """Verifica UM job PT-* pendente. Mesmos kinds de ``_verificar_job``:
+    ("entrega", entrega) | ("pendente", job) | ("expirado", job) |
+    ("descartado", None). Nunca levanta: um job ruim volta como
+    pendente e nunca trava a fila dos demais; ``job_expirado`` (com
+    o timeout do tipo) poda o job com honestidade na passada
+    seguinte. Veredito invalido ou resultado com arquivo/mime vira
+    entrega de erro — o fail-safe do tipo aplica no bot."""
+    try:
+        job_id = job["job_id"]
+        if not str(job_id).startswith("PT-"):
+            # Job de midia (PM-*) nao pertence a fila de trade.
+            return ("descartado", None)
+        tipo = job.get("tipo")
+        timeout = TIMEOUTS_TRADE.get(tipo, TIMEOUT_TRADE_MAX_SEG)
+        if job_expirado(job, ts, timeout=timeout):
+            return ("expirado", job)
+        if _ja_entregue(gh, job_id):
+            return ("descartado", None)  # ja aplicado numa passada anterior
+        resultado = ler_resultado(gh, job_id)
+        if resultado is None:
+            return ("pendente", job)
+        if resultado.get("status") == "erro":
+            return ("entrega", _entrega_trade(
+                job, "erro", None,
+                resultado.get("erro") or "a Muse nao conseguiu analisar",
+                ts))
+        # status == "pronto": trade nunca traz arquivo/mime.
+        if resultado.get("arquivo") is not None or \
+                resultado.get("mime") is not None:
+            return ("entrega", _entrega_trade(
+                job, "erro", None,
+                "resultado de trade nao pode trazer arquivo/mime", ts))
+        dados_job = job.get("dados") or {}
+        ok, erro_v, normalizado = validar_veredito(
+            tipo, resultado.get("veredito"),
+            contexto={"lado": dados_job.get("lado"),
+                      "n_itens": dados_job.get("n_itens")})
+        if not ok:
+            return ("entrega", _entrega_trade(
+                job, "erro", None,
+                "veredito invalido: %s" % erro_v, ts))
+        return ("entrega", _entrega_trade(
+            job, "pronto", normalizado, None, ts,
+            texto=resultado.get("texto") or ""))
+    except Exception:
+        return ("pendente", job)
+
+
+def buscar_resultados_trade(gh, pendentes, agora=None):
+    """Verifica os jobs PT-* pendentes e devolve::
+
+        {"entregas": [...], "pendentes": [...], "expirados": [...]}
+
+    Cada entrega::
+
+        {"job_id", "chat_id", "origem", "tipo", "pedido",
+         "chave_decisao", "dados", "criado_ts", "latencia_seg",
+         "status": "pronto" | "erro", "veredito": dict|None,
+         "arquivo": None, "mime": None, "texto": str, "erro": str|None}
+
+    Regras: timeout por tipo (TIMEOUTS_TRADE); job expirado vai
+    para ``expirados``; resultado "erro" ou veredito invalido vira
+    entrega de erro; o marcador ``.entregue`` NAO e escrito aqui —
+    o bot o escreve depois de aplicar o veredito. Sem resultado
+    ainda, o job continua pendente. Nunca levanta.
+    """
+    ts = float(agora if agora is not None else time.time())
+    entregas, restantes, expirados = [], [], []
+    for job in (pendentes or []):
+        if not isinstance(job, dict) or not job.get("job_id"):
+            continue
+        kind, payload = _verificar_job_trade(gh, job, ts)
+        if kind == "entrega":
+            entregas.append(payload)
+        elif kind == "expirado":
+            expirados.append(payload)
+        elif kind == "pendente":
+            restantes.append(payload)
+        # "descartado": ja aplicado antes; sai da lista em silencio.
     return {"entregas": entregas, "pendentes": restantes,
             "expirados": expirados}
 
