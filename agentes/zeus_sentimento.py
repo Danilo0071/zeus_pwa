@@ -815,13 +815,20 @@ def leque_resumo(dados):
     return "leque vazio (o grupo ainda nao escolheu as 2 vagas)"
 
 
-def definir_vaga(dados, par, motivo, agora=None, vaga=None):
+def definir_vaga(dados, par, motivo, agora=None, vaga=None, travar=None,
+                destravar=False):
     """O grupo escolhe (ou troca) UMA vaga do leque (P1: sem ancora fixa;
     qualquer par pode ocupar qualquer vaga, inclusive o BTC). (ok, msg).
     Regras: par XXXUSDT valido; motivo obrigatorio (fica registrado).
     vaga: indice 0/1 da vaga a trocar; None = preenche a vazia, ou troca
     a mais antiga. A troca vai para 'historico' (teto 50). Nao salva no
-    B2 — quem chama salva (ver definir_vaga_b2)."""
+    B2 — quem chama salva (ver definir_vaga_b2).
+    TRAVA (Danilo 14:24): vaga com travada=True nao e substituida
+    por outro par (a trava e contra a troca a cada varredura, nao
+    contra moeda melhor — o grupo decide a troca via ponte);
+    destravar=True autoriza a substituicao (decisao explicita do
+    grupo). travar (str, motivo) semeia a trava na vaga colocada,
+    SO quando o leque nasceu vazio nesta chamada."""
     if not _par_valido(par):
         return False, "par invalido: %r (esperado XXXUSDT)" % (par,)
     if not (motivo or "").strip():
@@ -840,6 +847,7 @@ def definir_vaga(dados, par, motivo, agora=None, vaga=None):
         leque["vagas"] = vagas
         leque.pop("ancora", None)
         leque.pop("segunda_vaga", None)
+    _tinha_vagas = len(vagas) > 0
     if par in [v.get("par") for v in vagas if isinstance(v, dict)]:
         return False, "%s ja esta no leque" % par
     if vaga is None:
@@ -856,6 +864,16 @@ def definir_vaga(dados, par, motivo, agora=None, vaga=None):
         if idx < 0 or idx >= LEQUE_MAX_MOEDAS:
             return False, "vaga invalida: %r (0 ou 1)" % (vaga,)
     anterior = vagas[idx] if idx < len(vagas) else None
+    if (isinstance(anterior, dict) and anterior.get("travada")
+            and not destravar):
+        # TRAVA DA VAGA (Danilo 14:24): a vaga travada nao e
+        # substituida por sugestao de outra moeda — so o grupo
+        # destrava (entrada no par, score < 3 ou decisao explicita).
+        return False, ("vaga %d travada em %s desde %s (%s) — so o grupo "
+                       "destrava (entrada, score < 3 ou decisao explicita)"
+                       % (idx, anterior.get("par"),
+                          anterior.get("travada_em") or 0,
+                          str(anterior.get("motivo_trava") or "")[:80]))
     if isinstance(anterior, dict) and _par_valido(anterior.get("par")):
         hist = leque.get("historico")
         if not isinstance(hist, list):
@@ -873,6 +891,15 @@ def definir_vaga(dados, par, motivo, agora=None, vaga=None):
     else:
         vagas.append(nova)
     leque["vagas"] = vagas[:LEQUE_MAX_MOEDAS]
+    if travar and not _tinha_vagas and idx < len(leque["vagas"]):
+        # TRAVA-SEMENTE (Danilo 14:24): semeia a trava SO no
+        # nascimento do leque (vagas vazias antes desta chamada)
+        # — a vaga colocada agora fica travada ate o grupo decidir
+        # a entrada ou o score deteriorar. Nunca trava vaga de
+        # leque ja existente.
+        leque["vagas"][idx]["travada"] = True
+        leque["vagas"][idx]["travada_em"] = agora_ts
+        leque["vagas"][idx]["motivo_trava"] = str(travar)[:200]
     return True, "vaga %d: %s (%s)" % (idx, par, motivo)
 
 
@@ -883,13 +910,51 @@ def definir_segunda_vaga(dados, par, motivo, agora=None):
     return definir_vaga(dados, par, motivo, agora)
 
 
-def definir_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None, vaga=None):
+def vaga_travada(dados):
+    """A vaga travada do leque (dict), ou None. Puro: nao toca rede."""
+    leque = (dados or {}).get("leque")
+    if not isinstance(leque, dict):
+        return None
+    for vaga in (leque.get("vagas") or []):
+        if isinstance(vaga, dict) and vaga.get("travada"):
+            return vaga
+    return None
+
+
+def liberar_trava(dados, par, motivo):
+    """Libera a trava da vaga de `par` (a vaga CONTINUA no leque).
+    Devolve (ok, msg): ok=True e msg='sem trava' quando a vaga nao
+    estava travada (nada a fazer — o chamador NAO precisa salvar);
+    ok=True e msg='liberada: ...' quando limpou as flags (o chamador
+    SALVA); ok=False quando o par nao esta no leque. Puro."""
+    if not _par_valido(par):
+        return False, "par invalido: %r" % (par,)
+    leque = (dados or {}).get("leque")
+    if not isinstance(leque, dict):
+        return False, "sem chave 'leque'"
+    for vaga in (leque.get("vagas") or []):
+        if isinstance(vaga, dict) and vaga.get("par") == par:
+            if not vaga.get("travada"):
+                return True, "sem trava"
+            vaga.pop("travada", None)
+            vaga.pop("travada_em", None)
+            vaga.pop("motivo_trava", None)
+            return True, "liberada: %s (%s)" % (par, motivo or "")
+    return False, "%s nao esta no leque" % par
+
+
+def definir_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None,
+                    vaga=None, travar=None, destravar=False):
     """Versao com B2 de definir_vaga. True so quando o B2 confirmou a
-    escrita. B2 ilegivel -> False, nada escrito."""
+    escrita. B2 ilegivel -> False, nada escrito. Ausente nos DOIS
+    lados (FileNotFoundError do get) -> CRIA a chave do zero (o
+    leque nasce no R2 via b2_salvar, que espelha). Vaga travada
+    -> False, salvo destravar=True (decisao explicita do grupo)."""
     dados, erro = carregar_estudos(b2_get, b2_existe)
     if erro or dados is None:
         return False
-    ok, _msg = definir_vaga(dados, par, motivo, agora, vaga)
+    ok, _msg = definir_vaga(dados, par, motivo, agora, vaga,
+                            travar=travar, destravar=destravar)
     if not ok:
         return False
     return _salvar_estudos(b2_put, dados)
@@ -904,9 +969,12 @@ def definir_segunda_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None):
 # Gatilho boato >=60% -> vaga do leque (P1: sem ancora fixa)
 # ---------------------------------------------------------------------------
 
-def garantir_leque_inicial(dados, agora=None):
+def garantir_leque_inicial(dados, agora=None, travar=None):
     """Cria a chave "leque" quando ela nao existe (ou e invalida):
     leque VAZIO (2 vagas a escolher pelo grupo — P1, sem ancora fixa).
+    travar (dict {"par", "motivo"} ou None): semeia a vaga 1 TRAVADA
+    no par (LEQUE-R2, Danilo 14:24) — SO no nascimento do leque;
+    na migracao do formato antigo a trava e ignorada.
     Devolve True so quando CRIOU (ou MIGROU o formato antigo).
     Sem isso o leque "aberto" nunca existia ao vivo: leque_pares
     caia no LEGADO (BTC/ETH/SOL/BNB) para sempre, porque o unico
@@ -925,7 +993,19 @@ def garantir_leque_inicial(dados, agora=None):
                           "historico": leque.get("historico")
                           if isinstance(leque.get("historico"), list) else []}
         return True
-    dados["leque"] = {"vagas": [], "historico": []}
+    vagas = []
+    if isinstance(travar, dict) and _par_valido(travar.get("par")):
+        # TRAVA-SEMENTE (Danilo 14:24): o leque nasce com a vaga 1
+        # travada no par do veredito vigente (BTWUSDT) — a trava
+        # nasce junto com a chave, via R2. A 2a vaga fica aberta.
+        vagas.append({"par": travar["par"],
+                      "motivo": str(travar.get("motivo") or "")[:200],
+                      "decidido_ts": _para_ts(agora),
+                      "decidido_por": "grupo",
+                      "travada": True,
+                      "travada_em": _para_ts(agora),
+                      "motivo_trava": str(travar.get("motivo") or "")[:200]})
+    dados["leque"] = {"vagas": vagas, "historico": []}
     return True
 
 
@@ -1260,10 +1340,18 @@ def alertas_fora_do_leque(itens, dados, agora=None):
 def carregar_estudos(b2_get, b2_existe):
     """(dados, erro): o dict inteiro de estudos_mercado.json (as outras
     chaves — cruzamentos, limiar — sao preservadas na escrita). Ausente
-    -> ({}, False). Ilegivel/corrompido -> (None, True): quem chama NAO
-    sobrescreve e tenta de novo depois (mesma regra da #79/#83)."""
+    -> ({}, False) — FileNotFoundError do get tambem vira ({}, False)
+    (LEQUE-R2: ausente nos DOIS lados nao e erro, e "criar do zero").
+    Ilegivel/corrompido -> (None, True): quem chama NAO sobrescreve
+    e tenta de novo depois (mesma regra da #79/#83)."""
     try:
         bruto = b2_get(ESTUDOS_CHAVE)
+    except FileNotFoundError:
+        # LEQUE-R2: ausente nos DOIS lados (o adaptador estrito do
+        # bot levanta FileNotFoundError quando R2 404 + B2 404) —
+        # o arquivo ainda nao existe em lugar nenhum, nao e erro
+        # de leitura: o chamador parte de {} e CRIA a chave.
+        return {}, False
     except Exception:
         return None, True
     if bruto is None:
