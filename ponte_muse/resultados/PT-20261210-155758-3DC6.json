@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261210-155758-3DC6",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "IGNORAR: SELL após queda de -30,42% já realizada, preço na mínima de 24h (US$ 0,128–0,130) após pico de US$ 0,1937 ontem — perseguir a queda agora. R:R líquido ~0,8x (stop acima do fechamento de ontem ~0,157 = +21% de risco; alvo na mínima recente 0,1077 = -17%), abaixo do piso duro de 1,8x, que nunca relaxa. Relaxamento: nenhum. Qualidade: sinal técnico forte (score -4), mas movimento exausto e sem notícia que sustente continuação. Próxima varredura reavalia."
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-10T16:00:26-03:00"
+}
