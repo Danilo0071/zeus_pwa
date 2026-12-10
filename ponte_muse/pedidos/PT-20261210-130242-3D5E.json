@@ -1,0 +1,25 @@
+{
+  "job_id": "PT-20261210-130242-3D5E",
+  "criado_em": "2026-12-10T13:02:42-03:00",
+  "criado_ts": 1796918562.397029,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial BNBUSDT #2 1796918562",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, BNBUSDT): ",
+  "dados": {
+    "simbolo": "BNBUSDT",
+    "qtd_executado": 1.05,
+    "pnl_usdt": 2.2934084466862004,
+    "fracao_restante": 0.5023696682464455,
+    "stop_usdt": 0.30142180094786725,
+    "evento": "parcial",
+    "ts": 1796918562,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
