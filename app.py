@@ -3759,6 +3759,17 @@ def sintetizar(texto, voz, rate=1.0):
     return audios or None
 
 
+# Teto duro da lista de vozes do Edge (segundos): list_voices() nao
+# aceita timeout e o padrao do aiohttp e 300 s. Sem este teto, uma
+# conexao travada com speech.platform.bing.com congelava o chat por
+# ate 5 min na 1a pergunta apos redeploy (cache frio) — 2026-12-10.
+# Vale para as DUAS funcoes de lista: listar_vozes_edge() (caminho
+# quente da resposta, cache aquecido no load) e
+# listar_todas_vozes_edge() (so para os seletores de voz da UI —
+# NAO usar esta no caminho quente da resposta).
+LISTAR_VOZES_TIMEOUT_SEG = 10
+
+
 FALLBACK_VOZES = {
     "Antonio (pt-BR ♂)": "pt-BR-AntonioNeural",
     "Francisca (pt-BR ♀)": "pt-BR-FranciscaNeural",
@@ -3771,7 +3782,13 @@ FALLBACK_VOZES = {
 def listar_vozes_edge():
     try:
         import edge_tts
-        todas = asyncio.run(edge_tts.list_voices())
+
+        async def _listar_com_teto():
+            return await asyncio.wait_for(
+                edge_tts.list_voices(), timeout=LISTAR_VOZES_TIMEOUT_SEG
+            )
+
+        todas = asyncio.run(_listar_com_teto())
         pt = [v for v in todas if v["Locale"].lower().startswith("pt-")]
         vozes = {}
         for v in pt:
@@ -5246,14 +5263,10 @@ FALLBACK_VOZES_EXTRA = {
 }
 
 
-# Teto duro da lista de vozes do Edge (segundos): list_voices() nao
-# aceita timeout e o padrao do aiohttp e 300 s. Sem este teto, uma
-# conexao travada com speech.platform.bing.com congelava o chat por
-# ate 5 min na 1a pergunta apos redeploy (cache frio) — 2026-12-10.
-# NAO usar no caminho quente da resposta: la, usar
-# listar_vozes_edge() (cache aquecido no load). Esta funcao e so
-# para os seletores de voz da UI (sidebar "Mais vozes" e painel 3D).
-LISTAR_VOZES_TIMEOUT_SEG = 10
+# (LISTAR_VOZES_TIMEOUT_SEG = 10 definido junto a listar_vozes_edge(),
+# acima; o teto vale para as duas funcoes de lista.) Esta funcao e so
+# para os seletores de voz da UI (sidebar "Mais vozes" e painel 3D) —
+# NAO usar no caminho quente da resposta: la, usar listar_vozes_edge().
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
