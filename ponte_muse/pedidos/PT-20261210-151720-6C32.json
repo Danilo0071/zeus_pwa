@@ -1,0 +1,151 @@
+{
+  "job_id": "PT-20261210-151720-6C32",
+  "criado_em": "2026-12-10T15:17:20-03:00",
+  "criado_ts": 1796926640.6732595,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere ALLOUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: VAZIO (origem: desconhecido; B2 ilegivel).\nCandidato ALLOUSDT SELL: calor 85.0, score -4 (forte), variacao 24h -29.27%, volume 24h US$ 219973810; funding -0.0075%/8h.\nMudanca brusca: ETHUSDT virou de score +2 para -1 (lado SELL).\nMudanca brusca: SHELLUSDT variou +43.58% em 24h (volume 24h US$ 89841624).\nMudanca brusca: UMAUSDT variou +30.61% em 24h (volume 24h US$ 276639146).\nMudanca brusca: ALLOUSDT variou -29.27% em 24h (volume 24h US$ 219973810).\nMudanca brusca: WOOUSDT variou +27.13% em 24h (volume 24h US$ 30603710).\nMudanca brusca: VKTXUSDT variou +26.13% em 24h (volume 24h US$ 4121756).\nMudanca brusca: SYNUSDT variou +24.41% em 24h (volume 24h US$ 39361640).\nEscaneados: 398 pares liquidos; analisados a fundo: 8; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\"}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "leque_vazio",
+    "candidatos": [
+      {
+        "par": "ALLOUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.1297,
+        "variacao_24h_pct": -29.27,
+        "volume_24h_usdt": 219973809.96,
+        "funding_pct": -0.0075,
+        "funding_adverso": false,
+        "calor": 85.0,
+        "dist_gatilho_pct": 0.231,
+        "gatilho": "nivel_redondo",
+        "squeeze_15m": false,
+        "tier": "forte",
+        "motivo": "calor 85.0, score -4 (forte), variacao 24h -29.27%, volume 24h US$ 219973810"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "ETHUSDT",
+        "tipo": "virada_score",
+        "score_anterior": 2,
+        "score": -1,
+        "lado": "SELL"
+      },
+      {
+        "par": "SHELLUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 43.58,
+        "volume_24h_usdt": 89841624.5
+      },
+      {
+        "par": "UMAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 30.61,
+        "volume_24h_usdt": 276639145.97
+      },
+      {
+        "par": "ALLOUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -29.27,
+        "volume_24h_usdt": 219973809.96
+      },
+      {
+        "par": "WOOUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 27.13,
+        "volume_24h_usdt": 30603709.97
+      },
+      {
+        "par": "VKTXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 26.13,
+        "volume_24h_usdt": 4121756.44
+      },
+      {
+        "par": "SYNUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 24.41,
+        "volume_24h_usdt": 39361640.13
+      }
+    ],
+    "leque": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "BNBUSDT"
+    ],
+    "leque_info": {
+      "vagas": [],
+      "origem": "desconhecido",
+      "b2_legivel": false,
+      "pares_operaveis": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "BNBUSDT"
+      ]
+    },
+    "escaneados_n": 398,
+    "analisados_n": 8,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "SHELLUSDT",
+        "preco": 0.03433,
+        "variacao_24h_pct": 43.58,
+        "volume_24h_usdt": 89841624.5,
+        "funding_pct": 0.0043
+      },
+      {
+        "par": "UMAUSDT",
+        "preco": 0.2522,
+        "variacao_24h_pct": 30.61,
+        "volume_24h_usdt": 276639145.97,
+        "funding_pct": -1.0633
+      },
+      {
+        "par": "ALLOUSDT",
+        "preco": 0.12944,
+        "variacao_24h_pct": -29.27,
+        "volume_24h_usdt": 219973809.96,
+        "funding_pct": -0.0075
+      },
+      {
+        "par": "WOOUSDT",
+        "preco": 0.01209,
+        "variacao_24h_pct": 27.13,
+        "volume_24h_usdt": 30603709.97,
+        "funding_pct": -0.0969
+      },
+      {
+        "par": "VKTXUSDT",
+        "preco": 40.74,
+        "variacao_24h_pct": 26.13,
+        "volume_24h_usdt": 4121756.44,
+        "funding_pct": 0.0
+      },
+      {
+        "par": "SYNUSDT",
+        "preco": 0.07799,
+        "variacao_24h_pct": 24.41,
+        "volume_24h_usdt": 39361640.13,
+        "funding_pct": -0.0223
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:ALLOUSDT:SELL",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
