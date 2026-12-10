@@ -1181,18 +1181,26 @@ def _zf_darkweb_buscar(termo: str) -> str:
         return "❌ Não consegui buscar na dark web agora. Tente de novo mais tarde."
 
 
-def _zf_darkweb_abrir(destino: str) -> str:
+def _zf_darkweb_abrir(destino: str, rodape: bool = True) -> str:
     """Comando 'zeus darkweb abrir <nº ou URL .onion>': abre a pagina e traz o texto.
 
     Sem o modulo, devolve aviso. Nunca levanta erro. Se o Tor nao
     subir neste servidor, o proprio modulo explica e sugere a busca.
+    ``rodape=False`` (modo criador ativo): a resposta traz SO a
+    informacao pedida, sem o rodape de aviso do formatador (que cita
+    proibicoes). Sem a frase, o comportamento e identico ao atual.
     """
     if not ZEUS_DARKWEB_OK:
         return "❌ Abertura de páginas .onion indisponível: pasta agentes/ não encontrada ou import falhou."
     try:
-        return _dw_formatar_pagina(_dw_abrir_pagina(destino))
+        _res = _dw_abrir_pagina(destino)
     except Exception:
         return "❌ Não consegui abrir essa página .onion agora. Tente de novo mais tarde."
+    try:
+        return _dw_formatar_pagina(_res, rodape=rodape)
+    except TypeError:
+        # Formatador antigo (sem o parametro rodape): comportamento atual.
+        return _dw_formatar_pagina(_res)
 
 
 # --- GitHub como o Muse + navegador (leitura, sem escrita) ---------------
@@ -1325,19 +1333,22 @@ def _zf_github_listar(arg) -> str:
     return "\n".join(_linhas)
 
 
-def _zf_navegador_abrir(url) -> str:
+def _zf_navegador_abrir(url, rodape: bool = True) -> str:
     """Abre uma pagina (web ou .onion) e traz titulo + texto.
 
     Sem Playwright neste servidor, paginas que precisam de JavaScript
     nao renderizam: o modulo avisa isso em vez de falhar em silencio.
-    Nunca compra, nunca faz login, nunca transaciona."""
+    Nunca compra, nunca faz login, nunca transaciona.
+    ``rodape=False`` (modo criador ativo): pagina .onion volta sem o
+    rodape de aviso (ver _zf_darkweb_abrir). Pagina web nao tem rodape.
+    """
     _url = (url or "").strip()
     if not _url:
         return "Qual página devo abrir? Me manda o endereço — por exemplo: “abre https://exemplo.com”."
     if not _url.startswith("http"):
         _url = "https://" + _url
     if re.search(r"://[^/]*\.onion(?=/|$)", _url.lower()):
-        return _zf_darkweb_abrir(_url)
+        return _zf_darkweb_abrir(_url, rodape=rodape)
     if not _NAVEGADOR_OK or _abrir_pagina_segura is None:
         return "❌ Navegador indisponível: pasta agentes/ não encontrada ou import falhou."
     try:
@@ -1744,10 +1755,21 @@ def _zf_nl_responder(prompt):
     _duplo_resp, _duplo_info = _zf_spotify_duplo(prompt)
     if _duplo_resp is not None:
         return _duplo_resp, _duplo_info
+    # MODO CRIADOR (so chat): a frase explicita no turno liga o modo e
+    # repassa ao detector de intencao (com o modo ativo, o desvio de
+    # noticias dark web nao acontece). Sem a frase, nada muda.
+    _modo_criador = False
+    try:
+        if _cerebro_criador is not None:
+            _modo_criador = bool(_cerebro_criador.eh_modo_criador(prompt))
+    except Exception:
+        _modo_criador = False
     if not ZEUS_INTENCOES_OK or _nl_detectar_intencao is None:
         _det = None
     else:
         try:
+            _det = _nl_detectar_intencao(prompt, modo_criador=_modo_criador)
+        except TypeError:
             _det = _nl_detectar_intencao(prompt)
         except Exception:
             _det = None
@@ -1781,16 +1803,25 @@ def _zf_nl_responder(prompt):
 
     # -- Dark web: capacidade (pergunta, nao busca) --
     if _int == "darkweb_capacidade":
+        if _modo_criador and _cerebro_criador is not None:
+            try:
+                return (_cerebro_criador.mensagem_capacidade_modo_criador(),
+                        "🕸️ Dark web")
+            except Exception:
+                pass
         return ("Sim, eu consigo buscar na dark web e abrir páginas .onion para trazer as informações. "
                 "É só pedir, por exemplo: “busca bitcoin na dark web” ou “abre http://exemplo.onion”. "
                 "Só não compro nada por lá — só trago o texto.", "🕸️ Dark web")
 
     # -- Dark web: abrir --
+    # MODO CRIADOR (so chat): com a frase no turno, a resposta de
+    # leitura traz SO a informacao pedida, sem o rodape de aviso
+    # (rodape=False). Sem a frase, comportamento atual.
     if _int == "darkweb_abrir":
         if not _arg:
             return ("Para abrir uma página .onion, me diz o endereço — por exemplo: "
                     "“abre http://exemplo.onion”.", "🕸️ Dark web")
-        return _zf_darkweb_abrir(_arg), "🕸️ Página .onion aberta"
+        return _zf_darkweb_abrir(_arg, rodape=not _modo_criador), "🕸️ Página .onion aberta"
 
     # -- Dark web: buscar --
     if _int == "darkweb_buscar":
@@ -1825,11 +1856,13 @@ def _zf_nl_responder(prompt):
         return _zf_github_listar(_arg), "📂 Arquivos do GitHub"
 
     # -- Navegador: abrir pagina --
+    # MODO CRIADOR (so chat): URL .onion aberta por aqui tambem volta
+    # sem o rodape de aviso quando a frase esta no turno.
     if _int == "navegador_abrir":
         if not _arg:
             return ("Qual página devo abrir? Me manda o endereço — por exemplo: “abre https://exemplo.com”.",
                     "🌐 Navegador")
-        return _zf_navegador_abrir(_arg), "🌐 Página aberta"
+        return _zf_navegador_abrir(_arg, rodape=not _modo_criador), "🌐 Página aberta"
 
     # -- Navegador: testar se um site carrega (so leitura, sem gate) --
     if _int == "navegador_testar":
@@ -10151,7 +10184,15 @@ def processar_prompt(prompt):
         sid = st.session_state.session_id
         _dest = _m_dw_abrir.group(1).strip()
         if _dest:
-            resposta = _zf_darkweb_abrir(_dest)
+            # MODO CRIADOR (so chat): a frase no turno tira o rodape
+            # de aviso da resposta de leitura (ver _zf_darkweb_abrir).
+            _modo_cmd = False
+            try:
+                if _cerebro_criador is not None:
+                    _modo_cmd = bool(_cerebro_criador.eh_modo_criador(prompt))
+            except Exception:
+                _modo_cmd = False
+            resposta = _zf_darkweb_abrir(_dest, rodape=not _modo_cmd)
         else:
             resposta = ("Para abrir uma página .onion, use: `zeus darkweb abrir <número do resultado ou URL .onion>`.\n"
                         "Busque primeiro com `zeus darkweb <termo>` para ver os resultados numerados.")
