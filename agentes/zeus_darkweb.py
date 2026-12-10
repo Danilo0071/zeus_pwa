@@ -1073,18 +1073,28 @@ def formatar_resultados_busca(resposta):
     return "\n".join(_linhas)
 
 
-def formatar_pagina_aberta(resposta):
-    """Formata o dict de abrir_pagina em texto pronto para o chat."""
+def formatar_pagina_aberta(resposta, rodape=True):
+    """Formata o dict de abrir_pagina em texto pronto para o chat.
+
+    ``rodape`` (padrao True): com o modo criador ativo o app passa
+    False — a resposta traz SO a informacao pedida, sem o rodape de
+    aviso (que cita proibicoes e diz "nao baixou arquivos", enganoso
+    no modo criador, que permite baixar arquivos publicos). Sem a
+    frase, o comportamento e identico ao atual (rodape mantido). O
+    filtro de conteudo grave (``pagina_e_ilicita``) nao e tocado aqui:
+    pagina grave continua recusada antes de chegar ao formatador.
+    """
     if not isinstance(resposta, dict) or not resposta.get("ok"):
         return "❌ %s" % ((resposta or {}).get("erro") or "Não consegui abrir a página.")
     _linhas = ["🕸️ Página .onion aberta: %s" % resposta.get("titulo", "")]
     _linhas.append("%s" % resposta.get("url", ""))
     _linhas.append("")
     _linhas.append(resposta.get("resumo") or "(sem texto resumível)")
-    _linhas.append("")
-    _linhas.append("⚠️ Conteúdo da dark web: nem tudo que está lá é confiável "
-                  "ou legal. O Zeus só trouxe o texto — não baixou arquivos, "
-                  "não fez login e não comprou nada.")
+    if rodape:
+        _linhas.append("")
+        _linhas.append("⚠️ Conteúdo da dark web: nem tudo que está lá é confiável "
+                      "ou legal. O Zeus só trouxe o texto — não baixou arquivos, "
+                      "não fez login e não comprou nada.")
     return "\n".join(_linhas)
 
 

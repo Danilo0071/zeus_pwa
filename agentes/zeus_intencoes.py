@@ -439,7 +439,7 @@ def _detectar_abrir(texto):
     return _resultado("darkweb_abrir", url, "zeus darkweb abrir " + url, 0.95)
 
 
-def _detectar_busca_darkweb(texto):
+def _detectar_busca_darkweb(texto, modo_criador=False):
     """Busca na dark web: mencao a dark web + verbo de busca.
 
     So dispara para busca DENTRO da dark web com termo concreto
@@ -448,14 +448,15 @@ def _detectar_busca_darkweb(texto):
     na dark web") NAO e busca dentro dela: o termo e so fluff de
     noticia, entao devolve None e a frase segue para a conversa normal
     (busca na web, rapida) em vez de travar ~2 min no indice Ahmia,
-    que esta fora do ar.
+    que esta fora do ar. MODO CRIADOR: com a frase no turno, o desvio
+    de noticias NAO acontece — a busca dentro da dark web roda direto.
     """
     if not _tem_darkweb(texto):
         return None
     if not re.search(_VERBOS_BUSCA, texto) and not re.search(r"\bo que tem\b", texto):
         return None
     termo = _extrair_termo_busca(texto)
-    if termo is not None and _termo_e_so_noticia(termo):
+    if termo is not None and _termo_e_so_noticia(termo) and not modo_criador:
         return None
     if termo is None:
         return _resultado("darkweb_buscar", None, None, 0.85)
@@ -2061,12 +2062,15 @@ def _detectar_google(texto, bruto=None):
 # Funcao principal
 # ---------------------------------------------------------------------------
 
-def detectar_intencao(texto):
+def detectar_intencao(texto, modo_criador=False):
     """Detecta a intencao de uma frase em linguagem natural (pt-BR).
 
     Devolve ``None`` quando a frase e conversa normal (sem intencao de
     acao) ou um dicionario ``{"intencao", "argumento", "confianca",
-    "comando"}`` quando ha um pedido de acao claro.
+    "comando"``} quando ha um pedido de acao claro. ``modo_criador``
+    (frase explicita do Criador no turno) repassa a
+    ``_detectar_busca_darkweb``: com o modo ativo, termo so-noticia
+    NAO desvia — a busca dentro da dark web roda direto.
     """
     if texto is None or not str(texto).strip():
         return None
@@ -2160,7 +2164,7 @@ def detectar_intencao(texto):
     if resultado is not None:
         return resultado
 
-    resultado = _detectar_busca_darkweb(n)
+    resultado = _detectar_busca_darkweb(n, modo_criador=modo_criador)
     if resultado is not None:
         return resultado
 
