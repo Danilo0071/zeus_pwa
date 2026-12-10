@@ -579,8 +579,92 @@ def marcar_cura_b2(chave):
         return False
 
 
+def _max_ts(valor, _prof=0):
+    """Maior timestamp dentro de `valor` (dict/list/escalar): varre
+    campos *_ts / ts (numeros). Devolve 0 quando nao ha nenhum."""
+    if _prof > 6:
+        return 0
+    melhor = 0
+    if isinstance(valor, dict):
+        for chave, sub in valor.items():
+            if isinstance(sub, (int, float)) and not isinstance(sub, bool):
+                if chave == "ts" or chave.endswith("_ts"):
+                    melhor = max(melhor, sub)
+            melhor = max(melhor, _max_ts(sub, _prof + 1))
+    elif isinstance(valor, list):
+        for sub in valor:
+            melhor = max(melhor, _max_ts(sub, _prof + 1))
+    return melhor
+
+
+def comparar_frescor(a, b):
+    """Qual copia e mais fresca: "a" | "b" | "empate" (regra max-ts:
+    o maior timestamp *_ts/ts dentro do objeto vence; sem timestamp
+    dos dois lados, empate). Puro, sem rede."""
+    ta = _max_ts(a)
+    tb = _max_ts(b)
+    if ta > tb:
+        return "a"
+    if tb > ta:
+        return "b"
+    return "empate"
+
+
+def mesclar_dicts(a, b):
+    """Funde dois dicts por frescor, chave a chave (nunca perde uma
+    chave presente so de um lado). Para cada chave: se os dois lados
+    tem dicts, compara o frescor das SUBARVORES (max-ts): a mais
+    fresca vence INTEIRA (as folhas de um dict sao correlatas —
+    ex.: ts + valor — e fundir folha a folha faria um Frankenstein
+    com o ts de um lado e o valor do outro); em empate, funde
+    recursivamente. Listas e folhas: vence o lado com o maior
+    max-ts; em empate vence `a` (o chamador passa o R2 primeiro).
+    Devolve (fundido, info) com info = {"a": n, "b": n,
+    "empate": n} (quantas chaves vieram de cada lado). Puro."""
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        if comparar_frescor(a, b) == "b":
+            return b, {"a": 0, "b": 1, "empate": 0}
+        return a, {"a": 1, "b": 0, "empate": 0}
+    fundido = {}
+    info = {"a": 0, "b": 0, "empate": 0}
+    for chave in sorted(set(a) | set(b)):
+        if chave in a and chave not in b:
+            fundido[chave] = a[chave]
+            info["a"] += 1
+        elif chave in b and chave not in a:
+            fundido[chave] = b[chave]
+            info["b"] += 1
+        else:
+            va, vb = a[chave], b[chave]
+            if isinstance(va, dict) and isinstance(vb, dict):
+                _lado = comparar_frescor(va, vb)
+                if _lado == "a":
+                    fundido[chave] = va
+                    info["a"] += 1
+                elif _lado == "b":
+                    fundido[chave] = vb
+                    info["b"] += 1
+                else:
+                    sub, subinfo = mesclar_dicts(va, vb)
+                    fundido[chave] = sub
+                    for k in info:
+                        info[k] += subinfo[k]
+            else:
+                lado = comparar_frescor(va, vb)
+                if lado == "b":
+                    fundido[chave] = vb
+                    info["b"] += 1
+                elif lado == "a":
+                    fundido[chave] = va
+                    info["a"] += 1
+                else:
+                    fundido[chave] = va
+                    info["empate"] += 1
+    return fundido, info
+
+
 def curar_b2_pendente(escrever_b2, getenv=None, log_fn=None, como_json=True,
-                      limite=20):
+                      limite=20, ler_b2=None):
     """Copia do R2 de volta para o B2 as chaves da fila de cura.
 
     ``escrever_b2(chave, dados)`` -> bool: o escritor do chamador
@@ -588,11 +672,19 @@ def curar_b2_pendente(escrever_b2, getenv=None, log_fn=None, como_json=True,
     ``como_json=True`` os dados são o objeto parseado; com False, os
     bytes crus. ``limite``: no máx. quantas chaves por chamada
     (None = todas; o resto fica na fila para a próxima chamada).
+    ``ler_b2(chave)`` -> (estado, dados) com estado "ok"|"ausente"|
+    "erro" (LEQUE-R2, opcional): quando dado, a cura NAO copia o R2
+    por cima cegamente — funde por frescor com o B2 (o B2 pode ter
+    ficado mais novo enquanto estava fora); se o B2 ja esta igual
+    ou mais novo, a chave e dispensada da fila sem escrever; se o
+    B2 esta ilegivel, a chave fica na fila p/ a proxima volta.
     Devolve {"curadas": n, "falhas": n, "descartadas": n,
-    "restantes": n}. Nunca levanta. Guarda anti-reentrância: se já
-    estiver rodando neste processo, devolve zeros.
+    "dispensadas": n, "restantes": n}. Nunca levanta. Guarda
+    anti-reentrância: se já estiver rodando neste processo,
+    devolve zeros.
     """
-    resultado = {"curadas": 0, "falhas": 0, "descartadas": 0, "restantes": 0}
+    resultado = {"curadas": 0, "falhas": 0, "descartadas": 0,
+                 "dispensadas": 0, "restantes": 0}
     try:
         if _CURA_EM_ANDAMENTO.get("ativo"):
             return resultado
@@ -627,6 +719,32 @@ def curar_b2_pendente(escrever_b2, getenv=None, log_fn=None, como_json=True,
                     _log_msg(log_fn, "[R2] cura do B2: chave descartada "
                              "(não-JSON): %s" % chave)
                     continue
+                if como_json and ler_b2 is not None and isinstance(obj, dict):
+                    # LEQUE-R2 (reconciliacao): o B2 pode ter ficado
+                    # MAIS NOVO que o R2 enquanto estava fora (escrita
+                    # direta no B2). Nunca copiar o R2 por cima
+                    # cegamente: funde por frescor; se o B2 ja esta
+                    # igual ou mais novo, dispensa a chave da fila
+                    # sem escrever.
+                    try:
+                        _est_b2, _dados_b2 = ler_b2(chave)
+                    except Exception:
+                        _est_b2, _dados_b2 = "erro", None
+                    if _est_b2 == "ok" and isinstance(_dados_b2, dict):
+                        _fundido, _info = mesclar_dicts(obj, _dados_b2)
+                        if _fundido == _dados_b2:
+                            resultado["dispensadas"] += 1
+                            _log_msg(log_fn, "[R2] cura do B2: %s ja igual "
+                                     "ou mais novo no B2; dispensada." % chave)
+                            continue
+                        obj = _fundido
+                    elif _est_b2 == "erro":
+                        # B2 ilegivel: nao da p/ saber se esta mais
+                        # novo — deixa na fila p/ a proxima volta.
+                        restantes.append(chave)
+                        resultado["falhas"] += 1
+                        continue
+                    # "ausente": B2 sem a chave — segue o caminho normal.
                 try:
                     ok = escrever_b2(chave, obj)
                 except Exception:
@@ -638,11 +756,12 @@ def curar_b2_pendente(escrever_b2, getenv=None, log_fn=None, como_json=True,
                     resultado["falhas"] += 1
             _cura_salvar(restantes)
             resultado["restantes"] = len(restantes)
-            if resultado["curadas"]:
+            if resultado["curadas"] or resultado["dispensadas"]:
                 _log_msg(log_fn, "[R2] cura do B2: %d curada(s), %d falha(s), "
-                         "%d descartada(s), %d restante(s)."
+                         "%d descartada(s), %d dispensada(s), %d restante(s)."
                          % (resultado["curadas"], resultado["falhas"],
-                            resultado["descartadas"], resultado["restantes"]))
+                            resultado["descartadas"], resultado["dispensadas"],
+                            resultado["restantes"]))
             return resultado
         finally:
             _CURA_EM_ANDAMENTO["ativo"] = False
@@ -1206,3 +1325,76 @@ def backfill(listar_b2, baixar_b2, chaves=None, prefixos=None, getenv=None,
              "%(ja_existiam)d já existiam, %(falhas)d falhas, "
              "%(puladas)d puladas (total %(total)d)" % resumo)
     return resumo
+
+
+def reconciliar_chave(chave, ler_b2, escrever_b2, getenv=None, log_fn=None):
+    """Reconcilia UMA chave entre R2 e B2 por frescor (manutencao).
+
+    ``ler_b2(chave)`` -> (estado, dados) com estado "ok"|"ausente"|
+    "erro" (bot: ``_b2_ler_somente``); ``escrever_b2(chave, dados)``
+    -> bool. Devolve {"acao": ..., "chave": chave} com acao:
+    "iguais" | "mesclado" | "r2_para_b2" | "b2_para_r2" |
+    "sem_dados" | "falha". Nunca levanta. O lado defasado e curado
+    (escrito) com a copia fundida; quando so um lado tem a chave, o
+    outro recebe a copia. Nunca apaga: sem os dois lados, nada muda.
+    A escrita no B2 (bot: b2_salvar) espelha p/ o R2, entao o
+    "mesclado" sincroniza os dois lados numa so chamada."""
+    try:
+        try:
+            estado_r2, bruto_r2 = baixar(chave, getenv=getenv, log_fn=log_fn)
+        except Exception:
+            estado_r2, bruto_r2 = "erro", None
+        obj_r2 = None
+        if estado_r2 == "ok" and bruto_r2:
+            try:
+                obj_r2 = json.loads(bruto_r2.decode("utf-8"))
+            except Exception:
+                estado_r2, obj_r2 = "erro", None
+        try:
+            estado_b2, obj_b2 = ler_b2(chave)
+        except Exception:
+            estado_b2, obj_b2 = "erro", None
+        if estado_r2 == "ok" and estado_b2 == "ok":
+            if obj_r2 == obj_b2:
+                return {"acao": "iguais", "chave": chave}
+            fundido, _info = mesclar_dicts(obj_r2, obj_b2)
+            ok_b2 = True
+            if fundido != obj_b2:
+                try:
+                    ok_b2 = bool(escrever_b2(chave, fundido))
+                except Exception:
+                    ok_b2 = False
+            ok_r2 = True
+            if fundido != obj_r2:
+                try:
+                    ok_r2 = bool(espelhar_put(
+                        chave,
+                        json.dumps(fundido, ensure_ascii=False).encode("utf-8"),
+                        "application/json", getenv=getenv, log_fn=log_fn))
+                except Exception:
+                    ok_r2 = False
+            if ok_b2 and ok_r2:
+                return {"acao": "mesclado", "chave": chave}
+            return {"acao": "falha", "chave": chave}
+        if estado_r2 == "ok":
+            if estado_b2 == "ausente":
+                try:
+                    ok = bool(escrever_b2(chave, obj_r2))
+                except Exception:
+                    ok = False
+                return {"acao": "r2_para_b2" if ok else "falha", "chave": chave}
+            return {"acao": "falha", "chave": chave}
+        if estado_b2 == "ok":
+            if estado_r2 == "ausente":
+                try:
+                    ok = bool(espelhar_put(
+                        chave,
+                        json.dumps(obj_b2, ensure_ascii=False).encode("utf-8"),
+                        "application/json", getenv=getenv, log_fn=log_fn))
+                except Exception:
+                    ok = False
+                return {"acao": "b2_para_r2" if ok else "falha", "chave": chave}
+            return {"acao": "falha", "chave": chave}
+        return {"acao": "sem_dados", "chave": chave}
+    except Exception:
+        return {"acao": "falha", "chave": chave}
