@@ -2470,8 +2470,9 @@ def calcular_sinal_tecnico(simbolo=None):
         if media_vol > 0:
             vol_ratio = (sum(vols[-2:]) / 2.0) / media_vol
 
-    # QUANT: ADX + inclinacao da EMA200 + suporte/resistencia (1h, 20
-    # candles) — calculados dos klines ja buscados (zero chamada extra).
+    # QUANT: ADX + inclinacao da EMA200 + suporte/resistencia (niveis
+    # testados mais proximos, 1h) — calculados dos klines ja buscados
+    # (zero chamada extra).
     # Fail-open: sem modulo ou sem k1h, os campos ficam None e a camada
     # quant e ignorada (o comportamento atual vale).
     _q_adx = _q_incl = _q_sup = _q_res = None
@@ -2482,7 +2483,10 @@ def calcular_sinal_tecnico(simbolo=None):
             _q_c = [c[3] for c in k1h]
             _q_adx = _QUANT_MOD.adx(_q_h, _q_l, _q_c)
             _q_incl = _QUANT_MOD.inclinacao_ema200(_q_c)
-            _q_sup, _q_res = _QUANT_MOD.suporte_resistencia(_q_h, _q_l)
+            # preco = preco do sinal (close 15m): sem ele a funcao usa o
+            # ponto medio do ultimo candle 1h e a escolha do nivel vira
+            # loteria de sub-candle (o swing low 0,1256 cai entre os dois).
+            _q_sup, _q_res = _QUANT_MOD.suporte_resistencia(_q_h, _q_l, preco=c15[-1])
     except Exception:
         _q_adx = _q_incl = _q_sup = _q_res = None
     return {
@@ -2501,8 +2505,8 @@ def calcular_sinal_tecnico(simbolo=None):
         "cruz_ema200": cruz_ema200,
         "adx_1h": _q_adx,  # QUANT: ADX de Wilder (14) da 1h
         "ema200_inclinacao_pct": _q_incl,  # QUANT: inclinacao da EMA200 (%/24h)
-        "suporte_1h": _q_sup,  # QUANT: suporte (min das minimas, 20 candles 1h)
-        "resistencia_1h": _q_res,  # QUANT: resistencia (max das maximas, 20 candles 1h)
+        "suporte_1h": _q_sup,  # QUANT: suporte (nivel testado mais proximo, swing low 1h)
+        "resistencia_1h": _q_res,  # QUANT: resistencia (nivel testado mais proximo, swing high 1h)
     }
 
 
