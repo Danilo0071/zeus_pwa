@@ -3241,6 +3241,85 @@ def _zeus_trivial_deterministica(pergunta: str) -> str:
         return ""
 
 
+# ---------------------------------------------------------------------------
+# HORA CERTA ("Zeus sabe as horas", 2026-12-10) — determinístico, sem LLM
+# ---------------------------------------------------------------------------
+# Pergunta de horas ("que horas são?", "qual a hora?", "me diz as
+# horas"...) responde a hora real de Brasília, direto do relógio.
+# O matcher é ESTREITO e casa a mensagem INTEIRA: "que horas são o
+# jogo?" NÃO é pergunta de horas (tem resto depois do núcleo) e cai
+# no fluxo normal. Sem LLM, sem web, sem B2 — só o relógio.
+_ZEUS_HORA_RES = (
+    re.compile(r"^(?:(?:voce|vc) sabe |sabe |me (?:diz|diga|dizer|fala|fale) )?que horas sao(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:(?:voce|vc) sabe |sabe |me (?:diz|diga|dizer|fala|fale) )?que horas(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:me (?:diz|diga|dizer|fala|fale) )?que hora e(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:me (?:diz|diga|dizer|fala|fale) )?que horas e(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:agora )?sao que horas(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^qual(?: e)? a hora(?: agora| ai| aqui)?(?: em (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:pode )?me (?:diz|diga|dizer|fala|fale) as? horas?(?: de (?:brasilia|sao paulo))?$"),
+    re.compile(r"^(?:pode )?(?:diz|diga|dizer|fala|fale) as? horas?(?: de (?:brasilia|sao paulo))?$"),
+    re.compile(r"^horas sao(?: agora| ai| aqui)?$"),
+)
+
+
+def _zeus_hora_agora_brasilia():
+    """Agora em America/Sao_Paulo (usa _TZ_BR; UTC-3 fixo se faltar).
+
+    O app roda em UTC — nunca confia no relógio local. _TZ_BR é o
+    fuso do módulo (ZoneInfo America/Sao_Paulo, UTC-3 fixo sem
+    zoneinfo). Nunca levanta (o fallback também é protegido)."""
+    try:
+        return datetime.now(_TZ_BR)
+    except Exception:
+        try:
+            return datetime.now(timezone(timedelta(hours=-3)))
+        except Exception:
+            return None
+
+
+def _zeus_hora_eh_pergunta(pergunta: str) -> bool:
+    """A mensagem INTEIRA é uma pergunta de horas? (ou False).
+
+    Normaliza com _zeus_normalizar_pergunta (minúsculas, sem
+    acento, só letras/números/espaços), tira "zeus"/"por favor"
+    das pontas e casa a frase inteira contra _ZEUS_HORA_RES.
+    Qualquer resto ("o jogo", "você acorda", "a reunião") NÃO
+    casa — a pergunta segue o fluxo normal. Puro, nunca levanta."""
+    try:
+        t = _zeus_normalizar_pergunta(pergunta)
+        if not t:
+            return False
+        t = t.strip(" ?.!,;:")
+        t = re.sub(r"^zeus[,:]?\s+", "", t)
+        t = re.sub(r"\s*,?\s*zeus$", "", t)
+        t = re.sub(r"^por favor[,:]?\s+", "", t)
+        t = re.sub(r"\s+por favor$", "", t)
+        t = t.strip(" ?.!,;:")
+        if not t:
+            return False
+        return any(_rx.match(t) for _rx in _ZEUS_HORA_RES)
+    except Exception:
+        return False
+
+
+def _zeus_hora_resposta(pergunta: str) -> str:
+    """Hora real de Brasília para pergunta de horas (ou "").
+
+    Determinístico: _zeus_hora_agora_brasilia (relógio, sem LLM,
+    sem web). Devolve "Agora são HH:MM (Brasília).". "" = não é
+    pergunta de horas (ou falhou o relógio) — o fluxo normal
+    segue. Nunca levanta."""
+    try:
+        if not _zeus_hora_eh_pergunta(pergunta):
+            return ""
+        _agora = _zeus_hora_agora_brasilia()
+        if _agora is None:
+            return ""
+        return "Agora são %s (Brasília)." % _agora.strftime("%H:%M")
+    except Exception:
+        return ""
+
+
 # Ordem do chat (teste de velocidade, 2026-12-09, aprovado pelo
 # Danilo): Groq PRIMEIRO, NVIDIA em segundo — "1*1" no app levou
 # ~30 s com a NVIDIA respondendo primeiro. O resto segue na mesma
@@ -10117,6 +10196,24 @@ _processar_prompt_original = processar_prompt
 def processar_prompt(prompt):
     """Substitui a versão original: primeiro verifica se é um comando de
     ação reconhecido; se não for, cai no comportamento normal de chat."""
+    # HORA CERTA (2026-12-10, "Zeus sabe as horas"): pergunta de
+    # horas responde a hora real de Brasília, direto do relógio,
+    # SEM LLM e SEM web — e NUNCA dispara bravo (o ramo é o
+    # PRIMEIRO do pipeline: nem a nota de repetição é registada,
+    # nem a LLM é chamada). A resposta volta pelo caminho normal
+    # do chat (mensagem do assistente + TTS/voz) e NÃO alimenta o
+    # autoaprendizado (número efêmero nunca vira fato candidato).
+    # Falha -> fluxo normal.
+    _hora_det = _zeus_hora_resposta(prompt)
+    if _hora_det:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": _hora_det})
+        add_message(sid, "assistant", _hora_det)
+        st.session_state.last_info = "🕐 Hora certa"
+        return _hora_det
+
     # Resposta a pergunta de faixa pendente ("1", "a primeira",
     # "toca a 2"): toca a faixa escolhida sem passar pelo detector
     # nem pela LLM. Devolve None sem pendente (fluxo normal segue).
