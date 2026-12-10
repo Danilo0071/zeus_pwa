@@ -16252,7 +16252,10 @@ def _assistente_responder_interno(texto, chat_id):
     if "dark web" in n or "darkweb" in n:
         m = re.search(r"(?:busca|buscar|pesquisa|pesquisar|procura|procurar)\s+(.+?)\s+na\s+dark\s*web", n)
         termo = m.group(1).strip() if m else ""
-        if termo and not _assistente_termo_e_so_noticia(termo):
+        # MODO CRIADOR: com a frase no turno, termo so-noticia NAO desvia
+        # para o fluxo normal — a busca dentro da dark web roda direto.
+        if termo and (not _assistente_termo_e_so_noticia(termo)
+                     or _dec_criador.get("modo_criador")):
             return _assistente_ferramenta_texto("buscar_darkweb",
                                                 titulo="Busca na dark web: %s" % termo,
                                                 termo=termo)
@@ -16621,10 +16624,16 @@ def _assistente_responder_interno(texto, chat_id):
               "volume, o que está tocando); trader (saldo, posições, trades, regras); memória (guardar/esquecer preferências e responder "
               "o que sei sobre ele); gastos (anotar e totalizar por dia/semana/mês); lembretes e alertas de preço; pesquisa na web e na "
               "dark web; GitHub (ler, buscar, listar arquivos); voz (transcrever áudios e responder com voz); imagens e vídeos (gerar imagem, gerar vídeo, editar foto que você mandar, marketing com copy e imagem).")
-    if _dec_criador.get("criador") and _CRIADOR_MOD is not None:
+    if _CRIADOR_MOD is not None:
         try:
-            system = _CRIADOR_MOD.aplicar_postura_criador(
-                system, {"criador": True})
+            if _dec_criador.get("modo_criador"):
+                # MODO CRIADOR: o bloco unico (dark web + auto-evolucao +
+                # repos) SUBSTITUI o bloco do Criador comum neste turno.
+                system = _CRIADOR_MOD.aplicar_postura_modo_criador(
+                    system, _dec_criador)
+            elif _dec_criador.get("criador"):
+                system = _CRIADOR_MOD.aplicar_postura_criador(
+                    system, {"criador": True})
         except Exception:
             pass
     if ctx:

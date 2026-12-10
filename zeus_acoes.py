@@ -649,7 +649,10 @@ def _chat_normal(prompt: str) -> str:
                 g["add_message"](sid, "user", prompt)
                 g["add_message"](sid, "assistant", _resp_bloq)
                 return _resp_bloq
-            if _dec.get("criador"):
+            if _dec.get("modo_criador"):
+                # MODO CRIADOR: o bloco unico substitui o bloco comum.
+                g["_cerebro_postura"] = _dec.get("postura_modo_criador")
+            elif _dec.get("criador"):
                 g["_cerebro_postura"] = _dec.get("postura")
             g["_cerebro_eh_criador"] = bool(_dec.get("criador"))
     except Exception:
