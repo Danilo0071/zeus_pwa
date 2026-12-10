@@ -171,6 +171,15 @@ try:
     import zeus_voz_filtros as _voz_filtros
 except Exception:
     _voz_filtros = None
+
+# Avatar de conversa (bonequinho sentado do modo voz ao vivo):
+# import tolerante em bloco SEPARADO (mesmo padrao da ponte):
+# sem o modulo, so _avatar_conversa fica None e o bot segue
+# sem bravo/voz brava (fail-open).
+try:
+    import zeus_avatar_conversa as _avatar_conversa
+except Exception:
+    _avatar_conversa = None
 # Aviso honesto pendente quando a fonte direta falhou e a resposta veio
 # da busca normal (gerar_resposta): host da fonte, ou None.
 _FONTES_FALHA_PENDENTE = None
@@ -6621,6 +6630,30 @@ def _tg_voz_dividir_em_frases(texto, max_chars=600):
     return pedacos
 
 
+def _tg_voz_sintetizar_pedaco(pedaco, voz=None, rate="+0%", volume="+0%", pitch="+0Hz", timeout=20):
+    """Um pedaço JÁ LIMPO -> MP3 (ou None). Mesma lógica do
+    _sintetizar_pedaco interno de _tg_voz_sintetizar, com voz e
+    prosódia por parâmetros. Nunca levanta."""
+    try:
+        import asyncio
+        import edge_tts
+    except Exception:
+        return None
+
+    async def _synth():
+        partes = []
+        async for c in edge_tts.Communicate(
+                pedaco, voz or ZEUS_VOZ_EDGE, rate=rate, volume=volume,
+                pitch=pitch).stream():
+            if c.get("type") == "audio":
+                partes.append(c["data"])
+        return b"".join(partes)
+    try:
+        return asyncio.run(asyncio.wait_for(_synth(), timeout=timeout)) or None
+    except Exception:
+        return None
+
+
 def _tg_voz_sintetizar(texto):
     """Sintetiza a resposta com Edge TTS (voz Antonio, igual a do app).
 
@@ -6639,29 +6672,38 @@ def _tg_voz_sintetizar(texto):
         log("[Voz] Edge TTS indisponivel neste host: %s" % e)
         return None
 
-    def _sintetizar_pedaco(pedaco, timeout=20):
-        async def _synth():
-            partes = []
-            async for c in edge_tts.Communicate(
-                    pedaco, ZEUS_VOZ_EDGE, rate="+0%", volume="+0%",
-                    pitch="+0Hz").stream():
-                if c.get("type") == "audio":
-                    partes.append(c["data"])
-            return b"".join(partes)
-        try:
-            return asyncio.run(asyncio.wait_for(_synth(), timeout=timeout)) or None
-        except Exception:
-            return None
-
     audios = []
     for pedaco in _tg_voz_dividir_em_frases(texto):
-        mp3 = _sintetizar_pedaco(pedaco)
+        mp3 = _tg_voz_sintetizar_pedaco(pedaco)
         if mp3:
             audios.append(mp3)
     if not audios:
         log("[Voz] Edge TTS nao gerou audio para a resposta.")
         return None
     return b"".join(audios)
+
+
+def _tg_voz_sintetizar_bravo(texto_limpo, voz_brava, bravo):
+    """Texto JÁ LIMPO (o resumo de _tg_voz_resumo_para_fala) -> MP3
+    na voz brava, com prosódia por PARÂMETROS por pedaço (nunca
+    SSML como texto — ver o cabeçalho do C8). Se a síntese com
+    prosódia voltar None num pedaço, tenta o texto puro NA VOZ
+    BRAVA com prosódia neutra. Devolve bytes ou None."""
+    if _avatar_conversa is None:
+        return None
+    pros = _avatar_conversa.prosodia_brava(bravo)
+    audios = []
+    for pedaco in _tg_voz_dividir_em_frases(texto_limpo):
+        mp3 = None
+        if pros:
+            mp3 = _tg_voz_sintetizar_pedaco(
+                pedaco, voz=voz_brava, rate=pros["rate"],
+                volume=pros["volume"], pitch=pros["pitch"])
+        if mp3 is None:
+            mp3 = _tg_voz_sintetizar_pedaco(pedaco, voz=voz_brava)
+        if mp3:
+            audios.append(mp3)
+    return b"".join(audios) or None
 
 
 def _tg_enviar_audio(mp3_bytes, chat_id):
@@ -6752,13 +6794,32 @@ def _tg_falar(texto, chat_id):
     nunca derruba o loop. Devolve True quando o Telegram aceitou o
     audio. Mensagem longa vira resumo falado (_tg_voz_resumo_para_fala).
     """
+    # C8b: o nivel bravo EFETIVO do turno (calculado no topo de
+    # _assistente_responder_interno) e consumido aqui — lido e
+    # zerado ANTES do cheque de ZEUS_RESPOSTA_VOZ, para um bravo
+    # velho nunca vazar para o proximo alerta/relatorio (que
+    # tambem passa por _tg_falar).
+    _bravo = globals().get("_ZEUS_BRAVO_TURNO", 0) or 0
+    globals()["_ZEUS_BRAVO_TURNO"] = 0
     if not ZEUS_RESPOSTA_VOZ:
         return False
     try:
         falado = _tg_voz_resumo_para_fala(texto)
         if not falado:
             return False
-        mp3 = _tg_voz_sintetizar(falado)
+        if _bravo >= 1 and _avatar_conversa is not None:
+            # A voz brava do bot e o Antonio + prosodia por
+            # parametros: o bot nao tem catalogo de vozes (so a
+            # constante ZEUS_VOZ_EDGE), entao escolher_voz_brava
+            # com o dicionario de 1 entrada devolve o Antonio.
+            # A regra por catalogo vale no app (C8a).
+            _voz_brava, _ = _avatar_conversa.escolher_voz_brava(
+                {"Antonio (pt-BR ♂)": ZEUS_VOZ_EDGE}, ZEUS_VOZ_EDGE)
+            mp3 = _tg_voz_sintetizar_bravo(falado, _voz_brava, _bravo)
+            if mp3 is None:
+                mp3 = _tg_voz_sintetizar(falado)  # voz normal, como hoje
+        else:
+            mp3 = _tg_voz_sintetizar(falado)
         if not mp3:
             return False
         return bool(_tg_enviar_audio(mp3, chat_id))
@@ -12641,9 +12702,12 @@ def _zeus_repeticao_registrar(texto):
 def _zeus_repeticao_nota(texto):
     """Nota de repetição para o system prompt (ou "") — SÓ LEITURA:
     não regista (o registo acontece 1x no topo de
-    _assistente_responder_interno). 2ª vez: impaciência, sem xingo.
-    3ª vez ou mais: impaciência + palavrão leve permitido — só nas
-    repetições ímpares (3ª, 5ª, ...), para o xingo ser ocasional."""
+    _assistente_responder_interno). A nota é a do turno EFETIVO
+    (isenção > trivial > repetição — C10/C11): a delegação vive
+    AQUI DENTRO, então os DOIS call sites (13305, caminho LLM;
+    13411, fallback gerar_resposta) ganham a nota nova sem mudar.
+    Sem o módulo, o fallback usa os literais novos do C7b (nunca
+    os brandos antigos)."""
     try:
         chave = _assistente_normalizar(texto)
         if not chave:
@@ -12652,19 +12716,30 @@ def _zeus_repeticao_nota(texto):
         if estado is None:
             return ""
         n = int(estado.get("n", 0))
+        if _avatar_conversa is not None:
+            return _avatar_conversa.nota_para_turno(n, texto)
+        # Fallback sem o módulo: os literais novos do C7b
+        # (textos exatos do módulo, duplicados aqui).
         if n == 2:
             return ("(O Danilo já fez essa mesma pergunta há pouco nesta conversa. "
-                    "Responda com a impaciência de Zeus: curto e direto, sem repetir "
-                    "a explicação inteira.)")
+                    "Responda GROSSO, como Zeus bravo: 'Já falei isso. Eu sou deus, "
+                    "o deus do trovão. Não precisa me perguntar duas vezes a mesma "
+                    "coisa. Eu não sou mortal.' Responda a pergunta de forma curta "
+                    "e direta, sem repetir a explicação inteira.)")
         if n >= 3 and n % 2 == 1:
             return ("(O Danilo já fez essa mesma pergunta várias vezes nesta conversa. "
-                    "Responda com a impaciência de Zeus: curto e direto, sem repetir "
-                    "a explicação inteira. Pode soltar um palavrão leve, no tom do "
-                    "Olimpo — só desta vez, não em toda resposta.)")
+                    "Responda GROSSO, como Zeus bravo: 'Já falei isso. Eu sou deus, "
+                    "o deus do trovão. Não precisa me perguntar duas vezes a mesma "
+                    "coisa. Eu não sou mortal. Faça a pergunta direito — você está "
+                    "diante do deus?' Responda a pergunta de forma curta e direta, "
+                    "sem repetir a explicação inteira. Pode soltar um palavrão leve, "
+                    "no tom do Olimpo — só desta vez, não em toda resposta.)")
         if n >= 3:
             return ("(O Danilo já fez essa mesma pergunta há pouco nesta conversa. "
-                    "Responda com a impaciência de Zeus: curto e direto, sem repetir "
-                    "a explicação inteira.)")
+                    "Responda GROSSO, como Zeus bravo: 'Já falei isso. Eu sou deus, "
+                    "o deus do trovão. Não precisa me perguntar duas vezes a mesma "
+                    "coisa. Eu não sou mortal.' Responda a pergunta de forma curta "
+                    "e direta, sem repetir a explicação inteira.)")
         return ""
     except Exception:
         return ""
@@ -12704,7 +12779,12 @@ def _assistente_responder_interno(texto, chat_id):
     # PERSONA OLIMPO — repetição: regista a pergunta 1x por mensagem
     # que chega ao assistente (o registo acontece aqui, no topo; a nota
     # só entra no system prompt do caminho LLM, mais abaixo).
-    _zeus_repeticao_registrar(texto)
+    _n_rep = _zeus_repeticao_registrar(texto)
+    try:
+        _bravo_t = _avatar_conversa.nivel_bravo_efetivo(_n_rep, texto) if _avatar_conversa is not None else 0
+    except Exception:
+        _bravo_t = 0
+    globals()["_ZEUS_BRAVO_TURNO"] = _bravo_t
 
     # Rotina forte (ANTES do guardar-perfil): "me lembra as 15h de..."
     # e lembrete, nao "guardar" — o guardar engoliria o pedido quando
