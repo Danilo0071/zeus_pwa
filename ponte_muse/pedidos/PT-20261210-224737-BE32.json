@@ -1,0 +1,161 @@
+{
+  "job_id": "PT-20261210-224737-BE32",
+  "criado_em": "2026-12-10T22:47:37-03:00",
+  "criado_ts": 1796953657.1613336,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere PONSUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: BTWUSDT (travada), ALLOUSDT (origem: grupo; B2 legivel; fonte: R2).\nTRAVA: vaga travada em BTWUSDT desde 10/12/2026 16:08:32 (Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)) — so o grupo destrava (entrada no par, score fresco < 3 ou decisao explicita).\nCandidato PONSUSDT SELL: calor 62.8, score -2 (melhor disponivel), variacao 24h -21.98%, volume 24h US$ 73432713; funding -0.0117%/8h.\nMudanca brusca: SHELLUSDT variou +53.70% em 24h (volume 24h US$ 188485128).\nMudanca brusca: WOOUSDT variou +41.62% em 24h (volume 24h US$ 69017872).\nMudanca brusca: BTWUSDT variou +39.84% em 24h (volume 24h US$ 164884421).\nMudanca brusca: POWERUSDT variou +39.32% em 24h (volume 24h US$ 227494599).\nMudanca brusca: UMAUSDT variou +25.17% em 24h (volume 24h US$ 325771555).\nMudanca brusca: PONSUSDT variou -21.98% em 24h (volume 24h US$ 73432713).\nEscaneados: 373 pares liquidos; analisados a fundo: 7; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "PONSUSDT",
+        "lado": "SELL",
+        "score_tecnico": -2,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": 1
+        },
+        "preco": 0.1061,
+        "variacao_24h_pct": -21.98,
+        "volume_24h_usdt": 73432713.19,
+        "funding_pct": -0.0117,
+        "funding_adverso": false,
+        "calor": 62.8,
+        "dist_gatilho_pct": 1.697,
+        "gatilho": "suporte",
+        "squeeze_15m": true,
+        "tier": "melhor_disponivel",
+        "motivo": "calor 62.8, score -2 (melhor disponivel), variacao 24h -21.98%, volume 24h US$ 73432713"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "SHELLUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 53.7,
+        "volume_24h_usdt": 188485128.17
+      },
+      {
+        "par": "WOOUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 41.62,
+        "volume_24h_usdt": 69017872.24
+      },
+      {
+        "par": "BTWUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 39.84,
+        "volume_24h_usdt": 164884420.56
+      },
+      {
+        "par": "POWERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 39.32,
+        "volume_24h_usdt": 227494599.29
+      },
+      {
+        "par": "UMAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 25.17,
+        "volume_24h_usdt": 325771554.63
+      },
+      {
+        "par": "PONSUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -21.98,
+        "volume_24h_usdt": 73432713.19
+      }
+    ],
+    "leque": [
+      "BTWUSDT",
+      "ALLOUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "BTWUSDT",
+          "motivo": "Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)",
+          "decidido_ts": 1796929712,
+          "decidido_por": "grupo",
+          "travada": true,
+          "travada_em": 1796929712,
+          "motivo_trava": "Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)"
+        },
+        {
+          "par": "ALLOUSDT",
+          "motivo": "Candidato forte do vigia: baixa confirmada em 4/4 componentes, devolucao do pump de 09/12 em andamento, com espaco ate a base pre-pump (~US$ 0,11).",
+          "decidido_ts": 1796933819,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "BTWUSDT",
+        "ALLOUSDT"
+      ],
+      "trava": "vaga travada em BTWUSDT desde 10/12/2026 16:08:32 (Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9))",
+      "fonte": "R2"
+    },
+    "escaneados_n": 373,
+    "analisados_n": 7,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "SHELLUSDT",
+        "preco": 0.03698,
+        "variacao_24h_pct": 53.7,
+        "volume_24h_usdt": 188485128.17,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "WOOUSDT",
+        "preco": 0.01344,
+        "variacao_24h_pct": 41.62,
+        "volume_24h_usdt": 69017872.24,
+        "funding_pct": -0.1862
+      },
+      {
+        "par": "BTWUSDT",
+        "preco": 2.8203,
+        "variacao_24h_pct": 39.84,
+        "volume_24h_usdt": 164884420.56,
+        "funding_pct": -0.0493
+      },
+      {
+        "par": "POWERUSDT",
+        "preco": 0.13039,
+        "variacao_24h_pct": 39.32,
+        "volume_24h_usdt": 227494599.29,
+        "funding_pct": 0.1339
+      },
+      {
+        "par": "UMAUSDT",
+        "preco": 0.2377,
+        "variacao_24h_pct": 25.17,
+        "volume_24h_usdt": 325771554.63,
+        "funding_pct": -0.5845
+      },
+      {
+        "par": "PONSUSDT",
+        "preco": 0.1061,
+        "variacao_24h_pct": -21.98,
+        "volume_24h_usdt": 73432713.19,
+        "funding_pct": -0.0117
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:PONSUSDT:SELL",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
