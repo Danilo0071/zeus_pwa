@@ -5045,7 +5045,7 @@ def _persistir_bloqueios_b2():
 # (desenho: agentes/GRUPO_DECIDE.md) Nenhum agente decide sozinho: todos trabalham
 # EM CONJUNTO, senão a informação morre num agente só. Fluxo de informação:
 #   observador (monitor ao vivo, cruzamentos, watchlist) -> analista
-#   sentimento/boatos (zeus_sentimento; noticias/boatos no B2) -> analista
+#   sentimento/boatos (zeus_sentimento; ultimo lote vivo em memoria) -> analista
 #   analista <-> gerente de risco (o gerente mantém VETO; o analista arbitra o resto)
 #   analista -> executor (só executa o que o grupo aprovou)
 # Memória comum do grupo: memoria/estudos_mercado.json no B2 — cruzamentos,
@@ -5067,34 +5067,42 @@ GRUPO_DECISOES_RETENCAO_DIAS = 180
 
 
 def _grupo_sentimento_levantar(simbolo):
-    """Sentimento SEMPRE em abstencao (P0, redirecionamento 10/12, ordem
-    do Danilo): o sentimento NAO vem mais do B2. Noticia tem validade
-    curta e o arquivo pode estar horas atrasado (ou ilegivel, com o
-    teto estourado); a analise ao vivo chega no veredito da ponte, por
-    decisao, junto com o analista. Sem nenhuma leitura do B2 aqui: o
-    analista decide com o veredito + tecnico + vigia, e a abstencao
-    fica registrada como antes (o analista nunca inventa sinal)."""
-    # Sem _SENTIMENTO_MOD, sem cache, sem efeito_sentimento: nada do
-    # que esta funcao lia pode voltar a alimentar uma decisao.
-    return {"ok": False, "delta": 0,
-            "motivo": "sentimento ao vivo so no veredito da ponte (B2 nao alimenta noticias)",
-            "detalhes": [], "linha_prompt": ""}
+    """Devolve contexto vivo consultivo para a proxima avaliacao da Muse.
+
+    So usa o cache em memoria da varredura viva (sem B2/persistencia). O
+    encaminhamento nao depende de 60%; o sentimento nunca muda score,
+    elegibilidade, sizing ou qualquer protecao de risco.
+    """
+    if _SENTIMENTO_MOD is None:
+        return {"ok": False, "delta": 0, "motivo": "modulo indisponivel",
+                "detalhes": [], "linha_prompt": ""}
+    try:
+        linha, detalhes = _SENTIMENTO_MOD.contexto_vivo_para_analista(
+            _SENTIMENTO_LIVE_REGISTROS, simbolo)
+        if detalhes:
+            log("[Sentimento] contexto vivo anexado ao prompt da Muse (%s, %d item(ns)); delta=0."
+                % (simbolo, len(detalhes)))
+        return {"ok": bool(detalhes), "delta": 0,
+                "motivo": "contexto vivo consultivo (%d item(ns))" % len(detalhes),
+                "detalhes": detalhes, "linha_prompt": linha}
+    except Exception as exc:
+        log("[Sentimento] contexto vivo indisponivel para %s: %s" % (simbolo, exc))
+        return {"ok": False, "delta": 0, "motivo": "contexto indisponivel",
+                "detalhes": [], "linha_prompt": ""}
 
 
 # ================= SENTIMENTO — VARREDURA PERIÓDICA DESLIGADA (P0) =================
 # Redirecionamento 10/12 (ordem do Danilo): NAO ha mais varredura
 # periodica e NADA da varredura persiste no B2. Noticia e transitoria
-# Conserto 10/12 (buscador de fato): a varredura VIVA
-# (_sentimento_varrer_viva, agendada 1x/20 min) volta a varrer — SEM
-# ler o B2 e SEM persistir achados (a regra acima continua valendo);
-# o que ela entrega e o boato >=60% ao grupo, na hora.
-# (ouvir, analisar, usar na hora para aquela posicao, descartar); a
-# analise ao vivo acontece por DECISAO, no veredito da ponte (o worker
-# busca noticia fresca a cada job de entrada/boato), junto com o
-# analista. _sentimento_varrer() / _sentimento_varrer_ponte() abaixo
-# ficam DORMENTES (sem chamador) — nao apagar: o modulo de sentimento
-# continua servindo o leque, o aprendizado por moeda e o gatilho de
-# boato via ponte. _grupo_sentimento_levantar() virou abstencao fixa.
+# Conserto 10/12 + encaminhamento escopo A: a varredura VIVA
+# (_sentimento_varrer_viva, agendada 1x/20 min) varre SEM ler o B2 e
+# SEM persistir achados. O ultimo lote fica em memoria e entra como
+# contexto consultivo na proxima avaliacao normal da Muse; boato >=60%
+# ainda pode disparar sua avaliacao imediata separada. O lote e transitorio
+# (ouvir, analisar, usar no prompt e descartar), sem gerar sinal de entrada.
+# _sentimento_varrer() / _sentimento_varrer_ponte() abaixo ficam DORMENTES
+# (sem chamador) — nao apagar: o modulo continua servindo leque, aprendizado
+# e o gatilho de boato via ponte. O caminho ativo e a varredura viva acima.
 # Guardrails (grupo decide tudo, 13:24 -03): o sentimento NUNCA veta
 # sozinho, NUNCA cria entrada, NUNCA muda limiar, tamanho, stop,
 # alavancagem ou loss cap. Os unicos freios fixos sao demo, kill-switch
@@ -5252,6 +5260,12 @@ def _sentimento_varrer_viva():
             http_get=None,
             fn_tavily=_sentimento_tavily if tavily_vez else None,
             agora=None, tavily_vez=tavily_vez)
+        # Mantem apenas o ultimo lote em memoria; noticias nao sao gravadas
+        # no B2. Todos os itens ficam disponiveis para a avaliacao normal,
+        # sem filtro por limiar de probabilidade de boato.
+        _SENTIMENTO_LIVE_REGISTROS[:] = list(registros or [])
+        log("[Sentimento] contexto para analista atualizado: %d item(ns) vivos."
+            % len(_SENTIMENTO_LIVE_REGISTROS))
         _antecipacao_heartbeat_marcar("sentimento_ultima_varredura_ts")
         n_boatos = sum(1 for i in registros if i.get("tipo") == "boato")
         n_fortes = sum(1 for i in registros
@@ -5484,6 +5498,7 @@ _BOATO_BONUS = {}  # par -> (boato_id, delta, expira_ts): bonus de score do
 
 _BOATOS_DECISAO_ENVIADA = set()  # boato_id cuja decisao final ja foi avisada no Telegram
 _SENTIMENTO_AVALIADOS_LOCAL = set()  # boato_id avaliados pelo gatilho (dedup local da varredura viva; espelho em assistente_estado.json)
+_SENTIMENTO_LIVE_REGISTROS = []  # ultimo lote transitorio; nunca persiste no B2
 # Dedup em memoria do alerta curto de decisao de boato (>=60%): cobre o caso
 # em que a marcacao duravel em gatilhos_boato_avaliados nao persistiu no B2
 # (teto Class B) e o boato volta como pendente na proxima varredura, sendo
@@ -7894,15 +7909,14 @@ def analisar_e_operar():
                 # AL1 §3.4: quando o símbolo foi escolhido por cruzamento
                 # confirmado, o LLM recebe o contexto do evento.
                 linha_cruzamento = _cruzamento_linha_prompt(simbolo, sinal)
-                # GRUPO DECIDE: fluxo sentimento -> analista — o LLM arbitra com a
-                # notícia/boato na mesa (1 leitura do B2; "" sem sinal).
+                # GRUPO DECIDE: noticias/boatos vivos relevantes entram como
+                # evidencias consultivas (sem B2 e sem filtro por probabilidade).
                 sent_lev = _seguro(_grupo_sentimento_levantar, simbolo) or {}
                 linha_sentimento = sent_lev.get("linha_prompt") or ""
-                # SENTIMENTO (absorção da ligação parada): o analista vê o
-                # score ajustado pelo sentimento (delta ±1; boato p>=60%
-                # como fato) — SÓ no prompt do LLM. Os filtros locais acima
-                # já rodaram com o score técnico puro; o sentimento não
-                # muda elegibilidade, veto, ranking nem dispensa do LLM.
+                # SENTIMENTO: delta permanece zero; noticias/boatos entram
+                # somente como contexto. Os filtros locais já rodaram com o
+                # score técnico puro, sem alterar elegibilidade, veto, ranking
+                # ou a consulta obrigatoria à Muse.
                 try:
                     delta_sentimento = int(sent_lev.get("delta") or 0)
                 except Exception:
