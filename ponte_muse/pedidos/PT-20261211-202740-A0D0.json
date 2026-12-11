@@ -1,0 +1,32 @@
+{
+  "job_id": "PT-20261211-202740-A0D0",
+  "criado_em": "2026-12-11T20:27:40-03:00",
+  "criado_ts": 1797031660.5408807,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada SHELLUSDT #5 1797031660",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, SHELLUSDT): [SHELLUSDT] [-4] SELL confirmado: score -4 (4/4 alinhados), 15m e 1h em baixa, mom 2h -5,1%, -30% em 24h devolvendo a alta de +57% de 10/12 sem catalisador, ",
+  "dados": {
+    "simbolo": "SHELLUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.02785,
+    "qtd": 5202.0,
+    "margem_usdt": 72.4378,
+    "score": -4,
+    "limiar": 1,
+    "stop_pct": 2.46,
+    "tp_pct": 4.92,
+    "motivo": "[SHELLUSDT] [-4] SELL confirmado: score -4 (4/4 alinhados), 15m e 1h em baixa, mom 2h -5,1%, -30% em 24h devolvendo a alta de +57% de 10/12 sem catalisador, ",
+    "fechando": false,
+    "margem_max_pct": null,
+    "evento": "entrada",
+    "ts": 1797031660,
+    "seq": 5
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
