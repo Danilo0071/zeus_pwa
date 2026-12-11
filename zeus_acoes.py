@@ -10,6 +10,7 @@ import os
 import re
 import smtplib
 import ssl
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -764,11 +765,59 @@ def _loop_tarefas_executar_app(prompt, loop_mod):
         return "🔁 Loop de tarefas concluído."
 
 
+# Prazos do chat (item 6, F12): sem eles, uma pergunta fresca podia
+# ficar em "processando..." por 5+ min (cascata de LLM: 6 provedores
+# x 60 s) sem erro nenhum. As constantes existem para o harness poder
+# encurta-las nos testes.
+_PRAZO_BUSCA_REAL_S = 60
+_PRAZO_ENRIQUECER_S = 45
+_PRAZO_LLM_S = 150
+_PRAZO_WEB_FALLBACK_S = 45
+
+
+def _log_etapa(msg):
+    """Uma linha de log por etapa da resposta (o Streamlit Cloud
+    capta o stdout). Sem isso, um travamento nao deixa rastro: o log
+    de 22:35/22:43 nao mostra onde a requisicao parou. Nunca levanta."""
+    try:
+        print("[Zeus app] %s" % msg, flush=True)
+    except Exception:
+        pass
+
+
+def _chamar_com_prazo(fn, prazo_s, nome="chamada"):
+    """Roda fn() numa thread daemon com prazo (segundos).
+
+    Devolve (True, valor) ou (False, erro-curto). Se a thread ainda
+    estiver viva ao fim do prazo, o chamador segue (com erro explicado)
+    e a thread orfa morre sozinha no timeout proprio da chamada
+    (daemon, nao trava o processo). Nunca levanta."""
+    _caixa = {}
+
+    def _rodar():
+        try:
+            _caixa["valor"] = fn()
+        except Exception as exc:
+            _caixa["erro"] = str(exc)[:200]
+
+    _th = threading.Thread(target=_rodar, daemon=True)
+    _th.start()
+    _th.join(timeout=float(prazo_s or 0) or 0)
+    if _th.is_alive():
+        return False, "tempo esgotado em %s (%ss)" % (nome, prazo_s)
+    if "erro" in _caixa:
+        return False, _caixa["erro"]
+    return True, _caixa.get("valor")
+
+
 def _chat_normal(prompt: str) -> str:
     g, ss = _G, st.session_state
     sid = ss.session_id
     escolhido = ss.get("model_sel", "groq")
     ss.messages.append({"role": "user", "content": prompt})
+    _t0_chat = time.time()
+    _log_etapa("chat: pergunta recebida (%d chars, modelo=%s)"
+               % (len(prompt or ""), escolhido))
     # CEREBRO — modo Criador: bloqueio duro de compra na dark web +
     # postura diferenciada no SYS_PROMPT desta resposta.
     try:
@@ -805,7 +854,23 @@ def _chat_normal(prompt: str) -> str:
                 and _dec.get("modo_criador")
                 and _mod_c2.eh_intencao_busca(prompt)):
             _busca_real_aplica = True
-            _busca_real = g["_executar_busca_real_app"](prompt)
+            _log_etapa("chat: busca real: inicio")
+            _t_br = time.time()
+            _ok_br, _res_br = _chamar_com_prazo(
+                lambda: g["_executar_busca_real_app"](prompt),
+                _PRAZO_BUSCA_REAL_S, "busca real")
+            if _ok_br:
+                _busca_real = _res_br
+                _n_itens = "?"
+                if isinstance(_busca_real, dict):
+                    _n_itens = len(_busca_real.get("itens") or [])
+                _log_etapa("chat: busca real: fim (%.1fs, %s itens)"
+                           % (time.time() - _t_br, _n_itens))
+            else:
+                # Travou (ou falhou): o fluxo normal segue sem a busca
+                # real, em vez de ficar preso no "processando...".
+                _log_etapa("chat: busca real: FALHOU (%s)" % _res_br)
+                _busca_real = None
     except Exception:
         _busca_real = None
         _busca_real_aplica = False
@@ -887,7 +952,21 @@ def _chat_normal(prompt: str) -> str:
         # CVEs/Spotify da Q6). "llm_direto" pula o aprendizado de fonte.
         prompt_llm, fonte_web = prompt, "llm_direto"
     else:
-        prompt_llm, fonte_web = g["enriquecer_com_web"](prompt)
+        _log_etapa("chat: enriquecer web: inicio")
+        _t_w = time.time()
+        _ok_w, _res_w = _chamar_com_prazo(
+            lambda: g["enriquecer_com_web"](prompt),
+            _PRAZO_ENRIQUECER_S, "busca web")
+        if _ok_w:
+            prompt_llm, fonte_web = _res_w
+            _log_etapa("chat: enriquecer web: fim (%.1fs, fonte=%s)"
+                       % (time.time() - _t_w, fonte_web))
+        else:
+            # A busca travou: responde sem enriquecimento (a LLM
+            # responde com o proprio conhecimento), em vez de ficar
+            # presa no "processando...".
+            _log_etapa("chat: enriquecer web: FALHOU (%s)" % _res_w)
+            prompt_llm, fonte_web = prompt, "llm_direto"
     _texto_fontes = prompt_llm
     ctx = mem_contexto(prompt)
     # MEMÓRIA EM CAMADAS (a) sessão: resumo compacto desta conversa
@@ -909,8 +988,38 @@ def _chat_normal(prompt: str) -> str:
         g["SYS_PROMPT"] = base_sys + "\n\n" + _disc_trader
     if ctx or _sys_extra:
         g["SYS_PROMPT"] = g.get("SYS_PROMPT", base_sys) + ("\n\n" + ctx if ctx else "") + _sys_extra
+    # F12: a chamada a LLM e o ponto que mais demora (cascata de ate
+    # 6 provedores x 60 s). Com prazo, o usuario recebe um erro
+    # explicado em vez do "processando..." infinito.
+    _log_etapa("chat: LLM: inicio (modelo=%s)" % escolhido)
+    _t_llm = time.time()
+    _msg_timeout_llm = ""
+    _ok_llm, _res_llm = _chamar_com_prazo(
+        lambda: g["get_llm_response"](sid, prompt_llm, escolhido),
+        _PRAZO_LLM_S, "LLM")
     try:
-        ok, resp, prov, erros = g["get_llm_response"](sid, prompt_llm, escolhido)
+        if _ok_llm:
+            ok, resp, prov, erros = _res_llm
+            _log_etapa("chat: LLM: fim (%.1fs, ok=%s, prov=%s)"
+                       % (time.time() - _t_llm, ok, prov))
+        else:
+            # Travou (ou falhou): erro explicado, sem o fallback web
+            # (que so somaria espera depois do prazo estourado).
+            _log_etapa("chat: LLM: FALHOU (%s)" % _res_llm)
+            _mod_to = _imagem_natural_mod()
+            if _mod_to is not None:
+                try:
+                    _msg_timeout_llm = _mod_to.mensagem_falha_midia(
+                        "tempo esgotado na resposta do modelo (%ss)"
+                        % _PRAZO_LLM_S, "chat")
+                except Exception:
+                    _msg_timeout_llm = ""
+            if not _msg_timeout_llm:
+                _msg_timeout_llm = (
+                    "❌ Não consegui responder a sua pergunta — o modelo "
+                    "demorou demais e eu interrompi. Tenta de novo em "
+                    "instantes.")
+            ok, resp, prov, erros = False, _msg_timeout_llm, "timeout", []
     finally:
         g["SYS_PROMPT"] = base_sys
 
@@ -923,6 +1032,13 @@ def _chat_normal(prompt: str) -> str:
             resp = g.get("_busca_real").formatar_lista_verificada(_busca_real)
             ok, prov, fonte_web = True, "Busca real", "busca_real"
             _texto_fontes = prompt_llm
+        elif _msg_timeout_llm:
+            # A LLM travou (prazo estourado): nao soma outra busca em
+            # cima do tempo ja esperado — a mensagem de timeout ja
+            # explica e diz o que tentar.
+            _log_etapa("chat: fallback web pulado (LLM travou)")
+            resp = _msg_timeout_llm
+            prov = "timeout"
         else:
             ctx_web, fonte = "", ""
             for _ in range(2):
@@ -979,7 +1095,23 @@ def _chat_normal(prompt: str) -> str:
     if ok:
         ss.last_info = (f"✅ Respondeu: {prov}" + (f" (falhou: {'; '.join(erros)})" if erros else "")
                         + (" · 🌐 web: " + fonte_web if fonte_web else ""))
+    _log_etapa("chat: resposta pronta (%.1fs, ok=%s, prov=%s)"
+               % (time.time() - _t0_chat, ok, prov))
     return resp
+
+
+def _imagem_natural_mod():
+    """Modulo zeus_imagem_natural ou None (fail-open). Nunca levanta."""
+    try:
+        import zeus_imagem_natural as _m
+        return _m
+    except Exception:
+        pass
+    try:
+        from agentes import zeus_imagem_natural as _m2
+        return _m2
+    except Exception:
+        return None
 
 
 def _exec_midia_app(pedido, skill, tipo):
@@ -1023,6 +1155,38 @@ def _exec_midia_app(pedido, skill, tipo):
                 return {"ok": False,
                         "erro": "marketing indisponivel neste app"}
             return _mkt(pedido, skill)
+        elif tipo == "buscar_web":
+            # IMAGEM-NATURAL (item 6): busca a imagem na internet (foto
+            # real, nao gerada) — Openverse, com Wikimedia de fallback.
+            _mod_bw = _imagem_natural_mod()
+            if _mod_bw is None:
+                return {"ok": False,
+                        "erro": "busca de imagem indisponível neste app"}
+            _consulta_bw = _mod_bw.extrair_consulta_busca(pedido)
+            _res_bw = _mod_bw.buscar_imagem_web(_consulta_bw)
+            if not _res_bw.get("ok"):
+                return {"ok": False,
+                        "erro": _mod_bw.mensagem_falha_midia(
+                            _res_bw.get("erro") or "busca falhou",
+                            "buscar_web")}
+            _urls_bw = [i.get("url") for i in (_res_bw.get("imagens") or [])
+                        if i.get("url")]
+            _bytes_bw, _mime_bw, _url_bw = _mod_bw.baixar_imagem_valida(
+                _urls_bw)
+            if not _bytes_bw:
+                return {"ok": False,
+                        "erro": _mod_bw.mensagem_falha_midia(
+                            "busca sem imagem valida", "buscar_web")}
+            _titulo_bw = ""
+            for _item_bw in (_res_bw.get("imagens") or []):
+                if _item_bw.get("url") == _url_bw:
+                    _titulo_bw = _item_bw.get("titulo") or ""
+                    break
+            return {"ok": True, "midia": _bytes_bw,
+                    "mime": _mime_bw or "image/jpeg",
+                    "texto": ("🔍 Achei na internet%s."
+                              % (": " + _titulo_bw[:80] if _titulo_bw else "")),
+                    "fonte": "app:buscar_web"}
         elif tipo == "editar":
             # GEMINI-MIDIA: edita de verdade com a foto anexada
             # (antes so devolvia erro mandando para o campo separado).
@@ -1045,7 +1209,19 @@ def _exec_midia_app(pedido, skill, tipo):
                                 permitir_recriar=False)
             if not _out:
                 _err = "; ".join(_log)[:200] or "sem foto editada"
-                if "LIMITE_DIARIO_GEMINI" in _err:
+                # IMAGEM-NATURAL (item 6): erro explicado em linguagem
+                # plaina; o prefixo de limite antigo vira a mensagem do
+                # explicador (que ja diz "tenta amanha").
+                _mod_ed = _imagem_natural_mod()
+                if _mod_ed is not None:
+                    try:
+                        _err = _mod_ed.mensagem_falha_midia(_err, "editar")
+                    except Exception:
+                        if "LIMITE_DIARIO_GEMINI" in _err:
+                            _err = ("O limite diário do Gemini gratuito "
+                                    "estourou — tenta mais tarde ou amanhã. "
+                                    + _err)
+                elif "LIMITE_DIARIO_GEMINI" in _err:
                     _err = ("O limite diário do Gemini gratuito "
                             "estourou — tenta mais tarde ou amanhã. "
                             + _err)
@@ -1058,9 +1234,29 @@ def _exec_midia_app(pedido, skill, tipo):
             data = _G["make_image"](pedido, _log)
             mime = "image/png"
     except Exception as exc:
-        return {"ok": False, "erro": str(exc)[:200]}
+        # IMAGEM-NATURAL (item 6): a excecao vira erro explicado em
+        # linguagem plaina (com a causa), nao o tipo cru da excecao.
+        _err_exc = str(exc)[:200]
+        _mod_exc = _imagem_natural_mod()
+        if _mod_exc is not None:
+            try:
+                _ctx_exc = {"imagem": "gerar", "video": "video",
+                            "editar": "editar",
+                            "buscar_web": "buscar_web"}.get(tipo, "gerar")
+                _err_exc = _mod_exc.mensagem_falha_midia(_err_exc, _ctx_exc)
+            except Exception:
+                pass
+        return {"ok": False, "erro": _err_exc}
     if not data:
-        return {"ok": False, "erro": "; ".join(_log)[:200] or "sem midia"}
+        _err_nodata = "; ".join(_log)[:200] or "sem midia"
+        _mod_nd = _imagem_natural_mod()
+        if _mod_nd is not None:
+            try:
+                _err_nodata = _mod_nd.mensagem_falha_midia(
+                    _err_nodata, "gerar")
+            except Exception:
+                pass
+        return {"ok": False, "erro": _err_nodata}
     return {"ok": True, "midia": data, "mime": mime, "texto": "",
             "fonte": "app:%s" % tipo}
 
@@ -1134,6 +1330,32 @@ def _ponte_classificar_tipo(t):
         _mod = _G.get("_cerebro_skills")
         if _mod is None:
             return None
+        # IMAGEM-NATURAL (item 6): linguagem livre; vem ANTES do
+        # detectar_tipo_midia (a palavra "imagem" no pedido sem
+        # assunto escalaria um job sem assunto). Com foto anexada,
+        # "deixa desse jeito" vira edicao. Sem assunto, None.
+        try:
+            _mod_pc = _imagem_natural_mod()
+            if _mod_pc is not None:
+                _anexo_pc = st.session_state.get("chat_foto_anexo") or {}
+                _tem_foto_pc = bool(
+                    (isinstance(_anexo_pc, dict)
+                     and _anexo_pc.get("bytes"))
+                    or st.session_state.get("foto_bytes"))
+                _cls_pc = _mod_pc.classificar_pedido_imagem(
+                    t, tem_foto=_tem_foto_pc)
+                if _cls_pc and _cls_pc.get("acao") == "sem_assunto":
+                    return None
+                if _cls_pc and _cls_pc.get("acao") == "buscar_web":
+                    return "imagem"
+                if _cls_pc and _cls_pc.get("acao") == "gerar":
+                    return "imagem"
+                if _cls_pc and _cls_pc.get("acao") == "editar":
+                    return "edicao_foto"
+                if _cls_pc and _cls_pc.get("acao") == "video":
+                    return "video"
+        except Exception:
+            pass
         _tipo = _mod.detectar_tipo_midia(t)
         if _tipo is not None:
             return _tipo
@@ -1182,6 +1404,21 @@ def processar_prompt(prompt: str) -> str:
                 return _bronca
     except Exception:
         pass
+    # IMAGEM-NATURAL (item 6, caso vivo 22:12): pedido de imagem sem
+    # assunto — pergunta na hora, sem escalar para a ponte.
+    try:
+        _mod_sa = _imagem_natural_mod()
+        if _mod_sa is not None:
+            _cls_sa = _mod_sa.classificar_pedido_imagem(t)
+            if _cls_sa and _cls_sa.get("acao") == "sem_assunto":
+                _txt_sa = ("Sem link, prometo. Mas qual imagem você quer? "
+                           "Me diz o que é a imagem — por exemplo: “um dragão "
+                           "dourado voando” — que eu gero ela pra você.")
+                _registrar(t, _txt_sa)
+                st.session_state.last_info = "🖼️ Imagem sem assunto"
+                return _txt_sa
+    except Exception:
+        pass
     # CEREBRO — skill-first (antes das rotas fixas). _G e o globals()
     # do app.py (zeus_acoes.instalar, app.py:70).
     try:
@@ -1193,7 +1430,8 @@ def processar_prompt(prompt: str) -> str:
                 {"midia:imagem": lambda p, s: _exec_midia_app(p, s, "imagem"),
                  "midia:video": lambda p, s: _exec_midia_app(p, s, "video"),
                  "midia:editar": lambda p, s: _exec_midia_app(p, s, "editar"),
-                 "midia:marketing": lambda p, s: _exec_midia_app(p, s, "marketing")},
+                 "midia:marketing": lambda p, s: _exec_midia_app(p, s, "marketing"),
+                 "midia:buscar_web": lambda p, s: _exec_midia_app(p, s, "buscar_web")},
                 buscar_web_fn=lambda q: {"texto": _G["web_search"](q)[0],
                                          "urls": []},
                 llm_fn=None,
