@@ -2636,20 +2636,27 @@ def _limiar_resultado(limiar, motivo, base, dist, cruz, atr, vol, fallback=False
 
 
 def limiar_dinamico(simbolo, lado, sinal):
-    """Limiar de entrada DINÂMICO (LD1, §1.2). Função pura do `sinal` do ciclo: devolve
-    {"limiar", "motivo", "base", "dist_ema200_pct", "cruz_ema200", "atr_pct", "vol_ratio", "fallback"}.
-    Fallback: sem EMA200 -> fixo ±2, motivo limiar_fallback_sem_ema200; qualquer exceção -> fixo ±2,
-    motivo limiar_fallback_erro. O loop do trader nunca quebra por causa do limiar."""
+    """Limiar de entrada (ordem do Danilo 11/12 15:31): NAO HA LIMIAR FIXO.
+    O grupo/analista decide o limiar por trade, por analise — pode ser 0, 2, 3
+    ou qualquer valor; o bot nao impoe numero nenhum. A funcao devolve sempre
+    1 (o minimo para haver direcao: |score| >= 1 vira LONG/SHORT em
+    _avaliar_direcoes; score 0 fica WAIT sem direcao). O limiar 0 quebraria
+    _avaliar_direcoes (score 0 viraria LONG), por isso o piso e 1. A decisao
+    de entrar (ou nao), o lado e a margem sao do veredito da analista (ponte),
+    nao do bot. O antigo limiar DINAMICO (LD1: R1/R1f 3/4, R2/R3 +1, R4/R5 -1,
+    piso de EV 3, relaxamento 12h) foi DESLIGADO por esta ordem — o codigo
+    antigo foi removido, nao so comentado. Fallbacks tambem devolvem 1.
+    O loop do trader nunca quebra por causa do limiar."""
     base = _limiar_base()
     if not sinal:
         _limiar_contar("fallbacks")
-        return _limiar_resultado(2, "limiar_fallback_sem_sinal", base, None, None, None, None, True)
+        return _limiar_resultado(1, "limiar_fallback_sem_sinal", base, None, None, None, None, True)
     try:
         ema200 = sinal.get("ema200_1h")
         preco = sinal.get("preco")
         if ema200 is None or not preco:
             _limiar_contar("fallbacks")
-            return _limiar_resultado(2, "limiar_fallback_sem_ema200", base, None,
+            return _limiar_resultado(1, "limiar_fallback_sem_ema200", base, None,
                                      sinal.get("cruz_ema200"), sinal.get("atr_pct"),
                                      sinal.get("vol_ratio"), True)
         dirn = 1 if lado == "BUY" else -1
@@ -2657,67 +2664,14 @@ def limiar_dinamico(simbolo, lado, sinal):
         cruz = int(sinal.get("cruz_ema200") or 0)
         atr = sinal.get("atr_pct")
         vol = sinal.get("vol_ratio")
-        if dist < 0:
-            # R1/R1f DOMINAM e são ABSOLUTOS (3/4, nunca base+1/base+2 — §5 item 3): R2–R5 não somam.
-            if abs(dist) >= 0.50:
-                limiar, motivos = 4, ["contra-regime forte"]  # R1f
-            else:
-                limiar, motivos = 3, ["contra-regime"]        # R1
-        else:
-            ajustes, motivos = 0, []
-            r4 = dist >= 0.50
-            r5 = vol is not None and float(vol) >= 1.5 and dist >= 0.30
-            if 2 <= cruz <= 3:                    # R2: mercado que cruza muito
-                ajustes += 1
-                motivos.append("cruz EMA200 2-3")
-            if atr is not None and float(atr) >= 0.30:  # R3: ATR alto (stop a 1,33 ATR)
-                ajustes += 1
-                motivos.append("ATR>=0,30%")
-            faixa1 = _limiar_faixa1_ativa(simbolo)
-            if faixa1:
-                if r4:                            # R4: tendência forte a favor
-                    ajustes -= 1
-                    motivos.append("tendencia forte")
-                if r5:                            # R5: volume em spike com tendência
-                    ajustes -= 1
-                    motivos.append("volume em spike")
-            elif r4 or r5:
-                # Kill-switch LD3: R4/R5 desligados — o piso efetivo volta a 2. Sem R2/R3 o motivo é
-                # exatamente faixa_1_desligada_media_1m (§3.3); com eles, o motivo os preserva e soma o flag.
-                motivos.append("faixa_1_desligada_media_1m")
-            limiar = max(1, min(4, base + ajustes))
-        motivo = "+".join(motivos) if motivos else "base"
-        if vol is None:
-            motivo += "+vol=None"  # §2.4: vol_ratio ausente fica marcado no motivo (R5 não avaliado)
-        # Piso via env (SCORE_MIN): só aperta, nunca afrouxa (§2.4). Com o padrão 1, não prende nada.
-        if limiar < SCORE_MIN:
-            limiar = SCORE_MIN
-            motivo += "+piso_env"
-        # Piso EV (escada §3.4, P0.4B): no regime volatil (ATR15m >= 0,50%), o breakeven de valor
-        # esperado exige ~68% de acerto — nenhum bucket de score observado limpa isso (|3| tem 56%,
-        # n=9; |2| 50%; |4| 50%). O piso ±3 seleciona o melhor bucket e impede entradas fracas por
-        # score. No regime calmo o breakeven cai para ~56% e o limiar dinamico continua valendo.
-        # Fallbacks (sem ATR) nao passam por aqui: sem dado de regime, nao ha piso.
-        if atr is not None and float(atr) >= EV_ATR_VOLATIL_PCT and limiar < EV_LIMIAR_MIN:
-            limiar = EV_LIMIAR_MIN
-            motivo += "+piso_EV_volatil"
-        # RELAXAMENTO-12H (ordem do Danilo 11/12, PR #153): ate 12:00 -03 o limiar
-        # dinamico nao sobe acima de 2. O piso de EV (ATR>=0,50% -> limiar 3) e o
-        # contra-regime (3/4) travavam entradas de score ±2 em moedas volateis
-        # (BTW/ALLO, ATR 3%+) — o ciclo rodava a cada 20 s e sempre devolvia WAIT.
-        # Depois das 12:00 volta sozinho ao normal. Nao toca stop, teto de perda,
-        # kill-switch, demo nem o piso de R:R (PR #151, camada quant).
-        if time.time() < LIMIAR_RELAXAMENTO_FIM_TS and limiar > 2:
-            limiar = 2
-            motivo += "+relax_12h"
-        if limiar > 4:  # env SCORE_MIN > 4 seria veto disfarçado, não limiar: trava em 4 e avisa
-            log(f"[Limiar] SCORE_MIN env ({SCORE_MIN}) acima de 4; limiar travado em 4.")
-            limiar = 4
-        return _limiar_resultado(limiar, motivo, base, dist, cruz, atr, vol, False)
+        # SEM LIMIAR FIXO (ordem do Danilo 11/12 15:31): o grupo/analista decide
+        # o limiar por trade, por analise. O bot so exige o minimo (|score| >= 1)
+        # para haver direcao; o resto e decisao da analista no veredito.
+        return _limiar_resultado(1, "analise_do_grupo", base, dist, cruz, atr, vol, False)
     except Exception as e:
-        log(f"[Limiar] Erro ao calcular limiar {simbolo} {lado}: {e}; fallback ±2.")
+        log(f"[Limiar] Erro ao calcular limiar {simbolo} {lado}: {e}; fallback 1.")
         _limiar_contar("erros")
-        return _limiar_resultado(2, "limiar_fallback_erro", base, None,
+        return _limiar_resultado(1, "limiar_fallback_erro", base, None,
                                  sinal.get("cruz_ema200"), sinal.get("atr_pct"),
                                  sinal.get("vol_ratio"), True)
 
@@ -7314,7 +7268,7 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
         stats_moeda["n"] >= MIN_AMOSTRA_MOEDA and stats_moeda["winrate"] is not None
         and stats_moeda["winrate"] < 0.35 and stats_moeda["media"] < 0
     )
-    exigido = max(lim["limiar"], SCORE_FORTE) if (lado_ruim or moeda_ruim) else lim["limiar"]  # LD1/LD2: lado/moeda ruim mantém o piso ±3
+    exigido = lim["limiar"]  # SEM PISO FIXO (ordem do Danilo 11/12 15:31): lado/moeda com historico ruim nao sobe o exigido — a analista decide no veredito (o historico vai no job).
     licoes = carregar_licoes_trades()
     ultimo_neg = next(
         (x for x in reversed(licoes.get("alertas_negativos", []))
@@ -7886,11 +7840,12 @@ def analisar_e_operar():
             # Sinal local forte e histórico favorável dispensam o LLM; senão o LLM só confirma/veta
             sent_lev = {}  # GRUPO DECIDE: levantamento de sentimento (1 leitura do B2); o LLM recebe a linha
             prop_vaga = {}  # proposta de rotação de UMA vaga do leque (LLM, com motivo) — só vale se o grupo aprovar a entrada
-            dispensa_llm = (
-                abs(sinal["score"]) >= SCORE_FORTE and stats["n"] >= MIN_AMOSTRA_LADO
-                and stats["winrate"] >= 0.6 and stats["media"] > 0
-                and _moeda_dispensa_ok((sel or {}).get("stats_moeda"))
-            )
+            # SEM DISPENSA (ordem do Danilo 11/12 15:31): o bot NUNCA entra sem a
+            # analista. A dispensa (score forte + historico bom -> entrada direta
+            # sem LLM/ponte) foi desligada: todo trade elegivel vai para a ponte
+            # e a Muse faz a analise final (entrar ou nao, BUY/SELL, LONG/SHORT,
+            # margem). O grupo decide; o bot nao decide sozinho.
+            dispensa_llm = False
             if dispensa_llm:
                 _chamadas_llm_evitadas += 1
                 acao = lado_local
