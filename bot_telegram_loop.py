@@ -15122,6 +15122,50 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
         if _seguro(_leque_par_no_leque, par):
             log("[Vigia20] %s ja esta no leque; nada muda." % par)
             return True
+        # FALLBACK CACHE (leque 11/12): o caminho estrito
+        # (definir_vaga_b2) falhou na carga/salvamento fresco, mas o
+        # bot ja tem os estudos em cache — o MESMO download que os
+        # ciclos usam (fonte R2 fresca, zero leitura nova no B2).
+        # Aplica a troca numa copia do cache e salva: primeiro o
+        # caminho normal (_assistente_b2_put, que roteia R2/B2 e
+        # nunca faz PUT parcial no B2 — invariante B1); se ele
+        # falhar, salva SO no R2 + cura (padrao ja sancionado p/
+        # dict parcial — a cura das 21:00 dobra de volta p/ o B2
+        # sem apagar nada). Nada aqui toca em segredo, stop, teto
+        # de perda, kill-switch, demo ou margem.
+        try:
+            _dados_cache = _estudos_comuns_cache_get()
+            _ok_fb = False
+            if isinstance(_dados_cache, dict) and _dados_cache.get("leque"):
+                _copia = json.loads(json.dumps(_dados_cache))
+                # definir_vaga devolve (ok, msg) — tupla; bool((False, msg))
+                # seria True. Checar o elemento [0].
+                _def = _seguro(_SENTIMENTO_MOD.definir_vaga, _copia, par,
+                               motivo,
+                               travar=(LEQUE_TRAVA_SEMENTE["motivo"]
+                                       if par == LEQUE_TRAVA_SEMENTE["par"] else None),
+                               destravar=bool((veredito or {}).get("destravar")))
+                if isinstance(_def, tuple) and len(_def) >= 1 and _def[0]:
+                    _corpo = json.dumps(_copia, ensure_ascii=False).encode("utf-8")
+                    if bool(_seguro(_assistente_b2_put, GRUPO_ESTUDOS_B2, _corpo)):
+                        _ok_fb = True
+                    else:
+                        try:
+                            from zeus_r2_espelho import espelhar_put as _r2_espelhar
+                            from zeus_r2_espelho import marcar_cura_b2 as _r2_marcar
+                            if bool(_r2_espelhar(GRUPO_ESTUDOS_B2, _corpo,
+                                                 "application/json", log_fn=log)):
+                                _r2_marcar(GRUPO_ESTUDOS_B2)
+                                _ok_fb = True
+                        except Exception:
+                            _ok_fb = False
+            if _ok_fb:
+                _leque_cache.update(ts=0.0, pares=None)
+                log("[Vigia20] vaga definida (fallback cache): %s (%s)."
+                    % (par, motivo))
+                return True
+        except Exception:
+            pass
         _travada2 = _seguro(_leque_trava_vigente)
         _par_travado2 = (_travada2 or {}).get("par")
         if _par_travado2 and par != _par_travado2:
