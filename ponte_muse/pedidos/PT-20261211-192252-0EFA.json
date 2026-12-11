@@ -1,0 +1,113 @@
+{
+  "job_id": "PT-20261211-192252-0EFA",
+  "criado_em": "2026-12-11T19:22:52-03:00",
+  "criado_ts": 1797027772.9234533,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada ATUSDT BUY score+4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +4 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +153.24% | 1 cruz./24h | ATR 1.361% | vol x0.86): RSI15m=60.8, ATR15m=1.361%, momentum 2h=2.011%, tendência 1h=alta, funding=0.000263% (custo ~0.000%/h contra BUY = 0.00 USDT/h = 0.00 R/h no tamanho normal).\nPlano: stop 2.72%, alvo 5.44% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance ATUSDT: preço=0.1524000 | var24h=264.593% | máx24h=0.1736000 | mín24h=0.0404000 | vol24h=61439792856 | Mark=0.15240000 | FundingRate=+0.0003%\nLeque atual: ATUSDT + BARDUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): BARDUSDT LONG (+3/4, RSI 58.8, ATR 1.876%)\n\nConhecimento acumulado em estudo_trade/: - Stop loss, take profit e proteção contra liquidação: Acumula o que já funciona (alavancagem e gestão de risco, tendência/volume/confirmação, suporte/resistência/rompimentos) e adiciona a camada que faltava: sair certo. O que já sabemos — preservado - Alavancagem amplia o lucro, mas amplia a perda na mesma proporção.\n- Tendência, volume e confirmação de entrada em futuros: O que já sabemos — alavancagem e gestão de risco (preservado) Regra-mãe: alavancagem amplia o lucro, mas amplia a perda na mesma proporção. Nunca arrisque por trade mais do que o teto de perda definido pelo grupo (0,40% por trade). Stop loss sempre antes de entrar, nunca depois.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +2.2331 USDT (STEP_TRAILING_TP — degrau 1 travado em +1.00 USDT líquidos (pnl líquido +0.7315))\nPreço atual do ATUSDT: 0.1524 | Saldo Demo: 4685.35 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "ATUSDT",
+    "lado": "BUY",
+    "score": 4,
+    "score_ajustado": 4,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": 1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 153.2446,
+    "limiar_cruz_24h": 1,
+    "limiar_atr_pct": 1.361,
+    "limiar_vol_x": 0.86,
+    "rsi": 60.8,
+    "atr_pct": 1.361,
+    "mom_2h_pct": 2.011,
+    "tendencia_1h": "alta",
+    "funding_pct": 0.000263,
+    "ema200_1h": 0.0601,
+    "cruz_ema200": 1,
+    "vol_ratio": 0.86,
+    "stop_pct": 2.722,
+    "tp_alvo_pct": 5.444,
+    "custo_rt_pct": 0.100263,
+    "preco": 0.1524,
+    "saldo_usdt": 4685.35260201,
+    "capital_disp": 4685.35260201,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "ATUSDT",
+      "BARDUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ATUSDT",
+          "motivo": "Score +4 (4/4: EMA15m, EMA1h, RSI e Mom2h alinhados), volume 24h US$ 707M, funding 0,005%/8h neutro e preco confirmado na demo (US$ 0,1506). Troca a vaga nao travada mais antiga (BARD); BTW segue trav",
+          "decidido_ts": 1797015746,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "BARDUSDT",
+          "motivo": "BARDUSDT score +4 (4/4), funding -0,49%/8h a favor do LONG e preco confirmado na demo (US$ 0,0735); substitui o ALLOUSDT, sem preco na demo.",
+          "decidido_ts": 1797013494,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ATUSDT",
+        "BARDUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "",
+    "vigia_opiniao": {
+      "simbolo": "ATUSDT",
+      "lado": "BUY",
+      "padrao": "nenhum",
+      "vela": null,
+      "direcao": null,
+      "tem_sinal": false,
+      "score_tecnico": 4,
+      "resumo": "RSI15m 60.0; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+153.23%, 1 cruz./24h); suporte 0.0404 (+277.0%); resistência 0.1726 (+13.33%).",
+      "origem": "vigia",
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): BARDUSDT LONG (+3/4, RSI 58.8, ATR 1.876%)",
+    "estrategia": "- Stop loss, take profit e proteção contra liquidação: Acumula o que já funciona (alavancagem e gestão de risco, tendência/volume/confirmação, suporte/resistência/rompimentos) e adiciona a camada que faltava: sair certo. O que já sabemos — preservado - Alavancagem amplia o lucro, mas amplia a perda na mesma proporção.\n- Tendência, volume e confirmação de entrada em futuros: O que já sabemos — alavancagem e gestão de risco (preservado) Regra-mãe: alavancagem amplia o lucro, mas amplia a perda na mesma proporção. Nunca arrisque por trade mais do que o teto de perda definido pelo grupo (0,40% por trade). Stop loss sempre antes de entrar, nunca depois.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +2.2331 USDT (STEP_TRAILING_TP — degrau 1 travado em +1.00 USDT líquidos (pnl líquido +0.7315))",
+    "dados_mercado": "Binance ATUSDT: preço=0.1524000 | var24h=264.593% | máx24h=0.1736000 | mín24h=0.0404000 | vol24h=61439792856 | Mark=0.15240000 | FundingRate=+0.0003%"
+  },
+  "chave_decisao": "entrada:ATUSDT:BUY:score+4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
