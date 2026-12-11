@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261211-195018-32CF",
+  "criado_em": "2026-12-11T19:50:18-03:00",
+  "criado_ts": 1797029418.2526152,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida ATUSDT #3 1797029418",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, ATUSDT): STEP_TRAILING_TP — degrau 1 travado em +7.03 USDT líquidos (pnl líquido +6.8436)",
+  "dados": {
+    "simbolo": "ATUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +7.03 USDT líquidos (pnl líquido +6.8436)",
+    "pnl_usdt": 6.843617011834,
+    "preco_saida": 0.15709242,
+    "qtd": 1689.0,
+    "evento": "saida",
+    "ts": 1797029418,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
