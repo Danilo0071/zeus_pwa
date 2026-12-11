@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261210-221329-878B",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "PONS ja caiu -23,46% no dia (listagem Robinhood, pop de 2h e devolucao) e o preco 0,1079 segue acima do suporte 0,1043: gatilho de entrada nao rompeu. Score caiu de -4 (21:36) para -2 e o mom2h virou +1, divergindo da tese short. Leque cheio (BTW travada + ALLO com aposta short 19:04 margem 40% valida): trocar ALLO por PONS agora seria perseguir a queda apos -25% no dia, sem conviccao. Sem cota minima de trades: IGNORAR e a resposta certa; proxima varredura reavalia.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-10T22:17:29-03:00"
+}
