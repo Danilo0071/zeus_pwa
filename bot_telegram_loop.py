@@ -108,6 +108,11 @@ except Exception:
     _GEMINI_MIDIA_MOD = None
 ZEUS_GEMINI_MIDIA_OK = _GEMINI_MIDIA_MOD is not None
 try:
+    import zeus_imagem_natural as _IMAGEM_NATURAL_MOD  # Item 6: linguagem natural + erros plainos
+except Exception:
+    _IMAGEM_NATURAL_MOD = None
+ZEUS_IMAGEM_NATURAL_OK = _IMAGEM_NATURAL_MOD is not None
+try:
     import zeus_backfill as _BACKFILL_MOD
 except Exception:
     _BACKFILL_MOD = None
@@ -8968,6 +8973,28 @@ def _tg_extrair_imagens_markdown(texto):
         return str(texto or ""), []
 
 
+def _tg_extrair_link_solto(texto):
+    """Devolve a URL quando o texto e essencialmente so um link solto.
+
+    Aceita um prefixo curto ("aqui esta:", "segue:", "veja:") e nada
+    mais. Mais de uma URL, ou texto junto, volta None (a lista de
+    fontes verificadas continua link). Caso vivo 22:12 (item 6): a LLM
+    respondeu com o link nu em vez da imagem. Nunca levanta."""
+    try:
+        _t = (texto or "").strip()
+        _t = re.sub(r"^(aqui esta|segue|veja|confere)\s*:?\s*", "", _t,
+                    flags=re.I)
+        _urls = re.findall(r"https?://\S+", _t)
+        if len(_urls) != 1:
+            return None
+        _resto = re.sub(r"https?://\S+", "", _t).strip(" .:,!?\n")
+        if _resto:
+            return None
+        return _urls[0]
+    except Exception:
+        return None
+
+
 def _tg_baixar_imagem_url(url):
     """Baixa uma imagem de URL para envio como foto.
 
@@ -9032,6 +9059,18 @@ def _tg_enviar_com_voz(msg, chat_id=None, reply_markup=None):
             _img_falhou = True
         if _imgs_md and not _msg_limpo.strip() and _fotos_enviadas:
             _msg_limpo = "🖼️ Pronto — enviei a imagem acima."
+        # Link solto (item 6, caso vivo 22:12): quando a resposta e
+        # essencialmente so um link e o link traz uma foto valida
+        # (PNG/JPEG), a foto vai como foto de verdade. Se nao for
+        # imagem (ou o download falhar), o texto passa intacto — a
+        # lista de fontes continua link.
+        if not _imgs_md:
+            _url_solto = _tg_extrair_link_solto(_msg_limpo)
+            if _url_solto:
+                _b_solto, _mime_solto = _tg_baixar_imagem_url(_url_solto)
+                if _b_solto and _tg_enviar_midia(_b_solto, _mime_solto,
+                                                 chat_id):
+                    _msg_limpo = "🖼️ Pronto — enviei a imagem acima."
         if _img_falhou:
             _msg_limpo = (_msg_limpo.rstrip()
                           + "\n\n⚠️ Não consegui entregar a imagem do "
@@ -9161,11 +9200,15 @@ def _foto_intencao(texto):
     n = _assistente_normalizar(texto or "")
     if re.search(r"\b(video|videos|anima\w*|clipe|gif)\b", n):
         return "video"
+    # IMAGEM-NATURAL (item 6): "jeito"/"assim" tambem referenciam a
+    # foto — esta funcao so e chamada com foto (pendente ou com
+    # legenda), entao "deixa desse jeito" / "faz assim" sao instrucao
+    # de edicao, nao conversa.
     if (re.search(r"\b(edita\w*|editar|coloca\w*|bota\w*|troca\w*|"
                   r"muda\w*|melhora\w*|melhore\w*|tira\w*|remove\w*|"
                   r"adiciona\w*|poe\w*|deixa\w*|faz\w*|cria\w*|"
                   r"transforma\w*)\b", n)
-            and re.search(r"\b(foto|imagem|ela|essa|praia|lado|fundo)\b", n)):
+            and re.search(r"\b(foto|imagem|ela|essa|praia|lado|fundo|jeito|assim)\b", n)):
         return "editar"
     return None
 
@@ -9247,6 +9290,7 @@ def _bot_editar_foto(foto_bytes, prompt):
         return None, " | ".join(erros)[:200]
 
     _limite = False
+    _erros_ed = []
     for nome, fn in (("gemini", _gemini), ("openrouter", _openrouter),
                      ("hf", _hf)):
         try:
@@ -9256,13 +9300,25 @@ def _bot_editar_foto(foto_bytes, prompt):
         if out:
             return {"ok": True, "midia": out, "mime": "image/png",
                     "texto": "", "fonte": "bot:editar:" + nome}
+        if erro:
+            _erros_ed.append("%s: %s" % (nome, erro))
         if (_GEMINI_MIDIA_MOD is not None
                 and _GEMINI_MIDIA_MOD.tem_limite(erro)):
             _limite = True
         log("[Foto] Edicao %s falhou: %s" % (nome, erro))
-    return {"ok": False,
-            "erro": "nenhum editor conseguiu editar a foto original",
-            "limite_gemini": _limite}
+    # IMAGEM-NATURAL (item 6): o erro explica a causa real em linguagem
+    # plaina (limite, sem chave, timeout, rede) em vez da string fixa.
+    # O log acima continua com o detalhe cru; limite_gemini continua na
+    # resposta para os chamadores que ja tratam o limite.
+    _bruto_ed = " | ".join(_erros_ed)[:300]
+    _msg_ed = "nenhum editor conseguiu editar a foto original"
+    if _IMAGEM_NATURAL_MOD is not None:
+        try:
+            _msg_ed = _IMAGEM_NATURAL_MOD.mensagem_falha_midia(
+                _bruto_ed or _msg_ed, "editar")
+        except Exception:
+            pass
+    return {"ok": False, "erro": _msg_ed, "limite_gemini": _limite}
 
 
 def _bot_video_gerar(prompt, img_bytes=None):
@@ -9380,13 +9436,21 @@ def _tg_foto_executar(foto_bytes, instrucao, chat_id):
             _tg_enviar_com_voz("✅ Foto editada — enviei acima.",
                                chat_id=chat_id)
         else:
-            _msg_falha = "❌ Não consegui editar a foto. "
-            if res.get("limite_gemini"):
-                _msg_falha += ("O limite diário do Gemini gratuito "
-                               "estourou — tenta mais tarde ou amanhã. ")
-            _tg_enviar_com_voz(
-                _msg_falha + (res.get("erro") or "tenta de novo?"),
-                chat_id=chat_id)
+            # IMAGEM-NATURAL (item 6): res["erro"] ja vem explicado em
+            # linguagem plaina (com o limite, quando for o caso); o
+            # prefixo generico e o aviso de limite so entram quando a
+            # mensagem ainda nao fala deles (deploy antigo sem o modulo).
+            _erro_txt = res.get("erro") or "tenta de novo?"
+            if _erro_txt.startswith(("❌", "⚠️")):
+                _tg_enviar_com_voz(_erro_txt, chat_id=chat_id)
+            else:
+                _msg_falha = "❌ Não consegui editar a foto. "
+                if (res.get("limite_gemini")
+                        and "limite" not in _erro_txt.lower()):
+                    _msg_falha += ("O limite diário do Gemini gratuito "
+                                   "estourou — tenta mais tarde ou amanhã. ")
+                _tg_enviar_com_voz(_msg_falha + _erro_txt,
+                                   chat_id=chat_id)
 
     threading.Thread(target=_rodar_edicao, daemon=True).start()
 
@@ -12835,10 +12899,31 @@ def _executores_cerebro_bot(chat_id=None):
     def _imagem(pedido, skill):
         # Ordem de quem funciona primeiro: Gemini, Pollinations sem
         # chave, HF. Cada um pula rapido quando esta sem chave.
+        # IMAGEM-NATURAL (item 6): o erro guarda a causa real de cada
+        # provedor e a explica em linguagem plaina, em vez da string
+        # fixa "falhou nos provedores".
+        _erros_img = []
         for fn in (_img_gemini, _img_pollinations, _img_hf):
             res = fn(pedido, skill)
             if res.get("ok"):
                 return res
+            if res.get("erro"):
+                # Com o nome do provedor: o explicador nomeia a causa
+                # certa (o 429 e do Gemini, nao do HF sem chave).
+                _nome_img = {"_img_gemini": "gemini",
+                             "_img_pollinations": "pollinations",
+                             "_img_hf": "huggingface"}.get(
+                                 getattr(fn, "__name__", ""), "provedor")
+                _erros_img.append("%s: %s" % (_nome_img, res["erro"]))
+        _bruto_img = " | ".join(_erros_img)[:300]
+        if _IMAGEM_NATURAL_MOD is not None:
+            try:
+                return {"ok": False,
+                        "erro": _IMAGEM_NATURAL_MOD.mensagem_falha_midia(
+                            _bruto_img or "geracao de imagem falhou",
+                            "gerar")}
+            except Exception:
+                pass
         return {"ok": False, "erro": "geracao de imagem falhou nos provedores"}
 
     def _video(pedido, skill):
@@ -12898,6 +12983,51 @@ def _executores_cerebro_bot(chat_id=None):
                           "aqui quando ficar pronto."),
                 "fonte": "wan-bg"}
 
+    def _buscar_web(pedido, skill):
+        # IMAGEM-NATURAL (item 6): busca a imagem na internet (foto
+        # real, nao gerada) — Openverse, com Wikimedia de fallback.
+        # Sem o modulo, indisponivel (o resolver nao roteia para ca).
+        if _IMAGEM_NATURAL_MOD is None:
+            return {"ok": False, "erro": "busca de imagem indisponivel"}
+        try:
+            _consulta = _IMAGEM_NATURAL_MOD.extrair_consulta_busca(pedido)
+        except Exception:
+            _consulta = pedido
+        try:
+            _res_busca = _IMAGEM_NATURAL_MOD.buscar_imagem_web(_consulta)
+        except Exception as exc:
+            _res_busca = {"ok": False, "erro": str(exc)[:200]}
+        if not _res_busca.get("ok"):
+            try:
+                _msg = _IMAGEM_NATURAL_MOD.mensagem_falha_midia(
+                    _res_busca.get("erro") or "busca falhou", "buscar_web")
+            except Exception:
+                _msg = "não achei imagem na internet para isso"
+            return {"ok": False, "erro": _msg}
+        _urls = [i.get("url") for i in (_res_busca.get("imagens") or [])
+                 if i.get("url")]
+        try:
+            _bytes, _mime, _url = _IMAGEM_NATURAL_MOD.baixar_imagem_valida(
+                _urls)
+        except Exception as exc:
+            _bytes, _mime, _url = None, None, str(exc)[:200]
+        if not _bytes:
+            try:
+                _msg = _IMAGEM_NATURAL_MOD.mensagem_falha_midia(
+                    "busca sem imagem valida", "buscar_web")
+            except Exception:
+                _msg = "achei links mas nenhum trouxe uma foto válida"
+            return {"ok": False, "erro": _msg}
+        _titulo = ""
+        for _item in (_res_busca.get("imagens") or []):
+            if _item.get("url") == _url:
+                _titulo = _item.get("titulo") or ""
+                break
+        return {"ok": True, "midia": _bytes, "mime": _mime or "image/jpeg",
+                "texto": ("🔍 Achei na internet%s."
+                          % (": " + _titulo[:80] if _titulo else "")),
+                "fonte": "buscar_web:" + (_res_busca.get("fonte") or "web")}
+
     def _editar(pedido, skill):
         # Foto pendente neste chat (mandada antes ou junto). Sem ela,
         # erro honesto pedindo a foto -- nunca inventa edicao.
@@ -12939,7 +13069,8 @@ def _executores_cerebro_bot(chat_id=None):
                 "fonte": "bot:marketing"}
 
     return {"midia:imagem": _imagem, "midia:video": _video,
-            "midia:editar": _editar, "midia:marketing": _marketing}
+            "midia:editar": _editar, "midia:marketing": _marketing,
+            "midia:buscar_web": _buscar_web}
 
 
 def _buscar_web_cerebro(pedido):
@@ -16391,7 +16522,7 @@ def _assistente_responder(texto, chat_id):
         return None
 
 
-def _ponte_classificar_tipo(texto):
+def _ponte_classificar_tipo(texto, chat_id=None):
     """Tipo da ponte ("imagem" | "video" | "edicao_foto" | "marketing" |
     "avatar" | None) pelo pedido, ou None quando nao e pedido de midia.
 
@@ -16406,6 +16537,33 @@ def _ponte_classificar_tipo(texto):
     SEMENTES) — a mesma ordem em que o resolver tenta os executores.
     Nunca levanta (devolve None na duvida)."""
     try:
+        # IMAGEM-NATURAL (item 6): linguagem livre — o classificador
+        # entende "busca na internet", "no banana", "desse jeito".
+        # Vem ANTES do detectar_tipo_midia: a palavra "imagem" no
+        # pedido ("quero a imagem", sem assunto) devolveria "imagem"
+        # e escalaria um job sem assunto para a ponte. Com foto
+        # pendente, "deixa desse jeito" vira edicao. Sem assunto,
+        # None: nao escala (o pre-check pergunta na hora).
+        if _IMAGEM_NATURAL_MOD is not None:
+            try:
+                _tem_foto_cls = False
+                if chat_id is not None:
+                    _f_cls, _ = _ponte_foto_pendente(chat_id)
+                    _tem_foto_cls = bool(_f_cls)
+                _cls = _IMAGEM_NATURAL_MOD.classificar_pedido_imagem(
+                    texto, tem_foto=_tem_foto_cls)
+                if _cls and _cls.get("acao") == "sem_assunto":
+                    return None
+                if _cls and _cls.get("acao") == "buscar_web":
+                    return "imagem"
+                if _cls and _cls.get("acao") == "gerar":
+                    return "imagem"
+                if _cls and _cls.get("acao") == "editar":
+                    return "edicao_foto"
+                if _cls and _cls.get("acao") == "video":
+                    return "video"
+            except Exception:
+                pass
         _tipo = _CEREBRO_SKILLS_MOD.detectar_tipo_midia(texto)
         if _tipo is not None:
             return _tipo
@@ -16996,6 +17154,20 @@ def _assistente_responder_interno(texto, chat_id):
             _resp_fonte, _tentou_fonte, _host_fonte = None, False, None
         if _resp_fonte:
             return _resp_fonte
+    # IMAGEM-NATURAL (item 6, caso vivo 22:12): pedido de imagem sem
+    # assunto ("Nao quero link, quero a imagem") — nao passa pelo
+    # cerebro nem escala para a ponte: a ponte nao tem o contexto do
+    # turno anterior e devolveria a mesma pergunta minutos depois.
+    # A pergunta sai na hora, reconhecendo o "sem link".
+    try:
+        if _IMAGEM_NATURAL_MOD is not None:
+            _cls_sa = _IMAGEM_NATURAL_MOD.classificar_pedido_imagem(texto)
+            if _cls_sa and _cls_sa.get("acao") == "sem_assunto":
+                return ("Sem link, prometo. Mas qual imagem você quer? "
+                        "Me diz o que é a imagem — por exemplo: “um dragão "
+                        "dourado voando” — que eu gero ela pra você.")
+    except Exception:
+        pass
     # CEREBRO — skill-first: registry antes da LLM. HIT executa direto
     # (ZERO LLM); MISS busca/executa/salva; LLM so se faltar logica nova.
     if ZEUS_CEREBRO_OK and _CEREBRO_SKILLS_MOD is not None:
@@ -17085,9 +17257,19 @@ def _assistente_responder_interno(texto, chat_id):
                         return _PONTE_MOD.mensagem_entrega(
                             {"pedido": texto}, "escalado")
                     # Se a escalada falhou, cai para a LLM com honestidade.
+                    # IMAGEM-NATURAL (item 6): a falha da escalada vem
+                    # explicada em linguagem plaina (com a causa) em vez
+                    # do erro cru.
+                    _esc_erro = _esc.get("erro") or "sem detalhe"
+                    if _IMAGEM_NATURAL_MOD is not None:
+                        try:
+                            return _IMAGEM_NATURAL_MOD.mensagem_falha_midia(
+                                _esc_erro, "ponte")
+                        except Exception:
+                            pass
                     return ("⚠️ Não consegui construir isso sozinho e "
                             "também não consegui pedir pra Muse (%s)."
-                            % (_esc.get("erro") or "sem detalhe"))
+                            % _esc_erro)
             if _res_skill.get("origem") in ("skill", "aprendido"):
                 _r = _res_skill.get("resultado") or {}
                 if _r.get("midia"):

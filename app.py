@@ -8043,7 +8043,9 @@ def _sintetizar_bravo(pedaco, voz_brava, bravo, rate=1.0):
 def _anexo_e_edicao(texto):
     """True quando o texto com foto anexada pede EDICAO (ou video
     a partir da foto). Mesma regra do bot (_foto_intencao).
-    Sem verbo de edicao, a foto + texto vai para a visao."""
+    Sem verbo de edicao, a foto + texto vai para a visao.
+    IMAGEM-NATURAL (item 6): "jeito"/"assim" tambem referenciam a
+    foto (so e chamada com foto anexada)."""
     import re as _re
     n = (texto or "").lower()
     if _re.search(r"\b(video|videos|anima\w*|clipe|gif)\b", n):
@@ -8053,7 +8055,7 @@ def _anexo_e_edicao(texto):
                    r"muda\w*|melhora\w*|melhore\w*|tira\w*|remove\w*|"
                    r"adiciona\w*|poe\w*|deixa\w*|faz\w*|cria\w*|"
                    r"transforma\w*)\b", n)
-        and _re.search(r"\b(foto|imagem|ela|essa|praia|lado|fundo)\b", n))
+        and _re.search(r"\b(foto|imagem|ela|essa|praia|lado|fundo|jeito|assim)\b", n))
 
 
 def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_rate):
