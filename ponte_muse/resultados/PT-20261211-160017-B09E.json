@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261211-160017-B09E",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "ATUSDT",
+      "motivo": "Score +4 (4/4: EMA15m, EMA1h, RSI e Mom2h alinhados), volume 24h US$ 707M, funding 0,005%/8h neutro e preco confirmado na demo (US$ 0,1506). Troca a vaga nao travada mais antiga (BARD); BTW segue travada."
+    },
+    "motivo": "ATUSDT merece a vaga: score maximo +4 com os 4 componentes alinhados, volume 24h de US$ 707M e funding neutro, com preco operavel na demo. Ressalva: alta de +263% em 24h sem catalisador declarado e com unlock de tokens previsto ainda no mes — a entrada so ocorre se o ciclo confirmar score fresco e R:R liquido >= 1,8x; sem isso, WAIT. Nao perseguir o topo.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T16:02:00-03:00"
+}
