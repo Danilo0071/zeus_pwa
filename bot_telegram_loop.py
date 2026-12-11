@@ -3391,7 +3391,12 @@ def _vetos_sinal(lado, sinal):
                 return f"preço abaixo da EMA200 de 1h ({e200:.2f}): LONG contra o regime"
             return f"preço acima da EMA200 de 1h ({e200:.2f}): SHORT contra o regime"
     vr = sinal.get("vol_ratio")
-    if vr is not None and vr < VOL_RATIO_MIN:
+    # Score ±4 (os 4 componentes alinhados) dispensa o veto de volume — mesmo padrão do veto
+    # de mercado lateral acima (dispensa com ±4) e do veto contra-regime (só vale p/ |score| < 3).
+    # O volume vira fator p/ a analista pesar no veredito, não um muro fixo: um +4 com volume
+    # fraco vai p/ a ponte e a analista decide (pode ser WAIT pelo contexto — pump já andado,
+    # R:R, funding — mas a decisão é dela, não do piso).
+    if vr is not None and vr < VOL_RATIO_MIN and abs(int(sinal.get("score", 0))) != 4:
         return f"volume fraco (x{vr:.2f} da média < x{VOL_RATIO_MIN:.2f}): movimento sem confirmação"
     if lado == "BUY" and sinal["rsi"] >= 80:
         return f"RSI esticado ({sinal['rsi']}): evitando comprar topo"
