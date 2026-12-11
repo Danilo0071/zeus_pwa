@@ -13137,8 +13137,12 @@ def _assistente_salvar_perfil(perfil):
 # LLM (NVIDIA primeiro, Groq como fallback — direto via HTTP, mesmo padrão de agentes/rotina_diaria.py)
 # ---------------------------------------------------------------------------
 
-def _assistente_chamar_groq(prompt, system=None):
-    """Groq (openai/gpt-oss-120b). Devolve (ok, texto)."""
+def _assistente_chamar_groq(prompt, system=None, historico=None):
+    """Groq (openai/gpt-oss-120b). Devolve (ok, texto).
+
+    `historico`: lista de {"role": "user"|"assistant", "content": str}
+    com os turnos anteriores do chat (correção 2026-12-11) — vai entre
+    o system e a pergunta atual. None = comportamento antigo."""
     chave = (GROQ_KEY or os.getenv("GROQ_API_KEY", "") or "").strip()
     if not chave:
         return False, ""
@@ -13149,11 +13153,12 @@ def _assistente_chamar_groq(prompt, system=None):
                      "Content-Type": "application/json"},
             json={
                 "model": _GROQ_MODEL_ASSISTENTE,
-                "messages": [
-                    {"role": "system",
-                     "content": system or "Você é o Zeus, deus do Monte Olimpo, assistente pessoal do Danilo. Responda sempre em português do Brasil, de forma direta. Nunca minta em resposta objetiva: se não souber o dado, diga que não sabe."},
-                    {"role": "user", "content": prompt},
-                ],
+                "messages": (
+                    [{"role": "system",
+                      "content": system or "Você é o Zeus, deus do Monte Olimpo, assistente pessoal do Danilo. Responda sempre em português do Brasil, de forma direta. Nunca minta em resposta objetiva: se não souber o dado, diga que não sabe."}]
+                    + (historico or [])
+                    + [{"role": "user", "content": prompt}]
+                ),
                 "temperature": 0.4,
                 # gpt-oss é modelo de raciocínio: os tokens de raciocínio
                 # oculto descontam do mesmo teto (ver app.py); 4096 dá
@@ -13174,8 +13179,10 @@ def _assistente_chamar_groq(prompt, system=None):
 
 
 
-def _assistente_chamar_nvidia(prompt, system=None):
-    """NVIDIA (nemotron-3.5-lightning-30b-a3b, rapido). Devolve (ok, texto)."""
+def _assistente_chamar_nvidia(prompt, system=None, historico=None):
+    """NVIDIA (nemotron-3.5-lightning-30b-a3b, rapido). Devolve (ok, texto).
+
+    `historico`: como em _assistente_chamar_groq (correção 2026-12-11)."""
     chave = (NVIDIA_KEY or os.getenv("NVIDIA_API_KEY", "")
              or os.getenv("NVIDIA_NIM_API_KEY", "") or "").strip()
     if not chave:
@@ -13187,11 +13194,12 @@ def _assistente_chamar_nvidia(prompt, system=None):
                      "Content-Type": "application/json"},
             json={
                 "model": _NVIDIA_MODEL_ASSISTENTE,
-                "messages": [
-                    {"role": "system",
-                     "content": system or "Você é o Zeus, deus do Monte Olimpo, assistente pessoal do Danilo. Responda sempre em português do Brasil, de forma direta. Nunca minta em resposta objetiva: se não souber o dado, diga que não sabe."},
-                    {"role": "user", "content": prompt},
-                ],
+                "messages": (
+                    [{"role": "system",
+                      "content": system or "Você é o Zeus, deus do Monte Olimpo, assistente pessoal do Danilo. Responda sempre em português do Brasil, de forma direta. Nunca minta em resposta objetiva: se não souber o dado, diga que não sabe."}]
+                    + (historico or [])
+                    + [{"role": "user", "content": prompt}]
+                ),
                 "temperature": 0.4,
                 "max_tokens": 1200,
             },
@@ -16211,6 +16219,95 @@ def _assistente_spotify_volume_nl(texto):
 _ZEUS_REPETICAO_JANELA_SEG = 1800  # 30 min
 _ZEUS_REPETICAO_ESTADO = {}  # pergunta normalizada -> {"n": int, "ts": float}
 
+# HISTÓRICO DO CHAT NO TELEGRAM (correção 2026-12-11 — "Faça a número 1"):
+# O bot do Telegram NÃO tinha histórico de conversa nenhum: as duas
+# chamadas à LLM do chat (_assistente_chamar_groq/_assistente_chamar_nvidia)
+# mandam só [{system}, {user: pergunta atual}] e nenhum lugar regista
+# os turnos (não há SQLite, não há lista por chat, a PR #147 não está
+# ligada aqui). A única memória de conversa era _ZEUS_REPETICAO_ESTADO
+# (contador da MESMA pergunta normalizada, 30 min) — insuficiente para
+# "Faça a número 1" depois de uma lista que o próprio bot propôs. O
+# conserto regista os turnos visíveis por chat (pergunta + resposta) em
+# memória, no mesmo padrão dos dicionários em memória do bot
+# (_FOTO_PENDENTE, _ZEUS_REPETICAO_ESTADO): sem B2, sem SQLite, sem
+# dependência nova. Um restart do bot esvazia o histórico (igual ao
+# estado de repetição); o teto de 12 mensagens e o TTL de 24 h por chat
+# limitam a memória. Nunca levanta exceção.
+_TG_HISTORICO_CHAT = {}  # str(chat_id) -> {"ts": float, "msgs": [{"role": str, "content": str}]}
+_TG_HISTORICO_LIMITE = 12  # mensagens (6 turnos), mesmo teto do conserto do app
+_TG_HISTORICO_TTL_SEG = 24 * 3600  # poda chats sem atividade por 24 h
+_TG_HISTORICO_MSG_MAX_CHARS = 2000  # teto por mensagem guardada
+
+
+def _tg_historico_registrar(chat_id, role, content):
+    """Acrescenta uma mensagem ao histórico do chat (teto 12). Nunca levanta."""
+    try:
+        if chat_id is None or not (content or "").strip():
+            return
+        agora = time.time()
+        for _k in [k for k, _v in _TG_HISTORICO_CHAT.items()
+                   if agora - float(_v.get("ts") or 0) > _TG_HISTORICO_TTL_SEG]:
+            _TG_HISTORICO_CHAT.pop(_k, None)
+        _reg = _TG_HISTORICO_CHAT.get(str(chat_id))
+        if _reg is None:
+            _reg = {"ts": agora, "msgs": []}
+            _TG_HISTORICO_CHAT[str(chat_id)] = _reg
+        _reg["ts"] = agora
+        _reg["msgs"].append({"role": role,
+                             "content": str(content)[:_TG_HISTORICO_MSG_MAX_CHARS]})
+        del _reg["msgs"][:-_TG_HISTORICO_LIMITE]
+    except Exception:
+        pass
+
+
+def _tg_historico_obter(chat_id, limite=_TG_HISTORICO_LIMITE):
+    """Últimas `limite` mensagens do chat (mais antigas primeiro). Nunca levanta."""
+    try:
+        if chat_id is None:
+            return []
+        _reg = _TG_HISTORICO_CHAT.get(str(chat_id))
+        if not _reg:
+            return []
+        if time.time() - float(_reg.get("ts") or 0) > _TG_HISTORICO_TTL_SEG:
+            _TG_HISTORICO_CHAT.pop(str(chat_id), None)
+            return []
+        return [dict(m) for m in (_reg.get("msgs") or [])[-limite:]]
+    except Exception:
+        return []
+
+
+def _tg_historico_registrar_turno(chat_id, texto_usuario, resposta):
+    """Regista um turno visível (pergunta + resposta) no histórico do
+    chat. Só regista quando houve resposta — o histórico é a conversa
+    visível. Nunca levanta."""
+    try:
+        if not resposta:
+            return
+        _tg_historico_registrar(chat_id, "user", texto_usuario)
+        _tg_historico_registrar(chat_id, "assistant", resposta)
+    except Exception:
+        pass
+
+
+def _tg_historico_bloco(chat_id, max_chars=500):
+    """Histórico do chat formatado como texto p/ o prompt do fallback
+    (gerar_resposta usa prompt em texto, não lista de mensagens).
+    Devolve "" sem histórico. Nunca levanta."""
+    try:
+        _msgs = _tg_historico_obter(chat_id)
+        if not _msgs:
+            return ""
+        _linhas = []
+        for _m in _msgs:
+            _quem = "Usuário" if _m.get("role") == "user" else "Zeus"
+            _txt = str(_m.get("content") or "").replace("\n", " ").strip()
+            _linhas.append("%s: %s" % (_quem, _txt[:max_chars]))
+        return ("Conversa anterior neste chat (turnos anteriores, em ordem "
+                "cronológica — a pergunta atual vem depois):\n"
+                + "\n".join(_linhas) + "\n\n")
+    except Exception:
+        return ""
+
 
 def _zeus_repeticao_registrar(texto):
     """Regista a pergunta e devolve quantas vezes a mesma pergunta
@@ -17377,9 +17474,17 @@ def _assistente_responder_interno(texto, chat_id):
     # aprovado pelo Danilo): "1*1" no app levou ~30 s com a
     # NVIDIA primeiro. NVIDIA continua como fallback imediato.
     # O TRADE nao passa aqui (cadeia propria em chamar_ia).
-    ok, resposta = _assistente_chamar_groq(texto, system=system)
+    # HISTÓRICO DO CHAT (correção 2026-12-11): os turnos anteriores
+    # do mesmo chat vão junto — sem eles, "Faça a número 1" depois
+    # de uma lista não tem referente. O turno atual NÃO está no
+    # histórico ainda (só é registado em tratar_update, depois da
+    # resposta); ele entra como a pergunta atual.
+    _hist_tg = _tg_historico_obter(chat_id)
+    ok, resposta = _assistente_chamar_groq(
+        texto, system=system, historico=_hist_tg)
     if not ok or not resposta:
-        ok, resposta = _assistente_chamar_nvidia(texto, system=system)
+        ok, resposta = _assistente_chamar_nvidia(
+            texto, system=system, historico=_hist_tg)
     if ok and resposta:
         if _busca_real is not None:
             # Lista deterministica de fontes verificadas: os links da
@@ -17471,7 +17576,7 @@ def _bot_memoria_nomeada(texto):
     return None
 
 
-def gerar_resposta(texto):
+def gerar_resposta(texto, chat_id=None):
     global _FONTES_FALHA_PENDENTE
     # Aviso honesto pendente (a fonte direta falhou antes da LLM):
     # consome aqui — so vale para a resposta da busca, nao para as de
@@ -17515,7 +17620,8 @@ def gerar_resposta(texto):
         "Se a pergunta for sobre trades e você não recebeu esses dados no contexto, diga que não consegue ver esses dados no momento "
         "e sugira perguntar 'quantos trades fiz hoje?' ou 'qual meu saldo?' — nunca afirme que procurou no repositório, nunca diga que "
         "não achou arquivo nenhum lá e nunca peça ao Danilo que indique onde estão os dados (arquivo, planilha, CSV ou corretora).\n"
-        f"Usuário: {texto}\n"
+        + _tg_historico_bloco(chat_id)
+        + f"Usuário: {texto}\n"
     )
     if estudos:
         resumo_est = "\n".join(f"- {e.get('topico','')}: {e.get('resumo','')[:220]}" for e in estudos)
@@ -17975,7 +18081,14 @@ def tratar_update(att):
         # original (gerar_resposta), sem mudar o comportamento do trader.
         resp = _assistente_responder(texto, chat_id)
         if resp is None:
-            resp = gerar_resposta(texto)
+            resp = gerar_resposta(texto, chat_id)
+        # HISTÓRICO DO CHAT (correção 2026-12-11): regista o turno
+        # visível (pergunta + resposta) para o próximo turno lembrar
+        # o que foi dito — incluindo listas que o bot mesmo propôs.
+        # Só regista quando houve resposta; turnos de comandos
+        # (trader/Spotify/missão) não passam por aqui.
+        if resp:
+            _tg_historico_registrar_turno(chat_id, texto, resp)
 
     _tg_responder_com_voz(resp, chat_id)
 
