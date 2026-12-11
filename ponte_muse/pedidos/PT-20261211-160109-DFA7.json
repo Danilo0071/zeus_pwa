@@ -1,0 +1,152 @@
+{
+  "job_id": "PT-20261211-160109-DFA7",
+  "criado_em": "2026-12-11T16:01:09-03:00",
+  "criado_ts": 1797015669.15757,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada BARDUSDT BUY score+4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +4 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +21.43% | 1 cruz./24h | ATR 1.623% | vol x0.93): RSI15m=64.9, ATR15m=1.623%, momentum 2h=4.762%, tendência 1h=alta, funding=-1.5%.\nPlano: stop 3.00%, alvo 6.00% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance BARDUSDT: preço=0.0753000 | var24h=33.039% | máx24h=0.0838000 | mín24h=0.0549000 | vol24h=36242481751 | Mark=0.07560574 | FundingRate=-1.5000%\n📈 Vigia BARD: funding extremo (LONG) — padrão funding extremo; RSI15m 65.5; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+21.65%, 1 cruz./24h); suporte 0.0549 (+36.58%); resistência 0.0849 (+13.29%). Score técnico +4/4.Leque atual: BTWUSDT + BARDUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): BARDUSDT LONG (+4/4, RSI 64.9, ATR 1.623%)\n\nConhecimento acumulado em estudo_trade/: - Alavancagem na Binance Futures e gestão de risco: —  Alavancagem amplia o lucro, mas amplia a perda na mesma proporção. O risco se mede em USDT, nunca em \"quantos x\". Alavancagem multiplica a exposição, não a chance de acerto — ela não cria edge, só amplia o que a análise já faria.\n- Estratégias de trade com alavancagem controlada: alavancagem não é um atalho para a riqueza; é uma ferramenta de precisão. Usada sem disciplina, ela multiplica o prejuízo na mesma velocidade que multiplica o lucro. O princípio que decide tudo O risco não depende só da alavancagem: depende do  .\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +2.2331 USDT (STEP_TRAILING_TP — degrau 1 travado em +1.00 USDT líquidos (pnl líquido +0.7315))\nPreço atual do BARDUSDT: 0.0757 | Saldo Demo: 4685.35 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "BARDUSDT",
+    "lado": "BUY",
+    "score": 4,
+    "score_ajustado": 4,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": 1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 21.4286,
+    "limiar_cruz_24h": 1,
+    "limiar_atr_pct": 1.623,
+    "limiar_vol_x": 0.93,
+    "rsi": 64.9,
+    "atr_pct": 1.623,
+    "mom_2h_pct": 4.762,
+    "tendencia_1h": "alta",
+    "funding_pct": -1.5,
+    "ema200_1h": 0.0616,
+    "cruz_ema200": 1,
+    "vol_ratio": 0.93,
+    "stop_pct": 3.0,
+    "tp_alvo_pct": 6.0,
+    "custo_rt_pct": 0.1,
+    "preco": 0.0757,
+    "saldo_usdt": 4685.35260201,
+    "capital_disp": 4685.35260201,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "BTWUSDT",
+      "BARDUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "BTWUSDT",
+          "motivo": "Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)",
+          "decidido_ts": 1796929712,
+          "decidido_por": "grupo",
+          "travada": true,
+          "travada_em": 1796929712,
+          "motivo_trava": "Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)"
+        },
+        {
+          "par": "BARDUSDT",
+          "motivo": "BARDUSDT score +4 (4/4), funding -0,49%/8h a favor do LONG e preco confirmado na demo (US$ 0,0735); substitui o ALLOUSDT, sem preco na demo.",
+          "decidido_ts": 1797013494,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "BTWUSDT",
+        "BARDUSDT"
+      ],
+      "trava": "vaga travada em BTWUSDT desde 10/12/2026 16:08:32 (Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9))",
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia BARD: funding extremo (LONG) — padrão funding extremo; RSI15m 65.5; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+21.65%, 1 cruz./24h); suporte 0.0549 (+36.58%); resistência 0.0849 (+13.29%). Score técnico +4/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-11T16:00:52-03:00",
+      "ts_epoch": 1797015652,
+      "simbolo": "BARDUSDT",
+      "padrao": "funding_extremo",
+      "vela": null,
+      "direcao": "LONG",
+      "timeframes": {
+        "15m": {
+          "rsi": 65.5,
+          "ema9": 0.073,
+          "ema21": 0.0723,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 0.0715,
+          "ema21": 0.0669,
+          "tendencia": "alta"
+        },
+        "4h": {
+          "ema9": 0.062,
+          "ema21": 0.0597,
+          "tendencia": "alta"
+        }
+      },
+      "score_tecnico": 4,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": 1,
+        "rsi": 1,
+        "mom2h": 1
+      },
+      "suporte": 0.0549,
+      "resistencia": 0.0849,
+      "dist_suporte_pct": 36.58,
+      "dist_resistencia_pct": 13.29,
+      "ema200_1h": 0.0616,
+      "ema200_dist_pct": 21.65,
+      "cruz_ema200_24h": 1,
+      "regime": "acima_ema200",
+      "vol_ratio": 0.95,
+      "funding_pct": -0.3473,
+      "spread_pct": 0.0265,
+      "atr_15m_pct": 1.962,
+      "resumo": "padrão funding extremo; RSI15m 65.5; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+21.65%, 1 cruz./24h); suporte 0.0549 (+36.58%); resistência 0.0849 (+13.29%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": false,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "sentimento ao vivo so no veredito da ponte (B2 nao alimenta noticias)",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): BARDUSDT LONG (+4/4, RSI 64.9, ATR 1.623%)",
+    "estrategia": "- Alavancagem na Binance Futures e gestão de risco: —  Alavancagem amplia o lucro, mas amplia a perda na mesma proporção. O risco se mede em USDT, nunca em \"quantos x\". Alavancagem multiplica a exposição, não a chance de acerto — ela não cria edge, só amplia o que a análise já faria.\n- Estratégias de trade com alavancagem controlada: alavancagem não é um atalho para a riqueza; é uma ferramenta de precisão. Usada sem disciplina, ela multiplica o prejuízo na mesma velocidade que multiplica o lucro. O princípio que decide tudo O risco não depende só da alavancagem: depende do  .",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +2.2331 USDT (STEP_TRAILING_TP — degrau 1 travado em +1.00 USDT líquidos (pnl líquido +0.7315))",
+    "dados_mercado": "Binance BARDUSDT: preço=0.0753000 | var24h=33.039% | máx24h=0.0838000 | mín24h=0.0549000 | vol24h=36242481751 | Mark=0.07560574 | FundingRate=-1.5000%"
+  },
+  "chave_decisao": "entrada:BARDUSDT:BUY:score+4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
