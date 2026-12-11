@@ -708,6 +708,42 @@ def resolver_pedido(pedido, b2_get, b2_put, executores, buscar_web_fn=None,
         rotas_tentadas = ["midia:imagem"]
     elif tipo == "video":
         rotas_tentadas = ["midia:video"]
+    # IMAGEM-NATURAL (2026-12-10, item 6): o classificador entende
+    # linguagem livre — "busca na internet", "no banana", "desse
+    # jeito", "foto real". "buscar_web" e "editar" tem prioridade
+    # sobre o tipo (pedido explicito de busca nao pode virar geracao;
+    # "edita essa imagem" sem foto nao pode virar geracao de uma
+    # imagem nova). "gerar"/"video" so entram quando nenhuma rota foi
+    # tentada ainda. Sem o modulo, nada muda (fail-open).
+    _cls_img = None
+    try:
+        try:
+            from zeus_imagem_natural import (
+                classificar_pedido_imagem as _classificar_img)
+        except Exception:
+            from agentes.zeus_imagem_natural import (
+                classificar_pedido_imagem as _classificar_img)
+        _cls_img = _classificar_img(pedido)
+    except Exception:
+        _cls_img = None
+    if isinstance(_cls_img, dict):
+        _acao_img = _cls_img.get("acao")
+        if _acao_img == "sem_assunto":
+            # Pedido de imagem sem assunto ("quero a imagem"): nao ha
+            # o que executar — o chamador pergunta na hora (pre-check
+            # no bot/app) e a ponte nao escala (classificador devolve
+            # None). Aqui, falha sem executar nada e sem LLM.
+            return {"origem": "falha", "resultado": None,
+                    "llm_chamadas": 0, "skill": None,
+                    "erro": "sem_assunto"}
+        if _acao_img in ("buscar_web", "editar"):
+            _rota_img = {"buscar_web": "midia:buscar_web",
+                         "editar": "midia:editar"}[_acao_img]
+            rotas_tentadas = [_rota_img]
+        elif _acao_img in ("gerar", "video") and not rotas_tentadas:
+            _rota_img = {"gerar": "midia:imagem",
+                         "video": "midia:video"}[_acao_img]
+            rotas_tentadas.append(_rota_img)
     if not rotas_tentadas:
         # Fallback (roteamento de midia, 2026-12-09): quando o pedido
         # nao tem as palavras foto/imagem/video, detectar_tipo_midia
