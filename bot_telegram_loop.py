@@ -16646,7 +16646,12 @@ def _assistente_responder_interno(texto, chat_id):
             _txt_dw = _assistente_ferramenta_texto(
                 "buscar_darkweb",
                 titulo="Busca na dark web: %s" % _termo_dw,
-                termo=_termo_dw, limite=None)
+                termo=_termo_dw, limite=None,
+                # MODO CRIADOR (motores .onion): com a frase no turno,
+                # se o Ahmia falhar a busca tenta varios motores .onion
+                # via Tor (passo 3 de buscar_darkweb). Sem a frase,
+                # False e nada muda (so Ahmia).
+                modo_criador=_dec_criador.get("modo_criador"))
             # Lista completa de .onion nao cabe num corte de 3500: envia
             # em partes (o retorno desta funcao vira a ultima parte).
             if len(_txt_dw) > 3500:
@@ -16660,9 +16665,12 @@ def _assistente_responder_interno(texto, chat_id):
         # para o fluxo normal — a busca dentro da dark web roda direto.
         if termo and (not _assistente_termo_e_so_noticia(termo)
                      or _dec_criador.get("modo_criador")):
-            return _assistente_ferramenta_texto("buscar_darkweb",
-                                                titulo="Busca na dark web: %s" % termo,
-                                                termo=termo)
+            return _assistente_ferramenta_texto(
+                "buscar_darkweb",
+                titulo="Busca na dark web: %s" % termo,
+                termo=termo,
+                # MODO CRIADOR (motores .onion): ver o gancho acima.
+                modo_criador=_dec_criador.get("modo_criador"))
         if termo:
             # Pedido de noticias SOBRE a dark web ("busca as principais
             # noticias na dark web"): nao e busca dentro dela. None =
