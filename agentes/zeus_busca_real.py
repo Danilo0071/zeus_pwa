@@ -34,6 +34,11 @@ O que este modulo faz (em codigo, deterministico, ANTES da LLM):
   4. quando nada e verificado, devolve a resposta honesta ("busquei
      e nao achei / nao consegui verificar") -- nunca cai para a
      memoria, nunca inventa link.
+  5. (v2) FALLBACK SEM CHAVE: se Tavily falhar/estourar a cota E
+     GitHub E RSS nao verificarem nada, tenta DuckDuckGo Lite/HTML
+     (sem chave, sem pacote novo, so stdlib) e, se configurado,
+     um SearXNG auto-hospedado (``SEARXNG_URL``). Mesma verificacao
+     de URL, mesma ordem, mesma resposta honesta no fim.
 
 Contratos
 ---------
@@ -58,16 +63,21 @@ Contratos
 """
 
 import json
+import os
 import re
 import time
 import urllib.parse
 import xml.etree.ElementTree as _ET
+from html.parser import HTMLParser as _HTMLParser
 
 __all__ = [
     "eh_busca_codigo",
     "buscar_repos_github",
     "verificar_url",
     "buscar_noticias_rss",
+    "buscar_ddg_lite",
+    "buscar_searxng",
+    "buscar_fallback_sem_chave",
     "executar_busca_real",
     "montar_bloco_evidencias",
     "montar_prompt_busca_real",
@@ -80,6 +90,21 @@ _URL_GITHUB_SEARCH = ("https://api.github.com/search/repositories"
                       "?q=%s&per_page=%d&sort=stars&order=desc")
 _URL_GOOGLE_NEWS_RSS = ("https://news.google.com/rss/search?q=%s"
                         "&hl=pt-BR&gl=BR&ceid=BR:pt-419")
+
+# Fallback sem chave (v2): DuckDuckGo Lite (pagina leve, sem JS, sem
+# chave) e, se a pagina leve falhar, o HTML comum do DuckDuckGo.
+# Nenhum dos dois precisa de pacote novo: o parse e stdlib.
+_URL_DDG_LITE = "https://lite.duckduckgo.com/lite/?q=%s"
+_URL_DDG_HTML = "https://html.duckduckgo.com/html/?q=%s"
+
+# SearXNG auto-hospedado (v2): SO entra se o operador configurar a
+# URL base da instancia (env/SECRETS ``SEARXNG_URL``, ex.:
+# "https://searx.exemplo.org"). Sem ela, o passo e pulado e
+# registrado em ``tentativas`` ("não configurado") — nunca se
+# inventa instancia publica aqui: instancias publicas mudam, caem
+# e somem, e um endereco fixo no codigo viraria mentira em semanas.
+# A instancia, quando houver, responde ``/search?format=json``.
+_ENV_SEARXNG_URL = "SEARXNG_URL"
 
 # Termos que marcam uma consulta como busca de codigo/repos: ai a
 # API do GitHub entra como segunda fonte (metadados da fonte).
@@ -279,6 +304,261 @@ def buscar_noticias_rss(http_get, consulta, max_n=5):
         return []
 
 
+# ---------------------------------------------------------------------------
+# Fallback sem chave (v2): DuckDuckGo Lite/HTML + SearXNG (se configurado)
+# ---------------------------------------------------------------------------
+# Decisao documentada (exigida pelo mapa de evolucao, item 2):
+# o ``ddgs`` NAO foi vendido nem importado. Ele e um pacote PyPI
+# (nao-stdlib): exigiria instalar dependencia nova no bot-hosting.net
+# e no Streamlit Cloud (requirements.txt + restart dos dois) para
+# fazer, por baixo, o mesmo que um GET no HTML leve do DuckDuckGo
+# com ``urllib``/``http_get`` injetado — que ja existe no bot e no
+# app. O fallback aqui e, portanto, HTTP direto + parse stdlib, sem
+# servico pago novo e sem pacote novo. Se um dia o DDG bloquear o
+# Lite/HTML, o passo registra "sem resultados" e a resposta honesta
+# cobre o turno; nada inventa link.
+#
+# Ordem do fallback (dentro do passo 4): DuckDuckGo Lite ->
+# DuckDuckGo HTML -> SearXNG (so se SEARXNG_URL configurado).
+# O passo 4 so roda quando Tavily + GitHub + RSS nao verificaram
+# NADA (mesma regra do RSS): nunca compete com fonte melhor.
+
+class _ParserResultadosDDG(_HTMLParser):
+    """Extrai resultados do DuckDuckGo Lite e do HTML comum.
+
+    Lite (lite.duckduckgo.com/lite/): cada resultado e
+    ``<a class="result-link" href="URL">titulo</a>``.
+    HTML (html.duckduckgo.com/html/): cada resultado e
+    ``<a class="result__a" href="//duckduckgo.com/l/?uddg=URL">``,
+    onde a URL real vem codificada no parametro ``uddg``.
+    O parser e tolerante a mudanca de markup: aceita qualquer
+    ``<a>`` cuja URL final (apos decodificar ``uddg``) seja http(s)
+    e nao seja do proprio DuckDuckGo. Links internos, de anuncio e
+    sem titulo sao ignorados. Nunca levanta.
+    """
+
+    _HOSTS_INTERNOS = ("duckduckgo.com", "lite.duckduckgo.com",
+                       "html.duckduckgo.com")
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.resultados = []
+        self._href = None
+        self._texto = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        d = dict(attrs or [])
+        href = (d.get("href") or "").strip()
+        if not href:
+            return
+        url = self._resolver_url(href)
+        if not url:
+            return
+        self._href = url
+        self._texto = []
+
+    def handle_endtag(self, tag):
+        if tag != "a" or not self._href:
+            return
+        titulo = " ".join("".join(self._texto).split()).strip()
+        if titulo:
+            self.resultados.append({"titulo": titulo, "url": self._href})
+        self._href = None
+        self._texto = []
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._texto.append(data or "")
+
+    def _resolver_url(self, href):
+        try:
+            u = (href or "").strip()
+            if not u:
+                return ""
+            # HTML comum: redirecionador /l/?uddg=<url real codificada>.
+            if "uddg=" in u:
+                qs = urllib.parse.parse_qs(
+                    urllib.parse.urlparse(u).query)
+                real = (qs.get("uddg") or [""])[0]
+                if real:
+                    u = urllib.parse.unquote(real)
+            if u.startswith("//"):
+                u = "https:" + u
+            p = urllib.parse.urlparse(u)
+            if p.scheme not in ("http", "https"):
+                return ""
+            if not p.netloc:
+                return ""
+            if p.netloc.lower().split(":")[0] in self._HOSTS_INTERNOS:
+                return ""
+            return u
+        except Exception:
+            return ""
+
+
+def _extrair_candidatos_ddg(html_texto, fonte, max_n=5):
+    """Parseia HTML do DDG em candidatos {titulo, url, resumo, fonte}."""
+    try:
+        parser = _ParserResultadosDDG()
+        parser.feed(html_texto or "")
+        itens = []
+        vistos = set()
+        for r in parser.resultados:
+            url = (r.get("url") or "").strip()
+            if not url or url.lower() in vistos:
+                continue
+            vistos.add(url.lower())
+            itens.append({"titulo": r.get("titulo") or url,
+                          "url": url, "resumo": "", "fonte": fonte})
+            if len(itens) >= max(1, min(int(max_n or 5), 10)):
+                break
+        return itens
+    except Exception:
+        return []
+
+
+def buscar_ddg_lite(http_get, consulta, max_n=5):
+    """DuckDuckGo sem chave: Lite primeiro, HTML comum depois.
+
+    Devolve candidatos {titulo, url, resumo, fonte} (AINDA sem
+    verificacao — quem verifica e o orquestrador). [] em qualquer
+    falha. Nunca levanta.
+    """
+    try:
+        if http_get is None:
+            return []
+        consulta = (consulta or "").strip()
+        if not consulta:
+            return []
+        n = max(1, min(int(max_n or 5), 10))
+        for url, fonte in (
+                (_URL_DDG_LITE % urllib.parse.quote_plus(consulta),
+                 "DuckDuckGo Lite"),
+                (_URL_DDG_HTML % urllib.parse.quote_plus(consulta),
+                 "DuckDuckGo HTML")):
+            try:
+                resp = http_get(url)
+            except Exception:
+                continue
+            if not isinstance(resp, dict):
+                continue
+            try:
+                status = int(resp.get("status") or 0)
+            except Exception:
+                continue
+            if status != 200:
+                continue
+            itens = _extrair_candidatos_ddg(resp.get("texto") or "",
+                                             fonte, max_n=n)
+            if itens:
+                return itens
+        return []
+    except Exception:
+        return []
+
+
+def buscar_searxng(http_get, consulta, max_n=5, base_url=None):
+    """SearXNG auto-hospedado (``/search?format=json``).
+
+    SO roda se ``base_url`` (parametro) ou a env ``SEARXNG_URL``
+    estiver configurada. Sem ela, devolve [] (o orquestrador
+    registra "não configurado" em tentativas). Devolve candidatos
+    {titulo, url, resumo, fonte} (sem verificacao). [] em qualquer
+    falha. Nunca levanta.
+    """
+    try:
+        if http_get is None:
+            return []
+        consulta = (consulta or "").strip()
+        if not consulta:
+            return []
+        base = (base_url or os.environ.get(_ENV_SEARXNG_URL) or "").strip()
+        if not base:
+            return []
+        base = base.rstrip("/")
+        if not base.lower().startswith(("http://", "https://")):
+            return []
+        n = max(1, min(int(max_n or 5), 10))
+        url = ("%s/search?q=%s&format=json&language=pt-BR"
+               % (base, urllib.parse.quote_plus(consulta)))
+        try:
+            resp = http_get(url)
+        except Exception:
+            return []
+        if not isinstance(resp, dict):
+            return []
+        try:
+            status = int(resp.get("status") or 0)
+        except Exception:
+            return []
+        if status != 200:
+            return []
+        try:
+            dados = json.loads(resp.get("texto") or "{}")
+        except Exception:
+            return []
+        itens = []
+        for r in (dados.get("results") or [])[:n]:
+            if not isinstance(r, dict):
+                continue
+            link = str(r.get("url") or "").strip()
+            if not link:
+                continue
+            itens.append({
+                "titulo": str(r.get("title") or link).strip(),
+                "url": link,
+                "resumo": str(r.get("content") or "").strip()[:300],
+                "fonte": "SearXNG",
+            })
+        return itens
+    except Exception:
+        return []
+
+
+def buscar_fallback_sem_chave(http_get, consulta, max_n=5, searxng_url=None):
+    """Passo 4 do orquestrador: fallback sem chave nem pacote novo.
+
+    Ordem interna: DuckDuckGo Lite/HTML -> SearXNG (se configurado).
+    Devolve (candidatos, tentativas): ``candidatos`` e a lista
+    (possivelmente vazia) e ``tentativas`` registra o que cada
+    sub-fonte fez, para a resposta honesta. Nunca levanta.
+    """
+    tentativas = []
+    try:
+        if http_get is None:
+            tentativas.append({"fonte": "Fallback sem chave",
+                               "resultado": "indisponivel (sem http_get)"})
+            return [], tentativas
+        consulta = (consulta or "").strip()
+        if not consulta:
+            return [], tentativas
+        n = max(1, min(int(max_n or 5), 10))
+        candidatos = buscar_ddg_lite(http_get, consulta, max_n=n)
+        tentativas.append(
+            {"fonte": "DuckDuckGo (Lite/HTML)",
+             "resultado": ("%d resultado(s)" % len(candidatos)
+                           if candidatos else "sem resultados")})
+        if not candidatos:
+            candidatos = buscar_searxng(http_get, consulta, max_n=n,
+                                        base_url=searxng_url)
+            if searxng_url or os.environ.get(_ENV_SEARXNG_URL):
+                tentativas.append(
+                    {"fonte": "SearXNG",
+                     "resultado": ("%d resultado(s)" % len(candidatos)
+                                   if candidatos else "sem resultados")})
+            else:
+                tentativas.append({"fonte": "SearXNG",
+                                   "resultado": "não configurado "
+                                                "(SEARXNG_URL ausente)"})
+        return candidatos, tentativas
+    except Exception as exc:
+        tentativas.append({"fonte": "Fallback sem chave",
+                           "resultado": "falhou: %s" % exc})
+        return [], tentativas
+
+
 def _verificar_candidatos_web(candidatos, http_head, http_get, vistos,
                               descartados):
     """Verifica candidatos web/RSS (URL tem que resolver). Devolve os
@@ -316,15 +596,21 @@ def _verificar_candidatos_web(candidatos, http_head, http_get, vistos,
 
 
 def executar_busca_real(consulta, fn_tavily=None, http_get=None,
-                        http_head=None, token_github=None, max_itens=5):
+                        http_head=None, token_github=None, max_itens=5,
+                        searxng_url=None):
     """Orquestra a busca real + verificacao (o coracao do pacote).
 
     Fontes, nesta ordem: (1) Tavily web (adapter existente);
     (2) API do GitHub, quando a consulta e de codigo/repos;
-    (3) Google News RSS, SOMENTE quando nada foi verificado ate aqui.
-    Cada candidato web/RSS passa por ``verificar_url``; repos da API
-    do GitHub ja chegam verificados pela propria API. Itens nao
-    verificados sao descartados (registrados, nunca inventados).
+    (3) Google News RSS, SOMENTE quando nada foi verificado ate aqui;
+    (4) (v2) fallback sem chave — DuckDuckGo Lite/HTML e SearXNG
+    (se configurado) — SOMENTE quando nada foi verificado ate aqui.
+    O passo 4 cobre Tavily fora do ar e Tavily sem cota: o adapter
+    fail-open devolve [] nos dois casos e o pipeline desce as fontes
+    sem inventar nada. Cada candidato web/RSS/fallback passa por
+    ``verificar_url``; repos da API do GitHub ja chegam verificados
+    pela propria API. Itens nao verificados sao descartados
+    (registrados, nunca inventados).
 
     Devolve {"consulta", "itens", "descartados", "tentativas", "ok"}.
     ``ok`` = ha ao menos 1 item verificado. Nunca levanta.
@@ -405,6 +691,23 @@ def executar_busca_real(consulta, fn_tavily=None, http_get=None,
                            if candidatos_rss else "sem resultados")})
         verificados = _verificar_candidatos_web(
             candidatos_rss, http_head, http_get, vistos, descartados)[:limite]
+
+    # (4) (v2) Fallback sem chave, SOMENTE quando nada verificou ate
+    # aqui — cobre Tavily fora do ar e Tavily sem cota (o adapter
+    # fail-open devolve [] nos dois casos). Mesma verificacao de URL
+    # dos passos anteriores; sem nenhum motor, a resposta honesta
+    # cobre o turno (nunca cai para a memoria).
+    if not verificados and http_get is not None:
+        try:
+            candidatos_fb, tent_fb = buscar_fallback_sem_chave(
+                http_get, consulta, max_n=limite, searxng_url=searxng_url)
+        except Exception:
+            candidatos_fb, tent_fb = [], []
+        resultado["tentativas"].extend(tent_fb)
+        if candidatos_fb:
+            verificados = _verificar_candidatos_web(
+                candidatos_fb, http_head, http_get, vistos,
+                descartados)[:limite]
 
     resultado["itens"] = verificados
     resultado["ok"] = bool(verificados)
