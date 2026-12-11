@@ -74,13 +74,6 @@ try:
 except Exception:
     _CLASSIFICAR_MONITOR = None
 
-# Camada quant (funil, regime, R:R): import tolerante — sem o modulo, a
-# varredura segue o comportamento anterior (score + variacao 24h).
-try:
-    import zeus_quant as _QUANT_MOD
-except Exception:
-    _QUANT_MOD = None
-
 BRASILIA = timezone(timedelta(hours=-3))
 BINANCE_REST = "https://fapi.binance.com"
 
@@ -472,15 +465,6 @@ def analisar_par(http_get, par, agora=None):
         ult_1h = k1h[-20:]
         suporte = min(c[2] for c in ult_1h)
         resistencia = max(c[1] for c in ult_1h)
-        # QUANT: squeeze de volatilidade (Bollinger dentro de Keltner,
-        # 15m) — compressão antes da expansão. Fail-open (None sem dados).
-        _sqz = _sqz_ratio = None
-        try:
-            if _QUANT_MOD is not None:
-                _sqz, _sqz_ratio = _QUANT_MOD.squeeze_ttm(
-                    [c[3] for c in k15], [c[1] for c in k15], [c[2] for c in k15])
-        except Exception:
-            _sqz = _sqz_ratio = None
         preco = c15[-1]
         tfs = {
             "15m": {"rsi": round(rsi, 1), "ema9": round(ema9_15, 4),
@@ -511,8 +495,6 @@ def analisar_par(http_get, par, agora=None):
                        "abaixo_ema200" if ema200_1h else None),
             "suporte": round(suporte, 4),
             "resistencia": round(resistencia, 4),
-            "squeeze_15m": _sqz,  # QUANT: compressão (TTM) na 15m
-            "squeeze_ratio": _sqz_ratio,
             "dist_suporte_pct": round((preco / suporte - 1.0) * 100.0, 2) if suporte > 0 else None,
             "dist_resistencia_pct": round((resistencia / preco - 1.0) * 100.0, 2) if preco > 0 else None,
             "swing": swing,
@@ -917,7 +899,6 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             alvos.append(par)
     mov_por_par = {m["par"]: m for m in universo}
     candidatos = []
-    pool_quant = []  # QUANT: pool do ranking relativo (sintese a)
     mudancas = []
     falhas = 0
     analisados = 0
@@ -952,54 +933,18 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 adverso = True
             elif lado == "SELL" and funding < -VARREDURA_FUNDING_VETO_PCT:
                 adverso = True
-        # QUANT (sintese a): selecao RELATIVA — o par entra no pool se
-        # passar nos vetos DUROS (funding adverso, ATR fora da banda); o
-        # score >= 3 vira TIER (forte), nao filtro: os 2 melhores do pool
-        # vao para o leque, mesmo que nenhum tenha score >= 3. O piso de
-        # variacao 24h (1%) virou peso do calor (nao filtro): num dia
-        # lateral, o melhor disponivel ainda e trazido; o grupo decide
-        # (limiar + R:R 1,8x) se entra ou fica fora.
-        _dist_g, _gat = (None, None)
-        _calor = None
-        _atr_ok = True
-        try:
-            if _QUANT_MOD is not None:
-                _dist_g, _gat = _QUANT_MOD.proximidade_gatilho(
-                    analise.get("preco"), analise.get("ema200_1h"),
-                    analise.get("suporte"), analise.get("resistencia"))
-                _atr_ok = _QUANT_MOD.atr_na_faixa(analise.get("atr_15m_pct"))
-                _calor = _QUANT_MOD.pontuacao_calor({
-                    "score_tecnico": score,
-                    "variacao_24h_pct": mov.get("variacao_24h_pct"),
-                    "volume_24h_usdt": mov.get("volume_24h_usdt"),
-                    "atr_15m_pct": analise.get("atr_15m_pct"),
-                    "squeeze_15m": analise.get("squeeze_15m"),
-                    "dist_gatilho_pct": _dist_g,
-                    "funding_adverso": adverso,
-                })
-        except Exception:
-            _calor = None
-        if _calor is None:
-            _calor = abs(score) * 10.0 + min(variacao, 20.0)
-        if not adverso and _atr_ok:
-            pool_quant.append({
+        if (abs(score) >= VARREDURA_SCORE_MIN
+                and variacao >= VARREDURA_MOV_24H_MIN_PCT and not adverso):
+            candidatos.append({
                 "par": par, "lado": lado, "score_tecnico": score,
                 "componentes": analise.get("componentes"),
                 "preco": analise.get("preco"),
                 "variacao_24h_pct": mov.get("variacao_24h_pct"),
                 "volume_24h_usdt": mov.get("volume_24h_usdt"),
                 "funding_pct": funding, "funding_adverso": False,
-                "calor": _calor,
-                "dist_gatilho_pct": _dist_g,
-                "gatilho": _gat,
-                "squeeze_15m": analise.get("squeeze_15m"),
-                "tier": ("forte" if abs(score) >= VARREDURA_SCORE_MIN
-                         else "melhor_disponivel"),
-                "motivo": ("calor %.1f, score %+d (%s), variacao 24h "
+                "motivo": ("score %+d (limiar minimo %d), variacao 24h "
                            "%+.2f%%, volume 24h US$ %.0f" % (
-                               _calor, score,
-                               "forte" if abs(score) >= VARREDURA_SCORE_MIN
-                               else "melhor disponivel",
+                               score, VARREDURA_SCORE_MIN,
                                mov.get("variacao_24h_pct") or 0.0,
                                mov.get("volume_24h_usdt") or 0.0)),
             })
@@ -1009,21 +954,9 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             mudancas.append({"par": m["par"], "tipo": "movimento_brusco_24h",
                              "variacao_24h_pct": m["variacao_24h_pct"],
                              "volume_24h_usdt": m["volume_24h_usdt"]})
-    # QUANT (sintese a): ranking RELATIVO por calor — os 2 melhores do
-    # pool vao para o leque. Sem o modulo, cai para a ordenacao antiga
-    # (score, variacao 24h).
-    _ranking = list(pool_quant)
-    if _QUANT_MOD is not None:
-        try:
-            _ranking = _QUANT_MOD.ranking_relativo(pool_quant, _QUANT_MOD.FUNIL_TOP_RANKING)
-        except Exception:
-            _ranking = list(pool_quant)
-    else:
-        _ranking.sort(key=lambda c: (abs(c["score_tecnico"]),
-                                     abs(c["variacao_24h_pct"] or 0.0)),
-                    reverse=True)
-    candidatos = _ranking[:LEQUE_MAX_MOEDAS]
-    ranking = _ranking
+    candidatos.sort(key=lambda c: (abs(c["score_tecnico"]),
+                                   abs(c["variacao_24h_pct"] or 0.0)),
+                  reverse=True)
     motivo_tipo = None
     if candidatos and origem != "grupo":
         motivo_tipo = "leque_vazio"
@@ -1036,7 +969,6 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             "falhas": falhas,
             "top_movers": universo[:VARREDURA_TOP_ANALISE],
             "candidatos": candidatos[:LEQUE_MAX_MOEDAS],
-            "ranking_quant": ranking,  # QUANT: top 6 do funil por calor
             "mudancas": mudancas, "motivo_tipo": motivo_tipo,
             "importante": motivo_tipo is not None}
 
