@@ -1,0 +1,152 @@
+{
+  "job_id": "PT-20261211-161039-6C3D",
+  "criado_em": "2026-12-11T16:10:39-03:00",
+  "criado_ts": 1797016239.681963,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada ATUSDT BUY score+4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +4 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +163.07% | 1 cruz./24h | ATR 2.545% | vol x0.8): RSI15m=59.7, ATR15m=2.545%, momentum 2h=1.274%, tendência 1h=alta, funding=0.004836% (custo ~0.001%/h contra BUY = 0.00 USDT/h = 0.00 R/h no tamanho normal).\nPlano: stop 3.00%, alvo 6.00% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance ATUSDT: preço=0.1510000 | var24h=262.110% | máx24h=0.1736000 | mín24h=0.0404000 | vol24h=59969788048 | Mark=0.15090000 | FundingRate=+0.0048%\nCandidatos elegíveis neste ciclo (escolhido o de maior score): ATUSDT +4, BARDUSDT +4\n📈 Vigia AT: swing (LONG) — padrão swing; RSI15m 59.0; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+163.58%, 1 cruz./24h); suporte 0.0404 (+274.5%); resistência 0.1726 (+14.08%). Score técnico +4/4.Leque atual: ATUSDT + BARDUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): BARDUSDT LONG (+4/4, RSI 64.9, ATR 1.623%)\n\nConhecimento acumulado em estudo_trade/: - Alavancagem na Binance Futures e gestão de risco: —  Alavancagem amplia o lucro, mas amplia a perda na mesma proporção. O risco se mede em USDT, nunca em \"quantos x\". Alavancagem multiplica a exposição, não a chance de acerto — ela não cria edge, só amplia o que a análise já faria.\n- Estratégias de trade com alavancagem controlada: alavancagem não é um atalho para a riqueza; é uma ferramenta de precisão. Usada sem disciplina, ela multiplica o prejuízo na mesma velocidade que multiplica o lucro. O princípio que decide tudo O risco não depende só da alavancagem: depende do  .\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +2.2331 USDT (STEP_TRAILING_TP — degrau 1 travado em +1.00 USDT líquidos (pnl líquido +0.7315))\nPreço atual do ATUSDT: 0.1509 | Saldo Demo: 4685.35 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "ATUSDT",
+    "lado": "BUY",
+    "score": 4,
+    "score_ajustado": 4,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": 1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 163.0662,
+    "limiar_cruz_24h": 1,
+    "limiar_atr_pct": 2.545,
+    "limiar_vol_x": 0.8,
+    "rsi": 59.7,
+    "atr_pct": 2.545,
+    "mom_2h_pct": 1.274,
+    "tendencia_1h": "alta",
+    "funding_pct": 0.004836,
+    "ema200_1h": 0.0574,
+    "cruz_ema200": 1,
+    "vol_ratio": 0.8,
+    "stop_pct": 3.0,
+    "tp_alvo_pct": 6.0,
+    "custo_rt_pct": 0.10483600000000001,
+    "preco": 0.1509,
+    "saldo_usdt": 4685.35260201,
+    "capital_disp": 4685.35260201,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "ATUSDT",
+      "BARDUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ATUSDT",
+          "motivo": "Score +4 (4/4: EMA15m, EMA1h, RSI e Mom2h alinhados), volume 24h US$ 707M, funding 0,005%/8h neutro e preco confirmado na demo (US$ 0,1506). Troca a vaga nao travada mais antiga (BARD); BTW segue trav",
+          "decidido_ts": 1797015746,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "BARDUSDT",
+          "motivo": "BARDUSDT score +4 (4/4), funding -0,49%/8h a favor do LONG e preco confirmado na demo (US$ 0,0735); substitui o ALLOUSDT, sem preco na demo.",
+          "decidido_ts": 1797013494,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ATUSDT",
+        "BARDUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "Candidatos elegíveis neste ciclo (escolhido o de maior score): ATUSDT +4, BARDUSDT +4\n",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia AT: swing (LONG) — padrão swing; RSI15m 59.0; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+163.58%, 1 cruz./24h); suporte 0.0404 (+274.5%); resistência 0.1726 (+14.08%). Score técnico +4/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-11T16:10:31-03:00",
+      "ts_epoch": 1797016231,
+      "simbolo": "ATUSDT",
+      "padrao": "swing",
+      "vela": null,
+      "direcao": "LONG",
+      "timeframes": {
+        "15m": {
+          "rsi": 59.0,
+          "ema9": 0.1506,
+          "ema21": 0.1487,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 0.1426,
+          "ema21": 0.1157,
+          "tendencia": "alta"
+        },
+        "4h": {
+          "ema9": 0.0913,
+          "ema21": 0.0675,
+          "tendencia": "alta"
+        }
+      },
+      "score_tecnico": 4,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": 1,
+        "rsi": 1,
+        "mom2h": 1
+      },
+      "suporte": 0.0404,
+      "resistencia": 0.1726,
+      "dist_suporte_pct": 274.5,
+      "dist_resistencia_pct": 14.08,
+      "ema200_1h": 0.0574,
+      "ema200_dist_pct": 163.58,
+      "cruz_ema200_24h": 1,
+      "regime": "acima_ema200",
+      "vol_ratio": 0.62,
+      "funding_pct": 0.005,
+      "spread_pct": 0.0331,
+      "atr_15m_pct": 3.878,
+      "resumo": "padrão swing; RSI15m 59.0; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+163.58%, 1 cruz./24h); suporte 0.0404 (+274.5%); resistência 0.1726 (+14.08%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": false,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "sentimento ao vivo so no veredito da ponte (B2 nao alimenta noticias)",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): BARDUSDT LONG (+4/4, RSI 64.9, ATR 1.623%)",
+    "estrategia": "- Alavancagem na Binance Futures e gestão de risco: —  Alavancagem amplia o lucro, mas amplia a perda na mesma proporção. O risco se mede em USDT, nunca em \"quantos x\". Alavancagem multiplica a exposição, não a chance de acerto — ela não cria edge, só amplia o que a análise já faria.\n- Estratégias de trade com alavancagem controlada: alavancagem não é um atalho para a riqueza; é uma ferramenta de precisão. Usada sem disciplina, ela multiplica o prejuízo na mesma velocidade que multiplica o lucro. O princípio que decide tudo O risco não depende só da alavancagem: depende do  .",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +2.2331 USDT (STEP_TRAILING_TP — degrau 1 travado em +1.00 USDT líquidos (pnl líquido +0.7315))",
+    "dados_mercado": "Binance ATUSDT: preço=0.1510000 | var24h=262.110% | máx24h=0.1736000 | mín24h=0.0404000 | vol24h=59969788048 | Mark=0.15090000 | FundingRate=+0.0048%"
+  },
+  "chave_decisao": "entrada:ATUSDT:BUY:score+4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
