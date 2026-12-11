@@ -1,0 +1,18 @@
+{
+  "job_id": "PT-20261211-140922-AA03",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "ATUSDT",
+      "motivo": "Ocupa a vaga de ALLO (sem preco na demo): AT com score +4, volume US$ 671M, funding baixo e preco ativo na demo."
+    },
+    "motivo": "AT score +4 (4/4 componentes), +260% em 24h, vol US$ 671M, funding 0,005%/8h e preco confirmado na demo (TRADING, US$ 0,1501) - ao contrario de ALLO, sem preco na demo. Cautela: squeeze sem catalisador declarado, ja abaixo do pico de US$ 0,1726; entrada so com score fresco e R:R >=1,8x no ciclo. EVAA descartada: sem preco na demo (PENDING_TRADING)."
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T14:13:29-03:00"
+}
