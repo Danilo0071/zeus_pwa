@@ -3656,6 +3656,61 @@ def _resumo(text):
     return text[:120]
 
 
+# HISTÓRICO DO CHAT PARA A LLM (correção 2026-12-11 — "Zeus não lembra
+# o que eu falei na mesma conversa"):
+# O histórico da LLM vinha SÓ do SQLite (get_recent_context, limite 6
+# mensagens). A lista visível da conversa (st.session_state.messages)
+# e o SQLite são escritos por chamadas separadas e em momentos
+# diferentes: add_message só roda DEPOIS da resposta da LLM e engole
+# qualquer exceção em silêncio, e o arquivo local zeus_chat.db some a
+# cada redeploy do Streamlit (não está no git) — o histórico passa a
+# depender do download do B2/R2, que já falhou (403
+# download_cap_exceeded). Resultado: a conversa está na tela, mas a
+# LLM não a vê. A lista da sessão é a verdade da conversa que o
+# usuário está vendo — ela vira a fonte primária do histórico; o
+# SQLite continua como complemento para turnos mais antigos. Não muda
+# segredos, avatares nem trader. Chamadas internas com
+# use_history=False não são afetadas.
+def _historico_chat(session_id, limite=12):
+    """Últimas `limite` mensagens da conversa (mais antigas primeiro).
+
+    Fonte primária: st.session_state.messages (a conversa visível).
+    A pergunta atual já foi anexada à lista antes da chamada à LLM
+    (_chat_normal, zeus_acoes.py), então a última mensagem de usuário
+    é excluída — ela entra como `prompt` na chamada. Complemento:
+    SQLite (get_recent_context), só para turnos que não estão na
+    lista da sessão. Se a leitura da sessão falhar (ex.: a partir da
+    thread da LLM), cai para o comportamento antigo (só SQLite).
+    Nunca levanta.
+    """
+    try:
+        sessao = list(st.session_state.get("messages") or [])
+    except Exception:
+        sessao = []
+    if sessao and isinstance(sessao[-1], dict) and sessao[-1].get("role") == "user":
+        sessao = sessao[:-1]
+    sessao = [m for m in sessao
+              if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+              and str(m.get("content") or "").strip()]
+    hist = sessao[-limite:]
+    if len(hist) < limite:
+        try:
+            antigos = get_recent_context(session_id, limit=limite) or []
+        except Exception:
+            antigos = []
+        vistos = {(m.get("role"), str(m.get("content") or "")) for m in hist}
+        for m in reversed(antigos):
+            if not isinstance(m, dict):
+                continue
+            chave = (m.get("role"), str(m.get("content") or ""))
+            if chave not in vistos and m.get("role") in ("user", "assistant"):
+                hist.insert(0, {"role": m["role"], "content": m["content"]})
+                vistos.add(chave)
+                if len(hist) >= limite:
+                    break
+    return hist
+
+
 def get_llm_response(session_id, prompt, model_choice, system=None, use_history=True):
     # PERSONA OLIMPO: o gatilho de repetição só vale no caminho de
     # conversa (system=None, isto é, o chat com o Danilo via
@@ -3686,7 +3741,7 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
         if _nota_rep:
             system = (system or SYS_PROMPT) + "\n\n" + _nota_rep
 
-    msgs = _normalize((get_recent_context(session_id) if use_history else []) + [{"role": "user", "content": prompt}])
+    msgs = _normalize((_historico_chat(session_id) if use_history else []) + [{"role": "user", "content": prompt}])
     if st.session_state.get("_zf_trader_rapido"):
         # Pergunta de trader com bloco: 1 provedor so. Se falhar, o
         # _chat_normal responde o "nao consigo ver" honesto em vez de
@@ -10952,6 +11007,19 @@ with st.sidebar:
             st.warning("Não consegui gerar a voz neural: " + st.session_state.get("tts_erro", "erro desconhecido"))
     if st.button("🗑️ Limpar conversa"):
         st.session_state.messages = []
+        # Correção 2026-12-11 (histórico do chat): o histórico da LLM
+        # agora inclui o SQLite como complemento — limpar só a lista
+        # da sessão deixaria os turnos antigos voltando pelo SQLite.
+        # Apaga também as linhas desta sessão no banco local (o
+        # próximo sync envia o banco sem elas; a mescla nunca
+        # ressuscita linhas apagadas localmente).
+        try:
+            with contextlib.closing(_conectar()) as _c:
+                _c.execute("DELETE FROM messages WHERE session_id=?",
+                           (st.session_state.session_id,))
+                _c.commit()
+        except Exception:
+            pass
         st.session_state.avatar_reply = None
         st.rerun()
 
