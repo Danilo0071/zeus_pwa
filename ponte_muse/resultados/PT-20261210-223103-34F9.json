@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261210-223103-34F9",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "PONS segue sem romper o suporte 0,1043 (preço 0,1056 no job; ~0,106 nas fontes frescas). Score -3, mais fraco que o -4 aceito às 21:36, e sem R:R validado para o piso vigente de 1,8x (o piso relaxado de 1,0x só vale para |score|==4). Listagem na Robinhood hoje já precificada: pop de ~2h seguido de sell-the-news (-24% em 24h). Leque segue BTW (travada) + ALLO; próxima varredura reavalia se romper 0,1043.",
+    "destravar": false
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-10T22:34:00-03:00"
+}
