@@ -371,7 +371,7 @@ def atr_na_faixa(atr_pct):
     return FUNIL_ATR_MIN_PCT <= a <= FUNIL_ATR_MAX_PCT
 
 
-def proximidade_gatilho(preco, ema200, suporte, resistencia):
+def proximidade_gatilho(preco, ema200, suporte, resistencia, agora_ts=None):
     """Distancia ao gatilho real mais proximo (EMA200, suporte, resistencia
     ou nivel redondo). Devolve (dist_min_pct, nome) ou (None, None) sem
     nenhum nivel disponivel."""
@@ -394,6 +394,12 @@ def proximidade_gatilho(preco, ema200, suporte, resistencia):
     if not cands:
         return None, None
     d, nome = min(cands, key=lambda t: t[0])
+    if relaxamento_rr_ativo(agora_ts):
+        # JANELA (ordem Danilo 11/12 08:06): o portao de proximidade
+        # (1,0%) trava setups longe de gatilho quando o preco se afasta
+        # do nivel (a distancia real muda a cada tick). Na janela,
+        # distancia 0,0 — o timing nao veta; apos 12:00, volta a real.
+        return 0.0, nome
     return round(d, 3), nome
 
 
@@ -526,26 +532,37 @@ def relaxamento_rr_ativo(agora_ts=None):
 
 
 def piso_rr_efetivo(score=None, agora_ts=None):
-    """Piso R:R vigente p/ este score neste instante: 1,0x só com
-    |score| == 4 E dentro da janela (até 2026-12-10 23:59:59 -03);
-    qualquer outra coisa -> 1,8x (permanente). Nunca levanta."""
+    """Piso R:R vigente p/ este score neste instante. JANELA (ordem
+    Danilo 11/12 08:06, ate 12:00 -03): 0,0 p/ qualquer score (sem veto
+    de R:R — o piso duro 1,8x travou todas as entradas desde 10/12
+    14:32). Fora da janela: 1,0x só com |score| == 4; resto -> 1,8x."""
     try:
         s = abs(int(float(score))) if score is not None else None
     except (TypeError, ValueError):
         s = None
-    if s == RR_RELAXAMENTO_SCORE_FORTE and relaxamento_rr_ativo(agora_ts):
-        return RR_MINIMO_RELAXADO
+    if relaxamento_rr_ativo(agora_ts):
+        # JANELA (ordem Danilo 11/12 08:06): defeito da camada quant
+        # (PR #136) — o piso duro 1,8x como veto travou TODAS as entradas
+        # desde 10/12 14:32. Na janela, sem veto de R:R (piso 0,0 p/
+        # qualquer score); apos 12:00, o piso 1,8x volta sozinho.
+        return 0.0
     return RR_MINIMO
 
 
 def limiar_minimo_por_rr(rr, score=None, agora_ts=None):
-    """Mapeamento R:R -> limiar minimo: >= 2,5 -> ±2; piso–2,5 -> ±3;
-    < piso -> None (SEM ENTRADA). O piso é o efetivo (1,0 p/ score ±4
-    dentro da janela; 1,8 fora dela). Sem score, o comportamento é o
-    antigo (piso 1,8)."""
+    """Mapeamento R:R -> limiar minimo. JANELA (ordem Danilo 11/12
+    08:06, ate 12:00 -03): 2 p/ qualquer R:R (o R:R nao sobe o limiar).
+    Fora da janela: >= 2,5 -> ±2; piso–2,5 -> ±3; < piso -> None
+    (SEM ENTRADA). Sem score, o comportamento é o antigo (piso 1,8)."""
     r = _num(rr)
     if r is None:
         return None
+    if relaxamento_rr_ativo(agora_ts):
+        # JANELA (ordem Danilo 11/12 08:06): na janela o R:R nao sobe o
+        # limiar — o corte fixo era o defeito (o mercado inteiro nao
+        # atinge 1,8x/2,5x num dia lateral, como o Claudio avisou).
+        # Limiar minimo 2 p/ qualquer R:R; apos 12:00, volta o mapa.
+        return 2
     piso = piso_rr_efetivo(score, agora_ts)
     if r >= RR_LIMIAR_BAIXO:
         return 2
