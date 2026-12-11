@@ -66,6 +66,11 @@ except Exception:
     _GASTOS_MOD = None
 ZEUS_GASTOS_OK = _GASTOS_MOD is not None
 try:
+    import zeus_notas as _NOTAS_MOD
+except Exception:
+    _NOTAS_MOD = None
+ZEUS_NOTAS_OK = _NOTAS_MOD is not None
+try:
     import zeus_google_chat as _GOOGLE_CHAT_MOD
     from zeus_google_auth import ClienteGoogleAuth as _GoogleAuth
     from zeus_google_calendar import ClienteCalendario as _GoogleCal
@@ -13561,6 +13566,72 @@ def _assistente_gasto_consultar(texto):
         return "Não consegui consultar seus gastos agora. Tenta de novo em um minuto."
 
 
+def _assistente_nota_hoje(texto):
+    """Lista as notas de hoje ("o que eu guardei hoje?"). Devolve a
+    lista ou a resposta honesta. Nunca levanta."""
+    if _NOTAS_MOD is None:
+        return ("Ainda não consigo ver suas notas aqui "
+                "(módulo de notas indisponível).")
+    try:
+        _ok, msg = _NOTAS_MOD.listar_notas_hoje(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            agora=_assistente_agora_brasilia())
+        return msg
+    except Exception as exc:
+        try:
+            log("[Notas] erro ao listar notas: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui ver suas notas agora. Tenta de novo em um minuto."
+
+
+def _assistente_nota_buscar(texto, argumento=None):
+    """Busca nas notas ("o que eu tinha anotado sobre X?"). Devolve
+    os achados ou a resposta honesta. Sem termo, pede o termo.
+    Nunca levanta."""
+    if _NOTAS_MOD is None:
+        return ("Ainda não consigo buscar nas suas notas aqui "
+                "(módulo de notas indisponível).")
+    try:
+        _ok, msg = _NOTAS_MOD.buscar_notas(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            termo=argumento,
+            agora=_assistente_agora_brasilia())
+        return msg
+    except Exception as exc:
+        try:
+            log("[Notas] erro ao buscar notas: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui buscar nas suas notas agora. Tenta de novo em um minuto."
+
+
+def _assistente_nota_auto_guardar(texto):
+    """Captura autonoma: guarda sozinho o que vale guardar (ideia,
+    tarefa, fato) — sem palavra magica. Efeito colateral apos a
+    resposta do assistente; nunca bloqueia o reply nem levanta.
+    Devolve True quando salvou (so para log)."""
+    if _NOTAS_MOD is None:
+        return False
+    try:
+        _salvou, _motivo = _NOTAS_MOD.guardar_nota_auto(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put, texto=texto,
+            agora=_assistente_agora_brasilia(), origem="telegram")
+        if _salvou:
+            try:
+                log("[Notas] guardado sozinho (%s)" % (_motivo or "?"))
+            except Exception:
+                pass
+        return bool(_salvou)
+    except Exception as exc:
+        try:
+            log("[Notas] erro na captura autonoma: %s" % exc)
+        except Exception:
+            pass
+        return False
+
+
 def _assistente_alerta_criar(texto, argumento):
     """Cria um alerta de preco ("me avisa quando o bitcoin passar de
     100 mil"). Devolve a confirmacao (ou a pergunta / o erro honesto).
@@ -16081,6 +16152,8 @@ def _assistente_ajuda():
         "• \"o que ficou pendente?\" — o que está aguardando você (aprendizados, propostas e perguntas)\n"
         "• \"anota R$ 45 no mercado\" — anota um gasto\n"
         "• \"quanto gastei hoje / essa semana / esse mês?\" — total de gastos\n"
+        "• guardo sozinho o que vale guardar (ideia, tarefa, fato) — é só falar\n"
+        "• \"o que eu guardei hoje?\" / \"o que eu tinha anotado sobre <tema>?\" — suas notas\n"
         "• SALVAR <id> / DESCARTAR <id> — decide um aprendizado pendente\n"
         "  (ou toque em ✅ Salvar / ❌ Descartar na mensagem dele)\n"
         "• \"ajuda\" — esta lista\n"
@@ -16865,6 +16938,29 @@ def _assistente_responder_interno(texto, chat_id):
                     return _assistente_gasto_anotar(texto)
                 if _int_gas == "gastos_consultar":
                     return _assistente_gasto_consultar(texto)
+
+    # Notas — CONSULTA ("o que eu guardei hoje?", "o que eu tinha
+    # anotado sobre <tema>?"): mesmo padrao dos gastos, modulo proprio
+    # (agentes/zeus_notas.py). O pre-filtro ("guard"/"anot"/"nota")
+    # evita rodar o detector em toda mensagem. A CAPTURA e autonoma
+    # (sem palavra magica) e roda em tratar_update, apos a resposta;
+    # aqui so entra a consulta. Voz nao precisa de nada extra:
+    # _tg_tratar_voz ja alimenta a transcricao em tratar_update ->
+    # _assistente_responder.
+    if _NOTAS_MOD is not None and _INTENCOES_MOD is not None:
+        _n_not = _assistente_normalizar(texto)
+        if "guard" in _n_not or "anot" in _n_not or "nota" in _n_not:
+            try:
+                _det_not = _INTENCOES_MOD.detectar_intencao(texto)
+            except Exception:
+                _det_not = None
+            if isinstance(_det_not, dict):
+                _int_not = _det_not.get("intencao")
+                if _int_not == "notas_hoje":
+                    return _assistente_nota_hoje(texto)
+                if _int_not == "notas_buscar":
+                    return _assistente_nota_buscar(
+                        texto, _det_not.get("argumento"))
 
     # Google (Gmail/Agenda): mesmo padrão dos gastos. O pré-filtro
     # evita rodar o detector em toda mensagem.
@@ -18089,6 +18185,11 @@ def tratar_update(att):
         # (trader/Spotify/missão) não passam por aqui.
         if resp:
             _tg_historico_registrar_turno(chat_id, texto, resp)
+        # NOTAS AUTÔNOMAS (2026-12-11): o Zeus guarda sozinho o que
+        # vale guardar (ideia, tarefa, fato) — sem palavra mágica.
+        # Efeito colateral após a resposta; nunca bloqueia o reply
+        # nem levanta. Cobre voz transcrita (mesmo ramo).
+        _assistente_nota_auto_guardar(texto)
 
     _tg_responder_com_voz(resp, chat_id)
 

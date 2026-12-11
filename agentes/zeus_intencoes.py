@@ -37,6 +37,9 @@ Ordem de checagem (importante):
    (editar codigo), resumo, versao simples, propostas, ajuda, lembretes,
    gastos (anotar/consultar: "anota R$ 45 no mercado",
    "quanto gastei essa semana?"),
+   notas (consultar: "o que eu guardei hoje?",
+   "o que eu tinha anotado sobre X?" — a captura e autonoma,
+   sem palavra magica, e nao passa pelo detector),
    alertas de preco (só leitura de preco: "me avisa quando o bitcoin
    passar de 100 mil"), Spotify (tocar, playlist -- inclusive a playlist privada do usuario por
    nome --, musicas curtidas, album/CD, pausar, continuar, proxima,
@@ -2009,6 +2012,69 @@ def _detectar_gastos(texto, bruto=None):
     return _resultado("gastos_anotar", n, None, 0.9)
 
 
+def _detectar_notas(texto, bruto=None):
+    """Notas do usuario — CONSULTA ("o que eu guardei hoje?", "o que eu
+    tinha anotado sobre X?"). A CAPTURA e autonoma (agentes/zeus_notas.py:
+    vale_guardar, sem palavra magica) e NAO passa pelo detector — so a
+    consulta passa aqui.
+
+    "o que eu guardei hoje?" -> notas_hoje. "o que eu tinha anotado
+    sobre spotify?" -> notas_buscar ("spotify"). "minhas notas" ->
+    notas_hoje. "o que e uma nota?" -> None (pergunta sobre o tema,
+    bloqueada antes). "salvar" NAO casa aqui: SALVAR/DESCARTAR e o
+    aprendizado pendente (curiosidade), nao nota.
+    """
+    n = _normalizar_manter_virgula(bruto if bruto is not None else texto)
+    if not n:
+        return None
+    # Termo que e so periodo ("minhas notas de hoje") nao e busca:
+    # cai nos padroes de hoje abaixo, nao em notas_buscar.
+    _periodo = {"hoje", "ontem", "essa semana", "esta semana",
+                "esse mes", "este mes"}
+    # -- Buscar por termo --
+    m = re.search(r"\b(?:procura|busca)\b\s+(.+?)\s+\bnas? minhas? notas?\b",
+                  n)
+    if m:
+        termo = _limpar_termo(m.group(1))
+        if termo and termo not in _periodo:
+            return _resultado("notas_buscar", termo, None, 0.9)
+    m = re.search(r"\b(?:procura|busca)\b.{0,25}\b(?:nas? )?minhas? notas?\b"
+                  r"\s*(?:sobre\s+|de\s+)?(.+)$", n)
+    if m:
+        termo = _limpar_termo(m.group(1))
+        if termo and termo not in _periodo:
+            return _resultado("notas_buscar", termo, None, 0.9)
+    m = re.search(r"\b(?:o que eu|que eu)\b.{0,30}\b(?:anotado|guardado|"
+                  r"anotei|guardei)\b.{0,20}\b(?:sobre|de|do|da)\b"
+                  r"\s*(.+)$", n)
+    if m:
+        termo = _limpar_termo(m.group(1))
+        if termo and termo not in _periodo:
+            return _resultado("notas_buscar", termo, None, 0.9)
+    m = re.search(r"\bminhas? notas?\b.{0,20}\b(?:sobre|de|do|da)\b"
+                  r"\s*(.+)$", n)
+    if m:
+        termo = _limpar_termo(m.group(1))
+        if termo and termo not in _periodo:
+            return _resultado("notas_buscar", termo, None, 0.9)
+    m = re.search(r"\btem alguma nota\b.{0,20}\b(?:sobre|de|do|da)\b"
+                  r"\s*(.+)$", n)
+    if m:
+        termo = _limpar_termo(m.group(1))
+        if termo and termo not in _periodo:
+            return _resultado("notas_buscar", termo, None, 0.9)
+    # -- Hoje ("o que eu guardei hoje?", "minhas notas", "o que eu
+    # tinha anotado?") --
+    if re.search(r"\b(?:o que eu|que eu)\b.{0,25}\b(?:guardei|anotei|"
+                 r"(?:tinha )?(?:anotado|guardado))\b", n):
+        return _resultado("notas_hoje", None, None, 0.9)
+    if re.search(r"\bminhas? notas?\b", n):
+        return _resultado("notas_hoje", None, None, 0.9)
+    if re.search(r"\bquais (?:as )?(?:minhas )?notas?\b", n):
+        return _resultado("notas_hoje", None, None, 0.9)
+    return None
+
+
 def _detectar_google(texto, bruto=None):
     """Google (Gmail/Agenda) em linguagem natural, molde _detectar_gastos.
 
@@ -2115,6 +2181,13 @@ def detectar_intencao(texto, modo_criador=False):
     # trader, que tambem roda antes do Spotify): "quanto gastei essa
     # semana?" e gasto, nao trade.
     resultado = _detectar_gastos(n, texto)
+    if resultado is not None:
+        return resultado
+
+    # Notas: consulta ("o que eu guardei hoje?", "o que eu tinha
+    # anotado sobre X?") — depois dos gastos (mesma familia: dados do
+    # usuario), antes do Google. A captura e autonoma e nao passa aqui.
+    resultado = _detectar_notas(n, texto)
     if resultado is not None:
         return resultado
 
@@ -2684,6 +2757,25 @@ _AUTOTESTE = [
     ("quanto gastei no mercado este mês?", "gastos_consultar", "quanto gastei no mercado este mes"),
     ("quanto gastei ontem?", "gastos_consultar", "quanto gastei ontem"),
     ("anota ai meu gasto", None, None),
+    # Notas: consulta ("o que eu guardei hoje?", "o que eu tinha
+    # anotado sobre X?"). A CAPTURA e autonoma (sem palavra magica)
+    # e nao passa pelo detector — so a consulta passa aqui.
+    ("o que eu guardei hoje?", "notas_hoje", None),
+    ("o que eu anotei hoje?", "notas_hoje", None),
+    ("o que eu guardei?", "notas_hoje", None),
+    ("minhas notas de hoje", "notas_hoje", None),
+    ("quais minhas notas?", "notas_hoje", None),
+    ("o que eu tinha anotado?", "notas_hoje", None),
+    ("o que eu tinha anotado sobre spotify?", "notas_buscar", "spotify"),
+    ("procura nas minhas notas spotify", "notas_buscar", "spotify"),
+    ("busca spotify nas minhas notas", "notas_buscar", "spotify"),
+    ("o que eu guardei sobre o volume?", "notas_buscar", "volume"),
+    ("minhas notas sobre o trader", "notas_buscar", "trader"),
+    ("tem alguma nota sobre pons?", "notas_buscar", "pons"),
+    # Negativos: "salvar" e o aprendizado pendente (curiosidade), nao
+    # nota; pergunta sobre o tema nao vira consulta de notas.
+    ("o que eu tinha salvo sobre spotify?", None, None),
+    ("o que e uma nota?", None, None),
     ("qual o resultado do trader hoje?", "trader_trades", None),
     ("quantas trades hoje?", "trader_trades", None),
     ("qual meu saldo?", "trader_saldo", None),

@@ -256,6 +256,19 @@ ALLOWLIST_EXATA = {
         "intervalo_min_seg": 0,
         "retencao": "permanente; teto 500 entradas (GASTOS_MAX_ITENS)",
     },
+    # Notas do usuario (captura autonoma, sem palavra magica,
+    # 2026-12-11): mesmo molde dos gastos — 5 campos, teto 256 KB,
+    # sem intervalo minimo (cada nota e uma escrita do usuario, como
+    # cada gasto; a captura autonoma escreve no max 1x por turno).
+    "memoria/notas.json": {
+        "proposito": "Notas do usuário (captura autônoma + consulta por voz ou chat).",
+        "leitor": "agentes/zeus_notas.py: carregar_notas; "
+                  "bot: _assistente_nota_hoje/_assistente_nota_buscar/"
+                  "_assistente_nota_auto_guardar",
+        "max_bytes": 256 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; teto 500 entradas (NOTAS_MAX_ITENS)",
+    },
     # Google (Gmail + Calendar, 2026-12-09): mesmo molde dos gastos.
     "memoria/google_token.json": {
         "proposito": "Token OAuth do Google (Gmail readonly + "
