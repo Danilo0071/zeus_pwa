@@ -479,6 +479,7 @@ RISCO_R_GRANDE_PCT = float(os.getenv("RISCO_R_GRANDE_PCT", "0.0030"))  # R da ch
 MARGEM_GRANDE_MAX_PCT = 0.10  # chamada grande: teto DURO de 10% de margem por trade (NUNCA 20% — 6 stops a 20% estouram o kill-switch diario de 93,70)
 EV_ATR_VOLATIL_PCT = 0.50  # regime volatil p/ o portao de EV: ATR15m >= 0,50% (calmo 0,20-0,30%; atual ~0,75%) — escada §3.4
 EV_LIMIAR_MIN = 3  # piso de limiar no regime volatil (portao de EV, §3.4)
+LIMIAR_RELAXAMENTO_FIM_TS = 1797001200  # 2026-12-11 12:00 -03: fim do relaxamento do limiar dinamico (PR #153); mesmo instante do RR_RELAXAMENTO_FIM_TS da PR #151
 INTERVALO_VIGILIA_SEG = 3       # com posição aberta (API leve, sem LLM)
 INTERVALO_VARREDURA_SEG = 20    # sem posição (sinais locais/cache)
 STEP_SIZE_USDT = 2.00
@@ -2726,6 +2727,15 @@ def limiar_dinamico(simbolo, lado, sinal):
         if atr is not None and float(atr) >= EV_ATR_VOLATIL_PCT and limiar < EV_LIMIAR_MIN:
             limiar = EV_LIMIAR_MIN
             motivo += "+piso_EV_volatil"
+        # RELAXAMENTO-12H (ordem do Danilo 11/12, PR #153): ate 12:00 -03 o limiar
+        # dinamico nao sobe acima de 2. O piso de EV (ATR>=0,50% -> limiar 3) e o
+        # contra-regime (3/4) travavam entradas de score ±2 em moedas volateis
+        # (BTW/ALLO, ATR 3%+) — o ciclo rodava a cada 20 s e sempre devolvia WAIT.
+        # Depois das 12:00 volta sozinho ao normal. Nao toca stop, teto de perda,
+        # kill-switch, demo nem o piso de R:R (PR #151, camada quant).
+        if time.time() < LIMIAR_RELAXAMENTO_FIM_TS and limiar > 2:
+            limiar = 2
+            motivo += "+relax_12h"
         if limiar > 4:  # env SCORE_MIN > 4 seria veto disfarçado, não limiar: trava em 4 e avisa
             log(f"[Limiar] SCORE_MIN env ({SCORE_MIN}) acima de 4; limiar travado em 4.")
             limiar = 4
@@ -17927,6 +17937,17 @@ def tratar_update(att):
         _pausa_manual = False
         salvar_estado(pausa_ate=0, perdas_seguidas=0)
         resp = "▶️ Entradas retomadas."
+    elif texto_lower in ("/trader on", "trader on", "ligue o trader", "ligar o trader",
+                         "ligue o trade", "ligar trader"):
+        # Antes nao existia handler: "/trader on" caia no LLM, que respondia
+        # "Trader ativado" sem mudar estado nenhum. Agora vira a chave de verdade.
+        _pausa_manual = False
+        salvar_estado(pausa_ate=0, perdas_seguidas=0)
+        resp = "▶️ Trader ligado. Entradas retomadas."
+    elif texto_lower in ("/trader off", "trader off", "desligue o trader", "desligar o trader",
+                         "desligue o trade", "desligar trader"):
+        _pausa_manual = True
+        resp = "⏸️ Trader desligado. Novas entradas pausadas. Envie '/trader on' para voltar."
     elif texto_lower in ("backfill", "zeus backfill", "backfill aplicar", "zeus backfill aplicar"):
         resp = _seguro(_tg_backfill, texto_lower, chat_id) or "Backfill indisponível no momento."
     elif texto_lower in ("backtest", "zeus backtest", "backtest rapido", "backtest rápido", "zeus backtest rapido"):
