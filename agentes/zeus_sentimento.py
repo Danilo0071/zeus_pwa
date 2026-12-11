@@ -145,6 +145,24 @@ respeitar rate limit das fontes (1 fetch por fonte a cada 20 min,
 timeout 10 s, sem retry em rajada); dedup por URL/titulo; retencao
 ~30 dias e teto de tamanho (200 noticias + 200 boatos + 200 ids de
 alertas enviados + 50 trocas no historico do leque).
+
+UNIVERSO + EVENTOS POR MOEDA (11/12, ordem do Danilo): a varredura
+viva (`coletar_varredura_viva`) tambem coleta eventos por moeda via
+`zeus_sentimento_universo` (modulo novo, stdlib + requests): o
+universo vem do `exchangeInfo` da Binance (todos os pares USDT de
+futuros — nao so majors e nao so o leque); as fontes sao anuncios
+da Binance (CMS, 1 chamada/varredura), hacks (DeFiLlama, 1x/hora)
+e fluxo/baleia (proxy OI + taker, so para os pares do leque — 2
+chamadas por par). NADA de consulta por moeda no Tavily (nao cabe
+no free tier de 1.000/mes). So vira evento o item que nomeia moeda
+especifica do universo, tem tipo acionavel (listagem, delistagem,
+seguranca, fluxo_baleia, queima_token, parceria, upgrade,
+lancamento_ia, vazamento_dados), e fresco (anuncio 6h, hack 48h,
+fluxo 1h) e passa dedup por chave estavel. Os eventos vao para o
+job `vigia_sugestao` (lista `eventos`, para a Muse veredictar
+ACEITAR + vaga por moeda) e o lote fora do leque com probabilidade
+vai para o job `sentimento_lote`. Sem o modulo universo, a
+varredura segue exatamente como antes (fail-open, sem eventos).
 """
 
 import json
@@ -159,6 +177,21 @@ try:
     import requests
 except Exception:  # pragma: no cover - requests ausente: http padrao falha
     requests = None
+
+# UNIVERSO/EVENTOS (11/12): modulo novo com universo da Binance
+# (exchangeInfo) + eventos por moeda (anuncios, hacks, fluxo).
+# Import tolerante: sem ele, a varredura viva segue exatamente como
+# antes (sem eventos) — fail-open, nunca trava o sentimento.
+try:
+    import zeus_sentimento_universo as _UNIVERSO_MOD
+except Exception:
+    _UNIVERSO_MOD = None
+
+# Cache do universo (6h) e dedup de eventos ja entregues (teto 500 —
+# ao encher, limpa; o evento continua valendo so dentro da janela
+# de frescor). Vivem no processo do bot, nunca no B2.
+_UNIVERSO_CACHE = {}
+_EVENTOS_VISTOS = set()
 
 ESTUDOS_CHAVE = "memoria/estudos_mercado.json"
 
@@ -280,6 +313,23 @@ TIPOS_EVENTO = {
                    "moeda pelo mesmo gatilho >=60% de qualquer "
                    "boato."),
     },
+    "delistagem": {
+        "rotulo": "Delistagem em corretora",
+        "logica": ("Delistagem (sobretudo em corretora grande) fecha "
+                   "acesso e liquidez: quem tem o token precisa vender "
+                   "— pressao de baixa no curto prazo. O anuncio de "
+                   "delistagem e o espelho da listagem: o fato e o "
+                   "topo do short, nao da compra."),
+    },
+    "fluxo_baleia": {
+        "rotulo": "Fluxo/baleia (OI + taker)",
+        "logica": ("Open Interest subindo forte com taker dominado "
+                   "para um lado = baleia/fluxo entrando naquele lado "
+                   "(proxy, nao fato: OI + taker nao dizem QUEM "
+                   "comprou). Direcao pelo taker: compra -> long, "
+                   "venda -> short. Confianca 60, abaixo de fato "
+                   "confirmado."),
+    },
     "outro": {
         "rotulo": "Outro",
         "logica": "Evento sem tipo especifico na taxonomia.",
@@ -301,10 +351,18 @@ PALAVRAS_TIPO_EVENTO = (
                   "ransomware", "phishing", "vulnerabilidade",
                   "vulnerability", "seguranca cibernetica",
                   "cybersecurity", "vazamento")),
+    ("fluxo_baleia", ("baleia", "whale", "whales",
+                      "compra demais", "venda demais",
+                      "open interest dispara", "oi dispara")),
     ("lancamento_ia", ("inteligencia artificial", "artificial intelligence",
                        "lancamento de ia", "modelo de ia", "agente de ia",
                        "meta ai", "openai", "chatgpt", "ia generativa",
                        "generative ai")),
+    # "delistagem" ANTES de "listagem" de proposito: "delisted" contem
+    # "listed" e "delistagem" contem "listagem" — se listagem viesse
+    # primeiro, toda delistagem seria classificada como listagem.
+    ("delistagem", ("delistagem", "delist", "delisted", "delisting",
+                    "remocao", "removal", "will delist")),
     ("listagem", ("listagem", "listing", "listed", "listada", "listado")),
     ("parceria", ("parceria", "partnership", "partner")),
     ("upgrade", ("upgrade", "hard fork", "fork", "atualizacao", "mainnet")),
@@ -316,6 +374,7 @@ PALAVRAS_TIPO_EVENTO = (
 # (quando a noticia e confirmada e o sentimento nao e neutro).
 TIPOS_ALTO_IMPACTO = ("queima_token", "seguranca", "vazamento_dados",
                       "lancamento_ia", "parceria", "listagem",
+                      "delistagem", "fluxo_baleia",
                       "upgrade", "fan_token")
 
 # --- Leque ------------------------------------------------------------------
@@ -2085,10 +2144,18 @@ def efeito_boato_vivo(item):
     return delta, motivo, [detalhe] if direcao else []
 
 
-def coletar_varredura_viva(http_get, fn_tavily, agora=None, tavily_vez=False):
+def coletar_varredura_viva(http_get, fn_tavily, agora=None, tavily_vez=False,
+                           pares_fluxo=None):
     """Fase 1 VIVA (SEM B2): busca RSS multi-fonte (+ Tavily quando
     tavily_vez=True e fn_tavily dado), classifica por regras e estima
     a probabilidade dos boatos com corroboracao multi-fonte.
+
+    UNIVERSO/EVENTOS (11/12): quando o modulo universo esta presente,
+    tambem coleta eventos por moeda (anuncios da Binance, hacks,
+    fluxo OI/taker dos `pares_fluxo` — o bot passa os pares do
+    leque) e registra os eventos vivos para o job vigia_sugestao.
+    Fail-open: qualquer falha -> sem eventos, e a varredura segue
+    com RSS/Tavily como antes.
 
     Devolve ``(registros, resumo_base)``. ``registros`` sao os itens
     classificados (noticias + boatos, com id, probabilidade,
@@ -2180,6 +2247,28 @@ def coletar_varredura_viva(http_get, fn_tavily, agora=None, tavily_vez=False):
                          "registrado_ts": agora_ts,
                          "id": "NOT-%d-%d" % (agora_ts, len(registros))})
         registros.append(item)
+    # UNIVERSO/EVENTOS (11/12): eventos por moeda (anuncios, hacks,
+    # fluxo) — o universo e todas as moedas da Binance, nao so o
+    # leque. Fail-open: qualquer falha -> sem eventos, e o resto da
+    # varredura segue. O http daqui devolve TEXTO (RSS); os
+    # coletores de evento usam o proprio GET de JSON (http_get=None).
+    if _UNIVERSO_MOD is not None:
+        try:
+            if len(_EVENTOS_VISTOS) > 500:
+                _EVENTOS_VISTOS.clear()
+            eventos, resumo_ev = _UNIVERSO_MOD.coletar_eventos(
+                http_get=None, pares_fluxo=pares_fluxo, agora=agora_ts,
+                ja_vistos=_EVENTOS_VISTOS, cache=_UNIVERSO_CACHE)
+            _UNIVERSO_MOD.registrar_eventos_vivos(eventos, agora_ts)
+            resumo_base["eventos"] = eventos
+            resumo_base["fontes_ok"].extend(resumo_ev.get("fontes_ok") or [])
+            resumo_base["fontes_falha"].extend(
+                resumo_ev.get("fontes_falha") or [])
+            resumo_base["universo_n"] = resumo_ev.get("universo_n") or 0
+            resumo_base["eventos_rejeitados"] = (
+                resumo_ev.get("rejeitados_n") or 0)
+        except Exception as exc:
+            resumo_base["falhas"].append("universo/eventos: %s" % exc)
     return registros, resumo_base
 
 
@@ -2232,6 +2321,33 @@ def boatos_fortes_vivos(itens, ja_avaliados, pares_leque=None, agora=None):
     fortes = sorted(por_chave.values(),
                     key=lambda i: int(i.get("probabilidade") or 0), reverse=True)
     return fortes
+
+
+def ultimos_eventos_vivos(max_idade_s=1200, agora=None):
+    """Eventos frescos da ultima varredura viva (para o job
+    vigia_sugestao). [] sem o modulo universo ou sem varredura
+    recente. Nunca levanta."""
+    if _UNIVERSO_MOD is None:
+        return []
+    try:
+        return _UNIVERSO_MOD.ultimos_eventos_vivos(max_idade_s, agora)
+    except Exception:
+        return []
+
+
+def lote_fora_do_leque(registros, pares_leque=None, agora=None,
+                       max_itens=10):
+    """Lote fora do leque com probabilidade (para o job
+    sentimento_lote): boato com a probabilidade estimada, noticia
+    confirmada com 100. O grupo usa para girar a segunda vaga. []
+    sem o modulo universo. Nunca levanta."""
+    if _UNIVERSO_MOD is None:
+        return []
+    try:
+        return _UNIVERSO_MOD.lote_fora_do_leque(
+            registros, pares_leque, agora, max_itens)
+    except Exception:
+        return []
 
 
 # ---------------------------------------------------------------------------

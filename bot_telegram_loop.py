@@ -3633,9 +3633,12 @@ def _leque_info_job():
                 "trava": None, "fonte": "desconhecida"}
 
 
-def _vigia_sugestao_prompt(resumo, info):
+def _vigia_sugestao_prompt(resumo, info, eventos=None):
     """Prompt do job vigia_sugestao: o achado do vigia, com os numeros,
-    e o formato exato do veredito esperado (ACEITAR/IGNORAR + vaga)."""
+    e o formato exato do veredito esperado (ACEITAR/IGNORAR + vaga).
+    `eventos` (11/12): eventos por moeda da varredura viva do
+    sentimento — o fato antes do movimento, para a Muse veredictar
+    ACEITAR + vaga por moeda."""
     linhas = ["Vigia — varredura de 20 min (mercado + leque)."]
     linhas.append("Leque agora: %s (origem: %s; B2 %s; fonte: %s)." % (
         ", ".join(p["par"] + (" (travada)" if p.get("travada") else "")
@@ -3662,6 +3665,14 @@ def _vigia_sugestao_prompt(resumo, info):
                           "(volume 24h US$ %.0f)." % (
                               m["par"], m.get("variacao_24h_pct") or 0.0,
                               m.get("volume_24h_usdt") or 0.0))
+    for e in (eventos or []):
+        linhas.append("Evento: %s %s (direcao esperada %s), fonte %s, "
+                      "confianca %d%% — %s" % (
+                          e.get("par") or "?", e.get("tipo_evento") or "?",
+                          e.get("direcao_esperada") or "?",
+                          e.get("fonte") or "?",
+                          int(e.get("confianca") or 0),
+                          (e.get("titulo") or "")[:160]))
     linhas.append("Escaneados: %d pares liquidos; analisados a fundo: %d; "
                   "falhas: %d." % (resumo.get("escaneados_n") or 0,
                                    resumo.get("analisados_n") or 0,
@@ -3669,7 +3680,11 @@ def _vigia_sugestao_prompt(resumo, info):
     linhas.append("Avalie: o candidato merece uma vaga do leque (max. 2, "
                   "sem ancora fixa; a vaga vazia e preenchida primeiro, "
                   "senao a mais antiga e trocada)? Se for mudanca brusca "
-                  "sem candidato, avalie se ela muda alguma decisao.")
+                  "sem candidato, avalie se ela muda alguma decisao. "
+                  "Cada EVENTO acima (por moeda, com direcao esperada) "
+                  "tambem pode justificar ACEITAR + vaga: o evento e o "
+                  "fato antes do movimento — avalie a moeda do evento "
+                  "para a vaga como se fosse um candidato.")
     linhas.append('Responda APENAS um JSON valido com: {"acao": '
                   '"ACEITAR"|"IGNORAR", "vaga": {"par": "XXXUSDT", '
                   '"motivo": "texto curto em portugues"}|null, "motivo": '
@@ -3723,7 +3738,18 @@ def _vigia_varredura_20min():
         global _VIGIA_ULTIMA_VARREDURA_TS
         _VIGIA_ULTIMA_VARREDURA_TS = time.time()
         _seguro(_antecipacao_heartbeat_marcar, "vigia_varredura_ultima_ts")
-        if not resumo.get("importante"):
+        # UNIVERSO/EVENTOS (11/12): eventos por moeda da ultima
+        # varredura viva do sentimento (anuncios, hacks, fluxo) —
+        # frescos (teto 20 min). Evento sozinho tambem posta o job:
+        # o fato antes do movimento e o que o grupo precisa avaliar.
+        eventos = []
+        try:
+            if _SENTIMENTO_MOD is not None:
+                eventos = _SENTIMENTO_MOD.ultimos_eventos_vivos(
+                    max_idade_s=1200) or []
+        except Exception:
+            eventos = []
+        if not resumo.get("importante") and not eventos:
             return
         candidatos = resumo.get("candidatos") or []
         mudancas = resumo.get("mudancas") or []
@@ -3731,7 +3757,12 @@ def _vigia_varredura_20min():
             prim = candidatos[0]
             chave = "vigia_sugestao:%s:%s" % (prim["par"], prim["lado"])
             pedido = "vigia sugere %s %s p/ o leque" % (prim["par"], prim["lado"])
-        else:
+        elif eventos:
+            ev0 = eventos[0]
+            chave = "vigia_sugestao:evento:%s:%s" % (
+                ev0.get("par") or "?", ev0.get("tipo_evento") or "?")
+            pedido = "vigia relata evento em %s" % (ev0.get("par") or "?")
+        elif mudancas:
             m0 = mudancas[0]
             if m0.get("tipo") == "virada_score":
                 sinal = m0.get("lado") or "?"
@@ -3739,15 +3770,18 @@ def _vigia_varredura_20min():
                 sinal = "+" if (m0.get("variacao_24h_pct") or 0) > 0 else "-"
             chave = "vigia_sugestao:mudanca:%s:%s" % (m0["par"], sinal)
             pedido = "vigia relata mudanca brusca em %s" % m0["par"]
+        else:
+            return
         dados = {"motivo_tipo": resumo.get("motivo_tipo"),
                  "candidatos": candidatos, "mudancas": mudancas,
+                 "eventos": eventos,
                  "leque": _leque_pares_cache(), "leque_info": info,
                  "escaneados_n": resumo.get("escaneados_n") or 0,
                  "analisados_n": resumo.get("analisados_n") or 0,
                  "falhas": resumo.get("falhas") or 0,
                  "top_movers": resumo.get("top_movers") or []}
         esc = _seguro(_ponte_trade_escrever, "vigia_sugestao", pedido,
-                      chave, _vigia_sugestao_prompt(resumo, info), dados)
+                      chave, _vigia_sugestao_prompt(resumo, info, eventos), dados)
         if esc and esc.get("ok") and not esc.get("duplicado"):
             log("[Vigia20] job %s postado (%s)." % (esc.get("job_id"), pedido))
     except Exception as e:
@@ -5254,8 +5288,25 @@ def _sentimento_varrer_ponte():
             log("[Sentimento] varredura adiada: aguardando veredito do lote anterior.")
             return
         prompt = _SENTIMENTO_MOD.montar_prompt_lote(candidatos)
+        # UNIVERSO/EVENTOS (11/12): o lote inclui as moedas fora do
+        # leque com probabilidade de boato, para o grupo girar a
+        # segunda vaga. (O bot descarta o veredito de sentimento_lote
+        # desde o redirecionamento P0 de 10/12 — o efeito ao vivo vem
+        # pelo job vigia_sugestao com `eventos`; este lote deixa o
+        # dado pronto para quando o caminho for religado.)
+        try:
+            _pares_lote = list(_leque_pares_cache() or [])
+        except Exception:
+            _pares_lote = []
+        try:
+            _fora_lote = _SENTIMENTO_MOD.lote_fora_do_leque(
+                candidatos, _pares_lote)
+        except Exception:
+            _fora_lote = []
         dados = {"n_itens": len(candidatos),
                  "candidatos": candidatos,
+                 "fora_do_leque": _fora_lote,
+                 "leque": _pares_lote,
                  "novos_registros": novos_registros,
                  "resumo_base": resumo_base}
         esc = _seguro(_ponte_trade_escrever, "sentimento_lote",
@@ -5339,10 +5390,20 @@ def _sentimento_varrer_viva():
                 tavily_vez = True
                 estado["sentimento_ultimo_tavily_ts"] = agora
                 _assistente_estado_salvar(estado)
+        # UNIVERSO/EVENTOS (11/12): pares do leque para o proxy de
+        # fluxo (OI/taker) da varredura viva. Fail-open: sem leque,
+        # o fluxo e pulado e os eventos seguem so com anuncios/hacks.
+        try:
+            _pares_fluxo_viva = list(_leque_pares_cache() or [])
+        except Exception:
+            _pares_fluxo_viva = []
         registros, resumo_base = _SENTIMENTO_MOD.coletar_varredura_viva(
             http_get=None,
             fn_tavily=_sentimento_tavily if tavily_vez else None,
-            agora=None, tavily_vez=tavily_vez)
+            agora=None, tavily_vez=tavily_vez,
+            # UNIVERSO/EVENTOS (11/12): o proxy de fluxo (OI/taker)
+            # roda so para os pares do leque (2 chamadas por par).
+            pares_fluxo=_pares_fluxo_viva)
         _antecipacao_heartbeat_marcar("sentimento_ultima_varredura_ts")
         n_boatos = sum(1 for i in registros if i.get("tipo") == "boato")
         n_fortes = sum(1 for i in registros
