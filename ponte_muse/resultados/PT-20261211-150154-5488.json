@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261211-150154-5488",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "ATUSDT",
+      "motivo": "Score +4 (4/4), +270% em 24h, vol US$ 689M, funding 0,005%/8h sem adversidade, preço US$ 0,1514 confirmado na demo às 15:03. Ocupa a vaga do ALLO (BTW travada intocada)."
+    },
+    "motivo": "AT score +4 (4/4), +270,17% em 24h, vol US$ 689M, funding 0,005%/8h; preço na demo confirmado US$ 0,1514 às 15:03. Squeeze sem catalisador declarado, abaixo do pico US$ 0,1726 — entrada só com score fresco ≥ +3 e R:R ≥ 1,8x no ciclo. EVAA também +4, descartada (sem preço na demo). Reafirma AA03/051C; primeira sugestão pós-restart com o conserto do leque (PR #160).",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T15:04:08-03:00"
+}
