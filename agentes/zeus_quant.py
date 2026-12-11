@@ -74,7 +74,7 @@ RR_LIMIAR_BAIXO = 2.5           # R:R >= 2,5 -> limiar minimo ±2
 # 1 moeda, 1 dia — não prova que 1,0x é +EV em geral).
 RR_MINIMO_RELAXADO = 1.0         # piso vigente p/ score ±4 dentro da janela
 RR_RELAXAMENTO_SCORE_FORTE = 4   # |score| que destrava o piso relaxado
-RR_RELAXAMENTO_FIM_TS = 1796986800  # 2026-12-11 11:00:00 UTC = 2026-12-11 08:00:00 -03 (fim da janela estendida)
+RR_RELAXAMENTO_FIM_TS = 1797001200  # 2026-12-11 15:00:00 UTC = 2026-12-11 12:00:00 -03 (fim da janela estendida ao meio-dia)
 LEVERAGE = 2
 SEM_COTA_MINIMA = True          # (e) nenhuma cota minima de trades
 

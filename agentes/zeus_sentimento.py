@@ -958,8 +958,9 @@ def definir_vaga(dados, par, motivo, agora=None, vaga=None, travar=None,
     qualquer par pode ocupar qualquer vaga, inclusive o BTC). (ok, msg).
     Regras: par XXXUSDT valido; motivo obrigatorio (fica registrado).
     vaga: indice 0/1 da vaga a trocar; None = preenche a vazia, ou troca
-    a mais antiga. A troca vai para 'historico' (teto 50). Nao salva no
-    B2 — quem chama salva (ver definir_vaga_b2).
+    a mais antiga NAO travada (nunca despeja vaga travada por sugestao;
+    se todas travadas, recusa). A troca vai para 'historico' (teto 50).
+    Nao salva no B2 — quem chama salva (ver definir_vaga_b2).
     TRAVA (Danilo 14:24): vaga com travada=True nao e substituida
     por outro par (a trava e contra a troca a cada varredura, nao
     contra moeda melhor — o grupo decide a troca via ponte);
@@ -991,7 +992,19 @@ def definir_vaga(dados, par, motivo, agora=None, vaga=None, travar=None,
         if len(vagas) < LEQUE_MAX_MOEDAS:
             idx = len(vagas)
         else:
-            idx = min(range(len(vagas)),
+            # Leque cheio: troca a mais antiga entre as NAO travadas.
+            # Nunca despejar vaga travada por sugestao (bug do leque
+            # 10-11/12: a mais antiga era o BTW travado e a troca era
+            # recusada antes de qualquer escrita — 5 ACEITARs perdidos).
+            # destravar=True (decisao explicita do grupo) suspende o
+            # filtro: todas as vagas voltam a ser elegiveis.
+            livres = [i for i, v in enumerate(vagas)
+                      if destravar
+                      or not (isinstance(v, dict) and v.get("travada"))]
+            if not livres:
+                return False, ("todas as vagas travadas — so o grupo "
+                               "destrava (entrada, score < 3 ou decisao explicita)")
+            idx = min(livres,
                       key=lambda i: (vagas[i] or {}).get("decidido_ts") or 0)
     else:
         try:
