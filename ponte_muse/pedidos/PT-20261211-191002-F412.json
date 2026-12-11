@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261211-191002-F412",
+  "criado_em": "2026-12-11T19:10:02-03:00",
+  "criado_ts": 1797027002.556561,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro ATUSDT #1 1797027002",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, ATUSDT): Limit post-only não executou em 20s; entrada cancelada sem pagar taker ({'orderId': 255899015, 'symbol': 'ATUSDT', 'status': 'CANCELED', 'clientOrderId')",
+  "dados": {
+    "simbolo": "ATUSDT",
+    "lado": "BUY",
+    "motivo": "Limit post-only não executou em 20s; entrada cancelada sem pagar taker ({'orderId': 255899015, 'symbol': 'ATUSDT', 'status': 'CANCELED', 'clientOrderId')",
+    "score": 4,
+    "limiar": 1,
+    "stop_pct": 3.0,
+    "tp_pct": 6.0,
+    "evento": "erro",
+    "ts": 1797027002,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
