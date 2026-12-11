@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261211-125916-0E03",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "AT +261% em 24h e short squeeze sem motivo fundamental (pico +327%, RSI 6p acima de 81, sem score tecnico nem R:R >=1,8x): perseguir o topo viola as regras quant. EVAA/RIVER/POWER/CAP sao so variacoes de 24h sem setup pontuado. BTW ja esta no leque (travada) e sem preco na demo. Relaxamento: nenhum aplicado - nada passou no estrito, resposta e IGNORAR. R:R: nao calculavel; qualidade: sem avaliacao.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T13:01:07-03:00"
+}
