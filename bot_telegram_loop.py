@@ -7642,13 +7642,33 @@ def analisar_e_operar():
         log("[Trade] Binance sem chave/segredo configurados.")
         return _concluir_ciclo({"acao": "WAIT", "motivo": "Chaves da Binance não configuradas", "tamanho": 0}, None)
 
-    # P1: o simbolo principal e a PRIMEIRA vaga do leque (sem ancora fixa);
-    # BINANCE_SYMBOL so e o fallback quando o leque esta vazio/desconhecido.
-    simbolo_principal = (_simbolos_operaveis() or [BINANCE_SYMBOL])[0]
-    ticker = binance_request("GET", "/fapi/v1/ticker/price", {"symbol": simbolo_principal}, assinado=False)
-    if not ticker or "price" not in ticker:
+    # P1: o simbolo principal e a PRIMEIRA vaga do leque com preco na
+    # Binance demo (sem ancora fixa); pares que nao existem na demo
+    # (ex.: BTWUSDT/ALLOUSDT) sao pulados em vez de matar o ciclo.
+    # BINANCE_SYMBOL so e o fallback quando nenhum par do leque tem preco.
+    _operaveis = _simbolos_operaveis() or [BINANCE_SYMBOL]
+    simbolo_principal = None
+    preco = None
+    for _cand in _operaveis:
+        _tk = binance_request("GET", "/fapi/v1/ticker/price", {"symbol": _cand}, assinado=False)
+        if _tk and "price" in _tk:
+            try:
+                _pr = float(_tk["price"])
+            except (TypeError, ValueError):
+                continue
+            simbolo_principal, preco = _cand, _pr
+            break
+    if simbolo_principal is None and BINANCE_SYMBOL not in _operaveis:
+        _tk = binance_request("GET", "/fapi/v1/ticker/price", {"symbol": BINANCE_SYMBOL}, assinado=False)
+        if _tk and "price" in _tk:
+            try:
+                simbolo_principal, preco = BINANCE_SYMBOL, float(_tk["price"])
+            except (TypeError, ValueError):
+                pass
+    if simbolo_principal is None:
         return _concluir_ciclo({"acao": "WAIT", "motivo": "Falha ao obter preço da Binance", "tamanho": 0}, None)
-    preco = float(ticker["price"])
+    if simbolo_principal != _operaveis[0]:
+        log(f"[Trade] Sem preço para {_operaveis[0]} na Binance demo; principal passou a {simbolo_principal}.")
 
     saldo_info = consultar_saldo()
     saldo_usdt = saldo_info["saldo"] if saldo_info else 100.0
@@ -7760,7 +7780,8 @@ def analisar_e_operar():
         candidatos = []
         # P1: os candidatos sao as vagas do leque (a 1a e o principal, cujo
         # sinal ja foi calculado; as demais vem da watchlist). Sem multi,
-        # so o principal. O BTC so e candidato se estiver no leque.
+        # so o principal. O BTC (fallback) so e candidato se estiver no
+        # leque — ou se o leque nao rendeu nenhum candidato (P2, abaixo).
         _ops = _simbolos_operaveis() if operar_multi else _simbolos_operaveis()[:1]
         for _s in _ops:
             if _s in simbolos_abertos:
@@ -7770,6 +7791,15 @@ def analisar_e_operar():
             if _sg is None:
                 continue
             candidatos.append({"simbolo": _s, "sinal": _sg})
+        # P2: o principal de fallback (BTCUSDT, com preco e sinal na demo)
+        # so vira candidato quando o leque nao rendeu nenhum — o leque
+        # continua com prioridade total. Sem sinal do principal, nada muda;
+        # se o principal ja tem posicao aberta, tambem nao entra (mesma
+        # regra do loop acima).
+        if not candidatos and simbolo_principal not in _ops and sinal is not None \
+                and simbolo_principal not in simbolos_abertos:
+            candidatos.append({"simbolo": simbolo_principal, "sinal": sinal})
+            log(f"[Trade] Leque sem candidato com sinal; {simbolo_principal} (fallback) entra como candidato.")
         if not candidatos:
             _chamadas_llm_evitadas += 1
             d = {"acao": "WAIT", "motivo": "Todos os ativos operáveis já têm posição aberta.", "tamanho": 0}
