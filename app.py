@@ -78,6 +78,7 @@ try:
     from agentes import zeus_cerebro_skills as _cerebro_skills
     from agentes import zeus_cerebro_catalogo as _cerebro_catalogo
     from agentes import zeus_busca_real as _busca_real
+    from agentes import zeus_loop_tarefas as _loop_tarefas
     ZEUS_CEREBRO_OK = True
 except Exception:
     # Fallback no padrao flat do app (agentes/ no sys.path, como o
@@ -96,6 +97,7 @@ except Exception:
         import zeus_cerebro_skills as _cerebro_skills
         import zeus_cerebro_catalogo as _cerebro_catalogo
         import zeus_busca_real as _busca_real
+        import zeus_loop_tarefas as _loop_tarefas
         ZEUS_CEREBRO_OK = True
     except Exception:
         _cerebro_gate = None
@@ -103,6 +105,7 @@ except Exception:
         _cerebro_skills = None
         _cerebro_catalogo = None
         _busca_real = None
+        _loop_tarefas = None
         ZEUS_CEREBRO_OK = False
 
 # Voz ao vivo (modo continuo, maos livres): modulo puro em

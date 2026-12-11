@@ -173,6 +173,14 @@ try:
 except Exception:
     _BUSCA_REAL_MOD = None
 ZEUS_BUSCA_REAL_OK = _BUSCA_REAL_MOD is not None
+# LOOP DE TAREFAS (2026-12-10, item 4 do mapa de evolucao): modulo
+# puro em agentes/zeus_loop_tarefas.py. Import tolerante em bloco
+# SEPARADO, como a busca real -- sem o modulo, so o loop desliga.
+try:
+    import zeus_loop_tarefas as _LOOP_MOD
+except Exception:
+    _LOOP_MOD = None
+ZEUS_LOOP_OK = _LOOP_MOD is not None
 ZEUS_CEREBRO_OK = _CRIADOR_MOD is not None and _CEREBRO_SKILLS_MOD is not None
 
 # PONTE MUSE (lote unico): import tolerante em bloco SEPARADO do
@@ -16281,6 +16289,90 @@ def _busca_real_executar_bot(texto):
         return None
 
 
+def _loop_tarefas_executar_bot(texto, chat_id):
+    """Executa o loop nativo de tarefas no Telegram (modo criador).
+
+    SO chat, nunca trade: a "execucao" de cada tarefa e busca real +
+    sintese da LLM (pesquisa/analise) -- nunca execucao de codigo.
+    Criacao e priorizacao via LLM (``_assistente_llm_fn``). Proposta
+    de mudanca de codigo so e PREPARADA, por ``_assistente_evoluir``
+    (mesmo portao CONFIRMAR/CANCELAR de "zeus evoluir"): o loop
+    pausa e nada e aplicado aqui. Nunca levanta.
+    """
+    if _LOOP_MOD is None or _CRIADOR_MOD is None:
+        return ("❌ O loop de tarefas não está disponível neste robô "
+                "(módulo ausente).")
+    objetivo = _LOOP_MOD.extrair_objetivo_loop(texto)
+    if not objetivo:
+        return ("Me diz o objetivo do loop — por exemplo: “sou seu criador "
+                "Danilo, trabalha em loop para achar os melhores frameworks "
+                "de agentes”.")
+    def _fn_executar(tarefa):
+        desc = (tarefa.get("descricao") if isinstance(tarefa, dict)
+                else str(tarefa))
+        evidencias = []
+        try:
+            busca = _busca_real_executar_bot(desc)
+        except Exception:
+            busca = None
+        if busca and busca.get("itens"):
+            try:
+                evidencias = [_BUSCA_REAL_MOD.formatar_lista_verificada(busca)]
+            except Exception:
+                evidencias = []
+        try:
+            sintese = _assistente_llm_fn(
+                _LOOP_MOD.prompt_sintese_execucao(objetivo, desc, evidencias),
+                "executor do loop de tarefas") or ""
+        except Exception:
+            sintese = ""
+        return _LOOP_MOD.interpretar_sintese_execucao(sintese, evidencias)
+    def _fn_criar(objetivo_l, tarefa, resultado, atuais):
+        try:
+            txt = _assistente_llm_fn(
+                _LOOP_MOD.prompt_criar_tarefas(objetivo_l, tarefa, resultado,
+                                               atuais),
+                "criador de tarefas do loop") or ""
+        except Exception:
+            txt = ""
+        return _LOOP_MOD.parsear_tarefas(txt)
+    def _fn_priorizar(objetivo_l, tarefas):
+        try:
+            txt = _assistente_llm_fn(
+                _LOOP_MOD.prompt_priorizar(objetivo_l, tarefas),
+                "priorizador de tarefas do loop") or ""
+        except Exception:
+            txt = ""
+        return _LOOP_MOD.parsear_ordem(txt, tarefas)
+    def _fn_propor(tema):
+        # Portao: a proposta SO e PREPARADA. Na hora da proposta o
+        # portao esta fechado por desenho (sem avaliacao da Muse e sem
+        # CONFIRMAR): ``_assistente_evoluir`` so prepara e envia para
+        # confirmacao; a aplicacao so acontece pelo CONFIRMAR.
+        portao = _CRIADOR_MOD.decidir_aplicacao_codigo(
+            decisao_danilo=True, avaliacao_muse=False, confirmacao=False)
+        try:
+            msg = _assistente_evoluir(tema, chat_id)
+        except Exception as exc:
+            msg = "❌ Não consegui preparar a proposta: %s" % exc
+        return {"tema": tema, "status": "aguardando_confirmacao",
+                "mensagem": msg, "portao": portao}
+    try:
+        resultado = _LOOP_MOD.executar_loop(
+            objetivo, _fn_executar, fn_criar=_fn_criar,
+            fn_priorizar=_fn_priorizar, fn_propor=_fn_propor)
+    except Exception as exc:
+        try:
+            log("[LoopTarefas] erro ao executar: %s" % exc)
+        except Exception:
+            pass
+        return "❌ O loop de tarefas falhou: %s" % exc
+    try:
+        return _LOOP_MOD.formatar_resumo_loop(resultado)
+    except Exception:
+        return "🔁 Loop de tarefas concluído."
+
+
 def _assistente_responder(texto, chat_id):
     """Roteia a mensagem do assistente. Devolve a resposta, ou None
     quando o assistente não tratou (o chamador cai no gerar_resposta
@@ -16384,6 +16476,17 @@ def _assistente_responder_interno(texto, chat_id):
             and _CRIADOR_MOD.eh_intencao_busca(texto))
     except Exception:
         _busca_real_aplica = False
+    # LOOP DE TAREFAS (modo criador): so dispara com a frase no turno
+    # (``modo_criador``) + intencao de loop. A execucao e pesquisa/
+    # analise (busca real + LLM); proposta de codigo so e preparada e
+    # o loop pausa para o CONFIRMAR/CANCELAR. Sem modo ou sem loop,
+    # False e nada muda neste turno. O trade nao passa aqui: o gatilho
+    # exclui qualquer termo de trade antes de casar.
+    if (_dec_criador.get("modo_criador") and _LOOP_MOD is not None
+            and _LOOP_MOD.eh_intencao_loop(texto)):
+        _resp_loop = _loop_tarefas_executar_bot(texto, chat_id)
+        if _resp_loop:
+            return _resp_loop
     # PERSONA OLIMPO — repetição: regista a pergunta 1x por mensagem
     # que chega ao assistente (o registo acontece aqui, no topo; a nota
     # só entra no system prompt do caminho LLM, mais abaixo).
