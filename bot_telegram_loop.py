@@ -2701,15 +2701,16 @@ def limiar_dinamico(simbolo, lado, sinal):
         if atr is not None and float(atr) >= EV_ATR_VOLATIL_PCT and limiar < EV_LIMIAR_MIN:
             limiar = EV_LIMIAR_MIN
             motivo += "+piso_EV_volatil"
-        # RELAXAMENTO-12H (ordem do Danilo 11/12, PR #153): ate 12:00 -03 o limiar
-        # dinamico nao sobe acima de 2. O piso de EV (ATR>=0,50% -> limiar 3) e o
-        # contra-regime (3/4) travavam entradas de score ±2 em moedas volateis
-        # (BTW/ALLO, ATR 3%+) — o ciclo rodava a cada 20 s e sempre devolvia WAIT.
-        # Depois das 12:00 volta sozinho ao normal. Nao toca stop, teto de perda,
-        # kill-switch, demo nem o piso de R:R (PR #151, camada quant).
-        if time.time() < LIMIAR_RELAXAMENTO_FIM_TS and limiar > 2:
+        # TETO-2 (ordem do Danilo 11/12 15:26; era o RELAXAMENTO-12H da PR #153,
+        # que expirava as 12:00): o limiar dinamico nao sobe acima de 2 — nem pelo
+        # contra-regime (R1/R1f 3/4) nem pelo piso de EV (ATR>=0,50% -> limiar 3).
+        # Com filtro +4 nunca entra nenhuma (testado pelo Danilo). O +4 fica so
+        # para trade de valor altissimo (ate 40% de margem), decidido pelo
+        # analista/grupo por trade — nao e um limiar fixo do bot. Vale para SHORT
+        # e LONG. Nao toca stop, teto de perda, kill-switch, demo nem o piso de R:R.
+        if limiar > 2:
             limiar = 2
-            motivo += "+relax_12h"
+            motivo += "+teto2"
         if limiar > 4:  # env SCORE_MIN > 4 seria veto disfarçado, não limiar: trava em 4 e avisa
             log(f"[Limiar] SCORE_MIN env ({SCORE_MIN}) acima de 4; limiar travado em 4.")
             limiar = 4
