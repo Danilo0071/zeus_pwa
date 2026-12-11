@@ -298,7 +298,7 @@ TAXA_MAKER_PCT = float(os.getenv("TAXA_MAKER_PCT", "0.02"))        # taxa maker 
 FUNDING_MARGEM_PCT = float(os.getenv("FUNDING_MARGEM_PCT", "0.01"))  # margem de segurança de funding (%) embutida no custo
 FATOR_TAXA_MIN = max(0.8, float(os.getenv("FATOR_TAXA_MIN", "0.8")))  # alvo técnico precisa ser >= 0,8x o custo total ida+volta; piso rígido 0,8 (antes 1,5 — o piso de ATR em _vetos_sinal é max(MIN_ATR_PCT, FATOR_TAXA_MIN x custo), então 0,8x0,10% = 0,08% = MIN_ATR_PCT; 1,5x0,10% = 0,15% travava o ATR)
 ENTRADA_LIMIT = os.getenv("ENTRADA_LIMIT", "true").lower() == "true"  # entradas via LIMIT post-only (maker)
-LIMIT_FALLBACK_MARKET = os.getenv("LIMIT_FALLBACK_MARKET", "false").lower() == "true"  # entrada a mercado se a limit não executar
+LIMIT_FALLBACK_MARKET = os.getenv("LIMIT_FALLBACK_MARKET", "true").lower() == "true"  # entrada a mercado se a limit não executar
 SAIDA_LIMIT_NAO_URGENTE = os.getenv("SAIDA_LIMIT_NAO_URGENTE", "true").lower() == "true"  # TP/trailing/tempo via limit (stop e reversão sempre a mercado)
 LIMIT_ESPERA_SEG = int(os.getenv("LIMIT_ESPERA_SEG", "20"))        # quanto esperar a limit executar antes de cancelar
 BINANCE_PRICE_DECIMALS = int(os.getenv("BINANCE_PRICE_DECIMALS", "1"))  # tick do BTCUSDT = 0.1 (sobrescrito pelos filtros reais da Binance)
