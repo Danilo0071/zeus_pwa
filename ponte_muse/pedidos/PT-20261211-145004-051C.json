@@ -1,0 +1,173 @@
+{
+  "job_id": "PT-20261211-145004-051C",
+  "criado_em": "2026-12-11T14:50:04-03:00",
+  "criado_ts": 1797011404.6416683,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere ATUSDT BUY p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: BTWUSDT (travada), ALLOUSDT (origem: grupo; B2 legivel; fonte: R2).\nTRAVA: vaga travada em BTWUSDT desde 10/12/2026 16:08:32 (Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)) — so o grupo destrava (entrada no par, score fresco < 3 ou decisao explicita).\nCandidato ATUSDT BUY: score +4 (limiar minimo 3), variacao 24h +266.09%, volume 24h US$ 685328673; funding 0.0050%/8h.\nCandidato MINIMAXUSDT BUY: score +4 (limiar minimo 3), variacao 24h +31.21%, volume 24h US$ 222410537; funding 0.0016%/8h.\nMudanca brusca: ATUSDT variou +266.09% em 24h (volume 24h US$ 685328673).\nMudanca brusca: EVAAUSDT variou +69.49% em 24h (volume 24h US$ 419231076).\nMudanca brusca: BTWUSDT variou +69.39% em 24h (volume 24h US$ 432675689).\nMudanca brusca: RIVERUSDT variou +39.87% em 24h (volume 24h US$ 205345906).\nMudanca brusca: CAPUSDT variou +35.99% em 24h (volume 24h US$ 41442457).\nMudanca brusca: MINIMAXUSDT variou +31.21% em 24h (volume 24h US$ 222410537).\nEscaneados: 391 pares liquidos; analisados a fundo: 7; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "ATUSDT",
+        "lado": "BUY",
+        "score_tecnico": 4,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 1,
+          "mom2h": 1
+        },
+        "preco": 0.1543,
+        "variacao_24h_pct": 266.09,
+        "volume_24h_usdt": 685328673.07,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score +4 (limiar minimo 3), variacao 24h +266.09%, volume 24h US$ 685328673"
+      },
+      {
+        "par": "MINIMAXUSDT",
+        "lado": "BUY",
+        "score_tecnico": 4,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 1,
+          "mom2h": 1
+        },
+        "preco": 31.98,
+        "variacao_24h_pct": 31.21,
+        "volume_24h_usdt": 222410536.53,
+        "funding_pct": 0.0016,
+        "funding_adverso": false,
+        "motivo": "score +4 (limiar minimo 3), variacao 24h +31.21%, volume 24h US$ 222410537"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "ATUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 266.09,
+        "volume_24h_usdt": 685328673.07
+      },
+      {
+        "par": "EVAAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 69.49,
+        "volume_24h_usdt": 419231076.44
+      },
+      {
+        "par": "BTWUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 69.39,
+        "volume_24h_usdt": 432675689.12
+      },
+      {
+        "par": "RIVERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 39.87,
+        "volume_24h_usdt": 205345905.78
+      },
+      {
+        "par": "CAPUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 35.99,
+        "volume_24h_usdt": 41442456.55
+      },
+      {
+        "par": "MINIMAXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 31.21,
+        "volume_24h_usdt": 222410536.53
+      }
+    ],
+    "leque": [
+      "BTWUSDT",
+      "ALLOUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "BTWUSDT",
+          "motivo": "Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)",
+          "decidido_ts": 1796929712,
+          "decidido_por": "grupo",
+          "travada": true,
+          "travada_em": 1796929712,
+          "motivo_trava": "Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9)"
+        },
+        {
+          "par": "ALLOUSDT",
+          "motivo": "Candidato forte do vigia: baixa confirmada em 4/4 componentes, devolucao do pump de 09/12 em andamento, com espaco ate a base pre-pump (~US$ 0,11).",
+          "decidido_ts": 1796933819,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "BTWUSDT",
+        "ALLOUSDT"
+      ],
+      "trava": "vaga travada em BTWUSDT desde 10/12/2026 16:08:32 (Danilo 14:24 — vaga 1 travada em BTWUSDT (veredito PT-20261210-141337-E1A9))",
+      "fonte": "R2"
+    },
+    "escaneados_n": 391,
+    "analisados_n": 7,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "ATUSDT",
+        "preco": 0.15211,
+        "variacao_24h_pct": 266.09,
+        "volume_24h_usdt": 685328673.07,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "EVAAUSDT",
+        "preco": 0.7254,
+        "variacao_24h_pct": 69.49,
+        "volume_24h_usdt": 419231076.44,
+        "funding_pct": 0.0404
+      },
+      {
+        "par": "BTWUSDT",
+        "preco": 4.2336,
+        "variacao_24h_pct": 69.39,
+        "volume_24h_usdt": 432675689.12,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "RIVERUSDT",
+        "preco": 0.9525,
+        "variacao_24h_pct": 39.87,
+        "volume_24h_usdt": 205345905.78,
+        "funding_pct": 0.0886
+      },
+      {
+        "par": "CAPUSDT",
+        "preco": 0.13528,
+        "variacao_24h_pct": 35.99,
+        "volume_24h_usdt": 41442456.55,
+        "funding_pct": 0.0562
+      },
+      {
+        "par": "MINIMAXUSDT",
+        "preco": 31.99,
+        "variacao_24h_pct": 31.21,
+        "volume_24h_usdt": 222410536.53,
+        "funding_pct": 0.0016
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:ATUSDT:BUY",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
