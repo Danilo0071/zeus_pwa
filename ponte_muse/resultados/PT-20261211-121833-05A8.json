@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261211-121833-05A8",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Varredura sem candidato e sem score tecnico: so movimentos bruscos em 24h, sem EMA/RSI/momentum, sem R:R liquido 1,8x verificavel e sem tendencia confirmada em mais de um timeframe. ATUSDT +250% em 24h e pump vertical ja ocorrido — perseguir agora e comprar topo. EVAA +82%, POWER +40% e RIVER +38% tambem sem setup. BTW +66% nao muda nada: segue sem preco na demo. Vaga 1 travada em BTWUSDT mantida, sem destravar. Proxima varredura reavalia.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T12:21:00-03:00"
+}
