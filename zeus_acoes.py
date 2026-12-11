@@ -30,6 +30,19 @@ except Exception:
     _fontes = None
     _FONTES_OK = False
 
+# Memória em camadas (agentes/zeus_memoria_camadas.py): import
+# tolerante — sem o módulo, o chat segue exatamente como antes.
+try:
+    from agentes import zeus_memoria_camadas as _mem_camadas
+    _MEM_CAMADAS_OK = True
+except Exception:
+    try:
+        import zeus_memoria_camadas as _mem_camadas
+        _MEM_CAMADAS_OK = True
+    except Exception:
+        _mem_camadas = None
+        _MEM_CAMADAS_OK = False
+
 _G = {}
 # MIDIA-CHAT: sementes do cerebro instaladas 1x por processo (o
 # registro do B2 ja existia sem elas) e cache do catalogo vivo.
@@ -416,6 +429,15 @@ def mem_resposta_direta(pergunta: str):
     for f in _mem_ler():
         if f.get("p") == f.get("r"):
             continue
+        # MEMÓRIA EM CAMADAS (b): fato expirado (TTL estourado)
+        # nunca responde direto — cai para LLM/busca. Sem o módulo,
+        # o comportamento antigo vale (nada é filtrado).
+        if _MEM_CAMADAS_OK:
+            try:
+                if _mem_camadas.avaliar_fato(f).get("estado") == "expirado":
+                    continue
+            except Exception:
+                pass
         s = _sim(pergunta, f.get("p", ""))
         if s > s_melhor:
             melhor, s_melhor = f, s
@@ -424,8 +446,38 @@ def mem_resposta_direta(pergunta: str):
     return None, None, 0.0
 
 
+def _mc_linha_fato(f):
+    """Uma linha de fato no contexto, com marca de defasado.
+
+    MEMÓRIA EM CAMADAS (b): fato defasado entra marcado com a data
+    e a confiança, para a LLM confirmar antes de usar. Sem o
+    módulo, a linha é a de antes, sem marca."""
+    texto = f"- {f['p']}" + (f" => {f['r']}" if f["r"] != f["p"] else "")
+    if _MEM_CAMADAS_OK:
+        try:
+            av = _mem_camadas.avaliar_fato(f)
+            if av.get("estado") == "defasado":
+                texto += (" — ⚠️ fato de %s, pode estar defasado "
+                          "(confiança %.2f); confirme antes de usar."
+                          % (str(f.get("ts") or "?")[:10],
+                             av.get("confianca") or 0.0))
+        except Exception:
+            pass
+    return texto
+
+
 def mem_contexto(pergunta: str, n: int = 3) -> str:
     fatos = _mem_ler()
+    if not fatos:
+        return ""
+    # MEMÓRIA EM CAMADAS (b): fato expirado não entra no contexto
+    # da LLM. Sem o módulo, a lista segue como antes.
+    if _MEM_CAMADAS_OK:
+        try:
+            fatos = [f for f in fatos
+                     if _mem_camadas.avaliar_fato(f).get("estado") != "expirado"]
+        except Exception:
+            pass
     if not fatos:
         return ""
     pontuados = sorted(((_sim(pergunta, f.get("p", "")), f) for f in fatos), key=lambda x: x[0], reverse=True)
@@ -434,7 +486,7 @@ def mem_contexto(pergunta: str, n: int = 3) -> str:
     if not uteis:
         return ""
     return ("[MEMÓRIA ENSINADA PELO CRIADOR — priorize isto sobre conhecimento genérico]\n"
-            + "\n".join(f"- {f['p']}" + (f" => {f['r']}" if f["r"] != f["p"] else "") for f in uteis[:n + 2]))
+            + "\n".join(_mc_linha_fato(f) for f in uteis[:n + 2]))
 
 
 def _cmd_aprender(texto: str) -> str:
@@ -739,6 +791,17 @@ def _chat_normal(prompt: str) -> str:
         prompt_llm, fonte_web = g["enriquecer_com_web"](prompt)
     _texto_fontes = prompt_llm
     ctx = mem_contexto(prompt)
+    # MEMÓRIA EM CAMADAS (a) sessão: resumo compacto desta conversa
+    # (derivado de ss.messages — efêmero, nunca sai daqui nem é
+    # gravado no B2). Sem o módulo, nada muda.
+    if _MEM_CAMADAS_OK:
+        try:
+            _ctx_sessao = _mem_camadas.resumo_sessao(
+                st.session_state.get("messages") or [])
+            if _ctx_sessao:
+                ctx = (ctx + "\n\n" + _ctx_sessao) if ctx else _ctx_sessao
+        except Exception:
+            pass
     base_sys = g.get("SYS_PROMPT", "")
     _disc_trader = ss.get("_zf_painel_trader_texto") or ""
     _postura = g.pop("_cerebro_postura", None)
