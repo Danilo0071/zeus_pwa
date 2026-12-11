@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261210-215311-4890",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "SYN +29,6% em 24h ja no topo da faixa (US$ 0,0835, max. US$ 0,0841), tendencia diaria fortemente baixista apos queda de 89% desde junho, sem catalisador/noticia: repique tecnico, nao reversao. Score +4 e so curto prazo (15m/1h); sem R:R calculado no job e com resistencia imediata acima, o R:R provavel fica abaixo do piso vigente (1,0x p/ score 4 ate 23:59). ALLO mantem a tese do grupo; nao ha motivo para trocar a vaga.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-10T21:55:25-03:00"
+}
