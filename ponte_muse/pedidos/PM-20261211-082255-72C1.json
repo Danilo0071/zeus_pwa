@@ -1,0 +1,16 @@
+{
+  "job_id": "PM-20261211-082255-72C1",
+  "criado_em": "2026-12-11T08:22:55-03:00",
+  "criado_ts": 1796988175.4087381,
+  "origem": "telegram",
+  "chat_id": "6832895567",
+  "tipo": "imagem",
+  "pedido": "Eu quero que você faça imagem de um anjo, estilo ultra realista, fotográfico, iluminação dramática.",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": null,
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
