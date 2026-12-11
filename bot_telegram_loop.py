@@ -212,7 +212,7 @@ ZEUS_PONTE_OK = _PONTE_MOD is not None
 # DEIXA DE EXISTIR quando a ponte esta ativa (ESPEC §8): sem
 # veredito, a entrada e pulada (fail-closed).
 PONTE_TRADE_ATIVA = os.getenv("PONTE_TRADE_ATIVA", "true").lower() == "true"
-PONTE_TRADE_TOLERANCIA_PRECO_PCT = 0.5   # revalidacao entrada/boato (§5.6)
+PONTE_TRADE_TOLERANCIA_PRECO_PCT = 2.0   # revalidacao entrada/boato (§5.6)
 PONTE_TRADE_MAX_PENDENTES = 5            # teto da lista ponte_trade_pendentes
 PONTE_TRADE_CHECAGEM_SEG = 20            # poll dos PT-* no agendador
 
@@ -503,7 +503,7 @@ PLACAR_MARCO_USDT = 10.0           # avisa no Telegram a cada +10 USDT recuperad
 LOTE_PISO_RECOMECO_USDT = 10.0     # lote que afunda -10 USDT é arquivado e a contagem dos +10 recomeça do zero
 FUNDING_GUARDA_PCT = float(os.getenv("FUNDING_GUARDA_PCT", "0.005"))  # funding contra o lado a partir de 0,005%...
 FUNDING_GUARDA_MIN = int(os.getenv("FUNDING_GUARDA_MIN", "15"))       # ...não abre faltando <= 15 min p/ a cobrança
-MAX_SPREAD_PCT = float(os.getenv("MAX_SPREAD_PCT", "0.03"))   # não entra se o spread bid/ask passar de 0,03%
+MAX_SPREAD_PCT = float(os.getenv("MAX_SPREAD_PCT", "0.15"))   # não entra se o spread bid/ask passar de 0,15%
 MAX_HOLD_SEG = int(os.getenv("MAX_HOLD_SEG", "14400"))        # 240 min sem armar nenhum degrau: libera a vaga (0 desliga)
 IDLE_ALERTA_SEG = 1800   # sem entrar há 30 min (e sem posição): avisa no Telegram o porquê
 PROTECAO_TP_EXCHANGE = False    # sem alvo fixo na Binance: quem realiza lucro são os degraus
