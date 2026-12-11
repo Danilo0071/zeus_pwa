@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261211-000345-C787",
+  "criado_em": "2026-12-11T00:03:45-03:00",
+  "criado_ts": 1796958225.8806393,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "hold_escolha",
+  "pedido": "hold 20% — escolha da moeda do dia",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "HOLD 20% (fora do trade): pesquise pre-vendas, lancamentos e listagens novas de criptomoedas na Binance e fora dela e escolha UMA moeda p/ um hold de ate 6 dias com 20% do saldo (spot, sem alavancagem, sem funding). A compra spot acontece no primeiro momento negociavel apos a listagem na Binance; se nao listar em 7 dias o hold e cancelado. Prefira lancamento/listagem com data confirmada e catalisador real; evite meme sem utilidade e topo de pump. Se nao houver candidato com conviccao, responda moeda null. Responda APENAS um JSON valido com: {\"moeda\": \"XXXUSDT\"|null, \"alvo_pct\": number|null, \"motivo\": \"texto curto em portugues\"}",
+  "dados": {
+    "saldo_usdt": 4685.35260201,
+    "valor_hold_usdt": 937.07
+  },
+  "chave_decisao": "hold_escolha:2026-12-11",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
