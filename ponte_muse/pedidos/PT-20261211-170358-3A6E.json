@@ -1,0 +1,156 @@
+{
+  "job_id": "PT-20261211-170358-3A6E",
+  "criado_em": "2026-12-11T17:03:58-03:00",
+  "criado_ts": 1797019438.2027633,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere SKYAIUSDT BUY p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: ATUSDT, BARDUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato SKYAIUSDT BUY: score +3 (limiar minimo 3), variacao 24h +23.70%, volume 24h US$ 42751977; funding 0.0195%/8h.\nMudanca brusca: ATUSDT variou +256.66% em 24h (volume 24h US$ 721122102).\nMudanca brusca: RIVERUSDT variou +39.27% em 24h (volume 24h US$ 233436387).\nMudanca brusca: BARDUSDT variou +34.12% em 24h (volume 24h US$ 94455701).\nMudanca brusca: TAGUSDT variou +26.39% em 24h (volume 24h US$ 49034732).\nMudanca brusca: KITEUSDT variou -24.64% em 24h (volume 24h US$ 19004441).\nMudanca brusca: SKYAIUSDT variou +23.70% em 24h (volume 24h US$ 42751977).\nEscaneados: 256 pares liquidos; analisados a fundo: 6; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "SKYAIUSDT",
+        "lado": "BUY",
+        "score_tecnico": 3,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 0,
+          "mom2h": 1
+        },
+        "preco": 0.0585,
+        "variacao_24h_pct": 23.7,
+        "volume_24h_usdt": 42751976.56,
+        "funding_pct": 0.0195,
+        "funding_adverso": false,
+        "motivo": "score +3 (limiar minimo 3), variacao 24h +23.70%, volume 24h US$ 42751977"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "ATUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 256.66,
+        "volume_24h_usdt": 721122101.86
+      },
+      {
+        "par": "RIVERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 39.27,
+        "volume_24h_usdt": 233436386.62
+      },
+      {
+        "par": "BARDUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 34.12,
+        "volume_24h_usdt": 94455700.94
+      },
+      {
+        "par": "TAGUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 26.39,
+        "volume_24h_usdt": 49034731.97
+      },
+      {
+        "par": "KITEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -24.64,
+        "volume_24h_usdt": 19004441.47
+      },
+      {
+        "par": "SKYAIUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 23.7,
+        "volume_24h_usdt": 42751976.56
+      }
+    ],
+    "leque": [
+      "ATUSDT",
+      "BARDUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ATUSDT",
+          "motivo": "Score +4 (4/4: EMA15m, EMA1h, RSI e Mom2h alinhados), volume 24h US$ 707M, funding 0,005%/8h neutro e preco confirmado na demo (US$ 0,1506). Troca a vaga nao travada mais antiga (BARD); BTW segue trav",
+          "decidido_ts": 1797015746,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "BARDUSDT",
+          "motivo": "BARDUSDT score +4 (4/4), funding -0,49%/8h a favor do LONG e preco confirmado na demo (US$ 0,0735); substitui o ALLOUSDT, sem preco na demo.",
+          "decidido_ts": 1797013494,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ATUSDT",
+        "BARDUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 256,
+    "analisados_n": 6,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "ATUSDT",
+        "preco": 0.14994,
+        "variacao_24h_pct": 256.66,
+        "volume_24h_usdt": 721122101.86,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "RIVERUSDT",
+        "preco": 0.9356,
+        "variacao_24h_pct": 39.27,
+        "volume_24h_usdt": 233436386.62,
+        "funding_pct": 0.0754
+      },
+      {
+        "par": "BARDUSDT",
+        "preco": 0.07574,
+        "variacao_24h_pct": 34.12,
+        "volume_24h_usdt": 94455700.94,
+        "funding_pct": -0.568
+      },
+      {
+        "par": "TAGUSDT",
+        "preco": 0.0007324,
+        "variacao_24h_pct": 26.39,
+        "volume_24h_usdt": 49034731.97,
+        "funding_pct": 0.0128
+      },
+      {
+        "par": "KITEUSDT",
+        "preco": 0.09164,
+        "variacao_24h_pct": -24.64,
+        "volume_24h_usdt": 19004441.47,
+        "funding_pct": -0.0075
+      },
+      {
+        "par": "SKYAIUSDT",
+        "preco": 0.05876,
+        "variacao_24h_pct": 23.7,
+        "volume_24h_usdt": 42751976.56,
+        "funding_pct": 0.0195
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:SKYAIUSDT:BUY",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
