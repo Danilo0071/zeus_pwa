@@ -1,0 +1,16 @@
+{
+  "job_id": "PM-20261210-221223-E3EE",
+  "criado_em": "2026-12-10T22:12:23-03:00",
+  "criado_ts": 1796951543.4365964,
+  "origem": "telegram",
+  "chat_id": "6832895567",
+  "tipo": "imagem",
+  "pedido": "Não quero link, quero a imagem, Zeus.",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": null,
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
