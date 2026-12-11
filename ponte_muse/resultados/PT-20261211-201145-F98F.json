@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261211-201145-F98F",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "SHELLUSDT",
+      "motivo": "SHELL SELL score -4 (4/4 alinhados), -30,49% em 24h, vol US$ 122M, funding neutro e preco confirmado na demo (US$ 0,02812); ocupa a vaga do AT, cujo trade ja fechou - BARD segue com posicao aberta."
+    },
+    "motivo": "SHELL SELL -4 com volume alto e preco na demo; SKYAI BUY +3 fica como proximo candidato, sem vaga.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T20:15:32-03:00"
+}
