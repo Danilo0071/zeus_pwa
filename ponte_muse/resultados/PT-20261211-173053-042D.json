@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261211-173053-042D",
+  "status": "pronto",
+  "veredito": {
+    "acao": "WAIT",
+    "motivo": "SQD caiu 24,8% em 24h e 20,6% em 2h, RSI 27,8 sobrevendido, preço a 0,8% da mínima de 24h (US$ 0,01033). Entrar SELL aqui é perseguir a queda no fundo, com risco alto de repique. R:R até o suporte mais próximo é ~0,26x, abaixo do piso 1,8x; stop 3% é apertado para ATR 8,13%. 4h lateral, sem confirmação. Macro risk-off reforça a direção, mas não o ponto de entrada. Aguardar setup com R:R melhor.",
+    "vaga": null,
+    "margem_max_pct": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T17:34:23-03:00"
+}
