@@ -389,12 +389,18 @@ def _importar_buscar_darkweb():
     return _buscar, _fmt
 
 
-def buscar_darkweb(termo, limite=5):
+def buscar_darkweb(termo, limite=5, modo_criador=False):
     """Busca sites .onion no indice Ahmia (Tor primeiro, clearnet depois).
 
     Wrapper fino sobre ``zeus_darkweb.buscar_darkweb``: repassa o
     retorno dela, formatado para o chat. O filtro de conteudo grave
     e o banimento de compra continuam sendo os dela. Nunca levanta erro.
+
+    ``modo_criador`` (True com a frase "sou seu criador Danilo" no
+    turno): se o Ahmia falhar, a busca tenta varios motores .onion
+    via Tor (passo 3 de ``buscar_darkweb``). Sem a frase, o
+    comportamento e o atual (so Ahmia). O parametro e repassado com
+    fallback TypeError para o modulo antigo (sem o passo 3).
     """
     try:
         _buscar, _fmt = _importar_buscar_darkweb()
@@ -404,7 +410,10 @@ def buscar_darkweb(termo, limite=5):
         return {"ok": False,
                 "erro": "módulo dark web indisponível (%s)" % str(exc)[:100]}
     try:
-        resp = _buscar(termo, limite=limite)
+        try:
+            resp = _buscar(termo, limite=limite, modo_criador=modo_criador)
+        except TypeError:
+            resp = _buscar(termo, limite=limite)
     except Exception as exc:
         return {"ok": False,
                 "erro": "Não consegui buscar na dark web: %s" % str(exc)[:200]}

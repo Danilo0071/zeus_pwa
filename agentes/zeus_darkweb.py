@@ -6,6 +6,10 @@ O que este modulo FAZ (somente quando o Danilo pede, comando
   1. BUSCA: pesquisa sites .onion no indice publico do Ahmia
      (https://ahmia.fi), um buscador de servicos ocultos Tor que
      expoe os resultados por HTTPS normal (clearnet).
+     Passo 2 (so no modo criador, com a frase "sou seu criador
+     Danilo"): se o Ahmia falhar, tenta VARIOS motores .onion via
+     Tor (``zeus_darkweb_motores.buscar_motores_onion``), cada
+     tentativa com circuito novo (credencial SOCKS5 nova).
   2. ABERTURA: abre uma pagina .onion e traz o TEXTO dela
      (titulo + resumo + trechos), usando o Tor como proxy SOCKS5.
 
@@ -122,6 +126,7 @@ import html as _html
 import http.client
 import os
 import re
+import secrets
 import shutil
 import socket
 import ssl
@@ -498,8 +503,49 @@ def _resetar_circuito_busca():
     _ULTIMA_FALHA_BUSCA = 0.0
 
 
+def _buscar_nos_motores(termo, limite, motores_fn=None, garantir_tor_fn=None):
+    """Passo 3 da busca: varios motores .onion via Tor (modo criador).
+
+    Delega para ``zeus_darkweb_motores.buscar_motores_onion`` (import
+    tolerante, mesmo padrao dos outros agentes): sem o modulo, ou
+    com o modulo falhando, devolve {"ok": False} e o chamador cai
+    no erro amigavel — nunca levanta. O fetcher Tor passado e o
+    ``_buscar_via_tor`` deste modulo (que aceita ``credenciais``);
+    a garantia de Tor passada e a mesma da busca (injetada nos
+    testes, ou ``_tor_esta_rodando`` via o proprio modulo de
+    motores). Nunca levanta erro.
+    """
+    try:
+        _fn = motores_fn
+        if _fn is None:
+            try:
+                from zeus_darkweb_motores import (
+                    buscar_motores_onion as _fn_importado)
+            except Exception:
+                try:
+                    from agentes.zeus_darkweb_motores import (
+                        buscar_motores_onion as _fn_importado)
+                except Exception:
+                    return {"ok": False,
+                            "erro": "módulo de motores .onion indisponível"}
+            _fn = _fn_importado
+        if not callable(_fn):
+            return {"ok": False, "erro": "motores .onion indisponíveis"}
+        try:
+            return _fn(termo, limite=limite, tor_get_fn=_buscar_via_tor,
+                        garantir_tor_fn=garantir_tor_fn, modo_criador=True,
+                        filtrar_fn=filtrar_resultados)
+        except TypeError:
+            # Assinatura antiga do mock (sem filtrar_fn): tenta sem ele.
+            return _fn(termo, limite=limite, tor_get_fn=_buscar_via_tor,
+                        garantir_tor_fn=garantir_tor_fn, modo_criador=True)
+    except Exception as _e:
+        return {"ok": False, "erro": "motores .onion falharam: %s" % _e}
+
+
 def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
-                   garantir_tor_fn=None, tempo_limite_total=None):
+                   garantir_tor_fn=None, tempo_limite_total=None,
+                   modo_criador=False, motores_fn=None):
     """Pesquisa sites .onion no indice do Ahmia, com fallback.
 
     Ordem das tentativas (desde 2026-12-06, revisao de velocidade):
@@ -511,10 +557,16 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
          disjuntor expirar). Quem sobe o Tor e abrir_pagina.
       2. Ahmia clearnet, rapido (1 tentativa, timeout curto): so um
          fallback, caso o backend volte.
-      3. Se os dois falharem: erro amigavel, sem levantar erro.
+      3. (v2, SO no modo criador) Se os dois falharem: varios motores
+         .onion via Tor (``zeus_darkweb_motores``), cada tentativa
+         com circuito novo. Sem a frase, este passo NAO roda.
+      4. Se tudo falhar: erro amigavel, sem levantar erro.
     Teto total de tempo (padrao 40 s) para a busca inteira e
     disjuntor: se a ultima busca falhou ha menos de 5 minutos, a
     proxima responde na hora, sem fazer o usuario esperar de novo.
+    (O teto de 40 s cobre os passos 1-2; o passo 3 tem o proprio
+    teto, de 120 s, e so roda com a frase — o turno do criador
+    aceita esperar mais para tentar outras fontes.)
 
     Args:
         termo: o que buscar (texto livre).
@@ -526,10 +578,18 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
         garantir_tor_fn: injetavel para testes; () -> (ok, mensagem).
         tempo_limite_total: teto total em segundos (uso dos testes);
             None usa TEMPO_LIMITE_TOTAL_BUSCA.
+        modo_criador: True quando o turno traz a frase "seu criador
+            Danilo" (o bot passa ``_dec_criador``). So com True o
+            passo 3 (motores .onion) roda. False = comportamento
+            atual, byte a byte.
+        motores_fn: injetavel para testes; mesma assinatura de
+            ``zeus_darkweb_motores.buscar_motores_onion``. None
+            importa o modulo de forma tolerante.
 
     Returns:
         {"ok": True, "termo", "resultados": [{"titulo","url","descricao"}],
-         "ocultos": n, "fonte": "ahmia-clearnet" | "ahmia-tor"}  ou
+         "ocultos": n, "fonte": "ahmia-clearnet" | "ahmia-tor" |
+         "motores-onion"}  ou
         {"ok": False, "erro": mensagem amigavel}.
         Nunca levanta erro. Os resultados ficam em ULTIMOS_RESULTADOS
         para o comando `zeus darkweb abrir <numero>`.
@@ -591,6 +651,26 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
             _fonte = "ahmia-clearnet"
         except Exception:
             _html_busca = None
+    # 3) (v2) Motores .onion via Tor — SO no modo criador. O Ahmia
+    #    falhou nos dois caminhos; antes de desistir, tenta os
+    #    outros motores (cada tentativa com circuito novo). Sem a
+    #    frase, este bloco nao existe: cai direto no erro abaixo,
+    #    igual a antes.
+    if _html_busca is None and modo_criador:
+        _resp_motores = _buscar_nos_motores(
+            _termo, limite, motores_fn=motores_fn,
+            garantir_tor_fn=garantir_tor_fn)
+        if isinstance(_resp_motores, dict) and _resp_motores.get("ok"):
+            _ULTIMA_FALHA_BUSCA = 0.0
+            _visiveis_m = _resp_motores.get("resultados") or []
+            ULTIMOS_RESULTADOS = list(_visiveis_m)
+            return {
+                "ok": True,
+                "termo": _termo,
+                "resultados": _visiveis_m,
+                "ocultos": _resp_motores.get("ocultos") or 0,
+                "fonte": "motores-onion",
+            }
     if _html_busca is None:
         _ULTIMA_FALHA_BUSCA = time.time()
         ULTIMOS_RESULTADOS = []
@@ -705,20 +785,55 @@ def _ler_exato(sock, n):
     return _dados
 
 
-def _conectar_socks5(host, porta, tempo_limite=30):
-    """Abre um socket TCP ate host:porta VIA proxy SOCKS5 (sem autenticacao).
+def nova_identidade_tor():
+    """Uma identidade SOCKS5 nova (usuario/senha aleatorios).
+
+    O Tor isola o circuito por credencial SOCKS (IsolateSOCKSAuth,
+    padrao ligado): credencial diferente = circuito diferente. Como
+    o daemon do Zeus sobe com ``--ControlPort 0`` (sem control port,
+    sem sinal NEWNYM e sem stem), a credencial nova por tentativa e
+    o mecanismo de "circuito novo por tentativa" disponivel aqui
+    (padrao do AgentGhost, adaptado para stdlib). Se o Tor daqui nao
+    isolar, o pior caso e reutilizar um circuito — o pedido continua
+    correto, so com menos isolamento. Nunca levanta.
+    """
+    return ("zeus-%s" % secrets.token_hex(4),
+            secrets.token_hex(8))
+
+
+def _conectar_socks5(host, porta, tempo_limite=30, credenciais=None):
+    """Abre um socket TCP ate host:porta VIA proxy SOCKS5.
 
     Protocolo SOCKS5 (RFC 1928), em stdlib puro: saudacao, CONNECT
     com o dominio (o proxy resolve o .onion), e leitura da resposta.
-    Devolve o socket pronto para HTTP(S). Levanta OSError se falhar.
+    ``credenciais`` (usuario, senha): quando dadas, a saudacao
+    oferece autenticacao usuario/senha (metodo 0x02) e o Tor isola
+    o circuito por credencial — circuito novo por tentativa. Sem
+    elas, o comportamento e o de antes (sem autenticacao, metodo
+    0x00). Devolve o socket pronto para HTTP(S). Levanta OSError
+    se falhar.
     """
     _s = socket.create_connection((TOR_SOCKS_HOST, TOR_SOCKS_PORT), timeout=tempo_limite)
     _s.settimeout(tempo_limite)
     try:
-        _s.sendall(b"\x05\x01\x00")  # VER=5, 1 metodo, sem autenticacao
-        _resp = _ler_exato(_s, 2)
-        if len(_resp) != 2 or _resp[0] != 5 or _resp[1] != 0:
-            raise OSError("o proxy SOCKS5 recusou a conexão")
+        if credenciais is not None:
+            _s.sendall(b"\x05\x01\x02")  # VER=5, 1 metodo, usuario/senha
+            _resp = _ler_exato(_s, 2)
+            if len(_resp) != 2 or _resp[0] != 5 or _resp[1] != 2:
+                raise OSError("o proxy SOCKS5 recusou a autenticação")
+            _usuario, _senha = credenciais
+            _ub = str(_usuario or "").encode("utf-8")[:255]
+            _pb = str(_senha or "").encode("utf-8")[:255]
+            _s.sendall(b"\x01" + bytes([len(_ub)]) + _ub
+                       + bytes([len(_pb)]) + _pb)
+            _resp = _ler_exato(_s, 2)
+            if len(_resp) != 2 or _resp[0] != 1 or _resp[1] != 0:
+                raise OSError("o proxy SOCKS5 recusou as credenciais")
+        else:
+            _s.sendall(b"\x05\x01\x00")  # VER=5, 1 metodo, sem autenticacao
+            _resp = _ler_exato(_s, 2)
+            if len(_resp) != 2 or _resp[0] != 5 or _resp[1] != 0:
+                raise OSError("o proxy SOCKS5 recusou a conexão")
         _host_b = host.encode("idna")
         _req = (b"\x05\x01\x00\x03" + bytes([len(_host_b)]) + _host_b
                 + struct.pack(">H", int(porta)))
@@ -745,11 +860,19 @@ def _conectar_socks5(host, porta, tempo_limite=30):
 
 
 class _ConexaoTorHTTP(http.client.HTTPConnection):
-    """HTTPConnection que conecta via SOCKS5 do Tor."""
+    """HTTPConnection que conecta via SOCKS5 do Tor.
+
+    ``credenciais_tor`` (atributo de instancia, opcional): quando
+    presente, vai para ``_conectar_socks5`` e isola o circuito.
+    """
+
+    credenciais_tor = None
 
     def connect(self):
-        self.sock = _conectar_socks5(self.host, self.port or 80,
-                                     self.timeout if self.timeout else 30)
+        self.sock = _conectar_socks5(
+            self.host, self.port or 80,
+            self.timeout if self.timeout else 30,
+            credenciais=getattr(self, "credenciais_tor", None))
 
 
 class _ConexaoTorHTTPS(http.client.HTTPSConnection):
@@ -760,16 +883,26 @@ class _ConexaoTorHTTPS(http.client.HTTPSConnection):
     costumam ser autoassinados.
     """
 
+    credenciais_tor = None
+
     def connect(self):
-        _sock = _conectar_socks5(self.host, self.port or 443,
-                                 self.timeout if self.timeout else 30)
+        _sock = _conectar_socks5(
+            self.host, self.port or 443,
+            self.timeout if self.timeout else 30,
+            credenciais=getattr(self, "credenciais_tor", None))
         _ctx = ssl._create_unverified_context()
         self.sock = _ctx.wrap_socket(_sock, server_hostname=self.host)
 
 
 def _buscar_via_tor(url, tempo_limite=TEMPO_LIMITE_PAGINA,
-                    tamanho_maximo=TAMANHO_MAXIMO_PAGINA):
+                    tamanho_maximo=TAMANHO_MAXIMO_PAGINA,
+                    circuito_novo=False, credenciais=None):
     """GET de uma URL .onion via Tor. So texto, com limite de tamanho.
+
+    ``circuito_novo=True`` gera uma credencial SOCKS5 nova para
+    esta chamada (circuito novo); ``credenciais`` explicitas tem
+    prioridade. Sem os dois, o comportamento e o de antes (o Tor
+    reutiliza o circuito).
 
     Returns:
         (status, url_final, texto_html) ou levanta Exception com o motivo.
@@ -781,6 +914,9 @@ def _buscar_via_tor(url, tempo_limite=TEMPO_LIMITE_PAGINA,
         raise ValueError("URL inválida: só http/https.")
     if not _p.hostname or not _p.hostname.endswith(".onion"):
         raise ValueError("Só abro páginas .onion.")
+    _cred = credenciais
+    if _cred is None and circuito_novo:
+        _cred = nova_identidade_tor()
     _atual = _url if "://" in _url else "http://" + _url
     for _tentativa in range(MAX_REDIRECTS + 1):
         _p = urllib.parse.urlparse(_atual)
@@ -790,6 +926,7 @@ def _buscar_via_tor(url, tempo_limite=TEMPO_LIMITE_PAGINA,
             _caminho += "?" + _p.query
         _cls = _ConexaoTorHTTPS if _p.scheme == "https" else _ConexaoTorHTTP
         _conn = _cls(_host, _porta, timeout=tempo_limite)
+        _conn.credenciais_tor = _cred
         try:
             _conn.request("GET", _caminho, headers={
                 "User-Agent": USER_AGENT,
@@ -1050,9 +1187,18 @@ def formatar_resultados_busca(resposta):
     if not isinstance(resposta, dict) or not resposta.get("ok"):
         return "❌ %s" % ((resposta or {}).get("erro") or "Busca indisponível.")
     _res = resposta.get("resultados") or []
-    _via = " (via rede Tor)" if resposta.get("fonte") == "ahmia-tor" else ""
-    _linhas = ["🕸️ Busca na dark web por “%s” — %d resultado(s) do índice Ahmia%s:"
-               % (resposta.get("termo", ""), len(_res), _via)]
+    _fonte = resposta.get("fonte") or ""
+    if _fonte == "ahmia-tor":
+        _via = " (via rede Tor)"
+        _origem = "do índice Ahmia"
+    elif _fonte == "motores-onion":
+        _via = " (via vários motores .onion, rede Tor)"
+        _origem = "dos motores .onion"
+    else:
+        _via = ""
+        _origem = "do índice Ahmia"
+    _linhas = ["🕸️ Busca na dark web por “%s” — %d resultado(s) %s%s:"
+               % (resposta.get("termo", ""), len(_res), _origem, _via)]
     for _i, _r in enumerate(_res, 1):
         _linhas.append("")
         _linhas.append("%d. %s" % (_i, _r.get("titulo") or "(sem título)"))
