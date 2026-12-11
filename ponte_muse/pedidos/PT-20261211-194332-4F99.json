@@ -1,0 +1,25 @@
+{
+  "job_id": "PT-20261211-194332-4F99",
+  "criado_em": "2026-12-11T19:43:32-03:00",
+  "criado_ts": 1797029012.0685556,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial ATUSDT #2 1797029012",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, ATUSDT): ",
+  "dados": {
+    "simbolo": "ATUSDT",
+    "qtd_executado": 1688.0,
+    "pnl_usdt": 24.595237129517,
+    "fracao_restante": 0.5001480604086467,
+    "stop_usdt": -7.029513469055374,
+    "evento": "parcial",
+    "ts": 1797029012,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
