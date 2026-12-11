@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261211-113743-40AE",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Sem candidato: lista de candidatos vazia, só movimentos bruscos. AT +260% em 24h é short squeeze em curso (pico +294,9%, US$ 3,2M liquidados, 72,6% das contas short) — entrar agora é perseguir pump, sem score, sem componentes e sem R:R. BTW +64,5% também é topo de pump e segue travada, sem motivo para destravar. ALLO virou de +1 para -1 (SELL fraco, abaixo de qualquer limiar): não muda decisão, leque mantido (BTW travada + ALLO).",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T11:41:00-03:00"
+}
