@@ -95,14 +95,6 @@ except Exception:
     _VIGIA_MOD = None
 ZEUS_VIGIA_OK = _VIGIA_MOD is not None
 try:
-    import zeus_quant as _QUANT_MOD  # camada quant (funil, regime, R:R, telemetria)
-except Exception:
-    _QUANT_MOD = None
-ZEUS_QUANT_OK = _QUANT_MOD is not None
-# Regime macro do BTC em cache (1h): a camada quant o consulta p/ ajustar
-# o limiar de entradas de tendencia. Fail-open (vazio = sem ajuste).
-_QUANT_BTC_REGIME = {"regime": None, "ts": 0.0}
-try:
     import zeus_hold as _HOLD_MOD  # P1: HOLD 20% (fora do trade)
 except Exception:
     _HOLD_MOD = None
@@ -2489,25 +2481,6 @@ def calcular_sinal_tecnico(simbolo=None):
         if media_vol > 0:
             vol_ratio = (sum(vols[-2:]) / 2.0) / media_vol
 
-    # QUANT: ADX + inclinacao da EMA200 + suporte/resistencia (niveis
-    # testados mais proximos, 1h) — calculados dos klines ja buscados
-    # (zero chamada extra).
-    # Fail-open: sem modulo ou sem k1h, os campos ficam None e a camada
-    # quant e ignorada (o comportamento atual vale).
-    _q_adx = _q_incl = _q_sup = _q_res = None
-    try:
-        if _QUANT_MOD is not None and k1h:
-            _q_h = [c[1] for c in k1h]
-            _q_l = [c[2] for c in k1h]
-            _q_c = [c[3] for c in k1h]
-            _q_adx = _QUANT_MOD.adx(_q_h, _q_l, _q_c)
-            _q_incl = _QUANT_MOD.inclinacao_ema200(_q_c)
-            # preco = preco do sinal (close 15m): sem ele a funcao usa o
-            # ponto medio do ultimo candle 1h e a escolha do nivel vira
-            # loteria de sub-candle (o swing low 0,1256 cai entre os dois).
-            _q_sup, _q_res = _QUANT_MOD.suporte_resistencia(_q_h, _q_l, preco=c15[-1])
-    except Exception:
-        _q_adx = _q_incl = _q_sup = _q_res = None
     return {
         "score": score,
         "rsi": round(rsi, 1),
@@ -2522,10 +2495,6 @@ def calcular_sinal_tecnico(simbolo=None):
         "preco": c15[-1],
         "ema200_1h": round(ema200_1h, 4) if ema200_1h is not None else None,
         "cruz_ema200": cruz_ema200,
-        "adx_1h": _q_adx,  # QUANT: ADX de Wilder (14) da 1h
-        "ema200_inclinacao_pct": _q_incl,  # QUANT: inclinacao da EMA200 (%/24h)
-        "suporte_1h": _q_sup,  # QUANT: suporte (nivel testado mais proximo, swing low 1h)
-        "resistencia_1h": _q_res,  # QUANT: resistencia (nivel testado mais proximo, swing high 1h)
     }
 
 
@@ -3895,7 +3864,7 @@ def _spread_pct(simbolo):
         return None
 
 
-def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, fator_qualidade=1.0):
+def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None):
     """Tamanho por ORCAMENTO DE RISCO R (escada §3.1): notional = R / stop_pct, margem = notional / LEVERAGE.
     R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct > 20,
     so com alta conviccao da ponte) = 0,30% do saldo (14,05). Teto DURO de margem por trade: 5%
@@ -3914,12 +3883,7 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
     grande = bool(margem_max_pct and float(margem_max_pct) > 20)
     r_pct = RISCO_R_GRANDE_PCT if grande else RISCO_R_PCT
     fator_risco = _seguro(_fator_risco, saldo_usdt, margem_max_pct) or 1.0  # risk-off: 50% apos sequencia ruim
-    # QUANT (B1): qualidade -> R, TRAVADO no teto da chamada grande
-    # (0,30% x fator_risco). Sem o clamp, grande x forte daria 0,5625%
-    # do saldo (26,35 USDT a 4.684,79, stop 3%) — +87% sobre o teto de
-    # perda por trade. O teto de margem limita o notional, nao o risco.
-    risco_usdt = min(saldo_usdt * r_pct * fator_risco * float(fator_qualidade or 1.0),
-                     saldo_usdt * RISCO_R_GRANDE_PCT * fator_risco)
+    risco_usdt = saldo_usdt * r_pct * fator_risco
     teto_margem_pct = MARGEM_GRANDE_MAX_PCT if grande else MAX_CAPITAL_PCT
     teto_notional = saldo_usdt * teto_margem_pct * alav * fator_risco
     if stop_pct and stop_pct > 0:
@@ -4805,35 +4769,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             _be_armado = True  # P0.4: o relato vai fora do lock
             _be_dados = {"simbolo": simbolo, "lado": lado, "pnl_usdt": pnl,
                          "stop_usdt": be_stop, "r_usdt": r_usdt}
-        # QUANT: rede de segurança do breakeven (+1R) e parcial em nível
-        # técnico. Nunca recua o stop; só dispara se a escada ainda não
-        # protegeu a posição. Fail-open.
-        try:
-            if _QUANT_MOD is not None and r_usdt:
-                _q_pnl_r = pnl / r_usdt
-                _q_stop_r = stop_novo / r_usdt
-                if _QUANT_MOD.deve_proteger_breakeven(_q_pnl_r, _q_stop_r) and stop_novo < 0:
-                    stop_novo, titulo = 0.0, "breakeven +1R (quant)"
-                _q_nivel_parcial = est.get(_k("parcial_tecnica_preco", simbolo))
-                if (_q_nivel_parcial and not est.get(_k("parcial_50_feita", simbolo))
-                        and pnl >= 0.50 * r_usdt
-                        and _QUANT_MOD.atingiu_nivel_parcial(pos["mark"], float(_q_nivel_parcial), "BUY" if lado == "LONG" else "SELL")):  # B2b: lado aqui e LONG/SHORT; o modulo espera BUY/SELL (sem a conversao a parcial nunca disparava)
-                    if _seguro(_fechar_parcial_50, pos, simbolo, pnl):
-                        # QUANT (B2): refresh espelhando a L2 — _posicao_detalhe
-                        # + carregar_estado + calcular_pnl_liquido +
-                        # avaliar_degraus. (A versao anterior usava json.loads
-                        # sobre o dict ja parseado de _b2_baixar_detalhado:
-                        # TypeError com B2 legivel, pnl zerado com B2
-                        # ilegivel.)
-                        pos = _posicao_detalhe(simbolo) or pos
-                        est = carregar_estado()
-                        pnl, comp = calcular_pnl_liquido(pos, simbolo, est)
-                        stop = float(est.get(_k("stop_liquido_atual", simbolo)) or 0.0)
-                        ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
-                        passo, folga = _escala_degraus(est, simbolo, pos)
-                        stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
-        except Exception:
-            pass
         # L2 — parcial de 50% no degrau 1 (+1,10 USDT líquidos): só na primeira vez que o degrau 1
         # arma (ult 0 -> >= 1). Se executar, recalcula pnl/stop contra a metade restante.
         if ult_novo >= 1 and ult == 0 and not est.get(_k("parcial_50_feita", simbolo)):
@@ -7045,31 +6980,6 @@ def _decisao_conjunta_entrada(simbolo, lado, sel, sinal, decisao, saldo_usdt, ab
             "consenso": consenso,
             "motivo": motivo,
         }
-        # QUANT: telemetria de atribuição por agente no registro da decisão.
-        try:
-            if _QUANT_MOD is not None:
-                _prob_s = None
-                try:
-                    _dets = (sent_lev or {}).get("detalhes") or []
-                    _probs = [float(d.get("probabilidade")) for d in _dets
-                              if isinstance(d, dict) and d.get("probabilidade") is not None]
-                    _prob_s = max(_probs) if _probs else None
-                except Exception:
-                    _prob_s = None
-                registro["quant"] = _QUANT_MOD.registro_decisao_quant(
-                    (sinal or {}).get("score"), vigia_opiniao,
-                    (sel or {}).get("limiar"), _prob_s, risco.get("voto"),
-                    simbolo=simbolo, lado=lado,
-                    regime=(sel or {}).get("quant_regime"),
-                    rr_liquido=(sel or {}).get("quant_rr"),
-                    faixa_sentimento=(sel or {}).get("quant_faixa_sentimento"),
-                    fator_tamanho=(sel or {}).get("fator_tamanho"),
-                    nivel_relaxamento=(sel or {}).get("nivel_relaxamento", 0),
-                    qualidade=(sel or {}).get("quant_qualidade"),
-                    tier=(sel or {}).get("quant_tier"),
-                    ts_epoch=int(agora))
-        except Exception:
-            pass
         if isinstance(ponte_info, dict):
             registro["ponte_trade"] = ponte_info
         _seguro(_grupo_registrar_decisao, registro)
@@ -7413,107 +7323,8 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
     )
     veto = _vetos_sinal(lado_local, sinal) if forca else None
     sl_pct, tp_alvo, custo_rt, alvo_ok = _planejar_stop_alvo(sinal["atr_pct"], lado_local, sinal.get("funding_pct"))
-    # QUANT (camada quant, sintese 13:48): regime (ADX + EMA200), R:R
-    # liquido estrutural, sentimento multiplicador e qualidade -> risco.
-    # Fail-open: sem modulo ou sem os campos novos no sinal, nada muda
-    # (exigido e vetos atuais continuam valendo).
-    _q_regime = _q_rr = _q_lim_min_rr = None
-    _q_piso_rr = RR_MINIMO  # PISO-RR-10X: piso efetivo (1,0 p/ score ±4 na janela; 1,8 fora)
-    _q_faixa = "neutro"
-    _q_fator_tamanho = 1.0
-    _q_fator_risco_qualidade = 1.0
-    _q_qualidade = _q_tier = None
-    _q_dist_gatilho = _q_tol_gatilho = None
-    _q_veto_regime = None
-    _q_veto_hint = None
-    _q_alvo_pct = _q_gatilho_nome = None
-    _q_exigido_sem_sent = None
-    try:
-        if _QUANT_MOD is not None and sinal:
-            _q_adx = sinal.get("adx_1h")
-            _q_incl = sinal.get("ema200_inclinacao_pct")
-            _q_preco_vs = 0
-            _q_e200 = sinal.get("ema200_1h")
-            if _q_e200 and sinal.get("preco"):
-                _q_preco_vs = 1 if float(sinal["preco"]) > float(_q_e200) else -1
-            _q_regime, _q_mot_reg = _QUANT_MOD.classificar_regime(
-                _q_adx, _q_incl, sinal.get("cruz_ema200"), _q_preco_vs)
-            # Regime lateral: bloqueia sinal de cruzamento simples; em
-            # extremo de range com rejeicao clara, exige confirmacao extra.
-            _q_comp = (sinal.get("componentes") or {})
-            _q_cruz_simples = (_q_comp.get("rsi") or 0) == 0 and (_q_comp.get("mom2h") or 0) == 0
-            _q_regime_q = _q_regime
-            if _q_regime == "lateral" and _q_cruz_simples:
-                _q_extremo, _q_rej = _QUANT_MOD.extremo_range_com_rejeicao(
-                    sinal.get("preco"), sinal.get("suporte_1h"), sinal.get("resistencia_1h"),
-                    sinal.get("rsi"), lado_local)
-                if _q_extremo and _q_rej:
-                    _q_regime_q = "lateral_extremo"
-                    exigido = max(exigido, (lim["limiar"] or 1) + 1)
-                else:
-                    _q_veto_regime = ("regime lateral (ADX baixo / cruzamentos EMA200): "
-                                      "sinal de cruzamento simples bloqueado; exige extremo "
-                                      "de range com rejeicao clara")
-            # BTC macro: se o BTC esta lateral, entradas de tendencia
-            # exigem confirmacao extra (+1 no limiar).
-            _q_btc = _QUANT_BTC_REGIME
-            if simbolo == BINANCE_SYMBOL and _q_regime:
-                _q_btc.update({"regime": _q_regime, "ts": time.time()})
-            elif (_q_btc.get("regime") == "lateral"
-                    and time.time() - float(_q_btc.get("ts") or 0) < 3600
-                    and _q_regime in ("tendencia_alta", "tendencia_baixa")):
-                exigido = max(exigido, (lim["limiar"] or 1) + 1)
-            # R:R liquido estrutural (alvo = proximo nivel de liquidez/
-            # resistencia; stop = stop ATR planejado; custo = ida+volta).
-            _q_sup = sinal.get("suporte_1h")
-            _q_res = sinal.get("resistencia_1h")
-            _q_preco = sinal.get("preco")
-            if _q_preco and lado_local == "BUY" and _q_res:
-                _q_alvo_pct = (float(_q_res) / float(_q_preco) - 1.0) * 100.0
-            elif _q_preco and lado_local == "SELL" and _q_sup:
-                _q_alvo_pct = (1.0 - float(_q_sup) / float(_q_preco)) * 100.0
-            if _q_alvo_pct is not None:
-                _q_rr = _QUANT_MOD.rr_liquido(_q_alvo_pct, sl_pct, custo_rt)
-                _q_piso_rr = _QUANT_MOD.piso_rr_efetivo(sinal.get("score"))  # PISO-RR-10X
-                _q_lim_min_rr = _QUANT_MOD.limiar_minimo_por_rr(_q_rr, sinal.get("score"))  # PISO-RR-10X
-                if _q_lim_min_rr is not None:
-                    exigido = max(exigido, _q_lim_min_rr)
-            # Sentimento multiplicador (o bonus do boato >= 60% ja esta no
-            # score_av; aqui ele vira faixa + fator de tamanho).
-            _q_faixa, _q_fator_tamanho, _q_lim_extra = _QUANT_MOD.faixa_sentimento(
-                int(bonus_boato or 0), lado_local)
-            if _q_faixa == "alerta_amarelo":
-                _q_exigido_sem_sent = exigido
-                exigido = max(exigido, (lim["limiar"] or 1) + 1)
-                if forca < exigido and forca >= _q_exigido_sem_sent:
-                    _q_veto_hint = "sentimento_contra"
-            # Proximidade do gatilho (timing): o setup precisa estar
-            # perto de um gatilho real (EMA200, nivel redondo, S/R).
-            _q_dist_gatilho, _q_gatilho_nome = _QUANT_MOD.proximidade_gatilho(
-                sinal.get("preco"), sinal.get("ema200_1h"),
-                sinal.get("suporte_1h"), sinal.get("resistencia_1h"))
-            _q_tol_gatilho = 1.0
-            # Qualidade -> risco (sintese b): o fator multiplica o R
-            # normal no dimensionamento; a chamada grande continua
-            # dependendo do veredito da ponte (margem_max_pct > 20).
-            _q_qualidade, _q_tier = _QUANT_MOD.qualidade_setup(
-                sinal.get("score"), lim["limiar"], _q_rr, _q_regime_q, _q_faixa)
-            _q_fator_risco_qualidade, _q_tier = _QUANT_MOD.risco_por_qualidade(_q_qualidade, False)[1:3]  # QUANT: fator (0,5/1,0/1,875) e tier (o tier de risco_por_qualidade marca "muito_forte_sem_autorizacao" sem veredito da ponte)
-    except Exception:
-        pass
     r.update({"forca": forca, "lado_local": lado_local, "score_ajustado": score_av,
               "bonus_boato": int(bonus_boato or 0),
-              "quant_regime": _q_regime, "quant_rr": _q_rr,
-              "quant_limiar_min_rr": _q_lim_min_rr,
-              "quant_piso_rr": _q_piso_rr,  # PISO-RR-10X: piso aplicado (1,0/1,8)
-              "quant_faixa_sentimento": _q_faixa,
-              "fator_tamanho": _q_fator_tamanho,
-              "quant_qualidade": _q_qualidade, "quant_tier": _q_tier,
-              "fator_risco_qualidade": _q_fator_risco_qualidade,
-              "quant_dist_gatilho_pct": _q_dist_gatilho,
-              "tolerancia_gatilho_pct": _q_tol_gatilho,
-              "quant_veto_hint": _q_veto_hint,
-              "exigido_sem_sentimento": _q_exigido_sem_sent,
               "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
               "stats_moeda": stats_moeda, "moeda_ruim": moeda_ruim,
               "sl_pct": sl_pct, "tp_alvo": tp_alvo, "custo_rt": custo_rt,
@@ -7541,14 +7352,6 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
             )
     elif veto:
         r["motivo"] = f"Veto {_nome_direcao(lado_local)} (score {sinal['score']:+d}): {veto}."
-    elif _q_veto_regime:
-        r["motivo"] = f"Veto {_nome_direcao(lado_local)} (score {sinal['score']:+d}): {_q_veto_regime}."
-    elif _q_rr is not None and _q_rr < _q_piso_rr:  # PISO-RR-10X: piso efetivo (1,0/1,8)
-        r["motivo"] = (f"R:R líquido {_q_rr:.2f} < 1:{_q_piso_rr:g} (alvo estrutural "
-                       f"{_q_alvo_pct:.2f}% vs stop {sl_pct:.2f}% + custo {custo_rt:.2f}%).")
-    elif _q_dist_gatilho is not None and _q_dist_gatilho > _q_tol_gatilho:
-        r["motivo"] = (f"Sem gatilho próximo ({_q_gatilho_nome} a {_q_dist_gatilho:.2f}% "
-                       f"> {_q_tol_gatilho:.2f}%): timing — aguardar o nível.")
     elif not alvo_ok:
         r["motivo"] = (
             f"Alvo {tp_alvo:.2f}% não cobre {FATOR_TAXA_MIN:g}x o custo total estimado ({custo_rt:.2f}% taxas+funding)."
@@ -7574,15 +7377,6 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
                        f"só reavalio após {LLM_VETO_CACHE_SEG}s.")
     else:
         r["eligivel"] = True
-    # QUANT: classifica o veto p/ o relaxamento em degraus. Nunca muda a
-    # elegibilidade aqui — só registra o tipo (veto duro nunca relaxa).
-    try:
-        if _QUANT_MOD is not None:
-            r["veto_tipo"] = _QUANT_MOD.classificar_veto_tipo(
-                r.get("motivo") or "", bool(r.get("eligivel")),
-                r.get("quant_veto_hint"))
-    except Exception:
-        r["veto_tipo"] = None
     return r
 
 
@@ -7610,22 +7404,6 @@ def _primeiras_entradas_avisar(simbolo, lado, preco):
             log("[Leque] aviso da %dª primeira entrada enviado (%s %s)." % (n, lado, simbolo))
     except Exception as exc:
         log("[Leque] falha no aviso das primeiras entradas: %s" % exc)
-
-
-def _quant_nivel_parcial(sinal, lado, stop_pct):
-    """(preco, nivel_r) do nível técnico p/ a parcial 40–50% (QUANT).
-    Fail-open: (None, None) sem módulo, sem S/R ou sem stop."""
-    try:
-        if _QUANT_MOD is None or not sinal or not stop_pct:
-            return None, None
-        out = _QUANT_MOD.nivel_parcial_tecnico(
-            sinal.get("preco"), lado,
-            sinal.get("suporte_1h"), sinal.get("resistencia_1h"), stop_pct)
-        if out is None:
-            return None, None
-        return out[0], out[2]
-    except Exception:
-        return None, None
 
 
 def _trade_executar_entrada_aprovada(ctx):
@@ -7674,8 +7452,7 @@ def _trade_executar_entrada_aprovada(ctx):
     if fechando:
         qtd_final = abs(pos_atual)
     else:
-        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct,
-                                              fator_qualidade=(sel or {}).get("fator_risco_qualidade") or 1.0)  # QUANT: qualidade -> R
+        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct)
     if qtd_final <= 0:
         decisao.update({"acao": "WAIT", "motivo": f"Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem ({LEVERAGE}x).", "tamanho": 0})
         _anotar_decisao(decisao, av)
@@ -7803,8 +7580,6 @@ def _trade_executar_entrada_aprovada(ctx):
                 _k("entrada_spread_pct", simbolo): sp,  # L3: spread bid/ask na entrada (%)
                 _k("entrada_decisao_6_secoes", simbolo): log_acao.get("decisao_6_secoes"),  # L3
                 _k("parcial_50_feita", simbolo): False,  # L2: parcial de 50% ainda não executada
-                _k("parcial_tecnica_preco", simbolo): _quant_nivel_parcial(sinal, acao, stop_pct)[0],  # QUANT: parcial em nível técnico (None se sem S/R)
-                _k("parcial_tecnica_nivel_r", simbolo): _quant_nivel_parcial(sinal, acao, stop_pct)[1],
                 _k("parcial_fator", simbolo): 1.0,  # L2: escala dos degraus (0,5 após a parcial)
                 _k("sl_pct", simbolo): stop_pct,
                 _k("risco_r_usdt", simbolo): round(abs(qtd_final) * preco * stop_pct / 100.0, 6) if stop_pct else None,  # escada §3: R efetivo da posicao (orcamento de risco em USDT)
@@ -7856,136 +7631,6 @@ def _trade_executar_entrada_aprovada(ctx):
             "score": (sinal or {}).get("score"), "limiar": (lim_entrada or {}).get("limiar"),
             "stop_pct": stop_pct, "tp_pct": tp_pct})
     return decisao
-
-def _quant_anti_correlacao_aplicar(avaliacoes, abertas):
-    """QUANT (regra 5 + sintese d): refina o teto bruto de 1 posicao por
-    direcao com a correlacao medida (retornos 1h/30d, cache 1h). Bloqueia
-    se corr > 0,8 na mesma direcao; reduz a metade entre 0,5 e 0,8.
-    Fail-open: sem dados, vale o teto bruto."""
-    try:
-        if _QUANT_MOD is None or not avaliacoes:
-            return
-        agora = time.time()
-        cache = getattr(_quant_anti_correlacao_aplicar, "_cache", None)
-        if cache and agora - cache.get("ts", 0) < 3600:
-            correlacoes = cache.get("correlacoes") or {}
-        else:
-            correlacoes = {}
-            pares = set()
-            for _a in avaliacoes:
-                if _a.get("eligivel"):
-                    pares.add(_a.get("simbolo"))
-            series = {}
-            for p in sorted(pares):
-                try:
-                    kl = buscar_klines("1h", 720, p) or []
-                    series[p] = _QUANT_MOD.retornos_log([float(c[3]) for c in kl])
-                except Exception:
-                    series[p] = []
-            try:
-                kl_btc = buscar_klines("1h", 720, "BTCUSDT") or []
-                ret_btc = _QUANT_MOD.retornos_log([float(c[3]) for c in kl_btc])
-            except Exception:
-                ret_btc = []
-            for p, ret in series.items():
-                c = _QUANT_MOD.correlacao_pearson(ret, ret_btc) if ret_btc else None
-                if c is not None:
-                    correlacoes[p] = c
-            _quant_anti_correlacao_aplicar._cache = {"ts": agora, "correlacoes": correlacoes}
-        for a in avaliacoes:
-            if not a.get("eligivel"):
-                continue
-            ok, fator, motivo = _QUANT_MOD.anti_correlacao_ok(
-                a.get("simbolo"), a.get("lado_local"),
-                [{"par": p.get("simbolo"), "lado": "BUY" if p.get("qtd", 0) > 0 else "SELL"}
-                 for p in (abertas or [])],
-                correlacoes)
-            if not ok:
-                a["eligivel"] = False
-                a["motivo"] = motivo
-                log(f"[Quant] Anti-correlação: {a.get('simbolo')} bloqueado — {motivo}")
-            elif fator < 1.0:
-                a["fator_tamanho"] = (a.get("fator_tamanho") or 1.0) * fator
-                log(f"[Quant] Anti-correlação: {a.get('simbolo')} fator x{fator} — {motivo}")
-    except Exception as e:
-        log(f"[Quant] Anti-correlação falhou (fail-open): {e}")
-
-
-def _quant_registrar_fantasmas(avaliacoes):
-    """QUANT (regra 6): registra o preço fantasma de cada trade vetado
-    (preço no veto + preço N horas depois, preenchido por job)."""
-    try:
-        if _QUANT_MOD is None:
-            return
-        ultimo = getattr(_quant_registrar_fantasmas, "_ultimo", None)
-        if ultimo is None:
-            ultimo = {}
-            _quant_registrar_fantasmas._ultimo = ultimo
-        agora = time.time()
-        for a in (avaliacoes or []):
-            if a.get("eligivel"):
-                continue
-            sinal = a.get("sinal") or {}
-            preco = sinal.get("preco")
-            if preco is None:
-                continue
-            chave = (a.get("simbolo"), (a.get("motivo") or "")[:40])
-            if agora - ultimo.get(chave, 0) < 900:
-                continue
-            ultimo[chave] = agora
-            registro = _QUANT_MOD.novo_fantasma(
-                a.get("simbolo"), a.get("lado_local"), preco, agora,
-                a.get("motivo") or "")
-            _grupo_anexar_lista_estudos("fantasmas_quant", registro, _QUANT_MOD.FANTASMA_TETO)
-    except Exception as e:
-        log(f"[Quant] Fantasma falhou (fail-open): {e}")
-
-
-def _quant_relaxamento_pass(avaliacoes):
-    """QUANT (síntese c): se nada passou no estrito, reavalia os vetos
-    relaxáveis em degraus (convicção -> sentimento -> timing). Devolve
-    (aval, nível) ou (None, 0). Nunca força entrada."""
-    try:
-        if _QUANT_MOD is None:
-            return None, 0
-        escolhido, nivel = _QUANT_MOD.avaliar_com_relaxamento(avaliacoes, 3)
-        if escolhido is None:
-            return None, 0
-        escolhido["eligivel"] = True
-        escolhido["nivel_relaxamento"] = nivel
-        _ok, motivo, _n = _QUANT_MOD.relaxar_avaliacao(escolhido, nivel)
-        escolhido["motivo"] = motivo
-        return escolhido, nivel
-    except Exception as e:
-        log(f"[Quant] Relaxamento falhou (fail-open): {e}")
-        return None, 0
-
-
-def _quant_preencher_fantasmas(precos):
-    """QUANT (regra 6): preenche os fantasmas vencidos com o preço atual
-    (no máximo 1x a cada 5 min, guardado em memória)."""
-    try:
-        if _QUANT_MOD is None or not precos:
-            return
-        agora = time.time()
-        ultimo = getattr(_quant_preencher_fantasmas, "_ultimo", 0.0)
-        if agora - ultimo < 300:
-            return
-        _quant_preencher_fantasmas._ultimo = agora
-        with _lock_limiar:
-            estado, dados = _seguro(_b2_baixar_detalhado, GRUPO_ESTUDOS_B2) or ("erro", None)
-            if estado in ("erro", "sem_credenciais") or not isinstance(dados, dict):
-                return
-            fantasmas = dados.get("fantasmas_quant")
-            if not isinstance(fantasmas, list) or not fantasmas:
-                return
-            atualizados, _preenchidos = _QUANT_MOD.preencher_fantasmas(fantasmas, precos, agora)
-            if atualizados:
-                dados["fantasmas_quant"] = fantasmas[-_QUANT_MOD.FANTASMA_TETO:]
-                _seguro(_estudos_salvar, GRUPO_ESTUDOS_B2, dados)
-    except Exception as e:
-        log(f"[Quant] Preenchimento de fantasmas falhou (fail-open): {e}")
-
 
 def analisar_e_operar():
     global _chamadas_llm_evitadas, _ultimo_watchlist_txt, _ultimo_ranking_txt
@@ -8142,8 +7787,6 @@ def analisar_e_operar():
                                          bonus_boato=_boato_bonus(c["simbolo"]))
                       for c in candidatos]
         _cruzamentos_anotar_avaliacoes(avaliacoes)
-        # QUANT: preenche os fantasmas vencidos com o preço atual.
-        _seguro(_quant_preencher_fantasmas, {c["simbolo"]: (c.get("sinal") or {}).get("preco") for c in candidatos})
         # Cripto anda junta: não abre outra posição na mesma direção de uma que já está aberta
         _dir_abertas = {}
         for _p in (abertas or []):
@@ -8154,28 +7797,14 @@ def analisar_e_operar():
                 _a["eligivel"] = False
                 _a["motivo"] = (f"Direção já aberta: {_dir_abertas[_a['lado_local']]} posição(ões) "
                                 f"{_nome_direcao(_a['lado_local'])} (pares correlacionados; máx. {MAX_MESMA_DIRECAO} por direção).")
-        # QUANT: anti-correlação (refina o teto bruto de 1 por direção).
-        _seguro(_quant_anti_correlacao_aplicar, avaliacoes, abertas)
         _contar_bloqueios(avaliacoes)
         _seguro(_grupo_registrar_nao_entradas_de_avaliacoes, avaliacoes)
-        # QUANT: preço fantasma de cada trade vetado (regra 6).
-        _seguro(_quant_registrar_fantasmas, avaliacoes)
         elegiveis = [a for a in avaliacoes if a["eligivel"]]
         def _nota(a):  # margem acima do limiar dinâmico > |score| > relação alvo/custo > volume (LD2/P3)
             sg = a["sinal"] or {}
             razao = ((a.get("mov_esp") or a["tp_alvo"]) / a["custo_rt"]) if (a.get("mov_esp") or a.get("tp_alvo")) and a.get("custo_rt") else 0.0
             lim = a.get("limiar") or 2
             return (abs(sg.get("score", 0)) - lim, abs(sg.get("score", 0)), razao, sg.get("vol_ratio") or 0.0)
-        # QUANT (síntese c): relaxamento em degraus — se nada passou no
-        # estrito, reavalia os vetos relaxáveis (convicção -> sentimento
-        # -> timing). Piso 1,8x, stop, kill-switch e funding NUNCA relaxam.
-        # Se nada passar em nenhum nível, fica fora (sem cota mínima).
-        _nivel_relax = 0
-        if not elegiveis:
-            _sel_relax, _nivel_relax = _seguro(_quant_relaxamento_pass, avaliacoes) or (None, 0)
-            if _sel_relax is not None:
-                elegiveis = [_sel_relax]
-                log(f"[Quant] Relaxamento nível {_nivel_relax}: {_sel_relax['simbolo']} reavaliado e elegível.")
         if elegiveis:  # o melhor da lista leva a única vaga
             sel = max(elegiveis, key=_nota)
         else:
