@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261211-131934-32FC",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "ALLO virou de -2 para +2 sem componentes tecnicos (sem EMA/RSI/momentum), sem R:R liquido 1,8x verificavel e sem tendencia confirmada em mais de um timeframe — relaxamento estrito, nada passou. AT +261% em 24h e pump ja ocorrido; EVAA/BTW/POWER/RIVER/CAP sao so variacoes de 24h sem setup pontuado. ALLO segue sem preco na demo. Perseguir o topo viola as regras quant.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T13:21:46-03:00"
+}
