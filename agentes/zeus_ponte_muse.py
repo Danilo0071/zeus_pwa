@@ -408,7 +408,7 @@ def validar_veredito(tipo, veredito, contexto=None):
                 if not isinstance(vaga, dict):
                     return False, "vaga nao e objeto", None
                 par = str(vaga.get("par") or "").strip().upper()
-                if not re.fullmatch(r"[A-Z0-9]{3,20}USDT", par):
+                if not re.fullmatch(r"[A-Z0-9]{2,20}USDT", par):
                     return False, "vaga.par invalido: %s" % par, None
                 segunda_vaga = {
                     "par": par,
@@ -431,7 +431,7 @@ def validar_veredito(tipo, veredito, contexto=None):
             return True, None, {"moeda": None, "alvo_pct": None,
                                 "motivo": _motivo(veredito.get("motivo"))}
         par = str(moeda or "").strip().upper()
-        if not re.fullmatch(r"[A-Z0-9]{3,20}USDT", par):
+        if not re.fullmatch(r"[A-Z0-9]{2,20}USDT", par):
             return False, "hold_escolha.moeda invalida: %s" % par, None
         alvo = _veredito_numero(veredito.get("alvo_pct"))
         if alvo is not None and not (0 < alvo <= 200):
@@ -456,7 +456,7 @@ def validar_veredito(tipo, veredito, contexto=None):
         if not isinstance(vaga, dict):
             return False, "vaga nao e objeto", None
         par = str(vaga.get("par") or "").strip().upper()
-        if not re.fullmatch(r"[A-Z0-9]{3,20}USDT", par):
+        if not re.fullmatch(r"[A-Z0-9]{2,20}USDT", par):
             return False, "vaga.par invalido: %s" % par, None
         return True, None, {"acao": acao,
                             "vaga": {"par": par,
