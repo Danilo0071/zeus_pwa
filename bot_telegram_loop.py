@@ -15226,11 +15226,15 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
                     "destravar explicito no veredito (grupo)")
         else:
             _seguro(_leque_trava_liberada_por_score, _par_travado)
+    # destravar explicito no veredito (grupo) repassado ao definir_vaga_b2:
+    # o pre-check acima ja libera a trava, mas se essa liberacao falhar
+    # em silencio o repasse ainda autoriza a troca da vaga travada.
     ok_rot = bool(_seguro(_SENTIMENTO_MOD.definir_vaga_b2,
                           _estudos_b2_get_estrito, _assistente_b2_existe,
                           _assistente_b2_put, par, motivo,
                           travar=(LEQUE_TRAVA_SEMENTE["motivo"]
-                                  if par == LEQUE_TRAVA_SEMENTE["par"] else None)))
+                                  if par == LEQUE_TRAVA_SEMENTE["par"] else None),
+                          destravar=bool((veredito or {}).get("destravar"))))
     if not ok_rot:
         # NB5: o par ja pode estar no leque (a sugestao repetiu o
         # par da vaga) — nesse caso nao e falha no B2, e "ja esta
