@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261211-075232-969D",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Sem candidato com score: só altas bruscas, mesmo quadro da varredura anterior. AT +241% segue short squeeze em andamento (OI +264%, 75% das liquidações de shorts, sem notícia catalisadora); shortar squeeze sem reversão confirmada e sem R:R viola as regras quant. BTW +80% também desaconselha short nela agora. Leque BTW+ALLO mantido.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T07:55:00-03:00"
+}
