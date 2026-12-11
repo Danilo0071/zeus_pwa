@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261211-145004-051C",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "ATUSDT",
+      "motivo": "Score +4 (4/4), +266% em 24h, vol US$ 685M, funding 0,005%/8h sem adversidade; preço US$ 0,1526 e klines confirmados na demo às 14:51. Reafirma o veredito AA03 (14:09): a troca para o AT não persistiu no leque (ainda BTW+ALLO). Ocupa a vaga do ALLO, a mais antiga não travada; BTW segue travada."
+    },
+    "motivo": "AT é o candidato mais forte da varredura (score +4, +266% em 24h, vol US$ 685M, funding neutro) e tem preço e klines na demo. MINIMAX (+4) foi descartado: sem preço na demo (ticker vazio, klines erro -1122). Cautela: é short squeeze sem catalisador declarado (pico US$ 0,1726, agora ~US$ 0,15); a entrada no ciclo exige score fresco ≥+3 e R:R ≥1,8x.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T14:53:00-03:00"
+}
