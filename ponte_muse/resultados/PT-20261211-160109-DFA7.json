@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261211-160109-DFA7",
+  "status": "pronto",
+  "veredito": {
+    "acao": "BUY",
+    "motivo": "BUY BARDUSDT: score +4 (4/4 alinhados), tendência de alta em 15m/1h/4h, acima da EMA200 (+21,65%), funding -1,5% a favor do LONG (shorts pagam) e OI em alta com liquidação de shorts — contexto reforça a entrada. R:R líquido ~1,90x (alvo 6,00% / stop 3,00%, custo ~0,10%), acima do piso de 1,8x. Cautela: +33% em 24h, entrada perto do topo do dia; margem no teto do grupo (20%), sem 40%.",
+    "vaga": null,
+    "margem_max_pct": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T16:05:25-03:00"
+}
