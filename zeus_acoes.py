@@ -684,6 +684,86 @@ def _registrar(prompt, resposta):
         pass
 
 
+def _loop_tarefas_executar_app(prompt, loop_mod):
+    """Executa o loop nativo de tarefas no app (modo criador).
+
+    Mesmo contrato do runner do bot: execucao = busca real do app +
+    sintese da LLM; criacao/priorizacao via ``get_llm_response``;
+    proposta de codigo so e PREPARADA por ``_zf_agentes_evoluir``
+    (mesmo portao CONFIRMAR/CANCELAR) e o loop pausa. Nunca levanta.
+    """
+    g, ss = _G, st.session_state
+    sid = ss.session_id
+    objetivo = loop_mod.extrair_objetivo_loop(prompt)
+    if not objetivo:
+        return ("Me diz o objetivo do loop — por exemplo: “sou seu criador "
+                "Danilo, trabalha em loop para achar os melhores frameworks "
+                "de agentes”.")
+    def _llm_app(prompt_llm):
+        try:
+            ok, resp, _prov, _erros = g["get_llm_response"](
+                sid, prompt_llm, ss.get("model_sel", "groq"))
+        except Exception:
+            return ""
+        return resp if (ok and resp) else ""
+    def _fn_executar(tarefa):
+        desc = (tarefa.get("descricao") if isinstance(tarefa, dict)
+                else str(tarefa))
+        evidencias = []
+        try:
+            busca = g["_executar_busca_real_app"](desc)
+        except Exception:
+            busca = None
+        if busca and busca.get("itens"):
+            try:
+                evidencias = [g.get("_busca_real").formatar_lista_verificada(busca)]
+            except Exception:
+                evidencias = []
+        sintese = _llm_app(loop_mod.prompt_sintese_execucao(
+            objetivo, desc, evidencias))
+        return loop_mod.interpretar_sintese_execucao(sintese, evidencias)
+    def _fn_criar(objetivo_l, tarefa, resultado, atuais):
+        return loop_mod.parsear_tarefas(_llm_app(
+            loop_mod.prompt_criar_tarefas(objetivo_l, tarefa, resultado,
+                                          atuais)))
+    def _fn_priorizar(objetivo_l, tarefas):
+        return loop_mod.parsear_ordem(
+            _llm_app(loop_mod.prompt_priorizar(objetivo_l, tarefas)), tarefas)
+    def _fn_propor(tema):
+        portao = {"aplicar": False,
+                  "motivo": "portão fechado: falta avaliação da Muse, "
+                            "confirmação CONFIRMAR/CANCELAR no Telegram"}
+        try:
+            _mod_c = g.get("_cerebro_criador")
+            if _mod_c is not None:
+                portao = _mod_c.decidir_aplicacao_codigo(
+                    decisao_danilo=True, avaliacao_muse=False,
+                    confirmacao=False)
+        except Exception:
+            pass
+        fn_evoluir = g.get("_zf_agentes_evoluir")
+        if callable(fn_evoluir):
+            try:
+                msg = fn_evoluir(tema)
+            except Exception as exc:
+                msg = "❌ Não consegui preparar a proposta: %s" % exc
+        else:
+            msg = ("Proposta '%s' pronta para preparar: diga no Telegram "
+                   "“zeus evoluir %s” e confirme com CONFIRMAR." % (tema, tema))
+        return {"tema": tema, "status": "aguardando_confirmacao",
+                "mensagem": msg, "portao": portao}
+    try:
+        resultado = loop_mod.executar_loop(
+            objetivo, _fn_executar, fn_criar=_fn_criar,
+            fn_priorizar=_fn_priorizar, fn_propor=_fn_propor)
+    except Exception as exc:
+        return "❌ O loop de tarefas falhou: %s" % exc
+    try:
+        return loop_mod.formatar_resumo_loop(resultado)
+    except Exception:
+        return "🔁 Loop de tarefas concluído."
+
+
 def _chat_normal(prompt: str) -> str:
     g, ss = _G, st.session_state
     sid = ss.session_id
@@ -744,6 +824,25 @@ def _chat_normal(prompt: str) -> str:
         ss.last_info = "🔍 Busca real: nada verificado"
         return _resp_honesta
 
+    # LOOP DE TAREFAS (modo criador): so dispara com a frase no turno
+    # + intencao de loop. Vai ANTES da memoria direta e do enriquecimento
+    # web (o loop faz a propria busca real por tarefa). Sem modo ou sem
+    # loop, nada muda. O trade nao passa aqui (o gatilho exclui trade).
+    # ``_dec`` so existe quando o cerebro carregou: o acesso e guardado.
+    _loop_mod = g.get("_loop_tarefas")
+    _loop_modo = False
+    try:
+        _loop_modo = bool(_dec.get("modo_criador"))
+    except Exception:
+        _loop_modo = False
+    if (_loop_mod is not None and _loop_modo
+            and _loop_mod.eh_intencao_loop(prompt)):
+        _resp_loop = _loop_tarefas_executar_app(prompt, _loop_mod)
+        ss.messages.append({"role": "assistant", "content": _resp_loop})
+        g["add_message"](sid, "user", prompt)
+        g["add_message"](sid, "assistant", _resp_loop)
+        ss.last_info = "🔁 Loop de tarefas (modo criador)"
+        return _resp_loop
     if _busca_real_aplica:
         direta, fato_direto, score_direto = None, None, None
     else:
