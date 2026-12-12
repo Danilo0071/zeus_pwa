@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-120655-CB32",
+  "status": "pronto",
+  "veredito": {
+    "acao": "BUY",
+    "motivo": "BUY +4 (4/4), 15m/1h/4h em alta, engulfing, RSI 63,2, volume 0,95x (vigia 1,15x) acima do piso 0,85x e funding -0,019% pagando o LONG. Plano stop 3%/alvo 6%: R:R liquido ~1,9x, R limitado ao teto de 0,40% (~US$ 18,7 sobre saldo 4.680,98). Margem nao elevada a 40%: +28% em 24h, preco perto da maxima/resistencia 21,45, movimento estendido sem catalisador especifico.",
+    "vaga": null,
+    "margem_max_pct": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T12:08:14-03:00"
+}
