@@ -337,6 +337,18 @@ STOP_MAX_PCT = float(os.getenv("STOP_MAX_PCT", "3.0"))
 ATR_STOP_MULT = float(os.getenv("ATR_STOP_MULT", "2.0"))
 RR_MINIMO = max(1.8, float(os.getenv("RR_MINIMO", "1.8")))          # relação mínima risco:retorno (1 : 1,8)
 ALVO_RR = max(RR_MINIMO, float(os.getenv("ALVO_RR", "2.0")))       # take profit = stop x RR (nunca abaixo do mínimo)
+# Stop/alvo flexíveis do veredito (autonomia Equipe Zeus, Danilo 12/12 13:00): a analista pode
+# definir stop_pct/tp_pct por trade no veredito de entrada/boato. Limites DUROS no bot (não via
+# env, para nenhum ambiente alargar além do desenho): fora deles, os campos são ignorados e vale
+# o padrão 2xATR. Travas fixas intactas: demo, kill-switch, teto de perda por trade 0,40%.
+STOP_VEREDITO_MIN_PCT = 1.2
+STOP_VEREDITO_MAX_PCT = 6.0
+TP_VEREDITO_MIN_PCT = 1.0
+TP_VEREDITO_MAX_PCT = 12.0
+# Piso R:R do veredito = RR_MINIMO (1,8) para TODOS os scores, sem exceção:
+# a exceção 1,0x p/ |score|==4 foi removida após revisão do Manos (issue #157,
+# 12/12) — conflitava com os pisos rígidos de RR_MINIMO e não tinha validação
+# fora da amostra.
 RISCO_POR_TRADE_PCT = float(os.getenv("RISCO_POR_TRADE_PCT", "0.5"))  # % do saldo arriscado se o stop bater
 COOLDOWN_APOS_STOP_SEG = int(os.getenv("COOLDOWN_APOS_STOP_SEG", "60"))  # cooldown SÓ após STOP_LOSS (lucro: sem cooldown)
 COOLDOWN_ORDEM_SEG = COOLDOWN_APOS_STOP_SEG
@@ -3446,6 +3458,60 @@ def _planejar_stop_alvo(atr_pct, lado=None, funding_pct=None):
     return sl, tp, custo_total, ok
 
 
+def _numero_veredito(valor):
+    """Número finito do veredito ou None. bool não é número aqui (True=1
+    viraria stop de 1% por acidente); texto numérico também não — o
+    veredito é JSON tipado, campo fora do tipo é campo inválido."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    valor = float(valor)
+    return valor if math.isfinite(valor) else None
+
+
+def _validar_stop_tp_veredito(stop_pct, tp_pct):
+    """Valida stop_pct/tp_pct opcionais do veredito (entrada/boato).
+
+    Devolve (stop, tp) válidos ou (None, None). Regras (limites duros):
+    stop entre STOP_VEREDITO_MIN_PCT e STOP_VEREDITO_MAX_PCT; tp entre
+    TP_VEREDITO_MIN_PCT e TP_VEREDITO_MAX_PCT; tp >= RR_MINIMO (1,8) x
+    stop para TODOS os scores, sem exceção (a exceção 1,0x p/ |score|==4
+    foi removida após revisão do Manos, issue #157 12/12).
+    Só stop (sem tp): tp = stop x ALVO_RR (2:1), teto TP_VEREDITO_MAX_PCT.
+    Só tp (sem stop): inválido — o stop é a âncora de risco; sem ele,
+    vale o padrão inteiro. Qualquer inválido devolve (None, None): quem
+    chama usa o padrão 2xATR — a entrada NUNCA é rejeitada por isto e
+    nada é alargado além dos limites (sem clamp silencioso)."""
+    stop = _numero_veredito(stop_pct)
+    if stop is None:
+        return None, None
+    if stop < STOP_VEREDITO_MIN_PCT - 1e-9 or stop > STOP_VEREDITO_MAX_PCT + 1e-9:
+        return None, None
+    if tp_pct is None:
+        tp = min(TP_VEREDITO_MAX_PCT, stop * ALVO_RR)
+    else:
+        tp = _numero_veredito(tp_pct)
+        if tp is None:
+            return None, None
+        if tp < TP_VEREDITO_MIN_PCT - 1e-9 or tp > TP_VEREDITO_MAX_PCT + 1e-9:
+            return None, None
+    if tp < stop * RR_MINIMO - 1e-9:
+        return None, None
+    return round(stop, 4), round(tp, 4)
+
+
+def _resolver_stop_tp(stop_padrao, tp_padrao, veredito):
+    """Resolve o stop/alvo efetivos da entrada: campos válidos do
+    veredito vencem o padrão 2xATR; ausentes/inválidos mantêm o padrão
+    EXATAMENTE como hoje. Devolve (stop_pct, tp_pct, origem), origem
+    "veredito" ou "padrao_atr" (auditoria no estado/ledger)."""
+    veredito = veredito if isinstance(veredito, dict) else {}
+    stop, tp = _validar_stop_tp_veredito(
+        veredito.get("stop_pct"), veredito.get("tp_pct"))
+    if stop is None:
+        return stop_padrao, tp_padrao, "padrao_atr"
+    return stop, tp, "veredito"
+
+
 # ================= POSIÇÃO / ORDENS =================
 # ---- Multi-ativo: chaves de estado por símbolo, listas de símbolos e filtros por símbolo ----
 def _k(chave, simbolo=None):
@@ -5707,6 +5773,13 @@ _BOATO_BONUS = {}  # par -> (boato_id, delta, expira_ts): bonus de score do
 # gatilho boato (>=60%) para a avaliacao da entrada no ciclo seguinte
 # (E-B4). Expira em 24h (janela do boato) ou quando a moeda sai da vaga.
 
+_STOP_TP_VEREDITO_PENDENTE = {}  # par -> (stop_pct, tp_pct, expira_ts): stop/alvo
+# validados do veredito entrada_boato. O boato nao executa a entrada (so
+# rotaciona a vaga; a entrada vem no ciclo seguinte como job entrada) —
+# o par fica pendente por ate 24h e e consumido pela proxima entrada
+# daquele simbolo SE o veredito dela nao trouxer stop_pct/tp_pct proprios
+# (o veredito da entrada sempre vence o pendente do boato).
+
 _BOATOS_DECISAO_ENVIADA = set()  # boato_id cuja decisao final ja foi avisada no Telegram
 _SENTIMENTO_AVALIADOS_LOCAL = set()  # boato_id avaliados pelo gatilho (dedup local da varredura viva; espelho em assistente_estado.json)
 _SENTIMENTO_LIVE_REGISTROS = []  # ultimo lote transitorio; nunca persiste no B2
@@ -7662,6 +7735,9 @@ def _trade_executar_entrada_aprovada(ctx):
     # da Muse traz valor acima de 20% (até 40%); None = padrão do grupo (20%).
     # O caminho síncrono não passa a chave — fica no padrão, como sempre.
     margem_max_pct = ctx.get("margem_max_pct")
+    # Origem do stop/alvo ("veredito" | "padrao_atr"); caminho sincrono
+    # nao passa a chave e fica no padrao, como sempre.
+    stop_tp_origem = ctx.get("stop_tp_origem") or "padrao_atr"
     fechando = pos_atual != 0 and ((pos_atual > 0 and acao == "SELL") or (pos_atual < 0 and acao == "BUY"))
     if fechando:
         qtd_final = abs(pos_atual)
@@ -7682,7 +7758,11 @@ def _trade_executar_entrada_aprovada(ctx):
             _registrar_wait(log_acao, decisao["motivo"], preco)
             return decisao
 
-    # Trava final anti-taxa / risco-retorno, imediatamente antes de abrir qualquer posição nova
+    # Trava final anti-taxa / risco-retorno, imediatamente antes de abrir qualquer posição nova.
+    # Piso R:R: RR_MINIMO (1,8) para TODOS os scores e origens, sem
+    # exceção (a exceção 1,0x p/ veredito |score|==4 foi removida após
+    # revisão do Manos, issue #157 12/12). A trava anti-taxa (alvo >=
+    # FATOR_TAXA_MIN x custo) vale sempre.
     if not fechando and stop_pct and tp_pct:
         custo_pre = _custo_total_taxas_pct(acao, sinal.get("funding_pct") if sinal else None)
         if tp_pct < FATOR_TAXA_MIN * custo_pre or tp_pct < stop_pct * RR_MINIMO - 1e-9:
@@ -7801,6 +7881,7 @@ def _trade_executar_entrada_aprovada(ctx):
                 _k("parcial_50_feita", simbolo): False,  # L2: parcial de 50% ainda não executada
                 _k("parcial_fator", simbolo): 1.0,  # L2: escala dos degraus (0,5 após a parcial)
                 _k("sl_pct", simbolo): stop_pct,
+                _k("stop_tp_origem", simbolo): stop_tp_origem,  # auditoria: veredito x padrao_atr
                 _k("risco_r_usdt", simbolo): round(abs(qtd_final) * preco * stop_pct / 100.0, 6) if stop_pct else None,  # escada §3: R efetivo da posicao (orcamento de risco em USDT)
                 _k("tp_pct", simbolo): tp_pct,
                 _k("pico_pct", simbolo): 0.0,
@@ -7827,6 +7908,7 @@ def _trade_executar_entrada_aprovada(ctx):
             "qtd": qtd_final, "margem_usdt": round(qtd_final * preco / float(LEVERAGE), 4),
             "score": (sinal or {}).get("score"), "limiar": (lim_entrada or {}).get("limiar"),
             "stop_pct": stop_pct, "tp_pct": tp_pct, "motivo": decisao.get("motivo", ""),
+            "stop_tp_origem": stop_tp_origem,
             "fechando": bool(fechando), "margem_max_pct": margem_max_pct})
         _seguro(_antecipacao_heartbeat_marcar, "antecipacao_ultima_decisao_ts")  # P5
         _seguro(_antecipacao_checar_cegueira)  # P5: alerta se ha >1h sem analise ao vivo
@@ -7842,6 +7924,7 @@ def _trade_executar_entrada_aprovada(ctx):
                     extras={"score": (sinal or {}).get("score"),
                             "limiar": (lim_entrada or {}).get("limiar"),
                             "stop_pct": stop_pct, "tp_pct": tp_pct,
+                            "stop_tp_origem": stop_tp_origem,
                             "margem_max_pct": margem_max_pct,
                             "origem": (ponte_info or {}).get("origem") or "sincrono"})
             _pnl_ent = _pnl_realizado_das_pernas(simbolo, _pernas_da_ordem(ordem))
@@ -15530,11 +15613,37 @@ def _ponte_trade_aplicar_entrada(entrega):
     estado = carregar_estado()
     prop_vaga = veredito.get("vaga") or veredito.get("segunda_vaga") or {}
     ponte_info["revalidado"] = True
+    # Stop/alvo flexiveis (Equipe Zeus): campos validos do veredito vencem
+    # o padrao 2xATR do sel; sem campos validos, um pendente valido do
+    # boato (<=24h) e consumido; senao, padrao identico ao de hoje.
+    # Piso R:R = RR_MINIMO (1,8) p/ todos os scores, sem excecao.
+    stop_efetivo, tp_efetivo, stop_tp_origem = _resolver_stop_tp(
+        sel.get("sl_pct"), sel.get("tp_alvo"), veredito)
+    if stop_tp_origem == "padrao_atr":
+        _pend = _STOP_TP_VEREDITO_PENDENTE.pop(simbolo, None)
+        if _pend and _pend[2] > time.time():
+            _s_pend, _t_pend = _validar_stop_tp_veredito(
+                _pend[0], _pend[1])
+            if _s_pend is not None:
+                stop_efetivo, tp_efetivo = _s_pend, _t_pend
+                stop_tp_origem = "veredito_boato"
+    if stop_tp_origem != "padrao_atr":
+        # Consistencia: gerente de risco/dimensionamento leem sel.sl_pct —
+        # sem isto eles avaliariam o stop padrao com a quantidade ja
+        # dimensionada pelo stop do veredito (teto registrado errado e
+        # margem conferida com quantidade maior que a real).
+        sel = dict(sel)
+        sel["sl_pct"] = stop_efetivo
+        sel["tp_alvo"] = tp_efetivo
+    ponte_info["stop_pct"] = stop_efetivo
+    ponte_info["tp_pct"] = tp_efetivo
+    ponte_info["stop_tp_origem"] = stop_tp_origem
     decisao = _trade_executar_entrada_aprovada({
         "simbolo": simbolo, "acao": lado, "sel": sel, "sinal": sinal,
         "decisao": decisao, "saldo_usdt": saldo_usdt, "abertas": abertas,
         "capital_disp": capital_disp, "preco": preco,
-        "stop_pct": sel.get("sl_pct"), "tp_pct": sel.get("tp_alvo"),
+        "stop_pct": stop_efetivo, "tp_pct": tp_efetivo,
+        "stop_tp_origem": stop_tp_origem,
         "sent_lev": sent_lev, "vigia_opiniao": vigia_opiniao,
         "prop_vaga": prop_vaga, "log_acao": log_acao, "av": av,
         "res_detalhado": res_detalhado,
@@ -15656,6 +15765,16 @@ def _ponte_trade_aplicar_entrada_boato(entrega):
         alerta, par, boato_id, score_tec, delta, score_aj, limiar, lado,
         contribs, motivo_v, saldo_usdt, capital_disp, abertas,
         res_detalhado, sel, preco, margem_max_pct=margem_max_pct)
+    # Stop/alvo do veredito do boato: o boato nao executa a entrada (so
+    # rotaciona a vaga) — se aprovado e os campos forem validos (piso
+    # R:R 1,8 p/ todos os scores), ficam pendentes p/ a entrada do ciclo
+    # seguinte. Invalido/ausente: nada pendente, padrao 2xATR como hoje.
+    if _decisao[0] == "aprovado":
+        _s_boato, _t_boato = _validar_stop_tp_veredito(
+            veredito.get("stop_pct"), veredito.get("tp_pct"))
+        if _s_boato is not None:
+            _STOP_TP_VEREDITO_PENDENTE[par] = (
+                _s_boato, _t_boato, time.time() + 86400)
     _sentimento_gatilho_boato_finalizar(alerta, par, boato_id, _decisao)
     log("[PonteTrade] boato %s: veredito aplicado -> %s (job %s%s)."
         % (par, _decisao[0], job_id,
