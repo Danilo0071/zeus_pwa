@@ -482,6 +482,22 @@ ALLOWLIST_PADROES = [
         "intervalo_min_seg": 0,
         "retencao": "o usuário decide; o job nunca apaga cofre/ sozinho",
     }),
+    # Ledger append-only de trades (12/12, desenho do Manos issue #157,
+    # Sim do Danilo): um objeto imutável por evento em
+    # trades/<trade_id>/<event_id>.json. Leitor: humano/CEO (diagnóstico
+    # job->ordem->fills->resultado; o bot só escreve, nunca lê de volta —
+    # zero download no caminho do trade). PUT é Classe A; volume baixo
+    # (poucos eventos por trade, JSON pequeno). Não colide com a denylist
+    # trades/log_*.json (um nível só; aqui são dois níveis).
+    (re.compile(r"^trades/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.json$"), {
+        "proposito": "Ledger de trades: evento imutável por arquivo "
+                     "(decisão, ACK, fills, parcial, saída, erro).",
+        "leitor": "humano/CEO (diagnóstico e reconciliação); escritor "
+                  "bot: _ledger_emitir via b2_salvar (best-effort)",
+        "max_bytes": 256 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "append-only; poda só com backup verificado (job)",
+    }),
     (re.compile(r"^diagnostico/_ping\.txt$"), {
         "proposito": "Ping de diagnóstico (teste de escrita, 1 chave).",
         "leitor": "app.py: zf_diagnostico_rapido (só verifica se escreveu)",
