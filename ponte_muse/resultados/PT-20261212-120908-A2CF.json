@@ -1,0 +1,11 @@
+{
+  "job_id": "PT-20261212-120908-A2CF",
+  "status": "pronto",
+  "veredito": null,
+  "arquivo": null,
+  "mime": null,
+  "texto": "Evento entrada GIGGLEUSDT BUY +4 (4/4) a 20,94, qtd 5,96, margem 62,40 USDT, stop 3,0%, alvo 6,0% (R:R bruto 2:1). Primeiro trade executado do dia 12/12 — a ponte e o bot provaram na prática, não só no veredito. Acertos do setup: 15m/1h/4h alinhados em alta, engulfing, RSI 63,2 sem extremo, volume 0,95x acima do piso de 0,85x (lição do BARD aplicada: nada de volume fraco dispensado) e funding -0,019% pagando o LONG, ou seja, o carrego ajuda em vez de corroer. Riscos a vigiar: stop no teto do clamp (3,0%) é largo, então a proteção parcial/breakeven precisa armar antes de devolver lucro aberto (lição do BARD: +5,7 aberto virando -8,55); margem efetiva bem abaixo do teto de 40% autorizado para +4, logo o ganho no alvo (~US$ 7,5 bruto sobre o nocional) sozinho não cobre a meta dobrada de +US$ 30 do dia — vai precisar de sequência de bons trades, sem forçar entrada. Não fazer: não alargar stop, não transformar em esperança se reverter do topo; fazer: deixar o plano rodar, proteger lucro aberto e registrar o fechamento contra o saldo (prova é o saldo, não o PnL parcial).",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T12:14:18-03:00"
+}
