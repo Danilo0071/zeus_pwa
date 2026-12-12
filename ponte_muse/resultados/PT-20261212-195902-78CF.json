@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-195902-78CF",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Manter leque ENA+LTC (LTC LONG aberto, ENA na zona 0,096-0,098 aguardando volume >=0,85x). SKYAI -4 SELL a -26,16%/24h e KITE -4 a -19,27%/24h sao short no fundo apos dump, em bounce de sabado com funding negativo; sem repique estudado nem R:R liquido >=1,8x, padrao de perseguir queda. Poucas entradas, valores altos: nao gastar vaga; reserva segue XRP LONG e SEI short so em repique antes do unlock.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T20:00:26-03:00"
+}
