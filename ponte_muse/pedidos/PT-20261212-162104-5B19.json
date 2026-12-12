@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261212-162104-5B19",
+  "criado_em": "2026-12-12T16:21:04-03:00",
+  "criado_ts": 1797103264.5660627,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada LTCUSDT #1 1797103264",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, LTCUSDT): [LTCUSDT] [+4] LTC BUY +4/4 (15m/1h/4h alta, RSI 57 sem sobrecompra, mom2h +0,79%, -0,72%/24h sem pump esticado), moeda da leitura de recuperacao (acumulac",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "BUY",
+    "preco_entrada": 39.75,
+    "qtd": 3.765,
+    "margem_usdt": 74.8294,
+    "score": 4,
+    "limiar": 1,
+    "stop_pct": 2.5,
+    "tp_pct": 5.0,
+    "motivo": "[LTCUSDT] [+4] LTC BUY +4/4 (15m/1h/4h alta, RSI 57 sem sobrecompra, mom2h +0,79%, -0,72%/24h sem pump esticado), moeda da leitura de recuperacao (acumulac",
+    "stop_tp_origem": "veredito",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797103264,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
