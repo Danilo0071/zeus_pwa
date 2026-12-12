@@ -1,0 +1,32 @@
+{
+  "job_id": "PT-20261212-120908-A2CF",
+  "criado_em": "2026-12-12T12:09:08-03:00",
+  "criado_ts": 1797088148.3189075,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada GIGGLEUSDT #1 1797088148",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, GIGGLEUSDT): [GIGGLEUSDT] [+4] BUY +4 (4/4), 15m/1h/4h em alta, engulfing, RSI 63,2, volume 0,95x (vigia 1,15x) acima do piso 0,85x e funding -0,019% pagando o LONG. Plano",
+  "dados": {
+    "simbolo": "GIGGLEUSDT",
+    "lado": "BUY",
+    "preco_entrada": 20.94,
+    "qtd": 5.96,
+    "margem_usdt": 62.4012,
+    "score": 4,
+    "limiar": 1,
+    "stop_pct": 3.0,
+    "tp_pct": 6.0,
+    "motivo": "[GIGGLEUSDT] [+4] BUY +4 (4/4), 15m/1h/4h em alta, engulfing, RSI 63,2, volume 0,95x (vigia 1,15x) acima do piso 0,85x e funding -0,019% pagando o LONG. Plano",
+    "fechando": false,
+    "margem_max_pct": null,
+    "evento": "entrada",
+    "ts": 1797088148,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
