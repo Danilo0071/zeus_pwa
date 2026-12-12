@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261212-104147-1C8B",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "RIVERUSDT",
+      "motivo": "Score +4 (4/4), +39,05% em 24h com volume US$ 556M e funding 0,0327%/8h nao adverso; entra no leque para monitoramento no lugar da vaga mais antiga/fraca (AT, vol 0,28x). Alta ja esticada: isto NAO autoriza entrada — entrada exige analise propria, sem perseguir o topo."
+    },
+    "motivo": "ACEITAR p/ leque/monitoramento: RIVER +4, volume forte e funding moderado; risco de extensao apos +39% fica para o veredito de entrada, que pode dar WAIT. POWER mantida.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T10:43:48-03:00"
+}
