@@ -347,6 +347,26 @@ def _veredito_margem_max_pct(valor, motivo):
     return float(num)
 
 
+def _veredito_stop_tp_pct(valor, minimo, maximo):
+    """Stop/alvo do veredito (% do preco) ou None.
+
+    Autonomia da Equipe Zeus sobre stop/risco por trade (Danilo
+    2026-12-12 13:00): a analista pode definir stop_pct/tp_pct no
+    veredito de entrada/entrada_boato. Aqui e so sanidade de
+    transporte — stop_pct em [1,2; 6,0], tp_pct em [1,0; 12,0];
+    invalido (nao-numerico, bool, NaN/inf, fora da faixa) -> None:
+    o campo e ignorado e o veredito continua valido. A regra fina
+    (piso R:R 1,8 p/ todos os scores, so-stop vira 2:1, so-tp
+    ignorado) e do bot; sem os campos, vale o padrao 2xATR.
+    """
+    num = _veredito_numero(valor)
+    if num is None:
+        return None
+    if num < minimo or num > maximo:
+        return None
+    return float(num)
+
+
 def validar_veredito(tipo, veredito, contexto=None):
     """Valida (e normaliza) o veredito de um job de trade.
 
@@ -360,11 +380,18 @@ def validar_veredito(tipo, veredito, contexto=None):
 
     - entrada / entrada_boato: ``{"acao": "BUY"|"SELL"|"WAIT",
       "motivo": str, "vaga": {"par": "XXXUSDT", "motivo": str}
-      | null, "margem_max_pct": number 0..40 | null}`` — ``vaga``
+      | null, "margem_max_pct": number 0..40 | null,
+      "stop_pct": number 1,2..6,0 | null,
+      "tp_pct": number 1,0..12,0 | null}`` — ``vaga``
       (alias ``segunda_vaga`` aceito) so em ``entrada``;
       ``margem_max_pct`` ausente/null = teto do grupo
       (20% do saldo); acima de 20 so vale com motivo (decisao do Danilo
       2026-12-10: so a Muse libera ate 40%); invalido = ignorado (20%).
+      ``stop_pct``/``tp_pct`` opcionais (autonomia Equipe Zeus, Danilo
+      2026-12-12 13:00): aqui so sanidade de transporte (faixas acima);
+      invalido = ignorado (null), sem invalidar o veredito. A regra
+      fina (piso R:R 1,8 p/ todos os scores) e do bot; ausentes =
+      padrao 2xATR.
       O lado oposto ao esperado NAO e erro aqui: o bot trata como WAIT
       (veto), igual ao caminho sincrono.
     - hold_escolha: ``{"moeda": "XXXUSDT"|null, "alvo_pct": number|null,
@@ -421,6 +448,10 @@ def validar_veredito(tipo, veredito, contexto=None):
             "segunda_vaga": segunda_vaga,
             "margem_max_pct": _veredito_margem_max_pct(
                 veredito.get("margem_max_pct"), motivo_txt),
+            "stop_pct": _veredito_stop_tp_pct(
+                veredito.get("stop_pct"), 1.2, 6.0),
+            "tp_pct": _veredito_stop_tp_pct(
+                veredito.get("tp_pct"), 1.0, 12.0),
         }
 
     if tipo == "hold_escolha":
