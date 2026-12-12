@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-181709-494F",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Manter leque de recuperacao ENAUSDT+LTCUSDT. 1000000MOGUSDT SELL -4 ja caiu -25,52%/24h e SKYAIUSDT -23,55%/24h: short esticado no suporte, padrao FIGHT/SHELL, R:R ruim sem catalisador fresco. Nao trocar vaga boa por dump esticado.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T18:19:14-03:00"
+}
