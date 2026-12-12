@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-003309-EC4D",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Manter leque AT+POWER: RIVER +3 apos +46,4% em 24h e perseguicao de pump (mom2h 0, licao BARD/RIVER); KITE -3 ja -30% com volume US$21,7M, bem abaixo de POWER (US$237M) e AT (US$904M), RSI sem alinhar. Nenhum supera as vagas atuais.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T00:59:00-03:00"
+}
