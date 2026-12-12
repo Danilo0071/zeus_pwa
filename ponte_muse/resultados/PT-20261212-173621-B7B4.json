@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-173621-B7B4",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "SKYAI -4 e KITE -4 ja cairam -21,74% e -17,59% em 24h: short esticado no fundo, padrao FIGHT/SHELL, sem catalisador e funding irrisorio (0,005%/8h). Leque de recuperacao ENA+LTC mantido; nao trocar vaga por perseguir queda.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T17:37:08-03:00"
+}
