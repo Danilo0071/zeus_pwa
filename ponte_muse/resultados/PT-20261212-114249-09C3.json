@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-114249-09C3",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "DYM +4 mas ja +34,9% em 24h sem catalisador encontrado na busca fresca (movimento estendido, padrao BARD/SHELL de perseguir topo); volume US$36M bem abaixo de AT/POWER e ACEITAR trocaria a vaga mais antiga (AT +4). MOG -4 tambem estendido (-32,2%). Manter leque AT+POWER.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T11:44:56-03:00"
+}
