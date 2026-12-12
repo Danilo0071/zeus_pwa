@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-191818-4B38",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "IGNORAR: KITEUSDT SELL -4 ja -19,99% em 24h e 1000000MOGUSDT -19,62% - short esticado no fundo, risco de reversao/squeeze sem catalisador fresco, padrao FIGHT/SHELL ja recusado hoje. Leque de recuperacao ENAUSDT+LTCUSDT preservado.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T19:19:11-03:00"
+}
