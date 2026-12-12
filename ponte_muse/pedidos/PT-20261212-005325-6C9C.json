@@ -1,0 +1,180 @@
+{
+  "job_id": "PT-20261212-005325-6C9C",
+  "criado_em": "2026-12-12T00:53:25-03:00",
+  "criado_ts": 1797047605.6544764,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere KITEUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: ATUSDT, POWERUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato KITEUSDT SELL: score -3 (limiar minimo 3), variacao 24h -33.55%, volume 24h US$ 23873350; funding -0.0388%/8h.\nCandidato 1000000MOGUSDT SELL: score -3 (limiar minimo 3), variacao 24h -27.68%, volume 24h US$ 6755202; funding 0.0050%/8h.\nMudanca brusca: ATUSDT virou de score -1 para +2 (lado BUY).\nMudanca brusca: ATUSDT variou +275.01% em 24h (volume 24h US$ 910963530).\nMudanca brusca: RIVERUSDT variou +44.47% em 24h (volume 24h US$ 272797007).\nMudanca brusca: POWERUSDT variou -34.30% em 24h (volume 24h US$ 233373593).\nMudanca brusca: KITEUSDT variou -33.55% em 24h (volume 24h US$ 23873350).\nMudanca brusca: BARDUSDT variou +30.08% em 24h (volume 24h US$ 119870017).\nMudanca brusca: 1000000MOGUSDT variou -27.68% em 24h (volume 24h US$ 6755202).\nEscaneados: 249 pares liquidos; analisados a fundo: 6; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "KITEUSDT",
+        "lado": "SELL",
+        "score_tecnico": -3,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": 0,
+          "mom2h": -1
+        },
+        "preco": 0.0785,
+        "variacao_24h_pct": -33.55,
+        "volume_24h_usdt": 23873349.76,
+        "funding_pct": -0.0388,
+        "funding_adverso": false,
+        "motivo": "score -3 (limiar minimo 3), variacao 24h -33.55%, volume 24h US$ 23873350"
+      },
+      {
+        "par": "1000000MOGUSDT",
+        "lado": "SELL",
+        "score_tecnico": -3,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": 0,
+          "mom2h": -1
+        },
+        "preco": 0.0478,
+        "variacao_24h_pct": -27.68,
+        "volume_24h_usdt": 6755201.97,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score -3 (limiar minimo 3), variacao 24h -27.68%, volume 24h US$ 6755202"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "ATUSDT",
+        "tipo": "virada_score",
+        "score_anterior": -1,
+        "score": 2,
+        "lado": "BUY"
+      },
+      {
+        "par": "ATUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 275.01,
+        "volume_24h_usdt": 910963530.09
+      },
+      {
+        "par": "RIVERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 44.47,
+        "volume_24h_usdt": 272797007.08
+      },
+      {
+        "par": "POWERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -34.3,
+        "volume_24h_usdt": 233373592.74
+      },
+      {
+        "par": "KITEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -33.55,
+        "volume_24h_usdt": 23873349.76
+      },
+      {
+        "par": "BARDUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 30.08,
+        "volume_24h_usdt": 119870016.95
+      },
+      {
+        "par": "1000000MOGUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -27.68,
+        "volume_24h_usdt": 6755201.97
+      }
+    ],
+    "leque": [
+      "ATUSDT",
+      "POWERUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ATUSDT",
+          "motivo": "Score +4 (4/4: EMA15m, EMA1h, RSI e Mom2h alinhados), volume 24h US$ 707M, funding 0,005%/8h neutro e preco confirmado na demo (US$ 0,1506). Troca a vaga nao travada mais antiga (BARD); BTW segue trav",
+          "decidido_ts": 1797015746,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "POWERUSDT",
+          "motivo": "SELL -4 com 4/4 componentes alinhados, -27,71% em 24h com volume de US$ 260,7M e funding neutro (+0,0050%/8h); ocupa a vaga da ALLOUSDT (mais antiga nao travada, sem preco na demo). TAG fica como prox",
+          "decidido_ts": 1797034328,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ATUSDT",
+        "POWERUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 249,
+    "analisados_n": 6,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "ATUSDT",
+        "preco": 0.15229,
+        "variacao_24h_pct": 275.01,
+        "volume_24h_usdt": 910963530.09,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "RIVERUSDT",
+        "preco": 0.9389,
+        "variacao_24h_pct": 44.47,
+        "volume_24h_usdt": 272797007.08,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "POWERUSDT",
+        "preco": 0.09201,
+        "variacao_24h_pct": -34.3,
+        "volume_24h_usdt": 233373592.74,
+        "funding_pct": 0.025
+      },
+      {
+        "par": "KITEUSDT",
+        "preco": 0.07781,
+        "variacao_24h_pct": -33.55,
+        "volume_24h_usdt": 23873349.76,
+        "funding_pct": -0.0388
+      },
+      {
+        "par": "BARDUSDT",
+        "preco": 0.07192,
+        "variacao_24h_pct": 30.08,
+        "volume_24h_usdt": 119870016.95,
+        "funding_pct": -0.4063
+      },
+      {
+        "par": "1000000MOGUSDT",
+        "preco": 0.04735,
+        "variacao_24h_pct": -27.68,
+        "volume_24h_usdt": 6755201.97,
+        "funding_pct": 0.005
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:KITEUSDT:SELL",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
