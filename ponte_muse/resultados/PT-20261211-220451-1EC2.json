@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261211-220451-1EC2",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "RIVER +3 (caiu de +4) ja +42,8% em 24h, recuando da maxima ~US$ 1,07, sem catalisador novo, movimento alavancado e unlock 1,41M em 22/12 - mesmo padrao de fragilidade da BARD e do WAIT das 21:29. Leque AT+POWER segue mais forte (POWER SELL -27% vol US$ 251M). SKYAI +3 tambem ja bombeada (+32,4%). Nada muda.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T22:06:58-03:00"
+}
