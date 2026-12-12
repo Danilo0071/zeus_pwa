@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261211-235238-4D24",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "TAG BUY +4, mas ja +29,56% em 24h (pump em andamento, funding +0,0245%/8h paga o LONG); leque recem-atualizado com SQD SELL -4 e POWER SELL -4 (vol US$ 239,9M, -29,50%). Trocar a POWER pela TAG seria perseguir topo, mesmo padrao de fragilidade da perda da BARD. TAG fica como proximo candidato se houver pullback com confirmacao.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T23:54:54-03:00"
+}
