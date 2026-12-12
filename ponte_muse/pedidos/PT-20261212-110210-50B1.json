@@ -1,0 +1,173 @@
+{
+  "job_id": "PT-20261212-110210-50B1",
+  "criado_em": "2026-12-12T11:02:10-03:00",
+  "criado_ts": 1797084130.00656,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere 1000000MOGUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: RIVERUSDT, POWERUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato 1000000MOGUSDT SELL: score -4 (limiar minimo 3), variacao 24h -34.00%, volume 24h US$ 17587775; funding 0.0048%/8h.\nCandidato GIGGLEUSDT BUY: score +4 (limiar minimo 3), variacao 24h +22.38%, volume 24h US$ 88395334; funding 0.0022%/8h.\nMudanca brusca: DYMUSDT variou +42.97% em 24h (volume 24h US$ 9422689).\nMudanca brusca: RIVERUSDT variou +37.00% em 24h (volume 24h US$ 560557853).\nMudanca brusca: 1000000MOGUSDT variou -34.00% em 24h (volume 24h US$ 17587775).\nMudanca brusca: SQDUSDT variou -29.08% em 24h (volume 24h US$ 26301747).\nMudanca brusca: SHELLUSDT variou +23.51% em 24h (volume 24h US$ 51940241).\nMudanca brusca: GIGGLEUSDT variou +22.38% em 24h (volume 24h US$ 88395334).\nEscaneados: 230 pares liquidos; analisados a fundo: 7; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "1000000MOGUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.0437,
+        "variacao_24h_pct": -34.0,
+        "volume_24h_usdt": 17587775.06,
+        "funding_pct": 0.0048,
+        "funding_adverso": false,
+        "motivo": "score -4 (limiar minimo 3), variacao 24h -34.00%, volume 24h US$ 17587775"
+      },
+      {
+        "par": "GIGGLEUSDT",
+        "lado": "BUY",
+        "score_tecnico": 4,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 1,
+          "mom2h": 1
+        },
+        "preco": 20.07,
+        "variacao_24h_pct": 22.38,
+        "volume_24h_usdt": 88395334.38,
+        "funding_pct": 0.0022,
+        "funding_adverso": false,
+        "motivo": "score +4 (limiar minimo 3), variacao 24h +22.38%, volume 24h US$ 88395334"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "DYMUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 42.97,
+        "volume_24h_usdt": 9422688.65
+      },
+      {
+        "par": "RIVERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 37.0,
+        "volume_24h_usdt": 560557852.67
+      },
+      {
+        "par": "1000000MOGUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -34.0,
+        "volume_24h_usdt": 17587775.06
+      },
+      {
+        "par": "SQDUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -29.08,
+        "volume_24h_usdt": 26301747.04
+      },
+      {
+        "par": "SHELLUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 23.51,
+        "volume_24h_usdt": 51940240.94
+      },
+      {
+        "par": "GIGGLEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 22.38,
+        "volume_24h_usdt": 88395334.38
+      }
+    ],
+    "leque": [
+      "ATUSDT",
+      "POWERUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "RIVERUSDT",
+          "motivo": "Score +4 (4/4), +39,05% em 24h com volume US$ 556M e funding 0,0327%/8h nao adverso; entra no leque para monitoramento no lugar da vaga mais antiga/fraca (AT, vol 0,28x). Alta ja esticada: isto NAO au",
+          "decidido_ts": 1797083202,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "POWERUSDT",
+          "motivo": "SELL -4 com 4/4 componentes alinhados, -27,71% em 24h com volume de US$ 260,7M e funding neutro (+0,0050%/8h); ocupa a vaga da ALLOUSDT (mais antiga nao travada, sem preco na demo). TAG fica como prox",
+          "decidido_ts": 1797034328,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "RIVERUSDT",
+        "POWERUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 230,
+    "analisados_n": 7,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "DYMUSDT",
+        "preco": 0.01261,
+        "variacao_24h_pct": 42.97,
+        "volume_24h_usdt": 9422688.65,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "RIVERUSDT",
+        "preco": 1.1883,
+        "variacao_24h_pct": 37.0,
+        "volume_24h_usdt": 560557852.67,
+        "funding_pct": 0.0252
+      },
+      {
+        "par": "1000000MOGUSDT",
+        "preco": 0.04365,
+        "variacao_24h_pct": -34.0,
+        "volume_24h_usdt": 17587775.06,
+        "funding_pct": 0.0048
+      },
+      {
+        "par": "SQDUSDT",
+        "preco": 0.0099,
+        "variacao_24h_pct": -29.08,
+        "volume_24h_usdt": 26301747.04,
+        "funding_pct": -0.1027
+      },
+      {
+        "par": "SHELLUSDT",
+        "preco": 0.03231,
+        "variacao_24h_pct": 23.51,
+        "volume_24h_usdt": 51940240.94,
+        "funding_pct": -0.0003
+      },
+      {
+        "par": "GIGGLEUSDT",
+        "preco": 20.18,
+        "variacao_24h_pct": 22.38,
+        "volume_24h_usdt": 88395334.38,
+        "funding_pct": 0.0022
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:1000000MOGUSDT:SELL",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
