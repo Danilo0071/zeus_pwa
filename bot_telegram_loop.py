@@ -7036,6 +7036,37 @@ def _estudos_baixar_fresco():
     return "erro", None, None
 
 
+def _leque_decidido_ts_max(dados):
+    """Maior decidido_ts das vagas do leque em `dados`, ou None.
+
+    None quando nao ha leque/vagas ou nenhum decidido_ts numerico
+    (bool nao conta) — nesse caso a guarda anti-regressao do
+    _estudos_salvar nao age (comportamento atual). Nunca levanta."""
+    try:
+        if not isinstance(dados, dict):
+            return None
+        leque = dados.get("leque")
+        if not isinstance(leque, dict):
+            return None
+        vagas = leque.get("vagas")
+        if not isinstance(vagas, list):
+            return None
+        maior = None
+        for vaga in vagas:
+            if not isinstance(vaga, dict):
+                continue
+            ts = vaga.get("decidido_ts")
+            if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+                continue
+            if ts != ts or ts in (float("inf"), float("-inf")):
+                continue
+            if maior is None or ts > maior:
+                maior = float(ts)
+        return maior
+    except Exception:
+        return None
+
+
 def _estudos_salvar(chave, dados):
     """Save de estudos_mercado.json SEM o risco do PUT parcial (B1
     persistente, 2a correcao do LEQUE-R2).
@@ -7078,6 +7109,30 @@ def _estudos_salvar(chave, dados):
             log("[Leque] save de estudos adiado: carga fresca 'erro' "
                 "(nenhum lado legivel).")
             return False
+        # GUARDA ANTI-REGRESSAO DO LEQUE (12/12): varios escritores
+        # carregam o dict inteiro pela leitura intercalada (primeiro
+        # acerto vence, sem comparar frescor), mexem numa chave e
+        # salvam o dict inteiro — um escritor com copia velha
+        # regravava o leque antigo por cima de uma troca ja aplicada
+        # (lost update: GIGGLE/DYM aceitos e desfeitos em 20-40 min).
+        # Sem leitura nova (a carga fresca ja foi feita p/ rotear):
+        # se o leque fresco tem decidido_ts (max das vagas) MAIOR
+        # que o do dict do chamador, o leque fresco vence no dict
+        # salvo; as outras chaves do chamador seguem valendo.
+        # decidido_ts ausente/incomparavel de qualquer lado =
+        # comportamento atual identico. Nao muda o roteamento
+        # so-R2/B2 nem nenhuma outra chave.
+        if _estado == "ok" and isinstance(_frescos, dict):
+            _ts_fresco = _leque_decidido_ts_max(_frescos)
+            _ts_chamador = _leque_decidido_ts_max(dados)
+            if (_ts_fresco is not None and _ts_chamador is not None
+                    and _ts_fresco > _ts_chamador):
+                dados = dict(dados)
+                dados["leque"] = _frescos.get("leque")
+                log("[Leque] guarda anti-regressao: leque fresco "
+                    "(decidido_ts %.0f) mantido sobre o do chamador "
+                    "(%.0f) no save de estudos."
+                    % (_ts_fresco, _ts_chamador))
         if _estado == "criar_r2" or (_estado == "ok" and _fonte == "R2"):
             # O B2 nao contribuiu com a carga: o dict pode nao ter as
             # chaves do B2 — salva SO no R2 + fila de cura (nunca PUT
@@ -15624,6 +15679,12 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
                 _leque_cache.update(ts=0.0, pares=None)
                 log("[Vigia20] vaga definida (fallback cache): %s (%s)."
                     % (par, motivo))
+                # Prova viva da troca (12/12, best-effort): reler
+                # fresco e logar se o par entrou de fato — o
+                # .entregue so prova consumo do veredito.
+                log("[Vigia20] confirmacao pos-ACEITAR %s: %s."
+                    % (par, "no leque" if _seguro(_leque_par_no_leque, par)
+                       else "NAO confirmado no leque fresco"))
                 return True
         except Exception:
             pass
@@ -15638,6 +15699,12 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
         return True
     _leque_cache.update(ts=0.0, pares=None)
     log("[Vigia20] vaga definida: %s (%s)." % (par, motivo))
+    # Prova viva da troca (12/12, best-effort): reler fresco e
+    # logar se o par entrou de fato — o .entregue so prova
+    # consumo do veredito, nao persistencia da vaga.
+    log("[Vigia20] confirmacao pos-ACEITAR %s: %s."
+        % (par, "no leque" if _seguro(_leque_par_no_leque, par)
+           else "NAO confirmado no leque fresco"))
     return True
 
 
