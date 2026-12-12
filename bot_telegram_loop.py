@@ -4302,6 +4302,19 @@ def armar_protecoes_exchange(pos=None, sl_pct=None, tp_pct=None, nivel_stop_pct=
         tp = float(tp_pct or est.get(_k("tp_pct", simbolo)) or sl * ALVO_RR)
         direcao = 1 if pos["qtd"] > 0 else -1
         nivel = float(nivel_stop_pct) if nivel_stop_pct is not None else -sl
+        # Teto explícito também na exchange (12/12): o nível do stop
+        # nunca fica abaixo de -effective_limit (convertido p/ % do
+        # notional, já descontando o custo estimado de taxas p/ o
+        # líquido não passar do teto). Trailing positivo não é tocado.
+        _prior_ex, _cap_ex, _eff_ex = _limite_perda_efetivo(est, pos, simbolo)
+        _notional_ex = abs(pos["qtd"]) * pos["entrada"]
+        if _eff_ex and _notional_ex > 0 and nivel < 0:
+            _lado_ex = "BUY" if direcao > 0 else "SELL"
+            _nivel_min = -(_eff_ex / _notional_ex * 100.0) + _custo_total_taxas_pct(_lado_ex)
+            if nivel < _nivel_min:
+                log(f"[Proteção] Nível do stop {simbolo} limitado ao teto efetivo "
+                    f"{_eff_ex:.4f} USDT: {nivel:+.3f}% -> {_nivel_min:+.3f}%.")
+                nivel = _nivel_min
         _limpar_ordens_protecao(force=True, simbolo=simbolo)
         stop = _colocar_stop_exchange(direcao, _preco_nivel(pos["entrada"], direcao, nivel), simbolo)
         alvo = (_colocar_tp_exchange(direcao, pos["qtd"], _preco_nivel(pos["entrada"], direcao, tp), simbolo)
@@ -4758,16 +4771,122 @@ def _inicio_posicao_ms(est, simbolo):
     return int((t - 2) * 1000)
 
 
+def _trade_key_atual(est, simbolo):
+    """Identidade imutável do trade aberto: ledger_trade_id gravado na
+    entrada; fallback entrada_ts (posição anterior ao ledger). None sem
+    identidade comprovável — nunca inventar chave."""
+    tid = est.get(_k("ledger_trade_id", simbolo))
+    if tid:
+        return str(tid)
+    try:
+        ent = float(est.get(_k("entrada_ts", simbolo)) or 0)
+    except (TypeError, ValueError):
+        ent = 0.0
+    return "entrada_ts:%s" % ent if ent > 0 else None
+
+
+def _limite_perda_efetivo(est, pos, simbolo):
+    """(prior_limit, cap_usdt, effective_limit) em USDT, todos >= 0.
+
+    prior_limit = max(teto_pct, R) — regra vigente, NÃO vira min():
+    o teto legado (MAX_PERDA_NOTIONAL_PCT do notional) sozinho
+    truncaria o stop por ATR. cap_usdt = 0,40% do saldo gravado na
+    entrada (snapshot; mesmo valor após restart). effective =
+    min(prior, cap) quando há cap; sem cap (posição legada),
+    effective = prior — comportamento atual idêntico."""
+    notional = abs(float(pos["qtd"])) * float(pos["entrada"])
+    teto_pct = notional * MAX_PERDA_NOTIONAL_PCT / 100.0 if MAX_PERDA_NOTIONAL_PCT else 0.0
+    r_usdt = _risco_r_posicao(est, simbolo, pos)
+    prior = max(teto_pct, r_usdt) if r_usdt else teto_pct
+    try:
+        cap = float(est.get(_k("cap_usdt", simbolo)) or 0.0)
+    except (TypeError, ValueError):
+        cap = 0.0
+    if cap > 0:
+        return prior, cap, min(prior, cap) if prior > 0 else cap
+    return prior, None, prior
+
+
+def _registrar_stop_estado(evento, simbolo, extras):
+    """Evento STOP_STATE_* no ledger, best-effort absoluto: falha de
+    escrita nunca bloqueia nem atrasa a vigília."""
+    try:
+        log("[Stop] %s %s %s" % (evento, simbolo, extras))
+    except Exception:
+        pass
+    _seguro(_ledger_emitir, evento, simbolo,
+            "%s:%s" % (evento, extras.get("trade_key_nova") or extras.get("trade_key")),
+            status=evento, motivo=str(extras)[:400], extras=extras)
+
+
 def _garantir_estado_degraus(pos, simbolo):
     """Inicializa uma vez por posição: taxa de entrada realmente paga, stop_liquido_atual e ultimo_degrau_armado.
     O stop inicial e o da estrategia (sl_pct = 2xATR15m sobre o notional) e vale por inteiro (= -R, escada §3);
-    o teto de perda por trade (R em USDT) e aplicado na vigilia, nao aqui. MAX_STOP_MULTIPLIER fica vestigial."""
+    o teto de perda por trade (R em USDT) e aplicado na vigilia, nao aqui. MAX_STOP_MULTIPLIER fica vestigial.
+
+    Stop amarrado ao trade (12/12, desenho Manos): o estado do stop
+    carrega stop_trade_key (ledger_trade_id; fallback entrada_ts).
+    - Chave persistida DIFERENTE da atual numa entrada nova: o estado
+      é de outro trade — reinicializa stop inicial/atual = -R e
+      registra STOP_STATE_RECONCILED com os valores descartados.
+    - Mesma chave: só há incompatibilidade se o stop INICIAL imutável
+      divergir de -R por > US$ 0,000001; o stop atual (trailing
+      legítimo, parcial) nunca é comparado nem recuado.
+    - Sem chave ou divergência no mesmo trade: registra anomalia e
+      preserva o stop mais protetor — nunca reinicializa ampliando a
+      perda, nunca afrouxa stop de trade existente."""
     est = carregar_estado()
-    if (est.get(_k("stop_liquido_atual", simbolo)) is not None
-            and est.get(_k("taxa_entrada_usdt", simbolo)) is not None):
-        return est
+    chave_atual = _trade_key_atual(est, simbolo)
+    chave_stop = est.get(_k("stop_trade_key", simbolo))
+    chave_stop = str(chave_stop) if chave_stop else None
+    stop_atual = est.get(_k("stop_liquido_atual", simbolo))
+    taxa_ok = est.get(_k("taxa_entrada_usdt", simbolo)) is not None
     qtd = abs(pos["qtd"])
     notional = qtd * pos["entrada"]
+    sl = float(est.get(_k("sl_pct", simbolo)) or STOP_MIN_PCT * 2)
+    r_esperado = _risco_r_posicao(est, simbolo, pos) or (notional * sl / 100.0)
+
+    if stop_atual is not None and chave_atual and chave_stop and chave_stop != chave_atual:
+        # Entrada comprovadamente nova com estado de outro trade.
+        stop_novo = -round(notional * sl / 100.0, 6)
+        _registrar_stop_estado("STOP_STATE_RECONCILED", simbolo, {
+            "trade_key_antiga": chave_stop, "trade_key_nova": chave_atual,
+            "r_esperado_usdt": round(r_esperado, 6),
+            "stop_inicial_descartado": est.get(_k("stop_liquido_inicial", simbolo)),
+            "stop_atual_descartado": stop_atual,
+            "ultimo_degrau_descartado": est.get(_k("ultimo_degrau_armado", simbolo)),
+            "stop_inicial_novo": stop_novo})
+        _salvar_pos(simbolo, stop_liquido_atual=stop_novo,
+                    stop_liquido_inicial=stop_novo, ultimo_degrau_armado=0,
+                    stop_trade_key=chave_atual, stop_anomalia_key=None)
+        est = carregar_estado()
+        stop_atual = stop_novo
+        if taxa_ok:
+            return est
+    elif stop_atual is not None and taxa_ok:
+        inicial = est.get(_k("stop_liquido_inicial", simbolo))
+        divergente = (inicial is None
+                      or abs(float(inicial) - (-r_esperado)) > 0.000001)
+        if chave_atual and chave_stop == chave_atual and not divergente:
+            return est
+        # Sem chave comprovável ou inicial divergente no mesmo trade:
+        # anomalia (1x por chave) + stop mais protetor, sem afrouxar.
+        if est.get(_k("stop_anomalia_key", simbolo)) != (chave_atual or "sem-chave"):
+            _registrar_stop_estado("STOP_STATE_ANOMALY", simbolo, {
+                "trade_key": chave_atual, "stop_trade_key": chave_stop,
+                "r_esperado_usdt": round(r_esperado, 6),
+                "stop_inicial_persistido": inicial,
+                "stop_atual_persistido": stop_atual})
+        protetor_atual = max(float(stop_atual), -r_esperado)
+        protetor_inicial = (max(float(inicial), -r_esperado)
+                            if inicial is not None else protetor_atual)
+        _salvar_pos(simbolo,
+                    stop_liquido_atual=round(protetor_atual, 6),
+                    stop_liquido_inicial=round(protetor_inicial, 6),
+                    stop_trade_key=chave_atual or chave_stop,
+                    stop_anomalia_key=chave_atual or "sem-chave")
+        return carregar_estado()
+
     taxa_ent = est.get(_k("taxa_entrada_usdt", simbolo))
     if taxa_ent is None:
         lado_ent = "BUY" if pos["qtd"] > 0 else "SELL"
@@ -4779,9 +4898,7 @@ def _garantir_estado_degraus(pos, simbolo):
         # Escada §3: o stop E 2xATR15m (sl_pct) e vale por inteiro — stop_liq = -R. O min() antigo
         # truncava SEMPRE pelo teto (0,80% do notional < sl): o stop por ATR nunca valia. O teto de
         # perda por trade continua valendo em USDT (= R) na vigilia e no kill-switch.
-        sl = float(est.get(_k("sl_pct", simbolo)) or STOP_MIN_PCT * 2)
-        risco_usdt = notional * sl / 100.0
-        stop_liq = -risco_usdt
+        stop_liq = -(notional * sl / 100.0)
     entrada_ts = float(est.get(_k("entrada_ts", simbolo)) or 0) or time.time()
     _salvar_pos(
         simbolo,
@@ -4790,6 +4907,7 @@ def _garantir_estado_degraus(pos, simbolo):
         stop_liquido_inicial=round(float(stop_liq), 6),
         ultimo_degrau_armado=int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0),
         entrada_ts=entrada_ts,
+        stop_trade_key=chave_atual,
     )
     return carregar_estado()
 
@@ -4972,8 +5090,10 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
         # legada (0,80% do notional). A regra legada sozinha daria ~1-2 USDT com o tamanho por R
         # e truncaria o stop — o teto em USDT nao muda (3,747 normal / 14,05 na grande).
-        teto_pct = abs(pos["qtd"]) * pos["entrada"] * MAX_PERDA_NOTIONAL_PCT / 100.0 if MAX_PERDA_NOTIONAL_PCT else 0.0
-        teto = max(teto_pct, r_usdt) if r_usdt else teto_pct
+        # Teto explícito (12/12): prior = max(teto_pct, R) como sempre;
+        # cap_usdt (0,40% do saldo na entrada) só aperta por cima:
+        # effective = min(prior, cap). Sem cap (legada), idêntico.
+        _prior, _cap, teto = _limite_perda_efetivo(est, pos, simbolo)
         if teto and stop_novo < -teto:
             stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
         # Trava de empate em R (escada §3.3): arma em +0,50R, trava em +0,25R. Sem R conhecido,
@@ -5158,7 +5278,8 @@ def _processar_pos_fechamento(simbolo, decisao=None):
             break
 
     mud = {"stop_liquido_atual": None, "ultimo_degrau_armado": 0, "taxa_entrada_usdt": None,
-           "ledger_trade_id": None,
+           "ledger_trade_id": None, "stop_trade_key": None,
+           "stop_anomalia_key": None, "cap_usdt": None,
            "parcial_50_feita": None, "parcial_fator": None,
            "saida_segurar_ate": None, "saida_segurar_codigo": None, "saida_segurar_degrau": None,
            "saida_segurar_alvo_usdt": None, "saida_segurar_stop_usdt": None,
@@ -7892,6 +8013,12 @@ def _trade_executar_entrada_aprovada(ctx):
                 _k("ledger_trade_id", simbolo): _ledger_tid,
                 _k("stop_liquido_atual", simbolo): None,   # a vigília inicializa (stop inicial da estratégia)
                 _k("stop_liquido_inicial", simbolo): None,
+                _k("stop_trade_key", simbolo): None,   # vigília amarra ao ledger_trade_id novo
+                _k("stop_anomalia_key", simbolo): None,
+                # Teto explícito: 0,40% do saldo NESTE snapshot (mesmo
+                # valor após restart; saldo inválido = sem cap, legado).
+                _k("cap_usdt", simbolo): (round(float(saldo_usdt) * 0.004, 6)
+                                          if saldo_usdt and float(saldo_usdt) > 0 else None),
                 _k("ultimo_degrau_armado", simbolo): 0,
                 _k("taxa_entrada_usdt", simbolo): None,
             })
