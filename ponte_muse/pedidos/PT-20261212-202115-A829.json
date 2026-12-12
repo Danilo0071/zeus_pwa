@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261212-202115-A829",
+  "criado_em": "2026-12-12T20:21:15-03:00",
+  "criado_ts": 1797117675.185812,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida LTCUSDT #2 1797117675",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, LTCUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido -0.0594); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "LONG",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido -0.0594); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -0.059378125000000004,
+    "preco_saida": 39.75,
+    "qtd": 3.765,
+    "evento": "saida",
+    "ts": 1797117675,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
