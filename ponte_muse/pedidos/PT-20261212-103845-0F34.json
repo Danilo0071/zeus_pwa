@@ -1,0 +1,32 @@
+{
+  "job_id": "PT-20261212-103845-0F34",
+  "criado_em": "2026-12-12T10:38:45-03:00",
+  "criado_ts": 1797082725.352512,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada POWERUSDT #7 1797082725",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, POWERUSDT): [POWERUSDT] [+4] BUY +4 (4/4: EMA15m, EMA1h, RSI, Mom2h), vol 1,65x acima do piso 0,85x, RSI 58,9 sem sobrecompra, mom2h +1,03%, 15m/1h em alta e funding -0,",
+  "dados": {
+    "simbolo": "POWERUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.11226,
+    "qtd": 1112.0,
+    "margem_usdt": 62.4166,
+    "score": 4,
+    "limiar": 1,
+    "stop_pct": 3.0,
+    "tp_pct": 6.0,
+    "motivo": "[POWERUSDT] [+4] BUY +4 (4/4: EMA15m, EMA1h, RSI, Mom2h), vol 1,65x acima do piso 0,85x, RSI 58,9 sem sobrecompra, mom2h +1,03%, 15m/1h em alta e funding -0,",
+    "fechando": false,
+    "margem_max_pct": null,
+    "evento": "entrada",
+    "ts": 1797082725,
+    "seq": 7
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
