@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-014541-A191",
+  "status": "pronto",
+  "veredito": {
+    "acao": "WAIT",
+    "motivo": "SELL -4 alinhado (15m/1h/4h baixa, vol 0,92x, funding +0,005% neutro, R:R líquido ~1,85x), mas POWER já caiu -31,38% em 24h e o preço 0,09261 está a só ~4,4% do suporte/mínima 0,0886-0,08884: alvo de 3,83% encosta no suporte, short aqui persegue o dump sem catalisador específico (padrão SHELL, -30% em 24h, que perdeu). Aguardar pullback/rompimento confirmado do suporte.",
+    "vaga": null,
+    "margem_max_pct": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T01:46:51-03:00"
+}
