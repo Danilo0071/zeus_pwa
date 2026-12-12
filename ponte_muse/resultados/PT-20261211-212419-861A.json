@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261211-212419-861A",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "RIVERUSDT",
+      "motivo": "Score +4 (4/4: EMA15m, EMA1h, RSI e Mom2h alinhados), +47,79% em 24h com volume de US$ 258M e funding neutro (0,005%/8h); preco na demo confirmado pela lista DEMO_TRADING_USDT (PR #166). Ocupa a vaga mais antiga (AT, ja operado hoje com +US$ 8,99, +261,8% em 24h e sobrecompra extrema — reentrada descartada no veredito DA82). TAG fica como proximo candidato."
+    },
+    "motivo": "RIVERUSDT BUY +4 com volume forte (US$ 258M) e funding neutro merece a vaga do leque no lugar do AT, cujo movimento ja se esgotou hoje. TAG BUY +4 fica de reserva: volume menor (US$ 49,7M) e recuo de ~17% do pico indicando reversao. Aceitar no leque nao e entrada — o trade so acontece se o job de entrada confirmar com dados frescos.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T21:26:32-03:00"
+}
