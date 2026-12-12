@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261211-221028-1396",
+  "criado_em": "2026-12-11T22:10:28-03:00",
+  "criado_ts": 1797037828.1914148,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop SHELLUSDT #6 1797037828",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, SHELLUSDT): STOP_LOSS — pnl líquido -3.7209 <= stop -3.5639 USDT",
+  "dados": {
+    "simbolo": "SHELLUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -3.7209 <= stop -3.5639 USDT",
+    "pnl_usdt": -3.720859595906,
+    "preco_saida": 0.02857879,
+    "qtd": 5202.0,
+    "evento": "stop",
+    "ts": 1797037828,
+    "seq": 6
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
