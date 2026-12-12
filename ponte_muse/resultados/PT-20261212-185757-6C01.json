@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-185757-6C01",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "IGNORAR: 1000000MOGUSDT SELL -4 ja -21,14% em 24h e SQDUSDT -4 ja -19,31% - short esticado no fundo, risco de reversao/squeeze sem catalisador, padrao ja recusado hoje. Leque de recuperacao ENAUSDT+LTCUSDT preservado; trocar a vaga mais antiga desfaria a recuperacao.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T19:00:16-03:00"
+}
