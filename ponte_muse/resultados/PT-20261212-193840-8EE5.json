@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-193840-8EE5",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Manter leque ENA+LTC (LTC LONG aberto, ENA na zona 0,096-0,098 aguardando volume >=0,85x). RIVER +4 mas +19,41%/24h a 1,1093 e pump esticado, fora do plano de recuperacao, sem R:R liquido >=1,8x estudado; 1000000MOG -4 a -18,51%/24h seria short no fundo em bounce. Poucas entradas, valores altos: setup esticado nao gasta vaga.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T19:51:40-03:00"
+}
