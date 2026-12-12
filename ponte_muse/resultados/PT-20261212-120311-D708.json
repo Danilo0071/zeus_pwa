@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261212-120311-D708",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "GIGGLEUSDT",
+      "motivo": "BUY +4 (4/4), volume 24h US$ 103,6M, funding neutro 0,0037%/8h e preco confirmado na demo (20,71). Substitui a vaga mais antiga (AT, volume fraco 0,38x e entrada ja em WAIT). MOG SELL -4 recusado: -32,45% em 24h, short no fundo (padrao FIGHT/SHELL), volume menor (US$ 18,3M)."
+    },
+    "motivo": "ACEITAR GIGGLE no leque/monitoramento, nao entrada automatica: +27,27% em 24h e movimento estendido, entao a entrada ainda exige confirmacao fresca (volume, R:R >=1,8x ou 1,0x se |score|=4, sem reversao do topo) no job de entrada. MOG recusado pelo risco de short apos -32,45%. Ambos tem preco na demo; GIGGLE vence por volume e funding neutro.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T12:05:30-03:00"
+}
