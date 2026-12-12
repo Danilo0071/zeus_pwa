@@ -1,0 +1,18 @@
+{
+  "job_id": "PT-20261212-201544-1620",
+  "status": "pronto",
+  "veredito": {
+    "acao": "WAIT",
+    "motivo": "ENA SELL -4 a 0,0964 colado no suporte/mínima 0,0961 (+0,27%): vender no fundo, sem espaço; R:R líquido ~1,77x (alvo 2,4% stop 1,2% custo 0,10%) abaixo do piso 1,8x; funding negativo contra o short, RSI 35,1, 4h lateral e plano da noite é LONG na zona 0,096-0,098 com volume, não shortar fundo. Boato genérico 15-35% sem catalisador da moeda. R risco evitado ~US$ 14 (teto 0,40%).",
+    "vaga": null,
+    "margem_max_pct": null,
+    "stop_pct": null,
+    "tp_pct": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T20:17:24-03:00"
+}
