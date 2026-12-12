@@ -1,0 +1,18 @@
+{
+  "job_id": "PT-20261211-210400-B19A",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "POWERUSDT",
+      "motivo": "SELL -4 com 4/4 componentes alinhados, -27,71% em 24h com volume de US$ 260,7M e funding neutro (+0,0050%/8h); ocupa a vaga da ALLOUSDT (mais antiga nao travada, sem preco na demo). TAG fica como proximo candidato."
+    },
+    "motivo": "POWERUSDT SELL -4: queda de -27,71% em 24h com volume de US$ 260,7M, 4/4 componentes tecnicos alinhados e funding neutro (+0,0050%/8h), sem reversao a vista nos dados frescos; esta na lista da demo (562 simbolos) e ja havia sido aceita pelo grupo em AC37 (20:34). TAGUSDT BUY +4 nao leva vaga agora: o pump ja atingiu o pico (+56,4% ate US$ 0,0008879) e recuou ~17%, classificado como sobre-estendido/parabolico tardio com reversao se confirmando. BTW segue travada; ALLO sai do leque (sem preco na demo)."
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T21:09:58-03:00"
+}
