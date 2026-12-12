@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261212-123350-C48A",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "DYMUSDT",
+      "motivo": "BUY +4 (4/4 alinhados), +22,31% em 24h com volume US$ 48,4M e funding -0,2187%/8h favoravel ao long (shorts pagando); troca a vaga mais antiga (POWER, decidida ha ~15h), mantendo GIGGLE recem-aceita. Entrada ainda depende do job de entrada (R:R/volume)."
+    },
+    "motivo": "DYM e o candidato mais forte do lote: score maximo, volume confirmado e funding a favor. MOG SELL -4 apos -33,88% em 24h e perseguir o fundo (padrao FIGHT/SHELL), com volume menor (US$ 18,7M); nao entra. Leque vira GIGGLE+DYM para monitoramento; nenhuma entrada forcada.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T12:35:11-03:00"
+}
