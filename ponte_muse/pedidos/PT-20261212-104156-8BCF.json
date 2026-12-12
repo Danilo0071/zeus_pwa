@@ -1,0 +1,152 @@
+{
+  "job_id": "PT-20261212-104156-8BCF",
+  "criado_em": "2026-12-12T10:41:56-03:00",
+  "criado_ts": 1797082916.1965284,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada ATUSDT BUY score+4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +4 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +113.41% | 0 cruz./24h | ATR 2.207% | vol x0.28): RSI15m=55.0, ATR15m=2.207%, momentum 2h=2.362%, tendência 1h=alta, funding=0.00254% (custo ~0.000%/h contra BUY = 0.00 USDT/h = 0.00 R/h no tamanho normal).\nPlano: stop 3.00%, alvo 6.00% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance ATUSDT: preço=0.1569000 | var24h=4.810% | máx24h=0.1674000 | mín24h=0.1369000 | vol24h=31499695113 | Mark=0.15657849 | FundingRate=+0.0025%\n📈 Vigia AT: swing (LONG) — padrão swing; RSI15m 55.8; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+114.05%, 0 cruz./24h); suporte 0.1346 (+16.25%); resistência 0.169 (+8.02%). Score técnico +4/4.Leque atual: ATUSDT + POWERUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): POWERUSDT LONG (+4/4, RSI 58.9, ATR 5.026%)\n\nConhecimento acumulado em estudo_trade/: - Stop loss, take profit e proteção contra liquidação: Acumula o que já funciona (alavancagem e gestão de risco, tendência/volume/confirmação, suporte/resistência/rompimentos) e adiciona a camada que faltava: sair certo. O que já sabemos — preservado - Alavancagem amplia o lucro, mas amplia a perda na mesma proporção.\n- Tendência, volume e confirmação de entrada em futuros: O que já sabemos — alavancagem e gestão de risco (preservado) Regra-mãe: alavancagem amplia o lucro, mas amplia a perda na mesma proporção. Nunca arrisque por trade mais do que o teto de perda definido pelo grupo (0,40% por trade). Stop loss sempre antes de entrar, nunca depois.\nLições dos últimos trades neste par/lado: Acerto trade ATUSDT (BUY): Padrão positivo (BUY @ 0.15): líquido +8.9867 USDT. [ATUSDT] [+4] AT BUY score +4 (4/4), tendência alta em 15m/1h/4h, RSI 60,8, mom 2h +2,0%, vol 0,86x, funding neutro. R:R líquido ~4,9x até resistência US$. Repetir critérios alinhados a esse contexto.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +2.2331 USDT (STEP_TRAILING_TP — degrau 1 travado em +1.00 USDT líquidos (pnl líquido +0.7315)); BUY +8.9867 USDT ([ATUSDT] [+4] AT BUY score +4 (4/4), tendência alta em 15m/1h/4h, RSI 60,8, mom 2h +2,0%, vol 0,86x, funding neutro. R:R líquido ~4,9x até resistência US$)\nAlertas NEGATIVOS (como NÃO agir): BUY -8.5461 USDT ([BARDUSDT] [+4] BARD +4 (4/4) com tendência de alta confirmada em 15m/1h/4h, RSI 54,7 neutro, funding -1,35% pagando o LONG e R:R líquido ~4,4x até a resist); SELL -4.0097 USDT ([SHELLUSDT] [-4] SELL confirmado: score -4 (4/4 alinhados), 15m e 1h em baixa, mom 2h -5,1%, -30% em 24h devolvendo a alta de +57% de 10/12 sem catalisador, ); BUY -0.8071 USDT ([POWERUSDT] [+4] BUY +4 (4/4: EMA15m, EMA1h, RSI, Mom2h), vol 1,65x acima do piso 0,85x, RSI 58,9 sem sobrecompra, mom2h +1,03%, 15m/1h em alta e funding -0,)\nPreço atual do ATUSDT: 0.1569 | Saldo Demo: 4680.98 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "ATUSDT",
+    "lado": "BUY",
+    "score": 4,
+    "score_ajustado": 4,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": 1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 113.4063,
+    "limiar_cruz_24h": 0,
+    "limiar_atr_pct": 2.207,
+    "limiar_vol_x": 0.28,
+    "rsi": 55.0,
+    "atr_pct": 2.207,
+    "mom_2h_pct": 2.362,
+    "tendencia_1h": "alta",
+    "funding_pct": 0.00254,
+    "ema200_1h": 0.0731,
+    "cruz_ema200": 0,
+    "vol_ratio": 0.28,
+    "stop_pct": 3.0,
+    "tp_alvo_pct": 6.0,
+    "custo_rt_pct": 0.10254,
+    "preco": 0.1569,
+    "saldo_usdt": 4680.97645752,
+    "capital_disp": 4680.97645752,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "ATUSDT",
+      "POWERUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ATUSDT",
+          "motivo": "Score +4 (4/4: EMA15m, EMA1h, RSI e Mom2h alinhados), volume 24h US$ 707M, funding 0,005%/8h neutro e preco confirmado na demo (US$ 0,1506). Troca a vaga nao travada mais antiga (BARD); BTW segue trav",
+          "decidido_ts": 1797015746,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "POWERUSDT",
+          "motivo": "SELL -4 com 4/4 componentes alinhados, -27,71% em 24h com volume de US$ 260,7M e funding neutro (+0,0050%/8h); ocupa a vaga da ALLOUSDT (mais antiga nao travada, sem preco na demo). TAG fica como prox",
+          "decidido_ts": 1797034328,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ATUSDT",
+        "POWERUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia AT: swing (LONG) — padrão swing; RSI15m 55.8; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+114.05%, 0 cruz./24h); suporte 0.1346 (+16.25%); resistência 0.169 (+8.02%). Score técnico +4/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-12T10:40:49-03:00",
+      "ts_epoch": 1797082849,
+      "simbolo": "ATUSDT",
+      "padrao": "swing",
+      "vela": null,
+      "direcao": "LONG",
+      "timeframes": {
+        "15m": {
+          "rsi": 55.8,
+          "ema9": 0.1538,
+          "ema21": 0.1528,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 0.1529,
+          "ema21": 0.146,
+          "tendencia": "alta"
+        },
+        "4h": {
+          "ema9": 0.1331,
+          "ema21": 0.0999,
+          "tendencia": "alta"
+        }
+      },
+      "score_tecnico": 4,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": 1,
+        "rsi": 1,
+        "mom2h": 1
+      },
+      "suporte": 0.1346,
+      "resistencia": 0.169,
+      "dist_suporte_pct": 16.25,
+      "dist_resistencia_pct": 8.02,
+      "ema200_1h": 0.0731,
+      "ema200_dist_pct": 114.05,
+      "cruz_ema200_24h": 0,
+      "regime": "acima_ema200",
+      "vol_ratio": 0.47,
+      "funding_pct": 0.005,
+      "spread_pct": 0.0255,
+      "atr_15m_pct": 2.741,
+      "resumo": "padrão swing; RSI15m 55.8; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+114.05%, 0 cruz./24h); suporte 0.1346 (+16.25%); resistência 0.169 (+8.02%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": true,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): POWERUSDT LONG (+4/4, RSI 58.9, ATR 5.026%)",
+    "estrategia": "- Stop loss, take profit e proteção contra liquidação: Acumula o que já funciona (alavancagem e gestão de risco, tendência/volume/confirmação, suporte/resistência/rompimentos) e adiciona a camada que faltava: sair certo. O que já sabemos — preservado - Alavancagem amplia o lucro, mas amplia a perda na mesma proporção.\n- Tendência, volume e confirmação de entrada em futuros: O que já sabemos — alavancagem e gestão de risco (preservado) Regra-mãe: alavancagem amplia o lucro, mas amplia a perda na mesma proporção. Nunca arrisque por trade mais do que o teto de perda definido pelo grupo (0,40% por trade). Stop loss sempre antes de entrar, nunca depois.",
+    "linha_licoes_par": "Lições dos últimos trades neste par/lado: Acerto trade ATUSDT (BUY): Padrão positivo (BUY @ 0.15): líquido +8.9867 USDT. [ATUSDT] [+4] AT BUY score +4 (4/4), tendência alta em 15m/1h/4h, RSI 60,8, mom 2h +2,0%, vol 0,86x, funding neutro. R:R líquido ~4,9x até resistência US$. Repetir critérios alinhados a esse contexto.\n",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +2.2331 USDT (STEP_TRAILING_TP — degrau 1 travado em +1.00 USDT líquidos (pnl líquido +0.7315)); BUY +8.9867 USDT ([ATUSDT] [+4] AT BUY score +4 (4/4), tendência alta em 15m/1h/4h, RSI 60,8, mom 2h +2,0%, vol 0,86x, funding neutro. R:R líquido ~4,9x até resistência US$)\nAlertas NEGATIVOS (como NÃO agir): BUY -8.5461 USDT ([BARDUSDT] [+4] BARD +4 (4/4) com tendência de alta confirmada em 15m/1h/4h, RSI 54,7 neutro, funding -1,35% pagando o LONG e R:R líquido ~4,4x até a resist); SELL -4.0097 USDT ([SHELLUSDT] [-4] SELL confirmado: score -4 (4/4 alinhados), 15m e 1h em baixa, mom 2h -5,1%, -30% em 24h devolvendo a alta de +57% de 10/12 sem catalisador, ); BUY -0.8071 USDT ([POWERUSDT] [+4] BUY +4 (4/4: EMA15m, EMA1h, RSI, Mom2h), vol 1,65x acima do piso 0,85x, RSI 58,9 sem sobrecompra, mom2h +1,03%, 15m/1h em alta e funding -0,)",
+    "dados_mercado": "Binance ATUSDT: preço=0.1569000 | var24h=4.810% | máx24h=0.1674000 | mín24h=0.1369000 | vol24h=31499695113 | Mark=0.15657849 | FundingRate=+0.0025%"
+  },
+  "chave_decisao": "entrada:ATUSDT:BUY:score+4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
