@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261212-100131-ED84",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "FIGHTUSDT",
+      "motivo": "SELL -3 (EMA15m/EMA1h/Mom2h alinhados), -25,02% em 24h com volume US$ 75,9M e funding +0,0457%/8h favoravel ao short; leque AT/POWER velho (AT de 11/12), candidato fresco do vigia operavel na demo merece a vaga mais antiga. Entrada ainda depende de R:R/volume no job de entrada, sem perseguir repique."
+    },
+    "motivo": "ACEITAR FIGHTUSDT SELL -3, -25,02% 24h, volume US$ 75,9M, funding favoravel ao short; troca vaga antiga do leque AT/POWER. Sem catalisador confirmado, entao vaga e monitoramento, nao entrada forcada.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T10:03:34-03:00"
+}
