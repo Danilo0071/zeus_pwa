@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261212-103910-946B",
+  "criado_em": "2026-12-12T10:39:10-03:00",
+  "criado_ts": 1797082750.7688215,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop POWERUSDT #8 1797082750",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, POWERUSDT): STOP_LOSS — pnl líquido -0.8218 <= stop -0.1616 USDT",
+  "dados": {
+    "simbolo": "POWERUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -0.8218 <= stop -0.1616 USDT",
+    "pnl_usdt": -0.821819736,
+    "preco_saida": 0.11154,
+    "qtd": 1112.0,
+    "evento": "stop",
+    "ts": 1797082750,
+    "seq": 8
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
