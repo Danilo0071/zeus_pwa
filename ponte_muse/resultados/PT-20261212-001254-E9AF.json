@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-001254-E9AF",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Candidatos 1000000MOGUSDT e KITEUSDT SELL -3 sao mais fracos que o POWERUSDT -4 ja no leque, com quedas estendidas de -28,39% e -25,93% sem catalisador confirmado; MOG tem volume baixo (US$ 6,2M) e KITE funding -0,0264%/8h contra o short. ATUSDT segue pela liquidez (US$ 898M) apesar da virada p/ +1. Sem troca de vaga; proxima varredura reavalia.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T00:22:16-03:00"
+}
