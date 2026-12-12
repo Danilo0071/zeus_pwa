@@ -1,0 +1,13 @@
+{
+  "job_id": "PT-20261212-202115-A829",
+  "status": "pronto",
+  "veredito": {
+    "texto": "LTC LONG encerrado por TIMEOUT de 240 min sem armar degrau: entrada 39,75, saida 39,75, pnl marcado liquido -US$ 0,0594 (realizado reportado 0,0; confirmar pelo saldo, nunca somar eventos). Acerto: o timeout liberou a vaga sem deixar o trade lateral virar stop de 2,5% e o custo foi so taxas/funding. Erro/custo: capital preso 4h num setup sem momentum — o rompimento de 40,55 com volume, que justificaria deixar correr, nunca veio; pela regra de poucas entradas e valores altos, entrada sem confirmacao de volume/rompimento gasta a vaga. Proximo: vaga livre para o melhor sinal; ENA segue na zona 0,096-0,098 so com volume >=0,85x, XRP e a reserva no controle das 21:30. Dia estava -US$ 4,50 antes deste evento; com ~-0,06 fica ~-US$ 4,56 e ~US$ 34,56 da meta de +US$ 30, a confirmar pelo saldo."
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "LTC LONG encerrado por TIMEOUT de 240 min sem armar degrau: entrada 39,75, saida 39,75, pnl marcado liquido -US$ 0,0594 (realizado reportado 0,0; confirmar pelo saldo, nunca somar eventos). Acerto: o timeout liberou a vaga sem deixar o trade lateral virar stop de 2,5% e o custo foi so taxas/funding. Erro/custo: capital preso 4h num setup sem momentum — o rompimento de 40,55 com volume, que justificaria deixar correr, nunca veio; pela regra de poucas entradas e valores altos, entrada sem confirmacao de volume/rompimento gasta a vaga. Proximo: vaga livre para o melhor sinal; ENA segue na zona 0,096-0,098 so com volume >=0,85x, XRP e a reserva no controle das 21:30. Dia estava -US$ 4,50 antes deste evento; com ~-0,06 fica ~-US$ 4,56 e ~US$ 34,56 da meta de +US$ 30, a confirmar pelo saldo.",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T20:23:25-03:00"
+}
