@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261211-233218-F309",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "SQDUSDT",
+      "motivo": "SELL -4 (4/4 alinhados), -34,23% em 24h, vol US$ 24,5M, preco confirmado na demo US$ 0,01099; ocupa a vaga mais antiga nao travada (AT, pump +270% esgotado, score caiu p/ +1). TAG +4 fica como proximo candidato."
+    },
+    "motivo": "SQD SELL -4 com tendencia de baixa confirmada nos 4 componentes e preco/klines na demo (US$ 0,01099); funding -0,0169%/8h levemente adverso ao short, sem ser impeditivo. Leque AT+POWER: AT ja fez +270% e o score caiu para +1 (reentrada ja recusada hoje), POWER SELL -4 com vol US$ 242M segue forte. Aceitar SQD so troca a vaga do AT; entrada continua dependendo de setup/R:R e do veredito de entrada — queda ja longa (-34%) exige cautela contra repique.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T23:33:14-03:00"
+}
