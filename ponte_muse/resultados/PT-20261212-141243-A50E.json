@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261212-141243-A50E",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "FIGHTUSDT",
+      "motivo": "FIGHT SELL score -4 (4/4), -19,00% em 24h, volume US$ 93,1M e funding +0,0256%/8h a favor do short; entra no leque para monitoramento substituindo a vaga mais antiga (leque AT+POWER). Queda ja estendida sem catalisador confirmado (padrao SHELL) e preco repicando de -21,37% para -19,00%: entrada so em repique/reteste com R:R liquido >=1,8x, nunca perseguir a minima. UB -3 com volume menor fica fora."
+    },
+    "motivo": "ACEITAR FIGHTUSDT no leque (monitoramento, nao entrada): -4 alinhado e liquidez alta, mas queda estendida — entrada exige repique/reteste e R:R liquido >=1,8x.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T14:16:00-03:00"
+}
