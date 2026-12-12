@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261212-151345-7E51",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "LTCUSDT",
+      "motivo": "Recuperacao: LTC ~US$39,5, volume 24h alto (~US$120-130M Binance), funding negativo a favor do long, acumulacao; leque FIGHT+POWER fraco/esticado (POWER +28,67% em 24h, padrao pump). Entrada ideal correcao 38,6-38,9 ou rompimento 40,55 com volume; nao forcar sem score/volume."
+    },
+    "motivo": "Mudancas bruscas sao pumps/quedas esticados (POWER +28,67%, SQD -28,3%, DYM +17,39%) sem candidato com score; nao perseguir. Trocar vaga mais antiga por LTCUSDT, setup de recuperacao mais limpo, funding a favor e volume forte. Travas intactas.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T15:15:30-03:00"
+}
