@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261212-122339-FD7B",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "GIGGLEUSDT",
+      "motivo": "Score +4 (4/4 alinhados), +20,68% em 24h com volume US$ 107,9M (surto de volume confirmado, nao e deriva fina) e funding neutro 0,0039%/8h; troca a vaga mais antiga (AT, cuja entrada ja deu WAIT por volume 0,38x). Sem catalisador noticioso confirmado: e vaga de monitoramento, entrada so se o analista confirmar R:R e volume na hora."
+    },
+    "motivo": "ACEITAR GIGGLEUSDT no leque: +4 com volume forte e funding neutro, melhor que manter AT estagnado. JOE tambem +4 mas volume menor (US$ 38,9M). Risco de perseguir pump (+20,68%, microcap) fica para o veredito de entrada, que pode dar WAIT.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T12:25:04-03:00"
+}
