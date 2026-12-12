@@ -115,6 +115,11 @@ except Exception:
     _BACKFILL_MOD = None
 ZEUS_BACKFILL_OK = _BACKFILL_MOD is not None
 try:
+    import zeus_ledger as _LEDGER_MOD  # ledger append-only de trades (12/12)
+except Exception:
+    _LEDGER_MOD = None
+ZEUS_LEDGER_OK = _LEDGER_MOD is not None
+try:
     import zeus_backtest as _BACKTEST_MOD
 except Exception:
     _BACKTEST_MOD = None
@@ -3960,6 +3965,20 @@ def enviar_ordem(lado, qtd, reduce_only=False, simbolo=None):
         ok = isinstance(ordem, dict) and bool(ordem.get("orderId"))
         if ok:
             _ordens_executadas_sessao += 1
+        if isinstance(ordem, dict):
+            # Ledger/PnL (12/12): preserva a perna para fills por orderId.
+            try:
+                _exec_m = float(ordem.get("executedQty") or 0)
+            except (TypeError, ValueError):
+                _exec_m = 0.0
+            ordem["_pernas"] = [{
+                "tipo": "MARKET", "order_id": ordem.get("orderId"),
+                "client_order_id": ordem.get("clientOrderId"),
+                "status": ordem.get("status"), "qty_pedida": qtd,
+                "qty_executada": _exec_m,
+                "preco_medio": ordem.get("avgPrice"),
+                "ts_exchange_ms": ordem.get("updateTime") or ordem.get("transactTime"),
+            }]
         return ordem, ok
 
 
@@ -3987,6 +4006,7 @@ def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espe
             preco_lim = 0.0
 
         ordem, executado = None, 0.0
+        pernas = []  # Ledger/PnL (12/12): LIMIT e fallback MARKET são ordens distintas
         if preco_lim > 0:
             params = {
                 "symbol": simbolo, "side": lado, "type": "LIMIT", "timeInForce": "GTX",
@@ -4013,6 +4033,14 @@ def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espe
                 except (TypeError, ValueError):
                     executado = 0.0
                 ordem = st
+                pernas.append({
+                    "tipo": "LIMIT", "order_id": oid,
+                    "client_order_id": st.get("clientOrderId"),
+                    "status": st.get("status"), "qty_pedida": qtd,
+                    "qty_executada": executado,
+                    "preco_medio": st.get("avgPrice"),
+                    "ts_exchange_ms": st.get("updateTime"),
+                })
                 if executado > 0:
                     _ordens_executadas_sessao += 1
 
@@ -4020,11 +4048,15 @@ def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espe
         ok_m = False
         if restante > 0 and fallback_market:
             ordem_m, ok_m = enviar_ordem(lado, restante, reduce_only=reduce_only, simbolo=simbolo)
+            if isinstance(ordem_m, dict):
+                pernas.extend(ordem_m.get("_pernas") or [])
             if ok_m:
                 executado += restante
                 ordem = ordem_m
         completo = (restante <= 0) or ok_m
         ok = completo if reduce_only else executado > 0
+        if isinstance(ordem, dict):
+            ordem["_pernas"] = pernas
         return ordem, ok, executado
 
 
@@ -4415,6 +4447,9 @@ def _conciliar_saida_exchange(simbolo=None):
     return motivo
 
 
+_ultima_ordem_fechamento = {}  # símbolo -> {ordem, ok, motivo, ts} (ledger/PnL da saída)
+
+
 def fechar_posicao(pos, motivo, simbolo=None):
     simbolo = simbolo or pos.get("simbolo") or BINANCE_SYMBOL
     lado_fecha = "SELL" if pos["qtd"] > 0 else "BUY"
@@ -4433,6 +4468,8 @@ def fechar_posicao(pos, motivo, simbolo=None):
                                            espera_seg=(SAIDA_MAKER_QUICK_TP_SEG if quick_maker else 6), simbolo=simbolo)
     else:
         ordem, ok = enviar_ordem(lado_fecha, abs(pos["qtd"]), reduce_only=True, simbolo=simbolo)
+    _ultima_ordem_fechamento[simbolo] = {"ordem": ordem, "ok": ok,
+                                         "motivo": motivo, "ts": time.time()}
     if ok:
         _salvar_pos(simbolo, ultima_ordem_ts=time.time(), ultimo_motivo_saida=motivo, pico_pct=0.0)
         log(f"[Trade] Posição {simbolo} fechada ({motivo}).")
@@ -4509,6 +4546,140 @@ def _resumo_fills(fills, lado=None):
         else:  # taxa paga em outro ativo (ex.: BNB): estima pelo notional
             comissao += q * p * TAXA_TAKER_PCT / 100.0
     return qtd, (notional / qtd if qtd else 0.0), comissao
+
+
+# ================= LEDGER APPEND-ONLY + PnL REALIZADO (12/12) =================
+# Desenho do Manos (issue #157): cada evento vira objeto imutável em
+# trades/<trade_id>/<event_id>.json via b2_salvar (B2 + espelho R2
+# best-effort). Emissão SEMPRE depois de executar e best-effort absoluto:
+# falha de escrita nunca bloqueia nem atrasa entrada/saída. PnL realizado
+# vem dos fills por orderId; consulta que falha = pendente, NUNCA o PnL
+# marcado da posição copiado como realizado (bug da parcial do AT).
+
+def _ledger_trade_id(simbolo, est=None):
+    """trade_id da posição: o guardado na entrada; posição anterior a este
+    módulo deriva do entrada_ts (estável entre restarts)."""
+    est = est if isinstance(est, dict) else carregar_estado()
+    tid = est.get(_k("ledger_trade_id", simbolo))
+    if tid:
+        return tid
+    if _LEDGER_MOD is not None:
+        return _LEDGER_MOD.trade_id_legado(simbolo, est.get(_k("entrada_ts", simbolo)))
+    return "%s-legado" % simbolo
+
+
+def _ledger_emitir(evento, simbolo, chave_idempotencia, trade_id=None, **kw):
+    """Emite um evento do ledger. Nunca levanta; sem módulo, é no-op."""
+    if _LEDGER_MOD is None:
+        return False
+    try:
+        tid = trade_id or _ledger_trade_id(simbolo)
+        ev = _LEDGER_MOD.montar_evento(evento, tid, simbolo, chave_idempotencia, **kw)
+        return _LEDGER_MOD.emitir(b2_salvar, ev, log_fn=log)
+    except Exception as e:
+        log("[Ledger] erro ao montar evento %s %s: %s" % (evento, simbolo, e))
+        return False
+
+
+def _fills_da_ordem(simbolo, order_id):
+    """Fills de UMA ordem. None = consulta falhou (distinto de lista vazia:
+    quem chama trata None como PnL pendente, nunca como zero)."""
+    if not order_id:
+        return None
+    r = binance_request("GET", "/fapi/v1/userTrades",
+                        {"symbol": simbolo, "orderId": order_id, "limit": 200})
+    return r if isinstance(r, list) else None
+
+
+def _pernas_da_ordem(ordem):
+    if isinstance(ordem, dict):
+        pernas = ordem.get("_pernas")
+        if isinstance(pernas, list) and pernas:
+            return pernas
+        if ordem.get("orderId"):
+            try:
+                executado = float(ordem.get("executedQty") or 0)
+            except (TypeError, ValueError):
+                executado = 0.0
+            return [{"tipo": ordem.get("type"), "order_id": ordem.get("orderId"),
+                     "client_order_id": ordem.get("clientOrderId"),
+                     "status": ordem.get("status"), "qty_pedida": None,
+                     "qty_executada": executado,
+                     "preco_medio": ordem.get("avgPrice"),
+                     "ts_exchange_ms": ordem.get("updateTime")}]
+    return []
+
+
+def _pnl_realizado_das_pernas(simbolo, pernas):
+    """PnL realizado (fills) das pernas que executaram. Pendente se o
+    módulo faltar, se alguma consulta de fills falhar ou se a ordem
+    executou mas os fills ainda não apareceram — nunca copia marcado."""
+    pendente = {"status": "pendente", "pnl_realizado_bruto_usdt": None,
+                "comissao_usdt": None, "comissao_outro_ativo": None,
+                "pnl_realizado_liquido_usdt": None, "qty_executada": None,
+                "preco_medio": None, "fills": []}
+    if _LEDGER_MOD is None:
+        return pendente
+    executadas = [p for p in (pernas or [])
+                  if p.get("order_id") and float(p.get("qty_executada") or 0) > 0]
+    if not executadas:
+        return _LEDGER_MOD.pnl_de_fills([])
+    fills = []
+    for p in executadas:
+        f = _fills_da_ordem(simbolo, p["order_id"])
+        if not f:  # None (falha) ou [] (ainda não visível): pendente
+            return pendente
+        fills.extend(f)
+    return _LEDGER_MOD.pnl_de_fills(fills)
+
+
+def _ledger_registrar_ordem(contexto, simbolo, lado, ordem, trade_id=None,
+                            job_id=None, pnl_marcado=None, pnl=None):
+    """ACK + fills/status de cada perna (entrada/parcial/saída). ACK só é
+    ordem aceita; sem status conhecido, UNKNOWN/RECONCILIATION_REQUIRED.
+    ``pnl`` (dict de _pnl_realizado_das_pernas) entra no evento de fills."""
+    if _LEDGER_MOD is None:
+        return
+    pernas = _pernas_da_ordem(ordem)
+    if not pernas:
+        _ledger_emitir(contexto + "_ordem", simbolo,
+                       "sem-order-id:%s" % int(time.time()),
+                       trade_id=trade_id, job_id=job_id, lado=lado,
+                       status="UNKNOWN/RECONCILIATION_REQUIRED",
+                       motivo="resposta da exchange sem orderId: %s" % str(ordem)[:160],
+                       pnl_marcado_liquido_posicao_usdt=pnl_marcado)
+        return
+    for p in pernas:
+        status = _LEDGER_MOD.status_ordem_ledger(p.get("status"), p.get("qty_executada"))
+        ts_ex = None
+        if p.get("ts_exchange_ms"):
+            ts_ex = _LEDGER_MOD._iso_utc(float(p["ts_exchange_ms"]) / 1000.0)
+        comum = dict(trade_id=trade_id, job_id=job_id, lado=lado,
+                     order_id=p.get("order_id"),
+                     client_order_id=p.get("client_order_id"),
+                     qty_pedida=p.get("qty_pedida"),
+                     qty_executada=p.get("qty_executada"),
+                     preco_medio=p.get("preco_medio"),
+                     ts_exchange_utc=ts_ex,
+                     extras={"contexto": contexto, "tipo_ordem": p.get("tipo")})
+        _ledger_emitir(contexto + "_ordem_ack", simbolo,
+                       "ack:%s" % p.get("order_id"), status="ACK", **comum)
+        if float(p.get("qty_executada") or 0) > 0:
+            fills = (pnl or {}).get("fills") or []
+            fills_perna = [f for f in fills
+                           if str(f.get("order_id")) == str(p.get("order_id"))]
+            _ledger_emitir(
+                contexto + "_fills", simbolo, "fills:%s" % p.get("order_id"),
+                status=status, fills=fills_perna,
+                realized_pnl_usdt=(pnl or {}).get("pnl_realizado_bruto_usdt"),
+                comissao_usdt=(pnl or {}).get("comissao_usdt"),
+                comissao_outro_ativo=(pnl or {}).get("comissao_outro_ativo"),
+                pnl_status=(pnl or {}).get("status"),
+                pnl_marcado_liquido_posicao_usdt=pnl_marcado, **comum)
+        elif status != "ACK":
+            _ledger_emitir(contexto + "_ordem_status", simbolo,
+                           "status:%s:%s" % (p.get("order_id"), status),
+                           status=status, **comum)
 
 
 def _inicio_posicao_ms(est, simbolo):
@@ -4664,10 +4835,15 @@ def _fechar_parcial_50(pos, simbolo, pnl_liquido):
     ordem, ok, executado = enviar_ordem_limit(lado_fecha, qtd_parcial, reduce_only=True, fallback_market=True,
                                                espera_seg=SAIDA_MAKER_QUICK_TP_SEG, simbolo=simbolo)
     if executado <= 0:
-        log(f"[Parcial] Falha ao realizar 50% de {simbolo} (pnl {pnl_liquido:+.2f}): {ordem}")
+        log(f"[Parcial] Falha ao realizar 50% de {simbolo} (pnl marcado {pnl_liquido:+.2f}): {ordem}")
         _seguro(_ponte_trade_evento, "erro", {
             "simbolo": simbolo, "motivo": "parcial 50% falhou: %s" % str(ordem)[:120],
-            "pnl_usdt": pnl_liquido})
+            "pnl_usdt": None, "pnl_status": "marcado",
+            "pnl_marcado_liquido_posicao_usdt": pnl_liquido})
+        _seguro(_ledger_emitir, "erro_execucao", simbolo,
+                "parcial-falhou:%s" % int(time.time()), lado=lado_fecha,
+                status="ERRO", motivo="parcial 50%% falhou: %s" % str(ordem)[:160],
+                pnl_marcado_liquido_posicao_usdt=pnl_liquido)
         return False
     fracao_restante = max(0.0, (qtd_total - executado) / qtd_total)
     stop_atual = float(est.get(_k("stop_liquido_atual", simbolo)) or 0.0)
@@ -4677,11 +4853,26 @@ def _fechar_parcial_50(pos, simbolo, pnl_liquido):
                 taxa_entrada_usdt=round(taxa_ent * fracao_restante, 6),
                 parcial_50_feita=True,
                 parcial_fator=fracao_restante)
+    # PnL da parcial (12/12): realizado vem dos fills por orderId (LIMIT e
+    # fallback MARKET são pernas distintas); o pnl_liquido recebido é o
+    # MARCADO da posição inteira e vai separado — nunca como realizado.
+    # Consulta de fills que falha = pendente (null), nunca copia o marcado.
+    pnl_real = _pnl_realizado_das_pernas(simbolo, _pernas_da_ordem(ordem))
     # P0.5: sem mensagem por trade no Telegram (o log abaixo ja registra); o relato vai a CEO (P0.4).
     _seguro(_ponte_trade_evento, "parcial", {
-        "simbolo": simbolo, "qtd_executado": executado, "pnl_usdt": pnl_liquido,
+        "simbolo": simbolo, "qtd_executado": executado,
+        "pnl_usdt": pnl_real["pnl_realizado_liquido_usdt"],
+        "pnl_status": pnl_real["status"],
+        "pnl_realizado_bruto_usdt": pnl_real["pnl_realizado_bruto_usdt"],
+        "comissao_usdt": pnl_real["comissao_usdt"],
+        "pnl_marcado_liquido_posicao_usdt": pnl_liquido,
         "fracao_restante": fracao_restante, "stop_usdt": stop_atual * fracao_restante})
-    log(f"[Parcial] 50% de {simbolo} realizados ({executado} @ pnl {pnl_liquido:+.2f}); "
+    _seguro(_ledger_registrar_ordem, "parcial", simbolo, lado_fecha, ordem,
+            pnl_marcado=pnl_liquido, pnl=pnl_real)
+    _real_txt = ("%+.2f" % pnl_real["pnl_realizado_liquido_usdt"]
+                 if pnl_real["pnl_realizado_liquido_usdt"] is not None else "pendente")
+    log(f"[Parcial] 50% de {simbolo} realizados ({executado} @ realizado {_real_txt}, "
+        f"marcado da posição {pnl_liquido:+.2f}); "
         f"stop {stop_atual:+.2f} -> {stop_atual * fracao_restante:+.2f}.")
     return True
 
@@ -4726,7 +4917,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop):
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
-            _be_dados = {"simbolo": simbolo, "lado": lado, "pnl_usdt": pnl,
+            _be_dados = {"simbolo": simbolo, "lado": lado, "pnl_usdt": None,
+                         "pnl_status": "marcado",
+                         "pnl_marcado_liquido_posicao_usdt": pnl,
                          "stop_usdt": be_stop, "r_usdt": r_usdt}
         # L2 — parcial de 50% no degrau 1 (+1,10 USDT líquidos): só na primeira vez que o degrau 1
         # arma (ult 0 -> >= 1). Se executar, recalcula pnl/stop contra a metade restante.
@@ -4810,6 +5003,12 @@ def vigiar_posicao_rapida(pos, simbolo=None):
     # P0.4: o relato do breakeven vai FORA do lock (o post na ponte faz HTTP no GitHub).
     if _be_armado:
         _seguro(_ponte_trade_evento, "breakeven", _be_dados)
+        _seguro(_ledger_emitir, "breakeven", simbolo,
+                "be:%s" % _be_dados.get("stop_usdt"),
+                lado=_be_dados.get("lado"), status="ARMADO",
+                pnl_marcado_liquido_posicao_usdt=_be_dados.get("pnl_marcado_liquido_posicao_usdt"),
+                extras={"stop_usdt": _be_dados.get("stop_usdt"),
+                        "r_usdt": _be_dados.get("r_usdt")})
     if saida_ctx is None:
         return None
     codigo = saida_ctx["codigo"]
@@ -4873,6 +5072,17 @@ def _processar_pos_fechamento(simbolo, decisao=None):
     except Exception as e:
         log(f"[Fechamento] Falha ao ler fills de {simbolo}: {e}")
     _fechados_pendentes.setdefault(simbolo, []).append(ctx)
+    # Ledger (12/12): fechamento por qualquer via (inclusive stop na
+    # exchange/manual, que não passa por _saida_executar_planejada).
+    _seguro(_ledger_emitir, "fechamento", simbolo,
+            "fechamento:%s" % int(ctx["saida_ts"]), lado=lado,
+            status="FECHADO", motivo=motivo, motivo_terminal=motivo,
+            preco_medio=ctx.get("saida_preco"),
+            comissao_usdt=ctx.get("taxa_saida_usdt"),
+            funding_usdt=ctx.get("funding_usdt"),
+            extras={"entrada_preco": ctx.get("entrada_preco"),
+                    "taxa_entrada_usdt": ctx.get("taxa_entrada_usdt"),
+                    "score": ctx.get("score"), "pico_pnl_marcado": ctx.get("pico_pnl")})
 
     for _ in range(4):  # o REALIZED_PNL pode demorar um pouco para aparecer no /income
         time.sleep(1.5)
@@ -4882,6 +5092,7 @@ def _processar_pos_fechamento(simbolo, decisao=None):
             break
 
     mud = {"stop_liquido_atual": None, "ultimo_degrau_armado": 0, "taxa_entrada_usdt": None,
+           "ledger_trade_id": None,
            "parcial_50_feita": None, "parcial_fator": None,
            "saida_segurar_ate": None, "saida_segurar_codigo": None, "saida_segurar_degrau": None,
            "saida_segurar_alvo_usdt": None, "saida_segurar_stop_usdt": None,
@@ -7128,17 +7339,46 @@ def _saida_executar_planejada(pos, simbolo, saida_ctx):
     if fechar_posicao(pos, motivo, simbolo):
         # Fechamento: a mensagem curta (moeda/lucro/perda) vai no registro
         # do trade (_relatar_trade_telegram); aqui so log + evento a CEO (P0.4).
+        # PnL (12/12): realizado dos fills da ordem de fechamento; o pnl do
+        # gatilho é MARCADO e vai separado (stop reportava marcado como
+        # realizado: SHELL -3,72 vs -4,01 pelo saldo).
+        _ordem_fecho = (_ultima_ordem_fechamento.get(simbolo) or {}).get("ordem")
+        pnl_real = _pnl_realizado_das_pernas(simbolo, _pernas_da_ordem(_ordem_fecho))
         log(f"[Saída] Zeus fechou {lado} {simbolo} ({pos['qtd']}): {motivo}")
         _seguro(_ponte_trade_evento, "stop" if str(codigo).startswith("STOP_LOSS") else "saida", {
             "simbolo": simbolo, "lado": lado, "codigo": codigo, "motivo": motivo,
-            "pnl_usdt": pnl, "preco_saida": pos.get("mark"), "qtd": abs(pos["qtd"])})
+            "pnl_usdt": pnl_real["pnl_realizado_liquido_usdt"],
+            "pnl_status": pnl_real["status"],
+            "pnl_realizado_bruto_usdt": pnl_real["pnl_realizado_bruto_usdt"],
+            "comissao_usdt": pnl_real["comissao_usdt"],
+            "pnl_marcado_liquido_posicao_usdt": pnl,
+            "preco_saida": pnl_real["preco_medio"] or pos.get("mark"),
+            "qtd": abs(pos["qtd"])})
+        _seguro(_ledger_registrar_ordem, "saida", simbolo,
+                "SELL" if lado == "LONG" else "BUY", _ordem_fecho,
+                pnl_marcado=pnl, pnl=pnl_real)
+        _seguro(_ledger_emitir, "saida", simbolo, "saida:%s" % codigo,
+                lado=lado, status=codigo, motivo=motivo, motivo_terminal=codigo,
+                qty_executada=abs(pos["qtd"]),
+                preco_medio=pnl_real["preco_medio"],
+                realized_pnl_usdt=pnl_real["pnl_realizado_bruto_usdt"],
+                comissao_usdt=pnl_real["comissao_usdt"],
+                comissao_outro_ativo=pnl_real["comissao_outro_ativo"],
+                pnl_status=pnl_real["status"],
+                pnl_marcado_liquido_posicao_usdt=pnl)
         _seguro(_antecipacao_heartbeat_marcar, "antecipacao_ultima_decisao_ts")  # P5
         _seguro(_antecipacao_checar_cegueira)  # P5
         return {"acao": "FECHAR", "motivo": motivo, "tamanho": abs(pos["qtd"]), "simbolo": simbolo,
                 "codigo": codigo, "pnl_liquido": pnl}
     _seguro(_ponte_trade_evento, "erro", {
         "simbolo": simbolo, "lado": lado, "codigo": codigo,
-        "motivo": "fechar_posicao falhou: " + motivo, "pnl_usdt": pnl})
+        "motivo": "fechar_posicao falhou: " + motivo,
+        "pnl_usdt": None, "pnl_status": "marcado",
+        "pnl_marcado_liquido_posicao_usdt": pnl})
+    _seguro(_ledger_emitir, "erro_execucao", simbolo,
+            "fechar-falhou:%s:%s" % (codigo, int(time.time())),
+            lado=lado, status="ERRO", motivo="fechar_posicao falhou: " + motivo,
+            pnl_marcado_liquido_posicao_usdt=pnl)
     return None  # falhou: tenta de novo no próximo tick (3s)
 
 def _saida_consultar_analista(pos, simbolo, saida_ctx):
@@ -7510,6 +7750,11 @@ def _trade_executar_entrada_aprovada(ctx):
             else:
                 _leque_cache.update(ts=0.0, pares=None)
     t_envio = time.time()
+    # Ledger (12/12): trade_id nasce antes da ordem (sem I/O); os eventos
+    # só são emitidos DEPOIS de executar — escrita nunca atrasa a entrada.
+    _ledger_tid = (_LEDGER_MOD.novo_trade_id(
+        simbolo, int(t_envio * 1000), (ponte_info or {}).get("job_id"))
+        if _LEDGER_MOD is not None and not fechando else None)
     via_limit = False
     if fechando or TESTE_AUTO_DEMO or not ENTRADA_LIMIT:
         ordem, ok = enviar_ordem(acao, qtd_final, reduce_only=fechando, simbolo=simbolo)
@@ -7563,6 +7808,7 @@ def _trade_executar_entrada_aprovada(ctx):
                 _k("entrada_cruzamento_id", simbolo): (_ev_crz or {}).get("id"),
                 _k("entrada_cruzamento_origem", simbolo): (_ev_crz or {}).get("origem"),
                 _k("entrada_envio_ts", simbolo): t_envio,
+                _k("ledger_trade_id", simbolo): _ledger_tid,
                 _k("stop_liquido_atual", simbolo): None,   # a vigília inicializa (stop inicial da estratégia)
                 _k("stop_liquido_inicial", simbolo): None,
                 _k("ultimo_degrau_armado", simbolo): 0,
@@ -7585,6 +7831,22 @@ def _trade_executar_entrada_aprovada(ctx):
         _seguro(_antecipacao_heartbeat_marcar, "antecipacao_ultima_decisao_ts")  # P5
         _seguro(_antecipacao_checar_cegueira)  # P5: alerta se ha >1h sem analise ao vivo
         if not fechando:
+            # Ledger: decisão/veredito aplicado (job_id da ponte) + ACK/fills
+            # da ordem de entrada. Pós-execução e best-effort, sempre.
+            _job_id = (ponte_info or {}).get("job_id")
+            _seguro(_ledger_emitir, "decisao", simbolo,
+                    "decisao:%s" % (_job_id or int(t_envio)),
+                    trade_id=_ledger_tid, job_id=_job_id, lado=acao,
+                    status="APLICADA", motivo=decisao.get("motivo", ""),
+                    qty_pedida=qtd_final, preco_medio=preco,
+                    extras={"score": (sinal or {}).get("score"),
+                            "limiar": (lim_entrada or {}).get("limiar"),
+                            "stop_pct": stop_pct, "tp_pct": tp_pct,
+                            "margem_max_pct": margem_max_pct,
+                            "origem": (ponte_info or {}).get("origem") or "sincrono"})
+            _pnl_ent = _pnl_realizado_das_pernas(simbolo, _pernas_da_ordem(ordem))
+            _seguro(_ledger_registrar_ordem, "entrada", simbolo, acao, ordem,
+                    trade_id=_ledger_tid, job_id=_job_id, pnl=_pnl_ent)
             _seguro(_primeiras_entradas_avisar, simbolo, acao, preco)  # P1: 1a/2a entrada do novo leque (ordem 10/12 10:18)
             # TRAVA DA VAGA (Danilo 14:24, a): a entrada no par travado
             # libera a trava — a vaga virou posicao; a trava ja cumpriu
@@ -7604,6 +7866,21 @@ def _trade_executar_entrada_aprovada(ctx):
             "simbolo": simbolo, "lado": acao, "motivo": motivo_falha,
             "score": (sinal or {}).get("score"), "limiar": (lim_entrada or {}).get("limiar"),
             "stop_pct": stop_pct, "tp_pct": tp_pct})
+        if not fechando:
+            _job_id = (ponte_info or {}).get("job_id")
+            _seguro(_ledger_emitir, "decisao", simbolo,
+                    "decisao:%s" % (_job_id or int(t_envio)),
+                    trade_id=_ledger_tid, job_id=_job_id, lado=acao,
+                    status="APLICADA", motivo=decisao.get("motivo", ""),
+                    qty_pedida=qtd_final, preco_medio=preco,
+                    extras={"score": (sinal or {}).get("score"),
+                            "origem": (ponte_info or {}).get("origem") or "sincrono"})
+            _seguro(_ledger_emitir, "erro_execucao", simbolo,
+                    "entrada-falhou:%s" % int(t_envio),
+                    trade_id=_ledger_tid, job_id=_job_id, lado=acao,
+                    status="ERRO", motivo=motivo_falha, qty_pedida=qtd_final)
+            _seguro(_ledger_registrar_ordem, "entrada", simbolo, acao, ordem,
+                    trade_id=_ledger_tid, job_id=_job_id)
     return decisao
 
 def analisar_e_operar():
