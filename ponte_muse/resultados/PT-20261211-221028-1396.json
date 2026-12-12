@@ -1,0 +1,11 @@
+{
+  "job_id": "PT-20261211-221028-1396",
+  "status": "pronto",
+  "veredito": null,
+  "arquivo": null,
+  "mime": null,
+  "texto": "SHELL SHORT fechou no STOP_LOSS às 22:10: saída a US$ 0,02857879 (entrada 0,02785, +2,6% contra a posição), PnL líquido -US$ 3,72 vs stop planejado -US$ 3,56 — estouro pequeno de US$ 0,16 (taxas/slippage), perda contida perto do risco previsto. O stop funcionou como projetado; o erro foi a direção: o preço subiu contra o short e nunca deu folga para parcial/breakeven. Dia 11/12 realizado agora ~-US$ 3,28 (AT +8,99, BARD -8,55, SHELL -3,72); meta +US$ 15 longe, faltam ~US$ 18,28. Lição: shorts em moeda já pressionada precisam de confirmação de rejeição/volume antes da entrada; sem isso, preferir WAIT. Sem posições abertas conhecidas agora (BARD e SHELL fechadas); leque segue BTW+PONS aguardando gatilho.",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-11T22:13:05-03:00"
+}
