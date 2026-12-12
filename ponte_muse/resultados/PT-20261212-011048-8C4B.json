@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-011048-8C4B",
+  "status": "pronto",
+  "veredito": {
+    "acao": "SELL",
+    "motivo": "Score -4 (4/4), 15m/1h/4h em baixa, vol 0,92x acima do piso 0,85x, funding +0,005%/8h favoravel ao short, R:R liquido ~1,86x (alvo 4,14%, stop 2,07%, custo 0,10%), teto de perda ~US$18,7 (0,40% do saldo). Sem margem extra: queda de -31% em 24h ja esticada, perto do suporte 0,0886 e com engulfing de alta, entao conviccao nao e altissima.",
+    "vaga": null,
+    "margem_max_pct": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T01:12:21-03:00"
+}
