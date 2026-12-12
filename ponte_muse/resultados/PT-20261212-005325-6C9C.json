@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-005325-6C9C",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Manter leque AT+POWER: KITE -3 ja -33,6% em 24h, volume US$23,9M e RSI sem alinhar; 1000000MOG -3 com volume de apenas US$6,8M. AT voltou a +2 e POWER segue -34,3% com US$233M; candidatos esticados e menos liquidos nao merecem vaga.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T00:59:00-03:00"
+}
