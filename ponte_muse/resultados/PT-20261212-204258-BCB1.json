@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-204258-BCB1",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Manter leque ENA+LTC: SQD SELL -4 ja caiu -19,89%/24h e SKYAI -25,15%/24h — shortar fundo esticado em bounce de sabado, sem catalisador fresco e sem R:R liquido >=1,8x demonstrado; setup fraco/esticado nao gasta vaga (poucas entradas, valores altos). POWER +18,28% tambem esticado. ENA aguarda volume na zona de correcao; rotacao XRP so se ENA seguir sem volume ate ~21:30.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T20:45:57-03:00"
+}
