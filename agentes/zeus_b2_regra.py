@@ -256,6 +256,17 @@ ALLOWLIST_EXATA = {
         "intervalo_min_seg": 0,
         "retencao": "permanente; teto 500 entradas (GASTOS_MAX_ITENS)",
     },
+    # Estoque de material do usuario ("usei 30 metros de cabo drop",
+    # 2026-12-13): mesmo molde dos gastos — 5 campos, teto 256 KB,
+    # sem intervalo minimo (cada movimento e uma escrita do usuario).
+    "memoria/estoque.json": {
+        "proposito": "Estoque de material (entrada/saida/consulta por voz ou chat).",
+        "leitor": "agentes/zeus_estoque.py: carregar_estoque; "
+                  "bot: _assistente_estoque_responder",
+        "max_bytes": 256 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; teto 500 movimentos (ESTOQUE_MAX_MOVIMENTOS)",
+    },
     # Notas do usuario (captura autonoma, sem palavra magica,
     # 2026-12-11): mesmo molde dos gastos — 5 campos, teto 256 KB,
     # sem intervalo minimo (cada nota e uma escrita do usuario, como
@@ -574,6 +585,7 @@ TTL_LEITURA_SEG = {
     "memoria/alertas.json": 300,
     "memoria/lembretes.json": 300,
     "memoria/gastos.json": 300,
+    "memoria/estoque.json": 300,
     "memoria/google_token.json": 300,
     "memoria/fatos.json": 300,
     "memoria/perfil.json": 300,
