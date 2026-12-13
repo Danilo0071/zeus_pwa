@@ -9141,6 +9141,35 @@ def _zf_painel_meta_historico():
         return None
 
 
+def _zf_painel_meta_dia():
+    """Registro memoria/meta_dia.json (meta do dia + recuperacao
+    real gravadas pelo bot) com o mesmo cache TTL do painel: 1 GET
+    por janela. Ausente/ilegivel = None (painel cai no calculo pelo
+    piso, sem numero inventado)."""
+    try:
+        agora = time.time()
+        cache = st.session_state.get("_zf_painel_meta_dia") or {}
+        bloco_cache = (st.session_state.get("_zf_painel_trader")
+                       or {}).get("bloco") or {}
+        ttl = (_ZF_PAINEL_TTL_COM_POSICAO_SEG
+               if bloco_cache.get("posicao_aberta")
+               else _ZF_PAINEL_TTL_SEM_POSICAO_SEG)
+        if "dados" in cache \
+                and (agora - float(cache.get("ts") or 0)) < ttl:
+            return cache["dados"]
+        _st, dados = _zf_painel_json("memoria/meta_dia.json")
+        if _st == "ausente":
+            dados = None
+        if _st in ("ok", "ausente"):
+            dados = dados if isinstance(dados, dict) else None
+            st.session_state["_zf_painel_meta_dia"] = {
+                "dados": dados, "ts": agora}
+            return dados
+        return cache.get("dados")
+    except Exception:
+        return None
+
+
 def _zf_painel_meta_render():
     """Painel da meta do trade: saldo, liquido do dia, quanto falta
     para os US$ 15, recuperacao, posicao/leque (hoje) e trades do
@@ -9155,7 +9184,11 @@ def _zf_painel_meta_render():
             dia = hoje
         bloco, _texto = _zf_painel_trader_bloco()
         historico = _zf_painel_meta_historico()
-        p = pm.montar_painel(historico, bloco, dia, hoje=hoje)
+        try:
+            p = pm.montar_painel(historico, bloco, dia, hoje=hoje,
+                                 meta_dia=_zf_painel_meta_dia())
+        except TypeError:  # modulo antigo sem meta_dia: calculo piso
+            p = pm.montar_painel(historico, bloco, dia, hoje=hoje)
 
         # Visual aprovado pelo Danilo (print 13/12 11:41): topo com
         # titulo + Atualizar em pill, cards escuros arredondados
@@ -9190,6 +9223,7 @@ def _zf_painel_meta_corpo(pm, p, dia, hoje):
         if c_att.button("↻ Atualizar", key="painel_meta_atualizar",
                          use_container_width=True):
             st.session_state.pop("_zf_painel_meta_hist", None)
+            st.session_state.pop("_zf_painel_meta_dia", None)
             st.session_state.pop("_zf_painel_trader", None)
             st.rerun()
         c_ant, c_data, c_prox, c_hoje = st.columns([1, 2, 1, 1])
