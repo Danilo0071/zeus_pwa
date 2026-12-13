@@ -839,8 +839,41 @@ _EXT_TEXTO = (".md", ".py", ".js", ".ts", ".tsx", ".jsx", ".txt",
               ".json", ".yml", ".yaml", ".toml", ".cfg", ".ini",
               ".html", ".css", ".sh", ".java", ".php", ".rb",
               ".rs", ".go", ".kt", ".prompt")
-MAX_ARQUIVOS_DENTRO = 25
+MAX_ARQUIVOS_DENTRO = 80
 MAX_BYTES_DENTRO = 300000
+
+
+_VARIANTES_DENTRO = {
+    "hooks": ["hooks", "hook", "useState", "useEffect",
+              "useContext", "useRef", "useMemo", "useCallback"],
+    "hook": ["hook", "hooks", "useState", "useEffect"],
+    "autenticacao": ["autenticacao", "authentication", "auth",
+                     "login", "token"],
+    "authentication": ["authentication", "auth", "login"],
+    "roteamento": ["roteamento", "routing", "router", "routes"],
+    "routing": ["routing", "router", "routes"],
+    "estado": ["estado", "state", "store"],
+    "testes": ["testes", "tests", "test", "spec"],
+    "tests": ["tests", "test", "spec"],
+}
+
+def _expandir_termos_dentro(termos):
+    """hooks -> hooks/hook/useState/useEffect/... (v9).
+
+    Termo generico em pt/en raramente aparece literal no codigo:
+    procurar so "hooks" num repo enorme e dizer nao achei e
+    varredura fraca. Variantes conhecidas + singular/plural.
+    """
+    saida = []
+    for t in termos or []:
+        for v in _VARIANTES_DENTRO.get(_normalizar(t), [t]):
+            if v not in saida:
+                saida.append(v)
+        n = _normalizar(t)
+        for v in ((n[:-1] if n.endswith("s") else n + "s"),):
+            if v and v not in saida:
+                saida.append(v)
+    return saida
 
 
 def _trecho_do_texto(texto, termos, contexto=6, teto=8000):
@@ -891,19 +924,24 @@ def buscar_dentro_repo(base, owner, repo, ref, termos, http_get):
     termos = [t for t in (termos or []) if t]
     if not termos:
         return None
+    termos_busca = _expandir_termos_dentro(termos)
     candidatos = []  # paths vindos do search/code
-    consulta = "%s repo:%s/%s" % (" ".join(termos), owner, repo)
-    st, tx, _hd = _get(
-        http_get, "https://api.github.com/search/code?q=%s"
-        "&per_page=10" % urllib.parse.quote(consulta))
-    if st == 200:
-        try:
-            for it in json.loads(tx).get("items") or []:
-                caminho = it.get("path") or ""
-                if caminho and caminho not in candidatos:
-                    candidatos.append(caminho)
-        except Exception:
-            pass
+    # search/code por termo/variante (hooks, depois useState...)
+    for termo_q in termos_busca[:4]:
+        consulta = "%s repo:%s/%s" % (termo_q, owner, repo)
+        st, tx, _hd = _get(
+            http_get, "https://api.github.com/search/code?q=%s"
+            "&per_page=10" % urllib.parse.quote(consulta))
+        if st == 200:
+            try:
+                for it in json.loads(tx).get("items") or []:
+                    caminho = it.get("path") or ""
+                    if caminho and caminho not in candidatos:
+                        candidatos.append(caminho)
+            except Exception:
+                pass
+        if len(candidatos) >= 20:
+            break
     metodo = "search/code" if candidatos else None
     if not candidatos:
         st, tx, _hd = _get(
@@ -931,26 +969,32 @@ def buscar_dentro_repo(base, owner, repo, ref, termos, http_get):
                 continue
             nome_tem_termo = any(
                 _normalizar(t) in _normalizar(caminho)
-                for t in termos)
+                for t in termos_busca)
             doc = baixo.endswith((".md", ".txt", ".prompt"))
+            # v9: docs/packages/src primeiro num repo grande --
+            # e onde a informacao mora (react: packages/react,
+            # docs). Fixtures/snapshots por ultimo.
+            zona = 0 if baixo.startswith(
+                ("docs/", "doc/", "packages/", "src/",
+                 "examples/", "guides/")) else 1
+            if any(x in baixo for x in (
+                    "__fixtures__", "__snapshots__", "/fixtures/",
+                    ".snap")):
+                zona = 3
             provaveis.append((0 if nome_tem_termo else 1,
-                              0 if doc else 1,
+                              zona, 0 if doc else 1,
                               caminho.count("/"), caminho))
         candidatos = [c for *_x, c in sorted(provaveis)
                       ][:MAX_ARQUIVOS_DENTRO]
         metodo = "arvore+varredura"
-    melhor = _varrer_dentro(base, owner, repo, ref, termos,
+    melhor = _varrer_dentro(base, owner, repo, ref, termos_busca,
                             candidatos, metodo, http_get)
-    if metodo == "search/code" and (
-            melhor is None
-            or len(melhor["termos_achados"]) < len(termos)):
+    if metodo == "search/code" and melhor is None:
         # search/code nao achou tudo no conteudo baixado: varre
         # a arvore antes de desistir/entregar parcial
         outro = buscar_dentro_repo_sem_code(
             base, owner, repo, ref, termos, http_get)
-        if outro and (melhor is None or len(
-                outro["termos_achados"]) > len(
-                melhor["termos_achados"])):
+        if outro:
             return outro
     return melhor
 
@@ -971,9 +1015,10 @@ def _varrer_dentro(base, owner, repo, ref, termos, candidatos,
             "url": "https://github.com/%s/%s/blob/%s/%s#L%d-L%d"
                    % (owner, repo, ref, caminho,
                       achado["linha_inicio"], achado["linha_fim"])})
-        # todos os termos achados: entrega ja; senao guarda o
-        # melhor parcial e segue varrendo dentro do limite
-        if len(achado["termos_achados"]) >= len(termos):
+        # v9: variante conhecida (useState p/ hooks) conta como
+        # achado; guarda o melhor por n. de termos distintos e
+        # so para cedo com 3+ (trecho denso de verdade).
+        if len(achado["termos_achados"]) >= 3:
             return achado
         if (melhor is None or len(achado["termos_achados"])
                 > len(melhor["termos_achados"])):
@@ -1012,13 +1057,24 @@ def buscar_repo(owner, repo, ref=None, path=None,
     if meta.get("private"):
         return {"ok": False, "erro": _erro_http(404, owner, repo)}
     ref = ref or meta.get("default_branch") or "main"
+    # v9: dono/repo explicito e LITERAL. facebook/react hoje
+    # redireciona p/ react/react na API (full_name) -- exibir
+    # react/react como se fosse outro repo confunde e parece
+    # erro. Mantem o pedido na exibicao/fonte e anota o atual;
+    # busca de conteudo segue pelo base do pedido (redirect).
+    pedido_owner, pedido_repo = owner, repo
     completo = meta.get("full_name") or ""
+    atual_owner, atual_repo = owner, repo
     if "/" in completo:
-        owner, repo = completo.split("/", 1)
+        atual_owner, atual_repo = completo.split("/", 1)
     global _ultimo_repo
-    _ultimo_repo = (owner, repo)
+    _ultimo_repo = (pedido_owner, pedido_repo)
     resultado = {
-        "ok": True, "owner": owner, "repo": repo, "ref": ref,
+        "ok": True, "owner": pedido_owner, "repo": pedido_repo,
+        "atual_owner": atual_owner, "atual_repo": atual_repo,
+        "redirecionado": (atual_owner, atual_repo)
+        != (pedido_owner, pedido_repo),
+        "ref": ref,
         "descricao": meta.get("description") or "",
         "linguagem": meta.get("language") or "",
         "estrelas": meta.get("stargazers_count"),
@@ -1029,8 +1085,8 @@ def buscar_repo(owner, repo, ref=None, path=None,
         "arquivado": bool(meta.get("archived")),
         "desabilitado": bool(meta.get("disabled")),
         "criado_em": meta.get("created_at") or "",
-        "url": meta.get("html_url") or
-        "https://github.com/%s/%s" % (owner, repo),
+        "url": "https://github.com/%s/%s" % (pedido_owner,
+                                             pedido_repo),
         "readme": "", "arquivos": [], "arquivo": None,
         "atualizado_em": meta.get("pushed_at") or meta.get("updated_at") or "",
     }
@@ -1742,8 +1798,14 @@ def _formatar_limpo(dados):
     """
     trecho = dados.get("trecho")
     if trecho:
-        return "Fonte: %s\n\n%s" % (trecho["url"],
-                                      trecho["trecho"])
+        nota = ""
+        if dados.get("redirecionado"):
+            nota = (" (%s/%s hoje e %s/%s no GitHub)"
+                    % (dados["owner"], dados["repo"],
+                       dados.get("atual_owner"),
+                       dados.get("atual_repo")))
+        return "Fonte: %s%s\n\n%s" % (trecho["url"], nota,
+                                         trecho["trecho"])
     if dados.get("dentro_nao_achado"):
         return ("Olhei dentro do repositorio %s/%s procurando "
                 "%s e nao achei essa informacao dentro dele. "
