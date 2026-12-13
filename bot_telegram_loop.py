@@ -66,6 +66,10 @@ except Exception:
     _GASTOS_MOD = None
 ZEUS_GASTOS_OK = _GASTOS_MOD is not None
 try:
+    import zeus_busca_reserva as _BUSCA_RESERVA_MOD
+except Exception:
+    _BUSCA_RESERVA_MOD = None
+try:
     import zeus_estoque as _ESTOQUE_MOD
 except Exception:
     _ESTOQUE_MOD = None
@@ -1543,16 +1547,28 @@ def _desembrulhar_ddg(href):
     return ""
 
 
-def buscar_web(consulta, retornar_urls=False):
+def buscar_web(consulta, retornar_urls=False, uso=None):
     """Busca na web (Tavily, senao DuckDuckGo HTML). Devolve o texto
     (titulos + trechos, sem URLs, como antes). Com retornar_urls=True,
     devolve (texto, [urls]) — usado para aprender a fonte direta
     (caminhos aprendidos); os chamadores atuais nao mudam."""
+    # Reserva do Tavily (13/12/2026, cota em 80%): cache primeiro;
+    # Tavily so p/ catalisador de trade ou busca do criador — o resto
+    # cai p/ DuckDuckGo abaixo. Sem o modulo, comportamento antigo.
+    if _BUSCA_RESERVA_MOD is not None:
+        _cacheado = _BUSCA_RESERVA_MOD.cache_get("web:" + str(consulta))
+        if _cacheado is not None:
+            _txt_c, _urls_c = _cacheado
+            return (_txt_c, list(_urls_c)) if retornar_urls else _txt_c
     dados_diretos = buscar_dados_mercado_diretos()
     partes_base = [dados_diretos] if dados_diretos else []
     urls = []
-
-    if TAVILY_KEY:
+    _tavily_ok = bool(TAVILY_KEY) and (
+        _BUSCA_RESERVA_MOD is None
+        or _BUSCA_RESERVA_MOD.pode_usar_tavily(consulta, uso=uso))
+    if TAVILY_KEY and not _tavily_ok and _BUSCA_RESERVA_MOD is not None:
+        _BUSCA_RESERVA_MOD.registrar("alternativa")
+    if _tavily_ok:
         try:
             r = requests.post(
                 "https://api.tavily.com/search",
@@ -1574,6 +1590,11 @@ def buscar_web(consulta, retornar_urls=False):
                         urls.append(item["url"])
                 if partes_base:
                     log("[Web] Dados diretos + Tavily coletados.")
+                    if _BUSCA_RESERVA_MOD is not None:
+                        _BUSCA_RESERVA_MOD.registrar("tavily")
+                        _BUSCA_RESERVA_MOD.cache_put(
+                            "web:" + str(consulta),
+                            ("\n".join(partes_base), list(urls)))
                     if retornar_urls:
                         return "\n".join(partes_base), urls
                     return "\n".join(partes_base)
@@ -1618,6 +1639,9 @@ def buscar_web(consulta, retornar_urls=False):
             + ", ".join(FONTES_REFERENCIA_CRIPTO)
         )
     texto = "\n".join(partes_base)
+    if _BUSCA_RESERVA_MOD is not None:
+        _BUSCA_RESERVA_MOD.cache_put("web:" + str(consulta),
+                                     (texto, list(urls)))
     if retornar_urls:
         return texto, urls
     return texto
@@ -1630,6 +1654,10 @@ def _sentimento_tavily(consulta):
     falha (fail-open). Sem chave, []. Nunca levanta."""
     if not TAVILY_KEY:
         return []
+    if _BUSCA_RESERVA_MOD is not None:
+        _cacheado = _BUSCA_RESERVA_MOD.cache_get("sent:" + str(consulta))
+        if _cacheado is not None:
+            return list(_cacheado)
     try:
         r = requests.post(
             "https://api.tavily.com/search",
@@ -1654,6 +1682,10 @@ def _sentimento_tavily(consulta):
                     "content": item.get("content") or "",
                     "published_date": item.get("published_date") or "",
                 })
+        if _BUSCA_RESERVA_MOD is not None and resultados:
+            _BUSCA_RESERVA_MOD.registrar("tavily")
+            _BUSCA_RESERVA_MOD.cache_put("sent:" + str(consulta),
+                                         list(resultados))
         return resultados
     except Exception as exc:
         log("[Sentimento] Tavily falhou (%s): %s" % (consulta, exc))
@@ -13271,7 +13303,7 @@ def _executores_cerebro_bot(chat_id=None):
 def _buscar_web_cerebro(pedido):
     """Adaptador buscar_web -> {"texto", "urls"} para o resolver."""
     try:
-        texto, urls = buscar_web(pedido, retornar_urls=True)
+        texto, urls = buscar_web(pedido, retornar_urls=True, uso="criador")
         return {"texto": texto, "urls": urls or []}
     except Exception:
         return {"texto": "", "urls": []}
@@ -18007,7 +18039,7 @@ def gerar_resposta(texto, chat_id=None):
     if _memoria_nomeada:
         return _memoria_nomeada
 
-    contexto, _urls_web = buscar_web(texto, retornar_urls=True)
+    contexto, _urls_web = buscar_web(texto, retornar_urls=True, uso="criador")
     # PERSONA OLIMPO — repetição (só leitura: o registo já aconteceu
     # em _assistente_responder_interno antes de cair aqui).
     _nota_rep = _zeus_repeticao_nota(texto)
