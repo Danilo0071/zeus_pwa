@@ -110,6 +110,20 @@ except Exception:
     _AUTONOMIA_TOTAL_MOD = None
 ZEUS_AUTONOMIA_TOTAL_OK = _AUTONOMIA_TOTAL_MOD is not None
 _AUTONOMIA_STORAGE = {}
+try:
+    import zeus_agente_equipe as _AGENTE_EQUIPE_MOD
+    import zeus_github_cliente as _GH_CLIENTE_MOD
+    import zeus_github_autonomia as _GH_AUTONOMIA_MOD
+except Exception:
+    _AGENTE_EQUIPE_MOD = None
+    _GH_CLIENTE_MOD = None
+    _GH_AUTONOMIA_MOD = None
+ZEUS_AGENTE_EQUIPE_OK = _AGENTE_EQUIPE_MOD is not None
+# Zeus agente da equipe (issue #157, igual ao Manos; 13/12): poll leve
+# 1x/5min em thread propria. Desligar: ZEUS_AGENTE_EQUIPE_ATIVO=0.
+ZEUS_AGENTE_EQUIPE_ATIVO = os.getenv("ZEUS_AGENTE_EQUIPE_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
+_AGENTE_EQUIPE_LOCK = threading.Lock()
+_AGENTE_EQUIPE_STORAGE = {}
 # Pensador (loop de autonomia): ciclo leve que so PROPOE, dorme com
 # posicao aberta. Desligar: ZEUS_PENSADOR_ATIVO=0 no ambiente do bot.
 ZEUS_PENSADOR_ATIVO = os.getenv("ZEUS_PENSADOR_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
@@ -13994,6 +14008,68 @@ def _pensador_ciclo():
         _PENSADOR_LOCK.release()
 
 
+def _agente_equipe_ciclo():
+    """Um poll do Zeus agente da equipe (issue #157) em thread propria.
+
+    Le comentarios novos enderecados ao Zeus (max 3/ciclo, 1x/5min pelo
+    modulo), responde assinado **Zeus:**, tarefa vira PR rascunho via
+    autonomia GitHub (storage compartilhado com o fluxo do Telegram,
+    entao CONFIRMAR vale nos dois canais). Nunca trava loop/ponte/trade:
+    qualquer falha vira log e o proximo ciclo tenta de novo. Sem token,
+    nem chama a API (autonomia desligada e honesta)."""
+    global _AGENTE_EQUIPE_STORAGE, _AUTONOMIA_STORAGE
+    if _AGENTE_EQUIPE_MOD is None or not ZEUS_AGENTE_EQUIPE_ATIVO:
+        return
+    if not _AGENTE_EQUIPE_LOCK.acquire(blocking=False):
+        return
+    try:
+        cliente = _GH_CLIENTE_MOD.ClienteGitHub()
+        if not cliente.configurado:
+            return
+        if not _AGENTE_EQUIPE_STORAGE:
+            _dados = b2_baixar("memoria/agente_equipe.json")
+            if isinstance(_dados, dict):
+                _AGENTE_EQUIPE_STORAGE = _dados
+        if not _AUTONOMIA_STORAGE:
+            _dados = b2_baixar("memoria/autonomia_total.json")
+            if isinstance(_dados, dict):
+                _AUTONOMIA_STORAGE = _dados
+        _AUTONOMIA_STORAGE.setdefault("github", {})
+        autonomia = _GH_AUTONOMIA_MOD.AutonomiaGitHub(
+            _AUTONOMIA_STORAGE["github"], cliente=cliente)
+        def _api(metodo, caminho, payload):
+            if metodo == "GET":
+                return cliente.listar_comentarios_equipe()
+            if metodo == "POST":
+                return cliente.comentar_equipe((payload or {}).get("body", ""))
+            raise ValueError("metodo fora do canal da equipe: %s" % metodo)
+        agente = _AGENTE_EQUIPE_MOD.AgenteEquipe(
+            _AGENTE_EQUIPE_STORAGE, _api,
+            lambda prompt: _assistente_llm_fn(prompt, "agente_equipe"),
+            autonomia)
+        _res = agente.poll()
+        if _res.get("processados"):
+            log("[AgenteEquipe] poll: %s" % (_res,))
+        # Grava so quando algo mudou (bootstrap ou comentario
+        # processado): poll vazio nao gasta escrita B2/R2.
+        if _res.get("processados") or _res.get("inicializado"):
+            try:
+                b2_salvar("memoria/agente_equipe.json", _AGENTE_EQUIPE_STORAGE)
+            except Exception:
+                pass
+            try:
+                b2_salvar("memoria/autonomia_total.json", _AUTONOMIA_STORAGE)
+            except Exception:
+                pass
+    except Exception as exc:
+        try:
+            log("[AgenteEquipe] erro no ciclo: %s" % exc)
+        except Exception:
+            pass
+    finally:
+        _AGENTE_EQUIPE_LOCK.release()
+
+
 def _assistente_pensador_responder(texto):
     """Comando natural do Pensador ("o que voce pensou?", "aprova a
     ideia 1"). Devolve a resposta ou None se nao for comando."""
@@ -16515,6 +16591,16 @@ def _assistente_tick_agendador():
             estado["pensador_ultimo_ciclo_ts"] = agora_ts
             _assistente_estado_salvar(estado)
             threading.Thread(target=_pensador_ciclo, daemon=True).start()
+        # Agente da equipe: poll da issue #157 no maximo 1x/5min, em
+        # thread propria (GitHub/LLM nao seguram o poll da ponte).
+        # Carimba ANTES; o modulo tambem impoe o intervalo.
+        agora_ts = time.time()
+        if (_AGENTE_EQUIPE_MOD is not None and ZEUS_AGENTE_EQUIPE_ATIVO
+                and agora_ts - float(estado.get("agente_equipe_ultimo_poll_ts") or 0)
+                >= _AGENTE_EQUIPE_MOD.INTERVALO_MIN_S):
+            estado["agente_equipe_ultimo_poll_ts"] = agora_ts
+            _assistente_estado_salvar(estado)
+            threading.Thread(target=_agente_equipe_ciclo, daemon=True).start()
         # Ponte de trade: verifica 1x/20 s os vereditos PT-* pendentes e
         # aplica (entrada/saida/boato) ou descarta (timeout com fail-safe).
         _ponte_trade_verificar_e_aplicar(estado)

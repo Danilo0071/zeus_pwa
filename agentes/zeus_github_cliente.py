@@ -153,6 +153,24 @@ class ClienteGitHub:
         return self._chamar("PUT", f"/pulls/{numero}/merge",
                             {"merge_method": "merge"})
 
+    # -- canal da equipe (issue #157, Zeus agente igual ao Manos) ----
+    ISSUE_EQUIPE = 157
+
+    def listar_comentarios_equipe(self) -> list:
+        """Ultimos comentarios da issue da equipe (leitura)."""
+        return self._chamar(
+            "GET", f"/issues/{self.ISSUE_EQUIPE}/comments"
+                   "?per_page=30&sort=created&direction=desc")
+
+    def comentar_equipe(self, corpo: str) -> dict:
+        """Comenta SO na issue da equipe; corpo assinado pelo chamador."""
+        corpo = str(corpo or "").strip()
+        if not corpo:
+            raise CercaViolada("comentario vazio")
+        return self._chamar(
+            "POST", f"/issues/{self.ISSUE_EQUIPE}/comments",
+            {"body": corpo[:8000]})
+
     def fechar_pr(self, numero: int) -> dict:
         pr = self._chamar("GET", f"/pulls/{numero}")
         _branch_proposta(pr.get("head", {}).get("ref", ""))
