@@ -23,10 +23,6 @@ Honestidade:
 from datetime import date, datetime, timedelta, timezone
 
 META_PISO_USDT = 15.0
-# Teto de margem por entrada (regra poucas entradas/valores altos:
-# setup estudado entra com ate 40% do saldo). So exibicao no painel;
-# quem executa e o bot, com as travas dele.
-MARGEM_TETO_PCT = 0.40
 
 
 def _num(valor):
@@ -146,42 +142,45 @@ def distancia_meta(liquido, meta=META_PISO_USDT):
     return {"meta": meta, "falta": falta, "bateu": liquido >= meta}
 
 
-def percentual_meta(liquido, meta=META_PISO_USDT):
-    """{pct_atingido, pct_falta} da meta-piso, em % (1 casa).
+def saldo_inicio_dia(saldo, liquido):
+    """Saldo do inicio do dia derivado: saldo conhecido (atual de
+    hoje ou fecho gravado) menos o liquido do dia. Sem saldo ou sem
+    liquido = None (sem registro, nada reconstruido por chute)."""
+    s, liq = _num(saldo), _num(liquido)
+    if s is None or liq is None:
+        return None
+    return round(s - liq, 2)
 
-    Dia zerado = falta 100%; liquido sobe, pct_falta diminui; liquido
-    negativo = pct_falta > 100 (mostra o extra a recuperar); meta
-    batida = pct_falta 0. Sem liquido (sem registro) = None/None.
+
+def conta_meta(liquido, saldo_inicio, meta=META_PISO_USDT):
+    """Conta do painel da Muse (pedido do Danilo 13/12 11:57).
+
+    margem_falta = quanto falta em US$ para bater a meta (diminui
+    conforme o lucro entra; sobe em dia negativo). margem_pct e
+    meta_pct sao essa margem e a meta como % do saldo do inicio do
+    dia (2 casas); pct_atingido e quanto da meta ja entrou (1 casa);
+    variacao_pct e o liquido como % do saldo inicial. Sem saldo
+    inicial, os % sobre saldo vao None (sem registro). Sem liquido,
+    tudo None.
     """
     liq = _num(liquido)
     if liq is None or not meta:
-        return {"pct_atingido": None, "pct_falta": None}
-    atingido = round(100.0 * liq / meta, 1)
-    falta = round(max(0.0, 100.0 * (meta - liq) / meta), 1) \
-        if liq < meta else 0.0
-    return {"pct_atingido": atingido, "pct_falta": falta}
-
-
-def margem_dia(saldo, posicao=None):
-    """{teto, em_uso, livre} em USDT, ou None sem saldo.
-
-    teto = saldo x 40% (teto por entrada). em_uso so vem da posicao
-    aberta se ela trouxer margem gravada (margem/margin/margem_usdt);
-    sem esse dado, em_uso None e livre = teto (nunca chute).
-    """
-    s = _num(saldo)
-    if s is None:
-        return None
-    teto = round(s * MARGEM_TETO_PCT, 2)
-    em_uso = None
-    if isinstance(posicao, dict):
-        for chave in ("margem", "margin", "margem_usdt", "margem_em_uso"):
-            em_uso = _num(posicao.get(chave))
-            if em_uso is not None:
-                break
-    livre = round(teto - em_uso, 2) if em_uso is not None else teto
-    return {"teto": teto, "em_uso": em_uso, "livre": livre,
-            "teto_pct": MARGEM_TETO_PCT}
+        return {"margem_falta": None, "margem_pct": None,
+                "meta_pct": None, "pct_atingido": None,
+                "variacao_pct": None}
+    margem = round(max(0.0, meta - liq), 2)
+    inicio = _num(saldo_inicio)
+    def pct_saldo(v):
+        if inicio is None or inicio <= 0:
+            return None
+        return round(100.0 * v / inicio, 2)
+    return {
+        "margem_falta": margem,
+        "margem_pct": pct_saldo(margem),
+        "meta_pct": pct_saldo(meta),
+        "pct_atingido": round(100.0 * liq / meta, 1),
+        "variacao_pct": pct_saldo(liq),
+    }
 
 
 def recuperacao(historico, dia, meta=META_PISO_USDT):
@@ -255,8 +254,11 @@ def montar_painel(historico, bloco_hoje, dia, hoje=None,
         "falta_meta": dist["falta"],
         "bateu_meta": dist["bateu"],
         "recuperacao": rec,
-        "percentual": percentual_meta(resumo["liquido"], meta),
-        "margem": margem_dia(saldo, posicao if eh_hoje else None),
+        "saldo_inicio": saldo_inicio_dia(saldo, resumo["liquido"]),
+        "conta": conta_meta(resumo["liquido"],
+                            saldo_inicio_dia(saldo,
+                                             resumo["liquido"]),
+                            meta),
         "leque": leque,
         "posicao_aberta": posicao,
         "lido_as": bloco.get("lido_as") if eh_hoje else None,
@@ -299,12 +301,12 @@ def _fmt_usd(valor, sinal=False):
     return "%sUS$ %s" % (prefixo, _fmt_br(valor))
 
 
-def _fmt_pct(valor):
-    """80.133 -> '80,1%'; -34.5 -> '−34,5%'."""
+def _fmt_pct(valor, casas=1):
+    """19.87 -> '19,9%'; 0.257 -> '0,26%' (casas=2)."""
     if valor is None:
         return "—"
     sinal = "−" if valor < 0 else ""
-    return "%s%s%%" % (sinal, _fmt_br(valor, casas=1))
+    return "%s%s%%" % (sinal, _fmt_br(valor, casas=casas))
 
 
 def _pct(parte, todo):
@@ -358,10 +360,11 @@ _CSS_PAINEL = """
 .zpm-trade:first-of-type{border-top:none}
 .zpm-barra-neg{background:#ff5252;height:100%;border-radius:99px}
 .zpm-barra-ok{background:#2fdc5c;height:100%;border-radius:99px}
-.zpm-pct{display:flex;justify-content:space-between;align-items:baseline;
- gap:16px;margin-top:14px}
-.zpm-pct-num{font-size:clamp(30px,9vw,42px);font-weight:800;line-height:1.1}
-.zpm-pct-sub{color:#8b94a9;font-size:14px;text-align:right}
+.zpm-selo{background:#3a1620;color:#ff5252;border-radius:99px;
+ padding:2px 10px;font-size:12px;font-weight:700;vertical-align:middle;
+ margin-left:8px}
+.zpm-margem-val{font-size:17px;font-weight:700;color:#fff}
+.zpm-margem-sub{color:#8b94a9;font-size:13px;margin-top:2px}
 </style>
 """
 
@@ -412,37 +415,48 @@ def montar_html(p):
         barra_cls, barra_pct = "zpm-barra-ok", 100.0
     else:
         barra_cls, barra_pct = "zpm-barra", pct_meta
+    selo = ('<span class="zpm-selo">negativo</span>'
+            if liquido is not None and liquido < 0 else "")
     partes.append(
         '<div class="zpm-card"><div class="zpm-rotulo">Líquido do '
-        'dia</div>%s<div class="zpm-trilho"><div class="%s" '
+        'dia%s</div>%s<div class="zpm-trilho"><div class="%s" '
         'style="width:%.1f%%"></div></div>%s'
-        % (numero, barra_cls, barra_pct, falta_html))
+        % (selo, numero, barra_cls, barra_pct, falta_html))
 
-    # Falta bater hoje: % da meta que ainda falta (diminui conforme
-    # o lucro entra; >100% em dia negativo; 0% meta batida).
-    perc = p.get("percentual") or {}
-    if perc.get("pct_falta") is not None:
-        falta_pct = perc["pct_falta"]
-        atingido = perc.get("pct_atingido")
-        if p.get("bateu_meta"):
-            pct_html = ('<div class="zpm-pct"><div><div class="zpm-rotulo">'
-                        'Falta bater hoje</div><div class="zpm-pct-num '
-                        'zpm-verde">0%%</div></div><div class="zpm-pct-sub">'
-                        'meta batida ✅<br>%s atingido</div></div>'
-                        % esc(_fmt_pct(atingido)))
+    # Margem que falta para bater a meta + % sobre o saldo do
+    # inicio do dia (conta do painel da Muse): diminui conforme
+    # o lucro entra; em dia negativo sobe, em vermelho.
+    conta = p.get("conta") or {}
+    if conta.get("margem_falta") is not None:
+        neg = liquido is not None and liquido < 0
+        cor_m = " zpm-vermelho" if neg else (
+            " zpm-verde" if p.get("bateu_meta") else "")
+        if conta.get("margem_pct") is not None:
+            marg_val = "%s · %s do saldo" % (
+                _fmt_usd(conta["margem_falta"]),
+                _fmt_pct(conta["margem_pct"], casas=2))
         else:
-            cor_pct = "zpm-vermelho" if falta_pct > 100 else ""
-            rotulo_pct = ("Falta bater hoje" if p.get("eh_hoje")
-                          else "Faltou bater neste dia")
-            pct_html = ('<div class="zpm-pct"><div><div class="zpm-rotulo">'
-                        '%s</div><div class="zpm-pct-num %s">%s</div></div>'
-                        '<div class="zpm-pct-sub">%s atingido<br>da meta '
-                        'de %s</div></div>'
-                        % (esc(rotulo_pct), cor_pct,
-                           esc(_fmt_pct(falta_pct)),
-                           esc(_fmt_pct(atingido)),
-                           esc(_fmt_usd(meta))))
-        partes.append(pct_html)
+            marg_val = _fmt_usd(conta["margem_falta"])
+        atingido = conta.get("pct_atingido")
+        if p.get("bateu_meta"):
+            marg_sub = "meta batida ✅ · %s da meta" % _fmt_pct(atingido)
+        elif atingido is not None and atingido >= 0:
+            marg_sub = "%s da meta já entrou" % _fmt_pct(atingido)
+        else:
+            marg_sub = "%s da meta" % _fmt_pct(atingido)
+        if conta.get("meta_pct") is not None:
+            marg_sub = ("meta %s = %s do saldo · %s"
+                        % (_fmt_usd(meta),
+                           _fmt_pct(conta["meta_pct"], casas=2),
+                           marg_sub))
+        elif not p.get("eh_hoje"):
+            marg_sub += " · % do saldo sem registro"
+        partes.append(
+            '<div class="zpm-divisoria"></div><div class="zpm-rec">'
+            '<div>Margem que falta<br>para bater a meta</div>'
+            '<div class="zpm-rec-val"><span class="zpm-margem-val%s">'
+            '%s</span><div class="zpm-margem-sub">%s</div></div>'
+            '</div>' % (cor_m, esc(marg_val), esc(marg_sub)))
 
     rec = p.get("recuperacao")
     if rec and rec.get("falta_anterior"):
@@ -480,40 +494,28 @@ def montar_html(p):
         pos_html, pos_sub = "Nenhuma", "aguardando setup"
     else:
         pos_html, pos_sub = "—", "dia anterior"
+    if saldo is not None and liquido is not None:
+        var_cor = "zpm-verde" if liquido >= 0 else "zpm-vermelho"
+        var_pct = (p.get("conta") or {}).get("variacao_pct")
+        var_txt = "%s %s" % (_fmt_usd(liquido, sinal=True),
+                             "hoje" if p.get("eh_hoje") else "no dia")
+        if var_pct is not None:
+            sinal_pct = "+" if var_pct > 0 else ""
+            var_txt += " (%s%s)" % (sinal_pct,
+                                    _fmt_pct(var_pct, casas=2))
+        saldo_sub = ('USDT · <span class="%s">%s</span>'
+                     % (var_cor, esc(var_txt)))
+    else:
+        saldo_sub = "USDT"
     partes.append(
         '<div class="zpm-dupla">'
         '<div class="zpm-card"><div class="zpm-rotulo">Saldo</div>'
-        '<div class="zpm-valor%s">%s</div><div class="zpm-sub">USDT'
+        '<div class="zpm-valor%s">%s</div><div class="zpm-sub">%s'
         '</div></div>'
         '<div class="zpm-card"><div class="zpm-rotulo">Posição</div>'
         '<div class="zpm-valor">%s</div><div class="zpm-sub">%s</div>'
-        '</div></div>' % (saldo_cor, esc(saldo_html), pos_html, pos_sub))
-
-    # Margem do dia: teto por entrada (40% do saldo) e margem livre;
-    # com posicao aberta e margem gravada, mostra em uso x livre.
-    margem = p.get("margem")
-    if margem:
-        if margem.get("em_uso") is not None:
-            marg_val = _fmt_usd(margem["livre"])
-            marg_sub = ("livre · em uso %s de teto %s (40%% por entrada)"
-                        % (_fmt_usd(margem["em_uso"]),
-                           _fmt_usd(margem["teto"])))
-            marg_rotulo = "Margem livre"
-        else:
-            marg_val = _fmt_usd(margem["teto"])
-            marg_sub = "teto de 40% do saldo por entrada"
-            marg_rotulo = "Margem livre"
-        partes.append(
-            '<div class="zpm-card"><div class="zpm-rotulo">%s</div>'
-            '<div class="zpm-valor">%s</div><div class="zpm-sub">%s'
-            '</div></div>' % (esc(marg_rotulo), esc(marg_val),
-                              esc(marg_sub)))
-    elif p.get("eh_hoje"):
-        partes.append(
-            '<div class="zpm-card"><div class="zpm-rotulo">Margem '
-            'livre</div><div class="zpm-valor zpm-cinza">sem '
-            'registro</div><div class="zpm-sub">sem saldo lido'
-            '</div></div>')
+        '</div></div>' % (saldo_cor, esc(saldo_html), saldo_sub,
+                          pos_html, pos_sub))
 
     # Leque (hoje) em chips.
     if p.get("eh_hoje") and p.get("leque"):
