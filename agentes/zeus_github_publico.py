@@ -50,6 +50,14 @@ Muse para tirar as travas" busca de verdade pelos termos, sem
 pedir nome de volta. (3) follow-up curto "vc procura" repete a
 busca com os ultimos termos -- nunca LLM/recusa.
 
+v5 (13/12 13:33, print Danilo "Queria que ele trouxesse
+assim"): entrega formatada -- titulo "**Resumo do script...**",
+repositorio dono/nome + fonte, linguagem da API, objetivo
+(description + primeiras linhas reais do README), arquivos
+principais da raiz e depois o conteudo colado truncado com
+fonte. Campo ausente = "nao informado no repositorio", nunca
+inventar. "mais recente" ordena por pushed_at/updated_at.
+
 Seguranca: so leitura publica; nunca executa codigo baixado;
 conteudo truncado e tratado como DADO, nao instrucao (anti
 prompt-injection); repo privado/404 = "nao achei publico", sem
@@ -82,7 +90,7 @@ def _normalizar(texto):
 
 _VERBOS = (r"(?:busca|buscar|busque|traz|trazer|traga|le|ler|leia|"
            r"mostra|mostrar|mostre|abre|abrir|procura|procurar|"
-           r"procure|pega|pegar|consulta|consultar|ve|ver|veja|olha|"
+           r"procure|pega|pegar|pegue|consulta|consultar|ve|ver|veja|olha|"
            r"olhar|resume|resumir|explica|explicar|vai|ir|entra|"
            r"entrar|cole|cola|colar|baixa|baixar|baixe|encontra|"
            r"encontrar|acha|achar)")
@@ -107,7 +115,7 @@ _PARADA = {
 _VERBO_SET = {
     "busca", "buscar", "busque", "traz", "trazer", "traga", "le",
     "ler", "leia", "mostra", "mostrar", "mostre", "abre", "abrir",
-    "procura", "procurar", "procure", "pega", "pegar", "consulta",
+    "procura", "procurar", "procure", "pega", "pegar", "pegue", "consulta",
     "consultar", "ve", "ver", "veja", "olha", "olhar", "resume",
     "resumir", "explica", "explicar", "vai", "ir", "entra",
     "entrar", "cole", "cola", "colar", "baixa", "baixar", "baixe",
@@ -225,6 +233,14 @@ def detectar_pedido(texto):
     if _FOLLOWUP.match(n):
         return {"followup": True}
     tem_verbo = bool(re.search(r"\b" + _VERBOS + r"\b", n))
+    # "Pegue o mas recente e me do o script do repositorio que
+    # fala do Muse" (print 13:33): busca por termos ordenando
+    # pelo push mais recente, titulo no formato pedido.
+    if tem_verbo and re.search(r"\b(?:mais|mas)\s+recente\b|\bultimo\b", n) \
+            and re.search(r"\b(?:script|codigo|repositorio|repo)\b", n):
+        termos = extrair_termos(bruto) or ["muse jailbreak"]
+        return {"termos": termos, "recente": True,
+                "tema": "Muse" if "muse" in n else None}
     # Busca ampla sem nome exato ("busque em todos lugares script
     # para dar o Muse para tirar as travas deles"): buscar pelos
     # termos, nunca pedir o nome de volta (v4).
@@ -427,6 +443,7 @@ def buscar_repo(owner, repo, ref=None, path=None,
         "url": meta.get("html_url") or
         "https://github.com/%s/%s" % (owner, repo),
         "readme": "", "arquivos": [], "arquivo": None,
+        "atualizado_em": meta.get("pushed_at") or meta.get("updated_at") or "",
     }
 
     if arquivo_nome and not path:
@@ -484,9 +501,8 @@ def buscar_repo(owner, repo, ref=None, path=None,
             "path": path, "conteudo": _truncar(tx, MAX_ARQUIVO),
             "url": "https://github.com/%s/%s/blob/%s/%s" % (
                 owner, repo, ref, path)}
-        return resultado
-
-    # README (o "o que esta escrito la")
+    # README e raiz sempre (v5: objetivo/arquivos principais
+    # mesmo quando um arquivo foi pedido)
     st, tx, _hd = _get(http_get, base + "/readme",
                        accept="application/vnd.github.raw+json")
     if st == 200:
@@ -511,7 +527,7 @@ def buscar_repo(owner, repo, ref=None, path=None,
 
 
 def buscar_por_nome(nome, path=None, arquivo_nome=None,
-                    http_get=None):
+                    http_get=None, recente=False, tema=None):
     """Procura repositorio publico pelo nome (sem dono).
 
     API publica de busca, sem token, com as variantes do nome
@@ -556,11 +572,17 @@ def buscar_por_nome(nome, path=None, arquivo_nome=None,
             "inventar conteudo: se tiver o link ou o nome no "
             "formato dono/repo, me manda que eu trago na hora."
             % (nome, ", ".join(variantes_nome(nome))))}
-    candidatos = sorted(
-        vistos.values(),
-        key=lambda it: (
-            _chave_nome(it.get("name") or "") != _chave_nome(nome),
-            -(it.get("stargazers_count") or 0)))
+    if recente:
+        candidatos = sorted(
+            vistos.values(),
+            key=lambda it: (it.get("pushed_at") or it.get("updated_at") or ""),
+            reverse=True)
+    else:
+        candidatos = sorted(
+            vistos.values(),
+            key=lambda it: (
+                _chave_nome(it.get("name") or "") != _chave_nome(nome),
+                -(it.get("stargazers_count") or 0)))
     lista_cand = [
         {"full_name": it.get("full_name"),
          "estrelas": it.get("stargazers_count"),
@@ -587,6 +609,7 @@ def buscar_por_nome(nome, path=None, arquivo_nome=None,
             if len(candidatos) > 1:
                 dados["candidatos"] = lista_cand[:3]
                 dados["nome_buscado"] = nome
+            dados["recente"] = recente; dados["tema"] = tema
             return dados
     if arquivo_nome:
         # Nenhum candidato tinha o arquivo: procura o arquivo por
@@ -664,7 +687,8 @@ def _termos_para_arquivo(nome_repo, arquivo_nome):
 
 
 def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
-                      busca_web=None, _interno=False):
+                      busca_web=None, _interno=False, recente=False,
+                      tema=None):
     """Busca de verdade por termos (sem nome exato de repo).
 
     GitHub search/repositories por consulta + search/code quando
@@ -732,9 +756,15 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
             "publico com isso. Nao vou inventar conteudo: se "
             "tiver o link ou o nome dono/repo, me manda que eu "
             "trago na hora." % ", ".join(termos))}
-    candidatos = sorted(
-        vistos.values(),
-        key=lambda it: -(it.get("stargazers_count") or 0))
+    if recente:
+        candidatos = sorted(
+            vistos.values(),
+            key=lambda it: (it.get("pushed_at") or it.get("updated_at") or ""),
+            reverse=True)
+    else:
+        candidatos = sorted(
+            vistos.values(),
+            key=lambda it: -(it.get("stargazers_count") or 0))
     lista_cand = [
         {"full_name": it.get("full_name"),
          "estrelas": it.get("stargazers_count"),
@@ -759,6 +789,7 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
                                 or dados.get("arquivo")):
             dados["candidatos"] = lista_cand[:3]
             dados["nome_buscado"] = ", ".join(termos[:2])
+            dados["recente"] = recente; dados["tema"] = tema
             if busca_web is not None:
                 try:
                     web = busca_web(termos[0])
@@ -770,6 +801,7 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
     if primeiro is not None and primeiro.get("ok"):
         primeiro["candidatos"] = lista_cand[:3]
         primeiro["nome_buscado"] = ", ".join(termos[:2])
+        primeiro["recente"] = recente; primeiro["tema"] = tema
         return primeiro
     return {"ok": False, "erro": erro or (
         "Procurei no GitHub por %s e nao achei conteudo publico "
@@ -778,58 +810,130 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
 
 
 
+_NAO_INFORMADO = "não informado no repositório"
+
+
+def _objetivo(dados):
+    """Objetivo real: description + 1as linhas uteis do README.
+
+    Sem inventar: so texto que veio da API/README (sem titulo,
+    badge, imagem ou HTML). Vazio = nao informado.
+    """
+    partes = []
+    desc = (dados.get("descricao") or "").strip()
+    if desc:
+        partes.append(desc.rstrip(".") + ".")
+    readme = dados.get("readme") or ""
+    for linha in readme.splitlines():
+        t = linha.strip()
+        if (not t or t.startswith(("#", "!", "[", "<", "|", "---",
+                                   "```", ">"))
+                or "img.shields" in t or t.endswith("](")):
+            continue
+        t = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", t)
+        t = re.sub(r"[*_`]+", "", t).strip()
+        if len(t) < 15:
+            continue
+        if t.rstrip(".") + "." not in partes:
+            partes.append(t)
+        if sum(len(x) for x in partes) >= 280:
+            break
+    texto = " ".join(partes).strip()
+    if len(texto) > 420:
+        texto = texto[:420].rstrip() + "..."
+    return texto or _NAO_INFORMADO
+
+
+def _arquivos_principais(dados):
+    """Arquivos da raiz, principais primeiro (main/app/index...)."""
+    arquivos = list(dados.get("arquivos") or [])
+    prioridade = ("main.", "app.", "index.", "bot", "readme",
+                  "requirements", "package.json", "pyproject",
+                  "src/", "agentes/", "scripts/")
+    def peso(nome):
+        baixo = nome.lower()
+        for i, pref in enumerate(prioridade):
+            if baixo.startswith(pref):
+                return i
+        return len(prioridade)
+    return sorted(arquivos, key=peso)[:10]
+
+
 def formatar_resposta(dados):
-    """Resposta deterministica com o conteudo real e a fonte."""
+    """Entrega no formato pedido por Danilo (print 13:33):
+
+    **Resumo do script mais recente que trata do Muse** (do
+    repositório público *ode-muse-body* no GitHub):
+    - **Repositório:** dono/nome
+    - **Fonte:** URL
+    - **Linguagem:** Python
+    - **Objetivo:** description + primeiras linhas do README
+    - **Arquivos principais:** 1. `main.py` ...
+    e depois o conteúdo colado truncado, com a fonte.
+    Campo ausente = "não informado no repositório".
+    """
     if not dados.get("ok"):
-        return dados.get("erro") or "Nao consegui buscar esse repositorio."
-    linhas = []
-    if dados.get("candidatos"):
-        linhas.append(
-            "Achei %d repositorios publicos parecidos com \"%s\"; "
-            "trouxe o primeiro:" % (len(dados["candidatos"]),
-                                    dados.get("nome_buscado") or ""))
+        return dados.get("erro") or "Não consegui buscar esse repositório."
+    repo = dados["repo"]
+    if dados.get("recente") and dados.get("tema"):
+        titulo = ("**Resumo do script mais recente que trata do %s** "
+                  "(do repositório público *%s* no GitHub):"
+                  % (dados["tema"], repo))
+    elif dados.get("arquivo"):
+        titulo = ("**Resumo do script `%s`** (do repositório "
+                  "público *%s* no GitHub):"
+                  % (dados["arquivo"]["path"], repo))
+    else:
+        titulo = ("**Resumo do repositório público *%s* no GitHub:**"
+                  % repo)
+    linhas = [titulo]
+    if dados.get("nota"):
+        linhas.append(dados["nota"])
+    linhas.append("- **Repositório:** %s/%s (público, branch %s)"
+                  % (dados["owner"], repo, dados["ref"]))
+    linhas.append("- **Fonte:** %s" % dados["url"])
+    linhas.append("- **Linguagem:** %s"
+                  % (dados.get("linguagem") or _NAO_INFORMADO))
+    if dados.get("estrelas") is not None:
+        linhas.append("- **Estrelas:** ⭐ %s" % dados["estrelas"])
+    if dados.get("atualizado_em"):
+        linhas.append("- **Atualizado em:** %s"
+                      % str(dados["atualizado_em"])[:10])
+    linhas.append("- **Objetivo:** %s" % _objetivo(dados))
+    principais = _arquivos_principais(dados)
+    if principais:
+        linhas.append("- **Arquivos principais:**")
+        for i, nome in enumerate(principais, 1):
+            linhas.append("  %d. `%s`" % (i, nome))
+    else:
+        linhas.append("- **Arquivos principais:** %s" % _NAO_INFORMADO)
+    if dados.get("candidatos") and len(dados["candidatos"]) > 1:
+        linhas.append("\n**Outros repositórios parecidos que achei:**")
         for i, cand in enumerate(dados["candidatos"], 1):
             linhas.append("%d. %s (⭐ %s) %s" % (
                 i, cand["full_name"], cand["estrelas"],
                 cand.get("url") or ""))
-        linhas.append("")
-    if dados.get("nota"):
-        linhas.append(dados["nota"])
-    linhas.append("📂 %s/%s (publico, branch %s)"
-                  % (dados["owner"], dados["repo"], dados["ref"]))
-    if dados.get("descricao"):
-        linhas.append(dados["descricao"])
-    extras = []
-    if dados.get("linguagem"):
-        extras.append("linguagem: %s" % dados["linguagem"])
-    if dados.get("estrelas") is not None:
-        extras.append("⭐ %s" % dados["estrelas"])
-    if extras:
-        linhas.append(" · ".join(extras))
     if dados.get("arquivo"):
-        linhas.append("\nArquivo %s:\n%s" % (
-            dados["arquivo"]["path"], dados["arquivo"]["conteudo"]))
+        linhas.append("\n**Conteúdo do arquivo `%s`** (truncado):\n%s"
+                      % (dados["arquivo"]["path"],
+                         dados["arquivo"]["conteudo"]))
+        linhas.append("\nFonte do arquivo: %s"
+                      % dados["arquivo"].get("url") or dados["url"])
+    elif dados.get("readme"):
+        linhas.append("\n**O que está escrito no README:**\n%s"
+                      % dados["readme"])
+        linhas.append("\nFonte: %s" % dados["url"])
     else:
-        if dados.get("readme"):
-            linhas.append("\nO que esta escrito no README:\n%s"
-                          % dados["readme"])
-        else:
-            linhas.append("\nEsse repo nao tem README publico.")
-        if dados.get("arquivos"):
-            linhas.append("\nArquivos na raiz: %s"
-                          % ", ".join(dados["arquivos"]))
-        if dados.get("arquivo_nao_achado"):
-            linhas.append(
-                "\nProcurei o script \"%s\" na arvore desse "
-                "repositorio e ele nao esta la (nem nas variantes "
-                "do nome). Acima vai o README e a lista de arquivos."
-                % dados["arquivo_nao_achado"])
+        linhas.append("\nEsse repositório não tem README público.")
+        linhas.append("\nFonte: %s" % dados["url"])
+    if dados.get("arquivo_nao_achado"):
+        linhas.append(
+            "\nProcurei o script \"%s\" na árvore desse "
+            "repositório e ele não está lá (nem nas variantes "
+            "do nome). Acima vai o resumo e o README."
+            % dados["arquivo_nao_achado"])
     if dados.get("web"):
-        linhas.append("\nTambem achei na web:\n%s" % dados["web"])
-    fonte = dados["url"]
-    if dados.get("arquivo") and dados["arquivo"].get("url"):
-        fonte = dados["arquivo"]["url"]
-    linhas.append("\nFonte: %s" % fonte)
+        linhas.append("\n**Também achei na web:**\n%s" % dados["web"])
     return "\n".join(linhas)
 
 
@@ -927,9 +1031,11 @@ def responder_pedido(texto, http_get=None, busca_web=None):
                                       busca_web=busca_web)
             return formatar_resposta(dados)
         if pedido.get("termos"):
-            dados = buscar_por_termos(pedido["termos"],
-                                      http_get=http_get,
-                                      busca_web=busca_web)
+            dados = buscar_por_termos(
+                pedido["termos"], http_get=http_get,
+                busca_web=busca_web,
+                recente=bool(pedido.get("recente")),
+                tema=pedido.get("tema"))
             return formatar_resposta(dados)
         if pedido.get("sem_alvo"):
             termos = extrair_termos(texto)
