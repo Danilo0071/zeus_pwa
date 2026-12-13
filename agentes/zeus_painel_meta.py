@@ -286,6 +286,12 @@ def montar_painel(historico, bloco_hoje, dia, hoje=None,
                             meta),
         "leque": leque,
         "posicao_aberta": posicao,
+        # Leitura do vivo falhou = posicao DESCONHECIDA, nunca
+        # "Nenhuma" (13/12 17:06: LTC aberta e painel dizia nenhuma).
+        "posicao_desconhecida": bool(
+            eh_hoje and not posicao
+            and (bloco.get("leitura") or {}).get("vivo") == "falha"),
+        "stale_ts": bloco.get("_stale_ts") if eh_hoje else None,
         "lido_as": bloco.get("lido_as") if eh_hoje else None,
     }
 
@@ -482,6 +488,10 @@ def montar_html(p):
         hora = lido.split()[-1] if " " in lido else lido
         partes.append('<div class="zpm-leitura">Leitura das %s · '
                       'registros do Zeus</div>' % esc(hora))
+    if p.get("stale_ts"):
+        partes.append('<div class="zpm-leitura">⚠️ Leitura ao vivo '
+                      'falhou — mostrando a última leitura boa '
+                      '(%s).</div>' % esc(str(p["stale_ts"])))
     if not p.get("historico_ok", True):
         partes.append('<div class="zpm-leitura">⚠️ Não consegui ler o '
                       'histórico de trades agora — sem número '
@@ -590,6 +600,8 @@ def montar_html(p):
         simbolo = str(pos.get("simbolo") or "?").replace("USDT", "")
         pos_html = esc(simbolo)
         pos_sub = esc(str(pos.get("lado") or "posição aberta"))
+    elif p.get("posicao_desconhecida"):
+        pos_html, pos_sub = "sem leitura", "não consegui ler agora"
     elif p.get("eh_hoje"):
         pos_html, pos_sub = "Nenhuma", "aguardando setup"
     else:
