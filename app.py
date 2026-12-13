@@ -114,6 +114,13 @@ except Exception:
         import zeus_github_publico as _github_publico
     except Exception:
         _github_publico = None
+try:
+    from agentes import zeus_busca_profunda as _busca_profunda
+except Exception:
+    try:
+        import zeus_busca_profunda as _busca_profunda
+    except Exception:
+        _busca_profunda = None
 
 # Voz ao vivo (modo continuo, maos livres): modulo puro em
 # agentes/zeus_voz_ao_vivo.py. Import tolerante, mesmo padrao dos
@@ -584,6 +591,22 @@ def _zf_agentes_llm(prompt: str, papel: str):
         )
     except Exception as _e:
         return (False, "", "", [str(_e)])
+
+
+def _zf_busca_profunda_llm(prompt, papel="busca_profunda"):
+    """Adaptador llm_fn(prompt, papel) -> texto p/ Busca Profunda."""
+    try:
+        resultado = get_llm_response(
+            st.session_state.session_id, prompt, "auto",
+            system="Você é o módulo de Busca Profunda do Zeus. "
+                   "Responda em português do Brasil, só com as "
+                   "fontes entregues no pedido.",
+            use_history=False)
+    except Exception:
+        return ""
+    if isinstance(resultado, tuple) and len(resultado) >= 2:
+        return str(resultado[1] or "")
+    return str(resultado or "")
 
 
 def _zf_agentes_orquestrador():
@@ -1778,6 +1801,30 @@ def _zf_nl_responder(prompt):
     _duplo_resp, _duplo_info = _zf_spotify_duplo(prompt)
     if _duplo_resp is not None:
         return _duplo_resp, _duplo_info
+    # BUSCA PROFUNDA (modulo proprio, prompt do Danilo 13/12
+    # 14:48): gatilho explicito ou modo ativado pela colagem do
+    # prompt; GitHub publico entra como uma das fontes. Antes
+    # do GitHub sozinho e da LLM; conversa normal devolve None.
+    if _busca_profunda is not None:
+        _n_bp = str(prompt or "").lower()
+        if ("profunda" in _n_bp or "a fundo" in _n_bp
+                or _busca_profunda.modo_ativo()):
+            try:
+                _resp_bp = _busca_profunda.responder_pedido(
+                    prompt,
+                    busca_web_fn=lambda q: buscar_web(q),
+                    github_fn=(lambda t: _github_publico
+                               .responder_pedido(
+                                   t, busca_web=lambda q:
+                                   buscar_web(q)))
+                    if _github_publico is not None else None,
+                    llm_fn=_zf_busca_profunda_llm)
+            except Exception:
+                _resp_bp = ("Tentei a busca profunda agora e ela "
+                            "falhou aqui dentro. Não vou inventar "
+                            "fonte: tenta de novo em um minuto.")
+            if _resp_bp is not None:
+                return _resp_bp, "🔎 Busca profunda"
     # Repositorio PUBLICO do GitHub: deterministico, antes da LLM
     # (conserto 13/12 -- o pedido caia na LLM e ela recusava).
     # v3 anti-alucinacao (13/12 13:11, arquivo inventado): pedido
