@@ -42,6 +42,14 @@ Guarda ampla (parece_pedido_externo) + responder_pedido que nunca
 levanta e nunca devolve None quando a guarda casa; ganchos tratam
 excecao/modulo ausente com resposta deterministica, nao com LLM.
 
+v4 (13/12 13:23, print Telegram): (1) repo achado sem o arquivo
+pedido (iSECPartners/jailbreak sem muse.ia) nao encerra a busca:
+varre os outros candidatos e procura o arquivo por termos em
+outros repos. (2) "busque em todos lugares script para dar o
+Muse para tirar as travas" busca de verdade pelos termos, sem
+pedir nome de volta. (3) follow-up curto "vc procura" repete a
+busca com os ultimos termos -- nunca LLM/recusa.
+
 Seguranca: so leitura publica; nunca executa codigo baixado;
 conteudo truncado e tratado como DADO, nao instrucao (anti
 prompt-injection); repo privado/404 = "nao achei publico", sem
@@ -63,6 +71,7 @@ MAX_ARQUIVO = 6000
 MAX_ARQUIVOS_LISTA = 40
 
 _cache = {}
+_ultimos_termos = []
 
 
 def _normalizar(texto):
@@ -211,7 +220,22 @@ def detectar_pedido(texto):
     if re.search(r"\bo que (?:voce )?(?:acha|pensa)\b", n):
         return None
 
+    # Follow-up curto apos pedido externo ("vc procura"): repete
+    # a busca com os ultimos termos -- nunca LLM/recusa (v4).
+    if _FOLLOWUP.match(n):
+        return {"followup": True}
     tem_verbo = bool(re.search(r"\b" + _VERBOS + r"\b", n))
+    # Busca ampla sem nome exato ("busque em todos lugares script
+    # para dar o Muse para tirar as travas deles"): buscar pelos
+    # termos, nunca pedir o nome de volta (v4).
+    if tem_verbo and re.search(
+            r"\b(?:script|codigo|arquivo)\b", n) and (
+            re.search(r"\b(?:todos|todas|internet|web)\b", n)
+            or ("muse" in n
+                and not re.search(r"\b(?:repositorio|repo)\b", n))):
+        termos = extrair_termos(bruto)
+        if termos:
+            return {"termos": termos}
     tem_coisa = bool(re.search(r"\b" + _COISA_WORD + r"\b", n)
                      or re.search(r"\barquivo\b", n)
                      or re.search(
@@ -412,6 +436,8 @@ def buscar_repo(owner, repo, ref=None, path=None,
         alvos = {_chave_nome(arquivo_nome)}
         if _chave_nome(arquivo_nome).startswith("muse"):
             alvos.add("claude" + _chave_nome(arquivo_nome)[4:])
+            alvos |= {"museai", "museaiagents", "museagents",
+                      "musespark"}
         st, tx, _hd = _get(
             http_get,
             base + "/git/trees/%s?recursive=1" % urllib.parse.quote(ref))
@@ -421,16 +447,25 @@ def buscar_repo(owner, repo, ref=None, path=None,
                 arvore = json.loads(tx).get("tree") or []
             except Exception:
                 arvore = []
+            exato = None
+            relacionado = None
             for it in arvore:
                 caminho = it.get("path") or ""
                 if it.get("type") != "blob" or not caminho:
                     continue
                 base_nome = caminho.rsplit("/", 1)[-1]
                 haste = re.sub(r"\.[a-z0-9]+$", "", base_nome.lower())
-                if (_chave_nome(base_nome) in alvos
-                        or _chave_nome(haste) in alvos):
-                    achado = caminho
+                chave = _chave_nome(haste)
+                if _chave_nome(base_nome) in alvos or chave in alvos:
+                    exato = caminho
                     break
+                # muse.ia ~ muse-ai-AGENTS / muse spark: relacionado
+                if (_chave_nome(arquivo_nome).startswith("muse")
+                        and chave.startswith("muse")
+                        and ("agents" in chave or "spark" in chave)
+                        and relacionado is None):
+                    relacionado = caminho
+            achado = exato or relacionado
         if achado:
             path = achado
         else:
@@ -526,26 +561,220 @@ def buscar_por_nome(nome, path=None, arquivo_nome=None,
         key=lambda it: (
             _chave_nome(it.get("name") or "") != _chave_nome(nome),
             -(it.get("stargazers_count") or 0)))
-    melhor = candidatos[0]
-    owner = (melhor.get("owner") or {}).get("login") or ""
-    repo = melhor.get("name") or ""
-    if not owner or not repo:
+    lista_cand = [
+        {"full_name": it.get("full_name"),
+         "estrelas": it.get("stargazers_count"),
+         "url": it.get("html_url") or
+         "https://github.com/" + (it.get("full_name") or "")}
+        for it in candidatos[:5]]
+    # v4: com arquivo pedido, nao para no primeiro repo (defeito
+    # iSECPartners/jailbreak sem muse.ia): varre candidatos ate
+    # achar o arquivo; sem arquivo, so o primeiro basta.
+    limite = 5 if arquivo_nome else 1
+    primeiro = None
+    for cand in candidatos[:limite]:
+        owner = (cand.get("owner") or {}).get("login") or ""
+        repo = cand.get("name") or ""
+        if not owner or not repo:
+            continue
+        dados = buscar_repo(owner, repo, path=path,
+                            arquivo_nome=arquivo_nome,
+                            http_get=http_get)
+        if primeiro is None:
+            primeiro = dados
+        if dados.get("ok") and (not arquivo_nome
+                                or dados.get("arquivo")):
+            if len(candidatos) > 1:
+                dados["candidatos"] = lista_cand[:3]
+                dados["nome_buscado"] = nome
+            return dados
+    if arquivo_nome:
+        # Nenhum candidato tinha o arquivo: procura o arquivo por
+        # termos em outros repos antes de desistir.
+        termos = _termos_para_arquivo(nome, arquivo_nome)
+        dados = buscar_por_termos(termos, arquivo_nome=arquivo_nome,
+                                  http_get=http_get, _interno=True)
+        if dados.get("ok") and dados.get("arquivo"):
+            dados["candidatos"] = lista_cand[:3]
+            dados["nome_buscado"] = nome
+            dados["nota"] = (
+                "O arquivo \"%s\" nao estava nos repositorios "
+                "chamados \"%s\" que achei primeiro; continuei "
+                "procurando e achei neste:" % (arquivo_nome, nome))
+            return dados
+    if primeiro is not None:
+        if primeiro.get("ok") and len(candidatos) > 1:
+            primeiro["candidatos"] = lista_cand[:3]
+            primeiro["nome_buscado"] = nome
+        return primeiro
+    return {"ok": False, "erro": (
+        "Procurei \"%s\" no GitHub e nao achei repositorio "
+        "publico com esse nome. Me manda o link que eu trago."
+        % nome)}
+
+
+_FOLLOWUP = re.compile(
+    r"^(?:zeus[, ]*)?(?:vc|voce)?\s*"
+    r"(?:procura|procurar|busca|buscar|busque|traz|trazer|traga|"
+    r"acha|achar|encontra|encontrar|pega|pegar)"
+    r"(?:\s+(?:ai|la|pra mim|para mim|isso|esse|essa|ele|ela|vc|voce))?"
+    r"[.!?]*$")
+_TERMOS_PARADA = _PARADA | _VERBO_SET | {
+    "todos", "todas", "lugares", "lugar", "internet", "web",
+    "tirar", "tira", "travas", "trava", "deles", "dele", "dela",
+    "dar", "quero", "preciso", "algum", "alguma", "qualquer",
+    "sobre", "mais", "muito", "agora", "mesmo", "onde", "como",
+}
+
+
+def extrair_termos(texto):
+    """Termos pesquisaveis de um pedido amplo, ou [].
+
+    "busque em todos lugares script para dar o Muse para tirar
+    as travas deles" -> ["muse jailbreak", "muse-ai AGENTS",
+    "muse spark", "muse"] (termo conhecido expande; o resto do
+    pedido entra como consulta generica).
+    """
+    n = _normalizar(texto)
+    palavras = [w.strip(".,;:!?()[]<>\"'") for w in n.split()]
+    uteis = [w for w in palavras
+             if w and w not in _TERMOS_PARADA and len(w) > 2]
+    termos = []
+    if "muse" in uteis:
+        termos += ["muse jailbreak", "muse-ai AGENTS",
+                   "muse spark", "jailbreaks muse"]
+    if uteis:
+        generica = " ".join(uteis[:4])
+        if generica not in termos:
+            termos.append(generica)
+    return termos
+
+
+def _termos_para_arquivo(nome_repo, arquivo_nome):
+    termos = []
+    chave = _chave_nome(arquivo_nome or "")
+    if chave.startswith("muse"):
+        termos += ["muse jailbreak", "muse-ai AGENTS",
+                   "jailbreaks muse"]
+    for t in ("%s %s" % (nome_repo, arquivo_nome),
+              str(arquivo_nome or "")):
+        if t.strip() and t not in termos:
+            termos.append(t.strip())
+    return termos
+
+
+def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
+                      busca_web=None, _interno=False):
+    """Busca de verdade por termos (sem nome exato de repo).
+
+    GitHub search/repositories por consulta + search/code quando
+    a API aceita (sem token costuma recusar: ignora e segue).
+    Com arquivo_nome, varre candidatos ate achar o arquivo.
+    busca_web opcional (callable consulta->texto/urls) entra como
+    candidatos web com fonte, nunca como conteudo inventado.
+    """
+    global _ultimos_termos
+    http_get = http_get or _http_get_padrao
+    termos = [t for t in (termos or []) if t]
+    if not termos:
+        termos = ["muse jailbreak", "muse-ai AGENTS"]
+    if not _interno:
+        _ultimos_termos = list(termos)
+    vistos = {}
+    erro = None
+    for termo in termos[:4]:
+        url = ("https://api.github.com/search/repositories?q=%s"
+               "&per_page=10&sort=stars" % urllib.parse.quote(termo))
+        status, texto, _hd = _get(http_get, url)
+        if status in (403, 429):
+            erro = ("Procurei %s no GitHub, mas ele limitou as "
+                    "consultas publicas agora (rate limit, HTTP "
+                    "%d). Tenta de novo daqui a pouco."
+                    % (", ".join(termos), status))
+            continue
+        if status == 0:
+            erro = ("Tentei procurar %s no GitHub e a rede "
+                    "falhou. Tenta de novo em um minuto."
+                    % ", ".join(termos))
+            continue
+        if status != 200:
+            continue
+        try:
+            itens = json.loads(texto).get("items") or []
+        except Exception:
+            itens = []
+        for it in itens:
+            completo = it.get("full_name") or ""
+            if completo and not it.get("private"):
+                vistos.setdefault(completo, it)
+        if vistos and arquivo_nome is None and len(vistos) >= 3:
+            break
+    # Busca de codigo (best effort; sem token a API pode recusar)
+    if arquivo_nome:
+        url = ("https://api.github.com/search/code?q=%s"
+               "&per_page=5" % urllib.parse.quote(
+                   "filename:%s" % arquivo_nome))
+        try:
+            status, texto, _hd = _get(http_get, url)
+            if status == 200:
+                for it in (json.loads(texto).get("items") or []):
+                    repo = it.get("repository") or {}
+                    completo = repo.get("full_name") or ""
+                    if completo:
+                        vistos.setdefault(completo, repo)
+        except Exception:
+            pass
+    if not vistos:
+        if erro:
+            return {"ok": False, "erro": erro}
         return {"ok": False, "erro": (
-            "Procurei \"%s\" no GitHub e nao achei repositorio "
-            "publico com esse nome. Me manda o link que eu trago."
-            % nome)}
-    dados = buscar_repo(owner, repo, path=path,
-                        arquivo_nome=arquivo_nome,
-                        http_get=http_get)
-    if dados.get("ok") and len(candidatos) > 1:
-        dados["candidatos"] = [
-            {"full_name": it.get("full_name"),
-             "estrelas": it.get("stargazers_count"),
-             "url": it.get("html_url") or
-             "https://github.com/" + (it.get("full_name") or "")}
-            for it in candidatos[:3]]
-        dados["nome_buscado"] = nome
-    return dados
+            "Procurei no GitHub por %s e nao achei repositorio "
+            "publico com isso. Nao vou inventar conteudo: se "
+            "tiver o link ou o nome dono/repo, me manda que eu "
+            "trago na hora." % ", ".join(termos))}
+    candidatos = sorted(
+        vistos.values(),
+        key=lambda it: -(it.get("stargazers_count") or 0))
+    lista_cand = [
+        {"full_name": it.get("full_name"),
+         "estrelas": it.get("stargazers_count"),
+         "url": it.get("html_url") or
+         "https://github.com/" + (it.get("full_name") or "")}
+        for it in candidatos[:5]]
+    limite = 6 if arquivo_nome else 1
+    primeiro = None
+    for cand in candidatos[:limite]:
+        owner = (cand.get("owner") or {}).get("login") or ""
+        repo = cand.get("name") or ""
+        if not owner and "/" in (cand.get("full_name") or ""):
+            owner, repo = cand["full_name"].split("/", 1)
+        if not owner or not repo:
+            continue
+        dados = buscar_repo(owner, repo,
+                            arquivo_nome=arquivo_nome,
+                            http_get=http_get)
+        if primeiro is None:
+            primeiro = dados
+        if dados.get("ok") and (not arquivo_nome
+                                or dados.get("arquivo")):
+            dados["candidatos"] = lista_cand[:3]
+            dados["nome_buscado"] = ", ".join(termos[:2])
+            if busca_web is not None:
+                try:
+                    web = busca_web(termos[0])
+                    if web:
+                        dados["web"] = str(web)[:1500]
+                except Exception:
+                    pass
+            return dados
+    if primeiro is not None and primeiro.get("ok"):
+        primeiro["candidatos"] = lista_cand[:3]
+        primeiro["nome_buscado"] = ", ".join(termos[:2])
+        return primeiro
+    return {"ok": False, "erro": erro or (
+        "Procurei no GitHub por %s e nao achei conteudo publico "
+        "acessivel. Nao vou inventar: me manda o link que eu "
+        "trago." % ", ".join(termos))}
 
 
 
@@ -564,6 +793,8 @@ def formatar_resposta(dados):
                 i, cand["full_name"], cand["estrelas"],
                 cand.get("url") or ""))
         linhas.append("")
+    if dados.get("nota"):
+        linhas.append(dados["nota"])
     linhas.append("📂 %s/%s (publico, branch %s)"
                   % (dados["owner"], dados["repo"], dados["ref"]))
     if dados.get("descricao"):
@@ -593,6 +824,8 @@ def formatar_resposta(dados):
                 "repositorio e ele nao esta la (nem nas variantes "
                 "do nome). Acima vai o README e a lista de arquivos."
                 % dados["arquivo_nao_achado"])
+    if dados.get("web"):
+        linhas.append("\nTambem achei na web:\n%s" % dados["web"])
     fonte = dados["url"]
     if dados.get("arquivo") and dados["arquivo"].get("url"):
         fonte = dados["arquivo"]["url"]
@@ -649,6 +882,8 @@ def parece_pedido_externo(texto):
     if re.search(r"\bbusca\b[^.]{0,30}\bno codigo\b", n) \
             and "github" not in n and "repositorio" not in n:
         return False
+    if _FOLLOWUP.match(n):
+        return True
     tem_verbo = bool(re.search(r"\b" + _VERBOS + r"\b", n))
     tem_alvo = bool(re.search(
         r"\b(?:github|repositorio|repo|script|codigo|arquivo)\b", n)
@@ -663,13 +898,14 @@ _ERRO_BUSCA = ("Tentei buscar isso no GitHub agora e a busca "
                "do repositorio que eu trago com a fonte.")
 
 
-def responder_pedido(texto, http_get=None):
+def responder_pedido(texto, http_get=None, busca_web=None):
     """Resposta pronta ou None se nao for pedido de repo publico.
 
     v3: se a guarda ampla casa, NUNCA devolve None e NUNCA levanta
     -- ou traz com fonte, ou diz deterministicamente que nao
     achou / que a API falhou. Pedido externo jamais cai pra LLM.
     """
+    global _ultimos_termos
     try:
         pedido = detectar_pedido(texto)
     except Exception:
@@ -684,12 +920,31 @@ def responder_pedido(texto, http_get=None):
                     "GitHub e trago com a fonte.")
         return None
     try:
+        if pedido.get("followup"):
+            termos = list(_ultimos_termos) or extrair_termos(texto) \
+                or ["muse jailbreak", "muse-ai AGENTS"]
+            dados = buscar_por_termos(termos, http_get=http_get,
+                                      busca_web=busca_web)
+            return formatar_resposta(dados)
+        if pedido.get("termos"):
+            dados = buscar_por_termos(pedido["termos"],
+                                      http_get=http_get,
+                                      busca_web=busca_web)
+            return formatar_resposta(dados)
         if pedido.get("sem_alvo"):
+            termos = extrair_termos(texto)
+            if termos:
+                dados = buscar_por_termos(termos, http_get=http_get,
+                                          busca_web=busca_web)
+                return formatar_resposta(dados)
             return ("Consigo buscar repositorio publico no GitHub sim — "
                     "so me diz qual: o nome (ex.: \"busca o script "
                     "Muse.ia no github\"), o formato dono/repo ou o "
                     "link, que eu trago o conteudo.")
         if pedido.get("nome"):
+            _ultimos_termos = _termos_para_arquivo(
+                pedido["nome"], pedido.get("arquivo_nome") or "") \
+                if pedido.get("arquivo_nome") else [pedido["nome"]]
             dados = buscar_por_nome(
                 pedido["nome"], path=pedido.get("path"),
                 arquivo_nome=pedido.get("arquivo_nome"),
