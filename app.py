@@ -107,6 +107,13 @@ except Exception:
         _busca_real = None
         _loop_tarefas = None
         ZEUS_CEREBRO_OK = False
+try:
+    from agentes import zeus_github_publico as _github_publico
+except Exception:
+    try:
+        import zeus_github_publico as _github_publico
+    except Exception:
+        _github_publico = None
 
 # Voz ao vivo (modo continuo, maos livres): modulo puro em
 # agentes/zeus_voz_ao_vivo.py. Import tolerante, mesmo padrao dos
@@ -1771,6 +1778,15 @@ def _zf_nl_responder(prompt):
     _duplo_resp, _duplo_info = _zf_spotify_duplo(prompt)
     if _duplo_resp is not None:
         return _duplo_resp, _duplo_info
+    # Repositorio PUBLICO do GitHub: deterministico, antes da LLM
+    # (conserto 13/12 -- o pedido caia na LLM e ela recusava).
+    try:
+        if _github_publico is not None:
+            _resp_gh = _github_publico.responder_pedido(prompt)
+            if _resp_gh is not None:
+                return _resp_gh, "📂 Repositório público"
+    except Exception:
+        pass
     # MODO CRIADOR (so chat): a frase explicita no turno liga o modo e
     # repassa ao detector de intencao (com o modo ativo, o desvio de
     # noticias dark web nao acontece). Sem a frase, nada muda.
