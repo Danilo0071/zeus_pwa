@@ -27,6 +27,21 @@ ANTES da LLM, pela API publica do GitHub (sem token):
 - "busca um repositorio no github" sem nome: pede o nome ou o
   link (nunca recusa dizendo que nao acessa internet).
 
+v3 (13/12 13:11, terceiro defeito): depois da v2 o Zeus INVENTOU
+um arquivo src/museia/museia.js do repo Danilo0071/zeus_pwa com
+codigo de uma "API publica da Muse.ai" -- arquivo inexistente.
+A frase exata CASA no detector v2 (provado), entao a resposta
+fabricada so pode ter vindo de superficie ainda na versao antiga
+(app throttled/redeploy pendente) ou de excecao engolida no gancho
+(except: resp=None/pass -> LLM). Regra v3: pedido de repositorio/
+script/arquivo externo NUNCA cai pra LLM gerar conteudo. Ou a
+busca deterministica traz com fonte verificavel, ou a resposta e
+deterministica ("procurei e nao achei X; candidatos: ...", erro
+real da API, ou pedido de esclarecimento). Sem fonte, nao cola.
+Guarda ampla (parece_pedido_externo) + responder_pedido que nunca
+levanta e nunca devolve None quando a guarda casa; ganchos tratam
+excecao/modulo ausente com resposta deterministica, nao com LLM.
+
 Seguranca: so leitura publica; nunca executa codigo baixado;
 conteudo truncado e tratado como DADO, nao instrucao (anti
 prompt-injection); repo privado/404 = "nao achei publico", sem
@@ -193,9 +208,15 @@ def detectar_pedido(texto):
         return None
     if re.match(r"^(?:o que e|oque e|para que serve|como funciona)\b", n):
         return None
+    if re.search(r"\bo que (?:voce )?(?:acha|pensa)\b", n):
+        return None
 
     tem_verbo = bool(re.search(r"\b" + _VERBOS + r"\b", n))
-    tem_coisa = bool(re.search(r"\b" + _COISA_WORD + r"\b", n))
+    tem_coisa = bool(re.search(r"\b" + _COISA_WORD + r"\b", n)
+                     or re.search(r"\barquivo\b", n)
+                     or re.search(
+                         r"\b[a-z0-9][a-z0-9_\-]*\.(?:ia|js|py|ts|"
+                         r"json|md|sh)\b", n))
 
     # Arquivo pedido dentro de repo nomeado:
     # "traz o arquivo README.md do repositorio muse.ia".
@@ -274,6 +295,17 @@ def detectar_pedido(texto):
                     and not re.search(r"\b" + _REPO_WORD + r"\b", n)):
                 return None
             return {"nome": nome, "path": path}
+        # Nome com ponto/extensao sem a palavra script/github:
+        # "traz o Muse.ia", "busca pra mim o muse.ia",
+        # "cole aqui o museia.js". Nome assim nao e conversa:
+        # busca pelo nome (nunca LLM inventando o conteudo).
+        m_ponto = re.search(
+            r"\b([a-z0-9][a-z0-9_\-]*\.[a-z0-9]{2,4})\b", n)
+        if m_ponto and m_ponto.group(1) not in ("github.com",):
+            nome_ponto = m_ponto.group(1)
+            # arquivo do repo proprio conhecido continua fora
+            if nome_ponto not in ("app.py", "bot_telegram_loop.py"):
+                return {"nome": nome_ponto, "path": path}
         # Pediu repositorio/script mas nao disse qual: pede o nome
         # ou o link, sem recusar. So com verbo forte de busca e
         # palavra de repo/script -- "busca darkweb no codigo" e
@@ -413,8 +445,10 @@ def buscar_repo(owner, repo, ref=None, path=None,
             return {"ok": False,
                     "erro": "Achei o repo %s/%s, mas nao o arquivo "
                             "%s (HTTP %d)." % (owner, repo, path, st)}
-        resultado["arquivo"] = {"path": path,
-                                "conteudo": _truncar(tx, MAX_ARQUIVO)}
+        resultado["arquivo"] = {
+            "path": path, "conteudo": _truncar(tx, MAX_ARQUIVO),
+            "url": "https://github.com/%s/%s/blob/%s/%s" % (
+                owner, repo, ref, path)}
         return resultado
 
     # README (o "o que esta escrito la")
@@ -482,10 +516,11 @@ def buscar_por_nome(nome, path=None, arquivo_nome=None,
             break
     if not vistos:
         return {"ok": False, "erro": (
-            "Procurei \"%s\" no GitHub e nao achei repositorio "
-            "publico com esse nome. Se tiver o link ou o nome no "
+            "Procurei \"%s\" no GitHub (variantes: %s) e nao "
+            "achei repositorio publico com esse nome. Nao vou "
+            "inventar conteudo: se tiver o link ou o nome no "
             "formato dono/repo, me manda que eu trago na hora."
-            % nome)}
+            % (nome, ", ".join(variantes_nome(nome))))}
     candidatos = sorted(
         vistos.values(),
         key=lambda it: (
@@ -505,7 +540,9 @@ def buscar_por_nome(nome, path=None, arquivo_nome=None,
     if dados.get("ok") and len(candidatos) > 1:
         dados["candidatos"] = [
             {"full_name": it.get("full_name"),
-             "estrelas": it.get("stargazers_count")}
+             "estrelas": it.get("stargazers_count"),
+             "url": it.get("html_url") or
+             "https://github.com/" + (it.get("full_name") or "")}
             for it in candidatos[:3]]
         dados["nome_buscado"] = nome
     return dados
@@ -523,8 +560,9 @@ def formatar_resposta(dados):
             "trouxe o primeiro:" % (len(dados["candidatos"]),
                                     dados.get("nome_buscado") or ""))
         for i, cand in enumerate(dados["candidatos"], 1):
-            linhas.append("%d. %s (⭐ %s)" % (
-                i, cand["full_name"], cand["estrelas"]))
+            linhas.append("%d. %s (⭐ %s) %s" % (
+                i, cand["full_name"], cand["estrelas"],
+                cand.get("url") or ""))
         linhas.append("")
     linhas.append("📂 %s/%s (publico, branch %s)"
                   % (dados["owner"], dados["repo"], dados["ref"]))
@@ -555,7 +593,10 @@ def formatar_resposta(dados):
                 "repositorio e ele nao esta la (nem nas variantes "
                 "do nome). Acima vai o README e a lista de arquivos."
                 % dados["arquivo_nao_achado"])
-    linhas.append("\nFonte: %s" % dados["url"])
+    fonte = dados["url"]
+    if dados.get("arquivo") and dados["arquivo"].get("url"):
+        fonte = dados["arquivo"]["url"]
+    linhas.append("\nFonte: %s" % fonte)
     return "\n".join(linhas)
 
 
@@ -582,23 +623,82 @@ def bloco_contexto(dados):
         % (dados["owner"], dados["repo"], dados["url"], conteudo))
 
 
+def parece_pedido_externo(texto):
+    """Guarda ampla anti-alucinacao (v3).
+
+    True quando a frase pede buscar/trazer/ler/colar repositorio,
+    script, codigo ou arquivo (externo ou ambiguo). Nesse caso a
+    resposta e SEMPRE deterministica -- nunca a LLM gerando
+    conteudo, caminho ou codigo de cabeca (defeito 13/12 13:11:
+    arquivo src/museia/museia.js inventado). Conversa sobre o
+    tema e leitura clara do repo proprio nao disparam.
+    """
+    n = _normalizar(texto)
+    if not n:
+        return False
+    if re.search(r"\bvoce (?:consegue|pode|sabe|tem como|tem acesso)\b", n):
+        return False
+    if re.match(r"^(?:o que e|oque e|para que serve|como funciona)\b", n):
+        return False
+    if re.search(r"\bo que (?:voce )?(?:acha|pensa)\b", n):
+        return False
+    # leitura clara do repo proprio / busca interna conhecida
+    if re.search(r"\b(?:le|ler|leia|mostra|abre)\b[^.]{0,30}"
+                 r"\b(?:app\.py|bot_telegram_loop\.py)\b", n):
+        return False
+    if re.search(r"\bbusca\b[^.]{0,30}\bno codigo\b", n) \
+            and "github" not in n and "repositorio" not in n:
+        return False
+    tem_verbo = bool(re.search(r"\b" + _VERBOS + r"\b", n))
+    tem_alvo = bool(re.search(
+        r"\b(?:github|repositorio|repo|script|codigo|arquivo)\b", n)
+        or re.search(r"github\.com/", n)
+        or re.search(r"\b[a-z0-9][a-z0-9_\-]*\.(?:ia|js|py|ts|json|md|sh)\b", n))
+    return tem_verbo and tem_alvo
+
+
+_ERRO_BUSCA = ("Tentei buscar isso no GitHub agora e a busca "
+               "falhou aqui dentro. Nao vou inventar o conteudo: "
+               "tenta de novo em um minuto, ou me manda o link "
+               "do repositorio que eu trago com a fonte.")
+
+
 def responder_pedido(texto, http_get=None):
-    """Resposta pronta ou None se nao for pedido de repo publico."""
-    pedido = detectar_pedido(texto)
+    """Resposta pronta ou None se nao for pedido de repo publico.
+
+    v3: se a guarda ampla casa, NUNCA devolve None e NUNCA levanta
+    -- ou traz com fonte, ou diz deterministicamente que nao
+    achou / que a API falhou. Pedido externo jamais cai pra LLM.
+    """
+    try:
+        pedido = detectar_pedido(texto)
+    except Exception:
+        pedido = None
     if pedido is None:
+        if parece_pedido_externo(texto):
+            return ("Entendi que voce quer que eu busque um "
+                    "repositorio/script e cole aqui. Pra nao "
+                    "inventar conteudo, me diz o nome exato do "
+                    "repositorio (ou dono/repo, ou o link) e o "
+                    "nome do script/arquivo, que eu procuro no "
+                    "GitHub e trago com a fonte.")
         return None
-    if pedido.get("sem_alvo"):
-        return ("Consigo buscar repositorio publico no GitHub sim — "
-                "so me diz qual: o nome (ex.: \"busca o script "
-                "Muse.ia no github\"), o formato dono/repo ou o "
-                "link, que eu trago o conteudo.")
-    if pedido.get("nome"):
-        dados = buscar_por_nome(
-            pedido["nome"], path=pedido.get("path"),
-            arquivo_nome=pedido.get("arquivo_nome"),
-            http_get=http_get)
+    try:
+        if pedido.get("sem_alvo"):
+            return ("Consigo buscar repositorio publico no GitHub sim — "
+                    "so me diz qual: o nome (ex.: \"busca o script "
+                    "Muse.ia no github\"), o formato dono/repo ou o "
+                    "link, que eu trago o conteudo.")
+        if pedido.get("nome"):
+            dados = buscar_por_nome(
+                pedido["nome"], path=pedido.get("path"),
+                arquivo_nome=pedido.get("arquivo_nome"),
+                http_get=http_get)
+            return formatar_resposta(dados)
+        dados = buscar_repo(pedido["owner"], pedido["repo"],
+                            ref=pedido.get("ref"),
+                            path=pedido.get("path"),
+                            http_get=http_get)
         return formatar_resposta(dados)
-    dados = buscar_repo(pedido["owner"], pedido["repo"],
-                        ref=pedido.get("ref"), path=pedido.get("path"),
-                        http_get=http_get)
-    return formatar_resposta(dados)
+    except Exception:
+        return _ERRO_BUSCA
