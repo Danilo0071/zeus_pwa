@@ -66,6 +66,11 @@ except Exception:
     _GASTOS_MOD = None
 ZEUS_GASTOS_OK = _GASTOS_MOD is not None
 try:
+    import zeus_estoque as _ESTOQUE_MOD
+except Exception:
+    _ESTOQUE_MOD = None
+ZEUS_ESTOQUE_OK = _ESTOQUE_MOD is not None
+try:
     import zeus_notas as _NOTAS_MOD
 except Exception:
     _NOTAS_MOD = None
@@ -13741,6 +13746,34 @@ def _assistente_gasto_consultar(texto):
         return "Não consegui consultar seus gastos agora. Tenta de novo em um minuto."
 
 
+def _assistente_estoque_responder(texto):
+    """Controle de material ("usei 30 metros de cabo drop",
+    "chegaram 10 roteadores", "quanto de cabo eu tenho?"). Devolve a
+    resposta ou None se nao for estoque (fluxo normal segue)."""
+    if _ESTOQUE_MOD is None:
+        return None
+    try:
+        parsed = _ESTOQUE_MOD.parse_estoque(texto)
+        if parsed is None:
+            return None
+        if parsed["acao"] in ("entrada", "saida"):
+            _ok, msg = _ESTOQUE_MOD.movimentar_estoque(
+                b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+                b2_put=_assistente_b2_put, texto=texto,
+                agora=_assistente_agora_brasilia(), origem="telegram")
+        else:
+            _ok, msg = _ESTOQUE_MOD.consultar_estoque(
+                b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+                texto=texto)
+        return msg
+    except Exception as exc:
+        try:
+            log("[Estoque] erro: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui mexer no seu estoque agora. Tenta de novo em um minuto."
+
+
 def _assistente_nota_hoje(texto):
     """Lista as notas de hoje ("o que eu guardei hoje?"). Devolve a
     lista ou a resposta honesta. Nunca levanta."""
@@ -17184,6 +17217,21 @@ def _assistente_responder_interno(texto, chat_id):
                 if _int_al == "alerta_preco_cancelar":
                     return _assistente_alerta_cancelar(
                         texto, _det_al.get("argumento"))
+
+    # Estoque de material ("usei 30 metros de cabo drop", "chegaram
+    # 10 roteadores", "quanto de cabo eu tenho?", "lista meu
+    # material"): modulo proprio (agentes/zeus_estoque.py), ANTES dos
+    # gastos. Pre-filtro barato; o parser so intercepta com confianca
+    # (verbo+quantidade+item ou pergunta de estoque), senao devolve
+    # None e o fluxo segue. Voz: transcricao ja entra aqui.
+    if _ESTOQUE_MOD is not None:
+        _n_est = _assistente_normalizar(texto)
+        if any(v in _n_est for v in ("usei", "chegaram", "chegou",
+                "comprei", "recebi", "instalei", "material", "estoque",
+                "quanto")):
+            _resp_est = _assistente_estoque_responder(texto)
+            if _resp_est is not None:
+                return _resp_est
 
     # Gastos ("anota R$ 45 no mercado", "quanto gastei essa semana?"):
     # mesmo padrao dos lembretes/alertas, modulo proprio
