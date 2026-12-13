@@ -185,6 +185,11 @@ _DESTINATARIOS = {"muse": "Muse", "manos": "Manos",
                   "ele": "Muse", "ela": "Muse"}
 _CMD_EQUIPE = re.compile(
     r"^\s*(?:zeus\s*[,\:\-]?\s*)?(?:por favor\s*[, ]*)?"
+    # "Vai e pergunta o Muse se ele aprova vc aplica" (13/12 19:04):
+    # prefixo de movimento nao pode derrubar o comando pra LLM, que
+    # respondeu "nao tenho canal direto, me da a URL" em vez de postar
+    # na issue #157 (o canal existe: e esta issue).
+    r"(?:(?:vai|va|corre|anda)(?:\s+l\u00e1|\s+la)?\s+(?:e\s+)?)?"
     r"(?:(?:voc\u00ea|voce|vc)\s+(?:pode|consegue)\s+|pode\s+|consegue\s+|"
     r"quero que (?:voc\u00ea|voce|vc)\s+)?"
     r"(pergunta|pergunte|perguntar|fala|fale|falar|conversa|converse|"
@@ -217,6 +222,14 @@ def comando_equipe(texto: str):
         # "o que vc deve fazer" -> pergunta do Zeus, nao do Danilo
         msg = re.sub(r"\bo que (?:vc|voc\u00ea|voce) deve\b",
                      "o que eu devo", msg, flags=re.I)
+        # "se ele aprova vc aplica" -> pergunta direta ao destinatario
+        msg = re.sub(r"\bse (?:ele|ela) aprova(?:r)?\s+"
+                     r"(?:vc|voc\u00ea|voce)\s+aplica\b",
+                     "se voc\u00ea aprova que eu aplique", msg, flags=re.I)
+        msg = re.sub(r"\bse (?:ele|ela) (aprova|aprovar)\b",
+                     lambda m: "se voc\u00ea " + m.group(1), msg, flags=re.I)
+        msg = re.sub(r"\b(?:vc|voc\u00ea|voce) aplica\b", "eu aplico",
+                     msg, flags=re.I)
         corpo_msg = ("Danilo mandou perguntar: " + msg) if msg else ""
         if corpo_msg and not corpo_msg.endswith("?"):
             corpo_msg += "?"
