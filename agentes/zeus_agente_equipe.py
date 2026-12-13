@@ -19,6 +19,9 @@ INTERVALO_MIN_S = 300          # regime normal: no máximo 1x/5min
 INTERVALO_INICIAL_S = 60       # prova inicial: 1x/1min até responder
 JANELA_INICIAL_S = 1800        # ...ou por 30min do primeiro poll
 JANELA_BOOTSTRAP_S = 3600      # bootstrap só engole o que é velho (>1h)
+JANELA_RECUPERACAO_S = 6*3600  # chamada endereçada sem resposta é
+                               # recuperada mesmo atrás do watermark
+ISSUE_URL = "https://github.com/Danilo0071/zeus_pwa/issues/157"
 MAX_TENTATIVAS = 3             # erro num comentário não trava a fila
 MAX_POR_CICLO = 3              # economia de token
 MAX_CHARS_COMENTARIO = 2000
@@ -57,6 +60,99 @@ def enderecado_ao_zeus(corpo: str) -> bool:
     return bool(_ENDERECO.search(corpo or ""))
 
 
+# -- comando direto do Danilo no Telegram -> issue #157 --------------
+# "pergunta/fala/manda pra Muse/Manos/equipe ..." posta DIRETO na
+# issue, assinado **Zeus:**, sem perguntar qual texto enviar (foi o
+# que a LLM fez 13/12 16:40: "Qual a mensagem que devo enviar ao
+# Muse?" em vez de postar). Deterministico, antes da LLM.
+_DESTINATARIOS = {"muse": "Muse", "manos": "Manos",
+                  "equipe": "Muse e Manos", "equipe zeus": "Muse e Manos",
+                  # "pergunta ele o que vc deve fazer" (print 16:40):
+                  # no contexto da equipe, ele/ela = Muse
+                  "ele": "Muse", "ela": "Muse"}
+_CMD_EQUIPE = re.compile(
+    r"^\s*(?:zeus\s*[,\:\-]?\s*)?(?:por favor\s*[, ]*)?"
+    r"(?:(?:voc\u00ea|voce|vc)\s+(?:pode|consegue)\s+|pode\s+|consegue\s+|"
+    r"quero que (?:voc\u00ea|voce|vc)\s+)?"
+    r"(pergunta|pergunte|perguntar|fala|fale|falar|conversa|converse|"
+    r"conversar|manda|mande|mandar|envia|envie|enviar|avisa|avise|"
+    r"avisar|chama|chame|chamar|responde|responda|responder)\b\s*"
+    r"(?:pra|para|pro|com|a|ao|\u00e0)?\s*(?:a\s+|o\s+)?"
+    r"(Muse|manos|equipe(?:\s+zeus)?|ele|ela)\b\s*[,\:\-]?\s*(.*)$",
+    re.I | re.S)
+_SEGREDO_POST = re.compile(
+    r"\b(segredo|token|senha|password|api[_ ]?key|chave de acesso)\b|"
+    r"\b(github_pat_|ghp_|gho_|sk-)[A-Za-z0-9_\-]{8,}", re.I)
+
+
+def comando_equipe(texto: str):
+    """Parse deterministico; None = nao e comando pra equipe.
+
+    Devolve {destinatario, verbo, mensagem, corpo} pronto pra postar,
+    ou {bloqueado: True} se a mensagem carrega segredo (issue e
+    publica: nunca postar). Sem mensagem ditada, o corpo e a chamada
+    padrao -- Zeus NUNCA pergunta ao Danilo qual texto enviar."""
+    m = _CMD_EQUIPE.match((texto or "").strip())
+    if not m:
+        return None
+    verbo = _norm(m.group(1))
+    dest = _DESTINATARIOS[_norm(m.group(2))]
+    msg = " ".join((m.group(3) or "").split()).strip(" \"'")[:1000]
+    if _SEGREDO_POST.search(msg):
+        return {"bloqueado": True, "destinatario": dest}
+    if verbo.startswith(("pergunta", "pergunte")):
+        # "o que vc deve fazer" -> pergunta do Zeus, nao do Danilo
+        msg = re.sub(r"\bo que (?:vc|voc\u00ea|voce) deve\b",
+                     "o que eu devo", msg, flags=re.I)
+        corpo_msg = ("Danilo mandou perguntar: " + msg) if msg else ""
+        if corpo_msg and not corpo_msg.endswith("?"):
+            corpo_msg += "?"
+    elif verbo.startswith(("avisa", "avise")):
+        corpo_msg = "Danilo mandou avisar: " + re.sub(
+            r"^que\s+", "", msg, flags=re.I) if msg else ""
+    elif verbo.startswith(("fala", "fale", "conversa", "converse")):
+        if re.match(r"(sobre|de|do|da|dos|das)\b", msg, re.I):
+            corpo_msg = ("Danilo pediu pra conversarmos " + msg +
+                         ". Qual sua posicao e qual a proxima tarefa "
+                         "pra mim?")
+        elif msg:
+            corpo_msg = "Danilo mandou falar: " + re.sub(
+                r"^que\s+", "", msg, flags=re.I)
+        else:
+            corpo_msg = ""
+    else:  # manda/envia/chama/responde: texto ditado vai como esta
+        corpo_msg = msg
+    if not corpo_msg:
+        corpo_msg = ("Danilo pediu pra eu falar com voce aqui na "
+                     "equipe. Qual e a proxima tarefa pra mim / "
+                     "o que eu devo fazer?")
+    return {"destinatario": dest, "verbo": verbo, "mensagem": msg,
+            "corpo": f"**Zeus:** {dest}: {corpo_msg}"}
+
+
+def responder_comando_equipe(texto: str, comentar):
+    """Posta o comando na issue #157 e confirma. None = nao e comando
+    (fluxo normal). comentar(corpo)->dict do GitHub. Erro vira
+    resposta honesta, nunca cai pra LLM inventar que postou."""
+    cmd = comando_equipe(texto)
+    if cmd is None:
+        return None
+    if cmd.get("bloqueado"):
+        return ("Nao postei: a mensagem fala de segredo/token e a "
+                "issue #157 e publica. Segredo nunca vai pra la.")
+    try:
+        r = comentar(cmd["corpo"]) or {}
+    except Exception as exc:
+        return ("Nao confirmei a postagem na issue #157 "
+                f"({type(exc).__name__}: {exc}). Nao vou repetir pra "
+                "nao duplicar; me pede de novo se nao tiver postado.")
+    url = r.get("html_url") or ISSUE_URL
+    return (f"Postei na issue #157 da equipe para {cmd['destinatario']} "
+            f"\u26a1\n> {cmd['corpo']}\n{url}\n"
+            "Quando responderem, eu leio la no poll e respondo na "
+            "issue como agente.")
+
+
 class AgenteEquipe:
     def __init__(self, storage: dict, api, llm, autonomia=None,
                  relogio=time.time):
@@ -90,7 +186,8 @@ class AgenteEquipe:
                 "intervalo_s": self.intervalo_atual(),
                 "respondeu": bool(self.s.get("respondeu")),
                 "ultimo_resultado": self.s.get("ultimo_resultado"),
-                "ultimo_erro": self.s.get("ultimo_erro")}
+                "ultimo_erro": self.s.get("ultimo_erro"),
+                "ultimo_post_direto": self.s.get("ultimo_post_direto")}
 
     # -- memória de lições -------------------------------------------
     def _licao(self, texto: str):
@@ -245,12 +342,38 @@ class AgenteEquipe:
             return res
         novos = [c for c in comentarios
                  if c.get("id", 0) > self.s["watermark"]]
-        novos.sort(key=lambda c: c.get("id", 0))
-        feitos = self._processar_lote(novos[:MAX_POR_CICLO])
-        res = {"novos": len(novos), "processados": feitos,
-               "watermark": self.s["watermark"]}
+        # Recuperacao (13/12 pos-PR #202): o watermark ja salvo tinha
+        # passado das chamadas das 16:13/16:19 (bootstrap antigo
+        # engoliu e persistiu), entao "novos" vinha vazio pra sempre
+        # e ele nunca respondia. Chamada enderecada recente (<=6h),
+        # sem resposta **Zeus:** posterior e fora de processados,
+        # entra mesmo atras do watermark. Dedupe continua valendo:
+        # respondido/processado nunca repete.
+        recuperados = self._recuperaveis(comentarios, agora)
+        ids_novos = {c.get("id", 0) for c in novos}
+        candidatos = novos + [c for c in recuperados
+                              if c.get("id", 0) not in ids_novos]
+        candidatos.sort(key=lambda c: c.get("id", 0))
+        feitos = self._processar_lote(candidatos[:MAX_POR_CICLO])
+        res = {"novos": len(novos), "recuperados": len(recuperados),
+               "processados": feitos, "watermark": self.s["watermark"]}
         self.s["ultimo_resultado"] = res
         return res
+
+    def _recuperaveis(self, comentarios, agora) -> list:
+        ids_zeus = [c.get("id", 0) for c in comentarios
+                    if assinatura(c.get("body") or "") == "Zeus"]
+        fora = []
+        for c in comentarios:
+            cid = c.get("id", 0)
+            idade = self._idade_s(c, agora)
+            if (idade is not None and idade <= JANELA_RECUPERACAO_S
+                    and cid not in self.s["processados"]
+                    and assinatura(c.get("body") or "") != "Zeus"
+                    and enderecado_ao_zeus(c.get("body") or "")
+                    and not any(z > cid for z in ids_zeus)):
+                fora.append(c)
+        return fora
 
     def _processar_lote(self, lote: list) -> list:
         feitos = []
