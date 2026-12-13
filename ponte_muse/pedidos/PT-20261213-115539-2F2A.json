@@ -1,0 +1,173 @@
+{
+  "job_id": "PT-20261213-115539-2F2A",
+  "criado_em": "2026-12-13T11:55:39-03:00",
+  "criado_ts": 1797173739.4475625,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere INITUSDT BUY p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: ENAUSDT, LTCUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato INITUSDT BUY: score +3 (limiar minimo 3), variacao 24h +41.49%, volume 24h US$ 96088443; funding 0.0050%/8h.\nCandidato ICNTUSDT BUY: score +3 (limiar minimo 3), variacao 24h +39.00%, volume 24h US$ 91099760; funding -0.0049%/8h.\nMudanca brusca: ATUSDT variou -56.23% em 24h (volume 24h US$ 336087348).\nMudanca brusca: INITUSDT variou +41.49% em 24h (volume 24h US$ 96088443).\nMudanca brusca: ICNTUSDT variou +39.00% em 24h (volume 24h US$ 91099760).\nMudanca brusca: ACTUSDT variou -28.85% em 24h (volume 24h US$ 21166490).\nMudanca brusca: PORTALUSDT variou -23.47% em 24h (volume 24h US$ 19410491).\nMudanca brusca: 1000000MOGUSDT variou +22.55% em 24h (volume 24h US$ 119476591).\nEscaneados: 207 pares liquidos; analisados a fundo: 8; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "INITUSDT",
+        "lado": "BUY",
+        "score_tecnico": 3,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 0,
+          "mom2h": 1
+        },
+        "preco": 0.205,
+        "variacao_24h_pct": 41.49,
+        "volume_24h_usdt": 96088443.01,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score +3 (limiar minimo 3), variacao 24h +41.49%, volume 24h US$ 96088443"
+      },
+      {
+        "par": "ICNTUSDT",
+        "lado": "BUY",
+        "score_tecnico": 3,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 1,
+          "mom2h": 0
+        },
+        "preco": 0.3306,
+        "variacao_24h_pct": 39.0,
+        "volume_24h_usdt": 91099759.84,
+        "funding_pct": -0.0049,
+        "funding_adverso": false,
+        "motivo": "score +3 (limiar minimo 3), variacao 24h +39.00%, volume 24h US$ 91099760"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "ATUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -56.23,
+        "volume_24h_usdt": 336087347.5
+      },
+      {
+        "par": "INITUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 41.49,
+        "volume_24h_usdt": 96088443.01
+      },
+      {
+        "par": "ICNTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 39.0,
+        "volume_24h_usdt": 91099759.84
+      },
+      {
+        "par": "ACTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -28.85,
+        "volume_24h_usdt": 21166490.17
+      },
+      {
+        "par": "PORTALUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -23.47,
+        "volume_24h_usdt": 19410491.03
+      },
+      {
+        "par": "1000000MOGUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 22.55,
+        "volume_24h_usdt": 119476590.97
+      }
+    ],
+    "leque": [
+      "ENAUSDT",
+      "LTCUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ENAUSDT",
+          "motivo": "Recuperacao: ENA ~US$0,096-0,099, funding negativo a favor do long (-0,0066 a -0,0187%/8h), OI +11,4%/24h, volume alto; substitui FIGHT (vaga mais antiga, setup esticado no suporte). POWER +4 recusado",
+          "decidido_ts": 1797101524,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "LTCUSDT",
+          "motivo": "Recuperacao: LTC ~US$39,5, volume 24h alto (~US$120-130M Binance), funding negativo a favor do long, acumulacao; leque FIGHT+POWER fraco/esticado (POWER +28,67% em 24h, padrao pump). Entrada ideal cor",
+          "decidido_ts": 1797099363,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ENAUSDT",
+        "LTCUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 207,
+    "analisados_n": 8,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "ATUSDT",
+        "preco": 0.06713,
+        "variacao_24h_pct": -56.23,
+        "volume_24h_usdt": 336087347.5,
+        "funding_pct": -0.0374
+      },
+      {
+        "par": "INITUSDT",
+        "preco": 0.20957,
+        "variacao_24h_pct": 41.49,
+        "volume_24h_usdt": 96088443.01,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "ICNTUSDT",
+        "preco": 0.3393,
+        "variacao_24h_pct": 39.0,
+        "volume_24h_usdt": 91099759.84,
+        "funding_pct": -0.0049
+      },
+      {
+        "par": "ACTUSDT",
+        "preco": 0.009139,
+        "variacao_24h_pct": -28.85,
+        "volume_24h_usdt": 21166490.17,
+        "funding_pct": 0.0049
+      },
+      {
+        "par": "PORTALUSDT",
+        "preco": 0.01467,
+        "variacao_24h_pct": -23.47,
+        "volume_24h_usdt": 19410491.03,
+        "funding_pct": -0.0119
+      },
+      {
+        "par": "1000000MOGUSDT",
+        "preco": 0.05402,
+        "variacao_24h_pct": 22.55,
+        "volume_24h_usdt": 119476590.97,
+        "funding_pct": -0.0222
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:INITUSDT:BUY",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
