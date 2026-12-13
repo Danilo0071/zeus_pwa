@@ -643,6 +643,17 @@ def _zf_anti_recusa(prompt, resposta):
                 return _honesta
         except Exception:
             pass
+    # Anti-ingles foto: LLM oferecendo opcoes em ingles p/ pedido
+    # de foto nao sai; executa a edicao (ou pede a foto) em pt-BR.
+    try:
+        _rl = (resposta or "").lower()
+        if ("would you like" in _rl or "here are" in _rl
+                or "options to" in _rl) and _pedido_edicao_foto(prompt):
+            _rf = _chat_editar_foto(prompt)
+            if _rf is not None:
+                return _rf
+    except Exception:
+        pass
     if _anti_recusa is None or not resposta:
         return resposta
     try:
@@ -8294,7 +8305,7 @@ def _pedido_edicao_foto(texto):
               r"adiciona\w*|acrescenta\w*|deixa\w*|faz\w*|transforma\w*|"
               r"cria\w*|recorta\w*|desfoca\w*)")
     _alvo = (r"(foto|imagem|fundo|cenario|praia|objeto|pessoa|roupa|"
-             r"ceu|ela|essa|isso|lado|jeito|assim)")
+             r"ceu|ela|essa|isso|lado|jeito|assim|eu|me|mim|chuva|chuvosa|chuvoso|neve)")
     if _re.search(r"\b" + _verbo + r"\b[^.]{0,60}\b" + _alvo + r"\b", n):
         return True
     if _re.search(r"\bfundo\b[^.]{0,30}\b(praia|mar|montanha|cidade|"
@@ -8305,6 +8316,26 @@ def _pedido_edicao_foto(texto):
         return True
     if _re.search(r"\bcomo se (eu )?(estivesse|fosse)\b[^.]{0,30}"
                   r"\b(praia|mar)\b", n):
+        return True
+
+    _cena = (r"(praia|mar|oceano|montanha|cidade|campo|floresta|"
+             r"deserto|neve|chuva|chuvosa|chuvoso|tempestade|"
+             r"por do sol|festa|espaco|lua|rio|lago|parque|rua)")
+    # Cena solta / "coloca numa praia chuvosa" / "fundo praia":
+    # executa direto, sem oferecer opcoes nem responder em ingles
+    # (print 13/12 18:27: LLM ofereceu 2 opcoes em ingles).
+    if _re.search(r"\b(coloca\w*|poe\w*|bota\w*|quero|queria|"
+                  r"deixa\w*|faz\w*|manda\w*|leva\w*|transforma\w*)"
+                  r"\b[^.]{0,50}\b" + _cena + r"\b", n):
+        return True
+    if _re.search(r"^\s*(fundo\s+|numa\s+|num\s+|na\s+|no\s+|em\s+)?" + _cena +
+                  r"(\s+(chuvosa|chuvoso|ensolarada|ensolarado|"
+                  r"ao por do sol|de noite|de dia))?\s*[.!]?\s*$", n):
+        return True
+    if _re.search(r"\b(eu|me|mim|essa foto|a foto)\b[^.]{0,30}"
+                  r"\b(num|numa|no|na|em)\b[^.]{0,25}\b" + _cena + r"\b", n):
+        return True
+    if _re.search(r"\b" + _cena + r"\b[^.]{0,25}\b(fundo|foto|imagem)\b", n):
         return True
     return False
 
@@ -8333,7 +8364,20 @@ def _chat_editar_foto(prompt):
     _n = _normalizar_foto(prompt)
     _quer_video = bool(_re.search(
         r"\b(video|videos|anima\w*|clipe|gif)\b", _n))
-    if not (_pedido_edicao_foto(prompt) or _quer_video):
+    # Foto pendente + cena solta ("praia chuvosa", "numa praia"):
+    # instrucao de edicao, executa direto — nunca oferece opcoes
+    # nem responde em ingles (print 13/12 18:27).
+    _pend0 = st.session_state.get("chat_foto_anexo") or {}
+    _tem_foto = bool(_pend0.get("bytes")) and (
+        time.time() - float(_pend0.get("ts") or 0) <= 3600)
+    _cena_solta = bool(_re.search(
+        r"\b(praia|mar|oceano|montanha|cidade|campo|floresta|"
+        r"deserto|neve|chuva|chuvosa|chuvoso|tempestade|festa|"
+        r"por do sol|rio|lago|parque)\b", _n)) and not _re.search(
+        r"\b(qual|quem|onde|quando|o que|descreve|analisa|"
+        r"acha|parece)\b", _n)
+    if not (_pedido_edicao_foto(prompt) or _quer_video
+            or (_tem_foto and _cena_solta)):
         return None
     # Video sem referencia a foto/fundo e geracao comum: so trata
     # aqui quando ha foto pendente ou pedido de edicao junto.
@@ -8362,7 +8406,10 @@ def _chat_editar_foto(prompt):
             "Edite a foto original conforme o pedido, preservando a "
             "identidade, o rosto, a pose e a composicao das pessoas; "
             "mude somente o que foi pedido, com iluminacao natural "
-            "combinando com o novo cenario. Pedido: " + str(prompt))
+            "combinando com o novo cenario. Execute diretamente: "
+            "nao ofereca opcoes, nao pergunte estilo, nao responda "
+            "em ingles; entregue a foto editada. Pedido: "
+            + str(prompt))
         _out, _modo = editar_imagem(
             _foto, _prompt_edit, "", _log, permitir_recriar=False)
     except Exception as _exc:
