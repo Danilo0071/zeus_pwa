@@ -114,13 +114,14 @@ try:
     import zeus_agente_equipe as _AGENTE_EQUIPE_MOD
     import zeus_github_cliente as _GH_CLIENTE_MOD
     import zeus_github_autonomia as _GH_AUTONOMIA_MOD
-except Exception:
+except Exception as _e_agente:
+    print(f"[agente_equipe] FALHOU ao importar: {_e_agente!r}", flush=True)
     _AGENTE_EQUIPE_MOD = None
     _GH_CLIENTE_MOD = None
     _GH_AUTONOMIA_MOD = None
 ZEUS_AGENTE_EQUIPE_OK = _AGENTE_EQUIPE_MOD is not None
 # Zeus agente da equipe (issue #157, igual ao Manos; 13/12): poll leve
-# 1x/5min em thread propria. Desligar: ZEUS_AGENTE_EQUIPE_ATIVO=0.
+# 1x/1min na prova inicial, 1x/5min depois (modulo impoe). Desligar: ZEUS_AGENTE_EQUIPE_ATIVO=0.
 ZEUS_AGENTE_EQUIPE_ATIVO = os.getenv("ZEUS_AGENTE_EQUIPE_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
 _AGENTE_EQUIPE_LOCK = threading.Lock()
 _AGENTE_EQUIPE_STORAGE = {}
@@ -14025,11 +14026,15 @@ def _agente_equipe_ciclo():
     try:
         cliente = _GH_CLIENTE_MOD.ClienteGitHub()
         if not cliente.configurado:
+            log("[AgenteEquipe] sem ZEUS_GITHUB_TOKEN: poll nao roda")
             return
         if not _AGENTE_EQUIPE_STORAGE:
             _dados = b2_baixar("memoria/agente_equipe.json")
             if isinstance(_dados, dict):
                 _AGENTE_EQUIPE_STORAGE = _dados
+            else:
+                log("[AgenteEquipe] storage B2 ilegivel/ausente: "
+                    "bootstrap protege tarefa da ultima hora")
         if not _AUTONOMIA_STORAGE:
             _dados = b2_baixar("memoria/autonomia_total.json")
             if isinstance(_dados, dict):
@@ -14048,19 +14053,18 @@ def _agente_equipe_ciclo():
             lambda prompt: _assistente_llm_fn(prompt, "agente_equipe"),
             autonomia)
         _res = agente.poll()
-        if _res.get("processados"):
-            log("[AgenteEquipe] poll: %s" % (_res,))
-        # Grava so quando algo mudou (bootstrap ou comentario
-        # processado): poll vazio nao gasta escrita B2/R2.
+        # Log honesto de TODO poll (antes so logava com processados:
+        # bootstrap/pulou/vazio eram silencio e ninguem sabia se ele
+        # tinha lido a issue).
+        log("[AgenteEquipe] poll: %s status=%s" % (_res, agente.status()))
         if _res.get("processados") or _res.get("inicializado"):
-            try:
-                b2_salvar("memoria/agente_equipe.json", _AGENTE_EQUIPE_STORAGE)
-            except Exception:
-                pass
-            try:
-                b2_salvar("memoria/autonomia_total.json", _AUTONOMIA_STORAGE)
-            except Exception:
-                pass
+            if not b2_salvar("memoria/agente_equipe.json",
+                             _AGENTE_EQUIPE_STORAGE):
+                log("[AgenteEquipe] FALHA ao salvar watermark no B2/R2: "
+                    "restart pode re-bootstrap (tarefa recente protegida)")
+            if not b2_salvar("memoria/autonomia_total.json",
+                             _AUTONOMIA_STORAGE):
+                log("[AgenteEquipe] FALHA ao salvar autonomia no B2/R2")
     except Exception as exc:
         try:
             log("[AgenteEquipe] erro no ciclo: %s" % exc)
@@ -14068,6 +14072,33 @@ def _agente_equipe_ciclo():
             pass
     finally:
         _AGENTE_EQUIPE_LOCK.release()
+
+
+def _agente_equipe_status_responder(texto):
+    """'status do agente' -> estado real do poll da issue #157."""
+    _t = (texto or "").strip().lower().strip(" .!?")
+    if _t not in ("status do agente", "agente equipe status",
+                  "status agente equipe", "zeus agente status"):
+        return None
+    if _AGENTE_EQUIPE_MOD is None:
+        return ("Agente da equipe NAO importou neste boot (ver log "
+                "[agente_equipe] FALHOU). Nada esta lendo a issue #157.")
+    if not ZEUS_AGENTE_EQUIPE_ATIVO:
+        return "Agente da equipe desligado (ZEUS_AGENTE_EQUIPE_ATIVO=0)."
+    _st = _AGENTE_EQUIPE_MOD.AgenteEquipe(
+        _AGENTE_EQUIPE_STORAGE, lambda *a: None, lambda p: "").status()
+    if not _st["ultimo_poll"]:
+        return ("Agente da equipe ainda nao fez o primeiro poll da "
+                "issue #157 neste boot (roda em ate 1min).")
+    import datetime as _dt
+    _quando = _dt.datetime.fromtimestamp(_st["ultimo_poll"]).strftime("%H:%M:%S")
+    return ("Agente da equipe: ultimo poll %s, watermark %s, "
+            "intervalo %ss, ja respondeu: %s, ultimo resultado: %s%s."
+            % (_quando, _st["watermark"], _st["intervalo_s"],
+               "sim" if _st["respondeu"] else "nao",
+               _st["ultimo_resultado"],
+               (", ultimo erro: " + str(_st["ultimo_erro"]))
+               if _st["ultimo_erro"] else ""))
 
 
 def _assistente_pensador_responder(texto):
@@ -16591,13 +16622,13 @@ def _assistente_tick_agendador():
             estado["pensador_ultimo_ciclo_ts"] = agora_ts
             _assistente_estado_salvar(estado)
             threading.Thread(target=_pensador_ciclo, daemon=True).start()
-        # Agente da equipe: poll da issue #157 no maximo 1x/5min, em
-        # thread propria (GitHub/LLM nao seguram o poll da ponte).
-        # Carimba ANTES; o modulo tambem impoe o intervalo.
+        # Agente da equipe: poll da issue #157 1x/1min na prova
+        # inicial (modulo volta pra 5min depois da 1a resposta),
+        # thread propria. Carimba ANTES; o modulo impoe o intervalo.
         agora_ts = time.time()
         if (_AGENTE_EQUIPE_MOD is not None and ZEUS_AGENTE_EQUIPE_ATIVO
                 and agora_ts - float(estado.get("agente_equipe_ultimo_poll_ts") or 0)
-                >= _AGENTE_EQUIPE_MOD.INTERVALO_MIN_S):
+                >= _AGENTE_EQUIPE_MOD.INTERVALO_INICIAL_S):
             estado["agente_equipe_ultimo_poll_ts"] = agora_ts
             _assistente_estado_salvar(estado)
             threading.Thread(target=_agente_equipe_ciclo, daemon=True).start()
@@ -18894,6 +18925,10 @@ def tratar_update(att):
         return
 
     texto_lower = texto.lower()
+    _resp_agente = _agente_equipe_status_responder(texto)
+    if _resp_agente is not None:
+        _tg_responder_com_voz(_resp_agente, chat_id)
+        return
     _resp_auto = _autonomia_total_responder(texto)
     if _resp_auto is not None:
         _tg_responder_com_voz(_resp_auto, chat_id)
