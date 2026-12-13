@@ -1495,6 +1495,16 @@ except Exception:
     _zf_painel_mod = None
     ZEUS_PAINEL_TRADER_OK = False
 
+# Painel da meta do trade (abaixo da caixa de pergunta/resposta):
+# import tolerante, igual ao do painel do trader. Sem o modulo, o
+# chat segue exatamente como antes.
+try:
+    import zeus_painel_meta as _zf_painel_meta_mod
+    ZEUS_PAINEL_META_OK = True
+except Exception:
+    _zf_painel_meta_mod = None
+    ZEUS_PAINEL_META_OK = False
+
 # Gastos ("anota meus gastos"): import tolerante, igual ao do painel
 # do trader. Sem o modulo, o chat segue exatamente como antes.
 try:
@@ -9102,6 +9112,130 @@ def _zf_painel_trader_bloco(forcar=False):
         return {}, ""
 
 
+
+def _zf_painel_meta_historico():
+    """Historico de trades com cache proprio (TTL do painel: 300 s
+    sem posicao, 60 s com posicao): 1 GET por janela, no maximo,
+    alem dos 4 do bloco. None = nao conseguiu ler (honesto)."""
+    try:
+        agora = time.time()
+        cache = st.session_state.get("_zf_painel_meta_hist") or {}
+        bloco_cache = (st.session_state.get("_zf_painel_trader")
+                       or {}).get("bloco") or {}
+        ttl = (_ZF_PAINEL_TTL_COM_POSICAO_SEG
+               if bloco_cache.get("posicao_aberta")
+               else _ZF_PAINEL_TTL_SEM_POSICAO_SEG)
+        if (isinstance(cache.get("dados"), list)
+                and (agora - float(cache.get("ts") or 0)) < ttl):
+            return cache["dados"]
+        _st, dados = _zf_painel_json("memoria/historico_trades.json")
+        if _st == "ausente":
+            dados = []
+        if isinstance(dados, list):
+            st.session_state["_zf_painel_meta_hist"] = {
+                "dados": dados, "ts": agora}
+            return dados
+        return cache.get("dados") if isinstance(
+            cache.get("dados"), list) else None
+    except Exception:
+        return None
+
+
+def _zf_painel_meta_render():
+    """Painel da meta do trade: saldo, liquido do dia, quanto falta
+    para os US$ 15, recuperacao, posicao/leque (hoje) e trades do
+    dia — com navegacao para dias anteriores. Somente leitura."""
+    if not ZEUS_PAINEL_META_OK or _zf_painel_meta_mod is None:
+        return
+    try:
+        pm = _zf_painel_meta_mod
+        hoje = pm.hoje_br()
+        dia = st.session_state.get("painel_meta_dia") or hoje
+        if dia > hoje:
+            dia = hoje
+        bloco, _texto = _zf_painel_trader_bloco()
+        historico = _zf_painel_meta_historico()
+        p = pm.montar_painel(historico, bloco, dia, hoje=hoje)
+
+        st.divider()
+        st.subheader("🎯 Meta do trade — %s%s" % (
+            dia.strftime("%d/%m/%Y"), " (hoje)" if p["eh_hoje"] else ""))
+        c_ant, c_data, c_prox, c_hoje = st.columns([1, 2, 1, 1])
+        if c_ant.button("◀ Dia anterior", key="painel_meta_ant"):
+            st.session_state["painel_meta_dia"] = pm.navegar(dia, -1, hoje)
+            st.rerun()
+        # Sem key: com key, o estado do widget ficaria velho quando
+        # os botoes mudam o dia e desfaria a navegacao.
+        nova = c_data.date_input("Dia", value=dia, max_value=hoje,
+                                 label_visibility="collapsed")
+        if nova != dia:
+            st.session_state["painel_meta_dia"] = nova
+            st.rerun()
+        if c_prox.button("Próximo ▶", key="painel_meta_prox",
+                         disabled=p["eh_hoje"]):
+            st.session_state["painel_meta_dia"] = pm.navegar(dia, 1, hoje)
+            st.rerun()
+        if c_hoje.button("Hoje", key="painel_meta_hoje",
+                         disabled=p["eh_hoje"]):
+            st.session_state["painel_meta_dia"] = hoje
+            st.rerun()
+
+        if not p["historico_ok"]:
+            st.caption("⚠️ Não consegui ler o histórico de trades "
+                       "agora — sem número inventado.")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Saldo", ("%.2f USDT" % p["saldo"])
+                  if p["saldo"] is not None else "sem registro")
+        c2.metric("Líquido do dia", ("%+.2f USDT" % p["liquido"])
+                  if p["liquido"] is not None else "sem registro")
+        if p["bateu_meta"]:
+            c3.metric("Meta US$ 15", "✅ batida")
+        elif p["falta_meta"] is not None:
+            c3.metric("Falta pra meta", "US$ %.2f" % p["falta_meta"])
+        else:
+            c3.metric("Meta US$ 15", "sem registro")
+        if p["liquido"] is not None and p["meta"]:
+            st.progress(min(1.0, max(0.0, p["liquido"] / p["meta"])))
+        rec = p["recuperacao"]
+        if rec:
+            st.caption("↩️ Recuperação: %s fechou %+.2f USDT, "
+                       "US$ %.2f abaixo da meta." % (
+                           rec["dia_anterior"].strftime("%d/%m"),
+                           rec["liquido_anterior"],
+                           rec["falta_anterior"]))
+        if p["eh_hoje"]:
+            pos = p["posicao_aberta"]
+            if pos:
+                st.caption("📌 Posição aberta: %s %s" % (
+                    pos.get("simbolo") or "?", pos.get("lado") or ""))
+            else:
+                st.caption("📌 Sem posição aberta.")
+            if p["leque"]:
+                st.caption("🪭 Leque: %s" % " + ".join(
+                    x.replace("USDT", "") for x in p["leque"]))
+        if p["trades"]:
+            for t in p["trades"]:
+                st.caption("• %s %s — %s" % (
+                    t["simbolo"].replace("USDT", ""), t["lado"],
+                    ("%+.2f USDT" % t["liquido"])
+                    if t["liquido"] is not None else "líquido ?"))
+        elif p["historico_ok"]:
+            st.caption("Nenhum trade fechado neste dia.")
+        if p["lido_as"]:
+            st.caption("Lido às %s · atualiza sozinho" % p["lido_as"])
+    except Exception:
+        pass  # painel nunca derruba o chat
+
+
+# Ao vivo: fragmento com rerun proprio a cada 60 s (a leitura em si
+# respeita o cache TTL do painel — sem martelar B2/R2). Streamlit
+# antigo sem st.fragment/run_every: renderiza uma vez por rerun.
+try:
+    _zf_painel_meta_vivo = st.fragment(run_every=60)(
+        _zf_painel_meta_render)
+except Exception:
+    _zf_painel_meta_vivo = _zf_painel_meta_render
+
 def _zf_leque_diagnostico():
     """{existe, vagas, motivos} do leque no B2, pelo cache do painel
     (zero GET extra). Para o diagnostico do seletor. Tolera o formato
@@ -11083,6 +11217,7 @@ _avatar_principal = AVATAR_MAP[_nome_avatar_topo]
 if (st.session_state.get("voz_ao_vivo") or {}).get("ativo"):
     _avatar_principal = AVATAR_MAP["Zeus Muse (fala)"]
 render_avatar_voice(_avatar_principal, silence_s, stt_key, tts_key, voz_edge, tts_rate)
+_zf_painel_meta_vivo()
 render_graficos_ao_vivo()
 render_evolucao_ui()
 
