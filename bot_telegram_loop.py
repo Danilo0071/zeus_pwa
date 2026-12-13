@@ -89,6 +89,11 @@ try:
 except Exception:
     _GITHUB_PUBLICO_MOD = None
 ZEUS_GITHUB_PUBLICO_OK = _GITHUB_PUBLICO_MOD is not None
+try:
+    import zeus_busca_profunda as _BUSCA_PROFUNDA_MOD
+except Exception:
+    _BUSCA_PROFUNDA_MOD = None
+ZEUS_BUSCA_PROFUNDA_OK = _BUSCA_PROFUNDA_MOD is not None
 # Pensador (loop de autonomia): ciclo leve que so PROPOE, dorme com
 # posicao aberta. Desligar: ZEUS_PENSADOR_ATIVO=0 no ambiente do bot.
 ZEUS_PENSADOR_ATIVO = os.getenv("ZEUS_PENSADOR_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
@@ -14096,6 +14101,33 @@ def _assistente_alerta_cancelar(texto, argumento):
         return "Não consegui cancelar o alerta agora. Tenta de novo em um minuto."
 
 
+def _assistente_busca_profunda(texto):
+    """Modulo Busca Profunda (prompt do Danilo 13/12 14:48):
+    gatilho explicito ou modo ativado; fontes reais injetadas
+    (buscar_web uso=criador c/ reserva Tavily + GitHub publico),
+    LLM so sintetiza a partir das fontes. None = nao e busca
+    profunda, fluxo segue. Nunca levanta."""
+    if _BUSCA_PROFUNDA_MOD is None:
+        return None
+    try:
+        return _BUSCA_PROFUNDA_MOD.responder_pedido(
+            texto,
+            busca_web_fn=lambda q: buscar_web(
+                q, retornar_urls=True, uso="criador"),
+            github_fn=(lambda t: _GITHUB_PUBLICO_MOD.responder_pedido(
+                t, busca_web=lambda q: buscar_web(q, uso="criador")))
+            if _GITHUB_PUBLICO_MOD is not None else None,
+            llm_fn=_assistente_llm_fn)
+    except Exception as exc:
+        try:
+            log("[BuscaProfunda] erro: %s" % exc)
+        except Exception:
+            pass
+        return ("Tentei a busca profunda agora e ela falhou aqui "
+                "dentro. Nao vou inventar fonte: tenta de novo em "
+                "um minuto.")
+
+
 def _assistente_pesquisa_profunda(tema):
     """Pesquisa profunda: varias fontes, resposta curta em primeira
     pessoa, fontes citadas no fim. Nunca levanta."""
@@ -17351,6 +17383,21 @@ def _assistente_responder_interno(texto, chat_id):
     _bronca_det = _zeus_trivial_deterministica_bot(texto, _n_rep)
     if _bronca_det:
         return _bronca_det
+
+    # BUSCA PROFUNDA (modulo proprio, prompt do Danilo 13/12
+    # 14:48): gatilho explicito ("busca/pesquisa profunda",
+    # "...a fundo"), colagem do prompt do modulo (ativa o modo
+    # p/ o proximo comando) ou modo ativo. ANTES da rotina forte
+    # (a pesquisa profunda antiga) e do GitHub publico (aqui o
+    # GitHub e uma das fontes). Pre-filtro barato + modo ativo;
+    # conversa normal devolve None e segue.
+    if _BUSCA_PROFUNDA_MOD is not None:
+        _n_bp = _assistente_normalizar(texto)
+        if ("profunda" in _n_bp or "a fundo" in _n_bp
+                or _BUSCA_PROFUNDA_MOD.modo_ativo()):
+            _resp_bp = _assistente_busca_profunda(texto)
+            if _resp_bp is not None:
+                return _resp_bp
 
     # Rotina forte (ANTES do guardar-perfil): "me lembra as 15h de..."
 
