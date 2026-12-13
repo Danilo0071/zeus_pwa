@@ -14239,6 +14239,29 @@ def _agente_equipe_status_responder(texto):
                _st["ultimo_erro"] or _hb.get("ultimo_erro") or "nenhum"))
 
 
+def _agente_equipe_tarefa_responder(texto):
+    """'Zeus o que vc está fazendo na equipe Zeus agora' (print Danilo
+    13/12 17:43) -> tarefa delegada REAL registrada, sem LLM. Antes
+    caia na conversa e saia generico inventado. None = nao e status."""
+    global _AGENTE_EQUIPE_STORAGE
+    if _AGENTE_EQUIPE_MOD is None:
+        return None
+    try:
+        if not _AGENTE_EQUIPE_MOD.pergunta_status_equipe(texto):
+            return None
+    except Exception:
+        return None
+    if not _AGENTE_EQUIPE_STORAGE:
+        try:
+            _dados = b2_baixar("memoria/agente_equipe.json")
+            if isinstance(_dados, dict):
+                _AGENTE_EQUIPE_STORAGE = _dados
+        except Exception:
+            pass
+    return _AGENTE_EQUIPE_MOD.responder_status_equipe(
+        _AGENTE_EQUIPE_STORAGE)
+
+
 def _agente_equipe_falar_responder(texto):
     """'pergunta/fala/manda pra Muse/Manos/equipe ...' -> posta DIRETO
     na issue #157 assinado **Zeus:** e confirma. Deterministico, antes
@@ -19111,6 +19134,10 @@ def tratar_update(att):
     _resp_agente = _agente_equipe_status_responder(texto)
     if _resp_agente is not None:
         _tg_responder_com_voz(_resp_agente, chat_id)
+        return
+    _resp_tarefa = _agente_equipe_tarefa_responder(texto)
+    if _resp_tarefa is not None:
+        _tg_responder_com_voz(_resp_tarefa, chat_id)
         return
     _resp_falar = _agente_equipe_falar_responder(texto)
     if _resp_falar is not None:
