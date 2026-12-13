@@ -194,7 +194,11 @@ _CMD_EQUIPE = re.compile(
     r"quero que (?:voc\u00ea|voce|vc)\s+)?"
     r"(pergunta|pergunte|perguntar|fala|fale|falar|conversa|converse|"
     r"conversar|manda|mande|mandar|envia|envie|enviar|avisa|avise|"
-    r"avisar|chama|chame|chamar|responde|responda|responder)\b\s*"
+    r"avisar|chama|chame|chamar|responde|responda|responder|"
+    # "Confirma com o Muse" (13/12 19:16): caiu na LLM, que inventou
+    # "Confirmado, o Muse esta ativo" sem perguntar nada a ninguem.
+    # Confirmar COM destinatario e comando de equipe: posta e aguarda.
+    r"confirma|confirme|confirmar|valida|valide|validar)\b\s*"
     r"(?:pra|para|pro|com|a|ao|\u00e0)?\s*(?:a\s+|o\s+)?"
     r"(Muse|manos|equipe(?:\s+zeus)?|ele|ela)\b\s*[,\:\-]?\s*(.*)$",
     re.I | re.S)
@@ -233,6 +237,12 @@ def comando_equipe(texto: str):
         corpo_msg = ("Danilo mandou perguntar: " + msg) if msg else ""
         if corpo_msg and not corpo_msg.endswith("?"):
             corpo_msg += "?"
+    elif verbo.startswith(("confirma", "confirme", "valida", "valide")):
+        corpo_msg = ("Danilo pediu sua confirmacao"
+                     + (f": {msg}" if msg else
+                        " de que voce esta ativo e se aprova eu "
+                        "seguir/aplicar o que esta pendente")
+                     + ". Responde aqui na issue, por favor.")
     elif verbo.startswith(("avisa", "avise")):
         corpo_msg = "Danilo mandou avisar: " + re.sub(
             r"^que\s+", "", msg, flags=re.I) if msg else ""
@@ -273,6 +283,12 @@ def responder_comando_equipe(texto: str, comentar):
                 f"({type(exc).__name__}: {exc}). Nao vou repetir pra "
                 "nao duplicar; me pede de novo se nao tiver postado.")
     url = r.get("html_url") or ISSUE_URL
+    if cmd["verbo"].startswith(("confirma", "confirme", "valida", "valide")):
+        return (f"Postei o pedido de confirmacao na issue #157 para "
+                f"{cmd['destinatario']} \u26a1\n> {cmd['corpo']}\n{url}\n"
+                "Aguardando a resposta la -- ainda NAO esta confirmado. "
+                "Quando responderem, eu leio no poll e te conto o que "
+                "disseram, sem inventar confirmacao.")
     return (f"Postei na issue #157 da equipe para {cmd['destinatario']} "
             f"\u26a1\n> {cmd['corpo']}\n{url}\n"
             "Quando responderem, eu leio la no poll e respondo na "
