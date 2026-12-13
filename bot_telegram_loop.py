@@ -125,6 +125,8 @@ ZEUS_AGENTE_EQUIPE_OK = _AGENTE_EQUIPE_MOD is not None
 ZEUS_AGENTE_EQUIPE_ATIVO = os.getenv("ZEUS_AGENTE_EQUIPE_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
 _AGENTE_EQUIPE_LOCK = threading.Lock()
 _AGENTE_EQUIPE_STORAGE = {}
+_AGENTE_EQUIPE_HEARTBEAT = {"thread_viva": False, "ultimo_ciclo_ts": 0,
+                            "ultimo_resultado": None, "ultimo_erro": None}
 # Pensador (loop de autonomia): ciclo leve que so PROPOE, dorme com
 # posicao aberta. Desligar: ZEUS_PENSADOR_ATIVO=0 no ambiente do bot.
 ZEUS_PENSADOR_ATIVO = os.getenv("ZEUS_PENSADOR_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
@@ -14019,7 +14021,9 @@ def _agente_equipe_ciclo():
     qualquer falha vira log e o proximo ciclo tenta de novo. Sem token,
     nem chama a API (autonomia desligada e honesta)."""
     global _AGENTE_EQUIPE_STORAGE, _AUTONOMIA_STORAGE
+    _AGENTE_EQUIPE_HEARTBEAT["ultimo_ciclo_ts"] = time.time()
     if _AGENTE_EQUIPE_MOD is None or not ZEUS_AGENTE_EQUIPE_ATIVO:
+        _AGENTE_EQUIPE_HEARTBEAT["ultimo_erro"] = "modulo ausente/desligado"
         return
     if not _AGENTE_EQUIPE_LOCK.acquire(blocking=False):
         return
@@ -14057,8 +14061,18 @@ def _agente_equipe_ciclo():
         # bootstrap/pulou/vazio eram silencio e ninguem sabia se ele
         # tinha lido a issue).
         log("[AgenteEquipe] poll: %s status=%s" % (_res, agente.status()))
-        if (_res.get("processados") or _res.get("inicializado")
-                or _res.get("recuperados")):
+        _AGENTE_EQUIPE_HEARTBEAT["ultimo_resultado"] = _res
+        _AGENTE_EQUIPE_HEARTBEAT["ultimo_erro"] = agente.status().get("ultimo_erro")
+        try:  # log em arquivo: console do host ilegivel nao pode cegar
+            with open(os.path.join(_ASSISTENTE_DIR,
+                                   "agente_equipe_log.jsonl"), "a",
+                      encoding="utf-8") as _f:
+                _f.write(json.dumps({"ts": time.time(), "poll": _res,
+                                     "status": agente.status()},
+                                    ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+        if True:  # salva sempre: ultimo_poll/erro/falhos sobrevivem
             if not b2_salvar("memoria/agente_equipe.json",
                              _AGENTE_EQUIPE_STORAGE):
                 log("[AgenteEquipe] FALHA ao salvar watermark no B2/R2: "
@@ -14067,12 +14081,29 @@ def _agente_equipe_ciclo():
                              _AUTONOMIA_STORAGE):
                 log("[AgenteEquipe] FALHA ao salvar autonomia no B2/R2")
     except Exception as exc:
+        _AGENTE_EQUIPE_HEARTBEAT["ultimo_erro"] = "%s: %s" % (
+            type(exc).__name__, exc)
         try:
             log("[AgenteEquipe] erro no ciclo: %s" % exc)
         except Exception:
             pass
     finally:
         _AGENTE_EQUIPE_LOCK.release()
+
+
+def _agente_equipe_loop():
+    """Thread DEDICADA do agente da equipe (13/12 pos-silencio): antes
+    o ciclo dependia do tick no fim do loop do Telegram, atras de
+    getUpdates/tratar_update/sentimento/ponte -- qualquer bloqueio
+    ali atrasava a resposta na issue. Agora: ciclo a cada 15s, o
+    modulo impoe 60s ate responder / 300s depois."""
+    _AGENTE_EQUIPE_HEARTBEAT["thread_viva"] = True
+    while True:
+        try:
+            _agente_equipe_ciclo()
+        except Exception as exc:
+            _AGENTE_EQUIPE_HEARTBEAT["ultimo_erro"] = str(exc)
+        time.sleep(15)
 
 
 def _agente_equipe_status_responder(texto):
@@ -14093,13 +14124,16 @@ def _agente_equipe_status_responder(texto):
                 "issue #157 neste boot (roda em ate 1min).")
     import datetime as _dt
     _quando = _dt.datetime.fromtimestamp(_st["ultimo_poll"]).strftime("%H:%M:%S")
-    return ("Agente da equipe: ultimo poll %s, watermark %s, "
-            "intervalo %ss, ja respondeu: %s, ultimo resultado: %s%s."
-            % (_quando, _st["watermark"], _st["intervalo_s"],
+    _hb = _AGENTE_EQUIPE_HEARTBEAT
+    return ("Agente da equipe: thread viva: %s, ultimo poll %s, "
+            "watermark %s, intervalo %ss, ja respondeu: %s, "
+            "ultimo resultado: %s, falhos: %s%s."
+            % ("sim" if _hb.get("thread_viva") else "NAO",
+               _quando, _st["watermark"], _st["intervalo_s"],
                "sim" if _st["respondeu"] else "nao",
-               _st["ultimo_resultado"],
-               (", ultimo erro: " + str(_st["ultimo_erro"]))
-               if _st["ultimo_erro"] else ""))
+               _st["ultimo_resultado"], _st.get("falhos") or "nenhum",
+               (", ultimo erro: " + str(_st["ultimo_erro"] or _hb.get("ultimo_erro")))
+               if (_st["ultimo_erro"] or _hb.get("ultimo_erro")) else ""))
 
 
 def _agente_equipe_falar_responder(texto):
@@ -19270,6 +19304,9 @@ def main():
     # segura o ciclo do trade nem o loop do Telegram.
     threading.Thread(target=_r2_manutencao_fundo, daemon=True,
                      name="r2-manutencao").start()
+    if _AGENTE_EQUIPE_MOD is not None and ZEUS_AGENTE_EQUIPE_ATIVO:
+        threading.Thread(target=_agente_equipe_loop, daemon=True,
+                         name="agente-equipe").start()
 
     offset = None
     # 409s seguidos: outro processo esta lendo com o mesmo token. Um
