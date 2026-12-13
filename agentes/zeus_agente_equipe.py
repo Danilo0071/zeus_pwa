@@ -44,6 +44,12 @@ _ENDERECO = re.compile(
     r"\btarefa (para|pro) zeus\b|^\s*zeus\b)", re.I | re.M)
 _LICAO = re.compile(r"\b(li[çc][aã]o|aprovado|reprovado|erro foi|"
                     r"nunca mais|da pr[oó]xima)\b", re.I)
+# Prova/status NUNCA depende de LLM (13/12: conversa caia na LLM,
+# que segurava o lock ate ~2min NVIDIA+Groq e podia falhar muda).
+_PROVA = re.compile(
+    r"\b(prova|confirmando|confirma que|esta ouvindo|t[aá] ouvindo|"
+    r"responda aqui|responde aqui|bem-vindo|status|"
+    r"o que (voce|vc) esta fazendo|proxima tarefa)\b", re.I)
 
 
 def _norm(t: str) -> str:
@@ -171,10 +177,9 @@ class AgenteEquipe:
 
     def intervalo_atual(self) -> int:
         """60s na prova inicial (até a 1ª resposta ou 30min), 300s depois."""
+        # 60s ate a PRIMEIRA resposta, sem expirar: expirar aos 30min
+        # (13/12) fez a chamada das 16:51 esperar o gate de 5min.
         if self.s.get("respondeu"):
-            return INTERVALO_MIN_S
-        primeiro = float(self.s.get("primeiro_poll") or 0)
-        if primeiro and self.relogio() - primeiro > JANELA_INICIAL_S:
             return INTERVALO_MIN_S
         return INTERVALO_INICIAL_S
 
@@ -187,7 +192,10 @@ class AgenteEquipe:
                 "respondeu": bool(self.s.get("respondeu")),
                 "ultimo_resultado": self.s.get("ultimo_resultado"),
                 "ultimo_erro": self.s.get("ultimo_erro"),
-                "ultimo_post_direto": self.s.get("ultimo_post_direto")}
+                "ultimo_post_direto": self.s.get("ultimo_post_direto"),
+                "ultimo_erro_llm": self.s.get("ultimo_erro_llm"),
+                "falhos": self.s.get("falhos") or {},
+                "processados_n": len(self.s.get("processados") or [])}
 
     # -- memória de lições -------------------------------------------
     def _licao(self, texto: str):
@@ -243,15 +251,32 @@ class AgenteEquipe:
                            "(trade, segredo ou gasto). Não executo; "
                            "fica pra Muse/Danilo decidirem.")
             return "proibido"
+        if _PROVA.search(corpo):
+            self._comentar(
+                "Estou ouvindo e estou na Equipe Zeus \u26a1 "
+                "Leio esta issue no poll, respondo assinado, tarefa "
+                "de codigo vira PR meu pra Muse/Manos revisarem e "
+                "o Danilo confirmar. Proxima tarefa de aprendizado: "
+                "executar a primeira fatia que a Muse delegar e "
+                "salvar a licao na memoria pra depender menos de LLM.")
+            return "prova_deterministica"
         if _TAREFA.search(corpo):
             return self._tarefa(corpo, autor)
-        # conversa: resposta curta, com lições no contexto
-        resp = self.llm(
+        # conversa: LLM com fallback deterministico (excecao/vazio
+        # nunca vira silencio nem consome tentativa)
+        try:
+            resp = self.llm(
             "Você é o Zeus, agente da Equipe Zeus na issue #157. "
             "Responda curto e direto em pt-BR, sem inventar fato, "
             "branch ou PR.\n" + self._contexto() +
             f"\n{autor} disse: {corpo}")
-        self._comentar(resp or "Recebido. Sem resposta útil agora.")
+        except Exception as exc:
+            self.s["ultimo_erro_llm"] = f"{type(exc).__name__}: {exc}"[:200]
+            resp = ""
+        self._comentar(resp or ("Recebido, " + autor + ". Estou na "
+                                "equipe e acompanhando; sem LLM util "
+                                "neste ciclo, respondo deterministico "
+                                "pra nao ficar em silencio."))
         return "conversa"
 
     def _tarefa(self, corpo: str, autor: str) -> str:
@@ -260,11 +285,15 @@ class AgenteEquipe:
                            "GitHub está desligada (sem token). "
                            "Nada foi criado.")
             return "tarefa_sem_autonomia"
-        bruto = self.llm(
+        try:
+            bruto = self.llm(
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
             "{\"caminho\":conteudo}} com no máximo 3 arquivos em "
             "agentes/ ou tests/, código Python stdlib, sem segredo, "
             "sem trade. Tarefa:\n" + self._contexto() + "\n" + corpo)
+        except Exception as exc:
+            self.s["ultimo_erro_llm"] = f"{type(exc).__name__}: {exc}"[:200]
+            bruto = ""
         try:
             _ini, _fim = bruto.find("{"), bruto.rfind("}")
             dados = json.loads(bruto[_ini:_fim + 1])
@@ -367,7 +396,9 @@ class AgenteEquipe:
         for c in comentarios:
             cid = c.get("id", 0)
             idade = self._idade_s(c, agora)
+            _falho = (self.s.get("falhos") or {}).get(str(cid)) or {}
             if (idade is not None and idade <= JANELA_RECUPERACAO_S
+                    and float(_falho.get("proxima") or 0) <= agora
                     and cid not in self.s["processados"]
                     and assinatura(c.get("body") or "") != "Zeus"
                     and enderecado_ao_zeus(c.get("body") or "")
@@ -384,17 +415,19 @@ class AgenteEquipe:
                 self.s["watermark"] = max(self.s["watermark"], cid)
                 self.s.pop("ultimo_erro", None)
             except Exception as exc:
-                # Erro honesto e retry limitado: não avança watermark
-                # nas 2 primeiras falhas (tenta de novo no próximo
-                # poll de 1min); na 3ª desiste e destrava a fila.
+                # Erro (ex.: POST 403 sem Issues:write) NUNCA marca
+                # processado nem avanca watermark: antes, 3 falhas
+                # enterravam a chamada pra sempre (recuperacao exclui
+                # processados). Backoff por comentario; fila anda.
                 tent = self.s.setdefault("tentativas", {})
                 tent[str(cid)] = int(tent.get(str(cid), 0)) + 1
                 self.s["ultimo_erro"] = f"{type(exc).__name__}: {exc}"[:300]
                 feitos.append(f"erro:{type(exc).__name__}")
-                if tent[str(cid)] >= MAX_TENTATIVAS:
-                    self.s["watermark"] = max(self.s["watermark"], cid)
-                    self.s["processados"] = (
-                        self.s["processados"] + [cid])[-200:]
-                else:
-                    break
+                falhos = self.s.setdefault("falhos", {})
+                falhos[str(cid)] = {
+                    "n": tent[str(cid)],
+                    "erro": self.s["ultimo_erro"],
+                    "proxima": self.relogio() + min(
+                        300, 60 * tent[str(cid)])}
+                continue
         return feitos
