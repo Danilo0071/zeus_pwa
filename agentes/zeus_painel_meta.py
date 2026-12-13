@@ -410,8 +410,32 @@ _CSS_PAINEL = """
  background:transparent!important;color:#e8ecf4!important;
  -webkit-text-fill-color:#e8ecf4!important;caret-color:#e8ecf4;
  color-scheme:dark;border:none!important;box-shadow:none!important}
-.st-key-zpm-painel [data-testid="stDateInput"] svg{
- fill:#c6cddd!important;color:#c6cddd!important}
+/* v7: os segmentos da data (2026 / 12 / 13) sao spans/divs internos
+   do baseweb com cor propria escura — heranca do pai nao vence a cor
+   cascada do filho. Forcar texto claro em TODA a arvore, em todos os
+   estados (normal, hover, foco, segmento focado/selecionado). */
+.st-key-zpm-painel [data-testid="stDateInput"],
+.st-key-zpm-painel [data-testid="stDateInput"] *,
+.st-key-zpm-painel [data-testid="stDateInput"]:hover *,
+.st-key-zpm-painel [data-testid="stDateInput"]:focus-within *,
+.st-key-zpm-painel [data-testid="stDateInput"] *:hover,
+.st-key-zpm-painel [data-testid="stDateInput"] *:focus,
+.st-key-zpm-painel [data-testid="stDateInput"] [contenteditable],
+.st-key-zpm-painel [data-testid="stDateInput"] [role="spinbutton"],
+.st-key-zpm-painel [data-testid="stDateInput"] [aria-selected="true"]{
+ color:#ffffff!important;-webkit-text-fill-color:#ffffff!important;
+ caret-color:#ffffff!important;opacity:1!important;
+ text-shadow:none!important}
+.st-key-zpm-painel [data-testid="stDateInput"] input::placeholder{
+ color:#c6cddd!important;-webkit-text-fill-color:#c6cddd!important;
+ opacity:1!important}
+.st-key-zpm-painel [data-testid="stDateInput"] ::selection{
+ background:#3a4c78!important;color:#ffffff!important;
+ -webkit-text-fill-color:#ffffff!important}
+.st-key-zpm-painel [data-testid="stDateInput"] svg,
+.st-key-zpm-painel [data-testid="stDateInput"] svg *{
+ fill:#c6cddd!important;color:#c6cddd!important;
+ -webkit-text-fill-color:#c6cddd!important}
 </style>
 """
 
