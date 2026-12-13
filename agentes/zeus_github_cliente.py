@@ -8,6 +8,9 @@ Cercas em código (independentes da boa vontade do modelo):
 - repositório fixo por allowlist: Danilo0071/zeus_pwa;
 - escrita de arquivo SÓ em branch zeus/proposta-* (nunca main);
 - merge SÓ de PR cuja head é zeus/proposta-*;
+- tirar o draft (GraphQL markPullRequestReadyForReview) SÓ de PR
+  zeus/proposta-* apontando p/ main, e SÓ no caminho do merge —
+  PR rascunho não mergeia (GitHub devolve 405 "still a draft");
 - branch nunca é apagada;
 - nenhum endpoint fora da lista abaixo é alcançável.
 """
@@ -72,22 +75,43 @@ class ClienteGitHub:
             except Exception:
                 return e.code, {}
 
-    def _chamar(self, metodo, caminho, payload=None):
-        if not self._token:
-            raise GitHubErro("ZEUS_GITHUB_TOKEN ausente no ambiente")
-        url = f"{API}/repos/{OWNER}/{REPO}{caminho}"
-        headers = {
+    def _headers(self):
+        return {
             "Authorization": f"Bearer {self._token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "zeus-autonomia",
         }
+
+    def _chamar(self, metodo, caminho, payload=None):
+        if not self._token:
+            raise GitHubErro("ZEUS_GITHUB_TOKEN ausente no ambiente")
+        url = f"{API}/repos/{OWNER}/{REPO}{caminho}"
         corpo = json.dumps(payload).encode() if payload is not None else None
-        status, dados = self._transporte(metodo, url, headers, corpo)
+        status, dados = self._transporte(metodo, url, self._headers(), corpo)
         if status >= 400:
             msg = dados.get("message", "") if isinstance(dados, dict) else ""
             raise GitHubErro(f"GitHub {metodo} {caminho} -> {status} {msg}".strip())
         return dados
+
+    def _chamar_graphql(self, query, variaveis):
+        """GraphQL cercado: o chamador só passa a mutation fixa de
+        tirar draft; nenhum texto livre de modelo chega aqui."""
+        if not self._token:
+            raise GitHubErro("ZEUS_GITHUB_TOKEN ausente no ambiente")
+        corpo = json.dumps({"query": query,
+                            "variables": variaveis}).encode()
+        status, dados = self._transporte("POST", f"{API}/graphql",
+                                         self._headers(), corpo)
+        if status >= 400:
+            msg = dados.get("message", "") if isinstance(dados, dict) else ""
+            raise GitHubErro(f"GitHub GraphQL -> {status} {msg}".strip())
+        erros = dados.get("errors") if isinstance(dados, dict) else None
+        if erros:
+            msgs = "; ".join(str(e.get("message", e)) if isinstance(e, dict)
+                             else str(e) for e in erros)
+            raise GitHubErro(f"GitHub GraphQL: {msgs}")
+        return dados.get("data") or {}
 
     # -- leitura ----------------------------------------------------
     def sha_main(self) -> str:
@@ -137,19 +161,46 @@ class ClienteGitHub:
             "head": branch, "base": BRANCH_BASE, "draft": True,
         })
 
-    def marcar_pr_pronto(self, numero: int) -> dict:
-        # REST não tira draft; GraphQL seria outro endpoint. Mantém draft
-        # até o merge — o CONFIRMAR do Danilo é a revisão que importa.
-        return self._chamar("GET", f"/pulls/{numero}")
-
-    def merge_pr(self, numero: int) -> dict:
-        pr = self._chamar("GET", f"/pulls/{numero}")
-        head = pr.get("head", {}).get("ref", "")
-        _branch_proposta(head)  # só mergeia proposta do Zeus
+    def _validar_pr_proposta(self, pr: dict) -> None:
+        _branch_proposta(pr.get("head", {}).get("ref", ""))
         if pr.get("base", {}).get("ref") != BRANCH_BASE:
             raise CercaViolada("PR não aponta para main")
         if pr.get("merged"):
             raise GitHubErro("PR já mergeado")
+        if pr.get("state") not in (None, "open"):
+            raise GitHubErro("PR não está aberto")
+
+    def marcar_pr_pronto(self, numero: int, pr: dict | None = None) -> dict:
+        """Tira o draft via GraphQL (REST não faz isso; merge de draft
+        devolve 405). Só PR zeus/proposta-* -> main, validado antes.
+        PR que já não é draft não chama o GraphQL."""
+        if pr is None:
+            pr = self._chamar("GET", f"/pulls/{numero}")
+        self._validar_pr_proposta(pr)
+        if not pr.get("draft"):
+            return pr
+        node_id = pr.get("node_id")
+        if not node_id:
+            raise GitHubErro("PR sem node_id; não consigo tirar o draft")
+        dados = self._chamar_graphql(
+            "mutation($id: ID!) { markPullRequestReadyForReview("
+            "input: {pullRequestId: $id}) { pullRequest "
+            "{ number isDraft } } }",
+            {"id": node_id})
+        pronto = (dados.get("markPullRequestReadyForReview") or {}).get(
+            "pullRequest") or {}
+        if pronto.get("isDraft") is not False:
+            raise GitHubErro("GitHub não confirmou a saída do draft")
+        return pronto
+
+    def merge_pr(self, numero: int) -> dict:
+        pr = self._chamar("GET", f"/pulls/{numero}")
+        self._validar_pr_proposta(pr)  # só mergeia proposta do Zeus
+        if pr.get("draft"):
+            # Sem isto o PUT /merge devolve 405 "still a draft"
+            # (provado ao vivo no PR #200, 13/12). Se tirar o draft
+            # falhar, o erro sobe e NENHUM merge é tentado.
+            self.marcar_pr_pronto(numero, pr)
         return self._chamar("PUT", f"/pulls/{numero}/merge",
                             {"merge_method": "merge"})
 
