@@ -9187,12 +9187,14 @@ def _zf_painel_meta_corpo(pm, p, dia, hoje):
             "sans-serif;font-size:clamp(22px,6vw,30px);font-weight:700;"
             "color:#e8ecf4;line-height:1.15\">%s</div>"
             % pm.titulo_dia(p), unsafe_allow_html=True)
-        if c_att.button("↻ Atualizar", key="painel_meta_atualizar"):
+        if c_att.button("↻ Atualizar", key="painel_meta_atualizar",
+                         use_container_width=True):
             st.session_state.pop("_zf_painel_meta_hist", None)
             st.session_state.pop("_zf_painel_trader", None)
             st.rerun()
         c_ant, c_data, c_prox, c_hoje = st.columns([1, 2, 1, 1])
-        if c_ant.button("◀ anterior", key="painel_meta_ant"):
+        if c_ant.button("◀ anterior", key="painel_meta_ant",
+                         use_container_width=True):
             st.session_state["painel_meta_dia"] = pm.navegar(dia, -1, hoje)
             st.rerun()
         # Sem key: com key, o estado do widget ficaria velho quando
@@ -9203,11 +9205,13 @@ def _zf_painel_meta_corpo(pm, p, dia, hoje):
             st.session_state["painel_meta_dia"] = nova
             st.rerun()
         if c_prox.button("próximo ▶", key="painel_meta_prox",
-                         disabled=p["eh_hoje"]):
+                         disabled=p["eh_hoje"],
+                         use_container_width=True):
             st.session_state["painel_meta_dia"] = pm.navegar(dia, 1, hoje)
             st.rerun()
         if c_hoje.button("Hoje", key="painel_meta_hoje",
-                         disabled=p["eh_hoje"]):
+                         disabled=p["eh_hoje"],
+                         use_container_width=True):
             st.session_state["painel_meta_dia"] = hoje
             st.rerun()
         st.markdown(pm.montar_html(p), unsafe_allow_html=True)
