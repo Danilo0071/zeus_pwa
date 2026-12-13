@@ -3958,7 +3958,7 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
         if ok:
             return True, text or "(resposta vazia)", prov, erros
         erros.append(f"{prov}: {_resumo(text)}")
-    return False, "❌ Nenhum modelo respondeu. " + " | ".join(erros), None, erros
+    return False, "Os provedores estão sobrecarregados agora e não consegui responder. Tenta de novo em instantes.", None, erros
 
 # ============================================================
 # ZEUS TELEGRAM REAL (Envio + Leitura e Resposta via Zeus)
@@ -5653,19 +5653,33 @@ def _gemini_generate(key, payload, modelos=None):
             if r.status_code == 200:
                 return "".join(x.get("text", "") for x in r.json()["candidates"][0]["content"]["parts"]).strip()
             ultimo = f"({r.status_code}) {r.text[:90]}"
-            if r.status_code in (401, 403, 429):
+            if r.status_code in (401, 403):
                 raise RuntimeError(ultimo)
+            # 429/503/timeout de demanda: tenta o proximo modelo —
+            # quem chama (cascata de visao) tenta o proximo provedor.
     raise RuntimeError(ultimo)
 
 
 def analisar_imagem(img_b64, mime, pergunta):
-    key = _secret("GEMINI_API_KEY")
-    if not key:
-        return "❌ GEMINI_API_KEY ausente."
+    # Cascata completa de visao (gemini -> escolhido -> demais
+    # provedores): 503/429/timeout num provedor tenta o proximo
+    # automaticamente. Erro cru de provedor NUNCA vai pro chat.
     try:
-        return _gemini_generate(key, {"contents": [{"role": "user", "parts": [{"text": pergunta}, {"inline_data": {"mime_type": mime, "data": img_b64}}]}]})
-    except Exception as e:
-        return "❌ Erro na análise: " + str(e)[:200]
+        img_bytes = base64.b64decode(img_b64)
+    except Exception:
+        return "Não consegui ler essa foto. Manda de novo que eu analiso."
+    for tentativa in range(2):
+        try:
+            txt, _prov, _log = ask_vision(img_bytes, pergunta)
+        except Exception:
+            txt = None
+        if txt:
+            return txt
+        if tentativa == 0:
+            time.sleep(2)
+    return ("Os provedores de imagem estão sobrecarregados agora e "
+            "não consegui analisar a foto. Tenta de novo em instantes "
+            "que eu analiso.")
 
 
 def _vis_gemini(k, b, m, p):
@@ -5734,7 +5748,7 @@ def ask_vision(img_bytes, comando):
                 log.append("✅ Visão: " + prov + " enxergou a foto")
                 return txt, prov, log
         except Exception as e:
-            log.append("❌ Visão " + prov + ": " + str(e)[:120])
+            log.append("❌ Visão " + prov + ": indisponível no momento")
     return None, None, log
 
 
