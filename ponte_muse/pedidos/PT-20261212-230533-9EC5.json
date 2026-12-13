@@ -1,0 +1,173 @@
+{
+  "job_id": "PT-20261212-230533-9EC5",
+  "criado_em": "2026-12-12T23:05:33-03:00",
+  "criado_ts": 1797127533.425856,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere SQDUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: ENAUSDT, LTCUSDT (origem: grupo; B2 legivel; fonte: B2).\nCandidato SQDUSDT SELL: score -4 (limiar minimo 3), variacao 24h -20.88%, volume 24h US$ 27509636; funding -0.0028%/8h.\nCandidato TNSRUSDT BUY: score +3 (limiar minimo 3), variacao 24h +30.01%, volume 24h US$ 60538713; funding -0.1925%/8h.\nMudanca brusca: TNSRUSDT variou +30.01% em 24h (volume 24h US$ 60538713).\nMudanca brusca: POWERUSDT variou +27.11% em 24h (volume 24h US$ 114597185).\nMudanca brusca: IDOLUSDT variou +21.28% em 24h (volume 24h US$ 47365120).\nMudanca brusca: SKYAIUSDT variou -20.95% em 24h (volume 24h US$ 62043129).\nMudanca brusca: SQDUSDT variou -20.88% em 24h (volume 24h US$ 27509636).\nMudanca brusca: UBUSDT variou -19.07% em 24h (volume 24h US$ 12369116).\nEscaneados: 200 pares liquidos; analisados a fundo: 8; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "SQDUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.0088,
+        "variacao_24h_pct": -20.88,
+        "volume_24h_usdt": 27509636.37,
+        "funding_pct": -0.0028,
+        "funding_adverso": false,
+        "motivo": "score -4 (limiar minimo 3), variacao 24h -20.88%, volume 24h US$ 27509636"
+      },
+      {
+        "par": "TNSRUSDT",
+        "lado": "BUY",
+        "score_tecnico": 3,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 0,
+          "mom2h": 1
+        },
+        "preco": 0.0192,
+        "variacao_24h_pct": 30.01,
+        "volume_24h_usdt": 60538713.26,
+        "funding_pct": -0.1925,
+        "funding_adverso": false,
+        "motivo": "score +3 (limiar minimo 3), variacao 24h +30.01%, volume 24h US$ 60538713"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "TNSRUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 30.01,
+        "volume_24h_usdt": 60538713.26
+      },
+      {
+        "par": "POWERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 27.11,
+        "volume_24h_usdt": 114597185.31
+      },
+      {
+        "par": "IDOLUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 21.28,
+        "volume_24h_usdt": 47365120.32
+      },
+      {
+        "par": "SKYAIUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -20.95,
+        "volume_24h_usdt": 62043128.91
+      },
+      {
+        "par": "SQDUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -20.88,
+        "volume_24h_usdt": 27509636.37
+      },
+      {
+        "par": "UBUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -19.07,
+        "volume_24h_usdt": 12369115.5
+      }
+    ],
+    "leque": [
+      "ENAUSDT",
+      "LTCUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ENAUSDT",
+          "motivo": "Recuperacao: ENA ~US$0,096-0,099, funding negativo a favor do long (-0,0066 a -0,0187%/8h), OI +11,4%/24h, volume alto; substitui FIGHT (vaga mais antiga, setup esticado no suporte). POWER +4 recusado",
+          "decidido_ts": 1797101524,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "LTCUSDT",
+          "motivo": "Recuperacao: LTC ~US$39,5, volume 24h alto (~US$120-130M Binance), funding negativo a favor do long, acumulacao; leque FIGHT+POWER fraco/esticado (POWER +28,67% em 24h, padrao pump). Entrada ideal cor",
+          "decidido_ts": 1797099363,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ENAUSDT",
+        "LTCUSDT"
+      ],
+      "trava": null,
+      "fonte": "B2"
+    },
+    "escaneados_n": 200,
+    "analisados_n": 8,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "TNSRUSDT",
+        "preco": 0.01906,
+        "variacao_24h_pct": 30.01,
+        "volume_24h_usdt": 60538713.26,
+        "funding_pct": -0.1925
+      },
+      {
+        "par": "POWERUSDT",
+        "preco": 0.11871,
+        "variacao_24h_pct": 27.11,
+        "volume_24h_usdt": 114597185.31,
+        "funding_pct": 0.0382
+      },
+      {
+        "par": "IDOLUSDT",
+        "preco": 0.027961,
+        "variacao_24h_pct": 21.28,
+        "volume_24h_usdt": 47365120.32,
+        "funding_pct": 0.0105
+      },
+      {
+        "par": "SKYAIUSDT",
+        "preco": 0.05001,
+        "variacao_24h_pct": -20.95,
+        "volume_24h_usdt": 62043128.91,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "SQDUSDT",
+        "preco": 0.00879,
+        "variacao_24h_pct": -20.88,
+        "volume_24h_usdt": 27509636.37,
+        "funding_pct": -0.0028
+      },
+      {
+        "par": "UBUSDT",
+        "preco": 0.07501,
+        "variacao_24h_pct": -19.07,
+        "volume_24h_usdt": 12369115.5,
+        "funding_pct": -0.0003
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:SQDUSDT:SELL",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
