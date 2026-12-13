@@ -14225,15 +14225,18 @@ def _agente_equipe_status_responder(texto):
     import datetime as _dt
     _quando = _dt.datetime.fromtimestamp(_st["ultimo_poll"]).strftime("%H:%M:%S")
     _hb = _AGENTE_EQUIPE_HEARTBEAT
+    # Erro EXATO sempre visivel (403 Issues etc.), nunca so quando
+    # alguem lembra de olhar log: pendentes + falhos + ultimo erro.
     return ("Agente da equipe: thread viva: %s, ultimo poll %s, "
             "watermark %s, intervalo %ss, ja respondeu: %s, "
-            "ultimo resultado: %s, falhos: %s%s."
+            "pendentes: %s, ultimo resultado: %s, falhos: %s, "
+            "ultimo erro: %s."
             % ("sim" if _hb.get("thread_viva") else "NAO",
                _quando, _st["watermark"], _st["intervalo_s"],
                "sim" if _st["respondeu"] else "nao",
+               _st.get("pendentes") or "nenhum",
                _st["ultimo_resultado"], _st.get("falhos") or "nenhum",
-               (", ultimo erro: " + str(_st["ultimo_erro"] or _hb.get("ultimo_erro")))
-               if (_st["ultimo_erro"] or _hb.get("ultimo_erro")) else ""))
+               _st["ultimo_erro"] or _hb.get("ultimo_erro") or "nenhum"))
 
 
 def _agente_equipe_falar_responder(texto):
