@@ -99,6 +99,17 @@ try:
 except Exception:
     _ANTI_RECUSA_MOD = None
 ZEUS_ANTI_RECUSA_OK = _ANTI_RECUSA_MOD is not None
+try:
+    import zeus_confirmar_honesto as _CONF_HONESTO_MOD
+except Exception:
+    _CONF_HONESTO_MOD = None
+ZEUS_CONF_HONESTO_OK = _CONF_HONESTO_MOD is not None
+try:
+    import zeus_autonomia_total as _AUTONOMIA_TOTAL_MOD
+except Exception:
+    _AUTONOMIA_TOTAL_MOD = None
+ZEUS_AUTONOMIA_TOTAL_OK = _AUTONOMIA_TOTAL_MOD is not None
+_AUTONOMIA_STORAGE = {}
 # Pensador (loop de autonomia): ciclo leve que so PROPOE, dorme com
 # posicao aberta. Desligar: ZEUS_PENSADOR_ATIVO=0 no ambiente do bot.
 ZEUS_PENSADOR_ATIVO = os.getenv("ZEUS_PENSADOR_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
@@ -10052,14 +10063,14 @@ def _tg_agentes_sim_nao(texto_lower, chat_id):
     autorizado chega aqui (o tratar_update já filtra); o orquestrador
     valida o chat de novo antes de aplicar.
     """
-    import unicodedata as _ud
-    _norm = _ud.normalize("NFKD", texto_lower or "").encode("ascii", "ignore").decode("ascii").strip()
-    if _norm in ("sim", "s"):
-        _acao = "CONFIRMAR"
-    elif _norm in ("nao", "n"):
-        _acao = "CANCELAR"
-    else:
+    # CONFIRMAR flexivel (13/12): confirmar/confirmo/sim/aprovado e
+    # cancelar/cancela/nao, caixa/acento livres, sem id decide a unica
+    # pendente. Antes "Confirmar" caia na LLM, que inventou exigencia
+    # de maiusculas e depois branch/PR/docker inexistentes.
+    _dec = _CONF_HONESTO_MOD.interpretar_decisao(texto_lower) if _CONF_HONESTO_MOD else None
+    if _dec is None or _dec[1] is not None:
         return None
+    _acao = _dec[0]
     _orc = _tg_orquestrador_agentes()
     if _orc is None:
         return None
@@ -10093,6 +10104,45 @@ def _tg_agentes_sim_nao(texto_lower, chat_id):
     if not _pid:
         return None
     return _tg_agentes_confirmacao("%s %s" % (_acao, _pid), chat_id)
+
+
+def _autonomia_total_responder(texto):
+    """Implanta/autonomia GitHub antes da LLM; None = fluxo normal."""
+    if _AUTONOMIA_TOTAL_MOD is None:
+        return None
+    try:
+        global _AUTONOMIA_STORAGE
+        if not _AUTONOMIA_STORAGE:
+            _dados = b2_baixar("memoria/autonomia_total.json")
+            if isinstance(_dados, dict):
+                _AUTONOMIA_STORAGE = _dados
+        def _emitir(job):
+            _AUTONOMIA_STORAGE.setdefault("jobs_pm", []).append(job)
+            return job.get("job_id")
+        def _gerar(pedido):
+            _prompt = ("Gere uma implantacao pequena e segura para o Zeus a partir do pedido. "
+                       "Responda SOMENTE JSON: {\"titulo\":str,\"descricao\":str,\"arquivos\":{\"agentes/zeus_novo.py\":\"codigo completo\"}}. "
+                       "Maximo 3 arquivos, so agentes/*.py, docs/*.md ou tests/*.py. Sem trade, segredo, rede, subprocess, eval. Pedido: " + pedido)
+            for _fn in (_assistente_chamar_nvidia, _assistente_chamar_groq):
+                try:
+                    _ok, _txt = _fn(_prompt, system="Voce gera codigo Python modular e seguro. Somente JSON.")
+                    if _ok and _txt:
+                        _ini, _fim = _txt.find("{"), _txt.rfind("}")
+                        if _ini >= 0 and _fim > _ini:
+                            return json.loads(_txt[_ini:_fim+1])
+                except Exception:
+                    pass
+            return None
+        _auto = _AUTONOMIA_TOTAL_MOD.AutonomiaTotal(_AUTONOMIA_STORAGE, _emitir, gerar_arquivos=_gerar)
+        _resp = _auto.responder(texto)
+        if _resp is not None:
+            try:
+                b2_salvar("memoria/autonomia_total.json", _AUTONOMIA_STORAGE)
+            except Exception:
+                pass
+        return _resp
+    except Exception:
+        return None
 
 
 def _llm_missao_bot(prompt, papel):
@@ -14141,6 +14191,15 @@ def _assistente_anti_recusa(texto, resposta, chat_id):
     tema roteia p/ GitHub/Busca Profunda/outro provedor; ilicito
     vira recusa especifica com alternativa. Sem recusa, devolve a
     resposta intacta. Nunca levanta."""
+    # Anti-invencao (13/12): branch/PR/commit/container afirmado sem
+    # ferramenta nao sai; vira a verdade (proposta nao aplicada).
+    if _CONF_HONESTO_MOD is not None and resposta:
+        try:
+            _honesta = _CONF_HONESTO_MOD.filtrar_resposta(texto, resposta)
+            if _honesta is not None:
+                return _honesta
+        except Exception:
+            pass
     if _ANTI_RECUSA_MOD is None or not resposta:
         return resposta
     try:
@@ -18749,13 +18808,27 @@ def tratar_update(att):
         return
 
     texto_lower = texto.lower()
-    if texto_lower in ("sim", "s", "não", "nao", "n"):
+    _resp_auto = _autonomia_total_responder(texto)
+    if _resp_auto is not None:
+        _tg_responder_com_voz(_resp_auto, chat_id)
+        return
+    if _CONF_HONESTO_MOD is not None and _CONF_HONESTO_MOD.interpretar_decisao(texto) is not None:
         # "sim"/"não" decide a ÚNICA proposta pendente; sem pendente (ou
         # com várias, ou sem orquestrador) devolve None e a mensagem segue
         # o fluxo normal (assistente/conversa).
         _resp_sn = _tg_agentes_sim_nao(texto_lower, chat_id)
         if _resp_sn is not None:
             _tg_responder_com_voz(_resp_sn, chat_id)
+            return
+        # "confirmar/cancelar" explicito sem proposta pendente NAO cai
+        # na LLM (foi dai que saiu branch/PR/docker inventado): resposta
+        # honesta deterministica. "sim/nao" segue conversa normal.
+        if texto_lower.strip(" .!") in ("confirmar", "confirmo", "cancelar", "cancela"):
+            _tg_responder_com_voz(
+                "Não há proposta pendente pra confirmar/cancelar agora, "
+                "Danilo — nada foi criado nem aplicado. Se era uma ideia "
+                "nova, me diz o que você quer que eu preparo a proposta; "
+                "sem proposta pendente nada é aplicado; com token GitHub eu construo e só mergeio com seu CONFIRMAR.", chat_id)
             return
     # Pedido duplo de Spotify ("toca X e aumenta o volume"): duas
     # acoes numa so mensagem (ver _tg_spotify_duplo). So dispara quando

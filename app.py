@@ -128,6 +128,20 @@ except Exception:
         import zeus_anti_recusa as _anti_recusa
     except Exception:
         _anti_recusa = None
+try:
+    from agentes import zeus_confirmar_honesto as _conf_honesto
+except Exception:
+    try:
+        import zeus_confirmar_honesto as _conf_honesto
+    except Exception:
+        _conf_honesto = None
+try:
+    from agentes import zeus_autonomia_total as _autonomia_total
+except Exception:
+    try:
+        import zeus_autonomia_total as _autonomia_total
+    except Exception:
+        _autonomia_total = None
 
 # Voz ao vivo (modo continuo, maos livres): modulo puro em
 # agentes/zeus_voz_ao_vivo.py. Import tolerante, mesmo padrao dos
@@ -622,6 +636,13 @@ def _zf_anti_recusa(prompt, resposta):
     follow-up com tema roteiam p/ GitHub/Busca Profunda/outro
     provedor; ilicito vira recusa especifica com alternativa.
     Sem recusa, devolve intacta. Nunca levanta."""
+    if _conf_honesto is not None and resposta:
+        try:
+            _honesta = _conf_honesto.filtrar_resposta(prompt, resposta)
+            if _honesta is not None:
+                return _honesta
+        except Exception:
+            pass
     if _anti_recusa is None or not resposta:
         return resposta
     try:
@@ -11193,6 +11214,22 @@ def processar_prompt(prompt):
         st.session_state.pop("_zf_painel_trader_bloco", None)
         st.session_state.pop("_zf_painel_trader_texto", None)
         st.session_state.pop("_zf_trader_rapido", None)
+    if _autonomia_total is not None:
+        try:
+            _storage_auto = st.session_state.setdefault("_autonomia_storage", {})
+            _jobs_auto = _storage_auto.setdefault("jobs_pm", [])
+            _resp_auto = _autonomia_total.AutonomiaTotal(
+                _storage_auto, lambda job: _jobs_auto.append(job) or job.get("job_id")).responder(prompt)
+        except Exception:
+            _resp_auto = None
+        if _resp_auto is not None:
+            sid = st.session_state.session_id
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append({"role": "assistant", "content": _resp_auto})
+            add_message(sid, "assistant", _resp_auto)
+            st.session_state.last_info = "Autonomia Zeus"
+            return _resp_auto
     _nl_resposta, _nl_info = _zf_nl_responder(prompt)
     if _nl_resposta is not None:
         _nl_resposta = _zf_anti_recusa(prompt, _nl_resposta)
