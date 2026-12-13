@@ -1,0 +1,191 @@
+"""Autonomia GitHub do Zeus: construir sem a Muse, com cercas.
+
+Fluxo (faseado, ver RELATORIO.md):
+  pedido -> testes estáticos -> branch zeus/proposta-* -> upload ->
+  PR rascunho -> apresenta diff+testes -> CONFIRMAR do Danilo ->
+  merge (branch preservada) -> restart (callback injetado ou pendente
+  honesto). CANCELAR fecha o PR sem merge.
+
+Nunca: main direto, segredos, trade, gasto, apagar branch, executar
+código proposto. Modo por ambiente: ZEUS_GH_MODO=rascunho (fase 1,
+merge bloqueado mesmo com CONFIRMAR) | completo (fase 2).
+Auditoria: todo passo vira registro (sem token, sem conteúdo).
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import secrets
+import unicodedata
+from datetime import datetime, timezone
+
+try:
+    from agentes.zeus_github_cliente import ClienteGitHub, GitHubErro
+    from agentes.zeus_testes_estaticos import testar_estatico
+except ImportError:  # harness roda com agentes/ no path
+    from zeus_github_cliente import ClienteGitHub, GitHubErro
+    from zeus_testes_estaticos import testar_estatico
+
+FORA_DO_FLUXO = re.compile(
+    r"trade|trader|stop|alavancagem|kill.?switch|demo|segredo|senha|"
+    r"token|chave|comprar|gasto|pagar|assinatura|docker|container|"
+    r"sandbox|apagar (a )?main|force.?push", re.IGNORECASE)
+
+
+def _normalizar(texto: str) -> str:
+    t = unicodedata.normalize("NFKD", texto or "")
+    return "".join(c for c in t if not unicodedata.combining(c)).strip().lower()
+
+
+def decisao(texto: str) -> str | None:
+    t = _normalizar(texto).strip(" .!*")
+    if t in ("confirmar", "confirmo", "sim", "aprovado", "pode aplicar"):
+        return "confirmar"
+    if t in ("cancelar", "cancela", "nao", "descarta"):
+        return "cancelar"
+    return None
+
+
+class AutonomiaGitHub:
+    """storage: dict-like persistido pelo chamador (B2/R2 allowlist).
+    reiniciar: callable opcional pós-merge; sem ele, restart fica
+    'pendente' declarado — nunca fingido."""
+
+    def __init__(self, storage: dict, cliente: ClienteGitHub | None = None,
+                 reiniciar=None, modo: str | None = None):
+        self.storage = storage
+        self.storage.setdefault("propostas", {})
+        self.storage.setdefault("auditoria", [])
+        self.cliente = cliente or ClienteGitHub()
+        self.reiniciar = reiniciar
+        self.modo = modo or os.environ.get("ZEUS_GH_MODO", "rascunho")
+
+    # -- auditoria ---------------------------------------------------
+    def _auditar(self, evento: str, proposta: str, detalhe: str = ""):
+        self.storage["auditoria"].append({
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "evento": evento, "proposta": proposta, "detalhe": detalhe[:300],
+        })
+
+    # -- proposta ------------------------------------------------------
+    def propor(self, titulo: str, descricao: str,
+               arquivos: dict[str, bytes]) -> dict:
+        if FORA_DO_FLUXO.search(f"{titulo} {descricao}"):
+            return {"ok": False, "erro": "fora do fluxo (trade/segredo/"
+                    "gasto/infra) — isso não entra na autonomia"}
+        if not self.cliente.configurado:
+            return {"ok": False, "erro": "ZEUS_GITHUB_TOKEN ausente: "
+                    "autonomia desligada, nada foi criado"}
+        testes = testar_estatico(arquivos)
+        pid = "GH-" + secrets.token_hex(3).upper()
+        registro = {
+            "id": pid, "titulo": titulo[:120], "estado": "testando",
+            "branch": f"zeus/proposta-{pid.lower()}",
+            "arquivos": {c: {"bytes": len(b),
+                             "sha256": hashlib.sha256(b).hexdigest()[:12]}
+                         for c, b in arquivos.items()},
+            "testes": testes, "pr": None, "pr_url": None,
+        }
+        self.storage["propostas"][pid] = registro
+        self._auditar("proposta_criada", pid, titulo)
+        if not testes["ok"]:
+            registro["estado"] = "reprovada_nos_testes"
+            self._auditar("testes_reprovaram", pid, "; ".join(testes["erros"]))
+            return {"ok": False, "id": pid, "testes": testes,
+                    "erro": "testes estáticos reprovaram; nada foi ao GitHub"}
+        try:
+            self.cliente.criar_branch_proposta(registro["branch"])
+            for caminho, conteudo in arquivos.items():
+                self.cliente.gravar_arquivo(
+                    registro["branch"], caminho, conteudo,
+                    f"zeus: {titulo[:60]} ({pid})")
+            corpo = (f"Proposta automática do Zeus ({pid}).\n\n{descricao}\n\n"
+                     f"Testes estáticos: OK ({len(arquivos)} arquivo(s)).\n"
+                     "Merge só com CONFIRMAR do Danilo no Telegram.")
+            pr = self.cliente.abrir_pr_rascunho(
+                registro["branch"], f"[Zeus] {titulo[:80]}", corpo)
+        except GitHubErro as e:
+            registro["estado"] = "falhou"
+            self._auditar("falha_github", pid, str(e))
+            return {"ok": False, "id": pid, "erro": f"GitHub: {e}"}
+        registro.update(estado="aguardando_confirmar", pr=pr["number"],
+                        pr_url=pr.get("html_url"))
+        self._auditar("pr_rascunho_aberto", pid, f"PR #{pr['number']}")
+        return {"ok": True, "id": pid, "pr": pr["number"],
+                "pr_url": pr.get("html_url"), "testes": testes,
+                "apresentacao": self.apresentar(pid)}
+
+    def apresentar(self, pid: str) -> str:
+        r = self.storage["propostas"][pid]
+        linhas = [f"Proposta {pid}: {r['titulo']}",
+                  f"PR rascunho #{r['pr']} — {r['pr_url']}",
+                  "Arquivos:"]
+        try:
+            for f in self.cliente.arquivos_do_pr(r["pr"]):
+                linhas.append(f"- {f['filename']} (+{f['additions']}"
+                              f"/-{f['deletions']})")
+        except GitHubErro:
+            for c, i in r["arquivos"].items():
+                linhas.append(f"- {c} ({i['bytes']} bytes)")
+        linhas.append("Testes estáticos: " +
+                      ("OK" if r["testes"]["ok"] else "REPROVARAM"))
+        linhas.append("Ainda NÃO aplicado. Responda CONFIRMAR para "
+                      "mergear ou CANCELAR para descartar.")
+        return "\n".join(linhas)
+
+    # -- decisão -------------------------------------------------------
+    def decidir(self, texto: str, pid: str | None = None) -> dict:
+        d = decisao(texto)
+        if d is None:
+            return {"ok": False, "erro": "não é decisão"}
+        pendentes = [p for p in self.storage["propostas"].values()
+                     if p["estado"] == "aguardando_confirmar"]
+        if pid:
+            pendentes = [p for p in pendentes if p["id"] == pid]
+        if len(pendentes) != 1:
+            return {"ok": False, "erro": "nenhuma proposta aguardando "
+                    "decisão; nada foi aplicado"}
+        r = pendentes[0]
+        if d == "cancelar":
+            try:
+                self.cliente.fechar_pr(r["pr"])
+            except GitHubErro as e:
+                return {"ok": False, "id": r["id"], "erro": str(e)}
+            r["estado"] = "cancelada"
+            self._auditar("cancelada", r["id"], f"PR #{r['pr']} fechado")
+            return {"ok": True, "id": r["id"],
+                    "mensagem": f"Proposta {r['id']} cancelada, PR "
+                                f"#{r['pr']} fechado sem merge."}
+        # confirmar
+        if self.modo != "completo":
+            return {"ok": False, "id": r["id"], "erro": "fase 1 "
+                    "(rascunho): merge bloqueado até Danilo liberar "
+                    "ZEUS_GH_MODO=completo"}
+        try:
+            resultado = self.cliente.merge_pr(r["pr"])
+        except GitHubErro as e:
+            r["estado"] = "falhou"
+            self._auditar("merge_falhou", r["id"], str(e))
+            return {"ok": False, "id": r["id"], "erro": f"merge: {e}"}
+        r["estado"] = "mergeada"
+        r["merge_sha"] = resultado.get("sha")
+        self._auditar("mergeada", r["id"], f"PR #{r['pr']}")
+        if self.reiniciar:
+            self.reiniciar()
+            r["estado"] = "implantada"
+            self._auditar("restart", r["id"])
+            msg = f"Proposta {r['id']} mergeada (PR #{r['pr']}) e bot reiniciado."
+        else:
+            msg = (f"Proposta {r['id']} mergeada (PR #{r['pr']}). "
+                   "Restart do bot pendente no painel — código novo "
+                   "só entra no ar depois dele.")
+        return {"ok": True, "id": r["id"], "mensagem": msg}
+
+    def status(self) -> str:
+        if not self.storage["propostas"]:
+            return "Nenhuma proposta de autonomia registrada."
+        return "\n".join(
+            f"{p['id']}: {p['titulo']} — {p['estado']}"
+            + (f" (PR #{p['pr']})" if p["pr"] else "")
+            for p in self.storage["propostas"].values())
