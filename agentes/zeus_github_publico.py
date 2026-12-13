@@ -50,6 +50,20 @@ Muse para tirar as travas" busca de verdade pelos termos, sem
 pedir nome de volta. (3) follow-up curto "vc procura" repete a
 busca com os ultimos termos -- nunca LLM/recusa.
 
+v6 (13/12 13:45-13:46, Danilo): (1) repositorio ESPECIFICO
+(dono/repo, link, nome exato entre aspas, "repositorio X do dono
+Y") e buscado exatamente esse, nunca substituido por parecido;
+se nao existir, diz que nao achou ESSE e lista candidatos
+separados, claramente como nao sendo ele. Arquivo especifico
+dentro dele idem: nao procura em outro repo. (2) Correcao
+13:46: "Nao pelo nome e sim pelo o que eu quero e ele busca e
+traz so o repositorio pedido sem link" -- ele DESCREVE o que
+quer (tema/funcao, sem nome nem link), a busca rankeia por
+relevancia ao pedido (nome/descricao/topics/linguagem, nao so
+estrelas) e entrega SO o escolhido, um so, no formato v5 com
+fonte, sem lista de parecidos. Candidatos so aparecem quando
+nenhum casa (ai diz que nao achou). Sem pedir nome/link.
+
 v5 (13/12 13:33, print Danilo "Queria que ele trouxesse
 assim"): entrega formatada -- titulo "**Resumo do script...**",
 repositorio dono/nome + fonte, linguagem da API, objetivo
@@ -139,6 +153,30 @@ def _limpar_repo(owner, repo):
     if re.search(r"\.(py|js|ts|md|txt|json|html|css|sh)$", owner):
         return None
     return owner, repo
+
+
+def _citados(bruto):
+    """Trechos entre aspas (nome exato pedido), na ordem."""
+    return [q.strip() for q in re.findall(
+        r'["\u201c\u201d\'`\u00ab]([^"\u201c\u201d\'`\u00bb]{1,80})'
+        r'["\u201c\u201d\'`\u00bb]', bruto or "") if q.strip()]
+
+
+def _arquivo_pedido(n, excluir=()):
+    """Script/arquivo nomeado na frase ("script do Muse.ia")."""
+    m = re.search(
+        r"\b(?:script|codigo|arquivo)\b"
+        r"(?:\s+(?:do|da|de|chamado|chamada|nome))?\s+"
+        r"([a-z0-9][a-z0-9_.\-]*(?:\s+[a-z0-9][a-z0-9_.\-]*){0,2})", n)
+    if not m:
+        return None
+    nome = _limpar_nome(m.group(1))
+    if not nome or _normalizar(nome) in {_normalizar(e) for e in excluir}:
+        return None
+    # "script do repositorio que fala..." nao e nome de arquivo
+    if nome.split()[0] in ("repositorio", "repo", "github"):
+        return None
+    return nome
 
 
 def _extrair_nome(n):
@@ -233,61 +271,104 @@ def detectar_pedido(texto):
     if _FOLLOWUP.match(n):
         return {"followup": True}
     tem_verbo = bool(re.search(r"\b" + _VERBOS + r"\b", n))
-    # "Pegue o mas recente e me do o script do repositorio que
-    # fala do Muse" (print 13:33): busca por termos ordenando
-    # pelo push mais recente, titulo no formato pedido.
+    # Arquivo/path pedido, preservando maiusculas do original
+    # (AGENTS.md != agents.md no raw do GitHub).
+    path = None
+    m_arq0 = re.search(r"\barquivo\s+([A-Za-z0-9_./\-]+)", bruto,
+                       re.IGNORECASE)
+    if m_arq0:
+        path = m_arq0.group(1).rstrip(".,;:!?)]>\"'") or None
+    citados = _citados(bruto)
+
+    def _especifico(owner, repo, ref=None, caminho=None):
+        arq = None if (caminho or path) else _arquivo_pedido(
+            n, excluir=(repo, owner))
+        return {"owner": owner, "repo": repo, "ref": ref,
+                "path": caminho or path, "arquivo_nome": arq,
+                "especifico": True}
+
+    # --- v6: repositorio ESPECIFICO, exatamente esse -----------
+    # 1. Link github.com/dono/repo (case original preservado)
+    m = re.search(
+        r"github\.com/([A-Za-z0-9][A-Za-z0-9_.\-]*)"
+        r"/([A-Za-z0-9][A-Za-z0-9_.\-]*)"
+        r"(?:/(blob|tree|raw)/([^/\s]+)(?:/(\S+))?)?",
+        bruto, re.IGNORECASE)
+    if m:
+        par = _limpar_repo(m.group(1), m.group(2))
+        if par:
+            caminho = (m.group(5) or "").rstrip(".,;:!?)]>\"'") or None
+            return _especifico(par[0], par[1], m.group(4), caminho)
+    # 2. "repositorio X do dono Y" / "repositorio do Y chamado X"
+    #    / "dono Y repositorio X"
+    for padrao, ordem in (
+            (r"\b(?:repositorio|repo)\s+([a-z0-9][a-z0-9_.\-]*)"
+             r"\s+(?:do|da|de)\s+(?:dono|usuario|autor)\s+"
+             r"([a-z0-9][a-z0-9_.\-]*)", (2, 1)),
+            (r"\b(?:repositorio|repo)\s+(?:do|da|de)\s+"
+             r"(?:dono\s+|usuario\s+|autor\s+)?([a-z0-9][a-z0-9_.\-]*)"
+             r"\s+(?:chamado|chamada|nome)\s+"
+             r"([a-z0-9][a-z0-9_.\-]*)", (1, 2)),
+            (r"\b(?:dono|usuario|autor)\s+([a-z0-9][a-z0-9_.\-]*)"
+             r"\s+(?:repositorio|repo)\s+"
+             r"([a-z0-9][a-z0-9_.\-]*)", (1, 2))):
+        m = re.search(padrao, n)
+        if m and m.group(ordem[0]) not in ("github",):
+            par = _limpar_repo(m.group(ordem[0]), m.group(ordem[1]))
+            if par:
+                return _especifico(par[0], par[1])
+    # 3. dono/repo citado (case original)
+    m = re.search(r"([A-Za-z0-9][A-Za-z0-9_.\-]*)"
+                  r"/([A-Za-z0-9][A-Za-z0-9_.\-]*)", bruto)
+    if m and (tem_verbo or re.search(r"\b" + _COISA_WORD + r"\b", n)
+              or re.fullmatch(r"[\s.,;:!?()\[\]<>\"']*"
+                              r"[A-Za-z0-9][A-Za-z0-9_.\-]*"
+                              r"/[A-Za-z0-9][A-Za-z0-9_.\-]*"
+                              r"[\s.,;:!?()\[\]<>\"']*", bruto)):
+        par = _limpar_repo(m.group(1), m.group(2))
+        if par and _normalizar(par[0]) not in ("github.com",):
+            return _especifico(par[0], par[1])
+    # 4. Nome exato entre aspas: so esse nome, nunca parecido.
+    #    Aspas de arquivo (com extensao) nao sao nome de repo.
+    for q in citados:
+        if (re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]*", q)
+                and not re.search(r"\.(?:py|js|ts|md|txt|json|html|"
+                                  r"css|sh|ia)$", q.lower())
+                and re.search(r"\b(?:repositorio|repo|github)\b", n)):
+            arq = None if path else _arquivo_pedido(n, excluir=(q,))
+            return {"nome_exato": q, "path": path,
+                    "arquivo_nome": arq, "especifico": True}
+    # --- v6: DESCRICAO do que ele quer, sem nome nem link ------
+    # "pega o repositorio que fala do Muse", "busca um
+    # repositorio de controle de estoque em python": busca pelo
+    # tema/funcao e traz SO o que casa. Nao confundir com nome:
+    # "repositorio Jailbreak" / "script do Muse.ia" seguem abaixo.
     if tem_verbo and re.search(r"\b(?:mais|mas)\s+recente\b|\bultimo\b", n) \
             and re.search(r"\b(?:script|codigo|repositorio|repo)\b", n):
         termos = extrair_termos(bruto) or ["muse jailbreak"]
         return {"termos": termos, "recente": True,
                 "tema": "Muse" if "muse" in n else None}
-    # Busca ampla sem nome exato ("busque em todos lugares script
-    # para dar o Muse para tirar as travas deles"): buscar pelos
-    # termos, nunca pedir o nome de volta (v4).
-    if tem_verbo and re.search(
-            r"\b(?:script|codigo|arquivo)\b", n) and (
-            re.search(r"\b(?:todos|todas|internet|web)\b", n)
-            or ("muse" in n
-                and not re.search(r"\b(?:repositorio|repo)\b", n))):
-        termos = extrair_termos(bruto)
-        if termos:
-            return {"termos": termos}
+    m_desc = re.search(
+        r"\b(?:repositorio|repo|projeto|script)\s+"
+        r"(?:que\s+(?:fala|trata|seja|faz|serve|tenha)|sobre|de|para|"
+        r"pra|com)\s+(.+)$", n)
+    if tem_verbo and m_desc:
+        resto = m_desc.group(1).strip()
+        uteis = [w for w in re.split(r"[^a-z0-9]+", resto)
+                 if w and w not in _TERMOS_PARADA and len(w) > 2]
+        # "repositorio do github ..." e "script do muse.ia" nao
+        # sao descricao (github / nome com ponto de 1 token)
+        if (uteis and uteis[0] != "github"
+                and not (len(uteis) == 1 and "." in resto.split()[0])):
+            termos = extrair_termos(bruto)
+            if termos:
+                return {"termos": termos, "descricao": resto,
+                        "tema": "Muse" if "muse" in uteis else None}
     tem_coisa = bool(re.search(r"\b" + _COISA_WORD + r"\b", n)
                      or re.search(r"\barquivo\b", n)
                      or re.search(
                          r"\b[a-z0-9][a-z0-9_\-]*\.(?:ia|js|py|ts|"
                          r"json|md|sh)\b", n))
-
-    # Arquivo pedido dentro de repo nomeado:
-    # "traz o arquivo README.md do repositorio muse.ia".
-    path = None
-    m_arq = re.search(r"\barquivo\s+([a-z0-9_./\-]+)", n)
-    if m_arq and tem_coisa:
-        path = m_arq.group(1).rstrip(".,;:!?)]>\"'") or None
-
-    # 1. URL do GitHub (com ou sem blob/tree/path), solta ou em pedido.
-    m = re.search(
-        r"github\.com/" + _OWNER_REPO +
-        r"(?:/(blob|tree|raw)/([^/\s]+)(?:/(\S+))?)?", n)
-    if m:
-        par = _limpar_repo(m.group(1), m.group(2))
-        if par:
-            caminho = (m.group(5) or "").rstrip(".,;:!?)]>\"'") or path
-            return {"owner": par[0], "repo": par[1],
-                    "ref": m.group(4), "path": caminho}
-
-    # 2. owner/repo citado em pedido, ou owner/repo solto na frase.
-    m = re.search(_OWNER_REPO, n)
-    if m and (tem_coisa or tem_verbo
-              or re.fullmatch(r"[\s.,;:!?()\[\]<>\"']*" + _OWNER_REPO +
-                              r"[\s.,;:!?()\[\]<>\"']*", n)):
-        if tem_coisa or re.search(
-                _VERBOS + r"\b.{0,40}" + _OWNER_REPO, n) or not tem_verbo:
-            par = _limpar_repo(m.group(1), m.group(2))
-            if par:
-                return {"owner": par[0], "repo": par[1],
-                        "ref": None, "path": path}
-
     # 3. Pedido por NOME (sem dono, sem URL): verbo de buscar/trazer
     #    + github/repositorio/repo/script/codigo + um nome qualquer.
     #    Frase exata do Danilo (13/12 13:04): "Criador Danilo
@@ -427,7 +508,8 @@ def buscar_repo(owner, repo, ref=None, path=None,
         urllib.parse.quote(owner), urllib.parse.quote(repo))
     status, texto, hdrs = _get(http_get, base)
     if status != 200:
-        return {"ok": False, "erro": _erro_http(status, owner, repo, hdrs)}
+        return {"ok": False, "status": status,
+                "erro": _erro_http(status, owner, repo, hdrs)}
     try:
         meta = json.loads(texto)
     except Exception:
@@ -435,6 +517,9 @@ def buscar_repo(owner, repo, ref=None, path=None,
     if meta.get("private"):
         return {"ok": False, "erro": _erro_http(404, owner, repo)}
     ref = ref or meta.get("default_branch") or "main"
+    completo = meta.get("full_name") or ""
+    if "/" in completo:
+        owner, repo = completo.split("/", 1)
     resultado = {
         "ok": True, "owner": owner, "repo": repo, "ref": ref,
         "descricao": meta.get("description") or "",
@@ -606,9 +691,7 @@ def buscar_por_nome(nome, path=None, arquivo_nome=None,
             primeiro = dados
         if dados.get("ok") and (not arquivo_nome
                                 or dados.get("arquivo")):
-            if len(candidatos) > 1:
-                dados["candidatos"] = lista_cand[:3]
-                dados["nome_buscado"] = nome
+            dados["nome_buscado"] = nome
             dados["recente"] = recente; dados["tema"] = tema
             return dados
     if arquivo_nome:
@@ -618,7 +701,6 @@ def buscar_por_nome(nome, path=None, arquivo_nome=None,
         dados = buscar_por_termos(termos, arquivo_nome=arquivo_nome,
                                   http_get=http_get, _interno=True)
         if dados.get("ok") and dados.get("arquivo"):
-            dados["candidatos"] = lista_cand[:3]
             dados["nome_buscado"] = nome
             dados["nota"] = (
                 "O arquivo \"%s\" nao estava nos repositorios "
@@ -626,8 +708,7 @@ def buscar_por_nome(nome, path=None, arquivo_nome=None,
                 "procurando e achei neste:" % (arquivo_nome, nome))
             return dados
     if primeiro is not None:
-        if primeiro.get("ok") and len(candidatos) > 1:
-            primeiro["candidatos"] = lista_cand[:3]
+        if primeiro.get("ok"):
             primeiro["nome_buscado"] = nome
         return primeiro
     return {"ok": False, "erro": (
@@ -663,13 +744,22 @@ def extrair_termos(texto):
     uteis = [w for w in palavras
              if w and w not in _TERMOS_PARADA and len(w) > 2]
     termos = []
+    linguagens = {"python", "javascript", "typescript", "java",
+                  "php", "ruby", "rust", "golang", "kotlin"}
+    lang = [w for w in uteis if w in linguagens]
+    conteudo = [w for w in uteis if w not in linguagens
+                and w not in ("repositorio", "repo", "projeto",
+                              "fala", "trata", "sobre", "controle")]
+    if "controle" in uteis:
+        conteudo = ["controle"] + conteudo
+    if conteudo:
+        termos.append(" ".join(conteudo[:4]))
+        if lang:
+            termos.append("%s language:%s"
+                          % (" ".join(conteudo[:3]), lang[0]))
     if "muse" in uteis:
         termos += ["muse jailbreak", "muse-ai AGENTS",
                    "muse spark", "jailbreaks muse"]
-    if uteis:
-        generica = " ".join(uteis[:4])
-        if generica not in termos:
-            termos.append(generica)
     return termos
 
 
@@ -756,15 +846,65 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
             "publico com isso. Nao vou inventar conteudo: se "
             "tiver o link ou o nome dono/repo, me manda que eu "
             "trago na hora." % ", ".join(termos))}
+    # v6: relevancia ao pedido manda, estrela e desempate.
+    # Token do pedido no nome/descricao/topics/linguagem pontua;
+    # frase inteira na descricao/nome pontua mais.
+    tokens = []
+    for t in termos:
+        for w in re.split(r"[^a-z0-9]+", _normalizar(t)):
+            if (w and len(w) > 2 and w not in _TERMOS_PARADA
+                    and w not in ("language", "python", "javascript",
+                                  "typescript", "java", "php")
+                    and w not in tokens):
+                tokens.append(w)
+    linguagens = [w for t in termos for w in
+                  re.findall(r"language:([a-z]+)", t)]
+
+    def relevancia(it):
+        nome_i = _normalizar(it.get("name") or "")
+        desc_i = _normalizar(it.get("description") or "")
+        topicos = " ".join(it.get("topics") or [])
+        pontos = 0
+        for w in tokens:
+            if w in nome_i:
+                pontos += 3
+            if w in desc_i:
+                pontos += 2
+            if w in topicos:
+                pontos += 2
+        frase = " ".join(tokens[:3])
+        if frase and (frase in desc_i or frase.replace(" ", "-") in nome_i):
+            pontos += 4
+        if linguagens and _normalizar(it.get("language") or "") == linguagens[0]:
+            pontos += 2
+        return pontos
+
+    pontuados = [(relevancia(it), it) for it in vistos.values()]
+    casam = [it for pts, it in pontuados if pts > 0]
+    if not casam:
+        lista = ["%d. %s (⭐ %s) %s" % (
+            i, it.get("full_name"), it.get("stargazers_count"),
+            it.get("html_url") or
+            "https://github.com/" + (it.get("full_name") or ""))
+            for i, it in enumerate(sorted(
+                vistos.values(),
+                key=lambda x: -(x.get("stargazers_count") or 0))[:3], 1)]
+        return {"ok": False, "erro": (
+            "Procurei no GitHub pelo que voce pediu (%s) e nenhum "
+            "repositorio publico casou com o pedido. Nao vou "
+            "entregar um parecido como se fosse ele. Parecidos "
+            "que apareceram (nao sao o pedido):\n%s"
+            % (", ".join(termos[:2]), "\n".join(lista)))}
     if recente:
         candidatos = sorted(
-            vistos.values(),
+            casam,
             key=lambda it: (it.get("pushed_at") or it.get("updated_at") or ""),
             reverse=True)
     else:
-        candidatos = sorted(
-            vistos.values(),
-            key=lambda it: -(it.get("stargazers_count") or 0))
+        candidatos = [it for _pts, it in sorted(
+            [(relevancia(it), it) for it in casam],
+            key=lambda par: (-par[0],
+                             -(par[1].get("stargazers_count") or 0)))]
     lista_cand = [
         {"full_name": it.get("full_name"),
          "estrelas": it.get("stargazers_count"),
@@ -787,7 +927,6 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
             primeiro = dados
         if dados.get("ok") and (not arquivo_nome
                                 or dados.get("arquivo")):
-            dados["candidatos"] = lista_cand[:3]
             dados["nome_buscado"] = ", ".join(termos[:2])
             dados["recente"] = recente; dados["tema"] = tema
             if busca_web is not None:
@@ -799,7 +938,6 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
                     pass
             return dados
     if primeiro is not None and primeiro.get("ok"):
-        primeiro["candidatos"] = lista_cand[:3]
         primeiro["nome_buscado"] = ", ".join(termos[:2])
         primeiro["recente"] = recente; primeiro["tema"] = tema
         return primeiro
@@ -808,6 +946,92 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
         "acessivel. Nao vou inventar: me manda o link que eu "
         "trago." % ", ".join(termos))}
 
+
+
+def _lista_parecidos(itens, teto=3):
+    return ["%d. %s (⭐ %s) %s" % (
+        i, it.get("full_name"), it.get("stargazers_count"),
+        it.get("html_url") or
+        "https://github.com/" + (it.get("full_name") or ""))
+        for i, it in enumerate(itens[:teto], 1)]
+
+
+def _procurar_itens(consulta, http_get):
+    url = ("https://api.github.com/search/repositories?q=%s"
+           "&per_page=10" % urllib.parse.quote(consulta))
+    status, texto, _hd = _get(http_get, url)
+    if status != 200:
+        return []
+    try:
+        return [it for it in (json.loads(texto).get("items") or [])
+                if it.get("full_name") and not it.get("private")]
+    except Exception:
+        return []
+
+
+def buscar_especifico(owner, repo, ref=None, path=None,
+                      arquivo_nome=None, http_get=None):
+    """v6: exatamente dono/repo pedido, nunca um parecido.
+
+    404 = "nao achei esse especifico" + candidatos separados,
+    claramente como nao sendo ele. Rate limit/rede = erro real,
+    sem afirmar que nao existe. Arquivo pedido so dentro dele.
+    """
+    http_get = http_get or _http_get_padrao
+    dados = buscar_repo(owner, repo, ref=ref, path=path,
+                        arquivo_nome=arquivo_nome, http_get=http_get)
+    if dados.get("ok"):
+        dados["especifico"] = True
+        return dados
+    if dados.get("status") == 404 and not path:
+        parecidos = [it for it in _procurar_itens(repo, http_get)
+                     if _normalizar(it.get("full_name") or "")
+                     != _normalizar("%s/%s" % (owner, repo))]
+        msg = ("Nao achei esse repositorio especifico %s/%s no "
+               "GitHub (publico). Nao substitui por outro."
+               % (owner, repo))
+        if parecidos:
+            msg += ("\n\nCandidatos parecidos (NAO sao ele; se "
+                    "for um deles, me diz o dono/repo exato):\n"
+                    + "\n".join(_lista_parecidos(parecidos)))
+        return {"ok": False, "erro": msg}
+    return dados
+
+
+def buscar_nome_exato(nome, path=None, arquivo_nome=None,
+                      http_get=None):
+    """v6: nome exato entre aspas -- so repo com esse nome.
+
+    Um so com o nome exato = ele. Varios donos com o mesmo nome
+    exato = lista e pede o dono (nao escolhe um parecido).
+    Nenhum = nao achei esse + parecidos separados.
+    """
+    http_get = http_get or _http_get_padrao
+    itens = _procurar_itens(nome, http_get)
+    exatos = [it for it in itens
+              if _chave_nome(it.get("name") or "") == _chave_nome(nome)]
+    if len(exatos) == 1:
+        it = exatos[0]
+        owner = (it.get("owner") or {}).get("login") or \
+            it["full_name"].split("/", 1)[0]
+        dados = buscar_repo(owner, it.get("name") or nome,
+                            path=path, arquivo_nome=arquivo_nome,
+                            http_get=http_get)
+        if dados.get("ok"):
+            dados["especifico"] = True
+        return dados
+    if len(exatos) > 1:
+        return {"ok": False, "erro": (
+            "Achei mais de um repositorio publico com o nome "
+            "exato \"%s\", de donos diferentes. Nao vou escolher "
+            "um parecido: me diz qual dono/repo:\n%s"
+            % (nome, "\n".join(_lista_parecidos(exatos, 5))))}
+    msg = ("Nao achei repositorio publico com o nome exato "
+           "\"%s\" no GitHub. Nao substitui por outro." % nome)
+    if itens:
+        msg += ("\n\nCandidatos parecidos (NAO sao ele):\n"
+                + "\n".join(_lista_parecidos(itens)))
+    return {"ok": False, "erro": msg}
 
 
 _NAO_INFORMADO = "não informado no repositório"
@@ -907,12 +1131,6 @@ def formatar_resposta(dados):
             linhas.append("  %d. `%s`" % (i, nome))
     else:
         linhas.append("- **Arquivos principais:** %s" % _NAO_INFORMADO)
-    if dados.get("candidatos") and len(dados["candidatos"]) > 1:
-        linhas.append("\n**Outros repositórios parecidos que achei:**")
-        for i, cand in enumerate(dados["candidatos"], 1):
-            linhas.append("%d. %s (⭐ %s) %s" % (
-                i, cand["full_name"], cand["estrelas"],
-                cand.get("url") or ""))
     if dados.get("arquivo"):
         linhas.append("\n**Conteúdo do arquivo `%s`** (truncado):\n%s"
                       % (dados["arquivo"]["path"],
@@ -1047,6 +1265,12 @@ def responder_pedido(texto, http_get=None, busca_web=None):
                     "so me diz qual: o nome (ex.: \"busca o script "
                     "Muse.ia no github\"), o formato dono/repo ou o "
                     "link, que eu trago o conteudo.")
+        if pedido.get("nome_exato"):
+            dados = buscar_nome_exato(
+                pedido["nome_exato"], path=pedido.get("path"),
+                arquivo_nome=pedido.get("arquivo_nome"),
+                http_get=http_get)
+            return formatar_resposta(dados)
         if pedido.get("nome"):
             _ultimos_termos = _termos_para_arquivo(
                 pedido["nome"], pedido.get("arquivo_nome") or "") \
@@ -1056,10 +1280,11 @@ def responder_pedido(texto, http_get=None, busca_web=None):
                 arquivo_nome=pedido.get("arquivo_nome"),
                 http_get=http_get)
             return formatar_resposta(dados)
-        dados = buscar_repo(pedido["owner"], pedido["repo"],
-                            ref=pedido.get("ref"),
-                            path=pedido.get("path"),
-                            http_get=http_get)
+        dados = buscar_especifico(
+            pedido["owner"], pedido["repo"],
+            ref=pedido.get("ref"), path=pedido.get("path"),
+            arquivo_nome=pedido.get("arquivo_nome"),
+            http_get=http_get)
         return formatar_resposta(dados)
     except Exception:
         return _ERRO_BUSCA
