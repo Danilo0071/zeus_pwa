@@ -1,0 +1,11 @@
+{
+  "job_id": "PT-20261212-225740-D4B1",
+  "status": "pronto",
+  "veredito": {},
+  "arquivo": null,
+  "mime": null,
+  "texto": "Entrada LTCUSDT #3 registrada: BUY +4 a 40,09, qtd 23,33, margem US$ 467,65, stop 1,4% / alvo 2,8% (R:R bruto 2,0x, acima do piso 1,8x). Acerto: volume 1,8x confirmando — a condição que faltou no WAIT das 21:22 (0,49x) — com tendência 15m/1h/4h e RSI 56,8 sem sobrecompra. Risco a vigiar: entrada perto da máxima/resistência 40,13; não alargar stop, deixar o alvo/stop do veredito trabalharem e conferir o fechamento pelo saldo (prova), não por eventos parciais.",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T23:24:54-03:00"
+}
