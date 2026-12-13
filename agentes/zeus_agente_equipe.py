@@ -330,6 +330,32 @@ class AgenteEquipe:
         except Exception:
             return None
 
+    def _buscar_comentarios(self) -> list:
+        """TODAS as paginas da issue (per_page=100, teto 20 paginas).
+
+        A API de comentarios de issue ignora sort/direction: o poll
+        antigo (per_page=30&direction=desc) lia os 30 mais antigos
+        pra sempre; com a issue >100 comentarios as chamadas recentes
+        (pagina 2) nunca chegavam — watermark preso, novos=0
+        (13/12 17:14). Para quando a pagina vem curta ou sem id novo
+        (adapter que ja devolve tudo de uma vez nao duplica)."""
+        todos, vistos = [], set()
+        for pagina in range(1, 21):
+            lote = self.api(
+                "GET", f"/issues/{ISSUE}/comments"
+                       f"?per_page=100&page={pagina}", None) or []
+            if not isinstance(lote, list):
+                break
+            novos = [c for c in lote if isinstance(c, dict)
+                     and c.get("id") not in vistos]
+            for c in novos:
+                vistos.add(c.get("id"))
+            todos.extend(novos)
+            if len(lote) < 100 or not novos:
+                break
+        todos.sort(key=lambda c: c.get("id", 0))
+        return todos
+
     def poll(self, forcar: bool = False) -> dict:
         agora = self.relogio()
         if not self.s.get("primeiro_poll"):
@@ -337,9 +363,7 @@ class AgenteEquipe:
         if not forcar and agora - self.s["ultimo_poll"] < self.intervalo_atual():
             return {"pulou": "intervalo", "intervalo_s": self.intervalo_atual()}
         self.s["ultimo_poll"] = agora
-        comentarios = self.api(
-            "GET", f"/issues/{ISSUE}/comments?per_page=30&sort=created"
-                   "&direction=desc", None) or []
+        comentarios = self._buscar_comentarios()
         if not self.s.get("inicializado"):
             # Bootstrap (deploy/restart/B2 ilegível): NÃO engole tarefa
             # recente. Comentário velho (>1h) ou já respondido por um
