@@ -18,9 +18,10 @@ ISSUE = 157
 INTERVALO_MIN_S = 300          # regime normal: no máximo 1x/5min
 INTERVALO_INICIAL_S = 60       # prova inicial: 1x/1min até responder
 JANELA_INICIAL_S = 1800        # ...ou por 30min do primeiro poll
-JANELA_BOOTSTRAP_S = 3600      # bootstrap só engole o que é velho (>1h)
-JANELA_RECUPERACAO_S = 6*3600  # chamada endereçada sem resposta é
-                               # recuperada mesmo atrás do watermark
+# SEM janela de idade (13/12 17:27): chamada endereçada sem resposta
+# é recuperada SEMPRE, tenha 10min ou 10 dias, até responder. As
+# janelas antigas (bootstrap 1h / recuperacao 6h) descartavam a
+# chamada das 16:13 num restart as 17:24 se o storage se perdia.
 ISSUE_URL = "https://github.com/Danilo0071/zeus_pwa/issues/157"
 MAX_TENTATIVAS = 3             # erro num comentário não trava a fila
 MAX_POR_CICLO = 3              # economia de token
@@ -39,9 +40,21 @@ _NEGACAO = re.compile(
     r"\bsem\s+(mexer\s+(no|com)\s+|tocar\s+(no|em)\s+)?"
     r"(trade|trader|segredo|token|senha|chave|gasto|docker|sandbox)\b",
     re.I)
+# Enderecamento de verdade: assinatura seguida de "Zeus:"/"Zeus," ou
+# "Zeus:" no inicio de linha, @zeus, "para o Zeus", "tarefa pro Zeus".
+# "Zeus:" solto no meio de briefing longo (issue #157, 11-12/12) NAO
+# e chamada -- com a recuperacao sem idade, o regex antigo faria o
+# Zeus responder briefing de 2 dias atras.
 _ENDERECO = re.compile(
-    r"(\bzeus\s*[:,]|\b@zeus\b|\bpara o zeus\b|"
-    r"\btarefa (para|pro) zeus\b|^\s*zeus\b)", re.I | re.M)
+    r"(^\s*(\*\*\w+:\*\*\s*)?zeus(\s*[:,]|\s+confirmar\b)|\b@zeus\b|"
+    r"\bpara o zeus\b|\bpro zeus\b|\btarefa (para|pro) zeus\b)",
+    re.I | re.M)
+# Marca deterministica de resposta: cada post do agente carrega
+# "(ref #157/<id>)" da chamada respondida. Sem storage (B2 perdido),
+# a propria issue prova o que ja foi respondido -- sem repetir e sem
+# uma resposta cobrir chamada vizinha ainda pendente.
+_REF = re.compile(r"\(ref #157/(\d+)\)")
+_REF_QUALQUER = re.compile(r"\(ref [^)]*\)")
 _LICAO = re.compile(r"\b(li[çc][aã]o|aprovado|reprovado|erro foi|"
                     r"nunca mais|da pr[oó]xima)\b", re.I)
 # Prova/status NUNCA depende de LLM (13/12: conversa caia na LLM,
@@ -133,7 +146,7 @@ def comando_equipe(texto: str):
                      "equipe. Qual e a proxima tarefa pra mim / "
                      "o que eu devo fazer?")
     return {"destinatario": dest, "verbo": verbo, "mensagem": msg,
-            "corpo": f"**Zeus:** {dest}: {corpo_msg}"}
+            "corpo": f"**Zeus:** {dest}: {corpo_msg}\n(ref direto)"}
 
 
 def responder_comando_equipe(texto: str, comentar):
@@ -195,6 +208,7 @@ class AgenteEquipe:
                 "ultimo_post_direto": self.s.get("ultimo_post_direto"),
                 "ultimo_erro_llm": self.s.get("ultimo_erro_llm"),
                 "falhos": self.s.get("falhos") or {},
+                "pendentes": self.s.get("pendentes_ultimo") or [],
                 "processados_n": len(self.s.get("processados") or [])}
 
     # -- memória de lições -------------------------------------------
@@ -208,8 +222,10 @@ class AgenteEquipe:
             return ""
         return "Lições aprendidas:\n- " + "\n- ".join(self.s["licoes"][-5:])
 
-    def _comentar(self, texto: str) -> dict:
+    def _comentar(self, texto: str, ref_id=None) -> dict:
         corpo = "**Zeus:** " + texto.strip()[:4000]
+        if ref_id:
+            corpo += f"\n(ref #157/{ref_id})"
         r = self.api("POST", f"/issues/{ISSUE}/comments", {"body": corpo})
         self.s["respondeu"] = True
         self.s["auditoria"].append(
@@ -224,14 +240,14 @@ class AgenteEquipe:
         autor = assinatura(corpo)
         if cid in self.s["processados"]:
             return "duplicado"
-        resultado = self._processar(corpo, autor)
+        resultado = self._processar(corpo, autor, cid)
         # Só marca depois do sucesso: se API/LLM falhar no meio, o
         # próximo poll tenta de novo (antes marcava antes e a tarefa
         # morria em silêncio como "duplicado").
         self.s["processados"] = (self.s["processados"] + [cid])[-200:]
         return resultado
 
-    def _processar(self, corpo: str, autor: str) -> str:
+    def _processar(self, corpo: str, autor: str, cid=0) -> str:
         if autor == "Zeus" or not enderecado_ao_zeus(corpo):
             return "ignorado"
         # revisão vira lição
@@ -241,15 +257,15 @@ class AgenteEquipe:
         if autor == "Danilo" and _norm(corpo).strip().startswith(
                 ("zeus confirmar", "confirmar", "zeus: confirmar")):
             if self.autonomia is None:
-                self._comentar("Sem autonomia ligada, nada a mergear.")
+                self._comentar("Sem autonomia ligada, nada a mergear.", cid)
                 return "confirmar_sem_autonomia"
             r = self.autonomia.decidir("CONFIRMAR")
-            self._comentar(str(r.get("mensagem") or r.get("erro") or r)[:500])
+            self._comentar(str(r.get("mensagem") or r.get("erro") or r)[:500], cid)
             return "confirmar"
         if _PROIBIDO.search(_NEGACAO.sub("", corpo)):
             self._comentar("Isso está fora do meu fluxo de agente "
                            "(trade, segredo ou gasto). Não executo; "
-                           "fica pra Muse/Danilo decidirem.")
+                           "fica pra Muse/Danilo decidirem.", cid)
             return "proibido"
         if _PROVA.search(corpo):
             self._comentar(
@@ -258,10 +274,11 @@ class AgenteEquipe:
                 "de codigo vira PR meu pra Muse/Manos revisarem e "
                 "o Danilo confirmar. Proxima tarefa de aprendizado: "
                 "executar a primeira fatia que a Muse delegar e "
-                "salvar a licao na memoria pra depender menos de LLM.")
+                "salvar a licao na memoria pra depender menos de LLM.",
+                cid)
             return "prova_deterministica"
         if _TAREFA.search(corpo):
-            return self._tarefa(corpo, autor)
+            return self._tarefa(corpo, autor, cid)
         # conversa: LLM com fallback deterministico (excecao/vazio
         # nunca vira silencio nem consome tentativa)
         try:
@@ -276,14 +293,14 @@ class AgenteEquipe:
         self._comentar(resp or ("Recebido, " + autor + ". Estou na "
                                 "equipe e acompanhando; sem LLM util "
                                 "neste ciclo, respondo deterministico "
-                                "pra nao ficar em silencio."))
+                                "pra nao ficar em silencio."), cid)
         return "conversa"
 
-    def _tarefa(self, corpo: str, autor: str) -> str:
+    def _tarefa(self, corpo: str, autor: str, cid=0) -> str:
         if self.autonomia is None:
             self._comentar("Recebi a tarefa, mas minha autonomia "
                            "GitHub está desligada (sem token). "
-                           "Nada foi criado.")
+                           "Nada foi criado.", cid)
             return "tarefa_sem_autonomia"
         try:
             bruto = self.llm(
@@ -303,7 +320,7 @@ class AgenteEquipe:
         except Exception:
             self._comentar("Não consegui gerar arquivos válidos pra "
                            "essa tarefa. Nada foi criado; reformula "
-                           "ou divide em fatia menor.")
+                           "ou divide em fatia menor.", cid)
             return "tarefa_invalida"
         r = self.autonomia.propor(titulo, corpo[:500], arquivos)
         if r.get("ok"):
@@ -311,11 +328,11 @@ class AgenteEquipe:
                 f"Tarefa construída: PR rascunho #{r.get('pr')} "
                 f"({r.get('pr_url') or r.get('url','')}), branch {r.get('branch')}. "
                 "Aguardando revisão da Muse/Manos e CONFIRMAR "
-                "do Danilo. Nada mergeado.")
+                "do Danilo. Nada mergeado.", cid)
             return "tarefa_pr"
         self._comentar("Não consegui abrir a proposta: "
                        + str(r.get("erro", "erro"))[:300]
-                       + ". Nada foi aplicado.")
+                       + ". Nada foi aplicado.", cid)
         return "tarefa_erro"
 
     # -- poll leve ------------------------------------------------------
@@ -356,6 +373,37 @@ class AgenteEquipe:
         todos.sort(key=lambda c: c.get("id", 0))
         return todos
 
+    def _pendentes(self, comentarios, agora) -> list:
+        """Chamadas enderecadas SEM resposta, qualquer idade.
+
+        Respondida = id em processados, OU "(ref #157/<id>)" num post
+        **Zeus:** posterior, OU post **Zeus:** legado (sem ref) posterior
+        (compat: resposta antiga cobre o que veio antes dela; post
+        direto marcado "(ref direto)" nao cobre nada). Backoff de
+        falho respeitado. Storage perdido nao perde chamada: a
+        propria issue e a prova."""
+        refs, legado_ate = set(), 0
+        for c in comentarios:
+            corpo = c.get("body") or ""
+            if assinatura(corpo) == "Zeus":
+                refs.update(int(x) for x in _REF.findall(corpo))
+                if not _REF_QUALQUER.search(corpo):
+                    legado_ate = max(legado_ate, c.get("id", 0))
+        fora = []
+        for c in comentarios:
+            cid = c.get("id", 0)
+            corpo = c.get("body") or ""
+            _falho = (self.s.get("falhos") or {}).get(str(cid)) or {}
+            if (cid not in self.s["processados"]
+                    and cid not in refs
+                    and cid > legado_ate
+                    and float(_falho.get("proxima") or 0) <= agora
+                    and assinatura(corpo) != "Zeus"
+                    and enderecado_ao_zeus(corpo)):
+                fora.append(c)
+        fora.sort(key=lambda c: c.get("id", 0))
+        return fora
+
     def poll(self, forcar: bool = False) -> dict:
         agora = self.relogio()
         if not self.s.get("primeiro_poll"):
@@ -364,71 +412,38 @@ class AgenteEquipe:
             return {"pulou": "intervalo", "intervalo_s": self.intervalo_atual()}
         self.s["ultimo_poll"] = agora
         comentarios = self._buscar_comentarios()
-        if not self.s.get("inicializado"):
-            # Bootstrap (deploy/restart/B2 ilegível): NÃO engole tarefa
-            # recente. Comentário velho (>1h) ou já respondido por um
-            # "**Zeus:**" posterior é ignorado; tarefa endereçada da
-            # última hora entra no fluxo já neste poll. Era aqui que a
-            # tarefa das 16:13 sumia: watermark nascia nela.
-            self.s["inicializado"] = True
-            ids_zeus = [c.get("id", 0) for c in comentarios
-                        if assinatura(c.get("body") or "") == "Zeus"]
-            recentes = []
-            for c in comentarios:
-                idade = self._idade_s(c, agora)
-                if (idade is not None and idade <= JANELA_BOOTSTRAP_S
-                        and assinatura(c.get("body") or "") != "Zeus"
-                        and enderecado_ao_zeus(c.get("body") or "")
-                        and not any(z > c.get("id", 0) for z in ids_zeus)):
-                    recentes.append(c)
-            recentes.sort(key=lambda c: c.get("id", 0))
-            recentes = recentes[-MAX_POR_CICLO:]
-            if comentarios:
-                base = [c.get("id", 0) for c in comentarios
-                        if c not in recentes]
-                if base:
-                    self.s["watermark"] = max(self.s["watermark"], max(base))
-            feitos = self._processar_lote(recentes)
-            res = {"inicializado": True, "recentes": len(recentes),
-                   "processados": feitos, "watermark": self.s["watermark"]}
-            self.s["ultimo_resultado"] = res
-            return res
-        novos = [c for c in comentarios
-                 if c.get("id", 0) > self.s["watermark"]]
-        # Recuperacao (13/12 pos-PR #202): o watermark ja salvo tinha
-        # passado das chamadas das 16:13/16:19 (bootstrap antigo
-        # engoliu e persistiu), entao "novos" vinha vazio pra sempre
-        # e ele nunca respondia. Chamada enderecada recente (<=6h),
-        # sem resposta **Zeus:** posterior e fora de processados,
-        # entra mesmo atras do watermark. Dedupe continua valendo:
-        # respondido/processado nunca repete.
-        recuperados = self._recuperaveis(comentarios, agora)
-        ids_novos = {c.get("id", 0) for c in novos}
-        candidatos = novos + [c for c in recuperados
-                              if c.get("id", 0) not in ids_novos]
-        candidatos.sort(key=lambda c: c.get("id", 0))
-        feitos = self._processar_lote(candidatos[:MAX_POR_CICLO])
-        res = {"novos": len(novos), "recuperados": len(recuperados),
-               "processados": feitos, "watermark": self.s["watermark"]}
+        wm_antes = self.s["watermark"]
+        pendentes = self._pendentes(comentarios, agora)
+        # CAUSA RAIZ 13/12 17:19-17:27: watermark salvo antigo
+        # (7627412409) => 92 comentarios "novos" na frente das 3
+        # chamadas, teto 3/ciclo processando os MAIS VELHOS primeiro
+        # = 31 polls (~31min) ate alcancar a pagina 2; restart com
+        # storage nao salvo recomecava a fila. Agora SO chamada
+        # enderecada pendente consome cota; o resto e ignorado em
+        # massa e o watermark salta pro fim no mesmo poll.
+        lote = pendentes[:MAX_POR_CICLO]
+        feitos = self._processar_lote(lote)
+        if comentarios:
+            self.s["watermark"] = max(
+                self.s["watermark"],
+                max(c.get("id", 0) for c in comentarios))
+        restantes = [c.get("id", 0) for c in pendentes[len(lote):]]
+        falhos = self.s.get("falhos") or {}
+        self.s["pendentes_ultimo"] = (
+            restantes + [int(k) for k in falhos])
+        self.s["inicializado"] = True
+        res = {"novos": sum(1 for c in comentarios
+                            if c.get("id", 0) > wm_antes),
+               "pendentes": len(pendentes),
+               "recuperados": sum(1 for c in pendentes
+                                  if c.get("id", 0) <= wm_antes),
+               "processados": feitos,
+               "restantes": restantes,
+               "falhos": {k: v.get("erro") for k, v in falhos.items()},
+               "ultimo_erro": self.s.get("ultimo_erro"),
+               "watermark": self.s["watermark"]}
         self.s["ultimo_resultado"] = res
         return res
-
-    def _recuperaveis(self, comentarios, agora) -> list:
-        ids_zeus = [c.get("id", 0) for c in comentarios
-                    if assinatura(c.get("body") or "") == "Zeus"]
-        fora = []
-        for c in comentarios:
-            cid = c.get("id", 0)
-            idade = self._idade_s(c, agora)
-            _falho = (self.s.get("falhos") or {}).get(str(cid)) or {}
-            if (idade is not None and idade <= JANELA_RECUPERACAO_S
-                    and float(_falho.get("proxima") or 0) <= agora
-                    and cid not in self.s["processados"]
-                    and assinatura(c.get("body") or "") != "Zeus"
-                    and enderecado_ao_zeus(c.get("body") or "")
-                    and not any(z > cid for z in ids_zeus)):
-                fora.append(c)
-        return fora
 
     def _processar_lote(self, lote: list) -> list:
         feitos = []
@@ -436,13 +451,15 @@ class AgenteEquipe:
             cid = c.get("id", 0)
             try:
                 feitos.append(self.processar(c))
-                self.s["watermark"] = max(self.s["watermark"], cid)
+                # sucesso limpa falho/tentativas da chamada
+                (self.s.get("falhos") or {}).pop(str(cid), None)
+                (self.s.get("tentativas") or {}).pop(str(cid), None)
                 self.s.pop("ultimo_erro", None)
             except Exception as exc:
                 # Erro (ex.: POST 403 sem Issues:write) NUNCA marca
-                # processado nem avanca watermark: antes, 3 falhas
-                # enterravam a chamada pra sempre (recuperacao exclui
-                # processados). Backoff por comentario; fila anda.
+                # processado: chamada continua pendente, backoff por
+                # comentario (60/120/180/240/300s), erro EXATO em
+                # ultimo_erro/falhos pro status mostrar sem chute.
                 tent = self.s.setdefault("tentativas", {})
                 tent[str(cid)] = int(tent.get(str(cid), 0)) + 1
                 self.s["ultimo_erro"] = f"{type(exc).__name__}: {exc}"[:300]
