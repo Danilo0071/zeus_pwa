@@ -6200,16 +6200,16 @@ function renderStatus() {
   // renderStatus (300 ms) apagaria o "MICROFONE BLOQUEADO" logo
   // após ele ser mostrado (era o que acontecia com o texto direto
   // que o botão do microfone escrevia em statusEl).
-  if (micBrokenFlag) { statusEl.textContent = "STATUS: MICROFONE BLOQUEADO"; return; }
+  if (micBrokenFlag) { if (statusEl.textContent !== "STATUS: MICROFONE BLOQUEADO") statusEl.textContent = "STATUS: MICROFONE BLOQUEADO"; return; }
   let txt = "STATUS: " + STATE_TXT[state];
   if (micOn && state === "speaking") { txt += " // AGUARDE O ZEUS TERMINAR"; }
   else if (micOn && state === "listening" && silenceDeadline > 0) {
     const left = Math.max(0, Math.ceil((silenceDeadline - Date.now()) / 1000));
     txt += " // ENVIA EM " + left + "s";
   } else if (micOn && state === "idle") { txt += " // MIC ATIVO"; }
-  statusEl.textContent = txt;
+  if (statusEl.textContent !== txt) statusEl.textContent = txt;
 }
-setInterval(renderStatus, 300);
+setInterval(renderStatus, 1000);
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
@@ -7947,7 +7947,10 @@ window.addEventListener("beforeunload", function () { try { cancelAnimationFrame
 function frame(now) {
   __zeusFrameId = requestAnimationFrame(frame);
   if (document.hidden || !__zeusVisible) { last = now; return; }
-  if (now - __zeusLastRender < 33) { return; }
+  // Otimizacao (throttle 13/12): ocioso ~15fps (respirar/piscar
+  // continua suave); falando/ouvindo/pensando segue ~30fps.
+  const __zeusFrameMs = (state === "idle" && !playActive) ? 66 : 33;
+  if (now - __zeusLastRender < __zeusFrameMs) { return; }
   __zeusLastRender = now;
   const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = (now - t0) / 1000;
   updateCommon(now, dt, t);
@@ -9123,6 +9126,12 @@ def _zf_painel_trader_bloco(forcar=False):
         texto = _zf_painel_mod.formatar_bloco(bloco)
         st.session_state["_zf_painel_trader"] = {
             "bloco": bloco, "texto": texto, "ts": agora}
+        # Otimizacao (throttle 13/12): o historico ja foi lido aqui;
+        # alimenta o cache do painel da meta para ele nao repetir o
+        # mesmo GET de historico_trades.json na mesma janela.
+        if isinstance(historico, list):
+            st.session_state["_zf_painel_meta_hist"] = {
+                "dados": historico, "ts": agora}
         return bloco, texto
     except Exception:
         return {}, ""
@@ -9269,12 +9278,28 @@ def _zf_painel_meta_corpo(pm, p, dia, hoje):
         pass  # painel nunca derruba o chat
 
 
-# Ao vivo: fragmento com rerun proprio a cada 60 s (a leitura em si
-# respeita o cache TTL do painel — sem martelar B2/R2). Streamlit
-# antigo sem st.fragment/run_every: renderiza uma vez por rerun.
+# Ao vivo: fragmento com rerun proprio espacado para nao gastar CPU
+# do Streamlit a toa (throttle 13/12): 180 s sem posicao aberta
+# (a leitura ja tinha cache TTL de 300 s — rerun de 60 s so
+# re-renderizava o mesmo numero) e 60 s com posicao aberta.
+# Botao Atualizar continua imediato (limpa caches + st.rerun).
+# Streamlit antigo sem st.fragment/run_every: uma vez por rerun.
 try:
-    _zf_painel_meta_vivo = st.fragment(run_every=60)(
+    _zf_painel_meta_vivo_60 = st.fragment(run_every=60)(
         _zf_painel_meta_render)
+    _zf_painel_meta_vivo_180 = st.fragment(run_every=180)(
+        _zf_painel_meta_render)
+
+    def _zf_painel_meta_vivo():
+        try:
+            _bloco = (st.session_state.get("_zf_painel_trader")
+                      or {}).get("bloco") or {}
+            if _bloco.get("posicao_aberta"):
+                _zf_painel_meta_vivo_60()
+                return
+        except Exception:
+            pass
+        _zf_painel_meta_vivo_180()
 except Exception:
     _zf_painel_meta_vivo = _zf_painel_meta_render
 
