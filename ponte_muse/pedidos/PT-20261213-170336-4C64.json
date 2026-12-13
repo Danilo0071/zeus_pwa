@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261213-170336-4C64",
+  "criado_em": "2026-12-13T17:03:36-03:00",
+  "criado_ts": 1797192216.394944,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada LTCUSDT #1 1797192216",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, LTCUSDT): [LTCUSDT] [+4] LTC +4/4, tendência alta 15m/1h/4h, volume 2,08x confirmando, funding -0,0125% a favor do long e sem pump esticado (+1,63%/24h). Sem catalis",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "BUY",
+    "preco_entrada": 40.38,
+    "qtd": 3.862,
+    "margem_usdt": 77.9738,
+    "score": 4,
+    "limiar": 1,
+    "stop_pct": 1.2,
+    "tp_pct": 2.6,
+    "motivo": "[LTCUSDT] [+4] LTC +4/4, tendência alta 15m/1h/4h, volume 2,08x confirmando, funding -0,0125% a favor do long e sem pump esticado (+1,63%/24h). Sem catalis",
+    "stop_tp_origem": "veredito",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797192216,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
