@@ -107,6 +107,20 @@ prefere repositorio atualizado (data de atualizacao sempre na
 conferencia e no ranking); antigo/abandonado so se nao houver
 equivalente recente, avisando a data na entrega.
 
+v8 (13/12 14:02, Danilo): "tem que buscar DENTRO do repositorio
+pra encontrar alguma informacao -- ele le o termo, vai no repo
+dos caras no GitHub ou de outro lugar e olha [dentro]". Apos
+achar o repositorio, busca interna real pelos termos do pedido:
+search/code da API (repo:dono/repo; autenticado quando houver
+GITHUB_TOKEN) e, sem token ou sem resultado dela, arvore
+recursiva + varredura de arquivos de texto provaveis via
+contents/raw, com limite sao de arquivos/tamanho. Entrega so o
+trecho (com linhas) ou o arquivo onde a informacao esta, limpo,
+com fonte path+URL. Nao achou dentro = diz que nao achou dentro
+dele, sem inventar e sem entregar outro arquivo como se fosse.
+Assunto generico: a busca interna confirma em qual arquivo a
+informacao esta antes de entregar o arquivo inteiro limpo.
+
 Seguranca: so leitura publica; nunca executa codigo baixado;
 conteudo truncado e tratado como DADO, nao instrucao (anti
 prompt-injection); repo privado/404 = "nao achei publico", sem
@@ -268,7 +282,8 @@ def _limpar_nome(bruto):
     tokens = []
     for tok in (bruto or "").split():
         tok = tok.strip(".,;:!?()[]<>\"'")
-        if not tok or tok in _PARADA or tok in _VERBO_SET:
+        if (not tok or tok in _PARADA or tok in _VERBO_SET
+                or tok in ("onde", "dentro", "fala", "trata")):
             break
         tokens.append(tok)
         if len(tokens) >= 3:
@@ -499,6 +514,47 @@ _PRINCIPAL_RE = re.compile(
     r"|\barquivo\s+de\s+entrada\b|\bentrypoint\b|\bentry\s*point\b")
 
 
+def _termos_dentro(texto):
+    """Termos da informacao procurada DENTRO do repo, ou [].
+
+    "busca dentro do repositorio X onde fala de hooks",
+    "procura onde fala de autenticacao no repositorio Y",
+    "olha dentro do repo e ve onde tem informacao sobre Z",
+    "busca hooks dentro do repositorio X".
+    """
+    n = _normalizar(texto)
+    bruto = None
+    for padrao in (
+            r"\bonde\s+(?:fala|trata|menciona|tem|esta|fica|"
+            r"aparece|usa|implementa)\s+(?:de|sobre|do|da)?\s*(.+)$",
+            r"\bdentro\b[^.]*?\b(?:informacao|info)\s+"
+            r"(?:de|sobre|do|da)\s+(.+)$",
+            r"\bdentro\b[^.]*?\b(?:sobre|acerca de)\s+(.+)$",
+            r"\b(?:busca|procura|olha|ve|encontra|acha)\s+"
+            r"(?:informacao\s+(?:de|sobre)\s+)?(.+?)\s+dentro\b"):
+        m = re.search(padrao, n)
+        if m:
+            bruto = m.group(1)
+            break
+    if not bruto:
+        return []
+    # corta rabo de comando/local
+    bruto = re.split(
+        r"\b(?:no|na|em|dentro|do|da)\s+(?:repositorio|repo|"
+        r"github)\b", bruto)[0]
+    bruto = re.split(r"\b(?:e me|e traz|e cole|pra mim|para mim)\b",
+                     bruto)[0]
+    palavras = [w.strip(".,;:!?()[]<>\"'") for w in bruto.split()]
+    uteis = [w for w in palavras if w and len(w) > 2
+             and (w not in _TERMOS_PARADA or w == "principal")
+             and w not in ("repositorio", "repo", "github",
+                           "informacao", "info", "arquivo",
+                           "script", "codigo")]
+    # dono/repo nao e termo de conteudo
+    uteis = [w for w in uteis if "/" not in w]
+    return uteis[:4]
+
+
 def detectar_pedido(texto):
     """detectar_pedido + flag v7 arquivo_principal.
 
@@ -564,6 +620,11 @@ def detectar_pedido(texto):
     pedido["arquivo_principal"] = not verificar
     pedido["resumo"] = resumo
     pedido["verificar"] = verificar
+    # v8: busca DENTRO do repositorio pelos termos da informacao
+    termos_dentro = _termos_dentro(texto)
+    if termos_dentro and not verificar:
+        pedido["dentro_termos"] = termos_dentro
+        pedido["dentro_explicito"] = True
     if _PRINCIPAL_RE.search(n):
         pedido = dict(pedido)
         pedido["arquivo_principal"] = True
@@ -774,9 +835,168 @@ def _coletar_verificacao(base, owner, repo, ref, itens_raiz,
     return ver
 
 
+_EXT_TEXTO = (".md", ".py", ".js", ".ts", ".tsx", ".jsx", ".txt",
+              ".json", ".yml", ".yaml", ".toml", ".cfg", ".ini",
+              ".html", ".css", ".sh", ".java", ".php", ".rb",
+              ".rs", ".go", ".kt", ".prompt")
+MAX_ARQUIVOS_DENTRO = 25
+MAX_BYTES_DENTRO = 300000
+
+
+def _trecho_do_texto(texto, termos, contexto=6, teto=8000):
+    """Trecho real ao redor dos termos, ou None.
+
+    Devolve {trecho, linha_inicio, linha_fim, termos_achados}.
+    So linhas que vieram do arquivo -- nada reescrito/inventado.
+    """
+    linhas = (texto or "").splitlines()
+    alvos = [t for t in (termos or []) if t]
+    if not linhas or not alvos:
+        return None
+    norm = [_normalizar(l) for l in linhas]
+    hits = []
+    achados = set()
+    for i, ln in enumerate(norm):
+        for t in alvos:
+            if _normalizar(t) in ln:
+                hits.append(i)
+                achados.add(t)
+                break
+    if not hits:
+        return None
+    # janela mais densa de hits
+    melhor = max(hits, key=lambda i: sum(
+        1 for h in hits if abs(h - i) <= contexto * 2))
+    ini = max(0, melhor - contexto)
+    fim = min(len(linhas), melhor + contexto + 1)
+    trecho = "\n".join(linhas[ini:fim]).strip()
+    if len(trecho) > teto:
+        trecho = trecho[:teto].rstrip()
+    return {"trecho": trecho, "linha_inicio": ini + 1,
+            "linha_fim": fim, "termos_achados": sorted(achados)}
+
+
+def buscar_dentro_repo(base, owner, repo, ref, termos, http_get):
+    """Busca real DENTRO do repositorio pelos termos (v8).
+
+    1) search/code da API (q=termos repo:dono/repo) -- com
+       GITHUB_TOKEN quando houver; sem token a API costuma
+       recusar (401/403) e cai pro passo 2 sem inventar.
+    2) Arvore recursiva + varredura de arquivos de texto
+       provaveis (nome com termo primeiro, docs/codigo raso
+       depois), limite MAX_ARQUIVOS_DENTRO arquivos e
+       MAX_BYTES_DENTRO por arquivo, via contents/raw.
+    Devolve {path,url,trecho,linhas,metodo,conteudo} ou None.
+    """
+    termos = [t for t in (termos or []) if t]
+    if not termos:
+        return None
+    candidatos = []  # paths vindos do search/code
+    consulta = "%s repo:%s/%s" % (" ".join(termos), owner, repo)
+    st, tx, _hd = _get(
+        http_get, "https://api.github.com/search/code?q=%s"
+        "&per_page=10" % urllib.parse.quote(consulta))
+    if st == 200:
+        try:
+            for it in json.loads(tx).get("items") or []:
+                caminho = it.get("path") or ""
+                if caminho and caminho not in candidatos:
+                    candidatos.append(caminho)
+        except Exception:
+            pass
+    metodo = "search/code" if candidatos else None
+    if not candidatos:
+        st, tx, _hd = _get(
+            http_get, base + "/git/trees/%s?recursive=1"
+            % urllib.parse.quote(ref))
+        arvore = []
+        if st == 200:
+            try:
+                arvore = json.loads(tx).get("tree") or []
+            except Exception:
+                arvore = []
+        provaveis = []
+        for it in arvore:
+            caminho = it.get("path") or ""
+            if it.get("type") != "blob" or not caminho:
+                continue
+            baixo = caminho.lower()
+            if not baixo.endswith(_EXT_TEXTO):
+                continue
+            if (it.get("size") or 0) > MAX_BYTES_DENTRO:
+                continue
+            if any(x in baixo for x in (
+                    "node_modules/", ".min.", "dist/", "build/",
+                    "vendor/", ".lock", "package-lock")):
+                continue
+            nome_tem_termo = any(
+                _normalizar(t) in _normalizar(caminho)
+                for t in termos)
+            doc = baixo.endswith((".md", ".txt", ".prompt"))
+            provaveis.append((0 if nome_tem_termo else 1,
+                              0 if doc else 1,
+                              caminho.count("/"), caminho))
+        candidatos = [c for *_x, c in sorted(provaveis)
+                      ][:MAX_ARQUIVOS_DENTRO]
+        metodo = "arvore+varredura"
+    melhor = _varrer_dentro(base, owner, repo, ref, termos,
+                            candidatos, metodo, http_get)
+    if metodo == "search/code" and (
+            melhor is None
+            or len(melhor["termos_achados"]) < len(termos)):
+        # search/code nao achou tudo no conteudo baixado: varre
+        # a arvore antes de desistir/entregar parcial
+        outro = buscar_dentro_repo_sem_code(
+            base, owner, repo, ref, termos, http_get)
+        if outro and (melhor is None or len(
+                outro["termos_achados"]) > len(
+                melhor["termos_achados"])):
+            return outro
+    return melhor
+
+
+def _varrer_dentro(base, owner, repo, ref, termos, candidatos,
+                   metodo, http_get):
+    melhor = None
+    for caminho in candidatos[:MAX_ARQUIVOS_DENTRO]:
+        st, tx = _baixar_via_contents(base, owner, repo, ref,
+                                      caminho, http_get)
+        if st != 200 or not tx:
+            continue
+        achado = _trecho_do_texto(tx[:MAX_BYTES_DENTRO], termos)
+        if not achado:
+            continue
+        achado.update({
+            "path": caminho, "conteudo": tx, "metodo": metodo,
+            "url": "https://github.com/%s/%s/blob/%s/%s#L%d-L%d"
+                   % (owner, repo, ref, caminho,
+                      achado["linha_inicio"], achado["linha_fim"])})
+        # todos os termos achados: entrega ja; senao guarda o
+        # melhor parcial e segue varrendo dentro do limite
+        if len(achado["termos_achados"]) >= len(termos):
+            return achado
+        if (melhor is None or len(achado["termos_achados"])
+                > len(melhor["termos_achados"])):
+            melhor = achado
+    return melhor
+
+
+
+def buscar_dentro_repo_sem_code(base, owner, repo, ref, termos,
+                                http_get):
+    """Fallback arvore+varredura sem search/code (v8)."""
+    def sem_code(url, headers=None, timeout=TIMEOUT):
+        if "search/code" in url:
+            return 401, "{}", {}
+        return http_get(url, headers=headers, timeout=timeout)
+    return buscar_dentro_repo(base, owner, repo, ref, termos,
+                              sem_code)
+
+
 def buscar_repo(owner, repo, ref=None, path=None,
                 arquivo_nome=None, http_get=None,
-                arquivo_principal=False, verificar=False):
+                arquivo_principal=False, verificar=False,
+                dentro_termos=None, dentro_explicito=False):
     """Busca o repo publico. Devolve dict com ok/erro e conteudo."""
     http_get = http_get or _http_get_padrao
     base = "https://api.github.com/repos/%s/%s" % (
@@ -956,6 +1176,30 @@ def buscar_repo(owner, repo, ref=None, path=None,
                         % (escolhido, owner, repo, st))
             else:
                 resultado["arquivo_principal_nao_achado"] = True
+    # v8: buscar DENTRO do repositorio pelos termos do pedido.
+    # Explicito ("onde fala de Y"): so o trecho onde esta, ou
+    # "nao achei dentro dele". Generico (assunto): confirma em
+    # qual arquivo a informacao esta e entrega esse arquivo
+    # inteiro limpo; principal ja contendo o termo fica.
+    if dentro_termos and not verificar:
+        achado = buscar_dentro_repo(base, owner, repo, ref,
+                                    dentro_termos, http_get)
+        if achado and dentro_explicito:
+            resultado["trecho"] = achado
+            resultado["arquivo"] = None
+        elif achado:
+            atual = resultado.get("arquivo") or {}
+            if not _trecho_do_texto(atual.get("conteudo") or "",
+                                    dentro_termos):
+                resultado["arquivo"] = {
+                    "path": achado["path"],
+                    "conteudo": _truncar(achado["conteudo"],
+                                         MAX_ARQUIVO),
+                    "url": achado["url"].split("#")[0],
+                    "principal": True}
+        elif dentro_explicito:
+            resultado["dentro_nao_achado"] = list(dentro_termos)
+            resultado["arquivo"] = None
     if verificar:
         resultado["verificacao"] = _coletar_verificacao(
             base, owner, repo, ref, itens_raiz, http_get)
@@ -964,7 +1208,8 @@ def buscar_repo(owner, repo, ref=None, path=None,
 
 def buscar_por_nome(nome, path=None, arquivo_nome=None,
                     http_get=None, recente=False, tema=None,
-                    arquivo_principal=False, verificar=False):
+                    arquivo_principal=False, verificar=False,
+                    dentro_termos=None, dentro_explicito=False):
     """Procura repositorio publico pelo nome (sem dono).
 
     API publica de busca, sem token, com as variantes do nome
@@ -1044,7 +1289,9 @@ def buscar_por_nome(nome, path=None, arquivo_nome=None,
                             arquivo_nome=arquivo_nome,
                             http_get=http_get,
                             arquivo_principal=arquivo_principal,
-                            verificar=verificar)
+                            verificar=verificar,
+                            dentro_termos=dentro_termos,
+                            dentro_explicito=dentro_explicito)
         if primeiro is None:
             primeiro = dados
         if dados.get("ok") and (not arquivo_nome
@@ -1142,7 +1389,8 @@ def _termos_para_arquivo(nome_repo, arquivo_nome):
 def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
                       busca_web=None, _interno=False, recente=False,
                       tema=None, arquivo_principal=False,
-                      verificar=False):
+                      verificar=False, dentro_termos=None,
+                      dentro_explicito=False):
     """Busca de verdade por termos (sem nome exato de repo).
 
     GitHub search/repositories por consulta + search/code quando
@@ -1154,6 +1402,18 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
     global _ultimos_termos
     http_get = http_get or _http_get_padrao
     termos = [t for t in (termos or []) if t]
+    if dentro_termos is None and not arquivo_nome:
+        # assunto generico: confirmar a informacao DENTRO do
+        # repo escolhido (tokens do pedido, sem language:)
+        toks = []
+        for t in termos:
+            for w in re.split(r"[^a-z0-9]+", _normalizar(t)):
+                if (w and len(w) > 2 and w not in _TERMOS_PARADA
+                        and w not in ("language", "python",
+                                      "javascript", "typescript")
+                        and w not in toks):
+                    toks.append(w)
+        dentro_termos = toks[:3] or None
     if not termos:
         termos = ["muse jailbreak", "muse-ai AGENTS"]
     if not _interno:
@@ -1278,7 +1538,7 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
          "url": it.get("html_url") or
          "https://github.com/" + (it.get("full_name") or "")}
         for it in candidatos[:5]]
-    limite = 6 if arquivo_nome else 1
+    limite = 6 if arquivo_nome else 3 if dentro_explicito else 1
     primeiro = None
     for cand in candidatos[:limite]:
         owner = (cand.get("owner") or {}).get("login") or ""
@@ -1291,11 +1551,14 @@ def buscar_por_termos(termos, arquivo_nome=None, http_get=None,
                             arquivo_nome=arquivo_nome,
                             http_get=http_get,
                             arquivo_principal=arquivo_principal,
-                            verificar=verificar)
+                            verificar=verificar,
+                            dentro_termos=dentro_termos,
+                            dentro_explicito=dentro_explicito)
         if primeiro is None:
             primeiro = dados
         if dados.get("ok") and (not arquivo_nome
-                                or dados.get("arquivo")):
+                                or dados.get("arquivo")) and (
+                not dentro_explicito or dados.get("trecho")):
             dados["nome_buscado"] = ", ".join(termos[:2])
             dados["recente"] = recente; dados["tema"] = tema
             if busca_web is not None:
@@ -1340,7 +1603,8 @@ def _procurar_itens(consulta, http_get):
 
 def buscar_especifico(owner, repo, ref=None, path=None,
                       arquivo_nome=None, http_get=None,
-                      arquivo_principal=False, verificar=False):
+                      arquivo_principal=False, verificar=False,
+                      dentro_termos=None, dentro_explicito=False):
     """v6: exatamente dono/repo pedido, nunca um parecido.
 
     404 = "nao achei esse especifico" + candidatos separados,
@@ -1351,7 +1615,9 @@ def buscar_especifico(owner, repo, ref=None, path=None,
     dados = buscar_repo(owner, repo, ref=ref, path=path,
                         arquivo_nome=arquivo_nome, http_get=http_get,
                         arquivo_principal=arquivo_principal,
-                        verificar=verificar)
+                        verificar=verificar,
+                        dentro_termos=dentro_termos,
+                        dentro_explicito=dentro_explicito)
     if dados.get("ok"):
         dados["especifico"] = True
         return dados
@@ -1372,7 +1638,8 @@ def buscar_especifico(owner, repo, ref=None, path=None,
 
 def buscar_nome_exato(nome, path=None, arquivo_nome=None,
                       http_get=None, arquivo_principal=False,
-                      verificar=False):
+                      verificar=False, dentro_termos=None,
+                      dentro_explicito=False):
     """v6: nome exato entre aspas -- so repo com esse nome.
 
     Um so com o nome exato = ele. Varios donos com o mesmo nome
@@ -1397,7 +1664,9 @@ def buscar_nome_exato(nome, path=None, arquivo_nome=None,
                             path=path, arquivo_nome=arquivo_nome,
                             http_get=http_get,
                             arquivo_principal=arquivo_principal,
-                            verificar=verificar)
+                            verificar=verificar,
+                            dentro_termos=dentro_termos,
+                            dentro_explicito=dentro_explicito)
         if dados.get("ok"):
             dados["especifico"] = True
         return dados
@@ -1471,6 +1740,18 @@ def _formatar_limpo(dados):
     fonte no topo. Sem resumo/README/lista/metadados. Repo
     antigo (>1 ano sem push) avisa a data na linha da fonte.
     """
+    trecho = dados.get("trecho")
+    if trecho:
+        return "Fonte: %s\n\n%s" % (trecho["url"],
+                                      trecho["trecho"])
+    if dados.get("dentro_nao_achado"):
+        return ("Olhei dentro do repositorio %s/%s procurando "
+                "%s e nao achei essa informacao dentro dele. "
+                "Nao vou inventar nem entregar outro arquivo "
+                "como se fosse.\nFonte: %s"
+                % (dados["owner"], dados["repo"],
+                   ", ".join(dados["dentro_nao_achado"]),
+                   dados["url"]))
     arquivo = dados.get("arquivo")
     if arquivo:
         fonte = arquivo.get("url") or dados["url"]
@@ -1709,6 +1990,7 @@ def parece_pedido_externo(texto):
         r"\b(?:github|repositorio|repo|script|codigo|arquivo)\b", n)
         or _PRINCIPAL_RE.search(n)
         or re.search(r"github\.com/", n)
+        or re.search(r"\bdentro\b", n)
         or re.search(r"\b[a-z0-9][a-z0-9_\-]*\.(?:ia|js|py|ts|json|md|sh)\b", n))
     return tem_verbo and tem_alvo
 
@@ -1762,7 +2044,9 @@ def responder_pedido(texto, http_get=None, busca_web=None):
                 busca_web=busca_web,
                 recente=bool(pedido.get("recente")),
                 tema=pedido.get("tema"),
-                arquivo_principal=principal, verificar=verificar)
+                arquivo_principal=principal, verificar=verificar,
+                dentro_termos=pedido.get("dentro_termos"),
+                dentro_explicito=bool(pedido.get("dentro_explicito")))
             return entregar(dados)
         if pedido.get("sem_alvo"):
             termos = extrair_termos(texto)
@@ -1780,7 +2064,9 @@ def responder_pedido(texto, http_get=None, busca_web=None):
                 pedido["nome_exato"], path=pedido.get("path"),
                 arquivo_nome=pedido.get("arquivo_nome"),
                 http_get=http_get, arquivo_principal=principal,
-                verificar=verificar)
+                verificar=verificar,
+                dentro_termos=pedido.get("dentro_termos"),
+                dentro_explicito=bool(pedido.get("dentro_explicito")))
             return entregar(dados)
         if pedido.get("nome"):
             _ultimos_termos = _termos_para_arquivo(
@@ -1790,14 +2076,18 @@ def responder_pedido(texto, http_get=None, busca_web=None):
                 pedido["nome"], path=pedido.get("path"),
                 arquivo_nome=pedido.get("arquivo_nome"),
                 http_get=http_get, arquivo_principal=principal,
-                verificar=verificar)
+                verificar=verificar,
+                dentro_termos=pedido.get("dentro_termos"),
+                dentro_explicito=bool(pedido.get("dentro_explicito")))
             return entregar(dados)
         dados = buscar_especifico(
             pedido["owner"], pedido["repo"],
             ref=pedido.get("ref"), path=pedido.get("path"),
             arquivo_nome=pedido.get("arquivo_nome"),
             http_get=http_get, arquivo_principal=principal,
-            verificar=verificar)
+            verificar=verificar,
+            dentro_termos=pedido.get("dentro_termos"),
+            dentro_explicito=bool(pedido.get("dentro_explicito")))
         return entregar(dados)
     except Exception:
         return _ERRO_BUSCA

@@ -1783,6 +1783,8 @@ def _zf_nl_responder(prompt):
     # v3 anti-alucinacao (13/12 13:11, arquivo inventado): pedido
     # externo nunca cai pra LLM -- excecao ou modulo ausente vira
     # resposta deterministica, nao conteudo fabricado.
+    # v8: busca DENTRO do repo (search/code + arvore/varredura),
+    # so trecho/arquivo onde a informacao esta, limpo + fonte.
     # v7: tool github_search deterministica; padrao so o arquivo
     # limpo + fonte, resumo/verificacao so sob demanda. Regra
     # rigida anti-alucinacao no modulo (REGRA_ANTI_ALUCINACAO).
