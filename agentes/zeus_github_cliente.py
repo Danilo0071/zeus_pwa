@@ -207,11 +207,32 @@ class ClienteGitHub:
     # -- canal da equipe (issue #157, Zeus agente igual ao Manos) ----
     ISSUE_EQUIPE = 157
 
-    def listar_comentarios_equipe(self) -> list:
-        """Ultimos comentarios da issue da equipe (leitura)."""
-        return self._chamar(
-            "GET", f"/issues/{self.ISSUE_EQUIPE}/comments"
-                   "?per_page=30&sort=created&direction=desc")
+    def listar_comentarios_equipe(self, pagina: int | None = None) -> list:
+        """Comentarios da issue da equipe (leitura, paginado).
+
+        A API de comentarios de issue IGNORA sort/direction (so aceita
+        since/per_page/page, ordem crescente): per_page=30&direction=desc
+        devolvia os 30 MAIS ANTIGOS pra sempre e o Zeus nunca via as
+        chamadas recentes (issue passou de 100 comentarios, watermark
+        preso em 7627412409, novos=0 — provado 13/12 17:14).
+        Sem pagina: busca TODAS as paginas (per_page=100, teto 20) e
+        devolve ordenado por id. Com pagina: so aquela pagina."""
+        if pagina is not None:
+            return self._chamar(
+                "GET", f"/issues/{self.ISSUE_EQUIPE}/comments"
+                       f"?per_page=100&page={max(1, int(pagina))}") or []
+        todos, vistos = [], set()
+        for pag in range(1, 21):
+            lote = self.listar_comentarios_equipe(pagina=pag)
+            novos = [c for c in lote
+                     if isinstance(c, dict) and c.get("id") not in vistos]
+            for c in novos:
+                vistos.add(c.get("id"))
+            todos.extend(novos)
+            if len(lote) < 100 or not novos:
+                break
+        todos.sort(key=lambda c: c.get("id", 0))
+        return todos
 
     def comentar_equipe(self, corpo: str) -> dict:
         """Comenta SO na issue da equipe; corpo assinado pelo chamador."""

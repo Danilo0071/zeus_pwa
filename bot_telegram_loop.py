@@ -14048,7 +14048,17 @@ def _agente_equipe_ciclo():
             _AUTONOMIA_STORAGE["github"], cliente=cliente)
         def _api(metodo, caminho, payload):
             if metodo == "GET":
-                return cliente.listar_comentarios_equipe()
+                # Repassa a pagina pedida pelo modulo (paginacao
+                # completa: API ignora sort/direction, pagina 2+
+                # guardava as chamadas recentes — 13/12 17:14).
+                _pag = None
+                if "&page=" in str(caminho):
+                    try:
+                        _pag = int(str(caminho).split("&page=")[1]
+                                   .split("&")[0])
+                    except Exception:
+                        _pag = None
+                return cliente.listar_comentarios_equipe(pagina=_pag)
             if metodo == "POST":
                 return cliente.comentar_equipe((payload or {}).get("body", ""))
             raise ValueError("metodo fora do canal da equipe: %s" % metodo)
