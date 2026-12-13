@@ -17409,14 +17409,16 @@ def _assistente_responder_interno(texto, chat_id):
                         texto, _det_al.get("argumento"))
 
     # Repositorio PUBLICO do GitHub ("busca o repositorio
-    # facebook/react e traz o que esta escrito", URL github.com):
+    # facebook/react...", URL, ou por nome "script Muse.ia"):
     # modulo proprio (agentes/zeus_github_publico.py), deterministico
     # e ANTES da LLM -- conserto 13/12, quando o pedido caia na LLM
     # e ela recusava ("nao consigo acessar repositorios externos").
     # Pre-filtro barato; conversa normal devolve None e segue.
     if _GITHUB_PUBLICO_MOD is not None:
         _n_gh = _assistente_normalizar(texto)
-        if "github" in _n_gh or "repositorio" in _n_gh or "repo " in _n_gh:
+        if ("github" in _n_gh or "repositorio" in _n_gh
+                or "repo " in _n_gh or "script" in _n_gh
+                or "codigo" in _n_gh):
             try:
                 _resp_gh = _GITHUB_PUBLICO_MOD.responder_pedido(texto)
             except Exception:
