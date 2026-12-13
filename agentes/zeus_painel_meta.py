@@ -205,12 +205,18 @@ def recuperacao(historico, dia, meta=META_PISO_USDT):
 
 
 def montar_painel(historico, bloco_hoje, dia, hoje=None,
-                  meta=META_PISO_USDT):
+                  meta=META_PISO_USDT, meta_dia=None):
     """Dict completo do painel para ``dia`` (date).
 
     ``historico``: lista de trades ou None (leitura falhou).
     ``bloco_hoje``: dict de zeus_painel_trader.montar_bloco (saldo,
     leque, posicao_aberta, lido_as) — so usado quando dia == hoje.
+    ``meta_dia``: registro de memoria/meta_dia.json (meta do dia e
+    recuperacao real gravadas pelo bot, agentes/zeus_meta_dia.py) ou
+    None. Quando e do dia exibido, a meta exibida e a dele e a
+    recuperacao e o alvo gravado (13/12: faltam 32,20 de 35,18,
+    igual ao painel da Muse); sem registro, vale o calculo pelo
+    piso do dia anterior com registro.
     """
     hoje = hoje or hoje_br()
     eh_hoje = (dia == hoje)
@@ -219,8 +225,26 @@ def montar_painel(historico, bloco_hoje, dia, hoje=None,
     resumo = agregar_dia(historico, dia) if historico_ok else {
         "dia": dia, "n": 0, "liquido": None, "trades": [],
         "saldo_fecho": None}
+    registro = None
+    if isinstance(meta_dia, dict) \
+            and str(meta_dia.get("data") or "")[:10] == dia.isoformat():
+        meta_reg = _num(meta_dia.get("meta_dia"))
+        alvo_reg = _num(meta_dia.get("recuperacao_alvo"))
+        if meta_reg is not None and meta_reg > 0 \
+                and alvo_reg is not None and alvo_reg >= 0:
+            registro = {"meta_dia": round(meta_reg, 2),
+                        "recuperacao_alvo": round(alvo_reg, 2)}
+            meta = registro["meta_dia"]
     dist = distancia_meta(resumo["liquido"], meta)
-    rec = recuperacao(historico, dia, meta) if historico_ok else None
+    if registro is not None:
+        # Mesmo formato de recuperacao(): montar_html faz
+        # resta = max(0, falta_anterior - max(0, liquido do dia)).
+        rec = ({"dia_anterior": dia - timedelta(days=1),
+                "liquido_anterior": _num(meta_dia.get("liquido_ontem")),
+                "falta_anterior": registro["recuperacao_alvo"]}
+               if registro["recuperacao_alvo"] > 0 else None)
+    else:
+        rec = recuperacao(historico, dia, meta) if historico_ok else None
 
     saldo = None
     saldo_ts = None
@@ -254,6 +278,7 @@ def montar_painel(historico, bloco_hoje, dia, hoje=None,
         "falta_meta": dist["falta"],
         "bateu_meta": dist["bateu"],
         "recuperacao": rec,
+        "meta_dia_registro": registro,
         "saldo_inicio": saldo_inicio_dia(saldo, resumo["liquido"]),
         "conta": conta_meta(resumo["liquido"],
                             saldo_inicio_dia(saldo,

@@ -267,6 +267,19 @@ ALLOWLIST_EXATA = {
         "intervalo_min_seg": 0,
         "retencao": "permanente; teto 500 movimentos (ESTOQUE_MAX_MOVIMENTOS)",
     },
+    # Meta do dia / recuperacao real do trader ("meta de hoje 30",
+    # 2026-12-13): mesmo molde dos gastos — registro pequeno do dia
+    # (meta, alvo de recuperacao), gravado na virada/resumo horario
+    # e por comando do Danilo; lido pelo painel da meta no app.
+    "memoria/meta_dia.json": {
+        "proposito": "Meta do dia e alvo de recuperacao do trader.",
+        "leitor": "agentes/zeus_meta_dia.py: carregar_meta_dia; "
+                  "bot: _meta_dia_garantir/_assistente_meta_dia_responder; "
+                  "app: _zf_painel_meta_dia",
+        "max_bytes": 16 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; 1 registro (o dia corrente)",
+    },
     # Notas do usuario (captura autonoma, sem palavra magica,
     # 2026-12-11): mesmo molde dos gastos — 5 campos, teto 256 KB,
     # sem intervalo minimo (cada nota e uma escrita do usuario, como
@@ -586,6 +599,7 @@ TTL_LEITURA_SEG = {
     "memoria/lembretes.json": 300,
     "memoria/gastos.json": 300,
     "memoria/estoque.json": 300,
+    "memoria/meta_dia.json": 300,
     "memoria/google_token.json": 300,
     "memoria/fatos.json": 300,
     "memoria/perfil.json": 300,

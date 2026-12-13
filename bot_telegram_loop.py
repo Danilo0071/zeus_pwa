@@ -75,6 +75,11 @@ except Exception:
     _ESTOQUE_MOD = None
 ZEUS_ESTOQUE_OK = _ESTOQUE_MOD is not None
 try:
+    import zeus_meta_dia as _META_DIA_MOD
+except Exception:
+    _META_DIA_MOD = None
+ZEUS_META_DIA_OK = _META_DIA_MOD is not None
+try:
     import zeus_notas as _NOTAS_MOD
 except Exception:
     _NOTAS_MOD = None
@@ -8692,6 +8697,7 @@ def montar_relatorio_de_hora_em_hora():
     _restaurar_contadores()
     _seguro(_resumo_monitor_24h_escrever)  # mantem o efeito colateral (resumo 24h no B2); o texto nao vai no resumo curto
     _seguro(_leque_garantir_e_resumir)  # mantem a manutencao do leque (cria a chave se faltar); o texto nao vai no resumo curto
+    _seguro(_meta_dia_garantir)  # meta/recuperacao do dia (virada grava memoria/meta_dia.json); texto nao vai no resumo
     res = consultar_resultados_binance()
     if res:
         ganho = float(res.get("ganhos_realizados") or 0.0)
@@ -13806,6 +13812,67 @@ def _assistente_estoque_responder(texto):
         return "Não consegui mexer no seu estoque agora. Tenta de novo em um minuto."
 
 
+def _meta_dia_historico():
+    """Historico de trades p/ a virada da meta: lista, [] se a chave
+    nao existe, None se existe mas nao deu pra ler (virada adia)."""
+    try:
+        bruto = _assistente_b2_get(HIST_B2)
+        if bruto is None:
+            return None if _assistente_b2_existe(HIST_B2) else []
+        dados = json.loads(bruto.decode("utf-8")
+                           if isinstance(bruto, (bytes, bytearray))
+                           else bruto)
+        return dados if isinstance(dados, list) else None
+    except Exception:
+        return None
+
+
+def _meta_dia_garantir():
+    """Grava memoria/meta_dia.json na virada do dia (meta de ontem,
+    liquido de ontem, alvo de recuperacao). Tolerante a falha:
+    nunca trava trade/chat; loga e segue. Chamado no resumo horario."""
+    if _META_DIA_MOD is None:
+        return None
+    try:
+        dados, gravou, motivo = _META_DIA_MOD.garantir_meta_dia(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put, historico=_meta_dia_historico(),
+            agora=_assistente_agora_brasilia())
+        if gravou:
+            log("[MetaDia] %s: meta %s, recuperacao alvo %s (%s)"
+                % (dados.get("data"), dados.get("meta_dia"),
+                   dados.get("recuperacao_alvo"), motivo))
+        return dados
+    except Exception as exc:
+        try:
+            log("[MetaDia] erro ao garantir meta do dia: %s" % exc)
+        except Exception:
+            pass
+        return None
+
+
+def _assistente_meta_dia_responder(texto):
+    """Comando natural da meta ("meta de hoje 30", "recuperação de
+    hoje 35,18"). Devolve a resposta ou None se nao for comando."""
+    if _META_DIA_MOD is None:
+        return None
+    try:
+        if _META_DIA_MOD.parse_comando_meta(texto) is None:
+            return None
+        _ok, msg = _META_DIA_MOD.ajustar_meta_dia(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put, texto=texto,
+            historico=_meta_dia_historico(),
+            agora=_assistente_agora_brasilia())
+        return msg
+    except Exception as exc:
+        try:
+            log("[MetaDia] erro no comando de meta: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui ajustar a meta agora. Tenta de novo em um minuto."
+
+
 def _assistente_nota_hoje(texto):
     """Lista as notas de hoje ("o que eu guardei hoje?"). Devolve a
     lista ou a resposta honesta. Nunca levanta."""
@@ -17249,6 +17316,18 @@ def _assistente_responder_interno(texto, chat_id):
                 if _int_al == "alerta_preco_cancelar":
                     return _assistente_alerta_cancelar(
                         texto, _det_al.get("argumento"))
+
+    # Meta do dia / recuperacao ("meta de hoje 30", "recuperacao de
+    # hoje 35,18"): modulo proprio (agentes/zeus_meta_dia.py), antes
+    # de estoque/gastos. Pre-filtro barato; o parser so intercepta a
+    # frase inteira com numero claro, senao devolve None e o fluxo
+    # segue (pergunta sobre a meta vai pro LLM normalmente).
+    if _META_DIA_MOD is not None:
+        _n_meta = _assistente_normalizar(texto)
+        if "meta" in _n_meta or "recuperacao" in _n_meta:
+            _resp_meta = _assistente_meta_dia_responder(texto)
+            if _resp_meta is not None:
+                return _resp_meta
 
     # Estoque de material ("usei 30 metros de cabo drop", "chegaram
     # 10 roteadores", "quanto de cabo eu tenho?", "lista meu
