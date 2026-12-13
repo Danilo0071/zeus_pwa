@@ -1594,6 +1594,10 @@ try:
 except Exception:
     _zf_painel_meta_mod = None
     ZEUS_PAINEL_META_OK = False
+try:
+    import zeus_painel_snapshot as _zf_painel_snap_mod
+except Exception:
+    _zf_painel_snap_mod = None
 
 # Gastos ("anota meus gastos"): import tolerante, igual ao do painel
 # do trader. Sem o modulo, o chat segue exatamente como antes.
@@ -9370,6 +9374,43 @@ def _zf_painel_meta_dia():
         return None
 
 
+
+def _zf_painel_snapshot():
+    """Snapshot publico do painel (painel/snapshot.json no GitHub,
+    publicado pelo bot a cada ~5 min): fallback SEM segredo quando
+    B2 esta no cap e o R2 nao responde no app. Cache 120 s na sessao
+    + ultimo bom global. None = sem snapshot utilizavel."""
+    try:
+        agora = time.time()
+        cache = st.session_state.get("_zf_painel_snapshot") or {}
+        if cache.get("dados") and (agora - float(cache.get("ts") or 0)) < 120:
+            return cache["dados"]
+        url = (getattr(_zf_painel_snap_mod, "URL_RAW", None)
+               or "https://raw.githubusercontent.com/Danilo0071/"
+                  "zeus_pwa/main/painel/snapshot.json")
+        dados = None
+        try:
+            r = requests.get(url, timeout=5)
+            if r.status_code == 200:
+                dados = r.json()
+        except Exception:
+            dados = None
+        if _zf_painel_snap_mod is not None:
+            dados = _zf_painel_snap_mod.validar_snapshot(dados, agora)
+        elif not (isinstance(dados, dict) and dados.get("versao") == 1
+                  and dados.get("ts")):
+            dados = None
+        if dados:
+            st.session_state["_zf_painel_snapshot"] = {
+                "dados": dados, "ts": agora}
+            _zf_painel_ultimo_bom()["snapshot"] = dados
+            return dados
+        return cache.get("dados") or _zf_painel_ultimo_bom().get(
+            "snapshot")
+    except Exception:
+        return None
+
+
 def _zf_painel_meta_render():
     """Painel da meta do trade: saldo, liquido do dia, quanto falta
     para os US$ 15, recuperacao, posicao/leque (hoje) e trades do
@@ -9384,9 +9425,26 @@ def _zf_painel_meta_render():
             dia = hoje
         bloco, _texto = _zf_painel_trader_bloco()
         historico = _zf_painel_meta_historico()
+        meta_dia = _zf_painel_meta_dia()
+        # Fallback snapshot GitHub (sem segredo): B2 no cap/R2 mudo
+        # nao vira mais "sem registro" — o bot publica os numeros.
+        _bloco_fraco = (not isinstance(bloco, dict) or not bloco
+                        or (bloco.get("saldo") or {}).get("valor")
+                        is None)
+        if historico is None or _bloco_fraco or meta_dia is None:
+            snap = _zf_painel_snapshot()
+            if snap:
+                if historico is None and isinstance(
+                        snap.get("historico"), list):
+                    historico = snap["historico"]
+                if _bloco_fraco and _zf_painel_snap_mod is not None:
+                    bloco = _zf_painel_snap_mod.bloco_do_snapshot(snap)
+                if meta_dia is None and isinstance(
+                        snap.get("meta_dia"), dict):
+                    meta_dia = snap["meta_dia"]
         try:
             p = pm.montar_painel(historico, bloco, dia, hoje=hoje,
-                                 meta_dia=_zf_painel_meta_dia())
+                                 meta_dia=meta_dia)
         except TypeError:  # modulo antigo sem meta_dia: calculo piso
             p = pm.montar_painel(historico, bloco, dia, hoje=hoje)
 
@@ -9425,6 +9483,7 @@ def _zf_painel_meta_corpo(pm, p, dia, hoje):
             st.session_state.pop("_zf_painel_meta_hist", None)
             st.session_state.pop("_zf_painel_meta_dia", None)
             st.session_state.pop("_zf_painel_trader", None)
+            st.session_state.pop("_zf_painel_snapshot", None)
             st.rerun()
         c_ant, c_data, c_prox, c_hoje = st.columns([1, 2, 1, 1])
         if c_ant.button("◀ anterior", key="painel_meta_ant",

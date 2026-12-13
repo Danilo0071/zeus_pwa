@@ -120,6 +120,20 @@ except Exception as _e_agente:
     _GH_CLIENTE_MOD = None
     _GH_AUTONOMIA_MOD = None
 ZEUS_AGENTE_EQUIPE_OK = _AGENTE_EQUIPE_MOD is not None
+try:
+    import zeus_painel_snapshot as _PAINEL_SNAP_MOD
+except Exception as _e_snap:
+    print(f"[painel_snapshot] FALHOU ao importar: {_e_snap!r}", flush=True)
+    _PAINEL_SNAP_MOD = None
+# Snapshot do painel no GitHub (13/12): bot publica saldo/liquido/
+# posicao/leque/meta em painel/snapshot.json a cada ~5 min e em
+# evento de trade; o app le o arquivo publico sem segredo nenhum
+# (B2 no cap + R2 sem segredos no Streamlit = "sem registro").
+# Desligar: ZEUS_PAINEL_SNAPSHOT_ATIVO=0.
+ZEUS_PAINEL_SNAPSHOT_ATIVO = os.getenv("ZEUS_PAINEL_SNAPSHOT_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
+_PAINEL_SNAP_EVENTO = threading.Event()
+_PAINEL_SNAP_LOCK = threading.Lock()
+_PAINEL_SNAP_ULTIMO_TS = 0.0
 # Zeus agente da equipe (issue #157, igual ao Manos; 13/12): poll leve
 # 1x/1min na prova inicial, 1x/5min depois (modulo impoe). Desligar: ZEUS_AGENTE_EQUIPE_ATIVO=0.
 ZEUS_AGENTE_EQUIPE_ATIVO = os.getenv("ZEUS_AGENTE_EQUIPE_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
@@ -14011,6 +14025,82 @@ def _pensador_ciclo():
         _PENSADOR_LOCK.release()
 
 
+def _painel_snapshot_publicar(motivo="ciclo"):
+    """Publica painel/snapshot.json via ZEUS_GITHUB_TOKEN (cerca do
+    cliente: so esse caminho na main, sem segredo). Numeros vivos:
+    saldo/posicoes da Binance, leque, historico local, meta_dia.
+    Nunca levanta nem trava trade/chat; falha = log e proximo ciclo."""
+    global _PAINEL_SNAP_ULTIMO_TS
+    if _PAINEL_SNAP_MOD is None or _GH_CLIENTE_MOD is None \
+            or not ZEUS_PAINEL_SNAPSHOT_ATIVO:
+        return False
+    if not _PAINEL_SNAP_LOCK.acquire(blocking=False):
+        return False
+    try:
+        cliente = _GH_CLIENTE_MOD.ClienteGitHub()
+        if not cliente.configurado:
+            log("[PainelSnapshot] sem ZEUS_GITHUB_TOKEN: nao publica")
+            return False
+        saldo_info = _seguro(consultar_saldo) or {}
+        saldo = saldo_info.get("saldo")
+        saldo_ts = time.time()
+        if saldo is None and _ULTIMO_SALDO.get("usdt") is not None:
+            saldo = _ULTIMO_SALDO["usdt"]
+            saldo_ts = _ULTIMO_SALDO.get("ts") or saldo_ts
+        if saldo is None:
+            est = _seguro(carregar_estado) or {}
+            saldo = est.get("saldo_usdt")
+            saldo_ts = est.get("saldo_ts") or saldo_ts
+        abertas = _seguro(_posicoes_abertas)  # None = desconhecida
+        info = _seguro(_leque_info_job) or {}
+        pares = [v.get("par") for v in info.get("vagas") or []
+                 if isinstance(v, dict) and v.get("par")]
+        if not pares:
+            pares = _seguro(_leque_pares_cache) or []
+        snap = _PAINEL_SNAP_MOD.montar_snapshot(
+            saldo=saldo, saldo_ts=saldo_ts, posicoes=abertas,
+            leque=pares, historico=list(_seguro(_hist_carregar) or []),
+            meta_dia=_seguro(_meta_dia_garantir), agora=time.time())
+        corpo = json.dumps(snap, ensure_ascii=False).encode("utf-8")
+        cliente.gravar_snapshot_painel(corpo)
+        _PAINEL_SNAP_ULTIMO_TS = time.time()
+        log("[PainelSnapshot] publicado (%s): saldo %s, liquido dia "
+            "%s, posicao %s, leque %s"
+            % (motivo, snap.get("saldo"), snap.get("liquido_dia"),
+               (snap.get("posicao") or {}).get("simbolo")
+               or ("desconhecida" if snap.get("posicao_desconhecida")
+                   else "nenhuma"),
+               ",".join(snap.get("leque") or [])))
+        return True
+    except Exception as exc:
+        log("[PainelSnapshot] erro ao publicar: %s: %s"
+            % (type(exc).__name__, exc))
+        return False
+    finally:
+        _PAINEL_SNAP_LOCK.release()
+
+
+def _painel_snapshot_loop():
+    """Thread dedicada: publica na partida, a cada ~5 min e quando
+    um evento de trade acorda (anti-spam no modulo)."""
+    while True:
+        try:
+            evento = _PAINEL_SNAP_EVENTO.is_set()
+            _PAINEL_SNAP_EVENTO.clear()
+            if _PAINEL_SNAP_MOD is not None and \
+                    _PAINEL_SNAP_MOD.deve_publicar(
+                        _PAINEL_SNAP_ULTIMO_TS, time.time(),
+                        evento=evento):
+                _painel_snapshot_publicar(
+                    "evento trade" if evento else "ciclo")
+        except Exception as exc:
+            try:
+                log("[PainelSnapshot] erro no loop: %s" % exc)
+            except Exception:
+                pass
+        _PAINEL_SNAP_EVENTO.wait(15)
+
+
 def _agente_equipe_ciclo():
     """Um poll do Zeus agente da equipe (issue #157) em thread propria.
 
@@ -15520,6 +15610,10 @@ def _ponte_trade_evento(evento, dados):
     prefixo PT (ler_resultado so aceita PT-/PM-), timeout 30 min. Nunca levanta; nunca
     atrasa o trade. Devolve o job_id ou None."""
     global _EVENTO_TRADE_SEQ
+    try:
+        _PAINEL_SNAP_EVENTO.set()  # painel reflete entrada/fecho ja
+    except Exception:
+        pass
     try:
         if not _ponte_trade_ativa():
             return None
@@ -19317,6 +19411,9 @@ def main():
     if _AGENTE_EQUIPE_MOD is not None and ZEUS_AGENTE_EQUIPE_ATIVO:
         threading.Thread(target=_agente_equipe_loop, daemon=True,
                          name="agente-equipe").start()
+    if _PAINEL_SNAP_MOD is not None and ZEUS_PAINEL_SNAPSHOT_ATIVO:
+        threading.Thread(target=_painel_snapshot_loop, daemon=True,
+                         name="painel-snapshot").start()
 
     offset = None
     # 409s seguidos: outro processo esta lendo com o mesmo token. Um
