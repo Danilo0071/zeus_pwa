@@ -8271,23 +8271,113 @@ def _sintetizar_bravo(pedaco, voz_brava, bravo, rate=1.0):
         return None
 
 
+def _normalizar_foto(texto):
+    import unicodedata as _ud
+    n = _ud.normalize("NFKD", (texto or "").lower())
+    return "".join(c for c in n if not _ud.combining(c))
+
+
+def _pedido_edicao_foto(texto):
+    """True p/ pedido de editar foto (troca fundo, melhora, remove...).
+
+    Deterministico, sem LLM: guarda que impede o pedido de cair na
+    conversa e sair recusa generica ("assistente de texto", indicar
+    PhotoRoom/Canva) — foi o que aconteceu em 13/12 com a foto +
+    fundo de praia. Mesma regra do bot (_pedido_edicao_foto)."""
+    import re as _re
+    n = _normalizar_foto(texto)
+    if not n.strip():
+        return False
+    _verbo = (r"(troca\w*|muda\w*|altera\w*|substitui\w*|coloca\w*|"
+              r"bota\w*|poe\w*|edita\w*|editar|melhora\w*|melhore\w*|"
+              r"aprimora\w*|remove\w*|remover|tira\w*|apaga\w*|"
+              r"adiciona\w*|acrescenta\w*|deixa\w*|faz\w*|transforma\w*|"
+              r"cria\w*|recorta\w*|desfoca\w*)")
+    _alvo = (r"(foto|imagem|fundo|cenario|praia|objeto|pessoa|roupa|"
+             r"ceu|ela|essa|isso|lado|jeito|assim)")
+    if _re.search(r"\b" + _verbo + r"\b[^.]{0,60}\b" + _alvo + r"\b", n):
+        return True
+    if _re.search(r"\bfundo\b[^.]{0,30}\b(praia|mar|montanha|cidade|"
+                  r"campo|floresta|por do sol|sol)\b", n):
+        return True
+    if _re.search(r"\b(quero|queria|poe|coloca)\b[^.]{0,40}"
+                  r"\b(foto|imagem)\b[^.]{0,40}\b(praia|fundo)\b", n):
+        return True
+    if _re.search(r"\bcomo se (eu )?(estivesse|fosse)\b[^.]{0,30}"
+                  r"\b(praia|mar)\b", n):
+        return True
+    return False
+
+
 def _anexo_e_edicao(texto):
     """True quando o texto com foto anexada pede EDICAO (ou video
-    a partir da foto). Mesma regra do bot (_foto_intencao).
-    Sem verbo de edicao, a foto + texto vai para a visao.
-    IMAGEM-NATURAL (item 6): "jeito"/"assim" tambem referenciam a
-    foto (so e chamada com foto anexada)."""
+    a partir da foto). Sem verbo de edicao, foto + texto vai para
+    a visao (pergunta sobre a foto)."""
     import re as _re
-    n = (texto or "").lower()
+    n = _normalizar_foto(texto)
     if _re.search(r"\b(video|videos|anima\w*|clipe|gif)\b", n):
         return True
-    return bool(
-        _re.search(r"\b(edita\w*|editar|coloca\w*|bota\w*|troca\w*|"
-                   r"muda\w*|melhora\w*|melhore\w*|tira\w*|remove\w*|"
-                   r"adiciona\w*|poe\w*|deixa\w*|faz\w*|cria\w*|"
-                   r"transforma\w*)\b", n)
-        and _re.search(r"\b(foto|imagem|ela|essa|praia|lado|fundo|jeito|assim)\b", n))
+    return _pedido_edicao_foto(texto)
 
+
+def _chat_editar_foto(prompt):
+    """Rota deterministica foto+pedido -> editor existente.
+
+    Devolve a resposta (str) quando e pedido de edicao/video da
+    foto — com foto pendente/anexada edita e entrega a midia em
+    cerebro_midia (inline no chat, com download); sem foto pede
+    pra enviar. None = nao e pedido de edicao, fluxo normal.
+    Nunca recusa generica, nunca indica app externo; falha do
+    editor e honesta e a foto original continua pendente."""
+    import re as _re
+    _n = _normalizar_foto(prompt)
+    _quer_video = bool(_re.search(
+        r"\b(video|videos|anima\w*|clipe|gif)\b", _n))
+    if not (_pedido_edicao_foto(prompt) or _quer_video):
+        return None
+    # Video sem referencia a foto/fundo e geracao comum: so trata
+    # aqui quando ha foto pendente ou pedido de edicao junto.
+    _pend = st.session_state.get("chat_foto_anexo") or {}
+    _foto = _pend.get("bytes")
+    if _foto and time.time() - float(_pend.get("ts") or 0) > 3600:
+        st.session_state.pop("chat_foto_anexo", None)
+        _foto = None
+    if not _foto:
+        if _quer_video and not _pedido_edicao_foto(prompt):
+            return None
+        return ("📷 Manda a foto aqui pelo 📷 que eu edito ela pra "
+                "você — pode mandar junto com o pedido (ex.: “troca "
+                "o fundo para uma praia”) ou mandar a foto e depois "
+                "o pedido.")
+    _log = []
+    try:
+        if _quer_video and not _pedido_edicao_foto(prompt):
+            _vid = make_video(prompt, _log, _foto)
+            if _vid:
+                st.session_state["cerebro_midia"] = (_vid, "video/mp4")
+                return "✅ Vídeo pronto — enviei acima."
+            return ("❌ Não consegui gerar o vídeo da foto agora. "
+                    + " | ".join(_log[-2:]))
+        _prompt_edit = (
+            "Edite a foto original conforme o pedido, preservando a "
+            "identidade, o rosto, a pose e a composicao das pessoas; "
+            "mude somente o que foi pedido, com iluminacao natural "
+            "combinando com o novo cenario. Pedido: " + str(prompt))
+        _out, _modo = editar_imagem(
+            _foto, _prompt_edit, "", _log, permitir_recriar=False)
+    except Exception as _exc:
+        _out, _modo = None, ""
+        _log.append(str(_exc)[:160])
+    if _out:
+        st.session_state["cerebro_midia"] = (_out, "image/png")
+        # Editada vira a pendente: proximo pedido edita ela.
+        st.session_state["chat_foto_anexo"] = {
+            "bytes": _out, "mime": "image/png", "ts": time.time()}
+        return "✅ Foto editada — enviei acima."
+    _erros = [l for l in _log if l.startswith("❌")]
+    return ("❌ Não consegui editar a foto agora"
+            + (": " + " | ".join(_erros[-2:]) if _erros else "")
+            + ". A foto continua aqui — tenta de novo em um minuto.")
 
 def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_rate):
     # O hash do HTML vai na key do componente também: quando o
@@ -10855,6 +10945,23 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", _hora_det)
         st.session_state.last_info = "🕐 Hora certa"
         return _hora_det
+
+    # FOTO+EDICAO deterministico (13/12): foto anexada/pendente +
+    # pedido (troca fundo, melhora, remove objeto) vai DIRETO pro
+    # editor existente e entrega a foto no chat; sem foto, pede
+    # pra enviar. Antes caia na LLM e saia recusa generica
+    # ("assistente de texto", indicar PhotoRoom/Canva) porque
+    # chat_foto_anexo nunca era consumido por ninguem.
+    _resp_foto = _chat_editar_foto(prompt)
+    if _resp_foto is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_foto})
+        add_message(sid, "assistant", _resp_foto)
+        st.session_state.last_info = "🖼️ Edição de foto"
+        return _resp_foto
 
     # Resposta a pergunta de faixa pendente ("1", "a primeira",
     # "toca a 2"): toca a faixa escolhida sem passar pelo detector

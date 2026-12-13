@@ -9461,7 +9461,7 @@ def _tg_tratar_voz(msg, chat_id):
 # Foto sem legenda fica pendente 10 min: a proxima mensagem com
 # intencao de edicao/video usa ela (ver _foto_intencao / tratar_update).
 _FOTO_PENDENTE = {}  # chat_id -> {"bytes": b, "ts": float}
-_FOTO_PENDENTE_TTL_SEG = 600
+_FOTO_PENDENTE_TTL_SEG = 3600  # 1h: foto + pedido depois nao expira em 10 min
 _VIDEO_JOBS = {}  # chat_id -> {"status": "gerando"|"pronto"|"erro", "ts": float}
 _MIDIA_TG_LIMITE_MB = 50  # Bot API: 50 MB por envio de video
 
@@ -9490,27 +9490,50 @@ def _bot_to_bytes(obj):
         return None
 
 
+def _pedido_edicao_foto(texto):
+    """True p/ pedido de editar foto (troca fundo, melhora, remove...).
+
+    Deterministico, sem LLM: e o guarda que impede o pedido de cair
+    na conversa e sair recusa generica ("assistente de texto",
+    indicar PhotoRoom/Canva). Cobre as frases naturais do Danilo:
+    "troca o fundo da foto para uma praia", "coloca fundo de praia
+    nessa foto", "melhore a foto", "remove o objeto da foto"."""
+    n = _assistente_normalizar(texto or "")
+    if not n:
+        return False
+    _verbo = (r"(troca\w*|muda\w*|altera\w*|substitui\w*|coloca\w*|"
+              r"bota\w*|poe\w*|edita\w*|editar|melhora\w*|melhore\w*|"
+              r"aprimora\w*|remove\w*|remover|tira\w*|apaga\w*|"
+              r"adiciona\w*|acrescenta\w*|deixa\w*|faz\w*|transforma\w*|"
+              r"cria\w*|recorta\w*|desfoca\w*)")
+    _alvo = (r"(foto|imagem|fundo|cenario|praia|objeto|pessoa|roupa|"
+             r"ceu|ela|essa|isso|lado|jeito|assim)")
+    if re.search(r"\b" + _verbo + r"\b[^.]{0,60}\b" + _alvo + r"\b", n):
+        return True
+    if re.search(r"\bfundo\b[^.]{0,30}\b(praia|mar|montanha|cidade|"
+                 r"campo|floresta|por do sol|sol)\b", n):
+        return True
+    if re.search(r"\b(quero|queria|poe|coloca)\b[^.]{0,40}"
+                 r"\b(foto|imagem)\b[^.]{0,40}\b(praia|fundo)\b", n):
+        return True
+    if re.search(r"\bcomo se (eu )?(estivesse|fosse)\b[^.]{0,30}"
+                 r"\b(praia|mar)\b", n):
+        return True
+    return False
+
+
 def _foto_intencao(texto):
     """'video' | 'editar' | None, pela mensagem (normalizada).
 
-    Com foto pendente, a proxima mensagem vira a instrucao. Exige
-    verbo de edicao/video + referencia a foto/ela -- "qual meu
+    Com foto pendente, a proxima mensagem vira a instrucao. Pedido
+    de edicao (ver _pedido_edicao_foto) sempre casa; "qual meu
     saldo?" nao casa e segue o fluxo normal."""
     n = _assistente_normalizar(texto or "")
     if re.search(r"\b(video|videos|anima\w*|clipe|gif)\b", n):
         return "video"
-    # IMAGEM-NATURAL (item 6): "jeito"/"assim" tambem referenciam a
-    # foto — esta funcao so e chamada com foto (pendente ou com
-    # legenda), entao "deixa desse jeito" / "faz assim" sao instrucao
-    # de edicao, nao conversa.
-    if (re.search(r"\b(edita\w*|editar|coloca\w*|bota\w*|troca\w*|"
-                  r"muda\w*|melhora\w*|melhore\w*|tira\w*|remove\w*|"
-                  r"adiciona\w*|poe\w*|deixa\w*|faz\w*|cria\w*|"
-                  r"transforma\w*)\b", n)
-            and re.search(r"\b(foto|imagem|ela|essa|praia|lado|fundo|jeito|assim)\b", n)):
+    if _pedido_edicao_foto(texto):
         return "editar"
     return None
-
 
 def _bot_editar_foto(foto_bytes, prompt):
     """Edita a FOTO ORIGINAL (cascata Gemini -> OpenRouter -> HF).
@@ -9730,11 +9753,19 @@ def _tg_foto_executar(foto_bytes, instrucao, chat_id):
             descricao="edicao de foto no Telegram",
             tags=["midia", "editar", "telegram"])
         if res.get("ok") and res.get("midia"):
+            # Foto editada vira a pendente: o proximo pedido edita
+            # ela (iteracao natural), sem reenviar a foto.
+            _FOTO_PENDENTE[str(chat_id)] = {
+                "bytes": res["midia"], "ts": time.time()}
             _tg_enviar_midia(res["midia"], res.get("mime") or "image/png",
                              chat_id)
             _tg_enviar_com_voz("✅ Foto editada — enviei acima.",
                                chat_id=chat_id)
         else:
+            # Falha honesta, sem recusa generica nem app externo; a
+            # foto original continua pendente p/ tentar de novo.
+            _FOTO_PENDENTE[str(chat_id)] = {
+                "bytes": foto_bytes, "ts": time.time()}
             # IMAGEM-NATURAL (item 6): res["erro"] ja vem explicado em
             # linguagem plaina (com o limite, quando for o caso); o
             # prefixo generico e o aviso de limite so entram quando a
@@ -9762,7 +9793,13 @@ def _tg_tratar_foto(msg, chat_id):
     Devolve None sempre (ja respondeu dentro). Nunca levanta."""
     fotos = msg.get("photo") or []
     if not fotos:
-        return None
+        # Foto enviada como arquivo/documento (image/*) tambem e foto:
+        # sem isto a legenda caia na LLM e saia recusa generica.
+        _doc = msg.get("document") or {}
+        if str(_doc.get("mime_type") or "").startswith("image/"):
+            fotos = [_doc]
+        else:
+            return None
     maior = fotos[-1]
     file_id = maior.get("file_id") or ""
     tamanho = int(maior.get("file_size") or 0)
@@ -19087,6 +19124,9 @@ def tratar_update(att):
     # filtro de idade das mensagens de texto/voz. _tg_tratar_foto
     # ja responde dentro (edita/anima ou pergunta o que fazer).
     _fotos = msg.get("photo") or []
+    _doc_img = msg.get("document") or {}
+    if not _fotos and str(_doc_img.get("mime_type") or "").startswith("image/"):
+        _fotos = [_doc_img]
     if _fotos:
         if not chat_id:
             return
@@ -19117,9 +19157,17 @@ def tratar_update(att):
         _int_foto = _foto_intencao(texto)
         if _int_foto is not None:
             _bytes_foto = _pend_foto.get("bytes")
-            _FOTO_PENDENTE.pop(str(chat_id), None)
             _tg_foto_executar(_bytes_foto, texto, chat_id)
             return
+    elif _pedido_edicao_foto(texto):
+        # Pedido de edicao sem foto: pede a foto aqui, deterministico.
+        # Nunca cai na LLM (recusa "assistente de texto" / app externo).
+        _tg_responder_com_voz(
+            "📷 Manda a foto aqui que eu edito ela pra você — pode "
+            "mandar com a legenda do pedido (ex.: “troca o fundo "
+            "para uma praia”) ou mandar a foto e depois o pedido.",
+            chat_id)
+        return
 
     # Resposta a pergunta de faixa pendente ("1", "a primeira",
     # "toca a 2"): toca a faixa escolhida. Devolve None sem pendente
