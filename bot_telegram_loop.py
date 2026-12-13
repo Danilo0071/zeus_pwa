@@ -17418,12 +17418,18 @@ def _assistente_responder_interno(texto, chat_id):
     # externo nunca cai pra LLM -- excecao ou modulo ausente vira
     # resposta deterministica, nao conteudo fabricado.
     _n_gh = _assistente_normalizar(texto)
-    if ("github" in _n_gh or "repositorio" in _n_gh
+    # v4: follow-up curto ("vc procura") e busca ampla tambem
+    # entram no modulo -- nunca LLM/recusa.
+    _gh_followup = _n_gh.strip(" .!?") in (
+        "vc procura", "voce procura", "procura vc", "procura ai",
+        "busca ai", "vc busca", "procura", "busca")
+    if (_gh_followup or "github" in _n_gh or "repositorio" in _n_gh
             or "repo " in _n_gh or "script" in _n_gh
             or "codigo" in _n_gh or "arquivo" in _n_gh):
         if _GITHUB_PUBLICO_MOD is not None:
             try:
-                _resp_gh = _GITHUB_PUBLICO_MOD.responder_pedido(texto)
+                _resp_gh = _GITHUB_PUBLICO_MOD.responder_pedido(
+                    texto, busca_web=lambda q: buscar_web(q, uso="criador"))
             except Exception:
                 _resp_gh = ("Tentei buscar isso no GitHub agora e "
                             "a busca falhou aqui dentro. Nao vou "

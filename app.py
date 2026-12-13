@@ -1785,7 +1785,8 @@ def _zf_nl_responder(prompt):
     # resposta deterministica, nao conteudo fabricado.
     try:
         if _github_publico is not None:
-            _resp_gh = _github_publico.responder_pedido(prompt)
+            _resp_gh = _github_publico.responder_pedido(
+                prompt, busca_web=lambda q: buscar_web(q))
             if _resp_gh is not None:
                 return _resp_gh, "📂 Repositório público"
         else:
