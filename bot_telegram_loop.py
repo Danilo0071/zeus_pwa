@@ -14057,7 +14057,8 @@ def _agente_equipe_ciclo():
         # bootstrap/pulou/vazio eram silencio e ninguem sabia se ele
         # tinha lido a issue).
         log("[AgenteEquipe] poll: %s status=%s" % (_res, agente.status()))
-        if _res.get("processados") or _res.get("inicializado"):
+        if (_res.get("processados") or _res.get("inicializado")
+                or _res.get("recuperados")):
             if not b2_salvar("memoria/agente_equipe.json",
                              _AGENTE_EQUIPE_STORAGE):
                 log("[AgenteEquipe] FALHA ao salvar watermark no B2/R2: "
@@ -14099,6 +14100,47 @@ def _agente_equipe_status_responder(texto):
                _st["ultimo_resultado"],
                (", ultimo erro: " + str(_st["ultimo_erro"]))
                if _st["ultimo_erro"] else ""))
+
+
+def _agente_equipe_falar_responder(texto):
+    """'pergunta/fala/manda pra Muse/Manos/equipe ...' -> posta DIRETO
+    na issue #157 assinado **Zeus:** e confirma. Deterministico, antes
+    da LLM (13/12 16:40 a LLM perguntou 'qual mensagem devo enviar ao
+    Muse?' em vez de postar). None = nao e comando pra equipe."""
+    if _AGENTE_EQUIPE_MOD is None:
+        return None
+    try:
+        _cmd = _AGENTE_EQUIPE_MOD.comando_equipe(texto)
+    except Exception:
+        return None
+    if _cmd is None:
+        return None
+    if not ZEUS_AGENTE_EQUIPE_ATIVO:
+        return ("Agente da equipe desligado "
+                "(ZEUS_AGENTE_EQUIPE_ATIVO=0): nada foi postado.")
+    try:
+        cliente = _GH_CLIENTE_MOD.ClienteGitHub()
+        if not cliente.configurado:
+            return ("Sem ZEUS_GITHUB_TOKEN no ambiente: nao consigo "
+                    "postar na issue #157. Nada foi postado.")
+        _resp = _AGENTE_EQUIPE_MOD.responder_comando_equipe(
+            texto, cliente.comentar_equipe)
+        log("[AgenteEquipe] post direto p/ %s: %s"
+            % (_cmd.get("destinatario"), (_resp or "")[:160]))
+        if _resp and _resp.startswith("Postei"):
+            _AGENTE_EQUIPE_STORAGE["ultimo_post_direto"] = {
+                "ts": time.time(), "destinatario": _cmd.get("destinatario"),
+                "corpo": _cmd.get("corpo")}
+            try:
+                b2_salvar("memoria/agente_equipe.json",
+                          _AGENTE_EQUIPE_STORAGE)
+            except Exception:
+                pass
+        return _resp
+    except Exception as exc:
+        log("[AgenteEquipe] erro no post direto: %s" % exc)
+        return ("Nao consegui postar na issue #157 (%s). "
+                "Nada foi confirmado." % exc)
 
 
 def _assistente_pensador_responder(texto):
@@ -18928,6 +18970,10 @@ def tratar_update(att):
     _resp_agente = _agente_equipe_status_responder(texto)
     if _resp_agente is not None:
         _tg_responder_com_voz(_resp_agente, chat_id)
+        return
+    _resp_falar = _agente_equipe_falar_responder(texto)
+    if _resp_falar is not None:
+        _tg_responder_com_voz(_resp_falar, chat_id)
         return
     _resp_auto = _autonomia_total_responder(texto)
     if _resp_auto is not None:
