@@ -9507,7 +9507,7 @@ def _pedido_edicao_foto(texto):
               r"adiciona\w*|acrescenta\w*|deixa\w*|faz\w*|transforma\w*|"
               r"cria\w*|recorta\w*|desfoca\w*)")
     _alvo = (r"(foto|imagem|fundo|cenario|praia|objeto|pessoa|roupa|"
-             r"ceu|ela|essa|isso|lado|jeito|assim)")
+             r"ceu|ela|essa|isso|lado|jeito|assim|eu|me|mim|chuva|chuvosa|chuvoso|neve)")
     if re.search(r"\b" + _verbo + r"\b[^.]{0,60}\b" + _alvo + r"\b", n):
         return True
     if re.search(r"\bfundo\b[^.]{0,30}\b(praia|mar|montanha|cidade|"
@@ -9518,6 +9518,23 @@ def _pedido_edicao_foto(texto):
         return True
     if re.search(r"\bcomo se (eu )?(estivesse|fosse)\b[^.]{0,30}"
                  r"\b(praia|mar)\b", n):
+        return True
+
+    _cena = (r"(praia|mar|oceano|montanha|cidade|campo|floresta|"
+             r"deserto|neve|chuva|chuvosa|chuvoso|tempestade|"
+             r"por do sol|festa|espaco|lua|rio|lago|parque|rua)")
+    if re.search(r"\b(coloca\w*|poe\w*|bota\w*|quero|queria|"
+                  r"deixa\w*|faz\w*|manda\w*|leva\w*|transforma\w*)"
+                  r"\b[^.]{0,50}\b" + _cena + r"\b", n):
+        return True
+    if re.search(r"^\s*(fundo\s+|numa\s+|num\s+|na\s+|no\s+|em\s+)?" + _cena +
+                  r"(\s+(chuvosa|chuvoso|ensolarada|ensolarado|"
+                  r"ao por do sol|de noite|de dia))?\s*[.!]?\s*$", n):
+        return True
+    if re.search(r"\b(eu|me|mim|essa foto|a foto)\b[^.]{0,30}"
+                  r"\b(num|numa|no|na|em)\b[^.]{0,25}\b" + _cena + r"\b", n):
+        return True
+    if re.search(r"\b" + _cena + r"\b[^.]{0,25}\b(fundo|foto|imagem)\b", n):
         return True
     return False
 
@@ -9532,6 +9549,14 @@ def _foto_intencao(texto):
     if re.search(r"\b(video|videos|anima\w*|clipe|gif)\b", n):
         return "video"
     if _pedido_edicao_foto(texto):
+        return "editar"
+    # Foto pendente + cena solta ("praia chuvosa"): edita direto.
+    if re.search(r"\b(praia|mar|oceano|montanha|cidade|campo|"
+                 r"floresta|deserto|neve|chuva|chuvosa|chuvoso|"
+                 r"tempestade|festa|por do sol|rio|lago|parque)\b",
+                 n) and not re.search(
+                     r"\b(qual|quem|onde|quando|o que|descreve|"
+                     r"analisa|acha|parece)\b", n):
         return "editar"
     return None
 
@@ -9745,7 +9770,14 @@ def _tg_foto_executar(foto_bytes, instrucao, chat_id):
 
     def _rodar_edicao():
         try:
-            res = _bot_editar_foto(foto_bytes, instrucao)
+            res = _bot_editar_foto(
+                foto_bytes,
+                "Edite a foto original conforme o pedido, preservando "
+                "identidade, rosto e pose; mude somente o pedido, com "
+                "iluminacao natural do novo cenario. Execute "
+                "diretamente: nao ofereca opcoes, nao pergunte estilo, "
+                "nao responda em ingles; entregue a foto editada. "
+                "Pedido: " + str(instrucao))
         except Exception as e:
             res = {"ok": False, "erro": str(e)[:200]}
         _catalogo_registrar_bot(
@@ -14546,6 +14578,20 @@ def _assistente_anti_recusa(texto, resposta, chat_id):
                 return _honesta
         except Exception:
             pass
+    # Anti-ingles foto: opcoes em ingles p/ pedido de foto nao
+    # saem; com foto pendente executa, sem foto pede em pt-BR.
+    try:
+        _rl = (resposta or "").lower()
+        if ("would you like" in _rl or "here are" in _rl
+                or "options to" in _rl) and _pedido_edicao_foto(texto):
+            _pend = _FOTO_PENDENTE.get(str(chat_id)) or {}
+            if _pend.get("bytes"):
+                _tg_foto_executar(_pend["bytes"], texto, chat_id)
+                return "🖼️ Editando a foto direto — te mando ela aqui."
+            return ("📷 Manda a foto aqui que eu edito direto pra "
+                    "você, sem opções.")
+    except Exception:
+        pass
     if _ANTI_RECUSA_MOD is None or not resposta:
         return resposta
     try:
