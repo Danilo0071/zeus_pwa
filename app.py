@@ -1780,13 +1780,43 @@ def _zf_nl_responder(prompt):
         return _duplo_resp, _duplo_info
     # Repositorio PUBLICO do GitHub: deterministico, antes da LLM
     # (conserto 13/12 -- o pedido caia na LLM e ela recusava).
+    # v3 anti-alucinacao (13/12 13:11, arquivo inventado): pedido
+    # externo nunca cai pra LLM -- excecao ou modulo ausente vira
+    # resposta deterministica, nao conteudo fabricado.
     try:
         if _github_publico is not None:
             _resp_gh = _github_publico.responder_pedido(prompt)
             if _resp_gh is not None:
                 return _resp_gh, "📂 Repositório público"
+        else:
+            _n_gh = str(prompt or "").lower()
+            if (any(_w in _n_gh for _w in
+                    ("github", "repositório", "repositorio",
+                     "script", "código", "codigo", "arquivo"))
+                    and any(_v in _n_gh for _v in
+                            ("busca", "traz", "traga", "procura",
+                             "cole", "cola", "baixa", "pega", "vai"))):
+                return ("A busca de repositório público está "
+                        "indisponível neste momento aqui dentro. "
+                        "Não vou inventar o conteúdo: tenta de "
+                        "novo em um minuto, ou me manda o link "
+                        "que eu trago com a fonte."), \
+                    "📂 Repositório público"
     except Exception:
-        pass
+        _n_gh = str(prompt or "").lower()
+        if not (any(_w in _n_gh for _w in
+                    ("github", "repositório", "repositorio",
+                     "script", "código", "codigo", "arquivo"))
+                and any(_v in _n_gh for _v in
+                        ("busca", "traz", "traga", "procura",
+                         "cole", "cola", "baixa", "pega", "vai"))):
+            pass
+        else:
+            return ("Tentei buscar isso no GitHub agora e a busca "
+                    "falhou aqui dentro. Não vou inventar o "
+                    "conteúdo: tenta de novo em um minuto, ou me "
+                    "manda o link do repositório que eu trago com "
+                    "a fonte."), "📂 Repositório público"
     # MODO CRIADOR (so chat): a frase explicita no turno liga o modo e
     # repassa ao detector de intencao (com o modo ativo, o desvio de
     # noticias dark web nao acontece). Sem a frase, nada muda.

@@ -17414,17 +17414,32 @@ def _assistente_responder_interno(texto, chat_id):
     # e ANTES da LLM -- conserto 13/12, quando o pedido caia na LLM
     # e ela recusava ("nao consigo acessar repositorios externos").
     # Pre-filtro barato; conversa normal devolve None e segue.
-    if _GITHUB_PUBLICO_MOD is not None:
-        _n_gh = _assistente_normalizar(texto)
-        if ("github" in _n_gh or "repositorio" in _n_gh
-                or "repo " in _n_gh or "script" in _n_gh
-                or "codigo" in _n_gh):
+    # v3 anti-alucinacao (13/12 13:11, arquivo inventado): pedido
+    # externo nunca cai pra LLM -- excecao ou modulo ausente vira
+    # resposta deterministica, nao conteudo fabricado.
+    _n_gh = _assistente_normalizar(texto)
+    if ("github" in _n_gh or "repositorio" in _n_gh
+            or "repo " in _n_gh or "script" in _n_gh
+            or "codigo" in _n_gh or "arquivo" in _n_gh):
+        if _GITHUB_PUBLICO_MOD is not None:
             try:
                 _resp_gh = _GITHUB_PUBLICO_MOD.responder_pedido(texto)
             except Exception:
-                _resp_gh = None
+                _resp_gh = ("Tentei buscar isso no GitHub agora e "
+                            "a busca falhou aqui dentro. Nao vou "
+                            "inventar o conteudo: tenta de novo em "
+                            "um minuto, ou me manda o link do "
+                            "repositorio que eu trago com a fonte.")
             if _resp_gh is not None:
                 return _resp_gh
+        elif any(_v in _n_gh for _v in
+                 ("busca", "traz", "traga", "procura", "cole",
+                  "cola", "baixa", "pega", "vai")):
+            return ("A busca de repositorio publico esta "
+                    "indisponivel neste momento aqui dentro. Nao "
+                    "vou inventar o conteudo: tenta de novo em um "
+                    "minuto, ou me manda o link que eu trago com "
+                    "a fonte.")
 
     # Pensador ("o que voce pensou?", "suas ideias", "aprova a
     # ideia 1"): modulo proprio (agentes/zeus_pensador.py). Pre-filtro
