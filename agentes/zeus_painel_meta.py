@@ -365,8 +365,41 @@ _CSS_PAINEL = """
  margin-left:8px}
 .zpm-margem-val{font-size:17px;font-weight:700;color:#fff}
 .zpm-margem-sub{color:#8b94a9;font-size:13px;margin-top:2px}
+
+/* Controles do painel (botoes/data do Streamlit) em pill escura,
+   escopados SO neste painel: container .st-key-zpm-painel e chaves
+   dos widgets painel_meta_* — nao vaza pro resto do app. */
+.st-key-zpm-painel{max-width:640px;margin:0 auto}
+.st-key-zpm-painel [data-testid="stButton"] button,
+.st-key-painel_meta_atualizar button,.st-key-painel_meta_ant button,
+.st-key-painel_meta_prox button,.st-key-painel_meta_hoje button{
+ background:#1d2740!important;color:#e8ecf4!important;
+ border:1px solid #2c3a5c!important;border-radius:99px!important;
+ padding:6px 14px!important;font-weight:600!important;
+ box-shadow:none!important;min-height:38px}
+.st-key-zpm-painel [data-testid="stButton"] button:hover,
+.st-key-painel_meta_atualizar button:hover,
+.st-key-painel_meta_ant button:hover,
+.st-key-painel_meta_prox button:hover,
+.st-key-painel_meta_hoje button:hover{
+ background:#263453!important;color:#fff!important;
+ border-color:#3a4c78!important}
+.st-key-zpm-painel [data-testid="stButton"] button:disabled,
+.st-key-painel_meta_prox button:disabled,
+.st-key-painel_meta_hoje button:disabled{
+ background:#141c2e!important;color:#5b657d!important;
+ border-color:#232f4a!important;opacity:.65}
+.st-key-zpm-painel [data-testid="stDateInput"] input,
+.st-key-zpm-painel [data-baseweb="input"],
+.st-key-zpm-painel [data-baseweb="base-input"]{
+ background:#1d2740!important;color:#e8ecf4!important;
+ border-color:#2c3a5c!important;border-radius:99px!important}
+.st-key-zpm-painel [data-testid="stDateInput"] svg{fill:#8b94a9!important}
 </style>
 """
+
+
+CSS_CONTROLES = _CSS_PAINEL
 
 
 def montar_html(p):
@@ -423,6 +456,24 @@ def montar_html(p):
         'style="width:%.1f%%"></div></div>%s'
         % (selo, numero, barra_cls, barra_pct, falta_html))
 
+    rec = p.get("recuperacao")
+    if rec and rec.get("falta_anterior"):
+        total = rec["falta_anterior"]
+        feito = max(0.0, liquido or 0.0)
+        resta = max(0.0, total - feito)
+        if resta <= 0:
+            rec_val = "recuperado ✅ de %s" % _fmt_usd(total)
+        else:
+            rec_val = "faltam %s de %s" % (_fmt_usd(resta),
+                                           _fmt_usd(total))
+        partes.append(
+            '<div class="zpm-divisoria"></div><div class="zpm-rec">'
+            '<div>Recuperação do<br>que faltou</div>'
+            '<div class="zpm-rec-val">%s</div></div>'
+            '<div class="zpm-trilho zpm-trilho-fino">'
+            '<div class="zpm-barra-rec" style="width:%.1f%%"></div>'
+            '</div>' % (esc(rec_val), _pct(feito, total)))
+
     # Margem que falta para bater a meta + % sobre o saldo do
     # inicio do dia (conta do painel da Muse): diminui conforme
     # o lucro entra; em dia negativo sobe, em vermelho.
@@ -458,23 +509,6 @@ def montar_html(p):
             '%s</span><div class="zpm-margem-sub">%s</div></div>'
             '</div>' % (cor_m, esc(marg_val), esc(marg_sub)))
 
-    rec = p.get("recuperacao")
-    if rec and rec.get("falta_anterior"):
-        total = rec["falta_anterior"]
-        feito = max(0.0, liquido or 0.0)
-        resta = max(0.0, total - feito)
-        if resta <= 0:
-            rec_val = "recuperado ✅ de %s" % _fmt_usd(total)
-        else:
-            rec_val = "faltam %s de %s" % (_fmt_usd(resta),
-                                           _fmt_usd(total))
-        partes.append(
-            '<div class="zpm-divisoria"></div><div class="zpm-rec">'
-            '<div>Recuperação do<br>que faltou</div>'
-            '<div class="zpm-rec-val">%s</div></div>'
-            '<div class="zpm-trilho zpm-trilho-fino">'
-            '<div class="zpm-barra-rec" style="width:%.1f%%"></div>'
-            '</div>' % (esc(rec_val), _pct(feito, total)))
     partes.append('</div>')
 
     # Saldo + Posicao lado a lado.
