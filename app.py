@@ -9378,12 +9378,12 @@ def _zf_painel_meta_dia():
 def _zf_painel_snapshot():
     """Snapshot publico do painel (painel/snapshot.json no GitHub,
     publicado pelo bot a cada ~5 min): fallback SEM segredo quando
-    B2 esta no cap e o R2 nao responde no app. Cache 120 s na sessao
+    B2 esta no cap e o R2 nao responde no app. Cache 60 s na sessao
     + ultimo bom global. None = sem snapshot utilizavel."""
     try:
         agora = time.time()
         cache = st.session_state.get("_zf_painel_snapshot") or {}
-        if cache.get("dados") and (agora - float(cache.get("ts") or 0)) < 120:
+        if cache.get("dados") and (agora - float(cache.get("ts") or 0)) < 60:
             return cache["dados"]
         url = (getattr(_zf_painel_snap_mod, "URL_RAW", None)
                or "https://raw.githubusercontent.com/Danilo0071/"
@@ -9411,6 +9411,44 @@ def _zf_painel_snapshot():
         return None
 
 
+def _zf_painel_sem_aviso_se_recente(bloco, agora=None, snap_ts=None):
+    """Snapshot do bot e fonte NORMAL do painel, nao erro: leitura
+    com ate 10 min mostra so 'Leitura das HH:MM - registros do
+    Zeus', sem o aviso 'leitura ao vivo falhou' (que assustava o
+    Danilo com os valores certos na tela, 13/12 17:28). Aviso so
+    quando a leitura passa de 10 min. Devolve copia sem _stale_ts
+    se recente; bloco intacto se velho/sem hora provavel."""
+    try:
+        if not isinstance(bloco, dict) or not bloco.get("_stale_ts"):
+            return bloco
+        agora = float(agora) if agora is not None else time.time()
+        ts = None
+        try:
+            ts = float(snap_ts) if snap_ts is not None else None
+        except (TypeError, ValueError):
+            ts = None
+        if ts is None:
+            # _stale_ts vem 'dd/mm HH:MM' (BR, sem ano): assume o
+            # ano corrente em BR; se cair no futuro, e do ano
+            # anterior (virada de ano).
+            from datetime import datetime as _dt, timedelta as _td
+            from datetime import timezone as _tz
+            _br = _dt.fromtimestamp(agora, tz=_tz.utc) - _td(hours=3)
+            _lido = _dt.strptime(str(bloco["_stale_ts"]).strip(),
+                                 "%d/%m %H:%M").replace(
+                                     year=_br.year, tzinfo=_tz.utc)
+            ts = (_lido + _td(hours=3)).timestamp()
+            if ts > agora + 300:
+                ts = (_lido.replace(year=_br.year - 1)
+                      + _td(hours=3)).timestamp()
+        if -300 <= agora - ts <= 600:
+            bloco = dict(bloco)
+            bloco.pop("_stale_ts", None)
+        return bloco
+    except Exception:
+        return bloco
+
+
 def _zf_painel_meta_render():
     """Painel da meta do trade: saldo, liquido do dia, quanto falta
     para os US$ 15, recuperacao, posicao/leque (hoje) e trades do
@@ -9431,17 +9469,28 @@ def _zf_painel_meta_render():
         _bloco_fraco = (not isinstance(bloco, dict) or not bloco
                         or (bloco.get("saldo") or {}).get("valor")
                         is None)
-        if historico is None or _bloco_fraco or meta_dia is None:
+        _snap_ts = None
+        if (historico is None or _bloco_fraco or meta_dia is None
+                or (isinstance(bloco, dict)
+                    and bloco.get("_stale_ts"))):
             snap = _zf_painel_snapshot()
             if snap:
+                _snap_ts = snap.get("ts")
                 if historico is None and isinstance(
                         snap.get("historico"), list):
                     historico = snap["historico"]
-                if _bloco_fraco and _zf_painel_snap_mod is not None:
+                if ((_bloco_fraco or (isinstance(bloco, dict)
+                                      and bloco.get("_stale_ts")))
+                        and _zf_painel_snap_mod is not None):
                     bloco = _zf_painel_snap_mod.bloco_do_snapshot(snap)
                 if meta_dia is None and isinstance(
                         snap.get("meta_dia"), dict):
                     meta_dia = snap["meta_dia"]
+        # Snapshot <=10 min = leitura normal, sem aviso de erro;
+        # >10 min mantem o aviso com a hora (honesto, sem assustar
+        # a toa quando os valores estao frescos).
+        bloco = _zf_painel_sem_aviso_se_recente(
+            bloco, snap_ts=_snap_ts)
         try:
             p = pm.montar_painel(historico, bloco, dia, hoje=hoje,
                                  meta_dia=meta_dia)
