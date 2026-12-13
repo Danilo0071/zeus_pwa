@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-234621-156B",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Manter leque ENA+LTC. IDOL +4 ja +22,85%/24h e pump esticado sem catalisador fresco nos dados (padrao BARD: perseguir topo); SKYAI -4 ja -20,21%/24h e short pos-dump no fundo. Setup fraco/esticado nao gasta vaga (poucas entradas, valores altos); sem R:R liquido >=1,8x demonstrado. ENA segue na zona de correcao aguardando volume >=0,85x.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-13T00:05:23-03:00"
+}
