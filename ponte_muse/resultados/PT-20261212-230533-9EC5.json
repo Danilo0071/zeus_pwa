@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261212-230533-9EC5",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "Manter leque ENA+LTC (LTC em posição aberta desde 22:57). SQD SELL -4 é short pós-dump (-20,88%/24h, no fundo) — fora pela regra de não shortar fundo; TNSR BUY +3 já +30,01%/24h, pump esticado sem correção. Nenhum setup estudado de grande chance com R:R líquido >=1,8x; poucas entradas, valores altos — não gastar vaga.",
+    "destravar": null
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-12T23:24:54-03:00"
+}
