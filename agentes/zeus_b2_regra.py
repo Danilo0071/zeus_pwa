@@ -280,6 +280,17 @@ ALLOWLIST_EXATA = {
         "intervalo_min_seg": 0,
         "retencao": "permanente; 1 registro (o dia corrente)",
     },
+    # Pensador (loop de autonomia, 2026-12-13): propostas que ele
+    # gera sozinho quando ocioso e sem posicao aberta; teto 20
+    # propostas/64 KB, ciclo no maximo 1x/6h (escrita rara).
+    "memoria/pensador.json": {
+        "proposito": "Propostas do Pensador (ideia/correcao/tarefa) e decisoes do Danilo.",
+        "leitor": "agentes/zeus_pensador.py: carregar_pensador; "
+                  "bot: _pensador_ciclo/_assistente_pensador_responder",
+        "max_bytes": 64 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; teto 20 propostas (MAX_PROPOSTAS)",
+    },
     # Notas do usuario (captura autonoma, sem palavra magica,
     # 2026-12-11): mesmo molde dos gastos — 5 campos, teto 256 KB,
     # sem intervalo minimo (cada nota e uma escrita do usuario, como
@@ -600,6 +611,7 @@ TTL_LEITURA_SEG = {
     "memoria/gastos.json": 300,
     "memoria/estoque.json": 300,
     "memoria/meta_dia.json": 300,
+    "memoria/pensador.json": 300,
     "memoria/google_token.json": 300,
     "memoria/fatos.json": 300,
     "memoria/perfil.json": 300,

@@ -80,6 +80,15 @@ except Exception:
     _META_DIA_MOD = None
 ZEUS_META_DIA_OK = _META_DIA_MOD is not None
 try:
+    import zeus_pensador as _PENSADOR_MOD
+except Exception:
+    _PENSADOR_MOD = None
+ZEUS_PENSADOR_OK = _PENSADOR_MOD is not None
+# Pensador (loop de autonomia): ciclo leve que so PROPOE, dorme com
+# posicao aberta. Desligar: ZEUS_PENSADOR_ATIVO=0 no ambiente do bot.
+ZEUS_PENSADOR_ATIVO = os.getenv("ZEUS_PENSADOR_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
+_PENSADOR_LOCK = threading.Lock()
+try:
     import zeus_notas as _NOTAS_MOD
 except Exception:
     _NOTAS_MOD = None
@@ -13873,6 +13882,74 @@ def _assistente_meta_dia_responder(texto):
         return "Não consegui ajustar a meta agora. Tenta de novo em um minuto."
 
 
+def _pensador_ciclo():
+    """Um ciclo do Pensador em thread propria (nunca trava o loop/
+    ponte): dorme com posicao aberta ou desconhecida, sem LLM se o
+    contexto nao mudou, no maximo 1 proposta. So propoe; nunca
+    executa, nunca mexe em trade/codigo/segredo."""
+    if _PENSADOR_MOD is None or not ZEUS_PENSADOR_ATIVO:
+        return
+    if not _PENSADOR_LOCK.acquire(blocking=False):
+        return
+    try:
+        abertas = _seguro(_posicoes_abertas)
+        posicao_aberta = None if abertas is None else bool(abertas)
+        dados, _erro, _ex = _PENSADOR_MOD.carregar_pensador(
+            _assistente_b2_get, _assistente_b2_existe)
+        pendentes = [p["titulo"] for p in (dados or {}).get("propostas", [])
+                     if p.get("estado") == "proposta"]
+        contexto = _PENSADOR_MOD.montar_contexto(
+            historico=_meta_dia_historico() or [],
+            licoes=_seguro(carregar_licoes_trades) or {},
+            pendentes=pendentes,
+            meta_dia=_seguro(_meta_dia_garantir))
+        acao, detalhe = _PENSADOR_MOD.ciclo_pensador(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put,
+            llm_fn=lambda prompt: _assistente_llm_fn(prompt, "pensador"),
+            contexto=contexto, posicao_aberta=posicao_aberta,
+            agora=_assistente_agora_brasilia())
+        if acao == "proposta":
+            log("[Pensador] proposta %s: %s" % (detalhe.get("id"),
+                                                detalhe.get("titulo")))
+            _seguro(_tg_enviar_com_voz,
+                    "🧠 Pensei numa coisa enquanto o trade estava sem "
+                    "posição:\n\n%d. [%s] %s\n%s\n\nResponda "
+                    "\"aprova a ideia %d\" ou \"recusa a ideia %d\"."
+                    % (detalhe["id"], detalhe["tipo"], detalhe["titulo"],
+                       detalhe["texto"], detalhe["id"], detalhe["id"]))
+        elif acao == "erro":
+            log("[Pensador] ciclo sem proposta: %s" % detalhe)
+    except Exception as exc:
+        try:
+            log("[Pensador] erro no ciclo: %s" % exc)
+        except Exception:
+            pass
+    finally:
+        _PENSADOR_LOCK.release()
+
+
+def _assistente_pensador_responder(texto):
+    """Comando natural do Pensador ("o que voce pensou?", "aprova a
+    ideia 1"). Devolve a resposta ou None se nao for comando."""
+    if _PENSADOR_MOD is None:
+        return None
+    try:
+        if _PENSADOR_MOD.parse_comando_pensador(texto) is None:
+            return None
+        _ok, msg = _PENSADOR_MOD.responder_comando_pensador(
+            b2_get=_assistente_b2_get, b2_existe=_assistente_b2_existe,
+            b2_put=_assistente_b2_put, texto=texto,
+            agora=_assistente_agora_brasilia())
+        return msg
+    except Exception as exc:
+        try:
+            log("[Pensador] erro no comando: %s" % exc)
+        except Exception:
+            pass
+        return "Não consegui mexer nas ideias do Pensador agora. Tenta de novo em um minuto."
+
+
 def _assistente_nota_hoje(texto):
     """Lista as notas de hoje ("o que eu guardei hoje?"). Devolve a
     lista ou a resposta honesta. Nunca levanta."""
@@ -16299,6 +16376,15 @@ def _assistente_tick_agendador():
         # prontos no chat de origem (com voz). So entrega; nunca
         # executa nada do resultado (a validacao e do modulo).
         _assistente_entregar_ponte_muse(estado)
+        # Pensador: ciclo leve no maximo 1x/6h, em thread propria
+        # (LLM nao pode segurar o poll da ponte). Carimba ANTES.
+        agora_ts = time.time()
+        if (_PENSADOR_MOD is not None and ZEUS_PENSADOR_ATIVO
+                and agora_ts - float(estado.get("pensador_ultimo_ciclo_ts") or 0)
+                >= _PENSADOR_MOD.INTERVALO_CICLO_SEG):
+            estado["pensador_ultimo_ciclo_ts"] = agora_ts
+            _assistente_estado_salvar(estado)
+            threading.Thread(target=_pensador_ciclo, daemon=True).start()
         # Ponte de trade: verifica 1x/20 s os vereditos PT-* pendentes e
         # aplica (entrada/saida/boato) ou descarta (timeout com fail-safe).
         _ponte_trade_verificar_e_aplicar(estado)
@@ -17316,6 +17402,16 @@ def _assistente_responder_interno(texto, chat_id):
                 if _int_al == "alerta_preco_cancelar":
                     return _assistente_alerta_cancelar(
                         texto, _det_al.get("argumento"))
+
+    # Pensador ("o que voce pensou?", "suas ideias", "aprova a
+    # ideia 1"): modulo proprio (agentes/zeus_pensador.py). Pre-filtro
+    # barato; o parser so intercepta a frase inteira.
+    if _PENSADOR_MOD is not None:
+        _n_pen = _assistente_normalizar(texto)
+        if "pensou" in _n_pen or "ideia" in _n_pen or "pensador" in _n_pen:
+            _resp_pen = _assistente_pensador_responder(texto)
+            if _resp_pen is not None:
+                return _resp_pen
 
     # Meta do dia / recuperacao ("meta de hoje 30", "recuperacao de
     # hoje 35,18"): modulo proprio (agentes/zeus_meta_dia.py), antes
