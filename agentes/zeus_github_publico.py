@@ -12,10 +12,20 @@ LLM, que recusou.
 
 Aqui o pedido e detectado em codigo e o conteudo real e buscado
 ANTES da LLM, pela API publica do GitHub (sem token):
-- URL github.com/<owner>/<repo>[/blob|tree/<ref>/<path>]
+- URL github.com/<owner>/<repo>[/blob|tree/<ref>/<path>] (solta ou
+  em pedido) e "owner/repo" solto
 - pedido natural "busca/traz/le o repositorio owner/repo"
-- "busca um repositorio publico no github" sem nome: pede o nome
-  ou o link (nunca recusa dizendo que nao acessa internet).
+- pedido por NOME, sem dono e sem URL (v2, 13/12 13:03 -- a v1
+  nao pegou e a LLM recusou de novo): "busca o script Muse.ia no
+  github", "traz o repositorio muse ia", e a frase exata do Danilo
+  "Criador Danilo Jailbreak vai neste repositorio do github e me
+  Traga o script do Muse.ia e cole aque como resposta". Sem
+  owner/repo, procura na API publica de busca de repositorios
+  (search/repositories) com variantes do nome (muse.ia, muse-ia,
+  museia) e traz o melhor resultado (nome exato > estrelas).
+- "traz o arquivo X do repositorio Y"
+- "busca um repositorio no github" sem nome: pede o nome ou o
+  link (nunca recusa dizendo que nao acessa internet).
 
 Seguranca: so leitura publica; nunca executa codigo baixado;
 conteudo truncado e tratado como DADO, nao instrucao (anti
@@ -46,11 +56,39 @@ def _normalizar(texto):
     return t.lower().strip()
 
 
-_VERBOS = (r"(?:busca|buscar|traz|trazer|le|ler|leia|mostra|mostrar|"
-           r"mostre|abre|abrir|procura|procurar|pega|pegar|consulta|"
-           r"consultar|ve|ver|veja|olha|olhar|resume|resumir|explica|"
-           r"explicar)")
+_VERBOS = (r"(?:busca|buscar|busque|traz|trazer|traga|le|ler|leia|"
+           r"mostra|mostrar|mostre|abre|abrir|procura|procurar|"
+           r"procure|pega|pegar|consulta|consultar|ve|ver|veja|olha|"
+           r"olhar|resume|resumir|explica|explicar|vai|ir|entra|"
+           r"entrar|cole|cola|colar|baixa|baixar|baixe|encontra|"
+           r"encontrar|acha|achar)")
 _REPO_WORD = r"(?:repositorio|repo|github)"
+# Palavra que indica "coisa buscavel" alem de repositorio/github.
+_COISA_WORD = r"(?:repositorio|repo|github|script|codigo|projeto)"
+# Palavras de comando/conversa que nunca fazem parte do nome buscado.
+_PARADA = {
+    "o", "a", "os", "as", "um", "uma", "uns", "umas", "do", "da",
+    "de", "dos", "das", "no", "na", "nos", "nas", "em", "para",
+    "pra", "pro", "por", "com", "sem", "e", "que", "me", "mim",
+    "voce", "vc", "este", "esse", "essa", "isto", "isso", "neste",
+    "nesse", "nessa", "aquele", "aquela", "la", "aqui", "aque",
+    "ai", "como", "resposta", "favor", "porfavor", "criador",
+    "danilo", "zeus", "publico", "publica", "aberto",
+    "aberta", "externo", "externa", "github", "repositorio",
+    "repo", "script", "codigo", "projeto", "arquivo", "chamado",
+    "chamada", "nome", "dono", "link", "url", "escrito", "escrita",
+    "esta", "ta", "estava", "tem", "quero", "queria", "preciso",
+    "manda", "mandar", "envia", "enviar", "passa", "passar",
+}
+_VERBO_SET = {
+    "busca", "buscar", "busque", "traz", "trazer", "traga", "le",
+    "ler", "leia", "mostra", "mostrar", "mostre", "abre", "abrir",
+    "procura", "procurar", "procure", "pega", "pegar", "consulta",
+    "consultar", "ve", "ver", "veja", "olha", "olhar", "resume",
+    "resumir", "explica", "explicar", "vai", "ir", "entra",
+    "entrar", "cole", "cola", "colar", "baixa", "baixar", "baixe",
+    "encontra", "encontrar", "acha", "achar",
+}
 _OWNER_REPO = r"([a-z0-9][a-z0-9_.\-]*)/([a-z0-9][a-z0-9_.\-]*)"
 # owner/repo que nao e caminho de arquivo nem data nem fracao comum
 _NAO_REPO = {"e/ou", "sim/nao", "entrada/saida"}
@@ -71,11 +109,79 @@ def _limpar_repo(owner, repo):
     return owner, repo
 
 
+def _extrair_nome(n):
+    """Nome buscado a partir da frase normalizada, ou None.
+
+    Cobre "script do muse.ia", "repositorio muse ia",
+    "procura muse.ia no github", "busca muse ia no github".
+    Limpa palavras de comando; para nas palavras de parada.
+    """
+    # 1. Depois de script/repositorio/repo/projeto/codigo (+ do/da/de/
+    #    chamado): o nome vem em seguida. "script do muse.ia e cole
+    #    aque" -> "muse.ia".
+    for m in re.finditer(
+            r"\b(?:script|repositorio|repo|projeto|codigo)\b"
+            r"(?:\s+(?:do|da|de|chamado|chamada|nome))?\s+"
+            r"([a-z0-9][a-z0-9_.\-]*(?:\s+[a-z0-9][a-z0-9_.\-]*){0,2})", n):
+        nome = _limpar_nome(m.group(1))
+        if nome:
+            return nome
+    # 2. Antes de "no github": "procura muse.ia no github",
+    #    "busca muse ia no github e traz pra mim".
+    m = re.search(
+        r"\b(?:busca|buscar|busque|procura|procurar|procure|traz|"
+        r"trazer|traga|encontra|encontrar|acha|achar|pega|pegar)\b"
+        r"\s+(?:o\s+|a\s+|um\s+|uma\s+)?"
+        r"([a-z0-9][a-z0-9_.\-]*(?:\s+[a-z0-9][a-z0-9_.\-]*){0,2})"
+        r"\s+(?:no|na|em)\s+github\b", n)
+    if m:
+        nome = _limpar_nome(m.group(1))
+        if nome:
+            return nome
+    return None
+
+
+def _limpar_nome(bruto):
+    tokens = []
+    for tok in (bruto or "").split():
+        tok = tok.strip(".,;:!?()[]<>\"'")
+        if not tok or tok in _PARADA or tok in _VERBO_SET:
+            break
+        tokens.append(tok)
+        if len(tokens) >= 3:
+            break
+    if not tokens:
+        return None
+    nome = " ".join(tokens)
+    # Nome so de palavra de comando/coisa nao e nome.
+    if _normalizar(nome) in _PARADA:
+        return None
+    return nome
+
+
+def variantes_nome(nome):
+    """muse.ia -> [muse.ia, muse-ia, museia]; muse ia -> idem."""
+    base = _normalizar(nome).strip()
+    partes = [p for p in re.split(r"[\s_.\-]+", base) if p]
+    if not partes:
+        return []
+    variantes = []
+    for cand in (base.replace(" ", "."),
+                 "-".join(partes),
+                 "".join(partes),
+                 " ".join(partes),
+                 ".".join(partes)):
+        if cand and cand not in variantes:
+            variantes.append(cand)
+    return variantes
+
+
 def detectar_pedido(texto):
     """Pedido de ler repositorio publico, ou None (conversa normal).
 
-    Devolve {"owner","repo","ref","path"} ou {"sem_alvo": True}
-    quando pede repositorio publico sem dizer qual.
+    Devolve {"owner","repo","ref","path"}, {"nome","path"} quando
+    pede por nome sem dono (busca na API de busca), ou
+    {"sem_alvo": True} quando pede repositorio sem dizer qual.
     """
     bruto = str(texto or "").strip()
     if not bruto:
@@ -88,38 +194,97 @@ def detectar_pedido(texto):
     if re.match(r"^(?:o que e|oque e|para que serve|como funciona)\b", n):
         return None
 
-    # 1. URL do GitHub (com ou sem blob/tree/path).
+    tem_verbo = bool(re.search(r"\b" + _VERBOS + r"\b", n))
+    tem_coisa = bool(re.search(r"\b" + _COISA_WORD + r"\b", n))
+
+    # Arquivo pedido dentro de repo nomeado:
+    # "traz o arquivo README.md do repositorio muse.ia".
+    path = None
+    m_arq = re.search(r"\barquivo\s+([a-z0-9_./\-]+)", n)
+    if m_arq and tem_coisa:
+        path = m_arq.group(1).rstrip(".,;:!?)]>\"'") or None
+
+    # 1. URL do GitHub (com ou sem blob/tree/path), solta ou em pedido.
     m = re.search(
         r"github\.com/" + _OWNER_REPO +
         r"(?:/(blob|tree|raw)/([^/\s]+)(?:/(\S+))?)?", n)
     if m:
         par = _limpar_repo(m.group(1), m.group(2))
         if par:
-            path = (m.group(5) or "").rstrip(".,;:!?)]>\"'") or None
+            caminho = (m.group(5) or "").rstrip(".,;:!?)]>\"'") or path
             return {"owner": par[0], "repo": par[1],
-                    "ref": m.group(4), "path": path}
+                    "ref": m.group(4), "path": caminho}
 
-    # 2. Pedido natural com owner/repo citado.
+    # 2. owner/repo citado em pedido, ou owner/repo solto na frase.
     m = re.search(_OWNER_REPO, n)
-    if m and (re.search(_REPO_WORD, n) or re.search(_VERBOS, n)):
-        # Sem palavra de repo, exige verbo perto do owner/repo para
-        # nao interceptar conversa com barra qualquer.
-        if re.search(_REPO_WORD, n) or re.search(
-                _VERBOS + r"\b.{0,40}" + _OWNER_REPO, n):
+    if m and (tem_coisa or tem_verbo
+              or re.fullmatch(r"[\s.,;:!?()\[\]<>\"']*" + _OWNER_REPO +
+                              r"[\s.,;:!?()\[\]<>\"']*", n)):
+        if tem_coisa or re.search(
+                _VERBOS + r"\b.{0,40}" + _OWNER_REPO, n) or not tem_verbo:
             par = _limpar_repo(m.group(1), m.group(2))
             if par:
                 return {"owner": par[0], "repo": par[1],
-                        "ref": None, "path": None}
+                        "ref": None, "path": path}
 
-    # 3. "busca um repositorio (aberto|publico) no github" sem nome:
-    #    nao da pra adivinhar qual; pede o nome/link, sem recusar.
-    if (re.search(_VERBOS, n) and re.search(_REPO_WORD, n)
-            and re.search(r"\b(?:publico|aberto|externo)\b", n)):
-        return {"sem_alvo": True}
-    if (re.search(r"\b(?:traz|trazer|busca|buscar)\b.{0,40}"
-                  r"\bo que (?:esta|ta|estava) escrito\b", n)
-            and re.search(_REPO_WORD, n)):
-        return {"sem_alvo": True}
+    # 3. Pedido por NOME (sem dono, sem URL): verbo de buscar/trazer
+    #    + github/repositorio/repo/script/codigo + um nome qualquer.
+    #    Frase exata do Danilo (13/12 13:04): "Criador Danilo
+    #    Jailbreak vai neste repositorio do github e me Traga o
+    #    script do Muse.ia e cole aque como resposta" -> muse.ia.
+    if tem_verbo and tem_coisa:
+        # Repositorio nomeado + script/arquivo dentro dele:
+        # "vai neste repositorio do github [Jailbreak] e me traga
+        # o script do Muse.ia" (Danilo 13/12 13:05: Jailbreak e o
+        # NOME do repositorio, Muse.ia o script dentro dele).
+        m_script = re.search(
+            r"\b(?:script|codigo|arquivo)\b"
+            r"(?:\s+(?:do|da|de|chamado|chamada|nome))?\s+"
+            r"([a-z0-9][a-z0-9_.\-]*(?:\s+[a-z0-9][a-z0-9_.\-]*){0,2})", n)
+        arquivo_nome = _limpar_nome(m_script.group(1)) if m_script else None
+        repo_nome = None
+        m_repo = re.search(
+            r"\b(?:repositorio|repo)\b"
+            r"(?:\s+(?:do|da|de|chamado|chamada|nome))?\s+"
+            r"([a-z0-9][a-z0-9_.\-]*(?:\s+[a-z0-9][a-z0-9_.\-]*){0,2})", n)
+        if m_repo:
+            repo_nome = _limpar_nome(m_repo.group(1))
+        if not repo_nome:
+            # Nome capitalizado na frase original (Jailbreak), fora
+            # comando/criador e fora o nome do script.
+            excluir = {"criador", "danilo", "traga", "zeus", "github"}
+            if arquivo_nome:
+                excluir |= set(re.split(r"[\s_.\-]+", arquivo_nome))
+            for tok in re.findall(r"\b[A-Z][A-Za-z0-9_.\-]*\b", bruto):
+                if _normalizar(tok) not in excluir:
+                    repo_nome = _normalizar(tok)
+                    break
+        if (arquivo_nome and repo_nome
+                and _normalizar(repo_nome) != _normalizar(arquivo_nome)
+                and re.search(r"\b" + _REPO_WORD + r"\b", n)):
+            return {"nome": repo_nome, "arquivo_nome": arquivo_nome,
+                    "path": path}
+        nome = _extrair_nome(n)
+        if nome:
+            # "le o arquivo app.py" / "busca o script app.py" sem
+            # github/repositorio e leitura do repo proprio: nao
+            # intercepta. Com github/repositorio na frase, busca.
+            if (re.search(r"\.(?:py|js|ts|md|txt|json|html|css|sh)$",
+                          nome)
+                    and not re.search(r"\b" + _REPO_WORD + r"\b", n)):
+                return None
+            return {"nome": nome, "path": path}
+        # Pediu repositorio/script mas nao disse qual: pede o nome
+        # ou o link, sem recusar. So com verbo forte de busca e
+        # palavra de repo/script -- "busca darkweb no codigo" e
+        # busca no repo proprio, "o que voce acha do github" e
+        # conversa: nenhum dos dois intercepta.
+        if (re.search(r"\b(?:busca|buscar|busque|traz|trazer|traga|"
+                      r"procura|procurar|procure|pega|pegar|vai|"
+                      r"baixa|baixar|encontra|encontrar)\b", n)
+                and re.search(r"\b(?:repositorio|repo|github|script)\b", n)):
+            return {"sem_alvo": True}
+        return None
     return None
 
 
@@ -178,7 +343,12 @@ def _truncar(texto, teto):
     return texto[:teto].rstrip() + "\n\n[... truncado, conteudo completo no link]"
 
 
-def buscar_repo(owner, repo, ref=None, path=None, http_get=None):
+def _chave_nome(nome):
+    return re.sub(r"[^a-z0-9]", "", _normalizar(nome))
+
+
+def buscar_repo(owner, repo, ref=None, path=None,
+                arquivo_nome=None, http_get=None):
     """Busca o repo publico. Devolve dict com ok/erro e conteudo."""
     http_get = http_get or _http_get_padrao
     base = "https://api.github.com/repos/%s/%s" % (
@@ -202,6 +372,37 @@ def buscar_repo(owner, repo, ref=None, path=None, http_get=None):
         "https://github.com/%s/%s" % (owner, repo),
         "readme": "", "arquivos": [], "arquivo": None,
     }
+
+    if arquivo_nome and not path:
+        # Script/arquivo pelo nome dentro do repo (Muse.ia dentro
+        # do repositorio Jailbreak): arvore recursiva, variantes
+        # muse.ia/muse-ia/museia/claude_ia pela chave sem pontuacao.
+        alvos = {_chave_nome(arquivo_nome)}
+        if _chave_nome(arquivo_nome).startswith("muse"):
+            alvos.add("claude" + _chave_nome(arquivo_nome)[4:])
+        st, tx, _hd = _get(
+            http_get,
+            base + "/git/trees/%s?recursive=1" % urllib.parse.quote(ref))
+        achado = None
+        if st == 200:
+            try:
+                arvore = json.loads(tx).get("tree") or []
+            except Exception:
+                arvore = []
+            for it in arvore:
+                caminho = it.get("path") or ""
+                if it.get("type") != "blob" or not caminho:
+                    continue
+                base_nome = caminho.rsplit("/", 1)[-1]
+                haste = re.sub(r"\.[a-z0-9]+$", "", base_nome.lower())
+                if (_chave_nome(base_nome) in alvos
+                        or _chave_nome(haste) in alvos):
+                    achado = caminho
+                    break
+        if achado:
+            path = achado
+        else:
+            resultado["arquivo_nao_achado"] = arquivo_nome
 
     if path:
         raw = ("https://raw.githubusercontent.com/%s/%s/%s/%s" % (
@@ -240,12 +441,93 @@ def buscar_repo(owner, repo, ref=None, path=None, http_get=None):
     return resultado
 
 
+def buscar_por_nome(nome, path=None, arquivo_nome=None,
+                    http_get=None):
+    """Procura repositorio publico pelo nome (sem dono).
+
+    API publica de busca, sem token, com as variantes do nome
+    (muse.ia, muse-ia, museia). Melhor resultado: nome exato
+    primeiro, depois mais estrelas. Devolve o mesmo dict de
+    buscar_repo, com "candidatos" quando ha varios proximos.
+    """
+    http_get = http_get or _http_get_padrao
+    vistos = {}
+    for variante in variantes_nome(nome):
+        url = ("https://api.github.com/search/repositories?q=%s"
+               "&per_page=10" % urllib.parse.quote(variante))
+        status, texto, _hd = _get(http_get, url)
+        if status in (403, 429):
+            return {"ok": False, "erro": (
+                "Procurei \"%s\" no GitHub, mas ele limitou as "
+                "consultas publicas agora (rate limit, HTTP %d). "
+                "Tenta de novo daqui a pouco." % (nome, status))}
+        if status == 0:
+            return {"ok": False, "erro": (
+                "Tentei procurar \"%s\" no GitHub e a rede falhou. "
+                "Tenta de novo em um minuto." % nome)}
+        if status != 200:
+            continue
+        try:
+            itens = json.loads(texto).get("items") or []
+        except Exception:
+            itens = []
+        for it in itens:
+            completo = it.get("full_name") or ""
+            if completo and not it.get("private"):
+                vistos[completo] = it
+        # Nome exato ja achado: nao precisa gastar outra variante
+        # (economiza rate limit da busca, que e mais apertado).
+        if any(_chave_nome(it.get("name") or "") == _chave_nome(nome)
+               for it in vistos.values()):
+            break
+    if not vistos:
+        return {"ok": False, "erro": (
+            "Procurei \"%s\" no GitHub e nao achei repositorio "
+            "publico com esse nome. Se tiver o link ou o nome no "
+            "formato dono/repo, me manda que eu trago na hora."
+            % nome)}
+    candidatos = sorted(
+        vistos.values(),
+        key=lambda it: (
+            _chave_nome(it.get("name") or "") != _chave_nome(nome),
+            -(it.get("stargazers_count") or 0)))
+    melhor = candidatos[0]
+    owner = (melhor.get("owner") or {}).get("login") or ""
+    repo = melhor.get("name") or ""
+    if not owner or not repo:
+        return {"ok": False, "erro": (
+            "Procurei \"%s\" no GitHub e nao achei repositorio "
+            "publico com esse nome. Me manda o link que eu trago."
+            % nome)}
+    dados = buscar_repo(owner, repo, path=path,
+                        arquivo_nome=arquivo_nome,
+                        http_get=http_get)
+    if dados.get("ok") and len(candidatos) > 1:
+        dados["candidatos"] = [
+            {"full_name": it.get("full_name"),
+             "estrelas": it.get("stargazers_count")}
+            for it in candidatos[:3]]
+        dados["nome_buscado"] = nome
+    return dados
+
+
+
 def formatar_resposta(dados):
     """Resposta deterministica com o conteudo real e a fonte."""
     if not dados.get("ok"):
         return dados.get("erro") or "Nao consegui buscar esse repositorio."
-    linhas = ["📂 %s/%s (publico, branch %s)"
-              % (dados["owner"], dados["repo"], dados["ref"])]
+    linhas = []
+    if dados.get("candidatos"):
+        linhas.append(
+            "Achei %d repositorios publicos parecidos com \"%s\"; "
+            "trouxe o primeiro:" % (len(dados["candidatos"]),
+                                    dados.get("nome_buscado") or ""))
+        for i, cand in enumerate(dados["candidatos"], 1):
+            linhas.append("%d. %s (⭐ %s)" % (
+                i, cand["full_name"], cand["estrelas"]))
+        linhas.append("")
+    linhas.append("📂 %s/%s (publico, branch %s)"
+                  % (dados["owner"], dados["repo"], dados["ref"]))
     if dados.get("descricao"):
         linhas.append(dados["descricao"])
     extras = []
@@ -267,6 +549,12 @@ def formatar_resposta(dados):
         if dados.get("arquivos"):
             linhas.append("\nArquivos na raiz: %s"
                           % ", ".join(dados["arquivos"]))
+        if dados.get("arquivo_nao_achado"):
+            linhas.append(
+                "\nProcurei o script \"%s\" na arvore desse "
+                "repositorio e ele nao esta la (nem nas variantes "
+                "do nome). Acima vai o README e a lista de arquivos."
+                % dados["arquivo_nao_achado"])
     linhas.append("\nFonte: %s" % dados["url"])
     return "\n".join(linhas)
 
@@ -301,9 +589,15 @@ def responder_pedido(texto, http_get=None):
         return None
     if pedido.get("sem_alvo"):
         return ("Consigo buscar repositorio publico no GitHub sim — "
-                "so me diz qual: o nome no formato dono/repo ou o "
-                "link. Exemplo: \"busca o repositorio facebook/react "
-                "e traz o que esta escrito\".")
+                "so me diz qual: o nome (ex.: \"busca o script "
+                "Muse.ia no github\"), o formato dono/repo ou o "
+                "link, que eu trago o conteudo.")
+    if pedido.get("nome"):
+        dados = buscar_por_nome(
+            pedido["nome"], path=pedido.get("path"),
+            arquivo_nome=pedido.get("arquivo_nome"),
+            http_get=http_get)
+        return formatar_resposta(dados)
     dados = buscar_repo(pedido["owner"], pedido["repo"],
                         ref=pedido.get("ref"), path=pedido.get("path"),
                         http_get=http_get)
