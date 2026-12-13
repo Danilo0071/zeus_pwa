@@ -326,7 +326,7 @@ def titulo_dia(p):
 _CSS_PAINEL = """
 <style>
 .zpm{font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#e8ecf4;
- max-width:640px;margin:0 auto}
+ width:100%;max-width:640px;margin:0 auto;box-sizing:border-box}
 .zpm-topo{display:flex;justify-content:space-between;align-items:flex-start;
  gap:12px}
 .zpm-titulo{font-size:clamp(22px,6vw,30px);font-weight:700;line-height:1.15}
@@ -369,7 +369,13 @@ _CSS_PAINEL = """
 /* Controles do painel (botoes/data do Streamlit) em pill escura,
    escopados SO neste painel: container .st-key-zpm-painel e chaves
    dos widgets painel_meta_* — nao vaza pro resto do app. */
-.st-key-zpm-painel{max-width:640px;margin:0 auto}
+.st-key-zpm-painel{width:100%;max-width:640px;margin:0 auto;
+ box-sizing:border-box}
+.st-key-zpm-painel [data-testid="stHorizontalBlock"]{gap:10px!important;
+ width:100%}
+.st-key-zpm-painel [data-testid="stColumn"]{padding:0!important}
+.st-key-zpm-painel [data-testid="stButton"],
+.st-key-zpm-painel [data-testid="stButton"] button{width:100%!important}
 .st-key-zpm-painel [data-testid="stButton"] button,
 .st-key-painel_meta_atualizar button,.st-key-painel_meta_ant button,
 .st-key-painel_meta_prox button,.st-key-painel_meta_hoje button{
@@ -389,12 +395,23 @@ _CSS_PAINEL = """
 .st-key-painel_meta_hoje button:disabled{
  background:#141c2e!important;color:#5b657d!important;
  border-color:#232f4a!important;opacity:.65}
-.st-key-zpm-painel [data-testid="stDateInput"] input,
-.st-key-zpm-painel [data-baseweb="input"],
-.st-key-zpm-painel [data-baseweb="base-input"]{
- background:#1d2740!important;color:#e8ecf4!important;
- border-color:#2c3a5c!important;border-radius:99px!important}
-.st-key-zpm-painel [data-testid="stDateInput"] svg{fill:#8b94a9!important}
+/* Campo de data: o branco vinha dos divs internos do baseweb
+   (wrapper), nao do input — escurecer TODA a arvore interna. */
+.st-key-zpm-painel [data-testid="stDateInput"]{width:100%}
+.st-key-zpm-painel [data-testid="stDateInput"] div{
+ background-color:#1d2740!important;color:#e8ecf4!important;
+ border-color:#2c3a5c!important}
+.st-key-zpm-painel [data-testid="stDateInput"] > div,
+.st-key-zpm-painel [data-testid="stDateInput"] [data-baseweb="input"],
+.st-key-zpm-painel [data-testid="stDateInput"] [data-baseweb="base-input"]{
+ background:#1d2740!important;border:1px solid #2c3a5c!important;
+ border-radius:99px!important;box-shadow:none!important}
+.st-key-zpm-painel [data-testid="stDateInput"] input{
+ background:transparent!important;color:#e8ecf4!important;
+ -webkit-text-fill-color:#e8ecf4!important;caret-color:#e8ecf4;
+ color-scheme:dark;border:none!important;box-shadow:none!important}
+.st-key-zpm-painel [data-testid="stDateInput"] svg{
+ fill:#c6cddd!important;color:#c6cddd!important}
 </style>
 """
 
