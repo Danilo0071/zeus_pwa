@@ -217,3 +217,208 @@ def montar_painel(historico, bloco_hoje, dia, hoje=None,
         "posicao_aberta": posicao,
         "lido_as": bloco.get("lido_as") if eh_hoje else None,
     }
+
+
+# ---------------------------------------------------------------------
+# Visual (HTML/CSS) — mesmo desenho do painel aprovado pelo Danilo
+# (print 13/12 11:41): tema escuro, cards arredondados, numero
+# gigante verde/vermelho, barra amarela da meta, cards Saldo/Posicao
+# lado a lado e chips do leque. Funcao PURA: recebe o dict de
+# montar_painel e devolve HTML; todo valor dinamico e escapado.
+# ---------------------------------------------------------------------
+
+_DIAS_SEMANA = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
+
+
+def _fmt_br(valor, casas=2):
+    """4679.59 -> '4.679,59' (pt-BR)."""
+    if valor is None:
+        return None
+    txt = "%.*f" % (casas, abs(float(valor)))
+    inteiro, _, frac = txt.partition(".")
+    grupos = []
+    while len(inteiro) > 3:
+        grupos.append(inteiro[-3:])
+        inteiro = inteiro[:-3]
+    grupos.append(inteiro)
+    return ".".join(reversed(grupos)) + ("," + frac if casas else "")
+
+
+def _fmt_usd(valor, sinal=False):
+    if valor is None:
+        return None
+    prefixo = ""
+    if valor < 0:
+        prefixo = "−"
+    elif sinal:
+        prefixo = "+"
+    return "%sUS$ %s" % (prefixo, _fmt_br(valor))
+
+
+def _pct(parte, todo):
+    if parte is None or not todo:
+        return 0.0
+    return max(0.0, min(100.0, 100.0 * float(parte) / float(todo)))
+
+
+def titulo_dia(p):
+    """'Hoje · dom, 13/12' ou 'sáb, 12/12' para dia anterior."""
+    dia = p["dia"]
+    base = "%s, %s" % (_DIAS_SEMANA[dia.weekday()],
+                       dia.strftime("%d/%m"))
+    return ("Hoje · " + base) if p.get("eh_hoje") else base
+
+
+_CSS_PAINEL = """
+<style>
+.zpm{font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#e8ecf4;
+ max-width:640px;margin:0 auto}
+.zpm-topo{display:flex;justify-content:space-between;align-items:flex-start;
+ gap:12px}
+.zpm-titulo{font-size:clamp(22px,6vw,30px);font-weight:700;line-height:1.15}
+.zpm-leitura{color:#8b94a9;font-size:15px;margin-top:4px}
+.zpm-card{background:#141c2e;border-radius:22px;padding:20px 22px;
+ margin-top:16px}
+.zpm-rotulo{color:#8b94a9;font-size:15px}
+.zpm-numero{font-size:clamp(44px,13vw,68px);font-weight:800;line-height:1.1;
+ margin:6px 0 14px;letter-spacing:-1px}
+.zpm-verde{color:#2fdc5c}.zpm-vermelho{color:#ff5252}.zpm-cinza{color:#8b94a9}
+.zpm-trilho{background:#232f4a;border-radius:99px;height:12px;overflow:hidden}
+.zpm-barra{background:#ffb300;height:100%;border-radius:99px}
+.zpm-trilho-fino{height:7px;margin-top:10px}
+.zpm-barra-rec{background:#7d8aa8;height:100%;border-radius:99px}
+.zpm-falta{font-size:clamp(17px,4.6vw,21px);margin-top:14px;color:#8b94a9}
+.zpm-falta b{color:#fff}
+.zpm-divisoria{border-top:1px solid #232f4a;margin:18px 0 14px}
+.zpm-rec{display:flex;justify-content:space-between;gap:16px;
+ font-size:15px;color:#8b94a9}
+.zpm-rec .zpm-rec-val{text-align:right;color:#c6cddd}
+.zpm-dupla{display:flex;gap:14px}
+.zpm-dupla .zpm-card{flex:1 1 0;min-width:0}
+.zpm-valor{font-size:clamp(24px,7vw,34px);font-weight:700;margin:6px 0 2px;
+ white-space:nowrap}
+.zpm-sub{color:#8b94a9;font-size:14px}
+.zpm-chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.zpm-chip{background:#1d2740;border-radius:99px;padding:8px 18px;
+ font-weight:600;font-size:15px}
+.zpm-trade{display:flex;justify-content:space-between;gap:12px;
+ padding:9px 0;border-top:1px solid #232f4a;font-size:15px}
+.zpm-trade:first-of-type{border-top:none}
+</style>
+"""
+
+
+def montar_html(p):
+    """HTML completo do painel (sem topo/botoes: o app poe o titulo,
+    o Atualizar e a navegacao; aqui vai leitura + cards)."""
+    import html as _html
+    esc = _html.escape
+    liquido = p.get("liquido")
+    meta = p.get("meta") or META_PISO_USDT
+    partes = [_CSS_PAINEL, '<div class="zpm">']
+
+    if p.get("eh_hoje") and p.get("lido_as"):
+        lido = str(p["lido_as"])
+        hora = lido.split()[-1] if " " in lido else lido
+        partes.append('<div class="zpm-leitura">Leitura das %s · '
+                      'registros do Zeus</div>' % esc(hora))
+    if not p.get("historico_ok", True):
+        partes.append('<div class="zpm-leitura">⚠️ Não consegui ler o '
+                      'histórico de trades agora — sem número '
+                      'inventado.</div>')
+
+    # Card principal: liquido do dia + barra da meta + recuperacao.
+    if liquido is None:
+        numero = '<div class="zpm-numero zpm-cinza">sem registro</div>'
+        falta_html = ('<div class="zpm-falta">Nenhum trade fechado '
+                      'neste dia.</div>')
+        pct_meta = 0.0
+    else:
+        cor = "zpm-verde" if liquido >= 0 else "zpm-vermelho"
+        numero = ('<div class="zpm-numero %s">%s</div>'
+                  % (cor, esc(_fmt_usd(liquido, sinal=True))))
+        pct_meta = _pct(liquido, meta)
+        if p.get("bateu_meta"):
+            falta_html = ('<div class="zpm-falta"><b>Meta batida ✅</b> '
+                          'piso de %s</div>' % esc(_fmt_usd(meta)))
+        else:
+            falta_html = ('<div class="zpm-falta"><b>Faltam %s</b> '
+                          'para o piso de %s</div>'
+                          % (esc(_fmt_usd(p.get("falta_meta"))),
+                             esc(_fmt_usd(meta))))
+    partes.append(
+        '<div class="zpm-card"><div class="zpm-rotulo">Líquido do '
+        'dia</div>%s<div class="zpm-trilho"><div class="zpm-barra" '
+        'style="width:%.1f%%"></div></div>%s'
+        % (numero, pct_meta, falta_html))
+
+    rec = p.get("recuperacao")
+    if rec and rec.get("falta_anterior"):
+        total = rec["falta_anterior"]
+        feito = max(0.0, liquido or 0.0)
+        resta = max(0.0, total - feito)
+        if resta <= 0:
+            rec_val = "recuperado ✅ de %s" % _fmt_usd(total)
+        else:
+            rec_val = "faltam %s de %s" % (_fmt_usd(resta),
+                                           _fmt_usd(total))
+        partes.append(
+            '<div class="zpm-divisoria"></div><div class="zpm-rec">'
+            '<div>Recuperação do<br>que faltou</div>'
+            '<div class="zpm-rec-val">%s</div></div>'
+            '<div class="zpm-trilho zpm-trilho-fino">'
+            '<div class="zpm-barra-rec" style="width:%.1f%%"></div>'
+            '</div>' % (esc(rec_val), _pct(feito, total)))
+    partes.append('</div>')
+
+    # Saldo + Posicao lado a lado.
+    saldo = p.get("saldo")
+    saldo_html = (_fmt_br(saldo) if saldo is not None
+                  else "sem registro")
+    pos = p.get("posicao_aberta") if p.get("eh_hoje") else None
+    if pos:
+        simbolo = str(pos.get("simbolo") or "?").replace("USDT", "")
+        pos_html = esc(simbolo)
+        pos_sub = esc(str(pos.get("lado") or "posição aberta"))
+    elif p.get("eh_hoje"):
+        pos_html, pos_sub = "Nenhuma", "aguardando setup"
+    else:
+        pos_html, pos_sub = "—", "dia anterior"
+    partes.append(
+        '<div class="zpm-dupla">'
+        '<div class="zpm-card"><div class="zpm-rotulo">Saldo</div>'
+        '<div class="zpm-valor">%s</div><div class="zpm-sub">USDT'
+        '</div></div>'
+        '<div class="zpm-card"><div class="zpm-rotulo">Posição</div>'
+        '<div class="zpm-valor">%s</div><div class="zpm-sub">%s</div>'
+        '</div></div>' % (esc(saldo_html), pos_html, pos_sub))
+
+    # Leque (hoje) em chips.
+    if p.get("eh_hoje") and p.get("leque"):
+        chips = "".join(
+            '<span class="zpm-chip">%s</span>'
+            % esc(str(x).replace("USDT", "")) for x in p["leque"])
+        partes.append(
+            '<div class="zpm-card"><div class="zpm-rotulo">Leque</div>'
+            '<div class="zpm-chips">%s</div></div>' % chips)
+
+    # Trades do dia (dias anteriores): lista simples em card.
+    if not p.get("eh_hoje") and p.get("trades"):
+        linhas = []
+        for t in p["trades"]:
+            liq = t.get("liquido")
+            cor = ("zpm-verde" if (liq or 0) >= 0 else "zpm-vermelho")
+            val = (_fmt_usd(liq, sinal=True) if liq is not None
+                   else "líquido ?")
+            linhas.append(
+                '<div class="zpm-trade"><div>%s %s</div>'
+                '<div class="%s"><b>%s</b></div></div>'
+                % (esc(str(t.get("simbolo") or "?")
+                       .replace("USDT", "")),
+                   esc(str(t.get("lado") or "")), cor, esc(val)))
+        partes.append(
+            '<div class="zpm-card"><div class="zpm-rotulo">Trades do '
+            'dia</div>%s</div>' % "".join(linhas))
+
+    partes.append('</div>')
+    return "".join(partes)

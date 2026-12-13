@@ -9157,11 +9157,22 @@ def _zf_painel_meta_render():
         historico = _zf_painel_meta_historico()
         p = pm.montar_painel(historico, bloco, dia, hoje=hoje)
 
-        st.divider()
-        st.subheader("🎯 Meta do trade — %s%s" % (
-            dia.strftime("%d/%m/%Y"), " (hoje)" if p["eh_hoje"] else ""))
+        # Visual aprovado pelo Danilo (print 13/12 11:41): topo com
+        # titulo + Atualizar em pill, cards escuros arredondados
+        # (HTML/CSS do modulo, valores escapados la). Navegacao de
+        # dias discreta logo abaixo do topo.
+        c_tit, c_att = st.columns([3, 1])
+        c_tit.markdown(
+            "<div style=\"font-family:-apple-system,'Segoe UI',Roboto,"
+            "sans-serif;font-size:clamp(22px,6vw,30px);font-weight:700;"
+            "color:#e8ecf4;line-height:1.15\">%s</div>"
+            % pm.titulo_dia(p), unsafe_allow_html=True)
+        if c_att.button("↻ Atualizar", key="painel_meta_atualizar"):
+            st.session_state.pop("_zf_painel_meta_hist", None)
+            st.session_state.pop("_zf_painel_trader", None)
+            st.rerun()
         c_ant, c_data, c_prox, c_hoje = st.columns([1, 2, 1, 1])
-        if c_ant.button("◀ Dia anterior", key="painel_meta_ant"):
+        if c_ant.button("◀ anterior", key="painel_meta_ant"):
             st.session_state["painel_meta_dia"] = pm.navegar(dia, -1, hoje)
             st.rerun()
         # Sem key: com key, o estado do widget ficaria velho quando
@@ -9171,7 +9182,7 @@ def _zf_painel_meta_render():
         if nova != dia:
             st.session_state["painel_meta_dia"] = nova
             st.rerun()
-        if c_prox.button("Próximo ▶", key="painel_meta_prox",
+        if c_prox.button("próximo ▶", key="painel_meta_prox",
                          disabled=p["eh_hoje"]):
             st.session_state["painel_meta_dia"] = pm.navegar(dia, 1, hoje)
             st.rerun()
@@ -9179,50 +9190,7 @@ def _zf_painel_meta_render():
                          disabled=p["eh_hoje"]):
             st.session_state["painel_meta_dia"] = hoje
             st.rerun()
-
-        if not p["historico_ok"]:
-            st.caption("⚠️ Não consegui ler o histórico de trades "
-                       "agora — sem número inventado.")
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Saldo", ("%.2f USDT" % p["saldo"])
-                  if p["saldo"] is not None else "sem registro")
-        c2.metric("Líquido do dia", ("%+.2f USDT" % p["liquido"])
-                  if p["liquido"] is not None else "sem registro")
-        if p["bateu_meta"]:
-            c3.metric("Meta US$ 15", "✅ batida")
-        elif p["falta_meta"] is not None:
-            c3.metric("Falta pra meta", "US$ %.2f" % p["falta_meta"])
-        else:
-            c3.metric("Meta US$ 15", "sem registro")
-        if p["liquido"] is not None and p["meta"]:
-            st.progress(min(1.0, max(0.0, p["liquido"] / p["meta"])))
-        rec = p["recuperacao"]
-        if rec:
-            st.caption("↩️ Recuperação: %s fechou %+.2f USDT, "
-                       "US$ %.2f abaixo da meta." % (
-                           rec["dia_anterior"].strftime("%d/%m"),
-                           rec["liquido_anterior"],
-                           rec["falta_anterior"]))
-        if p["eh_hoje"]:
-            pos = p["posicao_aberta"]
-            if pos:
-                st.caption("📌 Posição aberta: %s %s" % (
-                    pos.get("simbolo") or "?", pos.get("lado") or ""))
-            else:
-                st.caption("📌 Sem posição aberta.")
-            if p["leque"]:
-                st.caption("🪭 Leque: %s" % " + ".join(
-                    x.replace("USDT", "") for x in p["leque"]))
-        if p["trades"]:
-            for t in p["trades"]:
-                st.caption("• %s %s — %s" % (
-                    t["simbolo"].replace("USDT", ""), t["lado"],
-                    ("%+.2f USDT" % t["liquido"])
-                    if t["liquido"] is not None else "líquido ?"))
-        elif p["historico_ok"]:
-            st.caption("Nenhum trade fechado neste dia.")
-        if p["lido_as"]:
-            st.caption("Lido às %s · atualiza sozinho" % p["lido_as"])
+        st.markdown(pm.montar_html(p), unsafe_allow_html=True)
     except Exception:
         pass  # painel nunca derruba o chat
 
