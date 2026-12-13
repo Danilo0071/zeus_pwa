@@ -6,7 +6,10 @@ nunca no chat, nunca no GitHub) e nunca é logado nem devolvido.
 
 Cercas em código (independentes da boa vontade do modelo):
 - repositório fixo por allowlist: Danilo0071/zeus_pwa;
-- escrita de arquivo SÓ em branch zeus/proposta-* (nunca main);
+- escrita de arquivo SÓ em branch zeus/proposta-* (nunca main),
+  EXCECAO unica e estreita: painel/snapshot.json na main via
+  gravar_snapshot_painel (numeros do painel, sem segredo, teto
+  64 KB, JSON validado e varrido de chaves de segredo);
 - merge SÓ de PR cuja head é zeus/proposta-*;
 - tirar o draft (GraphQL markPullRequestReadyForReview) SÓ de PR
   zeus/proposta-* apontando p/ main, e SÓ no caminho do merge —
@@ -203,6 +206,49 @@ class ClienteGitHub:
             self.marcar_pr_pronto(numero, pr)
         return self._chamar("PUT", f"/pulls/{numero}/merge",
                             {"merge_method": "merge"})
+
+    # -- snapshot do painel (unica escrita na main, cercada) -------
+    CAMINHO_SNAPSHOT = "painel/snapshot.json"
+
+    def gravar_snapshot_painel(self, conteudo: bytes) -> dict:
+        """Grava SO painel/snapshot.json na main. Cerca em codigo:
+        caminho fixo (sem parametro), JSON objeto versao 1 com ts,
+        teto 64 KB e nenhuma chave de segredo (recursivo)."""
+        if not isinstance(conteudo, (bytes, bytearray)) \
+                or len(conteudo) > 65536:
+            raise CercaViolada("snapshot fora do teto de 64 KB")
+        try:
+            dados = json.loads(bytes(conteudo).decode("utf-8"))
+        except Exception:
+            raise CercaViolada("snapshot nao e JSON valido")
+        if not isinstance(dados, dict) or dados.get("versao") != 1 \
+                or not dados.get("ts"):
+            raise CercaViolada("snapshot sem versao/ts")
+        proibidas = {"token", "secret", "senha", "password",
+                     "api_key", "apikey", "api_secret", "access_key",
+                     "private_key", "authorization",
+                     "zeus_github_token", "cookie"}
+        pilha = [dados]
+        while pilha:
+            obj = pilha.pop()
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if str(k).strip().lower() in proibidas:
+                        raise CercaViolada(
+                            "snapshot com chave de segredo: %s" % k)
+                    pilha.append(v)
+            elif isinstance(obj, list):
+                pilha.extend(obj)
+        payload = {
+            "message": "painel: snapshot %s" % dados["ts"],
+            "content": base64.b64encode(bytes(conteudo)).decode(),
+            "branch": BRANCH_BASE,
+        }
+        sha = self.sha_arquivo(self.CAMINHO_SNAPSHOT, BRANCH_BASE)
+        if sha:
+            payload["sha"] = sha
+        return self._chamar("PUT", f"/contents/{self.CAMINHO_SNAPSHOT}",
+                            payload)
 
     # -- canal da equipe (issue #157, Zeus agente igual ao Manos) ----
     ISSUE_EQUIPE = 157
