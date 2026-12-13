@@ -121,6 +121,13 @@ except Exception:
         import zeus_busca_profunda as _busca_profunda
     except Exception:
         _busca_profunda = None
+try:
+    from agentes import zeus_anti_recusa as _anti_recusa
+except Exception:
+    try:
+        import zeus_anti_recusa as _anti_recusa
+    except Exception:
+        _anti_recusa = None
 
 # Voz ao vivo (modo continuo, maos livres): modulo puro em
 # agentes/zeus_voz_ao_vivo.py. Import tolerante, mesmo padrao dos
@@ -607,6 +614,38 @@ def _zf_busca_profunda_llm(prompt, papel="busca_profunda"):
     if isinstance(resultado, tuple) and len(resultado) >= 2:
         return str(resultado[1] or "")
     return str(resultado or "")
+
+
+def _zf_anti_recusa(prompt, resposta):
+    """Intercepta recusa generica do provedor no app (mesma regra
+    do bot, print 13/12 14:58): pedido tecnico/publico/link e
+    follow-up com tema roteiam p/ GitHub/Busca Profunda/outro
+    provedor; ilicito vira recusa especifica com alternativa.
+    Sem recusa, devolve intacta. Nunca levanta."""
+    if _anti_recusa is None or not resposta:
+        return resposta
+    try:
+        _chave = st.session_state.get("session_id", "app")
+        _tema = _anti_recusa.preparar_turno(prompt, _chave)
+        def _busca(q):
+            if _busca_profunda is None:
+                return None
+            return _busca_profunda.responder_pedido(
+                q, busca_web_fn=lambda qq: buscar_web(qq),
+                github_fn=(lambda t: _github_publico.responder_pedido(
+                    t, busca_web=lambda qq: buscar_web(qq)))
+                if _github_publico is not None else None,
+                llm_fn=_zf_busca_profunda_llm)
+        nova = _anti_recusa.tratar(
+            prompt, resposta, tema=_tema, busca_fn=_busca,
+            github_fn=(lambda t: _github_publico.responder_pedido(
+                t, busca_web=lambda q: buscar_web(q)))
+            if _github_publico is not None else None,
+            llm_retry_fn=lambda pr: _zf_busca_profunda_llm(
+                pr, papel="anti-recusa criador"))
+        return nova if nova is not None else resposta
+    except Exception:
+        return resposta
 
 
 def _zf_agentes_orquestrador():
@@ -11156,6 +11195,7 @@ def processar_prompt(prompt):
         st.session_state.pop("_zf_trader_rapido", None)
     _nl_resposta, _nl_info = _zf_nl_responder(prompt)
     if _nl_resposta is not None:
+        _nl_resposta = _zf_anti_recusa(prompt, _nl_resposta)
         sid = st.session_state.session_id
         st.session_state.messages.append({"role": "user", "content": prompt})
         add_message(sid, "user", prompt)
@@ -11184,7 +11224,7 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "⚡ Comando autônomo executado"
         return resposta
-    resposta = _processar_prompt_original(prompt)
+    resposta = _zf_anti_recusa(prompt, _processar_prompt_original(prompt))
     # Resposta direta da memória NÃO realimenta o extrator: ela já está
     # guardada, e o extrator chamaria uma LLM à toa. O sinal é o last_info
     # setado por _chat_normal (zeus_acoes.py) — o texto novo
