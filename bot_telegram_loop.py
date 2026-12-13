@@ -84,6 +84,11 @@ try:
 except Exception:
     _PENSADOR_MOD = None
 ZEUS_PENSADOR_OK = _PENSADOR_MOD is not None
+try:
+    import zeus_github_publico as _GITHUB_PUBLICO_MOD
+except Exception:
+    _GITHUB_PUBLICO_MOD = None
+ZEUS_GITHUB_PUBLICO_OK = _GITHUB_PUBLICO_MOD is not None
 # Pensador (loop de autonomia): ciclo leve que so PROPOE, dorme com
 # posicao aberta. Desligar: ZEUS_PENSADOR_ATIVO=0 no ambiente do bot.
 ZEUS_PENSADOR_ATIVO = os.getenv("ZEUS_PENSADOR_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
@@ -17402,6 +17407,22 @@ def _assistente_responder_interno(texto, chat_id):
                 if _int_al == "alerta_preco_cancelar":
                     return _assistente_alerta_cancelar(
                         texto, _det_al.get("argumento"))
+
+    # Repositorio PUBLICO do GitHub ("busca o repositorio
+    # facebook/react e traz o que esta escrito", URL github.com):
+    # modulo proprio (agentes/zeus_github_publico.py), deterministico
+    # e ANTES da LLM -- conserto 13/12, quando o pedido caia na LLM
+    # e ela recusava ("nao consigo acessar repositorios externos").
+    # Pre-filtro barato; conversa normal devolve None e segue.
+    if _GITHUB_PUBLICO_MOD is not None:
+        _n_gh = _assistente_normalizar(texto)
+        if "github" in _n_gh or "repositorio" in _n_gh or "repo " in _n_gh:
+            try:
+                _resp_gh = _GITHUB_PUBLICO_MOD.responder_pedido(texto)
+            except Exception:
+                _resp_gh = None
+            if _resp_gh is not None:
+                return _resp_gh
 
     # Pensador ("o que voce pensou?", "suas ideias", "aprova a
     # ideia 1"): modulo proprio (agentes/zeus_pensador.py). Pre-filtro
