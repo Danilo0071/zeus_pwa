@@ -135,6 +135,8 @@ import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
+from datetime import datetime, timezone, timedelta
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
@@ -275,6 +277,128 @@ def pagina_e_ilicita(texto, titulo=""):
         return True, "a página anuncia conteúdo grave (exploração infantil ou violência por encomenda)"
     return False, ""
 
+
+
+# ---------------------------------------------------------------------------
+# Melhorias 2026-12-13: qualidade da busca (dedupe, ranking, spam,
+# termo truncado, resumo pt-BR, risco, cache). So leitura: nada aqui
+# baixa arquivo, faz login ou compra -- abrir continua so texto.
+# ---------------------------------------------------------------------------
+
+_CACHE_BUSCA = {}
+_CACHE_TTL_SEGUNDOS = 1800
+_STOPWORDS = {"a","o","e","de","da","do","das","dos","em","no","na","nos","nas",
+              "para","pra","por","com","sem","que","um","uma","uns","umas",
+              "ao","aos","se","os","as","the","of","and","in","on","to","for"}
+_FINAIS_TRUNCADOS = {"ate","até","de","da","do","em","para","pra","por","com",
+                     "e","ou","que","a","o","no","na","ao","sem","sobre"}
+_MARCAS_SPAM = ("affiliate","afiliado","ref=","referral","casino","cassino",
+                "bet ","apostas","free money","ganhe dinheiro","pump")
+_CATEGORIAS = (
+    ("e-mail e comunicação", ("mail","e-mail","email","chat","mensagem","forum","fórum")),
+    ("segurança e privacidade", ("seguranca","senha","autodefesa","privacidade","criptograf","vpn","tor")),
+    ("notícias e jornalismo", ("noticia","jornal","news","blog")),
+    ("tecnologia e código", ("codigo","software","github","programa","tech","hacker")),
+    ("comércio (mercado)", ("market","mercado","loja","shop","store","vendor","comprar")),
+    ("finanças e cripto", ("bitcoin","cripto","crypto","wallet","carteira","exchange")),
+)
+_RISCO_ALTO = ("market","mercado negro","drogas","drugs","cocaine","fraude","scam",
+               "golpe","cartao clonado","contas hackeadas","malware")
+_RISCO_MEDIO = ("forum","fórum","chat","loja","shop","vendor","anonimo","anônimo")
+
+def _sem_acento(texto):
+    return "".join(c for c in unicodedata.normalize("NFKD", texto or "")
+                   if not unicodedata.combining(c)).lower()
+
+def _tokens(texto):
+    return [t for t in re.findall(r"[a-z0-9]+", _sem_acento(texto)) if len(t) > 2]
+
+def avaliar_termo_busca(termo):
+    """(ok, termo_limpo, aviso). Termo truncado/vago nao busca no escuro:
+    pede o tema (ex.: 'em outros lugares ate' do print de 13/12)."""
+    _t = re.sub(r"\s+", " ", (termo or "").strip(" .!?"))
+    _palavras = _sem_acento(_t).split()
+    _conteudo = [w for w in _palavras if w not in _STOPWORDS and len(w) > 2]
+    if not _t or not _conteudo:
+        return False, _t, ("O termo veio vazio ou só com palavras de ligação. "
+                           "Me diz o assunto: `zeus darkweb <tema>` "
+                           "(ex.: privacidade, jornalismo, e-mail seguro).")
+    if _palavras and _palavras[-1] in _FINAIS_TRUNCADOS:
+        return False, _t, ("O termo parece cortado no meio (“%s”). Não vou "
+                           "buscar no escuro e trazer resultado aleatório — "
+                           "completa o assunto: `zeus darkweb <tema completo>`." % _t)
+    if len(_conteudo) == 1 and len(_conteudo[0]) < 4:
+        return False, _t, ("Termo curto demais (“%s”) pra achar algo útil. "
+                           "Me diz o assunto com mais detalhe." % _t)
+    return True, _t, ""
+
+def _chave_dedupe(r):
+    _u = urllib.parse.urlparse(r.get("url") or "")
+    _titulo = " ".join(_tokens(r.get("titulo")))
+    _caminho = re.sub(r"/+$", "", _sem_acento(_u.path))
+    return (_titulo, _caminho)
+
+def _e_spam(r):
+    _txt = _sem_acento("%s %s %s" % (r.get("titulo",""), r.get("descricao",""), r.get("url","")))
+    return any(m in _txt for m in _MARCAS_SPAM)
+
+def _classificar(r):
+    _txt = _sem_acento("%s %s %s" % (r.get("titulo",""), r.get("descricao",""), r.get("url","")))
+    _cat = "geral"
+    for _nome, _chaves in _CATEGORIAS:
+        if any(k in _txt for k in _chaves):
+            _cat = _nome; break
+    if any(k in _txt for k in _RISCO_ALTO):
+        _risco = "alto"
+    elif any(k in _txt for k in _RISCO_MEDIO) or not r.get("descricao"):
+        _risco = "médio"
+    else:
+        _risco = "baixo"
+    return _cat, _risco
+
+def _resumo_ptbr(r, categoria):
+    _desc = re.sub(r"\s+", " ", (r.get("descricao") or "")).strip()
+    if _desc and _sem_acento(_desc) != "no description provided":
+        return "Página de %s. Descrição do índice: %s" % (categoria, _desc[:220])
+    return ("Página de %s, sem descrição no índice — só o título "
+            "indica o assunto; abrir traz apenas o texto dela." % categoria)
+
+def _pontuar(r, termo):
+    _alvo = [t for t in _tokens(termo) if t not in _STOPWORDS]
+    _tit, _desc, _url = _sem_acento(r.get("titulo")), _sem_acento(r.get("descricao")), _sem_acento(r.get("url"))
+    _p = 0
+    for _t in _alvo:
+        if _t in _tit: _p += 3
+        if _t in _desc: _p += 2
+        if _t in _url: _p += 1
+    if _sem_acento(termo) in _tit or _sem_acento(termo) in _desc: _p += 4
+    if r.get("descricao") and _sem_acento(r["descricao"]) != "no description provided": _p += 1
+    if any(w in _desc for w in (" de ", " para ", " com ", "seguro", "gratuito")): _p += 1
+    return _p
+
+def refinar_resultados(resultados, termo, limite=5):
+    """Dedupe titulo+caminho (BASHE x3 vira 1) e dominio, fora spam/
+    afiliado, ranking por relevancia, resumo/categoria/risco por item.
+    Retorna (lista, removidos_dict)."""
+    _vistos, _dominios, _unicos = set(), set(), []
+    _dup = _spam = 0
+    for _r in (resultados or []):
+        if _e_spam(_r):
+            _spam += 1; continue
+        _chave = _chave_dedupe(_r)
+        _dom = urllib.parse.urlparse(_r.get("url") or "").netloc
+        if _chave in _vistos or (_dom and _dom in _dominios and _chave[0]):
+            _dup += 1; continue
+        _vistos.add(_chave); _dominios.add(_dom); _unicos.append(dict(_r))
+    for _r in _unicos:
+        _r["relevancia"] = _pontuar(_r, termo)
+        _r["categoria"], _r["risco"] = _classificar(_r)
+        _r["resumo"] = _resumo_ptbr(_r, _r["categoria"])
+    _unicos.sort(key=lambda r: -r["relevancia"])
+    return _unicos[:max(1, int(limite))], {"duplicados": _dup, "spam": _spam}
+
+def _agora_brt():
+    return datetime.now(timezone(timedelta(hours=-3))).strftime("%d/%m/%Y %H:%M")
 
 # ---------------------------------------------------------------------------
 # Busca no Ahmia (clearnet, HTTPS normal)
@@ -595,12 +719,18 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
         para o comando `zeus darkweb abrir <numero>`.
     """
     global ULTIMOS_RESULTADOS, ULTIMO_TERMO_BUSCA, _ULTIMA_FALHA_BUSCA
-    _termo = (termo or "").strip()
-    if not _termo:
-        return {"ok": False, "erro": "Diga o que buscar: `zeus darkweb <termo>`."}
+    _ok_termo, _termo, _aviso_termo = avaliar_termo_busca(termo)
+    if not _ok_termo:
+        return {"ok": False, "erro": _aviso_termo, "termo_truncado": True}
     if len(_termo) > 200:
         _termo = _termo[:200]
     ULTIMO_TERMO_BUSCA = _termo
+    _chave_cache = (_sem_acento(_termo), int(limite), bool(modo_criador))
+    _cache = _CACHE_BUSCA.get(_chave_cache)
+    if _cache and (time.time() - _cache[0]) < _CACHE_TTL_SEGUNDOS and buscar_fn is None and buscar_tor_fn is None:
+        _resp_cache = dict(_cache[1]); _resp_cache["cache"] = True
+        ULTIMOS_RESULTADOS = list(_resp_cache.get("resultados") or [])
+        return _resp_cache
     _teto = (TEMPO_LIMITE_TOTAL_BUSCA if tempo_limite_total is None
              else max(5, int(tempo_limite_total)))
     # Disjuntor: a ultima busca falhou ha pouco? Responde na hora.
@@ -662,14 +792,15 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
             garantir_tor_fn=garantir_tor_fn)
         if isinstance(_resp_motores, dict) and _resp_motores.get("ok"):
             _ULTIMA_FALHA_BUSCA = 0.0
-            _visiveis_m = _resp_motores.get("resultados") or []
+            _visiveis_m, _rem_m = refinar_resultados(
+                filtrar_resultados(_resp_motores.get("resultados") or [])[0],
+                _termo, limite)
             ULTIMOS_RESULTADOS = list(_visiveis_m)
             return {
-                "ok": True,
-                "termo": _termo,
-                "resultados": _visiveis_m,
+                "ok": True, "termo": _termo, "resultados": _visiveis_m,
                 "ocultos": _resp_motores.get("ocultos") or 0,
-                "fonte": "motores-onion",
+                "removidos": _rem_m, "fonte": "motores-onion",
+                "buscado_em": _agora_brt(),
             }
     if _html_busca is None:
         _ULTIMA_FALHA_BUSCA = time.time()
@@ -690,15 +821,15 @@ def buscar_darkweb(termo, limite=5, buscar_fn=None, buscar_tor_fn=None,
             _vistos.add(_r["url"])
             _unicos.append(_r)
     _visiveis, _ocultos = filtrar_resultados(_unicos)
-    _visiveis = _visiveis[:max(1, int(limite))]
+    _visiveis, _removidos = refinar_resultados(_visiveis, _termo, limite)
     ULTIMOS_RESULTADOS = list(_visiveis)
-    return {
-        "ok": True,
-        "termo": _termo,
-        "resultados": _visiveis,
-        "ocultos": _ocultos,
-        "fonte": _fonte,
+    _resp = {
+        "ok": True, "termo": _termo, "resultados": _visiveis,
+        "ocultos": _ocultos, "removidos": _removidos, "fonte": _fonte,
+        "buscado_em": _agora_brt(),
     }
+    _CACHE_BUSCA[_chave_cache] = (time.time(), dict(_resp))
+    return _resp
 
 
 # ---------------------------------------------------------------------------
@@ -1199,12 +1330,26 @@ def formatar_resultados_busca(resposta):
         _origem = "do índice Ahmia"
     _linhas = ["🕸️ Busca na dark web por “%s” — %d resultado(s) %s%s:"
                % (resposta.get("termo", ""), len(_res), _origem, _via)]
+    if resposta.get("buscado_em"):
+        _linhas.append("Fonte: %s · buscado em %s (Brasília)%s"
+                       % (_origem.replace("do ", "").replace("dos ", ""),
+                          resposta["buscado_em"],
+                          " · do cache" if resposta.get("cache") else ""))
+    _rem = resposta.get("removidos") or {}
+    if _rem.get("duplicados") or _rem.get("spam"):
+        _linhas.append("Limpeza: %d duplicado(s) e %d spam/afiliado removidos."
+                       % (_rem.get("duplicados", 0), _rem.get("spam", 0)))
+    if not _res:
+        _linhas.append("Nada relevante sobrou depois da limpeza — tenta "
+                       "outro tema ou palavras mais específicas.")
     for _i, _r in enumerate(_res, 1):
         _linhas.append("")
         _linhas.append("%d. %s" % (_i, _r.get("titulo") or "(sem título)"))
         _linhas.append("   %s" % _r.get("url", ""))
-        if _r.get("descricao"):
-            _linhas.append("   %s" % _r["descricao"][:300])
+        _linhas.append("   %s" % (_r.get("resumo") or _r.get("descricao", ""))[:300])
+        if _r.get("categoria"):
+            _linhas.append("   Categoria: %s · risco: %s"
+                           % (_r["categoria"], _r.get("risco", "médio")))
     if resposta.get("ocultos"):
         _linhas.append("")
         _linhas.append("⚠️ %d resultado(s) foram ocultados porque o conteúdo é grave "
