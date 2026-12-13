@@ -63,6 +63,100 @@ _PROVA = re.compile(
     r"\b(prova|confirmando|confirma que|esta ouvindo|t[aá] ouvindo|"
     r"responda aqui|responde aqui|bem-vindo|status|"
     r"o que (voce|vc) esta fazendo|proxima tarefa)\b", re.I)
+# "Zeus o que vc está fazendo na equipe Zeus agora" (print Danilo
+# 13/12 17:43) caiu na LLM e saiu genérico inventado ("monitorando
+# fila, analisando commits, alertas de preço..."). Pergunta de
+# status da equipe NUNCA vai pra LLM: responde do registro real
+# (tarefa_atual gravada ao processar a chamada da issue #157).
+_STATUS_EQUIPE = re.compile(
+    r"(\bo que (vc|voce)? ?(esta|ta) fazendo\b|"
+    r"\bqual (e )?(a |sua )?tarefa\b|\btarefa atual\b|"
+    r"\bo que (vc|voce) (esta|ta) fazendo na equipe\b|"
+    r"\bstatus da equipe\b|\bcomo (vc|voce) esta na equipe\b|"
+    r"\bem que (vc|voce) esta trabalhando\b)", re.I)
+# "pergunta pra Muse o que..." é comando pra equipe, não status.
+_CMD_PRA_EQUIPE = re.compile(
+    r"^\s*(zeus\s*[,:-]?\s*)?(pergunta|pergunte|fala|fale|conversa|"
+    r"manda|mande|envia|avisa|chama|responde)\b.*\b(pra|para|pro|com)\b"
+    r".*\b(muse|manos|equipe)\b", re.I | re.S)
+
+
+def pergunta_status_equipe(texto: str) -> bool:
+    """True = Danilo/equipe perguntando o que o Zeus está fazendo."""
+    t = _norm(texto)
+    if _CMD_PRA_EQUIPE.search(t):
+        return False
+    return bool(_STATUS_EQUIPE.search(t))
+
+
+def _resumo_chamada(corpo: str) -> str:
+    """Texto da chamada sem assinatura/endereçamento, 1 linha."""
+    t = re.sub(r"^\s*\*\*\w+:\*\*\s*", "", corpo or "")
+    t = re.sub(r"^\s*zeus\s*[:,]\s*", "", t, flags=re.I)
+    return " ".join(t.split())[:300]
+
+
+_PROXIMA_POR_ESTADO = {
+    "processando": "terminar esta tarefa e responder na issue #157",
+    "pr_aberto": "aguardar revisão da Muse/Manos e o CONFIRMAR "
+                 "do Danilo (nada mergeado por mim)",
+    "concluida": "aguardar a próxima tarefa delegada pela Muse/Manos",
+    "respondida": "aguardar a próxima tarefa delegada pela Muse/Manos",
+    "falhou": "aguardar a Muse/Manos reformularem ou dividirem "
+              "a tarefa em fatia menor",
+    "recusada": "aguardar tarefa dentro do meu fluxo (sem trade, "
+                "segredo ou gasto)",
+    "confirmar": "aguardar a próxima tarefa delegada pela Muse/Manos",
+}
+
+
+def responder_status_equipe(storage: dict) -> str:
+    """Status REAL da equipe, só do registro — sem LLM, sem inventar.
+
+    Lê tarefa_atual (gravada ao processar cada chamada endereçada),
+    ultima_resposta e pendentes do último poll. Sem registro, diz
+    que não há tarefa registrada — nunca inventa atividade."""
+    s = storage or {}
+    tarefa = s.get("tarefa_atual") or {}
+    pendentes = s.get("pendentes_detalhe") or []
+    n_pend = len(pendentes) or len(s.get("pendentes_ultimo") or [])
+    if not tarefa:
+        base = ("Na Equipe Zeus agora: nenhuma tarefa delegada "
+                "registrada ainda. Leio a issue #157 no poll; "
+                "quando a Muse/Manos delegarem, registro aqui e "
+                "executo.")
+    else:
+        estado = tarefa.get("estado") or "processando"
+        base = (f"Na Equipe Zeus agora: tarefa atual — "
+                f"\"{tarefa.get('texto', '')}\" "
+                f"(delegada por {tarefa.get('autor', '?')} na "
+                f"issue #157). Estado: {estado}")
+        if tarefa.get("pr"):
+            base += (f", PR #{tarefa['pr']}"
+                     + (f" {tarefa['pr_url']}" if tarefa.get("pr_url")
+                        else "")
+                     + (f", branch {tarefa['branch']}"
+                        if tarefa.get("branch") else ""))
+        if tarefa.get("detalhe"):
+            base += f" ({tarefa['detalhe']})"
+        base += "."
+        ult = s.get("ultima_resposta") or {}
+        if ult.get("texto"):
+            base += (f" Minha última resposta na issue: "
+                     f"\"{' '.join(str(ult['texto']).split())[:200]}\"")
+        proxima = _PROXIMA_POR_ESTADO.get(
+            estado, "aguardar a próxima tarefa delegada")
+        base += f" Próxima: {proxima}."
+    if n_pend:
+        nomes = "; ".join(
+            f"\"{p.get('texto', '')[:80]}\" ({p.get('autor', '?')})"
+            for p in pendentes[:3] if isinstance(p, dict))
+        base += (f" Pendentes na fila: {n_pend}"
+                 + (f" — {nomes}" if nomes else "")
+                 + "; respondo no próximo poll.")
+    else:
+        base += " Pendentes na fila: nenhuma."
+    return base
 
 
 def _norm(t: str) -> str:
@@ -208,6 +302,8 @@ class AgenteEquipe:
                 "ultimo_post_direto": self.s.get("ultimo_post_direto"),
                 "ultimo_erro_llm": self.s.get("ultimo_erro_llm"),
                 "falhos": self.s.get("falhos") or {},
+                "tarefa_atual": self.s.get("tarefa_atual"),
+                "ultima_resposta": self.s.get("ultima_resposta"),
                 "pendentes": self.s.get("pendentes_ultimo") or [],
                 "processados_n": len(self.s.get("processados") or [])}
 
@@ -228,6 +324,9 @@ class AgenteEquipe:
             corpo += f"\n(ref #157/{ref_id})"
         r = self.api("POST", f"/issues/{ISSUE}/comments", {"body": corpo})
         self.s["respondeu"] = True
+        self.s["ultima_resposta"] = {
+            "ts": self.relogio(), "ref_id": ref_id,
+            "texto": " ".join(texto.split())[:400]}
         self.s["auditoria"].append(
             {"ts": self.relogio(), "evento": "comentou",
              "id": (r or {}).get("id")})
@@ -240,7 +339,33 @@ class AgenteEquipe:
         autor = assinatura(corpo)
         if cid in self.s["processados"]:
             return "duplicado"
+        # Registro da tarefa atual ANTES de executar (13/12 17:43:
+        # "o que vc está fazendo na equipe" tem que sair daqui, não
+        # da LLM). Pergunta de status não sobrescreve a tarefa.
+        _registrou = False
+        if autor != "Zeus" and enderecado_ao_zeus(corpo) \
+                and not pergunta_status_equipe(corpo):
+            self.s["tarefa_atual"] = {
+                "id": cid, "autor": autor,
+                "texto": _resumo_chamada(corpo),
+                "estado": "processando", "ts": self.relogio()}
+            _registrou = True
         resultado = self._processar(corpo, autor, cid)
+        if _registrou:
+            _estado = {
+                "tarefa_pr": "pr_aberto",
+                "tarefa_erro": "falhou",
+                "tarefa_invalida": "falhou",
+                "tarefa_sem_autonomia": "falhou",
+                "prova_deterministica": "concluida",
+                "conversa": "respondida",
+                "proibido": "recusada",
+                "confirmar": "confirmar",
+                "confirmar_sem_autonomia": "falhou",
+            }.get(resultado, "concluida")
+            self.s["tarefa_atual"]["estado"] = _estado
+            self.s["tarefa_atual"]["resultado"] = resultado
+            self.s["tarefa_atual"]["concluido_ts"] = self.relogio()
         # Só marca depois do sucesso: se API/LLM falhar no meio, o
         # próximo poll tenta de novo (antes marcava antes e a tarefa
         # morria em silêncio como "duplicado").
@@ -253,6 +378,10 @@ class AgenteEquipe:
         # revisão vira lição
         if _LICAO.search(corpo) and autor in ("Muse", "Manos"):
             self._licao(corpo)
+        # status da equipe: registro real, nunca LLM (17:43)
+        if pergunta_status_equipe(corpo):
+            self._comentar(responder_status_equipe(self.s), cid)
+            return "status_equipe"
         # CONFIRMAR do Danilo é a única porta de merge
         if autor == "Danilo" and _norm(corpo).strip().startswith(
                 ("zeus confirmar", "confirmar", "zeus: confirmar")):
@@ -324,12 +453,20 @@ class AgenteEquipe:
             return "tarefa_invalida"
         r = self.autonomia.propor(titulo, corpo[:500], arquivos)
         if r.get("ok"):
+            if isinstance(self.s.get("tarefa_atual"), dict):
+                self.s["tarefa_atual"].update(
+                    {"pr": r.get("pr"),
+                     "pr_url": r.get("pr_url") or r.get("url"),
+                     "branch": r.get("branch"), "titulo": titulo})
             self._comentar(
                 f"Tarefa construída: PR rascunho #{r.get('pr')} "
                 f"({r.get('pr_url') or r.get('url','')}), branch {r.get('branch')}. "
                 "Aguardando revisão da Muse/Manos e CONFIRMAR "
                 "do Danilo. Nada mergeado.", cid)
             return "tarefa_pr"
+        if isinstance(self.s.get("tarefa_atual"), dict):
+            self.s["tarefa_atual"]["detalhe"] = \
+                str(r.get("erro", "erro"))[:200]
         self._comentar("Não consegui abrir a proposta: "
                        + str(r.get("erro", "erro"))[:300]
                        + ". Nada foi aplicado.", cid)
@@ -431,6 +568,14 @@ class AgenteEquipe:
         falhos = self.s.get("falhos") or {}
         self.s["pendentes_ultimo"] = (
             restantes + [int(k) for k in falhos])
+        # detalhe p/ status determinístico (texto/autor reais)
+        _por_id = {c.get("id", 0): c for c in comentarios}
+        self.s["pendentes_detalhe"] = [
+            {"id": i, "autor": assinatura(
+                (_por_id.get(i) or {}).get("body") or ""),
+             "texto": _resumo_chamada(
+                (_por_id.get(i) or {}).get("body") or "")}
+            for i in self.s["pendentes_ultimo"] if i in _por_id]
         self.s["inicializado"] = True
         res = {"novos": sum(1 for c in comentarios
                             if c.get("id", 0) > wm_antes),
