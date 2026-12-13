@@ -291,6 +291,27 @@ ALLOWLIST_EXATA = {
         "intervalo_min_seg": 0,
         "retencao": "permanente; teto 20 propostas (MAX_PROPOSTAS)",
     },
+    # Agente da equipe + autonomia total (13/12): watermark/dedupe/
+    # licoes do poll da issue #157 e propostas GitHub do Zeus. Sem
+    # allowlist o watermark se perdia a cada restart e ele reprocessava
+    # comentario velho. Escrita rara (poll 1x/5min, so com novidade util
+    # o ciclo grava; teto pequeno).
+    "memoria/agente_equipe.json": {
+        "proposito": "Watermark, dedupe, licoes e auditoria do Zeus agente da equipe (issue #157).",
+        "leitor": "agentes/zeus_agente_equipe.py: AgenteEquipe; "
+                  "bot: _agente_equipe_ciclo",
+        "max_bytes": 64 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; licoes teto 30, processados teto 200",
+    },
+    "memoria/autonomia_total.json": {
+        "proposito": "Propostas/implantacoes da autonomia GitHub do Zeus e jobs PM.",
+        "leitor": "agentes/zeus_autonomia_total.py: AutonomiaTotal; "
+                  "bot: _autonomia_total_responder/_agente_equipe_ciclo",
+        "max_bytes": 256 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; propostas por id",
+    },
     # Notas do usuario (captura autonoma, sem palavra magica,
     # 2026-12-11): mesmo molde dos gastos — 5 campos, teto 256 KB,
     # sem intervalo minimo (cada nota e uma escrita do usuario, como
@@ -612,6 +633,8 @@ TTL_LEITURA_SEG = {
     "memoria/estoque.json": 300,
     "memoria/meta_dia.json": 300,
     "memoria/pensador.json": 300,
+    "memoria/agente_equipe.json": 300,
+    "memoria/autonomia_total.json": 300,
     "memoria/google_token.json": 300,
     "memoria/fatos.json": 300,
     "memoria/perfil.json": 300,
