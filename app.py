@@ -5401,7 +5401,7 @@ def render_graficos_ao_vivo():
     Somente leitura: o grafico e da TradingView (sem chave, sem conta)
     e o painel le o B2 (posicoes abertas do monitor + historico). Nada
     aqui executa trade, escreve no B2 ou toca no sync do chat."""
-    with st.expander("📈 Gráficos ao vivo — TradingView", expanded=True):
+    with st.expander("📈 Gráficos ao vivo — TradingView", expanded=False):
         pares = _grafico_leque_pares()
         # N1: se o grupo rotacionou a 2a vaga, o par selecionado pode nao
         # existir mais no leque; um selectbox com valor fora das opcoes
@@ -9161,6 +9161,26 @@ def _zf_painel_meta_render():
         # titulo + Atualizar em pill, cards escuros arredondados
         # (HTML/CSS do modulo, valores escapados la). Navegacao de
         # dias discreta logo abaixo do topo.
+        # Copia exata do painel aprovado: tudo numa coluna de
+        # largura unica (640px, igual aos cards) e controles em
+        # pill escura via CSS escopado do modulo (container com
+        # key -> classe .st-key-zpm-painel; Streamlit antigo sem
+        # key cai no container comum e o CSS das chaves dos
+        # botoes ainda segura o visual).
+        st.markdown(getattr(pm, "CSS_CONTROLES", ""),
+                    unsafe_allow_html=True)
+        try:
+            _zpm_box = st.container(key="zpm-painel")
+        except TypeError:
+            _zpm_box = st.container()
+        with _zpm_box:
+            _zf_painel_meta_corpo(pm, p, dia, hoje)
+    except Exception:
+        pass  # painel nunca derruba o chat
+
+
+def _zf_painel_meta_corpo(pm, p, dia, hoje):
+    try:
         c_tit, c_att = st.columns([3, 1])
         c_tit.markdown(
             "<div style=\"font-family:-apple-system,'Segoe UI',Roboto,"
