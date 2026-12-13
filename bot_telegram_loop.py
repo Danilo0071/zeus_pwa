@@ -17417,6 +17417,10 @@ def _assistente_responder_interno(texto, chat_id):
     # v3 anti-alucinacao (13/12 13:11, arquivo inventado): pedido
     # externo nunca cai pra LLM -- excecao ou modulo ausente vira
     # resposta deterministica, nao conteudo fabricado.
+    # v7: tool github_search deterministica; padrao so o arquivo
+    # limpo + fonte (enviar_telegram_longo parte arquivo grande),
+    # resumo/verificacao so sob demanda. REGRA_ANTI_ALUCINACAO
+    # rigida no modulo pra qualquer LLM que processe a resposta.
     _n_gh = _assistente_normalizar(texto)
     # v4: follow-up curto ("vc procura") e busca ampla tambem
     # entram no modulo -- nunca LLM/recusa.
@@ -17425,7 +17429,8 @@ def _assistente_responder_interno(texto, chat_id):
         "busca ai", "vc busca", "procura", "busca")
     if (_gh_followup or "github" in _n_gh or "repositorio" in _n_gh
             or "repo " in _n_gh or "script" in _n_gh
-            or "codigo" in _n_gh or "arquivo" in _n_gh):
+            or "codigo" in _n_gh or "arquivo" in _n_gh
+            or "quantas estrelas" in _n_gh or "funcional" in _n_gh):
         if _GITHUB_PUBLICO_MOD is not None:
             try:
                 _resp_gh = _GITHUB_PUBLICO_MOD.responder_pedido(
