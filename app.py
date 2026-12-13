@@ -9004,6 +9004,16 @@ _ZF_PAINEL_TTL_SEM_POSICAO_SEG = 300
 _ZF_PAINEL_TTL_COM_POSICAO_SEG = 60
 
 
+@st.cache_resource(show_spinner=False)
+def _zf_painel_ultimo_bom():
+    """Ultimo valor BOM do painel, compartilhado entre sessoes
+    (cache_resource): sessao nova/redeploy nao apaga. B2 no cap e
+    R2 sem a chave = painel serve o ultimo bom marcado stale, em
+    vez de "sem registro" (13/12: horas sem valor com trade aberto).
+    So guarda leitura ok; nunca inventa numero."""
+    return {}
+
+
 def _zf_painel_json(chave):
     """(status, JSON) do B2 via _zf_trader_b2_get (zf_b2_get_v2).
 
@@ -9267,8 +9277,24 @@ def _zf_painel_trader_bloco(forcar=False):
                                                 "historico": _st_hist,
                                                 "estado": _st_estd})
         texto = _zf_painel_mod.formatar_bloco(bloco)
+        _leituras = (_st_est, _st_vivo, _st_hist, _st_estd)
+        _ultimo = _zf_painel_ultimo_bom()
+        if "ok" in _leituras:
+            _ultimo["bloco"] = {"bloco": bloco, "texto": texto,
+                                "ts": agora}
+        elif isinstance((_ultimo.get("bloco") or {}).get("bloco"),
+                        dict):
+            # Falha total: ultimo bom, marcado stale com a hora dele.
+            _bom = _ultimo["bloco"]
+            bloco = dict(_bom["bloco"])
+            bloco["_stale_ts"] = bloco.get("lido_as") or "antes"
+            texto = _bom["texto"]
         st.session_state["_zf_painel_trader"] = {
-            "bloco": bloco, "texto": texto, "ts": agora}
+            "bloco": bloco, "texto": texto,
+            # Falha total sem stale: ts velho p/ tentar de novo logo,
+            # nao travar 300 s no vazio.
+            "ts": agora if ("ok" in _leituras or bloco.get("_stale_ts"))
+            else agora - _ZF_PAINEL_TTL_SEM_POSICAO_SEG + 30}
         # Otimizacao (throttle 13/12): o historico ja foi lido aqui;
         # alimenta o cache do painel da meta para ele nao repetir o
         # mesmo GET de historico_trades.json na mesma janela.
@@ -9302,9 +9328,12 @@ def _zf_painel_meta_historico():
         if isinstance(dados, list):
             st.session_state["_zf_painel_meta_hist"] = {
                 "dados": dados, "ts": agora}
+            _zf_painel_ultimo_bom()["historico"] = dados
             return dados
-        return cache.get("dados") if isinstance(
-            cache.get("dados"), list) else None
+        if isinstance(cache.get("dados"), list):
+            return cache["dados"]
+        _bom = _zf_painel_ultimo_bom().get("historico")
+        return _bom if isinstance(_bom, list) else None
     except Exception:
         return None
 
@@ -9332,8 +9361,11 @@ def _zf_painel_meta_dia():
             dados = dados if isinstance(dados, dict) else None
             st.session_state["_zf_painel_meta_dia"] = {
                 "dados": dados, "ts": agora}
+            if dados is not None:
+                _zf_painel_ultimo_bom()["meta_dia"] = dados
             return dados
-        return cache.get("dados")
+        return cache.get("dados") or _zf_painel_ultimo_bom().get(
+            "meta_dia")
     except Exception:
         return None
 
