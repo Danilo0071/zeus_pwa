@@ -94,6 +94,11 @@ try:
 except Exception:
     _BUSCA_PROFUNDA_MOD = None
 ZEUS_BUSCA_PROFUNDA_OK = _BUSCA_PROFUNDA_MOD is not None
+try:
+    import zeus_anti_recusa as _ANTI_RECUSA_MOD
+except Exception:
+    _ANTI_RECUSA_MOD = None
+ZEUS_ANTI_RECUSA_OK = _ANTI_RECUSA_MOD is not None
 # Pensador (loop de autonomia): ciclo leve que so PROPOE, dorme com
 # posicao aberta. Desligar: ZEUS_PENSADOR_ATIVO=0 no ambiente do bot.
 ZEUS_PENSADOR_ATIVO = os.getenv("ZEUS_PENSADOR_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
@@ -14128,6 +14133,35 @@ def _assistente_busca_profunda(texto):
                 "um minuto.")
 
 
+def _assistente_anti_recusa(texto, resposta, chat_id):
+    """Intercepta recusa generica do provedor (print 13/12 14:58:
+    "Desculpe, nao posso ajudar com isso." ate p/ "Pq" e "Me de o
+    link"). A frase nao existe no codigo: vem da LLM (Groq/NVIDIA)
+    e era entregue crua. Pedido tecnico/publico/link/follow-up com
+    tema roteia p/ GitHub/Busca Profunda/outro provedor; ilicito
+    vira recusa especifica com alternativa. Sem recusa, devolve a
+    resposta intacta. Nunca levanta."""
+    if _ANTI_RECUSA_MOD is None or not resposta:
+        return resposta
+    try:
+        tema = _ANTI_RECUSA_MOD.tema_guardado(chat_id)
+        nova = _ANTI_RECUSA_MOD.tratar(
+            texto, resposta, tema=tema,
+            busca_fn=_assistente_busca_profunda,
+            github_fn=(lambda t: _GITHUB_PUBLICO_MOD.responder_pedido(
+                t, busca_web=lambda q: buscar_web(q, uso="criador")))
+            if _GITHUB_PUBLICO_MOD is not None else None,
+            llm_retry_fn=lambda prompt: _assistente_llm_fn(
+                prompt, "anti-recusa criador"))
+        return nova if nova is not None else resposta
+    except Exception as exc:
+        try:
+            log("[AntiRecusa] erro: %s" % exc)
+        except Exception:
+            pass
+        return resposta
+
+
 def _assistente_pesquisa_profunda(tema):
     """Pesquisa profunda: varias fontes, resposta curta em primeira
     pessoa, fontes citadas no fim. Nunca levanta."""
@@ -17214,8 +17248,18 @@ def _assistente_responder(texto, chat_id):
     """Roteia a mensagem do assistente. Devolve a resposta, ou None
     quando o assistente não tratou (o chamador cai no gerar_resposta
     original). Nunca levanta exceção."""
+    # Anti-recusa: guarda o tema do turno (follow-up curto herda)
+    # e intercepta recusa generica de qualquer rota interna.
+    if _ANTI_RECUSA_MOD is not None:
+        try:
+            _ANTI_RECUSA_MOD.preparar_turno(texto, chat_id)
+        except Exception:
+            pass
     try:
-        return _assistente_responder_interno(texto, chat_id)
+        _resp_ar = _assistente_responder_interno(texto, chat_id)
+        if _resp_ar:
+            return _assistente_anti_recusa(texto, _resp_ar, chat_id)
+        return _resp_ar
     except Exception as exc:
         try:
             log("[Assistente] erro ao responder: %s" % exc)
@@ -18394,6 +18438,10 @@ def gerar_resposta(texto, chat_id=None):
                 "o dado lá — caí para a busca normal.\n\n"
                 "Poxa, meus servidores estão ocupados. Tente novamente em instantes!"
                 % (_falha_fonte_pendente or "fonte direta"))
+    if resp:
+        # Anti-recusa tambem no fallback gerar_resposta (cascata
+        # Groq/NVIDIA/Gemini/Ollama): recusa crua nunca sai daqui.
+        resp = _assistente_anti_recusa(texto, resp, chat_id)
     return resp or "Poxa, meus servidores estão ocupados. Tente novamente em instantes!"
 
 
