@@ -17,6 +17,10 @@ Correção 14/12 (propostas reprovando sem erro visível):
 - Erro estruturado: `detalhes` [{arquivo,regra,linha,mensagem}]
   além de `erros` (compat) e por_arquivo[c].erros. Conteúdo
   não-bytes vira erro, não exceção.
+- Docs com maiúsculas (docs/README.md) e README.md na raiz
+  entraram na allowlist: a regex antiga só aceitava minúsculas
+  em docs/, então README caía fora_allowlist por construção.
+  Raiz é só README exato; cercas de caminho proibido intactas.
 """
 from __future__ import annotations
 
@@ -33,7 +37,9 @@ CAMINHO_PROIBIDO = re.compile(
     r"agentes/zeus_(ponte|vigia|sentimento).*)$", re.IGNORECASE)
 CAMINHO_PERMITIDO = re.compile(
     r"^(agentes/[a-z0-9_/]+\.py|app\.py|bot_telegram_loop\.py|"
-    r"tests/[a-z0-9_/]+\.py|docs/[a-z0-9_./-]+\.md|"
+    r"tests/[a-z0-9_/]+\.py|"
+    r"docs/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9][A-Za-z0-9_.-]*\.[Mm][Dd]|"
+    r"README\.[Mm][Dd]|"
     r"whatsapp/[a-z0-9_/]+\.(go|mod|md)|"
     r"[a-z0-9][a-z0-9_.-]*\.(html|webmanifest|js|json|css))$")
 
@@ -89,7 +95,7 @@ def _validar_caminhos(arquivos: dict) -> list:
             detalhes.append(_detalhe(
                 caminho, "fora_allowlist",
                 f"{caminho}: fora da allowlist de caminhos "
-                "(agentes/*.py, tests/*.py, docs/*.md, "
+                "(agentes/*.py, tests/*.py, docs/*.md, README.md, "
                 "whatsapp/*.go, casca web na raiz)"))
     if total > MAX_BYTES_TOTAL:
         detalhes.append(_detalhe(
