@@ -15,7 +15,9 @@ import time
 import unicodedata
 
 ISSUE = 157
-INTERVALO_MIN_S = 300          # regime normal: no máximo 1x/5min
+INTERVALO_MIN_S = 60           # regime normal: 1x/1min (14/12: 300s
+                               # fazia chamado novo esperar ate 5min)
+INTERVALO_ATIVO_S = 30         # com pendente/falho: drena 2x mais rapido
 INTERVALO_INICIAL_S = 60       # prova inicial: 1x/1min até responder
 JANELA_INICIAL_S = 1800        # ...ou por 30min do primeiro poll
 # SEM janela de idade (13/12 17:27): chamada endereçada sem resposta
@@ -25,6 +27,9 @@ JANELA_INICIAL_S = 1800        # ...ou por 30min do primeiro poll
 ISSUE_URL = "https://github.com/Danilo0071/zeus_pwa/issues/157"
 MAX_TENTATIVAS = 3             # erro num comentário não trava a fila
 MAX_POR_CICLO = 3              # economia de token
+MAX_PESADAS_POR_CICLO = 1      # 1 tarefa LLM/PR por ciclo: as outras
+                               # recebem ack rapido e esperam 30s, nao
+                               # seguram a fila em serie (14/12)
 MAX_CHARS_COMENTARIO = 2000
 MAX_LICOES = 30
 
@@ -166,6 +171,7 @@ _ASSINATURA_EQUIPE = re.compile(
 # a propria issue prova o que ja foi respondido -- sem repetir e sem
 # uma resposta cobrir chamada vizinha ainda pendente.
 _REF = re.compile(r"\(ref #157/(\d+)\)")
+_REF_ACK = re.compile(r"\(ref ack #157/(\d+)\)")
 _REF_QUALQUER = re.compile(r"\(ref [^)]*\)")
 _LICAO = re.compile(r"\b(li[çc][aã]o|aprovado|reprovado|erro foi|"
                     r"nunca mais|da pr[oó]xima)\b", re.I)
@@ -516,12 +522,15 @@ class AgenteEquipe:
         self.s.setdefault("auditoria", [])
 
     def intervalo_atual(self) -> int:
-        """60s na prova inicial (até a 1ª resposta ou 30min), 300s depois."""
-        # 60s ate a PRIMEIRA resposta, sem expirar: expirar aos 30min
-        # (13/12) fez a chamada das 16:51 esperar o gate de 5min.
-        if self.s.get("respondeu"):
-            return INTERVALO_MIN_S
-        return INTERVALO_INICIAL_S
+        """30s com pendente/falho, 60s no resto (antes 300s).
+
+        Chamado novo espera no maximo ~60s pro poll + processamento;
+        com fila ativa o proximo ciclo vem em 30s. Custo: 1 GET de
+        comentarios/min (token GitHub: 5000/h) -- barato perto da
+        espera que Danilo reclamou em 14/12."""
+        if self.s.get("pendentes_ultimo") or self.s.get("falhos"):
+            return INTERVALO_ATIVO_S
+        return INTERVALO_MIN_S
 
     def status(self) -> dict:
         """Status honesto pro log/comando: nunca inventa poll/resposta."""
@@ -564,6 +573,21 @@ class AgenteEquipe:
             {"ts": self.relogio(), "evento": "comentou",
              "id": (r or {}).get("id")})
         return r or {}
+
+    def _ack(self, cid) -> None:
+        """Confirmacao rapida ANTES da tarefa pesada (LLM/PR).
+
+        Ack nao marca processado nem cobre a chamada: marcador
+        "(ref ack #157/id)" e ignorado pelo _pendentes, entao crash
+        no meio nao perde a tarefa. Um ack por chamada (storage)."""
+        acked = self.s.setdefault("acked", [])
+        if cid in acked:
+            return
+        corpo = ("**Zeus:** Recebido \u26a1 executando agora; "
+                 "respondo aqui com o resultado."
+                 f"\n(ref ack #157/{cid})")
+        self.api("POST", f"/issues/{ISSUE}/comments", {"body": corpo})
+        self.s["acked"] = (acked + [cid])[-200:]
 
     # -- processamento de um comentário -------------------------------
     def processar(self, comentario: dict) -> str:
@@ -664,6 +688,7 @@ class AgenteEquipe:
                            "GitHub está desligada (sem token). "
                            "Nada foi criado.", cid)
             return "tarefa_sem_autonomia"
+        self._ack(cid)
         try:
             bruto = self.llm(
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
@@ -758,6 +783,8 @@ class AgenteEquipe:
         for c in comentarios:
             corpo = c.get("body") or ""
             if assinatura(corpo) == "Zeus":
+                if _REF_ACK.search(corpo):
+                    continue  # ack nao responde a chamada
                 refs.update(int(x) for x in _REF.findall(corpo))
                 if not _REF_QUALQUER.search(corpo):
                     legado_ate = max(legado_ate, c.get("id", 0))
@@ -805,7 +832,8 @@ class AgenteEquipe:
             self.s["watermark"] = max(
                 self.s["watermark"],
                 max(c.get("id", 0) for c in comentarios))
-        restantes = [c.get("id", 0) for c in pendentes[len(lote):]]
+        restantes = ([c.get("id", 0) for c in pendentes[len(lote):]]
+                     + list(self.s.pop("_adiadas", [])))
         falhos = self.s.get("falhos") or {}
         self.s["pendentes_ultimo"] = (
             restantes + [int(k) for k in falhos])
@@ -833,7 +861,23 @@ class AgenteEquipe:
 
     def _processar_lote(self, lote: list) -> list:
         feitos = []
+        pesadas = 0
+        self.s["_adiadas"] = []
         for c in lote:
+            _corpo = (c.get("body") or "")[:MAX_CHARS_COMENTARIO]
+            if (_eh_tarefa_codigo(_corpo)
+                    and not acao_proibida(_corpo)
+                    and not pergunta_status_equipe(_corpo)):
+                pesadas += 1
+                if pesadas > MAX_PESADAS_POR_CICLO:
+                    # Ack rapido e adia: proximo poll em 30s pega.
+                    try:
+                        self._ack(c.get("id", 0))
+                    except Exception:
+                        pass
+                    self.s["_adiadas"].append(c.get("id", 0))
+                    feitos.append("adiada_pesada")
+                    continue
             cid = c.get("id", 0)
             try:
                 feitos.append(self.processar(c))
