@@ -62,18 +62,38 @@ _LICAO = re.compile(r"\b(li[çc][aã]o|aprovado|reprovado|erro foi|"
 _PROVA = re.compile(
     r"\b(prova|confirmando|confirma que|esta ouvindo|t[aá] ouvindo|"
     r"responda aqui|responde aqui|bem-vindo|status|"
-    r"o que (voce|vc) esta fazendo|proxima tarefa)\b", re.I)
+    r"o que (voce|vc) esta fazendo|(esta|ta) fazendo o que|"
+    r"proxima tarefa)\b", re.I)
 # "Zeus o que vc está fazendo na equipe Zeus agora" (print Danilo
 # 13/12 17:43) caiu na LLM e saiu genérico inventado ("monitorando
 # fila, analisando commits, alertas de preço..."). Pergunta de
 # status da equipe NUNCA vai pra LLM: responde do registro real
 # (tarefa_atual gravada ao processar a chamada da issue #157).
+# 13/12 21:46 o print repetiu com a ordem invertida -- "Zeus está
+# fazendo o que na equipe Zeus agora" (sem "o que vc está") -- e o
+# detector antigo não casava: caiu na LLM de novo ("no comando da
+# equipe, marketing, Spotify, trader afinado"). Variantes abaixo
+# cobrem ordem direta e invertida, com/sem "Zeus"/"equipe Zeus".
 _STATUS_EQUIPE = re.compile(
-    r"(\bo que (vc|voce)? ?(esta|ta) fazendo\b|"
-    r"\bqual (e )?(a |sua )?tarefa\b|\btarefa atual\b|"
-    r"\bo que (vc|voce) (esta|ta) fazendo na equipe\b|"
+    r"(\bo que (vc|voce) (esta|ta) fazendo\b|"
+    r"\bo que (esta|ta) fazendo\b|"
+    r"\bque (vc|voce) (esta|ta) fazendo\b|"
+    r"\b(zeus )?(esta|ta) fazendo o que\b|"
+    r"\bfazendo o que na equipe\b|"
+    r"\bqual (e )?(a )?(sua )?tarefa\b|\btarefa atual\b|"
     r"\bstatus da equipe\b|\bcomo (vc|voce) esta na equipe\b|"
-    r"\bem que (vc|voce) esta trabalhando\b)", re.I)
+    r"\bem que (vc|voce) (esta|ta) trabalhando\b|"
+    r"\b(esta|ta) trabalhando em que\b|"
+    r"\btrabalhando (em|no) que\b)", re.I)
+# Pergunta genérica de trade/preço NÃO é status da equipe: "o que o
+# BTC está fazendo?", "qual o preço..." seguem o fluxo normal.
+_STATUS_TRADE = re.compile(
+    r"\b(btc|eth|ltc|ena|sol|xrp|preco|mercado|moeda|trade|trader|"
+    r"posicao|saldo|lucro|vigia|grafico|candle|funding)\b", re.I)
+# Sujeito da forma invertida: "BTC está fazendo o que" não é o Zeus.
+_STATUS_SUJEITO = re.compile(
+    r"\b(\w+) (?:esta|ta) fazendo o que\b|"
+    r"\b(\w+) fazendo o que\b", re.I)
 # "pergunta pra Muse o que..." é comando pra equipe, não status.
 _CMD_PRA_EQUIPE = re.compile(
     r"^\s*(zeus\s*[,:-]?\s*)?(pergunta|pergunte|fala|fale|conversa|"
@@ -86,6 +106,13 @@ def pergunta_status_equipe(texto: str) -> bool:
     t = _norm(texto)
     if _CMD_PRA_EQUIPE.search(t):
         return False
+    if _STATUS_TRADE.search(t) and "equipe" not in t:
+        return False
+    m = _STATUS_SUJEITO.search(t)
+    if m:
+        sujeito = m.group(1) or m.group(2)
+        if sujeito not in ("zeus", "vc", "voce", "esta", "ta"):
+            return False
     return bool(_STATUS_EQUIPE.search(t))
 
 
