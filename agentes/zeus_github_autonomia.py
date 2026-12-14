@@ -27,10 +27,31 @@ except ImportError:  # harness roda com agentes/ no path
     from zeus_github_cliente import ClienteGitHub, GitHubErro
     from zeus_testes_estaticos import testar_estatico
 
-FORA_DO_FLUXO = re.compile(
-    r"trade|trader|stop|alavancagem|kill.?switch|demo|segredo|senha|"
-    r"token|chave|comprar|gasto|pagar|assinatura|docker|container|"
-    r"sandbox|apagar (a )?main|force.?push", re.IGNORECASE)
+# Cerca por ACAO, nao palavra solta (14/12, segunda camada do
+# gargalo): a lista antiga (trade|stop|demo|token|chave|gasto...)
+# barrava QUALQUER proposta cuja descricao citasse a cerca ou o
+# contexto -- "Nao consegui abrir a proposta: fora do fluxo" as
+# 12:02:57 e 12:07:53, mesmo com a cerca da equipe ja corrigida
+# no PR #230. Mencionar nao e executar. Reusa a MESMA cerca por
+# sentido do agente da equipe + destrutivos de repo + valor de
+# segredo colado. Cercas reais intactas.
+try:
+    from agentes.zeus_agente_equipe import acao_proibida
+except ImportError:  # harness roda com agentes/ no path
+    from zeus_agente_equipe import acao_proibida
+
+_DESTRUTIVO_REPO = re.compile(
+    r"apagar (a )?main|force.?push|apagar branch|deletar (o )?repo",
+    re.IGNORECASE)
+_VALOR_SEGREDO = re.compile(
+    r"\b(github_pat_|ghp_|gho_|sk-)[A-Za-z0-9_\-]{8,}")
+
+
+def fora_do_fluxo(titulo: str, descricao: str) -> bool:
+    texto = f"{titulo} {descricao}"
+    return bool(acao_proibida(texto)
+                or _DESTRUTIVO_REPO.search(_normalizar(texto))
+                or _VALOR_SEGREDO.search(texto))
 
 
 def _normalizar(texto: str) -> str:
@@ -71,7 +92,7 @@ class AutonomiaGitHub:
     # -- proposta ------------------------------------------------------
     def propor(self, titulo: str, descricao: str,
                arquivos: dict[str, bytes]) -> dict:
-        if FORA_DO_FLUXO.search(f"{titulo} {descricao}"):
+        if fora_do_fluxo(titulo, descricao):
             return {"ok": False, "erro": "fora do fluxo (trade/segredo/"
                     "gasto/infra) — isso não entra na autonomia"}
         if not self.cliente.configurado:

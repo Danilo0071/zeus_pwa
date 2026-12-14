@@ -341,8 +341,29 @@ def assinatura(corpo: str) -> str:
     return m.group(1) if m else "Danilo"
 
 
+# Destinatario explicito OUTRO integrante logo apos a assinatura
+# ("**Muse:** Manos, ...", "**Muse:** Ola, Toqi! ..."): briefing
+# pra Manos/Toqi NAO e chamado do Zeus, mesmo citando missao/fatia
+# e o nome dele no corpo. Sem isto, o alargamento do PR #230
+# reativou briefings antigos como pendentes (14/12 12:02-12:07:
+# recusas aos comentarios 7654280125/7684367059/7699567206, todos
+# enderecados a Manos/Toqi) e a fila velha bloqueou a chamada nova.
+_OUTRO_DESTINATARIO = re.compile(
+    r"^\s*(?:\*\*[^*]{1,40}:\*\*\s*)?"
+    r"(?:ola|oi|e ai|bom dia|boa tarde|boa noite)?[,\s!]*"
+    r"(manos|toqi|muse|danilo)\b\s*[,!:.\-—]", re.I)
+_ZEUS_VOCATIVO = re.compile(
+    r"(^|[.!?\n]\s*)zeus\s*[:,]|^\s*(?:\*\*[^*]{1,40}:\*\*\s*)?zeus\b",
+    re.I | re.M)
+
+
 def enderecado_ao_zeus(corpo: str) -> bool:
     corpo = corpo or ""
+    # Briefing enderecado a outro integrante so vira chamado se
+    # tambem houver vocativo direto ao Zeus ("Zeus, ...").
+    if _OUTRO_DESTINATARIO.match(_norm(corpo)) \
+            and not _ZEUS_VOCATIVO.search(corpo):
+        return False
     if _ENDERECO.search(corpo):
         return True
     # Assinatura da equipe + missao/tarefa/fatia/sua vez no
@@ -772,6 +793,12 @@ class AgenteEquipe:
         # storage nao salvo recomecava a fila. Agora SO chamada
         # enderecada pendente consome cota; o resto e ignorado em
         # massa e o watermark salta pro fim no mesmo poll.
+        # Chamada NOVA primeiro (14/12 12:00-12:07): backlog antigo
+        # (14 pendentes) processado do mais velho bloqueou a chamada
+        # nova 7703319526 por varios ciclos de 5min. Pendente de
+        # qualquer idade continua recuperado (decisao 13/12), mas
+        # drena DEPOIS do fresco -- nunca na frente dele.
+        pendentes.sort(key=lambda c: c.get("id", 0), reverse=True)
         lote = pendentes[:MAX_POR_CICLO]
         feitos = self._processar_lote(lote)
         if comentarios:
