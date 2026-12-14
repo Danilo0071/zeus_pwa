@@ -103,6 +103,15 @@ _STATUS_EQUIPE = re.compile(
     r"\bfazendo o que na equipe\b|"
     r"\bqual (e )?(a )?(sua )?tarefa\b|\btarefa atual\b|"
     r"\bstatus da equipe\b|\bcomo (vc|voce) esta na equipe\b|"
+    # 14/12 08:12 Danilo: "quando eu pergunta como ele esta na
+    # equipe Zeus e o que aprendeu ele me diga" -- status +
+    # aprendizado na mesma resposta deterministica.
+    r"\bcomo ((vc|voce) )?(esta|ta) (na|nessa) equipe\b|"
+    r"\bcomo (vc|voce) (esta|ta) na equipe\b|"
+    r"\bo que ((vc|voce) )?(ja )?aprendeu\b|"
+    r"\bque (vc|voce) aprendeu\b|"
+    r"\baprendeu o que\b|"
+    r"\bquais (foram )?(os |seus )?aprendizados\b|"
     r"\bem que (vc|voce) (esta|ta) trabalhando\b|"
     r"\b(esta|ta) trabalhando em que\b|"
     r"\btrabalhando (em|no) que\b)", re.I)
@@ -204,7 +213,30 @@ def responder_status_equipe(storage: dict) -> str:
                  + "; respondo no próximo poll.")
     else:
         base += " Pendentes na fila: nenhuma."
+    base += "\n" + _resumo_licoes(s)
     return base
+
+
+def _resumo_licoes(storage: dict) -> str:
+    """O que aprendeu: só lições REAIS guardadas (storage['licoes'],
+    memória de revisão máx. MAX_LICOES). Sem lição, honesto --
+    nunca inventa aprendizado (pedido Danilo 14/12 08:12)."""
+    licoes = [str(x) for x in ((storage or {}).get("licoes") or [])
+              if str(x).strip()]
+    if not licoes:
+        return ("O que aprendi na Equipe Zeus: ainda não tenho "
+                "lição registrada na minha memória da equipe. "
+                "Quando a Muse/Manos revisarem meu trabalho, "
+                "guardo a lição e te conto aqui.")
+    recentes = licoes[-5:]
+    linhas = []
+    for texto in recentes:
+        limpo = re.sub(r"^\s*\*\*\w+:\*\*\s*", "", texto)
+        limpo = " ".join(limpo.split())[:200]
+        linhas.append(f"- {limpo}")
+    return (f"O que aprendi na Equipe Zeus "
+            f"({len(licoes)} lição(ões) guardada(s), "
+            f"últimas {len(recentes)}):\n" + "\n".join(linhas))
 
 
 def _norm(t: str) -> str:
