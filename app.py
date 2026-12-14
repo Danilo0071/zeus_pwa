@@ -41,6 +41,20 @@ import unicodedata as _u
 import streamlit as st
 import streamlit.components.v1 as components
 
+# R2-FIRST (app): agentes/ no sys.path desde o boot, incondicional.
+# Os imports flat do espelho R2 (from zeus_r2_espelho import ...) e da
+# regra B2 dependem disso; antes a insercao so acontecia como efeito
+# colateral de blocos tolerantes mais abaixo -- se um deles mudasse ou
+# falhasse antes, o R2 sumia em silencio (except: pass) e toda leitura
+# do chat caia no B2, queimando o cap Classe B ate o chat parar.
+try:
+    _AGENTES_DIR_BOOT = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if os.path.isdir(_AGENTES_DIR_BOOT) and _AGENTES_DIR_BOOT not in sys.path:
+        sys.path.insert(0, _AGENTES_DIR_BOOT)
+except Exception:
+    pass
+
 try:
     from openai import OpenAI  # cliente OpenAI (usado para DeepInfra)
 except ImportError:
@@ -2759,39 +2773,16 @@ def _baixar_e_mesclar(cliente, bucket: str) -> str:
     # baixar_db_cofre (get_recent_context chama direto, sem backoff).
     if ctx.get("nuvem_ok") and time.time() - float(ctx.get("ultimo_download", 0) or 0) < 60:
         return "mesclado"
-    # R2-ESPELHO (intercalamento, regra 11:38): as leituras do cofre
-    # também revezam (base 70% R2). Sem a decisão (módulo ausente),
-    # preserva o comportamento antigo: R2 primeiro.
-    _r2_primeiro = True
-    try:
-        from zeus_r2_espelho import escolher_r2_primeiro as _r2_escolher
-        _r2_primeiro = bool(_r2_escolher(
-            "app", getenv=lambda n: _zf_secret_limpo(n, "")))
-    except Exception:
-        _r2_primeiro = True
-    if _r2_primeiro:
-        _res = _cofre_tentar_r2(ctx)
-        if _res in ("mesclado", "vazio"):
-            return _res
-        # "ausente" (B1: não é definitivo — o B2 pode ter) ou None
-        # (erro/teto/sem config): cai para o B2.
-        return _cofre_tentar_b2(cliente, bucket)
-    # B2 primeiro: se o B2 falhar de verdade, última chance no R2;
-    # se o B2 disser "ausente", o R2 ainda pode ter (escrita só-R2
-    # durante pane do B2).
-    try:
-        _res = _cofre_tentar_b2(cliente, bucket)
-    except Exception:
-        _res2 = _cofre_tentar_r2(ctx)
-        if _res2 in ("mesclado", "vazio"):
-            return _res2
-        raise
+    # R2-FIRST (app, sem sorteio): o cofre le SEMPRE do R2 primeiro.
+    # O intercalamento ponderado (5% B2-primeiro) queimava o cap
+    # Classe B do B2 e, com o cap estourado, cada leitura B2-primeiro
+    # pagava retries lentos antes de cair no R2. Acerto no R2 = B2
+    # nem e chamado. B2 so como fallback: "ausente" no R2 (B1: nao e
+    # definitivo, o B2 pode ter) ou None (erro/teto/sem config).
+    _res = _cofre_tentar_r2(ctx)
     if _res in ("mesclado", "vazio"):
         return _res
-    _res2 = _cofre_tentar_r2(ctx)
-    if _res2 in ("mesclado", "vazio"):
-        return _res2
-    return "ausente"
+    return _cofre_tentar_b2(cliente, bucket)
 
 
 def _enviar_para_nuvem(cliente, bucket: str, corpo: bytes):
@@ -8957,12 +8948,9 @@ def zf_b2_get_v2(chave: str) -> bytes:
         raise
     except Exception:
         pass
-    # R2-ESPELHO (intercalamento, regra 11:38): as leituras revezam
-    # entre R2 e B2 (base 70% R2). A segunda fonte é sempre tentada
-    # quando a primeira falha ou não tem a chave — o R2 pode ter o que
-    # o B2 não tem (escrita só-R2 durante pane do B2) e vice-versa.
-    # No acerto do R2 NÃO registra orçamento B2 (o R2 não consome
-    # Classe B).
+    # R2-FIRST (app): leitura sempre R2 primeiro, B2 so fallback
+    # (ausente/erro no R2). No acerto do R2 NAO registra orcamento
+    # B2 (o R2 nao consome Classe B do B2).
     def _tentar_r2():
         from zeus_r2_espelho import baixar as _r2_baixar
         _r2_estado, _r2_dados = _r2_baixar(
@@ -8981,32 +8969,18 @@ def zf_b2_get_v2(chave: str) -> bytes:
             pass
         return _zf_b2_exec(lambda s3, b: s3.get_object(Bucket=b, Key=chave)["Body"].read())
 
-    _r2_primeiro = True
+    # R2-FIRST (app, sem sorteio): R2 sempre primeiro; acerto no R2
+    # nao chama o B2 (nao queima cap Classe B nem orcamento do app).
+    # B2 so fallback quando o R2 nao tem a chave ou falha -- o
+    # contrato de excecao do B2 (FileNotFoundError = ausente) fica
+    # preservado para quem distingue ausencia de erro.
     try:
-        from zeus_r2_espelho import escolher_r2_primeiro as _r2_escolher
-        _r2_primeiro = bool(_r2_escolher(
-            "app", getenv=lambda n: _zf_secret_limpo(n, "")))
-    except Exception:
-        _r2_primeiro = True
-    if _r2_primeiro:
-        try:
-            _dados = _tentar_r2()
-        except Exception:
-            _dados = None
-        if _dados is not None:
-            return _dados
-        return _tentar_b2()
-    try:
-        return _tentar_b2()
+        _dados = _tentar_r2()
     except Exception:
         _dados = None
-        try:
-            _dados = _tentar_r2()
-        except Exception:
-            pass
-        if _dados is not None:
-            return _dados
-        raise
+    if _dados is not None:
+        return _dados
+    return _tentar_b2()
 
 
 def zf_b2_list_v2(prefixo: str = "", limite: int = 40) -> list[tuple[str, int]]:
