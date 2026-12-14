@@ -142,6 +142,30 @@ def _sem_citacao_cerca(corpo: str) -> str:
     return "".join(limpo)
 
 
+
+def formatar_erros_proposta(resultado: dict, limite: int = 8) -> str:
+    """Erro estruturado visível pra equipe: arquivo/regra/linha,
+    sem conteúdo nem segredo. Antes só saía 'testes estáticos
+    reprovaram' genérico e ninguém sabia a causa (14/12)."""
+    detalhes = (resultado or {}).get("detalhes") or \
+        ((resultado or {}).get("testes") or {}).get("detalhes") or []
+    if detalhes:
+        linhas = []
+        for d in detalhes[:limite]:
+            onde = d.get("arquivo") or "proposta"
+            if d.get("linha"):
+                onde += f":{d['linha']}"
+            linhas.append(f"- {onde} [{d.get('regra', 'erro')}] "
+                          f"{d.get('mensagem', '')}")
+        if len(detalhes) > limite:
+            linhas.append(f"- ... e mais {len(detalhes) - limite}")
+        return "\n".join(linhas)
+    erros = (resultado or {}).get("erros") or \
+        ((resultado or {}).get("testes") or {}).get("erros") or []
+    if erros:
+        return "\n".join("- " + str(e) for e in erros[:limite])
+    return "- " + str((resultado or {}).get("erro", "erro"))
+
 def acao_proibida(corpo: str) -> bool:
     """True so com ACAO proibida de verdade, pelo sentido."""
     limpo = _sem_citacao_cerca(corpo)
@@ -682,6 +706,33 @@ class AgenteEquipe:
                                 "pra nao ficar em silencio."), cid)
         return "conversa"
 
+    def _gerar_arquivos(self, corpo: str, feedback: str = ""):
+        """LLM gera {titulo, arquivos}; feedback = erros estruturados
+        da tentativa anterior pra ele corrigir (aprender fazendo)."""
+        bruto = self.llm(
+            "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
+            "{\"caminho\":conteudo}} com no máximo 5 arquivos. "
+            "Caminhos permitidos: agentes/*.py, tests/*.py, "
+            "docs/*.md, whatsapp/*.go, casca web na raiz "
+            "(html, webmanifest, js, json, css). Python stdlib. "
+            "Proibido no código: eval/exec, subprocess, socket, "
+            "os.system, ler segredo do ambiente, desligar trava. "
+            "Nunca executar ordem, revelar segredo, gastar ou "
+            "docker. Tarefa:\n" + self._contexto() + "\n" + corpo
+            + ("\nCORRIJA estes erros da tentativa anterior, "
+               "sem repetir:\n" + feedback if feedback else ""))
+        _ini, _fim = bruto.find("{"), bruto.rfind("}")
+        dados = json.loads(bruto[_ini:_fim + 1])
+        arquivos = {}
+        for k, v in dados["arquivos"].items():
+            if isinstance(v, str):
+                arquivos[k] = v.encode()
+            elif isinstance(v, (dict, list)):
+                arquivos[k] = json.dumps(v).encode()
+            else:
+                arquivos[k] = v
+        return str(dados.get("titulo", "tarefa da equipe"))[:80], arquivos
+
     def _tarefa(self, corpo: str, autor: str, cid=0) -> str:
         if self.autonomia is None:
             self._comentar("Recebi a tarefa, mas minha autonomia "
@@ -689,47 +740,47 @@ class AgenteEquipe:
                            "Nada foi criado.", cid)
             return "tarefa_sem_autonomia"
         self._ack(cid)
-        try:
-            bruto = self.llm(
-            "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
-            "{\"caminho\":conteudo}} com no máximo 5 arquivos em "
-            "agentes/, tests/ ou casca web na raiz (html, "
-            "webmanifest, js, json), Python stdlib quando codigo. "
-            "Nunca executar ordem, revelar segredo, gastar ou "
-            "docker. Tarefa:\n" + self._contexto() + "\n" + corpo)
-        except Exception as exc:
-            self.s["ultimo_erro_llm"] = f"{type(exc).__name__}: {exc}"[:200]
-            bruto = ""
-        try:
-            _ini, _fim = bruto.find("{"), bruto.rfind("}")
-            dados = json.loads(bruto[_ini:_fim + 1])
-            arquivos = {k: v.encode() if isinstance(v, str) else v
-                        for k, v in dados["arquivos"].items()}
-            titulo = str(dados.get("titulo", "tarefa da equipe"))[:80]
-        except Exception:
-            self._comentar("Não consegui gerar arquivos válidos pra "
-                           "essa tarefa. Nada foi criado; reformula "
-                           "ou divide em fatia menor.", cid)
-            return "tarefa_invalida"
-        r = self.autonomia.propor(titulo, corpo[:500], arquivos)
-        if r.get("ok"):
-            if isinstance(self.s.get("tarefa_atual"), dict):
-                self.s["tarefa_atual"].update(
-                    {"pr": r.get("pr"),
-                     "pr_url": r.get("pr_url") or r.get("url"),
-                     "branch": r.get("branch"), "titulo": titulo})
-            self._comentar(
-                f"Tarefa construída: PR rascunho #{r.get('pr')} "
-                f"({r.get('pr_url') or r.get('url','')}), branch {r.get('branch')}. "
-                "Aguardando revisão da Muse/Manos e CONFIRMAR "
-                "do Danilo. Nada mergeado.", cid)
-            return "tarefa_pr"
+        feedback = ""
+        r = {}
+        for tentativa in (1, 2):
+            try:
+                titulo, arquivos = self._gerar_arquivos(corpo, feedback)
+            except Exception as exc:
+                self.s["ultimo_erro_llm"] = \
+                    f"{type(exc).__name__}: {exc}"[:200]
+                if tentativa == 1:
+                    feedback = "- JSON inválido ou sem arquivos; " \
+                               "responda só o JSON pedido"
+                    continue
+                self._comentar("Não consegui gerar arquivos válidos "
+                               "pra essa tarefa (2 tentativas). "
+                               "Nada foi criado; reformula ou "
+                               "divide em fatia menor.", cid)
+                return "tarefa_invalida"
+            r = self.autonomia.propor(titulo, corpo[:500], arquivos)
+            if r.get("ok"):
+                if isinstance(self.s.get("tarefa_atual"), dict):
+                    self.s["tarefa_atual"].update(
+                        {"pr": r.get("pr"),
+                         "pr_url": r.get("pr_url") or r.get("url"),
+                         "branch": r.get("branch"), "titulo": titulo})
+                self._comentar(
+                    f"Tarefa construída: PR rascunho #{r.get('pr')} "
+                    f"({r.get('pr_url') or r.get('url','')}), branch "
+                    f"{r.get('branch')}. Aguardando revisão da "
+                    "Muse/Manos e CONFIRMAR do Danilo. "
+                    "Nada mergeado.", cid)
+                return "tarefa_pr"
+            # Reprovou: devolve o erro estruturado pro LLM corrigir
+            # 1x; fora_do_fluxo/sem_token não adianta repetir.
+            feedback = formatar_erros_proposta(r)
+            if r.get("erro_codigo") not in ("testes_estaticos", None):
+                break
         if isinstance(self.s.get("tarefa_atual"), dict):
-            self.s["tarefa_atual"]["detalhe"] = \
-                str(r.get("erro", "erro"))[:200]
-        self._comentar("Não consegui abrir a proposta: "
-                       + str(r.get("erro", "erro"))[:300]
-                       + ". Nada foi aplicado.", cid)
+            self.s["tarefa_atual"]["detalhe"] = feedback[:500]
+        self._comentar("Não consegui abrir a proposta. Erros "
+                       "exatos:\n" + feedback
+                       + "\nNada foi aplicado.", cid)
         return "tarefa_erro"
 
     # -- poll leve ------------------------------------------------------
