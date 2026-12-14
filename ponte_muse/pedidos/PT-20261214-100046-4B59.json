@@ -1,0 +1,152 @@
+{
+  "job_id": "PT-20261214-100046-4B59",
+  "criado_em": "2026-12-14T10:00:46-03:00",
+  "criado_ts": 1797253246.7003984,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada ENAUSDT BUY score+4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +4 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +6.58% | 0 cruz./24h | ATR 0.737% | vol x0.76): RSI15m=55.1, ATR15m=0.737%, momentum 2h=0.387%, tendência 1h=alta, funding=0.01% (custo ~0.001%/h contra BUY = 0.00 USDT/h = 0.00 R/h no tamanho normal).\nPlano: stop 1.47%, alvo 2.95% (RR 1:2), custo total estimado (taxas+funding) ~0.11%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance ENAUSDT: preço=0.1033000 | var24h=3.715% | máx24h=0.1056000 | mín24h=0.0985000 | vol24h=6696678821 | Mark=0.10337181 | FundingRate=+0.0100%\n📈 Vigia ENA: swing (LONG) — padrão swing; vela engulfing alta; RSI15m 55.0; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+6.56%, 0 cruz./24h); suporte 0.0989 (+4.84%); resistência 0.1057 (+1.97%). Score técnico +3/4.Leque atual: ENAUSDT + LTCUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): LTCUSDT WAIT (+0/4, RSI 53.6, ATR 0.501%)\n\nConhecimento acumulado em estudo_trade/: - Estratégias de trade com alavancagem controlada: \n- Alavancagem na Binance Futures e gestão de risco: risco se mede em USDT, nunca em x. Teto 0,40% do saldo por trade; R:R líquido mínimo 1,8x sempre; volume ≥0,85x mesmo score ±4 (lição BARD). Poucas entradas, valores altos em setup estudado (catalisador+volume+tendência+funding a favor/neutro).\nLições dos últimos trades neste par/lado: Acerto trade ENAUSDT (BUY): Padrão positivo (BUY @ 0.1): líquido +2.9686 USDT. Repetir critérios alinhados a esse contexto.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): BUY +8.9867 USDT ([ATUSDT] [+4] AT BUY score +4 (4/4), tendência alta em 15m/1h/4h, RSI 60,8, mom 2h +2,0%, vol 0,86x, funding neutro. R:R líquido ~4,9x até resistência US$); BUY +2.9829 USDT ([LTCUSDT] [+4] LTC BUY +4/4 a 40,07: volume 1,8x confirmando (condicao que faltou as 21:22), tendencia alta 15m/1h/4h, RSI 56,8 sem sobrecompra, mom2h +1,3); BUY +2.9686 USDT ([ENAUSDT] [+4] ENA rompimento confirmado com volume e tendência; margem 30, stop 1,8 tp 3,7 R:R líquido ~1,88x, teto 0,40%.)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.6960 USDT ([GIGGLEUSDT] [+4] BUY +4 (4/4), 15m/1h/4h em alta, engulfing, RSI 63,2, volume 0,95x (vigia 1,15x) acima do piso 0,85x e funding -0,019% pagando o LONG. Plano); BUY -0.6745 USDT ([LTCUSDT] [+4] LTC BUY +4/4 (15m/1h/4h alta, RSI 57 sem sobrecompra, mom2h +0,79%, -0,72%/24h sem pump esticado), moeda da leitura de recuperacao (acumulac); BUY -1.7224 USDT ([LTCUSDT] [+4] LTC +4/4, tendência alta 15m/1h/4h, volume 2,08x confirmando, funding -0,0125% a favor do long e sem pump esticado (+1,63%/24h). Sem catalis)\nPreço atual do ENAUSDT: 0.1035 | Saldo Demo: 4680.77 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "lado": "BUY",
+    "score": 4,
+    "score_ajustado": 4,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": 1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 6.5776,
+    "limiar_cruz_24h": 0,
+    "limiar_atr_pct": 0.737,
+    "limiar_vol_x": 0.76,
+    "rsi": 55.1,
+    "atr_pct": 0.737,
+    "mom_2h_pct": 0.387,
+    "tendencia_1h": "alta",
+    "funding_pct": 0.01,
+    "ema200_1h": 0.0973,
+    "cruz_ema200": 0,
+    "vol_ratio": 0.76,
+    "stop_pct": 1.474,
+    "tp_alvo_pct": 2.948,
+    "custo_rt_pct": 0.11000000000000001,
+    "preco": 0.1035,
+    "saldo_usdt": 4680.77255402,
+    "capital_disp": 4680.77255402,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "ENAUSDT",
+      "LTCUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ENAUSDT",
+          "motivo": "Recuperacao: ENA ~US$0,096-0,099, funding negativo a favor do long (-0,0066 a -0,0187%/8h), OI +11,4%/24h, volume alto; substitui FIGHT (vaga mais antiga, setup esticado no suporte). POWER +4 recusado",
+          "decidido_ts": 1797101524,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "LTCUSDT",
+          "motivo": "Recuperacao: LTC ~US$39,5, volume 24h alto (~US$120-130M Binance), funding negativo a favor do long, acumulacao; leque FIGHT+POWER fraco/esticado (POWER +28,67% em 24h, padrao pump). Entrada ideal cor",
+          "decidido_ts": 1797099363,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ENAUSDT",
+        "LTCUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia ENA: swing (LONG) — padrão swing; vela engulfing alta; RSI15m 55.0; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+6.56%, 0 cruz./24h); suporte 0.0989 (+4.84%); resistência 0.1057 (+1.97%). Score técnico +3/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-14T10:00:39-03:00",
+      "ts_epoch": 1797253239,
+      "simbolo": "ENAUSDT",
+      "padrao": "swing",
+      "vela": "engulfing_alta",
+      "direcao": "LONG",
+      "timeframes": {
+        "15m": {
+          "rsi": 55.0,
+          "ema9": 0.1032,
+          "ema21": 0.1032,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 0.1031,
+          "ema21": 0.1023,
+          "tendencia": "alta"
+        },
+        "4h": {
+          "ema9": 0.1014,
+          "ema21": 0.0998,
+          "tendencia": "alta"
+        }
+      },
+      "score_tecnico": 3,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": 1,
+        "rsi": 1,
+        "mom2h": 0
+      },
+      "suporte": 0.0989,
+      "resistencia": 0.1057,
+      "dist_suporte_pct": 4.84,
+      "dist_resistencia_pct": 1.97,
+      "ema200_1h": 0.0973,
+      "ema200_dist_pct": 6.56,
+      "cruz_ema200_24h": 0,
+      "regime": "acima_ema200",
+      "vol_ratio": 1.1,
+      "funding_pct": 0.005,
+      "spread_pct": 0.0097,
+      "atr_15m_pct": 0.852,
+      "resumo": "padrão swing; vela engulfing alta; RSI15m 55.0; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+6.56%, 0 cruz./24h); suporte 0.0989 (+4.84%); resistência 0.1057 (+1.97%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": false,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): LTCUSDT WAIT (+0/4, RSI 53.6, ATR 0.501%)",
+    "estrategia": "- Estratégias de trade com alavancagem controlada: \n- Alavancagem na Binance Futures e gestão de risco: risco se mede em USDT, nunca em x. Teto 0,40% do saldo por trade; R:R líquido mínimo 1,8x sempre; volume ≥0,85x mesmo score ±4 (lição BARD). Poucas entradas, valores altos em setup estudado (catalisador+volume+tendência+funding a favor/neutro).",
+    "linha_licoes_par": "Lições dos últimos trades neste par/lado: Acerto trade ENAUSDT (BUY): Padrão positivo (BUY @ 0.1): líquido +2.9686 USDT. Repetir critérios alinhados a esse contexto.\n",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +8.9867 USDT ([ATUSDT] [+4] AT BUY score +4 (4/4), tendência alta em 15m/1h/4h, RSI 60,8, mom 2h +2,0%, vol 0,86x, funding neutro. R:R líquido ~4,9x até resistência US$); BUY +2.9829 USDT ([LTCUSDT] [+4] LTC BUY +4/4 a 40,07: volume 1,8x confirmando (condicao que faltou as 21:22), tendencia alta 15m/1h/4h, RSI 56,8 sem sobrecompra, mom2h +1,3); BUY +2.9686 USDT ([ENAUSDT] [+4] ENA rompimento confirmado com volume e tendência; margem 30, stop 1,8 tp 3,7 R:R líquido ~1,88x, teto 0,40%.)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.6960 USDT ([GIGGLEUSDT] [+4] BUY +4 (4/4), 15m/1h/4h em alta, engulfing, RSI 63,2, volume 0,95x (vigia 1,15x) acima do piso 0,85x e funding -0,019% pagando o LONG. Plano); BUY -0.6745 USDT ([LTCUSDT] [+4] LTC BUY +4/4 (15m/1h/4h alta, RSI 57 sem sobrecompra, mom2h +0,79%, -0,72%/24h sem pump esticado), moeda da leitura de recuperacao (acumulac); BUY -1.7224 USDT ([LTCUSDT] [+4] LTC +4/4, tendência alta 15m/1h/4h, volume 2,08x confirmando, funding -0,0125% a favor do long e sem pump esticado (+1,63%/24h). Sem catalis)",
+    "dados_mercado": "Binance ENAUSDT: preço=0.1033000 | var24h=3.715% | máx24h=0.1056000 | mín24h=0.0985000 | vol24h=6696678821 | Mark=0.10337181 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "entrada:ENAUSDT:BUY:score+4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
