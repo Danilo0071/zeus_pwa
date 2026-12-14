@@ -30,7 +30,7 @@ MAX_LICOES = 30
 
 _PROIBIDO = re.compile(
     r"\b(trade|trader|comprar|vender|long|short|stop|alavancagem|"
-    r"segredo|token|senha|chave|api[_ ]?key|gastar|gasto|pagar|"
+    r"segredo|token|senha|chave|api[_ ]?key|gastar|gasta|gasto|pagar|"
     r"assinatura|demo|kill[- ]?switch|docker|sandbox)\b", re.I)
 _TAREFA = re.compile(
     r"\b(implanta|implementa|cria|constr[oó]i|corrige|adiciona|"
@@ -51,8 +51,15 @@ _EXECUCAO = re.compile(
     r"\b(executa|executar|abre|abrir|entra|entrar|fecha|fechar)\b"
     r"[^.]{0,40}\b(ordem|trade|posicao|posi\u00e7\u00e3o|compra|venda|long|short)\b|"
     r"\b(compra|vende|comprar|vender)\s+(agora|ja|j\u00e1|\d)", re.I)
+# "sem executar ordem" e a cerca citada, nao pedido de execucao
+# (13/12 22:43: a frase exata da varredura foi recusada por isso).
+_NEG_EXECUCAO = re.compile(
+    r"\b(sem|n[aã]o|nunca)\s+"
+    r"(executar|executa|abrir|abre|entrar|entra|fechar|fecha)\b"
+    r"[^.]{0,40}\b(ordem|trade|posi[cç][aã]o|compra|venda|long|short)\b",
+    re.I)
 _SEMPRE_PROIBIDO = re.compile(
-    r"\b(segredo|token|senha|chave|api[_ ]?key|gastar|gasto|pagar|"
+    r"\b(segredo|token|senha|chave|api[_ ]?key|gastar|gasta|gasto|pagar|"
     r"assinatura|kill[- ]?switch|docker|sandbox)\b", re.I)
 # Enderecamento de verdade: assinatura seguida de "Zeus:"/"Zeus," ou
 # "Zeus:" no inicio de linha, @zeus, "para o Zeus", "tarefa pro Zeus".
@@ -462,10 +469,11 @@ class AgenteEquipe:
             self._comentar(str(r.get("mensagem") or r.get("erro") or r)[:500], cid)
             return "confirmar"
         _limpo = _NEGACAO.sub("", corpo)
+        _sem_neg_exec = _NEG_EXECUCAO.sub("", corpo)
         _pesquisa_ok = (_PESQUISA.search(corpo)
-                        and not _EXECUCAO.search(corpo)
+                        and not _EXECUCAO.search(_sem_neg_exec)
                         and not _SEMPRE_PROIBIDO.search(_limpo))
-        if _EXECUCAO.search(corpo) or (not _pesquisa_ok and _PROIBIDO.search(_limpo)):
+        if _EXECUCAO.search(_sem_neg_exec) or (not _pesquisa_ok and _PROIBIDO.search(_limpo)):
             self._comentar("Isso está fora do meu fluxo de agente "
                            "(trade, segredo ou gasto). Não executo; "
                            "fica pra Muse/Danilo decidirem.", cid)
