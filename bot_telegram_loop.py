@@ -19651,6 +19651,12 @@ def main():
         threading.Thread(target=_painel_snapshot_loop, daemon=True,
                          name="painel-snapshot").start()
 
+    # Gatilho persistencia (PR #246): handler sem chamador = codigo morto.
+    try:
+        from zeus_gatilho_runtime import instalar_gatilho as _instalar_gatilho_licao
+        tick_licao = _instalar_gatilho_licao(b2_baixar, b2_salvar, b2_listar, reportar=lambda _prova: _GH_CLIENTE_MOD.ClienteGitHub().comentar_equipe("**Zeus:** L=(persistencia→handler_sem_chamador→gatilho_runtime→prova) " + str(_prova)))
+    except Exception as _e_licao:
+        log(f"[Persistencia] gatilho FALHOU ao instalar: {_e_licao!r}"); tick_licao = lambda: None
     offset = None
     # 409s seguidos: outro processo esta lendo com o mesmo token. Um
     # 200 zera (prova que este processo voltou a ler).
@@ -19692,6 +19698,7 @@ def main():
             # analista com cruzamentos (AL1) e, no máximo, envia o resumo
             # das 07:30 / alerta do Ahmia.
             _assistente_tick_agendador()
+            tick_licao()  # 1x/processo se ZEUS_REGISTRAR_LICAO=1; senao None
 
         except Exception as e:
             log(f"Erro no loop do Telegram: {e}")
