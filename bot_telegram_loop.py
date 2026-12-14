@@ -19657,6 +19657,13 @@ def main():
         tick_licao = _instalar_gatilho_licao(b2_baixar, b2_salvar, b2_listar, reportar=lambda _prova: _GH_CLIENTE_MOD.ClienteGitHub().comentar_equipe("**Zeus:** L=(persistencia→handler_sem_chamador→gatilho_runtime→prova) " + str(_prova)))
     except Exception as _e_licao:
         log(f"[Persistencia] gatilho FALHOU ao instalar: {_e_licao!r}"); tick_licao = lambda: None
+    # Avaliacao Neuralese forcada no codigo (Danilo 18:39):
+    # buscar LC origem -> registrar nova -> reler, prova na issue.
+    try:
+        from zeus_neuralese_forcar import instalar_tick_neuralese
+        tick_neuralese = instalar_tick_neuralese(b2_baixar, b2_salvar, b2_listar, reportar=lambda _txt: _GH_CLIENTE_MOD.ClienteGitHub().comentar_equipe(_txt))
+    except Exception as _e_neu:
+        log(f"[Neuralese] avaliacao FALHOU ao instalar: {_e_neu!r}"); tick_neuralese = lambda: None
     offset = None
     # 409s seguidos: outro processo esta lendo com o mesmo token. Um
     # 200 zera (prova que este processo voltou a ler).
@@ -19699,6 +19706,7 @@ def main():
             # das 07:30 / alerta do Ahmia.
             _assistente_tick_agendador()
             tick_licao()  # 1x/processo se ZEUS_REGISTRAR_LICAO=1; senao None
+            tick_neuralese()  # 1x/processo se ZEUS_NEURALESE_FORCAR=1; senao None
 
         except Exception as e:
             log(f"Erro no loop do Telegram: {e}")
