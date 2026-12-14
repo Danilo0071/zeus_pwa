@@ -93,11 +93,15 @@ class AutonomiaGitHub:
     def propor(self, titulo: str, descricao: str,
                arquivos: dict[str, bytes]) -> dict:
         if fora_do_fluxo(titulo, descricao):
-            return {"ok": False, "erro": "fora do fluxo (trade/segredo/"
+            return {"ok": False, "erro_codigo": "fora_do_fluxo",
+                    "erro": "fora do fluxo (trade/segredo/"
                     "gasto/infra) — isso não entra na autonomia"}
         if not self.cliente.configurado:
-            return {"ok": False, "erro": "ZEUS_GITHUB_TOKEN ausente: "
-                    "autonomia desligada, nada foi criado"}
+            return {"ok": False, "erro_codigo": "sem_token",
+                    "erro": "autonomia desligada (sem credencial "
+                    "GitHub): nada foi criado"}
+        arquivos = {c: (b.encode() if isinstance(b, str) else b)
+                    for c, b in (arquivos or {}).items()}
         testes = testar_estatico(arquivos)
         pid = "GH-" + secrets.token_hex(3).upper()
         registro = {
@@ -114,7 +118,12 @@ class AutonomiaGitHub:
             registro["estado"] = "reprovada_nos_testes"
             self._auditar("testes_reprovaram", pid, "; ".join(testes["erros"]))
             return {"ok": False, "id": pid, "testes": testes,
-                    "erro": "testes estáticos reprovaram; nada foi ao GitHub"}
+                    "erro_codigo": "testes_estaticos",
+                    "erros": testes.get("erros", []),
+                    "detalhes": testes.get("detalhes", []),
+                    "erro": "testes estáticos reprovaram: "
+                    + "; ".join(testes.get("erros", [])[:8])
+                    + " — nada foi ao GitHub"}
         try:
             self.cliente.criar_branch_proposta(registro["branch"])
             for caminho, conteudo in arquivos.items():
