@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261214-003405-630A",
+  "criado_em": "2026-12-14T00:34:05-03:00",
+  "criado_ts": 1797219245.2959993,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ENAUSDT #1 1797219245",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ENAUSDT): [ENAUSDT] [+4] ENA rompimento confirmado com volume e tendência; margem 30, stop 1,8 tp 3,7 R:R líquido ~1,88x, teto 0,40%.",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.1039,
+    "qtd": 7503.0,
+    "margem_usdt": 389.7809,
+    "score": 4,
+    "limiar": 1,
+    "stop_pct": 1.8,
+    "tp_pct": 3.7,
+    "motivo": "[ENAUSDT] [+4] ENA rompimento confirmado com volume e tendência; margem 30, stop 1,8 tp 3,7 R:R líquido ~1,88x, teto 0,40%.",
+    "stop_tp_origem": "veredito",
+    "fechando": false,
+    "margem_max_pct": 30.0,
+    "evento": "entrada",
+    "ts": 1797219245,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
