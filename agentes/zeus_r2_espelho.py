@@ -79,14 +79,14 @@ leitura, não conta operação).
 
 Intercalamento B2 <-> R2 (regra do Danilo, 11:38): as LEITURAS
 revezam a fonte — ``escolher_r2_primeiro(processo, getenv)``
-decide por leitura. Base 70% R2 / 30% B2 (round-robin determinístico
-de 10, sem aleatório — testável), preferindo o R2 (egress grátis,
+decide por leitura. Base 95% R2 / 5% B2 (round-robin determinístico
+de 20, sem aleatório — testável; Danilo 14/12: B2 queimando rápido), preferindo o R2 (egress grátis,
 sem teto de download). O revezamento respeita OS DOIS guardas: o
 contador diário persistido do B2 (P0 — fatias bot 800 / app 300 /
 monitor 1200 Classe B por dia, reset 21:00) e o guarda mensal do R2
 (80%). Se o R2 está no teto ou sem config, TODAS as leituras vão
 para o B2; se o B2 está degradado (fatia estourada), TODAS vão para
-o R2. Se o B2 está com pouco restante (<25%), o peso sobe para 90%
+o R2. Se o B2 está com pouco restante (<25%), o peso sobe para 100%
 R2; se o R2 está com pouco restante (<25%), cai para 30% R2. As
 ESCRITAS continuam espelhando nos dois quando saudáveis; se um lado
 está no teto ou indisponível, escreve-se só no outro — e o lado
@@ -184,18 +184,20 @@ _USO_LOCK = threading.RLock()  # RLock: _uso_registrar chama _uso_estado
 # ---------------------------------------------------------------------------
 # Intercalamento B2 <-> R2 (regra do Danilo, 11:38).
 #
-# Leituras revezam a fonte: base 70% R2 / 30% B2 (round-robin
-# determinístico de 10 — sem aleatório, para o teste de distribuição
-# ser exato). O peso se move para proteger o lado com pouco restante:
-# B2 com <25% restante -> 90% R2; R2 com <25% restante -> 30% R2.
+# Leituras revezam a fonte: base 95% R2 / 5% B2 (round-robin
+# determinístico de 20 — sem aleatório, para o teste de distribuição
+# ser exato; Danilo 14/12/2026 cortou o B2 de 30% para 5% até o
+# consumo estabilizar). O peso se move para proteger o lado com pouco
+# restante: B2 com <25% restante -> 100% R2; R2 com <25% restante
+# -> 30% R2 (teto gratuito do R2 intacto).
 # O teto do B2 é DIÁRIO (reset 21:00) e o do R2 é MENSAL — o
 # revezamento usa a fração restante de cada um no seu próprio
 # período, por isso os dois duram o dia/mês inteiro em vez de um
 # queimar cedo.
 # ---------------------------------------------------------------------------
 
-_PESO_R2_BASE = 0.70
-_PESO_R2_B2_BAIXO = 0.90
+_PESO_R2_BASE = 0.95
+_PESO_R2_B2_BAIXO = 1.00
 _PESO_R2_R2_BAIXO = 0.30
 _LIMITE_RESTANTE_BAIXO = 0.25
 _INTERCALAR_CONTADOR = {"n": 0}
@@ -493,8 +495,8 @@ def escolher_r2_primeiro(processo="bot", getenv=None):
     Ordem de decisão (fail-open, nunca levanta):
     1. R2 sem config ou no teto do free tier -> sempre B2.
     2. B2 degradado (fatia diária estourada) -> sempre R2.
-    3. Peso: base 70% R2; B2 com <25% restante -> 90% R2; R2 com
-       <25% restante -> 30% R2. Round-robin determinístico de 10.
+    3. Peso: base 95% R2 / 5% B2; B2 com <25% restante -> 100% R2;
+       R2 com <25% restante -> 30% R2. Round-robin determinístico de 20.
     ``processo``: "bot" | "app" | "monitor" (a fatia diária do B2).
     """
     try:
@@ -511,7 +513,7 @@ def escolher_r2_primeiro(processo="bot", getenv=None):
             peso = _PESO_R2_R2_BAIXO
         _INTERCALAR_CONTADOR["n"] += 1
         n = _INTERCALAR_CONTADOR["n"]
-        return (n - 1) % 10 < int(round(peso * 10))
+        return (n - 1) % 20 < int(round(peso * 20))
     except Exception:
         return False
 
