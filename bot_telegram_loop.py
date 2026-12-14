@@ -429,6 +429,20 @@ TP_VEREDITO_MAX_PCT = 12.0
 # a exceção 1,0x p/ |score|==4 foi removida após revisão do Manos (issue #157,
 # 12/12) — conflitava com os pisos rígidos de RR_MINIMO e não tinha validação
 # fora da amostra.
+# UNICA excecao (Danilo aprovou 2026-12-14 08:10, fantasmas 13/12 23:40):
+# gatilho de reavaliacao — 2 WAITs de entrada na mesma moeda/lado + preco
+# andou >=1,5% na direcao do sinal + volume >=1,0x + RSI <70 => a 3a
+# avaliacao mede R:R ate o alvo estrutural com piso LIQUIDO 1,5x e margem
+# <=20%. Campo explicito "gatilho_reavaliacao" no veredito; o bot reconfere
+# vol/rsi FRESCOS, margem e R:R liquido — gatilho invalido = WAIT
+# (fail-closed). Fora do gatilho: 1,8x e volume 0,85x intactos. Travas
+# fixas intactas: demo, kill-switch, teto de perda 0,40%.
+GATILHO_RR_LIQUIDO_MIN = 1.5
+GATILHO_MARGEM_MAX_PCT = 20.0
+GATILHO_VOL_MIN = 1.0
+GATILHO_RSI_MAX = 70.0
+GATILHO_ANDAR_MIN_PCT = 1.5
+GATILHO_WAITS_MIN = 2
 RISCO_POR_TRADE_PCT = float(os.getenv("RISCO_POR_TRADE_PCT", "0.5"))  # % do saldo arriscado se o stop bater
 COOLDOWN_APOS_STOP_SEG = int(os.getenv("COOLDOWN_APOS_STOP_SEG", "60"))  # cooldown SÓ após STOP_LOSS (lucro: sem cooldown)
 COOLDOWN_ORDEM_SEG = COOLDOWN_APOS_STOP_SEG
@@ -3576,7 +3590,59 @@ def _numero_veredito(valor):
     return valor if math.isfinite(valor) else None
 
 
-def _validar_stop_tp_veredito(stop_pct, tp_pct):
+def _rr_liquido(stop_pct, tp_pct, custo_pct):
+    """R:R liquido de taxas/funding: (tp-custo)/(stop+custo)."""
+    stop = _numero_veredito(stop_pct)
+    tp = _numero_veredito(tp_pct)
+    custo = _numero_veredito(custo_pct)
+    if stop is None or tp is None or custo is None or stop + custo <= 0:
+        return None
+    return (tp - custo) / (stop + custo)
+
+
+def _validar_gatilho_reavaliacao(veredito, sinal, margem_max_pct, custo_pct):
+    """Valida o gatilho de reavaliacao (Danilo 2026-12-14 08:10).
+
+    Devolve (ok, motivo_erro, info). Sem campo no veredito:
+    (False, None, None) = caminho normal, piso 1,8x intacto. Com
+    campo: exige waits>=2 e andar>=1,5% (declarados pela analista,
+    auditaveis no motivo/resultado), volume fresco >=1,0x e RSI
+    fresco <70 (reconfirmados aqui no sinal), margem<=20 e R:R
+    liquido (tp-custo)/(stop+custo) >=1,5. Qualquer desvio:
+    (False, erro, None) e quem chama barra a entrada (WAIT)."""
+    veredito = veredito if isinstance(veredito, dict) else {}
+    g = veredito.get("gatilho_reavaliacao")
+    if g is None:
+        return False, None, None
+    if not isinstance(g, dict):
+        return False, "gatilho invalido: nao e objeto", None
+    waits = g.get("waits")
+    if isinstance(waits, bool) or not isinstance(waits, int) or waits < GATILHO_WAITS_MIN:
+        return False, "gatilho invalido: waits < 2", None
+    andar = _numero_veredito(g.get("andar_pct"))
+    if andar is None or andar < GATILHO_ANDAR_MIN_PCT:
+        return False, "gatilho invalido: andar_pct < 1,5", None
+    margem = _numero_veredito(margem_max_pct)
+    if margem is None or margem > GATILHO_MARGEM_MAX_PCT:
+        return False, "gatilho invalido: margem_max_pct > 20", None
+    sinal = sinal if isinstance(sinal, dict) else {}
+    vol = _numero_veredito(sinal.get("vol_ratio"))
+    if vol is None or vol < GATILHO_VOL_MIN:
+        return False, "gatilho barrado: volume fresco %s < 1,0x" % vol, None
+    rsi = _numero_veredito(sinal.get("rsi"))
+    if rsi is None or rsi >= GATILHO_RSI_MAX:
+        return False, "gatilho barrado: RSI fresco %s >= 70" % rsi, None
+    rr_liq = _rr_liquido(veredito.get("stop_pct"), veredito.get("tp_pct"), custo_pct)
+    if rr_liq is None or rr_liq < GATILHO_RR_LIQUIDO_MIN - 1e-9:
+        return False, "gatilho barrado: R:R liquido %s < 1,5x" % (
+            round(rr_liq, 3) if rr_liq is not None else None), None
+    return True, None, {"waits": waits, "andar_pct": andar,
+                        "vol_ratio_fresco": vol, "rsi_fresco": rsi,
+                        "rr_liquido": round(rr_liq, 4),
+                        "margem_max_pct": margem}
+
+
+def _validar_stop_tp_veredito(stop_pct, tp_pct, rr_minimo=None, custo_pct=None):
     """Valida stop_pct/tp_pct opcionais do veredito (entrada/boato).
 
     Devolve (stop, tp) válidos ou (None, None). Regras (limites duros):
@@ -3602,17 +3668,30 @@ def _validar_stop_tp_veredito(stop_pct, tp_pct):
             return None, None
         if tp < TP_VEREDITO_MIN_PCT - 1e-9 or tp > TP_VEREDITO_MAX_PCT + 1e-9:
             return None, None
-    if tp < stop * RR_MINIMO - 1e-9:
+    if custo_pct is not None:
+        # Gatilho de reavaliacao validado: piso e o R:R LIQUIDO
+        # (1,5x), nao o bruto. Sem custo, caminho normal abaixo.
+        rr_liq = _rr_liquido(stop, tp, custo_pct)
+        if rr_liq is None or rr_liq < (rr_minimo or GATILHO_RR_LIQUIDO_MIN) - 1e-9:
+            return None, None
+    elif tp < stop * (rr_minimo or RR_MINIMO) - 1e-9:
         return None, None
     return round(stop, 4), round(tp, 4)
 
 
-def _resolver_stop_tp(stop_padrao, tp_padrao, veredito):
+def _resolver_stop_tp(stop_padrao, tp_padrao, veredito, gatilho_ok=False, custo_pct=None):
     """Resolve o stop/alvo efetivos da entrada: campos válidos do
     veredito vencem o padrão 2xATR; ausentes/inválidos mantêm o padrão
     EXATAMENTE como hoje. Devolve (stop_pct, tp_pct, origem), origem
     "veredito" ou "padrao_atr" (auditoria no estado/ledger)."""
     veredito = veredito if isinstance(veredito, dict) else {}
+    if gatilho_ok:
+        stop, tp = _validar_stop_tp_veredito(
+            veredito.get("stop_pct"), veredito.get("tp_pct"),
+            rr_minimo=GATILHO_RR_LIQUIDO_MIN, custo_pct=custo_pct)
+        if stop is None:
+            return stop_padrao, tp_padrao, "padrao_atr"
+        return stop, tp, "veredito_gatilho"
     stop, tp = _validar_stop_tp_veredito(
         veredito.get("stop_pct"), veredito.get("tp_pct"))
     if stop is None:
@@ -8045,11 +8124,19 @@ def _trade_executar_entrada_aprovada(ctx):
     # Trava final anti-taxa / risco-retorno, imediatamente antes de abrir qualquer posição nova.
     # Piso R:R: RR_MINIMO (1,8) para TODOS os scores e origens, sem
     # exceção (a exceção 1,0x p/ veredito |score|==4 foi removida após
-    # revisão do Manos, issue #157 12/12). A trava anti-taxa (alvo >=
-    # FATOR_TAXA_MIN x custo) vale sempre.
+    # revisão do Manos, issue #157 12/12). UNICA excecao: gatilho de
+    # reavaliacao validado (Danilo 2026-12-14 08:10) — piso vira R:R
+    # LIQUIDO >= 1,5x, reconferido aqui com o custo fresco. A trava
+    # anti-taxa (alvo >= FATOR_TAXA_MIN x custo) vale sempre.
+    gatilho_info = ctx.get("gatilho_reavaliacao")
     if not fechando and stop_pct and tp_pct:
         custo_pre = _custo_total_taxas_pct(acao, sinal.get("funding_pct") if sinal else None)
-        if tp_pct < FATOR_TAXA_MIN * custo_pre or tp_pct < stop_pct * RR_MINIMO - 1e-9:
+        if gatilho_info:
+            _rr_liq = _rr_liquido(stop_pct, tp_pct, custo_pre)
+            _rr_ok = _rr_liq is not None and _rr_liq >= GATILHO_RR_LIQUIDO_MIN - 1e-9
+        else:
+            _rr_ok = tp_pct >= stop_pct * RR_MINIMO - 1e-9
+        if tp_pct < FATOR_TAXA_MIN * custo_pre or not _rr_ok:
             decisao.update({
                 "acao": "WAIT", "tamanho": 0,
                 "motivo": f"Trava anti-taxa: alvo {tp_pct:.2f}% < {FATOR_TAXA_MIN:g}x custo {custo_pre:.2f}% ou RR < 1:{RR_MINIMO:g}.",
@@ -16542,12 +16629,36 @@ def _ponte_trade_aplicar_entrada(entrega):
     estado = carregar_estado()
     prop_vaga = veredito.get("vaga") or veredito.get("segunda_vaga") or {}
     ponte_info["revalidado"] = True
+    # Gatilho de reavaliacao (Danilo 2026-12-14 08:10): campo explicito
+    # no veredito + reconferencia com sinal fresco. Invalido = WAIT
+    # (fail-closed, sem cair no padrao com margem grande).
+    custo_gatilho = _custo_total_taxas_pct(lado, sinal.get("funding_pct"))
+    gatilho_ok, gatilho_erro, gatilho_info = _validar_gatilho_reavaliacao(
+        veredito, sinal, margem_max_pct, custo_gatilho)
+    if gatilho_erro:
+        motivo = ("Muse confirmou %s %s, mas %s; entrada pulada "
+                  "(job %s)." % (lado, simbolo, gatilho_erro, job_id))
+        _seguro(_grupo_registrar_nao_entrada, simbolo, dados.get("score"),
+                dados.get("limiar"), motivo, "ponte_trade")
+        _seguro(_vigia_gravar_resumo_muse, simbolo,
+                dados.get("vigia_opiniao"), motivo_v)
+        log("[PonteTrade] entrada %s %s: %s" % (simbolo, lado, gatilho_erro))
+        return True
+    if gatilho_ok:
+        ponte_info["gatilho_reavaliacao"] = gatilho_info
+        log("[PonteTrade] gatilho reavaliacao %s %s: waits=%s andar=%.2f%% "
+            "vol=%.2fx rsi=%.1f R:R liq=%.2fx margem=%.0f%% (job %s)"
+            % (simbolo, lado, gatilho_info["waits"], gatilho_info["andar_pct"],
+               gatilho_info["vol_ratio_fresco"], gatilho_info["rsi_fresco"],
+               gatilho_info["rr_liquido"], gatilho_info["margem_max_pct"], job_id))
     # Stop/alvo flexiveis (Equipe Zeus): campos validos do veredito vencem
     # o padrao 2xATR do sel; sem campos validos, um pendente valido do
     # boato (<=24h) e consumido; senao, padrao identico ao de hoje.
-    # Piso R:R = RR_MINIMO (1,8) p/ todos os scores, sem excecao.
+    # Piso R:R = RR_MINIMO (1,8) p/ todos os scores; no gatilho validado,
+    # piso liquido 1,5x (unica excecao aprovada).
     stop_efetivo, tp_efetivo, stop_tp_origem = _resolver_stop_tp(
-        sel.get("sl_pct"), sel.get("tp_alvo"), veredito)
+        sel.get("sl_pct"), sel.get("tp_alvo"), veredito,
+        gatilho_ok=gatilho_ok, custo_pct=custo_gatilho if gatilho_ok else None)
     if stop_tp_origem == "padrao_atr":
         _pend = _STOP_TP_VEREDITO_PENDENTE.pop(simbolo, None)
         if _pend and _pend[2] > time.time():
@@ -16578,7 +16689,8 @@ def _ponte_trade_aplicar_entrada(entrega):
         "res_detalhado": res_detalhado,
         "operar_multi": _multi_ativo_ativo(),
         "pos_atual": 0, "estado": estado, "lim_entrada": sel,
-        "ponte_info": ponte_info, "margem_max_pct": margem_max_pct})
+        "ponte_info": ponte_info, "margem_max_pct": margem_max_pct,
+        "gatilho_reavaliacao": gatilho_info if gatilho_ok else None})
     _anotar_decisao(decisao, av)
     log("[PonteTrade] entrada %s %s: veredito aplicado -> %s (job %s, "
         "latencia %ss%s)." % (simbolo, lado, decisao.get("acao"), job_id,
