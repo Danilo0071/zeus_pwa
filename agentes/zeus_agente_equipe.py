@@ -40,6 +40,20 @@ _NEGACAO = re.compile(
     r"\bsem\s+(mexer\s+(no|com)\s+|tocar\s+(no|em)\s+)?"
     r"(trade|trader|segredo|token|senha|chave|gasto|docker|sandbox)\b",
     re.I)
+# Pesquisa de mercado e PERMITIDA (13/12 22:36): varredura/analise/
+# reportar candidata so reporta na issue, nunca executa ordem.
+# Continua proibido: executar ordem/trade, segredo, gasto, docker.
+_PESQUISA = re.compile(
+    r"\b(varredura|pesquisa|pesquisar|analise|analisar|reporta|"
+    r"reportar|candidata|candidato|encontra|encontrar|busca|"
+    r"buscar|levantamento|estudo de mercado)\b", re.I)
+_EXECUCAO = re.compile(
+    r"\b(executa|executar|abre|abrir|entra|entrar|fecha|fechar)\b"
+    r"[^.]{0,40}\b(ordem|trade|posicao|posi\u00e7\u00e3o|compra|venda|long|short)\b|"
+    r"\b(compra|vende|comprar|vender)\s+(agora|ja|j\u00e1|\d)", re.I)
+_SEMPRE_PROIBIDO = re.compile(
+    r"\b(segredo|token|senha|chave|api[_ ]?key|gastar|gasto|pagar|"
+    r"assinatura|kill[- ]?switch|docker|sandbox)\b", re.I)
 # Enderecamento de verdade: assinatura seguida de "Zeus:"/"Zeus," ou
 # "Zeus:" no inicio de linha, @zeus, "para o Zeus", "tarefa pro Zeus".
 # "Zeus:" solto no meio de briefing longo (issue #157, 11-12/12) NAO
@@ -447,12 +461,16 @@ class AgenteEquipe:
             r = self.autonomia.decidir("CONFIRMAR")
             self._comentar(str(r.get("mensagem") or r.get("erro") or r)[:500], cid)
             return "confirmar"
-        if _PROIBIDO.search(_NEGACAO.sub("", corpo)):
+        _limpo = _NEGACAO.sub("", corpo)
+        _pesquisa_ok = (_PESQUISA.search(corpo)
+                        and not _EXECUCAO.search(corpo)
+                        and not _SEMPRE_PROIBIDO.search(_limpo))
+        if _EXECUCAO.search(corpo) or (not _pesquisa_ok and _PROIBIDO.search(_limpo)):
             self._comentar("Isso está fora do meu fluxo de agente "
                            "(trade, segredo ou gasto). Não executo; "
                            "fica pra Muse/Danilo decidirem.", cid)
             return "proibido"
-        if _PROVA.search(corpo):
+        if _PROVA.search(corpo) and not _TAREFA.search(corpo):
             self._comentar(
                 "Estou ouvindo e estou na Equipe Zeus \u26a1 "
                 "Leio esta issue no poll, respondo assinado, tarefa "
