@@ -380,6 +380,164 @@ def formatar_licao(licao):
 
 
 # ---------------------------------------------------------------------------
+# Prova salvar+reler e leitura R2-first (aditivo, 14/12/2026)
+#
+# Correção mostrada pela equipe (Danilo: agente executa mostrando o
+# caminho quando o Zeus erra demais): as assinaturas reais acima NÃO
+# mudam — registrar_licao(b2_get, b2_put, problema, causa_raiz,
+# solucao_aplicada, regra_preventiva, origem="", resultado="aplicada",
+# caminho_local=None), consultar_licoes(tema, b2_get=None,
+# caminho_local=None, n=3) e listar_licoes(b2_get=None,
+# caminho_local=None, n=10) seguem exatamente como estavam. Nada de
+# registrar_licao(dict) inventado, nada de arquivo local fingindo
+# B2/R2. O que entra é só isto:
+#
+# 1. Adaptadores injetáveis: r2_get(chave)->bytes|str|None e
+#    r2_put(chave, dados_bytes), mesmo contrato de b2_get/b2_put.
+#    Quem chama injeta os reais (ex.: zeus_r2_espelho.baixar /
+#    espelhar_put); testes injetam mocks contando chamadas.
+# 2. Leitura R2-first: havendo dado no R2, o B2 NÃO é lido (não
+#    queima o cap de leitura do B2). B2 só como fallback quando o
+#    R2 está ausente, vazio ou falha.
+# 3. Prova salvar+reler: registra pela função real, espelha no R2
+#    (se houver r2_put), relê por ID (R2 primeiro) e confere o
+#    texto EXATO de todos os campos. Sem releitura conferindo,
+#    ok=False — lição NÃO conta como aprendida (fail-closed).
+# ---------------------------------------------------------------------------
+
+_CAMPOS_LICAO = ("id", "problema", "causa_raiz", "solucao_aplicada",
+                 "regra_preventiva", "data", "origem", "resultado")
+
+
+def _carregar_licoes_r2_primeiro(r2_get=None, b2_get=None):
+    """(lições, fonte) lendo R2 primeiro, B2 só como fallback.
+
+    fonte é "r2", "b2" ou None. Se o R2 devolve qualquer dado
+    (mesmo lista vazia válida), ele manda e o b2_get nem é chamado
+    — é o que evita queimar leitura do B2. Só cai pro B2 quando o
+    R2 não existe, devolve None ou levanta exceção.
+    """
+    if r2_get is not None:
+        try:
+            bruto = r2_get(CHAVE_LICOES)
+        except Exception:
+            bruto = None
+        if bruto is not None:
+            return _decodificar_lista(bruto), "r2"
+    if b2_get is not None:
+        try:
+            bruto = b2_get(CHAVE_LICOES)
+        except Exception:
+            return [], None
+        if bruto is not None:
+            return _decodificar_lista(bruto), "b2"
+        return [], "b2"
+    return [], None
+
+
+def buscar_licao_por_id(licao_id, r2_get=None, b2_get=None):
+    """Lição pelo ID exato, R2 primeiro. (lição|None, fonte)."""
+    alvo = str(licao_id or "").strip()
+    if not alvo:
+        return None, None
+    licoes, fonte = _carregar_licoes_r2_primeiro(r2_get=r2_get,
+                                                 b2_get=b2_get)
+    for licao in licoes:
+        if isinstance(licao, dict) and licao.get("id") == alvo:
+            return licao, fonte
+    return None, fonte
+
+
+def consultar_licoes_r2_primeiro(tema, r2_get=None, b2_get=None, n=3):
+    """consultar_licoes com leitura R2-first (B2 só fallback).
+
+    Mesma semântica de relevância da consulta original; a fonte é
+    escolhida por _carregar_licoes_r2_primeiro, então com R2
+    presente o B2 não é tocado nem quando nada casa com o tema.
+    """
+    if not str(tema or "").strip():
+        return []
+    try:
+        limite = int(n or 0)
+    except (TypeError, ValueError):
+        return []
+    if limite <= 0:
+        return []
+    licoes, _fonte = _carregar_licoes_r2_primeiro(r2_get=r2_get,
+                                                  b2_get=b2_get)
+    pontuadas = sorted(
+        ((_similaridade(tema, _texto_chave(l)), l) for l in licoes or []),
+        key=lambda x: x[0], reverse=True)
+    return [l for s, l in pontuadas[:limite] if s >= LIMIAR_RELEVANCIA]
+
+
+def listar_licoes_r2_primeiro(r2_get=None, b2_get=None, n=10):
+    """listar_licoes com leitura R2-first (B2 só fallback)."""
+    try:
+        limite = int(n or 0)
+    except (TypeError, ValueError):
+        return []
+    if limite <= 0:
+        return []
+    licoes, _fonte = _carregar_licoes_r2_primeiro(r2_get=r2_get,
+                                                  b2_get=b2_get)
+    ordenadas = sorted(
+        reversed([l for l in licoes or [] if isinstance(l, dict)]),
+        key=lambda l: str(l.get("data") or ""), reverse=True)
+    return ordenadas[:limite]
+
+
+def registrar_licao_com_prova(b2_get, b2_put, problema, causa_raiz,
+                              solucao_aplicada, regra_preventiva,
+                              origem="", resultado="aplicada",
+                              r2_get=None, r2_put=None):
+    """Registra e PROVA salvando+relendo. Devolve dict de prova.
+
+    Caminho: registrar_licao REAL (assinatura intacta) grava no
+    armazenamento injetado; se houver r2_put, o conteúdo gravado é
+    espelhado no R2; a releitura é por ID, R2 primeiro e B2 só
+    fallback, conferindo o texto exato de todos os campos.
+
+    Retorno: {"ok": bool, "licao": dict|None, "fonte_releitura":
+    "r2"|"b2"|None, "erro": str|None}. ok só é True com releitura
+    conferindo campo a campo — qualquer falha (registro recusado,
+    espelho falhou, releitura ausente ou divergente) é ok=False,
+    nunca "aprendi" sem prova.
+    """
+    licao = registrar_licao(b2_get, b2_put, problema, causa_raiz,
+                            solucao_aplicada, regra_preventiva,
+                            origem=origem, resultado=resultado)
+    if licao is None:
+        return {"ok": False, "licao": None, "fonte_releitura": None,
+                "erro": "registrar_licao recusou ou a gravacao falhou"}
+    if r2_put is not None:
+        try:
+            bruto = b2_get(CHAVE_LICOES)
+            if bruto is None:
+                raise RuntimeError("nada gravado para espelhar")
+            if isinstance(bruto, str):
+                bruto = bruto.encode("utf-8")
+            r2_put(CHAVE_LICOES, bruto)
+        except Exception as exc:
+            return {"ok": False, "licao": licao,
+                    "fonte_releitura": None,
+                    "erro": "espelho R2 falhou: %s" % exc}
+    relida, fonte = buscar_licao_por_id(licao["id"], r2_get=r2_get,
+                                        b2_get=b2_get)
+    if relida is None:
+        return {"ok": False, "licao": licao, "fonte_releitura": fonte,
+                "erro": "releitura nao achou o id %s" % licao["id"]}
+    divergentes = [c for c in _CAMPOS_LICAO
+                   if relida.get(c) != licao.get(c)]
+    if divergentes:
+        return {"ok": False, "licao": licao, "fonte_releitura": fonte,
+                "erro": "releitura divergiu nos campos: %s"
+                        % ", ".join(divergentes)}
+    return {"ok": True, "licao": licao, "fonte_releitura": fonte,
+            "erro": None}
+
+
+# ---------------------------------------------------------------------------
 # Autoteste (python agentes/zeus_licoes.py — sem rede, sem B2 real)
 # ---------------------------------------------------------------------------
 
