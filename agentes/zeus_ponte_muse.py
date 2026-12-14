@@ -367,6 +367,37 @@ def _veredito_stop_tp_pct(valor, minimo, maximo):
     return float(num)
 
 
+def _veredito_gatilho_reavaliacao(valor):
+    """Gatilho de reavaliacao aprovado por Danilo (2026-12-14 08:10).
+
+    Devolve o dict normalizado ou None se ausente. Levanta ValueError
+    se presente mas invalido (fail-closed: veredito invalido vira
+    fail-safe WAIT, nunca um atalho p/ furar o piso R:R 1,8x).
+    Limites exatos: waits>=2 (mesma moeda/lado, contados pela
+    analista nos resultados recentes da ponte), andar_pct>=1,5 na
+    direcao do sinal, vol_ratio>=1,0, rsi<70. O bot reconfere
+    vol/rsi frescos, margem<=20 e R:R liquido>=1,5 antes de entrar.
+    """
+    if valor is None:
+        return None
+    if not isinstance(valor, dict):
+        raise ValueError("gatilho_reavaliacao nao e objeto")
+    waits = valor.get("waits")
+    if isinstance(waits, bool) or not isinstance(waits, int) or waits < 2:
+        raise ValueError("gatilho_reavaliacao.waits precisa ser inteiro >= 2")
+    andar = _veredito_numero(valor.get("andar_pct"))
+    vol = _veredito_numero(valor.get("vol_ratio"))
+    rsi = _veredito_numero(valor.get("rsi"))
+    if andar is None or andar < 1.5:
+        raise ValueError("gatilho_reavaliacao.andar_pct precisa ser >= 1,5")
+    if vol is None or vol < 1.0:
+        raise ValueError("gatilho_reavaliacao.vol_ratio precisa ser >= 1,0")
+    if rsi is None or not (0 <= rsi < 70):
+        raise ValueError("gatilho_reavaliacao.rsi precisa ser < 70")
+    return {"waits": waits, "andar_pct": float(andar),
+            "vol_ratio": float(vol), "rsi": float(rsi)}
+
+
 def validar_veredito(tipo, veredito, contexto=None):
     """Valida (e normaliza) o veredito de um job de trade.
 
@@ -441,17 +472,34 @@ def validar_veredito(tipo, veredito, contexto=None):
                     "par": par,
                     "motivo": _motivo(vaga.get("motivo"), 200),
                 }
+        margem_norm = _veredito_margem_max_pct(
+            veredito.get("margem_max_pct"), motivo_txt)
+        stop_norm = _veredito_stop_tp_pct(veredito.get("stop_pct"), 1.2, 6.0)
+        tp_norm = _veredito_stop_tp_pct(veredito.get("tp_pct"), 1.0, 12.0)
+        try:
+            gatilho = _veredito_gatilho_reavaliacao(
+                veredito.get("gatilho_reavaliacao"))
+        except ValueError as exc:
+            return False, str(exc), None
+        if gatilho is not None:
+            # So entrada (nunca boato), so confirmacao, margem <= 20 e
+            # stop/tp explicitos: qualquer desvio invalida o veredito
+            # inteiro (fail-closed), sem afrouxar a validacao geral.
+            if tipo != "entrada" or acao == "WAIT":
+                return False, "gatilho_reavaliacao so em entrada confirmada", None
+            if margem_norm is None or margem_norm > 20:
+                return False, "gatilho_reavaliacao exige margem_max_pct <= 20", None
+            if stop_norm is None or tp_norm is None:
+                return False, "gatilho_reavaliacao exige stop_pct e tp_pct", None
         return True, None, {
             "acao": acao,
             "motivo": motivo_txt,
             "vaga": segunda_vaga,
             "segunda_vaga": segunda_vaga,
-            "margem_max_pct": _veredito_margem_max_pct(
-                veredito.get("margem_max_pct"), motivo_txt),
-            "stop_pct": _veredito_stop_tp_pct(
-                veredito.get("stop_pct"), 1.2, 6.0),
-            "tp_pct": _veredito_stop_tp_pct(
-                veredito.get("tp_pct"), 1.0, 12.0),
+            "margem_max_pct": margem_norm,
+            "stop_pct": stop_norm,
+            "tp_pct": tp_norm,
+            "gatilho_reavaliacao": gatilho,
         }
 
     if tipo == "hold_escolha":
