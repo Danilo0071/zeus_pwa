@@ -1,111 +1,113 @@
-'''zeus_guard_deterministica
+"""Guarda fina sobre o handler real de persistência de lições.
 
-Módulo que encapsula a lógica de registro de lições com a "guarda determinística"
-exigida nas revisões #257. A guarda garante que:
-
-1. O registro é feito usando o handler real `handler_registrar_licao` que
-   reside em `agentes.zeus_handler_persistencia`.
-2. Após o registro, o mesmo ID retornado é relido novamente da camada de
-   persistência (B2) para confirmar que a lição foi realmente gravada.
-3. O teste de integração verifica que a guarda falha quando o código tenta
-   registrar usando a assinatura equivocada ou quando a releitura não
-   corresponde ao que foi escrito.
-
-A implementação usa apenas a biblioteca padrão do Python e não faz uso de
-`eval`, `exec`, `subprocess`, `socket`, `os.system` ou acesso a segredos de
-ambiente.
-''' 
-
+Não implementa armazenamento próprio: delega ao handler existente, que usa
+os adaptadores B2/R2 injetados e só retorna ok=True após releitura por ID.
+"""
 from __future__ import annotations
 
-from typing import Any, Callable, Dict
+from typing import Any, Callable
 
-# Importa o handler real. Caso o caminho mude, basta ajustar aqui.
-from agentes.zeus_handler_persistencia import handler_registrar_licao
+from agentes.zeus_handler_persistencia import (
+    LICAO_PERSISTENCIA,
+    handler_registrar_licao,
+)
+
+_CAMPOS = (
+    "problema",
+    "causa_raiz",
+    "solucao_aplicada",
+    "regra_preventiva",
+    "origem",
+    "resultado",
+)
+_FONTES_REAIS = {"b2", "r2"}
+
+
+def _falha(resultado: Any, erro: str) -> dict[str, Any]:
+    saida = dict(resultado) if isinstance(resultado, dict) else {}
+    saida.update(ok=False, erro=erro)
+    saida.setdefault("id", None)
+    saida.setdefault("fonte", None)
+    saida.setdefault("licao", None)
+    return saida
 
 
 def registrar_licao_com_guarda(
-    texto: str,
-    fonte: str,
-    b2_baixar: Callable[[str], Dict[str, Any]],
-    b2_salvar: Callable[[Dict[str, Any]], None],
+    b2_baixar: Callable[[str], Any],
+    b2_salvar: Callable[[str, Any], Any],
+    b2_listar: Callable[[str], Any] | None = None,
     *,
-    b2_listar: Callable[[], list] | None = None,
     problema: str | None = None,
     causa_raiz: str | None = None,
     solucao_aplicada: str | None = None,
     regra_preventiva: str | None = None,
-) -> Dict[str, Any]:
-    """Registra uma lição usando o handler real e verifica a gravação.
+    origem: str | None = None,
+    resultado: str | None = None,
+    espelho: Any = None,
+    getenv: Callable[[str], str | None] | None = None,
+) -> dict[str, Any]:
+    """Usa o contrato real; qualquer ausência de prova termina em ok=False.
 
-    Parameters
-    ----------
-    texto: str
-        Texto da lição a ser registrada.
-    fonte: str
-        Identificador da fonte (ex.: "Muse").
-    b2_baixar: Callable[[str], dict]
-        Função que, dado um ``id`` de lição, devolve o registro armazenado.
-    b2_salvar: Callable[[dict], None]
-        Função que persiste um dicionário de lição.
-    b2_listar, problema, causa_raiz, solucao_aplicada, regra_preventiva:
-        Parâmetros repassados ao ``handler_registrar_licao`` para manter a
-        assinatura original.
-
-    Returns
-    -------
-    dict
-        O dicionário retornado pelo handler, contendo ao menos ``ok``, ``id``
-        e ``fonte``.
+    ``fonte`` e ``id`` são resultados do handler, nunca entradas inventadas.
+    A prova de gravação e releitura por ID é feita pelo handler real; este
+    wrapper valida o contrato de retorno sem fazer uma leitura paralela.
     """
-    # 1. Chama o handler real – esta é a única forma aceita.
-    resultado = handler_registrar_licao(
-        b2_baixar=b2_baixar,
-        b2_salvar=b2_salvar,
-        b2_listar=b2_listar,
-        problema=problema,
-        causa_raiz=causa_raiz,
-        solucao_aplicada=solucao_aplicada,
-        regra_preventiva=regra_preventiva,
-        texto=texto,
-        fonte=fonte,
-    )
-
-    # 2. Verifica se o handler informou sucesso.
-    if not resultado.get("ok"):
-        raise RuntimeError(f"Handler falhou ao registrar lição: {resultado.get('erro')}")
-
-    # 3. Releitura determinística pelo ID retornado.
-    licao_id = resultado.get("id")
-    if not licao_id:
-        raise RuntimeError("Handler não retornou um ID de lição.")
-
-    registro = b2_baixar(licao_id)
-    # 4. Confirma que a fonte e o texto coincidem com o que foi enviado.
-    if registro.get("fonte") != fonte or registro.get("texto") != texto:
-        raise RuntimeError(
-            "Guarda determinística falhou: registro relido não corresponde ao enviado."
+    try:
+        prova = handler_registrar_licao(
+            b2_baixar,
+            b2_salvar,
+            b2_listar,
+            problema=problema,
+            causa_raiz=causa_raiz,
+            solucao_aplicada=solucao_aplicada,
+            regra_preventiva=regra_preventiva,
+            origem=origem,
+            resultado=resultado,
+            espelho=espelho,
+            getenv=getenv,
         )
+    except Exception as exc:
+        return _falha(None, "handler real levantou: %s" % exc)
 
-    # Se tudo estiver ok, devolve o resultado original.
-    return resultado
+    if not isinstance(prova, dict):
+        return _falha(prova, "handler real não retornou uma prova válida")
+    if prova.get("ok") is not True:
+        # Preserve o erro específico do handler (ex.: recusa R2 ou divergência).
+        if prova.get("ok") is False:
+            return prova
+        return _falha(prova, "handler real não confirmou a persistência")
+
+    licao = prova.get("licao")
+    licao_id = prova.get("id")
+    fonte = prova.get("fonte")
+    if not licao_id or fonte not in _FONTES_REAIS or not isinstance(licao, dict):
+        return _falha(prova, "prova sem id, fonte real ou lição relida")
+    if licao.get("id") != licao_id:
+        return _falha(prova, "id da lição diverge do id relido")
+
+    esperados = {
+        campo: (valor if valor is not None else LICAO_PERSISTENCIA[campo])
+        for campo, valor in (
+            ("problema", problema),
+            ("causa_raiz", causa_raiz),
+            ("solucao_aplicada", solucao_aplicada),
+            ("regra_preventiva", regra_preventiva),
+            ("origem", origem),
+            ("resultado", resultado),
+        )
+    }
+    divergentes = [campo for campo in _CAMPOS if licao.get(campo) != esperados[campo]]
+    if divergentes:
+        return _falha(prova, "lição relida divergiu: %s" % ", ".join(divergentes))
+    if not licao.get("data"):
+        return _falha(prova, "lição relida sem data")
+    return prova
 
 
-# Exemplo de uso (não executado aqui, apenas para documentação):
-#
-# def b2_baixar_mock(id_: str) -> dict:
-#     with open(f"memoria/{id_}.json", "r", encoding="utf-8") as f:
-#         return json.load(f)
-#
-# def b2_salvar_mock(data: dict) -> None:
-#     path = Path("memoria") / f"{data['id']}.json"
-#     path.parent.mkdir(parents=True, exist_ok=True)
-#     with open(path, "w", encoding="utf-8") as f:
-#         json.dump(data, f, ensure_ascii=False, indent=2)
-#
-# registrar_licao_com_guarda(
-#     "Exemplo de lição",
-#     "Muse",
-#     b2_baixar=b2_baixar_mock,
-#     b2_salvar=b2_salvar_mock,
-# )
+def formatar_prova(resultado: dict[str, Any] | None) -> str:
+    """Resumo sem conteúdo da lição nem dados sensíveis."""
+    resultado = resultado or {}
+    if resultado.get("ok") is True:
+        return "ok=True fonte=%s id=%s" % (
+            resultado.get("fonte"), resultado.get("id"))
+    return "ok=False erro=%s" % (resultado.get("erro") or "sem detalhe")

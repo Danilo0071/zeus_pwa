@@ -1,103 +1,146 @@
-'''test_zeus_guard_deterministica
+"""Testes offline da guarda com o handler real e backends in-memory.
 
-Testes unitários que comprovam o comportamento da guarda determinística.
-Os testes cobrem dois cenários principais:
-
-1. **Cenário de sucesso** – o handler real (mockado aqui) grava a lição e a
-   função ``b2_baixar`` devolve exatamente o mesmo conteúdo. O teste verifica
-   que ``registrar_licao_com_guarda`` retorna ``ok=True`` e não levanta exceção.
-2. **Cenário de falha** – o mock do ``b2_baixar`` devolve um registro diferente
-   (texto ou fonte alterados). Nesse caso a guarda deve levantar ``RuntimeError``.
-
-Os testes não dependem de nenhum recurso externo e utilizam apenas a
-biblioteca padrão (unittest e unittest.mock).
-''' 
-
+Os adaptadores B2/R2 são fixtures; estes testes não alegam provar acesso aos
+serviços remotos. Eles verificam que a guarda usa o handler real, que a prova
+fail-closed é preservada e que não existe sucesso sem gravação/releitura.
+"""
+import inspect
+import json
 import unittest
-from unittest.mock import Mock
 
-from agentes.zeus_guard_deterministica import registrar_licao_com_guarda
+from agentes.zeus_guard_deterministica import (
+    formatar_prova,
+    registrar_licao_com_guarda,
+)
+from agentes.zeus_handler_persistencia import handler_registrar_licao
 
 
-class TestZeusGuardDeterministica(unittest.TestCase):
-    def setUp(self):
-        # Dados de entrada comuns
-        self.texto = "Lição de teste"
-        self.fonte = "Muse"
-        self.id_gerado = "123e4567-e89b-12d3-a456-426614174000"
+class EspelhoFalso:
+    def __init__(self, configurado=True, falhar_put=False, corromper=False):
+        self.ativo = configurado
+        self.falhar_put = falhar_put
+        self.corromper = corromper
+        self.objetos = {}
+        self.puts = 0
+        self.gets = 0
 
-        # Mock do handler que devolve sucesso
-        self.handler_mock = Mock(return_value={
-            "ok": True,
-            "id": self.id_gerado,
-            "fonte": self.fonte,
-            "erro": None,
-        })
-        # Patch temporário do import interno do módulo
-        self.patcher = unittest.mock.patch(
-            "agentes.zeus_guard_deterministica.handler_registrar_licao",
-            self.handler_mock,
+    def configurado(self, getenv=None):
+        return self.ativo
+
+    def baixar(self, chave, getenv=None):
+        self.gets += 1
+        if chave not in self.objetos:
+            return "ausente", None
+        bruto = self.objetos[chave]
+        if self.corromper:
+            itens = json.loads(bruto.decode("utf-8"))
+            itens[0]["problema"] = "conteúdo divergente"
+            bruto = json.dumps(itens).encode("utf-8")
+        return "ok", bruto
+
+    def espelhar_put(self, chave, dados, ctype=None, getenv=None):
+        self.puts += 1
+        if self.falhar_put:
+            return False
+        self.objetos[chave] = bytes(dados)
+        return True
+
+
+class BackendFalso:
+    """Armazenamento in-memory com a interface do bot e do espelho."""
+
+    def __init__(self, *, r2_configurado=True, r2_falhar_put=False,
+                 r2_corromper=False, b2_salvar_ok=True):
+        # Um objeto preexistente permite provar que a chave de lições está ausente.
+        self.b2 = {"memoria/outro.json": {"fixture": True}}
+        self.b2_salvar_ok = b2_salvar_ok
+        self.espelho = EspelhoFalso(
+            configurado=r2_configurado,
+            falhar_put=r2_falhar_put,
+            corromper=r2_corromper,
         )
-        self.patcher.start()
+        self.b2_leituras = 0
+        self.b2_gravacoes = 0
 
-    def tearDown(self):
-        self.patcher.stop()
+    def b2_baixar(self, chave):
+        self.b2_leituras += 1
+        return self.b2.get(chave)
 
-    def test_registro_sucesso_com_guarda(self):
-        # Mock de b2_baixar que devolve exatamente o que foi salvo
-        b2_baixar = Mock(return_value={
-            "id": self.id_gerado,
-            "texto": self.texto,
-            "fonte": self.fonte,
-        })
-        b2_salvar = Mock()
+    def b2_salvar(self, chave, objeto):
+        self.b2_gravacoes += 1
+        if not self.b2_salvar_ok:
+            return False
+        self.b2[chave] = objeto
+        return True
 
-        resultado = registrar_licao_com_guarda(
-            texto=self.texto,
-            fonte=self.fonte,
-            b2_baixar=b2_baixar,
-            b2_salvar=b2_salvar,
+    def b2_listar(self, prefixo):
+        return [{"fileName": chave} for chave in self.b2 if chave.startswith(prefixo)]
+
+    def registrar(self, **campos):
+        return registrar_licao_com_guarda(
+            self.b2_baixar,
+            self.b2_salvar,
+            self.b2_listar,
+            espelho=self.espelho,
+            **campos,
         )
 
-        self.assertTrue(resultado["ok"])
-        self.assertEqual(resultado["id"], self.id_gerado)
-        b2_baixar.assert_called_once_with(self.id_gerado)
-        b2_salvar.assert_not_called()  # O handler já persiste; aqui só verificamos a chamada.
 
-    def test_guarda_falha_quando_registro_diferente(self):
-        # b2_baixar devolve registro com texto diferente → deve levantar erro
-        b2_baixar = Mock(return_value={
-            "id": self.id_gerado,
-            "texto": "Texto alterado",
-            "fonte": self.fonte,
-        })
-        b2_salvar = Mock()
+class TestGuardaDeterministica(unittest.TestCase):
+    def test_usa_assinatura_real_sem_texto_ou_fonte_de_entrada(self):
+        params = list(inspect.signature(handler_registrar_licao).parameters)
+        self.assertEqual(params[:3], ["b2_baixar", "b2_salvar", "b2_listar"])
+        self.assertNotIn("texto", params)
+        self.assertNotIn("fonte", params)
 
-        with self.assertRaises(RuntimeError) as ctx:
-            registrar_licao_com_guarda(
-                texto=self.texto,
-                fonte=self.fonte,
-                b2_baixar=b2_baixar,
-                b2_salvar=b2_salvar,
-            )
-        self.assertIn("Guarda determinística falhou", str(ctx.exception))
-        b2_baixar.assert_called_once_with(self.id_gerado)
+    def test_grava_e_relê_com_handler_real(self):
+        backend = BackendFalso()
+        prova = backend.registrar(
+            problema="persistência de teste",
+            causa_raiz="usar contrato real do handler",
+            solucao_aplicada="adaptar a chamada estruturada",
+            regra_preventiva="conferir a mesma lição pelo id",
+            origem="teste-isolado",
+            resultado="aplicada",
+        )
+        self.assertIs(prova["ok"], True)
+        self.assertEqual(prova["fonte"], "r2")
+        self.assertTrue(prova["id"])
+        self.assertEqual(prova["licao"]["id"], prova["id"])
+        self.assertEqual(prova["licao"]["problema"], "persistência de teste")
+        self.assertIn("memoria/licoes.json", backend.b2)
+        self.assertGreater(backend.b2_gravacoes, 0)
+        self.assertGreater(backend.espelho.puts, 0)
+        self.assertGreater(backend.espelho.gets, 0)
+        self.assertEqual(formatar_prova(prova),
+                         "ok=True fonte=r2 id=%s" % prova["id"])
 
-    def test_handler_falha(self):
-        # Simula falha do handler (ok=False)
-        self.handler_mock.return_value = {"ok": False, "erro": "Falha interna"}
-        b2_baixar = Mock()
-        b2_salvar = Mock()
+    def test_sem_r2_reporta_fonte_b2_sem_fingir_r2(self):
+        backend = BackendFalso(r2_configurado=False)
+        prova = backend.registrar()
+        self.assertIs(prova["ok"], True)
+        self.assertEqual(prova["fonte"], "b2")
+        self.assertEqual(backend.espelho.puts, 0)
 
-        with self.assertRaises(RuntimeError) as ctx:
-            registrar_licao_com_guarda(
-                texto=self.texto,
-                fonte=self.fonte,
-                b2_baixar=b2_baixar,
-                b2_salvar=b2_salvar,
-            )
-        self.assertIn("Handler falhou", str(ctx.exception))
-        b2_baixar.assert_not_called()
+    def test_falha_de_gravacao_nao_inventa_sucesso(self):
+        backend = BackendFalso(b2_salvar_ok=False)
+        prova = backend.registrar()
+        self.assertIs(prova["ok"], False)
+        self.assertIsNone(prova["id"])
+        self.assertEqual(backend.espelho.puts, 0)
+        self.assertTrue(formatar_prova(prova).startswith("ok=False"))
+
+    def test_falha_de_espelho_r2_falha_fechado(self):
+        backend = BackendFalso(r2_falhar_put=True)
+        prova = backend.registrar()
+        self.assertIs(prova["ok"], False)
+        self.assertIn("R2", prova["erro"])
+
+    def test_releitura_divergente_falha_fechado(self):
+        backend = BackendFalso(r2_corromper=True)
+        prova = backend.registrar()
+        self.assertIs(prova["ok"], False)
+        self.assertIn("divergiu", prova["erro"])
 
 
 if __name__ == "__main__":

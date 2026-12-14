@@ -1,55 +1,11 @@
-# Guarda Determinística para Registro de Lições
+# Guarda determinística do registro de lições
 
-## Por que ela existe?
+A guarda é uma camada fina sobre `agentes.zeus_handler_persistencia.handler_registrar_licao`; ela não cria arquivo local, ID ou fonte, nem substitui os adaptadores do bot. O contrato real recebe `b2_baixar`, `b2_salvar` e `b2_listar`, além dos campos estruturados `problema`, `causa_raiz`, `solucao_aplicada`, `regra_preventiva`, `origem` e `resultado`.
 
-Nas revisões **#257** foi identificado que alguns PRs estavam usando uma
-implementação de registro que **não**:
+O handler já chama o registrador real, grava através dos adaptadores B2/R2 disponíveis, recria os adaptadores para releitura por ID e compara os campos. A guarda apenas rejeita respostas que não tragam `ok=True`, id, fonte `b2`/`r2` e a mesma lição conferida. `fonte` é saída observada da releitura, não parâmetro de entrada. Se R2 não estiver configurado, a prova pode ser honestamente `fonte=b2`.
 
-1. Chamava o handler real (`handler_registrar_licao`).
-2. Lê‑ia a lição recém‑gravada pelo mesmo **ID** para garantir que a
-   persistência realmente ocorreu.
-3. Verificava se o conteúdo lido coincidía com o enviado.
+## Validação
 
-Sem esses passos, o teste poderia simplesmente mockar `ok=True` e um UUID
-fixo, dando a impressão de sucesso mesmo que nada fosse salvo.
+`tests/test_zeus_guard_deterministica.py` chama o handler real, sem mocká-lo. Os backends B2/R2 de teste são fixtures in-memory, sem rede ou credenciais. Os casos cobrem gravação e releitura, B2 sem R2, falha de gravação, falha do espelho e conteúdo divergente. Isso valida o contrato do código, mas não substitui a prova comportamental do Zeus nem uma leitura real do runtime B2/R2.
 
-## Como funciona?
-
-A função **`registrar_licao_com_guarda`** (arquivo
-`agentes/zeus_guard_deterministica.py`) encapsula a lógica:
-
-```python
-resultado = handler_registrar_licao(...)
-# → deve retornar {'ok': True, 'id': '<uuid>', 'fonte': 'Muse', ...}
-
-registro = b2_baixar(resultado['id'])
-assert registro['texto'] == texto
-assert registro['fonte'] == fonte
-```
-
-Se qualquer das asserções falhar, a função levanta `RuntimeError`, fazendo o
-teste falhar – exatamente o comportamento esperado nas revisões.
-
-## Como testar?
-
-O módulo de testes `tests/test_zeus_guard_deterministica.py` cobre três
-cenários:
-
-| Cenário | O que acontece | Resultado esperado |
-|---------|----------------|--------------------|
-| Sucesso | `b2_baixar` devolve o mesmo registro que foi enviado | `ok=True` e nenhuma exceção |
-| Falha de guarda | `b2_baixar` devolve texto ou fonte diferentes | `RuntimeError` indicando falha da guarda |
-| Falha do handler | O handler devolve `ok=False` | `RuntimeError` indicando falha do handler |
-
-Os testes usam apenas a biblioteca padrão (`unittest` e `unittest.mock`).
-
-## Integração no projeto
-
-1. **Adicionar o arquivo** `agentes/zeus_guard_deterministica.py` ao repositório.
-2. **Criar o teste** `tests/test_zeus_guard_deterministica.py`.
-3. **Atualizar a documentação** (`docs/guard_deterministica.md`).
-4. **Executar** `pytest -q` (ou `python -m unittest discover`) para garantir que
-   todos os testes, incluindo este, passem.
-
-Com isso, a guarda determinística estará presente e impedirá que novos PRs
-repetam o erro identificado na revisão #257.
+Execute `python -m unittest discover -s tests -p 'test_zeus_guard_deterministica.py'` com a raiz do projeto no `PYTHONPATH`.
