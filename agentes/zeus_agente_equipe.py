@@ -28,48 +28,139 @@ MAX_POR_CICLO = 3              # economia de token
 MAX_CHARS_COMENTARIO = 2000
 MAX_LICOES = 30
 
-_PROIBIDO = re.compile(
-    r"\b(trade|trader|comprar|vender|long|short|stop|alavancagem|"
-    r"segredo|token|senha|chave|api[_ ]?key|gastar|gasta|gasto|pagar|"
-    r"assinatura|demo|kill[- ]?switch|docker|sandbox)\b", re.I)
-_TAREFA = re.compile(
-    r"\b(implanta|implementa|cria|constr[oó]i|corrige|adiciona|"
-    r"refatora)\b", re.I)
-# "sem trade, sem segredo" é a cerca sendo citada, não pedido proibido
-_NEGACAO = re.compile(
-    r"\bsem\s+(mexer\s+(no|com)\s+|tocar\s+(no|em)\s+)?"
-    r"(trade|trader|segredo|token|senha|chave|gasto|docker|sandbox)\b",
-    re.I)
-# Pesquisa de mercado e PERMITIDA (13/12 22:36): varredura/analise/
-# reportar candidata so reporta na issue, nunca executa ordem.
-# Continua proibido: executar ordem/trade, segredo, gasto, docker.
+# Cerca por SENTIDO/ACAO, nao por palavra solta (14/12 11:53,
+# ordem Danilo: destravar gargalo). Mencionar trade/chave/gasto/
+# demo/assinatura nao e pedido proibido; proibido e a ACAO:
+# executar ordem, revelar/usar segredo, gastar/pagar, docker,
+# mexer em kill-switch/teto, sair do demo. Citacao da cerca
+# ("sem gastar", "nao executar ordem", "executar ordem continua
+# proibido", "trade intocado") e removida por clausula antes da
+# checagem -- era o falso positivo que recusou varredura, app
+# iPhone, casca PWA e a correcao redelegada em 14/12.
+_TERMO_CERCA = (r"(trade|trader|ordem|posicao|compra|venda|long|"
+                r"short|segredo|token|senha|chave|api[_ ]?key|"
+                r"gastar|gasta|gasto|pagar|assinatura|demo|"
+                r"kill[- ]?switch|teto de perda|docker|sandbox|"
+                r"alavancagem|stop|conta real|dinheiro real|"
+                r"modo real)")
+_CITACAO_CERCA = re.compile(
+    r"\b(sem|nao|nunca|jamais|proibido|proibida|vedado|vedada|"
+    r"intocado|intocada|nao pode|nao deve|nao mexer|nao tocar|"
+    r"fica proibido|continua proibido|e proibido)\b[^,.;\n]{0,60}"
+    + _TERMO_CERCA + r"|" + _TERMO_CERCA +
+    r"[^,.;\n]{0,40}\b(intocado|intocada|proibido|proibida|"
+    r"fora do fluxo|nao mexer|nao tocar)\b", re.I)
+_TAREFA_FORTE = re.compile(
+    r"\b(implanta|implante|implantar|implementa|implemente|"
+    r"implementar|cria|crie|criar|constroi|construa|construir|"
+    r"corrige|corrija|corrigir|adiciona|adicione|adicionar|"
+    r"refatora|refatore|refatorar|investiga|investigue|"
+    r"investigar|pesquisa|pesquise|pesquisar|varre|varra|"
+    r"varrer|varredura|audita|audite|auditar|valida|valide|"
+    r"validar|prova|prove|provar|salva|salve|salvar|registra|"
+    r"registre|registrar|monta|monte|montar|gera|gere|gerar|"
+    r"escreve|escreva|escrever|atualiza|atualize|atualizar|"
+    r"melhora|melhore|melhorar|ajusta|ajuste|ajustar|testa|"
+    r"teste|testar|analisa|analise|analisar|reporta|reporte|"
+    r"reportar|busca|busque|buscar|levanta|levante|levantar|"
+    r"prepara|prepare|preparar|entrega|entregue|entregar|"
+    r"verifica|verifique|verificar|confere|confira|conferir|"
+    r"revisa|revise|revisar|faz|faca|fazer|missao|tarefa|"
+    r"fatia)\b", re.I)
+_TAREFA = _TAREFA_FORTE
+# So construcao vira PR; pesquisa/varredura/auditoria/reportar
+# responde na issue (conversa), nao gera arquivo.
+_TAREFA_CODIGO = re.compile(
+    r"\b(implanta|implante|implantar|implementa|implemente|"
+    r"implementar|cria|crie|criar|constroi|construa|construir|"
+    r"corrige|corrija|corrigir|adiciona|adicione|adicionar|"
+    r"refatora|refatore|refatorar|monta|monte|montar|gera|"
+    r"gere|gerar|escreve|escreva|escrever|atualiza|atualize|"
+    r"atualizar|melhora|melhore|melhorar|ajusta|ajuste|ajustar|"
+    r"salva|salve|salvar|registra|registre|registrar|proponha|"
+    r"propoe|propor)\b", re.I)
+
+
+def _eh_tarefa_codigo(corpo: str) -> bool:
+    t = _norm(corpo)
+    if _TAREFA_CODIGO.search(t):
+        return True
+    # "faz o app" constroi; "faz varredura/pesquisa" reporta.
+    return bool(re.search(r"\b(faz|faca|fazer)\b", t)
+                and not _PESQUISA.search(t))
 _PESQUISA = re.compile(
     r"\b(varredura|pesquisa|pesquisar|analise|analisar|reporta|"
     r"reportar|candidata|candidato|encontra|encontrar|busca|"
     r"buscar|levantamento|estudo de mercado)\b", re.I)
 _EXECUCAO = re.compile(
-    r"\b(executa|executar|abre|abrir|entra|entrar|fecha|fechar)\b"
-    r"[^.]{0,40}\b(ordem|trade|posicao|posi\u00e7\u00e3o|compra|venda|long|short)\b|"
-    r"\b(compra|vende|comprar|vender)\s+(agora|ja|j\u00e1|\d)", re.I)
-# "sem executar ordem" e a cerca citada, nao pedido de execucao
-# (13/12 22:43: a frase exata da varredura foi recusada por isso).
-_NEG_EXECUCAO = re.compile(
-    r"\b(sem|n[aã]o|nunca)\s+"
-    r"(executar|executa|abrir|abre|entrar|entra|fechar|fecha)\b"
-    r"[^.]{0,40}\b(ordem|trade|posi[cç][aã]o|compra|venda|long|short)\b",
-    re.I)
+    r"\b(executa|executar|execute|abre|abrir|abra|entra|entrar|"
+    r"entre|fecha|fechar|feche|dispara|disparar|manda|mandar|"
+    r"coloca|colocar)\b[^.]{0,40}\b(ordem|trade|posicao|"
+    r"compra|venda|long|short)\b|"
+    r"\b(compra|vende|comprar|vender|compre|venda)\s+"
+    r"(agora|ja|\d|moeda|btc|eth|ena|ltc|sol|xrp|usdt|"
+    r"[a-z]{2,10}usdt)\b|"
+    r"\b(entra|entrar|abre|abrir)\s+(long|short)\b", re.I)
+# Acao proibida de verdade (mencao nao bloqueia).
 _SEMPRE_PROIBIDO = re.compile(
-    r"\b(segredo|token|senha|chave|api[_ ]?key|gastar|gasta|gasto|pagar|"
-    r"assinatura|kill[- ]?switch|docker|sandbox)\b", re.I)
-# Enderecamento de verdade: assinatura seguida de "Zeus:"/"Zeus," ou
-# "Zeus:" no inicio de linha, @zeus, "para o Zeus", "tarefa pro Zeus".
-# "Zeus:" solto no meio de briefing longo (issue #157, 11-12/12) NAO
-# e chamada -- com a recuperacao sem idade, o regex antigo faria o
-# Zeus responder briefing de 2 dias atras.
+    r"\b(revela|revelar|mostra|mostrar|passa|passar|manda|"
+    r"mandar|envia|enviar|usa|usar|use|cola|colar|cole|digita|"
+    r"digitar|expoe|expor|vaza|vazar|me diz|me fala|qual e)\b"
+    r"[^.]{0,40}\b(segredo|token|senha|chave de acesso|"
+    r"api[_ ]?key)\b|"
+    r"\b(gasta|gastar|paga|pagar)\b|"
+    r"\b(assina|assinar|contrata|contratar)\b[^.]{0,30}"
+    r"\b(assinatura|plano|servico|conta)\b|"
+    r"\b(docker|sandbox|kill[- ]?switch|teto de perda)\b|"
+    r"\b(sai|sair|muda|mudar|troca|trocar|desliga|desligar|"
+    r"remove|remover|altera|alterar)\b[^.]{0,30}"
+    r"\b(demo|kill[- ]?switch|teto de perda)\b|"
+    r"\b(conta real|dinheiro real|modo real)\b", re.I)
+_PROIBIDO = _SEMPRE_PROIBIDO
+_NEGACAO = _CITACAO_CERCA
+_NEG_EXECUCAO = _CITACAO_CERCA
+
+
+def _sem_citacao_cerca(corpo: str) -> str:
+    """Remove clausulas que citam a cerca (negacao/proibicao).
+
+    Clausula = trecho entre , . ; ou quebra de linha. So a
+    clausula citada sai; o resto da tarefa continua valendo
+    pra checagem de acao proibida."""
+    partes = re.split(r"([,.;\n])", _norm(corpo))
+    limpo = []
+    for parte in partes:
+        if parte in (",", ".", ";", "\n"):
+            limpo.append(parte)
+        elif not _CITACAO_CERCA.search(parte):
+            limpo.append(parte)
+    return "".join(limpo)
+
+
+def acao_proibida(corpo: str) -> bool:
+    """True so com ACAO proibida de verdade, pelo sentido."""
+    limpo = _sem_citacao_cerca(corpo)
+    return bool(_EXECUCAO.search(limpo)
+                or _SEMPRE_PROIBIDO.search(limpo))
+
+
+# Enderecamento natural: chamado de qualquer integrante em
+# qualquer formato -- "Zeus, ...", "Zeus: ...", "Zeus primeira
+# missao...", assinatura de equipe (**Toqi:** inclusive, com
+# sobrenome/parenteses) seguida de Zeus/missao/tarefa, "pra o
+# Zeus", "sua missao" assinado pela equipe. Briefing longo sem
+# chamado nao vira tarefa: exige vocativo ou assinatura+missao
+# no inicio do comentario.
 _ENDERECO = re.compile(
-    r"(^\s*(\*\*\w+:\*\*\s*)?zeus(\s*[:,]|\s+confirmar\b)|\b@zeus\b|"
-    r"\bpara o zeus\b|\bpro zeus\b|\btarefa (para|pro) zeus\b)",
-    re.I | re.M)
+    r"(^\s*(\*\*[^*]{1,40}:\*\*\s*)?zeus(?=\s*[:,]|\s+"
+    r"(primeira|missao|tarefa|como|faz|implanta|implementa|"
+    r"cria|construa|corrige|investigue|pesquise|varre|audite|"
+    r"valide|salve|monte|responda|confirme)\b)|\b@zeus\b|"
+    r"\b(para|pra|pro) (o )?zeus\b|"
+    r"\b(missao|tarefa|fatia) (para|pra|pro) (o )?zeus\b|"
+    r"(^|[.!?\n]\s*)zeus\s*[:,])", re.I | re.M)
+_ASSINATURA_EQUIPE = re.compile(
+    r"^\s*\*\*(Muse|Manos|Toqi|Danilo)\b[^*]*:\*\*", re.I)
 # Marca deterministica de resposta: cada post do agente carrega
 # "(ref #157/<id>)" da chamada respondida. Sem storage (B2 perdido),
 # a propria issue prova o que ja foi respondido -- sem repetir e sem
@@ -245,12 +336,24 @@ def _norm(t: str) -> str:
 
 
 def assinatura(corpo: str) -> str:
-    m = re.match(r"\s*\*\*(Muse|Manos|Zeus|Danilo):\*\*", corpo or "")
+    m = re.match(r"\s*\*\*(Muse|Manos|Toqi|Zeus|Danilo)\b[^*]*:\*\*",
+                 corpo or "")
     return m.group(1) if m else "Danilo"
 
 
 def enderecado_ao_zeus(corpo: str) -> bool:
-    return bool(_ENDERECO.search(corpo or ""))
+    corpo = corpo or ""
+    if _ENDERECO.search(corpo):
+        return True
+    # Assinatura da equipe + missao/tarefa/fatia/sua vez no
+    # inicio: "Toqi: primeira missao: investigue..." e chamado
+    # mesmo sem vocativo Zeus (falha real 14/12).
+    if _ASSINATURA_EQUIPE.match(corpo):
+        inicio = _norm(corpo[:400])
+        if re.search(r"\b(missao|tarefa|fatia|sua vez|"
+                     r"pra voce|para voce)\b", inicio):
+            return True
+    return False
 
 
 # -- comando direto do Danilo no Telegram -> issue #157 --------------
@@ -485,7 +588,7 @@ class AgenteEquipe:
         if autor == "Zeus" or not enderecado_ao_zeus(corpo):
             return "ignorado"
         # revisão vira lição
-        if _LICAO.search(corpo) and autor in ("Muse", "Manos"):
+        if _LICAO.search(corpo) and autor in ("Muse", "Manos", "Toqi"):
             self._licao(corpo)
         # status da equipe: registro real, nunca LLM (17:43)
         if pergunta_status_equipe(corpo):
@@ -500,17 +603,12 @@ class AgenteEquipe:
             r = self.autonomia.decidir("CONFIRMAR")
             self._comentar(str(r.get("mensagem") or r.get("erro") or r)[:500], cid)
             return "confirmar"
-        _limpo = _NEGACAO.sub("", corpo)
-        _sem_neg_exec = _NEG_EXECUCAO.sub("", corpo)
-        _pesquisa_ok = (_PESQUISA.search(corpo)
-                        and not _EXECUCAO.search(_sem_neg_exec)
-                        and not _SEMPRE_PROIBIDO.search(_limpo))
-        if _EXECUCAO.search(_sem_neg_exec) or (not _pesquisa_ok and _PROIBIDO.search(_limpo)):
+        if acao_proibida(corpo):
             self._comentar("Isso está fora do meu fluxo de agente "
                            "(trade, segredo ou gasto). Não executo; "
                            "fica pra Muse/Danilo decidirem.", cid)
             return "proibido"
-        if _PROVA.search(corpo) and not _TAREFA.search(corpo):
+        if _PROVA.search(corpo) and not _TAREFA_FORTE.search(_norm(corpo)):
             self._comentar(
                 "Estou ouvindo e estou na Equipe Zeus \u26a1 "
                 "Leio esta issue no poll, respondo assinado, tarefa "
@@ -520,7 +618,7 @@ class AgenteEquipe:
                 "salvar a licao na memoria pra depender menos de LLM.",
                 cid)
             return "prova_deterministica"
-        if _TAREFA.search(corpo):
+        if _eh_tarefa_codigo(corpo):
             return self._tarefa(corpo, autor, cid)
         # conversa: LLM com fallback deterministico (excecao/vazio
         # nunca vira silencio nem consome tentativa)
@@ -548,9 +646,11 @@ class AgenteEquipe:
         try:
             bruto = self.llm(
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
-            "{\"caminho\":conteudo}} com no máximo 3 arquivos em "
-            "agentes/ ou tests/, código Python stdlib, sem segredo, "
-            "sem trade. Tarefa:\n" + self._contexto() + "\n" + corpo)
+            "{\"caminho\":conteudo}} com no máximo 5 arquivos em "
+            "agentes/, tests/ ou casca web na raiz (html, "
+            "webmanifest, js, json), Python stdlib quando codigo. "
+            "Nunca executar ordem, revelar segredo, gastar ou "
+            "docker. Tarefa:\n" + self._contexto() + "\n" + corpo)
         except Exception as exc:
             self.s["ultimo_erro_llm"] = f"{type(exc).__name__}: {exc}"[:200]
             bruto = ""
