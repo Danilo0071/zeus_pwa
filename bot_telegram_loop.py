@@ -19664,6 +19664,10 @@ def main():
         tick_neuralese = instalar_tick_neuralese(b2_baixar, b2_salvar, b2_listar, reportar=lambda _txt: _GH_CLIENTE_MOD.ClienteGitHub().comentar_equipe(_txt))
     except Exception as _e_neu:
         log(f"[Neuralese] avaliacao FALHOU ao instalar: {_e_neu!r}"); tick_neuralese = lambda: None
+    try:
+        from zeus_trade_runtime import tick_anomalia, registrar_nao_execucao, margem_segura, saida_r
+    except Exception as _e_tr:
+        log(f"[TradeRuntime] FALHOU importar: {_e_tr!r}")
     offset = None
     # 409s seguidos: outro processo esta lendo com o mesmo token. Um
     # 200 zera (prova que este processo voltou a ler).
