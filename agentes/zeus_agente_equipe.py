@@ -210,6 +210,15 @@ _REF = re.compile(r"\(ref #157/(\d+)\)")
 _APROVADO_CLAUDE = re.compile(
     r"^\s*\*\*Muse:\*\*\s*APROVADO\s+PR\s+#(\d+)\b")
 _REF_ACK = re.compile(r"\(ref ack #157/(\d+)\)")
+# Acao sobre PR EXISTENTE (merge/fechar) nao e missao de codigo:
+# "mergear #355 aprovado, nao criar PR novo" caia em _tarefa porque
+# _TAREFA_CODIGO casa "criar" mesmo negado (PR #358 vazio, 15/12).
+_ACAO_PR = re.compile(
+    r"\b(mergear|mergeia|mergeie|merge|aprovar|aprovado|fechar|"
+    r"feche|fecha|cancelar|cancele|rejeitar|rejeite)\b[^.\n]{0,40}?"
+    r"(?:pr\s*)?#(\d+)\b|"
+    r"(?:pr\s*)?#(\d+)\b[^.\n]{0,40}?\b(aprovado|mergear|fechar)\b",
+    re.I)
 _REF_QUALQUER = re.compile(r"\(ref [^)]*\)")
 _LICAO = re.compile(r"\b(li[çc][aã]o|aprovado|reprovado|erro foi|"
                     r"nunca mais|da pr[oó]xima)\b", re.I)
@@ -712,6 +721,22 @@ class AgenteEquipe:
                 cid)
             return "aprovado_claude" if r.get("ok") \
                 else "aprovado_claude_erro"
+        # Merge/fechar PR existente: roteia deterministico ANTES de
+        # _eh_tarefa_codigo; so Muse dispara (cerca do aprovar_pr).
+        _acao = _ACAO_PR.search(_norm(corpo))
+        if _acao:
+            verbo = (_acao.group(1) or _acao.group(4) or "").lower()
+            numero = int(_acao.group(2) or _acao.group(3))
+            if autor != "Muse" or self.autonomia is None:
+                self._comentar("Acao sobre PR #%d so pela Muse com "
+                               "autonomia ligada; nada criado." % numero, cid)
+                return "acao_pr_recusada"
+            if verbo.startswith(("fech", "cancel", "rejeit")):
+                r = self.autonomia.fechar_pr(numero, autor="Muse")
+            else:
+                r = self.autonomia.aprovar_pr(numero, autor="Muse")
+            self._comentar(str(r.get("mensagem") or r.get("erro") or r)[:500], cid)
+            return "acao_pr" if r.get("ok") else "acao_pr_erro"
         # CONFIRMAR do Danilo: porta do pedido direto dele
         if autor == "Danilo" and _norm(corpo).strip().startswith(
                 ("zeus confirmar", "confirmar", "zeus: confirmar")):

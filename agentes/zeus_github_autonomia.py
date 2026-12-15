@@ -282,6 +282,22 @@ class AutonomiaGitHub:
                             "erro": motivo, "erros": [motivo],
                             "detalhes": [], "testes": {"ok": False,
                                                        "erros": [motivo]}}
+        # Diff vazio nao vira PR (PR #358, 15/12): sem arquivos, ou
+        # todos identicos a base, bloqueia ANTES de branch/testes.
+        # Arquivo identico ao lado de um mudado e contexto: sai da
+        # proposta em vez de ser reescrito.
+        mudados = {c: b for c, b in arquivos.items()
+                   if not isinstance(bases.get(c), str)
+                   or b != bases[c].encode()}
+        if not mudados:
+            motivo = ("proposta sem mudanca: %d arquivo(s), todos "
+                      "identicos a main (diff vazio); nada criado"
+                      % len(arquivos))
+            self._auditar("diff_vazio", "", motivo)
+            return {"ok": False, "erro_codigo": "diff_vazio",
+                    "erro": motivo, "erros": [motivo], "detalhes": [],
+                    "testes": {"ok": False, "erros": [motivo]}}
+        arquivos = mudados
         if _caminhos_citados(titulo, descricao):
             alvos = _caminhos_pedidos(titulo, descricao)
             extras = sorted(c for c in arquivos
@@ -562,6 +578,21 @@ class AutonomiaGitHub:
         self._auditar("aprovacao_claude_sem_storage", pid,
                       "PR #%s %s" % (numero, ",".join(caminhos)[:200]))
         return self.decidir("CONFIRMAR", pid=pid)
+
+    def fechar_pr(self, numero_pr, autor: str = "Muse") -> dict:
+        """Fecha PR proposta existente sem merge (so Muse, cercado
+        igual ao aprovar_pr: zeus/proposta-* -> main)."""
+        if autor != "Muse":
+            return {"ok": False, "erro": "fechar PR so da Muse"}
+        try:
+            numero = int(numero_pr)
+            pr = self.cliente.obter_pr(numero)
+            self.cliente._validar_pr_proposta(pr)
+            self.cliente.fechar_pr(numero)
+        except (TypeError, ValueError, GitHubErro) as e:
+            return {"ok": False, "erro": "fechar PR: %s" % e}
+        self._auditar("pr_fechado", "", "PR #%d" % numero)
+        return {"ok": True, "mensagem": "PR #%d fechado sem merge." % numero}
 
     def status(self) -> str:
         if not self.storage["propostas"]:
