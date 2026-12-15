@@ -241,8 +241,12 @@ def _aplicar_registro(licoes, nova):
     """Aplica o registro na lista e devolve (lista, lição).
 
     Dedup: se já existe lição com similaridade >= 0.65 no texto
-    (problema + causa_raiz), ATUALIZA essa lição (resultado, data,
-    origem e, se não vazios, solução/regra) em vez de duplicar.
+    (problema + causa_raiz), ATUALIZA essa lição (problema, causa,
+    resultado, data, origem e, se não vazios, solução/regra) em
+    vez de duplicar. Problema/causa também atualizam: a prova de
+    persistência confere a releitura contra o texto PEDIDO; manter
+    o problema antigo fazia toda lição similar seguinte falhar com
+    "releitura divergiu nos campos: problema" (15/12).
     Senão acrescenta no final, respeitando o teto MAX_LICOES
     (mantém as mais recentes).
     """
@@ -252,6 +256,8 @@ def _aplicar_registro(licoes, nova):
             continue
         if _similaridade(texto_novo, _texto_chave(existente)) >= LIMIAR_DUPLICADO:
             atualizada = dict(existente)
+            atualizada["problema"] = nova["problema"]
+            atualizada["causa_raiz"] = nova["causa_raiz"]
             atualizada["resultado"] = nova["resultado"]
             atualizada["data"] = nova["data"]
             atualizada["origem"] = nova["origem"]
