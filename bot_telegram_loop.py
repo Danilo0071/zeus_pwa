@@ -8627,17 +8627,27 @@ def _plano_sinal_real(par):
 
 def _plano_valores(plano, preco_demo, sinal=None, rr=None):
     """Valores do gate p/ evento visivel: preco DEMO (decisao da zona),
-    zona, spread demo medido, vol, funding, RRliq. Nunca levanta."""
-    sinal = sinal or {}
-    return {"preco": preco_demo, "preco_demo": preco_demo,
-            "preco_real": sinal.get("preco_real"),
-            "zona_min": plano.get("zona_min"), "zona_max": plano.get("zona_max"),
-            "spread_pct": _seguro(_spread_pct, plano.get("par")),
-            "spread_max_pct": MAX_SPREAD_PCT,
-            "vol_ratio": sinal.get("vol_ratio"), "vol_min": plano.get("vol_min"),
-            "funding_pct": sinal.get("funding_pct"), "rr_liq": rr,
-            "margem_max_pct": plano.get("margem_max_pct"),
-            "stop_pct": plano.get("stop_pct"), "tp_pct": plano.get("tp_pct")}
+    zona, spread demo medido, vol, funding, RRliq. Nunca levanta:
+    excecao aqui nao pode matar o plano nem mascarar o motivo."""
+    try:
+        plano = plano if isinstance(plano, dict) else {}
+        sinal = sinal if isinstance(sinal, dict) else {}
+        _sp_fn = globals().get("_spread_pct")
+        return {"preco": preco_demo, "preco_demo": preco_demo,
+                "preco_real": sinal.get("preco_real"),
+                "zona_min": plano.get("zona_min"),
+                "zona_max": plano.get("zona_max"),
+                "spread_pct": (_seguro(_sp_fn, plano.get("par"))
+                               if _sp_fn else None),
+                "spread_max_pct": globals().get("MAX_SPREAD_PCT", 0.15),
+                "vol_ratio": sinal.get("vol_ratio"),
+                "vol_min": plano.get("vol_min"),
+                "funding_pct": sinal.get("funding_pct"), "rr_liq": rr,
+                "margem_max_pct": plano.get("margem_max_pct"),
+                "stop_pct": plano.get("stop_pct"),
+                "tp_pct": plano.get("tp_pct")}
+    except Exception:
+        return {"preco": preco_demo, "preco_demo": preco_demo}
 
 
 def _plano_aviso_visivel(par, lado, gate, motivo, valores, agora):
@@ -8669,6 +8679,34 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
     nao_execucao visivel + anti-spam, sem entrada. Devolve a
     decisao executada ou None (segue o ciclo normal). Nunca levanta."""
     _par_atual, _lado_atual = "PLANOS", "BUY"
+    # Autossuficiencia do ciclo: valores/spread sao observabilidade e
+    # gate, nunca podem virar plano_excecao por nome ausente/excecao
+    # (testes extraem o ciclo por AST sem os helpers novos; no bot
+    # real os globais existem e sao usados, gate intacto).
+    MAX_SPREAD_PCT = globals().get("MAX_SPREAD_PCT", 0.15)
+    _spread_pct = globals().get("_spread_pct")
+    _plano_valores = globals().get("_plano_valores")
+    if _plano_valores is None:
+        def _plano_valores(plano, preco_demo, sinal=None, rr=None):
+            try:
+                plano = plano if isinstance(plano, dict) else {}
+                sinal = sinal if isinstance(sinal, dict) else {}
+                return {"preco": preco_demo, "preco_demo": preco_demo,
+                        "preco_real": sinal.get("preco_real"),
+                        "zona_min": plano.get("zona_min"),
+                        "zona_max": plano.get("zona_max"),
+                        "spread_pct": (_seguro(_spread_pct, plano.get("par"))
+                                       if _spread_pct else None),
+                        "spread_max_pct": MAX_SPREAD_PCT,
+                        "vol_ratio": sinal.get("vol_ratio"),
+                        "vol_min": plano.get("vol_min"),
+                        "funding_pct": sinal.get("funding_pct"),
+                        "rr_liq": rr,
+                        "margem_max_pct": plano.get("margem_max_pct"),
+                        "stop_pct": plano.get("stop_pct"),
+                        "tp_pct": plano.get("tp_pct")}
+            except Exception:
+                return {"preco": preco_demo, "preco_demo": preco_demo}
     try:
         agora = time.time()
         if _PLANO_EXEC_MOD is None:
@@ -8822,7 +8860,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                             sinal.get("funding_fonte", "demo")),
                         _plano_valores(plano, preco, sinal, rr), agora)
                 continue
-            _sp = _seguro(_spread_pct, par)
+            _sp = _seguro(_spread_pct, par) if _spread_pct else None
             if _sp is not None and _sp > MAX_SPREAD_PCT:
                 _plano_aviso_visivel(
                     par, lado, "spread",
