@@ -107,7 +107,8 @@ LIMIAR_RSI_EXTREMO_BAIXO = 25
 # 24h|; 2) analise funda (o motor analisar_par) so nos top movers +
 # nas vagas do leque.
 VARREDURA_VOLUME_MIN_USDT = 2000000.0  # volume 24h minimo p/ entrar no universo (~117 pares)
-VARREDURA_TOP_ANALISE = 6              # quantos top movers vao p/ analise funda
+VARREDURA_TOP_ANALISE = 12             # quantos pares vao p/ analise funda (Buffy 15/12: 6->12)
+VARREDURA_MOV_24H_MAX_PCT = 12.0       # |variacao 24h| acima disso = pump/dump esticado, fora da analise funda
 VARREDURA_SCORE_MIN = 3                # |score| minimo p/ candidato (limiar minimo do P0)
 VARREDURA_MOV_24H_MIN_PCT = 1.0        # |variacao 24h| minima p/ candidato (movimento real, nao ruido)
 VARREDURA_MOV_BRUSCO_24H_PCT = 10.0    # |variacao 24h| p/ "mudanca brusca" de mercado
@@ -1047,7 +1048,14 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     planos_limpos = carregar_planos(planos, agora_ts)
     plano_por_par = {pl["par"]: pl for pl in planos_limpos}
     alvos = []
-    for m in universo[:VARREDURA_TOP_ANALISE]:
+    for m in universo:
+        if len(alvos) >= VARREDURA_TOP_ANALISE:
+            break
+        # Pump/dump esticado nao ocupa analise funda (Buffy 15/12):
+        # |var24h| > 12% descartado da triagem; vagas e planos armados
+        # entram abaixo sem esse corte (zona estudada manda).
+        if abs(m["variacao_24h_pct"]) > VARREDURA_MOV_24H_MAX_PCT:
+            continue
         if m["par"] not in vagas and m["par"] not in alvos:
             alvos.append(m["par"])
     for par in vagas:
