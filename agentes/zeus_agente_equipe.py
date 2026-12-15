@@ -1110,12 +1110,14 @@ class AgenteEquipe:
                 _erro_ex = _erro_llm_sanitizado(exc)
                 self.s["ultimo_erro_llm"] = _erro_ex
                 if tentativa == 1:
-                    feedback = "- JSON inválido ou sem arquivos; " \
-                               "responda só o JSON pedido"
+                    feedback = ("- o gerador falhou antes da proposta (%s); "
+                                "responda SOMENTE JSON valido com "
+                                "{titulo, arquivos}" % _erro_ex)
                     continue
                 self._comentar("Não consegui gerar arquivos válidos "
-                               "pra essa tarefa (2 tentativas). "
-                               "Nada foi criado; reformula ou "
+                               "pra essa tarefa (2 tentativas). Erro exato: "
+                               + _erro_ex +
+                               ". Nada foi criado; reformula ou "
                                "divide em fatia menor.", cid)
                 return "tarefa_invalida"
             r = self.autonomia.propor(titulo, corpo[:500], arquivos)
