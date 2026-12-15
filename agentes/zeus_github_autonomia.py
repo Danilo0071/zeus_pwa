@@ -56,8 +56,12 @@ def _motivo_regressao(caminho: str, base_texto, novo) -> str | None:
     (zeus_cerca_encolhimento.avaliar_encolhimento: atual >= 100 e
     novo < 80% ou delecoes > max(50, 15%)) e, p/ arquivos curtos
     (20-99 linhas), a regra minimo novo >= 80% da base. E heuristica,
-    nao prova de preservacao (reescrita com mesmo numero de linhas ou
-    delecao compensada por adicao pode passar)."""
+    nao prova total de preservacao: heuristica conservadora, fail-closed.
+    Revisao Toqi 15/12 (7748195507/7748338840): excecao na cerca
+    bloqueia (nao vira ok=True); arquivo maior que o teto de contexto
+    do gerador nao pode ser editado (a proposta seria parcial); arquivo
+    curto tambem tem piso; delecao compensada por adicao (mesmo numero
+    de linhas) passa a ser reprovada pela fracao de linhas removidas."""
     if not isinstance(base_texto, str) or not base_texto:
         return None
     try:
@@ -65,6 +69,14 @@ def _motivo_regressao(caminho: str, base_texto, novo) -> str | None:
                   else str(novo))
     except Exception:
         return None
+    # Teto de contexto do gerador (zeus_agente_equipe._contexto_arquivos):
+    # arquivo que nao cabe la nunca foi lido inteiro; qualquer proposta
+    # para ele e parcial por construcao. Bloqueia (fail-closed).
+    if len(base_texto) > 40000:
+        return ("arquivo existente tem %d chars e nao cabe no contexto do "
+                "gerador (teto 40000): a proposta seria parcial. Nao "
+                "reescreva esse arquivo; crie arquivo novo pequeno ou "
+                "divida a tarefa." % len(base_texto))
     base_l = [l for l in base_texto.splitlines() if l.strip()]
     novo_l = [l for l in novo_t.splitlines() if l.strip()]
     lb, ln = len(base_l), len(novo_l)
@@ -81,17 +93,27 @@ def _motivo_regressao(caminho: str, base_texto, novo) -> str | None:
     if avaliar_encolhimento is not None:
         try:
             r = avaliar_encolhimento(lb, ln, delecoes)
-        except Exception:
-            r = {"ok": True}
+        except Exception as exc:
+            # Toqi 15/12: excecao na cerca NAO pode liberar a proposta.
+            return ("nao consegui avaliar o encolhimento de %s (%s): "
+                    "fail-closed, proposta bloqueada."
+                    % (caminho, type(exc).__name__))
         if not r.get("ok"):
             return ("arquivo existente encolheu: %s tinha %d linhas na main, "
                     "a proposta tem %d e remove %d. Preserve o arquivo "
                     "inteiro e mude so o pedido." % (caminho, lb, ln,
                                                      delecoes))
-    if lb >= 20 and ln < int(lb * 0.8):
+    if lb >= 5 and ln < int(lb * 0.8):
         return ("arquivo existente encolheu: %s tinha %d linhas na main "
                 "e a proposta tem %d. Preserve o arquivo inteiro e mude "
                 "so o pedido." % (caminho, lb, ln))
+    # Delecao compensada (mesmo numero de linhas, parte trocada por
+    # linhas novas): a contagem de linhas nao pega; a fracao removida
+    # pega os casos grandes. Conservador de proposito.
+    if lb >= 60 and delecoes > max(20, int(lb * 0.25)):
+        return ("arquivo existente perdeu %d das %d linhas da main em %s "
+                "mesmo mantendo o tamanho. Preserve o arquivo e mude so "
+                "o pedido." % (delecoes, lb, caminho))
     return None
 
 
@@ -162,6 +184,17 @@ class AutonomiaGitHub:
         arquivos = {c: (b.encode() if isinstance(b, str) else b)
                     for c, b in (arquivos or {}).items()}
         _ler = getattr(self.cliente, "ler_arquivo_texto", None)
+        if not callable(_ler):
+            # Toqi 15/12: sem leitura da base nao da para comparar; antes
+            # passava sem comparar (fail-open). Agora bloqueia.
+            motivo = ("cliente GitHub sem ler_arquivo_texto: nao consigo "
+                      "ler a base na main para comparar; proposta "
+                      "bloqueada (fail-closed)")
+            self._auditar("sem_leitura_base", "", motivo)
+            return {"ok": False, "erro_codigo": "sem_leitura_base",
+                    "erro": motivo, "erros": [motivo],
+                    "detalhes": [], "testes": {"ok": False,
+                                               "erros": [motivo]}}
         if callable(_ler):
             for caminho, conteudo in arquivos.items():
                 try:
