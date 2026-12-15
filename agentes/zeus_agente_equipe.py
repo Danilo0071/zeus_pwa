@@ -1107,8 +1107,8 @@ class AgenteEquipe:
                 titulo, arquivos = self._gerar_arquivos(corpo, feedback,
                                                         licoes_extra)
             except Exception as exc:
-                self.s["ultimo_erro_llm"] = \
-                    f"{type(exc).__name__}: {exc}"[:200]
+                _erro_ex = _erro_llm_sanitizado(exc)
+                self.s["ultimo_erro_llm"] = _erro_ex
                 if tentativa == 1:
                     feedback = "- JSON inválido ou sem arquivos; " \
                                "responda só o JSON pedido"
