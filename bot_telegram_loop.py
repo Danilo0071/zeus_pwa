@@ -8550,12 +8550,22 @@ def _plano_sinal_real(par):
         if media <= 0:
             _PLANO_REAL_CACHE[par] = (time.time(), {})
             return {}
-        out = {"vol_ratio": round((sum(vols[-2:]) / 2.0) / media, 2),
-               "vol_fonte": "real",
-               # diagnostico: candle atual (parcial) fora do vol_ratio;
-               # spike fresco aparece aqui antes de fechar 15m.
-               "vol_candle_atual_ratio": round(
-                   float(_kl[-1][5]) / media, 2) if _kl else None}
+        _vol_fechado = (sum(vols[-2:]) / 2.0) / media
+        # Volume FRESCO: candle atual pro-rata pelo tempo decorrido.
+        # Antes era so diagnostico descartado: plano na zona esperava
+        # 2 candles FECHADOS confirmarem (ate 30min) e o preco saia
+        # da zona (ENA 17:45 na zona sem entrar). Gate segue >=0,85;
+        # fracao minima 0,2 (3min) evita spike de abertura.
+        _vol_atual = 0.0
+        try:
+            _frac = (time.time() * 1000.0 - float(_kl[-1][0])) / 900000.0
+            if _frac >= 0.2:
+                _vol_atual = (float(_kl[-1][5]) / min(_frac, 1.0)) / media
+        except Exception:
+            _vol_atual = 0.0
+        out = {"vol_ratio": round(max(_vol_fechado, _vol_atual), 2),
+               "vol_fonte": "real_fresco" if _vol_atual > _vol_fechado else "real",
+               "vol_candle_atual_ratio": round(_vol_atual, 2)}
         r2 = requests.get("https://fapi.binance.com/fapi/v1/premiumIndex",
                           params={"symbol": par}, timeout=(4, 7))
         if r2.status_code == 200:
