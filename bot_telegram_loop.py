@@ -5222,6 +5222,19 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     return stop_atual
 
 
+
+def _escada_evento_devido(stop_novo, r_usdt, ultimo_reportado):
+    """Prova viva da escada: evento quando stop cruza faixa de 0,25R
+    acima de 1R (ex.: stop 15,8 com R=14,04 -> faixa 4). Sem evento,
+    stop interno/exchange era invisivel (XMR 15/12: Danilo sem prova)."""
+    if not r_usdt or stop_novo is None:
+        return None
+    faixa = int(stop_novo // (0.25 * r_usdt))
+    if stop_novo >= r_usdt and faixa > int(ultimo_reportado or 0):
+        return faixa
+    return None
+
+
 def _fechar_parcial_50(pos, simbolo, pnl_liquido):
     """L2 (agência P5 — parcial): ao tocar o degrau 1 (+1,10R líquidos), realiza 50% da posição
     via maker-first (LIMIT reduce-only GTX por SAIDA_MAKER_QUICK_TP_SEG, fallback a mercado) e escala
@@ -5234,7 +5247,15 @@ def _fechar_parcial_50(pos, simbolo, pnl_liquido):
         return False
     qtd_total = abs(pos["qtd"])
     f = _filtros_simbolo(simbolo)
+    if f is None:
+        carregar_filtros_exchange(True, simbolo)
+        f = _filtros_simbolo(simbolo)
     if f is None or qtd_total <= 0:
+        log(f"[Parcial] BLOQUEADA {simbolo}: filtros indisponiveis qtd={qtd_total}")
+        _seguro(_ponte_trade_evento, "erro", {
+            "simbolo": simbolo, "motivo": "parcial 50% bloqueada: filtros indisponiveis",
+            "pnl_usdt": None, "pnl_status": "marcado",
+            "pnl_marcado_liquido_posicao_usdt": pnl_liquido})
         return False
     fator = 10 ** f["qty_dec"]
     qtd_parcial = math.floor(qtd_total * 0.5 * fator + 1e-9) / fator
@@ -5296,6 +5317,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         return None
     _be_armado = False  # P0.4: breakeven armado neste tick (o relato vai fora do lock)
     _be_dados = {}
+    _escada_dados = None
     with _lock_ordens:
         est = _garantir_estado_degraus(pos, simbolo)
         pnl, comp = calcular_pnl_liquido(pos, simbolo, est)
@@ -5351,6 +5373,17 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                     float(est.get(_k("parcial_fator", simbolo)) or 1.0))
                 if _stop_prot > stop_novo:
                     stop_novo = _stop_prot
+        _faixa_esc = _escada_evento_devido(
+            stop_novo, r_usdt, est.get(_k("escada_faixa_reportada", simbolo)))
+        if _faixa_esc is not None:
+            _escada_dados = {"simbolo": simbolo, "lado": lado,
+                             "pnl_usdt": None, "pnl_status": "marcado",
+                             "pnl_marcado_liquido_posicao_usdt": pnl,
+                             "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
+                             "degrau": ult_novo,
+                             "parcial_50_feita": bool(est.get(_k("parcial_50_feita", simbolo))),
+                             "motivo": "escada stop armado"}
+            _salvar_pos(simbolo, escada_faixa_reportada=_faixa_esc)
         if ult_novo != ult or stop_novo != stop:
             _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
             msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
@@ -5420,6 +5453,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
     # caso (4 provedores x TIMEOUT_IA=(4, 8)). O stop na exchange continua
     # armado enquanto o analista decide; o próximo tick reavalia tudo.
     # P0.4: o relato do breakeven vai FORA do lock (o post na ponte faz HTTP no GitHub).
+    if _escada_dados:
+        _seguro(_ponte_trade_evento, "escada", _escada_dados)
     if _be_armado:
         _seguro(_ponte_trade_evento, "breakeven", _be_dados)
         _seguro(_ledger_emitir, "breakeven", simbolo,
@@ -5513,7 +5548,7 @@ def _processar_pos_fechamento(simbolo, decisao=None):
     mud = {"stop_liquido_atual": None, "ultimo_degrau_armado": 0, "taxa_entrada_usdt": None,
            "ledger_trade_id": None, "stop_trade_key": None,
            "stop_anomalia_key": None, "cap_usdt": None,
-           "parcial_50_feita": None, "parcial_fator": None,
+           "parcial_50_feita": None, "parcial_fator": None, "escada_faixa_reportada": None,
            "saida_segurar_ate": None, "saida_segurar_codigo": None, "saida_segurar_degrau": None,
            "saida_segurar_alvo_usdt": None, "saida_segurar_stop_usdt": None,
            "saida_segurar_motivo": None, "saida_segurar_ts": None,
