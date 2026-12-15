@@ -74,13 +74,24 @@ class AutonomiaGitHub:
     'pendente' declarado — nunca fingido."""
 
     def __init__(self, storage: dict, cliente: ClienteGitHub | None = None,
-                 reiniciar=None, modo: str | None = None):
+                 reiniciar=None, modo: str | None = None,
+                 b2_baixar=None, b2_salvar=None, b2_listar=None,
+                 registrar_licao=None):
+        # b2_*: trio real do bot (mesmas funções do handler de
+        # persistência). registrar_licao: injetável p/ teste, mesma
+        # assinatura de zeus_neuralese.registrar_licao_neuralese.
+        # Sem trio e sem registrar, merge fica BLOQUEADO (fail-closed)
+        # em vez de mergear sem prova — era o erro ok/fonte/id.
         self.storage = storage
         self.storage.setdefault("propostas", {})
         self.storage.setdefault("auditoria", [])
         self.cliente = cliente or ClienteGitHub()
         self.reiniciar = reiniciar
         self.modo = modo or os.environ.get("ZEUS_GH_MODO", "rascunho")
+        self.b2_baixar = b2_baixar
+        self.b2_salvar = b2_salvar
+        self.b2_listar = b2_listar
+        self._registrar_licao = registrar_licao
 
     # -- auditoria ---------------------------------------------------
     def _auditar(self, evento: str, proposta: str, detalhe: str = ""):
@@ -164,6 +175,60 @@ class AutonomiaGitHub:
                       "mergear ou CANCELAR para descartar.")
         return "\n".join(linhas)
 
+    # -- prova da lição (automática, sem depender do LLM) -------------
+    def _provar_licao(self, r: dict) -> dict:
+        """Registra+relê a lição da missão e devolve a prova.
+
+        Chamado pelo CÓDIGO no caminho do merge — o Zeus LLM não
+        precisa lembrar nem abrir PR p/ provar. Reusa prova já
+        gravada no registro (retry de merge não duplica lição).
+        Nunca levanta; falha = {"ok": False, "erro": exato}."""
+        try:
+            from agentes.zeus_github_cliente import prova_valida
+        except ImportError:
+            from zeus_github_cliente import prova_valida
+        if prova_valida(r.get("prova_licao")):
+            return {"ok": True, "prova": r["prova_licao"],
+                    "neuralese": r.get("licao_neuralese")}
+        registrar = self._registrar_licao
+        if registrar is None:
+            if not callable(self.b2_baixar) \
+                    or not callable(self.b2_salvar):
+                return {"ok": False, "erro":
+                        "b2_baixar/b2_salvar do bot nao injetados em "
+                        "AutonomiaGitHub: merge bloqueado sem prova"}
+            try:
+                from agentes.zeus_neuralese import \
+                    registrar_licao_neuralese as registrar
+            except ImportError:
+                from zeus_neuralese import \
+                    registrar_licao_neuralese as registrar
+        titulo = str(r.get("titulo") or r.get("id") or "missao")[:80]
+        try:
+            res = registrar(
+                self.b2_baixar, self.b2_salvar,
+                "missao_sem_prova_pr%s_%s" % (r.get("pr"), titulo),
+                "merge_sem_registrar_reler_licao_no_cofre",
+                "merge_so_com_prova_ok_fonte_id_registrada_pelo_codigo",
+                b2_listar=self.b2_listar)
+        except Exception as exc:
+            return {"ok": False,
+                    "erro": "registrar_licao levantou: %s" % exc}
+        if not isinstance(res, dict) or not res.get("ok"):
+            return {"ok": False, "erro":
+                    str((res or {}).get("erro")
+                        or "handler nao confirmou a prova")}
+        prova = "ok=True fonte=%s id=%s" % (res.get("fonte"),
+                                            res.get("id"))
+        if not prova_valida(prova):
+            return {"ok": False,
+                    "erro": "prova fora do formato: %r" % prova}
+        r["prova_licao"] = prova
+        r["licao_neuralese"] = res.get("neuralese")
+        self._auditar("licao_provada", r["id"], prova)
+        return {"ok": True, "prova": prova,
+                "neuralese": res.get("neuralese")}
+
     # -- decisão -------------------------------------------------------
     def decidir(self, texto: str, pid: str | None = None) -> dict:
         d = decisao(texto)
@@ -192,8 +257,19 @@ class AutonomiaGitHub:
             return {"ok": False, "id": r["id"], "erro": "fase 1 "
                     "(rascunho): merge bloqueado até Danilo liberar "
                     "ZEUS_GH_MODO=completo"}
+        # Prova ANTES do merge, pelo código (15/12): sem lição
+        # salva+relida não mergeia; proposta segue aguardando
+        # (retry possível), trade/bot intocados.
+        prova = self._provar_licao(r)
+        if not prova.get("ok"):
+            self._auditar("prova_falhou", r["id"],
+                          str(prova.get("erro"))[:300])
+            return {"ok": False, "id": r["id"],
+                    "erro": "merge bloqueado sem prova da licao: "
+                            + str(prova.get("erro"))}
         try:
-            resultado = self.cliente.merge_pr(r["pr"])
+            resultado = self.cliente.merge_pr(r["pr"],
+                                              prova=prova["prova"])
         except GitHubErro as e:
             r["estado"] = "falhou"
             self._auditar("merge_falhou", r["id"], str(e))
@@ -201,13 +277,24 @@ class AutonomiaGitHub:
         r["estado"] = "mergeada"
         r["merge_sha"] = resultado.get("sha")
         self._auditar("mergeada", r["id"], f"PR #{r['pr']}")
+        # Reporta a prova na issue da equipe pelo código; falha de
+        # comentário não desfaz merge nem esconde a prova (vai na msg).
+        try:
+            self.cliente.comentar_equipe(
+                "**Zeus:** missao %s mergeada (PR #%s). Licao %s\n%s"
+                % (r["id"], r["pr"], prova["prova"],
+                   prova.get("neuralese") or ""))
+        except Exception as exc:
+            self._auditar("prova_comentario_falhou", r["id"], str(exc))
         if self.reiniciar:
             self.reiniciar()
             r["estado"] = "implantada"
             self._auditar("restart", r["id"])
-            msg = f"Proposta {r['id']} mergeada (PR #{r['pr']}) e bot reiniciado."
+            msg = (f"Proposta {r['id']} mergeada (PR #{r['pr']}) e bot "
+                   f"reiniciado. Licao {prova['prova']}")
         else:
             msg = (f"Proposta {r['id']} mergeada (PR #{r['pr']}). "
+                   f"Licao {prova['prova']}. "
                    "Restart do bot pendente no painel — código novo "
                    "só entra no ar depois dele.")
         return {"ok": True, "id": r["id"], "mensagem": msg}

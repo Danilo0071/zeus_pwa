@@ -12,10 +12,10 @@ except ImportError:
     from zeus_github_autonomia import AutonomiaGitHub
 
 class AutonomiaTotal:
-    def __init__(self, storage, emitir_job, gerar_arquivos=None, cliente=None, reiniciar=None):
+    def __init__(self, storage, emitir_job, gerar_arquivos=None, cliente=None, reiniciar=None, b2_baixar=None, b2_salvar=None, b2_listar=None):
         self.storage=storage; storage.setdefault("implanta",{}); storage.setdefault("github",{})
         self.implanta=Implanta(storage["implanta"], emitir_job)
-        self.github=AutonomiaGitHub(storage["github"], cliente=cliente, reiniciar=reiniciar)
+        self.github=AutonomiaGitHub(storage["github"], cliente=cliente, reiniciar=reiniciar, b2_baixar=b2_baixar, b2_salvar=b2_salvar, b2_listar=b2_listar)
         self.gerar=gerar_arquivos
     def responder(self, texto):
         n=str(texto or "").strip().lower()

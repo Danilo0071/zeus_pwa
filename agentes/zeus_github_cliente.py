@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -30,6 +31,16 @@ REPO = "zeus_pwa"
 API = "https://api.github.com"
 PREFIXO_BRANCH = "zeus/proposta-"
 BRANCH_BASE = "main"
+
+# Prova de lição salva+relida (formato exato de
+# zeus_handler_persistencia.formatar_prova / zeus_neuralese._RE_PROVA).
+_RE_PROVA = re.compile(
+    r"^ok=True fonte=(r2|b2) id=(LC-\d{8}-\d{6}-[0-9A-F]{4})$")
+
+
+def prova_valida(prova) -> bool:
+    """True só p/ prova real ok/fonte/id; qualquer outra coisa fecha."""
+    return isinstance(prova, str) and bool(_RE_PROVA.match(prova.strip()))
 
 
 class GitHubErro(RuntimeError):
@@ -196,7 +207,17 @@ class ClienteGitHub:
             raise GitHubErro("GitHub não confirmou a saída do draft")
         return pronto
 
-    def merge_pr(self, numero: int) -> dict:
+    def merge_pr(self, numero: int, prova: str | None = None) -> dict:
+        # Fail-closed (15/12): merge de missão do Zeus SÓ com lição
+        # salva+relida provada (ok=True fonte=r2|b2 id=LC-...).
+        # Sem prova válida NENHUMA chamada é feita — nem GET.
+        # Quem registra é o chamador (AutonomiaGitHub, com o trio
+        # b2 do bot); aqui só se confere o formato, sem rede/cofre.
+        if not prova_valida(prova):
+            raise CercaViolada(
+                "merge bloqueado: sem prova de licao salva+relida "
+                "(ok=True fonte=r2|b2 id=LC-AAAAMMDD-HHMMSS-XXXX); "
+                "registrar via registrar_licao_neuralese antes")
         pr = self._chamar("GET", f"/pulls/{numero}")
         self._validar_pr_proposta(pr)  # só mergeia proposta do Zeus
         if pr.get("draft"):
