@@ -78,5 +78,69 @@ class MemoriaSegura(unittest.TestCase):
         self.assertIn('erro', r)
         self.assertEqual(len(chamadas), 1)
 
+    def test_consolidacao_exige_confirmacao_positiva_no_backup(self):
+        for resposta in (None, (), 'ok', {'status': 'ok'}, (None, 'incerto'),
+                         (False, 'recusado')):
+            with self.subTest(resposta=resposta):
+                chamadas = []
+                def gravar(*args):
+                    chamadas.append(args[0])
+                    return resposta
+                r = treino.consolidar_memoria(
+                    ler_memoria=lambda: [{'p': 'a', 'r': 'b'}], gravar_b2=gravar)
+                self.assertIn('erro', r)
+                self.assertEqual(len(chamadas), 1, 'não pode regravar sem backup confirmado')
+
+    def test_consolidacao_excecao_no_backup_nao_regrava(self):
+        chamadas = []
+        def gravar(*args):
+            chamadas.append(args[0])
+            raise OSError('falha')
+        r = treino.consolidar_memoria(
+            ler_memoria=lambda: [{'p': 'a', 'r': 'b'}], gravar_b2=gravar)
+        self.assertIn('erro', r)
+        self.assertEqual(len(chamadas), 1)
+
+    def test_consolidacao_exige_confirmacao_positiva_na_regravacao(self):
+        for resposta in (None, (), 'ok', {'status': 'ok'}, (None, 'incerto'),
+                         (False, 'recusado')):
+            with self.subTest(resposta=resposta):
+                chamadas = []
+                def gravar(*args):
+                    chamadas.append(args[0])
+                    return (True, 'backup confirmado')
+                r = treino.consolidar_memoria(
+                    ler_memoria=lambda: [{'p': 'a', 'r': 'b'}],
+                    gravar_b2=gravar, salvar_memoria=lambda fatos: resposta)
+                self.assertIn('erro', r)
+                self.assertEqual(len(chamadas), 1, 'o único PUT foi o backup')
+                self.assertTrue(r.get('backup'))
+
+    def test_consolidacao_excecao_na_regravacao_preserva_backup(self):
+        chamadas = []
+        def gravar(*args):
+            chamadas.append(args[0])
+            return True, 'backup confirmado'
+        def salvar(_):
+            raise OSError('falha')
+        r = treino.consolidar_memoria(
+            ler_memoria=lambda: [{'p': 'a', 'r': 'b'}],
+            gravar_b2=gravar, salvar_memoria=salvar)
+        self.assertIn('erro', r)
+        self.assertTrue(r.get('backup'))
+        self.assertEqual(len(chamadas), 1)
+
+    def test_consolidacao_aceita_confirmacoes_reais(self):
+        chamadas = []
+        def gravar(*args):
+            chamadas.append(args[0])
+            return True, 'B2 confirmado'
+        r = treino.consolidar_memoria(
+            ler_memoria=lambda: [{'p': 'a', 'r': 'b'}],
+            gravar_b2=gravar, salvar_memoria=lambda fatos: {'ok': True, 'detalhe': 'salvo'})
+        self.assertNotIn('erro', r)
+        self.assertEqual(len(chamadas), 1)
+        self.assertTrue(r.get('backup'))
+
 if __name__ == '__main__':
     unittest.main()
