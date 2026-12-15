@@ -1,0 +1,251 @@
+{
+  "job_id": "PT-20261215-142447-047D",
+  "criado_em": "2026-12-15T14:24:47-03:00",
+  "criado_ts": 1797355487.5607548,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere HEMIUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: XMRUSDT, STRKUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato HEMIUSDT SELL: score -4 (limiar minimo 3), variacao 24h -11.75%, volume 24h US$ 3335414; funding 0.0050%/8h.\nCandidato BLESSUSDT SELL: score -4 (limiar minimo 3), variacao 24h -11.67%, volume 24h US$ 21029444; funding 0.0050%/8h.\nMudanca brusca: GUAUSDT variou -79.88% em 24h (volume 24h US$ 8921118).\nMudanca brusca: ARKUSDT variou +38.59% em 24h (volume 24h US$ 99045612).\nMudanca brusca: FRAXUSDT variou +26.43% em 24h (volume 24h US$ 74147957).\nMudanca brusca: JOEUSDT variou -25.86% em 24h (volume 24h US$ 12256820).\nMudanca brusca: PNUTUSDT variou -21.63% em 24h (volume 24h US$ 12728183).\nMudanca brusca: MIRAUSDT variou -21.60% em 24h (volume 24h US$ 145418173).\nMudanca brusca: JELLYJELLYUSDT variou +21.10% em 24h (volume 24h US$ 17829285).\nMudanca brusca: AGTUSDT variou -20.51% em 24h (volume 24h US$ 11175167).\nMudanca brusca: INXUSDT variou -17.51% em 24h (volume 24h US$ 2268146).\nMudanca brusca: AIAUSDT variou -17.36% em 24h (volume 24h US$ 72530329).\nMudanca brusca: SHELLUSDT variou -17.32% em 24h (volume 24h US$ 19198788).\nMudanca brusca: DODOXUSDT variou +14.54% em 24h (volume 24h US$ 7603730).\nEscaneados: 285 pares liquidos; analisados a fundo: 17; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "HEMIUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.0021,
+        "variacao_24h_pct": -11.75,
+        "volume_24h_usdt": 3335414.15,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score -4 (limiar minimo 3), variacao 24h -11.75%, volume 24h US$ 3335414"
+      },
+      {
+        "par": "BLESSUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.0102,
+        "variacao_24h_pct": -11.67,
+        "volume_24h_usdt": 21029444.42,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score -4 (limiar minimo 3), variacao 24h -11.67%, volume 24h US$ 21029444"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "GUAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -79.88,
+        "volume_24h_usdt": 8921118.48
+      },
+      {
+        "par": "ARKUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 38.59,
+        "volume_24h_usdt": 99045612.43
+      },
+      {
+        "par": "FRAXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 26.43,
+        "volume_24h_usdt": 74147956.79
+      },
+      {
+        "par": "JOEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -25.86,
+        "volume_24h_usdt": 12256819.78
+      },
+      {
+        "par": "PNUTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -21.63,
+        "volume_24h_usdt": 12728182.55
+      },
+      {
+        "par": "MIRAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -21.6,
+        "volume_24h_usdt": 145418172.96
+      },
+      {
+        "par": "JELLYJELLYUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 21.1,
+        "volume_24h_usdt": 17829284.84
+      },
+      {
+        "par": "AGTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -20.51,
+        "volume_24h_usdt": 11175166.58
+      },
+      {
+        "par": "INXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -17.51,
+        "volume_24h_usdt": 2268146.08
+      },
+      {
+        "par": "AIAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -17.36,
+        "volume_24h_usdt": 72530328.76
+      },
+      {
+        "par": "SHELLUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -17.32,
+        "volume_24h_usdt": 19198788.03
+      },
+      {
+        "par": "DODOXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 14.54,
+        "volume_24h_usdt": 7603730.0
+      }
+    ],
+    "leque": [
+      "XMRUSDT",
+      "STRKUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "XMRUSDT",
+          "motivo": "zona armada 342-349 tocada, funding +0,0100%/8h normalizado; entrada BUY so na zona com vol>=0,85 e RR>=1,8",
+          "decidido_ts": 1797347088,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "STRKUSDT",
+          "motivo": "troca LTC vaga morta; STRK squeeze funding -0,0199% a favor long, plano BUY so correcao 0,0400-0,0408 vol>=0,85 stop1,5 tp3,1 RRliq1,88 margem20, nao perseguir 0,0449",
+          "decidido_ts": 1797342788,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "XMRUSDT",
+        "STRKUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 285,
+    "analisados_n": 17,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "GUAUSDT",
+        "preco": 0.0072,
+        "variacao_24h_pct": -79.88,
+        "volume_24h_usdt": 8921118.48,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "ARKUSDT",
+        "preco": 0.1512,
+        "variacao_24h_pct": 38.59,
+        "volume_24h_usdt": 99045612.43,
+        "funding_pct": -1.9819
+      },
+      {
+        "par": "FRAXUSDT",
+        "preco": 0.2138,
+        "variacao_24h_pct": 26.43,
+        "volume_24h_usdt": 74147956.79,
+        "funding_pct": -0.0788
+      },
+      {
+        "par": "JOEUSDT",
+        "preco": 0.02082,
+        "variacao_24h_pct": -25.86,
+        "volume_24h_usdt": 12256819.78,
+        "funding_pct": -0.004
+      },
+      {
+        "par": "PNUTUSDT",
+        "preco": 0.01754,
+        "variacao_24h_pct": -21.63,
+        "volume_24h_usdt": 12728182.55,
+        "funding_pct": -0.0093
+      },
+      {
+        "par": "MIRAUSDT",
+        "preco": 0.02798,
+        "variacao_24h_pct": -21.6,
+        "volume_24h_usdt": 145418172.96,
+        "funding_pct": -0.628
+      },
+      {
+        "par": "JELLYJELLYUSDT",
+        "preco": 0.05855,
+        "variacao_24h_pct": 21.1,
+        "volume_24h_usdt": 17829284.84,
+        "funding_pct": 0.2188
+      },
+      {
+        "par": "AGTUSDT",
+        "preco": 0.02799,
+        "variacao_24h_pct": -20.51,
+        "volume_24h_usdt": 11175166.58,
+        "funding_pct": 0.0207
+      },
+      {
+        "par": "INXUSDT",
+        "preco": 0.002733,
+        "variacao_24h_pct": -17.51,
+        "volume_24h_usdt": 2268146.08,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "AIAUSDT",
+        "preco": 0.03737,
+        "variacao_24h_pct": -17.36,
+        "volume_24h_usdt": 72530328.76,
+        "funding_pct": -0.021
+      },
+      {
+        "par": "SHELLUSDT",
+        "preco": 0.03131,
+        "variacao_24h_pct": -17.32,
+        "volume_24h_usdt": 19198788.03,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "DODOXUSDT",
+        "preco": 0.040528,
+        "variacao_24h_pct": 14.54,
+        "volume_24h_usdt": 7603730.0,
+        "funding_pct": 0.0207
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:HEMIUSDT:SELL",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
