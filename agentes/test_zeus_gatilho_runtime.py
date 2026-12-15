@@ -137,7 +137,7 @@ check("sem uuid/dummy", "uuid" not in fonte
       and "NotImplemented" not in fonte)
 check("handler real importado",
       mod.handler_registrar_licao.__module__
-      == "zeus_handler_persistencia")
+      in ("zeus_handler_persistencia", "agentes.zeus_handler_persistencia"))
 
 print("\n%d falhas" % len(FALHAS))
 sys.exit(1 if FALHAS else 0)
