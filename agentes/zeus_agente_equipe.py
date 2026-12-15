@@ -1331,3 +1331,10 @@ class AgenteEquipe:
                         300, 60 * tent[str(cid)])}
                 continue
         return feitos
+                if _res_licao.get("ok"):
+                    self._comentar(
+                        "Licao gravada no cofre antes do retry: ok=%s "
+                        "fonte=%s id=%s." % (
+                            _res_licao.get("ok"),
+                            _res_licao.get("fonte"),
+                            _res_licao.get("id")), cid)
