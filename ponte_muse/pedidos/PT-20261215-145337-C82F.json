@@ -1,0 +1,173 @@
+{
+  "job_id": "PT-20261215-145337-C82F",
+  "criado_em": "2026-12-15T14:53:37-03:00",
+  "criado_ts": 1797357217.3101969,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere KITEUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: XMRUSDT, STRKUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato KITEUSDT SELL: score -4 (limiar minimo 3), variacao 24h -11.43%, volume 24h US$ 11192776; funding 0.0050%/8h.\nCandidato HEMIUSDT SELL: score -4 (limiar minimo 3), variacao 24h -10.99%, volume 24h US$ 3351344; funding 0.0050%/8h.\nMudanca brusca: GUAUSDT variou -80.46% em 24h (volume 24h US$ 8919539).\nMudanca brusca: ARKUSDT variou +30.91% em 24h (volume 24h US$ 105340002).\nMudanca brusca: PNUTUSDT variou -29.50% em 24h (volume 24h US$ 13802756).\nMudanca brusca: JOEUSDT variou -27.49% em 24h (volume 24h US$ 12069588).\nMudanca brusca: FRAXUSDT variou +25.25% em 24h (volume 24h US$ 77496226).\nMudanca brusca: JELLYJELLYUSDT variou +23.31% em 24h (volume 24h US$ 22023507).\nEscaneados: 285 pares liquidos; analisados a fundo: 17; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "KITEUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.0601,
+        "variacao_24h_pct": -11.43,
+        "volume_24h_usdt": 11192776.38,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score -4 (limiar minimo 3), variacao 24h -11.43%, volume 24h US$ 11192776"
+      },
+      {
+        "par": "HEMIUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.0021,
+        "variacao_24h_pct": -10.99,
+        "volume_24h_usdt": 3351344.48,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score -4 (limiar minimo 3), variacao 24h -10.99%, volume 24h US$ 3351344"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "GUAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -80.46,
+        "volume_24h_usdt": 8919539.26
+      },
+      {
+        "par": "ARKUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 30.91,
+        "volume_24h_usdt": 105340001.65
+      },
+      {
+        "par": "PNUTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -29.5,
+        "volume_24h_usdt": 13802755.58
+      },
+      {
+        "par": "JOEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -27.49,
+        "volume_24h_usdt": 12069587.81
+      },
+      {
+        "par": "FRAXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 25.25,
+        "volume_24h_usdt": 77496225.52
+      },
+      {
+        "par": "JELLYJELLYUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 23.31,
+        "volume_24h_usdt": 22023507.12
+      }
+    ],
+    "leque": [
+      "XMRUSDT",
+      "STRKUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "XMRUSDT",
+          "motivo": "zona armada 342-349 tocada, funding +0,0100%/8h normalizado; entrada BUY so na zona com vol>=0,85 e RR>=1,8",
+          "decidido_ts": 1797347088,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "STRKUSDT",
+          "motivo": "troca LTC vaga morta; STRK squeeze funding -0,0199% a favor long, plano BUY so correcao 0,0400-0,0408 vol>=0,85 stop1,5 tp3,1 RRliq1,88 margem20, nao perseguir 0,0449",
+          "decidido_ts": 1797342788,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "XMRUSDT",
+        "STRKUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 285,
+    "analisados_n": 17,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "GUAUSDT",
+        "preco": 0.00698,
+        "variacao_24h_pct": -80.46,
+        "volume_24h_usdt": 8919539.26,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "ARKUSDT",
+        "preco": 0.144,
+        "variacao_24h_pct": 30.91,
+        "volume_24h_usdt": 105340001.65,
+        "funding_pct": -1.0013
+      },
+      {
+        "par": "PNUTUSDT",
+        "preco": 0.01568,
+        "variacao_24h_pct": -29.5,
+        "volume_24h_usdt": 13802755.58,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "JOEUSDT",
+        "preco": 0.02055,
+        "variacao_24h_pct": -27.49,
+        "volume_24h_usdt": 12069587.81,
+        "funding_pct": -0.0068
+      },
+      {
+        "par": "FRAXUSDT",
+        "preco": 0.2123,
+        "variacao_24h_pct": 25.25,
+        "volume_24h_usdt": 77496225.52,
+        "funding_pct": -0.0998
+      },
+      {
+        "par": "JELLYJELLYUSDT",
+        "preco": 0.05962,
+        "variacao_24h_pct": 23.31,
+        "volume_24h_usdt": 22023507.12,
+        "funding_pct": 0.2309
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:KITEUSDT:SELL",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
