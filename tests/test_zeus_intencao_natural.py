@@ -1,36 +1,41 @@
 import unittest
-from agentes.zeus_intencao_natural import process_intent
+
+from agentes.zeus_intencao_natural import detectar_intencao
+
 
 class TestIntencaoNatural(unittest.TestCase):
-    def test_anota_ai_com_acento(self):
-        # "Anotá aí" tem acento, deve ser normalizado e reconhecido
-        res = process_intent("Anotá aí, por favor")
-        self.assertEqual(res["intent"], "anotar")
-        self.assertGreaterEqual(res["confidence"], 0.8)
+    def checar(self, frases, esperado):
+        for frase in frases:
+            with self.subTest(frase=frase):
+                resultado = detectar_intencao(frase)
+                self.assertEqual(resultado["intencao"], esperado)
+                self.assertGreater(resultado["confianca"], 0.5)
 
-    def test_anota_ai_sem_acento(self):
-        res = process_intent("Anota ai agora")
-        self.assertEqual(res["intent"], "anotar")
-        self.assertAlmostEqual(res["confidence"], 0.9)
+    def test_guardar_memoria_variacoes_e_acentos(self):
+        self.checar(["Anota aí", "Anota ai", "Guarda isso pra mim", "Não esquece esse fato"], "guardar_memoria")
 
-    def test_conversa_generica_conf_baixa(self):
-        res = process_intent("Oi, tudo bem?")
-        self.assertEqual(res["intent"], "conversa")
-        self.assertLess(res["confidence"], 0.5)
+    def test_lembrar_variacoes(self):
+        self.checar(["Me lembra de ligar", "Lembre-me do prazo"], "lembrar")
 
-    def test_conversa_outra_frase(self):
-        res = process_intent("Qual é a previsão do tempo?")
-        self.assertEqual(res["intent"], "conversa")
-        self.assertAlmostEqual(res["confidence"], 0.3)
+    def test_consulta_aprendizado_variacoes(self):
+        self.checar(["O que você aprendeu hoje?", "Me mostra suas lições"], "o_que_aprendeu")
 
-    def test_normalizacao_remove_acentos(self):
-        # Verifica que a normalização realmente remove acentos
-        from agentes.zeus_intencao_natural import _normalize
-        self.assertEqual(_normalize("Anotá aí"), "anota ai")
+    def test_status_variacoes(self):
+        self.checar(["Qual é o status?", "Como está o projeto?"], "status")
 
-    def test_confidence_valor_esperado(self):
-        # Garante que a confiança para conversa genérica é exatamente 0.3
-        self.assertEqual(process_intent("Olá")["confidence"], 0.3)
+    def test_vazio_conversa_comum_e_entrada_invalida(self):
+        for texto in ("", "   ", "Oi, tudo bem?", "Qual o clima?", None, 42, {}):
+            with self.subTest(texto=texto):
+                resultado = detectar_intencao(texto)
+                self.assertEqual(resultado, {"intencao": "conversa", "confianca": 0.3})
 
-if __name__ == '__main__':
+    def test_repeticao_retorna_uma_intencao_estavel(self):
+        frase = "Anota aí, anota aí"
+        esperado = {"intencao": "guardar_memoria", "confianca": 0.9}
+        self.assertEqual(detectar_intencao(frase), esperado)
+        self.assertEqual(detectar_intencao(frase), esperado)
+        self.assertEqual(len(detectar_intencao(frase)), 2)
+
+
+if __name__ == "__main__":
     unittest.main()

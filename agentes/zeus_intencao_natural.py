@@ -1,23 +1,22 @@
+import re
 import unicodedata
 
 
-def _normalize(text: str) -> str:
-    """Remove diacritical marks and lower‑case the string."""
-    nfkd = unicodedata.normalize('NFD', text)
-    return ''.join([c for c in nfkd if not unicodedata.combining(c)]).lower()
+_REGRAS = (
+    ("lembrar", r"\b(me lembra|me lembre|lembra-me|lembre-me)\b"),
+    ("o_que_aprendeu", r"\b(o que (voce )?aprendeu|me mostra (suas )?licoes|mostra.*licoes)\b"),
+    ("status", r"\b(status|andamento|situacao do projeto|como (esta|ta) o projeto)\b"),
+    ("guardar_memoria", r"\b(anota|anote|guarda|guarde|salva|salve|registra|registre|nao esquece)\b"),
+)
 
 
-def process_intent(mensagem: str) -> dict:
-    """Retorna o *intent* e a *confidence* para a mensagem recebida.
-
-    Regras de negócio (corrigidas a partir da revisão #306):
-    * Normaliza acentos antes de comparar.
-    * Quando a mensagem (já normalizada) contém a frase "anota ai",
-      o intent é ``"anotar"`` com confiança alta (0.9).
-    * Qualquer outra conversa recebe confiança fixa baixa (0.3) e
-      intent ``"conversa"``.
-    """
-    texto_norm = _normalize(mensagem)
-    if "anota ai" in texto_norm:
-        return {"intent": "anotar", "confidence": 0.9}
-    return {"intent": "conversa", "confidence": 0.3}
+def detectar_intencao(texto):
+    """Classifica pedidos simples em pt-BR sem LLM; nunca propaga erro."""
+    if not isinstance(texto, str) or not texto.strip():
+        return {"intencao": "conversa", "confianca": 0.3}
+    normalizado = "".join(c for c in unicodedata.normalize("NFKD", texto.lower())
+                         if not unicodedata.combining(c))
+    for intencao, padrao in _REGRAS:
+        if re.search(padrao, normalizado):
+            return {"intencao": intencao, "confianca": 0.9}
+    return {"intencao": "conversa", "confianca": 0.3}
