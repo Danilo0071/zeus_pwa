@@ -1,0 +1,173 @@
+{
+  "job_id": "PT-20261215-152320-9B4D",
+  "criado_em": "2026-12-15T15:23:20-03:00",
+  "criado_ts": 1797359000.1092467,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere RAVEUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: XMRUSDT, ENAUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato RAVEUSDT SELL: score -4 (limiar minimo 3), variacao 24h -11.68%, volume 24h US$ 4238699; funding 0.0050%/8h.\nCandidato KITEUSDT SELL: score -4 (limiar minimo 3), variacao 24h -11.20%, volume 24h US$ 11407586; funding 0.0050%/8h.\nMudanca brusca: GUAUSDT variou -80.53% em 24h (volume 24h US$ 8922066).\nMudanca brusca: FRAXUSDT variou +32.54% em 24h (volume 24h US$ 81635836).\nMudanca brusca: PNUTUSDT variou -28.57% em 24h (volume 24h US$ 14921766).\nMudanca brusca: ARKUSDT variou +27.76% em 24h (volume 24h US$ 111718976).\nMudanca brusca: JOEUSDT variou -24.78% em 24h (volume 24h US$ 11930305).\nMudanca brusca: AGTUSDT variou -20.43% em 24h (volume 24h US$ 11067938).\nEscaneados: 288 pares liquidos; analisados a fundo: 16; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "RAVEUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.0523,
+        "variacao_24h_pct": -11.68,
+        "volume_24h_usdt": 4238698.55,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score -4 (limiar minimo 3), variacao 24h -11.68%, volume 24h US$ 4238699"
+      },
+      {
+        "par": "KITEUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.0602,
+        "variacao_24h_pct": -11.2,
+        "volume_24h_usdt": 11407586.08,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score -4 (limiar minimo 3), variacao 24h -11.20%, volume 24h US$ 11407586"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "GUAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -80.53,
+        "volume_24h_usdt": 8922066.22
+      },
+      {
+        "par": "FRAXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 32.54,
+        "volume_24h_usdt": 81635835.63
+      },
+      {
+        "par": "PNUTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -28.57,
+        "volume_24h_usdt": 14921765.95
+      },
+      {
+        "par": "ARKUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 27.76,
+        "volume_24h_usdt": 111718975.88
+      },
+      {
+        "par": "JOEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -24.78,
+        "volume_24h_usdt": 11930305.4
+      },
+      {
+        "par": "AGTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -20.43,
+        "volume_24h_usdt": 11067937.67
+      }
+    ],
+    "leque": [
+      "XMRUSDT",
+      "ENAUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "XMRUSDT",
+          "motivo": "zona armada 342-349 tocada, funding +0,0100%/8h normalizado; entrada BUY so na zona com vol>=0,85 e RR>=1,8",
+          "decidido_ts": 1797347088,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "ENAUSDT",
+          "motivo": "Plano zona.",
+          "decidido_ts": 1797358586,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "XMRUSDT",
+        "ENAUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 288,
+    "analisados_n": 16,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "GUAUSDT",
+        "preco": 0.00695,
+        "variacao_24h_pct": -80.53,
+        "volume_24h_usdt": 8922066.22,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "FRAXUSDT",
+        "preco": 0.2232,
+        "variacao_24h_pct": 32.54,
+        "volume_24h_usdt": 81635835.63,
+        "funding_pct": -0.0934
+      },
+      {
+        "par": "PNUTUSDT",
+        "preco": 0.01583,
+        "variacao_24h_pct": -28.57,
+        "volume_24h_usdt": 14921765.95,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "ARKUSDT",
+        "preco": 0.1399,
+        "variacao_24h_pct": 27.76,
+        "volume_24h_usdt": 111718975.88,
+        "funding_pct": -1.2616
+      },
+      {
+        "par": "JOEUSDT",
+        "preco": 0.02094,
+        "variacao_24h_pct": -24.78,
+        "volume_24h_usdt": 11930305.4,
+        "funding_pct": -0.0071
+      },
+      {
+        "par": "AGTUSDT",
+        "preco": 0.02835,
+        "variacao_24h_pct": -20.43,
+        "volume_24h_usdt": 11067937.67,
+        "funding_pct": 0.0176
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:RAVEUSDT:SELL",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
