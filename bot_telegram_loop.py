@@ -5205,6 +5205,15 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None):
     return None
 
 
+def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt):
+    """Trailing calibrado: apos +1R, recuo maximo 0,50R do pico marcado.
+    XMR 15/12: ATR1h ~2,1%, NATR5m 0,66%; 0,50R=0,75% do preco (~1,1x ATR5m,
+    0,36x ATR1h): fora do ruido de minutos sem devolver o lucro todo."""
+    if r_usdt and pnl_liquido >= r_usdt:
+        return max(stop_atual, pnl_liquido - 0.50 * r_usdt)
+    return stop_atual
+
+
 def _fechar_parcial_50(pos, simbolo, pnl_liquido):
     """L2 (agência P5 — parcial): ao tocar o degrau 1 (+1,10R líquidos), realiza 50% da posição
     via maker-first (LIMIT reduce-only GTX por SAIDA_MAKER_QUICK_TP_SEG, fallback a mercado) e escala
@@ -5288,6 +5297,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         r_usdt = _risco_r_posicao(est, simbolo, pos)
         passo, folga = _escala_degraus(est, simbolo, pos)
         stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
+        _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt)
+        if _stop_prot > stop_novo:
+            stop_novo = _stop_prot
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
