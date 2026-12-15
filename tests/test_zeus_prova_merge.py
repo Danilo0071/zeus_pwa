@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agentes"))
 # stubs das dependências pesadas da autonomia (não são o alvo)
 for nome, attrs in {
-    "agentes.zeus_testes_estaticos": {"testar_estatico": lambda a: {"ok": True, "erros": []}},
+    "agentes.zeus_testes_estaticos": {"testar_estatico": lambda a: {"ok": True, "erros": []}, "validar_caminhos": lambda a: []},
     "agentes.zeus_agente_equipe": {"acao_proibida": lambda t: False},
 }.items():
     m = types.ModuleType(nome)

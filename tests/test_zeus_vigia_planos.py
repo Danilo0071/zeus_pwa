@@ -69,10 +69,11 @@ class TestPlanoArmado(unittest.TestCase):
             agora=AGORA, memoria={}, planos=planos)
 
     def test_sem_plano_arb_nunca_candidato(self):
-        # Reproduz o bug: ARB fora dos top-6, nem analisado.
+        # Contrato Buffy 15/12: triagem 12 pares (era top-6) — ARB e
+        # triado, mas sem plano/score nao vira candidato.
         r = self._rodar()
         self.assertNotIn("ARBUSDT", [c["par"] for c in r["candidatos"]])
-        self.assertNotIn("ARBUSDT", [m["par"] for m in r["top_movers"]])
+        self.assertIn("ARBUSDT", [m["par"] for m in r["top_movers"]])
 
     def test_com_plano_arb_na_zona_vira_candidato(self):
         r = self._rodar(planos=[PLANO_ARB])

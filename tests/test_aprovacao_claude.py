@@ -35,6 +35,7 @@ def _branch_proposta(branch):
 cliente_stub = types.ModuleType("agentes.zeus_github_cliente")
 cliente_stub.GitHubErro = GitHubErro
 cliente_stub.ClienteGitHub = object
+cliente_stub.CercaViolada = CercaViolada
 cliente_stub.prova_valida = lambda p: bool(
     p and str(p).startswith("ok=True fonte=")
     and " id=LC-" in str(p))
@@ -49,7 +50,7 @@ equipe_stub = types.ModuleType("agentes.zeus_agente_equipe")
 equipe_stub.acao_proibida = lambda t: "executar ordem" in (t or "")
 
 pkg = types.ModuleType("agentes")
-pkg.__path__ = []
+pkg.__path__ = [str(AG)]  # nao poluir agentes.* p/ testes seguintes
 sys.modules.update({"agentes": pkg,
                     "agentes.zeus_github_cliente": cliente_stub,
                     "agentes.zeus_testes_estaticos": testes_stub,
