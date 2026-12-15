@@ -1099,6 +1099,7 @@ class AgenteEquipe:
         r = {}
         _gravou = []
         licoes_extra = ""
+        _prova_licao = ""
 
         def _grava_uma(erro, causa, regra, prova):
             """Uma licao por tarefa: o retry e o erro final nao duplicam."""
@@ -1137,7 +1138,9 @@ class AgenteEquipe:
                     f"({r.get('pr_url') or r.get('url','')}), branch "
                     f"{r.get('branch')}. Aguardando revisão da "
                     "Muse/Manos; aprovado pela Muse mergeia sem CONFIRMAR. "
-                    "Nada mergeado.", cid)
+                    "Nada mergeado."
+                    + ("\nLicao usada no retry, prova: " + _prova_licao
+                       if _prova_licao else ""), cid)
                 return "tarefa_pr"
             # Reprovou: devolve o erro estruturado pro LLM corrigir
             # 1x; fora_do_fluxo/sem_token não adianta repetir. A licao
@@ -1151,6 +1154,11 @@ class AgenteEquipe:
                 prova=feedback[:160])
             if isinstance(_res_licao, dict):
                 licoes_extra = str(_res_licao.get("neuralese") or "")[:400]
+                _id = str(_res_licao.get("id") or "")
+                _fonte = str(_res_licao.get("fonte") or "")
+                if (_res_licao.get("ok") is True and _fonte in ("r2", "b2")
+                        and re.fullmatch(r"LC-\d{8}-\d{6}-[0-9A-F]{4}", _id)):
+                    _prova_licao = "ok=True fonte=%s id=%s" % (_fonte, _id)
             if r.get("erro_codigo") not in ("testes_estaticos",
                                             "regressao_arquivo", None):
                 break
