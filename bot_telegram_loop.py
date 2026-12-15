@@ -165,6 +165,10 @@ except Exception as _e_agente:
     _GH_AUTONOMIA_MOD = None
 ZEUS_AGENTE_EQUIPE_OK = _AGENTE_EQUIPE_MOD is not None
 try:
+    import zeus_neuralese_memoria as _NEURALESE_MEM_MOD
+except Exception:
+    _NEURALESE_MEM_MOD = None
+try:
     import zeus_painel_snapshot as _PAINEL_SNAP_MOD
 except Exception as _e_snap:
     print(f"[painel_snapshot] FALHOU ao importar: {_e_snap!r}", flush=True)
@@ -14831,10 +14835,31 @@ def _agente_equipe_ciclo():
             if metodo == "POST":
                 return cliente.comentar_equipe((payload or {}).get("body", ""))
             raise ValueError("metodo fora do canal da equipe: %s" % metodo)
+        def _reg_licao(erro, causa, regra, prova):
+            """Item 6 (Buffy 15/12): grava a licao em Neuralese no cofre
+            real (B2/R2). Sem o modulo, o agente segue como antes."""
+            if _NEURALESE_MEM_MOD is None:
+                return None
+            return _NEURALESE_MEM_MOD.registrar_licao_equipe(
+                b2_baixar, b2_salvar, erro, causa, regra,
+                b2_listar=b2_listar)
+
+        def _ler_licoes(tema):
+            """Le as licoes do tema antes de propor (sem LLM)."""
+            if _NEURALESE_MEM_MOD is None:
+                return ""
+            try:
+                linhas = _NEURALESE_MEM_MOD.contexto_licoes(
+                    b2_baixar, b2_salvar, tema, b2_listar=b2_listar)
+            except Exception:
+                return ""
+            return "\n".join(linhas or [])
+
         agente = _AGENTE_EQUIPE_MOD.AgenteEquipe(
             _AGENTE_EQUIPE_STORAGE, _api,
             lambda prompt: _assistente_llm_fn(prompt, "agente_equipe"),
-            autonomia)
+            autonomia, registrar_licao=_reg_licao,
+            contexto_licoes=_ler_licoes)
         _res = agente.poll()
         # Log honesto de TODO poll (antes so logava com processados:
         # bootstrap/pulou/vazio eram silencio e ninguem sabia se ele
