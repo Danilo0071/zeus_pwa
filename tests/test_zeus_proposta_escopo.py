@@ -94,3 +94,24 @@ def test_ordem_sem_caminho_nao_restringe():
                  {"agentes/alvo.py": ALVO + "# ok\n"})
     assert r["ok"] is True
     assert len(c.branch_criada) == 1
+
+
+def test_verbo_depois_do_caminho_conta_como_alvo():
+    # CI 15/12: "em agentes/alvo.py muda uma linha" era lido como
+    # contexto (verbo apenas depois do caminho) e a ordem legitima
+    # morria com arquivo_fora_do_pedido.
+    a, c = _aut({"agentes/alvo.py": ALVO})
+    r = a.propor("Ajuste", "Zeus, em agentes/alvo.py muda uma "
+                 "linha, integro.", {"agentes/alvo.py": ALVO + "# ok\n"})
+    assert r["ok"] is True
+    assert len(c.branch_criada) == 1
+
+
+def test_contexto_sem_verbo_depois_segue_bloqueado():
+    a, c = _aut({"agentes/alvo.py": ALVO})
+    r = a.propor("Ajuste", "Cria tests/test_novo.py; agentes/alvo.py "
+                 "fica so de leitura.", {"tests/test_novo.py": "x = 1\n",
+                                        "agentes/alvo.py": ALVO + "# x\n"})
+    assert r["ok"] is False
+    assert r["erro_codigo"] == "arquivo_fora_do_pedido"
+    assert c.branch_crada != None
