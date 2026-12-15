@@ -996,6 +996,7 @@ class AgenteEquipe:
         """LLM gera {titulo, arquivos}; feedback = erros estruturados
         da tentativa anterior pra ele corrigir (aprender fazendo)."""
         _ctx_arq = self._contexto_arquivos(corpo)
+        _licoes = self._licoes_do_tema(corpo)
         bruto = self.llm(
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
             "{\"caminho\":conteudo}} com no máximo 5 arquivos. "
