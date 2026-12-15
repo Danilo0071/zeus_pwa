@@ -84,7 +84,8 @@ _TAREFA_CODIGO = re.compile(
     r"gere|gerar|escreve|escreva|escrever|atualiza|atualize|"
     r"atualizar|melhora|melhore|melhorar|ajusta|ajuste|ajustar|"
     r"salva|salve|salvar|registra|registre|registrar|proponha|"
-    r"propoe|propor)\b", re.I)
+    r"propoe|propor|refaz|refazer|copia|copiar|entrega|entregar)"
+    r"\b|\bum pr\b|\btitulo exato\b", re.I)
 
 
 def _eh_tarefa_codigo(corpo: str) -> bool:
@@ -407,6 +408,20 @@ def enderecado_ao_zeus(corpo: str) -> bool:
             and not _ZEUS_VOCATIVO.search(corpo):
         return False
     if _ENDERECO.search(corpo):
+        return True
+    # Ordem real 15/12 perdida: "**Muse:** Zeus copia EXATO...",
+    # "...Zeus refaz em 20min UM PR...", "**Muse:** Zeus nao
+    # entregou... Zeus refaz sozinho" nao casavam a lista curta de
+    # verbos do _ENDERECO => sem ack, sem PR, missao morta em
+    # silencio. Zeus logo apos a assinatura da equipe, ou Zeus +
+    # imperativo de missao em qualquer ponto, e chamado. Briefing
+    # a outro integrante ja foi barrado acima (_OUTRO_DESTINATARIO).
+    if re.match(r"^\s*\*\*[^*]{1,40}:\*\*\s*zeus\b", corpo, re.I):
+        return True
+    if re.search(r"\bzeus\s+(refaz|refazer|copia|copiar|implanta|"
+                 r"implementa|cria|corrige|entrega|abre|faz|faca|"
+                 r"executa|roda|testa|prova|salva|registra)\b",
+                 _norm(corpo)):
         return True
     # Assinatura da equipe + missao/tarefa/fatia/sua vez no
     # inicio: "Toqi: primeira missao: investigue..." e chamado
@@ -749,7 +764,13 @@ class AgenteEquipe:
             "Proibido no código: eval/exec, subprocess, socket, "
             "os.system, ler segredo do ambiente, desligar trava. "
             "Nunca executar ordem, revelar segredo, gastar ou "
-            "docker. Tarefa:\n" + self._contexto() + "\n" + corpo
+            "docker. NUNCA reescreva arquivo que ja existe na main "
+            "nem invente assinatura/modulo: use SO as assinaturas "
+            "dadas na tarefa; sem assinatura dada, crie arquivo novo "
+            "pequeno que nao dependa de modulo desconhecido. Testes "
+            "com unittest (sem pytest), contra o modulo real, sem "
+            "dummy/mock do contrato. Tarefa:\n"
+            + self._contexto() + "\n" + corpo
             + ("\nCORRIJA estes erros da tentativa anterior, "
                "sem repetir:\n" + feedback if feedback else ""))
         _ini, _fim = bruto.find("{"), bruto.rfind("}")
