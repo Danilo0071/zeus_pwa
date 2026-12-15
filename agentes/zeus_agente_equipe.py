@@ -1021,11 +1021,18 @@ class AgenteEquipe:
             return ""
         return texto.strip()[:1500]
 
-    def _gerar_arquivos(self, corpo: str, feedback: str = ""):
+    def _gerar_arquivos(self, corpo: str, feedback: str = "",
+                        licoes_extra: str = ""):
         """LLM gera {titulo, arquivos}; feedback = erros estruturados
-        da tentativa anterior pra ele corrigir (aprender fazendo)."""
+        da tentativa anterior pra ele corrigir (aprender fazendo).
+
+        licoes_extra: linhas Neuralese recem-gravadas pelo cofre nesta
+        tarefa (retorno com ok=True do registrar_licao). Entram no
+        prompt mesmo quando a busca por tema nao acha nada (item 6:
+        a licao tem que chegar na 2a tentative)."""
         _ctx_arq = self._contexto_arquivos(corpo)
-        _licoes = self._licoes_do_tema(corpo)
+        _licoes = "\n".join(x for x in (licoes_extra,
+                                         self._licoes_do_tema(corpo)) if x)
         bruto = self.llm(
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
             "{\"caminho\":conteudo}} com no máximo 5 arquivos. "
@@ -1071,6 +1078,7 @@ class AgenteEquipe:
         feedback = ""
         r = {}
         _gravou = []
+        licoes_extra = ""
 
         def _grava_uma(erro, causa, regra, prova):
             """Uma licao por tarefa: o retry e o erro final nao duplicam."""
@@ -1081,7 +1089,8 @@ class AgenteEquipe:
 
         for tentativa in (1, 2):
             try:
-                titulo, arquivos = self._gerar_arquivos(corpo, feedback)
+                titulo, arquivos = self._gerar_arquivos(corpo, feedback,
+                                                        licoes_extra)
             except Exception as exc:
                 self.s["ultimo_erro_llm"] = \
                     f"{type(exc).__name__}: {exc}"[:200]
@@ -1113,11 +1122,13 @@ class AgenteEquipe:
             # em Neuralese entra ANTES do retry: a 2a tentativa ja le a
             # causa do erro (item 6, 15/12) e nao repete.
             feedback = formatar_erros_proposta(r)
-            _grava_uma(
+            _res_licao = _grava_uma(
                 erro="proposta reprovada: " + str(r.get("erro_codigo") or "erro"),
                 causa="tentativa anterior falhou",
                 regra="nao repetir o mesmo caminho; seguir o feedback",
                 prova=feedback[:160])
+            if isinstance(_res_licao, dict):
+                licoes_extra = str(_res_licao.get("neuralese") or "")[:400]
             if r.get("erro_codigo") not in ("testes_estaticos",
                                             "regressao_arquivo", None):
                 break
