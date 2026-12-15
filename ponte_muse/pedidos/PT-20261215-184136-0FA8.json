@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261215-184136-0FA8",
+  "criado_em": "2026-12-15T18:41:36-03:00",
+  "criado_ts": 1797370896.9234195,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada EULUSDT #1 1797370896",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, EULUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.72 vol 1.41x funding -0.2447% RRliq 2.63x",
+  "dados": {
+    "simbolo": "EULUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.72,
+    "qtd": 332.3,
+    "margem_usdt": 119.628,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.57,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.72 vol 1.41x funding -0.2447% RRliq 2.63x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797370896,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
