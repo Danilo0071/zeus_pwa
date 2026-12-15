@@ -8583,7 +8583,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 else:
                     # _seguro: excecao do sinal demo nao pode matar
                     # o plano na zona (outer except era so log).
-                    sinal = _seguro(calcular_sinal_tecnico, par)
+                    sinal = _seguro(lambda: calcular_sinal_tecnico(par))
                     if sinal:
                         _PLANO_SINAL_CACHE[par] = (agora, sinal)
             # Na zona, sinal demo ausente NAO mata o plano: vol/funding
