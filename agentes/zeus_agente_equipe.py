@@ -1089,7 +1089,8 @@ class AgenteEquipe:
 
         for tentativa in (1, 2):
             try:
-                titulo, arquivos = self._gerar_arquivos(corpo, feedback)
+                titulo, arquivos = self._gerar_arquivos(corpo, feedback,
+                                                        licoes_extra)
             except Exception as exc:
                 self.s["ultimo_erro_llm"] = \
                     f"{type(exc).__name__}: {exc}"[:200]
