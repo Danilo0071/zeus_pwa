@@ -114,4 +114,4 @@ def test_contexto_sem_verbo_depois_segue_bloqueado():
                                         "agentes/alvo.py": ALVO + "# x\n"})
     assert r["ok"] is False
     assert r["erro_codigo"] == "arquivo_fora_do_pedido"
-    assert c.branch_crada != None
+    assert c.branch_criada == []
