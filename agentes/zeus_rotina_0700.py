@@ -1,3 +1,6 @@
+import math
+
+
 def montar_resumo_0700(dados: dict) -> str:
     """
     Monta um resumo curto em PT‑BR a partir dos dados fornecidos.
@@ -15,27 +18,34 @@ def montar_resumo_0700(dados: dict) -> str:
     if not isinstance(dados, dict):
         return "dados inválidos"
 
-    # Helper para formatar números com vírgula decimal e ponto milhar
-    def fmt(val):
+    # Só números finitos são dados válidos; zero continua sendo válido.
+    def numero(val):
+        if isinstance(val, bool):
+            return None
         try:
             num = float(val)
-            # 1.234,56 padrão brasileiro
-            return f"{num:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return num if math.isfinite(num) else None
+
+    def fmt(val):
+        num = numero(val)
+        if num is None:
             return "sem dado"
+        return f"{num:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
     saldo = fmt(dados.get("saldo_usdt"))
     resultado = fmt(dados.get("resultado_dia_usdt"))
     meta = fmt(dados.get("meta_dia_usdt"))
 
-    # cálculo da diferença para a meta
-    try:
-        meta_val = float(dados.get("meta_dia_usdt", 0))
-        resultado_val = float(dados.get("resultado_dia_usdt", 0))
-        faltam = max(0, meta_val - resultado_val)
-        faltam_str = fmt(faltam)
-    except Exception:
+    # Não inferir zero quando qualquer um dos valores estiver ausente.
+    meta_val = numero(dados.get("meta_dia_usdt"))
+    resultado_val = numero(dados.get("resultado_dia_usdt"))
+    if meta_val is None or resultado_val is None:
         faltam_str = "sem dado"
+    else:
+        diferenca = meta_val - resultado_val
+        faltam_str = fmt(max(0, diferenca)) if math.isfinite(diferenca) else "sem dado"
 
     licoes = dados.get("licoes")
     if isinstance(licoes, list):

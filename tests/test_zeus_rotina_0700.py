@@ -45,6 +45,23 @@ class TestMontarResumo0700(unittest.TestCase):
         self.assertIn("Falta para meta: 0,00 USDT", resumo)
         self.assertIn("Posições: nenhuma", resumo)
 
+    def test_resultado_ausente(self):
+        resumo = montar_resumo_0700({"meta_dia_usdt": 300})
+        self.assertIn("Resultado do dia: sem dado", resumo)
+        self.assertIn("Falta para meta: sem dado", resumo)
+
+    def test_numeros_invalidos_nao_viram_meta_calculada(self):
+        for chave in ("meta_dia_usdt", "resultado_dia_usdt"):
+            for valor in (None, "inválido", "nan", "inf", True):
+                with self.subTest(chave=chave, valor=valor):
+                    dados = {"meta_dia_usdt": 300, "resultado_dia_usdt": 150}
+                    dados[chave] = valor
+                    self.assertIn("Falta para meta: sem dado", montar_resumo_0700(dados))
+
+    def test_zero_real_e_valido(self):
+        resumo = montar_resumo_0700({"meta_dia_usdt": 300, "resultado_dia_usdt": 0})
+        self.assertIn("Falta para meta: 300,00 USDT", resumo)
+
     def test_entrada_invalida(self):
         resumo = montar_resumo_0700("não é dict")
         self.assertEqual(resumo, "dados inválidos")
