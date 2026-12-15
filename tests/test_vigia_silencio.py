@@ -102,4 +102,5 @@ if os.path.exists(_bot):
     check("bot dados universo_demo_n", '"universo_demo_n"' in src)
 
 print("RESULTADO:", "PASS" if not FALHAS else "FAIL %s" % FALHAS)
-sys.exit(1 if FALHAS else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FALHAS else 0)
