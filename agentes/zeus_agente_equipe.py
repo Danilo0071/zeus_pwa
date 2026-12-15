@@ -1144,6 +1144,13 @@ class AgenteEquipe:
                 causa="tentativa anterior falhou",
                 regra="nao repetir o mesmo caminho; seguir o feedback",
                 prova=feedback[:160])
+            if isinstance(_res_licao, dict) and _res_licao.get("ok"):
+                self._comentar(
+                    "Licao gravada no cofre antes do retry: ok=%s "
+                    "fonte=%s id=%s." % (
+                        _res_licao.get("ok"),
+                        _res_licao.get("fonte"),
+                        _res_licao.get("id")), cid)
             if isinstance(_res_licao, dict):
                 licoes_extra = str(_res_licao.get("neuralese") or "")[:400]
             if r.get("erro_codigo") not in ("testes_estaticos",
