@@ -3716,7 +3716,7 @@ _leque_cache = {"ts": 0.0, "pares": None, "dados": None, "b2_ok": False}  # "dad
 # bot trouxer (job vigia_sugestao). _VIGIA_VARREDURA_MEMORIA vive SO
 # em memoria (ultimo score por par, p/ detectar mudanca brusca) —
 # nada de varredura e salvo.
-VIGIA_VARREDURA_INTERVALO_SEG = 1200
+VIGIA_VARREDURA_INTERVALO_SEG = 300  # vaga livre nao espera 20min: varre 562 demo a cada 5min
 _VIGIA_VARREDURA_MEMORIA = {}
 VIGIA_VARREDURA_MIN_INTERVALO_SEG = 60  # janela minima entre varreduras (anti-spam: fechamento colado numa varredura nao varre 2x seguidas)
 _VIGIA_ACORDAR_EVENTO = threading.Event()  # set() = trade fechou -> varredura imediata (ordem do Danilo 10/12: nunca esperar o proximo ciclo)
@@ -8737,8 +8737,9 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 # o plano 900s: retry em 180s, ainda na zona.
                 _PLANO_EXEC_TENTATIVA[par] = agora - 720
             return _dec
-        if _fora and len(_fora) == len(planos) and not abertos \
-                and agora - _PLANO_REPLANO_TS[0] >= 900:
+        if _fora and len(_fora) == len(planos) \
+                and len(abertos) < MAX_POSICOES_ABERTAS \
+                and agora - _PLANO_REPLANO_TS[0] >= 300:
             # Nenhum plano na zona e sem posicao = trade parado por
             # plano vencido/estreito: aviso VISIVEL p/ equipe
             # replanejar com preco fresco, nao silencio/log local.
@@ -8746,7 +8747,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
             _p0 = planos[0]
             _plano_aviso_visivel(
                 _p0["par"], _p0["lado"], "plano_fora_zona_replanejar",
-                "nenhum plano na zona, sem posicao: " + " | ".join(_fora),
+                "nenhum plano na zona, vaga(s) livre(s) %d/%d: " % (MAX_POSICOES_ABERTAS - len(abertos), MAX_POSICOES_ABERTAS) + " | ".join(_fora),
                 {"preco": None}, agora)
         return None
     except Exception as exc:
