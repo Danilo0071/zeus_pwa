@@ -14858,7 +14858,8 @@ def _agente_equipe_ciclo():
         agente = _AGENTE_EQUIPE_MOD.AgenteEquipe(
             _AGENTE_EQUIPE_STORAGE, _api,
             lambda prompt: _assistente_llm_fn(prompt, "agente_equipe"),
-            autonomia)
+            autonomia, registrar_licao=_reg_licao,
+            contexto_licoes]
         _res = agente.poll()
         # Log honesto de TODO poll (antes so logava com processados:
         # bootstrap/pulou/vazio eram silencio e ninguem sabia se ele
