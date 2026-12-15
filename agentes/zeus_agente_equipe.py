@@ -1041,6 +1041,15 @@ class AgenteEquipe:
         self._ack(cid)
         feedback = ""
         r = {}
+        _gravou = []
+
+        def _grava_uma(erro, causa, regra, prova):
+            """Uma licao por tarefa: o retry e o erro final nao duplicam."""
+            if _gravou:
+                return None
+            _gravou.append(1)
+            return self._licao_neuralese(erro, causa, regra, prova)
+
         for tentativa in (1, 2):
             try:
                 titulo, arquivos = self._gerar_arquivos(corpo, feedback)
