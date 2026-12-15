@@ -949,6 +949,23 @@ class AgenteEquipe:
             total += len(txt)
         return "\n\n".join(partes)
 
+    def _licao_neuralese(self, erro: str, causa: str, regra: str,
+                         prova: str):
+        """Grava a licao em Neuralese pelo leitor injetado (1b).
+
+        Chama UMA vez, dentro de try/except: sem injetado nao faz nada
+        e excecao nunca muda o retorno da tarefa."""
+        registrar = getattr(self, "_registrar_licao", None)
+        if not callable(registrar):
+            return None
+        try:
+            return registrar(erro=str(erro)[:160], causa=str(causa)[:160],
+                             regra=str(regra)[:160], prova=str(prova)[:160])
+        except Exception as exc:
+            self.s["ultimo_erro_licao"] = \
+                f"{type(exc).__name__}: {exc}"[:200]
+            return None
+
     def _gerar_arquivos(self, corpo: str, feedback: str = ""):
         """LLM gera {titulo, arquivos}; feedback = erros estruturados
         da tentativa anterior pra ele corrigir (aprender fazendo)."""
