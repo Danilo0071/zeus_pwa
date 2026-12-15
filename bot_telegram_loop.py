@@ -8405,23 +8405,40 @@ def _plano_sinal_real(par):
                          params={"symbol": par, "interval": "15m",
                                  "limit": 30}, timeout=(4, 7))
         if r.status_code != 200:
+            _PLANO_REAL_CACHE[par] = (time.time(), {})
             return {}
-        vols = [float(k[5]) for k in r.json()[:-1]]
+        _kl = r.json()
+        vols = [float(k[5]) for k in _kl[:-1]]
         if len(vols) < 22:
+            _PLANO_REAL_CACHE[par] = (time.time(), {})
             return {}
         media = sum(vols[-22:-2]) / 20.0
         if media <= 0:
+            _PLANO_REAL_CACHE[par] = (time.time(), {})
             return {}
         out = {"vol_ratio": round((sum(vols[-2:]) / 2.0) / media, 2),
-               "vol_fonte": "real"}
+               "vol_fonte": "real",
+               # diagnostico: candle atual (parcial) fora do vol_ratio;
+               # spike fresco aparece aqui antes de fechar 15m.
+               "vol_candle_atual_ratio": round(
+                   float(_kl[-1][5]) / media, 2) if _kl else None}
         r2 = requests.get("https://fapi.binance.com/fapi/v1/premiumIndex",
                           params={"symbol": par}, timeout=(4, 7))
         if r2.status_code == 200:
+            _pi = r2.json()
             out["funding_pct"] = float(
-                r2.json().get("lastFundingRate", 0.0) or 0.0) * 100.0
+                _pi.get("lastFundingRate", 0.0) or 0.0) * 100.0
+            out["funding_fonte"] = "real"
+            try:
+                out["preco_real"] = float(_pi.get("markPrice") or 0.0)
+            except (TypeError, ValueError):
+                pass
         _PLANO_REAL_CACHE[par] = (time.time(), dict(out))
         return out
     except Exception:
+        # cache negativo 60s: falha real nao vira 2 req a cada 20s
+        # nem some sem rastro (chamador marca fonte demo no aviso).
+        _PLANO_REAL_CACHE[par] = (time.time(), {})
         return {}
 
 
@@ -8430,9 +8447,12 @@ def _plano_aviso_visivel(par, lado, gate, motivo, valores, agora):
 
     Antes era so log local: trade parado sem ninguem saber o gate.
     Reusa _registrar_nao_execucao (B2 + Telegram)."""
-    if agora - _PLANO_AVISO_TS.get(par, 0) < 900:
+    # Throttle por (par, gate): aviso de um gate (ex.: fora da zona/
+    # bloqueio) NAO pode mascarar outro gate na zona por 900s.
+    _chave = (par, gate)
+    if agora - _PLANO_AVISO_TS.get(_chave, 0) < 900:
         return
-    _PLANO_AVISO_TS[par] = agora
+    _PLANO_AVISO_TS[_chave] = agora
     _seguro(_registrar_nao_execucao, "PLANO-%s-%d" % (par, int(agora)),
             par, lado, gate, motivo, valores)
 
@@ -8454,16 +8474,34 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
     com preco fresco apos a troca. Falha de vaga/zona pos-troca =
     nao_execucao visivel + anti-spam, sem entrada. Devolve a
     decisao executada ou None (segue o ciclo normal). Nunca levanta."""
+    _par_atual, _lado_atual = "PLANOS", "BUY"
     try:
-        if _PLANO_EXEC_MOD is None or TESTE_AUTO_DEMO:
-            return None
         agora = time.time()
+        if _PLANO_EXEC_MOD is None:
+            if not TESTE_AUTO_DEMO:
+                _plano_aviso_visivel(
+                    "PLANOS", "BUY", "modulo_ausente",
+                    "zeus_plano_exec nao importou: plano armado na "
+                    "zona NAO executa nem gera evento", {}, agora)
+            return None
+        if TESTE_AUTO_DEMO:
+            return None
         if agora - _PLANO_EXEC_CACHE["ts"] >= 60:
-            _txt = _vigia_planos_texto()
-            _PLANO_EXEC_CACHE.update(
-                ts=agora,
-                planos=_PLANO_EXEC_MOD.carregar_planos_exec(_txt, agora)
-                if _txt else [])
+            _txt = _seguro(_vigia_planos_texto)
+            _novos = (_PLANO_EXEC_MOD.carregar_planos_exec(_txt, agora)
+                      if _txt else [])
+            if _novos:
+                _PLANO_EXEC_CACHE.update(ts=agora, planos=_novos)
+            else:
+                # Falha de leitura/parse NAO apaga o ultimo plano bom:
+                # antes 1 GET falho zerava o cache e ENA na zona
+                # sumia em silencio por 60s+ (so log a cada 300s).
+                _PLANO_EXEC_CACHE["ts"] = agora
+                _plano_aviso_visivel(
+                    "PLANOS", "BUY", "planos_indisponivel",
+                    "planos.json ilegivel/vazio neste ciclo; mantidos "
+                    "%d plano(s) do cache" % len(
+                        _PLANO_EXEC_CACHE["planos"]), {}, agora)
         planos = _PLANO_EXEC_CACHE["planos"]
         if not planos:
             if agora - _PLANO_VAZIO_LOG_TS[0] >= 300:
@@ -8477,33 +8515,65 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
         abertos = {x["simbolo"] for x in (abertas or [])}
         _fora = []
         if len(abertos) >= MAX_POSICOES_ABERTAS:
+            _plano_aviso_visivel(
+                planos[0]["par"], planos[0]["lado"], "posicoes_cheias",
+                "plano armado nao avaliado: %d posicao(oes) aberta(s)"
+                % len(abertos), {}, agora)
             return None
         for plano in planos:
             par, lado = plano["par"], plano["lado"]
+            _par_atual, _lado_atual = par, lado
             if par in abertos:
-                continue
-            if agora - _PLANO_EXEC_TENTATIVA.get(par, 0) < 900:
-                continue
-            bloqueio = _bloqueio_entrada(saldo_usdt, res_detalhado, par)
-            if bloqueio:
-                log("[PlanoExec] %s %s barrado: %s" % (lado, par, bloqueio))
-                _plano_aviso_visivel(par, lado, "bloqueio", bloqueio,
-                                     {"preco": None}, agora)
-                # Bloqueio de UM plano nao mata o ciclo: os proximos
-                # planos armados ainda sao avaliados neste mesmo ciclo.
                 continue
             # PRECO PRIMEIRO: fora da zona nao gasta sinal demo nem
             # vol/funding real (4 planos x 2 req a cada ciclo atrasava
             # e podia rate-limitar justamente o toque na zona).
-            preco = _preco_atual(par) or 0.0
+            preco = _seguro(_preco_atual, par) or 0.0
             if not (plano["zona_min"] <= preco <= plano["zona_max"]):
                 _dist = ((plano["zona_min"] / preco - 1.0) * 100.0
                          if preco and preco < plano["zona_min"] else
                          (preco / plano["zona_max"] - 1.0) * 100.0
                          if preco else 999.0)
-                _fora.append("%s %s preco %.6g zona %.6g-%.6g dist %+.2f%%"
+                _fora.append("%s %s preco_demo %.6g zona %.6g-%.6g "
+                             "dist %+.2f%%"
                              % (lado, par, preco, plano["zona_min"],
                                 plano["zona_max"], _dist))
+                # Perto da zona (<=1,5%) ou sem preco demo: confere o
+                # preco REAL (cache 60s). Real na zona + demo fora =
+                # divergencia visivel, nunca silencio nem entrada no
+                # preco errado (execucao segue preco demo).
+                if not preco or abs(_dist) <= 1.5:
+                    _real = _plano_sinal_real(par)
+                    _pr = _real.get("preco_real") or 0.0
+                    if _pr and plano["zona_min"] <= _pr <= plano["zona_max"]:
+                        _plano_aviso_visivel(
+                            par, lado, "preco_demo_divergente",
+                            "preco REAL %.6g NA ZONA %.6g-%.6g mas "
+                            "preco DEMO %.6g fora/sem preco: plano "
+                            "nao executa no preco errado" % (
+                                _pr, plano["zona_min"],
+                                plano["zona_max"], preco),
+                            {"preco": preco, "preco_real": _pr}, agora)
+                continue
+            # NA ZONA: anti-spam/bloqueio sao VISIVEIS (antes anti-spam
+            # era continue mudo e bloqueio fora da zona mascarava).
+            _tent = _PLANO_EXEC_TENTATIVA.get(par, 0)
+            if agora - _tent < 900:
+                _plano_aviso_visivel(
+                    par, lado, "anti_spam",
+                    "plano NA ZONA preco_demo %.6g mas anti-spam de "
+                    "tentativa ativo: faltam %ds" % (
+                        preco, int(900 - (agora - _tent))),
+                    {"preco": preco}, agora)
+                continue
+            bloqueio = _seguro(_bloqueio_entrada, saldo_usdt,
+                                res_detalhado, par)
+            if bloqueio:
+                log("[PlanoExec] %s %s barrado: %s" % (lado, par, bloqueio))
+                _plano_aviso_visivel(par, lado, "bloqueio", bloqueio,
+                                     {"preco": preco}, agora)
+                # Bloqueio de UM plano nao mata o ciclo: os proximos
+                # planos armados ainda sao avaliados neste mesmo ciclo.
                 continue
             sinal = (sinais or {}).get(par)
             if not sinal:
@@ -8511,14 +8581,20 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 if _cache and agora - _cache[0] < 60:
                     sinal = _cache[1]
                 else:
-                    sinal = calcular_sinal_tecnico(par)
+                    # _seguro: excecao do sinal demo nao pode matar
+                    # o plano na zona (outer except era so log).
+                    sinal = _seguro(lambda: calcular_sinal_tecnico(par))
                     if sinal:
                         _PLANO_SINAL_CACHE[par] = (agora, sinal)
             # Na zona, sinal demo ausente NAO mata o plano: vol/funding
             # reais + preco demo bastam p/ avaliar; score 0 nao barra e
             # todos os portoes de execucao seguem valendo.
             sinal = dict(sinal or {"score": 0, "preco": preco})
-            sinal.update(_plano_sinal_real(par))  # vol/funding reais
+            _real = _plano_sinal_real(par)
+            sinal.update(_real)  # vol/funding reais
+            if not _real:
+                sinal.setdefault("vol_fonte", "demo/sem-real")
+                sinal.setdefault("funding_fonte", "demo/sem-real")
             preco = preco or sinal.get("preco") or 0.0
             custo = _custo_total_taxas_pct(lado, sinal.get("funding_pct"))
             ok, motivo, rr = _PLANO_EXEC_MOD.avaliar_plano(
@@ -8533,10 +8609,14 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     _plano_aviso_visivel(
                         par, lado, "plano_condicao",
                         "plano na zona barrado: %s (preco demo %.6g "
-                        "vol %s fonte %s funding %s)" % (
-                            motivo, preco, sinal.get("vol_ratio"),
+                        "preco_real %s vol %s fonte %s vol_candle %s "
+                        "funding %s fonte %s)" % (
+                            motivo, preco, sinal.get("preco_real"),
+                            sinal.get("vol_ratio"),
                             sinal.get("vol_fonte", "demo"),
-                            sinal.get("funding_pct")),
+                            sinal.get("vol_candle_atual_ratio"),
+                            sinal.get("funding_pct"),
+                            sinal.get("funding_fonte", "demo")),
                         {"margem_max_pct": plano["margem_max_pct"],
                          "stop_pct": plano["stop_pct"],
                          "tp_pct": plano["tp_pct"], "preco": preco},
@@ -8556,6 +8636,14 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 if agora - _PLANO_VAGA_TROCA_TS[0] < 180:
                     log("[PlanoExec] %s %s na zona fora do leque; troca "
                         "de vaga em cooldown anti-churn." % (lado, par))
+                    _plano_aviso_visivel(
+                        par, lado, "vaga_cooldown",
+                        "plano aprovado NA ZONA fora do leque, troca "
+                        "de vaga em cooldown anti-churn 180s",
+                        _valores, agora)
+                    # retry 180s: antes tentativa=agora travava 900s
+                    # em silencio apos o cooldown acabar.
+                    _PLANO_EXEC_TENTATIVA[par] = agora - 720
                     continue
                 _travada = _seguro(_leque_trava_vigente) or {}
                 _scores = {}
@@ -8613,6 +8701,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                         % (lado, par, _mot2))
                     _seguro(_registrar_nao_execucao, _job_vaga, par, lado,
                             "zona_pos_troca", _mot2, _valores)
+                    _PLANO_EXEC_TENTATIVA[par] = agora - 720  # retry 180s
                     continue
                 motivo = _mot2 + " (vaga trocada de %s)" % _sai
             log("[PlanoExec] %s %s EXECUTANDO pre-aprovado: %s"
@@ -8662,6 +8751,15 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
         return None
     except Exception as exc:
         log("[PlanoExec] falha (ciclo normal segue): %s" % exc)
+        # Excecao em plano na zona era so log local: evento visivel
+        # throttled com par/gate (ciclo normal segue, sem entrada).
+        try:
+            _plano_aviso_visivel(
+                _par_atual, _lado_atual, "plano_excecao",
+                "excecao no plano_exec: %s: %s" % (
+                    type(exc).__name__, exc), {}, time.time())
+        except Exception:
+            pass
         return None
 
 
