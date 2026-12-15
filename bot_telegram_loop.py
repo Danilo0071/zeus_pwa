@@ -3492,8 +3492,14 @@ def _vetos_sinal(lado, sinal):
         return f"volatilidade baixa demais (ATR {sinal['atr_pct']}% < {piso_atr:.2f}%): não cobre as taxas"
     if EXIGIR_TENDENCIA_ALINHADA:
         dirn = 1 if lado == "BUY" else -1
-        if sinal.get("tend_15m") != dirn or sinal.get("tend_1h") != dirn:
-            return "tendência 15m/1h não alinhada com a direção da entrada"
+        if sinal.get("tend_1h") != dirn:
+            return "tendência 1h não alinhada com a direção da entrada"
+        # 15m contra = correcao dentro da tendencia 1h: score forte
+        # (|score|>=3) entra (antecipar, nao esperar 15m virar e pagar
+        # o topo); score fraco segue barrado. Gates vol/RR/funding/
+        # anti-esticar intactos abaixo.
+        if sinal.get("tend_15m") != dirn and abs(int(sinal.get("score", 0))) < SCORE_FORTE:
+            return "tendência 15m não alinhada e score fraco"
     e200 = sinal.get("ema200_1h")
     if EXIGIR_EMA200_1H and e200:
         preco_ref = sinal.get("preco") or 0.0
@@ -4737,6 +4743,25 @@ def _conciliar_saida_exchange(simbolo=None):
 _ultima_ordem_fechamento = {}  # símbolo -> {ordem, ok, motivo, ts} (ledger/PnL da saída)
 
 
+
+def _fechamento_urgente(motivo):
+    """STEP/BE: pnl ja recuou ate o stop — preco contra, maker GTX nao
+    preenche e atrasa (XMR 15/12 16:53 fechar falhou, parcial so 65s
+    depois, saida 16:55). Urgente = mercado direto. QUICK_TP mantem maker."""
+    return str(motivo or "").startswith(
+        ("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS",
+         "STEP_TRAILING_TP", "BREAKEVEN_STOP"))
+
+
+def _parcial_devida(pnl_liquido, stop_liquido, r_usdt, parcial_feita):
+    """Parcial 50% ja em 1,00R (escada rapida), so com pnl acima do stop.
+    Se saida ja devida (pnl <= stop), parcial antes halva o stop
+    (19,06->9,53 XMR) e atrasa o fechamento total: fecha tudo primeiro."""
+    return bool(r_usdt and not parcial_feita
+                and pnl_liquido >= 1.00 * r_usdt
+                and pnl_liquido > stop_liquido)
+
+
 def fechar_posicao(pos, motivo, simbolo=None):
     simbolo = simbolo or pos.get("simbolo") or BINANCE_SYMBOL
     lado_fecha = "SELL" if pos["qtd"] > 0 else "BUY"
@@ -4746,8 +4771,10 @@ def fechar_posicao(pos, motivo, simbolo=None):
     # L1 (agência P5/A1): BREAKEVEN_STOP e STEP_TRAILING_TP NÃO são urgentes — o preço está a favor
     # (degrau) ou no zero (trava); tentam maker primeiro (LIMIT reduce-only GTX por 4 s, fallback a
     # mercado). STOP_LOSS continua a mercado: é urgente e não pode esperar o livro.
-    quick_maker = SAIDA_MAKER_QUICK_TP_SEG > 0 and motivo.startswith(("QUICK_TP", "BREAKEVEN_STOP", "STEP_TRAILING_TP"))
-    urgente = motivo.startswith(("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS")) \
+    # Escada tocada = lucro recuando AGORA: mercado imediato, sem maker.
+    # XMR 15/12: esperar maker/analista devolveu o pico antes de fechar.
+    quick_maker = SAIDA_MAKER_QUICK_TP_SEG > 0 and motivo.startswith("QUICK_TP")
+    urgente = _fechamento_urgente(motivo) \
         or (motivo.startswith("QUICK_TP") and not quick_maker)
     if (SAIDA_LIMIT_NAO_URGENTE and not urgente) or quick_maker:
         # BE / degrau / QUICK_TP (preço a favor ou no zero) / tempo máximo: tenta maker primeiro; o resto vai a mercado para garantir o fechamento
@@ -5206,18 +5233,22 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None):
 
 
 def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
-    """Trailing calibrado: apos +1R, recuo maximo 0,50R do pico marcado.
-    XMR 15/12: ATR1h ~2,1%, NATR5m 0,66%; 0,50R=0,75% do preco (~1,1x ATR5m,
-    0,36x ATR1h): fora do ruido de minutos sem devolver o lucro todo.
-    Apos parcial, fator escala o R da fracao restante (escada acompanha a
-    metade). Histerese 0,05R: stop so sobe em passos reais, sem ruido a
-    cada tick de 3s nem reescrita de estado/log."""
+    """Trailing calibrado progressivo (Danilo 15/12: devolver menos pico
+    sem tomar stop no ruido). XMR: pico +23,75 (1,69R, R=14,04) fechou
+    +15,56: devolveu 8,19=0,58R com recuo 0,50R + atraso. BARD: pico
+    +5,7 nunca armou (protecao so >=1R) e virou -8,55. Agora arma em
+    0,75R e o recuo aperta com o lucro: 0,75-1,5R -> 0,40R; 1,5-2R ->
+    0,30R; >=2R -> 0,25R. Em preco (stop 1,5%): 0,40R=0,60% (~0,9x
+    ATR5m XMR 0,66%), 0,30R=0,45%: acima do ruido de tick, abaixo dos
+    0,75% antigos. Histerese 0,03R. Apos parcial, fator escala o R."""
     if not r_usdt:
         return stop_atual
     r_eff = r_usdt * (fator or 1.0)
-    if pnl_liquido >= r_eff:
-        candidato = pnl_liquido - 0.50 * r_eff
-        if candidato >= stop_atual + 0.05 * r_eff:
+    if pnl_liquido >= 0.75 * r_eff:
+        faixa = pnl_liquido / r_eff
+        recuo = 0.40 if faixa < 1.5 else 0.30 if faixa < 2.0 else 0.25
+        candidato = pnl_liquido - recuo * r_eff
+        if candidato >= stop_atual + 0.03 * r_eff:
             return candidato
     return stop_atual
 
@@ -5262,8 +5293,9 @@ def _fechar_parcial_50(pos, simbolo, pnl_liquido):
     if qtd_parcial <= 0 or qtd_total - qtd_parcial <= 0:
         return False
     lado_fecha = "SELL" if pos["qtd"] > 0 else "BUY"
-    ordem, ok, executado = enviar_ordem_limit(lado_fecha, qtd_parcial, reduce_only=True, fallback_market=True,
-                                               espera_seg=SAIDA_MAKER_QUICK_TP_SEG, simbolo=simbolo)
+    # Parcial trava lucro: mercado imediato (maker esperava e o pico sumia).
+    ordem, ok = enviar_ordem(lado_fecha, qtd_parcial, reduce_only=True, simbolo=simbolo)
+    executado = qtd_parcial if ok else 0
     if executado <= 0:
         log(f"[Parcial] Falha ao realizar 50% de {simbolo} (pnl marcado {pnl_liquido:+.2f}): {ordem}")
         _seguro(_ponte_trade_evento, "erro", {
@@ -5343,8 +5375,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
         # Trava de empate em R (escada §3.3): arma em +0,50R, trava em +0,25R. Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
-        be_gatilho = 0.50 * r_usdt if r_usdt else BE_GATILHO_USDT
-        be_stop = 0.25 * r_usdt if r_usdt else BE_STOP_USDT
+        be_gatilho = 0.40 * r_usdt if r_usdt else BE_GATILHO_USDT
+        be_stop = 0.20 * r_usdt if r_usdt else BE_STOP_USDT
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
@@ -5358,8 +5390,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # falhar (ou restart apos degrau salvo), tenta de novo enquanto
         # pnl >= 1,10R e a parcial nao constar feita. Antes: ult salvo >=1
         # matava a parcial para sempre.
-        if (r_usdt and pnl >= 1.10 * r_usdt
-                and not est.get(_k("parcial_50_feita", simbolo))):
+        if _parcial_devida(pnl, stop_novo, r_usdt,
+                           est.get(_k("parcial_50_feita", simbolo))):
             if _seguro(_fechar_parcial_50, pos, simbolo, pnl):
                 pos = _posicao_detalhe(simbolo) or pos
                 est = carregar_estado()
@@ -5472,7 +5504,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
     ult_novo = saida_ctx["degrau"]
     ent_ts = saida_ctx["ent_ts"]
     lado = saida_ctx["lado"]
-    if _SAIDA_MOD is not None:
+    # Stop da escada/breakeven tocado: sai JA, sem consulta ao analista/
+    # ponte (espera devolve lucro; XMR 15/12). Consulta segue p/ TIMEOUT/QUICK_TP.
+    if _SAIDA_MOD is not None and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP"):
         dec_saida = _seguro(_saida_consultar_analista, pos, simbolo, saida_ctx)
         if isinstance(dec_saida, dict) and dec_saida.get("acao") == "AGUARDANDO":
             return None  # ponte de trade: veredito da Muse a caminho; o poll aplica (ou o timeout sai como planejado)
@@ -7900,9 +7934,16 @@ def _saida_executar_planejada(pos, simbolo, saida_ctx):
         _seguro(_antecipacao_checar_cegueira)  # P5
         return {"acao": "FECHAR", "motivo": motivo, "tamanho": abs(pos["qtd"]), "simbolo": simbolo,
                 "codigo": codigo, "pnl_liquido": pnl}
+    # Retry imediato com posicao fresca: limit parcial pode ter executado
+    # parte e o retry com qtd velha e rejeitado reduceOnly (-2022).
+    _pos_fresca = _seguro(_posicao_detalhe, simbolo)
+    if _pos_fresca and _pos_fresca.get("qtd") and abs(_pos_fresca["qtd"]) < abs(pos["qtd"]):
+        log(f"[Saída] Retry fechamento {simbolo} qtd fresca {_pos_fresca['qtd']} (antes {pos['qtd']})")
+        return _saida_executar_planejada(_pos_fresca, simbolo, saida_ctx)
+    _ordem_erro = (_ultima_ordem_fechamento.get(simbolo) or {}).get("ordem")
     _seguro(_ponte_trade_evento, "erro", {
         "simbolo": simbolo, "lado": lado, "codigo": codigo,
-        "motivo": "fechar_posicao falhou: " + motivo,
+        "motivo": "fechar_posicao falhou: " + motivo + " | ordem: " + str(_ordem_erro)[:300],
         "pnl_usdt": None, "pnl_status": "marcado",
         "pnl_marcado_liquido_posicao_usdt": pnl})
     _seguro(_ledger_emitir, "erro_execucao", simbolo,
