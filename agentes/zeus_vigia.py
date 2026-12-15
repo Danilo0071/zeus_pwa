@@ -113,6 +113,20 @@ VARREDURA_MOV_24H_MIN_PCT = 1.0        # |variacao 24h| minima p/ candidato (mov
 VARREDURA_MOV_BRUSCO_24H_PCT = 10.0    # |variacao 24h| p/ "mudanca brusca" de mercado
 VARREDURA_FUNDING_VETO_PCT = 0.05      # veto de entrada do bot (por 8h): funding adverso alem disso desclassifica
 
+# Planos armados (15/12/2026): moeda de plano estudado (ex. ARB short em
+# repique rejeitado por unlock) quase nunca e top mover — a triagem por
+# |variacao 24h| so analisa os VARREDURA_TOP_ANALISE maiores movimentos
+# (pumps/dumps), entao o plano nunca vira candidato e a vaga nunca troca.
+# Correcao: o chamador pode passar ``planos`` (lista validada por
+# carregar_planos, ex. lida de ponte_muse/planos.json); par de plano fora
+# do leque entra SEMPRE na analise funda e, com preco dentro da zona e
+# funding sem veto adverso, vira candidato origem="plano_armado" mesmo
+# sem |score| >= VARREDURA_SCORE_MIN (repique p/ short tem score misto
+# por construcao). Quem decide vaga/entrada continua sendo a Muse pela
+# ponte (ACEITAR/IGNORAR, depois BUY/SELL/WAIT): plano NAO cria entrada,
+# nao muda limiar/stop/tamanho e nao toca demo/kill-switch/teto.
+PLANOS_MAX = 4                         # teto de planos armados por rodada
+
 # Lista de moedas da Binance DEMO (ordem do Danilo 11/12/2026): o vigia
 # so pesquisa/sugere moedas que existem na demo, para nao trazer
 # informacao falsa (sugerir moeda sem preco na demo). Fonte:
@@ -944,8 +958,56 @@ def buscar_universo_24h(http_get, volume_min_usdt=None):
     return movers, False
 
 
+def carregar_planos(bruto, agora=None):
+    """Valida planos armados -> lista limpa (fail-closed: item invalido
+    sai, nunca inventa plano). ``bruto``: lista de dicts ou texto JSON
+    ({"planos": [...]} ou [...]). Cada plano: {par, lado BUY|SELL,
+    zona_min, zona_max, motivo, expira_em ISO opcional}. So par valido
+    presente na demo (DEMO_TRADING_USDT), zona 0 < min <= max, no maximo
+    PLANOS_MAX, sem par repetido, expirado fora."""
+    agora_ts = _para_ts(agora)
+    if isinstance(bruto, str):
+        try:
+            bruto = json.loads(bruto)
+        except Exception:
+            return []
+    if isinstance(bruto, dict):
+        bruto = bruto.get("planos")
+    if not isinstance(bruto, list):
+        return []
+    planos, vistos = [], set()
+    for item in bruto:
+        if len(planos) >= PLANOS_MAX:
+            break
+        if not isinstance(item, dict):
+            continue
+        par = str(item.get("par") or "").upper()
+        lado = str(item.get("lado") or "").upper()
+        try:
+            zmin = float(item.get("zona_min"))
+            zmax = float(item.get("zona_max"))
+        except Exception:
+            continue
+        if (par in vistos or not _par_valido(par)
+                or par not in DEMO_TRADING_USDT
+                or lado not in ("BUY", "SELL")
+                or not (0 < zmin <= zmax)):
+            continue
+        expira = item.get("expira_em")
+        if expira:
+            exp_ts = _ts_epoch(str(expira))
+            if exp_ts is None or exp_ts < agora_ts:
+                continue
+        vistos.add(par)
+        planos.append({"par": par, "lado": lado, "zona_min": zmin,
+                       "zona_max": zmax,
+                       "motivo": str(item.get("motivo") or "")[:200],
+                       "expira_em": expira})
+    return planos
+
+
 def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
-                          memoria=None):
+                          memoria=None, planos=None):
     """Uma varredura do leque e do mercado (20 min). -> resumo (dict).
 
     O VIGIA procura candidatos PARA o leque (o ciclo so avalia as vagas;
@@ -980,12 +1042,18 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 "escaneados_n": 0, "analisados_n": 0, "falhas": 1,
                 "top_movers": [], "candidatos": [], "mudancas": [],
                 "motivo_tipo": None, "importante": False}
-    # Alvos da analise funda: top movers fora do leque + vagas (re-checar).
+    # Alvos da analise funda: top movers fora do leque + vagas (re-checar)
+    # + pares de plano armado (sempre, mesmo fora do top movers).
+    planos_limpos = carregar_planos(planos, agora_ts)
+    plano_por_par = {pl["par"]: pl for pl in planos_limpos}
     alvos = []
     for m in universo[:VARREDURA_TOP_ANALISE]:
         if m["par"] not in vagas and m["par"] not in alvos:
             alvos.append(m["par"])
     for par in vagas:
+        if par not in alvos:
+            alvos.append(par)
+    for par in plano_por_par:
         if par not in alvos:
             alvos.append(par)
     mov_por_par = {m["par"]: m for m in universo}
@@ -1024,6 +1092,36 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 adverso = True
             elif lado == "SELL" and funding < -VARREDURA_FUNDING_VETO_PCT:
                 adverso = True
+        # Candidato de plano armado: preco na zona + funding sem veto.
+        # Score/variacao nao barram (repique p/ short / correcao p/ long
+        # tem score misto); a Muse valida rejeicao/volume/R:R no ACEITAR.
+        plano = plano_por_par.get(par)
+        if plano is not None:
+            preco_plano = analise.get("preco") or mov.get("preco")
+            adv_plano = False
+            if funding is not None:
+                if plano["lado"] == "BUY" and funding > VARREDURA_FUNDING_VETO_PCT:
+                    adv_plano = True
+                elif plano["lado"] == "SELL" and funding < -VARREDURA_FUNDING_VETO_PCT:
+                    adv_plano = True
+            if (preco_plano and plano["zona_min"] <= preco_plano <= plano["zona_max"]
+                    and not adv_plano):
+                candidatos.append({
+                    "par": par, "lado": plano["lado"],
+                    "score_tecnico": score,
+                    "componentes": analise.get("componentes"),
+                    "preco": preco_plano,
+                    "variacao_24h_pct": mov.get("variacao_24h_pct"),
+                    "volume_24h_usdt": mov.get("volume_24h_usdt"),
+                    "funding_pct": funding, "funding_adverso": False,
+                    "origem": "plano_armado",
+                    "plano": plano,
+                    "motivo": ("plano armado: preco %.6g na zona %.6g-%.6g "
+                               "%s; %s" % (preco_plano, plano["zona_min"],
+                                           plano["zona_max"], plano["lado"],
+                                           plano["motivo"])),
+                })
+                continue
         if (abs(score) >= VARREDURA_SCORE_MIN
                 and variacao >= VARREDURA_MOV_24H_MIN_PCT and not adverso):
             candidatos.append({
@@ -1045,7 +1143,8 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             mudancas.append({"par": m["par"], "tipo": "movimento_brusco_24h",
                              "variacao_24h_pct": m["variacao_24h_pct"],
                              "volume_24h_usdt": m["volume_24h_usdt"]})
-    candidatos.sort(key=lambda c: (abs(c["score_tecnico"]),
+    candidatos.sort(key=lambda c: (c.get("origem") == "plano_armado",
+                                   abs(c["score_tecnico"]),
                                    abs(c["variacao_24h_pct"] or 0.0)),
                   reverse=True)
     motivo_tipo = None
@@ -1493,3 +1592,4 @@ def _autoteste():
 
 if __name__ == "__main__":
     raise SystemExit(_autoteste())
+

@@ -3882,6 +3882,33 @@ def _vigia_sugestao_prompt(resumo, info):
     return "\n".join(linhas)
 
 
+def _vigia_planos_texto():
+    """Texto de ponte_muse/planos.json (planos armados da Muse) ou None.
+
+    Mesmo GET contents da ponte (agentes/zeus_ponte_muse.py), mas direto:
+    o ler_texto de la so aceita ponte_muse/pedidos/ e resultados/.
+    Qualquer falha (404, rede, vazio, >64KB) = None e a varredura segue
+    no comportamento antigo (planos=None). Nunca levanta, nunca loga token.
+    """
+    try:
+        _tok = (os.getenv("GITHUB_API_KEY", "")
+                or os.getenv("GITHUB_TOKEN", "")).strip()
+        _h = {"Accept": "application/vnd.github.raw",
+              "X-GitHub-Api-Version": "2022-11-28"}
+        if _tok:
+            _h["Authorization"] = "Bearer " + _tok
+        _r = requests.get(
+            "https://api.github.com/repos/Danilo0071/zeus_pwa"
+            "/contents/ponte_muse/planos.json?ref=main",
+            headers=_h, timeout=10)
+        if _r.status_code != 200 or not _r.text \
+                or len(_r.text) > 65536:
+            return None
+        return _r.text
+    except Exception:
+        return None
+
+
 def _vigia_varredura_20min():
     """Uma rodada da varredura do vigia (20 min): garante a chave
     'leque' (so quando o B2 esta legivel e a chave falta — sem ela,
@@ -3906,10 +3933,15 @@ def _vigia_varredura_20min():
                     info = _leque_info_job()
             except Exception:
                 pass
+        _planos = _vigia_planos_texto()
+        _kw_planos = {}
+        _cod = getattr(_VIGIA_MOD.varredura_leque_20min, "__code__", None)
+        if _planos and _cod is not None and "planos" in _cod.co_varnames:
+            _kw_planos = {"planos": _planos}
         resumo = _VIGIA_MOD.varredura_leque_20min(
             _VIGIA_MOD.http_get_padrao, _leque_pares_cache(),
             info.get("origem") or "desconhecido", agora=time.time(),
-            memoria=_VIGIA_VARREDURA_MEMORIA)
+            memoria=_VIGIA_VARREDURA_MEMORIA, **_kw_planos)
         # LEQUE-R2 (trava, b): registra QUANDO cada par foi analisado
         # nesta varredura (score fresco p/ a trava). So os pares
         # desta varredura ganham o ts de agora — score sem ts recente
