@@ -175,6 +175,11 @@ except Exception:
     _VIGIA_MOD = None
 ZEUS_VIGIA_OK = _VIGIA_MOD is not None
 try:
+    import zeus_nao_execucao as _NAO_EXEC_MOD
+except Exception:
+    _NAO_EXEC_MOD = None
+ZEUS_NAO_EXEC_OK = _NAO_EXEC_MOD is not None
+try:
     import zeus_hold as _HOLD_MOD  # P1: HOLD 20% (fora do trade)
 except Exception:
     _HOLD_MOD = None
@@ -4133,6 +4138,7 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
     r_pct = RISCO_R_GRANDE_PCT if grande else RISCO_R_PCT
     fator_risco = _seguro(_fator_risco, saldo_usdt, margem_max_pct) or 1.0  # risk-off: 50% apos sequencia ruim
     risco_usdt = saldo_usdt * r_pct * fator_risco
+    risco_usdt = min(risco_usdt, saldo_usdt * 0.004)  # teto 0,40%: limita, nao rejeita
     teto_margem_pct = MARGEM_GRANDE_MAX_PCT if grande else MAX_CAPITAL_PCT
     teto_notional = saldo_usdt * teto_margem_pct * alav * fator_risco
     if stop_pct and stop_pct > 0:
@@ -6942,6 +6948,19 @@ def _grupo_escrever_campo_estudos(chave, valor):
         return False
 
 
+def _registrar_nao_execucao(job_id, simbolo, lado, gate, motivo, valores=None):
+    """BUY/SELL aprovado que nao virou ordem: evento B2 + Telegram
+    imediato (best-effort, nunca levanta nem atrasa o ciclo)."""
+    if _NAO_EXEC_MOD is None:
+        return None
+    return _NAO_EXEC_MOD.registrar(
+        job_id, simbolo, lado, gate, motivo, valores or {},
+        gravar=lambda ev: _grupo_anexar_lista_estudos("nao_execucoes", ev, 50),
+        notificar=lambda ev: _tg_enviar_com_voz(
+            "nao_execucao: %s %s aprovado nao entrou. Gate=%s. %s (job %s)"
+            % (ev["lado"], ev["simbolo"], ev["gate"], ev["motivo"], ev["job_id"])))
+
+
 def _grupo_registrar_nao_entrada(simbolo, score, limiar, motivo, origem="ciclo"):
     """Uma nao-entrada em 'nao_entradas' (teto 50). Throttle: por
     simbolo, no maximo 1x a cada _NAO_ENTRADA_MIN_SEG, OU imediato
@@ -8140,6 +8159,7 @@ def _trade_executar_entrada_aprovada(ctx):
         qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct)
     if qtd_final <= 0:
         decisao.update({"acao": "WAIT", "motivo": f"Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem ({LEVERAGE}x).", "tamanho": 0})
+        _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "quantidade", decisao["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
         _anotar_decisao(decisao, av)
         _registrar_wait(log_acao, decisao["motivo"], preco)
         return decisao
@@ -8149,6 +8169,7 @@ def _trade_executar_entrada_aprovada(ctx):
         motivo_margem = _motivo_margem_total(saldo_usdt, qtd_final, preco, abertas, margem_max_pct)
         if motivo_margem:
             decisao.update({"acao": "WAIT", "tamanho": 0, "motivo": motivo_margem})
+            _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "margem_total", motivo_margem, {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
             _anotar_decisao(decisao, av)
             _registrar_wait(log_acao, decisao["motivo"], preco)
             return decisao
@@ -8173,6 +8194,7 @@ def _trade_executar_entrada_aprovada(ctx):
                 "acao": "WAIT", "tamanho": 0,
                 "motivo": f"Trava anti-taxa: alvo {tp_pct:.2f}% < {FATOR_TAXA_MIN:g}x custo {custo_pre:.2f}% ou RR < 1:{RR_MINIMO:g}.",
             })
+            _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "anti_taxa_rr", decisao["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
             _anotar_decisao(decisao, av)
             _registrar_wait(log_acao, decisao["motivo"], preco)
             return decisao
@@ -8183,6 +8205,7 @@ def _trade_executar_entrada_aprovada(ctx):
         if sp is not None and sp > MAX_SPREAD_PCT:
             decisao.update({"acao": "WAIT", "tamanho": 0,
                             "motivo": f"Spread de {simbolo} em {sp:.3f}% (> {MAX_SPREAD_PCT:.3f}%): entrada adiada."})
+            _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "spread", decisao["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco, "spread_pct": sp})
             _anotar_decisao(decisao, av)
             _registrar_wait(log_acao, decisao["motivo"], preco)
             return decisao
@@ -8190,6 +8213,7 @@ def _trade_executar_entrada_aprovada(ctx):
     if not fechando and not garantir_alavancagem(simbolo, forcar=True):
         decisao.update({"acao": "WAIT", "tamanho": 0,
                         "motivo": f"Não consegui configurar alavancagem {LEVERAGE}x na Binance; entrada cancelada."})
+        _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "alavancagem", decisao["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
         _anotar_decisao(decisao, av)
         _registrar_wait(log_acao, decisao["motivo"], preco)
         return decisao
@@ -8210,6 +8234,7 @@ def _trade_executar_entrada_aprovada(ctx):
             _seguro(_grupo_registrar_nao_entrada, simbolo, (sinal or {}).get("score"),
                     (sel or {}).get("limiar"), _grupo_reg["motivo"], "grupo_veto")
             decisao.update({"acao": "WAIT", "tamanho": 0, "motivo": _grupo_reg["motivo"]})
+            _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "grupo_veto", _grupo_reg["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
             _anotar_decisao(decisao, av)
             _registrar_wait(log_acao, decisao["motivo"], preco)
             return decisao
@@ -8352,6 +8377,8 @@ def _trade_executar_entrada_aprovada(ctx):
         else:
             motivo_falha = f"Ordem rejeitada pela Binance: {str(ordem)[:120]}"
         decisao.update({"acao": "WAIT", "motivo": motivo_falha, "tamanho": 0})
+        if not fechando:
+            _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "ordem", motivo_falha, {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
         log(f"[Trade] Ordem {acao} {simbolo} rejeitada: {ordem}")
         # P0.4: relata a rejeicao a CEO (erro de execucao).
         _seguro(_ponte_trade_evento, "erro", {
@@ -16644,6 +16671,7 @@ def _ponte_trade_aplicar_entrada(entrega):
                 dados.get("limiar"), motivo, "ponte_trade")
         _seguro(_vigia_gravar_resumo_muse, simbolo,
                 dados.get("vigia_opiniao"), motivo_v)
+        _seguro(_registrar_nao_execucao, job_id, simbolo, lado, "revalidacao", motivo_rej, {"margem_max_pct": margem_max_pct, "stop_pct": veredito.get("stop_pct"), "tp_pct": veredito.get("tp_pct"), "preco": preco})
         log("[PonteTrade] entrada %s %s: %s" % (simbolo, lado, motivo_rej))
         return True
     # Revalidado: executa com dados frescos (mesma cauda do caminho
@@ -16676,6 +16704,7 @@ def _ponte_trade_aplicar_entrada(entrega):
                 dados.get("limiar"), motivo, "ponte_trade")
         _seguro(_vigia_gravar_resumo_muse, simbolo,
                 dados.get("vigia_opiniao"), motivo_v)
+        _seguro(_registrar_nao_execucao, job_id, simbolo, lado, "gatilho", gatilho_erro, {"margem_max_pct": margem_max_pct, "stop_pct": veredito.get("stop_pct"), "tp_pct": veredito.get("tp_pct"), "preco": preco})
         log("[PonteTrade] entrada %s %s: %s" % (simbolo, lado, gatilho_erro))
         return True
     if gatilho_ok:
