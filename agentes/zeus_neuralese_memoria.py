@@ -5,8 +5,8 @@ Fatia 1a (Buffy 15/12): toda licao da equipe vira linha Neuralese
 L=(erro->causa->regra->prova) com:
 - teto de tamanho por campo (LIMITE_CAMPO): texto bruto nao inunda
   o cofre, a licao cabe no contexto e no orcamento;
-- dedupe por chave (erro+causa normalizados, sem acento/caixa): a
-  mesma licao nao e gravada duas vezes; devolve a existente;
+- dedupe por chave exata (erro+causa apos compactar): a mesma licao
+  nao e gravada duas vezes; textos apenas parecidos ficam separados;
 - ler de volta antes de decidir: so devolve ok=True se a licao foi
   gravada e relida por ID com prova real (ok=True fonte=r2|b2 id=LC-...);
 - leitura para decisao (contexto_licoes): busca por tema (R2 primeiro)
@@ -16,8 +16,7 @@ Usa o caminho real do cofre: zeus_neuralese + zeus_licoes +
 adaptadores. Nada de arquivo local, nada de id inventado.
 Trade intocado: este modulo nao le nem escreve nada do trader.
 """
-import hashlib
-import unicodedata
+import json
 
 try:
     from agentes.zeus_adaptadores_licoes import criar_adaptadores
@@ -38,12 +37,6 @@ LIMITE_CAMPO = 160          # chars por campo (erro/causa/regra)
 LIMITE_BUSCA = 200          # licoes olhadas no dedupe
 
 
-def _norm(texto):
-    t = unicodedata.normalize("NFKD", str(texto or ""))
-    t = "".join(c for c in t if not unicodedata.combining(c))
-    return " ".join(t.lower().split())
-
-
 def compactar(texto, limite=LIMITE_CAMPO):
     """1 linha, espacos colapsados, no maximo `limite` chars."""
     t = " ".join(str(texto or "").split())
@@ -55,9 +48,9 @@ def compactar(texto, limite=LIMITE_CAMPO):
 
 
 def chave_licao(erro, causa):
-    """Chave estavel do dedupe: erro+causa normalizados."""
-    base = _norm(erro) + "|" + _norm(causa)
-    return hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
+    """Chave exata sem normalizacao ou colisao de hash."""
+    return json.dumps([str(erro or ""), str(causa or "")],
+                      ensure_ascii=False, separators=(",", ":"))
 
 
 def _chave_da_licao(licao):

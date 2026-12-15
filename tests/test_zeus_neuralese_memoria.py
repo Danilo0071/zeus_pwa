@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, "agentes")
 import zeus_neuralese as nl
 import zeus_neuralese_memoria as mem
+import zeus_licoes as zl
 
 
 class CofreFalso:
@@ -80,13 +81,16 @@ def test_mesma_licao_nao_grava_duas_vezes():
     assert len(gravadas) == 1
 
 
-def test_dedupe_ignora_caixa_espacos_e_acento():
+def test_texto_apenas_normalizado_diferente_nao_e_dedupe_exato():
     cofre, espelho = CofreFalso(), EspelhoFalso()
     r1 = _reg(cofre, espelho, erro="Ação apagada", causa="Sem base")
-    r2 = _reg(cofre, espelho, erro="acao   apagada", causa="sem BASE")
-    assert r2["duplicada"] is True and r2["id"] == r1["id"]
-    assert mem.chave_licao("Ação apagada", "Sem base") == \
-        mem.chave_licao("acao apagada", "sem base")
+    r2 = _reg(cofre, espelho, erro="acao apagada", causa="sem BASE")
+    assert r1["ok"] and r2["ok"]
+    assert r2["duplicada"] is False and r2["id"] != r1["id"]
+    assert mem.chave_licao("Ação apagada", "Sem base") != \
+        mem.chave_licao("acao apagada", "sem BASE")
+    assert nl.decodificar(r1["neuralese"])["erro"] == "Ação apagada"
+    assert nl.decodificar(r2["neuralese"])["erro"] == "acao apagada"
 
 
 def test_campos_grandes_sao_compactados_no_limite():
@@ -155,23 +159,29 @@ def test_contexto_sem_funcoes_e_vazio():
     assert mem.contexto_licoes(None, None, "licao") == []
 
 
-def test_licao_similar_atualiza_problema_e_prova_ok():
-    # Regressao 15/12: dedup preservava o problema antigo e o handler
-    # conferia a releitura contra o texto pedido -> toda licao similar
-    # seguinte falhava "releitura divergiu nos campos: problema".
+def test_licoes_aproximadas_preservam_textos_e_prova_exata():
+    # Regressao do PR #370: problema/causa parecidos, mas nao identicos,
+    # precisam ocupar IDs distintos para a releitura provar o texto pedido.
     cofre, espelho = CofreFalso(), EspelhoFalso()
     causa = "merge_sem_registrar_reler_licao_no_cofre"
     regra = "merge_so_com_prova_ok_fonte_id_registrada_pelo_codigo"
-    r1 = _reg(cofre, espelho,
-              erro="missao_sem_prova_pr355_rota_persistencia_licao_sem_pr_novo",
-              causa=causa, regra=regra)
+    erro1 = "missao_sem_prova_pr355_rota_persistencia_licao_sem_pr_novo"
+    erro2 = "missao_sem_prova_pr363_rota_persistencia_licao_store_local"
+    assert zl._similaridade(erro1 + " " + causa,
+                            erro2 + " " + causa) >= zl.LIMIAR_DUPLICADO
+    r1 = _reg(cofre, espelho, erro=erro1, causa=causa, regra=regra)
     assert r1["ok"] is True
-    r2 = _reg(cofre, espelho,
-              erro="missao_sem_prova_pr363_rota_persistencia_licao_store_local",
-              causa=causa, regra=regra)
+    r2 = _reg(cofre, espelho, erro=erro2, causa=causa, regra=regra)
     assert r2["ok"] is True, r2
-    assert r2["id"] == r1["id"]
+    assert r2["id"] != r1["id"]
+    assert r2["duplicada"] is False
     gravadas = cofre.baixar("memoria/licoes.json")
-    assert len(gravadas) == 1
-    assert gravadas[0]["problema"] == \
-        "missao_sem_prova_pr363_rota_persistencia_licao_store_local"
+    assert len(gravadas) == 2
+    assert [(l["problema"], l["causa_raiz"]) for l in gravadas] == [
+        (erro1, causa), (erro2, causa)]
+    assert nl.decodificar(r1["neuralese"])["erro"] == erro1
+    assert nl.decodificar(r2["neuralese"])["erro"] == erro2
+    # Repetir o pedido exato continua idempotente e retorna a mesma identidade.
+    r3 = _reg(cofre, espelho, erro=erro2, causa=causa, regra=regra)
+    assert r3["ok"] and r3["duplicada"] is True and r3["id"] == r2["id"]
+    assert len(cofre.baixar("memoria/licoes.json")) == 2
