@@ -220,6 +220,62 @@ _ACAO_PR = re.compile(
     r"(?:pr\s*)?#(\d+)\b[^.\n]{0,40}?\b(aprovado|mergear|fechar)\b",
     re.I)
 _REF_QUALQUER = re.compile(r"\(ref [^)]*\)")
+# Persistencia de licao SEM PR novo (15/12, #157/7750556635): a
+# missao "salvar licao Neuralese, ler de volta B2/R2, postar
+# ok/fonte/id" caia em _tarefa porque _TAREFA_CODIGO casa
+# "salvar" e nao havia rota deterministica p/ o handler real --
+# Zeus inventou agentes/lesson_store.py+lesson.json (PR #363) e,
+# na repeticao, PR #365. Com "sem PR novo" + licao/persistencia
+# + prova/B2/R2, executa o handler real via autonomia e so
+# comenta a prova; NUNCA vira tarefa de codigo/PR.
+_SEM_PR_NOVO = re.compile(
+    r"\b(sem|nao|nunca)\b[^.\n]{0,30}\b(pr novo|novo pr|"
+    r"abrir pr|criar pr|arquivo novo)\b|\bsem pr\b", re.I)
+_PERSISTENCIA_LICAO = re.compile(
+    r"\b(persistencia|licao|neuralese)\b", re.I)
+_PROVA_LICAO = re.compile(
+    r"(ok/fonte/id|ok=true fonte=|\bb2/r2\b|\br2/b2\b|"
+    r"ler de volta|leitura de volta|\breler\b)", re.I)
+_PROVA_LICAO_VALIDA = re.compile(
+    r"^ok=True fonte=(r2|b2) id=(LC-\d{8}-\d{6}-[0-9A-F]{4})$")
+
+
+def _eh_persistencia_licao(corpo: str) -> bool:
+    t = _norm(corpo)
+    return bool(_SEM_PR_NOVO.search(t)
+                and _PERSISTENCIA_LICAO.search(t)
+                and _PROVA_LICAO.search(t))
+
+
+def _campos_licao(corpo: str):
+    """(erro, causa, regra) da missao: explicitos erro=/causa=/
+    regra= ou L=(erro->causa->regra...); sem eles, tokens
+    deterministicos do tema citado -- nunca texto da LLM."""
+    t = _norm(corpo)
+    explicitos = {}
+    for campo in ("erro", "causa", "regra"):
+        m = re.search(r"\b%s\s*=\s*([^;\n)]+)" % campo, t)
+        if m:
+            explicitos[campo] = re.sub(
+                r"[^a-z0-9]+", "_", m.group(1).strip()).strip("_")
+    if len(explicitos) == 3 and all(explicitos.values()):
+        return (explicitos["erro"], explicitos["causa"],
+                explicitos["regra"])
+    m = re.search(r"l=\(([^)]+)\)", t)
+    if m:
+        partes = [re.sub(r"[^a-z0-9]+", "_", x.strip()).strip("_")
+                  for x in re.split(r"->|\u2192", m.group(1))]
+        partes = [x for x in partes if x and x != "prova"]
+        if len(partes) >= 3:
+            return tuple(partes[:3])
+    m = re.search(r"licao[^.\n]{0,80}?\b(?:da|do|de)\s+"
+                  r"([a-z0-9 ]{3,40}?)(?:,|\.| ler| e postar|$)", t)
+    tema = re.sub(r"[^a-z0-9]+", "_",
+                  (m.group(1) if m else "persistencia")).strip("_")
+    return (tema + "_sem_prova_persistida",
+            "missao_sem_pr_sem_handler_real_executado",
+            "executar_handler_real_reler_b2_r2_postar_ok_fonte_id")
+
 _LICAO = re.compile(r"\b(li[çc][aã]o|aprovado|reprovado|erro foi|"
                     r"nunca mais|da pr[oó]xima)\b", re.I)
 # Prova/status NUNCA depende de LLM (13/12: conversa caia na LLM,
@@ -721,6 +777,15 @@ class AgenteEquipe:
                 cid)
             return "aprovado_claude" if r.get("ok") \
                 else "aprovado_claude_erro"
+        # Persistencia SEM PR novo ANTES de _ACAO_PR/_tarefa: o
+        # comentario composto "APROVADO+MERGE #355 ... Zeus
+        # proxima missao SEM PR novo: persistencia licao" era
+        # engolido pela acao de PR (main atual) ou virava PR
+        # novo (runtime sem o guard). Executa handler real e
+        # comenta so a prova; falha = erro exato, sem id falso.
+        if autor in ("Muse", "Manos", "Toqi", "Danilo") \
+                and _eh_persistencia_licao(corpo):
+            return self._persistencia_licao(corpo, cid)
         # Merge/fechar PR existente: roteia deterministico ANTES de
         # _eh_tarefa_codigo; so Muse dispara (cerca do aprovar_pr).
         _acao = _ACAO_PR.search(_norm(corpo))
@@ -779,6 +844,42 @@ class AgenteEquipe:
                                 "neste ciclo, respondo deterministico "
                                 "pra nao ficar em silencio."), cid)
         return "conversa"
+
+    def _persistencia_licao(self, corpo: str, cid=0) -> str:
+        """Missao sem PR: registrar+reler pelo handler REAL
+        (autonomia.registrar_e_reler_licao -> zeus_neuralese) e
+        comentar ok/fonte/id + texto lido. Sem autonomia/handler
+        ou com falha: erro exato no comentario, nada criado."""
+        executar = getattr(self.autonomia,
+                           "registrar_e_reler_licao", None)
+        if not callable(executar):
+            self._comentar(
+                "Persistencia de licao nao executada: autonomia/"
+                "handler real nao ligado (registrar_e_reler_licao "
+                "ausente em agentes/zeus_github_autonomia.py). "
+                "Sem PR novo, sem arquivo local, sem id inventado.",
+                cid)
+            return "persistencia_licao_erro"
+        erro, causa, regra = _campos_licao(corpo)
+        try:
+            r = executar(erro, causa, regra)
+        except Exception as exc:
+            r = {"ok": False, "erro": "%s: %s"
+                 % (type(exc).__name__, exc)}
+        prova = "ok=True fonte=%s id=%s" % (
+            (r or {}).get("fonte"), (r or {}).get("id"))
+        if (r or {}).get("ok") and _PROVA_LICAO_VALIDA.match(prova):
+            self._comentar(
+                "Licao persistida e relida do cofre. Prova: %s\n"
+                "Texto lido: %s" % (prova, r.get("neuralese") or ""),
+                cid)
+            return "persistencia_licao"
+        self._comentar(
+            "Persistencia de licao falhou: %s. Sem PR novo, sem "
+            "arquivo local, sem id inventado."
+            % str((r or {}).get("erro")
+                  or "handler nao confirmou ok/fonte/id")[:400], cid)
+        return "persistencia_licao_erro"
 
     def _arquivos_citados(self, corpo: str):
         """Caminhos de arquivo citados na ordem (agentes/x.py,
@@ -1063,6 +1164,7 @@ class AgenteEquipe:
         for c in lote:
             _corpo = (c.get("body") or "")[:MAX_CHARS_COMENTARIO]
             if (_eh_tarefa_codigo(_corpo)
+                    and not _eh_persistencia_licao(_corpo)
                     and not acao_proibida(_corpo)
                     and not pergunta_status_equipe(_corpo)):
                 pesadas += 1
