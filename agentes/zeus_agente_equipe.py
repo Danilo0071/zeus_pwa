@@ -653,6 +653,21 @@ def responder_comando_equipe(texto: str, comentar):
             "issue como agente.")
 
 
+def _erro_llm_sanitizado(exc) -> str:
+    """Tipo + mensagem da excecao, 1 linha, sem segredo, teto 200."""
+    try:
+        msg = "%s: %s" % (type(exc).__name__, exc)
+    except Exception:
+        msg = type(exc).__name__
+    msg = re.sub(r"\s+", " ", msg).strip()
+    msg = re.sub(
+        r"(\b(?:gh[pousr]_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]+|"
+        r"Bearer\s+\S+)|\b(?:token|senha|password|secret|api_key|"
+        r"binance_[A-Za-z_]+)\s*[:=]\s*\S+)",
+        "[redigido]", msg, flags=re.I)
+    return msg[:200]
+
+
 class AgenteEquipe:
     def __init__(self, storage: dict, api, llm, autonomia=None,
                  relogio=time.time, registrar_licao=None,
@@ -1092,15 +1107,17 @@ class AgenteEquipe:
                 titulo, arquivos = self._gerar_arquivos(corpo, feedback,
                                                         licoes_extra)
             except Exception as exc:
-                self.s["ultimo_erro_llm"] = \
-                    f"{type(exc).__name__}: {exc}"[:200]
+                _erro_ex = _erro_llm_sanitizado(exc)
+                self.s["ultimo_erro_llm"] = _erro_ex
                 if tentativa == 1:
-                    feedback = "- JSON inválido ou sem arquivos; " \
-                               "responda só o JSON pedido"
+                    feedback = ("- o gerador falhou antes da proposta (%s); "
+                                "responda SOMENTE JSON valido com "
+                                "{titulo, arquivos}" % _erro_ex)
                     continue
                 self._comentar("Não consegui gerar arquivos válidos "
-                               "pra essa tarefa (2 tentativas). "
-                               "Nada foi criado; reformula ou "
+                               "pra essa tarefa (2 tentativas). Erro exato: "
+                               + _erro_ex +
+                               ". Nada foi criado; reformula ou "
                                "divide em fatia menor.", cid)
                 return "tarefa_invalida"
             r = self.autonomia.propor(titulo, corpo[:500], arquivos)
