@@ -57,7 +57,7 @@ _PREFIXO = "L=("
 _SUFIXO = ")"
 
 # Escape de passagem única. Só estes caracteres escapam; qualquer
-# outro depois de "\" é erro (nada de aceitar escape inventado).
+# outro depois de "\\" é erro (nada de aceitar escape inventado).
 _ESCAPES = {
     "\\": "\\\\",
     _SEPARADOR: "\\" + _SEPARADOR,
