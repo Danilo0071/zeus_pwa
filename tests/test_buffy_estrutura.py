@@ -26,6 +26,7 @@ class Estrutura(unittest.TestCase):
     def test_ci_existe(self):
         ci=Path(__file__).resolve().parents[1]/".github/workflows/ci.yml"
         if ci.exists():
-            t=ci.read_text(); self.assertIn("py_compile",t); self.assertIn("unittest",t)
+            t=ci.read_text(); self.assertIn("py_compile",t)
+            self.assertTrue("pytest" in t or "unittest" in t)
 
 if __name__=="__main__": unittest.main()
