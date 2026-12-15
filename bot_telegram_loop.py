@@ -8435,6 +8435,8 @@ _PLANO_VAGA_TROCA_TS = [0.0]  # ultima troca de vaga por plano (anti-churn)
 _PLANO_SINAL_CACHE = {}  # par -> (ts, sinal demo) cache 60s
 _PLANO_AVISO_TS = {}  # par -> ts do ultimo aviso visivel (throttle)
 _PLANO_VAZIO_LOG_TS = [0.0]
+_PLANO_REAL_CACHE = {}  # par -> (ts, vol/funding reais) cache 60s
+_PLANO_REPLANO_TS = [0.0]  # aviso visivel: nenhum plano na zona
 
 
 def _plano_sinal_real(par):
@@ -8446,6 +8448,9 @@ def _plano_sinal_real(par):
     Preco de execucao continua o da demo (_preco_atual). Falha de
     rede = {} e o chamador usa o sinal demo (fail-safe). Nunca levanta.
     """
+    _c = _PLANO_REAL_CACHE.get(par)
+    if _c and time.time() - _c[0] < 60:
+        return dict(_c[1])
     try:
         r = requests.get("https://fapi.binance.com/fapi/v1/klines",
                          params={"symbol": par, "interval": "15m",
@@ -8465,6 +8470,7 @@ def _plano_sinal_real(par):
         if r2.status_code == 200:
             out["funding_pct"] = float(
                 r2.json().get("lastFundingRate", 0.0) or 0.0) * 100.0
+        _PLANO_REAL_CACHE[par] = (time.time(), dict(out))
         return out
     except Exception:
         return {}
@@ -8520,6 +8526,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
         leque_lista = list(_leque_pares_cache() or [])
         leque = set(leque_lista)
         abertos = {x["simbolo"] for x in (abertas or [])}
+        _fora = []
         if len(abertos) >= MAX_POSICOES_ABERTAS:
             return None
         for plano in planos:
@@ -8536,6 +8543,19 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 # Bloqueio de UM plano nao mata o ciclo: os proximos
                 # planos armados ainda sao avaliados neste mesmo ciclo.
                 continue
+            # PRECO PRIMEIRO: fora da zona nao gasta sinal demo nem
+            # vol/funding real (4 planos x 2 req a cada ciclo atrasava
+            # e podia rate-limitar justamente o toque na zona).
+            preco = _preco_atual(par) or 0.0
+            if not (plano["zona_min"] <= preco <= plano["zona_max"]):
+                _dist = ((plano["zona_min"] / preco - 1.0) * 100.0
+                         if preco and preco < plano["zona_min"] else
+                         (preco / plano["zona_max"] - 1.0) * 100.0
+                         if preco else 999.0)
+                _fora.append("%s %s preco %.6g zona %.6g-%.6g dist %+.2f%%"
+                             % (lado, par, preco, plano["zona_min"],
+                                plano["zona_max"], _dist))
+                continue
             sinal = (sinais or {}).get(par)
             if not sinal:
                 _cache = _PLANO_SINAL_CACHE.get(par)
@@ -8545,13 +8565,12 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     sinal = calcular_sinal_tecnico(par)
                     if sinal:
                         _PLANO_SINAL_CACHE[par] = (agora, sinal)
-            if not sinal:
-                log("[PlanoExec] %s %s sem sinal demo (klines) - "
-                    "plano nao avaliado." % (lado, par))
-                continue
-            sinal = dict(sinal)
+            # Na zona, sinal demo ausente NAO mata o plano: vol/funding
+            # reais + preco demo bastam p/ avaliar; score 0 nao barra e
+            # todos os portoes de execucao seguem valendo.
+            sinal = dict(sinal or {"score": 0, "preco": preco})
             sinal.update(_plano_sinal_real(par))  # vol/funding reais
-            preco = _preco_atual(par) or sinal.get("preco") or 0.0
+            preco = preco or sinal.get("preco") or 0.0
             custo = _custo_total_taxas_pct(lado, sinal.get("funding_pct"))
             ok, motivo, rr = _PLANO_EXEC_MOD.avaliar_plano(
                 plano, preco, sinal.get("vol_ratio"),
@@ -8674,7 +8693,23 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                                   "origem": "plano_armado"},
                    "margem_max_pct": plano["margem_max_pct"],
                    "stop_tp_origem": "plano_armado"}
-            return _trade_executar_entrada_aprovada(ctx)
+            _dec = _trade_executar_entrada_aprovada(ctx)
+            if not (_dec or {}).get("tamanho"):
+                # Rejeicao transitoria (spread/grupo/ordem) nao trava
+                # o plano 900s: retry em 180s, ainda na zona.
+                _PLANO_EXEC_TENTATIVA[par] = agora - 720
+            return _dec
+        if _fora and len(_fora) == len(planos) and not abertos \
+                and agora - _PLANO_REPLANO_TS[0] >= 900:
+            # Nenhum plano na zona e sem posicao = trade parado por
+            # plano vencido/estreito: aviso VISIVEL p/ equipe
+            # replanejar com preco fresco, nao silencio/log local.
+            _PLANO_REPLANO_TS[0] = agora
+            _p0 = planos[0]
+            _plano_aviso_visivel(
+                _p0["par"], _p0["lado"], "plano_fora_zona_replanejar",
+                "nenhum plano na zona, sem posicao: " + " | ".join(_fora),
+                {"preco": None}, agora)
         return None
     except Exception as exc:
         log("[PlanoExec] falha (ciclo normal segue): %s" % exc)
