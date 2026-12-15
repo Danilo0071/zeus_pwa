@@ -431,7 +431,12 @@ def aprender_da_conversa(session_id: str, limite: int = 20, llm_fn=None,
             try:
                 pergunta = fato.get("pergunta") or fato.get("p") or ""
                 resposta = fato.get("resposta") or fato.get("r") or pergunta
-                salvar(pergunta, resposta)
+                resultado = salvar(pergunta, resposta)
+                confirmado = (resultado is True or
+                              (isinstance(resultado, tuple) and bool(resultado) and resultado[0] is True) or
+                              (isinstance(resultado, str) and resultado.startswith("Aprendido e guardado no cofre")))
+                if not confirmado:
+                    raise RuntimeError(f"Gravacao nao confirmada: {resultado}")
                 salvos.append(fato)
             except Exception as e:
                 return {"session_id": session_id, "analisadas": len(mensagens),
@@ -528,8 +533,11 @@ def consolidar_memoria(ler_memoria=None, salvar_memoria=None,
                 "erro": "B2 indisponível: não consegui fazer o backup. "
                         "Nada foi regravado."}
     try:
-        gravar(backup_key, json.dumps(fatos, ensure_ascii=False, indent=1),
-               "application/json; charset=utf-8")
+        resultado = gravar(backup_key, json.dumps(fatos, ensure_ascii=False, indent=1),
+                           "application/json; charset=utf-8")
+        if (resultado is False or (isinstance(resultado, tuple) and resultado and resultado[0] is False)
+                or (isinstance(resultado, str) and resultado.startswith("Nao consegui"))):
+            raise RuntimeError("backup recusado")
     except Exception as e:
         return {"antes": len(fatos), "depois": len(fatos),
                 "removidos": 0, "backup": "",
@@ -538,10 +546,13 @@ def consolidar_memoria(ler_memoria=None, salvar_memoria=None,
     # 2) Só agora regrava a memória consolidada.
     try:
         if salvar_memoria is not None:
-            salvar_memoria(mantidos)
+            resultado = salvar_memoria(mantidos)
         else:
-            gravar(MEMORIA_KEY, json.dumps(mantidos, ensure_ascii=False, indent=1),
-                   "application/json; charset=utf-8")
+            resultado = gravar(MEMORIA_KEY, json.dumps(mantidos, ensure_ascii=False, indent=1),
+                               "application/json; charset=utf-8")
+        if (resultado is False or (isinstance(resultado, tuple) and resultado and resultado[0] is False)
+                or (isinstance(resultado, str) and resultado.startswith("Nao consegui"))):
+            raise RuntimeError("regravacao recusada")
     except Exception as e:
         return {"antes": len(fatos), "depois": len(fatos),
                 "removidos": 0, "backup": backup_key,
