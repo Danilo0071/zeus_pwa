@@ -15,7 +15,15 @@ jobs:
         run: |
           python -m py_compile bot_telegram_loop.py app.py
           python -m compileall -q agentes tests
-      - name: testes unitarios
+      - name: pytest (instala)
+        run: python -m pip install --quiet pytest
+      - name: testes unitarios (um arquivo por vez: isola sys.modules)
         env:
           PYTHONPATH: ".:agentes"
-        run: python -m unittest discover -s tests -v
+        run: |
+          falhas=0
+          for t in tests/test_*.py; do
+            echo "== $t"
+            python -m pytest -q "$t" || falhas=1
+          done
+          exit $falhas
