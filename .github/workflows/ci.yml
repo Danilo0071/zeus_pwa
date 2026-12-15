@@ -1,0 +1,21 @@
+name: CI minimo
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  compile-e-testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: py_compile (bot, app, agentes, tests)
+        run: |
+          python -m py_compile bot_telegram_loop.py app.py
+          python -m compileall -q agentes tests
+      - name: testes unitarios
+        env:
+          PYTHONPATH: ".:agentes"
+        run: python -m unittest discover -s tests -v

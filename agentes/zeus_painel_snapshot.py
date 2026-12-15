@@ -103,9 +103,22 @@ def _posicao_enxuta(p):
     }
 
 
+def _vida_enxuta(vida, ts, pos_lista):
+    if not isinstance(vida, dict):
+        vida = {}
+    commit = str(vida.get("commit") or "desconhecido")[:40]
+    ciclo = vida.get("ciclo")
+    return {
+        "ts": int(_num(vida.get("ts")) or ts),
+        "commit": commit,
+        "ciclo": int(ciclo) if _num(ciclo) is not None else None,
+        "posicoes": (len(pos_lista) if pos_lista is not None else None),
+    }
+
+
 def montar_snapshot(saldo=None, saldo_ts=None, posicoes=None,
                     leque=None, historico=None, meta_dia=None,
-                    agora=None):
+                    agora=None, vida=None):
     """Snapshot dict pronto p/ gravar. posicoes=None = leitura da
     Binance falhou (desconhecida, nunca 'nenhuma'); [] = sem posicao.
     Numeros ausentes vao None — nunca inventados."""
@@ -145,6 +158,7 @@ def montar_snapshot(saldo=None, saldo_ts=None, posicoes=None,
         "leque": pares[:4],
         "meta_dia": meta,
         "historico": hist,
+        "vida": _vida_enxuta(vida, ts, pos_lista),
     }
 
 
@@ -180,6 +194,7 @@ def bloco_do_snapshot(snap):
         "lido_as": _hora_br(ts) if ts else None,
         "_stale_ts": _hora_br(ts) if ts else "snapshot",
         "_fonte": "snapshot GitHub",
+        "vida": snap.get("vida"),
     }
 
 
