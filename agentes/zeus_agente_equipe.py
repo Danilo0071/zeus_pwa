@@ -460,16 +460,39 @@ def assinatura(corpo: str) -> str:
 _OUTRO_DESTINATARIO = re.compile(
     r"^\s*(?:\*\*[^*]{1,40}:\*\*\s*)?"
     r"(?:ola|oi|e ai|bom dia|boa tarde|boa noite)?[,\s!]*"
-    r"(manos|toqi|muse|danilo)\b\s*[,!:.\-—]", re.I)
+    r"(manos|toqi|buffy|muse|danilo)\b\s*[,!:.\-—]", re.I)
 _ZEUS_VOCATIVO = re.compile(
     r"(^|[.!?\n]\s*)zeus\s*[:,]|^\s*(?:\*\*[^*]{1,40}:\*\*\s*)?zeus\b",
     re.I | re.M)
+# Exclusao explicita (15/12 19:14): "Zeus fora das tarefas da
+# checklist" num comentario de atribuicao a Toqi/Buffy disparou o
+# fallback assinatura+tarefa e o Zeus iniciou o item 5, dono Toqi
+# (comentarios 7751613602/7751659570 -> ack 7751670968). Exclusao
+# explicita vence qualquer outro gatilho do mesmo comentario.
+_ZEUS_FORA = re.compile(
+    r"\bzeus\s+(?:fora\b|nao\s+(?:participa|pega|assume)\b"
+    r"|nao\s+esta\b[^.\n]{0,30}\b(?:tarefa|checklist|item)\b"
+    r"|sem\s+(?:tarefa|item)\b|excluido\b)")
+# Atribuicao de item/tarefa a outro integrante no corpo (apos a
+# assinatura de quem escreve): "Toqi: item 5", "Buffy item 6",
+# "item 5 para a Toqi". Sem vocativo ao Zeus, nao e chamado dele;
+# o fallback assinatura+missao/tarefa nao pode capturar. A
+# assinatura inicial e removida antes: "**Toqi:** primeira missao"
+# e delegacao DA Toqi (chamado legitimo), nao atribuicao A Toqi.
+_ATRIBUICAO_OUTRO = re.compile(
+    r"\b(?:toqi|buffy|manos)\b[^.\n]{0,30}"
+    r"\b(?:item|tarefa|missao|fatia)\b"
+    r"|\b(?:item|tarefa|missao|fatia)\b[^.\n]{0,30}"
+    r"\b(?:toqi|buffy|manos)\b")
+_ASSINATURA_INICIAL = re.compile(r"^\s*\*\*[^*]{1,40}:\*\*\s*")
 
 
 def enderecado_ao_zeus(corpo: str) -> bool:
     corpo = corpo or ""
     if _APROVADO_CLAUDE.match(corpo):
         return True  # aprovacao delegada e chamado deterministico
+    if _ZEUS_FORA.search(_norm(corpo)):
+        return False  # exclusao explicita vence o resto
     # Briefing enderecado a outro integrante so vira chamado se
     # tambem houver vocativo direto ao Zeus ("Zeus, ...").
     if _OUTRO_DESTINATARIO.match(_norm(corpo)) \
@@ -491,6 +514,12 @@ def enderecado_ao_zeus(corpo: str) -> bool:
                  r"executa|roda|testa|prova|salva|registra)\b",
                  _norm(corpo)):
         return True
+    # Atribuicao a outro integrante sem vocativo ao Zeus (os
+    # gatilhos explicitos acima ja teriam retornado True): o
+    # fallback abaixo nao captura tarefa alheia.
+    sem_assinatura = _ASSINATURA_INICIAL.sub("", _norm(corpo))
+    if _ATRIBUICAO_OUTRO.search(sem_assinatura):
+        return False
     # Assinatura da equipe + missao/tarefa/fatia/sua vez no
     # inicio: "Toqi: primeira missao: investigue..." e chamado
     # mesmo sem vocativo Zeus (falha real 14/12).
