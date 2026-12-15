@@ -3,6 +3,7 @@
 Usa zeus_neuralese_memoria (registrar_licao_equipe/contexto_licoes) e o
 AgenteEquipe, com o mesmo contrato do bot: a 1a tentativa erra, a licao
 vai para o cofre, e a 2a tentativa recebe a licao relida e acerta.
+Alem disso, o comentario da chamada mostra ok/fonte/id da gravacao.
 """
 import copy
 import json
@@ -69,8 +70,15 @@ def test_agente_usa_cofre_real_e_nao_repete():
                                "arquivos": {"agentes/zeus_licoes.py": "x = 1\n"}})
         return json.dumps({"titulo": "t", "arquivos": {"bot/x.py": "x = 1\n"}})
 
+    posts = []
+
+    def _api(*a):
+        if len(a) >= 3 and isinstance(a[2], dict):
+            posts.append(a[2].get("body") or "")
+        return {"id": 1}
+
     ag = eq.AgenteEquipe(
-        {}, lambda *a: {"id": 1}, llm, aut,
+        {}, _api, llm, aut,
         registrar_licao=lambda erro, causa, regra, prova:
             mem.registrar_licao_equipe(cofre.baixar, cofre.salvar, erro,
                                        causa, regra, b2_listar=cofre.listar,
@@ -88,3 +96,5 @@ def test_agente_usa_cofre_real_e_nao_repete():
     assert gravadas, "nada no cofre"
     assert aut.tentativas[0] == ["bot/x.py"]
     assert aut.tentativas[1] == ["agentes/zeus_licoes.py"]
+    assert any("Licao gravada no cofre antes do retry: ok=True fonte=" in p
+               and "id=LC-" in p for p in posts), posts
