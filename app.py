@@ -8999,6 +8999,11 @@ def zf_b2_get_v2(chave: str) -> bytes:
         from zeus_r2_espelho import baixar as _r2_baixar
         _r2_estado, _r2_dados = _r2_baixar(
             chave, getenv=lambda n: _zf_secret_limpo(n, ""), log_fn=log)
+        try:
+            from zeus_b2_backoff import registrar_estado_r2 as _reg_r2
+            _reg_r2(_r2_estado)
+        except Exception:
+            pass
         if _r2_estado == "ok":
             return _r2_dados
         return None
@@ -9024,7 +9029,25 @@ def zf_b2_get_v2(chave: str) -> bytes:
         _dados = None
     if _dados is not None:
         return _dados
-    return _tentar_b2()
+    try:
+        from zeus_b2_backoff import bloqueado as _b2_bloq
+        from zeus_b2_backoff import estado_r2 as _b2_estado
+        from zeus_b2_backoff import registrar_falha_b2 as _b2_falha
+        if _b2_bloq():
+            raise RuntimeError("B2 em backoff (cap Classe B); R2 estado=%s" % (_b2_estado() or "?"))
+    except RuntimeError:
+        raise
+    except Exception:
+        _b2_falha = None
+    try:
+        return _tentar_b2()
+    except Exception as _e_b2:
+        try:
+            if _b2_falha:
+                _b2_falha(_e_b2)
+        except Exception:
+            pass
+        raise
 
 
 def zf_b2_list_v2(prefixo: str = "", limite: int = 40) -> list[tuple[str, int]]:
