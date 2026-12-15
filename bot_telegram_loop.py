@@ -14835,6 +14835,15 @@ def _agente_equipe_ciclo():
             if metodo == "POST":
                 return cliente.comentar_equipe((payload or {}).get("body", ""))
             raise ValueError("metodo fora do canal da equipe: %s" % metodo)
+        def _reg_licao(erro, causa, regra, prova):
+            """Item 6 (Buffy 15/12): grava a licao em Neuralese no cofre
+            real (B2/R2). Sem o modulo, o agente segue como antes."""
+            if _NEURALESE_MEM_MOD is None:
+                return None
+            return _NEURALESE_MEM_MOD.registrar_licao_equipe(
+                b2_baixar, b2_salvar, erro, causa, regra,
+                b2_listar=b2_listar)
+
         agente = _AGENTE_EQUIPE_MOD.AgenteEquipe(
             _AGENTE_EQUIPE_STORAGE, _api,
             lambda prompt: _assistente_llm_fn(prompt, "agente_equipe"),
