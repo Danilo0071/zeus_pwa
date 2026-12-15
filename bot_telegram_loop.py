@@ -3492,8 +3492,14 @@ def _vetos_sinal(lado, sinal):
         return f"volatilidade baixa demais (ATR {sinal['atr_pct']}% < {piso_atr:.2f}%): não cobre as taxas"
     if EXIGIR_TENDENCIA_ALINHADA:
         dirn = 1 if lado == "BUY" else -1
-        if sinal.get("tend_15m") != dirn or sinal.get("tend_1h") != dirn:
-            return "tendência 15m/1h não alinhada com a direção da entrada"
+        if sinal.get("tend_1h") != dirn:
+            return "tendência 1h não alinhada com a direção da entrada"
+        # 15m contra = correcao dentro da tendencia 1h: score forte
+        # (|score|>=3) entra (antecipar, nao esperar 15m virar e pagar
+        # o topo); score fraco segue barrado. Gates vol/RR/funding/
+        # anti-esticar intactos abaixo.
+        if sinal.get("tend_15m") != dirn and abs(int(sinal.get("score", 0))) < SCORE_FORTE:
+            return "tendência 15m não alinhada e score fraco"
     e200 = sinal.get("ema200_1h")
     if EXIGIR_EMA200_1H and e200:
         preco_ref = sinal.get("preco") or 0.0
@@ -3856,7 +3862,16 @@ def _vigia_sugestao_prompt(resumo, info):
                           "(volume 24h US$ %.0f)." % (
                               m["par"], m.get("variacao_24h_pct") or 0.0,
                               m.get("volume_24h_usdt") or 0.0))
-    linhas.append("Escaneados: %d pares liquidos; analisados a fundo: %d; "
+    for m in (resumo.get("mira") or []):
+        linhas.append("Na mira %s %s: falta %s%s%s." % (
+            m.get("par"), m.get("lado") or "?", m.get("gate_faltante") or "?",
+            (" distancia zona %.2f%%" % m["distancia_zona_pct"])
+            if m.get("distancia_zona_pct") is not None else "",
+            (" catalisador: %s" % (m.get("catalisador") or {}).get("motivo"))
+            if m.get("catalisador") else ""))
+    if resumo.get("gate_contagem"):
+        linhas.append("Gates que barraram: %s." % resumo["gate_contagem"])
+    linhas.append("Escaneados: %d pares demo; analisados a fundo: %d; "
                   "falhas: %d." % (resumo.get("escaneados_n") or 0,
                                    resumo.get("analisados_n") or 0,
                                    resumo.get("falhas") or 0))
@@ -3939,6 +3954,10 @@ def _vigia_varredura_20min():
         _cod = getattr(_VIGIA_MOD.varredura_leque_20min, "__code__", None)
         if _planos and _cod is not None and "planos" in _cod.co_varnames:
             _kw_planos = {"planos": _planos}
+        # Noticia viva entra no vigia NA MESMA rodada (antes: sentimento
+        # 20min separado, vigia cego p/ catalisador). Registro transitorio.
+        if _cod is not None and "catalisadores" in _cod.co_varnames:
+            _kw_planos["catalisadores"] = list(_SENTIMENTO_LIVE_REGISTROS)
         resumo = _VIGIA_MOD.varredura_leque_20min(
             _VIGIA_MOD.http_get_padrao, _leque_pares_cache(),
             info.get("origem") or "desconhecido", agora=time.time(),
@@ -3965,6 +3984,10 @@ def _vigia_varredura_20min():
             prim = candidatos[0]
             chave = "vigia_sugestao:%s:%s" % (prim["par"], prim["lado"])
             pedido = "vigia sugere %s %s p/ o leque" % (prim["par"], prim["lado"])
+        elif resumo.get("mira") and not mudancas:
+            m0m = resumo["mira"][0]
+            chave = "vigia_sugestao:mira:%s:%s" % (m0m["par"], m0m.get("lado"))
+            pedido = "vigia mira perto da zona %s %s" % (m0m["par"], m0m.get("lado"))
         else:
             m0 = mudancas[0]
             if m0.get("tipo") == "virada_score":
@@ -3979,7 +4002,10 @@ def _vigia_varredura_20min():
                  "escaneados_n": resumo.get("escaneados_n") or 0,
                  "analisados_n": resumo.get("analisados_n") or 0,
                  "falhas": resumo.get("falhas") or 0,
-                 "top_movers": resumo.get("top_movers") or []}
+                 "top_movers": resumo.get("top_movers") or [],
+                 "mira": resumo.get("mira") or [],
+                 "gate_contagem": resumo.get("gate_contagem") or {},
+                 "catalisadores_n": resumo.get("catalisadores_n") or 0}
         esc = _seguro(_ponte_trade_escrever, "vigia_sugestao", pedido,
                       chave, _vigia_sugestao_prompt(resumo, info), dados)
         if esc and esc.get("ok") and not esc.get("duplicado"):
@@ -5227,18 +5253,22 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None):
 
 
 def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
-    """Trailing calibrado: apos +1R, recuo maximo 0,50R do pico marcado.
-    XMR 15/12: ATR1h ~2,1%, NATR5m 0,66%; 0,50R=0,75% do preco (~1,1x ATR5m,
-    0,36x ATR1h): fora do ruido de minutos sem devolver o lucro todo.
-    Apos parcial, fator escala o R da fracao restante (escada acompanha a
-    metade). Histerese 0,05R: stop so sobe em passos reais, sem ruido a
-    cada tick de 3s nem reescrita de estado/log."""
+    """Trailing calibrado progressivo (Danilo 15/12: devolver menos pico
+    sem tomar stop no ruido). XMR: pico +23,75 (1,69R, R=14,04) fechou
+    +15,56: devolveu 8,19=0,58R com recuo 0,50R + atraso. BARD: pico
+    +5,7 nunca armou (protecao so >=1R) e virou -8,55. Agora arma em
+    0,75R e o recuo aperta com o lucro: 0,75-1,5R -> 0,40R; 1,5-2R ->
+    0,30R; >=2R -> 0,25R. Em preco (stop 1,5%): 0,40R=0,60% (~0,9x
+    ATR5m XMR 0,66%), 0,30R=0,45%: acima do ruido de tick, abaixo dos
+    0,75% antigos. Histerese 0,03R. Apos parcial, fator escala o R."""
     if not r_usdt:
         return stop_atual
     r_eff = r_usdt * (fator or 1.0)
-    if pnl_liquido >= r_eff:
-        candidato = pnl_liquido - 0.50 * r_eff
-        if candidato >= stop_atual + 0.05 * r_eff:
+    if pnl_liquido >= 0.75 * r_eff:
+        faixa = pnl_liquido / r_eff
+        recuo = 0.40 if faixa < 1.5 else 0.30 if faixa < 2.0 else 0.25
+        candidato = pnl_liquido - recuo * r_eff
+        if candidato >= stop_atual + 0.03 * r_eff:
             return candidato
     return stop_atual
 
@@ -5365,8 +5395,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
         # Trava de empate em R (escada §3.3): arma em +0,50R, trava em +0,25R. Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
-        be_gatilho = 0.50 * r_usdt if r_usdt else BE_GATILHO_USDT
-        be_stop = 0.25 * r_usdt if r_usdt else BE_STOP_USDT
+        be_gatilho = 0.40 * r_usdt if r_usdt else BE_GATILHO_USDT
+        be_stop = 0.20 * r_usdt if r_usdt else BE_STOP_USDT
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
@@ -17488,7 +17518,7 @@ def _assistente_tick_agendador():
         _intervalo_var = 1200
         try:
             if _SENTIMENTO_MOD is not None:
-                _intervalo_var = int(getattr(_SENTIMENTO_MOD, "INTERVALO_VARREDURA_SEG", 1200) or 1200)
+                _intervalo_var = min(300, int(getattr(_SENTIMENTO_MOD, "INTERVALO_VARREDURA_SEG", 1200) or 1200))  # noticia a cada 5min, alinhada ao vigia
         except Exception:
             _intervalo_var = 1200
         if agora_ts - float(estado.get("sentimento_ultima_varredura_ts") or 0) >= _intervalo_var:
