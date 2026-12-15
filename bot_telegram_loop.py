@@ -7065,17 +7065,36 @@ def _grupo_escrever_campo_estudos(chave, valor):
         return False
 
 
+_NAO_EXEC_PONTE_TS = {}  # (simbolo,gate) -> ts ultimo evento na ponte (throttle 5min)
+
+
 def _registrar_nao_execucao(job_id, simbolo, lado, gate, motivo, valores=None):
-    """BUY/SELL aprovado que nao virou ordem: evento B2 + Telegram
-    imediato (best-effort, nunca levanta nem atrasa o ciclo)."""
+    """BUY/SELL aprovado que nao virou ordem: evento B2 + Telegram +
+    ponte/repo (evento_trade visivel p/ equipe, throttle 5min por
+    simbolo+gate). Best-effort, nunca levanta nem atrasa o ciclo.
+    Causa 15/12: FHE aprovado 2 rodadas e gate so existia em
+    B2/Telegram/log local - equipe cega, trade parado sem prova."""
     if _NAO_EXEC_MOD is None:
         return None
-    return _NAO_EXEC_MOD.registrar(
+    ev = _NAO_EXEC_MOD.registrar(
         job_id, simbolo, lado, gate, motivo, valores or {},
         gravar=lambda ev: _grupo_anexar_lista_estudos("nao_execucoes", ev, 50),
         notificar=lambda ev: _tg_enviar_com_voz(
             "nao_execucao: %s %s aprovado nao entrou. Gate=%s. %s (job %s)"
             % (ev["lado"], ev["simbolo"], ev["gate"], ev["motivo"], ev["job_id"])))
+    try:
+        _agora = time.time()
+        _chave = (str(simbolo or ""), str(gate or ""))
+        if _agora - _NAO_EXEC_PONTE_TS.get(_chave, 0) >= 300:
+            _NAO_EXEC_PONTE_TS[_chave] = _agora
+            _dados = dict(valores or {})
+            _dados.update({"simbolo": simbolo, "lado": lado, "gate": gate,
+                           "motivo": str(motivo or "")[:500],
+                           "job_id": job_id, "tipo": "nao_execucao"})
+            _seguro(_ponte_trade_evento, "nao_execucao", _dados)
+    except Exception:
+        pass
+    return ev
 
 
 def _grupo_registrar_nao_entrada(simbolo, score, limiar, motivo, origem="ciclo"):
@@ -8598,15 +8617,26 @@ def _plano_sinal_real(par):
         return {}
 
 
-def _plano_aviso_visivel(par, lado, gate, motivo, valores, agora):
-    """Plano na zona barrado/falha = evento visivel throttled 900s.
+def _plano_valores(plano, preco_demo, sinal=None, rr=None):
+    """Valores do gate p/ evento visivel: preco DEMO (decisao da zona),
+    zona, spread demo medido, vol, funding, RRliq. Nunca levanta."""
+    sinal = sinal or {}
+    return {"preco": preco_demo, "preco_demo": preco_demo,
+            "preco_real": sinal.get("preco_real"),
+            "zona_min": plano.get("zona_min"), "zona_max": plano.get("zona_max"),
+            "spread_pct": _seguro(_spread_pct, plano.get("par")),
+            "spread_max_pct": MAX_SPREAD_PCT,
+            "vol_ratio": sinal.get("vol_ratio"), "vol_min": plano.get("vol_min"),
+            "funding_pct": sinal.get("funding_pct"), "rr_liq": rr,
+            "margem_max_pct": plano.get("margem_max_pct"),
+            "stop_pct": plano.get("stop_pct"), "tp_pct": plano.get("tp_pct")}
 
-    Antes era so log local: trade parado sem ninguem saber o gate.
-    Reusa _registrar_nao_execucao (B2 + Telegram)."""
-    # Throttle por (par, gate): aviso de um gate (ex.: fora da zona/
-    # bloqueio) NAO pode mascarar outro gate na zona por 900s.
+
+def _plano_aviso_visivel(par, lado, gate, motivo, valores, agora):
+    """Plano aprovado barrado = nao_execucao visivel (ponte/repo +
+    B2 + Telegram) em ate 1 ciclo, throttle 300s por (par,gate)."""
     _chave = (par, gate)
-    if agora - _PLANO_AVISO_TS.get(_chave, 0) < 900:
+    if agora - _PLANO_AVISO_TS.get(_chave, 0) < 300:
         return
     _PLANO_AVISO_TS[_chave] = agora
     _seguro(_registrar_nao_execucao, "PLANO-%s-%d" % (par, int(agora)),
@@ -8709,7 +8739,8 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                             "nao executa no preco errado" % (
                                 _pr, plano["zona_min"],
                                 plano["zona_max"], preco),
-                            {"preco": preco, "preco_real": _pr}, agora)
+                            _plano_valores(plano, preco,
+                                           {"preco_real": _pr}), agora)
                 continue
             # NA ZONA: anti-spam/bloqueio sao VISIVEIS (antes anti-spam
             # era continue mudo e bloqueio fora da zona mascarava).
@@ -8720,14 +8751,14 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     "plano NA ZONA preco_demo %.6g mas anti-spam de "
                     "tentativa ativo: faltam %ds" % (
                         preco, int(900 - (agora - _tent))),
-                    {"preco": preco}, agora)
+                    _plano_valores(plano, preco), agora)
                 continue
             bloqueio = _seguro(_bloqueio_entrada, saldo_usdt,
                                 res_detalhado, par)
             if bloqueio:
                 log("[PlanoExec] %s %s barrado: %s" % (lado, par, bloqueio))
                 _plano_aviso_visivel(par, lado, "bloqueio", bloqueio,
-                                     {"preco": preco}, agora)
+                                     _plano_valores(plano, preco), agora)
                 # Bloqueio de UM plano nao mata o ciclo: os proximos
                 # planos armados ainda sao avaliados neste mesmo ciclo.
                 continue
@@ -8751,7 +8782,15 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
             if not _real:
                 sinal.setdefault("vol_fonte", "demo/sem-real")
                 sinal.setdefault("funding_fonte", "demo/sem-real")
-            preco = preco or sinal.get("preco") or 0.0
+            # Zona decidida SO pelo preco DEMO (execucao e demo):
+            # preco real/sinal nunca aprova zona que a demo nao tem.
+            if not preco:
+                _plano_aviso_visivel(
+                    par, lado, "sem_preco_demo",
+                    "plano sem preco DEMO fresco: nao decide zona "
+                    "pelo preco real", _plano_valores(plano, preco, sinal),
+                    agora)
+                continue
             custo = _custo_total_taxas_pct(lado, sinal.get("funding_pct"))
             ok, motivo, rr = _PLANO_EXEC_MOD.avaliar_plano(
                 plano, preco, sinal.get("vol_ratio"),
@@ -8773,10 +8812,19 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                             sinal.get("vol_candle_atual_ratio"),
                             sinal.get("funding_pct"),
                             sinal.get("funding_fonte", "demo")),
-                        {"margem_max_pct": plano["margem_max_pct"],
-                         "stop_pct": plano["stop_pct"],
-                         "tp_pct": plano["tp_pct"], "preco": preco},
-                        agora)
+                        _plano_valores(plano, preco, sinal, rr), agora)
+                continue
+            _sp = _seguro(_spread_pct, par)
+            if _sp is not None and _sp > MAX_SPREAD_PCT:
+                _plano_aviso_visivel(
+                    par, lado, "spread",
+                    "plano pre-aprovado NA ZONA barrado: spread DEMO "
+                    "%.3f%% > %.3f%% (preco_demo %.6g zona %.6g-%.6g "
+                    "vol %s RRliq %.2f)" % (
+                        _sp, MAX_SPREAD_PCT, preco, plano["zona_min"],
+                        plano["zona_max"], sinal.get("vol_ratio"), rr),
+                    _plano_valores(plano, preco, sinal, rr), agora)
+                _PLANO_EXEC_TENTATIVA[par] = agora - 720  # retry 180s
                 continue
             # Anti-spam so apos vaga garantida/execucao tentada: falha
             # de vaga NAO trava o plano por 900s (retry em 180s abaixo).
@@ -8786,9 +8834,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 # vaga mais fraca e executa NESTE ciclo (sem vigia/
                 # ponte). Fail-closed em qualquer etapa.
                 _job_vaga = "PLANO-%s-%d" % (par, int(agora))
-                _valores = {"margem_max_pct": plano["margem_max_pct"],
-                            "stop_pct": plano["stop_pct"],
-                            "tp_pct": plano["tp_pct"], "preco": preco}
+                _valores = _plano_valores(plano, preco, sinal, rr)
                 if agora - _PLANO_VAGA_TROCA_TS[0] < 180:
                     log("[PlanoExec] %s %s na zona fora do leque; troca "
                         "de vaga em cooldown anti-churn." % (lado, par))
