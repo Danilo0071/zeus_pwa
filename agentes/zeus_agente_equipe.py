@@ -1122,7 +1122,7 @@ class AgenteEquipe:
             # em Neuralese entra ANTES do retry: a 2a tentativa ja le a
             # causa do erro (item 6, 15/12) e nao repete.
             feedback = formatar_erros_proposta(r)
-            _grava_uma(
+            _res_licao = _grava_uma(
                 erro="proposta reprovada: " + str(r.get("erro_codigo") or "erro"),
                 causa="tentativa anterior falhou",
                 regra="nao repetir o mesmo caminho; seguir o feedback",
