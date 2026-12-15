@@ -1140,7 +1140,9 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     universo, erro = buscar_universo_24h(http_get)
     if erro:
         return {"leque": {"vagas": list(vagas), "origem": origem},
-                "escaneados_n": 0, "analisados_n": 0, "falhas": 1,
+                "escaneados_n": 0, "universo_demo_n": len(DEMO_TRADING_USDT),
+                "sem_ticker_n": len(DEMO_TRADING_USDT),
+                "analisados_n": 0, "falhas": 1,
                 "top_movers": [], "candidatos": [], "mudancas": [], "mira": [], "gate_contagem": {}, "catalisadores_n": 0,
                 "motivo_tipo": None, "importante": False}
     # Alvos da analise funda: top movers fora do leque + vagas (re-checar)
@@ -1350,7 +1352,13 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     elif mira_perto:
         motivo_tipo = "mira_perto_zona"
     return {"leque": {"vagas": list(vagas), "origem": origem},
-            "escaneados_n": len(universo), "analisados_n": analisados,
+            # escaneados = demo com ticker real no fapi; o resto do
+            # universo demo (554 no set, nao 562) nao tem ticker
+            # publico (testnet-only/contrato datado) e nao e escaneavel.
+            "escaneados_n": len(universo),
+            "universo_demo_n": len(DEMO_TRADING_USDT),
+            "sem_ticker_n": max(0, len(DEMO_TRADING_USDT) - len(universo)),
+            "analisados_n": analisados,
             "falhas": falhas,
             "top_movers": universo[:VARREDURA_TOP_MOVERS],
             "candidatos": candidatos[:LEQUE_MAX_MOEDAS],
