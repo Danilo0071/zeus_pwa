@@ -60,7 +60,7 @@ def http_fake(url, params=None, timeout=None):
 
 class Vigia(unittest.TestCase):
     def test_12_sem_pump(self):
-        self.assertEqual(vigia.VARREDURA_TOP_ANALISE, 24)
+        self.assertEqual(vigia.VARREDURA_TOP_ANALISE, 40)
         r = vigia.varredura_leque_20min(http_fake, ["BTCUSDT", "ETHUSDT"], "grupo")
         # 5 pumps >12% descartados; 12 pares elegiveis analisados
         # (vagas BTC/ETH sao pumps descartados da triagem, entram como vaga)
@@ -70,3 +70,4 @@ class Vigia(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

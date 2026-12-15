@@ -7,18 +7,18 @@ for nome in ("_stop_protecao_1r","_parcial_devida"):
     exec(compile(ast.Module([fn],[]),"<fn>","exec"),ns)
 f=ns["_stop_protecao_1r"]; parcial=ns["_parcial_devida"]; R=14.0413
 def test_pico_xmr():
-    assert abs(f(15.3147,3.5103,R)-8.2941)<1e-3
+    assert abs(f(15.3147,3.5103,R)-9.6982)<1e-3  # 1,09R recuo 0,40R
 def test_sobe_com_lucro():
-    assert abs(f(21.06,8.2941,R)-14.0394)<1e-3
+    assert abs(f(21.31,9.6982,R)-17.0976)<1e-3  # 1,50R recuo 0,30R
 def test_ruido_nao_move():
-    # alta pequena <0,05R nao reescreve stop (sem ruido)
-    assert f(15.60,8.2941,R)==8.2941
+    # alta pequena nao reescreve stop (histerese 0,03R)
+    assert f(15.40,9.6982,R)==9.6982  # candidato < stop+0,03R
 def test_apos_parcial_acompanha_metade():
     # metade restante: pnl 10,5 = 1,5R_eff (R_eff=7,02), stop=pnl-0,5R_eff
     assert abs(f(10.53,7.0207,R,0.5)-7.0197)<0.01 or f(10.53,7.0207,R,0.5)>=7.0207
-    assert abs(f(12.0,7.0207,R,0.5)-8.4897)<1e-3
+    assert abs(f(12.0,7.0207,R,0.5)-9.8938)<1e-3  # 1,71R_eff recuo 0,30R_eff
 def test_nunca_recua():
-    assert f(14.5,14.0394,R)==14.0394
+    assert f(14.5,17.0976,R)==17.0976
 def test_parcial_por_nivel_no_codigo():
     # Escada combinada: parcial 50% ja em 1,00R (nao 1,10R), por nivel
     # via _parcial_devida, nao por transicao de degrau.
