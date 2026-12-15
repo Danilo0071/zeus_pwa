@@ -1,0 +1,173 @@
+{
+  "job_id": "PT-20261215-111111-2DA9",
+  "criado_em": "2026-12-15T11:11:11-03:00",
+  "criado_ts": 1797343871.8631356,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere BRUSDT BUY p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: ENAUSDT, STRKUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato BRUSDT BUY: score +4 (limiar minimo 3), variacao 24h +46.62%, volume 24h US$ 212452779; funding 0.0193%/8h.\nCandidato ACTUSDT SELL: score -4 (limiar minimo 3), variacao 24h -32.25%, volume 24h US$ 36529426; funding -0.0089%/8h.\nMudanca brusca: GUAUSDT variou -72.67% em 24h (volume 24h US$ 7853137).\nMudanca brusca: BRUSDT variou +46.62% em 24h (volume 24h US$ 212452779).\nMudanca brusca: ACTUSDT variou -32.25% em 24h (volume 24h US$ 36529426).\nMudanca brusca: ARKUSDT variou +26.46% em 24h (volume 24h US$ 15658300).\nMudanca brusca: FRAXUSDT variou +22.58% em 24h (volume 24h US$ 45582351).\nMudanca brusca: TAIKOUSDT variou -22.25% em 24h (volume 24h US$ 72488272).\nEscaneados: 283 pares liquidos; analisados a fundo: 10; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "BRUSDT",
+        "lado": "BUY",
+        "score_tecnico": 4,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 1,
+          "mom2h": 1
+        },
+        "preco": 0.3787,
+        "variacao_24h_pct": 46.62,
+        "volume_24h_usdt": 212452779.46,
+        "funding_pct": 0.0193,
+        "funding_adverso": false,
+        "motivo": "score +4 (limiar minimo 3), variacao 24h +46.62%, volume 24h US$ 212452779"
+      },
+      {
+        "par": "ACTUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.0073,
+        "variacao_24h_pct": -32.25,
+        "volume_24h_usdt": 36529425.77,
+        "funding_pct": -0.0089,
+        "funding_adverso": false,
+        "motivo": "score -4 (limiar minimo 3), variacao 24h -32.25%, volume 24h US$ 36529426"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "GUAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -72.67,
+        "volume_24h_usdt": 7853137.32
+      },
+      {
+        "par": "BRUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 46.62,
+        "volume_24h_usdt": 212452779.46
+      },
+      {
+        "par": "ACTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -32.25,
+        "volume_24h_usdt": 36529425.77
+      },
+      {
+        "par": "ARKUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 26.46,
+        "volume_24h_usdt": 15658299.83
+      },
+      {
+        "par": "FRAXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 22.58,
+        "volume_24h_usdt": 45582351.03
+      },
+      {
+        "par": "TAIKOUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -22.25,
+        "volume_24h_usdt": 72488272.19
+      }
+    ],
+    "leque": [
+      "ENAUSDT",
+      "STRKUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ENAUSDT",
+          "motivo": "Recuperacao: ENA ~US$0,096-0,099, funding negativo a favor do long (-0,0066 a -0,0187%/8h), OI +11,4%/24h, volume alto; substitui FIGHT (vaga mais antiga, setup esticado no suporte). POWER +4 recusado",
+          "decidido_ts": 1797101524,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "STRKUSDT",
+          "motivo": "troca LTC vaga morta; STRK squeeze funding -0,0199% a favor long, plano BUY so correcao 0,0400-0,0408 vol>=0,85 stop1,5 tp3,1 RRliq1,88 margem20, nao perseguir 0,0449",
+          "decidido_ts": 1797342788,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ENAUSDT",
+        "STRKUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 283,
+    "analisados_n": 10,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "GUAUSDT",
+        "preco": 0.0097,
+        "variacao_24h_pct": -72.67,
+        "volume_24h_usdt": 7853137.32,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "BRUSDT",
+        "preco": 0.3796,
+        "variacao_24h_pct": 46.62,
+        "volume_24h_usdt": 212452779.46,
+        "funding_pct": 0.0193
+      },
+      {
+        "par": "ACTUSDT",
+        "preco": 0.007263,
+        "variacao_24h_pct": -32.25,
+        "volume_24h_usdt": 36529425.77,
+        "funding_pct": -0.0089
+      },
+      {
+        "par": "ARKUSDT",
+        "preco": 0.1381,
+        "variacao_24h_pct": 26.46,
+        "volume_24h_usdt": 15658299.83,
+        "funding_pct": -1.9885
+      },
+      {
+        "par": "FRAXUSDT",
+        "preco": 0.2074,
+        "variacao_24h_pct": 22.58,
+        "volume_24h_usdt": 45582351.03,
+        "funding_pct": -0.0466
+      },
+      {
+        "par": "TAIKOUSDT",
+        "preco": 0.04942,
+        "variacao_24h_pct": -22.25,
+        "volume_24h_usdt": 72488272.19,
+        "funding_pct": -0.0509
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:BRUSDT:BUY",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
