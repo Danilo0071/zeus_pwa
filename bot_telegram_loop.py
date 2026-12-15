@@ -5303,7 +5303,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
         be_gatilho = 0.50 * r_usdt if r_usdt else BE_GATILHO_USDT
         be_stop = 0.25 * r_usdt if r_usdt else BE_STOP_USDT
-        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop):
+        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
             _be_dados = {"simbolo": simbolo, "lado": lado, "pnl_usdt": None,
@@ -16162,7 +16162,29 @@ def _saida_ctx_analista_montar(pos, simbolo, saida_ctx):
     return ctx_saida, teto, est_sim
 
 
-_EVENTO_TRADE_SEQ = 0  # P0.4: contador de sequencia dos eventos (o pedido e unico por evento: nunca dedupa)
+_EVENTO_TRADE_SEQ = 0  # P0.4: contador de sequencia dos eventos
+_EVENTO_TRADE_DEDUP = {}  # (evento,simbolo,lado,stop) -> ts do ultimo relato (anti-spam ponte)
+_EVENTO_TRADE_DEDUP_JANELA = {"breakeven": 1800}  # so relato repetitivo; entrada/saida/stop nunca suprimidos
+
+
+def _evento_trade_duplicado(evento, dados, agora=None):
+    """True se o mesmo relato repetitivo ja foi postado na janela (breakeven: 30 min).
+    Defesa em profundidade: mesmo se o estado do stop resetar, a ponte nao lota."""
+    janela = _EVENTO_TRADE_DEDUP_JANELA.get(evento)
+    if not janela:
+        return False
+    dados = dados or {}
+    try:
+        stop = round(float(dados.get("stop_usdt")), 6)
+    except (TypeError, ValueError):
+        stop = None
+    chave = (evento, dados.get("simbolo"), dados.get("lado"), stop)
+    agora = time.time() if agora is None else agora
+    ultimo = _EVENTO_TRADE_DEDUP.get(chave)
+    if ultimo is not None and agora - ultimo < janela:
+        return True
+    _EVENTO_TRADE_DEDUP[chave] = agora
+    return False
 
 
 def _ponte_trade_evento(evento, dados):
@@ -16179,6 +16201,8 @@ def _ponte_trade_evento(evento, dados):
         pass
     try:
         if not _ponte_trade_ativa():
+            return None
+        if _evento_trade_duplicado(evento, dados):
             return None
         _EVENTO_TRADE_SEQ += 1
         _dados = dict(dados or {})
