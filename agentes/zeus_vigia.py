@@ -108,6 +108,7 @@ LIMIAR_RSI_EXTREMO_BAIXO = 25
 # nas vagas do leque.
 VARREDURA_VOLUME_MIN_USDT = 2000000.0  # volume 24h minimo p/ entrar no universo (~117 pares)
 VARREDURA_TOP_ANALISE = 12             # quantos pares vao p/ analise funda (Buffy 15/12: 6->12)
+VARREDURA_TOP_MOVERS = 6               # quantos top movers entram no relatorio e na deteccao de mudanca brusca
 VARREDURA_MOV_24H_MAX_PCT = 12.0       # |variacao 24h| acima disso = pump/dump esticado, fora da analise funda
 VARREDURA_SCORE_MIN = 3                # |score| minimo p/ candidato (limiar minimo do P0)
 VARREDURA_MOV_24H_MIN_PCT = 1.0        # |variacao 24h| minima p/ candidato (movimento real, nao ruido)
@@ -1153,7 +1154,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                                mov.get("volume_24h_usdt") or 0.0)),
             })
     # Mudanca brusca de mercado: top mover com |variacao 24h| grande.
-    for m in universo[:VARREDURA_TOP_ANALISE]:
+    for m in universo[:VARREDURA_TOP_MOVERS]:
         if abs(m["variacao_24h_pct"]) >= VARREDURA_MOV_BRUSCO_24H_PCT:
             mudancas.append({"par": m["par"], "tipo": "movimento_brusco_24h",
                              "variacao_24h_pct": m["variacao_24h_pct"],
@@ -1172,7 +1173,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     return {"leque": {"vagas": list(vagas), "origem": origem},
             "escaneados_n": len(universo), "analisados_n": analisados,
             "falhas": falhas,
-            "top_movers": universo[:VARREDURA_TOP_ANALISE],
+            "top_movers": universo[:VARREDURA_TOP_MOVERS],
             "candidatos": candidatos[:LEQUE_MAX_MOEDAS],
             "mudancas": mudancas, "motivo_tipo": motivo_tipo,
             "importante": motivo_tipo is not None}
