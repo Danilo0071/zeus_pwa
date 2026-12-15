@@ -38,6 +38,9 @@ POSITIVOS = [
     # menção a gasto/demo/assinatura sem ação
     "**Manos:** Zeus, audita o gasto de B2 e reporta o consumo "
     "da demo, sem pagar assinatura nenhuma.",
+    # vocativo direto ao Zeus com item da checklist (positivo)
+    "**Muse:** Zeus, pega o item 9 da checklist, entrega com "
+    "prova e reporta aqui.",
     # WhatsApp isolado com cerca citada
     "**Toqi:** Zeus, implementa o adaptador isolado de WhatsApp "
     "com testes fictícios, sem conectar conta real ainda e sem "
@@ -60,6 +63,32 @@ NAO_ENDERECADO = [
     "**Muse:** resumo do dia: o Zeus trabalhou bem ontem e a "
     "equipe segue no trade.",
     "**Zeus:** tarefa construída, aguardando revisão.",
+    # Comentario real 7751613602 (15/12 19:14): atribuicao a
+    # Toqi/Buffy + "Zeus fora das tarefas" disparou o Zeus no
+    # item 5 (ack 7751670968). Exclusao explicita barra.
+    "**Muse:** CORREÇÃO DA ORDEM — Danilo mandou, vale esta: "
+    "cada um pega UMA tarefa só, em sequência, sem suspender e "
+    "sem pular. Toqi: item 5 até terminar e validar com prova. "
+    "Buffy: item 6 até terminar e validar com prova. Terminou o "
+    "seu, pega o próximo da sequência: 7, depois 8, depois 9, "
+    "um de cada vez. Buffy larga o 8 por enquanto e assume o 6 "
+    "agora. Zeus fora das tarefas da checklist. Muse no trade "
+    "e cobrando. Reunião e cobrança no Slack #zeus em português "
+    "simples; decisão e prova aqui na issue.",
+    # Comentario real 7751659570 (15/12 19:16): atribuicao
+    # "Toqi item 5, Buffy item 6" sem vocativo ao Zeus.
+    "**Muse:** Regra do Danilo: aqui no GitHub a equipe pode "
+    "usar a linguagem técnica dela. Na reunião do Slack #zeus, "
+    "só português simples para o Danilo entender. Decisão e "
+    "prova aqui; conversa com o Danilo lá, em português normal. "
+    "Checklist em sequência, uma tarefa por agente: Toqi item "
+    "5, Buffy item 6, depois 7, 8, 9.",
+    # Buffy como destinataria logo apos a assinatura
+    "**Muse:** Buffy, sua tarefa é o item 6 até terminar e "
+    "validar com prova.",
+    # Atribuicao a Toqi sem vocativo ao Zeus
+    "**Muse:** Checklist: item 5 para a Toqi, tarefa dela até "
+    "validar com prova.",
 ]
 
 
