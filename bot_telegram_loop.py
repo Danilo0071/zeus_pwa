@@ -5205,6 +5205,15 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None):
     return None
 
 
+def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt):
+    """Trailing calibrado: apos +1R, recuo maximo 0,50R do pico marcado.
+    XMR 15/12: ATR1h ~2,1%, NATR5m 0,66%; 0,50R=0,75% do preco (~1,1x ATR5m,
+    0,36x ATR1h): fora do ruido de minutos sem devolver o lucro todo."""
+    if r_usdt and pnl_liquido >= r_usdt:
+        return max(stop_atual, pnl_liquido - 0.50 * r_usdt)
+    return stop_atual
+
+
 def _fechar_parcial_50(pos, simbolo, pnl_liquido):
     """L2 (agência P5 — parcial): ao tocar o degrau 1 (+1,10R líquidos), realiza 50% da posição
     via maker-first (LIMIT reduce-only GTX por SAIDA_MAKER_QUICK_TP_SEG, fallback a mercado) e escala
@@ -5288,6 +5297,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         r_usdt = _risco_r_posicao(est, simbolo, pos)
         passo, folga = _escala_degraus(est, simbolo, pos)
         stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
+        _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt)
+        if _stop_prot > stop_novo:
+            stop_novo = _stop_prot
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
@@ -5303,7 +5315,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
         be_gatilho = 0.50 * r_usdt if r_usdt else BE_GATILHO_USDT
         be_stop = 0.25 * r_usdt if r_usdt else BE_STOP_USDT
-        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop):
+        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
             _be_dados = {"simbolo": simbolo, "lado": lado, "pnl_usdt": None,
@@ -16162,7 +16174,29 @@ def _saida_ctx_analista_montar(pos, simbolo, saida_ctx):
     return ctx_saida, teto, est_sim
 
 
-_EVENTO_TRADE_SEQ = 0  # P0.4: contador de sequencia dos eventos (o pedido e unico por evento: nunca dedupa)
+_EVENTO_TRADE_SEQ = 0  # P0.4: contador de sequencia dos eventos
+_EVENTO_TRADE_DEDUP = {}  # (evento,simbolo,lado,stop) -> ts do ultimo relato (anti-spam ponte)
+_EVENTO_TRADE_DEDUP_JANELA = {"breakeven": 1800}  # so relato repetitivo; entrada/saida/stop nunca suprimidos
+
+
+def _evento_trade_duplicado(evento, dados, agora=None):
+    """True se o mesmo relato repetitivo ja foi postado na janela (breakeven: 30 min).
+    Defesa em profundidade: mesmo se o estado do stop resetar, a ponte nao lota."""
+    janela = _EVENTO_TRADE_DEDUP_JANELA.get(evento)
+    if not janela:
+        return False
+    dados = dados or {}
+    try:
+        stop = round(float(dados.get("stop_usdt")), 6)
+    except (TypeError, ValueError):
+        stop = None
+    chave = (evento, dados.get("simbolo"), dados.get("lado"), stop)
+    agora = time.time() if agora is None else agora
+    ultimo = _EVENTO_TRADE_DEDUP.get(chave)
+    if ultimo is not None and agora - ultimo < janela:
+        return True
+    _EVENTO_TRADE_DEDUP[chave] = agora
+    return False
 
 
 def _ponte_trade_evento(evento, dados):
@@ -16179,6 +16213,8 @@ def _ponte_trade_evento(evento, dados):
         pass
     try:
         if not _ponte_trade_ativa():
+            return None
+        if _evento_trade_duplicado(evento, dados):
             return None
         _EVENTO_TRADE_SEQ += 1
         _dados = dict(dados or {})
