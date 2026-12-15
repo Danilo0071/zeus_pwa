@@ -1127,6 +1127,8 @@ class AgenteEquipe:
                 causa="tentativa anterior falhou",
                 regra="nao repetir o mesmo caminho; seguir o feedback",
                 prova=feedback[:160])
+            if isinstance(_res_licao, dict):
+                licoes_extra = str(_res_licao.get("neuralese") or "")[:400]
             if r.get("erro_codigo") not in ("testes_estaticos",
                                             "regressao_arquivo", None):
                 break
