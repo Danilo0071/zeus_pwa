@@ -10,12 +10,11 @@ import pathlib
 import time
 import unittest
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-BOT = ROOT / "upload" / "bot_telegram_loop.py"
-# modulo real de plano (copia local da main, so p/ teste)
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+BOT = ROOT / "bot_telegram_loop.py"
+# modulo real de plano, do proprio repo (layout CI, sem caminho local)
 _spec = importlib.util.spec_from_file_location(
-    "zeus_plano_exec",
-    pathlib.Path.home() / "workspace/zeus-plano-vaga-fix/upload/agentes/zeus_plano_exec.py")
+    "zeus_plano_exec", ROOT / "agentes" / "zeus_plano_exec.py")
 PLANO_MOD = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(PLANO_MOD)
 

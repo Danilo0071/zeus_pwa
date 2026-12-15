@@ -10,6 +10,17 @@ import unittest
 from pathlib import Path
 
 
+def _seguro(fn, *a, **k):
+    # Mesma semantica do _seguro real (agentes/zeus_nucleo_comum):
+    # excecao vira None, nunca propaga. Sem ele no ns, o ciclo pos-#326
+    # morria em NameError antes do loop e avisava "PLANOS" (plano_excecao)
+    # em vez de AAAUSDT/BBBUSDT.
+    try:
+        return fn(*a, **k)
+    except Exception:
+        return None
+
+
 def _plano(par):
     return {"par": par, "lado": "BUY", "zona_min": 90.0,
             "zona_max": 110.0, "margem_max_pct": 20,
@@ -34,10 +45,20 @@ def _carregar_ciclo(bloqueios):
         avaliar_plano=avaliar)
     ns = {
         "time": time,
+        "_seguro": _seguro,
         "_PLANO_EXEC_MOD": modulo,
         "TESTE_AUTO_DEMO": False,
         "_PLANO_EXEC_CACHE": {"ts": 0.0, "planos": []},
         "_PLANO_VAZIO_LOG_TS": [0.0],
+        "_PLANO_REPLANO_TS": [0.0],
+        "_PLANO_VAGA_TROCA_TS": [0.0],
+        "_SENTIMENTO_MOD": None,
+        "_leque_cache": {"b2_ok": True},
+        "_leque_trava_vigente": lambda: {},
+        "_estudos_b2_get_estrito": None,
+        "_assistente_b2_existe": None,
+        "_assistente_b2_put": None,
+        "_registrar_nao_execucao": lambda *a, **k: None,
         "_vigia_planos_texto": lambda: "planos",
         "_leque_pares_cache": lambda: ["AAAUSDT", "BBBUSDT"],
         "MAX_POSICOES_ABERTAS": 2,
