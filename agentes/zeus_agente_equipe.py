@@ -1021,11 +1021,18 @@ class AgenteEquipe:
             return ""
         return texto.strip()[:1500]
 
-    def _gerar_arquivos(self, corpo: str, feedback: str = ""):
+    def _gerar_arquivos(self, corpo: str, feedback: str = "",
+                        licoes_extra: str = ""):
         """LLM gera {titulo, arquivos}; feedback = erros estruturados
-        da tentativa anterior pra ele corrigir (aprender fazendo)."""
+        da tentativa anterior pra ele corrigir (aprender fazendo).
+
+        licoes_extra: linhas Neuralese recem-gravadas pelo cofre nesta
+        tarefa (retorno com ok=True do registrar_licao). Entram no
+        prompt mesmo quando a busca por tema nao acha nada (item 6:
+        a licao tem que chegar na 2a tentative)."""
         _ctx_arq = self._contexto_arquivos(corpo)
-        _licoes = self._licoes_do_tema(corpo)
+        _licoes = "\n".join(x for x in (licoes_extra,
+                                         self._licoes_do_tema(corpo)) if x)
         bruto = self.llm(
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
             "{\"caminho\":conteudo}} com no máximo 5 arquivos. "
