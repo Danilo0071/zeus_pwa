@@ -109,6 +109,7 @@ LIMIAR_RSI_EXTREMO_BAIXO = 25
 VARREDURA_VOLUME_MIN_USDT = 0.0       # escaneia TODAS as 562 demo (corte escondia moeda quieta pre-catalisador)
 VARREDURA_LIQUIDEZ_MIN_USDT = 500000.0  # liquidez minima so p/ analise funda por triagem (plano/catalisador/leque forcados)
 VARREDURA_MIRA_MAX = 6                # moedas na mira (quase la) sempre no resumo, nunca silencio
+VARREDURA_CANDIDATOS_MAX = 6          # candidatos no resumo: leque tem 2 vagas, mas cortar em 2 escondia candidato fresco atras de plano sem gate (15/12 EUL+FHE)
 VARREDURA_CATALISADOR_JANELA_SEG = 6*3600  # noticia velha nao antecipa nada
 VARREDURA_TOP_ANALISE = 40             # analise funda ampla: 2 vagas livres nao esperam top12 esticado
 VARREDURA_TOP_MOVERS = 6               # quantos top movers entram no relatorio e na deteccao de mudanca brusca
@@ -1226,6 +1227,28 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                     adv_plano = True
                 elif plano["lado"] == "SELL" and funding < -VARREDURA_FUNDING_VETO_PCT:
                     adv_plano = True
+            rr_plano = _rr_estrutural(plano["lado"], analise)[0]
+            vol_plano = analise.get("vol_ratio")
+            gate_plano = None
+            if vol_plano is None or vol_plano < VARREDURA_VOL_RATIO_MIN:
+                gate_plano = "volume"
+            elif rr_plano is None or rr_plano < VARREDURA_RR_LIQ_MIN:
+                gate_plano = "rr"
+            if (preco_plano and plano["zona_min"] <= preco_plano <= plano["zona_max"]
+                    and not adv_plano and gate_plano is not None):
+                # Plano NA zona mas sem volume/RR: nao e candidato forte
+                # (FHE 15/12 vol 0,73x virava candidato_forte e ocupava o
+                # corte de 2, escondendo candidato fresco). Vai p/ mira
+                # com gate exato; entrada segue barrada (BARD/RR>=1,8).
+                mira.append({"par":par,"lado":plano["lado"],"origem":"plano_armado",
+                             "preco":preco_plano,"zona_min":plano["zona_min"],
+                             "zona_max":plano["zona_max"],
+                             "distancia_zona_pct":0.0,
+                             "vol_ratio":vol_plano,"rr_liq":rr_plano,
+                             "gate_faltante":gate_plano,
+                             "catalisador":cat_por_par.get(par),
+                             "motivo":plano["motivo"]})
+                continue
             if (preco_plano and plano["zona_min"] <= preco_plano <= plano["zona_max"]
                     and not adv_plano):
                 candidatos.append({
@@ -1238,7 +1261,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                     "funding_pct": funding, "funding_adverso": False,
                     "vol_ratio": analise.get("vol_ratio"),
                     "rsi_15m": analise.get("rsi_15m"),
-                    "rr_liq": _rr_estrutural(plano["lado"], analise)[0],
+                    "rr_liq": rr_plano,
                     "origem": "plano_armado",
                     "plano": plano,
                     "motivo": ("plano armado: preco %.6g na zona %.6g-%.6g "
@@ -1332,15 +1355,20 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             mudancas.append({"par": m["par"], "tipo": "movimento_brusco_24h",
                              "variacao_24h_pct": m["variacao_24h_pct"],
                              "volume_24h_usdt": m["volume_24h_usdt"]})
-    candidatos.sort(key=lambda c: (c.get("origem") == "plano_armado",
-                                   (c.get("rr_liq") or 0.0)
-                                   * (c.get("vol_ratio") or 0.85)
-                                   * max(1, abs(c["score_tecnico"]))),
-                  reverse=True)
+    # Executavel primeiro (vol>=0,85 e RR>=1,8); plano nao tem
+    # prioridade absoluta nem corte em 2 vagas do leque.
+    candidatos.sort(key=lambda c: (
+        (c.get("vol_ratio") or 0) >= VARREDURA_VOL_RATIO_MIN
+        and (c.get("rr_liq") or 0) >= VARREDURA_RR_LIQ_MIN,
+        (c.get("rr_liq") or 0.0) * (c.get("vol_ratio") or 0.85)
+        * max(1, abs(c["score_tecnico"]))), reverse=True)
     mira.sort(key=lambda m:(m.get("distancia_zona_pct") is None,
                             m.get("distancia_zona_pct") or 99,
                             not bool((m.get("catalisador") or {}).get("forte"))))
-    mira = mira[:VARREDURA_MIRA_MAX]
+    # Cota por origem: mira de plano nao esconde quase_la de 1 gate.
+    _mira_plano=[m for m in mira if m.get("origem")=="plano_armado"][:3]
+    _mira_quase=[m for m in mira if m.get("origem")!="plano_armado"][:3]
+    mira = (_mira_plano + _mira_quase)[:VARREDURA_MIRA_MAX]
     mira_perto = any((m.get("distancia_zona_pct") or 99) <= 1.0 for m in mira)
     motivo_tipo = None
     if candidatos and origem != "grupo":
@@ -1361,7 +1389,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             "analisados_n": analisados,
             "falhas": falhas,
             "top_movers": universo[:VARREDURA_TOP_MOVERS],
-            "candidatos": candidatos[:LEQUE_MAX_MOEDAS],
+            "candidatos": candidatos[:VARREDURA_CANDIDATOS_MAX],
             "gate_contagem": gate_contagem, "mira": mira,
             "catalisadores_n": len(cat_por_par),
             "mudancas": mudancas, "motivo_tipo": motivo_tipo,
@@ -1797,4 +1825,5 @@ def _autoteste():
 
 if __name__ == "__main__":
     raise SystemExit(_autoteste())
+
 
