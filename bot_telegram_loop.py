@@ -8520,7 +8520,9 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 log("[PlanoExec] %s %s barrado: %s" % (lado, par, bloqueio))
                 _plano_aviso_visivel(par, lado, "bloqueio", bloqueio,
                                      {"preco": None}, agora)
-                return None
+                # Bloqueio de UM plano nao mata o ciclo: os proximos
+                # planos armados ainda sao avaliados neste mesmo ciclo.
+                continue
             sinal = (sinais or {}).get(par)
             if not sinal:
                 _cache = _PLANO_SINAL_CACHE.get(par)
