@@ -1,0 +1,155 @@
+"""Etapa 1 do checklist: memoria do Zeus em Neuralese (fatia 1a).
+
+Cofre falso com o contrato real do bot: b2_baixar ausente = None,
+b2_salvar devolve True/False, b2_listar devolve dicts com fileName.
+Espelho R2 falso com a assinatura de zeus_r2_espelho.
+Nada de arquivo local, nada de id inventado.
+"""
+import copy
+import sys
+
+sys.path.insert(0, "agentes")
+import zeus_neuralese as nl
+import zeus_neuralese_memoria as mem
+
+
+class CofreFalso:
+    def __init__(self, falhar_salvar=False):
+        self.objetos = {"memoria/outro.json": {"seed": True}}
+        self.falhar_salvar = falhar_salvar
+
+    def baixar(self, chave):
+        obj = self.objetos.get(chave)
+        return copy.deepcopy(obj) if obj is not None else None
+
+    def salvar(self, chave, obj):
+        if self.falhar_salvar:
+            return False
+        self.objetos[chave] = copy.deepcopy(obj)
+        return True
+
+    def listar(self, prefixo):
+        return [{"fileName": c} for c in sorted(self.objetos)
+                if c.startswith(prefixo)]
+
+
+class EspelhoFalso:
+    def __init__(self):
+        self.objetos = {}
+
+    def configurado(self, getenv=None):
+        return True
+
+    def baixar(self, chave, getenv=None):
+        dados = self.objetos.get(chave)
+        if dados is None:
+            return ("ausente", None)
+        return ("ok", dados)
+
+    def espelhar_put(self, chave, dados, ctype=None, getenv=None):
+        self.objetos[chave] = bytes(dados)
+        return True
+
+
+def _reg(cofre, espelho, erro="encolhimento_apagou_arquivo",
+         causa="gerador_sem_base", regra="ler_base_antes_de_propor"):
+    return mem.registrar_licao_equipe(
+        cofre.baixar, cofre.salvar, erro, causa, regra,
+        b2_listar=cofre.listar, espelho=espelho)
+
+
+def test_registrar_grava_rele_e_monta_linha():
+    cofre, espelho = CofreFalso(), EspelhoFalso()
+    r = _reg(cofre, espelho)
+    assert r["ok"] is True and r["duplicada"] is False
+    assert r["id"].startswith("LC-") and r["fonte"] in ("r2", "b2")
+    d = nl.decodificar(r["neuralese"])
+    assert d["erro"] == "encolhimento_apagou_arquivo"
+    assert d["prova"] == "ok=True fonte=%s id=%s" % (r["fonte"], r["id"])
+
+
+def test_mesma_licao_nao_grava_duas_vezes():
+    cofre, espelho = CofreFalso(), EspelhoFalso()
+    r1 = _reg(cofre, espelho)
+    r2 = _reg(cofre, espelho)
+    assert r1["ok"] and r2["ok"] and r2["duplicada"] is True
+    assert r2["id"] == r1["id"]
+    assert r2["neuralese"] == r1["neuralese"]
+    gravadas = [l for l in cofre.baixar("memoria/licoes.json") or []
+                if isinstance(l, dict)]
+    assert len(gravadas) == 1
+
+
+def test_dedupe_ignora_caixa_espacos_e_acento():
+    cofre, espelho = CofreFalso(), EspelhoFalso()
+    r1 = _reg(cofre, espelho, erro="Ação apagada", causa="Sem base")
+    r2 = _reg(cofre, espelho, erro="acao   apagada", causa="sem BASE")
+    assert r2["duplicada"] is True and r2["id"] == r1["id"]
+    assert mem.chave_licao("Ação apagada", "Sem base") == \
+        mem.chave_licao("acao apagada", "sem base")
+
+
+def test_campos_grandes_sao_compactados_no_limite():
+    cofre, espelho = CofreFalso(), EspelhoFalso()
+    erro = "erro " + "x" * 500
+    causa = "causa " + "y" * 500
+    regra = "regra " + "z" * 500
+    r = mem.registrar_licao_equipe(
+        cofre.baixar, cofre.salvar, erro, causa, regra,
+        b2_listar=cofre.listar, espelho=espelho)
+    assert r["ok"] is True
+    d = nl.decodificar(r["neuralese"])
+    for campo in ("erro", "causa", "regra"):
+        assert len(d[campo]) <= mem.LIMITE_CAMPO
+    assert len(r["neuralese"]) < 700
+    licao = cofre.baixar("memoria/licoes.json")[0]
+    assert len(licao["problema"]) <= mem.LIMITE_CAMPO
+    assert len(licao["causa_raiz"]) <= mem.LIMITE_CAMPO
+    assert len(licao["regra_preventiva"]) <= mem.LIMITE_CAMPO
+
+
+def test_campo_vazio_falha_sem_gravar():
+    cofre, espelho = CofreFalso(), EspelhoFalso()
+    for args in [("", "c", "r"), ("e", "  ", "r"), ("e", "c", "")]:
+        r = mem.registrar_licao_equipe(
+            cofre.baixar, cofre.salvar, *args,
+            b2_listar=cofre.listar, espelho=espelho)
+        assert r["ok"] is False and r["id"] is None
+        assert r["neuralese"] is None
+    assert cofre.baixar("memoria/licoes.json") is None
+
+
+def test_sem_funcoes_do_bot_falha_fechado():
+    r = mem.registrar_licao_equipe(None, None, "e", "c", "r")
+    assert r["ok"] is False and r["neuralese"] is None
+
+
+def test_salvar_falhando_e_ok_false_sem_id():
+    cofre = CofreFalso(falhar_salvar=True)
+    r = _reg(cofre, EspelhoFalso())
+    assert r["ok"] is False and r["neuralese"] is None
+
+
+def test_contexto_licoes_devolve_linha_neuralese_do_tema():
+    cofre, espelho = CofreFalso(), EspelhoFalso()
+    r = _reg(cofre, espelho, erro="encolhimento apagou arquivo",
+             causa="gerador sem base", regra="ler a base antes de propor")
+    linhas = mem.contexto_licoes(
+        cofre.baixar, cofre.salvar, "encolhimento arquivo",
+        b2_listar=cofre.listar, espelho=espelho, n=3)
+    assert len(linhas) == 1
+    d = nl.decodificar(linhas[0])
+    assert d["erro"] == "encolhimento apagou arquivo"
+    assert d["prova"] == "ok=True fonte=%s id=%s" % (r["fonte"], r["id"])
+
+
+def test_contexto_tema_sem_relacao_e_vazio():
+    cofre, espelho = CofreFalso(), EspelhoFalso()
+    _reg(cofre, espelho)
+    assert mem.contexto_licoes(
+        cofre.baixar, cofre.salvar, "cotacao do dolar hoje",
+        b2_listar=cofre.listar, espelho=espelho) == []
+
+
+def test_contexto_sem_funcoes_e_vazio():
+    assert mem.contexto_licoes(None, None, "licao") == []
