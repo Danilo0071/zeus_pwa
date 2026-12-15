@@ -203,7 +203,7 @@ class AutonomiaGitHub:
     def __init__(self, storage: dict, cliente: ClienteGitHub | None = None,
                  reiniciar=None, modo: str | None = None,
                  b2_baixar=None, b2_salvar=None, b2_listar=None,
-                 registrar_licao=None):
+                 registrar_licao=None, buscar_licao=None):
         # b2_*: trio real do bot (mesmas funções do handler de
         # persistência). registrar_licao: injetável p/ teste, mesma
         # assinatura de zeus_neuralese.registrar_licao_neuralese.
@@ -219,6 +219,7 @@ class AutonomiaGitHub:
         self.b2_salvar = b2_salvar
         self.b2_listar = b2_listar
         self._registrar_licao = registrar_licao
+        self._buscar_licao = buscar_licao
 
     # -- auditoria ---------------------------------------------------
     def _auditar(self, evento: str, proposta: str, detalhe: str = ""):
@@ -311,6 +312,31 @@ class AutonomiaGitHub:
                         "erro": motivo, "erros": [motivo],
                         "detalhes": [], "testes": {"ok": False,
                                                    "erros": [motivo]}}
+        # Guarda anti-store-local LIGADA (15/12, PR #363): a
+        # avaliar_proposta existia mas ninguem chamava, e so
+        # conhecia licoes.json -- lesson_store.py/lesson.json
+        # passaram. Fail-closed se a guarda nao importar.
+        try:
+            try:
+                from agentes.zeus_neuralese_forcar import \
+                    avaliar_proposta
+            except ImportError:
+                from zeus_neuralese_forcar import avaliar_proposta
+            guarda = avaliar_proposta(
+                {c: b.decode("utf-8", "replace")
+                 for c, b in arquivos.items()})
+        except Exception as exc:
+            guarda = {"ok": False, "erros": [
+                "guarda anti-store-local indisponivel: %s" % exc]}
+        if not guarda.get("ok"):
+            motivo = "; ".join(guarda.get("erros") or [])
+            self._auditar("store_local_licao", "", motivo)
+            return {"ok": False,
+                    "erro_codigo": "store_local_licao",
+                    "erro": motivo, "erros": guarda.get("erros"),
+                    "detalhes": [], "testes": {"ok": False,
+                                               "erros":
+                                               guarda.get("erros")}}
         testes = testar_estatico(arquivos)
         pid = "GH-" + secrets.token_hex(3).upper()
         registro = {
@@ -374,6 +400,57 @@ class AutonomiaGitHub:
         linhas.append("Ainda NÃO aplicado. Responda CONFIRMAR para "
                       "mergear ou CANCELAR para descartar.")
         return "\n".join(linhas)
+
+    def registrar_e_reler_licao(self, erro, causa, regra) -> dict:
+        """Missao de persistencia SEM PR (15/12): registra pelo
+        handler REAL (zeus_neuralese.registrar_licao_neuralese,
+        que grava+rele) e rele por ID (buscar_licao_neuralese).
+        Devolve {ok, fonte, id, neuralese, erro}; nunca levanta,
+        nunca inventa id, nada local."""
+        registrar, buscar = self._registrar_licao, self._buscar_licao
+        if registrar is None or buscar is None:
+            if not callable(self.b2_baixar) \
+                    or not callable(self.b2_salvar):
+                return {"ok": False, "erro":
+                        "b2_baixar/b2_salvar do bot nao injetados "
+                        "em AutonomiaGitHub (agentes/"
+                        "zeus_github_autonomia.py): persistencia "
+                        "nao executada"}
+            try:
+                from agentes.zeus_neuralese import (
+                    buscar_licao_neuralese as buscar,
+                    registrar_licao_neuralese as registrar)
+            except ImportError:
+                from zeus_neuralese import (  # type: ignore
+                    buscar_licao_neuralese as buscar,
+                    registrar_licao_neuralese as registrar)
+        try:
+            res = registrar(self.b2_baixar, self.b2_salvar,
+                            erro, causa, regra,
+                            b2_listar=self.b2_listar)
+        except Exception as exc:
+            return {"ok": False,
+                    "erro": "registrar_licao_neuralese levantou: %s"
+                            % exc}
+        if not isinstance(res, dict) or not res.get("ok"):
+            return {"ok": False, "erro": str(
+                (res or {}).get("erro")
+                or "handler nao confirmou a prova")}
+        try:
+            relida = buscar(self.b2_baixar, self.b2_salvar,
+                            res.get("id"), b2_listar=self.b2_listar)
+        except Exception as exc:
+            return {"ok": False, "id": res.get("id"),
+                    "erro": "buscar_licao_neuralese levantou: %s"
+                            % exc}
+        if not isinstance(relida, dict) or not relida.get("ok"):
+            return {"ok": False, "id": res.get("id"), "erro": str(
+                (relida or {}).get("erro")
+                or "releitura nao confirmou a licao")}
+        return {"ok": True, "fonte": relida.get("fonte")
+                or res.get("fonte"), "id": res.get("id"),
+                "neuralese": relida.get("neuralese")
+                or res.get("neuralese"), "erro": None}
 
     # -- prova da lição (automática, sem depender do LLM) -------------
     def _provar_licao(self, r: dict) -> dict:

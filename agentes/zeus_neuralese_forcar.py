@@ -35,6 +35,7 @@ Trade intocado, nenhum segredo novo: só funções do bot injetadas.
 """
 import ast
 import os
+import re
 
 try:
     from agentes.zeus_neuralese import (
@@ -158,7 +159,14 @@ def instalar_tick_neuralese(b2_baixar, b2_salvar, b2_listar=None,
 
 
 # ------------------------------------------------------- guarda AST
-_ARQUIVOS_LOCAIS = ("licoes.json", "_licoes.json")
+_ARQUIVOS_LOCAIS = ("licoes.json", "_licoes.json", "lesson.json",
+                    "lessons.json", "licao.json", "licoes_local.json")
+# Store paralelo de licao (PR #363: agentes/lesson_store.py):
+# modulo novo *lesson*store*/*licao*store* e proibido -- o
+# handler real e zeus_neuralese/handler_registrar_licao.
+_RE_STORE_LOCAL = re.compile(
+    r"(lesson|licao|licoes)[_-]?store|store[_-]?(lesson|licao)",
+    re.I)
 _ASSINATURA_HANDLER = ["b2_baixar", "b2_salvar", "b2_listar"]
 
 
@@ -192,6 +200,12 @@ def avaliar_proposta(arquivos):
         except SyntaxError as exc:
             erros.append("%s: sintaxe invalida (%s)" % (nome, exc))
             continue
+        if _RE_STORE_LOCAL.search(nome.rsplit("/", 1)[-1]):
+            erros.append(
+                "%s: store local paralelo de licao proibido; "
+                "use agentes/zeus_neuralese.py "
+                "registrar_licao_neuralese (B2/R2, ok/fonte/id)"
+                % nome)
         strings = _strings_do_codigo(arvore)
         for s in strings:
             base = s.replace("\\", "/").rsplit("/", 1)[-1]
