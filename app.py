@@ -265,7 +265,7 @@ def _zf_memoria_aprender(session_id: str) -> str:
         res = _mem_treino.aprender_da_conversa(
             session_id, limite=20,
             llm_fn=lambda p: _zf_memoria_llm(p, session_id),
-            ler_memoria=lambda: zf_mem_ler(),
+            ler_memoria=lambda: zf_mem_ler(forcar=True, estrito=True),
             ensinar=zf_mem_ensinar,
             obter_historico=get_recent_context,
         )
@@ -279,7 +279,7 @@ def _zf_memoria_aprender(session_id: str) -> str:
     if res.get("erro"):
         return f"❌ Aprendizado por memória: {res['erro']}"
     return (f"✅ Aprendizado por memória: {res.get('analisadas', 0)} mensagens analisadas, "
-            f"{res.get('novas', 0)} fato(s) novo(s) guardado(s) no B2, "
+            f"{res.get('novas', 0)} fato(s) novo(s) guardado(s) no cofre, "
             f"{res.get('ignoradas', 0)} ignorado(s) (duplicado ou sensível).")
 
 
@@ -289,7 +289,7 @@ def _zf_memoria_consolidar() -> str:
         return "❌ Aprendizado por memória indisponível: zeus_memoria_treino.py não está ao lado do app.py."
     try:
         res = _mem_treino.consolidar_memoria(
-            ler_memoria=lambda: zf_mem_ler(), gravar_b2=zf_b2_put_v2)
+            ler_memoria=lambda: zf_mem_ler(forcar=True, estrito=True), gravar_b2=zf_b2_put_v2)
     except Exception as e:
         return _zf_acess_erro(
             "Não consegui consolidar a memória.",
@@ -311,7 +311,7 @@ def _zf_memoria_rotina() -> str:
         sid = st.session_state.get("session_id", "zeus_master")
         res = _mem_treino.rotina_aprendizado_autonomo(
             llm_fn=lambda p: _zf_memoria_llm(p, sid),
-            ler_memoria=lambda: zf_mem_ler(),
+            ler_memoria=lambda: zf_mem_ler(forcar=True, estrito=True),
             ensinar=zf_mem_ensinar,
             obter_historico=get_recent_context,
         )
@@ -9018,7 +9018,7 @@ def _zf_norm_txt(txt: str) -> str:
     return re.sub(r"[^a-z0-9\s]", " ", t)
 
 
-def zf_mem_ler(forcar: bool = False) -> list[dict]:
+def zf_mem_ler(forcar: bool = False, estrito: bool = False) -> list[dict]:
     # REGRA B2 (E-20): TTL 120 s, 900 s quando o app estourou a fatia.
     try:
         from zeus_b2_regra import orcamento_degradado as _orc_deg
@@ -9026,7 +9026,7 @@ def zf_mem_ler(forcar: bool = False) -> list[dict]:
     except Exception:
         _ttl_mem = 120
     cache = st.session_state.get("_zf_mem_cache")
-    if cache and not forcar and (time.time() - cache["ts"] < _ttl_mem):
+    if cache and not forcar and not estrito and (time.time() - cache["ts"] < _ttl_mem):
         return cache["fatos"]
     try:
         raw = zf_b2_get_v2(_ZF_MEM_KEY)
@@ -9034,6 +9034,8 @@ def zf_mem_ler(forcar: bool = False) -> list[dict]:
     except FileNotFoundError:
         fatos = []
     except Exception:
+        if estrito:
+            raise
         return (cache or {}).get("fatos", [])
     st.session_state["_zf_mem_cache"] = {"ts": time.time(), "fatos": fatos}
     return fatos
@@ -9050,11 +9052,13 @@ def zf_mem_ensinar(pergunta: str, resposta: str) -> str:
     fatos.append({"p": pergunta.strip(), "r": resposta.strip(), "ts": ts})
     fatos = fatos[-500:]
     try:
-        zf_b2_put_v2(_ZF_MEM_KEY, json.dumps(fatos, ensure_ascii=False, indent=1), "application/json; charset=utf-8")
+        ok, detalhe = zf_b2_put_v2(_ZF_MEM_KEY, json.dumps(fatos, ensure_ascii=False, indent=1), "application/json; charset=utf-8")
+        if not ok:
+            return f"Nao consegui gravar a memoria: {detalhe}"
     except Exception as e:
         return f"Nao consegui gravar a memoria: {_zf_detalhe_erro_b2(e)}"
     st.session_state["_zf_mem_cache"] = {"ts": time.time(), "fatos": fatos}
-    return f"Aprendido e guardado no cofre B2 ({len(fatos)} fatos na memoria)."
+    return f"Aprendido e guardado no cofre ({len(fatos)} fatos na memoria). {detalhe}"
 
 
 def _zf_mem_sim(a: str, b: str) -> float:
