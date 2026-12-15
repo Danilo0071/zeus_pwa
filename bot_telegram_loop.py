@@ -3976,8 +3976,13 @@ def _vigia_varredura_20min():
         global _VIGIA_ULTIMA_VARREDURA_TS
         _VIGIA_ULTIMA_VARREDURA_TS = time.time()
         _seguro(_antecipacao_heartbeat_marcar, "vigia_varredura_ultima_ts")
-        if not resumo.get("importante"):
-            return
+        # Heartbeat: varredura SEMPRE posta prova (escaneados/mira),
+        # mesmo sem candidato/mudanca/mira<=1%. Antes: importante=False
+        # retornava em silencio e apos restart nenhum vigia aparecia.
+        log("[Vigia20] escaneados=%s analisados=%s mira=%s candidatos=%s importante=%s" % (
+            resumo.get("escaneados_n"), resumo.get("analisados_n"),
+            len(resumo.get("mira") or []), len(resumo.get("candidatos") or []),
+            bool(resumo.get("importante"))))
         candidatos = resumo.get("candidatos") or []
         mudancas = resumo.get("mudancas") or []
         if candidatos:
@@ -3988,6 +3993,9 @@ def _vigia_varredura_20min():
             m0m = resumo["mira"][0]
             chave = "vigia_sugestao:mira:%s:%s" % (m0m["par"], m0m.get("lado"))
             pedido = "vigia mira perto da zona %s %s" % (m0m["par"], m0m.get("lado"))
+        elif not mudancas:
+            chave = "vigia_sugestao:heartbeat:%d" % (int(time.time())//300)
+            pedido = "vigia heartbeat escaneados mira"
         else:
             m0 = mudancas[0]
             if m0.get("tipo") == "virada_score":
