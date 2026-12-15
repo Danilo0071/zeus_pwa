@@ -134,6 +134,7 @@ ZEUS_PAINEL_SNAPSHOT_ATIVO = os.getenv("ZEUS_PAINEL_SNAPSHOT_ATIVO", "1").strip(
 _PAINEL_SNAP_EVENTO = threading.Event()
 _PAINEL_SNAP_LOCK = threading.Lock()
 _PAINEL_SNAP_ULTIMO_TS = 0.0
+_PAINEL_SNAP_CICLO = 0
 # Zeus agente da equipe (issue #157, igual ao Manos; 13/12): poll leve
 # 1x/1min na prova inicial, 1x/5min depois (modulo impoe). Desligar: ZEUS_AGENTE_EQUIPE_ATIVO=0.
 ZEUS_AGENTE_EQUIPE_ATIVO = os.getenv("ZEUS_AGENTE_EQUIPE_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "não")
@@ -14531,7 +14532,7 @@ def _painel_snapshot_publicar(motivo="ciclo"):
     cliente: so esse caminho na main, sem segredo). Numeros vivos:
     saldo/posicoes da Binance, leque, historico local, meta_dia.
     Nunca levanta nem trava trade/chat; falha = log e proximo ciclo."""
-    global _PAINEL_SNAP_ULTIMO_TS
+    global _PAINEL_SNAP_ULTIMO_TS, _PAINEL_SNAP_CICLO
     if _PAINEL_SNAP_MOD is None or _GH_CLIENTE_MOD is None \
             or not ZEUS_PAINEL_SNAPSHOT_ATIVO:
         return False
@@ -14558,10 +14559,18 @@ def _painel_snapshot_publicar(motivo="ciclo"):
                  if isinstance(v, dict) and v.get("par")]
         if not pares:
             pares = _seguro(_leque_pares_cache) or []
+        _PAINEL_SNAP_CICLO += 1
+        _commit = (os.getenv("ZEUS_COMMIT") or os.getenv("GITHUB_SHA")
+                   or os.getenv("RENDER_GIT_COMMIT")
+                   or "desconhecido").strip()
         snap = _PAINEL_SNAP_MOD.montar_snapshot(
             saldo=saldo, saldo_ts=saldo_ts, posicoes=abertas,
             leque=pares, historico=list(_seguro(_hist_carregar) or []),
-            meta_dia=_seguro(_meta_dia_garantir), agora=time.time())
+            meta_dia=_seguro(_meta_dia_garantir), agora=time.time(),
+            vida={"ts": time.time(), "commit": _commit,
+                  "ciclo": _PAINEL_SNAP_CICLO,
+                  "posicoes": (len(abertas) if isinstance(abertas, list)
+                               else None)})
         corpo = json.dumps(snap, ensure_ascii=False).encode("utf-8")
         cliente.gravar_snapshot_painel(corpo)
         _PAINEL_SNAP_ULTIMO_TS = time.time()
