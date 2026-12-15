@@ -87,8 +87,14 @@ def _caminhos_citados(titulo: str, descricao: str) -> set:
 def _caminhos_pedidos(titulo: str, descricao: str) -> set:
     """Caminhos que a ordem manda ALTERAR (verbo perto do caminho).
 
-    Caminho citado sem verbo de alteracao na mesma frase e contexto:
-    pode ser lido e usado, nao reescrito (Muse 15/12 7748722075).
+    Caminho citado sem verbo de alteracao na mesma clausula e
+    contexto: pode ser lido e usado, nao reescrito (Muse 15/12
+    7748722075).
+
+    L=(verbo so ANTES do caminho->"em agentes/x.py muda uma linha"
+    vira contexto->ordem legitima bloqueada com arquivo_fora_do_pedido
+    (test_zeus_arquivo_base_nao_encolhe, CI 15/12)->verbo antes OU
+    depois do caminho, mesma clausula e 60 chars->alvo).
     """
     texto = "%s %s" % (titulo or "", descricao or "")
     alvos = set()
@@ -96,11 +102,11 @@ def _caminhos_pedidos(titulo: str, descricao: str) -> set:
         c = _limpar_caminho(m.group(1))
         if not c:
             continue
-        janela = texto[max(0, m.start() - 60):m.start()]
-        janela = re.split(r"[.;\n]", janela)[-1]
+        antes = texto[max(0, m.start() - 60):m.start()]
+        antes = re.split(r"[.;\n]", antes)[-1]
         depois = texto[m.end():m.end() + 60]
         depois = re.split(r"[.;\n]", depois)[0]
-        if (_RE_VERBO_ALTERACAO.search(janela)
+        if (_RE_VERBO_ALTERACAO.search(antes)
                 or _RE_VERBO_ALTERACAO.search(depois)):
             alvos.add(c)
     return alvos
