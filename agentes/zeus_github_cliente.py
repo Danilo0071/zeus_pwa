@@ -141,6 +141,11 @@ class ClienteGitHub:
             raise
         return d.get("sha") if isinstance(d, dict) else None
 
+    def obter_pr(self, numero: int) -> dict:
+        """Leitura de um PR (sem escrita); validacao fica no chamador
+        (_validar_pr_proposta continua sendo a cerca do merge)."""
+        return self._chamar("GET", f"/pulls/{int(numero)}")
+
     def arquivos_do_pr(self, numero: int) -> list[dict]:
         d = self._chamar("GET", f"/pulls/{numero}/files?per_page=100")
         return [{"filename": f["filename"], "status": f["status"],

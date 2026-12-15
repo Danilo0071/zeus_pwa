@@ -2,7 +2,8 @@
 
 Fluxo (faseado, ver RELATORIO.md):
   pedido -> testes estáticos -> branch zeus/proposta-* -> upload ->
-  PR rascunho -> apresenta diff+testes -> CONFIRMAR do Danilo ->
+  PR rascunho -> apresenta diff+testes -> APROVADO da Muse
+  (delegado) ou CONFIRMAR do Danilo (pedido direto) ->
   merge (branch preservada) -> restart (callback injetado ou pendente
   honesto). CANCELAR fecha o PR sem merge.
 
@@ -22,10 +23,11 @@ from datetime import datetime, timezone
 
 try:
     from agentes.zeus_github_cliente import ClienteGitHub, GitHubErro
-    from agentes.zeus_testes_estaticos import testar_estatico
+    from agentes.zeus_testes_estaticos import (testar_estatico,
+                                               validar_caminhos)
 except ImportError:  # harness roda com agentes/ no path
     from zeus_github_cliente import ClienteGitHub, GitHubErro
-    from zeus_testes_estaticos import testar_estatico
+    from zeus_testes_estaticos import testar_estatico, validar_caminhos
 
 # Cerca por ACAO, nao palavra solta (14/12, segunda camada do
 # gargalo): a lista antiga (trade|stop|demo|token|chave|gasto...)
@@ -143,7 +145,9 @@ class AutonomiaGitHub:
                     f"zeus: {titulo[:60]} ({pid})")
             corpo = (f"Proposta automática do Zeus ({pid}).\n\n{descricao}\n\n"
                      f"Testes estáticos: OK ({len(arquivos)} arquivo(s)).\n"
-                     "Merge só com CONFIRMAR do Danilo no Telegram.")
+                     "Merge com APROVADO da Muse (delegado) ou CONFIRMAR "
+                     "do Danilo (pedido direto), sempre com prova "
+                     "ok/fonte/id da licao.")
             pr = self.cliente.abrir_pr_rascunho(
                 registro["branch"], f"[Zeus] {titulo[:80]}", corpo)
         except GitHubErro as e:
@@ -298,6 +302,86 @@ class AutonomiaGitHub:
                    "Restart do bot pendente no painel — código novo "
                    "só entra no ar depois dele.")
         return {"ok": True, "id": r["id"], "mensagem": msg}
+
+    # -- aprovacao da Muse (missao delegada, sem CONFIRMAR) --------
+    def aprovar_pr(self, numero_pr, autor: str = "Muse") -> dict:
+        """Merge de missao delegada aprovada pela Muse (Danilo
+        13-14/12: delegado+revisado mergeia sem CONFIRMAR dele;
+        CONFIRMAR segue valendo p/ pedido direto dele).
+
+        So autor "Muse" (assinatura conferida no agente da
+        equipe). Reusa decidir("CONFIRMAR", pid): modo completo,
+        prova ok/fonte/id ANTES do merge, merge cercado no cliente
+        (so zeus/proposta-* -> main) e comentario da prova na
+        #157. Sem prova = sem merge, proposta segue aguardando.
+
+        Proposta fora do storage (PR aberto por outra rota):
+        caminho minimo fail-closed -- PR aberto, branch
+        zeus/proposta-*, base main, titulo/corpo fora da cerca de
+        acao, caminhos na allowlist (validar_caminhos) e SEM
+        bot_telegram_loop.py/app.py (sem testes de conteudo do
+        propor, arquivo do trader/app continua exigindo a rota
+        normal/CONFIRMAR). Registro sintetico honesto no storage
+        e o mesmo decidir() depois."""
+        if autor != "Muse":
+            return {"ok": False, "erro": "aprovacao delegada so da "
+                    "Muse; autor %r nao mergeia" % (autor,)}
+        try:
+            numero = int(numero_pr)
+        except (TypeError, ValueError):
+            return {"ok": False, "erro": "numero de PR invalido"}
+        for r in self.storage["propostas"].values():
+            if r.get("pr") == numero:
+                if r.get("estado") in ("mergeada", "implantada"):
+                    return {"ok": True, "id": r["id"],
+                            "mensagem": "PR #%s ja mergeado (%s); "
+                            "nada repetido." % (numero, r["id"])}
+                if r.get("estado") != "aguardando_confirmar":
+                    return {"ok": False, "id": r["id"],
+                            "erro": "proposta %s em estado %s; "
+                            "aprovacao nao mergeia"
+                            % (r["id"], r.get("estado"))}
+                self._auditar("aprovacao_claude", r["id"],
+                              "PR #%s" % numero)
+                return self.decidir("CONFIRMAR", pid=r["id"])
+        # -- sem storage: validar tudo antes de criar registro ----
+        if self.modo != "completo":
+            return {"ok": False, "erro": "fase 1 (rascunho): merge "
+                    "bloqueado ate ZEUS_GH_MODO=completo"}
+        try:
+            pr = self.cliente.obter_pr(numero)
+            self.cliente._validar_pr_proposta(pr)
+            arquivos = self.cliente.arquivos_do_pr(numero)
+        except GitHubErro as e:
+            return {"ok": False, "erro": "PR #%s recusado: %s"
+                    % (numero, e)}
+        titulo = str(pr.get("title") or "")[:120]
+        if fora_do_fluxo(titulo, str(pr.get("body") or "")):
+            return {"ok": False, "erro": "PR #%s fora do fluxo "
+                    "(cerca de acao); fica pro Danilo" % numero}
+        caminhos = [str(f.get("filename") or "") for f in arquivos]
+        erros = validar_caminhos({c: b"" for c in caminhos})
+        if erros:
+            return {"ok": False, "erro": "PR #%s caminhos fora da "
+                    "cerca: %s" % (numero, "; ".join(erros[:4]))}
+        if any(c in ("bot_telegram_loop.py", "app.py")
+               for c in caminhos):
+            return {"ok": False, "erro": "PR #%s toca bot/app sem "
+                    "proposta no storage (sem testes de conteudo); "
+                    "rota normal/CONFIRMAR" % numero}
+        pid = "GH-PR%s" % numero
+        self.storage["propostas"][pid] = {
+            "id": pid, "titulo": titulo or ("PR #%s" % numero),
+            "estado": "aguardando_confirmar",
+            "branch": pr.get("head", {}).get("ref"),
+            "arquivos": {c: {"bytes": 0} for c in caminhos},
+            "testes": {"ok": True, "origem":
+                       "aprovacao_claude_sem_storage_caminhos_ok"},
+            "pr": numero, "pr_url": pr.get("html_url"),
+        }
+        self._auditar("aprovacao_claude_sem_storage", pid,
+                      "PR #%s %s" % (numero, ",".join(caminhos)[:200]))
+        return self.decidir("CONFIRMAR", pid=pid)
 
     def status(self) -> str:
         if not self.storage["propostas"]:
