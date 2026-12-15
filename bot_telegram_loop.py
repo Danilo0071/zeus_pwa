@@ -3547,10 +3547,22 @@ def _vetos_sinal(lado, sinal):
     # R:R, funding — mas a decisão é dela, não do piso).
     if vr is not None and vr < VOL_RATIO_MIN and abs(int(sinal.get("score", 0))) != 4:
         return f"volume fraco (x{vr:.2f} da média < x{VOL_RATIO_MIN:.2f}): movimento sem confirmação"
-    if lado == "BUY" and sinal["rsi"] >= 80:
-        return f"RSI esticado ({sinal['rsi']}): evitando comprar topo"
-    if lado == "SELL" and sinal["rsi"] <= 20:
-        return f"RSI esticado ({sinal['rsi']}): evitando vender fundo"
+    # Gate nao-esticar (Buffy 15/12): antes do job de entrada, nao
+    # perseguir preco esticado. BUY com RSI>70 ou preco >5% acima da
+    # EMA200 1h barra; SELL espelho (RSI<30 ou >5% abaixo). Plano
+    # armado nao passa aqui (zona pre-aprovada, caminho proprio).
+    if lado == "BUY" and sinal["rsi"] > 70:
+        return f"RSI esticado ({sinal['rsi']} > 70): evitando comprar topo"
+    if lado == "SELL" and sinal["rsi"] < 30:
+        return f"RSI esticado ({sinal['rsi']} < 30): evitando vender fundo"
+    _e200 = sinal.get("ema200_1h")
+    _preco = sinal.get("preco") or 0.0
+    if _e200 and _preco:
+        _dist = round((_preco / _e200 - 1.0) * 100.0, 4)
+        if lado == "BUY" and _dist > 5.0:
+            return f"preco esticado {_dist:+.2f}% acima da EMA200 1h (>5%): nao perseguir"
+        if lado == "SELL" and _dist < -5.0:
+            return f"preco esticado {_dist:+.2f}% abaixo da EMA200 1h (<-5%): nao perseguir"
     f = sinal.get("funding_pct")
     if f is not None:
         if lado == "BUY" and f > FUNDING_VETO_PCT:
