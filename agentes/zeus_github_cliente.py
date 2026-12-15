@@ -141,6 +141,23 @@ class ClienteGitHub:
             raise
         return d.get("sha") if isinstance(d, dict) else None
 
+    def ler_arquivo_texto(self, caminho: str, ref: str = BRANCH_BASE):
+        """Texto UTF-8 de um arquivo do repo na ref (main). None se 404
+        ou sem content; outro erro sobe como GitHubErro. Leitura pura,
+        usada p/ dar ao gerador o arquivo real (nao reescrever do zero)."""
+        try:
+            d = self._chamar("GET", f"/contents/{caminho}?ref={ref}")
+        except GitHubErro as e:
+            if " 404" in str(e):
+                return None
+            raise
+        if not isinstance(d, dict) or not isinstance(d.get("content"), str):
+            return None
+        try:
+            return base64.b64decode(d["content"].replace("\n", "")).decode("utf-8")
+        except Exception:
+            return None
+
     def obter_pr(self, numero: int) -> dict:
         """Leitura de um PR (sem escrita); validacao fica no chamador
         (_validar_pr_proposta continua sendo a cerca do merge)."""
