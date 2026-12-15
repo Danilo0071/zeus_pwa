@@ -1,0 +1,256 @@
+{
+  "job_id": "PT-20261215-181652-50AE",
+  "criado_em": "2026-12-15T18:16:52-03:00",
+  "criado_ts": 1797369412.9338598,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere EULUSDT BUY p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: XMRUSDT, ENAUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato EULUSDT BUY: score +4, var24h +2.65%, vol 1.64x, RRliq 2.64x stop 1.57% tp 4.50%; funding -0.2557%/8h.\nMudanca brusca: GUAUSDT variou -81.11% em 24h (volume 24h US$ 9080723).\nMudanca brusca: FRAXUSDT variou +50.83% em 24h (volume 24h US$ 122721741).\nMudanca brusca: ARKUSDT variou +36.76% em 24h (volume 24h US$ 127004275).\nMudanca brusca: PNUTUSDT variou -36.32% em 24h (volume 24h US$ 19213455).\nMudanca brusca: AGTUSDT variou -21.03% em 24h (volume 24h US$ 10017132).\nMudanca brusca: JOEUSDT variou -19.52% em 24h (volume 24h US$ 11429286).\nNa mira XMRUSDT BUY: falta zona distancia zona 0.30%.\nNa mira ENAUSDT BUY: falta zona distancia zona 0.30%.\nNa mira INJUSDT BUY: falta zona distancia zona 0.78%.\nNa mira LTCUSDT BUY: falta zona distancia zona 1.67%.\nNa mira EULUSDT BUY: falta zona distancia zona 1.80%.\nNa mira ARBUSDT SELL: falta zona distancia zona 3.40%.\nGates que barraram: {'funding': 3, 'esticado': 18, 'rr': 28, 'volume': 23, 'score': 4, 'sem_lado': 3, 'mov24h': 5}.\nEscaneados: 465 pares demo; analisados a fundo: 46; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "EULUSDT",
+        "lado": "BUY",
+        "score_tecnico": 4,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 1,
+          "mom2h": 1
+        },
+        "preco": 0.7179,
+        "variacao_24h_pct": 2.65,
+        "volume_24h_usdt": 13038538.83,
+        "vol_ratio": 1.64,
+        "rsi_15m": 67.0,
+        "ema200_dist_pct": -1.29,
+        "rr_liq": 2.64,
+        "stop_pct": 1.57,
+        "tp_pct": 4.5,
+        "funding_pct": -0.2557,
+        "funding_adverso": false,
+        "catalisador": null,
+        "plano_sugerido": {
+          "par": "EULUSDT",
+          "lado": "BUY",
+          "zona_min": 0.7164642,
+          "zona_max": 0.7193358,
+          "stop_pct": 1.57,
+          "tp_pct": 4.5,
+          "margem_pct": 20
+        },
+        "motivo": "score +4, var24h +2.65%, vol 1.64x, RRliq 2.64x stop 1.57% tp 4.50%"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "GUAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -81.11,
+        "volume_24h_usdt": 9080723.3
+      },
+      {
+        "par": "FRAXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 50.83,
+        "volume_24h_usdt": 122721741.49
+      },
+      {
+        "par": "ARKUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 36.76,
+        "volume_24h_usdt": 127004274.61
+      },
+      {
+        "par": "PNUTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -36.32,
+        "volume_24h_usdt": 19213454.98
+      },
+      {
+        "par": "AGTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -21.03,
+        "volume_24h_usdt": 10017132.29
+      },
+      {
+        "par": "JOEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -19.52,
+        "volume_24h_usdt": 11429286.47
+      }
+    ],
+    "leque": [
+      "XMRUSDT",
+      "ENAUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "XMRUSDT",
+          "motivo": "zona armada 342-349 tocada, funding +0,0100%/8h normalizado; entrada BUY so na zona com vol>=0,85 e RR>=1,8",
+          "decidido_ts": 1797347088,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "ENAUSDT",
+          "motivo": "Plano zona.",
+          "decidido_ts": 1797358586,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "XMRUSDT",
+        "ENAUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 465,
+    "analisados_n": 46,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "GUAUSDT",
+        "preco": 0.00678,
+        "variacao_24h_pct": -81.11,
+        "volume_24h_usdt": 9080723.3,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "FRAXUSDT",
+        "preco": 0.2531,
+        "variacao_24h_pct": 50.83,
+        "volume_24h_usdt": 122721741.49,
+        "funding_pct": -0.0772
+      },
+      {
+        "par": "ARKUSDT",
+        "preco": 0.1492,
+        "variacao_24h_pct": 36.76,
+        "volume_24h_usdt": 127004274.61,
+        "funding_pct": -0.8937
+      },
+      {
+        "par": "PNUTUSDT",
+        "preco": 0.01392,
+        "variacao_24h_pct": -36.32,
+        "volume_24h_usdt": 19213454.98,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "AGTUSDT",
+        "preco": 0.02839,
+        "variacao_24h_pct": -21.03,
+        "volume_24h_usdt": 10017132.29,
+        "funding_pct": 0.0135
+      },
+      {
+        "par": "JOEUSDT",
+        "preco": 0.02119,
+        "variacao_24h_pct": -19.52,
+        "volume_24h_usdt": 11429286.47,
+        "funding_pct": -0.0083
+      }
+    ],
+    "mira": [
+      {
+        "par": "XMRUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 351.04,
+        "zona_min": 345.0,
+        "zona_max": 350.0,
+        "distancia_zona_pct": 0.3,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": "XMR posicao aberta plano original"
+      },
+      {
+        "par": "ENAUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 0.0992,
+        "zona_min": 0.0995,
+        "zona_max": 0.1005,
+        "distancia_zona_pct": 0.3,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": "ENA reteste"
+      },
+      {
+        "par": "INJUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 4.737,
+        "zona_min": 4.62,
+        "zona_max": 4.7,
+        "distancia_zona_pct": 0.78,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": "INJ correcao"
+      },
+      {
+        "par": "LTCUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 40.12,
+        "zona_min": 39.2,
+        "zona_max": 39.45,
+        "distancia_zona_pct": 1.67,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": "LTC pullback"
+      },
+      {
+        "par": "EULUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 0.7179,
+        "zona_min": 0.698,
+        "zona_max": 0.705,
+        "distancia_zona_pct": 1.8,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": "EUL rompimento reteste"
+      },
+      {
+        "par": "ARBUSDT",
+        "lado": "SELL",
+        "origem": "plano_armado",
+        "preco": 0.0972,
+        "zona_min": 0.1005,
+        "zona_max": 0.1025,
+        "distancia_zona_pct": 3.4,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": "ARB repique rejeitado"
+      }
+    ],
+    "gate_contagem": {
+      "funding": 3,
+      "esticado": 18,
+      "rr": 28,
+      "volume": 23,
+      "score": 4,
+      "sem_lado": 3,
+      "mov24h": 5
+    },
+    "catalisadores_n": 3
+  },
+  "chave_decisao": "vigia_sugestao:EULUSDT:BUY",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
