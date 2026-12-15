@@ -2,8 +2,9 @@
 
 Poll leve de comentários novos endereçados ao Zeus, resposta assinada
 **Zeus:**, tarefa de código vira branch zeus/proposta-* + PR rascunho
-via autonomia existente, revisão Muse/Manos, merge só com CONFIRMAR
-do Danilo. Memória de lições, watermark/dedupe, economia de token.
+via autonomia existente, revisão Muse/Manos; missao delegada
+aprovada pela Muse (**Muse:** APROVADO PR #N) mergeia sem
+CONFIRMAR do Danilo (13-14/12), pedido direto dele segue CONFIRMAR. Memória de lições, watermark/dedupe, economia de token.
 Limites duros: trade, segredos e gasto fora do fluxo.
 Stdlib; api/llm/autonomia/storage injetados (mockável).
 """
@@ -195,6 +196,15 @@ _ASSINATURA_EQUIPE = re.compile(
 # a propria issue prova o que ja foi respondido -- sem repetir e sem
 # uma resposta cobrir chamada vizinha ainda pendente.
 _REF = re.compile(r"\(ref #157/(\d+)\)")
+# Aprovacao delegada da Muse (Danilo 13-14/12): missao delegada e
+# revisada mergeia SEM CONFIRMAR dele. Formato exato, ancorado no
+# inicio: "**Muse:** APROVADO PR #N". Ancora+assinatura sao a
+# cerca: comentario do Zeus comeca "**Zeus:**" (linha forjada no
+# meio nao casa), Manos/Toqi nao disparam, e o merge em si segue
+# cercado em AutonomiaGitHub.aprovar_pr (so zeus/proposta-*,
+# prova ok/fonte/id obrigatoria, fail-closed).
+_APROVADO_CLAUDE = re.compile(
+    r"^\s*\*\*Muse:\*\*\s*APROVADO\s+PR\s+#(\d+)\b")
 _REF_ACK = re.compile(r"\(ref ack #157/(\d+)\)")
 _REF_QUALQUER = re.compile(r"\(ref [^)]*\)")
 _LICAO = re.compile(r"\b(li[çc][aã]o|aprovado|reprovado|erro foi|"
@@ -389,6 +399,8 @@ _ZEUS_VOCATIVO = re.compile(
 
 def enderecado_ao_zeus(corpo: str) -> bool:
     corpo = corpo or ""
+    if _APROVADO_CLAUDE.match(corpo):
+        return True  # aprovacao delegada e chamado deterministico
     # Briefing enderecado a outro integrante so vira chamado se
     # tambem houver vocativo direto ao Zeus ("Zeus, ...").
     if _OUTRO_DESTINATARIO.match(_norm(corpo)) \
@@ -642,6 +654,8 @@ class AgenteEquipe:
                 "conversa": "respondida",
                 "proibido": "recusada",
                 "confirmar": "confirmar",
+                "aprovado_claude": "confirmar",
+                "aprovado_claude_erro": "falhou",
                 "confirmar_sem_autonomia": "falhou",
             }.get(resultado, "concluida")
             self.s["tarefa_atual"]["estado"] = _estado
@@ -663,7 +677,24 @@ class AgenteEquipe:
         if pergunta_status_equipe(corpo):
             self._comentar(responder_status_equipe(self.s), cid)
             return "status_equipe"
-        # CONFIRMAR do Danilo é a única porta de merge
+        # APROVADO da Muse: missao delegada mergeia sem CONFIRMAR
+        # do Danilo (regra 13-14/12). Deterministico, sem LLM: a
+        # autonomia prova a licao (ok/fonte/id), mergeia cercado e
+        # comenta a prova; aqui so reporta o resultado exato.
+        _aprov = _APROVADO_CLAUDE.match(corpo)
+        if autor == "Muse" and _aprov:
+            if self.autonomia is None:
+                self._comentar("Sem autonomia ligada, nada a "
+                               "mergear.", cid)
+                return "aprovado_claude_erro"
+            r = self.autonomia.aprovar_pr(int(_aprov.group(1)),
+                                          autor="Muse")
+            self._comentar(
+                str(r.get("mensagem") or r.get("erro") or r)[:500],
+                cid)
+            return "aprovado_claude" if r.get("ok") \
+                else "aprovado_claude_erro"
+        # CONFIRMAR do Danilo: porta do pedido direto dele
         if autor == "Danilo" and _norm(corpo).strip().startswith(
                 ("zeus confirmar", "confirmar", "zeus: confirmar")):
             if self.autonomia is None:
@@ -768,7 +799,7 @@ class AgenteEquipe:
                     f"Tarefa construída: PR rascunho #{r.get('pr')} "
                     f"({r.get('pr_url') or r.get('url','')}), branch "
                     f"{r.get('branch')}. Aguardando revisão da "
-                    "Muse/Manos e CONFIRMAR do Danilo. "
+                    "Muse/Manos; aprovado pela Muse mergeia sem CONFIRMAR. "
                     "Nada mergeado.", cid)
                 return "tarefa_pr"
             # Reprovou: devolve o erro estruturado pro LLM corrigir
