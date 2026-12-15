@@ -1078,6 +1078,7 @@ class AgenteEquipe:
         feedback = ""
         r = {}
         _gravou = []
+        licoes_extra = ""
 
         def _grava_uma(erro, causa, regra, prova):
             """Uma licao por tarefa: o retry e o erro final nao duplicam."""
