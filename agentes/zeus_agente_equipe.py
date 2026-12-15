@@ -1080,8 +1080,15 @@ class AgenteEquipe:
                     "Nada mergeado.", cid)
                 return "tarefa_pr"
             # Reprovou: devolve o erro estruturado pro LLM corrigir
-            # 1x; fora_do_fluxo/sem_token não adianta repetir.
+            # 1x; fora_do_fluxo/sem_token não adianta repetir. A licao
+            # em Neuralese entra ANTES do retry: a 2a tentativa ja le a
+            # causa do erro (item 6, 15/12) e nao repete.
             feedback = formatar_erros_proposta(r)
+            _grava_uma(
+                erro="proposta reprovada: " + str(r.get("erro_codigo") or "erro"),
+                causa="tentativa anterior falhou",
+                regra="nao repetir o mesmo caminho; seguir o feedback",
+                prova=feedback[:160])
             if r.get("erro_codigo") not in ("testes_estaticos",
                                             "regressao_arquivo", None):
                 break
