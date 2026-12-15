@@ -48,6 +48,21 @@ MAX_FATOS = 500
 LIMIAR_SIMILARIDADE = 0.65
 DB_FILE = "zeus_chat.db"
 
+
+def _gravacao_confirmada(resultado) -> bool:
+    """Aceita somente os contratos de sucesso usados pelos escritores reais.
+
+    zf_b2_put_v2 retorna (bool, detalhe); o escritor da rotina diária
+    retorna um dict com ``ok``. None, tuplas vazias e retornos não
+    reconhecidos não são prova de persistência.
+    """
+    if resultado is True:
+        return True
+    if isinstance(resultado, tuple) and resultado and resultado[0] is True:
+        return True
+    return isinstance(resultado, dict) and resultado.get("ok") is True
+
+
 # Padrões que nunca viram fato de memória (dado sensível).
 PADROES_SENSIVEIS = [
     r"senha",
@@ -535,9 +550,8 @@ def consolidar_memoria(ler_memoria=None, salvar_memoria=None,
     try:
         resultado = gravar(backup_key, json.dumps(fatos, ensure_ascii=False, indent=1),
                            "application/json; charset=utf-8")
-        if (resultado is False or (isinstance(resultado, tuple) and resultado and resultado[0] is False)
-                or (isinstance(resultado, str) and resultado.startswith("Nao consegui"))):
-            raise RuntimeError("backup recusado")
+        if not _gravacao_confirmada(resultado):
+            raise RuntimeError("backup sem confirmação positiva verificável")
     except Exception as e:
         return {"antes": len(fatos), "depois": len(fatos),
                 "removidos": 0, "backup": "",
@@ -550,9 +564,8 @@ def consolidar_memoria(ler_memoria=None, salvar_memoria=None,
         else:
             resultado = gravar(MEMORIA_KEY, json.dumps(mantidos, ensure_ascii=False, indent=1),
                                "application/json; charset=utf-8")
-        if (resultado is False or (isinstance(resultado, tuple) and resultado and resultado[0] is False)
-                or (isinstance(resultado, str) and resultado.startswith("Nao consegui"))):
-            raise RuntimeError("regravacao recusada")
+        if not _gravacao_confirmada(resultado):
+            raise RuntimeError("regravação sem confirmação positiva verificável")
     except Exception as e:
         return {"antes": len(fatos), "depois": len(fatos),
                 "removidos": 0, "backup": backup_key,
