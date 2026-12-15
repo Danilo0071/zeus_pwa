@@ -22,7 +22,7 @@ import json
 import math
 from datetime import datetime, timezone
 
-PLANOS_MAX = 4
+PLANOS_MAX = 8  # = vigia; 4 truncava ARB/LTC dos 6 planos (mira sem execucao)
 RR_LIQUIDO_MIN = 1.8
 VOL_MIN_PADRAO = 0.85
 FUNDING_ADVERSO_MAX_PCT = 0.05  # mesmo veto do bot (por 8h)
