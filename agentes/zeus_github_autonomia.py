@@ -49,6 +49,52 @@ _VALOR_SEGREDO = re.compile(
     r"\b(github_pat_|ghp_|gho_|sk-)[A-Za-z0-9_\-]{8,}")
 
 
+def _motivo_regressao(caminho: str, base_texto, novo) -> str | None:
+    """Guarda anti-regressao (15/12, PR #333 apagou 704 linhas de
+    zeus_licoes.py): proposta para arquivo que existe na main nao pode
+    encolher o arquivo. Usa a cerca aprovada da Muse
+    (zeus_cerca_encolhimento.avaliar_encolhimento: atual >= 100 e
+    novo < 80% ou delecoes > max(50, 15%)) e, p/ arquivos curtos
+    (20-99 linhas), a regra minimo novo >= 80% da base. E heuristica,
+    nao prova de preservacao (reescrita com mesmo numero de linhas ou
+    delecao compensada por adicao pode passar)."""
+    if not isinstance(base_texto, str) or not base_texto:
+        return None
+    try:
+        novo_t = (novo.decode("utf-8") if isinstance(novo, (bytes, bytearray))
+                  else str(novo))
+    except Exception:
+        return None
+    base_l = [l for l in base_texto.splitlines() if l.strip()]
+    novo_l = [l for l in novo_t.splitlines() if l.strip()]
+    lb, ln = len(base_l), len(novo_l)
+    from collections import Counter
+    cb, cn = Counter(base_l), Counter(novo_l)
+    delecoes = sum(max(0, cb[k] - cn.get(k, 0)) for k in cb)
+    try:
+        from agentes.zeus_cerca_encolhimento import avaliar_encolhimento
+    except ImportError:
+        try:
+            from zeus_cerca_encolhimento import avaliar_encolhimento
+        except ImportError:
+            avaliar_encolhimento = None
+    if avaliar_encolhimento is not None:
+        try:
+            r = avaliar_encolhimento(lb, ln, delecoes)
+        except Exception:
+            r = {"ok": True}
+        if not r.get("ok"):
+            return ("arquivo existente encolheu: %s tinha %d linhas na main, "
+                    "a proposta tem %d e remove %d. Preserve o arquivo "
+                    "inteiro e mude so o pedido." % (caminho, lb, ln,
+                                                     delecoes))
+    if lb >= 20 and ln < int(lb * 0.8):
+        return ("arquivo existente encolheu: %s tinha %d linhas na main "
+                "e a proposta tem %d. Preserve o arquivo inteiro e mude "
+                "so o pedido." % (caminho, lb, ln))
+    return None
+
+
 def fora_do_fluxo(titulo: str, descricao: str) -> bool:
     texto = f"{titulo} {descricao}"
     return bool(acao_proibida(texto)
@@ -115,6 +161,29 @@ class AutonomiaGitHub:
                     "GitHub): nada foi criado"}
         arquivos = {c: (b.encode() if isinstance(b, str) else b)
                     for c, b in (arquivos or {}).items()}
+        _ler = getattr(self.cliente, "ler_arquivo_texto", None)
+        if callable(_ler):
+            for caminho, conteudo in arquivos.items():
+                try:
+                    base = _ler(caminho)
+                except Exception as exc:
+                    # Toqi 15/12: 404 (arquivo novo) = None e passa; erro
+                    # de leitura (rede/token/500) = inconclusivo. Bloqueia
+                    # em vez de deixar passar sem comparar.
+                    motivo = ("nao consegui ler o arquivo da main p/ "
+                              "comparar: %s" % (str(exc)[:160],))
+                    self._auditar("base_ilegivel", caminho, motivo)
+                    return {"ok": False, "erro_codigo": "base_ilegivel",
+                            "erro": motivo, "erros": [motivo],
+                            "detalhes": [], "testes": {"ok": False,
+                                                       "erros": [motivo]}}
+                motivo = _motivo_regressao(caminho, base, conteudo)
+                if motivo:
+                    self._auditar("regressao_arquivo", caminho, motivo)
+                    return {"ok": False, "erro_codigo": "regressao_arquivo",
+                            "erro": motivo, "erros": [motivo],
+                            "detalhes": [], "testes": {"ok": False,
+                                                       "erros": [motivo]}}
         testes = testar_estatico(arquivos)
         pid = "GH-" + secrets.token_hex(3).upper()
         registro = {
