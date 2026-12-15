@@ -106,8 +106,8 @@ LIMIAR_RSI_EXTREMO_BAIXO = 25
 # premiumIndex, 2 chamadas) -> pares liquidos ordenados por |variacao
 # 24h|; 2) analise funda (o motor analisar_par) so nos top movers +
 # nas vagas do leque.
-VARREDURA_VOLUME_MIN_USDT = 2000000.0  # volume 24h minimo p/ entrar no universo (~117 pares)
-VARREDURA_TOP_ANALISE = 24             # analise funda ampla: 2 vagas livres nao esperam top12 esticado
+VARREDURA_VOLUME_MIN_USDT = 500000.0  # volume 24h minimo p/ entrar no universo (~117 pares)
+VARREDURA_TOP_ANALISE = 40             # analise funda ampla: 2 vagas livres nao esperam top12 esticado
 VARREDURA_TOP_MOVERS = 6               # quantos top movers entram no relatorio e na deteccao de mudanca brusca
 VARREDURA_MOV_24H_MAX_PCT = 12.0       # |variacao 24h| acima disso = pump/dump esticado, fora da analise funda
 VARREDURA_SCORE_MIN = 2                # candidato p/ analista (entrada segue RR/vol/funding; sem limiar fixo de entrada)
@@ -130,7 +130,7 @@ VARREDURA_FUNDING_VETO_PCT = 0.05      # veto de entrada do bot (por 8h): fundin
 # por construcao). Quem decide vaga/entrada continua sendo a Muse pela
 # ponte (ACEITAR/IGNORAR, depois BUY/SELL/WAIT): plano NAO cria entrada,
 # nao muda limiar/stop/tamanho e nao toca demo/kill-switch/teto.
-PLANOS_MAX = 4                         # teto de planos armados por rodada
+PLANOS_MAX = 8                         # teto de planos armados por rodada
 
 # Lista de moedas da Binance DEMO (ordem do Danilo 11/12/2026): o vigia
 # so pesquisa/sugere moedas que existem na demo, para nao trazer
@@ -573,6 +573,9 @@ def analisar_par(http_get, par, agora=None):
         ult_1h = k1h[-20:]
         suporte = min(c[2] for c in ult_1h)
         resistencia = max(c[1] for c in ult_1h)
+        ult_72h = k1h[-72:]
+        suporte_72h = min(c[2] for c in ult_72h)
+        resistencia_72h = max(c[1] for c in ult_72h)
         preco = c15[-1]
         tfs = {
             "15m": {"rsi": round(rsi, 1), "ema9": round(ema9_15, 4),
@@ -605,6 +608,8 @@ def analisar_par(http_get, par, agora=None):
             "resistencia": round(resistencia, 4),
             "dist_suporte_pct": round((preco / suporte - 1.0) * 100.0, 2) if suporte > 0 else None,
             "dist_resistencia_pct": round((resistencia / preco - 1.0) * 100.0, 2) if preco > 0 else None,
+            "dist_suporte_72h_pct": round((preco / suporte_72h - 1.0) * 100.0, 2) if suporte_72h > 0 else None,
+            "dist_resistencia_72h_pct": round((resistencia_72h / preco - 1.0) * 100.0, 2) if preco > 0 else None,
             "swing": swing,
         }
         # Catalogo do monitor (snapshot no formato exato dele).
@@ -1030,12 +1035,16 @@ def _rr_estrutural(lado, analise):
         stop = min(2.5, max(1.2, 1.5 * float(atr))) if atr else 1.5
     except Exception:
         stop = 1.5
-    tp = (analise.get("dist_resistencia_pct") if lado == "BUY"
-          else analise.get("dist_suporte_pct"))
+    tp = (analise.get("dist_resistencia_72h_pct") if lado == "BUY"
+          else analise.get("dist_suporte_72h_pct"))
+    if tp is None:
+        tp = (analise.get("dist_resistencia_pct") if lado == "BUY"
+              else analise.get("dist_suporte_pct"))
     try:
         tp = float(tp)
     except Exception:
         return None, round(stop, 2), None
+    tp = min(tp, 4.5)
     if tp <= VARREDURA_CUSTO_PCT:
         return None, round(stop, 2), round(tp, 2)
     rr = (tp - VARREDURA_CUSTO_PCT) / (stop + VARREDURA_CUSTO_PCT)
@@ -1102,6 +1111,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     mov_por_par = {m["par"]: m for m in universo}
     candidatos = []
     mudancas = []
+    gate_contagem = {}
     falhas = 0
     analisados = 0
     for par in alvos:
@@ -1122,8 +1132,8 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 mudancas.append({"par": par, "tipo": "virada_score",
                                  "score_anterior": anterior, "score": score,
                                  "lado": lado})
-        if par in vagas:
-            continue
+        # Plano armado de moeda DO LEQUE sem posicao (2a vaga livre)
+        # tambem vira candidato: pular a vaga escondia a ENA na zona.
         # Plano armado NAO depende de score: correcao/repique tem score
         # misto ou ZERO por construcao (ENA na zona 15/12 score 0 era
         # pulado aqui pelo 'lado is None' antes do bloco do plano).
@@ -1170,7 +1180,10 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                                            plano["motivo"])),
                 })
                 continue
+        if par in vagas:
+            continue
         if lado is None:
+            gate_contagem["sem_lado"] = gate_contagem.get("sem_lado", 0) + 1
             continue
         vol_ratio = analise.get("vol_ratio")
         rsi = analise.get("rsi_15m")
@@ -1202,6 +1215,17 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                                score, mov.get("variacao_24h_pct") or 0.0,
                                vol_ratio, rr_liq, stop_pct, tp_pct)),
             })
+        else:
+            for nome, falhou in (
+                    ("score", abs(score) < VARREDURA_SCORE_MIN),
+                    ("mov24h", variacao < VARREDURA_MOV_24H_MIN_PCT),
+                    ("funding", adverso),
+                    ("volume", vol_ratio is None
+                     or vol_ratio < VARREDURA_VOL_RATIO_MIN),
+                    ("esticado", esticado),
+                    ("rr", rr_liq is None or rr_liq < VARREDURA_RR_LIQ_MIN)):
+                if falhou:
+                    gate_contagem[nome] = gate_contagem.get(nome, 0) + 1
     # Mudanca brusca de mercado: top mover com |variacao 24h| grande.
     for m in universo[:VARREDURA_TOP_MOVERS]:
         if abs(m["variacao_24h_pct"]) >= VARREDURA_MOV_BRUSCO_24H_PCT:
@@ -1225,6 +1249,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             "falhas": falhas,
             "top_movers": universo[:VARREDURA_TOP_MOVERS],
             "candidatos": candidatos[:LEQUE_MAX_MOEDAS],
+            "gate_contagem": gate_contagem,
             "mudancas": mudancas, "motivo_tipo": motivo_tipo,
             "importante": motivo_tipo is not None}
 
