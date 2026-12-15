@@ -1079,8 +1079,13 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 mudancas.append({"par": par, "tipo": "virada_score",
                                  "score_anterior": anterior, "score": score,
                                  "lado": lado})
-        if par in vagas or lado is None:
+        if par in vagas:
             continue
+        # Plano armado NAO depende de score: correcao/repique tem score
+        # misto ou ZERO por construcao (ENA na zona 15/12 score 0 era
+        # pulado aqui pelo 'lado is None' antes do bloco do plano).
+        # O bloco do plano abaixo roda mesmo com lado None; so o
+        # candidato por score exige lado.
         # Candidato: fora do leque, |score| >= minimo, movimento real
         # em 24h, funding sem veto adverso.
         mov = mov_por_par.get(par) or {}
@@ -1122,6 +1127,8 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                                            plano["motivo"])),
                 })
                 continue
+        if lado is None:
+            continue
         if (abs(score) >= VARREDURA_SCORE_MIN
                 and variacao >= VARREDURA_MOV_24H_MIN_PCT and not adverso):
             candidatos.append({
