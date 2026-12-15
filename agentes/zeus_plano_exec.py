@@ -1,0 +1,119 @@
+"""Plano armado PRE-APROVADO: avaliacao deterministica p/ entrada imediata.
+
+Causa que isto corrige (15/12): plano armado so gerava candidato de
+VAGA no vigia (zeus_vigia.py: plano nao cria entrada) e, depois do
+ACEITAR, o par no leque era pulado na varredura; a entrada dependia
+do score tecnico do ciclo (lado = sinal do score) + ponte lenta.
+XMR plano BUY na zona com score -2 nunca gerava pedido BUY.
+
+Aqui: plano com campos numericos (stop/tp/margem/vol) + preco na
+zona + volume >= vol_min + funding nao adverso + RR liquido >= 1,8
+= aprovado na hora, sem ponte/score. Fail-closed: campo faltando,
+expirado, fora da zona, vol/funding/RR ruins = nao entra (motivo).
+Demo/kill/teto/spread/margem continuam nos portoes do bot
+(_trade_executar_entrada_aprovada + _bloqueio_entrada).
+"""
+import json
+import math
+from datetime import datetime, timezone
+
+PLANOS_MAX = 4
+RR_LIQUIDO_MIN = 1.8
+VOL_MIN_PADRAO = 0.85
+FUNDING_ADVERSO_MAX_PCT = 0.05  # mesmo veto do bot (por 8h)
+STOP_MIN, STOP_MAX = 0.3, 5.0
+TP_MIN, TP_MAX = 0.6, 15.0
+MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
+
+
+def _num(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    v = float(v)
+    return v if math.isfinite(v) else None
+
+
+def carregar_planos_exec(bruto, agora_ts=None):
+    """Texto/dict de ponte_muse/planos.json -> lista limpa fail-closed.
+
+    Exige campos numericos de execucao; plano so com motivo em texto
+    (formato antigo) e DESCARTADO p/ execucao (segue valendo p/ vaga
+    no vigia). Nunca levanta."""
+    try:
+        if isinstance(bruto, str):
+            bruto = json.loads(bruto)
+        if isinstance(bruto, dict):
+            bruto = bruto.get("planos")
+        if not isinstance(bruto, list):
+            return []
+    except Exception:
+        return []
+    agora = agora_ts if agora_ts is not None else datetime.now(timezone.utc).timestamp()
+    planos, vistos = [], set()
+    for item in bruto:
+        if len(planos) >= PLANOS_MAX or not isinstance(item, dict):
+            continue
+        par = str(item.get("par") or "").upper().strip()
+        lado = str(item.get("lado") or "").upper().strip()
+        zmin, zmax = _num(item.get("zona_min")), _num(item.get("zona_max"))
+        stop, tp = _num(item.get("stop_pct")), _num(item.get("tp_pct"))
+        margem = _num(item.get("margem_max_pct"))
+        vol_min = _num(item.get("vol_min"))
+        if vol_min is None:
+            vol_min = VOL_MIN_PADRAO
+        if (not par.endswith("USDT") or par in vistos
+                or lado not in ("BUY", "SELL")
+                or zmin is None or zmax is None or not (0 < zmin <= zmax)
+                or stop is None or not (STOP_MIN <= stop <= STOP_MAX)
+                or tp is None or not (TP_MIN <= tp <= TP_MAX)
+                or margem is None or not (MARGEM_MIN <= margem <= MARGEM_MAX)
+                or not (0.5 <= vol_min <= 3.0)):
+            continue
+        exp = item.get("expira_em")
+        if exp:
+            try:
+                ts = datetime.fromisoformat(str(exp).replace("Z", "+00:00")).timestamp()
+            except Exception:
+                continue
+            if ts <= agora:
+                continue
+        vistos.add(par)
+        planos.append({"par": par, "lado": lado, "zona_min": zmin,
+                       "zona_max": zmax, "stop_pct": stop, "tp_pct": tp,
+                       "margem_max_pct": margem, "vol_min": vol_min,
+                       "motivo": str(item.get("motivo") or "")[:200]})
+    return planos
+
+
+def rr_liquido(stop_pct, tp_pct, custo_pct):
+    stop, tp, custo = _num(stop_pct), _num(tp_pct), _num(custo_pct)
+    if stop is None or tp is None or custo is None or stop + custo <= 0:
+        return None
+    return (tp - custo) / (stop + custo)
+
+
+def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct):
+    """(ok, motivo, rr_liq). Score NAO entra: plano e a pre-aprovacao.
+    vol/funding frescos do sinal do bot; custo = _custo_total_taxas_pct."""
+    preco, vol = _num(preco), _num(vol_ratio)
+    if preco is None or preco <= 0:
+        return False, "sem preco fresco", None
+    if not (plano["zona_min"] <= preco <= plano["zona_max"]):
+        return False, "fora da zona %.6g-%.6g (preco %.6g)" % (
+            plano["zona_min"], plano["zona_max"], preco), None
+    if vol is None or vol < plano["vol_min"]:
+        return False, "volume %s < %.2fx" % (vol, plano["vol_min"]), None
+    funding = _num(funding_pct)
+    if funding is not None:
+        adverso = funding if plano["lado"] == "BUY" else -funding
+        if adverso > FUNDING_ADVERSO_MAX_PCT:
+            return False, "funding adverso %+.4f%%/8h" % funding, None
+    rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
+    if rr is None or rr < RR_LIQUIDO_MIN - 1e-9:
+        return False, "RR liquido %s < 1,8x" % (
+            round(rr, 3) if rr is not None else None), rr
+    return True, ("plano pre-aprovado na zona: preco %.6g vol %.2fx "
+                  "funding %s RRliq %.2fx" % (
+                      preco, vol,
+                      ("%+.4f%%" % funding) if funding is not None else "n/d",
+                      rr)), rr

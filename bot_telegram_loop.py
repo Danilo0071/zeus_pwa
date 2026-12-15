@@ -180,6 +180,11 @@ except Exception:
     _NAO_EXEC_MOD = None
 ZEUS_NAO_EXEC_OK = _NAO_EXEC_MOD is not None
 try:
+    import zeus_plano_exec as _PLANO_EXEC_MOD
+except Exception:
+    _PLANO_EXEC_MOD = None
+ZEUS_PLANO_EXEC_OK = _PLANO_EXEC_MOD is not None
+try:
     import zeus_hold as _HOLD_MOD  # P1: HOLD 20% (fora do trade)
 except Exception:
     _HOLD_MOD = None
@@ -8402,6 +8407,98 @@ def _trade_executar_entrada_aprovada(ctx):
                     trade_id=_ledger_tid, job_id=_job_id)
     return decisao
 
+
+_PLANO_EXEC_CACHE = {"ts": 0.0, "planos": []}
+_PLANO_EXEC_TENTATIVA = {}  # par -> ts da ultima tentativa (anti-spam)
+
+
+def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
+                      estado, operar_multi, sinais):
+    """Plano armado PRE-APROVADO executa na hora (sem ponte/score).
+
+    Roda no ciclo de varredura (20s), ANTES da avaliacao por score:
+    par do plano NO LEQUE, sem posicao, preco na zona, volume fresco
+    >= vol_min, funding nao adverso e RR liquido >= 1,8 -> chama a
+    MESMA execucao aprovada (demo/kill/teto 0,40/spread/margem/grupo
+    intactos; rejeicao vira nao_execucao visivel). Score nao barra:
+    correcao p/ long / repique p/ short tem score misto por construcao
+    (XMR BUY na zona com score -2 nunca gerava pedido). Plano fora do
+    leque NAO executa (vaga continua via vigia ACEITAR). Devolve a
+    decisao executada ou None (segue o ciclo normal). Nunca levanta."""
+    try:
+        if _PLANO_EXEC_MOD is None or TESTE_AUTO_DEMO:
+            return None
+        agora = time.time()
+        if agora - _PLANO_EXEC_CACHE["ts"] >= 60:
+            _txt = _vigia_planos_texto()
+            _PLANO_EXEC_CACHE.update(
+                ts=agora,
+                planos=_PLANO_EXEC_MOD.carregar_planos_exec(_txt, agora)
+                if _txt else [])
+        planos = _PLANO_EXEC_CACHE["planos"]
+        if not planos:
+            return None
+        leque = set(_leque_pares_cache() or [])
+        abertos = {x["simbolo"] for x in (abertas or [])}
+        if len(abertos) >= MAX_POSICOES_ABERTAS:
+            return None
+        for plano in planos:
+            par, lado = plano["par"], plano["lado"]
+            if par not in leque or par in abertos:
+                continue
+            if agora - _PLANO_EXEC_TENTATIVA.get(par, 0) < 900:
+                continue
+            bloqueio = _bloqueio_entrada(saldo_usdt, res_detalhado, par)
+            if bloqueio:
+                log("[PlanoExec] %s %s barrado: %s" % (lado, par, bloqueio))
+                return None
+            sinal = (sinais or {}).get(par) or calcular_sinal_tecnico(par)
+            if not sinal:
+                continue
+            preco = _preco_atual(par) or sinal.get("preco") or 0.0
+            custo = _custo_total_taxas_pct(lado, sinal.get("funding_pct"))
+            ok, motivo, rr = _PLANO_EXEC_MOD.avaliar_plano(
+                plano, preco, sinal.get("vol_ratio"),
+                sinal.get("funding_pct"), custo)
+            if not ok:
+                log("[PlanoExec] %s %s aguardando: %s (score %+d nao barra)"
+                    % (lado, par, motivo, int(sinal.get("score") or 0)))
+                continue
+            _PLANO_EXEC_TENTATIVA[par] = agora
+            log("[PlanoExec] %s %s EXECUTANDO pre-aprovado: %s"
+                % (lado, par, motivo))
+            decisao = {"acao": lado, "tamanho": 0, "simbolo": par,
+                       "motivo": "Plano armado pre-aprovado: " + motivo}
+            sel = {"simbolo": par, "sinal": sinal, "lado_local": lado,
+                   "sl_pct": plano["stop_pct"], "tp_alvo": plano["tp_pct"],
+                   "limiar": None, "stats_moeda": {}, "moeda_ruim": False,
+                   "exigido": None}
+            av = {"direcao": "LONG" if lado == "BUY" else "SHORT",
+                  "lado": lado, "score": sinal.get("score"),
+                  "detalhe": "plano_armado"}
+            ctx = {"simbolo": par, "acao": lado, "sel": sel,
+                   "sinal": sinal, "decisao": decisao,
+                   "saldo_usdt": saldo_usdt, "abertas": abertas or [],
+                   "capital_disp": capital_disp, "preco": preco,
+                   "stop_pct": plano["stop_pct"],
+                   "tp_pct": plano["tp_pct"], "sent_lev": {},
+                   "vigia_opiniao": None, "prop_vaga": {},
+                   "log_acao": {"simbolo": par, "preco": preco,
+                                "sinal": sinal, "ts": int(agora)},
+                   "av": av, "res_detalhado": res_detalhado,
+                   "operar_multi": operar_multi, "pos_atual": 0,
+                   "estado": estado, "lim_entrada": None,
+                   "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
+                                  "origem": "plano_armado"},
+                   "margem_max_pct": plano["margem_max_pct"],
+                   "stop_tp_origem": "plano_armado"}
+            return _trade_executar_entrada_aprovada(ctx)
+        return None
+    except Exception as exc:
+        log("[PlanoExec] falha (ciclo normal segue): %s" % exc)
+        return None
+
+
 def analisar_e_operar():
     global _chamadas_llm_evitadas, _ultimo_watchlist_txt, _ultimo_ranking_txt
     _restaurar_contadores()
@@ -8538,6 +8635,14 @@ def analisar_e_operar():
         return _concluir_ciclo(d, av)
 
     simbolos_abertos = {p["simbolo"] for p in (abertas or [])}
+    # PLANO PRE-APROVADO primeiro (velocidade): zona+vol+funding+RR
+    # executa sem ponte/score; sem plano valido, ciclo normal intacto.
+    if not TESTE_AUTO_DEMO:
+        _dec_plano = _plano_exec_ciclo(saldo_usdt, capital_disp, abertas,
+                                       res_detalhado, estado, operar_multi,
+                                       sinais)
+        if _dec_plano is not None:
+            return _concluir_ciclo(_dec_plano, av)
     decisao = {"acao": "WAIT", "motivo": "Sem vantagem clara", "tamanho": 0}
     acao = "WAIT"
     prop_vaga = {}
