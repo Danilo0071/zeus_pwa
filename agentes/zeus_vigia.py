@@ -555,6 +555,24 @@ def analisar_par(http_get, par, agora=None):
             media_vol = sum(vols[-22:-2]) / 20.0
             if media_vol > 0:
                 vol_ratio = (sum(vols[-2:]) / 2.0) / media_vol
+                # Volume fresco do candle atual pro-rata (buscar_klines
+                # descarta o candle em formacao: confirmacao chegava
+                # 15-30min atrasada, gate volume barrou 36/46). Gate
+                # segue >=0,85; fracao minima 0,2 evita spike inicial.
+                try:
+                    import time as _time
+                    _raw = http_get(f"{BINANCE_REST}/fapi/v1/klines",
+                                    {"symbol": par, "interval": "15m",
+                                     "limit": 2})
+                    if isinstance(_raw, list) and _raw:
+                        _frac = ((_time.time() * 1000.0
+                                  - float(_raw[-1][0])) / 900000.0)
+                        if _frac >= 0.2:
+                            vol_ratio = max(vol_ratio, (
+                                float(_raw[-1][5]) / min(_frac, 1.0))
+                                / media_vol)
+                except Exception:
+                    pass
         funding, _mark = _buscar_premium_index(http_get, par)
         spread = _buscar_spread(http_get, par)
         # Score tecnico: os mesmos 4 componentes do bot
@@ -1216,6 +1234,9 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                     "variacao_24h_pct": mov.get("variacao_24h_pct"),
                     "volume_24h_usdt": mov.get("volume_24h_usdt"),
                     "funding_pct": funding, "funding_adverso": False,
+                    "vol_ratio": analise.get("vol_ratio"),
+                    "rsi_15m": analise.get("rsi_15m"),
+                    "rr_liq": _rr_estrutural(plano["lado"], analise)[0],
                     "origem": "plano_armado",
                     "plano": plano,
                     "motivo": ("plano armado: preco %.6g na zona %.6g-%.6g "
