@@ -195,6 +195,8 @@ def avaliar_proposta(arquivos):
     erros = []
     for caminho, conteudo in (arquivos or {}).items():
         nome = str(caminho).replace("\\", "/")
+        if not nome.endswith(".py"):
+            continue
         try:
             arvore = ast.parse(conteudo or "")
         except SyntaxError as exc:
