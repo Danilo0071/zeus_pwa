@@ -1016,6 +1016,8 @@ class AgenteEquipe:
             "dummy/mock do contrato. Tarefa:\n"
             + self._contexto() + "\n" + corpo
             + ("\n\n" + _ctx_arq if _ctx_arq else "")
+            + ("\n\nLICOES DO TEMA (Neuralese):\n" + _licoes
+               if _licoes else "")
             + ("\nCORRIJA estes erros da tentativa anterior, "
                "sem repetir:\n" + feedback if feedback else ""))
         _ini, _fim = bruto.find("{"), bruto.rfind("}")
