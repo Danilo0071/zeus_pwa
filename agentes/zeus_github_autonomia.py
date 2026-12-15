@@ -47,6 +47,60 @@ _DESTRUTIVO_REPO = re.compile(
     re.IGNORECASE)
 _VALOR_SEGREDO = re.compile(
     r"\b(github_pat_|ghp_|gho_|sk-)[A-Za-z0-9_\-]{8,}")
+# Caminho citado na ordem = alvo OU contexto. Proposta que mexe em
+# arquivo existente NAO pedido e recusada antes de criar branch
+# (Muse 15/12 7748722075: PR #347 reescreveu zeus_cerca_encolhimento
+# citado so como contexto).
+_RE_CAMINHO_PEDIDO = re.compile(
+    r"\b((?:agentes|tests|docs)/[A-Za-z0-9_./-]+\.(?:py|md))\b")
+
+
+_RE_VERBO_ALTERACAO = re.compile(
+    r"\b(?:muda|mude|mudar|altera|altere|alterar|corrige|corrija|"
+    r"corrigir|ajusta|ajuste|ajustar|edita|edite|editar|mexe|mexer|"
+    r"refatora|refatore|refatorar|atualiza|atualize|atualizar|"
+    r"adiciona|adicione|adicionar|insere|insira|inserir|remove|remova|"
+    r"remover|reescreve|reescreva|implementa|implemente|implementar|"
+    r"troca|troque|trocar)\b", re.I)
+
+
+def _limpar_caminho(bruto: str) -> str | None:
+    c = (bruto or "").replace("\\", "/")
+    while c.startswith("./"):
+        c = c[2:]
+    if not c or c.startswith("/") or ".." in c.split("/"):
+        return None
+    return c
+
+
+def _caminhos_citados(titulo: str, descricao: str) -> set:
+    """Todo caminho citado na ordem (alvo ou contexto)."""
+    texto = "%s %s" % (titulo or "", descricao or "")
+    achados = set()
+    for m in _RE_CAMINHO_PEDIDO.finditer(texto):
+        c = _limpar_caminho(m.group(1))
+        if c:
+            achados.add(c)
+    return achados
+
+
+def _caminhos_pedidos(titulo: str, descricao: str) -> set:
+    """Caminhos que a ordem manda ALTERAR (verbo perto do caminho).
+
+    Caminho citado sem verbo de alteracao na mesma frase e contexto:
+    pode ser lido e usado, nao reescrito (Muse 15/12 7748722075).
+    """
+    texto = "%s %s" % (titulo or "", descricao or "")
+    alvos = set()
+    for m in _RE_CAMINHO_PEDIDO.finditer(texto):
+        c = _limpar_caminho(m.group(1))
+        if not c:
+            continue
+        janela = texto[max(0, m.start() - 60):m.start()]
+        janela = re.split(r"[.;\n]", janela)[-1]
+        if _RE_VERBO_ALTERACAO.search(janela):
+            alvos.add(c)
+    return alvos
 
 
 def _motivo_regressao(caminho: str, base_texto, novo) -> str | None:
@@ -181,8 +235,15 @@ class AutonomiaGitHub:
             return {"ok": False, "erro_codigo": "sem_token",
                     "erro": "autonomia desligada (sem credencial "
                     "GitHub): nada foi criado"}
+        # A autonomia ja prefixa "[Zeus]" no titulo do PR; titulo que
+        # ja vem com o prefixo virava "[Zeus] [Zeus] ..." (Muse 15/12).
+        titulo = re.sub(r"^\s*\[\s*zeus\s*\]\s*", "",
+                        str(titulo or ""), flags=re.I).strip()
+        if not titulo:
+            titulo = "tarefa da equipe"
         arquivos = {c: (b.encode() if isinstance(b, str) else b)
                     for c, b in (arquivos or {}).items()}
+        bases = {}
         _ler = getattr(self.cliente, "ler_arquivo_texto", None)
         if not callable(_ler):
             # Toqi 15/12: sem leitura da base nao da para comparar; antes
@@ -199,6 +260,7 @@ class AutonomiaGitHub:
             for caminho, conteudo in arquivos.items():
                 try:
                     base = _ler(caminho)
+                    bases[caminho] = base
                 except Exception as exc:
                     # Toqi 15/12: 404 (arquivo novo) = None e passa; erro
                     # de leitura (rede/token/500) = inconclusivo. Bloqueia
@@ -217,6 +279,19 @@ class AutonomiaGitHub:
                             "erro": motivo, "erros": [motivo],
                             "detalhes": [], "testes": {"ok": False,
                                                        "erros": [motivo]}}
+        if _caminhos_citados(titulo, descricao):
+            alvos = _caminhos_pedidos(titulo, descricao)
+            extras = sorted(c for c in arquivos
+                            if bases.get(c) and c not in alvos)
+            if extras:
+                motivo = ("proposta mexe em arquivo existente que a missao "
+                          "nao pediu para alterar (citado e contexto, nao "
+                          "alvo): %s" % ", ".join(extras[:5]))
+                self._auditar("arquivo_fora_do_pedido", "", motivo)
+                return {"ok": False, "erro_codigo": "arquivo_fora_do_pedido",
+                        "erro": motivo, "erros": [motivo],
+                        "detalhes": [], "testes": {"ok": False,
+                                                   "erros": [motivo]}}
         testes = testar_estatico(arquivos)
         pid = "GH-" + secrets.token_hex(3).upper()
         registro = {
