@@ -101,6 +101,9 @@ if os.path.exists(_bot):
     check("bot loga job NAO postado", "job NAO postado" in src)
     check("bot dados universo_demo_n", '"universo_demo_n"' in src)
 
+def test_vigia_silencio():
+    assert not FALHAS, FALHAS
+
 print("RESULTADO:", "PASS" if not FALHAS else "FAIL %s" % FALHAS)
 if __name__ == "__main__":
     sys.exit(1 if FALHAS else 0)
