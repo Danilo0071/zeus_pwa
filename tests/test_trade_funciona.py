@@ -19,7 +19,7 @@ class TestTradeFunciona(unittest.TestCase):
         self.assertIn("_PLANO_EXEC_TENTATIVA[par] = agora - 720", CICLO)
     def test_replanejar_visivel_sem_zona_sem_posicao(self):
         self.assertIn("plano_fora_zona_replanejar", CICLO)
-        self.assertIn("len(_fora) == len(planos) and not abertos", CICLO)
+        self.assertIn("len(abertos) < MAX_POSICOES_ABERTAS", CICLO)
     def test_travas_intactas(self):
         self.assertIn("risco_usdt = min(risco_usdt, saldo_usdt * 0.004)", SRC)
         self.assertIn("_trade_executar_entrada_aprovada(ctx)", CICLO)
