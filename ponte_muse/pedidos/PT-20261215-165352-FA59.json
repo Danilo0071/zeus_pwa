@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261215-165352-FA59",
+  "criado_em": "2026-12-15T16:53:52-03:00",
+  "criado_ts": 1797364432.721041,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro XMRUSDT #1 1797364432",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, XMRUSDT): fechar_posicao falhou: STEP_TRAILING_TP — degrau 1 travado em +19.06 USDT líquidos (pnl líquido +17.9546)",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "fechar_posicao falhou: STEP_TRAILING_TP — degrau 1 travado em +19.06 USDT líquidos (pnl líquido +17.9546)",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 17.954641121353347,
+    "evento": "erro",
+    "ts": 1797364432,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
