@@ -1097,6 +1097,10 @@ class AgenteEquipe:
         self._comentar("Não consegui abrir a proposta. Erros "
                        "exatos:\n" + feedback
                        + "\nNada foi aplicado.", cid)
+        _grava_uma(
+            erro="proposta nao abriu (arquivo/escopo/testes)", causa="tarefa_erro",
+            regra="ler a main antes de propor; preservar arquivo existente",
+            prova=feedback[:160])
         return "tarefa_erro"
 
     # -- poll leve ------------------------------------------------------
