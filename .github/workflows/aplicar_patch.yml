@@ -1,0 +1,85 @@
+# ============================================================
+# Aplicar patch em branch de agente (pedido da Buffy, aval da
+# Muse 15/12 no Slack #zeus: so branch buffy/* ou
+# zeus_proposta-*, nunca main, CI verde + revisao da Muse antes
+# do merge).
+#
+# Por que existe: os agentes nao tem credencial de git push no
+# seu ambiente e o envio de arquivo grande por API corta. Aqui
+# o patch (diff unificado, base64) e aplicado no runner e
+# commitado no branch alvo.
+#
+# O que NUNCA faz:
+# - nao commita na main nem em branch fora de buffy/* e
+#   zeus_proposta-* (recusado no primeiro passo);
+# - nao aceita patch que toque bot_telegram_loop.py ou app.py;
+# - nao faz merge;
+# - nao usa segredo: so o GITHUB_TOKEN automatico do Actions,
+#   contents: write.
+# =============================================================
+name: Aplicar patch em branch de agente
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch alvo (buffy/* ou zeus_proposta-*)"
+        required: true
+        type: string
+      mensagem:
+        description: "Mensagem do commit"
+        required: true
+        type: string
+      patch_b64:
+        description: "Patch unified diff em base64"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aplicar-patch-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Aplicar patch no branch alvo
+        env:
+          BRANCH: ${{ inputs.branch }}
+          MSG: ${{ inputs.mensagem }}
+          PATCH_B64: ${{ inputs.patch_b64 }}
+        run: |
+          set -euo pipefail
+          case "$BRANCH" in
+            buffy/*|zeus_proposta-*) ;;
+            *) echo "branch nao permitido: $BRANCH"; exit 1 ;;
+          esac
+          printf '%s' "$PATCH_B64" | base64 -d > /tmp/mudanca.patch
+          if [ ! -s /tmp/mudanca.patch ]; then
+            echo "patch vazio: recusado"; exit 1
+          fi
+          if grep -Eq '^(diff --git|\+\+\+|---) .*(bot_telegram_loop\.py|app\.py)' /tmp/mudanca.patch; then
+            echo "patch toca bot/app: recusado"; exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+          else
+            git checkout -B "$BRANCH"
+          fi
+          git apply --whitespace=nowarn /tmp/mudanca.patch
+          git add -A
+          if git diff --cached --quiet; then
+            echo "patch sem mudanca: recusado"; exit 1
+          fi
+          git -c user.name=Danilo0071 -c user.email=daniloemanueldasilva078872@gmail.com commit -m "$MSG"
+          git push origin "HEAD:$BRANCH"
+          echo "aplicado em $BRANCH: $(git rev-parse HEAD)"
