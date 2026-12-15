@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261215-161135-5891",
+  "criado_em": "2026-12-15T16:11:35-03:00",
+  "criado_ts": 1797361895.8129113,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven XMRUSDT #9 1797361895",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, XMRUSDT): ",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 9.314651660535382,
+    "stop_usdt": 3.5103255,
+    "r_usdt": 14.041302,
+    "evento": "breakeven",
+    "ts": 1797361895,
+    "seq": 9
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
