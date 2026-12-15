@@ -626,14 +626,21 @@ def responder_comando_equipe(texto: str, comentar):
 
 class AgenteEquipe:
     def __init__(self, storage: dict, api, llm, autonomia=None,
-                 relogio=time.time):
+                 relogio=time.time, registrar_licao=None,
+                 contexto_licoes=None):
         """api(metodo, caminho, payload|None)->dict/list (GitHub REST).
-        llm(prompt)->str. autonomia: AutonomiaGitHub ou None."""
+        llm(prompt)->str. autonomia: AutonomiaGitHub ou None.
+
+        registrar_licao / contexto_licoes: opcionais (fatia 1b, 15/12).
+        Sem eles o comportamento e o de antes (fail-open: licao nunca
+        derruba tarefa)."""
         self.s = storage
         self.api = api
         self.llm = llm
         self.autonomia = autonomia
         self.relogio = relogio
+        self._registrar_licao = registrar_licao
+        self._contexto_licoes = contexto_licoes
         self.s.setdefault("watermark", 0)
         self.s.setdefault("processados", [])
         self.s.setdefault("licoes", [])
