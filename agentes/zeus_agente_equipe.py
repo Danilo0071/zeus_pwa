@@ -655,14 +655,21 @@ def responder_comando_equipe(texto: str, comentar):
 
 class AgenteEquipe:
     def __init__(self, storage: dict, api, llm, autonomia=None,
-                 relogio=time.time):
+                 relogio=time.time, registrar_licao=None,
+                 contexto_licoes=None):
         """api(metodo, caminho, payload|None)->dict/list (GitHub REST).
-        llm(prompt)->str. autonomia: AutonomiaGitHub ou None."""
+        llm(prompt)->str. autonomia: AutonomiaGitHub ou None.
+
+        registrar_licao / contexto_licoes: opcionais (fatia 1b, 15/12).
+        Sem eles o comportamento e o de antes (fail-open: licao nunca
+        derruba tarefa)."""
         self.s = storage
         self.api = api
         self.llm = llm
         self.autonomia = autonomia
         self.relogio = relogio
+        self._registrar_licao = registrar_licao
+        self._contexto_licoes = contexto_licoes
         self.s.setdefault("watermark", 0)
         self.s.setdefault("processados", [])
         self.s.setdefault("licoes", [])
@@ -971,10 +978,54 @@ class AgenteEquipe:
             total += len(txt)
         return "\n\n".join(partes)
 
+    def _licao_neuralese(self, erro: str, causa: str, regra: str,
+                         prova: str):
+        """Grava a licao em Neuralese pelo leitor injetado (1b).
+
+        Chama UMA vez, dentro de try/except: sem injetado nao faz nada
+        e excecao nunca muda o retorno da tarefa."""
+        registrar = getattr(self, "_registrar_licao", None)
+        if not callable(registrar):
+            return None
+        try:
+            return registrar(erro=str(erro)[:160], causa=str(causa)[:160],
+                             regra=str(regra)[:160], prova=str(prova)[:160])
+        except Exception as exc:
+            self.s["ultimo_erro_licao"] = \
+                f"{type(exc).__name__}: {exc}"[:200]
+            return None
+
+    def _tema_do_pedido(self, corpo: str) -> str:
+        """Tema curto para buscar licoes: arquivos citados ou as
+        primeiras palavras do corpo."""
+        try:
+            achados = self._arquivos_citados(corpo or "")
+        except Exception:
+            achados = []
+        if achados:
+            return ", ".join(achados[:3])[:160]
+        return " ".join((corpo or "").split()[:12])[:160]
+
+    def _licoes_do_tema(self, corpo: str) -> str:
+        """Licoes em Neuralese do tema, para o prompt (teto 1500).
+
+        Vazio/erro/sem leitor = nada anexado."""
+        leitor = getattr(self, "_contexto_licoes", None)
+        if not callable(leitor):
+            return ""
+        try:
+            texto = leitor(self._tema_do_pedido(corpo))
+        except Exception:
+            return ""
+        if not isinstance(texto, str) or not texto.strip():
+            return ""
+        return texto.strip()[:1500]
+
     def _gerar_arquivos(self, corpo: str, feedback: str = ""):
         """LLM gera {titulo, arquivos}; feedback = erros estruturados
         da tentativa anterior pra ele corrigir (aprender fazendo)."""
         _ctx_arq = self._contexto_arquivos(corpo)
+        _licoes = self._licoes_do_tema(corpo)
         bruto = self.llm(
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
             "{\"caminho\":conteudo}} com no máximo 5 arquivos. "
@@ -994,6 +1045,8 @@ class AgenteEquipe:
             "dummy/mock do contrato. Tarefa:\n"
             + self._contexto() + "\n" + corpo
             + ("\n\n" + _ctx_arq if _ctx_arq else "")
+            + ("\n\nLICOES DO TEMA (Neuralese):\n" + _licoes
+               if _licoes else "")
             + ("\nCORRIJA estes erros da tentativa anterior, "
                "sem repetir:\n" + feedback if feedback else ""))
         _ini, _fim = bruto.find("{"), bruto.rfind("}")
@@ -1017,6 +1070,15 @@ class AgenteEquipe:
         self._ack(cid)
         feedback = ""
         r = {}
+        _gravou = []
+
+        def _grava_uma(erro, causa, regra, prova):
+            """Uma licao por tarefa: o retry e o erro final nao duplicam."""
+            if _gravou:
+                return None
+            _gravou.append(1)
+            return self._licao_neuralese(erro, causa, regra, prova)
+
         for tentativa in (1, 2):
             try:
                 titulo, arquivos = self._gerar_arquivos(corpo, feedback)
@@ -1047,8 +1109,15 @@ class AgenteEquipe:
                     "Nada mergeado.", cid)
                 return "tarefa_pr"
             # Reprovou: devolve o erro estruturado pro LLM corrigir
-            # 1x; fora_do_fluxo/sem_token não adianta repetir.
+            # 1x; fora_do_fluxo/sem_token não adianta repetir. A licao
+            # em Neuralese entra ANTES do retry: a 2a tentativa ja le a
+            # causa do erro (item 6, 15/12) e nao repete.
             feedback = formatar_erros_proposta(r)
+            _grava_uma(
+                erro="proposta reprovada: " + str(r.get("erro_codigo") or "erro"),
+                causa="tentativa anterior falhou",
+                regra="nao repetir o mesmo caminho; seguir o feedback",
+                prova=feedback[:160])
             if r.get("erro_codigo") not in ("testes_estaticos",
                                             "regressao_arquivo", None):
                 break
@@ -1057,6 +1126,10 @@ class AgenteEquipe:
         self._comentar("Não consegui abrir a proposta. Erros "
                        "exatos:\n" + feedback
                        + "\nNada foi aplicado.", cid)
+        _grava_uma(
+            erro="proposta nao abriu (arquivo/escopo/testes)", causa="tarefa_erro",
+            regra="ler a main antes de propor; preservar arquivo existente",
+            prova=feedback[:160])
         return "tarefa_erro"
 
     # -- poll leve ------------------------------------------------------
