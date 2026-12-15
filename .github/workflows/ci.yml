@@ -23,7 +23,18 @@ jobs:
         run: |
           for f in tests/test_*.py; do
             echo "== $f"
-            python -m unittest discover -s tests -p "$(basename "$f")" || exit 1
+            # Arquivo estilo pytest (ex.: test_zeus_carimbos_auditoria.py) nao
+            # tem TestCase: unittest sai 5 com "Ran 0 tests/NO TESTS RAN".
+            # Isso nao e falha: o arquivo roda no passo pytest abaixo.
+            # Qualquer outro erro continua abortando o loop.
+            saida=$(python -m unittest discover -s tests -p "$(basename "$f")" 2>&1)
+            rc=$?
+            echo "$saida"
+            if [ "$rc" -eq 5 ] && echo "$saida" | grep -q "NO TESTS RAN"; then
+              echo "== $f sem TestCase (pytest): pulado no unittest"
+              continue
+            fi
+            [ "$rc" -eq 0 ] || exit 1
           done
       - name: testes pytest
         env:
