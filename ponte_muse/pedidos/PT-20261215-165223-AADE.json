@@ -1,0 +1,162 @@
+{
+  "job_id": "PT-20261215-165223-AADE",
+  "criado_em": "2026-12-15T16:52:23-03:00",
+  "criado_ts": 1797364343.871917,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere ZKPUSDT BUY p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: XMRUSDT, ENAUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato ZKPUSDT BUY: score +2, var24h -8.13%, vol 0.85x, RRliq 2.42x stop 1.20% tp 3.25%; funding 0.0050%/8h.\nMudanca brusca: GUAUSDT variou -81.35% em 24h (volume 24h US$ 9006081).\nMudanca brusca: FRAXUSDT variou +37.58% em 24h (volume 24h US$ 95789355).\nMudanca brusca: PNUTUSDT variou -36.03% em 24h (volume 24h US$ 17813956).\nMudanca brusca: ARKUSDT variou +33.85% em 24h (volume 24h US$ 120093493).\nMudanca brusca: AGTUSDT variou -21.96% em 24h (volume 24h US$ 10346098).\nMudanca brusca: DODOXUSDT variou +21.09% em 24h (volume 24h US$ 23540323).\nEscaneados: 290 pares liquidos; analisados a fundo: 28; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "ZKPUSDT",
+        "lado": "BUY",
+        "score_tecnico": 2,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": -1,
+          "rsi": 1,
+          "mom2h": 1
+        },
+        "preco": 0.0212,
+        "variacao_24h_pct": -8.13,
+        "volume_24h_usdt": 2482057.24,
+        "vol_ratio": 0.85,
+        "rsi_15m": 56.3,
+        "ema200_dist_pct": -4.23,
+        "rr_liq": 2.42,
+        "stop_pct": 1.2,
+        "tp_pct": 3.25,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "motivo": "score +2, var24h -8.13%, vol 0.85x, RRliq 2.42x stop 1.20% tp 3.25%"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "GUAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -81.35,
+        "volume_24h_usdt": 9006081.42
+      },
+      {
+        "par": "FRAXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 37.58,
+        "volume_24h_usdt": 95789354.62
+      },
+      {
+        "par": "PNUTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -36.03,
+        "volume_24h_usdt": 17813956.3
+      },
+      {
+        "par": "ARKUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 33.85,
+        "volume_24h_usdt": 120093492.7
+      },
+      {
+        "par": "AGTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -21.96,
+        "volume_24h_usdt": 10346098.27
+      },
+      {
+        "par": "DODOXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 21.09,
+        "volume_24h_usdt": 23540322.92
+      }
+    ],
+    "leque": [
+      "XMRUSDT",
+      "ENAUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "XMRUSDT",
+          "motivo": "zona armada 342-349 tocada, funding +0,0100%/8h normalizado; entrada BUY so na zona com vol>=0,85 e RR>=1,8",
+          "decidido_ts": 1797347088,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "ENAUSDT",
+          "motivo": "Plano zona.",
+          "decidido_ts": 1797358586,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "XMRUSDT",
+        "ENAUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 290,
+    "analisados_n": 28,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "GUAUSDT",
+        "preco": 0.00661,
+        "variacao_24h_pct": -81.35,
+        "volume_24h_usdt": 9006081.42,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "FRAXUSDT",
+        "preco": 0.2321,
+        "variacao_24h_pct": 37.58,
+        "volume_24h_usdt": 95789354.62,
+        "funding_pct": -0.0941
+      },
+      {
+        "par": "PNUTUSDT",
+        "preco": 0.01417,
+        "variacao_24h_pct": -36.03,
+        "volume_24h_usdt": 17813956.3,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "ARKUSDT",
+        "preco": 0.1463,
+        "variacao_24h_pct": 33.85,
+        "volume_24h_usdt": 120093492.7,
+        "funding_pct": -1.2942
+      },
+      {
+        "par": "AGTUSDT",
+        "preco": 0.02807,
+        "variacao_24h_pct": -21.96,
+        "volume_24h_usdt": 10346098.27,
+        "funding_pct": 0.0173
+      },
+      {
+        "par": "DODOXUSDT",
+        "preco": 0.042517,
+        "variacao_24h_pct": 21.09,
+        "volume_24h_usdt": 23540322.92,
+        "funding_pct": 0.015
+      }
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:ZKPUSDT:BUY",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
