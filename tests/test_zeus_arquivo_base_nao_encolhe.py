@@ -168,9 +168,10 @@ class TestRevisaoToqi(unittest.TestCase):
                                               "agentes/zeus_licoes.py"),
                          ["agentes/zeus_licoes.py"])
 
-    def test_delecao_compensada_por_adicao_passa_heuristica(self):
-        # furo conhecido: 120 linhas -> 80 antigas + 40 novas = mesmo
-        # tamanho, remove 40 (< max(50, 18)); documenta que nao e prova
+    def test_delecao_compensada_por_adicao_e_reprovada(self):
+        # Toqi 15/12: 120 linhas -> 80 antigas + 40 novas = mesmo
+        # tamanho; a contagem de linhas nao pega, a fracao removida
+        # (40 > max(20, 30)) agora pega.
         base = "\n".join("antiga_%d = %d" % (i, i) for i in range(120))
         nova = ["antiga_%d = %d" % (i, i) for i in range(80)] + \
                ["nova_%d = %d" % (i, i) for i in range(40)]
@@ -178,7 +179,66 @@ class TestRevisaoToqi(unittest.TestCase):
         a = aut.AutonomiaGitHub({}, cliente=c, modo="completo")
         r = a.propor("Edita", "missao",
                      {"agentes/zeus_licoes.py": "\n".join(nova)})
-        self.assertTrue(r["ok"])
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["erro_codigo"], "regressao_arquivo")
+        self.assertEqual(c.branch_criada, [])
+
+    def test_arquivo_curto_que_encolhe_e_reprovado(self):
+        # Toqi: 12 linhas -> 1 passava; piso agora vale de 5 linhas p/ cima
+        base = "\n".join("l%d = %d" % (i, i) for i in range(12))
+        c = ClienteFake({"agentes/zeus_curto.py": base})
+        a = aut.AutonomiaGitHub({}, cliente=c, modo="completo")
+        r = a.propor("Edita", "missao", {"agentes/zeus_curto.py": "x = 1\n"})
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["erro_codigo"], "regressao_arquivo")
+
+    def test_cliente_sem_leitura_da_base_bloqueia(self):
+        # Toqi: cliente sem ler_arquivo_texto deixava passar sem comparar
+        class ClienteSemLeitura:
+            configurado = True
+        a = aut.AutonomiaGitHub({}, cliente=ClienteSemLeitura(),
+                                modo="completo")
+        r = a.propor("Novo", "missao", {"tests/test_x.py": "x = 1\n"})
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["erro_codigo"], "sem_leitura_base")
+
+    def test_excecao_na_cerca_de_encolhimento_bloqueia(self):
+        # Toqi: excecao em avaliar_encolhimento virava ok=True
+        import sys
+        import types
+        fake = types.ModuleType("agentes.zeus_cerca_encolhimento")
+        def _boom(*a, **k):
+            raise RuntimeError("cerca quebrou")
+        fake.avaliar_encolhimento = _boom
+        antes = sys.modules.get("agentes.zeus_cerca_encolhimento")
+        sys.modules["agentes.zeus_cerca_encolhimento"] = fake
+        try:
+            c = ClienteFake({"agentes/zeus_licoes.py": BASE})
+            a = aut.AutonomiaGitHub({}, cliente=c, modo="completo")
+            r = a.propor("Edita", "missao",
+                         {"agentes/zeus_licoes.py": BASE + "x = 1\n"})
+            self.assertFalse(r["ok"])
+            self.assertEqual(r["erro_codigo"], "regressao_arquivo")
+            self.assertIn("fail-closed", r["erro"])
+        finally:
+            if antes is None:
+                sys.modules.pop("agentes.zeus_cerca_encolhimento", None)
+            else:
+                sys.modules["agentes.zeus_cerca_encolhimento"] = antes
+
+    def test_arquivo_acima_do_teto_de_contexto_nao_pode_ser_editado(self):
+        # Toqi: >40k avisa no prompt, mas a publicacao parcial precisa
+        # ser bloqueada de fato (fail-closed no propor).
+        grande = ("# linha de comentario para inchar\n" * 1300)
+        self.assertGreater(len(grande), 40000)
+        c = ClienteFake({"agentes/zeus_grande.py": grande})
+        a = aut.AutonomiaGitHub({}, cliente=c, modo="completo")
+        r = a.propor("Edita", "missao",
+                     {"agentes/zeus_grande.py": grande + "# fim\n"})
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["erro_codigo"], "regressao_arquivo")
+        self.assertIn("40000", r["erro"])
+        self.assertEqual(c.branch_criada, [])
 
 
 if __name__ == "__main__":
