@@ -542,7 +542,7 @@ MODO_APRENDIZADO = os.getenv("MODO_APRENDIZADO", "true").lower() == "true"
 # trades), nunca afrouxava nem desligava (0).
 MAX_TRADES_HORA = max(1, min(2, int(os.getenv("MAX_TRADES_HORA", "2"))))  # referência p/ o monitor; NÃO bloqueia
 MAX_TRADES_DIA = max(1, min(8, int(os.getenv("MAX_TRADES_DIA", "8"))))    # referência p/ o monitor; NÃO bloqueia
-MAX_MESMA_DIRECAO = int(os.getenv("MAX_MESMA_DIRECAO", "1"))        # posições abertas na mesma direção (cripto anda junta)
+MAX_MESMA_DIRECAO = int(os.getenv("MAX_MESMA_DIRECAO", str(MAX_OPEN_POSITIONS)))  # leque tem 2 vagas: 2a posicao mesma direcao permitida (15/12 EUL LONG bloqueava FHE BUY)
 ATR_HORIZ_MULT = float(os.getenv("ATR_HORIZ_MULT", "4"))            # movimento esperado = ATR 15m x 4 (cerca de 1 hora)
 FATOR_MOV_CUSTO = max(4.0, float(os.getenv("FATOR_MOV_CUSTO", "4")))  # movimento esperado precisa ser >= 4x o custo de ida e volta; piso rígido 4 (antes 6). Com custo base 0,10%, 6x exigia ATR >= 0,15% só por este filtro; 4x exige ATR >= 0,10% — o piso efetivo de ATR passa a ser 0,15% (via FATOR_TAXA_MIN), e o filtro de movimento só volta a morder quando o funding adverso infla o custo (ex.: custo 0,15% -> ATR >= 0,15%).
 VETOS_ARQUIVO = os.getenv("VETOS_ARQUIVO", "vetos_zeus.json")
