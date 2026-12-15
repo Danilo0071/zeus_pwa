@@ -3985,16 +3985,23 @@ def _vigia_varredura_20min():
             bool(resumo.get("importante"))))
         candidatos = resumo.get("candidatos") or []
         mudancas = resumo.get("mudancas") or []
+        # Bucket de 5min na chave: a dedup da ponte e de 30min por
+        # chave_decisao (zeus_ponte_muse TIMEOUT_SEG); chave fixa do
+        # candidato/mira calava TODA rodada seguinte por 30min e o
+        # heartbeat nunca era escolhido (havia candidato). 15/12:
+        # EUL 18:16 -> silencio ate 18:46. Bucket = job novo por
+        # rodada, dedup so dentro da mesma rodada.
+        _bucket = int(time.time()) // 300
         if candidatos:
             prim = candidatos[0]
-            chave = "vigia_sugestao:%s:%s" % (prim["par"], prim["lado"])
+            chave = "vigia_sugestao:%s:%s:%d" % (prim["par"], prim["lado"], _bucket)
             pedido = "vigia sugere %s %s p/ o leque" % (prim["par"], prim["lado"])
         elif resumo.get("mira") and not mudancas:
             m0m = resumo["mira"][0]
-            chave = "vigia_sugestao:mira:%s:%s" % (m0m["par"], m0m.get("lado"))
+            chave = "vigia_sugestao:mira:%s:%s:%d" % (m0m["par"], m0m.get("lado"), _bucket)
             pedido = "vigia mira perto da zona %s %s" % (m0m["par"], m0m.get("lado"))
         elif not mudancas:
-            chave = "vigia_sugestao:heartbeat:%d" % (int(time.time())//300)
+            chave = "vigia_sugestao:heartbeat:%d" % _bucket
             pedido = "vigia heartbeat escaneados mira"
         else:
             m0 = mudancas[0]
@@ -4002,12 +4009,14 @@ def _vigia_varredura_20min():
                 sinal = m0.get("lado") or "?"
             else:
                 sinal = "+" if (m0.get("variacao_24h_pct") or 0) > 0 else "-"
-            chave = "vigia_sugestao:mudanca:%s:%s" % (m0["par"], sinal)
+            chave = "vigia_sugestao:mudanca:%s:%s:%d" % (m0["par"], sinal, _bucket)
             pedido = "vigia relata mudanca brusca em %s" % m0["par"]
         dados = {"motivo_tipo": resumo.get("motivo_tipo"),
                  "candidatos": candidatos, "mudancas": mudancas,
                  "leque": _leque_pares_cache(), "leque_info": info,
                  "escaneados_n": resumo.get("escaneados_n") or 0,
+                 "universo_demo_n": resumo.get("universo_demo_n") or 0,
+                 "sem_ticker_n": resumo.get("sem_ticker_n") or 0,
                  "analisados_n": resumo.get("analisados_n") or 0,
                  "falhas": resumo.get("falhas") or 0,
                  "top_movers": resumo.get("top_movers") or [],
@@ -4018,6 +4027,9 @@ def _vigia_varredura_20min():
                       chave, _vigia_sugestao_prompt(resumo, info), dados)
         if esc and esc.get("ok") and not esc.get("duplicado"):
             log("[Vigia20] job %s postado (%s)." % (esc.get("job_id"), pedido))
+        else:
+            # Silencio nunca: duplicado/erro/fila cheia aparece no log.
+            log("[Vigia20] job NAO postado (%s): %s" % (pedido, esc))
     except Exception as e:
         log("[Vigia20] Erro na varredura: %s" % e)
 
