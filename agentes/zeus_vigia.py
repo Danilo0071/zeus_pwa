@@ -107,10 +107,13 @@ LIMIAR_RSI_EXTREMO_BAIXO = 25
 # 24h|; 2) analise funda (o motor analisar_par) so nos top movers +
 # nas vagas do leque.
 VARREDURA_VOLUME_MIN_USDT = 2000000.0  # volume 24h minimo p/ entrar no universo (~117 pares)
-VARREDURA_TOP_ANALISE = 12             # quantos pares vao p/ analise funda (Buffy 15/12: 6->12)
+VARREDURA_TOP_ANALISE = 24             # analise funda ampla: 2 vagas livres nao esperam top12 esticado
 VARREDURA_TOP_MOVERS = 6               # quantos top movers entram no relatorio e na deteccao de mudanca brusca
 VARREDURA_MOV_24H_MAX_PCT = 12.0       # |variacao 24h| acima disso = pump/dump esticado, fora da analise funda
-VARREDURA_SCORE_MIN = 3                # |score| minimo p/ candidato (limiar minimo do P0)
+VARREDURA_SCORE_MIN = 2                # candidato p/ analista (entrada segue RR/vol/funding; sem limiar fixo de entrada)
+VARREDURA_VOL_RATIO_MIN = 0.85         # volume confirmando (licao BARD) ja na triagem
+VARREDURA_RR_LIQ_MIN = 1.8             # RR liquido estrutural minimo, sem excecao
+VARREDURA_CUSTO_PCT = 0.10             # taxas ida/volta + funding estimado
 VARREDURA_MOV_24H_MIN_PCT = 1.0        # |variacao 24h| minima p/ candidato (movimento real, nao ruido)
 VARREDURA_MOV_BRUSCO_24H_PCT = 10.0    # |variacao 24h| p/ "mudanca brusca" de mercado
 VARREDURA_FUNDING_VETO_PCT = 0.05      # veto de entrada do bot (por 8h): funding adverso alem disso desclassifica
@@ -1008,6 +1011,37 @@ def carregar_planos(bruto, agora=None):
     return planos
 
 
+def _qualidade_triagem(m):
+    """Rank de triagem: movimento util (1-8%) + liquidez, nao o mais
+    esticado. Ordenar so por |var24h| enchia a analise funda de
+    pump/dump perto do corte de 12% e escondia correcao/armacao."""
+    var = abs(float(m.get("variacao_24h_pct") or 0.0))
+    vol = float(m.get("volume_24h_usdt") or 0.0)
+    import math
+    mov = var if var <= 8.0 else max(0.0, 8.0 - (var - 8.0))
+    return mov + min(4.0, max(0.0, math.log10(vol) - 6.0)) if vol > 0 else mov
+
+
+def _rr_estrutural(lado, analise):
+    """(rr_liq, stop_pct, tp_pct): stop por ATR, alvo no nivel
+    estrutural (resistencia p/ BUY, suporte p/ SELL), custo incluso."""
+    atr = analise.get("atr_15m_pct")
+    try:
+        stop = min(2.5, max(1.2, 1.5 * float(atr))) if atr else 1.5
+    except Exception:
+        stop = 1.5
+    tp = (analise.get("dist_resistencia_pct") if lado == "BUY"
+          else analise.get("dist_suporte_pct"))
+    try:
+        tp = float(tp)
+    except Exception:
+        return None, round(stop, 2), None
+    if tp <= VARREDURA_CUSTO_PCT:
+        return None, round(stop, 2), round(tp, 2)
+    rr = (tp - VARREDURA_CUSTO_PCT) / (stop + VARREDURA_CUSTO_PCT)
+    return round(rr, 2), round(stop, 2), round(tp, 2)
+
+
 def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                           memoria=None, planos=None):
     """Uma varredura do leque e do mercado (20 min). -> resumo (dict).
@@ -1049,7 +1083,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     planos_limpos = carregar_planos(planos, agora_ts)
     plano_por_par = {pl["par"]: pl for pl in planos_limpos}
     alvos = []
-    for m in universo:
+    for m in sorted(universo, key=_qualidade_triagem, reverse=True):
         if len(alvos) >= VARREDURA_TOP_ANALISE:
             break
         # Pump/dump esticado nao ocupa analise funda (Buffy 15/12):
@@ -1138,20 +1172,35 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 continue
         if lado is None:
             continue
+        vol_ratio = analise.get("vol_ratio")
+        rsi = analise.get("rsi_15m")
+        dist200 = analise.get("ema200_dist_pct")
+        esticado = bool(
+            (lado == "BUY" and ((rsi is not None and rsi > 70)
+                                or (dist200 is not None and dist200 > 5.0)))
+            or (lado == "SELL" and ((rsi is not None and rsi < 30)
+                                    or (dist200 is not None and dist200 < -5.0))))
+        rr_liq, stop_pct, tp_pct = _rr_estrutural(lado, analise)
         if (abs(score) >= VARREDURA_SCORE_MIN
-                and variacao >= VARREDURA_MOV_24H_MIN_PCT and not adverso):
+                and variacao >= VARREDURA_MOV_24H_MIN_PCT and not adverso
+                and vol_ratio is not None
+                and vol_ratio >= VARREDURA_VOL_RATIO_MIN
+                and not esticado
+                and rr_liq is not None and rr_liq >= VARREDURA_RR_LIQ_MIN):
             candidatos.append({
                 "par": par, "lado": lado, "score_tecnico": score,
                 "componentes": analise.get("componentes"),
                 "preco": analise.get("preco"),
                 "variacao_24h_pct": mov.get("variacao_24h_pct"),
                 "volume_24h_usdt": mov.get("volume_24h_usdt"),
+                "vol_ratio": vol_ratio, "rsi_15m": rsi,
+                "ema200_dist_pct": dist200,
+                "rr_liq": rr_liq, "stop_pct": stop_pct, "tp_pct": tp_pct,
                 "funding_pct": funding, "funding_adverso": False,
-                "motivo": ("score %+d (limiar minimo %d), variacao 24h "
-                           "%+.2f%%, volume 24h US$ %.0f" % (
-                               score, VARREDURA_SCORE_MIN,
-                               mov.get("variacao_24h_pct") or 0.0,
-                               mov.get("volume_24h_usdt") or 0.0)),
+                "motivo": ("score %+d, var24h %+.2f%%, vol %.2fx, "
+                           "RRliq %.2fx stop %.2f%% tp %.2f%%" % (
+                               score, mov.get("variacao_24h_pct") or 0.0,
+                               vol_ratio, rr_liq, stop_pct, tp_pct)),
             })
     # Mudanca brusca de mercado: top mover com |variacao 24h| grande.
     for m in universo[:VARREDURA_TOP_MOVERS]:
@@ -1160,8 +1209,9 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                              "variacao_24h_pct": m["variacao_24h_pct"],
                              "volume_24h_usdt": m["volume_24h_usdt"]})
     candidatos.sort(key=lambda c: (c.get("origem") == "plano_armado",
-                                   abs(c["score_tecnico"]),
-                                   abs(c["variacao_24h_pct"] or 0.0)),
+                                   (c.get("rr_liq") or 0.0)
+                                   * (c.get("vol_ratio") or 0.85)
+                                   * max(1, abs(c["score_tecnico"]))),
                   reverse=True)
     motivo_tipo = None
     if candidatos and origem != "grupo":
