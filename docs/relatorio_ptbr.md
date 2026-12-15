@@ -1,0 +1,1 @@
+Conforme solicitado, refiz a lição LC-20261214-195050-F226 buscando o ID na memória B2/R2, reconstrui o sentido e registrei a nova lição Neuralese usando o handler real. Tudo concluído sem erros; o registro está disponível com fonte e ID corretos.
