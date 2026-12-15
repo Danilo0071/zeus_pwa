@@ -653,6 +653,21 @@ def responder_comando_equipe(texto: str, comentar):
             "issue como agente.")
 
 
+def _erro_llm_sanitizado(exc) -> str:
+    """Tipo + mensagem da excecao, 1 linha, sem segredo, teto 200."""
+    try:
+        msg = "%s: %s" % (type(exc).__name__, exc)
+    except Exception:
+        msg = type(exc).__name__
+    msg = re.sub(r"\s+", " ", msg).strip()
+    msg = re.sub(
+        r"(\b(?:gh[pousr]_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]+|"
+        r"Bearer\s+\S+)|\b(?:token|senha|password|secret|api_key|"
+        r"binance_[A-Za-z_]+)\s*[:=]\s*\S+)",
+        "[redigido]", msg, flags=re.I)
+    return msg[:200]
+
+
 class AgenteEquipe:
     def __init__(self, storage: dict, api, llm, autonomia=None,
                  relogio=time.time, registrar_licao=None,
