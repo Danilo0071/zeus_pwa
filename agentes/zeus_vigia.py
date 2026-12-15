@@ -1234,21 +1234,12 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 gate_plano = "volume"
             elif rr_plano is None or rr_plano < VARREDURA_RR_LIQ_MIN:
                 gate_plano = "rr"
-            if (preco_plano and plano["zona_min"] <= preco_plano <= plano["zona_max"]
-                    and not adv_plano and gate_plano is not None):
-                # Plano NA zona mas sem volume/RR: nao e candidato forte
-                # (FHE 15/12 vol 0,73x virava candidato_forte e ocupava o
-                # corte de 2, escondendo candidato fresco). Vai p/ mira
-                # com gate exato; entrada segue barrada (BARD/RR>=1,8).
-                mira.append({"par":par,"lado":plano["lado"],"origem":"plano_armado",
-                             "preco":preco_plano,"zona_min":plano["zona_min"],
-                             "zona_max":plano["zona_max"],
-                             "distancia_zona_pct":0.0,
-                             "vol_ratio":vol_plano,"rr_liq":rr_plano,
-                             "gate_faltante":gate_plano,
-                             "catalisador":cat_por_par.get(par),
-                             "motivo":plano["motivo"]})
-                continue
+            # Plano NA zona sem volume/RR estrutural continua candidato
+            # VISIVEL (sinal do plano: ARB repique/ENA score 0, testes
+            # antigos), mas marcado nao-executavel com gate exato e
+            # ordenado atras dos executaveis no corte de 6 -- nao
+            # esconde candidato fresco (FHE vol 0,73x 15/12) e a
+            # entrada segue barrada pelos gates vol>=0,85/RR>=1,8.
             if (preco_plano and plano["zona_min"] <= preco_plano <= plano["zona_max"]
                     and not adv_plano):
                 candidatos.append({
@@ -1262,6 +1253,8 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                     "vol_ratio": analise.get("vol_ratio"),
                     "rsi_15m": analise.get("rsi_15m"),
                     "rr_liq": rr_plano,
+                    "executavel": gate_plano is None,
+                    "gate_faltante": gate_plano,
                     "origem": "plano_armado",
                     "plano": plano,
                     "motivo": ("plano armado: preco %.6g na zona %.6g-%.6g "

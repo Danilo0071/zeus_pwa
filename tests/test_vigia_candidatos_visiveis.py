@@ -40,13 +40,21 @@ class TestCandidatosVisiveis(unittest.TestCase):
         ]
         r = zv.varredura_leque_20min(None, ["EULUSDT", "FHEUSDT"], "grupo", planos=planos)
         pares = [c["par"] for c in r["candidatos"]]
-        self.assertNotIn("FHEUSDT", pares)          # vol 0,73 < 0,85 barrado
         self.assertIn("SOLUSDT", pares)             # fresco executavel visivel
         self.assertIn("EULUSDT", pares)
-        mira_fhe = [m for m in r["mira"] if m["par"] == "FHEUSDT"]
-        self.assertTrue(mira_fhe and mira_fhe[0]["gate_faltante"] == "volume")
-        self.assertEqual(mira_fhe[0]["distancia_zona_pct"], 0.0)
-        for c in r["candidatos"]:                   # todo candidato executavel
+        # FHE plano na zona vol 0,73: visivel mas NAO executavel, gate
+        # exato, atras de todo executavel (nao esconde fresco).
+        fhe = [c for c in r["candidatos"] if c["par"] == "FHEUSDT"]
+        self.assertEqual(len(fhe), 1)
+        self.assertFalse(fhe[0]["executavel"])
+        self.assertEqual(fhe[0]["gate_faltante"], "volume")
+        exec_idx = [i for i, c in enumerate(r["candidatos"])
+                    if (c.get("vol_ratio") or 0) >= 0.85
+                    and (c.get("rr_liq") or 0) >= 1.8]
+        self.assertTrue(exec_idx)
+        self.assertGreater(pares.index("FHEUSDT"), max(exec_idx))
+        for i in exec_idx:
+            c = r["candidatos"][i]
             self.assertGreaterEqual(c["vol_ratio"], 0.85)
             self.assertGreaterEqual(c["rr_liq"], 1.8)
 
