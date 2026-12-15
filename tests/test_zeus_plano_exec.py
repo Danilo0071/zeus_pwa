@@ -41,5 +41,54 @@ class TestPlanoExec(unittest.TestCase):
         self.assertTrue(P.avaliar_plano(pl, 0.102, 0.9, 0.002, 0.13)[0])
         self.assertFalse(P.avaliar_plano(pl, 0.102, 0.9, -0.06, 0.13)[0])
 
+class TestVagaTroca(unittest.TestCase):
+    # ENA na zona fora do leque XMR+STRK: sai a vaga mais fraca.
+    def test_ena_fora_leque_sai_mais_fraca(self):
+        sai = P.escolher_vaga_troca(
+            ["XMRUSDT", "STRKUSDT"], set(), set(),
+            {"XMRUSDT": -2, "STRKUSDT": 4},
+            {"ENAUSDT", "XMRUSDT", "STRKUSDT"})
+        self.assertEqual(sai, "XMRUSDT")
+
+    def test_nunca_troca_posicao_nem_travada(self):
+        sai = P.escolher_vaga_troca(
+            ["XMRUSDT", "STRKUSDT"], {"XMRUSDT"}, set(),
+            {"XMRUSDT": 0, "STRKUSDT": 4}, {"XMRUSDT", "STRKUSDT"})
+        self.assertEqual(sai, "STRKUSDT")
+        self.assertIsNone(P.escolher_vaga_troca(
+            ["XMRUSDT", "STRKUSDT"], {"XMRUSDT"}, {"STRKUSDT"},
+            {"XMRUSDT": 0, "STRKUSDT": 0}, set()))
+
+    def test_sem_plano_sai_antes_de_plano_armado(self):
+        sai = P.escolher_vaga_troca(
+            ["LTCUSDT", "STRKUSDT"], set(), set(),
+            {"LTCUSDT": 4, "STRKUSDT": 1}, {"STRKUSDT"})
+        self.assertEqual(sai, "LTCUSDT")
+
+    def test_score_desconhecido_nao_despeja_no_escuro(self):
+        sai = P.escolher_vaga_troca(
+            ["XMRUSDT", "STRKUSDT"], set(), set(),
+            {"STRKUSDT": 1}, set())
+        self.assertEqual(sai, "STRKUSDT")
+        self.assertIsNone(P.escolher_vaga_troca([], set(), set(), {}, set()))
+
+    def test_ena_na_zona_aprova(self):
+        ena = dict(XMR, par="ENAUSDT", zona_min=0.098, zona_max=0.099,
+                   margem_max_pct=25)
+        pl = P.carregar_planos_exec({"planos": [ena]}, agora_ts=0)[0]
+        ok, motivo, rr = P.avaliar_plano(pl, 0.0987, 1.0, 0.005, 0.13)
+        self.assertTrue(ok, motivo); self.assertGreaterEqual(rr, 1.8)
+        self.assertFalse(P.avaliar_plano(pl, 0.0987, 0.7, 0.005, 0.13)[0])
+
+    def test_wiring_bot_v2(self):
+        caminho = os.path.join(_AQUI, "..", "bot_telegram_loop.py")
+        if not os.path.isfile(caminho):
+            self.skipTest("bot nao ao lado do teste")
+        with open(caminho, encoding="utf-8") as _f:
+            fonte = _f.read()
+        self.assertIn("escolher_vaga_troca", fonte)
+        self.assertIn("zona_pos_troca", fonte)
+        self.assertNotIn("if par not in leque or par in abertos:", fonte)
+
 if __name__ == "__main__":
     unittest.main()
