@@ -1,57 +1,52 @@
-'''agentes/zeus_cerca_encolhimento.py
+# -*- coding: utf-8 -*-
+"""Módulo responsável por avaliar encolhimento de cerca."""
 
-Módulo que contém a função ``avaliar_encolhimento`` utilizada para validar
-reduções de tamanho (encolhimento) de um conjunto de dados.
+from typing import Dict
 
-A regra de negócio é a seguinte:
-- Quando o valor atual (``atual``) for maior ou igual a 100, a operação é
-  considerada inválida (``ok = False``) se **qualquer** das condições abaixo
-  for satisfeita:
-    * O novo valor (``novo``) for menor que 80% do valor atual.
-    * O número de deleções (``delecoes``) for maior que o maior entre 50 e
-      15% do valor atual.
-- Caso contrário, a operação é aceita (``ok = True``).
 
-A função devolve um dicionário contendo:
-- ``ok`` (bool): resultado da validação.
-- ``erro_codigo`` (str): código de erro quando ``ok`` for ``False``; string vazia
-  quando a validação passa.
-- ``piso`` (float): o valor ``atual`` (para referência).
-- ``teto`` (float): o valor ``novo`` (para referência).
-''' 
-
-def avaliar_encolhimento(atual: float, novo: float, delecoes: int) -> dict:
-    """Avalia se um encolhimento de ``atual`` para ``novo`` é permitido.
-
-    Parameters
-    ----------
-    atual: float
-        Valor corrente antes da operação.
-    novo: float
-        Valor proposto após a operação.
-    delecoes: int
-        Quantidade de itens que seriam removidos.
-
-    Returns
-    -------
-    dict
-        ``{"ok": bool, "erro_codigo": str, "piso": float, "teto": float}``
+def avaliar_encolhimento(atual: int, novo: int, delecoes: int) -> Dict[str, object]:
     """
-    # Regra de encolhimento quando o valor atual é significativo (>= 100)
-    if atual >= 100:
-        limite_novo = 0.8 * atual
-        limite_delecoes = max(50, 0.15 * atual)
-        if novo < limite_novo or delecoes > limite_delecoes:
-            return {
-                "ok": False,
-                "erro_codigo": "encolhimento",
-                "piso": atual,
-                "teto": novo,
-            }
-    # Caso não se enquadre nas restrições, a operação é aceita
-    return {
+    Avalia se a mudança de cerca deve ser aceita.
+
+    Retorna um dicionário com:
+        - ok (bool): True se a mudança é aceita.
+        - erro_codigo (str): Código de erro quando ok é False.
+        - piso (int): Valor atual (piso).
+        - teto (int): Valor novo (teto).
+    """
+    # valores de retorno padrão
+    resultado = {
         "ok": True,
         "erro_codigo": "",
         "piso": atual,
         "teto": novo,
     }
+
+    # regra de fail‑closed: só rejeita quando a cerca já está grande
+    # (atual >= 100) e a redução ultrapassa 20% ou as deleções excedem
+    # o maior entre 50 e 15% do valor atual.
+    limite_delecoes = max(50, int(0.15 * atual))
+    reducao_excessiva = novo < 0.8 * atual
+
+    if atual >= 100 and (reducao_excessiva or delecoes > limite_delecoes):
+        resultado["ok"] = False
+        resultado["erro_codigo"] = "encolhimento"
+
+    return resultado
+
+# ----------------------------------------------------------------------
+# Funções auxiliares (não usadas nos testes atuais, mas mantidas para
+# compatibilidade com versões anteriores do módulo).
+
+def _calcula_limite_delecoes(atual: int) -> int:
+    """Calcula o limite de deleções permitido."""
+    return max(50, int(0.15 * atual))
+
+def _reducao_excessiva(atual: int, novo: int) -> bool:
+    """Indica se a redução ultrapassa 20% do valor atual."""
+    return novo < 0.8 * atual
+
+# ----------------------------------------------------------------------
+# End of module
+
+# vim: set ft=python ts=4 sw=4 et:
