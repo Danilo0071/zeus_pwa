@@ -34,11 +34,12 @@ O módulo nunca importa ``boto3`` nem toca em arquivo local,
 exceto pelo fallback explícito de ``caminho_local`` (só para
 testes, quando ``b2_get`` e ``b2_put`` são ambos ``None``).
 
-Filtro de dados sensíveis e dedup: os mesmos de
-``auto_aprendizado.py`` (``PADROES_SENSIVEIS`` e similaridade
->= 0.65). Registrar só acrescenta no final (máx. 200, as mais
-recentes ficam) ou ATUALIZA a lição existente quando o problema
-já foi registrado.
+Filtro de dados sensíveis acompanha
+``auto_aprendizado.py`` (``PADROES_SENSIVEIS``). A identidade para
+idempotência é exata: problema + causa_raiz iguais. Similaridade é
+reservada à consulta, nunca autoriza mesclar lições diferentes.
+Registrar acrescenta no final (máx. 200, as mais recentes ficam) ou
+atualiza metadados de uma lição com a mesma identidade exata.
 
 Uso rápido (harness com mocks)::
 
@@ -62,7 +63,7 @@ PREFIXO_ID = "LC-"  # LC = "lição"
 # trader — outro formato, outro módulo, não tocar nele).
 CHAVE_LICOES = "memoria/licoes.json"
 MAX_LICOES = 200  # teto: as mais recentes ficam
-LIMIAR_DUPLICADO = 0.65  # mesmo de auto_aprendizado.py
+LIMIAR_DUPLICADO = 0.65  # legado; similaridade nao define identidade
 LIMIAR_RELEVANCIA = 0.20  # mesmo de auto_aprendizado.py
 TOP_N = 3
 RESULTADOS_VALIDOS = ("aplicada", "revertida", "cancelada")
@@ -240,24 +241,20 @@ def _carregar_licoes(b2_get=None, caminho_local=None):
 def _aplicar_registro(licoes, nova):
     """Aplica o registro na lista e devolve (lista, lição).
 
-    Dedup: se já existe lição com similaridade >= 0.65 no texto
-    (problema + causa_raiz), ATUALIZA essa lição (problema, causa,
-    resultado, data, origem e, se não vazios, solução/regra) em
-    vez de duplicar. Problema/causa também atualizam: a prova de
-    persistência confere a releitura contra o texto PEDIDO; manter
-    o problema antigo fazia toda lição similar seguinte falhar com
-    "releitura divergiu nos campos: problema" (15/12).
+    Dedup só quando problema e causa_raiz forem exatamente iguais.
+    Similaridade aproximada é útil para consulta, mas não prova que
+    duas lições sejam a mesma; mesclar por score pode apagar a causa
+    e o problema independentes. Uma repetição exata atualiza metadados
+    mantendo o ID, permitindo idempotência e releitura campo a campo.
     Senão acrescenta no final, respeitando o teto MAX_LICOES
     (mantém as mais recentes).
     """
-    texto_novo = _texto_chave(nova)
     for i, existente in enumerate(licoes):
         if not isinstance(existente, dict):
             continue
-        if _similaridade(texto_novo, _texto_chave(existente)) >= LIMIAR_DUPLICADO:
+        if (existente.get("problema") == nova.get("problema")
+                and existente.get("causa_raiz") == nova.get("causa_raiz")):
             atualizada = dict(existente)
-            atualizada["problema"] = nova["problema"]
-            atualizada["causa_raiz"] = nova["causa_raiz"]
             atualizada["resultado"] = nova["resultado"]
             atualizada["data"] = nova["data"]
             atualizada["origem"] = nova["origem"]
@@ -278,9 +275,9 @@ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
 
     None quando: algum campo contém dado sensível, algum campo
     obrigatório está vazio, o resultado é inválido, ou a gravação
-    falhou (B2 fora ou arquivo local sem escrita). Se o problema
-    já foi registrado (similaridade >= 0.65), atualiza a lição
-    existente em vez de duplicar e devolve a lição atualizada.
+    falhou (B2 fora ou arquivo local sem escrita). Se problema e
+    causa_raiz forem exatamente iguais a uma lição existente, atualiza
+    seus metadados mantendo o ID; diferenças textuais nunca são mescladas.
 
     Fallback de arquivo local: SÓ quando b2_get e b2_put forem
     ambos None E caminho_local for dado (para testes). Com B2
