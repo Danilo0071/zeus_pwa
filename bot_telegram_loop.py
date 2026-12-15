@@ -10320,7 +10320,7 @@ def _autonomia_total_responder(texto):
                 except Exception:
                     pass
             return None
-        _auto = _AUTONOMIA_TOTAL_MOD.AutonomiaTotal(_AUTONOMIA_STORAGE, _emitir, gerar_arquivos=_gerar)
+        _auto = _AUTONOMIA_TOTAL_MOD.AutonomiaTotal(_AUTONOMIA_STORAGE, _emitir, gerar_arquivos=_gerar, b2_baixar=b2_baixar, b2_salvar=b2_salvar, b2_listar=b2_listar)
         _resp = _auto.responder(texto)
         if _resp is not None:
             try:
@@ -14291,7 +14291,9 @@ def _agente_equipe_ciclo():
                 _AUTONOMIA_STORAGE = _dados
         _AUTONOMIA_STORAGE.setdefault("github", {})
         autonomia = _GH_AUTONOMIA_MOD.AutonomiaGitHub(
-            _AUTONOMIA_STORAGE["github"], cliente=cliente)
+            _AUTONOMIA_STORAGE["github"], cliente=cliente,
+            b2_baixar=b2_baixar, b2_salvar=b2_salvar,
+            b2_listar=b2_listar)
         def _api(metodo, caminho, payload):
             if metodo == "GET":
                 # Repassa a pagina pedida pelo modulo (paginacao
