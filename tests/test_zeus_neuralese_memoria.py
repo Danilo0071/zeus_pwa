@@ -153,3 +153,25 @@ def test_contexto_tema_sem_relacao_e_vazio():
 
 def test_contexto_sem_funcoes_e_vazio():
     assert mem.contexto_licoes(None, None, "licao") == []
+
+
+def test_licao_similar_atualiza_problema_e_prova_ok():
+    # Regressao 15/12: dedup preservava o problema antigo e o handler
+    # conferia a releitura contra o texto pedido -> toda licao similar
+    # seguinte falhava "releitura divergiu nos campos: problema".
+    cofre, espelho = CofreFalso(), EspelhoFalso()
+    causa = "merge_sem_registrar_reler_licao_no_cofre"
+    regra = "merge_so_com_prova_ok_fonte_id_registrada_pelo_codigo"
+    r1 = _reg(cofre, espelho,
+              erro="missao_sem_prova_pr355_rota_persistencia_licao_sem_pr_novo",
+              causa=causa, regra=regra)
+    assert r1["ok"] is True
+    r2 = _reg(cofre, espelho,
+              erro="missao_sem_prova_pr363_rota_persistencia_licao_store_local",
+              causa=causa, regra=regra)
+    assert r2["ok"] is True, r2
+    assert r2["id"] == r1["id"]
+    gravadas = cofre.baixar("memoria/licoes.json")
+    assert len(gravadas) == 1
+    assert gravadas[0]["problema"] == \
+        "missao_sem_prova_pr363_rota_persistencia_licao_store_local"
