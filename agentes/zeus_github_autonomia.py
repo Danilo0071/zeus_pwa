@@ -98,7 +98,10 @@ def _caminhos_pedidos(titulo: str, descricao: str) -> set:
             continue
         janela = texto[max(0, m.start() - 60):m.start()]
         janela = re.split(r"[.;\n]", janela)[-1]
-        if _RE_VERBO_ALTERACAO.search(janela):
+        depois = texto[m.end():m.end() + 60]
+        depois = re.split(r"[.;\n]", depois)[0]
+        if (_RE_VERBO_ALTERACAO.search(janela)
+                or _RE_VERBO_ALTERACAO.search(depois)):
             alvos.add(c)
     return alvos
 
