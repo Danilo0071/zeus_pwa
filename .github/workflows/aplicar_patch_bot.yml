@@ -3,7 +3,9 @@ name: Aplicar patch no bot
 # O aplicar_patch.yml recusa bot/app de proposito (protege o trade do
 # Zeus em zeus_proposta-*). Aqui a Buffy liga peca no bot com revisao
 # da Muse antes do merge. Recusa: branch fora de buffy/*, patch que
-# toca outro arquivo, patch vazio ou que mexe em trecho de trade.
+# toca outro arquivo, patch vazio, rename/copy/mode, ou que mexe em
+# trecho sensivel (segredo/trade/demo/real). Pos-apply: o conjunto
+# alterado tem que ser exatamente {bot_telegram_loop.py}.
 on:
   workflow_dispatch:
     inputs:
@@ -42,12 +44,27 @@ jobs:
           case "$BRANCH" in buffy/*) ;; *) echo "so buffy/*"; exit 1 ;; esac
           printf '%s' "$PATCH_B64" | base64 -d > /tmp/m.patch
           test -s /tmp/m.patch || { echo "patch vazio"; exit 1; }
-          grep -q '^+++ b/bot_telegram_loop\.py' /tmp/m.patch || { echo "nao toca bot"; exit 1; }
-          if grep -E '^(diff --git|\+\+\+|---) ' /tmp/m.patch | grep -Ev 'bot_telegram_loop\.py'; then echo "toca outro arquivo"; exit 1; fi
-          if grep -Eq '^[+-].*(def _?[a-z_]*trade|ordem_|compra|venda|KILL|kill_switch|teto)' /tmp/m.patch; then echo "trecho de trade"; exit 1; fi
+          # Cabecalhos ancorados: exatamente um diff, so bot_telegram_loop.py.
+          test "$(grep -c '^diff --git ' /tmp/m.patch)" = "1" || { echo "patch deve ter exatamente 1 arquivo"; exit 1; }
+          grep -Eq '^diff --git a/bot_telegram_loop\.py b/bot_telegram_loop\.py$' /tmp/m.patch || { echo "nao toca bot"; exit 1; }
+          grep -Eq '^--- a/bot_telegram_loop\.py$' /tmp/m.patch || { echo "origem invalida"; exit 1; }
+          grep -Eq '^\+\+\+ b/bot_telegram_loop\.py$' /tmp/m.patch || { echo "destino invalido"; exit 1; }
+          if grep -E '^(diff --git|\+\+\+|---) ' /tmp/m.patch | grep -Ev '^(diff --git a/bot_telegram_loop\.py b/bot_telegram_loop\.py|--- a/bot_telegram_loop\.py|\+\+\+ b/bot_telegram_loop\.py)$'; then echo "toca outro arquivo"; exit 1; fi
+          # Rename/copy/mudanca de modo: recusar sempre.
+          if grep -Eq '^(rename from|rename to|copy from|copy to|old mode|new mode|new file mode|deleted file mode|similarity index|dissimilarity index) ' /tmp/m.patch; then echo "rename/copy/mode recusado"; exit 1; fi
+          # Trava sensivel case-insensitive em linhas adicionadas/removidas.
+          if grep -Eiq '^[+-].*(segredo|secret|token|api_key|demo|real|trader|kill|teto|compra|venda|ordem)' /tmp/m.patch; then echo "trecho sensivel"; exit 1; fi
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then git checkout -B "$BRANCH" "origin/$BRANCH"; else git checkout -B "$BRANCH"; fi
           git apply --whitespace=nowarn /tmp/m.patch
-          git add -A
+          # Pos-apply: conjunto alterado exatamente {bot_telegram_loop.py},
+          # sem untracked, sem rename/copy/mode (status porcelain confere).
+          alterados="$(git status --porcelain --untracked-files=all)"
+          test -n "$alterados" || { echo "sem mudanca"; exit 1; }
+          test "$alterados" = " M bot_telegram_loop.py" || { echo "conjunto alterado invalido:"; printf '%s\n' "$alterados"; exit 1; }
+          git add -- bot_telegram_loop.py
+          nomes="$(git diff --cached --name-only)"
+          test "$nomes" = "bot_telegram_loop.py" || { echo "staged invalido: $nomes"; exit 1; }
+          if git diff --cached --summary | grep -Eq 'rename|copy|mode change|create mode|delete mode'; then echo "rename/copy/mode no staged"; exit 1; fi
           git diff --cached --quiet && { echo "sem mudanca"; exit 1; }
           git -c user.name=Danilo0071 -c user.email=daniloemanueldasilva078872@gmail.com commit -m "$MSG"
           git push origin "HEAD:$BRANCH"
