@@ -60,11 +60,11 @@ def http_fake(url, params=None, timeout=None):
 
 class Vigia(unittest.TestCase):
     def test_12_sem_pump(self):
-        self.assertEqual(vigia.VARREDURA_TOP_ANALISE, 12)
+        self.assertEqual(vigia.VARREDURA_TOP_ANALISE, 24)
         r = vigia.varredura_leque_20min(http_fake, ["BTCUSDT", "ETHUSDT"], "grupo")
         # 5 pumps >12% descartados; 12 pares elegiveis analisados
         # (vagas BTC/ETH sao pumps descartados da triagem, entram como vaga)
-        self.assertEqual(r["analisados_n"], 14)  # 12 triados + 2 vagas
+        self.assertEqual(r["analisados_n"], 17)  # 15 elegiveis (cap24) + 2 vagas
         for c in r["candidatos"]:
             self.assertLessEqual(abs(c["variacao_24h_pct"]), 12.0)
 
