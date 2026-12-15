@@ -966,6 +966,32 @@ class AgenteEquipe:
                 f"{type(exc).__name__}: {exc}"[:200]
             return None
 
+    def _tema_do_pedido(self, corpo: str) -> str:
+        """Tema curto para buscar licoes: arquivos citados ou as
+        primeiras palavras do corpo."""
+        try:
+            achados = self._arquivos_citados(corpo or "")
+        except Exception:
+            achados = []
+        if achados:
+            return ", ".join(achados[:3])[:160]
+        return " ".join((corpo or "").split()[:12])[:160]
+
+    def _licoes_do_tema(self, corpo: str) -> str:
+        """Licoes em Neuralese do tema, para o prompt (teto 1500).
+
+        Vazio/erro/sem leitor = nada anexado."""
+        leitor = getattr(self, "_contexto_licoes", None)
+        if not callable(leitor):
+            return ""
+        try:
+            texto = leitor(self._tema_do_pedido(corpo))
+        except Exception:
+            return ""
+        if not isinstance(texto, str) or not texto.strip():
+            return ""
+        return texto.strip()[:1500]
+
     def _gerar_arquivos(self, corpo: str, feedback: str = ""):
         """LLM gera {titulo, arquivos}; feedback = erros estruturados
         da tentativa anterior pra ele corrigir (aprender fazendo)."""
