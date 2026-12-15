@@ -165,6 +165,10 @@ except Exception as _e_agente:
     _GH_AUTONOMIA_MOD = None
 ZEUS_AGENTE_EQUIPE_OK = _AGENTE_EQUIPE_MOD is not None
 try:
+    import zeus_neuralese_memoria as _NEURALESE_MEM_MOD
+except Exception:
+    _NEURALESE_MEM_MOD = None
+try:
     import zeus_painel_snapshot as _PAINEL_SNAP_MOD
 except Exception as _e_snap:
     print(f"[painel_snapshot] FALHOU ao importar: {_e_snap!r}", flush=True)
