@@ -4,6 +4,11 @@ name: Aplicar patch no bot
 # Zeus em zeus_proposta-*). Aqui a Buffy liga peca no bot com revisao
 # da Muse antes do merge. Recusa: branch fora de buffy/*, patch que
 # toca outro arquivo, patch vazio ou que mexe em trecho de trade.
+#
+# Correcao 15/12 (reprovacao da Muse): cabecalho ancorado (antes qualquer
+# nome que CONTIVESSE bot_telegram_loop.py passava), trava de trade sem
+# depender de caixa (COMPRA/Kill_Switch/TETO passavam) e prova final pelo
+# indice do git, exigindo exatamente bot_telegram_loop.py.
 on:
   workflow_dispatch:
     inputs:
@@ -42,13 +47,19 @@ jobs:
           case "$BRANCH" in buffy/*) ;; *) echo "so buffy/*"; exit 1 ;; esac
           printf '%s' "$PATCH_B64" | base64 -d > /tmp/m.patch
           test -s /tmp/m.patch || { echo "patch vazio"; exit 1; }
-          grep -q '^+++ b/bot_telegram_loop\.py' /tmp/m.patch || { echo "nao toca bot"; exit 1; }
-          if grep -E '^(diff --git|\+\+\+|---) ' /tmp/m.patch | grep -Ev 'bot_telegram_loop\.py'; then echo "toca outro arquivo"; exit 1; fi
-          if grep -Eq '^[+-].*(def _?[a-z_]*trade|ordem_|compra|venda|KILL|kill_switch|teto)' /tmp/m.patch; then echo "trecho de trade"; exit 1; fi
+          grep -q '^+++ b/bot_telegram_loop\.py$' /tmp/m.patch || { echo "nao toca bot"; exit 1; }
+          # Cabecalhos ancorados: so aceita exatamente bot_telegram_loop.py
+          # (bot_telegram_loop.py.bak ou segundo arquivo na mesma linha caem).
+          if grep -E '^(diff --git|\+\+\+|---) ' /tmp/m.patch | grep -Ev '^(diff --git a/bot_telegram_loop\.py b/bot_telegram_loop\.py|\+\+\+ b/bot_telegram_loop\.py|--- a/bot_telegram_loop\.py)$'; then echo "toca outro arquivo"; exit 1; fi
+          # Trava de trade sem depender de caixa: COMPRA, Kill_Switch e TETO tambem caem.
+          if grep -Eqi '^[+-].*(def _?[a-z_]*trade|ordem_|compra|venda|kill|teto)' /tmp/m.patch; then echo "trecho de trade"; exit 1; fi
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then git checkout -B "$BRANCH" "origin/$BRANCH"; else git checkout -B "$BRANCH"; fi
           git apply --whitespace=nowarn /tmp/m.patch
           git add -A
           git diff --cached --quiet && { echo "sem mudanca"; exit 1; }
+          # Prova final pelo indice: exatamente um arquivo, o bot.
+          _arqs="$(git diff --cached --name-only)"
+          test "$_arqs" = "bot_telegram_loop.py" || { echo "indice tem outro arquivo: $_arqs"; exit 1; }
           git -c user.name=Danilo0071 -c user.email=daniloemanueldasilva078872@gmail.com commit -m "$MSG"
           git push origin "HEAD:$BRANCH"
           echo "aplicado em $BRANCH: $(git rev-parse HEAD)"
