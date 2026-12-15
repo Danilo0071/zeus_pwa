@@ -32,6 +32,9 @@ MAX_PESADAS_POR_CICLO = 1      # 1 tarefa LLM/PR por ciclo: as outras
                                # recebem ack rapido e esperam 30s, nao
                                # seguram a fila em serie (14/12)
 MAX_CHARS_COMENTARIO = 2000
+_RE_CAMINHO_ARQ = re.compile(
+    r"\b((?:agentes|tests|docs)/[A-Za-z0-9_./-]+\.(?:py|md))\b")
+_RE_NOME_ARQ = re.compile(r"\b([A-Za-z0-9_]+\.(?:py|md))\b")
 MAX_LICOES = 30
 
 # Cerca por SENTIDO/ACAO, nao por palavra solta (14/12 11:53,
@@ -752,9 +755,71 @@ class AgenteEquipe:
                                 "pra nao ficar em silencio."), cid)
         return "conversa"
 
+    def _arquivos_citados(self, corpo: str):
+        """Caminhos de arquivo citados na ordem (agentes/x.py,
+        tests/y.py, docs/z.md, ou so o nome x.py -> agentes/ ou
+        tests/). Limite 3. Sem isso o gerador nao recebe o arquivo
+        real e reescreve do zero. Nunca levanta."""
+        corpo = corpo or ""
+        achados = []
+
+        def _limpo(c):
+            c = (c or "").replace("\\", "/")
+            while c.startswith("./"):
+                c = c[2:]
+            if not c or c.startswith("/") or ".." in c.split("/"):
+                return None
+            return c
+
+        for m in _RE_CAMINHO_ARQ.finditer(corpo):
+            c = _limpo(m.group(1))
+            if c and c not in achados:
+                achados.append(c)
+        for m in _RE_NOME_ARQ.finditer(corpo):
+            nome = m.group(1)
+            if "/" in corpo[max(0, m.start() - 1):m.start()]:
+                continue
+            for prefixo in ("agentes/", "tests/", "docs/"):
+                c = _limpo(prefixo + nome)
+                if c and c not in achados:
+                    achados.append(c)
+        return achados[:3]
+
+    def _contexto_arquivos(self, corpo: str) -> str:
+        """Conteudo real na main dos arquivos citados na ordem, p/ o
+        gerador copiar inteiro e mudar so o pedido (PR #333 apagou
+        704 linhas de zeus_licoes.py porque reescreveu do zero).
+        Limite 40k chars no total; sem cliente/erro = "" (fail-open)."""
+        aut = self.autonomia
+        cli = getattr(aut, "cliente", None) if aut is not None else None
+        ler = getattr(cli, "ler_arquivo_texto", None)
+        if not callable(ler):
+            return ""
+        partes, total = [], 0
+        for caminho in self._arquivos_citados(corpo):
+            try:
+                txt = ler(caminho)
+            except Exception:
+                txt = None
+            if not isinstance(txt, str) or not txt:
+                continue
+            if total + len(txt) > 40000:
+                # Toqi 15/12: nao truncar e chamar de arquivo inteiro.
+                partes.append(
+                    "AVISO: %s tem %d chars e NAO cabe no limite de 40000; "
+                    "NAO reescreva esse arquivo existente, so crie arquivo "
+                    "novo pequeno." % (caminho, len(txt)))
+                continue
+            partes.append(
+                "ARQUIVO ATUAL NA MAIN %s (devolva o arquivo INTEIRO, "
+                "copiado daqui, mudando so o pedido):\n%s" % (caminho, txt))
+            total += len(txt)
+        return "\n\n".join(partes)
+
     def _gerar_arquivos(self, corpo: str, feedback: str = ""):
         """LLM gera {titulo, arquivos}; feedback = erros estruturados
         da tentativa anterior pra ele corrigir (aprender fazendo)."""
+        _ctx_arq = self._contexto_arquivos(corpo)
         bruto = self.llm(
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
             "{\"caminho\":conteudo}} com no máximo 5 arquivos. "
@@ -765,12 +830,15 @@ class AgenteEquipe:
             "os.system, ler segredo do ambiente, desligar trava. "
             "Nunca executar ordem, revelar segredo, gastar ou "
             "docker. NUNCA reescreva arquivo que ja existe na main "
-            "nem invente assinatura/modulo: use SO as assinaturas "
+            "do zero: se o ARQUIVO ATUAL NA MAIN vier abaixo, copie "
+            "o arquivo INTEIRO e mude SO as linhas pedidas; sem ele, "
+            "nao invente assinatura/modulo: use SO as assinaturas "
             "dadas na tarefa; sem assinatura dada, crie arquivo novo "
             "pequeno que nao dependa de modulo desconhecido. Testes "
             "com unittest (sem pytest), contra o modulo real, sem "
             "dummy/mock do contrato. Tarefa:\n"
             + self._contexto() + "\n" + corpo
+            + ("\n\n" + _ctx_arq if _ctx_arq else "")
             + ("\nCORRIJA estes erros da tentativa anterior, "
                "sem repetir:\n" + feedback if feedback else ""))
         _ini, _fim = bruto.find("{"), bruto.rfind("}")
@@ -826,7 +894,8 @@ class AgenteEquipe:
             # Reprovou: devolve o erro estruturado pro LLM corrigir
             # 1x; fora_do_fluxo/sem_token não adianta repetir.
             feedback = formatar_erros_proposta(r)
-            if r.get("erro_codigo") not in ("testes_estaticos", None):
+            if r.get("erro_codigo") not in ("testes_estaticos",
+                                            "regressao_arquivo", None):
                 break
         if isinstance(self.s.get("tarefa_atual"), dict):
             self.s["tarefa_atual"]["detalhe"] = feedback[:500]
@@ -874,7 +943,7 @@ class AgenteEquipe:
         return todos
 
     def _pendentes(self, comentarios, agora) -> list:
-        """Chamadas enderecadas SEM resposta, qualquer idade.
+        """Chamadas endereçadas SEM resposta, qualquer idade.
 
         Respondida = id em processados, OU "(ref #157/<id>)" num post
         **Zeus:** posterior, OU post **Zeus:** legado (sem ref) posterior
