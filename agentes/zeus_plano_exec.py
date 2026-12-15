@@ -12,6 +12,11 @@ zona + volume >= vol_min + funding nao adverso + RR liquido >= 1,8
 expirado, fora da zona, vol/funding/RR ruins = nao entra (motivo).
 Demo/kill/teto/spread/margem continuam nos portoes do bot
 (_trade_executar_entrada_aprovada + _bloqueio_entrada).
+
+V2 velocidade (15/12): plano aprovado FORA do leque (ex.: ENA na
+zona com leque XMR+STRK) nao espera vigia/ponte ACEITAR: o bot
+troca a vaga mais fraca (escolher_vaga_troca) e executa no MESMO
+ciclo. Nunca troca moeda com posicao aberta nem vaga travada.
 """
 import json
 import math
@@ -117,3 +122,30 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct):
                       preco, vol,
                       ("%+.4f%%" % funding) if funding is not None else "n/d",
                       rr)), rr
+
+
+def escolher_vaga_troca(leque, abertos, travados, scores, pares_com_plano):
+    """Vaga mais fraca p/ plano aprovado fora do leque entrar JA.
+
+    leque: lista ordenada de pares (2 vagas). abertos/travados:
+    conjuntos que NUNCA sao despejados (posicao aberta / trava do
+    grupo). scores: {par: score fresco} (ausente = desconhecido,
+    tratado como forte p/ nao despejar no escuro). pares_com_plano:
+    pares do leque com plano armado vigente (pre-aprovados: so sao
+    despejados se nao houver vaga sem plano). Fraqueza = menor
+    |score| dentro da faixa (sem plano primeiro). Devolve o par a
+    sair ou None (fail-closed: sem vaga elegivel, nao troca)."""
+    leque = [p for p in (leque or []) if isinstance(p, str) and p]
+    abertos = set(abertos or [])
+    travados = set(travados or [])
+    scores = scores or {}
+    com_plano = set(pares_com_plano or [])
+    elegiveis = [p for p in leque if p not in abertos and p not in travados]
+    if not elegiveis:
+        return None
+    def _fraqueza(par):
+        s = _num(scores.get(par))
+        return (1 if par in com_plano else 0,
+                abs(s) if s is not None else 99.0,
+                leque.index(par))
+    return min(elegiveis, key=_fraqueza)
