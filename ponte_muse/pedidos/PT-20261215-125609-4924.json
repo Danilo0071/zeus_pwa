@@ -1,0 +1,152 @@
+{
+  "job_id": "PT-20261215-125609-4924",
+  "criado_em": "2026-12-15T12:56:09-03:00",
+  "criado_ts": 1797350169.1222153,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada STRKUSDT BUY score+4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +4 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +4.78% | 2 cruz./24h | ATR 3.525% | vol x1.17): RSI15m=59.7, ATR15m=3.525%, momentum 2h=2.908%, tendência 1h=alta, funding=-0.07469300000000001%.\nPlano: stop 3.00%, alvo 6.00% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance STRKUSDT: preço=0.0435000 | var24h=14.474% | máx24h=0.0496000 | mín24h=0.0380000 | vol24h=52375856033.8 | Mark=0.04350000 | FundingRate=-0.0743%\n📈 Vigia STRK: funding extremo (LONG) — padrão funding extremo; RSI15m 59.8; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+4.77%, 2 cruz./24h); suporte 0.0383 (+20.06%); resistência 0.0501 (+8.8%). Score técnico +4/4.Leque atual: XMRUSDT + STRKUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): STRKUSDT LONG (+4/4, RSI 59.7, ATR 3.525%)\n\nConhecimento acumulado em estudo_trade/: - Estratégias de trade com alavancagem controlada: sem setup confirmado nem catalisador; manter leque ENA+LTC, aguardar rompimento limpo ou correcao. R:R liquido =1,8x, volume =0,85x, funding a favor/neutro. Nao perseguir pump esticado nem shortar fundo.\n- Alavancagem na Binance Futures e gestão de risco: R:R liquido =1,8x sempre (excecao gatilho reavaliacao aprovado), volume =0,85x, funding a favor/neutro, catalisador fresco, tendencia multi-TF. Poucas entradas valores altos: setup forte margem 40%, bom 20-40%, fraco WAIT. Travas demo, kill-switch, teto perda 0,40%.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): BUY +8.9867 USDT ([ATUSDT] [+4] AT BUY score +4 (4/4), tendência alta em 15m/1h/4h, RSI 60,8, mom 2h +2,0%, vol 0,86x, funding neutro. R:R líquido ~4,9x até resistência US$); BUY +2.9829 USDT ([LTCUSDT] [+4] LTC BUY +4/4 a 40,07: volume 1,8x confirmando (condicao que faltou as 21:22), tendencia alta 15m/1h/4h, RSI 56,8 sem sobrecompra, mom2h +1,3); BUY +2.9686 USDT ([ENAUSDT] [+4] ENA rompimento confirmado com volume e tendência; margem 30, stop 1,8 tp 3,7 R:R líquido ~1,88x, teto 0,40%.)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.6960 USDT ([GIGGLEUSDT] [+4] BUY +4 (4/4), 15m/1h/4h em alta, engulfing, RSI 63,2, volume 0,95x (vigia 1,15x) acima do piso 0,85x e funding -0,019% pagando o LONG. Plano); BUY -0.6745 USDT ([LTCUSDT] [+4] LTC BUY +4/4 (15m/1h/4h alta, RSI 57 sem sobrecompra, mom2h +0,79%, -0,72%/24h sem pump esticado), moeda da leitura de recuperacao (acumulac); BUY -1.7224 USDT ([LTCUSDT] [+4] LTC +4/4, tendência alta 15m/1h/4h, volume 2,08x confirmando, funding -0,0125% a favor do long e sem pump esticado (+1,63%/24h). Sem catalis)\nPreço atual do STRKUSDT: 0.0436 | Saldo Demo: 4680.77 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "STRKUSDT",
+    "lado": "BUY",
+    "score": 4,
+    "score_ajustado": 4,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": 1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 4.7836,
+    "limiar_cruz_24h": 2,
+    "limiar_atr_pct": 3.525,
+    "limiar_vol_x": 1.17,
+    "rsi": 59.7,
+    "atr_pct": 3.525,
+    "mom_2h_pct": 2.908,
+    "tendencia_1h": "alta",
+    "funding_pct": -0.07469300000000001,
+    "ema200_1h": 0.0439,
+    "cruz_ema200": 2,
+    "vol_ratio": 1.17,
+    "stop_pct": 3.0,
+    "tp_alvo_pct": 6.0,
+    "custo_rt_pct": 0.1,
+    "preco": 0.0436,
+    "saldo_usdt": 4680.77255402,
+    "capital_disp": 4680.77255402,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "XMRUSDT",
+      "STRKUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "XMRUSDT",
+          "motivo": "zona armada 342-349 tocada, funding +0,0100%/8h normalizado; entrada BUY so na zona com vol>=0,85 e RR>=1,8",
+          "decidido_ts": 1797347088,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "STRKUSDT",
+          "motivo": "troca LTC vaga morta; STRK squeeze funding -0,0199% a favor long, plano BUY so correcao 0,0400-0,0408 vol>=0,85 stop1,5 tp3,1 RRliq1,88 margem20, nao perseguir 0,0449",
+          "decidido_ts": 1797342788,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "XMRUSDT",
+        "STRKUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia STRK: funding extremo (LONG) — padrão funding extremo; RSI15m 59.8; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+4.77%, 2 cruz./24h); suporte 0.0383 (+20.06%); resistência 0.0501 (+8.8%). Score técnico +4/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-15T12:56:02-03:00",
+      "ts_epoch": 1797350162,
+      "simbolo": "STRKUSDT",
+      "padrao": "funding_extremo",
+      "vela": null,
+      "direcao": "LONG",
+      "timeframes": {
+        "15m": {
+          "rsi": 59.8,
+          "ema9": 0.0446,
+          "ema21": 0.0442,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 0.0429,
+          "ema21": 0.0417,
+          "tendencia": "alta"
+        },
+        "4h": {
+          "ema9": 0.041,
+          "ema21": 0.0405,
+          "tendencia": "alta"
+        }
+      },
+      "score_tecnico": 4,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": 1,
+        "rsi": 1,
+        "mom2h": 1
+      },
+      "suporte": 0.0383,
+      "resistencia": 0.0501,
+      "dist_suporte_pct": 20.06,
+      "dist_resistencia_pct": 8.8,
+      "ema200_1h": 0.0439,
+      "ema200_dist_pct": 4.77,
+      "cruz_ema200_24h": 2,
+      "regime": "acima_ema200",
+      "vol_ratio": 1.26,
+      "funding_pct": -0.0515,
+      "spread_pct": 0.023,
+      "atr_15m_pct": 4.02,
+      "resumo": "padrão funding extremo; RSI15m 59.8; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+4.77%, 2 cruz./24h); suporte 0.0383 (+20.06%); resistência 0.0501 (+8.8%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": false,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): STRKUSDT LONG (+4/4, RSI 59.7, ATR 3.525%)",
+    "estrategia": "- Estratégias de trade com alavancagem controlada: sem setup confirmado nem catalisador; manter leque ENA+LTC, aguardar rompimento limpo ou correcao. R:R liquido =1,8x, volume =0,85x, funding a favor/neutro. Nao perseguir pump esticado nem shortar fundo.\n- Alavancagem na Binance Futures e gestão de risco: R:R liquido =1,8x sempre (excecao gatilho reavaliacao aprovado), volume =0,85x, funding a favor/neutro, catalisador fresco, tendencia multi-TF. Poucas entradas valores altos: setup forte margem 40%, bom 20-40%, fraco WAIT. Travas demo, kill-switch, teto perda 0,40%.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +8.9867 USDT ([ATUSDT] [+4] AT BUY score +4 (4/4), tendência alta em 15m/1h/4h, RSI 60,8, mom 2h +2,0%, vol 0,86x, funding neutro. R:R líquido ~4,9x até resistência US$); BUY +2.9829 USDT ([LTCUSDT] [+4] LTC BUY +4/4 a 40,07: volume 1,8x confirmando (condicao que faltou as 21:22), tendencia alta 15m/1h/4h, RSI 56,8 sem sobrecompra, mom2h +1,3); BUY +2.9686 USDT ([ENAUSDT] [+4] ENA rompimento confirmado com volume e tendência; margem 30, stop 1,8 tp 3,7 R:R líquido ~1,88x, teto 0,40%.)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.6960 USDT ([GIGGLEUSDT] [+4] BUY +4 (4/4), 15m/1h/4h em alta, engulfing, RSI 63,2, volume 0,95x (vigia 1,15x) acima do piso 0,85x e funding -0,019% pagando o LONG. Plano); BUY -0.6745 USDT ([LTCUSDT] [+4] LTC BUY +4/4 (15m/1h/4h alta, RSI 57 sem sobrecompra, mom2h +0,79%, -0,72%/24h sem pump esticado), moeda da leitura de recuperacao (acumulac); BUY -1.7224 USDT ([LTCUSDT] [+4] LTC +4/4, tendência alta 15m/1h/4h, volume 2,08x confirmando, funding -0,0125% a favor do long e sem pump esticado (+1,63%/24h). Sem catalis)",
+    "dados_mercado": "Binance STRKUSDT: preço=0.0435000 | var24h=14.474% | máx24h=0.0496000 | mín24h=0.0380000 | vol24h=52375856033.8 | Mark=0.04350000 | FundingRate=-0.0743%"
+  },
+  "chave_decisao": "entrada:STRKUSDT:BUY:score+4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
