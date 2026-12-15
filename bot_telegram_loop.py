@@ -8410,6 +8410,7 @@ def _trade_executar_entrada_aprovada(ctx):
 
 _PLANO_EXEC_CACHE = {"ts": 0.0, "planos": []}
 _PLANO_EXEC_TENTATIVA = {}  # par -> ts da ultima tentativa (anti-spam)
+_PLANO_VAGA_TROCA_TS = [0.0]  # ultima troca de vaga por plano (anti-churn)
 
 
 def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
@@ -8422,8 +8423,12 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
     MESMA execucao aprovada (demo/kill/teto 0,40/spread/margem/grupo
     intactos; rejeicao vira nao_execucao visivel). Score nao barra:
     correcao p/ long / repique p/ short tem score misto por construcao
-    (XMR BUY na zona com score -2 nunca gerava pedido). Plano fora do
-    leque NAO executa (vaga continua via vigia ACEITAR). Devolve a
+    (XMR BUY na zona com score -2 nunca gerava pedido). V2: plano
+    aprovado FORA do leque tambem nao espera vigia/ponte: troca a
+    vaga mais fraca (nunca moeda com posicao nem vaga travada) via
+    definir_vaga_b2 e executa no MESMO ciclo, reconfirmando a zona
+    com preco fresco apos a troca. Falha de vaga/zona pos-troca =
+    nao_execucao visivel + anti-spam, sem entrada. Devolve a
     decisao executada ou None (segue o ciclo normal). Nunca levanta."""
     try:
         if _PLANO_EXEC_MOD is None or TESTE_AUTO_DEMO:
@@ -8438,13 +8443,14 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
         planos = _PLANO_EXEC_CACHE["planos"]
         if not planos:
             return None
-        leque = set(_leque_pares_cache() or [])
+        leque_lista = list(_leque_pares_cache() or [])
+        leque = set(leque_lista)
         abertos = {x["simbolo"] for x in (abertas or [])}
         if len(abertos) >= MAX_POSICOES_ABERTAS:
             return None
         for plano in planos:
             par, lado = plano["par"], plano["lado"]
-            if par not in leque or par in abertos:
+            if par in abertos:
                 continue
             if agora - _PLANO_EXEC_TENTATIVA.get(par, 0) < 900:
                 continue
@@ -8465,6 +8471,74 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     % (lado, par, motivo, int(sinal.get("score") or 0)))
                 continue
             _PLANO_EXEC_TENTATIVA[par] = agora
+            if par not in leque:
+                # V2 velocidade: plano aprovado fora do leque troca a
+                # vaga mais fraca e executa NESTE ciclo (sem vigia/
+                # ponte). Fail-closed em qualquer etapa.
+                _job_vaga = "PLANO-%s-%d" % (par, int(agora))
+                _valores = {"margem_max_pct": plano["margem_max_pct"],
+                            "stop_pct": plano["stop_pct"],
+                            "tp_pct": plano["tp_pct"], "preco": preco}
+                if agora - _PLANO_VAGA_TROCA_TS[0] < 180:
+                    log("[PlanoExec] %s %s na zona fora do leque; troca "
+                        "de vaga em cooldown anti-churn." % (lado, par))
+                    continue
+                _travada = _seguro(_leque_trava_vigente) or {}
+                _scores = {}
+                for _p in leque_lista:
+                    _sg = (sinais or {}).get(_p)
+                    if not _sg:
+                        _sg = _seguro(calcular_sinal_tecnico, _p)
+                    if _sg:
+                        _scores[_p] = _sg.get("score")
+                _sai = None
+                if hasattr(_PLANO_EXEC_MOD, "escolher_vaga_troca"):
+                    _sai = _PLANO_EXEC_MOD.escolher_vaga_troca(
+                        leque_lista, abertos,
+                        {_travada.get("par")} - {None}, _scores,
+                        {p["par"] for p in planos})
+                if (not _sai or _SENTIMENTO_MOD is None
+                        or not _leque_cache.get("b2_ok")):  # leque legado/sem B2: nao troca no escuro
+                    _mot = ("sem vaga elegivel p/ troca (posicao/trava) "
+                            "ou modulo de leque indisponivel; leque=%s "
+                            "abertos=%s" % (leque_lista, sorted(abertos)))
+                    log("[PlanoExec] %s %s NAO trocou vaga: %s"
+                        % (lado, par, _mot))
+                    _seguro(_registrar_nao_execucao, _job_vaga, par, lado,
+                            "vaga", _mot, _valores)
+                    continue
+                _motivo_vaga = ("plano armado pre-aprovado na zona "
+                                "(%s); troca vaga mais fraca %s e "
+                                "executa no mesmo ciclo" % (motivo, _sai))
+                _ok_rot = bool(_seguro(
+                    _SENTIMENTO_MOD.definir_vaga_b2,
+                    _estudos_b2_get_estrito, _assistente_b2_existe,
+                    _assistente_b2_put, par, _motivo_vaga,
+                    vaga=leque_lista.index(_sai)))
+                if not _ok_rot:
+                    _mot = ("definir_vaga_b2 falhou trocando %s por %s "
+                            "(B2/trava); sem entrada" % (_sai, par))
+                    log("[PlanoExec] %s" % _mot)
+                    _seguro(_registrar_nao_execucao, _job_vaga, par, lado,
+                            "vaga", _mot, _valores)
+                    continue
+                _PLANO_VAGA_TROCA_TS[0] = agora
+                _leque_cache.update(ts=0.0, pares=None)
+                log("[PlanoExec] vaga trocada %s -> %s (plano na zona); "
+                    "executando no mesmo ciclo." % (_sai, par))
+                # Zona reconfirmada com preco fresco pos-troca: saiu
+                # da zona durante a escrita, nao persegue.
+                preco = _preco_atual(par) or preco
+                _ok2, _mot2, _rr2 = _PLANO_EXEC_MOD.avaliar_plano(
+                    plano, preco, sinal.get("vol_ratio"),
+                    sinal.get("funding_pct"), custo)
+                if not _ok2:
+                    log("[PlanoExec] %s %s pos-troca fora da condicao: %s"
+                        % (lado, par, _mot2))
+                    _seguro(_registrar_nao_execucao, _job_vaga, par, lado,
+                            "zona_pos_troca", _mot2, _valores)
+                    continue
+                motivo = _mot2 + " (vaga trocada de %s)" % _sai
             log("[PlanoExec] %s %s EXECUTANDO pre-aprovado: %s"
                 % (lado, par, motivo))
             decisao = {"acao": lado, "tamanho": 0, "simbolo": par,
