@@ -5205,12 +5205,20 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None):
     return None
 
 
-def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt):
+def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     """Trailing calibrado: apos +1R, recuo maximo 0,50R do pico marcado.
     XMR 15/12: ATR1h ~2,1%, NATR5m 0,66%; 0,50R=0,75% do preco (~1,1x ATR5m,
-    0,36x ATR1h): fora do ruido de minutos sem devolver o lucro todo."""
-    if r_usdt and pnl_liquido >= r_usdt:
-        return max(stop_atual, pnl_liquido - 0.50 * r_usdt)
+    0,36x ATR1h): fora do ruido de minutos sem devolver o lucro todo.
+    Apos parcial, fator escala o R da fracao restante (escada acompanha a
+    metade). Histerese 0,05R: stop so sobe em passos reais, sem ruido a
+    cada tick de 3s nem reescrita de estado/log."""
+    if not r_usdt:
+        return stop_atual
+    r_eff = r_usdt * (fator or 1.0)
+    if pnl_liquido >= r_eff:
+        candidato = pnl_liquido - 0.50 * r_eff
+        if candidato >= stop_atual + 0.05 * r_eff:
+            return candidato
     return stop_atual
 
 
@@ -5297,7 +5305,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         r_usdt = _risco_r_posicao(est, simbolo, pos)
         passo, folga = _escala_degraus(est, simbolo, pos)
         stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
-        _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt)
+        _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
         if _stop_prot > stop_novo:
             stop_novo = _stop_prot
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
@@ -5324,7 +5332,12 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                          "stop_usdt": be_stop, "r_usdt": r_usdt}
         # L2 — parcial de 50% no degrau 1 (+1,10 USDT líquidos): só na primeira vez que o degrau 1
         # arma (ult 0 -> >= 1). Se executar, recalcula pnl/stop contra a metade restante.
-        if ult_novo >= 1 and ult == 0 and not est.get(_k("parcial_50_feita", simbolo)):
+        # Parcial por NIVEL, nao por transicao de degrau: se a 1a tentativa
+        # falhar (ou restart apos degrau salvo), tenta de novo enquanto
+        # pnl >= 1,10R e a parcial nao constar feita. Antes: ult salvo >=1
+        # matava a parcial para sempre.
+        if (r_usdt and pnl >= 1.10 * r_usdt
+                and not est.get(_k("parcial_50_feita", simbolo))):
             if _seguro(_fechar_parcial_50, pos, simbolo, pnl):
                 pos = _posicao_detalhe(simbolo) or pos
                 est = carregar_estado()
@@ -5333,6 +5346,11 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
                 passo, folga = _escala_degraus(est, simbolo, pos)
                 stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
+                _stop_prot = _stop_protecao_1r(
+                    pnl, stop_novo, r_usdt,
+                    float(est.get(_k("parcial_fator", simbolo)) or 1.0))
+                if _stop_prot > stop_novo:
+                    stop_novo = _stop_prot
         if ult_novo != ult or stop_novo != stop:
             _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
             msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
