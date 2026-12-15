@@ -254,10 +254,15 @@ def _campos_licao(corpo: str):
     t = _norm(corpo)
     explicitos = {}
     for campo in ("erro", "causa", "regra"):
-        m = re.search(r"\b%s\s*=\s*([^;\n)]+)" % campo, t)
+        m = re.search(r"\b%s\s*=\s*(['\"])(.*?)\1" % campo, t)
         if m:
+            valor = m.group(2)
+        else:
+            m = re.search(r"\b%s\s*=\s*(?!['\"])(.*?)(?=,\s*\w+\s*=|[;\n)]|$)" % campo, t)
+            valor = m.group(1) if m else ""
+        if valor:
             explicitos[campo] = re.sub(
-                r"[^a-z0-9]+", "_", m.group(1).strip()).strip("_")
+                r"[^a-z0-9]+", "_", valor.strip()).strip("_")
     if len(explicitos) == 3 and all(explicitos.values()):
         return (explicitos["erro"], explicitos["causa"],
                 explicitos["regra"])
