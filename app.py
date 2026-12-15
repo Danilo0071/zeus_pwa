@@ -11501,7 +11501,9 @@ def processar_prompt(prompt):
             _storage_auto = st.session_state.setdefault("_autonomia_storage", {})
             _jobs_auto = _storage_auto.setdefault("jobs_pm", [])
             _resp_auto = _autonomia_total.AutonomiaTotal(
-                _storage_auto, lambda job: _jobs_auto.append(job) or job.get("job_id")).responder(prompt)
+                _storage_auto, lambda job: _jobs_auto.append(job) or job.get("job_id"),
+                b2_baixar=b2_baixar, b2_salvar=b2_salvar,
+                b2_listar=b2_listar).responder(prompt)
         except Exception:
             _resp_auto = None
         if _resp_auto is not None:
