@@ -652,6 +652,30 @@ TTL_LEITURA_POSICAO_ABERTA_SEG = 60
 
 _ULTIMA_ESCRITA = {}
 
+# Item 7: memoria/licoes.json so grava pelo escritor canonico
+# (uniao B2+R2 + CAS). Funis genericos sao recusados mesmo com a
+# chave na allowlist de leitura; a primitiva canonica marca o
+# contexto abaixo ao chamar o funil injetado.
+import contextvars as _contextvars
+from contextlib import contextmanager as _contextmanager
+
+CHAVE_LICOES_CAS = "memoria/licoes.json"
+_ESCRITA_CANONICA_LICOES = _contextvars.ContextVar(
+    "zeus_escrita_canonica_licoes", default=False)
+
+
+@_contextmanager
+def escrita_canonica_licoes():
+    token = _ESCRITA_CANONICA_LICOES.set(True)
+    try:
+        yield
+    finally:
+        _ESCRITA_CANONICA_LICOES.reset(token)
+
+
+def escrita_canonica_licoes_ativa():
+    return bool(_ESCRITA_CANONICA_LICOES.get())
+
 
 def resetar_estado():
     """Limpa o estado do portão (só para testes)."""
@@ -685,6 +709,11 @@ def pode_gravar(chave, tamanho_bytes=0, agora=None):
     import time as _time
 
     agora = agora if agora is not None else _time.time()
+    if str(chave or "") == CHAVE_LICOES_CAS \
+            and not escrita_canonica_licoes_ativa():
+        return False, ("escrita generica em memoria/licoes.json "
+                       "bloqueada (item 7): use o escritor canonico "
+                       "uniao B2+R2 + CAS")
     decisao, motivo, entrada = classificar(chave)
     if decisao != "permitido":
         return False, motivo

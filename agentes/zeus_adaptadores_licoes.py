@@ -92,7 +92,25 @@ def _criar_b2_put_cas(b2_salvar):
             obj = json.loads(bytes(dados).decode("utf-8"))
         except Exception as exc:
             raise RuntimeError("dado invalido para gravar: %s" % exc)
-        if not b2_salvar(chave, obj):
+        # Marca a escrita canonica p/ o funil generico (bot) nao
+        # recusar memoria/licoes.json; sem o modulo da regra, o
+        # funil falha fechado nessa chave (item 7).
+        _ctx = None
+        try:
+            try:
+                from agentes.zeus_b2_regra import escrita_canonica_licoes
+            except Exception:
+                from zeus_b2_regra import escrita_canonica_licoes
+            _ctx = escrita_canonica_licoes()
+            _ctx.__enter__()
+        except Exception:
+            _ctx = None
+        try:
+            ok = b2_salvar(chave, obj)
+        finally:
+            if _ctx is not None:
+                _ctx.__exit__(None, None, None)
+        if not ok:
             raise RuntimeError("nao consegui gravar %s no cofre" % chave)
     return b2_put
 
