@@ -349,11 +349,16 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
                        dist_replanejo_pct=REPLANEJO_DIST_ZONA_PCT):
     """(planos_finais, acoes). Uma passada por varredura:
 
-    1. Plano vencido OU fora da zona > dist_replanejo_pct: se ha
+    1. Plano AUTO vencido OU fora da zona > dist_replanejo_pct: se ha
        candidato fresco do MESMO par passando nos gates, replana
        (zona nova no preco fresco, validade renovada; lado pode
        virar se o score virou). Sem candidato fresco: vencido sai,
        fora-da-zona fica como mira mas NAO conta como vaga armada.
+       Plano MANUAL (ponte_muse/planos.json, sem origem auto) NUNCA
+       recentra sozinho: fora da zona fica mira aguardando a zona
+       da tese (ex.: FIL correcao 0,375-0,378 replanejado p/ 0,3845
+       no alto em 16/12, apesar do IGNORAR na ponte); vencido sai
+       sem rearmar o mesmo par na mesma passada.
     2. Vaga livre sem plano vigente-perto: arma o top candidato
        fresco (qualidade RR*vol*|score|) ate cobrir vagas_livres
        (top2 com 2 vagas livres), sem duplicar par/aberto/TradFi.
@@ -372,6 +377,7 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
                     _qualidade_candidato(cand_por_par[par]):
                 cand_por_par[par] = c
     finais, acoes, armados = [], [], 0
+    pares_plano_manual = set()
     for plano in (planos or []):
         if not isinstance(plano, dict) or not plano.get("par"):
             continue
@@ -384,6 +390,19 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
             preco = _num(cand.get("preco")) if cand else None
         dist = distancia_zona_pct(plano, preco)
         longe = dist is not None and dist > dist_replanejo_pct
+        manual = not str(plano.get("origem") or "").startswith("auto")
+        if manual:
+            pares_plano_manual.add(par)
+        if manual and (vencido or longe):
+            acoes.append({"acao": "expirado" if vencido else "sem_candidato",
+                          "par": par,
+                          "motivo": ("plano manual %s: nao recentra sozinho, "
+                                     "aguarda zona da tese" % (
+                                         "vencido" if vencido else
+                                         "fora da zona %.2f%%" % (dist or 0)))})
+            if not vencido:
+                finais.append(plano)  # mira na zona da tese
+            continue
         if vencido or longe:
             cand = cand_por_par.get(par)
             novo, motivo = (candidato_para_plano(cand, agora)
@@ -432,7 +451,7 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
                               "motivo": "teto planos: vaga livre prioridade"})
                 finais.pop(_idx)
             par = str(cand.get("par") or "").upper()
-            if par in ja or par in abertos:
+            if par in ja or par in abertos or par in pares_plano_manual:
                 continue
             novo, motivo = candidato_para_plano(cand, agora)
             if novo is None:
