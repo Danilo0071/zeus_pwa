@@ -1317,6 +1317,58 @@ def _motivo_sem_atualidade(trecho, titulo="", url="", texto_pagina="",
            for a in re.findall(r"\b(19\d{2}|20\d{2})\b", titulo_url)) \
             and not marcador:
         return "pagina historica (ano antigo) p/ consulta de hoje"
+    # Rejeitor noticia velha/projecao (sonda Toqi 16/12, Selic):
+    # noticia antiga diz "hoje" na data dela e projecao Focus traz
+    # percentual semantico com marcador atual -- os dois passavam.
+    # Publicacao explicita velha (>90 dias) no trecho/titulo/inicio
+    # do corpo barra mesmo com "hoje"; percentual colado em termo
+    # de projecao apontando futuro nao e o valor vigente.
+    from datetime import date as _date
+    cabeca = normalizar(texto_pagina)[:600]
+    # Pagina velha mas atualizada recente (valor vigente no corpo)
+    # nao e noticia velha: so barra sem atualizacao recente.
+    atualizada = False
+    for d, m, a in re.findall(
+            r"\batualizad[oa]\b[^0-9]{0,12}(\d{1,2})/(\d{1,2})/(\d{4})",
+            cabeca):
+        try:
+            if (hoje - _date(int(a), int(m), int(d))).days <= 90:
+                atualizada = True
+        except ValueError:
+            pass
+    for fonte_txt in (norm, titulo_norm, "" if atualizada else cabeca):
+        datas_pub = []
+        for d, m, a in re.findall(
+                r"\bpublicad[oa]\b[^0-9]{0,12}(\d{1,2})/(\d{1,2})/(\d{4})",
+                fonte_txt):
+            datas_pub.append((int(a), int(m), int(d)))
+        for d, mes, a in re.findall(
+                r"\bpublicad[oa]\b[^0-9]{0,12}(\d{1,2}) de (%s) de (\d{4})"
+                % "|".join(_MESES), fonte_txt):
+            datas_pub.append((int(a), _MESES[mes], int(d)))
+        for a, m, d in datas_pub:
+            try:
+                quando = _date(a, m, d)
+            except ValueError:
+                continue
+            if (hoje - quando).days > 90:
+                return ("noticia velha (publicacao antiga) "
+                        "p/ consulta de hoje")
+    for m in re.finditer(r"\d+(?:[.,]\d+)?\s*%", norm):
+        janela = norm[max(0, m.start() - 90):m.end() + 90]
+        if not re.search(
+                r"\b(projecao|projecoes|previsao|previsoes|expectativa|"
+                r"expectativas|estimativa|estimativas|focus)\b", janela):
+            continue
+        if re.search(r"\b(vigente|meta atual|taxa atual)\b", janela):
+            continue
+        futuro = any(int(a) > hoje.year for a in
+                     re.findall(r"\b(20\d{2})\b", janela))
+        if futuro or re.search(
+                r"\b(deve|devera|espera|esperado|previsto|projetado|"
+                r"estimado|cair|subir|encerrar|fechar)\b", janela):
+            return ("trecho de projecao/expectativa "
+                    "p/ consulta de hoje")
     if marcador or _data_recente(norm, hoje):
         return None
     if _RE_ATUAL.search(titulo_url):
