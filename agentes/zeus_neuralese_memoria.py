@@ -249,13 +249,11 @@ class _EspelhoSomenteLeitura:
     no dict da verificacao — o veneno so cobria b2_salvar/b2_put
     (auditoria 16/12, PR #396). Qualquer escrita via espelho
     (espelhar_put/delete, put) cai no veneno: conta e levanta.
-    NOTA handler: b2_baixar do bot NAO e B2 puro — tenta R2 antes
-    e, se R2 ausente e B2 tem a chave, grava cura no R2 durante a
-    leitura (bot_telegram_loop _b2_tentar_b2). Esse caminho interno
-    nao passa por este proxy; procedência b2 pode ser copia R2 e a
-    cura e escrita indireta. Correcao completa exige o bot injetar
-    getter B2 puro nesta rota — ate la, ok_ambas nao prova fontes
-    independentes nem zero escrita fora dos adaptadores.
+    NOTA handler: quem chama DEVE injetar getter B2 puro como
+    b2_baixar (bot: b2_baixar_puro, sem R2-primeiro/cura/cache;
+    AutonomiaGitHub recusa sem ele, sem fallback). Com o
+    b2_baixar comum, a fonte "b2" poderia ser copia do R2 e a
+    cura gravaria no R2 durante a leitura, fora deste proxy.
     """
 
     def __init__(self, espelho, veneno):
