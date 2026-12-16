@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-021457-2C9C",
+  "criado_em": "2026-12-16T02:14:57-03:00",
+  "criado_ts": 1797398097.0129874,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven FHEUSDT #6 1797398097",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, FHEUSDT): ",
+  "dados": {
+    "simbolo": "FHEUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 1.600558734886,
+    "stop_usdt": 0.7502536000000001,
+    "r_usdt": 3.751268,
+    "evento": "breakeven",
+    "ts": 1797398097,
+    "seq": 6
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
