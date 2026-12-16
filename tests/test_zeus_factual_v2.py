@@ -52,11 +52,14 @@ class TestV2(unittest.TestCase):
         self.assertNotIn("42.979", r)
 
     def test_guard_preco_btc_sem_fonte_busca(self):
-        r = zeus_factual.aplicar_guard(
-            "qual o preço do bitcoin agora?",
-            "O BTC está R$ 42.979,80 na Binance.",
-            pesquisar=_pesq_ok, formatar=_fmt)
-        self.assertIn("trecho conferido", r)
+        # v19: bitcoin direto com valor, preco inventado nao sai.
+        with mock.patch.object(zeus_factual, "_cotacao_moeda_direta",
+                               return_value="Bitcoin hoje: R$ 253.305."):
+            r = zeus_factual.aplicar_guard(
+                "qual o preço do bitcoin agora?",
+                "O BTC está R$ 42.979,80 na Binance.",
+                pesquisar=_pesq_ok, formatar=_fmt)
+        self.assertIn("R$ 253.305", r)
         self.assertNotIn("Fonte:", r)
         self.assertNotIn("42.979", r)
 

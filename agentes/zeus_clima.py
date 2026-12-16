@@ -18,11 +18,13 @@ import re
 import unicodedata
 import urllib.parse
 import urllib.request
+import time as _time
+_CACHE={}
 
 CIDADE_PADRAO = "Ipatinga, MG"
 LAT_PADRAO = -19.4683
 LON_PADRAO = -42.5367
-TIMEOUT_S = 8
+TIMEOUT_S = 4  # v19: 8s = prazo total, estourava e vinha vazia
 
 _GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 _FC_URL = "https://api.open-meteo.com/v1/forecast"
@@ -171,10 +173,19 @@ def responder(texto):
     if not eh_intencao_clima(texto):
         return None
     cidade = _cidade_citada(texto)
-    try:
-        c = consultar(cidade=cidade)
-    except Exception:
-        c = None
+    chave = _norm(cidade or CIDADE_PADRAO)
+    cache = _CACHE.get(chave)
+    if cache and _time.time() - cache[0] <= 600:
+        c = cache[1]
+    else:
+        try:
+            c = consultar(cidade=cidade)
+        except Exception:
+            c = None
+        if c is not None:
+            _CACHE[chave] = (_time.time(), c)
+        elif cache and _time.time() - cache[0] <= 21600:
+            c = cache[1]  # ultima conferida, nao inventa
     if c is None:
         alvo = (limpar_saida_cidade(cidade.title())
                 if cidade else CIDADE_PADRAO)

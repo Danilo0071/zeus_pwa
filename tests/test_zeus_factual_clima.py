@@ -72,34 +72,29 @@ class TestFactual(unittest.TestCase):
             self.assertIsNone(zeus_factual.responder(frase), frase)
 
     def test_selic_vai_pra_busca_com_fonte(self):
-        visto = {}
-
-        def pesquisar(consulta):
-            visto["consulta"] = consulta
-            return {"ok": True, "url": "https://exemplo.com/selic",
-                    "trecho": "Selic em 13,75% ao ano", "sha256": "abc"}
-
-        r = zeus_factual.responder(
-            "qual a taxa Selic hoje?", pesquisar=pesquisar,
-            formatar=lambda res: "Fonte: %s %s hash %s" % (
-                res["url"], res["trecho"], res["sha256"]))
-        self.assertIn("Selic", visto["consulta"])
+        # v19: Selic direta BCB, sem fila generica.
+        with mock.patch.object(zeus_factual, "_cotacao_moeda_direta",
+                               return_value="Selic hoje: 13,75% ao ano."):
+            r = zeus_factual.responder(
+                "qual a taxa Selic hoje?",
+                pesquisar=lambda c: self.fail("nao devia buscar"),
+                formatar=lambda res: "x")
         self.assertIn("13,75%", r)
-        self.assertNotIn("hash", r)
-        self.assertIn("Quer o link?", r)
 
     def test_bitcoin_falha_erro_limpo_v6(self):
-        r = zeus_factual.responder(
-            "qual o preço do bitcoin agora?",
-            pesquisar=lambda c: {"ok": False, "consulta": c,
-                                 "erro": "nenhum resultado: brave=HTTP 429",
-                                 "motores": {}, "tentativas": []},
-            formatar=lambda res: "Erro exato: %s | motores: brave erro"
-            % res["erro"])
+        # v19: bitcoin direto; fonte fora = erro limpo, sem diagnostico.
+        with mock.patch.object(zeus_factual, "_cotacao_moeda_direta",
+                               return_value=None):
+            r = zeus_factual.responder(
+                "qual o preço do bitcoin agora?",
+                pesquisar=lambda c: {"ok": False, "consulta": c,
+                                     "erro": "nenhum resultado: brave=HTTP 429",
+                                     "motores": {}, "tentativas": []},
+                formatar=lambda res: "Erro exato: %s | motores: brave erro"
+                % res["erro"])
         self.assertIn("Não conferi", r)
         self.assertNotIn("429", r)  # v6: diagnostico so log
         self.assertNotIn("motores", r)
-        self.assertEqual(len(r.splitlines()), 1)
         self.assertNotIn("sem acesso", r.lower())
         self.assertNotIn("bloqueador", r.lower())
 

@@ -127,6 +127,19 @@ def eh_factual_atual(texto):
         return False
     if any(f in n for f in _FORTES):
         return True
+    # v19: clima/moeda em fala normal roteiam direto, sem LLM.
+    # "clima de patinho" nao tinha forte nem temporal e caia na
+    # LLM (pensando... resposta vazia). Idem "dolar" solto.
+    if re.search(r"\b(clima|temperatura|sensacao termica|"
+                 r"previsao do tempo|vai chover|ta chovendo|"
+                 r"quantos graus|graus agora|umidade do ar)\b",n):
+        return True
+    if re.search(r"\btempo\b",n) and any(c in n for c in (
+            "hoje","agora","amanha","chuva","chover","sol",
+            "nublado","graus","ipatinga","cidade","fora","rua")):
+        return True
+    if re.search(r"\b(dolar|euro|bitcoin|btc|selic|ouro)\b",n):
+        return True
     # v9: palavra sozinha curta ("guincho", "hotel", "baba")
     # ativa busca local mesmo com menos de 8 letras.
     if eh_busca_local(texto):
@@ -1477,9 +1490,11 @@ def _cache_ler():
     with _CACHE_LOCK:
         if _CACHE_MEM:
             return dict(_CACHE_MEM)
-        for caminho in (_cache_path(),
-                        os.path.join(tempfile.gettempdir(),
-                                     "zeus_factual_caminhos.json")):
+        caminhos=[_cache_path()]
+        if not os.getenv("ZEUS_FACTUAL_CACHE_PATH"):
+            caminhos.append(os.path.join(tempfile.gettempdir(),
+                                         "zeus_factual_caminhos.json"))
+        for caminho in caminhos:
             try:
                 with open(caminho,encoding="utf-8") as fh:
                     dados=json.load(fh)
@@ -1494,9 +1509,11 @@ def _cache_salvar(chave,registro):
         _CACHE_MEM[chave]=registro
         dados=dict(_CACHE_MEM)
     texto=json.dumps(dados,ensure_ascii=False)
-    for caminho in (_cache_path(),
-                    os.path.join(tempfile.gettempdir(),
-                                 "zeus_factual_caminhos.json")):
+    caminhos=[_cache_path()]
+    if not os.getenv("ZEUS_FACTUAL_CACHE_PATH"):
+        caminhos.append(os.path.join(tempfile.gettempdir(),
+                                     "zeus_factual_caminhos.json"))
+    for caminho in caminhos:
         try:
             tmp=caminho+".tmp"
             with open(tmp,"w",encoding="utf-8") as fh:
@@ -1509,6 +1526,8 @@ def _cache_salvar(chave,registro):
 def _intencao_v18(texto):
     if eh_preco_ouro(texto):
         return "ouro"
+    if eh_moeda_direta(texto):
+        return "moeda"
     if eh_noticia_local(texto) or any(k in _norm(texto) for k in
             ("noticia","manchete","ultimas noticias","dark web")):
         return "noticia"
@@ -1525,11 +1544,16 @@ def _chave_caminho(texto):
     cidade=_cidade_local(_norm(normalizar_cidade(texto)))
     return "%s|%s|%s"%(intencao,_norm(termo),_norm(cidade))
 _TTL_CAMINHO={"servico":3*86400,"loja_preco":86400,"noticia":1800,
-              "factual":3600,"ouro":600}
+              "factual":3600,"ouro":600,"moeda":600}
 def caminho_aprendido(texto):
     """Registro salvo do caminho (fonte+consulta+resultado) ou None."""
     return _cache_ler().get(_chave_caminho(texto))
 def _aprender_caminho(texto,fontes,consulta,resposta):
+    # v19: resposta sem numero/preco nao e caminho aprendido;
+    # salva-la servia "sem numero" por 3 dias sem buscar de novo.
+    if any(k in _norm(resposta) for k in
+           ("sem numero","sem preco","nao conferi")):
+        return
     if not os.getenv("ZEUS_FACTUAL_CACHE_PATH") and _APRENDER_ATIVO[0] is False:
         return
     intencao=_intencao_v18(texto)
@@ -1545,7 +1569,9 @@ def _resposta_cache(texto):
         return None
     if _time_mod.time()-float(reg.get("quando") or 0)>float(reg.get("ttl") or 0):
         return None
-    if "quer que eu tente de novo" in _norm(reg["resposta"]):
+    if any(k in _norm(reg["resposta"]) for k in
+           ("quer que eu tente de novo","sem numero","sem preco",
+            "nao conferi")):
         return None
     return limpar_saida_cidade(reg["resposta"])
 
@@ -1558,37 +1584,56 @@ def _http_texto(url,timeout=4.0):
 def _limpar_html(trecho):
     t=re.sub(r"<[^>]+>"," ",trecho or "")
     return re.sub(r"\s+"," ",_html.unescape(t)).strip()
-def buscar_web_rapida(consulta,timeout=4.0,get_texto=None):
-    """1 pagina de resultados (DDG html), sem abrir paginas.
-    Devolve [{titulo,trecho,url}] ou []. Nunca inventa."""
-    get_texto=get_texto or _http_texto
-    url=("https://html.duckduckgo.com/html/?q="
-         +urllib.parse.quote_plus(consulta))
-    try:
-        pagina=get_texto(url,timeout)
-    except TypeError:
-        pagina=get_texto(url)
-    except Exception as exc:
-        log.warning("N::WEB_RAPIDA=falhou erro=%r",exc)
-        return []
+def _parse_ddg(pagina):
     out=[]
-    for m in re.finditer(
-            r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>'
-            r'(?:.*?class="result__snippet"[^>]*>(.*?)</a>)?',
-            pagina or "",re.S):
-        link=_html.unescape(m.group(1))
-        qs=urllib.parse.parse_qs(urllib.parse.urlparse(link).query)
-        if qs.get("uddg"):
-            link=qs["uddg"][0]
-        titulo=_limpar_html(m.group(2))
-        trecho=_limpar_html(m.group(3) or "")
-        if titulo and link.startswith("http"):
-            out.append({"titulo":limpar_saida_cidade(titulo),
-                        "trecho":limpar_saida_cidade(trecho),
-                        "url":limpar_saida_cidade(link)})
-        if len(out)>=8:
+    padroes=(
+        r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>'
+        r'(?:.*?class="result__snippet"[^>]*>(.*?)</a>)?',
+        # v19: lite (href antes da classe, snippet em <td>)
+        r"<a[^>]*href=\"([^\"]+)\"[^>]*class='result-link'[^>]*>(.*?)</a>"
+        r"(?:.*?class='result-snippet'[^>]*>(.*?)</td>)?")
+    for padrao in padroes:
+        for m in re.finditer(padrao,pagina or "",re.S):
+            link=_html.unescape(m.group(1))
+            if link.startswith("//"):
+                link="https:"+link
+            qs=urllib.parse.parse_qs(urllib.parse.urlparse(link).query)
+            if qs.get("uddg"):
+                link=qs["uddg"][0]
+            titulo=_limpar_html(m.group(2))
+            trecho=_limpar_html(m.group(3) or "")
+            if titulo and link.startswith("http"):
+                item={"titulo":limpar_saida_cidade(titulo),
+                      "trecho":limpar_saida_cidade(trecho),
+                      "url":limpar_saida_cidade(link)}
+                if item not in out:
+                    out.append(item)
+            if len(out)>=12:  # v19: telefone pode vir abaixo do 8o
+                return out
+        if out:
             break
     return out
+def buscar_web_rapida(consulta,timeout=4.0,get_texto=None):
+    """1 pagina de resultados, sem abrir paginas. v19: DDG lite
+    primeiro (html devolve pagina anomaly/bloqueio sem resultado
+    em producao -- chaveiro nunca trazia numero), html fallback.
+    Devolve [{titulo,trecho,url}] ou []. Nunca inventa."""
+    get_texto=get_texto or _http_texto
+    for base,limite in (("https://lite.duckduckgo.com/lite/?q=",timeout),
+                        ("https://html.duckduckgo.com/html/?q=",
+                         min(2.0,timeout))):
+        url=base+urllib.parse.quote_plus(consulta)
+        try:
+            pagina=get_texto(url,limite)
+        except TypeError:
+            pagina=get_texto(url)
+        except Exception as exc:
+            log.warning("N::WEB_RAPIDA=falhou erro=%r",exc)
+            continue
+        out=_parse_ddg(pagina)
+        if out:
+            return out
+    return []
 def buscar_noticias_rapida(consulta,timeout=4.0,get_texto=None):
     """Google News RSS direto: manchetes curtas com fonte."""
     get_texto=get_texto or _http_texto
@@ -1643,8 +1688,18 @@ def _consulta_rapida(texto):
 def _resposta_web_rapida(texto,resultados):
     """Resultados web curtos -> nome+telefone/preco ou resumo."""
     intencao=_intencao_v18(texto)
+    resultados=list(resultados or [])
+    if intencao in ("servico","loja_preco"):
+        # v19: quem tem telefone/preco na fonte vem primeiro;
+        # resultado sem dado nao ocupa as 3 linhas nem esconde
+        # o numero que esta mais abaixo na lista.
+        resultados.sort(key=lambda r:0 if (
+            _extrair_telefones("%s %s"%(r.get("titulo") or "",
+                                        r.get("trecho") or ""))
+            or _extrair_precos("%s %s"%(r.get("titulo") or "",
+                                        r.get("trecho") or ""))) else 1)
     linhas=[]
-    for res in resultados or []:
+    for res in resultados:
         blob="%s %s"%(res.get("titulo") or "",res.get("trecho") or "")
         if _resultado_login(res,blob) or _nome_login(
                 (res.get("titulo") or "").split(":")[0]):
@@ -1671,7 +1726,15 @@ def _resposta_web_rapida(texto,resultados):
                 continue
             # servico/preco: so item COM telefone/preco da fonte
             # entra como resultado; sem dado, nao finge util.
-            if intencao=="servico" and "sem número" in linha and linhas:
+            if intencao=="servico" and "sem número" in linha and any(
+                    _extrair_telefones("%s %s"%(r.get("titulo") or "",
+                                                r.get("trecho") or ""))
+                    for r in resultados):
+                continue
+            if intencao=="loja_preco" and "sem preço" in linha and any(
+                    _extrair_precos("%s %s"%(r.get("titulo") or "",
+                                            r.get("trecho") or ""))
+                    for r in resultados):
                 continue
             if linha not in linhas:
                 linhas.append(linha)
@@ -1681,6 +1744,78 @@ def _resposta_web_rapida(texto,resultados):
         return None
     tipo="local" if intencao in ("servico","loja_preco") else "link"
     return _com_oferta(linhas[:3],texto,tipo)
+
+
+# --- v19: dolar/euro/bitcoin/selic DIRETO (regressao 16/12 18:31)
+# Dolar nao tinha fonte direta: caia no DDG html (bloqueado
+# anomaly) + fila generica lenta = "Nao conferi" sempre, igual
+# ouro antes da v17. AwesomeAPI sem chave (mesma do ouro) e
+# BCB SGS 432 p/ Selic, 1 requisicao, timeout 4s, cache 10 min
+# (stale 24h marcado), sem LLM.
+_MOEDAS={"dolar":("USD-BRL","USDBRL","Dólar",2),
+         "euro":("EUR-BRL","EURBRL","Euro",2),
+         "bitcoin":("BTC-BRL","BTCBRL","Bitcoin",0),
+         "btc":("BTC-BRL","BTCBRL","Bitcoin",0)}
+_MOEDA_CACHE={}
+def eh_moeda_direta(texto):
+    n=_norm(texto)
+    if eh_preco_ouro(texto):
+        return False
+    return bool(re.search(r"\b(dolar|euro|bitcoin|btc|selic)\b",n))
+def _fmt_moeda(valor,casas=2):
+    t=("%.*f"%(casas,float(valor)))
+    inteiro,_,dec=t.partition(".")
+    inteiro=re.sub(r"\B(?=(\d{3})+(?!\d))",".",inteiro)
+    return "R$ "+inteiro+(","+dec if casas else "")
+def _cotacao_moeda_direta(texto,get_json=None,timeout=4.0):
+    n=_norm(texto)
+    m=re.search(r"\b(dolar|euro|bitcoin|btc|selic)\b",n)
+    if not m:
+        return None
+    chave=m.group(1)
+    agora=_time_mod.time()
+    cache=_MOEDA_CACHE.get(chave)
+    if cache and agora-cache[0]<=600:
+        return cache[1]
+    linha=None
+    try:
+        if chave=="selic":
+            hoje=datetime.now(ZoneInfo("America/Sao_Paulo")) if ZoneInfo else datetime.now()
+            dia=hoje.strftime("%d/%m/%Y")
+            url=("https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/"
+                 "dados?formato=json&dataInicial=%s&dataFinal=%s"%(dia,dia))
+            if get_json is not None:
+                dados=get_json(url,timeout)
+            else:
+                req=urllib.request.Request(url,headers={"User-Agent":"ZeusCotacao/1.0"})
+                with urllib.request.urlopen(req,timeout=timeout) as r:
+                    dados=json.loads(r.read().decode("utf-8"))
+            valor=float(str(dados[-1]["valor"]).replace(",","."))
+            if 0<valor<30:
+                linha="Selic hoje: %s%% ao ano."%("%.2f"%valor).replace(".",",")
+        else:
+            par,codigo,nome,casas=_MOEDAS[chave]
+            url="https://economia.awesomeapi.com.br/json/last/"+par
+            if get_json is not None:
+                dados=get_json(url,timeout)
+            else:
+                req=urllib.request.Request(url,headers={"User-Agent":"ZeusCotacao/1.0"})
+                with urllib.request.urlopen(req,timeout=timeout) as r:
+                    dados=json.loads(r.read().decode("utf-8"))
+            item=(dados or {}).get(codigo) or {}
+            bid=float(item.get("bid") or 0); ask=float(item.get("ask") or 0)
+            ts=float(item.get("timestamp") or agora)
+            if bid>0 and ask>0 and agora-ts<=4*86400:
+                linha="%s hoje: %s."%(nome,_fmt_moeda(bid,casas))
+    except Exception as exc:
+        log.warning("N::MOEDA_DIRETA=falhou erro=%r",exc)
+        linha=None
+    if linha:
+        _MOEDA_CACHE[chave]=(agora,linha)
+        return linha
+    if cache and agora-cache[0]<=86400:
+        return cache[1].replace(" hoje:"," (última conferida):",1)
+    return None
 
 def _responder_rapido_v18(texto,pesquisar=None,formatar=None,
                           buscar_local=None,contexto=None,
@@ -1725,9 +1860,15 @@ def _responder_rapido_v18(texto,pesquisar=None,formatar=None,
     if intencao=="noticia" and pesquisar is None and buscar_web is None:
         tarefas["web2"]=_iniciar_tarefa(
             lambda: buscar_web_rapida(consulta))
+    if intencao=="servico" and pesquisar is None and buscar_web is None:
+        # v19: 2a consulta paralela; telefone completo costuma
+        # aparecer nela (guincho 24h) e nao na primeira.
+        consulta2="%s 24 horas %s telefone"%(termo,cidade)
+        tarefas["web2"]=_iniciar_tarefa(
+            lambda: buscar_web_rapida(consulta2))
     # Espera curta pelas fontes (cada uma timeout 4s); quem
     # entregar util primeiro forma a resposta.
-    limite=_time_mod.time()+5.5
+    limite=_time_mod.time()+5.0
     resultados={}
     while _time_mod.time()<limite:
         pendentes=False
@@ -1987,6 +2128,7 @@ def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_l
 
 
 def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, contexto=None, buscar_ouro=None):
+    _inicio_base=_time_mod.monotonic()
     # Alimentador clima primeiro (numero direto, sem busca generica).
     try:
         from agentes import zeus_clima as _clima
@@ -2000,6 +2142,15 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
         return _responder_preco_ouro(
             texto,pesquisar,formatar,buscar_local,contexto,
             buscar_ouro)
+    # v19: dolar/euro/bitcoin/selic direto, sem fila generica.
+    if eh_moeda_direta(texto) and not contexto:
+        cache=_resposta_cache(texto) if (pesquisar is None or os.getenv("ZEUS_FACTUAL_CACHE_PATH")) else None
+        if cache:
+            return cache
+        linha=_cotacao_moeda_direta(texto)
+        if linha:
+            _aprender_caminho(texto,["moeda_direta"],_consulta(texto),linha)
+            return linha
     # v18: caminho aprendido fresco responde na hora (sem LLM,
     # sem rede); senao fontes diretas paralelas <10s. A fila
     # sequencial generica abaixo vira ultimo recurso.
@@ -2012,6 +2163,12 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
             buscar_ouro)
         if rapida:
             return rapida
+        # v19: rapida ja gastou o prazo; fila sequencial generica
+        # depois dela so estourava o prazo total e a resposta
+        # util/honesta era descartada ("pensando... vazia").
+        if _time_mod.monotonic()-_inicio_base>4.5:
+            return _falha_limpa(_consulta_rapida(texto),texto,
+                                buscar_local,tentar_osm=False)
     variantes=(_variantes_contexto(contexto) if contexto else
                variantes_busca_local(texto) if eh_busca_local(texto)
                else variantes_consulta(texto))
@@ -2092,9 +2249,11 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
     return _falha_limpa(variantes[0],texto,buscar_local)
 
 
-def _falha_limpa(consulta,texto,buscar_local=None):
+def _falha_limpa(consulta,texto,buscar_local=None,tentar_osm=True):
     """Erro curto, conversando; diagnostico so no log."""
     if eh_busca_local(texto) and not eh_noticia_local(texto):
+        if not tentar_osm:
+            return _resposta_itens_locais(texto,[])
         return _resposta_local_generica(texto,buscar_local)
     return "Não conferi isso agora. Quer que eu tente de novo?"
 
