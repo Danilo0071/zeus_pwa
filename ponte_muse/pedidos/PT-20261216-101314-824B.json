@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-101314-824B",
+  "criado_em": "2026-12-16T10:13:14-03:00",
+  "criado_ts": 1797426794.564459,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven ARBUSDT #4 1797426794",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, ARBUSDT): ",
+  "dados": {
+    "simbolo": "ARBUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.957778448,
+    "stop_usdt": 0.3654041,
+    "r_usdt": 3.654041,
+    "evento": "breakeven",
+    "ts": 1797426794,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
