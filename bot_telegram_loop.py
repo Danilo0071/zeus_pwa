@@ -1262,6 +1262,16 @@ def _b2_salvar_b2(nome_arquivo, dados):
 
 
 def b2_salvar(nome_arquivo, dados):
+    # Item 7: memoria/licoes.json so pelo escritor canonico (uniao B2+R2 + CAS)
+    if str(nome_arquivo) == "memoria/licoes.json":
+        try:
+            from zeus_b2_regra import escrita_canonica_licoes_ativa
+            _canonica = bool(escrita_canonica_licoes_ativa())
+        except Exception:
+            _canonica = False
+        if not _canonica:
+            log("[Item7] RECUSADO memoria/licoes.json fora do CAS")
+            return False
     # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
     # A recusa é POLÍTICA: não cai para o R2 — a allowlist vale nos dois lados.
     try:
