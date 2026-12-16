@@ -29,9 +29,19 @@ except Exception:  # execução direta dentro de agentes/
     import zeus_r2_espelho as _espelho_padrao  # type: ignore
 
 try:
-    from agentes.zeus_licoes import registrar_licao_com_prova
+    from agentes.zeus_licoes import (registrar_licao_com_prova,
+                                    buscar_licao_por_id, _CAMPOS_LICAO)
 except Exception:
-    from zeus_licoes import registrar_licao_com_prova  # type: ignore
+    from zeus_licoes import (registrar_licao_com_prova,
+                            buscar_licao_por_id, _CAMPOS_LICAO)  # type: ignore
+
+try:
+    import zeus_licoes as _zl_mod
+except Exception:  # pragma: no cover
+    try:
+        from agentes import zeus_licoes as _zl_mod
+    except Exception:  # pragma: no cover
+        _zl_mod = None
 
 
 def criar_b2_get(b2_baixar, b2_listar=None):
@@ -126,6 +136,57 @@ def registrar_licao_real(b2_baixar, b2_salvar, problema, causa_raiz,
     """Registra com prova usando adaptadores reais. Devolve a prova."""
     adaptadores = criar_adaptadores(b2_baixar, b2_salvar, b2_listar,
                                     espelho=espelho, getenv=getenv)
+    esp = espelho or _espelho_padrao
+    # Item 7: quando o R2 está configurado e suporta CAS, usa o
+    # caminho atômico (R2 autoridade única). Caso contrário, mantém
+    # o caminho legado (B2 + espelho incondicional).
+    _cas = None
+    try:
+        try:
+            from agentes import zeus_licoes_cas as _cas
+        except Exception:
+            import zeus_licoes_cas as _cas  # type: ignore
+    except Exception:
+        _cas = None
+    if (adaptadores["r2_get"] is not None and _cas is not None
+            and _cas.espelho_suporta_cas(esp)):
+        _cas_fn = getattr(_zl_mod, "registrar_licao_cas", None) if _zl_mod else None
+        if _cas_fn is None:
+            _cas_fn = None
+        if _cas_fn is None:
+            try:
+                from agentes.zeus_licoes import registrar_licao_cas as _cas_fn
+            except Exception:
+                try:
+                    from zeus_licoes import registrar_licao_cas as _cas_fn  # type: ignore
+                except Exception:
+                    _cas_fn = None
+        licao = None
+        if _cas_fn is not None:
+            licao = _cas_fn(
+                problema, causa_raiz, solucao_aplicada, regra_preventiva,
+                origem=origem, resultado=resultado, getenv=getenv,
+                espelho=esp, b2_salvar=b2_salvar)
+        if not isinstance(licao, dict):
+            return {"ok": False, "licao": None,
+                    "fonte_releitura": None,
+                    "erro": "CAS R2 recusou ou falhou"}
+        relida, fonte = buscar_licao_por_id(
+            licao["id"], r2_get=adaptadores["r2_get"],
+            b2_get=adaptadores["b2_get"])
+        if relida is None:
+            return {"ok": False, "licao": licao,
+                    "fonte_releitura": None,
+                    "erro": "releitura nao achou o id %s" % licao["id"]}
+        divergentes = [c for c in _CAMPOS_LICAO
+                       if relida.get(c) != licao.get(c)]
+        if divergentes:
+            return {"ok": False, "licao": licao,
+                    "fonte_releitura": None,
+                    "erro": "releitura divergiu nos campos: %s"
+                            % ", ".join(divergentes)}
+        return {"ok": True, "licao": licao,
+                "fonte_releitura": fonte, "erro": None}
     return registrar_licao_com_prova(
         adaptadores["b2_get"], adaptadores["b2_put"],
         problema, causa_raiz, solucao_aplicada, regra_preventiva,
