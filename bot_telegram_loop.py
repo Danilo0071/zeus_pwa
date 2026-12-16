@@ -5441,6 +5441,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
     _be_armado = False  # P0.4: breakeven armado neste tick (o relato vai fora do lock)
     _be_dados = {}
     _escada_dados = None
+    _cerca_dados = None
     with _lock_ordens:
         est = _garantir_estado_degraus(pos, simbolo)
         pnl, comp = calcular_pnl_liquido(pos, simbolo, est)
@@ -5453,7 +5454,13 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
         if _stop_prot > stop_novo:
             stop_novo = _stop_prot
+        _antes_cerca = stop_novo
         stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
+        if stop_novo > _antes_cerca:
+            _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
+                            "pnl_marcado_liquido_posicao_usdt": pnl,
+                            "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
+                            "motivo": "cerca prejuizo -0,50R aperta stop -0,65R"}
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
@@ -5497,6 +5504,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                     float(est.get(_k("parcial_fator", simbolo)) or 1.0))
                 if _stop_prot > stop_novo:
                     stop_novo = _stop_prot
+                stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
         _faixa_esc = _escada_evento_devido(
             stop_novo, r_usdt, est.get(_k("escada_faixa_reportada", simbolo)))
         if _faixa_esc is not None:
@@ -5579,6 +5587,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
     # P0.4: o relato do breakeven vai FORA do lock (o post na ponte faz HTTP no GitHub).
     if _escada_dados:
         _seguro(_ponte_trade_evento, "escada", _escada_dados)
+    if _cerca_dados:
+        _seguro(_ponte_trade_evento, "cerca_prejuizo", _cerca_dados)
     if _be_armado:
         _seguro(_ponte_trade_evento, "breakeven", _be_dados)
         _seguro(_ledger_emitir, "breakeven", simbolo,
