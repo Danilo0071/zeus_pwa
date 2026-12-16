@@ -167,7 +167,7 @@ def _fmt(v, suf=""):
 
 
 def responder(texto):
-    """None se nao for clima; texto pronto se for (sucesso ou falha honesta)."""
+    """None se nao for clima; v12: so o numero pedido, 1 linha."""
     if not eh_intencao_clima(texto):
         return None
     cidade = _cidade_citada(texto)
@@ -179,16 +179,29 @@ def responder(texto):
         alvo = (limpar_saida_cidade(cidade.title())
                 if cidade else CIDADE_PADRAO)
         return limpar_saida_cidade(
-            "🌦️ Tentei consultar o clima de %s na Open-Meteo agora "
-            "e a consulta falhou. Não vou inventar número — "
-            "pergunta de novo em instantes." % alvo)
+            "Não conferi o clima de %s agora. "
+            "Quer que eu tente de novo?" % alvo)
     desc = _CODIGOS.get(c["codigo"], "condição não classificada")
+    n = _norm(texto)
+    detalhe = any(k in n for k in ("detalhe","completo","umidade",
+                                   "vento","fonte","hora"))
+    if "sensacao" in n and not detalhe:
+        return limpar_saida_cidade(
+            "%s: sensação de %s°C agora."
+            % (c["cidade"], _fmt(c["sensacao"])))
+    if any(k in n for k in ("chover","chovendo","chuva")) and not detalhe:
+        return limpar_saida_cidade(
+            "%s agora: %s, %s°C."
+            % (c["cidade"], desc, _fmt(c["temperatura"])))
+    if not detalhe:
+        return limpar_saida_cidade(
+            "%s agora: %s°C, sensação de %s°C, %s."
+            % (c["cidade"], _fmt(c["temperatura"]),
+               _fmt(c["sensacao"]), desc))
     hora = ""
     if "T" in c["hora"]:
         hora = " às " + c["hora"].split("T")[1][:5]
     return limpar_saida_cidade(
-        "🌦️ **%s agora%s:** %s, **%s°C** (sensação térmica **%s°C**), "
-        "umidade %s%%, vento %s km/h.\n"
-        "Fonte: Open-Meteo (sem chave), consulta ao vivo."
-        % (c["cidade"], hora, desc, _fmt(c["temperatura"]),
+        "%s%s: %s°C, sensação de %s°C, umidade %s%%, vento %s km/h."
+        % (c["cidade"], hora, _fmt(c["temperatura"]),
            _fmt(c["sensacao"]), _fmt(c["umidade"]), _fmt(c["vento"])))
