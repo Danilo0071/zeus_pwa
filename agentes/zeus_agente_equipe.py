@@ -568,6 +568,10 @@ def enderecado_ao_zeus(corpo: str) -> bool:
 # Muse?" em vez de postar). Deterministico, antes da LLM.
 _DESTINATARIOS = {"muse": "Muse", "manos": "Manos",
                   "equipe": "Muse e Manos", "equipe zeus": "Muse e Manos",
+                  # Lotse: "manda no grupo" / "fala na equipe" e
+                  # destinatario de equipe, nao conversa com a LLM
+                  "grupo": "Equipe Zeus", "no grupo": "Equipe Zeus",
+                  "na equipe": "Equipe Zeus",
                   # "pergunta ele o que vc deve fazer" (print 16:40):
                   # no contexto da equipe, ele/ela = Muse
                   "ele": "Muse", "ela": "Muse"}
@@ -588,7 +592,7 @@ _CMD_EQUIPE = re.compile(
     # Confirmar COM destinatario e comando de equipe: posta e aguarda.
     r"confirma|confirme|confirmar|valida|valide|validar)\b\s*"
     r"(?:pra|para|pro|com|a|ao|\u00e0)?\s*(?:a\s+|o\s+)?"
-    r"(Muse|manos|equipe(?:\s+zeus)?|ele|ela)\b\s*[,\:\-]?\s*(.*)$",
+    r"(Muse|manos|no\s+grupo|na\s+equipe|grupo|equipe(?:\s+zeus)?|ele|ela)\b\s*[,\:\-]?\s*(.*)$",
     re.I | re.S)
 _SEGREDO_POST = re.compile(
     r"\b(segredo|token|senha|password|api[_ ]?key|chave de acesso)\b|"
@@ -606,7 +610,7 @@ def comando_equipe(texto: str):
     if not m:
         return None
     verbo = _norm(m.group(1))
-    dest = _DESTINATARIOS[_norm(m.group(2))]
+    dest = _DESTINATARIOS[" ".join(_norm(m.group(2)).split())]
     msg = " ".join((m.group(3) or "").split()).strip(" \"'")[:1000]
     if _SEGREDO_POST.search(msg):
         return {"bloqueado": True, "destinatario": dest}
@@ -1492,3 +1496,4 @@ class AgenteEquipe:
                         300, 60 * tent[str(cid)])}
                 continue
         return feitos
+
