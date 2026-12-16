@@ -693,7 +693,9 @@ def _zf_guard_factual(prompt, resposta):
     preco sem fonte nao sai — busca com fonte antes de entregar."""
     try:
         from agentes import zeus_factual as _fat
-        return _fat.aplicar_guard(prompt, resposta)
+        return _fat.aplicar_guard(
+            prompt, resposta,
+            chat_id=st.session_state.get("session_id", "app"))
     except Exception:
         return resposta
 
@@ -11100,7 +11102,8 @@ def processar_prompt(prompt):
     # Open-Meteo / busca com fonte item 9) ANTES da LLM.
     try:
         from agentes import zeus_factual as _fat
-        _resp_fat = _fat.responder(prompt)
+        _resp_fat = _fat.responder(
+            prompt, chat_id=st.session_state.get('session_id','app'))
     except Exception:
         _resp_fat = None
     if _resp_fat is not None:

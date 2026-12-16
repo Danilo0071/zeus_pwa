@@ -18812,11 +18812,11 @@ def _loop_tarefas_executar_bot(texto, chat_id):
         return "🔁 Loop de tarefas concluído."
 
 
-def _guard_factual_bot(texto, resposta):
-    """Guard anti-bloqueador (16/12 v2), mesmo do app."""
+def _guard_factual_bot(texto, resposta, chat_id=None):
+    """Guard anti-bloqueador (16/12 v2/v13 contexto), mesmo do app."""
     try:
         from agentes import zeus_factual as _fat
-        return _fat.aplicar_guard(texto, resposta)
+        return _fat.aplicar_guard(texto, resposta, chat_id=chat_id)
     except Exception:
         return resposta
 
@@ -18836,7 +18836,8 @@ def _assistente_responder(texto, chat_id):
         _resp_ar = _assistente_responder_interno(texto, chat_id)
         if _resp_ar:
             return _guard_factual_bot(
-                texto, _assistente_anti_recusa(texto, _resp_ar, chat_id))
+                texto, _assistente_anti_recusa(texto, _resp_ar, chat_id),
+                chat_id=chat_id)
         return _resp_ar
     except Exception as exc:
         try:
@@ -19034,7 +19035,7 @@ def _assistente_responder_interno(texto, chat_id):
     # FACTUAL/ATUAL (16/12): clima/busca com fonte antes da LLM.
     try:
         from agentes import zeus_factual as _fat
-        _resp_fat = _fat.responder(texto)
+        _resp_fat = _fat.responder(texto, chat_id=chat_id)
     except Exception:
         _resp_fat = None
     if _resp_fat is not None:
