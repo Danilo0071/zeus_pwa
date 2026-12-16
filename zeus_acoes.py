@@ -194,6 +194,9 @@ def _b2_rodar(fn_s3, fn_nativo):
 
 
 def b2_put(chave: str, dados: bytes, ctype: str = "application/octet-stream"):
+    # Item 7: recusa dura, mesmo se a regra falhar ao importar.
+    if str(chave) == "memoria/licoes.json":
+        raise RuntimeError("item 7: memoria/licoes.json so pelo escritor canonico uniao B2+R2 + CAS")
     # REGRA B2 (B1 v2): portão antes de qualquer put. Recusa levanta
     # RuntimeError com o motivo — os chamadores já tratam exceção
     # genérica (mem_ensinar devolve "não consegui gravar"; o comando

@@ -8939,6 +8939,9 @@ def _zf_b2_exec(fn_s3):
 
 
 def zf_b2_put_v2(chave: str, dados: bytes | str, ctype: str = "application/octet-stream"):
+    # Item 7: app nao e escritor canonico de licoes; recusa dura
+    if str(chave) == "memoria/licoes.json":
+        return False, "Recusado (item 7): memoria/licoes.json so pelo escritor canonico uniao B2+R2 + CAS"
     body = dados.encode("utf-8") if isinstance(dados, str) else dados
     # REGRA B2 (§7.1): portão antes de qualquer put.
     try:

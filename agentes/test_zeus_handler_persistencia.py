@@ -67,6 +67,27 @@ class BackendFalso:
             return "ok", self.r2[chave]
         return "ausente", None
 
+    def baixar_com_etag(self, chave, etag_conhecido=None, getenv=None):
+        estado, dados = self.baixar(chave, getenv=getenv)
+        if estado != "ok":
+            return estado, None, None
+        import hashlib
+        return "ok", dados, "etag:" + hashlib.sha256(bytes(dados)).hexdigest()[:16]
+
+    def espelhar_put_condicional(self, chave, dados, etag_esperado,
+                                 ctype=None, getenv=None):
+        import hashlib
+        store = self.r2 if hasattr(self, "r2") else self.objetos
+        atual = store.get(chave)
+        etag_atual = (None if atual is None else
+                      "etag:" + hashlib.sha256(bytes(atual)).hexdigest()[:16])
+        if etag_atual != etag_esperado:
+            return "conflito", None
+        if not getattr(self, "r2_put_ok", True):
+            return "falha", None
+        store[chave] = bytes(dados)
+        return "ok", "etag:" + hashlib.sha256(bytes(dados)).hexdigest()[:16]
+
     def espelhar_put(self, chave, dados, ctype=None, getenv=None):
         if not self.r2_put_ok:
             return False
@@ -108,21 +129,21 @@ check("restart texto exato",
 check("formatar_prova ok", formatar_prova(r)
       == "ok=True fonte=r2 id=%s" % r["id"], formatar_prova(r))
 
-# 3. R2 não configurado: prova só B2, honesta.
+# 3. R2 não configurado: fail-closed (item 7: sem prova só-B2).
 b = BackendFalso(r2_configurado=False)
 r = b.registrar(problema="problema so b2", causa_raiz="causa",
                 solucao_aplicada="solucao", regra_preventiva="regra")
-check("so B2 ok fonte b2", r["ok"] and r["fonte"] == "b2", str(r))
-check("so B2 texto exato", r["licao"]["problema"] == "problema so b2")
+check("so B2 fail-closed ok=False", r["ok"] is False, str(r))
+check("so B2 nada no B2", "memoria/licoes.json" not in b.b2)
 check("so B2 nada no R2", b.r2 == {})
 
 # 4. B2 salvar falha: ok=False, sem id inventado, nada gravado.
 b = BackendFalso(b2_salvar_ok=False)
 r = b.registrar()
 check("b2 salvar falhou ok=False", r["ok"] is False, str(r))
-check("b2 salvar falhou sem id", r["id"] is None, str(r))
-check("b2 salvar falhou nada gravado",
-      "memoria/licoes.json" not in b.b2 and b.r2 == {})
+check("b2 salvar falhou erro B2 CAS",
+      "B2 CAS falhou" in (r["erro"] or ""), str(r))
+check("b2 salvar falhou nada no B2", "memoria/licoes.json" not in b.b2)
 check("formatar_prova falha", formatar_prova(r).startswith("ok=False"))
 
 # 5. Espelho R2 falha: fail-closed ok=False.
@@ -162,4 +183,5 @@ check("assinatura recebe b2 do bot",
       params[:3] == ["b2_baixar", "b2_salvar", "b2_listar"], str(params))
 
 print("FALHAS:", FALHAS or "nenhuma")
-sys.exit(1 if FALHAS else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FALHAS else 0)

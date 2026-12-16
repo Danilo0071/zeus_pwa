@@ -215,6 +215,23 @@ _CURA_EM_ANDAMENTO = {"ativo": False}
 _CONFIG_CACHE = {"cfg": None, "lido": False}
 _LOGADO = {"ativo": False, "falha_leitura": False, "falha_escrita": False}
 
+# Item 7 (correção Toqi 16/12): memoria/licoes.json só grava pela
+# união B2∪R2 + CAS condicional de registrar_licao_com_prova.
+# PUT/DELETE cegos, backfill, reconciliação por frescor e cura do
+# B2 nesta chave são escritores fora do CAS (apagariam registro
+# só-B2/só-R2) e ficam BLOQUEADOS aqui, no choke point do espelho.
+# put_condicional/espelhar_put_condicional seguem permitidos.
+CHAVE_CAS_OBRIGATORIO = "memoria/licoes.json"
+
+
+def _bloqueado_fora_do_cas(chave, log_fn=None):
+    if str(chave or "") == CHAVE_CAS_OBRIGATORIO:
+        _log_msg(log_fn, "[R2] escrita cega em %s bloqueada "
+                 "(item 7: so uniao+CAS)" % CHAVE_CAS_OBRIGATORIO)
+        return True
+    return False
+
+
 # Transporte injetável (só para testes): fn(method, url, headers,
 # dados, timeout) -> (status:int, headers:dict, corpo:bytes).
 _TRANSPORTE = None
@@ -567,7 +584,9 @@ def marcar_cura_b2(chave):
     Nunca levanta. Devolve True quando a chave entrou na fila."""
     try:
         chave = str(chave or "")
-        if not chave:
+        if not chave or _bloqueado_fora_do_cas(chave):
+            # Licoes nao curam por copia cega: a uniao+CAS do
+            # proximo registro reconcilia os dois lados.
             return False
         chaves = _cura_ler()
         if chave in chaves:
@@ -686,7 +705,8 @@ def curar_b2_pendente(escrever_b2, getenv=None, log_fn=None, como_json=True,
     devolve zeros.
     """
     resultado = {"curadas": 0, "falhas": 0, "descartadas": 0,
-                 "dispensadas": 0, "restantes": 0}
+                 "dispensadas": 0, "restantes": 0,
+                 "bloqueadas_cas": 0}
     try:
         if _CURA_EM_ANDAMENTO.get("ativo"):
             return resultado
@@ -697,6 +717,11 @@ def curar_b2_pendente(escrever_b2, getenv=None, log_fn=None, como_json=True,
                 return resultado
             restantes = []
             for chave in chaves:
+                if _bloqueado_fora_do_cas(chave, log_fn):
+                    # Copia cega R2->B2 apagaria registro so-B2.
+                    # Sai da fila: uniao+CAS reconcilia (item 7).
+                    resultado["bloqueadas_cas"] += 1
+                    continue
                 if limite is not None and (resultado["curadas"]
                                            + resultado["falhas"]
                                            + resultado["descartadas"]) >= limite:
@@ -838,7 +863,8 @@ def _chave_assinatura(secret_key, data_stamp):
     return _hmac_sha256(k_servico, "aws4_request")
 
 
-def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
+def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None,
+             headers_extra=None):
     """Devolve os headers da requisição assinada (sem enviar nada).
 
     ``agora``: struct_time UTC (só para testes — sem ele, usa o relógio).
@@ -861,10 +887,18 @@ def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
                    urllib.parse.quote(str(v), safe="-_.~"))
         for k, v in sorted(consulta.items()))
     hash_payload = _sha256_hex(corpo or b"")
-    headers_canonicos = (
-        "host:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n"
-        % (partes.netloc, hash_payload, amz_data))
-    headers_assinados = "host;x-amz-content-sha256;x-amz-date"
+    # Item 7 CAS: headers condicionais (If-Match/If-None-Match)
+    # entram ASSINADOS na requisição — sem assinar, o R2 pode
+    # ignorar/rejeitar e o CAS viraria PUT cego disfarçado.
+    extras = {str(k).lower(): str(v).strip()
+              for k, v in (headers_extra or {}).items() if str(v).strip()}
+    canon = {"host": partes.netloc,
+             "x-amz-content-sha256": hash_payload,
+             "x-amz-date": amz_data}
+    canon.update(extras)
+    headers_canonicos = "".join(
+        "%s:%s\n" % (k, canon[k]) for k in sorted(canon))
+    headers_assinados = ";".join(sorted(canon))
     req_canonica = "\n".join([
         method, uri_canonico, query_canonica, headers_canonicos,
         headers_assinados, hash_payload])
@@ -885,6 +919,8 @@ def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
     }
     if ctype:
         headers["Content-Type"] = ctype
+    for k, v in extras.items():
+        headers[k] = v
     if query_canonica:
         url = "%s://%s%s?%s" % (partes.scheme, partes.netloc,
                                 partes.path, query_canonica)
@@ -916,11 +952,12 @@ def _http(method, url, headers, dados=None, timeout=10):
 
 
 def _req(method, chave_ou_url, cfg, corpo=b"", ctype=None, params=None,
-         timeout=10, url_direta=False):
+         timeout=10, url_direta=False, headers_extra=None):
     """Requisição assinada. Devolve (status, headers, corpo)."""
     url = chave_ou_url if url_direta else _url_objeto(cfg, chave_ou_url)
     headers, url_final = _assinar(method, url, cfg, corpo=corpo,
-                                  ctype=ctype, params=params)
+                                  ctype=ctype, params=params,
+                                  headers_extra=headers_extra)
     return _http(method, url_final, headers, dados=corpo or None, timeout=timeout)
 
 
@@ -959,7 +996,11 @@ def get(chave, cfg=None, getenv=None, timeout=_TEMPO_GET):
 
 def put(chave, dados, ctype="application/octet-stream", cfg=None,
         getenv=None, timeout=_TEMPO_PUT):
-    """True quando o objeto foi gravado (200/201). Nunca levanta."""
+    """True quando o objeto foi gravado (200/201). Nunca levanta.
+
+    memoria/licoes.json: False sem PUT (item 7, só condicional)."""
+    if _bloqueado_fora_do_cas(chave):
+        return False
     cfg = cfg if cfg is not None else config(getenv=getenv)
     if cfg is None:
         return False
@@ -971,9 +1012,53 @@ def put(chave, dados, ctype="application/octet-stream", cfg=None,
     return status in (200, 201)
 
 
+def put_condicional(chave, dados, etag_esperado,
+                    ctype="application/octet-stream", cfg=None,
+                    getenv=None, timeout=_TEMPO_PUT):
+    """PUT condicional CAS (item 7). Devolve (estado, etag_novo).
+
+    etag_esperado: ETag cru da leitura -> If-Match (só grava se
+    ninguém mexeu desde a leitura); None -> If-None-Match: *
+    (só cria se a chave ainda não existe). estado: "ok" (200/201),
+    "conflito" (SÓ 412: pré-condição falhou, base mudou — reler,
+    rejuntar e tentar de novo), "falha_409" (409: conflito de
+    estado do objeto — fail-closed, ZERO retry; quem chama NÃO
+    relê nem repete, só 412 tem retry) ou "falha"
+    (transporte/HTTP/sem config).
+    Nunca levanta; sem config é "falha" (fail-closed, sem PUT)."""
+    cfg = cfg if cfg is not None else config(getenv=getenv)
+    if cfg is None:
+        return "falha", None
+    if etag_esperado:
+        extra = {"If-Match": str(etag_esperado)}
+    else:
+        extra = {"If-None-Match": "*"}
+    status, headers, _c = _req("PUT", chave, cfg,
+                               corpo=bytes(dados or b""),
+                               ctype=ctype, timeout=timeout,
+                               headers_extra=extra)
+    _uso_registrar("a", chave,
+                   len(dados or b"") if status in (200, 201)
+                   else "manter")
+    if status in (200, 201):
+        return "ok", _etag_de(headers)
+    if status == 412:
+        # Só 412 (If-Match/If-None-Match) é retryável: reler+rejuntar.
+        return "conflito", None
+    if status == 409:
+        # 409 NÃO é pré-condição: fail-closed, zero retry (item 7,
+        # SEM AVAL 16/12). Antes caía em "conflito" e o
+        # gravar_cas_etag repetia o PUT em loop de tentativas.
+        return "falha_409", None
+    return "falha", None
+
+
 def delete(chave, cfg=None, getenv=None, timeout=_TEMPO_DELETE):
     """True quando o objeto foi apagado (200/201/204) ou já não existia
-    (404 — o espelho já está como deveria). Nunca levanta."""
+    (404 — o espelho já está como deveria). Nunca levanta.
+    memoria/licoes.json: False sem DELETE (item 7)."""
+    if _bloqueado_fora_do_cas(chave):
+        return False
     cfg = cfg if cfg is not None else config(getenv=getenv)
     if cfg is None:
         return False
@@ -1099,7 +1184,10 @@ def espelhar_put(chave, dados, ctype="application/octet-stream", getenv=None,
     escrita — o espelho é opcional). Falha de rede/HTTP devolve False
     e loga 1x por processo (o B2 continua sendo a fonte da verdade).
     No teto do free tier devolve False (o R2 está parado).
+    memoria/licoes.json: False sem PUT (item 7, só união+CAS).
     """
+    if _bloqueado_fora_do_cas(chave, log_fn):
+        return False
     if _bloqueado_por_teto(log_fn):
         return False
     cfg = config(getenv=getenv)
@@ -1114,10 +1202,38 @@ def espelhar_put(chave, dados, ctype="application/octet-stream", getenv=None,
     return False
 
 
+def espelhar_put_condicional(chave, dados, etag_esperado,
+                             ctype="application/octet-stream",
+                             getenv=None, log_fn=None,
+                             timeout=_TEMPO_PUT):
+    """put_condicional com teto/config. (estado, etag_novo).
+
+    Sem R2 configurado ou no teto: ("falha", None) — fail-closed
+    (item 7: sem R2 NÃO grava cego nem finge espelho)."""
+    if _bloqueado_por_teto(log_fn):
+        return "falha", None
+    cfg = config(getenv=getenv)
+    if cfg is None:
+        return "falha", None
+    estado, etag = put_condicional(chave, dados, etag_esperado,
+                                   ctype=ctype, cfg=cfg,
+                                   timeout=timeout)
+    if estado == "ok":
+        _log_uma_vez(log_fn, "ativo", "[R2] espelho ativo")
+    elif estado in ("falha", "falha_409"):
+        _log_uma_vez(log_fn, "falha_escrita",
+                     "[R2] espelho condicional falhou (%s); "
+                     "fail-closed, sem retry" % estado)
+    return estado, etag
+
+
 def espelhar_delete(chave, getenv=None, log_fn=None, timeout=_TEMPO_DELETE):
     """Espelha uma exclusão no R2. True = apagado (ou já ausente).
     Nunca levanta. Sem R2 configurado devolve False em silêncio. No
-    teto do free tier devolve False."""
+    teto do free tier devolve False. memoria/licoes.json: False
+    sem DELETE (item 7)."""
+    if _bloqueado_fora_do_cas(chave, log_fn):
+        return False
     if _bloqueado_por_teto(log_fn):
         return False
     cfg = config(getenv=getenv)
@@ -1273,6 +1389,12 @@ def backfill(listar_b2, baixar_b2, chaves=None, prefixos=None, getenv=None,
             nome = _nome_arquivo_listado(item)
             if nome:
                 candidatas.add(nome)
+    if CHAVE_CAS_OBRIGATORIO in candidatas:
+        # Backfill e copia cega B2->R2: licoes reconciliam pela
+        # uniao+CAS, nunca por aqui (item 7).
+        candidatas.discard(CHAVE_CAS_OBRIGATORIO)
+        _log_msg(log_fn, "[R2] backfill: %s fora (item 7: so "
+                 "uniao+CAS)" % CHAVE_CAS_OBRIGATORIO)
     resumo["total"] = len(candidatas)
     if resumo["total"] == 0:
         # N3 (correção): total 0 NÃO é "ok" — o B2 não tinha nada para
@@ -1340,7 +1462,12 @@ def reconciliar_chave(chave, ler_b2, escrever_b2, getenv=None, log_fn=None):
     (escrito) com a copia fundida; quando so um lado tem a chave, o
     outro recebe a copia. Nunca apaga: sem os dois lados, nada muda.
     A escrita no B2 (bot: b2_salvar) espelha p/ o R2, entao o
-    "mesclado" sincroniza os dois lados numa so chamada."""
+    "mesclado" sincroniza os dois lados numa so chamada.
+    memoria/licoes.json: {"acao": "bloqueado_cas"} sem ler nem
+    escrever — frescor escolheria uma lista inteira e apagaria
+    o registro do outro lado; licoes so pela uniao+CAS (item 7)."""
+    if _bloqueado_fora_do_cas(chave, log_fn):
+        return {"acao": "bloqueado_cas", "chave": chave}
     try:
         try:
             estado_r2, bruto_r2 = baixar(chave, getenv=getenv, log_fn=log_fn)
