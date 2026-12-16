@@ -1,0 +1,315 @@
+"""Offline tests for the isolated R2 CAS prototype (no network/production writes)."""
+import json
+import os
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "agentes"))
+
+import zeus_r2_espelho as r2
+from zeus_r2_cas_prototipo import (
+    CASConflict,
+    CASContractError,
+    IDCollisionError,
+    KEY_LICOES,
+    R2LicoesCASStore,
+    append_lesson_cas,
+    update_json_list_cas,
+)
+
+
+CFG_ENV = {
+    r2.R2_ENV_ACCOUNT: "offline-account",
+    r2.R2_ENV_ACCESS: "OFFLINEACCESS",
+    r2.R2_ENV_SECRET: "offline-secret-not-a-real-credential",
+    r2.R2_ENV_BUCKET: "offline-bucket",
+}
+SEED = {
+    "id": "LC-SEED", "problema": "seed", "causa_raiz": "cause",
+    "solucao_aplicada": "fix", "regra_preventiva": "rule",
+    "meta_nao_conhecida": {"origem": "arquivo legado", "lista": [1, 2]},
+}
+
+
+class ConditionalR2:
+    """In-memory S3/R2 fixture implementing atomic If-Match/If-None-Match."""
+    def __init__(self, body=None, synchronize_first_reads=False, forced_get_status=None):
+        self.body = body
+        self.version = 0
+        self.lock = threading.Lock()
+        self.reads = 0
+        self.puts = 0
+        self.conflicts = 0
+        self.requests = []
+        self.barrier = threading.Barrier(2) if synchronize_first_reads else None
+        self.forced_get_status = forced_get_status
+
+    def __call__(self, method, url, headers, body, timeout):
+        assert url.endswith("/offline-bucket/memoria/licoes.json")
+        if method == "GET":
+            with self.lock:
+                self.reads += 1
+                wait_for_peer = self.barrier is not None and self.reads <= 2
+                current_body, current_version = self.body, self.version
+            if wait_for_peer:
+                self.barrier.wait(timeout=4)
+            if self.forced_get_status is not None:
+                return self.forced_get_status, {}, b""
+            if current_body is None:
+                return 404, {}, b""
+            return 200, {"ETag": '"v%d"' % current_version}, current_body
+
+        if method == "PUT":
+            with self.lock:
+                self.puts += 1
+                self.requests.append((dict(headers), bytes(body or b"")))
+                if self.body is None:
+                    accepted = (headers.get("if-none-match") == "*"
+                                and "if-match" not in headers)
+                else:
+                    accepted = (headers.get("if-match") == '"v%d"' % self.version
+                                and "if-none-match" not in headers)
+                if not accepted:
+                    self.conflicts += 1
+                    return 412, {}, b""
+                self.body = bytes(body or b"")
+                self.version += 1
+                return 200, {"ETag": '"v%d"' % self.version}, b""
+        raise AssertionError("unexpected HTTP method: " + method)
+
+
+def _getenv(name):
+    return CFG_ENV.get(name)
+
+
+class InstalledFakeR2:
+    """Context manager installs deterministic offline HTTP and restores globals."""
+    def __init__(self, transport):
+        self.transport = transport
+
+    def __enter__(self):
+        self.old_transport = r2._TRANSPORTE
+        self.old_cfg = dict(r2._CONFIG_CACHE)
+        self.old_gate = r2._bloqueado_por_teto
+        self.old_usage = r2._uso_registrar
+        r2._TRANSPORTE = self.transport
+        r2._CONFIG_CACHE.update(cfg=None, lido=False)
+        r2._bloqueado_por_teto = lambda _log=None: False
+        r2._uso_registrar = lambda *args, **kwargs: None
+        return self
+
+    def __exit__(self, *_exc):
+        r2._TRANSPORTE = self.old_transport
+        r2._CONFIG_CACHE.update(self.old_cfg)
+        r2._bloqueado_por_teto = self.old_gate
+        r2._uso_registrar = self.old_usage
+
+
+def test_two_concurrent_writers_re_read_after_conflict_and_preserve_documents():
+    initial = json.dumps([SEED], ensure_ascii=False).encode("utf-8")
+    server = ConditionalR2(initial, synchronize_first_reads=True)
+    with InstalledFakeR2(server):
+        store_a, store_b = R2LicoesCASStore(_getenv), R2LicoesCASStore(_getenv)
+        docs = [
+            {"id": "LC-A", "problema": "ação A", "campo_novo": {"x": [3]}},
+            {"id": "LC-B", "problema": "ação B", "campo_novo": {"y": True}},
+        ]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(append_lesson_cas, store_a, docs[0]),
+                       pool.submit(append_lesson_cas, store_b, docs[1])]
+            results = [future.result(timeout=8) for future in futures]
+        stored = json.loads(server.body.decode("utf-8"))
+
+    by_id = {row["id"]: row for row in stored}
+    assert set(by_id) == {"LC-SEED", "LC-A", "LC-B"}
+    assert by_id["LC-SEED"] == SEED  # opaque legacy/nested fields retained verbatim
+    assert by_id["LC-A"]["campo_novo"] == {"x": [3]}
+    assert by_id["LC-B"]["campo_novo"] == {"y": True}
+    assert all(2 <= len(result) <= 3 for result in results)
+    assert all(any(row["id"] in {"LC-A", "LC-B"} for row in result)
+               for result in results)
+    assert server.conflicts == 1 and server.puts == 3
+    assert all("if-match" in headers for headers, _body in server.requests)
+    assert all("if-none-match" not in headers for headers, _body in server.requests)
+    assert all("if-match" in headers["Authorization"].split("SignedHeaders=")[1].split(",")[0]
+               for headers, _body in server.requests)
+
+
+def test_absent_object_creation_uses_only_if_none_match():
+    server = ConditionalR2()
+    with InstalledFakeR2(server):
+        result = append_lesson_cas(
+            R2LicoesCASStore(_getenv), {"id": "LC-FIRST", "extra": "preserved"})
+    assert result == [{"id": "LC-FIRST", "extra": "preserved"}]
+    assert server.puts == 1
+    headers, _payload = server.requests[0]
+    assert headers.get("if-none-match") == "*" and "if-match" not in headers
+
+
+def test_same_id_race_becomes_collision_after_fresh_read():
+    server = ConditionalR2(b"[]", synchronize_first_reads=True)
+    document = {"id": "LC-SAME", "payload": "no overwrite"}
+    with InstalledFakeR2(server):
+        store = R2LicoesCASStore(_getenv)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(append_lesson_cas, store, document) for _ in range(2)]
+            outcomes = []
+            for future in futures:
+                try:
+                    outcomes.append(future.result(timeout=8))
+                except IDCollisionError:
+                    outcomes.append("collision")
+    assert outcomes.count("collision") == 1
+    assert sum(outcome != "collision" for outcome in outcomes) == 1
+    assert json.loads(server.body.decode("utf-8")) == [document]
+    assert server.conflicts == 1 and server.puts == 2
+
+
+def test_preexisting_collision_and_duplicate_ids_fail_before_put():
+    duplicate_doc = json.dumps([
+        {"id": "LC-DUP", "a": 1}, {"id": "LC-DUP", "b": 2}
+    ]).encode()
+    server = ConditionalR2(duplicate_doc)
+    with InstalledFakeR2(server):
+        try:
+            append_lesson_cas(R2LicoesCASStore(_getenv), {"id": "LC-NEW"})
+        except IDCollisionError:
+            pass
+        else:
+            raise AssertionError("duplicate stored IDs must fail closed")
+    assert server.puts == 0
+
+    colliding = ConditionalR2(json.dumps([{"id": "LC-TAKEN"}]).encode())
+    with InstalledFakeR2(colliding):
+        try:
+            append_lesson_cas(R2LicoesCASStore(_getenv), {"id": "LC-TAKEN"})
+        except IDCollisionError:
+            pass
+        else:
+            raise AssertionError("an existing ID must not be overwritten")
+    assert colliding.puts == 0
+
+
+def test_bad_get_is_not_absence_and_never_writes():
+    server = ConditionalR2(forced_get_status=403)
+    with InstalledFakeR2(server):
+        try:
+            append_lesson_cas(R2LicoesCASStore(_getenv), {"id": "LC-X"})
+        except CASContractError:
+            pass
+        else:
+            raise AssertionError("403 must not be treated as an empty object")
+    assert server.puts == 0
+
+
+def test_retry_is_bounded_and_only_explicit_conflicts_are_retried():
+    class AlwaysConflicts:
+        reads = puts = 0
+        def read_versioned(self, _key):
+            self.reads += 1
+            return b"[]", '"v1"'
+        def put_if_revision(self, _key, _body, _revision):
+            self.puts += 1
+            raise CASConflict("412")
+
+    store = AlwaysConflicts()
+    try:
+        update_json_list_cas(store, KEY_LICOES, lambda rows: rows, max_attempts=3)
+    except CASConflict:
+        pass
+    else:
+        raise AssertionError("exhausted conflicts must be surfaced")
+    assert store.reads == store.puts == 3
+
+    class AmbiguousWrite:
+        reads = puts = 0
+        def read_versioned(self, _key):
+            self.reads += 1
+            return b"[]", '"v1"'
+        def put_if_revision(self, _key, _body, _revision):
+            self.puts += 1
+            raise CASContractError("response unknown")
+
+    ambiguous = AmbiguousWrite()
+    try:
+        update_json_list_cas(ambiguous, KEY_LICOES, lambda rows: rows + [{"id": "LC-X"}])
+    except CASContractError:
+        pass
+    else:
+        raise AssertionError("ambiguous write must not be treated as success")
+    assert ambiguous.reads == ambiguous.puts == 1
+
+
+def test_corrupt_json_or_weak_etag_fails_closed():
+    for body, etag in ((b"{broken", '"v1"'), (b"[]", 'W/"weak"'), (b"[]", None)):
+        class BadStore:
+            puts = 0
+            def read_versioned(self, _key): return body, etag
+            def put_if_revision(self, _key, _payload, _revision): self.puts += 1
+        store = BadStore()
+        try:
+            update_json_list_cas(store, KEY_LICOES, lambda rows: rows + [{"id": "LC-X"}])
+        except CASContractError:
+            pass
+        else:
+            raise AssertionError("invalid R2 snapshot must fail closed")
+        assert store.puts == 0
+
+
+def test_boto3_s3_put_object_has_real_conditional_parameters_offline():
+    """Check current botocore's modeled PutObject contract, with no network."""
+    import boto3
+    from botocore.stub import Stubber
+
+    client = boto3.client(
+        "s3", region_name="us-east-1", aws_access_key_id="offline",
+        aws_secret_access_key="offline", endpoint_url="https://r2.invalid")
+    members = client.meta.service_model.operation_model("PutObject").input_shape.members
+    assert "IfMatch" in members and "IfNoneMatch" in members
+
+    existing = {
+        "Bucket": "offline-bucket", "Key": KEY_LICOES, "Body": b"[]",
+        "IfMatch": '\"v1\"',
+    }
+    create_only = {
+        "Bucket": "offline-bucket", "Key": KEY_LICOES, "Body": b"[]",
+        "IfNoneMatch": "*",
+    }
+    stubber = Stubber(client)
+    stubber.add_response("put_object", {"ETag": '\"v2\"'}, existing)
+    stubber.add_response("put_object", {"ETag": '\"v1\"'}, create_only)
+    with stubber:
+        assert client.put_object(**existing)["ETag"] == '\"v2\"'
+        assert client.put_object(**create_only)["ETag"] == '\"v1\"'
+
+
+def test_b2_repair_queue_restores_only_from_offline_r2_and_retains_failures(
+        tmp_path, monkeypatch):
+    """Exercise the existing recovery boundary using only an in-memory R2."""
+    queue_path = tmp_path / "r2-recovery-queue.json"
+    monkeypatch.setattr(r2, "_cura_caminho", lambda: str(queue_path))
+    payload = json.dumps(SEED, ensure_ascii=False).encode("utf-8")
+    server = ConditionalR2(payload)
+    with InstalledFakeR2(server):
+        assert r2.marcar_cura_b2(KEY_LICOES)
+        restored = {}
+
+        def fake_b2_writer(key, document):
+            restored[key] = document
+            return True
+
+        report = r2.curar_b2_pendente(fake_b2_writer, getenv=_getenv)
+        assert report["curadas"] == 1
+        assert report["falhas"] == 0 and report["restantes"] == 0
+        assert restored == {KEY_LICOES: SEED}
+        assert json.loads(queue_path.read_text(encoding="utf-8")) == {"chaves": []}
+
+        assert r2.marcar_cura_b2(KEY_LICOES)
+        failed = r2.curar_b2_pendente(lambda _key, _doc: False, getenv=_getenv)
+        assert failed["curadas"] == 0 and failed["falhas"] == 1
+        assert failed["restantes"] == 1
+        assert json.loads(queue_path.read_text(encoding="utf-8")) == {
+            "chaves": [KEY_LICOES]
+        }
