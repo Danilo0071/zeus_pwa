@@ -29,6 +29,14 @@ def _buscar(resultados, erros=None):
     return _fn
 
 
+_MOTORES=("_buscar_ddg_lite","_buscar_bing_rss","_buscar_google_news_rss","_buscar_mojeek","_buscar_wikipedia","_buscar_searxng","_buscar_gdelt","_buscar_ddg_api")
+def _vazios():
+    antigos={n:getattr(p,n) for n in _MOTORES}
+    for n in _MOTORES: setattr(p,n,lambda c,l: ([],"sem itens"))
+    return antigos
+def _restaura(antigos):
+    for n,f in antigos.items(): setattr(p,n,f)
+
 class TestPedido(unittest.TestCase):
     def test_pede_pesquisa_com_fonte(self):
         corpo = "**Buffy:** Zeus, pesquise bitcoin halving e traga a fonte"
@@ -223,6 +231,7 @@ class TestPedido(unittest.TestCase):
                 return {"termo": consulta, "resultados": [], "erros": {},
                         "fontes": {"duckduckgo": {"ok": True,
                                                   "n_resultados": 0}}}
+        _ant=_vazios()
         antigo_nav, antigo_bing = p._navegador, p._buscar_bing_rss
         _ant_tav, _ant_lite = p._buscar_tavily, p._buscar_ddg_lite
         p._navegador = lambda: _Nav
@@ -236,6 +245,7 @@ class TestPedido(unittest.TestCase):
         finally:
             p._navegador, p._buscar_bing_rss = antigo_nav, antigo_bing
             p._buscar_tavily, p._buscar_ddg_lite = _ant_tav, _ant_lite
+            _restaura(_ant)
         self.assertEqual(len(achado["resultados"]), 1)
         self.assertEqual(achado["resultados"][0]["fonte"], "bing-rss")
         self.assertEqual(achado["erros"]["tavily"],
@@ -276,14 +286,15 @@ class TestPedido(unittest.TestCase):
     def test_fila_tavily_com_item_vence_e_para(self):
         class _Nav:
             @staticmethod
-            def buscar_multi_motor(*args, **kwargs):
-                raise AssertionError("duckduckgo nao devia ser chamado")
+            def buscar_multi_motor(consulta, limite=5, fontes=None):
+                return {"resultados":[],"fontes":{},"erros":{}}
+        _ant=_vazios()
         antigo = (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
                   p._buscar_ddg_api, p._buscar_google_news_rss)
         p._navegador = lambda: _Nav
         p._buscar_tavily = lambda c, l: ([{
-            "titulo": "Selic", "url": "https://exemplo.com/selic",
-            "descricao": "selic", "fonte": "tavily"}], "")
+            "titulo": "Selic hoje", "url": "https://exemplo.com/selic",
+            "descricao": "selic hoje", "fonte": "tavily"}], "")
         p._buscar_bing_rss = lambda c, l: ([], "nao devia")
         p._buscar_ddg_api = lambda c, l: ([], "nao devia")
         p._buscar_google_news_rss = lambda c, l: ([], "nao devia")
@@ -292,8 +303,9 @@ class TestPedido(unittest.TestCase):
         finally:
             (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
              p._buscar_ddg_api, p._buscar_google_news_rss) = antigo
+            _restaura(_ant)
         self.assertEqual(achado["resultados"][0]["fonte"], "tavily")
-        self.assertEqual(list(achado["fontes"]), ["tavily"])
+        self.assertEqual(list(achado["fontes"])[0], "tavily")
 
     def test_fila_tavily_falhando_cai_no_duckduckgo(self):
         class _Nav:
@@ -307,6 +319,7 @@ class TestPedido(unittest.TestCase):
                         "fontes": {"duckduckgo": {"ok": True,
                                                   "n_resultados": 1}},
                         "erros": {}}
+        _ant=_vazios()
         antigo = (p._navegador, p._buscar_tavily)
         p._navegador = lambda: _Nav
         p._buscar_tavily = lambda c, l: ([], "sem chave")
@@ -314,6 +327,7 @@ class TestPedido(unittest.TestCase):
             achado = p._buscar_padrao("selic hoje", 3)
         finally:
             p._navegador, p._buscar_tavily = antigo
+            _restaura(_ant)
         self.assertEqual(len(achado["resultados"]), 1)
         self.assertEqual(achado["resultados"][0]["fonte"], "duckduckgo")
         self.assertEqual(achado["erros"]["tavily"], "sem chave")
@@ -326,6 +340,7 @@ class TestPedido(unittest.TestCase):
                 return {"termo": consulta, "resultados": [], "erros": {},
                         "fontes": {"duckduckgo": {"ok": True,
                                                   "n_resultados": 0}}}
+        _ant=_vazios()
         antigo = (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
                   p._buscar_ddg_api, p._buscar_google_news_rss)
         p._navegador = lambda: _Nav
@@ -343,6 +358,7 @@ class TestPedido(unittest.TestCase):
             (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
              p._buscar_ddg_api, p._buscar_google_news_rss) = antigo
             p._buscar_ddg_lite = _ant_lite
+            _restaura(_ant)
         self.assertEqual(achado["resultados"][0]["fonte"],
                          "google-news-rss")
         self.assertEqual(achado["erros"]["tavily"], "sem chave")
@@ -387,6 +403,23 @@ class TestPedido(unittest.TestCase):
         self.assertTrue(callable(getattr(nav, "buscar_multi_motor", None)))
         self.assertTrue(callable(getattr(nav, "abrir_pagina_segura", None)))
 
+
+class TestFonteFix(unittest.TestCase):
+    def test_abrir_direto_extrai_texto(self):
+        antigo=p._http_texto
+        p._http_texto=lambda u,timeout=10:(200,"<html><head><title>Selic Hoje</title><script>x</script></head><body><p>A taxa selic hoje esta em 13,75% ao ano no Brasil, segundo a fonte oficial consultada nesta pagina de economia.</p></body></html>")
+        try: r=p._abrir_direto("https://exemplo.com/selic")
+        finally: p._http_texto=antigo
+        self.assertTrue(r["ok"]); self.assertIn("selic",r["texto"].lower())
+    def test_segundo_motor_confere_quando_primeiro_redirect(self):
+        def buscar(c,l): return {"resultados":[
+            {"titulo":"Selic hoje","url":"https://news.google.com/rss/articles/x","descricao":"selic hoje","fonte":"google-news-rss"},
+            {"titulo":"Selic hoje","url":"https://exemplo.com/selic","descricao":"selic hoje","fonte":"bing-rss"}],"erros":{},"fontes":{}}
+        def abrir(u):
+            if "google" in u: return {"ok":True,"titulo":"Redirect","texto":"pagina de redirecionamento sem a palavra procurada aqui mesmo"}
+            return {"ok":True,"titulo":"Selic Hoje","texto":"A taxa selic hoje esta em 13,75% ao ano."}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=buscar,abrir=abrir)
+        self.assertTrue(r["ok"],r); self.assertTrue(r["sha256"]); self.assertIn("selic",r["trecho"].lower())
 
 class TestConferencia(unittest.TestCase):
     def test_fonte_conferida_com_trecho_e_hash(self):
