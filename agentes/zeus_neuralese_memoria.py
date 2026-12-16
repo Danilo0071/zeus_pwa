@@ -159,8 +159,9 @@ def contexto_licoes(b2_baixar, b2_salvar, tema, b2_listar=None,
 # Nao recebe b2_salvar: injeta um "veneno" que levanta se qualquer
 # caminho tentar gravar. Le R2 e B2 SEPARADOS (nao R2-primeiro) e
 # devolve so agregado sanitizado: contagens, hash dos IDs, duplicados,
-# presenca de IDs conhecidos e os campos da licao alvo (canario).
-# Conteudo das outras licoes NUNCA sai. Preservacao historica total
+# presenca de IDs conhecidos e, da licao alvo, SO presenca/tamanho/hash
+# de cada campo (revisao Toqi 15/12 21:45: campo bruto pode conter dado
+# sensivel e a issue e publica). Conteudo de licao NUNCA sai. Preservacao historica total
 # nao se prova sem snapshot anterior: ids_conhecidos presentes +
 # inventario atual e o maximo honesto; divergencia R2xB2 sai por ID.
 import hashlib as _hashlib
@@ -209,14 +210,35 @@ def _resumo_fonte(licoes, erro, alvo, conhecidos):
             "\n".join(sorted(ids)).encode()).hexdigest()[:16],
     }
 
+_CAMPOS_LICAO = (("erro", "problema"), ("causa", "causa_raiz"),
+                 ("regra", "regra_preventiva"))
+
+
+def _resumo_campos(licao):
+    """Presenca/tamanho/hash por campo; nunca o valor (Toqi 21:45)."""
+    resumo = {}
+    for nome, chave in _CAMPOS_LICAO:
+        valor = str((licao or {}).get(chave) or "")
+        resumo[nome] = {
+            "presente": bool(valor.strip()),
+            "tamanho": len(valor),
+            "hash": (_hashlib.sha256(valor.encode()).hexdigest()[:16]
+                     if valor.strip() else None),
+        }
+    return resumo
+
 
 def verificar_licao_somente_leitura(b2_baixar, licao_id, b2_listar=None,
                                     espelho=None, getenv=None,
                                     ids_conhecidos=()):
     """Le o cofre sem gravar e prova o alvo + inventario atual.
 
-    ok=True so se o alvo existe em alguma fonte com os 3 campos
-    nao vazios e nenhuma gravacao foi tentada (veneno conta 0).
+    ok=True SO se as DUAS fontes (R2 e B2) foram lidas, o alvo existe
+    nas duas com os 3 campos nao vazios e hashes identicos entre as
+    fontes, e nenhuma gravacao foi tentada (veneno conta 0). Leitura
+    parcial sai rotulada (ok_alguma_fonte/ok_ambas_fontes, erro exato)
+    e NUNCA vira ok: uma fonte so nao comprova a outra nem igualdade
+    (revisao Toqi 15/12 21:45). Nenhum campo bruto sai no retorno.
     """
     alvo = str(licao_id or "").strip()
     conhecidos = [str(i).strip() for i in (ids_conhecidos or ())
@@ -255,19 +277,21 @@ def verificar_licao_somente_leitura(b2_baixar, licao_id, b2_listar=None,
     except Exception as exc:
         return {"ok": False, "erro": "verificacao levantou: %s" % exc,
                 "gravacoes_tentadas": len(tentativas)}
-    alvo_licao, fonte_alvo = None, None
+    alvo_por_fonte = {}
     for nome in ("r2", "b2"):
         for licao in licoes_por_fonte.get(nome) or []:
             if licao.get("id") == alvo:
-                alvo_licao, fonte_alvo = licao, nome
+                alvo_por_fonte[nome] = licao
                 break
-        if alvo_licao:
-            break
-    campos = {}
-    if alvo_licao:
-        campos = {"erro": alvo_licao.get("problema"),
-                  "causa": alvo_licao.get("causa_raiz"),
-                  "regra": alvo_licao.get("regra_preventiva")}
+    resumos = {nome: (_resumo_campos(alvo_por_fonte[nome])
+                      if nome in alvo_por_fonte else None)
+               for nome in ("r2", "b2")}
+    completos = {nome: bool(resumos[nome]) and all(
+        c["presente"] for c in resumos[nome].values())
+        for nome in ("r2", "b2")}
+    iguais = None
+    if resumos["r2"] is not None and resumos["b2"] is not None:
+        iguais = resumos["r2"] == resumos["b2"]
     ids_r2 = {str(l.get("id") or "") for l in licoes_por_fonte.get("r2") or []}
     ids_b2 = {str(l.get("id") or "") for l in licoes_por_fonte.get("b2") or []}
     divergencia = None
@@ -275,11 +299,30 @@ def verificar_licao_somente_leitura(b2_baixar, licao_id, b2_listar=None,
             and licoes_por_fonte.get("b2") is not None:
         divergencia = {"so_r2": sorted(ids_r2 - ids_b2),
                        "so_b2": sorted(ids_b2 - ids_r2)}
-    ok = bool(alvo_licao and all(str(v or "").strip()
-                                 for v in campos.values())
-              and not tentativas)
-    return {"ok": ok, "id": alvo, "fonte_alvo": fonte_alvo,
-            "campos_alvo": campos, "fontes": fontes,
+    ok_alguma = bool(any(completos.values()) and not tentativas)
+    ok_ambas = bool(all(completos.values()) and iguais
+                    and not tentativas)
+    erro = None
+    if not ok_ambas:
+        if tentativas:
+            erro = "gravacao_tentada"
+        elif any(licoes_por_fonte.get(n) is None for n in ("r2", "b2")):
+            erro = "fonte_indisponivel:" + ",".join(
+                n for n in ("r2", "b2")
+                if licoes_por_fonte.get(n) is None)
+        elif not all(n in alvo_por_fonte for n in ("r2", "b2")):
+            erro = "alvo_ausente:" + ",".join(
+                n for n in ("r2", "b2") if n not in alvo_por_fonte)
+        elif not all(completos.values()):
+            erro = "campos_vazios"
+        elif not iguais:
+            erro = "divergencia_campos_r2_b2"
+    return {"ok": ok_ambas, "id": alvo,
+            "ok_alguma_fonte": ok_alguma,
+            "ok_ambas_fontes": ok_ambas,
+            "campos_alvo_resumo": resumos,
+            "campos_iguais_r2_b2": iguais,
+            "fontes": fontes,
             "divergencia_r2_b2": divergencia,
             "gravacoes_tentadas": len(tentativas),
-            "erro": None if ok else "alvo ausente ou campos vazios"}
+            "erro": erro}
