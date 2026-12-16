@@ -820,6 +820,8 @@ class AgenteEquipe:
                 "aprovado_claude": "confirmar",
                 "aprovado_claude_erro": "falhou",
                 "confirmar_sem_autonomia": "falhou",
+                "pesquisa_fonte": "concluida",
+                "pesquisa_fonte_erro": "falhou",
             }.get(resultado, "concluida")
             self.s["tarefa_atual"]["estado"] = _estado
             self.s["tarefa_atual"]["resultado"] = resultado
@@ -840,6 +842,21 @@ class AgenteEquipe:
         if pergunta_status_equipe(corpo):
             self._comentar(responder_status_equipe(self.s), cid)
             return "status_equipe"
+        # Pesquisa na internet com FONTE CONFERIDA (item 9, Buffy):
+        # rota deterministica, sem LLM e sem PR. So dispara com verbo de
+        # pesquisa + a palavra "fonte" no comentario; a fonte so vale se
+        # a pagina abre, contem palavra real da consulta e o trecho e
+        # copiado com hash. Falha = erro exato, nunca fonte inventada.
+        try:
+            from agentes import zeus_pesquisa_fonte as _pesq
+        except Exception:  # noqa: BLE001 - modulo ausente nao derruba o poll
+            _pesq = None
+        _pedido_fonte = _pesq.consulta_do_pedido(corpo) if _pesq else None
+        if _pedido_fonte:
+            _r_fonte = _pesq.pesquisar_com_fonte(_pedido_fonte)
+            self._comentar(_pesq.formatar(_r_fonte), cid)
+            return ("pesquisa_fonte" if _r_fonte.get("ok")
+                    else "pesquisa_fonte_erro")
         # APROVADO da Muse: missao delegada mergeia sem CONFIRMAR
         # do Danilo (regra 13-14/12). Deterministico, sem LLM: a
         # autonomia prova a licao (ok/fonte/id), mergeia cercado e
