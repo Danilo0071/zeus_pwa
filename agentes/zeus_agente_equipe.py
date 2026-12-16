@@ -860,8 +860,7 @@ class AgenteEquipe:
         if _pesq is None:
             # Import quebrado NAO pode virar silencio: se o comentario
             # pede pesquisa com fonte, comenta o erro exato e para.
-            if (_RE_PESQUISA_FONTE.search(_norm(corpo))
-                    and "fonte" in _norm(corpo)):
+            if _RE_PESQUISA_FONTE.search(_norm(corpo)):
                 self._comentar("Rota de pesquisa indisponivel: %s"
                                % (_erro_fonte or "modulo ausente"), cid)
                 return "pesquisa_fonte_erro"
