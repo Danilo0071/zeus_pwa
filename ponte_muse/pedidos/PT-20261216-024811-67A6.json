@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-024811-67A6",
+  "criado_em": "2026-12-16T02:48:11-03:00",
+  "criado_ts": 1797400091.7075465,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven BTCUSDT #1 1797400091",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, BTCUSDT): ",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.9354259220136266,
+    "stop_usdt": 0.36528170000000004,
+    "r_usdt": 3.652817,
+    "evento": "breakeven",
+    "ts": 1797400091,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
