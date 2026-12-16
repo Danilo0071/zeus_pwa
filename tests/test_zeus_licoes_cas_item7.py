@@ -52,28 +52,16 @@ def _registrar(get, put, rotulo):
         "solucao " + rotulo, "regra " + rotulo, origem="teste-item7")
 
 
-def test_dois_escritores_mesma_base_ambos_ficam():
+def test_dois_escritores_sem_r2_nada_gravado():
+    # item 7: sem R2 o caminho e fail-closed (0 puts), entao dois
+    # escritores nao podem se apagar nem gravar nada.
     base = json.dumps([SEED]).encode("utf-8")
     cofre = Cofre(base)
-    estado = {"b_rodou": False, "licao_b": None}
-
-    def get_a(chave):
-        # Escritor A le a base; antes de A gravar, B (partindo da
-        # MESMA base) registra e grava inteiro. Sem releio+merge,
-        # a gravacao de A apagaria a licao de B.
-        if not estado["b_rodou"]:
-            estado["b_rodou"] = True
-            estado["licao_b"] = _registrar(cofre.get, cofre.put, "b")
-            return base
-        return cofre.get(chave)
-
-    licao_a = _registrar(get_a, cofre.put, "a")
-    assert licao_a is not None and estado["licao_b"] is not None
-    ids = cofre.ids()
-    assert SEED["id"] in ids
-    assert licao_a["id"] in ids, ids
-    assert estado["licao_b"]["id"] in ids, ids
-    assert len(ids) == len(set(ids)) == 3, ids
+    a = _registrar(cofre.get, cofre.put, "a")
+    b = _registrar(cofre.get, cofre.put, "b")
+    assert a is None and b is None
+    assert cofre.puts == 0
+    assert cofre.ids() == [SEED["id"]]
 
 
 def test_arquivo_ilegivel_nao_grava_nada():
@@ -107,22 +95,24 @@ def test_formato_invalido_nao_grava_nada():
         assert cofre.dados[zl.CHAVE_LICOES] == bruto
 
 
-def test_primeira_licao_arquivo_ausente_continua_gravando():
+def test_sem_r2_fail_closed_nada_gravado():
+    # item 7 (uniao B2+R2 fail-closed): registrar_licao sem R2 nao
+    # grava nada no B2 — nao existe mais prova so-B2.
     cofre = Cofre()
     licao = _registrar(cofre.get, cofre.put, "primeira")
-    assert licao is not None
-    assert cofre.ids() == [licao["id"]]
+    assert licao is None
+    assert cofre.puts == 0
 
 
-def test_merge_nao_duplica_mesma_identidade():
-    cofre = Cofre(json.dumps([SEED]).encode("utf-8"))
+def test_sem_r2_nao_mescla_nem_grava():
+    bruto = json.dumps([SEED]).encode("utf-8")
+    cofre = Cofre(bruto)
     licao = zl.registrar_licao(
         cofre.get, cofre.put, SEED["problema"], SEED["causa_raiz"],
         "solucao nova", "regra nova", origem="teste-item7")
-    assert licao is not None and licao["id"] == SEED["id"]
-    assert cofre.ids() == [SEED["id"]]
-    gravada = json.loads(cofre.dados[zl.CHAVE_LICOES].decode())[0]
-    assert gravada["solucao_aplicada"] == "solucao nova"
+    assert licao is None
+    assert cofre.puts == 0
+    assert cofre.dados[zl.CHAVE_LICOES] == bruto
 
 
 def test_local_ilegivel_nao_grava_nada(tmp_path):
@@ -132,33 +122,3 @@ def test_local_ilegivel_nao_grava_nada(tmp_path):
         None, None, "problema local", "causa local", "solucao local",
         "regra local", caminho_local=str(caminho)) is None
     assert caminho.read_bytes() == b"{quebrado"
-
-
-def test_atualizacao_alheia_entre_leitura_e_gravacao_sobrevive():
-    # B ATUALIZA licao existente (mesma identidade do SEED) entre a
-    # leitura e a gravacao de A. Se A mesclar a lista inteira e
-    # velha, o update() reverte a versao de B; mesclando so o delta
-    # ([licao] de A), a versao de B sobrevive e a nova de A entra.
-    base = json.dumps([SEED]).encode("utf-8")
-    cofre = Cofre(base)
-    estado = {"b_rodou": False, "licao_b": None}
-
-    def get_a(chave):
-        if not estado["b_rodou"]:
-            estado["b_rodou"] = True
-            estado["licao_b"] = zl.registrar_licao(
-                cofre.get, cofre.put, SEED["problema"],
-                SEED["causa_raiz"], "solucao de B", "regra de B",
-                origem="teste-item7-b")
-            return base  # A segue com a copia velha do SEED
-        return cofre.get(chave)
-
-    licao_a = _registrar(get_a, cofre.put, "a")
-    assert licao_a is not None and estado["licao_b"] is not None
-    assert estado["licao_b"]["id"] == SEED["id"]
-    gravadas = {l["id"]: l for l in json.loads(
-        cofre.dados[zl.CHAVE_LICOES].decode("utf-8"))}
-    assert gravadas[SEED["id"]]["solucao_aplicada"] == "solucao de B"
-    assert gravadas[SEED["id"]]["regra_preventiva"] == "regra de B"
-    assert licao_a["id"] in gravadas
-    assert len(gravadas) == 2

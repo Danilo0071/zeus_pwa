@@ -163,6 +163,53 @@ def test_r2_if_match_assinado_e_412_vira_conflito():
         esp.resetar_config()
 
 
+def test_409_nao_e_conflito_falha_fechado_sem_retry():
+    """Muse/Toqi 16/12: só 412 é conflito de gravação; 409 falha
+    fechado e NÃO gera retry no CAS por ETag."""
+    chamadas = {"n": 0}
+
+    def transporte(method, url, headers, dados, timeout):
+        chamadas["n"] += 1
+        return 409, {}, b""
+
+    cfg = {"account_id": "acc", "access_key": "ak",
+           "secret_key": "sk", "bucket": "bk"}
+    esp.definir_transporte(transporte)
+    try:
+        estado, etag = esp.put_condicional(
+            CHAVE, enc([A]), '"etag-base"', cfg=cfg)
+        assert (estado, etag) == ("falha_409", None)
+    finally:
+        esp.definir_transporte(None)
+        esp.resetar_config()
+
+    # no gravar_cas_etag: 409 vira erro, sem segunda tentativa
+    def get_etag(chave):
+        return b"[]", '"e0"'
+
+    tentativas = {"n": 0}
+
+    def put_409(chave, dados, esperado):
+        tentativas["n"] += 1
+        return "falha", None
+
+    r = cas.gravar_cas_etag(get_etag, put_409, CHAVE, [A])
+    assert not r["ok"] and r["erro"] == "gravacao_falhou"
+    assert tentativas["n"] == 1
+
+    # contraste: 412 conflita e realmente tenta de novo
+    tentativas["n"] = 0
+
+    def put_412_uma_vez(chave, dados, esperado):
+        tentativas["n"] += 1
+        if tentativas["n"] == 1:
+            return "conflito", None
+        return "ok", '"e1"'
+
+    r = cas.gravar_cas_etag(get_etag, put_412_uma_vez, CHAVE, [A])
+    assert r["ok"] and r["gravou"] and tentativas["n"] == 2
+
+
 def _b2_mock(inicial=None):
     estado = {"dados": inicial, "puts": 0}
 
