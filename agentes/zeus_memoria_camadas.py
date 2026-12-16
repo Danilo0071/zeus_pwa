@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Zeus — memória em camadas (item 3 do mapa de evolução).
 
 Separa a memória do Zeus em 3 camadas, com APIs claras::
@@ -500,6 +501,34 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
             return None
 
     mod = _carregar_zeus_licoes()
+    # Item 7: quando o R2 esta configurado, registra via CAS (R2 autoridade
+    # unica). Sem R2, mantem o caminho legado (B2-only/fallback).
+    if mod is not None and hasattr(mod, "registrar_licao_cas"):
+        _esp = None
+        try:
+            from agentes import zeus_r2_espelho as _esp
+        except Exception:
+            try:
+                import zeus_r2_espelho as _esp  # type: ignore
+            except Exception:
+                _esp = None
+        _r2_ok = False
+        if _esp is not None:
+            try:
+                _r2_ok = bool(_esp.configurado(getenv=None))
+            except Exception:
+                _r2_ok = False
+        if _r2_ok:
+            try:
+                licao = mod.registrar_licao_cas(
+                    problema, causa_raiz, solucao_aplicada, regra_preventiva,
+                    origem=origem, resultado=resultado,
+                    b2_put_bytes=b2_put, espelho=_esp)
+                if isinstance(licao, dict):
+                    return licao
+            except Exception:
+                return None
+            return None
     if mod is not None and hasattr(mod, "registrar_licao"):
         # zeus_licoes._ler_json_b2_estrito levanta quando a chave
         # ainda não existe: a primeira lição num B2 vazio não
@@ -579,6 +608,33 @@ def consultar_licoes_validadas(tema, b2_get=None, caminho_local=None, n=3):
     if limite <= 0:
         return []
     mod = _carregar_zeus_licoes()
+    _esp = None
+    try:
+        from agentes import zeus_r2_espelho as _esp
+    except Exception:
+        try:
+            import zeus_r2_espelho as _esp  # type: ignore
+        except Exception:
+            _esp = None
+    _r2_get = None
+    if _esp is not None:
+        try:
+            if _esp.configurado(getenv=None):
+                def _r2_get(chave):
+                    status, dados = _esp.baixar(chave, getenv=None)
+                    if status == "ok":
+                        return dados
+                    if status == "ausente":
+                        return None
+                    raise RuntimeError("leitura R2 falhou (%s)" % status)
+        except Exception:
+            _r2_get = None
+    if mod is not None and hasattr(mod, "consultar_licoes_r2_primeiro") and _r2_get is not None:
+        try:
+            return list(mod.consultar_licoes_r2_primeiro(
+                tema, r2_get=_r2_get, b2_get=b2_get, n=limite))
+        except Exception:
+            pass
     if mod is not None and hasattr(mod, "consultar_licoes"):
         try:
             return list(mod.consultar_licoes(
@@ -614,6 +670,33 @@ def listar_licoes_validadas(b2_get=None, caminho_local=None, n=10):
     if limite <= 0:
         return []
     mod = _carregar_zeus_licoes()
+    _esp = None
+    try:
+        from agentes import zeus_r2_espelho as _esp
+    except Exception:
+        try:
+            import zeus_r2_espelho as _esp  # type: ignore
+        except Exception:
+            _esp = None
+    _r2_get = None
+    if _esp is not None:
+        try:
+            if _esp.configurado(getenv=None):
+                def _r2_get(chave):
+                    status, dados = _esp.baixar(chave, getenv=None)
+                    if status == "ok":
+                        return dados
+                    if status == "ausente":
+                        return None
+                    raise RuntimeError("leitura R2 falhou (%s)" % status)
+        except Exception:
+            _r2_get = None
+    if mod is not None and hasattr(mod, "listar_licoes_r2_primeiro") and _r2_get is not None:
+        try:
+            return list(mod.listar_licoes_r2_primeiro(
+                r2_get=_r2_get, b2_get=b2_get, n=limite))
+        except Exception:
+            pass
     if mod is not None and hasattr(mod, "listar_licoes"):
         try:
             return list(mod.listar_licoes(
