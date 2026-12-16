@@ -596,53 +596,91 @@ def listar_licoes_r2_primeiro(r2_get=None, b2_get=None, n=10):
     return ordenadas[:limite]
 
 
+def _cas():
+    try:
+        from agentes import zeus_memoria_cas as cas
+    except Exception:
+        import zeus_memoria_cas as cas  # type: ignore
+    return cas
+
+
 def registrar_licao_com_prova(b2_get, b2_put, problema, causa_raiz,
                               solucao_aplicada, regra_preventiva,
                               origem="", resultado="aplicada",
-                              r2_get=None, r2_put=None):
+                              r2_get=None, r2_put=None,
+                              r2_get_etag=None,
+                              r2_put_condicional=None):
     """Registra e PROVA salvando+relendo. Devolve dict de prova.
 
-    Caminho: registrar_licao REAL (assinatura intacta) grava no
-    armazenamento injetado; se houver r2_put, o conteúdo gravado é
-    espelhado no R2; a releitura é por ID, R2 primeiro e B2 só
-    fallback, conferindo o texto exato de todos os campos.
+    Item 7 CAS real (exigência Toqi/Buffy): o SEGUNDO PUT cego do
+    blob B2 inteiro por cima do R2 foi REMOVIDO — ele apagava
+    registro mais novo só do R2. Agora só o DELTA ([licao]) entra
+    no R2, juntado por id: com r2_get_etag+r2_put_condicional é
+    CAS atômico If-Match (412 -> relê e rejunta); sem o par
+    condicional, rejunção estrita via gravar_cas (ilegível no R2
+    -> nada grava). SEM R2 (nenhum caminho de escrita R2) é
+    FAIL-CLOSED antes de tocar o B2: ok=False, zero gravação —
+    nunca "aprendi" só no B2 fingindo espelho. Preflight
+    r2_get_etag(CHAVE_LICOES) roda ANTES de registrar_licao:
+    ilegível/sem ETag/teto/falha de leitura -> ok=False, 0 puts
+    no B2 (o CAS não pode descobrir o problema depois do B2).
 
-    Retorno: {"ok": bool, "licao": dict|None, "fonte_releitura":
-    "r2"|"b2"|None, "erro": str|None}. ok só é True com releitura
-    conferindo campo a campo — qualquer falha (registro recusado,
-    espelho falhou, releitura ausente ou divergente) é ok=False,
-    nunca "aprendi" sem prova.
-    """
+    Retorno: {"ok", "licao", "fonte_releitura", "erro"}; ok só com
+    releitura R2 conferindo campo a campo."""
+    tem_r2_cas = r2_get_etag is not None and r2_put_condicional is not None
+    if not tem_r2_cas and (r2_get is None or r2_put is None):
+        return {"ok": False, "licao": None, "fonte_releitura": None,
+                "erro": "sem R2: fail-closed, nada gravado (item 7)"}
+    # Preflight R2 ANTES de registrar_licao (que grava no B2):
+    # R2 ilegível, sem ETag, no teto ou leitura falhando ->
+    # ok=False com ZERO puts no B2. Sem isto, o CAS R2 só falhava
+    # depois do B2 já gravado, quebrando o fail-closed.
+    try:
+        if tem_r2_cas:
+            bruto_r2, etag_r2 = r2_get_etag(CHAVE_LICOES)
+            _decodificar_lista_estrito(bruto_r2)
+            if bruto_r2 is not None and not etag_r2:
+                raise ValueError("R2 existente sem ETag")
+        else:
+            _decodificar_lista_estrito(r2_get(CHAVE_LICOES))
+    except Exception as exc:
+        return {"ok": False, "licao": None, "fonte_releitura": None,
+                "erro": "preflight R2 falhou, nada gravado: %s" % exc}
     licao = registrar_licao(b2_get, b2_put, problema, causa_raiz,
                             solucao_aplicada, regra_preventiva,
                             origem=origem, resultado=resultado)
     if licao is None:
         return {"ok": False, "licao": None, "fonte_releitura": None,
                 "erro": "registrar_licao recusou ou a gravacao falhou"}
-    if r2_put is not None:
-        try:
-            bruto = b2_get(CHAVE_LICOES)
-            if bruto is None:
-                raise RuntimeError("nada gravado para espelhar")
-            if isinstance(bruto, str):
-                bruto = bruto.encode("utf-8")
-            r2_put(CHAVE_LICOES, bruto)
-        except Exception as exc:
-            return {"ok": False, "licao": licao,
-                    "fonte_releitura": None,
-                    "erro": "espelho R2 falhou: %s" % exc}
-    relida, fonte = buscar_licao_por_id(licao["id"], r2_get=r2_get,
-                                        b2_get=b2_get)
+    cas = _cas()
+    # Dedup mantém o id: a atualização desse id é autorizada; todos
+    # os outros registros do R2 saem intactos da junção.
+    autorizados = {licao["id"]}
+    if tem_r2_cas:
+        r = cas.gravar_cas_etag(r2_get_etag, r2_put_condicional,
+                                CHAVE_LICOES, [licao],
+                                ids_autorizados_atualizar=autorizados)
+    else:
+        r = cas.gravar_cas(r2_get, r2_put, CHAVE_LICOES, [licao],
+                           ids_autorizados_atualizar=autorizados)
+    if not r["ok"]:
+        return {"ok": False, "licao": licao, "fonte_releitura": None,
+                "erro": "R2 CAS falhou: %s" % r["erro"]}
+    relida, fonte = buscar_licao_por_id(
+        licao["id"],
+        r2_get=r2_get if r2_get is not None else
+        (lambda chave: r2_get_etag(chave)[0]),
+        b2_get=None)
     if relida is None:
         return {"ok": False, "licao": licao, "fonte_releitura": fonte,
-                "erro": "releitura nao achou o id %s" % licao["id"]}
+                "erro": "releitura R2 nao achou o id %s" % licao["id"]}
     divergentes = [c for c in _CAMPOS_LICAO
                    if relida.get(c) != licao.get(c)]
     if divergentes:
         return {"ok": False, "licao": licao, "fonte_releitura": fonte,
                 "erro": "releitura divergiu nos campos: %s"
                         % ", ".join(divergentes)}
-    return {"ok": True, "licao": licao, "fonte_releitura": fonte,
+    return {"ok": True, "licao": licao, "fonte_releitura": "r2",
             "erro": None}
 
 

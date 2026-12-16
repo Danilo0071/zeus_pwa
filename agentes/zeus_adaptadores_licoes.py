@@ -18,7 +18,8 @@ Fail-closed: ausência só é afirmada com evidência (mesma regra do
 _tg_fontes_b2_get do bot); espelho R2 configurado que falha na
 escrita levanta — registrar_licao_com_prova devolve ok=False, nunca
 "aprendi" sem prova. R2 não configurado -> adaptadores r2 são None e
-a prova é só B2 (fonte_releitura="b2"), sem fingir espelho.
+registrar_licao_com_prova é fail-closed (ok=False, nada gravado,
+nem no B2 — item 7); não existe mais prova só-B2.
 """
 
 import json
@@ -95,12 +96,51 @@ def criar_r2_put(espelho=None, getenv=None):
     return r2_put
 
 
+def criar_r2_get_etag(espelho=None, getenv=None):
+    """(bruto|None, etag|None); ausente provado = (None, None).
+
+    Qualquer outro estado (erro/teto/nao_configurado) levanta:
+    sem leitura provada não há CAS — fail-closed (item 7)."""
+    esp = espelho or _espelho_padrao
+    def r2_get_etag(chave):
+        estado, dados, etag = esp.baixar_com_etag(chave, getenv=getenv)
+        if estado == "ok":
+            return dados, etag
+        if estado == "ausente":
+            return None, None
+        raise RuntimeError("leitura R2 CAS falhou (%s)" % estado)
+    return r2_get_etag
+
+
+def criar_r2_put_condicional(espelho=None, getenv=None):
+    """If-Match/If-None-Match real via zeus_r2_espelho (item 7)."""
+    esp = espelho or _espelho_padrao
+    def r2_put_condicional(chave, dados, etag_esperado):
+        return esp.espelhar_put_condicional(
+            chave, bytes(dados), etag_esperado,
+            ctype="application/json", getenv=getenv)
+    return r2_put_condicional
+
+
+def criar_b2_cas(b2_baixar_etag, b2_salvar_condicional):
+    """Par CAS do B2 quando o backend do bot expuser ETag+If-Match.
+
+    Hoje b2_salvar injetado é PUT cego sem ETag (bot_telegram.py):
+    sem os dois callables devolve (None, None) e o caminho B2
+    segue no CAS leve rele+mescla do PR #424 — nunca finge CAS
+    atômico no B2. Contrato igual ao do R2 acima."""
+    if not callable(b2_baixar_etag) or not callable(b2_salvar_condicional):
+        return None, None
+    return b2_baixar_etag, b2_salvar_condicional
+
+
 def criar_adaptadores(b2_baixar, b2_salvar, b2_listar=None,
                       espelho=None, getenv=None):
     """Dict pronto p/ registrar_licao_com_prova(**adaptadores, ...).
 
     R2 só entra se já configurado no ambiente (sem segredo novo);
-    não configurado -> r2_get/r2_put None (prova só B2, honesta).
+    não configurado -> r2_* None e a prova é fail-closed
+    (ok=False, zero gravação — item 7, sem prova só-B2).
     """
     esp = espelho or _espelho_padrao
     adaptadores = {
@@ -108,6 +148,8 @@ def criar_adaptadores(b2_baixar, b2_salvar, b2_listar=None,
         "b2_put": criar_b2_put(b2_salvar),
         "r2_get": None,
         "r2_put": None,
+        "r2_get_etag": None,
+        "r2_put_condicional": None,
     }
     try:
         r2_ok = bool(esp.configurado(getenv=getenv))
@@ -116,6 +158,9 @@ def criar_adaptadores(b2_baixar, b2_salvar, b2_listar=None,
     if r2_ok:
         adaptadores["r2_get"] = criar_r2_get(esp, getenv=getenv)
         adaptadores["r2_put"] = criar_r2_put(esp, getenv=getenv)
+        adaptadores["r2_get_etag"] = criar_r2_get_etag(esp, getenv=getenv)
+        adaptadores["r2_put_condicional"] = criar_r2_put_condicional(
+            esp, getenv=getenv)
     return adaptadores
 
 
@@ -130,4 +175,6 @@ def registrar_licao_real(b2_baixar, b2_salvar, problema, causa_raiz,
         adaptadores["b2_get"], adaptadores["b2_put"],
         problema, causa_raiz, solucao_aplicada, regra_preventiva,
         origem=origem, resultado=resultado,
-        r2_get=adaptadores["r2_get"], r2_put=adaptadores["r2_put"])
+        r2_get=adaptadores["r2_get"], r2_put=adaptadores["r2_put"],
+        r2_get_etag=adaptadores["r2_get_etag"],
+        r2_put_condicional=adaptadores["r2_put_condicional"])

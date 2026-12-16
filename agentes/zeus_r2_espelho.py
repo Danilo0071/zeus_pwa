@@ -838,7 +838,8 @@ def _chave_assinatura(secret_key, data_stamp):
     return _hmac_sha256(k_servico, "aws4_request")
 
 
-def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
+def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None,
+             headers_extra=None):
     """Devolve os headers da requisição assinada (sem enviar nada).
 
     ``agora``: struct_time UTC (só para testes — sem ele, usa o relógio).
@@ -861,10 +862,18 @@ def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
                    urllib.parse.quote(str(v), safe="-_.~"))
         for k, v in sorted(consulta.items()))
     hash_payload = _sha256_hex(corpo or b"")
-    headers_canonicos = (
-        "host:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n"
-        % (partes.netloc, hash_payload, amz_data))
-    headers_assinados = "host;x-amz-content-sha256;x-amz-date"
+    # Item 7 CAS: headers condicionais (If-Match/If-None-Match)
+    # entram ASSINADOS na requisição — sem assinar, o R2 pode
+    # ignorar/rejeitar e o CAS viraria PUT cego disfarçado.
+    extras = {str(k).lower(): str(v).strip()
+              for k, v in (headers_extra or {}).items() if str(v).strip()}
+    canon = {"host": partes.netloc,
+             "x-amz-content-sha256": hash_payload,
+             "x-amz-date": amz_data}
+    canon.update(extras)
+    headers_canonicos = "".join(
+        "%s:%s\n" % (k, canon[k]) for k in sorted(canon))
+    headers_assinados = ";".join(sorted(canon))
     req_canonica = "\n".join([
         method, uri_canonico, query_canonica, headers_canonicos,
         headers_assinados, hash_payload])
@@ -885,6 +894,8 @@ def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
     }
     if ctype:
         headers["Content-Type"] = ctype
+    for k, v in extras.items():
+        headers[k] = v
     if query_canonica:
         url = "%s://%s%s?%s" % (partes.scheme, partes.netloc,
                                 partes.path, query_canonica)
@@ -916,11 +927,12 @@ def _http(method, url, headers, dados=None, timeout=10):
 
 
 def _req(method, chave_ou_url, cfg, corpo=b"", ctype=None, params=None,
-         timeout=10, url_direta=False):
+         timeout=10, url_direta=False, headers_extra=None):
     """Requisição assinada. Devolve (status, headers, corpo)."""
     url = chave_ou_url if url_direta else _url_objeto(cfg, chave_ou_url)
     headers, url_final = _assinar(method, url, cfg, corpo=corpo,
-                                  ctype=ctype, params=params)
+                                  ctype=ctype, params=params,
+                                  headers_extra=headers_extra)
     return _http(method, url_final, headers, dados=corpo or None, timeout=timeout)
 
 
@@ -969,6 +981,38 @@ def put(chave, dados, ctype="application/octet-stream", cfg=None,
     _uso_registrar("a", chave,
                    len(dados or b"") if status in (200, 201) else "manter")
     return status in (200, 201)
+
+
+def put_condicional(chave, dados, etag_esperado,
+                    ctype="application/octet-stream", cfg=None,
+                    getenv=None, timeout=_TEMPO_PUT):
+    """PUT condicional CAS (item 7). Devolve (estado, etag_novo).
+
+    etag_esperado: ETag cru da leitura -> If-Match (só grava se
+    ninguém mexeu desde a leitura); None -> If-None-Match: *
+    (só cria se a chave ainda não existe). estado: "ok" (200/201),
+    "conflito" (412/409: base mudou — reler e rejuntar, NUNCA
+    repetir cego) ou "falha" (transporte/HTTP/sem config).
+    Nunca levanta; sem config é "falha" (fail-closed, sem PUT)."""
+    cfg = cfg if cfg is not None else config(getenv=getenv)
+    if cfg is None:
+        return "falha", None
+    if etag_esperado:
+        extra = {"If-Match": str(etag_esperado)}
+    else:
+        extra = {"If-None-Match": "*"}
+    status, headers, _c = _req("PUT", chave, cfg,
+                               corpo=bytes(dados or b""),
+                               ctype=ctype, timeout=timeout,
+                               headers_extra=extra)
+    _uso_registrar("a", chave,
+                   len(dados or b"") if status in (200, 201)
+                   else "manter")
+    if status in (200, 201):
+        return "ok", _etag_de(headers)
+    if status in (412, 409):
+        return "conflito", None
+    return "falha", None
 
 
 def delete(chave, cfg=None, getenv=None, timeout=_TEMPO_DELETE):
@@ -1112,6 +1156,30 @@ def espelhar_put(chave, dados, ctype="application/octet-stream", getenv=None,
     _log_uma_vez(log_fn, "falha_escrita",
                  "[R2] espelho de escrita falhou; segue só B2")
     return False
+
+
+def espelhar_put_condicional(chave, dados, etag_esperado,
+                             ctype="application/octet-stream",
+                             getenv=None, log_fn=None,
+                             timeout=_TEMPO_PUT):
+    """put_condicional com teto/config. (estado, etag_novo).
+
+    Sem R2 configurado ou no teto: ("falha", None) — fail-closed
+    (item 7: sem R2 NÃO grava cego nem finge espelho)."""
+    if _bloqueado_por_teto(log_fn):
+        return "falha", None
+    cfg = config(getenv=getenv)
+    if cfg is None:
+        return "falha", None
+    estado, etag = put_condicional(chave, dados, etag_esperado,
+                                   ctype=ctype, cfg=cfg,
+                                   timeout=timeout)
+    if estado == "ok":
+        _log_uma_vez(log_fn, "ativo", "[R2] espelho ativo")
+    elif estado == "falha":
+        _log_uma_vez(log_fn, "falha_escrita",
+                     "[R2] espelho condicional falhou; fail-closed")
+    return estado, etag
 
 
 def espelhar_delete(chave, getenv=None, log_fn=None, timeout=_TEMPO_DELETE):
