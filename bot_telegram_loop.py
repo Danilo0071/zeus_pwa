@@ -5406,7 +5406,7 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     # 16/12 XMR grande R=14: pico +2,57 devolveu p/ +0,64 sem armar
     # (0,60R=8,4). Cerca/BE/trailing usam R teto 4,0 (R normal):
     # posicao grande cerca em USDT como a normal, nao 4x mais longe.
-    r_eff = min(r_usdt, 4.0) * (fator or 1.0)
+    r_eff = r_usdt * (fator or 1.0)  # vencedor grande deixa correr (15/12 XMR R14); cerca mantem teto
     if pnl_liquido >= 0.60 * r_eff:
         faixa = pnl_liquido / r_eff
         recuo = 0.35 if faixa < 1.5 else 0.28 if faixa < 2.0 else 0.22
@@ -5558,7 +5558,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
         # Trava de empate em R: arma em +0,20R, trava em +0,10R (cedo, Danilo 16/12). Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
-        _r_be = min(r_usdt, 4.0) if r_usdt else None  # teto R normal
+        _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
         be_gatilho = 0.20 * _r_be if _r_be else BE_GATILHO_USDT
         be_stop = 0.10 * _r_be if _r_be else BE_STOP_USDT
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
@@ -5806,6 +5806,17 @@ def _processar_pos_fechamento(simbolo, decisao=None):
            "saida_ultima_consulta_ts": None, "saida_consulta_ts": None}  # L2: limpa os flags da parcial + o cache de SEGURAR da saída analisada
     if str(motivo).startswith("STOP_LOSS"):
         mud["cooldown_ate"] = time.time() + COOLDOWN_APOS_STOP_SEG
+        try:
+            _tz = ZoneInfo("America/Sao_Paulo") if ZoneInfo else timezone.utc
+            _hoje = datetime.now(_tz).strftime("%Y-%m-%d")
+            _est0 = carregar_estado()
+            _n0 = (int(_est0.get(_k("stops_dia_n", simbolo)) or 0)
+                   if _est0.get(_k("stops_dia_data", simbolo)) == _hoje
+                   else 0)
+            mud["stops_dia_data"] = _hoje
+            mud["stops_dia_n"] = _n0 + 1
+        except Exception:
+            pass
         log(f"[Trade] STOP_LOSS: cooldown de {COOLDOWN_APOS_STOP_SEG}s antes de novas entradas.")
     else:
         mud["cooldown_ate"] = 0.0  # lucro (ou saída neutra): volta imediatamente ao Modo Varredura
@@ -8735,6 +8746,29 @@ _PLANO_REAL_CACHE = {}  # par -> (ts, vol/funding reais) cache 60s
 _PLANO_REPLANO_TS = [0.0]  # aviso visivel: nenhum plano na zona
 
 
+def _stops_hoje(simbolo):
+    """Stops da moeda hoje (America/Sao_Paulo) do estado persistido."""
+    try:
+        est = carregar_estado()
+        _tz = ZoneInfo("America/Sao_Paulo") if ZoneInfo else timezone.utc
+        hoje = datetime.now(_tz).strftime("%Y-%m-%d")
+        if est.get(_k("stops_dia_data", simbolo)) != hoje:
+            return 0
+        return int(est.get(_k("stops_dia_n", simbolo)) or 0)
+    except Exception:
+        return 0
+
+
+def _abertas_lados(abertas):
+    lados = []
+    for _p in (abertas or []):
+        try:
+            lados.append("BUY" if float(_p.get("qtd") or 0) > 0 else "SELL")
+        except Exception:
+            pass
+    return lados
+
+
 def _plano_sinal_real(par):
     """Vol/funding do mercado REAL p/ confirmar plano armado.
 
@@ -8790,6 +8824,14 @@ def _plano_sinal_real(par):
                 out["preco_real"] = float(_pi.get("markPrice") or 0.0)
             except (TypeError, ValueError):
                 pass
+        try:
+            r3 = requests.get("https://fapi.binance.com/fapi/v1/ticker/24hr",
+                              params={"symbol": par}, timeout=(4, 7))
+            if r3.status_code == 200:
+                out["variacao_24h_pct"] = float(
+                    r3.json().get("priceChangePercent") or 0.0)
+        except Exception:
+            pass
         _PLANO_REAL_CACHE[par] = (time.time(), dict(out))
         return out
     except Exception:
@@ -9042,11 +9084,19 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     agora)
                 continue
             custo = _custo_total_taxas_pct(lado, sinal.get("funding_pct"))
+            _ema200 = sinal.get("ema200_1h")
+            _dist200 = ((preco / float(_ema200) - 1.0) * 100.0
+                        if _ema200 and preco else
+                        sinal.get("ema200_dist_pct"))
             ok, motivo, rr = _PLANO_EXEC_MOD.avaliar_plano(
                 plano, preco, sinal.get("vol_ratio"),
                 sinal.get("funding_pct"), custo,
                 score=_score_fresco,
-                catalisador=sinal.get("catalisador") is True)
+                catalisador=sinal.get("catalisador") is True,
+                var_24h_pct=sinal.get("variacao_24h_pct"),
+                rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
+                stops_hoje=_stops_hoje(par),
+                abertas_lados=_abertas_lados(abertas))
             if not ok:
                 log("[PlanoExec] %s %s aguardando: %s (score fresco %s)"
                     % (lado, par, motivo, _score_fresco))
@@ -9054,7 +9104,11 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     # NA ZONA e barrado: isso e o trade parado - aviso
                     # visivel com o gate exato, nao so log.
                     _plano_aviso_visivel(
-                        par, lado, "plano_condicao",
+                        par, lado,
+                        str(motivo).split(":")[0]
+                        if str(motivo).startswith(
+                            ("localizacao", "anti_churn",
+                             "segunda_direcao")) else "plano_condicao",
                         "plano na zona barrado: %s (preco demo %.6g "
                         "preco_real %s vol %s fonte %s vol_candle %s "
                         "funding %s fonte %s)" % (
@@ -9152,12 +9206,20 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     plano, preco, sinal.get("vol_ratio"),
                     sinal.get("funding_pct"), custo,
                     score=_score_fresco,
-                    catalisador=sinal.get("catalisador") is True)
+                    catalisador=sinal.get("catalisador") is True,
+                    var_24h_pct=sinal.get("variacao_24h_pct"),
+                    rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
+                    stops_hoje=_stops_hoje(par),
+                    abertas_lados=_abertas_lados(abertas))
                 if not _ok2:
                     log("[PlanoExec] %s %s pos-troca fora da condicao: %s"
                         % (lado, par, _mot2))
                     _seguro(_registrar_nao_execucao, _job_vaga, par, lado,
-                            "zona_pos_troca", _mot2, _valores)
+                            str(_mot2).split(":")[0]
+                            if str(_mot2).startswith(
+                                ("localizacao", "anti_churn",
+                                 "segunda_direcao"))
+                            else "zona_pos_troca", _mot2, _valores)
                     _PLANO_EXEC_TENTATIVA[par] = agora - 720  # retry 180s
                     continue
                 motivo = _mot2 + " (vaga trocada de %s)" % _sai

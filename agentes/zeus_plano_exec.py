@@ -138,8 +138,69 @@ def rr_liquido(stop_pct, tp_pct, custo_pct):
     return (tp - custo) / (stop + custo)
 
 
+def motivo_localizacao(lado, var_24h_pct=None, rsi=None,
+                       ema200_dist_pct=None, catalisador=False):
+    """LONG alto / SHORT fundo barra sem catalisador (Danilo 16/12).
+    LONG: (var24h>+5% e RSI>65) ou EMA200>+3%. SHORT espelho."""
+    if catalisador is True:
+        return None
+    var, r, dist = _num(var_24h_pct), _num(rsi), _num(ema200_dist_pct)
+    lado = str(lado or "").upper()
+    if lado == "BUY":
+        if var is not None and r is not None and var > 5.0 and r > 65:
+            return ("localizacao: LONG no topo var24h %+.2f%% (>+5%%) "
+                    "e RSI %.1f (>65) sem catalisador" % (var, r))
+        if dist is not None and dist > 3.0:
+            return ("localizacao: LONG esticado EMA200 %+.2f%% (>+3%%) "
+                    "sem catalisador" % dist)
+    elif lado == "SELL":
+        if var is not None and r is not None and var < -5.0 and r < 35:
+            return ("localizacao: SHORT no fundo var24h %+.2f%% (<-5%%) "
+                    "e RSI %.1f (<35) sem catalisador" % (var, r))
+        if dist is not None and dist < -3.0:
+            return ("localizacao: SHORT esticado EMA200 %+.2f%% (<-3%%) "
+                    "sem catalisador" % dist)
+    return None
+
+
+def motivo_anti_churn(stops_hoje=None, catalisador=False):
+    """2 stops mesma moeda no dia = fora ate virar o dia ou
+    catalisador novo (INJ 16/12: 5 entradas, churn)."""
+    if catalisador is True:
+        return None
+    n = _num(stops_hoje)
+    if n is not None and n >= 2:
+        return ("anti_churn: %d stops hoje na moeda; fora ate virar "
+                "o dia ou catalisador novo" % int(n))
+    return None
+
+
+def motivo_segunda_direcao(lado, abertas_lados=None, score=None,
+                           catalisador=False):
+    """2a posicao mesma direcao so score confirmando >=3 ou
+    catalisador (correlacao: nao dobrar aposta fraca)."""
+    if catalisador is True:
+        return None
+    lado = str(lado or "").upper()
+    abertas = [str(x or "").upper() for x in (abertas_lados or [])]
+    # aceita BUY/SELL e LONG/SHORT
+    norm = {"LONG": "BUY", "SHORT": "SELL"}
+    abertas = [norm.get(x, x) for x in abertas]
+    if lado not in abertas:
+        return None
+    sc = _num(score)
+    a_favor = (sc if lado == "BUY" else -sc) if sc is not None else None
+    if a_favor is None or a_favor < 3:
+        return ("segunda_direcao: ja ha posicao %s; 2a mesma direcao "
+                "exige score confirmando >=3 ou catalisador "
+                "(score %s)" % (lado, sc))
+    return None
+
+
 def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
-                  score=None, catalisador=False):
+                  score=None, catalisador=False, var_24h_pct=None,
+                  rsi=None, ema200_dist_pct=None, stops_hoje=None,
+                  abertas_lados=None):
     """(ok, motivo, rr_liq). Plano e pre-aprovacao, mas score fresco
     fortemente contra o lado veta sem catalisador fresco (INJ -4).
     Score fraco/contra nao executa sem catalisador (16/12 churn).
@@ -163,25 +224,34 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
         if adverso > FUNDING_ADVERSO_MAX_PCT:
             return False, "funding adverso %+.4f%%/8h" % funding, None
     sc = _num(score)
-    if sc is None:
-        return False, "sem score fresco p/ plano armado", None
-    contra = -sc if plano["lado"] == "BUY" else sc
     tem_catalisador = catalisador is True or plano.get("catalisador") is True
-    if contra >= SCORE_CONTRA_FORTE and not tem_catalisador:
-        return False, ("score fresco %+g contra %s sem catalisador"
-                       % (sc, plano["lado"])), None
-    # Recuperacao 16/12 (-16,56, 16 trades): plano antecipando virada
-    # com score fraco/contra virou churn (INJ +1 reentrou, XMR -2).
-    # Sem forcar: plano so executa com score confirmando o lado
-    # (>=+2 BUY / <=-2 SELL, mesmo gate dos auto-planos) ou catalisador
-    # fresco. Score fraco = espera na zona, nao gasta entrada.
-    a_favor = sc if plano["lado"] == "BUY" else -sc
-    if a_favor < SCORE_PLANO_MIN and not tem_catalisador:
-        return False, ("score fresco %+g nao confirma %s "
-                       "(min %+d ou catalisador; espera, sem forcar)"
-                       % (sc, plano["lado"],
-                          SCORE_PLANO_MIN if plano["lado"] == "BUY"
-                          else -SCORE_PLANO_MIN)), None
+    manual = not str(plano.get("origem") or "").startswith("auto")
+    # Playbook 15/12 (auditoria 16/12): vencedores XMR score-2 e
+    # INJ score-4 entraram por plano MANUAL na zona c/ vol/funding/
+    # RR fortes; gate score>=2 teria barrado +US$ 20. Plano manual
+    # = tese estudada da ponte: zona+vol+funding+RR mandam, score
+    # NAO veta. Auto-plano (maquina) exige score confirmando.
+    if not manual:
+        if sc is None:
+            return False, "sem score fresco p/ plano auto", None
+        a_favor = sc if plano["lado"] == "BUY" else -sc
+        if a_favor < SCORE_PLANO_MIN and not tem_catalisador:
+            return False, ("score fresco %+g nao confirma %s "
+                           "(auto exige min %+d ou catalisador)"
+                           % (sc, plano["lado"],
+                              SCORE_PLANO_MIN if plano["lado"] == "BUY"
+                              else -SCORE_PLANO_MIN)), None
+    _loc = motivo_localizacao(plano["lado"], var_24h_pct, rsi,
+                              ema200_dist_pct, tem_catalisador)
+    if _loc:
+        return False, _loc, None
+    _churn = motivo_anti_churn(stops_hoje, tem_catalisador)
+    if _churn:
+        return False, _churn, None
+    _seg = motivo_segunda_direcao(plano["lado"], abertas_lados, sc,
+                                  tem_catalisador)
+    if _seg:
+        return False, _seg, None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
     if rr is None or rr < RR_LIQUIDO_MIN - 1e-9:
         return False, "RR liquido %s < 1,8x" % (
@@ -295,6 +365,21 @@ def candidato_para_plano(candidato, agora_ts=None,
             (lado == "BUY") != (score > 0)):
         return None, "score %s nao confirma %s (|score|>=%d)" % (
             score, lado, SCORE_AUTO_MIN)
+    _cat_c = c.get("catalisador")
+    _tem_cat = bool(isinstance(_cat_c, dict) and _cat_c.get("forte")) or _cat_c is True
+    _loc = motivo_localizacao(
+        lado, c.get("variacao_24h_pct"),
+        c.get("rsi_15m") if c.get("rsi_15m") is not None else c.get("rsi"),
+        c.get("ema200_dist_pct"), _tem_cat)
+    if _loc:
+        return None, _loc
+    _churn = motivo_anti_churn(c.get("stops_hoje"), _tem_cat)
+    if _churn:
+        return None, _churn
+    _seg = motivo_segunda_direcao(lado, c.get("abertas_lados"), score,
+                                  _tem_cat)
+    if _seg:
+        return None, _seg
     vol_min = _num(sug.get("vol_min")) or VOL_MIN_PADRAO
     if vol is None or vol < vol_min:
         return None, "volume %s < %.2fx" % (vol, vol_min)
