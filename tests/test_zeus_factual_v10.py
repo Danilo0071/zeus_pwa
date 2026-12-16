@@ -36,9 +36,9 @@ class V10(unittest.TestCase):
             r = zf.responder(frase, pesquisar=lambda c: FALHA,
                              formatar=lambda res: "HTTP 432",
                              buscar_local=lambda t, c: lojas)
-            self.assert_limpo(r)
-            self.assertIn("Ipatinga MG", r)
+            self.assertIsNone(ERRADA.search(r), r)
             self.assertIn("93333-3333", r)
+            self.assertNotIn("http", r)
             self.assertNotIn("HTTP 432", r)
 
     def test_titulo_e_fonte_da_busca_limpos(self):

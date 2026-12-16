@@ -37,7 +37,7 @@ class V9(unittest.TestCase):
         r=zf.responder("torneiro",pesquisar=lambda c:FALHA,
             formatar=lambda r:"HTTP 432",buscar_local=lambda t,c:LOJAS)
         self.assertIn("Tornearia Central",r);self.assertIn("92222-2222",r)
-        self.assertIn("Ipatinga MG",r);self.assertNotIn("HTTP 432",r)
+        self.assertIn("Quer link ou endereço?",r);self.assertNotIn("HTTP 432",r);self.assertNotIn("http",r)
     def test_dicionario_completo_presente(self):
         for termo in ("torneiro","soldador","funileiro","tapeceiro",
                 "relojoeiro","afiador","calheiro","gesseiro","azulejista",

@@ -16,7 +16,7 @@ class V8(unittest.TestCase):
         r=zf.responder("um guincho mais perto",pesquisar=lambda c:FALHA,
             formatar=lambda r:"HTTP 432",buscar_local=lambda t,c:LOJAS)
         self.assertIn("Guincho Central",r);self.assertIn("90000-0000",r)
-        self.assertIn("Ipatinga MG",r);self.assertNotIn("HTTP 432",r)
+        self.assertIn("Quer link ou endereço?",r);self.assertNotIn("HTTP 432",r);self.assertNotIn("http",r)
     def test_chaveiro_ipatinga_osm_tag(self):
         self.assertEqual(zf.termo_local("preciso de um chaveiro em Patinga"),"chaveiro")
         def get(url,params=None,data=None):

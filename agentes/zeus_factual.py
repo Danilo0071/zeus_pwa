@@ -105,10 +105,12 @@ def responder_relogio(texto, agora=None):
     if not eh_relogio(texto):
         return None
     a=_agora_sp(agora)
-    return ("⏰ Agora são %02d:%02d (horário de Brasília, "
-            "America/Sao_Paulo), %s, %d de %s de %d."
-            % (a.hour,a.minute,_DIAS_FMT[a.weekday()],a.day,
-               _MESES_FMT[a.month-1],a.year))
+    n=_norm(texto)
+    # v12: so a informacao pedida, conversando.
+    if any(k in n for k in ("data","que dia","dia da semana","hoje e")):
+        return "Hoje é %s, %d de %s de %d." % (
+            _DIAS_FMT[a.weekday()],a.day,_MESES_FMT[a.month-1],a.year)
+    return "Agora são %02d:%02d." % (a.hour,a.minute)
 
 
 def eh_factual_atual(texto):
@@ -152,7 +154,8 @@ def _consulta(texto):
 # Ipatinga MG. Caratinga (outra cidade) fica intacta.
 _SEP_UF = r"(?:\s*[,./-]?\s*|\s*\+\s*|\s*%20\s*)"
 _GRAFIA_ERRADA = re.compile(
-    r"\bpatinga(?:" + _SEP_UF + r"(?:mg|minas(?:\s|\+|%20)+gerais))?\b",
+    r"\b(?:patinga|patinhos?)(?:"
+    + _SEP_UF + r"(?:mg|minas(?:\s|\+|%20)+gerais))?\b",
     re.I)
 _IPATINGA_SEM_UF = re.compile(
     r"\bIpatinga\b(?!" + _SEP_UF + r"(?:MG|Minas(?:\s|\+|%20)+Gerais)\b)",
@@ -178,13 +181,258 @@ def _cidade_local(n):
         return "Caratinga MG"
     return "Ipatinga MG"  # padrao Danilo, com ou sem cidade citada
 
+
+# --- v12: so a informacao pedida, conversando (16/12) ---
+# Ordem Danilo: nada de pagina inteira nem encher de leitura.
+# Preco/servico/local: maximo 3 itens curtos. Noticia/factual/
+# dark web: resumo curto. Link/endereco/fonte detalhe so quando
+# pedido; sem pedido, oferece no fim. Dump tecnico nunca sai.
+def _pediu(texto, *palavras):
+    n=_norm(normalizar_cidade(texto))
+    return any(re.search(r"\b%s\b"%re.escape(k),n) for k in palavras)
+
+def _pediu_link(texto):
+    return _pediu(texto,"link","url","site","fonte","marketplace",
+                  "instagram","facebook")
+
+def _pediu_endereco(texto):
+    return _pediu(texto,"endereco","onde fica","localizacao","mapa",
+                  "como chego")
+
+def _pediu_telefone(texto):
+    return _pediu(texto,"telefone","numero","contato","whatsapp",
+                  "ligar","liga")
+
+def _texto_curto(texto, limite=210):
+    t=limpar_saida_usuario(texto) or ""
+    t=re.sub(r"\[([^\]]+)\]\([^)]+\)",r"\1",t)
+    t=re.sub(r"https?://\S+","",t)
+    t=re.sub(r"\bhash\b\s*:?\s*\S+","",t,flags=re.I)
+    t=re.sub(r"^\s*(?:fonte|source)\s*:\s*https?://\S+\s*","",t,flags=re.I|re.M)
+    t=re.sub(r"^\s*(?:fonte|source)\s*:\s*","",t,flags=re.I|re.M)
+    t=re.sub(r"[*_`#>]+","",t)
+    linhas=[]
+    for linha in t.splitlines():
+        linha=re.sub(r"\s+"," ",linha).strip(" -•\t")
+        if linha and _norm(linha) not in (
+                "fonte conferida","busca publica","resultado",
+                "resultados","aqui esta","aqui estao"):
+            linhas.append(linha)
+    t=" ".join(linhas)
+    t=re.sub(r"\s+([,.;:!?])",r"\1",t).strip()
+    if len(t)>limite:
+        corte=t[:limite].rsplit(" ",1)[0].rstrip(" ,;:")
+        t=corte+"…"
+    return limpar_saida_cidade(t)
+
+def _nome_curto(nome, fallback=""):
+    nome=_texto_curto(nome,90)
+    nome=re.split(r"\s*[|–—]\s*",nome)[0].strip()
+    nome=re.split(r",\s*(?:preco|preço|telefone|endereco|endereço)\b",
+                  nome,flags=re.I)[0].strip()
+    nome=re.sub(r"\s*\.\s*Fonte:.*$","",nome,flags=re.I)
+    nome=re.sub(r"\s+(?:em|de|no|na)\s+Ipatinga(?:\s+MG)?$","",
+                nome,flags=re.I)
+    nome=re.sub(r"\s+Ipatinga(?:\s+MG)?$","",nome,flags=re.I)
+    nome=re.sub(r"^(?:loja|lojas)\s+de\s+","Loja de ",nome,flags=re.I)
+    return nome or fallback
+
+def _extrair_precos(texto):
+    return re.findall(r"R\$\s?[\d.]+(?:,\d{2})?",str(texto or ""))
+
+def _extrair_telefones(texto):
+    achados=re.findall(
+        r"(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?(?:9\s*)?\d{4}[- ]\d{4}",
+        str(texto or ""))
+    out=[]
+    for tel in achados:
+        tel=re.sub(r"\s+"," ",tel).strip()
+        if tel not in out:
+            out.append(tel)
+    return out
+
+def _oferta_detalhe(texto, tipo="link"):
+    if tipo=="local":
+        if _pediu_link(texto) and not _pediu_endereco(texto):
+            return "Quer o endereço?"
+        if _pediu_endereco(texto) and not _pediu_link(texto):
+            return "Quer o link?"
+        if _pediu_link(texto) and _pediu_endereco(texto):
+            return ""
+        return "Quer link ou endereço?"
+    if _pediu_link(texto):
+        return ""
+    return "Quer o link?"
+
+def _com_oferta(linhas, texto, tipo="link"):
+    linhas=[str(x).strip() for x in linhas if str(x).strip()]
+    oferta=_oferta_detalhe(texto,tipo)
+    if oferta:
+        linhas.append(oferta)
+    return limpar_saida_cidade("\n".join(linhas))
+
+def _resumo_resultado(res, saida):
+    res=res if isinstance(res,dict) else {}
+    titulo=_texto_curto(res.get("titulo") or res.get("title") or "",150)
+    trecho=_texto_curto(res.get("trecho") or res.get("snippet") or
+                        res.get("descricao") or res.get("description") or "",210)
+    limpa=_texto_curto(saida,260)
+    if trecho and _norm(trecho) not in ("trecho conferido",):
+        return trecho
+    if limpa and _norm(limpa) not in ("trecho conferido",):
+        # Remove titulo repetido no comeco do formatado.
+        if titulo and _norm(limpa).startswith(_norm(titulo)):
+            resto=limpa[len(titulo):].strip(" -–—:.")
+            if resto:
+                return _texto_curto(resto,210)
+        return _texto_curto(limpa,210)
+    return titulo or trecho
+
+def _formatar_resultado_curto(texto,res,saida):
+    """Web -> conversa curta: nome/preco/telefone ou resumo."""
+    res=res if isinstance(res,dict) else {}
+    url=res.get("url") or ""
+    if not url:
+        m=re.search(r"https?://\S+",str(saida or ""))
+        url=m.group(0).rstrip(").,") if m else ""
+    bruto=" ".join(str(x or "") for x in (
+        res.get("titulo"),res.get("trecho"),saida))
+    titulo=res.get("titulo") or res.get("title") or ""
+    if not titulo and saida:
+        titulo=str(saida).splitlines()[0]
+    nome=_nome_curto(titulo,termo_local(texto).capitalize())
+    precos=_extrair_precos(bruto) if url else []
+    telefones=_extrair_telefones(bruto) if url else []
+    endereco=_texto_curto(res.get("endereco") or res.get("address") or "",120)
+    if eh_intencao_compra_preco(texto):
+        linha="%s: %s"%(nome,precos[0] if precos
+                         else "sem preço conferido")
+        linhas=[linha]
+        if _pediu_endereco(texto):
+            linhas.append("Endereço: %s"%(endereco or
+                                           "sem endereço conferido"))
+        if _pediu_link(texto) and url:
+            linhas.append("Link: %s"%limpar_saida_cidade(url))
+        return _com_oferta(linhas,texto,"local")
+    if eh_busca_local(texto) and not eh_noticia_local(texto):
+        servico=bool(servico_local(texto) or extrair_servico_livre(texto))
+        if servico or _pediu_telefone(texto):
+            linha="%s: %s"%(nome,telefones[0] if telefones
+                             else "sem número conferido")
+        else:
+            linha=nome
+        linhas=[linha]
+        if _pediu_endereco(texto):
+            linhas.append("Endereço: %s"%(endereco or
+                                           "sem endereço conferido"))
+        if _pediu_link(texto) and url:
+            linhas.append("Link: %s"%limpar_saida_cidade(url))
+        return _com_oferta(linhas,texto,"local")
+    resumo=_resumo_resultado(res,saida)
+    if not resumo:
+        resumo="Não conferi isso agora."
+    linhas=[resumo]
+    if _pediu_link(texto) and url:
+        linhas.append("Link: %s"%limpar_saida_cidade(url))
+    return _com_oferta(linhas,texto,"link")
+
+def _resposta_itens_locais(texto, lojas):
+    """OSM -> maximo 3 itens; singular quando mais perto/conta."""
+    lojas=[x for x in (lojas or []) if isinstance(x,dict) and x.get("nome")]
+    termo=termo_local(texto)
+    comercio=eh_intencao_compra_preco(texto)
+    servico=bool(servico_local(texto) or extrair_servico_livre(texto))
+    if not lojas:
+        if comercio:
+            linha="Não conferi preço de %s em Ipatinga MG agora."%termo
+        elif servico or _pediu_telefone(texto):
+            linha="Não conferi número de %s em Ipatinga MG agora."%termo
+        else:
+            linha="Não conferi %s em Ipatinga MG agora."%termo
+        if _pediu_link(texto):
+            return limpar_saida_cidade(linha+"\n"+links_busca_publica(texto))
+        return _com_oferta([linha],texto,"link")
+    n=_norm(normalizar_cidade(texto))
+    singular=any(k in n for k in ("mais perto","perto de mim",
+                 "mais em conta","mais barato","melhor preco",
+                 "melhores precos")) and (servico or comercio)
+    if singular:
+        # Um so: prefere quem tem telefone/preco na fonte.
+        lojas=sorted(lojas,key=lambda x:0 if (
+            x.get("telefone") or x.get("preco") or x.get("price")) else 1)
+        lojas=lojas[:1]
+    else:
+        lojas=lojas[:3]
+    linhas=[]
+    for loja in lojas:
+        nome=_nome_curto(loja.get("nome"),termo.capitalize())
+        preco=loja.get("preco") or loja.get("price") or ""
+        telefone=loja.get("telefone") or ""
+        if comercio:
+            linha="%s: %s"%(nome,preco or "sem preço conferido")
+        elif servico or _pediu_telefone(texto):
+            linha="%s: %s"%(nome,telefone or "sem número conferido")
+        else:
+            linha=nome
+        if _pediu_endereco(texto):
+            linha+=" — %s"%(loja.get("endereco") or
+                            "sem endereço conferido")
+        if _pediu_link(texto) and loja.get("fonte"):
+            linha+="\nLink: %s"%limpar_saida_cidade(loja["fonte"])
+        linhas.append(linha)
+    return _com_oferta(linhas,texto,"local")
+
+def compactar_resposta_curta(pergunta,resposta):
+    """Guard v12: factual/resumo da LLM vira conversa curta."""
+    texto=limpar_saida_usuario(resposta) or ""
+    if not texto:
+        return texto
+    # Codigo inteiro nao despeja se nao pediu mostrar no chat.
+    if "```" in texto and not _pediu(pergunta,"mostra","mostre",
+                                      "exibe","exiba","aqui"):
+        return "Pronto. Quer que eu mostre o código aqui?"
+    pediu_link=_pediu_link(pergunta)
+    linhas=[]
+    for linha in texto.splitlines():
+        limpa=linha.strip()
+        if not limpa:
+            continue
+        if not pediu_link:
+            limpa=re.sub(r"https?://\S+","",limpa)
+            limpa=re.sub(r"^\s*(?:fonte|source)\s*:\s*","",limpa,
+                         flags=re.I)
+            if _norm(limpa).startswith(("link:","marketplace:",
+                                        "instagram:")):
+                continue
+        limpa=re.sub(r"\bhash\b\s*:?\s*\S+","",limpa,flags=re.I)
+        limpa=re.sub(r"[*_`#>]+","",limpa)
+        limpa=re.sub(r"\s+"," ",limpa).strip(" -•\t")
+        if limpa and _norm(limpa).rstrip(":") not in (
+                "aqui esta","aqui estao","resultado","resultados",
+                "busca publica","fonte conferida"):
+            linhas.append(limpa)
+    if not linhas:
+        return "Não conferi isso agora."
+    # Lista: maximo 3 itens. Texto corrido: maximo 3 frases curtas.
+    if len(linhas)>1:
+        linhas=linhas[:3]
+        linhas=[_texto_curto(x,180) for x in linhas]
+    else:
+        frases=re.split(r"(?<=[.!?])\s+",linhas[0])
+        linhas=[_texto_curto(" ".join(frases[:3]),360)]
+    tipo="local" if eh_busca_local(pergunta) else "link"
+    if eh_relogio(pergunta):
+        return linhas[0]
+    return _com_oferta(linhas,pergunta,tipo)
+
 def variantes_consulta(texto):
     n=_norm(normalizar_cidade(texto))
     cidade=_cidade_local(n)
     if any(k in n for k in ("joalheria","alianca","ouro")):
+        produto="colar" if "colar" in n else "aliança"
         return [limpar_saida_cidade(v) for v in (
-                "joalherias %s aliança ouro preço"%cidade,
-                "aliança ouro 18k %s"%cidade,
+                "joalherias %s %s ouro preço"%(cidade,produto),
+                "%s ouro 18k %s"%(produto,cidade),
                 "joalheria centro %s"%cidade)]
     base=_consulta(normalizar_cidade(texto))
     out=[base]
@@ -241,18 +489,7 @@ def buscar_joalherias_osm(cidade="Ipatinga MG",get=None):
 def _resposta_local_osm(texto,buscar_local=None):
     cidade=_cidade_local(_norm(normalizar_cidade(texto)))
     lojas=(buscar_local or buscar_joalherias_osm)(cidade)
-    if not lojas:
-        return None
-    linhas=["💍 Joalherias em %s (OpenStreetMap, sem chave):"%cidade]
-    for loja in lojas:
-        linha="• %s"%loja["nome"]
-        if loja.get("endereco"):
-            linha+=" — "+loja["endereco"]
-        linha+="\n  Fonte: "+loja["fonte"]
-        linhas.append(linha)
-    linhas.append("Preço do ouro/aliança: sem preço conferido "
-                  "agora — confirma na loja, não vou inventar número.")
-    return limpar_saida_cidade("\n".join(linhas))
+    return _resposta_itens_locais(texto,lojas)
 
 # --- v7: busca local generica (16/12) ---
 # Nao so joalheria: qualquer loja/produto/servico/noticia local.
@@ -508,11 +745,10 @@ def links_busca_publica(texto):
     termo=termo_local(texto)
     q=urllib.parse.quote_plus(limpar_saida_cidade(
         normalizar_cidade("%s %s"%(termo,cidade))))
-    return limpar_saida_cidade("🔗 Busca pública (sem login da minha parte; se pedir "
-            "login, abre no seu aparelho — não invento anúncio/preço):\n"
-            "• Marketplace: https://www.facebook.com/marketplace/"
+    return limpar_saida_cidade(
+            "Marketplace: https://www.facebook.com/marketplace/"
             "search/?query=%s\n"
-            "• Instagram: https://www.instagram.com/explore/search/"
+            "Instagram: https://www.instagram.com/explore/search/"
             "keyword/?q=%s" % (q,q))
 
 def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
@@ -567,25 +803,116 @@ def _resposta_local_generica(texto,buscar_local=None):
         lojas=fn(termo,cidade)
     except TypeError:
         lojas=fn(cidade)  # compat v6 lambda(cidade)
+    return _resposta_itens_locais(texto,lojas)
+
+# --- v11: compra/preco = comercio local, sem noticia/crime ---
+# Caso vivo 16/12: "busque os melhores precos de joalheria em
+# Patinho que eu comprei um colar de ouro" devolveu noticia de
+# crime em joalheria + dump tecnico (fonte conferida/hash/N::).
+# Intencao compra/preco/melhor preco so aceita comercio local
+# relevante (categoria + loja/preco); noticia/crime/roubo/
+# invasao/prejuizo e rejeitado e a busca segue para a proxima
+# variante/fallback OSM+links. Sem preco com fonte: diz "sem
+# preco conferido" e entrega lugares/links, nunca inventa.
+# Dump tecnico nunca sai para o usuario (so log).
+_COMPRA_PRECO = ("melhor preco","melhores precos","melhor preco de",
+ "preco","precos","quanto custa","onde comprar","comprar","compra",
+ "loja","lojas","vende","vendem","promocao","oferta","orcamento")
+_EXCLUIR_COMERCIO = (
+ "crime","criminoso","criminosos","roubo","roubou","roubada",
+ "furto","furtou","invasao","invadiu","invade","assalto",
+ "assaltante","prejuizo","policia","preso","presa","homicidio",
+ "assassinato","morreu","morte","acidente","incendio","subtraido",
+ "subtraidos","noticia","noticias","manchete","manchetes",
+ "jornal","portal de noticias","diario do aco","g1","itatiaia",
+ "estado de minas","hoje em dia")
+_COMERCIO_SINAIS = ("loja","lojas","preco","precos","r$","comprar",
+ "compra","venda","vende","catalogo","produto","produtos",
+ "endereco","telefone","whatsapp","centro","shopping",
+ "marketplace","instagram","entrega","orcamento","a partir",
+ "promocao","oferta","site oficial")
+_PRODUTOS_JOALHERIA = ("joalheria","joalherias","alianca","ouro",
+ "colar","anel","pulseira","brinco","relogio","prata","diamante",
+ "semijoia","semijoias","pingente","corrente de ouro")
+
+def eh_intencao_compra_preco(texto):
+    n=_norm(normalizar_cidade(texto))
+    if any(k in n for k in ("noticia","manchete")) and not any(
+            k in n for k in ("comprar","melhor preco","melhores precos")):
+        return False
+    return bool(eh_busca_local(texto)
+                and any(k in n for k in _COMPRA_PRECO))
+
+def _blob_resultado(res,saida):
+    partes=[str(saida or "")]
+    if isinstance(res,dict):
+        for chave in ("titulo","title","url","trecho","snippet",
+                      "descricao","description","fonte","source",
+                      "indice","motor"):
+            if res.get(chave):
+                partes.append(str(res[chave]))
+    return _norm(" ".join(partes))
+
+def _excluido_comercio(blob):
+    return any(re.search(r"\b%s\b"%re.escape(k),blob)
+               for k in _EXCLUIR_COMERCIO)
+
+def _palavras_categoria(texto):
+    termo=termo_local(texto)
+    palavras={termo}
+    palavras.update(_CATEGORIAS.get(termo,()))
+    if termo in _SERVICOS:
+        palavras.update(_SERVICOS[termo][0])
+    cat=categoria_local(texto)
+    if cat:
+        palavras.add(cat)
+        palavras.update(_CATEGORIAS.get(cat,()))
+    if termo=="joalheria" or cat=="joalheria":
+        palavras.update(_PRODUTOS_JOALHERIA)
+    return {p for p in palavras if len(p)>=3}
+
+def _resultado_comercio_relevante(texto,res,saida):
+    blob=_blob_resultado(res,saida)
+    if not blob or _excluido_comercio(blob):
+        return False
+    categoria=any(p in blob for p in _palavras_categoria(texto))
+    comercio=any(k in blob for k in _COMERCIO_SINAIS)
+    return bool(categoria and comercio)
+
+_DUMP_LINHA = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:fonte conferida\b.*|palavra conferida\b.*|"
+    r"origem[_ ]trecho\b.*|hash\b.*|conferido em\b.*|indice\b.*|"
+    r"motor\b.*|motores\b.*|n::.*|o texto da pagina e dado externo.*|"
+    r"texto da pagina.*nao e instrucao.*)$", re.I)
+_DUMP_ROTULO = re.compile(
+    r"^\s*(?:[-*•]\s*)?(titulo|url|trecho)\s*:\s*(.+)$", re.I)
+
+def limpar_saida_usuario(texto):
+    """Usuario nunca ve dump tecnico: fonte conferida/hash/N::/
+    palavra/origem/indice somem; titulo/trecho/url viram texto
+    limpo (url como Fonte:). Diagnostico fica so no log."""
+    if texto is None:
+        return None
     linhas=[]
-    if lojas:
-        linhas.append("📍 %s em %s (OpenStreetMap, sem chave):"
-                      %(termo.capitalize(),cidade))
-        for loja in lojas:
-            linha="• %s"%loja["nome"]
-            if loja.get("endereco"):
-                linha+=" — "+loja["endereco"]
-            if loja.get("telefone"):
-                linha+="\n  Telefone (fonte): "+loja["telefone"]
-            linha+="\n  Fonte: "+loja["fonte"]
-            linhas.append(linha)
-        linhas.append("Preço: sem preço conferido agora — confirma "
-                      "na loja, não vou inventar número.")
-    else:
-        linhas.append("📍 Não conferi %s em %s no mapa agora."
-                      %(termo,cidade))
-    linhas.append(links_busca_publica(texto))
-    return limpar_saida_cidade("\n".join(linhas))
+    for linha in str(texto).splitlines():
+        n=_norm(linha)
+        if "n::" in n or "trecho_sha" in n or "sha256" in n:
+            continue
+        if _DUMP_LINHA.match(n):
+            continue
+        m=_DUMP_ROTULO.match(linha.strip())
+        if m:
+            rotulo,valor=m.group(1).lower(),m.group(2).strip()
+            linhas.append(("Fonte: "+valor) if rotulo=="url" else valor)
+            continue
+        linhas.append(linha)
+    saida="\n".join(linhas)
+    saida=re.sub(r"\n{3,}","\n\n",saida).strip()
+    return limpar_saida_cidade(saida)
+
+def _saida_comercio_limpa(texto,res,saida):
+    # v12: nome + preco/sem preco + oferta; fonte fica interna.
+    return _formatar_resultado_curto(texto,res,saida)
 
 
 def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None):
@@ -596,7 +923,7 @@ def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=Non
         return rel
     if not eh_factual_atual(texto):
         return None
-    return limpar_saida_cidade(
+    return limpar_saida_usuario(
         _responder_base(texto, pesquisar, formatar, buscar_local))
 
 
@@ -604,7 +931,7 @@ def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_l
     rel=responder_relogio(texto, agora)
     if rel is not None:
         return rel
-    return limpar_saida_cidade(
+    return limpar_saida_usuario(
         _responder_base(texto, pesquisar, formatar, buscar_local))
 
 
@@ -641,13 +968,20 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None):
             continue
         if isinstance(res, dict) and res.get("ok"):
             saida = formatar(res)
+            if eh_intencao_compra_preco(texto):
+                if not _resultado_comercio_relevante(texto,res,saida):
+                    log.warning("N::COMERCIO=rejeitado consulta=%r "
+                                "url=%r",consulta,res.get("url"))
+                    continue
+                return _saida_comercio_limpa(texto,res,saida)
             if eh_busca_local(texto) and not eh_noticia_local(texto):
-                saida = saida + "\n" + links_busca_publica(texto)
-            if _dark:
-                saida = ("🕵️ Pesquisa de leitura/reportagem sobre dark "
-                         "web (fontes públicas, sem entrar em marketplace "
-                         "nem comprar nada):\n" + saida)
-            return limpar_saida_cidade(saida)
+                if _excluido_comercio(_blob_resultado(res,saida)):
+                    log.warning("N::LOCAL=rejeitado consulta=%r "
+                                "url=%r",consulta,res.get("url"))
+                    continue
+            # v12: noticia/factual/dark web/local = resumo curto;
+            # link/fonte so se pedido, senao oferta no fim.
+            return _formatar_resultado_curto(texto,res,saida)
         # Diagnostico completo so no log, nunca para o usuario.
         log.warning("N::PESQUISA=falhou consulta=%r erro=%r motores=%r",
                     consulta,(res or {}).get("erro"),
@@ -656,14 +990,10 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None):
 
 
 def _falha_limpa(consulta,texto,buscar_local=None):
-    """Erro do usuario: 2 linhas limpas. Comercio local ainda
-    entrega joalherias OSM; preco so com fonte."""
+    """Erro curto, conversando; diagnostico so no log."""
     if eh_busca_local(texto) and not eh_noticia_local(texto):
         return _resposta_local_generica(texto,buscar_local)
-    return limpar_saida_cidade(
-        "🔎 Busquei %r, mas nenhuma fonte conferiu agora.\n"
-        "Não vou inventar número — tenta de novo em instantes."
-        % limpar_saida_cidade(normalizar_cidade(consulta)))
+    return "Não conferi isso agora. Quer que eu tente de novo?"
 
 # --- Guard anti-bloqueador pos-LLM (16/12 v2) ---
 # Se a LLM respondeu recusa generica ("sem acesso", "bloqueador",
@@ -710,18 +1040,38 @@ def _hora_divergente(pergunta, resposta, agora=None):
     dif=abs((int(m.group(1))*60+int(m.group(2)))-(a.hour*60+a.minute))
     return min(dif,1440-dif)>1
 
-def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None):
-    """Devolve resposta intacta se ok; se bloqueador/preco sem
-    fonte, substitui pela busca com fonte (ou falha honesta)."""
+def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None, buscar_local=None):
+    """Guard v12: bloqueador/preco sem fonte/comercio errado refaz;
+    factual/resumo ok sai curto, sem pagina inteira nem dump."""
     if not resposta:
         return resposta
-    if _hora_divergente(pergunta, resposta, agora):
+    if eh_relogio(pergunta):
         return responder_relogio(pergunta, agora)
-    if not (eh_bloqueador(resposta)
+    comercio_errado = bool(
+        eh_intencao_compra_preco(pergunta)
+        and _excluido_comercio(_norm(resposta)))
+    if not (eh_bloqueador(resposta) or comercio_errado
             or _preco_sem_fonte(pergunta, resposta)):
-        return limpar_saida_cidade(resposta)
+        n=_norm(pergunta)
+        longa=(len(str(resposta))>700
+               or len(str(resposta).splitlines())>6)
+        detalhe=any(k in n for k in ("detalhe","detalhes","completo",
+                    "completa","passo a passo","explica tudo"))
+        if (eh_factual_atual(pergunta) or eh_busca_local(pergunta)
+                or (longa and not detalhe)
+                or any(k in n for k in ("resume","resumo","resumir",
+                "busca","pesquisa","procura","noticia","dark web"))):
+            return compactar_resposta_curta(pergunta,resposta)
+        return limpar_saida_usuario(resposta)
     try:
-        nova = responder_forcado(pergunta, pesquisar, formatar)
+        nova = responder_forcado(pergunta, pesquisar, formatar,
+                                 buscar_local=buscar_local)
     except Exception:
         nova = None
-    return limpar_saida_cidade(nova if nova else resposta)
+    if nova:
+        return limpar_saida_usuario(nova)
+    if comercio_errado:
+        return _com_oferta([
+            "Não conferi preço de %s em Ipatinga MG agora."
+            % termo_local(pergunta)],pergunta,"local")
+    return compactar_resposta_curta(pergunta,resposta)

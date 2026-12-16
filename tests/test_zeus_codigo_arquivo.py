@@ -36,7 +36,7 @@ def test_llm_codigo_invalido_erro_honesto_sem_arquivo():
     r = cod.gerar("escreve um codigo Python de calculadora",
                   llm_fn=lambda p, papel: "def quebrado(:")
     assert not r["ok"] and "bytes" not in r
-    assert "py_compile" in r["texto"]
+    assert "conferência" in r["texto"]
 
 
 def test_llm_codigo_valido_entrega():

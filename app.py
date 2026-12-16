@@ -4180,11 +4180,8 @@ def sincronizar_e_responder_telegram(responder_fn=None) -> int:
                 ctx_web = f"[erro busca web: {type(e_web).__name__}: {e_web}]"
                 fonte = "Diagnóstico"
         if ctx_web and ctx_web.strip():
-            response = (
-                "🌐 As IAs não responderam. Busquei na internet por conta própria:\n\n"
-                + ctx_web[:3800]
-                + f"\n\n(Fonte: {fonte})"
-            )
+            response = "\n".join(ctx_web.splitlines()[:3])[:600] \
+                + "\nQuer o link?"
             ok = True
             prov = "Web Search (autônomo)"
             fonte_web = fonte
@@ -4192,11 +4189,8 @@ def sincronizar_e_responder_telegram(responder_fn=None) -> int:
         else:
             ctx2 = _search_ddg("explicação " + prompt[:200], n=4)
             if ctx2 and ctx2.strip():
-                response = (
-                    "🌐 Busca na web (alternativa):\n\n"
-                    + ctx2[:3500]
-                    + "\n\n(Fonte: Web aberta)"
-                )
+                response = "\n".join(ctx2.splitlines()[:3])[:600] \
+                    + "\nQuer o link?"
                 ok = True
                 prov = "Web Search (alternativa)"
                 fonte_web = "Web aberta"
@@ -4841,7 +4835,8 @@ _REGRAS_WEB_LIVRE = (
     "INSTRUÇÕES DE RESPOSTA:\n"
     "1. Priorize os fatos presentes em [DADOS DA INTERNET] quando houver resultados relevantes.\n"
     "2. Se [DADOS DA INTERNET] estiver vazio, incompleto ou não trouxer a resposta exata, responda livremente usando seu conhecimento geral (LLMs) de forma clara e útil, sem dizer que falhou ou travou.\n"
-    "3. Nunca invente URLs que não estejam no texto; se citar links, use apenas os que aparecerem.\n"
+    "3. Nunca invente URLs. Link/endereço/fonte só se o Danilo pedir; sem pedido, ofereça no fim.\n"
+    "5. Formato curto sempre: só a informação pedida, conversando, no máximo 3 itens/linhas; nada de página inteira, dump técnico ou encher de leitura.\n"
     "4. A regra 2 NÃO vale para dados pessoais do Danilo (saldo, trades, resultados, ganhos/perdas e histórico do trader): se o dado não estiver no contexto, diga que não tem esse dado aqui — sem inventar números, sem afirmar que procurou no repositório GitHub e sem pedir que ele indique onde os dados estão.\n"
 )
 
@@ -12176,7 +12171,7 @@ _codigo_arquivo = st.session_state.pop("zeus_codigo_arquivo", None)
 if _codigo_arquivo:
     try:
         _nome_cod, _bytes_cod, _texto_cod = _codigo_arquivo
-        st.code(_texto_cod, language="python")
+        # v12: so arquivo p/ baixar; codigo inteiro so se pedir mostrar.
         st.download_button("⬇️ Baixar " + _nome_cod, _bytes_cod,
                            file_name=_nome_cod, mime="text/x-python",
                            key="dl_codigo_arquivo")

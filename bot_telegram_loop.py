@@ -19024,12 +19024,11 @@ def _assistente_responder_interno(texto, chat_id):
         if _res_cod.get("ok"):
             if _tg_enviar_documento(_res_cod["nome"],
                                     _res_cod["bytes"], chat_id):
-                return ("🐍 Pronto: enviei o arquivo %s acima, "
-                        "conferido no py_compile.\n\n```python\n%s```"
-                        % (_res_cod["nome"], _res_cod["codigo"]))
-            return ("⚠️ Gerei e conferi o código, mas o Telegram "
-                    "recusou o arquivo. Segue o código:\n\n"
-                    "```python\n%s```" % _res_cod["codigo"])
+                return ("Pronto: enviei o arquivo %s acima. "
+                        "Quer que eu mostre o código aqui?"
+                        % _res_cod["nome"])
+            return ("Gerei o código, mas o Telegram recusou o "
+                    "arquivo. Quer que eu mostre o código aqui?")
         return _res_cod["texto"]
 
     # FACTUAL/ATUAL (16/12): clima/busca com fonte antes da LLM.

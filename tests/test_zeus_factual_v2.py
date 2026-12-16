@@ -37,15 +37,17 @@ class TestV2(unittest.TestCase):
             formatar=_fmt)
         self.assertIn("dark web", visto["c"].lower())
         self.assertIn("noticias recentes", visto["c"])
-        self.assertIn("leitura/reportagem", r)
-        self.assertIn("hash", r)
+        self.assertIn("trecho conferido", r)
+        self.assertNotIn("hash", r)
+        self.assertIn("Quer o link?", r)
         self.assertNotIn("42.979", r)
 
     def test_guard_bloqueador_substitui_por_busca(self):
         r = zeus_factual.aplicar_guard(
             "últimas novidades da dark web IA cripto", RECUSA,
             pesquisar=_pesq_ok, formatar=_fmt)
-        self.assertIn("Fonte:", r)
+        self.assertIn("trecho conferido", r)
+        self.assertNotIn("Fonte:", r)
         self.assertNotIn("não disponho", r.lower())
         self.assertNotIn("42.979", r)
 
@@ -54,15 +56,18 @@ class TestV2(unittest.TestCase):
             "qual o preço do bitcoin agora?",
             "O BTC está R$ 42.979,80 na Binance.",
             pesquisar=_pesq_ok, formatar=_fmt)
-        self.assertIn("Fonte:", r)
+        self.assertIn("trecho conferido", r)
+        self.assertNotIn("Fonte:", r)
         self.assertNotIn("42.979", r)
 
     def test_guard_resposta_ok_intacta(self):
         ok = "Fonte: https://x.com BTC a US$ 90.000 hash abc"
-        self.assertEqual(
-            zeus_factual.aplicar_guard("preço do bitcoin agora?", ok,
+        r = zeus_factual.aplicar_guard("preço do bitcoin agora?", ok,
                                        pesquisar=_pesq_ok,
-                                       formatar=_fmt), ok)
+                                       formatar=_fmt)
+        self.assertIn("US$ 90.000", r)
+        self.assertNotIn("https://", r); self.assertNotIn("hash", r)
+        self.assertIn("Quer o link?", r)
         conversa = "Tudo bem por aqui, mortal."
         self.assertEqual(
             zeus_factual.aplicar_guard("oi Zeus, tudo bem?", conversa),

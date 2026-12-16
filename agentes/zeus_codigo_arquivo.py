@@ -186,9 +186,8 @@ def gerar(texto, llm_fn=None):
     if "sonar" in n:
         codigo = _CODIGO_SONAR
         if "wifi" in n or "wi-fi" in n or "parede" in n:
-            aviso = ("Entreguei um sonar genérico simulado em tempo "
-                     "real. Leitura de pessoa pelo Wi-Fi através de "
-                     "parede eu não implemento.\n")
+            aviso = ("Sonar simulado pronto. Leitura pelo Wi-Fi "
+                     "através de parede eu não implemento. ")
     elif any(t in n for t in ("clima", "sensacao termica",
                               "temperatura", "previsao do tempo")):
         codigo = _CODIGO_CLIMA
@@ -205,29 +204,31 @@ def gerar(texto, llm_fn=None):
             codigo = _extrair_codigo(bruto)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "erro": "LLM falhou: %s" % exc,
-                    "texto": "❌ Não consegui gerar o código agora "
-                             "(%s). Não vou entregar arquivo "
-                             "quebrado." % type(exc).__name__}
+                    "texto": "Não consegui gerar o código agora. "
+                             "Quer que eu tente de novo?"}
     else:
         return {"ok": False, "erro": "sem llm_fn",
-                "texto": "❌ Não consegui gerar o código agora. "
-                         "Não vou entregar imagem no lugar."}
+                "texto": "Não consegui gerar o código agora. "
+                         "Quer que eu tente de novo?"}
     ok, erro = _compila(codigo)
     if not ok:
         return {"ok": False, "erro": erro,
-                "texto": "❌ O código gerado não passou no "
-                         "py_compile (%s). Não entrego arquivo "
-                         "quebrado — pede de novo que eu refaço."
-                         % erro[:200]}
+                "texto": "O código não passou na conferência. "
+                         "Quer que eu refaça?"}
     nome = _slug(texto) + ".py"
+    # v12: arquivo entregue, codigo inteiro so se pedir mostrar.
+    mostrar = any(k in n for k in ("mostra","mostre","exibe",
+                                   "exiba","no chat","aqui"))
+    texto_curto = aviso + "Pronto: arquivo `%s` para baixar." % nome
+    if mostrar:
+        texto_curto += "\n\n```python\n%s```" % codigo
+    else:
+        texto_curto += " Quer que eu mostre o código aqui?"
     return {
         "ok": True,
         "nome": nome,
         "mime": "text/x-python",
         "codigo": codigo,
         "bytes": codigo.encode("utf-8"),
-        "texto": (aviso + "🐍 Pronto, mortal: código Python "
-                  "gerado e conferido no py_compile. Arquivo "
-                  "`%s` para baixar abaixo.\n\n```python\n%s```"
-                  % (nome, codigo)),
+        "texto": texto_curto,
     }
