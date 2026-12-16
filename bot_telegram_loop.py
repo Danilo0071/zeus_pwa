@@ -1262,16 +1262,6 @@ def _b2_salvar_b2(nome_arquivo, dados):
 
 
 def b2_salvar(nome_arquivo, dados):
-    # Item 7: memoria/licoes.json so pelo escritor canonico (uniao B2+R2 + CAS)
-    if str(nome_arquivo) == "memoria/licoes.json":
-        try:
-            from zeus_b2_regra import escrita_canonica_licoes_ativa
-            _canonica = bool(escrita_canonica_licoes_ativa())
-        except Exception:
-            _canonica = False
-        if not _canonica:
-            log("[Item7] RECUSADO memoria/licoes.json fora do CAS")
-            return False
     # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
     # A recusa é POLÍTICA: não cai para o R2 — a allowlist vale nos dois lados.
     try:
@@ -20409,6 +20399,33 @@ def tratar_update(att):
     if _resp_auto is not None:
         _tg_responder_com_voz(_resp_auto, chat_id)
         return
+    # FACTUAL RETRY (16/12 v16): "Sim"/"Não" apos a oferta factual
+    # "Quer que eu tente de novo?" responde a ESSA oferta (repete a
+    # ultima pergunta factual do chat) e NAO cai nas propostas MIS
+    # pendentes. So chat; trader intocado. Sem oferta ativa, segue
+    # o sim/nao de proposta abaixo como antes.
+    try:
+        from agentes import zeus_factual as _fat16
+        _retry_factual = bool(
+            _fat16.tem_retry_pendente(chat_id)
+            and _fat16.eh_resposta_retry(texto))
+    except Exception:
+        _retry_factual = False
+    if _retry_factual:
+        try:
+            _resp_retry = _fat16.responder(texto, chat_id=chat_id)
+        except Exception:
+            _resp_retry = None
+        if _resp_retry is not None:
+            _resp_retry = _guard_factual_bot(
+                texto, _resp_retry, chat_id=chat_id)
+            try:
+                _tg_historico_registrar_turno(
+                    chat_id, texto, _resp_retry)
+            except Exception:
+                pass
+            _tg_responder_com_voz(_resp_retry, chat_id)
+            return
     if _CONF_HONESTO_MOD is not None and _CONF_HONESTO_MOD.interpretar_decisao(texto) is not None:
         # "sim"/"não" decide a ÚNICA proposta pendente; sem pendente (ou
         # com várias, ou sem orquestrador) devolve None e a mensagem segue
