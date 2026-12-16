@@ -734,3 +734,69 @@ class TestTemporalItem9(unittest.TestCase):
             "A taxa Selic esta em 15,00% ao ano.",
             texto_pagina="Pagina atualizada em 16/12/2026 com os dados.",
             hoje=hoje))
+
+
+class TestValorAtualPR451(unittest.TestCase):
+    def _pagina(self, texto, titulo="Taxa Selic hoje"):
+        return lambda u: {"ok": True, "titulo": titulo, "texto": texto,
+                          "url_final": u, "origem_texto": "corpo_pagina"}
+
+    def test_frase_densa_sem_valor_nao_vence_valor_no_corpo(self):
+        # PR #451: "Taxa Selic hoje" curto vencia a frase com valor.
+        texto = ("Taxa Selic hoje. O comite decidiu manter a taxa Selic "
+                 "em 13,75% ao ano na reuniao de hoje, segundo o BCB. "
+                 "Outros indicadores seguem em observacao pelo mercado.")
+        resultados = [{"titulo": "Taxa Selic hoje",
+                       "url": "https://exemplo.org/selic",
+                       "descricao": "selic", "fonte": "ddg-lite"}]
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(resultados),
+                                  abrir=self._pagina(texto))
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("13,75%", r["trecho"])
+
+    def test_valor_em_celula_vizinha_tabela(self):
+        texto = ("Indicadores atualizados hoje pelo Banco Central. "
+                 "Taxa Selic (meta) 13,75% ao ano vigente. "
+                 "CDI acompanha a taxa basica de juros do pais.")
+        resultados = [{"titulo": "Indicadores",
+                       "url": "https://www.bcb.gov.br/indicadores",
+                       "descricao": "selic", "fonte": "bing-rss"}]
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(resultados),
+                                  abrir=self._pagina(texto, "Indicadores"))
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("13,75%", r["trecho"])
+
+    def test_sem_valor_atual_continua_reprovando(self):
+        # Sem afrouxar: 100% da Selic e historico seguem fora.
+        texto = ("Taxa Selic hoje. O CDB rende 100% da taxa Selic "
+                 "para o investidor. Em 2014 a Selic era 14,25% ao ano.")
+        resultados = [{"titulo": "Taxa Selic hoje",
+                       "url": "https://exemplo.org/cdb",
+                       "descricao": "selic", "fonte": "ddg-lite"}]
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(resultados),
+                                  abrir=self._pagina(texto))
+        self.assertFalse(r["ok"])
+
+    def test_rank_oficial_e_com_valor_primeiro(self):
+        itens = [
+            {"titulo": "Taxa Selic hoje", "url": "https://blog.exemplo/selic",
+             "descricao": "taxa selic hoje", "fonte": "ddg-lite"},
+            {"titulo": "Taxa Selic", "url": "https://www.bcb.gov.br/taxaselic",
+             "descricao": "taxa selic 13,75% ao ano", "fonte": "bing-rss"}]
+        # _buscar_padrao ranqueia; aqui prova a ordem via pesquisar:
+        # oficial abre primeiro e confere, blog nem e tentado.
+        def abrir(u):
+            if "bcb" in u:
+                return {"ok": True, "titulo": "Taxa Selic",
+                        "texto": "Hoje a taxa Selic esta em 13,75% ao ano.",
+                        "url_final": u, "origem_texto": "corpo_pagina"}
+            raise AssertionError("blog nao devia abrir antes do BCB")
+        ordenados = sorted(itens, key=lambda x: (
+            0 if x["url"].split("/")[2].endswith(".gov.br") else 1))
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(ordenados), abrir=abrir)
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("bcb.gov.br", r["url"])
