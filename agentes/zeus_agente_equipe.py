@@ -935,18 +935,20 @@ class AgenteEquipe:
             r = executar(alvo, conhecidos)
         except Exception as exc:
             r = {"ok": False, "erro": "%s: %s" % (type(exc).__name__, exc)}
-        if not isinstance(r, dict) or not r.get("ok"):
-            self._comentar(
-                "Verificacao somente leitura falhou: %s. "
-                "Gravacoes tentadas: %s. Nada gravado."
-                % (str((r or {}).get("erro") or "sem confirmacao")[:300],
-                   (r or {}).get("gravacoes_tentadas")), cid)
-            return "verificacao_licao_erro"
-        linhas = ["Verificacao SOMENTE LEITURA da licao %s: ok=True "
-                  "fonte=%s gravacoes_tentadas=%s"
-                  % (alvo, r.get("fonte_alvo"),
-                     r.get("gravacoes_tentadas")),
-                  "Campos alvo: %s" % (r.get("campos_alvo"),)]
+        if not isinstance(r, dict):
+            r = {"ok": False, "erro": "sem confirmacao"}
+        # Sem campo bruto (Toqi 21:45): so presenca/tamanho/hash por
+        # fonte; parcial sai rotulado, nunca como ok.
+        linhas = ["Verificacao SOMENTE LEITURA da licao %s: ok=%s "
+                  "ok_alguma_fonte=%s ok_ambas_fontes=%s "
+                  "campos_iguais_r2_b2=%s gravacoes_tentadas=%s erro=%s"
+                  % (alvo, r.get("ok"), r.get("ok_alguma_fonte"),
+                     r.get("ok_ambas_fontes"),
+                     r.get("campos_iguais_r2_b2"),
+                     r.get("gravacoes_tentadas"),
+                     str(r.get("erro") or "")[:200]),
+                  "Campos alvo (so hash/tamanho): %s"
+                  % (r.get("campos_alvo_resumo"),)]
         for nome in ("r2", "b2"):
             f = (r.get("fontes") or {}).get(nome) or {}
             linhas.append(
@@ -961,7 +963,8 @@ class AgenteEquipe:
         linhas.append("Divergencia R2xB2 (so IDs): %s"
                       % (r.get("divergencia_r2_b2"),))
         self._comentar("\n".join(linhas)[:1800], cid)
-        return "verificacao_licao"
+        return ("verificacao_licao" if r.get("ok")
+                else "verificacao_licao_erro")
 
     def _persistencia_licao(self, corpo: str, cid=0) -> str:
         """Missao sem PR: registrar+reler pelo handler REAL
