@@ -1,0 +1,195 @@
+"""Isolated, fail-closed prototype for atomic CAS updates of R2 lessons.
+
+This module is deliberately not wired into Zeus or the B2 mirror. It
+reuses only the existing R2 signed-HTTP primitives when explicitly
+instantiated; the update logic itself depends on a small versioned-store
+protocol and is testable entirely offline.
+"""
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any, Callable, Protocol
+
+KEY_LICOES = "memoria/licoes.json"
+MAX_ATTEMPTS = 5
+
+
+class CASConflict(RuntimeError):
+    """The conditional write failed because the revision is stale."""
+
+
+class CASContractError(RuntimeError):
+    """Malformed data, invalid revision, or an ambiguous backend result."""
+
+
+class IDCollisionError(CASContractError):
+    """A lesson ID is already present (or IDs in the document are ambiguous)."""
+
+
+class VersionedCASStore(Protocol):
+    def read_versioned(self, key: str) -> tuple[bytes | None, object | None]: ...
+
+    def put_if_revision(
+        self, key: str, body: bytes, expected_revision: object | None
+    ) -> None: ...
+
+
+def _valid_etag(value: object) -> bool:
+    if not isinstance(value, str) or len(value) < 3:
+        return False
+    if value.startswith("W/") or value[0] != '"' or value[-1] != '"':
+        return False
+    return all(0x21 <= ord(ch) <= 0xff and ord(ch) != 0x7f and ch != '"'
+               for ch in value[1:-1])
+
+
+class R2LicoesCASStore:
+    """Adapter for the existing R2 signed HTTP helper; no B2 fallback."""
+
+    def __init__(self, getenv=None, log_fn=None):
+        self.getenv = getenv
+        self.log_fn = log_fn
+
+    @staticmethod
+    def _check_key(key: str) -> None:
+        if key != KEY_LICOES:
+            raise CASContractError("CAS is restricted to the canonical lessons key")
+
+    def _r2(self):
+        try:
+            import zeus_r2_espelho as r2
+            cfg = r2.config(getenv=self.getenv)
+        except Exception as exc:
+            raise CASContractError("R2 configuration failed") from exc
+        if cfg is None:
+            raise CASContractError("R2 is not configured")
+        try:
+            if r2._bloqueado_por_teto(self.log_fn):
+                raise CASContractError("R2 operation guard blocked the request")
+        except CASContractError:
+            raise
+        except Exception as exc:
+            raise CASContractError("R2 operation guard failed") from exc
+        return r2, cfg
+
+    def read_versioned(self, key: str) -> tuple[bytes | None, object | None]:
+        self._check_key(key)
+        r2, cfg = self._r2()
+        try:
+            status, body, etag = r2.get(key, cfg=cfg)
+        except Exception as exc:
+            raise CASContractError("R2 read failed") from exc
+        if status == 404 and body is None:
+            return None, None
+        if status != 200 or body is None:
+            raise CASContractError("R2 GET failed; state is not absence")
+        if not _valid_etag(etag):
+            raise CASContractError("R2 did not return a strong valid ETag")
+        try:
+            return bytes(body), etag
+        except Exception as exc:
+            raise CASContractError("R2 returned a non-byte document") from exc
+
+    def put_if_revision(
+        self, key: str, body: bytes, expected_revision: object | None
+    ) -> None:
+        self._check_key(key)
+        if expected_revision is not None and not _valid_etag(expected_revision):
+            raise CASContractError("invalid expected ETag")
+        r2, cfg = self._r2()
+        try:
+            result, _new_etag = r2.put_condicional(
+                key, bytes(body), expected_revision,
+                ctype="application/json; charset=utf-8", cfg=cfg)
+        except Exception as exc:
+            raise CASContractError("R2 conditional PUT failed ambiguously") from exc
+        if result == "conflito":
+            raise CASConflict("R2 conditional PUT conflict")
+        if result != "ok":
+            raise CASContractError("R2 conditional PUT did not confirm success")
+
+
+def _decode_document(body: bytes | None, revision: object | None) -> list[dict[str, Any]]:
+    if body is None:
+        if revision is not None:
+            raise CASContractError("absent object unexpectedly has a revision")
+        return []
+    if revision is None:
+        raise CASContractError("existing object has no revision")
+    if not _valid_etag(revision):
+        raise CASContractError("existing object has an invalid revision")
+    try:
+        decoded = json.loads(body.decode("utf-8"),
+                             parse_constant=lambda value: (_ for _ in ()).throw(
+                                 ValueError("invalid JSON constant: " + value)))
+    except Exception as exc:
+        raise CASContractError("existing lessons are not valid UTF-8 JSON") from exc
+    if not isinstance(decoded, list) or any(not isinstance(row, dict) for row in decoded):
+        raise CASContractError("existing lessons are not a list of objects")
+    # Copy nested values too, so a transform cannot mutate the read snapshot.
+    return copy.deepcopy(decoded)
+
+
+def update_json_list_cas(
+    store: VersionedCASStore,
+    key: str,
+    transform: Callable[[list[dict[str, Any]]], list[dict[str, Any]]],
+    *,
+    max_attempts: int = MAX_ATTEMPTS,
+) -> list[dict[str, Any]]:
+    """Read, validate, transform and conditionally write; retry 409/412 only."""
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) \
+            or not 1 <= max_attempts <= 8:
+        raise ValueError("max_attempts must be an integer from 1 to 8")
+    for _ in range(max_attempts):
+        body, revision = store.read_versioned(key)
+        current = _decode_document(body, revision)
+        updated = transform(copy.deepcopy(current))
+        if not isinstance(updated, list) or any(not isinstance(row, dict) for row in updated):
+            raise CASContractError("transform returned an invalid lessons list")
+        try:
+            payload = json.dumps(updated, ensure_ascii=False, allow_nan=False,
+                                 separators=(",", ":")).encode("utf-8")
+        except (TypeError, ValueError, UnicodeError) as exc:
+            raise CASContractError("updated lessons are not JSON-serializable") from exc
+        try:
+            store.put_if_revision(key, payload, revision)
+            return copy.deepcopy(updated)
+        except CASConflict:
+            # A retry always performs a fresh read and reapplies the transform.
+            continue
+    raise CASConflict("R2 CAS contention exceeded %d attempts" % max_attempts)
+
+
+def append_lesson_cas(
+    store: VersionedCASStore,
+    document: dict[str, Any],
+    *,
+    max_attempts: int = MAX_ATTEMPTS,
+) -> list[dict[str, Any]]:
+    """Append without dropping unknown fields; refuse any lesson-ID collision."""
+    if not isinstance(document, dict):
+        raise CASContractError("lesson must be an object")
+    lesson = copy.deepcopy(document)
+    lesson_id = lesson.get("id")
+    if not isinstance(lesson_id, str) or not lesson_id.strip():
+        raise CASContractError("lesson must have a non-empty string ID")
+
+    def append_if_unique(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        seen: set[str] = set()
+        for row in rows:
+            if "id" not in row:
+                continue  # preserve legacy documents without an ID
+            existing_id = row["id"]
+            if not isinstance(existing_id, str) or not existing_id.strip():
+                raise CASContractError("existing lesson has an invalid ID")
+            if existing_id in seen:
+                raise IDCollisionError("existing lessons contain duplicate IDs")
+            seen.add(existing_id)
+        if lesson_id in seen:
+            raise IDCollisionError("lesson ID already exists: " + lesson_id)
+        return rows + [copy.deepcopy(lesson)]
+
+    return update_json_list_cas(store, KEY_LICOES, append_if_unique,
+                                max_attempts=max_attempts)
