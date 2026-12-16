@@ -175,6 +175,14 @@ class TestPedido(unittest.TestCase):
         antigo_nav, antigo_bing, antigo_api = (
             p._navegador, p._buscar_bing_rss, p._buscar_ddg_api)
         p._navegador = lambda: _Nav
+        _novos = {}
+        for _n in ("_buscar_tavily", "_buscar_ddg_lite",
+                   "_buscar_google_news_rss", "_buscar_mojeek",
+                   "_buscar_wikipedia", "_buscar_searxng",
+                   "_buscar_gdelt"):
+            _novos[_n] = getattr(p, _n)
+            setattr(p, _n, lambda c, l, _n=_n: (
+                ordem.append(_n[8:]), ([], "sem itens"))[1])
 
         def _bing(consulta, limite):
             ordem.append("bing-rss")
@@ -194,7 +202,12 @@ class TestPedido(unittest.TestCase):
             p._navegador = antigo_nav
             p._buscar_bing_rss = antigo_bing
             p._buscar_ddg_api = antigo_api
-        self.assertEqual(ordem, ["bing-rss", "ddg-api"])
+            for _n, _fn in _novos.items():
+                setattr(p, _n, _fn)
+        self.assertEqual(ordem, ["tavily", "ddg_lite", "bing-rss",
+                                 "google_news_rss", "mojeek",
+                                 "wikipedia", "searxng", "gdelt",
+                                 "ddg-api"])
         self.assertEqual(len(achado["resultados"]), 1)
         self.assertEqual(achado["resultados"][0]["fonte"], "ddg-api")
         self.assertEqual(achado["erros"]["bing-rss"], "HTTP 500")
@@ -211,7 +224,10 @@ class TestPedido(unittest.TestCase):
                         "fontes": {"duckduckgo": {"ok": True,
                                                   "n_resultados": 0}}}
         antigo_nav, antigo_bing = p._navegador, p._buscar_bing_rss
+        _ant_tav, _ant_lite = p._buscar_tavily, p._buscar_ddg_lite
         p._navegador = lambda: _Nav
+        p._buscar_tavily = lambda c, l: ([], "HTTP 432 limite do plano")
+        p._buscar_ddg_lite = lambda c, l: ([], "anti-bot HTTP 202")
         p._buscar_bing_rss = lambda consulta, limite: ([
             {"titulo": "Selic Hoje", "url": "https://exemplo.com/selic",
              "descricao": "selic", "fonte": "bing-rss"}], "")
@@ -219,8 +235,11 @@ class TestPedido(unittest.TestCase):
             achado = p._buscar_padrao("selic hoje", 3)
         finally:
             p._navegador, p._buscar_bing_rss = antigo_nav, antigo_bing
+            p._buscar_tavily, p._buscar_ddg_lite = _ant_tav, _ant_lite
         self.assertEqual(len(achado["resultados"]), 1)
         self.assertEqual(achado["resultados"][0]["fonte"], "bing-rss")
+        self.assertEqual(achado["erros"]["tavily"],
+                         "HTTP 432 limite do plano")
 
     def test_tavily_com_chave_monta_itens(self):
         import json
@@ -311,6 +330,8 @@ class TestPedido(unittest.TestCase):
                   p._buscar_ddg_api, p._buscar_google_news_rss)
         p._navegador = lambda: _Nav
         p._buscar_tavily = lambda c, l: ([], "sem chave")
+        _ant_lite = p._buscar_ddg_lite
+        p._buscar_ddg_lite = lambda c, l: ([], "anti-bot HTTP 202")
         p._buscar_bing_rss = lambda c, l: ([], "HTTP 500")
         p._buscar_ddg_api = lambda c, l: ([], "json invalido")
         p._buscar_google_news_rss = lambda c, l: ([{
@@ -321,13 +342,15 @@ class TestPedido(unittest.TestCase):
         finally:
             (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
              p._buscar_ddg_api, p._buscar_google_news_rss) = antigo
+            p._buscar_ddg_lite = _ant_lite
         self.assertEqual(achado["resultados"][0]["fonte"],
                          "google-news-rss")
         self.assertEqual(achado["erros"]["tavily"], "sem chave")
         self.assertEqual(achado["erros"]["duckduckgo"], "sem itens")
         self.assertEqual(achado["erros"]["bing-rss"], "HTTP 500")
-        self.assertEqual(achado["erros"]["ddg-api"], "json invalido")
-        for nome in ("tavily", "duckduckgo", "bing-rss", "ddg-api",
+        self.assertEqual(achado["erros"]["ddg-lite"],
+                         "anti-bot HTTP 202")
+        for nome in ("tavily", "duckduckgo", "ddg-lite", "bing-rss",
                      "google-news-rss"):
             self.assertIn(nome, achado["fontes"])
 
@@ -457,3 +480,63 @@ class TestFormatacao(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMotoresItem9(unittest.TestCase):
+    def test_tavily_432_limite_do_plano_sem_vazar_chave(self):
+        itens, erro = p._buscar_tavily(
+            "selic hoje", 3, chave="segredo-teste",
+            http_get=lambda url: (432, ""))
+        self.assertEqual(itens, [])
+        self.assertEqual(erro, "HTTP 432 limite do plano")
+        self.assertNotIn("segredo-teste", erro)
+
+    def test_ddg_lite_desfaz_uddg(self):
+        html = ("<a rel='nofollow' href='//duckduckgo.com/l/?uddg="
+                "https%3A%2F%2Fexemplo.org%2Fselic&amp;rut=x' "
+                "class='result-link'>Selic Hoje</a>")
+        # href com aspas simples nao e o formato servido; usa duplas:
+        html = html.replace("'", '"')
+        itens, erro = p._buscar_ddg_lite(
+            "selic hoje", 3, http_get=lambda url: (200, html))
+        self.assertEqual(erro, "")
+        self.assertEqual(itens[0]["url"], "https://exemplo.org/selic")
+        self.assertEqual(itens[0]["fonte"], "ddg-lite")
+
+    def test_ddg_lite_202_e_anti_bot_nomeado(self):
+        itens, erro = p._buscar_ddg_lite(
+            "selic", 3, http_get=lambda url: (202, "<html>"))
+        self.assertEqual((itens, erro), ([], "anti-bot HTTP 202"))
+
+    def test_mojeek_dominio_certo_e_captcha_nomeado(self):
+        vistas = []
+        def _get(url):
+            vistas.append(url)
+            return 200, "<html>captcha</html>"
+        itens, erro = p._buscar_mojeek("selic", 3, http_get=_get)
+        self.assertIn("www.mojeek.com/search", vistas[0])
+        self.assertEqual((itens, erro), ([], "captcha"))
+
+    def test_wikipedia_api(self):
+        js = '{"query":{"search":[{"title":"Taxa Selic","snippet":"selic"}]}}'
+        itens, erro = p._buscar_wikipedia(
+            "selic", 3, http_get=lambda url: (200, js))
+        self.assertEqual(erro, "")
+        self.assertIn("pt.wikipedia.org/wiki/Taxa_Selic", itens[0]["url"])
+
+    def test_searxng_sem_config_pula_com_motivo(self):
+        itens, erro = p._buscar_searxng("selic", 3, env={})
+        self.assertEqual(itens, [])
+        self.assertIn("sem instancia", erro)
+
+    def test_gdelt_artigos(self):
+        js = ('{"articles":[{"title":"Selic hoje","url":'
+              '"https://exemplo.org/n","domain":"exemplo.org"}]}')
+        itens, erro = p._buscar_gdelt(
+            "selic", 3, http_get=lambda url: (200, js))
+        self.assertEqual(itens[0]["fonte"], "gdelt")
+        self.assertEqual(erro, "")
+
+    def test_ua_identificado_sem_fingir_navegador(self):
+        self.assertIn("ZeusPesquisa", p.UA_IDENTIFICADO)
+        self.assertNotIn("Mozilla", p.UA_IDENTIFICADO)
