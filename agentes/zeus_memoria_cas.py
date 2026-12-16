@@ -301,12 +301,16 @@ def gravar_cas_etag(get_etag, put_condicional, chave, novos,
       get_etag(chave) -> (bruto|None, etag|None)  # None+None =
         ausente PROVADO; falha levanta (fail-closed)
       put_condicional(chave, dados, etag_esperado)
-        -> ("ok", etag_novo) | ("conflito", None) | ("falha", None)
+        -> ("ok", etag_novo) | ("conflito", None) |
+           ("falha_409", None) | ("falha", None)
         etag_esperado None = If-None-Match: * (só cria se ausente);
         senão If-Match: <etag> (só grava se ninguém mexeu).
-    Conflito (412) NÃO é erro: relê, rejunta por id e tenta de
+    Conflito (SÓ 412) NÃO é erro: relê, rejunta por id e tenta de
     novo — é isso que faz dois escritores simultâneos convergirem
-    sem um apagar o outro. Ilegível/conflito de id: nenhum put.
+    sem um apagar o outro. 409 ("falha_409") é fail-closed com
+    ZERO retry: retorna na 1ª tentativa, sem reler nem repetir
+    PUT (item 7, SEM AVAL 16/12). Ilegível/conflito de id:
+    nenhum put.
     Devolve o mesmo dict de gravar_cas (+ "etag" final)."""
     if not callable(get_etag) or not callable(put_condicional):
         return dict(_falha("argumento_invalido"), etag=None)
@@ -352,6 +356,9 @@ def gravar_cas_etag(get_etag, put_condicional, chave, novos,
                     "ids": [r["id"] for r in juncao], "erro": None,
                     "etag": etag_novo}
         if estado == "conflito":
-            continue  # outro escritor ganhou: relê e rejunta
+            continue  # 412: outro escritor ganhou, relê e rejunta
+        if estado == "falha_409":
+            # 409 fail-closed: zero retry, sem reler/repetir PUT.
+            return dict(_falha("falha_409", tentativa), etag=None)
         return dict(_falha("gravacao_falhou", tentativa), etag=None)
     return dict(_falha("conflito_persistente", tentativas), etag=None)

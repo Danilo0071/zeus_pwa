@@ -1020,8 +1020,11 @@ def put_condicional(chave, dados, etag_esperado,
     etag_esperado: ETag cru da leitura -> If-Match (só grava se
     ninguém mexeu desde a leitura); None -> If-None-Match: *
     (só cria se a chave ainda não existe). estado: "ok" (200/201),
-    "conflito" (412/409: base mudou — reler e rejuntar, NUNCA
-    repetir cego) ou "falha" (transporte/HTTP/sem config).
+    "conflito" (SÓ 412: pré-condição falhou, base mudou — reler,
+    rejuntar e tentar de novo), "falha_409" (409: conflito de
+    estado do objeto — fail-closed, ZERO retry; quem chama NÃO
+    relê nem repete, só 412 tem retry) ou "falha"
+    (transporte/HTTP/sem config).
     Nunca levanta; sem config é "falha" (fail-closed, sem PUT)."""
     cfg = cfg if cfg is not None else config(getenv=getenv)
     if cfg is None:
@@ -1039,8 +1042,14 @@ def put_condicional(chave, dados, etag_esperado,
                    else "manter")
     if status in (200, 201):
         return "ok", _etag_de(headers)
-    if status in (412, 409):
+    if status == 412:
+        # Só 412 (If-Match/If-None-Match) é retryável: reler+rejuntar.
         return "conflito", None
+    if status == 409:
+        # 409 NÃO é pré-condição: fail-closed, zero retry (item 7,
+        # SEM AVAL 16/12). Antes caía em "conflito" e o
+        # gravar_cas_etag repetia o PUT em loop de tentativas.
+        return "falha_409", None
     return "falha", None
 
 
@@ -1211,9 +1220,10 @@ def espelhar_put_condicional(chave, dados, etag_esperado,
                                    timeout=timeout)
     if estado == "ok":
         _log_uma_vez(log_fn, "ativo", "[R2] espelho ativo")
-    elif estado == "falha":
+    elif estado in ("falha", "falha_409"):
         _log_uma_vez(log_fn, "falha_escrita",
-                     "[R2] espelho condicional falhou; fail-closed")
+                     "[R2] espelho condicional falhou (%s); "
+                     "fail-closed, sem retry" % estado)
     return estado, etag
 
 
