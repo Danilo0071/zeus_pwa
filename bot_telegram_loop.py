@@ -8670,6 +8670,35 @@ def _plano_aviso_visivel(par, lado, gate, motivo, valores, agora):
             par, lado, gate, motivo, valores)
 
 
+def _plano_replano_motivo(planos, abertos, leque, fora, max_posicoes):
+    """Motivo de replano visivel ou None (puro, testavel).
+
+    Bug NEAR 16/12: plano de par COM posicao (FHE) e pulado no loop e
+    nunca entra em `fora`; exigir len(fora)==len(planos) fazia o aviso
+    de replano NUNCA disparar com 1 posicao aberta + 1 vaga livre, e
+    par do leque sem plano (NEAR aceita 00:08) ficou 48min sem plano,
+    sem pedido e sem aviso. Correto: todos os planos AVALIAVEIS (sem
+    posicao) fora da zona + vaga livre = replano; nomeia par do leque
+    sem posicao e sem plano."""
+    abertos = set(abertos or [])
+    if len(abertos) >= max_posicoes:
+        return None
+    avaliaveis = [p for p in (planos or []) if p.get("par") not in abertos]
+    if avaliaveis and len(fora or []) < len(avaliaveis):
+        return None
+    com_plano = {p.get("par") for p in (planos or [])}
+    sem_plano = [p for p in (leque or [])
+                 if p not in abertos and p not in com_plano]
+    vagas = max_posicoes - len(abertos)
+    if not sem_plano and not fora:
+        return None
+    return ("nenhum plano na zona, vaga(s) livre(s) %d/%d"
+            % (vagas, max_posicoes)
+            + ("; leque sem plano: %s (armar plano na zona atual)"
+               % ",".join(sem_plano) if sem_plano else "")
+            + (": " + " | ".join(fora) if fora else ""))
+
+
 def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                       estado, operar_multi, sinais):
     """Plano armado PRE-APROVADO executa na hora (sem ponte/score).
@@ -8994,17 +9023,21 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 # o plano 900s: retry em 180s, ainda na zona.
                 _PLANO_EXEC_TENTATIVA[par] = agora - 720
             return _dec
-        if _fora and len(_fora) == len(planos) \
-                and len(abertos) < MAX_POSICOES_ABERTAS \
-                and agora - _PLANO_REPLANO_TS[0] >= 300:
-            # Nenhum plano na zona e sem posicao = trade parado por
-            # plano vencido/estreito: aviso VISIVEL p/ equipe
-            # replanejar com preco fresco, nao silencio/log local.
+        _replano = _plano_replano_motivo(
+            planos, abertos, leque_lista, _fora, MAX_POSICOES_ABERTAS)
+        if _replano and agora - _PLANO_REPLANO_TS[0] >= 300:
+            # Nenhum plano avaliavel na zona + vaga livre (inclui par
+            # do leque SEM plano, ex. NEAR 16/12): aviso VISIVEL p/
+            # equipe replanejar com preco fresco, nao silencio.
             _PLANO_REPLANO_TS[0] = agora
+            _sem = [p for p in leque_lista
+                    if p not in abertos
+                    and p not in {x["par"] for x in planos}]
             _p0 = planos[0]
             _plano_aviso_visivel(
-                _p0["par"], _p0["lado"], "plano_fora_zona_replanejar",
-                "nenhum plano na zona, vaga(s) livre(s) %d/%d: " % (MAX_POSICOES_ABERTAS - len(abertos), MAX_POSICOES_ABERTAS) + " | ".join(_fora),
+                _sem[0] if _sem else _p0["par"],
+                "BUY" if _sem else _p0["lado"],
+                "plano_fora_zona_replanejar", _replano,
                 {"preco": None}, agora)
         return None
     except Exception as exc:
