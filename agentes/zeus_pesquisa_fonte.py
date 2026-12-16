@@ -442,6 +442,108 @@ def _buscar_bing_html(consulta, limite, http_get=None):
     return [], "sem itens"
 
 
+def _itens_html_generico(texto, limite, fonte, dominios_buscador):
+    """Extrai resultados organicos de HTML de buscador (Brave/Yahoo).
+
+    Sonda pos-#456 no host do bot: so Google News respondeu (redirect
+    sem corpo conferivel); Bing/DDG/Mojeek vazios ou bloqueados. Brave
+    (indice proprio) e Yahoo entram como rede de seguranca sem chave.
+    Parser tolerante: blocos snippet/result/algo com h2/h3>a e, se a
+    marcacao mudar, qualquer link externo com titulo util. Descricao
+    vem do primeiro paragrafo/snippet do bloco. Nunca inventa item.
+    """
+    itens, vistos = [], set()
+    blocos = re.split(
+        r'<(?:div|li)\b[^>]*\bclass\s*=\s*["\'][^"\']*'
+        r'\b(?:snippet(?!-)|result(?!-)|algo|compTitle|dd_algo)\b[^"\']*["\'][^>]*>',
+        texto or "")[1:]
+    candidatos = []
+    for bloco in blocos:
+        m = re.search(r'<h[23][^>]*>.*?<a[^>]+href=["\']([^"\']+)["\']'
+                      r'[^>]*>(.*?)</a>', bloco, re.S)
+        if not m:
+            m = re.search(r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>'
+                          r'(.*?)</a>', bloco, re.S)
+        if not m:
+            continue
+        desc = ""
+        d = re.search(r'(?:snippet-description|compText|abstract|'
+                      r'snippet-content)[^>]*>(.*?)</(?:div|p|span)>',
+                      bloco, re.S)
+        if not d:
+            d = re.search(r'<p[^>]*>(.*?)</p>', bloco, re.S)
+        if d:
+            desc = " ".join(_html.unescape(
+                _RE_TAGS.sub(" ", d.group(1))).split())
+        candidatos.append((m.group(1), m.group(2), desc))
+    if not candidatos:
+        for href, titulo in re.findall(
+                r'<h[23][^>]*>.*?<a[^>]+href=["\']([^"\']+)["\']'
+                r'[^>]*>(.*?)</a>', texto or "", re.S):
+            candidatos.append((href, titulo, ""))
+    for href, titulo_bruto, descricao in candidatos:
+        destino = _html.unescape(href or "").strip()
+        # Yahoo embrulha destino em /RU=<url>/RK=...
+        m = re.search(r'/RU=([^/]+)/', destino)
+        if m:
+            destino = unquote(m.group(1))
+        if not _url_publica(destino) or destino in vistos:
+            continue
+        host = (urlparse(destino).hostname or "").lower()
+        if any(host == d or host.endswith("." + d)
+               for d in dominios_buscador):
+            continue
+        titulo = " ".join(_html.unescape(
+            _RE_TAGS.sub(" ", titulo_bruto or "")).split())
+        if len(titulo) < 3:
+            continue
+        vistos.add(destino)
+        itens.append({"titulo": titulo[:160], "url": destino,
+                      "descricao": descricao[:300], "fonte": fonte})
+        if len(itens) >= max(1, int(limite or 1)):
+            break
+    return itens
+
+
+def _buscar_html_buscador(consulta, limite, url, fonte, dominios,
+                          http_get=None):
+    get = http_get or _http_texto
+    try:
+        status, texto = get(url)
+    except Exception as exc:  # noqa: BLE001
+        return [], "rede: %s" % type(exc).__name__
+    if status is None:
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
+        return [], "HTTP %s" % int(status)
+    itens = _itens_html_generico(texto, limite, fonte, dominios)
+    if itens:
+        return itens, ""
+    baixo = (texto or "").lower()
+    if any(m in baixo for m in ("captcha", "verify you are human",
+                                "unusual traffic", "are you a robot")):
+        return [], "captcha/anti-bot (sem itens)"
+    return [], "sem itens"
+
+
+def _buscar_brave(consulta, limite, http_get=None):
+    """Brave Search HTML pt-BR, indice proprio, sem chave."""
+    url = ("https://search.brave.com/search?q=%s"
+           "&source=web&country=br&lang=pt-br" % quote_plus(consulta))
+    return _buscar_html_buscador(
+        consulta, limite, url, "brave", ("brave.com",),
+        http_get=http_get)
+
+
+def _buscar_yahoo(consulta, limite, http_get=None):
+    """Yahoo Search HTML pt-BR, sem chave."""
+    url = ("https://search.yahoo.com/search?p=%s&fr=yfp-t"
+           % quote_plus(consulta))
+    return _buscar_html_buscador(
+        consulta, limite, url, "yahoo", ("yahoo.com", "yahoo.com.br"),
+        http_get=http_get)
+
+
 def _buscar_ddg_api(consulta, limite, http_get=None):
     """Terceira fonte: API oficial do DuckDuckGo (Instant Answer JSON).
 
@@ -811,7 +913,9 @@ def _buscar_padrao(consulta, limite):
                 fortes += 1
         return fortes >= 4
     for nome, fn in (("ddg-lite", _buscar_ddg_lite),
+                     ("brave", _buscar_brave),
                      ("bing-html", _buscar_bing_html),
+                     ("yahoo", _buscar_yahoo),
                      ("bing-rss", _buscar_bing_rss),
                      ("google-news-rss", _buscar_google_news_rss),
                      ("mojeek", _buscar_mojeek),
@@ -1117,7 +1221,7 @@ def trecho_valor_atual(texto, palavras, titulo="", url=""):
 
 
 
-_ORDEM_MOTORES = ("tavily", "duckduckgo", "ddg-lite", "bing-html",
+_ORDEM_MOTORES = ("tavily", "duckduckgo", "ddg-lite", "brave", "bing-html", "yahoo",
                   "bing-rss", "google-news-rss", "mojeek", "wikipedia",
                   "searxng", "gdelt", "ddg-api")
 
