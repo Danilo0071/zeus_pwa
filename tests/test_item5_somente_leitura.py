@@ -58,8 +58,11 @@ def test_rota_equipe_nao_grava():
                     "ok_ambas_fontes": True, "campos_iguais_r2_b2": True,
                     "gravacoes_tentadas": 0, "erro": None,
                     "campos_alvo_resumo": {"r2": {"erro": {
-                        "presente": True, "tamanho": 3}}},
-                    "fontes": {}, "divergencia_r2_b2": None}
+                        "presente": True, "tamanho": 98765}}},
+                    "fontes": {"r2": {"total": 54321,
+                        "ids_conhecidos_presentes": [OUTRA],
+                        "duplicados": [EC72]}},
+                    "divergencia_r2_b2": {"so_r2": [OUTRA]}}
         def registrar_e_reler_licao(self, *a):
             raise AssertionError("rota de gravacao chamada")
     ag = AgenteEquipe({}, lambda m, c, p: msgs.append(p) or {},
@@ -67,7 +70,15 @@ def test_rota_equipe_nao_grava():
     corpo = ("Zeus, verificacao somente leitura da licao %s, sem gravar, "
              "sem PR novo, conferir tambem %s" % (EC72, OUTRA))
     assert ag._processar(corpo, "Toqi", 1) == "verificacao_licao"
-    assert "SOMENTE LEITURA" in str(msgs)
+    texto = msgs[-1]["body"] if isinstance(msgs[-1], dict) \
+        else str(msgs[-1])
+    assert ("Verificacao SOMENTE LEITURA: ok_ambas_fontes=True "
+            "campos_iguais_r2_b2=True gravacoes_tentadas=0 "
+            "erro=None") in texto, texto
+    for vazamento in (EC72, OUTRA, "98765", "54321", "tamanho",
+                      "total", "ok_alguma_fonte", "presente",
+                      "duplicados", "divergencia"):
+        assert vazamento not in texto, (vazamento, texto)
 
 # --- Negativos da revisao Toqi 15/12 21:45 ---
 SEGREDO = "SEGREDO_TESTE_NAO_PODE_SAIR"
@@ -277,4 +288,5 @@ if __name__ == "__main__":
     test_falha_licao_uma_vez_sanitizada()
     test_espelho_escrita_via_proxy_e_veneno()
     test_verificacao_nunca_chama_espelhar_put(); print("16/16 PASS")
+
 
