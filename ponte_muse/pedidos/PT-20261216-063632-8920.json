@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-063632-8920",
+  "criado_em": "2026-12-16T06:36:32-03:00",
+  "criado_ts": 1797413792.6737962,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro MUUSDT #7 1797413792",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, MUUSDT): Limit post-only não executou em 20s; entrada cancelada sem pagar taker ({'code': -4411, 'msg': 'Please sign TradFi-Perps agreement contract fapi.', '_pe)",
+  "dados": {
+    "simbolo": "MUUSDT",
+    "lado": "BUY",
+    "motivo": "Limit post-only não executou em 20s; entrada cancelada sem pagar taker ({'code': -4411, 'msg': 'Please sign TradFi-Perps agreement contract fapi.', '_pe)",
+    "score": 3,
+    "limiar": null,
+    "stop_pct": 1.5,
+    "tp_pct": 4.5,
+    "evento": "erro",
+    "ts": 1797413792,
+    "seq": 7
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
