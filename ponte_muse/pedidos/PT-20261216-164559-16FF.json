@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-164559-16FF",
+  "criado_em": "2026-12-16T16:45:59-03:00",
+  "criado_ts": 1797450359.2370532,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop TAOUSDT #51 1797450359",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, TAOUSDT): STOP_LOSS — pnl líquido -1.9052 <= stop -1.8269 USDT",
+  "dados": {
+    "simbolo": "TAOUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.9052 <= stop -1.8269 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.9051633159999999,
+    "preco_saida": 149.54,
+    "qtd": 1.617,
+    "evento": "stop",
+    "ts": 1797450359,
+    "seq": 51
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
