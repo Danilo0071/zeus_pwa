@@ -45,13 +45,19 @@ class TestCameraCelular(unittest.TestCase):
         self.assertNotIn("fetch(", h)
         self.assertNotIn("XMLHttpRequest", h)
 
-    def test_app_preserva_ruview_e_camera_ip(self):
+    def test_app_sem_ruview_preserva_camera_ip(self):
+        # RuView removido do app (PR #477, 16/12). As cameras continuam.
         with open(os.path.join(RAIZ, "app.py"), encoding="utf-8") as f:
             app = f.read()
+        self.assertNotIn("RuView", app)
+        self.assertNotIn("ruview", app)
+        self.assertNotIn("zeus_ruview", app)
         self.assertIn("📱 Câmera do celular (item 32)", app)
+        self.assertIn("📱 Câmera do celular", app)
         self.assertIn("zeus_camera_celular", app)
-        self.assertIn("📡 RuView ao vivo (item 32)", app)
         self.assertIn("🎥 Câmera IP ao vivo (item 32)", app)
+        self.assertIn("🎥 Câmera IP ao vivo", app)
+        self.assertIn("zeus_camera_ip", app)
         self.assertLess(app.index("zeus_camera_celular as _cel32"),
                         app.index("zeus_camera_ip as _cam32"))
 
