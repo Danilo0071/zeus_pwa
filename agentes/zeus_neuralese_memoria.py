@@ -242,6 +242,39 @@ def _campos_normalizados(licao):
                  for _nome, chave in _CAMPOS_LICAO)
 
 
+class _EspelhoSomenteLeitura:
+    """Proxy do espelho R2: so configurado/baixar passam.
+
+    Sem isto, criar_adaptadores montava r2_put REAL (espelhar_put)
+    no dict da verificacao — o veneno so cobria b2_salvar/b2_put
+    (auditoria 16/12, PR #396). Qualquer escrita via espelho
+    (espelhar_put/delete, put) cai no veneno: conta e levanta.
+    NOTA handler: b2_baixar do bot NAO e B2 puro — tenta R2 antes
+    e, se R2 ausente e B2 tem a chave, grava cura no R2 durante a
+    leitura (bot_telegram_loop _b2_tentar_b2). Esse caminho interno
+    nao passa por este proxy; procedência b2 pode ser copia R2 e a
+    cura e escrita indireta. Correcao completa exige o bot injetar
+    getter B2 puro nesta rota — ate la, ok_ambas nao prova fontes
+    independentes nem zero escrita fora dos adaptadores.
+    """
+
+    def __init__(self, espelho, veneno):
+        self._espelho = espelho
+        self._veneno = veneno
+
+    def configurado(self, getenv=None):
+        fn = getattr(self._espelho, "configurado", None)
+        return bool(fn(getenv=getenv)) if callable(fn) else False
+
+    def baixar(self, chave, getenv=None):
+        return self._espelho.baixar(chave, getenv=getenv)
+
+    def __getattr__(self, nome):
+        if nome.startswith("_"):
+            raise AttributeError(nome)
+        return self._veneno
+
+
 def verificar_licao_somente_leitura(b2_baixar, licao_id, b2_listar=None,
                                     espelho=None, getenv=None,
                                     ids_conhecidos=()):
@@ -273,8 +306,22 @@ def verificar_licao_somente_leitura(b2_baixar, licao_id, b2_listar=None,
         raise RuntimeError("gravacao proibida na verificacao somente leitura")
 
     try:
+        esp = espelho
+        if esp is None:
+            # Rota viva passa espelho=None e criar_adaptadores usaria
+            # o espelho REAL padrao (r2_put real): envolver o padrao
+            # no proxy tambem, nunca deixar put real no dict.
+            try:
+                from agentes import zeus_r2_espelho as esp
+            except Exception:
+                import zeus_r2_espelho as esp  # type: ignore
         adaptadores = criar_adaptadores(
-            b2_baixar, _veneno, b2_listar, espelho=espelho, getenv=getenv)
+            b2_baixar, _veneno, b2_listar,
+            espelho=_EspelhoSomenteLeitura(esp, _veneno), getenv=getenv)
+        # Defesa em profundidade: os DOIS puts do dict viram veneno,
+        # mesmo se criar_adaptadores mudar e montar put real.
+        adaptadores["b2_put"] = _veneno
+        adaptadores["r2_put"] = _veneno
         fontes = {}
         licoes_por_fonte = {}
         for nome in ("r2", "b2"):
@@ -348,3 +395,4 @@ def verificar_licao_somente_leitura(b2_baixar, licao_id, b2_listar=None,
             "divergencia_r2_b2": divergencia,
             "gravacoes_tentadas": len(tentativas),
             "erro": erro}
+
