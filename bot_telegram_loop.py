@@ -9023,8 +9023,9 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 # o plano 900s: retry em 180s, ainda na zona.
                 _PLANO_EXEC_TENTATIVA[par] = agora - 720
             return _dec
-        _replano = _plano_replano_motivo(
+        _replano = (_plano_replano_motivo(
             planos, abertos, leque_lista, _fora, MAX_POSICOES_ABERTAS)
+            if len(abertos) < MAX_POSICOES_ABERTAS else None)
         if _replano and agora - _PLANO_REPLANO_TS[0] >= 300:
             # Nenhum plano avaliavel na zona + vaga livre (inclui par
             # do leque SEM plano, ex. NEAR 16/12): aviso VISIVEL p/
