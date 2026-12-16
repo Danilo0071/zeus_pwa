@@ -11069,6 +11069,22 @@ def processar_prompt(prompt):
         st.session_state.last_info = "🖼️ Edição de foto"
         return _resp_foto
 
+    # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
+    # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
+    try:
+        from agentes import zeus_seguranca as _seg32
+        _resp_seg = _seg32.responder(prompt)
+    except Exception:
+        _resp_seg = None
+    if _resp_seg is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": _resp_seg})
+        add_message(sid, "assistant", _resp_seg)
+        st.session_state.last_info = "🛡️ Segurança"
+        return _resp_seg
+
     # Resposta a pergunta de faixa pendente ("1", "a primeira",
     # "toca a 2"): toca a faixa escolhida sem passar pelo detector
     # nem pela LLM. Devolve None sem pendente (fluxo normal segue).

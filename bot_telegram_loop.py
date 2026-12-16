@@ -18954,6 +18954,16 @@ def _assistente_responder_interno(texto, chat_id):
     if _bronca_det:
         return _bronca_det
 
+    # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
+    # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
+    try:
+        from agentes import zeus_seguranca as _seg32
+        _resp_seg = _seg32.responder(texto)
+    except Exception:
+        _resp_seg = None
+    if _resp_seg is not None:
+        return _resp_seg
+
     # BUSCA PROFUNDA (modulo proprio, prompt do Danilo 13/12
     # 14:48): gatilho explicito ("busca/pesquisa profunda",
     # "...a fundo"), colagem do prompt do modulo (ativa o modo
