@@ -44,7 +44,11 @@ class V6(unittest.TestCase):
                                 "Fonte: https://exemplo.com/joalheria"),
             buscar_local=lambda c: LOJAS)
         self.assertTrue(r.startswith("Joalheria Teste"))
-        self.assertEqual(len(vistas), 1)
+        # v13: pedido plural coleta ate 3 lojas (dedupe: mesma
+        # loja nas variantes vira 1 item, oferta uma vez)
+        self.assertLessEqual(len(vistas), 5)
+        self.assertEqual(r.count("Joalheria Teste"), 1)
+        self.assertEqual(r.count("Quer link ou endereço?"), 1)
         self.assertIn("sem preço conferido", r)
 
     def test_erro_usuario_limpo_2_linhas(self):
