@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-084244-C9DA",
+  "criado_em": "2026-12-16T08:42:44-03:00",
+  "criado_ts": 1797421364.9272232,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop LTCUSDT #7 1797421364",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, LTCUSDT): STOP_LOSS — pnl líquido -2.5076 <= stop -2.3743 USDT",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -2.5076 <= stop -2.3743 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -2.507550461896212,
+    "preco_saida": 41.14808937,
+    "qtd": 5.868,
+    "evento": "stop",
+    "ts": 1797421364,
+    "seq": 7
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
