@@ -28,7 +28,6 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
-import base64
 import html as _html
 from xml.etree import ElementTree
 
