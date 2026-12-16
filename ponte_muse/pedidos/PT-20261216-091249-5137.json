@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-091249-5137",
+  "criado_em": "2026-12-16T09:12:49-03:00",
+  "criado_ts": 1797423169.3995435,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven ENAUSDT #1 1797423169",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, ENAUSDT): ",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.942932167292,
+    "stop_usdt": 0.3653756,
+    "r_usdt": 3.653756,
+    "evento": "breakeven",
+    "ts": 1797423169,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
