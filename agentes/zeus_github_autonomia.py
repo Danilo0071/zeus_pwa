@@ -203,7 +203,8 @@ class AutonomiaGitHub:
     def __init__(self, storage: dict, cliente: ClienteGitHub | None = None,
                  reiniciar=None, modo: str | None = None,
                  b2_baixar=None, b2_salvar=None, b2_listar=None,
-                 registrar_licao=None, buscar_licao=None):
+                 registrar_licao=None, buscar_licao=None,
+                 b2_baixar_puro=None):
         # b2_*: trio real do bot (mesmas funções do handler de
         # persistência). registrar_licao: injetável p/ teste, mesma
         # assinatura de zeus_neuralese.registrar_licao_neuralese.
@@ -216,6 +217,9 @@ class AutonomiaGitHub:
         self.reiniciar = reiniciar
         self.modo = modo or os.environ.get("ZEUS_GH_MODO", "rascunho")
         self.b2_baixar = b2_baixar
+        # Item 5: getter B2 puro (sem R2-primeiro/cura/cache) so
+        # p/ a verificacao somente leitura; sem ele, fail-closed.
+        self.b2_baixar_puro = b2_baixar_puro
         self.b2_salvar = b2_salvar
         self.b2_listar = b2_listar
         self._registrar_licao = registrar_licao
@@ -457,10 +461,14 @@ class AutonomiaGitHub:
         """Item 5 (Toqi): le EC72 + inventario R2/B2 SEM gravar.
 
         Nao passa b2_salvar adiante: a funcao de memoria injeta
-        veneno anti-gravacao. Sem b2_baixar = erro exato."""
-        if not callable(self.b2_baixar):
+        veneno anti-gravacao. A fonte "b2" usa SO o getter puro
+        injetado (b2_baixar_puro): b2_baixar comum tenta R2 antes
+        e cura o R2 na leitura, o que quebraria independencia das
+        fontes e o zero-escrita. Sem getter puro = fail-closed,
+        NUNCA fallback p/ b2_baixar."""
+        if not callable(self.b2_baixar_puro):
             return {"ok": False, "gravacoes_tentadas": 0,
-                    "erro": "b2_baixar nao injetado em AutonomiaGitHub"}
+                    "erro": "handler_indisponivel"}
         try:
             try:
                 from agentes.zeus_neuralese_memoria import \
@@ -468,7 +476,7 @@ class AutonomiaGitHub:
             except ImportError:
                 from zeus_neuralese_memoria import \
                     verificar_licao_somente_leitura as verificar
-            return verificar(self.b2_baixar, licao_id,
+            return verificar(self.b2_baixar_puro, licao_id,
                              b2_listar=self.b2_listar,
                              ids_conhecidos=ids_conhecidos)
         except Exception as exc:
