@@ -29,7 +29,7 @@ def _buscar(resultados, erros=None):
     return _fn
 
 
-_MOTORES=("_buscar_ddg_lite","_buscar_bing_html","_buscar_bing_rss","_buscar_google_news_rss","_buscar_mojeek","_buscar_wikipedia","_buscar_searxng","_buscar_gdelt","_buscar_ddg_api")
+_MOTORES=("_buscar_ddg_lite","_buscar_brave","_buscar_bing_html","_buscar_yahoo","_buscar_bing_rss","_buscar_google_news_rss","_buscar_mojeek","_buscar_wikipedia","_buscar_searxng","_buscar_gdelt","_buscar_ddg_api")
 def _vazios():
     antigos={n:getattr(p,n) for n in _MOTORES}
     for n in _MOTORES: setattr(p,n,lambda c,l: ([],"sem itens"))
@@ -954,3 +954,36 @@ class TestSondaPos456(unittest.TestCase):
             itens, erro = fn("taxa selic hoje", 3,
                              http_get=lambda url: (None, ""))
             self.assertEqual((itens, erro), ([], "rede: sem resposta"))
+
+
+class TestBraveYahooItem9(unittest.TestCase):
+    def test_brave_parseia_snippet_com_valor(self):
+        html = ('<div class="snippet svelte-x" data-type="web">'
+                '<h2><a href="https://www.bcb.gov.br/selic">'
+                'Taxa Selic hoje</a></h2>'
+                '<div class="snippet-description">A taxa Selic hoje '
+                'e 13,75% ao ano.</div></div>')
+        itens, erro = p._buscar_brave(
+            "taxa selic hoje", 3, http_get=lambda url: (200, html))
+        self.assertEqual(erro, "")
+        self.assertEqual(itens[0]["fonte"], "brave")
+        self.assertIn("13,75%", itens[0]["descricao"])
+
+    def test_yahoo_desembrulha_ru(self):
+        html = ('<li class="dd_algo"><div class="compTitle">'
+                '<h3><a href="https://r.search.yahoo.com/_ylt=x/'
+                'RU=https%3A%2F%2Fexemplo.com.br%2Fselic/RK=2">'
+                'Selic hoje 13,75%</a></h3></div>'
+                '<div class="compText">Taxa Selic hoje em 13,75%.</div></li>')
+        itens, erro = p._buscar_yahoo(
+            "taxa selic hoje", 3, http_get=lambda url: (200, html))
+        self.assertEqual(erro, "")
+        self.assertEqual(itens[0]["url"], "https://exemplo.com.br/selic")
+        self.assertEqual(itens[0]["fonte"], "yahoo")
+
+    def test_brave_captcha_nomeado(self):
+        itens, erro = p._buscar_brave(
+            "selic", 3,
+            http_get=lambda url: (200, "verify you are human captcha"))
+        self.assertEqual(itens, [])
+        self.assertIn("captcha", erro)
