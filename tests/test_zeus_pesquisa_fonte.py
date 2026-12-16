@@ -804,6 +804,116 @@ class TestValorAtualPR451(unittest.TestCase):
         self.assertIn("bcb.gov.br", r["url"])
 
 
+class TestAtualidadeNaoNumerica(unittest.TestCase):
+    def test_fato_atual_de_cargo_sem_numero_confere(self):
+        resultados = [{
+            "titulo": "Presidente atual do Brasil",
+            "url": "https://exemplo.org/presidente-brasil",
+            "descricao": "presidente Brasil", "fonte": "ddg-lite"}]
+        texto = ("O presidente atual do Brasil é Joana Silva, que lidera "
+                 "o governo federal e representa o pais em reunioes "
+                 "internacionais.")
+        r = p.pesquisar_com_fonte(
+            "quem e o presidente atual do Brasil",
+            buscar=_buscar(resultados),
+            abrir=lambda u: {"ok": True, "titulo": resultados[0]["titulo"],
+                             "texto": texto, "url_final": u,
+                             "origem_texto": "corpo_pagina"})
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("Joana Silva", r["trecho"])
+        self.assertEqual(r["origem_trecho"], "corpo_pagina")
+
+    def test_rejeita_trecho_constitucional_atual_sem_responder_quem(self):
+        # Repro local: o indice encontrou uma pagina presidencial, mas a
+        # janela citava apenas a Constituicao atual e Brasil, sem o cargo.
+        resultados = [{
+            "titulo": "Presidente do Brasil",
+            "url": "https://exemplo.org/presidente-brasil",
+            "descricao": "presidente Brasil", "fonte": "wikipedia"}]
+        texto = ("[ 7 ] A atual Constituição de 1988 havia fixado inicialmente "
+                 "mandato de cinco anos sem reeleição. As anteriores "
+                 "constituições do Brasil (1891, 1934, 1937, 1946 e 1967) "
+                 "fixaram mandatos de quatro, cinco e seis anos.")
+        r = p.pesquisar_com_fonte(
+            "Quem é o presidente atual do Brasil?",
+            buscar=_buscar(resultados),
+            abrir=lambda u: {"ok": True, "titulo": resultados[0]["titulo"],
+                             "texto": texto, "url_final": u,
+                             "origem_texto": "corpo_pagina"})
+        self.assertFalse(r["ok"], r)
+        self.assertFalse(p._trecho_tem_valor(
+            texto, p.palavras_chave("Quem é o presidente atual do Brasil?")))
+
+    def test_rejeita_trecho_vice_presidencia_com_atual_constituicao(self):
+        # Reproduz o segundo falso positivo visto ao refazer a busca live:
+        # topico coincidente, mas a atualidade se refere a Constituicao.
+        resultados = [{
+            "titulo": "Vice-presidente do Brasil",
+            "url": "https://exemplo.org/vice-presidente-brasil",
+            "descricao": "vice-presidente Brasil", "fonte": "wikipedia"}]
+        texto = ("O mandato do vice-presidente da República do Brasil é de "
+                 "quatro anos com direito a reeleição consecutiva, caso seja "
+                 "escolhido novamente pelo presidente. A atual Constituição "
+                 "de 1988 havia fixado inicialmente mandato de cinco anos "
+                 "sem reeleição.")
+        r = p.pesquisar_com_fonte(
+            "Quem é o presidente atual do Brasil?",
+            buscar=_buscar(resultados),
+            abrir=lambda u: {"ok": True, "titulo": resultados[0]["titulo"],
+                             "texto": texto, "url_final": u,
+                             "origem_texto": "corpo_pagina"})
+        self.assertFalse(r["ok"], r)
+
+    def test_rejeita_nome_no_menu_sem_relacao_de_resposta(self):
+        resultados = [{
+            "titulo": "Lula é reeleito presidente do Brasil",
+            "url": "https://exemplo.org/noticia-presidente",
+            "descricao": "presidente Brasil 2026", "fonte": "ddg-lite"}]
+        texto = ("Edição: Carolina Pimentel eleições 2026 presidente do Brasil "
+                 "Lula Multimídia Compartilhe essa notícia Destaques.")
+        r = p.pesquisar_com_fonte(
+            "Quem é o presidente atual do Brasil?",
+            buscar=_buscar(resultados),
+            abrir=lambda u: {"ok": True, "titulo": resultados[0]["titulo"],
+                             "texto": texto, "url_final": u,
+                             "origem_texto": "corpo_pagina"})
+        self.assertFalse(r["ok"], r)
+
+    def test_query_temporal_ingles_e_resposta_textual_valida(self):
+        resultados = [{
+            "titulo": "Current president of Brazil",
+            "url": "https://exemplo.org/current-president-brazil",
+            "descricao": "Brazil president", "fonte": "ddg-lite"}]
+        texto = ("Brazil's current president is Luiz Inacio Lula da Silva, "
+                 "who leads the federal government and represents the "
+                 "country at international meetings.")
+        r = p.pesquisar_com_fonte(
+            "Who is the current president of Brazil?",
+            buscar=_buscar(resultados),
+            abrir=lambda u: {"ok": True, "titulo": resultados[0]["titulo"],
+                             "texto": texto, "url_final": u,
+                             "origem_texto": "corpo_pagina"})
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("current president", p.normalizar(r["trecho"]))
+
+    def test_resposta_historica_nao_passar_sem_marcador_atual(self):
+        resultados = [{
+            "titulo": "Presidente do Brasil",
+            "url": "https://exemplo.org/presidente-brasil",
+            "descricao": "presidente Brasil", "fonte": "ddg-lite"}]
+        texto = ("Entre 2019 e 2022, o presidente do Brasil foi Joao "
+                 "Silva, que liderou o governo federal durante aquele "
+                 "periodo historico.")
+        r = p.pesquisar_com_fonte(
+            "quem e o presidente atual do Brasil",
+            buscar=_buscar(resultados),
+            abrir=lambda u: {"ok": True, "titulo": resultados[0]["titulo"],
+                             "texto": texto, "url_final": u,
+                             "origem_texto": "corpo_pagina"})
+        self.assertFalse(r["ok"])
+        self.assertIn("historico", r["tentativas"][0]["motivo"])
+
+
 class TestSondaPos452(unittest.TestCase):
     """Sonda 7777030322: 12 fontes, nenhuma com valor atual.
 
@@ -987,3 +1097,43 @@ class TestBraveYahooItem9(unittest.TestCase):
             http_get=lambda url: (200, "verify you are human captcha"))
         self.assertEqual(itens, [])
         self.assertIn("captcha", erro)
+
+
+class TestAtualidadeMeteorologica(unittest.TestCase):
+    def test_data_exata_tem_janela_curta_para_meteorologia(self):
+        from datetime import timedelta
+        hoje = p.datetime.now(p.timezone.utc).date()
+        dois_dias = hoje - timedelta(days=2)
+        self.assertTrue(p._data_no_maximo_dias(hoje.isoformat(), hoje, 1))
+        self.assertFalse(p._data_no_maximo_dias(
+            dois_dias.isoformat(), hoje, 1))
+
+    def test_aplica_janela_curta_so_a_consultas_meteorologicas(self):
+        self.assertTrue(p._consulta_meteorologica(
+            "Qual é a temperatura atual em São Paulo?"))
+        self.assertFalse(p._consulta_meteorologica(
+            "Quem é o presidente atual do Brasil?"))
+
+    def test_pagina_meteorologica_de_dois_dias_e_rejeitada(self):
+        from datetime import timedelta
+        hoje = p.datetime.now(p.timezone.utc).date()
+        publicada = (hoje - timedelta(days=2)).isoformat()
+        titulo = "Boletim meteorologico da cidade"
+        url = "https://agenciabrasil.ebc.com.br/geral/noticia/temperatura-sp"
+        pagina = {
+            "ok": True, "titulo": titulo, "url_final": url,
+            "origem_texto": "corpo_pagina",
+            "texto": ("A temperatura atual em Sao Paulo é 18,5 °C e segue baixa, "
+                      "segundo a Defesa Civil, que mantém a cidade em "
+                      "estado de atenção. Publicado em " + publicada + "."),
+        }
+        r = p.pesquisar_com_fonte(
+            "Qual é a temperatura atual em São Paulo?",
+            buscar=_buscar([{"titulo": titulo, "url": url,
+                             "descricao": "Boletim local sobre condicao meteorologica.",
+                             "fonte": "teste"}]),
+            abrir=lambda _url: pagina)
+        self.assertFalse(r["ok"])
+        self.assertTrue(any(
+            "fonte meteorologica sem data" in x.get("motivo", "")
+            for x in r["tentativas"]))
