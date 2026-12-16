@@ -931,24 +931,22 @@ class AgenteEquipe:
         return "conversa"
 
     def _verificacao_licao_somente_leitura(self, corpo: str, cid=0) -> str:
-        """Le alvo + inventario R2/B2 sem gravar; comenta agregado
-        sanitizado (contagens/presencas), nunca conteudo, hash ou
-        texto de excecao (revisao Toqi, PR #396). O retorno do
-        handler e RECONSTRUIDO campo a campo com allowlist: erro so
-        codigo generico, resumo so presente/tamanho, IDs so LC."""
+        """Le alvo + inventario R2/B2 sem gravar; comenta SOMENTE
+        ok_ambas_fontes, campos_iguais_r2_b2, gravacoes_tentadas e
+        erro generico (allowlist). Nunca alvo/IDs, totais, tamanhos,
+        resumos, conteudo, hash ou texto de excecao no comentario
+        publico da issue (auditoria item 5, 16/12)."""
         ids = _ID_LICAO_TEXTO.findall(corpo or "")
         alvo, conhecidos = ids[0], ids[1:]
         executar = getattr(self.autonomia,
                            "verificar_licao_somente_leitura", None)
         if not callable(executar):
-            self._comentar(
-                "Verificacao somente leitura nao executada: "
-                "erro=handler_indisponivel. Nada gravado.", cid)
-            return "verificacao_licao_erro"
-        try:
-            r = executar(alvo, conhecidos)
-        except Exception:
-            r = {"ok": False, "erro": "verificacao_falhou"}
+            r = {"ok": False, "erro": "handler_indisponivel"}
+        else:
+            try:
+                r = executar(alvo, conhecidos)
+            except Exception:
+                r = {"ok": False, "erro": "verificacao_falhou"}
         if not isinstance(r, dict):
             r = {"ok": False, "erro": "sem_confirmacao"}
         erro_ok = re.compile(
@@ -956,72 +954,19 @@ class AgenteEquipe:
             r"|verificacao_falhou|handler_indisponivel|id_invalido"
             r"|sem_confirmacao"
             r"|(fonte_indisponivel|alvo_ausente):(r2|b2)(,(r2|b2))?)$")
-        erro_fonte_ok = {"ausente", "ilegivel", "formato_invalido",
-                         "nao_configurado", "leitura_falhou"}
-
-        def _erro(v):
-            if not v:
-                return ""
-            return v if isinstance(v, str) and erro_ok.match(v) \
-                else "erro_generico"
-
-        def _ids(v):
-            return [i for i in (v or [])
-                    if isinstance(i, str)
-                    and _ID_LICAO_TEXTO.fullmatch(i)]
-
-        def _int(v):
-            return v if isinstance(v, int) and not isinstance(v, bool) \
-                and v >= 0 else None
-
-        resumo = {}
-        bruto_resumo = r.get("campos_alvo_resumo")
-        for nome in ("r2", "b2"):
-            fonte = (bruto_resumo or {}).get(nome) \
-                if isinstance(bruto_resumo, dict) else None
-            if not isinstance(fonte, dict):
-                resumo[nome] = None
-                continue
-            resumo[nome] = {}
-            for campo in ("erro", "causa", "regra"):
-                c = fonte.get(campo)
-                c = c if isinstance(c, dict) else {}
-                resumo[nome][campo] = {
-                    "presente": bool(c.get("presente")),
-                    "tamanho": _int(c.get("tamanho"))}
+        erro = r.get("erro")
+        erro = erro if isinstance(erro, str) and erro_ok.match(erro) \
+            else ("erro_generico" if erro else None)
         iguais = r.get("campos_iguais_r2_b2")
-        linhas = ["Verificacao SOMENTE LEITURA da licao %s: ok=%s "
-                  "ok_alguma_fonte=%s ok_ambas_fontes=%s "
-                  "campos_iguais_r2_b2=%s gravacoes_tentadas=%s erro=%s"
-                  % (alvo, bool(r.get("ok")),
-                     bool(r.get("ok_alguma_fonte")),
-                     bool(r.get("ok_ambas_fontes")),
-                     iguais if isinstance(iguais, bool) else None,
-                     _int(r.get("gravacoes_tentadas")),
-                     _erro(r.get("erro"))),
-                  "Campos alvo (so presenca/tamanho): %s" % (resumo,)]
-        fontes = r.get("fontes") if isinstance(r.get("fontes"), dict) \
-            else {}
-        for nome in ("r2", "b2"):
-            f = fontes.get(nome)
-            f = f if isinstance(f, dict) else {}
-            ef = f.get("erro")
-            linhas.append(
-                "%s: presente=%s total=%s alvo=%s conhecidos=%s "
-                "ausentes=%s duplicados=%s erro=%s"
-                % (nome, bool(f.get("presente")), _int(f.get("total")),
-                   bool(f.get("alvo_presente")),
-                   _ids(f.get("ids_conhecidos_presentes")),
-                   _ids(f.get("ids_conhecidos_ausentes")),
-                   _ids(f.get("duplicados")),
-                   ef if ef in erro_fonte_ok
-                   else ("erro_generico" if ef else None)))
-        div = r.get("divergencia_r2_b2")
-        div = ({"so_r2": _ids(div.get("so_r2")),
-                "so_b2": _ids(div.get("so_b2"))}
-               if isinstance(div, dict) else None)
-        linhas.append("Divergencia R2xB2 (so IDs): %s" % (div,))
-        self._comentar("\n".join(linhas)[:1800], cid)
+        grav = r.get("gravacoes_tentadas")
+        grav = grav if isinstance(grav, int) \
+            and not isinstance(grav, bool) and grav >= 0 else None
+        self._comentar(
+            "Verificacao SOMENTE LEITURA: ok_ambas_fontes=%s "
+            "campos_iguais_r2_b2=%s gravacoes_tentadas=%s erro=%s"
+            % (bool(r.get("ok_ambas_fontes")),
+               iguais if isinstance(iguais, bool) else None,
+               grav, erro), cid)
         return ("verificacao_licao" if r.get("ok")
                 else "verificacao_licao_erro")
 
