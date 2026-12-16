@@ -203,6 +203,25 @@ def _http_texto(url, timeout=10):
         return None, ""
 
 
+def _http_texto_final(url, timeout=12):
+    """GET identificado devolvendo tambem a URL final apos redirect."""
+    pedido = urllib.request.Request(url, headers={
+        "User-Agent": UA_IDENTIFICADO,
+        "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/xml,"
+                  "application/json;q=0.9,*/*;q=0.8",
+    })
+    try:
+        with urllib.request.urlopen(pedido, timeout=timeout) as resp:
+            return (resp.getcode(),
+                    resp.read(600000).decode("utf-8", "replace"),
+                    resp.geturl() or url)
+    except urllib.error.HTTPError as exc:
+        return getattr(exc, "code", None), "", url
+    except Exception:  # noqa: BLE001
+        return None, "", url
+
+
 def _http_post_json(url, payload, timeout=20, headers_extra=None):
     """POST JSON identificado. Devolve (status, texto)."""
     dados = json.dumps(payload).encode("utf-8")
@@ -688,19 +707,27 @@ def _abrir_direto(url):
 
     Sonda 16/12: abrir via autonomous_browser devolveu redirect/sem
     texto conferivel nas 6 fontes. Direto e autossuficiente."""
-    status, bruto = _http_texto(url, timeout=12)
+    status, bruto, url_final = _http_texto_final(url, timeout=12)
     if status is None or int(status) >= 400 or not bruto:
         return {"ok": False, "erro": "HTTP %s" % status}
     titulo_m = re.search(r"<title[^>]*>(.*?)</title>", bruto, re.S | re.I)
     titulo = _html.unescape(_RE_TAGS.sub("", titulo_m.group(1))).strip() \
         if titulo_m else ""
-    texto = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ",
-                   bruto)
-    texto = _html.unescape(_RE_TAGS.sub(" ", texto))
+    # Corpo da pagina, nao titulo/cabecalho: sonda 16/12 conferiu o
+    # titulo da materia via redirect Google News. So <body>, sem
+    # head/nav/header/footer/aside/form/menu.
+    corpo_m = re.search(r"(?is)<body[^>]*>(.*)</body>", bruto)
+    corpo = corpo_m.group(1) if corpo_m else bruto
+    corpo = re.sub(
+        r"(?is)<(script|style|noscript|svg|head|title|nav|header|"
+        r"footer|aside|form|button|select|textarea)[^>]*>.*?</\1>",
+        " ", corpo)
+    texto = _html.unescape(_RE_TAGS.sub(" ", corpo))
     texto = " ".join(texto.split())
     if len(texto) < 80:
-        return {"ok": False, "erro": "texto curto %d" % len(texto)}
-    return {"ok": True, "titulo": titulo[:160], "texto": texto[:60000]}
+        return {"ok": False, "erro": "corpo curto %d" % len(texto)}
+    return {"ok": True, "titulo": titulo[:160], "texto": texto[:60000],
+            "url_final": url_final, "origem_texto": "corpo_pagina"}
 
 
 def _abrir_padrao(url):
@@ -717,6 +744,18 @@ def _abrir_padrao(url):
     return direto
 
 
+def _so_titulo_ou_indice(trecho, titulo, descricao):
+    """True se trecho e so titulo/descricao do indice, nao corpo."""
+    t = re.sub(r"[^\w%]+", " ", normalizar(trecho)).strip()
+    if len(t) < 30:
+        return True
+    for ref in (titulo, descricao):
+        r = re.sub(r"[^\w%]+", " ", normalizar(ref or "")).strip()
+        if r and (t == r or t in r or r in t and len(t) < len(r) + 25):
+            return True
+    return False
+
+
 def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                         buscar=None, abrir=None):
     """Pesquisa e confere a fonte. Nunca levanta erro."""
@@ -724,6 +763,7 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
     agora = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     res = {"ok": False, "consulta": _consulta, "url": "", "titulo": "",
            "trecho": "", "sha256": "", "palavra": "", "fonte_busca": "",
+           "origem_trecho": "",
            "verificado_em": agora, "tentativas": [], "erro": ""}
     _palavras = palavras_chave(_consulta)
     if not _consulta:
@@ -777,21 +817,34 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
             res["tentativas"].append({"url": url[:200],
                                       "motivo": motivo[:160]})
             continue
+        url_final = str(pagina.get("url_final") or url)
+        if "news.google." in url_final:
+            res["tentativas"].append(
+                {"url": url[:200],
+                 "motivo": "redirect Google News sem corpo da pagina"})
+            continue
+        if not _url_publica(url_final):
+            url_final = url
+        # Sem fallback titulo/descricao do indice: trecho tem que vir
+        # do corpo aberto da pagina (item 9, correcao 16/12).
         par = trecho_com_termo(str(pagina.get("texto") or ""), _palavras)
-        if not par:
-            # Pagina abriu (2xx) mas texto extraido sem a palavra (JS):
-            # titulo+descricao do indice, com a palavra, e o trecho.
-            par = trecho_com_termo(
-                "%s. %s" % (titulo, str(item.get("descricao") or "")),
-                _palavras)
         if not par:
             res["tentativas"].append(
                 {"url": url[:200],
-                 "motivo": "texto nao contem a consulta conferivel"})
+                 "motivo": "corpo nao contem a consulta conferivel"})
             continue
         trecho, palavra = par
+        if _so_titulo_ou_indice(
+                trecho, str(pagina.get("titulo") or titulo),
+                str(item.get("descricao") or "")) or \
+                _so_titulo_ou_indice(trecho, titulo, ""):
+            res["tentativas"].append(
+                {"url": url[:200],
+                 "motivo": "trecho era so titulo/indice, sem corpo"})
+            continue
         res.update({
-            "ok": True, "url": url,
+            "ok": True, "url": url_final,
+            "origem_trecho": "corpo_pagina",
             "titulo": str(pagina.get("titulo") or titulo)[:160],
             "trecho": trecho, "sha256": _sha(trecho)[:16],
             "palavra": palavra,
@@ -828,7 +881,7 @@ def formatar(res):
     return ("Fonte conferida (pesquisa na internet, sem LLM):\n"
             "- titulo: %s\n"
             "- url: %s\n"
-            "- palavra conferida no texto: %s\n"
+            "- palavra conferida no corpo da pagina: %s\n"
             "- trecho: %s\n"
             "- hash do trecho (sha256/16): %s\n"
             "- conferido em: %s\n"
