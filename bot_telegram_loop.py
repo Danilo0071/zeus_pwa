@@ -648,6 +648,8 @@ TEMPO_RELATORIO_HORARIO = int(os.getenv("TEMPO_RELATORIO_HORARIO", "3600"))
 MAX_CAPITAL_PCT = 0.05          # margem máxima por trade: 5% do capital disponível (x LEVERAGE de notional)
 RISCO_R_PCT = float(os.getenv("RISCO_R_PCT", "0.0008"))  # R normal: 0,08% do saldo (3,747 USDT a 4.684,79) — escada §3.1
 RISCO_R_GRANDE_PCT = float(os.getenv("RISCO_R_GRANDE_PCT", "0.0030"))  # R da chamada grande: 0,30% do saldo (14,05) — escada §3.1
+MARGEM_MANUAL_NORMAL_PCT = float(os.getenv("MARGEM_MANUAL_NORMAL_PCT", "0.0267"))  # plano manual normal ~125 USDT a 4.684 (playbook 15/12)
+RISCO_MANUAL_NORMAL_MAX_PCT = float(os.getenv("RISCO_MANUAL_NORMAL_MAX_PCT", "0.0016"))  # teto R manual normal 0,16% saldo, abaixo teto duro 0,40%
 MARGEM_GRANDE_MAX_PCT = 0.10  # chamada grande: teto DURO de 10% de margem por trade (NUNCA 20% — 6 stops a 20% estouram o kill-switch diario de 93,70)
 EV_ATR_VOLATIL_PCT = 0.50  # regime volatil p/ o portao de EV: ATR15m >= 0,50% (calmo 0,20-0,30%; atual ~0,75%) — escada §3.4
 EV_LIMIAR_MIN = 3  # piso de limiar no regime volatil (portao de EV, §3.4)
@@ -4224,7 +4226,7 @@ def _spread_pct(simbolo):
         return None
 
 
-def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None):
+def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False):
     """Tamanho por ORCAMENTO DE RISCO R (escada §3.1): notional = R / stop_pct, margem = notional / LEVERAGE.
     R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct >= 40,
     so com alta conviccao da ponte) = 0,30% do saldo (14,05). Teto DURO de margem por trade: 5%
@@ -4250,8 +4252,16 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
             return 0.0
     grande = bool(margem_max_pct and float(margem_max_pct) >= 40)  # plano 25 NAO e chamada grande (ENA/XMR 16/12 margem 456)
     r_pct = RISCO_R_GRANDE_PCT if grande else RISCO_R_PCT
-    fator_risco = _seguro(_fator_risco, saldo_usdt, margem_max_pct) or 1.0  # risk-off: 50% apos sequencia ruim
+    # Plano manual e decisao estudada na zona (playbook 15/12): risk-off do
+    # churn automatico nao corta metade. FIL 16/12: R0,08% x 0,5 / stop2,4%
+    # virou margem 38,97, fora do padrao normal ~121-125. Auto segue 50%.
+    fator_risco = 1.0 if plano_manual else (_seguro(_fator_risco, saldo_usdt, margem_max_pct) or 1.0)
     risco_usdt = saldo_usdt * r_pct * fator_risco
+    if plano_manual and not grande and stop_pct and stop_pct > 0:
+        # Piso de margem do playbook sem estourar risco: margem alvo 2,67%
+        # do saldo; stop largo reduz pelo teto R manual normal 0,16%.
+        risco_piso_margem = saldo_usdt * MARGEM_MANUAL_NORMAL_PCT * alav * (stop_pct / 100.0)
+        risco_usdt = min(max(risco_usdt, risco_piso_margem), saldo_usdt * RISCO_MANUAL_NORMAL_MAX_PCT)
     risco_usdt = min(risco_usdt, saldo_usdt * 0.004)  # teto 0,40%: limita, nao rejeita
     teto_margem_pct = MARGEM_GRANDE_MAX_PCT if grande else MAX_CAPITAL_PCT
     teto_notional = saldo_usdt * teto_margem_pct * alav * fator_risco
@@ -8494,7 +8504,7 @@ def _trade_executar_entrada_aprovada(ctx):
     if fechando:
         qtd_final = abs(pos_atual)
     else:
-        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct)
+        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")))
     if qtd_final <= 0:
         decisao.update({"acao": "WAIT", "motivo": f"Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem ({LEVERAGE}x).", "tamanho": 0})
         _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "quantidade", decisao["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
