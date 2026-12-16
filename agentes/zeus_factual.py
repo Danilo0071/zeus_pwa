@@ -132,7 +132,7 @@ def eh_factual_atual(texto):
 
 def _consulta(texto):
     """Limpa a frase para virar consulta de busca."""
-    t = str(texto or "").strip()
+    t = normalizar_cidade(str(texto or "").strip())
     t = re.sub(r"^(zeus|oi|ola)[,!\s]+", "", t, flags=re.I)
     t = re.sub(r"\b(pesquisa|pesquise|busca|busque|procura|procure)"
                r"(\s+na\s+internet)?\b[:\s]*", "", t, flags=re.I)
@@ -141,32 +141,56 @@ def _consulta(texto):
 
 
 # --- v6: consulta reescrita + fallback local OSM (16/12) ---
-# Frase literal longa ("Faco uma pra mim em Patinga qual o melhor
-# preco...") zerou todos os motores e o erro tecnico vazou.
-# Agora: intencao+cidade normalizada, variantes curtas, fallback
-# OpenStreetMap sem chave, erro do usuario limpo (diagnostico so log).
+# Frase literal longa zerou todos os motores e o erro tecnico
+# vazou. Agora: intencao+cidade normalizada, variantes curtas,
+# fallback OpenStreetMap sem chave, erro do usuario limpo
+# (diagnostico so log).
+# --- v10: grafia errada da cidade nunca sai (16/12) ---
+# Ordem Danilo: e Ipatinga, nao a grafia errada. A entrada pode
+# vir errada (transcricao) e e entendida internamente, mas
+# consulta, titulo, fonte, template e erro SEMPRE mostram
+# Ipatinga MG. Caratinga (outra cidade) fica intacta.
+_SEP_UF = r"(?:\s*[,./-]?\s*|\s*\+\s*|\s*%20\s*)"
+_GRAFIA_ERRADA = re.compile(
+    r"\bpatinga(?:" + _SEP_UF + r"(?:mg|minas(?:\s|\+|%20)+gerais))?\b",
+    re.I)
+_IPATINGA_SEM_UF = re.compile(
+    r"\bIpatinga\b(?!" + _SEP_UF + r"(?:MG|Minas(?:\s|\+|%20)+Gerais)\b)",
+    re.I)
+
 def normalizar_cidade(texto):
-    """Patinga isolado (transcricao) = Ipatinga/MG. Caratinga fica."""
-    t=re.sub(r"\bpatinga\b","Ipatinga",str(texto or ""),flags=re.I)
-    return t
+    """Grafia errada isolada na entrada = Ipatinga MG."""
+    return _GRAFIA_ERRADA.sub("Ipatinga MG", str(texto or ""))
+
+def limpar_saida_cidade(texto):
+    """Trava de saida: nada que o usuario ve (resposta, titulo,
+    fonte, link, erro) mostra a grafia errada; Ipatinga sempre
+    acompanhada de MG."""
+    if texto is None:
+        return None
+    t = _GRAFIA_ERRADA.sub("Ipatinga MG", str(texto))
+    t = re.sub(r"\bIpatinga\s*,\s*Minas\s+Gerais\b", "Ipatinga MG",
+               t, flags=re.I)
+    return _IPATINGA_SEM_UF.sub("Ipatinga MG", t)
 
 def _cidade_local(n):
     if "caratinga" in n:
         return "Caratinga MG"
-    return "Ipatinga MG"  # padrao Danilo; patinga/ipatinga/sem cidade
+    return "Ipatinga MG"  # padrao Danilo, com ou sem cidade citada
 
 def variantes_consulta(texto):
     n=_norm(normalizar_cidade(texto))
     cidade=_cidade_local(n)
     if any(k in n for k in ("joalheria","alianca","ouro")):
-        return ["joalherias %s aliança ouro preço"%cidade,
+        return [limpar_saida_cidade(v) for v in (
+                "joalherias %s aliança ouro preço"%cidade,
                 "aliança ouro 18k %s"%cidade,
-                "joalheria centro %s"%cidade]
+                "joalheria centro %s"%cidade)]
     base=_consulta(normalizar_cidade(texto))
     out=[base]
     if "ipatinga" in n and "mg" not in n:
         out.append(base+" MG")
-    return out
+    return list(dict.fromkeys(limpar_saida_cidade(v) for v in out))
 
 def _osm_get(url,params=None,data=None):
     if params:
@@ -179,6 +203,7 @@ def _osm_get(url,params=None,data=None):
 def buscar_joalherias_osm(cidade="Ipatinga MG",get=None):
     """Nominatim (geocode) + Overpass shop=jewellery, sem chave.
     Devolve [{nome,endereco,fonte}] ou [] — nunca inventa."""
+    cidade=limpar_saida_cidade(normalizar_cidade(cidade))
     get=get or _osm_get
     try:
         geo=get("https://nominatim.openstreetmap.org/search",
@@ -204,9 +229,11 @@ def buscar_joalherias_osm(cidade="Ipatinga MG",get=None):
         partes=[tags.get("addr:street"),tags.get("addr:housenumber"),
                 tags.get("addr:suburb"),tags.get("addr:city")]
         end=", ".join(str(x) for x in partes if x)
-        item={"nome":nome,"endereco":end,
-              "fonte":"https://www.openstreetmap.org/%s/%s"
-                      %(el.get("type","node"),el.get("id",""))}
+        item={"nome":limpar_saida_cidade(nome),
+              "endereco":limpar_saida_cidade(end),
+              "fonte":limpar_saida_cidade(
+                  "https://www.openstreetmap.org/%s/%s"
+                  %(el.get("type","node"),el.get("id","")))}
         if item not in out:
             out.append(item)
     return out[:10]
@@ -225,7 +252,7 @@ def _resposta_local_osm(texto,buscar_local=None):
         linhas.append(linha)
     linhas.append("Preço do ouro/aliança: sem preço conferido "
                   "agora — confirma na loja, não vou inventar número.")
-    return "\n".join(linhas)
+    return limpar_saida_cidade("\n".join(linhas))
 
 # --- v7: busca local generica (16/12) ---
 # Nao so joalheria: qualquer loja/produto/servico/noticia local.
@@ -405,7 +432,7 @@ def eh_noticia_local(texto):
     n=_norm(normalizar_cidade(texto))
     return (any(k in n for k in ("noticia","manchete","aconteceu",
             "o que ta rolando","o que esta rolando"))
-            and any(k in n for k in ("ipatinga","patinga","cidade",
+            and any(k in n for k in ("ipatinga","cidade",
             "local","regiao","vale do aco")))
 
 def eh_busca_local(texto):
@@ -428,7 +455,7 @@ def eh_busca_local(texto):
             "nome de","telefone","contato","ipatinga")):
         return True
     if categoria_local(texto) and any(
-            k in n for k in _LOCAL_SINAIS+("ipatinga","patinga",
+            k in n for k in _LOCAL_SINAIS+("ipatinga",
             "melhor","melhores","busca","procura","acha","encontra")):
         return True
     if any(k in n for k in ("marketplace","instagram")) and any(
@@ -459,9 +486,10 @@ def termo_local(texto):
 def variantes_busca_local(texto):
     cidade=_cidade_local(_norm(normalizar_cidade(texto)))
     if eh_noticia_local(texto):
-        return ["notícias %s hoje"%cidade,
+        return [limpar_saida_cidade(v) for v in (
+                "notícias %s hoje"%cidade,
                 "manchetes %s hoje"%cidade,
-                "%s acontecimentos hoje"%cidade]
+                "%s acontecimentos hoje"%cidade)]
     termo=termo_local(texto)
     if termo=="joalheria":
         base=variantes_consulta(texto)
@@ -471,15 +499,16 @@ def variantes_busca_local(texto):
     else:
         base=["%s %s"%(termo,cidade),
               "loja %s %s centro"%(termo,cidade)]
-    return base+[
+    return [limpar_saida_cidade(v) for v in base+[
         "site:facebook.com/marketplace %s %s"%(termo,cidade),
-        "site:instagram.com %s %s"%(termo,cidade)]
+        "site:instagram.com %s %s"%(termo,cidade)]]
 
 def links_busca_publica(texto):
     cidade=_cidade_local(_norm(normalizar_cidade(texto)))
     termo=termo_local(texto)
-    q=urllib.parse.quote_plus("%s %s"%(termo,cidade))
-    return ("🔗 Busca pública (sem login da minha parte; se pedir "
+    q=urllib.parse.quote_plus(limpar_saida_cidade(
+        normalizar_cidade("%s %s"%(termo,cidade))))
+    return limpar_saida_cidade("🔗 Busca pública (sem login da minha parte; se pedir "
             "login, abre no seu aparelho — não invento anúncio/preço):\n"
             "• Marketplace: https://www.facebook.com/marketplace/"
             "search/?query=%s\n"
@@ -488,6 +517,8 @@ def links_busca_publica(texto):
 
 def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
     """OSM generico por categoria (ou nome), sem chave."""
+    termo=limpar_saida_cidade(normalizar_cidade(termo))
+    cidade=limpar_saida_cidade(normalizar_cidade(cidade))
     get=get or _osm_get
     filtro=_OSM_TAGS.get(termo)
     if not filtro and termo in _SERVICOS:
@@ -516,12 +547,14 @@ def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
             continue
         partes=[tags.get("addr:street"),tags.get("addr:housenumber"),
                 tags.get("addr:suburb"),tags.get("addr:city")]
-        item={"nome":nome,
-              "endereco":", ".join(str(x) for x in partes if x),
+        item={"nome":limpar_saida_cidade(nome),
+              "endereco":limpar_saida_cidade(
+                  ", ".join(str(x) for x in partes if x)),
               "telefone":(tags.get("contact:phone") or tags.get("phone")
                           or tags.get("contact:mobile") or ""),
-              "fonte":"https://www.openstreetmap.org/%s/%s"
-                      %(el.get("type","node"),el.get("id",""))}
+              "fonte":limpar_saida_cidade(
+                  "https://www.openstreetmap.org/%s/%s"
+                  %(el.get("type","node"),el.get("id","")))}
         if item not in out:
             out.append(item)
     return out[:10]
@@ -552,7 +585,7 @@ def _resposta_local_generica(texto,buscar_local=None):
         linhas.append("📍 Não conferi %s em %s no mapa agora."
                       %(termo,cidade))
     linhas.append(links_busca_publica(texto))
-    return "\n".join(linhas)
+    return limpar_saida_cidade("\n".join(linhas))
 
 
 def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None):
@@ -563,14 +596,16 @@ def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=Non
         return rel
     if not eh_factual_atual(texto):
         return None
-    return _responder_base(texto, pesquisar, formatar, buscar_local)
+    return limpar_saida_cidade(
+        _responder_base(texto, pesquisar, formatar, buscar_local))
 
 
 def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None):
     rel=responder_relogio(texto, agora)
     if rel is not None:
         return rel
-    return _responder_base(texto, pesquisar, formatar, buscar_local)
+    return limpar_saida_cidade(
+        _responder_base(texto, pesquisar, formatar, buscar_local))
 
 
 def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None):
@@ -579,7 +614,7 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None):
         from agentes import zeus_clima as _clima
         resp = _clima.responder(texto)
         if resp is not None:
-            return resp
+            return limpar_saida_cidade(resp)
     except Exception:
         pass
     variantes=(variantes_busca_local(texto) if eh_busca_local(texto)
@@ -612,7 +647,7 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None):
                 saida = ("🕵️ Pesquisa de leitura/reportagem sobre dark "
                          "web (fontes públicas, sem entrar em marketplace "
                          "nem comprar nada):\n" + saida)
-            return saida
+            return limpar_saida_cidade(saida)
         # Diagnostico completo so no log, nunca para o usuario.
         log.warning("N::PESQUISA=falhou consulta=%r erro=%r motores=%r",
                     consulta,(res or {}).get("erro"),
@@ -625,9 +660,10 @@ def _falha_limpa(consulta,texto,buscar_local=None):
     entrega joalherias OSM; preco so com fonte."""
     if eh_busca_local(texto) and not eh_noticia_local(texto):
         return _resposta_local_generica(texto,buscar_local)
-    return ("🔎 Busquei %r, mas nenhuma fonte conferiu agora.\n"
-            "Não vou inventar número — tenta de novo em instantes."
-            % consulta)
+    return limpar_saida_cidade(
+        "🔎 Busquei %r, mas nenhuma fonte conferiu agora.\n"
+        "Não vou inventar número — tenta de novo em instantes."
+        % limpar_saida_cidade(normalizar_cidade(consulta)))
 
 # --- Guard anti-bloqueador pos-LLM (16/12 v2) ---
 # Se a LLM respondeu recusa generica ("sem acesso", "bloqueador",
@@ -683,9 +719,9 @@ def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None)
         return responder_relogio(pergunta, agora)
     if not (eh_bloqueador(resposta)
             or _preco_sem_fonte(pergunta, resposta)):
-        return resposta
+        return limpar_saida_cidade(resposta)
     try:
         nova = responder_forcado(pergunta, pesquisar, formatar)
     except Exception:
         nova = None
-    return nova if nova else resposta
+    return limpar_saida_cidade(nova if nova else resposta)
