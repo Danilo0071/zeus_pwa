@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-202059-A4AA",
+  "criado_em": "2026-12-16T20:20:59-03:00",
+  "criado_ts": 1797463259.0483985,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida ZECUSDT #19 1797463259",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, ZECUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.40 USDT líquidos (pnl líquido +0.5181, pico +0.9581, buffer entrega 0.1253)",
+  "dados": {
+    "simbolo": "ZECUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.40 USDT líquidos (pnl líquido +0.5181, pico +0.9581, buffer entrega 0.1253)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.518103012,
+    "preco_saida": 647.32,
+    "qtd": 0.387,
+    "evento": "saida",
+    "ts": 1797463259,
+    "seq": 19
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
