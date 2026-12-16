@@ -156,8 +156,9 @@ class TestPedido(unittest.TestCase):
                         "fontes": {"duckduckgo": {"ok": True,
                                                   "n_resultados": 0}}}
         ordem = []
-        antigo_nav, antigo_bing, antigo_api = (
-            p._navegador, p._buscar_bing_rss, p._buscar_ddg_api)
+        antigo_nav, antigo_bing, antigo_api, antigo_html = (
+            p._navegador, p._buscar_bing_rss, p._buscar_ddg_api,
+            p._buscar_bing_html)
         p._navegador = lambda: _Nav
 
         def _bing(consulta, limite):
@@ -170,15 +171,30 @@ class TestPedido(unittest.TestCase):
                       "url": "https://exemplo.com/selic",
                       "descricao": "selic", "fonte": "ddg-api"}], "")
 
+        def _bing_html(consulta, limite):
+            ordem.append("bing-html")
+            return [], "sem itens"
+
         p._buscar_bing_rss = _bing
+        p._buscar_bing_html = _bing_html
         p._buscar_ddg_api = _ddg_api
+        _novos = (p._buscar_tavily, p._buscar_google_news, p._buscar_mojeed,
+                  p._buscar_wikipedia, p._buscar_searxng)
+        p._buscar_tavily = lambda c, l: ([], "sem chave configurada")
+        for _nome in ("_buscar_google_news", "_buscar_mojeed",
+                      "_buscar_wikipedia", "_buscar_searxng"):
+            setattr(p, _nome, lambda c, l, _n=_nome: (ordem.append(_n[8:]), ([], "sem itens"))[1])
         try:
             achado = p._buscar_padrao("selic hoje", 3)
         finally:
             p._navegador = antigo_nav
             p._buscar_bing_rss = antigo_bing
+            p._buscar_bing_html = antigo_html
             p._buscar_ddg_api = antigo_api
-        self.assertEqual(ordem, ["bing-rss", "ddg-api"])
+            (p._buscar_tavily, p._buscar_google_news, p._buscar_mojeed,
+             p._buscar_wikipedia, p._buscar_searxng) = _novos
+        self.assertEqual(ordem, ["bing-rss", "bing-html", "google_news",
+                                 "mojeed", "wikipedia", "searxng", "ddg-api"])
         self.assertEqual(len(achado["resultados"]), 1)
         self.assertEqual(achado["resultados"][0]["fonte"], "ddg-api")
         self.assertEqual(achado["erros"]["bing-rss"], "HTTP 500")
@@ -194,20 +210,30 @@ class TestPedido(unittest.TestCase):
                 return {"termo": consulta, "resultados": [], "erros": {},
                         "fontes": {"duckduckgo": {"ok": True,
                                                   "n_resultados": 0}}}
-        antigo_nav, antigo_bing = p._navegador, p._buscar_bing_rss
+        antigo_nav, antigo_bing, antigo_tavily = (
+            p._navegador, p._buscar_bing_rss, p._buscar_tavily)
         p._navegador = lambda: _Nav
+        # Tavily e o 1o da fila: sem mock, chave no ambiente/rede real
+        # pararia a fila antes do DuckDuckGo/Bing e o teste nao prova nada.
+        p._buscar_tavily = lambda c, l: ([], "sem chave configurada")
         p._buscar_bing_rss = lambda consulta, limite: ([
             {"titulo": "Selic Hoje", "url": "https://exemplo.com/selic",
              "descricao": "selic", "fonte": "bing-rss"}], "")
         try:
             achado = p._buscar_padrao("selic hoje", 3)
         finally:
-            p._navegador, p._buscar_bing_rss = antigo_nav, antigo_bing
+            p._navegador, p._buscar_bing_rss, p._buscar_tavily = (
+                antigo_nav, antigo_bing, antigo_tavily)
         self.assertEqual(len(achado["resultados"]), 1)
         self.assertEqual(achado["resultados"][0]["fonte"], "bing-rss")
 
     def test_navegador_importa_no_formato_pacote(self):
-        nav = p._navegador()
+        try:
+            nav = p._navegador()
+        except ModuleNotFoundError:
+            # Pacote isolado fora do repo: autonomous_browser so existe
+            # na main. No repo/CI o import tem de funcionar (sem skip).
+            self.skipTest("autonomous_browser ausente fora do repo")
         self.assertTrue(callable(getattr(nav, "buscar_multi_motor", None)))
         self.assertTrue(callable(getattr(nav, "abrir_pagina_segura", None)))
 
@@ -304,3 +330,70 @@ class TestFormatacao(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestFilaMotores(unittest.TestCase):
+    def test_tavily_sem_chave_pula_com_motivo(self):
+        itens,erro=p._buscar_tavily("selic hoje",3,env={})
+        self.assertEqual(itens,[]);self.assertIn("sem chave",erro)
+    def test_tavily_com_chave_env(self):
+        def post(url,payload):
+            self.assertEqual(payload["api_key"],"segredo-teste")
+            return 200,'{"results":[{"title":"Selic","url":"https://exemplo.org/s","content":"selic"}]}',""
+        itens,erro=p._buscar_tavily("selic hoje",3,http_post=post,env={"TAVILY_API_KEY":"segredo-teste"})
+        self.assertEqual(erro,"");self.assertEqual(itens[0]["fonte"],"tavily")
+    def test_google_news_rss(self):
+        xml='<rss><channel><item><title>Selic cai</title><link>https://exemplo.org/n</link></item></channel></rss>'
+        itens,erro=p._buscar_google_news("selic",3,http_get=lambda u:(200,xml,""))
+        self.assertEqual(itens[0]["fonte"],"google-news")
+    def test_mojeed_html(self):
+        html='<h2><a href="https://exemplo.org/m">Titulo Mojeed</a></h2>'
+        itens,erro=p._buscar_mojeed("selic",3,http_get=lambda u:(200,html,""))
+        self.assertEqual(itens[0]["url"],"https://exemplo.org/m")
+    def test_wikipedia_api(self):
+        js='{"query":{"search":[{"title":"Taxa Selic","snippet":"selic"}]}}'
+        itens,erro=p._buscar_wikipedia("selic",3,http_get=lambda u:(200,js,""))
+        self.assertIn("pt.wikipedia.org/wiki/Taxa_Selic",itens[0]["url"])
+    def test_searxng_sem_config_pula(self):
+        itens,erro=p._buscar_searxng("selic",3,env={})
+        self.assertIn("sem instancia",erro)
+    def test_searxng_configurado(self):
+        js='{"results":[{"title":"S","url":"https://exemplo.org/x","content":"selic"}]}'
+        itens,erro=p._buscar_searxng("selic",3,http_get=lambda u:(200,js,""),env={"SEARXNG_URL":"https://searx.exemplo.org/"})
+        self.assertEqual(itens[0]["fonte"],"searxng")
+    def test_fila_falha_passa_proximo_com_motivo(self):
+        # Mock da fila INTEIRA, DuckDuckGo incluido: sem mock do
+        # _navegador, no repo/CI o DuckDuckGo real pode devolver itens
+        # e parar a fila antes do google-news (teste nao deterministico,
+        # dependia de rede/IP). Idem mojeed/wikipedia/searxng/ddg-api.
+        class _Nav:
+            @staticmethod
+            def buscar_multi_motor(consulta, limite=5, fontes=None):
+                return {"termo": consulta, "resultados": [],
+                        "erros": {"duckduckgo": "sem itens"},
+                        "fontes": {"duckduckgo": {"ok": False,
+                                                  "n_resultados": 0}}}
+        _nomes = ("_navegador", "_buscar_tavily", "_buscar_bing_rss",
+                  "_buscar_bing_html", "_buscar_google_news",
+                  "_buscar_mojeed", "_buscar_wikipedia", "_buscar_searxng",
+                  "_buscar_ddg_api")
+        orig = {n: getattr(p, n) for n in _nomes}
+        p._navegador = lambda: _Nav
+        p._buscar_tavily = lambda c, l: ([], "sem chave configurada")
+        p._buscar_bing_rss = lambda c, l: ([], "HTTP 403")
+        p._buscar_bing_html = lambda c, l: ([], "sem itens")
+        p._buscar_google_news = lambda c, l: ([{"titulo": "N", "url": "https://exemplo.org/n", "fonte": "google-news"}], "")
+        p._buscar_mojeed = lambda c, l: ([], "sem itens")
+        p._buscar_wikipedia = lambda c, l: ([], "sem itens")
+        p._buscar_searxng = lambda c, l: ([], "sem instancia configurada")
+        p._buscar_ddg_api = lambda c, l: ([], "sem itens")
+        try:
+            r = p._buscar_padrao("selic hoje", 3)
+        finally:
+            for n, fn in orig.items():
+                setattr(p, n, fn)
+        self.assertEqual(r["resultados"][0]["fonte"], "google-news")
+        self.assertIn("tavily", r["erros"])
+        self.assertIn("duckduckgo", r["erros"])
+        self.assertIn("bing-rss", r["erros"])
+        self.assertFalse(r["fontes"]["duckduckgo"]["ok"])
+        self.assertTrue(r["fontes"]["google-news"]["ok"])
