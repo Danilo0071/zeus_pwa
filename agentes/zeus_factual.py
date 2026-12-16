@@ -62,6 +62,7 @@ _FORTES = (
     "busque na internet", "procura na internet", "traga a fonte",
     "com fonte", "fonte conferida", "melhor preco", "joalheria",
     "joalherias", "alianca", "onde comprar", "preco do ouro",
+    "valor do ouro", "cotacao do ouro", "ouro hoje",
 )
 
 # Marcador temporal + pergunta = factual atual.
@@ -346,7 +347,8 @@ def _formatar_resultado_curto(texto,res,saida):
 
 def _resposta_itens_locais(texto, lojas):
     """OSM -> maximo 3 itens; singular quando mais perto/conta."""
-    lojas=[x for x in (lojas or []) if isinstance(x,dict) and x.get("nome")]
+    lojas=[x for x in (lojas or []) if isinstance(x,dict)
+           and x.get("nome") and not _nome_login(x.get("nome"))]
     termo=termo_local(texto)
     comercio=eh_intencao_compra_preco(texto)
     servico=bool(servico_local(texto) or extrair_servico_livre(texto))
@@ -643,6 +645,12 @@ def extrair_servico_livre(texto):
     """Termo livre: 'preciso de um X', 'procura X', 'X mais perto',
     'nome/telefone de X' — qualquer servico, sem lista fechada."""
     n=_norm(normalizar_cidade(texto))
+    # v14: pergunta de preco/metal nunca vira servico livre
+    # ("valor do ouro em Ipatinga" -> "valor ouro" -> template
+    # telefone). Preco e comercio/cotacao, nao profissional.
+    if any(k in n for k in ("ouro","joalheria","joalherias",
+                            "alianca")):
+        return None
     padroes=[r"preciso de (?:um |uma )?([a-z ]{3,40})",
              r"(?:procura|busca|acha|encontra|quero)(?: pra mim| para mim)? (?:um |uma )?([a-z ]{3,40})",
              r"(?:nome|telefone|contato) de (?:um |uma )?([a-z ]{3,40})",
@@ -824,8 +832,37 @@ def _resposta_local_generica(texto,buscar_local=None):
 # preco conferido" e entrega lugares/links, nunca inventa.
 # Dump tecnico nunca sai para o usuario (so log).
 _COMPRA_PRECO = ("melhor preco","melhores precos","melhor preco de",
- "preco","precos","quanto custa","onde comprar","comprar","compra",
+ "preco","precos","valor","cotacao","quanto custa","quanto esta",
+ "onde comprar","comprar","compra",
  "loja","lojas","vende","vendem","promocao","oferta","orcamento")
+
+def eh_preco_ouro(texto):
+    """v14: valor/preco/cotacao/quanto + ouro (com/sem cidade ou
+    contexto joalheria) = preco metal/joalheria. Nunca servico/
+    telefone. Caso vivo 16:26: 'Qual o valor do ouro em
+    Ipatinga' -> 'Entrar no Facebook: sem numero conferido'."""
+    n=_norm(normalizar_cidade(texto))
+    if "ouro" not in n:
+        return False
+    # Joia como produto ("alianca/colar de ouro", melhores precos
+    # de joalheria) e busca de loja, nao cotacao do metal — so
+    # vira metal com frase explicita valor/preco/cotacao do ouro.
+    explicito=bool(re.search(
+        r"\b(?:valor|preco|precos|cotacao)\s+(?:do|da|de)\s+ouro\b",n)
+        or re.search(r"\b(?:preco|valor|cotacao)\s+ouro\b",n)
+        or "ouro hoje" in n or "ouro grama" in n
+        or re.search(r"\bquanto\b[^?]*\bouro\b",n))
+    if any(k in n for k in ("joalherias","nas lojas","lojas de")):
+        return False  # comparando lojas, nao cotacao do metal
+    produto=any(k in n for k in (
+        "alianca","colar","anel","pulseira","brinco","pingente",
+        "corrente","joalheria","melhores precos",
+        "melhor preco","comprar"))
+    if produto and not explicito:
+        return False
+    return explicito or any(
+        re.search(r"\b%s\b"%re.escape(k),n) for k in (
+            "valor","preco","precos","cotacao","quanto","custa"))
 _EXCLUIR_COMERCIO = (
  "crime","criminoso","criminosos","roubo","roubou","roubada",
  "furto","furtou","invasao","invadiu","invade","assalto",
@@ -833,7 +870,11 @@ _EXCLUIR_COMERCIO = (
  "assassinato","morreu","morte","acidente","incendio","subtraido",
  "subtraidos","noticia","noticias","manchete","manchetes",
  "jornal","portal de noticias","diario do aco","g1","itatiaia",
- "estado de minas","hoje em dia")
+ "estado de minas","hoje em dia",
+ # v14: pagina de login nunca e loja/servico
+ "entrar no facebook","entrar no instagram","faca login",
+ "fazer login","facebook login","instagram login","sign in",
+ "log in","cadastre se","crie uma conta")
 _COMERCIO_SINAIS = ("loja","lojas","preco","precos","r$","comprar",
  "compra","venda","vende","catalogo","produto","produtos",
  "endereco","telefone","whatsapp","centro","shopping",
@@ -844,6 +885,8 @@ _PRODUTOS_JOALHERIA = ("joalheria","joalherias","alianca","ouro",
  "semijoia","semijoias","pingente","corrente de ouro")
 
 def eh_intencao_compra_preco(texto):
+    if eh_preco_ouro(texto):
+        return True
     n=_norm(normalizar_cidade(texto))
     if any(k in n for k in ("noticia","manchete")) and not any(
             k in n for k in ("comprar","melhor preco","melhores precos")):
@@ -865,6 +908,25 @@ def _excluido_comercio(blob):
     return any(re.search(r"\b%s\b"%re.escape(k),blob)
                for k in _EXCLUIR_COMERCIO)
 
+def _nome_login(nome):
+    n=_norm(nome).strip(" .!|")
+    return bool(n in ("entrar","login","entrar no facebook",
+                      "entrar no instagram","facebook","instagram")
+                or n.startswith(("entrar no ","entrar em ","faca login",
+                                 "fazer login","login ","sign in",
+                                 "log in","cadastre")))
+
+def _resultado_login(res,saida=""):
+    titulo=""
+    if isinstance(res,dict):
+        titulo=res.get("titulo") or res.get("title") or ""
+        url=_norm(res.get("url") or "")
+        if "/login" in url or "login.php" in url:
+            return True
+    if not titulo and saida:
+        titulo=str(saida).splitlines()[0]
+    return _nome_login(titulo)
+
 def _palavras_categoria(texto):
     termo=termo_local(texto)
     palavras={termo}
@@ -881,7 +943,7 @@ def _palavras_categoria(texto):
 
 def _resultado_comercio_relevante(texto,res,saida):
     blob=_blob_resultado(res,saida)
-    if not blob or _excluido_comercio(blob):
+    if not blob or _excluido_comercio(blob) or _resultado_login(res,saida):
         return False
     categoria=any(p in blob for p in _palavras_categoria(texto))
     comercio=any(k in blob for k in _COMERCIO_SINAIS)
@@ -950,7 +1012,11 @@ def _salvar_contexto(chat_id,texto,resposta):
     loja=""
     for linha in str(resposta or "").splitlines():
         linha=linha.strip()
-        if linha and not _norm(linha).startswith("quer "):
+        nl=_norm(linha)
+        if linha and not nl.startswith(("quer ","ouro hoje",
+                                        "nao conferi")) \
+                and "sem numero conferido" not in nl \
+                and not _nome_login(linha.split(":")[0]):
             loja=_nome_curto(linha.split(":")[0].split(" — ")[0])
             break
     n=_norm(normalizar_cidade(texto))
@@ -1025,12 +1091,86 @@ def _cotacao_ouro_curta(pesquisar,formatar):
         return ""
     blob=" ".join(str(res.get(k) or "") for k in
                   ("titulo","trecho","snippet","descricao"))
-    if _excluido_comercio(_norm(blob)) or "grama" not in _norm(blob):
+    if _excluido_comercio(_norm(blob)) or _resultado_login(res) \
+            or "grama" not in _norm(blob):
         return ""
     precos=_extrair_precos(blob)
     if not precos or not res.get("url"):
         return ""
     return "Ouro hoje: %s/g (cotação, não é o preço da loja)"%precos[0]
+
+def _responder_preco_ouro(texto,pesquisar,formatar,buscar_local=None,
+                          contexto=None):
+    """v14: cotacao R$/g com fonte + lojas (preco so com fonte,
+    senao 'sem preco conferido'). Nunca template numero/
+    telefone/servico, nunca login/crime como loja."""
+    cidade=(contexto or {}).get("cidade") or _cidade_local(
+        _norm(normalizar_cidade(texto)))
+    consultas=[]
+    if contexto:
+        consultas+=_variantes_contexto(contexto)
+    consultas+=variantes_consulta(
+        "joalherias %s aliança ouro preço"%cidade)
+    consultas=list(dict.fromkeys(consultas))
+    lojas=[]
+    for consulta in consultas:
+        try:
+            res=pesquisar(consulta)
+        except Exception as exc:
+            log.warning("N::OURO=falhou consulta=%r erro=%r",
+                        consulta,exc)
+            continue
+        if not (isinstance(res,dict) and res.get("ok")):
+            continue
+        saida=formatar(res)
+        if not _resultado_comercio_relevante(texto,res,saida):
+            log.warning("N::OURO=rejeitado consulta=%r url=%r",
+                        consulta,res.get("url"))
+            continue
+        item=_saida_comercio_limpa(texto,res,saida)
+        linhas=[x for x in item.splitlines()
+                if not _norm(x).startswith("quer ")
+                and "sem número conferido" not in x]
+        if not linhas or _nome_login(linhas[0].split(":")[0]):
+            continue
+        chave=_norm(linhas[0].split(":")[0])
+        if chave not in [_norm(x.split(":")[0]) for x in lojas]:
+            lojas.append("\n".join(linhas))
+        if contexto and "R$" in lojas[-1]:
+            break
+        if len(lojas)>=(1 if contexto else 2):
+            # contexto sem preco: segue procurando preco da loja
+            if not contexto:
+                break
+            if len(lojas)>=2:
+                break
+    if not lojas:
+        fn=buscar_local or buscar_locais_osm
+        try:
+            try:
+                achadas=fn("joalheria",cidade)
+            except TypeError:
+                achadas=fn(cidade)
+        except Exception:
+            achadas=[]
+        for loja in (achadas or [])[:2]:
+            if isinstance(loja,dict) and loja.get("nome") \
+                    and not _nome_login(loja.get("nome")):
+                preco=loja.get("preco") or loja.get("price") or ""
+                lojas.append("%s: %s"%(
+                    _nome_curto(loja.get("nome")),
+                    preco or "sem preço conferido"))
+    if not lojas and contexto and contexto.get("loja"):
+        lojas=["%s: sem preço conferido"%contexto["loja"]]
+    cot=_cotacao_ouro_curta(pesquisar,formatar)
+    linhas=lojas[:2]
+    if cot:
+        linhas.append(cot)
+    elif not contexto:
+        linhas.append("Não conferi a cotação do ouro agora.")
+    if not linhas:
+        linhas=["Não conferi a cotação do ouro agora."]
+    return _com_oferta(linhas[:3],texto,"local")
 
 def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None):
     """None = conversa normal. Texto = resposta factual com fonte
@@ -1093,6 +1233,9 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
         log.warning("N::PESQUISA=falhou consulta=%r erro=%r",
                     variantes[0],exc)
         return _falha_limpa(variantes[0],texto,buscar_local)
+    if eh_preco_ouro(texto):
+        return _responder_preco_ouro(
+            texto,pesquisar,formatar,buscar_local,contexto)
     itens_comercio=[]
     for consulta in variantes:
         try:
@@ -1120,6 +1263,10 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
                            ("melhores","lojas","joalherias","precos"))
                 if contexto or not plural or len(itens_comercio)>=3:
                     break
+                continue
+            if _resultado_login(res,saida):
+                log.warning("N::LOGIN=rejeitado consulta=%r url=%r",
+                            consulta,res.get("url"))
                 continue
             if eh_busca_local(texto) and not eh_noticia_local(texto):
                 if _excluido_comercio(_blob_resultado(res,saida)):
@@ -1214,7 +1361,11 @@ def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None,
     comercio_errado = bool(
         (eh_intencao_compra_preco(pergunta)
          or eh_followup_contexto(pergunta,chat_id))
-        and _excluido_comercio(_norm(resposta)))
+        and (_excluido_comercio(_norm(resposta))
+             or _nome_login(str(resposta).splitlines()[0]
+                            .split(":")[0])
+             or (eh_preco_ouro(pergunta)
+                 and "sem numero conferido" in _norm(resposta))))
     if not (eh_bloqueador(resposta) or comercio_errado
             or _preco_sem_fonte(pergunta, resposta)):
         n=_norm(pergunta)
