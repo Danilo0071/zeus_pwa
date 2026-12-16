@@ -1220,17 +1220,19 @@ class AgenteEquipe:
                 causa="tentativa anterior falhou",
                 regra="nao repetir o mesmo caminho; seguir o feedback",
                 prova=feedback[:160])
+            # Falha da licao aparece UMA vez, sanitizada: retorno
+            # dict sem prova valida comenta na hora (PR #393, item 6);
+            # _falha_licao fica so p/ None/nao-dict, que o #393 nao
+            # cobre, e vai no comentario final. Nunca fonte/id crus
+            # (prova invalida vazava no final) nem erro sem sanitizar.
             if _res_licao is None:
                 _falha_licao = ("registrar_licao ausente ou levantou: %s"
-                                % str(self.s.get("ultimo_erro_licao")
-                                      or "sem retorno")[:200])
+                                % _erro_llm_sanitizado(Exception(
+                                    str(self.s.get("ultimo_erro_licao")
+                                        or "sem retorno"))))
             elif not isinstance(_res_licao, dict):
                 _falha_licao = "retorno invalido: %s" % type(
                     _res_licao).__name__
-            elif _res_licao.get("ok") is not True:
-                _falha_licao = "ok=%r erro=%s" % (
-                    _res_licao.get("ok"),
-                    str(_res_licao.get("erro") or "sem erro")[:200])
             if isinstance(_res_licao, dict):
                 licoes_extra = str(_res_licao.get("neuralese") or "")[:400]
                 _id = str(_res_licao.get("id") or "")
@@ -1244,7 +1246,8 @@ class AgenteEquipe:
                         "ok=%s erro=%s." % (
                             _res_licao.get("ok"),
                             _erro_llm_sanitizado(
-                                Exception(str(_res_licao.get("erro") or "-")))),
+                                Exception(str(
+                                    _res_licao.get("erro") or "-")))),
                         cid)
             if r.get("erro_codigo") not in ("testes_estaticos",
                                             "regressao_arquivo", None):

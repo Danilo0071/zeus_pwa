@@ -110,3 +110,35 @@ if __name__ == "__main__":
     test_rota_equipe_nao_grava(); test_saida_sem_conteudo_privado()
     test_fonte_indisponivel_nao_vira_ok()
     test_divergencia_campos_nao_vira_ok(); print("6/6 PASS")
+def test_falha_licao_uma_vez_sanitizada():
+    # #393 comenta a falha na hora; o final nao duplica via
+    # _falha_licao nem vaza erro/fonte/id crus.
+    class Aut:
+        n = 0
+        def propor(s, *a):
+            s.n += 1
+            if s.n == 1:
+                return {"ok": False, "erro_codigo": "testes_estaticos",
+                        "erros": ["fora allowlist"]}
+            return {"ok": True, "pr": 9, "pr_url": "u", "branch": "b"}
+    saidas = iter([
+        json.dumps({"titulo": "t", "arquivos": {"prova.txt": "x"}}),
+        json.dumps({"titulo": "t",
+                    "arquivos": {"agentes/zeus_prova.py": "V=1"}})])
+    reg = {"ok": False, "fonte": "evil", "id": "x",
+           "erro": "cofre fora token=nao-vaza"}
+    ag = AgenteEquipe({}, lambda *x: {"id": 1}, lambda p: next(saidas),
+                      autonomia=Aut(), registrar_licao=lambda **k: reg)
+    msgs = []
+    ag._comentar = lambda m, cid=0: msgs.append(m)
+    ag._ack = lambda cid=0: None
+    assert ag._tarefa("prova item6", "Buffy", 1) == "tarefa_pr", msgs
+    falha = [m for m in msgs if "Licao nao gravada no cofre" in m]
+    assert len(falha) == 1 and "ok=False" in falha[0], msgs
+    assert "nao-vaza" not in " ".join(msgs)
+    assert "NAO provada" not in msgs[-1] and "evil" not in msgs[-1]
+
+if __name__ == "__main__":
+    test_verificacao_sem_gravar(); test_alvo_ausente_falha()
+    test_rota_equipe_nao_grava()
+    test_falha_licao_uma_vez_sanitizada(); print("4/4 PASS")
