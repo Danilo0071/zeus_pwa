@@ -230,6 +230,39 @@ def test_falha_licao_uma_vez_sanitizada():
     assert "nao-vaza" not in " ".join(msgs)
     assert "NAO provada" not in msgs[-1] and "evil" not in msgs[-1]
 
+# --- Veneno r2_put + sentinela (auditoria 16/12, PR #396) ---
+def test_espelho_escrita_via_proxy_e_veneno():
+    from agentes.zeus_neuralese_memoria import _EspelhoSomenteLeitura
+    gravou = []
+    class EspGravador(Espelho):
+        def espelhar_put(self, *a, **k):
+            gravou.append(a); return True
+        def espelhar_delete(self, *a, **k):
+            gravou.append(a); return True
+    tentativas = []
+    def veneno(*a, **k):
+        tentativas.append(1); raise RuntimeError("proibido")
+    proxy = _EspelhoSomenteLeitura(EspGravador(), veneno)
+    assert proxy.configurado() is True
+    assert proxy.baixar("memoria/licoes.json")[0] == "ok"
+    for nome in ("espelhar_put", "espelhar_delete", "put", "delete"):
+        try:
+            getattr(proxy, nome)("memoria/licoes.json", b"x")
+            raise AssertionError(nome + " nao caiu no veneno")
+        except RuntimeError:
+            pass
+    assert gravou == [] and len(tentativas) == 4
+
+def test_verificacao_nunca_chama_espelhar_put():
+    chamadas = []
+    class EspSentinela(Espelho):
+        def espelhar_put(self, *a, **k):
+            chamadas.append(a); return True
+    r = verificar_licao_somente_leitura(
+        baixar, EC72, espelho=EspSentinela(), ids_conhecidos=[OUTRA])
+    assert r["ok"] and r["gravacoes_tentadas"] == 0, r
+    assert chamadas == []  # r2_put real nao existe no dict
+
 if __name__ == "__main__":
     test_verificacao_sem_gravar(); test_alvo_ausente_falha()
     test_rota_equipe_nao_grava(); test_saida_sem_conteudo_privado()
@@ -241,4 +274,7 @@ if __name__ == "__main__":
     test_conteudo_ilegivel_sentinela_nao_sai()
     test_excecao_handler_sentinela_nao_vai_comentario()
     test_retorno_handler_sentinela_nao_vai_comentario()
-    test_falha_licao_uma_vez_sanitizada(); print("14/14 PASS")
+    test_falha_licao_uma_vez_sanitizada()
+    test_espelho_escrita_via_proxy_e_veneno()
+    test_verificacao_nunca_chama_espelhar_put(); print("16/16 PASS")
+
