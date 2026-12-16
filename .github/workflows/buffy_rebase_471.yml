@@ -1,0 +1,22 @@
+name: Rebase 471 na main
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  rebase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rebase toqi/item8-correlacao-prova em ae40c36c
+        run: |
+          set -euo pipefail
+          git config user.name Danilo0071
+          git config user.email daniloemanueldasilva078872@gmail.com
+          git checkout -B toqi/item8-correlacao-prova origin/toqi/item8-correlacao-prova
+          git rebase ae40c36c00ddd7b8a93fd80857e2d558aa6ad8df
+          git push --force-with-lease origin toqi/item8-correlacao-prova
+          echo "NOVO_HEAD=$(git rev-parse HEAD)"
