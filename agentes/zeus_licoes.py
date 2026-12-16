@@ -54,6 +54,14 @@ import unicodedata
 from datetime import date, datetime, timezone
 from difflib import SequenceMatcher
 
+try:
+    from agentes import zeus_licoes_cas as _CAS_MOD  # noqa: E402
+except Exception:  # pragma: no cover
+    try:
+        import zeus_licoes_cas as _CAS_MOD  # type: ignore  # noqa: E402
+    except Exception:  # pragma: no cover
+        _CAS_MOD = None
+
 # ---------------------------------------------------------------------------
 # Constantes
 # ---------------------------------------------------------------------------
@@ -336,6 +344,28 @@ def _carregar_licoes(b2_get=None, caminho_local=None):
 # Registro de lições
 # ---------------------------------------------------------------------------
 
+def _montar_nova(problema, causa_raiz, solucao_aplicada,
+                  regra_preventiva, origem="", resultado="aplicada"):
+    """Valida e monta o dict da nova lição. None se inválida/sensível."""
+    problema = str(problema or "").strip()
+    causa_raiz = str(causa_raiz or "").strip()
+    solucao_aplicada = str(solucao_aplicada or "").strip()
+    regra_preventiva = str(regra_preventiva or "").strip()
+    origem = str(origem or "").strip()
+    resultado = str(resultado or "").strip()
+    if (not problema or not causa_raiz or not solucao_aplicada
+            or not regra_preventiva or resultado not in RESULTADOS_VALIDOS):
+        return None
+    for campo in (problema, causa_raiz, solucao_aplicada,
+                  regra_preventiva, origem):
+        if contem_sensivel(campo):
+            return None
+    return {"id": gerar_id_licao(), "problema": problema,
+            "causa_raiz": causa_raiz, "solucao_aplicada": solucao_aplicada,
+            "regra_preventiva": regra_preventiva, "data": _hoje_iso(),
+            "origem": origem, "resultado": resultado}
+
+
 def _aplicar_registro(licoes, nova):
     """Aplica o registro na lista e devolve (lista, lição).
 
@@ -381,23 +411,34 @@ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
     ambos None E caminho_local for dado (para testes). Com B2
     injetado, o arquivo local nunca é tocado.
     """
-    problema = str(problema or "").strip()
-    causa_raiz = str(causa_raiz or "").strip()
-    solucao_aplicada = str(solucao_aplicada or "").strip()
-    regra_preventiva = str(regra_preventiva or "").strip()
-    origem = str(origem or "").strip()
-    resultado = str(resultado or "").strip()
-    if (not problema or not causa_raiz or not solucao_aplicada
-            or not regra_preventiva or resultado not in RESULTADOS_VALIDOS):
+    nova = _montar_nova(problema, causa_raiz, solucao_aplicada,
+                        regra_preventiva, origem=origem, resultado=resultado)
+    if nova is None:
         return None
-    for campo in (problema, causa_raiz, solucao_aplicada,
-                  regra_preventiva, origem):
-        if contem_sensivel(campo):
+    # Item 7: R2 autoridade única quando configurado. Roteia para CAS
+    # sem depender de espelho/b2_salvar injetados (b2_put = bytes writer).
+    _espelho = None
+    try:
+        try:
+            from agentes import zeus_r2_espelho as _espelho
+        except Exception:
+            import zeus_r2_espelho as _espelho  # type: ignore
+    except Exception:
+        _espelho = None
+    _r2_ok = False
+    if _espelho is not None:
+        try:
+            _r2_ok = bool(_espelho.configurado(getenv=None))
+        except Exception:
+            _r2_ok = False
+    if _r2_ok:
+        try:
+            return registrar_licao_cas(
+                problema, causa_raiz, solucao_aplicada, regra_preventiva,
+                origem=origem, resultado=resultado, getenv=None,
+                espelho=_espelho, b2_put_bytes=b2_put)
+        except Exception:
             return None
-    nova = {"id": gerar_id_licao(), "problema": problema,
-            "causa_raiz": causa_raiz, "solucao_aplicada": solucao_aplicada,
-            "regra_preventiva": regra_preventiva, "data": _hoje_iso(),
-            "origem": origem, "resultado": resultado}
     if b2_get is None and b2_put is None and caminho_local:
         try:
             _, licao = _aplicar_registro(
@@ -423,6 +464,61 @@ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
         return licao
     except Exception:
         return None
+
+
+def registrar_licao_cas(problema, causa_raiz, solucao_aplicada,
+                        regra_preventiva, origem="", resultado="aplicada",
+                        getenv=None, log_fn=None, espelho=None,
+                        b2_salvar=None, b2_put_bytes=None, copiar_b2=True):
+    """Registra a lição pelo CAS atômico do R2 (item 7).
+
+    R2 é a autoridade única quando configurado. Sem R2/CAS configurado
+    ou funcional -> None (falha fechada, sem merge não atômico).
+    Depois do commit confirmado, copia o snapshot confirmado para o B2
+    (best-effort; nunca por cima do R2 mais novo).
+    """
+    nova = _montar_nova(problema, causa_raiz, solucao_aplicada,
+                        regra_preventiva, origem=origem, resultado=resultado)
+    if nova is None:
+        return None
+    if _CAS_MOD is None:
+        return None
+    if espelho is None:
+        esp = _CAS_MOD.importar_espelho()
+    else:
+        esp = espelho
+    if not _CAS_MOD.espelho_suporta_cas(esp):
+        return None
+    saida = {"licao": None}
+
+    def _transformar(atual):
+        nova_lista, licao = _aplicar_registro(
+            atual, dict(nova))
+        saida["licao"] = licao
+        return nova_lista
+
+    try:
+        confirmada, payload = _CAS_MOD.atualizar_lista(
+            _transformar, chave=CHAVE_LICOES, getenv=getenv,
+            log_fn=log_fn, espelho=esp,
+            max_tentativas=_CAS_MOD.MAX_TENTATIVAS)
+    except Exception:
+        return None
+    licao = saida["licao"]
+    if not isinstance(licao, dict):
+        return None
+    if copiar_b2:
+        if b2_salvar is not None:
+            try:
+                b2_salvar(CHAVE_LICOES, confirmada)
+            except Exception:
+                pass
+        elif b2_put_bytes is not None:
+            try:
+                b2_put_bytes(CHAVE_LICOES, payload)
+            except Exception:
+                pass
+    return licao
 
 
 # ---------------------------------------------------------------------------
@@ -558,12 +654,7 @@ def buscar_licao_por_id(licao_id, r2_get=None, b2_get=None):
 
 
 def consultar_licoes_r2_primeiro(tema, r2_get=None, b2_get=None, n=3):
-    """consultar_licoes com leitura R2-first (B2 só fallback).
-
-    Mesma semântica de relevância da consulta original; a fonte é
-    escolhida por _carregar_licoes_r2_primeiro, então com R2
-    presente o B2 não é tocado nem quando nada casa com o tema.
-    """
+    """consultar_licoes com leitura R2-first (B2 só fallback)."""
     if not str(tema or "").strip():
         return []
     try:
@@ -620,17 +711,32 @@ def registrar_licao_com_prova(b2_get, b2_put, problema, causa_raiz,
         return {"ok": False, "licao": None, "fonte_releitura": None,
                 "erro": "registrar_licao recusou ou a gravacao falhou"}
     if r2_put is not None:
-        try:
-            bruto = b2_get(CHAVE_LICOES)
-            if bruto is None:
-                raise RuntimeError("nada gravado para espelhar")
-            if isinstance(bruto, str):
-                bruto = bruto.encode("utf-8")
-            r2_put(CHAVE_LICOES, bruto)
-        except Exception as exc:
-            return {"ok": False, "licao": licao,
-                    "fonte_releitura": None,
-                    "erro": "espelho R2 falhou: %s" % exc}
+        # Item 7: se o R2 já contém o snapshot confirmado (caso do CAS,
+        # onde a autoridade R2 já foi escrita), não repetir PUT
+        # incondicional do arquivo inteiro (evita regredir o R2 mais
+        # novo). Só espelha quando o R2 ainda não tem a lição.
+        _ja_no_r2 = False
+        if r2_get is not None:
+            try:
+                _relida, _ = buscar_licao_por_id(
+                    licao["id"], r2_get=r2_get, b2_get=None)
+                if _relida is not None and all(
+                        _relida.get(c) == licao.get(c) for c in _CAMPOS_LICAO):
+                    _ja_no_r2 = True
+            except Exception:
+                _ja_no_r2 = False
+        if not _ja_no_r2:
+            try:
+                bruto = b2_get(CHAVE_LICOES)
+                if bruto is None:
+                    raise RuntimeError("nada gravado para espelhar")
+                if isinstance(bruto, str):
+                    bruto = bruto.encode("utf-8")
+                r2_put(CHAVE_LICOES, bruto)
+            except Exception as exc:
+                return {"ok": False, "licao": licao,
+                        "fonte_releitura": None,
+                        "erro": "espelho R2 falhou: %s" % exc}
     relida, fonte = buscar_licao_por_id(licao["id"], r2_get=r2_get,
                                         b2_get=b2_get)
     if relida is None:
