@@ -132,3 +132,33 @@ def test_local_ilegivel_nao_grava_nada(tmp_path):
         None, None, "problema local", "causa local", "solucao local",
         "regra local", caminho_local=str(caminho)) is None
     assert caminho.read_bytes() == b"{quebrado"
+
+
+def test_atualizacao_alheia_entre_leitura_e_gravacao_sobrevive():
+    # B ATUALIZA licao existente (mesma identidade do SEED) entre a
+    # leitura e a gravacao de A. Se A mesclar a lista inteira e
+    # velha, o update() reverte a versao de B; mesclando so o delta
+    # ([licao] de A), a versao de B sobrevive e a nova de A entra.
+    base = json.dumps([SEED]).encode("utf-8")
+    cofre = Cofre(base)
+    estado = {"b_rodou": False, "licao_b": None}
+
+    def get_a(chave):
+        if not estado["b_rodou"]:
+            estado["b_rodou"] = True
+            estado["licao_b"] = zl.registrar_licao(
+                cofre.get, cofre.put, SEED["problema"],
+                SEED["causa_raiz"], "solucao de B", "regra de B",
+                origem="teste-item7-b")
+            return base  # A segue com a copia velha do SEED
+        return cofre.get(chave)
+
+    licao_a = _registrar(get_a, cofre.put, "a")
+    assert licao_a is not None and estado["licao_b"] is not None
+    assert estado["licao_b"]["id"] == SEED["id"]
+    gravadas = {l["id"]: l for l in json.loads(
+        cofre.dados[zl.CHAVE_LICOES].decode("utf-8"))}
+    assert gravadas[SEED["id"]]["solucao_aplicada"] == "solucao de B"
+    assert gravadas[SEED["id"]]["regra_preventiva"] == "regra de B"
+    assert licao_a["id"] in gravadas
+    assert len(gravadas) == 2
