@@ -268,6 +268,67 @@ _LOCAL_SINAIS = ("loja","lojas","onde comprar","comprar","vende","vendem",
  "marketplace","instagram","perto de mim","perto daqui","na cidade",
  "servico","conserto","assistencia","entrega","delivery","preco")
 
+# --- v8: servico/profissional dia a dia, termo livre (16/12) ---
+# Qualquer coisa: guincho mais perto, chaveiro, encanador...
+# Nome/telefone/endereco SO da fonte (OSM/web); nunca inventa.
+_SERVICOS = {
+ "guincho": (("guincho","reboque","socorro mecanico"), None),
+ "chaveiro": (("chaveiro","chave codificada"), '["craft"="key_cutter"]'),
+ "encanador": (("encanador","bombeiro hidraulico","desentupidora"), '["craft"="plumber"]'),
+ "eletricista": (("eletricista","eletrica residencial"), '["craft"="electrician"]'),
+ "borracheiro": (("borracheiro","borracharia","pneu furado"), '["shop"="tyres"]'),
+ "dedetizacao": (("dedetizacao","dedetizadora","controle de pragas"), None),
+ "pedreiro": (("pedreiro","mestre de obras"), None),
+ "pintor": (("pintor",), '["craft"="painter"]'),
+ "marceneiro": (("marceneiro","marcenaria"), '["craft"="carpenter"]'),
+ "serralheiro": (("serralheiro","serralheria"), None),
+ "vidraceiro": (("vidraceiro","vidracaria"), None),
+ "tecnico de geladeira": (("tecnico de geladeira","conserto de geladeira"), None),
+ "tecnico de ar condicionado": (("ar condicionado","climatizacao"), '["craft"="hvac"]'),
+ "diarista": (("diarista","faxineira","faxina"), None),
+ "motoboy": (("motoboy","entregador","motofrete"), None),
+ "frete": (("frete","carreto","mudanca"), None),
+ "jardineiro": (("jardineiro","jardinagem","poda"), '["craft"="gardener"]'),
+ "fotografo": (("fotografo","fotografia"), '["craft"="photographer"]'),
+ "costureira": (("costureira","costura","alfaiate"), '["craft"="tailor"]'),
+ "sapateiro": (("sapateiro","conserto de sapato"), '["craft"="shoemaker"]'),
+}
+_PERTO = ("mais perto","perto de mim","perto daqui","perto","proximo",
+          "proxima","na regiao","aqui perto")
+def servico_local(texto):
+    n=_norm(normalizar_cidade(texto))
+    for termo,(sinonimos,_tag) in _SERVICOS.items():
+        if any(k in n for k in sinonimos):
+            return termo
+    return None
+
+def extrair_servico_livre(texto):
+    """Termo livre: 'preciso de um X', 'procura X', 'X mais perto',
+    'nome/telefone de X' — qualquer servico, sem lista fechada."""
+    n=_norm(normalizar_cidade(texto))
+    padroes=[r"preciso de (?:um |uma )?([a-z ]{3,40})",
+             r"(?:procura|busca|acha|encontra|quero)(?: pra mim| para mim)? (?:um |uma )?([a-z ]{3,40})",
+             r"(?:nome|telefone|contato) de (?:um |uma )?([a-z ]{3,40})",
+             r"^([a-z ]{3,40}?) (?:mais perto|perto de mim|perto daqui|em ipatinga)"]
+    lixo=(" mais perto"," perto de mim"," perto daqui"," perto",
+          " em ipatinga"," ipatinga"," mg"," hoje"," agora",
+          " pra mim"," para mim"," por favor"," zeus")
+    for pat in padroes:
+        m=re.search(pat,n)
+        if not m:
+            continue
+        termo=m.group(1).strip()
+        for x in lixo:
+            termo=termo.replace(x," ")
+        termo=re.sub(r"\s+"," ",termo).strip(" ?.!")
+        palavras=[w for w in termo.split()
+                  if w not in ("um","uma","o","a","de","do","da","em","que","qual","melhor","bom","boa")]
+        termo=" ".join(palavras[:4])
+        if len(termo)>=3 and termo not in ("voce","isso","ajuda","favor"):
+            return termo
+    return None
+
+
 def categoria_local(texto):
     n=_norm(normalizar_cidade(texto))
     for cat, chaves in _CATEGORIAS.items():
@@ -286,6 +347,12 @@ def eh_busca_local(texto):
     n=_norm(normalizar_cidade(texto))
     if eh_noticia_local(texto):
         return True
+    if servico_local(texto):
+        return True
+    if extrair_servico_livre(texto) and any(
+            k in n for k in _PERTO+("preciso","procura","busca","acha",
+            "nome de","telefone","contato","ipatinga")):
+        return True
     if categoria_local(texto) and any(
             k in n for k in _LOCAL_SINAIS+("ipatinga","patinga",
             "melhor","melhores","busca","procura","acha","encontra")):
@@ -297,7 +364,14 @@ def eh_busca_local(texto):
     return False
 
 def termo_local(texto):
+    serv=servico_local(texto)
+    if serv:
+        return serv
     cat=categoria_local(texto)
+    if not cat:
+        livre=extrair_servico_livre(texto)
+        if livre:
+            return livre
     if cat:
         return cat
     n=_norm(normalizar_cidade(texto))
@@ -315,8 +389,14 @@ def variantes_busca_local(texto):
                 "manchetes %s hoje"%cidade,
                 "%s acontecimentos hoje"%cidade]
     termo=termo_local(texto)
-    base=variantes_consulta(texto) if termo=="joalheria" else [
-        "%s %s"%(termo,cidade), "loja %s %s centro"%(termo,cidade)]
+    if servico_local(texto) or (extrair_servico_livre(texto) and not categoria_local(texto)):
+        base=["%s %s telefone"%(termo,cidade),
+              "%s perto %s"%(termo,cidade)]
+    elif termo=="joalheria":
+        base=variantes_consulta(texto)
+    else:
+        base=["%s %s"%(termo,cidade),
+              "loja %s %s centro"%(termo,cidade)]
     return base+[
         "site:facebook.com/marketplace %s %s"%(termo,cidade),
         "site:instagram.com %s %s"%(termo,cidade)]
@@ -336,6 +416,8 @@ def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
     """OSM generico por categoria (ou nome), sem chave."""
     get=get or _osm_get
     filtro=_OSM_TAGS.get(termo)
+    if not filtro and termo in _SERVICOS:
+        filtro=_SERVICOS[termo][1]
     if not filtro:
         filtro='["name"~"%s",i]'%re.escape(termo)
     try:
@@ -362,6 +444,8 @@ def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
                 tags.get("addr:suburb"),tags.get("addr:city")]
         item={"nome":nome,
               "endereco":", ".join(str(x) for x in partes if x),
+              "telefone":(tags.get("contact:phone") or tags.get("phone")
+                          or tags.get("contact:mobile") or ""),
               "fonte":"https://www.openstreetmap.org/%s/%s"
                       %(el.get("type","node"),el.get("id",""))}
         if item not in out:
@@ -384,6 +468,8 @@ def _resposta_local_generica(texto,buscar_local=None):
             linha="• %s"%loja["nome"]
             if loja.get("endereco"):
                 linha+=" — "+loja["endereco"]
+            if loja.get("telefone"):
+                linha+="\n  Telefone (fonte): "+loja["telefone"]
             linha+="\n  Fonte: "+loja["fonte"]
             linhas.append(linha)
         linhas.append("Preço: sem preço conferido agora — confirma "
