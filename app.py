@@ -11113,27 +11113,6 @@ def processar_prompt(prompt):
         st.session_state.last_info = "Factual com fonte"
         return _resp_fat
 
-    # ITEM 32 — Visao combinada camera do iPhone + RuView na mesma
-    # tela. ANTES de camera celular/RuView separados: o pedido junto
-    # ("camera com ruview") nao pode cair num dos dois sozinho.
-    try:
-        from agentes import zeus_visao_combinada as _vc32
-        _resp_vc = _vc32.responder(
-            prompt,
-            server_url=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
-            token=_zf_secret_limpo("RUVIEW_API_TOKEN", ""))
-    except Exception:
-        _resp_vc = None
-    if _resp_vc is not None:
-        sid = st.session_state.session_id
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append(
-            {"role": "assistant", "content": _resp_vc})
-        add_message(sid, "assistant", _resp_vc)
-        st.session_state.last_info = "📱📡 Câmera + RuView"
-        return _resp_vc
-
     # ITEM 32 — Camera do proprio celular (getUserMedia local).
     # Antes da Camera IP: "camera do celular/frontal/traseira" e o
     # aparelho do Danilo; video local, Tailscale so identifica.
@@ -11174,26 +11153,6 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", _resp_cam)
         st.session_state.last_info = "🎥 Câmera IP"
         return _resp_cam
-
-    # ITEM 32 — RuView ao vivo por linguagem natural (sensor ESP32-S3
-    # + servidor RuView; celular so visualiza, iPhone nao le CSI).
-    try:
-        from agentes import zeus_ruview as _rv32
-        _resp_rv = _rv32.responder(
-            prompt,
-            server_url=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
-            token=_zf_secret_limpo("RUVIEW_API_TOKEN", ""))
-    except Exception:
-        _resp_rv = None
-    if _resp_rv is not None:
-        sid = st.session_state.session_id
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append(
-            {"role": "assistant", "content": _resp_rv})
-        add_message(sid, "assistant", _resp_rv)
-        st.session_state.last_info = "📡 RuView"
-        return _resp_rv
 
     # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
     # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
@@ -11833,88 +11792,6 @@ with st.sidebar:
                 use_container_width=True,
             )
     model_choice = st.selectbox("🧠 Modelo LLM", PROVIDERS, index=0, key="model_sel")
-    # ITEM 32 — Visao combinada: camera do iPhone de fundo, overlay
-    # RuView por cima quando sensor/servidor conectados, painel ao
-    # lado. Sem sensor: camera + "RuView aguardando sensor" honesto.
-    with st.expander("📱📡 Câmera + RuView (item 32)", expanded=False):
-        _vc_lado = st.selectbox(
-            "Câmera", ["traseira", "frontal"], key="visao_combinada_lado")
-        _vc_url = st.text_input(
-            "URL do servidor RuView",
-            value=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
-            placeholder="http://192.168.0.50:3000 ou https://seu-tunel",
-            key="visao_combinada_ruview_url")
-        _vc_tok = st.text_input(
-            "Token do RuView (se tiver)", type="password",
-            value=_zf_secret_limpo("RUVIEW_API_TOKEN", ""),
-            key="visao_combinada_ruview_token")
-        _vc_ws = st.text_input(
-            "WebSocket RuView (opcional)",
-            value=_zf_secret_limpo("RUVIEW_WS_URL", ""),
-            placeholder="ws://192.168.0.50:3001/ws/sensing ou wss://seu-tunel/ws/sensing",
-            key="visao_combinada_ruview_ws")
-        _vc_ip = st.text_input(
-            "IP Tailscale do celular (opcional, só identificação)",
-            value=_zf_secret_limpo("CAMERA_CELULAR_TAILSCALE_IP", ""),
-            placeholder="100.x.x.x",
-            key="visao_combinada_tailscale_ip")
-        st.caption("Uma tela só: câmera do iPhone ao vivo de fundo, "
-                   "RuView desenhado por cima e painel ao lado. Abrir "
-                   "a câmera não liga o RuView — sem sensor ESP32-S3 + "
-                   "servidor, aparece só a câmera e o aviso de sensor "
-                   "aguardando, sem inventar pose/presença.")
-        if st.button("▶️ Abrir câmera + RuView", key="visao_combinada_ver"):
-            st.session_state["visao_combinada_aberto"] = True
-        if st.session_state.get("visao_combinada_aberto"):
-            try:
-                from agentes import zeus_visao_combinada as _vc
-                if not _vc_url.strip():
-                    st.warning("RuView aguardando sensor: sem URL do "
-                               "servidor, a tela abre só com a câmera.")
-                components.html(
-                    _vc.html_ao_vivo(_vc_url, _vc_ws, _vc_tok,
-                                     _vc_lado, _vc_ip),
-                    height=900, scrolling=False)
-            except Exception as _e:
-                st.error("Câmera + RuView: %s" % type(_e).__name__)
-    # ITEM 32 — RuView ao vivo: sensor ESP32-S3 le CSI e manda pro
-    # servidor RuView; o celular visualiza (LAN ou tunel HTTPS/WSS).
-    with st.expander("📡 RuView ao vivo (item 32)", expanded=False):
-        _rv_url = st.text_input(
-            "URL do servidor RuView",
-            value=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
-            placeholder="http://192.168.0.50:3000 ou https://seu-tunel",
-            key="ruview_url")
-        _rv_tok = st.text_input(
-            "Token do RuView (se tiver)", type="password",
-            value=_zf_secret_limpo("RUVIEW_API_TOKEN", ""),
-            key="ruview_token")
-        _rv_ws = st.text_input(
-            "WebSocket (opcional)", value=_zf_secret_limpo("RUVIEW_WS_URL", ""),
-            placeholder="ws://192.168.0.50:3001/ws/sensing ou wss://seu-tunel/ws/sensing",
-            key="ruview_ws")
-        st.caption("Quem lê o Wi-Fi é o sensor ESP32-S3 + servidor RuView; "
-                   "o celular só mostra a imagem. De qualquer Wi-Fi: servidor "
-                   "acessível por túnel HTTPS/WSS ou VPN (app HTTPS bloqueia "
-                   "ws/http de rede local). Na mesma rede, use o IP local.")
-        if st.button("▶️ Ver RuView ao vivo", key="ruview_ver"):
-            st.session_state["ruview_aberto"] = True
-        if st.session_state.get("ruview_aberto"):
-            try:
-                from agentes import zeus_ruview as _rv
-                _rv_st = _rv.status(_rv_url, _rv_tok)
-                if _rv_st.get("ok"):
-                    st.success("Servidor RuView respondendo.")
-                else:
-                    st.warning("Servidor não respondeu (%s) — confira servidor/rede."
-                               % _rv_st.get("motivo", "?"))
-                components.html(_rv.html_ao_vivo(_rv_url, _rv_ws, _rv_tok),
-                                height=520, scrolling=False)
-                _eps = _rv.endpoints(_rv_url)
-                if _eps:
-                    st.markdown("[Abrir a interface completa do RuView](%s)" % _eps["ui"])
-            except Exception as _e:
-                st.error("RuView: %s" % type(_e).__name__)
     # ITEM 32 — Camera IP ao vivo via Tailscale (snapshot/MJPEG/HLS;
     # RTSP via ponte go2rtc/ffmpeg). Celular visualiza de qualquer Wi-Fi.
     with st.expander("🎥 Câmera IP ao vivo (item 32)", expanded=False):
