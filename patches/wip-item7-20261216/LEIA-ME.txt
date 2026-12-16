@@ -1,0 +1,5 @@
+WIP ITEM 7 - NÃO APLICAR NEM MARCAR X
+
+Fragmentos partea01.b64 a partea04.b64: diff gzip/base64 entre commits locais 772fc111 e db539ec8. SHA-256 do diff descomprimido: 4e8b63f39a4013eb255ffd1deec162402a1a92febc7bf7805e007230423ff072. Base 772fc111 inclui alterações locais que também não estão aplicadas nesta branch. Isto é backup, não substitui revisão.
+
+A rota torna B2 legado somente leitura; corte não comprovado. Falta exclusão de todos escritores antigos, integração, testes antigos e prova real. Não há autorização para reinício ou deploy.
