@@ -185,16 +185,45 @@ def _ler_json_b2(b2_get, chave):
     return _decodificar_lista(bruto)
 
 
-def _ler_json_b2_estrito(b2_get, chave):
-    """Como _ler_json_b2, mas levanta exceção se o B2 falhar.
+def _decodificar_lista_estrito(bruto):
+    """Decodifica p/ GRAVAR: ausente (None) -> []; ilegível levanta.
 
-    Ausente/corrompido continua valendo [] — só a falha de LEITURA
-    (exceção do b2_get) levanta. É o que registrar_licao usa:
-    gravar por cima sem saber o que já existe poderia apagar a
-    memória inteira (mesma razão do "erro" de registrar_fato em
-    zeus_curiosidade.py).
+    Item 7 (CAS leve): arquivo presente mas corrompido/ilegível
+    NÃO pode virar [] no caminho de escrita — gravar []+nova por
+    cima apagaria a memória inteira. Levanta ValueError com erro
+    claro e quem grava não grava nada (fail-closed). A leitura
+    tolerante (_decodificar_lista) continua valendo p/ consultar.
     """
-    return _decodificar_lista(b2_get(chave))
+    if bruto is None:
+        return []
+    if isinstance(bruto, (bytes, bytearray)):
+        try:
+            bruto = bytes(bruto).decode("utf-8")
+        except Exception as exc:
+            raise ValueError("licoes ilegivel (utf-8): %s" % exc)
+    if not isinstance(bruto, str):
+        raise ValueError("licoes ilegivel: tipo %s" % type(bruto).__name__)
+    try:
+        dados = json.loads(bruto)
+    except Exception as exc:
+        raise ValueError("licoes ilegivel (json): %s" % exc)
+    if isinstance(dados, dict) and isinstance(dados.get("licoes"), list):
+        dados = dados["licoes"]
+    if not isinstance(dados, list) or not all(
+            isinstance(d, dict) for d in dados):
+        raise ValueError("licoes ilegivel: formato nao e lista de licoes")
+    return dados
+
+
+def _ler_json_b2_estrito(b2_get, chave):
+    """Leitura p/ gravar: falha do b2_get OU arquivo ilegível levanta.
+
+    Ausente (None) vale [] — primeira lição. Corrompido levanta
+    ValueError (item 7): gravar por cima sem saber o que já existe
+    poderia apagar a memória inteira (mesma razão do "erro" de
+    registrar_fato em zeus_curiosidade.py).
+    """
+    return _decodificar_lista_estrito(b2_get(chave))
 
 
 def _gravar_json_b2(b2_put, chave, lista):
@@ -219,6 +248,75 @@ def _gravar_json_local(caminho, lista):
         os.makedirs(pasta, exist_ok=True)
     with open(caminho, "w", encoding="utf-8") as f:
         json.dump(list(lista or []), f, ensure_ascii=False, indent=1)
+
+
+def _mesclar_licoes(existentes, pretendidas):
+    """Junta pretendidas nas existentes por id (item 7, CAS leve).
+
+    Registro alheio gravado entre a leitura e a escrita NÃO é
+    apagado: existentes ficam, pretendida com id já presente
+    atualiza no lugar (sem duplicar), pretendida com a mesma
+    identidade exata (problema+causa_raiz) de uma existente também
+    atualiza no lugar, e o resto entra no final. Teto MAX_LICOES.
+    """
+    resultado = [dict(l) for l in (existentes or [])
+                 if isinstance(l, dict)]
+    for nova in pretendidas or []:
+        if not isinstance(nova, dict):
+            continue
+        alvo = None
+        for i, existente in enumerate(resultado):
+            if nova.get("id") and existente.get("id") == nova.get("id"):
+                alvo = i
+                break
+            if (nova.get("problema")
+                    and existente.get("problema") == nova.get("problema")
+                    and existente.get("causa_raiz")
+                    == nova.get("causa_raiz")):
+                alvo = i
+                break
+        if alvo is None:
+            if nova not in resultado:
+                resultado.append(dict(nova))
+        else:
+            # Mantém o id já gravado (identidade exata pode ter
+            # vindo de outro escritor com id diferente).
+            atualizada = dict(resultado[alvo])
+            atualizada.update(nova)
+            if resultado[alvo].get("id"):
+                atualizada["id"] = resultado[alvo]["id"]
+            resultado[alvo] = atualizada
+    return resultado[-MAX_LICOES:]
+
+
+def _gravar_json_b2_com_merge(b2_get, b2_put, chave, pretendidas):
+    """Relê imediatamente antes de gravar e mescla por id.
+
+    Duas gravações simultâneas partindo da mesma base: a segunda
+    relê já vendo a primeira e junta, sem apagar registro alheio.
+    Relido ilegível/corrompido -> ValueError e NADA é gravado
+    (fail-closed). Não é trava atômica (B2/R2 não oferecem CAS
+    aqui): fecha a janela leitura->escrita ao mínimo do releio.
+    """
+    existentes = _ler_json_b2_estrito(b2_get, chave)
+    _gravar_json_b2(b2_put, chave,
+                    _mesclar_licoes(existentes, pretendidas))
+
+
+def _ler_json_local_estrito(caminho):
+    """Arquivo local p/ gravar: ausente -> []; ilegível levanta."""
+    try:
+        with open(caminho, "r", encoding="utf-8") as f:
+            bruto = f.read()
+    except FileNotFoundError:
+        return []
+    return _decodificar_lista_estrito(bruto)
+
+
+def _gravar_json_local_com_merge(caminho, pretendidas):
+    """Mesmo CAS leve do B2 no fallback local (relê + mescla)."""
+    existentes = _ler_json_local_estrito(caminho)
+    _gravar_json_local(caminho, _mesclar_licoes(existentes, pretendidas))
 
 
 def _carregar_licoes(b2_get=None, caminho_local=None):
@@ -303,8 +401,8 @@ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
     if b2_get is None and b2_put is None and caminho_local:
         try:
             atualizadas, licao = _aplicar_registro(
-                _ler_json_local(caminho_local), nova)
-            _gravar_json_local(caminho_local, atualizadas)
+                _ler_json_local_estrito(caminho_local), nova)
+            _gravar_json_local_com_merge(caminho_local, atualizadas)
             return licao
         except Exception:
             return None
@@ -313,7 +411,10 @@ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
     try:
         atualizadas, licao = _aplicar_registro(
             _ler_json_b2_estrito(b2_get, CHAVE_LICOES), nova)
-        _gravar_json_b2(b2_put, CHAVE_LICOES, atualizadas)
+        # Item 7: relê+mescla por id imediatamente antes de gravar;
+        # relido ilegível -> exceção -> None e nada é gravado.
+        _gravar_json_b2_com_merge(b2_get, b2_put, CHAVE_LICOES,
+                                  atualizadas)
         return licao
     except Exception:
         return None
