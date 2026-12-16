@@ -28,7 +28,8 @@ import unicodedata
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from urllib.parse import parse_qs, quote_plus, unquote, urlparse
+from urllib.parse import (parse_qs, quote_plus, unquote, urlencode,
+                          urlparse)
 import html as _html
 from xml.etree import ElementTree
 
@@ -238,6 +239,24 @@ def _http_post_json(url, payload, timeout=20, headers_extra=None):
     except urllib.error.HTTPError as exc:
         return getattr(exc, "code", None), ""
     except Exception:  # noqa: BLE001 - rede fora: devolve vazio
+        return None, ""
+
+
+def _http_post_form(url, campos, timeout=12):
+    """POST form identificado (batchexecute do Google News)."""
+    pedido = urllib.request.Request(
+        url, data=urlencode(campos).encode("utf-8"), method="POST",
+        headers={"User-Agent": UA_IDENTIFICADO,
+                 "Content-Type": "application/x-www-form-urlencoded;"
+                                 "charset=UTF-8",
+                 "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8"})
+    try:
+        with urllib.request.urlopen(pedido, timeout=timeout) as resp:
+            return resp.getcode(), resp.read(400000).decode(
+                "utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return getattr(exc, "code", None), ""
+    except Exception:  # noqa: BLE001
         return None, ""
 
 
@@ -644,6 +663,154 @@ def _buscar_google_news_rss(consulta, limite, http_get=None):
     return itens, ""
 
 
+
+def _id_google_news(url):
+    """Id do artigo se url e wrapper news.google.*/articles/<id>."""
+    try:
+        partes = urlparse(url or "")
+    except Exception:  # noqa: BLE001
+        return ""
+    host = (partes.hostname or "").lower()
+    if not (host == "news.google.com" or host.startswith("news.google.")):
+        return ""
+    m = re.search(r"/articles/([A-Za-z0-9_\-]+)", partes.path or "")
+    return m.group(1) if m else ""
+
+
+def _url_legado_google_news(artigo_id):
+    """Id antigo (pre-2024): base64 de protobuf com a URL em claro.
+
+    Id atual decodifica para token opaco AU_yqL... sem URL: devolve
+    "" e quem chama vai para o batchexecute. Nunca inventa destino.
+    """
+    try:
+        bruto = base64.urlsafe_b64decode(
+            artigo_id + "=" * (-len(artigo_id) % 4))
+    except Exception:  # noqa: BLE001
+        return ""
+    if bruto.startswith(b"\x08\x13\x22"):
+        bruto = bruto[3:]
+    if bruto.endswith(b"\xd2\x01\x00"):
+        bruto = bruto[:-3]
+    if not bruto:
+        return ""
+    tam, ini = bruto[0], 1
+    if tam >= 0x80:
+        if len(bruto) < 2:
+            return ""
+        tam = (tam & 0x7F) | (bruto[1] << 7)
+        ini = 2
+    destino = bruto[ini:ini + tam].decode("utf-8", "replace").strip()
+    if destino.startswith(("http://", "https://")) \
+            and _url_publica(destino) and not _id_google_news(destino):
+        return destino
+    return ""
+
+
+def _url_do_batchexecute(texto):
+    """URL do publisher na resposta garturlres (JSON aninhado)."""
+    def _andar(no):
+        if isinstance(no, list):
+            if len(no) >= 2 and no[0] == "garturlres" \
+                    and isinstance(no[1], str):
+                return no[1]
+            for filho in no:
+                achado = _andar(filho)
+                if achado:
+                    return achado
+        elif isinstance(no, str) and "garturlres" in no:
+            try:
+                return _andar(json.loads(no))
+            except Exception:  # noqa: BLE001
+                return ""
+        return ""
+
+    corpo = (texto or "").lstrip()
+    if corpo.startswith(")]}'"):
+        corpo = corpo[4:]
+    decodificador = json.JSONDecoder()
+    pos = 0
+    while pos < len(corpo):
+        ini = corpo.find("[", pos)
+        if ini < 0:
+            break
+        try:
+            dado, fim = decodificador.raw_decode(corpo[ini:])
+        except Exception:  # noqa: BLE001 - chunk de tamanho/lixo
+            pos = ini + 1
+            continue
+        achado = _andar(dado)
+        if achado:
+            return achado.replace("\\u003d", "=").replace(
+                "\\u0026", "&")
+        pos = ini + max(fim, 1)
+    m = re.search(r'garturlres\\?",\\?"(https?://[^"\\]+)', texto or "")
+    return m.group(1).replace("\\u003d", "=").replace(
+        "\\u0026", "&") if m else ""
+
+
+def _resolver_google_news(url, http_get=None, http_post=None):
+    """Wrapper Google News -> URL final do publisher. (url, erro).
+
+    Causa do corpo=0 (sonda 16/12): o link do RSS nao e redirect
+    HTTP para o publisher; e pagina-intersticial 200 do Google que
+    so chega ao destino via JS (RPC Fbv4je/garturlreq com a
+    assinatura data-n-a-sg/ts da propria pagina). urlopen segue
+    redirect HTTP e para no intersticial: corpo curto/sem materia,
+    url_final continua news.google.* e o gate reprova certo.
+    Aqui fazemos o mesmo passo que a pagina faz, sem chave/segredo:
+    legado offline -> GET da pagina (se ja cair no publisher, usa)
+    -> POST batchexecute -> URL final. Falha = erro curto nomeado;
+    gate de fonte conferida nao muda.
+    """
+    artigo_id = _id_google_news(url)
+    if not artigo_id:
+        return "", "nao e wrapper google-news"
+    legado = _url_legado_google_news(artigo_id)
+    if legado:
+        return legado, ""
+    get = http_get or _http_texto_final
+    try:
+        status, pagina, url_final = get(url)
+    except Exception as exc:  # noqa: BLE001
+        return "", "rede: %s" % type(exc).__name__
+    if status is None:
+        return "", "rede: sem resposta"
+    if int(status) >= 400:
+        return "", "HTTP %s na pagina do artigo" % int(status)
+    if url_final and not _id_google_news(url_final) \
+            and "news.google." not in url_final \
+            and _url_publica(url_final):
+        return url_final, ""
+    sg = re.search(r'data-n-a-sg="([^"]+)"', pagina or "")
+    ts = re.search(r'data-n-a-ts="(\d+)"', pagina or "")
+    if not sg or not ts:
+        return "", "pagina sem assinatura data-n-a-sg/ts"
+    interno = json.dumps([
+        "garturlreq",
+        [["X", "X", ["X", "X"], None, None, 1, 1, "US:en", None, 1,
+          None, None, None, None, None, 0, 1],
+         "X", "X", 1, [1, 1, 1], 1, 1, None, 0, 0, None, 0],
+        artigo_id, int(ts.group(1)), sg.group(1)])
+    f_req = json.dumps([[["Fbv4je", interno, None, "generic"]]])
+    post = http_post or _http_post_form
+    try:
+        status, resposta = post(
+            "https://news.google.com/_/DotsSplashUi/data/"
+            "batchexecute?rpcids=Fbv4je", {"f.req": f_req})
+    except Exception as exc:  # noqa: BLE001
+        return "", "rede: %s" % type(exc).__name__
+    if status is None:
+        return "", "rede: sem resposta no batchexecute"
+    if int(status) >= 400:
+        return "", "HTTP %s no batchexecute" % int(status)
+    destino = _url_do_batchexecute(resposta)
+    if destino and _url_publica(destino) \
+            and "news.google." not in destino:
+        return destino, ""
+    return "", "batchexecute sem garturlres"
+
+
 _RE_TAGS = re.compile(r"<[^>]+>")
 _RE_LITE = re.compile(
     r"<a[^>]+class=.result-link.[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>"
@@ -955,9 +1122,19 @@ def _abrir_direto(url):
 
     Sonda 16/12: abrir via autonomous_browser devolveu redirect/sem
     texto conferivel nas 6 fontes. Direto e autossuficiente."""
+    url_resolvida = ""
+    if _id_google_news(url):
+        # Wrapper nao tem corpo: resolve o publisher e abre ELE.
+        # Sem resolver, erro nomeado (nunca confere o intersticial).
+        url_resolvida, erro = _resolver_google_news(url)
+        if not url_resolvida:
+            return {"ok": False,
+                    "erro": "google-news nao resolveu: %s" % erro}
+        url = url_resolvida
     status, bruto, url_final = _http_texto_final(url, timeout=12)
     if status is None or int(status) >= 400 or not bruto:
-        return {"ok": False, "erro": "HTTP %s" % status}
+        return {"ok": False, "erro": "HTTP %s" % status,
+                "url_resolvida": url_resolvida}
     titulo_m = re.search(r"<title[^>]*>(.*?)</title>", bruto, re.S | re.I)
     titulo = _html.unescape(_RE_TAGS.sub("", titulo_m.group(1))).strip() \
         if titulo_m else ""
@@ -981,9 +1158,11 @@ def _abrir_direto(url):
     texto = _html.unescape(_RE_TAGS.sub(" ", corpo))
     texto = " ".join(texto.split())
     if len(texto) < 80:
-        return {"ok": False, "erro": "corpo curto %d" % len(texto)}
+        return {"ok": False, "erro": "corpo curto %d" % len(texto),
+                "url_resolvida": url_resolvida}
     return {"ok": True, "titulo": titulo[:160], "texto": texto[:60000],
-            "url_final": url_final, "origem_texto": "corpo_pagina"}
+            "url_final": url_final, "origem_texto": "corpo_pagina",
+            "url_resolvida": url_resolvida}
 
 
 def _abrir_padrao(url):
@@ -992,7 +1171,9 @@ def _abrir_padrao(url):
         return direto
     try:
         _nav = _navegador()
-        pagina = _nav.abrir_pagina_segura(url)
+        # Fallback abre o publisher resolvido, nao o wrapper.
+        pagina = _nav.abrir_pagina_segura(
+            direto.get("url_resolvida") or url)
         if isinstance(pagina, dict) and pagina.get("ok") and \
                 pagina.get("origem_texto") == "corpo_pagina":
             return pagina
