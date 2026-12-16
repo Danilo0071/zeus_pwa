@@ -10,6 +10,7 @@ Stdlib; api/llm/autonomia/storage injetados (mockável).
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
 import time
@@ -702,6 +703,50 @@ def _erro_llm_sanitizado(exc) -> str:
     return msg[:200]
 
 
+
+def _normalizar_conteudo_gerado(caminho: str, conteudo: str) -> str:
+    """Desfaz escape duplo do LLM sem tocar codigo valido.
+
+    Prova 16/12: proposta zeus_lesson_sync chegou com ``\\n`` literal
+    no conteudo; ast.parse reprovou com "unexpected character after
+    line continuation character". JSON valido ja entrega quebra real,
+    entao so normaliza .py que falha no parse e melhora apos trocar
+    \\r\\n/\\n/\\r/\\t literais. Codigo valido (inclusive string com
+    "\\n" intencional) fica byte a byte igual.
+    """
+    if not str(caminho).endswith(".py") or "\\" not in conteudo:
+        return conteudo
+    try:
+        ast.parse(conteudo)
+        return conteudo
+    except SyntaxError:
+        pass
+    candidato = (conteudo.replace("\\r\\n", "\n")
+                 .replace("\\n", "\n").replace("\\r", "\n")
+                 .replace("\\t", "\t"))
+    if candidato == conteudo:
+        return conteudo
+    try:
+        ast.parse(candidato)
+    except SyntaxError:
+        return conteudo
+    return candidato
+
+
+def _prioridade_lote(comentario: dict) -> int:
+    """Sonda deterministica antes de tarefa pesada no mesmo lote.
+
+    O lote era sequencial na ordem newest-first: uma tarefa LLM/PR
+    na frente segurava a pesquisa item9 ate terminar, mesmo ela
+    sendo rota deterministica sem LLM. Pesquisa/status primeiro;
+    ordem relativa do resto preservada (sort estavel).
+    """
+    corpo = _norm((comentario or {}).get("body") or "")
+    if _RE_PESQUISA_FONTE.search(corpo) or "pesquise" in corpo:
+        return 0
+    return 1
+
+
 class AgenteEquipe:
     def __init__(self, storage: dict, api, llm, autonomia=None,
                  relogio=time.time, registrar_licao=None,
@@ -1201,11 +1246,11 @@ class AgenteEquipe:
             + ("\nCORRIJA estes erros da tentativa anterior, "
                "sem repetir:\n" + feedback if feedback else ""))
         _ini, _fim = bruto.find("{"), bruto.rfind("}")
-        dados = json.loads(bruto[_ini:_fim + 1])
+        dados = json.loads(bruto[_ini:_fim + 1], strict=False)
         arquivos = {}
         for k, v in dados["arquivos"].items():
             if isinstance(v, str):
-                arquivos[k] = v.encode()
+                arquivos[k] = _normalizar_conteudo_gerado(k, v).encode()
             elif isinstance(v, (dict, list)):
                 arquivos[k] = json.dumps(v).encode()
             else:
@@ -1420,6 +1465,7 @@ class AgenteEquipe:
         # drena DEPOIS do fresco -- nunca na frente dele.
         pendentes.sort(key=lambda c: c.get("id", 0), reverse=True)
         lote = pendentes[:MAX_POR_CICLO]
+        lote.sort(key=_prioridade_lote)
         feitos = self._processar_lote(lote)
         if comentarios:
             self.s["watermark"] = max(
