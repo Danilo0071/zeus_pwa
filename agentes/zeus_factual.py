@@ -13,6 +13,11 @@ None e o fluxo normal segue.
 """
 import re
 import unicodedata
+from datetime import datetime
+try:
+    from zoneinfo import ZoneInfo
+except Exception:  # pragma: no cover
+    ZoneInfo=None
 
 
 def _norm(texto):
@@ -62,8 +67,47 @@ _PERGUNTA = ("qual", "quanto", "quantos", "quem", "quando", "onde",
              "conta", "mostra", "quero saber")
 
 
+# --- Relogio deterministico (16/12 v3) ---
+# Hora/data NUNCA vem da LLM nem de busca: codigo, fuso fixo
+# America/Sao_Paulo. Zeus respondeu 14:32 quando era 14:29.
+_RELOGIO=("que horas","que hora e","que hora sao","hora agora",
+ "horas sao","horario agora","data de hoje","data hoje","que dia e hoje",
+ "que dia hoje","dia da semana","dia de hoje","hoje e que dia",
+ "amanha e que dia","ontem foi que dia")
+_DIAS=("segunda-feira","terca-feira","quarta-feira","quinta-feira",
+ "sexta-feira","sabado","domingo")
+_DIAS_FMT=("segunda-feira","terça-feira","quarta-feira","quinta-feira",
+ "sexta-feira","sábado","domingo")
+_MESES=("janeiro","fevereiro","marco","abril","maio","junho","julho",
+ "agosto","setembro","outubro","novembro","dezembro")
+_MESES_FMT=("janeiro","fevereiro","março","abril","maio","junho","julho",
+ "agosto","setembro","outubro","novembro","dezembro")
+
+def eh_relogio(texto):
+    n=_norm(texto)
+    return any(r in n for r in _RELOGIO)
+
+def _agora_sp(agora=None):
+    if agora is not None:
+        return agora
+    if ZoneInfo is not None:
+        return datetime.now(ZoneInfo("America/Sao_Paulo"))
+    return datetime.now()
+
+def responder_relogio(texto, agora=None):
+    if not eh_relogio(texto):
+        return None
+    a=_agora_sp(agora)
+    return ("⏰ Agora são %02d:%02d (horário de Brasília, "
+            "America/Sao_Paulo), %s, %d de %s de %d."
+            % (a.hour,a.minute,_DIAS_FMT[a.weekday()],a.day,
+               _MESES_FMT[a.month-1],a.year))
+
+
 def eh_factual_atual(texto):
     n = _norm(texto)
+    if eh_relogio(texto):
+        return True
     if len(n) < 8:
         return False
     if any(s in n for s in _SEM_BUSCA):
@@ -85,16 +129,21 @@ def _consulta(texto):
     return " ".join(t.split()[:14]) or str(texto or "").strip()
 
 
-def responder(texto, pesquisar=None, formatar=None):
+def responder(texto, pesquisar=None, formatar=None, agora=None):
     """None = conversa normal. Texto = resposta factual com fonte
     ou falha honesta com motores/erro (nunca 'sem internet')."""
+    rel=responder_relogio(texto, agora)
+    if rel is not None:
+        return rel
     if not eh_factual_atual(texto):
         return None
     return _responder_base(texto, pesquisar, formatar)
 
 
-def responder_forcado(texto, pesquisar=None, formatar=None):
-    """Busca mesmo se o classificador nao pegou (guard pos-LLM)."""
+def responder_forcado(texto, pesquisar=None, formatar=None, agora=None):
+    rel=responder_relogio(texto, agora)
+    if rel is not None:
+        return rel
     return _responder_base(texto, pesquisar, formatar)
 
 
@@ -176,11 +225,23 @@ def _preco_sem_fonte(pergunta, resposta):
     return "http" not in r and "fonte" not in _norm(r)
 
 
-def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None):
+def _hora_divergente(pergunta, resposta, agora=None):
+    if not eh_relogio(pergunta):
+        return False
+    m=re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", str(resposta or ""))
+    if not m:
+        return True
+    a=_agora_sp(agora)
+    dif=abs((int(m.group(1))*60+int(m.group(2)))-(a.hour*60+a.minute))
+    return min(dif,1440-dif)>1
+
+def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None):
     """Devolve resposta intacta se ok; se bloqueador/preco sem
     fonte, substitui pela busca com fonte (ou falha honesta)."""
     if not resposta:
         return resposta
+    if _hora_divergente(pergunta, resposta, agora):
+        return responder_relogio(pergunta, agora)
     if not (eh_bloqueador(resposta)
             or _preco_sem_fonte(pergunta, resposta)):
         return resposta
