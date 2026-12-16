@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-141626-22C0",
+  "criado_em": "2026-12-16T14:16:26-03:00",
+  "criado_ts": 1797441386.5837262,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega FILUSDT #4 1797441386",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, FILUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "FILUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 0.903835,
+    "trava_stop_usdt": 0.186957,
+    "pnl_marcado_liquido_posicao_usdt": 0.1276057761966,
+    "buffer_entrega_usdt": 0.039066,
+    "devolucao_pico_usdt": 0.776229,
+    "divergencia_trava_usdt": -0.059351,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797441386,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
