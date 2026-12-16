@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261215-233612-76E5",
+  "criado_em": "2026-12-15T23:36:12-03:00",
+  "criado_ts": 1797388572.77047,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada FHEUSDT #4 1797388572",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, FHEUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02002 vol 2.39x funding +0.0050% RRliq 2.58x (vaga trocada de INJUSDT)",
+  "dados": {
+    "simbolo": "FHEUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.02002,
+    "qtd": 11711.0,
+    "margem_usdt": 117.2271,
+    "score": -1,
+    "limiar": null,
+    "stop_pct": 1.6,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02002 vol 2.39x funding +0.0050% RRliq 2.58x (vaga trocada de INJUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797388572,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
