@@ -32,12 +32,15 @@ def baixar(chave):
 def test_verificacao_sem_gravar():
     r = verificar_licao_somente_leitura(
         baixar, EC72, espelho=Espelho(), ids_conhecidos=[OUTRA])
-    assert r["ok"] and r["fonte_alvo"] == "r2", r
+    assert r["ok"] and r["ok_ambas_fontes"] and r["ok_alguma_fonte"], r
+    assert r["campos_iguais_r2_b2"] is True and r["erro"] is None
     assert r["gravacoes_tentadas"] == 0
     assert r["fontes"]["r2"]["total"] == 2
     assert r["fontes"]["b2"]["ids_conhecidos_presentes"] == [OUTRA]
     assert r["divergencia_r2_b2"] == {"so_r2": [], "so_b2": []}
-    assert r["campos_alvo"]["erro"].startswith("canario")
+    resumo = r["campos_alvo_resumo"]["r2"]["erro"]
+    assert resumo["presente"] and resumo["hash"] and resumo["tamanho"] > 0
+    assert "canario" not in repr(r)  # campo bruto nunca sai
 
 def test_alvo_ausente_falha():
     r = verificar_licao_somente_leitura(
@@ -49,9 +52,11 @@ def test_rota_equipe_nao_grava():
     class Aut:
         def verificar_licao_somente_leitura(self, alvo, conhecidos):
             assert alvo == EC72 and conhecidos == [OUTRA]
-            return {"ok": True, "fonte_alvo": "r2",
-                    "gravacoes_tentadas": 0,
-                    "campos_alvo": {"erro": "a", "causa": "b", "regra": "c"},
+            return {"ok": True, "ok_alguma_fonte": True,
+                    "ok_ambas_fontes": True, "campos_iguais_r2_b2": True,
+                    "gravacoes_tentadas": 0, "erro": None,
+                    "campos_alvo_resumo": {"r2": {"erro": {
+                        "presente": True, "tamanho": 3, "hash": "abc"}}},
                     "fontes": {}, "divergencia_r2_b2": None}
         def registrar_e_reler_licao(self, *a):
             raise AssertionError("rota de gravacao chamada")
@@ -62,6 +67,46 @@ def test_rota_equipe_nao_grava():
     assert ag._processar(corpo, "Toqi", 1) == "verificacao_licao"
     assert "SOMENTE LEITURA" in str(msgs)
 
+# --- Negativos da revisao Toqi 15/12 21:45 ---
+SEGREDO = "SEGREDO_TESTE_NAO_PODE_SAIR"
+
+def _licoes_com_segredo(regra=SEGREDO):
+    return [{"id": EC72, "problema": SEGREDO, "causa_raiz": SEGREDO,
+             "regra_preventiva": regra}]
+
+class EspelhoSegredo(Espelho):
+    def baixar(self, chave, getenv=None):
+        return "ok", json.dumps(_licoes_com_segredo()).encode()
+
+def test_saida_sem_conteudo_privado():
+    r = verificar_licao_somente_leitura(
+        lambda c: {"licoes": _licoes_com_segredo()}, EC72,
+        espelho=EspelhoSegredo())
+    assert r["ok"], r
+    assert SEGREDO not in repr(r)
+
+class EspelhoFora(Espelho):
+    def baixar(self, chave, getenv=None):
+        return "erro", None
+
+def test_fonte_indisponivel_nao_vira_ok():
+    r = verificar_licao_somente_leitura(baixar, EC72, espelho=EspelhoFora())
+    assert not r["ok"] and not r["ok_ambas_fontes"], r
+    assert r["ok_alguma_fonte"] is True  # parcial rotulado, nao ok
+    assert r["erro"] == "fonte_indisponivel:r2", r
+    assert r["campos_iguais_r2_b2"] is None
+
+def test_divergencia_campos_nao_vira_ok():
+    def baixar_divergente(chave):
+        return {"licoes": _licoes_com_segredo(regra="outra_regra")}
+    r = verificar_licao_somente_leitura(
+        baixar_divergente, EC72, espelho=EspelhoSegredo())
+    assert not r["ok"] and r["campos_iguais_r2_b2"] is False, r
+    assert r["erro"] == "divergencia_campos_r2_b2", r
+    assert SEGREDO not in repr(r)
+
 if __name__ == "__main__":
     test_verificacao_sem_gravar(); test_alvo_ausente_falha()
-    test_rota_equipe_nao_grava(); print("3/3 PASS")
+    test_rota_equipe_nao_grava(); test_saida_sem_conteudo_privado()
+    test_fonte_indisponivel_nao_vira_ok()
+    test_divergencia_campos_nao_vira_ok(); print("6/6 PASS")
