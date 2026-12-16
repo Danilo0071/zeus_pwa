@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-084452-8A9A",
+  "criado_em": "2026-12-16T08:44:52-03:00",
+  "criado_ts": 1797421492.7045195,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro INJUSDT #11 1797421492",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, INJUSDT): fechar_posicao falhou: STEP_TRAILING_TP — degrau 1 travado em +1.88 USDT líquidos (pnl líquido +1.8499) | ordem: {'erro': 'filtros de INJUSDT indisponíveis'}",
+  "dados": {
+    "simbolo": "INJUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "fechar_posicao falhou: STEP_TRAILING_TP — degrau 1 travado em +1.88 USDT líquidos (pnl líquido +1.8499) | ordem: {'erro': 'filtros de INJUSDT indisponíveis'}",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 1.8498864034208,
+    "evento": "erro",
+    "ts": 1797421492,
+    "seq": 11
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
