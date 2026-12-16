@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-015106-EF66",
+  "criado_em": "2026-12-16T01:51:06-03:00",
+  "criado_ts": 1797396666.7905257,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XMRUSDT #7 1797396666",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XMRUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2: BUY XMRUSDT preco_demo 356.95 zona 345-350 dist +1.99% | BUY ENAUSDT preco_demo 0.0965 zona 0.1005-0.1025 dist +4.15% | BUY NEARUSDT preco_demo 2.325 zona 2",
+  "dados": {
+    "preco": null,
+    "simbolo": "XMRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2: BUY XMRUSDT preco_demo 356.95 zona 345-350 dist +1.99% | BUY ENAUSDT preco_demo 0.0965 zona 0.1005-0.1025 dist +4.15% | BUY NEARUSDT preco_demo 2.325 zona 2.353-2.374 dist +1.20% | BUY INJUSDT preco_demo 4.745 zona 3.75-3.85 dist +23.25% | BUY ARBUSDT preco_demo 0.099 zona 0.2-0.205 dist +102.02% | BUY LTCUSDT preco_demo 42.72 zona 82-84 dist +91.95% | SELL BTCUSDT preco_demo 44963.8 zona 44970-45150 dist +0.01%",
+    "job_id": "PLANO-XMRUSDT-1797396630",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797396666,
+    "seq": 7
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
