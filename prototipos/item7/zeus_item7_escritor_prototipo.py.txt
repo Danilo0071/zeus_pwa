@@ -1,0 +1,49 @@
+"""Experimento offline de gravação CAS R2 e cópia B2 por snapshot.
+
+Não é integrado ao runtime, não cerca escritores legados, não é migração e
+não deve ser ativado sem verificação dos processos e armazenamento reais.
+"""
+from __future__ import annotations
+import json
+from dataclasses import dataclass
+
+try:
+    from agentes.zeus_r2_cas_prototipo import append_lesson_cas
+    from agentes.zeus_item7_snapshot_b2 import copiar_snapshot_versionado
+except ImportError:
+    from zeus_r2_cas_prototipo import append_lesson_cas
+    from zeus_item7_snapshot_b2 import copiar_snapshot_versionado
+
+
+@dataclass(frozen=True)
+class Resultado:
+    r2_confirmado: bool
+    b2_snapshot_confirmado: bool
+    snapshot_r2_igual_na_releitura: bool
+    chave_snapshot: str | None
+    erro: str | None
+
+
+def registrar_e_copiar(store, b2_ler, b2_gravar, licao):
+    """Grava uma lição com CAS e copia uma versão; não há transação dupla.
+
+    Um erro de CAS é propagado, pois o resultado pode ser indeterminado.
+    Se a cópia falhar após o CAS confirmado, retorna estado parcial. O reparo
+    pode copiar novamente o R2, sem repetir o registro da lição.
+    """
+    if not callable(b2_ler) or not callable(b2_gravar):
+        raise ValueError('adaptadores B2 obrigatorios')
+    append_lesson_cas(store, licao)
+    try:
+        snapshot = copiar_snapshot_versionado(store, b2_ler, b2_gravar)
+        dados = b2_ler(snapshot.chave)
+        linhas = json.loads(dados.decode('utf-8'))
+        iguais = [x for x in linhas if isinstance(x, dict) and x.get('id') == licao.get('id')]
+        if len(iguais) != 1 or iguais[0] != licao:
+            return Resultado(True, False, snapshot.r2_igual_na_releitura,
+                             snapshot.chave, 'licao nao confirmada no snapshot')
+        return Resultado(True, True, snapshot.r2_igual_na_releitura,
+                         snapshot.chave, None)
+    except Exception:
+        # Evitar vazar dados ou credenciais em exceções do backend.
+        return Resultado(True, False, False, None, 'snapshot B2 nao confirmado')

@@ -1,0 +1,67 @@
+"""Integração do protótipo, com armazenamento inteiramente falso."""
+import json
+import pytest
+from agentes.zeus_item7_escritor_prototipo import registrar_e_copiar
+from agentes.zeus_item7_snapshot_b2 import copiar_snapshot_versionado
+from agentes.zeus_r2_cas_prototipo import CASConflict, CASContractError
+
+
+class Loja:
+    def __init__(self):
+        self.data, self.rev, self.writes = b'[]', 1, 0
+    def read_versioned(self, key):
+        return self.data, '"%s"' % self.rev
+    def put_if_revision(self, key, body, expected_revision):
+        if expected_revision != '"%s"' % self.rev:
+            raise CASConflict('versao antiga')
+        self.data, self.rev = body, self.rev + 1
+        self.writes += 1
+
+
+def test_grava_cas_e_confere_snapshot_por_leitura_independente():
+    r2, b2 = Loja(), {}
+    licao = {'id': 'LC-A', 'dados': {'teste': True}}
+    res = registrar_e_copiar(r2, b2.get, b2.__setitem__, licao)
+    assert res.r2_confirmado and res.b2_snapshot_confirmado
+    assert res.snapshot_r2_igual_na_releitura
+    assert json.loads(b2[res.chave_snapshot]) == [licao]
+    assert r2.writes == 1
+
+
+def test_falha_de_b2_depois_do_cas_e_parcial_e_reparavel_sem_repetir():
+    r2, b2 = Loja(), {}
+    def indisponivel(key, data):
+        raise OSError('indisponivel')
+    licao = {'id': 'LC-A'}
+    res = registrar_e_copiar(r2, b2.get, indisponivel, licao)
+    assert res.r2_confirmado and not res.b2_snapshot_confirmado
+    assert r2.writes == 1 and json.loads(r2.data) == [licao]
+    snapshot = copiar_snapshot_versionado(r2, b2.get, b2.__setitem__)
+    assert json.loads(b2[snapshot.chave]) == [licao]
+    assert r2.writes == 1
+
+
+def test_leitura_b2_falha_fica_parcial_apos_cas():
+    r2 = Loja()
+    def falha(k):
+        raise OSError('falha de leitura')
+    res = registrar_e_copiar(r2, falha, lambda k,v: None, {'id': 'LC-A'})
+    assert res.r2_confirmado and not res.b2_snapshot_confirmado
+    assert r2.writes == 1
+
+
+def test_cas_ambiguo_nao_vira_sucesso_ou_tentativa_de_b2():
+    r2, b2 = Loja(), {}
+    def ambigua(*args):
+        raise CASContractError('resultado desconhecido')
+    r2.put_if_revision = ambigua
+    with pytest.raises(CASContractError):
+        registrar_e_copiar(r2, b2.get, b2.__setitem__, {'id': 'LC-A'})
+    assert not b2
+
+
+def test_callback_invalido_recusado_antes_de_escrever():
+    r2 = Loja()
+    with pytest.raises(ValueError):
+        registrar_e_copiar(r2, None, lambda k,v: None, {'id': 'LC-A'})
+    assert r2.writes == 0

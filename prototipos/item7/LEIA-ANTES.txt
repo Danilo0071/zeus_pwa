@@ -1,2 +1,2 @@
 PROTOTIPO INCOMPLETO. NAO MESCLAR NEM IMPLANTAR.
-Os arquivos em prototipos/item7 terminam em .txt: sao artefatos offline, nao estao integrados. O patch em patches/item7-fallback-guard-experimental.patch nao esta aplicado nesta branch. Seus testes sao preservados como artefato. A prova local de CAS, snapshots e migracao somou 37 testes, com backends falsos. Nao ha teste real de R2/B2, barreira aos escritores ou implantacao.
+Os arquivos em prototipos/item7 terminam em .txt: sao artefatos offline, nao estao integrados. O patch de fallback nao esta aplicado. CAS R2, snapshots e migracao passaram em 42 testes com backends falsos. Nao ha teste real R2/B2, barreira aos escritores, CI completo ou implantacao.
