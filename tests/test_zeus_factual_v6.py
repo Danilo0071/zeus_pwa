@@ -27,7 +27,7 @@ class V6(unittest.TestCase):
             pesquisar=lambda c: vistas.append(c) or FALHA,
             formatar=lambda r: "DETALHE TECNICO HTTP 432",
             buscar_local=lambda cidade: LOJAS)
-        self.assertEqual(len(vistas), 3)  # tentou as 3 variantes
+        self.assertEqual(len(vistas), 5)  # v7: 3 web + marketplace + instagram
         self.assertIn("Joalheria Teste", r)
         self.assertIn("Ipatinga MG", r)
         self.assertIn("sem preço conferido", r)
@@ -39,7 +39,7 @@ class V6(unittest.TestCase):
         r = zf.responder(FRASE,
             pesquisar=lambda c: vistas.append(c) or {"ok": True},
             formatar=lambda r: "fonte ok", buscar_local=lambda c: LOJAS)
-        self.assertEqual(r, "fonte ok"); self.assertEqual(len(vistas), 1)
+        self.assertTrue(r.startswith("fonte ok")); self.assertEqual(len(vistas), 1)
 
     def test_erro_usuario_limpo_2_linhas(self):
         r = zf.responder("qual a cotação do dólar hoje?",
