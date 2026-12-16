@@ -29,7 +29,7 @@ def _buscar(resultados, erros=None):
     return _fn
 
 
-_MOTORES=("_buscar_ddg_lite","_buscar_bing_rss","_buscar_google_news_rss","_buscar_mojeek","_buscar_wikipedia","_buscar_searxng","_buscar_gdelt","_buscar_ddg_api")
+_MOTORES=("_buscar_ddg_lite","_buscar_bing_html","_buscar_bing_rss","_buscar_google_news_rss","_buscar_mojeek","_buscar_wikipedia","_buscar_searxng","_buscar_gdelt","_buscar_ddg_api")
 def _vazios():
     antigos={n:getattr(p,n) for n in _MOTORES}
     for n in _MOTORES: setattr(p,n,lambda c,l: ([],"sem itens"))
@@ -185,6 +185,7 @@ class TestPedido(unittest.TestCase):
         p._navegador = lambda: _Nav
         _novos = {}
         for _n in ("_buscar_tavily", "_buscar_ddg_lite",
+                   "_buscar_bing_html",
                    "_buscar_google_news_rss", "_buscar_mojeek",
                    "_buscar_wikipedia", "_buscar_searxng",
                    "_buscar_gdelt"):
@@ -212,7 +213,8 @@ class TestPedido(unittest.TestCase):
             p._buscar_ddg_api = antigo_api
             for _n, _fn in _novos.items():
                 setattr(p, _n, _fn)
-        self.assertEqual(ordem, ["tavily", "ddg_lite", "bing-rss",
+        self.assertEqual(ordem, ["tavily", "ddg_lite", "bing_html",
+                                 "bing-rss",
                                  "google_news_rss", "mojeek",
                                  "wikipedia", "searxng", "gdelt",
                                  "ddg-api"])
@@ -800,3 +802,80 @@ class TestValorAtualPR451(unittest.TestCase):
                                   buscar=_buscar(ordenados), abrir=abrir)
         self.assertTrue(r["ok"], r["erro"])
         self.assertIn("bcb.gov.br", r["url"])
+
+
+class TestSondaPos452(unittest.TestCase):
+    """Sonda 7777030322: 12 fontes, nenhuma com valor atual.
+
+    Pool real era Wikipedia tangencial (CDI 0,02767%, Tesouro
+    Reserva 100% da Selic, crise 2014) + redirect Google News,
+    porque o Bing RSS sem locale responde 'taxa' de biologia.
+    E a janela +-150 do percentual tinha 302-307 chars > 300,
+    sempre descartada. Gates intactos.
+    """
+
+    def test_bing_html_decodifica_ck_a_e_le_descricao(self):
+        import base64
+        destino = "https://www.taxadejuros.com.br/selic-hoje/"
+        u = "a1" + base64.urlsafe_b64encode(
+            destino.encode()).decode().rstrip("=")
+        html = (
+            '<li class="b_algo"><h2><a href="https://www.bing.com'
+            '/ck/a?!&amp;u=%s&amp;ntb=1">Selic hoje: 13,75%% ao ano'
+            '</a></h2><div class="b_caption"><p>A taxa Selic hoje '
+            'e 13,75%% ao ano.</p></div></li>' % u)
+        itens, erro = p._buscar_bing_html(
+            "taxa selic hoje", 3, http_get=lambda url: (200, html))
+        self.assertEqual(erro, "")
+        self.assertEqual(itens[0]["url"], destino)
+        self.assertEqual(itens[0]["fonte"], "bing-html")
+        self.assertIn("13,75%", itens[0]["descricao"])
+
+    def test_bing_html_erro_http_nao_levanta(self):
+        itens, erro = p._buscar_bing_html(
+            "taxa selic hoje", 3, http_get=lambda url: (403, ""))
+        self.assertEqual(itens, [])
+        self.assertEqual(erro, "HTTP 403")
+
+    def test_janela_percentual_interior_nao_estoura_trecho(self):
+        # Frase unica gigante (tabela sem ponto): so a janela ao
+        # redor do % pode conferir, e ela tem que caber em 300.
+        enchimento = "indicador economico brasileiro divulgado " * 8
+        texto = (enchimento + "taxa Selic hoje 13,75% ao ano "
+                 "vigente " + enchimento)
+        par = p.trecho_valor_atual(
+            texto, ["taxa", "selic", "hoje"], "Selic hoje",
+            "https://exemplo.org/selic-hoje")
+        self.assertIsNotNone(par)
+        self.assertIn("13,75%", par[0])
+        self.assertLessEqual(len(par[0]), p.TAM_TRECHO)
+
+    def test_wikipedia_tangencial_continua_reprovando(self):
+        # Sem afrouxar: CDI/Tesouro Reserva/crise 2014 da sonda
+        # seguem sem conferir; quem passa e a fonte com valor atual.
+        resultados = [
+            {"titulo": "Tesouro Reserva",
+             "url": "https://pt.wikipedia.org/wiki/Tesouro_Reserva",
+             "descricao": "rentabilidade de 100% da taxa Selic",
+             "fonte": "wikipedia"},
+            {"titulo": "Selic hoje: 13,75% ao ano",
+             "url": "https://exemplo.org/selic-hoje",
+             "descricao": "taxa Selic hoje 13,75% ao ano",
+             "fonte": "bing-html"}]
+        textos = {
+            "wikipedia": ("Tesouro Reserva com rentabilidade de "
+                          "100% da taxa Selic para o investidor hoje."),
+            "exemplo": ("A taxa Selic hoje e 13,75% ao ano, "
+                        "definida pelo Copom do Banco Central.")}
+
+        def abrir(u):
+            chave = "wikipedia" if "wikipedia" in u else "exemplo"
+            return {"ok": True, "titulo": "Selic hoje",
+                    "texto": textos[chave], "url_final": u,
+                    "origem_texto": "corpo_pagina"}
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(resultados),
+                                  abrir=abrir)
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("exemplo.org", r["url"])
+        self.assertIn("13,75%", r["trecho"])
