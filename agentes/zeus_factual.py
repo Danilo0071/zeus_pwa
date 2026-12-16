@@ -1148,6 +1148,13 @@ def _variantes_contexto(ctx):
 # abaixo de 10s. O pesquisar generico vira so fallback de UMA
 # consulta se a fonte direta falhar, ainda dentro do prazo.
 _OURO_URL="https://economia.awesomeapi.com.br/json/last/XAU-BRL"
+# v20: fontes diretas MULTIPLAS em paralelo (uma bloqueada no
+# bot-hosting nao mata o ouro): AwesomeAPI XAU-BRL, AwesomeAPI
+# XAU-USD+USD-BRL (1 req) e gold-api XAU/USD x USD-BRL.
+_OURO_URLS_COMBO="https://economia.awesomeapi.com.br/json/last/XAU-USD,USD-BRL"
+_OURO_URL_GOLDAPI="https://api.gold-api.com/price/XAU"
+_OURO_URL_USD="https://economia.awesomeapi.com.br/json/last/USD-BRL"
+_OURO_GET_JSON=None  # hook de teste (get_json(url,timeout))
 _OURO_ONCA_G=31.1034768
 _OURO_CACHE={}
 _OURO_CACHE_TRAVA=threading.Lock()
@@ -1236,28 +1243,84 @@ def _cache_ouro(stale=False):
         return cot
     return None
 
+def _get_json_ouro(url,timeout,get_json=None):
+    if get_json is not None:
+        return get_json(url,timeout)
+    if _OURO_GET_JSON is not None:
+        return _OURO_GET_JSON(url,timeout)
+    req=urllib.request.Request(url,headers={
+        "User-Agent":"Mozilla/5.0 (ZeusCotacaoOuro/2.0)",
+        "Accept":"application/json"})
+    with urllib.request.urlopen(req,timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+def _parse_ouro_combo(dados):
+    """XAU-USD (US$/onca) x USD-BRL -> R$/g."""
+    try:
+        xau=(dados or {}).get("XAUUSD") or {}
+        usd=(dados or {}).get("USDBRL") or {}
+        preco=float(xau.get("bid") or 0); cambio=float(usd.get("bid") or 0)
+        ts=float(xau.get("timestamp") or _time.time())
+    except Exception:
+        return None
+    if not (1000.0<preco<10000.0 and 1.0<cambio<20.0):
+        return None
+    if ts>_time.time()+3600 or ts<_time.time()-4*86400:
+        return None
+    grama=preco*cambio/_OURO_ONCA_G
+    if not (50.0<grama<5000.0):
+        return None
+    return {"brl_grama":grama,"fonte":"AwesomeAPI XAU-USDxUSD-BRL",
+            "quando":ts}
+
+def _parse_ouro_goldapi(dados,cambio_dados):
+    """gold-api {price: US$/onca} x USD-BRL AwesomeAPI -> R$/g."""
+    try:
+        preco=float((dados or {}).get("price") or 0)
+        usd=(cambio_dados or {}).get("USDBRL") or {}
+        cambio=float(usd.get("bid") or 0)
+    except Exception:
+        return None
+    if not (1000.0<preco<10000.0 and 1.0<cambio<20.0):
+        return None
+    grama=preco*cambio/_OURO_ONCA_G
+    if not (50.0<grama<5000.0):
+        return None
+    return {"brl_grama":grama,"fonte":"gold-api XAUxUSD-BRL",
+            "quando":_time.time()}
+
 def _buscar_cotacao_ouro_direta(get_json=None,timeout=4.0):
-    """1 requisicao JSON, timeout curto, cache 10 min. Falha da
-    fonte devolve cache stale (<=24h) ou None -- nunca inventa."""
+    """v20: 3 fontes diretas em PARALELO, primeira valida vence;
+    cache 10 min, stale <=24h COM valor se todas cairem."""
     fresca=_cache_ouro()
     if fresca:
         return fresca
-    try:
-        if get_json is not None:
-            dados=get_json(_OURO_URL,timeout)
-        else:
-            req=urllib.request.Request(_OURO_URL,headers={
-                "User-Agent":"ZeusCotacaoOuro/1.0 (uso pessoal)",
-                "Accept":"application/json"})
-            with urllib.request.urlopen(req,timeout=timeout) as r:
-                dados=json.loads(r.read().decode("utf-8"))
-    except Exception as exc:
-        log.warning("N::OURO_DIRETO=falhou erro=%r",exc)
-        return _cache_ouro(stale=True)
-    cot=_parse_cotacao_ouro(dados)
+    def _f1():
+        return _parse_cotacao_ouro(
+            _get_json_ouro(_OURO_URL,timeout,get_json))
+    def _f2():
+        return _parse_ouro_combo(
+            _get_json_ouro(_OURO_URLS_COMBO,timeout,get_json))
+    def _f3():
+        dados=_get_json_ouro(_OURO_URL_GOLDAPI,timeout,get_json)
+        cambio=_get_json_ouro(_OURO_URL_USD,timeout,get_json)
+        return _parse_ouro_goldapi(dados,cambio)
+    tarefas=[_iniciar_tarefa(f) for f in (_f1,_f2,_f3)]
+    limite=_time.monotonic()+timeout+0.5
+    cot=None
+    while _time.monotonic()<limite and not cot:
+        vivas=False
+        for thread,caixa in tarefas:
+            if thread.is_alive():
+                vivas=True
+            elif caixa.get("valor"):
+                cot=caixa["valor"]; break
+        if not vivas:
+            break
+        if not cot:
+            _time.sleep(0.03)
     if not cot:
-        log.warning("N::OURO_DIRETO=invalido dados=%r",
-                    str(dados)[:200])
+        log.warning("N::OURO_DIRETO=todas_fontes_falharam")
         return _cache_ouro(stale=True)
     cot["buscado_em"]=_time.time()
     with _OURO_CACHE_TRAVA:
@@ -1279,13 +1342,16 @@ def _cotacao_ouro_rapida(buscar_ouro=None):
     return _buscar_cotacao_ouro_direta()
 
 def _cotacao_ouro_curta(pesquisar=None,formatar=None,buscar_ouro=None):
-    """v17: cotacao pela fonte direta rapida. O pesquisar
-    generico so entra se ele foi injetado explicitamente e a
-    fonte direta nao foi (compat testes v13/v14); producao
-    (pesquisar=None) nunca espera a fila de motores."""
-    if buscar_ouro is not None or pesquisar is None:
-        cot=_cotacao_ouro_rapida(buscar_ouro)
-        return cot if isinstance(cot,str) else _linha_cotacao_ouro(cot)
+    """v20: fonte direta SEMPRE primeiro (producao injeta
+    pesquisar generico -- v17/v19 caiam no caminho sequencial
+    velho e o ouro nunca trazia valor). pesquisar = fallback
+    de UMA consulta se todas as diretas falharem."""
+    cot=_cotacao_ouro_rapida(buscar_ouro)
+    linha=cot if isinstance(cot,str) else _linha_cotacao_ouro(cot)
+    if linha:
+        return linha
+    if pesquisar is None:
+        return ""
     try:
         res=pesquisar("cotação ouro grama hoje Brasil preço")
     except Exception:
@@ -1331,7 +1397,8 @@ def _lojas_ouro_rapidas(cidade,buscar_local=None):
     return lojas
 
 def _responder_preco_ouro_rapido(texto,buscar_local=None,
-                                 contexto=None,buscar_ouro=None):
+                                 contexto=None,buscar_ouro=None,
+                                 pesquisar=None,formatar=None):
     """Caminho rapido v17: cotacao direta + lojas OSM em
     paralelo, prazo total <10s, resposta curta COM o valor.
     Fallback generico: so 1 consulta, so se a direta falhar e
@@ -1354,6 +1421,8 @@ def _responder_preco_ouro_rapido(texto,buscar_local=None,
         restante=prazo-(_time.monotonic()-inicio)
         if restante>0.5:
             def _fallback():
+                if pesquisar is not None:
+                    return _cotacao_ouro_curta(pesquisar,formatar)
                 from agentes import zeus_pesquisa_fonte as _pf
                 return _cotacao_ouro_curta(
                     _pf.pesquisar_com_fonte,_pf.formatar)
@@ -1371,6 +1440,25 @@ def _responder_preco_ouro_rapido(texto,buscar_local=None,
             t_lojas.join(espera)
         if not t_lojas.is_alive():
             lojas=c_lojas.get("valor") or []
+    if not lojas and pesquisar is not None and not (
+            contexto and contexto.get("loja")):
+        restante=prazo-(_time.monotonic()-inicio)
+        if restante>0.5:
+            def _lojas_web():
+                res=pesquisar("joalherias %s aliança ouro preço"%cidade)
+                if not (isinstance(res,dict) and res.get("ok")):
+                    return []
+                saida=formatar(res) if formatar else ""
+                if not _resultado_comercio_relevante(texto,res,saida):
+                    return []
+                item=_saida_comercio_limpa(texto,res,saida)
+                return [x for x in item.splitlines()
+                        if not _norm(x).startswith("quer ")
+                        and "sem número" not in x][:1]
+            t_lw,c_lw=_iniciar_tarefa(_lojas_web)
+            t_lw.join(min(restante,2.0))  # loja nao segura o valor
+            if not t_lw.is_alive():
+                lojas=c_lw.get("valor") or []
     linha_cot=cot if isinstance(cot,str) else _linha_cotacao_ouro(cot)
     linhas=[]
     if contexto and contexto.get("loja"):
@@ -1388,79 +1476,14 @@ def _responder_preco_ouro_rapido(texto,buscar_local=None,
 def _responder_preco_ouro(texto,pesquisar=None,formatar=None,
                           buscar_local=None,contexto=None,
                           buscar_ouro=None):
-    if buscar_ouro is not None or pesquisar is None:
-        return _responder_preco_ouro_rapido(
-            texto,buscar_local,contexto,buscar_ouro)
-    """v14: cotacao R$/g com fonte + lojas (preco so com fonte,
-    senao 'sem preco conferido'). Nunca template numero/
-    telefone/servico, nunca login/crime como loja."""
-    cidade=(contexto or {}).get("cidade") or _cidade_local(
-        _norm(normalizar_cidade(texto)))
-    consultas=[]
-    if contexto:
-        consultas+=_variantes_contexto(contexto)
-    consultas+=variantes_consulta(
-        "joalherias %s aliança ouro preço"%cidade)
-    consultas=list(dict.fromkeys(consultas))
-    lojas=[]
-    for consulta in consultas:
-        try:
-            res=pesquisar(consulta)
-        except Exception as exc:
-            log.warning("N::OURO=falhou consulta=%r erro=%r",
-                        consulta,exc)
-            continue
-        if not (isinstance(res,dict) and res.get("ok")):
-            continue
-        saida=formatar(res)
-        if not _resultado_comercio_relevante(texto,res,saida):
-            log.warning("N::OURO=rejeitado consulta=%r url=%r",
-                        consulta,res.get("url"))
-            continue
-        item=_saida_comercio_limpa(texto,res,saida)
-        linhas=[x for x in item.splitlines()
-                if not _norm(x).startswith("quer ")
-                and "sem número conferido" not in x]
-        if not linhas or _nome_login(linhas[0].split(":")[0]):
-            continue
-        chave=_norm(linhas[0].split(":")[0])
-        if chave not in [_norm(x.split(":")[0]) for x in lojas]:
-            lojas.append("\n".join(linhas))
-        if contexto and "R$" in lojas[-1]:
-            break
-        if len(lojas)>=(1 if contexto else 2):
-            # contexto sem preco: segue procurando preco da loja
-            if not contexto:
-                break
-            if len(lojas)>=2:
-                break
-    if not lojas:
-        fn=buscar_local or buscar_locais_osm
-        try:
-            try:
-                achadas=fn("joalheria",cidade)
-            except TypeError:
-                achadas=fn(cidade)
-        except Exception:
-            achadas=[]
-        for loja in (achadas or [])[:2]:
-            if isinstance(loja,dict) and loja.get("nome") \
-                    and not _nome_login(loja.get("nome")):
-                preco=loja.get("preco") or loja.get("price") or ""
-                lojas.append("%s: %s"%(
-                    _nome_curto(loja.get("nome")),
-                    preco or "sem preço conferido"))
-    if not lojas and contexto and contexto.get("loja"):
-        lojas=["%s: sem preço conferido"%contexto["loja"]]
-    cot=_cotacao_ouro_curta(pesquisar,formatar,buscar_ouro)
-    linhas=lojas[:2]
-    if cot:
-        linhas.append(cot)
-    elif not contexto:
-        linhas.append("Não conferi a cotação do ouro agora.")
-    if not linhas:
-        linhas=["Não conferi a cotação do ouro agora."]
-    return _com_oferta(linhas[:3],texto,"local")
+    """v20: SEMPRE caminho rapido direto. Causa viva 18:48:
+    producao injeta pesquisar generico e v17-v19 desviavam p/
+    fila sequencial velha (lojas+cotacao) que estourava o
+    prazo -- resto funcionava, so o ouro nao. pesquisar vira
+    fallback de 1 consulta dentro do rapido."""
+    return _responder_preco_ouro_rapido(
+        texto,buscar_local,contexto,buscar_ouro,
+        pesquisar=pesquisar,formatar=formatar)
 
 
 # --- v18: busca direta rapida GERAL + caminho aprendido (16/12) ---
@@ -1554,6 +1577,10 @@ def _aprender_caminho(texto,fontes,consulta,resposta):
     if any(k in _norm(resposta) for k in
            ("sem numero","sem preco","nao conferi")):
         return
+    # v20: ouro/moeda sem valor (R$/% ) nunca vira caminho.
+    if _intencao_v18(texto) in ("ouro","moeda") and not re.search(
+            r"R\$\s?[\d.,]+|\d+[.,]\d+\s?%",str(resposta or "")):
+        return
     if not os.getenv("ZEUS_FACTUAL_CACHE_PATH") and _APRENDER_ATIVO[0] is False:
         return
     intencao=_intencao_v18(texto)
@@ -1573,7 +1600,24 @@ def _resposta_cache(texto):
            ("quer que eu tente de novo","sem numero","sem preco",
             "nao conferi")):
         return None
+    if reg.get("intencao") in ("ouro","moeda") and not re.search(
+            r"R\$\s?[\d.,]+|\d+[.,]\d+\s?%",reg["resposta"]):
+        return None
     return limpar_saida_cidade(reg["resposta"])
+
+def _cache_ouro_caminho_stale(texto):
+    """v20: ultima resposta de ouro COM valor (<=24h) p/ servir
+    marcada stale se todas as fontes cairem. Sem valor = None."""
+    reg=caminho_aprendido(texto)
+    if not reg or not reg.get("resposta"):
+        return None
+    if _time_mod.time()-float(reg.get("quando") or 0)>86400:
+        return None
+    resp=reg["resposta"]
+    if not re.search(r"Ouro hoje: R\$ [\d.,]+/g",resp):
+        return None
+    linha=re.search(r"Ouro hoje: R\$ [\d.,]+/g[^\n]*",resp).group(0)
+    return linha.replace("Ouro hoje:","Última cotação conferida do ouro:",1)
 
 def _http_texto(url,timeout=4.0):
     req=urllib.request.Request(url,headers={
@@ -2139,9 +2183,22 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
         pass
     # v17: ouro nao espera importar/rodar a busca generica.
     if eh_preco_ouro(texto):
-        return _responder_preco_ouro(
+        resp=_responder_preco_ouro(
             texto,pesquisar,formatar,buscar_local,contexto,
             buscar_ouro)
+        if "R$" in resp and "Não conferi" not in resp and (
+                _OURO_GET_JSON is None
+                or os.getenv("ZEUS_FACTUAL_CACHE_PATH")):
+            _aprender_caminho(texto,["ouro_direto"],
+                              "cotação ouro grama",resp)
+        elif "Não conferi" in resp:
+            stale=_cache_ouro_caminho_stale(texto)
+            if stale:
+                linhas=[stale]+[x for x in resp.splitlines()
+                                if "Não conferi" not in x
+                                and not _norm(x).startswith("quer ")]
+                return _com_oferta(linhas[:3],texto,"local")
+        return resp
     # v19: dolar/euro/bitcoin/selic direto, sem fila generica.
     if eh_moeda_direta(texto) and not contexto:
         cache=_resposta_cache(texto) if (pesquisar is None or os.getenv("ZEUS_FACTUAL_CACHE_PATH")) else None
