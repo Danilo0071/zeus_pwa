@@ -1,0 +1,95 @@
+"""Snapshot B2 separado, exercitado somente em memoria."""
+import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
+import pytest
+from agentes.zeus_item7_snapshot_b2 import copiar_snapshot_versionado, PREFIXO
+from agentes.zeus_r2_cas_prototipo import CASContractError
+
+
+class R2:
+    def __init__(self, body=b'[]', etag='"v1"'):
+        self.body, self.etag = body, etag
+    def read_versioned(self, key):
+        assert key == 'memoria/licoes.json'
+        return self.body, self.etag
+
+
+def test_snapshot_criado_e_reutilizado_sem_put_extra():
+    r2 = R2(b'[{"id":"seed","x":1}]')
+    b2, put = {}, []
+    def gravar(k, v):
+        put.append(k)
+        b2[k] = v
+    a = copiar_snapshot_versionado(r2, b2.get, gravar)
+    b = copiar_snapshot_versionado(r2, b2.get, gravar)
+    assert a == b and a.r2_igual_na_releitura
+    assert a.chave == PREFIXO + a.sha256 + '.json'
+    assert b2[a.chave] == r2.body and put == [a.chave]
+
+
+def test_versoes_fora_de_ordem_sao_preservadas():
+    antigo = R2(b'[{"id":"A"}]', '"v1"')
+    novo = R2(b'[{"id":"A"},{"id":"B"}]', '"v2"')
+    b2 = {}
+    entrou, prossiga = threading.Event(), threading.Event()
+    def gravar(k, v):
+        if v == antigo.body:
+            entrou.set()
+            assert prossiga.wait(3)
+        b2[k] = v
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(copiar_snapshot_versionado, antigo, b2.get, gravar)
+        assert entrou.wait(3)
+        b = pool.submit(copiar_snapshot_versionado, novo, b2.get, gravar)
+        resultado_b = b.result(timeout=3)
+        prossiga.set()
+        resultado_a = a.result(timeout=3)
+    assert resultado_a.chave != resultado_b.chave
+    assert b2[resultado_a.chave] == antigo.body
+    assert b2[resultado_b.chave] == novo.body
+
+
+def test_mudanca_do_r2_durante_copia_nao_afirma_atualidade():
+    r2, b2 = R2(), {}
+    def gravar(k, v):
+        b2[k] = v
+        r2.body, r2.etag = b'[{"id":"new"}]', '"v2"'
+    resultado = copiar_snapshot_versionado(r2, b2.get, gravar)
+    assert resultado.r2_igual_na_releitura is False
+    assert b2[resultado.chave] == b'[]'
+
+
+@pytest.mark.parametrize('body,etag', [(None,None), (b'{bad', '"v1"'), (b'{}','"v1"'), (b'[]',None)])
+def test_r2_ilegivel_nunca_grava(body, etag):
+    escritas = []
+    with pytest.raises(CASContractError):
+        copiar_snapshot_versionado(R2(body,etag), lambda _k: None,
+                                    lambda k,v: escritas.append((k,v)))
+    assert not escritas
+
+
+def test_b2_conflitante_nunca_sobrescrito():
+    escritas = []
+    with pytest.raises(CASContractError):
+        copiar_snapshot_versionado(R2(), lambda _k: b'outro',
+                                    lambda k,v: escritas.append((k,v)))
+    assert not escritas
+
+
+def test_b2_releitura_divergente_ou_falha_de_leitura_nao_aprova():
+    with pytest.raises(CASContractError):
+        copiar_snapshot_versionado(R2(), lambda _k: None, lambda k,v: None)
+    def erro(_k):
+        raise OSError('leitura indisponivel')
+    escritas = []
+    with pytest.raises(OSError):
+        copiar_snapshot_versionado(R2(), erro, lambda k,v: escritas.append((k,v)))
+    assert not escritas
+
+
+def test_falha_no_put_nao_e_aprovada():
+    def falha(_k, _v):
+        raise OSError('B2 indisponivel')
+    with pytest.raises(OSError):
+        copiar_snapshot_versionado(R2(), lambda _k: None, falha)
