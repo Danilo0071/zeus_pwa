@@ -406,11 +406,13 @@ class TestPedido(unittest.TestCase):
 
 class TestFonteFix(unittest.TestCase):
     def test_abrir_direto_extrai_texto(self):
-        antigo=p._http_texto
-        p._http_texto=lambda u,timeout=10:(200,"<html><head><title>Selic Hoje</title><script>x</script></head><body><p>A taxa selic hoje esta em 13,75% ao ano no Brasil, segundo a fonte oficial consultada nesta pagina de economia.</p></body></html>")
+        antigo=p._http_texto_final
+        p._http_texto_final=lambda u,timeout=12:(200,"<html><head><title>Selic Hoje Titulo</title></head><body><nav>menu selic</nav><p>A taxa selic hoje esta em 13,75% ao ano no Brasil, segundo a fonte oficial consultada nesta pagina de economia.</p></body></html>","https://exemplo.com/selic")
         try: r=p._abrir_direto("https://exemplo.com/selic")
-        finally: p._http_texto=antigo
-        self.assertTrue(r["ok"]); self.assertIn("selic",r["texto"].lower())
+        finally: p._http_texto_final=antigo
+        self.assertTrue(r["ok"]); self.assertIn("13,75",r["texto"])
+        self.assertNotIn("Titulo",r["texto"]); self.assertNotIn("menu",r["texto"])
+        self.assertEqual(r["origem_texto"],"corpo_pagina")
     def test_segundo_motor_confere_quando_primeiro_redirect(self):
         def buscar(c,l): return {"resultados":[
             {"titulo":"Selic hoje","url":"https://news.google.com/rss/articles/x","descricao":"selic hoje","fonte":"google-news-rss"},
@@ -420,6 +422,22 @@ class TestFonteFix(unittest.TestCase):
             return {"ok":True,"titulo":"Selic Hoje","texto":"A taxa selic hoje esta em 13,75% ao ano."}
         r=p.pesquisar_com_fonte("taxa selic hoje",buscar=buscar,abrir=abrir)
         self.assertTrue(r["ok"],r); self.assertTrue(r["sha256"]); self.assertIn("selic",r["trecho"].lower())
+
+    def test_titulo_do_indice_nao_confere_sem_corpo(self):
+        def buscar(c,l): return {"resultados":[
+            {"titulo":"Banco Central decide hoje sobre nova reducao da taxa Selic","url":"https://news.google.com/rss/articles/x","descricao":"taxa selic hoje","fonte":"google-news-rss"},
+            {"titulo":"Selic","url":"https://exemplo.com/selic","descricao":"selic","fonte":"bing-rss"}],"erros":{},"fontes":{}}
+        def abrir(u):
+            if "google" in u: return {"ok":True,"titulo":"Banco Central decide hoje sobre nova reducao da taxa Selic","texto":"Banco Central decide hoje sobre nova reducao da taxa Selic.","url_final":u}
+            return {"ok":True,"titulo":"Selic","texto":"O comite manteve a taxa selic hoje em 13,75% ao ano, segundo comunicado oficial publicado apos a reuniao.","url_final":u}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=buscar,abrir=abrir)
+        self.assertTrue(r["ok"],r); self.assertEqual(r["url"],"https://exemplo.com/selic")
+        self.assertIn("13,75",r["trecho"]); self.assertEqual(r["origem_trecho"],"corpo_pagina")
+    def test_so_titulo_reprova(self):
+        r=p.pesquisar_com_fonte("taxa selic hoje",
+            buscar=_buscar([{"url":"https://exemplo.com/a","titulo":"Taxa selic hoje em debate","descricao":"taxa selic hoje"}]),
+            abrir=lambda u:{"ok":True,"titulo":"Taxa selic hoje em debate","texto":"Taxa selic hoje em debate.","url_final":u})
+        self.assertFalse(r["ok"]); self.assertIn("so titulo",r["tentativas"][0]["motivo"])
 
 class TestConferencia(unittest.TestCase):
     def test_fonte_conferida_com_trecho_e_hash(self):
