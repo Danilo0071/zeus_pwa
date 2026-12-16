@@ -604,3 +604,32 @@ class TestGoogleRedirectPulado(unittest.TestCase):
         r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
         self.assertTrue(r["ok"]); self.assertEqual(abertas,["https://exemplo.org/selic"])
         self.assertEqual(r["origem_trecho"],"corpo_pagina"); self.assertIn("13,75",r["trecho"])
+
+class TestTrechoValorItem9(unittest.TestCase):
+    def test_hoje_sem_numero_nao_confere_e_tenta_proximo(self):
+        resultados=[
+            {"titulo":"Taxa Selic","url":"https://pt.wikipedia.org/wiki/Taxa_Selic","descricao":"selic","fonte":"wikipedia"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        def abrir(u):
+            texto=("Taxa Selic hoje (valida para o mes atual). " if "wikipedia" in u
+                   else "Hoje a taxa Selic esta em 13,75% ao ano segundo a pagina consultada.")
+            return {"ok":True,"titulo":"Selic","texto":texto,"url_final":u,"origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(r["url"],"https://exemplo.org/selic")
+        self.assertIn("13,75",r["trecho"])
+        self.assertIn("sem valor/data",r["tentativas"][0]["motivo"])
+        self.assertIn("origem_trecho: corpo_pagina",p.formatar(r))
+
+    def test_links_externos_fora_do_corpo(self):
+        html=("<html><head><title>Taxa Selic</title></head><body>"
+              "<p>A taxa Selic e a taxa basica de juros da economia brasileira, "
+              "instrumento de politica monetaria do Banco Central.</p>"
+              "<h2>Ligações externas</h2><ul><li>Taxa Selic hoje "
+              "(válida para o mês atual).</li></ul></body></html>")
+        orig=p._http_texto_final
+        p._http_texto_final=lambda url,timeout=12:(200,html,url)
+        try:
+            r=p._abrir_direto("https://pt.wikipedia.org/wiki/Taxa_Selic")
+        finally:
+            p._http_texto_final=orig
+        self.assertTrue(r["ok"]); self.assertNotIn("válida para",r["texto"])
