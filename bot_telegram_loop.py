@@ -3990,6 +3990,13 @@ def _vigia_varredura_20min():
         # 20min separado, vigia cego p/ catalisador). Registro transitorio.
         if _cod is not None and "catalisadores" in _cod.co_varnames:
             _kw_planos["catalisadores"] = list(_SENTIMENTO_LIVE_REGISTROS)
+        # AUTO-ARME (16/12): agentes acham entrada sozinhos. abertos
+        # reais -> vagas livres; sem leitura (None) nao assume vaga.
+        if _cod is not None and "abertos" in _cod.co_varnames:
+            _ab = _seguro(_posicoes_abertas)
+            if _ab is not None:
+                _kw_planos["abertos"] = [x.get("simbolo") for x in _ab
+                                         if x.get("simbolo")]
         resumo = _VIGIA_MOD.varredura_leque_20min(
             _VIGIA_MOD.http_get_padrao, _leque_pares_cache(),
             info.get("origem") or "desconhecido", agora=time.time(),
@@ -4005,6 +4012,24 @@ def _vigia_varredura_20min():
                 _mapa_ts[_p] = _ts_v
         except Exception:
             pass
+        # AUTO-ARME: planos reconciliados alimentam o executor no
+        # MESMO ciclo via cache (sem escrita GitHub); acoes no log.
+        try:
+            _acoes_auto = resumo.get("acoes_auto") or []
+            if _acoes_auto:
+                log("[AutoPlanos] %s" % _acoes_auto)
+                _finais = resumo.get("planos_finais_auto") or []
+                if _finais and _PLANO_EXEC_MOD is not None:
+                    _limpos = _PLANO_EXEC_MOD.carregar_planos_exec(
+                        {"planos": _finais}, time.time())
+                    if _limpos:
+                        _PLANO_EXEC_CACHE.update(ts=time.time(),
+                                                 planos=_limpos)
+                        log("[AutoPlanos] cache executor: %d plano(s) %s"
+                            % (len(_limpos),
+                               [x["par"] for x in _limpos]))
+        except Exception as _e_auto:
+            log("[AutoPlanos] erro ligacao: %s" % _e_auto)
         global _VIGIA_ULTIMA_VARREDURA_TS
         _VIGIA_ULTIMA_VARREDURA_TS = time.time()
         _seguro(_antecipacao_heartbeat_marcar, "vigia_varredura_ultima_ts")
