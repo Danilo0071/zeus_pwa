@@ -27,7 +27,8 @@ import unicodedata
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import parse_qs, quote_plus, unquote, urlparse
+import html as _html
 from xml.etree import ElementTree
 
 TAM_TRECHO = 300
@@ -175,12 +176,23 @@ def _navegador():
     return _nav
 
 
+UA_IDENTIFICADO = ("ZeusPesquisa/1.0 "
+                   "(+https://github.com/Danilo0071/zeus_pwa)")
+
+
 def _http_texto(url, timeout=20):
-    """GET com User-Agent de navegador. Devolve (status, texto)."""
+    """GET identificado. Devolve (status, texto).
+
+    UA de navegador falsificado em IP de datacenter = anti-bot
+    (Google/Wikipedia 429, Bing/DDG sem itens, sonda 16/12). UA
+    honesto identificado passa nos mesmos motores (provado: DDG lite
+    10 links, Wikipedia/Google News/Bing 200 com itens).
+    """
     pedido = urllib.request.Request(url, headers={
-        "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"),
+        "User-Agent": UA_IDENTIFICADO,
         "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/xml,"
+                  "application/json;q=0.9,*/*;q=0.8",
     })
     try:
         with urllib.request.urlopen(pedido, timeout=timeout) as resp:
@@ -191,15 +203,15 @@ def _http_texto(url, timeout=20):
         return None, ""
 
 
-def _http_post_json(url, payload, timeout=20):
-    """POST JSON com User-Agent de navegador. Devolve (status, texto)."""
+def _http_post_json(url, payload, timeout=20, headers_extra=None):
+    """POST JSON identificado. Devolve (status, texto)."""
     dados = json.dumps(payload).encode("utf-8")
-    pedido = urllib.request.Request(url, data=dados, method="POST", headers={
-        "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"),
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    })
+    cab = {"User-Agent": UA_IDENTIFICADO,
+           "Content-Type": "application/json",
+           "Accept": "application/json"}
+    cab.update(headers_extra or {})
+    pedido = urllib.request.Request(url, data=dados, method="POST",
+                                    headers=cab)
     try:
         with urllib.request.urlopen(pedido, timeout=timeout) as resp:
             return resp.getcode(), resp.read(400000).decode("utf-8", "replace")
@@ -228,7 +240,10 @@ def _buscar_tavily(consulta, limite, http_get=None, chave=None):
     if not chave_ok:
         return [], "sem chave"
     url = "https://api.tavily.com/search"
-    payload = {"api_key": chave_ok, "query": consulta,
+    # Auth canonica Tavily: Authorization Bearer (api_key no corpo e
+    # legado). 432/433 = limite do plano esgotado, nao erro de codigo:
+    # motivo nomeado e a fila segue para os motores sem chave.
+    payload = {"query": consulta,
                "max_results": max(1, int(limite or 1)),
                "search_depth": "basic"}
     if http_get is not None:
@@ -237,8 +252,12 @@ def _buscar_tavily(consulta, limite, http_get=None, chave=None):
         except Exception as exc:  # noqa: BLE001 - fonte nunca derruba a rota
             return [], "rede: %s" % type(exc).__name__
     else:
-        status, texto = _http_post_json(url, payload)
+        status, texto = _http_post_json(
+            url, payload,
+            headers_extra={"Authorization": "Bearer " + chave_ok})
     if status is not None and int(status) >= 400:
+        if int(status) in (432, 433):
+            return [], "HTTP %s limite do plano" % int(status)
         return [], "HTTP %s" % int(status)
     try:
         dado = json.loads(texto or "")
@@ -400,8 +419,180 @@ def _buscar_google_news_rss(consulta, limite, http_get=None):
     return itens, ""
 
 
+_RE_TAGS = re.compile(r"<[^>]+>")
+_RE_LITE = re.compile(
+    r"<a[^>]+class=.result-link.[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>"
+    r'|<a[^>]+href="([^"]*uddg=[^"]+)"[^>]*>(.*?)</a>', re.S)
+
+
+def _destino_ddg(href):
+    href = _html.unescape(href or "").strip()
+    valores = parse_qs(urlparse(href).query).get("uddg") or []
+    return unquote(valores[0]).strip() if valores else href
+
+
+def _buscar_ddg_lite(consulta, limite, http_get=None):
+    """DuckDuckGo Lite: HTML simples, passa de IP datacenter com UA
+    identificado (10 links provados 16/12) onde o html.duckduckgo
+    devolve anti-bot 202 sem link. Devolve (itens, erro)."""
+    url = "https://lite.duckduckgo.com/lite/?q=%s" % quote_plus(consulta)
+    get = http_get or _http_texto
+    try:
+        status, texto = get(url)
+    except Exception as exc:  # noqa: BLE001
+        return [], "rede: %s" % type(exc).__name__
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
+    if status == 202:
+        return [], "anti-bot HTTP 202"
+    itens, vistos = [], set()
+    for achado in _RE_LITE.finditer(texto or ""):
+        href = achado.group(1) or achado.group(3) or ""
+        titulo = achado.group(2) or achado.group(4) or ""
+        destino = _destino_ddg(href)
+        if not _url_publica(destino) or destino in vistos:
+            continue
+        if (urlparse(destino).hostname or "").endswith("duckduckgo.com"):
+            continue
+        vistos.add(destino)
+        titulo = _html.unescape(_RE_TAGS.sub("", titulo)).strip()
+        itens.append({"titulo": (titulo or destino)[:160], "url": destino,
+                      "descricao": "", "fonte": "ddg-lite"})
+        if len(itens) >= max(1, int(limite or 1)):
+            break
+    return (itens, "") if itens else ([], "sem itens")
+
+
+def _buscar_mojeek(consulta, limite, http_get=None):
+    """Mojeek (mojeek.com; a fila anterior chamava mojeed.com, dominio
+    errado = URLError sempre). Devolve (itens, erro)."""
+    url = "https://www.mojeek.com/search?q=%s" % quote_plus(consulta)
+    get = http_get or _http_texto
+    try:
+        status, texto = get(url)
+    except Exception as exc:  # noqa: BLE001
+        return [], "rede: %s" % type(exc).__name__
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
+    itens, vistos = [], set()
+    for href, titulo in re.findall(
+            r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+            texto or "", re.S):
+        destino = _html.unescape(href).strip()
+        if not _url_publica(destino) or destino in vistos:
+            continue
+        if (urlparse(destino).hostname or "").endswith("mojeek.com"):
+            continue
+        vistos.add(destino)
+        titulo = _html.unescape(_RE_TAGS.sub("", titulo)).strip()
+        itens.append({"titulo": (titulo or destino)[:160], "url": destino,
+                      "descricao": "", "fonte": "mojeek"})
+        if len(itens) >= max(1, int(limite or 1)):
+            break
+    if not itens and "captcha" in (texto or "").lower():
+        return [], "captcha"
+    return (itens, "") if itens else ([], "sem itens")
+
+
+def _buscar_wikipedia(consulta, limite, http_get=None):
+    """Wikipedia PT via API oficial (UA identificado evita o 429 que o
+    UA falsificado tomava). Devolve (itens, erro)."""
+    url = ("https://pt.wikipedia.org/w/api.php?action=query&list=search"
+           "&format=json&srlimit=%d&srsearch=%s"
+           % (max(1, int(limite or 1)), quote_plus(consulta)))
+    get = http_get or _http_texto
+    try:
+        status, texto = get(url)
+    except Exception as exc:  # noqa: BLE001
+        return [], "rede: %s" % type(exc).__name__
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
+    try:
+        dado = json.loads(texto or "")
+    except Exception:  # noqa: BLE001
+        return [], "json invalido"
+    itens = []
+    for x in ((dado.get("query") or {}).get("search") or []):
+        titulo = str(x.get("title") or "").strip()
+        if titulo:
+            itens.append({
+                "titulo": titulo[:160],
+                "url": "https://pt.wikipedia.org/wiki/"
+                       + quote_plus(titulo.replace(" ", "_")),
+                "descricao": _RE_TAGS.sub("", str(x.get("snippet") or "")),
+                "fonte": "wikipedia"})
+    return (itens, "") if itens else ([], "sem itens")
+
+
+def _buscar_searxng(consulta, limite, http_get=None, env=None):
+    """SearXNG so se SEARXNG_URL configurado; senao pula com motivo."""
+    base = (env if env is not None else os.environ).get(
+        "SEARXNG_URL", "").strip().rstrip("/")
+    if not base:
+        return [], "sem instancia configurada"
+    url = "%s/search?q=%s&format=json" % (base, quote_plus(consulta))
+    get = http_get or _http_texto
+    try:
+        status, texto = get(url)
+    except Exception as exc:  # noqa: BLE001
+        return [], "rede: %s" % type(exc).__name__
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
+    try:
+        dado = json.loads(texto or "")
+    except Exception:  # noqa: BLE001
+        return [], "json invalido"
+    itens = [{"titulo": str(x.get("title") or x.get("url"))[:160],
+              "url": str(x.get("url") or ""),
+              "descricao": str(x.get("content") or ""), "fonte": "searxng"}
+             for x in (dado.get("results") or [])
+             if isinstance(x, dict)
+             and _url_publica(str(x.get("url") or ""))]
+    itens = itens[:max(1, int(limite or 1))]
+    return (itens, "") if itens else ([], "sem itens")
+
+
+def _buscar_gdelt(consulta, limite, http_get=None):
+    """GDELT DOC 2.0: API de noticias gratuita sem chave, feita para
+    acesso programatico (nao e scraping). Devolve (itens, erro)."""
+    url = ("https://api.gdeltproject.org/api/v2/doc/doc?query=%s"
+           "&mode=artlist&maxrecords=%d&format=json&sort=datedesc"
+           "&timespan=14d"
+           % (quote_plus(consulta), max(1, int(limite or 1))))
+    get = http_get or (lambda u: _http_texto(u, timeout=15))
+    try:
+        status, texto = get(url)
+    except Exception as exc:  # noqa: BLE001
+        return [], "rede: %s" % type(exc).__name__
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
+    try:
+        dado = json.loads(texto or "")
+    except Exception:  # noqa: BLE001
+        return [], "json invalido"
+    itens, vistos = [], set()
+    for x in (dado.get("articles") or []):
+        if not isinstance(x, dict):
+            continue
+        link = str(x.get("url") or "").strip()
+        if not _url_publica(link) or link in vistos:
+            continue
+        vistos.add(link)
+        itens.append({"titulo": str(x.get("title") or link)[:160],
+                      "url": link,
+                      "descricao": str(x.get("domain") or ""),
+                      "fonte": "gdelt"})
+        if len(itens) >= max(1, int(limite or 1)):
+            break
+    return (itens, "") if itens else ([], "sem itens")
+
+
 def _buscar_padrao(consulta, limite):
-    """Fila de fontes: Tavily, DuckDuckGo, Bing RSS, API DDG, Google News."""
+    """Fila (Danilo 16/12): Tavily -> DuckDuckGo -> Bing -> Google
+    News -> Mojeek -> Wikipedia -> SearXNG, + ddg-lite/gdelt/ddg-api
+    como rede de seguranca. Cada um tenta; falha registra motivo em
+    erros e passa ao proximo. Pede o dobro de candidatos ao motor que
+    responder: pagina que nao abre/nao confere nao mata a fonte."""
     achado = {"termo": consulta, "resultados": [], "fontes": {},
               "erros": {}}
     fontes = achado["fontes"]
@@ -419,12 +610,13 @@ def _buscar_padrao(consulta, limite):
             achado["resultados"] = itens
         return bool(itens)
 
-    if _tentar("tavily", lambda: _buscar_tavily(consulta, limite)):
+    pedir = max(1, int(limite or 1)) * 2
+    if _tentar("tavily", lambda: _buscar_tavily(consulta, pedir)):
         return achado
 
     try:
         _nav = _navegador()
-        ddg = _nav.buscar_multi_motor(consulta, limite=limite,
+        ddg = _nav.buscar_multi_motor(consulta, limite=pedir,
                                       fontes=("duckduckgo",))
     except Exception as exc:  # noqa: BLE001 - erro exato, sem segredo
         ddg = None
@@ -447,10 +639,15 @@ def _buscar_padrao(consulta, limite):
     if "duckduckgo" not in erros:
         erros["duckduckgo"] = "sem itens"
 
-    for nome, fn in (("bing-rss", _buscar_bing_rss),
-                     ("ddg-api", _buscar_ddg_api),
-                     ("google-news-rss", _buscar_google_news_rss)):
-        if _tentar(nome, lambda fn=fn: fn(consulta, limite)):
+    for nome, fn in (("ddg-lite", _buscar_ddg_lite),
+                     ("bing-rss", _buscar_bing_rss),
+                     ("google-news-rss", _buscar_google_news_rss),
+                     ("mojeek", _buscar_mojeek),
+                     ("wikipedia", _buscar_wikipedia),
+                     ("searxng", _buscar_searxng),
+                     ("gdelt", _buscar_gdelt),
+                     ("ddg-api", _buscar_ddg_api)):
+        if _tentar(nome, lambda fn=fn: fn(consulta, pedir)):
             break
     return achado
 
@@ -499,7 +696,7 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                 for k, v in sorted(fontes.items())) or "sem fonte respondeu"
         res["erro"] = "nenhum resultado: %s" % detalhe
         return res
-    for item in resultados[:max(1, int(limite or 1))]:
+    for item in resultados[:max(1, int(limite or 1)) * 3]:
         if not isinstance(item, dict):
             continue
         url = str(item.get("url") or "")
