@@ -10242,6 +10242,24 @@ def _tg_enviar_midia(midia_bytes, mime, chat_id):
         return False
 
 
+def _tg_enviar_documento(nome, dados, chat_id):
+    """Envia arquivo .py como documento Telegram (sendDocument)."""
+    destino = str(chat_id or TG_CHAT_ID).strip()
+    if not TG_TOKEN or not destino or not dados:
+        return False
+    try:
+        r = requests.post(
+            "https://api.telegram.org/bot%s/sendDocument" % TG_TOKEN,
+            data={"chat_id": destino},
+            files={"document": (nome or "zeus_codigo.py", dados,
+                                "text/x-python")},
+            timeout=(4, 60))
+        return r.status_code == 200 and bool((r.json() or {}).get("ok"))
+    except Exception as e:
+        log("[Codigo] Falha ao enviar documento: %s" % e)
+        return False
+
+
 def _tg_voz_resumo_para_fala(texto):
     """Texto que vai para a voz: a mensagem inteira, ou o resumo falado.
 
@@ -18843,6 +18861,13 @@ def _ponte_classificar_tipo(texto, chat_id=None):
     SEMENTES) — a mesma ordem em que o resolver tenta os executores.
     Nunca levanta (devolve None na duvida)."""
     try:
+        # CODIGO-ARQUIVO (16/12 v4): codigo nunca e imagem/ponte.
+        from agentes import zeus_codigo_arquivo as _cod4
+        if _cod4.eh_pedido_codigo(texto):
+            return None
+    except Exception:
+        pass
+    try:
         # IMAGEM-NATURAL (item 6): linguagem livre — o classificador
         # entende "busca na internet", "no banana", "desse jeito".
         # Vem ANTES do detectar_tipo_midia: a palavra "imagem" no
@@ -18987,6 +19012,25 @@ def _assistente_responder_interno(texto, chat_id):
     _bronca_det = _zeus_trivial_deterministica_bot(texto, _n_rep)
     if _bronca_det:
         return _bronca_det
+
+    # CODIGO-ARQUIVO (16/12 v4): codigo/script/Python vira .py
+    # conferido + sendDocument, NUNCA imagem Pollinations.
+    try:
+        from agentes import zeus_codigo_arquivo as _cod4
+        _res_cod = _cod4.gerar(texto, llm_fn=_assistente_llm_fn)
+    except Exception:
+        _res_cod = None
+    if _res_cod is not None:
+        if _res_cod.get("ok"):
+            if _tg_enviar_documento(_res_cod["nome"],
+                                    _res_cod["bytes"], chat_id):
+                return ("🐍 Pronto: enviei o arquivo %s acima, "
+                        "conferido no py_compile.\n\n```python\n%s```"
+                        % (_res_cod["nome"], _res_cod["codigo"]))
+            return ("⚠️ Gerei e conferi o código, mas o Telegram "
+                    "recusou o arquivo. Segue o código:\n\n"
+                    "```python\n%s```" % _res_cod["codigo"])
+        return _res_cod["texto"]
 
     # FACTUAL/ATUAL (16/12): clima/busca com fonte antes da LLM.
     try:
