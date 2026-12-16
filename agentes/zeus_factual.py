@@ -468,31 +468,47 @@ def variantes_consulta(texto):
         out.append(base+" MG")
     return list(dict.fromkeys(limpar_saida_cidade(v) for v in out))
 
-def _osm_get(url,params=None,data=None):
+def _osm_get(url,params=None,data=None,timeout=12):
     if params:
         url=url+"?"+urllib.parse.urlencode(params)
     req=urllib.request.Request(url,data=data,headers={
         "User-Agent":"ZeusBuscaLocal/1.0 (uso pessoal)"})
-    with urllib.request.urlopen(req,timeout=12) as r:
+    with urllib.request.urlopen(req,timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
-def buscar_joalherias_osm(cidade="Ipatinga MG",get=None):
+def _osm_chamar(get,url,params=None,data=None,timeout=12):
+    try:
+        return get(url,params=params,data=data,timeout=timeout)
+    except TypeError:
+        return get(url,params=params,data=data)
+
+# v17: coordenada conhecida evita a ida ao Nominatim antes do
+# Overpass (2 chamadas sequenciais) na cidade padrao.
+_COORDS_CIDADE={"ipatinga mg":(-19.4686,-42.5367)}
+
+def buscar_joalherias_osm(cidade="Ipatinga MG",get=None,timeout=12):
     """Nominatim (geocode) + Overpass shop=jewellery, sem chave.
     Devolve [{nome,endereco,fonte}] ou [] — nunca inventa."""
     cidade=limpar_saida_cidade(normalizar_cidade(cidade))
     get=get or _osm_get
     try:
-        geo=get("https://nominatim.openstreetmap.org/search",
-                {"q":cidade,"format":"json","limit":1})
-        if not geo:
-            return []
-        lat,lon=float(geo[0]["lat"]),float(geo[0]["lon"])
-        q=('[out:json][timeout:10];(node["shop"~"jewellery|gold"]'
+        coords=_COORDS_CIDADE.get(_norm(cidade))
+        if coords:
+            lat,lon=coords
+        else:
+            geo=_osm_chamar(get,"https://nominatim.openstreetmap.org/search",
+                    {"q":cidade,"format":"json","limit":1},
+                    timeout=timeout)
+            if not geo:
+                return []
+            lat,lon=float(geo[0]["lat"]),float(geo[0]["lon"])
+        q=('[out:json][timeout:%d];(node["shop"~"jewellery|gold"]'
            '(around:8000,%f,%f);way["shop"~"jewellery|gold"]'
            '(around:8000,%f,%f););out center tags 15;'
-           %(lat,lon,lat,lon))
-        dados=get("https://overpass-api.de/api/interpreter",
-                  data=urllib.parse.urlencode({"data":q}).encode())
+           %(max(1,int(timeout)),lat,lon,lat,lon))
+        dados=_osm_chamar(get,"https://overpass-api.de/api/interpreter",
+                  data=urllib.parse.urlencode({"data":q}).encode(),
+                  timeout=timeout)
     except Exception as exc:
         log.warning("N::OSM=falhou erro=%r",exc)
         return []
@@ -785,7 +801,7 @@ def links_busca_publica(texto):
             "Instagram: https://www.instagram.com/explore/search/"
             "keyword/?q=%s" % (q,q))
 
-def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
+def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None,timeout=12):
     """OSM generico por categoria (ou nome), sem chave."""
     termo=limpar_saida_cidade(normalizar_cidade(termo))
     cidade=limpar_saida_cidade(normalizar_cidade(cidade))
@@ -796,16 +812,22 @@ def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
     if not filtro:
         filtro='["name"~"%s",i]'%re.escape(termo)
     try:
-        geo=get("https://nominatim.openstreetmap.org/search",
-                {"q":cidade,"format":"json","limit":1})
-        if not geo:
-            return []
-        lat,lon=float(geo[0]["lat"]),float(geo[0]["lon"])
-        q=('[out:json][timeout:10];(node%s(around:8000,%f,%f);'
+        coords=_COORDS_CIDADE.get(_norm(cidade))
+        if coords:
+            lat,lon=coords
+        else:
+            geo=_osm_chamar(get,"https://nominatim.openstreetmap.org/search",
+                    {"q":cidade,"format":"json","limit":1},
+                    timeout=timeout)
+            if not geo:
+                return []
+            lat,lon=float(geo[0]["lat"]),float(geo[0]["lon"])
+        q=('[out:json][timeout:%d];(node%s(around:8000,%f,%f);'
            'way%s(around:8000,%f,%f););out center tags 15;'
-           %(filtro,lat,lon,filtro,lat,lon))
-        dados=get("https://overpass-api.de/api/interpreter",
-                  data=urllib.parse.urlencode({"data":q}).encode())
+           %(max(1,int(timeout)),filtro,lat,lon,filtro,lat,lon))
+        dados=_osm_chamar(get,"https://overpass-api.de/api/interpreter",
+                  data=urllib.parse.urlencode({"data":q}).encode(),
+                  timeout=timeout)
     except Exception as exc:
         log.warning("N::OSM=falhou erro=%r",exc)
         return []
@@ -1098,9 +1120,156 @@ def _variantes_contexto(ctx):
           "site:facebook.com/marketplace %s %s %s"%(termo,produto,cidade)]
     return [limpar_saida_cidade(v) for v in dict.fromkeys(out)]
 
-def _cotacao_ouro_curta(pesquisar,formatar):
-    """Cotacao grama so com fonte que diga grama+R$; nunca vira
-    preco da loja."""
+# --- v17 (16/12 18:21): valor do ouro NUNCA trazia resposta.
+# Causa: caminho sequencial lento -- ate 3 consultas de loja +
+# 1 de cotacao no pesquisar generico (fila de motores + abertura
+# de paginas, dezenas de segundos cada), tudo dentro do prazo
+# total de 30s da v15: estourava sempre e so saia o timeout.
+# Correcao: cotacao DIRETA XAU-BRL (AwesomeAPI, sem chave, 1
+# requisicao JSON, timeout curto) em PARALELO com lojas OSM
+# rapidas (timeout curto, sem Nominatim p/ Ipatinga), cache de
+# 10 min (stale ate 24h se a fonte cair) e prazo total do ouro
+# abaixo de 10s. O pesquisar generico vira so fallback de UMA
+# consulta se a fonte direta falhar, ainda dentro do prazo.
+_OURO_URL="https://economia.awesomeapi.com.br/json/last/XAU-BRL"
+_OURO_ONCA_G=31.1034768
+_OURO_CACHE={}
+_OURO_CACHE_TRAVA=threading.Lock()
+_OURO_CACHE_TTL=600
+_OURO_CACHE_STALE=86400
+
+def _prazo_ouro():
+    try:
+        return max(2.0,min(9.5,float(
+            os.getenv("ZEUS_OURO_PRAZO_SEG","") or 8.0)))
+    except Exception:
+        return 8.0
+
+def _fmt_brl(valor):
+    return "R$ "+format(valor,",.2f").replace(",","X").replace(
+        ".",",").replace("X",".")
+
+def _parse_cotacao_ouro(dados):
+    """AwesomeAPI XAU-BRL (bid/ask em R$/onca troy) ou dict
+    {brl_grama} ou numero R$/g -> {brl_grama,fonte,quando}.
+    Sanidade + frescor: numero absurdo/velho nao vira resposta."""
+    if dados is None:
+        return None
+    if isinstance(dados,(int,float)):
+        grama=float(dados); quando=_time.time()
+    elif isinstance(dados,dict):
+        bruto=dados.get("XAUBRL") or dados
+        if not isinstance(bruto,dict):
+            return None
+        quando=_time.time()
+        try:
+            ts=float(bruto.get("timestamp") or 0)
+            if ts>0:
+                quando=ts
+        except Exception:
+            pass
+        if quando>_time.time()+3600 or \
+                quando<_time.time()-4*86400:
+            return None
+        if bruto.get("brl_grama") is not None:
+            try:
+                grama=float(bruto["brl_grama"])
+            except Exception:
+                return None
+        else:
+            valores=[]
+            for campo in ("bid","ask"):
+                try:
+                    v=float(bruto.get(campo))
+                except Exception:
+                    continue
+                if 3000.0<v<100000.0:
+                    valores.append(v)
+            if not valores:
+                return None
+            grama=(sum(valores)/len(valores))/_OURO_ONCA_G
+    else:
+        return None
+    if not (50.0<grama<5000.0):
+        return None
+    return {"brl_grama":grama,"fonte":"AwesomeAPI XAU-BRL",
+            "quando":quando}
+
+def _linha_cotacao_ouro(cot):
+    if not cot:
+        return ""
+    grama=cot["brl_grama"]
+    if cot.get("stale"):
+        return ("Última cotação conferida do ouro: %s/g (24k); "
+                "18k %s/g (cotação, não é o preço da loja)"
+                %(_fmt_brl(grama),_fmt_brl(grama*0.75)))
+    return ("Ouro hoje: %s/g (24k); 18k %s/g "
+            "(cotação, não é o preço da loja)"
+            %(_fmt_brl(grama),_fmt_brl(grama*0.75)))
+
+def _cache_ouro(stale=False):
+    with _OURO_CACHE_TRAVA:
+        cot=dict(_OURO_CACHE) if _OURO_CACHE else None
+    if not cot:
+        return None
+    idade=_time.time()-cot.get("buscado_em",0)
+    if idade<=_OURO_CACHE_TTL:
+        return cot
+    if stale and idade<=_OURO_CACHE_STALE:
+        cot["stale"]=True
+        return cot
+    return None
+
+def _buscar_cotacao_ouro_direta(get_json=None,timeout=4.0):
+    """1 requisicao JSON, timeout curto, cache 10 min. Falha da
+    fonte devolve cache stale (<=24h) ou None -- nunca inventa."""
+    fresca=_cache_ouro()
+    if fresca:
+        return fresca
+    try:
+        if get_json is not None:
+            dados=get_json(_OURO_URL,timeout)
+        else:
+            req=urllib.request.Request(_OURO_URL,headers={
+                "User-Agent":"ZeusCotacaoOuro/1.0 (uso pessoal)",
+                "Accept":"application/json"})
+            with urllib.request.urlopen(req,timeout=timeout) as r:
+                dados=json.loads(r.read().decode("utf-8"))
+    except Exception as exc:
+        log.warning("N::OURO_DIRETO=falhou erro=%r",exc)
+        return _cache_ouro(stale=True)
+    cot=_parse_cotacao_ouro(dados)
+    if not cot:
+        log.warning("N::OURO_DIRETO=invalido dados=%r",
+                    str(dados)[:200])
+        return _cache_ouro(stale=True)
+    cot["buscado_em"]=_time.time()
+    with _OURO_CACHE_TRAVA:
+        _OURO_CACHE.clear(); _OURO_CACHE.update(cot)
+    return cot
+
+def _cotacao_ouro_rapida(buscar_ouro=None):
+    """buscar_ouro injetado (teste/fonte alternativa) substitui
+    a fonte direta; sem injecao vai direto na AwesomeAPI."""
+    if buscar_ouro is not None:
+        try:
+            dados=buscar_ouro()
+        except Exception as exc:
+            log.warning("N::OURO_DIRETO=falhou erro=%r",exc)
+            return _cache_ouro(stale=True)
+        if isinstance(dados,str):
+            return dados
+        return _parse_cotacao_ouro(dados) or _cache_ouro(stale=True)
+    return _buscar_cotacao_ouro_direta()
+
+def _cotacao_ouro_curta(pesquisar=None,formatar=None,buscar_ouro=None):
+    """v17: cotacao pela fonte direta rapida. O pesquisar
+    generico so entra se ele foi injetado explicitamente e a
+    fonte direta nao foi (compat testes v13/v14); producao
+    (pesquisar=None) nunca espera a fila de motores."""
+    if buscar_ouro is not None or pesquisar is None:
+        cot=_cotacao_ouro_rapida(buscar_ouro)
+        return cot if isinstance(cot,str) else _linha_cotacao_ouro(cot)
     try:
         res=pesquisar("cotação ouro grama hoje Brasil preço")
     except Exception:
@@ -1117,8 +1286,95 @@ def _cotacao_ouro_curta(pesquisar,formatar):
         return ""
     return "Ouro hoje: %s/g (cotação, não é o preço da loja)"%precos[0]
 
-def _responder_preco_ouro(texto,pesquisar,formatar,buscar_local=None,
-                          contexto=None):
+def _iniciar_tarefa(fn):
+    caixa={}
+    def _rodar():
+        try:
+            caixa["valor"]=fn()
+        except BaseException as exc:
+            caixa["erro"]=exc
+    t=threading.Thread(target=_rodar,daemon=True,name="zeus-ouro")
+    t.start()
+    return t,caixa
+
+def _lojas_ouro_rapidas(cidade,buscar_local=None):
+    if buscar_local is not None:
+        try:
+            achadas=buscar_local("joalheria",cidade)
+        except TypeError:
+            achadas=buscar_local(cidade)
+    else:
+        achadas=buscar_joalherias_osm(cidade,timeout=4.0)
+    lojas=[]
+    for loja in (achadas or [])[:2]:
+        if isinstance(loja,dict) and loja.get("nome") \
+                and not _nome_login(loja.get("nome")):
+            preco=loja.get("preco") or loja.get("price") or ""
+            lojas.append("%s: %s"%(_nome_curto(loja.get("nome")),
+                                   preco or "sem preço conferido"))
+    return lojas
+
+def _responder_preco_ouro_rapido(texto,buscar_local=None,
+                                 contexto=None,buscar_ouro=None):
+    """Caminho rapido v17: cotacao direta + lojas OSM em
+    paralelo, prazo total <10s, resposta curta COM o valor.
+    Fallback generico: so 1 consulta, so se a direta falhar e
+    ainda houver prazo."""
+    inicio=_time.monotonic()
+    prazo=_prazo_ouro()
+    cidade=(contexto or {}).get("cidade") or _cidade_local(
+        _norm(normalizar_cidade(texto)))
+    t_cot,c_cot=_iniciar_tarefa(
+        lambda: _cotacao_ouro_rapida(buscar_ouro))
+    t_lojas=c_lojas=None
+    if not (contexto and contexto.get("loja")):
+        t_lojas,c_lojas=_iniciar_tarefa(
+            lambda: _lojas_ouro_rapidas(cidade,buscar_local))
+    # Cotacao manda: espera ela ate 5s; lojas ganham so uma
+    # graca curta depois (valor nao fica refem do OSM).
+    t_cot.join(min(5.0,prazo))
+    cot=None if t_cot.is_alive() else c_cot.get("valor")
+    if not cot:
+        restante=prazo-(_time.monotonic()-inicio)
+        if restante>0.5:
+            def _fallback():
+                from agentes import zeus_pesquisa_fonte as _pf
+                return _cotacao_ouro_curta(
+                    _pf.pesquisar_com_fonte,_pf.formatar)
+            t_fb,c_fb=_iniciar_tarefa(_fallback)
+            t_fb.join(restante)
+            if not t_fb.is_alive() and c_fb.get("valor"):
+                cot=c_fb["valor"]
+    lojas=[]
+    if t_lojas is not None:
+        restante=prazo-(_time.monotonic()-inicio)
+        # Com valor na mao, lojas so ate +2s; sem valor, usa o
+        # prazo que resta para ao menos trazer as lojas.
+        espera=min(restante,2.0) if cot else restante
+        if espera>0:
+            t_lojas.join(espera)
+        if not t_lojas.is_alive():
+            lojas=c_lojas.get("valor") or []
+    linha_cot=cot if isinstance(cot,str) else _linha_cotacao_ouro(cot)
+    linhas=[]
+    if contexto and contexto.get("loja"):
+        linhas.append("%s: sem preço conferido"%contexto["loja"])
+    if linha_cot:
+        linhas.append(linha_cot)
+    linhas+=lojas[:2]
+    if not linha_cot and not lojas and not linhas:
+        return ("Não conferi o valor do ouro agora. "
+                "Quer que eu tente de novo?")
+    if not linha_cot:
+        linhas.append("Não conferi a cotação do ouro agora.")
+    return _com_oferta(linhas[:3],texto,"local")
+
+def _responder_preco_ouro(texto,pesquisar=None,formatar=None,
+                          buscar_local=None,contexto=None,
+                          buscar_ouro=None):
+    if buscar_ouro is not None or pesquisar is None:
+        return _responder_preco_ouro_rapido(
+            texto,buscar_local,contexto,buscar_ouro)
     """v14: cotacao R$/g com fonte + lojas (preco so com fonte,
     senao 'sem preco conferido'). Nunca template numero/
     telefone/servico, nunca login/crime como loja."""
@@ -1180,7 +1436,7 @@ def _responder_preco_ouro(texto,pesquisar,formatar,buscar_local=None,
                     preco or "sem preço conferido"))
     if not lojas and contexto and contexto.get("loja"):
         lojas=["%s: sem preço conferido"%contexto["loja"]]
-    cot=_cotacao_ouro_curta(pesquisar,formatar)
+    cot=_cotacao_ouro_curta(pesquisar,formatar,buscar_ouro)
     linhas=lojas[:2]
     if cot:
         linhas.append(cot)
@@ -1308,7 +1564,7 @@ def _registrar_retry(chat_id,texto,contexto,resposta):
         _limpar_retry(chat_id)
 
 def _responder_retry(texto,pesquisar,formatar,buscar_local,
-                     chat_id,prazo_seg):
+                     chat_id,prazo_seg,buscar_ouro=None):
     """None = nao e sim/nao de oferta ativa (fluxo normal).
     Sim = repete a ultima factual do chat; nao = encerra a
     oferta sem tocar em proposta nenhuma."""
@@ -1321,8 +1577,8 @@ def _responder_retry(texto,pesquisar,formatar,buscar_local,
     efetivo=pend.get("texto") or ""
     ctx=pend.get("contexto")
     bruto=_com_prazo(lambda: _responder_base(
-        efetivo,pesquisar,formatar,buscar_local,contexto=ctx),
-        prazo_seg)
+        efetivo,pesquisar,formatar,buscar_local,contexto=ctx,
+        buscar_ouro=buscar_ouro),prazo_seg)
     if bruto is _SEM_RESPOSTA:
         _salvar_retry(chat_id,efetivo,ctx)
         return _falha_prazo(efetivo)
@@ -1332,22 +1588,22 @@ def _responder_retry(texto,pesquisar,formatar,buscar_local,
                      resp)
     return resp
 
-def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None, prazo_seg=None):
+def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None, prazo_seg=None, buscar_ouro=None):
     """None = conversa normal. Texto = resposta factual com fonte
     ou falha honesta com motores/erro (nunca 'sem internet')."""
     rel=responder_relogio(texto, agora)
     if rel is not None:
         return rel
     retry=_responder_retry(texto,pesquisar,formatar,buscar_local,
-                           chat_id,prazo_seg)
+                           chat_id,prazo_seg,buscar_ouro)
     if retry is not None:
         return retry
     ctx=eh_followup_contexto(texto,chat_id)
     if ctx:
         efetivo=_texto_followup(texto,ctx)
         bruto=_com_prazo(lambda: _responder_base(
-            efetivo,pesquisar,formatar,buscar_local,contexto=ctx),
-            prazo_seg)
+            efetivo,pesquisar,formatar,buscar_local,contexto=ctx,
+            buscar_ouro=buscar_ouro),prazo_seg)
         if bruto is _SEM_RESPOSTA:
             _salvar_retry(chat_id,efetivo,ctx)
             return _falha_prazo(efetivo)
@@ -1358,7 +1614,8 @@ def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=Non
     if not eh_factual_atual(texto):
         return None
     bruto=_com_prazo(lambda: _responder_base(
-        texto, pesquisar, formatar, buscar_local),prazo_seg)
+        texto, pesquisar, formatar, buscar_local,
+        buscar_ouro=buscar_ouro),prazo_seg)
     if bruto is _SEM_RESPOSTA:
         _salvar_retry(chat_id,texto)
         return _falha_prazo(texto)
@@ -1368,20 +1625,20 @@ def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=Non
     return resp
 
 
-def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None, prazo_seg=None):
+def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None, prazo_seg=None, buscar_ouro=None):
     rel=responder_relogio(texto, agora)
     if rel is not None:
         return rel
     retry=_responder_retry(texto,pesquisar,formatar,buscar_local,
-                           chat_id,prazo_seg)
+                           chat_id,prazo_seg,buscar_ouro)
     if retry is not None:
         return retry
     ctx=eh_followup_contexto(texto,chat_id)
     if ctx:
         efetivo=_texto_followup(texto,ctx)
         bruto=_com_prazo(lambda: _responder_base(
-            efetivo,pesquisar,formatar,buscar_local,contexto=ctx),
-            prazo_seg)
+            efetivo,pesquisar,formatar,buscar_local,contexto=ctx,
+            buscar_ouro=buscar_ouro),prazo_seg)
         if bruto is _SEM_RESPOSTA:
             _salvar_retry(chat_id,efetivo,ctx)
             return _falha_prazo(efetivo)
@@ -1389,7 +1646,8 @@ def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_l
         _registrar_retry(chat_id,efetivo,ctx,resp)
         return resp
     bruto=_com_prazo(lambda: _responder_base(
-        texto, pesquisar, formatar, buscar_local),prazo_seg)
+        texto, pesquisar, formatar, buscar_local,
+        buscar_ouro=buscar_ouro),prazo_seg)
     if bruto is _SEM_RESPOSTA:
         _salvar_retry(chat_id,texto)
         return _falha_prazo(texto)
@@ -1399,7 +1657,7 @@ def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_l
     return resp
 
 
-def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, contexto=None):
+def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, contexto=None, buscar_ouro=None):
     # Alimentador clima primeiro (numero direto, sem busca generica).
     try:
         from agentes import zeus_clima as _clima
@@ -1408,6 +1666,11 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
             return limpar_saida_cidade(resp)
     except Exception:
         pass
+    # v17: ouro nao espera importar/rodar a busca generica.
+    if eh_preco_ouro(texto):
+        return _responder_preco_ouro(
+            texto,pesquisar,formatar,buscar_local,contexto,
+            buscar_ouro)
     variantes=(_variantes_contexto(contexto) if contexto else
                variantes_busca_local(texto) if eh_busca_local(texto)
                else variantes_consulta(texto))
@@ -1424,9 +1687,6 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
         log.warning("N::PESQUISA=falhou consulta=%r erro=%r",
                     variantes[0],exc)
         return _falha_limpa(variantes[0],texto,buscar_local)
-    if eh_preco_ouro(texto):
-        return _responder_preco_ouro(
-            texto,pesquisar,formatar,buscar_local,contexto)
     itens_comercio=[]
     for consulta in variantes:
         try:
@@ -1476,7 +1736,7 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
         if contexto and "sem preço conferido" in linhas[0] and (
                 contexto.get("categoria")=="joalheria"
                 or "ouro" in _norm(contexto.get("produto") or "")):
-            cot=_cotacao_ouro_curta(pesquisar,formatar)
+            cot=_cotacao_ouro_curta(pesquisar,formatar,buscar_ouro)
             if cot:
                 linhas=linhas+[cot]
         return _com_oferta(linhas,texto,"local")
@@ -1484,7 +1744,7 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
         loja=contexto.get("loja") or (contexto.get("termo") or "loja").capitalize()
         linhas=["%s: sem preço conferido"%loja]
         if "ouro" in _norm(contexto.get("produto") or "") or contexto.get("categoria")=="joalheria":
-            cot=_cotacao_ouro_curta(pesquisar,formatar)
+            cot=_cotacao_ouro_curta(pesquisar,formatar,buscar_ouro)
             if cot:
                 linhas.append(cot)
         return _com_oferta(linhas,texto,"local")
@@ -1542,7 +1802,7 @@ def _hora_divergente(pergunta, resposta, agora=None):
     dif=abs((int(m.group(1))*60+int(m.group(2)))-(a.hour*60+a.minute))
     return min(dif,1440-dif)>1
 
-def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None):
+def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None, buscar_ouro=None):
     """Guard v12: bloqueador/preco sem fonte/comercio errado refaz;
     factual/resumo ok sai curto, sem pagina inteira nem dump."""
     if not resposta:
@@ -1585,7 +1845,8 @@ def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None,
     try:
         nova = responder_forcado(pergunta, pesquisar, formatar,
                                  buscar_local=buscar_local,
-                                 chat_id=chat_id)
+                                 chat_id=chat_id,
+                                 buscar_ouro=buscar_ouro)
     except Exception:
         nova = None
     if nova:
