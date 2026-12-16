@@ -41,7 +41,12 @@ _FORTES = (
     "taxa selic", "selic hoje", "dolar hoje", "euro hoje",
     "bitcoin hoje", "bitcoin agora", "noticia", "noticias",
     "quem ganhou", "quem venceu", "resultado do jogo",
-    "placar", "ultimas noticias", "aconteceu hoje",
+    "placar", "ultimas noticias", "aconteceu hoje", "novidade",
+    "novidades", "ultimas", "ultimos", "dark web", "deep web",
+    "manchete", "manchetes", "o que ta rolando", "o que esta rolando",
+    "acontecimentos", "tendencia", "tendencias", "lancamento",
+    "lancamentos", "me atualiza", "atualizacoes", "o que saiu",
+    "saiu algo", "preco atual", "valor atual", "cotacao atual",
     "pesquisa na internet", "pesquise na internet", "busca na internet",
     "busque na internet", "procura na internet", "traga a fonte",
     "com fonte", "fonte conferida",
@@ -49,10 +54,12 @@ _FORTES = (
 
 # Marcador temporal + pergunta = factual atual.
 _TEMPORAIS = ("hoje", "agora", "atualmente", "neste momento",
-              "essa semana", "este ano", "ultimo", "ultima", "recente")
+              "essa semana", "este ano", "ultimo", "ultima", "ultimos",
+              "ultimas", "recente", "recentes", "novidade", "novidades")
 _PERGUNTA = ("qual", "quanto", "quantos", "quem", "quando", "onde",
              "como esta", "como ta", "o que aconteceu", "me diz",
-             "me fala", "sabe")
+             "me fala", "sabe", "me traz", "traz", "me conta",
+             "conta", "mostra", "quero saber")
 
 
 def eh_factual_atual(texto):
@@ -83,6 +90,15 @@ def responder(texto, pesquisar=None, formatar=None):
     ou falha honesta com motores/erro (nunca 'sem internet')."""
     if not eh_factual_atual(texto):
         return None
+    return _responder_base(texto, pesquisar, formatar)
+
+
+def responder_forcado(texto, pesquisar=None, formatar=None):
+    """Busca mesmo se o classificador nao pegou (guard pos-LLM)."""
+    return _responder_base(texto, pesquisar, formatar)
+
+
+def _responder_base(texto, pesquisar=None, formatar=None):
     # Alimentador clima primeiro (numero direto, sem busca generica).
     try:
         from agentes import zeus_clima as _clima
@@ -92,6 +108,11 @@ def responder(texto, pesquisar=None, formatar=None):
     except Exception:
         pass
     consulta = _consulta(texto)
+    _dark = "dark web" in _norm(texto) or "deep web" in _norm(texto)
+    if _dark and "noticia" not in _norm(consulta):
+        # Leitura/reportagem sobre o tema, via imprensa/fontes
+        # publicas — nunca entrar em marketplace nem comprar.
+        consulta += " noticias recentes"
     try:
         if pesquisar is None or formatar is None:
             from agentes import zeus_pesquisa_fonte as _pf
@@ -103,7 +124,12 @@ def responder(texto, pesquisar=None, formatar=None):
                 "quebrou: %s. Não vou inventar resposta — tenta de "
                 "novo em instantes." % (consulta, type(exc).__name__))
     if isinstance(res, dict) and res.get("ok"):
-        return formatar(res)
+        saida = formatar(res)
+        if _dark:
+            saida = ("🕵️ Pesquisa de leitura/reportagem sobre dark "
+                     "web (fontes públicas, sem entrar em marketplace "
+                     "nem comprar nada):\n" + saida)
+        return saida
     # Falha honesta: tentou, motores e erro exato (formatar ja traz).
     try:
         detalhe = formatar(res)
@@ -113,3 +139,53 @@ def responder(texto, pesquisar=None, formatar=None):
     return ("🔎 Busquei %r nos motores do Zeus, mas nenhuma fonte "
             "conferiu agora. Não vou inventar número.\n%s"
             % (consulta, detalhe))
+
+
+# --- Guard anti-bloqueador pos-LLM (16/12 v2) ---
+# Se a LLM respondeu recusa generica ("sem acesso", "bloqueador",
+# "nao disponho") ou inventou preco sem fonte, a resposta NAO sai:
+# tenta a busca com fonte antes de entregar.
+_BLOQUEADOR = (
+    "bloqueador", "sem acesso a internet", "nao tenho acesso",
+    "não tenho acesso", "nao disponho", "não disponho",
+    "nao consigo acessar", "não consigo acessar",
+    "sem acesso direto", "nao tenho informacoes sobre as ultimas",
+    "não tenho informações sobre as últimas",
+    "neste ambiente eu nao", "neste ambiente eu não",
+    "cantos obscuros", "consulte um agregador",
+    "sugiro consultar", "indique fontes especificas",
+    "indique fontes específicas",
+)
+_CRIPTO = ("bitcoin", "btc", "ethereum", "eth", "criptomoeda",
+           "cripto", "solana", "dolar", "euro", "selic")
+
+
+def eh_bloqueador(resposta):
+    n = _norm(resposta)
+    return any(b in n for b in _BLOQUEADOR)
+
+
+def _preco_sem_fonte(pergunta, resposta):
+    """Preco/valor numerico em resposta factual sem link/fonte =
+    provavel invencao (ex.: BTC R$ 42.979,80). Busca antes."""
+    p, r = _norm(pergunta), str(resposta or "")
+    if not any(c in p for c in _CRIPTO):
+        return False
+    if not re.search(r"(R\$|US\$|\$|%)\s?[\d.,]+", r):
+        return False
+    return "http" not in r and "fonte" not in _norm(r)
+
+
+def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None):
+    """Devolve resposta intacta se ok; se bloqueador/preco sem
+    fonte, substitui pela busca com fonte (ou falha honesta)."""
+    if not resposta:
+        return resposta
+    if not (eh_bloqueador(resposta)
+            or _preco_sem_fonte(pergunta, resposta)):
+        return resposta
+    try:
+        nova = responder_forcado(pergunta, pesquisar, formatar)
+    except Exception:
+        nova = None
+    return nova if nova else resposta
