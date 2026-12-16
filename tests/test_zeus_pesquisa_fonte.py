@@ -210,20 +210,30 @@ class TestPedido(unittest.TestCase):
                 return {"termo": consulta, "resultados": [], "erros": {},
                         "fontes": {"duckduckgo": {"ok": True,
                                                   "n_resultados": 0}}}
-        antigo_nav, antigo_bing = p._navegador, p._buscar_bing_rss
+        antigo_nav, antigo_bing, antigo_tavily = (
+            p._navegador, p._buscar_bing_rss, p._buscar_tavily)
         p._navegador = lambda: _Nav
+        # Tavily e o 1o da fila: sem mock, chave no ambiente/rede real
+        # pararia a fila antes do DuckDuckGo/Bing e o teste nao prova nada.
+        p._buscar_tavily = lambda c, l: ([], "sem chave configurada")
         p._buscar_bing_rss = lambda consulta, limite: ([
             {"titulo": "Selic Hoje", "url": "https://exemplo.com/selic",
              "descricao": "selic", "fonte": "bing-rss"}], "")
         try:
             achado = p._buscar_padrao("selic hoje", 3)
         finally:
-            p._navegador, p._buscar_bing_rss = antigo_nav, antigo_bing
+            p._navegador, p._buscar_bing_rss, p._buscar_tavily = (
+                antigo_nav, antigo_bing, antigo_tavily)
         self.assertEqual(len(achado["resultados"]), 1)
         self.assertEqual(achado["resultados"][0]["fonte"], "bing-rss")
 
     def test_navegador_importa_no_formato_pacote(self):
-        nav = p._navegador()
+        try:
+            nav = p._navegador()
+        except ModuleNotFoundError:
+            # Pacote isolado fora do repo: autonomous_browser so existe
+            # na main. No repo/CI o import tem de funcionar (sem skip).
+            self.skipTest("autonomous_browser ausente fora do repo")
         self.assertTrue(callable(getattr(nav, "buscar_multi_motor", None)))
         self.assertTrue(callable(getattr(nav, "abrir_pagina_segura", None)))
 
@@ -351,16 +361,39 @@ class TestFilaMotores(unittest.TestCase):
         itens,erro=p._buscar_searxng("selic",3,http_get=lambda u:(200,js,""),env={"SEARXNG_URL":"https://searx.exemplo.org/"})
         self.assertEqual(itens[0]["fonte"],"searxng")
     def test_fila_falha_passa_proximo_com_motivo(self):
-        orig=(p._buscar_tavily,p._buscar_google_news,p._buscar_bing_rss,p._buscar_bing_html)
-        p._buscar_tavily=lambda c,l:([],"sem chave configurada")
-        # duckduckgo/bing falham via navegador ausente/http real nao usado:
-        # troca fila inteira por monkeypatch das funcoes seguintes
-        p._buscar_bing_rss=lambda c,l:([],"HTTP 403")
-        p._buscar_bing_html=lambda c,l:([],"sem itens")
-        p._buscar_google_news=lambda c,l:([{"titulo":"N","url":"https://exemplo.org/n","fonte":"google-news"}],"")
+        # Mock da fila INTEIRA, DuckDuckGo incluido: sem mock do
+        # _navegador, no repo/CI o DuckDuckGo real pode devolver itens
+        # e parar a fila antes do google-news (teste nao deterministico,
+        # dependia de rede/IP). Idem mojeed/wikipedia/searxng/ddg-api.
+        class _Nav:
+            @staticmethod
+            def buscar_multi_motor(consulta, limite=5, fontes=None):
+                return {"termo": consulta, "resultados": [],
+                        "erros": {"duckduckgo": "sem itens"},
+                        "fontes": {"duckduckgo": {"ok": False,
+                                                  "n_resultados": 0}}}
+        _nomes = ("_navegador", "_buscar_tavily", "_buscar_bing_rss",
+                  "_buscar_bing_html", "_buscar_google_news",
+                  "_buscar_mojeed", "_buscar_wikipedia", "_buscar_searxng",
+                  "_buscar_ddg_api")
+        orig = {n: getattr(p, n) for n in _nomes}
+        p._navegador = lambda: _Nav
+        p._buscar_tavily = lambda c, l: ([], "sem chave configurada")
+        p._buscar_bing_rss = lambda c, l: ([], "HTTP 403")
+        p._buscar_bing_html = lambda c, l: ([], "sem itens")
+        p._buscar_google_news = lambda c, l: ([{"titulo": "N", "url": "https://exemplo.org/n", "fonte": "google-news"}], "")
+        p._buscar_mojeed = lambda c, l: ([], "sem itens")
+        p._buscar_wikipedia = lambda c, l: ([], "sem itens")
+        p._buscar_searxng = lambda c, l: ([], "sem instancia configurada")
+        p._buscar_ddg_api = lambda c, l: ([], "sem itens")
         try:
-            r=p._buscar_padrao("selic hoje",3)
+            r = p._buscar_padrao("selic hoje", 3)
         finally:
-            p._buscar_tavily,p._buscar_google_news,p._buscar_bing_rss,p._buscar_bing_html=orig
-        self.assertEqual(r["resultados"][0]["fonte"],"google-news")
-        self.assertIn("tavily",r["erros"]);self.assertIn("bing-rss",r["erros"])
+            for n, fn in orig.items():
+                setattr(p, n, fn)
+        self.assertEqual(r["resultados"][0]["fonte"], "google-news")
+        self.assertIn("tavily", r["erros"])
+        self.assertIn("duckduckgo", r["erros"])
+        self.assertIn("bing-rss", r["erros"])
+        self.assertFalse(r["fontes"]["duckduckgo"]["ok"])
+        self.assertTrue(r["fontes"]["google-news"]["ok"])
