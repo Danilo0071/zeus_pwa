@@ -668,6 +668,12 @@ def _buscar_padrao(consulta, limite):
 
     def _suficiente():
         palavras = palavras_chave(consulta)
+        # Consulta de hoje com valor: titulo com a palavra nao basta
+        # (sonda PR #451: 12 fontes, nenhuma com valor no trecho).
+        # So para de chamar motor com candidato forte E com valor
+        # percentual visivel no indice; senao a fila inteira tenta.
+        temporal_valor = bool(re.search(r"\b(hoje|atual|agora)\b",
+                                        normalizar(consulta)))
         fortes = 0
         for x in achado["resultados"]:
             if "news.google." in str(x.get("url") or ""):
@@ -675,6 +681,9 @@ def _buscar_padrao(consulta, limite):
             texto = normalizar("%s %s" % (x.get("titulo") or "",
                                            x.get("descricao") or ""))
             if sum(1 for k in palavras if k in texto) >= min(2, len(palavras)):
+                if temporal_valor and not re.search(
+                        r"\d+(?:[.,]\d+)?\s*%", texto):
+                    continue
                 fortes += 1
         return fortes >= 4
     for nome, fn in (("ddg-lite", _buscar_ddg_lite),
@@ -699,7 +708,15 @@ def _buscar_padrao(consulta, limite):
                                           item.get("url") or ""))
         acertos = sum(1 for k in palavras if k in texto)
         redirect = 1 if "news.google." in str(item.get("url") or "") else 0
-        return (redirect, -acertos)
+        # Fonte oficial atual primeiro (BCB/Tesouro/gov.br): e quem
+        # publica o valor vigente; blog/indice generico depois.
+        host = (urlparse(str(item.get("url") or "")).hostname or "")
+        oficial = 0 if (host.endswith(".gov.br")
+                        or "tesourodireto" in host) else 1
+        # Valor visivel no indice sobe: candidato sem numero era o
+        # que lotava as 12 tentativas da sonda PR #451.
+        com_valor = 0 if re.search(r"\d+(?:[.,]\d+)?\s*%", texto) else 1
+        return (redirect, oficial, com_valor, -acertos)
     achado["resultados"].sort(key=_rank)
     return achado
 
@@ -902,6 +919,73 @@ def _motivo_sem_atualidade(trecho, titulo="", url="", texto_pagina="",
     return "trecho sem atualidade p/ consulta de hoje"
 
 
+def trecho_valor_atual(texto, palavras, titulo="", url=""):
+    """Trecho do corpo com VALOR + ATUALIDADE, nao so palavra-chave.
+
+    Causa sonda PR #451 (12 fontes, nenhuma passou): trecho_com_termo
+    escolhia UMA frase pela densidade de palavra-chave; titulo curto
+    tipo "Taxa Selic hoje" vencia a frase com o valor, e valor em
+    tabela/celula vizinha nunca era testado. Aqui varre janelas ao
+    redor de cada percentual e frases vizinhas, e so aceita janela
+    que passa nos MESMOS gates (_trecho_tem_valor semantico +
+    _motivo_sem_atualidade). Nenhum gate afrouxa: muda a busca do
+    trecho dentro da pagina, nao o criterio.
+    """
+    original = " ".join((texto or "").split())
+    if not original:
+        return None
+    janelas = []
+    for m in re.finditer(r"\d+(?:[.,]\d+)?\s*%", original):
+        ini = max(0, m.start() - 150)
+        fim = min(len(original), m.end() + 150)
+        janelas.append(original[ini:fim].strip())
+    frases = [f.strip() for f in re.split(r"(?<=[.!?])\s+", original)
+              if f.strip()]
+    janelas.extend(frases)
+    janelas.extend("%s %s" % (frases[i], frases[i + 1])
+                   for i in range(len(frases) - 1))
+    especificos = [k for k in (palavras or [])
+                   if k not in ("hoje", "atual", "agora", "taxa")]
+    melhor = None
+    for janela in janelas:
+        if len(janela) > TAM_TRECHO:
+            continue
+        if not _trecho_tem_valor(janela, palavras):
+            continue
+        # Janela larga mistura "hoje" de outra frase com valor de
+        # ano antigo: ano antigo antes do percentual, sem marcador
+        # atual entre ano e valor, e historico (comparativo com ano
+        # depois do valor continua passando).
+        norm_j = normalizar(janela)
+        from datetime import date as _d
+        pcts = list(re.finditer(r"\d+(?:[.,]\d+)?\s*%", norm_j))
+        historico = False
+        for ano in re.finditer(r"\b(19\d{2}|20\d{2})\b", norm_j):
+            if int(ano.group(1)) > _d.today().year - 2:
+                continue
+            for pct in pcts:
+                if ano.start() < pct.start() and not _RE_ATUAL.search(
+                        norm_j[ano.end():pct.start()]):
+                    historico = True
+        if historico:
+            continue
+        if _motivo_sem_atualidade(janela, titulo, url, original):
+            continue
+        norm = normalizar(janela)
+        acertos = [k for k in (palavras or []) if k in norm]
+        if especificos and not any(k in norm for k in especificos):
+            continue
+        # Prefere janela curta e densa, com marcador/data nela.
+        chave = (len(acertos), bool(_RE_ATUAL.search(norm)),
+                 -len(janela))
+        if melhor is None or chave > melhor[0]:
+            palavra = next((k for k in especificos if k in norm),
+                           acertos[0] if acertos else "")
+            melhor = (chave, janela, palavra)
+    if not melhor:
+        return None
+    return melhor[1], melhor[2]
+
 
 def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                         buscar=None, abrir=None):
@@ -985,7 +1069,18 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
             url_final = url
         # Sem fallback titulo/descricao do indice: trecho tem que vir
         # do corpo aberto da pagina (item 9, correcao 16/12).
-        par = trecho_com_termo(str(pagina.get("texto") or ""), _palavras)
+        # Consulta de hoje: procura primeiro janela valor+atualidade
+        # no corpo inteiro (PR #451: frase densa sem valor vencia).
+        temporal = bool(re.search(r"\b(hoje|atual|agora)\b",
+                                  normalizar(_consulta)))
+        par = None
+        if temporal:
+            par = trecho_valor_atual(
+                str(pagina.get("texto") or ""), _palavras,
+                str(pagina.get("titulo") or titulo), url_final)
+        if not par:
+            par = trecho_com_termo(str(pagina.get("texto") or ""),
+                                   _palavras)
         if not par:
             res["tentativas"].append(
                 {"url": url[:200],
@@ -1004,8 +1099,7 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
         # no trecho (percentual/decimal/data): digito qualquer
         # nao basta, horario 20h00 passou sem a taxa na sonda
         # 7775173634 (PR #443 exigia so \d).
-        if re.search(r"\b(hoje|atual|agora)\b",
-                     normalizar(_consulta)):
+        if temporal:
             if not _trecho_tem_valor(trecho, _palavras):
                 res["tentativas"].append(
                     {"url": url[:200],
