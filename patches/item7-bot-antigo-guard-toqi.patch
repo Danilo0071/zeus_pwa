@@ -1,0 +1,15 @@
+diff --git a/bot_telegram.py b/bot_telegram.py
+index 33b3c93..8991fd1 100644
+--- a/bot_telegram.py
++++ b/bot_telegram.py
+@@ -365,6 +365,10 @@ def b2_baixar(nome_arquivo, usar_cache=False):
+ 
+ 
+ def b2_salvar(nome_arquivo, dados):
++    # Item 7: este funil genérico não é um escritor CAS da memória.
++    # Recusa antes de autenticar ou contactar B2, inclusive em falhas.
++    if nome_arquivo == "memoria/licoes.json":
++        return False
+     auth = b2_authorize()
+     if not auth:
+         return False
