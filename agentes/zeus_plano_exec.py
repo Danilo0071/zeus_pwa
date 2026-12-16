@@ -32,6 +32,30 @@ STOP_MIN, STOP_MAX = 0.3, 5.0
 TP_MIN, TP_MAX = 0.6, 15.0
 MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
 
+# Perps TradFi (acoes/ETFs/commodities/pre-IPO) que EXISTEM na demo mas
+# a conta demo NAO executa: ordem recusada com -4411 "Please sign
+# TradFi-Perps agreement contract" (MU 16/12 06:36, vaga morta no
+# leque). Causa: o snapshot DEMO_TRADING_USDT so filtrou
+# quoteAsset=USDT + status=TRADING, sem olhar contractType/
+# underlyingType do exchangeInfo. Lista = tickers TradFi presentes no
+# snapshot; o filtro dinamico por contractType em buscar_universo_24h
+# cobre listagens novas. Se o Danilo assinar o acordo um dia, esvaziar
+# esta lista (decisao dele) reabilita tudo.
+TRADFI_PERPS_SEM_ACORDO = frozenset({
+    "AMZNUSDT", "COINUSDT", "CRCLUSDT", "EWJUSDT", "GOOGLUSDT",
+    "HOODUSDT", "INTCUSDT", "KORUUSDT", "METAUSDT", "MSTRUSDT",
+    "MUUSDT", "NVDAUSDT", "OPENAIUSDT", "PAYPUSDT", "PLTRUSDT",
+    "QQQUSDT", "SAMSUNGUSDT", "SKHYNIXUSDT", "SOXLUSDT", "SOXSUSDT",
+    "SPCXUSDT", "SPYUSDT", "TSLAUSDT", "XAGUSDT", "XAUUSDT",
+    "XPDUSDT", "XPTUSDT",
+})
+
+
+def eh_tradfi_sem_acordo(par):
+    """True p/ perp TradFi nao executavel na conta demo (-4411)."""
+    return isinstance(par, str) and par.upper() in TRADFI_PERPS_SEM_ACORDO
+
+
 
 def _num(v):
     if isinstance(v, bool) or not isinstance(v, (int, float)):
@@ -68,7 +92,8 @@ def carregar_planos_exec(bruto, agora_ts=None):
         vol_min = _num(item.get("vol_min"))
         if vol_min is None:
             vol_min = VOL_MIN_PADRAO
-        if (not par.endswith("USDT") or par in vistos
+        if (eh_tradfi_sem_acordo(par)
+                or not par.endswith("USDT") or par in vistos
                 or lado not in ("BUY", "SELL")
                 or zmin is None or zmax is None or not (0 < zmin <= zmax)
                 or stop is None or not (STOP_MIN <= stop <= STOP_MAX)
@@ -107,6 +132,8 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
     Score fraco contra (-2..0 BUY) nao barra: plano antecipa virada.
     Sem score fresco = fail-closed. catalisador=True (arg ou plano)
     libera contra forte: noticia manda, tecnico atrasa."""
+    if eh_tradfi_sem_acordo(str(plano.get("par") or "")):
+        return False, "perp TradFi sem acordo na demo (-4411)", None
     preco, vol = _num(preco), _num(vol_ratio)
     if preco is None or preco <= 0:
         return False, "sem preco fresco", None

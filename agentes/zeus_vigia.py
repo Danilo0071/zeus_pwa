@@ -225,6 +225,29 @@ DEMO_TRADING_USDT = frozenset({
 })
 
 
+# Perps TradFi (acoes/ETFs/commodities/pre-IPO) que EXISTEM na demo mas
+# a conta demo NAO executa: ordem recusada com -4411 "Please sign
+# TradFi-Perps agreement contract" (MU 16/12 06:36, vaga morta no
+# leque). Causa: o snapshot DEMO_TRADING_USDT so filtrou
+# quoteAsset=USDT + status=TRADING, sem olhar contractType/
+# underlyingType do exchangeInfo. Lista = tickers TradFi presentes no
+# snapshot; o filtro dinamico por contractType em buscar_universo_24h
+# cobre listagens novas. Se o Danilo assinar o acordo um dia, esvaziar
+# esta lista (decisao dele) reabilita tudo.
+TRADFI_PERPS_SEM_ACORDO = frozenset({
+    "AMZNUSDT", "COINUSDT", "CRCLUSDT", "EWJUSDT", "GOOGLUSDT",
+    "HOODUSDT", "INTCUSDT", "KORUUSDT", "METAUSDT", "MSTRUSDT",
+    "MUUSDT", "NVDAUSDT", "OPENAIUSDT", "PAYPUSDT", "PLTRUSDT",
+    "QQQUSDT", "SAMSUNGUSDT", "SKHYNIXUSDT", "SOXLUSDT", "SOXSUSDT",
+    "SPCXUSDT", "SPYUSDT", "TSLAUSDT", "XAGUSDT", "XAUUSDT",
+    "XPDUSDT", "XPTUSDT",
+})
+
+
+def eh_tradfi_sem_acordo(par):
+    """True p/ perp TradFi nao executavel na conta demo (-4411)."""
+    return isinstance(par, str) and par.upper() in TRADFI_PERPS_SEM_ACORDO
+
 
 # ---------------------------------------------------------------------------
 # Utilidades de tempo / texto (mesmo molde de zeus_sentimento.py)
@@ -946,6 +969,20 @@ def buscar_universo_24h(http_get, volume_min_usdt=None):
         tickers = None
     if not isinstance(tickers, list) or not tickers:
         return [], True
+    # TradFi dinamico: contractType != PERPETUAL no exchangeInfo
+    # (ex. TRADFI_PERPETUAL) = nao executavel sem acordo (-4411).
+    # Falha na leitura = so a denylist estatica (fail-open parcial,
+    # nunca inventa bloqueio de cripto).
+    tradfi_dinamico = set()
+    try:
+        info = http_get(f"{BINANCE_REST}/fapi/v1/exchangeInfo")
+        for simb in (info or {}).get("symbols") or []:
+            if isinstance(simb, dict) and simb.get("symbol"):
+                ct = str(simb.get("contractType") or "PERPETUAL").upper()
+                if ct != "PERPETUAL":
+                    tradfi_dinamico.add(str(simb["symbol"]).upper())
+    except Exception:
+        pass
     funding = {}
     try:
         premios = http_get(f"{BINANCE_REST}/fapi/v1/premiumIndex")
@@ -969,6 +1006,8 @@ def buscar_universo_24h(http_get, volume_min_usdt=None):
                 continue
             if par not in DEMO_TRADING_USDT:
                 continue  # so moedas que existem na Binance demo (ordem do Danilo 11/12)
+            if eh_tradfi_sem_acordo(par) or par in tradfi_dinamico:
+                continue  # TradFi sem acordo na demo: ordem recusada -4411 (MU 16/12)
             volume = float(t.get("quoteVolume") or 0.0)
             if volume < volume_min:
                 continue
@@ -1021,6 +1060,7 @@ def carregar_planos(bruto, agora=None):
         except Exception:
             continue
         if (par in vistos or not _par_valido(par)
+                or eh_tradfi_sem_acordo(par)
                 or par not in DEMO_TRADING_USDT
                 or lado not in ("BUY", "SELL")
                 or not (0 < zmin <= zmax)):
@@ -1100,7 +1140,7 @@ def carregar_catalisadores(bruto, agora=None):
         tipo=str(item.get("tipo_evento") or item.get("tipo") or "noticia").lower()
         forte=(tipo!="boato") or (prob is not None and prob>=60)
         for par in pares:
-            if par in DEMO_TRADING_USDT and _par_valido(par):
+            if par in DEMO_TRADING_USDT and _par_valido(par) and not eh_tradfi_sem_acordo(par):
                 novo={"par":par,"lado":lado,"sentimento":sent or None,
                       "probabilidade":prob,"tipo_evento":tipo,"forte":forte,
                       "motivo":str(item.get("motivo") or item.get("titulo") or "")[:200],"ts":ts}
@@ -1131,7 +1171,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     agora_ts = _para_ts(agora)
     if http_get is None:
         http_get = http_get_padrao
-    vagas = [p for p in (leque_pares or []) if _par_valido(p)][:LEQUE_MAX_MOEDAS]
+    vagas = [p for p in (leque_pares or []) if _par_valido(p) and not eh_tradfi_sem_acordo(p)][:LEQUE_MAX_MOEDAS]  # vaga TradFi morta (-4411) nao vira candidato
     origem = str(leque_origem or "desconhecido")
     mem = memoria if isinstance(memoria, dict) else {}
     ultimos = mem.get("ultimo_score")

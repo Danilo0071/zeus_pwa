@@ -17161,6 +17161,13 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
         return True
     par = vaga["par"]
     motivo = vaga.get("motivo") or ""
+    # TradFi sem acordo na demo (-4411, MU 16/12): ACEITAR nao ocupa
+    # vaga com par nao executavel, mesmo se a ponte mandar.
+    _eh_tradfi = getattr(_VIGIA_MOD, "eh_tradfi_sem_acordo", None)
+    if _eh_tradfi is not None and _seguro(_eh_tradfi, par):
+        log("[Vigia20] ACEITAR recusado: %s e perp TradFi sem acordo "
+            "na demo (-4411); vaga nao ocupada." % par)
+        return True
     # TRAVA DA VAGA (Danilo 14:24): a vaga 1 esta travada em BTWUSDT.
     # A trava so cai por (a) entrada no BTW (ver
     # _trade_executar_entrada_aprovada), (b) score fresco do BTW < 3,
