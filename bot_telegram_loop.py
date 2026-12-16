@@ -5416,14 +5416,19 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     return stop_atual
 
 
-def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt):
-    """Cerca prejuízo CEDO (Danilo 16/12 10:23): -0,50R/-0,65R era tarde,
-    perda média > ganho médio. Agora pnl <= -0,35R aperta stop -0,50R
-    (INJ R=3,66: gatilho -1,28, stop -1,83 em vez de -2,38/-3,66).
-    Só aperta, nunca afasta; stop>=0 (BE/lucro) intacto."""
+def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
+    """Cerca de prejuízo. Auto: cedo, pnl <= -0,35R(teto 4) aperta
+    -0,50R(teto 4). MANUAL (Danilo 16/12, playbook 15/12 segurar):
+    sem teto, R cheio, gatilho -0,50R aperta -0,65R — teto R4 cortou
+    CRV/ENA grandes em 2-4min com trava -2,00 (ruído, sem tese andar);
+    ontem XMR segurou 1h48, INJ 2h19. Só aperta; stop>=0 intacto."""
     if not r_usdt or stop_atual >= 0:
         return stop_atual
-    r_cerca = min(r_usdt, 4.0)  # grande cerca como normal (16/12)
+    if manual:
+        if pnl_liquido <= -0.50 * r_usdt:
+            return max(stop_atual, -0.65 * r_usdt)
+        return stop_atual
+    r_cerca = min(r_usdt, 4.0)
     if pnl_liquido <= -0.35 * r_cerca:
         return max(stop_atual, -0.50 * r_cerca)
     return stop_atual
@@ -5538,13 +5543,15 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
         if _stop_prot > stop_novo:
             stop_novo = _stop_prot
+        _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
-        stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
+        stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt, manual=_manual_pos)
         if stop_novo > _antes_cerca:
             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
                             "pnl_marcado_liquido_posicao_usdt": pnl,
                             "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
-                            "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R"}
+                            "motivo": ("cerca manual R cheio -0,50R aperta -0,65R" if _manual_pos
+                                       else "cerca prejuizo cedo -0,35R aperta stop -0,50R")}
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
@@ -5589,7 +5596,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                     float(est.get(_k("parcial_fator", simbolo)) or 1.0))
                 if _stop_prot > stop_novo:
                     stop_novo = _stop_prot
-                stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
+                stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt, manual=_manual_pos)
         _faixa_esc = _escada_evento_devido(
             stop_novo, r_usdt, est.get(_k("escada_faixa_reportada", simbolo)))
         if _faixa_esc is not None:
@@ -8641,7 +8648,8 @@ def _trade_executar_entrada_aprovada(ctx):
                 _k("parcial_50_feita", simbolo): False,  # L2: parcial de 50% ainda não executada
                 _k("parcial_fator", simbolo): 1.0,  # L2: escala dos degraus (0,5 após a parcial)
                 _k("sl_pct", simbolo): stop_pct,
-                _k("stop_tp_origem", simbolo): stop_tp_origem,  # auditoria: veredito x padrao_atr
+                _k("stop_tp_origem", simbolo): stop_tp_origem,
+                _k("entrada_plano_manual", simbolo): bool(ctx.get("plano_manual")),  # auditoria: veredito x padrao_atr
                 _k("risco_r_usdt", simbolo): round(abs(qtd_final) * preco * stop_pct / 100.0, 6) if stop_pct else None,  # escada §3: R efetivo da posicao (orcamento de risco em USDT)
                 _k("tp_pct", simbolo): tp_pct,
                 _k("pico_pct", simbolo): 0.0,
@@ -9254,6 +9262,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                    "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
                                   "origem": "plano_armado"},
                    "margem_max_pct": plano["margem_max_pct"],
+                   "plano_manual": _manual,
                    "stop_tp_origem": "plano_armado"}
             _dec = _trade_executar_entrada_aprovada(ctx)
             if not (_dec or {}).get("tamanho"):
