@@ -5859,7 +5859,7 @@ def gerir_posicoes(sinais=None):
 
 
 # ================= DECISÃO DE TRADE =================
-def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
+def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None, ignorar_pausa_perdas=False):
     """Bloqueios objetivos antes de qualquer análise cara (LLM/web). Retorna texto ou None.
     Pausas e perda diária valem para a conta toda; o cooldown pós-ordem é por símbolo."""
     estado = carregar_estado()
@@ -5867,7 +5867,7 @@ def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
     if _pausa_manual:
         return "Pausa manual ativa (comando 'retomar trade' para voltar)."
     pausa_ate = float(estado.get("pausa_ate") or 0)
-    if pausa_ate > agora:
+    if pausa_ate > agora and not ignorar_pausa_perdas:
         return f"Pausa por perdas seguidas por mais {(pausa_ate - agora)/3600:.1f}h."
     # Cooldown SO da moeda que stopou: outra moeda = nova leitura,
     # vaga nao fica parada pelo stop alheio (TAO/ONDO 16/12).
@@ -9044,8 +9044,13 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                         preco, int(900 - (agora - _tent))),
                     _plano_valores(plano, preco), agora)
                 continue
+            # Danilo 16/12: pausa por perdas NAO barra plano MANUAL
+            # playbook na zona (LINK); auto e demais caminhos seguem
+            # pausados. Pausa manual/cooldown/perda diaria intactos.
+            _manual = not str(plano.get("origem") or "").startswith("auto")
             bloqueio = _seguro(_bloqueio_entrada, saldo_usdt,
-                                res_detalhado, par)
+                                res_detalhado, par,
+                                ignorar_pausa_perdas=_manual)
             if bloqueio:
                 log("[PlanoExec] %s %s barrado: %s" % (lado, par, bloqueio))
                 _plano_aviso_visivel(par, lado, "bloqueio", bloqueio,
@@ -18953,6 +18958,16 @@ def _assistente_responder_interno(texto, chat_id):
     _bronca_det = _zeus_trivial_deterministica_bot(texto, _n_rep)
     if _bronca_det:
         return _bronca_det
+
+    # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
+    # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
+    try:
+        from agentes import zeus_seguranca as _seg32
+        _resp_seg = _seg32.responder(texto)
+    except Exception:
+        _resp_seg = None
+    if _resp_seg is not None:
+        return _resp_seg
 
     # BUSCA PROFUNDA (modulo proprio, prompt do Danilo 13/12
     # 14:48): gatilho explicito ("busca/pesquisa profunda",
