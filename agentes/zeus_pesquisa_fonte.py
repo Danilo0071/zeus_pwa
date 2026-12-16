@@ -40,6 +40,11 @@ _PALAVRAS_VAZIAS = {
     "para", "pela", "pelo", "como", "onde", "quando", "sobre", "mais",
     "menos", "isso", "esta", "este", "essa", "esse", "qual", "quais",
     "the", "and", "for", "with", "that", "this", "from", "what",
+    # Interrogatives describe the question, not necessarily its subject;
+    # counting them as evidence made a single shared noun look relevant.
+    "quem", "qual", "quais", "quando", "onde", "porque", "como",
+    "quanto", "quantos", "quantas", "who", "whom", "which", "when",
+    "where", "why", "whose",
 }
 _RE_PESQUISA = re.compile(r"\b(pesquise|pesquisar|pesquisa)\b", re.I)
 _RE_FONTE = re.compile(r"\bfonte\b", re.I)
@@ -117,7 +122,7 @@ def _sha(texto):
     return hashlib.sha256((texto or "").encode("utf-8")).hexdigest()
 
 
-def trecho_com_termo(texto, palavras, tam=TAM_TRECHO):
+def trecho_com_termo(texto, palavras, tam=TAM_TRECHO, exigir_todos=False):
     """Trecho que mais comprova a consulta, montado por frases.
 
     Escolhe a frase com mais palavras-chave (empate: a mais longa) e
@@ -138,6 +143,11 @@ def trecho_com_termo(texto, palavras, tam=TAM_TRECHO):
         acertos = [k for k in palavras if k in norm_frase]
         if not acertos:
             continue
+        if exigir_todos:
+            conteudo = [k for k in palavras if k not in _PALAVRAS_VAZIAS
+                        and k not in _TERMOS_TEMPORAIS]
+            if conteudo and not all(k in norm_frase for k in conteudo):
+                continue
         # densidade: 1 acerto numa frase curta vale mais que 1 acerto
         # num bloco de menu/navegacao gigante.
         chave = (len(acertos) / (len(frase) ** 0.5), len(acertos))
@@ -1196,6 +1206,11 @@ def _so_titulo_ou_indice(trecho, titulo, descricao):
 
 _TERMOS_TAXA = {"taxa", "selic", "juros", "cdi", "ipca", "inflacao",
                 "rendimento", "rentabilidade"}
+_TERMOS_TEMPORAIS = {
+    "hoje", "atual", "atualmente", "agora", "vigente", "recente",
+    "recentes", "ultimo", "ultima", "ultimos", "ultimas", "today",
+    "current", "currently", "now", "latest", "recent",
+}
 
 
 def _percentual_relativo(norm, m):
@@ -1215,45 +1230,129 @@ def _percentual_relativo(norm, m):
 
 
 def _trecho_tem_valor(trecho, palavras=None):
-    """Valor real p/ consulta de hoje, ligado ao termo pedido.
+    """Prova um dado atual sem confundir horarios/dados relativos.
 
-    Horario solto (20h00) e ano solto nao provam valor (sonda
-    7775173634). Percentual relativo ("100% da taxa Selic", sonda
-    pos-#446) tambem nao: e fatia do termo. Consulta de taxa
-    (taxa/selic/juros/cdi/ipca) exige percentual semantico: o
-    valor perto do termo da consulta, sem construcao relativa.
+    Consultas de taxa (taxa/selic/juros/cdi/ipca) exigem percentual
+    semantico ligado ao termo pedido: horario solto (20h00), ano solto
+    e "100% da taxa Selic" nao sao valores da taxa.
+    Para outros assuntos, uma resposta factual atual pode ser textual
+    (p.ex. titular de um cargo) e nao ter numero. Nesse caso exige corpo
+    substantivo e correspondencia com tema consultado; a atualidade ainda
+    e validada separadamente por _motivo_sem_atualidade.
     """
     t = trecho or ""
     norm = normalizar(t)
     termos = [k for k in (palavras or []) if k in _TERMOS_TAXA]
     especificos = [k for k in (palavras or [])
-                   if k not in ("hoje", "atual", "agora", "taxa")]
+                   if k not in _TERMOS_TEMPORAIS and k != "taxa"
+                   and k not in _PALAVRAS_VAZIAS]
     percentuais = list(re.finditer(r"\d+(?:[.,]\d+)?\s*%", norm))
     if termos:
-        # Pagina/trecho relevante: termo especifico da consulta
-        # (selic, cdi...) tem que estar no trecho, nao so "taxa".
-        if especificos and not any(k in norm for k in especificos):
+        # Todos os termos de assunto devem aparecer no proprio trecho.
+        if especificos and not all(k in norm for k in especificos):
             return False
-        for m in percentuais:
-            if _percentual_relativo(norm, m):
-                continue
-            janela = norm[max(0, m.start() - 80):m.end() + 80]
-            if any(k in janela for k in termos + especificos):
-                return True
+        # Um percentual de outra oração não comprova a taxa perguntada.
+        partes = re.split(
+            r"(?<=[.!?;])\s+(?=[^\d])|,\s*(?:enquanto|ao passo que|"
+            r"mas|porem|por outro lado)\b", norm)
+        ligados = especificos or termos
+        for parte in partes:
+            for m in re.finditer(r"\d+(?:[.,]\d+)?\s*%", parte):
+                if _percentual_relativo(parte, m):
+                    continue
+                janela = parte[max(0, m.start() - 80):m.end() + 80]
+                if any(re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", janela)
+                       for k in ligados):
+                    return True
         return False
-    return bool(
-        any(not _percentual_relativo(norm, m) for m in percentuais)
-        or re.search(r"\b\d+[.,]\d+\b", t)
-        or re.search(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b", t)
-        or re.search(r"\bR\$\s*\d", t))
+    # A data/numero e o marcador temporal nao bastam se o trecho nao
+    # cobre o assunto pedido. Isso evitava, p.ex., aceitar "atual
+    # Constituição ... Brasil" para "presidente atual do Brasil".
+    if palavras and (not especificos or
+                     not all(k in norm for k in especificos)):
+        return False
+    if (any(not _percentual_relativo(norm, m) for m in percentuais)
+            or re.search(r"\b\d+[.,]\d+\b", t)
+            or re.search(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b", t)
+            or re.search(r"\bR\$\s*\d", t)):
+        return True
+    # Para uma resposta textual, exija frase substantiva e todos os
+    # termos especificos da consulta, nao apenas qualquer palavra em comum.
+    return bool(palavras and especificos and len(norm) >= 30)
 
 
 _MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4,
           "maio": 5, "junho": 6, "julho": 7, "agosto": 8,
           "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
 _RE_ATUAL = re.compile(
-    r"\b(hoje|atual|atualmente|agora|vigente|mes atual|neste mes|"
-    r"meta atual|taxa atual|valor atual)\b")
+    r"\b(hoje|atual|atualmente|agora|vigente|recente|recentes|"
+    r"ultimo|ultima|ultimos|ultimas|today|current|currently|now|latest|"
+    r"recent|mes atual|neste mes|meta atual|taxa atual|valor atual)\b")
+_RE_CONSULTA_TEMPORAL = re.compile(
+    r"\b(hoje|atual|atualmente|agora|vigente|recente|recentes|"
+    r"ultimo|ultima|ultimos|ultimas|today|current|currently|now|latest|"
+    r"recent)\b")
+_RE_PERGUNTA_PESSOA = re.compile(r"\b(quem|who|whom)\b")
+_RE_NOME_PROPRIO = re.compile(
+    r"\b[A-ZÁÀÂÃÉÊÍÓÔÕÚÜÇ][A-Za-zÀ-ÿ'’-]*"
+    r"(?:\s+(?:(?:da|de|do|das|dos|e)\s+)?"
+    r"[A-ZÁÀÂÃÉÊÍÓÔÕÚÜÇ][A-Za-zÀ-ÿ'’-]*){1,4}\b")
+_RE_RELACAO_PESSOA = re.compile(
+    r"\b(foi|sao|era|is|was|were|became|reeleito|reeleita|"
+    r"eleito|eleita|reelected|elected|assumiu|nomeado|nomeada|"
+    r"appointed|served as|serves as)\b")
+_RE_COPULA_PT = re.compile(r"\bé\b", re.I)
+_NAO_NOMES_PESSOA = {
+    "brasil", "brazil", "republica", "republic", "constituicao",
+    "constitution", "federal", "government", "governo", "presidente",
+    "president", "vice-presidente", "senado", "senate", "camara",
+    "tribunal", "supremo", "estado", "state", "uniao", "union",
+    "ministerio", "ministro", "ministra", "deputados", "senadores",
+    "mandato", "eleicoes",
+}
+
+
+def _tem_nome_pessoa(texto):
+    """Heuristica conservadora: sequencia de 2+ tokens de nome, nao cargo."""
+    particulas = {"da", "de", "do", "das", "dos", "e"}
+    for m in _RE_NOME_PROPRIO.finditer(texto or ""):
+        tokens = [normalizar(x) for x in re.findall(
+            r"[A-ZÁÀÂÃÉÊÍÓÔÕÚÜÇ][A-Za-zÀ-ÿ'’-]*", m.group(0))]
+        tokens = [x for x in tokens if x not in particulas
+                  and x not in _NAO_NOMES_PESSOA]
+        if len(tokens) >= 2:
+            contexto_original = texto[max(0, m.start() - 70):
+                                       min(len(texto), m.end() + 70)]
+            contexto = normalizar(contexto_original)
+            if (_RE_RELACAO_PESSOA.search(contexto)
+                    or _RE_COPULA_PT.search(contexto_original)):
+                return True
+    return False
+
+
+def _resposta_pessoa_atual(consulta, trecho, hoje=None):
+    """Pergunta temporal "quem/who" exige pessoa no mesmo contexto atual."""
+    if not _RE_PERGUNTA_PESSOA.search(normalizar(consulta)):
+        return True
+    hoje = hoje or datetime.now(timezone.utc).date()
+    assuntos = [k for k in palavras_chave(consulta)
+                if k not in _TERMOS_TEMPORAIS and k != "taxa"
+                and k not in _PALAVRAS_VAZIAS]
+    for frase in re.split(r"(?<=[.!?;])\s+", trecho or ""):
+        norm = normalizar(frase)
+        atual = bool(_RE_ATUAL.search(norm) or _data_recente(norm, hoje))
+        # Eleito ou reeleito pode ter mandato futuro. Não confundir com
+        # a pessoa que já ocupa o cargo na data da consulta.
+        if re.search(r"\b(eleito|eleita|reeleito|reeleita|candidato|"
+                     r"candidata|candidatura|ex-presidente)\b", norm):
+            continue
+        if ("vice-presidente" not in normalizar(consulta)
+                and "vice-presidente" in norm):
+            continue
+        if (atual and assuntos and all(k in norm for k in assuntos)
+                and _tem_nome_pessoa(frase)):
+            return True
+    return False
 
 
 def _data_recente(norm, hoje):
@@ -1282,6 +1381,36 @@ def _data_recente(norm, hoje):
             return True
     return any(int(a) == hoje.year
                for a in re.findall(r"\b(20\d{2})\b", norm))
+
+
+def _data_no_maximo_dias(texto, hoje, max_dias):
+    """True se o texto tiver uma data completa dentro da janela exigida."""
+    from datetime import date as _date
+    norm = normalizar(texto)
+    candidatos = []
+    for d, m, a in re.findall(r"\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b", norm):
+        a = int(a) + 2000 if int(a) < 100 else int(a)
+        candidatos.append((a, int(m), int(d)))
+    for a, m, d in re.findall(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", norm):
+        candidatos.append((int(a), int(m), int(d)))
+    for d, mes, a in re.findall(
+            r"\b(\d{1,2}) de (%s) de (\d{4})\b" % "|".join(_MESES), norm):
+        candidatos.append((int(a), _MESES[mes], int(d)))
+    for a, m, d in candidatos:
+        try:
+            idade = (hoje - _date(a, m, d)).days
+        except ValueError:
+            continue
+        if 0 <= idade <= max_dias:
+            return True
+    return False
+
+
+def _consulta_meteorologica(consulta):
+    norm = normalizar(consulta)
+    return bool(re.search(
+        r"\b(temperatura|temperaturas|clima|chuva|precipitacao|"
+        r"previsao|umidade|vento)\b", norm))
 
 
 def _motivo_sem_atualidade(trecho, titulo="", url="", texto_pagina="",
@@ -1359,7 +1488,8 @@ def trecho_valor_atual(texto, palavras, titulo="", url=""):
     janelas.extend("%s %s" % (frases[i], frases[i + 1])
                    for i in range(len(frases) - 1))
     especificos = [k for k in (palavras or [])
-                   if k not in ("hoje", "atual", "agora", "taxa")]
+                   if k not in _TERMOS_TEMPORAIS and k != "taxa"
+                   and k not in _PALAVRAS_VAZIAS]
     melhor = None
     for janela in janelas:
         if len(janela) > TAM_TRECHO:
@@ -1540,8 +1670,8 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
         # do corpo aberto da pagina (item 9, correcao 16/12).
         # Consulta de hoje: procura primeiro janela valor+atualidade
         # no corpo inteiro (PR #451: frase densa sem valor vencia).
-        temporal = bool(re.search(r"\b(hoje|atual|agora)\b",
-                                  normalizar(_consulta)))
+        temporal = bool(_RE_CONSULTA_TEMPORAL.search(
+            normalizar(_consulta)))
         par = None
         if temporal:
             par = trecho_valor_atual(
@@ -1549,7 +1679,7 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                 str(pagina.get("titulo") or titulo), url_final)
         if not par:
             par = trecho_com_termo(str(pagina.get("texto") or ""),
-                                   _palavras)
+                                   _palavras, exigir_todos=temporal)
         if not par:
             res["tentativas"].append(
                 {"url": url[:200],
@@ -1582,6 +1712,36 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
             if motivo_temporal:
                 res["tentativas"].append(
                     {"url": url[:200], "motivo": motivo_temporal})
+                continue
+            if _consulta_meteorologica(_consulta):
+                # Data arbitraria em outra parte da pagina (menu, rodape ou
+                # noticia relacionada) nao comprova a data da observacao.
+                hoje = datetime.now(timezone.utc).date()
+                if not _data_no_maximo_dias(trecho, hoje, 0):
+                    res["tentativas"].append(
+                        {"url": url[:200],
+                         "motivo": "fonte meteorologica sem data da observacao de hoje"})
+                    continue
+                consulta_norm = normalizar(_consulta)
+                if re.search(r"\btemperatura\b", consulta_norm) and not re.search(
+                        r"\b-?\d+(?:[.,]\d+)?\s*(?:°\s*c|graus(?:\s+celsius)?)\b",
+                        normalizar(trecho)):
+                    res["tentativas"].append(
+                        {"url": url[:200],
+                         "motivo": "trecho meteorologico sem temperatura medida"})
+                    continue
+            if (any(k in _TERMOS_TAXA for k in _palavras)
+                    and re.search(r"\b(projecao|projetad[oa]|previsao|"
+                                  r"expectativa|estimativa|esperad[oa])\b",
+                                  normalizar(trecho))):
+                res["tentativas"].append(
+                    {"url": url[:200],
+                     "motivo": "projecao de taxa nao comprova taxa vigente"})
+                continue
+            if not _resposta_pessoa_atual(_consulta, trecho):
+                res["tentativas"].append(
+                    {"url": url[:200],
+                     "motivo": "trecho atual nao identifica pessoa pedida"})
                 continue
         res.update({
             "ok": True, "url": url_final,
