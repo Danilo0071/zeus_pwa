@@ -162,4 +162,5 @@ check("assinatura recebe b2 do bot",
       params[:3] == ["b2_baixar", "b2_salvar", "b2_listar"], str(params))
 
 print("FALHAS:", FALHAS or "nenhuma")
-sys.exit(1 if FALHAS else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FALHAS else 0)
