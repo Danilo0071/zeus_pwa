@@ -55,15 +55,12 @@ class TestVisaoCombinada(unittest.TestCase):
     def test_app_hook_antes_dos_separados_e_expander(self):
         with open(os.path.join(RAIZ, "app.py"), encoding="utf-8") as f:
             app = f.read()
-        self.assertIn("📱📡 Câmera + RuView (item 32)", app)
-        self.assertIn("zeus_visao_combinada", app)
-        self.assertLess(app.index("zeus_visao_combinada as _vc32"),
-                        app.index("zeus_camera_celular as _cel32"))
-        self.assertLess(app.index("zeus_visao_combinada as _vc32"),
-                        app.index("zeus_ruview as _rv32"))
+        self.assertNotIn("RuView", app)
+        self.assertNotIn("ruview", app)
+        self.assertIn("🎥 Câmera IP ao vivo", app)
+        self.assertIn("📱 Câmera do celular", app)
         # separados preservados
         self.assertIn("📱 Câmera do celular (item 32)", app)
-        self.assertIn("📡 RuView ao vivo (item 32)", app)
         self.assertIn("🎥 Câmera IP ao vivo (item 32)", app)
 
 
