@@ -838,10 +838,13 @@ def _chave_assinatura(secret_key, data_stamp):
     return _hmac_sha256(k_servico, "aws4_request")
 
 
-def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
+def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None,
+            headers_extra=None):
     """Devolve os headers da requisição assinada (sem enviar nada).
 
     ``agora``: struct_time UTC (só para testes — sem ele, usa o relógio).
+    ``headers_extra``: dict de headers condicionais (ex.: If-Match,
+    If-None-Match) que também entram na assinatura (SignedHeaders).
     """
     agora = agora if agora is not None else time.gmtime()
     amz_data = time.strftime("%Y%m%dT%H%M%SZ", agora)
@@ -861,10 +864,19 @@ def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
                    urllib.parse.quote(str(v), safe="-_.~"))
         for k, v in sorted(consulta.items()))
     hash_payload = _sha256_hex(corpo or b"")
+    # Headers extras condicionais entram na assinatura (lowercase).
+    extras = {}
+    if headers_extra:
+        for k, v in headers_extra.items():
+            extras[str(k).lower()] = str(v)
     headers_canonicos = (
         "host:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n"
         % (partes.netloc, hash_payload, amz_data))
+    for k in sorted(extras):
+        headers_canonicos += "%s:%s\n" % (k, extras[k])
     headers_assinados = "host;x-amz-content-sha256;x-amz-date"
+    for k in sorted(extras):
+        headers_assinados += ";" + k
     req_canonica = "\n".join([
         method, uri_canonico, query_canonica, headers_canonicos,
         headers_assinados, hash_payload])
@@ -885,6 +897,9 @@ def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
     }
     if ctype:
         headers["Content-Type"] = ctype
+    if headers_extra:
+        for k, v in headers_extra.items():
+            headers[str(k)] = str(v)
     if query_canonica:
         url = "%s://%s%s?%s" % (partes.scheme, partes.netloc,
                                 partes.path, query_canonica)
@@ -916,12 +931,44 @@ def _http(method, url, headers, dados=None, timeout=10):
 
 
 def _req(method, chave_ou_url, cfg, corpo=b"", ctype=None, params=None,
-         timeout=10, url_direta=False):
+         timeout=10, url_direta=False, headers_extra=None):
     """Requisição assinada. Devolve (status, headers, corpo)."""
     url = chave_ou_url if url_direta else _url_objeto(cfg, chave_ou_url)
     headers, url_final = _assinar(method, url, cfg, corpo=corpo,
-                                  ctype=ctype, params=params)
+                                  ctype=ctype, params=params,
+                                  headers_extra=headers_extra)
     return _http(method, url_final, headers, dados=corpo or None, timeout=timeout)
+
+
+def put_condicional(chave, dados, etag_esperado=None, ctype="application/json",
+                    cfg=None, getenv=None, timeout=_TEMPO_PUT):
+    """PUT condicional (CAS).
+
+    ``etag_esperado`` None -> ``If-None-Match: *`` (só cria se não
+    existir); caso contrário -> ``If-Match: <etag>`` (só sobrescreve
+    se o ETag bater). Status 412 = conflito (outra escrita entre a
+    leitura e o PUT).
+
+    Devolve o status HTTP (int) ou None (transporte falhou / R2
+    não configurado).
+    """
+    cfg = cfg if cfg is not None else config(getenv=getenv)
+    if cfg is None:
+        return None
+    if etag_esperado is None:
+        headers_extra = {"If-None-Match": "*"}
+    else:
+        headers_extra = {"If-Match": etag_esperado}
+    status, headers, _corpo = _req(
+        "PUT", chave, cfg, corpo=bytes(dados or b""), ctype=ctype,
+        timeout=timeout, headers_extra=headers_extra)
+    try:
+        _uso_registrar("a", chave,
+                      len(bytes(dados or b"")) if status in (200, 201)
+                      else "manter")
+    except Exception:
+        pass
+    return status
 
 
 def _etag_de(headers):
@@ -1095,11 +1142,16 @@ def espelhar_put(chave, dados, ctype="application/octet-stream", getenv=None,
                  log_fn=None, timeout=_TEMPO_PUT):
     """Espelha uma escrita no R2. True = gravado. Nunca levanta.
 
+    Item 7: a chave de lições é autoridade R2 via CAS; espelhar
+    incondicionalmente pode regredir o R2 mais novo, então ignora.
+
     Sem R2 configurado devolve False em silêncio (o B2 já recebeu a
     escrita — o espelho é opcional). Falha de rede/HTTP devolve False
     e loga 1x por processo (o B2 continua sendo a fonte da verdade).
     No teto do free tier devolve False (o R2 está parado).
     """
+    if str(chave) == "memoria/licoes.json":
+        return True
     if _bloqueado_por_teto(log_fn):
         return False
     cfg = config(getenv=getenv)
