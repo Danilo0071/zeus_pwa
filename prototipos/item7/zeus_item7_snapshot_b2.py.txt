@@ -1,0 +1,55 @@
+"""Prototipo offline: copia versionada do R2 para chave distinta no B2.
+
+Nao e integrado ao runtime, nao coordena writers legados e nao comprova
+paridade atual de R2/B2. A copia e enderecada pelo hash de seu conteudo,
+portanto copias antigas ou tardias nao substituem copias mais novas.
+"""
+from __future__ import annotations
+import hashlib
+from dataclasses import dataclass
+
+try:
+    from agentes.zeus_r2_cas_prototipo import KEY_LICOES, _decode_document, CASContractError
+except ImportError:
+    from zeus_r2_cas_prototipo import KEY_LICOES, _decode_document, CASContractError
+
+PREFIXO = 'memoria/item7/snapshots/'
+
+
+@dataclass(frozen=True)
+class ResultadoSnapshot:
+    chave: str
+    sha256: str
+    revisao_r2: str
+    # A igualdade vale somente para o instante da ultima leitura; nao e lock.
+    r2_igual_na_releitura: bool
+
+
+def copiar_snapshot_versionado(r2, b2_ler, b2_gravar):
+    """Copia bytes de uma versao R2 legivel e comprova sua leitura no B2.
+
+    b2_ler deve devolver bytes ou None e levantar em erro, nunca converter
+    falha em ausencia. b2_gravar deve levantar em erro. A releitura e
+    obrigatoria mesmo se gravar retornar sucesso. Nao apaga versoes.
+    """
+    if not callable(b2_ler) or not callable(b2_gravar):
+        raise CASContractError('adaptadores B2 invalidos')
+    corpo, revisao = r2.read_versioned(KEY_LICOES)
+    if not isinstance(corpo, bytes) or revisao is None:
+        raise CASContractError('R2 nao contem snapshot legivel')
+    _decode_document(corpo, revisao)
+    digest = hashlib.sha256(corpo).hexdigest()
+    chave = PREFIXO + digest + '.json'
+    presente = b2_ler(chave)
+    if presente is not None and presente != corpo:
+        raise CASContractError('snapshot B2 existente diverge do hash')
+    if presente is None:
+        b2_gravar(chave, corpo)
+    if b2_ler(chave) != corpo:
+        raise CASContractError('releitura B2 do snapshot falhou')
+    atual, revisao_atual = r2.read_versioned(KEY_LICOES)
+    if not isinstance(atual, bytes) or revisao_atual is None:
+        raise CASContractError('releitura R2 falhou')
+    _decode_document(atual, revisao_atual)
+    return ResultadoSnapshot(chave, digest, revisao,
+                             revisao_atual == revisao and atual == corpo)
