@@ -19,17 +19,15 @@ Stdlib puro; buscar/abrir sao injetaveis para teste.
 """
 from __future__ import annotations
 
-import base64
-import os
 import hashlib
-import html as _html
 import json
+import os
 import re
 import unicodedata
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from urllib.parse import parse_qs, quote_plus, urlparse
+from urllib.parse import quote_plus, urlparse
 from xml.etree import ElementTree
 
 TAM_TRECHO = 300
@@ -43,8 +41,11 @@ _PALAVRAS_VAZIAS = {
 _RE_PESQUISA = re.compile(r"\b(pesquise|pesquisar|pesquisa)\b", re.I)
 _RE_FONTE = re.compile(r"\bfonte\b", re.I)
 _RE_VERBO = re.compile(
-    r"\b(?:pesquise|pesquisar|pesquisa)\b\s*[:,-]?\s*(?:na internet\s+)?"
-    r"(?:sobre\s+)?(.+)", re.I)
+    r"\b(?:pesquise|pesquisar|pesquisa)\b\s*[:,-]?\s*"
+    r"(?:(?:na\s+internet|na\s+web|no\s+google|pelo\s+google)\s*[:,-]?\s*)?"
+    r"(?:(?:confiavel|confiável|rapida|rápida|atualizada|atualizado|"
+    r"recente|simples|boa|melhor)\s+)*"
+    r"(?:sobre\s+|por\s+)?(.+)", re.I)
 # Consulta entre crases ou aspas: o pedido inteiro virava consulta e o
 # indice devolvia vazio. Aspas tem prioridade sobre o resto da frase.
 _RE_ASPAS = re.compile(r"^[`\"\u201c\u2018']([^`\"\u201d\u2019']{2,})")
@@ -78,14 +79,7 @@ def consulta_do_pedido(corpo):
     # exigida (pedido sem ela caia no LLM).
     if not texto or not _RE_PESQUISA.search(texto):
         return None
-    achados = list(_RE_VERBO.finditer(texto))
-    # Sonda 5: a 1a mencao a "pesquisa" no comentario (texto de contexto)
-    # virava a consulta. Imperativo (pesquise/pesquisar) manda sobre o
-    # substantivo, e entre imperativos vale o ultimo (o pedido real).
-    imperativos = [a for a in achados
-                   if a.group(0).lower().startswith(("pesquise", "pesquisar"))]
-    achado = (imperativos[-1] if imperativos
-              else achados[-1] if achados else None)
+    achado = _RE_VERBO.search(texto)
     consulta = achado.group(1) if achado else texto
     consulta = consulta.split("\n")[0].strip()
     # Pedido com crase/aspas: a consulta e o que esta dentro, e o resto
@@ -181,63 +175,96 @@ def _navegador():
     return _nav
 
 
-def _http_texto_diag(url, timeout=20):
-    """GET com User-Agent de navegador. Devolve (status, texto, erro).
-
-    erro e "" ou "rede: <Tipo>" (timeout/DNS/TLS/reset). Antes a excecao
-    de rede era engolida e devolvia (None, ""): o chamador so via texto
-    vazio e reportava "xml invalido", escondendo a causa real no host
-    do bot (sonda 6: duckduckgo ok/0 e bing-rss sem motivo).
-    """
+def _http_texto(url, timeout=20):
+    """GET com User-Agent de navegador. Devolve (status, texto)."""
     pedido = urllib.request.Request(url, headers={
         "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
                        "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"),
         "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
-        "Accept": "text/html,application/xhtml+xml,application/xml,"
-                  "application/json;q=0.9,*/*;q=0.8",
     })
     try:
         with urllib.request.urlopen(pedido, timeout=timeout) as resp:
-            return (resp.getcode(),
-                    resp.read(600000).decode("utf-8", "replace"), "")
+            return resp.getcode(), resp.read(400000).decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
-        return getattr(exc, "code", None), "", ""
-    except Exception as exc:  # noqa: BLE001 - motivo curto, sem segredo
-        return None, "", "rede: %s" % type(exc).__name__
+        return getattr(exc, "code", None), ""
+    except Exception:  # noqa: BLE001 - rede fora: devolve vazio
+        return None, ""
 
 
-def _http_texto(url, timeout=20):
-    """Compat: (status, texto). Quem diagnostica usa _http_texto_diag."""
-    status, texto, _erro = _http_texto_diag(url, timeout=timeout)
-    return status, texto
+def _http_post_json(url, payload, timeout=20):
+    """POST JSON com User-Agent de navegador. Devolve (status, texto)."""
+    dados = json.dumps(payload).encode("utf-8")
+    pedido = urllib.request.Request(url, data=dados, method="POST", headers={
+        "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"),
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(pedido, timeout=timeout) as resp:
+            return resp.getcode(), resp.read(400000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return getattr(exc, "code", None), ""
+    except Exception:  # noqa: BLE001 - rede fora: devolve vazio
+        return None, ""
 
 
-def _chamar_http(get, url):
-    """Normaliza http_get injetado: aceita (status, texto[, erro])."""
-    retorno = get(url)
-    if isinstance(retorno, tuple) and len(retorno) == 3:
-        return retorno
-    status, texto = retorno
-    return status, texto, ""
+def _tavily_chave(chave=None):
+    if chave is not None:
+        bruta = chave
+    else:
+        bruta = (os.environ.get("tavily_api_key")
+                 or os.environ.get("TAVILY_API_KEY") or "")
+    return str(bruta).strip().strip('"')
 
 
-def _erro_corpo(status, texto, erro_rede, tipo):
-    """Motivo curto quando o corpo nao serve; "" quando serve.
+def _buscar_tavily(consulta, limite, http_get=None, chave=None):
+    """Primeira fonte: Tavily, quando a chave existe no ambiente.
 
-    tipo: "xml" ou "json". Distingue rede, HTTP, corpo vazio e pagina
-    HTML anti-bot servida com 200 no lugar do XML/JSON esperado.
+    Sem chave devolve ([], "sem chave") sem erro nem log. A chave nunca
+    entra em mensagem de erro. Devolve (itens, erro) curto.
     """
-    if erro_rede:
-        return erro_rede
+    chave_ok = _tavily_chave(chave)
+    if not chave_ok:
+        return [], "sem chave"
+    url = "https://api.tavily.com/search"
+    payload = {"api_key": chave_ok, "query": consulta,
+               "max_results": max(1, int(limite or 1)),
+               "search_depth": "basic"}
+    if http_get is not None:
+        try:
+            status, texto = http_get(url)
+        except Exception as exc:  # noqa: BLE001 - fonte nunca derruba a rota
+            return [], "rede: %s" % type(exc).__name__
+    else:
+        status, texto = _http_post_json(url, payload)
     if status is not None and int(status) >= 400:
-        return "HTTP %s" % int(status)
-    corpo = (texto or "").strip()
-    if not corpo:
-        return "resposta vazia"
-    baixo = corpo[:64].lower()
-    if baixo.startswith("<!doctype") or baixo.startswith(("<html>", "<html ")):
-        return "html inesperado"
-    return ""
+        return [], "HTTP %s" % int(status)
+    try:
+        dado = json.loads(texto or "")
+    except Exception:  # noqa: BLE001 - json invalido = sem resultado
+        return [], "json invalido"
+    if not isinstance(dado, dict):
+        return [], "json invalido"
+    max_itens = max(1, int(limite or 1))
+    itens = []
+    resultados = dado.get("results")
+    if isinstance(resultados, list):
+        for item in resultados:
+            if not isinstance(item, dict):
+                continue
+            link = str(item.get("url") or "").strip()
+            if not _url_publica(link):
+                continue
+            titulo = str(item.get("title") or "").strip()
+            conteudo = str(item.get("content") or "").strip()
+            itens.append({"titulo": (titulo or link)[:160], "url": link,
+                          "descricao": conteudo, "fonte": "tavily"})
+            if len(itens) >= max_itens:
+                break
+    if not itens:
+        return [], "sem itens"
+    return itens, ""
 
 
 def _buscar_bing_rss(consulta, limite, http_get=None):
@@ -253,16 +280,14 @@ def _buscar_bing_rss(consulta, limite, http_get=None):
     "sem itens".
     """
     url = ("https://www.bing.com/search?q=%s&format=rss&count=%d"
-           "&mkt=pt-BR&cc=BR&setlang=pt-BR"
            % (quote_plus(consulta), max(1, int(limite or 1))))
-    get = http_get or _http_texto_diag
+    get = http_get or _http_texto
     try:
-        status, texto, erro_rede = _chamar_http(get, url)
+        status, texto = get(url)
     except Exception as exc:  # noqa: BLE001 - fallback nunca derruba a rota
         return [], "rede: %s" % type(exc).__name__
-    motivo = _erro_corpo(status, texto, erro_rede, "xml")
-    if motivo:
-        return [], motivo
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
     try:
         raiz = ElementTree.fromstring(texto or "")
     except Exception:  # noqa: BLE001 - xml invalido = sem resultado
@@ -291,14 +316,13 @@ def _buscar_ddg_api(consulta, limite, http_get=None):
     """
     url = ("https://api.duckduckgo.com/?q=%s&format=json&no_html=1"
            "&skip_disambig=1" % quote_plus(consulta))
-    get = http_get or _http_texto_diag
+    get = http_get or _http_texto
     try:
-        status, texto, erro_rede = _chamar_http(get, url)
+        status, texto = get(url)
     except Exception as exc:  # noqa: BLE001 - fallback nunca derruba a rota
         return [], "rede: %s" % type(exc).__name__
-    motivo = _erro_corpo(status, texto, erro_rede, "json")
-    if motivo:
-        return [], motivo
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
     try:
         dado = json.loads(texto or "")
     except Exception:  # noqa: BLE001 - json invalido = sem resultado
@@ -341,195 +365,93 @@ def _buscar_ddg_api(consulta, limite, http_get=None):
     return itens, ""
 
 
-_RE_BING_BLOCO = re.compile(r'<li class="b_algo".*?</li>', re.S)
-_RE_BING_LINK = re.compile(
-    r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.S)
-_RE_TAGS = re.compile(r"<[^>]+>")
+def _buscar_google_news_rss(consulta, limite, http_get=None):
+    """Ultima fonte: RSS de noticias do Google (serve para noticia).
 
-
-def _destino_bing(href):
-    """URL real de um resultado do Bing (desfaz o redirect /ck/a?u=a1...)."""
-    href = _html.unescape(href or "").strip()
-    if "/ck/a" in href:
-        valores = parse_qs(urlparse(href).query).get("u") or []
-        if valores:
-            bruto = valores[0]
-            codificado = bruto[2:] if bruto.startswith("a1") else bruto
-            try:
-                destino = base64.urlsafe_b64decode(
-                    codificado + "=" * (-len(codificado) % 4)).decode(
-                        "utf-8", "replace")
-            except Exception:  # noqa: BLE001 - redirect ilegivel: descarta
-                return ""
-            return destino.strip()
-        return ""
-    return href
-
-
-def _buscar_bing_html(consulta, limite, http_get=None):
-    """Fallback sem chave: pagina HTML de resultados do Bing.
-
-    Motivo: ddg-api volta "sem itens" para consulta de noticia/numero
-    ("selic hoje": Abstract vazio, provado 16/12) e o RSS pode ser
-    barrado no IP do bot sem que o HTML seja (endpoint e formato
-    diferentes). Parse so dos blocos b_algo, com o redirect /ck/a
-    desfeito para a URL real da fonte. Devolve (itens, erro) no mesmo
-    contrato das outras fontes; nunca levanta excecao.
+    Devolve (itens, erro) com os mesmos motivos curtos das outras fontes.
     """
-    url = ("https://www.bing.com/search?q=%s&mkt=pt-BR&cc=BR"
-           "&setlang=pt-BR" % quote_plus(consulta))
-    get = http_get or _http_texto_diag
+    url = ("https://news.google.com/rss/search?q=%s"
+           "&hl=pt-BR&gl=BR&ceid=BR:pt-419" % quote_plus(consulta))
+    get = http_get or _http_texto
     try:
-        status, texto, erro_rede = _chamar_http(get, url)
-    except Exception as exc:  # noqa: BLE001 - fallback nunca derruba a rota
+        status, texto = get(url)
+    except Exception as exc:  # noqa: BLE001 - fonte nunca derruba a rota
         return [], "rede: %s" % type(exc).__name__
-    if erro_rede:
-        return [], erro_rede
     if status is not None and int(status) >= 400:
         return [], "HTTP %s" % int(status)
-    if not (texto or "").strip():
-        return [], "resposta vazia"
-    max_itens = max(1, int(limite or 1))
-    itens, vistos = [], set()
-    for bloco in _RE_BING_BLOCO.findall(texto or ""):
-        achado = _RE_BING_LINK.search(bloco)
-        if not achado:
+    try:
+        raiz = ElementTree.fromstring(texto or "")
+    except Exception:  # noqa: BLE001 - xml invalido = sem resultado
+        return [], "xml invalido"
+    itens = []
+    for item in raiz.iter("item"):
+        link = (item.findtext("link") or "").strip()
+        if not link:
             continue
-        destino = _destino_bing(achado.group(1))
-        if not _url_publica(destino) or destino in vistos:
-            continue
-        if (urlparse(destino).hostname or "").endswith("bing.com"):
-            continue
-        titulo = _html.unescape(_RE_TAGS.sub("", achado.group(2))).strip()
-        vistos.add(destino)
-        itens.append({"titulo": (titulo or destino)[:160], "url": destino,
-                      "descricao": "", "fonte": "bing-html"})
-        if len(itens) >= max_itens:
+        titulo = (item.findtext("title") or "").strip()
+        pub_date = (item.findtext("pubDate") or "").strip()
+        itens.append({"titulo": titulo or link, "url": link,
+                      "descricao": pub_date,
+                      "fonte": "google-news-rss"})
+        if len(itens) >= max(1, int(limite or 1)):
             break
     if not itens:
         return [], "sem itens"
     return itens, ""
 
 
-def _http_post_json(url, payload, timeout=20):
-    pedido=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","User-Agent":"Zeus/1.0"})
-    try:
-        with urllib.request.urlopen(pedido,timeout=timeout) as r:
-            return r.getcode(),r.read(600000).decode("utf-8","replace"),""
-    except urllib.error.HTTPError as e:
-        return getattr(e,"code",None),"",""
-    except Exception as e:
-        return None,"","rede: %s"%type(e).__name__
-
-def _itens_json(texto):
-    try: return json.loads(texto or "")
-    except Exception: return None
-
-def _buscar_tavily(consulta,limite,http_post=None,env=None):
-    chave=(env if env is not None else os.environ).get("TAVILY_API_KEY","").strip()
-    if not chave: return [],"sem chave configurada"
-    post=http_post or _http_post_json
-    try: status,texto,erro=post("https://api.tavily.com/search",{"api_key":chave,"query":consulta,"max_results":max(1,int(limite or 1)),"search_depth":"basic"})
-    except Exception as e: return [],"rede: %s"%type(e).__name__
-    m=_erro_corpo(status,texto,erro,"json")
-    if m: return [],m
-    d=_itens_json(texto)
-    if not isinstance(d,dict): return [],"json invalido"
-    itens=[{"titulo":str(x.get("title") or x.get("url"))[:160],"url":str(x.get("url") or ""),"descricao":str(x.get("content") or ""),"fonte":"tavily"} for x in d.get("results") or [] if isinstance(x,dict) and _url_publica(str(x.get("url") or ""))]
-    return (itens[:max(1,int(limite or 1))],"") if itens else ([],"sem itens")
-
-def _buscar_google_news(consulta,limite,http_get=None):
-    url="https://news.google.com/rss/search?q=%s&hl=pt-BR&gl=BR&ceid=BR:pt-419"%quote_plus(consulta)
-    get=http_get or _http_texto_diag
-    try: status,texto,erro=_chamar_http(get,url)
-    except Exception as e: return [],"rede: %s"%type(e).__name__
-    m=_erro_corpo(status,texto,erro,"xml")
-    if m: return [],m
-    try: raiz=ElementTree.fromstring(texto or "")
-    except Exception: return [],"xml invalido"
-    itens=[]
-    for item in raiz.iter("item"):
-        link=(item.findtext("link") or "").strip()
-        if _url_publica(link): itens.append({"titulo":(item.findtext("title") or link).strip()[:160],"url":link,"descricao":(item.findtext("description") or "").strip(),"fonte":"google-news"})
-        if len(itens)>=max(1,int(limite or 1)): break
-    return (itens,"") if itens else ([],"sem itens")
-
-_RE_MOJEED=re.compile(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',re.S)
-def _buscar_mojeed(consulta,limite,http_get=None):
-    url="https://www.mojeed.com/search?q=%s"%quote_plus(consulta)
-    get=http_get or _http_texto_diag
-    try: status,texto,erro=_chamar_http(get,url)
-    except Exception as e: return [],"rede: %s"%type(e).__name__
-    if erro: return [],erro
-    if status is not None and int(status)>=400: return [],"HTTP %s"%int(status)
-    if not (texto or "").strip(): return [],"resposta vazia"
-    itens=[];vistos=set()
-    for href,titulo in _RE_MOJEED.findall(texto or ""):
-        destino=_html.unescape(href).strip()
-        if not _url_publica(destino) or destino in vistos or (urlparse(destino).hostname or "").endswith("mojeed.com"): continue
-        vistos.add(destino);itens.append({"titulo":_html.unescape(_RE_TAGS.sub("",titulo)).strip()[:160] or destino,"url":destino,"descricao":"","fonte":"mojeed"})
-        if len(itens)>=max(1,int(limite or 1)): break
-    return (itens,"") if itens else ([],"sem itens")
-
-def _buscar_wikipedia(consulta,limite,http_get=None):
-    url="https://pt.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=%d&srsearch=%s"%(max(1,int(limite or 1)),quote_plus(consulta))
-    get=http_get or _http_texto_diag
-    try: status,texto,erro=_chamar_http(get,url)
-    except Exception as e: return [],"rede: %s"%type(e).__name__
-    m=_erro_corpo(status,texto,erro,"json")
-    if m: return [],m
-    d=_itens_json(texto)
-    if not isinstance(d,dict): return [],"json invalido"
-    itens=[]
-    for x in ((d.get("query") or {}).get("search") or []):
-        titulo=str(x.get("title") or "").strip()
-        if titulo: itens.append({"titulo":titulo[:160],"url":"https://pt.wikipedia.org/wiki/"+quote_plus(titulo.replace(" ","_")),"descricao":_RE_TAGS.sub("",str(x.get("snippet") or "")),"fonte":"wikipedia"})
-    return (itens,"") if itens else ([],"sem itens")
-
-def _buscar_searxng(consulta,limite,http_get=None,env=None):
-    base=(env if env is not None else os.environ).get("SEARXNG_URL","").strip().rstrip("/")
-    if not base: return [],"sem instancia configurada"
-    url="%s/search?q=%s&format=json"%(base,quote_plus(consulta))
-    get=http_get or _http_texto_diag
-    try: status,texto,erro=_chamar_http(get,url)
-    except Exception as e: return [],"rede: %s"%type(e).__name__
-    m=_erro_corpo(status,texto,erro,"json")
-    if m: return [],m
-    d=_itens_json(texto)
-    if not isinstance(d,dict): return [],"json invalido"
-    itens=[{"titulo":str(x.get("title") or x.get("url"))[:160],"url":str(x.get("url") or ""),"descricao":str(x.get("content") or ""),"fonte":"searxng"} for x in d.get("results") or [] if isinstance(x,dict) and _url_publica(str(x.get("url") or ""))]
-    return (itens[:max(1,int(limite or 1))],"") if itens else ([],"sem itens")
-
-
 def _buscar_padrao(consulta, limite):
-    """Fila: Tavily -> DuckDuckGo -> Bing -> Google News -> Mojeed ->
-    Wikipedia -> SearXNG -> ddg-api. Cada uma tenta; falha registra
-    motivo em erros e passa para a proxima. Para na primeira com itens.
-    Tavily/SearXNG so se configurados por env (sem segredo no codigo).
-    """
-    achado={"termo":consulta,"resultados":[],"fontes":{},"erros":{}}
-    fontes,erros=achado["fontes"],achado["erros"]
-    def _ddg(c,l):
+    """Fila de fontes: Tavily, DuckDuckGo, Bing RSS, API DDG, Google News."""
+    achado = {"termo": consulta, "resultados": [], "fontes": {},
+              "erros": {}}
+    fontes = achado["fontes"]
+    erros = achado["erros"]
+
+    def _tentar(nome, fn):
         try:
-            r=_navegador().buscar_multi_motor(c,limite=l,fontes=("duckduckgo",))
-        except Exception as e:
-            return [],"%s"%type(e).__name__
-        if not isinstance(r,dict): return [],"formato invalido"
-        itens=r.get("resultados") or []
-        erro=(r.get("erros") or {}).get("duckduckgo","")
-        return itens,("" if itens else (erro or "sem itens"))
-    fila=(("tavily",_buscar_tavily),("duckduckgo",_ddg),
-          ("bing-rss",_buscar_bing_rss),("bing-html",_buscar_bing_html),
-          ("google-news",_buscar_google_news),("mojeed",_buscar_mojeed),
-          ("wikipedia",_buscar_wikipedia),("searxng",_buscar_searxng),
-          ("ddg-api",_buscar_ddg_api))
-    for nome,fn in fila:
-        try: extra,erro=fn(consulta,limite)
-        except Exception as e: extra,erro=[], "rede: %s"%type(e).__name__
-        fontes[nome]={"ok":bool(extra),"n_resultados":len(extra)}
-        if erro: erros[nome]=erro
-        if extra:
-            achado["resultados"]=extra;break
+            itens, erro = fn()
+        except Exception as exc:  # noqa: BLE001 - fonte nunca derruba a rota
+            itens, erro = [], "rede: %s" % type(exc).__name__
+        fontes[nome] = {"ok": bool(itens), "n_resultados": len(itens)}
+        if erro:
+            erros[nome] = erro
+        if itens:
+            achado["resultados"] = itens
+        return bool(itens)
+
+    if _tentar("tavily", lambda: _buscar_tavily(consulta, limite)):
+        return achado
+
+    try:
+        _nav = _navegador()
+        ddg = _nav.buscar_multi_motor(consulta, limite=limite,
+                                      fontes=("duckduckgo",))
+    except Exception as exc:  # noqa: BLE001 - erro exato, sem segredo
+        ddg = None
+        erros["duckduckgo"] = "%s" % type(exc).__name__
+    if isinstance(ddg, dict):
+        for nome, valor in (ddg.get("fontes") or {}).items():
+            fontes.setdefault(nome, valor)
+        for nome, valor in (ddg.get("erros") or {}).items():
+            if valor and nome not in erros:
+                erros[nome] = valor
+        resultados_ddg = ddg.get("resultados") or []
+        if resultados_ddg:
+            fontes.setdefault("duckduckgo", {
+                "ok": True, "n_resultados": len(resultados_ddg)})
+            achado["resultados"] = resultados_ddg
+            return achado
+    elif ddg is not None:
+        erros.setdefault("indice", "formato invalido")
+    fontes.setdefault("duckduckgo", {"ok": False, "n_resultados": 0})
+    if "duckduckgo" not in erros:
+        erros["duckduckgo"] = "sem itens"
+
+    for nome, fn in (("bing-rss", _buscar_bing_rss),
+                     ("ddg-api", _buscar_ddg_api),
+                     ("google-news-rss", _buscar_google_news_rss)):
+        if _tentar(nome, lambda fn=fn: fn(consulta, limite)):
+            break
     return achado
 
 
