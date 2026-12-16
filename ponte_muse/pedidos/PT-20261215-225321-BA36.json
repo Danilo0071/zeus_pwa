@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261215-225321-BA36",
+  "criado_em": "2026-12-15T22:53:21-03:00",
+  "criado_ts": 1797386001.6727486,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial INJUSDT #1 1797386001",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, INJUSDT): ",
+  "dados": {
+    "simbolo": "INJUSDT",
+    "qtd_executado": 26.8,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.74994666,
+    "fracao_restante": 0.5009310986964618,
+    "stop_usdt": 1.0818273314711357,
+    "evento": "parcial",
+    "ts": 1797386001,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
