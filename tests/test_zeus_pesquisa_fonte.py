@@ -82,20 +82,108 @@ class TestPedido(unittest.TestCase):
                "<link>https://calculadoradejuros.com.br/selic-hoje/</link>"
                "<description>Hoje: Selic em 13,75%</description>"
                "</item></channel></rss>")
-        itens = p._buscar_bing_rss("selic hoje", 3,
-                                   http_get=lambda url: (200, xml))
+        itens, erro = p._buscar_bing_rss("selic hoje", 3,
+                                         http_get=lambda url: (200, xml))
+        self.assertEqual(erro, "")
         self.assertEqual(len(itens), 1)
         self.assertEqual(itens[0]["fonte"], "bing-rss")
         self.assertTrue(itens[0]["url"].startswith("https://"))
         self.assertIn("13,75", itens[0]["descricao"])
 
     def test_bing_rss_xml_invalido_nao_levanta(self):
-        itens = p._buscar_bing_rss("selic hoje", 3,
-                                   http_get=lambda url: (200, "<html"))
+        itens, erro = p._buscar_bing_rss("selic hoje", 3,
+                                         http_get=lambda url: (200, "<html"))
         self.assertEqual(itens, [])
-        itens = p._buscar_bing_rss("selic hoje", 3,
-                                   http_get=lambda url: (500, ""))
+        self.assertEqual(erro, "xml invalido")
+        itens, erro = p._buscar_bing_rss("selic hoje", 3,
+                                         http_get=lambda url: (500, ""))
         self.assertEqual(itens, [])
+        self.assertEqual(erro, "HTTP 500")
+
+    def test_bing_rss_erro_http_500(self):
+        itens, erro = p._buscar_bing_rss("selic hoje", 3,
+                                         http_get=lambda url: (500, ""))
+        self.assertEqual(itens, [])
+        self.assertEqual(erro, "HTTP 500")
+
+    def test_bing_rss_erro_xml_invalido(self):
+        itens, erro = p._buscar_bing_rss("selic hoje", 3,
+                                         http_get=lambda url: (200, "<html"))
+        self.assertEqual(itens, [])
+        self.assertEqual(erro, "xml invalido")
+
+    def test_ddg_api_le_json_com_abstract_e_related(self):
+        import json
+        dado = {
+            "Heading": "Selic",
+            "AbstractURL": "https://pt.wikipedia.org/wiki/Selic",
+            "AbstractText": "A Selic e a taxa basica de juros.",
+            "RelatedTopics": [
+                {"FirstURL": "https://exemplo.org/a",
+                 "Text": "Topico A"},
+                {"Name": "Grupo", "Topics": [
+                    {"FirstURL": "https://exemplo.org/b",
+                     "Text": "Topico B"}]},
+            ],
+        }
+        itens, erro = p._buscar_ddg_api(
+            "selic hoje", 5,
+            http_get=lambda url: (200, json.dumps(dado)))
+        self.assertEqual(erro, "")
+        self.assertEqual(len(itens), 3)
+        self.assertEqual(itens[0]["url"],
+                         "https://pt.wikipedia.org/wiki/Selic")
+        self.assertEqual(itens[0]["titulo"], "Selic")
+        self.assertIn("taxa basica", itens[0]["descricao"])
+        self.assertEqual(itens[0]["fonte"], "ddg-api")
+        self.assertEqual(itens[1]["titulo"], "Topico A")
+        self.assertEqual(itens[1]["url"], "https://exemplo.org/a")
+        self.assertEqual(itens[2]["titulo"], "Topico B")
+        self.assertEqual(itens[2]["url"], "https://exemplo.org/b")
+
+    def test_ddg_api_json_invalido_devolve_erro(self):
+        itens, erro = p._buscar_ddg_api(
+            "selic hoje", 3,
+            http_get=lambda url: (200, "isto nao e json"))
+        self.assertEqual(itens, [])
+        self.assertEqual(erro, "json invalido")
+
+    def test_busca_cai_no_ddg_api_depois_do_bing_com_erro(self):
+        class _Nav:
+            @staticmethod
+            def buscar_multi_motor(consulta, limite=5, fontes=None):
+                return {"termo": consulta, "resultados": [], "erros": {},
+                        "fontes": {"duckduckgo": {"ok": True,
+                                                  "n_resultados": 0}}}
+        ordem = []
+        antigo_nav, antigo_bing, antigo_api = (
+            p._navegador, p._buscar_bing_rss, p._buscar_ddg_api)
+        p._navegador = lambda: _Nav
+
+        def _bing(consulta, limite):
+            ordem.append("bing-rss")
+            return [], "HTTP 500"
+
+        def _ddg_api(consulta, limite):
+            ordem.append("ddg-api")
+            return ([{"titulo": "Selic Hoje",
+                      "url": "https://exemplo.com/selic",
+                      "descricao": "selic", "fonte": "ddg-api"}], "")
+
+        p._buscar_bing_rss = _bing
+        p._buscar_ddg_api = _ddg_api
+        try:
+            achado = p._buscar_padrao("selic hoje", 3)
+        finally:
+            p._navegador = antigo_nav
+            p._buscar_bing_rss = antigo_bing
+            p._buscar_ddg_api = antigo_api
+        self.assertEqual(ordem, ["bing-rss", "ddg-api"])
+        self.assertEqual(len(achado["resultados"]), 1)
+        self.assertEqual(achado["resultados"][0]["fonte"], "ddg-api")
+        self.assertEqual(achado["erros"]["bing-rss"], "HTTP 500")
+        self.assertFalse(achado["fontes"]["bing-rss"]["ok"])
+        self.assertTrue(achado["fontes"]["ddg-api"]["ok"])
 
     def test_busca_cai_no_bing_quando_duckduckgo_vem_vazio(self):
         # Em IP de datacenter o DuckDuckGo devolve pagina anti-bot 200
@@ -108,9 +196,9 @@ class TestPedido(unittest.TestCase):
                                                   "n_resultados": 0}}}
         antigo_nav, antigo_bing = p._navegador, p._buscar_bing_rss
         p._navegador = lambda: _Nav
-        p._buscar_bing_rss = lambda consulta, limite: [
+        p._buscar_bing_rss = lambda consulta, limite: ([
             {"titulo": "Selic Hoje", "url": "https://exemplo.com/selic",
-             "descricao": "selic", "fonte": "bing-rss"}]
+             "descricao": "selic", "fonte": "bing-rss"}], "")
         try:
             achado = p._buscar_padrao("selic hoje", 3)
         finally:
