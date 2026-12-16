@@ -400,21 +400,26 @@ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
             "origem": origem, "resultado": resultado}
     if b2_get is None and b2_put is None and caminho_local:
         try:
-            atualizadas, licao = _aplicar_registro(
+            _, licao = _aplicar_registro(
                 _ler_json_local_estrito(caminho_local), nova)
-            _gravar_json_local_com_merge(caminho_local, atualizadas)
+            # So o delta: passar a lista inteira (velha) reverteria
+            # atualizacao alheia feita entre a leitura e a gravacao.
+            _gravar_json_local_com_merge(caminho_local, [licao])
             return licao
         except Exception:
             return None
     if b2_get is None or b2_put is None:
         return None
     try:
-        atualizadas, licao = _aplicar_registro(
+        _, licao = _aplicar_registro(
             _ler_json_b2_estrito(b2_get, CHAVE_LICOES), nova)
         # Item 7: relê+mescla por id imediatamente antes de gravar;
         # relido ilegível -> exceção -> None e nada é gravado.
+        # So o delta ([licao]): a lista inteira e velha e o update()
+        # do merge reverteria atualizacao alheia (e, no teto,
+        # re-anexaria cortados expulsando legitimos).
         _gravar_json_b2_com_merge(b2_get, b2_put, CHAVE_LICOES,
-                                  atualizadas)
+                                  [licao])
         return licao
     except Exception:
         return None
