@@ -821,6 +821,88 @@ def _trecho_tem_valor(trecho, palavras=None):
         or re.search(r"\bR\$\s*\d", t))
 
 
+_MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4,
+          "maio": 5, "junho": 6, "julho": 7, "agosto": 8,
+          "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
+_RE_ATUAL = re.compile(
+    r"\b(hoje|atual|atualmente|agora|vigente|mes atual|neste mes|"
+    r"meta atual|taxa atual|valor atual)\b")
+
+
+def _data_recente(norm, hoje):
+    """Data recente no texto normalizado (<=400 dias, nao futura)."""
+    from datetime import date as _date
+    candidatos = []
+    for d, m, a in re.findall(r"\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b", norm):
+        a = int(a) + 2000 if int(a) < 100 else int(a)
+        candidatos.append((a, int(m), int(d)))
+    for a, m, d in re.findall(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", norm):
+        candidatos.append((int(a), int(m), int(d)))
+    for d, mes, a in re.findall(
+            r"\b(\d{1,2}) de (%s) de (\d{4})\b" % "|".join(_MESES), norm):
+        candidatos.append((int(a), _MESES[mes], int(d)))
+    for a, m, d in candidatos:
+        try:
+            quando = _date(a, m, d)
+        except ValueError:
+            continue
+        if -31 <= (hoje - quando).days <= 400:
+            return True
+    # Mes/ano ou ano corrente solto tambem provam atualidade.
+    for m, a in re.findall(r"\b(\d{1,2})/(\d{4})\b", norm):
+        if 1 <= int(m) <= 12 and int(a) >= hoje.year - 1 and \
+                (int(a), int(m)) <= (hoje.year, hoje.month):
+            return True
+    return any(int(a) == hoje.year
+               for a in re.findall(r"\b(20\d{2})\b", norm))
+
+
+def _motivo_sem_atualidade(trecho, titulo="", url="", texto_pagina="",
+                           hoje=None):
+    """Consulta de hoje: rejeita historico e exige atualidade.
+
+    Sonda pos-semantico: pagina da crise de 2014, trecho com Selic
+    de 14,25% da epoca, passou como valor de hoje porque tinha
+    percentual semantico. Valor certo na epoca errada nao prova
+    hoje. Exige marcador atual no trecho (hoje/atual/vigente),
+    data recente, ou pagina atual (titulo/url com hoje/atual ou
+    atualizado em data recente). Ano antigo no trecho/titulo/url
+    sem marcador atual antes dele = historico, rejeita e tenta o
+    proximo candidato. Comparativo ("hoje 15%, maior desde 2016")
+    passa: marcador atual vem antes do ano antigo.
+    Devolve motivo curto ou None se atual.
+    """
+    hoje = hoje or datetime.now(timezone.utc).date()
+    norm = normalizar(trecho)
+    titulo_norm = normalizar(titulo)
+    url_norm = normalizar(url)
+    marcador = _RE_ATUAL.search(norm)
+    anos_antigos = [m for m in re.finditer(r"\b(19\d{2}|20\d{2})\b", norm)
+                    if int(m.group(1)) <= hoje.year - 2]
+    if anos_antigos and not (marcador
+                             and marcador.start() < anos_antigos[0].start()):
+        return "trecho historico (ano antigo) p/ consulta de hoje"
+    if re.search(r"\b(na epoca|naquele ano|naquele periodo)\b", norm) \
+            and not marcador:
+        return "trecho historico (ano antigo) p/ consulta de hoje"
+    titulo_url = titulo_norm + " " + url_norm
+    if any(int(a) <= hoje.year - 2
+           for a in re.findall(r"\b(19\d{2}|20\d{2})\b", titulo_url)) \
+            and not marcador:
+        return "pagina historica (ano antigo) p/ consulta de hoje"
+    if marcador or _data_recente(norm, hoje):
+        return None
+    if _RE_ATUAL.search(titulo_url):
+        return None  # fonte/pagina atual: titulo ou url de hoje
+    corpo = normalizar(texto_pagina)
+    for m in re.finditer(
+            r"\b(atualizad[oa]|atualizacao|publicad[oa]|publicacao)\b", corpo):
+        if _data_recente(corpo[m.start():m.start() + 90], hoje):
+            return None  # pagina atualizada em data recente
+    return "trecho sem atualidade p/ consulta de hoje"
+
+
+
 def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                         buscar=None, abrir=None):
     """Pesquisa e confere a fonte. Nunca levanta erro."""
@@ -923,12 +1005,21 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
         # nao basta, horario 20h00 passou sem a taxa na sonda
         # 7775173634 (PR #443 exigia so \d).
         if re.search(r"\b(hoje|atual|agora)\b",
-                     normalizar(_consulta)) and \
-                not _trecho_tem_valor(trecho, _palavras):
-            res["tentativas"].append(
-                {"url": url[:200],
-                 "motivo": "trecho sem valor/data p/ consulta de hoje"})
-            continue
+                     normalizar(_consulta)):
+            if not _trecho_tem_valor(trecho, _palavras):
+                res["tentativas"].append(
+                    {"url": url[:200],
+                     "motivo": "trecho sem valor/data p/ consulta de hoje"})
+                continue
+            # Valor semantico de epoca errada nao prova hoje:
+            # pagina crise 2014 com Selic 14,25% passou na sonda.
+            motivo_temporal = _motivo_sem_atualidade(
+                trecho, str(pagina.get("titulo") or titulo), url_final,
+                str(pagina.get("texto") or ""))
+            if motivo_temporal:
+                res["tentativas"].append(
+                    {"url": url[:200], "motivo": motivo_temporal})
+                continue
         res.update({
             "ok": True, "url": url_final,
             "origem_trecho": "corpo_pagina",
