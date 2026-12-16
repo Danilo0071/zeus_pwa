@@ -28,7 +28,8 @@ class V8(unittest.TestCase):
     def test_encanador_e_termo_livre(self):
         self.assertEqual(zf.termo_local("encanador perto de mim"),"encanador")
         self.assertTrue(zf.eh_busca_local("preciso de um amolador de facas perto de mim"))
-        self.assertIn("amolador",zf.termo_local("preciso de um amolador de facas perto de mim"))
+        # v9: amolador canoniza para afiador (dicionario)
+        self.assertEqual(zf.termo_local("preciso de um amolador de facas perto de mim"),"afiador")
         def get(url,params=None,data=None):
             if "nominatim" in url:return[{"lat":"-19.46","lon":"-42.53"}]
             assert b"amolador" in data  # name~termo livre
