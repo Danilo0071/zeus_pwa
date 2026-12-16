@@ -20,6 +20,7 @@ Stdlib puro; buscar/abrir sao injetaveis para teste.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import unicodedata
 import urllib.error
@@ -193,20 +194,24 @@ def _buscar_bing_rss(consulta, limite, http_get=None):
     pagina anti-bot, o parser nao acha link nenhum e o indice fica
     vazio com qualquer consulta. O RSS do Bing devolve os mesmos
     resultados em XML.
+
+    Devolve (itens, erro): erro e curto e sem segredo, vazio quando
+    achou itens; senao "rede: <Tipo>", "HTTP <n>", "xml invalido" ou
+    "sem itens".
     """
     url = ("https://www.bing.com/search?q=%s&format=rss&count=%d"
            % (quote_plus(consulta), max(1, int(limite or 1))))
     get = http_get or _http_texto
     try:
         status, texto = get(url)
-    except Exception:  # noqa: BLE001 - fallback nunca derruba a rota
-        return []
-    if not texto or (status is not None and int(status) >= 400):
-        return []
+    except Exception as exc:  # noqa: BLE001 - fallback nunca derruba a rota
+        return [], "rede: %s" % type(exc).__name__
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
     try:
-        raiz = ElementTree.fromstring(texto)
+        raiz = ElementTree.fromstring(texto or "")
     except Exception:  # noqa: BLE001 - xml invalido = sem resultado
-        return []
+        return [], "xml invalido"
     itens = []
     for item in raiz.iter("item"):
         link = (item.findtext("link") or "").strip()
@@ -218,11 +223,70 @@ def _buscar_bing_rss(consulta, limite, http_get=None):
                       "descricao": descricao, "fonte": "bing-rss"})
         if len(itens) >= max(1, int(limite or 1)):
             break
-    return itens
+    if not itens:
+        return [], "sem itens"
+    return itens, ""
+
+
+def _buscar_ddg_api(consulta, limite, http_get=None):
+    """Terceira fonte: API oficial do DuckDuckGo (Instant Answer JSON).
+
+    Devolve (itens, erro). Le AbstractURL/AbstractText e RelatedTopics
+    (inclusive os topicos aninhados em Topics). Nunca levanta excecao.
+    """
+    url = ("https://api.duckduckgo.com/?q=%s&format=json&no_html=1"
+           "&skip_disambig=1" % quote_plus(consulta))
+    get = http_get or _http_texto
+    try:
+        status, texto = get(url)
+    except Exception as exc:  # noqa: BLE001 - fallback nunca derruba a rota
+        return [], "rede: %s" % type(exc).__name__
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
+    try:
+        dado = json.loads(texto or "")
+    except Exception:  # noqa: BLE001 - json invalido = sem resultado
+        return [], "json invalido"
+    if not isinstance(dado, dict):
+        return [], "json invalido"
+    max_itens = max(1, int(limite or 1))
+    itens = []
+
+    def _adicional(titulo, link, descricao):
+        if len(itens) >= max_itens:
+            return
+        if not _url_publica(link):
+            return
+        itens.append({"titulo": (titulo or link).strip()[:160],
+                      "url": link.strip(),
+                      "descricao": (descricao or "").strip(),
+                      "fonte": "ddg-api"})
+
+    abstract_url = str(dado.get("AbstractURL") or "").strip()
+    abstract_text = str(dado.get("AbstractText") or "").strip()
+    if abstract_url:
+        _adicional(str(dado.get("Heading") or "").strip()
+                   or abstract_text, abstract_url, abstract_text)
+
+    def _topicos(lista):
+        for topico in lista or []:
+            if not isinstance(topico, dict):
+                continue
+            if isinstance(topico.get("Topics"), list):
+                _topicos(topico.get("Topics"))
+                continue
+            texto = str(topico.get("Text") or "").strip()
+            link = str(topico.get("FirstURL") or "").strip()
+            _adicional(texto, link, texto)
+
+    _topicos(dado.get("RelatedTopics"))
+    if not itens:
+        return [], "sem itens"
+    return itens, ""
 
 
 def _buscar_padrao(consulta, limite):
-    """Indice publico: DuckDuckGo e, se vier vazio, RSS do Bing."""
+    """Indice publico: DuckDuckGo, depois Bing RSS, depois API DDG."""
     try:
         _nav = _navegador()
         achado = _nav.buscar_multi_motor(consulta, limite=limite,
@@ -234,11 +298,23 @@ def _buscar_padrao(consulta, limite):
         achado = {"termo": consulta, "resultados": [], "fontes": {},
                   "erros": {"indice": "formato invalido"}}
     if not (achado.get("resultados") or []):
-        extra = _buscar_bing_rss(consulta, limite)
+        fontes = achado.setdefault("fontes", {})
+        erros = achado.setdefault("erros", {})
+        extra, erro_bing = _buscar_bing_rss(consulta, limite)
+        fontes["bing-rss"] = {"ok": bool(extra),
+                              "n_resultados": len(extra)}
+        if erro_bing:
+            erros["bing-rss"] = erro_bing
         if extra:
             achado["resultados"] = extra
-            achado.setdefault("fontes", {})["bing-rss"] = {
-                "ok": True, "n_resultados": len(extra)}
+        else:
+            extra, erro_ddg = _buscar_ddg_api(consulta, limite)
+            fontes["ddg-api"] = {"ok": bool(extra),
+                                 "n_resultados": len(extra)}
+            if erro_ddg:
+                erros["ddg-api"] = erro_ddg
+            if extra:
+                achado["resultados"] = extra
     return achado
 
 
