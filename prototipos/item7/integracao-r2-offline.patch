@@ -1,0 +1,101 @@
+diff --git a/agentes/zeus_licoes.py b/agentes/zeus_licoes.py
+index d6f912c1..986cdecb 100644
+--- a/agentes/zeus_licoes.py
++++ b/agentes/zeus_licoes.py
+@@ -368,7 +368,7 @@ def _aplicar_registro(licoes, nova):
+ 
+ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
+                     regra_preventiva, origem="", resultado="aplicada",
+-                    caminho_local=None):
++                    caminho_local=None, r2_cas_store=None):
+     """Registra uma lição. Devolve o dict da lição ou None.
+ 
+     None quando: algum campo contém dado sensível, algum campo
+@@ -380,6 +380,9 @@ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
+     Fallback de arquivo local: SÓ quando b2_get e b2_put forem
+     ambos None E caminho_local for dado (para testes). Com B2
+     injetado, o arquivo local nunca é tocado.
++
++    Se r2_cas_store for injetado, ele é a autoridade exclusiva para esta
++    gravação; não há fallback nem espelhamento B2 sem CAS seguro.
+     """
+     problema = str(problema or "").strip()
+     causa_raiz = str(causa_raiz or "").strip()
+@@ -398,6 +401,23 @@ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
+             "causa_raiz": causa_raiz, "solucao_aplicada": solucao_aplicada,
+             "regra_preventiva": regra_preventiva, "data": _hoje_iso(),
+             "origem": origem, "resultado": resultado}
++    # Opt-in explícito: quando R2 CAS é injetado, ele é autoritativo.
++    # Falha nunca recua para B2/local: isso poderia confirmar gravação
++    # num backend obsoleto ou deixar a autoridade ambígua.
++    if r2_cas_store is not None:
++        try:
++            from zeus_r2_cas import KEY_LICOES, update_json_list_cas
++            saida = {}
++
++            def transformar(atuais):
++                mescladas, licao_salva = _aplicar_registro(atuais, nova)
++                saida["licao"] = licao_salva
++                return mescladas
++
++            update_json_list_cas(r2_cas_store, KEY_LICOES, transformar)
++            return saida.get("licao")
++        except Exception:
++            return None
+     if b2_get is None and b2_put is None and caminho_local:
+         try:
+             _, licao = _aplicar_registro(
+diff --git a/agentes/zeus_r2_espelho.py b/agentes/zeus_r2_espelho.py
+index 8a84f918..49c83967 100644
+--- a/agentes/zeus_r2_espelho.py
++++ b/agentes/zeus_r2_espelho.py
+@@ -838,7 +838,8 @@ def _chave_assinatura(secret_key, data_stamp):
+     return _hmac_sha256(k_servico, "aws4_request")
+ 
+ 
+-def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
++def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None,
++            headers_extra=None):
+     """Devolve os headers da requisição assinada (sem enviar nada).
+ 
+     ``agora``: struct_time UTC (só para testes — sem ele, usa o relógio).
+@@ -861,10 +862,19 @@ def _assinar(method, url, cfg, corpo=b"", ctype=None, params=None, agora=None):
+                    urllib.parse.quote(str(v), safe="-_.~"))
+         for k, v in sorted(consulta.items()))
+     hash_payload = _sha256_hex(corpo or b"")
+-    headers_canonicos = (
+-        "host:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n"
+-        % (partes.netloc, hash_payload, amz_data))
+-    headers_assinados = "host;x-amz-content-sha256;x-amz-date"
++    # Assina também os cabeçalhos condicionais, para que um proxy não
++    # possa removê-los/alterá-los sem invalidar SigV4.
++    canon = {
++        "host": partes.netloc.strip(),
++        "x-amz-content-sha256": hash_payload,
++        "x-amz-date": amz_data,
++    }
++    for nome, valor in (headers_extra or {}).items():
++        canon[str(nome).strip().lower()] = " ".join(str(valor).strip().split())
++    nomes_assinados = sorted(canon)
++    headers_canonicos = "".join("%s:%s\n" % (k, canon[k])
++                                 for k in nomes_assinados)
++    headers_assinados = ";".join(nomes_assinados)
+     req_canonica = "\n".join([
+         method, uri_canonico, query_canonica, headers_canonicos,
+         headers_assinados, hash_payload])
+@@ -916,11 +926,13 @@ def _http(method, url, headers, dados=None, timeout=10):
+ 
+ 
+ def _req(method, chave_ou_url, cfg, corpo=b"", ctype=None, params=None,
+-         timeout=10, url_direta=False):
++         timeout=10, url_direta=False, headers_extra=None):
+     """Requisição assinada. Devolve (status, headers, corpo)."""
+     url = chave_ou_url if url_direta else _url_objeto(cfg, chave_ou_url)
+     headers, url_final = _assinar(method, url, cfg, corpo=corpo,
+-                                  ctype=ctype, params=params)
++                                  ctype=ctype, params=params,
++                                  headers_extra=headers_extra)
++    headers.update(headers_extra or {})
+     return _http(method, url_final, headers, dados=corpo or None, timeout=timeout)
+ 
+ 
