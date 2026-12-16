@@ -693,7 +693,9 @@ def _zf_guard_factual(prompt, resposta):
     preco sem fonte nao sai — busca com fonte antes de entregar."""
     try:
         from agentes import zeus_factual as _fat
-        return _fat.aplicar_guard(prompt, resposta)
+        return _fat.aplicar_guard(
+            prompt, resposta,
+            chat_id=st.session_state.get("session_id", "app"))
     except Exception:
         return resposta
 
@@ -4180,11 +4182,8 @@ def sincronizar_e_responder_telegram(responder_fn=None) -> int:
                 ctx_web = f"[erro busca web: {type(e_web).__name__}: {e_web}]"
                 fonte = "Diagnóstico"
         if ctx_web and ctx_web.strip():
-            response = (
-                "🌐 As IAs não responderam. Busquei na internet por conta própria:\n\n"
-                + ctx_web[:3800]
-                + f"\n\n(Fonte: {fonte})"
-            )
+            response = "\n".join(ctx_web.splitlines()[:3])[:600] \
+                + "\nQuer o link?"
             ok = True
             prov = "Web Search (autônomo)"
             fonte_web = fonte
@@ -4192,11 +4191,8 @@ def sincronizar_e_responder_telegram(responder_fn=None) -> int:
         else:
             ctx2 = _search_ddg("explicação " + prompt[:200], n=4)
             if ctx2 and ctx2.strip():
-                response = (
-                    "🌐 Busca na web (alternativa):\n\n"
-                    + ctx2[:3500]
-                    + "\n\n(Fonte: Web aberta)"
-                )
+                response = "\n".join(ctx2.splitlines()[:3])[:600] \
+                    + "\nQuer o link?"
                 ok = True
                 prov = "Web Search (alternativa)"
                 fonte_web = "Web aberta"
@@ -4841,7 +4837,8 @@ _REGRAS_WEB_LIVRE = (
     "INSTRUÇÕES DE RESPOSTA:\n"
     "1. Priorize os fatos presentes em [DADOS DA INTERNET] quando houver resultados relevantes.\n"
     "2. Se [DADOS DA INTERNET] estiver vazio, incompleto ou não trouxer a resposta exata, responda livremente usando seu conhecimento geral (LLMs) de forma clara e útil, sem dizer que falhou ou travou.\n"
-    "3. Nunca invente URLs que não estejam no texto; se citar links, use apenas os que aparecerem.\n"
+    "3. Nunca invente URLs. Link/endereço/fonte só se o Danilo pedir; sem pedido, ofereça no fim.\n"
+    "5. Formato curto sempre: só a informação pedida, conversando, no máximo 3 itens/linhas; nada de página inteira, dump técnico ou encher de leitura.\n"
     "4. A regra 2 NÃO vale para dados pessoais do Danilo (saldo, trades, resultados, ganhos/perdas e histórico do trader): se o dado não estiver no contexto, diga que não tem esse dado aqui — sem inventar números, sem afirmar que procurou no repositório GitHub e sem pedir que ele indique onde os dados estão.\n"
 )
 
@@ -8942,6 +8939,9 @@ def _zf_b2_exec(fn_s3):
 
 
 def zf_b2_put_v2(chave: str, dados: bytes | str, ctype: str = "application/octet-stream"):
+    # Item 7: app nao e escritor canonico de licoes; recusa dura
+    if str(chave) == "memoria/licoes.json":
+        return False, "Recusado (item 7): memoria/licoes.json so pelo escritor canonico uniao B2+R2 + CAS"
     body = dados.encode("utf-8") if isinstance(dados, str) else dados
     # REGRA B2 (§7.1): portão antes de qualquer put.
     try:
@@ -11062,6 +11062,27 @@ def processar_prompt(prompt):
         st.session_state.last_info = "🕐 Hora certa"
         return _hora_det
 
+    # CODIGO-ARQUIVO (16/12 v4): pedido de codigo/script/Python
+    # NUNCA vira imagem (caso Pollinations). Gera .py conferido no
+    # py_compile e guarda p/ download_button no fluxo do chat.
+    try:
+        from agentes import zeus_codigo_arquivo as _cod4
+        _res_cod = _cod4.gerar(prompt, llm_fn=_zf_busca_profunda_llm)
+    except Exception:
+        _res_cod = None
+    if _res_cod is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _res_cod["texto"]})
+        add_message(sid, "assistant", _res_cod["texto"])
+        if _res_cod.get("ok"):
+            st.session_state["zeus_codigo_arquivo"] = (
+                _res_cod["nome"], _res_cod["bytes"], _res_cod["codigo"])
+        st.session_state.last_info = "Codigo Python (.py)"
+        return _res_cod["texto"]
+
     # FOTO+EDICAO deterministico (13/12): foto anexada/pendente +
     # pedido (troca fundo, melhora, remove objeto) vai DIRETO pro
     # editor existente e entrega a foto no chat; sem foto, pede
@@ -11084,7 +11105,8 @@ def processar_prompt(prompt):
     # Open-Meteo / busca com fonte item 9) ANTES da LLM.
     try:
         from agentes import zeus_factual as _fat
-        _resp_fat = _fat.responder(prompt)
+        _resp_fat = _fat.responder(
+            prompt, chat_id=st.session_state.get('session_id','app'))
     except Exception:
         _resp_fat = None
     if _resp_fat is not None:
@@ -11096,27 +11118,6 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", _resp_fat)
         st.session_state.last_info = "Factual com fonte"
         return _resp_fat
-
-    # ITEM 32 — Visao combinada camera do iPhone + RuView na mesma
-    # tela. ANTES de camera celular/RuView separados: o pedido junto
-    # ("camera com ruview") nao pode cair num dos dois sozinho.
-    try:
-        from agentes import zeus_visao_combinada as _vc32
-        _resp_vc = _vc32.responder(
-            prompt,
-            server_url=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
-            token=_zf_secret_limpo("RUVIEW_API_TOKEN", ""))
-    except Exception:
-        _resp_vc = None
-    if _resp_vc is not None:
-        sid = st.session_state.session_id
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append(
-            {"role": "assistant", "content": _resp_vc})
-        add_message(sid, "assistant", _resp_vc)
-        st.session_state.last_info = "📱📡 Câmera + RuView"
-        return _resp_vc
 
     # ITEM 32 — Camera do proprio celular (getUserMedia local).
     # Antes da Camera IP: "camera do celular/frontal/traseira" e o
@@ -11158,26 +11159,6 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", _resp_cam)
         st.session_state.last_info = "🎥 Câmera IP"
         return _resp_cam
-
-    # ITEM 32 — RuView ao vivo por linguagem natural (sensor ESP32-S3
-    # + servidor RuView; celular so visualiza, iPhone nao le CSI).
-    try:
-        from agentes import zeus_ruview as _rv32
-        _resp_rv = _rv32.responder(
-            prompt,
-            server_url=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
-            token=_zf_secret_limpo("RUVIEW_API_TOKEN", ""))
-    except Exception:
-        _resp_rv = None
-    if _resp_rv is not None:
-        sid = st.session_state.session_id
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        add_message(sid, "user", prompt)
-        st.session_state.messages.append(
-            {"role": "assistant", "content": _resp_rv})
-        add_message(sid, "assistant", _resp_rv)
-        st.session_state.last_info = "📡 RuView"
-        return _resp_rv
 
     # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
     # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
@@ -11817,88 +11798,6 @@ with st.sidebar:
                 use_container_width=True,
             )
     model_choice = st.selectbox("🧠 Modelo LLM", PROVIDERS, index=0, key="model_sel")
-    # ITEM 32 — Visao combinada: camera do iPhone de fundo, overlay
-    # RuView por cima quando sensor/servidor conectados, painel ao
-    # lado. Sem sensor: camera + "RuView aguardando sensor" honesto.
-    with st.expander("📱📡 Câmera + RuView (item 32)", expanded=False):
-        _vc_lado = st.selectbox(
-            "Câmera", ["traseira", "frontal"], key="visao_combinada_lado")
-        _vc_url = st.text_input(
-            "URL do servidor RuView",
-            value=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
-            placeholder="http://192.168.0.50:3000 ou https://seu-tunel",
-            key="visao_combinada_ruview_url")
-        _vc_tok = st.text_input(
-            "Token do RuView (se tiver)", type="password",
-            value=_zf_secret_limpo("RUVIEW_API_TOKEN", ""),
-            key="visao_combinada_ruview_token")
-        _vc_ws = st.text_input(
-            "WebSocket RuView (opcional)",
-            value=_zf_secret_limpo("RUVIEW_WS_URL", ""),
-            placeholder="ws://192.168.0.50:3001/ws/sensing ou wss://seu-tunel/ws/sensing",
-            key="visao_combinada_ruview_ws")
-        _vc_ip = st.text_input(
-            "IP Tailscale do celular (opcional, só identificação)",
-            value=_zf_secret_limpo("CAMERA_CELULAR_TAILSCALE_IP", ""),
-            placeholder="100.x.x.x",
-            key="visao_combinada_tailscale_ip")
-        st.caption("Uma tela só: câmera do iPhone ao vivo de fundo, "
-                   "RuView desenhado por cima e painel ao lado. Abrir "
-                   "a câmera não liga o RuView — sem sensor ESP32-S3 + "
-                   "servidor, aparece só a câmera e o aviso de sensor "
-                   "aguardando, sem inventar pose/presença.")
-        if st.button("▶️ Abrir câmera + RuView", key="visao_combinada_ver"):
-            st.session_state["visao_combinada_aberto"] = True
-        if st.session_state.get("visao_combinada_aberto"):
-            try:
-                from agentes import zeus_visao_combinada as _vc
-                if not _vc_url.strip():
-                    st.warning("RuView aguardando sensor: sem URL do "
-                               "servidor, a tela abre só com a câmera.")
-                components.html(
-                    _vc.html_ao_vivo(_vc_url, _vc_ws, _vc_tok,
-                                     _vc_lado, _vc_ip),
-                    height=900, scrolling=False)
-            except Exception as _e:
-                st.error("Câmera + RuView: %s" % type(_e).__name__)
-    # ITEM 32 — RuView ao vivo: sensor ESP32-S3 le CSI e manda pro
-    # servidor RuView; o celular visualiza (LAN ou tunel HTTPS/WSS).
-    with st.expander("📡 RuView ao vivo (item 32)", expanded=False):
-        _rv_url = st.text_input(
-            "URL do servidor RuView",
-            value=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
-            placeholder="http://192.168.0.50:3000 ou https://seu-tunel",
-            key="ruview_url")
-        _rv_tok = st.text_input(
-            "Token do RuView (se tiver)", type="password",
-            value=_zf_secret_limpo("RUVIEW_API_TOKEN", ""),
-            key="ruview_token")
-        _rv_ws = st.text_input(
-            "WebSocket (opcional)", value=_zf_secret_limpo("RUVIEW_WS_URL", ""),
-            placeholder="ws://192.168.0.50:3001/ws/sensing ou wss://seu-tunel/ws/sensing",
-            key="ruview_ws")
-        st.caption("Quem lê o Wi-Fi é o sensor ESP32-S3 + servidor RuView; "
-                   "o celular só mostra a imagem. De qualquer Wi-Fi: servidor "
-                   "acessível por túnel HTTPS/WSS ou VPN (app HTTPS bloqueia "
-                   "ws/http de rede local). Na mesma rede, use o IP local.")
-        if st.button("▶️ Ver RuView ao vivo", key="ruview_ver"):
-            st.session_state["ruview_aberto"] = True
-        if st.session_state.get("ruview_aberto"):
-            try:
-                from agentes import zeus_ruview as _rv
-                _rv_st = _rv.status(_rv_url, _rv_tok)
-                if _rv_st.get("ok"):
-                    st.success("Servidor RuView respondendo.")
-                else:
-                    st.warning("Servidor não respondeu (%s) — confira servidor/rede."
-                               % _rv_st.get("motivo", "?"))
-                components.html(_rv.html_ao_vivo(_rv_url, _rv_ws, _rv_tok),
-                                height=520, scrolling=False)
-                _eps = _rv.endpoints(_rv_url)
-                if _eps:
-                    st.markdown("[Abrir a interface completa do RuView](%s)" % _eps["ui"])
-            except Exception as _e:
-                st.error("RuView: %s" % type(_e).__name__)
     # ITEM 32 — Camera IP ao vivo via Tailscale (snapshot/MJPEG/HLS;
     # RTSP via ponte go2rtc/ffmpeg). Celular visualiza de qualquer Wi-Fi.
     with st.expander("🎥 Câmera IP ao vivo (item 32)", expanded=False):
@@ -12150,6 +12049,18 @@ if _pendentes_ponte and _ponte_muse is not None:
 # junto -- a midia some no proximo rerun e o botao e o jeito de o
 # Danilo guardar o arquivo. Sem prometer HD: a qualidade e a do
 # modelo (Wan gratuito = video curto, resolucao modesta).
+# CODIGO-ARQUIVO (16/12 v4): .py gerado no chat com download junto.
+_codigo_arquivo = st.session_state.pop("zeus_codigo_arquivo", None)
+if _codigo_arquivo:
+    try:
+        _nome_cod, _bytes_cod, _texto_cod = _codigo_arquivo
+        # v12: so arquivo p/ baixar; codigo inteiro so se pedir mostrar.
+        st.download_button("⬇️ Baixar " + _nome_cod, _bytes_cod,
+                           file_name=_nome_cod, mime="text/x-python",
+                           key="dl_codigo_arquivo")
+    except Exception:
+        pass
+
 _midia_cerebro = st.session_state.pop("cerebro_midia", None)
 if _midia_cerebro:
     try:

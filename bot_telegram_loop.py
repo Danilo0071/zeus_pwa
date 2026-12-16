@@ -1262,6 +1262,16 @@ def _b2_salvar_b2(nome_arquivo, dados):
 
 
 def b2_salvar(nome_arquivo, dados):
+    # Item 7: memoria/licoes.json so pelo escritor canonico (uniao B2+R2 + CAS)
+    if str(nome_arquivo) == "memoria/licoes.json":
+        try:
+            from zeus_b2_regra import escrita_canonica_licoes_ativa
+            _canonica = bool(escrita_canonica_licoes_ativa())
+        except Exception:
+            _canonica = False
+        if not _canonica:
+            log("[Item7] RECUSADO memoria/licoes.json fora do CAS")
+            return False
     # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
     # A recusa é POLÍTICA: não cai para o R2 — a allowlist vale nos dois lados.
     try:
@@ -10242,6 +10252,24 @@ def _tg_enviar_midia(midia_bytes, mime, chat_id):
         return False
 
 
+def _tg_enviar_documento(nome, dados, chat_id):
+    """Envia arquivo .py como documento Telegram (sendDocument)."""
+    destino = str(chat_id or TG_CHAT_ID).strip()
+    if not TG_TOKEN or not destino or not dados:
+        return False
+    try:
+        r = requests.post(
+            "https://api.telegram.org/bot%s/sendDocument" % TG_TOKEN,
+            data={"chat_id": destino},
+            files={"document": (nome or "zeus_codigo.py", dados,
+                                "text/x-python")},
+            timeout=(4, 60))
+        return r.status_code == 200 and bool((r.json() or {}).get("ok"))
+    except Exception as e:
+        log("[Codigo] Falha ao enviar documento: %s" % e)
+        return False
+
+
 def _tg_voz_resumo_para_fala(texto):
     """Texto que vai para a voz: a mensagem inteira, ou o resumo falado.
 
@@ -18794,11 +18822,11 @@ def _loop_tarefas_executar_bot(texto, chat_id):
         return "🔁 Loop de tarefas concluído."
 
 
-def _guard_factual_bot(texto, resposta):
-    """Guard anti-bloqueador (16/12 v2), mesmo do app."""
+def _guard_factual_bot(texto, resposta, chat_id=None):
+    """Guard anti-bloqueador (16/12 v2/v13 contexto), mesmo do app."""
     try:
         from agentes import zeus_factual as _fat
-        return _fat.aplicar_guard(texto, resposta)
+        return _fat.aplicar_guard(texto, resposta, chat_id=chat_id)
     except Exception:
         return resposta
 
@@ -18818,7 +18846,8 @@ def _assistente_responder(texto, chat_id):
         _resp_ar = _assistente_responder_interno(texto, chat_id)
         if _resp_ar:
             return _guard_factual_bot(
-                texto, _assistente_anti_recusa(texto, _resp_ar, chat_id))
+                texto, _assistente_anti_recusa(texto, _resp_ar, chat_id),
+                chat_id=chat_id)
         return _resp_ar
     except Exception as exc:
         try:
@@ -18842,6 +18871,13 @@ def _ponte_classificar_tipo(texto, chat_id=None):
     markdown de imagem. A primeira semente que casa decide (ordem de
     SEMENTES) — a mesma ordem em que o resolver tenta os executores.
     Nunca levanta (devolve None na duvida)."""
+    try:
+        # CODIGO-ARQUIVO (16/12 v4): codigo nunca e imagem/ponte.
+        from agentes import zeus_codigo_arquivo as _cod4
+        if _cod4.eh_pedido_codigo(texto):
+            return None
+    except Exception:
+        pass
     try:
         # IMAGEM-NATURAL (item 6): linguagem livre — o classificador
         # entende "busca na internet", "no banana", "desse jeito".
@@ -18988,10 +19024,28 @@ def _assistente_responder_interno(texto, chat_id):
     if _bronca_det:
         return _bronca_det
 
+    # CODIGO-ARQUIVO (16/12 v4): codigo/script/Python vira .py
+    # conferido + sendDocument, NUNCA imagem Pollinations.
+    try:
+        from agentes import zeus_codigo_arquivo as _cod4
+        _res_cod = _cod4.gerar(texto, llm_fn=_assistente_llm_fn)
+    except Exception:
+        _res_cod = None
+    if _res_cod is not None:
+        if _res_cod.get("ok"):
+            if _tg_enviar_documento(_res_cod["nome"],
+                                    _res_cod["bytes"], chat_id):
+                return ("Pronto: enviei o arquivo %s acima. "
+                        "Quer que eu mostre o código aqui?"
+                        % _res_cod["nome"])
+            return ("Gerei o código, mas o Telegram recusou o "
+                    "arquivo. Quer que eu mostre o código aqui?")
+        return _res_cod["texto"]
+
     # FACTUAL/ATUAL (16/12): clima/busca com fonte antes da LLM.
     try:
         from agentes import zeus_factual as _fat
-        _resp_fat = _fat.responder(texto)
+        _resp_fat = _fat.responder(texto, chat_id=chat_id)
     except Exception:
         _resp_fat = None
     if _resp_fat is not None:

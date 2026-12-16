@@ -319,6 +319,11 @@ class ClienteB2:
             return False, corpo
 
     def put(self, chave, dados):
+        # Item 7: monitor nao grava licoes; recusa dura mesmo se
+        # a regra B2 falhar ao importar.
+        if str(chave) == "memoria/licoes.json":
+            _log("[Item7] RECUSADO memoria/licoes.json fora do CAS")
+            return False
         # REGRA B2 (§7.1): portão antes de qualquer put. A recusa é
         # POLÍTICA: não cai para o R2 — a allowlist vale nos dois lados.
         try:
