@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-122411-808F",
+  "criado_em": "2026-12-16T12:24:11-03:00",
+  "criado_ts": 1797434651.8710673,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo FILUSDT #12 1797434651",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, FILUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "FILUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -0.666683576,
+    "stop_usdt": -0.935769,
+    "r_usdt": 1.871538,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797434651,
+    "seq": 12
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
