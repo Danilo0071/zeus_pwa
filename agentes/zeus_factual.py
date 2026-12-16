@@ -121,6 +121,8 @@ def eh_factual_atual(texto):
         return False
     if any(f in n for f in _FORTES):
         return True
+    if eh_busca_local(texto):
+        return True
     if any(t in n for t in _TEMPORAIS) and any(p in n for p in _PERGUNTA):
         return True
     return False
@@ -223,6 +225,175 @@ def _resposta_local_osm(texto,buscar_local=None):
                   "agora — confirma na loja, não vou inventar número.")
     return "\n".join(linhas)
 
+# --- v7: busca local generica (16/12) ---
+# Nao so joalheria: qualquer loja/produto/servico/noticia local.
+# Variantes web + Marketplace + Instagram + noticias + OSM/mapa.
+# Sem login, sem inventar preco: bloqueado vira link publico de
+# busca montado + resultados web/OSM com fonte.
+_CATEGORIAS = {
+ "joalheria": ("joalheria","alianca","ouro"),
+ "tenis": ("tenis","sapato","calcado","sneaker"),
+ "mecanico": ("mecanico","oficina","auto eletrica","borracharia"),
+ "farmacia": ("farmacia","remedio"),
+ "supermercado": ("supermercado","mercado","mercearia"),
+ "padaria": ("padaria","pao"),
+ "restaurante": ("restaurante","pizzaria","lanchonete","comida","almoco"),
+ "barbearia": ("barbearia","barbeiro","salao de beleza","cabeleireiro"),
+ "pet shop": ("pet shop","petshop","veterinario","racao"),
+ "celular": ("celular","smartphone","iphone","eletronico"),
+ "roupa": ("roupa","camisa","vestido","moda"),
+ "movel": ("movel","moveis","sofa","geladeira","fogao"),
+ "material de construcao": ("material de construcao","cimento","tinta"),
+ "dentista": ("dentista","clinica odontologica"),
+ "academia": ("academia","musculacao"),
+}
+_OSM_TAGS = {
+ "joalheria": '["shop"~"jewellery|gold"]',
+ "tenis": '["shop"="shoes"]',
+ "mecanico": '["shop"="car_repair"]',
+ "farmacia": '["amenity"="pharmacy"]',
+ "supermercado": '["shop"~"supermarket|convenience"]',
+ "padaria": '["shop"="bakery"]',
+ "restaurante": '["amenity"~"restaurant|fast_food"]',
+ "barbearia": '["shop"="hairdresser"]',
+ "pet shop": '["shop"="pet"]',
+ "celular": '["shop"="mobile_phone"]',
+ "roupa": '["shop"="clothes"]',
+ "movel": '["shop"="furniture"]',
+ "material de construcao": '["shop"~"doityourself|hardware"]',
+ "dentista": '["amenity"="dentist"]',
+ "academia": '["leisure"="fitness_centre"]',
+}
+_LOCAL_SINAIS = ("loja","lojas","onde comprar","comprar","vende","vendem",
+ "marketplace","instagram","perto de mim","perto daqui","na cidade",
+ "servico","conserto","assistencia","entrega","delivery","preco")
+
+def categoria_local(texto):
+    n=_norm(normalizar_cidade(texto))
+    for cat, chaves in _CATEGORIAS.items():
+        if any(k in n for k in chaves):
+            return cat
+    return None
+
+def eh_noticia_local(texto):
+    n=_norm(normalizar_cidade(texto))
+    return (any(k in n for k in ("noticia","manchete","aconteceu",
+            "o que ta rolando","o que esta rolando"))
+            and any(k in n for k in ("ipatinga","patinga","cidade",
+            "local","regiao","vale do aco")))
+
+def eh_busca_local(texto):
+    n=_norm(normalizar_cidade(texto))
+    if eh_noticia_local(texto):
+        return True
+    if categoria_local(texto) and any(
+            k in n for k in _LOCAL_SINAIS+("ipatinga","patinga",
+            "melhor","melhores","busca","procura","acha","encontra")):
+        return True
+    if any(k in n for k in ("marketplace","instagram")) and any(
+            k in n for k in ("comprar","loja","preco","vende","busca",
+            "procura","acha")):
+        return True
+    return False
+
+def termo_local(texto):
+    cat=categoria_local(texto)
+    if cat:
+        return cat
+    n=_norm(normalizar_cidade(texto))
+    for lixo in ("busca","procura","acha","encontra","loja de","lojas de",
+                 "onde comprar","comprar","melhor","melhores","preco",
+                 "marketplace","instagram","facebook","em ipatinga",
+                 "ipatinga","pra mim","para mim","quero","me traz"):
+        n=n.replace(lixo," ")
+    return re.sub(r"\s+"," ",n).strip(" ?.!") or "lojas"
+
+def variantes_busca_local(texto):
+    cidade=_cidade_local(_norm(normalizar_cidade(texto)))
+    if eh_noticia_local(texto):
+        return ["notícias %s hoje"%cidade,
+                "manchetes %s hoje"%cidade,
+                "%s acontecimentos hoje"%cidade]
+    termo=termo_local(texto)
+    base=variantes_consulta(texto) if termo=="joalheria" else [
+        "%s %s"%(termo,cidade), "loja %s %s centro"%(termo,cidade)]
+    return base+[
+        "site:facebook.com/marketplace %s %s"%(termo,cidade),
+        "site:instagram.com %s %s"%(termo,cidade)]
+
+def links_busca_publica(texto):
+    cidade=_cidade_local(_norm(normalizar_cidade(texto)))
+    termo=termo_local(texto)
+    q=urllib.parse.quote_plus("%s %s"%(termo,cidade))
+    return ("🔗 Busca pública (sem login da minha parte; se pedir "
+            "login, abre no seu aparelho — não invento anúncio/preço):\n"
+            "• Marketplace: https://www.facebook.com/marketplace/"
+            "search/?query=%s\n"
+            "• Instagram: https://www.instagram.com/explore/search/"
+            "keyword/?q=%s" % (q,q))
+
+def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
+    """OSM generico por categoria (ou nome), sem chave."""
+    get=get or _osm_get
+    filtro=_OSM_TAGS.get(termo)
+    if not filtro:
+        filtro='["name"~"%s",i]'%re.escape(termo)
+    try:
+        geo=get("https://nominatim.openstreetmap.org/search",
+                {"q":cidade,"format":"json","limit":1})
+        if not geo:
+            return []
+        lat,lon=float(geo[0]["lat"]),float(geo[0]["lon"])
+        q=('[out:json][timeout:10];(node%s(around:8000,%f,%f);'
+           'way%s(around:8000,%f,%f););out center tags 15;'
+           %(filtro,lat,lon,filtro,lat,lon))
+        dados=get("https://overpass-api.de/api/interpreter",
+                  data=urllib.parse.urlencode({"data":q}).encode())
+    except Exception as exc:
+        log.warning("N::OSM=falhou erro=%r",exc)
+        return []
+    out=[]
+    for el in (dados or {}).get("elements",[]):
+        tags=el.get("tags") or {}
+        nome=(tags.get("name") or "").strip()
+        if not nome:
+            continue
+        partes=[tags.get("addr:street"),tags.get("addr:housenumber"),
+                tags.get("addr:suburb"),tags.get("addr:city")]
+        item={"nome":nome,
+              "endereco":", ".join(str(x) for x in partes if x),
+              "fonte":"https://www.openstreetmap.org/%s/%s"
+                      %(el.get("type","node"),el.get("id",""))}
+        if item not in out:
+            out.append(item)
+    return out[:10]
+
+def _resposta_local_generica(texto,buscar_local=None):
+    cidade=_cidade_local(_norm(normalizar_cidade(texto)))
+    termo=termo_local(texto)
+    fn=buscar_local or buscar_locais_osm
+    try:
+        lojas=fn(termo,cidade)
+    except TypeError:
+        lojas=fn(cidade)  # compat v6 lambda(cidade)
+    linhas=[]
+    if lojas:
+        linhas.append("📍 %s em %s (OpenStreetMap, sem chave):"
+                      %(termo.capitalize(),cidade))
+        for loja in lojas:
+            linha="• %s"%loja["nome"]
+            if loja.get("endereco"):
+                linha+=" — "+loja["endereco"]
+            linha+="\n  Fonte: "+loja["fonte"]
+            linhas.append(linha)
+        linhas.append("Preço: sem preço conferido agora — confirma "
+                      "na loja, não vou inventar número.")
+    else:
+        linhas.append("📍 Não conferi %s em %s no mapa agora."
+                      %(termo,cidade))
+    linhas.append(links_busca_publica(texto))
+    return "\n".join(linhas)
+
 
 def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None):
     """None = conversa normal. Texto = resposta factual com fonte
@@ -251,7 +422,8 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None):
             return resp
     except Exception:
         pass
-    variantes=variantes_consulta(texto)
+    variantes=(variantes_busca_local(texto) if eh_busca_local(texto)
+               else variantes_consulta(texto))
     _dark = "dark web" in _norm(texto) or "deep web" in _norm(texto)
     if _dark:
         variantes=[v if "noticia" in _norm(v) else v+" noticias recentes"
@@ -274,6 +446,8 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None):
             continue
         if isinstance(res, dict) and res.get("ok"):
             saida = formatar(res)
+            if eh_busca_local(texto) and not eh_noticia_local(texto):
+                saida = saida + "\n" + links_busca_publica(texto)
             if _dark:
                 saida = ("🕵️ Pesquisa de leitura/reportagem sobre dark "
                          "web (fontes públicas, sem entrar em marketplace "
@@ -289,11 +463,8 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None):
 def _falha_limpa(consulta,texto,buscar_local=None):
     """Erro do usuario: 2 linhas limpas. Comercio local ainda
     entrega joalherias OSM; preco so com fonte."""
-    n=_norm(normalizar_cidade(texto))
-    if any(k in n for k in ("joalheria","alianca","ouro")):
-        local=_resposta_local_osm(texto,buscar_local)
-        if local:
-            return local
+    if eh_busca_local(texto) and not eh_noticia_local(texto):
+        return _resposta_local_generica(texto,buscar_local)
     return ("🔎 Busquei %r, mas nenhuma fonte conferiu agora.\n"
             "Não vou inventar número — tenta de novo em instantes."
             % consulta)
