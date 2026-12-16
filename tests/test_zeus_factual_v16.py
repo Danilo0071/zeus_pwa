@@ -48,16 +48,22 @@ class TestRetryFactual(unittest.TestCase):
             consultas.append(consulta)
             return {"ok": False, "erro": "sem itens"}
 
-        resp2 = fat.responder(
-            "Sim", pesquisar=rapido, formatar=lambda r: "",
-            buscar_local=lambda *a: [{"nome": "Joalheria Teste"}],
-            chat_id="v16-sim", prazo_seg=5)
-        # Repetiu a busca do ouro (consultas de joalheria/ouro),
-        # nao propostas MIS nem conversa generica.
-        self.assertTrue(consultas)
-        self.assertTrue(any("joalheria" in c.lower()
-                            or "ouro" in c.lower()
-                            for c in consultas), consultas)
+        # v20: retry repete pelo caminho direto do ouro
+        import time as _t
+        bid = 680.0 * fat._OURO_ONCA_G
+        fat._OURO_CACHE.clear()
+        fat._OURO_GET_JSON = lambda url, t: {
+            "XAUBRL": {"bid": str(bid), "ask": str(bid),
+                       "timestamp": str(int(_t.time()))}}
+        try:
+            resp2 = fat.responder(
+                "Sim", pesquisar=rapido, formatar=lambda r: "",
+                buscar_local=lambda *a: [{"nome": "Joalheria Teste"}],
+                chat_id="v16-sim", prazo_seg=5)
+        finally:
+            fat._OURO_GET_JSON = None
+            fat._OURO_CACHE.clear()
+        self.assertIn("Ouro hoje: R$ 680,00/g", resp2)
         self.assertIn("Joalheria Teste", resp2)
         self.assertIn("sem preço conferido", resp2)
         self.assertNotIn("propostas pendentes", resp2)

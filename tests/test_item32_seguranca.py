@@ -34,9 +34,9 @@ def test_nmap_comando_seguro_sem_shell():
     def runner(cmd, timeout):
         cmds.append(cmd)
         return SimpleNamespace(returncode=0, stdout="22/tcp open ssh", stderr="")
-    resp = seg.responder("escaneia meu servidor 192.168.0.10", runner=runner, env={})
+    resp = seg.responder("escaneia meu servidor 8.8.8.8", runner=runner, env={})
     assert "22/tcp" in resp
-    assert cmds[0][0] == "nmap" and cmds[0][-1] == "192.168.0.10"
+    assert cmds[0][0] == "nmap" and cmds[0][-1] == "8.8.8.8"
     assert not any(";" in a or "&&" in a for a in cmds[0])
 
 

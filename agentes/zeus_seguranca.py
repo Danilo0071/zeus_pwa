@@ -31,6 +31,7 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import time as _time
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -342,17 +343,84 @@ def _osint(alvo, http_get):
     return "\n".join(linhas)
 
 
-def responder(texto, runner=None, env=None, http_get=None):
+# v20: contexto por chat. Caso vivo 18:47: "escaneia minha rede"
+# pediu alvo, Danilo mandou o IP do roteador e caiu na pesquisa
+# generica. Agora o pedido pendente guarda ferramenta+autorizacao
+# e o IP solto na proxima mensagem roteia de volta p/ seguranca.
+_PENDENTE = {}
+_PENDENTE_TTL = 1800
+
+
+def _chave_chat(chat_id):
+    return str(chat_id) if chat_id is not None else "padrao"
+
+
+def _salvar_pendente(chat_id, ferramenta, autorizado):
+    _PENDENTE[_chave_chat(chat_id)] = {
+        "ferramenta": ferramenta, "autorizado": bool(autorizado),
+        "quando": _time.time()}
+
+
+def pendente(chat_id=None):
+    reg = _PENDENTE.get(_chave_chat(chat_id))
+    if not reg or _time.time() - reg.get("quando", 0) > _PENDENTE_TTL:
+        _PENDENTE.pop(_chave_chat(chat_id), None)
+        return None
+    return dict(reg)
+
+
+def _ip_privado(alvo):
+    host = _host_de(alvo or "")
+    try:
+        ip = ipaddress.ip_address(host or "")
+    except ValueError:
+        return False
+    return bool(ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_reserved or ip.is_unspecified)
+
+
+def _resposta_ip_privado(alvo):
+    return ("Esse IP (%s) é da sua rede de casa, e eu rodo num "
+            "servidor fora dela — não enxergo os aparelhos daí "
+            "nem vou inventar a lista. Pra eu escanear sua rede: "
+            "conecta o servidor no seu Tailscale (aí me passa o IP "
+            "100.x do aparelho) ou roda a varredura pelo celular/"
+            "PC na rede e me manda o resultado que eu analiso."
+            % _host_de(alvo))
+
+
+def responder(texto, runner=None, env=None, http_get=None, chat_id=None):
     """Resposta do item 32 ou None (conversa normal segue o fluxo)."""
     det = detectar_intencao(texto)
     if not det:
-        return None
+        # IP/dominio solto respondendo ao pedido de alvo pendente.
+        pend = pendente(chat_id)
+        alvo_solto = _extrair_alvo(texto)
+        if pend and alvo_solto and len((texto or "").split()) <= 3:
+            det = {"ferramenta": pend["ferramenta"], "alvo": alvo_solto,
+                   "hash": None,
+                   "autorizado": pend["autorizado"] or _autorizado(_norm(texto))}
+            _PENDENTE.pop(_chave_chat(chat_id), None)
+        else:
+            return None
     env = os.environ if env is None else env
     ferramenta, alvo, h = det["ferramenta"], det["alvo"], det["hash"]
 
     if ferramenta in ("nmap", "burp", "bug_hunter") and not alvo:
+        _salvar_pendente(chat_id, ferramenta, det["autorizado"])
+        if ferramenta == "nmap" and re.search(
+                r"\b(minha rede|rede de casa|aparelhos conectados)\b",
+                _norm(texto)):
+            return ("Pra escanear sua rede de casa eu preciso estar "
+                    "nela: rodo num servidor fora da sua casa. Me "
+                    "passa o IP público/domínio do seu servidor, ou "
+                    "conecta o servidor no seu Tailscale e me passa "
+                    "o IP 100.x do aparelho que eu varro.")
         return ("Qual é o alvo? Me passa o IP, domínio ou URL do seu "
                 "servidor/site que eu rodo %s nele." % ferramenta)
+    if ferramenta == "nmap" and alvo and _ip_privado(alvo):
+        _PENDENTE.pop(_chave_chat(chat_id), None)
+        return _resposta_ip_privado(alvo)
     if ferramenta == "hashcat" and not h:
         return "Me manda o hash (seu/autorizado) que eu tento quebrar no Hashcat."
     if ferramenta in ("nmap", "burp", "bug_hunter", "hashcat") and not det["autorizado"]:
