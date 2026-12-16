@@ -351,9 +351,21 @@ class AutonomiaGitHub:
                                                guarda.get("erros")}}
         testes = testar_estatico(arquivos)
         pid = "GH-" + secrets.token_hex(3).upper()
+        # Mesmo pedido/titulo/arquivos usa a mesma ref: criar ref no GitHub
+        # e atomico. Se dois workers concorrem, apenas um pode prosseguir.
+        # Nao apagar a ref em caso de falha: retry exige revisao humana.
+        normalizar = lambda s: " ".join(unicodedata.normalize(
+            "NFKC", str(s or "")).casefold().split())
+        # A missao e enviada pelo chamador; titulo e arquivos podem mudar
+        # a cada geracao. Trava conservadora por missao, nao por resultado.
+        missao = normalizar(descricao)
+        if not missao:
+            return {"ok": False, "erro_codigo": "dedup_indisponivel",
+                    "erro": "Missao vazia; proposta bloqueada."}
+        chave = hashlib.sha256(missao.encode("utf-8")).hexdigest()
         registro = {
             "id": pid, "titulo": titulo[:120], "estado": "testando",
-            "branch": f"zeus/proposta-{pid.lower()}",
+            "branch": f"zeus/proposta-dedup-{chave}",
             "arquivos": {c: {"bytes": len(b),
                              "sha256": hashlib.sha256(b).hexdigest()[:12]}
                          for c, b in arquivos.items()},
@@ -371,6 +383,42 @@ class AutonomiaGitHub:
                     "erro": "testes estáticos reprovaram: "
                     + "; ".join(testes.get("erros", [])[:8])
                     + " — nada foi ao GitHub"}
+        # PRs de versoes antigas usavam refs aleatorias. Verificar antes
+        # de reservar a nova ref; se a leitura for inconclusiva, nao criar.
+        try:
+            prs = self.cliente.listar_prs_abertos()
+            if not isinstance(prs, list):
+                raise GitHubErro("lista de PRs invalida")
+            for antigo in prs:
+                if not isinstance(antigo, dict) or not isinstance(antigo.get("head"), dict):
+                    raise GitHubErro("PR sem head")
+                if not str(antigo["head"].get("ref") or "").startswith("zeus/proposta-"):
+                    continue
+                if not isinstance(antigo.get("body"), str) or not isinstance(antigo.get("title"), str):
+                    raise GitHubErro("PR de Zeus sem titulo ou corpo")
+                corpo_antigo = antigo["body"]
+                trecho = re.match(
+                    r"^Proposta automática do Zeus \(GH-[0-9A-F]+\)\.\n\n(.*?)\n\nTestes estáticos:",
+                    corpo_antigo, flags=re.S)
+                mesma_missao = bool(trecho and normalizar(trecho.group(1)) == missao)
+                titulo_antigo = re.sub(r"^(?:\s*\[\s*zeus\s*\]\s*)+", "", antigo["title"], flags=re.I)
+                mesmo_titulo = normalizar(titulo_antigo) == normalizar(titulo)
+                sobrepoe = False
+                if mesmo_titulo and not mesma_missao:
+                    lista = self.cliente.arquivos_do_pr(int(antigo["number"]))
+                    if not isinstance(lista, list) or len(lista) >= 100:
+                        raise GitHubErro("arquivos do PR inconclusivos")
+                    sobrepoe = bool(set(arquivos).intersection(
+                        f["filename"] for f in lista))
+                if mesma_missao or sobrepoe:
+                    registro["estado"] = "duplicada"
+                    return {"ok": False, "erro_codigo": "dedup_existente",
+                            "erro": "Proposta semelhante ja possui PR aberto.",
+                            "pr": antigo.get("number"), "pr_url": antigo.get("html_url")}
+        except Exception:
+            registro["estado"] = "falhou"
+            return {"ok": False, "erro_codigo": "dedup_indisponivel",
+                    "erro": "Nao foi possivel verificar PRs abertos; nada criado."}
         try:
             self.cliente.criar_branch_proposta(registro["branch"])
             for caminho, conteudo in arquivos.items():
@@ -384,14 +432,17 @@ class AutonomiaGitHub:
                      "ok/fonte/id da licao.")
             pr = self.cliente.abrir_pr_rascunho(
                 registro["branch"], f"[Zeus] {titulo[:80]}", corpo)
-        except GitHubErro as e:
+        except Exception:
+            # Timeout pode ocorrer DEPOIS da escrita. Nunca repetir no escuro.
             registro["estado"] = "falhou"
-            self._auditar("falha_github", pid, str(e))
-            return {"ok": False, "id": pid, "erro": f"GitHub: {e}"}
+            self._auditar("falha_github", pid, "estado remoto inconclusivo")
+            return {"ok": False, "id": pid, "erro_codigo": "dedup_indisponivel",
+                    "erro": "Estado remoto inconclusivo; revisar ref/PR antes de repetir."}
         registro.update(estado="aguardando_confirmar", pr=pr["number"],
                         pr_url=pr.get("html_url"))
         self._auditar("pr_rascunho_aberto", pid, f"PR #{pr['number']}")
         return {"ok": True, "id": pid, "pr": pr["number"],
+                "branch": registro["branch"],
                 "pr_url": pr.get("html_url"), "testes": testes,
                 "apresentacao": self.apresentar(pid)}
 

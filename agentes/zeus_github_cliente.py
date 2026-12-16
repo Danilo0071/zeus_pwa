@@ -158,6 +158,20 @@ class ClienteGitHub:
         except Exception:
             return None
 
+    def listar_prs_abertos(self) -> list[dict]:
+        """Lista completa de PRs abertos na main; erro fecha o fluxo."""
+        resultado = []
+        for pagina in range(1, 101):
+            lote = self._chamar(
+                "GET", f"/pulls?state=open&base=main&per_page=100&page={pagina}")
+            if not isinstance(lote, list) or any(
+                    not isinstance(pr, dict) for pr in lote):
+                raise GitHubErro("listagem de PRs invalida")
+            resultado.extend(lote)
+            if len(lote) < 100:
+                return resultado
+        raise GitHubErro("listagem de PRs excedeu limite seguro")
+
     def obter_pr(self, numero: int) -> dict:
         """Leitura de um PR (sem escrita); validacao fica no chamador
         (_validar_pr_proposta continua sendo a cerca do merge)."""

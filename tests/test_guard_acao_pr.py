@@ -64,6 +64,9 @@ class FakeCliente:
     def ler_arquivo_texto(self, c):
         return "x = 1\n" if c == "agentes/a.py" else None
 
+    def listar_prs_abertos(self):
+        return []
+
     def criar_branch_proposta(self, b):
         self.branches += 1
 
