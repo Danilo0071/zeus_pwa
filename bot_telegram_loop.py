@@ -20409,6 +20409,33 @@ def tratar_update(att):
     if _resp_auto is not None:
         _tg_responder_com_voz(_resp_auto, chat_id)
         return
+    # FACTUAL RETRY (16/12 v16): "Sim"/"Não" apos a oferta factual
+    # "Quer que eu tente de novo?" responde a ESSA oferta (repete a
+    # ultima pergunta factual do chat) e NAO cai nas propostas MIS
+    # pendentes. So chat; trader intocado. Sem oferta ativa, segue
+    # o sim/nao de proposta abaixo como antes.
+    try:
+        from agentes import zeus_factual as _fat16
+        _retry_factual = bool(
+            _fat16.tem_retry_pendente(chat_id)
+            and _fat16.eh_resposta_retry(texto))
+    except Exception:
+        _retry_factual = False
+    if _retry_factual:
+        try:
+            _resp_retry = _fat16.responder(texto, chat_id=chat_id)
+        except Exception:
+            _resp_retry = None
+        if _resp_retry is not None:
+            _resp_retry = _guard_factual_bot(
+                texto, _resp_retry, chat_id=chat_id)
+            try:
+                _tg_historico_registrar_turno(
+                    chat_id, texto, _resp_retry)
+            except Exception:
+                pass
+            _tg_responder_com_voz(_resp_retry, chat_id)
+            return
     if _CONF_HONESTO_MOD is not None and _CONF_HONESTO_MOD.interpretar_decisao(texto) is not None:
         # "sim"/"não" decide a ÚNICA proposta pendente; sem pendente (ou
         # com várias, ou sem orquestrador) devolve None e a mensagem segue
