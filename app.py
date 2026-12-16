@@ -688,6 +688,16 @@ def _zf_busca_profunda_llm(prompt, papel="busca_profunda"):
     return str(resultado or "")
 
 
+def _zf_guard_factual(prompt, resposta):
+    """Guard anti-bloqueador (16/12 v2): recusa generica da LLM ou
+    preco sem fonte nao sai — busca com fonte antes de entregar."""
+    try:
+        from agentes import zeus_factual as _fat
+        return _fat.aplicar_guard(prompt, resposta)
+    except Exception:
+        return resposta
+
+
 def _zf_anti_recusa(prompt, resposta):
     """Intercepta recusa generica do provedor no app (mesma regra
     do bot, print 13/12 14:58): pedido tecnico/publico/link e
@@ -11703,7 +11713,8 @@ def processar_prompt(prompt):
             return _resp_auto
     _nl_resposta, _nl_info = _zf_nl_responder(prompt)
     if _nl_resposta is not None:
-        _nl_resposta = _zf_anti_recusa(prompt, _nl_resposta)
+        _nl_resposta = _zf_guard_factual(
+            prompt, _zf_anti_recusa(prompt, _nl_resposta))
         sid = st.session_state.session_id
         st.session_state.messages.append({"role": "user", "content": prompt})
         add_message(sid, "user", prompt)
@@ -11732,7 +11743,8 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "⚡ Comando autônomo executado"
         return resposta
-    resposta = _zf_anti_recusa(prompt, _processar_prompt_original(prompt))
+    resposta = _zf_guard_factual(
+        prompt, _zf_anti_recusa(prompt, _processar_prompt_original(prompt)))
     # Resposta direta da memória NÃO realimenta o extrator: ela já está
     # guardada, e o extrator chamaria uma LLM à toa. O sinal é o last_info
     # setado por _chat_normal (zeus_acoes.py) — o texto novo

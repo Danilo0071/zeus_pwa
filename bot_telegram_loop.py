@@ -18794,6 +18794,15 @@ def _loop_tarefas_executar_bot(texto, chat_id):
         return "🔁 Loop de tarefas concluído."
 
 
+def _guard_factual_bot(texto, resposta):
+    """Guard anti-bloqueador (16/12 v2), mesmo do app."""
+    try:
+        from agentes import zeus_factual as _fat
+        return _fat.aplicar_guard(texto, resposta)
+    except Exception:
+        return resposta
+
+
 def _assistente_responder(texto, chat_id):
     """Roteia a mensagem do assistente. Devolve a resposta, ou None
     quando o assistente não tratou (o chamador cai no gerar_resposta
@@ -18808,7 +18817,8 @@ def _assistente_responder(texto, chat_id):
     try:
         _resp_ar = _assistente_responder_interno(texto, chat_id)
         if _resp_ar:
-            return _assistente_anti_recusa(texto, _resp_ar, chat_id)
+            return _guard_factual_bot(
+                texto, _assistente_anti_recusa(texto, _resp_ar, chat_id))
         return _resp_ar
     except Exception as exc:
         try:
@@ -20453,7 +20463,7 @@ def tratar_update(att):
         # original (gerar_resposta), sem mudar o comportamento do trader.
         resp = _assistente_responder(texto, chat_id)
         if resp is None:
-            resp = gerar_resposta(texto, chat_id)
+            resp = _guard_factual_bot(texto, gerar_resposta(texto, chat_id))
         # HISTÓRICO DO CHAT (correção 2026-12-11): regista o turno
         # visível (pergunta + resposta) para o próximo turno lembrar
         # o que foi dito — incluindo listas que o bot mesmo propôs.
