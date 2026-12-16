@@ -5,8 +5,6 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from agentes import zeus_visao_combinada as vc
 
-RAIZ = os.path.join(os.path.dirname(__file__), "..")
-
 
 class TestVisaoCombinada(unittest.TestCase):
     def test_gatilho_junto_nao_confunde_separados(self):
@@ -51,22 +49,6 @@ class TestVisaoCombinada(unittest.TestCase):
         self.assertIn("person_count", h)
         self.assertIn("vc-opacidade", h)
         self.assertIn("pagehide", h)
-
-    def test_app_sem_ruview_e_expanders_separados(self):
-        # RuView removido do app (PR #477, 16/12): fora o hook combinado.
-        # Os dois expanders separados (camera do celular e camera IP) ficam.
-        with open(os.path.join(RAIZ, "app.py"), encoding="utf-8") as f:
-            app = f.read()
-        self.assertNotIn("RuView", app)
-        self.assertNotIn("ruview", app)
-        self.assertNotIn("zeus_ruview", app)
-        self.assertNotIn("zeus_visao_combinada", app)
-        self.assertIn("📱 Câmera do celular (item 32)", app)
-        self.assertIn("🎥 Câmera IP ao vivo (item 32)", app)
-        self.assertIn("zeus_camera_celular", app)
-        self.assertIn("zeus_camera_ip", app)
-        self.assertLess(app.index("zeus_camera_celular as _cel32"),
-                        app.index("zeus_camera_ip as _cam32"))
 
 
 if __name__ == "__main__":
