@@ -591,3 +591,16 @@ class TestMotoresItem9(unittest.TestCase):
     def test_ua_identificado_sem_fingir_navegador(self):
         self.assertIn("ZeusPesquisa", p.UA_IDENTIFICADO)
         self.assertNotIn("Mozilla", p.UA_IDENTIFICADO)
+
+class TestGoogleRedirectPulado(unittest.TestCase):
+    def test_google_primeiro_mas_direto_corpo_vence_sem_abrir_google(self):
+        resultados=[
+            {"titulo":"Taxa selic hoje banco central decide","url":"https://news.google.com/rss/articles/x","descricao":"taxa selic hoje","fonte":"google-news-rss"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        abertas=[]
+        def abrir(u):
+            abertas.append(u)
+            return {"ok":True,"titulo":"Selic","texto":"Hoje a taxa Selic esta em 13,75% ao ano segundo a pagina consultada.","url_final":u,"origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(abertas,["https://exemplo.org/selic"])
+        self.assertEqual(r["origem_trecho"],"corpo_pagina"); self.assertIn("13,75",r["trecho"])
