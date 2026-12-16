@@ -38,6 +38,20 @@ _RE_FONTE = re.compile(r"\bfonte\b", re.I)
 _RE_VERBO = re.compile(
     r"\b(?:pesquise|pesquisar|pesquisa)\b\s*[:,-]?\s*(?:na internet\s+)?"
     r"(?:sobre\s+)?(.+)", re.I)
+# Consulta entre crases ou aspas: o pedido inteiro virava consulta e o
+# indice devolvia vazio. Aspas tem prioridade sobre o resto da frase.
+_RE_ASPAS = re.compile(r"^[`\"\u201c\u2018']([^`\"\u201d\u2019']{2,})")
+# Corte em "com fonte", "e coloque", "e me devolva", "e traga": isso e a
+# instrucao de entrega, nao a consulta.
+_RE_CORTE = re.compile(
+    r"\s+(?:com|e)\s+(?:a\s+|as\s+|me\s+|o\s+|os\s+)?"
+    r"(?:fonte|fontes|coloque|coloca|cola|cole|posta|poste|traga|trazer|"
+    r"devolva|devolve|mostre|mostra|diga|informe|cite|resuma|exiba)\b",
+    re.I)
+_RE_CORTE2 = re.compile(
+    r"\s+(?:coloque|coloca|cola|cole|posta|poste|traga|trazer|devolva|"
+    r"devolve|mostre|mostra|diga|informe|cite|resuma|exiba)\b", re.I)
+MAX_PALAVRAS_CONSULTA = 12
 
 
 def _sem_acento(texto):
@@ -57,11 +71,20 @@ def consulta_do_pedido(corpo):
         return None
     achado = _RE_VERBO.search(texto)
     consulta = achado.group(1) if achado else texto
-    consulta = consulta.split("\n")[0]
+    consulta = consulta.split("\n")[0].strip()
+    # Pedido com crase/aspas: a consulta e o que esta dentro, e o resto
+    # da frase e instrucao de entrega.
+    aspas = _RE_ASPAS.match(consulta)
+    if aspas:
+        consulta = aspas.group(1)
     consulta = re.split(r"\s+(?:e|depois|para)\s+(?:traga|trazer|posta|"
                         r"colar|mostrar)\b", consulta, maxsplit=1)[0]
-    consulta = consulta.strip(" .:;,-\\\"'")
+    consulta = _RE_CORTE.split(consulta, maxsplit=1)[0]
+    consulta = _RE_CORTE2.split(consulta, maxsplit=1)[0]
+    consulta = consulta.strip(" .:;,-\\\"`\u201c\u201d\u2018\u2019'")
     consulta = re.sub(r"\s{2,}", " ", consulta)
+    # Consulta de busca nao precisa de frase inteira: corta excesso.
+    consulta = " ".join(consulta.split()[:MAX_PALAVRAS_CONSULTA])
     return (consulta[:MAX_CONSULTA] or None)
 
 
