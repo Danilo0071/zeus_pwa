@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-193311-86EB",
+  "criado_em": "2026-12-16T19:33:11-03:00",
+  "criado_ts": 1797460391.0708957,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AVAXUSDT #4 1797460391",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AVAXUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: AVAXUSDT (armar plano na zona atual): SELL FARTCOINUSDT preco_demo 0.0642 zona 0.0595-0.06 dist +7.00% | SELL LTCUSDT preco_demo 40.16 zona",
+  "dados": {
+    "preco": null,
+    "simbolo": "AVAXUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: AVAXUSDT (armar plano na zona atual): SELL FARTCOINUSDT preco_demo 0.0642 zona 0.0595-0.06 dist +7.00% | SELL LTCUSDT preco_demo 40.16 zona 41.4-42.2 dist +3.09% | BUY ENAUSDT preco_demo 0.1009 zona 0.097-0.0984 dist +2.54% | BUY FILUSDT preco_demo 0.3927 zona 0.389532-0.392268 dist +0.11% | BUY 1000PEPEUSDT preco_demo 0.0035926 zona 0.00345-0.00348 dist +3.24% | BUY HYPEUSDT preco_demo 62.974 zona 60.2-61 dist +3.24%",
+    "job_id": "PLANO-AVAXUSDT-1797460363",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797460391,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
