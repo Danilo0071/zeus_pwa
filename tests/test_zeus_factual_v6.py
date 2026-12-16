@@ -38,8 +38,13 @@ class V6(unittest.TestCase):
         vistas = []
         r = zf.responder(FRASE,
             pesquisar=lambda c: vistas.append(c) or {"ok": True},
-            formatar=lambda r: "fonte ok", buscar_local=lambda c: LOJAS)
-        self.assertTrue(r.startswith("fonte ok")); self.assertEqual(len(vistas), 1)
+            formatar=lambda r: ("Joalheria Teste em Ipatinga MG — loja "
+                                "de aliança de ouro. "
+                                "Fonte: https://exemplo.com/joalheria"),
+            buscar_local=lambda c: LOJAS)
+        self.assertTrue(r.startswith("Joalheria Teste"))
+        self.assertEqual(len(vistas), 1)
+        self.assertIn("sem preço conferido", r)
 
     def test_erro_usuario_limpo_2_linhas(self):
         r = zf.responder("qual a cotação do dólar hoje?",

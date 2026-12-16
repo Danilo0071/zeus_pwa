@@ -55,8 +55,11 @@ class V7(unittest.TestCase):
     def test_sucesso_web_local_traz_links_publicos(self):
         r = zf.responder("loja de celular em Ipatinga preço",
             pesquisar=lambda c: {"ok": True},
-            formatar=lambda r: "resultado web fonte http://loja")
-        self.assertIn("resultado web", r)
+            formatar=lambda r: ("Loja de celular em Ipatinga MG, "
+                                "preço R$ 999,00. "
+                                "Fonte: http://loja.exemplo/celular"))
+        self.assertIn("Loja de celular", r)
+        self.assertIn("R$ 999,00", r)
         self.assertIn("Marketplace", r); self.assertIn("Instagram", r)
 
     def test_conversa_normal_sem_busca_local(self):
