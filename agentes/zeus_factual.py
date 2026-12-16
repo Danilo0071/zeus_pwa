@@ -19,6 +19,9 @@ import re
 import unicodedata
 import urllib.parse
 import urllib.request
+import html as _html
+import time as _time_mod
+import tempfile
 
 log=logging.getLogger(__name__)
 from datetime import datetime
@@ -486,7 +489,7 @@ def _osm_chamar(get,url,params=None,data=None,timeout=12):
 # Overpass (2 chamadas sequenciais) na cidade padrao.
 _COORDS_CIDADE={"ipatinga mg":(-19.4686,-42.5367)}
 
-def buscar_joalherias_osm(cidade="Ipatinga MG",get=None,timeout=12):
+def buscar_joalherias_osm(cidade="Ipatinga MG",get=None,timeout=4.0):
     """Nominatim (geocode) + Overpass shop=jewellery, sem chave.
     Devolve [{nome,endereco,fonte}] ou [] — nunca inventa."""
     cidade=limpar_saida_cidade(normalizar_cidade(cidade))
@@ -801,7 +804,7 @@ def links_busca_publica(texto):
             "Instagram: https://www.instagram.com/explore/search/"
             "keyword/?q=%s" % (q,q))
 
-def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None,timeout=12):
+def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None,timeout=4.0):
     """OSM generico por categoria (ou nome), sem chave."""
     termo=limpar_saida_cidade(normalizar_cidade(termo))
     cidade=limpar_saida_cidade(normalizar_cidade(cidade))
@@ -1446,6 +1449,332 @@ def _responder_preco_ouro(texto,pesquisar=None,formatar=None,
         linhas=["Não conferi a cotação do ouro agora."]
     return _com_oferta(linhas[:3],texto,"local")
 
+
+# --- v18: busca direta rapida GERAL + caminho aprendido (16/12) ---
+# Danilo: qualquer pedido (chaveiro etc) respondia "nao conferi".
+# Causa: _responder_base rodava variantes SEQUENCIAIS no
+# pesquisar generico (fila de motores + abrir ate 18 paginas por
+# consulta) e o OSM rapido so entrava DEPOIS de tudo falhar, com
+# timeout 12s -- prazo estourava sempre, resultado nunca saia.
+# v18: intencao detectada no codigo (sem LLM) dispara fontes
+# DIRETAS em PARALELO com timeout curto: OSM (servico/loja),
+# web curta (1 pagina de resultados, sem abrir paginas), noticia
+# (Google News RSS), clima/ouro ja diretos. Primeira resposta
+# util vence dentro do prazo total <10s. Caminho que funcionou
+# (intencao+termo+cidade -> fontes+consulta+resultado) e SALVO
+# em arquivo JSON persistente: proxima vez mesma intencao usa o
+# caminho aprendido direto (cache fresco = resposta imediata,
+# sem LLM e sem repetir a fila lenta).
+_CACHE_LOCK=threading.Lock()
+_APRENDER_ATIVO=[True]
+_CACHE_MEM={}
+def _cache_path():
+    env=os.getenv("ZEUS_FACTUAL_CACHE_PATH","").strip()
+    if env:
+        return env
+    return os.path.join(os.getcwd(),"zeus_factual_caminhos.json")
+def _cache_ler():
+    with _CACHE_LOCK:
+        if _CACHE_MEM:
+            return dict(_CACHE_MEM)
+        for caminho in (_cache_path(),
+                        os.path.join(tempfile.gettempdir(),
+                                     "zeus_factual_caminhos.json")):
+            try:
+                with open(caminho,encoding="utf-8") as fh:
+                    dados=json.load(fh)
+                if isinstance(dados,dict):
+                    _CACHE_MEM.update(dados)
+                    return dict(_CACHE_MEM)
+            except Exception:
+                continue
+        return {}
+def _cache_salvar(chave,registro):
+    with _CACHE_LOCK:
+        _CACHE_MEM[chave]=registro
+        dados=dict(_CACHE_MEM)
+    texto=json.dumps(dados,ensure_ascii=False)
+    for caminho in (_cache_path(),
+                    os.path.join(tempfile.gettempdir(),
+                                 "zeus_factual_caminhos.json")):
+        try:
+            tmp=caminho+".tmp"
+            with open(tmp,"w",encoding="utf-8") as fh:
+                fh.write(texto)
+            os.replace(tmp,caminho)
+            return caminho
+        except Exception:
+            continue
+    return None
+def _intencao_v18(texto):
+    if eh_preco_ouro(texto):
+        return "ouro"
+    if eh_noticia_local(texto) or any(k in _norm(texto) for k in
+            ("noticia","manchete","ultimas noticias","dark web")):
+        return "noticia"
+    if eh_intencao_compra_preco(texto) or termo_local(texto)=="joalheria":
+        return "loja_preco"
+    if servico_local(texto) or extrair_servico_livre(texto):
+        return "servico"
+    if eh_busca_local(texto):
+        return "loja_preco"
+    return "factual"
+def _chave_caminho(texto):
+    intencao=_intencao_v18(texto)
+    termo=termo_local(texto) if intencao in ("servico","loja_preco") else _consulta(texto)
+    cidade=_cidade_local(_norm(normalizar_cidade(texto)))
+    return "%s|%s|%s"%(intencao,_norm(termo),_norm(cidade))
+_TTL_CAMINHO={"servico":3*86400,"loja_preco":86400,"noticia":1800,
+              "factual":3600,"ouro":600}
+def caminho_aprendido(texto):
+    """Registro salvo do caminho (fonte+consulta+resultado) ou None."""
+    return _cache_ler().get(_chave_caminho(texto))
+def _aprender_caminho(texto,fontes,consulta,resposta):
+    if not os.getenv("ZEUS_FACTUAL_CACHE_PATH") and _APRENDER_ATIVO[0] is False:
+        return
+    intencao=_intencao_v18(texto)
+    _cache_salvar(_chave_caminho(texto),{
+        "intencao":intencao,"termo":termo_local(texto),
+        "cidade":_cidade_local(_norm(normalizar_cidade(texto))),
+        "fontes":list(fontes),"consulta":consulta,
+        "resposta":resposta,"quando":_time_mod.time(),
+        "ttl":_TTL_CAMINHO.get(intencao,3600)})
+def _resposta_cache(texto):
+    reg=caminho_aprendido(texto)
+    if not reg or not reg.get("resposta"):
+        return None
+    if _time_mod.time()-float(reg.get("quando") or 0)>float(reg.get("ttl") or 0):
+        return None
+    if "quer que eu tente de novo" in _norm(reg["resposta"]):
+        return None
+    return limpar_saida_cidade(reg["resposta"])
+
+def _http_texto(url,timeout=4.0):
+    req=urllib.request.Request(url,headers={
+        "User-Agent":"Mozilla/5.0 (ZeusBuscaRapida/1.0)",
+        "Accept-Language":"pt-BR,pt;q=0.9"})
+    with urllib.request.urlopen(req,timeout=timeout) as r:
+        return r.read(600000).decode("utf-8","replace")
+def _limpar_html(trecho):
+    t=re.sub(r"<[^>]+>"," ",trecho or "")
+    return re.sub(r"\s+"," ",_html.unescape(t)).strip()
+def buscar_web_rapida(consulta,timeout=4.0,get_texto=None):
+    """1 pagina de resultados (DDG html), sem abrir paginas.
+    Devolve [{titulo,trecho,url}] ou []. Nunca inventa."""
+    get_texto=get_texto or _http_texto
+    url=("https://html.duckduckgo.com/html/?q="
+         +urllib.parse.quote_plus(consulta))
+    try:
+        pagina=get_texto(url,timeout)
+    except TypeError:
+        pagina=get_texto(url)
+    except Exception as exc:
+        log.warning("N::WEB_RAPIDA=falhou erro=%r",exc)
+        return []
+    out=[]
+    for m in re.finditer(
+            r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>'
+            r'(?:.*?class="result__snippet"[^>]*>(.*?)</a>)?',
+            pagina or "",re.S):
+        link=_html.unescape(m.group(1))
+        qs=urllib.parse.parse_qs(urllib.parse.urlparse(link).query)
+        if qs.get("uddg"):
+            link=qs["uddg"][0]
+        titulo=_limpar_html(m.group(2))
+        trecho=_limpar_html(m.group(3) or "")
+        if titulo and link.startswith("http"):
+            out.append({"titulo":limpar_saida_cidade(titulo),
+                        "trecho":limpar_saida_cidade(trecho),
+                        "url":limpar_saida_cidade(link)})
+        if len(out)>=8:
+            break
+    return out
+def buscar_noticias_rapida(consulta,timeout=4.0,get_texto=None):
+    """Google News RSS direto: manchetes curtas com fonte."""
+    get_texto=get_texto or _http_texto
+    url=("https://news.google.com/rss/search?q="
+         +urllib.parse.quote_plus(consulta)
+         +"&hl=pt-BR&gl=BR&ceid=BR:pt-419")
+    try:
+        pagina=get_texto(url,timeout)
+    except TypeError:
+        pagina=get_texto(url)
+    except Exception as exc:
+        log.warning("N::NOTICIA_RAPIDA=falhou erro=%r",exc)
+        return []
+    out=[]
+    for m in re.finditer(r"<item>(.*?)</item>",pagina or "",re.S):
+        bloco=m.group(1)
+        tit=re.search(r"<title>(.*?)</title>",bloco,re.S)
+        link=re.search(r"<link>(.*?)</link>",bloco,re.S)
+        if tit:
+            out.append({"titulo":limpar_saida_cidade(
+                            _limpar_html(tit.group(1))),
+                        "trecho":"",
+                        "url":limpar_saida_cidade(
+                            _limpar_html(link.group(1)) if link else "")})
+        if len(out)>=5:
+            break
+    return out
+
+def _consulta_rapida(texto):
+    intencao=_intencao_v18(texto)
+    cidade=_cidade_local(_norm(normalizar_cidade(texto)))
+    termo=termo_local(texto)
+    if intencao=="servico":
+        return "%s %s telefone"%(termo,cidade)
+    if intencao=="loja_preco":
+        if termo=="joalheria":
+            produto="colar" if "colar" in _norm(texto) else "aliança"
+            return "joalherias %s %s ouro preço"%(cidade,produto)
+        return "%s %s preço"%(termo,cidade)
+    if intencao=="noticia":
+        if eh_noticia_local(texto):
+            return "notícias %s hoje"%cidade
+        consulta=_consulta(texto)
+        if "dark web" in _norm(texto) or "deep web" in _norm(texto):
+            consulta+=" noticias recentes"
+        return consulta
+    consulta=_consulta(texto)
+    if "dark web" in _norm(texto) or "deep web" in _norm(texto):
+        consulta+=" noticias recentes"
+    return consulta
+
+def _resposta_web_rapida(texto,resultados):
+    """Resultados web curtos -> nome+telefone/preco ou resumo."""
+    intencao=_intencao_v18(texto)
+    linhas=[]
+    for res in resultados or []:
+        blob="%s %s"%(res.get("titulo") or "",res.get("trecho") or "")
+        if _resultado_login(res,blob) or _nome_login(
+                (res.get("titulo") or "").split(":")[0]):
+            continue
+        if intencao in ("loja_preco","servico") and _excluido_comercio(blob):
+            continue
+        if intencao=="noticia":
+            titulo=_texto_curto(res.get("trecho") or res.get("saida") or res.get("titulo") or "",210)
+            if titulo and titulo not in linhas:
+                linhas.append(titulo)
+            if len(linhas)>=3:
+                break
+            continue
+        if intencao=="loja_preco" and not _resultado_comercio_relevante(
+                texto,{"titulo":res.get("titulo"),"trecho":res.get("trecho"),
+                       "url":res.get("url")},res.get("saida") or ""):
+            continue
+        saida=_formatar_resultado_curto(
+            texto,{"titulo":res.get("titulo"),"trecho":res.get("trecho"),
+                   "endereco":res.get("endereco"),
+                   "url":res.get("url")},res.get("saida") or "")
+        for linha in saida.splitlines():
+            if _norm(linha).startswith("quer "):
+                continue
+            # servico/preco: so item COM telefone/preco da fonte
+            # entra como resultado; sem dado, nao finge util.
+            if intencao=="servico" and "sem número" in linha and linhas:
+                continue
+            if linha not in linhas:
+                linhas.append(linha)
+        if len(linhas)>=3:
+            break
+    if not linhas:
+        return None
+    tipo="local" if intencao in ("servico","loja_preco") else "link"
+    return _com_oferta(linhas[:3],texto,tipo)
+
+def _responder_rapido_v18(texto,pesquisar=None,formatar=None,
+                          buscar_local=None,contexto=None,
+                          buscar_ouro=None,buscar_web=None):
+    """Fontes diretas em paralelo; util dentro do prazo vence.
+    pesquisar generico injetado (teste) roda como fonte web de
+    UMA consulta, tambem em paralelo -- nunca fila sequencial."""
+    intencao=_intencao_v18(texto)
+    cidade=_cidade_local(_norm(normalizar_cidade(texto)))
+    termo=termo_local(texto)
+    consulta=_consulta_rapida(texto)
+    _APRENDER_ATIVO[0]=(pesquisar is None or buscar_web is not None
+                        or bool(os.getenv("ZEUS_FACTUAL_CACHE_PATH")))
+    reg=caminho_aprendido(texto)
+    ordem=(reg or {}).get("fontes") or []
+    tarefas={}
+    def _osm():
+        fn=buscar_local or buscar_locais_osm
+        try:
+            return fn(termo,cidade)
+        except TypeError:
+            return fn(cidade)
+    def _web():
+        if buscar_web is not None:
+            return buscar_web(consulta)
+        if pesquisar is not None:
+            res=pesquisar(consulta)
+            if isinstance(res,dict) and res.get("ok"):
+                saida=formatar(res) if formatar else ""
+                return [{"titulo":res.get("titulo") or "",
+                         "trecho":res.get("trecho") or "",
+                         "saida":saida,
+                         "endereco":res.get("endereco") or "",
+                         "url":res.get("url") or ""}]
+            return []
+        if intencao=="noticia":
+            return buscar_noticias_rapida(consulta)
+        return buscar_web_rapida(consulta)
+    if intencao in ("servico","loja_preco"):
+        tarefas["osm"]=_iniciar_tarefa(_osm)
+    tarefas["web"]=_iniciar_tarefa(_web)
+    if intencao=="noticia" and pesquisar is None and buscar_web is None:
+        tarefas["web2"]=_iniciar_tarefa(
+            lambda: buscar_web_rapida(consulta))
+    # Espera curta pelas fontes (cada uma timeout 4s); quem
+    # entregar util primeiro forma a resposta.
+    limite=_time_mod.time()+5.5
+    resultados={}
+    while _time_mod.time()<limite:
+        pendentes=False
+        for nome,(thread,caixa) in tarefas.items():
+            if nome in resultados:
+                continue
+            if not thread.is_alive():
+                resultados[nome]=caixa.get("valor")
+            else:
+                pendentes=True
+        # OSM com telefone/preco ja resolve servico/loja.
+        if intencao in ("servico","loja_preco") and resultados.get("osm"):
+            lojas=resultados["osm"]
+            if any((x.get("telefone") or x.get("preco"))
+                   for x in lojas if isinstance(x,dict)):
+                resp=_resposta_itens_locais(texto,lojas)
+                _aprender_caminho(texto,["osm","web"],consulta,resp)
+                return resp
+        # Web util nao espera OSM lento (e vice-versa acima).
+        for nome in ("web","web2"):
+            if resultados.get(nome):
+                resp=_resposta_web_rapida(texto,resultados[nome])
+                if resp and "sem preço" not in resp and "sem número" not in resp:
+                    _aprender_caminho(texto,[nome,"osm"],consulta,resp)
+                    return resp
+        if not pendentes:
+            break
+        _time_mod.sleep(0.05)
+    for nome,(thread,caixa) in tarefas.items():
+        if nome not in resultados and not thread.is_alive():
+            resultados[nome]=caixa.get("valor")
+    # Web com telefone/preco/manchete util vence OSM sem dado.
+    for nome in ("web","web2"):
+        if resultados.get(nome):
+            resp=_resposta_web_rapida(texto,resultados[nome])
+            if resp:
+                _aprender_caminho(
+                    texto,[nome,"osm"] if nome=="web" else [nome],
+                    consulta,resp)
+                return resp
+    if resultados.get("osm"):
+        resp=_resposta_itens_locais(texto,resultados["osm"])
+        if "Não conferi" not in resp:
+            _aprender_caminho(texto,["osm","web"],consulta,resp)
+            return resp
+    return None
+
 # v15 (16/12 16:53): busca factual roda DENTRO do loop de polling
 # do Telegram (tratar_update sincrono na thread principal), mas o
 # trader roda em thread separada. Sem prazo, uma pergunta de ouro
@@ -1456,7 +1785,7 @@ def _responder_preco_ouro(texto,pesquisar=None,formatar=None,
 # na busca: estourou, responde curto e honesto; a thread da busca
 # termina sozinha (daemon); o semaforo e liberado no prazo
 # para a busca abandonada nao bloquear as proximas perguntas.
-_PRAZO_PADRAO_SEG=30.0
+_PRAZO_PADRAO_SEG=8.0
 _BUSCA_SEMAFORO=threading.BoundedSemaphore(1)
 _SEM_RESPOSTA=object()
 
@@ -1464,7 +1793,7 @@ def _prazo_busca(prazo_seg=None):
     if prazo_seg is not None:
         return max(0.05,float(prazo_seg))
     try:
-        return max(5.0,min(120.0,float(
+        return max(2.0,min(9.5,float(
             os.getenv("ZEUS_FACTUAL_PRAZO_SEG","") or _PRAZO_PADRAO_SEG)))
     except Exception:
         return _PRAZO_PADRAO_SEG
@@ -1671,6 +2000,18 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
         return _responder_preco_ouro(
             texto,pesquisar,formatar,buscar_local,contexto,
             buscar_ouro)
+    # v18: caminho aprendido fresco responde na hora (sem LLM,
+    # sem rede); senao fontes diretas paralelas <10s. A fila
+    # sequencial generica abaixo vira ultimo recurso.
+    if not contexto:
+        cache=_resposta_cache(texto) if (pesquisar is None or os.getenv("ZEUS_FACTUAL_CACHE_PATH")) else None
+        if cache:
+            return cache
+        rapida=_responder_rapido_v18(
+            texto,pesquisar,formatar,buscar_local,contexto,
+            buscar_ouro)
+        if rapida:
+            return rapida
     variantes=(_variantes_contexto(contexto) if contexto else
                variantes_busca_local(texto) if eh_busca_local(texto)
                else variantes_consulta(texto))
@@ -1688,7 +2029,7 @@ def _responder_base(texto, pesquisar=None, formatar=None, buscar_local=None, con
                     variantes[0],exc)
         return _falha_limpa(variantes[0],texto,buscar_local)
     itens_comercio=[]
-    for consulta in variantes:
+    for consulta in variantes[:2]:
         try:
             res = pesquisar(consulta)
         except Exception as exc:

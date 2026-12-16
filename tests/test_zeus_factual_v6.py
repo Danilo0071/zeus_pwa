@@ -27,7 +27,7 @@ class V6(unittest.TestCase):
             pesquisar=lambda c: vistas.append(c) or FALHA,
             formatar=lambda r: "DETALHE TECNICO HTTP 432",
             buscar_local=lambda cidade: LOJAS)
-        self.assertEqual(len(vistas), 5)  # v7: 3 web + marketplace + instagram
+        self.assertLessEqual(len(vistas), 2)  # v18: 1 consulta rapida + OSM paralelo
         self.assertIn("Joalheria Teste: sem preço conferido", r)
         self.assertIn("Quer link ou endereço?", r)
         self.assertNotIn("http", r)

@@ -23,8 +23,8 @@ class V7(unittest.TestCase):
             formatar=lambda r: "TECNICO HTTP 432",
             buscar_local=lambda termo, cidade: LOJAS)
         self.assertTrue(zf.eh_busca_local("onde comprar tênis em Ipatinga"))
-        self.assertTrue(any("marketplace" in c for c in vistas))
-        self.assertTrue(any("instagram" in c for c in vistas))
+        # v18: OSM direto paralelo resolve sem fila de variantes
+        self.assertLessEqual(len(vistas), 2)
         self.assertIn("Loja Teste: sem preço conferido", r)
         self.assertNotIn("facebook.com", r)
         self.assertNotIn("instagram.com", r)
