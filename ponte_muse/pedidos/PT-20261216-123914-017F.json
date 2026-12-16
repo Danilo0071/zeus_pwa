@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261216-123914-017F",
+  "criado_em": "2026-12-16T12:39:14-03:00",
+  "criado_ts": 1797435554.1119637,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada CRVUSDT #2 1797435554",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, CRVUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.12 vol 2.30x funding +0.0009% RRliq 1.86x (vaga trocada de LTCUSDT)",
+  "dados": {
+    "simbolo": "CRVUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.12,
+    "qtd": 2853.0,
+    "margem_usdt": 171.18,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 4.1,
+    "tp_pct": 7.9,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.12 vol 2.30x funding +0.0009% RRliq 1.86x (vaga trocada de LTCUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 40.0,
+    "evento": "entrada",
+    "ts": 1797435554,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
