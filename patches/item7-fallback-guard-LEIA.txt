@@ -1,0 +1,2 @@
+PROTOTIPO INCOMPLETO - NAO MESCLAR NEM IMPLANTAR
+Apenas patch de protecao offline. Aplicar o patch e executar tests/test_item7_fallback_bloqueio.py. Bloqueia registros B2 desta rota. Nao estabelece CAS nem barreira entre processos.

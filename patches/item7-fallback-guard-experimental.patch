@@ -1,0 +1,99 @@
+diff --git a/agentes/zeus_memoria_camadas.py b/agentes/zeus_memoria_camadas.py
+index 30a9c682..dbc59e27 100644
+--- a/agentes/zeus_memoria_camadas.py
++++ b/agentes/zeus_memoria_camadas.py
+@@ -469,18 +469,11 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
+       ``"Danilo:SIM"``) — string não vazia;
+     - ``resultado``: "aplicada" | "revertida" | "cancelada".
+ 
+-    Sem validação (ou com validação inválida), devolve None e
+-    NÃO grava nada — nem no B2, nem local. Com validação,
+-    delega para ``zeus_licoes.registrar_licao`` (mesmo arquivo,
+-    mesmo formato); se esse módulo não importar, grava no
+-    mesmo formato pelo fallback local. Exceção documentada:
+-    ``zeus_licoes`` trata a chave AUSENTE como erro de leitura
+-    (não grava a primeira lição num B2 vazio, por desenho —
+-    para não sobrescrever sem saber o que existe); nesse caso
+-    a escrita vai pelo fallback (mesmo formato, mesmo dedup),
+-    que trata "ausente" como lista vazia. Devolve o dict da
+-    lição ou None (campo vazio/sensível, resultado inválido ou
+-    falha de gravação).
++    Sem validação (ou com validação inválida), devolve None sem gravar.
++    A gravação B2 por esta rota fica bloqueada enquanto não houver
++    escritor canônico seguro: a função devolve None sem ler ou gravar.
++    O fallback local destina-se a testes, não constitui barreira para
++    outros processos e não prova persistência em B2 ou R2.
+     """
+     validacao = validacao or {}
+     origem = str(validacao.get("origem") or "").strip()
+@@ -499,28 +492,22 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
+         if _contem_sensivel(campo):
+             return None
+ 
++    # Uma leitura seguida de PUT incondicional nao e CAS. Ate que esta
++    # rota seja integrada ao escritor canonico e todos os processos antigos
++    # sejam cercados, falhar fechado tambem quando apenas um callback existe.
++    # Isso nao constitui barreira para outros processos ou outras rotas.
++    if b2_get is not None or b2_put is not None:
++        return None
++
+     mod = _carregar_zeus_licoes()
+     if mod is not None and hasattr(mod, "registrar_licao"):
+-        # zeus_licoes._ler_json_b2_estrito levanta quando a chave
+-        # ainda não existe: a primeira lição num B2 vazio não
+-        # seria gravada por ele. Nesse caso, cai para o fallback
+-        # (mesmo formato), que trata "ausente" como lista vazia.
+-        chave_ausente = False
+-        if b2_get is not None:
+-            try:
+-                b2_get(CHAVE_LICOES)
+-            except FileNotFoundError:
+-                chave_ausente = True
+-            except Exception:
+-                pass
+-        if not chave_ausente:
+-            try:
+-                return mod.registrar_licao(
+-                    b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
+-                    regra_preventiva, origem=origem, resultado=resultado,
+-                    caminho_local=caminho_local)
+-            except Exception:
+-                return None
++        try:
++            return mod.registrar_licao(
++                b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
++                regra_preventiva, origem=origem, resultado=resultado,
++                caminho_local=caminho_local)
++        except Exception:
++            return None
+ 
+     # Fallback: mesmo formato de zeus_licoes.py, sem importar nada.
+     import secrets as _secrets
+@@ -539,8 +526,8 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
+             with open(caminho_local, "r", encoding="utf-8") as fh:
+                 atuais = json.load(fh)
+             if not isinstance(atuais, list):
+-                atuais = []
+-        except (FileNotFoundError, ValueError):
++                return None
++        except FileNotFoundError:
+             atuais = []
+         except Exception:
+             return None
+@@ -551,15 +538,7 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
+             return licao
+         except Exception:
+             return None
+-    if b2_get is None or b2_put is None:
+-        return None
+-    try:
+-        atualizadas, licao = _aplicar_licao_fallback(
+-            _ler_json_b2(b2_get, CHAVE_LICOES), nova)
+-        _gravar_json_b2(b2_put, CHAVE_LICOES, atualizadas)
+-        return licao
+-    except Exception:
+-        return None
++    return None
+ 
+ 
+ def consultar_licoes_validadas(tema, b2_get=None, caminho_local=None, n=3):
