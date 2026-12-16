@@ -1,0 +1,6 @@
+{
+  "job_id": "PT-20261216-125313-704D",
+  "status": "pronto",
+  "tipo": "vigia_sugestao",
+  "resultado": "{\n  \"acao\": \"IGNORAR\",\n  \"motivo\": \"CRV em cooldown pós-stop e prioridade é LINK; pausa derrubada por Danilo, sem reabrir CRV agora.\"\n}\n"
+}
