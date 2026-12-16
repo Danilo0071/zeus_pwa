@@ -1,0 +1,137 @@
+"""Item 9: pesquisa na internet com fonte conferida (sem LLM).
+
+Fonte conferida = URL publica que abre + palavra real da consulta no
+texto da pagina + trecho copiado + hash do trecho. Sem isso e ok=False
+com motivo exato por URL; nunca inventa fonte.
+"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from agentes import zeus_pesquisa_fonte as p  # noqa: E402
+
+PAGINA_OK = {
+    "ok": True, "titulo": "Bitcoin - Wikipedia",
+    "texto": ("Bitcoin e a primeira criptomoeda descentralizada. O halving "
+              "reduz a recompensa de bloco pela metade a cada 210 mil "
+              "blocos, aproximadamente a cada quatro anos."),
+    "fonte": "requests", "erro": "",
+}
+
+
+def _buscar(resultados, erros=None):
+    def _fn(consulta, limite):
+        return {"termo": consulta, "resultados": resultados,
+                "fontes": {"duckduckgo": {"ok": True}},
+                "erros": erros or {}, "ocultos": 0}
+    return _fn
+
+
+class TestPedido(unittest.TestCase):
+    def test_pede_pesquisa_com_fonte(self):
+        corpo = "**Buffy:** Zeus, pesquise bitcoin halving e traga a fonte"
+        self.assertEqual(p.consulta_do_pedido(corpo), "bitcoin halving")
+
+    def test_sem_palavra_fonte_nao_e_pedido(self):
+        corpo = "**Buffy:** Zeus, pesquise bitcoin halving"
+        self.assertIsNone(p.consulta_do_pedido(corpo))
+
+    def test_texto_sem_verbo_nao_e_pedido(self):
+        corpo = "**Buffy:** a fonte do item 9 esta no #157"
+        self.assertIsNone(p.consulta_do_pedido(corpo))
+
+
+class TestConferencia(unittest.TestCase):
+    def test_fonte_conferida_com_trecho_e_hash(self):
+        r = p.pesquisar_com_fonte(
+            "bitcoin halving",
+            buscar=_buscar([{"url": "https://pt.wikipedia.org/wiki/Bitcoin",
+                             "titulo": "Bitcoin", "fonte": "duckduckgo"}]),
+            abrir=lambda url: PAGINA_OK)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["url"], "https://pt.wikipedia.org/wiki/Bitcoin")
+        self.assertIn(r["palavra"], r["trecho"].lower())
+        self.assertIn(r["palavra"], ("bitcoin", "halving"))
+        self.assertEqual(len(r["sha256"]), 16)
+        self.assertIn("N::PESQUISA=ok", p.linha_neuralese(r))
+
+    def test_hash_estavel_para_o_mesmo_trecho(self):
+        abrir = lambda url: PAGINA_OK  # noqa: E731
+        buscar = _buscar([{"url": "https://exemplo.org/a",
+                           "titulo": "A", "fonte": "duckduckgo"}])
+        r1 = p.pesquisar_com_fonte("bitcoin halving", buscar=buscar,
+                                   abrir=abrir)
+        r2 = p.pesquisar_com_fonte("bitcoin halving", buscar=buscar,
+                                   abrir=abrir)
+        self.assertEqual(r1["sha256"], r2["sha256"])
+
+    def test_pagina_sem_a_consulta_reprova(self):
+        r = p.pesquisar_com_fonte(
+            "bitcoin halving",
+            buscar=_buscar([{"url": "https://exemplo.org/x",
+                             "titulo": "X", "fonte": "duckduckgo"}]),
+            abrir=lambda url: {"ok": True, "titulo": "X",
+                               "texto": "pagina de receitas de bolo"})
+        self.assertFalse(r["ok"])
+        self.assertIn("nao contem", r["tentativas"][0]["motivo"])
+
+    def test_pagina_que_nao_abre_reprova_com_motivo(self):
+        r = p.pesquisar_com_fonte(
+            "bitcoin halving",
+            buscar=_buscar([{"url": "https://exemplo.org/y",
+                             "titulo": "Y", "fonte": "duckduckgo"}]),
+            abrir=lambda url: {"ok": False, "erro": "HTTP 404",
+                               "texto": "", "titulo": ""})
+        self.assertFalse(r["ok"])
+        self.assertIn("HTTP 404", r["tentativas"][0]["motivo"])
+        self.assertIn("N::PESQUISA=falhou", p.linha_neuralese(r))
+
+    def test_onion_nao_conta_como_fonte_publica(self):
+        r = p.pesquisar_com_fonte(
+            "bitcoin halving",
+            buscar=_buscar([{"url": "http://abc.onion/x", "titulo": "x"}]),
+            abrir=lambda url: PAGINA_OK)
+        self.assertFalse(r["ok"])
+        self.assertIn("nao publica", r["tentativas"][0]["motivo"])
+
+    def test_segunda_fonte_confere_quando_a_primeira_falha(self):
+        paginas = {"https://a.org/1": {"ok": False, "erro": "HTTP 500"},
+                   "https://b.org/2": PAGINA_OK}
+        r = p.pesquisar_com_fonte(
+            "bitcoin halving",
+            buscar=_buscar([{"url": "https://a.org/1", "titulo": "A"},
+                            {"url": "https://b.org/2", "titulo": "B"}]),
+            abrir=lambda url: paginas[url])
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["url"], "https://b.org/2")
+
+    def test_busca_vazia_e_erro_exato(self):
+        r = p.pesquisar_com_fonte("bitcoin halving",
+                                  buscar=_buscar([], {"duckduckgo": "HTTP 429"}),
+                                  abrir=lambda url: PAGINA_OK)
+        self.assertFalse(r["ok"])
+        self.assertIn("HTTP 429", r["erro"])
+
+    def test_consulta_sem_palavra_util_nao_confere(self):
+        r = p.pesquisar_com_fonte("de para", buscar=_buscar([]),
+                                  abrir=lambda url: PAGINA_OK)
+        self.assertFalse(r["ok"])
+        self.assertIn("sem palavra util", r["erro"])
+
+
+class TestFormatacao(unittest.TestCase):
+    def test_comentario_mostra_url_trecho_hash(self):
+        r = p.pesquisar_com_fonte(
+            "bitcoin halving",
+            buscar=_buscar([{"url": "https://exemplo.org/z", "titulo": "Z"}]),
+            abrir=lambda url: PAGINA_OK)
+        texto = p.formatar(r)
+        self.assertIn("https://exemplo.org/z", texto)
+        self.assertIn("sha256/16", texto)
+        self.assertIn("dado externo", texto)
+
+
+if __name__ == "__main__":
+    unittest.main()
