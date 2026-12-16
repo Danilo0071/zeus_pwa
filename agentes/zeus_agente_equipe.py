@@ -480,6 +480,17 @@ _OUTRO_DESTINATARIO = re.compile(
 _ZEUS_VOCATIVO = re.compile(
     r"(^|[.!?\n]\s*)zeus\s*[:,]|^\s*(?:\*\*[^*]{1,40}:\*\*\s*)?zeus\b",
     re.I | re.M)
+# 16/12 02:45: chamada real perdida por ~30 min — a Buffy postou
+# "Rodada 11, teste do caminho certo:\nZeus, proponha UM arquivo...".
+# O _ZEUS_VOCATIVO sozinho nao dispara nada (ele apenas cancela
+# _OUTRO_DESTINATARIO); sem gatilho proprio, o pedido morreu em
+# silencio. Vocativo seguido de acao em ate 60 chars e chamada.
+_VOCATIVO_ACAO = re.compile(
+    r"(?:^|[.!?:;\n]\s*)zeus\s*[:,][^.\n]{0,60}\b("
+    r"proponha|propoe|propor|faz|faca|abre|abrir|cria|crie|corrige|"
+    r"roda|testa|confirme|confirma|responda|manda|mande|envia|"
+    r"verifica|valide|executa|repete|reprocessa|salva|registra)\b",
+    re.I | re.M)
 # Exclusao explicita (15/12 19:14): "Zeus fora das tarefas da
 # checklist" num comentario de atribuicao a Toqi/Buffy disparou o
 # fallback assinatura+tarefa e o Zeus iniciou o item 5, dono Toqi
@@ -515,6 +526,8 @@ def enderecado_ao_zeus(corpo: str) -> bool:
             and not _ZEUS_VOCATIVO.search(corpo):
         return False
     if _ENDERECO.search(corpo):
+        return True
+    if _VOCATIVO_ACAO.search(corpo):
         return True
     # Ordem real 15/12 perdida: "**Muse:** Zeus copia EXATO...",
     # "...Zeus refaz em 20min UM PR...", "**Muse:** Zeus nao
