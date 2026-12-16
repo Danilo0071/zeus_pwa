@@ -767,15 +767,55 @@ def _so_titulo_ou_indice(trecho, titulo, descricao):
     return False
 
 
-def _trecho_tem_valor(trecho):
-    """Valor real p/ consulta de hoje: percentual, decimal ou data.
+_TERMOS_TAXA = {"taxa", "selic", "juros", "cdi", "ipca", "inflacao",
+                "rendimento", "rentabilidade"}
 
-    Horario solto (20h00, 20:00) e ano solto nao provam valor
-    (sonda 7775173634: trecho so tinha 20h00, sem a taxa).
+
+def _percentual_relativo(norm, m):
+    """True se o % e fatia de outra coisa, nao o valor pedido.
+
+    Sonda pos-#446: pagina Tesouro Reserva, trecho "rentabilidade
+    de 100% da taxa Selic" passou como valor da Selic. "X% da/do/
+    de <termo>" e proporcao do termo, nunca o valor dele.
+    """
+    depois = norm[m.end():m.end() + 40]
+    if re.match(r"\s*(?:da|do|das|dos|de)\s+\w", depois):
+        return True
+    antes = norm[max(0, m.start() - 40):m.start()]
+    return bool(re.search(
+        r"\b(?:rentabilidade|rendimento|retorno|fatia|parte|"
+        r"equivalente|correspondente)\s+(?:de|a|ao|à)?\s*$", antes))
+
+
+def _trecho_tem_valor(trecho, palavras=None):
+    """Valor real p/ consulta de hoje, ligado ao termo pedido.
+
+    Horario solto (20h00) e ano solto nao provam valor (sonda
+    7775173634). Percentual relativo ("100% da taxa Selic", sonda
+    pos-#446) tambem nao: e fatia do termo. Consulta de taxa
+    (taxa/selic/juros/cdi/ipca) exige percentual semantico: o
+    valor perto do termo da consulta, sem construcao relativa.
     """
     t = trecho or ""
+    norm = normalizar(t)
+    termos = [k for k in (palavras or []) if k in _TERMOS_TAXA]
+    especificos = [k for k in (palavras or [])
+                   if k not in ("hoje", "atual", "agora", "taxa")]
+    percentuais = list(re.finditer(r"\d+(?:[.,]\d+)?\s*%", norm))
+    if termos:
+        # Pagina/trecho relevante: termo especifico da consulta
+        # (selic, cdi...) tem que estar no trecho, nao so "taxa".
+        if especificos and not any(k in norm for k in especificos):
+            return False
+        for m in percentuais:
+            if _percentual_relativo(norm, m):
+                continue
+            janela = norm[max(0, m.start() - 80):m.end() + 80]
+            if any(k in janela for k in termos + especificos):
+                return True
+        return False
     return bool(
-        re.search(r"\d+(?:[.,]\d+)?\s*%", t)
+        any(not _percentual_relativo(norm, m) for m in percentuais)
         or re.search(r"\b\d+[.,]\d+\b", t)
         or re.search(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b", t)
         or re.search(r"\bR\$\s*\d", t))
@@ -884,7 +924,7 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
         # 7775173634 (PR #443 exigia so \d).
         if re.search(r"\b(hoje|atual|agora)\b",
                      normalizar(_consulta)) and \
-                not _trecho_tem_valor(trecho):
+                not _trecho_tem_valor(trecho, _palavras):
             res["tentativas"].append(
                 {"url": url[:200],
                  "motivo": "trecho sem valor/data p/ consulta de hoje"})
