@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261216-062432-0B0A",
+  "criado_em": "2026-12-16T06:24:32-03:00",
+  "criado_ts": 1797413072.8316352,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada INJUSDT #3 1797413072",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, INJUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.711 vol 5.54x funding -0.0102% RRliq 2.75x",
+  "dados": {
+    "simbolo": "INJUSDT",
+    "lado": "BUY",
+    "preco_entrada": 4.711,
+    "qtd": 53.1,
+    "margem_usdt": 125.0771,
+    "score": -1,
+    "limiar": null,
+    "stop_pct": 1.5,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.711 vol 5.54x funding -0.0102% RRliq 2.75x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797413072,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
