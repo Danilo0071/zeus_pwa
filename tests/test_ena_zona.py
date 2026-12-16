@@ -33,10 +33,11 @@ def _seguro(fn, *a, **k):
 
 def carregar(**over):
     tree = ast.parse(BOT.read_text())
-    nomes = {"_plano_sinal_real", "_plano_aviso_visivel", "_plano_exec_ciclo"}
+    nomes = {"_plano_sinal_real", "_plano_aviso_visivel",
+             "_plano_replano_motivo", "_plano_exec_ciclo"}
     nodes = [n for n in tree.body
              if isinstance(n, ast.FunctionDef) and n.name in nomes]
-    assert len(nodes) == 3, [n.name for n in nodes]
+    assert len(nodes) == 4, [n.name for n in nodes]
     eventos, execucoes = [], []
     g = {
         "time": time, "log": lambda *a: None, "_seguro": _seguro,
@@ -193,3 +194,4 @@ class TestEnaZona(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

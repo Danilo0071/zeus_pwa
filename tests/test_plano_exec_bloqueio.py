@@ -30,9 +30,10 @@ def _plano(par):
 def _carregar_ciclo(bloqueios):
     arquivo = Path(__file__).resolve().parents[1] / "bot_telegram_loop.py"
     arvore = ast.parse(arquivo.read_text(encoding="utf-8"))
-    no = next(n for n in arvore.body
-              if isinstance(n, ast.FunctionDef)
-              and n.name == "_plano_exec_ciclo")
+    nos = [n for n in arvore.body
+           if isinstance(n, ast.FunctionDef)
+           and n.name in ("_plano_replano_motivo", "_plano_exec_ciclo")]
+    assert len(nos) == 2, [n.name for n in nos]
     planos = [_plano("AAAUSDT"), _plano("BBBUSDT")]
     avisos, executados, avaliados = [], [], []
 
@@ -75,7 +76,7 @@ def _carregar_ciclo(bloqueios):
             lambda ctx: executados.append(ctx["simbolo"]) or {"ok": ctx["simbolo"]},
     }
     exec(compile(ast.fix_missing_locations(
-        ast.Module(body=[no], type_ignores=[])), str(arquivo), "exec"), ns)
+        ast.Module(body=nos, type_ignores=[])), str(arquivo), "exec"), ns)
     sinais = {p: {"preco": 100.0, "vol_ratio": 1.0,
                   "funding_pct": 0.0, "score": 0}
               for p in ("AAAUSDT", "BBBUSDT")}
@@ -104,3 +105,4 @@ class PlanoExecBloqueio(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
