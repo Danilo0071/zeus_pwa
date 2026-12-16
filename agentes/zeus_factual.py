@@ -501,6 +501,28 @@ def _osm_chamar(get,url,params=None,data=None,timeout=12):
 # v17: coordenada conhecida evita a ida ao Nominatim antes do
 # Overpass (2 chamadas sequenciais) na cidade padrao.
 _COORDS_CIDADE={"ipatinga mg":(-19.4686,-42.5367)}
+_OVERPASS_URLS=("https://overpass-api.de/api/interpreter",
+ "https://overpass.kumi.systems/api/interpreter",
+ "https://maps.mail.ru/osm/tools/overpass/api/interpreter")
+def _overpass_paralelo(get,q,timeout):
+    # v21: espelho unico 502/timeout em producao matava loja local.
+    import threading as _th
+    caixa={}
+    def _run(url):
+        try:
+            d=_osm_chamar(get,url,data=urllib.parse.urlencode({"data":q}).encode(),timeout=timeout)
+            if isinstance(d,dict) and d.get("elements") is not None and "dados" not in caixa:
+                caixa["dados"]=d
+        except Exception as exc:
+            caixa.setdefault("erros",[]).append(repr(exc))
+    ts=[_th.Thread(target=_run,args=(u,),daemon=True) for u in _OVERPASS_URLS]
+    [t.start() for t in ts]
+    limite=_time.monotonic()+timeout+0.5
+    while _time.monotonic()<limite and "dados" not in caixa and any(t.is_alive() for t in ts):
+        _time.sleep(0.03)
+    if "dados" not in caixa:
+        raise RuntimeError("overpass espelhos falharam %r"%(caixa.get("erros"),))
+    return caixa["dados"]
 
 def buscar_joalherias_osm(cidade="Ipatinga MG",get=None,timeout=4.0):
     """Nominatim (geocode) + Overpass shop=jewellery, sem chave.
@@ -522,9 +544,7 @@ def buscar_joalherias_osm(cidade="Ipatinga MG",get=None,timeout=4.0):
            '(around:8000,%f,%f);way["shop"~"jewellery|gold"]'
            '(around:8000,%f,%f););out center tags 15;'
            %(max(1,int(timeout)),lat,lon,lat,lon))
-        dados=_osm_chamar(get,"https://overpass-api.de/api/interpreter",
-                  data=urllib.parse.urlencode({"data":q}).encode(),
-                  timeout=timeout)
+        dados=_overpass_paralelo(get,q,timeout)
     except Exception as exc:
         log.warning("N::OSM=falhou erro=%r",exc)
         return []
@@ -841,9 +861,7 @@ def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None,timeout=4.0):
         q=('[out:json][timeout:%d];(node%s(around:8000,%f,%f);'
            'way%s(around:8000,%f,%f););out center tags 15;'
            %(max(1,int(timeout)),filtro,lat,lon,filtro,lat,lon))
-        dados=_osm_chamar(get,"https://overpass-api.de/api/interpreter",
-                  data=urllib.parse.urlencode({"data":q}).encode(),
-                  timeout=timeout)
+        dados=_overpass_paralelo(get,q,timeout)
     except Exception as exc:
         log.warning("N::OSM=falhou erro=%r",exc)
         return []
@@ -1154,6 +1172,13 @@ _OURO_URL="https://economia.awesomeapi.com.br/json/last/XAU-BRL"
 _OURO_URLS_COMBO="https://economia.awesomeapi.com.br/json/last/XAU-USD,USD-BRL"
 _OURO_URL_GOLDAPI="https://api.gold-api.com/price/XAU"
 _OURO_URL_USD="https://economia.awesomeapi.com.br/json/last/USD-BRL"
+# v21: dominios independentes (Awesome/gold-api bloqueados no IP
+# do bot-hosting = ouro "nao conferi" mesmo com v20 viva).
+_OURO_URL_COINBASE="https://api.coinbase.com/v2/prices/PAXG-USD/spot"
+_OURO_URL_KRAKEN="https://api.kraken.com/0/public/Ticker?pair=PAXGUSD"
+_OURO_URL_YAHOO="https://query1.finance.yahoo.com/v8/finance/chart/GC=F"
+_CAMBIO_URL_FRANK="https://api.frankfurter.app/latest?from=USD&to=BRL"
+_CAMBIO_URL_ER="https://open.er-api.com/v6/latest/USD"
 _OURO_GET_JSON=None  # hook de teste (get_json(url,timeout))
 _OURO_ONCA_G=31.1034768
 _OURO_CACHE={}
@@ -1305,20 +1330,50 @@ def _buscar_cotacao_ouro_direta(get_json=None,timeout=4.0):
         dados=_get_json_ouro(_OURO_URL_GOLDAPI,timeout,get_json)
         cambio=_get_json_ouro(_OURO_URL_USD,timeout,get_json)
         return _parse_ouro_goldapi(dados,cambio)
-    tarefas=[_iniciar_tarefa(f) for f in (_f1,_f2,_f3)]
+    def _cambio_frank():
+        d=_get_json_ouro(_CAMBIO_URL_FRANK,timeout,get_json)
+        return float(((d or {}).get("rates") or {}).get("BRL") or 0)
+    def _cambio_er():
+        d=_get_json_ouro(_CAMBIO_URL_ER,timeout,get_json)
+        return float(((d or {}).get("rates") or {}).get("BRL") or 0)
+    def _monta(preco,cambio,fonte):
+        if not (1000.0<preco<10000.0 and 1.0<cambio<20.0):
+            return None
+        grama=preco*cambio/_OURO_ONCA_G
+        if not (50.0<grama<5000.0):
+            return None
+        return {"brl_grama":grama,"fonte":fonte,"quando":_time.time()}
+    def _f4():
+        d=_get_json_ouro(_OURO_URL_COINBASE,timeout,get_json)
+        preco=float(((d or {}).get("data") or {}).get("amount") or 0)
+        return _monta(preco,_cambio_frank(),"Coinbase PAXGxFrankfurter")
+    def _f5():
+        d=_get_json_ouro(_OURO_URL_KRAKEN,timeout,get_json)
+        res=((d or {}).get("result") or {})
+        item=next(iter(res.values()),{}) if res else {}
+        preco=float((item.get("c") or [0])[0] or 0)
+        return _monta(preco,_cambio_er(),"Kraken PAXGxER-API")
+    def _f6():
+        d=_get_json_ouro(_OURO_URL_YAHOO,timeout,get_json)
+        meta=((((d or {}).get("chart") or {}).get("result") or [{}])[0].get("meta") or {})
+        preco=float(meta.get("regularMarketPrice") or 0)
+        return _monta(preco,_cambio_frank(),"Yahoo GC=FxFrankfurter")
+    tarefas=[_iniciar_tarefa(f) for f in (_f1,_f2,_f3,_f4,_f5,_f6)]
     limite=_time.monotonic()+timeout+0.5
-    cot=None
-    while _time.monotonic()<limite and not cot:
-        vivas=False
-        for thread,caixa in tarefas:
-            if thread.is_alive():
-                vivas=True
-            elif caixa.get("valor"):
-                cot=caixa["valor"]; break
-        if not vivas:
+    cot=None; primeira_em=None
+    while _time.monotonic()<limite:
+        vals=[c["valor"] for t,c in tarefas if not t.is_alive() and c.get("valor")]
+        if vals and primeira_em is None:
+            primeira_em=_time.monotonic()
+        # v21: graca curta p/ mediana (PAXG desvia ~1% do spot)
+        if vals and (len(vals)>=3 or _time.monotonic()-primeira_em>0.8
+                     or not any(t.is_alive() for t,c in tarefas)):
+            vals.sort(key=lambda x:x["brl_grama"])
+            cot=vals[len(vals)//2]
             break
-        if not cot:
-            _time.sleep(0.03)
+        if not any(t.is_alive() for t,c in tarefas):
+            break
+        _time.sleep(0.03)
     if not cot:
         log.warning("N::OURO_DIRETO=todas_fontes_falharam")
         return _cache_ouro(stale=True)
@@ -1657,26 +1712,74 @@ def _parse_ddg(pagina):
         if out:
             break
     return out
+def _parse_brave(pagina):
+    out=[]
+    for bloco in re.split(r'result-wrapper',pagina or "")[1:]:
+        tit=re.search(r'search-snippet-title[^>]*>(.*?)</div>',bloco,re.S)
+        snip=re.search(r'snippet-description[^>]*>(.*?)</div>',bloco,re.S)
+        cite=re.search(r'<cite[^>]*>(.*?)</cite>',bloco,re.S)
+        titulo=_limpar_html(tit.group(1)) if tit else ""
+        trecho=_limpar_html(snip.group(1)) if snip else ""
+        url=_limpar_html(cite.group(1)).replace(" ","") if cite else ""
+        if url and not url.startswith("http"):
+            url="https://"+url.split("›")[0]
+        if titulo and url.startswith("http"):
+            item={"titulo":limpar_saida_cidade(titulo),"trecho":limpar_saida_cidade(trecho),"url":limpar_saida_cidade(url)}
+            if item not in out: out.append(item)
+        if len(out)>=12: break
+    return out
+def _parse_bing(pagina):
+    out=[]
+    for bloco in re.split(r'class="b_algo"',pagina or "")[1:]:
+        m=re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>',bloco,re.S)
+        if not m: continue
+        snip=re.search(r'<p[^>]*>(.*?)</p>',bloco,re.S)
+        titulo=_limpar_html(m.group(2)); url=_html.unescape(m.group(1))
+        _qs=urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        if _qs.get("u"):
+            try:
+                import base64 as _b64
+                _raw=_qs["u"][0][2:] if _qs["u"][0].startswith("a1") else _qs["u"][0]
+                url=_b64.urlsafe_b64decode(_raw+"="*(-len(_raw)%4)).decode("utf-8","replace")
+            except Exception: pass
+        if titulo and url.startswith("http"):
+            item={"titulo":limpar_saida_cidade(titulo),"trecho":limpar_saida_cidade(_limpar_html(snip.group(1)) if snip else ""),"url":limpar_saida_cidade(url)}
+            if item not in out: out.append(item)
+        if len(out)>=12: break
+    return out
 def buscar_web_rapida(consulta,timeout=4.0,get_texto=None):
     """1 pagina de resultados, sem abrir paginas. v19: DDG lite
     primeiro (html devolve pagina anomaly/bloqueio sem resultado
     em producao -- chaveiro nunca trazia numero), html fallback.
     Devolve [{titulo,trecho,url}] ou []. Nunca inventa."""
+    # v21: motores em PARALELO, dominios independentes. DDG
+    # bloqueado no IP de producao nao mata loja/servico.
     get_texto=get_texto or _http_texto
-    for base,limite in (("https://lite.duckduckgo.com/lite/?q=",timeout),
-                        ("https://html.duckduckgo.com/html/?q=",
-                         min(2.0,timeout))):
-        url=base+urllib.parse.quote_plus(consulta)
+    q=urllib.parse.quote_plus(consulta)
+    fontes=(("https://lite.duckduckgo.com/lite/?q="+q,_parse_ddg),
+            ("https://search.brave.com/search?q="+q,_parse_brave),
+            ("https://www.bing.com/search?q="+q,_parse_bing),
+            ("https://html.duckduckgo.com/html/?q="+q,_parse_ddg))
+    def _uma(url,parse):
         try:
-            pagina=get_texto(url,limite)
-        except TypeError:
-            pagina=get_texto(url)
+            try: pagina=get_texto(url,timeout)
+            except TypeError: pagina=get_texto(url)
+            return parse(pagina)
         except Exception as exc:
-            log.warning("N::WEB_RAPIDA=falhou erro=%r",exc)
-            continue
-        out=_parse_ddg(pagina)
-        if out:
-            return out
+            log.warning("N::WEB_RAPIDA=falhou url=%s erro=%r",url.split("?")[0],exc)
+            return []
+    tarefas=[_iniciar_tarefa(lambda u=u,p=p:_uma(u,p)) for u,p in fontes]
+    limite=_time.monotonic()+timeout+0.5
+    while _time.monotonic()<limite:
+        vivas=False
+        for thread,caixa in tarefas:
+            if thread.is_alive(): vivas=True
+            elif caixa.get("valor"): return caixa["valor"]
+        if not vivas: break
+        _time.sleep(0.03)
+    for thread,caixa in tarefas:
+        if not thread.is_alive() and caixa.get("valor"):
+            return caixa["valor"]
     return []
 def buscar_noticias_rapida(consulta,timeout=4.0,get_texto=None):
     """Google News RSS direto: manchetes curtas com fonte."""
@@ -1716,7 +1819,8 @@ def _consulta_rapida(texto):
         if termo=="joalheria":
             produto="colar" if "colar" in _norm(texto) else "aliança"
             return "joalherias %s %s ouro preço"%(cidade,produto)
-        return "%s %s preço"%(termo,cidade)
+        extra=" marca" if "marca" in _norm(texto) else ""
+        return "loja %s%s %s"%(termo,extra,cidade)
     if intencao=="noticia":
         if eh_noticia_local(texto):
             return "notícias %s hoje"%cidade
