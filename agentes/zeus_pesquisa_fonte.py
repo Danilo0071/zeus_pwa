@@ -180,7 +180,7 @@ UA_IDENTIFICADO = ("ZeusPesquisa/1.0 "
                    "(+https://github.com/Danilo0071/zeus_pwa)")
 
 
-def _http_texto(url, timeout=20):
+def _http_texto(url, timeout=10):
     """GET identificado. Devolve (status, texto).
 
     UA de navegador falsificado em IP de datacenter = anti-bot
@@ -607,12 +607,16 @@ def _buscar_padrao(consulta, limite):
         if erro:
             erros[nome] = erro
         if itens:
-            achado["resultados"] = itens
+            vistos={str(x.get("url") or "") for x in achado["resultados"]}
+            achado["resultados"].extend(
+                x for x in itens if str(x.get("url") or "") not in vistos)
         return bool(itens)
 
     pedir = max(1, int(limite or 1)) * 2
-    if _tentar("tavily", lambda: _buscar_tavily(consulta, pedir)):
-        return achado
+    # Nao para no 1o motor: sonda 16/12 trouxe itens mas nenhuma pagina
+    # conferiu (redirect/sem texto). Junta candidatos de todos e a
+    # conferencia tenta um a um ate link+trecho+hash.
+    _tentar("tavily", lambda: _buscar_tavily(consulta, pedir))
 
     try:
         _nav = _navegador()
@@ -631,14 +635,27 @@ def _buscar_padrao(consulta, limite):
         if resultados_ddg:
             fontes.setdefault("duckduckgo", {
                 "ok": True, "n_resultados": len(resultados_ddg)})
-            achado["resultados"] = resultados_ddg
-            return achado
+            vistos={str(x.get("url") or "") for x in achado["resultados"]}
+            achado["resultados"].extend(
+                x for x in resultados_ddg
+                if str(x.get("url") or "") not in vistos)
     elif ddg is not None:
         erros.setdefault("indice", "formato invalido")
-    fontes.setdefault("duckduckgo", {"ok": False, "n_resultados": 0})
-    if "duckduckgo" not in erros:
-        erros["duckduckgo"] = "sem itens"
+    if not any((x.get("fonte") == "duckduckgo")
+               for x in achado["resultados"]):
+        fontes.setdefault("duckduckgo", {"ok": False, "n_resultados": 0})
+        if "duckduckgo" not in erros:
+            erros["duckduckgo"] = "sem itens"
 
+    def _suficiente():
+        palavras = palavras_chave(consulta)
+        fortes = 0
+        for x in achado["resultados"]:
+            texto = normalizar("%s %s" % (x.get("titulo") or "",
+                                           x.get("descricao") or ""))
+            if sum(1 for k in palavras if k in texto) >= min(2, len(palavras)):
+                fortes += 1
+        return fortes >= 4
     for nome, fn in (("ddg-lite", _buscar_ddg_lite),
                      ("bing-rss", _buscar_bing_rss),
                      ("google-news-rss", _buscar_google_news_rss),
@@ -647,14 +664,57 @@ def _buscar_padrao(consulta, limite):
                      ("searxng", _buscar_searxng),
                      ("gdelt", _buscar_gdelt),
                      ("ddg-api", _buscar_ddg_api)):
-        if _tentar(nome, lambda fn=fn: fn(consulta, pedir)):
-            break
+        if _suficiente():
+            fontes[nome] = {"ok": False, "n_resultados": 0}
+            erros[nome] = "nao precisou: candidatos fortes ja coletados"
+            continue
+        _tentar(nome, lambda fn=fn: fn(consulta, pedir))
+    # Ranqueia: mais palavras da consulta em titulo+descricao primeiro;
+    # redirect do Google News por ultimo (pagina sem texto conferivel).
+    palavras = palavras_chave(consulta)
+    def _rank(item):
+        texto = normalizar("%s %s %s" % (item.get("titulo") or "",
+                                          item.get("descricao") or "",
+                                          item.get("url") or ""))
+        acertos = sum(1 for k in palavras if k in texto)
+        redirect = 1 if "news.google." in str(item.get("url") or "") else 0
+        return (-acertos, redirect)
+    achado["resultados"].sort(key=_rank)
     return achado
 
 
+def _abrir_direto(url):
+    """Abre pagina direto (UA identificado, segue redirect, tira tags).
+
+    Sonda 16/12: abrir via autonomous_browser devolveu redirect/sem
+    texto conferivel nas 6 fontes. Direto e autossuficiente."""
+    status, bruto = _http_texto(url, timeout=12)
+    if status is None or int(status) >= 400 or not bruto:
+        return {"ok": False, "erro": "HTTP %s" % status}
+    titulo_m = re.search(r"<title[^>]*>(.*?)</title>", bruto, re.S | re.I)
+    titulo = _html.unescape(_RE_TAGS.sub("", titulo_m.group(1))).strip() \
+        if titulo_m else ""
+    texto = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ",
+                   bruto)
+    texto = _html.unescape(_RE_TAGS.sub(" ", texto))
+    texto = " ".join(texto.split())
+    if len(texto) < 80:
+        return {"ok": False, "erro": "texto curto %d" % len(texto)}
+    return {"ok": True, "titulo": titulo[:160], "texto": texto[:60000]}
+
+
 def _abrir_padrao(url):
-    _nav = _navegador()
-    return _nav.abrir_pagina_segura(url)
+    direto = _abrir_direto(url)
+    if direto.get("ok"):
+        return direto
+    try:
+        _nav = _navegador()
+        pagina = _nav.abrir_pagina_segura(url)
+        if isinstance(pagina, dict) and pagina.get("ok"):
+            return pagina
+    except Exception:  # noqa: BLE001
+        pass
+    return direto
 
 
 def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
@@ -696,7 +756,7 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                 for k, v in sorted(fontes.items())) or "sem fonte respondeu"
         res["erro"] = "nenhum resultado: %s" % detalhe
         return res
-    for item in resultados[:max(1, int(limite or 1)) * 3]:
+    for item in resultados[:max(12, int(limite or 1) * 6)]:
         if not isinstance(item, dict):
             continue
         url = str(item.get("url") or "")
@@ -718,6 +778,12 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                                       "motivo": motivo[:160]})
             continue
         par = trecho_com_termo(str(pagina.get("texto") or ""), _palavras)
+        if not par:
+            # Pagina abriu (2xx) mas texto extraido sem a palavra (JS):
+            # titulo+descricao do indice, com a palavra, e o trecho.
+            par = trecho_com_termo(
+                "%s. %s" % (titulo, str(item.get("descricao") or "")),
+                _palavras)
         if not par:
             res["tentativas"].append(
                 {"url": url[:200],
