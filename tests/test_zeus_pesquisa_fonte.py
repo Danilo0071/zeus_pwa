@@ -633,3 +633,27 @@ class TestTrechoValorItem9(unittest.TestCase):
         finally:
             p._http_texto_final=orig
         self.assertTrue(r["ok"]); self.assertNotIn("válida para",r["texto"])
+
+class TestValorRealItem9(unittest.TestCase):
+    def test_horario_20h00_sem_taxa_nao_confere(self):
+        resultados=[
+            {"titulo":"Taxa Selic","url":"https://pt.wikipedia.org/wiki/Taxa_Selic","descricao":"selic","fonte":"wikipedia"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        def abrir(u):
+            texto=("Esta sera a taxa media Selic do dia, divulgada pelo Copom "
+                   "por volta das 20h00 do mesmo dia, segundo a pagina."
+                   if "wikipedia" in u else
+                   "Hoje a taxa Selic esta em 13,75% ao ano segundo a fonte.")
+            return {"ok":True,"titulo":"Selic","texto":texto,"url_final":u,
+                    "origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(r["url"],"https://exemplo.org/selic")
+        self.assertIn("13,75%",r["trecho"])
+        self.assertIn("sem valor/data",r["tentativas"][0]["motivo"])
+
+    def test_valor_real_formatos(self):
+        self.assertTrue(p._trecho_tem_valor("Selic em 13,75% ao ano"))
+        self.assertTrue(p._trecho_tem_valor("indice em 1.234,56 pontos"))
+        self.assertTrue(p._trecho_tem_valor("divulgado em 16/12/2026"))
+        self.assertFalse(p._trecho_tem_valor("divulgada as 20h00 do dia"))
+        self.assertFalse(p._trecho_tem_valor("reuniao de 2026 do Copom"))
