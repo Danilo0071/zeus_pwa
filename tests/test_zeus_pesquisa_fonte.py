@@ -657,3 +657,31 @@ class TestValorRealItem9(unittest.TestCase):
         self.assertTrue(p._trecho_tem_valor("divulgado em 16/12/2026"))
         self.assertFalse(p._trecho_tem_valor("divulgada as 20h00 do dia"))
         self.assertFalse(p._trecho_tem_valor("reuniao de 2026 do Copom"))
+
+class TestValorSemanticoItem9(unittest.TestCase):
+    def test_100pct_da_selic_nao_e_valor_e_tenta_proximo(self):
+        resultados=[
+            {"titulo":"Tesouro Reserva","url":"https://pt.wikipedia.org/wiki/Tesouro_Reserva","descricao":"selic","fonte":"wikipedia"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        def abrir(u):
+            texto=("O titulo tem rentabilidade de 100% da taxa Selic, "
+                   "acompanhando a taxa basica de juros do pais."
+                   if "wikipedia" in u else
+                   "Hoje a taxa Selic esta em 13,75% ao ano segundo a fonte.")
+            return {"ok":True,"titulo":"Selic","texto":texto,"url_final":u,
+                    "origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(r["url"],"https://exemplo.org/selic")
+        self.assertIn("13,75%",r["trecho"])
+        self.assertIn("sem valor/data",r["tentativas"][0]["motivo"])
+
+    def test_percentual_relativo_rejeitado_valor_real_passa(self):
+        pal=["taxa","selic","hoje"]
+        self.assertFalse(p._trecho_tem_valor(
+            "rentabilidade de 100% da taxa Selic",pal))
+        self.assertFalse(p._trecho_tem_valor("rende 110% do CDI hoje",pal))
+        self.assertTrue(p._trecho_tem_valor(
+            "Hoje a taxa Selic esta em 13,75% ao ano",pal))
+        self.assertTrue(p._trecho_tem_valor("Selic hoje: 13,75%",pal))
+        self.assertFalse(p._trecho_tem_valor(
+            "A taxa de desemprego caiu para 5,6% hoje",pal))
