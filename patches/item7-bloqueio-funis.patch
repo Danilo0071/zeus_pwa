@@ -1,0 +1,155 @@
+diff --git a/agentes/zeus_memoria_camadas.py b/agentes/zeus_memoria_camadas.py
+index 30a9c682..855678cc 100644
+--- a/agentes/zeus_memoria_camadas.py
++++ b/agentes/zeus_memoria_camadas.py
+@@ -469,18 +469,11 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
+       ``"Danilo:SIM"``) — string não vazia;
+     - ``resultado``: "aplicada" | "revertida" | "cancelada".
+ 
+-    Sem validação (ou com validação inválida), devolve None e
+-    NÃO grava nada — nem no B2, nem local. Com validação,
+-    delega para ``zeus_licoes.registrar_licao`` (mesmo arquivo,
+-    mesmo formato); se esse módulo não importar, grava no
+-    mesmo formato pelo fallback local. Exceção documentada:
+-    ``zeus_licoes`` trata a chave AUSENTE como erro de leitura
+-    (não grava a primeira lição num B2 vazio, por desenho —
+-    para não sobrescrever sem saber o que existe); nesse caso
+-    a escrita vai pelo fallback (mesmo formato, mesmo dedup),
+-    que trata "ausente" como lista vazia. Devolve o dict da
+-    lição ou None (campo vazio/sensível, resultado inválido ou
+-    falha de gravação).
++    Sem validação, devolve None. Este caminho legado não aceita
++    gravação remota: ausência, erro de leitura ou falha de importação
++    nunca autorizam PUT cego no B2. Só permite fallback local quando
++    ambos os adaptadores remotos estão ausentes e há caminho_local.
++    Retorna a lição local ou None quando recusada.
+     """
+     validacao = validacao or {}
+     origem = str(validacao.get("origem") or "").strip()
+@@ -499,28 +492,20 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
+         if _contem_sensivel(campo):
+             return None
+ 
++    # Não delegar nem consultar backend remoto por esta API legada.
++    # Mesmo ausência comprovada não autoriza a primeira escrita cega.
++    if b2_get is not None or b2_put is not None:
++        return None
++
+     mod = _carregar_zeus_licoes()
+     if mod is not None and hasattr(mod, "registrar_licao"):
+-        # zeus_licoes._ler_json_b2_estrito levanta quando a chave
+-        # ainda não existe: a primeira lição num B2 vazio não
+-        # seria gravada por ele. Nesse caso, cai para o fallback
+-        # (mesmo formato), que trata "ausente" como lista vazia.
+-        chave_ausente = False
+-        if b2_get is not None:
+-            try:
+-                b2_get(CHAVE_LICOES)
+-            except FileNotFoundError:
+-                chave_ausente = True
+-            except Exception:
+-                pass
+-        if not chave_ausente:
+-            try:
+-                return mod.registrar_licao(
+-                    b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
+-                    regra_preventiva, origem=origem, resultado=resultado,
+-                    caminho_local=caminho_local)
+-            except Exception:
+-                return None
++        try:
++            return mod.registrar_licao(
++                None, None, problema, causa_raiz, solucao_aplicada,
++                regra_preventiva, origem=origem, resultado=resultado,
++                caminho_local=caminho_local)
++        except Exception:
++            return None
+ 
+     # Fallback: mesmo formato de zeus_licoes.py, sem importar nada.
+     import secrets as _secrets
+@@ -539,10 +524,11 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
+             with open(caminho_local, "r", encoding="utf-8") as fh:
+                 atuais = json.load(fh)
+             if not isinstance(atuais, list):
+-                atuais = []
+-        except (FileNotFoundError, ValueError):
++                return None
++        except FileNotFoundError:
+             atuais = []
+         except Exception:
++            # Conteúdo inválido não é ausência: preservar o arquivo.
+             return None
+         try:
+             atualizadas, licao = _aplicar_licao_fallback(atuais, nova)
+@@ -551,15 +537,7 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
+             return licao
+         except Exception:
+             return None
+-    if b2_get is None or b2_put is None:
+-        return None
+-    try:
+-        atualizadas, licao = _aplicar_licao_fallback(
+-            _ler_json_b2(b2_get, CHAVE_LICOES), nova)
+-        _gravar_json_b2(b2_put, CHAVE_LICOES, atualizadas)
+-        return licao
+-    except Exception:
+-        return None
++    return None
+ 
+ 
+ def consultar_licoes_validadas(tema, b2_get=None, caminho_local=None, n=3):
+diff --git a/app.py b/app.py
+index cf4f8a7b..4a20c874 100644
+--- a/app.py
++++ b/app.py
+@@ -8932,6 +8932,10 @@ def _zf_b2_exec(fn_s3):
+ 
+ 
+ def zf_b2_put_v2(chave: str, dados: bytes | str, ctype: str = "application/octet-stream"):
++    # Item 7: bloqueio local, antes de imports opcionais/fail-open. Esta
++    # chave exige o escritor canônico união+CAS, nunca gravação genérica.
++    if str(chave or "") == "memoria/licoes.json":
++        return False, "Recusado: memoria/licoes.json exige união+CAS."
+     body = dados.encode("utf-8") if isinstance(dados, str) else dados
+     # REGRA B2 (§7.1): portão antes de qualquer put.
+     try:
+@@ -14569,6 +14573,9 @@ def b2_baixar(nome_arquivo, usar_cache=False):
+ 
+ 
+ def b2_salvar(nome_arquivo, dados):
++    # Item 7: bloqueio local, independente do módulo opcional (fail-open).
++    if str(nome_arquivo or "") == "memoria/licoes.json":
++        return False
+     # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
+     try:
+         from zeus_b2_regra import pode_gravar as _b2_regra_pode_gravar
+diff --git a/bot_telegram_loop.py b/bot_telegram_loop.py
+index 2d08e929..8fefb0f4 100644
+--- a/bot_telegram_loop.py
++++ b/bot_telegram_loop.py
+@@ -1260,6 +1260,10 @@ def _b2_salvar_b2(nome_arquivo, dados):
+ 
+ 
+ def b2_salvar(nome_arquivo, dados):
++    # Item 7: bloqueio local anterior a imports opcionais/fail-open.
++    if str(nome_arquivo or "") == "memoria/licoes.json":
++        log("[B2-Regra] RECUSADO memoria/licoes.json (exige união+CAS)")
++        return False
+     # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
+     # A recusa é POLÍTICA: não cai para o R2 — a allowlist vale nos dois lados.
+     try:
+diff --git a/monitor_ao_vivo.py b/monitor_ao_vivo.py
+index cc2afe71..d4f8322c 100644
+--- a/monitor_ao_vivo.py
++++ b/monitor_ao_vivo.py
+@@ -319,6 +319,10 @@ class ClienteB2:
+             return False, corpo
+ 
+     def put(self, chave, dados):
++        # Item 7: bloqueio local anterior ao gate B2 opcional (fail-open).
++        if str(chave or "") == "memoria/licoes.json":
++            _log("[B2-Regra] RECUSADO memoria/licoes.json (exige união+CAS)")
++            return False
+         # REGRA B2 (§7.1): portão antes de qualquer put. A recusa é
+         # POLÍTICA: não cai para o R2 — a allowlist vale nos dois lados.
+         try:
