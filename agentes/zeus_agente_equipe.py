@@ -1159,6 +1159,14 @@ class AgenteEquipe:
                 if (_res_licao.get("ok") is True and _fonte in ("r2", "b2")
                         and re.fullmatch(r"LC-\d{8}-\d{6}-[0-9A-F]{4}", _id)):
                     _prova_licao = "ok=True fonte=%s id=%s" % (_fonte, _id)
+                else:
+                    self._comentar(
+                        "Licao nao gravada no cofre antes do retry: "
+                        "ok=%s erro=%s." % (
+                            _res_licao.get("ok"),
+                            _erro_llm_sanitizado(
+                                Exception(str(_res_licao.get("erro") or "-")))),
+                        cid)
             if r.get("erro_codigo") not in ("testes_estaticos",
                                             "regressao_arquivo", None):
                 break
