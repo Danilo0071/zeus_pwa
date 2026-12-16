@@ -508,7 +508,7 @@ GATILHO_RSI_MAX = 70.0
 GATILHO_ANDAR_MIN_PCT = 1.5
 GATILHO_WAITS_MIN = 2
 RISCO_POR_TRADE_PCT = float(os.getenv("RISCO_POR_TRADE_PCT", "0.5"))  # % do saldo arriscado se o stop bater
-COOLDOWN_APOS_STOP_SEG = int(os.getenv("COOLDOWN_APOS_STOP_SEG", "60"))  # cooldown SÓ após STOP_LOSS (lucro: sem cooldown)
+COOLDOWN_APOS_STOP_SEG = int(os.getenv("COOLDOWN_APOS_STOP_SEG", "1800"))  # 16/12: 60s churnou mesma moeda (INJ); 30min pos-stop, lucro sem cooldown
 COOLDOWN_ORDEM_SEG = COOLDOWN_APOS_STOP_SEG
 MIN_HOLD_SEG = int(os.getenv("MIN_HOLD_SEG", "300"))
 MAX_HOLD_HORAS = float(os.getenv("MAX_HOLD_HORAS", "4"))
@@ -5370,7 +5370,10 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     0,75% antigos. Histerese 0,03R. Apos parcial, fator escala o R."""
     if not r_usdt:
         return stop_atual
-    r_eff = r_usdt * (fator or 1.0)
+    # 16/12 XMR grande R=14: pico +2,57 devolveu p/ +0,64 sem armar
+    # (0,60R=8,4). Cerca/BE/trailing usam R teto 4,0 (R normal):
+    # posicao grande cerca em USDT como a normal, nao 4x mais longe.
+    r_eff = min(r_usdt, 4.0) * (fator or 1.0)
     if pnl_liquido >= 0.60 * r_eff:
         faixa = pnl_liquido / r_eff
         recuo = 0.35 if faixa < 1.5 else 0.28 if faixa < 2.0 else 0.22
@@ -5387,8 +5390,9 @@ def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt):
     Só aperta, nunca afasta; stop>=0 (BE/lucro) intacto."""
     if not r_usdt or stop_atual >= 0:
         return stop_atual
-    if pnl_liquido <= -0.35 * r_usdt:
-        return max(stop_atual, -0.50 * r_usdt)
+    r_cerca = min(r_usdt, 4.0)  # grande cerca como normal (16/12)
+    if pnl_liquido <= -0.35 * r_cerca:
+        return max(stop_atual, -0.50 * r_cerca)
     return stop_atual
 
 
@@ -5521,8 +5525,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
         # Trava de empate em R: arma em +0,20R, trava em +0,10R (cedo, Danilo 16/12). Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
-        be_gatilho = 0.20 * r_usdt if r_usdt else BE_GATILHO_USDT
-        be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
+        _r_be = min(r_usdt, 4.0) if r_usdt else None  # teto R normal
+        be_gatilho = 0.20 * _r_be if _r_be else BE_GATILHO_USDT
+        be_stop = 0.10 * _r_be if _r_be else BE_STOP_USDT
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
