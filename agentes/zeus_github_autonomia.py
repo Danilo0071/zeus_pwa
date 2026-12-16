@@ -164,6 +164,14 @@ def _motivo_regressao(caminho: str, base_texto, novo) -> str | None:
         return ("arquivo existente encolheu: %s tinha %d linhas na main "
                 "e a proposta tem %d. Preserve o arquivo inteiro e mude "
                 "so o pedido." % (caminho, lb, ln))
+    # Item 11 (Muse 16/12): arquivo curto reescrito inteiro passava -- o
+    # #406 trocou o README.md (8 linhas) por texto generico de 8 linhas,
+    # 8 de 8 removidas: o piso compara so o total e o limiar de 60 nao
+    # rodava. A fracao removida vale para qualquer arquivo com >= 5 linhas.
+    if lb >= 5 and delecoes > max(2, int(lb * 0.5)):
+        return ("arquivo existente perdeu %d das %d linhas da main em %s "
+                "mesmo mantendo o tamanho. Preserve o arquivo e mude so "
+                "o pedido." % (delecoes, lb, caminho))
     # Delecao compensada (mesmo numero de linhas, parte trocada por
     # linhas novas): a contagem de linhas nao pega; a fracao removida
     # pega os casos grandes. Conservador de proposito.
