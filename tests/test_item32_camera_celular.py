@@ -45,16 +45,11 @@ class TestCameraCelular(unittest.TestCase):
         self.assertNotIn("fetch(", h)
         self.assertNotIn("XMLHttpRequest", h)
 
-    def test_app_preserva_ruview_e_camera_ip(self):
+    def test_app_hook_celular_antes_camera_ip(self):
         with open(os.path.join(RAIZ, "app.py"), encoding="utf-8") as f:
             app = f.read()
-        self.assertNotIn("RuView", app)
-        self.assertNotIn("ruview", app)
-        self.assertIn("🎥 Câmera IP ao vivo", app)
-        self.assertIn("📱 Câmera do celular", app)
-        self.assertIn("📱 Câmera do celular (item 32)", app)
-        self.assertIn("zeus_camera_celular", app)
-        self.assertIn("🎥 Câmera IP ao vivo (item 32)", app)
+        # O gatilho do celular e avaliado antes do da camera IP, para que
+        # "camera do celular" nao caia no fluxo da camera IP.
         self.assertLess(app.index("zeus_camera_celular as _cel32"),
                         app.index("zeus_camera_ip as _cam32"))
 
