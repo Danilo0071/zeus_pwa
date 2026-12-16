@@ -5299,13 +5299,13 @@ def _escala_degraus(est, simbolo, pos=None):
 
 def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None):
     """Código do motivo de saída (ou None): QUICK_TP, STEP_TRAILING_TP (stop > 0), BREAKEVEN_STOP (trava de empate)
-    ou STOP_LOSS. Com r_usdt (escada §3.3), a trava de empate e 0,25R; sem ele, o legado em USDT (BE_STOP_USDT)."""
+    ou STOP_LOSS. Com r_usdt (escada §3.3), a trava de empate e 0,10R; sem ele, o legado em USDT (BE_STOP_USDT)."""
     if QUICK_TP_CAP_USDT and pnl_liquido >= QUICK_TP_CAP_USDT:
         return "QUICK_TP"
     if pnl_liquido <= stop_liquido_atual:
         if stop_liquido_atual > 0:
             return "STEP_TRAILING_TP"
-        be_stop = 0.25 * r_usdt if r_usdt else BE_STOP_USDT
+        be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
         if BE_GATILHO_USDT and abs(stop_liquido_atual - be_stop) < 1e-6:
             return "BREAKEVEN_STOP"
         return "STOP_LOSS"
@@ -5453,10 +5453,10 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _prior, _cap, teto = _limite_perda_efetivo(est, pos, simbolo)
         if teto and stop_novo < -teto:
             stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
-        # Trava de empate em R (escada §3.3): arma em +0,50R, trava em +0,25R. Sem R conhecido,
+        # Trava de empate em R (escada §3.3, EUL 15/12): arma em +0,25R, trava em +0,10R. Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
-        be_gatilho = 0.40 * r_usdt if r_usdt else BE_GATILHO_USDT
-        be_stop = 0.20 * r_usdt if r_usdt else BE_STOP_USDT
+        be_gatilho = 0.25 * r_usdt if r_usdt else BE_GATILHO_USDT
+        be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
@@ -8880,9 +8880,10 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     sinal = _seguro(lambda: calcular_sinal_tecnico(par))
                     if sinal:
                         _PLANO_SINAL_CACHE[par] = (agora, sinal)
-            # Na zona, sinal demo ausente NAO mata o plano: vol/funding
-            # reais + preco demo bastam p/ avaliar; score 0 nao barra e
-            # todos os portoes de execucao seguem valendo.
+            # Score fresco entra no gate: contra forte sem catalisador
+            # veta (INJ -4); sinal ausente/sem score = fail-closed
+            # (capturado ANTES do default score 0, senao mascara).
+            _score_fresco = (sinal or {}).get("score") if sinal else None
             sinal = dict(sinal or {"score": 0, "preco": preco})
             _real = _plano_sinal_real(par)
             sinal.update(_real)  # vol/funding reais
@@ -8901,10 +8902,12 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
             custo = _custo_total_taxas_pct(lado, sinal.get("funding_pct"))
             ok, motivo, rr = _PLANO_EXEC_MOD.avaliar_plano(
                 plano, preco, sinal.get("vol_ratio"),
-                sinal.get("funding_pct"), custo)
+                sinal.get("funding_pct"), custo,
+                score=_score_fresco,
+                catalisador=sinal.get("catalisador") is True)
             if not ok:
-                log("[PlanoExec] %s %s aguardando: %s (score %+d nao barra)"
-                    % (lado, par, motivo, int(sinal.get("score") or 0)))
+                log("[PlanoExec] %s %s aguardando: %s (score fresco %s)"
+                    % (lado, par, motivo, _score_fresco))
                 if plano["zona_min"] <= preco <= plano["zona_max"]:
                     # NA ZONA e barrado: isso e o trade parado - aviso
                     # visivel com o gate exato, nao so log.
@@ -9004,7 +9007,9 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 preco = _preco_atual(par) or preco
                 _ok2, _mot2, _rr2 = _PLANO_EXEC_MOD.avaliar_plano(
                     plano, preco, sinal.get("vol_ratio"),
-                    sinal.get("funding_pct"), custo)
+                    sinal.get("funding_pct"), custo,
+                    score=_score_fresco,
+                    catalisador=sinal.get("catalisador") is True)
                 if not _ok2:
                     log("[PlanoExec] %s %s pos-troca fora da condicao: %s"
                         % (lado, par, _mot2))
