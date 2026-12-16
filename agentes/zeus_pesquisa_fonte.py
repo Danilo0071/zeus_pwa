@@ -767,6 +767,20 @@ def _so_titulo_ou_indice(trecho, titulo, descricao):
     return False
 
 
+def _trecho_tem_valor(trecho):
+    """Valor real p/ consulta de hoje: percentual, decimal ou data.
+
+    Horario solto (20h00, 20:00) e ano solto nao provam valor
+    (sonda 7775173634: trecho so tinha 20h00, sem a taxa).
+    """
+    t = trecho or ""
+    return bool(
+        re.search(r"\d+(?:[.,]\d+)?\s*%", t)
+        or re.search(r"\b\d+[.,]\d+\b", t)
+        or re.search(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b", t)
+        or re.search(r"\bR\$\s*\d", t))
+
+
 def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                         buscar=None, abrir=None):
     """Pesquisa e confere a fonte. Nunca levanta erro."""
@@ -864,12 +878,13 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                 {"url": url[:200],
                  "motivo": "trecho era so titulo/indice, sem corpo"})
             continue
-        # Consulta temporal (hoje/atual/agora) exige numero no
-        # trecho (valor ou data): frase so com as palavras da
-        # consulta nao prova a fonte do dia (sonda 7774648178).
+        # Consulta temporal (hoje/atual/agora) exige VALOR real
+        # no trecho (percentual/decimal/data): digito qualquer
+        # nao basta, horario 20h00 passou sem a taxa na sonda
+        # 7775173634 (PR #443 exigia so \d).
         if re.search(r"\b(hoje|atual|agora)\b",
                      normalizar(_consulta)) and \
-                not re.search(r"\d", trecho):
+                not _trecho_tem_valor(trecho):
             res["tentativas"].append(
                 {"url": url[:200],
                  "motivo": "trecho sem valor/data p/ consulta de hoje"})
