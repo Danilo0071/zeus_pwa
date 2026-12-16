@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-021852-65BA",
+  "criado_em": "2026-12-16T02:18:52-03:00",
+  "criado_ts": 1797398332.9023173,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro FHEUSDT #7 1797398332",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, FHEUSDT): fechar_posicao falhou: STEP_TRAILING_TP — degrau 0 travado em +0.75 USDT líquidos (pnl líquido +0.6547) | ordem: {'erro': 'filtros de FHEUSDT indisponíveis'}",
+  "dados": {
+    "simbolo": "FHEUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "fechar_posicao falhou: STEP_TRAILING_TP — degrau 0 travado em +0.75 USDT líquidos (pnl líquido +0.6547) | ordem: {'erro': 'filtros de FHEUSDT indisponíveis'}",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.6547382530000001,
+    "evento": "erro",
+    "ts": 1797398332,
+    "seq": 7
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
