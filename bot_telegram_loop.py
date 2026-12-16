@@ -15144,8 +15144,10 @@ def _agente_equipe_ciclo():
                 return {"ok": False, "fonte": None, "id": None,
                         "erro": "zeus_neuralese_memoria nao importado "
                                 "no bot (item 6 sem ligacao)"}
+            # A leitura de lições exige origem B2 real: b2_baixar pode
+            # devolver R2/cache e fazer a reconciliação ocultar o histórico.
             return _NEURALESE_MEM_MOD.registrar_licao_equipe(
-                b2_baixar, b2_salvar, erro, causa, regra,
+                b2_baixar_puro, b2_salvar, erro, causa, regra,
                 b2_listar=b2_listar)
 
         def _ler_licoes(tema):
@@ -15154,7 +15156,7 @@ def _agente_equipe_ciclo():
                 return ""
             try:
                 linhas = _NEURALESE_MEM_MOD.contexto_licoes(
-                    b2_baixar, b2_salvar, tema, b2_listar=b2_listar)
+                    b2_baixar_puro, b2_salvar, tema, b2_listar=b2_listar)
             except Exception:
                 return ""
             return "\n".join(linhas or [])
