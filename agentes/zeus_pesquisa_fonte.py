@@ -670,6 +670,8 @@ def _buscar_padrao(consulta, limite):
         palavras = palavras_chave(consulta)
         fortes = 0
         for x in achado["resultados"]:
+            if "news.google." in str(x.get("url") or ""):
+                continue  # redirect nao conta: outros motores tentam
             texto = normalizar("%s %s" % (x.get("titulo") or "",
                                            x.get("descricao") or ""))
             if sum(1 for k in palavras if k in texto) >= min(2, len(palavras)):
@@ -697,7 +699,7 @@ def _buscar_padrao(consulta, limite):
                                           item.get("url") or ""))
         acertos = sum(1 for k in palavras if k in texto)
         redirect = 1 if "news.google." in str(item.get("url") or "") else 0
-        return (-acertos, redirect)
+        return (redirect, -acertos)
     achado["resultados"].sort(key=_rank)
     return achado
 
@@ -737,7 +739,8 @@ def _abrir_padrao(url):
     try:
         _nav = _navegador()
         pagina = _nav.abrir_pagina_segura(url)
-        if isinstance(pagina, dict) and pagina.get("ok"):
+        if isinstance(pagina, dict) and pagina.get("ok") and \
+                pagina.get("origem_texto") == "corpo_pagina":
             return pagina
     except Exception:  # noqa: BLE001
         pass
@@ -796,7 +799,13 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                 for k, v in sorted(fontes.items())) or "sem fonte respondeu"
         res["erro"] = "nenhum resultado: %s" % detalhe
         return res
-    for item in resultados[:max(12, int(limite or 1) * 6)]:
+    # Pula redirect Google se ha outro motor: ele vai pro fim e so
+    # e tentado se nenhum candidato direto conferir o corpo.
+    resultados = sorted(
+        resultados,
+        key=lambda x: 1 if "news.google." in str(
+            (x or {}).get("url") or "") else 0)
+    for item in resultados[:max(18, int(limite or 1) * 6)]:
         if not isinstance(item, dict):
             continue
         url = str(item.get("url") or "")
@@ -816,6 +825,11 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
             motivo = str((pagina or {}).get("erro") or "pagina nao abriu")
             res["tentativas"].append({"url": url[:200],
                                       "motivo": motivo[:160]})
+            continue
+        if pagina.get("origem_texto") not in (None, "corpo_pagina"):
+            res["tentativas"].append(
+                {"url": url[:200],
+                 "motivo": "texto nao veio do corpo da pagina"})
             continue
         url_final = str(pagina.get("url_final") or url)
         if "news.google." in url_final:
