@@ -153,3 +153,133 @@ def contexto_licoes(b2_baixar, b2_salvar, tema, b2_listar=None,
         return linhas
     except Exception:
         return []
+
+
+# --- Verificacao SOMENTE LEITURA (item 5, Toqi 15/12) -------------------
+# Nao recebe b2_salvar: injeta um "veneno" que levanta se qualquer
+# caminho tentar gravar. Le R2 e B2 SEPARADOS (nao R2-primeiro) e
+# devolve so agregado sanitizado: contagens, hash dos IDs, duplicados,
+# presenca de IDs conhecidos e os campos da licao alvo (canario).
+# Conteudo das outras licoes NUNCA sai. Preservacao historica total
+# nao se prova sem snapshot anterior: ids_conhecidos presentes +
+# inventario atual e o maximo honesto; divergencia R2xB2 sai por ID.
+import hashlib as _hashlib
+import re as _re
+
+_RE_ID_LICAO = _re.compile(r"^LC-\d{8}-\d{6}-[0-9A-F]{4}$")
+_CHAVE_LICOES = "memoria/licoes.json"
+
+
+def _inventario_fonte(bruto):
+    """(licoes|None, erro|None): ausente/corrompido nao vira []."""
+    if bruto is None:
+        return None, "ausente"
+    try:
+        if isinstance(bruto, bytes):
+            bruto = bruto.decode("utf-8")
+        dados = json.loads(bruto)
+    except Exception as exc:
+        return None, "ilegivel:%s" % type(exc).__name__
+    if isinstance(dados, dict) and isinstance(dados.get("licoes"), list):
+        dados = dados["licoes"]
+    if not isinstance(dados, list):
+        return None, "formato_invalido"
+    return [d for d in dados if isinstance(d, dict)], None
+
+
+def _resumo_fonte(licoes, erro, alvo, conhecidos):
+    if licoes is None:
+        return {"presente": False, "erro": erro, "total": None,
+                "alvo_presente": False, "ids_conhecidos_presentes": [],
+                "ids_conhecidos_ausentes": list(conhecidos),
+                "duplicados": [], "hash_ids": None}
+    ids = [str(l.get("id") or "") for l in licoes]
+    vistos, duplicados = set(), []
+    for i in ids:
+        if i in vistos and i not in duplicados:
+            duplicados.append(i)
+        vistos.add(i)
+    return {
+        "presente": True, "erro": None, "total": len(licoes),
+        "alvo_presente": alvo in vistos,
+        "ids_conhecidos_presentes": [i for i in conhecidos if i in vistos],
+        "ids_conhecidos_ausentes": [i for i in conhecidos if i not in vistos],
+        "duplicados": sorted(duplicados),
+        "hash_ids": _hashlib.sha256(
+            "\n".join(sorted(ids)).encode()).hexdigest()[:16],
+    }
+
+
+def verificar_licao_somente_leitura(b2_baixar, licao_id, b2_listar=None,
+                                    espelho=None, getenv=None,
+                                    ids_conhecidos=()):
+    """Le o cofre sem gravar e prova o alvo + inventario atual.
+
+    ok=True so se o alvo existe em alguma fonte com os 3 campos
+    nao vazios e nenhuma gravacao foi tentada (veneno conta 0).
+    """
+    alvo = str(licao_id or "").strip()
+    conhecidos = [str(i).strip() for i in (ids_conhecidos or ())
+                  if _RE_ID_LICAO.match(str(i).strip())]
+    if not _RE_ID_LICAO.match(alvo):
+        return {"ok": False, "erro": "id fora do formato LC-...",
+                "gravacoes_tentadas": 0}
+    if not callable(b2_baixar):
+        return {"ok": False, "erro": "b2_baixar nao injetado",
+                "gravacoes_tentadas": 0}
+    tentativas = []
+
+    def _veneno(*_a, **_k):
+        tentativas.append(1)
+        raise RuntimeError("gravacao proibida na verificacao somente leitura")
+
+    try:
+        adaptadores = criar_adaptadores(
+            b2_baixar, _veneno, b2_listar, espelho=espelho, getenv=getenv)
+        fontes = {}
+        licoes_por_fonte = {}
+        for nome in ("r2", "b2"):
+            get = adaptadores.get(nome + "_get")
+            if not callable(get):
+                fontes[nome] = _resumo_fonte(None, "nao_configurado",
+                                             alvo, conhecidos)
+                licoes_por_fonte[nome] = None
+                continue
+            try:
+                bruto = get(_CHAVE_LICOES)
+                licoes, erro = _inventario_fonte(bruto)
+            except Exception as exc:
+                licoes, erro = None, "leitura:%s" % type(exc).__name__
+            licoes_por_fonte[nome] = licoes
+            fontes[nome] = _resumo_fonte(licoes, erro, alvo, conhecidos)
+    except Exception as exc:
+        return {"ok": False, "erro": "verificacao levantou: %s" % exc,
+                "gravacoes_tentadas": len(tentativas)}
+    alvo_licao, fonte_alvo = None, None
+    for nome in ("r2", "b2"):
+        for licao in licoes_por_fonte.get(nome) or []:
+            if licao.get("id") == alvo:
+                alvo_licao, fonte_alvo = licao, nome
+                break
+        if alvo_licao:
+            break
+    campos = {}
+    if alvo_licao:
+        campos = {"erro": alvo_licao.get("problema"),
+                  "causa": alvo_licao.get("causa_raiz"),
+                  "regra": alvo_licao.get("regra_preventiva")}
+    ids_r2 = {str(l.get("id") or "") for l in licoes_por_fonte.get("r2") or []}
+    ids_b2 = {str(l.get("id") or "") for l in licoes_por_fonte.get("b2") or []}
+    divergencia = None
+    if licoes_por_fonte.get("r2") is not None \
+            and licoes_por_fonte.get("b2") is not None:
+        divergencia = {"so_r2": sorted(ids_r2 - ids_b2),
+                       "so_b2": sorted(ids_b2 - ids_r2)}
+    ok = bool(alvo_licao and all(str(v or "").strip()
+                                 for v in campos.values())
+              and not tentativas)
+    return {"ok": ok, "id": alvo, "fonte_alvo": fonte_alvo,
+            "campos_alvo": campos, "fontes": fontes,
+            "divergencia_r2_b2": divergencia,
+            "gravacoes_tentadas": len(tentativas),
+            "erro": None if ok else "alvo ausente ou campos vazios"}

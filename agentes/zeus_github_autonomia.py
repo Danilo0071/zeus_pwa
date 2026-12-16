@@ -452,6 +452,29 @@ class AutonomiaGitHub:
                 "neuralese": relida.get("neuralese")
                 or res.get("neuralese"), "erro": None}
 
+    def verificar_licao_somente_leitura(self, licao_id,
+                                        ids_conhecidos=()) -> dict:
+        """Item 5 (Toqi): le EC72 + inventario R2/B2 SEM gravar.
+
+        Nao passa b2_salvar adiante: a funcao de memoria injeta
+        veneno anti-gravacao. Sem b2_baixar = erro exato."""
+        if not callable(self.b2_baixar):
+            return {"ok": False, "gravacoes_tentadas": 0,
+                    "erro": "b2_baixar nao injetado em AutonomiaGitHub"}
+        try:
+            try:
+                from agentes.zeus_neuralese_memoria import \
+                    verificar_licao_somente_leitura as verificar
+            except ImportError:
+                from zeus_neuralese_memoria import \
+                    verificar_licao_somente_leitura as verificar
+            return verificar(self.b2_baixar, licao_id,
+                             b2_listar=self.b2_listar,
+                             ids_conhecidos=ids_conhecidos)
+        except Exception as exc:
+            return {"ok": False, "gravacoes_tentadas": 0,
+                    "erro": "verificacao somente leitura levantou: %s" % exc}
+
     # -- prova da lição (automática, sem depender do LLM) -------------
     def _provar_licao(self, r: dict) -> dict:
         """Registra+relê a lição da missão e devolve a prova.

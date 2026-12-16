@@ -240,6 +240,17 @@ _PROVA_LICAO_VALIDA = re.compile(
     r"^ok=True fonte=(r2|b2) id=(LC-\d{8}-\d{6}-[0-9A-F]{4})$")
 
 
+_SOMENTE_LEITURA_LICAO = re.compile(
+    r"somente leitura|so leitura|s[oó] leitura|sem gravar", re.I)
+_ID_LICAO_TEXTO = re.compile(r"LC-\d{8}-\d{6}-[0-9A-F]{4}")
+
+
+def _eh_verificacao_somente_leitura(corpo: str) -> bool:
+    t = _norm(corpo)
+    return bool(_SOMENTE_LEITURA_LICAO.search(t)
+                and _ID_LICAO_TEXTO.search(corpo or ""))
+
+
 def _eh_persistencia_licao(corpo: str) -> bool:
     t = _norm(corpo)
     return bool(_SEM_PR_NOVO.search(t)
@@ -839,6 +850,11 @@ class AgenteEquipe:
         # engolido pela acao de PR (main atual) ou virava PR
         # novo (runtime sem o guard). Executa handler real e
         # comenta so a prova; falha = erro exato, sem id falso.
+        # Verificacao SOMENTE LEITURA antes da persistencia: a rota
+        # de baixo GRAVA; esta nunca grava (item 5, Toqi).
+        if autor in ("Muse", "Manos", "Toqi", "Danilo") \
+                and _eh_verificacao_somente_leitura(corpo):
+            return self._verificacao_licao_somente_leitura(corpo, cid)
         if autor in ("Muse", "Manos", "Toqi", "Danilo") \
                 and _eh_persistencia_licao(corpo):
             return self._persistencia_licao(corpo, cid)
@@ -900,6 +916,52 @@ class AgenteEquipe:
                                 "neste ciclo, respondo deterministico "
                                 "pra nao ficar em silencio."), cid)
         return "conversa"
+
+    def _verificacao_licao_somente_leitura(self, corpo: str, cid=0) -> str:
+        """Le alvo + inventario R2/B2 sem gravar; comenta agregado
+        sanitizado (contagens/hash/presencas), nunca o conteudo
+        das outras licoes."""
+        ids = _ID_LICAO_TEXTO.findall(corpo or "")
+        alvo, conhecidos = ids[0], ids[1:]
+        executar = getattr(self.autonomia,
+                           "verificar_licao_somente_leitura", None)
+        if not callable(executar):
+            self._comentar(
+                "Verificacao somente leitura nao executada: handler "
+                "ausente em agentes/zeus_github_autonomia.py. "
+                "Nada gravado.", cid)
+            return "verificacao_licao_erro"
+        try:
+            r = executar(alvo, conhecidos)
+        except Exception as exc:
+            r = {"ok": False, "erro": "%s: %s" % (type(exc).__name__, exc)}
+        if not isinstance(r, dict) or not r.get("ok"):
+            self._comentar(
+                "Verificacao somente leitura falhou: %s. "
+                "Gravacoes tentadas: %s. Nada gravado."
+                % (str((r or {}).get("erro") or "sem confirmacao")[:300],
+                   (r or {}).get("gravacoes_tentadas")), cid)
+            return "verificacao_licao_erro"
+        linhas = ["Verificacao SOMENTE LEITURA da licao %s: ok=True "
+                  "fonte=%s gravacoes_tentadas=%s"
+                  % (alvo, r.get("fonte_alvo"),
+                     r.get("gravacoes_tentadas")),
+                  "Campos alvo: %s" % (r.get("campos_alvo"),)]
+        for nome in ("r2", "b2"):
+            f = (r.get("fontes") or {}).get(nome) or {}
+            linhas.append(
+                "%s: presente=%s total=%s alvo=%s conhecidos=%s "
+                "ausentes=%s duplicados=%s hash_ids=%s erro=%s"
+                % (nome, f.get("presente"), f.get("total"),
+                   f.get("alvo_presente"),
+                   f.get("ids_conhecidos_presentes"),
+                   f.get("ids_conhecidos_ausentes"),
+                   f.get("duplicados"), f.get("hash_ids"),
+                   f.get("erro")))
+        linhas.append("Divergencia R2xB2 (so IDs): %s"
+                      % (r.get("divergencia_r2_b2"),))
+        self._comentar("\n".join(linhas)[:1800], cid)
+        return "verificacao_licao"
 
     def _persistencia_licao(self, corpo: str, cid=0) -> str:
         """Missao sem PR: registrar+reler pelo handler REAL
@@ -1100,6 +1162,7 @@ class AgenteEquipe:
         _gravou = []
         licoes_extra = ""
         _prova_licao = ""
+        _falha_licao = ""
 
         def _grava_uma(erro, causa, regra, prova):
             """Uma licao por tarefa: o retry e o erro final nao duplicam."""
@@ -1140,7 +1203,9 @@ class AgenteEquipe:
                     "Muse/Manos; aprovado pela Muse mergeia sem CONFIRMAR. "
                     "Nada mergeado."
                     + ("\nLicao usada no retry, prova: " + _prova_licao
-                       if _prova_licao else ""), cid)
+                       if _prova_licao else
+                       ("\nLicao do retry NAO provada: " + _falha_licao
+                        if _falha_licao else "")), cid)
                 return "tarefa_pr"
             # Reprovou: devolve o erro estruturado pro LLM corrigir
             # 1x; fora_do_fluxo/sem_token não adianta repetir. A licao
@@ -1152,6 +1217,17 @@ class AgenteEquipe:
                 causa="tentativa anterior falhou",
                 regra="nao repetir o mesmo caminho; seguir o feedback",
                 prova=feedback[:160])
+            if _res_licao is None:
+                _falha_licao = ("registrar_licao ausente ou levantou: %s"
+                                % str(self.s.get("ultimo_erro_licao")
+                                      or "sem retorno")[:200])
+            elif not isinstance(_res_licao, dict):
+                _falha_licao = "retorno invalido: %s" % type(
+                    _res_licao).__name__
+            elif _res_licao.get("ok") is not True:
+                _falha_licao = "ok=%r erro=%s" % (
+                    _res_licao.get("ok"),
+                    str(_res_licao.get("erro") or "sem erro")[:200])
             if isinstance(_res_licao, dict):
                 licoes_extra = str(_res_licao.get("neuralese") or "")[:400]
                 _id = str(_res_licao.get("id") or "")

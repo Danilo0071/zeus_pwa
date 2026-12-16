@@ -167,7 +167,12 @@ ZEUS_AGENTE_EQUIPE_OK = _AGENTE_EQUIPE_MOD is not None
 try:
     import zeus_neuralese_memoria as _NEURALESE_MEM_MOD
 except Exception:
-    _NEURALESE_MEM_MOD = None
+    try:
+        from agentes import zeus_neuralese_memoria as _NEURALESE_MEM_MOD
+    except Exception as _e_neuralese_mem:
+        print(f"[neuralese_memoria] FALHOU ao importar: "
+              f"{_e_neuralese_mem!r}", flush=True)
+        _NEURALESE_MEM_MOD = None
 try:
     import zeus_painel_snapshot as _PAINEL_SNAP_MOD
 except Exception as _e_snap:
@@ -14931,7 +14936,9 @@ def _agente_equipe_ciclo():
             """Item 6 (Buffy 15/12): grava a licao em Neuralese no cofre
             real (B2/R2). Sem o modulo, o agente segue como antes."""
             if _NEURALESE_MEM_MOD is None:
-                return None
+                return {"ok": False, "fonte": None, "id": None,
+                        "erro": "zeus_neuralese_memoria nao importado "
+                                "no bot (item 6 sem ligacao)"}
             return _NEURALESE_MEM_MOD.registrar_licao_equipe(
                 b2_baixar, b2_salvar, erro, causa, regra,
                 b2_listar=b2_listar)
