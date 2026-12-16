@@ -110,7 +110,7 @@ def carregar_planos_exec(bruto, agora_ts=None):
                 or stop is None or not (STOP_MIN <= stop <= STOP_MAX)
                 or tp is None or not (TP_MIN <= tp <= TP_MAX)
                 or margem is None or not (MARGEM_MIN <= margem <= MARGEM_MAX)
-                or not (0.5 <= vol_min <= 3.0)):
+                or not (VOL_MIN_PADRAO <= vol_min <= 3.0)):  # piso 0,85 nao fura
             continue
         exp = item.get("expira_em")
         if exp:
@@ -217,12 +217,13 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
     if vol is None or vol < plano["vol_min"]:
         return False, "volume %s < %.2fx" % (vol, plano["vol_min"]), None
     funding = _num(funding_pct)
-    if funding is not None:
-        adverso = funding if plano["lado"] == "BUY" else -funding
-        if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
-            return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
-        if adverso > FUNDING_ADVERSO_MAX_PCT:
-            return False, "funding adverso %+.4f%%/8h" % funding, None
+    if funding is None:
+        return False, "sem funding fresco p/ plano armado", None
+    adverso = funding if plano["lado"] == "BUY" else -funding
+    if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
+        return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
+    if adverso > FUNDING_ADVERSO_MAX_PCT:
+        return False, "funding adverso %+.4f%%/8h" % funding, None
     sc = _num(score)
     tem_catalisador = catalisador is True or plano.get("catalisador") is True
     manual = not str(plano.get("origem") or "").startswith("auto")
@@ -380,15 +381,16 @@ def candidato_para_plano(candidato, agora_ts=None,
                                   _tem_cat)
     if _seg:
         return None, _seg
-    vol_min = _num(sug.get("vol_min")) or VOL_MIN_PADRAO
+    vol_min = max(VOL_MIN_PADRAO, _num(sug.get("vol_min")) or VOL_MIN_PADRAO)
     if vol is None or vol < vol_min:
         return None, "volume %s < %.2fx" % (vol, vol_min)
-    if funding is not None:
-        adverso = funding if lado == "BUY" else -funding
-        if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
-            return None, "funding extremo squeeze %+.4f%%/8h" % funding
-        if adverso > FUNDING_ADVERSO_MAX_PCT:
-            return None, "funding adverso %+.4f%%/8h" % funding
+    if funding is None:
+        return None, "sem funding fresco p/ auto-plano"
+    adverso = funding if lado == "BUY" else -funding
+    if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
+        return None, "funding extremo squeeze %+.4f%%/8h" % funding
+    if adverso > FUNDING_ADVERSO_MAX_PCT:
+        return None, "funding adverso %+.4f%%/8h" % funding
     stop = _num(c.get("stop_pct"))
     if stop is None:
         stop = _num(sug.get("stop_pct"))
