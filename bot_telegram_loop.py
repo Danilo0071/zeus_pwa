@@ -1191,6 +1191,29 @@ def b2_baixar(nome_arquivo, usar_cache=False):
     return dados if _estado == "ok" else None
 
 
+def b2_baixar_puro(nome_arquivo):
+    """Getter B2 PURO p/ verificacao somente leitura (item 5).
+
+    Diferente de b2_baixar: NUNCA tenta R2 (procedencia "b2" nao
+    pode ser copia do R2), NUNCA usa cache (cache pode ter vindo
+    do R2) e NUNCA cura o R2 (r2_ausente=False: sem espelhar_put
+    durante a leitura). So o GET B2 de _b2_tentar_b2, com o mesmo
+    portao pode_baixar. Contrato igual ao b2_baixar: dados ou None.
+    """
+    try:
+        from zeus_b2_regra import pode_baixar as _pode_baixar
+        _ok, _motivo = _pode_baixar(nome_arquivo)
+        if not _ok:
+            log("[B2-Regra] DOWNLOAD RECUSADO %s (%s)"
+                % (nome_arquivo, _motivo))
+            return None
+    except Exception:
+        pass
+    _estado, dados = _b2_tentar_b2(nome_arquivo, usar_cache=False,
+                                   r2_ausente=False)
+    return dados if _estado == "ok" else None
+
+
 def _b2_salvar_b2(nome_arquivo, dados):
     """PUT no B2 (só B2, sem espelho). Devolve (True, corpo) ou
     (False, corpo_ou_None). ``corpo`` é o JSON serializado (bytes) —
@@ -14915,7 +14938,7 @@ def _agente_equipe_ciclo():
         autonomia = _GH_AUTONOMIA_MOD.AutonomiaGitHub(
             _AUTONOMIA_STORAGE["github"], cliente=cliente,
             b2_baixar=b2_baixar, b2_salvar=b2_salvar,
-            b2_listar=b2_listar)
+            b2_listar=b2_listar, b2_baixar_puro=b2_baixar_puro)
         def _api(metodo, caminho, payload):
             if metodo == "GET":
                 # Repassa a pagina pedida pelo modulo (paginacao
