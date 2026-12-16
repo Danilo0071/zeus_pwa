@@ -1,6 +1,6 @@
 """Item 13: simulação offline, não é prova de execução no GitHub."""
 from concurrent.futures import ThreadPoolExecutor
-from threading import Lock
+from threading import Barrier, Lock
 from agentes.zeus_github_autonomia import AutonomiaGitHub
 from agentes.zeus_github_cliente import ClienteGitHub, GitHubErro
 
@@ -12,6 +12,8 @@ class ServidorSimulado(ClienteGitHub):
         self.prs = []
         self.lock = Lock()
         self.falha_ref = False
+        self.barreira_listagem = None
+        self.listagens_concorrentes = []
 
     def ler_arquivo_texto(self, caminho, ref='main'):
         return None
@@ -19,9 +21,14 @@ class ServidorSimulado(ClienteGitHub):
     def _chamar(self, metodo, caminho, payload=None):
         if metodo == 'GET' and caminho == '/pulls?state=open&base=main&per_page=100&page=1':
             with self.lock:
-                return [dict(p, number=i + 1, html_url='https://example.com/pr',
-                             head={'ref': p['head']})
-                        for i, p in enumerate(self.prs)]
+                resultado = [dict(p, number=i + 1, html_url='https://example.com/pr',
+                                  head={'ref': p['head']})
+                             for i, p in enumerate(self.prs)]
+                if self.barreira_listagem is not None:
+                    self.listagens_concorrentes.append(resultado)
+            if self.barreira_listagem is not None:
+                self.barreira_listagem.wait(timeout=5)
+            return resultado
         if metodo == 'GET' and caminho == '/git/ref/heads/main':
             return {'object': {'sha': 'base'}}
         if metodo == 'POST' and caminho == '/git/refs':
@@ -57,9 +64,12 @@ def test_primeiro_abre_segundo_barrado_entre_instancias():
 
 def test_concorrentes_so_um_abre():
     c = ServidorSimulado()
+    c.barreira_listagem = Barrier(2)
     with ThreadPoolExecutor(max_workers=2) as executor:
         resultados = list(executor.map(lambda _: propor(c), range(2)))
+    assert c.listagens_concorrentes == [[], []]
     assert sum(r['ok'] for r in resultados) == 1
+    assert len(c.refs) == 1
     assert len(c.prs) == 1
 
 
