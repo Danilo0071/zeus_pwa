@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-042233-8B99",
+  "criado_em": "2026-12-16T04:22:33-03:00",
+  "criado_ts": 1797405753.955565,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida BTCUSDT #5 1797405753",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, BTCUSDT): STEP_TRAILING_TP — degrau 1 travado em +3.03 USDT líquidos (pnl líquido +2.8874)",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +3.03 USDT líquidos (pnl líquido +2.8874)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.887398484,
+    "preco_saida": 44208.2,
+    "qtd": 0.0034,
+    "evento": "saida",
+    "ts": 1797405753,
+    "seq": 5
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
