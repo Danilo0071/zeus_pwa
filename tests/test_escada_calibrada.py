@@ -19,8 +19,8 @@ def test_recuo_progressivo():
     assert abs((R-f(R,0.0,R))-0.40*R)<1e-6
     assert abs((2*R-f(2*R,0.0,R))-0.25*R)<1e-6
 def test_be_mais_cedo_no_codigo():
-    assert "be_gatilho = 0.40 * r_usdt" in src
-    assert "be_stop = 0.20 * r_usdt" in src
+    assert "be_gatilho = 0.25 * r_usdt" in src
+    assert "be_stop = 0.10 * r_usdt" in src
 def test_entrada_correcao_score_forte():
     # 15m contra nao barra score forte com 1h alinhada; 1h contra barra
     assert 'sinal.get("tend_1h") != dirn' in src

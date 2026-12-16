@@ -15,11 +15,11 @@ class TestTradeParado(unittest.TestCase):
         # custo = 0,10 + funding adverso 0,05 (teto do veto): tp 3,1
         # dava RRliq 1,79 (barrado); tp 3,3 da 1,91 (passa).
         pl = P.carregar_planos_exec({"planos": [ENA]}, agora_ts=0)[0]
-        ok, motivo, rr = P.avaliar_plano(pl, 0.0988, 1.0, 0.05, 0.15)
+        ok, motivo, rr = P.avaliar_plano(pl, 0.0988, 1.0, 0.05, 0.15, score=2)
         self.assertTrue(ok, motivo); self.assertGreaterEqual(rr, 1.8)
         velho = dict(ENA, tp_pct=3.1)
         pl2 = P.carregar_planos_exec({"planos": [velho]}, agora_ts=0)[0]
-        self.assertFalse(P.avaliar_plano(pl2, 0.0988, 1.0, 0.05, 0.15)[0])
+        self.assertFalse(P.avaliar_plano(pl2, 0.0988, 1.0, 0.05, 0.15, score=2)[0])
 
     def test_vigia_plano_score_zero_vira_candidato(self):
         # Regressao 15/12: ENA na zona score 0 era pulado (lado None)

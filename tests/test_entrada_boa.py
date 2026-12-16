@@ -19,9 +19,9 @@ def test_gates_intactos_vol_rr():
     plano = {"par":"ENAUSDT","lado":"BUY","zona_min":0.0995,
              "zona_max":0.1005,"stop_pct":1.5,"tp_pct":3.3,
              "margem_max_pct":25,"vol_min":0.85}
-    ok,_,rr = pe.avaliar_plano(plano, 0.1004, 0.90, -0.0003, 0.10)
+    ok,_,rr = pe.avaliar_plano(plano, 0.1004, 0.90, -0.0003, 0.10, score=2)
     assert ok and rr >= 1.8
-    ok, motivo, _ = pe.avaliar_plano(plano, 0.1004, 0.50, 0.0, 0.10)
+    ok, motivo, _ = pe.avaliar_plano(plano, 0.1004, 0.50, 0.0, 0.10, score=2)
     assert not ok and "volume" in motivo  # vol<0,85 segue barrando
 
 def test_candidato_plano_traz_vol_rr():
