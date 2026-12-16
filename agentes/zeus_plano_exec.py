@@ -28,6 +28,7 @@ VOL_MIN_PADRAO = 0.85
 FUNDING_ADVERSO_MAX_PCT = 0.05  # mesmo veto do bot (por 8h)
 FUNDING_EXTREMO_ABS_PCT = 0.10  # EUL 15/12: -0,2557% pagando long = squeeze lotado, nao vantagem
 SCORE_CONTRA_FORTE = 3  # INJ 15/12: plano BUY executou com score -4, sem catalisador
+SCORE_PLANO_MIN = 2  # 16/12: plano score +1/-2 churnou (INJ/XMR); so executa confirmando
 STOP_MIN, STOP_MAX = 0.3, 5.0
 TP_MIN, TP_MAX = 0.6, 15.0
 MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
@@ -141,7 +142,7 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
                   score=None, catalisador=False):
     """(ok, motivo, rr_liq). Plano e pre-aprovacao, mas score fresco
     fortemente contra o lado veta sem catalisador fresco (INJ -4).
-    Score fraco contra (-2..0 BUY) nao barra: plano antecipa virada.
+    Score fraco/contra nao executa sem catalisador (16/12 churn).
     Sem score fresco = fail-closed. catalisador=True (arg ou plano)
     libera contra forte: noticia manda, tecnico atrasa."""
     if eh_tradfi_sem_acordo(str(plano.get("par") or "")):
@@ -169,6 +170,18 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
     if contra >= SCORE_CONTRA_FORTE and not tem_catalisador:
         return False, ("score fresco %+g contra %s sem catalisador"
                        % (sc, plano["lado"])), None
+    # Recuperacao 16/12 (-16,56, 16 trades): plano antecipando virada
+    # com score fraco/contra virou churn (INJ +1 reentrou, XMR -2).
+    # Sem forcar: plano so executa com score confirmando o lado
+    # (>=+2 BUY / <=-2 SELL, mesmo gate dos auto-planos) ou catalisador
+    # fresco. Score fraco = espera na zona, nao gasta entrada.
+    a_favor = sc if plano["lado"] == "BUY" else -sc
+    if a_favor < SCORE_PLANO_MIN and not tem_catalisador:
+        return False, ("score fresco %+g nao confirma %s "
+                       "(min %+d ou catalisador; espera, sem forcar)"
+                       % (sc, plano["lado"],
+                          SCORE_PLANO_MIN if plano["lado"] == "BUY"
+                          else -SCORE_PLANO_MIN)), None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
     if rr is None or rr < RR_LIQUIDO_MIN - 1e-9:
         return False, "RR liquido %s < 1,8x" % (
