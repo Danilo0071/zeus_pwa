@@ -11062,6 +11062,27 @@ def processar_prompt(prompt):
         st.session_state.last_info = "🕐 Hora certa"
         return _hora_det
 
+    # CODIGO-ARQUIVO (16/12 v4): pedido de codigo/script/Python
+    # NUNCA vira imagem (caso Pollinations). Gera .py conferido no
+    # py_compile e guarda p/ download_button no fluxo do chat.
+    try:
+        from agentes import zeus_codigo_arquivo as _cod4
+        _res_cod = _cod4.gerar(prompt, llm_fn=_zf_busca_profunda_llm)
+    except Exception:
+        _res_cod = None
+    if _res_cod is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _res_cod["texto"]})
+        add_message(sid, "assistant", _res_cod["texto"])
+        if _res_cod.get("ok"):
+            st.session_state["zeus_codigo_arquivo"] = (
+                _res_cod["nome"], _res_cod["bytes"], _res_cod["codigo"])
+        st.session_state.last_info = "Codigo Python (.py)"
+        return _res_cod["texto"]
+
     # FOTO+EDICAO deterministico (13/12): foto anexada/pendente +
     # pedido (troca fundo, melhora, remove objeto) vai DIRETO pro
     # editor existente e entrega a foto no chat; sem foto, pede
@@ -12150,6 +12171,18 @@ if _pendentes_ponte and _ponte_muse is not None:
 # junto -- a midia some no proximo rerun e o botao e o jeito de o
 # Danilo guardar o arquivo. Sem prometer HD: a qualidade e a do
 # modelo (Wan gratuito = video curto, resolucao modesta).
+# CODIGO-ARQUIVO (16/12 v4): .py gerado no chat com download junto.
+_codigo_arquivo = st.session_state.pop("zeus_codigo_arquivo", None)
+if _codigo_arquivo:
+    try:
+        _nome_cod, _bytes_cod, _texto_cod = _codigo_arquivo
+        st.code(_texto_cod, language="python")
+        st.download_button("⬇️ Baixar " + _nome_cod, _bytes_cod,
+                           file_name=_nome_cod, mime="text/x-python",
+                           key="dl_codigo_arquivo")
+    except Exception:
+        pass
+
 _midia_cerebro = st.session_state.pop("cerebro_midia", None)
 if _midia_cerebro:
     try:
