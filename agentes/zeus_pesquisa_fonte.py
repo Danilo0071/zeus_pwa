@@ -69,8 +69,10 @@ def normalizar(texto):
 def consulta_do_pedido(corpo):
     """Extrai a consulta de um pedido "Zeus, pesquise X e traga a fonte"."""
     texto = (corpo or "").strip()
-    if not texto or not _RE_PESQUISA.search(texto) \
-            or not _RE_FONTE.search(texto):
+    # O chamador (rota do agente) ja garante que o comentario e para o
+    # Zeus, entao o verbo de pesquisa basta: a palavra "fonte" nao e
+    # exigida (pedido sem ela caia no LLM).
+    if not texto or not _RE_PESQUISA.search(texto):
         return None
     achado = _RE_VERBO.search(texto)
     consulta = achado.group(1) if achado else texto

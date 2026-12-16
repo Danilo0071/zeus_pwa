@@ -34,9 +34,11 @@ class TestPedido(unittest.TestCase):
         corpo = "**Buffy:** Zeus, pesquise bitcoin halving e traga a fonte"
         self.assertEqual(p.consulta_do_pedido(corpo), "bitcoin halving")
 
-    def test_sem_palavra_fonte_nao_e_pedido(self):
+    def test_verbo_basta_sem_palavra_fonte(self):
+        # Pedido sem a palavra "fonte" caia na resposta do LLM ("nao
+        # tenho acesso em tempo real"), sem nunca pesquisar (revisao #157).
         corpo = "**Buffy:** Zeus, pesquise bitcoin halving"
-        self.assertIsNone(p.consulta_do_pedido(corpo))
+        self.assertEqual(p.consulta_do_pedido(corpo), "bitcoin halving")
 
     def test_texto_sem_verbo_nao_e_pedido(self):
         corpo = "**Buffy:** a fonte do item 9 esta no #157"
