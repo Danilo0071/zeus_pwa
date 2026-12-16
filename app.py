@@ -11069,6 +11069,27 @@ def processar_prompt(prompt):
         st.session_state.last_info = "🖼️ Edição de foto"
         return _resp_foto
 
+    # ITEM 32 — Camera IP ao vivo por linguagem natural (Tailscale).
+    try:
+        from agentes import zeus_camera_ip as _cam32
+        _resp_cam = _cam32.responder(
+            prompt,
+            url=_zf_secret_limpo("CAMERA_IP_URL", ""),
+            tipo=_zf_secret_limpo("CAMERA_IP_TIPO", "auto"),
+            usuario=_zf_secret_limpo("CAMERA_IP_USUARIO", ""),
+            senha=_zf_secret_limpo("CAMERA_IP_SENHA", ""))
+    except Exception:
+        _resp_cam = None
+    if _resp_cam is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_cam})
+        add_message(sid, "assistant", _resp_cam)
+        st.session_state.last_info = "🎥 Câmera IP"
+        return _resp_cam
+
     # ITEM 32 — RuView ao vivo por linguagem natural (sensor ESP32-S3
     # + servidor RuView; celular so visualiza, iPhone nao le CSI).
     try:
@@ -11763,6 +11784,59 @@ with st.sidebar:
                     st.markdown("[Abrir a interface completa do RuView](%s)" % _eps["ui"])
             except Exception as _e:
                 st.error("RuView: %s" % type(_e).__name__)
+    # ITEM 32 — Camera IP ao vivo via Tailscale (snapshot/MJPEG/HLS;
+    # RTSP via ponte go2rtc/ffmpeg). Celular visualiza de qualquer Wi-Fi.
+    with st.expander("🎥 Câmera IP ao vivo (item 32)", expanded=False):
+        _cam_url = st.text_input(
+            "URL da câmera (snapshot/MJPEG/HLS ou RTSP)",
+            value=_zf_secret_limpo("CAMERA_IP_URL", ""),
+            placeholder="https://maquina.tailnet.ts.net/api/stream.m3u8?src=camera",
+            key="camera_ip_url")
+        _cam_tipo = st.selectbox(
+            "Tipo", ["auto", "snapshot", "mjpeg", "hls", "rtsp"],
+            key="camera_ip_tipo")
+        _cam_user = st.text_input(
+            "Usuário da câmera (se tiver)",
+            value=_zf_secret_limpo("CAMERA_IP_USUARIO", ""),
+            key="camera_ip_usuario")
+        _cam_pass = st.text_input(
+            "Senha da câmera (se tiver)", type="password",
+            value=_zf_secret_limpo("CAMERA_IP_SENHA", ""),
+            key="camera_ip_senha")
+        _cam_refresh = st.slider(
+            "Snapshot: atualizar a cada (s)", 0.5, 5.0, 1.0, 0.5,
+            key="camera_ip_refresh")
+        st.caption("Com Tailscale no iPhone, a câmera/ponte na sua tailnet "
+                   "(100.x) é alcançável de qualquer Wi-Fi. O app é HTTPS: "
+                   "http://100.x pode ser bloqueado (mixed content) — o "
+                   "caminho certo é `tailscale serve` na ponte go2rtc e a "
+                   "URL https://...ts.net. RTSP puro precisa da ponte "
+                   "go2rtc/ffmpeg para HLS/MJPEG.")
+        if st.button("▶️ Ver câmera ao vivo", key="camera_ip_ver"):
+            st.session_state["camera_ip_aberto"] = True
+        if st.session_state.get("camera_ip_aberto"):
+            try:
+                from agentes import zeus_camera_ip as _cam
+                _diag = _cam.diagnostico(_cam_url, _cam_tipo)
+                if _diag.get("motivo") == "sem_url":
+                    st.warning("Configure a URL da câmera (ou CAMERA_IP_URL nos Secrets).")
+                elif _diag.get("tipo") == "rtsp":
+                    st.warning("RTSP precisa da ponte go2rtc/ffmpeg:")
+                    st.markdown(_cam.instrucoes_ponte())
+                else:
+                    if _diag.get("mixed_content"):
+                        st.warning("URL http:// pode ser bloqueada no app HTTPS "
+                                   "(mixed content). Prefira https://...ts.net "
+                                   "via `tailscale serve`.")
+                    st.caption("Tipo: %s · %s%s" % (
+                        _diag.get("tipo"), _diag.get("url"),
+                        " · Tailscale" if _diag.get("tailscale") else ""))
+                    components.html(
+                        _cam.html_ao_vivo(_cam_url, _cam_tipo, _cam_user,
+                                          _cam_pass, _cam_refresh),
+                        height=460, scrolling=False)
+            except Exception as _e:
+                st.error("Câmera IP: %s" % type(_e).__name__)
     st.subheader("🎙️ Voz")
     stt_label = st.selectbox("👂 Reconhecimento", ["Whisper (Groq) — melhor no celular", "Navegador — mais rápido, menos preciso"], key="stt_sel")
     tts_label = st.selectbox("🔊 Motor de voz", ["Neural (Edge) — voz natural", "Navegador — voz do aparelho"], key="tts_sel")
