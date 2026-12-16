@@ -19,6 +19,7 @@ Stdlib puro; buscar/abrir sao injetaveis para teste.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -344,6 +345,72 @@ def _buscar_bing_rss(consulta, limite, http_get=None):
     if not itens:
         return [], "sem itens"
     return itens, ""
+
+
+def _destino_bing(href):
+    """Destino real do link ck/a do Bing (u=a1<base64url>)."""
+    href = _html.unescape(href or "").strip()
+    valores = parse_qs(urlparse(href).query).get("u") or []
+    if valores:
+        bruto = valores[0]
+        if bruto.startswith("a1"):
+            bruto = bruto[2:]
+        try:
+            destino = base64.urlsafe_b64decode(
+                bruto + "=" * (-len(bruto) % 4)).decode(
+                    "utf-8", "replace").strip()
+            if destino:
+                return destino
+        except Exception:  # noqa: BLE001 - link torto nao derruba a fila
+            pass
+    return href
+
+
+def _buscar_bing_html(consulta, limite, http_get=None):
+    """Bing HTML pt-BR: o RSS devolve lixo em ingles daqui.
+
+    Sonda pos-PR #452 (7777030322): 'taxa selic hoje' so trouxe
+    Wikipedia tangencial (CDI/Tesouro Reserva/crise 2014) e redirect
+    Google News; nenhuma fonte tinha o valor atual no corpo. O RSS
+    do Bing, sem locale, responde 'taxa' de biologia (Collins/
+    Taxon/Britannica). O HTML com mkt/cc/setlang pt-BR responde a
+    consulta de verdade (BCB, paginas 'Selic hoje: 13,75%'), com
+    link ck/a decodificavel e descricao com o valor. Devolve
+    (itens, erro) curto, sem levantar.
+    """
+    url = ("https://www.bing.com/search?q=%s"
+           "&mkt=pt-BR&cc=BR&setlang=pt-BR" % quote_plus(consulta))
+    get = http_get or _http_texto
+    try:
+        status, texto = get(url)
+    except Exception as exc:  # noqa: BLE001 - fonte nunca derruba a rota
+        return [], "rede: %s" % type(exc).__name__
+    if status is not None and int(status) >= 400:
+        return [], "HTTP %s" % int(status)
+    itens, vistos = [], set()
+    for bloco in re.split(r'<li class="b_algo"', texto or "")[1:]:
+        achado = re.search(
+            r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+            bloco, re.S)
+        if not achado:
+            continue
+        destino = _destino_bing(achado.group(1))
+        if not _url_publica(destino) or destino in vistos:
+            continue
+        if (urlparse(destino).hostname or "").endswith("bing.com"):
+            continue
+        vistos.add(destino)
+        titulo = _html.unescape(
+            _RE_TAGS.sub("", achado.group(2))).strip()
+        cap = re.search(r'b_caption.*?<p[^>]*>(.*?)</p>', bloco, re.S)
+        descricao = " ".join(_html.unescape(
+            _RE_TAGS.sub(" ", cap.group(1))).split()) if cap else ""
+        itens.append({"titulo": (titulo or destino)[:160],
+                      "url": destino, "descricao": descricao,
+                      "fonte": "bing-html"})
+        if len(itens) >= max(1, int(limite or 1)):
+            break
+    return (itens, "") if itens else ([], "sem itens")
 
 
 def _buscar_ddg_api(consulta, limite, http_get=None):
@@ -687,6 +754,7 @@ def _buscar_padrao(consulta, limite):
                 fortes += 1
         return fortes >= 4
     for nome, fn in (("ddg-lite", _buscar_ddg_lite),
+                     ("bing-html", _buscar_bing_html),
                      ("bing-rss", _buscar_bing_rss),
                      ("google-news-rss", _buscar_google_news_rss),
                      ("mojeek", _buscar_mojeek),
@@ -936,8 +1004,12 @@ def trecho_valor_atual(texto, palavras, titulo="", url=""):
         return None
     janelas = []
     for m in re.finditer(r"\d+(?:[.,]\d+)?\s*%", original):
-        ini = max(0, m.start() - 150)
-        fim = min(len(original), m.end() + 150)
+        # +-140, nao +-150: 150+150+len(%) > TAM_TRECHO (300) e a
+        # janela do percentual era SEMPRE descartada no interior da
+        # pagina (sonda pos-#452: 7/7 janelas da Taxa Selic com
+        # 302-307 chars). So frase curta salvava; tabela nao.
+        ini = max(0, m.start() - 140)
+        fim = min(len(original), m.end() + 140)
         janelas.append(original[ini:fim].strip())
     frases = [f.strip() for f in re.split(r"(?<=[.!?])\s+", original)
               if f.strip()]
@@ -1144,8 +1216,10 @@ def formatar(res):
     """Texto do comentario na #157: fonte, trecho conferido e hash."""
     if not isinstance(res, dict) or not res.get("ok"):
         res = res if isinstance(res, dict) else {}
+        # Ate 12 tentativas: com [:3] a sonda pos-#452 escondeu 9
+        # das 12 fontes e o diagnostico ficou cego.
         motivos = "; ".join("%s (%s)" % (t.get("motivo"), t.get("url"))
-                            for t in (res.get("tentativas") or [])[:3])
+                            for t in (res.get("tentativas") or [])[:12])
         return ("Pesquisa sem fonte conferida para %r. Erro exato: %s%s\n%s"
                 % (res.get("consulta") or "", res.get("erro") or "-",
                    (" | tentativas: " + motivos) if motivos else "",
