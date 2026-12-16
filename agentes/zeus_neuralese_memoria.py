@@ -366,6 +366,28 @@ def verificar_licao_somente_leitura(b2_baixar, licao_id, b2_listar=None,
             and licoes_por_fonte.get("b2") is not None:
         divergencia = {"so_r2": sorted(ids_r2 - ids_b2),
                        "so_b2": sorted(ids_b2 - ids_r2)}
+    # Por-id sanitizado (item 5, Muse 16/12): so ok/fonte/id dos
+    # IDs PEDIDOS (ja publicos na ordem). ok por id = presente nas
+    # duas fontes, 3 campos completos nas duas e valores iguais
+    # (comparados em memoria). Sem conteudo/hash/total/tamanho.
+    por_id = []
+    for pid in dict.fromkeys([alvo] + conhecidos):
+        achadas = {}
+        for nome in ("r2", "b2"):
+            for licao in licoes_por_fonte.get(nome) or []:
+                if licao.get("id") == pid:
+                    achadas[nome] = licao
+                    break
+        fonte = "+".join(n for n in ("r2", "b2") if n in achadas) \
+            or "nenhuma"
+        ok_id = bool(
+            len(achadas) == 2 and not tentativas
+            and all(all(c["presente"] for c in
+                        _resumo_campos(achadas[n]).values())
+                    for n in ("r2", "b2"))
+            and _campos_normalizados(achadas["r2"])
+            == _campos_normalizados(achadas["b2"]))
+        por_id.append({"id": pid, "ok": ok_id, "fonte": fonte})
     ok_alguma = bool(any(completos.values()) and not tentativas)
     ok_ambas = bool(all(completos.values()) and iguais
                     and not tentativas)
@@ -392,5 +414,6 @@ def verificar_licao_somente_leitura(b2_baixar, licao_id, b2_listar=None,
             "fontes": fontes,
             "divergencia_r2_b2": divergencia,
             "gravacoes_tentadas": len(tentativas),
+            "por_id": por_id,
             "erro": erro}
 
