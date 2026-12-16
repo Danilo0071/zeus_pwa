@@ -5333,6 +5333,17 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     return stop_atual
 
 
+def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt):
+    """Cerca prejuízo (Danilo 16/12): escada só protegia lucro (BE +0,25R).
+    Se pnl <= -0,50R sem BE armado (stop<0), aperta stop para -0,65R:
+    LTC R=3,65: -2,12 (-0,58R) -> stop -2,37 em vez de -3,65, salva 1,28.
+    Só aperta, nunca afasta; stop>=0 (BE/lucro) intacto."""
+    if not r_usdt or stop_atual >= 0:
+        return stop_atual
+    if pnl_liquido <= -0.50 * r_usdt:
+        return max(stop_atual, -0.65 * r_usdt)
+    return stop_atual
+
 
 def _escada_evento_devido(stop_novo, r_usdt, ultimo_reportado):
     """Prova viva da escada: evento quando stop cruza faixa de 0,25R
@@ -5442,6 +5453,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
         if _stop_prot > stop_novo:
             stop_novo = _stop_prot
+        stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
