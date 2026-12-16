@@ -1,0 +1,26 @@
+{
+  "job_id": "PT-20261216-102203-424E",
+  "criado_em": "2026-12-16T10:22:03-03:00",
+  "criado_ts": 1797427323.2909195,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo INJUSDT #22 1797427323",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, INJUSDT): cerca prejuizo -0,50R aperta stop -0,65R",
+  "dados": {
+    "simbolo": "INJUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -2.0572473796360997,
+    "stop_usdt": -2.376332,
+    "r_usdt": 3.655895,
+    "motivo": "cerca prejuizo -0,50R aperta stop -0,65R",
+    "evento": "cerca_prejuizo",
+    "ts": 1797427323,
+    "seq": 22
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
