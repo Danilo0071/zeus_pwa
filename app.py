@@ -11069,6 +11069,26 @@ def processar_prompt(prompt):
         st.session_state.last_info = "🖼️ Edição de foto"
         return _resp_foto
 
+    # ITEM 32 — RuView ao vivo por linguagem natural (sensor ESP32-S3
+    # + servidor RuView; celular so visualiza, iPhone nao le CSI).
+    try:
+        from agentes import zeus_ruview as _rv32
+        _resp_rv = _rv32.responder(
+            prompt,
+            server_url=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
+            token=_zf_secret_limpo("RUVIEW_API_TOKEN", ""))
+    except Exception:
+        _resp_rv = None
+    if _resp_rv is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_rv})
+        add_message(sid, "assistant", _resp_rv)
+        st.session_state.last_info = "📡 RuView"
+        return _resp_rv
+
     # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
     # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
     try:
@@ -11705,6 +11725,44 @@ with st.sidebar:
                 use_container_width=True,
             )
     model_choice = st.selectbox("🧠 Modelo LLM", PROVIDERS, index=0, key="model_sel")
+    # ITEM 32 — RuView ao vivo: sensor ESP32-S3 le CSI e manda pro
+    # servidor RuView; o celular visualiza (LAN ou tunel HTTPS/WSS).
+    with st.expander("📡 RuView ao vivo (item 32)", expanded=False):
+        _rv_url = st.text_input(
+            "URL do servidor RuView",
+            value=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
+            placeholder="http://192.168.0.50:3000 ou https://seu-tunel",
+            key="ruview_url")
+        _rv_tok = st.text_input(
+            "Token do RuView (se tiver)", type="password",
+            value=_zf_secret_limpo("RUVIEW_API_TOKEN", ""),
+            key="ruview_token")
+        _rv_ws = st.text_input(
+            "WebSocket (opcional)", value=_zf_secret_limpo("RUVIEW_WS_URL", ""),
+            placeholder="ws://192.168.0.50:3001/ws/sensing ou wss://seu-tunel/ws/sensing",
+            key="ruview_ws")
+        st.caption("Quem lê o Wi-Fi é o sensor ESP32-S3 + servidor RuView; "
+                   "o celular só mostra a imagem. De qualquer Wi-Fi: servidor "
+                   "acessível por túnel HTTPS/WSS ou VPN (app HTTPS bloqueia "
+                   "ws/http de rede local). Na mesma rede, use o IP local.")
+        if st.button("▶️ Ver RuView ao vivo", key="ruview_ver"):
+            st.session_state["ruview_aberto"] = True
+        if st.session_state.get("ruview_aberto"):
+            try:
+                from agentes import zeus_ruview as _rv
+                _rv_st = _rv.status(_rv_url, _rv_tok)
+                if _rv_st.get("ok"):
+                    st.success("Servidor RuView respondendo.")
+                else:
+                    st.warning("Servidor não respondeu (%s) — confira servidor/rede."
+                               % _rv_st.get("motivo", "?"))
+                components.html(_rv.html_ao_vivo(_rv_url, _rv_ws, _rv_tok),
+                                height=520, scrolling=False)
+                _eps = _rv.endpoints(_rv_url)
+                if _eps:
+                    st.markdown("[Abrir a interface completa do RuView](%s)" % _eps["ui"])
+            except Exception as _e:
+                st.error("RuView: %s" % type(_e).__name__)
     st.subheader("🎙️ Voz")
     stt_label = st.selectbox("👂 Reconhecimento", ["Whisper (Groq) — melhor no celular", "Navegador — mais rápido, menos preciso"], key="stt_sel")
     tts_label = st.selectbox("🔊 Motor de voz", ["Neural (Edge) — voz natural", "Navegador — voz do aparelho"], key="tts_sel")
