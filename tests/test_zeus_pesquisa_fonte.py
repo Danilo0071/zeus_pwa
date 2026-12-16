@@ -685,3 +685,52 @@ class TestValorSemanticoItem9(unittest.TestCase):
         self.assertTrue(p._trecho_tem_valor("Selic hoje: 13,75%",pal))
         self.assertFalse(p._trecho_tem_valor(
             "A taxa de desemprego caiu para 5,6% hoje",pal))
+
+class TestTemporalItem9(unittest.TestCase):
+    def test_crise_2014_reprova_e_tenta_proximo_atual(self):
+        resultados=[
+            {"titulo":"Crise economica de 2014","url":"https://exemplo.org/crise-2014","descricao":"selic","fonte":"wikipedia"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        def abrir(u):
+            if "crise" in u:
+                return {"ok":True,"titulo":"Crise economica de 2014",
+                        "texto":("Na crise de 2014, a taxa Selic chegou a "
+                                 "14,25% ao ano para conter a inflacao do pais."),
+                        "url_final":u,"origem_texto":"corpo_pagina"}
+            return {"ok":True,"titulo":"Selic",
+                    "texto":"Hoje a taxa Selic esta em 15,00% ao ano segundo a fonte.",
+                    "url_final":u,"origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(r["url"],"https://exemplo.org/selic")
+        self.assertIn("15,00%",r["trecho"])
+        self.assertIn("historico",r["tentativas"][0]["motivo"])
+
+    def test_atualidade_marcador_data_pagina_e_sem(self):
+        from datetime import date
+        hoje=date(2026,12,16)
+        f=p._motivo_sem_atualidade
+        # Historico: ano antigo sem marcador atual antes.
+        self.assertIn("historico",f(
+            "Em 2015 a taxa Selic era de 14,25% ao ano.",hoje=hoje))
+        self.assertIn("historic",f(
+            "A taxa Selic era de 14,25% ao ano naquela epoca de crise.",
+            titulo="Crise de 2014",url="https://exemplo.org/crise-2014",
+            hoje=hoje))
+        # Sem atualidade nenhuma: valor neutro nao prova hoje.
+        self.assertIn("sem atualidade",f(
+            "A taxa Selic esta em 15,00% ao ano.",hoje=hoje))
+        # Marcador atual, data recente e comparativo passam.
+        self.assertIsNone(f("Hoje a taxa Selic esta em 15,00% ao ano.",
+                            hoje=hoje))
+        self.assertIsNone(f(
+            "A taxa Selic foi mantida em 15,00% em 10/12/2026.",hoje=hoje))
+        self.assertIsNone(f(
+            "Hoje a taxa Selic esta em 15,00%, maior nivel desde 2016.",
+            hoje=hoje))
+        # Pagina atual: titulo de hoje ou atualizado em data recente.
+        self.assertIsNone(f("A taxa Selic esta em 15,00% ao ano.",
+                            titulo="Selic hoje",hoje=hoje))
+        self.assertIsNone(f(
+            "A taxa Selic esta em 15,00% ao ano.",
+            texto_pagina="Pagina atualizada em 16/12/2026 com os dados.",
+            hoje=hoje))
