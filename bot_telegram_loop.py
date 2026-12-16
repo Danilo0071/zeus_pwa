@@ -4328,6 +4328,19 @@ def _posicoes_abertas():
     return abertas
 
 
+def _pares_protegidos_vaga(abertas=None):
+    """Pares com posicao aberta p/ definir_vaga(protegidos=...):
+    vaga de moeda em posicao NUNCA e despejada por ACEITAR/rotacao.
+    Posicoes desconhecidas (Binance nao respondeu) = protege o
+    leque inteiro (fail-closed: sem troca no escuro)."""
+    if abertas is None:
+        abertas = _seguro(_posicoes_abertas)
+    if abertas is None:
+        return set(_leque_pares_cache() or [])
+    return {str(x.get("simbolo") or "").upper()
+            for x in abertas if isinstance(x, dict) and x.get("simbolo")}
+
+
 def garantir_alavancagem(simbolo=None, forcar=False):
     """Configura a alavancagem fixa (LEVERAGE) via API. Com forcar=True reenvia sempre (usado antes de cada entrada).
     Retorna True só se a Binance confirmou a alavancagem esperada."""
@@ -5220,6 +5233,7 @@ def _garantir_estado_degraus(pos, simbolo):
             "stop_inicial_novo": stop_novo})
         _salvar_pos(simbolo, stop_liquido_atual=stop_novo,
                     stop_liquido_inicial=stop_novo, ultimo_degrau_armado=0,
+                    pico_pnl=0.0,
                     stop_trade_key=chave_atual, stop_anomalia_key=None)
         est = carregar_estado()
         stop_atual = stop_novo
@@ -5344,12 +5358,31 @@ def _escala_degraus(est, simbolo, pos=None):
     return 1.00 * r_usdt * fator, 0.10 * r_usdt * fator
 
 
-def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None):
+BUFFER_ENTREGA_ESCADA_PCT = 0.05  # % do notional: antecipa slippage/spread da saida a mercado
+
+
+def _buffer_entrega_escada(pos):
+    """Buffer de entrega da escada: 0,05% do notional (mark, fallback entrada).
+    XMR 16/12: trava +0,40 entregou -0,50 (0,10% de 912) porque o gatilho
+    pnl<=stop so disparava ja na trava e o fill escorregava alem dela.
+    Disparar em pnl<=stop+buffer entrega perto da trava. Calibracao da
+    escada (degraus/BE/trailing/cerca) intacta."""
+    try:
+        preco = float(pos.get("mark") or 0) or float(pos.get("entrada") or 0)
+        return abs(float(pos["qtd"])) * preco * BUFFER_ENTREGA_ESCADA_PCT / 100.0
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return 0.0
+
+
+def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None, buffer_entrega=0.0):
     """Código do motivo de saída (ou None): QUICK_TP, STEP_TRAILING_TP (stop > 0), BREAKEVEN_STOP (trava de empate)
-    ou STOP_LOSS. Com r_usdt (escada §3.3), a trava de empate e 0,10R; sem ele, o legado em USDT (BE_STOP_USDT)."""
+    ou STOP_LOSS. Com r_usdt (escada §3.3), a trava de empate e 0,10R; sem ele, o legado em USDT (BE_STOP_USDT).
+    Buffer de entrega so na trava de lucro/BE (stop>0): gatilho pnl<=stop+buffer.
+    Stop de prejuizo (stop<=0) segue pnl<=stop, sem antecipar perda."""
     if QUICK_TP_CAP_USDT and pnl_liquido >= QUICK_TP_CAP_USDT:
         return "QUICK_TP"
-    if pnl_liquido <= stop_liquido_atual:
+    _gatilho = stop_liquido_atual + (buffer_entrega if stop_liquido_atual > 0 else 0.0)
+    if pnl_liquido <= _gatilho:
         if stop_liquido_atual > 0:
             return "STEP_TRAILING_TP"
         be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
@@ -5568,15 +5601,28 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                              "parcial_50_feita": bool(est.get(_k("parcial_50_feita", simbolo))),
                              "motivo": "escada stop armado"}
             _salvar_pos(simbolo, escada_faixa_reportada=_faixa_esc)
-        if ult_novo != ult or stop_novo != stop:
-            _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
-            msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
-                   f"stop líquido em {stop_novo:+.2f} USDT")
-            log(f"[Degraus] {msg}")  # P0.5: sem mensagem por trade no Telegram (fica no log)
+        # Pico persistido JUNTO do stop (antes so em _info_vigia: restart
+        # zerava o pico e a entrega nao tinha prova pico/trava/entregue).
+        _pico_ant = est.get(_k("pico_pnl", simbolo))
+        _pico_ant = float(_pico_ant) if _pico_ant is not None else pnl
+        _pico_info = float((_info_vigia.get(simbolo) or {}).get("pico_pnl", pnl))
+        pico_pnl = max(_pico_ant, _pico_info, pnl)
+        if ult_novo != ult or stop_novo != stop or pico_pnl > _pico_ant:
+            _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6),
+                        ultimo_degrau_armado=ult_novo, pico_pnl=round(pico_pnl, 6))
+            if ult_novo != ult or stop_novo != stop:  # pico novo sozinho nao loga (spam)
+                msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
+                       f"stop líquido em {stop_novo:+.2f} USDT")
+                log(f"[Degraus] {msg}")  # P0.5: sem mensagem por trade no Telegram (fica no log)
+        for _d in (_escada_dados, _cerca_dados):
+            if _d is not None:
+                _d["pico_pnl"] = round(pico_pnl, 6)
+        if _be_armado:
+            _be_dados["pico_pnl"] = round(pico_pnl, 6)
         _info_vigia[simbolo] = {
             "lado": lado, "qtd": abs(pos["qtd"]), "entrada": pos["entrada"], "mark": pos["mark"],
             "pnl_liquido": pnl, "stop_liquido_atual": stop_novo, "ultimo_degrau_armado": ult_novo,
-            "pico_pnl": max(float((_info_vigia.get(simbolo) or {}).get("pico_pnl", pnl)), pnl),
+            "pico_pnl": pico_pnl,
             "entrada_ts": float(est.get(_k("entrada_ts", simbolo)) or 0),
             "envio_ts": float(est.get(_k("entrada_envio_ts", simbolo)) or 0), "ts": time.time(),
         }
@@ -5586,7 +5632,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 f"(nr {comp['pnl_nr']:+.4f} - tx.ent {comp['taxa_entrada']:.4f} - tx.saída {comp['taxa_saida_est']:.4f} "
                 f"- funding {comp['funding']:+.4f}) | stop líq {stop_novo:+.2f} | degrau {ult_novo}")
 
-        codigo = decidir_saida_degraus(pnl, stop_novo, r_usdt)
+        _buffer_entrega = _buffer_entrega_escada(pos)
+        codigo = decidir_saida_degraus(pnl, stop_novo, r_usdt, _buffer_entrega)
         ent_ts = float(est.get(_k("entrada_ts", simbolo)) or 0)
         if (not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
                 and time.time() - ent_ts >= MAX_HOLD_SEG):
@@ -5598,10 +5645,10 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         if codigo:
             if codigo == "STEP_TRAILING_TP":
                 motivo = (f"STEP_TRAILING_TP — degrau {ult_novo} travado em {stop_novo:+.2f} USDT líquidos "
-                          f"(pnl líquido {pnl:+.4f})")
+                          f"(pnl líquido {pnl:+.4f}, pico {pico_pnl:+.4f}, buffer entrega {_buffer_entrega:.4f})")
             elif codigo == "BREAKEVEN_STOP":
                 motivo = (f"BREAKEVEN_STOP — trava de empate acionada (pnl líquido {pnl:+.4f}, "
-                          f"stop {stop_novo:+.2f} USDT)")
+                          f"stop {stop_novo:+.2f} USDT, pico {pico_pnl:+.4f}, buffer entrega {_buffer_entrega:.4f})")
             elif codigo == "TIMEOUT":
                 motivo = (f"TIMEOUT — {int((time.time() - ent_ts) // 60)} min sem armar degrau (pnl líquido {pnl:+.4f}); "
                           f"libero a vaga para o melhor sinal")
@@ -5615,7 +5662,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             else:
                 motivo = f"STOP_LOSS — pnl líquido {pnl:+.4f} <= stop {stop_novo:+.4f} USDT"
             saida_ctx = {"codigo": codigo, "motivo": motivo, "pnl": pnl, "stop": stop_novo,
-                         "degrau": ult_novo, "ent_ts": ent_ts, "lado": lado, "comp": comp}
+                         "degrau": ult_novo, "ent_ts": ent_ts, "lado": lado, "comp": comp,
+                         "pico_pnl": pico_pnl, "buffer_entrega": _buffer_entrega}
         else:
             stop_pct_alvo = _pct_stop_liquido(pos, stop_novo, comp)
             if _SAIDA_MOD is not None:
@@ -5649,6 +5697,19 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 pnl_marcado_liquido_posicao_usdt=_be_dados.get("pnl_marcado_liquido_posicao_usdt"),
                 extras={"stop_usdt": _be_dados.get("stop_usdt"),
                         "r_usdt": _be_dados.get("r_usdt")})
+    if saida_ctx is not None and saida_ctx["codigo"] in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "STOP_LOSS"):
+        # Prova pico/trava/entregue(marcado): divergencia trava e devolucao
+        # do pico visiveis por trade, sem somar parcial/evento como lucro.
+        _seguro(_ponte_trade_evento, "escada_entrega", {
+            "simbolo": simbolo, "lado": saida_ctx["lado"], "codigo": saida_ctx["codigo"],
+            "pico_pnl": round(saida_ctx.get("pico_pnl") or 0.0, 6),
+            "trava_stop_usdt": round(saida_ctx["stop"], 6),
+            "pnl_marcado_liquido_posicao_usdt": saida_ctx["pnl"],
+            "buffer_entrega_usdt": round(saida_ctx.get("buffer_entrega") or 0.0, 6),
+            "devolucao_pico_usdt": round((saida_ctx.get("pico_pnl") or 0.0) - saida_ctx["pnl"], 6),
+            "divergencia_trava_usdt": round(saida_ctx["pnl"] - saida_ctx["stop"], 6),
+            "degrau": saida_ctx["degrau"],
+            "motivo": "escada entrega pico/trava/entregue"})
     if saida_ctx is None:
         return None
     codigo = saida_ctx["codigo"]
@@ -5685,7 +5746,8 @@ def _processar_pos_fechamento(simbolo, decisao=None):
            "saida_preco": info.get("mark"), "motivo": motivo, "entrada_ts": info.get("entrada_ts") or None,
            "saida_ts": time.time(), "score": est.get(_k("entrada_score", simbolo)),
            "vol_ratio": est.get(_k("entrada_vol", simbolo)), "feat": est.get(_k("entrada_feat", simbolo)) or {},
-           "pico_pnl": info.get("pico_pnl"), "comp": est.get(_k("entrada_comp", simbolo)),
+           "pico_pnl": info.get("pico_pnl") if info.get("pico_pnl") is not None else est.get(_k("pico_pnl", simbolo)),
+           "comp": est.get(_k("entrada_comp", simbolo)),
            "piso": info.get("stop_liquido_atual"), "regras": est.get(_k("entrada_regras", simbolo)),
            "motivo_entrada": est.get(_k("entrada_motivo", simbolo)),
            "limiar_entrada": est.get(_k("entrada_limiar", simbolo)),
@@ -5737,6 +5799,7 @@ def _processar_pos_fechamento(simbolo, decisao=None):
            "ledger_trade_id": None, "stop_trade_key": None,
            "stop_anomalia_key": None, "cap_usdt": None,
            "parcial_50_feita": None, "parcial_fator": None, "escada_faixa_reportada": None,
+           "pico_pnl": None,
            "saida_segurar_ate": None, "saida_segurar_codigo": None, "saida_segurar_degrau": None,
            "saida_segurar_alvo_usdt": None, "saida_segurar_stop_usdt": None,
            "saida_segurar_motivo": None, "saida_segurar_ts": None,
@@ -6576,7 +6639,8 @@ def _sentimento_gatilho_boato_pos_confirmacao(alerta, par, boato_id, score_tec, 
                           _estudos_b2_get_estrito, _assistente_b2_existe,
                           _assistente_b2_put, par, motivo_rot,
                           travar=(LEQUE_TRAVA_SEMENTE["motivo"]
-                                  if par == LEQUE_TRAVA_SEMENTE["par"] else None)))
+                                  if par == LEQUE_TRAVA_SEMENTE["par"] else None),
+                          protegidos=_pares_protegidos_vaga(abertas)))
     if not ok_rot:
         return ("erro", "rotacao de %s falhou no B2; nada mudou, sem entrada." % par,
                 contribs, score_tec, int(delta), score_aj, limiar, lado)
@@ -8501,7 +8565,8 @@ def _trade_executar_entrada_aprovada(ctx):
                                   _assistente_b2_existe, _assistente_b2_put,
                                   prop_vaga["par"], prop_vaga["motivo"],
                                   travar=(LEQUE_TRAVA_SEMENTE["motivo"]
-                                          if prop_vaga["par"] == LEQUE_TRAVA_SEMENTE["par"] else None)))
+                                          if prop_vaga["par"] == LEQUE_TRAVA_SEMENTE["par"] else None),
+                                  protegidos=_pares_protegidos_vaga(abertas)))
             if not ok_rot:
                 # Rotacao NAO registrada (B2 ilegivel): registra no log
                 # e NAO invalida o cache — a vaga em memoria continua
@@ -8569,6 +8634,7 @@ def _trade_executar_entrada_aprovada(ctx):
                 _k("risco_r_usdt", simbolo): round(abs(qtd_final) * preco * stop_pct / 100.0, 6) if stop_pct else None,  # escada §3: R efetivo da posicao (orcamento de risco em USDT)
                 _k("tp_pct", simbolo): tp_pct,
                 _k("pico_pct", simbolo): 0.0,
+                _k("pico_pnl", simbolo): 0.0,
                 _k("ultimo_motivo_saida", simbolo): None,
                 _k("entrada_cruzamento_id", simbolo): (_ev_crz or {}).get("id"),
                 _k("entrada_cruzamento_origem", simbolo): (_ev_crz or {}).get("origem"),
@@ -9065,7 +9131,8 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     _SENTIMENTO_MOD.definir_vaga_b2,
                     _estudos_b2_get_estrito, _assistente_b2_existe,
                     _assistente_b2_put, par, _motivo_vaga,
-                    vaga=leque_lista.index(_sai)))
+                    vaga=leque_lista.index(_sai),
+                    protegidos=_pares_protegidos_vaga(abertas)))
                 if not _ok_rot:
                     _mot = ("definir_vaga_b2 falhou trocando %s por %s "
                             "(B2/trava); sem entrada" % (_sai, par))
@@ -17267,7 +17334,8 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
                           _assistente_b2_put, par, motivo,
                           travar=(LEQUE_TRAVA_SEMENTE["motivo"]
                                   if par == LEQUE_TRAVA_SEMENTE["par"] else None),
-                          destravar=bool((veredito or {}).get("destravar"))))
+                          destravar=bool((veredito or {}).get("destravar")),
+                          protegidos=_pares_protegidos_vaga()))
     if not ok_rot:
         # NB5: o par ja pode estar no leque (a sugestao repetiu o
         # par da vaga) — nesse caso nao e falha no B2, e "ja esta
@@ -17298,7 +17366,8 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
                                motivo,
                                travar=(LEQUE_TRAVA_SEMENTE["motivo"]
                                        if par == LEQUE_TRAVA_SEMENTE["par"] else None),
-                               destravar=bool((veredito or {}).get("destravar")))
+                               destravar=bool((veredito or {}).get("destravar")),
+                               protegidos=_pares_protegidos_vaga())
                 if isinstance(_def, tuple) and len(_def) >= 1 and _def[0]:
                     _corpo = json.dumps(_copia, ensure_ascii=False).encode("utf-8")
                     if bool(_seguro(_assistente_b2_put, GRUPO_ESTUDOS_B2, _corpo)):
