@@ -16,6 +16,15 @@ import re
 import time
 import unicodedata
 
+try:  # item 8: contador de uso real da licao (peca ligada, nao orfa)
+    from agentes import zeus_contador_uso_licao as _CONTADOR_ITEM8_MOD
+except Exception:
+    try:
+        import zeus_contador_uso_licao as _CONTADOR_ITEM8_MOD
+    except Exception:
+        _CONTADOR_ITEM8_MOD = None
+
+
 ISSUE = 157
 INTERVALO_MIN_S = 60           # regime normal: 1x/1min (14/12: 300s
                                # fazia chamado novo esperar ate 5min)
@@ -793,6 +802,7 @@ class AgenteEquipe:
                 "ultimo_post_direto": self.s.get("ultimo_post_direto"),
                 "ultimo_erro_llm": self.s.get("ultimo_erro_llm"),
                 "falhos": self.s.get("falhos") or {},
+                "contador_item8": self.s.get("contador_item8"),
                 "tarefa_atual": self.s.get("tarefa_atual"),
                 "ultima_resposta": self.s.get("ultima_resposta"),
                 "pendentes": self.s.get("pendentes_ultimo") or [],
@@ -1167,6 +1177,41 @@ class AgenteEquipe:
             total += len(txt)
         return "\n\n".join(partes)
 
+    def _contador_item8(self):
+        """Contador do item 8 sobre o storage persistido pelo bot
+        (memoria/agente_equipe.json). None sem o modulo: licao nunca
+        derruba tarefa (fail-open), mas sem modulo nao ha prova."""
+        if _CONTADOR_ITEM8_MOD is None:
+            return None
+        return _CONTADOR_ITEM8_MOD.ContadorUsoLicao.do_storage(self.s)
+
+    def _contador_registrar(self, res):
+        """Ponto 1 do item 8: retorno real do registrar_licao."""
+        try:
+            contador = self._contador_item8()
+            if contador is None:
+                return
+            res = res if isinstance(res, dict) else {}
+            contador.registrar_resultado(
+                res.get("ok") is True, fonte=res.get("fonte"),
+                licao_id=res.get("id"), ts=self.relogio())
+            contador.gravar_no_storage(self.s)
+        except Exception:
+            pass
+
+    def _contador_consumir(self, fonte, licao_id):
+        """Ponto 2 do item 8: licao entrou no prompt do retry."""
+        try:
+            contador = self._contador_item8()
+            if contador is None:
+                return False
+            ok = contador.consumir_no_retry(
+                fonte=fonte, licao_id=licao_id, ts=self.relogio())
+            contador.gravar_no_storage(self.s)
+            return ok
+        except Exception:
+            return False
+
     def _licao_neuralese(self, erro: str, causa: str, regra: str,
                          prova: str):
         """Grava a licao em Neuralese pelo leitor injetado (1b).
@@ -1177,12 +1222,15 @@ class AgenteEquipe:
         if not callable(registrar):
             return None
         try:
-            return registrar(erro=str(erro)[:160], causa=str(causa)[:160],
-                             regra=str(regra)[:160], prova=str(prova)[:160])
+            res = registrar(erro=str(erro)[:160], causa=str(causa)[:160],
+                            regra=str(regra)[:160], prova=str(prova)[:160])
         except Exception as exc:
             self.s["ultimo_erro_licao"] = \
                 f"{type(exc).__name__}: {exc}"[:200]
+            self._contador_registrar(None)
             return None
+        self._contador_registrar(res)
+        return res
 
     def _tema_do_pedido(self, corpo: str) -> str:
         """Tema curto para buscar licoes: arquivos citados ou as
@@ -1270,6 +1318,7 @@ class AgenteEquipe:
         licoes_extra = ""
         _prova_licao = ""
         _falha_licao = ""
+        _licao_retry = None  # (fonte, id) provada aguardando o retry
 
         def _grava_uma(erro, causa, regra, prova):
             """Uma licao por tarefa: o retry e o erro final nao duplicam."""
@@ -1279,6 +1328,11 @@ class AgenteEquipe:
             return self._licao_neuralese(erro, causa, regra, prova)
 
         for tentativa in (1, 2):
+            if tentativa == 2 and _licao_retry and licoes_extra:
+                # Item 8 ponto 2: a licao gravada entra AGORA no prompt
+                # da 2a tentativa; conta consumo so com mesmo id.
+                self._contador_consumir(_licao_retry[0], _licao_retry[1])
+                _licao_retry = None
             try:
                 titulo, arquivos = self._gerar_arquivos(corpo, feedback,
                                                         licoes_extra)
@@ -1344,6 +1398,7 @@ class AgenteEquipe:
                 if (_res_licao.get("ok") is True and _fonte in ("r2", "b2")
                         and re.fullmatch(r"LC-\d{8}-\d{6}-[0-9A-F]{4}", _id)):
                     _prova_licao = "ok=True fonte=%s id=%s" % (_fonte, _id)
+                    _licao_retry = (_fonte, _id)
                 else:
                     self._comentar(
                         "Licao nao gravada no cofre antes do retry: "
