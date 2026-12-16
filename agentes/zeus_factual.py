@@ -13,6 +13,8 @@ None e o fluxo normal segue.
 """
 import json
 import logging
+import os
+import threading
 import re
 import unicodedata
 import urllib.parse
@@ -1172,7 +1174,70 @@ def _responder_preco_ouro(texto,pesquisar,formatar,buscar_local=None,
         linhas=["Não conferi a cotação do ouro agora."]
     return _com_oferta(linhas[:3],texto,"local")
 
-def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None):
+# v15 (16/12 16:53): busca factual roda DENTRO do loop de polling
+# do Telegram (tratar_update sincrono na thread principal), mas o
+# trader roda em thread separada. Sem prazo, uma pergunta de ouro
+# (ate 3 consultas de loja + 1 de cotacao, cada pesquisar com fila
+# de motores + abertura de paginas) segura o chat por minutos
+# enquanto os alertas do trade continuam chegando -- Danilo viu
+# alerta 16:54 e nenhuma resposta a pergunta das 16:53. Prazo total
+# na busca: estourou, responde curto e honesto; a thread da busca
+# termina sozinha (daemon); o semaforo e liberado no prazo
+# para a busca abandonada nao bloquear as proximas perguntas.
+_PRAZO_PADRAO_SEG=30.0
+_BUSCA_SEMAFORO=threading.BoundedSemaphore(1)
+_SEM_RESPOSTA=object()
+
+def _prazo_busca(prazo_seg=None):
+    if prazo_seg is not None:
+        return max(0.05,float(prazo_seg))
+    try:
+        return max(5.0,min(120.0,float(
+            os.getenv("ZEUS_FACTUAL_PRAZO_SEG","") or _PRAZO_PADRAO_SEG)))
+    except Exception:
+        return _PRAZO_PADRAO_SEG
+
+def _com_prazo(fn,prazo_seg=None):
+    """Roda fn() em thread daemon com prazo total. Devolve o
+    resultado, ou _SEM_RESPOSTA se estourou/ ja ha busca rodando.
+    Excecao de fn propaga (mesmo contrato de antes)."""
+    if not _BUSCA_SEMAFORO.acquire(blocking=False):
+        log.warning("N::FACTUAL=ocupado prazo nao esperou fila")
+        return _SEM_RESPOSTA
+    caixa={}
+    _trava=threading.Lock()
+    _liberado=[False]
+    def _liberar():
+        with _trava:
+            if not _liberado[0]:
+                _liberado[0]=True
+                _BUSCA_SEMAFORO.release()
+    def _rodar():
+        try:
+            caixa["valor"]=fn()
+        except BaseException as exc:  # repassa na thread chamadora
+            caixa["erro"]=exc
+        finally:
+            _liberar()
+    t=threading.Thread(target=_rodar,daemon=True,name="zeus-factual")
+    t.start()
+    t.join(_prazo_busca(prazo_seg))
+    if t.is_alive():
+        log.warning("N::FACTUAL=prazo_estourado seg=%s",
+                    _prazo_busca(prazo_seg))
+        _liberar()  # abandonada nao bloqueia a proxima pergunta
+        return _SEM_RESPOSTA
+    if "erro" in caixa:
+        raise caixa["erro"]
+    return caixa.get("valor")
+
+def _falha_prazo(texto):
+    if eh_preco_ouro(texto):
+        return ("Não conferi o valor do ouro agora. "
+                "Quer que eu tente de novo?")
+    return "Não conferi isso agora. Quer que eu tente de novo?"
+
+def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None, prazo_seg=None):
     """None = conversa normal. Texto = resposta factual com fonte
     ou falha honesta com motores/erro (nunca 'sem internet')."""
     rel=responder_relogio(texto, agora)
@@ -1181,29 +1246,43 @@ def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=Non
     ctx=eh_followup_contexto(texto,chat_id)
     if ctx:
         efetivo=_texto_followup(texto,ctx)
-        resp=limpar_saida_usuario(_responder_base(
-            efetivo,pesquisar,formatar,buscar_local,contexto=ctx))
+        bruto=_com_prazo(lambda: _responder_base(
+            efetivo,pesquisar,formatar,buscar_local,contexto=ctx),
+            prazo_seg)
+        if bruto is _SEM_RESPOSTA:
+            return _falha_prazo(efetivo)
+        resp=limpar_saida_usuario(bruto)
         _salvar_contexto(chat_id,ctx.get("texto") or efetivo,resp)
         return resp
     if not eh_factual_atual(texto):
         return None
-    resp=limpar_saida_usuario(
-        _responder_base(texto, pesquisar, formatar, buscar_local))
+    bruto=_com_prazo(lambda: _responder_base(
+        texto, pesquisar, formatar, buscar_local),prazo_seg)
+    if bruto is _SEM_RESPOSTA:
+        return _falha_prazo(texto)
+    resp=limpar_saida_usuario(bruto)
     _salvar_contexto(chat_id,texto,resp)
     return resp
 
 
-def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None):
+def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None, prazo_seg=None):
     rel=responder_relogio(texto, agora)
     if rel is not None:
         return rel
     ctx=eh_followup_contexto(texto,chat_id)
     if ctx:
         efetivo=_texto_followup(texto,ctx)
-        return limpar_saida_usuario(_responder_base(
-            efetivo,pesquisar,formatar,buscar_local,contexto=ctx))
-    resp=limpar_saida_usuario(
-        _responder_base(texto, pesquisar, formatar, buscar_local))
+        bruto=_com_prazo(lambda: _responder_base(
+            efetivo,pesquisar,formatar,buscar_local,contexto=ctx),
+            prazo_seg)
+        if bruto is _SEM_RESPOSTA:
+            return _falha_prazo(efetivo)
+        return limpar_saida_usuario(bruto)
+    bruto=_com_prazo(lambda: _responder_base(
+        texto, pesquisar, formatar, buscar_local),prazo_seg)
+    if bruto is _SEM_RESPOSTA:
+        return _falha_prazo(texto)
+    resp=limpar_saida_usuario(bruto)
     _salvar_contexto(chat_id,texto,resp)
     return resp
 
