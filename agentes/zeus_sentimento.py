@@ -953,7 +953,7 @@ def leque_resumo(dados):
 
 
 def definir_vaga(dados, par, motivo, agora=None, vaga=None, travar=None,
-                destravar=False):
+                destravar=False, protegidos=None):
     """O grupo escolhe (ou troca) UMA vaga do leque (P1: sem ancora fixa;
     qualquer par pode ocupar qualquer vaga, inclusive o BTC). (ok, msg).
     Regras: par XXXUSDT valido; motivo obrigatorio (fica registrado).
@@ -998,12 +998,20 @@ def definir_vaga(dados, par, motivo, agora=None, vaga=None, travar=None,
             # recusada antes de qualquer escrita — 5 ACEITARs perdidos).
             # destravar=True (decisao explicita do grupo) suspende o
             # filtro: todas as vagas voltam a ser elegiveis.
+            # protegidos = pares COM POSICAO ABERTA: nunca despejar
+            # vaga de moeda em posicao (LTC aberta + INJ livre: o
+            # ACEITAR trocava a mais antiga = LTC). destravar do
+            # grupo NAO suspende protecao de posicao.
+            _prot = {str(x).upper() for x in (protegidos or [])}
             livres = [i for i, v in enumerate(vagas)
-                      if destravar
-                      or not (isinstance(v, dict) and v.get("travada"))]
+                      if (destravar
+                          or not (isinstance(v, dict) and v.get("travada")))
+                      and not (isinstance(v, dict)
+                               and str(v.get("par") or "").upper() in _prot)]
             if not livres:
-                return False, ("todas as vagas travadas — so o grupo "
-                               "destrava (entrada, score < 3 ou decisao explicita)")
+                return False, ("todas as vagas travadas ou com posicao "
+                               "aberta — nao despeja posicao (protegidos=%s)"
+                               % (sorted(_prot),))
             idx = min(livres,
                       key=lambda i: (vagas[i] or {}).get("decidido_ts") or 0)
     else:
@@ -1014,6 +1022,11 @@ def definir_vaga(dados, par, motivo, agora=None, vaga=None, travar=None,
         if idx < 0 or idx >= LEQUE_MAX_MOEDAS:
             return False, "vaga invalida: %r (0 ou 1)" % (vaga,)
     anterior = vagas[idx] if idx < len(vagas) else None
+    _prot = {str(x).upper() for x in (protegidos or [])}
+    if (isinstance(anterior, dict)
+            and str(anterior.get("par") or "").upper() in _prot):
+        return False, ("vaga %d e %s com posicao aberta — troca "
+                       "recusada (protegidos)" % (idx, anterior.get("par")))
     if (isinstance(anterior, dict) and anterior.get("travada")
             and not destravar):
         # TRAVA DA VAGA (Danilo 14:24): a vaga travada nao e
@@ -1094,7 +1107,8 @@ def liberar_trava(dados, par, motivo):
 
 
 def definir_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None,
-                    vaga=None, travar=None, destravar=False):
+                    vaga=None, travar=None, destravar=False,
+                    protegidos=None):
     """Versao com B2 de definir_vaga. True so quando o B2 confirmou a
     escrita. B2 ilegivel -> False, nada escrito. Ausente nos DOIS
     lados (FileNotFoundError do get) -> CRIA a chave do zero (o
@@ -1104,7 +1118,8 @@ def definir_vaga_b2(b2_get, b2_existe, b2_put, par, motivo, agora=None,
     if erro or dados is None:
         return False
     ok, _msg = definir_vaga(dados, par, motivo, agora, vaga,
-                            travar=travar, destravar=destravar)
+                            travar=travar, destravar=destravar,
+                            protegidos=protegidos)
     if not ok:
         return False
     return _salvar_estudos(b2_put, dados)
