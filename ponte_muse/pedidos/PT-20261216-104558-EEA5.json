@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261216-104558-EEA5",
+  "criado_em": "2026-12-16T10:45:58-03:00",
+  "criado_ts": 1797428758.4181647,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ARBUSDT #28 1797428758",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ARBUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0993 vol 0.94x funding +0.0100% RRliq 2.73x (vaga trocada de INJUSDT)",
+  "dados": {
+    "simbolo": "ARBUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.0993,
+    "qtd": 1134.8,
+    "margem_usdt": 56.3428,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.5,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0993 vol 0.94x funding +0.0100% RRliq 2.73x (vaga trocada de INJUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797428758,
+    "seq": 28
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
