@@ -135,6 +135,15 @@ VARREDURA_FUNDING_VETO_PCT = 0.05      # veto de entrada do bot (por 8h): fundin
 # ponte (ACEITAR/IGNORAR, depois BUY/SELL/WAIT): plano NAO cria entrada,
 # nao muda limiar/stop/tamanho e nao toca demo/kill-switch/teto.
 PLANOS_MAX = 8                         # teto de planos armados por rodada
+# Auto-replanejo/auto-arme (16/12): plano vencido ou fora da zona
+# alem disto e replanejado com candidato fresco (gates score/vol/
+# RR/funding em zeus_plano_exec.reconciliar_planos); vaga livre arma
+# o top candidato sozinho. Antes: vencido era descartado em silencio
+# (carregar_planos), fora-da-zona virava mira eterna e plano_sugerido
+# usava margem_pct (executor exige margem_max_pct) sem expira_em/
+# vol_min — candidato nunca virava plano executavel sozinho.
+REPLANEJO_DIST_ZONA_PCT = 1.0
+PLANO_AUTO_VALIDADE_MIN = 90
 
 # Lista de moedas da Binance DEMO (ordem do Danilo 11/12/2026): o vigia
 # so pesquisa/sugere moedas que existem na demo, para nao trazer
@@ -1071,11 +1080,59 @@ def carregar_planos(bruto, agora=None):
             if exp_ts is None or exp_ts < agora_ts:
                 continue
         vistos.add(par)
-        planos.append({"par": par, "lado": lado, "zona_min": zmin,
-                       "zona_max": zmax,
-                       "motivo": str(item.get("motivo") or "")[:200],
-                       "expira_em": expira})
+        plano = {"par": par, "lado": lado, "zona_min": zmin,
+                 "zona_max": zmax,
+                 "motivo": str(item.get("motivo") or "")[:200],
+                 "expira_em": expira,
+                 "catalisador": item.get("catalisador") is True}
+        # Preserva execucao (antes descartava: plano que passava pelo
+        # vigia perdia stop/tp/margem e morria no carregar_planos_exec).
+        for campo in ("stop_pct", "tp_pct", "margem_max_pct", "vol_min"):
+            try:
+                plano[campo] = float(item.get(campo))
+            except Exception:
+                plano[campo] = None
+        if plano["margem_max_pct"] is None:
+            try:
+                plano["margem_max_pct"] = float(item.get("margem_pct"))
+            except Exception:
+                pass
+        planos.append(plano)
     return planos
+
+
+def _planos_vencidos_brutos(bruto, agora_ts):
+    """Planos vencidos do bruto (carregar_planos os descarta): voltam
+    so p/ reconciliar_planos tentar replanejar com candidato fresco
+    em vez de sumirem em silencio. Fail-closed, nunca levanta."""
+    if isinstance(bruto, str):
+        try:
+            bruto = json.loads(bruto)
+        except Exception:
+            return []
+    if isinstance(bruto, dict):
+        bruto = bruto.get("planos")
+    if not isinstance(bruto, list):
+        return []
+    out = []
+    for item in bruto:
+        if not isinstance(item, dict) or not item.get("expira_em"):
+            continue
+        exp_ts = _ts_epoch(str(item["expira_em"]))
+        par = str(item.get("par") or "").upper()
+        if (exp_ts is None or exp_ts >= agora_ts or not _par_valido(par)
+                or eh_tradfi_sem_acordo(par)
+                or par not in DEMO_TRADING_USDT):
+            continue
+        try:
+            zmin, zmax = float(item["zona_min"]), float(item["zona_max"])
+        except Exception:
+            continue
+        out.append({"par": par, "lado": str(item.get("lado") or "").upper(),
+                    "zona_min": zmin, "zona_max": zmax,
+                    "expira_em": item["expira_em"],
+                    "motivo": str(item.get("motivo") or "")[:200]})
+    return out
 
 
 def _qualidade_triagem(m):
@@ -1149,7 +1206,8 @@ def carregar_catalisadores(bruto, agora=None):
 
 
 def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
-                          memoria=None, planos=None, catalisadores=None):
+                          memoria=None, planos=None, catalisadores=None,
+                          abertos=None, vagas_livres=None):
     """Uma varredura do leque e do mercado (20 min). -> resumo (dict).
 
     O VIGIA procura candidatos PARA o leque (o ciclo so avalia as vagas;
@@ -1160,6 +1218,11 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     so em memoria): {"ultimo_score": {par: score}} — p/ detectar
     mudanca brusca; atualizado aqui (nada e salvo em disco/B2).
 
+    ``abertos``: pares com posicao aberta (vagas_livres = 2-len).
+    Sem abertos/vagas_livres assume 2 livres p/ ARMAR plano (armar
+    nao e entrar: demo/kill/teto/posicoes seguem nos portoes do bot;
+    o chamador deve passar abertos p/ contagem exata e persistir
+    ``planos_finais_auto``/alimentar zeus_plano_exec no mesmo ciclo).
     resumo: {leque: {vagas, origem}, escaneados_n, analisados_n,
     falhas, top_movers, candidatos, mudancas, motivo_tipo, importante}.
     Cada candidato: {par, lado, score_tecnico, componentes, preco,
@@ -1185,6 +1248,8 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 "sem_ticker_n": len(DEMO_TRADING_USDT),
                 "analisados_n": 0, "falhas": 1,
                 "top_movers": [], "candidatos": [], "mudancas": [], "mira": [], "gate_contagem": {}, "catalisadores_n": 0,
+                "planos_finais_auto": [], "acoes_auto": [],
+                "vagas_livres": 0,
                 "motivo_tipo": None, "importante": False}
     # Alvos da analise funda: top movers fora do leque + vagas (re-checar)
     # + pares de plano armado (sempre, mesmo fora do top movers).
@@ -1214,6 +1279,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             alvos.append(par)
     mov_por_par = {m["par"]: m for m in universo}
     candidatos = []
+    preco_por_par = {}
     mira = []
     mudancas = []
     gate_contagem = {}
@@ -1225,6 +1291,8 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             falhas += 1
             continue
         analisados += 1
+        if analise.get("preco"):
+            preco_por_par[par] = analise["preco"]
         score = int(analise.get("score_tecnico") or 0)
         anterior = ultimos.get(par)
         ultimos[par] = score
@@ -1350,10 +1418,18 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 "funding_pct": funding, "funding_adverso": False,
                 "catalisador": cat,
                 "plano_sugerido": {"par": par, "lado": lado,
-                    "zona_min": round((analise.get("preco") or 0)*0.998, 8),
-                    "zona_max": round((analise.get("preco") or 0)*1.002, 8),
+                    "zona_min": round((analise.get("preco") or 0)*0.9965, 8),
+                    "zona_max": round((analise.get("preco") or 0)*1.0035, 8),
                     "stop_pct": stop_pct, "tp_pct": tp_pct,
-                    "margem_pct": 25 if cat_forte else 20},
+                    # margem_max_pct = nome que o executor exige
+                    # (margem_pct legado descartava o plano inteiro);
+                    # expira/vol_min p/ nao nascer vencido/sem gate.
+                    "margem_max_pct": 25 if cat_forte else 20,
+                    "margem_pct": 25 if cat_forte else 20,
+                    "vol_min": VARREDURA_VOL_RATIO_MIN,
+                    "catalisador": bool(cat_forte),
+                    "expira_em": _ts_iso(agora_ts
+                                         + PLANO_AUTO_VALIDADE_MIN * 60)},
                 "motivo": ("score %+d, var24h %+.2f%%, vol %.2fx, "
                            "RRliq %.2fx stop %.2f%% tp %.2f%%" % (
                                score, mov.get("variacao_24h_pct") or 0.0,
@@ -1403,6 +1479,26 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     _mira_quase=[m for m in mira if m.get("origem")!="plano_armado"][:3]
     mira = (_mira_plano + _mira_quase)[:VARREDURA_MIRA_MAX]
     mira_perto = any((m.get("distancia_zona_pct") or 99) <= 1.0 for m in mira)
+    # Auto-replanejo + auto-arme top vagas_livres (16/12): candidato
+    # fresco vira plano sozinho; plano vencido/longe da zona replana.
+    if vagas_livres is None:
+        vagas_livres = (max(0, LEQUE_MAX_MOEDAS - len(abertos))
+                        if abertos is not None else LEQUE_MAX_MOEDAS)
+    planos_finais_auto, acoes_auto = [], []
+    try:
+        try:
+            from agentes import zeus_plano_exec as _pe
+        except Exception:
+            import zeus_plano_exec as _pe
+        planos_finais_auto, acoes_auto = _pe.reconciliar_planos(
+            planos_limpos + _planos_vencidos_brutos(planos, agora_ts),
+            candidatos[:VARREDURA_CANDIDATOS_MAX], precos=preco_por_par,
+            vagas_livres=vagas_livres, abertos=abertos,
+            agora_ts=agora_ts,
+            dist_replanejo_pct=REPLANEJO_DIST_ZONA_PCT)
+    except Exception as exc:  # fail-closed visivel, nunca silencio
+        acoes_auto = [{"acao": "erro_auto", "par": None,
+                       "motivo": "reconciliar_planos falhou: %r" % (exc,)}]
     motivo_tipo = None
     if candidatos and origem != "grupo":
         motivo_tipo = "leque_vazio"
@@ -1410,6 +1506,9 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
         motivo_tipo = "candidato_forte"
     elif mudancas:
         motivo_tipo = "mudanca_brusca"
+    elif any(a.get("acao") in ("auto_armado", "replanejado")
+             for a in acoes_auto):
+        motivo_tipo = "plano_auto_armado"
     elif mira_perto:
         motivo_tipo = "mira_perto_zona"
     return {"leque": {"vagas": list(vagas), "origem": origem},
@@ -1424,6 +1523,8 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             "top_movers": universo[:VARREDURA_TOP_MOVERS],
             "candidatos": candidatos[:VARREDURA_CANDIDATOS_MAX],
             "gate_contagem": gate_contagem, "mira": mira,
+            "planos_finais_auto": planos_finais_auto,
+            "acoes_auto": acoes_auto, "vagas_livres": vagas_livres,
             "catalisadores_n": len(cat_por_par),
             "mudancas": mudancas, "motivo_tipo": motivo_tipo,
             "importante": motivo_tipo is not None}

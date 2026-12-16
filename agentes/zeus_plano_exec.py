@@ -31,6 +31,16 @@ SCORE_CONTRA_FORTE = 3  # INJ 15/12: plano BUY executou com score -4, sem catali
 STOP_MIN, STOP_MAX = 0.3, 5.0
 TP_MIN, TP_MAX = 0.6, 15.0
 MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
+# Auto-replanejo/auto-arme (16/12): plano fora da zona alem disto nao
+# espera vencer em silencio; com candidato fresco passando nos gates
+# (score/vol/RR/funding) a zona e recentrada no preco fresco. Dentro
+# de 1% segue mira (perto, nao perseguir ruido). Validade curta: plano
+# auto nao vira tese velha; a cada varredura reconcilia de novo.
+REPLANEJO_DIST_ZONA_PCT = 1.0
+PLANO_AUTO_VALIDADE_MIN = 90
+PLANO_AUTO_ZONA_MEIA_PCT = 0.35  # +-0,35%: +-0,2% vencia em minutos
+SCORE_AUTO_MIN = 2
+CUSTO_PADRAO_PCT = 0.10
 
 # Perps TradFi (acoes/ETFs/commodities/pre-IPO) que EXISTEM na demo mas
 # a conta demo NAO executa: ordem recusada com -4411 "Please sign
@@ -114,6 +124,8 @@ def carregar_planos_exec(bruto, agora_ts=None):
                        "zona_max": zmax, "stop_pct": stop, "tp_pct": tp,
                        "margem_max_pct": margem, "vol_min": vol_min,
                        "motivo": str(item.get("motivo") or "")[:200],
+                       "expira_em": exp or None,
+                       "origem": str(item.get("origem") or "")[:40] or None,
                        "catalisador": item.get("catalisador") is True})
     return planos
 
@@ -193,3 +205,218 @@ def escolher_vaga_troca(leque, abertos, travados, scores, pares_com_plano):
                 abs(s) if s is not None else 99.0,
                 leque.index(par))
     return min(elegiveis, key=_fraqueza)
+
+
+# ---------------------------------------------------------------------------
+# Auto-replanejo + auto-arme (16/12): fecha o buraco "plano vence/fora
+# da zona -> mira eterna; vaga livre -> candidato nunca vira plano".
+# Funcoes PURAS (sem rede/escrita): o chamador (bot) passa candidatos
+# frescos da varredura + precos + vagas livres/abertos e persiste o
+# resultado (planos.json) / alimenta avaliar_plano no mesmo ciclo.
+# Gates identicos aos da entrada: |score|>=2 no sentido do lado,
+# vol>=vol_min, RR liquido>=1,8, funding nao adverso nem extremo,
+# TradFi fora. Demo/kill/teto/spread seguem nos portoes do bot.
+# ---------------------------------------------------------------------------
+
+def _expira_ts(plano):
+    exp = (plano or {}).get("expira_em")
+    if not exp:
+        return None
+    try:
+        return datetime.fromisoformat(
+            str(exp).replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
+def distancia_zona_pct(plano, preco):
+    """% ate a borda da zona (0 dentro). None sem preco/zona validos."""
+    preco = _num(preco)
+    zmin, zmax = _num((plano or {}).get("zona_min")), _num(
+        (plano or {}).get("zona_max"))
+    if preco is None or preco <= 0 or zmin is None or zmax is None:
+        return None
+    if zmin <= preco <= zmax:
+        return 0.0
+    borda = zmin if preco < zmin else zmax
+    return abs(borda - preco) / preco * 100.0
+
+
+def _qualidade_candidato(c):
+    rr = _num(c.get("rr_liq"))
+    if rr is None:  # candidato sem rr_liq: deriva de stop/tp
+        sug = c.get("plano_sugerido") if isinstance(
+            c.get("plano_sugerido"), dict) else {}
+        rr = rr_liquido(_num(c.get("stop_pct")) or _num(sug.get("stop_pct")),
+                        _num(c.get("tp_pct")) or _num(sug.get("tp_pct")),
+                        CUSTO_PADRAO_PCT) or 0.0
+    return (rr
+            * (_num(c.get("vol_ratio")) or 0.0)
+            * max(1.0, abs(_num(c.get("score_tecnico")) or 0.0)))
+
+
+def candidato_para_plano(candidato, agora_ts=None,
+                         validade_min=PLANO_AUTO_VALIDADE_MIN,
+                         custo_pct=CUSTO_PADRAO_PCT):
+    """Candidato fresco -> plano executavel (formato carregar_planos_
+    exec) ou (None, motivo_gate). Fail-closed em todo gate.
+
+    Aceita o plano_sugerido do vigia (inclusive margem_pct legado,
+    que carregar_planos_exec descartava por exigir margem_max_pct —
+    causa direta de candidato nunca virar plano sozinho). Zona e
+    recentrada no preco fresco se a sugerida ja nasceu fora."""
+    c = candidato if isinstance(candidato, dict) else {}
+    sug = c.get("plano_sugerido") if isinstance(
+        c.get("plano_sugerido"), dict) else {}
+    par = str(c.get("par") or sug.get("par") or "").upper().strip()
+    lado = str(c.get("lado") or sug.get("lado") or "").upper().strip()
+    preco = _num(c.get("preco"))
+    score = _num(c.get("score_tecnico"))
+    vol = _num(c.get("vol_ratio"))
+    funding = _num(c.get("funding_pct"))
+    if eh_tradfi_sem_acordo(par) or not par.endswith("USDT"):
+        return None, "par nao executavel na demo"
+    if lado not in ("BUY", "SELL") or preco is None or preco <= 0:
+        return None, "sem lado/preco fresco"
+    if score is None or abs(score) < SCORE_AUTO_MIN or (
+            (lado == "BUY") != (score > 0)):
+        return None, "score %s nao confirma %s (|score|>=%d)" % (
+            score, lado, SCORE_AUTO_MIN)
+    vol_min = _num(sug.get("vol_min")) or VOL_MIN_PADRAO
+    if vol is None or vol < vol_min:
+        return None, "volume %s < %.2fx" % (vol, vol_min)
+    if funding is not None:
+        adverso = funding if lado == "BUY" else -funding
+        if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
+            return None, "funding extremo squeeze %+.4f%%/8h" % funding
+        if adverso > FUNDING_ADVERSO_MAX_PCT:
+            return None, "funding adverso %+.4f%%/8h" % funding
+    stop = _num(c.get("stop_pct"))
+    if stop is None:
+        stop = _num(sug.get("stop_pct"))
+    tp = _num(c.get("tp_pct"))
+    if tp is None:
+        tp = _num(sug.get("tp_pct"))
+    if stop is None or not (STOP_MIN <= stop <= STOP_MAX):
+        return None, "stop_pct %s fora de %.1f-%.1f" % (stop, STOP_MIN, STOP_MAX)
+    if tp is None or not (TP_MIN <= tp <= TP_MAX):
+        return None, "tp_pct %s fora de %.1f-%.1f" % (tp, TP_MIN, TP_MAX)
+    rr = rr_liquido(stop, tp, custo_pct)
+    if rr is None or rr < RR_LIQUIDO_MIN - 1e-9:
+        return None, "RR liquido %s < 1,8x" % (
+            round(rr, 3) if rr is not None else None)
+    margem = _num(sug.get("margem_max_pct"))
+    if margem is None:
+        margem = _num(sug.get("margem_pct"))
+    if margem is None:
+        margem = _num(c.get("margem_max_pct")) or 20.0
+    margem = min(MARGEM_MAX, max(MARGEM_MIN, margem))
+    meia = PLANO_AUTO_ZONA_MEIA_PCT / 100.0
+    agora = agora_ts if agora_ts is not None else datetime.now(
+        timezone.utc).timestamp()
+    expira = datetime.fromtimestamp(
+        agora + validade_min * 60, timezone.utc).isoformat()
+    cat = c.get("catalisador")
+    plano = {"par": par, "lado": lado,
+             "zona_min": round(preco * (1 - meia), 8),
+             "zona_max": round(preco * (1 + meia), 8),
+             "stop_pct": stop, "tp_pct": tp,
+             "margem_max_pct": margem, "vol_min": vol_min,
+             "expira_em": expira, "origem": "auto",
+             "catalisador": bool(isinstance(cat, dict) and cat.get("forte")),
+             "motivo": ("auto score %+g vol %.2fx RRliq %.2fx funding %s"
+                        % (score, vol, rr,
+                           ("%+.4f%%" % funding) if funding is not None
+                           else "n/d"))[:200]}
+    return plano, "ok RRliq %.2fx" % rr
+
+
+def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
+                       abertos=None, agora_ts=None,
+                       dist_replanejo_pct=REPLANEJO_DIST_ZONA_PCT):
+    """(planos_finais, acoes). Uma passada por varredura:
+
+    1. Plano vencido OU fora da zona > dist_replanejo_pct: se ha
+       candidato fresco do MESMO par passando nos gates, replana
+       (zona nova no preco fresco, validade renovada; lado pode
+       virar se o score virou). Sem candidato fresco: vencido sai,
+       fora-da-zona fica como mira mas NAO conta como vaga armada.
+    2. Vaga livre sem plano vigente-perto: arma o top candidato
+       fresco (qualidade RR*vol*|score|) ate cobrir vagas_livres
+       (top2 com 2 vagas livres), sem duplicar par/aberto/TradFi.
+    Plano dentro da zona ou a <=1% nunca e mexido (tese viva).
+    acoes: [{acao: replanejado|expirado|auto_armado|sem_candidato,
+    par, motivo}] p/ log/nao_execucao — nunca silencio."""
+    agora = agora_ts if agora_ts is not None else datetime.now(
+        timezone.utc).timestamp()
+    precos = precos or {}
+    abertos = {str(p).upper() for p in (abertos or [])}
+    cand_por_par = {}
+    for c in (candidatos or []):
+        if isinstance(c, dict) and c.get("par"):
+            par = str(c["par"]).upper()
+            if par not in cand_por_par or _qualidade_candidato(c) > \
+                    _qualidade_candidato(cand_por_par[par]):
+                cand_por_par[par] = c
+    finais, acoes, armados = [], [], 0
+    for plano in (planos or []):
+        if not isinstance(plano, dict) or not plano.get("par"):
+            continue
+        par = str(plano["par"]).upper()
+        exp_ts = _expira_ts(plano)
+        vencido = exp_ts is not None and exp_ts <= agora
+        preco = _num(precos.get(par))
+        if preco is None:
+            cand = cand_por_par.get(par)
+            preco = _num(cand.get("preco")) if cand else None
+        dist = distancia_zona_pct(plano, preco)
+        longe = dist is not None and dist > dist_replanejo_pct
+        if vencido or longe:
+            cand = cand_por_par.get(par)
+            novo, motivo = (candidato_para_plano(cand, agora)
+                            if cand else (None, "sem candidato fresco"))
+            if novo is not None:
+                novo["origem"] = "auto_replanejado"
+                novo["motivo"] = ("replanejado (%s, dist %s): %s" % (
+                    "vencido" if vencido else "fora da zona",
+                    ("%.2f%%" % dist) if dist is not None else "n/d",
+                    novo["motivo"]))[:200]
+                finais.append(novo)
+                armados += 1
+                acoes.append({"acao": "replanejado", "par": par,
+                              "motivo": novo["motivo"]})
+                continue
+            acoes.append({"acao": "expirado" if vencido else "sem_candidato",
+                          "par": par,
+                          "motivo": "%s; nao replanejou: %s" % (
+                              "vencido" if vencido else
+                              "fora da zona %.2f%%" % (dist or 0), motivo)})
+            if vencido:
+                continue  # vencido sem fresco: sai (nao mira eterna)
+            finais.append(plano)  # longe sem fresco: mira, nao arma vaga
+            continue
+        finais.append(plano)
+        if par not in abertos:
+            armados += 1
+    vagas = max(0, int(vagas_livres or 0))
+    if armados < vagas:
+        ja = {str(p["par"]).upper() for p in finais}
+        ordenados = sorted(cand_por_par.values(),
+                           key=_qualidade_candidato, reverse=True)
+        for cand in ordenados:
+            if armados >= vagas or len(finais) >= PLANOS_MAX:
+                break
+            par = str(cand.get("par") or "").upper()
+            if par in ja or par in abertos:
+                continue
+            novo, motivo = candidato_para_plano(cand, agora)
+            if novo is None:
+                acoes.append({"acao": "sem_candidato", "par": par,
+                              "motivo": "top nao armou: %s" % motivo})
+                continue
+            finais.append(novo)
+            ja.add(par)
+            armados += 1
+            acoes.append({"acao": "auto_armado", "par": par,
+                          "motivo": novo["motivo"]})
+    return finais[:PLANOS_MAX], acoes
