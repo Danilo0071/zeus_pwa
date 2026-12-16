@@ -86,7 +86,7 @@ class TestFactual(unittest.TestCase):
         self.assertIn("13,75%", r)
         self.assertIn("hash", r)
 
-    def test_bitcoin_falha_diz_motores_e_erro(self):
+    def test_bitcoin_falha_erro_limpo_v6(self):
         r = zeus_factual.responder(
             "qual o preço do bitcoin agora?",
             pesquisar=lambda c: {"ok": False, "consulta": c,
@@ -95,8 +95,9 @@ class TestFactual(unittest.TestCase):
             formatar=lambda res: "Erro exato: %s | motores: brave erro"
             % res["erro"])
         self.assertIn("Busquei", r)
-        self.assertIn("429", r)
-        self.assertIn("motores", r)
+        self.assertNotIn("429", r)  # v6: diagnostico so log
+        self.assertNotIn("motores", r)
+        self.assertEqual(len(r.splitlines()), 2)
         self.assertNotIn("sem acesso", r.lower())
         self.assertNotIn("bloqueador", r.lower())
 
