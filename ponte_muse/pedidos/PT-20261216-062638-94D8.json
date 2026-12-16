@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-062638-94D8",
+  "criado_em": "2026-12-16T06:26:38-03:00",
+  "criado_ts": 1797413198.4271052,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao MUUSDT #4 1797413198",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, MUUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: MUUSDT (armar plano na zona atual): BUY XMRUSDT preco_demo 353.96 zona 345-350 dist +1.13% | BUY ENAUSDT preco_demo 0.0969 zona 0.1005-0.10",
+  "dados": {
+    "preco": null,
+    "simbolo": "MUUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: MUUSDT (armar plano na zona atual): BUY XMRUSDT preco_demo 353.96 zona 345-350 dist +1.13% | BUY ENAUSDT preco_demo 0.0969 zona 0.1005-0.1025 dist +3.72% | BUY 1000PEPEUSDT preco_demo 0.0035214 zona 0.003493-0.003507 dist +0.41% | BUY ARBUSDT preco_demo 0.0978 zona 0.0988-0.0998 dist +1.02% | BUY LTCUSDT preco_demo 41.79 zona 82-84 dist +96.22% | BUY ETHUSDT preco_demo 1363.79 zona 1406.7-1412.4 dist +3.15% | SELL BTCUSDT preco_demo 43",
+    "job_id": "PLANO-MUUSDT-1797413172",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797413198,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
