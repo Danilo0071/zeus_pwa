@@ -18978,6 +18978,15 @@ def _assistente_responder_interno(texto, chat_id):
     if _bronca_det:
         return _bronca_det
 
+    # FACTUAL/ATUAL (16/12): clima/busca com fonte antes da LLM.
+    try:
+        from agentes import zeus_factual as _fat
+        _resp_fat = _fat.responder(texto)
+    except Exception:
+        _resp_fat = None
+    if _resp_fat is not None:
+        return _resp_fat
+
     # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
     # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
     try:

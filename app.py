@@ -11069,6 +11069,24 @@ def processar_prompt(prompt):
         st.session_state.last_info = "🖼️ Edição de foto"
         return _resp_foto
 
+    # FACTUAL/ATUAL (16/12): pergunta factual ou atual em linguagem
+    # normal roteia automatico p/ alimentadores reais (clima
+    # Open-Meteo / busca com fonte item 9) ANTES da LLM.
+    try:
+        from agentes import zeus_factual as _fat
+        _resp_fat = _fat.responder(prompt)
+    except Exception:
+        _resp_fat = None
+    if _resp_fat is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_fat})
+        add_message(sid, "assistant", _resp_fat)
+        st.session_state.last_info = "Factual com fonte"
+        return _resp_fat
+
     # ITEM 32 — Visao combinada camera do iPhone + RuView na mesma
     # tela. ANTES de camera celular/RuView separados: o pedido junto
     # ("camera com ruview") nao pode cair num dos dois sozinho.
