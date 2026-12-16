@@ -4342,12 +4342,22 @@ def garantir_alavancagem(simbolo=None, forcar=False):
     return ok
 
 
+def _qtd_str_sem_filtros(qtd):
+    """Quantidade como a exchange devolveu a posição (já no step válido), sem zeros à direita.
+    Usado SÓ para fechar (reduce-only) quando o exchangeInfo falhou: stop não pode
+    ficar refém de formatar casas decimais (LTC 16/12: posição aberta além do stop)."""
+    txt = f"{abs(float(qtd)):.8f}".rstrip("0").rstrip(".")
+    return txt or "0"
+
+
 def enviar_ordem(lado, qtd, reduce_only=False, simbolo=None):
-    """Envia ordem a mercado. Só conta como executada se a Binance devolver orderId."""
+    """Envia ordem a mercado. Só conta como executada se a Binance devolver orderId.
+    Fechamento reduce-only sem filtros: envia com a qtd exata da posição (fallback);
+    abertura sem filtros continua bloqueada."""
     global _ordens_executadas_sessao
     simbolo = simbolo or BINANCE_SYMBOL
     f = _filtros_simbolo(simbolo)
-    if f is None:
+    if f is None and not reduce_only:
         return {"erro": f"filtros de {simbolo} indisponíveis"}, False
     with _lock_ordens:
         garantir_alavancagem(simbolo)
@@ -4355,10 +4365,12 @@ def enviar_ordem(lado, qtd, reduce_only=False, simbolo=None):
             "symbol": simbolo,
             "side": lado,
             "type": "MARKET",
-            "quantity": f"{qtd:.{f['qty_dec']}f}",
+            "quantity": (f"{qtd:.{f['qty_dec']}f}" if f else _qtd_str_sem_filtros(qtd)),
         }
         if reduce_only:
             params["reduceOnly"] = "true"
+        if f is None:
+            log(f"[Trade] fechamento {simbolo} sem filtros (fallback qtd da posição={params['quantity']})")
         ordem = binance_request("POST", "/fapi/v1/order", params)
         ok = isinstance(ordem, dict) and bool(ordem.get("orderId"))
         if ok:
@@ -4392,6 +4404,9 @@ def enviar_ordem_limit(lado, qtd, reduce_only=False, fallback_market=False, espe
     simbolo = simbolo or BINANCE_SYMBOL
     f = _filtros_simbolo(simbolo)
     if f is None:
+        if reduce_only and fallback_market:
+            ordem, ok = enviar_ordem(lado, qtd, reduce_only=True, simbolo=simbolo)
+            return ordem, ok, (abs(float(qtd)) if ok else 0.0)
         return {"erro": f"filtros de {simbolo} indisponíveis"}, False, 0.0
     espera = LIMIT_ESPERA_SEG if espera_seg is None else espera_seg
     fator = 10 ** f["qty_dec"]
