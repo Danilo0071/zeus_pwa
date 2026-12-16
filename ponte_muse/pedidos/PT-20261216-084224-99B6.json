@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-084224-99B6",
+  "criado_em": "2026-12-16T08:42:24-03:00",
+  "criado_ts": 1797421344.5805633,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro LTCUSDT #5 1797421344",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, LTCUSDT): fechar_posicao falhou: STOP_LOSS — pnl líquido -2.5334 <= stop -2.3743 USDT | ordem: {'erro': 'filtros de LTCUSDT indisponíveis'}",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "fechar_posicao falhou: STOP_LOSS — pnl líquido -2.5334 <= stop -2.3743 USDT | ordem: {'erro': 'filtros de LTCUSDT indisponíveis'}",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": -2.533402662679016,
+    "evento": "erro",
+    "ts": 1797421344,
+    "seq": 5
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
