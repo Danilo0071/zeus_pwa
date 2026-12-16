@@ -123,7 +123,7 @@ class TestEnaZona(unittest.TestCase):
         self.assertIn("planos_indisponivel", gates)
         self.assertIn("plano_condicao", gates)  # plano bom seguiu avaliado
 
-    def test_sinal_demo_excecao_nao_mata_plano(self):
+    def test_sinal_demo_excecao_sem_score_fail_closed(self):
         def boom(par):
             raise RuntimeError("klines demo caiu")
         g, ev, ex = carregar(calcular_sinal_tecnico=boom)
@@ -131,8 +131,12 @@ class TestEnaZona(unittest.TestCase):
             "vol_ratio": 1.20, "vol_fonte": "real", "funding_pct": 0.005,
             "funding_fonte": "real", "preco_real": 0.0987})
         dec = ciclo(g)
-        self.assertEqual(len(ex), 1)
-        self.assertEqual(dec["tamanho"], 1)
+        # sem score fresco o gate barra (fail-closed), mas avisa o gate
+        # exato em vez de matar o ciclo em silencio
+        self.assertEqual(ex, [])
+        self.assertIsNone(dec)
+        self.assertIn("plano_condicao", [e[1] for e in ev])
+        self.assertIn("sem score fresco", ev[-1][2])
 
     def test_vaga_cooldown_visivel_retry_180(self):
         g, ev, ex = carregar(

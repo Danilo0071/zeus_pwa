@@ -37,7 +37,7 @@ def _carregar_ciclo(bloqueios):
     planos = [_plano("AAAUSDT"), _plano("BBBUSDT")]
     avisos, executados, avaliados = [], [], []
 
-    def avaliar(plano, preco, vol, funding, custo):
+    def avaliar(plano, preco, vol, funding, custo, score=None, catalisador=False):
         avaliados.append(plano["par"])
         return True, "na zona", 1.97
 

@@ -10,19 +10,19 @@ XMR = {"par": "XMRUSDT", "lado": "BUY", "zona_min": 342, "zona_max": 349,
        "expira_em": "2026-12-16T23:59:00-03:00", "motivo": "reserva"}
 
 class TestPlanoExec(unittest.TestCase):
-    def test_xmr_na_zona_aprova_sem_score(self):
+    def test_xmr_na_zona_aprova_com_score_fresco(self):
         planos = P.carregar_planos_exec(json.dumps({"planos": [XMR]}), agora_ts=0)
         self.assertEqual(len(planos), 1)
-        ok, motivo, rr = P.avaliar_plano(planos[0], 345.17, 1.0, 0.0100, 0.13)
+        ok, motivo, rr = P.avaliar_plano(planos[0], 345.17, 1.0, 0.0100, 0.13, score=2)
         self.assertTrue(ok, motivo); self.assertGreaterEqual(rr, 1.8)
 
     def test_fora_zona_vol_funding_rr_barran(self):
         pl = P.carregar_planos_exec({"planos": [XMR]}, agora_ts=0)[0]
-        self.assertFalse(P.avaliar_plano(pl, 353, 1.0, 0.01, 0.13)[0])
-        self.assertFalse(P.avaliar_plano(pl, 345, 0.70, 0.01, 0.13)[0])
-        self.assertFalse(P.avaliar_plano(pl, 345, 1.0, 0.06, 0.13)[0])
-        self.assertFalse(P.avaliar_plano(pl, 345, 1.0, 0.01, 0.40)[0])
-        self.assertFalse(P.avaliar_plano(pl, 345, None, 0.01, 0.13)[0])
+        self.assertFalse(P.avaliar_plano(pl, 353, 1.0, 0.01, 0.13, score=2)[0])
+        self.assertFalse(P.avaliar_plano(pl, 345, 0.70, 0.01, 0.13, score=2)[0])
+        self.assertFalse(P.avaliar_plano(pl, 345, 1.0, 0.06, 0.13, score=2)[0])
+        self.assertFalse(P.avaliar_plano(pl, 345, 1.0, 0.01, 0.40, score=2)[0])
+        self.assertFalse(P.avaliar_plano(pl, 345, None, 0.01, 0.13, score=2)[0])
 
     def test_formato_antigo_sem_numeros_descartado(self):
         antigo = {"par": "XMRUSDT", "lado": "BUY", "zona_min": 342, "zona_max": 349,
@@ -38,8 +38,8 @@ class TestPlanoExec(unittest.TestCase):
     def test_sell_funding_adverso(self):
         arb = dict(XMR, par="ARBUSDT", lado="SELL", zona_min=0.101, zona_max=0.103, tp_pct=4.5)
         pl = P.carregar_planos_exec({"planos": [arb]}, agora_ts=0)[0]
-        self.assertTrue(P.avaliar_plano(pl, 0.102, 0.9, 0.002, 0.13)[0])
-        self.assertFalse(P.avaliar_plano(pl, 0.102, 0.9, -0.06, 0.13)[0])
+        self.assertTrue(P.avaliar_plano(pl, 0.102, 0.9, 0.002, 0.13, score=-2)[0])
+        self.assertFalse(P.avaliar_plano(pl, 0.102, 0.9, -0.06, 0.13, score=-2)[0])
 
 class TestVagaTroca(unittest.TestCase):
     # ENA na zona fora do leque XMR+STRK: sai a vaga mais fraca.
@@ -76,9 +76,9 @@ class TestVagaTroca(unittest.TestCase):
         ena = dict(XMR, par="ENAUSDT", zona_min=0.098, zona_max=0.099,
                    margem_max_pct=25)
         pl = P.carregar_planos_exec({"planos": [ena]}, agora_ts=0)[0]
-        ok, motivo, rr = P.avaliar_plano(pl, 0.0987, 1.0, 0.005, 0.13)
+        ok, motivo, rr = P.avaliar_plano(pl, 0.0987, 1.0, 0.005, 0.13, score=2)
         self.assertTrue(ok, motivo); self.assertGreaterEqual(rr, 1.8)
-        self.assertFalse(P.avaliar_plano(pl, 0.0987, 0.7, 0.005, 0.13)[0])
+        self.assertFalse(P.avaliar_plano(pl, 0.0987, 0.7, 0.005, 0.13, score=2)[0])
 
     def test_wiring_bot_v2(self):
         caminho = os.path.join(_AQUI, "..", "bot_telegram_loop.py")
