@@ -275,7 +275,11 @@ def _buscar_tavily(consulta, limite, http_get=None, chave=None):
         status, texto = _http_post_json(
             url, payload,
             headers_extra={"Authorization": "Bearer " + chave_ok})
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         if int(status) in (432, 433):
             return [], "HTTP %s limite do plano" % int(status)
         return [], "HTTP %s" % int(status)
@@ -325,7 +329,11 @@ def _buscar_bing_rss(consulta, limite, http_get=None):
         status, texto = get(url)
     except Exception as exc:  # noqa: BLE001 - fallback nunca derruba a rota
         return [], "rede: %s" % type(exc).__name__
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         return [], "HTTP %s" % int(status)
     try:
         raiz = ElementTree.fromstring(texto or "")
@@ -385,12 +393,21 @@ def _buscar_bing_html(consulta, limite, http_get=None):
         status, texto = get(url)
     except Exception as exc:  # noqa: BLE001 - fonte nunca derruba a rota
         return [], "rede: %s" % type(exc).__name__
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         return [], "HTTP %s" % int(status)
     itens, vistos = [], set()
-    for bloco in re.split(r'<li class="b_algo"', texto or "")[1:]:
+    # Variacao real do Bing: <li data-... class="b_algo b_algoBorder">
+    # nao casava com o split rigido '<li class="b_algo"' e voltava
+    # "sem itens" com a pagina cheia. Aceita atributos e classes extras.
+    for bloco in re.split(
+            r'<li\b[^>]*\bclass\s*=\s*["\'][^"\']*\bb_algo\b'
+            r'[^"\']*["\'][^>]*>', texto or "")[1:]:
         achado = re.search(
-            r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+            r'<h2[^>]*>.*?<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
             bloco, re.S)
         if not achado:
             continue
@@ -410,7 +427,19 @@ def _buscar_bing_html(consulta, limite, http_get=None):
                       "fonte": "bing-html"})
         if len(itens) >= max(1, int(limite or 1)):
             break
-    return (itens, "") if itens else ([], "sem itens")
+    if itens:
+        return itens, ""
+    # Pagina 200 sem resultado organico: nomear o bloqueio em vez de
+    # "sem itens" generico (nunca burlar: so diagnostico p/ a sonda).
+    baixo = (texto or "").lower()
+    if any(m in baixo for m in ("captcha", "verify you are human",
+                                "unusual traffic", "are you a robot")):
+        return [], "captcha/anti-bot (sem itens)"
+    if any(m in baixo for m in ("bnp_cookie", "we value your privacy",
+                                "accept cookies", "aceitar cookies",
+                                "consent")):
+        return [], "consentimento (sem itens)"
+    return [], "sem itens"
 
 
 def _buscar_ddg_api(consulta, limite, http_get=None):
@@ -426,7 +455,11 @@ def _buscar_ddg_api(consulta, limite, http_get=None):
         status, texto = get(url)
     except Exception as exc:  # noqa: BLE001 - fallback nunca derruba a rota
         return [], "rede: %s" % type(exc).__name__
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         return [], "HTTP %s" % int(status)
     try:
         dado = json.loads(texto or "")
@@ -482,7 +515,11 @@ def _buscar_google_news_rss(consulta, limite, http_get=None):
         status, texto = get(url)
     except Exception as exc:  # noqa: BLE001 - fonte nunca derruba a rota
         return [], "rede: %s" % type(exc).__name__
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         return [], "HTTP %s" % int(status)
     try:
         raiz = ElementTree.fromstring(texto or "")
@@ -527,7 +564,11 @@ def _buscar_ddg_lite(consulta, limite, http_get=None):
         status, texto = get(url)
     except Exception as exc:  # noqa: BLE001
         return [], "rede: %s" % type(exc).__name__
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         return [], "HTTP %s" % int(status)
     if status == 202:
         return [], "anti-bot HTTP 202"
@@ -558,7 +599,11 @@ def _buscar_mojeek(consulta, limite, http_get=None):
         status, texto = get(url)
     except Exception as exc:  # noqa: BLE001
         return [], "rede: %s" % type(exc).__name__
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         return [], "HTTP %s" % int(status)
     itens, vistos = [], set()
     for href, titulo in re.findall(
@@ -591,7 +636,11 @@ def _buscar_wikipedia(consulta, limite, http_get=None):
         status, texto = get(url)
     except Exception as exc:  # noqa: BLE001
         return [], "rede: %s" % type(exc).__name__
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         return [], "HTTP %s" % int(status)
     try:
         dado = json.loads(texto or "")
@@ -622,7 +671,11 @@ def _buscar_searxng(consulta, limite, http_get=None, env=None):
         status, texto = get(url)
     except Exception as exc:  # noqa: BLE001
         return [], "rede: %s" % type(exc).__name__
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         return [], "HTTP %s" % int(status)
     try:
         dado = json.loads(texto or "")
@@ -650,7 +703,11 @@ def _buscar_gdelt(consulta, limite, http_get=None):
         status, texto = get(url)
     except Exception as exc:  # noqa: BLE001
         return [], "rede: %s" % type(exc).__name__
-    if status is not None and int(status) >= 400:
+    if status is None:
+        # _http_texto devolve (None, "") em falha de rede/timeout:
+        # sem isto a sonda lia "sem itens" e nao sabia se era rede.
+        return [], "rede: sem resposta"
+    if int(status) >= 400:
         return [], "HTTP %s" % int(status)
     try:
         dado = json.loads(texto or "")
@@ -1059,6 +1116,59 @@ def trecho_valor_atual(texto, palavras, titulo="", url=""):
     return melhor[1], melhor[2]
 
 
+
+_ORDEM_MOTORES = ("tavily", "duckduckgo", "ddg-lite", "bing-html",
+                  "bing-rss", "google-news-rss", "mojeek", "wikipedia",
+                  "searxng", "gdelt", "ddg-api")
+
+
+def _erro_curto(valor, limite=60):
+    """Erro de motor curto e seguro p/ comentario: sem URL gigante."""
+    texto = re.sub(r"https?://\S+", "<url>", str(valor or ""))
+    return " ".join(texto.split())[:limite]
+
+
+def _motores_do_achado(achado):
+    """{motor: {n_resultados, erro}} do achado, ordem da fila.
+
+    Sonda pos-#456 (7777864901): resultados nao-vazios (6 Google
+    News) mas nenhum conferiu, e achado['erros']/['fontes'] era
+    descartado -- a falha nao dizia se bing-html deu HTTP, rede ou
+    sem itens no host do bot. Isto preserva o diagnostico.
+    """
+    fontes = achado.get("fontes") if isinstance(achado, dict) else None
+    erros = achado.get("erros") if isinstance(achado, dict) else None
+    fontes = fontes if isinstance(fontes, dict) else {}
+    erros = erros if isinstance(erros, dict) else {}
+    nomes = [n for n in _ORDEM_MOTORES if n in fontes or n in erros]
+    nomes += sorted(n for n in set(fontes) | set(erros)
+                    if n not in _ORDEM_MOTORES)
+    motores = {}
+    for nome in nomes[:16]:
+        info = fontes.get(nome)
+        info = info if isinstance(info, dict) else {}
+        try:
+            n = int(info.get("n_resultados") or 0)
+        except (TypeError, ValueError):
+            n = 0
+        motores[str(nome)[:40]] = {
+            "n_resultados": n,
+            "erro": _erro_curto(erros.get(nome))}
+    return motores
+
+
+def _resumo_motores(motores):
+    """'bing-html=n0 HTTP 403; google-news-rss=n6' (curto, sem URL)."""
+    partes = []
+    for nome, info in (motores or {}).items():
+        parte = "%s=n%s" % (nome, (info or {}).get("n_resultados", 0))
+        erro = _erro_curto((info or {}).get("erro"))
+        if erro:
+            parte += " " + erro
+        partes.append(parte)
+    return "; ".join(partes)[:900]
+
+
 def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
                         buscar=None, abrir=None):
     """Pesquisa e confere a fonte. Nunca levanta erro."""
@@ -1067,7 +1177,8 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
     res = {"ok": False, "consulta": _consulta, "url": "", "titulo": "",
            "trecho": "", "sha256": "", "palavra": "", "fonte_busca": "",
            "origem_trecho": "",
-           "verificado_em": agora, "tentativas": [], "erro": ""}
+           "verificado_em": agora, "tentativas": [], "erro": "",
+           "motores": {}}
     _palavras = palavras_chave(_consulta)
     if not _consulta:
         res["erro"] = "consulta vazia"
@@ -1086,11 +1197,12 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
     if not isinstance(achado, dict):
         res["erro"] = "busca devolveu formato invalido"
         return res
+    res["motores"] = _motores_do_achado(achado)
     resultados = achado.get("resultados") or []
     if not resultados:
         erros = achado.get("erros") or {}
         fontes = achado.get("fontes") or {}
-        detalhe = ", ".join("%s=%s" % (k, v)
+        detalhe = ", ".join("%s=%s" % (k, _erro_curto(v))
                             for k, v in sorted(erros.items()))
         if not detalhe:
             detalhe = ", ".join(
@@ -1198,6 +1310,9 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
         return res
     res["erro"] = "nenhuma das %d fontes conferiu a consulta" % len(
         res["tentativas"])
+    resumo = _resumo_motores(res.get("motores"))
+    if resumo:
+        res["erro"] += " | motores: " + resumo
     return res
 
 
@@ -1220,8 +1335,14 @@ def formatar(res):
         # das 12 fontes e o diagnostico ficou cego.
         motivos = "; ".join("%s (%s)" % (t.get("motivo"), t.get("url"))
                             for t in (res.get("tentativas") or [])[:12])
-        return ("Pesquisa sem fonte conferida para %r. Erro exato: %s%s\n%s"
+        # Motores sempre na falha (sonda pos-#456 ficou cega sem
+        # isto); sem duplicar quando o erro ja traz o resumo.
+        resumo = _resumo_motores(res.get("motores"))
+        motores_txt = (" | motores: " + resumo) if resumo and \
+            resumo not in str(res.get("erro") or "") else ""
+        return ("Pesquisa sem fonte conferida para %r. Erro exato: %s%s%s\n%s"
                 % (res.get("consulta") or "", res.get("erro") or "-",
+                   motores_txt,
                    (" | tentativas: " + motivos) if motivos else "",
                    linha_neuralese(res)))
     return ("Fonte conferida (pesquisa na internet, sem LLM):\n"

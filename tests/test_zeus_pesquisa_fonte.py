@@ -879,3 +879,78 @@ class TestSondaPos452(unittest.TestCase):
         self.assertTrue(r["ok"], r["erro"])
         self.assertIn("exemplo.org", r["url"])
         self.assertIn("13,75%", r["trecho"])
+
+
+class TestSondaPos456(unittest.TestCase):
+    """Sonda 7777864901: 6 fontes Google News, corpo curto 0/12.
+
+    Pool so tinha Google News e a falha nao mostrava erro/n de cada
+    motor: achado['erros']/['fontes'] era descartado quando havia
+    resultados mas nenhum conferia. Diagnostico, gate intacto.
+    """
+
+    def test_falha_com_resultados_expoe_erro_e_n_por_motor(self):
+        achado = {
+            "resultados": [{"titulo": "Selic", "fonte": "google-news-rss",
+                            "url": "https://news.google.com/rss/articles/x",
+                            "descricao": ""}],
+            "fontes": {"bing-html": {"ok": False, "n_resultados": 0},
+                       "ddg-lite": {"ok": False, "n_resultados": 0},
+                       "google-news-rss": {"ok": True, "n_resultados": 6}},
+            "erros": {"bing-html": "HTTP 403",
+                      "ddg-lite": "rede: sem resposta"}}
+        r = p.pesquisar_com_fonte(
+            "taxa selic hoje", buscar=lambda c, l: achado,
+            abrir=lambda u: {"ok": False, "erro": "corpo curto 0"})
+        self.assertFalse(r["ok"])  # gate intacto: continua reprovando
+        self.assertEqual(r["motores"]["bing-html"],
+                         {"n_resultados": 0, "erro": "HTTP 403"})
+        self.assertEqual(r["motores"]["google-news-rss"]["n_resultados"], 6)
+        texto = p.formatar(r)
+        self.assertIn("bing-html=n0 HTTP 403", texto)
+        self.assertIn("ddg-lite=n0 rede: sem resposta", texto)
+        self.assertIn("google-news-rss=n6", texto)
+        self.assertEqual(texto.count("google-news-rss=n6"), 1)
+
+    def test_erro_de_motor_sem_url_gigante(self):
+        achado = {
+            "resultados": [{"titulo": "Selic", "fonte": "google-news-rss",
+                            "url": "https://news.google.com/rss/articles/x",
+                            "descricao": ""}],
+            "fontes": {"bing-html": {"ok": False, "n_resultados": 0}},
+            "erros": {"bing-html": "HTTP 403 https://exemplo.com/"
+                      + "a" * 500}}
+        r = p.pesquisar_com_fonte(
+            "taxa selic hoje", buscar=lambda c, l: achado,
+            abrir=lambda u: {"ok": False, "erro": "corpo curto 0"})
+        self.assertLessEqual(len(r["motores"]["bing-html"]["erro"]), 60)
+        self.assertNotIn("a" * 80, p.formatar(r))
+
+    def test_bing_html_classe_com_extras_e_atributos(self):
+        html = ('<li data-bm="1" class="b_algo b_algoBorder"><h2>'
+                '<a href="https://exemplo.org/selic-hoje">Selic hoje'
+                '</a></h2><div class="b_caption"><p>A taxa Selic hoje '
+                'e 13,75%.</p></div></li>')
+        itens, erro = p._buscar_bing_html(
+            "taxa selic hoje", 3, http_get=lambda url: (200, html))
+        self.assertEqual(erro, "")
+        self.assertEqual(itens[0]["url"], "https://exemplo.org/selic-hoje")
+
+    def test_bing_html_captcha_consentimento_e_rede_nomeados(self):
+        casos = [((200, "<html>Please verify you are human captcha</html>"),
+                  "captcha/anti-bot (sem itens)"),
+                 ((200, "<html>We value your privacy - accept cookies"
+                        "</html>"),
+                  "consentimento (sem itens)"),
+                 ((None, ""), "rede: sem resposta")]
+        for resposta, esperado in casos:
+            itens, erro = p._buscar_bing_html(
+                "taxa selic hoje", 3, http_get=lambda url, r=resposta: r)
+            self.assertEqual((itens, erro), ([], esperado))
+
+    def test_rede_sem_resposta_nao_vira_sem_itens_nos_motores(self):
+        for fn in (p._buscar_ddg_lite, p._buscar_bing_rss,
+                   p._buscar_wikipedia, p._buscar_google_news_rss):
+            itens, erro = fn("taxa selic hoje", 3,
+                             http_get=lambda url: (None, ""))
+            self.assertEqual((itens, erro), ([], "rede: sem resposta"))
