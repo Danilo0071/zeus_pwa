@@ -7,10 +7,9 @@ AGORA=datetime(2026,12,16,14,29,tzinfo=ZoneInfo("America/Sao_Paulo"))
 class TestRelogio(unittest.TestCase):
     def test_que_horas_frase_real(self):
         r=zf.responder("Zeus, que horas são agora?",agora=AGORA)
-        self.assertIn("14:29",r); self.assertIn("quarta-feira",r)
-        self.assertIn("16 de dezembro de 2026",r)
+        self.assertEqual(r,"Agora são 14:29.")  # v12: so a hora
     def test_data_e_dia_semana(self):
-        self.assertIn("14:29",zf.responder("qual a data de hoje?",agora=AGORA))
+        self.assertIn("16 de dezembro de 2026",zf.responder("qual a data de hoje?",agora=AGORA))
         self.assertIn("quarta-feira",zf.responder("que dia da semana é hoje?",agora=AGORA))
     def test_guard_hora_errada_1432(self):
         r=zf.aplicar_guard("que horas são?","⏰ Agora são 14:32 (horário de Brasília).",agora=AGORA)

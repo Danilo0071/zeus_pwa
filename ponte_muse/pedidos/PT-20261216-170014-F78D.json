@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-170014-F78D",
+  "criado_em": "2026-12-16T17:00:14-03:00",
+  "criado_ts": 1797451214.5995166,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TAOUSDT #5 1797451214",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TAOUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: TAOUSDT (armar plano na zona atual): SELL FARTCOINUSDT preco_demo 0.062 zona 0.0595-0.06 dist +3.33% | SELL LTCUSDT preco_demo 40.9 zona 41",
+  "dados": {
+    "preco": null,
+    "simbolo": "TAOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: TAOUSDT (armar plano na zona atual): SELL FARTCOINUSDT preco_demo 0.062 zona 0.0595-0.06 dist +3.33% | SELL LTCUSDT preco_demo 40.9 zona 41.4-42.2 dist +1.22% | BUY ENAUSDT preco_demo 0.1007 zona 0.097-0.0984 dist +2.34% | BUY FILUSDT preco_demo 0.3934 zona 0.375-0.378 dist +4.07% | BUY 1000PEPEUSDT preco_demo 0.0035895 zona 0.00345-0.00348 dist +3.15% | BUY HYPEUSDT preco_demo 63.213 zona 60.2-61 dist +3.63%",
+    "job_id": "PLANO-TAOUSDT-1797451186",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797451214,
+    "seq": 5
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-155719-4128",
+  "criado_em": "2026-12-16T15:57:19-03:00",
+  "criado_ts": 1797447439.8864806,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega LINKUSDT #2 1797447439",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, LINKUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "LINKUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 1.665944,
+    "trava_stop_usdt": 0.748239,
+    "pnl_marcado_liquido_posicao_usdt": 0.8454069529580301,
+    "buffer_entrega_usdt": 0.110628,
+    "devolucao_pico_usdt": 0.820537,
+    "divergencia_trava_usdt": 0.097168,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797447439,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

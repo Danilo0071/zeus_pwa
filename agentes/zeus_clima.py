@@ -7,6 +7,9 @@ responde com numero real + fonte + hora. Fail-closed: se a consulta
 falhar, diz que falhou — nunca inventa temperatura.
 
 Cidade padrao: Ipatinga, MG (-19.4683, -42.5367), sem geocoding.
+v10 (ordem Danilo): a grafia errada da cidade pode vir na
+entrada e e entendida, mas NUNCA aparece na saida, na consulta
+de geocoding nem no erro — sempre Ipatinga, MG.
 Outra cidade citada na frase ("clima em Belo Horizonte") passa pelo
 geocoding da Open-Meteo; sem resultado, fail-closed honesto.
 """
@@ -47,7 +50,26 @@ _GATILHOS = (
 )
 # "tempo" sozinho e ambiguo (tempo de espera); exige contexto de clima.
 _TEMPO_CTX = ("hoje", "agora", "amanha", "chuva", "chover", "sol",
-              "nublado", "graus", "ipatinga", "cidade", "fora", "rua")
+              "nublado", "graus", "ipatinga", "patinga", "patinho", "cidade",
+              "fora", "rua")
+# Grafia errada e variantes da cidade padrao: entrada entendida,
+# saida sempre Ipatinga, MG (v10).
+_CIDADE_PADRAO_NORM = ("ipatinga", "patinga", "patinho",
+                       "ipatinga mg", "patinga mg", "patinho mg",
+                       "ipatinga minas gerais",
+                       "patinga minas gerais", "patinho minas gerais",
+                       "cidade", "rua", "casa")
+_GRAFIA_ERRADA = re.compile(
+    r"\b(?:patinga|patinhos?)(?:\s*[,/-]?\s*(?:mg|minas\s+gerais))?\b", re.I)
+
+
+def limpar_saida_cidade(texto):
+    """Trava de saida do clima: grafia errada nunca sai."""
+    if texto is None:
+        return None
+    t = _GRAFIA_ERRADA.sub("Ipatinga, MG", str(texto))
+    return re.sub(r"\bIpatinga\s*,\s*Minas\s+Gerais\b",
+                  "Ipatinga, MG", t, flags=re.I)
 
 
 def _norm(texto):
@@ -79,7 +101,7 @@ def _cidade_citada(texto):
     if not m:
         return None
     cidade = m.group(1).strip(" ?.")
-    if not cidade or cidade in ("ipatinga", "cidade", "rua", "casa"):
+    if not cidade or cidade in _CIDADE_PADRAO_NORM:
         return None
     return cidade
 
@@ -100,15 +122,18 @@ def _geocodificar(cidade):
     if not res:
         return None
     r = res[0]
-    nome = r.get("name") or cidade
+    nome = limpar_saida_cidade(r.get("name") or cidade)
     admin = r.get("admin1") or ""
-    rotulo = nome + (", " + admin if admin else "")
+    rotulo = limpar_saida_cidade(
+        nome + (", " + admin if admin else ""))
     return rotulo, float(r["latitude"]), float(r["longitude"])
 
 
 def consultar(cidade=None, lat=None, lon=None):
     """Retorna dict com clima atual ou None (fail-closed)."""
     rotulo = CIDADE_PADRAO
+    if cidade and _norm(cidade) in _CIDADE_PADRAO_NORM:
+        cidade = None  # padrao direto, sem geocodificar grafia errada
     if cidade:
         geo = _geocodificar(cidade)
         if geo is None:
@@ -142,7 +167,7 @@ def _fmt(v, suf=""):
 
 
 def responder(texto):
-    """None se nao for clima; texto pronto se for (sucesso ou falha honesta)."""
+    """None se nao for clima; v12: so o numero pedido, 1 linha."""
     if not eh_intencao_clima(texto):
         return None
     cidade = _cidade_citada(texto)
@@ -151,17 +176,32 @@ def responder(texto):
     except Exception:
         c = None
     if c is None:
-        alvo = cidade.title() if cidade else CIDADE_PADRAO
-        return ("🌦️ Tentei consultar o clima de %s na Open-Meteo agora "
-                "e a consulta falhou. Não vou inventar número — "
-                "pergunta de novo em instantes." % alvo)
+        alvo = (limpar_saida_cidade(cidade.title())
+                if cidade else CIDADE_PADRAO)
+        return limpar_saida_cidade(
+            "Não conferi o clima de %s agora. "
+            "Quer que eu tente de novo?" % alvo)
     desc = _CODIGOS.get(c["codigo"], "condição não classificada")
+    n = _norm(texto)
+    detalhe = any(k in n for k in ("detalhe","completo","umidade",
+                                   "vento","fonte","hora"))
+    if "sensacao" in n and not detalhe:
+        return limpar_saida_cidade(
+            "%s: sensação de %s°C agora."
+            % (c["cidade"], _fmt(c["sensacao"])))
+    if any(k in n for k in ("chover","chovendo","chuva")) and not detalhe:
+        return limpar_saida_cidade(
+            "%s agora: %s, %s°C."
+            % (c["cidade"], desc, _fmt(c["temperatura"])))
+    if not detalhe:
+        return limpar_saida_cidade(
+            "%s agora: %s°C, sensação de %s°C, %s."
+            % (c["cidade"], _fmt(c["temperatura"]),
+               _fmt(c["sensacao"]), desc))
     hora = ""
     if "T" in c["hora"]:
         hora = " às " + c["hora"].split("T")[1][:5]
-    return (
-        "🌦️ **%s agora%s:** %s, **%s°C** (sensação térmica **%s°C**), "
-        "umidade %s%%, vento %s km/h.\n"
-        "Fonte: Open-Meteo (sem chave), consulta ao vivo."
-        % (c["cidade"], hora, desc, _fmt(c["temperatura"]),
+    return limpar_saida_cidade(
+        "%s%s: %s°C, sensação de %s°C, umidade %s%%, vento %s km/h."
+        % (c["cidade"], hora, _fmt(c["temperatura"]),
            _fmt(c["sensacao"]), _fmt(c["umidade"]), _fmt(c["vento"])))
