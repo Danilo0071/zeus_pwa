@@ -26,6 +26,8 @@ PLANOS_MAX = 8  # = vigia; 4 truncava ARB/LTC dos 6 planos (mira sem execucao)
 RR_LIQUIDO_MIN = 1.8
 VOL_MIN_PADRAO = 0.85
 FUNDING_ADVERSO_MAX_PCT = 0.05  # mesmo veto do bot (por 8h)
+FUNDING_EXTREMO_ABS_PCT = 0.10  # EUL 15/12: -0,2557% pagando long = squeeze lotado, nao vantagem
+SCORE_CONTRA_FORTE = 3  # INJ 15/12: plano BUY executou com score -4, sem catalisador
 STOP_MIN, STOP_MAX = 0.3, 5.0
 TP_MIN, TP_MAX = 0.6, 15.0
 MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
@@ -86,7 +88,8 @@ def carregar_planos_exec(bruto, agora_ts=None):
         planos.append({"par": par, "lado": lado, "zona_min": zmin,
                        "zona_max": zmax, "stop_pct": stop, "tp_pct": tp,
                        "margem_max_pct": margem, "vol_min": vol_min,
-                       "motivo": str(item.get("motivo") or "")[:200]})
+                       "motivo": str(item.get("motivo") or "")[:200],
+                       "catalisador": item.get("catalisador") is True})
     return planos
 
 
@@ -97,9 +100,13 @@ def rr_liquido(stop_pct, tp_pct, custo_pct):
     return (tp - custo) / (stop + custo)
 
 
-def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct):
-    """(ok, motivo, rr_liq). Score NAO entra: plano e a pre-aprovacao.
-    vol/funding frescos do sinal do bot; custo = _custo_total_taxas_pct."""
+def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
+                  score=None, catalisador=False):
+    """(ok, motivo, rr_liq). Plano e pre-aprovacao, mas score fresco
+    fortemente contra o lado veta sem catalisador fresco (INJ -4).
+    Score fraco contra (-2..0 BUY) nao barra: plano antecipa virada.
+    Sem score fresco = fail-closed. catalisador=True (arg ou plano)
+    libera contra forte: noticia manda, tecnico atrasa."""
     preco, vol = _num(preco), _num(vol_ratio)
     if preco is None or preco <= 0:
         return False, "sem preco fresco", None
@@ -111,8 +118,18 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct):
     funding = _num(funding_pct)
     if funding is not None:
         adverso = funding if plano["lado"] == "BUY" else -funding
+        if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
+            return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
         if adverso > FUNDING_ADVERSO_MAX_PCT:
             return False, "funding adverso %+.4f%%/8h" % funding, None
+    sc = _num(score)
+    if sc is None:
+        return False, "sem score fresco p/ plano armado", None
+    contra = -sc if plano["lado"] == "BUY" else sc
+    tem_catalisador = catalisador is True or plano.get("catalisador") is True
+    if contra >= SCORE_CONTRA_FORTE and not tem_catalisador:
+        return False, ("score fresco %+g contra %s sem catalisador"
+                       % (sc, plano["lado"])), None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
     if rr is None or rr < RR_LIQUIDO_MIN - 1e-9:
         return False, "RR liquido %s < 1,8x" % (
