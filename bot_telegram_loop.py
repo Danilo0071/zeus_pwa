@@ -5277,7 +5277,7 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None):
     if pnl_liquido <= stop_liquido_atual:
         if stop_liquido_atual > 0:
             return "STEP_TRAILING_TP"
-        be_stop = 0.25 * r_usdt if r_usdt else BE_STOP_USDT
+        be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
         if BE_GATILHO_USDT and abs(stop_liquido_atual - be_stop) < 1e-6:
             return "BREAKEVEN_STOP"
         return "STOP_LOSS"
@@ -5425,10 +5425,10 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _prior, _cap, teto = _limite_perda_efetivo(est, pos, simbolo)
         if teto and stop_novo < -teto:
             stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
-        # Trava de empate em R (escada §3.3): arma em +0,50R, trava em +0,25R. Sem R conhecido,
+        # Trava em R: arma em +0,25R, trava em +0,10R (EUL 15/12 nunca chegou a 0,40R). Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
-        be_gatilho = 0.40 * r_usdt if r_usdt else BE_GATILHO_USDT
-        be_stop = 0.20 * r_usdt if r_usdt else BE_STOP_USDT
+        be_gatilho = 0.25 * r_usdt if r_usdt else BE_GATILHO_USDT
+        be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
