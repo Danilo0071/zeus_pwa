@@ -1,81 +1,49 @@
-# ============================================================
-# Zeus — Limpeza semanal do B2
-#
-# O que faz (python3 agentes/zeus_b2_limpeza.py):
-# - lista o bucket zeus-cofre-danilo (paginado, máx. 200 chamadas
-#   Classe C) e reporta tamanho total, 20 maiores chaves e contagem
-#   por prefixo da denylist;
-# - apaga o lixo da denylist (logs de trade, análises antigas, CSVs,
-#   SVGs, duplicatas memoria/<slug>_<ts>.json);
-# - poda retenções: fatos_backup_* além dos 2 mais recentes,
-#   estudos_mercado_arquivo_AAAA-MM.json além dos 2 mais novos,
-#   estudo_trade/ além dos 30 mais novos (D1);
-# - poda por dentro dos arquivos: pendentes sem decisão há 30 dias,
-#   propostas decididas há 30 dias, lembretes/alertas disparados há
-#   30 dias (reescreve o arquivo, não apaga o arquivo);
-# - apaga autonomo/diario.json (órfão — sem leitor nem escritor),
-#   após baixar uma cópia por precaução.
-#
-# Segurança (REGRA B2, E-18):
-# - nunca toca cofre/ (o portão recusa);
-# - nunca apaga chave de PROTEGIDAS_SEM_BACKUP sem antes copiar para
-#   backup_limpeza_AAAA-MM-DD/ e confirmar a leitura do backup; sem
-#   confirmação, aborta tudo antes de apagar qualquer coisa.
-#
-# Por padrão o job é DRY-RUN (só lista e reporta). Para apagar de
-# verdade, rode na mão em Actions > Run workflow com aplicar=true —
-# na primeira vez, só após aprovação do Danilo.
-#
-# Segredos: os nomes abaixo precisam existir em Settings -> Secrets
-# and variables -> Actions do repositório (só os nomes; nenhum valor
-# aparece aqui). São os mesmos segredos do aprendizado autônomo.
-# ============================================================
-name: Zeus — Limpeza semanal do B2
-
+name: Diagnostico B2 isolado
 on:
-  # Todo domingo às 03:00 UTC = sábado 24:00 em Brasília.
-  schedule:
-    - cron: "0 3 * * 0"
-  # Permite rodar na mão, em Actions > Run workflow.
   workflow_dispatch:
-    inputs:
-      aplicar:
-        description: "Apagar de verdade (sem isso, só dry-run)"
-        type: boolean
-        default: false
-
-permissions:
-  contents: read
-
-concurrency:
-  group: zeus-b2-limpeza
-  cancel-in-progress: false
-
+permissions: {}
 jobs:
-  limpar:
+  escopo:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/toqi/b2-escopo-readonly'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 2
     steps:
-      - name: Baixar o código
-        uses: actions/checkout@v4
-
-      - name: Instalar Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Instalar dependências
-        run: pip install -r requirements.txt
-
-      - name: Limpeza do B2 (dry-run por padrão)
+      - name: Verificar apenas permissões da chave
         env:
-          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
-          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
-          B2_BUCKET: ${{ secrets.B2_BUCKET }}
-          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          KEY_ID: ${{ secrets.B2_KEY_ID }}
+          APP_KEY: ${{ secrets.B2_APP_KEY }}
+          PROD_BUCKET: ${{ secrets.B2_BUCKET }}
+        shell: bash
         run: |
-          if [ "${{ inputs.aplicar }}" = "true" ]; then
-            python3 agentes/zeus_b2_limpeza.py --aplicar
-          else
-            python3 agentes/zeus_b2_limpeza.py
-          fi
+          python - <<'PY'
+          import os, json, base64, urllib.request, urllib.error, sys
+          kid = os.environ.get('KEY_ID', '')
+          key = os.environ.get('APP_KEY', '')
+          if not kid or not key:
+              print('RESULTADO=credenciais_ausentes'); sys.exit(1)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          auth = base64.b64encode((kid + ':' + key).encode()).decode('ascii')
+          req = urllib.request.Request('https://api.backblazeb2.com/b2api/v4/b2_authorize_account', headers={'Authorization': 'Basic ' + auth})
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(req, timeout=20) as response:
+                  data = json.load(response)
+              allowed = data['apiInfo']['storageApi']['allowed']
+              buckets = allowed.get('buckets')
+              caps = allowed['capabilities']
+              prefix = allowed.get('namePrefix')
+              prod = os.environ.get('PROD_BUCKET', '')
+              print('RESULTADO=autenticacao_ok')
+              print('BUCKET_RESTRITO=' + ('sim' if isinstance(buckets, list) and len(buckets) > 0 else 'nao'))
+              print('PREFIXO_RESTRITO=' + ('sim' if isinstance(prefix, str) and bool(prefix) else 'nao'))
+              print('PERMISSAO_LEITURA=' + ('sim' if 'readFiles' in caps else 'nao'))
+              print('PERMISSAO_GRAVACAO=' + ('sim' if 'writeFiles' in caps else 'nao'))
+              print('PERMISSAO_CRIAR_BUCKET=' + ('sim' if 'writeBuckets' in caps else 'nao'))
+              if prod and isinstance(buckets, list):
+                  print('INCLUI_BUCKET_CONFIGURADO=' + ('sim' if any(isinstance(b, dict) and b.get('name') == prod for b in buckets) else 'nao_ou_nome_indisponivel'))
+          except urllib.error.HTTPError as e:
+              print('RESULTADO=erro_http_' + str(e.code)); sys.exit(1)
+          except Exception:
+              print('RESULTADO=erro_de_conexao_ou_resposta'); sys.exit(1)
+          PY
