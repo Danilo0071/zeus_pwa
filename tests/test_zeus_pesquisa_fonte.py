@@ -42,6 +42,29 @@ class TestPedido(unittest.TestCase):
         corpo = "**Buffy:** a fonte do item 9 esta no #157"
         self.assertIsNone(p.consulta_do_pedido(corpo))
 
+    def test_instrucao_de_entrega_nao_entra_na_consulta(self):
+        # Sonda real de 08:50Z: o pedido inteiro virava consulta e o indice
+        # devolvia vazio. "com fonte/e coloque" e entrega, nao consulta.
+        corpo = ("**Buffy:** Zeus: pesquise na internet `selic hoje` com "
+                 "fonte conferida e coloque neste comentario o link da "
+                 "pagina, o trecho textual que sustenta o numero e o sha256.")
+        self.assertEqual(p.consulta_do_pedido(corpo), "selic hoje")
+
+    def test_crase_delimita_a_consulta(self):
+        corpo = "Zeus, pesquise `taxa selic hoje` e traga a fonte"
+        self.assertEqual(p.consulta_do_pedido(corpo), "taxa selic hoje")
+
+    def test_consulta_longa_e_cortada(self):
+        corpo = ("Zeus, pesquise cotacao do dolar hoje no site do banco "
+                 "central com fonte")
+        self.assertEqual(p.consulta_do_pedido(corpo),
+                         "cotacao do dolar hoje no site do banco central")
+
+    def test_verbo_no_meio_da_frase_extrai_a_consulta(self):
+        corpo = ("**Buffy:** sonda do item 9. Zeus: pesquise selic hoje "
+                 "com fonte")
+        self.assertEqual(p.consulta_do_pedido(corpo), "selic hoje")
+
     def test_navegador_importa_no_formato_pacote(self):
         nav = p._navegador()
         self.assertTrue(callable(getattr(nav, "buscar_multi_motor", None)))
