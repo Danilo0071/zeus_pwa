@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-045854-94E7",
+  "criado_em": "2026-12-16T04:58:54-03:00",
+  "criado_ts": 1797407934.9218051,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven INJUSDT #8 1797407934",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, INJUSDT): ",
+  "dados": {
+    "simbolo": "INJUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.9301136712246999,
+    "stop_usdt": 0.3650508,
+    "r_usdt": 3.650508,
+    "evento": "breakeven",
+    "ts": 1797407934,
+    "seq": 8
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

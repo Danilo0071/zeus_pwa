@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-051200-3E55",
+  "criado_em": "2026-12-16T05:12:00-03:00",
+  "criado_ts": 1797408720.7813876,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida INJUSDT #9 1797408720",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, INJUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.37 USDT líquidos (pnl líquido +0.3532)",
+  "dados": {
+    "simbolo": "INJUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.37 USDT líquidos (pnl líquido +0.3532)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.3531950968308999,
+    "preco_saida": 4.75859101,
+    "qtd": 51.3,
+    "evento": "saida",
+    "ts": 1797408720,
+    "seq": 9
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
