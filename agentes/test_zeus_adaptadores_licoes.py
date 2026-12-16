@@ -130,4 +130,5 @@ except RuntimeError:
     check("r2 erro levanta", True)
 
 print("FALHAS:", FALHAS or "nenhuma")
-sys.exit(1 if FALHAS else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FALHAS else 0)
