@@ -396,7 +396,7 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
             finais.append(plano)  # longe sem fresco: mira, nao arma vaga
             continue
         finais.append(plano)
-        if par not in abertos:
+        if par not in abertos and (dist is None or dist <= 1.0):
             armados += 1
     vagas = max(0, int(vagas_livres or 0))
     if armados < vagas:
@@ -404,8 +404,20 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
         ordenados = sorted(cand_por_par.values(),
                            key=_qualidade_candidato, reverse=True)
         for cand in ordenados:
-            if armados >= vagas or len(finais) >= PLANOS_MAX:
+            if armados >= vagas:
                 break
+            if len(finais) >= PLANOS_MAX:
+                # Vaga livre tem prioridade: mira velha longe sai p/
+                # top fresco armar (antes teto 8 travava a vaga).
+                _idx = next((i for i, x in enumerate(finais)
+                             if str(x.get("par") or "").upper() not in abertos
+                             and (distancia_zona_pct(x, _num(precos.get(str(x.get("par") or "").upper()))) or 0) > 1.0), None)
+                if _idx is None:
+                    break
+                acoes.append({"acao": "mira_removida_vaga",
+                              "par": finais[_idx].get("par"),
+                              "motivo": "teto planos: vaga livre prioridade"})
+                finais.pop(_idx)
             par = str(cand.get("par") or "").upper()
             if par in ja or par in abertos:
                 continue
