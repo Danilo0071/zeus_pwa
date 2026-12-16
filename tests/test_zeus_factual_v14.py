@@ -27,9 +27,23 @@ def busca(consulta):
         return dict(CRIME)
     return dict(TADJ)
 
+
+def _ouro_fake(url, timeout):
+    # v20: ouro direto sempre primeiro; fake offline R$ 712,40/g
+    import time as _t
+    bid = 712.40 * zf._OURO_ONCA_G
+    return {"XAUBRL": {"bid": str(bid), "ask": str(bid),
+                       "timestamp": str(int(_t.time()))}}
+
 class V14(unittest.TestCase):
     def setUp(self):
         zf._CONTEXTO_LOCAL.clear()
+        zf._OURO_CACHE.clear()
+        zf._OURO_GET_JSON = _ouro_fake
+
+    def tearDown(self):
+        zf._OURO_GET_JSON = None
+        zf._OURO_CACHE.clear()
 
     def test_frase_exata_valor_ouro_ipatinga(self):
         t = "Qual o valor do ouro em Ipatinga"
@@ -84,10 +98,11 @@ class V14(unittest.TestCase):
             if "cotacao" in c:
                 return dict(FALHA)
             return dict(FB_LOGIN)
+        zf._OURO_GET_JSON = lambda url, t: (_ for _ in ()).throw(OSError("fora"))
         r = zf.responder("Qual o valor do ouro em Ipatinga",
                          pesquisar=so_lixo, formatar=lambda x: "x",
                          chat_id=8, buscar_local=lambda a, b: [])
-        self.assertIn("Não conferi a cotação do ouro", r)
+        self.assertIn("Não conferi", r)
         self.assertNotIn("Facebook", r)
         self.assertNotIn("sem número", r)
 

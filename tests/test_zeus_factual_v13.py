@@ -24,9 +24,23 @@ def busca(consulta):
         return dict(CRIME)  # crime tem que ser rejeitado
     return dict(TADJ)
 
+
+def _ouro_fake(url, timeout):
+    # v20: ouro direto sempre primeiro; fake offline R$ 712,40/g
+    import time as _t
+    bid = 712.40 * zf._OURO_ONCA_G
+    return {"XAUBRL": {"bid": str(bid), "ask": str(bid),
+                       "timestamp": str(int(_t.time()))}}
+
 class V13(unittest.TestCase):
     def setUp(self):
         zf._CONTEXTO_LOCAL.clear()
+        zf._OURO_CACHE.clear()
+        zf._OURO_GET_JSON = _ouro_fake
+
+    def tearDown(self):
+        zf._OURO_GET_JSON = None
+        zf._OURO_CACHE.clear()
 
     def test_sequencia_danilo_sem_crime_sem_duplicar(self):
         r1 = zf.responder(

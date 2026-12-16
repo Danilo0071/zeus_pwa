@@ -98,11 +98,12 @@ class TestOuroRapido(unittest.TestCase):
             return _xau()
 
         c1 = fat._buscar_cotacao_ouro_direta(get_json=get_json)
+        n1 = len(chamadas)  # v20: fontes paralelas
         c2 = fat._buscar_cotacao_ouro_direta(get_json=get_json)
         self.assertAlmostEqual(c1["brl_grama"], 672.78, places=2)
         self.assertEqual(c2["brl_grama"], c1["brl_grama"])
-        self.assertEqual(len(chamadas), 1)  # 2a veio do cache
-        self.assertIn("XAU-BRL", chamadas[0][0])
+        self.assertEqual(len(chamadas), n1)  # 2a veio do cache
+        self.assertTrue(any("XAU-BRL" in u for u, _ in chamadas))
         # Numero absurdo / cotacao velha nao vira resposta.
         self.assertIsNone(fat._parse_cotacao_ouro(
             {"XAUBRL": {"bid": "10", "ask": "11",
