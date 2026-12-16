@@ -79,7 +79,7 @@ def _cidade_citada(texto):
     if not m:
         return None
     cidade = m.group(1).strip(" ?.")
-    if not cidade or cidade in ("ipatinga", "cidade", "rua", "casa"):
+    if not cidade or cidade in ("ipatinga", "patinga", "cidade", "rua", "casa"):
         return None
     return cidade
 
