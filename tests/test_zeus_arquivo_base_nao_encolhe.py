@@ -7,6 +7,7 @@ reprovada sem criar branch; o erro volta pro gerador e ele re-tenta.
 """
 import base64
 import json
+import os
 import sys
 import unittest
 
@@ -239,6 +240,62 @@ class TestRevisaoToqi(unittest.TestCase):
         self.assertEqual(r["erro_codigo"], "regressao_arquivo")
         self.assertIn("40000", r["erro"])
         self.assertEqual(c.branch_criada, [])
+
+
+class TestItem11ArquivoCurtoReescrito(unittest.TestCase):
+    """Item 11: README curto reescrito inteiro nao pode passar (PR #406)."""
+
+    README_406 = ("# Projeto Exemplo\n\nDescricao do projeto.\n\n"
+                  "## Instalacao\n\nInstale as dependencias.\n\n"
+                  "## Uso\n\nExecute o programa.\n\n"
+                  "## Licenca\n\nMIT.\n")
+
+    def _readme(self):
+        caminho = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "README.md")
+        with open(caminho, encoding="utf-8") as f:
+            return f.read()
+
+    def test_readme_real_reescrito_inteiro_bloqueia(self):
+        base = self._readme()
+        self.assertEqual(len([l for l in base.splitlines() if l.strip()]), 8)
+        self.assertEqual(
+            len([l for l in self.README_406.splitlines() if l.strip()]), 8)
+        motivo = aut._motivo_regressao("README.md", base, self.README_406)
+        self.assertIsNotNone(motivo)
+        self.assertIn("perdeu 8 das 8 linhas", motivo)
+        c = ClienteFake({"README.md": base})
+        a = aut.AutonomiaGitHub({}, cliente=c, modo="completo")
+        r = a.propor("Atualiza README", "missao",
+                     {"README.md": self.README_406})
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["erro_codigo"], "regressao_arquivo")
+        self.assertEqual(c.branch_criada, [])
+
+    def test_readme_edicao_legitima_1_linha_mudada_e_1_adicionada(self):
+        base = self._readme()
+        linhas = base.splitlines()
+        i = next(k for k, l in enumerate(linhas) if l.startswith("1. "))
+        linhas[i] = linhas[i].replace("Suba esta pasta", "Envie esta pasta")
+        linhas.append("5. Confira os logs do app.")
+        novo = "\n".join(linhas) + "\n"
+        self.assertIsNone(aut._motivo_regressao("README.md", base, novo))
+
+    def test_readme_edicao_legitima_2_linhas_mudadas(self):
+        base = self._readme()
+        linhas = base.splitlines()
+        linhas[0] = "# Zeus 3.1"
+        i = next(k for k, l in enumerate(linhas) if l.startswith("1. "))
+        linhas[i] = linhas[i].replace("Suba esta pasta", "Envie esta pasta")
+        novo = "\n".join(linhas) + "\n"
+        self.assertIsNone(aut._motivo_regressao("README.md", base, novo))
+
+    def test_arquivo_de_5_linhas_reescrito_inteiro_bloqueia(self):
+        base = "\n".join("l%d = %d" % (i, i) for i in range(5))
+        novo = "\n".join("n%d = %d" % (i, i) for i in range(5))
+        motivo = aut._motivo_regressao("agentes/zeus_curto.py", base, novo)
+        self.assertIsNotNone(motivo)
+        self.assertIn("perdeu 5 das 5 linhas", motivo)
 
 
 if __name__ == "__main__":
