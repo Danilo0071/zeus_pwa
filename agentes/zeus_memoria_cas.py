@@ -33,6 +33,15 @@ sem rede, sem importar B2/R2:
    ``ok=False`` explícito, nunca sucesso fingido.
 5. Idempotente: se a junção já é o que está gravado, não grava.
 
+6. União de fontes (correção Toqi 16/12, item 7): ``unir_fontes``
+   reconcilia B2 e R2 ANTES de qualquer CAS — registro que só
+   existe num lado (legado só-B2 escondido pela leitura R2-first,
+   ou só-R2) entra na união e é gravado nos dois. Mesmo id com
+   conteúdo diferente nos dois lados = conflito e NADA grava,
+   salvo o registro autoritativo desta escrita (o dedup que
+   mantém o id). Fonte ilegível nem chega aqui: quem chama lê as
+   duas com ``decodificar_estrito`` antes do primeiro PUT.
+
 Limite honesto: sem PUT condicional (If-Match/ETag) nos
 contratos atuais de B2/R2, não há CAS atômico de verdade — há
 janela residual entre a releitura pré-PUT e o PUT. O passo 4
@@ -120,6 +129,48 @@ def juntar_por_id(existentes, novos, ids_autorizados_atualizar=()):
             resultado[posicao[rid]] = copy.deepcopy(novo)
         else:
             raise ConflitoMemoria("id %s ja existe diferente" % rid)
+    return resultado
+
+
+def unir_fontes(listas, autoritativos=None):
+    """União fail-closed de fontes (B2 ∪ R2) por id.
+
+    ``listas`` na ordem de precedência de ORDEM (a 1ª fonte mantém
+    a ordem; ids novos das seguintes entram no final, na ordem em
+    que aparecem). Mesmo id com conteúdo idêntico = um só. Mesmo
+    id com conteúdo DIFERENTE = ConflitoMemoria (nada grava),
+    salvo se o id estiver em ``autoritativos`` ({id: registro}):
+    aí vale o registro autoritativo — é o caso da lição desta
+    escrita, cujo dedup mantém o id e atualiza os metadados; a
+    versão velha do outro lado não pode barrar nem reverter a
+    atualização. Registro inválido (sem id, duplicado na mesma
+    fonte) = MemoriaIlegivel. Sem teto/truncamento."""
+    autoritativos = dict(autoritativos or {})
+    _validar_registros(list(autoritativos.values()), "autoritativo")
+    resultado = []
+    posicao = {}
+    for lista in listas or []:
+        registros = list(lista or [])
+        _validar_registros(registros, "fonte")
+        for reg in registros:
+            rid = reg["id"]
+            if rid not in posicao:
+                posicao[rid] = len(resultado)
+                resultado.append(copy.deepcopy(reg))
+            elif resultado[posicao[rid]] == reg:
+                continue
+            elif rid in autoritativos:
+                resultado[posicao[rid]] = copy.deepcopy(
+                    autoritativos[rid])
+            else:
+                raise ConflitoMemoria(
+                    "id %s diverge entre fontes" % rid)
+    for rid, reg in autoritativos.items():
+        if rid not in posicao:
+            posicao[rid] = len(resultado)
+            resultado.append(copy.deepcopy(reg))
+        elif resultado[posicao[rid]] != reg:
+            resultado[posicao[rid]] = copy.deepcopy(reg)
     return resultado
 
 

@@ -20,6 +20,14 @@ escrita levanta — registrar_licao_com_prova devolve ok=False, nunca
 "aprendi" sem prova. R2 não configurado -> adaptadores r2 são None e
 registrar_licao_com_prova é fail-closed (ok=False, nada gravado,
 nem no B2 — item 7); não existe mais prova só-B2.
+
+Escritor fora do CAS bloqueado (correção Toqi 16/12): os puts
+cegos públicos (criar_b2_put/criar_r2_put) RECUSAM
+memoria/licoes.json — essa chave só grava pela união B2∪R2 +
+CAS de registrar_licao_com_prova. criar_adaptadores não expõe
+mais r2_put cego (None; o caminho é o par condicional) e o
+b2_put do dict é a primitiva interna que o gravar_cas usa
+(relê+rejunta+confere), não um escritor para chamar direto.
 """
 
 import json
@@ -63,8 +71,22 @@ def criar_b2_get(b2_baixar, b2_listar=None):
     return b2_get
 
 
-def criar_b2_put(b2_salvar):
-    """b2_put sobre b2_salvar existente; False vira erro (fail-closed)."""
+CHAVE_LICOES = "memoria/licoes.json"
+
+
+def _recusar_licoes_fora_do_cas(chave):
+    if str(chave) == CHAVE_LICOES:
+        raise RuntimeError(
+            "escrita cega em %s bloqueada (item 7): use "
+            "registrar_licao_com_prova/registrar_licao_real "
+            "(uniao B2+R2 + CAS)" % CHAVE_LICOES)
+
+
+def _criar_b2_put_cas(b2_salvar):
+    """Primitiva b2_put do gravar_cas (interna; não chamar direto).
+
+    Só registrar_licao_com_prova a usa, dentro do CAS que relê,
+    rejunta a união e confere. False vira erro (fail-closed)."""
     def b2_put(chave, dados):
         try:
             obj = json.loads(bytes(dados).decode("utf-8"))
@@ -72,6 +94,19 @@ def criar_b2_put(b2_salvar):
             raise RuntimeError("dado invalido para gravar: %s" % exc)
         if not b2_salvar(chave, obj):
             raise RuntimeError("nao consegui gravar %s no cofre" % chave)
+    return b2_put
+
+
+def criar_b2_put(b2_salvar):
+    """b2_put público guardado: recusa memoria/licoes.json.
+
+    Outras chaves: mesmo comportamento de antes. Lições só pela
+    união+CAS (item 7) — put cego criaria registro só-B2."""
+    primitiva = _criar_b2_put_cas(b2_salvar)
+
+    def b2_put(chave, dados):
+        _recusar_licoes_fora_do_cas(chave)
+        return primitiva(chave, dados)
     return b2_put
 
 
@@ -88,8 +123,13 @@ def criar_r2_get(espelho=None, getenv=None):
 
 
 def criar_r2_put(espelho=None, getenv=None):
+    """r2_put cego guardado: recusa memoria/licoes.json (item 7).
+
+    Lições no R2 só por put condicional If-Match dentro da
+    união+CAS; put cego apagaria registro só-R2/só-B2."""
     esp = espelho or _espelho_padrao
     def r2_put(chave, dados):
+        _recusar_licoes_fora_do_cas(chave)
         if not esp.espelhar_put(chave, bytes(dados),
                                 ctype="application/json", getenv=getenv):
             raise RuntimeError("espelho R2 nao gravou %s" % chave)
@@ -145,7 +185,8 @@ def criar_adaptadores(b2_baixar, b2_salvar, b2_listar=None,
     esp = espelho or _espelho_padrao
     adaptadores = {
         "b2_get": criar_b2_get(b2_baixar, b2_listar),
-        "b2_put": criar_b2_put(b2_salvar),
+        # Primitiva interna do gravar_cas (ver docstring do modulo).
+        "b2_put": _criar_b2_put_cas(b2_salvar),
         "r2_get": None,
         "r2_put": None,
         "r2_get_etag": None,
@@ -157,7 +198,8 @@ def criar_adaptadores(b2_baixar, b2_salvar, b2_listar=None,
         r2_ok = False
     if r2_ok:
         adaptadores["r2_get"] = criar_r2_get(esp, getenv=getenv)
-        adaptadores["r2_put"] = criar_r2_put(esp, getenv=getenv)
+        # r2_put cego NAO e exposto: caminho e o par condicional.
+        adaptadores["r2_put"] = None
         adaptadores["r2_get_etag"] = criar_r2_get_etag(esp, getenv=getenv)
         adaptadores["r2_put_condicional"] = criar_r2_put_condicional(
             esp, getenv=getenv)

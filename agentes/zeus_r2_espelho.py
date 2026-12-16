@@ -215,6 +215,23 @@ _CURA_EM_ANDAMENTO = {"ativo": False}
 _CONFIG_CACHE = {"cfg": None, "lido": False}
 _LOGADO = {"ativo": False, "falha_leitura": False, "falha_escrita": False}
 
+# Item 7 (correção Toqi 16/12): memoria/licoes.json só grava pela
+# união B2∪R2 + CAS condicional de registrar_licao_com_prova.
+# PUT/DELETE cegos, backfill, reconciliação por frescor e cura do
+# B2 nesta chave são escritores fora do CAS (apagariam registro
+# só-B2/só-R2) e ficam BLOQUEADOS aqui, no choke point do espelho.
+# put_condicional/espelhar_put_condicional seguem permitidos.
+CHAVE_CAS_OBRIGATORIO = "memoria/licoes.json"
+
+
+def _bloqueado_fora_do_cas(chave, log_fn=None):
+    if str(chave or "") == CHAVE_CAS_OBRIGATORIO:
+        _log_msg(log_fn, "[R2] escrita cega em %s bloqueada "
+                 "(item 7: so uniao+CAS)" % CHAVE_CAS_OBRIGATORIO)
+        return True
+    return False
+
+
 # Transporte injetável (só para testes): fn(method, url, headers,
 # dados, timeout) -> (status:int, headers:dict, corpo:bytes).
 _TRANSPORTE = None
@@ -567,7 +584,9 @@ def marcar_cura_b2(chave):
     Nunca levanta. Devolve True quando a chave entrou na fila."""
     try:
         chave = str(chave or "")
-        if not chave:
+        if not chave or _bloqueado_fora_do_cas(chave):
+            # Licoes nao curam por copia cega: a uniao+CAS do
+            # proximo registro reconcilia os dois lados.
             return False
         chaves = _cura_ler()
         if chave in chaves:
@@ -686,7 +705,8 @@ def curar_b2_pendente(escrever_b2, getenv=None, log_fn=None, como_json=True,
     devolve zeros.
     """
     resultado = {"curadas": 0, "falhas": 0, "descartadas": 0,
-                 "dispensadas": 0, "restantes": 0}
+                 "dispensadas": 0, "restantes": 0,
+                 "bloqueadas_cas": 0}
     try:
         if _CURA_EM_ANDAMENTO.get("ativo"):
             return resultado
@@ -697,6 +717,11 @@ def curar_b2_pendente(escrever_b2, getenv=None, log_fn=None, como_json=True,
                 return resultado
             restantes = []
             for chave in chaves:
+                if _bloqueado_fora_do_cas(chave, log_fn):
+                    # Copia cega R2->B2 apagaria registro so-B2.
+                    # Sai da fila: uniao+CAS reconcilia (item 7).
+                    resultado["bloqueadas_cas"] += 1
+                    continue
                 if limite is not None and (resultado["curadas"]
                                            + resultado["falhas"]
                                            + resultado["descartadas"]) >= limite:
@@ -971,7 +996,11 @@ def get(chave, cfg=None, getenv=None, timeout=_TEMPO_GET):
 
 def put(chave, dados, ctype="application/octet-stream", cfg=None,
         getenv=None, timeout=_TEMPO_PUT):
-    """True quando o objeto foi gravado (200/201). Nunca levanta."""
+    """True quando o objeto foi gravado (200/201). Nunca levanta.
+
+    memoria/licoes.json: False sem PUT (item 7, só condicional)."""
+    if _bloqueado_fora_do_cas(chave):
+        return False
     cfg = cfg if cfg is not None else config(getenv=getenv)
     if cfg is None:
         return False
@@ -1017,7 +1046,10 @@ def put_condicional(chave, dados, etag_esperado,
 
 def delete(chave, cfg=None, getenv=None, timeout=_TEMPO_DELETE):
     """True quando o objeto foi apagado (200/201/204) ou já não existia
-    (404 — o espelho já está como deveria). Nunca levanta."""
+    (404 — o espelho já está como deveria). Nunca levanta.
+    memoria/licoes.json: False sem DELETE (item 7)."""
+    if _bloqueado_fora_do_cas(chave):
+        return False
     cfg = cfg if cfg is not None else config(getenv=getenv)
     if cfg is None:
         return False
@@ -1143,7 +1175,10 @@ def espelhar_put(chave, dados, ctype="application/octet-stream", getenv=None,
     escrita — o espelho é opcional). Falha de rede/HTTP devolve False
     e loga 1x por processo (o B2 continua sendo a fonte da verdade).
     No teto do free tier devolve False (o R2 está parado).
+    memoria/licoes.json: False sem PUT (item 7, só união+CAS).
     """
+    if _bloqueado_fora_do_cas(chave, log_fn):
+        return False
     if _bloqueado_por_teto(log_fn):
         return False
     cfg = config(getenv=getenv)
@@ -1185,7 +1220,10 @@ def espelhar_put_condicional(chave, dados, etag_esperado,
 def espelhar_delete(chave, getenv=None, log_fn=None, timeout=_TEMPO_DELETE):
     """Espelha uma exclusão no R2. True = apagado (ou já ausente).
     Nunca levanta. Sem R2 configurado devolve False em silêncio. No
-    teto do free tier devolve False."""
+    teto do free tier devolve False. memoria/licoes.json: False
+    sem DELETE (item 7)."""
+    if _bloqueado_fora_do_cas(chave, log_fn):
+        return False
     if _bloqueado_por_teto(log_fn):
         return False
     cfg = config(getenv=getenv)
@@ -1341,6 +1379,12 @@ def backfill(listar_b2, baixar_b2, chaves=None, prefixos=None, getenv=None,
             nome = _nome_arquivo_listado(item)
             if nome:
                 candidatas.add(nome)
+    if CHAVE_CAS_OBRIGATORIO in candidatas:
+        # Backfill e copia cega B2->R2: licoes reconciliam pela
+        # uniao+CAS, nunca por aqui (item 7).
+        candidatas.discard(CHAVE_CAS_OBRIGATORIO)
+        _log_msg(log_fn, "[R2] backfill: %s fora (item 7: so "
+                 "uniao+CAS)" % CHAVE_CAS_OBRIGATORIO)
     resumo["total"] = len(candidatas)
     if resumo["total"] == 0:
         # N3 (correção): total 0 NÃO é "ok" — o B2 não tinha nada para
@@ -1408,7 +1452,12 @@ def reconciliar_chave(chave, ler_b2, escrever_b2, getenv=None, log_fn=None):
     (escrito) com a copia fundida; quando so um lado tem a chave, o
     outro recebe a copia. Nunca apaga: sem os dois lados, nada muda.
     A escrita no B2 (bot: b2_salvar) espelha p/ o R2, entao o
-    "mesclado" sincroniza os dois lados numa so chamada."""
+    "mesclado" sincroniza os dois lados numa so chamada.
+    memoria/licoes.json: {"acao": "bloqueado_cas"} sem ler nem
+    escrever — frescor escolheria uma lista inteira e apagaria
+    o registro do outro lado; licoes so pela uniao+CAS (item 7)."""
+    if _bloqueado_fora_do_cas(chave, log_fn):
+        return {"acao": "bloqueado_cas", "chave": chave}
     try:
         try:
             estado_r2, bruto_r2 = baixar(chave, getenv=getenv, log_fn=log_fn)
