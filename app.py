@@ -8932,6 +8932,10 @@ def _zf_b2_exec(fn_s3):
 
 
 def zf_b2_put_v2(chave: str, dados: bytes | str, ctype: str = "application/octet-stream"):
+    # Item 7: app nao e escritor canonico de licoes; recusa dura
+    # mesmo se a regra B2 falhar ao importar.
+    if str(chave) == "memoria/licoes.json":
+        return False, "Recusado (item 7): memoria/licoes.json so pelo escritor canonico uniao B2+R2 + CAS"
     body = dados.encode("utf-8") if isinstance(dados, str) else dados
     # REGRA B2 (§7.1): portão antes de qualquer put.
     try:
@@ -11069,6 +11073,104 @@ def processar_prompt(prompt):
         st.session_state.last_info = "🖼️ Edição de foto"
         return _resp_foto
 
+    # ITEM 32 — Visao combinada camera do iPhone + RuView na mesma
+    # tela. ANTES de camera celular/RuView separados: o pedido junto
+    # ("camera com ruview") nao pode cair num dos dois sozinho.
+    try:
+        from agentes import zeus_visao_combinada as _vc32
+        _resp_vc = _vc32.responder(
+            prompt,
+            server_url=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
+            token=_zf_secret_limpo("RUVIEW_API_TOKEN", ""))
+    except Exception:
+        _resp_vc = None
+    if _resp_vc is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_vc})
+        add_message(sid, "assistant", _resp_vc)
+        st.session_state.last_info = "📱📡 Câmera + RuView"
+        return _resp_vc
+
+    # ITEM 32 — Camera do proprio celular (getUserMedia local).
+    # Antes da Camera IP: "camera do celular/frontal/traseira" e o
+    # aparelho do Danilo; video local, Tailscale so identifica.
+    try:
+        from agentes import zeus_camera_celular as _cel32
+        _resp_cel = _cel32.responder(
+            prompt,
+            ip_tailscale=_zf_secret_limpo("CAMERA_CELULAR_TAILSCALE_IP", ""))
+    except Exception:
+        _resp_cel = None
+    if _resp_cel is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_cel})
+        add_message(sid, "assistant", _resp_cel)
+        st.session_state.last_info = "📱 Câmera do celular"
+        return _resp_cel
+
+    # ITEM 32 — Camera IP ao vivo por linguagem natural (Tailscale).
+    try:
+        from agentes import zeus_camera_ip as _cam32
+        _resp_cam = _cam32.responder(
+            prompt,
+            url=_zf_secret_limpo("CAMERA_IP_URL", ""),
+            tipo=_zf_secret_limpo("CAMERA_IP_TIPO", "auto"),
+            usuario=_zf_secret_limpo("CAMERA_IP_USUARIO", ""),
+            senha=_zf_secret_limpo("CAMERA_IP_SENHA", ""))
+    except Exception:
+        _resp_cam = None
+    if _resp_cam is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_cam})
+        add_message(sid, "assistant", _resp_cam)
+        st.session_state.last_info = "🎥 Câmera IP"
+        return _resp_cam
+
+    # ITEM 32 — RuView ao vivo por linguagem natural (sensor ESP32-S3
+    # + servidor RuView; celular so visualiza, iPhone nao le CSI).
+    try:
+        from agentes import zeus_ruview as _rv32
+        _resp_rv = _rv32.responder(
+            prompt,
+            server_url=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
+            token=_zf_secret_limpo("RUVIEW_API_TOKEN", ""))
+    except Exception:
+        _resp_rv = None
+    if _resp_rv is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_rv})
+        add_message(sid, "assistant", _resp_rv)
+        st.session_state.last_info = "📡 RuView"
+        return _resp_rv
+
+    # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
+    # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
+    try:
+        from agentes import zeus_seguranca as _seg32
+        _resp_seg = _seg32.responder(prompt)
+    except Exception:
+        _resp_seg = None
+    if _resp_seg is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": _resp_seg})
+        add_message(sid, "assistant", _resp_seg)
+        st.session_state.last_info = "🛡️ Segurança"
+        return _resp_seg
+
     # Resposta a pergunta de faixa pendente ("1", "a primeira",
     # "toca a 2"): toca a faixa escolhida sem passar pelo detector
     # nem pela LLM. Devolve None sem pendente (fluxo normal segue).
@@ -11689,6 +11791,171 @@ with st.sidebar:
                 use_container_width=True,
             )
     model_choice = st.selectbox("🧠 Modelo LLM", PROVIDERS, index=0, key="model_sel")
+    # ITEM 32 — Visao combinada: camera do iPhone de fundo, overlay
+    # RuView por cima quando sensor/servidor conectados, painel ao
+    # lado. Sem sensor: camera + "RuView aguardando sensor" honesto.
+    with st.expander("📱📡 Câmera + RuView (item 32)", expanded=False):
+        _vc_lado = st.selectbox(
+            "Câmera", ["traseira", "frontal"], key="visao_combinada_lado")
+        _vc_url = st.text_input(
+            "URL do servidor RuView",
+            value=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
+            placeholder="http://192.168.0.50:3000 ou https://seu-tunel",
+            key="visao_combinada_ruview_url")
+        _vc_tok = st.text_input(
+            "Token do RuView (se tiver)", type="password",
+            value=_zf_secret_limpo("RUVIEW_API_TOKEN", ""),
+            key="visao_combinada_ruview_token")
+        _vc_ws = st.text_input(
+            "WebSocket RuView (opcional)",
+            value=_zf_secret_limpo("RUVIEW_WS_URL", ""),
+            placeholder="ws://192.168.0.50:3001/ws/sensing ou wss://seu-tunel/ws/sensing",
+            key="visao_combinada_ruview_ws")
+        _vc_ip = st.text_input(
+            "IP Tailscale do celular (opcional, só identificação)",
+            value=_zf_secret_limpo("CAMERA_CELULAR_TAILSCALE_IP", ""),
+            placeholder="100.x.x.x",
+            key="visao_combinada_tailscale_ip")
+        st.caption("Uma tela só: câmera do iPhone ao vivo de fundo, "
+                   "RuView desenhado por cima e painel ao lado. Abrir "
+                   "a câmera não liga o RuView — sem sensor ESP32-S3 + "
+                   "servidor, aparece só a câmera e o aviso de sensor "
+                   "aguardando, sem inventar pose/presença.")
+        if st.button("▶️ Abrir câmera + RuView", key="visao_combinada_ver"):
+            st.session_state["visao_combinada_aberto"] = True
+        if st.session_state.get("visao_combinada_aberto"):
+            try:
+                from agentes import zeus_visao_combinada as _vc
+                if not _vc_url.strip():
+                    st.warning("RuView aguardando sensor: sem URL do "
+                               "servidor, a tela abre só com a câmera.")
+                components.html(
+                    _vc.html_ao_vivo(_vc_url, _vc_ws, _vc_tok,
+                                     _vc_lado, _vc_ip),
+                    height=900, scrolling=False)
+            except Exception as _e:
+                st.error("Câmera + RuView: %s" % type(_e).__name__)
+    # ITEM 32 — RuView ao vivo: sensor ESP32-S3 le CSI e manda pro
+    # servidor RuView; o celular visualiza (LAN ou tunel HTTPS/WSS).
+    with st.expander("📡 RuView ao vivo (item 32)", expanded=False):
+        _rv_url = st.text_input(
+            "URL do servidor RuView",
+            value=_zf_secret_limpo("RUVIEW_SERVER_URL", ""),
+            placeholder="http://192.168.0.50:3000 ou https://seu-tunel",
+            key="ruview_url")
+        _rv_tok = st.text_input(
+            "Token do RuView (se tiver)", type="password",
+            value=_zf_secret_limpo("RUVIEW_API_TOKEN", ""),
+            key="ruview_token")
+        _rv_ws = st.text_input(
+            "WebSocket (opcional)", value=_zf_secret_limpo("RUVIEW_WS_URL", ""),
+            placeholder="ws://192.168.0.50:3001/ws/sensing ou wss://seu-tunel/ws/sensing",
+            key="ruview_ws")
+        st.caption("Quem lê o Wi-Fi é o sensor ESP32-S3 + servidor RuView; "
+                   "o celular só mostra a imagem. De qualquer Wi-Fi: servidor "
+                   "acessível por túnel HTTPS/WSS ou VPN (app HTTPS bloqueia "
+                   "ws/http de rede local). Na mesma rede, use o IP local.")
+        if st.button("▶️ Ver RuView ao vivo", key="ruview_ver"):
+            st.session_state["ruview_aberto"] = True
+        if st.session_state.get("ruview_aberto"):
+            try:
+                from agentes import zeus_ruview as _rv
+                _rv_st = _rv.status(_rv_url, _rv_tok)
+                if _rv_st.get("ok"):
+                    st.success("Servidor RuView respondendo.")
+                else:
+                    st.warning("Servidor não respondeu (%s) — confira servidor/rede."
+                               % _rv_st.get("motivo", "?"))
+                components.html(_rv.html_ao_vivo(_rv_url, _rv_ws, _rv_tok),
+                                height=520, scrolling=False)
+                _eps = _rv.endpoints(_rv_url)
+                if _eps:
+                    st.markdown("[Abrir a interface completa do RuView](%s)" % _eps["ui"])
+            except Exception as _e:
+                st.error("RuView: %s" % type(_e).__name__)
+    # ITEM 32 — Camera IP ao vivo via Tailscale (snapshot/MJPEG/HLS;
+    # RTSP via ponte go2rtc/ffmpeg). Celular visualiza de qualquer Wi-Fi.
+    with st.expander("🎥 Câmera IP ao vivo (item 32)", expanded=False):
+        _cam_url = st.text_input(
+            "URL da câmera (snapshot/MJPEG/HLS ou RTSP)",
+            value=_zf_secret_limpo("CAMERA_IP_URL", ""),
+            placeholder="https://maquina.tailnet.ts.net/api/stream.m3u8?src=camera",
+            key="camera_ip_url")
+        _cam_tipo = st.selectbox(
+            "Tipo", ["auto", "snapshot", "mjpeg", "hls", "rtsp"],
+            key="camera_ip_tipo")
+        _cam_user = st.text_input(
+            "Usuário da câmera (se tiver)",
+            value=_zf_secret_limpo("CAMERA_IP_USUARIO", ""),
+            key="camera_ip_usuario")
+        _cam_pass = st.text_input(
+            "Senha da câmera (se tiver)", type="password",
+            value=_zf_secret_limpo("CAMERA_IP_SENHA", ""),
+            key="camera_ip_senha")
+        _cam_refresh = st.slider(
+            "Snapshot: atualizar a cada (s)", 0.5, 5.0, 1.0, 0.5,
+            key="camera_ip_refresh")
+        st.caption("Com Tailscale no iPhone, a câmera/ponte na sua tailnet "
+                   "(100.x) é alcançável de qualquer Wi-Fi. O app é HTTPS: "
+                   "http://100.x pode ser bloqueado (mixed content) — o "
+                   "caminho certo é `tailscale serve` na ponte go2rtc e a "
+                   "URL https://...ts.net. RTSP puro precisa da ponte "
+                   "go2rtc/ffmpeg para HLS/MJPEG.")
+        if st.button("▶️ Ver câmera ao vivo", key="camera_ip_ver"):
+            st.session_state["camera_ip_aberto"] = True
+        if st.session_state.get("camera_ip_aberto"):
+            try:
+                from agentes import zeus_camera_ip as _cam
+                _diag = _cam.diagnostico(_cam_url, _cam_tipo)
+                if _diag.get("motivo") == "sem_url":
+                    st.warning("Configure a URL da câmera (ou CAMERA_IP_URL nos Secrets).")
+                elif _diag.get("tipo") == "rtsp":
+                    st.warning("RTSP precisa da ponte go2rtc/ffmpeg:")
+                    st.markdown(_cam.instrucoes_ponte())
+                else:
+                    if _diag.get("mixed_content"):
+                        st.warning("URL http:// pode ser bloqueada no app HTTPS "
+                                   "(mixed content). Prefira https://...ts.net "
+                                   "via `tailscale serve`.")
+                    st.caption("Tipo: %s · %s%s" % (
+                        _diag.get("tipo"), _diag.get("url"),
+                        " · Tailscale" if _diag.get("tailscale") else ""))
+                    components.html(
+                        _cam.html_ao_vivo(_cam_url, _cam_tipo, _cam_user,
+                                          _cam_pass, _cam_refresh),
+                        height=460, scrolling=False)
+            except Exception as _e:
+                st.error("Câmera IP: %s" % type(_e).__name__)
+    # ITEM 32 — Camera do proprio celular: getUserMedia frontal/
+    # traseira, preview e foto locais. IP Tailscale e so etiqueta;
+    # nenhum frame sai do navegador sem acao do dono.
+    with st.expander("📱 Câmera do celular (item 32)", expanded=False):
+        _cel_lado = st.selectbox(
+            "Câmera", ["traseira", "frontal"], key="camera_celular_lado")
+        _cel_ip = st.text_input(
+            "IP Tailscale do celular (opcional, só identificação)",
+            value=_zf_secret_limpo("CAMERA_CELULAR_TAILSCALE_IP", ""),
+            placeholder="100.x.x.x",
+            key="camera_celular_tailscale_ip")
+        st.caption("Preview ao vivo da câmera deste aparelho, frontal "
+                   "ou traseira, com foto local. O vídeo não é enviado "
+                   "nem gravado sem você baixar/compartilhar. O IP do "
+                   "Tailscale só identifica o celular; não publica a "
+                   "câmera para outro aparelho. Exige HTTPS e a sua "
+                   "permissão no iPhone.")
+        if st.button("▶️ Abrir câmera do celular", key="camera_celular_ver"):
+            st.session_state["camera_celular_aberto"] = True
+        if st.session_state.get("camera_celular_aberto"):
+            try:
+                from agentes import zeus_camera_celular as _cel
+                if _cel_ip.strip() and not _cel.validar_ip_tailscale(_cel_ip):
+                    st.warning("IP Tailscale fora da faixa 100.64.0.0/10; "
+                               "vou ignorar a etiqueta e abrir a câmera local.")
+                components.html(
+                    _cel.html_ao_vivo(_cel_ip, _cel_lado),
+                    height=760, scrolling=False)
+            except Exception as _e:
+                st.error("Câmera do celular: %s" % type(_e).__name__)
     st.subheader("🎙️ Voz")
     stt_label = st.selectbox("👂 Reconhecimento", ["Whisper (Groq) — melhor no celular", "Navegador — mais rápido, menos preciso"], key="stt_sel")
     tts_label = st.selectbox("🔊 Motor de voz", ["Neural (Edge) — voz natural", "Navegador — voz do aparelho"], key="tts_sel")
