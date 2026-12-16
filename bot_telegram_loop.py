@@ -5364,16 +5364,16 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     sem tomar stop no ruido). XMR: pico +23,75 (1,69R, R=14,04) fechou
     +15,56: devolveu 8,19=0,58R com recuo 0,50R + atraso. BARD: pico
     +5,7 nunca armou (protecao so >=1R) e virou -8,55. Agora arma em
-    0,75R e o recuo aperta com o lucro: 0,75-1,5R -> 0,40R; 1,5-2R ->
-    0,30R; >=2R -> 0,25R. Em preco (stop 1,5%): 0,40R=0,60% (~0,9x
+    0,60R e o recuo aperta com o lucro: 0,60-1,5R -> 0,35R; 1,5-2R ->
+    0,28R; >=2R -> 0,22R (Danilo 16/12: perda > ganho, cercar cedo). Em preco (stop 1,5%): 0,40R=0,60% (~0,9x
     ATR5m XMR 0,66%), 0,30R=0,45%: acima do ruido de tick, abaixo dos
     0,75% antigos. Histerese 0,03R. Apos parcial, fator escala o R."""
     if not r_usdt:
         return stop_atual
     r_eff = r_usdt * (fator or 1.0)
-    if pnl_liquido >= 0.75 * r_eff:
+    if pnl_liquido >= 0.60 * r_eff:
         faixa = pnl_liquido / r_eff
-        recuo = 0.40 if faixa < 1.5 else 0.30 if faixa < 2.0 else 0.25
+        recuo = 0.35 if faixa < 1.5 else 0.28 if faixa < 2.0 else 0.22
         candidato = pnl_liquido - recuo * r_eff
         if candidato >= stop_atual + 0.03 * r_eff:
             return candidato
@@ -5381,14 +5381,14 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
 
 
 def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt):
-    """Cerca prejuízo (Danilo 16/12): escada só protegia lucro (BE +0,25R).
-    Se pnl <= -0,50R sem BE armado (stop<0), aperta stop para -0,65R:
-    LTC R=3,65: -2,12 (-0,58R) -> stop -2,37 em vez de -3,65, salva 1,28.
+    """Cerca prejuízo CEDO (Danilo 16/12 10:23): -0,50R/-0,65R era tarde,
+    perda média > ganho médio. Agora pnl <= -0,35R aperta stop -0,50R
+    (INJ R=3,66: gatilho -1,28, stop -1,83 em vez de -2,38/-3,66).
     Só aperta, nunca afasta; stop>=0 (BE/lucro) intacto."""
     if not r_usdt or stop_atual >= 0:
         return stop_atual
-    if pnl_liquido <= -0.50 * r_usdt:
-        return max(stop_atual, -0.65 * r_usdt)
+    if pnl_liquido <= -0.35 * r_usdt:
+        return max(stop_atual, -0.50 * r_usdt)
     return stop_atual
 
 
@@ -5507,7 +5507,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
                             "pnl_marcado_liquido_posicao_usdt": pnl,
                             "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
-                            "motivo": "cerca prejuizo -0,50R aperta stop -0,65R"}
+                            "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R"}
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
@@ -5519,9 +5519,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _prior, _cap, teto = _limite_perda_efetivo(est, pos, simbolo)
         if teto and stop_novo < -teto:
             stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
-        # Trava de empate em R (escada §3.3, EUL 15/12): arma em +0,25R, trava em +0,10R. Sem R conhecido,
+        # Trava de empate em R: arma em +0,20R, trava em +0,10R (cedo, Danilo 16/12). Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
-        be_gatilho = 0.25 * r_usdt if r_usdt else BE_GATILHO_USDT
+        be_gatilho = 0.20 * r_usdt if r_usdt else BE_GATILHO_USDT
         be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
