@@ -4016,8 +4016,10 @@ def _vigia_varredura_20min():
         # MESMO ciclo via cache (sem escrita GitHub); acoes no log.
         try:
             _acoes_auto = resumo.get("acoes_auto") or []
-            if _acoes_auto:
-                log("[AutoPlanos] %s" % _acoes_auto)
+            log("[AutoPlanos] vagas_livres=%s acoes=%s planos=%s" % (
+                resumo.get("vagas_livres"), _acoes_auto,
+                [x.get("par") for x in (resumo.get("planos_finais_auto") or [])]))
+            if True:
                 _finais = resumo.get("planos_finais_auto") or []
                 if _finais and _PLANO_EXEC_MOD is not None:
                     _limpos = _PLANO_EXEC_MOD.carregar_planos_exec(
@@ -4079,7 +4081,10 @@ def _vigia_varredura_20min():
                  "top_movers": resumo.get("top_movers") or [],
                  "mira": resumo.get("mira") or [],
                  "gate_contagem": resumo.get("gate_contagem") or {},
-                 "catalisadores_n": resumo.get("catalisadores_n") or 0}
+                 "catalisadores_n": resumo.get("catalisadores_n") or 0,
+                 "vagas_livres": resumo.get("vagas_livres"),
+                 "acoes_auto": resumo.get("acoes_auto") or [],
+                 "planos_armados": [x.get("par") for x in (resumo.get("planos_finais_auto") or [])]}
         esc = _seguro(_ponte_trade_escrever, "vigia_sugestao", pedido,
                       chave, _vigia_sugestao_prompt(resumo, info), dados)
         if esc and esc.get("ok") and not esc.get("duplicado"):
@@ -4097,8 +4102,8 @@ def _vigia_acordar_pos_trade():
     VIGIA_VARREDURA_MIN_INTERVALO_SEG (anti-spam: fechamento colado
     numa varredura nao varre duas vezes seguidas). Nunca levanta."""
     try:
-        if time.time() - _VIGIA_ULTIMA_VARREDURA_TS < VIGIA_VARREDURA_MIN_INTERVALO_SEG:
-            return
+        # Vaga livre nunca espera: wake NUNCA descartado (antes anti-spam
+        # 60s jogava fora e vaga esperava ate 5min). Sweep imediato.
         _VIGIA_ACORDAR_EVENTO.set()
     except Exception:
         pass
@@ -4110,11 +4115,13 @@ def rotina_vigia_varredura():
     evento de fechamento: acabou um trade, o vigia acorda NA HORA
     e varre (ordem do Danilo 10/12) — sem esperar o proximo ciclo."""
     while True:
+        _VIGIA_ACORDAR_EVENTO.clear()
         try:
             _vigia_varredura_20min()
         except Exception as e:
             log("[Vigia20] Erro: %s" % e)
-        _VIGIA_ACORDAR_EVENTO.clear()
+        # Se fechou durante a varredura, evento esta setado: wait volta
+        # na hora e varre de novo. Sem fechamento: 5min.
         _VIGIA_ACORDAR_EVENTO.wait(VIGIA_VARREDURA_INTERVALO_SEG)
 
 
@@ -5735,7 +5742,7 @@ def _processar_pos_fechamento(simbolo, decisao=None):
     else:
         mud["cooldown_ate"] = 0.0  # lucro (ou saída neutra): volta imediatamente ao Modo Varredura
     cd = mud.pop("cooldown_ate")
-    salvar_estado(**{**{_k(c, simbolo): v for c, v in mud.items()}, "cooldown_ate": cd})
+    salvar_estado(**{**{_k(c, simbolo): v for c, v in mud.items()}, "cooldown_ate": 0.0, _k("cooldown_ate", simbolo): cd})
     _info_vigia.pop(simbolo, None)
     _saida_em_consulta.pop(simbolo, None)  # consulta em andamento (se houver) morre com a posição
     # Trade fechou (qualquer motivo: stop, TP, trailing, timeout,
@@ -5783,9 +5790,11 @@ def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
     pausa_ate = float(estado.get("pausa_ate") or 0)
     if pausa_ate > agora:
         return f"Pausa por perdas seguidas por mais {(pausa_ate - agora)/3600:.1f}h."
-    cooldown_ate = float(estado.get("cooldown_ate") or 0)
+    # Cooldown SO da moeda que stopou: outra moeda = nova leitura,
+    # vaga nao fica parada pelo stop alheio (TAO/ONDO 16/12).
+    cooldown_ate = float(estado.get(_k("cooldown_ate", simbolo)) or 0) if simbolo else 0.0
     if cooldown_ate > agora:
-        return f"Cooldown pós-STOP_LOSS: faltam {int(cooldown_ate - agora) + 1}s."
+        return f"Cooldown pós-STOP_LOSS {simbolo}: faltam {int(cooldown_ate - agora) + 1}s."
     ent = [float(t) for t in (estado.get("entradas_ts") or []) if agora - float(t) < 86400]
     # FIM DO TETO DE CONTAGEM (grupo decide): a contagem continua — o monitor e o relatório
     # "por que não entrou" usam estes números — mas NÃO bloqueia mais. Antes, estas duas
