@@ -962,8 +962,9 @@ class AgenteEquipe:
 
     def _verificacao_licao_somente_leitura(self, corpo: str, cid=0) -> str:
         """Le alvo + inventario R2/B2 sem gravar; comenta SOMENTE
-        ok_ambas_fontes, campos_iguais_r2_b2, gravacoes_tentadas e
-        erro generico (allowlist). Nunca alvo/IDs, totais, tamanhos,
+        ok_ambas_fontes, campos_iguais_r2_b2, gravacoes_tentadas,
+        erro generico (allowlist) e, por ID PEDIDO, ok/fonte/id.
+        Nunca totais, tamanhos,
         resumos, conteudo, hash ou texto de excecao no comentario
         publico da issue (auditoria item 5, 16/12)."""
         ids = _ID_LICAO_TEXTO.findall(corpo or "")
@@ -991,12 +992,32 @@ class AgenteEquipe:
         grav = r.get("gravacoes_tentadas")
         grav = grav if isinstance(grav, int) \
             and not isinstance(grav, bool) and grav >= 0 else None
-        self._comentar(
+        linhas = [
             "Verificacao SOMENTE LEITURA: ok_ambas_fontes=%s "
             "campos_iguais_r2_b2=%s gravacoes_tentadas=%s erro=%s"
             % (bool(r.get("ok_ambas_fontes")),
                iguais if isinstance(iguais, bool) else None,
-               grav, erro), cid)
+               grav, erro)]
+        # Por-id (item 5, Muse 16/12): so IDs PEDIDOS nesta ordem
+        # (ja publicos), fonte allowlist, ok booleano. Qualquer
+        # outro id/valor do handler e descartado, nada mais sai.
+        pedidos = list(dict.fromkeys(ids))
+        vistos = {}
+        for item in r.get("por_id") or []:
+            if isinstance(item, dict) \
+                    and item.get("id") in pedidos \
+                    and item.get("fonte") in ("r2+b2", "r2", "b2",
+                                              "nenhuma") \
+                    and isinstance(item.get("ok"), bool):
+                vistos[item["id"]] = item
+        for pid in pedidos:
+            item = vistos.get(pid)
+            if item is None:
+                linhas.append("ok=False fonte=nenhuma id=%s" % pid)
+            else:
+                linhas.append("ok=%s fonte=%s id=%s"
+                              % (item["ok"], item["fonte"], pid))
+        self._comentar("\n".join(linhas), cid)
         return ("verificacao_licao" if r.get("ok")
                 else "verificacao_licao_erro")
 
