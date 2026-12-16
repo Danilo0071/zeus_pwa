@@ -278,7 +278,18 @@ def _com_oferta(linhas, texto, tipo="link"):
             dedup.append(linha)
     linhas=dedup
     oferta=_oferta_detalhe(texto,tipo)
-    if oferta and _norm(oferta) not in [_norm(x) for x in linhas]:
+    # v16: oferta e UMA so. Se a resposta ja traz uma oferta
+    # ("Quer que eu tente de novo?", "Quer link ou endereço?")
+    # embutida numa linha/frase, nao acrescenta outra no fim
+    # (print 16/12 17:43: timeout do ouro + "Quer link ou
+    # endereço?" duplicando a oferta).
+    normas=[_norm(x) for x in linhas]
+    ja_ofertou=any(
+        "quer que eu tente de novo" in n
+        or _norm(oferta).rstrip("?") in n
+        or re.search(r"\bquer\b[^?]*\?$",n)
+        for n in normas) if oferta else True
+    if oferta and not ja_ofertou:
         linhas.append(oferta)
     return limpar_saida_cidade("\n".join(linhas))
 
@@ -398,6 +409,11 @@ def compactar_resposta_curta(pergunta,resposta):
     texto=limpar_saida_usuario(resposta) or ""
     if not texto:
         return texto
+    # v16: falha com oferta de tentar de novo ja e a resposta
+    # curta inteira; guard nao compacta nem soma oferta de
+    # link/endereco (duplicava a oferta no timeout do ouro).
+    if "quer que eu tente de novo" in _norm(texto):
+        return _texto_curto(texto,180)
     # Codigo inteiro nao despeja se nao pediu mostrar no chat.
     if "```" in texto and not _pediu(pergunta,"mostra","mostre",
                                       "exibe","exiba","aqui"):
@@ -1237,12 +1253,95 @@ def _falha_prazo(texto):
                 "Quer que eu tente de novo?")
     return "Não conferi isso agora. Quer que eu tente de novo?"
 
+# v16 (16/12 17:43): "Sim" apos a oferta "Quer que eu tente de
+# novo?" repete a ULTIMA pergunta factual do MESMO chat. Caso
+# vivo: timeout do ouro ofertou tentar de novo, Danilo respondeu
+# "Sim" e o bot caiu nas propostas MIS pendentes (sim/nao de
+# proposta intercepta antes do assistente/factual). A oferta
+# guarda a pergunta (e o contexto local, se follow-up) por chat;
+# enquanto ativa, sim/nao e resposta DESSA oferta, nao proposta.
+_RETRY_FACTUAL={}
+_RETRY_TTL=1800
+_SIM_RETRY={"sim","sim pode","pode","pode tentar","tenta",
+ "tenta de novo","tente de novo","sim tenta de novo",
+ "sim tente de novo","quero","sim quero","isso","aham","uhum"}
+_NAO_RETRY={"nao","nao precisa","nao quero","deixa",
+ "deixa pra la","esquece"}
+
+def _resposta_curta_norm(texto):
+    return re.sub(r"\s+"," ",re.sub(r"[.!?,;:]"," ",
+                  _norm(texto))).strip()
+
+def eh_resposta_retry(texto):
+    """Sim/nao curto que responde a oferta de tentar de novo."""
+    n=_resposta_curta_norm(texto)
+    return n in _SIM_RETRY or n in _NAO_RETRY
+
+def _salvar_retry(chat_id,texto,contexto=None):
+    _RETRY_FACTUAL[_chave_chat(chat_id)]={
+        "texto":str(texto or ""),
+        "contexto":dict(contexto) if contexto else None,
+        "quando":_time.time()}
+
+def _limpar_retry(chat_id):
+    _RETRY_FACTUAL.pop(_chave_chat(chat_id),None)
+
+def retry_pendente(chat_id):
+    pend=_RETRY_FACTUAL.get(_chave_chat(chat_id))
+    if not pend or _time.time()-pend.get("quando",0)>_RETRY_TTL:
+        if pend:
+            _limpar_retry(chat_id)
+        return None
+    return dict(pend)
+
+def tem_retry_pendente(chat_id):
+    """Contexto factual ativo aguardando sim/nao (bot consulta
+    antes do sim/nao de propostas MIS)."""
+    return retry_pendente(chat_id) is not None
+
+def _registrar_retry(chat_id,texto,contexto,resposta):
+    """Oferta de tentar de novo na resposta = guarda a pergunta;
+    resposta resolvida = limpa oferta anterior do chat."""
+    if "quer que eu tente de novo" in _norm(resposta):
+        _salvar_retry(chat_id,texto,contexto)
+    else:
+        _limpar_retry(chat_id)
+
+def _responder_retry(texto,pesquisar,formatar,buscar_local,
+                     chat_id,prazo_seg):
+    """None = nao e sim/nao de oferta ativa (fluxo normal).
+    Sim = repete a ultima factual do chat; nao = encerra a
+    oferta sem tocar em proposta nenhuma."""
+    pend=retry_pendente(chat_id)
+    if not pend or not eh_resposta_retry(texto):
+        return None
+    if _resposta_curta_norm(texto) in _NAO_RETRY:
+        _limpar_retry(chat_id)
+        return "Beleza, não tento agora."
+    efetivo=pend.get("texto") or ""
+    ctx=pend.get("contexto")
+    bruto=_com_prazo(lambda: _responder_base(
+        efetivo,pesquisar,formatar,buscar_local,contexto=ctx),
+        prazo_seg)
+    if bruto is _SEM_RESPOSTA:
+        _salvar_retry(chat_id,efetivo,ctx)
+        return _falha_prazo(efetivo)
+    resp=limpar_saida_usuario(bruto)
+    _registrar_retry(chat_id,efetivo,ctx,resp)
+    _salvar_contexto(chat_id,(ctx or {}).get("texto") or efetivo,
+                     resp)
+    return resp
+
 def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=None, chat_id=None, prazo_seg=None):
     """None = conversa normal. Texto = resposta factual com fonte
     ou falha honesta com motores/erro (nunca 'sem internet')."""
     rel=responder_relogio(texto, agora)
     if rel is not None:
         return rel
+    retry=_responder_retry(texto,pesquisar,formatar,buscar_local,
+                           chat_id,prazo_seg)
+    if retry is not None:
+        return retry
     ctx=eh_followup_contexto(texto,chat_id)
     if ctx:
         efetivo=_texto_followup(texto,ctx)
@@ -1250,8 +1349,10 @@ def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=Non
             efetivo,pesquisar,formatar,buscar_local,contexto=ctx),
             prazo_seg)
         if bruto is _SEM_RESPOSTA:
+            _salvar_retry(chat_id,efetivo,ctx)
             return _falha_prazo(efetivo)
         resp=limpar_saida_usuario(bruto)
+        _registrar_retry(chat_id,efetivo,ctx,resp)
         _salvar_contexto(chat_id,ctx.get("texto") or efetivo,resp)
         return resp
     if not eh_factual_atual(texto):
@@ -1259,8 +1360,10 @@ def responder(texto, pesquisar=None, formatar=None, agora=None, buscar_local=Non
     bruto=_com_prazo(lambda: _responder_base(
         texto, pesquisar, formatar, buscar_local),prazo_seg)
     if bruto is _SEM_RESPOSTA:
+        _salvar_retry(chat_id,texto)
         return _falha_prazo(texto)
     resp=limpar_saida_usuario(bruto)
+    _registrar_retry(chat_id,texto,None,resp)
     _salvar_contexto(chat_id,texto,resp)
     return resp
 
@@ -1269,6 +1372,10 @@ def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_l
     rel=responder_relogio(texto, agora)
     if rel is not None:
         return rel
+    retry=_responder_retry(texto,pesquisar,formatar,buscar_local,
+                           chat_id,prazo_seg)
+    if retry is not None:
+        return retry
     ctx=eh_followup_contexto(texto,chat_id)
     if ctx:
         efetivo=_texto_followup(texto,ctx)
@@ -1276,13 +1383,18 @@ def responder_forcado(texto, pesquisar=None, formatar=None, agora=None, buscar_l
             efetivo,pesquisar,formatar,buscar_local,contexto=ctx),
             prazo_seg)
         if bruto is _SEM_RESPOSTA:
+            _salvar_retry(chat_id,efetivo,ctx)
             return _falha_prazo(efetivo)
-        return limpar_saida_usuario(bruto)
+        resp=limpar_saida_usuario(bruto)
+        _registrar_retry(chat_id,efetivo,ctx,resp)
+        return resp
     bruto=_com_prazo(lambda: _responder_base(
         texto, pesquisar, formatar, buscar_local),prazo_seg)
     if bruto is _SEM_RESPOSTA:
+        _salvar_retry(chat_id,texto)
         return _falha_prazo(texto)
     resp=limpar_saida_usuario(bruto)
+    _registrar_retry(chat_id,texto,None,resp)
     _salvar_contexto(chat_id,texto,resp)
     return resp
 
@@ -1437,6 +1549,18 @@ def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None,
         return resposta
     if eh_relogio(pergunta):
         return responder_relogio(pergunta, agora)
+    # v16: timeout/falha com oferta de tentar de novo sai como
+    # esta (sem somar "Quer link ou endereço?") e arma o retry
+    # do chat: o proximo "Sim" repete esta pergunta factual.
+    if "quer que eu tente de novo" in _norm(resposta):
+        if not eh_resposta_retry(pergunta):
+            ctx_retry=eh_followup_contexto(pergunta,chat_id)
+            _salvar_retry(
+                chat_id,
+                _texto_followup(pergunta,ctx_retry)
+                if ctx_retry else pergunta,
+                ctx_retry)
+        return _texto_curto(limpar_saida_usuario(resposta),180)
     comercio_errado = bool(
         (eh_intencao_compra_preco(pergunta)
          or eh_followup_contexto(pergunta,chat_id))
