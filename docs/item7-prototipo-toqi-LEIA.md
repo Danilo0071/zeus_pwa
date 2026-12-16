@@ -1,0 +1,3 @@
+# Item 7: protótipo offline, NÃO pronto para merge
+
+Não ativar, implantar, migrar, reiniciar nem testar em produção. O patch em patches NÃO está aplicado ao bot. A barreira de migração é simulada e não coordena escritores reais. B2 não fornece CAS comprovado nesta integração. A reconciliação pode ocultar registros concorrentes. O caminho do trader é exclusivo da Muse. Testes de equipe: 6 falharam e 5 passaram no protótipo. Não há aprovação para integração.
