@@ -105,14 +105,16 @@ class V12(unittest.TestCase):
         self.assertIn("venda de dados", r)
         self.assertNotIn("https://", r); self.assertNotIn("hash", r)
         self.assertTrue(r.endswith("Quer o link?"))
-        selic = {"ok": True, "url": "https://exemplo.com/selic",
-                 "trecho": "Selic em 13,75% ao ano."}
-        r = zf.responder("qual a taxa Selic hoje?",
-                         pesquisar=lambda c: dict(selic),
-                         formatar=lambda x: "página inteira")
-        self.assertEqual(r, "Selic em 13,75% ao ano.\nQuer o link?")
+        # v19: Selic direta BCB, 1 linha com valor.
+        with mock.patch.object(zf, "_cotacao_moeda_direta",
+                               return_value="Selic hoje: 13,75% ao ano."):
+            r = zf.responder("qual a taxa Selic hoje?",
+                             pesquisar=lambda c: self.fail("fila"),
+                             formatar=lambda x: "página inteira")
+        self.assertEqual(r, "Selic hoje: 13,75% ao ano.")
 
     def test_clima_e_hora_so_o_pedido(self):
+        zeus_clima._CACHE.clear()
         with mock.patch.object(zeus_clima, "_get_json", return_value=FC):
             r = zeus_clima.responder("sensação térmica em Ipatinga")
         self.assertEqual(r, "Ipatinga, MG: sensação de 34,5°C agora.")

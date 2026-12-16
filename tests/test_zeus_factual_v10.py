@@ -66,18 +66,24 @@ class V10(unittest.TestCase):
             "notícias de Patinga hoje", pesquisar=lambda c: {"ok": True},
             formatar=lambda res: "Manchete de Patinga\nFonte: jornal de Ipatinga")
         self.assert_limpo(r); self.assertIn("Ipatinga MG", r)
-        r = zf.responder("cotação do dólar em Patinga hoje",
-                         pesquisar=lambda c: FALHA,
-                         formatar=lambda res: "erro")
-        self.assert_limpo(r); self.assertIn("Ipatinga MG", r)
+        # v19: dolar direto com valor, sem fila generica.
+        with mock.patch.object(zf, "_cotacao_moeda_direta",
+                               return_value="Dólar hoje: R$ 5,77."):
+            r = zf.responder("cotação do dólar em Patinga hoje",
+                             pesquisar=lambda c: FALHA,
+                             formatar=lambda res: "erro")
+        self.assertIsNone(ERRADA.search(r), r)
+        self.assertIn("R$ 5,77", r)
 
     def test_clima_entrada_errada_sempre_ipatinga_mg(self):
+        zeus_clima._CACHE.clear()
         with mock.patch.object(zeus_clima, "_get_json",
                                return_value=FC) as g:
             r = zeus_clima.responder("sensação térmica em Patinga agora?")
         self.assert_limpo(r)
         self.assertIn("Ipatinga, MG", r)
         self.assertEqual(g.call_count, 1)  # padrao, sem geocoding
+        zeus_clima._CACHE.clear()
         with mock.patch.object(zeus_clima, "_get_json",
                                side_effect=OSError("rede")):
             r = zeus_clima.responder("clima em Patinga MG hoje")
