@@ -22,8 +22,11 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import quote_plus, urlparse
+from xml.etree import ElementTree
 
 TAM_TRECHO = 300
 LIMITE_RESULTADOS = 3
@@ -165,11 +168,76 @@ def _navegador():
     return _nav
 
 
+def _http_texto(url, timeout=20):
+    """GET com User-Agent de navegador. Devolve (status, texto)."""
+    pedido = urllib.request.Request(url, headers={
+        "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"),
+        "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+    })
+    try:
+        with urllib.request.urlopen(pedido, timeout=timeout) as resp:
+            return resp.getcode(), resp.read(400000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return getattr(exc, "code", None), ""
+    except Exception:  # noqa: BLE001 - rede fora: devolve vazio
+        return None, ""
+
+
+def _buscar_bing_rss(consulta, limite, http_get=None):
+    """Fallback: RSS do Bing (XML puro, sem HTML para raspar).
+
+    Motivo: em IP de datacenter o html.duckduckgo.com responde 200 com
+    pagina anti-bot, o parser nao acha link nenhum e o indice fica
+    vazio com qualquer consulta. O RSS do Bing devolve os mesmos
+    resultados em XML.
+    """
+    url = ("https://www.bing.com/search?q=%s&format=rss&count=%d"
+           % (quote_plus(consulta), max(1, int(limite or 1))))
+    get = http_get or _http_texto
+    try:
+        status, texto = get(url)
+    except Exception:  # noqa: BLE001 - fallback nunca derruba a rota
+        return []
+    if not texto or (status is not None and int(status) >= 400):
+        return []
+    try:
+        raiz = ElementTree.fromstring(texto)
+    except Exception:  # noqa: BLE001 - xml invalido = sem resultado
+        return []
+    itens = []
+    for item in raiz.iter("item"):
+        link = (item.findtext("link") or "").strip()
+        if not link:
+            continue
+        titulo = (item.findtext("title") or "").strip()
+        descricao = (item.findtext("description") or "").strip()
+        itens.append({"titulo": titulo or link, "url": link,
+                      "descricao": descricao, "fonte": "bing-rss"})
+        if len(itens) >= max(1, int(limite or 1)):
+            break
+    return itens
+
+
 def _buscar_padrao(consulta, limite):
-    """Busca no indice publico (DuckDuckGo). Import tardio: sem ciclo."""
-    _nav = _navegador()
-    return _nav.buscar_multi_motor(consulta, limite=limite,
-                                   fontes=("duckduckgo",))
+    """Indice publico: DuckDuckGo e, se vier vazio, RSS do Bing."""
+    try:
+        _nav = _navegador()
+        achado = _nav.buscar_multi_motor(consulta, limite=limite,
+                                         fontes=("duckduckgo",))
+    except Exception as exc:  # noqa: BLE001 - erro exato, sem segredo
+        achado = {"termo": consulta, "resultados": [], "fontes": {},
+                  "erros": {"duckduckgo": "%s" % type(exc).__name__}}
+    if not isinstance(achado, dict):
+        achado = {"termo": consulta, "resultados": [], "fontes": {},
+                  "erros": {"indice": "formato invalido"}}
+    if not (achado.get("resultados") or []):
+        extra = _buscar_bing_rss(consulta, limite)
+        if extra:
+            achado["resultados"] = extra
+            achado.setdefault("fontes", {})["bing-rss"] = {
+                "ok": True, "n_resultados": len(extra)}
+    return achado
 
 
 def _abrir_padrao(url):
@@ -206,10 +274,15 @@ def pesquisar_com_fonte(consulta, limite=LIMITE_RESULTADOS,
     resultados = achado.get("resultados") or []
     if not resultados:
         erros = achado.get("erros") or {}
-        res["erro"] = ("nenhum resultado: %s"
-                       % (", ".join("%s=%s" % (k, v)
-                                    for k, v in sorted(erros.items()))
-                          or "indice vazio"))
+        fontes = achado.get("fontes") or {}
+        detalhe = ", ".join("%s=%s" % (k, v)
+                            for k, v in sorted(erros.items()))
+        if not detalhe:
+            detalhe = ", ".join(
+                "%s:%s/%s" % (k, "ok" if (v or {}).get("ok") else "erro",
+                              (v or {}).get("n_resultados", 0))
+                for k, v in sorted(fontes.items())) or "sem fonte respondeu"
+        res["erro"] = "nenhum resultado: %s" % detalhe
         return res
     for item in resultados[:max(1, int(limite or 1))]:
         if not isinstance(item, dict):

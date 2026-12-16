@@ -65,6 +65,57 @@ class TestPedido(unittest.TestCase):
                  "com fonte")
         self.assertEqual(p.consulta_do_pedido(corpo), "selic hoje")
 
+    def test_erro_mostra_diagnostico_das_fontes(self):
+        # Sonda 3 (09:01Z) falhou com "indice vazio": sem diagnostico nao
+        # da para saber se foi rede, HTTP ou pagina anti-bot.
+        achado = {"resultados": [], "erros": {},
+                  "fontes": {"duckduckgo": {"ok": True, "n_resultados": 0}}}
+        r = p.pesquisar_com_fonte("selic hoje", buscar=lambda c, l: achado)
+        self.assertFalse(r["ok"])
+        self.assertIn("duckduckgo:ok/0", r["erro"])
+
+    def test_bing_rss_le_os_itens(self):
+        xml = ("<?xml version=\"1.0\"?><rss><channel><item>"
+               "<title>Selic Hoje</title>"
+               "<link>https://calculadoradejuros.com.br/selic-hoje/</link>"
+               "<description>Hoje: Selic em 13,75%</description>"
+               "</item></channel></rss>")
+        itens = p._buscar_bing_rss("selic hoje", 3,
+                                   http_get=lambda url: (200, xml))
+        self.assertEqual(len(itens), 1)
+        self.assertEqual(itens[0]["fonte"], "bing-rss")
+        self.assertTrue(itens[0]["url"].startswith("https://"))
+        self.assertIn("13,75", itens[0]["descricao"])
+
+    def test_bing_rss_xml_invalido_nao_levanta(self):
+        itens = p._buscar_bing_rss("selic hoje", 3,
+                                   http_get=lambda url: (200, "<html"))
+        self.assertEqual(itens, [])
+        itens = p._buscar_bing_rss("selic hoje", 3,
+                                   http_get=lambda url: (500, ""))
+        self.assertEqual(itens, [])
+
+    def test_busca_cai_no_bing_quando_duckduckgo_vem_vazio(self):
+        # Em IP de datacenter o DuckDuckGo devolve pagina anti-bot 200
+        # sem link: o fallback tem de entrar, senao o item 9 nunca passa.
+        class _Nav:
+            @staticmethod
+            def buscar_multi_motor(consulta, limite=5, fontes=None):
+                return {"termo": consulta, "resultados": [], "erros": {},
+                        "fontes": {"duckduckgo": {"ok": True,
+                                                  "n_resultados": 0}}}
+        antigo_nav, antigo_bing = p._navegador, p._buscar_bing_rss
+        p._navegador = lambda: _Nav
+        p._buscar_bing_rss = lambda consulta, limite: [
+            {"titulo": "Selic Hoje", "url": "https://exemplo.com/selic",
+             "descricao": "selic", "fonte": "bing-rss"}]
+        try:
+            achado = p._buscar_padrao("selic hoje", 3)
+        finally:
+            p._navegador, p._buscar_bing_rss = antigo_nav, antigo_bing
+        self.assertEqual(len(achado["resultados"]), 1)
+        self.assertEqual(achado["resultados"][0]["fonte"], "bing-rss")
+
     def test_navegador_importa_no_formato_pacote(self):
         nav = p._navegador()
         self.assertTrue(callable(getattr(nav, "buscar_multi_motor", None)))
