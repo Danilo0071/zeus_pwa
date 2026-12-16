@@ -62,7 +62,12 @@ def test_rota_equipe_nao_grava():
                     "fontes": {"r2": {"total": 54321,
                         "ids_conhecidos_presentes": [OUTRA],
                         "duplicados": [EC72]}},
-                    "divergencia_r2_b2": {"so_r2": [OUTRA]}}
+                    "divergencia_r2_b2": {"so_r2": [OUTRA]},
+                    "por_id": [
+                        {"id": EC72, "ok": True, "fonte": "r2+b2"},
+                        {"id": OUTRA, "ok": True, "fonte": "r2+b2"},
+                        {"id": "LC-20261216-000000-FFFF", "ok": True,
+                         "fonte": "r2+b2"}]}
         def registrar_e_reler_licao(self, *a):
             raise AssertionError("rota de gravacao chamada")
     ag = AgenteEquipe({}, lambda m, c, p: msgs.append(p) or {},
@@ -75,7 +80,10 @@ def test_rota_equipe_nao_grava():
     assert ("Verificacao SOMENTE LEITURA: ok_ambas_fontes=True "
             "campos_iguais_r2_b2=True gravacoes_tentadas=0 "
             "erro=None") in texto, texto
-    for vazamento in (EC72, OUTRA, "98765", "54321", "tamanho",
+    assert "ok=True fonte=r2+b2 id=%s" % EC72 in texto, texto
+    assert "ok=True fonte=r2+b2 id=%s" % OUTRA in texto, texto
+    assert "FFFF" not in texto, texto  # id nao pedido descartado
+    for vazamento in ("98765", "54321", "tamanho",
                       "total", "ok_alguma_fonte", "presente",
                       "duplicados", "divergencia"):
         assert vazamento not in texto, (vazamento, texto)
@@ -290,3 +298,36 @@ if __name__ == "__main__":
     test_verificacao_nunca_chama_espelhar_put(); print("16/16 PASS")
 
 
+
+
+# --- Por-id sanitizado (item 5, Muse 16/12) ---
+SEIS = [EC72, OUTRA, "LC-20261215-160737-529B",
+        "LC-20261215-151230-9E3D", "LC-20261214-214905-F822",
+        "LC-20261214-195050-F226"]
+
+def test_por_id_seis_licoes():
+    licoes = [{"id": i, "problema": "p", "causa_raiz": "c",
+               "regra_preventiva": "r"} for i in SEIS]
+    class Esp(Espelho):
+        def baixar(self, chave, getenv=None):
+            return "ok", json.dumps(licoes).encode()
+    r = verificar_licao_somente_leitura(
+        lambda c: {"licoes": licoes}, EC72, espelho=Esp(),
+        ids_conhecidos=SEIS[1:])
+    assert r["ok"] and r["gravacoes_tentadas"] == 0, r
+    assert r["por_id"] == [{"id": i, "ok": True, "fonte": "r2+b2"}
+                           for i in SEIS], r["por_id"]
+
+def test_por_id_ausente_e_divergente():
+    so_r2 = [{"id": EC72, "problema": "p", "causa_raiz": "c",
+              "regra_preventiva": "r"}]
+    class Esp(Espelho):
+        def baixar(self, chave, getenv=None):
+            return "ok", json.dumps(so_r2).encode()
+    r = verificar_licao_somente_leitura(
+        lambda c: {"licoes": []}, EC72, espelho=Esp(),
+        ids_conhecidos=[OUTRA])
+    assert r["por_id"] == [
+        {"id": EC72, "ok": False, "fonte": "r2"},
+        {"id": OUTRA, "ok": False, "fonte": "nenhuma"}], r["por_id"]
+    assert not r["ok"] and r["gravacoes_tentadas"] == 0
