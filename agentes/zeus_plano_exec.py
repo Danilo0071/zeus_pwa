@@ -26,6 +26,7 @@ PLANOS_MAX = 8  # = vigia; 4 truncava ARB/LTC dos 6 planos (mira sem execucao)
 RR_LIQUIDO_MIN = 1.8
 VOL_MIN_PADRAO = 0.85
 FUNDING_ADVERSO_MAX_PCT = 0.05  # mesmo veto do bot (por 8h)
+FUNDING_EXTREMO_ABS_PCT = 0.10  # EUL 15/12: -0,2557% pagando long = squeeze lotado, nao vantagem
 STOP_MIN, STOP_MAX = 0.3, 5.0
 TP_MIN, TP_MAX = 0.6, 15.0
 MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
@@ -111,6 +112,8 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct):
     funding = _num(funding_pct)
     if funding is not None:
         adverso = funding if plano["lado"] == "BUY" else -funding
+        if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
+            return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
         if adverso > FUNDING_ADVERSO_MAX_PCT:
             return False, "funding adverso %+.4f%%/8h" % funding, None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
