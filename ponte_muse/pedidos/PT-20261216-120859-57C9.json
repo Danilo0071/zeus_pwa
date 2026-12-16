@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261216-120859-57C9",
+  "criado_em": "2026-12-16T12:08:59-03:00",
+  "criado_ts": 1797433739.7168334,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven LTCUSDT #1 1797433739",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, LTCUSDT): ",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.5383617860000001,
+    "stop_usdt": 0.1871972,
+    "r_usdt": 1.871972,
+    "pico_pnl": 0.538362,
+    "evento": "breakeven",
+    "ts": 1797433739,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
