@@ -50,15 +50,17 @@ _GATILHOS = (
 )
 # "tempo" sozinho e ambiguo (tempo de espera); exige contexto de clima.
 _TEMPO_CTX = ("hoje", "agora", "amanha", "chuva", "chover", "sol",
-              "nublado", "graus", "ipatinga", "patinga", "cidade",
+              "nublado", "graus", "ipatinga", "patinga", "patinho", "cidade",
               "fora", "rua")
 # Grafia errada e variantes da cidade padrao: entrada entendida,
 # saida sempre Ipatinga, MG (v10).
-_CIDADE_PADRAO_NORM = ("ipatinga", "patinga", "ipatinga mg",
-                       "patinga mg", "ipatinga minas gerais",
-                       "patinga minas gerais", "cidade", "rua", "casa")
+_CIDADE_PADRAO_NORM = ("ipatinga", "patinga", "patinho",
+                       "ipatinga mg", "patinga mg", "patinho mg",
+                       "ipatinga minas gerais",
+                       "patinga minas gerais", "patinho minas gerais",
+                       "cidade", "rua", "casa")
 _GRAFIA_ERRADA = re.compile(
-    r"\bpatinga(?:\s*[,/-]?\s*(?:mg|minas\s+gerais))?\b", re.I)
+    r"\b(?:patinga|patinhos?)(?:\s*[,/-]?\s*(?:mg|minas\s+gerais))?\b", re.I)
 
 
 def limpar_saida_cidade(texto):
