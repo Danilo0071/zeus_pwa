@@ -342,6 +342,7 @@ class TestPedido(unittest.TestCase):
         finally:
             (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
              p._buscar_ddg_api, p._buscar_google_news_rss) = antigo
+            p._buscar_ddg_lite = _ant_lite
         self.assertEqual(achado["resultados"][0]["fonte"],
                          "google-news-rss")
         self.assertEqual(achado["erros"]["tavily"], "sem chave")
