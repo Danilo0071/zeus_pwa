@@ -3655,7 +3655,7 @@ def _validar_gatilho_reavaliacao(veredito, sinal, margem_max_pct, custo_pct):
         return False, "gatilho invalido: andar_pct < 1,5", None
     margem = _numero_veredito(margem_max_pct)
     if margem is None or margem > GATILHO_MARGEM_MAX_PCT:
-        return False, "gatilho invalido: margem_max_pct > 20", None
+        return False, "gatilho invalido: margem_max_pct >= 40", None
     sinal = sinal if isinstance(sinal, dict) else {}
     vol = _numero_veredito(sinal.get("vol_ratio"))
     if vol is None or vol < GATILHO_VOL_MIN:
@@ -4226,7 +4226,7 @@ def _spread_pct(simbolo):
 
 def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None):
     """Tamanho por ORCAMENTO DE RISCO R (escada §3.1): notional = R / stop_pct, margem = notional / LEVERAGE.
-    R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct > 20,
+    R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct >= 40,
     so com alta conviccao da ponte) = 0,30% do saldo (14,05). Teto DURO de margem por trade: 5%
     normal, 10% na chamada grande (NUNCA 20%). O risk-off (50%) aplica sobre o alvo E sobre o
     teto. Usa os filtros do proprio simbolo e confere a distancia de liquidacao. Retorna 0.0 se o
@@ -4248,7 +4248,7 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
         dist_liq_pct = 100.0 / alav - 1.0  # estimativa conservadora da distância até a liquidação (isolada)
         if stop_pct * LIQ_BUFFER_FATOR >= dist_liq_pct:
             return 0.0
-    grande = bool(margem_max_pct and float(margem_max_pct) > 20)
+    grande = bool(margem_max_pct and float(margem_max_pct) >= 40)  # plano 25 NAO e chamada grande (ENA/XMR 16/12 margem 456)
     r_pct = RISCO_R_GRANDE_PCT if grande else RISCO_R_PCT
     fator_risco = _seguro(_fator_risco, saldo_usdt, margem_max_pct) or 1.0  # risk-off: 50% apos sequencia ruim
     risco_usdt = saldo_usdt * r_pct * fator_risco
@@ -12955,14 +12955,14 @@ def _supervisor_bloqueia(simbolo, lado):
 def _fator_risco(saldo_usdt=None, margem_max_pct=None):
     """RISK-OFF reescalado (escada §3.5): se os ultimos RISK_OFF_JANELA trades (qualquer par) somam
     <= -1,6R, o tamanho cai para RISK_OFF_FATOR (50%) ate a sequencia se recuperar. R = 0,08% do
-    saldo (normal) ou 0,30% (chamada grande, veredito com margem_max_pct > 20). A 4.684,79:
+    saldo (normal) ou 0,30% (chamada grande, veredito com margem_max_pct >= 40). A 4.684,79:
     -6,00 USDT no normal (igual ao fixo antigo), -22,48 USDT na grande. Sem saldo conhecido,
     cai no fixo legado RISK_OFF_PERDA_USDT. Nunca aumenta alem do teto de margem."""
     try:
         saldo = float(saldo_usdt) if saldo_usdt else float((_ULTIMO_SALDO or {}).get("usdt") or 0.0)
     except (TypeError, ValueError):
         saldo = 0.0
-    grande = bool(margem_max_pct and float(margem_max_pct) > 20)
+    grande = bool(margem_max_pct and float(margem_max_pct) >= 40)  # plano 25 NAO e chamada grande (ENA/XMR 16/12 margem 456)
     r_pct = RISCO_R_GRANDE_PCT if grande else RISCO_R_PCT
     limiar = 1.6 * r_pct * saldo if saldo > 0 else float(RISK_OFF_PERDA_USDT)
     h = _hist_carregar()[-RISK_OFF_JANELA:]
