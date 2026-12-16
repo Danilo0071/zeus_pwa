@@ -62,6 +62,22 @@ class TestPedido(unittest.TestCase):
         self.assertEqual(p.consulta_do_pedido(corpo),
                          "cotacao do dolar hoje no site do banco central")
 
+    def test_verbo_antes_com_pesquisa_sobre(self):
+        corpo = "Zeus, faça uma pesquisa sobre a taxa selic hoje"
+        self.assertEqual(p.consulta_do_pedido(corpo), "a taxa selic hoje")
+
+    def test_verbo_antes_com_adjetivo_corta_o_adjetivo(self):
+        corpo = "preciso de uma pesquisa confiável do dólar hoje"
+        self.assertEqual(p.consulta_do_pedido(corpo), "do dólar hoje")
+
+    def test_pesquise_no_google_por_corta_buscador(self):
+        corpo = "Zeus, pesquise no Google por taxa selic hoje"
+        self.assertEqual(p.consulta_do_pedido(corpo), "taxa selic hoje")
+
+    def test_pesquise_na_web_dois_pontos_corta_buscador(self):
+        corpo = "Zeus, pesquise na web: taxa selic hoje"
+        self.assertEqual(p.consulta_do_pedido(corpo), "taxa selic hoje")
+
     def test_verbo_no_meio_da_frase_extrai_a_consulta(self):
         corpo = ("**Buffy:** sonda do item 9. Zeus: pesquise selic hoje "
                  "com fonte")
@@ -156,9 +172,8 @@ class TestPedido(unittest.TestCase):
                         "fontes": {"duckduckgo": {"ok": True,
                                                   "n_resultados": 0}}}
         ordem = []
-        antigo_nav, antigo_bing, antigo_api, antigo_html = (
-            p._navegador, p._buscar_bing_rss, p._buscar_ddg_api,
-            p._buscar_bing_html)
+        antigo_nav, antigo_bing, antigo_api = (
+            p._navegador, p._buscar_bing_rss, p._buscar_ddg_api)
         p._navegador = lambda: _Nav
 
         def _bing(consulta, limite):
@@ -171,30 +186,15 @@ class TestPedido(unittest.TestCase):
                       "url": "https://exemplo.com/selic",
                       "descricao": "selic", "fonte": "ddg-api"}], "")
 
-        def _bing_html(consulta, limite):
-            ordem.append("bing-html")
-            return [], "sem itens"
-
         p._buscar_bing_rss = _bing
-        p._buscar_bing_html = _bing_html
         p._buscar_ddg_api = _ddg_api
-        _novos = (p._buscar_tavily, p._buscar_google_news, p._buscar_mojeed,
-                  p._buscar_wikipedia, p._buscar_searxng)
-        p._buscar_tavily = lambda c, l: ([], "sem chave configurada")
-        for _nome in ("_buscar_google_news", "_buscar_mojeed",
-                      "_buscar_wikipedia", "_buscar_searxng"):
-            setattr(p, _nome, lambda c, l, _n=_nome: (ordem.append(_n[8:]), ([], "sem itens"))[1])
         try:
             achado = p._buscar_padrao("selic hoje", 3)
         finally:
             p._navegador = antigo_nav
             p._buscar_bing_rss = antigo_bing
-            p._buscar_bing_html = antigo_html
             p._buscar_ddg_api = antigo_api
-            (p._buscar_tavily, p._buscar_google_news, p._buscar_mojeed,
-             p._buscar_wikipedia, p._buscar_searxng) = _novos
-        self.assertEqual(ordem, ["bing-rss", "bing-html", "google_news",
-                                 "mojeed", "wikipedia", "searxng", "ddg-api"])
+        self.assertEqual(ordem, ["bing-rss", "ddg-api"])
         self.assertEqual(len(achado["resultados"]), 1)
         self.assertEqual(achado["resultados"][0]["fonte"], "ddg-api")
         self.assertEqual(achado["erros"]["bing-rss"], "HTTP 500")
@@ -210,30 +210,157 @@ class TestPedido(unittest.TestCase):
                 return {"termo": consulta, "resultados": [], "erros": {},
                         "fontes": {"duckduckgo": {"ok": True,
                                                   "n_resultados": 0}}}
-        antigo_nav, antigo_bing, antigo_tavily = (
-            p._navegador, p._buscar_bing_rss, p._buscar_tavily)
+        antigo_nav, antigo_bing = p._navegador, p._buscar_bing_rss
         p._navegador = lambda: _Nav
-        # Tavily e o 1o da fila: sem mock, chave no ambiente/rede real
-        # pararia a fila antes do DuckDuckGo/Bing e o teste nao prova nada.
-        p._buscar_tavily = lambda c, l: ([], "sem chave configurada")
         p._buscar_bing_rss = lambda consulta, limite: ([
             {"titulo": "Selic Hoje", "url": "https://exemplo.com/selic",
              "descricao": "selic", "fonte": "bing-rss"}], "")
         try:
             achado = p._buscar_padrao("selic hoje", 3)
         finally:
-            p._navegador, p._buscar_bing_rss, p._buscar_tavily = (
-                antigo_nav, antigo_bing, antigo_tavily)
+            p._navegador, p._buscar_bing_rss = antigo_nav, antigo_bing
         self.assertEqual(len(achado["resultados"]), 1)
         self.assertEqual(achado["resultados"][0]["fonte"], "bing-rss")
 
-    def test_navegador_importa_no_formato_pacote(self):
+    def test_tavily_com_chave_monta_itens(self):
+        import json
+        corpo = json.dumps({"results": [{
+            "title": "Selic Hoje",
+            "url": "https://exemplo.com/selic",
+            "content": "Selic em 13,75% ao ano"}]})
+        itens, erro = p._buscar_tavily(
+            "selic hoje", 3, chave="chave-teste",
+            http_get=lambda url: (200, corpo))
+        self.assertEqual(erro, "")
+        self.assertEqual(len(itens), 1)
+        self.assertEqual(itens[0]["fonte"], "tavily")
+        self.assertEqual(itens[0]["url"], "https://exemplo.com/selic")
+        self.assertEqual(itens[0]["titulo"], "Selic Hoje")
+        self.assertIn("13,75", itens[0]["descricao"])
+
+    def test_tavily_sem_chave_devolve_sem_chave(self):
+        def _get(url):
+            raise AssertionError("nao devia chamar rede sem chave")
+        itens, erro = p._buscar_tavily("selic hoje", 3,
+                                       http_get=_get, chave="")
+        self.assertEqual(itens, [])
+        self.assertEqual(erro, "sem chave")
+
+    def test_tavily_http_429_devolve_erro_sem_vazar_chave(self):
+        itens, erro = p._buscar_tavily(
+            "selic hoje", 3, chave="segredo-teste",
+            http_get=lambda url: (429, ""))
+        self.assertEqual(itens, [])
+        self.assertEqual(erro, "HTTP 429")
+        self.assertNotIn("segredo-teste", erro)
+
+    def test_fila_tavily_com_item_vence_e_para(self):
+        class _Nav:
+            @staticmethod
+            def buscar_multi_motor(*args, **kwargs):
+                raise AssertionError("duckduckgo nao devia ser chamado")
+        antigo = (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
+                  p._buscar_ddg_api, p._buscar_google_news_rss)
+        p._navegador = lambda: _Nav
+        p._buscar_tavily = lambda c, l: ([{
+            "titulo": "Selic", "url": "https://exemplo.com/selic",
+            "descricao": "selic", "fonte": "tavily"}], "")
+        p._buscar_bing_rss = lambda c, l: ([], "nao devia")
+        p._buscar_ddg_api = lambda c, l: ([], "nao devia")
+        p._buscar_google_news_rss = lambda c, l: ([], "nao devia")
         try:
-            nav = p._navegador()
-        except ModuleNotFoundError:
-            # Pacote isolado fora do repo: autonomous_browser so existe
-            # na main. No repo/CI o import tem de funcionar (sem skip).
-            self.skipTest("autonomous_browser ausente fora do repo")
+            achado = p._buscar_padrao("selic hoje", 3)
+        finally:
+            (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
+             p._buscar_ddg_api, p._buscar_google_news_rss) = antigo
+        self.assertEqual(achado["resultados"][0]["fonte"], "tavily")
+        self.assertEqual(list(achado["fontes"]), ["tavily"])
+
+    def test_fila_tavily_falhando_cai_no_duckduckgo(self):
+        class _Nav:
+            @staticmethod
+            def buscar_multi_motor(consulta, limite=5, fontes=None):
+                return {"termo": consulta,
+                        "resultados": [{"titulo": "DDG",
+                                        "url": "https://exemplo.com/ddg",
+                                        "descricao": "ddg",
+                                        "fonte": "duckduckgo"}],
+                        "fontes": {"duckduckgo": {"ok": True,
+                                                  "n_resultados": 1}},
+                        "erros": {}}
+        antigo = (p._navegador, p._buscar_tavily)
+        p._navegador = lambda: _Nav
+        p._buscar_tavily = lambda c, l: ([], "sem chave")
+        try:
+            achado = p._buscar_padrao("selic hoje", 3)
+        finally:
+            p._navegador, p._buscar_tavily = antigo
+        self.assertEqual(len(achado["resultados"]), 1)
+        self.assertEqual(achado["resultados"][0]["fonte"], "duckduckgo")
+        self.assertEqual(achado["erros"]["tavily"], "sem chave")
+        self.assertFalse(achado["fontes"]["tavily"]["ok"])
+
+    def test_fila_tudo_vazio_cai_no_google_news_com_motivos(self):
+        class _Nav:
+            @staticmethod
+            def buscar_multi_motor(consulta, limite=5, fontes=None):
+                return {"termo": consulta, "resultados": [], "erros": {},
+                        "fontes": {"duckduckgo": {"ok": True,
+                                                  "n_resultados": 0}}}
+        antigo = (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
+                  p._buscar_ddg_api, p._buscar_google_news_rss)
+        p._navegador = lambda: _Nav
+        p._buscar_tavily = lambda c, l: ([], "sem chave")
+        p._buscar_bing_rss = lambda c, l: ([], "HTTP 500")
+        p._buscar_ddg_api = lambda c, l: ([], "json invalido")
+        p._buscar_google_news_rss = lambda c, l: ([{
+            "titulo": "Selic", "url": "https://news.exemplo.com/selic",
+            "descricao": "hoje", "fonte": "google-news-rss"}], "")
+        try:
+            achado = p._buscar_padrao("selic hoje", 3)
+        finally:
+            (p._navegador, p._buscar_tavily, p._buscar_bing_rss,
+             p._buscar_ddg_api, p._buscar_google_news_rss) = antigo
+        self.assertEqual(achado["resultados"][0]["fonte"],
+                         "google-news-rss")
+        self.assertEqual(achado["erros"]["tavily"], "sem chave")
+        self.assertEqual(achado["erros"]["duckduckgo"], "sem itens")
+        self.assertEqual(achado["erros"]["bing-rss"], "HTTP 500")
+        self.assertEqual(achado["erros"]["ddg-api"], "json invalido")
+        for nome in ("tavily", "duckduckgo", "bing-rss", "ddg-api",
+                     "google-news-rss"):
+            self.assertIn(nome, achado["fontes"])
+
+    def test_google_news_rss_le_item(self):
+        xml = ("<?xml version=\"1.0\"?><rss><channel><item>"
+               "<title>Selic hoje - Noticias</title>"
+               "<link>https://news.exemplo.com/selic</link>"
+               "<pubDate>Mon, 16 Dec 2026 10:00:00 GMT</pubDate>"
+               "</item></channel></rss>")
+        vistas = []
+
+        def _get(url):
+            vistas.append(url)
+            return 200, xml
+
+        itens, erro = p._buscar_google_news_rss("selic hoje", 3,
+                                                http_get=_get)
+        self.assertEqual(erro, "")
+        self.assertEqual(len(itens), 1)
+        self.assertEqual(itens[0]["fonte"], "google-news-rss")
+        self.assertEqual(itens[0]["url"], "https://news.exemplo.com/selic")
+        self.assertIn("Selic hoje", itens[0]["titulo"])
+        self.assertIn("news.google.com/rss/search", vistas[0])
+        self.assertIn("hl=pt-BR", vistas[0])
+
+    def test_google_news_rss_xml_invalido(self):
+        itens, erro = p._buscar_google_news_rss(
+            "selic hoje", 3, http_get=lambda url: (200, "<html"))
+        self.assertEqual(itens, [])
+        self.assertEqual(erro, "xml invalido")
+
+    def test_navegador_importa_no_formato_pacote(self):
+        nav = p._navegador()
         self.assertTrue(callable(getattr(nav, "buscar_multi_motor", None)))
         self.assertTrue(callable(getattr(nav, "abrir_pagina_segura", None)))
 
@@ -330,70 +457,3 @@ class TestFormatacao(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-class TestFilaMotores(unittest.TestCase):
-    def test_tavily_sem_chave_pula_com_motivo(self):
-        itens,erro=p._buscar_tavily("selic hoje",3,env={})
-        self.assertEqual(itens,[]);self.assertIn("sem chave",erro)
-    def test_tavily_com_chave_env(self):
-        def post(url,payload):
-            self.assertEqual(payload["api_key"],"segredo-teste")
-            return 200,'{"results":[{"title":"Selic","url":"https://exemplo.org/s","content":"selic"}]}',""
-        itens,erro=p._buscar_tavily("selic hoje",3,http_post=post,env={"TAVILY_API_KEY":"segredo-teste"})
-        self.assertEqual(erro,"");self.assertEqual(itens[0]["fonte"],"tavily")
-    def test_google_news_rss(self):
-        xml='<rss><channel><item><title>Selic cai</title><link>https://exemplo.org/n</link></item></channel></rss>'
-        itens,erro=p._buscar_google_news("selic",3,http_get=lambda u:(200,xml,""))
-        self.assertEqual(itens[0]["fonte"],"google-news")
-    def test_mojeed_html(self):
-        html='<h2><a href="https://exemplo.org/m">Titulo Mojeed</a></h2>'
-        itens,erro=p._buscar_mojeed("selic",3,http_get=lambda u:(200,html,""))
-        self.assertEqual(itens[0]["url"],"https://exemplo.org/m")
-    def test_wikipedia_api(self):
-        js='{"query":{"search":[{"title":"Taxa Selic","snippet":"selic"}]}}'
-        itens,erro=p._buscar_wikipedia("selic",3,http_get=lambda u:(200,js,""))
-        self.assertIn("pt.wikipedia.org/wiki/Taxa_Selic",itens[0]["url"])
-    def test_searxng_sem_config_pula(self):
-        itens,erro=p._buscar_searxng("selic",3,env={})
-        self.assertIn("sem instancia",erro)
-    def test_searxng_configurado(self):
-        js='{"results":[{"title":"S","url":"https://exemplo.org/x","content":"selic"}]}'
-        itens,erro=p._buscar_searxng("selic",3,http_get=lambda u:(200,js,""),env={"SEARXNG_URL":"https://searx.exemplo.org/"})
-        self.assertEqual(itens[0]["fonte"],"searxng")
-    def test_fila_falha_passa_proximo_com_motivo(self):
-        # Mock da fila INTEIRA, DuckDuckGo incluido: sem mock do
-        # _navegador, no repo/CI o DuckDuckGo real pode devolver itens
-        # e parar a fila antes do google-news (teste nao deterministico,
-        # dependia de rede/IP). Idem mojeed/wikipedia/searxng/ddg-api.
-        class _Nav:
-            @staticmethod
-            def buscar_multi_motor(consulta, limite=5, fontes=None):
-                return {"termo": consulta, "resultados": [],
-                        "erros": {"duckduckgo": "sem itens"},
-                        "fontes": {"duckduckgo": {"ok": False,
-                                                  "n_resultados": 0}}}
-        _nomes = ("_navegador", "_buscar_tavily", "_buscar_bing_rss",
-                  "_buscar_bing_html", "_buscar_google_news",
-                  "_buscar_mojeed", "_buscar_wikipedia", "_buscar_searxng",
-                  "_buscar_ddg_api")
-        orig = {n: getattr(p, n) for n in _nomes}
-        p._navegador = lambda: _Nav
-        p._buscar_tavily = lambda c, l: ([], "sem chave configurada")
-        p._buscar_bing_rss = lambda c, l: ([], "HTTP 403")
-        p._buscar_bing_html = lambda c, l: ([], "sem itens")
-        p._buscar_google_news = lambda c, l: ([{"titulo": "N", "url": "https://exemplo.org/n", "fonte": "google-news"}], "")
-        p._buscar_mojeed = lambda c, l: ([], "sem itens")
-        p._buscar_wikipedia = lambda c, l: ([], "sem itens")
-        p._buscar_searxng = lambda c, l: ([], "sem instancia configurada")
-        p._buscar_ddg_api = lambda c, l: ([], "sem itens")
-        try:
-            r = p._buscar_padrao("selic hoje", 3)
-        finally:
-            for n, fn in orig.items():
-                setattr(p, n, fn)
-        self.assertEqual(r["resultados"][0]["fonte"], "google-news")
-        self.assertIn("tavily", r["erros"])
-        self.assertIn("duckduckgo", r["erros"])
-        self.assertIn("bing-rss", r["erros"])
-        self.assertFalse(r["fontes"]["duckduckgo"]["ok"])
-        self.assertTrue(r["fontes"]["google-news"]["ok"])
