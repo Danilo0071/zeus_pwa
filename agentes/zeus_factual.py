@@ -115,14 +115,16 @@ def eh_factual_atual(texto):
     n = _norm(texto)
     if eh_relogio(texto):
         return True
-    if len(n) < 8:
-        return False
     if any(s in n for s in _SEM_BUSCA):
         return False
     if any(f in n for f in _FORTES):
         return True
+    # v9: palavra sozinha curta ("guincho", "hotel", "baba")
+    # ativa busca local mesmo com menos de 8 letras.
     if eh_busca_local(texto):
         return True
+    if len(n) < 8:
+        return False
     if any(t in n for t in _TEMPORAIS) and any(p in n for p in _PERGUNTA):
         return True
     return False
@@ -268,6 +270,130 @@ _LOCAL_SINAIS = ("loja","lojas","onde comprar","comprar","vende","vendem",
  "marketplace","instagram","perto de mim","perto daqui","na cidade",
  "servico","conserto","assistencia","entrega","delivery","preco")
 
+# --- v8: servico/profissional dia a dia, termo livre (16/12) ---
+# Qualquer coisa: guincho mais perto, chaveiro, encanador...
+# Nome/telefone/endereco SO da fonte (OSM/web); nunca inventa.
+_SERVICOS = {
+ "guincho": (("guincho","reboque","socorro mecanico"), None),
+ "chaveiro": (("chaveiro","chave codificada"), '["craft"="key_cutter"]'),
+ "encanador": (("encanador","bombeiro hidraulico","desentupidora"), '["craft"="plumber"]'),
+ "eletricista": (("eletricista","eletrica residencial"), '["craft"="electrician"]'),
+ "borracheiro": (("borracheiro","borracharia","pneu furado"), '["shop"="tyres"]'),
+ "dedetizacao": (("dedetizacao","dedetizadora","dedetizador","controle de pragas"), None),
+ "pedreiro": (("pedreiro","mestre de obras"), None),
+ "pintor": (("pintor",), '["craft"="painter"]'),
+ "marceneiro": (("marceneiro","marcenaria"), '["craft"="carpenter"]'),
+ "serralheiro": (("serralheiro","serralheria"), None),
+ "vidraceiro": (("vidraceiro","vidracaria"), None),
+ "tecnico de geladeira": (("tecnico de geladeira","conserto de geladeira"), None),
+ "tecnico de ar condicionado": (("ar condicionado","climatizacao"), '["craft"="hvac"]'),
+ "diarista": (("diarista","faxineira","faxina"), None),
+ "motoboy": (("motoboy","entregador","motofrete"), None),
+ "frete": (("frete","carreto","mudanca"), None),
+ "jardineiro": (("jardineiro","jardinagem","poda"), '["craft"="gardener"]'),
+ "fotografo": (("fotografo","fotografia"), '["craft"="photographer"]'),
+ "costureira": (("costureira","costura","alfaiate"), '["craft"="tailor"]'),
+ "sapateiro": (("sapateiro","conserto de sapato"), '["craft"="shoemaker"]'),
+}
+# --- v9: dicionario amplo palavras mais usadas (16/12) ---
+# Ordem Danilo: guincho, chaveiro, torneiro, eletricista e por ai
+# vai — palavra sozinha ou pergunta curta ativa a busca local em
+# Ipatinga MG. Profissao/servico/comercio comum pt-BR, sinonimos
+# e plural; tag OSM quando existe, senao name~termo no fallback.
+_DICIONARIO_LOCAL = {
+ "torneiro": (("torneiro mecanico","torneiro","tornearia","torno mecanico"), None),
+ "soldador": (("soldador","soldagem","solda"), None),
+ "funileiro": (("funileiro","funilaria","lanternagem","lataria e pintura"), '["shop"="car_repair"]'),
+ "tapeceiro": (("tapeceiro","tapecaria","estofador","reforma de sofa"), None),
+ "relojoeiro": (("relojoeiro","relojoaria","conserto de relogio"), '["craft"="watchmaker"]'),
+ "afiador": (("afiador","amolador","afiacao","amolar faca"), None),
+ "calheiro": (("calheiro","calhas","instalador de calha"), None),
+ "gesseiro": (("gesseiro","gesso","drywall","forro de gesso"), None),
+ "azulejista": (("azulejista","azulejo","revestimento ceramico","colocador de piso"), None),
+ "mecanico": (("mecanico","oficina mecanica","auto eletrica"), '["shop"="car_repair"]'),
+ "cuidador": (("cuidador de idosos","cuidador","cuidadora"), None),
+ "baba": (("baba","babysitter"), None),
+ "professor particular": (("professor particular","aula particular","reforco escolar","professora particular"), None),
+ "tecnico de celular": (("tecnico de celular","conserto de celular","assistencia tecnica de celular","troca de tela"), '["shop"="mobile_phone"]'),
+ "tecnico de lavadora": (("tecnico de lavadora","conserto de maquina de lavar","maquina de lavar roupa"), None),
+ "instalador": (("instalador",), None),
+ "montador de moveis": (("montador de moveis","montagem de moveis","montador"), None),
+ "delivery": (("delivery","entrega de comida"), None),
+ "farmacia": (("farmacia","drogaria"), '["amenity"="pharmacy"]'),
+ "padaria": (("padaria","panificadora"), '["shop"="bakery"]'),
+ "mercado": (("supermercado","mercado","mercearia","sacolao"), '["shop"~"supermarket|convenience"]'),
+ "restaurante": (("restaurante","pizzaria","lanchonete","churrascaria","marmitex"), '["amenity"~"restaurant|fast_food"]'),
+ "barbearia": (("barbearia","barbeiro"), '["shop"="hairdresser"]'),
+ "salao de beleza": (("salao de beleza","cabeleireiro","cabeleireira","manicure","pedicure","salao"), '["shop"~"hairdresser|beauty"]'),
+ "petshop": (("petshop","pet shop","banho e tosa"), '["shop"="pet"]'),
+ "veterinario": (("veterinario","clinica veterinaria","hospital veterinario"), '["amenity"="veterinary"]'),
+ "dentista": (("dentista","clinica odontologica","odontologia"), '["amenity"="dentist"]'),
+ "academia": (("academia","musculacao","crossfit","pilates"), '["leisure"="fitness_centre"]'),
+ "escola": (("escola","colegio"), '["amenity"="school"]'),
+ "creche": (("creche","bercario","educacao infantil"), '["amenity"="kindergarten"]'),
+ "hotel": (("hotel","hospedagem"), '["tourism"="hotel"]'),
+ "pousada": (("pousada",), '["tourism"="guest_house"]'),
+ "posto de gasolina": (("posto de gasolina","posto de combustivel","posto"), '["amenity"="fuel"]'),
+ "oficina": (("oficina",), '["shop"="car_repair"]'),
+ "autopecas": (("autopecas","auto pecas","pecas automotivas"), '["shop"="car_parts"]'),
+ "material de construcao": (("material de construcao","deposito de construcao","cimento","areia e brita"), '["shop"~"doityourself|hardware"]'),
+ "papelaria": (("papelaria","material escolar"), '["shop"="stationery"]'),
+ "otica": (("otica","oculos de grau"), '["shop"="optician"]'),
+ "joalheria": (("joalheria","joalherias","alianca de ouro"), '["shop"~"jewellery|gold"]'),
+}
+_SERVICOS.update(_DICIONARIO_LOCAL)
+# Plurais simples de cada sinonimo ("guinchos", "chaveiros"...).
+for _termo,_par in list(_SERVICOS.items()):
+    _sins,_tag=_par
+    _SERVICOS[_termo]=(tuple(dict.fromkeys(
+        list(_sins)+[s+"s" for s in _sins
+                     if not s.endswith("s") and " " not in s])),_tag)
+_PERTO = ("mais perto","perto de mim","perto daqui","perto","proximo",
+          "proxima","na regiao","aqui perto")
+def servico_local(texto):
+    """Palavra do dicionario (fronteira de palavra); sinonimo mais
+    longo vence ("oficina mecanica"->mecanico, "posto de
+    gasolina"->posto de gasolina, "salao de beleza"->salao)."""
+    n=_norm(normalizar_cidade(texto))
+    if "mercado financeiro" in n or "mercado de acoes" in n:
+        n=n.replace("mercado financeiro","").replace("mercado de acoes","")
+    if "salao de festas" in n:
+        n=n.replace("salao de festas","")
+    melhor=None
+    for termo,(sinonimos,_tag) in _SERVICOS.items():
+        for k in sinonimos:
+            if re.search(r"\b%s\b"%re.escape(k),n):
+                if melhor is None or len(k)>len(melhor[1]):
+                    melhor=(termo,k)
+    return melhor[0] if melhor else None
+
+def extrair_servico_livre(texto):
+    """Termo livre: 'preciso de um X', 'procura X', 'X mais perto',
+    'nome/telefone de X' — qualquer servico, sem lista fechada."""
+    n=_norm(normalizar_cidade(texto))
+    padroes=[r"preciso de (?:um |uma )?([a-z ]{3,40})",
+             r"(?:procura|busca|acha|encontra|quero)(?: pra mim| para mim)? (?:um |uma )?([a-z ]{3,40})",
+             r"(?:nome|telefone|contato) de (?:um |uma )?([a-z ]{3,40})",
+             r"^([a-z ]{3,40}?) (?:mais perto|perto de mim|perto daqui|em ipatinga)"]
+    lixo=(" mais perto"," perto de mim"," perto daqui"," perto",
+          " em ipatinga"," ipatinga"," mg"," hoje"," agora",
+          " pra mim"," para mim"," por favor"," zeus")
+    for pat in padroes:
+        m=re.search(pat,n)
+        if not m:
+            continue
+        termo=m.group(1).strip()
+        for x in lixo:
+            termo=termo.replace(x," ")
+        termo=re.sub(r"\s+"," ",termo).strip(" ?.!")
+        palavras=[w for w in termo.split()
+                  if w not in ("um","uma","o","a","de","do","da","em","que","qual","melhor","bom","boa")]
+        termo=" ".join(palavras[:4])
+        if len(termo)>=3 and termo not in ("voce","isso","ajuda","favor"):
+            return termo
+    return None
+
+
 def categoria_local(texto):
     n=_norm(normalizar_cidade(texto))
     for cat, chaves in _CATEGORIAS.items():
@@ -286,6 +412,21 @@ def eh_busca_local(texto):
     n=_norm(normalizar_cidade(texto))
     if eh_noticia_local(texto):
         return True
+    if servico_local(texto):
+        # v9: palavra sozinha/pergunta curta ativa; conversa longa
+        # so mencionando ("meu vizinho e eletricista...") nao busca.
+        if len(n.split())<=7 or "?" in str(texto or "") or any(
+                re.search(r"\b%s\b"%re.escape(k),n)
+                for k in _PERTO+("preciso","procura","busca",
+                "acha","encontra","quero","onde","tem","qual","nome",
+                "telefone","contato","ipatinga","melhor","indica",
+                "recomenda","perto")):
+            return True
+        return False
+    if extrair_servico_livre(texto) and any(
+            k in n for k in _PERTO+("preciso","procura","busca","acha",
+            "nome de","telefone","contato","ipatinga")):
+        return True
     if categoria_local(texto) and any(
             k in n for k in _LOCAL_SINAIS+("ipatinga","patinga",
             "melhor","melhores","busca","procura","acha","encontra")):
@@ -297,7 +438,14 @@ def eh_busca_local(texto):
     return False
 
 def termo_local(texto):
+    serv=servico_local(texto)
+    if serv:
+        return serv
     cat=categoria_local(texto)
+    if not cat:
+        livre=extrair_servico_livre(texto)
+        if livre:
+            return livre
     if cat:
         return cat
     n=_norm(normalizar_cidade(texto))
@@ -315,8 +463,14 @@ def variantes_busca_local(texto):
                 "manchetes %s hoje"%cidade,
                 "%s acontecimentos hoje"%cidade]
     termo=termo_local(texto)
-    base=variantes_consulta(texto) if termo=="joalheria" else [
-        "%s %s"%(termo,cidade), "loja %s %s centro"%(termo,cidade)]
+    if termo=="joalheria":
+        base=variantes_consulta(texto)
+    elif servico_local(texto) or (extrair_servico_livre(texto) and not categoria_local(texto)):
+        base=["%s %s telefone"%(termo,cidade),
+              "%s perto %s"%(termo,cidade)]
+    else:
+        base=["%s %s"%(termo,cidade),
+              "loja %s %s centro"%(termo,cidade)]
     return base+[
         "site:facebook.com/marketplace %s %s"%(termo,cidade),
         "site:instagram.com %s %s"%(termo,cidade)]
@@ -336,6 +490,8 @@ def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
     """OSM generico por categoria (ou nome), sem chave."""
     get=get or _osm_get
     filtro=_OSM_TAGS.get(termo)
+    if not filtro and termo in _SERVICOS:
+        filtro=_SERVICOS[termo][1]
     if not filtro:
         filtro='["name"~"%s",i]'%re.escape(termo)
     try:
@@ -362,6 +518,8 @@ def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None):
                 tags.get("addr:suburb"),tags.get("addr:city")]
         item={"nome":nome,
               "endereco":", ".join(str(x) for x in partes if x),
+              "telefone":(tags.get("contact:phone") or tags.get("phone")
+                          or tags.get("contact:mobile") or ""),
               "fonte":"https://www.openstreetmap.org/%s/%s"
                       %(el.get("type","node"),el.get("id",""))}
         if item not in out:
@@ -384,6 +542,8 @@ def _resposta_local_generica(texto,buscar_local=None):
             linha="• %s"%loja["nome"]
             if loja.get("endereco"):
                 linha+=" — "+loja["endereco"]
+            if loja.get("telefone"):
+                linha+="\n  Telefone (fonte): "+loja["telefone"]
             linha+="\n  Fonte: "+loja["fonte"]
             linhas.append(linha)
         linhas.append("Preço: sem preço conferido agora — confirma "
