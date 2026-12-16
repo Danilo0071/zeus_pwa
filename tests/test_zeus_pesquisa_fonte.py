@@ -42,6 +42,11 @@ class TestPedido(unittest.TestCase):
         corpo = "**Buffy:** a fonte do item 9 esta no #157"
         self.assertIsNone(p.consulta_do_pedido(corpo))
 
+    def test_navegador_importa_no_formato_pacote(self):
+        nav = p._navegador()
+        self.assertTrue(callable(getattr(nav, "buscar_multi_motor", None)))
+        self.assertTrue(callable(getattr(nav, "abrir_pagina_segura", None)))
+
 
 class TestConferencia(unittest.TestCase):
     def test_fonte_conferida_com_trecho_e_hash(self):

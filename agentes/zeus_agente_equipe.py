@@ -35,6 +35,7 @@ MAX_CHARS_COMENTARIO = 2000
 _RE_CAMINHO_ARQ = re.compile(
     r"\b((?:agentes|tests|docs)/[A-Za-z0-9_./-]+\.(?:py|md))\b")
 _RE_NOME_ARQ = re.compile(r"\b([A-Za-z0-9_]+\.(?:py|md))\b")
+_RE_PESQUISA_FONTE = re.compile(r"\b(pesquise|pesquisar|pesquisa)\b", re.I)
 MAX_LICOES = 30
 
 # Cerca por SENTIDO/ACAO, nao por palavra solta (14/12 11:53,
@@ -847,10 +848,23 @@ class AgenteEquipe:
         # pesquisa + a palavra "fonte" no comentario; a fonte so vale se
         # a pagina abre, contem palavra real da consulta e o trecho e
         # copiado com hash. Falha = erro exato, nunca fonte inventada.
+        _pesq = None
+        _erro_fonte = ""
         try:
-            from agentes import zeus_pesquisa_fonte as _pesq
-        except Exception:  # noqa: BLE001 - modulo ausente nao derruba o poll
-            _pesq = None
+            try:
+                from agentes import zeus_pesquisa_fonte as _pesq
+            except ImportError:
+                import zeus_pesquisa_fonte as _pesq
+        except Exception as exc:  # noqa: BLE001 - erro exato, sem segredo
+            _erro_fonte = "%s: %s" % (type(exc).__name__, exc)
+        if _pesq is None:
+            # Import quebrado NAO pode virar silencio: se o comentario
+            # pede pesquisa com fonte, comenta o erro exato e para.
+            if (_RE_PESQUISA_FONTE.search(_norm(corpo))
+                    and "fonte" in _norm(corpo)):
+                self._comentar("Rota de pesquisa indisponivel: %s"
+                               % (_erro_fonte or "modulo ausente"), cid)
+                return "pesquisa_fonte_erro"
         _pedido_fonte = _pesq.consulta_do_pedido(corpo) if _pesq else None
         if _pedido_fonte:
             _r_fonte = _pesq.pesquisar_com_fonte(_pedido_fonte)

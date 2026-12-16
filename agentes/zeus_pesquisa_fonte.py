@@ -128,15 +128,29 @@ def _url_publica(url):
     return bool(host) and ".onion" not in host
 
 
+def _navegador():
+    """Importa autonomous_browser no formato pacote ou flat.
+
+    O bot roda com `agentes/` no sys.path e importa os modulos flat; os
+    testes importam `agentes.zeus_...`. Aceita os dois, e erro de import
+    sobe para o chamador (nunca silencio).
+    """
+    try:
+        from agentes import autonomous_browser as _nav
+    except ImportError:
+        import autonomous_browser as _nav
+    return _nav
+
+
 def _buscar_padrao(consulta, limite):
     """Busca no indice publico (DuckDuckGo). Import tardio: sem ciclo."""
-    from agentes import autonomous_browser as _nav
+    _nav = _navegador()
     return _nav.buscar_multi_motor(consulta, limite=limite,
                                    fontes=("duckduckgo",))
 
 
 def _abrir_padrao(url):
-    from agentes import autonomous_browser as _nav
+    _nav = _navegador()
     return _nav.abrir_pagina_segura(url)
 
 
