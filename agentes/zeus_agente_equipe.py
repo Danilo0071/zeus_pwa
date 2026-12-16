@@ -1251,9 +1251,12 @@ class AgenteEquipe:
                 break
         if isinstance(self.s.get("tarefa_atual"), dict):
             self.s["tarefa_atual"]["detalhe"] = feedback[:500]
-        self._comentar("Não consegui abrir a proposta. Erros "
-                       "exatos:\n" + feedback
-                       + "\nNada foi aplicado.", cid)
+        _suf_licao = ("\nLicao usada no retry, prova: " + _prova_licao
+                      if _prova_licao else
+                      ("\nLicao do retry NAO provada: " + _falha_licao
+                       if _falha_licao else ""))
+        self._comentar("Não consegui abrir a proposta. Erros exatos:\n"
+                       + feedback + "\nNada foi aplicado." + _suf_licao, cid)
         _grava_uma(
             erro="proposta nao abriu (arquivo/escopo/testes)", causa="tarefa_erro",
             regra="ler a main antes de propor; preservar arquivo existente",
