@@ -16,7 +16,7 @@ class V7(unittest.TestCase):
         self.assertTrue(any("site:instagram.com" in x for x in v))
         self.assertNotIn("Patinga", " ".join(v).replace("Ipatinga", ""))
 
-    def test_loja_tenis_fallback_osm_links_sem_preco(self):
+    def test_loja_tenis_fallback_osm_curto_sem_preco(self):
         vistas = []
         r = zf.responder("onde comprar tênis em Patinga? busca loja",
             pesquisar=lambda c: vistas.append(c) or FALHA,
@@ -25,9 +25,10 @@ class V7(unittest.TestCase):
         self.assertTrue(zf.eh_busca_local("onde comprar tênis em Ipatinga"))
         self.assertTrue(any("marketplace" in c for c in vistas))
         self.assertTrue(any("instagram" in c for c in vistas))
-        self.assertIn("Loja Teste", r); self.assertIn("Ipatinga MG", r)
-        self.assertIn("facebook.com/marketplace/search", r)
-        self.assertIn("instagram.com/explore/search", r)
+        self.assertIn("Loja Teste: sem preço conferido", r)
+        self.assertNotIn("facebook.com", r)
+        self.assertNotIn("instagram.com", r)
+        self.assertIn("Quer link ou endereço?", r)
         self.assertIn("sem preço conferido", r)
         self.assertNotIn("R$", r); self.assertNotIn("HTTP 432", r)
 
@@ -51,8 +52,9 @@ class V7(unittest.TestCase):
             pesquisar=lambda c: {"ok": True},
             formatar=lambda r: "manchete com fonte http://x")
         self.assertIn("manchete com fonte", r)
+        self.assertNotIn("http", r); self.assertIn("Quer o link?", r)
 
-    def test_sucesso_web_local_traz_links_publicos(self):
+    def test_sucesso_web_local_curto_sem_links(self):
         r = zf.responder("loja de celular em Ipatinga preço",
             pesquisar=lambda c: {"ok": True},
             formatar=lambda r: ("Loja de celular em Ipatinga MG, "
@@ -60,7 +62,8 @@ class V7(unittest.TestCase):
                                 "Fonte: http://loja.exemplo/celular"))
         self.assertIn("Loja de celular", r)
         self.assertIn("R$ 999,00", r)
-        self.assertIn("Marketplace", r); self.assertIn("Instagram", r)
+        self.assertNotIn("Marketplace", r); self.assertNotIn("Instagram", r)
+        self.assertIn("Quer link ou endereço?", r)
 
     def test_conversa_normal_sem_busca_local(self):
         self.assertFalse(zf.eh_busca_local("tudo bem com você?"))

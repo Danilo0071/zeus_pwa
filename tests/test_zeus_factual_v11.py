@@ -56,11 +56,10 @@ class V11(unittest.TestCase):
             self.assertIn("Ipatinga MG", consulta)
             self.assertNotIn("Patinho", consulta)
         self.assertIn("colar", vistas[0])
-        self.assertIn("Joalheria Central", r)
-        self.assertIn("Ipatinga MG", r)
-        self.assertIn("sem preço conferido", r)
-        self.assertIn("facebook.com/marketplace/search", r)
-        self.assertIn("instagram.com/explore/search", r)
+        self.assertIn("Joalheria Central: sem preço conferido", r)
+        self.assertNotIn("facebook.com", r)
+        self.assertNotIn("instagram.com", r)
+        self.assertIn("Quer link ou endereço?", r)
         for lixo in ("Criminoso", "prejuízo", "R$ 700", "Diário do Aço",
                      "subtraídos"):
             self.assertNotIn(lixo, r)
@@ -76,10 +75,9 @@ class V11(unittest.TestCase):
             pesquisar=lambda c: resultados.pop(0),
             formatar=formatar_dump,
             buscar_local=lambda termo, cidade: LOJAS)
-        self.assertIn("Joalheria Central de Ipatinga MG", r)
-        self.assertIn("colar de ouro", r)
-        self.assertIn("Fonte: https://exemplo.com/joalheria-central", r)
-        self.assertIn("sem preço conferido", r)
+        self.assertIn("Joalheria Central: sem preço conferido", r)
+        self.assertNotIn("https://", r)
+        self.assertIn("Quer link ou endereço?", r)
         self.assertNotIn("Criminoso", r)
         self.assert_sem_dump(r)
 
@@ -91,8 +89,9 @@ class V11(unittest.TestCase):
                           "por R$ 1.299,00, endereço no centro.")}
         r = zf.responder(FRASE, pesquisar=lambda c: dict(res),
                          formatar=formatar_dump)
-        self.assertIn("R$ 1.299,00", r)
-        self.assertIn("Fonte: https://exemplo.com/ouro-vale", r)
+        self.assertIn("Joalheria Ouro Vale: R$ 1.299,00", r)
+        self.assertNotIn("https://", r)
+        self.assertIn("Quer link ou endereço?", r)
         self.assertNotIn("sem preço conferido", r)
         self.assert_sem_dump(r)
 
@@ -116,7 +115,7 @@ class V11(unittest.TestCase):
         self.assertNotIn("Criminoso", r)
         self.assertIn("Joalheria Central", r)
         self.assertIn("sem preço conferido", r)
-        self.assertIn("Ipatinga MG", r)
+        self.assertIn("Quer link ou endereço?", r)
         self.assert_sem_dump(r)
 
     def test_patinho_alias_interno_saida_ipatinga(self):

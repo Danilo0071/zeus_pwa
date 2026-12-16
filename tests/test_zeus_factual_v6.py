@@ -28,8 +28,9 @@ class V6(unittest.TestCase):
             formatar=lambda r: "DETALHE TECNICO HTTP 432",
             buscar_local=lambda cidade: LOJAS)
         self.assertEqual(len(vistas), 5)  # v7: 3 web + marketplace + instagram
-        self.assertIn("Joalheria Teste", r)
-        self.assertIn("Ipatinga MG", r)
+        self.assertIn("Joalheria Teste: sem preço conferido", r)
+        self.assertIn("Quer link ou endereço?", r)
+        self.assertNotIn("http", r)
         self.assertIn("sem preço conferido", r)
         self.assertNotIn("HTTP", r); self.assertNotIn("motores", r)
         self.assertNotIn("R$", r)
@@ -50,7 +51,7 @@ class V6(unittest.TestCase):
         r = zf.responder("qual a cotação do dólar hoje?",
             pesquisar=lambda c: FALHA,
             formatar=lambda r: "DETALHE TECNICO HTTP 432 motores")
-        self.assertEqual(len(r.splitlines()), 2)
+        self.assertEqual(len(r.splitlines()), 1)
         self.assertNotIn("HTTP", r); self.assertNotIn("motores", r)
 
     def test_osm_parse_sem_chave(self):

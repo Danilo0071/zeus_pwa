@@ -19,8 +19,9 @@ class TestClima(unittest.TestCase):
                 "qual a sensação térmica em Ipatinga agora?")
         self.assertIn("34,5", r)
         self.assertIn("Ipatinga, MG", r)
-        self.assertIn("Open-Meteo", r)
-        self.assertIn("14:30", r)
+        self.assertNotIn("Open-Meteo", r)  # v12: fonte so se pedir
+        self.assertNotIn("14:30", r)
+        self.assertEqual(len(r.splitlines()), 1)
         # 1 chamada so (forecast): padrao nao geocodifica
         self.assertEqual(g.call_count, 1)
         params = g.call_args[0][1]
@@ -41,7 +42,7 @@ class TestClima(unittest.TestCase):
         with mock.patch.object(zeus_clima, "_get_json",
                                side_effect=OSError("rede")):
             r = zeus_clima.responder("vai chover hoje?")
-        self.assertIn("falhou", r)
+        self.assertIn("Não conferi", r)
         self.assertNotIn("°C", r)
 
     def test_nao_clima_none(self):
@@ -84,7 +85,8 @@ class TestFactual(unittest.TestCase):
                 res["url"], res["trecho"], res["sha256"]))
         self.assertIn("Selic", visto["consulta"])
         self.assertIn("13,75%", r)
-        self.assertIn("hash", r)
+        self.assertNotIn("hash", r)
+        self.assertIn("Quer o link?", r)
 
     def test_bitcoin_falha_erro_limpo_v6(self):
         r = zeus_factual.responder(
@@ -94,10 +96,10 @@ class TestFactual(unittest.TestCase):
                                  "motores": {}, "tentativas": []},
             formatar=lambda res: "Erro exato: %s | motores: brave erro"
             % res["erro"])
-        self.assertIn("Busquei", r)
+        self.assertIn("Não conferi", r)
         self.assertNotIn("429", r)  # v6: diagnostico so log
         self.assertNotIn("motores", r)
-        self.assertEqual(len(r.splitlines()), 2)
+        self.assertEqual(len(r.splitlines()), 1)
         self.assertNotIn("sem acesso", r.lower())
         self.assertNotIn("bloqueador", r.lower())
 
