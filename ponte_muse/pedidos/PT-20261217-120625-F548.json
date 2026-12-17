@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-120625-F548",
+  "criado_em": "2026-12-17T12:06:25-03:00",
+  "criado_ts": 1797519985.423756,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega BNBUSDT #6 1797519985",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, BNBUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "BNBUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 3.325282,
+    "trava_stop_usdt": 1.99198,
+    "pnl_marcado_liquido_posicao_usdt": 2.07098907,
+    "buffer_entrega_usdt": 0.079591,
+    "devolucao_pico_usdt": 1.254293,
+    "divergencia_trava_usdt": 0.079009,
+    "degrau": 1,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797519985,
+    "seq": 6
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
