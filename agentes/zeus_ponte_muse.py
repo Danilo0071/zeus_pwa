@@ -531,6 +531,7 @@ def validar_veredito(tipo, veredito, contexto=None):
         vaga = veredito.get("vaga")
         if vaga is None:
             return True, None, {"acao": acao, "vaga": None,
+                                "destravar": bool(veredito.get("destravar")),
                                 "motivo": _motivo(veredito.get("motivo"))}
         if not isinstance(vaga, dict):
             return False, "vaga nao e objeto", None
@@ -538,6 +539,7 @@ def validar_veredito(tipo, veredito, contexto=None):
         if not re.fullmatch(r"[A-Z0-9]{2,20}USDT", par):
             return False, "vaga.par invalido: %s" % par, None
         return True, None, {"acao": acao,
+                            "destravar": bool(veredito.get("destravar")),
                             "vaga": {"par": par,
                                      "motivo": _motivo(vaga.get("motivo"), 200)},
                             "motivo": _motivo(veredito.get("motivo"))}
