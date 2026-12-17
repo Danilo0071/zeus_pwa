@@ -47,6 +47,13 @@ _RE_CAMINHO_ARQ = re.compile(
 _RE_NOME_ARQ = re.compile(r"\b([A-Za-z0-9_]+\.(?:py|md))\b")
 _RE_PESQUISA_FONTE = re.compile(r"\b(pesquise|pesquisar|pesquisa)\b", re.I)
 MAX_LICOES = 30
+# Prova isolada R2 item 8 (17/12): rota deterministica disparada por
+# Buffy/Muse/Danilo. Sem LLM: chama o executor no processo do bot (o
+# unico que tem R2_* no ambiente) e comenta o JSON real.
+_RE_PROVA_R2 = re.compile(
+    r"(prova[ _-]?r2[ _-]?isolada|prova isolada( do)? item ?8|"
+    r"zeus_prova_r2_isolada)")
+_RE_CHAVE_R2 = re.compile(r"prova-isolada-item8/[A-Za-z0-9_./-]+")
 
 # Cerca por SENTIDO/ACAO, nao por palavra solta (14/12 11:53,
 # ordem Danilo: destravar gargalo). Mencionar trade/chave/gasto/
@@ -472,7 +479,7 @@ def _norm(t: str) -> str:
 
 
 def assinatura(corpo: str) -> str:
-    m = re.match(r"\s*\*\*(Muse|Manos|Toqi|Zeus|Danilo)\b[^*]*:\*\*",
+    m = re.match(r"\s*\*\*(Muse|Manos|Toqi|Zeus|Buffy|Danilo)\b[^*]*:\*\*",
                  corpo or "")
     return m.group(1) if m else "Danilo"
 
@@ -929,6 +936,11 @@ class AgenteEquipe:
             self._comentar(_pesq.formatar(_r_fonte), cid)
             return ("pesquisa_fonte" if _r_fonte.get("ok")
                     else "pesquisa_fonte_erro")
+        # Prova isolada R2 item 8: rota deterministica, sem LLM. So
+        # Buffy/Muse/Danilo; roda no processo do bot e comenta o JSON.
+        if autor in ("Buffy", "Muse", "Danilo") \
+                and _RE_PROVA_R2.search(_norm(corpo)):
+            return self._prova_r2_isolada(corpo, cid)
         # APROVADO da Muse: missao delegada mergeia sem CONFIRMAR
         # do Danilo (regra 13-14/12). Deterministico, sem LLM: a
         # autonomia prova a licao (ok/fonte/id), mergeia cercado e
@@ -1018,6 +1030,38 @@ class AgenteEquipe:
                                 "neste ciclo, respondo deterministico "
                                 "pra nao ficar em silencio."), cid)
         return "conversa"
+
+    def _prova_r2_isolada(self, corpo: str, cid=0) -> str:
+        """Executa a prova isolada R2 no processo do bot e comenta o JSON.
+
+        Nunca imprime credencial: o executor so devolve nomes de
+        variaveis ausentes, resultado da prova e chaves tocadas.
+        """
+        m = _RE_CHAVE_R2.search(corpo or "")
+        chave = (m.group(0).rstrip("/.") if m else
+                 "prova-isolada-item8/real/%d/contador" % int(time.time()))
+        try:
+            from agentes import zeus_prova_r2_isolada as mod
+        except Exception:
+            try:
+                import zeus_prova_r2_isolada as mod
+            except Exception as exc:  # noqa: BLE001
+                self._comentar(
+                    "Prova R2 indisponivel no processo do bot: %s: %s"
+                    % (type(exc).__name__, str(exc)[:200]), cid)
+                return "prova_r2_erro"
+        try:
+            rc, res = mod.executar(chave)
+        except Exception as exc:  # noqa: BLE001
+            self._comentar(
+                "Prova R2 falhou antes de concluir: %s: %s"
+                % (type(exc).__name__, str(exc)[:200]), cid)
+            return "prova_r2_erro"
+        saida = json.dumps(res, ensure_ascii=False, sort_keys=True)
+        self._comentar(
+            "Prova isolada R2 executada no processo do bot. rc=%s\n"
+            "```json\n%s\n```" % (rc, saida), cid)
+        return "prova_r2" if rc == 0 else "prova_r2_nao_ok"
 
     def _verificacao_licao_somente_leitura(self, corpo: str, cid=0) -> str:
         """Le alvo + inventario R2/B2 sem gravar; comenta SOMENTE
