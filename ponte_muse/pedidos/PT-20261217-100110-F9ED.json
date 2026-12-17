@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261217-100110-F9ED",
+  "criado_em": "2026-12-17T10:01:10-03:00",
+  "criado_ts": 1797512470.3288357,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +14.73 USDT = bruto +19.02 + taxas/funding -4.29\nAcerto 75% | ganho médio +1.64 | perda média -1.96\nPara empatar com esse payoff, o acerto precisa ser 55%\nTaxa média por trade 0.21 USDT | bruto médio por trade +0.95 USDT\nPor par/lado (pior → melhor): LTCUSDT SHORT: 1 trades, -2.65 | ENAUSDT LONG: 1 trades, -2.16 | SKYAIUSDT SHORT: 1 trades, -1.37 | BTCUSDT LONG: 2 trades, -1.31 | BNBUSDT LONG: 1 trades, +0.60 | WLDUSDT LONG: 3 trades, +1.09 | LINKUSDT LONG: 2 trades, +2.46 | TAOUSDT LONG: 2 trades, +2.48 | FILUSDT LONG: 2 trades, +2.78 | ZECUSDT LONG: 3 trades, +6.18 | CATIUSDT LONG: 2 trades, +6.64\nPor tipo de saída: STEP_TRAILING_TP 24x +30.30 | STOP_LOSS 14x -35.95 | TIMEOUT 1x +1.51 | n/d 1x -2.76\nRegimes que mais perdem: RSI quente (>=65) (19 trades, -25.22) | UTC 12-18h (20 trades, -26.07)\nRegimes que mais pagam: UTC 00-06h (20 trades, +17.89) | LONG (20 trades, +15.64)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=15, média +0.24; |score|>=3: n=61, média +0.13; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +14.73 USDT = bruto +19.02 + taxas/funding -4.29\nAcerto 75% | ganho médio +1.64 | perda média -1.96\nPara empatar com esse payoff, o acerto precisa ser 55%\nTaxa média por trade 0.21 USDT | bruto médio por trade +0.95 USDT\nPor par/lado (pior → melhor): LTCUSDT SHORT: 1 trades, -2.65 | ENAUSDT LONG: 1 trades, -2.16 | SKYAIUSDT SHORT: 1 trades, -1.37 | BTCUSDT LONG: 2 trades, -1.31 | BNBUSDT LONG: 1 trades, +0.60 | WLDUSDT LONG: 3 trades, +1.09 | LINKUSDT LONG: 2 trades, +2.46 | TAOUSDT LONG: 2 trades, +2.48 | FILUSDT LONG: 2 trades, +2.78 | ZECUSDT LONG: 3 trades, +6.18 | CATIUSDT LONG: 2 trades, +6.64\nPor tipo de saída: STEP_TRAILING_TP 24x +30.30 | STOP_LOSS 14x -35.95 | TIMEOUT 1x +1.51 | n/d 1x -2.76\nRegimes que mais perdem: RSI quente (>=65) (19 trades, -25.22) | UTC 12-18h (20 trades, -26.07)\nRegimes que mais pagam: UTC 00-06h (20 trades, +17.89) | LONG (20 trades, +15.64)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=15, média +0.24; |score|>=3: n=61, média +0.13; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:f5e301b814f1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
