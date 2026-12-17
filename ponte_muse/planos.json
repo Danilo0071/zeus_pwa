@@ -85,16 +85,16 @@
       "motivo": "HYPE LONG correcao zona baixa sem perseguir"
     },
     {
-      "par": "ZECUSDT",
+      "par": "WLDUSDT",
       "lado": "BUY",
-      "zona_min": 641.556665,
-      "zona_max": 646.063335,
-      "stop_pct": 1.62,
+      "zona_min": 0.19412,
+      "zona_max": 0.19548,
+      "stop_pct": 1.44,
       "tp_pct": 4.5,
       "margem_max_pct": 20,
       "vol_min": 0.85,
-      "expira_em": "2026-12-16T21:21:50-03:00",
-      "motivo": "ZEC LONG zona vigia score+3 vol1.77 RRliq2.56 stop1.62 tp4.50 funding+0.0100 neutro; so na zona sem perseguir acima de 646.06"
+      "expira_em": "2026-12-17T18:00:00-03:00",
+      "motivo": "WLD LONG fresco melhor segunda zona 0.19412-0.19548 entrada so zona"
     }
   ]
 }
