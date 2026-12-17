@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-204642-8E8C",
+  "criado_em": "2026-12-17T20:46:42-03:00",
+  "criado_ts": 1797551202.5284526,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida GRASSUSDT #173 1797551202",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, GRASSUSDT): STEP_TRAILING_TP — degrau 0 travado em +2.24 USDT líquidos (pnl líquido +2.0197, pico +3.6217, buffer entrega 0.1550)",
+  "dados": {
+    "simbolo": "GRASSUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +2.24 USDT líquidos (pnl líquido +2.0197, pico +3.6217, buffer entrega 0.1550)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.01967656,
+    "preco_saida": 0.298,
+    "qtd": 1040.4,
+    "evento": "saida",
+    "ts": 1797551202,
+    "seq": 173
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
