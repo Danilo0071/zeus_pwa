@@ -1,0 +1,1 @@
+```json\n{\n  "rc": 0,\n  "ok": true,\n  "limpo": true,\n  "ausencia_confirmada": true,\n  "readback_registro_ok": true,\n  "hash_presente": true,\n  "backend": "r2",\n  "chaves": {\n    "prefixo": "prova-isolada-item8/"\n  }\n}\n```
