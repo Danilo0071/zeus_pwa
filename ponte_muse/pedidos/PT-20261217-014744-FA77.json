@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-014744-FA77",
+  "criado_em": "2026-12-17T01:47:44-03:00",
+  "criado_ts": 1797482864.0523472,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XRPUSDT #102 1797482864",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XRPUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: XRPUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.311 zona 6.8-6.9 dist +5.96% | SELL FARTCOINUSDT preco_demo 0.0681 zona 0.05",
+  "dados": {
+    "preco": null,
+    "simbolo": "XRPUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: XRPUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.311 zona 6.8-6.9 dist +5.96% | SELL FARTCOINUSDT preco_demo 0.0681 zona 0.0595-0.06 dist +13.50% | SELL LTCUSDT preco_demo 40.1 zona 41.4-42.2 dist +3.24% | BUY NEARUSDT preco_demo 2.299 zona 2.269-2.285 dist +0.61% | BUY FILUSDT preco_demo 0.4058 zona 0.389532-0.392268 dist +3.45% | BUY 1000PEPEUSDT preco_demo 0.0038158 zona 0.00345-0.00348 dist +9.65% | BUY HYPEUSDT preco",
+    "job_id": "PLANO-XRPUSDT-1797482842",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797482864,
+    "seq": 102
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
