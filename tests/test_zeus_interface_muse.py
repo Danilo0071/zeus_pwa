@@ -11,9 +11,10 @@ def test_casca_barra_inferior_e_dois_pontinhos():
     html = (ROOT / "zeus-app.html").read_text()
     assert "zeus-interface.js" in html
 
-def test_menu_so_spotify_e_teste_chave():
+def test_menu_spotify_conectores_wifi_e_teste_chave():
+    # Danilo 17/12: Conectores e Wi-Fi dentro do menu (=), nada solto.
     js = (ROOT / "zeus-interface.js").read_text()
-    assert js.count('className = "zi-item"') == 2
+    assert js.count('className = "zi-item"') == 4
 
 def test_nativo_mesma_interface():
     swift = (ROOT / "ios/Zeus/Sources/ContentView.swift").read_text()
@@ -25,6 +26,6 @@ def test_nativo_mesma_interface():
 
 if __name__ == "__main__":
     test_casca_barra_inferior_e_dois_pontinhos()
-    test_menu_so_spotify_e_teste_chave()
+    test_menu_spotify_conectores_wifi_e_teste_chave()
     test_nativo_mesma_interface()
     print("3/3 PASS")
