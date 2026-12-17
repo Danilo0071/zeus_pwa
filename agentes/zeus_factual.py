@@ -233,9 +233,12 @@ def _texto_curto(texto, limite=210):
     linhas=[]
     for linha in t.splitlines():
         linha=re.sub(r"\s+"," ",linha).strip(" -•\t")
-        if linha and _norm(linha) not in (
+        # v22: linha que vira so rotulo (URL apagada acima)
+        # nao sai: "Marketplace: Instagram:" vazio (17/12 12:12).
+        if linha and _norm(linha).rstrip(":").strip() not in (
                 "fonte conferida","busca publica","resultado",
-                "resultados","aqui esta","aqui estao"):
+                "resultados","aqui esta","aqui estao","marketplace",
+                "instagram","link","fonte","source"):
             linhas.append(linha)
     t=" ".join(linhas)
     t=re.sub(r"\s+([,.;:!?])",r"\1",t).strip()
@@ -258,7 +261,17 @@ def _nome_curto(nome, fallback=""):
     return nome or fallback
 
 def _extrair_precos(texto):
-    return re.findall(r"R\$\s?[\d.]+(?:,\d{2})?",str(texto or ""))
+    # v22: R$0/R$1 de snippet nao e preco conferido.
+    out=[]
+    for preco in re.findall(r"R\$\s?[\d.]+(?:,\d{2})?",str(texto or "")):
+        try:
+            valor=float(preco.replace("R$","").strip()
+                        .replace(".","").replace(",","."))
+        except Exception:
+            continue
+        if valor>=10 and preco not in out:
+            out.append(preco)
+    return out
 
 def _extrair_telefones(texto):
     achados=re.findall(
@@ -429,6 +442,10 @@ def compactar_resposta_curta(pergunta,resposta):
     # curta inteira; guard nao compacta nem soma oferta de
     # link/endereco (duplicava a oferta no timeout do ouro).
     if "quer que eu tente de novo" in _norm(texto):
+        # v22: falha com links preenchidos sai inteira; _texto_curto
+        # apagava URL e deixava "Marketplace: Instagram:" vazio.
+        if "http" in texto:
+            return limpar_saida_cidade(texto)
         return _texto_curto(texto,180)
     # Codigo inteiro nao despeja se nao pediu mostrar no chat.
     if "```" in texto and not _pediu(pergunta,"mostra","mostre",
@@ -524,6 +541,36 @@ def _overpass_paralelo(get,q,timeout):
         raise RuntimeError("overpass espelhos falharam %r"%(caixa.get("erros"),))
     return caixa["dados"]
 
+def _nominatim_locais(termo,cidade,get,timeout):
+    """v22: Overpass morto (502/non-JSON 17/12) -> Nominatim
+    q=<termo> <cidade>. Nome/endereco/telefone so da fonte."""
+    try:
+        dados=_osm_chamar(get,"https://nominatim.openstreetmap.org/search",
+                {"q":"%s %s"%(termo,cidade),"format":"json","limit":10,
+                 "addressdetails":1,"extratags":1},timeout=timeout)
+    except Exception as exc:
+        log.warning("N::NOMINATIM=falhou erro=%r",exc)
+        return []
+    out=[]
+    for el in dados or []:
+        nome=str(el.get("name") or "").strip()
+        if not nome:
+            nome=str(el.get("display_name") or "").split(",")[0].strip()
+        if not nome:
+            continue
+        extra=el.get("extratags") or {}
+        item={"nome":limpar_saida_cidade(nome),
+              "endereco":limpar_saida_cidade(
+                  el.get("display_name") or ""),
+              "telefone":(extra.get("contact:phone") or extra.get("phone")
+                          or extra.get("contact:mobile") or ""),
+              "fonte":limpar_saida_cidade(
+                  "https://www.openstreetmap.org/%s/%s"
+                  %(el.get("osm_type","node"),el.get("osm_id","")))}
+        if item not in out:
+            out.append(item)
+    return out[:10]
+
 def buscar_joalherias_osm(cidade="Ipatinga MG",get=None,timeout=4.0):
     """Nominatim (geocode) + Overpass shop=jewellery, sem chave.
     Devolve [{nome,endereco,fonte}] ou [] — nunca inventa."""
@@ -547,7 +594,7 @@ def buscar_joalherias_osm(cidade="Ipatinga MG",get=None,timeout=4.0):
         dados=_overpass_paralelo(get,q,timeout)
     except Exception as exc:
         log.warning("N::OSM=falhou erro=%r",exc)
-        return []
+        return _nominatim_locais("joalheria",cidade,get,timeout)
     out=[]
     for el in (dados or {}).get("elements",[]):
         tags=el.get("tags") or {}
@@ -864,7 +911,7 @@ def buscar_locais_osm(termo,cidade="Ipatinga MG",get=None,timeout=4.0):
         dados=_overpass_paralelo(get,q,timeout)
     except Exception as exc:
         log.warning("N::OSM=falhou erro=%r",exc)
-        return []
+        return _nominatim_locais(termo,cidade,get,timeout)
     out=[]
     for el in (dados or {}).get("elements",[]):
         tags=el.get("tags") or {}
@@ -1723,7 +1770,9 @@ def _parse_brave(pagina):
     out=[]
     for bloco in re.split(r'result-wrapper',pagina or "")[1:]:
         tit=re.search(r'search-snippet-title[^>]*>(.*?)</div>',bloco,re.S)
-        snip=re.search(r'snippet-description[^>]*>(.*?)</div>',bloco,re.S)
+        # v22: markup atual generic-snippet/snippet-content;
+        # snippet-description sumiu (0 na pagina real 17/12).
+        snip=re.search(r'(?:generic-snippet|snippet-content|snippet-description)[^>]*>(.*?)</div>\s*(?:</div>|<!--)',bloco,re.S) or re.search(r'(?:generic-snippet|snippet-content|snippet-description)[^>]*>(.*)',bloco[:4000],re.S)
         cite=re.search(r'<cite[^>]*>(.*?)</cite>',bloco,re.S)
         titulo=_limpar_html(tit.group(1)) if tit else ""
         trecho=_limpar_html(snip.group(1)) if snip else ""
@@ -1776,18 +1825,30 @@ def buscar_web_rapida(consulta,timeout=4.0,get_texto=None):
             log.warning("N::WEB_RAPIDA=falhou url=%s erro=%r",url.split("?")[0],exc)
             return []
     tarefas=[_iniciar_tarefa(lambda u=u,p=p:_uma(u,p)) for u,p in fontes]
+    # v22: coleta TODOS os motores no timeout e mescla/dedup,
+    # priorizando telefone/preco. First-nonempty fazia Bing
+    # (~0,8s sem telefone) vencer Brave (~2,7s com telefones).
     limite=_time.monotonic()+timeout+0.5
-    while _time.monotonic()<limite:
-        vivas=False
-        for thread,caixa in tarefas:
-            if thread.is_alive(): vivas=True
-            elif caixa.get("valor"): return caixa["valor"]
-        if not vivas: break
+    while _time.monotonic()<limite and any(t.is_alive() for t,_ in tarefas):
+        # ja tem telefone/preco e so falta motor lento: nao espera tudo
+        prontos=[c.get("valor") or [] for t,c in tarefas if not t.is_alive()]
+        if any(_extrair_telefones("%s %s"%(r.get("titulo") or "",r.get("trecho") or ""))
+               or _extrair_precos("%s %s"%(r.get("titulo") or "",r.get("trecho") or ""))
+               for lista in prontos for r in lista):
+            # da uma folga curta p/ mesclar, depois entrega
+            _time.sleep(0.4)
+            break
         _time.sleep(0.03)
+    mesclado=[]; vistos=set()
     for thread,caixa in tarefas:
-        if not thread.is_alive() and caixa.get("valor"):
-            return caixa["valor"]
-    return []
+        for r in (caixa.get("valor") or []):
+            chave=_norm(r.get("url") or "") or _norm(r.get("titulo") or "")
+            if chave and chave not in vistos:
+                vistos.add(chave); mesclado.append(r)
+    mesclado.sort(key=lambda r:0 if (
+        _extrair_telefones("%s %s"%(r.get("titulo") or "",r.get("trecho") or ""))
+        or _extrair_precos("%s %s"%(r.get("titulo") or "",r.get("trecho") or ""))) else 1)
+    return mesclado[:24]
 def buscar_noticias_rapida(consulta,timeout=4.0,get_texto=None):
     """Google News RSS direto: manchetes curtas com fonte."""
     get_texto=get_texto or _http_texto
@@ -1890,6 +1951,9 @@ def _resposta_web_rapida(texto,resultados):
                     _extrair_precos("%s %s"%(r.get("titulo") or "",
                                             r.get("trecho") or ""))
                     for r in resultados):
+                continue
+            tels=_extrair_telefones(linha)
+            if tels and any(t in _extrair_telefones(x) for x in linhas for t in tels):
                 continue
             if linha not in linhas:
                 linhas.append(linha)
@@ -2021,6 +2085,15 @@ def _responder_rapido_v18(texto,pesquisar=None,formatar=None,
         consulta2="%s 24 horas %s telefone"%(termo,cidade)
         tarefas["web2"]=_iniciar_tarefa(
             lambda: buscar_web_rapida(consulta2))
+    if intencao=="loja_preco" and pesquisar is None and buscar_web is None:
+        # v22: 2a rodada paralela com variante (preco/telefone),
+        # sem fila sequencial generica estourando o prazo.
+        variantes=[v for v in variantes_busca_local(texto)
+                   if _norm(v)!=_norm(consulta)]
+        consulta2=(variantes[0] if variantes
+                   else "%s %s preço telefone"%(termo,cidade))
+        tarefas["web2"]=_iniciar_tarefa(
+            lambda: buscar_web_rapida(consulta2))
     # Espera curta pelas fontes (cada uma timeout 4s); quem
     # entregar util primeiro forma a resposta.
     limite=_time_mod.time()+4.0
@@ -2055,6 +2128,12 @@ def _responder_rapido_v18(texto,pesquisar=None,formatar=None,
     for nome,(thread,caixa) in tarefas.items():
         if nome not in resultados and not thread.is_alive():
             resultados[nome]=caixa.get("valor")
+    # v22: mescla web+web2 (dedup) antes de decidir.
+    if resultados.get("web") and resultados.get("web2"):
+        vistos={_norm(r.get("url") or "") for r in resultados["web"]}
+        resultados["web"]=list(resultados["web"])+[
+            r for r in resultados["web2"]
+            if _norm(r.get("url") or "") not in vistos]
     # Web com telefone/preco/manchete util vence OSM sem dado.
     for nome in ("web","web2"):
         if resultados.get(nome):
@@ -2497,7 +2576,9 @@ def aplicar_guard(pergunta, resposta, pesquisar=None, formatar=None, agora=None,
                 _texto_followup(pergunta,ctx_retry)
                 if ctx_retry else pergunta,
                 ctx_retry)
-        return _texto_curto(limpar_saida_usuario(resposta),180)
+        limpa=limpar_saida_usuario(resposta)
+        # v22: links preenchidos da falha nao sao apagados.
+        return limpa if "http" in limpa else _texto_curto(limpa,180)
     comercio_errado = bool(
         (eh_intencao_compra_preco(pergunta)
          or eh_followup_contexto(pergunta,chat_id))
