@@ -5,7 +5,7 @@ on:
     paths: ["ios/**", ".github/workflows/build-zeus-ipa.yml"]
 jobs:
   ipa:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Instalar XcodeGen
