@@ -37,16 +37,16 @@
       "motivo": "LTC SELL so repique alto rejeitado perto topo 42,84; EMA200+5,87 vol1,46 funding+0,007 RRliq3,12; catalisador cLTC contra short, margem normal e nao perseguir 40,37"
     },
     {
-      "par": "ENAUSDT",
+      "par": "NEARUSDT",
       "lado": "BUY",
-      "zona_min": 0.097,
-      "zona_max": 0.0984,
-      "stop_pct": 3.0,
-      "tp_pct": 8.2,
-      "margem_max_pct": 40,
+      "zona_min": 2.269,
+      "zona_max": 2.285,
+      "stop_pct": 1.20,
+      "tp_pct": 4.50,
+      "margem_max_pct": 20,
       "vol_min": 0.85,
       "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "ENA LONG correcao suporte; respeitar cooldown/anti-spam pos-stop; melhor setup margem grande R0,30"
+      "motivo": "NEAR LONG zona 2.269-2.285; entrada so na zona sem perseguir"
     },
     {
       "par": "FILUSDT",
