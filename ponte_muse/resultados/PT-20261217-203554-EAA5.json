@@ -1,0 +1,12 @@
+{
+  "job_id": "PT-20261217-203554-EAA5",
+  "status": "ok",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "ID EMA contra liquidez baixa",
+    "destravar": false
+  },
+  "arquivo": "ponte_muse/resultados/PT-20261217-203554-EAA5.json",
+  "missao": "vigia"
+}
