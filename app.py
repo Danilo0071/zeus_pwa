@@ -11818,6 +11818,19 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 with st.sidebar:
+    # ITEM 33 — avatar persistente na aba lateral (drawer), igual a
+    # Muse: fica no topo da sidebar em todo rerun, mesmo com a
+    # conversa/historico fechado. Estado vem da fase REAL da voz.
+    try:
+        from agentes.zeus_avatar_drawer import estado_de as _zd_estado, html_drawer as _zd_html
+        _zd_voz = st.session_state.get("voz_ao_vivo") or {}
+        components.html(_zd_html(_zd_estado(
+            _zd_voz.get("fase") or _zd_voz.get("estado") or _zd_voz.get("status"),
+            ativo=bool(_zd_voz.get("ativo")),
+            tem_audio=bool(st.session_state.get("avatar_audio")))),
+            height=215, scrolling=False)
+    except Exception:
+        pass  # drawer nunca derruba o app
     st.header("⚙️ Configuração")
     theme_name = st.selectbox("🎨 Interface", list(THEMES.keys()), index=0, key="zeus_theme_selector_main")
     # CORREÇÃO DO ERRO StreamlitWidgetAlreadyInstantiatedError:
