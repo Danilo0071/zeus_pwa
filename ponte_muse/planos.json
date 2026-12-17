@@ -13,16 +13,16 @@
       "motivo": "LINK LONG correcao suporte; catalisador NYSE dados tempo real DataLink 15/12; preco 6,76 abaixo zona, esperar reclaim sem perseguir; vol>=0,85 funding ok RR>=1,8"
     },
     {
-      "par": "FARTCOINUSDT",
-      "lado": "SELL",
-      "zona_min": 0.0595,
-      "zona_max": 0.06,
+      "par": "BNBUSDT",
+      "lado": "BUY",
+      "zona_min": 433.32,
+      "zona_max": 436.36,
       "stop_pct": 1.2,
-      "tp_pct": 4.5,
+      "tp_pct": 3.69,
       "margem_max_pct": 20,
       "vol_min": 0.85,
       "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "FARTCOIN SELL alto +8,30% EMA200 +3,28 sem catalisador; vol1,79 funding+0,005 RRliq3,22; so spread demo<=0,150"
+      "motivo": "BNB LONG zona 433,32-436,36 vol>=0,85 funding neutro RRliq2,76; entrada so na zona gates frescos sem perseguir"
     },
     {
       "par": "LTCUSDT",
