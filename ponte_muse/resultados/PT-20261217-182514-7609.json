@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261217-182514-7609",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "BUY no ETHUSDT contra a tendencia maior: 1d em baixa de 4,2% e contexto de 100h em queda, com alta de apenas 0,2% no 4h e volume de 0,68x a media; apesar do score 70,5, falta confirmacao para ocupar vaga."
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-17T18:38:00-03:00"
+}
