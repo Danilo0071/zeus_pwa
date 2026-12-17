@@ -77,6 +77,13 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         Task { await enviar(comando) }
     }
 
+    /// Texto digitado na barra inferior / menu (Spotify, teste de chave).
+    func enviar(texto: String) {
+        transcricao = texto
+        estado = "trabalhando"
+        Task { await enviar(texto) }
+    }
+
     private func enviar(_ comando: String) async {
         guard let url = URL(string: endpoint), !endpoint.isEmpty else {
             falar("Ouvi: \(comando). Configure o endereço do Zeus no app para eu responder completo.")
