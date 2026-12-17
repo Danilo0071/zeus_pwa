@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-080242-ACDB",
+  "criado_em": "2026-12-17T08:02:42-03:00",
+  "criado_ts": 1797505362.7987182,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LINKUSDT #204 1797505362",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LINKUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2: BUY LINKUSDT preco_demo 7.454 zona 6.8-6.9 dist +8.03% | SELL LTCUSDT preco_demo 40.44 zona 41.4-42.2 dist +2.37% | BUY NEARUSDT preco_demo 2.322 zona 2.269",
+  "dados": {
+    "preco": null,
+    "simbolo": "LINKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2: BUY LINKUSDT preco_demo 7.454 zona 6.8-6.9 dist +8.03% | SELL LTCUSDT preco_demo 40.44 zona 41.4-42.2 dist +2.37% | BUY NEARUSDT preco_demo 2.322 zona 2.269-2.285 dist +1.62% | BUY FILUSDT preco_demo 0.4215 zona 0.389532-0.392268 dist +7.45% | BUY 1000PEPEUSDT preco_demo 0.0037562 zona 0.00345-0.00348 dist +7.94% | BUY ZECUSDT preco_demo 663.99 zona 656.3-660.92 dist +0.46% | BUY WLDUSDT preco_demo 0.2038 zona 0.19412-0.19548 dist +4.26%",
+    "job_id": "PLANO-LINKUSDT-1797505338",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797505362,
+    "seq": 204
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
