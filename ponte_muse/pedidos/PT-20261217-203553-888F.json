@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261217-203553-888F",
+  "criado_em": "2026-12-17T20:35:53-03:00",
+  "criado_ts": 1797550553.2889028,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial UNIUSDT #169 1797550553",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, UNIUSDT): ",
+  "dados": {
+    "simbolo": "UNIUSDT",
+    "qtd_executado": 37.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.740076371238,
+    "fracao_restante": 0.5,
+    "stop_usdt": 1.1305205,
+    "evento": "parcial",
+    "ts": 1797550553,
+    "seq": 169
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
