@@ -207,6 +207,10 @@ except Exception:
 # modulo, o modo ao vivo fica indisponivel e o resto do app
 # continua igual.
 try:
+    from agentes import zeus_voz_rapida as _voz_rapida
+except Exception:
+    _voz_rapida = None
+try:
     from agentes import zeus_voz_ao_vivo as _voz_ao_vivo
 except Exception:
     try:
@@ -6395,7 +6399,7 @@ const ZEUS_MUSE_MOUTH = { x: 0.500, y: 0.214, hw: 0.030, mh: 0.022 };
 const ZEUS_MUSE_BOLT = { x: 0.348, y: 0.741, r: 0.075 };
 let zeusMuseTap = 0, zeusMuseTapN = 0;
 const ZEUS_MUSE_FRASES = ["Sim, Danilo?", "Às ordens!", "Pode falar, Danilo."];
-const STATE_TXT = { idle: "ONLINE", listening: "OUVINDO", thinking: "PROCESSANDO", speaking: "FALANDO" };
+const STATE_TXT = { idle: "ONLINE", listening: "OUVINDO", thinking: "TRABALHANDO 💻", speaking: "FALANDO" };
 const statusEl = document.getElementById("status"), input = document.getElementById("userInput"), micBtn = document.getElementById("micBtn"), voiceSel = document.getElementById("voiceSel");
 
 function setState(s) { state = s; renderStatus(); }
@@ -6549,6 +6553,9 @@ document.getElementById("sendBtn").addEventListener("click", function () { unloc
 input.addEventListener("keydown", function (e) { if (e.key === "Enter") { unlockAudio(); sendText(input.value); } });
 
 const player = new Audio(); player.setAttribute("playsinline", "");
+let lipAmp=0,lipAnalyser=null;
+try{const _ac=new (window.AudioContext||window.webkitAudioContext)();const _src=_ac.createMediaElementSource(player);lipAnalyser=_ac.createAnalyser();lipAnalyser.fftSize=256;_src.connect(lipAnalyser);lipAnalyser.connect(_ac.destination);}catch(e){}
+function lipNivel(){if(!lipAnalyser||player.paused){lipAmp*=0.7;return lipAmp;}const d=new Uint8Array(lipAnalyser.frequencyBinCount);lipAnalyser.getByteTimeDomainData(d);let m=0;for(let i=0;i<d.length;i++){const v=Math.abs(d[i]-128)/128;if(v>m)m=v;}lipAmp=lipAmp*0.55+m*0.45;return lipAmp;}
 let unlocked = false;
 const SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
 function unlockAudio() {
@@ -7485,7 +7492,7 @@ function drawZeusCyber(t) {
   // --- Boca que FALA (a mandíbula e a barba descem junto) ---
   const my = fy + FH * 0.28, MW = FW * 0.30;
   let openM;
-  if (sp) openM = 0.15 + 0.85 * Math.abs(Math.sin(t * 11) * Math.sin(t * 4.7 + 1));
+  if (sp) { const _a=(typeof lipNivel==="function")?lipNivel():0; openM = _a>0.03 ? Math.min(1,0.08+_a*1.6) : 0.15+0.5*Math.abs(Math.sin(t*11)); }
   else if (ls) openM = 0.22;
   else if (th) openM = 0.03;
   else openM = 0.06 + 0.02 * Math.sin(t * 1.6);
@@ -8531,7 +8538,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
         if "voz_ao_vivo" not in _ss:
             _ss["voz_ao_vivo"] = _voz_ao_vivo.novo_estado()
         _est = _ss["voz_ao_vivo"]
-        if st.button("💬 Conversar" if not _est["ativo"] else "⏹️ Parar conversa",
+        if st.button("📞 Conversar por voz" if not _est["ativo"] else "⏹️ Parar conversa",
                      key="voz_ao_vivo_toggle"):
             _voz_ao_vivo.alternar(_est)
             st.rerun()
@@ -8637,7 +8644,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                         _tr = transcrever_audio
                     _r = _voz_ao_vivo.executar_turno(
                         _est, _filt["audio"], _filt["mime"],
-                        transcrever=_tr, processar=processar_prompt,
+                        transcrever=_tr, processar=(lambda _t: _voz_rapida.processar_rapido(_t, processar_prompt)[0]) if _voz_rapida else processar_prompt,
                         # B4 (N1 da voz ao vivo): manter o adaptador_tts do
                         # P4 (PR-prep app.py:6731-6736) — com TTS do
                         # navegador, cada turno sintetizaria Edge a toa
