@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261217-202640-49D7",
+  "criado_em": "2026-12-17T20:26:40-03:00",
+  "criado_ts": 1797550000.7060127,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven GRASSUSDT #168 1797550000",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, GRASSUSDT): ",
+  "dados": {
+    "simbolo": "GRASSUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 1.0809224217724,
+    "stop_usdt": 0.37491850000000004,
+    "r_usdt": 3.749185,
+    "pico_pnl": 1.080922,
+    "evento": "breakeven",
+    "ts": 1797550000,
+    "seq": 168
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
