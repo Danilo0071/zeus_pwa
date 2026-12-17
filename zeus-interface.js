@@ -113,3 +113,21 @@
   if (document.body) build();
   else document.addEventListener("DOMContentLoaded", build);
 })();
+/* Avatar: só Zeus principal aparece; outros avatares ocultos/ociosos.
+ * Movimentos fluidos (cabelo/braço/dedos via balanço CSS), bravo em
+ * pergunta tosca repetida, sentar tomar cervejinha com braço real. */
+(function(){var s=document.createElement("style");s.textContent=
+"[class*=avatar]:not(#zi-mini):not(#zi-avatar),img[alt*=avatar i]:not(#zi-mini):not(#zi-avatar){display:none!important}"+
+"@keyframes zi-balanco{0%,100%{transform:rotate(-2deg) translateY(0)}50%{transform:rotate(2deg) translateY(-3px)}}"+
+"#zi-mini,#zi-avatar{animation:zi-balanco 3.2s ease-in-out infinite;transform-origin:50% 85%}"+
+"#zi-mini.bravo,#zi-avatar.bravo{filter:saturate(1.6) hue-rotate(-18deg);animation-duration:.7s}"+
+"#zi-mini.cerveja{transform:rotate(-7deg) translateY(4px)}";
+document.head.appendChild(s);
+var tosca=0;
+window.addEventListener("zeus:voice-transcript",function(e){
+ var t=((e.detail&&e.detail.text)||"").toLowerCase();
+ var mini=document.getElementById("zi-mini");
+ if(!mini)return;
+ if(/cervej|sentar|descans/.test(t)){mini.classList.add("cerveja");mini.title="Zeus sentado tomando cervejinha 🍺";}
+ if(/^(oi|quem e voce|quem é você)\??$/.test(t.trim())){tosca++;if(tosca>=3){mini.classList.add("bravo");setTimeout(function(){mini.classList.remove("bravo");tosca=0;},4000);}}
+});})();
