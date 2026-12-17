@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-082834-FB0E",
+  "criado_em": "2026-12-17T08:28:34-03:00",
+  "criado_ts": 1797506914.8245718,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ALGOUSDT #207 1797506914",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ALGOUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: ALGOUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.467 zona 6.8-6.9 dist +8.22% | SELL LTCUSDT preco_demo 40.72 zona 41.4-42.2",
+  "dados": {
+    "preco": null,
+    "simbolo": "ALGOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: ALGOUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.467 zona 6.8-6.9 dist +8.22% | SELL LTCUSDT preco_demo 40.72 zona 41.4-42.2 dist +1.67% | BUY NEARUSDT preco_demo 2.324 zona 2.269-2.285 dist +1.71% | BUY FILUSDT preco_demo 0.4211 zona 0.389532-0.392268 dist +7.35% | BUY 1000PEPEUSDT preco_demo 0.0037819 zona 0.00345-0.00348 dist +8.68% | BUY ZECUSDT preco_demo 661.83 zona 656.3-660.92 dist +0.14% | BUY WLDUSDT preco_demo",
+    "job_id": "PLANO-ALGOUSDT-1797506883",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797506914,
+    "seq": 207
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
