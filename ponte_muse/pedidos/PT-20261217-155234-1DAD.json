@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-155234-1DAD",
+  "criado_em": "2026-12-17T15:52:34-03:00",
+  "criado_ts": 1797533554.2471101,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LPTUSDT #67 1797533554",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LPTUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: LPTUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.618 zona 6.8-6.9 dist +10.41% | BUY BNBUSDT preco_demo 445.25 zona 433.32-43",
+  "dados": {
+    "preco": null,
+    "simbolo": "LPTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: LPTUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.618 zona 6.8-6.9 dist +10.41% | BUY BNBUSDT preco_demo 445.25 zona 433.32-436.36 dist +2.04% | BUY NEARUSDT preco_demo 2.343 zona 2.269-2.285 dist +2.54% | BUY FILUSDT preco_demo 0.4479 zona 0.389532-0.392268 dist +14.18% | BUY 1000PEPEUSDT preco_demo 0.0039028 zona 0.00345-0.00348 dist +12.15% | BUY ALGOUSDT preco_demo 0.10364 zona 0.0968-0.0982 dist +5.54% | BUY WLDUSDT p",
+    "job_id": "PLANO-LPTUSDT-1797533523",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797533554,
+    "seq": 67
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
