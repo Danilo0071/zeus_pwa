@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-004531-03CA",
+  "criado_em": "2026-12-17T00:45:31-03:00",
+  "criado_ts": 1797479131.717959,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BTCUSDT #83 1797479131",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BTCUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: BTCUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.238 zona 6.8-6.9 dist +4.90% | SELL FARTCOINUSDT preco_demo 0.0663 zona 0.05",
+  "dados": {
+    "preco": null,
+    "simbolo": "BTCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: BTCUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.238 zona 6.8-6.9 dist +4.90% | SELL FARTCOINUSDT preco_demo 0.0663 zona 0.0595-0.06 dist +10.50% | SELL LTCUSDT preco_demo 40.22 zona 41.4-42.2 dist +2.93% | BUY ENAUSDT preco_demo 0.1049 zona 0.097-0.0984 dist +6.61% | BUY FILUSDT preco_demo 0.4036 zona 0.389532-0.392268 dist +2.89% | BUY 1000PEPEUSDT preco_demo 0.0038017 zona 0.00345-0.00348 dist +9.24% | BUY HYPEUSDT pre",
+    "job_id": "PLANO-BTCUSDT-1797479103",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797479131,
+    "seq": 83
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
