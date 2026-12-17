@@ -1,0 +1,40 @@
+name: buffy-prova-isolada-r2
+on:
+  push:
+    branches: [ buffy/item8-prova-r2 ]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Executar prova isolada R2 e comentar na 157
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          out=$(PYTHONPATH=.:agentes python3 -m agentes.zeus_prova_r2_isolada --chave prova-isolada-item8/real/20261217-gh/contador)
+          rc=$?
+          set -e
+          python3 - "$out" "$rc" <<'PY'
+          import json, subprocess, sys
+          out = sys.argv[1]
+          rc = int(sys.argv[2])
+          try:
+              data = json.loads(out)
+          except Exception:
+              data = {"saida_bruta": out[:800]}
+          body = ("**Buffy (GitHub Actions, branch temporaria `buffy/item8-prova-r2`):** prova isolada R2\n\n"
+                  "rc=%d\n```json\n%s\n```" % (rc, json.dumps(data, ensure_ascii=False, sort_keys=True)))
+          open("body.txt", "w").write(body)
+          subprocess.run(["gh", "issue", "comment", "157", "-R", "Danilo0071/zeus_pwa", "-F", "body.txt"], check=True)
+          PY
