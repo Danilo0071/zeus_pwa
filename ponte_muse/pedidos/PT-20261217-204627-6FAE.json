@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-204627-6FAE",
+  "criado_em": "2026-12-17T20:46:27-03:00",
+  "criado_ts": 1797551187.7351675,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega GRASSUSDT #172 1797551187",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, GRASSUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "GRASSUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 3.621744,
+    "trava_stop_usdt": 2.241825,
+    "pnl_marcado_liquido_posicao_usdt": 2.01967656,
+    "buffer_entrega_usdt": 0.15502,
+    "devolucao_pico_usdt": 1.602067,
+    "divergencia_trava_usdt": -0.222148,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797551187,
+    "seq": 172
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
