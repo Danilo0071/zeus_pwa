@@ -1192,21 +1192,25 @@ class AgenteEquipe:
             if contador is None:
                 return
             res = res if isinstance(res, dict) else {}
+            texto = res.get("neuralese")
+            texto = texto.strip()[:400] if isinstance(texto, str) else ""
             contador.registrar_resultado(
                 res.get("ok") is True, fonte=res.get("fonte"),
-                licao_id=res.get("id"), ts=self.relogio())
+                licao_id=res.get("id"), texto_licao=texto,
+                ts=self.relogio())
             contador.gravar_no_storage(self.s)
         except Exception:
             pass
 
-    def _contador_consumir(self, fonte, licao_id):
-        """Ponto 2 do item 8: licao entrou no prompt do retry."""
+    def _contador_consumir(self, fonte, licao_id, texto_licao):
+        """Ponto 2: mesma fonte, ID e texto entraram no prompt do retry."""
         try:
             contador = self._contador_item8()
             if contador is None:
                 return False
             ok = contador.consumir_no_retry(
-                fonte=fonte, licao_id=licao_id, ts=self.relogio())
+                fonte=fonte, licao_id=licao_id,
+                texto_licao=texto_licao, ts=self.relogio())
             contador.gravar_no_storage(self.s)
             return ok
         except Exception:
@@ -1259,7 +1263,7 @@ class AgenteEquipe:
         return texto.strip()[:1500]
 
     def _gerar_arquivos(self, corpo: str, feedback: str = "",
-                        licoes_extra: str = ""):
+                        licoes_extra: str = "", licao_prova=None):
         """LLM gera {titulo, arquivos}; feedback = erros estruturados
         da tentativa anterior pra ele corrigir (aprender fazendo).
 
@@ -1268,9 +1272,11 @@ class AgenteEquipe:
         prompt mesmo quando a busca por tema nao acha nada (item 6:
         a licao tem que chegar na 2a tentative)."""
         _ctx_arq = self._contexto_arquivos(corpo)
+        licoes_extra = (licoes_extra.strip()
+                        if isinstance(licoes_extra, str) else "")
         _licoes = "\n".join(x for x in (licoes_extra,
                                          self._licoes_do_tema(corpo)) if x)
-        bruto = self.llm(
+        prompt = (
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
             "{\"caminho\":conteudo}} com no máximo 5 arquivos. "
             "Caminhos permitidos: agentes/*.py, tests/*.py, "
@@ -1293,6 +1299,15 @@ class AgenteEquipe:
                if _licoes else "")
             + ("\nCORRIJA estes erros da tentativa anterior, "
                "sem repetir:\n" + feedback if feedback else ""))
+        bruto = self.llm(prompt)
+        # Só conta após retorno, com a lição exata e seu ID no mesmo
+        # registro incluídos no corpo do prompt desta tentativa.
+        if (isinstance(licao_prova, tuple) and len(licao_prova) == 3
+                and licoes_extra and licao_prova[2] == licoes_extra
+                and _licoes.startswith(licoes_extra)
+                and _licoes in prompt):
+            self._contador_consumir(
+                licao_prova[0], licao_prova[1], licoes_extra)
         _ini, _fim = bruto.find("{"), bruto.rfind("}")
         dados = json.loads(bruto[_ini:_fim + 1], strict=False)
         arquivos = {}
@@ -1328,14 +1343,12 @@ class AgenteEquipe:
             return self._licao_neuralese(erro, causa, regra, prova)
 
         for tentativa in (1, 2):
-            if tentativa == 2 and _licao_retry and licoes_extra:
-                # Item 8 ponto 2: a licao gravada entra AGORA no prompt
-                # da 2a tentativa; conta consumo so com mesmo id.
-                self._contador_consumir(_licao_retry[0], _licao_retry[1])
-                _licao_retry = None
             try:
-                titulo, arquivos = self._gerar_arquivos(corpo, feedback,
-                                                        licoes_extra)
+                titulo, arquivos = self._gerar_arquivos(
+                    corpo, feedback, licoes_extra,
+                    licao_prova=(
+                        _licao_retry if tentativa == 2 and licoes_extra
+                        else None))
             except Exception as exc:
                 _erro_ex = _erro_llm_sanitizado(exc)
                 self.s["ultimo_erro_llm"] = _erro_ex
@@ -1392,13 +1405,19 @@ class AgenteEquipe:
                 _falha_licao = "retorno invalido: %s" % type(
                     _res_licao).__name__
             if isinstance(_res_licao, dict):
-                licoes_extra = str(_res_licao.get("neuralese") or "")[:400]
-                _id = str(_res_licao.get("id") or "")
-                _fonte = str(_res_licao.get("fonte") or "")
-                if (_res_licao.get("ok") is True and _fonte in ("r2", "b2")
-                        and re.fullmatch(r"LC-\d{8}-\d{6}-[0-9A-F]{4}", _id)):
+                _texto = _res_licao.get("neuralese")
+                licoes_extra = (
+                    _texto.strip()[:400] if isinstance(_texto, str) else "")
+                _id = _res_licao.get("id")
+                _fonte = _res_licao.get("fonte")
+                if (_res_licao.get("ok") is True
+                        and _fonte in ("r2", "b2")
+                        and isinstance(_id, str)
+                        and re.fullmatch(
+                            r"LC-\d{8}-\d{6}-[0-9A-F]{4}", _id)
+                        and licoes_extra):
                     _prova_licao = "ok=True fonte=%s id=%s" % (_fonte, _id)
-                    _licao_retry = (_fonte, _id)
+                    _licao_retry = (_fonte, _id, licoes_extra)
                 else:
                     self._comentar(
                         "Licao nao gravada no cofre antes do retry: "
