@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-095914-2B0C",
+  "criado_em": "2026-12-17T09:59:14-03:00",
+  "criado_ts": 1797512354.200901,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo LTCUSDT #227 1797512354",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, LTCUSDT): cerca manual R cheio -0,50R aperta -0,65R",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -1.9953789247243878,
+    "stop_usdt": -2.440387,
+    "r_usdt": 3.754442,
+    "motivo": "cerca manual R cheio -0,50R aperta -0,65R",
+    "pico_pnl": 0.029582,
+    "evento": "cerca_prejuizo",
+    "ts": 1797512354,
+    "seq": 227
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
