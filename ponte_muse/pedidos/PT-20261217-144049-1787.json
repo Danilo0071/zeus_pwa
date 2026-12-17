@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-144049-1787",
+  "criado_em": "2026-12-17T14:40:49-03:00",
+  "criado_ts": 1797529249.979084,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega XMRUSDT #45 1797529249",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, XMRUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "pico_pnl": 0.0,
+    "trava_stop_usdt": -1.875695,
+    "pnl_marcado_liquido_posicao_usdt": -2.145652196,
+    "buffer_entrega_usdt": 0.126067,
+    "devolucao_pico_usdt": 2.145652,
+    "divergencia_trava_usdt": -0.269957,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797529249,
+    "seq": 45
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
