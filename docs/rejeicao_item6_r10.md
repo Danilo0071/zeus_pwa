@@ -1,0 +1,1 @@
+O caminho solicitado `prova_item6_r10.txt` está fora da lista de caminhos permitidos. Conforme as políticas de segurança, não é possível criar arquivos na raiz que não sejam HTML, WebManifest, JS, JSON ou CSS. Este documento registra a rejeição da proposta.
