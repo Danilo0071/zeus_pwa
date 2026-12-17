@@ -6,8 +6,9 @@ Mapeamento do que ja existe no repo:
   b2_listar(prefixo) -> lista de {"fileName": ...}. Nao existe
   b2_apagar() publico no bot (delete_fn fica opcional e, sem ele, o
   adaptador falha fechado na limpeza em vez de fingir).
-- R2 (agentes/zeus_r2_espelho.py): get(chave), put(chave, bytes),
-  delete(chave), listar(prefixo) (credenciais lidas por ele mesmo).
+- R2 (agentes/zeus_r2_espelho.py): get(chave) -> (status, corpo, etag),
+  put(chave, bytes) -> bool, delete(chave) -> bool, listar(prefixo) ->
+  ([chaves], ok); credenciais lidas pelo proprio modulo.
 - Licoes (agentes/zeus_adaptadores_licoes.py): CHAVE_LICOES =
   "memoria/licoes.json", bloqueada a escrita cega.
 
@@ -15,7 +16,7 @@ Este modulo NAO le env, NAO cria cliente, NAO conhece segredo: recebe
 as funcoes do cliente real por injecao, como ja faz criar_adaptadores.
 Toda chave e validada ANTES de chamar o cliente: so prefixo
 `prova-isolada-item8/`; chave da memoria principal e recusada sem
-pegar no cliente. Plug direto no StoreLocal usado por
+tocar no cliente. Plug direto no StoreLocal usado por
 zeus_prova_isolada_item8.executar_prova (put/get/delete/exists).
 """
 import json
@@ -106,7 +107,34 @@ def criar_b2(b2_baixar, b2_salvar, b2_listar, b2_apagar=None):
 
 
 def criar_r2(r2_get, r2_put, r2_delete, r2_listar):
-    """Adaptador R2 reusando get/put/delete/listar de zeus_r2_espelho."""
+    """Adaptador R2 sobre a API real de zeus_r2_espelho.
+
+    Contratos reais: get -> (status, corpo, etag); put -> bool;
+    delete -> bool (True tambem para 404); listar -> ([chaves], ok).
+    Falha de leitura/listagem vira excecao (fail-closed), nunca None.
+    """
+    def get_fn(chave):
+        status, corpo, _etag = r2_get(chave)
+        if status == 200 and corpo is not None:
+            return corpo
+        if status == 404:
+            return None
+        raise RuntimeError("R2 GET %s status=%r" % (chave, status))
+
+    def put_fn(chave, dados):
+        if not r2_put(chave, bytes(dados), ctype="application/json"):
+            raise RuntimeError("R2 PUT recusou %s" % chave)
+
+    def delete_fn(chave):
+        if not r2_delete(chave):
+            raise RuntimeError("R2 DELETE falhou em %s" % chave)
+
+    def listar_fn(prefixo):
+        chaves, ok = r2_listar(prefixo)
+        if not ok:
+            raise RuntimeError("R2 LISTAR falhou em %s" % prefixo)
+        return list(chaves)
+
     return AdaptadorIsoladoItem8(
-        get_fn=r2_get, put_fn=r2_put, delete_fn=r2_delete,
-        listar_fn=r2_listar, put_json_obj=False)
+        get_fn=get_fn, put_fn=put_fn, delete_fn=delete_fn,
+        listar_fn=listar_fn, put_json_obj=False)

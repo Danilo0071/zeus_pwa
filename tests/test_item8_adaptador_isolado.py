@@ -52,6 +52,34 @@ class _ClienteB2(_ClienteFalso):
         return [{"fileName": k} for k in self.objs if k.startswith(prefixo)]
 
 
+class _R2Falso:
+    """Imita o contrato real de zeus_r2_espelho."""
+
+    def __init__(self):
+        self.objs = {}
+        self.toques = []
+
+    def get(self, chave):
+        self.toques.append(("get", chave))
+        if chave not in self.objs:
+            return 404, None, None
+        return 200, self.objs[chave], "etag"
+
+    def put(self, chave, dados, ctype="application/octet-stream"):
+        self.toques.append(("put", chave))
+        self.objs[chave] = bytes(dados)
+        return True
+
+    def delete(self, chave):
+        self.toques.append(("delete", chave))
+        self.objs.pop(chave, None)
+        return True
+
+    def listar(self, prefixo=""):
+        self.toques.append(("listar", prefixo))
+        return [k for k in self.objs if k.startswith(prefixo)], True
+
+
 class TestAdaptadorIsolado(unittest.TestCase):
     def _rodar_r2(self, cliente):
         ad = adapt.criar_r2(cliente.get, cliente.put, cliente.delete,
@@ -63,7 +91,7 @@ class TestAdaptadorIsolado(unittest.TestCase):
         return ad
 
     def test_r2_ciclo_completo_e_so_prefixo(self):
-        cli = _ClienteFalso()
+        cli = _R2Falso()
         ad = self._rodar_r2(cli)
         self.assertTrue(all(c[1].startswith(adapt.PREFIXO)
                             for c in cli.toques))
@@ -81,7 +109,7 @@ class TestAdaptadorIsolado(unittest.TestCase):
                             for c in cli.toques))
 
     def test_chave_principal_recusada_sem_tocar_cliente(self):
-        cli = _ClienteFalso()
+        cli = _R2Falso()
         ad = adapt.criar_r2(cli.get, cli.put, cli.delete, cli.listar)
         for chave in ("contador_item8", "memoria/licoes.json",
                       "memoria/agente_equipe.json", "prova-isolada-item8/../x"):
@@ -98,6 +126,19 @@ class TestAdaptadorIsolado(unittest.TestCase):
     def test_existe_sem_listar_falha_fechado(self):
         cli = _ClienteFalso()
         ad = adapt.AdaptadorIsoladoItem8(cli.get, cli.put, cli.delete)
+        with self.assertRaises(RuntimeError):
+            ad.exists(CHAVE)
+
+    def test_r2_status_erro_ou_lista_falha_nao_vira_ausente(self):
+        class Ruim(_R2Falso):
+            def get(self, chave):
+                return 500, None, None
+            def listar(self, prefixo=""):
+                return [], False
+        cli = Ruim()
+        ad = adapt.criar_r2(cli.get, cli.put, cli.delete, cli.listar)
+        with self.assertRaises(RuntimeError):
+            ad.get(CHAVE)
         with self.assertRaises(RuntimeError):
             ad.exists(CHAVE)
 
