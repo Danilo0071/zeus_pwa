@@ -8355,6 +8355,14 @@ def _pedido_edicao_foto(texto):
     n = _normalizar_foto(texto)
     if not n.strip():
         return False
+    # Veto factual/comercio (mesmo do PR #496 no bot; print Danilo
+    # 17/12 08:56): busca/preco/loja sem foto/imagem/fundo explicito
+    # nao e edicao — segue p/ factual, nunca pede foto.
+    if _re.search(r"\b(joalheria\w*|alianca\w*|ouro|preco|barat\w*|"
+                  r"loja\w*|vende\w*|comprar|buscas?|pesquis\w*|"
+                  r"procura\w*)\b", n) and not _re.search(
+                      r"\b(foto|imagem|fundo)\b", n):
+        return False
     _verbo = (r"(troca\w*|muda\w*|altera\w*|substitui\w*|coloca\w*|"
               r"bota\w*|poe\w*|edita\w*|editar|melhora\w*|melhore\w*|"
               r"aprimora\w*|remove\w*|remover|tira\w*|apaga\w*|"
@@ -11089,7 +11097,20 @@ def processar_prompt(prompt):
     # pra enviar. Antes caia na LLM e saia recusa generica
     # ("assistente de texto", indicar PhotoRoom/Canva) porque
     # chat_foto_anexo nunca era consumido por ninguem.
-    _resp_foto = _chat_editar_foto(prompt)
+    # CONVERSA FLUIDA por sentido (17/12, Danilo autorizou app.py):
+    # intencao pela combinacao acao+objeto+comparacao/lugar+contexto,
+    # sem palavra-gatilho. Busca/preco/loja nunca cai na foto.
+    _intencao_cf = None
+    try:
+        from agentes import zeus_conversa_fluida as _cf
+        _estado_cf = st.session_state.setdefault(
+            "estado_conversa", _cf.EstadoConversa())
+        _intencao_cf = _cf.intencao(_estado_cf, prompt)
+    except Exception:
+        _cf = None
+        _estado_cf = None
+    _resp_foto = (None if _intencao_cf == "busca_preco_loja"
+                  else _chat_editar_foto(prompt))
     if _resp_foto is not None:
         sid = st.session_state.session_id
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -11118,6 +11139,28 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", _resp_fat)
         st.session_state.last_info = "Factual com fonte"
         return _resp_fat
+
+    # CONVERSA FLUIDA: resposta local curta sem LLM quando o sentido
+    # resolve (contexto/correcao/pendencia); senao registra no estado
+    # e guarda prompt curto p/ o fluxo normal. Apos factual, antes LLM.
+    if _cf is not None and _intencao_cf == "conversa":
+        try:
+            _resp_cf = _cf.responder_local(_estado_cf, prompt)
+            if _resp_cf is None:
+                st.session_state["estado_conversa_prompt"] = (
+                    _cf.montar_prompt(_estado_cf, prompt))
+        except Exception:
+            _resp_cf = None
+        if _resp_cf is not None:
+            sid = st.session_state.session_id
+            st.session_state.messages.append(
+                {"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append(
+                {"role": "assistant", "content": _resp_cf})
+            add_message(sid, "assistant", _resp_cf)
+            st.session_state.last_info = "Conversa fluida (sem LLM)"
+            return _resp_cf
 
     # ITEM 32 — Camera do proprio celular (getUserMedia local).
     # Antes da Camera IP: "camera do celular/frontal/traseira" e o
