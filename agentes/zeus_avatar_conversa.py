@@ -534,6 +534,16 @@ def copo_para_estado(cena, t_seg, nivel_audio=0.0):
 # Voz brava (outra voz, grossa, com zoeira de trovao)
 # ------------------------------------------------------------------
 VOZ_NORMAL_PADRAO = "pt-BR-AntonioNeural"
+# Voz PRINCIPAL do Zeus (pedido Danilo 2026-12-17): equivalente
+# pt-BR mais proximo de uma voz masculina grave e relaxada —
+# Antonio neural com pitch -16Hz e ritmo -6%. Nao copia voz
+# proprietaria de outro assistente; e prosodia Edge propria.
+PROSODIA_PRINCIPAL = {"pitch": "-16Hz", "rate": "-6%", "volume": "+0%"}
+
+
+def prosodia_principal():
+    """Prosodia da voz principal (copia; unidades edge-tts)."""
+    return dict(PROSODIA_PRINCIPAL)
 # Prosodia por PARAMETROS do edge-tts (rate/volume/pitch do
 # Communicate) — NUNCA como texto SSML. Verificado no edge-tts
 # 7.4.2 (fonte): Communicate.__init__ faz
@@ -549,8 +559,8 @@ VOZ_NORMAL_PADRAO = "pt-BR-AntonioNeural"
 # voz alternativa (outro locutor) e oportunista (ver
 # escolher_voz_brava).
 PROSODIA_BRAVA = {
-    BRAVO_IMPACIENTE: {"pitch": "-12Hz", "rate": "-10%", "volume": "+0%"},
-    BRAVO_TOTAL: {"pitch": "-20Hz", "rate": "-15%", "volume": "+10%"},
+    BRAVO_IMPACIENTE: {"pitch": "-24Hz", "rate": "-12%", "volume": "+0%"},
+    BRAVO_TOTAL: {"pitch": "-32Hz", "rate": "-18%", "volume": "+10%"},
 }
 
 
