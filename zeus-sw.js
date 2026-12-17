@@ -5,7 +5,7 @@
  * (zeus-voz-background.js) e o iOS pode suspendê-la em segundo plano.
  */
 "use strict";
-var CACHE = "zeus-casca-v1";
+var CACHE = "zeus-casca-v2";
 var ASSETS = [
   "./zeus-app.html",
   "./zeus-app.webmanifest",
@@ -50,19 +50,7 @@ self.addEventListener("fetch", function (e) {
   );
 });
 
-self.addEventListener("message", function (e) {
-  var d = e.data || {};
-  if (d.type !== "ZEUS_VOICE_TRANSCRIPT" || !d.text) return;
-  if (!self.registration.showNotification) return;
-  e.waitUntil(self.registration.showNotification("⚡ Zeus ouviu", {
-    body: String(d.text).slice(0, 180),
-    icon: "./zeus-icon-192.png",
-    badge: "./zeus-icon-192.png",
-    tag: "zeus-voz",
-    renotify: true,
-    data: { url: "./zeus-app.html" }
-  }).catch(function () {}));
-});
+/* Sem notificação de transcript: resposta vai direto no chat/voz. */
 
 self.addEventListener("notificationclick", function (e) {
   e.notification.close();

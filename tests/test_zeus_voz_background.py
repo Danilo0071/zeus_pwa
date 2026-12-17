@@ -25,9 +25,9 @@ def test_wake_lock_e_retomada():
 def test_keepalive_audio_loop():
     assert "keepalive.loop = true" in JS and "silentWavUrl" in JS
 
-def test_service_worker_registrado_e_notifica():
+def test_service_worker_registrado_sem_notificar():
     assert 'serviceWorker.register("./zeus-sw.js")' in JS
-    assert "showNotification" in SW and "notificationclick" in SW
+    assert "showNotification" not in SW
     assert "skipWaiting" in SW and "clients.claim" in SW
 
 def test_comando_nao_se_perde():
