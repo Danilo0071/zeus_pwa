@@ -132,31 +132,70 @@ class ClienteGitHub:
         d = self._chamar("GET", f"/git/ref/heads/{BRANCH_BASE}")
         return d["object"]["sha"]
 
+    @staticmethod
+    def _eh_404(e: Exception) -> bool:
+        # Só 404 confirmado do transporte vira inexistente. Mensagem
+        # qualquer contendo "404" (ex.: caminho/erro 500) não prova.
+        return " -> 404" in str(e)
+
     def sha_arquivo(self, caminho: str, branch: str) -> str | None:
         try:
             d = self._chamar("GET", f"/contents/{caminho}?ref={branch}")
         except GitHubErro as e:
-            if " 404" in str(e):
+            if self._eh_404(e):
                 return None
             raise
-        return d.get("sha") if isinstance(d, dict) else None
+        sha = d.get("sha") if isinstance(d, dict) else None
+        if not isinstance(sha, str) or not sha:
+            raise GitHubErro(
+                f"leitura malformada de {caminho}: 200 sem sha")
+        return sha
 
     def ler_arquivo_texto(self, caminho: str, ref: str = BRANCH_BASE):
-        """Texto UTF-8 de um arquivo do repo na ref (main). None se 404
-        ou sem content; outro erro sobe como GitHubErro. Leitura pura,
-        usada p/ dar ao gerador o arquivo real (nao reescrever do zero)."""
+        """Texto UTF-8 de um arquivo do repo na ref (main).
+
+        None SÓ em 404 confirmado (arquivo novo/inexistente).
+        200 malformado — sem content, content vazio/não-texto,
+        base64 inválido ou UTF-8 inválido — levanta GitHubErro:
+        leitura inconclusiva bloqueia (fail-closed), nunca vira
+        "inexistente" para o chamador comparar contra vazio."""
         try:
             d = self._chamar("GET", f"/contents/{caminho}?ref={ref}")
         except GitHubErro as e:
-            if " 404" in str(e):
+            if self._eh_404(e):
                 return None
             raise
-        if not isinstance(d, dict) or not isinstance(d.get("content"), str):
-            return None
+        if not isinstance(d, dict) or not isinstance(d.get("content"), str) \
+                or not d["content"].strip():
+            raise GitHubErro(
+                f"leitura malformada de {caminho}: 200 sem content")
         try:
-            return base64.b64decode(d["content"].replace("\n", "")).decode("utf-8")
-        except Exception:
-            return None
+            bruto = base64.b64decode(
+                d["content"].replace("\n", ""), validate=True)
+        except Exception as exc:
+            raise GitHubErro(
+                f"leitura malformada de {caminho}: base64 invalido"
+            ) from exc
+        try:
+            return bruto.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise GitHubErro(
+                f"leitura malformada de {caminho}: UTF-8 invalido"
+            ) from exc
+
+    def listar_prs_abertos(self) -> list[dict]:
+        """Lista completa de PRs abertos na main; erro fecha o fluxo."""
+        resultado = []
+        for pagina in range(1, 101):
+            lote = self._chamar(
+                "GET", f"/pulls?state=open&base=main&per_page=100&page={pagina}")
+            if not isinstance(lote, list) or any(
+                    not isinstance(pr, dict) for pr in lote):
+                raise GitHubErro("listagem de PRs invalida")
+            resultado.extend(lote)
+            if len(lote) < 100:
+                return resultado
+        raise GitHubErro("listagem de PRs excedeu limite seguro")
 
     def obter_pr(self, numero: int) -> dict:
         """Leitura de um PR (sem escrita); validacao fica no chamador

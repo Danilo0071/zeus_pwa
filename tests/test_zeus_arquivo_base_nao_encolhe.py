@@ -29,6 +29,9 @@ class ClienteFake(cli.ClienteGitHub):
     def ler_arquivo_texto(self, caminho, ref="main"):
         return self._arquivos.get(caminho)
 
+    def listar_prs_abertos(self):
+        return []
+
     def criar_branch_proposta(self, branch):
         self.branch_criada.append(branch)
         return branch
