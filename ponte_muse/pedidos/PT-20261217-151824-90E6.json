@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-151824-90E6",
+  "criado_em": "2026-12-17T15:18:24-03:00",
+  "criado_ts": 1797531504.111296,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PORTALUSDT #56 1797531504",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PORTALUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: PORTALUSDT,LPTUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.638 zona 6.8-6.9 dist +10.70% | BUY BNBUSDT preco_demo 446.73 zon",
+  "dados": {
+    "preco": null,
+    "simbolo": "PORTALUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: PORTALUSDT,LPTUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.638 zona 6.8-6.9 dist +10.70% | BUY BNBUSDT preco_demo 446.73 zona 433.32-436.36 dist +2.38% | SELL LTCUSDT preco_demo 41.32 zona 41.4-42.2 dist +0.19% | BUY NEARUSDT preco_demo 2.353 zona 2.269-2.285 dist +2.98% | BUY FILUSDT preco_demo 0.451 zona 0.389532-0.392268 dist +14.97% | BUY 1000PEPEUSDT preco_demo 0.0038692 zona 0.00345-0.00348 dist +11.18% | BUY ALGOU",
+    "job_id": "PLANO-PORTALUSDT-1797531472",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797531504,
+    "seq": 56
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
