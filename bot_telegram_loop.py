@@ -10593,6 +10593,15 @@ def _pedido_edicao_foto(texto):
     n = _assistente_normalizar(texto or "")
     if not n:
         return False
+    # Veto factual/comercio (print Danilo 17/12 08:56): "faz uma
+    # buscas nas joalherias e me diga qual vende alianca de ouro mas
+    # barato" casava faz...me e pedia foto antes do factual. Busca/
+    # preco/loja sem foto/imagem/fundo explicito nao e edicao.
+    if re.search(r"\b(joalheria\w*|alianca\w*|ouro|preco|barat\w*|"
+                 r"loja\w*|vende\w*|comprar|buscas?|pesquis\w*|"
+                 r"procura\w*)\b", n) and not re.search(
+                     r"\b(foto|imagem|fundo)\b", n):
+        return False
     _verbo = (r"(troca\w*|muda\w*|altera\w*|substitui\w*|coloca\w*|"
               r"bota\w*|poe\w*|edita\w*|editar|melhora\w*|melhore\w*|"
               r"aprimora\w*|remove\w*|remover|tira\w*|apaga\w*|"
