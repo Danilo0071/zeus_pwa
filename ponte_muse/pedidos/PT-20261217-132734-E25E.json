@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-132734-E25E",
+  "criado_em": "2026-12-17T13:27:34-03:00",
+  "criado_ts": 1797524854.049418,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida LTCUSDT #21 1797524854",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, LTCUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.4900, pico +2.1446, buffer entrega 0.1380)",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.4900, pico +2.1446, buffer entrega 0.1380)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.4899637019028669,
+    "preco_saida": 41.34763647,
+    "qtd": 6.677,
+    "evento": "saida",
+    "ts": 1797524854,
+    "seq": 21
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
