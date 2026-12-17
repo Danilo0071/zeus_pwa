@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261217-084716-B4B9",
+  "criado_em": "2026-12-17T08:47:16-03:00",
+  "criado_ts": 1797508036.0753117,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven ZECUSDT #211 1797508036",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, ZECUSDT): ",
+  "dados": {
+    "simbolo": "ZECUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.9262563239999999,
+    "stop_usdt": 0.3625766,
+    "r_usdt": 3.625766,
+    "pico_pnl": 0.926256,
+    "evento": "breakeven",
+    "ts": 1797508036,
+    "seq": 211
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
