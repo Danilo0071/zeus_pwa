@@ -5,6 +5,8 @@ def _n(s): return unicodedata.normalize('NFKD',s or '').encode('ascii','ignore')
 def local(texto):
  t=_n(texto).strip(' ?!.')
  mapa={'oi':'Oi, Danilo!','ola':'Olá, Danilo!','beleza':'Beleza! E você?','tudo bem':'Tudo bem! E você?','obrigado':'De nada!','valeu':'Tamo junto!','que horas sao':None}
+ if any(k in t for k in ('quem e voce','quem e vc','seu nome','como voce se chama')): return 'Sou o Zeus, seu agente, Danilo. Estou te ouvindo.'
+ if t in ('oi quem e voce','ola quem e voce'): return 'Oi, Danilo! Sou o Zeus, seu agente.'
  if t in mapa and mapa[t]: return mapa[t]
  if 'que horas' in t or t=='horas':
   from datetime import datetime,timezone,timedelta
