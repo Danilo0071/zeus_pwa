@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261217-200624-871B",
+  "criado_em": "2026-12-17T20:06:24-03:00",
+  "criado_ts": 1797548784.874986,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -1.53 USDT = bruto +2.68 + taxas/funding -4.21\nAcerto 60% | ganho médio +1.21 | perda média -2.01\nPara empatar com esse payoff, o acerto precisa ser 62%\nTaxa média por trade 0.21 USDT | bruto médio por trade +0.13 USDT\nPor par/lado (pior → melhor): BTCUSDT LONG: 2 trades, -4.04 | LTCUSDT SHORT: 4 trades, -3.38 | CCUSDT SHORT: 1 trades, -2.35 | XMRUSDT SHORT: 1 trades, -2.09 | TRUMPUSDT SHORT: 1 trades, -1.66 | PORTALUSDT LONG: 1 trades, -0.91 | DOGEUSDT LONG: 1 trades, +0.56 | DOGEUSDT SHORT: 1 trades, +0.62 | WLDUSDT LONG: 2 trades, +0.78 | ATOMUSDT LONG: 1 trades, +1.04 | BNBUSDT LONG: 3 trades, +4.27 | ZECUSDT LONG: 2 trades, +5.64\nPor tipo de saída: STEP_TRAILING_TP 25x +27.45 | STOP_LOSS 14x -25.14 | TIMEOUT 1x +1.51\nRegimes que mais perdem: RSI quente (>=65) (19 trades, -25.22) | SOLUSDT (9 trades, -8.94)\nRegimes que mais pagam: LONG (20 trades, +19.30) | UTC 00-06h (20 trades, +17.89)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=18, média -0.01; |score|>=3: n=71, média +0.11; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -1.53 USDT = bruto +2.68 + taxas/funding -4.21\nAcerto 60% | ganho médio +1.21 | perda média -2.01\nPara empatar com esse payoff, o acerto precisa ser 62%\nTaxa média por trade 0.21 USDT | bruto médio por trade +0.13 USDT\nPor par/lado (pior → melhor): BTCUSDT LONG: 2 trades, -4.04 | LTCUSDT SHORT: 4 trades, -3.38 | CCUSDT SHORT: 1 trades, -2.35 | XMRUSDT SHORT: 1 trades, -2.09 | TRUMPUSDT SHORT: 1 trades, -1.66 | PORTALUSDT LONG: 1 trades, -0.91 | DOGEUSDT LONG: 1 trades, +0.56 | DOGEUSDT SHORT: 1 trades, +0.62 | WLDUSDT LONG: 2 trades, +0.78 | ATOMUSDT LONG: 1 trades, +1.04 | BNBUSDT LONG: 3 trades, +4.27 | ZECUSDT LONG: 2 trades, +5.64\nPor tipo de saída: STEP_TRAILING_TP 25x +27.45 | STOP_LOSS 14x -25.14 | TIMEOUT 1x +1.51\nRegimes que mais perdem: RSI quente (>=65) (19 trades, -25.22) | SOLUSDT (9 trades, -8.94)\nRegimes que mais pagam: LONG (20 trades, +19.30) | UTC 00-06h (20 trades, +17.89)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=18, média -0.01; |score|>=3: n=71, média +0.11; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:f13a15dfdd8a",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
