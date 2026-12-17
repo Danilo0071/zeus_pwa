@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-185331-4F2D",
+  "criado_em": "2026-12-17T18:53:31-03:00",
+  "criado_ts": 1797544411.0603535,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo TRUMPUSDT #119 1797544411",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, TRUMPUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "TRUMPUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -1.48201129346188,
+    "stop_usdt": -1.814677,
+    "r_usdt": 3.629353,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.289334,
+    "evento": "cerca_prejuizo",
+    "ts": 1797544411,
+    "seq": 119
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

@@ -10,10 +10,20 @@ Stdlib; api/llm/autonomia/storage injetados (mockável).
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
 import time
 import unicodedata
+
+try:  # item 8: contador de uso real da licao (peca ligada, nao orfa)
+    from agentes import zeus_contador_uso_licao as _CONTADOR_ITEM8_MOD
+except Exception:
+    try:
+        import zeus_contador_uso_licao as _CONTADOR_ITEM8_MOD
+    except Exception:
+        _CONTADOR_ITEM8_MOD = None
+
 
 ISSUE = 157
 INTERVALO_MIN_S = 60           # regime normal: 1x/1min (14/12: 300s
@@ -37,6 +47,13 @@ _RE_CAMINHO_ARQ = re.compile(
 _RE_NOME_ARQ = re.compile(r"\b([A-Za-z0-9_]+\.(?:py|md))\b")
 _RE_PESQUISA_FONTE = re.compile(r"\b(pesquise|pesquisar|pesquisa)\b", re.I)
 MAX_LICOES = 30
+# Prova isolada R2 item 8 (17/12): rota deterministica disparada por
+# Buffy/Muse/Danilo. Sem LLM: chama o executor no processo do bot (o
+# unico que tem R2_* no ambiente) e comenta o JSON real.
+_RE_PROVA_R2 = re.compile(
+    r"(prova[ _-]?r2[ _-]?isolada|prova isolada( do)? item ?8|"
+    r"zeus_prova_r2_isolada)")
+_RE_CHAVE_R2 = re.compile(r"prova-isolada-item8/[A-Za-z0-9_./-]+")
 
 # Cerca por SENTIDO/ACAO, nao por palavra solta (14/12 11:53,
 # ordem Danilo: destravar gargalo). Mencionar trade/chave/gasto/
@@ -462,7 +479,7 @@ def _norm(t: str) -> str:
 
 
 def assinatura(corpo: str) -> str:
-    m = re.match(r"\s*\*\*(Muse|Manos|Toqi|Zeus|Danilo)\b[^*]*:\*\*",
+    m = re.match(r"\s*\*\*(Muse|Manos|Toqi|Zeus|Buffy|Danilo)\b[^*]*:\*\*",
                  corpo or "")
     return m.group(1) if m else "Danilo"
 
@@ -702,6 +719,50 @@ def _erro_llm_sanitizado(exc) -> str:
     return msg[:200]
 
 
+
+def _normalizar_conteudo_gerado(caminho: str, conteudo: str) -> str:
+    """Desfaz escape duplo do LLM sem tocar codigo valido.
+
+    Prova 16/12: proposta zeus_lesson_sync chegou com ``\\n`` literal
+    no conteudo; ast.parse reprovou com "unexpected character after
+    line continuation character". JSON valido ja entrega quebra real,
+    entao so normaliza .py que falha no parse e melhora apos trocar
+    \\r\\n/\\n/\\r/\\t literais. Codigo valido (inclusive string com
+    "\\n" intencional) fica byte a byte igual.
+    """
+    if not str(caminho).endswith(".py") or "\\" not in conteudo:
+        return conteudo
+    try:
+        ast.parse(conteudo)
+        return conteudo
+    except SyntaxError:
+        pass
+    candidato = (conteudo.replace("\\r\\n", "\n")
+                 .replace("\\n", "\n").replace("\\r", "\n")
+                 .replace("\\t", "\t"))
+    if candidato == conteudo:
+        return conteudo
+    try:
+        ast.parse(candidato)
+    except SyntaxError:
+        return conteudo
+    return candidato
+
+
+def _prioridade_lote(comentario: dict) -> int:
+    """Sonda deterministica antes de tarefa pesada no mesmo lote.
+
+    O lote era sequencial na ordem newest-first: uma tarefa LLM/PR
+    na frente segurava a pesquisa item9 ate terminar, mesmo ela
+    sendo rota deterministica sem LLM. Pesquisa/status primeiro;
+    ordem relativa do resto preservada (sort estavel).
+    """
+    corpo = _norm((comentario or {}).get("body") or "")
+    if _RE_PESQUISA_FONTE.search(corpo) or "pesquise" in corpo:
+        return 0
+    return 1
+
+
 class AgenteEquipe:
     def __init__(self, storage: dict, api, llm, autonomia=None,
                  relogio=time.time, registrar_licao=None,
@@ -748,6 +809,7 @@ class AgenteEquipe:
                 "ultimo_post_direto": self.s.get("ultimo_post_direto"),
                 "ultimo_erro_llm": self.s.get("ultimo_erro_llm"),
                 "falhos": self.s.get("falhos") or {},
+                "contador_item8": self.s.get("contador_item8"),
                 "tarefa_atual": self.s.get("tarefa_atual"),
                 "ultima_resposta": self.s.get("ultima_resposta"),
                 "pendentes": self.s.get("pendentes_ultimo") or [],
@@ -874,6 +936,11 @@ class AgenteEquipe:
             self._comentar(_pesq.formatar(_r_fonte), cid)
             return ("pesquisa_fonte" if _r_fonte.get("ok")
                     else "pesquisa_fonte_erro")
+        # Prova isolada R2 item 8: rota deterministica, sem LLM. So
+        # Buffy/Muse/Danilo; roda no processo do bot e comenta o JSON.
+        if autor in ("Buffy", "Muse", "Danilo") \
+                and _RE_PROVA_R2.search(_norm(corpo)):
+            return self._prova_r2_isolada(corpo, cid)
         # APROVADO da Muse: missao delegada mergeia sem CONFIRMAR
         # do Danilo (regra 13-14/12). Deterministico, sem LLM: a
         # autonomia prova a licao (ok/fonte/id), mergeia cercado e
@@ -963,6 +1030,38 @@ class AgenteEquipe:
                                 "neste ciclo, respondo deterministico "
                                 "pra nao ficar em silencio."), cid)
         return "conversa"
+
+    def _prova_r2_isolada(self, corpo: str, cid=0) -> str:
+        """Executa a prova isolada R2 no processo do bot e comenta o JSON.
+
+        Nunca imprime credencial: o executor so devolve nomes de
+        variaveis ausentes, resultado da prova e chaves tocadas.
+        """
+        m = _RE_CHAVE_R2.search(corpo or "")
+        chave = (m.group(0).rstrip("/.") if m else
+                 "prova-isolada-item8/real/%d/contador" % int(time.time()))
+        try:
+            from agentes import zeus_prova_r2_isolada as mod
+        except Exception:
+            try:
+                import zeus_prova_r2_isolada as mod
+            except Exception as exc:  # noqa: BLE001
+                self._comentar(
+                    "Prova R2 indisponivel no processo do bot: %s: %s"
+                    % (type(exc).__name__, str(exc)[:200]), cid)
+                return "prova_r2_erro"
+        try:
+            rc, res = mod.executar(chave)
+        except Exception as exc:  # noqa: BLE001
+            self._comentar(
+                "Prova R2 falhou antes de concluir: %s: %s"
+                % (type(exc).__name__, str(exc)[:200]), cid)
+            return "prova_r2_erro"
+        saida = json.dumps(res, ensure_ascii=False, sort_keys=True)
+        self._comentar(
+            "Prova isolada R2 executada no processo do bot. rc=%s\n"
+            "```json\n%s\n```" % (rc, saida), cid)
+        return "prova_r2" if rc == 0 else "prova_r2_nao_ok"
 
     def _verificacao_licao_somente_leitura(self, corpo: str, cid=0) -> str:
         """Le alvo + inventario R2/B2 sem gravar; comenta SOMENTE
@@ -1122,6 +1221,45 @@ class AgenteEquipe:
             total += len(txt)
         return "\n\n".join(partes)
 
+    def _contador_item8(self):
+        """Contador do item 8 sobre o storage persistido pelo bot
+        (memoria/agente_equipe.json). None sem o modulo: licao nunca
+        derruba tarefa (fail-open), mas sem modulo nao ha prova."""
+        if _CONTADOR_ITEM8_MOD is None:
+            return None
+        return _CONTADOR_ITEM8_MOD.ContadorUsoLicao.do_storage(self.s)
+
+    def _contador_registrar(self, res):
+        """Ponto 1 do item 8: retorno real do registrar_licao."""
+        try:
+            contador = self._contador_item8()
+            if contador is None:
+                return
+            res = res if isinstance(res, dict) else {}
+            texto = res.get("neuralese")
+            texto = texto.strip()[:400] if isinstance(texto, str) else ""
+            contador.registrar_resultado(
+                res.get("ok") is True, fonte=res.get("fonte"),
+                licao_id=res.get("id"), texto_licao=texto,
+                ts=self.relogio())
+            contador.gravar_no_storage(self.s)
+        except Exception:
+            pass
+
+    def _contador_consumir(self, fonte, licao_id, texto_licao):
+        """Ponto 2: mesma fonte, ID e texto entraram no prompt do retry."""
+        try:
+            contador = self._contador_item8()
+            if contador is None:
+                return False
+            ok = contador.consumir_no_retry(
+                fonte=fonte, licao_id=licao_id,
+                texto_licao=texto_licao, ts=self.relogio())
+            contador.gravar_no_storage(self.s)
+            return ok
+        except Exception:
+            return False
+
     def _licao_neuralese(self, erro: str, causa: str, regra: str,
                          prova: str):
         """Grava a licao em Neuralese pelo leitor injetado (1b).
@@ -1132,12 +1270,15 @@ class AgenteEquipe:
         if not callable(registrar):
             return None
         try:
-            return registrar(erro=str(erro)[:160], causa=str(causa)[:160],
-                             regra=str(regra)[:160], prova=str(prova)[:160])
+            res = registrar(erro=str(erro)[:160], causa=str(causa)[:160],
+                            regra=str(regra)[:160], prova=str(prova)[:160])
         except Exception as exc:
             self.s["ultimo_erro_licao"] = \
                 f"{type(exc).__name__}: {exc}"[:200]
+            self._contador_registrar(None)
             return None
+        self._contador_registrar(res)
+        return res
 
     def _tema_do_pedido(self, corpo: str) -> str:
         """Tema curto para buscar licoes: arquivos citados ou as
@@ -1166,7 +1307,7 @@ class AgenteEquipe:
         return texto.strip()[:1500]
 
     def _gerar_arquivos(self, corpo: str, feedback: str = "",
-                        licoes_extra: str = ""):
+                        licoes_extra: str = "", licao_prova=None):
         """LLM gera {titulo, arquivos}; feedback = erros estruturados
         da tentativa anterior pra ele corrigir (aprender fazendo).
 
@@ -1175,9 +1316,11 @@ class AgenteEquipe:
         prompt mesmo quando a busca por tema nao acha nada (item 6:
         a licao tem que chegar na 2a tentative)."""
         _ctx_arq = self._contexto_arquivos(corpo)
+        licoes_extra = (licoes_extra.strip()
+                        if isinstance(licoes_extra, str) else "")
         _licoes = "\n".join(x for x in (licoes_extra,
                                          self._licoes_do_tema(corpo)) if x)
-        bruto = self.llm(
+        prompt = (
             "Gere SOMENTE JSON {\"titulo\":str,\"arquivos\":"
             "{\"caminho\":conteudo}} com no máximo 5 arquivos. "
             "Caminhos permitidos: agentes/*.py, tests/*.py, "
@@ -1200,12 +1343,21 @@ class AgenteEquipe:
                if _licoes else "")
             + ("\nCORRIJA estes erros da tentativa anterior, "
                "sem repetir:\n" + feedback if feedback else ""))
+        bruto = self.llm(prompt)
+        # Só conta após retorno, com a lição exata e seu ID no mesmo
+        # registro incluídos no corpo do prompt desta tentativa.
+        if (isinstance(licao_prova, tuple) and len(licao_prova) == 3
+                and licoes_extra and licao_prova[2] == licoes_extra
+                and _licoes.startswith(licoes_extra)
+                and _licoes in prompt):
+            self._contador_consumir(
+                licao_prova[0], licao_prova[1], licoes_extra)
         _ini, _fim = bruto.find("{"), bruto.rfind("}")
-        dados = json.loads(bruto[_ini:_fim + 1])
+        dados = json.loads(bruto[_ini:_fim + 1], strict=False)
         arquivos = {}
         for k, v in dados["arquivos"].items():
             if isinstance(v, str):
-                arquivos[k] = v.encode()
+                arquivos[k] = _normalizar_conteudo_gerado(k, v).encode()
             elif isinstance(v, (dict, list)):
                 arquivos[k] = json.dumps(v).encode()
             else:
@@ -1225,6 +1377,7 @@ class AgenteEquipe:
         licoes_extra = ""
         _prova_licao = ""
         _falha_licao = ""
+        _licao_retry = None  # (fonte, id) provada aguardando o retry
 
         def _grava_uma(erro, causa, regra, prova):
             """Uma licao por tarefa: o retry e o erro final nao duplicam."""
@@ -1235,8 +1388,11 @@ class AgenteEquipe:
 
         for tentativa in (1, 2):
             try:
-                titulo, arquivos = self._gerar_arquivos(corpo, feedback,
-                                                        licoes_extra)
+                titulo, arquivos = self._gerar_arquivos(
+                    corpo, feedback, licoes_extra,
+                    licao_prova=(
+                        _licao_retry if tentativa == 2 and licoes_extra
+                        else None))
             except Exception as exc:
                 _erro_ex = _erro_llm_sanitizado(exc)
                 self.s["ultimo_erro_llm"] = _erro_ex
@@ -1293,12 +1449,19 @@ class AgenteEquipe:
                 _falha_licao = "retorno invalido: %s" % type(
                     _res_licao).__name__
             if isinstance(_res_licao, dict):
-                licoes_extra = str(_res_licao.get("neuralese") or "")[:400]
-                _id = str(_res_licao.get("id") or "")
-                _fonte = str(_res_licao.get("fonte") or "")
-                if (_res_licao.get("ok") is True and _fonte in ("r2", "b2")
-                        and re.fullmatch(r"LC-\d{8}-\d{6}-[0-9A-F]{4}", _id)):
+                _texto = _res_licao.get("neuralese")
+                licoes_extra = (
+                    _texto.strip()[:400] if isinstance(_texto, str) else "")
+                _id = _res_licao.get("id")
+                _fonte = _res_licao.get("fonte")
+                if (_res_licao.get("ok") is True
+                        and _fonte in ("r2", "b2")
+                        and isinstance(_id, str)
+                        and re.fullmatch(
+                            r"LC-\d{8}-\d{6}-[0-9A-F]{4}", _id)
+                        and licoes_extra):
                     _prova_licao = "ok=True fonte=%s id=%s" % (_fonte, _id)
+                    _licao_retry = (_fonte, _id, licoes_extra)
                 else:
                     self._comentar(
                         "Licao nao gravada no cofre antes do retry: "
@@ -1420,6 +1583,7 @@ class AgenteEquipe:
         # drena DEPOIS do fresco -- nunca na frente dele.
         pendentes.sort(key=lambda c: c.get("id", 0), reverse=True)
         lote = pendentes[:MAX_POR_CICLO]
+        lote.sort(key=_prioridade_lote)
         feitos = self._processar_lote(lote)
         if comentarios:
             self.s["watermark"] = max(

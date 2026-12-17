@@ -28,6 +28,7 @@ VOL_MIN_PADRAO = 0.85
 FUNDING_ADVERSO_MAX_PCT = 0.05  # mesmo veto do bot (por 8h)
 FUNDING_EXTREMO_ABS_PCT = 0.10  # EUL 15/12: -0,2557% pagando long = squeeze lotado, nao vantagem
 SCORE_CONTRA_FORTE = 3  # INJ 15/12: plano BUY executou com score -4, sem catalisador
+SCORE_PLANO_MIN = 2  # 16/12: plano score +1/-2 churnou (INJ/XMR); so executa confirmando
 STOP_MIN, STOP_MAX = 0.3, 5.0
 TP_MIN, TP_MAX = 0.6, 15.0
 MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
@@ -109,7 +110,7 @@ def carregar_planos_exec(bruto, agora_ts=None):
                 or stop is None or not (STOP_MIN <= stop <= STOP_MAX)
                 or tp is None or not (TP_MIN <= tp <= TP_MAX)
                 or margem is None or not (MARGEM_MIN <= margem <= MARGEM_MAX)
-                or not (0.5 <= vol_min <= 3.0)):
+                or not (VOL_MIN_PADRAO <= vol_min <= 3.0)):  # piso 0,85 nao fura
             continue
         exp = item.get("expira_em")
         if exp:
@@ -137,11 +138,72 @@ def rr_liquido(stop_pct, tp_pct, custo_pct):
     return (tp - custo) / (stop + custo)
 
 
+def motivo_localizacao(lado, var_24h_pct=None, rsi=None,
+                       ema200_dist_pct=None, catalisador=False):
+    """LONG alto / SHORT fundo barra sem catalisador (Danilo 16/12).
+    LONG: (var24h>+5% e RSI>65) ou EMA200>+3%. SHORT espelho."""
+    if catalisador is True:
+        return None
+    var, r, dist = _num(var_24h_pct), _num(rsi), _num(ema200_dist_pct)
+    lado = str(lado or "").upper()
+    if lado == "BUY":
+        if var is not None and r is not None and var > 5.0 and r > 65:
+            return ("localizacao: LONG no topo var24h %+.2f%% (>+5%%) "
+                    "e RSI %.1f (>65) sem catalisador" % (var, r))
+        if dist is not None and dist > 3.0:
+            return ("localizacao: LONG esticado EMA200 %+.2f%% (>+3%%) "
+                    "sem catalisador" % dist)
+    elif lado == "SELL":
+        if var is not None and r is not None and var < -5.0 and r < 35:
+            return ("localizacao: SHORT no fundo var24h %+.2f%% (<-5%%) "
+                    "e RSI %.1f (<35) sem catalisador" % (var, r))
+        if dist is not None and dist < -3.0:
+            return ("localizacao: SHORT esticado EMA200 %+.2f%% (<-3%%) "
+                    "sem catalisador" % dist)
+    return None
+
+
+def motivo_anti_churn(stops_hoje=None, catalisador=False):
+    """2 stops mesma moeda no dia = fora ate virar o dia ou
+    catalisador novo (INJ 16/12: 5 entradas, churn)."""
+    if catalisador is True:
+        return None
+    n = _num(stops_hoje)
+    if n is not None and n >= 2:
+        return ("anti_churn: %d stops hoje na moeda; fora ate virar "
+                "o dia ou catalisador novo" % int(n))
+    return None
+
+
+def motivo_segunda_direcao(lado, abertas_lados=None, score=None,
+                           catalisador=False):
+    """2a posicao mesma direcao so score confirmando >=3 ou
+    catalisador (correlacao: nao dobrar aposta fraca)."""
+    if catalisador is True:
+        return None
+    lado = str(lado or "").upper()
+    abertas = [str(x or "").upper() for x in (abertas_lados or [])]
+    # aceita BUY/SELL e LONG/SHORT
+    norm = {"LONG": "BUY", "SHORT": "SELL"}
+    abertas = [norm.get(x, x) for x in abertas]
+    if lado not in abertas:
+        return None
+    sc = _num(score)
+    a_favor = (sc if lado == "BUY" else -sc) if sc is not None else None
+    if a_favor is None or a_favor < 3:
+        return ("segunda_direcao: ja ha posicao %s; 2a mesma direcao "
+                "exige score confirmando >=3 ou catalisador "
+                "(score %s)" % (lado, sc))
+    return None
+
+
 def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
-                  score=None, catalisador=False):
+                  score=None, catalisador=False, var_24h_pct=None,
+                  rsi=None, ema200_dist_pct=None, stops_hoje=None,
+                  abertas_lados=None):
     """(ok, motivo, rr_liq). Plano e pre-aprovacao, mas score fresco
     fortemente contra o lado veta sem catalisador fresco (INJ -4).
-    Score fraco contra (-2..0 BUY) nao barra: plano antecipa virada.
+    Score fraco/contra nao executa sem catalisador (16/12 churn).
     Sem score fresco = fail-closed. catalisador=True (arg ou plano)
     libera contra forte: noticia manda, tecnico atrasa."""
     if eh_tradfi_sem_acordo(str(plano.get("par") or "")):
@@ -155,20 +217,42 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
     if vol is None or vol < plano["vol_min"]:
         return False, "volume %s < %.2fx" % (vol, plano["vol_min"]), None
     funding = _num(funding_pct)
-    if funding is not None:
-        adverso = funding if plano["lado"] == "BUY" else -funding
-        if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
-            return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
-        if adverso > FUNDING_ADVERSO_MAX_PCT:
-            return False, "funding adverso %+.4f%%/8h" % funding, None
+    if funding is None:
+        return False, "sem funding fresco p/ plano armado", None
+    adverso = funding if plano["lado"] == "BUY" else -funding
+    if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
+        return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
+    if adverso > FUNDING_ADVERSO_MAX_PCT:
+        return False, "funding adverso %+.4f%%/8h" % funding, None
     sc = _num(score)
-    if sc is None:
-        return False, "sem score fresco p/ plano armado", None
-    contra = -sc if plano["lado"] == "BUY" else sc
     tem_catalisador = catalisador is True or plano.get("catalisador") is True
-    if contra >= SCORE_CONTRA_FORTE and not tem_catalisador:
-        return False, ("score fresco %+g contra %s sem catalisador"
-                       % (sc, plano["lado"])), None
+    manual = not str(plano.get("origem") or "").startswith("auto")
+    # Playbook 15/12 (auditoria 16/12): vencedores XMR score-2 e
+    # INJ score-4 entraram por plano MANUAL na zona c/ vol/funding/
+    # RR fortes; gate score>=2 teria barrado +US$ 20. Plano manual
+    # = tese estudada da ponte: zona+vol+funding+RR mandam, score
+    # NAO veta. Auto-plano (maquina) exige score confirmando.
+    if not manual:
+        if sc is None:
+            return False, "sem score fresco p/ plano auto", None
+        a_favor = sc if plano["lado"] == "BUY" else -sc
+        if a_favor < SCORE_PLANO_MIN and not tem_catalisador:
+            return False, ("score fresco %+g nao confirma %s "
+                           "(auto exige min %+d ou catalisador)"
+                           % (sc, plano["lado"],
+                              SCORE_PLANO_MIN if plano["lado"] == "BUY"
+                              else -SCORE_PLANO_MIN)), None
+    _loc = motivo_localizacao(plano["lado"], var_24h_pct, rsi,
+                              ema200_dist_pct, tem_catalisador)
+    if _loc:
+        return False, _loc, None
+    _churn = motivo_anti_churn(stops_hoje, tem_catalisador)
+    if _churn:
+        return False, _churn, None
+    _seg = motivo_segunda_direcao(plano["lado"], abertas_lados, sc,
+                                  tem_catalisador)
+    if _seg:
+        return False, _seg, None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
     if rr is None or rr < RR_LIQUIDO_MIN - 1e-9:
         return False, "RR liquido %s < 1,8x" % (
@@ -282,15 +366,31 @@ def candidato_para_plano(candidato, agora_ts=None,
             (lado == "BUY") != (score > 0)):
         return None, "score %s nao confirma %s (|score|>=%d)" % (
             score, lado, SCORE_AUTO_MIN)
-    vol_min = _num(sug.get("vol_min")) or VOL_MIN_PADRAO
+    _cat_c = c.get("catalisador")
+    _tem_cat = bool(isinstance(_cat_c, dict) and _cat_c.get("forte")) or _cat_c is True
+    _loc = motivo_localizacao(
+        lado, c.get("variacao_24h_pct"),
+        c.get("rsi_15m") if c.get("rsi_15m") is not None else c.get("rsi"),
+        c.get("ema200_dist_pct"), _tem_cat)
+    if _loc:
+        return None, _loc
+    _churn = motivo_anti_churn(c.get("stops_hoje"), _tem_cat)
+    if _churn:
+        return None, _churn
+    _seg = motivo_segunda_direcao(lado, c.get("abertas_lados"), score,
+                                  _tem_cat)
+    if _seg:
+        return None, _seg
+    vol_min = max(VOL_MIN_PADRAO, _num(sug.get("vol_min")) or VOL_MIN_PADRAO)
     if vol is None or vol < vol_min:
         return None, "volume %s < %.2fx" % (vol, vol_min)
-    if funding is not None:
-        adverso = funding if lado == "BUY" else -funding
-        if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
-            return None, "funding extremo squeeze %+.4f%%/8h" % funding
-        if adverso > FUNDING_ADVERSO_MAX_PCT:
-            return None, "funding adverso %+.4f%%/8h" % funding
+    if funding is None:
+        return None, "sem funding fresco p/ auto-plano"
+    adverso = funding if lado == "BUY" else -funding
+    if abs(funding) > FUNDING_EXTREMO_ABS_PCT:
+        return None, "funding extremo squeeze %+.4f%%/8h" % funding
+    if adverso > FUNDING_ADVERSO_MAX_PCT:
+        return None, "funding adverso %+.4f%%/8h" % funding
     stop = _num(c.get("stop_pct"))
     if stop is None:
         stop = _num(sug.get("stop_pct"))
@@ -336,11 +436,16 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
                        dist_replanejo_pct=REPLANEJO_DIST_ZONA_PCT):
     """(planos_finais, acoes). Uma passada por varredura:
 
-    1. Plano vencido OU fora da zona > dist_replanejo_pct: se ha
+    1. Plano AUTO vencido OU fora da zona > dist_replanejo_pct: se ha
        candidato fresco do MESMO par passando nos gates, replana
        (zona nova no preco fresco, validade renovada; lado pode
        virar se o score virou). Sem candidato fresco: vencido sai,
        fora-da-zona fica como mira mas NAO conta como vaga armada.
+       Plano MANUAL (ponte_muse/planos.json, sem origem auto) NUNCA
+       recentra sozinho: fora da zona fica mira aguardando a zona
+       da tese (ex.: FIL correcao 0,375-0,378 replanejado p/ 0,3845
+       no alto em 16/12, apesar do IGNORAR na ponte); vencido sai
+       sem rearmar o mesmo par na mesma passada.
     2. Vaga livre sem plano vigente-perto: arma o top candidato
        fresco (qualidade RR*vol*|score|) ate cobrir vagas_livres
        (top2 com 2 vagas livres), sem duplicar par/aberto/TradFi.
@@ -359,6 +464,7 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
                     _qualidade_candidato(cand_por_par[par]):
                 cand_por_par[par] = c
     finais, acoes, armados = [], [], 0
+    pares_plano_manual = set()
     for plano in (planos or []):
         if not isinstance(plano, dict) or not plano.get("par"):
             continue
@@ -371,6 +477,19 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
             preco = _num(cand.get("preco")) if cand else None
         dist = distancia_zona_pct(plano, preco)
         longe = dist is not None and dist > dist_replanejo_pct
+        manual = not str(plano.get("origem") or "").startswith("auto")
+        if manual:
+            pares_plano_manual.add(par)
+        if manual and (vencido or longe):
+            acoes.append({"acao": "expirado" if vencido else "sem_candidato",
+                          "par": par,
+                          "motivo": ("plano manual %s: nao recentra sozinho, "
+                                     "aguarda zona da tese" % (
+                                         "vencido" if vencido else
+                                         "fora da zona %.2f%%" % (dist or 0)))})
+            if not vencido:
+                finais.append(plano)  # mira na zona da tese
+            continue
         if vencido or longe:
             cand = cand_por_par.get(par)
             novo, motivo = (candidato_para_plano(cand, agora)
@@ -419,7 +538,7 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
                               "motivo": "teto planos: vaga livre prioridade"})
                 finais.pop(_idx)
             par = str(cand.get("par") or "").upper()
-            if par in ja or par in abertos:
+            if par in ja or par in abertos or par in pares_plano_manual:
                 continue
             novo, motivo = candidato_para_plano(cand, agora)
             if novo is None:

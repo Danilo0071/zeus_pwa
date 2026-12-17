@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-153428-A9CD",
+  "criado_em": "2026-12-16T15:34:28-03:00",
+  "criado_ts": 1797446068.387536,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida FILUSDT #4 1797446068",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, FILUSDT): STEP_TRAILING_TP — degrau 0 travado em +2.74 USDT líquidos (pnl líquido +2.7321, pico +4.9041, buffer entrega 0.1263)",
+  "dados": {
+    "simbolo": "FILUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +2.74 USDT líquidos (pnl líquido +2.7321, pico +4.9041, buffer entrega 0.1263)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.73205272922,
+    "preco_saida": 0.3802285,
+    "qtd": 664.4,
+    "evento": "saida",
+    "ts": 1797446068,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261217-073118-9F73",
+  "criado_em": "2026-12-17T07:31:18-03:00",
+  "criado_ts": 1797503478.3602314,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial ZECUSDT #194 1797503478",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, ZECUSDT): ",
+  "dados": {
+    "simbolo": "ZECUSDT",
+    "qtd_executado": 0.229,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.7711704303640654,
+    "fracao_restante": 0.5,
+    "stop_usdt": 0.664668,
+    "evento": "parcial",
+    "ts": 1797503478,
+    "seq": 194
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

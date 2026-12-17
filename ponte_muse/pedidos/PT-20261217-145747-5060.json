@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-145747-5060",
+  "criado_em": "2026-12-17T14:57:47-03:00",
+  "criado_ts": 1797530267.9282453,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XMRUSDT #51 1797530267",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XMRUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: XMRUSDT,LPTUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.644 zona 6.8-6.9 dist +10.78% | BUY BNBUSDT preco_demo 445.87 zona 4",
+  "dados": {
+    "preco": null,
+    "simbolo": "XMRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: XMRUSDT,LPTUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.644 zona 6.8-6.9 dist +10.78% | BUY BNBUSDT preco_demo 445.87 zona 433.32-436.36 dist +2.18% | SELL LTCUSDT preco_demo 41.23 zona 41.4-42.2 dist +0.41% | BUY NEARUSDT preco_demo 2.352 zona 2.269-2.285 dist +2.93% | BUY FILUSDT preco_demo 0.4642 zona 0.389532-0.392268 dist +18.34% | BUY 1000PEPEUSDT preco_demo 0.0038787 zona 0.00345-0.00348 dist +11.46% | BUY ALGOUSD",
+    "job_id": "PLANO-XMRUSDT-1797530234",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797530267,
+    "seq": 51
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

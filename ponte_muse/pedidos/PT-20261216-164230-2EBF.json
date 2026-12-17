@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-164230-2EBF",
+  "criado_em": "2026-12-16T16:42:30-03:00",
+  "criado_ts": 1797450150.2469575,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo TAOUSDT #31 1797450150",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, TAOUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "TAOUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -1.477489017716126,
+    "stop_usdt": -1.826887,
+    "r_usdt": 3.653773,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797450150,
+    "seq": 31
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

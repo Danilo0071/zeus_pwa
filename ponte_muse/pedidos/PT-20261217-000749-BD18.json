@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261217-000749-BD18",
+  "criado_em": "2026-12-17T00:07:49-03:00",
+  "criado_ts": 1797476869.6186574,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada CATIUSDT #76 1797476869",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, CATIUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03354 vol 3.34x funding +0.0050% RRliq 3.37x (vaga trocada de ALGOUSDT)",
+  "dados": {
+    "simbolo": "CATIUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.03354,
+    "qtd": 9015.0,
+    "margem_usdt": 151.1816,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03354 vol 3.34x funding +0.0050% RRliq 3.37x (vaga trocada de ALGOUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797476869,
+    "seq": 76
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

@@ -23,7 +23,7 @@ class AutonomiaTotal:
             return self.implanta.status()+"\n"+self.github.status()
         if interpretar_decisao(texto):
             r=self.github.decidir(texto)
-            if r.get("ok") or r.get("id"): return r.get("mensagem") or r.get("erro")
+            if r.get("ok") or r.get("id"): return r.get("mensagem") or "Não consegui concluir isso agora. Nada foi aplicado."
             d=self.implanta.decidir(texto)
             return d  # None = sem pendente, chamador responde honesto
         pedido=detectar_pedido(texto)
@@ -35,6 +35,6 @@ class AutonomiaTotal:
                 arqs={k:(v.encode() if isinstance(v,str) else v) for k,v in pacote["arquivos"].items()}
                 r=self.github.propor(pacote.get("titulo") or pedido[:80], pacote.get("descricao") or pedido, arqs)
                 if r.get("ok"): return r["apresentacao"]
-                return "Nao consegui abrir a proposta no GitHub: "+str(r.get("erro"))+". Nada foi aplicado."
+                return "Não consegui abrir a proposta agora. Nada foi aplicado. Quer que eu tente de novo?"
             return "Nao consegui gerar os arquivos dessa implantacao agora. Nada foi criado nem aplicado."
         return self.implanta.pedir(pedido)

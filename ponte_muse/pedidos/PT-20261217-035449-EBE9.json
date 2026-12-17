@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261217-035449-EBE9",
+  "criado_em": "2026-12-17T03:54:49-03:00",
+  "criado_ts": 1797490489.5393255,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada BTCUSDT #132 1797490489",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, BTCUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 45155.5 vol 1.10x funding +0.0085% RRliq 3.36x (vaga trocada de NEARUSDT)",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "lado": "BUY",
+    "preco_entrada": 45155.5,
+    "qtd": 0.0069,
+    "margem_usdt": 155.7865,
+    "score": 3,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 45155.5 vol 1.10x funding +0.0085% RRliq 3.36x (vaga trocada de NEARUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 25.0,
+    "evento": "entrada",
+    "ts": 1797490489,
+    "seq": 132
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

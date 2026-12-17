@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-110429-4B79",
+  "criado_em": "2026-12-16T11:04:29-03:00",
+  "criado_ts": 1797429869.765118,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida ARBUSDT #2 1797429869",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, ARBUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.17 USDT líquidos (pnl líquido +0.1624)",
+  "dados": {
+    "simbolo": "ARBUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.17 USDT líquidos (pnl líquido +0.1624)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.1624441508892,
+    "preco_saida": 0.09964803,
+    "qtd": 1134.8,
+    "evento": "saida",
+    "ts": 1797429869,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

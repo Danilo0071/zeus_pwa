@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-144036-016C",
+  "criado_em": "2026-12-17T14:40:36-03:00",
+  "criado_ts": 1797529236.515564,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo XMRUSDT #44 1797529236",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, XMRUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -1.633024907904582,
+    "stop_usdt": -1.875695,
+    "r_usdt": 3.75139,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797529236,
+    "seq": 44
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

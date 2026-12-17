@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-230906-139D",
+  "criado_em": "2026-12-16T23:09:06-03:00",
+  "criado_ts": 1797473346.7589958,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida WLDUSDT #59 1797473346",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, WLDUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.3545, pico +1.0679, buffer entrega 0.1201)",
+  "dados": {
+    "simbolo": "WLDUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.3545, pico +1.0679, buffer entrega 0.1201)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.35449922,
+    "preco_saida": 0.1942,
+    "qtd": 1237.0,
+    "evento": "saida",
+    "ts": 1797473346,
+    "seq": 59
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

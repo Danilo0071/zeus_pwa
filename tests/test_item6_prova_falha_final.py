@@ -22,7 +22,8 @@ def _agente(reg):
 
 
 def test_prova_da_licao_no_comentario_final():
-    reg = {"ok": True, "fonte": "b2", "id": "LC-20261215-123456-ABCD"}
+    reg = {"ok": True, "fonte": "b2", "id": "LC-20261215-123456-ABCD",
+           "neuralese": "LIC|erro>regra"}  # item8: prova exige texto
     ag, msgs = _agente(lambda **k: reg)
     assert ag._tarefa("prova item6", "Buffy", 1) == "tarefa_erro", msgs
     assert "Licao usada no retry, prova: ok=True fonte=b2 id=LC-" in msgs[-1]

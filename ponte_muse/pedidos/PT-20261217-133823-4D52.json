@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-133823-4D52",
+  "criado_em": "2026-12-17T13:38:23-03:00",
+  "criado_ts": 1797525503.9789047,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop CCUSDT #27 1797525503",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, CCUSDT): STOP_LOSS — pnl líquido -1.9917 <= stop -1.8226 USDT",
+  "dados": {
+    "simbolo": "CCUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.9917 <= stop -1.8226 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.991682593682,
+    "preco_saida": 0.07449729,
+    "qtd": 4094.0,
+    "evento": "stop",
+    "ts": 1797525503,
+    "seq": 27
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

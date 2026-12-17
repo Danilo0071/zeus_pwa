@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-184545-6B9B",
+  "criado_em": "2026-12-17T18:45:45-03:00",
+  "criado_ts": 1797543945.2530093,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida ATOMUSDT #103 1797543945",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, ATOMUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.95 USDT líquidos (pnl líquido +1.0923, pico +2.2272, buffer entrega 0.1522)",
+  "dados": {
+    "simbolo": "ATOMUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.95 USDT líquidos (pnl líquido +1.0923, pico +2.2272, buffer entrega 0.1522)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.09229502062785,
+    "preco_saida": 0.95045405,
+    "qtd": 320.29,
+    "evento": "saida",
+    "ts": 1797543945,
+    "seq": 103
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261217-183202-5213",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "SELL no BTCUSDT com score moderado de 58,0, RSI neutro de 45,2 e volume fraco de 0,52x a media; a queda de 3,8% no 4h conflita com a alta de 6,2% no 1d e com o contexto de 100h em alta, sem confirmacao suficiente para ocupar vaga."
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-17T18:38:00-03:00"
+}

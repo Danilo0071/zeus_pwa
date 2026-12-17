@@ -1,0 +1,13 @@
+{
+  "pedido_id": "PT-20261217-183850-F8D3",
+  "acao": "IGNORAR",
+  "veredito": "IGNORAR",
+  "vaga": null,
+  "motivo": "Topo KAIAUSDT SELL com score -4, fraco para o limiar usual; nenhum candidato apto a ocupar a vaga neste ciclo.",
+  "motivos": [
+    "Topo KAIAUSDT SELL score -4 com componentes uniformes em -1, sem conviccao direcional suficiente.",
+    "Variacao de apenas -1,37% e volume 1,6x, sem impulso vendedor forte.",
+    "Nenhum candidato atinge qualidade para ocupar a vaga; aguardar proximo ciclo."
+  ],
+  "texto": "IGNORAR neste ciclo. O topo KAIAUSDT SELL (score -4) e fraco e sem conviccao; nenhum candidato merece ocupar a vaga. Aguardar o proximo ciclo."
+}

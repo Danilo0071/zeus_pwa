@@ -41,6 +41,27 @@ class EspelhoFalso:
         dados = self.objetos.get(chave)
         return ("ausente", None) if dados is None else ("ok", dados)
 
+    def baixar_com_etag(self, chave, etag_conhecido=None, getenv=None):
+        estado, dados = self.baixar(chave, getenv=getenv)
+        if estado != "ok":
+            return estado, None, None
+        import hashlib
+        return "ok", dados, "etag:" + hashlib.sha256(bytes(dados)).hexdigest()[:16]
+
+    def espelhar_put_condicional(self, chave, dados, etag_esperado,
+                                 ctype=None, getenv=None):
+        import hashlib
+        store = self.r2 if hasattr(self, "r2") else self.objetos
+        atual = store.get(chave)
+        etag_atual = (None if atual is None else
+                      "etag:" + hashlib.sha256(bytes(atual)).hexdigest()[:16])
+        if etag_atual != etag_esperado:
+            return "conflito", None
+        if not getattr(self, "r2_put_ok", True):
+            return "falha", None
+        store[chave] = bytes(dados)
+        return "ok", "etag:" + hashlib.sha256(bytes(dados)).hexdigest()[:16]
+
     def espelhar_put(self, chave, dados, ctype=None, getenv=None):
         self.objetos[chave] = bytes(dados)
         return True

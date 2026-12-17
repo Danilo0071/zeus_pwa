@@ -55,6 +55,27 @@ class BackendMock:
             return "ok", self.r2[chave]
         return "ausente", None
 
+    def baixar_com_etag(self, chave, etag_conhecido=None, getenv=None):
+        estado, dados = self.baixar(chave, getenv=getenv)
+        if estado != "ok":
+            return estado, None, None
+        import hashlib
+        return "ok", dados, "etag:" + hashlib.sha256(bytes(dados)).hexdigest()[:16]
+
+    def espelhar_put_condicional(self, chave, dados, etag_esperado,
+                                 ctype=None, getenv=None):
+        import hashlib
+        store = self.r2 if hasattr(self, "r2") else self.objetos
+        atual = store.get(chave)
+        etag_atual = (None if atual is None else
+                      "etag:" + hashlib.sha256(bytes(atual)).hexdigest()[:16])
+        if etag_atual != etag_esperado:
+            return "conflito", None
+        if not getattr(self, "r2_put_ok", True):
+            return "falha", None
+        store[chave] = bytes(dados)
+        return "ok", "etag:" + hashlib.sha256(bytes(dados)).hexdigest()[:16]
+
     def espelhar_put(self, chave, dados, ctype=None, getenv=None):
         if not self.r2_put_ok:
             return False
@@ -86,7 +107,8 @@ b = BackendMock(r2_configurado=False)
 ad = criar_adaptadores(b.b2_baixar, b.b2_salvar, b.b2_listar, espelho=b)
 check("r2 None sem config", ad["r2_get"] is None and ad["r2_put"] is None)
 p = registrar(b)
-check("prova ok so B2", p["ok"] and p["fonte_releitura"] == "b2", str(p))
+check("prova so B2 fail-closed", p["ok"] is False
+      and "sem R2" in (p["erro"] or ""), str(p))
 
 # 3. espelho R2 falha: fail-closed ok=False
 b = BackendMock(r2_put_ok=False)
@@ -130,4 +152,5 @@ except RuntimeError:
     check("r2 erro levanta", True)
 
 print("FALHAS:", FALHAS or "nenhuma")
-sys.exit(1 if FALHAS else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FALHAS else 0)

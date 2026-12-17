@@ -1,0 +1,26 @@
+{
+  "job_id": "PT-20261217-193328-A619",
+  "criado_em": "2026-12-17T19:33:28-03:00",
+  "criado_ts": 1797546808.227252,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PLANOS #139 1797546808",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PLANOS): planos.json ilegivel/vazio neste ciclo; mantidos 2 plano(s) do cache",
+  "dados": {
+    "simbolo": "PLANOS",
+    "lado": "BUY",
+    "gate": "planos_indisponivel",
+    "motivo": "planos.json ilegivel/vazio neste ciclo; mantidos 2 plano(s) do cache",
+    "job_id": "PLANO-PLANOS-1797546799",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797546808,
+    "seq": 139
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

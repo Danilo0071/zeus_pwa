@@ -431,10 +431,6 @@ def _ler_json_b2(b2_get, chave):
     return list(dados or [])
 
 
-def _gravar_json_b2(b2_put, chave, lista):
-    b2_put(chave, json.dumps(lista, ensure_ascii=False, indent=1).encode("utf-8"))
-
-
 def _aplicar_licao_fallback(licoes, nova):
     """Dedup (>= 0.65) + teto 200 — mesmo comportamento de
     ``zeus_licoes._aplicar_registro`` (fallback local)."""
@@ -469,18 +465,11 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
       ``"Danilo:SIM"``) — string não vazia;
     - ``resultado``: "aplicada" | "revertida" | "cancelada".
 
-    Sem validação (ou com validação inválida), devolve None e
-    NÃO grava nada — nem no B2, nem local. Com validação,
-    delega para ``zeus_licoes.registrar_licao`` (mesmo arquivo,
-    mesmo formato); se esse módulo não importar, grava no
-    mesmo formato pelo fallback local. Exceção documentada:
-    ``zeus_licoes`` trata a chave AUSENTE como erro de leitura
-    (não grava a primeira lição num B2 vazio, por desenho —
-    para não sobrescrever sem saber o que existe); nesse caso
-    a escrita vai pelo fallback (mesmo formato, mesmo dedup),
-    que trata "ausente" como lista vazia. Devolve o dict da
-    lição ou None (campo vazio/sensível, resultado inválido ou
-    falha de gravação).
+    Sem validação, devolve None e não grava. Com validação e
+    B2, devolve None sem gravar (item 7: B2 direto fora da
+    união B2+R2 + CAS é proibido, inclusive chave ausente ou
+    ilegível); use registrar_licao_com_prova/registrar_licao_real.
+    Sem B2 e com caminho_local, grava no fallback local.
     """
     validacao = validacao or {}
     origem = str(validacao.get("origem") or "").strip()
@@ -499,30 +488,17 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
         if _contem_sensivel(campo):
             return None
 
-    mod = _carregar_zeus_licoes()
-    if mod is not None and hasattr(mod, "registrar_licao"):
-        # zeus_licoes._ler_json_b2_estrito levanta quando a chave
-        # ainda não existe: a primeira lição num B2 vazio não
-        # seria gravada por ele. Nesse caso, cai para o fallback
-        # (mesmo formato), que trata "ausente" como lista vazia.
-        chave_ausente = False
-        if b2_get is not None:
-            try:
-                b2_get(CHAVE_LICOES)
-            except FileNotFoundError:
-                chave_ausente = True
-            except Exception:
-                pass
-        if not chave_ausente:
-            try:
-                return mod.registrar_licao(
-                    b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
-                    regra_preventiva, origem=origem, resultado=resultado,
-                    caminho_local=caminho_local)
-            except Exception:
-                return None
-
-    # Fallback: mesmo formato de zeus_licoes.py, sem importar nada.
+    # Item 7: B2 direto BLOQUEADO (0 puts), inclusive chave
+    # ausente/ilegivel e modulo zeus_licoes indisponivel. Este
+    # modulo so recebe b2_get/b2_put e nao tem os adaptadores
+    # R2 p/ provar a uniao B2+R2 + CAS; o unico caminho B2/R2 e
+    # zeus_licoes.registrar_licao_com_prova /
+    # zeus_adaptadores_licoes.registrar_licao_real. Fallback de
+    # arquivo local continua so sem B2 (testes).
+    if b2_get is not None or b2_put is not None:
+        return None
+    if not caminho_local:
+        return None
     import secrets as _secrets
     nova = {
         "id": "LC-%s-%s" % (
@@ -534,33 +510,22 @@ def registrar_licao_validada(b2_get, b2_put, problema, causa_raiz,
         "data": datetime.now(timezone.utc).date().isoformat(),
         "origem": origem, "resultado": resultado,
     }
-    if b2_get is None and b2_put is None and caminho_local:
-        try:
-            with open(caminho_local, "r", encoding="utf-8") as fh:
-                atuais = json.load(fh)
-            if not isinstance(atuais, list):
-                atuais = []
-        except (FileNotFoundError, ValueError):
+    try:
+        with open(caminho_local, "r", encoding="utf-8") as fh:
+            atuais = json.load(fh)
+        if not isinstance(atuais, list):
             atuais = []
-        except Exception:
-            return None
-        try:
-            atualizadas, licao = _aplicar_licao_fallback(atuais, nova)
-            with open(caminho_local, "w", encoding="utf-8") as fh:
-                json.dump(atualizadas, fh, ensure_ascii=False, indent=1)
-            return licao
-        except Exception:
-            return None
-    if b2_get is None or b2_put is None:
+    except (FileNotFoundError, ValueError):
+        atuais = []
+    except Exception:
         return None
     try:
-        atualizadas, licao = _aplicar_licao_fallback(
-            _ler_json_b2(b2_get, CHAVE_LICOES), nova)
-        _gravar_json_b2(b2_put, CHAVE_LICOES, atualizadas)
+        atualizadas, licao = _aplicar_licao_fallback(atuais, nova)
+        with open(caminho_local, "w", encoding="utf-8") as fh:
+            json.dump(atualizadas, fh, ensure_ascii=False, indent=1)
         return licao
     except Exception:
         return None
-
 
 def consultar_licoes_validadas(tema, b2_get=None, caminho_local=None, n=3):
     """Top n lições mais relevantes para o tema (só leitura).
@@ -775,11 +740,8 @@ def _autoteste():
         "nunca aplicar tamanho 0 num canvas",
         {"origem": "orquestrador:EV-20261210-120000-AB12",
          "resultado": "aplicada"})
-    check("licao validada grava e volta com id",
-          licao is not None and str(licao.get("id", "")).startswith("LC-")
-          and CHAVE_LICOES in b2)
-    check("licao validada e consultavel",
-          len(consultar_licoes_validadas("avatar preto", b2_get=b2_get)) == 1)
+    check("licao validada B2 direto NAO grava (item 7, 0 puts)",
+          licao is None and CHAVE_LICOES not in b2)
 
     with tempfile.TemporaryDirectory() as td:
         import os
@@ -789,6 +751,16 @@ def _autoteste():
                   None, None, "p", "c", "s", "r", None,
                   caminho_local=caminho) is None
               and not os.path.exists(caminho))
+        licao_local = registrar_licao_validada(
+            None, None, "avatar ficava preto", "resize zerava W/H",
+            "nunca aplicar tamanho invalido",
+            "nunca aplicar tamanho 0 num canvas",
+            {"origem": "Danilo:SIM", "resultado": "aplicada"},
+            caminho_local=caminho)
+        check("fallback local validado grava e consulta",
+              licao_local is not None
+              and len(consultar_licoes_validadas(
+                  "avatar preto", caminho_local=caminho)) == 1)
 
     print("== %d falha(s) ==" % len(falhas))
     return 1 if falhas else 0

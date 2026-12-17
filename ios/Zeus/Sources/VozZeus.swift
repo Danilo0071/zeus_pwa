@@ -1,0 +1,128 @@
+import AVFoundation
+import Speech
+import SwiftUI
+
+/// Voz em segundo plano: AVAudioSession playAndRecord + background mode `audio`
+/// (declarado no Info.plist via project.yml) mantém microfone/TTS com tela fechada.
+/// Wake word "Zeus": só despacha o comando depois da palavra de ativação.
+@MainActor
+final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
+    @Published var ouvindo = false
+    @Published var transcricao = ""
+    @Published var resposta = ""
+    @Published var estado = "ocioso" // ocioso|ouvindo|falando|trabalhando
+
+    private let reconhecedor = SFSpeechRecognizer(locale: Locale(identifier: "pt-BR"))
+    private var pedido: SFSpeechAudioBufferRecognitionRequest?
+    private var tarefa: SFSpeechRecognitionTask?
+    private let motor = AVAudioEngine()
+    private let sintetizador = AVSpeechSynthesizer()
+    private var timerSilencio: Timer?
+
+    /// Endpoint do Zeus configurável pelo Danilo (sem segredo no código).
+    var endpoint: String {
+        get { UserDefaults.standard.string(forKey: "zeus_endpoint") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "zeus_endpoint") }
+    }
+
+    func alternar() { ouvindo ? parar() : iniciar() }
+
+    func iniciar() {
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            guard status == .authorized else { return }
+            Task { @MainActor in self?.comecarCaptura() }
+        }
+    }
+
+    private func comecarCaptura() {
+        let sessao = AVAudioSession.sharedInstance()
+        try? sessao.setCategory(.playAndRecord, mode: .voiceChat,
+                                options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
+        try? sessao.setActive(true, options: .notifyOthersOnDeactivation)
+
+        pedido = SFSpeechAudioBufferRecognitionRequest()
+        pedido?.shouldReportPartialResults = true
+        let entrada = motor.inputNode
+        entrada.removeTap(onBus: 0)
+        entrada.installTap(onBus: 0, bufferSize: 1024, format: entrada.outputFormat(forBus: 0)) { [weak self] buffer, _ in
+            self?.pedido?.append(buffer)
+        }
+        motor.prepare(); try? motor.start()
+        ouvindo = true; estado = "ouvindo"
+
+        tarefa = reconhecedor?.recognitionTask(with: pedido!) { [weak self] resultado, erro in
+            guard let self else { return }
+            if let texto = resultado?.bestTranscription.formattedString {
+                Task { @MainActor in self.recebeu(texto) }
+            }
+            if erro != nil { Task { @MainActor in self.reiniciarSeAtivo() } }
+        }
+    }
+
+    private func recebeu(_ texto: String) {
+        transcricao = texto
+        timerSilencio?.invalidate()
+        timerSilencio = Timer.scheduledTimer(withTimeInterval: 1.6, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.despacharSeWakeWord() }
+        }
+    }
+
+    private func despacharSeWakeWord() {
+        let t = transcricao.lowercased()
+        guard let faixa = t.range(of: "zeus") else { transcricao = ""; return }
+        let comando = String(t[faixa.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        transcricao = ""
+        guard !comando.isEmpty else { falar("Estou ouvindo, Danilo."); return }
+        estado = "trabalhando"
+        Task { await enviar(comando) }
+    }
+
+    /// Texto digitado na barra inferior / menu (Spotify, teste de chave).
+    func enviar(texto: String) {
+        transcricao = texto
+        estado = "trabalhando"
+        Task { await enviar(texto) }
+    }
+
+    private func enviar(_ comando: String) async {
+        guard let url = URL(string: endpoint), !endpoint.isEmpty else {
+            falar("Ouvi: \(comando). Configure o endereço do Zeus no app para eu responder completo.")
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["texto": comando, "origem": "ios-sidestore"])
+        if let (dados, _) = try? await URLSession.shared.data(for: req),
+           let obj = try? JSONSerialization.jsonObject(with: dados) as? [String: Any],
+           let texto = (obj["resposta"] as? String) ?? (obj["texto"] as? String) {
+            resposta = texto; falar(texto)
+        } else {
+            falar("Ouvi, Danilo, mas o Zeus não respondeu agora.")
+        }
+    }
+
+    /// Voz principal grave (equivalente ao print): pt-BR, pitch baixo, ritmo calmo.
+    func falar(_ texto: String) {
+        estado = "falando"
+        let fala = AVSpeechUtterance(string: texto)
+        fala.voice = AVSpeechSynthesisVoice(language: "pt-BR")
+        fala.pitchMultiplier = 0.72
+        fala.rate = 0.46
+        sintetizador.speak(fala)
+        estado = ouvindo ? "ouvindo" : "ocioso"
+    }
+
+    func parar() {
+        tarefa?.cancel(); motor.stop()
+        motor.inputNode.removeTap(onBus: 0)
+        pedido?.endAudio(); pedido = nil; tarefa = nil
+        ouvindo = false; estado = "ocioso"
+    }
+
+    private func reiniciarSeAtivo() {
+        guard ouvindo else { return }
+        parar(); ouvindo = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.comecarCaptura() }
+    }
+}

@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261216-225616-A169",
+  "criado_em": "2026-12-16T22:56:16-03:00",
+  "criado_ts": 1797472576.137958,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada WLDUSDT #56 1797472576",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, WLDUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1938 vol 1.23x funding -0.0481% RRliq 2.73x",
+  "dados": {
+    "simbolo": "WLDUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.1938,
+    "qtd": 1237.0,
+    "margem_usdt": 119.8653,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.51,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1938 vol 1.23x funding -0.0481% RRliq 2.73x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797472576,
+    "seq": 56
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

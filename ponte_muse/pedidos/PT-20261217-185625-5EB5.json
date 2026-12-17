@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261217-185625-5EB5",
+  "criado_em": "2026-12-17T18:56:25-03:00",
+  "criado_ts": 1797544585.295218,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada PORTALUSDT #123 1797544585",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, PORTALUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01542 vol 1.91x funding +0.0050% RRliq 3.20x (vaga trocada de TRUMPUSDT)",
+  "dados": {
+    "simbolo": "PORTALUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.01542,
+    "qtd": 9573.5,
+    "margem_usdt": 73.8117,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.27,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01542 vol 1.91x funding +0.0050% RRliq 3.20x (vaga trocada de TRUMPUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797544585,
+    "seq": 123
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

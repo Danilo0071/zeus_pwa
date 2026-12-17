@@ -1,0 +1,21 @@
+{
+  "job_id": "PT-20261217-100650-68A2",
+  "criado_em": "2026-12-17T10:06:50-03:00",
+  "criado_ts": 1797512810.2219625,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "estudo",
+  "pedido": "estudo Alavancagem na Binance Futures e gestão de risco",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é um trader especialista em futuros e alavancagem controlada. Crie e acumule um guia prático e direto em português do Brasil sobre: Alavancagem na Binance Futures e gestão de risco.\nFoque em leitura de gráficos, estrutura de mercado, pontos de entrada/saída, stop loss, alavancagem segura, impacto de taxas/funding no lucro líquido e prevenção de perdas excessivas.\nLições práticas extraídas dos próprios trades:\nPadrões POSITIVOS (repetir): BUY +2.5124 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 658.72 vol 0.99x funding +0.0100% RRliq 3.35x (vaga trocada de BNBUSDT)); BUY +0.5966 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 436.12 vol 7.63x funding +0.0143% RRliq 2.72x); BUY +3.1243 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 659.71 vol 1.16x funding +0.0100% RRliq 3.35x (vaga trocada de ALGOUSDT))\nAlertas NEGATIVOS (como NÃO agir): SELL -1.3690 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0505 vol 3.39x funding +0.0081% RRliq 3.01x (vaga trocada de CATIUSDT)); BUY -1.8060 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 45155.5 vol 1.10x funding +0.0085% RRliq 3.36x (vaga trocada de NEARUSDT)); SELL -2.6525 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 41.41 vol 2.53x funding -0.0163% RRliq 3.07x (vaga trocada de ZECUSDT))\nHistórico BUY: 44 trades, acerto 52%, média -0.1325 USDT\nContexto atual e fontes diretas:\nBinance BTCUSDT: preço=45601.60 | var24h=3.459% | máx24h=45800.00 | mín24h=42601.40 | vol24h=3444237.0287 | Mark=45617.13816607 | FundingRate=+0.0024%\n",
+  "dados": {
+    "tema": "Alavancagem na Binance Futures e gestão de risco",
+    "base_anterior": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +2.5124 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 658.72 vol 0.99x funding +0.0100% RRliq 3.35x (vaga trocada de BNBUSDT)); BUY +0.5966 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 436.12 vol 7.63x funding +0.0143% RRliq 2.72x); BUY +3.1243 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 659.71 vol 1.16x funding +0.0100% RRliq 3.35x (vaga trocada de ALGOUSDT))\nAlertas NEGATIVOS (como NÃO agir): SELL -1.3690 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0505 vol 3.39x funding +0.0081% RRliq 3.01x (vaga trocada de CATIUSDT)); BUY -1.8060 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 45155.5 vol 1.10x funding +0.0085% RRliq 3.36x (vaga trocada de NEARUSDT)); SELL -2.6525 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 41.41 vol 2.53x funding -0.0163% RRliq 3.07x (vaga trocada de ZECUSDT))\nHistórico BUY: 44 trades, acerto 52%, média -0.1325 USDT",
+    "contexto": "Binance BTCUSDT: preço=45601.60 | var24h=3.459% | máx24h=45800.00 | mín24h=42601.40 | vol24h=3444237.0287 | Mark=45617.13816607 | FundingRate=+0.0024%"
+  },
+  "chave_decisao": "estudo:alavancagem_na_binance_fu",
+  "status": "pendente",
+  "versao_protocolo": 1
+}

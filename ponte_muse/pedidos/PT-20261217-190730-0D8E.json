@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-190730-0D8E",
+  "criado_em": "2026-12-17T19:07:30-03:00",
+  "criado_ts": 1797545250.676926,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ATOMUSDT #128 1797545250",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ATOMUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: ATOMUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "ATOMUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: ATOMUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-ATOMUSDT-1797545242",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797545250,
+    "seq": 128
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

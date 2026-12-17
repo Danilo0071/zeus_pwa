@@ -29,7 +29,7 @@ def _buscar(resultados, erros=None):
     return _fn
 
 
-_MOTORES=("_buscar_ddg_lite","_buscar_bing_rss","_buscar_google_news_rss","_buscar_mojeek","_buscar_wikipedia","_buscar_searxng","_buscar_gdelt","_buscar_ddg_api")
+_MOTORES=("_buscar_ddg_lite","_buscar_brave","_buscar_bing_html","_buscar_yahoo","_buscar_bing_rss","_buscar_google_news_rss","_buscar_mojeek","_buscar_wikipedia","_buscar_searxng","_buscar_gdelt","_buscar_ddg_api")
 def _vazios():
     antigos={n:getattr(p,n) for n in _MOTORES}
     for n in _MOTORES: setattr(p,n,lambda c,l: ([],"sem itens"))
@@ -185,6 +185,7 @@ class TestPedido(unittest.TestCase):
         p._navegador = lambda: _Nav
         _novos = {}
         for _n in ("_buscar_tavily", "_buscar_ddg_lite",
+                   "_buscar_bing_html",
                    "_buscar_google_news_rss", "_buscar_mojeek",
                    "_buscar_wikipedia", "_buscar_searxng",
                    "_buscar_gdelt"):
@@ -212,7 +213,8 @@ class TestPedido(unittest.TestCase):
             p._buscar_ddg_api = antigo_api
             for _n, _fn in _novos.items():
                 setattr(p, _n, _fn)
-        self.assertEqual(ordem, ["tavily", "ddg_lite", "bing-rss",
+        self.assertEqual(ordem, ["tavily", "ddg_lite", "bing_html",
+                                 "bing-rss",
                                  "google_news_rss", "mojeek",
                                  "wikipedia", "searxng", "gdelt",
                                  "ddg-api"])
@@ -406,11 +408,13 @@ class TestPedido(unittest.TestCase):
 
 class TestFonteFix(unittest.TestCase):
     def test_abrir_direto_extrai_texto(self):
-        antigo=p._http_texto
-        p._http_texto=lambda u,timeout=10:(200,"<html><head><title>Selic Hoje</title><script>x</script></head><body><p>A taxa selic hoje esta em 13,75% ao ano no Brasil, segundo a fonte oficial consultada nesta pagina de economia.</p></body></html>")
+        antigo=p._http_texto_final
+        p._http_texto_final=lambda u,timeout=12:(200,"<html><head><title>Selic Hoje Titulo</title></head><body><nav>menu selic</nav><p>A taxa selic hoje esta em 13,75% ao ano no Brasil, segundo a fonte oficial consultada nesta pagina de economia.</p></body></html>","https://exemplo.com/selic")
         try: r=p._abrir_direto("https://exemplo.com/selic")
-        finally: p._http_texto=antigo
-        self.assertTrue(r["ok"]); self.assertIn("selic",r["texto"].lower())
+        finally: p._http_texto_final=antigo
+        self.assertTrue(r["ok"]); self.assertIn("13,75",r["texto"])
+        self.assertNotIn("Titulo",r["texto"]); self.assertNotIn("menu",r["texto"])
+        self.assertEqual(r["origem_texto"],"corpo_pagina")
     def test_segundo_motor_confere_quando_primeiro_redirect(self):
         def buscar(c,l): return {"resultados":[
             {"titulo":"Selic hoje","url":"https://news.google.com/rss/articles/x","descricao":"selic hoje","fonte":"google-news-rss"},
@@ -420,6 +424,22 @@ class TestFonteFix(unittest.TestCase):
             return {"ok":True,"titulo":"Selic Hoje","texto":"A taxa selic hoje esta em 13,75% ao ano."}
         r=p.pesquisar_com_fonte("taxa selic hoje",buscar=buscar,abrir=abrir)
         self.assertTrue(r["ok"],r); self.assertTrue(r["sha256"]); self.assertIn("selic",r["trecho"].lower())
+
+    def test_titulo_do_indice_nao_confere_sem_corpo(self):
+        def buscar(c,l): return {"resultados":[
+            {"titulo":"Banco Central decide hoje sobre nova reducao da taxa Selic","url":"https://news.google.com/rss/articles/x","descricao":"taxa selic hoje","fonte":"google-news-rss"},
+            {"titulo":"Selic","url":"https://exemplo.com/selic","descricao":"selic","fonte":"bing-rss"}],"erros":{},"fontes":{}}
+        def abrir(u):
+            if "google" in u: return {"ok":True,"titulo":"Banco Central decide hoje sobre nova reducao da taxa Selic","texto":"Banco Central decide hoje sobre nova reducao da taxa Selic.","url_final":u}
+            return {"ok":True,"titulo":"Selic","texto":"O comite manteve a taxa selic hoje em 13,75% ao ano, segundo comunicado oficial publicado apos a reuniao.","url_final":u}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=buscar,abrir=abrir)
+        self.assertTrue(r["ok"],r); self.assertEqual(r["url"],"https://exemplo.com/selic")
+        self.assertIn("13,75",r["trecho"]); self.assertEqual(r["origem_trecho"],"corpo_pagina")
+    def test_so_titulo_reprova(self):
+        r=p.pesquisar_com_fonte("taxa selic hoje",
+            buscar=_buscar([{"url":"https://exemplo.com/a","titulo":"Taxa selic hoje em debate","descricao":"taxa selic hoje"}]),
+            abrir=lambda u:{"ok":True,"titulo":"Taxa selic hoje em debate","texto":"Taxa selic hoje em debate.","url_final":u})
+        self.assertFalse(r["ok"]); self.assertIn("so titulo",r["tentativas"][0]["motivo"])
 
 class TestConferencia(unittest.TestCase):
     def test_fonte_conferida_com_trecho_e_hash(self):
@@ -573,3 +593,397 @@ class TestMotoresItem9(unittest.TestCase):
     def test_ua_identificado_sem_fingir_navegador(self):
         self.assertIn("ZeusPesquisa", p.UA_IDENTIFICADO)
         self.assertNotIn("Mozilla", p.UA_IDENTIFICADO)
+
+class TestGoogleRedirectPulado(unittest.TestCase):
+    def test_google_primeiro_mas_direto_corpo_vence_sem_abrir_google(self):
+        resultados=[
+            {"titulo":"Taxa selic hoje banco central decide","url":"https://news.google.com/rss/articles/x","descricao":"taxa selic hoje","fonte":"google-news-rss"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        abertas=[]
+        def abrir(u):
+            abertas.append(u)
+            return {"ok":True,"titulo":"Selic","texto":"Hoje a taxa Selic esta em 13,75% ao ano segundo a pagina consultada.","url_final":u,"origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(abertas,["https://exemplo.org/selic"])
+        self.assertEqual(r["origem_trecho"],"corpo_pagina"); self.assertIn("13,75",r["trecho"])
+
+class TestTrechoValorItem9(unittest.TestCase):
+    def test_hoje_sem_numero_nao_confere_e_tenta_proximo(self):
+        resultados=[
+            {"titulo":"Taxa Selic","url":"https://pt.wikipedia.org/wiki/Taxa_Selic","descricao":"selic","fonte":"wikipedia"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        def abrir(u):
+            texto=("Taxa Selic hoje (valida para o mes atual). " if "wikipedia" in u
+                   else "Hoje a taxa Selic esta em 13,75% ao ano segundo a pagina consultada.")
+            return {"ok":True,"titulo":"Selic","texto":texto,"url_final":u,"origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(r["url"],"https://exemplo.org/selic")
+        self.assertIn("13,75",r["trecho"])
+        self.assertIn("sem valor/data",r["tentativas"][0]["motivo"])
+        self.assertIn("origem_trecho: corpo_pagina",p.formatar(r))
+
+    def test_links_externos_fora_do_corpo(self):
+        html=("<html><head><title>Taxa Selic</title></head><body>"
+              "<p>A taxa Selic e a taxa basica de juros da economia brasileira, "
+              "instrumento de politica monetaria do Banco Central.</p>"
+              "<h2>Ligações externas</h2><ul><li>Taxa Selic hoje "
+              "(válida para o mês atual).</li></ul></body></html>")
+        orig=p._http_texto_final
+        p._http_texto_final=lambda url,timeout=12:(200,html,url)
+        try:
+            r=p._abrir_direto("https://pt.wikipedia.org/wiki/Taxa_Selic")
+        finally:
+            p._http_texto_final=orig
+        self.assertTrue(r["ok"]); self.assertNotIn("válida para",r["texto"])
+
+class TestValorRealItem9(unittest.TestCase):
+    def test_horario_20h00_sem_taxa_nao_confere(self):
+        resultados=[
+            {"titulo":"Taxa Selic","url":"https://pt.wikipedia.org/wiki/Taxa_Selic","descricao":"selic","fonte":"wikipedia"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        def abrir(u):
+            texto=("Esta sera a taxa media Selic do dia, divulgada pelo Copom "
+                   "por volta das 20h00 do mesmo dia, segundo a pagina."
+                   if "wikipedia" in u else
+                   "Hoje a taxa Selic esta em 13,75% ao ano segundo a fonte.")
+            return {"ok":True,"titulo":"Selic","texto":texto,"url_final":u,
+                    "origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(r["url"],"https://exemplo.org/selic")
+        self.assertIn("13,75%",r["trecho"])
+        self.assertIn("sem valor/data",r["tentativas"][0]["motivo"])
+
+    def test_valor_real_formatos(self):
+        self.assertTrue(p._trecho_tem_valor("Selic em 13,75% ao ano"))
+        self.assertTrue(p._trecho_tem_valor("indice em 1.234,56 pontos"))
+        self.assertTrue(p._trecho_tem_valor("divulgado em 16/12/2026"))
+        self.assertFalse(p._trecho_tem_valor("divulgada as 20h00 do dia"))
+        self.assertFalse(p._trecho_tem_valor("reuniao de 2026 do Copom"))
+
+class TestValorSemanticoItem9(unittest.TestCase):
+    def test_100pct_da_selic_nao_e_valor_e_tenta_proximo(self):
+        resultados=[
+            {"titulo":"Tesouro Reserva","url":"https://pt.wikipedia.org/wiki/Tesouro_Reserva","descricao":"selic","fonte":"wikipedia"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        def abrir(u):
+            texto=("O titulo tem rentabilidade de 100% da taxa Selic, "
+                   "acompanhando a taxa basica de juros do pais."
+                   if "wikipedia" in u else
+                   "Hoje a taxa Selic esta em 13,75% ao ano segundo a fonte.")
+            return {"ok":True,"titulo":"Selic","texto":texto,"url_final":u,
+                    "origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(r["url"],"https://exemplo.org/selic")
+        self.assertIn("13,75%",r["trecho"])
+        self.assertIn("sem valor/data",r["tentativas"][0]["motivo"])
+
+    def test_percentual_relativo_rejeitado_valor_real_passa(self):
+        pal=["taxa","selic","hoje"]
+        self.assertFalse(p._trecho_tem_valor(
+            "rentabilidade de 100% da taxa Selic",pal))
+        self.assertFalse(p._trecho_tem_valor("rende 110% do CDI hoje",pal))
+        self.assertTrue(p._trecho_tem_valor(
+            "Hoje a taxa Selic esta em 13,75% ao ano",pal))
+        self.assertTrue(p._trecho_tem_valor("Selic hoje: 13,75%",pal))
+        self.assertFalse(p._trecho_tem_valor(
+            "A taxa de desemprego caiu para 5,6% hoje",pal))
+
+class TestTemporalItem9(unittest.TestCase):
+    def test_crise_2014_reprova_e_tenta_proximo_atual(self):
+        resultados=[
+            {"titulo":"Crise economica de 2014","url":"https://exemplo.org/crise-2014","descricao":"selic","fonte":"wikipedia"},
+            {"titulo":"Selic","url":"https://exemplo.org/selic","descricao":"selic","fonte":"bing-rss"}]
+        def abrir(u):
+            if "crise" in u:
+                return {"ok":True,"titulo":"Crise economica de 2014",
+                        "texto":("Na crise de 2014, a taxa Selic chegou a "
+                                 "14,25% ao ano para conter a inflacao do pais."),
+                        "url_final":u,"origem_texto":"corpo_pagina"}
+            return {"ok":True,"titulo":"Selic",
+                    "texto":"Hoje a taxa Selic esta em 15,00% ao ano segundo a fonte.",
+                    "url_final":u,"origem_texto":"corpo_pagina"}
+        r=p.pesquisar_com_fonte("taxa selic hoje",buscar=_buscar(resultados),abrir=abrir)
+        self.assertTrue(r["ok"]); self.assertEqual(r["url"],"https://exemplo.org/selic")
+        self.assertIn("15,00%",r["trecho"])
+        self.assertIn("historico",r["tentativas"][0]["motivo"])
+
+    def test_atualidade_marcador_data_pagina_e_sem(self):
+        from datetime import date
+        hoje=date(2026,12,16)
+        f=p._motivo_sem_atualidade
+        # Historico: ano antigo sem marcador atual antes.
+        self.assertIn("historico",f(
+            "Em 2015 a taxa Selic era de 14,25% ao ano.",hoje=hoje))
+        self.assertIn("historic",f(
+            "A taxa Selic era de 14,25% ao ano naquela epoca de crise.",
+            titulo="Crise de 2014",url="https://exemplo.org/crise-2014",
+            hoje=hoje))
+        # Sem atualidade nenhuma: valor neutro nao prova hoje.
+        self.assertIn("sem atualidade",f(
+            "A taxa Selic esta em 15,00% ao ano.",hoje=hoje))
+        # Marcador atual, data recente e comparativo passam.
+        self.assertIsNone(f("Hoje a taxa Selic esta em 15,00% ao ano.",
+                            hoje=hoje))
+        self.assertIsNone(f(
+            "A taxa Selic foi mantida em 15,00% em 10/12/2026.",hoje=hoje))
+        self.assertIsNone(f(
+            "Hoje a taxa Selic esta em 15,00%, maior nivel desde 2016.",
+            hoje=hoje))
+        # Pagina atual: titulo de hoje ou atualizado em data recente.
+        self.assertIsNone(f("A taxa Selic esta em 15,00% ao ano.",
+                            titulo="Selic hoje",hoje=hoje))
+        self.assertIsNone(f(
+            "A taxa Selic esta em 15,00% ao ano.",
+            texto_pagina="Pagina atualizada em 16/12/2026 com os dados.",
+            hoje=hoje))
+
+
+class TestValorAtualPR451(unittest.TestCase):
+    def _pagina(self, texto, titulo="Taxa Selic hoje"):
+        return lambda u: {"ok": True, "titulo": titulo, "texto": texto,
+                          "url_final": u, "origem_texto": "corpo_pagina"}
+
+    def test_frase_densa_sem_valor_nao_vence_valor_no_corpo(self):
+        # PR #451: "Taxa Selic hoje" curto vencia a frase com valor.
+        texto = ("Taxa Selic hoje. O comite decidiu manter a taxa Selic "
+                 "em 13,75% ao ano na reuniao de hoje, segundo o BCB. "
+                 "Outros indicadores seguem em observacao pelo mercado.")
+        resultados = [{"titulo": "Taxa Selic hoje",
+                       "url": "https://exemplo.org/selic",
+                       "descricao": "selic", "fonte": "ddg-lite"}]
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(resultados),
+                                  abrir=self._pagina(texto))
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("13,75%", r["trecho"])
+
+    def test_valor_em_celula_vizinha_tabela(self):
+        texto = ("Indicadores atualizados hoje pelo Banco Central. "
+                 "Taxa Selic (meta) 13,75% ao ano vigente. "
+                 "CDI acompanha a taxa basica de juros do pais.")
+        resultados = [{"titulo": "Indicadores",
+                       "url": "https://www.bcb.gov.br/indicadores",
+                       "descricao": "selic", "fonte": "bing-rss"}]
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(resultados),
+                                  abrir=self._pagina(texto, "Indicadores"))
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("13,75%", r["trecho"])
+
+    def test_sem_valor_atual_continua_reprovando(self):
+        # Sem afrouxar: 100% da Selic e historico seguem fora.
+        texto = ("Taxa Selic hoje. O CDB rende 100% da taxa Selic "
+                 "para o investidor. Em 2014 a Selic era 14,25% ao ano.")
+        resultados = [{"titulo": "Taxa Selic hoje",
+                       "url": "https://exemplo.org/cdb",
+                       "descricao": "selic", "fonte": "ddg-lite"}]
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(resultados),
+                                  abrir=self._pagina(texto))
+        self.assertFalse(r["ok"])
+
+    def test_rank_oficial_e_com_valor_primeiro(self):
+        itens = [
+            {"titulo": "Taxa Selic hoje", "url": "https://blog.exemplo/selic",
+             "descricao": "taxa selic hoje", "fonte": "ddg-lite"},
+            {"titulo": "Taxa Selic", "url": "https://www.bcb.gov.br/taxaselic",
+             "descricao": "taxa selic 13,75% ao ano", "fonte": "bing-rss"}]
+        # _buscar_padrao ranqueia; aqui prova a ordem via pesquisar:
+        # oficial abre primeiro e confere, blog nem e tentado.
+        def abrir(u):
+            if "bcb" in u:
+                return {"ok": True, "titulo": "Taxa Selic",
+                        "texto": "Hoje a taxa Selic esta em 13,75% ao ano.",
+                        "url_final": u, "origem_texto": "corpo_pagina"}
+            raise AssertionError("blog nao devia abrir antes do BCB")
+        ordenados = sorted(itens, key=lambda x: (
+            0 if x["url"].split("/")[2].endswith(".gov.br") else 1))
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(ordenados), abrir=abrir)
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("bcb.gov.br", r["url"])
+
+
+class TestSondaPos452(unittest.TestCase):
+    """Sonda 7777030322: 12 fontes, nenhuma com valor atual.
+
+    Pool real era Wikipedia tangencial (CDI 0,02767%, Tesouro
+    Reserva 100% da Selic, crise 2014) + redirect Google News,
+    porque o Bing RSS sem locale responde 'taxa' de biologia.
+    E a janela +-150 do percentual tinha 302-307 chars > 300,
+    sempre descartada. Gates intactos.
+    """
+
+    def test_bing_html_decodifica_ck_a_e_le_descricao(self):
+        import base64
+        destino = "https://www.taxadejuros.com.br/selic-hoje/"
+        u = "a1" + base64.urlsafe_b64encode(
+            destino.encode()).decode().rstrip("=")
+        html = (
+            '<li class="b_algo"><h2><a href="https://www.bing.com'
+            '/ck/a?!&amp;u=%s&amp;ntb=1">Selic hoje: 13,75%% ao ano'
+            '</a></h2><div class="b_caption"><p>A taxa Selic hoje '
+            'e 13,75%% ao ano.</p></div></li>' % u)
+        itens, erro = p._buscar_bing_html(
+            "taxa selic hoje", 3, http_get=lambda url: (200, html))
+        self.assertEqual(erro, "")
+        self.assertEqual(itens[0]["url"], destino)
+        self.assertEqual(itens[0]["fonte"], "bing-html")
+        self.assertIn("13,75%", itens[0]["descricao"])
+
+    def test_bing_html_erro_http_nao_levanta(self):
+        itens, erro = p._buscar_bing_html(
+            "taxa selic hoje", 3, http_get=lambda url: (403, ""))
+        self.assertEqual(itens, [])
+        self.assertEqual(erro, "HTTP 403")
+
+    def test_janela_percentual_interior_nao_estoura_trecho(self):
+        # Frase unica gigante (tabela sem ponto): so a janela ao
+        # redor do % pode conferir, e ela tem que caber em 300.
+        enchimento = "indicador economico brasileiro divulgado " * 8
+        texto = (enchimento + "taxa Selic hoje 13,75% ao ano "
+                 "vigente " + enchimento)
+        par = p.trecho_valor_atual(
+            texto, ["taxa", "selic", "hoje"], "Selic hoje",
+            "https://exemplo.org/selic-hoje")
+        self.assertIsNotNone(par)
+        self.assertIn("13,75%", par[0])
+        self.assertLessEqual(len(par[0]), p.TAM_TRECHO)
+
+    def test_wikipedia_tangencial_continua_reprovando(self):
+        # Sem afrouxar: CDI/Tesouro Reserva/crise 2014 da sonda
+        # seguem sem conferir; quem passa e a fonte com valor atual.
+        resultados = [
+            {"titulo": "Tesouro Reserva",
+             "url": "https://pt.wikipedia.org/wiki/Tesouro_Reserva",
+             "descricao": "rentabilidade de 100% da taxa Selic",
+             "fonte": "wikipedia"},
+            {"titulo": "Selic hoje: 13,75% ao ano",
+             "url": "https://exemplo.org/selic-hoje",
+             "descricao": "taxa Selic hoje 13,75% ao ano",
+             "fonte": "bing-html"}]
+        textos = {
+            "wikipedia": ("Tesouro Reserva com rentabilidade de "
+                          "100% da taxa Selic para o investidor hoje."),
+            "exemplo": ("A taxa Selic hoje e 13,75% ao ano, "
+                        "definida pelo Copom do Banco Central.")}
+
+        def abrir(u):
+            chave = "wikipedia" if "wikipedia" in u else "exemplo"
+            return {"ok": True, "titulo": "Selic hoje",
+                    "texto": textos[chave], "url_final": u,
+                    "origem_texto": "corpo_pagina"}
+        r = p.pesquisar_com_fonte("taxa selic hoje",
+                                  buscar=_buscar(resultados),
+                                  abrir=abrir)
+        self.assertTrue(r["ok"], r["erro"])
+        self.assertIn("exemplo.org", r["url"])
+        self.assertIn("13,75%", r["trecho"])
+
+
+class TestSondaPos456(unittest.TestCase):
+    """Sonda 7777864901: 6 fontes Google News, corpo curto 0/12.
+
+    Pool so tinha Google News e a falha nao mostrava erro/n de cada
+    motor: achado['erros']/['fontes'] era descartado quando havia
+    resultados mas nenhum conferia. Diagnostico, gate intacto.
+    """
+
+    def test_falha_com_resultados_expoe_erro_e_n_por_motor(self):
+        achado = {
+            "resultados": [{"titulo": "Selic", "fonte": "google-news-rss",
+                            "url": "https://news.google.com/rss/articles/x",
+                            "descricao": ""}],
+            "fontes": {"bing-html": {"ok": False, "n_resultados": 0},
+                       "ddg-lite": {"ok": False, "n_resultados": 0},
+                       "google-news-rss": {"ok": True, "n_resultados": 6}},
+            "erros": {"bing-html": "HTTP 403",
+                      "ddg-lite": "rede: sem resposta"}}
+        r = p.pesquisar_com_fonte(
+            "taxa selic hoje", buscar=lambda c, l: achado,
+            abrir=lambda u: {"ok": False, "erro": "corpo curto 0"})
+        self.assertFalse(r["ok"])  # gate intacto: continua reprovando
+        self.assertEqual(r["motores"]["bing-html"],
+                         {"n_resultados": 0, "erro": "HTTP 403"})
+        self.assertEqual(r["motores"]["google-news-rss"]["n_resultados"], 6)
+        texto = p.formatar(r)
+        self.assertIn("bing-html=n0 HTTP 403", texto)
+        self.assertIn("ddg-lite=n0 rede: sem resposta", texto)
+        self.assertIn("google-news-rss=n6", texto)
+        self.assertEqual(texto.count("google-news-rss=n6"), 1)
+
+    def test_erro_de_motor_sem_url_gigante(self):
+        achado = {
+            "resultados": [{"titulo": "Selic", "fonte": "google-news-rss",
+                            "url": "https://news.google.com/rss/articles/x",
+                            "descricao": ""}],
+            "fontes": {"bing-html": {"ok": False, "n_resultados": 0}},
+            "erros": {"bing-html": "HTTP 403 https://exemplo.com/"
+                      + "a" * 500}}
+        r = p.pesquisar_com_fonte(
+            "taxa selic hoje", buscar=lambda c, l: achado,
+            abrir=lambda u: {"ok": False, "erro": "corpo curto 0"})
+        self.assertLessEqual(len(r["motores"]["bing-html"]["erro"]), 60)
+        self.assertNotIn("a" * 80, p.formatar(r))
+
+    def test_bing_html_classe_com_extras_e_atributos(self):
+        html = ('<li data-bm="1" class="b_algo b_algoBorder"><h2>'
+                '<a href="https://exemplo.org/selic-hoje">Selic hoje'
+                '</a></h2><div class="b_caption"><p>A taxa Selic hoje '
+                'e 13,75%.</p></div></li>')
+        itens, erro = p._buscar_bing_html(
+            "taxa selic hoje", 3, http_get=lambda url: (200, html))
+        self.assertEqual(erro, "")
+        self.assertEqual(itens[0]["url"], "https://exemplo.org/selic-hoje")
+
+    def test_bing_html_captcha_consentimento_e_rede_nomeados(self):
+        casos = [((200, "<html>Please verify you are human captcha</html>"),
+                  "captcha/anti-bot (sem itens)"),
+                 ((200, "<html>We value your privacy - accept cookies"
+                        "</html>"),
+                  "consentimento (sem itens)"),
+                 ((None, ""), "rede: sem resposta")]
+        for resposta, esperado in casos:
+            itens, erro = p._buscar_bing_html(
+                "taxa selic hoje", 3, http_get=lambda url, r=resposta: r)
+            self.assertEqual((itens, erro), ([], esperado))
+
+    def test_rede_sem_resposta_nao_vira_sem_itens_nos_motores(self):
+        for fn in (p._buscar_ddg_lite, p._buscar_bing_rss,
+                   p._buscar_wikipedia, p._buscar_google_news_rss):
+            itens, erro = fn("taxa selic hoje", 3,
+                             http_get=lambda url: (None, ""))
+            self.assertEqual((itens, erro), ([], "rede: sem resposta"))
+
+
+class TestBraveYahooItem9(unittest.TestCase):
+    def test_brave_parseia_snippet_com_valor(self):
+        html = ('<div class="snippet svelte-x" data-type="web">'
+                '<h2><a href="https://www.bcb.gov.br/selic">'
+                'Taxa Selic hoje</a></h2>'
+                '<div class="snippet-description">A taxa Selic hoje '
+                'e 13,75% ao ano.</div></div>')
+        itens, erro = p._buscar_brave(
+            "taxa selic hoje", 3, http_get=lambda url: (200, html))
+        self.assertEqual(erro, "")
+        self.assertEqual(itens[0]["fonte"], "brave")
+        self.assertIn("13,75%", itens[0]["descricao"])
+
+    def test_yahoo_desembrulha_ru(self):
+        html = ('<li class="dd_algo"><div class="compTitle">'
+                '<h3><a href="https://r.search.yahoo.com/_ylt=x/'
+                'RU=https%3A%2F%2Fexemplo.com.br%2Fselic/RK=2">'
+                'Selic hoje 13,75%</a></h3></div>'
+                '<div class="compText">Taxa Selic hoje em 13,75%.</div></li>')
+        itens, erro = p._buscar_yahoo(
+            "taxa selic hoje", 3, http_get=lambda url: (200, html))
+        self.assertEqual(erro, "")
+        self.assertEqual(itens[0]["url"], "https://exemplo.com.br/selic")
+        self.assertEqual(itens[0]["fonte"], "yahoo")
+
+    def test_brave_captcha_nomeado(self):
+        itens, erro = p._buscar_brave(
+            "selic", 3,
+            http_get=lambda url: (200, "verify you are human captcha"))
+        self.assertEqual(itens, [])
+        self.assertIn("captcha", erro)

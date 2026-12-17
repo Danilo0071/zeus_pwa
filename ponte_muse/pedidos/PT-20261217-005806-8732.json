@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-005806-8732",
+  "criado_em": "2026-12-17T00:58:06-03:00",
+  "criado_ts": 1797479886.7559168,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NEARUSDT #86 1797479886",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NEARUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: NEARUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.244 zona 6.8-6.9 dist +4.99% | SELL FARTCOINUSDT preco_demo 0.0669 zona 0.0",
+  "dados": {
+    "preco": null,
+    "simbolo": "NEARUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: NEARUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.244 zona 6.8-6.9 dist +4.99% | SELL FARTCOINUSDT preco_demo 0.0669 zona 0.0595-0.06 dist +11.50% | SELL LTCUSDT preco_demo 40.15 zona 41.4-42.2 dist +3.11% | BUY ENAUSDT preco_demo 0.105 zona 0.097-0.0984 dist +6.71% | BUY FILUSDT preco_demo 0.4026 zona 0.389532-0.392268 dist +2.63% | BUY 1000PEPEUSDT preco_demo 0.003767 zona 0.00345-0.00348 dist +8.25% | BUY HYPEUSDT prec",
+    "job_id": "PLANO-NEARUSDT-1797479861",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797479886,
+    "seq": 86
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

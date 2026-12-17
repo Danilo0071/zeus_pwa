@@ -70,9 +70,26 @@ def interpretar_decisao(texto):
     return None
 
 
+# Busca/comercio/servico local NUNCA e pedido de implantacao
+# (print Danilo 17/12 11:59: "Faz uma buscas nas joalherias e me
+# diga qual Vende alianca de ouro mas barato" comecava com "faz",
+# caiu aqui antes do factual e vazou erro GitHub 403). So volta
+# a ser implantacao se houver objeto de codigo/app explicito.
+_BUSCA_LOCAL = ("busca","buscas","pesquisa","pesquisar","procura",
+    "procurar","joalheria","joalherias","alianca","preco","precos",
+    "barato","barata","loja","lojas","vende","vendem","comprar",
+    "onde fica","telefone","numero de","guincho","chaveiro",
+    "clima","ouro","ipatinga","patinga","patinho")
+_OBJETO_CODIGO = ("codigo","funcao","botao","plugin","conector",
+    "modulo","app","aplicativo","telegram","comando","ferramenta",
+    "tela","aba","recurso","funcoes")
+
 def detectar_pedido(texto):
     """Pedido de implantacao ou None (conversa normal nao intercepta)."""
     n = _norm(texto)
+    if any(k in n for k in _BUSCA_LOCAL) and not any(
+            k in n for k in _OBJETO_CODIGO):
+        return None
     m = _GATILHO.match(n)
     if not m or len(m.group(1).split()) < 2:
         return None

@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-125306-A01F",
+  "criado_em": "2026-12-17T12:53:06-03:00",
+  "criado_ts": 1797522786.4349055,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega DOGEUSDT #10 1797522786",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, DOGEUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "DOGEUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 1.404227,
+    "trava_stop_usdt": 0.375367,
+    "pnl_marcado_liquido_posicao_usdt": 0.530329616,
+    "buffer_entrega_usdt": 0.156605,
+    "devolucao_pico_usdt": 0.873898,
+    "divergencia_trava_usdt": 0.154963,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797522786,
+    "seq": 10
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

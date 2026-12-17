@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-103032-888F",
+  "criado_em": "2026-12-16T10:30:32-03:00",
+  "criado_ts": 1797427832.33562,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop ENAUSDT #27 1797427832",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, ENAUSDT): STOP_LOSS — pnl líquido -9.2135 <= stop -8.9091 USDT",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -9.2135 <= stop -8.9091 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -9.213509764724998,
+    "preco_saida": 0.09990395,
+    "qtd": 9065.0,
+    "evento": "stop",
+    "ts": 1797427832,
+    "seq": 27
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

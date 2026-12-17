@@ -508,7 +508,7 @@ GATILHO_RSI_MAX = 70.0
 GATILHO_ANDAR_MIN_PCT = 1.5
 GATILHO_WAITS_MIN = 2
 RISCO_POR_TRADE_PCT = float(os.getenv("RISCO_POR_TRADE_PCT", "0.5"))  # % do saldo arriscado se o stop bater
-COOLDOWN_APOS_STOP_SEG = int(os.getenv("COOLDOWN_APOS_STOP_SEG", "60"))  # cooldown SÓ após STOP_LOSS (lucro: sem cooldown)
+COOLDOWN_APOS_STOP_SEG = int(os.getenv("COOLDOWN_APOS_STOP_SEG", "1800"))  # 16/12: 60s churnou mesma moeda (INJ); 30min pos-stop, lucro sem cooldown
 COOLDOWN_ORDEM_SEG = COOLDOWN_APOS_STOP_SEG
 MIN_HOLD_SEG = int(os.getenv("MIN_HOLD_SEG", "300"))
 MAX_HOLD_HORAS = float(os.getenv("MAX_HOLD_HORAS", "4"))
@@ -648,6 +648,8 @@ TEMPO_RELATORIO_HORARIO = int(os.getenv("TEMPO_RELATORIO_HORARIO", "3600"))
 MAX_CAPITAL_PCT = 0.05          # margem máxima por trade: 5% do capital disponível (x LEVERAGE de notional)
 RISCO_R_PCT = float(os.getenv("RISCO_R_PCT", "0.0008"))  # R normal: 0,08% do saldo (3,747 USDT a 4.684,79) — escada §3.1
 RISCO_R_GRANDE_PCT = float(os.getenv("RISCO_R_GRANDE_PCT", "0.0030"))  # R da chamada grande: 0,30% do saldo (14,05) — escada §3.1
+MARGEM_MANUAL_NORMAL_PCT = float(os.getenv("MARGEM_MANUAL_NORMAL_PCT", "0.0267"))  # plano manual normal ~125 USDT a 4.684 (playbook 15/12)
+RISCO_MANUAL_NORMAL_MAX_PCT = float(os.getenv("RISCO_MANUAL_NORMAL_MAX_PCT", "0.0016"))  # teto R manual normal 0,16% saldo, abaixo teto duro 0,40%
 MARGEM_GRANDE_MAX_PCT = 0.10  # chamada grande: teto DURO de 10% de margem por trade (NUNCA 20% — 6 stops a 20% estouram o kill-switch diario de 93,70)
 EV_ATR_VOLATIL_PCT = 0.50  # regime volatil p/ o portao de EV: ATR15m >= 0,50% (calmo 0,20-0,30%; atual ~0,75%) — escada §3.4
 EV_LIMIAR_MIN = 3  # piso de limiar no regime volatil (portao de EV, §3.4)
@@ -1260,6 +1262,16 @@ def _b2_salvar_b2(nome_arquivo, dados):
 
 
 def b2_salvar(nome_arquivo, dados):
+    # Item 7: memoria/licoes.json so pelo escritor canonico (uniao B2+R2 + CAS)
+    if str(nome_arquivo) == "memoria/licoes.json":
+        try:
+            from zeus_b2_regra import escrita_canonica_licoes_ativa
+            _canonica = bool(escrita_canonica_licoes_ativa())
+        except Exception:
+            _canonica = False
+        if not _canonica:
+            log("[Item7] RECUSADO memoria/licoes.json fora do CAS")
+            return False
     # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
     # A recusa é POLÍTICA: não cai para o R2 — a allowlist vale nos dois lados.
     try:
@@ -3655,7 +3667,7 @@ def _validar_gatilho_reavaliacao(veredito, sinal, margem_max_pct, custo_pct):
         return False, "gatilho invalido: andar_pct < 1,5", None
     margem = _numero_veredito(margem_max_pct)
     if margem is None or margem > GATILHO_MARGEM_MAX_PCT:
-        return False, "gatilho invalido: margem_max_pct > 20", None
+        return False, "gatilho invalido: margem_max_pct >= 40", None
     sinal = sinal if isinstance(sinal, dict) else {}
     vol = _numero_veredito(sinal.get("vol_ratio"))
     if vol is None or vol < GATILHO_VOL_MIN:
@@ -4224,9 +4236,9 @@ def _spread_pct(simbolo):
         return None
 
 
-def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None):
+def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False):
     """Tamanho por ORCAMENTO DE RISCO R (escada §3.1): notional = R / stop_pct, margem = notional / LEVERAGE.
-    R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct > 20,
+    R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct >= 40,
     so com alta conviccao da ponte) = 0,30% do saldo (14,05). Teto DURO de margem por trade: 5%
     normal, 10% na chamada grande (NUNCA 20%). O risk-off (50%) aplica sobre o alvo E sobre o
     teto. Usa os filtros do proprio simbolo e confere a distancia de liquidacao. Retorna 0.0 se o
@@ -4248,10 +4260,18 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
         dist_liq_pct = 100.0 / alav - 1.0  # estimativa conservadora da distância até a liquidação (isolada)
         if stop_pct * LIQ_BUFFER_FATOR >= dist_liq_pct:
             return 0.0
-    grande = bool(margem_max_pct and float(margem_max_pct) > 20)
+    grande = bool(margem_max_pct and float(margem_max_pct) >= 40)  # plano 25 NAO e chamada grande (ENA/XMR 16/12 margem 456)
     r_pct = RISCO_R_GRANDE_PCT if grande else RISCO_R_PCT
-    fator_risco = _seguro(_fator_risco, saldo_usdt, margem_max_pct) or 1.0  # risk-off: 50% apos sequencia ruim
+    # Plano manual e decisao estudada na zona (playbook 15/12): risk-off do
+    # churn automatico nao corta metade. FIL 16/12: R0,08% x 0,5 / stop2,4%
+    # virou margem 38,97, fora do padrao normal ~121-125. Auto segue 50%.
+    fator_risco = 1.0 if plano_manual else (_seguro(_fator_risco, saldo_usdt, margem_max_pct) or 1.0)
     risco_usdt = saldo_usdt * r_pct * fator_risco
+    if plano_manual and not grande and stop_pct and stop_pct > 0:
+        # Piso de margem do playbook sem estourar risco: margem alvo 2,67%
+        # do saldo; stop largo reduz pelo teto R manual normal 0,16%.
+        risco_piso_margem = saldo_usdt * MARGEM_MANUAL_NORMAL_PCT * alav * (stop_pct / 100.0)
+        risco_usdt = min(max(risco_usdt, risco_piso_margem), saldo_usdt * RISCO_MANUAL_NORMAL_MAX_PCT)
     risco_usdt = min(risco_usdt, saldo_usdt * 0.004)  # teto 0,40%: limita, nao rejeita
     teto_margem_pct = MARGEM_GRANDE_MAX_PCT if grande else MAX_CAPITAL_PCT
     teto_notional = saldo_usdt * teto_margem_pct * alav * fator_risco
@@ -4326,6 +4346,19 @@ def _posicoes_abertas():
             if pos:
                 abertas.append(pos)
     return abertas
+
+
+def _pares_protegidos_vaga(abertas=None):
+    """Pares com posicao aberta p/ definir_vaga(protegidos=...):
+    vaga de moeda em posicao NUNCA e despejada por ACEITAR/rotacao.
+    Posicoes desconhecidas (Binance nao respondeu) = protege o
+    leque inteiro (fail-closed: sem troca no escuro)."""
+    if abertas is None:
+        abertas = _seguro(_posicoes_abertas)
+    if abertas is None:
+        return set(_leque_pares_cache() or [])
+    return {str(x.get("simbolo") or "").upper()
+            for x in abertas if isinstance(x, dict) and x.get("simbolo")}
 
 
 def garantir_alavancagem(simbolo=None, forcar=False):
@@ -5220,6 +5253,7 @@ def _garantir_estado_degraus(pos, simbolo):
             "stop_inicial_novo": stop_novo})
         _salvar_pos(simbolo, stop_liquido_atual=stop_novo,
                     stop_liquido_inicial=stop_novo, ultimo_degrau_armado=0,
+                    pico_pnl=0.0,
                     stop_trade_key=chave_atual, stop_anomalia_key=None)
         est = carregar_estado()
         stop_atual = stop_novo
@@ -5344,12 +5378,31 @@ def _escala_degraus(est, simbolo, pos=None):
     return 1.00 * r_usdt * fator, 0.10 * r_usdt * fator
 
 
-def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None):
+BUFFER_ENTREGA_ESCADA_PCT = 0.05  # % do notional: antecipa slippage/spread da saida a mercado
+
+
+def _buffer_entrega_escada(pos):
+    """Buffer de entrega da escada: 0,05% do notional (mark, fallback entrada).
+    XMR 16/12: trava +0,40 entregou -0,50 (0,10% de 912) porque o gatilho
+    pnl<=stop so disparava ja na trava e o fill escorregava alem dela.
+    Disparar em pnl<=stop+buffer entrega perto da trava. Calibracao da
+    escada (degraus/BE/trailing/cerca) intacta."""
+    try:
+        preco = float(pos.get("mark") or 0) or float(pos.get("entrada") or 0)
+        return abs(float(pos["qtd"])) * preco * BUFFER_ENTREGA_ESCADA_PCT / 100.0
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return 0.0
+
+
+def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None, buffer_entrega=0.0):
     """Código do motivo de saída (ou None): QUICK_TP, STEP_TRAILING_TP (stop > 0), BREAKEVEN_STOP (trava de empate)
-    ou STOP_LOSS. Com r_usdt (escada §3.3), a trava de empate e 0,10R; sem ele, o legado em USDT (BE_STOP_USDT)."""
+    ou STOP_LOSS. Com r_usdt (escada §3.3), a trava de empate e 0,10R; sem ele, o legado em USDT (BE_STOP_USDT).
+    Buffer de entrega so na trava de lucro/BE (stop>0): gatilho pnl<=stop+buffer.
+    Stop de prejuizo (stop<=0) segue pnl<=stop, sem antecipar perda."""
     if QUICK_TP_CAP_USDT and pnl_liquido >= QUICK_TP_CAP_USDT:
         return "QUICK_TP"
-    if pnl_liquido <= stop_liquido_atual:
+    _gatilho = stop_liquido_atual + (buffer_entrega if stop_liquido_atual > 0 else 0.0)
+    if pnl_liquido <= _gatilho:
         if stop_liquido_atual > 0:
             return "STEP_TRAILING_TP"
         be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
@@ -5364,31 +5417,40 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     sem tomar stop no ruido). XMR: pico +23,75 (1,69R, R=14,04) fechou
     +15,56: devolveu 8,19=0,58R com recuo 0,50R + atraso. BARD: pico
     +5,7 nunca armou (protecao so >=1R) e virou -8,55. Agora arma em
-    0,75R e o recuo aperta com o lucro: 0,75-1,5R -> 0,40R; 1,5-2R ->
-    0,30R; >=2R -> 0,25R. Em preco (stop 1,5%): 0,40R=0,60% (~0,9x
+    0,60R e o recuo aperta com o lucro: 0,60-1,5R -> 0,35R; 1,5-2R ->
+    0,28R; >=2R -> 0,22R (Danilo 16/12: perda > ganho, cercar cedo). Em preco (stop 1,5%): 0,40R=0,60% (~0,9x
     ATR5m XMR 0,66%), 0,30R=0,45%: acima do ruido de tick, abaixo dos
     0,75% antigos. Histerese 0,03R. Apos parcial, fator escala o R."""
     if not r_usdt:
         return stop_atual
-    r_eff = r_usdt * (fator or 1.0)
-    if pnl_liquido >= 0.75 * r_eff:
+    # 16/12 XMR grande R=14: pico +2,57 devolveu p/ +0,64 sem armar
+    # (0,60R=8,4). Cerca/BE/trailing usam R teto 4,0 (R normal):
+    # posicao grande cerca em USDT como a normal, nao 4x mais longe.
+    r_eff = r_usdt * (fator or 1.0)  # vencedor grande deixa correr (15/12 XMR R14); cerca mantem teto
+    if pnl_liquido >= 0.60 * r_eff:
         faixa = pnl_liquido / r_eff
-        recuo = 0.40 if faixa < 1.5 else 0.30 if faixa < 2.0 else 0.25
+        recuo = 0.35 if faixa < 1.5 else 0.28 if faixa < 2.0 else 0.22
         candidato = pnl_liquido - recuo * r_eff
         if candidato >= stop_atual + 0.03 * r_eff:
             return candidato
     return stop_atual
 
 
-def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt):
-    """Cerca prejuízo (Danilo 16/12): escada só protegia lucro (BE +0,25R).
-    Se pnl <= -0,50R sem BE armado (stop<0), aperta stop para -0,65R:
-    LTC R=3,65: -2,12 (-0,58R) -> stop -2,37 em vez de -3,65, salva 1,28.
-    Só aperta, nunca afasta; stop>=0 (BE/lucro) intacto."""
+def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
+    """Cerca de prejuízo. Auto: cedo, pnl <= -0,35R(teto 4) aperta
+    -0,50R(teto 4). MANUAL (Danilo 16/12, playbook 15/12 segurar):
+    sem teto, R cheio, gatilho -0,50R aperta -0,65R — teto R4 cortou
+    CRV/ENA grandes em 2-4min com trava -2,00 (ruído, sem tese andar);
+    ontem XMR segurou 1h48, INJ 2h19. Só aperta; stop>=0 intacto."""
     if not r_usdt or stop_atual >= 0:
         return stop_atual
-    if pnl_liquido <= -0.50 * r_usdt:
-        return max(stop_atual, -0.65 * r_usdt)
+    if manual:
+        if pnl_liquido <= -0.50 * r_usdt:
+            return max(stop_atual, -0.65 * r_usdt)
+        return stop_atual
+    r_cerca = min(r_usdt, 4.0)
+    if pnl_liquido <= -0.35 * r_cerca:
+        return max(stop_atual, -0.50 * r_cerca)
     return stop_atual
 
 
@@ -5501,13 +5563,15 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
         if _stop_prot > stop_novo:
             stop_novo = _stop_prot
+        _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
-        stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
+        stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt, manual=_manual_pos)
         if stop_novo > _antes_cerca:
             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
                             "pnl_marcado_liquido_posicao_usdt": pnl,
                             "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
-                            "motivo": "cerca prejuizo -0,50R aperta stop -0,65R"}
+                            "motivo": ("cerca manual R cheio -0,50R aperta -0,65R" if _manual_pos
+                                       else "cerca prejuizo cedo -0,35R aperta stop -0,50R")}
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
@@ -5519,10 +5583,11 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _prior, _cap, teto = _limite_perda_efetivo(est, pos, simbolo)
         if teto and stop_novo < -teto:
             stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
-        # Trava de empate em R (escada §3.3, EUL 15/12): arma em +0,25R, trava em +0,10R. Sem R conhecido,
+        # Trava de empate em R: arma em +0,20R, trava em +0,10R (cedo, Danilo 16/12). Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
-        be_gatilho = 0.25 * r_usdt if r_usdt else BE_GATILHO_USDT
-        be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
+        _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
+        be_gatilho = 0.20 * _r_be if _r_be else BE_GATILHO_USDT
+        be_stop = 0.10 * _r_be if _r_be else BE_STOP_USDT
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
@@ -5551,7 +5616,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                     float(est.get(_k("parcial_fator", simbolo)) or 1.0))
                 if _stop_prot > stop_novo:
                     stop_novo = _stop_prot
-                stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
+                stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt, manual=_manual_pos)
         _faixa_esc = _escada_evento_devido(
             stop_novo, r_usdt, est.get(_k("escada_faixa_reportada", simbolo)))
         if _faixa_esc is not None:
@@ -5563,15 +5628,28 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                              "parcial_50_feita": bool(est.get(_k("parcial_50_feita", simbolo))),
                              "motivo": "escada stop armado"}
             _salvar_pos(simbolo, escada_faixa_reportada=_faixa_esc)
-        if ult_novo != ult or stop_novo != stop:
-            _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
-            msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
-                   f"stop líquido em {stop_novo:+.2f} USDT")
-            log(f"[Degraus] {msg}")  # P0.5: sem mensagem por trade no Telegram (fica no log)
+        # Pico persistido JUNTO do stop (antes so em _info_vigia: restart
+        # zerava o pico e a entrega nao tinha prova pico/trava/entregue).
+        _pico_ant = est.get(_k("pico_pnl", simbolo))
+        _pico_ant = float(_pico_ant) if _pico_ant is not None else pnl
+        _pico_info = float((_info_vigia.get(simbolo) or {}).get("pico_pnl", pnl))
+        pico_pnl = max(_pico_ant, _pico_info, pnl)
+        if ult_novo != ult or stop_novo != stop or pico_pnl > _pico_ant:
+            _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6),
+                        ultimo_degrau_armado=ult_novo, pico_pnl=round(pico_pnl, 6))
+            if ult_novo != ult or stop_novo != stop:  # pico novo sozinho nao loga (spam)
+                msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
+                       f"stop líquido em {stop_novo:+.2f} USDT")
+                log(f"[Degraus] {msg}")  # P0.5: sem mensagem por trade no Telegram (fica no log)
+        for _d in (_escada_dados, _cerca_dados):
+            if _d is not None:
+                _d["pico_pnl"] = round(pico_pnl, 6)
+        if _be_armado:
+            _be_dados["pico_pnl"] = round(pico_pnl, 6)
         _info_vigia[simbolo] = {
             "lado": lado, "qtd": abs(pos["qtd"]), "entrada": pos["entrada"], "mark": pos["mark"],
             "pnl_liquido": pnl, "stop_liquido_atual": stop_novo, "ultimo_degrau_armado": ult_novo,
-            "pico_pnl": max(float((_info_vigia.get(simbolo) or {}).get("pico_pnl", pnl)), pnl),
+            "pico_pnl": pico_pnl,
             "entrada_ts": float(est.get(_k("entrada_ts", simbolo)) or 0),
             "envio_ts": float(est.get(_k("entrada_envio_ts", simbolo)) or 0), "ts": time.time(),
         }
@@ -5581,7 +5659,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 f"(nr {comp['pnl_nr']:+.4f} - tx.ent {comp['taxa_entrada']:.4f} - tx.saída {comp['taxa_saida_est']:.4f} "
                 f"- funding {comp['funding']:+.4f}) | stop líq {stop_novo:+.2f} | degrau {ult_novo}")
 
-        codigo = decidir_saida_degraus(pnl, stop_novo, r_usdt)
+        _buffer_entrega = _buffer_entrega_escada(pos)
+        codigo = decidir_saida_degraus(pnl, stop_novo, r_usdt, _buffer_entrega)
         ent_ts = float(est.get(_k("entrada_ts", simbolo)) or 0)
         if (not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
                 and time.time() - ent_ts >= MAX_HOLD_SEG):
@@ -5593,10 +5672,10 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         if codigo:
             if codigo == "STEP_TRAILING_TP":
                 motivo = (f"STEP_TRAILING_TP — degrau {ult_novo} travado em {stop_novo:+.2f} USDT líquidos "
-                          f"(pnl líquido {pnl:+.4f})")
+                          f"(pnl líquido {pnl:+.4f}, pico {pico_pnl:+.4f}, buffer entrega {_buffer_entrega:.4f})")
             elif codigo == "BREAKEVEN_STOP":
                 motivo = (f"BREAKEVEN_STOP — trava de empate acionada (pnl líquido {pnl:+.4f}, "
-                          f"stop {stop_novo:+.2f} USDT)")
+                          f"stop {stop_novo:+.2f} USDT, pico {pico_pnl:+.4f}, buffer entrega {_buffer_entrega:.4f})")
             elif codigo == "TIMEOUT":
                 motivo = (f"TIMEOUT — {int((time.time() - ent_ts) // 60)} min sem armar degrau (pnl líquido {pnl:+.4f}); "
                           f"libero a vaga para o melhor sinal")
@@ -5610,7 +5689,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             else:
                 motivo = f"STOP_LOSS — pnl líquido {pnl:+.4f} <= stop {stop_novo:+.4f} USDT"
             saida_ctx = {"codigo": codigo, "motivo": motivo, "pnl": pnl, "stop": stop_novo,
-                         "degrau": ult_novo, "ent_ts": ent_ts, "lado": lado, "comp": comp}
+                         "degrau": ult_novo, "ent_ts": ent_ts, "lado": lado, "comp": comp,
+                         "pico_pnl": pico_pnl, "buffer_entrega": _buffer_entrega}
         else:
             stop_pct_alvo = _pct_stop_liquido(pos, stop_novo, comp)
             if _SAIDA_MOD is not None:
@@ -5644,6 +5724,19 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 pnl_marcado_liquido_posicao_usdt=_be_dados.get("pnl_marcado_liquido_posicao_usdt"),
                 extras={"stop_usdt": _be_dados.get("stop_usdt"),
                         "r_usdt": _be_dados.get("r_usdt")})
+    if saida_ctx is not None and saida_ctx["codigo"] in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "STOP_LOSS"):
+        # Prova pico/trava/entregue(marcado): divergencia trava e devolucao
+        # do pico visiveis por trade, sem somar parcial/evento como lucro.
+        _seguro(_ponte_trade_evento, "escada_entrega", {
+            "simbolo": simbolo, "lado": saida_ctx["lado"], "codigo": saida_ctx["codigo"],
+            "pico_pnl": round(saida_ctx.get("pico_pnl") or 0.0, 6),
+            "trava_stop_usdt": round(saida_ctx["stop"], 6),
+            "pnl_marcado_liquido_posicao_usdt": saida_ctx["pnl"],
+            "buffer_entrega_usdt": round(saida_ctx.get("buffer_entrega") or 0.0, 6),
+            "devolucao_pico_usdt": round((saida_ctx.get("pico_pnl") or 0.0) - saida_ctx["pnl"], 6),
+            "divergencia_trava_usdt": round(saida_ctx["pnl"] - saida_ctx["stop"], 6),
+            "degrau": saida_ctx["degrau"],
+            "motivo": "escada entrega pico/trava/entregue"})
     if saida_ctx is None:
         return None
     codigo = saida_ctx["codigo"]
@@ -5680,7 +5773,8 @@ def _processar_pos_fechamento(simbolo, decisao=None):
            "saida_preco": info.get("mark"), "motivo": motivo, "entrada_ts": info.get("entrada_ts") or None,
            "saida_ts": time.time(), "score": est.get(_k("entrada_score", simbolo)),
            "vol_ratio": est.get(_k("entrada_vol", simbolo)), "feat": est.get(_k("entrada_feat", simbolo)) or {},
-           "pico_pnl": info.get("pico_pnl"), "comp": est.get(_k("entrada_comp", simbolo)),
+           "pico_pnl": info.get("pico_pnl") if info.get("pico_pnl") is not None else est.get(_k("pico_pnl", simbolo)),
+           "comp": est.get(_k("entrada_comp", simbolo)),
            "piso": info.get("stop_liquido_atual"), "regras": est.get(_k("entrada_regras", simbolo)),
            "motivo_entrada": est.get(_k("entrada_motivo", simbolo)),
            "limiar_entrada": est.get(_k("entrada_limiar", simbolo)),
@@ -5732,12 +5826,24 @@ def _processar_pos_fechamento(simbolo, decisao=None):
            "ledger_trade_id": None, "stop_trade_key": None,
            "stop_anomalia_key": None, "cap_usdt": None,
            "parcial_50_feita": None, "parcial_fator": None, "escada_faixa_reportada": None,
+           "pico_pnl": None,
            "saida_segurar_ate": None, "saida_segurar_codigo": None, "saida_segurar_degrau": None,
            "saida_segurar_alvo_usdt": None, "saida_segurar_stop_usdt": None,
            "saida_segurar_motivo": None, "saida_segurar_ts": None,
            "saida_ultima_consulta_ts": None, "saida_consulta_ts": None}  # L2: limpa os flags da parcial + o cache de SEGURAR da saída analisada
     if str(motivo).startswith("STOP_LOSS"):
         mud["cooldown_ate"] = time.time() + COOLDOWN_APOS_STOP_SEG
+        try:
+            _tz = ZoneInfo("America/Sao_Paulo") if ZoneInfo else timezone.utc
+            _hoje = datetime.now(_tz).strftime("%Y-%m-%d")
+            _est0 = carregar_estado()
+            _n0 = (int(_est0.get(_k("stops_dia_n", simbolo)) or 0)
+                   if _est0.get(_k("stops_dia_data", simbolo)) == _hoje
+                   else 0)
+            mud["stops_dia_data"] = _hoje
+            mud["stops_dia_n"] = _n0 + 1
+        except Exception:
+            pass
         log(f"[Trade] STOP_LOSS: cooldown de {COOLDOWN_APOS_STOP_SEG}s antes de novas entradas.")
     else:
         mud["cooldown_ate"] = 0.0  # lucro (ou saída neutra): volta imediatamente ao Modo Varredura
@@ -5780,7 +5886,7 @@ def gerir_posicoes(sinais=None):
 
 
 # ================= DECISÃO DE TRADE =================
-def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
+def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None, ignorar_pausa_perdas=False):
     """Bloqueios objetivos antes de qualquer análise cara (LLM/web). Retorna texto ou None.
     Pausas e perda diária valem para a conta toda; o cooldown pós-ordem é por símbolo."""
     estado = carregar_estado()
@@ -5788,7 +5894,7 @@ def _bloqueio_entrada(saldo_usdt, res_detalhado, simbolo=None):
     if _pausa_manual:
         return "Pausa manual ativa (comando 'retomar trade' para voltar)."
     pausa_ate = float(estado.get("pausa_ate") or 0)
-    if pausa_ate > agora:
+    if pausa_ate > agora and not ignorar_pausa_perdas:
         return f"Pausa por perdas seguidas por mais {(pausa_ate - agora)/3600:.1f}h."
     # Cooldown SO da moeda que stopou: outra moeda = nova leitura,
     # vaga nao fica parada pelo stop alheio (TAO/ONDO 16/12).
@@ -6571,7 +6677,8 @@ def _sentimento_gatilho_boato_pos_confirmacao(alerta, par, boato_id, score_tec, 
                           _estudos_b2_get_estrito, _assistente_b2_existe,
                           _assistente_b2_put, par, motivo_rot,
                           travar=(LEQUE_TRAVA_SEMENTE["motivo"]
-                                  if par == LEQUE_TRAVA_SEMENTE["par"] else None)))
+                                  if par == LEQUE_TRAVA_SEMENTE["par"] else None),
+                          protegidos=_pares_protegidos_vaga(abertas)))
     if not ok_rot:
         return ("erro", "rotacao de %s falhou no B2; nada mudou, sem entrada." % par,
                 contribs, score_tec, int(delta), score_aj, limiar, lado)
@@ -8407,7 +8514,7 @@ def _trade_executar_entrada_aprovada(ctx):
     if fechando:
         qtd_final = abs(pos_atual)
     else:
-        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct)
+        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")))
     if qtd_final <= 0:
         decisao.update({"acao": "WAIT", "motivo": f"Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem ({LEVERAGE}x).", "tamanho": 0})
         _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "quantidade", decisao["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
@@ -8496,7 +8603,8 @@ def _trade_executar_entrada_aprovada(ctx):
                                   _assistente_b2_existe, _assistente_b2_put,
                                   prop_vaga["par"], prop_vaga["motivo"],
                                   travar=(LEQUE_TRAVA_SEMENTE["motivo"]
-                                          if prop_vaga["par"] == LEQUE_TRAVA_SEMENTE["par"] else None)))
+                                          if prop_vaga["par"] == LEQUE_TRAVA_SEMENTE["par"] else None),
+                                  protegidos=_pares_protegidos_vaga(abertas)))
             if not ok_rot:
                 # Rotacao NAO registrada (B2 ilegivel): registra no log
                 # e NAO invalida o cache — a vaga em memoria continua
@@ -8560,10 +8668,12 @@ def _trade_executar_entrada_aprovada(ctx):
                 _k("parcial_50_feita", simbolo): False,  # L2: parcial de 50% ainda não executada
                 _k("parcial_fator", simbolo): 1.0,  # L2: escala dos degraus (0,5 após a parcial)
                 _k("sl_pct", simbolo): stop_pct,
-                _k("stop_tp_origem", simbolo): stop_tp_origem,  # auditoria: veredito x padrao_atr
+                _k("stop_tp_origem", simbolo): stop_tp_origem,
+                _k("entrada_plano_manual", simbolo): bool(ctx.get("plano_manual")),  # auditoria: veredito x padrao_atr
                 _k("risco_r_usdt", simbolo): round(abs(qtd_final) * preco * stop_pct / 100.0, 6) if stop_pct else None,  # escada §3: R efetivo da posicao (orcamento de risco em USDT)
                 _k("tp_pct", simbolo): tp_pct,
                 _k("pico_pct", simbolo): 0.0,
+                _k("pico_pnl", simbolo): 0.0,
                 _k("ultimo_motivo_saida", simbolo): None,
                 _k("entrada_cruzamento_id", simbolo): (_ev_crz or {}).get("id"),
                 _k("entrada_cruzamento_origem", simbolo): (_ev_crz or {}).get("origem"),
@@ -8664,6 +8774,29 @@ _PLANO_REAL_CACHE = {}  # par -> (ts, vol/funding reais) cache 60s
 _PLANO_REPLANO_TS = [0.0]  # aviso visivel: nenhum plano na zona
 
 
+def _stops_hoje(simbolo):
+    """Stops da moeda hoje (America/Sao_Paulo) do estado persistido."""
+    try:
+        est = carregar_estado()
+        _tz = ZoneInfo("America/Sao_Paulo") if ZoneInfo else timezone.utc
+        hoje = datetime.now(_tz).strftime("%Y-%m-%d")
+        if est.get(_k("stops_dia_data", simbolo)) != hoje:
+            return 0
+        return int(est.get(_k("stops_dia_n", simbolo)) or 0)
+    except Exception:
+        return 0
+
+
+def _abertas_lados(abertas):
+    lados = []
+    for _p in (abertas or []):
+        try:
+            lados.append("BUY" if float(_p.get("qtd") or 0) > 0 else "SELL")
+        except Exception:
+            pass
+    return lados
+
+
 def _plano_sinal_real(par):
     """Vol/funding do mercado REAL p/ confirmar plano armado.
 
@@ -8719,6 +8852,14 @@ def _plano_sinal_real(par):
                 out["preco_real"] = float(_pi.get("markPrice") or 0.0)
             except (TypeError, ValueError):
                 pass
+        try:
+            r3 = requests.get("https://fapi.binance.com/fapi/v1/ticker/24hr",
+                              params={"symbol": par}, timeout=(4, 7))
+            if r3.status_code == 200:
+                out["variacao_24h_pct"] = float(
+                    r3.json().get("priceChangePercent") or 0.0)
+        except Exception:
+            pass
         _PLANO_REAL_CACHE[par] = (time.time(), dict(out))
         return out
     except Exception:
@@ -8931,8 +9072,13 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                         preco, int(900 - (agora - _tent))),
                     _plano_valores(plano, preco), agora)
                 continue
+            # Danilo 16/12: pausa por perdas NAO barra plano MANUAL
+            # playbook na zona (LINK); auto e demais caminhos seguem
+            # pausados. Pausa manual/cooldown/perda diaria intactos.
+            _manual = not str(plano.get("origem") or "").startswith("auto")
             bloqueio = _seguro(_bloqueio_entrada, saldo_usdt,
-                                res_detalhado, par)
+                                res_detalhado, par,
+                                ignorar_pausa_perdas=_manual)
             if bloqueio:
                 log("[PlanoExec] %s %s barrado: %s" % (lado, par, bloqueio))
                 _plano_aviso_visivel(par, lado, "bloqueio", bloqueio,
@@ -8971,11 +9117,19 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     agora)
                 continue
             custo = _custo_total_taxas_pct(lado, sinal.get("funding_pct"))
+            _ema200 = sinal.get("ema200_1h")
+            _dist200 = ((preco / float(_ema200) - 1.0) * 100.0
+                        if _ema200 and preco else
+                        sinal.get("ema200_dist_pct"))
             ok, motivo, rr = _PLANO_EXEC_MOD.avaliar_plano(
                 plano, preco, sinal.get("vol_ratio"),
                 sinal.get("funding_pct"), custo,
                 score=_score_fresco,
-                catalisador=sinal.get("catalisador") is True)
+                catalisador=sinal.get("catalisador") is True,
+                var_24h_pct=sinal.get("variacao_24h_pct"),
+                rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
+                stops_hoje=_stops_hoje(par),
+                abertas_lados=_abertas_lados(abertas))
             if not ok:
                 log("[PlanoExec] %s %s aguardando: %s (score fresco %s)"
                     % (lado, par, motivo, _score_fresco))
@@ -8983,7 +9137,11 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     # NA ZONA e barrado: isso e o trade parado - aviso
                     # visivel com o gate exato, nao so log.
                     _plano_aviso_visivel(
-                        par, lado, "plano_condicao",
+                        par, lado,
+                        str(motivo).split(":")[0]
+                        if str(motivo).startswith(
+                            ("localizacao", "anti_churn",
+                             "segunda_direcao")) else "plano_condicao",
                         "plano na zona barrado: %s (preco demo %.6g "
                         "preco_real %s vol %s fonte %s vol_candle %s "
                         "funding %s fonte %s)" % (
@@ -9060,7 +9218,8 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     _SENTIMENTO_MOD.definir_vaga_b2,
                     _estudos_b2_get_estrito, _assistente_b2_existe,
                     _assistente_b2_put, par, _motivo_vaga,
-                    vaga=leque_lista.index(_sai)))
+                    vaga=leque_lista.index(_sai),
+                    protegidos=_pares_protegidos_vaga(abertas)))
                 if not _ok_rot:
                     _mot = ("definir_vaga_b2 falhou trocando %s por %s "
                             "(B2/trava); sem entrada" % (_sai, par))
@@ -9080,12 +9239,20 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     plano, preco, sinal.get("vol_ratio"),
                     sinal.get("funding_pct"), custo,
                     score=_score_fresco,
-                    catalisador=sinal.get("catalisador") is True)
+                    catalisador=sinal.get("catalisador") is True,
+                    var_24h_pct=sinal.get("variacao_24h_pct"),
+                    rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
+                    stops_hoje=_stops_hoje(par),
+                    abertas_lados=_abertas_lados(abertas))
                 if not _ok2:
                     log("[PlanoExec] %s %s pos-troca fora da condicao: %s"
                         % (lado, par, _mot2))
                     _seguro(_registrar_nao_execucao, _job_vaga, par, lado,
-                            "zona_pos_troca", _mot2, _valores)
+                            str(_mot2).split(":")[0]
+                            if str(_mot2).startswith(
+                                ("localizacao", "anti_churn",
+                                 "segunda_direcao"))
+                            else "zona_pos_troca", _mot2, _valores)
                     _PLANO_EXEC_TENTATIVA[par] = agora - 720  # retry 180s
                     continue
                 motivo = _mot2 + " (vaga trocada de %s)" % _sai
@@ -9115,6 +9282,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                    "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
                                   "origem": "plano_armado"},
                    "margem_max_pct": plano["margem_max_pct"],
+                   "plano_manual": _manual,
                    "stop_tp_origem": "plano_armado"}
             _dec = _trade_executar_entrada_aprovada(ctx)
             if not (_dec or {}).get("tamanho"):
@@ -9957,7 +10125,7 @@ def _tg_voz_dividir_em_frases(texto, max_chars=600):
     return pedacos
 
 
-def _tg_voz_sintetizar_pedaco(pedaco, voz=None, rate="+0%", volume="+0%", pitch="+0Hz", timeout=20):
+def _tg_voz_sintetizar_pedaco(pedaco, voz=None, rate="-6%", volume="+0%", pitch="-16Hz", timeout=20):
     """Um pedaço JÁ LIMPO -> MP3 (ou None). Mesma lógica do
     _sintetizar_pedaco interno de _tg_voz_sintetizar, com voz e
     prosódia por parâmetros. Nunca levanta."""
@@ -10081,6 +10249,24 @@ def _tg_enviar_midia(midia_bytes, mime, chat_id):
         return r.status_code == 200 and bool((r.json() or {}).get("ok"))
     except Exception as e:
         log("[Cerebro] Falha ao enviar midia: %s" % e)
+        return False
+
+
+def _tg_enviar_documento(nome, dados, chat_id):
+    """Envia arquivo .py como documento Telegram (sendDocument)."""
+    destino = str(chat_id or TG_CHAT_ID).strip()
+    if not TG_TOKEN or not destino or not dados:
+        return False
+    try:
+        r = requests.post(
+            "https://api.telegram.org/bot%s/sendDocument" % TG_TOKEN,
+            data={"chat_id": destino},
+            files={"document": (nome or "zeus_codigo.py", dados,
+                                "text/x-python")},
+            timeout=(4, 60))
+        return r.status_code == 200 and bool((r.json() or {}).get("ok"))
+    except Exception as e:
+        log("[Codigo] Falha ao enviar documento: %s" % e)
         return False
 
 
@@ -10406,6 +10592,15 @@ def _pedido_edicao_foto(texto):
     nessa foto", "melhore a foto", "remove o objeto da foto"."""
     n = _assistente_normalizar(texto or "")
     if not n:
+        return False
+    # Veto factual/comercio (print Danilo 17/12 08:56): "faz uma
+    # buscas nas joalherias e me diga qual vende alianca de ouro mas
+    # barato" casava faz...me e pedia foto antes do factual. Busca/
+    # preco/loja sem foto/imagem/fundo explicito nao e edicao.
+    if re.search(r"\b(joalheria\w*|alianca\w*|ouro|preco|barat\w*|"
+                 r"loja\w*|vende\w*|comprar|buscas?|pesquis\w*|"
+                 r"procura\w*)\b", n) and not re.search(
+                     r"\b(foto|imagem|fundo)\b", n):
         return False
     _verbo = (r"(troca\w*|muda\w*|altera\w*|substitui\w*|coloca\w*|"
               r"bota\w*|poe\w*|edita\w*|editar|melhora\w*|melhore\w*|"
@@ -12955,14 +13150,14 @@ def _supervisor_bloqueia(simbolo, lado):
 def _fator_risco(saldo_usdt=None, margem_max_pct=None):
     """RISK-OFF reescalado (escada §3.5): se os ultimos RISK_OFF_JANELA trades (qualquer par) somam
     <= -1,6R, o tamanho cai para RISK_OFF_FATOR (50%) ate a sequencia se recuperar. R = 0,08% do
-    saldo (normal) ou 0,30% (chamada grande, veredito com margem_max_pct > 20). A 4.684,79:
+    saldo (normal) ou 0,30% (chamada grande, veredito com margem_max_pct >= 40). A 4.684,79:
     -6,00 USDT no normal (igual ao fixo antigo), -22,48 USDT na grande. Sem saldo conhecido,
     cai no fixo legado RISK_OFF_PERDA_USDT. Nunca aumenta alem do teto de margem."""
     try:
         saldo = float(saldo_usdt) if saldo_usdt else float((_ULTIMO_SALDO or {}).get("usdt") or 0.0)
     except (TypeError, ValueError):
         saldo = 0.0
-    grande = bool(margem_max_pct and float(margem_max_pct) > 20)
+    grande = bool(margem_max_pct and float(margem_max_pct) >= 40)  # plano 25 NAO e chamada grande (ENA/XMR 16/12 margem 456)
     r_pct = RISCO_R_GRANDE_PCT if grande else RISCO_R_PCT
     limiar = 1.6 * r_pct * saldo if saldo > 0 else float(RISK_OFF_PERDA_USDT)
     h = _hist_carregar()[-RISK_OFF_JANELA:]
@@ -17262,7 +17457,8 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
                           _assistente_b2_put, par, motivo,
                           travar=(LEQUE_TRAVA_SEMENTE["motivo"]
                                   if par == LEQUE_TRAVA_SEMENTE["par"] else None),
-                          destravar=bool((veredito or {}).get("destravar"))))
+                          destravar=bool((veredito or {}).get("destravar")),
+                          protegidos=_pares_protegidos_vaga()))
     if not ok_rot:
         # NB5: o par ja pode estar no leque (a sugestao repetiu o
         # par da vaga) — nesse caso nao e falha no B2, e "ja esta
@@ -17293,7 +17489,8 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
                                motivo,
                                travar=(LEQUE_TRAVA_SEMENTE["motivo"]
                                        if par == LEQUE_TRAVA_SEMENTE["par"] else None),
-                               destravar=bool((veredito or {}).get("destravar")))
+                               destravar=bool((veredito or {}).get("destravar")),
+                               protegidos=_pares_protegidos_vaga())
                 if isinstance(_def, tuple) and len(_def) >= 1 and _def[0]:
                     _corpo = json.dumps(_copia, ensure_ascii=False).encode("utf-8")
                     if bool(_seguro(_assistente_b2_put, GRUPO_ESTUDOS_B2, _corpo)):
@@ -18634,6 +18831,15 @@ def _loop_tarefas_executar_bot(texto, chat_id):
         return "🔁 Loop de tarefas concluído."
 
 
+def _guard_factual_bot(texto, resposta, chat_id=None):
+    """Guard anti-bloqueador (16/12 v2/v13 contexto), mesmo do app."""
+    try:
+        from agentes import zeus_factual as _fat
+        return _fat.aplicar_guard(texto, resposta, chat_id=chat_id)
+    except Exception:
+        return resposta
+
+
 def _assistente_responder(texto, chat_id):
     """Roteia a mensagem do assistente. Devolve a resposta, ou None
     quando o assistente não tratou (o chamador cai no gerar_resposta
@@ -18648,7 +18854,9 @@ def _assistente_responder(texto, chat_id):
     try:
         _resp_ar = _assistente_responder_interno(texto, chat_id)
         if _resp_ar:
-            return _assistente_anti_recusa(texto, _resp_ar, chat_id)
+            return _guard_factual_bot(
+                texto, _assistente_anti_recusa(texto, _resp_ar, chat_id),
+                chat_id=chat_id)
         return _resp_ar
     except Exception as exc:
         try:
@@ -18672,6 +18880,13 @@ def _ponte_classificar_tipo(texto, chat_id=None):
     markdown de imagem. A primeira semente que casa decide (ordem de
     SEMENTES) — a mesma ordem em que o resolver tenta os executores.
     Nunca levanta (devolve None na duvida)."""
+    try:
+        # CODIGO-ARQUIVO (16/12 v4): codigo nunca e imagem/ponte.
+        from agentes import zeus_codigo_arquivo as _cod4
+        if _cod4.eh_pedido_codigo(texto):
+            return None
+    except Exception:
+        pass
     try:
         # IMAGEM-NATURAL (item 6): linguagem livre — o classificador
         # entende "busca na internet", "no banana", "desse jeito".
@@ -18817,6 +19032,43 @@ def _assistente_responder_interno(texto, chat_id):
     _bronca_det = _zeus_trivial_deterministica_bot(texto, _n_rep)
     if _bronca_det:
         return _bronca_det
+
+    # CODIGO-ARQUIVO (16/12 v4): codigo/script/Python vira .py
+    # conferido + sendDocument, NUNCA imagem Pollinations.
+    try:
+        from agentes import zeus_codigo_arquivo as _cod4
+        _res_cod = _cod4.gerar(texto, llm_fn=_assistente_llm_fn)
+    except Exception:
+        _res_cod = None
+    if _res_cod is not None:
+        if _res_cod.get("ok"):
+            if _tg_enviar_documento(_res_cod["nome"],
+                                    _res_cod["bytes"], chat_id):
+                return ("Pronto: enviei o arquivo %s acima. "
+                        "Quer que eu mostre o código aqui?"
+                        % _res_cod["nome"])
+            return ("Gerei o código, mas o Telegram recusou o "
+                    "arquivo. Quer que eu mostre o código aqui?")
+        return _res_cod["texto"]
+
+    # FACTUAL/ATUAL (16/12): clima/busca com fonte antes da LLM.
+    try:
+        from agentes import zeus_factual as _fat
+        _resp_fat = _fat.responder(texto, chat_id=chat_id)
+    except Exception:
+        _resp_fat = None
+    if _resp_fat is not None:
+        return _resp_fat
+
+    # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
+    # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
+    try:
+        from agentes import zeus_seguranca as _seg32
+        _resp_seg = _seg32.responder(texto)
+    except Exception:
+        _resp_seg = None
+    if _resp_seg is not None:
+        return _resp_seg
 
     # BUSCA PROFUNDA (modulo proprio, prompt do Danilo 13/12
     # 14:48): gatilho explicito ("busca/pesquisa profunda",
@@ -20063,6 +20315,141 @@ def _tg_backtest(texto_lower, chat_id):
     return "🔄 Backtest (%d dias) iniciado em segundo plano; aviso quando terminar." % dias
 
 
+# ITEM 31 (fatia 2) — conectores/plugins no Telegram (nunca no chat do
+# app). Só nomes e booleanos: nenhum valor de segredo entra ou sai.
+_CONECTORES_PENDENTE = {}  # str(chat_id) -> {"ts": float, "itens": [...]}
+_CONECTORES_PENDENTE_TTL_SEG = 600  # 10 min para responder a escolha
+_CONECTORES_TOKEN_CACHE = {}  # chave -> [agora, existe] (sem conteúdo)
+_CONECTORES_MOD_BOT = None
+_CONECTORES_MOD_TENTOU = False
+
+
+def _conectores_mod_bot():
+    """Importa o catálogo puro (uma vez). None se indisponível."""
+    global _CONECTORES_MOD_BOT, _CONECTORES_MOD_TENTOU
+    if _CONECTORES_MOD_TENTOU:
+        return _CONECTORES_MOD_BOT
+    _CONECTORES_MOD_TENTOU = True
+    try:
+        from agentes import zeus_conectores as _mod
+        _CONECTORES_MOD_BOT = _mod
+    except Exception:
+        try:
+            import zeus_conectores as _mod
+            _CONECTORES_MOD_BOT = _mod
+        except Exception:
+            _CONECTORES_MOD_BOT = None
+    return _CONECTORES_MOD_BOT
+
+
+def _tem_chave_conector_bot(nome):
+    """Só presença no ambiente, nunca valor. Devolve bool."""
+    try:
+        return bool(os.getenv(str(nome or "")))
+    except Exception:
+        return False
+
+
+def _listar_tokens_conector_b2(prefixo):
+    """Nomes+tamanhos do B2 (sem baixar conteúdo)."""
+    try:
+        arquivos = b2_listar(prefixo) or []
+        return [(str(a.get("fileName") or ""),
+                 int(a.get("contentLength") or 0))
+                for a in arquivos if isinstance(a, dict)]
+    except Exception:
+        return []
+
+
+def _tem_token_conector_bot(chave):
+    """Existência do token no B2 por nome, com cache em memória."""
+    mod = _conectores_mod_bot()
+    if mod is None:
+        return False
+    try:
+        return bool(mod.token_existe_cached(
+            _CONECTORES_TOKEN_CACHE, chave,
+            _listar_tokens_conector_b2, time.time()))
+    except Exception:
+        return False
+
+
+def _conectores_listar_bot():
+    mod = _conectores_mod_bot()
+    if mod is None:
+        return []
+    try:
+        return mod.listar_conectores(_tem_chave_conector_bot,
+                                     tem_token=_tem_token_conector_bot)
+    except Exception:
+        return []
+
+
+def _tg_conectores_comando(texto, chat_id):
+    """Comando "plugin"/"conectores" e a escolha seguinte (número/nome).
+
+    Devolve texto de resposta ou None (segue o fluxo normal). Sem LLM,
+    sem gasto, sem baixar conteúdo do B2 e sem mostrar valor de segredo."""
+    mod = _conectores_mod_bot()
+    if mod is None:
+        return None
+    try:
+        eh_pedido = mod.detectar_pedido_plugin(texto)
+    except Exception:
+        eh_pedido = False
+    chave_chat = str(chat_id)
+    if eh_pedido:
+        itens = _conectores_listar_bot()
+        _CONECTORES_PENDENTE[chave_chat] = {
+            "ts": time.time(), "itens": itens}
+        return mod.formatar_lista_conectores(itens)
+    pend = _CONECTORES_PENDENTE.get(chave_chat)
+    if not pend:
+        return None
+    if (time.time() - float(pend.get("ts") or 0)
+            > _CONECTORES_PENDENTE_TTL_SEG):
+        _CONECTORES_PENDENTE.pop(chave_chat, None)
+        return None
+    itens = pend.get("itens") or []
+    try:
+        escolha = mod.interpretar_escolha(texto, itens)
+    except Exception:
+        escolha = None
+    if not escolha:
+        return None
+    _CONECTORES_PENDENTE.pop(chave_chat, None)
+    item = None
+    for _it in itens:
+        if _it.get("id") == escolha.get("id"):
+            item = _it
+            break
+    if item is None:
+        item = dict(escolha)
+    if item.get("conectado"):
+        return mod.montar_passo_conector(item, _tem_chave_conector_bot)
+    url_google, erro_google = None, None
+    if item.get("id") == "google":
+        _tem_credenciais = all(
+            _tem_chave_conector_bot(_k) for _k in
+            ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"))
+        if _tem_credenciais:
+            if not _GOOGLE_OK or _GoogleAuth is None:
+                erro_google = "módulo Google indisponível."
+            else:
+                try:
+                    _gauth = _GoogleAuth(os.getenv, _assistente_b2_get,
+                                         _assistente_b2_put)
+                    url_google, erro_google = (
+                        _gauth.url_autorizacao_guardando_state(
+                            _GOOGLE_REDIRECT_URI))
+                except Exception:
+                    url_google = None
+                    erro_google = "Não consegui gerar o link agora."
+    return mod.montar_passo_conector(
+        item, _tem_chave_conector_bot,
+        url_google=url_google, erro_google=erro_google)
+
+
 def tratar_update(att):
     global _pausa_manual
     if isinstance(att, dict) and "callback_query" in att:
@@ -20140,6 +20527,17 @@ def tratar_update(att):
             chat_id)
         return
 
+    # ITEM 31 (fatia 2): comando "plugin"/"conectores" e escolha pendente
+    # (número ou nome) ANTES do processamento normal. Sem pendente, None
+    # e o fluxo segue igual. Só Telegram; o chat do app continua sem plugin.
+    try:
+        _resp_con = _tg_conectores_comando(texto, chat_id)
+    except Exception:
+        _resp_con = None
+    if _resp_con is not None:
+        _tg_responder_com_voz(_resp_con, chat_id)
+        return
+
     # Resposta a pergunta de faixa pendente ("1", "a primeira",
     # "toca a 2"): toca a faixa escolhida. Devolve None sem pendente
     # (fluxo normal segue). Antes do "sim"/"não" (numeros nao colidem
@@ -20166,6 +20564,33 @@ def tratar_update(att):
     if _resp_auto is not None:
         _tg_responder_com_voz(_resp_auto, chat_id)
         return
+    # FACTUAL RETRY (16/12 v16): "Sim"/"Não" apos a oferta factual
+    # "Quer que eu tente de novo?" responde a ESSA oferta (repete a
+    # ultima pergunta factual do chat) e NAO cai nas propostas MIS
+    # pendentes. So chat; trader intocado. Sem oferta ativa, segue
+    # o sim/nao de proposta abaixo como antes.
+    try:
+        from agentes import zeus_factual as _fat16
+        _retry_factual = bool(
+            _fat16.tem_retry_pendente(chat_id)
+            and _fat16.eh_resposta_retry(texto))
+    except Exception:
+        _retry_factual = False
+    if _retry_factual:
+        try:
+            _resp_retry = _fat16.responder(texto, chat_id=chat_id)
+        except Exception:
+            _resp_retry = None
+        if _resp_retry is not None:
+            _resp_retry = _guard_factual_bot(
+                texto, _resp_retry, chat_id=chat_id)
+            try:
+                _tg_historico_registrar_turno(
+                    chat_id, texto, _resp_retry)
+            except Exception:
+                pass
+            _tg_responder_com_voz(_resp_retry, chat_id)
+            return
     if _CONF_HONESTO_MOD is not None and _CONF_HONESTO_MOD.interpretar_decisao(texto) is not None:
         # "sim"/"não" decide a ÚNICA proposta pendente; sem pendente (ou
         # com várias, ou sem orquestrador) devolve None e a mensagem segue
@@ -20274,7 +20699,7 @@ def tratar_update(att):
         # original (gerar_resposta), sem mudar o comportamento do trader.
         resp = _assistente_responder(texto, chat_id)
         if resp is None:
-            resp = gerar_resposta(texto, chat_id)
+            resp = _guard_factual_bot(texto, gerar_resposta(texto, chat_id))
         # HISTÓRICO DO CHAT (correção 2026-12-11): regista o turno
         # visível (pergunta + resposta) para o próximo turno lembrar
         # o que foi dito — incluindo listas que o bot mesmo propôs.

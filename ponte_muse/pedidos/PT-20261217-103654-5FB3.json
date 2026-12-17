@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-103654-5FB3",
+  "criado_em": "2026-12-17T10:36:54-03:00",
+  "criado_ts": 1797514614.4260952,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZECUSDT #9 1797514614",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZECUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: ZECUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.446 zona 6.8-6.9 dist +7.91% | SELL LTCUSDT preco_demo 40.72 zona 41.4-42.2 ",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZECUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: ZECUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.446 zona 6.8-6.9 dist +7.91% | SELL LTCUSDT preco_demo 40.72 zona 41.4-42.2 dist +1.67% | BUY NEARUSDT preco_demo 2.307 zona 2.269-2.285 dist +0.96% | BUY FILUSDT preco_demo 0.419 zona 0.389532-0.392268 dist +6.81% | BUY 1000PEPEUSDT preco_demo 0.0038343 zona 0.00345-0.00348 dist +10.18% | BUY ALGOUSDT preco_demo 0.09949 zona 0.0968-0.0982 dist +1.31% | BUY WLDUSDT preco_de",
+    "job_id": "PLANO-ZECUSDT-1797514576",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797514614,
+    "seq": 9
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

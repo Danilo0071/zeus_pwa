@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-001814-BC88",
+  "criado_em": "2026-12-17T00:18:14-03:00",
+  "criado_ts": 1797477494.46308,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo CATIUSDT #77 1797477494",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, CATIUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "CATIUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -1.41707780913,
+    "stop_usdt": -1.814178,
+    "r_usdt": 3.628357,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.506728,
+    "evento": "cerca_prejuizo",
+    "ts": 1797477494,
+    "seq": 77
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

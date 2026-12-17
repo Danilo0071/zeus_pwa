@@ -1,0 +1,26 @@
+{
+  "job_id": "PT-20261216-103007-E713",
+  "criado_em": "2026-12-16T10:30:07-03:00",
+  "criado_ts": 1797427807.3775384,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo ENAUSDT #26 1797427807",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, ENAUSDT): cerca prejuizo -0,50R aperta stop -0,65R",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -6.93824751396,
+    "stop_usdt": -8.909082,
+    "r_usdt": 13.70628,
+    "motivo": "cerca prejuizo -0,50R aperta stop -0,65R",
+    "evento": "cerca_prejuizo",
+    "ts": 1797427807,
+    "seq": 26
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-010633-1C3F",
+  "criado_em": "2026-12-17T01:06:33-03:00",
+  "criado_ts": 1797480393.977371,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega CATIUSDT #91 1797480393",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, CATIUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "CATIUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 2.997811,
+    "trava_stop_usdt": 1.703202,
+    "pnl_marcado_liquido_posicao_usdt": 1.8165012,
+    "buffer_entrega_usdt": 0.152354,
+    "devolucao_pico_usdt": 1.18131,
+    "divergencia_trava_usdt": 0.113299,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797480393,
+    "seq": 91
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

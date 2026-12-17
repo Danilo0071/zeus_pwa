@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-010616-F8FA",
+  "criado_em": "2026-12-17T01:06:16-03:00",
+  "criado_ts": 1797480376.9305007,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao WLDUSDT #90 1797480376",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, WLDUSDT): Spread de WLDUSDT em 0.153% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 20.0,
+    "stop_pct": 1.44,
+    "tp_pct": 4.5,
+    "preco": 0.1954,
+    "spread_pct": 0.15349194167305946,
+    "simbolo": "WLDUSDT",
+    "lado": "BUY",
+    "gate": "spread",
+    "motivo": "Spread de WLDUSDT em 0.153% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-WLDUSDT-1797480342",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797480376,
+    "seq": 90
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261217-002545-F36B",
+  "criado_em": "2026-12-17T00:25:45-03:00",
+  "criado_ts": 1797477945.6661768,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven CATIUSDT #78 1797477945",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, CATIUSDT): ",
+  "dados": {
+    "simbolo": "CATIUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.7874385984150002,
+    "stop_usdt": 0.3628357,
+    "r_usdt": 3.628357,
+    "pico_pnl": 0.787439,
+    "evento": "breakeven",
+    "ts": 1797477945,
+    "seq": 78
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

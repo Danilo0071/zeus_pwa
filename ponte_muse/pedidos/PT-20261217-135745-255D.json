@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-135745-255D",
+  "criado_em": "2026-12-17T13:57:45-03:00",
+  "criado_ts": 1797526665.6997745,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao CCUSDT #34 1797526665",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, CCUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: CCUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.559 zona 6.8-6.9 dist +9.55% | BUY BNBUSDT preco_demo 441.5 zona 433.32-436.3",
+  "dados": {
+    "preco": null,
+    "simbolo": "CCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: CCUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.559 zona 6.8-6.9 dist +9.55% | BUY BNBUSDT preco_demo 441.5 zona 433.32-436.36 dist +1.18% | BUY NEARUSDT preco_demo 2.332 zona 2.269-2.285 dist +2.06% | BUY FILUSDT preco_demo 0.4592 zona 0.389532-0.392268 dist +17.06% | BUY 1000PEPEUSDT preco_demo 0.0037968 zona 0.00345-0.00348 dist +9.10% | BUY ALGOUSDT preco_demo 0.09958 zona 0.0968-0.0982 dist +1.41% | BUY WLDUSDT preco",
+    "job_id": "PLANO-CCUSDT-1797526633",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797526665,
+    "seq": 34
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261216-225056-D7D7",
+  "criado_em": "2026-12-16T22:50:56-03:00",
+  "criado_ts": 1797472256.0292892,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega TAOUSDT #53 1797472256",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, TAOUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "TAOUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 3.667453,
+    "trava_stop_usdt": 2.385483,
+    "pnl_marcado_liquido_posicao_usdt": 2.3801252459860116,
+    "buffer_entrega_usdt": 0.079315,
+    "devolucao_pico_usdt": 1.287328,
+    "divergencia_trava_usdt": -0.005358,
+    "degrau": 1,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797472256,
+    "seq": 53
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

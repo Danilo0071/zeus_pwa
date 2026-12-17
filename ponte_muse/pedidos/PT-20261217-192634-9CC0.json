@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-192634-9CC0",
+  "criado_em": "2026-12-17T19:26:34-03:00",
+  "criado_ts": 1797546394.5800617,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop PORTALUSDT #135 1797546394",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, PORTALUSDT): STOP_LOSS — pnl líquido -1.0782 <= stop -0.9374 USDT",
+  "dados": {
+    "simbolo": "PORTALUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.0782 <= stop -0.9374 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.078225832497,
+    "preco_saida": 0.01536586,
+    "qtd": 9573.5,
+    "evento": "stop",
+    "ts": 1797546394,
+    "seq": 135
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

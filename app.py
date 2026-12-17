@@ -207,6 +207,10 @@ except Exception:
 # modulo, o modo ao vivo fica indisponivel e o resto do app
 # continua igual.
 try:
+    from agentes import zeus_voz_rapida as _voz_rapida
+except Exception:
+    _voz_rapida = None
+try:
     from agentes import zeus_voz_ao_vivo as _voz_ao_vivo
 except Exception:
     try:
@@ -686,6 +690,18 @@ def _zf_busca_profunda_llm(prompt, papel="busca_profunda"):
     if isinstance(resultado, tuple) and len(resultado) >= 2:
         return str(resultado[1] or "")
     return str(resultado or "")
+
+
+def _zf_guard_factual(prompt, resposta):
+    """Guard anti-bloqueador (16/12 v2): recusa generica da LLM ou
+    preco sem fonte nao sai — busca com fonte antes de entregar."""
+    try:
+        from agentes import zeus_factual as _fat
+        return _fat.aplicar_guard(
+            prompt, resposta,
+            chat_id=st.session_state.get("session_id", "app"))
+    except Exception:
+        return resposta
 
 
 def _zf_anti_recusa(prompt, resposta):
@@ -4170,11 +4186,8 @@ def sincronizar_e_responder_telegram(responder_fn=None) -> int:
                 ctx_web = f"[erro busca web: {type(e_web).__name__}: {e_web}]"
                 fonte = "Diagnóstico"
         if ctx_web and ctx_web.strip():
-            response = (
-                "🌐 As IAs não responderam. Busquei na internet por conta própria:\n\n"
-                + ctx_web[:3800]
-                + f"\n\n(Fonte: {fonte})"
-            )
+            response = "\n".join(ctx_web.splitlines()[:3])[:600] \
+                + "\nQuer o link?"
             ok = True
             prov = "Web Search (autônomo)"
             fonte_web = fonte
@@ -4182,11 +4195,8 @@ def sincronizar_e_responder_telegram(responder_fn=None) -> int:
         else:
             ctx2 = _search_ddg("explicação " + prompt[:200], n=4)
             if ctx2 and ctx2.strip():
-                response = (
-                    "🌐 Busca na web (alternativa):\n\n"
-                    + ctx2[:3500]
-                    + "\n\n(Fonte: Web aberta)"
-                )
+                response = "\n".join(ctx2.splitlines()[:3])[:600] \
+                    + "\nQuer o link?"
                 ok = True
                 prov = "Web Search (alternativa)"
                 fonte_web = "Web aberta"
@@ -4356,7 +4366,7 @@ def _dividir_em_frases(texto: str, max_chars: int = 600) -> list:
     return pedacos
 
 
-PITCH_ATUAL = "+0Hz"
+PITCH_ATUAL = "-16Hz"  # voz principal grave (zeus_avatar_conversa.PROSODIA_PRINCIPAL)
 VOLUME_ATUAL = "+0%"
 
 
@@ -4831,7 +4841,8 @@ _REGRAS_WEB_LIVRE = (
     "INSTRUÇÕES DE RESPOSTA:\n"
     "1. Priorize os fatos presentes em [DADOS DA INTERNET] quando houver resultados relevantes.\n"
     "2. Se [DADOS DA INTERNET] estiver vazio, incompleto ou não trouxer a resposta exata, responda livremente usando seu conhecimento geral (LLMs) de forma clara e útil, sem dizer que falhou ou travou.\n"
-    "3. Nunca invente URLs que não estejam no texto; se citar links, use apenas os que aparecerem.\n"
+    "3. Nunca invente URLs. Link/endereço/fonte só se o Danilo pedir; sem pedido, ofereça no fim.\n"
+    "5. Formato curto sempre: só a informação pedida, conversando, no máximo 3 itens/linhas; nada de página inteira, dump técnico ou encher de leitura.\n"
     "4. A regra 2 NÃO vale para dados pessoais do Danilo (saldo, trades, resultados, ganhos/perdas e histórico do trader): se o dado não estiver no contexto, diga que não tem esse dado aqui — sem inventar números, sem afirmar que procurou no repositório GitHub e sem pedir que ele indique onde os dados estão.\n"
 )
 
@@ -6388,7 +6399,7 @@ const ZEUS_MUSE_MOUTH = { x: 0.500, y: 0.214, hw: 0.030, mh: 0.022 };
 const ZEUS_MUSE_BOLT = { x: 0.348, y: 0.741, r: 0.075 };
 let zeusMuseTap = 0, zeusMuseTapN = 0;
 const ZEUS_MUSE_FRASES = ["Sim, Danilo?", "Às ordens!", "Pode falar, Danilo."];
-const STATE_TXT = { idle: "ONLINE", listening: "OUVINDO", thinking: "PROCESSANDO", speaking: "FALANDO" };
+const STATE_TXT = { idle: "ONLINE", listening: "OUVINDO", thinking: "TRABALHANDO 💻", speaking: "FALANDO" };
 const statusEl = document.getElementById("status"), input = document.getElementById("userInput"), micBtn = document.getElementById("micBtn"), voiceSel = document.getElementById("voiceSel");
 
 function setState(s) { state = s; renderStatus(); }
@@ -6542,6 +6553,9 @@ document.getElementById("sendBtn").addEventListener("click", function () { unloc
 input.addEventListener("keydown", function (e) { if (e.key === "Enter") { unlockAudio(); sendText(input.value); } });
 
 const player = new Audio(); player.setAttribute("playsinline", "");
+let lipAmp=0,lipAnalyser=null;
+try{const _ac=new (window.AudioContext||window.webkitAudioContext)();const _src=_ac.createMediaElementSource(player);lipAnalyser=_ac.createAnalyser();lipAnalyser.fftSize=256;_src.connect(lipAnalyser);lipAnalyser.connect(_ac.destination);}catch(e){}
+function lipNivel(){if(!lipAnalyser||player.paused){lipAmp*=0.7;return lipAmp;}const d=new Uint8Array(lipAnalyser.frequencyBinCount);lipAnalyser.getByteTimeDomainData(d);let m=0;for(let i=0;i<d.length;i++){const v=Math.abs(d[i]-128)/128;if(v>m)m=v;}lipAmp=lipAmp*0.55+m*0.45;return lipAmp;}
 let unlocked = false;
 const SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
 function unlockAudio() {
@@ -7478,7 +7492,7 @@ function drawZeusCyber(t) {
   // --- Boca que FALA (a mandíbula e a barba descem junto) ---
   const my = fy + FH * 0.28, MW = FW * 0.30;
   let openM;
-  if (sp) openM = 0.15 + 0.85 * Math.abs(Math.sin(t * 11) * Math.sin(t * 4.7 + 1));
+  if (sp) { const _a=(typeof lipNivel==="function")?lipNivel():0; openM = _a>0.03 ? Math.min(1,0.08+_a*1.6) : 0.15+0.5*Math.abs(Math.sin(t*11)); }
   else if (ls) openM = 0.22;
   else if (th) openM = 0.03;
   else openM = 0.06 + 0.02 * Math.sin(t * 1.6);
@@ -8348,6 +8362,14 @@ def _pedido_edicao_foto(texto):
     n = _normalizar_foto(texto)
     if not n.strip():
         return False
+    # Veto factual/comercio (mesmo do PR #496 no bot; print Danilo
+    # 17/12 08:56): busca/preco/loja sem foto/imagem/fundo explicito
+    # nao e edicao — segue p/ factual, nunca pede foto.
+    if _re.search(r"\b(joalheria\w*|alianca\w*|ouro|preco|barat\w*|"
+                  r"loja\w*|vende\w*|comprar|buscas?|pesquis\w*|"
+                  r"procura\w*)\b", n) and not _re.search(
+                      r"\b(foto|imagem|fundo)\b", n):
+        return False
     _verbo = (r"(troca\w*|muda\w*|altera\w*|substitui\w*|coloca\w*|"
               r"bota\w*|poe\w*|edita\w*|editar|melhora\w*|melhore\w*|"
               r"aprimora\w*|remove\w*|remover|tira\w*|apaga\w*|"
@@ -8516,7 +8538,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
         if "voz_ao_vivo" not in _ss:
             _ss["voz_ao_vivo"] = _voz_ao_vivo.novo_estado()
         _est = _ss["voz_ao_vivo"]
-        if st.button("💬 Conversar" if not _est["ativo"] else "⏹️ Parar conversa",
+        if st.button("📞 Conversar por voz" if not _est["ativo"] else "⏹️ Parar conversa",
                      key="voz_ao_vivo_toggle"):
             _voz_ao_vivo.alternar(_est)
             st.rerun()
@@ -8622,7 +8644,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                         _tr = transcrever_audio
                     _r = _voz_ao_vivo.executar_turno(
                         _est, _filt["audio"], _filt["mime"],
-                        transcrever=_tr, processar=processar_prompt,
+                        transcrever=_tr, processar=(lambda _t: _voz_rapida.processar_rapido(_t, processar_prompt)[0]) if _voz_rapida else processar_prompt,
                         # B4 (N1 da voz ao vivo): manter o adaptador_tts do
                         # P4 (PR-prep app.py:6731-6736) — com TTS do
                         # navegador, cada turno sintetizaria Edge a toa
@@ -8932,6 +8954,9 @@ def _zf_b2_exec(fn_s3):
 
 
 def zf_b2_put_v2(chave: str, dados: bytes | str, ctype: str = "application/octet-stream"):
+    # Item 7: app nao e escritor canonico de licoes; recusa dura
+    if str(chave) == "memoria/licoes.json":
+        return False, "Recusado (item 7): memoria/licoes.json so pelo escritor canonico uniao B2+R2 + CAS"
     body = dados.encode("utf-8") if isinstance(dados, str) else dados
     # REGRA B2 (§7.1): portão antes de qualquer put.
     try:
@@ -11052,13 +11077,47 @@ def processar_prompt(prompt):
         st.session_state.last_info = "🕐 Hora certa"
         return _hora_det
 
+    # CODIGO-ARQUIVO (16/12 v4): pedido de codigo/script/Python
+    # NUNCA vira imagem (caso Pollinations). Gera .py conferido no
+    # py_compile e guarda p/ download_button no fluxo do chat.
+    try:
+        from agentes import zeus_codigo_arquivo as _cod4
+        _res_cod = _cod4.gerar(prompt, llm_fn=_zf_busca_profunda_llm)
+    except Exception:
+        _res_cod = None
+    if _res_cod is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _res_cod["texto"]})
+        add_message(sid, "assistant", _res_cod["texto"])
+        if _res_cod.get("ok"):
+            st.session_state["zeus_codigo_arquivo"] = (
+                _res_cod["nome"], _res_cod["bytes"], _res_cod["codigo"])
+        st.session_state.last_info = "Codigo Python (.py)"
+        return _res_cod["texto"]
+
     # FOTO+EDICAO deterministico (13/12): foto anexada/pendente +
     # pedido (troca fundo, melhora, remove objeto) vai DIRETO pro
     # editor existente e entrega a foto no chat; sem foto, pede
     # pra enviar. Antes caia na LLM e saia recusa generica
     # ("assistente de texto", indicar PhotoRoom/Canva) porque
     # chat_foto_anexo nunca era consumido por ninguem.
-    _resp_foto = _chat_editar_foto(prompt)
+    # CONVERSA FLUIDA por sentido (17/12, Danilo autorizou app.py):
+    # intencao pela combinacao acao+objeto+comparacao/lugar+contexto,
+    # sem palavra-gatilho. Busca/preco/loja nunca cai na foto.
+    _intencao_cf = None
+    try:
+        from agentes import zeus_conversa_fluida as _cf
+        _estado_cf = st.session_state.setdefault(
+            "estado_conversa", _cf.EstadoConversa())
+        _intencao_cf = _cf.intencao(_estado_cf, prompt)
+    except Exception:
+        _cf = None
+        _estado_cf = None
+    _resp_foto = (None if _intencao_cf == "busca_preco_loja"
+                  else _chat_editar_foto(prompt))
     if _resp_foto is not None:
         sid = st.session_state.session_id
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -11068,6 +11127,104 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", _resp_foto)
         st.session_state.last_info = "🖼️ Edição de foto"
         return _resp_foto
+
+    # FACTUAL/ATUAL (16/12): pergunta factual ou atual em linguagem
+    # normal roteia automatico p/ alimentadores reais (clima
+    # Open-Meteo / busca com fonte item 9) ANTES da LLM.
+    try:
+        from agentes import zeus_factual as _fat
+        _resp_fat = _fat.responder(
+            prompt, chat_id=st.session_state.get('session_id','app'))
+    except Exception:
+        _resp_fat = None
+    if _resp_fat is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_fat})
+        add_message(sid, "assistant", _resp_fat)
+        st.session_state.last_info = "Factual com fonte"
+        return _resp_fat
+
+    # CONVERSA FLUIDA: resposta local curta sem LLM quando o sentido
+    # resolve (contexto/correcao/pendencia); senao registra no estado
+    # e guarda prompt curto p/ o fluxo normal. Apos factual, antes LLM.
+    if _cf is not None and _intencao_cf == "conversa":
+        try:
+            _resp_cf = _cf.responder_local(_estado_cf, prompt)
+            if _resp_cf is None:
+                st.session_state["estado_conversa_prompt"] = (
+                    _cf.montar_prompt(_estado_cf, prompt))
+        except Exception:
+            _resp_cf = None
+        if _resp_cf is not None:
+            sid = st.session_state.session_id
+            st.session_state.messages.append(
+                {"role": "user", "content": prompt})
+            add_message(sid, "user", prompt)
+            st.session_state.messages.append(
+                {"role": "assistant", "content": _resp_cf})
+            add_message(sid, "assistant", _resp_cf)
+            st.session_state.last_info = "Conversa fluida (sem LLM)"
+            return _resp_cf
+
+    # ITEM 32 — Camera do proprio celular (getUserMedia local).
+    # Antes da Camera IP: "camera do celular/frontal/traseira" e o
+    # aparelho do Danilo; video local, Tailscale so identifica.
+    try:
+        from agentes import zeus_camera_celular as _cel32
+        _resp_cel = _cel32.responder(
+            prompt,
+            ip_tailscale=_zf_secret_limpo("CAMERA_CELULAR_TAILSCALE_IP", ""))
+    except Exception:
+        _resp_cel = None
+    if _resp_cel is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_cel})
+        add_message(sid, "assistant", _resp_cel)
+        st.session_state.last_info = "📱 Câmera do celular"
+        return _resp_cel
+
+    # ITEM 32 — Camera IP ao vivo por linguagem natural (Tailscale).
+    try:
+        from agentes import zeus_camera_ip as _cam32
+        _resp_cam = _cam32.responder(
+            prompt,
+            url=_zf_secret_limpo("CAMERA_IP_URL", ""),
+            tipo=_zf_secret_limpo("CAMERA_IP_TIPO", "auto"),
+            usuario=_zf_secret_limpo("CAMERA_IP_USUARIO", ""),
+            senha=_zf_secret_limpo("CAMERA_IP_SENHA", ""))
+    except Exception:
+        _resp_cam = None
+    if _resp_cam is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append(
+            {"role": "assistant", "content": _resp_cam})
+        add_message(sid, "assistant", _resp_cam)
+        st.session_state.last_info = "🎥 Câmera IP"
+        return _resp_cam
+
+    # ITEM 32 — seguranca nativa por linguagem natural (nmap, burp,
+    # wireshark, hashcat, bug hunter, osint, shodan), sem palavra magica.
+    try:
+        from agentes import zeus_seguranca as _seg32
+        _resp_seg = _seg32.responder(prompt)
+    except Exception:
+        _resp_seg = None
+    if _resp_seg is not None:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": _resp_seg})
+        add_message(sid, "assistant", _resp_seg)
+        st.session_state.last_info = "🛡️ Segurança"
+        return _resp_seg
 
     # Resposta a pergunta de faixa pendente ("1", "a primeira",
     # "toca a 2"): toca a faixa escolhida sem passar pelo detector
@@ -11587,7 +11744,8 @@ def processar_prompt(prompt):
             return _resp_auto
     _nl_resposta, _nl_info = _zf_nl_responder(prompt)
     if _nl_resposta is not None:
-        _nl_resposta = _zf_anti_recusa(prompt, _nl_resposta)
+        _nl_resposta = _zf_guard_factual(
+            prompt, _zf_anti_recusa(prompt, _nl_resposta))
         sid = st.session_state.session_id
         st.session_state.messages.append({"role": "user", "content": prompt})
         add_message(sid, "user", prompt)
@@ -11616,7 +11774,8 @@ def processar_prompt(prompt):
         add_message(sid, "assistant", resposta)
         st.session_state.last_info = "⚡ Comando autônomo executado"
         return resposta
-    resposta = _zf_anti_recusa(prompt, _processar_prompt_original(prompt))
+    resposta = _zf_guard_factual(
+        prompt, _zf_anti_recusa(prompt, _processar_prompt_original(prompt)))
     # Resposta direta da memória NÃO realimenta o extrator: ela já está
     # guardada, e o extrator chamaria uma LLM à toa. O sinal é o last_info
     # setado por _chat_normal (zeus_acoes.py) — o texto novo
@@ -11659,6 +11818,19 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 with st.sidebar:
+    # ITEM 33 — avatar persistente na aba lateral (drawer), igual a
+    # Muse: fica no topo da sidebar em todo rerun, mesmo com a
+    # conversa/historico fechado. Estado vem da fase REAL da voz.
+    try:
+        from agentes.zeus_avatar_drawer import estado_de as _zd_estado, html_drawer as _zd_html
+        _zd_voz = st.session_state.get("voz_ao_vivo") or {}
+        components.html(_zd_html(_zd_estado(
+            _zd_voz.get("fase") or _zd_voz.get("estado") or _zd_voz.get("status"),
+            ativo=bool(_zd_voz.get("ativo")),
+            tem_audio=bool(st.session_state.get("avatar_audio")))),
+            height=215, scrolling=False)
+    except Exception:
+        pass  # drawer nunca derruba o app
     st.header("⚙️ Configuração")
     theme_name = st.selectbox("🎨 Interface", list(THEMES.keys()), index=0, key="zeus_theme_selector_main")
     # CORREÇÃO DO ERRO StreamlitWidgetAlreadyInstantiatedError:
@@ -11689,6 +11861,89 @@ with st.sidebar:
                 use_container_width=True,
             )
     model_choice = st.selectbox("🧠 Modelo LLM", PROVIDERS, index=0, key="model_sel")
+    # ITEM 32 — Camera IP ao vivo via Tailscale (snapshot/MJPEG/HLS;
+    # RTSP via ponte go2rtc/ffmpeg). Celular visualiza de qualquer Wi-Fi.
+    with st.expander("🎥 Câmera IP ao vivo (item 32)", expanded=False):
+        _cam_url = st.text_input(
+            "URL da câmera (snapshot/MJPEG/HLS ou RTSP)",
+            value=_zf_secret_limpo("CAMERA_IP_URL", ""),
+            placeholder="https://maquina.tailnet.ts.net/api/stream.m3u8?src=camera",
+            key="camera_ip_url")
+        _cam_tipo = st.selectbox(
+            "Tipo", ["auto", "snapshot", "mjpeg", "hls", "rtsp"],
+            key="camera_ip_tipo")
+        _cam_user = st.text_input(
+            "Usuário da câmera (se tiver)",
+            value=_zf_secret_limpo("CAMERA_IP_USUARIO", ""),
+            key="camera_ip_usuario")
+        _cam_pass = st.text_input(
+            "Senha da câmera (se tiver)", type="password",
+            value=_zf_secret_limpo("CAMERA_IP_SENHA", ""),
+            key="camera_ip_senha")
+        _cam_refresh = st.slider(
+            "Snapshot: atualizar a cada (s)", 0.5, 5.0, 1.0, 0.5,
+            key="camera_ip_refresh")
+        st.caption("Com Tailscale no iPhone, a câmera/ponte na sua tailnet "
+                   "(100.x) é alcançável de qualquer Wi-Fi. O app é HTTPS: "
+                   "http://100.x pode ser bloqueado (mixed content) — o "
+                   "caminho certo é `tailscale serve` na ponte go2rtc e a "
+                   "URL https://...ts.net. RTSP puro precisa da ponte "
+                   "go2rtc/ffmpeg para HLS/MJPEG.")
+        if st.button("▶️ Ver câmera ao vivo", key="camera_ip_ver"):
+            st.session_state["camera_ip_aberto"] = True
+        if st.session_state.get("camera_ip_aberto"):
+            try:
+                from agentes import zeus_camera_ip as _cam
+                _diag = _cam.diagnostico(_cam_url, _cam_tipo)
+                if _diag.get("motivo") == "sem_url":
+                    st.warning("Configure a URL da câmera (ou CAMERA_IP_URL nos Secrets).")
+                elif _diag.get("tipo") == "rtsp":
+                    st.warning("RTSP precisa da ponte go2rtc/ffmpeg:")
+                    st.markdown(_cam.instrucoes_ponte())
+                else:
+                    if _diag.get("mixed_content"):
+                        st.warning("URL http:// pode ser bloqueada no app HTTPS "
+                                   "(mixed content). Prefira https://...ts.net "
+                                   "via `tailscale serve`.")
+                    st.caption("Tipo: %s · %s%s" % (
+                        _diag.get("tipo"), _diag.get("url"),
+                        " · Tailscale" if _diag.get("tailscale") else ""))
+                    components.html(
+                        _cam.html_ao_vivo(_cam_url, _cam_tipo, _cam_user,
+                                          _cam_pass, _cam_refresh),
+                        height=460, scrolling=False)
+            except Exception as _e:
+                st.error("Câmera IP: %s" % type(_e).__name__)
+    # ITEM 32 — Camera do proprio celular: getUserMedia frontal/
+    # traseira, preview e foto locais. IP Tailscale e so etiqueta;
+    # nenhum frame sai do navegador sem acao do dono.
+    with st.expander("📱 Câmera do celular (item 32)", expanded=False):
+        _cel_lado = st.selectbox(
+            "Câmera", ["traseira", "frontal"], key="camera_celular_lado")
+        _cel_ip = st.text_input(
+            "IP Tailscale do celular (opcional, só identificação)",
+            value=_zf_secret_limpo("CAMERA_CELULAR_TAILSCALE_IP", ""),
+            placeholder="100.x.x.x",
+            key="camera_celular_tailscale_ip")
+        st.caption("Preview ao vivo da câmera deste aparelho, frontal "
+                   "ou traseira, com foto local. O vídeo não é enviado "
+                   "nem gravado sem você baixar/compartilhar. O IP do "
+                   "Tailscale só identifica o celular; não publica a "
+                   "câmera para outro aparelho. Exige HTTPS e a sua "
+                   "permissão no iPhone.")
+        if st.button("▶️ Abrir câmera do celular", key="camera_celular_ver"):
+            st.session_state["camera_celular_aberto"] = True
+        if st.session_state.get("camera_celular_aberto"):
+            try:
+                from agentes import zeus_camera_celular as _cel
+                if _cel_ip.strip() and not _cel.validar_ip_tailscale(_cel_ip):
+                    st.warning("IP Tailscale fora da faixa 100.64.0.0/10; "
+                               "vou ignorar a etiqueta e abrir a câmera local.")
+                components.html(
+                    _cel.html_ao_vivo(_cel_ip, _cel_lado),
+                    height=760, scrolling=False)
+            except Exception as _e:
+                st.error("Câmera do celular: %s" % type(_e).__name__)
     st.subheader("🎙️ Voz")
     stt_label = st.selectbox("👂 Reconhecimento", ["Whisper (Groq) — melhor no celular", "Navegador — mais rápido, menos preciso"], key="stt_sel")
     tts_label = st.selectbox("🔊 Motor de voz", ["Neural (Edge) — voz natural", "Navegador — voz do aparelho"], key="tts_sel")
@@ -11698,7 +11953,7 @@ with st.sidebar:
     # usuário depois continua valendo na sessão.
     _idx_antonio = next((i for i, v in enumerate(_vozes.values()) if v == "pt-BR-AntonioNeural"), 0)
     voz_nome = st.selectbox("🗣️ Voz do Zeus", list(_vozes.keys()), index=_idx_antonio, key="voz_sel")
-    tts_rate = st.slider("⚡ Velocidade da fala", 0.8, 1.5, 1.0, 0.05, key="rate_sel")
+    tts_rate = st.slider("⚡ Velocidade da fala", 0.8, 1.5, 0.94, 0.01, key="rate_sel")
     silence_s = st.slider("⏱️ Silêncio para enviar (s)", 1, 10, 2, key="silence_sel")
     stt_key = "whisper" if stt_label.startswith("Whisper") else "browser"
     tts_key = "edge" if tts_label.startswith("Neural") else "browser"
@@ -11710,7 +11965,7 @@ with st.sidebar:
         if _filtro:
             _nome_extra = st.selectbox("🗣️ Escolha a voz", list(_filtro.keys()), key="voz_extra_sel")
             voz_edge = _filtro[_nome_extra]
-    _tom = st.slider("🎚️ Tom da voz (Hz)", -50, 50, 0, 5, key="tom_sel")
+    _tom = st.slider("🎚️ Tom da voz (Hz)", -50, 50, -16, 1, key="tom_sel")
     _vol = st.slider("🔉 Volume da voz (%)", -50, 50, 0, 5, key="vol_sel")
     PITCH_ATUAL = f"{_tom:+d}Hz"
     VOLUME_ATUAL = f"{_vol:+d}%"
@@ -11775,6 +12030,79 @@ with st.sidebar:
         st.write(("✅ " if _secret(k) else "❌ ") + k)
     if st.session_state.get("last_info"):
         st.caption(st.session_state.last_info)
+
+    # ITEM 31 — Conectores/plugins na aba lateral do APP (nunca no chat).
+    # Só nomes e booleanos: nenhum valor de segredo aparece aqui.
+    st.divider()
+    st.subheader("🔌 Conectores")
+    try:
+        from agentes import zeus_conectores as _zc
+        def _tem_chave_conector(_nome):
+            try:
+                return bool(_secret(_nome))
+            except Exception:
+                return False
+        def _tem_token_conector(_chave):
+            try:
+                _cache = st.session_state.setdefault("_conectores_token_cache", {})
+                return _zc.token_existe_cached(
+                    _cache, _chave,
+                    listar_fn=lambda c: zf_b2_list_v2(c),
+                    agora=time.time())
+            except Exception:
+                return False
+        with st.sidebar.expander("Conectores e plugins", expanded=False):
+            st.caption("Status e conexão dos conectores. Nenhum valor de segredo aparece aqui.")
+            for _idx, _c in enumerate(_zc.listar_conectores(
+                    _tem_chave_conector, tem_token=_tem_token_conector)):
+                if _idx:
+                    st.divider()
+                _rotulo = ("✅ " if _c["conectado"] else "⚪ ") + _c["nome"]
+                _rotulo += " — conectado" if _c["conectado"] else " — não conectado"
+                st.markdown("**" + _rotulo + "**")
+                if _c["conectado"]:
+                    st.write("**conectado**")
+                    st.caption(_c.get("detalhe_conectado") or _c["descricao"])
+                    continue
+                st.write("**não conectado**")
+                st.caption(_c["descricao"])
+                if st.button("Conectar", key="conector_btn_" + _c["id"]):
+                    st.session_state["conector_aberto_" + _c["id"]] = True
+                if not st.session_state.get("conector_aberto_" + _c["id"]):
+                    continue
+                if _c["id"] == "google":
+                    _google_ok = all(_tem_chave_conector(_k) for _k in
+                                     ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"))
+                    if not _google_ok:
+                        st.warning("Falta configurar nos Secrets: GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET.")
+                        st.markdown("[Abrir credenciais no Google Cloud](" + _c["link"] + ")")
+                    else:
+                        st.caption(_c["instrucao"])
+                        if st.button("Gerar link de autorização do Google", key="conector_google_gerar"):
+                            try:
+                                if not ZEUS_GOOGLE_OK:
+                                    raise RuntimeError("módulo Google indisponível")
+                                _gauth = _zf_google_montar_auth()
+                                _gurl, _gerro = _gauth.url_autorizacao_guardando_state(_GOOGLE_REDIRECT_URI)
+                            except Exception:
+                                _gurl, _gerro = None, "Não consegui gerar o link agora."
+                            if _gurl:
+                                st.session_state["conector_google_url"] = _gurl
+                            else:
+                                st.session_state.pop("conector_google_url", None)
+                                st.warning(_gerro or "Não consegui gerar o link agora.")
+                        if st.session_state.get("conector_google_url"):
+                            st.markdown("[Abrir autorização do Google](" + st.session_state["conector_google_url"] + ")")
+                            st.caption("O link vale por 10 minutos. Depois de autorizar, a conta fica marcada como conectada.")
+                else:
+                    if _c["instrucao"]:
+                        st.write(_c["instrucao"])
+                    if _c["chaves_nomes"]:
+                        st.caption("Chaves necessárias (só nomes): " + ", ".join(_c["chaves_nomes"]))
+                    if _c.get("link"):
+                        st.markdown("[Abrir página do provedor](" + _c["link"] + ")")
+    except Exception:
+        st.caption("Conectores indisponíveis agora.")
 
 # GOOGLE (Gmail/Agenda): callback OAuth (?code=...&state=...).
 # D2 (re-derivado): roda em todo rerun, ANTES do chat — o patch §5a
@@ -11857,6 +12185,18 @@ if _pendentes_ponte and _ponte_muse is not None:
 # junto -- a midia some no proximo rerun e o botao e o jeito de o
 # Danilo guardar o arquivo. Sem prometer HD: a qualidade e a do
 # modelo (Wan gratuito = video curto, resolucao modesta).
+# CODIGO-ARQUIVO (16/12 v4): .py gerado no chat com download junto.
+_codigo_arquivo = st.session_state.pop("zeus_codigo_arquivo", None)
+if _codigo_arquivo:
+    try:
+        _nome_cod, _bytes_cod, _texto_cod = _codigo_arquivo
+        # v12: so arquivo p/ baixar; codigo inteiro so se pedir mostrar.
+        st.download_button("⬇️ Baixar " + _nome_cod, _bytes_cod,
+                           file_name=_nome_cod, mime="text/x-python",
+                           key="dl_codigo_arquivo")
+    except Exception:
+        pass
+
 _midia_cerebro = st.session_state.pop("cerebro_midia", None)
 if _midia_cerebro:
     try:

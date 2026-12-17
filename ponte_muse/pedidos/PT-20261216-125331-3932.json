@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261216-125331-3932",
+  "criado_em": "2026-12-16T12:53:31-03:00",
+  "criado_ts": 1797436411.5495195,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ENAUSDT #9 1797436411",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ENAUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2: BUY ENAUSDT preco_demo 0.0987 zona 0.097-0.0984 dist +0.30% | BUY FILUSDT preco_demo 0.3829 zona 0.375-0.378 dist +1.30% | BUY 1000PEPEUSDT preco_demo 0.003",
+  "dados": {
+    "preco": null,
+    "simbolo": "ENAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2: BUY ENAUSDT preco_demo 0.0987 zona 0.097-0.0984 dist +0.30% | BUY FILUSDT preco_demo 0.3829 zona 0.375-0.378 dist +1.30% | BUY 1000PEPEUSDT preco_demo 0.0035703 zona 0.00345-0.00348 dist +2.59% | BUY CRVUSDT preco_demo 0.1205 zona 0.118-0.12 dist +0.42% | BUY LINKUSDT preco_demo 6.796 zona 6.8-6.9 dist +0.06% | BUY HYPEUSDT preco_demo 61.701 zona 60.2-61 dist +1.15% | SELL FARTCOINUSDT preco_demo 0.0599 zona 0.05919-0.05961 dist +0.49%",
+    "job_id": "PLANO-ENAUSDT-1797436380",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797436411,
+    "seq": 9
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

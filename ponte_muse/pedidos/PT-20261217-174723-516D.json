@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261217-174723-516D",
+  "criado_em": "2026-12-17T17:47:23-03:00",
+  "criado_ts": 1797540443.6900818,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven ATOMUSDT #93 1797540443",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, ATOMUSDT): ",
+  "dados": {
+    "simbolo": "ATOMUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 1.04801711687087,
+    "stop_usdt": 0.3635932,
+    "r_usdt": 3.635932,
+    "pico_pnl": 1.048017,
+    "evento": "breakeven",
+    "ts": 1797540443,
+    "seq": 93
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

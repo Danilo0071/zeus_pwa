@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261217-094117-490A",
+  "criado_em": "2026-12-17T09:41:17-03:00",
+  "criado_ts": 1797511277.9508162,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada LTCUSDT #222 1797511277",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, LTCUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 41.41 vol 2.53x funding -0.0163% RRliq 3.07x (vaga trocada de ZECUSDT)",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "SELL",
+    "preco_entrada": 41.41,
+    "qtd": 6.921,
+    "margem_usdt": 143.2993,
+    "score": 1,
+    "limiar": null,
+    "stop_pct": 1.31,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 41.41 vol 2.53x funding -0.0163% RRliq 3.07x (vaga trocada de ZECUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797511277,
+    "seq": 222
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

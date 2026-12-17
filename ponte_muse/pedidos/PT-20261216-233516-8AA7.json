@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261216-233516-8AA7",
+  "criado_em": "2026-12-16T23:35:16-03:00",
+  "criado_ts": 1797474916.3247418,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial CATIUSDT #66 1797474916",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, CATIUSDT): ",
+  "dados": {
+    "simbolo": "CATIUSDT",
+    "qtd_executado": 4698.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.8294387027000005,
+    "fracao_restante": 0.5,
+    "stop_usdt": 1.0820105,
+    "evento": "parcial",
+    "ts": 1797474916,
+    "seq": 66
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
