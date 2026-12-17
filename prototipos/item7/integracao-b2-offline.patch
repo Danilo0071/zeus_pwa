@@ -1,0 +1,106 @@
+diff --git a/agentes/zeus_licoes.py b/agentes/zeus_licoes.py
+index d6f912c1..efbbf768 100644
+--- a/agentes/zeus_licoes.py
++++ b/agentes/zeus_licoes.py
+@@ -54,6 +54,11 @@ import unicodedata
+ from datetime import date, datetime, timezone
+ from difflib import SequenceMatcher
+ 
++try:
++    from zeus_b2_cas import update_json_list_cas
++except ImportError:  # importado como pacote em alguns ambientes
++    from agentes.zeus_b2_cas import update_json_list_cas
++
+ # ---------------------------------------------------------------------------
+ # Constantes
+ # ---------------------------------------------------------------------------
+@@ -290,17 +295,8 @@ def _mesclar_licoes(existentes, pretendidas):
+ 
+ 
+ def _gravar_json_b2_com_merge(b2_get, b2_put, chave, pretendidas):
+-    """Relê imediatamente antes de gravar e mescla por id.
+-
+-    Duas gravações simultâneas partindo da mesma base: a segunda
+-    relê já vendo a primeira e junta, sem apagar registro alheio.
+-    Relido ilegível/corrompido -> ValueError e NADA é gravado
+-    (fail-closed). Não é trava atômica (B2/R2 não oferecem CAS
+-    aqui): fecha a janela leitura->escrita ao mínimo do releio.
+-    """
+-    existentes = _ler_json_b2_estrito(b2_get, chave)
+-    _gravar_json_b2(b2_put, chave,
+-                    _mesclar_licoes(existentes, pretendidas))
++    """Retired: read/merge followed by ordinary B2 upload is not atomic."""
++    raise RuntimeError("canonical B2 write requires an atomic CAS adapter")
+ 
+ 
+ def _ler_json_local_estrito(caminho):
+@@ -368,7 +364,7 @@ def _aplicar_registro(licoes, nova):
+ 
+ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
+                     regra_preventiva, origem="", resultado="aplicada",
+-                    caminho_local=None):
++                    caminho_local=None, b2_cas_store=None):
+     """Registra uma lição. Devolve o dict da lição ou None.
+ 
+     None quando: algum campo contém dado sensível, algum campo
+@@ -408,19 +404,20 @@ def registrar_licao(b2_get, b2_put, problema, causa_raiz, solucao_aplicada,
+             return licao
+         except Exception:
+             return None
+-    if b2_get is None or b2_put is None:
++    if b2_cas_store is None:
++        # Releitura + upload B2 ordinário mantém a janela TOCTOU. Sem
++        # compare-and-swap real do backend, recusar é a única garantia segura.
+         return None
+     try:
+-        _, licao = _aplicar_registro(
+-            _ler_json_b2_estrito(b2_get, CHAVE_LICOES), nova)
+-        # Item 7: relê+mescla por id imediatamente antes de gravar;
+-        # relido ilegível -> exceção -> None e nada é gravado.
+-        # So o delta ([licao]): a lista inteira e velha e o update()
+-        # do merge reverteria atualizacao alheia (e, no teto,
+-        # re-anexaria cortados expulsando legitimos).
+-        _gravar_json_b2_com_merge(b2_get, b2_put, CHAVE_LICOES,
+-                                  [licao])
+-        return licao
++        saida = {}
++
++        def _transformar(atuais):
++            mescladas, licao = _aplicar_registro(atuais, nova)
++            saida["licao"] = licao
++            return mescladas
++
++        update_json_list_cas(b2_cas_store, CHAVE_LICOES, _transformar)
++        return saida.get("licao")
+     except Exception:
+         return None
+ 
+diff --git a/app.py b/app.py
+index cf4f8a7b..75e24d99 100644
+--- a/app.py
++++ b/app.py
+@@ -14569,6 +14569,10 @@ def b2_baixar(nome_arquivo, usar_cache=False):
+ 
+ 
+ def b2_salvar(nome_arquivo, dados):
++    # Item 7: upload nativo B2 não é CAS; recusar lições canônicas.
++    if nome_arquivo == "memoria/licoes.json":
++        log("[Item7] escrita canônica recusada: B2 sem CAS atômico")
++        return False
+     # REGRA B2 (§7.1): toda escrita passa pelo portão. Recusa = log + False.
+     try:
+         from zeus_b2_regra import pode_gravar as _b2_regra_pode_gravar
+diff --git a/bot_telegram_loop.py b/bot_telegram_loop.py
+index bce3c34f..3d7a858a 100644
+--- a/bot_telegram_loop.py
++++ b/bot_telegram_loop.py
+@@ -1219,6 +1219,9 @@ def _b2_salvar_b2(nome_arquivo, dados):
+     (False, corpo_ou_None). ``corpo`` é o JSON serializado (bytes) —
+     o chamador usa para o espelho R2 e para o fallback só-R2. Nunca
+     levanta."""
++    if nome_arquivo == "memoria/licoes.json":
++        log("[Item7] escrita canônica recusada: B2 sem CAS atômico")
++        return False, None
+     auth = b2_authorize()
+     if not auth:
+         return False, None
