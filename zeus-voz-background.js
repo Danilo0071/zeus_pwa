@@ -38,11 +38,36 @@
       frame.contentWindow.postMessage({ type: "zeus:voice-transcript", value: item }, "*");
     }
     window.dispatchEvent(new CustomEvent("zeus:voice-transcript", { detail: item }));
-    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-      navigator.serviceWorker.controller.postMessage({ type: "ZEUS_VOICE_TRANSCRIPT", text: text });
+    var resposta = respostaLocal(text);
+    mostrarNoChat(text, resposta);
+    speak(resposta);
+    logStatus("🟢 Zeus respondeu.");
+  }
+  function respostaLocal(texto) {
+    var t = texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    if (/(quem e voce|quem e vc|seu nome|como voce se chama)/.test(t))
+      return "Sou o Zeus, seu agente, Danilo. Estou te ouvindo.";
+    if (/^(oi|ola|e ai)\b/.test(t)) return "Oi, Danilo! Estou aqui, pode falar.";
+    if (/tudo bem|como voce esta/.test(t)) return "Tudo bem, Danilo! E você?";
+    if (/que horas|horas sao/.test(t))
+      return "Agora são " + new Date().toLocaleTimeString("pt-BR", {hour:"2-digit",minute:"2-digit"}) + ".";
+    if (/obrigado|valeu/.test(t)) return "De nada, Danilo!";
+    return "Entendi, Danilo: " + texto + ". Já coloquei no chat.";
+  }
+  function mostrarNoChat(pergunta, resposta) {
+    var box = document.getElementById("voz-bg-chat");
+    if (!box) {
+      box = document.createElement("div"); box.id = "voz-bg-chat";
+      box.style.cssText = "position:fixed;z-index:31;left:14px;right:14px;bottom:calc(env(safe-area-inset-bottom) + 110px);max-height:32vh;overflow:auto;display:flex;flex-direction:column;gap:6px;pointer-events:none";
+      document.body.appendChild(box);
     }
-    speak("Ouvi, Danilo.");
-    logStatus("🟢 Zeus ouviu: “" + text + "”");
+    [["Você: " + pergunta, "#26366b"], ["Zeus: " + resposta, "#123524"]].forEach(function (m) {
+      var d = document.createElement("div"); d.textContent = m[0];
+      d.style.cssText = "align-self:flex-start;max-width:92%;background:" + m[1] + ";color:#fff;padding:9px 12px;border-radius:14px;font-size:15px;line-height:1.35;box-shadow:0 8px 24px rgba(0,0,0,.4)";
+      box.appendChild(d);
+    });
+    while (box.children.length > 6) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
   }
   function speak(t) {
     try {
@@ -161,9 +186,6 @@
     if (btn) { btn.textContent = "⏹️ Parar voz"; btn.classList.add("on"); }
     try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch (e) {}
     startKeepalive(); requestWakeLock(); startRec(); setupMediaSession();
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission().catch(function () {});
-    }
     logStatus("🟢 Zeus ouvindo — diga “Zeus” e o comando. " +
       "No iPhone o microfone em segundo plano é limitado pelo iOS: " +
       "minimizado ele pode pausar e retoma sozinho ao voltar.");
@@ -219,6 +241,6 @@
   if (document.body) buildUi();
   else document.addEventListener("DOMContentLoaded", buildUi);
 
-  window.ZeusVozBackground = { arm: arm, disarm: disarm, dispatch: dispatch,
+  window.ZeusVozBackground = { arm: arm, disarm: disarm, dispatch: dispatch, respostaLocal: respostaLocal,
     isArmed: function () { return armed; } };
 })();
