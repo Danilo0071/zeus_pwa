@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-014221-3959",
+  "criado_em": "2026-12-17T01:42:21-03:00",
+  "criado_ts": 1797482541.6194615,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LINKUSDT #101 1797482541",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LINKUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2: BUY LINKUSDT preco_demo 7.336 zona 6.8-6.9 dist +6.32% | SELL FARTCOINUSDT preco_demo 0.068 zona 0.0595-0.06 dist +13.33% | SELL LTCUSDT preco_demo 40.13 zo",
+  "dados": {
+    "preco": null,
+    "simbolo": "LINKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2: BUY LINKUSDT preco_demo 7.336 zona 6.8-6.9 dist +6.32% | SELL FARTCOINUSDT preco_demo 0.068 zona 0.0595-0.06 dist +13.33% | SELL LTCUSDT preco_demo 40.13 zona 41.4-42.2 dist +3.16% | BUY NEARUSDT preco_demo 2.298 zona 2.269-2.285 dist +0.57% | BUY FILUSDT preco_demo 0.4068 zona 0.389532-0.392268 dist +3.70% | BUY 1000PEPEUSDT preco_demo 0.003791 zona 0.00345-0.00348 dist +8.94% | BUY HYPEUSDT preco_demo 66.071 zona 60.2-61 dist +8.31%",
+    "job_id": "PLANO-LINKUSDT-1797482512",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797482541,
+    "seq": 101
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
