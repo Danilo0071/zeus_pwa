@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-131051-B07E",
+  "criado_em": "2026-12-17T13:10:51-03:00",
+  "criado_ts": 1797523851.0359993,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DOGEUSDT #15 1797523851",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DOGEUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: DOGEUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.526 zona 6.8-6.9 dist +9.07% | BUY BNBUSDT preco_demo 441.32 zona 433.32-43",
+  "dados": {
+    "preco": null,
+    "simbolo": "DOGEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: DOGEUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.526 zona 6.8-6.9 dist +9.07% | BUY BNBUSDT preco_demo 441.32 zona 433.32-436.36 dist +1.14% | BUY NEARUSDT preco_demo 2.315 zona 2.269-2.285 dist +1.31% | BUY FILUSDT preco_demo 0.428 zona 0.389532-0.392268 dist +9.11% | BUY 1000PEPEUSDT preco_demo 0.0038004 zona 0.00345-0.00348 dist +9.21% | BUY ALGOUSDT preco_demo 0.09976 zona 0.0968-0.0982 dist +1.59% | BUY WLDUSDT prec",
+    "job_id": "PLANO-DOGEUSDT-1797523817",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797523851,
+    "seq": 15
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
