@@ -10125,7 +10125,7 @@ def _tg_voz_dividir_em_frases(texto, max_chars=600):
     return pedacos
 
 
-def _tg_voz_sintetizar_pedaco(pedaco, voz=None, rate="+0%", volume="+0%", pitch="+0Hz", timeout=20):
+def _tg_voz_sintetizar_pedaco(pedaco, voz=None, rate="-6%", volume="+0%", pitch="-16Hz", timeout=20):
     """Um pedaço JÁ LIMPO -> MP3 (ou None). Mesma lógica do
     _sintetizar_pedaco interno de _tg_voz_sintetizar, com voz e
     prosódia por parâmetros. Nunca levanta."""

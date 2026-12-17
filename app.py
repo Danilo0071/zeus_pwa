@@ -4366,7 +4366,7 @@ def _dividir_em_frases(texto: str, max_chars: int = 600) -> list:
     return pedacos
 
 
-PITCH_ATUAL = "+0Hz"
+PITCH_ATUAL = "-16Hz"  # voz principal grave (zeus_avatar_conversa.PROSODIA_PRINCIPAL)
 VOLUME_ATUAL = "+0%"
 
 
@@ -11940,7 +11940,7 @@ with st.sidebar:
     # usuário depois continua valendo na sessão.
     _idx_antonio = next((i for i, v in enumerate(_vozes.values()) if v == "pt-BR-AntonioNeural"), 0)
     voz_nome = st.selectbox("🗣️ Voz do Zeus", list(_vozes.keys()), index=_idx_antonio, key="voz_sel")
-    tts_rate = st.slider("⚡ Velocidade da fala", 0.8, 1.5, 1.0, 0.05, key="rate_sel")
+    tts_rate = st.slider("⚡ Velocidade da fala", 0.8, 1.5, 0.94, 0.01, key="rate_sel")
     silence_s = st.slider("⏱️ Silêncio para enviar (s)", 1, 10, 2, key="silence_sel")
     stt_key = "whisper" if stt_label.startswith("Whisper") else "browser"
     tts_key = "edge" if tts_label.startswith("Neural") else "browser"
@@ -11952,7 +11952,7 @@ with st.sidebar:
         if _filtro:
             _nome_extra = st.selectbox("🗣️ Escolha a voz", list(_filtro.keys()), key="voz_extra_sel")
             voz_edge = _filtro[_nome_extra]
-    _tom = st.slider("🎚️ Tom da voz (Hz)", -50, 50, 0, 5, key="tom_sel")
+    _tom = st.slider("🎚️ Tom da voz (Hz)", -50, 50, -16, 1, key="tom_sel")
     _vol = st.slider("🔉 Volume da voz (%)", -50, 50, 0, 5, key="vol_sel")
     PITCH_ATUAL = f"{_tom:+d}Hz"
     VOLUME_ATUAL = f"{_vol:+d}%"
