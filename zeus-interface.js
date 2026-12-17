@@ -1,0 +1,115 @@
+/* Zeus — interface cópia Muse (Danilo 17/12): botõezinhos embaixo,
+ * lateral com dois pontinhos (..), comando de voz. Apaga o monte de
+ * interface antiga da casca: só ficam avatar lateral persistente,
+ * barra inferior e, nos dois pontinhos, Spotify + teste de chave. */
+(function () {
+  "use strict";
+  var css = [
+    "#cel-open,#voz-bg-open,#voz-bg-status{display:none!important}",
+    "#zi-bar{position:fixed;z-index:50;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);display:flex;align-items:center;gap:8px;background:rgba(20,24,38,.92);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:7px 8px;box-shadow:0 12px 34px rgba(0,0,0,.5)}",
+    ".zi-btn{flex:0 0 auto;width:42px;height:42px;border:0;border-radius:50%;background:rgba(255,255,255,.10);color:#fff;font-size:19px;display:flex;align-items:center;justify-content:center}",
+    ".zi-btn.on{background:#ffd84d;color:#141414}",
+    "#zi-input{flex:1;min-width:0;height:42px;border:0;border-radius:999px;background:rgba(255,255,255,.08);color:#fff;font-size:16px;padding:0 16px;outline:none}",
+    "#zi-input::placeholder{color:#9fb0e8}",
+    "#zi-send{background:#ffd84d;color:#141414;font-weight:800}",
+    "#zi-dots{font-size:22px;font-weight:900;letter-spacing:1px}",
+    "#zi-drawer{position:fixed;z-index:60;top:0;left:0;bottom:0;width:min(78vw,300px);transform:translateX(-105%);transition:transform .28s ease;background:rgba(13,18,36,.97);backdrop-filter:blur(16px);border-right:1px solid rgba(255,255,255,.14);padding:calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 18px);color:#f5f7ff;display:flex;flex-direction:column;gap:14px}",
+    "#zi-drawer.open{transform:none;box-shadow:24px 0 60px rgba(0,0,0,.55)}",
+    "#zi-avatar{width:92px;height:92px;border-radius:26px;object-fit:cover;box-shadow:0 12px 34px rgba(0,0,0,.5)}",
+    "#zi-drawer h2{font-size:24px;margin:0}",
+    "#zi-estado{color:#c3cdf5;font-size:14px;line-height:1.4}",
+    ".zi-menu{display:flex;flex-direction:column;gap:8px;margin-top:6px}",
+    ".zi-item{border:0;border-radius:16px;padding:15px 16px;background:rgba(255,255,255,.09);color:#fff;font-size:16px;font-weight:700;text-align:left}",
+    "#zi-scrim{position:fixed;inset:0;z-index:55;background:rgba(0,0,0,.45);display:none}",
+    "#zi-scrim.open{display:block}",
+    "#zi-mini{position:fixed;z-index:49;left:10px;bottom:calc(env(safe-area-inset-bottom) + 70px);width:52px;height:52px;border-radius:16px;object-fit:cover;border:2px solid rgba(255,216,77,.8);box-shadow:0 10px 26px rgba(0,0,0,.5)}"
+  ].join("\n");
+
+  function el(tag, id, text, label) {
+    var e = document.createElement(tag);
+    if (id) e.id = id;
+    if (text) e.textContent = text;
+    if (label) e.setAttribute("aria-label", label);
+    return e;
+  }
+  function dispatch(text) {
+    if (window.ZeusVozBackground && window.ZeusVozBackground.dispatch) {
+      window.ZeusVozBackground.dispatch(text);
+    } else {
+      window.dispatchEvent(new CustomEvent("zeus:voice-transcript",
+        { detail: { id: Date.now(), text: text, source: "interface" } }));
+    }
+  }
+  function build() {
+    var style = el("style"); style.textContent = css; document.head.appendChild(style);
+
+    /* Avatar mini persistente na lateral (não some ao fechar conversa). */
+    var mini = el("img", "zi-mini", null, "Zeus");
+    mini.src = "./zeus-icon-192.png"; mini.alt = "Zeus";
+    document.body.appendChild(mini);
+
+    /* Lateral dois pontinhos: só Spotify + teste de chave. */
+    var scrim = el("div", "zi-scrim");
+    var drawer = el("aside", "zi-drawer");
+    var avatar = el("img", "zi-avatar"); avatar.src = "./zeus-icon-512.png"; avatar.alt = "Zeus";
+    var titulo = el("h2", null, "Zeus");
+    var estado = el("div", "zi-estado", "Seu agente, Danilo. Toque no telefone e fale comigo.");
+    var menu = el("nav"); menu.className = "zi-menu";
+    var spotify = el("button", "zi-spotify", "🎵 Spotify", "Abrir Spotify");
+    spotify.className = "zi-item"; spotify.type = "button";
+    spotify.addEventListener("click", function () {
+      dispatch("abrir Spotify");
+      window.open("https://open.spotify.com/", "_blank", "noopener");
+    });
+    var chave = el("button", "zi-chave", "🔑 Teste de chave", "Teste de chave");
+    chave.className = "zi-item"; chave.type = "button";
+    chave.addEventListener("click", function () {
+      fechar(); dispatch("teste de chave");
+    });
+    menu.appendChild(spotify); menu.appendChild(chave);
+    drawer.appendChild(avatar); drawer.appendChild(titulo);
+    drawer.appendChild(estado); drawer.appendChild(menu);
+    document.body.appendChild(scrim); document.body.appendChild(drawer);
+
+    function abrir() { drawer.classList.add("open"); scrim.classList.add("open"); }
+    function fechar() { drawer.classList.remove("open"); scrim.classList.remove("open"); }
+    scrim.addEventListener("click", fechar);
+    mini.addEventListener("click", abrir);
+
+    /* Barra inferior igual Muse: .. | texto | mic | telefone voz | enviar */
+    var bar = el("div", "zi-bar");
+    var dots = el("button", "zi-dots", "⋮", "Menu lateral");
+    dots.className = "zi-btn"; dots.type = "button";
+    dots.addEventListener("click", abrir);
+    var input = el("input", "zi-input", null, "Mensagem para o Zeus");
+    input.placeholder = "Fale com o Zeus…"; input.autocomplete = "off";
+    var mic = el("button", "zi-mic", "🎙️", "Comando de voz");
+    mic.className = "zi-btn"; mic.type = "button";
+    var fone = el("button", "zi-voz", "📞", "Conversar por voz");
+    fone.className = "zi-btn"; fone.type = "button";
+    var send = el("button", "zi-send", "↑", "Enviar");
+    send.className = "zi-btn"; send.type = "button";
+
+    function enviar() {
+      var t = input.value.trim(); if (!t) return;
+      input.value = ""; dispatch(t);
+    }
+    send.addEventListener("click", enviar);
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter") enviar(); });
+
+    function alternarVoz() {
+      var v = window.ZeusVozBackground;
+      if (!v) { estado.textContent = "Voz carregando… toque de novo."; return; }
+      if (v.isArmed()) { v.disarm(); fone.classList.remove("on"); mic.classList.remove("on"); }
+      else { v.arm(); fone.classList.add("on"); mic.classList.add("on"); }
+    }
+    mic.addEventListener("click", alternarVoz);
+    fone.addEventListener("click", alternarVoz);
+
+    [dots, input, mic, fone, send].forEach(function (n) { bar.appendChild(n); });
+    document.body.appendChild(bar);
+    window.ZeusInterface = { abrirMenu: abrir, fecharMenu: fechar, enviar: dispatch };
+  }
+  if (document.body) build();
+  else document.addEventListener("DOMContentLoaded", build);
+})();
