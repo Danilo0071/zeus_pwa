@@ -153,5 +153,85 @@ class TestCatalogoConectores(unittest.TestCase):
             self.assertIsNone(re.search(padrao, texto), padrao)
 
 
+class TestTokenExisteCached(unittest.TestCase):
+    CHAVE = zc.CHAVE_TOKEN_GOOGLE
+
+    def test_cache_hit_nao_chama_listar_fn(self):
+        chamadas = []
+
+        def listar_fn(chave):
+            chamadas.append(chave)
+            return [(self.CHAVE, 10)]
+
+        cache = {}
+        self.assertTrue(zc.token_existe_cached(
+            cache, self.CHAVE, listar_fn, 100.0, ttl=300.0))
+        self.assertTrue(zc.token_existe_cached(
+            cache, self.CHAVE, listar_fn, 250.0, ttl=300.0))
+        self.assertEqual(len(chamadas), 1)
+        self.assertEqual(cache[self.CHAVE][1], True)
+
+    def test_depois_do_ttl_chama_de_novo(self):
+        chamadas = []
+
+        def listar_fn(chave):
+            chamadas.append(chave)
+            return [(self.CHAVE, 10)]
+
+        cache = {}
+        self.assertTrue(zc.token_existe_cached(
+            cache, self.CHAVE, listar_fn, 100.0, ttl=300.0))
+        self.assertTrue(zc.token_existe_cached(
+            cache, self.CHAVE, listar_fn, 400.0, ttl=300.0))
+        self.assertEqual(len(chamadas), 2)
+
+    def test_lista_com_nome_diferente_devolve_false(self):
+        def listar_fn(chave):
+            return [("memoria/outro_token.json", 10),
+                    (self.CHAVE + ".bak", 10)]
+
+        cache = {}
+        res = zc.token_existe_cached(cache, self.CHAVE, listar_fn, 100.0)
+        self.assertIs(res, False)
+        self.assertIs(cache[self.CHAVE][1], False)
+
+    def test_lista_com_nome_exato_devolve_true(self):
+        def listar_fn(chave):
+            return [("memoria/outro.json", 5), (self.CHAVE, 10)]
+
+        cache = {}
+        res = zc.token_existe_cached(cache, self.CHAVE, listar_fn, 100.0)
+        self.assertIs(res, True)
+        self.assertIs(cache[self.CHAVE][1], True)
+
+    def test_retorno_e_sempre_bool(self):
+        cache = {}
+        r1 = zc.token_existe_cached(
+            cache, self.CHAVE, lambda c: [(self.CHAVE, 1)], 10.0)
+        r2 = zc.token_existe_cached(cache, self.CHAVE, lambda c: [], 10.0)
+        r3 = zc.token_existe_cached(
+            cache, self.CHAVE, lambda c: (_ for _ in ()).throw(RuntimeError()),
+            10.0)
+        for r in (r1, r2, r3):
+            self.assertIsInstance(r, bool)
+
+    def test_listar_fn_recebe_so_a_chave_e_nada_de_conteudo(self):
+        recebidas = []
+
+        def listar_fn(*args, **kwargs):
+            recebidas.append((args, kwargs))
+            return [(self.CHAVE, 42)]
+
+        cache = {}
+        zc.token_existe_cached(cache, self.CHAVE, listar_fn, 100.0)
+        self.assertEqual(len(recebidas), 1)
+        args, kwargs = recebidas[0]
+        self.assertEqual(args, (self.CHAVE,))
+        self.assertEqual(kwargs, {})
+        # O cache guarda só timestamp + booleano, nunca conteúdo.
+        self.assertEqual(len(cache[self.CHAVE]), 2)
+        self.assertIsInstance(cache[self.CHAVE][1], bool)
+
+
 if __name__ == "__main__":
     unittest.main()

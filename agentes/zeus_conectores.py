@@ -168,6 +168,34 @@ def conector_conectado(conector, tem_chave, tem_token=None):
     return True
 
 
+def token_existe_cached(cache, chave, listar_fn, agora, ttl=300.0):
+    """True se a chave existe no cofre, com cache de sessão.
+
+    Usa só NOMES: `listar_fn(chave)` devolve uma lista de tuplas
+    `(nome, tamanho)` (como `zf_b2_list_v2`). Nunca baixa conteúdo.
+    `cache[chave]` guarda `[agora, existe]`. Devolve sempre bool.
+    """
+    try:
+        if chave in cache:
+            ts, existe = cache[chave][0], bool(cache[chave][1])
+            if agora - ts < ttl:
+                return existe
+        itens = listar_fn(chave) or []
+        existe = False
+        for item in itens:
+            try:
+                nome = item[0]
+            except Exception:
+                continue
+            if nome == chave:
+                existe = True
+                break
+        cache[chave] = [agora, bool(existe)]
+        return bool(existe)
+    except Exception:
+        return False
+
+
 def listar_conectores(tem_chave, tem_token=None):
     """Devolve a lista de conectores com status e ação.
 
