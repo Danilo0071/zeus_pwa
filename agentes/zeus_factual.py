@@ -1117,6 +1117,13 @@ def eh_followup_contexto(texto,chat_id=None):
     n=_norm(normalizar_cidade(texto))
     if eh_busca_local(texto) and len(n.split())>5:
         return None  # busca nova completa, nao follow-up
+    # Servico/categoria proprio diferente do contexto = busca nova,
+    # mesmo curta (print Danilo 17/12 12:01: "Numero de guincho em
+    # Ipatinga" virou follow-up do chaveiro anterior e falhou).
+    _proprio=servico_local(texto) or categoria_local(texto)
+    if _proprio and _proprio not in (ctx.get("termo"),
+                                     ctx.get("categoria")):
+        return None
     preco=any(re.search(r"\b%s\b"%re.escape(k),n)
               for k in _FOLLOW_PRECO)
     ref=any(re.search(r"\b%s\b"%re.escape(k),n)
@@ -2016,7 +2023,7 @@ def _responder_rapido_v18(texto,pesquisar=None,formatar=None,
             lambda: buscar_web_rapida(consulta2))
     # Espera curta pelas fontes (cada uma timeout 4s); quem
     # entregar util primeiro forma a resposta.
-    limite=_time_mod.time()+5.0
+    limite=_time_mod.time()+4.0
     resultados={}
     while _time_mod.time()<limite:
         pendentes=False
@@ -2091,7 +2098,7 @@ def _com_prazo(fn,prazo_seg=None):
     """Roda fn() em thread daemon com prazo total. Devolve o
     resultado, ou _SEM_RESPOSTA se estourou/ ja ha busca rodando.
     Excecao de fn propaga (mesmo contrato de antes)."""
-    if not _BUSCA_SEMAFORO.acquire(blocking=False):
+    if not _BUSCA_SEMAFORO.acquire(timeout=2.0):
         log.warning("N::FACTUAL=ocupado prazo nao esperou fila")
         return _SEM_RESPOSTA
     caixa={}
@@ -2125,6 +2132,15 @@ def _falha_prazo(texto):
     if eh_preco_ouro(texto):
         return ("Não conferi o valor do ouro agora. "
                 "Quer que eu tente de novo?")
+    # Servico/loja local: nunca generico seco (print Danilo 17/12
+    # 12:00 loja de roupa / 12:01 guincho). Diz o que nao conferiu
+    # e entrega o caminho publico de busca na mesma resposta.
+    if eh_busca_local(texto) and not eh_noticia_local(texto):
+        resp=_resposta_itens_locais(texto,[])
+        resp=resp.split("Quer link")[0].strip()
+        return limpar_saida_cidade(
+            resp+"\n"+links_busca_publica(texto)
+            +"\nQuer que eu tente de novo?")
     return "Não conferi isso agora. Quer que eu tente de novo?"
 
 # v16 (16/12 17:43): "Sim" apos a oferta "Quer que eu tente de
