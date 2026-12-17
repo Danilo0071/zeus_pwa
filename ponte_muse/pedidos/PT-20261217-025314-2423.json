@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261217-025314-2423",
+  "criado_em": "2026-12-17T02:53:14-03:00",
+  "criado_ts": 1797486794.1115646,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven WLDUSDT #118 1797486794",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, WLDUSDT): ",
+  "dados": {
+    "simbolo": "WLDUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.91234547,
+    "stop_usdt": 0.3748823,
+    "r_usdt": 3.748823,
+    "pico_pnl": 0.912345,
+    "evento": "breakeven",
+    "ts": 1797486794,
+    "seq": 118
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
