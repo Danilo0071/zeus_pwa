@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-092326-991D",
+  "criado_em": "2026-12-17T09:23:26-03:00",
+  "criado_ts": 1797510206.1601596,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida BNBUSDT #215 1797510206",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, BNBUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.37 USDT líquidos (pnl líquido +0.5177, pico +0.8247, buffer entrega 0.1552)",
+  "dados": {
+    "simbolo": "BNBUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.37 USDT líquidos (pnl líquido +0.5177, pico +0.8247, buffer entrega 0.1552)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.51770469,
+    "preco_saida": 437.23,
+    "qtd": 0.71,
+    "evento": "saida",
+    "ts": 1797510206,
+    "seq": 215
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
