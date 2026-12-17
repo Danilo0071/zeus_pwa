@@ -9,7 +9,13 @@ apenas nomes de chaves e booleanos.
 
 Regra da Muse (issue #157): plugin no CHAT nunca; no APP e no Telegram
 sim. O app mostra a aba lateral de conectores, o status e a ação.
+
+Fatia 2 (Telegram): funções puras para detectar o comando "plugin",
+formatar a lista, interpretar a escolha (número ou nome) e montar o
+passo de conexão. Nenhuma delas lê ambiente, faz rede ou vê segredo.
 """
+import re
+import unicodedata
 
 # Chave do token OAuth do Google no cofre (mesma allowlist do
 # zeus_google_auth.CHAVE_TOKEN_B2). Só o nome, nunca o conteúdo.
@@ -218,3 +224,121 @@ def listar_conectores(tem_chave, tem_token=None):
             "detalhe_conectado": conector.get("detalhe_conectado", ""),
         })
     return itens
+
+
+def _normalizar(texto):
+    """Minúsculas, sem acento, espaços únicos, sem pontuação nas pontas."""
+    t = unicodedata.normalize("NFKD", str(texto or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = " ".join(t.split())
+    return t.strip(" .!?:;,")
+
+
+def detectar_pedido_plugin(texto):
+    """True só para o comando exato: plugin/plugins/conector/conectores,
+    opcionalmente com prefixo "zeus ". Frase comum devolve False."""
+    n = _normalizar(texto)
+    if not n:
+        return False
+    n = re.sub(r"^zeus[,:]?\s+", "", n)
+    return n in ("plugin", "plugins", "conector", "conectores")
+
+
+def formatar_lista_conectores(itens):
+    """Mensagem curta em pt-BR com todos os conectores numerados.
+
+    Conectado aparece como "conectada"; não conectado como "não
+    conectado". Usa só id/nome/conectado — nunca valor de segredo."""
+    linhas = ["🔌 Conectores disponíveis:"]
+    for i, item in enumerate(itens or [], 1):
+        nome = str(item.get("nome") or item.get("id") or "?")
+        estado = "conectada" if item.get("conectado") else "não conectado"
+        linhas.append("%d. %s — %s" % (i, nome, estado))
+    if not (itens or []):
+        linhas.append("Nenhum conector disponível agora.")
+    linhas.append("")
+    linhas.append("Responda com o nome ou o número para conectar.")
+    return "\n".join(linhas)
+
+
+def _resultado_escolha(item):
+    return {
+        "id": item.get("id"),
+        "nome": item.get("nome"),
+        "conectado": bool(item.get("conectado")),
+    }
+
+
+def interpretar_escolha(texto, itens):
+    """Interpreta a resposta do dono: número (1..N) ou nome do conector.
+
+    Devolve {"id", "nome", "conectado"} ou None. Não abre passo de
+    reconexão de conectado — só informa que já está conectada."""
+    n = _normalizar(texto)
+    itens = list(itens or [])
+    if not n or not itens:
+        return None
+    if re.fullmatch(r"\d{1,2}", n):
+        idx = int(n)
+        if 1 <= idx <= len(itens):
+            return _resultado_escolha(itens[idx - 1])
+        return None
+    for item in itens:
+        nome = str(item.get("nome") or "")
+        cid = str(item.get("id") or "")
+        candidatos = {
+            _normalizar(cid),
+            _normalizar(cid.replace("_", " ")),
+            _normalizar(nome),
+            _normalizar(nome.split("(")[0]),
+        }
+        candidatos.discard("")
+        if n in candidatos:
+            return _resultado_escolha(item)
+    return None
+
+
+def montar_passo_conector(item, tem_chave, url_google=None, erro_google=None):
+    """Texto do passo de conexão de UM conector, sem segredo.
+
+    Conectado -> avisa que já está conectada e não oferece reconectar.
+    Google -> link OAuth (10 min) ou aviso de chaves faltando.
+    Outros -> instrução, nomes das chaves e link do provedor.
+    """
+    item = item or {}
+    nome = str(item.get("nome") or item.get("id") or "Conector")
+    if item.get("conectado"):
+        return ("O conector %s já está conectada. "
+                "Não precisa reconectar." % nome)
+    cid = item.get("id")
+    if cid == "google":
+        link = str(item.get("link") or
+                   "https://console.cloud.google.com/apis/credentials")
+        tem_id = _flag(tem_chave, "GOOGLE_OAUTH_CLIENT_ID")
+        tem_secret = _flag(tem_chave, "GOOGLE_OAUTH_CLIENT_SECRET")
+        if not (tem_id and tem_secret):
+            return ("Para conectar o Google, falta configurar nos Secrets: "
+                    "GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET.\n"
+                    "Página do provedor: %s" % link)
+        if url_google:
+            return ("Para conectar o Google, abra o link de autorização:\n"
+                    "%s\n"
+                    "O link vale por 10 minutos. Depois de autorizar, a conta "
+                    "fica marcada como conectada." % url_google)
+        if erro_google:
+            return ("Não consegui gerar o link de autorização do Google "
+                    "agora: %s" % erro_google)
+        return "Não consegui gerar o link de autorização do Google agora."
+    linhas = []
+    instrucao = str(item.get("instrucao") or "").strip()
+    if instrucao:
+        linhas.append(instrucao)
+    chaves = list(item.get("chaves_nomes") or [])
+    if chaves:
+        linhas.append("Chaves necessárias (só nomes): " + ", ".join(chaves))
+    linhas.append("Configure as chaves nos Secrets do app; "
+                  "não envie senha nem token aqui.")
+    link = str(item.get("link") or "").strip()
+    if link:
+        linhas.append("Página do provedor: " + link)
+    return "\n".join(linhas)
