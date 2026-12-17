@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-170948-70AD",
+  "criado_em": "2026-12-17T17:09:48-03:00",
+  "criado_ts": 1797538188.1228633,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo ATOMUSDT #84 1797538188",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, ATOMUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "ATOMUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -1.2934914290000001,
+    "stop_usdt": -1.817966,
+    "r_usdt": 3.635932,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.626903,
+    "evento": "cerca_prejuizo",
+    "ts": 1797538188,
+    "seq": 84
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
