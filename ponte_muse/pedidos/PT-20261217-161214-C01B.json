@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261217-161214-C01B",
+  "criado_em": "2026-12-17T16:12:14-03:00",
+  "criado_ts": 1797534734.6432958,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ATOMUSDT #72 1797534734",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ATOMUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.946 vol 0.85x funding +0.0100% RRliq 2.82x (vaga trocada de LPTUSDT)",
+  "dados": {
+    "simbolo": "ATOMUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.946,
+    "qtd": 320.29,
+    "margem_usdt": 151.4972,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 3.81,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.946 vol 0.85x funding +0.0100% RRliq 2.82x (vaga trocada de LPTUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797534734,
+    "seq": 72
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
