@@ -12011,6 +12011,73 @@ with st.sidebar:
     if st.session_state.get("last_info"):
         st.caption(st.session_state.last_info)
 
+    # ITEM 31 — Conectores/plugins na aba lateral do APP (nunca no chat).
+    # Só nomes e booleanos: nenhum valor de segredo aparece aqui.
+    st.divider()
+    st.subheader("🔌 Conectores")
+    try:
+        from agentes import zeus_conectores as _zc
+        def _tem_chave_conector(_nome):
+            try:
+                return bool(_secret(_nome))
+            except Exception:
+                return False
+        def _tem_token_conector(_chave):
+            try:
+                return bool(zf_b2_get_v2(_chave))
+            except Exception:
+                return False
+        with st.expander("Conectores e plugins", expanded=False):
+            st.caption("Status e conexão dos conectores. Nenhum valor de segredo aparece aqui.")
+            for _c in _zc.listar_conectores(_tem_chave_conector,
+                                            tem_token=_tem_token_conector):
+                _rotulo = ("✅ " if _c["conectado"] else "⚪ ") + _c["nome"]
+                _rotulo += " — conectado" if _c["conectado"] else " — não conectado"
+                with st.expander(_rotulo, expanded=False):
+                    if _c["conectado"]:
+                        st.write("**conectado**")
+                        st.caption(_c.get("detalhe_conectado") or _c["descricao"])
+                        continue
+                    st.write("**não conectado**")
+                    st.caption(_c["descricao"])
+                    if st.button("Conectar", key="conector_btn_" + _c["id"]):
+                        st.session_state["conector_aberto_" + _c["id"]] = True
+                    if not st.session_state.get("conector_aberto_" + _c["id"]):
+                        continue
+                    if _c["id"] == "google":
+                        _google_ok = all(_tem_chave_conector(_k) for _k in
+                                         ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"))
+                        if not _google_ok:
+                            st.warning("Falta configurar nos Secrets: GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET.")
+                            st.markdown("[Abrir credenciais no Google Cloud](" + _c["link"] + ")")
+                        else:
+                            st.caption(_c["instrucao"])
+                            if st.button("Gerar link de autorização do Google", key="conector_google_gerar"):
+                                try:
+                                    if not ZEUS_GOOGLE_OK:
+                                        raise RuntimeError("módulo Google indisponível")
+                                    _gauth = _zf_google_montar_auth()
+                                    _gurl, _gerro = _gauth.url_autorizacao_guardando_state(_GOOGLE_REDIRECT_URI)
+                                except Exception:
+                                    _gurl, _gerro = None, "Não consegui gerar o link agora."
+                                if _gurl:
+                                    st.session_state["conector_google_url"] = _gurl
+                                else:
+                                    st.session_state.pop("conector_google_url", None)
+                                    st.warning(_gerro or "Não consegui gerar o link agora.")
+                            if st.session_state.get("conector_google_url"):
+                                st.markdown("[Abrir autorização do Google](" + st.session_state["conector_google_url"] + ")")
+                                st.caption("O link vale por 10 minutos. Depois de autorizar, a conta fica marcada como conectada.")
+                    else:
+                        if _c["instrucao"]:
+                            st.write(_c["instrucao"])
+                        if _c["chaves_nomes"]:
+                            st.caption("Chaves necessárias (só nomes): " + ", ".join(_c["chaves_nomes"]))
+                        if _c.get("link"):
+                            st.markdown("[Abrir página do provedor](" + _c["link"] + ")")
+    except Exception:
+        st.caption("Conectores indisponíveis agora.")
+
 # GOOGLE (Gmail/Agenda): callback OAuth (?code=...&state=...).
 # D2 (re-derivado): roda em todo rerun, ANTES do chat — o patch §5a
 # mandava chamar no início de main(), mas main() é a cópia dormente
