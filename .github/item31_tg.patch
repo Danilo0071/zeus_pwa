@@ -1,0 +1,164 @@
+diff --git a/bot_telegram_loop.py b/bot_telegram_loop.py
+index d8d89c39..ef7e4bc1 100644
+--- a/bot_telegram_loop.py
++++ b/bot_telegram_loop.py
+@@ -20315,6 +20315,141 @@ def _tg_backtest(texto_lower, chat_id):
+     return "🔄 Backtest (%d dias) iniciado em segundo plano; aviso quando terminar." % dias
+ 
+ 
++# ITEM 31 (fatia 2) — conectores/plugins no Telegram (nunca no chat do
++# app). Só nomes e booleanos: nenhum valor de segredo entra ou sai.
++_CONECTORES_PENDENTE = {}  # str(chat_id) -> {"ts": float, "itens": [...]}
++_CONECTORES_PENDENTE_TTL_SEG = 600  # 10 min para responder a escolha
++_CONECTORES_TOKEN_CACHE = {}  # chave -> [agora, existe] (sem conteúdo)
++_CONECTORES_MOD_BOT = None
++_CONECTORES_MOD_TENTOU = False
++
++
++def _conectores_mod_bot():
++    """Importa o catálogo puro (uma vez). None se indisponível."""
++    global _CONECTORES_MOD_BOT, _CONECTORES_MOD_TENTOU
++    if _CONECTORES_MOD_TENTOU:
++        return _CONECTORES_MOD_BOT
++    _CONECTORES_MOD_TENTOU = True
++    try:
++        from agentes import zeus_conectores as _mod
++        _CONECTORES_MOD_BOT = _mod
++    except Exception:
++        try:
++            import zeus_conectores as _mod
++            _CONECTORES_MOD_BOT = _mod
++        except Exception:
++            _CONECTORES_MOD_BOT = None
++    return _CONECTORES_MOD_BOT
++
++
++def _tem_chave_conector_bot(nome):
++    """Só presença no ambiente, nunca valor. Devolve bool."""
++    try:
++        return bool(os.getenv(str(nome or "")))
++    except Exception:
++        return False
++
++
++def _listar_tokens_conector_b2(prefixo):
++    """Nomes+tamanhos do B2 (sem baixar conteúdo)."""
++    try:
++        arquivos = b2_listar(prefixo) or []
++        return [(str(a.get("fileName") or ""),
++                 int(a.get("contentLength") or 0))
++                for a in arquivos if isinstance(a, dict)]
++    except Exception:
++        return []
++
++
++def _tem_token_conector_bot(chave):
++    """Existência do token no B2 por nome, com cache em memória."""
++    mod = _conectores_mod_bot()
++    if mod is None:
++        return False
++    try:
++        return bool(mod.token_existe_cached(
++            _CONECTORES_TOKEN_CACHE, chave,
++            _listar_tokens_conector_b2, time.time()))
++    except Exception:
++        return False
++
++
++def _conectores_listar_bot():
++    mod = _conectores_mod_bot()
++    if mod is None:
++        return []
++    try:
++        return mod.listar_conectores(_tem_chave_conector_bot,
++                                     tem_token=_tem_token_conector_bot)
++    except Exception:
++        return []
++
++
++def _tg_conectores_comando(texto, chat_id):
++    """Comando "plugin"/"conectores" e a escolha seguinte (número/nome).
++
++    Devolve texto de resposta ou None (segue o fluxo normal). Sem LLM,
++    sem gasto, sem baixar conteúdo do B2 e sem mostrar valor de segredo."""
++    mod = _conectores_mod_bot()
++    if mod is None:
++        return None
++    try:
++        eh_pedido = mod.detectar_pedido_plugin(texto)
++    except Exception:
++        eh_pedido = False
++    chave_chat = str(chat_id)
++    if eh_pedido:
++        itens = _conectores_listar_bot()
++        _CONECTORES_PENDENTE[chave_chat] = {
++            "ts": time.time(), "itens": itens}
++        return mod.formatar_lista_conectores(itens)
++    pend = _CONECTORES_PENDENTE.get(chave_chat)
++    if not pend:
++        return None
++    if (time.time() - float(pend.get("ts") or 0)
++            > _CONECTORES_PENDENTE_TTL_SEG):
++        _CONECTORES_PENDENTE.pop(chave_chat, None)
++        return None
++    itens = pend.get("itens") or []
++    try:
++        escolha = mod.interpretar_escolha(texto, itens)
++    except Exception:
++        escolha = None
++    if not escolha:
++        return None
++    _CONECTORES_PENDENTE.pop(chave_chat, None)
++    item = None
++    for _it in itens:
++        if _it.get("id") == escolha.get("id"):
++            item = _it
++            break
++    if item is None:
++        item = dict(escolha)
++    if item.get("conectado"):
++        return mod.montar_passo_conector(item, _tem_chave_conector_bot)
++    url_google, erro_google = None, None
++    if item.get("id") == "google":
++        _tem_credenciais = all(
++            _tem_chave_conector_bot(_k) for _k in
++            ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"))
++        if _tem_credenciais:
++            if not _GOOGLE_OK or _GoogleAuth is None:
++                erro_google = "módulo Google indisponível."
++            else:
++                try:
++                    _gauth = _GoogleAuth(os.getenv, _assistente_b2_get,
++                                         _assistente_b2_put)
++                    url_google, erro_google = (
++                        _gauth.url_autorizacao_guardando_state(
++                            _GOOGLE_REDIRECT_URI))
++                except Exception:
++                    url_google = None
++                    erro_google = "Não consegui gerar o link agora."
++    return mod.montar_passo_conector(
++        item, _tem_chave_conector_bot,
++        url_google=url_google, erro_google=erro_google)
++
++
+ def tratar_update(att):
+     global _pausa_manual
+     if isinstance(att, dict) and "callback_query" in att:
+@@ -20392,6 +20527,17 @@ def tratar_update(att):
+             chat_id)
+         return
+ 
++    # ITEM 31 (fatia 2): comando "plugin"/"conectores" e escolha pendente
++    # (número ou nome) ANTES do processamento normal. Sem pendente, None
++    # e o fluxo segue igual. Só Telegram; o chat do app continua sem plugin.
++    try:
++        _resp_con = _tg_conectores_comando(texto, chat_id)
++    except Exception:
++        _resp_con = None
++    if _resp_con is not None:
++        _tg_responder_com_voz(_resp_con, chat_id)
++        return
++
+     # Resposta a pergunta de faixa pendente ("1", "a primeira",
+     # "toca a 2"): toca a faixa escolhida. Devolve None sem pendente
+     # (fluxo normal segue). Antes do "sim"/"não" (numeros nao colidem
