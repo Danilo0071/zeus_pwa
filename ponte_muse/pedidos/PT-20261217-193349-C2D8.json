@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-193349-C2D8",
+  "criado_em": "2026-12-17T19:33:49-03:00",
+  "criado_ts": 1797546829.1529906,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PORTALUSDT #140 1797546829",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PORTALUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: PORTALUSDT,ATOMUSDT (armar plano na zona atual): SELL TRUMPUSDT preco_demo 0.795 zona 0.798894-0.804506 dist +0.49% | SELL JASMYUSDT preco_",
+  "dados": {
+    "preco": null,
+    "simbolo": "PORTALUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: PORTALUSDT,ATOMUSDT (armar plano na zona atual): SELL TRUMPUSDT preco_demo 0.795 zona 0.798894-0.804506 dist +0.49% | SELL JASMYUSDT preco_demo 0.002738 zona 0.0027902-0.0028098 dist +1.91%",
+    "job_id": "PLANO-PORTALUSDT-1797546799",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797546829,
+    "seq": 140
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
