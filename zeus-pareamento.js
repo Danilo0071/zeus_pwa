@@ -87,3 +87,65 @@
     pedirPareamento();
   },true);
 })();
+
+/* v4 anti-foto (18/12): app parecia foto, botoes mortos no iPhone.
+   Sem erro de load no Chromium; no WKWebView o avatarTick a 60fps
+   (mask/filter em ~20 camadas) satura CPU/GPU e qualquer overlay
+   preso tampa os toques. Correcao remota, sem IPA:
+   1) animacao limitada a ~30fps (boca/cabelo continuam fluidos);
+   2) overlays nunca tampam toque fora do estado deles;
+   3) erro JS vira aviso visivel, nunca foto muda;
+   4) respondTo garantido mesmo se o init principal falhar. */
+(function(){
+  if(window.__zeusAntiFoto)return; window.__zeusAntiFoto=true;
+  try{
+    var rafOriginal=window.requestAnimationFrame.bind(window);
+    var ultimo=0;
+    window.requestAnimationFrame=function(cb){
+      return rafOriginal(function(t){
+        if(t-ultimo<33){ window.requestAnimationFrame(cb); return; }
+        ultimo=t; cb(t);
+      });
+    };
+  }catch(e){}
+  try{
+    var st=document.createElement('style');
+    st.id='zeus-anti-foto';
+    st.textContent='.pip{pointer-events:none !important}'
+      +'.pip-card,.pip-phone{pointer-events:auto !important}'
+      +'.phone:not(.sheet-open) .scrim{pointer-events:none !important;opacity:0 !important}'
+      +'.phone:not(.sheet-open) .sheet{display:none !important}'
+      +'.toast{pointer-events:none !important}'
+      +'.avatar img,.pip-img img{pointer-events:none !important}'
+      +'.capsule,.burger,.tabbar,.composer{z-index:30 !important}';
+    document.head.appendChild(st);
+    var preso=document.getElementById('zeusParearCaixa');
+    if(preso)preso.remove();
+  }catch(e){}
+  function avisarErro(msg){
+    try{
+      var t=document.querySelector('.toast');
+      if(t){t.textContent='⚠️ '+msg;t.classList.add('show');
+        setTimeout(function(){t.classList.remove('show');},4000);}
+    }catch(e){}
+  }
+  window.addEventListener('error',function(ev){
+    avisarErro('Erro no app: '+((ev&&ev.message)||'desconhecido'));
+  });
+  window.addEventListener('unhandledrejection',function(){
+    avisarErro('Algo falhou aqui dentro. Tenta de novo.');
+  });
+  /* respondTo de reserva: se o script principal nao registrou,
+     a conversa ainda responde em vez de virar foto. */
+  setTimeout(function(){
+    if(window.__zeusTest&&window.__zeusTest.respondTo)return;
+    window.__zeusTest=window.__zeusTest||{};
+    window.__zeusTest.respondTo=function(texto){
+      var chat=document.getElementById('chat'); if(!chat)return;
+      var d=document.createElement('div'); d.className='msg zeus';
+      d.textContent='Fala, Danilo. Recebi: "'+texto+'". Tô me recuperando aqui dentro, manda de novo.';
+      chat.appendChild(d); chat.scrollTop=chat.scrollHeight;
+    };
+    avisarErro('Recuperei a conversa. Pode falar.');
+  },1500);
+})();
