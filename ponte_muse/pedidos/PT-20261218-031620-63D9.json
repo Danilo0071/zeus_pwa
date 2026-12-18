@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-031620-63D9",
+  "criado_em": "2026-12-18T03:16:20-03:00",
+  "criado_ts": 1797574580.8871021,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo DOGEUSDT #427 1797574580",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, DOGEUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "DOGEUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -1.3701166708480002,
+    "stop_usdt": -1.876487,
+    "r_usdt": 3.752974,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797574580,
+    "seq": 427
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
