@@ -12,6 +12,32 @@
    digitos, erro fica na caixinha (antes fechava calado). */
 (function(){
   if(window.__zeusV5)return; window.__zeusV5=true;
+  /* Wi-Fi removido por Danilo (item 32 fora): some do menu e da folha
+     de teste, sem tocar no resto da previa aprovada. */
+  function esconderWifi(){
+    try{
+      var st=document.getElementById('zeusSemWifi');
+      if(!st){st=document.createElement('style');st.id='zeusSemWifi';
+        st.textContent='#wifiRow,#viewWifi,#wifiOpenBtn{display:none!important}';
+        (document.head||document.documentElement).appendChild(st);}
+      ['wifiRow','viewWifi'].forEach(function(id){
+        var el=document.getElementById(id); if(el)el.remove();});
+      document.querySelectorAll('button,.menu-row,.post,article').forEach(function(el){
+        var t=(el.textContent||'');
+        if(/wi-?fi/i.test(t)&&!/spotify|conector/i.test(t.replace(/wi-?fi e conectores/i,'')))
+          el.style.display='none';
+        else if(/wi-?fi e conectores/i.test(t))el.style.display='none';
+      });
+    }catch(e){}
+  }
+  window.__zeusEsconderWifi=esconderWifi;
+  if(document.readyState==='loading')
+    document.addEventListener('DOMContentLoaded',esconderWifi);
+  esconderWifi();
+  [300,1000,3000].forEach(function(ms){setTimeout(esconderWifi,ms);});
+  try{var obsWifi=new MutationObserver(esconderWifi);
+    obsWifi.observe(document.documentElement,{childList:true,subtree:true});
+    setTimeout(function(){obsWifi.disconnect();},10000);}catch(e){}
   var URL_PADRAO='https://15mbxx2vv0.apps.bot-hosting.cloud';
   window.__zeusAppUrlPadrao=URL_PADRAO;
   function url(){return (localStorage.getItem('zeusAppUrl')||URL_PADRAO).replace(/\/$/,'');}
