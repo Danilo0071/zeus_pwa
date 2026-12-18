@@ -1,4 +1,4 @@
-/* Zeus app fix v25 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v26 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV25)return; window.__zeusFixV25=true;
+  if(window.__zeusFixV26)return; window.__zeusFixV26=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -514,11 +514,13 @@
     });
   }
   window.__zeusFixReparear=reparearUmaVez;
-  function transcrever(blob){
+  function transcrever(blob,final){
     return fetch(url()+'/stt',{method:'POST',
-      headers:{'Content-Type':blob.type||'audio/mp4','X-Zeus-Token':token()},
+      headers:{'Content-Type':blob.type||'audio/mp4','X-Zeus-Token':token(),
+        'X-Zeus-STT-Final':final?'1':'0'},
       body:blob})
       .then(function(r){
+        if(r.status===429){window.__zeusFixSttErro='429 limite (silencioso)';return {texto:''};}
         if(r.status===403){window.__zeusFixSttErro='403 token invalido';reparearUmaVez();return null;}
         if(!r.ok)return r.json().catch(function(){return null;}).then(function(d){
           window.__zeusFixSttErro='stt '+r.status+' '+String((d&&d.detalhe)||'').slice(0,90);
@@ -615,7 +617,7 @@
          substituindo o interim; fechamento por silencio adaptativo
          ao ruido do ambiente + transcricao estavel. */
       var nivel=0, piso=0.004, falandoAgora=false, ultimoSom=0, inicioFala=0;
-      var altoDesde=0, fila=Promise.resolve(), fechando=false, timer=null, seqStt=0, parcialTs=0;
+      var altoDesde=0, fila=Promise.resolve(), fechando=false, timer=null, seqStt=0, parcialTs=0, sttEmVoo=false;
       var buffer=[], bufferAmostras=0, preRoll=[], ultimoEnvio=0, amostrasEnviadas=0;
       var ultimaMudancaTexto=0;
       var src=ctx.createMediaStreamSource(stream);
@@ -655,12 +657,14 @@
       }
       function transcreverBuffer(final){
         if(!bufferAmostras||bufferAmostras===amostrasEnviadas)return fila;
+        if(sttEmVoo&&!final)return fila; /* v26 uma por vez, sem martelar Groq */
         var total=bufferAmostras, amostras=new Float32Array(total), off=0;
         buffer.forEach(function(p){amostras.set(p,off);off+=p.length;});
         amostrasEnviadas=total; ultimoEnvio=Date.now();
         var blob=codificarWav(amostras,taxa);
         var minhaSeq=++seqStt;
-        fila=transcrever(blob).then(function(txt){
+        sttEmVoo=true;
+        fila=transcrever(blob,final).then(function(txt){sttEmVoo=false;
             if(minhaSeq<seqStt)return; /* v24: so a transcricao mais nova vale */
             txt=(txt||'').trim();
             var norm=semAcento(txt).replace(/[^a-z ]/g,'').trim();
@@ -669,9 +673,7 @@
             if(txt&&txt!==parcial){
               parcial=txt; ultimaMudancaTexto=Date.now();
               mostrarInterim(parcial+' …');
-            }else if(!txt&&!parcial&&window.__zeusFixSttErro){
-              mostrarInterim('⚠ '+window.__zeusFixSttErro);
-            }
+            } /* v26: erro de STT nunca na bolha, so diagnostico */
             if(txt)parcialTs=Date.now();
         });
         return fila;
@@ -699,7 +701,7 @@
           return;
         }
         if(nivel>limiarSilencio)ultimoSom=agora;
-        if(agora-ultimoEnvio>(amostrasEnviadas?700:450)&&bufferAmostras>taxa*0.45)transcreverBuffer(false);
+        if(agora-ultimoEnvio>1200&&bufferAmostras>taxa*1.1)transcreverBuffer(false); /* v26 interim <=1/1,2s */
         var silencio=ultimoSom&&agora-ultimoSom>650;
         var estavel=parcial&&ultimaMudancaTexto&&agora-ultimaMudancaTexto>1600
           &&agora-inicioFala>2500;
@@ -717,7 +719,7 @@
     })
     .catch(function(e){
       gravando=false; marcarBotoes();
-      mostrarInterim('⚠ microfone: '+String((e&&e.name)||(e&&e.message)||e));
+      window.__zeusFixSttErro='microfone '+String((e&&e.name)||(e&&e.message)||e); mostrarInterim('…');
       emergenciaNativa();
     });
   }
@@ -908,5 +910,244 @@
     atualizarTrade();
     setInterval(function(){seguro('trade-30s',atualizarTrade);},30000);
   });
+  /* v26 CONECTORES REAIS (Danilo 18:10: "conector esta tudo falso").
+     A previa pintava status demo fixo e a folha dizia "Nesta previa /
+     aqui nao abre login de verdade". Agora: status vem do servidor
+     pareado GET /conectores (presenca de chave no env do bot, nunca
+     valor). Conectado = ja funciona, sem logar de novo (Telegram e o
+     bot @zeus_bunker_danilo_bot rodando com token no servidor).
+     Nao conectado = verdade na tela + pagina oficial do servico,
+     sem pedir senha/codigo no app. Servidor fora/sem parear =
+     "sem conexao com o servidor do Zeus", nunca status falso.
+     Nao remove elemento, sem MutationObserver, clique capturado na
+     janela antes do handler demo da previa. */
+  var CONN_MAP={
+    'Spotify':['spotify'],'GitHub':['github'],'Slack':['slack'],
+    'Busca na web':['tavily'],'Clima':['clima'],
+    'Memória B2 / R2':['memoria_b2','r2'],'Telegram':['telegram'],
+    'Binance':['binance_demo'],'Cloudflare':['r2'],
+    'bot-hosting.net':['__servidor__'],'WhatsApp':['whatsapp'],
+    'TikTok':['tiktok'],'LinkedIn':['linkedin'],'Zé Delivery':['ze_delivery']
+  };
+  var CONN_USO={
+    'Spotify':'Comando sua conta de verdade: tocar CD/musica/curtidas, pausar, pular e volume na caixa aqui embaixo.',
+    'GitHub':'Codigo do Zeus e da equipe: leio, proponho e publico pelo servidor.',
+    'Slack':'Sala da equipe no canal #zeus, pelo servidor.',
+    'Busca na web':'Pesquisa e noticias de verdade (Tavily) quando voce pergunta.',
+    'Clima':'Tempo em Ipatinga e onde voce estiver, sem chave.',
+    'Memória B2 / R2':'O que eu aprendo fica guardado ai e eu leio de volta.',
+    'Telegram':'Sou eu mesmo: o bot @zeus_bunker_danilo_bot ja roda no servidor. Nao precisa logar nada aqui.',
+    'Binance':'Conta demo do trade, pelo bot. Nunca dinheiro real.',
+    'Cloudflare':'Memoria R2 do Zeus mora ai.',
+    'bot-hosting.net':'Onde meu servidor roda 24h. Se voce esta lendo isto, ele respondeu.',
+    'Relógio/data':'Hora e data de verdade, aqui dentro.',
+    'Gemini':'Cerebro reserva: so entra se memoria e web nao resolverem.',
+    'Groq':'Meu ouvido: transcreve sua voz no telefoninho.'
+  };
+  var CONN_OFICIAL={
+    'Telegram':'https://telegram.org/','WhatsApp':'https://www.whatsapp.com/',
+    'Instagram':'https://www.instagram.com/','TikTok':'https://www.tiktok.com/',
+    'Facebook':'https://www.facebook.com/','Messenger':'https://www.messenger.com/',
+    'Threads':'https://www.threads.net/','Discord':'https://discord.com/',
+    'X (Twitter)':'https://x.com/','LinkedIn':'https://www.linkedin.com/',
+    'YouTube':'https://www.youtube.com/','Gmail':'https://mail.google.com/',
+    'Google Agenda':'https://calendar.google.com/','Google Drive':'https://drive.google.com/',
+    'Notion':'https://www.notion.so/','Netflix':'https://www.netflix.com/',
+    'Binance':'https://www.binance.com/','Mercado Pago':'https://www.mercadopago.com.br/',
+    'PayPal':'https://www.paypal.com/','Nubank':'https://nubank.com.br/',
+    'Mercado Livre':'https://www.mercadolivre.com.br/','Amazon':'https://www.amazon.com.br/',
+    'Shopee':'https://shopee.com.br/','iFood':'https://www.ifood.com.br/',
+    'Zé Delivery':'https://www.ze.delivery/','Uber':'https://www.uber.com/',
+    'Google Maps':'https://maps.google.com/','Waze':'https://www.waze.com/',
+    'Booking.com':'https://www.booking.com/','Airbnb':'https://www.airbnb.com.br/',
+    'Tailscale':'https://tailscale.com/','Alexa':'https://alexa.amazon.com.br/',
+    'Strava':'https://www.strava.com/','Trello':'https://trello.com/',
+    'GitLab':'https://gitlab.com/','Slack':'https://slack.com/',
+    'GitHub':'https://github.com/','Spotify':'https://open.spotify.com/'
+  };
+  var connEstado=null; /* null=sem conexao; {id:bool} real */
+  var connPendente=null, connExtrasCriados=false;
+  function connBotoes(){
+    try{return document.querySelectorAll?Array.prototype.slice.call(
+      document.querySelectorAll('button.conn-btn')):[];}catch(e){return [];}
+  }
+  function connConectado(nome){
+    if(!connEstado)return null;
+    var ids=CONN_MAP[nome]; if(!ids)return false;
+    return ids.every(function(id){
+      return id==='__servidor__'?true:!!connEstado[id];});
+  }
+  function pintarConectores(){
+    seguro('conectores-pintar',function(){
+      var btns=connBotoes(), ligados=0;
+      btns.forEach(function(b){
+        var nome=b.getAttribute('data-conn')||'';
+        var on=connConectado(nome);
+        if(on===null){b.textContent='Sem conexão';b.classList.remove('on');
+          b.setAttribute('aria-pressed','false');return;}
+        if(on)ligados++;
+        b.textContent=on?'Conectado ✓':'Não conectado';
+        b.classList.toggle('on',!!on);
+        b.setAttribute('aria-pressed',on?'true':'false');
+        if(on)b.setAttribute('data-locked','1');else b.removeAttribute('data-locked');
+      });
+      /* Spotify da lista e link "Abrir ↗" demo: vira status real */
+      var spA=null;
+      try{spA=document.querySelector?document.querySelector('#viewConectores a.conn-btn'):null;}catch(e){}
+      if(spA){
+        var spOn=connConectado('Spotify');
+        spA.textContent=spOn===null?'Sem conexão':(spOn?'Conectado ✓':'Não conectado');
+        spA.classList.toggle('on',!!spOn);
+        spA.setAttribute('data-conn','Spotify');
+        if(spOn)ligados++;
+      }
+      var total=btns.length+(spA?1:0);
+      var txt=connEstado===null
+        ?'Sem conexão com o servidor do Zeus — status real indisponível agora. Nada aqui é fingido: pareia no telefoninho ou tenta de novo.'
+        :ligados+' conectados de verdade no servidor (de '+total+' da lista). O resto está não conectado, sem fingir.';
+      var cc=document.getElementById('connCount'); if(cc)cc.textContent=txt+' ';
+      var cm=document.getElementById('connMenuStatus');
+      if(cm)cm.textContent=connEstado===null?'Sem conexão com o servidor'
+        :ligados+' conectados de verdade · status real do servidor';
+      var sub=null;
+      try{sub=document.querySelector?document.querySelector('#viewConectores .sheet-sub'):null;}catch(e){}
+      if(sub&&sub.childNodes&&sub.childNodes.length>1){
+        /* troca o texto demo "na previa voce testa..." pela verdade */
+        for(var i=0;i<sub.childNodes.length;i++){
+          var no=sub.childNodes[i];
+          if(no.nodeType===3&&/prévia|previa/i.test(no.textContent||''))
+            no.textContent=' Status real, conferido no meu servidor: conectado já funciona sem logar de novo; não conectado eu te mostro a página oficial, sem pedir sua senha.';
+        }
+      }
+      /* extras reais que a previa nao listava: relogio/Gemini/Groq */
+      seguro('conectores-extras',function(){
+        var grupo=document.querySelector?document.querySelector('#viewConectores .conn-group'):null;
+        if(!grupo||connExtrasCriados||document.getElementById('zeusConnExtras'))return;
+        connExtrasCriados=true;
+        var extras=[['Relógio/data','relogio','R','#334155'],
+                    ['Gemini','gemini','Ge','#1d4ed8'],
+                    ['Groq','groq','Gq','#b45309']];
+        var caixa=document.createElement('div'); caixa.id='zeusConnExtras';
+        extras.forEach(function(x){
+          var linha=document.createElement('div'); linha.className='menu-row';
+          linha.innerHTML='<div class="conn-icon" style="background:'+x[3]+'" aria-hidden="true">'+x[2]+'</div>'
+            +'<div class="meta"><b>'+x[0]+'</b><span>'+(CONN_USO[x[0]]||'')+'</span></div>'
+            +'<button class="conn-btn" data-conn="'+x[0]+'" data-conn-id="'+x[1]+'" aria-pressed="false">…</button>';
+          caixa.appendChild(linha);
+        });
+        grupo.appendChild(caixa);
+        CONN_MAP['Relógio/data']=['relogio'];CONN_MAP['Gemini']=['gemini'];CONN_MAP['Groq']=['groq'];
+        pintarConectores();
+      });
+    });
+  }
+  function atualizarConectores(){
+    if(!pareado()){connEstado=null;pintarConectores();return Promise.resolve(null);}
+    var busca=fetch(url()+'/conectores',{headers:{'X-Zeus-Token':token()}})
+      .then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});
+    var teto=new Promise(function(res){setTimeout(function(){res(null);},6000);});
+    return Promise.race([busca,teto]).then(function(d){
+      if(d&&Array.isArray(d.conectores)){
+        connEstado={};
+        d.conectores.forEach(function(c){connEstado[c.id]=!!c.conectado;});
+      }else connEstado=null;
+      pintarConectores();
+      return connEstado;
+    });
+  }
+  window.__zeusFixConectores={atualizar:atualizarConectores,pintar:pintarConectores,
+    estado:function(){return connEstado;},conectado:connConectado};
+  function abrirFolhaConector(nome){
+    seguro('conector-folha',function(){
+      var on=connConectado(nome);
+      connPendente={nome:nome,on:on};
+      var titulo=document.getElementById('loginTitle');
+      var st=document.getElementById('loginStatus');
+      var nota=document.getElementById('loginPreviewNote');
+      var btn=document.getElementById('loginConfirmBtn');
+      var icone=document.getElementById('loginIcon');
+      if(icone)icone.textContent=(nome||'?').charAt(0);
+      if(titulo)titulo.textContent=on===null?nome:(on?nome+' conectado ✓':nome+' não conectado');
+      if(st)st.textContent=on===null
+        ?'Sem conexão com o servidor do Zeus agora, então não vou fingir status. Pareia no telefoninho (código do Telegram) e abre aqui de novo.'
+        :(on?(CONN_USO[nome]||'Já está ligado no meu servidor e funcionando. Não precisa logar de novo.')
+            :'Ainda não está ligado no Zeus. Eu não peço sua senha nem código aqui dentro.');
+      if(nota){
+        var pai=nota.parentElement;
+        var cab=pai&&pai.querySelector?pai.querySelector('b'):null;
+        if(cab)cab.textContent='No Zeus de verdade';
+        nota.textContent=on===null
+          ?'Status real vem do meu servidor. Sem ele responder, eu mostro isso — nunca um conectado falso.'
+          :(on?'Conectado de verdade, conferido no servidor agora. Toque em Usar agora que eu executo aqui dentro.'
+              :'Pra ligar, é na página oficial do serviço ou com a chave no meu servidor — nunca digitando senha nesta tela. Depois que ligar, aparece Conectado aqui sozinho.');
+      }
+      if(btn)btn.textContent=on===null?'Entendido'
+        :(on?'Usar agora':(CONN_OFICIAL[nome]?'Abrir página oficial':'Entendido'));
+      ['viewMenu','viewConectores','viewWifi','viewLogin'].forEach(function(id){
+        var v=document.getElementById(id);
+        if(v&&v.classList)v.classList.toggle('on',id==='viewLogin');
+      });
+      var ph=document.getElementById('phone');
+      if(ph&&ph.classList)ph.classList.add('sheet-open');
+    });
+  }
+  function fecharFolhaConector(){
+    seguro('conector-fechar',function(){
+      ['viewMenu','viewConectores','viewWifi','viewLogin'].forEach(function(id){
+        var v=document.getElementById(id);
+        if(v&&v.classList)v.classList.toggle('on',id==='viewConectores');
+      });
+      atualizarConectores();
+    });
+  }
+  function usarConector(nome){
+    seguro('conector-usar',function(){
+      if(nome==='Spotify'){mostrarCaixaSpotify('Spotify conectado ✓','Caixa ativa');
+        bolha('zeus','Spotify conectado de verdade, Danilo. Caixa aqui embaixo: fala "toca o CD do Amado Batista" ou usa volume, pular e pausar.');return;}
+      if(nome==='Relógio/data'){
+        var agora=new Date();
+        bolha('zeus','Agora são '+agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})
+          +' de '+agora.toLocaleDateString('pt-BR')+', Danilo. Relógio de verdade, aqui dentro.');return;}
+      if(nome==='Binance'){atualizarTrade();
+        bolha('zeus','Binance demo conectada pelo bot, Danilo. O card do trade aqui embaixo é o painel real, atualizado sozinho.');return;}
+      if(nome==='Telegram'){bolha('zeus','Telegram conectado de verdade: sou eu, @zeus_bunker_danilo_bot, rodando no servidor. Fala comigo lá ou aqui, é o mesmo Zeus.');return;}
+      if(nome==='Busca na web'){bolha('zeus','Busca conectada de verdade. Pergunta qualquer coisa que eu pesquiso e te respondo na hora.');return;}
+      if(nome==='Clima'){bolha('zeus','Clima conectado. Pergunta "como tá o tempo em Ipatinga" que eu te falo.');return;}
+      bolha('zeus',nome+' conectado de verdade no meu servidor, Danilo. '+(CONN_USO[nome]||'Já está funcionando, sem logar de novo.'));
+    });
+  }
+  seguro('conectores-cliques',function(){
+    window.addEventListener('click',function(ev){
+      seguro('conector-clique',function(){
+        var alvo=ev.target; if(!alvo||!alvo.closest)return;
+        if(alvo.closest('#connectorsBtn')){atualizarConectores();return;}
+        var b=alvo.closest('button.conn-btn, a.conn-btn');
+        if(b){
+          ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+          var nome=b.getAttribute('data-conn')||'Spotify';
+          if(connEstado===null)atualizarConectores().then(function(){abrirFolhaConector(nome);});
+          else abrirFolhaConector(nome);
+          return;
+        }
+        if(alvo.closest('#loginConfirmBtn')){
+          ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+          var p=connPendente||{nome:'',on:null};
+          if(p.on===true){fecharFolhaConector();usarConector(p.nome);}
+          else if(p.on===false&&CONN_OFICIAL[p.nome]){
+            try{window.open(CONN_OFICIAL[p.nome],'_blank','noopener');}catch(e){}
+            fecharFolhaConector();
+          }else fecharFolhaConector();
+          return;
+        }
+        if(alvo.closest('#loginBackBtn,#loginCancelBtn')){
+          ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+          fecharFolhaConector();
+        }
+      });
+    },true);
+    atualizarConectores();
+    setInterval(function(){seguro('conectores-60s',atualizarConectores);},60000);
+  });
+
   window.__zeusFixEstado=function(){return {auto:auto,gravando:gravando,pareado:pareado()};};
 })();

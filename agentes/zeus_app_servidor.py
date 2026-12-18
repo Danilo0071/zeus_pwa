@@ -26,6 +26,12 @@ CATALOGO = (
     ("binance_demo", "Binance demo", (("BINANCE_API_KEY", "BINANCE_KEY"), ("BINANCE_API_SECRET", "BINANCE_SECRET"))),
     ("gemini", "Gemini", (("GEMINI_API_KEY",),)),
     ("groq", "Groq", (("GROQ_API_KEY",),)),
+    # v26: faltantes que a previa listava sem o servidor conhecer.
+    # Sem chave no env = nao conectado, sem fingir.
+    ("whatsapp", "WhatsApp", (("WHATSAPP_TOKEN",),)),
+    ("tiktok", "TikTok", (("TIKTOK_ACCESS_TOKEN",),)),
+    ("linkedin", "LinkedIn", (("LINKEDIN_ACCESS_TOKEN",),)),
+    ("ze_delivery", "Ze Delivery", (("ZE_DELIVERY_TOKEN",),)),
 )
 
 def status_conectores(env=None):
@@ -154,48 +160,77 @@ def _formato_audio(audio, mime=""):
             "audio/webm": ("webm", "audio/webm"), "audio/ogg": ("ogg", "audio/ogg")}
     return mapa.get(m, ("wav", "audio/wav"))
 
-def transcrever(audio, mime="audio/wav"):
-    """Audio do telefoninho -> texto pt-BR (Groq Whisper, chave so no env).
-    Sem chave/erro: levanta; o app avisa e pede pra repetir."""
+_STT_CACHE = {}
+
+def transcrever(audio, mime="audio/wav", final=False):
+    """Audio -> texto pt-BR (Groq Whisper, chave so no env).
+    v26 anti-429: interim em 429 devolve vazio silencioso (nunca erro
+    na bolha); final em 429 cai pro whisper-large-v3 com backoff
+    curto. Cache de 60s por hash evita repetir a mesma fala."""
     import urllib.error, urllib.request, uuid
     chave = os.getenv("GROQ_API_KEY", "").strip()
     if not chave:
+        if not final:
+            return ""
         raise RuntimeError("sem GROQ_API_KEY")
     if not audio or len(audio) < 1000:
         return ""
+    h = hashlib.sha256(audio).hexdigest()
+    agora = time.time()
+    if h in _STT_CACHE and agora - _STT_CACHE[h][0] < 60:
+        return _STT_CACHE[h][1]
     ext, tipo = _formato_audio(audio, mime)
-    fronteira = uuid.uuid4().hex
-    partes = []
-    def campo(nome, valor):
-        partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"" + nome + "\"\r\n\r\n" + valor + "\r\n").encode())
-    campo("model", "whisper-large-v3-turbo")
-    campo("language", "pt")
-    campo("temperature", "0")
-    campo("prompt", "Transcreva em portugues brasileiro. Zeus, Danilo, Spotify, Amado Batista, Ipatinga.")
-    campo("response_format", "json")
-    partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala." + ext + "\"\r\nContent-Type: " + tipo + "\r\n\r\n").encode())
-    partes.append(audio)
-    partes.append(("\r\n--" + fronteira + "--\r\n").encode())
     url_groq = os.getenv("GROQ_STT_URL", "").strip() or "https://api.groq.com/openai/v1/audio/transcriptions"
-    # Cloudflare na frente do Groq barra UA padrao do urllib (403 code 1010);
-    # headers de navegador real passam.
-    req = urllib.request.Request(
-        url_groq, data=b"".join(partes), method="POST",
-        headers={"Authorization": "Bearer " + chave,
-                 "Content-Type": "multipart/form-data; boundary=" + fronteira,
-                 "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
-                               "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 "
-                               "Mobile/15E148 Safari/604.1",
-                 "Accept": "application/json, text/plain, */*",
-                 "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8"})
-    try:
+    def chamar(modelo):
+        fronteira = uuid.uuid4().hex
+        partes = []
+        def campo(nome, valor):
+            partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"" + nome + "\"\r\n\r\n" + valor + "\r\n").encode())
+        campo("model", modelo)
+        campo("language", "pt")
+        campo("temperature", "0")
+        campo("prompt", "Transcreva em portugues brasileiro. Zeus, Danilo, Spotify, Amado Batista, Ipatinga.")
+        campo("response_format", "json")
+        partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala." + ext + "\"\r\nContent-Type: " + tipo + "\r\n\r\n").encode())
+        partes.append(audio)
+        partes.append(("\r\n--" + fronteira + "--\r\n").encode())
+        # Cloudflare barra UA padrao do urllib (403 code 1010)
+        req = urllib.request.Request(
+            url_groq, data=b"".join(partes), method="POST",
+            headers={"Authorization": "Bearer " + chave,
+                     "Content-Type": "multipart/form-data; boundary=" + fronteira,
+                     "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                                   "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 "
+                                   "Mobile/15E148 Safari/604.1",
+                     "Accept": "application/json, text/plain, */*",
+                     "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8"})
         with urllib.request.urlopen(req, timeout=30) as resp:
-            dados = json.loads(resp.read() or b"{}")
-    except urllib.error.HTTPError as e:
-        detalhe = e.read()[:300].decode("utf-8", "replace")
-        print("stt groq", e.code, ext, tipo, len(audio), detalhe, flush=True)
-        raise RuntimeError("groq %s %s" % (e.code, detalhe[:160]))
-    return str(dados.get("text") or "").strip()
+            return json.loads(resp.read() or b"{}")
+    tentativas = [("whisper-large-v3-turbo", 0)]
+    if final:
+        tentativas += [("whisper-large-v3", 0.8), ("whisper-large-v3", 1.6)]
+    ultimo = None
+    for modelo, espera in tentativas:
+        if espera:
+            time.sleep(espera)
+        try:
+            dados = chamar(modelo)
+            texto = str(dados.get("text") or "").strip()
+            _STT_CACHE[h] = (agora, texto)
+            if len(_STT_CACHE) > 64:
+                _STT_CACHE.pop(next(iter(_STT_CACHE)))
+            return texto
+        except urllib.error.HTTPError as e:
+            detalhe = e.read()[:300].decode("utf-8", "replace")
+            print("stt groq", e.code, modelo, "final" if final else "interim", detalhe[:120], flush=True)
+            ultimo = (e.code, detalhe)
+            if e.code != 429:
+                break
+            if not final:
+                return ""  # interim 429: silencio, proxima chamada resolve
+    if not final:
+        return ""
+    raise RuntimeError("groq %s %s" % (ultimo[0], ultimo[1][:160]))
 
 
 # --- Conversa natural (item 1): memoria -> web -> LLM, aprendendo ---
@@ -394,7 +429,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
         def log_message(self, *a): pass
         def _cors(self):
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         def do_OPTIONS(self):
             self.send_response(204); self._cors(); self.end_headers()
@@ -421,9 +456,12 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             if self.path == "/stt":
                 if not self._auth():
                     return self._json({"erro": "nao autorizado"}, 403)
+                eh_final = self.headers.get("X-Zeus-STT-Final") == "1"
                 try:
-                    texto = transcrever(bruto, self.headers.get("Content-Type", "audio/mp4"))
+                    texto = transcrever(bruto, self.headers.get("Content-Type", "audio/mp4"), final=eh_final)
                 except Exception as e:
+                    if not eh_final:
+                        return self._json({"texto": ""})
                     return self._json({"erro": "stt", "detalhe": str(e)[:200]}, 502)
                 return self._json({"texto": texto})
             try: dados = json.loads(bruto or b"{}")
