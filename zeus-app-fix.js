@@ -1,4 +1,4 @@
-/* Zeus app fix v17 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v18 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV17)return; window.__zeusFixV17=true;
+  if(window.__zeusFixV18)return; window.__zeusFixV18=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -249,7 +249,7 @@
     if(/^curtidas?\b/.test(n))t='toca minhas curtidas no Spotify';
     if(/^playlist\b/.test(n))t='toca a '+t+' no Spotify';
     if(!/spotify/.test(semAcento(t)))t=t+' no Spotify';
-    spotifySilencioAte=Date.now()+15000;window.__zeusSpotifySilencioAte=spotifySilencioAte; calarTudo(); status('te esperando');
+    spotifySilencioAte=Date.now()+3000;window.__zeusSpotifySilencioAte=spotifySilencioAte; calarTudo(); status('te esperando');
     var enviar=function(){
       return fetch(url()+'/comando',{method:'POST',
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
@@ -362,7 +362,7 @@
       var resp='Isso ai da '+fmtCalc(calc)+', Danilo. Conta feita aqui dentro, na minha calculadora cientifica.';
       bolha('zeus',resp); falarJarvis(resp); status('te esperando'); return;
     }
-    if(ehSpotify(texto)){comandoSpotify(texto);return;}
+    if(ehSpotify(texto)){comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
     seguro('respondTo',function(){
       if(window.__zeusTest&&window.__zeusTest.respondTo)
         window.__zeusTest.respondTo(texto);
@@ -473,7 +473,7 @@
       emergenciaNativa(); return;
     }
     gravando=true; marcarBotoes(); status('ouvindo você… pode falar');
-    mostrarInterim('ouvindo você… pode falar');
+    interimOuvindo();
     navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
     .then(function(stream){
       streamAtual=stream;
@@ -482,7 +482,7 @@
         if(!mime&&window.MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))mime=m;
       });
       var nivel=0, ctx=null, ouviu=false, silencioDesde=0, inicioFala=0;
-      var altoDesde=0, filaTranscricao=Promise.resolve(), seqPedaco=0, seqAplicada=0, pendentes={};
+      var altoDesde=0, filaTranscricao=Promise.resolve(), seqPedaco=0, seqAplicada=0, pendentes={}, audioFala=[];
       seguro('nivel',function(){
         ctx=new (window.AudioContext||window.webkitAudioContext)();
         var src=ctx.createMediaStreamSource(stream);
@@ -503,10 +503,20 @@
       }
       function fecharFala(){
         var texto=parcial.trim(); parcial=''; utteranceAtiva=false;
+        if(!texto&&audioFala.length){
+          var copia=audioFala.slice(); audioFala=[];
+          return transcrever(copia[copia.length-1]).then(function(t){
+            if(t){parcial=t;return fecharFala();}
+            limparInterim();
+            if(auto){interimOuvindo();}
+            else{encerrarSessao();status('te esperando');bolha('zeus','Nao consegui transcrever agora, Danilo. Fala de novo ou escreve aqui embaixo.');}
+          });
+        }
+        audioFala=[];
         limparInterim();
         if(texto){status('entendendo…');rotear(texto);}
         else if(!auto)bolha('zeus','Nao consegui transcrever agora, Danilo. Fala de novo ou escreve aqui embaixo.');
-        if(auto){status('ouvindo você… pode falar');mostrarInterim('ouvindo você… pode falar');}
+        if(auto){status('ouvindo você… pode falar');interimOuvindo();}
         else{encerrarSessao();status('te esperando');}
       }
       function pedaco(){
@@ -517,9 +527,9 @@
         rec.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data);};
         rec.onstop=function(){
           var tipo=(rec&&rec.mimeType)||mime||'audio/mp4';
-          var tinhaVoz=ouviu;
+          var tinhaVoz=true; /* v18 nivel nao barra transcricao */
           if(chunks.length&&tinhaVoz){
-            var blob=new Blob(chunks,{type:tipo});
+            var blob=new Blob(chunks,{type:tipo}); audioFala.push(blob);
             (function(seq){var p=transcrever(blob).then(function(txt){
                 pendentes[seq]=txt||'';
                 while(pendentes.hasOwnProperty(seqAplicada+1)){seqAplicada++;var t=pendentes[seqAplicada];delete pendentes[seqAplicada];
@@ -546,7 +556,7 @@
                 status('ouvindo você… pode falar');}}
             else altoDesde=0;
           }
-          if(nivel>0.02&&!falando()){
+          if(nivel>0.006&&!falando()){
             if(!ouviu){ouviu=true;utteranceAtiva=true;inicioFala=agora;}
             silencioDesde=0;
           }else if(ouviu&&!silencioDesde&&!falando()){
@@ -554,9 +564,9 @@
           }
           if(utteranceAtiva&&!parcial){
             var bars='▂▄▆█'.slice(0,Math.max(1,Math.min(4,Math.round(nivel*22))));
-            mostrarInterim('ouvindo você '+bars+' …');
+            mostrarInterim(parcial?parcial+' …':'…');
           }
-          if(agora-t0>900){try{rec.stop();}catch(e){}return;}
+          if(agora-t0>1400){try{rec.stop();}catch(e){}return;}
           setTimeout(watch,80);
         })();
       }
@@ -596,7 +606,7 @@
        da sessao cai pra escuta nativa wake 'Zeus'. Sem parear, nativo
        direto, sem pedir codigo so pra ouvir. */
     if(temPonteNativa()&&!pareado()){pedirPareamento().then(function(p){if(p){auto=true;marcarBotoes();sessaoEscuta();}});return;}
-    if(temPonteNativa()&&pareado()){auto=true;marcarBotoes();status('ouvindo você… pode falar');mostrarInterim('ouvindo você… pode falar');
+    if(temPonteNativa()&&pareado()){auto=true;marcarBotoes();status('ouvindo você… pode falar');interimOuvindo();
       sessaoEscuta();validarToken();return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
@@ -609,7 +619,7 @@
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
     if(temPonteNativa()&&!pareado()){pedirPareamento().then(function(p){if(p){auto=false;sessaoEscuta();}});return;}
-    if(temPonteNativa()&&pareado()){auto=false;status('ouvindo você… pode falar');mostrarInterim('ouvindo você… pode falar');
+    if(temPonteNativa()&&pareado()){auto=false;status('ouvindo você… pode falar');interimOuvindo();
       sessaoEscuta();validarToken();return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
