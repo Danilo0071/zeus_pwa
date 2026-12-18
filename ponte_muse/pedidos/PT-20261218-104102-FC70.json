@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-104102-FC70",
+  "criado_em": "2026-12-18T10:41:02-03:00",
+  "criado_ts": 1797601262.8921952,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida DOGEUSDT #525 1797601262",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, DOGEUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.4788, pico +1.0389, buffer entrega 0.1510)",
+  "dados": {
+    "simbolo": "DOGEUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.4788, pico +1.0389, buffer entrega 0.1510)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.47883437309800003,
+    "preco_saida": 0.04544791,
+    "qtd": 6646.0,
+    "evento": "saida",
+    "ts": 1797601262,
+    "seq": 525
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
