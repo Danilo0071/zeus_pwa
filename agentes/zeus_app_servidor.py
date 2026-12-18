@@ -5,7 +5,7 @@ Segredos ficam no env do bot; app autentica com ZEUS_APP_TOKEN guardado
 so no aparelho (localStorage), nunca na pagina publica/GitHub.
 Sem token/porta: fail-closed.
 """
-import json, os, threading
+import asyncio, json, os, threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -57,6 +57,25 @@ def executar_comando(texto, spotify_comando=None):
         return {"resposta": str(spotify_comando(acao, arg)), "acao": "spotify_" + acao}
     return {"resposta": None, "acao": "previa"}
 
+VOZ_JARVIS = "pt-BR-AntonioNeural"  # mesma voz grave dos clipes
+PROSODIA_JARVIS = {"pitch": "-16Hz", "rate": "-6%", "volume": "+0%"}
+
+def sintetizar_jarvis(texto):
+    """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
+    Sem fallback pra outra voz: falhou, levanta e o app usa clipe."""
+    import edge_tts
+    async def _gerar():
+        partes = []
+        com = edge_tts.Communicate((texto or "")[:1200], VOZ_JARVIS, **PROSODIA_JARVIS)
+        async for pedaco in com.stream():
+            if pedaco.get("type") == "audio":
+                partes.append(pedaco["data"])
+        return b"".join(partes)
+    audio = asyncio.run(_gerar())
+    if not audio:
+        raise RuntimeError("tts vazio")
+    return audio
+
 def iniciar(spotify_comando=None, porta=None, token=None):
     token = (token or os.getenv("ZEUS_APP_TOKEN", "")).strip()
     porta = int(porta or os.getenv("SERVER_PORT") or 0)
@@ -86,11 +105,20 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"ok": True, "conectores": status_conectores()})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
-            if self.path != "/comando" or not self._auth():
+            if self.path not in ("/comando", "/tts") or not self._auth():
                 return self._json({"erro": "nao autorizado"}, 403)
             n = int(self.headers.get("Content-Length") or 0)
             try: dados = json.loads(self.rfile.read(n) or b"{}")
             except Exception: dados = {}
+            if self.path == "/tts":
+                try:
+                    audio = sintetizar_jarvis(dados.get("texto", ""))
+                except Exception:
+                    return self._json({"erro": "tts"}, 502)
+                self.send_response(200); self._cors()
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(audio)))
+                self.end_headers(); self.wfile.write(audio); return
             return self._json(executar_comando(dados.get("texto", ""), spotify_comando))
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()

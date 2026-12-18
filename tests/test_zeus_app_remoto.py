@@ -48,3 +48,15 @@ def test_trade_real_painel_sem_valores_previa():
     assert "painel/snapshot.json" in PREVIA and "__zeusTradeReal" in PREVIA
     assert "ATOM LONG" not in PREVIA and "4.689,27" not in PREVIA
     assert "valores da prévia" not in PREVIA
+
+def test_voz_unica_jarvis_sem_segunda_voz():
+    assert "__zeusVozUnica" in PREVIA
+    assert "/tts" in PREVIA and "sem-voz-masculina" in PREVIA
+    assert "u.pitch=0.72" in PREVIA
+    # dinamico nunca cai em voz feminina/desconhecida
+    assert "pickVoiceAnyPt" not in PREVIA.split("__zeusVozUnica")[1]
+
+def test_tts_servidor_antonio_grave():
+    import zeus_app_servidor as srv
+    assert srv.VOZ_JARVIS == "pt-BR-AntonioNeural"
+    assert srv.PROSODIA_JARVIS == {"pitch": "-16Hz", "rate": "-6%", "volume": "+0%"}
