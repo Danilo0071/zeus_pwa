@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV28)return; window.__zeusFixV28=true;
+  if(window.__zeusFixV29)return; window.__zeusFixV29=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -202,7 +202,7 @@
         try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
         a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
         try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
-        a.playbackRate=1.12; /* v27 ritmo de conversa, sem robo */
+        a.playbackRate=1.08; /* v29 grave Jarvis sem ficar lento */
         a.onplaying=function(){if(atual.onstart)atual.onstart({});};
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
@@ -219,7 +219,10 @@
     setInterval(function(){
       var a=document.getElementById('vozPlayer');
       if(a&&a.src&&a.src.indexOf('assets/voz-')>=0){
-        try{a.pause();a.removeAttribute('src');a.load();}catch(e){}
+        try{a.pause();a.removeAttribute('src');a.load();
+          /* v29: sem 'ended' a cadeia de clipes da previa ficava presa
+             esperando e a resposta final da busca nunca era falada */
+          a.dispatchEvent(new Event('ended'));}catch(e){}
       }
     },200);
   });
@@ -404,7 +407,7 @@
      Falhou/sem parear: cai no respondTo da previa, nada quebra. */
   function intentLocal(texto){
     var n=semAcento(texto);
-    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|tempo|temperatura|previsao|vai chover/.test(n); /* v28 aceitacao Danilo: joalheria/clima/calendario/calc locais rapidos igual previa */
+    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|tempo|temperatura|previsao|vai chover|dolar|euro|bitcoin|btc|cotacao|noticia/.test(n); /* v29 dolar/euro/btc/noticia locais igual previa, sem esperar /conversa */
   }
   function conversaServidor(texto){
     var busca=fetch(url()+'/conversa',{method:'POST',
@@ -429,22 +432,36 @@
     /* v23: resposta em texto SEM fala (pickVoice nulo -> clipe 404 ->
        silencio). Vigia a bolha nova do Zeus e fala via Jarvis se a
        previa nao falar; dedupe do tocarTts evita voz dobrada. */
-    seguro('vigia-resposta',function(){
+    /* v29 (teste 19:04 dolar): a previa poe "Um instante..." numa
+       bolha e DEPOIS troca o texto da MESMA bolha pela resposta.
+       A vigia antiga parava na primeira bolha (falava o "um
+       instante" e encerrava): a resposta aparecia escrita e nunca
+       era lida. Agora vigia a bolha ate o texto FINAL e fala ele
+       ao chegar, sem esperar Danilo falar de novo. Vale pra toda
+       busca da previa: dolar/euro/btc, clima, ouro, noticia,
+       chaveiro/guincho, alianca, pesquisa. Dedupe do tocarTts
+       evita voz dobrada se a previa tambem falar. */
+    seguro('vigia-resposta-final',function(){
       var chat=document.getElementById('chat'); if(!chat)return;
       var antes=chat.querySelectorAll?chat.querySelectorAll('.msg.zeus').length:0;
-      var tentativas=0;
+      var tentativas=0, ultimoTxt='';
       var iv=setInterval(function(){
         tentativas++;
         var msgs=chat.querySelectorAll?chat.querySelectorAll('.msg.zeus'):[];
         if(msgs.length>antes){
           var txt=String(msgs[msgs.length-1].textContent||'').trim();
-          clearInterval(iv);
-          setTimeout(function(){
-            var a=document.getElementById('vozPlayer');
-            var tocando=a&&!a.paused&&!a.ended&&a.currentTime>0;
-            if(txt&&!tocando&&Date.now()>spotifySilencioAte)falarJarvis(txt);
-          },250);
-        }else if(tentativas>120)clearInterval(iv);
+          if(txt&&txt!==ultimoTxt){
+            ultimoTxt=txt;
+            var buscando=/^um instante/i.test(txt);
+            (function(t,final){
+              setTimeout(function(){
+                if(Date.now()>spotifySilencioAte)falarJarvis(t);
+              },final?150:250);
+            })(txt,!buscando);
+            if(!buscando){clearInterval(iv);return;}
+          }
+        }
+        if(tentativas>450)clearInterval(iv); /* 45s teto da busca */
       },100);
     });
     var viaPrevia=function(){
@@ -1027,7 +1044,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=28;
+  var ZEUS_FIX_VERSAO=29;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1095,33 +1112,52 @@
     'Gemini':'Cerebro reserva: so entra se memoria e web nao resolverem.',
     'Groq':'Meu ouvido: transcreve sua voz no telefoninho.'
   };
+  /* v29 destinos auditados: pagina de LOGIN/AUTORIZACAO oficial,
+     nunca homepage nem docs (print Danilo: Slack caiu em docs).
+     Slack e OAuth de verdade via servidor (inicio+callback). */
   var CONN_OFICIAL={
-    'Telegram':'https://telegram.org/','WhatsApp':'https://www.whatsapp.com/',
-    'Instagram':'https://www.instagram.com/','TikTok':'https://www.tiktok.com/',
-    'Facebook':'https://www.facebook.com/','Messenger':'https://www.messenger.com/',
-    'Threads':'https://www.threads.net/','Discord':'https://discord.com/',
-    'X (Twitter)':'https://x.com/','LinkedIn':'https://www.linkedin.com/',
-    'YouTube':'https://www.youtube.com/','Gmail':'https://mail.google.com/',
-    'Google Agenda':'https://calendar.google.com/','Google Drive':'https://drive.google.com/',
-    'Notion':'https://www.notion.so/','Netflix':'https://www.netflix.com/',
-    'Binance':'https://www.binance.com/','Mercado Pago':'https://www.mercadopago.com.br/',
-    'PayPal':'https://www.paypal.com/','Nubank':'https://nubank.com.br/',
-    'Mercado Livre':'https://www.mercadolivre.com.br/','Amazon':'https://www.amazon.com.br/',
-    'Shopee':'https://shopee.com.br/','iFood':'https://www.ifood.com.br/',
-    'Zé Delivery':'https://www.ze.delivery/','Uber':'https://www.uber.com/',
-    'Google Maps':'https://maps.google.com/','Waze':'https://www.waze.com/',
-    'Booking.com':'https://www.booking.com/','Airbnb':'https://www.airbnb.com.br/',
-    'Tailscale':'https://tailscale.com/','Alexa':'https://alexa.amazon.com.br/',
-    'Strava':'https://www.strava.com/','Trello':'https://trello.com/',
-    'GitLab':'https://gitlab.com/','Slack':'https://api.slack.com/apps',
-    'GitHub':'https://github.com/','Spotify':'https://open.spotify.com/'
+    'Telegram':'https://web.telegram.org/','WhatsApp':'https://web.whatsapp.com/',
+    'Instagram':'https://www.instagram.com/accounts/login/',
+    'TikTok':'https://www.tiktok.com/login',
+    'Facebook':'https://www.facebook.com/login/',
+    'Messenger':'https://www.messenger.com/login/',
+    'Threads':'https://www.threads.net/login',
+    'Discord':'https://discord.com/login','X (Twitter)':'https://x.com/i/flow/login',
+    'LinkedIn':'https://www.linkedin.com/login',
+    'YouTube':'https://accounts.google.com/ServiceLogin?service=youtube',
+    'Gmail':'https://mail.google.com/','Google Agenda':'https://calendar.google.com/',
+    'Google Drive':'https://drive.google.com/','Notion':'https://www.notion.so/login',
+    'Netflix':'https://www.netflix.com/login','Binance':'https://www.binance.com/pt-BR/login',
+    'Mercado Pago':'https://www.mercadopago.com.br/login',
+    'PayPal':'https://www.paypal.com/signin','Nubank':'https://app.nubank.com.br/login',
+    'Mercado Livre':'https://www.mercadolivre.com.br/login',
+    'Amazon':'https://www.amazon.com.br/ap/signin','Shopee':'https://shopee.com.br/buyer/login',
+    'iFood':'https://www.ifood.com.br/login','Zé Delivery':'https://www.ze.delivery/',
+    'Uber':'https://auth.uber.com/login','Google Maps':'https://maps.google.com/',
+    'Waze':'https://www.waze.com/','Booking.com':'https://account.booking.com/sign-in',
+    'Airbnb':'https://www.airbnb.com.br/login','Tailscale':'https://login.tailscale.com/',
+    'Alexa':'https://alexa.amazon.com.br/','Strava':'https://www.strava.com/login',
+    'Trello':'https://trello.com/login','GitLab':'https://gitlab.com/users/sign_in',
+    'Slack':'https://api.slack.com/apps','GitHub':'https://github.com/login',
+    'Spotify':'https://accounts.spotify.com/login'
   };
-  /* v27 fluxo honesto: logar no navegador NAO da acesso ao Zeus.
-     Acesso real = chave/token no servidor do bot (Danilo cola la,
-     nunca senha/token neste app nem no chat). Passo exato por servico. */
+  /* Passo apos abrir, em pt-BR, na folha. Senha so na pagina oficial
+     do servico, nunca dentro do Zeus. OAuth onde o servico permite
+     com app registrado; sem app registrado, a folha diz o que falta. */
   var CONN_PASSO={
-    'Slack':'Logar no Slack no navegador nao me da acesso, Danilo. Pra eu entrar de verdade: abre a pagina oficial (api.slack.com/apps), cria um app, instala no seu workspace, copia o Bot User OAuth Token e cola ele SO no ambiente do bot-hosting como SLACK_BOT_TOKEN. Nunca cola token aqui no app nem no chat. Depois disso eu apareco Conectado aqui sozinho e falo no canal #zeus.'
+    'Slack':'Igual ao Muse, Danilo: toca em Abrir pagina oficial, o Slack abre aqui dentro, voce poe seu login e senha LA no Slack (nunca aqui no Zeus), autoriza, e a autorizacao volta sozinha pro meu servidor. Ai aparece Conectado aqui sem voce criar chave na mao. Se ainda faltar registrar o app Zeus no Slack, eu te digo na hora o que falta, sem fingir.',
+    'GitHub':'Abre a pagina oficial do GitHub, loga LA (nunca aqui) e autoriza. Sem o app Zeus registrado no GitHub, logar sozinho nao me da acesso: falta registrar esse app uma vez pra autorizacao voltar automatica igual ao Slack.',
+    'Spotify':'Ja funciona pelo servidor, Danilo, nao precisa logar de novo. A pagina oficial e so pra conferir sua conta.',
+    'Telegram':'Sou eu mesmo rodando no servidor, nao precisa logar nada. A pagina oficial e so pra abrir o Telegram.',
+    'WhatsApp':'Abre o WhatsApp Web oficial e pareia com o QR do seu celular, la na pagina deles. Senha/codigo nunca aqui dentro do Zeus.',
+    'TikTok':'Abre a pagina oficial, loga LA. Pra autorizacao voltar automatica pro Zeus falta registrar o app Zeus no TikTok uma vez; sem isso eu nao finjo conectado.',
+    'LinkedIn':'Abre a pagina oficial, loga LA. Pra autorizacao voltar automatica pro Zeus falta registrar o app Zeus no LinkedIn uma vez; sem isso eu nao finjo conectado.',
+    'Zé Delivery':'Abre a pagina oficial e loga LA. O Ze nao oferece autorizacao automatica pra app de terceiro, entao aqui eu nao finjo conectado.'
   };
+  function passoGenerico(nome){
+    return 'Abre a pagina oficial do '+nome+', poe seu login e senha LA na pagina deles (nunca aqui dentro do Zeus) e autoriza se eles pedirem. '
+      +'Pra autorizacao voltar automatica pro meu servidor igual ao Slack, o servico precisa ter o app Zeus registrado nele; onde isso ainda nao existe, eu digo a verdade e nao marco conectado fingindo.';
+  }
   var connEstado=null; /* null=sem conexao; {id:bool} real */
   var connPendente=null, connExtrasCriados=false;
   function connBotoes(){
@@ -1236,7 +1272,7 @@
         nota.textContent=on===null
           ?'Status real vem do meu servidor. Sem ele responder, eu mostro isso — nunca um conectado falso.'
           :(on?'Conectado de verdade, conferido no servidor agora. Toque em Usar agora que eu executo aqui dentro.'
-              :(CONN_PASSO[nome]||'Logar no navegador nao me da acesso sozinho, Danilo. Pra ligar de verdade e com a chave/token do servico colada SO no ambiente do meu servidor (bot-hosting) — nunca senha nem token digitado nesta tela nem no chat. Depois que a chave entrar no servidor, aparece Conectado aqui sozinho.'));
+              :(CONN_PASSO[nome]||passoGenerico(nome)));
       }
       if(btn)btn.textContent=on===null?'Entendido'
         :(on?'Usar agora':(CONN_OFICIAL[nome]?'Abrir página oficial':'Entendido'));
@@ -1318,6 +1354,21 @@
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           var p=connPendente||{nome:'',on:null};
           if(p.on===true){fecharFolhaConector();usarConector(p.nome);}
+          else if(p.on===false&&p.nome==='Slack'){
+            /* v29 OAuth igual Muse: servidor devolve a URL oficial
+               de autorizacao do Slack (state assinado); Danilo loga
+               LA, autoriza, callback guarda token so no servidor. */
+            bolha('zeus','Abrindo o Slack pra voce autorizar, Danilo. Login e senha so la na pagina do Slack, nunca aqui.');
+            fetch(url()+'/oauth/slack/inicio',{headers:{'X-Zeus-Token':token()}})
+              .then(function(r){return r.ok?r.json():null;})
+              .then(function(d){
+                if(d&&d.ok&&d.url){window.location.href=d.url;return;}
+                bolha('zeus',(d&&d.passo)||'Ainda falta registrar o app Zeus no Slack pra autorizacao voltar automatica. Nao vou te mandar pra pagina de documentacao nem fingir conectado.');
+                fecharFolhaConector();
+              }).catch(function(){
+                bolha('zeus','Nao consegui falar com meu servidor agora pra abrir o Slack. Tenta de novo daqui a pouco.');
+              });
+          }
           else if(p.on===false&&CONN_OFICIAL[p.nome]){
             /* v27: window.open('_blank') no WKWebView instalado nao
                abre nada (sem delegate de nova janela). Ponte nativa se

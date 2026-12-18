@@ -39,8 +39,105 @@ def status_conectores(env=None):
     itens = []
     for cid, nome, grupos in CATALOGO:
         conectado = all(any(str(env.get(k, "")).strip() for k in g) for g in grupos)
+        if cid == "slack" and not conectado:
+            # v29 OAuth: conectado so apos callback + prova auth.test
+            reg = _oauth_ler().get("slack") or {}
+            conectado = bool(reg.get("access_token") and reg.get("provado"))
         itens.append({"id": cid, "nome": nome, "conectado": bool(conectado)})
     return itens
+
+# --- v29 OAuth Slack igual Muse: clicar no app -> pagina oficial do
+# Slack (login/senha LA, nunca no Zeus) -> autorizacao volta sozinha
+# pro callback deste servidor -> token guardado SO aqui (arquivo 0600
+# fora do repo, nunca web/GitHub/chat) -> status conectado so apos
+# prova auth.test. Sem SLACK_CLIENT_ID/SECRET no env (app ainda nao
+# registrado no Slack), inicio devolve a verdade do que falta.
+def _oauth_arquivo():
+    return os.getenv("ZEUS_OAUTH_FILE", "").strip() or os.path.join(
+        os.path.expanduser("~"), ".zeus_oauth.json")
+
+def _oauth_ler():
+    try:
+        with open(_oauth_arquivo()) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+def _oauth_salvar(dados):
+    caminho = _oauth_arquivo(); tmp = caminho + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(dados, f)
+    try: os.chmod(tmp, 0o600)
+    except Exception: pass
+    os.replace(tmp, caminho)
+
+def _slack_redirect_uri(host=""):
+    uri = os.getenv("SLACK_REDIRECT_URI", "").strip()
+    if uri: return uri
+    base = os.getenv("ZEUS_APP_PUBLIC_URL", "").strip().rstrip("/")
+    if not base and host: base = "https://" + host
+    return (base + "/oauth/slack/callback") if base else ""
+
+def slack_oauth_inicio(host=""):
+    cid = os.getenv("SLACK_CLIENT_ID", "").strip()
+    seg = os.getenv("SLACK_CLIENT_SECRET", "").strip()
+    redirect = _slack_redirect_uri(host)
+    if not cid or not seg:
+        return {"ok": False, "falta": "registrar o app Zeus no Slack",
+                "redirect_uri": redirect,
+                "passo": ("Falta um passo unico nosso, Danilo: registrar o app "
+                          "Zeus em api.slack.com/apps com o Redirect URL "
+                          + (redirect or "(URL publica do servidor)/oauth/slack/callback")
+                          + " e por SLACK_CLIENT_ID e SLACK_CLIENT_SECRET no "
+                          "ambiente do bot-hosting. Depois disso, clicar aqui "
+                          "abre o Slack, voce loga la, autoriza, e volta "
+                          "sozinho conectado, sem criar chave na mao.")}
+    ts = str(int(time.time())); nonce = secrets.token_urlsafe(12)
+    base = ts + "." + nonce
+    sig = hmac.new(seg.encode(), base.encode(), hashlib.sha256).hexdigest()
+    from urllib.parse import urlencode
+    url = "https://slack.com/oauth/v2/authorize?" + urlencode({
+        "client_id": cid,
+        "scope": "chat:write,channels:read,channels:history,users:read",
+        "redirect_uri": redirect, "state": base + "." + sig})
+    return {"ok": True, "url": url}
+
+def slack_oauth_callback(code, state, host=""):
+    seg = os.getenv("SLACK_CLIENT_SECRET", "").strip()
+    cid = os.getenv("SLACK_CLIENT_ID", "").strip()
+    try:
+        ts, nonce, sig = str(state or "").split(".", 2)
+        esperado = hmac.new(seg.encode(), (ts + "." + nonce).encode(),
+                            hashlib.sha256).hexdigest()
+        if not seg or not hmac.compare_digest(sig, esperado): return False
+        if time.time() - int(ts) > 600: return False
+    except Exception:
+        return False
+    import urllib.parse, urllib.request
+    dados = urllib.parse.urlencode({
+        "client_id": cid, "client_secret": seg, "code": code or "",
+        "redirect_uri": _slack_redirect_uri(host)}).encode()
+    req = urllib.request.Request("https://slack.com/api/oauth.v2.access",
+        data=dados, headers={"Content-Type": "application/x-www-form-urlencoded",
+                             "User-Agent": "Zeus/1.0"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        resp = json.loads(r.read().decode())
+    token = resp.get("access_token") or ""
+    if not resp.get("ok") or not token: return False
+    # prova viva antes de dizer conectado
+    req2 = urllib.request.Request("https://slack.com/api/auth.test",
+        data=b"", headers={"Authorization": "Bearer " + token,
+                           "User-Agent": "Zeus/1.0"})
+    with urllib.request.urlopen(req2, timeout=15) as r:
+        prova = json.loads(r.read().decode())
+    if not prova.get("ok"): return False
+    todos = _oauth_ler()
+    todos["slack"] = {"access_token": token, "provado": True,
+                      "team": (resp.get("team") or {}).get("name", ""),
+                      "quando": int(time.time())}
+    _oauth_salvar(todos)
+    return True
 
 def executar_comando(texto, spotify_comando=None):
     t = (texto or "").strip(); low = t.lower()
@@ -120,7 +217,7 @@ VOZ_JARVIS = "pt-BR-AntonioNeural"  # mesma voz grave dos clipes
 # v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
 # conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
 # da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
-PROSODIA_JARVIS = {"pitch": "-12Hz", "rate": "+24%", "volume": "+100%"}  # v28 ritmo conversa
+PROSODIA_JARVIS = {"pitch": "-18Hz", "rate": "+20%", "volume": "+100%"}  # v29 mais Jarvis grave/elegante, sem ficar lento
 
 
 def _levantar_volume(audio):
@@ -136,7 +233,7 @@ def _levantar_volume(audio):
     try:
         p = subprocess.run(
             [exe, "-v", "error", "-i", "pipe:0",
-             "-af", "volume=7dB,alimiter=limit=0.95:level=false",
+             "-af", "volume=9dB,alimiter=limit=0.98:level=false",  # v29 loudness no teto seguro (celular baixo)
              "-ar", "24000", "-b:a", "64k", "-f", "mp3", "pipe:1"],
             input=audio, capture_output=True, timeout=10)
         if p.returncode == 0 and len(p.stdout) > 1000:
@@ -150,7 +247,7 @@ _TTS_CACHE = {}
 
 def sintetizar_jarvis(texto):
     # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
-    chave_tts = hashlib.sha256((texto or "").strip().encode()).hexdigest()
+    chave_tts = hashlib.sha256(("v29-jarvis|" + (texto or "").strip()).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
         return _TTS_CACHE[chave_tts]
     audio = _sintetizar_jarvis_sem_cache(texto)
@@ -487,9 +584,33 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             self.send_response(code); self._cors()
             self.send_header("Content-Type", "application/json"); self.end_headers()
             self.wfile.write(out)
+        def _html(self, texto, code=200):
+            out = ("<!doctype html><meta charset=utf-8><meta name=viewport "
+                   "content='width=device-width,initial-scale=1'>"
+                   "<body style='font-family:-apple-system,sans-serif;"
+                   "background:#0b1220;color:#fff;padding:40px 24px'>"
+                   "<h2>Zeus</h2><p>" + texto + "</p></body>").encode()
+            self.send_response(code); self._cors()
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers(); self.wfile.write(out)
         def do_GET(self):
+            from urllib.parse import urlparse, parse_qs
+            rota = urlparse(self.path)
+            if rota.path == "/oauth/slack/callback":
+                q = parse_qs(rota.query)
+                try:
+                    ok = slack_oauth_callback((q.get("code") or [""])[0],
+                        (q.get("state") or [""])[0], self.headers.get("Host", ""))
+                except Exception:
+                    ok = False
+                return self._html("Slack conectado de verdade, Danilo. "
+                    "Fecha esta pagina e volta pro Zeus: la ja aparece Conectado."
+                    if ok else "Nao consegui concluir a autorizacao do Slack. "
+                    "Volta pro Zeus e clica de novo, sem pressa.")
             if not self._auth():
                 return self._json({"erro": "nao autorizado"}, 403)
+            if rota.path == "/oauth/slack/inicio":
+                return self._json(slack_oauth_inicio(self.headers.get("Host", "")))
             if self.path == "/conectores":
                 return self._json({"conectores": status_conectores()})
             if self.path == "/saude":
