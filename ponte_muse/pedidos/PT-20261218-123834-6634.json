@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261218-123834-6634",
+  "criado_em": "2026-12-18T12:38:34-03:00",
+  "criado_ts": 1797608314.0671215,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada SOLUSDT #47 1797608314",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, SOLUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 55.94 vol 1.50x funding -0.0000% RRliq 3.38x (vaga trocada de UNIUSDT)",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "BUY",
+    "preco_entrada": 55.94,
+    "qtd": 5.59,
+    "margem_usdt": 156.3523,
+    "score": 1,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 55.94 vol 1.50x funding -0.0000% RRliq 3.38x (vaga trocada de UNIUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 25.0,
+    "evento": "entrada",
+    "ts": 1797608314,
+    "seq": 47
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
