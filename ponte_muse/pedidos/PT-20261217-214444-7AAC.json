@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-214444-7AAC",
+  "criado_em": "2026-12-17T21:44:44-03:00",
+  "criado_ts": 1797554684.6519713,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NIGHTUSDT #213 1797554684",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NIGHTUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: NIGHTUSDT (armar plano na zona atual): SELL PENDLEUSDT preco_demo 0.8825 zona 0.883895-0.890104 dist +0.16%",
+  "dados": {
+    "preco": null,
+    "simbolo": "NIGHTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: NIGHTUSDT (armar plano na zona atual): SELL PENDLEUSDT preco_demo 0.8825 zona 0.883895-0.890104 dist +0.16%",
+    "job_id": "PLANO-NIGHTUSDT-1797554667",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797554684,
+    "seq": 213
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
