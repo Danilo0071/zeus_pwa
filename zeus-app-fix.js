@@ -1,4 +1,4 @@
-/* Zeus app fix v13 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v14 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV13)return; window.__zeusFixV13=true;
+  if(window.__zeusFixV14)return; window.__zeusFixV14=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -38,7 +38,7 @@
       d.textContent=texto; chat.appendChild(d); chat.scrollTop=chat.scrollHeight;
     });
   }
-  function status(t){seguro('status',function(){
+  function status(t){if(/ouvindo/i.test(String(t||'')))t='te esperando';seguro('status',function(){
     var s=document.getElementById('statusText'); if(s)s.textContent=t;});}
 
   /* Pareamento: so pra voz (STT/TTS do servidor). Aceita colar a
@@ -139,6 +139,7 @@
       try{cancelOrig();}catch(e){}
     };
     window.speechSynthesis.speak=function(u){
+      if(typeof spotifySilencioAte!=='undefined'&&Date.now()<spotifySilencioAte){setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30);return;}
       if(pareado()){tocarTts(u);return;}
       setTimeout(function(){try{if(u.onerror)u.onerror({error:'sem-voz-jarvis'});}catch(e){}},50);
     };
@@ -176,7 +177,9 @@
     return /spotify|curtida|playlist|pasta de musica|toca\s|pausa|continua a musica|pula|proxima musica|troca a musica|musica anterior|volta a musica|volume/.test(n);
   }
   window.__zeusFixEhSpotify=ehSpotify;
+  var spotifySilencioAte=0;
   function falarJarvis(texto){
+    if(Date.now()<spotifySilencioAte)return; /* v14: Spotify sem fala, nao pausa */
     seguro('falar-jarvis',function(){
       if(texto&&'speechSynthesis' in window&&window.SpeechSynthesisUtterance)
         window.speechSynthesis.speak(new SpeechSynthesisUtterance(texto));
@@ -188,7 +191,7 @@
     if(/^curtidas?\b/.test(n))t='toca minhas curtidas no Spotify';
     if(/^playlist\b/.test(n))t='toca a '+t+' no Spotify';
     if(!/spotify/.test(semAcento(t)))t=t+' no Spotify';
-    status('comandando o Spotify…');
+    spotifySilencioAte=Date.now()+6000; calarTudo(); status('te esperando');
     var enviar=function(){
       return fetch(url()+'/comando',{method:'POST',
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
@@ -198,7 +201,7 @@
     var promessa=pareado()?enviar():pedirPareamento().then(function(ok){return ok?enviar():null;});
     promessa.then(function(r){
       var resp=(r&&r.resposta)||'Spotify nao respondeu agora, Danilo. Confere se ele ta aberto na conta e pede de novo.';
-      bolha('zeus',resp); if(!(r&&r.falar===false))falarJarvis(resp); status('te esperando');
+      bolha('zeus',resp); status('te esperando'); /* v14 nunca TTS em Spotify */
     });
   }
   window.__zeusFixSpotify=comandoSpotify;
@@ -312,7 +315,7 @@
     var nativo=function(quem,texto){
       texto=(texto||'').trim(); if(!texto)return;
       if(quem==='parcial'||quem==='interim'){mostrarInterim(texto+' …');return;}
-      cortarNativo();
+      if(!(quem==='me'&&ehSpotify(texto)))cortarNativo();
       limparInterim();
       if(quem!=='me')return; /* fala nativa: sem balao, sem voz */
       var agora=Date.now();
@@ -339,6 +342,8 @@
   var auto=false, gravando=false, rec=null, streamAtual=null;
   var interimEl=null, parcial='', utteranceAtiva=false;
   function mostrarInterim(txt){
+    txt=String(txt||'').trim();
+    if(!txt||/ouvindo/i.test(txt))return; /* v14 so palavras transcritas */
     seguro('interim',function(){
       var chat=document.getElementById('chat'); if(!chat)return;
       if(!interimEl){
@@ -388,16 +393,7 @@
       if(h)h.postMessage({acao:'ouvir',texto:''});
     });
   }
-  function interimOuvindo(){
-    var pontos=['',' .',' . .',' . . .'], i=0;
-    mostrarInterim('ouvindo você… fala começando com Zeus');
-    if(interimTimer)clearInterval(interimTimer);
-    interimTimer=setInterval(function(){
-      if(!nativoOuvindo){clearInterval(interimTimer);interimTimer=null;return;}
-      i=(i+1)%pontos.length;
-      mostrarInterim('ouvindo você'+pontos[i]+' fala começando com Zeus');
-    },600);
-  }
+  function interimOuvindo(){ /* v14 sem bolha/status ouvindo */ }
   function emergenciaNativa(){
     status('ouvindo você… pode falar');
     if(!nativoOuvindo){postNativo();nativoOuvindo=true;}
