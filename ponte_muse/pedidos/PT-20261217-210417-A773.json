@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-210417-A773",
+  "criado_em": "2026-12-17T21:04:17-03:00",
+  "criado_ts": 1797552257.3428829,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao GIGGLEUSDT #185 1797552257",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, GIGGLEUSDT): Spread de GIGGLEUSDT em 0.166% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 20.0,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "preco": 18.01,
+    "spread_pct": 0.1664355062413181,
+    "simbolo": "GIGGLEUSDT",
+    "lado": "SELL",
+    "gate": "spread",
+    "motivo": "Spread de GIGGLEUSDT em 0.166% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-GIGGLEUSDT-1797552232",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797552257,
+    "seq": 185
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
