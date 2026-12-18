@@ -1,0 +1,21 @@
+{
+  "job_id": "PT-20261218-012852-F089",
+  "criado_em": "2026-12-18T01:28:52-03:00",
+  "criado_ts": 1797568132.9936,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "estudo",
+  "pedido": "estudo Leitura de gráficos: suporte, resistência e rompimentos",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é um trader especialista em futuros e alavancagem controlada. Crie e acumule um guia prático e direto em português do Brasil sobre: Leitura de gráficos: suporte, resistência e rompimentos.\nFoque em leitura de gráficos, estrutura de mercado, pontos de entrada/saída, stop loss, alavancagem segura, impacto de taxas/funding no lucro líquido e prevenção de perdas excessivas.\nLições práticas extraídas dos próprios trades:\nPadrões POSITIVOS (repetir): BUY +0.4047 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1822 vol 2.11x funding +0.0037% RRliq 2.14x (vaga trocada de KITEUSDT)); BUY +0.1866 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.06226 vol 1.36x funding +0.0050% RRliq 2.33x (vaga trocada de UNIUSDT)); SELL +0.1603 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 44642.9 vol 1.41x funding +0.0079% RRliq 3.38x (vaga trocada de STXUSDT))\nAlertas NEGATIVOS (como NÃO agir): SELL -1.9641 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01826 vol 3.43x funding +0.0003% RRliq 3.38x (vaga trocada de GRASSUSDT)); SELL -2.3310 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.806 vol 1.52x funding -0.0132% RRliq 3.19x (vaga trocada de NIGHTUSDT)); SELL -0.1705 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 3.985 vol 1.34x funding +0.0100% RRliq 3.38x (vaga trocada de INJUSDT))\nHistórico BUY: 33 trades, acerto 55%, média -0.1656 USDT\nContexto atual e fontes diretas:\nBinance BTCUSDT: preço=45281.20 | var24h=2.739% | máx24h=46428.60 | mín24h=43911.60 | vol24h=3238067.7145 | Mark=45272.40000000 | FundingRate=+0.0100%\n",
+  "dados": {
+    "tema": "Leitura de gráficos: suporte, resistência e rompimentos",
+    "base_anterior": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +0.4047 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1822 vol 2.11x funding +0.0037% RRliq 2.14x (vaga trocada de KITEUSDT)); BUY +0.1866 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.06226 vol 1.36x funding +0.0050% RRliq 2.33x (vaga trocada de UNIUSDT)); SELL +0.1603 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 44642.9 vol 1.41x funding +0.0079% RRliq 3.38x (vaga trocada de STXUSDT))\nAlertas NEGATIVOS (como NÃO agir): SELL -1.9641 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01826 vol 3.43x funding +0.0003% RRliq 3.38x (vaga trocada de GRASSUSDT)); SELL -2.3310 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.806 vol 1.52x funding -0.0132% RRliq 3.19x (vaga trocada de NIGHTUSDT)); SELL -0.1705 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 3.985 vol 1.34x funding +0.0100% RRliq 3.38x (vaga trocada de INJUSDT))\nHistórico BUY: 33 trades, acerto 55%, média -0.1656 USDT",
+    "contexto": "Binance BTCUSDT: preço=45281.20 | var24h=2.739% | máx24h=46428.60 | mín24h=43911.60 | vol24h=3238067.7145 | Mark=45272.40000000 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "estudo:leitura_de_grficos_suport",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
