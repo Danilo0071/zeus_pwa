@@ -8,8 +8,6 @@ targets:
     type: application
     platform: iOS
     sources: [Zeus/Sources]
-    resources:
-      - Zeus/Resources/preview/index.html
     info:
       path: Zeus/Info.plist
       properties:
