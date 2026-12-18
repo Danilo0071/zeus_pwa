@@ -11,3 +11,11 @@ def test_previa_embutida_e_ponte_voz():
     assert "data:image/webp;base64," in html
     yml = (R/"ios/project.yml").read_text()
     assert "Zeus/Sources" in yml
+
+def test_remoto_com_fallback_e_icone():
+    cv=(R/"ios/Zeus/Sources/ContentView.swift").read_text()
+    assert "danilo0071.github.io/zeus_pwa/zeus-previa.html" in cv
+    assert "carregarLocal" in cv and "didFailProvisionalNavigation" in cv
+    assert (R/"zeus-previa.html").exists()
+    wf=(R/".github/workflows/build-zeus-ipa.yml").read_text()
+    assert "icon-1024.png" in wf and "preview.html|AppIcon" in wf
