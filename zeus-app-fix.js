@@ -1,4 +1,4 @@
-/* Zeus app fix v20 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v21 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV20)return; window.__zeusFixV20=true;
+  if(window.__zeusFixV21)return; window.__zeusFixV21=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -431,13 +431,29 @@
              ph.classList.toggle('listening',gravando);}
     });
   }
+  var repareoTentado=false;
+  function reparearUmaVez(){
+    if(repareoTentado)return; repareoTentado=true;
+    try{localStorage.removeItem('zeusAppToken');}catch(e){}
+    var eraAuto=auto; pararEscuta();
+    bolha('zeus','Danilo, minha ligacao com o servidor caiu no restart do bot. Cola o codigo novo que eu te mandei no Telegram (parear app) que eu volto a te ouvir.');
+    pedirPareamento().then(function(ok){
+      repareoTentado=false;
+      if(ok){auto=eraAuto;marcarBotoes();sessaoEscuta();}
+    });
+  }
+  window.__zeusFixReparear=reparearUmaVez;
   function transcrever(blob){
     return fetch(url()+'/stt',{method:'POST',
       headers:{'Content-Type':blob.type||'audio/mp4','X-Zeus-Token':token()},
       body:blob})
-      .then(function(r){return r.ok?r.json():null;})
+      .then(function(r){
+        if(r.status===403){window.__zeusFixSttErro='403 token invalido';reparearUmaVez();return null;}
+        if(!r.ok){window.__zeusFixSttErro='stt '+r.status;return null;}
+        return r.json();
+      })
       .then(function(d){return (d&&d.texto||'').trim();})
-      .catch(function(){return '';});
+      .catch(function(e){window.__zeusFixSttErro='rede '+(e&&e.message||e);return '';});
   }
   window.__zeusFixTranscrever=transcrever;
   /* v19: WAV PCM 16kHz mono codificado na pagina. O MediaRecorder do
@@ -506,10 +522,11 @@
       ['audio/mp4','audio/webm;codecs=opus','audio/webm'].forEach(function(m){
         if(!mime&&window.MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))mime=m;
       });
-      var nivel=0, ctx=null, ouviu=false, silencioDesde=0, inicioFala=0;
+      var nivel=0, ctx=null, ouviu=false, silencioDesde=0, inicioFala=0, ultimoTexto=0;
       var altoDesde=0, filaTranscricao=Promise.resolve();
       seguro('nivel',function(){
         ctx=new (window.AudioContext||window.webkitAudioContext)();
+        if(ctx.resume)ctx.resume();
         var src=ctx.createMediaStreamSource(stream);
         var an=ctx.createAnalyser(); an.fftSize=512; src.connect(an);
         var buf=new Uint8Array(an.frequencyBinCount);
@@ -527,7 +544,7 @@
         if(ctx&&ctx.suspend)try{ctx.suspend();}catch(e){}
       }
       function fecharFala(){
-        var texto=parcial.trim(); parcial=''; utteranceAtiva=false;
+        var texto=parcial.trim(); parcial=''; utteranceAtiva=false; ultimoTexto=0;
         limparInterim();
         if(texto){status('entendendo…');rotear(texto);}
         else if(!auto)bolha('zeus','Nao consegui transcrever agora, Danilo. Fala de novo ou escreve aqui embaixo.');
@@ -542,19 +559,24 @@
         rec.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data);};
         rec.onstop=function(){
           var tipo=(rec&&rec.mimeType)||mime||'audio/mp4';
-          var tinhaVoz=ouviu;
-          if(chunks.length&&tinhaVoz){
+          if(chunks.length){
             var blob=new Blob(chunks,{type:tipo});
-            filaTranscricao=filaTranscricao.then(function(){
+            if(blob.size>500)filaTranscricao=filaTranscricao.then(function(){
               return transcrever(blob).then(function(txt){
-                if(txt){
+                txt=(txt||'').trim();
+                var norm=semAcento(txt).replace(/[^a-z ]/g,'').trim();
+                if(norm==='zeus danilo spotify amado batista ipatinga')txt='';
+                if(txt&&!parcial.endsWith(txt)){
                   parcial=(parcial+' '+txt).trim();
+                  ouviu=true; utteranceAtiva=true; ultimoTexto=Date.now();
+                  if(!inicioFala)inicioFala=Date.now();
                   mostrarInterim(parcial+' …');
                 }
               });
             });
           }
-          var silencioLongo=ouviu&&silencioDesde&&Date.now()-silencioDesde>1500;
+          var silencioLongo=(ouviu&&silencioDesde&&Date.now()-silencioDesde>1500)
+            ||(parcial&&ultimoTexto&&Date.now()-ultimoTexto>4500);
           var falaLonga=utteranceAtiva&&inicioFala&&Date.now()-inicioFala>25000;
           if(silencioLongo||falaLonga){
             ouviu=false; silencioDesde=0; inicioFala=0;
@@ -574,7 +596,7 @@
                 status('ouvindo você… pode falar');}}
             else altoDesde=0;
           }
-          if(nivel>0.045&&!falando()){
+          if(nivel>0.012&&!falando()){
             if(!ouviu){ouviu=true;utteranceAtiva=true;inicioFala=agora;}
             silencioDesde=0;
           }else if(ouviu&&!silencioDesde&&!falando()){
@@ -606,7 +628,7 @@
     return fetch(url()+'/saude',{headers:{'X-Zeus-Token':token()}})
       .then(function(r){
         if(r.ok)return true;
-        if(r.status===403){try{localStorage.removeItem('zeusAppToken');}catch(e){}}
+        if(r.status===403)reparearUmaVez();
         return false;
       })
       .catch(function(){return false;});
@@ -623,13 +645,13 @@
     if(auto){pararEscuta();return;}
     if(!pareado()){pedirPareamento().then(function(ok){
       if(ok){auto=true;marcarBotoes();sessaoEscuta();}});return;}
-    auto=true; marcarBotoes(); sessaoEscuta();
+    auto=true; marcarBotoes(); sessaoEscuta(); validarToken();
   }
   function tocarMic(){liberarAudio();
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
     if(!pareado()){pedirPareamento().then(function(ok){if(ok)sessaoEscuta();});return;}
-    auto=false; sessaoEscuta();
+    auto=false; sessaoEscuta(); validarToken();
   }
   seguro('toques',function(){
     var ultimoToque=0;
