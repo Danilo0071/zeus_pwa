@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-134054-DB32",
+  "criado_em": "2026-12-18T13:40:54-03:00",
+  "criado_ts": 1797612054.0339806,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega BRUSDT #54 1797612054",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, BRUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "BRUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 0.821124,
+    "trava_stop_usdt": 0.362822,
+    "pnl_marcado_liquido_posicao_usdt": 0.27486468,
+    "buffer_entrega_usdt": 0.110379,
+    "devolucao_pico_usdt": 0.546259,
+    "divergencia_trava_usdt": -0.087957,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797612054,
+    "seq": 54
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
