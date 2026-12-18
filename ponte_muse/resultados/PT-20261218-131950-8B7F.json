@@ -1,0 +1,11 @@
+{
+  "job_id": "PT-20261218-131950-8B7F",
+  "status": "ok",
+  "missao": "evento_trade",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "destravar": false,
+    "motivo": "leque 2/2 ENA+SOL confirmar"
+  }
+}
