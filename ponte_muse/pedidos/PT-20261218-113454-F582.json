@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-113454-F582",
+  "criado_em": "2026-12-18T11:34:54-03:00",
+  "criado_ts": 1797604494.4971063,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ARKUSDT #4 1797604494",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ARKUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: ARKUSDT,ADAUSDT (armar plano na zona atual): SELL JASMYUSDT preco_demo 0.002758 zona 0.00269055-0.00270945 dist +1.79% | SELL SUIUSDT preco",
+  "dados": {
+    "preco": null,
+    "simbolo": "ARKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: ARKUSDT,ADAUSDT (armar plano na zona atual): SELL JASMYUSDT preco_demo 0.002758 zona 0.00269055-0.00270945 dist +1.79% | SELL SUIUSDT preco_demo 0.5645 zona 0.555947-0.559853 dist +0.83%",
+    "job_id": "PLANO-ARKUSDT-1797604465",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797604494,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

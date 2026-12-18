@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-130346-7DBC",
+  "criado_em": "2026-12-18T13:03:46-03:00",
+  "criado_ts": 1797609826.1766484,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega SOLUSDT #10 1797609826",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, SOLUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 1.097494,
+    "trava_stop_usdt": 0.375246,
+    "pnl_marcado_liquido_posicao_usdt": 0.41339679004785995,
+    "buffer_entrega_usdt": 0.156971,
+    "devolucao_pico_usdt": 0.684097,
+    "divergencia_trava_usdt": 0.038151,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797609826,
+    "seq": 10
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

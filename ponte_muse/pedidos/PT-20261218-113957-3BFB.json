@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-113957-3BFB",
+  "criado_em": "2026-12-18T11:39:57-03:00",
+  "criado_ts": 1797604797.8152297,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ADAUSDT #7 1797604797",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ADAUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: ADAUSDT (armar plano na zona atual): SELL JASMYUSDT preco_demo 0.00276 zona 0.0027902-0.0028098 dist +1.09%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ADAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: ADAUSDT (armar plano na zona atual): SELL JASMYUSDT preco_demo 0.00276 zona 0.0027902-0.0028098 dist +1.09%",
+    "job_id": "PLANO-ADAUSDT-1797604785",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797604797,
+    "seq": 7
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

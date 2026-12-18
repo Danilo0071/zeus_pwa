@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261218-134018-0496",
+  "criado_em": "2026-12-18T13:40:18-03:00",
+  "criado_ts": 1797612018.1877997,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven BRUSDT #53 1797612018",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, BRUSDT): ",
+  "dados": {
+    "simbolo": "BRUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.7871430239999999,
+    "stop_usdt": 0.3628224,
+    "r_usdt": 3.628224,
+    "pico_pnl": 0.787143,
+    "evento": "breakeven",
+    "ts": 1797612018,
+    "seq": 53
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

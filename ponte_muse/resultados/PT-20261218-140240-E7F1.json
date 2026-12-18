@@ -1,0 +1,9 @@
+{
+  "acao": "ACEITAR",
+  "vaga": {
+    "par": "STRKUSDT",
+    "motivo": "Score +4, RR líquido 2.02x, stop 2.08% e TP 4.50%; queda de 1.58% em 24h sem esticar e volume 1.01x."
+  },
+  "motivo": "STRKUSDT é o candidato mais equilibrado: melhor RR líquido, risco contido e funding de -0.0123%/8h favorável ao long.",
+  "destravar": true
+}

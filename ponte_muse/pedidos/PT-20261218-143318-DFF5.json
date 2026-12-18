@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261218-143318-DFF5",
+  "criado_em": "2026-12-18T14:33:18-03:00",
+  "criado_ts": 1797615198.068488,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven SOLUSDT #77 1797615198",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, SOLUSDT): ",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.75891892873808,
+    "stop_usdt": 0.36302340000000005,
+    "r_usdt": 3.630234,
+    "pico_pnl": 0.758919,
+    "evento": "breakeven",
+    "ts": 1797615198,
+    "seq": 77
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

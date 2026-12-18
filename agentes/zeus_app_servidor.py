@@ -1,11 +1,14 @@
 """Servidor do app Zeus: Spotify + conectores ja com chave, via bot.
 
 Roda no processo do bot (SERVER_PORT), thread separada, sem tocar trader.
-Segredos ficam no env do bot; app autentica com ZEUS_APP_TOKEN guardado
-so no aparelho (localStorage), nunca na pagina publica/GitHub.
-Sem token/porta: fail-closed.
+Segredos ficam no env do bot. Pareamento: codigo temporario de 6 digitos
+gerado so no Telegram autorizado (uso unico, 5 min, 5 tentativas); o app
+troca o codigo em POST /parear por um token proprio, guardado so no
+aparelho (localStorage). No servidor ficam so hashes dos tokens.
+ZEUS_APP_TOKEN do env continua aceito (compatibilidade). Sem SERVER_PORT:
+fail-closed. Token nunca vai pra pagina publica/GitHub/chat.
 """
-import json, os, threading
+import asyncio, hashlib, hmac, json, os, secrets, threading, time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -47,21 +50,346 @@ def executar_comando(texto, spotify_comando=None):
     if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula")):
         if spotify_comando is None:
             return {"resposta": "Spotify ainda nao ligado no servidor.", "acao": "spotify_sem_cliente"}
-        if "pausa" in low: acao, arg = "pausar", ""
-        elif "continua" in low: acao, arg = "continuar", ""
-        elif "pula" in low or "proxima" in low or "pr\u00f3xima" in low: acao, arg = "proxima", ""
+        if "volume" in low:
+            # Volume do Spotify (nao da voz): aumenta/baixa, volume 50,
+            # "20 por cento". Bot ja executa volume*; faltava rotear aqui.
+            import re as _re
+            _num = _re.search(r"(\d{1,3})", low)
+            if "por cento" in low or "%" in low:
+                acao = "volume_menos_pontos" if any(
+                    p in low for p in ("baixa", "diminui", "reduz")) else "volume_mais_pontos"
+                arg = _num.group(1) if _num else "10"
+            elif any(p in low for p in ("aumenta", "sobe", "mais alto")):
+                acao, arg = "volume_mais", (_num.group(1) if _num else "")
+            elif any(p in low for p in ("baixa", "diminui", "reduz", "mais baixo")):
+                acao, arg = "volume_menos", (_num.group(1) if _num else "")
+            elif _num:
+                acao, arg = "volume", _num.group(1)
+            else:
+                acao, arg = "volume_mais", ""
+        elif "album" in low or "\u00e1lbum" in low or " cd" in low or low.startswith("cd ") or "disco" in low:
+            # Album/CD ANTES de troca/volta/pula: "troca o CD do X" e
+            # trocar de CD, nao proxima faixa. E o arg vai LIMPO: o bot
+            # busca pelo nome; frase inteira ("toca o cd do amado
+            # batista") nao casava album nenhum e o CD nao trocava.
+            import re as _re2
+            _m = _re2.search(r"(?i)\b(?:cd|album|\u00e1lbum|disco)\b\s*(?:do|da|de|dos|das)?\s*(.*)$", t)
+            arg = (_m.group(1) if _m else t)
+            arg = _re2.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", arg).strip(" .,!?")
+            acao = "album"
         elif "curtida" in low: acao, arg = "curtidas", ""
-        elif "playlist" in low: acao, arg = "playlist", t
-        elif "album" in low or "\u00e1lbum" in low: acao, arg = "album", t
-        else: acao, arg = "tocar", t
-        return {"resposta": str(spotify_comando(acao, arg)), "acao": "spotify_" + acao}
+        elif "playlist" in low or "pasta" in low:
+            import re as _re3
+            _m = _re3.search(r"(?i)\b(?:playlist|pasta)\b\s*(?:do|da|de|dos|das)?\s*(.*)$", t)
+            arg = (_m.group(1) if _m else t)
+            arg = _re3.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", arg).strip(" .,!?")
+            acao = "playlist"
+        elif "pausa" in low and "nao pausa" not in low and "n\u00e3o pausa" not in low:
+            # Pausar SO quando ele pede pausa. Nenhum outro comando
+            # pode cair aqui (era o Spotify "fechando"/pausando sozinho).
+            acao, arg = "pausar", ""
+        elif "continua" in low: acao, arg = "continuar", ""
+        elif "pula" in low or "proxima" in low or "pr\u00f3xima" in low or "troca a musica" in low or "troca a m\u00fasica" in low or "troca de musica" in low: acao, arg = "proxima", ""
+        elif "anterior" in low or "volta a musica" in low or "volta a m\u00fasica" in low or low.startswith("volta"): acao, arg = "anterior", ""
+        else:
+            # Tocar com termo limpo: sem verbo, sem "no Spotify".
+            import re as _re4
+            arg = _re4.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", t).strip()
+            arg = _re4.sub(r"(?i)^(toca|coloca|poe|p\u00f5e|bota|quero ouvir|ouvir)\s+", "", arg).strip(" .,!?")
+            acao = "tocar"
+        # falar=False: resposta falada no mesmo iPhone interrompe/pausa
+        # o Spotify (sessao de audio). Comando de Spotify responde so
+        # em texto/status; a voz do Zeus nao pode pausar a musica.
+        resultado = spotify_comando(acao, arg)
+        if isinstance(resultado, dict):
+            return {"resposta": str(resultado.get("resposta") or resultado.get("texto") or ""),
+                    "acao": "spotify_" + acao, "falar": False,
+                    "capa": resultado.get("capa") or resultado.get("imagem") or "",
+                    "volume": resultado.get("volume")}
+        return {"resposta": str(resultado),
+                "acao": "spotify_" + acao, "falar": False}
     return {"resposta": None, "acao": "previa"}
+
+VOZ_JARVIS = "pt-BR-AntonioNeural"  # mesma voz grave dos clipes
+PROSODIA_JARVIS = {"pitch": "-8Hz", "rate": "+8%", "volume": "+60%"}  # v24 Jarvis rapido/claro; volume maximo seguro (Danilo 18/12: voz baixa)
+
+def sintetizar_jarvis(texto):
+    """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
+    Sem fallback pra outra voz: falhou, levanta e o app usa clipe."""
+    import edge_tts
+    async def _gerar():
+        partes = []
+        com = edge_tts.Communicate((texto or "")[:1200], VOZ_JARVIS, **PROSODIA_JARVIS)
+        async for pedaco in com.stream():
+            if pedaco.get("type") == "audio":
+                partes.append(pedaco["data"])
+        return b"".join(partes)
+    audio = asyncio.run(_gerar())
+    if not audio:
+        raise RuntimeError("tts vazio")
+    return audio
+
+
+def _formato_audio(audio, mime=""):
+    """Extensao/MIME pelo CONTEUDO, nao pelo rotulo. v19: a pagina manda
+    WAV PCM; antes ext era mp4-ou-webm e WAV/mp4-fragmentado do
+    WKWebView ia rotulado errado pro Groq, que devolvia vazio/erro e
+    a bolha ficava so '...'. Sniff resolve qualquer origem."""
+    a = audio or b""
+    if a[:4] == b"RIFF" and a[8:12] == b"WAVE":
+        return "wav", "audio/wav"
+    if a[4:8] == b"ftyp":
+        return "m4a", "audio/mp4"
+    if a[:4] == b"\x1aE\xdf\xa3":
+        return "webm", "audio/webm"
+    if a[:4] == b"OggS":
+        return "ogg", "audio/ogg"
+    if a[:4] == b"fLaC":
+        return "flac", "audio/flac"
+    if a[:3] == b"ID3" or a[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "mp3", "audio/mpeg"
+    m = str(mime or "").split(";")[0].strip().lower()
+    mapa = {"audio/wav": ("wav", "audio/wav"), "audio/x-wav": ("wav", "audio/wav"),
+            "audio/mp4": ("m4a", "audio/mp4"), "audio/mpeg": ("mp3", "audio/mpeg"),
+            "audio/webm": ("webm", "audio/webm"), "audio/ogg": ("ogg", "audio/ogg")}
+    return mapa.get(m, ("wav", "audio/wav"))
+
+def transcrever(audio, mime="audio/wav"):
+    """Audio do telefoninho -> texto pt-BR (Groq Whisper, chave so no env).
+    Sem chave/erro: levanta; o app avisa e pede pra repetir."""
+    import urllib.error, urllib.request, uuid
+    chave = os.getenv("GROQ_API_KEY", "").strip()
+    if not chave:
+        raise RuntimeError("sem GROQ_API_KEY")
+    if not audio or len(audio) < 1000:
+        return ""
+    ext, tipo = _formato_audio(audio, mime)
+    fronteira = uuid.uuid4().hex
+    partes = []
+    def campo(nome, valor):
+        partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"" + nome + "\"\r\n\r\n" + valor + "\r\n").encode())
+    campo("model", "whisper-large-v3-turbo")
+    campo("language", "pt")
+    campo("temperature", "0")
+    campo("prompt", "Transcreva em portugues brasileiro. Zeus, Danilo, Spotify, Amado Batista, Ipatinga.")
+    campo("response_format", "json")
+    partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala." + ext + "\"\r\nContent-Type: " + tipo + "\r\n\r\n").encode())
+    partes.append(audio)
+    partes.append(("\r\n--" + fronteira + "--\r\n").encode())
+    url_groq = os.getenv("GROQ_STT_URL", "").strip() or "https://api.groq.com/openai/v1/audio/transcriptions"
+    # Cloudflare na frente do Groq barra UA padrao do urllib (403 code 1010);
+    # headers de navegador real passam.
+    req = urllib.request.Request(
+        url_groq, data=b"".join(partes), method="POST",
+        headers={"Authorization": "Bearer " + chave,
+                 "Content-Type": "multipart/form-data; boundary=" + fronteira,
+                 "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                               "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 "
+                               "Mobile/15E148 Safari/604.1",
+                 "Accept": "application/json, text/plain, */*",
+                 "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            dados = json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        detalhe = e.read()[:300].decode("utf-8", "replace")
+        print("stt groq", e.code, ext, tipo, len(audio), detalhe, flush=True)
+        raise RuntimeError("groq %s %s" % (e.code, detalhe[:160]))
+    return str(dados.get("text") or "").strip()
+
+
+# --- Conversa natural (item 1): memoria -> web -> LLM, aprendendo ---
+_PERSONA_ZEUS = (
+    "Voce e o Zeus, criado pelo Danilo: voz de Jarvis do Olimpo, direto, "
+    "um pouco arrogante, nunca mente em fato objetivo. Responda em portugues "
+    "brasileiro falado, curto e natural como conversa, sem lista, sem link "
+    "se nao pedirem, so a informacao pedida. Chame o Danilo pelo nome as vezes.")
+
+def _chave_conversa(texto):
+    import re as _re, unicodedata as _ud
+    norm = _ud.normalize("NFKD", (texto or "").lower())
+    norm = "".join(c for c in norm if not _ud.combining(c))
+    norm = _re.sub(r"[^a-z0-9 ]+", " ", norm)
+    norm = " ".join(norm.split())
+    return "memoria/conversa/" + hashlib.sha256(norm.encode()).hexdigest()[:32] + ".json", norm
+
+def _r2():
+    try:
+        from agentes import zeus_r2_espelho as _m
+        return _m
+    except Exception:
+        try:
+            import zeus_r2_espelho as _m
+            return _m
+        except Exception:
+            return None
+
+def _memoria_ler(chave):
+    """R2 primeiro (95/5); B2 e espelho/fonte via backfill do bot."""
+    r2 = _r2()
+    if r2 is None:
+        return None
+    try:
+        estado, dados = r2.baixar(chave)
+        if estado == "ok" and dados:
+            return json.loads(dados.decode("utf-8", "replace"))
+    except Exception:
+        pass
+    return None
+
+def _memoria_salvar(chave, obj):
+    r2 = _r2()
+    if r2 is None:
+        return False
+    try:
+        return bool(r2.espelhar_put(chave, json.dumps(obj, ensure_ascii=False).encode(),
+                                    ctype="application/json"))
+    except Exception:
+        return False
+
+def _http_json(url, dados, headers, timeout=12):
+    import urllib.request
+    req = urllib.request.Request(url, data=json.dumps(dados).encode(), method="POST",
+                                 headers=dict(headers, **{"Content-Type": "application/json"}))
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read() or b"{}")
+
+def _buscar_web(pergunta):
+    chave = os.getenv("TAVILY_API_KEY", "").strip()
+    if not chave:
+        return ""
+    try:
+        d = _http_json("https://api.tavily.com/search",
+                       {"api_key": chave, "query": pergunta, "max_results": 2,
+                        "include_answer": True, "search_depth": "basic"}, {})
+        resposta = str(d.get("answer") or "").strip()
+        if resposta:
+            return resposta[:700]
+        trechos = [str(r.get("content") or "").strip() for r in (d.get("results") or [])]
+        return " ".join(t for t in trechos if t)[:700]
+    except Exception:
+        return ""
+
+def _llm(prompt):
+    chave = os.getenv("GEMINI_API_KEY", "").strip()
+    if not chave:
+        return ""
+    modelo = os.getenv("GEMINI_MODEL", "").strip() or "gemini-2.0-flash"
+    try:
+        d = _http_json(
+            "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
+            % (modelo, chave),
+            {"contents": [{"parts": [{"text": prompt}]}],
+             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 220}}, {})
+        partes = d["candidates"][0]["content"]["parts"]
+        return "".join(str(x.get("text") or "") for x in partes).strip()[:900]
+    except Exception:
+        return ""
+
+def conversar(texto):
+    """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
+    Aprende: salva caminho/resposta pra proxima ser rapida sem web/LLM."""
+    t = (texto or "").strip()
+    if not t:
+        return {"resposta": None, "fonte": None}
+    chave, norm = _chave_conversa(t)
+    salvo = _memoria_ler(chave)
+    if salvo and salvo.get("resposta"):
+        return {"resposta": salvo["resposta"], "fonte": "memoria", "aprendeu": False}
+    web = _buscar_web(t)
+    if web:
+        # v25 latencia: resposta da web direto (reescrita LLM custava
+        # segundos); persona fica no LLM quando web nao resolve.
+        resposta = web
+        fonte = "web"
+    else:
+        resposta = _llm(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
+        fonte = "llm"
+    if not resposta:
+        return {"resposta": None, "fonte": None}
+    aprendeu = _memoria_salvar(chave, {"pergunta": t, "norm": norm,
+                                       "resposta": resposta, "fonte": fonte,
+                                       "ts": int(time.time())})
+    return {"resposta": resposta, "fonte": fonte, "aprendeu": bool(aprendeu)}
+
+# --- Pareamento seguro (codigo temporario -> token do aparelho) ---
+_PAREAR = {"hash": "", "expira": 0.0, "tentativas": 0}
+_TOKENS_HASH = set()
+_LOCK = threading.Lock()
+CODIGO_TTL_SEG = 300
+CODIGO_MAX_TENTATIVAS = 5
+
+def _hash(valor):
+    return hashlib.sha256(str(valor).encode()).hexdigest()
+
+def _arquivo_tokens():
+    return os.getenv("ZEUS_APP_TOKENS_FILE", "").strip() or os.path.join(
+        os.path.expanduser("~"), ".zeus_app_tokens.json")
+
+def _carregar_tokens():
+    try:
+        with open(_arquivo_tokens()) as f:
+            dados = json.load(f)
+        if isinstance(dados, list):
+            _TOKENS_HASH.update(str(x) for x in dados if x)
+    except Exception:
+        pass
+
+def _salvar_tokens():
+    try:
+        caminho = _arquivo_tokens()
+        tmp = caminho + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(sorted(_TOKENS_HASH), f)
+        os.replace(tmp, caminho)
+    except Exception:
+        pass  # token vale na memoria do processo; parear de novo se cair
+
+def gerar_codigo_pareamento():
+    """Codigo de 6 digitos, uso unico. Quem chama e o bot, so depois do
+    gate do chat autorizado do Telegram. O codigo nunca e logado."""
+    codigo = "%06d" % secrets.randbelow(1000000)
+    with _LOCK:
+        _PAREAR.update(hash=_hash(codigo), expira=time.time() + CODIGO_TTL_SEG,
+                       tentativas=0)
+    return codigo
+
+def parear(codigo):
+    """Troca codigo valido por token do aparelho; None se invalido."""
+    codigo = str(codigo or "").strip()
+    with _LOCK:
+        if not _PAREAR["hash"] or time.time() > _PAREAR["expira"]:
+            _PAREAR.update(hash="", tentativas=0)
+            return None
+        _PAREAR["tentativas"] += 1
+        if _PAREAR["tentativas"] > CODIGO_MAX_TENTATIVAS:
+            _PAREAR.update(hash="", tentativas=0)
+            return None
+        if not hmac.compare_digest(_hash(codigo), _PAREAR["hash"]):
+            return None
+        _PAREAR.update(hash="", tentativas=0)  # uso unico
+        token = secrets.token_urlsafe(32)
+        _carregar_tokens()
+        _TOKENS_HASH.add(_hash(token))
+        _salvar_tokens()
+        return token
+
+def token_valido(token, token_env=""):
+    token = str(token or "")
+    if not token:
+        return False
+    if token_env and hmac.compare_digest(token, token_env):
+        return True
+    with _LOCK:
+        _carregar_tokens()
+        return _hash(token) in _TOKENS_HASH
 
 def iniciar(spotify_comando=None, porta=None, token=None):
     token = (token or os.getenv("ZEUS_APP_TOKEN", "")).strip()
     porta = int(porta or os.getenv("SERVER_PORT") or 0)
-    if not token or not porta:
+    if not porta:
         return None
+    _carregar_tokens()
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def _cors(self):
@@ -71,7 +399,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
         def do_OPTIONS(self):
             self.send_response(204); self._cors(); self.end_headers()
         def _auth(self):
-            return self.headers.get("X-Zeus-Token") == token
+            return token_valido(self.headers.get("X-Zeus-Token"), token)
         def _json(self, obj, code=200):
             out = json.dumps(obj).encode()
             self.send_response(code); self._cors()
@@ -86,11 +414,38 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"ok": True, "conectores": status_conectores()})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
-            if self.path != "/comando" or not self._auth():
-                return self._json({"erro": "nao autorizado"}, 403)
+            if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa"):
+                return self._json({"erro": "rota"}, 404)
             n = int(self.headers.get("Content-Length") or 0)
-            try: dados = json.loads(self.rfile.read(n) or b"{}")
+            bruto = self.rfile.read(n) if n else b""
+            if self.path == "/stt":
+                if not self._auth():
+                    return self._json({"erro": "nao autorizado"}, 403)
+                try:
+                    texto = transcrever(bruto, self.headers.get("Content-Type", "audio/mp4"))
+                except Exception as e:
+                    return self._json({"erro": "stt", "detalhe": str(e)[:200]}, 502)
+                return self._json({"texto": texto})
+            try: dados = json.loads(bruto or b"{}")
             except Exception: dados = {}
+            if self.path == "/parear":
+                novo = parear(dados.get("codigo", ""))
+                if not novo:
+                    return self._json({"erro": "codigo invalido ou expirado"}, 403)
+                return self._json({"ok": True, "token": novo})
+            if not self._auth():
+                return self._json({"erro": "nao autorizado"}, 403)
+            if self.path == "/tts":
+                try:
+                    audio = sintetizar_jarvis(dados.get("texto", ""))
+                except Exception:
+                    return self._json({"erro": "tts"}, 502)
+                self.send_response(200); self._cors()
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(audio)))
+                self.end_headers(); self.wfile.write(audio); return
+            if self.path == "/conversa":
+                return self._json(conversar(dados.get("texto", "")))
             return self._json(executar_comando(dados.get("texto", ""), spotify_comando))
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()

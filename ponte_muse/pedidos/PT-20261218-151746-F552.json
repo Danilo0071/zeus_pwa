@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261218-151746-F552",
+  "criado_em": "2026-12-18T15:17:46-03:00",
+  "criado_ts": 1797617866.4979856,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven XRPUSDT #1 1797617866",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, XRPUSDT): ",
+  "dados": {
+    "simbolo": "XRPUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.7888672399999999,
+    "stop_usdt": 0.37557100000000004,
+    "r_usdt": 3.75571,
+    "pico_pnl": 0.788867,
+    "evento": "breakeven",
+    "ts": 1797617866,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

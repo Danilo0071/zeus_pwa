@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-180750-43DE",
+  "criado_em": "2026-12-18T18:07:50-03:00",
+  "criado_ts": 1797628070.4275424,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XRPUSDT #63 1797628070",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XRPUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: XRPUSDT (armar plano na zona atual): SELL JASMYUSDT preco_demo 0.002786 zona 0.0027902-0.0028098 dist +0.15%",
+  "dados": {
+    "preco": null,
+    "simbolo": "XRPUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: XRPUSDT (armar plano na zona atual): SELL JASMYUSDT preco_demo 0.002786 zona 0.0027902-0.0028098 dist +0.15%",
+    "job_id": "PLANO-XRPUSDT-1797628057",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797628070,
+    "seq": 63
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

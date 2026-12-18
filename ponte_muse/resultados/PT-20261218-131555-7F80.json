@@ -1,0 +1,11 @@
+{
+  "job_id": "PT-20261218-131555-7F80",
+  "status": "ok",
+  "missao": "vigia",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "destravar": false,
+    "motivo": "sem setup claro segunda vaga confirmar"
+  }
+}

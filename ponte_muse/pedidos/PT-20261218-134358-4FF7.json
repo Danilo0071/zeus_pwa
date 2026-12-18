@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261218-134358-4FF7",
+  "criado_em": "2026-12-18T13:43:58-03:00",
+  "criado_ts": 1797612238.8154366,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial SOLUSDT #59 1797612238",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, SOLUSDT): ",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "qtd_executado": 2.7,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.67816323229509,
+    "fracao_restante": 0.5009242144177449,
+    "stop_usdt": 0.8518742236598891,
+    "evento": "parcial",
+    "ts": 1797612238,
+    "seq": 59
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

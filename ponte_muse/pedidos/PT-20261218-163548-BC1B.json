@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-163548-BC1B",
+  "criado_em": "2026-12-18T16:35:48-03:00",
+  "criado_ts": 1797622548.6047544,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop TRUMPUSDT #20 1797622548",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, TRUMPUSDT): STOP_LOSS — pnl líquido -1.9299 <= stop -1.8803 USDT",
+  "dados": {
+    "simbolo": "TRUMPUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.9299 <= stop -1.8803 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.92992534066012,
+    "preco_saida": 0.75615732,
+    "qtd": 406.13,
+    "evento": "stop",
+    "ts": 1797622548,
+    "seq": 20
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
