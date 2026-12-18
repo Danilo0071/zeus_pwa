@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261218-101737-37CC",
+  "criado_em": "2026-12-18T10:17:37-03:00",
+  "criado_ts": 1797599857.6489995,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial BTCUSDT #517 1797599857",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, BTCUSDT): ",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "qtd_executado": 0.0033,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.775053873792222,
+    "fracao_restante": 0.5074626865671642,
+    "stop_usdt": 1.0189531044776121,
+    "evento": "parcial",
+    "ts": 1797599857,
+    "seq": 517
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
