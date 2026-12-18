@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261218-132958-C1BC",
+  "criado_em": "2026-12-18T13:29:58-03:00",
+  "criado_ts": 1797611398.4607365,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada BRUSDT #52 1797611398",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, BRUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.3522 vol 1.07x funding +0.0138% RRliq 2.54x (vaga trocada de ENAUSDT)",
+  "dados": {
+    "simbolo": "BRUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.3522,
+    "qtd": 632.0,
+    "margem_usdt": 111.2952,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.63,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.3522 vol 1.07x funding +0.0138% RRliq 2.54x (vaga trocada de ENAUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797611398,
+    "seq": 52
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
