@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-005345-B854",
+  "criado_em": "2026-12-18T00:53:45-03:00",
+  "criado_ts": 1797566025.6676354,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo XRPUSDT #333 1797566025",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, XRPUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "XRPUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -1.407075758,
+    "stop_usdt": -1.87621,
+    "r_usdt": 3.752419,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797566025,
+    "seq": 333
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
