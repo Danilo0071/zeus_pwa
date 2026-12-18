@@ -1,4 +1,4 @@
-/* Zeus app fix v8 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v9 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV8)return; window.__zeusFixV8=true;
+  if(window.__zeusFixV9)return; window.__zeusFixV9=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -496,11 +496,17 @@
       .catch(function(){return false;});
   }
   window.__zeusFixValidarToken=validarToken;
+  function temPonteNativa(){
+    try{return !!(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus);}catch(e){return false;}
+  }
+  window.__zeusFixTemPonteNativa=temPonteNativa;
   function tocarTelefone(){
-    if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');
-      if(!gravando)sessaoEscuta();return;} /* barge-in pelo toque */
+    if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');return;}
     calarTudo();
     if(auto){pararEscuta();return;}
+    /* Mic da pagina barrado no WKWebView (provado no iPhone): escuta e
+       pela ponte nativa, wake 'Zeus'. Sem pedir codigo so pra ouvir. */
+    if(temPonteNativa()){auto=true;marcarBotoes();emergenciaNativa();return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=true;marcarBotoes();sessaoEscuta();return;}
@@ -511,6 +517,7 @@
   function tocarMic(){
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
+    if(temPonteNativa()){auto=false;emergenciaNativa();return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=false;sessaoEscuta();return;}
@@ -567,6 +574,55 @@
         rotear(v);
       });
     },true);
+  });
+
+  /* Trade real: painel/snapshot.json do repo (Pages, mesma origem),
+     atualiza so o texto do card a cada 30s. Nao remove elemento, nao
+     toca em botao nenhum; falha de rede mantem o ultimo valor real. */
+  function fmtBR(n,casas){
+    var v=Number(n); if(!isFinite(v))return '--';
+    return v.toLocaleString('pt-BR',{minimumFractionDigits:casas,maximumFractionDigits:casas});
+  }
+  function aplicarTrade(d){
+    if(!d||typeof d!=='object')return false;
+    var card=document.querySelector('.trade'); if(!card)return false;
+    var saldo=Number(d.saldo), liq=Number(d.liquido_dia);
+    var meta=Number(d.meta_dia&&d.meta_dia.meta_dia); if(!isFinite(meta)||meta<=0)meta=15;
+    var pos=Array.isArray(d.posicoes)?d.posicoes:(d.posicao?[d.posicao]:[]);
+    var vs=card.querySelectorAll('.trade-grid .v');
+    if(vs.length>=3&&isFinite(saldo)&&isFinite(liq)){
+      vs[0].innerHTML=fmtBR(saldo,2)+' <small>USDT</small>';
+      vs[1].textContent=(liq>=0?'+US$ ':'-US$ ')+fmtBR(Math.abs(liq),2);
+      vs[1].className='v '+(liq>=0?'up':'down');
+      var falta=Math.max(0,meta-liq);
+      vs[2].textContent=liq>=meta?'meta batida':'US$ '+fmtBR(falta,2);
+    }
+    var live=card.querySelector('.live');
+    if(live)live.innerHTML='<span class="dot-live"></span> ao vivo · painel real';
+    var posEl=card.querySelector('.pos');
+    if(posEl){
+      var txt=pos.length?pos.map(function(p){
+        return String(p.simbolo||'').replace(/USDT$/,'')+' '+String(p.lado||'');
+      }).join(' + ')+' · '+pos.length+' de 2 posições':'sem posição · 0 de 2 posições';
+      var pill=pos.length?'ABERTA':'AGUARDANDO';
+      posEl.innerHTML='<span><b></b></span><span class="pill"></span>';
+      posEl.querySelector('b').textContent=txt;
+      posEl.querySelector('.pill').textContent=pill;
+    }
+    window.__zeusFixTrade=d;
+    return true;
+  }
+  window.__zeusFixAplicarTrade=aplicarTrade;
+  function atualizarTrade(){
+    return fetch('painel/snapshot.json?t='+Date.now(),{cache:'no-store'})
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(d){return aplicarTrade(d);})
+      .catch(function(){return false;});
+  }
+  window.__zeusFixAtualizarTrade=atualizarTrade;
+  seguro('trade-real',function(){
+    atualizarTrade();
+    setInterval(function(){seguro('trade-30s',atualizarTrade);},30000);
   });
   window.__zeusFixEstado=function(){return {auto:auto,gravando:gravando,pareado:pareado()};};
 })();
