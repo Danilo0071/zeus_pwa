@@ -1,4 +1,4 @@
-/* Zeus app fix v10 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v11 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV10)return; window.__zeusFixV10=true;
+  if(window.__zeusFixV11)return; window.__zeusFixV11=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -303,12 +303,15 @@
   seguro('ponte-nativa',function(){
     var nativo=function(quem,texto){
       texto=(texto||'').trim(); if(!texto)return;
+      if(quem==='parcial'||quem==='interim'){mostrarInterim(texto+' …');return;}
       cortarNativo();
+      limparInterim();
       if(quem!=='me')return; /* fala nativa: sem balao, sem voz */
       var agora=Date.now();
       if(texto===ultimoMe&&agora-ultimoMeTs<4000)return;
       ultimoMe=texto; ultimoMeTs=agora;
       rotear(texto);
+      if(auto)interimOuvindo();
     };
     try{
       Object.defineProperty(window,'zeusNativo',{
@@ -365,15 +368,39 @@
       .then(function(d){return (d&&d.texto||'').trim();})
       .catch(function(){return '';});
   }
-  function emergenciaNativa(){
-    /* v10: sem bolha de erro. Escuta nativa e o caminho normal aqui:
-       so status ouvindo e postMessage ouvir (wake 'Zeus'). */
-    status('ouvindo você… pode falar');
-    seguro('emergencia',function(){
+  /* v11: nativo so manda transcricao FINAL (aoOuvir apos wake+1,6s de
+     silencio); parcial nao existe no protocolo instalado. Interim
+     aparece NA HORA ao tocar (bolha ouvindo animada) e o final troca
+     pela fala. 'ouvir' nativo e TOGGLE (alternar): rastrear estado,
+     senao toque com escuta ja ligada DESLIGA e ele fica surdo. */
+  var nativoOuvindo=false, interimTimer=null;
+  function postNativo(){
+    seguro('post-nativo',function(){
       var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus;
       if(h)h.postMessage({acao:'ouvir',texto:''});
     });
   }
+  function interimOuvindo(){
+    var pontos=['',' .',' . .',' . . .'], i=0;
+    mostrarInterim('ouvindo você… fala começando com Zeus');
+    if(interimTimer)clearInterval(interimTimer);
+    interimTimer=setInterval(function(){
+      if(!nativoOuvindo){clearInterval(interimTimer);interimTimer=null;return;}
+      i=(i+1)%pontos.length;
+      mostrarInterim('ouvindo você'+pontos[i]+' fala começando com Zeus');
+    },600);
+  }
+  function emergenciaNativa(){
+    status('ouvindo você… pode falar');
+    if(!nativoOuvindo){postNativo();nativoOuvindo=true;}
+    interimOuvindo();
+  }
+  function pararNativo(){
+    if(nativoOuvindo){postNativo();nativoOuvindo=false;}
+    if(interimTimer){clearInterval(interimTimer);interimTimer=null;}
+    limparInterim();
+  }
+  window.__zeusFixNativoOuvindo=function(){return nativoOuvindo;};
   /* Uma sessao de escuta: pedacos de ate 3s transcritos ao vivo pro
      textinho; silencio de 1,5s depois de ouvir fecha a fala e roteia.
      No auto, depois da resposta volta a ouvir (e vigia barge-in
@@ -480,6 +507,7 @@
   }
   function pararEscuta(){
     auto=false; utteranceAtiva=false; parcial='';
+    pararNativo();
     if(rec&&rec.state!=='inactive')try{rec.stop();}catch(e){}
     gravando=false; limparInterim(); marcarBotoes(); status('te esperando');
   }
@@ -501,7 +529,7 @@
   }
   window.__zeusFixTemPonteNativa=temPonteNativa;
   function tocarTelefone(){
-    if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');return;}
+    if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');interimOuvindo();return;}
     calarTudo();
     if(auto){pararEscuta();return;}
     /* Mic da pagina barrado no WKWebView (provado no iPhone): escuta e
