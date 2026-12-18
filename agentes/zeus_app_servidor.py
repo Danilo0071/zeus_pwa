@@ -124,32 +124,64 @@ def sintetizar_jarvis(texto):
     return audio
 
 
-def transcrever(audio, mime="audio/mp4"):
+def _formato_audio(audio, mime=""):
+    """Extensao/MIME pelo CONTEUDO, nao pelo rotulo. v19: a pagina manda
+    WAV PCM; antes ext era mp4-ou-webm e WAV/mp4-fragmentado do
+    WKWebView ia rotulado errado pro Groq, que devolvia vazio/erro e
+    a bolha ficava so '...'. Sniff resolve qualquer origem."""
+    a = audio or b""
+    if a[:4] == b"RIFF" and a[8:12] == b"WAVE":
+        return "wav", "audio/wav"
+    if a[4:8] == b"ftyp":
+        return "m4a", "audio/mp4"
+    if a[:4] == b"\x1aE\xdf\xa3":
+        return "webm", "audio/webm"
+    if a[:4] == b"OggS":
+        return "ogg", "audio/ogg"
+    if a[:4] == b"fLaC":
+        return "flac", "audio/flac"
+    if a[:3] == b"ID3" or a[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "mp3", "audio/mpeg"
+    m = str(mime or "").split(";")[0].strip().lower()
+    mapa = {"audio/wav": ("wav", "audio/wav"), "audio/x-wav": ("wav", "audio/wav"),
+            "audio/mp4": ("m4a", "audio/mp4"), "audio/mpeg": ("mp3", "audio/mpeg"),
+            "audio/webm": ("webm", "audio/webm"), "audio/ogg": ("ogg", "audio/ogg")}
+    return mapa.get(m, ("wav", "audio/wav"))
+
+def transcrever(audio, mime="audio/wav"):
     """Audio do telefoninho -> texto pt-BR (Groq Whisper, chave so no env).
-    Sem chave/erro: levanta; o app avisa e pede pra repetir. Nenhuma
-    outra voz entra: transcricao e texto, resposta e Jarvis."""
-    import urllib.request, uuid
+    Sem chave/erro: levanta; o app avisa e pede pra repetir."""
+    import urllib.error, urllib.request, uuid
     chave = os.getenv("GROQ_API_KEY", "").strip()
     if not chave:
         raise RuntimeError("sem GROQ_API_KEY")
-    ext = "mp4" if "mp4" in (mime or "") else "webm"
+    if not audio or len(audio) < 1000:
+        return ""
+    ext, tipo = _formato_audio(audio, mime)
     fronteira = uuid.uuid4().hex
     partes = []
     def campo(nome, valor):
         partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"" + nome + "\"\r\n\r\n" + valor + "\r\n").encode())
     campo("model", "whisper-large-v3-turbo")
     campo("language", "pt")
+    campo("temperature", "0")
+    campo("prompt", "Transcreva em portugues brasileiro. Zeus, Danilo, Spotify, Amado Batista, Ipatinga.")
     campo("response_format", "json")
-    partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala." + ext + "\"\r\nContent-Type: " + (mime or "audio/mp4") + "\r\n\r\n").encode())
+    partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala." + ext + "\"\r\nContent-Type: " + tipo + "\r\n\r\n").encode())
     partes.append(audio)
     partes.append(("\r\n--" + fronteira + "--\r\n").encode())
+    url_groq = os.getenv("GROQ_STT_URL", "").strip() or "https://api.groq.com/openai/v1/audio/transcriptions"
     req = urllib.request.Request(
-        "https://api.groq.com/openai/v1/audio/transcriptions",
-        data=b"".join(partes), method="POST",
+        url_groq, data=b"".join(partes), method="POST",
         headers={"Authorization": "Bearer " + chave,
                  "Content-Type": "multipart/form-data; boundary=" + fronteira})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        dados = json.loads(resp.read() or b"{}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            dados = json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        detalhe = e.read()[:300].decode("utf-8", "replace")
+        print("stt groq", e.code, ext, tipo, len(audio), detalhe, flush=True)
+        raise RuntimeError("groq %s %s" % (e.code, detalhe[:160]))
     return str(dados.get("text") or "").strip()
 
 # --- Pareamento seguro (codigo temporario -> token do aparelho) ---
@@ -263,8 +295,8 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     return self._json({"erro": "nao autorizado"}, 403)
                 try:
                     texto = transcrever(bruto, self.headers.get("Content-Type", "audio/mp4"))
-                except Exception:
-                    return self._json({"erro": "stt"}, 502)
+                except Exception as e:
+                    return self._json({"erro": "stt", "detalhe": str(e)[:200]}, 502)
                 return self._json({"texto": texto})
             try: dados = json.loads(bruto or b"{}")
             except Exception: dados = {}
