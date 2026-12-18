@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261218-075241-67B4",
+  "criado_em": "2026-12-18T07:52:41-03:00",
+  "criado_ts": 1797591161.7024646,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ETHUSDT #491 1797591161",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ETHUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1437.72 vol 8.14x funding +0.0045% RRliq 3.38x (vaga trocada de XRPUSDT)",
+  "dados": {
+    "simbolo": "ETHUSDT",
+    "lado": "SELL",
+    "preco_entrada": 1437.72,
+    "qtd": 0.217,
+    "margem_usdt": 155.9926,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1437.72 vol 8.14x funding +0.0045% RRliq 3.38x (vaga trocada de XRPUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797591161,
+    "seq": 491
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
