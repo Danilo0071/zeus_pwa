@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-235217-609F",
+  "criado_em": "2026-12-17T23:52:17-03:00",
+  "criado_ts": 1797562337.7639024,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega STXUSDT #286 1797562337",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, STXUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "STXUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 1.284567,
+    "trava_stop_usdt": 0.36268,
+    "pnl_marcado_liquido_posicao_usdt": 0.45626152,
+    "buffer_entrega_usdt": 0.104733,
+    "devolucao_pico_usdt": 0.828305,
+    "divergencia_trava_usdt": 0.093582,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797562337,
+    "seq": 286
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
