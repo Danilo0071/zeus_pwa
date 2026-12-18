@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261217-213510-BD21",
+  "criado_em": "2026-12-17T21:35:10-03:00",
+  "criado_ts": 1797554110.9871633,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada NIGHTUSDT #207 1797554110",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, NIGHTUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03538 vol 2.34x funding +0.0050% RRliq 3.05x (vaga trocada de IDUSDT)",
+  "dados": {
+    "simbolo": "NIGHTUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.03538,
+    "qtd": 8559.0,
+    "margem_usdt": 151.4087,
+    "score": 3,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.09,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03538 vol 2.34x funding +0.0050% RRliq 3.05x (vaga trocada de IDUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797554110,
+    "seq": 207
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
