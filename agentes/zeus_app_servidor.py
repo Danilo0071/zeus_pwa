@@ -50,12 +50,30 @@ def executar_comando(texto, spotify_comando=None):
     if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula")):
         if spotify_comando is None:
             return {"resposta": "Spotify ainda nao ligado no servidor.", "acao": "spotify_sem_cliente"}
-        if "pausa" in low: acao, arg = "pausar", ""
+        if "volume" in low:
+            # Volume do Spotify (nao da voz): aumenta/baixa, volume 50,
+            # "20 por cento". Bot ja executa volume*; faltava rotear aqui.
+            import re as _re
+            _num = _re.search(r"(\d{1,3})", low)
+            if "por cento" in low or "%" in low:
+                acao = "volume_menos_pontos" if any(
+                    p in low for p in ("baixa", "diminui", "reduz")) else "volume_mais_pontos"
+                arg = _num.group(1) if _num else "10"
+            elif any(p in low for p in ("aumenta", "sobe", "mais alto")):
+                acao, arg = "volume_mais", (_num.group(1) if _num else "")
+            elif any(p in low for p in ("baixa", "diminui", "reduz", "mais baixo")):
+                acao, arg = "volume_menos", (_num.group(1) if _num else "")
+            elif _num:
+                acao, arg = "volume", _num.group(1)
+            else:
+                acao, arg = "volume_mais", ""
+        elif "pausa" in low: acao, arg = "pausar", ""
         elif "continua" in low: acao, arg = "continuar", ""
-        elif "pula" in low or "proxima" in low or "pr\u00f3xima" in low: acao, arg = "proxima", ""
+        elif "pula" in low or "proxima" in low or "pr\u00f3xima" in low or "troca" in low: acao, arg = "proxima", ""
+        elif "anterior" in low or "volta" in low: acao, arg = "anterior", ""
         elif "curtida" in low: acao, arg = "curtidas", ""
-        elif "playlist" in low: acao, arg = "playlist", t
-        elif "album" in low or "\u00e1lbum" in low: acao, arg = "album", t
+        elif "playlist" in low or "pasta" in low: acao, arg = "playlist", t
+        elif "album" in low or "\u00e1lbum" in low or " cd" in low or low.startswith("cd ") or "disco" in low: acao, arg = "album", t
         else: acao, arg = "tocar", t
         return {"resposta": str(spotify_comando(acao, arg)), "acao": "spotify_" + acao}
     return {"resposta": None, "acao": "previa"}
