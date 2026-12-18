@@ -1,4 +1,4 @@
-/* Zeus app fix v21 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v22 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV21)return; window.__zeusFixV21=true;
+  if(window.__zeusFixV22)return; window.__zeusFixV22=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -449,10 +449,13 @@
       body:blob})
       .then(function(r){
         if(r.status===403){window.__zeusFixSttErro='403 token invalido';reparearUmaVez();return null;}
-        if(!r.ok){window.__zeusFixSttErro='stt '+r.status;return null;}
+        if(!r.ok)return r.json().catch(function(){return null;}).then(function(d){
+          window.__zeusFixSttErro='stt '+r.status+' '+String((d&&d.detalhe)||'').slice(0,90);
+          return null;});
         return r.json();
       })
-      .then(function(d){return (d&&d.texto||'').trim();})
+      .then(function(d){if(d&&d.texto!==undefined)window.__zeusFixSttErro='';
+        return (d&&d.texto||'').trim();})
       .catch(function(e){window.__zeusFixSttErro='rede '+(e&&e.message||e);return '';});
   }
   window.__zeusFixTranscrever=transcrever;
@@ -508,9 +511,17 @@
      No auto, depois da resposta volta a ouvir (e vigia barge-in
      enquanto o Zeus fala). */
   var pararSessaoAtual=null;
+  /* v22: captura PCM crua (ScriptProcessor) -> WAV 16kHz -> /stt.
+     MediaRecorder do WKWebView (v20/v21) entregava pedaco que voltava
+     vazio/erro e o erro era engolido: bolha '...' eterna mesmo apos
+     Allow no mic (16:02) com Spotify/token vivos. Amostra real nao
+     tem container/codec no caminho e o nivel vem da propria amostra.
+     Diagnostico temporario na bolha: erro do /stt ou nivel do som
+     quando a transcricao volta vazia (som 0% = mic mudo; som alto +
+     vazia = servidor/Groq). */
   function sessaoEscuta(){
     if(gravando)return;
-    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder)){
+    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){
       emergenciaNativa(); return;
     }
     gravando=true; marcarBotoes(); status('ouvindo você… pode falar');
@@ -518,31 +529,37 @@
     navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
     .then(function(stream){
       streamAtual=stream;
-      var mime='';
-      ['audio/mp4','audio/webm;codecs=opus','audio/webm'].forEach(function(m){
-        if(!mime&&window.MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))mime=m;
-      });
-      var nivel=0, ctx=null, ouviu=false, silencioDesde=0, inicioFala=0, ultimoTexto=0;
-      var altoDesde=0, filaTranscricao=Promise.resolve();
-      seguro('nivel',function(){
-        ctx=new (window.AudioContext||window.webkitAudioContext)();
-        if(ctx.resume)ctx.resume();
-        var src=ctx.createMediaStreamSource(stream);
-        var an=ctx.createAnalyser(); an.fftSize=512; src.connect(an);
-        var buf=new Uint8Array(an.frequencyBinCount);
-        (function meter(){
-          if(!gravando)return;
-          an.getByteTimeDomainData(buf);
-          var s=0; for(var i=0;i<buf.length;i++){var d=(buf[i]-128)/128;s+=d*d;}
-          nivel=Math.sqrt(s/buf.length);
-          requestAnimationFrame(meter);
-        })();
-      });
-      function encerrarSessao(){
-        gravando=false; rec=null; streamAtual=null; marcarBotoes();
-        seguro('parar-stream',function(){stream.getTracks().forEach(function(t){t.stop();});});
-        if(ctx&&ctx.suspend)try{ctx.suspend();}catch(e){}
+      var ctx=null;
+      try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}
+      if(!ctx||!ctx.createMediaStreamSource||!ctx.createScriptProcessor){
+        seguro('pcm-sem-ctx',function(){stream.getTracks().forEach(function(t){t.stop();});});
+        gravando=false; streamAtual=null; marcarBotoes(); emergenciaNativa(); return;
       }
+      if(ctx.resume)ctx.resume();
+      var taxa=ctx.sampleRate||48000;
+      var nivel=0, nivelPico=0, ouviu=false, silencioDesde=0, inicioFala=0, ultimoTexto=0;
+      var altoDesde=0, filaTranscricao=Promise.resolve(), fechando=false;
+      var pedacos=[], amostrasPedaco=0, timer=null;
+      var src=ctx.createMediaStreamSource(stream);
+      var proc=ctx.createScriptProcessor(4096,1,1);
+      var mudo=ctx.createGain(); mudo.gain.value=0;
+      proc.onaudioprocess=function(ev){
+        if(!gravando)return;
+        var d=ev.inputBuffer.getChannelData(0);
+        pedacos.push(new Float32Array(d)); amostrasPedaco+=d.length;
+        var soma=0; for(var i=0;i<d.length;i++)soma+=d[i]*d[i];
+        nivel=Math.sqrt(soma/d.length);
+        if(nivel>nivelPico)nivelPico=nivel;
+      };
+      src.connect(proc); proc.connect(mudo); mudo.connect(ctx.destination);
+      function encerrarSessao(){
+        if(timer){clearInterval(timer);timer=null;}
+        gravando=false; streamAtual=null; pararSessaoAtual=null; marcarBotoes();
+        seguro('pcm-parar',function(){proc.onaudioprocess=null;proc.disconnect();src.disconnect();mudo.disconnect();});
+        seguro('parar-stream',function(){stream.getTracks().forEach(function(t){t.stop();});});
+        if(ctx.close)try{ctx.close();}catch(e){}
+      }
+      pararSessaoAtual=encerrarSessao;
       function fecharFala(){
         var texto=parcial.trim(); parcial=''; utteranceAtiva=false; ultimoTexto=0;
         limparInterim();
@@ -551,68 +568,70 @@
         if(auto){status('ouvindo você… pode falar');mostrarInterim('…');}
         else{encerrarSessao();status('te esperando');}
       }
-      function pedaco(){
-        if(!gravando)return;
-        var chunks=[], t0=Date.now();
-        try{rec=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);}
-        catch(e){rec=new MediaRecorder(stream);}
-        rec.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data);};
-        rec.onstop=function(){
-          var tipo=(rec&&rec.mimeType)||mime||'audio/mp4';
-          if(chunks.length){
-            var blob=new Blob(chunks,{type:tipo});
-            if(blob.size>500)filaTranscricao=filaTranscricao.then(function(){
-              return transcrever(blob).then(function(txt){
-                txt=(txt||'').trim();
-                var norm=semAcento(txt).replace(/[^a-z ]/g,'').trim();
-                if(norm==='zeus danilo spotify amado batista ipatinga')txt='';
-                if(txt&&!parcial.endsWith(txt)){
-                  parcial=(parcial+' '+txt).trim();
-                  ouviu=true; utteranceAtiva=true; ultimoTexto=Date.now();
-                  if(!inicioFala)inicioFala=Date.now();
-                  mostrarInterim(parcial+' …');
-                }
-              });
-            });
-          }
-          var silencioLongo=(ouviu&&silencioDesde&&Date.now()-silencioDesde>1500)
-            ||(parcial&&ultimoTexto&&Date.now()-ultimoTexto>4500);
-          var falaLonga=utteranceAtiva&&inicioFala&&Date.now()-inicioFala>25000;
-          if(silencioLongo||falaLonga){
-            ouviu=false; silencioDesde=0; inicioFala=0;
-            filaTranscricao.then(fecharFala).then(function(){if(gravando)pedaco();});
-          }else if(gravando){
-            pedaco();
-          }
-        };
-        rec.start(250);
-        (function watch(){
-          if(!gravando||!rec||rec.state==='inactive')return;
-          var agora=Date.now();
-          /* barge-in: Zeus falando + voz alta sustentada = Danilo por cima */
-          if(falando()&&auto){
-            if(nivel>0.09){if(!altoDesde)altoDesde=agora;
-              if(agora-altoDesde>360){calarTudo();altoDesde=0;
-                status('ouvindo você… pode falar');}}
-            else altoDesde=0;
-          }
-          if(nivel>0.012&&!falando()){
-            if(!ouviu){ouviu=true;utteranceAtiva=true;inicioFala=agora;}
-            silencioDesde=0;
-          }else if(ouviu&&!silencioDesde&&!falando()){
-            silencioDesde=agora;
-          }
-          if(utteranceAtiva&&!parcial){
-            var bars='▂▄▆█'.slice(0,Math.max(1,Math.min(4,Math.round(nivel*22))));
-            mostrarInterim('…');
-          }
-          if(agora-t0>3000){try{rec.stop();}catch(e){}return;}
-          setTimeout(watch,180);
-        })();
+      function enviarPedaco(){
+        if(!pedacos.length)return;
+        var total=amostrasPedaco, amostras=new Float32Array(total), off=0;
+        pedacos.forEach(function(p){amostras.set(p,off);off+=p.length;});
+        pedacos=[]; amostrasPedaco=0;
+        var pico=nivelPico; nivelPico=0;
+        if(pico<0.004){ /* amostra muda de verdade: nao gasta Groq */
+          if(!parcial)mostrarInterim('… (som '+Math.round(pico*100)+'%)');
+          return;
+        }
+        var blob=codificarWav(amostras,taxa);
+        filaTranscricao=filaTranscricao.then(function(){
+          return transcrever(blob).then(function(txt){
+            txt=(txt||'').trim();
+            var norm=semAcento(txt).replace(/[^a-z ]/g,'').trim();
+            if(norm==='zeus danilo spotify amado batista ipatinga'
+               ||norm.indexOf('transcreva em portugues')===0)txt='';
+            if(txt&&!parcial.endsWith(txt)){
+              parcial=(parcial+' '+txt).trim();
+              ouviu=true; utteranceAtiva=true; ultimoTexto=Date.now();
+              if(!inicioFala)inicioFala=Date.now();
+              mostrarInterim(parcial+' …');
+            }else if(!txt&&!parcial){
+              mostrarInterim(window.__zeusFixSttErro
+                ?'⚠ '+window.__zeusFixSttErro
+                :'… (som '+Math.round(pico*100)+'%, transcrição vazia)');
+            }
+          });
+        });
       }
-      pedaco();
+      timer=setInterval(function(){
+        if(!gravando){clearInterval(timer);timer=null;return;}
+        var agora=Date.now();
+        /* barge-in: Zeus falando + voz alta sustentada = Danilo por cima */
+        if(falando()&&auto){
+          if(nivel>0.09){if(!altoDesde)altoDesde=agora;
+            if(agora-altoDesde>360){calarTudo();altoDesde=0;
+              status('ouvindo você… pode falar');}}
+          else altoDesde=0;
+        }
+        if(nivel>0.012&&!falando()){
+          if(!ouviu){ouviu=true;utteranceAtiva=true;inicioFala=agora;}
+          silencioDesde=0;
+        }else if(ouviu&&!silencioDesde&&!falando()){
+          silencioDesde=agora;
+        }
+        if(amostrasPedaco>=taxa*1.4)enviarPedaco();
+        var silencioLongo=(ouviu&&silencioDesde&&agora-silencioDesde>1500)
+          ||(parcial&&ultimoTexto&&agora-ultimoTexto>4500);
+        var falaLonga=utteranceAtiva&&inicioFala&&agora-inicioFala>25000;
+        if((silencioLongo||falaLonga)&&!fechando){
+          fechando=true; enviarPedaco();
+          filaTranscricao.then(function(){
+            fechando=false; ouviu=false; silencioDesde=0; inicioFala=0;
+            if(gravando)fecharFala();
+          });
+        }
+      },180);
     })
-    .catch(function(){gravando=false;marcarBotoes();limparInterim();emergenciaNativa();});
+    .catch(function(e){
+      gravando=false; marcarBotoes();
+      mostrarInterim('⚠ microfone: '+String((e&&e.name)||(e&&e.message)||e));
+      emergenciaNativa();
+    });
   }
   function pararEscuta(){
     auto=false; utteranceAtiva=false; parcial='';
