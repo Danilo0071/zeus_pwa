@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-074157-F182",
+  "criado_em": "2026-12-18T07:41:57-03:00",
+  "criado_ts": 1797590517.4453506,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop XRPUSDT #483 1797590517",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, XRPUSDT): STOP_LOSS — pnl líquido -1.9008 <= stop -1.8185 USDT",
+  "dados": {
+    "simbolo": "XRPUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.9008 <= stop -1.8185 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.900776744,
+    "preco_saida": 0.7587,
+    "qtd": 401.6,
+    "evento": "stop",
+    "ts": 1797590517,
+    "seq": 483
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
