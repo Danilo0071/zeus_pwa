@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-200527-5946",
+  "criado_em": "2026-12-18T20:05:27-03:00",
+  "criado_ts": 1797635127.658143,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BRUSDT #6 1797635127",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BRUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: BRUSDT,SHELLUSDT (armar plano na zona atual): BUY TRUMPUSDT preco_demo 0.769 zona 0.773683-0.779117 dist +0.61%",
+  "dados": {
+    "preco": null,
+    "simbolo": "BRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: BRUSDT,SHELLUSDT (armar plano na zona atual): BUY TRUMPUSDT preco_demo 0.769 zona 0.773683-0.779117 dist +0.61%",
+    "job_id": "PLANO-BRUSDT-1797635103",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797635127,
+    "seq": 6
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
