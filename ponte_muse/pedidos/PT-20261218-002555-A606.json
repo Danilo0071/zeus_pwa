@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261218-002555-A606",
+  "criado_em": "2026-12-18T00:25:55-03:00",
+  "criado_ts": 1797564355.8026311,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -1.54 USDT = bruto +3.10 + taxas/funding -4.64\nAcerto 60% | ganho médio +1.03 | perda média -1.73\nPara empatar com esse payoff, o acerto precisa ser 63%\nTaxa média por trade 0.23 USDT | bruto médio por trade +0.16 USDT\nPor par/lado (pior → melhor): CCUSDT SHORT: 1 trades, -2.35 | INJUSDT SHORT: 1 trades, -2.33 | XMRUSDT SHORT: 1 trades, -2.09 | IDUSDT SHORT: 1 trades, -1.96 | TRUMPUSDT SHORT: 1 trades, -1.66 | PORTALUSDT LONG: 1 trades, -0.91 | LTCUSDT SHORT: 3 trades, -0.73 | STXUSDT LONG: 1 trades, +0.40 | NIGHTUSDT LONG: 1 trades, +0.45 | DOGEUSDT LONG: 1 trades, +0.56 | AAVEUSDT SHORT: 1 trades, +0.59 | DOGEUSDT SHORT: 1 trades, +0.62 | KITEUSDT LONG: 2 trades, +1.03 | ATOMUSDT LONG: 1 trades, +1.04 | GRASSUSDT SHORT: 1 trades, +2.08 | UNIUSDT SHORT: 2 trades, +3.74\nPor tipo de saída: STEP_TRAILING_TP 28x +33.69 | STOP_LOSS 11x -21.19 | TIMEOUT 1x +1.51\nRegimes que mais perdem: RSI quente (>=65) (20 trades, -21.31) | SOLUSDT (9 trades, -8.94)\nRegimes que mais pagam: LONG (20 trades, +16.64) | BNBUSDT (16 trades, +13.24)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=23, média +0.18; |score|>=3: n=76, média +0.10; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -1.54 USDT = bruto +3.10 + taxas/funding -4.64\nAcerto 60% | ganho médio +1.03 | perda média -1.73\nPara empatar com esse payoff, o acerto precisa ser 63%\nTaxa média por trade 0.23 USDT | bruto médio por trade +0.16 USDT\nPor par/lado (pior → melhor): CCUSDT SHORT: 1 trades, -2.35 | INJUSDT SHORT: 1 trades, -2.33 | XMRUSDT SHORT: 1 trades, -2.09 | IDUSDT SHORT: 1 trades, -1.96 | TRUMPUSDT SHORT: 1 trades, -1.66 | PORTALUSDT LONG: 1 trades, -0.91 | LTCUSDT SHORT: 3 trades, -0.73 | STXUSDT LONG: 1 trades, +0.40 | NIGHTUSDT LONG: 1 trades, +0.45 | DOGEUSDT LONG: 1 trades, +0.56 | AAVEUSDT SHORT: 1 trades, +0.59 | DOGEUSDT SHORT: 1 trades, +0.62 | KITEUSDT LONG: 2 trades, +1.03 | ATOMUSDT LONG: 1 trades, +1.04 | GRASSUSDT SHORT: 1 trades, +2.08 | UNIUSDT SHORT: 2 trades, +3.74\nPor tipo de saída: STEP_TRAILING_TP 28x +33.69 | STOP_LOSS 11x -21.19 | TIMEOUT 1x +1.51\nRegimes que mais perdem: RSI quente (>=65) (20 trades, -21.31) | SOLUSDT (9 trades, -8.94)\nRegimes que mais pagam: LONG (20 trades, +16.64) | BNBUSDT (16 trades, +13.24)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=23, média +0.18; |score|>=3: n=76, média +0.10; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:33e15044f15f",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
