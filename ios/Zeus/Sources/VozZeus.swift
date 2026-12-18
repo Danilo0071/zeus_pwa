@@ -21,6 +21,11 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     private let motor = AVAudioEngine()
     private let sintetizador = AVSpeechSynthesizer()
     private var timerSilencio: Timer?
+    /// Volume da voz do Zeus: maximo por padrao, comando de voz ajusta e persiste.
+    var volumeVoz: Float {
+        get { let v = UserDefaults.standard.float(forKey: "zeus_volume_voz"); return v > 0 ? min(v, 1) : 1 }
+        set { UserDefaults.standard.set(min(max(newValue, 0.1), 1), forKey: "zeus_volume_voz") }
+    }
 
     /// Endpoint do Zeus configurável pelo Danilo (sem segredo no código).
     var endpoint: String {
@@ -40,9 +45,10 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
 
     private func comecarCaptura() {
         let sessao = AVAudioSession.sharedInstance()
-        try? sessao.setCategory(.playAndRecord, mode: .voiceChat,
+        try? sessao.setCategory(.playAndRecord, mode: .default,
                                 options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
         try? sessao.setActive(true, options: .notifyOthersOnDeactivation)
+        try? sessao.overrideOutputAudioPort(.speaker)
 
         pedido = SFSpeechAudioBufferRecognitionRequest()
         pedido?.shouldReportPartialResults = true
@@ -78,12 +84,14 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         transcricao = ""
         if !comando.isEmpty { aoOuvir?(comando) }
         guard !comando.isEmpty else { falar("Estou ouvindo, Danilo."); return }
+        if ajustarVolumeSePedido(comando) { return }
         estado = "trabalhando"
         Task { await enviar(comando) }
     }
 
     /// Texto digitado na barra inferior / menu (Spotify, teste de chave).
     func enviar(texto: String) {
+        if ajustarVolumeSePedido(texto) { return }
         transcricao = texto
         estado = "trabalhando"
         Task { await enviar(texto) }
@@ -107,6 +115,20 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         }
     }
 
+    /// "aumenta/baixa o volume" por voz: ajusta e confirma ja no volume novo.
+    @discardableResult
+    func ajustarVolumeSePedido(_ texto: String) -> Bool {
+        let t = texto.lowercased()
+        guard t.contains("volume") else { return false }
+        if t.contains("aument") || t.contains("mais alto") || t.contains("maximo") || t.contains("máximo") {
+            volumeVoz = min(volumeVoz + 0.25, 1)
+        } else if t.contains("baix") || t.contains("diminu") || t.contains("mais baixo") {
+            volumeVoz = max(volumeVoz - 0.25, 0.1)
+        } else { return false }
+        falar("Volume em \(Int(volumeVoz * 100)) por cento.")
+        return true
+    }
+
     /// Voz principal grave (equivalente ao print): pt-BR, pitch baixo, ritmo calmo.
     func falar(_ texto: String) {
         estado = "falando"
@@ -116,6 +138,7 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         fala.voice = AVSpeechSynthesisVoice(language: "pt-BR")
         fala.pitchMultiplier = 0.72
         fala.rate = 0.46
+        fala.volume = volumeVoz // maximo (1.0) por padrao, sem distorcer
         sintetizador.speak(fala)
         estado = ouvindo ? "ouvindo" : "ocioso"
     }
