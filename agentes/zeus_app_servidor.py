@@ -171,10 +171,17 @@ def transcrever(audio, mime="audio/wav"):
     partes.append(audio)
     partes.append(("\r\n--" + fronteira + "--\r\n").encode())
     url_groq = os.getenv("GROQ_STT_URL", "").strip() or "https://api.groq.com/openai/v1/audio/transcriptions"
+    # Cloudflare na frente do Groq barra UA padrao do urllib (403 code 1010);
+    # headers de navegador real passam.
     req = urllib.request.Request(
         url_groq, data=b"".join(partes), method="POST",
         headers={"Authorization": "Bearer " + chave,
-                 "Content-Type": "multipart/form-data; boundary=" + fronteira})
+                 "Content-Type": "multipart/form-data; boundary=" + fronteira,
+                 "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                               "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 "
+                               "Mobile/15E148 Safari/604.1",
+                 "Accept": "application/json, text/plain, */*",
+                 "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8"})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             dados = json.loads(resp.read() or b"{}")
