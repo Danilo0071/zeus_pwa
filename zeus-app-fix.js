@@ -1,4 +1,4 @@
-/* Zeus app fix v19 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v20 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV19)return; window.__zeusFixV19=true;
+  if(window.__zeusFixV20)return; window.__zeusFixV20=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -432,20 +432,12 @@
     });
   }
   function transcrever(blob){
-    var tipo=String(blob.type||'audio/wav').split(';')[0].trim()||'audio/wav';
-    var ctrl=(window.AbortController)?new AbortController():null;
-    var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},15000):null;
     return fetch(url()+'/stt',{method:'POST',
-      headers:{'Content-Type':tipo,'X-Zeus-Token':token()},
-      body:blob,signal:ctrl?ctrl.signal:undefined})
-      .then(function(r){
-        if(timer)clearTimeout(timer);
-        if(r.status===403){try{localStorage.removeItem('zeusAppToken');}catch(e){}window.__zeusFixSttErro='403 token';return null;}
-        if(!r.ok){window.__zeusFixSttErro='stt '+r.status;return null;}
-        return r.json();
-      })
-      .then(function(d){var t=(d&&d.texto||'').trim();if(t)window.__zeusFixSttErro='';return t;})
-      .catch(function(e){if(timer)clearTimeout(timer);window.__zeusFixSttErro=String(e&&e.name||e);return '';});
+      headers:{'Content-Type':blob.type||'audio/mp4','X-Zeus-Token':token()},
+      body:blob})
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(d){return (d&&d.texto||'').trim();})
+      .catch(function(){return '';});
   }
   window.__zeusFixTranscrever=transcrever;
   /* v19: WAV PCM 16kHz mono codificado na pagina. O MediaRecorder do
@@ -502,104 +494,103 @@
   var pararSessaoAtual=null;
   function sessaoEscuta(){
     if(gravando)return;
-    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){
+    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder)){
       emergenciaNativa(); return;
     }
     gravando=true; marcarBotoes(); status('ouvindo você… pode falar');
-    interimOuvindo();
+    mostrarInterim('…');
     navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
     .then(function(stream){
       streamAtual=stream;
-      var AC=window.AudioContext||window.webkitAudioContext;
-      var ctx=AC?new AC():null;
-      if(!ctx||!ctx.createScriptProcessor){gravando=false;marcarBotoes();emergenciaNativa();return;}
-      if(ctx.resume)ctx.resume();
-      var src=ctx.createMediaStreamSource(stream);
-      var proc=ctx.createScriptProcessor(4096,1,1);
-      var mudo=ctx.createGain(); mudo.gain.value=0;
-      src.connect(proc); proc.connect(mudo); mudo.connect(ctx.destination);
-      var nivel=0,pico=0,buffers=[],amostrasFala=[],ouviu=false,silencioDesde=0,inicioFala=0;
-      var altoDesde=0,filaTranscricao=Promise.resolve(),seqPedaco=0,seqAplicada=0,pendentes={};
-      var ultimoPedaco=Date.now(), fechando=false;
-      proc.onaudioprocess=function(ev){
-        if(!gravando)return;
-        var dados=ev.inputBuffer.getChannelData(0);
-        var copia=new Float32Array(dados.length); copia.set(dados);
-        buffers.push(copia);
-        var soma=0;for(var i=0;i<dados.length;i++)soma+=dados[i]*dados[i];
-        nivel=Math.sqrt(soma/dados.length);
-        if(nivel>pico)pico=nivel;
-      };
-      function juntar(partes){
-        var total=0;partes.forEach(function(x){total+=x.length;});
-        var out=new Float32Array(total),off=0;
-        partes.forEach(function(x){out.set(x,off);off+=x.length;});
-        return out;
-      }
+      var mime='';
+      ['audio/mp4','audio/webm;codecs=opus','audio/webm'].forEach(function(m){
+        if(!mime&&window.MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))mime=m;
+      });
+      var nivel=0, ctx=null, ouviu=false, silencioDesde=0, inicioFala=0;
+      var altoDesde=0, filaTranscricao=Promise.resolve();
+      seguro('nivel',function(){
+        ctx=new (window.AudioContext||window.webkitAudioContext)();
+        var src=ctx.createMediaStreamSource(stream);
+        var an=ctx.createAnalyser(); an.fftSize=512; src.connect(an);
+        var buf=new Uint8Array(an.frequencyBinCount);
+        (function meter(){
+          if(!gravando)return;
+          an.getByteTimeDomainData(buf);
+          var s=0; for(var i=0;i<buf.length;i++){var d=(buf[i]-128)/128;s+=d*d;}
+          nivel=Math.sqrt(s/buf.length);
+          requestAnimationFrame(meter);
+        })();
+      });
       function encerrarSessao(){
-        gravando=false; rec=null; streamAtual=null; pararSessaoAtual=null; marcarBotoes();
-        seguro('parar-proc',function(){proc.onaudioprocess=null;proc.disconnect();src.disconnect();});
+        gravando=false; rec=null; streamAtual=null; marcarBotoes();
         seguro('parar-stream',function(){stream.getTracks().forEach(function(t){t.stop();});});
-        if(ctx.close)try{ctx.close();}catch(e){}
+        if(ctx&&ctx.suspend)try{ctx.suspend();}catch(e){}
       }
-      pararSessaoAtual=encerrarSessao;
       function fecharFala(){
-        fechando=false;
         var texto=parcial.trim(); parcial=''; utteranceAtiva=false;
-        if(!texto&&amostrasFala.length){
-          var todas=juntar(amostrasFala); amostrasFala=[];
-          return transcrever(codificarWav(todas,ctx.sampleRate)).then(function(t){
-            if(t){parcial=t;return fecharFala();}
-            limparInterim();
-            if(auto)interimOuvindo();
-            else{encerrarSessao();status('te esperando');bolha('zeus','Nao consegui transcrever agora, Danilo. Fala de novo ou escreve aqui embaixo.');}
-          });
-        }
-        amostrasFala=[];
         limparInterim();
         if(texto){status('entendendo…');rotear(texto);}
         else if(!auto)bolha('zeus','Nao consegui transcrever agora, Danilo. Fala de novo ou escreve aqui embaixo.');
-        if(auto){status('ouvindo você… pode falar');interimOuvindo();}
+        if(auto){status('ouvindo você… pode falar');mostrarInterim('…');}
         else{encerrarSessao();status('te esperando');}
       }
-      function enviarPedaco(){
-        var amostras=juntar(buffers); buffers=[];
-        var tinhaVoz=pico>0.0035||utteranceAtiva; pico=0;
-        if(!amostras.length||!tinhaVoz)return;
-        amostrasFala.push(amostras);
-        var blob=codificarWav(amostras,ctx.sampleRate);
-        (function(seq){var p=transcrever(blob).then(function(txt){
-            pendentes[seq]=txt||'';
-            while(pendentes.hasOwnProperty(seqAplicada+1)){seqAplicada++;var t=pendentes[seqAplicada];delete pendentes[seqAplicada];
-              if(t&&parcial.indexOf(t)<0){parcial=(parcial+' '+t).trim();mostrarInterim(parcial+' …');}}
-          }); filaTranscricao=Promise.all([filaTranscricao,p]);})(++seqPedaco);
-      }
-      (function watch(){
+      function pedaco(){
         if(!gravando)return;
-        var agora=Date.now();
-        if(falando()&&auto){
-          if(nivel>0.09){if(!altoDesde)altoDesde=agora;
-            if(agora-altoDesde>360){calarTudo();altoDesde=0;status('ouvindo você… pode falar');}}
-          else altoDesde=0;
-        }
-        if(nivel>0.006&&!falando()){
-          if(!ouviu){ouviu=true;utteranceAtiva=true;inicioFala=agora;}
-          silencioDesde=0;
-        }else if(ouviu&&!silencioDesde&&!falando()){
-          silencioDesde=agora;
-        }
-        if(agora-ultimoPedaco>1400){ultimoPedaco=agora;enviarPedaco();}
-        var silencioLongo=ouviu&&silencioDesde&&agora-silencioDesde>800;
-        var falaLonga=utteranceAtiva&&inicioFala&&agora-inicioFala>25000;
-        if((silencioLongo||falaLonga)&&!fechando){
-          fechando=true; ouviu=false; silencioDesde=0; inicioFala=0;
-          enviarPedaco(); ultimoPedaco=agora;
-          filaTranscricao.then(fecharFala);
-        }
-        setTimeout(watch,80);
-      })();
+        var chunks=[], t0=Date.now();
+        try{rec=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);}
+        catch(e){rec=new MediaRecorder(stream);}
+        rec.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data);};
+        rec.onstop=function(){
+          var tipo=(rec&&rec.mimeType)||mime||'audio/mp4';
+          var tinhaVoz=ouviu;
+          if(chunks.length&&tinhaVoz){
+            var blob=new Blob(chunks,{type:tipo});
+            filaTranscricao=filaTranscricao.then(function(){
+              return transcrever(blob).then(function(txt){
+                if(txt){
+                  parcial=(parcial+' '+txt).trim();
+                  mostrarInterim(parcial+' …');
+                }
+              });
+            });
+          }
+          var silencioLongo=ouviu&&silencioDesde&&Date.now()-silencioDesde>1500;
+          var falaLonga=utteranceAtiva&&inicioFala&&Date.now()-inicioFala>25000;
+          if(silencioLongo||falaLonga){
+            ouviu=false; silencioDesde=0; inicioFala=0;
+            filaTranscricao.then(fecharFala).then(function(){if(gravando)pedaco();});
+          }else if(gravando){
+            pedaco();
+          }
+        };
+        rec.start(250);
+        (function watch(){
+          if(!gravando||!rec||rec.state==='inactive')return;
+          var agora=Date.now();
+          /* barge-in: Zeus falando + voz alta sustentada = Danilo por cima */
+          if(falando()&&auto){
+            if(nivel>0.09){if(!altoDesde)altoDesde=agora;
+              if(agora-altoDesde>360){calarTudo();altoDesde=0;
+                status('ouvindo você… pode falar');}}
+            else altoDesde=0;
+          }
+          if(nivel>0.045&&!falando()){
+            if(!ouviu){ouviu=true;utteranceAtiva=true;inicioFala=agora;}
+            silencioDesde=0;
+          }else if(ouviu&&!silencioDesde&&!falando()){
+            silencioDesde=agora;
+          }
+          if(utteranceAtiva&&!parcial){
+            var bars='▂▄▆█'.slice(0,Math.max(1,Math.min(4,Math.round(nivel*22))));
+            mostrarInterim('…');
+          }
+          if(agora-t0>3000){try{rec.stop();}catch(e){}return;}
+          setTimeout(watch,180);
+        })();
+      }
+      pedaco();
     })
-    .catch(function(){gravando=false;marcarBotoes();emergenciaNativa();});
+    .catch(function(){gravando=false;marcarBotoes();limparInterim();emergenciaNativa();});
   }
   function pararEscuta(){
     auto=false; utteranceAtiva=false; parcial='';
@@ -626,34 +617,19 @@
   }
   window.__zeusFixTemPonteNativa=temPonteNativa;
   function tocarTelefone(){liberarAudio();
-    if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');interimOuvindo();return;}
+    if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');
+      if(!gravando)sessaoEscuta();return;} /* barge-in pelo toque */
     calarTudo();
     if(auto){pararEscuta();return;}
-    /* v12: pareado tenta mic da pagina primeiro (palavras aparecem
-       embaixo via /stt, como antes); se o WKWebView barrar, o catch
-       da sessao cai pra escuta nativa wake 'Zeus'. Sem parear, nativo
-       direto, sem pedir codigo so pra ouvir. */
-    if(temPonteNativa()&&!pareado()){pedirPareamento().then(function(p){if(p){auto=true;marcarBotoes();sessaoEscuta();}});return;}
-    if(temPonteNativa()&&pareado()){auto=true;marcarBotoes();status('ouvindo você… pode falar');interimOuvindo();
-      sessaoEscuta();validarToken();return;}
-    status('abrindo o pareamento…');
-    validarToken().then(function(ok){
-      if(ok){auto=true;marcarBotoes();sessaoEscuta();return;}
-      pedirPareamento().then(function(p){
-        if(p){auto=true;marcarBotoes();sessaoEscuta();}});
-    });
+    if(!pareado()){pedirPareamento().then(function(ok){
+      if(ok){auto=true;marcarBotoes();sessaoEscuta();}});return;}
+    auto=true; marcarBotoes(); sessaoEscuta();
   }
   function tocarMic(){liberarAudio();
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
-    if(temPonteNativa()&&!pareado()){pedirPareamento().then(function(p){if(p){auto=false;sessaoEscuta();}});return;}
-    if(temPonteNativa()&&pareado()){auto=false;status('ouvindo você… pode falar');interimOuvindo();
-      sessaoEscuta();validarToken();return;}
-    status('abrindo o pareamento…');
-    validarToken().then(function(ok){
-      if(ok){auto=false;sessaoEscuta();return;}
-      pedirPareamento().then(function(p){if(p){auto=false;sessaoEscuta();}});
-    });
+    if(!pareado()){pedirPareamento().then(function(ok){if(ok)sessaoEscuta();});return;}
+    auto=false; sessaoEscuta();
   }
   seguro('toques',function(){
     var ultimoToque=0;
