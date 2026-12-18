@@ -1,4 +1,4 @@
-/* Zeus app fix v14 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v15 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV14)return; window.__zeusFixV14=true;
+  if(window.__zeusFixV15)return; window.__zeusFixV15=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -393,7 +393,7 @@
       if(h)h.postMessage({acao:'ouvir',texto:''});
     });
   }
-  function interimOuvindo(){ /* v14 sem bolha/status ouvindo */ }
+  function interimOuvindo(){ mostrarInterim('…'); } /* v15 bolha so transcricao */
   function emergenciaNativa(){
     status('ouvindo você… pode falar');
     if(!nativoOuvindo){postNativo();nativoOuvindo=true;}
@@ -540,9 +540,9 @@
        embaixo via /stt, como antes); se o WKWebView barrar, o catch
        da sessao cai pra escuta nativa wake 'Zeus'. Sem parear, nativo
        direto, sem pedir codigo so pra ouvir. */
-    if(temPonteNativa()&&!pareado()){auto=true;marcarBotoes();emergenciaNativa();return;}
+    if(temPonteNativa()&&!pareado()){pedirPareamento().then(function(p){if(p){auto=true;marcarBotoes();sessaoEscuta();}});return;}
     if(temPonteNativa()&&pareado()){auto=true;marcarBotoes();status('ouvindo você… pode falar');mostrarInterim('ouvindo você… pode falar');
-      validarToken().then(function(ok){if(!auto)return;if(ok)sessaoEscuta();else emergenciaNativa();});return;}
+      validarToken().then(function(ok){if(!auto)return;if(ok)sessaoEscuta();else pedirPareamento().then(function(p){if(p&&auto)sessaoEscuta();});});return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=true;marcarBotoes();sessaoEscuta();return;}
@@ -553,9 +553,9 @@
   function tocarMic(){
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
-    if(temPonteNativa()&&!pareado()){auto=false;emergenciaNativa();return;}
+    if(temPonteNativa()&&!pareado()){pedirPareamento().then(function(p){if(p){auto=false;sessaoEscuta();}});return;}
     if(temPonteNativa()&&pareado()){auto=false;status('ouvindo você… pode falar');mostrarInterim('ouvindo você… pode falar');
-      validarToken().then(function(ok){if(ok)sessaoEscuta();else emergenciaNativa();});return;}
+      validarToken().then(function(ok){if(ok)sessaoEscuta();else pedirPareamento().then(function(p){if(p)sessaoEscuta();});});return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=false;sessaoEscuta();return;}
