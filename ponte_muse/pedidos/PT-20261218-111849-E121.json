@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-111849-E121",
+  "criado_em": "2026-12-18T11:18:49-03:00",
+  "criado_ts": 1797603529.4930103,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega ADAUSDT #545 1797603529",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, ADAUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "ADAUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 1.07954,
+    "trava_stop_usdt": 0.362783,
+    "pnl_marcado_liquido_posicao_usdt": 0.39005402999999994,
+    "buffer_entrega_usdt": 0.150799,
+    "devolucao_pico_usdt": 0.689486,
+    "divergencia_trava_usdt": 0.027271,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797603529,
+    "seq": 545
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
