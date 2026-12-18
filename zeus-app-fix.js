@@ -1,4 +1,4 @@
-/* Zeus app fix v7 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v8 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV7)return; window.__zeusFixV7=true;
+  if(window.__zeusFixV8)return; window.__zeusFixV8=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -90,7 +90,6 @@
             erro.textContent='Nao consegui falar com o servidor agora. Tenta de novo.';});
       }
       fundo.querySelector('#zeusParearOk').addEventListener('click',tentar);
-      entrada.addEventListener('input',function(){if(extrairCodigo(entrada.value).length===6)tentar();});
       entrada.addEventListener('keydown',function(e){if(e.key==='Enter')tentar();});
     });
   }
@@ -180,6 +179,7 @@
     if(/volume/.test(n)&&!/spotify/.test(n))t=t+' do Spotify';
     if(/^curtidas?\b/.test(n))t='toca minhas curtidas no Spotify';
     if(/^playlist\b/.test(n))t='toca a '+t+' no Spotify';
+    if(!/spotify/.test(semAcento(t)))t=t+' no Spotify';
     status('comandando o Spotify…');
     var enviar=function(){
       return fetch(url()+'/comando',{method:'POST',
@@ -365,9 +365,10 @@
       .then(function(d){return (d&&d.texto||'').trim();})
       .catch(function(){return '';});
   }
+  var emergenciaAvisada=false;
   function emergenciaNativa(){
     status('fala comecando com Zeus…');
-    bolha('zeus','O microfone da pagina foi barrado aqui dentro, Danilo. Fala comecando com Zeus que eu ouco pelo app e respondo na minha voz.');
+    if(!emergenciaAvisada){emergenciaAvisada=true;bolha('zeus','O microfone da pagina foi barrado aqui dentro, Danilo. Fala comecando com Zeus que eu ouco pelo app e respondo na minha voz.');}
     seguro('emergencia',function(){
       var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus;
       if(h)h.postMessage({acao:'ouvir',texto:''});
@@ -475,7 +476,7 @@
       }
       pedaco();
     })
-    .catch(function(){gravando=false;auto=false;marcarBotoes();limparInterim();emergenciaNativa();pedirPareamento();});
+    .catch(function(){gravando=false;auto=false;marcarBotoes();limparInterim();emergenciaNativa();}); /* mic negado NAO e pareamento: nao pedir codigo de novo */
   }
   function pararEscuta(){
     auto=false; utteranceAtiva=false; parcial='';
@@ -489,7 +490,7 @@
     return fetch(url()+'/saude',{headers:{'X-Zeus-Token':token()}})
       .then(function(r){
         if(r.ok)return true;
-        try{localStorage.removeItem('zeusAppToken');}catch(e){}
+        if(r.status===403){try{localStorage.removeItem('zeusAppToken');}catch(e){}}
         return false;
       })
       .catch(function(){return false;});
@@ -544,7 +545,7 @@
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           if(!dono(ev))tocarMic();
         }
-        else if(alvo.closest('#spConnPlay,[data-spotify-play]')){
+        else if(alvo.closest('#spBtn,#spConnPlay,[data-spotify-play]')){
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           comandoSpotify('toca minhas curtidas no Spotify');
         }
