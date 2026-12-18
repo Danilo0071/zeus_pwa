@@ -134,6 +134,66 @@ CONECTORES = (
             "Secret Access Key e o nome do bucket."
         ),
     },
+    {
+        "id": "slack",
+        "nome": "Slack (sala da equipe)",
+        "descricao": "Sala da equipe, canal #zeus.",
+        "chaves": (
+            ("SLACK_BOT_TOKEN",),
+            ("SLACK_CHANNEL_ID",),
+        ),
+        "opcionais": ("SLACK_APP_TOKEN",),
+        "link": "https://api.slack.com/apps",
+        "instrucao": (
+            "No Slack, abra api.slack.com/apps, crie ou abra o app da equipe "
+            "e copie o Bot Token. Copie tambem o ID do canal #zeus."
+        ),
+    },
+    {
+        "id": "tiktok",
+        "nome": "TikTok",
+        "descricao": "Videos curtos, perfil e quem voce segue.",
+        "chaves": (
+            ("TIKTOK_CLIENT_KEY",),
+            ("TIKTOK_CLIENT_SECRET",),
+        ),
+        "opcionais": ("TIKTOK_REDIRECT_URI",),
+        "link": "https://developers.tiktok.com",
+        "instrucao": (
+            "No TikTok for Developers crie um app e copie Client Key e "
+            "Client Secret. A revisao do app pelo TikTok leva de dias a "
+            "duas semanas."
+        ),
+    },
+    {
+        "id": "linkedin",
+        "nome": "LinkedIn",
+        "descricao": "Trabalho, contatos e vagas.",
+        "chaves": (
+            ("LINKEDIN_CLIENT_ID",),
+            ("LINKEDIN_CLIENT_SECRET",),
+        ),
+        "opcionais": ("LINKEDIN_REDIRECT_URI",),
+        "link": "https://developer.linkedin.com",
+        "instrucao": (
+            "No LinkedIn Developers crie um app e copie Client ID e "
+            "Client Secret."
+        ),
+    },
+    {
+        "id": "ze_delivery",
+        "nome": "Ze Delivery",
+        "descricao": "Bebida gelada entregue em casa.",
+        "chaves": (
+            ("ZE_DELIVERY_TOKEN",),
+        ),
+        "link": "https://ze.delivery",
+        "instrucao": (
+            "Sem API publica confirmada: fica nao conectado ate haver "
+            "credencial ou parceria. Depois salve o token como "
+            "ZE_DELIVERY_TOKEN nos Secrets."
+        ),
+    },
 )
 
 

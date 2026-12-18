@@ -79,7 +79,8 @@
     var painelCon = el("div", "zi-painel-conectores");
     painelCon.className = "zi-painel";
     painelCon.textContent = "Spotify · GitHub · Slack (#zeus) · Telegram · " +
-      "Google · Tavily (busca) · Clima · Memória B2/R2\n" +
+      "Google · Tavily (busca) · Clima · Memória B2/R2 · TikTok · " +
+      "LinkedIn · Zé Delivery\n" +
       "Status real (conectado ou não, sem mostrar segredo) fica na aba " +
       "Conectores do app e no Telegram falando: conectores. " +
       "Já conectado não pede login de novo.";
