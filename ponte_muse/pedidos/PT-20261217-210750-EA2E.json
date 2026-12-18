@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-210750-EA2E",
+  "criado_em": "2026-12-17T21:07:50-03:00",
+  "criado_ts": 1797552470.8654509,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao GRASSUSDT #188 1797552470",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, GRASSUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: GRASSUSDT (armar plano na zona atual): SELL GIGGLEUSDT preco_demo 18.08 zona 17.9171-18.0429 dist +0.21% | SELL XPLUSDT preco_demo 0.025 zo",
+  "dados": {
+    "preco": null,
+    "simbolo": "GRASSUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: GRASSUSDT (armar plano na zona atual): SELL GIGGLEUSDT preco_demo 18.08 zona 17.9171-18.0429 dist +0.21% | SELL XPLUSDT preco_demo 0.025 zona 0.0247132-0.0248868 dist +0.45%",
+    "job_id": "PLANO-GRASSUSDT-1797552455",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797552470,
+    "seq": 188
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
