@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261218-105058-E8BF",
+  "criado_em": "2026-12-18T10:50:58-03:00",
+  "criado_ts": 1797601858.8853383,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ADAUSDT #536 1797601858",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ADAUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1256 vol 1.66x funding +0.0100% RRliq 3.38x (vaga trocada de DOGEUSDT)",
+  "dados": {
+    "simbolo": "ADAUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.1256,
+    "qtd": 2407.0,
+    "margem_usdt": 151.1596,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1256 vol 1.66x funding +0.0100% RRliq 3.38x (vaga trocada de DOGEUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797601858,
+    "seq": 536
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
