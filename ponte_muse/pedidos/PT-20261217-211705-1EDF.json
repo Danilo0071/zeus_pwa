@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-211705-1EDF",
+  "criado_em": "2026-12-17T21:17:05-03:00",
+  "criado_ts": 1797553025.2157977,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao GIGGLEUSDT #192 1797553025",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, GIGGLEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: GIGGLEUSDT,GRASSUSDT (armar plano na zona atual): SELL TAIKOUSDT preco_demo 0.0485 zona 0.0481309-0.048469 dist +0.06% | SELL HBARUSDT prec",
+  "dados": {
+    "preco": null,
+    "simbolo": "GIGGLEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: GIGGLEUSDT,GRASSUSDT (armar plano na zona atual): SELL TAIKOUSDT preco_demo 0.0485 zona 0.0481309-0.048469 dist +0.06% | SELL HBARUSDT preco_demo 0.04766 zona 0.0469352-0.0472648 dist +0.84%",
+    "job_id": "PLANO-GIGGLEUSDT-1797553012",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797553025,
+    "seq": 192
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
