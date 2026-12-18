@@ -29,3 +29,14 @@ def test_icone_real_no_appicon():
     assert "basedOnDependencyAnalysis: false" in yml
     assert "ENABLE_USER_SCRIPT_SANDBOXING: NO" in yml
     assert "set -eu" in yml and "zeus-base" in yml
+
+def test_avatar_centralizado_e_volume_maximo():
+    for f in ["zeus-previa.html", "ios/Zeus/Sources/preview.html"]:
+        h = (R/f).read_text(errors="ignore")
+        assert "Avatar centralizado igual Muse" in h
+        assert "object-fit:contain" in h and "205px" in h
+        # comandos aprovados preservados
+        assert 'id="phoneBtn"' in h and 'id="composer"' in h
+    voz = (R/"ios/Zeus/Sources/VozZeus.swift").read_text()
+    assert "fala.volume = volumeVoz" in voz
+    assert "ajustarVolumeSePedido" in voz and "overrideOutputAudioPort(.speaker)" in voz
