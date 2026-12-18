@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-213151-C234",
+  "criado_em": "2026-12-17T21:31:51-03:00",
+  "criado_ts": 1797553911.254293,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop IDUSDT #203 1797553911",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, IDUSDT): STOP_LOSS — pnl líquido -1.8783 <= stop -1.8771 USDT",
+  "dados": {
+    "simbolo": "IDUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.8783 <= stop -1.8771 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.878250507519,
+    "preco_saida": 0.01833949,
+    "qtd": 17133.0,
+    "evento": "stop",
+    "ts": 1797553911,
+    "seq": 203
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
