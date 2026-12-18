@@ -20870,6 +20870,14 @@ def main():
         pass
 
     carregar_estado()
+    # App Zeus (Spotify/conectores via servidor): thread separada,
+    # fail-closed sem ZEUS_APP_TOKEN/SERVER_PORT; trader intocado.
+    try:
+        from agentes.zeus_app_servidor import iniciar as _iniciar_app_zeus
+        _srv_app = _iniciar_app_zeus(_tg_spotify_comando)
+        log("[AppZeus] servidor do app " + ("ligado" if _srv_app else "desligado (sem ZEUS_APP_TOKEN/SERVER_PORT)"))
+    except Exception as _e_app:
+        log(f"[AppZeus] FALHOU ao ligar servidor do app: {_e_app!r}")
     threading.Thread(target=rotina_estudo, daemon=True).start()
     time.sleep(3)
     threading.Thread(target=rotina_trade, daemon=True).start()

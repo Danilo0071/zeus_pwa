@@ -482,7 +482,7 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
     <div class="sv-visual"></div>
     <div class="sv-note" aria-hidden="true">🎵</div>
     <button class="sv-close" id="svClose" aria-label="Fechar o vídeo do Spotify">✕</button>
-    <a class="sv-open" id="svOpen" href="https://open.spotify.com/" target="_blank" rel="noopener" aria-label="Abrir no Spotify, na sua conta">Abrir no Spotify ↗</a>
+    <button class="sv-open" id="svOpen" aria-label="Tocar ou pausar dentro do Zeus">Tocar/Pausar</button>
     <div class="sv-vol">
       <button id="volDown" aria-label="Diminuir volume">−</button>
       <div class="bar" aria-hidden="true"><i id="volBar" style="width:70%"></i></div>
@@ -628,7 +628,7 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
         <div class="menu-row">
           <div class="conn-icon" style="background:#1db954" aria-hidden="true">S</div>
           <div class="meta"><b>Spotify</b><span>Conta conectada ✓ · caixa (Alexa) ativa · conferido 17/12 às 20:01</span></div>
-          <a class="conn-btn on" href="https://open.spotify.com/" target="_blank" rel="noopener" aria-label="Abrir o Spotify na sua conta" style="text-decoration:none;display:inline-flex;align-items:center">Abrir ↗</a>
+          <button class="conn-btn on" id="spConnPlay" data-locked="1" aria-pressed="true">Tocar ▶</button>
         </div>
         <div class="menu-row">
           <div class="conn-icon" style="background:#33383f" aria-hidden="true">G</div>
@@ -4460,6 +4460,58 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
       body:JSON.stringify({texto:comando,origem:'ios-app'})})
       .then(function(r){return r.json();}).catch(function(){return null;});
   };
+})();
+</script>
+
+<script>
+/* Zeus servidor: Spotify/conectores reais, sem redirect e sem segredo na pagina.
+   URL/token guardados so no aparelho (localStorage), pareados uma vez. */
+(function(){
+  window.__zeusServidor={
+    url:function(){return localStorage.getItem('zeusAppUrl')||'';},
+    token:function(){return localStorage.getItem('zeusAppToken')||'';},
+    parear:function(url,token){localStorage.setItem('zeusAppUrl',url.replace(/\/$/,''));localStorage.setItem('zeusAppToken',token);},
+    chamar:function(texto){
+      var u=this.url(),t=this.token();
+      if(!u||!t)return Promise.resolve(null);
+      return fetch(u+'/comando',{method:'POST',headers:{'Content-Type':'application/json','X-Zeus-Token':t},body:JSON.stringify({texto:texto})})
+        .then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});
+    },
+    conectores:function(){
+      var u=this.url(),t=this.token();
+      if(!u||!t)return Promise.resolve(null);
+      return fetch(u+'/conectores',{headers:{'X-Zeus-Token':t}})
+        .then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});
+    }
+  };
+  function atualizarStatus(){
+    window.__zeusServidor.conectores().then(function(d){
+      if(!d||!d.conectores)return;
+      var mapa={spotify:'Spotify',github:'GitHub',tavily:'Busca na web',clima:'Clima',telegram:'Telegram'};
+      d.conectores.forEach(function(c){
+        if(!c.conectado)return;
+        document.querySelectorAll('button.conn-btn').forEach(function(b){
+          if(b.getAttribute('data-conn')===mapa[c.id]){b.classList.add('on');b.textContent='Conectado ✓';b.setAttribute('aria-pressed','true');b.setAttribute('data-locked','1');}
+        });
+      });
+      var sp=document.getElementById('spStatus');
+      var ligado=d.conectores.some(function(c){return c.id==='spotify'&&c.conectado;});
+      if(sp&&ligado)sp.textContent='Conectado ✓ · servidor Zeus · toca aqui dentro';
+    });
+  }
+  document.addEventListener('DOMContentLoaded',atualizarStatus);
+  var play=document.getElementById('spConnPlay');
+  if(play)play.addEventListener('click',function(){
+    window.__zeusServidor.chamar('toca minhas curtidas no Spotify').then(function(r){
+      if(r&&r.resposta&&window.__zeusTest)window.__zeusTest.respondTo(r.resposta);
+      else if(window.__zeusSpotify)window.__zeusSpotify.play('Suas curtidas','Curtidas','hits brasil');
+    });
+  });
+  var sv=document.getElementById('svOpen');
+  if(sv)sv.addEventListener('click',function(){
+    window.__zeusServidor.chamar('pausa o Spotify');
+    if(window.__zeusSpotify)window.__zeusSpotify.pause();
+  });
 })();
 </script>
 </body>
