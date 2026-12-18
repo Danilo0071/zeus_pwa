@@ -19,9 +19,13 @@ def test_menu_spotify_conectores_e_teste_chave_sem_wifi():
     assert "zi-conectores" in js
 
 def test_nativo_mesma_interface():
+    # A tela nativa hospeda a prévia aprovada em WKWebView; o menu fica no HTML.
     swift = (ROOT / "ios/Zeus/Sources/ContentView.swift").read_text()
-    for token in ["ellipsis.vertical", "barraInferior", "lateral",
-                  "Spotify", "Teste de chave", "mic", "phone"]:
+    for token in ["PreviaZeus(voz: voz).ignoresSafeArea()",
+                  "struct PreviaZeus: UIViewRepresentable",
+                  "WKWebViewConfiguration()", "web.load(req)",
+                  "['phoneBtn','micBtn']",
+                  "window.webkit.messageHandlers.zeus.postMessage"]:
         assert token in swift, token
     voz = (ROOT / "ios/Zeus/Sources/VozZeus.swift").read_text()
     assert "func enviar(texto:" in voz
