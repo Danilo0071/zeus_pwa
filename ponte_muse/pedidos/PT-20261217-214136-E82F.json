@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261217-214136-E82F",
+  "criado_em": "2026-12-17T21:41:36-03:00",
+  "criado_ts": 1797554496.7428741,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven NIGHTUSDT #208 1797554496",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, NIGHTUSDT): ",
+  "dados": {
+    "simbolo": "NIGHTUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.8769805581929999,
+    "stop_usdt": 0.3633809,
+    "r_usdt": 3.633809,
+    "pico_pnl": 0.876981,
+    "evento": "breakeven",
+    "ts": 1797554496,
+    "seq": 208
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
