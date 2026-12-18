@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261218-110536-D480",
+  "criado_em": "2026-12-18T11:05:36-03:00",
+  "criado_ts": 1797602736.4786,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven ARKUSDT #537 1797602736",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, ARKUSDT): ",
+  "dados": {
+    "simbolo": "ARKUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.847100096933,
+    "stop_usdt": 0.37541410000000003,
+    "r_usdt": 3.754141,
+    "pico_pnl": 0.8471,
+    "evento": "breakeven",
+    "ts": 1797602736,
+    "seq": 537
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
