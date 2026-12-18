@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-025835-5B0E",
+  "criado_em": "2026-12-18T02:58:35-03:00",
+  "criado_ts": 1797573515.749838,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo BTCUSDT #401 1797573515",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, BTCUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -1.3049709006598074,
+    "stop_usdt": -1.794018,
+    "r_usdt": 3.588035,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.339153,
+    "evento": "cerca_prejuizo",
+    "ts": 1797573515,
+    "seq": 401
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
