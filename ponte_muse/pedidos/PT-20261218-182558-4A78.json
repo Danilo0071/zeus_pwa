@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261218-182558-4A78",
+  "criado_em": "2026-12-18T18:25:58-03:00",
+  "criado_ts": 1797629158.1968713,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada SHELLUSDT #2 1797629158",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, SHELLUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0308 vol 0.98x funding +0.0050% RRliq 3.38x (vaga trocada de XRPUSDT)",
+  "dados": {
+    "simbolo": "SHELLUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.0308,
+    "qtd": 9864.0,
+    "margem_usdt": 151.9056,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0308 vol 0.98x funding +0.0050% RRliq 3.38x (vaga trocada de XRPUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797629158,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
