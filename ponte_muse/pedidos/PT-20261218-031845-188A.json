@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-031845-188A",
+  "criado_em": "2026-12-18T03:18:45-03:00",
+  "criado_ts": 1797574725.5716941,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DOGEUSDT #431 1797574725",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DOGEUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2: SELL DOGEUSDT preco_demo 0.0459 zona 0.04554-0.0458599 dist +0.09%",
+  "dados": {
+    "preco": null,
+    "simbolo": "DOGEUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2: SELL DOGEUSDT preco_demo 0.0459 zona 0.04554-0.0458599 dist +0.09%",
+    "job_id": "PLANO-DOGEUSDT-1797574707",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797574725,
+    "seq": 431
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
