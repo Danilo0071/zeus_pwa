@@ -1,4 +1,4 @@
-/* Zeus app fix v16 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v17 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV16)return; window.__zeusFixV16=true;
+  if(window.__zeusFixV17)return; window.__zeusFixV17=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -482,7 +482,7 @@
         if(!mime&&window.MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))mime=m;
       });
       var nivel=0, ctx=null, ouviu=false, silencioDesde=0, inicioFala=0;
-      var altoDesde=0, filaTranscricao=Promise.resolve();
+      var altoDesde=0, filaTranscricao=Promise.resolve(), seqPedaco=0, seqAplicada=0, pendentes={};
       seguro('nivel',function(){
         ctx=new (window.AudioContext||window.webkitAudioContext)();
         var src=ctx.createMediaStreamSource(stream);
@@ -520,16 +520,13 @@
           var tinhaVoz=ouviu;
           if(chunks.length&&tinhaVoz){
             var blob=new Blob(chunks,{type:tipo});
-            filaTranscricao=filaTranscricao.then(function(){
-              return transcrever(blob).then(function(txt){
-                if(txt){
-                  parcial=(parcial+' '+txt).trim();
-                  mostrarInterim(parcial+' …');
-                }
-              });
-            });
+            (function(seq){var p=transcrever(blob).then(function(txt){
+                pendentes[seq]=txt||'';
+                while(pendentes.hasOwnProperty(seqAplicada+1)){seqAplicada++;var t=pendentes[seqAplicada];delete pendentes[seqAplicada];
+                  if(t&&parcial.indexOf(t)<0){parcial=(parcial+' '+t).trim();mostrarInterim(parcial+' …');}}
+              }); filaTranscricao=Promise.all([filaTranscricao,p]);})(++seqPedaco);
           }
-          var silencioLongo=ouviu&&silencioDesde&&Date.now()-silencioDesde>1500;
+          var silencioLongo=ouviu&&silencioDesde&&Date.now()-silencioDesde>800;
           var falaLonga=utteranceAtiva&&inicioFala&&Date.now()-inicioFala>25000;
           if(silencioLongo||falaLonga){
             ouviu=false; silencioDesde=0; inicioFala=0;
@@ -538,7 +535,7 @@
             pedaco();
           }
         };
-        rec.start(250);
+        rec.start(100);
         (function watch(){
           if(!gravando||!rec||rec.state==='inactive')return;
           var agora=Date.now();
@@ -559,8 +556,8 @@
             var bars='▂▄▆█'.slice(0,Math.max(1,Math.min(4,Math.round(nivel*22))));
             mostrarInterim('ouvindo você '+bars+' …');
           }
-          if(agora-t0>1800){try{rec.stop();}catch(e){}return;}
-          setTimeout(watch,180);
+          if(agora-t0>900){try{rec.stop();}catch(e){}return;}
+          setTimeout(watch,80);
         })();
       }
       pedaco();
@@ -600,7 +597,7 @@
        direto, sem pedir codigo so pra ouvir. */
     if(temPonteNativa()&&!pareado()){pedirPareamento().then(function(p){if(p){auto=true;marcarBotoes();sessaoEscuta();}});return;}
     if(temPonteNativa()&&pareado()){auto=true;marcarBotoes();status('ouvindo você… pode falar');mostrarInterim('ouvindo você… pode falar');
-      validarToken().then(function(ok){if(!auto)return;if(ok)sessaoEscuta();else pedirPareamento().then(function(p){if(p&&auto)sessaoEscuta();});});return;}
+      sessaoEscuta();validarToken();return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=true;marcarBotoes();sessaoEscuta();return;}
@@ -613,7 +610,7 @@
     if(gravando&&!auto){pararEscuta();return;}
     if(temPonteNativa()&&!pareado()){pedirPareamento().then(function(p){if(p){auto=false;sessaoEscuta();}});return;}
     if(temPonteNativa()&&pareado()){auto=false;status('ouvindo você… pode falar');mostrarInterim('ouvindo você… pode falar');
-      validarToken().then(function(ok){if(ok)sessaoEscuta();else pedirPareamento().then(function(p){if(p)sessaoEscuta();});});return;}
+      sessaoEscuta();validarToken();return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=false;sessaoEscuta();return;}
