@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-071226-40AE",
+  "criado_em": "2026-12-18T07:12:26-03:00",
+  "criado_ts": 1797588746.6701128,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SOLUSDT #479 1797588746",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SOLUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: SOLUSDT (armar plano na zona atual): SELL TRUMPUSDT preco_demo 0.75 zona 0.756941-0.762259 dist +0.93%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SOLUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: SOLUSDT (armar plano na zona atual): SELL TRUMPUSDT preco_demo 0.75 zona 0.756941-0.762259 dist +0.93%",
+    "job_id": "PLANO-SOLUSDT-1797588723",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797588746,
+    "seq": 479
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
