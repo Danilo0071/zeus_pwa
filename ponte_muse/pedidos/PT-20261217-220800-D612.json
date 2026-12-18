@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261217-220800-D612",
+  "criado_em": "2026-12-17T22:08:00-03:00",
+  "criado_ts": 1797556080.2422726,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven AAVEUSDT #226 1797556080",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, AAVEUSDT): ",
+  "dados": {
+    "simbolo": "AAVEUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.7260063999999999,
+    "stop_usdt": 0.35546880000000003,
+    "r_usdt": 3.554688,
+    "pico_pnl": 0.726006,
+    "evento": "breakeven",
+    "ts": 1797556080,
+    "seq": 226
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
