@@ -19,3 +19,13 @@ def test_remoto_com_fallback_e_icone():
     assert (R/"zeus-previa.html").exists()
     wf=(R/".github/workflows/build-zeus-ipa.yml").read_text()
     assert "icon-1024.png" in wf and "preview.html|AppIcon" in wf
+
+def test_icone_real_no_appicon():
+    import json
+    cj = json.loads((R/"ios/Zeus/Assets.xcassets/AppIcon.appiconset/Contents.json").read_text())
+    img = cj["images"][0]
+    assert img["idiom"] == "universal" and img["platform"] == "ios" and img["size"] == "1024x1024"
+    yml = (R/"ios/project.yml").read_text()
+    assert "basedOnDependencyAnalysis: false" in yml
+    assert "ENABLE_USER_SCRIPT_SANDBOXING: NO" in yml
+    assert "set -eu" in yml and "zeus-base" in yml
