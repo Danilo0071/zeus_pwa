@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261218-101854-585C",
+  "criado_em": "2026-12-18T10:18:54-03:00",
+  "criado_ts": 1797599934.618936,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +1.82 USDT = bruto +6.32 + taxas/funding -4.51\nAcerto 65% | ganho médio +1.01 | perda média -1.62\nPara empatar com esse payoff, o acerto precisa ser 62%\nTaxa média por trade 0.23 USDT | bruto médio por trade +0.32 USDT\nPor par/lado (pior → melhor): ETHUSDT SHORT: 1 trades, -1.95 | UNIUSDT LONG: 1 trades, -1.94 | DOGEUSDT SHORT: 1 trades, -1.89 | UNIUSDT SHORT: 3 trades, -1.32 | XRPUSDT SHORT: 2 trades, -0.50 | STXUSDT LONG: 1 trades, +0.40 | AAVEUSDT SHORT: 1 trades, +0.59 | KITEUSDT LONG: 2 trades, +1.03 | SOLUSDT SHORT: 1 trades, +3.41 | BTCUSDT SHORT: 7 trades, +3.99\nPor tipo de saída: STEP_TRAILING_TP 25x +22.24 | STOP_LOSS 14x -25.31 | TIMEOUT 1x +3.41\nRegimes que mais perdem: RSI quente (>=65) (20 trades, -21.07) | ETHUSDT (11 trades, -9.53)\nRegimes que mais pagam: BNBUSDT (16 trades, +13.24) | UTC 18-24h (20 trades, +14.91)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=30, média +0.16; |score|>=3: n=84, média +0.08; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +1.82 USDT = bruto +6.32 + taxas/funding -4.51\nAcerto 65% | ganho médio +1.01 | perda média -1.62\nPara empatar com esse payoff, o acerto precisa ser 62%\nTaxa média por trade 0.23 USDT | bruto médio por trade +0.32 USDT\nPor par/lado (pior → melhor): ETHUSDT SHORT: 1 trades, -1.95 | UNIUSDT LONG: 1 trades, -1.94 | DOGEUSDT SHORT: 1 trades, -1.89 | UNIUSDT SHORT: 3 trades, -1.32 | XRPUSDT SHORT: 2 trades, -0.50 | STXUSDT LONG: 1 trades, +0.40 | AAVEUSDT SHORT: 1 trades, +0.59 | KITEUSDT LONG: 2 trades, +1.03 | SOLUSDT SHORT: 1 trades, +3.41 | BTCUSDT SHORT: 7 trades, +3.99\nPor tipo de saída: STEP_TRAILING_TP 25x +22.24 | STOP_LOSS 14x -25.31 | TIMEOUT 1x +3.41\nRegimes que mais perdem: RSI quente (>=65) (20 trades, -21.07) | ETHUSDT (11 trades, -9.53)\nRegimes que mais pagam: BNBUSDT (16 trades, +13.24) | UTC 18-24h (20 trades, +14.91)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=30, média +0.16; |score|>=3: n=84, média +0.08; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:7c6d7694f28f",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
