@@ -1,4 +1,4 @@
-/* Zeus app fix v24 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v25 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV24)return; window.__zeusFixV24=true;
+  if(window.__zeusFixV25)return; window.__zeusFixV25=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -155,7 +155,7 @@
   /* 2) Uma voz so: speechSynthesis da previa vira TTS Jarvis do
      servidor. Sem parear, silencio + texto na tela (nunca a voz
      feminina/desconhecida do aparelho). */
-  var filaTts=[], tocandoTts=false, ultimoTts='', ultimoTtsTs=0;
+  var filaTts=[], tocandoTts=false, ultimoTts='', ultimoTtsTs=0, cacheTts={};
   function tocarTts(u){
     /* v12: mesma frase repetida (previa + falarJarvis) fala UMA vez */
     var agora=Date.now(), txt=String(u&&u.text||'').trim();
@@ -168,7 +168,7 @@
     var frases=txt.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[txt];
     var pedacos=[], atual='';
     frases.forEach(function(f){f=f.trim();if(!f)return;
-      if(atual&&(atual+' '+f).length>170){pedacos.push(atual);atual=f;}
+      if(atual&&(atual+' '+f).length>(pedacos.length?170:90)){pedacos.push(atual);atual=f;}
       else atual=atual?atual+' '+f:f;});
     if(atual)pedacos.push(atual);
     if(pedacos.length>1){
@@ -184,10 +184,13 @@
       if(!atual){tocandoTts=false;return;}
       var avancou=false;
       function avancar(){if(avancou)return;avancou=true;proximo();}
-      fetch(url()+'/tts',{method:'POST',
-        headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
-        body:JSON.stringify({texto:atual.text})})
-      .then(function(r){if(!r.ok)throw new Error(r.status);return r.blob();})
+      var chaveCache=String(atual.text||'');
+      (cacheTts[chaveCache]?Promise.resolve(cacheTts[chaveCache])
+        :fetch(url()+'/tts',{method:'POST',
+          headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+          body:JSON.stringify({texto:atual.text})})
+        .then(function(r){if(!r.ok)throw new Error(r.status);return r.blob();})
+        .then(function(b){cacheTts[chaveCache]=b;return b;}))
       .then(function(b){
         var a=document.getElementById('vozPlayer')||new Audio();
         a.src=URL.createObjectURL(b); a.volume=1; a.muted=false; a.playbackRate=1.0;
@@ -696,8 +699,8 @@
           return;
         }
         if(nivel>limiarSilencio)ultimoSom=agora;
-        if(agora-ultimoEnvio>900&&bufferAmostras>taxa*0.6)transcreverBuffer(false);
-        var silencio=ultimoSom&&agora-ultimoSom>800;
+        if(agora-ultimoEnvio>(amostrasEnviadas?700:450)&&bufferAmostras>taxa*0.45)transcreverBuffer(false);
+        var silencio=ultimoSom&&agora-ultimoSom>650;
         var estavel=parcial&&ultimaMudancaTexto&&agora-ultimaMudancaTexto>1600
           &&agora-inicioFala>2500;
         var longa=inicioFala&&agora-inicioFala>18000;

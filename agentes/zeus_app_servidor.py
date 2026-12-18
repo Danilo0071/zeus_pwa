@@ -260,7 +260,7 @@ def _buscar_web(pergunta):
         return ""
     try:
         d = _http_json("https://api.tavily.com/search",
-                       {"api_key": chave, "query": pergunta, "max_results": 3,
+                       {"api_key": chave, "query": pergunta, "max_results": 2,
                         "include_answer": True, "search_depth": "basic"}, {})
         resposta = str(d.get("answer") or "").strip()
         if resposta:
@@ -298,11 +298,10 @@ def conversar(texto):
         return {"resposta": salvo["resposta"], "fonte": "memoria", "aprendeu": False}
     web = _buscar_web(t)
     if web:
-        resposta = _llm(_PERSONA_ZEUS + "\nReescreva com suas palavras, curto, "
-                        "so com o fato abaixo. Pergunta: " + t + "\nFato: " + web)
+        # v25 latencia: resposta da web direto (reescrita LLM custava
+        # segundos); persona fica no LLM quando web nao resolve.
+        resposta = web
         fonte = "web"
-        if not resposta:
-            resposta = web
     else:
         resposta = _llm(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
         fonte = "llm"
