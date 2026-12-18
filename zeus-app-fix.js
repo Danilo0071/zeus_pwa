@@ -170,6 +170,7 @@
      servidor. Sem parear, silencio + texto na tela (nunca a voz
      feminina/desconhecida do aparelho). */
   var filaTts=[], tocandoTts=false, ultimoTts='', ultimoTtsTs=0, cacheTts={};
+  var textoFalando='', geracaoTts=0; /* v31 barge-in: texto atual p/ separar eco da voz do Danilo */
   function tocarTts(u){
     /* v12: mesma frase repetida (previa + falarJarvis) fala UMA vez */
     var agora=Date.now(), txt=String(u&&u.text||'').trim();
@@ -193,11 +194,14 @@
           onerror:i===pedacos.length-1?u.onerror:null});
       });
     }else filaTts.push(u); if(tocandoTts)return; tocandoTts=true;
+    var minhaGeracao=geracaoTts;
     (function proximo(){
+      if(minhaGeracao!==geracaoTts)return; /* v31 calado: fila velha nao avanca */
       var atual=filaTts.shift();
-      if(!atual){tocandoTts=false;return;}
+      if(!atual){tocandoTts=false;textoFalando='';return;}
+      textoFalando=String(atual.text||'');
       var avancou=false;
-      function avancar(){if(avancou)return;avancou=true;proximo();}
+      function avancar(){if(avancou||minhaGeracao!==geracaoTts)return;avancou=true;proximo();}
       var chaveCache=String(atual.text||'');
       function baixarTts(txt){
         if(cacheTts[txt])return Promise.resolve(cacheTts[txt]);
@@ -259,10 +263,25 @@
     };
   });
   function calarTudo(){
+    /* v31 barge-in imediato: sem isto tocandoTts ficava true ate o
+       timeout da fila (4s+) e o interim seguia bloqueado apos calar */
+    geracaoTts++; filaTts=[]; tocandoTts=false; textoFalando='';
     seguro('calar',function(){if(window.speechSynthesis)window.speechSynthesis.cancel();});
     seguro('calar-audio',function(){
       var a=document.getElementById('vozPlayer'); if(a)a.pause();});
   }
+  /* v31 eco x Danilo: se quase toda palavra ouvida esta no texto que
+     o Zeus esta falando, e o eco dele; palavra nova = Danilo por cima */
+  function ehEco(texto){
+    var ref=semAcento((textoFalando+' '+ultimoTts));
+    if(!ref.trim())return false;
+    if(/^\s*(para|espera|calma|silencio|chega|ouve|escuta)\b/.test(semAcento(texto)))return false; /* v31 comando de parar cala sempre */
+    var palavras=semAcento(texto).replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(function(w){return w.length>2;});
+    if(!palavras.length)return true;
+    var dentro=palavras.filter(function(w){return ref.indexOf(w)>=0;}).length;
+    return dentro/palavras.length>=0.6;
+  }
+  window.__zeusFixEhEco=ehEco;
   function falando(){
     var a=document.getElementById('vozPlayer');
     if(a&&!a.paused&&!a.ended&&a.currentTime>0)return true;
@@ -688,8 +707,10 @@
         var d=ev.inputBuffer.getChannelData(0);
         var soma=0; for(var i=0;i<d.length;i++)soma+=d[i]*d[i];
         nivel=Math.sqrt(soma/d.length);
-        if(falando())return; /* eco da voz dele nao entra na fala */
-        if(falandoAgora){buffer.push(new Float32Array(d));bufferAmostras+=d.length;}
+        /* v31: durante a fala do Zeus o preRoll continua gravando p/
+           o inicio da voz do Danilo nao ser cortado no barge-in;
+           eco so entra no buffer se o gate de nivel disparar */
+        if(falandoAgora&&!falando()){buffer.push(new Float32Array(d));bufferAmostras+=d.length;}
         else{preRoll.push(new Float32Array(d));
           while(preRoll.length>5)preRoll.shift();}
       };
@@ -749,7 +770,7 @@
         var agora=Date.now();
         if(falando()&&auto){
           if(nivel>0.040) /* v30 barge-in voz longe */{if(!altoDesde)altoDesde=agora;
-            if(agora-altoDesde>220){calarTudo();altoDesde=0;falandoAgora=true;utteranceAtiva=true;inicioFala=agora;ultimoSom=agora;buffer=preRoll.slice();bufferAmostras=0;buffer.forEach(function(p){bufferAmostras+=p.length;});preRoll=[];
+            if(agora-altoDesde>120){calarTudo();mostrarInterim('…'); /* v31 cala em ~120-200ms e ja mostra bolha */altoDesde=0;falandoAgora=true;utteranceAtiva=true;inicioFala=agora;ultimoSom=agora;buffer=preRoll.slice();bufferAmostras=0;buffer.forEach(function(p){bufferAmostras+=p.length;});preRoll=[];
               status('ouvindo você… pode falar');}}
           else altoDesde=0;
           return;
@@ -787,7 +808,7 @@
             if(gravando)fecharFala();
           });
         }
-      },80);
+      },50); /* v31 timer 50ms: barge-in sem esperar 80ms */
     })
     .catch(function(e){
       /* v27: 1 retry com pedido simples; NUNCA cai pro nativo sozinho
@@ -837,7 +858,8 @@
         var txt=(res[0].transcript||'').trim();
         if(!txt)continue;
         if(falando()){ /* eco da voz dele ou Danilo por cima */
-          if(semAcento(txt).length>3)calarTudo(); else continue;
+          if(ehEco(txt))continue; /* v31 eco nao cala nem vira comando */
+          calarTudo();
         }
         var agora=Date.now();
         if(txt===ultimoFinal&&agora-ultimoFinalTs<4000)continue;
@@ -847,6 +869,12 @@
         else{pararEscutaSR();}
       }
       interim=interim.trim();
+      /* v31 BARGE-IN igual Muse: interim (nao so o final) com palavra
+         que nao e eco cala o Zeus NA HORA e transcreve embaixo ao vivo.
+         Antes interim era suprimido falando() e ele so calava no final. */
+      if(interim&&falando()&&semAcento(interim).length>=3&&!ehEco(interim)){
+        calarTudo(); status('ouvindo você… pode falar');
+      }
       if(interim&&!falando())mostrarInterim(interim+' …');
     };
     rec.onerror=function(ev){
@@ -1060,7 +1088,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=30;
+  var ZEUS_FIX_VERSAO=31;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
