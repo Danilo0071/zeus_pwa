@@ -18,7 +18,11 @@ def test_remoto_com_fallback_e_icone():
     assert "carregarLocal" in cv and "didFailProvisionalNavigation" in cv
     assert (R/"zeus-previa.html").exists()
     wf=(R/".github/workflows/build-zeus-ipa.yml").read_text()
-    assert "icon-1024.png" in wf and "preview.html|AppIcon" in wf
+    project=(R/"ios/project.yml").read_text()
+    assert "xcodegen generate" in wf and "xcodebuild -project Zeus.xcodeproj" in wf
+    assert "Zeus/Sources/preview.html" in project
+    assert "AppIcon.appiconset/icon-1024.png" in project
+    assert "ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon" in project
 
 def test_icone_real_no_appicon():
     import json
