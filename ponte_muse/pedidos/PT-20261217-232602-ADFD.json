@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-232602-ADFD",
+  "criado_em": "2026-12-17T23:26:02-03:00",
+  "criado_ts": 1797560762.5970473,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao KITEUSDT #272 1797560762",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, KITEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: KITEUSDT,INJUSDT (armar plano na zona atual): SELL ETHUSDT preco_demo 1430.31 zona 1439.74-1449.86 dist +0.66% | SELL BTCUSDT preco_demo 44",
+  "dados": {
+    "preco": null,
+    "simbolo": "KITEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: KITEUSDT,INJUSDT (armar plano na zona atual): SELL ETHUSDT preco_demo 1430.31 zona 1439.74-1449.86 dist +0.66% | SELL BTCUSDT preco_demo 44691.1 zona 44861.2-45176.4 dist +0.38%",
+    "job_id": "PLANO-KITEUSDT-1797560745",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797560762,
+    "seq": 272
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
