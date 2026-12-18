@@ -42,6 +42,20 @@
       var gumOrig=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia=function(c){
         if(!audioLiberado)return Promise.reject(new Error('mic-barrado-ate-telefoninho'));
+        /* v30 escuta longe igual Muse: supressao de ruido + eco +
+           ganho automatico em TODO pedido de microfone (previa e fix),
+           sem cortar voz longe. WKWebView pode ignorar parte; o gate
+           adaptativo do PCM cobre o resto. */
+        try{
+          if(c&&c.audio){
+            var a=(typeof c.audio==='object')?c.audio:{};
+            if(a.noiseSuppression===undefined)a.noiseSuppression=true;
+            if(a.echoCancellation===undefined)a.echoCancellation=true;
+            if(a.autoGainControl===undefined)a.autoGainControl=true;
+            if(a.channelCount===undefined)a.channelCount=1;
+            c=Object.assign({},c,{audio:a});
+          }
+        }catch(e){}
         return gumOrig(c);
       };
     }
@@ -646,6 +660,8 @@
     navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
     .then(function(stream){
       streamAtual=stream;
+      try{var tr=stream.getAudioTracks&&stream.getAudioTracks()[0];
+        if(tr&&tr.applyConstraints)tr.applyConstraints({noiseSuppression:true,echoCancellation:true,autoGainControl:true});}catch(e){}
       var ctx=null;
       try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}
       if(!ctx||!ctx.createMediaStreamSource||!ctx.createScriptProcessor){
@@ -732,14 +748,14 @@
         if(!gravando){clearInterval(timer);timer=null;return;}
         var agora=Date.now();
         if(falando()&&auto){
-          if(nivel>0.055){if(!altoDesde)altoDesde=agora;
+          if(nivel>0.040) /* v30 barge-in voz longe */{if(!altoDesde)altoDesde=agora;
             if(agora-altoDesde>220){calarTudo();altoDesde=0;falandoAgora=true;utteranceAtiva=true;inicioFala=agora;ultimoSom=agora;buffer=preRoll.slice();bufferAmostras=0;buffer.forEach(function(p){bufferAmostras+=p.length;});preRoll=[];
               status('ouvindo você… pode falar');}}
           else altoDesde=0;
           return;
         }
-        var limiarFala=Math.max(0.016,piso*3.2);
-        var limiarSilencio=Math.max(0.010,piso*2.0);
+        var limiarFala=Math.max(0.010,piso*2.6); /* v30 voz longe sem cortar */
+        var limiarSilencio=Math.max(0.007,piso*1.7);
         if(!falandoAgora){
           piso=piso*0.92+Math.min(nivel,0.02)*0.08;
           if(nivel>limiarFala){
@@ -1044,7 +1060,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=29;
+  var ZEUS_FIX_VERSAO=30;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
