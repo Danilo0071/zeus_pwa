@@ -9,8 +9,7 @@ targets:
     platform: iOS
     sources: [Zeus/Sources]
     resources:
-      - path: Zeus/Resources/preview
-        type: folder
+      - Zeus/Resources/preview/index.html
     info:
       path: Zeus/Info.plist
       properties:

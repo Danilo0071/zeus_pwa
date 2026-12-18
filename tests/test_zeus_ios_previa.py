@@ -10,4 +10,4 @@ def test_previa_embutida_e_ponte_voz():
     assert 'id="phoneBtn"' in html and 'id="composer"' in html
     assert "data:image/webp;base64," in html
     yml = (R/"ios/project.yml").read_text()
-    assert "Resources/preview" in yml
+    assert "Resources/preview/index.html" in yml
