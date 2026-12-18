@@ -111,6 +111,18 @@
   }
   function status(t){if(/ouvindo/i.test(String(t||'')))t='te esperando';seguro('status',function(){
     var s=document.getElementById('statusText'); if(s)s.textContent=t;});}
+  /* v35 (print 20:30 clima): resposta ja na bolha mas avatar preso em
+     'trabalhando no computador' e sem ler. Ao entregar resposta final:
+     limpar estado pensando/trabalhando na hora. */
+  function limparPensando(){
+    seguro('limpar-pensando',function(){
+      var ph=document.getElementById('phone');
+      if(ph&&ph.dataset&&(ph.dataset.state==='working'||ph.dataset.state==='thinking'))
+        ph.dataset.state='idle';
+      status('te esperando');
+    });
+  }
+  window.__zeusFixLimparPensando=limparPensando;
 
   /* Pareamento: so pra voz (STT/TTS do servidor). Aceita colar a
      mensagem inteira do Telegram; erro fica visivel na caixinha. */
@@ -518,26 +530,30 @@
        evita voz dobrada se a previa tambem falar. */
     seguro('vigia-resposta-final',function(){
       var chat=document.getElementById('chat'); if(!chat)return;
-      var antes=chat.querySelectorAll?chat.querySelectorAll('.msg.zeus').length:0;
+      var msgs0=chat.querySelectorAll?chat.querySelectorAll('.msg.zeus'):[];
+      var antes=msgs0.length;
+      var antesTxt=antes?String(msgs0[antes-1].textContent||'').trim():'';
       var tentativas=0, ultimoTxt='';
       var iv=setInterval(function(){
         tentativas++;
         var msgs=chat.querySelectorAll?chat.querySelectorAll('.msg.zeus'):[];
-        if(msgs.length>antes){
+        if(msgs.length){
           var txt=String(msgs[msgs.length-1].textContent||'').trim();
-          if(txt&&txt!==ultimoTxt){
+          /* v35: bolha nova OU texto trocado na MESMA bolha (clima
+             20:30: final ja presente, vigia antiga nao via) */
+          var nova=(msgs.length>antes)||(txt&&txt!==antesTxt);
+          if(nova&&txt&&txt!==ultimoTxt){
             ultimoTxt=txt;
             var buscando=/^um instante/i.test(txt);
-            /* v34: NAO falar o "um instante": gerar esse TTS ocupava a
-               fila e a resposta final esperava atras dele = demora */
             if(!buscando){
+              limparPensando();
               if(Date.now()>spotifySilencioAte)falarJarvis(txt);
               clearInterval(iv);return;
             }
           }
         }
-        if(tentativas>1800)clearInterval(iv);
-      },25); /* v34 vigia 25ms */
+        if(tentativas>1800){limparPensando();clearInterval(iv);}
+      },25);
     });
     var viaPrevia=function(){
       seguro('respondTo',function(){
@@ -1181,7 +1197,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=34;
+  var ZEUS_FIX_VERSAO=35;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1293,7 +1309,7 @@
     'Airbnb':'https://www.airbnb.com.br/login','Tailscale':'https://login.tailscale.com/',
     'Alexa':'https://alexa.amazon.com.br/','Strava':'https://www.strava.com/login',
     'Trello':'https://trello.com/login','GitLab':'https://gitlab.com/users/sign_in',
-    'Slack':'https://api.slack.com/apps','GitHub':'https://github.com/login',
+    'Slack':'https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22Zeus%22%2C%22description%22%3A%22Assistente%20pessoal%20Zeus%20conectado%20ao%20Slack%20de%20Danilo.%22%7D%2C%22features%22%3A%7B%22bot_user%22%3A%7B%22display_name%22%3A%22Zeus%22%2C%22always_online%22%3Atrue%7D%7D%2C%22oauth_config%22%3A%7B%22redirect_urls%22%3A%5B%22https%3A%2F%2F15mbxx2vv0.apps.bot-hosting.cloud%2Foauth%2Fslack%2Fcallback%22%5D%2C%22scopes%22%3A%7B%22bot%22%3A%5B%22chat%3Awrite%22%2C%22channels%3Aread%22%2C%22channels%3Ahistory%22%2C%22users%3Aread%22%5D%7D%7D%2C%22settings%22%3A%7B%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Afalse%2C%22token_rotation_enabled%22%3Afalse%7D%7D','GitHub':'https://github.com/login',
     'Spotify':'https://accounts.spotify.com/login',
     'Outlook':'https://login.live.com/','OneDrive':'https://login.live.com/',
     'iCloud':'https://www.icloud.com/','Apple Music':'https://music.apple.com/login',
@@ -1309,7 +1325,7 @@
      do servico, nunca dentro do Zeus. OAuth onde o servico permite
      com app registrado; sem app registrado, a folha diz o que falta. */
   var CONN_PASSO={
-    'Slack':'Igual ao Muse, Danilo: toca em Abrir pagina oficial, o Slack abre aqui dentro, voce poe seu login e senha LA no Slack (nunca aqui no Zeus), autoriza, e a autorizacao volta sozinha pro meu servidor. Ai aparece Conectado aqui sem voce criar chave na mao. Se ainda faltar registrar o app Zeus no Slack, eu te digo na hora o que falta, sem fingir.',
+    'Slack':'Toca em Abrir pagina oficial: cai direto no login do Slack pra criar o app Zeus ja preenchido (workspace novoworkspace-bpv3597). Poe login e senha LA no Slack, nunca aqui, confirma a criacao e autoriza. Sem fingir: so aparece Conectado depois da prova no servidor.',
     'GitHub':'Abre a pagina oficial do GitHub, loga LA (nunca aqui) e autoriza. Sem o app Zeus registrado no GitHub, logar sozinho nao me da acesso: falta registrar esse app uma vez pra autorizacao voltar automatica igual ao Slack.',
     'Spotify':'Ja funciona pelo servidor, Danilo, nao precisa logar de novo. A pagina oficial e so pra conferir sua conta.',
     'Telegram':'Sou eu mesmo rodando no servidor, nao precisa logar nada. A pagina oficial e so pra abrir o Telegram.',
