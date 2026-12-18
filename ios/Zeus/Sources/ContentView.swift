@@ -42,7 +42,8 @@ struct PreviaZeus: UIViewRepresentable {
         }
         if let url = Bundle.main.url(forResource: "index",
                                      withExtension: "html",
-                                     subdirectory: "preview") {
+                                     subdirectory: "preview")
+            ?? Bundle.main.url(forResource: "index", withExtension: "html") {
             web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         }
         return web
