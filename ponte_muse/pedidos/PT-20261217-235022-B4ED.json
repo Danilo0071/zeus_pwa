@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261217-235022-B4ED",
+  "criado_em": "2026-12-17T23:50:22-03:00",
+  "criado_ts": 1797562222.354003,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven STXUSDT #285 1797562222",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, STXUSDT): ",
+  "dados": {
+    "simbolo": "STXUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.79922128,
+    "stop_usdt": 0.36268,
+    "r_usdt": 3.6268,
+    "pico_pnl": 0.799221,
+    "evento": "breakeven",
+    "ts": 1797562222,
+    "seq": 285
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
