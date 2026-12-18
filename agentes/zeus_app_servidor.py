@@ -32,6 +32,15 @@ CATALOGO = (
     ("tiktok", "TikTok", (("TIKTOK_ACCESS_TOKEN",),)),
     ("linkedin", "LinkedIn", (("LINKEDIN_ACCESS_TOKEN",),)),
     ("ze_delivery", "Ze Delivery", (("ZE_DELIVERY_TOKEN",),)),
+    # v32 OAuth generico: status so com token provado no callback
+    ("google", "Google", (("GOOGLE_ACCESS_TOKEN",),)),
+    ("discord", "Discord", (("DISCORD_ACCESS_TOKEN",),)),
+    ("facebook", "Facebook", (("FACEBOOK_ACCESS_TOKEN",),)),
+    ("notion", "Notion", (("NOTION_ACCESS_TOKEN",),)),
+    ("gitlab", "GitLab", (("GITLAB_ACCESS_TOKEN",),)),
+    ("strava", "Strava", (("STRAVA_ACCESS_TOKEN",),)),
+    ("x", "X (Twitter)", (("X_ACCESS_TOKEN",),)),
+    ("mercado_livre", "Mercado Livre", (("MERCADO_LIVRE_ACCESS_TOKEN",),)),
 )
 
 def status_conectores(env=None):
@@ -39,9 +48,9 @@ def status_conectores(env=None):
     itens = []
     for cid, nome, grupos in CATALOGO:
         conectado = all(any(str(env.get(k, "")).strip() for k in g) for g in grupos)
-        if cid == "slack" and not conectado:
-            # v29 OAuth: conectado so apos callback + prova auth.test
-            reg = _oauth_ler().get("slack") or {}
+        if not conectado and cid in OAUTH_PROVEDORES:
+            # v29/v32 OAuth: conectado so apos callback + prova viva
+            reg = _oauth_ler().get(cid) or {}
             conectado = bool(reg.get("access_token") and reg.get("provado"))
         itens.append({"id": cid, "nome": nome, "conectado": bool(conectado)})
     return itens
@@ -78,6 +87,173 @@ def _slack_redirect_uri(host=""):
     base = os.getenv("ZEUS_APP_PUBLIC_URL", "").strip().rstrip("/")
     if not base and host: base = "https://" + host
     return (base + "/oauth/slack/callback") if base else ""
+
+# --- v32 OAuth GENERICO igual Muse p/ TODOS viaveis (Danilo 19:32):
+# clicar -> pagina oficial login/autorizacao -> volta automatica ->
+# token so servidor 0600 -> conectado so apos prova viva. Sem app
+# registrado no provedor (client id/secret no env), inicio devolve a
+# falta exata + passo unico, nunca finge. Spotify intocado (ja real).
+OAUTH_PROVEDORES = {
+ "slack": dict(nome="Slack", portal="api.slack.com/apps",
+   id_env="SLACK_CLIENT_ID", seg_env="SLACK_CLIENT_SECRET",
+   authorize="https://slack.com/oauth/v2/authorize",
+   token="https://slack.com/api/oauth.v2.access",
+   prova="https://slack.com/api/auth.test", prova_ok=lambda d: bool(d.get("ok")),
+   scope="chat:write,channels:read,channels:history,users:read"),
+ "github": dict(nome="GitHub", portal="github.com/settings/developers",
+   id_env="GITHUB_OAUTH_CLIENT_ID", seg_env="GITHUB_OAUTH_CLIENT_SECRET",
+   authorize="https://github.com/login/oauth/authorize",
+   token="https://github.com/login/oauth/access_token",
+   prova="https://api.github.com/user", prova_ok=lambda d: bool(d.get("login")),
+   scope="repo read:user"),
+ "google": dict(nome="Google (Gmail/Agenda/Drive/YouTube)", portal="console.cloud.google.com/apis/credentials",
+   id_env="GOOGLE_CLIENT_ID", seg_env="GOOGLE_CLIENT_SECRET",
+   authorize="https://accounts.google.com/o/oauth2/v2/auth",
+   token="https://oauth2.googleapis.com/token",
+   prova="https://openidconnect.googleapis.com/v1/userinfo",
+   prova_ok=lambda d: bool(d.get("sub")),
+   scope="openid email profile https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.metadata.readonly",
+   extra={"access_type":"offline","prompt":"consent"}),
+ "discord": dict(nome="Discord", portal="discord.com/developers/applications",
+   id_env="DISCORD_CLIENT_ID", seg_env="DISCORD_CLIENT_SECRET",
+   authorize="https://discord.com/oauth2/authorize",
+   token="https://discord.com/api/oauth2/token",
+   prova="https://discord.com/api/users/@me", prova_ok=lambda d: bool(d.get("id")),
+   scope="identify guilds"),
+ "linkedin": dict(nome="LinkedIn", portal="linkedin.com/developers/apps",
+   id_env="LINKEDIN_CLIENT_ID", seg_env="LINKEDIN_CLIENT_SECRET",
+   authorize="https://www.linkedin.com/oauth/v2/authorization",
+   token="https://www.linkedin.com/oauth/v2/accessToken",
+   prova="https://api.linkedin.com/v2/userinfo", prova_ok=lambda d: bool(d.get("sub")),
+   scope="openid profile email"),
+ "tiktok": dict(nome="TikTok", portal="developers.tiktok.com (Login Kit)",
+   id_env="TIKTOK_CLIENT_KEY", seg_env="TIKTOK_CLIENT_SECRET", id_param="client_key",
+   authorize="https://www.tiktok.com/v2/auth/authorize/",
+   token="https://open.tiktokapis.com/v2/oauth/token/",
+   prova="https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name",
+   prova_ok=lambda d: bool(((d.get("data") or {}).get("user") or {}).get("open_id")),
+   scope="user.info.basic"),
+ "facebook": dict(nome="Facebook/Instagram (Meta)", portal="developers.facebook.com/apps",
+   id_env="FACEBOOK_APP_ID", seg_env="FACEBOOK_APP_SECRET",
+   authorize="https://www.facebook.com/v21.0/dialog/oauth",
+   token="https://graph.facebook.com/v21.0/oauth/access_token", token_get=True,
+   prova="https://graph.facebook.com/v21.0/me?fields=id,name",
+   prova_ok=lambda d: bool(d.get("id")), scope="public_profile,email"),
+ "notion": dict(nome="Notion", portal="notion.so/my-integrations",
+   id_env="NOTION_CLIENT_ID", seg_env="NOTION_CLIENT_SECRET", basic=True,
+   authorize="https://api.notion.com/v1/oauth/authorize",
+   token="https://api.notion.com/v1/oauth/token",
+   prova="https://api.notion.com/v1/users/me", prova_ok=lambda d: bool(d.get("id")),
+   scope="", extra={"owner":"user"}),
+ "gitlab": dict(nome="GitLab", portal="gitlab.com/-/profile/applications",
+   id_env="GITLAB_CLIENT_ID", seg_env="GITLAB_CLIENT_SECRET",
+   authorize="https://gitlab.com/oauth/authorize",
+   token="https://gitlab.com/oauth/token",
+   prova="https://gitlab.com/api/v4/user", prova_ok=lambda d: bool(d.get("id")),
+   scope="read_user read_api"),
+ "strava": dict(nome="Strava", portal="strava.com/settings/api",
+   id_env="STRAVA_CLIENT_ID", seg_env="STRAVA_CLIENT_SECRET",
+   authorize="https://www.strava.com/oauth/authorize",
+   token="https://www.strava.com/oauth/token",
+   prova="https://www.strava.com/api/v3/athlete", prova_ok=lambda d: bool(d.get("id")),
+   scope="read,activity:read", extra={"approval_prompt":"auto"}),
+ "x": dict(nome="X (Twitter)", portal="developer.x.com (app OAuth 2.0)",
+   id_env="X_CLIENT_ID", seg_env="X_CLIENT_SECRET", basic=True, pkce=True,
+   authorize="https://twitter.com/i/oauth2/authorize",
+   token="https://api.twitter.com/2/oauth2/token",
+   prova="https://api.twitter.com/2/users/me",
+   prova_ok=lambda d: bool((d.get("data") or {}).get("id")),
+   scope="tweet.read users.read offline.access"),
+ "mercado_livre": dict(nome="Mercado Livre", portal="developers.mercadolivre.com.br",
+   id_env="MERCADO_LIVRE_CLIENT_ID", seg_env="MERCADO_LIVRE_CLIENT_SECRET",
+   authorize="https://auth.mercadolivre.com.br/authorization",
+   token="https://api.mercadolibre.com/oauth/token",
+   prova="https://api.mercadolibre.com/users/me", prova_ok=lambda d: bool(d.get("id")),
+   scope=""),
+}
+def _oauth_redirect(pid, host=""):
+    uri = os.getenv(pid.upper() + "_REDIRECT_URI", "").strip()
+    if uri: return uri
+    base = os.getenv("ZEUS_APP_PUBLIC_URL", "").strip().rstrip("/")
+    if not base and host: base = "https://" + host
+    return (base + "/oauth/" + pid + "/callback") if base else ""
+def _oauth_state(pid, seg):
+    import base64 as _b64
+    ts = str(int(time.time())); nonce = secrets.token_urlsafe(12)
+    verifier = secrets.token_urlsafe(48) if OAUTH_PROVEDORES[pid].get("pkce") else ""
+    base = pid + "." + ts + "." + nonce + ("." + verifier if verifier else "")
+    sig = hmac.new(seg.encode(), base.encode(), hashlib.sha256).hexdigest()
+    return base + "." + sig, verifier
+def oauth_inicio(pid, host=""):
+    cfg = OAUTH_PROVEDORES.get(pid)
+    if not cfg: return {"ok": False, "passo": "Provedor sem OAuth conhecido."}
+    cid = os.getenv(cfg["id_env"], "").strip()
+    seg = os.getenv(cfg["seg_env"], "").strip()
+    redirect = _oauth_redirect(pid, host)
+    if not cid or not seg:
+        return {"ok": False, "falta": "registrar o app Zeus no " + cfg["nome"],
+                "redirect_uri": redirect,
+                "passo": ("Falta um passo unico nosso, Danilo: registrar o app Zeus em "
+                          + cfg["portal"] + " com o Redirect URL " + (redirect or "(URL publica do servidor)/oauth/"+pid+"/callback")
+                          + " e por " + cfg["id_env"] + " e " + cfg["seg_env"]
+                          + " no ambiente do bot-hosting. Depois clicar aqui abre a pagina oficial do "
+                          + cfg["nome"] + ", voce loga la, autoriza, e volta sozinho conectado, sem criar chave na mao.")}
+    state, verifier = _oauth_state(pid, seg)
+    from urllib.parse import urlencode
+    params = {cfg.get("id_param","client_id"): cid, "response_type": "code",
+              "redirect_uri": redirect, "state": state}
+    if cfg.get("scope"): params["scope"] = cfg["scope"]
+    params.update(cfg.get("extra") or {})
+    if verifier:
+        import base64 as _b64
+        params["code_challenge"] = _b64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        params["code_challenge_method"] = "S256"
+    return {"ok": True, "url": cfg["authorize"] + "?" + urlencode(params)}
+def oauth_callback(pid, code, state, host=""):
+    cfg = OAUTH_PROVEDORES.get(pid)
+    if not cfg: return False
+    seg = os.getenv(cfg["seg_env"], "").strip()
+    cid = os.getenv(cfg["id_env"], "").strip()
+    try:
+        partes = str(state or "").split(".")
+        sig = partes[-1]; base = ".".join(partes[:-1])
+        esperado = hmac.new(seg.encode(), base.encode(), hashlib.sha256).hexdigest()
+        if not seg or partes[0] != pid or not hmac.compare_digest(sig, esperado): return False
+        if time.time() - int(partes[1]) > 600: return False
+        verifier = partes[3] if len(partes) > 3 else ""
+    except Exception:
+        return False
+    import urllib.parse, urllib.request, base64 as _b64
+    dados = {cfg.get("id_param","client_id"): cid, "client_secret": seg,
+             "code": code or "", "grant_type": "authorization_code",
+             "redirect_uri": _oauth_redirect(pid, host)}
+    if verifier: dados["code_verifier"] = verifier
+    headers = {"Content-Type": "application/x-www-form-urlencoded",
+               "Accept": "application/json", "User-Agent": "Zeus/1.0"}
+    if cfg.get("basic"):
+        headers["Authorization"] = "Basic " + _b64.b64encode((cid+":"+seg).encode()).decode()
+        dados.pop("client_secret", None)
+    if cfg.get("token_get"):
+        req = urllib.request.Request(cfg["token"] + "?" + urllib.parse.urlencode(dados), headers=headers)
+    else:
+        req = urllib.request.Request(cfg["token"], data=urllib.parse.urlencode(dados).encode(), headers=headers)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        resp = json.loads(r.read().decode())
+    token = resp.get("access_token") or ""
+    if pid == "slack" and not resp.get("ok"): return False
+    if not token: return False
+    req2 = urllib.request.Request(cfg["prova"], headers={
+        "Authorization": "Bearer " + token, "User-Agent": "Zeus/1.0",
+        "Notion-Version": "2022-06-28"})
+    with urllib.request.urlopen(req2, timeout=15) as r:
+        prova = json.loads(r.read().decode())
+    if not cfg["prova_ok"](prova): return False
+    todos = _oauth_ler()
+    todos[pid] = {"access_token": token, "refresh_token": resp.get("refresh_token",""),
+                  "provado": True, "quando": int(time.time())}
+    _oauth_salvar(todos)
+    return True
 
 def slack_oauth_inicio(host=""):
     cid = os.getenv("SLACK_CLIENT_ID", "").strip()
@@ -596,21 +772,24 @@ def iniciar(spotify_comando=None, porta=None, token=None):
         def do_GET(self):
             from urllib.parse import urlparse, parse_qs
             rota = urlparse(self.path)
-            if rota.path == "/oauth/slack/callback":
+            _partes = rota.path.strip("/").split("/")
+            if len(_partes) == 3 and _partes[0] == "oauth" and _partes[2] == "callback" and _partes[1] in OAUTH_PROVEDORES:
                 q = parse_qs(rota.query)
                 try:
-                    ok = slack_oauth_callback((q.get("code") or [""])[0],
+                    ok = oauth_callback(_partes[1], (q.get("code") or [""])[0],
                         (q.get("state") or [""])[0], self.headers.get("Host", ""))
                 except Exception:
                     ok = False
-                return self._html("Slack conectado de verdade, Danilo. "
+                _nome = OAUTH_PROVEDORES[_partes[1]]["nome"]
+                return self._html(_nome + " conectado de verdade, Danilo. "
                     "Fecha esta pagina e volta pro Zeus: la ja aparece Conectado."
-                    if ok else "Nao consegui concluir a autorizacao do Slack. "
+                    if ok else "Nao consegui concluir a autorizacao do " + _nome + ". "
                     "Volta pro Zeus e clica de novo, sem pressa.")
             if not self._auth():
                 return self._json({"erro": "nao autorizado"}, 403)
-            if rota.path == "/oauth/slack/inicio":
-                return self._json(slack_oauth_inicio(self.headers.get("Host", "")))
+            _partes = rota.path.strip("/").split("/")
+            if len(_partes) == 3 and _partes[0] == "oauth" and _partes[2] == "inicio" and _partes[1] in OAUTH_PROVEDORES:
+                return self._json(oauth_inicio(_partes[1], self.headers.get("Host", "")))
             if self.path == "/conectores":
                 return self._json({"conectores": status_conectores()})
             if self.path == "/saude":

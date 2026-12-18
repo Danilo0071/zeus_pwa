@@ -1088,7 +1088,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=31;
+  var ZEUS_FIX_VERSAO=32;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1139,8 +1139,26 @@
     'Memória B2 / R2':['memoria_b2','r2'],'Telegram':['telegram'],
     'Binance':['binance_demo'],'Cloudflare':['r2'],
     'bot-hosting.net':['__servidor__'],'WhatsApp':['whatsapp'],
-    'TikTok':['tiktok'],'LinkedIn':['linkedin'],'Zé Delivery':['ze_delivery']
+    'TikTok':['tiktok'],'LinkedIn':['linkedin'],'Zé Delivery':['ze_delivery'],
+    'Gmail':['google'],'Google Agenda':['google'],'Google Drive':['google'],
+    'Google Docs':['google'],'Planilhas Google':['google'],'Google Contatos':['google'],
+    'Google Fotos':['google'],'YouTube':['google'],'Google Maps':['google'],'Google Voos':['google'],
+    'Discord':['discord'],'Facebook':['facebook'],'Instagram':['facebook'],
+    'Threads':['facebook'],'Messenger':['facebook'],'Notion':['notion'],
+    'GitLab':['gitlab'],'Strava':['strava'],'X (Twitter)':['x'],
+    'Mercado Livre':['mercado_livre']
   };
+  /* v32 OAuth generico igual Muse p/ TODOS viaveis: nome -> provedor
+     no servidor (/oauth/<id>/inicio). Sem OAuth publico (Ze, iFood,
+     Nubank, bancos, streaming...) nao entra aqui: folha diz verdade. */
+  var CONN_OAUTH={'Slack':'slack','GitHub':'github','Gmail':'google',
+    'Google Agenda':'google','Google Drive':'google','Google Docs':'google',
+    'Planilhas Google':'google','Google Contatos':'google','Google Fotos':'google',
+    'YouTube':'google','Google Maps':'google','Google Voos':'google',
+    'Discord':'discord','LinkedIn':'linkedin','TikTok':'tiktok',
+    'Facebook':'facebook','Instagram':'facebook','Threads':'facebook',
+    'Messenger':'facebook','Notion':'notion','GitLab':'gitlab',
+    'Strava':'strava','X (Twitter)':'x','Mercado Livre':'mercado_livre'};
   var CONN_USO={
     'Spotify':'Comando sua conta de verdade: tocar CD/musica/curtidas, pausar, pular e volume na caixa aqui embaixo.',
     'GitHub':'Codigo do Zeus e da equipe: leio, proponho e publico pelo servidor.',
@@ -1199,8 +1217,13 @@
     'Zé Delivery':'Abre a pagina oficial e loga LA. O Ze nao oferece autorizacao automatica pra app de terceiro, entao aqui eu nao finjo conectado.'
   };
   function passoGenerico(nome){
-    return 'Abre a pagina oficial do '+nome+', poe seu login e senha LA na pagina deles (nunca aqui dentro do Zeus) e autoriza se eles pedirem. '
-      +'Pra autorizacao voltar automatica pro meu servidor igual ao Slack, o servico precisa ter o app Zeus registrado nele; onde isso ainda nao existe, eu digo a verdade e nao marco conectado fingindo.';
+    if(CONN_OAUTH[nome])return 'Igual ao Muse, Danilo: toca em Abrir pagina oficial, o '+nome
+      +' abre aqui dentro, voce poe seu login e senha LA na pagina deles (nunca aqui no Zeus), autoriza, '
+      +'e a autorizacao volta sozinha pro meu servidor. Ai aparece Conectado aqui sem voce criar chave na mao. '
+      +'Se ainda faltar registrar o app Zeus no '+nome+', eu te digo na hora o passo unico que falta, sem fingir.';
+    return 'Abre a pagina oficial do '+nome+', poe seu login e senha LA na pagina deles (nunca aqui dentro do Zeus). '
+      +'Verdade, Danilo: o '+nome+' nao oferece autorizacao automatica publica pra app de terceiro igual ao Slack/Google, '
+      +'entao logar la nao me conecta aqui e eu nao marco conectado fingindo.';
   }
   var connEstado=null; /* null=sem conexao; {id:bool} real */
   var connPendente=null, connExtrasCriados=false;
@@ -1398,19 +1421,20 @@
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           var p=connPendente||{nome:'',on:null};
           if(p.on===true){fecharFolhaConector();usarConector(p.nome);}
-          else if(p.on===false&&p.nome==='Slack'){
-            /* v29 OAuth igual Muse: servidor devolve a URL oficial
-               de autorizacao do Slack (state assinado); Danilo loga
-               LA, autoriza, callback guarda token so no servidor. */
-            bolha('zeus','Abrindo o Slack pra voce autorizar, Danilo. Login e senha so la na pagina do Slack, nunca aqui.');
-            fetch(url()+'/oauth/slack/inicio',{headers:{'X-Zeus-Token':token()}})
+          else if(p.on===false&&CONN_OAUTH[p.nome]){
+            /* v29 Slack + v32 TODOS: servidor devolve URL oficial de
+               autorizacao (state HMAC); Danilo loga LA, autoriza,
+               callback guarda token so no servidor, status com prova. */
+            var prov=CONN_OAUTH[p.nome], nomeConn=p.nome;
+            bolha('zeus','Abrindo o '+nomeConn+' pra voce autorizar, Danilo. Login e senha so la na pagina oficial, nunca aqui.');
+            fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
               .then(function(r){return r.ok?r.json():null;})
               .then(function(d){
                 if(d&&d.ok&&d.url){window.location.href=d.url;return;}
-                bolha('zeus',(d&&d.passo)||'Ainda falta registrar o app Zeus no Slack pra autorizacao voltar automatica. Nao vou te mandar pra pagina de documentacao nem fingir conectado.');
+                bolha('zeus',(d&&d.passo)||('Ainda falta registrar o app Zeus no '+nomeConn+' pra autorizacao voltar automatica. Nao vou te mandar pra pagina de documentacao nem fingir conectado.'));
                 fecharFolhaConector();
               }).catch(function(){
-                bolha('zeus','Nao consegui falar com meu servidor agora pra abrir o Slack. Tenta de novo daqui a pouco.');
+                bolha('zeus','Nao consegui falar com meu servidor agora pra abrir o '+nomeConn+'. Tenta de novo daqui a pouco.');
               });
           }
           else if(p.on===false&&CONN_OFICIAL[p.nome]){
