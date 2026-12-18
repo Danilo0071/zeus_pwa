@@ -1,11 +1,14 @@
 """Servidor do app Zeus: Spotify + conectores ja com chave, via bot.
 
 Roda no processo do bot (SERVER_PORT), thread separada, sem tocar trader.
-Segredos ficam no env do bot; app autentica com ZEUS_APP_TOKEN guardado
-so no aparelho (localStorage), nunca na pagina publica/GitHub.
-Sem token/porta: fail-closed.
+Segredos ficam no env do bot. Pareamento: codigo temporario de 6 digitos
+gerado so no Telegram autorizado (uso unico, 5 min, 5 tentativas); o app
+troca o codigo em POST /parear por um token proprio, guardado so no
+aparelho (localStorage). No servidor ficam so hashes dos tokens.
+ZEUS_APP_TOKEN do env continua aceito (compatibilidade). Sem SERVER_PORT:
+fail-closed. Token nunca vai pra pagina publica/GitHub/chat.
 """
-import asyncio, json, os, threading
+import asyncio, hashlib, hmac, json, os, secrets, threading, time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -76,11 +79,84 @@ def sintetizar_jarvis(texto):
         raise RuntimeError("tts vazio")
     return audio
 
+# --- Pareamento seguro (codigo temporario -> token do aparelho) ---
+_PAREAR = {"hash": "", "expira": 0.0, "tentativas": 0}
+_TOKENS_HASH = set()
+_LOCK = threading.Lock()
+CODIGO_TTL_SEG = 300
+CODIGO_MAX_TENTATIVAS = 5
+
+def _hash(valor):
+    return hashlib.sha256(str(valor).encode()).hexdigest()
+
+def _arquivo_tokens():
+    return os.getenv("ZEUS_APP_TOKENS_FILE", "").strip() or os.path.join(
+        os.path.expanduser("~"), ".zeus_app_tokens.json")
+
+def _carregar_tokens():
+    try:
+        with open(_arquivo_tokens()) as f:
+            dados = json.load(f)
+        if isinstance(dados, list):
+            _TOKENS_HASH.update(str(x) for x in dados if x)
+    except Exception:
+        pass
+
+def _salvar_tokens():
+    try:
+        caminho = _arquivo_tokens()
+        tmp = caminho + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(sorted(_TOKENS_HASH), f)
+        os.replace(tmp, caminho)
+    except Exception:
+        pass  # token vale na memoria do processo; parear de novo se cair
+
+def gerar_codigo_pareamento():
+    """Codigo de 6 digitos, uso unico. Quem chama e o bot, so depois do
+    gate do chat autorizado do Telegram. O codigo nunca e logado."""
+    codigo = "%06d" % secrets.randbelow(1000000)
+    with _LOCK:
+        _PAREAR.update(hash=_hash(codigo), expira=time.time() + CODIGO_TTL_SEG,
+                       tentativas=0)
+    return codigo
+
+def parear(codigo):
+    """Troca codigo valido por token do aparelho; None se invalido."""
+    codigo = str(codigo or "").strip()
+    with _LOCK:
+        if not _PAREAR["hash"] or time.time() > _PAREAR["expira"]:
+            _PAREAR.update(hash="", tentativas=0)
+            return None
+        _PAREAR["tentativas"] += 1
+        if _PAREAR["tentativas"] > CODIGO_MAX_TENTATIVAS:
+            _PAREAR.update(hash="", tentativas=0)
+            return None
+        if not hmac.compare_digest(_hash(codigo), _PAREAR["hash"]):
+            return None
+        _PAREAR.update(hash="", tentativas=0)  # uso unico
+        token = secrets.token_urlsafe(32)
+        _carregar_tokens()
+        _TOKENS_HASH.add(_hash(token))
+        _salvar_tokens()
+        return token
+
+def token_valido(token, token_env=""):
+    token = str(token or "")
+    if not token:
+        return False
+    if token_env and hmac.compare_digest(token, token_env):
+        return True
+    with _LOCK:
+        _carregar_tokens()
+        return _hash(token) in _TOKENS_HASH
+
 def iniciar(spotify_comando=None, porta=None, token=None):
     token = (token or os.getenv("ZEUS_APP_TOKEN", "")).strip()
     porta = int(porta or os.getenv("SERVER_PORT") or 0)
-    if not token or not porta:
+    if not porta:
         return None
+    _carregar_tokens()
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def _cors(self):
@@ -90,7 +166,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
         def do_OPTIONS(self):
             self.send_response(204); self._cors(); self.end_headers()
         def _auth(self):
-            return self.headers.get("X-Zeus-Token") == token
+            return token_valido(self.headers.get("X-Zeus-Token"), token)
         def _json(self, obj, code=200):
             out = json.dumps(obj).encode()
             self.send_response(code); self._cors()
@@ -105,11 +181,18 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"ok": True, "conectores": status_conectores()})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
-            if self.path not in ("/comando", "/tts") or not self._auth():
-                return self._json({"erro": "nao autorizado"}, 403)
+            if self.path not in ("/comando", "/tts", "/parear"):
+                return self._json({"erro": "rota"}, 404)
             n = int(self.headers.get("Content-Length") or 0)
             try: dados = json.loads(self.rfile.read(n) or b"{}")
             except Exception: dados = {}
+            if self.path == "/parear":
+                novo = parear(dados.get("codigo", ""))
+                if not novo:
+                    return self._json({"erro": "codigo invalido ou expirado"}, 403)
+                return self._json({"ok": True, "token": novo})
+            if not self._auth():
+                return self._json({"erro": "nao autorizado"}, 403)
             if self.path == "/tts":
                 try:
                     audio = sintetizar_jarvis(dados.get("texto", ""))

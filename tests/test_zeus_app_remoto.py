@@ -60,3 +60,38 @@ def test_tts_servidor_antonio_grave():
     import zeus_app_servidor as srv
     assert srv.VOZ_JARVIS == "pt-BR-AntonioNeural"
     assert srv.PROSODIA_JARVIS == {"pitch": "-16Hz", "rate": "-6%", "volume": "+0%"}
+
+def test_pareamento_codigo_temporario_uso_unico(tmp_path, monkeypatch):
+    import zeus_app_servidor as srv
+    monkeypatch.setenv("ZEUS_APP_TOKENS_FILE", str(tmp_path / "tokens.json"))
+    srv._TOKENS_HASH.clear()
+    codigo = srv.gerar_codigo_pareamento()
+    assert len(codigo) == 6 and codigo.isdigit()
+    assert srv.parear("000000" if codigo != "000000" else "111111") is None
+    token = srv.parear(codigo)
+    assert token and srv.token_valido(token)
+    assert srv.parear(codigo) is None  # uso unico
+    assert not srv.token_valido("errado")
+    # so hash no disco, nunca o token
+    assert token not in (tmp_path / "tokens.json").read_text()
+
+def test_pareamento_expira_e_trava_tentativas(tmp_path, monkeypatch):
+    import zeus_app_servidor as srv
+    monkeypatch.setenv("ZEUS_APP_TOKENS_FILE", str(tmp_path / "t.json"))
+    codigo = srv.gerar_codigo_pareamento()
+    srv._PAREAR["expira"] = 0
+    assert srv.parear(codigo) is None
+    codigo = srv.gerar_codigo_pareamento()
+    for _ in range(srv.CODIGO_MAX_TENTATIVAS + 1):
+        srv.parear("xxxxxx")
+    assert srv.parear(codigo) is None
+
+def test_hook_bot_pareamento_sem_tocar_trader():
+    bot = (ROOT / "bot_telegram_loop.py").read_text(errors="ignore")
+    assert "_ligar_app_zeus()" in bot
+    assert "gerar_codigo_pareamento" in bot
+    assert "sem SERVER_PORT" in bot
+    assert "ZEUS_APP_TOKEN/SERVER_PORT" not in bot
+    js = (ROOT / "zeus-pareamento.js").read_text(errors="ignore")
+    assert "/parear" in js and "zeusAppToken" in js
+    assert "ZEUS_APP_TOKEN" not in js
