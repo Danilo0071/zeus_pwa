@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-114452-C807",
+  "criado_em": "2026-12-18T11:44:52-03:00",
+  "criado_ts": 1797605092.134632,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop SOLUSDT #11 1797605092",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, SOLUSDT): STOP_LOSS — pnl líquido -2.3110 <= stop -1.8769 USDT",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -2.3110 <= stop -1.8769 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -2.31104964461351,
+    "preco_saida": 55.51666279,
+    "qtd": 5.67,
+    "evento": "stop",
+    "ts": 1797605092,
+    "seq": 11
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
