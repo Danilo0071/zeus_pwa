@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-222156-ED3C",
+  "criado_em": "2026-12-17T22:21:56-03:00",
+  "criado_ts": 1797556916.261604,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao INJUSDT #233 1797556916",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, INJUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: INJUSDT (armar plano na zona atual): BUY MEMEUSDT preco_demo 0.000353 zona 0.0003986-0.0004014 dist +12.92%",
+  "dados": {
+    "preco": null,
+    "simbolo": "INJUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: INJUSDT (armar plano na zona atual): BUY MEMEUSDT preco_demo 0.000353 zona 0.0003986-0.0004014 dist +12.92%",
+    "job_id": "PLANO-INJUSDT-1797556905",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797556916,
+    "seq": 233
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
