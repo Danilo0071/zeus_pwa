@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-110946-98A9",
+  "criado_em": "2026-12-18T11:09:46-03:00",
+  "criado_ts": 1797602986.8472755,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega ARKUSDT #538 1797602986",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, ARKUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "ARKUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 1.143383,
+    "trava_stop_usdt": 0.375414,
+    "pnl_marcado_liquido_posicao_usdt": 0.4604919705499999,
+    "buffer_entrega_usdt": 0.155897,
+    "devolucao_pico_usdt": 0.682891,
+    "divergencia_trava_usdt": 0.085078,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797602986,
+    "seq": 538
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
