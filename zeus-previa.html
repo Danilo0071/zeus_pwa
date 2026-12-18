@@ -4544,5 +4544,104 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
   document.addEventListener('DOMContentLoaded',function(){atualizar();setInterval(atualizar,30000);});
 })();
 </script>
+
+<script id="zeus-voz-unica-jarvis">
+/* VOZ UNICA JARVIS (Danilo 18/12): nenhuma segunda voz, em nenhuma
+   resposta — pesquisa/Google/noticia/casual inclusos.
+   Ordem: 1) servidor Zeus /tts (AntonioNeural pitch -16Hz, a MESMA
+   voz grave dos clipes) quando pareado; 2) voz pt MASCULINA travada
+   do aparelho, pitch 0.72, volume cheio; 3) sem homem pt: NAO fala
+   com voz feminina/desconhecida — cai no clipe Jarvis de reserva e
+   o texto fica na tela. Feminina nunca entra. */
+(function(){
+  if(window.__zeusVozUnica)return; window.__zeusVozUnica=true;
+  var MALE=/felipe|ant[oô]nio|daniel|ricardo|jo[aã]o|lucas|thiago|tiago|fernando|carlos|paulo|rafael|bruno|diego|andr[eé]|marcos|rodrigo|vin[ií]cius|gabriel|pedro|miguel|arthur|bernardo|heitor|davi|lorenzo|joaquim|male|homem|masculin/i;
+  var FEMALE=/luciana|francisca|thalita|maria|ana|joana|catarina|fernanda|juliana|camila|vit[oó]ria|google portugu[eê]s|female|mulher|feminin/i;
+  function vozHomem(){
+    if(!('speechSynthesis' in window))return null;
+    var vs=window.speechSynthesis.getVoices().filter(function(v){
+      return /^pt/i.test(v.lang||'')&&MALE.test(v.name)&&!FEMALE.test(v.name);
+    });
+    vs.sort(function(a,b){
+      function s(v){return (/^pt[-_]BR/i.test(v.lang)?40:20)+(/enhanced|premium|neural|natural/i.test(v.name)?15:0)+(v.localService?4:0);}
+      return s(b)-s(a);
+    });
+    return vs[0]||null;
+  }
+  var fila=[], tocando=false;
+  function tocarServidor(u){
+    fila.push(u);
+    if(tocando)return; tocando=true;
+    (function proximo(){
+      var atual=fila.shift();
+      if(!atual){tocando=false;return;}
+      var url=localStorage.getItem('zeusAppUrl')||'', tok=localStorage.getItem('zeusAppToken')||'';
+      fetch(url.replace(/\/$/,'')+'/tts',{method:'POST',
+        headers:{'Content-Type':'application/json','X-Zeus-Token':tok},
+        body:JSON.stringify({texto:atual.text})})
+      .then(function(r){ if(!r.ok)throw new Error(r.status); return r.blob(); })
+      .then(function(b){
+        var a=document.getElementById('vozPlayer')||new Audio();
+        a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
+        a.playbackRate=0.98;
+        try{a.preservesPitch=false;a.webkitPreservesPitch=false;}catch(e){}
+        a.onplaying=function(){ if(atual.onstart)atual.onstart({}); };
+        a.onended=function(){ if(atual.onend)atual.onend({}); proximo(); };
+        a.onerror=function(){ if(atual.onerror)atual.onerror({error:'tts'}); proximo(); };
+        var p=a.play(); if(p&&p.catch)p.catch(function(){ if(atual.onerror)atual.onerror({error:'play'}); proximo(); });
+      })
+      .catch(function(){ if(atual.onerror)atual.onerror({error:'tts'}); proximo(); });
+    })();
+  }
+  if('speechSynthesis' in window){
+    var speakOriginal=window.speechSynthesis.speak.bind(window.speechSynthesis);
+    var cancelOriginal=window.speechSynthesis.cancel.bind(window.speechSynthesis);
+    window.speechSynthesis.cancel=function(){
+      fila=[]; /* barge-in: para a fila Jarvis do servidor tambem */
+      var a=document.getElementById('vozPlayer');
+      if(a&&a.src.indexOf('blob:')===0)try{a.pause();}catch(e){}
+      cancelOriginal();
+    };
+    window.speechSynthesis.speak=function(u){
+      var url=localStorage.getItem('zeusAppUrl')||'', tok=localStorage.getItem('zeusAppToken')||'';
+      if(url&&tok){ tocarServidor(u); return; }
+      var homem=vozHomem();
+      if(!homem){
+        /* sem voz masculina: silencio aqui, deviceSpeak cai no clipe
+           Jarvis de reserva. Segunda voz, nunca. */
+        setTimeout(function(){ if(u.onerror)u.onerror({error:'sem-voz-masculina'}); },50);
+        return;
+      }
+      u.voice=homem; u.lang='pt-BR'; u.pitch=0.72; u.rate=0.92;
+      if(!(u.volume>0))u.volume=1;
+      speakOriginal(u);
+    };
+  }
+  /* Volume da voz persiste entre aberturas (antes voltava ao maximo). */
+  try{
+    var salvo=localStorage.getItem('zeusVolumeVozPct');
+    var lbl=document.getElementById('vozVolLabel');
+    if(salvo&&lbl&&window.__zeusVoz){
+      var alvo=parseInt(salvo,10), atual=parseInt(lbl.textContent,10)||100, guard=0;
+      while(atual>alvo&&guard++<3){ window.__zeusVoz.step(-1); atual=parseInt(lbl.textContent,10); }
+      while(atual<alvo&&guard++<6){ window.__zeusVoz.step(1); atual=parseInt(lbl.textContent,10); }
+    }
+    setInterval(function(){
+      var l=document.getElementById('vozVolLabel');
+      if(l&&l.textContent)localStorage.setItem('zeusVolumeVozPct',String(parseInt(l.textContent,10)||100));
+    },1000);
+  }catch(e){}
+  /* Bolha do nativo confirmando volume: quem responde e a previa. */
+  var nativoAnterior=window.__zeusNativoFix;
+  if(nativoAnterior){
+    var filtrado=function(quem,texto){
+      if(quem!=='me'&&/^volume em \d+/i.test((texto||'').trim()))return;
+      nativoAnterior(quem,texto);
+    };
+    window.__zeusNativoFix=filtrado;
+    setInterval(function(){ if(window.zeusNativo!==filtrado)window.zeusNativo=filtrado; },400);
+  }
+})();
+</script>
 </body>
 </html>

@@ -83,18 +83,18 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         let comando = String(t[faixa.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         transcricao = ""
         if !comando.isEmpty { aoOuvir?(comando) }
-        guard !comando.isEmpty else { falar("Estou ouvindo, Danilo."); return }
-        if ajustarVolumeSePedido(comando) { return }
+        guard !comando.isEmpty else { return }
+        // VOZ UNICA: quem responde/fala e a previa (clipe Jarvis ou
+        // servidor /tts). Nativo so transcreve; nada de segunda voz
+        // por cima (fallback/volume) — era o erro ouvido pelo Danilo.
         estado = "trabalhando"
-        Task { await enviar(comando) }
     }
 
     /// Texto digitado na barra inferior / menu (Spotify, teste de chave).
     func enviar(texto: String) {
-        if ajustarVolumeSePedido(texto) { return }
         transcricao = texto
         estado = "trabalhando"
-        Task { await enviar(texto) }
+        aoOuvir?(texto) // previa responde na voz unica Jarvis
     }
 
     private func enviar(_ comando: String) async {
@@ -135,7 +135,15 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         resposta = texto
         aoResponder?(texto)
         let fala = AVSpeechUtterance(string: texto)
-        fala.voice = AVSpeechSynthesisVoice(language: "pt-BR")
+        let homens = ["felipe", "antonio", "antônio", "daniel", "ricardo",
+                      "joao", "joão", "lucas", "thiago", "fernando"]
+        let vozHomem = AVSpeechSynthesisVoice.speechVoices().first { voz in
+            voz.language.hasPrefix("pt")
+                && homens.contains(where: { nome in
+                    voz.name.lowercased().contains(nome) })
+        }
+        guard let vozHomem else { return } // sem homem pt: silencio, nunca feminina
+        fala.voice = vozHomem
         fala.pitchMultiplier = 0.72
         fala.rate = 0.46
         fala.volume = volumeVoz // maximo (1.0) por padrao, sem distorcer
