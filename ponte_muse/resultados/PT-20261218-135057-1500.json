@@ -1,0 +1,11 @@
+{
+  "job_id": "PT-20261218-135057-1500",
+  "status": "ok",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "0 pendentes e vigia ja rodando; nenhum candidato a vaga no snapshot",
+    "destravar": false
+  },
+  "arquivo": "ponte_muse/resultados/PT-20261218-135057-1500.json"
+}
