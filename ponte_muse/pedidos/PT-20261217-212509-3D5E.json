@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261217-212509-3D5E",
+  "criado_em": "2026-12-17T21:25:09-03:00",
+  "criado_ts": 1797553509.1220126,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada IDUSDT #196 1797553509",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, IDUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01826 vol 3.43x funding +0.0003% RRliq 3.38x (vaga trocada de GRASSUSDT)",
+  "dados": {
+    "simbolo": "IDUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.01826,
+    "qtd": 17133.0,
+    "margem_usdt": 156.4243,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01826 vol 3.43x funding +0.0003% RRliq 3.38x (vaga trocada de GRASSUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 25.0,
+    "evento": "entrada",
+    "ts": 1797553509,
+    "seq": 196
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
