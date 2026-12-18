@@ -111,7 +111,7 @@ def executar_comando(texto, spotify_comando=None):
     return {"resposta": None, "acao": "previa"}
 
 VOZ_JARVIS = "pt-BR-AntonioNeural"  # mesma voz grave dos clipes
-PROSODIA_JARVIS = {"pitch": "-8Hz", "rate": "+8%", "volume": "+10%"}  # v24: Jarvis rapido/claro, nao arrastado
+PROSODIA_JARVIS = {"pitch": "-8Hz", "rate": "+8%", "volume": "+60%"}  # v24 Jarvis rapido/claro; volume maximo seguro (Danilo 18/12: voz baixa)
 
 def sintetizar_jarvis(texto):
     """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
