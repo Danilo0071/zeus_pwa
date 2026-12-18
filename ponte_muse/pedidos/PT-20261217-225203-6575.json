@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261217-225203-6575",
+  "criado_em": "2026-12-17T22:52:03-03:00",
+  "criado_ts": 1797558723.0725687,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada KITEUSDT #254 1797558723",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, KITEUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.06171 vol 3.53x funding +0.0050% RRliq 3.37x",
+  "dados": {
+    "simbolo": "KITEUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.06171,
+    "qtd": 5066.0,
+    "margem_usdt": 156.3114,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.06171 vol 3.53x funding +0.0050% RRliq 3.37x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797558723,
+    "seq": 254
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
