@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-080744-B629",
+  "criado_em": "2026-12-18T08:07:44-03:00",
+  "criado_ts": 1797592064.6810098,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop ETHUSDT #501 1797592064",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, ETHUSDT): STOP_LOSS — pnl líquido -2.0413 <= stop -1.8719 USDT",
+  "dados": {
+    "simbolo": "ETHUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -2.0413 <= stop -1.8719 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -2.041270703,
+    "preco_saida": 1445.37,
+    "qtd": 0.217,
+    "evento": "stop",
+    "ts": 1797592064,
+    "seq": 501
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
