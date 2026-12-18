@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-040202-DB43",
+  "criado_em": "2026-12-18T04:02:02-03:00",
+  "criado_ts": 1797577322.9173374,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo UNIUSDT #441 1797577322",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, UNIUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "UNIUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -1.3042799999999999,
+    "stop_usdt": -1.7919,
+    "r_usdt": 3.5838,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797577322,
+    "seq": 441
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
