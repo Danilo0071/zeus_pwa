@@ -43,3 +43,8 @@ def test_relogio_data_conectado_e_responde():
     assert st["relogio"] and st["clima"]
     assert executar_comando("que horas sao")["acao"]=="relogio"
     assert "Relógio / data" in PREVIA
+
+def test_trade_real_painel_sem_valores_previa():
+    assert "painel/snapshot.json" in PREVIA and "__zeusTradeReal" in PREVIA
+    assert "ATOM LONG" not in PREVIA and "4.689,27" not in PREVIA
+    assert "valores da prévia" not in PREVIA

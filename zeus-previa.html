@@ -469,13 +469,13 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
   </div>
 
   <section class="trade" aria-label="Trade">
-    <div class="trade-head"><span class="t">Trade</span><span class="live"><span class="dot-live"></span> ao vivo no app · valores da prévia</span></div>
+    <div class="trade-head"><span class="t">Trade</span><span class="live"><span class="dot-live"></span> ao vivo · painel real</span></div>
     <div class="trade-grid">
-      <div><div class="k">Saldo</div><div class="v">4.689,27 <small>USDT</small></div></div>
-      <div><div class="k">Hoje</div><div class="v up">+US$ 1,67</div></div>
-      <div><div class="k">Faltam p/ meta</div><div class="v">US$ 13,33</div></div>
+      <div><div class="k">Saldo</div><div class="v" id="tradeSaldo">— <small>USDT</small></div></div>
+      <div><div class="k">Hoje</div><div class="v" id="tradeHoje">—</div></div>
+      <div><div class="k">Faltam p/ meta</div><div class="v" id="tradeFaltam">—</div></div>
     </div>
-    <div class="pos"><span><b>ATOM LONG</b> · 1 de 2 posições</span><span class="pill">ABERTA</span></div>
+    <div class="pos"><span id="tradePosicoes">Carregando painel real…</span><span class="pill" id="tradeHora">—</span></div>
   </section>
 
   <section class="spotify-video" id="spotifyVideo" aria-label="Vídeo do Spotify tocando">
@@ -1090,7 +1090,7 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
           <div class="post-ic" aria-hidden="true">📈</div>
           <div class="post-body">
             <h3>Trade de hoje: +US$ 1,67, faltam US$ 13,33</h3>
-            <p>Posição 1 de 2 aberta: ATOM LONG. A meta é US$ 15 por dia — é piso, não teto: bateu, deixa o lucro correr.</p>
+            <p>Posições reais no painel ali embaixo. A meta é US$ 15 por dia — é piso, não teto: bateu, deixa o lucro correr.</p>
             <div class="post-actions">
               <button class="heart" aria-label="Curtir" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6A4.6 4.6 0 0 1 12 6.7a4.6 4.6 0 0 1 8.5 2.9c0 3.7-3.5 6.9-8.5 10.9z"/></svg></button>
               <button class="feed-talk" data-prompt="Como tá o trade hoje?"><svg class="ic" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z"/></svg>Discutir</button>
@@ -1253,7 +1253,7 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
         </div>
         <div class="goal-item">
           <button class="goal-check" aria-label="Marcar meta: Zeus 3 trading bot profitability improvement" aria-pressed="false"></button>
-          <div class="gmeta"><h3>Zeus 3 trading bot profitability improvement</h3><p>Dia ~+US$1,67, faltam ~US$13,33 para o piso; 1/2 ATOM aberta e troca de LTC por HYPE aguardando sua confirmação</p></div>
+          <div class="gmeta"><h3>Zeus 3 trading bot profitability improvement</h3><p>Trade real no painel ali embaixo; piso US$ 15/dia.</p></div>
           <button class="goal-dots feed-talk" data-prompt="Como tá o trade hoje?" aria-label="Conversar sobre: Zeus 3 trading bot profitability improvement">⋮</button>
         </div>
       </div>
@@ -3114,8 +3114,9 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
     }
     else if(/trade|saldo|meta|posição|posicao|stop|cerca|btc|bitcoin|doge|lucro|prejuízo|prejuizo/.test(low)){
       state='working';
-      text='Danilo, o trade tá assim: hoje +US$ 1,67 por saldo. Saldo 4.689,27 USDT. Faltam US$ 13,33 pro piso de US$ 15. Posição: 1 de 2, ATOM LONG aberta, um slot livre. Stop e cerca armados — a cerca aperta o stop se andar contra, trava de perda de 0,40% por trade, demo ligado. De olho o tempo todo.';
-      speakClips=['trade-a'].concat(numClips(1.67),['trade-b'],numClips(4689.27),['trade-c'],numClips(13.33),['trade-d']);
+      var tr=window.__zeusTradeReal;
+      if(tr){ text='Danilo, trade real: hoje '+(tr.liquido>=0?'+':'')+'US$ '+tr.liquido.toFixed(2).replace('.',',')+' por saldo. Saldo '+tr.saldo.toFixed(2).replace('.',',')+' USDT. Faltam US$ '+Math.max(0,15-tr.liquido).toFixed(2).replace('.',',')+' pro piso. Posições: '+tr.posicoes+'.'; }
+      else { text='Danilo, painel real ainda carregando. Não vou inventar número.'; }
     }
     else if(low.replace(/[^a-zà-ÿ ]/g,'').trim().split(/\s+/).length<=4&&!/noticia|alianca|comprar|ouro|clima|chaveiro|guincho|quanto|quantas|onde|qual|como|quando|quem|preco|barato|conta|dark|horas|dolar|passagem|valor/.test(lowN)&&/^(oi|olá|ola|e aí|e ai|opa|fala|bom dia|boa tarde|boa noite|zeus)\b/.test(low)){
       text=pick(['Fala, Danilo. Tô aqui, ouvindo. Manda aí.','Opa, Danilo. Cheguei. O que você quer?','Fala comigo, Danilo. Tô todo ouvidos.']); }
@@ -3205,7 +3206,7 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
     else if(/conector|conecta|conectar|liga o|ligar o/.test(low)){ openSheet('conectores'); text='Abri os conectores aí, Danilo. Tem de tudo pra quando você quiser usar: redes sociais, e-mail, arquivos, dinheiro, compras, viagem, casa e código. Busca pelo nome lá em cima e liga só o que você quiser. GitHub, Slack, busca, clima e memória já estão ligados; o Spotify tá conectado, com a caixa ativa.'; }
     else if(/\bfeed\b/.test(low)){ openSheet('feed'); text='Abri o Feed aí, Danilo: TikTok, Spotify e o trade de hoje. Toca em Discutir que eu entro no assunto.'; }
     else if(/\bideias\b/.test(low)){ openSheet('ideias'); text='Abri as Ideias aí, Danilo. Toca numa que eu já faço, ou anota a sua embaixo.'; }
-    else if(/\bmetas\b/.test(low)){ openSheet('metas'); text='Abri suas Metas aí, Danilo: fatura Vivo e boleto da Aliar vencem 21/12, Google AI Plus termina 29/12 e o trade tá +US$ 1,67 hoje, faltam US$ 13,33 pro piso.'; }
+    else if(/\bmetas\b/.test(low)){ openSheet('metas'); text='Abri suas Metas aí, Danilo: fatura Vivo e boleto da Aliar vencem 21/12, Google AI Plus termina 29/12 e o trade real ali embaixo.'; }
     else if(/\barquivos\b|\bm[ií]dias\b|\bfotos\b/.test(low)) /* \b: fotossintese nao e fotos */{ openSheet('arquivos'); text='Abri Arquivos e Mídia aí, Danilo. Aperta no + Do celular que suas fotos, vídeos e áudios entram na grade.'; }
     else if(/wifi|wi-fi|\brede\b|antena|varrer|varredura/.test(low)){ openSheet('wifi'); text='O Wi-Fi está pronto pra testar, Danilo. Abri a tela dele aí: aperta Varrer que eu meço velocidade, ping e IP da rede conectada.'; }
     else if(/^(sim|isso|aham|uhum|beleza|fechou|combinado|pode ser|tá bom|ta bom|ok|certo)[.! ]*$/.test(low)){ text=pick(['Fechado então, Danilo.','Beleza. E aí, mais alguma coisa?']); }
@@ -4517,6 +4518,30 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
     window.__zeusServidor.chamar('pausa o Spotify');
     if(window.__zeusSpotify)window.__zeusSpotify.pause();
   });
+})();
+</script>
+
+<script>
+/* Trade REAL: painel/snapshot.json publicado pelo bot (saldo/leque/posicoes). */
+(function(){
+  function fmt(v){return Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});}
+  function atualizar(){
+    fetch('painel/snapshot.json?t='+Date.now(),{cache:'no-store'})
+      .then(function(r){return r.json();})
+      .then(function(s){
+        var pos=(s.posicoes||[]).map(function(x){return x.simbolo.replace('USDT','')+' '+x.lado;}).join(' + ')||'sem posição';
+        window.__zeusTradeReal={saldo:Number(s.saldo),liquido:Number(s.liquido_dia),posicoes:pos,ts:s.ts};
+        document.getElementById('tradeSaldo').innerHTML=fmt(s.saldo)+' <small>USDT</small>';
+        var hoje=document.getElementById('tradeHoje');
+        hoje.textContent=(s.liquido_dia>=0?'+US$ ':'−US$ ')+fmt(Math.abs(s.liquido_dia));
+        hoje.className='v '+(s.liquido_dia>=0?'up':'down');
+        document.getElementById('tradeFaltam').textContent='US$ '+fmt(Math.max(0,15-s.liquido_dia));
+        document.getElementById('tradePosicoes').innerHTML='<b>'+pos+'</b> · '+(s.posicoes||[]).length+' de 2 posições';
+        var d=new Date(s.ts*1000);
+        document.getElementById('tradeHora').textContent=d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+      }).catch(function(){});
+  }
+  document.addEventListener('DOMContentLoaded',function(){atualizar();setInterval(atualizar,30000);});
 })();
 </script>
 </body>
