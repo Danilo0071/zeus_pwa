@@ -1,0 +1,1 @@
+{"job_id": "PT-20261218-132919-CD04", "status": "ok", "veredito": {"acao": "IGNORAR", "vaga": null, "motivo": "BRUSDT BUY fechou no TP (win, +0.25) em regime chop; evento encerrado, ignorar sem destravar", "destravar": false}, "arquivo": "ponte_muse/resultados/PT-20261218-132919-CD04.json", "mime": null, "texto": null, "erro": null, "missao": "evento_trade"}
