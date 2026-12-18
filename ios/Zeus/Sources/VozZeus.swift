@@ -11,6 +11,9 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     @Published var transcricao = ""
     @Published var resposta = ""
     @Published var estado = "ocioso" // ocioso|ouvindo|falando|trabalhando
+    /// Ponte com a prévia em WKWebView: balões na conversa aprovada.
+    var aoOuvir: ((String) -> Void)?
+    var aoResponder: ((String) -> Void)?
 
     private let reconhecedor = SFSpeechRecognizer(locale: Locale(identifier: "pt-BR"))
     private var pedido: SFSpeechAudioBufferRecognitionRequest?
@@ -28,6 +31,7 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     func alternar() { ouvindo ? parar() : iniciar() }
 
     func iniciar() {
+        sintetizador.stopSpeaking(at: .immediate) // barge-in: cala e escuta
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             guard status == .authorized else { return }
             Task { @MainActor in self?.comecarCaptura() }
@@ -72,6 +76,7 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         guard let faixa = t.range(of: "zeus") else { transcricao = ""; return }
         let comando = String(t[faixa.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         transcricao = ""
+        if !comando.isEmpty { aoOuvir?(comando) }
         guard !comando.isEmpty else { falar("Estou ouvindo, Danilo."); return }
         estado = "trabalhando"
         Task { await enviar(comando) }
@@ -105,6 +110,8 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     /// Voz principal grave (equivalente ao print): pt-BR, pitch baixo, ritmo calmo.
     func falar(_ texto: String) {
         estado = "falando"
+        resposta = texto
+        aoResponder?(texto)
         let fala = AVSpeechUtterance(string: texto)
         fala.voice = AVSpeechSynthesisVoice(language: "pt-BR")
         fala.pitchMultiplier = 0.72
