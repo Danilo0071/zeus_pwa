@@ -1,4 +1,4 @@
-/* Zeus app fix v23 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v24 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV23)return; window.__zeusFixV23=true;
+  if(window.__zeusFixV24)return; window.__zeusFixV24=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -163,7 +163,22 @@
       setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
     }
     ultimoTts=txt; ultimoTtsTs=agora;
-    filaTts.push(u); if(tocandoTts)return; tocandoTts=true;
+    /* v24: fala por frases: primeira sai rapido, resto enfileira e
+       le o texto TODO sem esperar gerar o audio inteiro. */
+    var frases=txt.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[txt];
+    var pedacos=[], atual='';
+    frases.forEach(function(f){f=f.trim();if(!f)return;
+      if(atual&&(atual+' '+f).length>170){pedacos.push(atual);atual=f;}
+      else atual=atual?atual+' '+f:f;});
+    if(atual)pedacos.push(atual);
+    if(pedacos.length>1){
+      pedacos.forEach(function(ped,i){
+        filaTts.push({text:ped,
+          onstart:i===0?u.onstart:null,
+          onend:i===pedacos.length-1?u.onend:null,
+          onerror:i===pedacos.length-1?u.onerror:null});
+      });
+    }else filaTts.push(u); if(tocandoTts)return; tocandoTts=true;
     (function proximo(){
       var atual=filaTts.shift();
       if(!atual){tocandoTts=false;return;}
@@ -175,7 +190,7 @@
       .then(function(r){if(!r.ok)throw new Error(r.status);return r.blob();})
       .then(function(b){
         var a=document.getElementById('vozPlayer')||new Audio();
-        a.src=URL.createObjectURL(b); a.volume=1; a.muted=false; a.playbackRate=0.98;
+        a.src=URL.createObjectURL(b); a.volume=1; a.muted=false; a.playbackRate=1.0;
         a.onplaying=function(){if(atual.onstart)atual.onstart({});};
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
@@ -250,7 +265,7 @@
     if(/^curtidas?\b/.test(n))t='toca minhas curtidas no Spotify';
     if(/^playlist\b/.test(n))t='toca a '+t+' no Spotify';
     if(!/spotify/.test(semAcento(t)))t=t+' no Spotify';
-    spotifySilencioAte=Date.now()+3000;window.__zeusSpotifySilencioAte=spotifySilencioAte; calarTudo(); status('te esperando');
+    spotifySilencioAte=Date.now()+3000;window.__zeusSpotifySilencioAte=spotifySilencioAte; calarTudo(); status('te esperando'); mostrarCaixaSpotify('Spotify','Comandando…');
     var enviar=function(){
       return fetch(url()+'/comando',{method:'POST',
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
@@ -260,6 +275,10 @@
     var promessa=pareado()?enviar():pedirPareamento().then(function(ok){return ok?enviar():null;});
     promessa.then(function(r){
       var resp=(r&&r.resposta)||'Spotify nao respondeu agora, Danilo. Confere se ele ta aberto na conta e pede de novo.';
+      var capa=(r&&(r.capa||r.imagem))||((resp.match(/https?:\/\/\S+\.(?:jpg|jpeg|png|webp)\S*/i)||[])[0]||'');
+      var volResp=resp.match(/volume[^0-9]{0,12}(\d{1,3})\s*%/i);
+      if(volResp)spVolumeBox=Math.max(0,Math.min(100,parseInt(volResp[1],10)));
+      mostrarCaixaSpotify('Spotify',resp.replace(/https?:\/\/\S+/g,'').slice(0,60),capa);
       bolha('zeus',resp); status('te esperando'); /* v14 nunca TTS em Spotify */
     });
   }
@@ -354,6 +373,24 @@
     try{return v.toLocaleString('pt-BR',{maximumFractionDigits:6});}
     catch(e){return String(v).replace('.',',');}
   }
+
+  /* v24 conversa natural (item 1): fora dos intents locais rapidos da
+     previa (hora/chaveiro/joalheria/trade, que ja funcionam escrito),
+     pergunta vai ao /conversa do servidor: memoria B2/R2 primeiro,
+     web depois na voz dele, LLM so se web falhar, e salva pra proxima.
+     Falhou/sem parear: cai no respondTo da previa, nada quebra. */
+  function intentLocal(texto){
+    var n=semAcento(texto);
+    return /que horas|horas sao|que dia|data de hoje|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia/.test(n);
+  }
+  function conversaServidor(texto){
+    return fetch(url()+'/conversa',{method:'POST',
+      headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+      body:JSON.stringify({texto:texto})})
+      .then(function(r){return r.ok?r.json():null;})
+      .catch(function(){return null;});
+  }
+  window.__zeusFixConversa=conversaServidor;
   var ultimoMe='', ultimoMeTs=0;
   function rotear(texto){
     bolha('me',texto);
@@ -381,14 +418,23 @@
             var a=document.getElementById('vozPlayer');
             var tocando=a&&!a.paused&&!a.ended&&a.currentTime>0;
             if(txt&&!tocando&&Date.now()>spotifySilencioAte)falarJarvis(txt);
-          },1800);
-        }else if(tentativas>60)clearInterval(iv);
-      },300);
+          },250);
+        }else if(tentativas>120)clearInterval(iv);
+      },100);
     });
-    seguro('respondTo',function(){
-      if(window.__zeusTest&&window.__zeusTest.respondTo)
-        window.__zeusTest.respondTo(texto);
-    });
+    var viaPrevia=function(){
+      seguro('respondTo',function(){
+        if(window.__zeusTest&&window.__zeusTest.respondTo)
+          window.__zeusTest.respondTo(texto);
+      });
+    };
+    if(pareado()&&!intentLocal(texto)){
+      conversaServidor(texto).then(function(r){
+        if(r&&r.resposta){
+          bolha('zeus',r.resposta); falarJarvis(r.resposta); status('te esperando');
+        }else viaPrevia();
+      });
+    }else viaPrevia();
   }
   window.__zeusFixRotear=rotear;
   seguro('ponte-nativa',function(){
@@ -566,7 +612,7 @@
          substituindo o interim; fechamento por silencio adaptativo
          ao ruido do ambiente + transcricao estavel. */
       var nivel=0, piso=0.004, falandoAgora=false, ultimoSom=0, inicioFala=0;
-      var altoDesde=0, fila=Promise.resolve(), fechando=false, timer=null;
+      var altoDesde=0, fila=Promise.resolve(), fechando=false, timer=null, seqStt=0, parcialTs=0;
       var buffer=[], bufferAmostras=0, preRoll=[], ultimoEnvio=0, amostrasEnviadas=0;
       var ultimaMudancaTexto=0;
       var src=ctx.createMediaStreamSource(stream);
@@ -610,8 +656,9 @@
         buffer.forEach(function(p){amostras.set(p,off);off+=p.length;});
         amostrasEnviadas=total; ultimoEnvio=Date.now();
         var blob=codificarWav(amostras,taxa);
-        fila=fila.then(function(){
-          return transcrever(blob).then(function(txt){
+        var minhaSeq=++seqStt;
+        fila=transcrever(blob).then(function(txt){
+            if(minhaSeq<seqStt)return; /* v24: so a transcricao mais nova vale */
             txt=(txt||'').trim();
             var norm=semAcento(txt).replace(/[^a-z ]/g,'').trim();
             if(norm==='zeus danilo spotify amado batista ipatinga'
@@ -622,7 +669,7 @@
             }else if(!txt&&!parcial&&window.__zeusFixSttErro){
               mostrarInterim('⚠ '+window.__zeusFixSttErro);
             }
-          });
+            if(txt)parcialTs=Date.now();
         });
         return fila;
       }
@@ -630,8 +677,8 @@
         if(!gravando){clearInterval(timer);timer=null;return;}
         var agora=Date.now();
         if(falando()&&auto){
-          if(nivel>0.09){if(!altoDesde)altoDesde=agora;
-            if(agora-altoDesde>360){calarTudo();altoDesde=0;
+          if(nivel>0.055){if(!altoDesde)altoDesde=agora;
+            if(agora-altoDesde>220){calarTudo();altoDesde=0;falandoAgora=true;utteranceAtiva=true;inicioFala=agora;ultimoSom=agora;buffer=preRoll.slice();bufferAmostras=0;buffer.forEach(function(p){bufferAmostras+=p.length;});preRoll=[];
               status('ouvindo você… pode falar');}}
           else altoDesde=0;
           return;
@@ -649,19 +696,21 @@
           return;
         }
         if(nivel>limiarSilencio)ultimoSom=agora;
-        if(agora-ultimoEnvio>1600&&bufferAmostras>taxa*0.7)transcreverBuffer(false);
-        var silencio=ultimoSom&&agora-ultimoSom>1250;
-        var estavel=parcial&&ultimaMudancaTexto&&agora-ultimaMudancaTexto>2800
-          &&agora-inicioFala>3500;
+        if(agora-ultimoEnvio>900&&bufferAmostras>taxa*0.6)transcreverBuffer(false);
+        var silencio=ultimoSom&&agora-ultimoSom>800;
+        var estavel=parcial&&ultimaMudancaTexto&&agora-ultimaMudancaTexto>1600
+          &&agora-inicioFala>2500;
         var longa=inicioFala&&agora-inicioFala>18000;
         if((silencio||estavel||longa)&&!fechando){
           fechando=true;
-          transcreverBuffer(true).then(function(){
+          var fresco=parcial&&parcialTs&&agora-parcialTs<1500
+            &&amostrasEnviadas>=bufferAmostras-taxa*0.4;
+          (fresco?Promise.resolve():transcreverBuffer(true)).then(function(){
             fechando=false;
             if(gravando)fecharFala();
           });
         }
-      },160);
+      },80);
     })
     .catch(function(e){
       gravando=false; marcarBotoes();
@@ -758,6 +807,54 @@
         rotear(v);
       });
     },true);
+  });
+
+
+  /* v24: caixa do Spotify de volta (sumiu porque so o demo da previa
+     ligava o .show; o comando real bypassava). Capa/fotinha, titulo,
+     volume +/- e controles chamando o servidor pareado. Sem demo. */
+  var spVolumeBox=70;
+  function mostrarCaixaSpotify(titulo,detalhe,capa){
+    seguro('caixa-spotify',function(){
+      var caixa=document.getElementById('spotifyVideo'); if(!caixa)return;
+      caixa.classList.add('show');
+      var visual=caixa.querySelector('.sv-visual');
+      if(visual&&!document.getElementById('zeusSpCapa')){
+        var img=document.createElement('img'); img.id='zeusSpCapa'; img.alt='Capa do Spotify';
+        img.style.cssText='position:absolute;left:14px;top:34px;width:64px;height:64px;border-radius:12px;object-fit:cover;z-index:1;display:none;box-shadow:0 6px 18px rgba(0,0,0,.45)';
+        caixa.appendChild(img);
+      }
+      var imgCapa=document.getElementById('zeusSpCapa');
+      if(imgCapa&&capa){imgCapa.src=capa;imgCapa.style.display='block';}
+      if(titulo){var t=document.getElementById('svTitle');if(t)t.textContent=titulo;}
+      var faixa=document.getElementById('svTrack');
+      if(faixa)faixa.textContent=(detalhe||'Spotify conectado')+' · vol '+spVolumeBox+'%';
+      var barra=document.getElementById('volBar');
+      if(barra)barra.style.width=spVolumeBox+'%';
+      var abrir=document.getElementById('svOpen');
+      if(abrir)abrir.style.display='none'; /* sem sair do Zeus */
+    });
+  }
+  window.__zeusFixCaixaSpotify=mostrarCaixaSpotify;
+  seguro('caixa-spotify-botoes',function(){
+    function ligar(id,fn){
+      var b=document.getElementById(id); if(!b)return;
+      b.addEventListener('click',function(ev){
+        ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();fn();
+      },true);
+    }
+    ligar('volUp',function(){spVolumeBox=Math.min(100,spVolumeBox+10);
+      mostrarCaixaSpotify(null,'Volume');comandoSpotify('aumenta o volume do Spotify');});
+    ligar('volDown',function(){spVolumeBox=Math.max(0,spVolumeBox-10);
+      mostrarCaixaSpotify(null,'Volume');comandoSpotify('baixa o volume do Spotify');});
+    ligar('nextBtn',function(){comandoSpotify('pula pra proxima musica no Spotify');});
+    ligar('prevBtn',function(){comandoSpotify('volta a musica anterior no Spotify');});
+    ligar('playPauseBtn',function(){comandoSpotify('pausa o Spotify');});
+    ligar('svClose',function(){
+      var caixa=document.getElementById('spotifyVideo');
+      if(caixa)caixa.classList.remove('show');
+    });
+    if(pareado())mostrarCaixaSpotify('Spotify conectado ✓','Caixa ativa');
   });
 
   /* Trade real: painel/snapshot.json do repo (Pages, mesma origem),
