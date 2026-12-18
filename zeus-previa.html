@@ -2196,7 +2196,7 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
     document.getElementById('svTrack').textContent=spLabel+(spPaused?' · pausado':'')+' · vol '+spVolume+'%';
     document.getElementById('volBar').style.width=spVolume+'%';
     var svOpen=document.getElementById('svOpen');
-    if(svOpen)svOpen.href=/amado batista/i.test(spQuery+' '+spLabel)?'https://open.spotify.com/album/11w1Vyyl86I1F9XjwIEgk3':'https://open.spotify.com/search/'+encodeURIComponent(spLabel.replace(/ ·.*$/,'')||spQuery);
+    /* sem redirect: Spotify toca dentro do Zeus via servidor */
     document.getElementById('svProgress').style.width=spProgress+'%';
   }
   function spPlayTrack(i){
