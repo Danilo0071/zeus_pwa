@@ -183,12 +183,12 @@
     var frases=txt.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[txt];
     var pedacos=[], atual='';
     frases.forEach(function(f){f=f.trim();if(!f)return;
-      if(atual&&(atual+' '+f).length>(pedacos.length?170:32)){pedacos.push(atual);atual=f;}
+      if(atual&&(atual+' '+f).length>(pedacos.length?170:24)){pedacos.push(atual);atual=f;}
       else atual=atual?atual+' '+f:f;});
     if(atual)pedacos.push(atual);
     if(pedacos.length>1){
       pedacos.forEach(function(ped,i){
-        filaTts.push({text:ped,
+        filaTts.push({text:ped,bravo:!!u.bravo,
           onstart:i===0?u.onstart:null,
           onend:i===pedacos.length-1?u.onend:null,
           onerror:i===pedacos.length-1?u.onerror:null});
@@ -207,7 +207,7 @@
         if(cacheTts[txt])return Promise.resolve(cacheTts[txt]);
         return fetch(url()+'/tts',{method:'POST',
           headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
-          body:JSON.stringify({texto:txt})})
+          body:JSON.stringify({texto:txt,bravo:!!atual.bravo})})
         .then(function(r){if(!r.ok)throw new Error(r.status);return r.blob();})
         .then(function(b){cacheTts[txt]=b;return b;});
       }
@@ -220,7 +220,7 @@
         try{if(navigator.audioSession)navigator.audioSession.type=auto?'play-and-record':'playback';}catch(e){} /* v33 playback matava o mic/SR durante TTS: sem interim, sem barge-in */
         a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
         try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
-        a.playbackRate=1.08; /* v29 grave Jarvis sem ficar lento */
+        a.playbackRate=atual.bravo?0.92:1.0; /* v34 natural; bravo grave/lento */
         a.onplaying=function(){if(atual.onstart)atual.onstart({});};
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
@@ -268,7 +268,7 @@
     geracaoTts++; filaTts=[]; tocandoTts=false; textoFalando='';
     seguro('calar',function(){if(window.speechSynthesis)window.speechSynthesis.cancel();});
     seguro('calar-audio',function(){
-      var a=document.getElementById('vozPlayer'); if(a)a.pause();});
+      var a=document.getElementById('vozPlayer'); if(a){a.pause();try{a.removeAttribute('src');a.load();}catch(e){}}});
   }
   /* v31 eco x Danilo: se quase toda palavra ouvida esta no texto que
      o Zeus esta falando, e o eco dele; palavra nova = Danilo por cima */
@@ -311,13 +311,15 @@
   }
   window.__zeusFixEhSpotify=ehSpotify;
   var spotifySilencioAte=0;
-  function falarJarvis(texto){
-    if(Date.now()<spotifySilencioAte)return; /* v14: Spotify sem fala, nao pausa */
+  function falarJarvis(texto,bravo){
+    if(Date.now()<spotifySilencioAte)return;
     seguro('falar-jarvis',function(){
-      if(texto&&'speechSynthesis' in window&&window.SpeechSynthesisUtterance)
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(texto));
+      if(texto&&'speechSynthesis' in window&&window.SpeechSynthesisUtterance){
+        var u=new SpeechSynthesisUtterance(texto); u.bravo=!!bravo;
+        window.speechSynthesis.speak(u);}
     });
   }
+  window.__zeusFixFalar=falarJarvis;
   function comandoSpotify(texto){
     var t=String(texto||'').trim(), n=semAcento(t);
     if(/volume/.test(n)&&!/spotify/.test(n))t=t+' do Spotify';
@@ -448,17 +450,57 @@
       body:JSON.stringify({texto:texto})})
       .then(function(r){return r.ok?r.json():null;})
       .catch(function(){return null;});
-    var teto=new Promise(function(res){setTimeout(function(){res(null);},9000);});
+    var teto=new Promise(function(res){setTimeout(function(){res(null);},7000);});
     return Promise.race([busca,teto]); /* v28 nunca pendura a conversa */
   }
   window.__zeusFixConversa=conversaServidor;
   var ultimoMe='', ultimoMeTs=0;
+  var ultimaPergunta='', ultimaPerguntaTs=0;
+  function estadoBravo(){
+    seguro('estado-bravo',function(){
+      var ph=document.getElementById('phone');
+      if(ph){ph.dataset.state='angry';}
+      var img=document.getElementById('imgAngry');
+      if(img&&img.classList)img.classList.add('show');
+      status('está bravo ⚡');
+      setTimeout(function(){seguro('bravo-esfria',function(){
+        var p2=document.getElementById('phone');
+        if(p2&&p2.dataset.state==='angry')p2.dataset.state='idle';
+        var i2=document.getElementById('imgAngry');
+        if(i2&&i2.classList)i2.classList.remove('show');});},6000);
+    });
+  }
+  window.__zeusFixEstadoBravo=estadoBravo;
+  function perguntaBoba(texto,calc){
+    if(calc===null)return false;
+    var n=semAcento(texto);
+    /* conta trivial: um operador, numeros pequenos (1+1, um mais um) */
+    var nums=n.match(/\d+(?:[.,]\d+)?/g);
+    var ext=/\b(um|uma|dois|duas|tres|quatro|cinco)\b.*\b(mais|menos|vezes)\b.*\b(um|uma|dois|duas|tres|quatro|cinco)\b/.test(n);
+    if(ext)return true;
+    return !!(nums&&nums.length===2&&Math.abs(parseFloat(nums[0]))<=10&&Math.abs(parseFloat(nums[1]))<=10
+      &&/\+|-|\*|x|mais|menos|vezes/.test(n)&&!/raiz|por ?cento|elevado|seno|cosseno/.test(n));
+  }
+  window.__zeusFixPerguntaBoba=perguntaBoba;
   function rotear(texto){
     bolha('me',texto);
     var calc=null;
     seguro('calc',function(){calc=calcular(texto);});
+    var normP=semAcento(texto).replace(/[^a-z0-9 ]/g,'').trim();
+    var repetida=!!(normP&&normP===ultimaPergunta&&Date.now()-ultimaPerguntaTs<180000);
+    ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
+    if(repetida&&calc===null){
+      estadoBravo();
+      var respR='😡 ⚡ Já te respondi isso, Danilo! Presta atenção e me pergunta outra coisa.';
+      bolha('zeus',respR); falarJarvis(respR,true); return;
+    }
     if(calc!==null){
-      var resp='Isso ai da '+fmtCalc(calc)+', Danilo. Conta feita aqui dentro, na minha calculadora cientifica.';
+      if(perguntaBoba(texto,calc)||repetida){
+        estadoBravo();
+        var respB='😡 ⚡ '+fmtCalc(calc)+', Danilo. Pergunta boba dessa eu respondo bravo. Me pergunta uma de verdade!';
+        bolha('zeus',respB); falarJarvis(respB,true); return;
+      }
+      var resp='Dá '+fmtCalc(calc)+', Danilo. Fiz a conta aqui, rapidinho.';
       bolha('zeus',resp); falarJarvis(resp); status('te esperando'); return;
     }
     if(ehSpotify(texto)){comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
@@ -486,16 +528,16 @@
           if(txt&&txt!==ultimoTxt){
             ultimoTxt=txt;
             var buscando=/^um instante/i.test(txt);
-            (function(t,final){
-              setTimeout(function(){
-                if(Date.now()>spotifySilencioAte)falarJarvis(t);
-              },final?0:250); /* v33 fala final sem espera */
-            })(txt,!buscando);
-            if(!buscando){clearInterval(iv);return;}
+            /* v34: NAO falar o "um instante": gerar esse TTS ocupava a
+               fila e a resposta final esperava atras dele = demora */
+            if(!buscando){
+              if(Date.now()>spotifySilencioAte)falarJarvis(txt);
+              clearInterval(iv);return;
+            }
           }
         }
-        if(tentativas>900)clearInterval(iv); /* 45s teto da busca */
-      },50); /* v33 vigia 50ms */
+        if(tentativas>1800)clearInterval(iv);
+      },25); /* v34 vigia 25ms */
     });
     var viaPrevia=function(){
       seguro('respondTo',function(){
@@ -769,8 +811,8 @@
         if(!gravando){clearInterval(timer);timer=null;return;}
         var agora=Date.now();
         if(falando()&&auto){
-          if(nivel>0.040) /* v30 barge-in voz longe */{if(!altoDesde)altoDesde=agora;
-            if(agora-altoDesde>120){calarTudo();mostrarInterim('…'); /* v31 cala em ~120-200ms e ja mostra bolha */altoDesde=0;falandoAgora=true;utteranceAtiva=true;inicioFala=agora;ultimoSom=agora;buffer=preRoll.slice();bufferAmostras=0;buffer.forEach(function(p){bufferAmostras+=p.length;});preRoll=[];
+          if(nivel>0.028) /* v34 barge-in imediato */{if(!altoDesde)altoDesde=agora;
+            if(agora-altoDesde>60){calarTudo();mostrarInterim('…');altoDesde=0;falandoAgora=true;utteranceAtiva=true;inicioFala=agora;ultimoSom=agora;buffer=preRoll.slice();bufferAmostras=0;buffer.forEach(function(p){bufferAmostras+=p.length;});preRoll=[];
               status('ouvindo você… pode falar');}}
           else altoDesde=0;
           return;
@@ -871,12 +913,12 @@
         for(var i=0;i<d.length;i++)soma+=d[i]*d[i];
         var nivel=Math.sqrt(soma/d.length), agora=Date.now();
         if(!falando()){bargeAltoDesde=0;bargeEco=0;bargeEcoAte=0;return;}
-        if(!bargeEcoAte){bargeEcoAte=agora+800;bargeEco=nivel;}
+        if(!bargeEcoAte){bargeEcoAte=agora+400;bargeEco=nivel;}
         else if(agora<bargeEcoAte){bargeEco=Math.max(bargeEco,nivel);return;}
-        var limiar=Math.max(0.040,bargeEco*2.2);
+        var limiar=Math.max(0.025,bargeEco*1.8); /* v34 cala na hora */
         if(nivel>limiar){
           if(!bargeAltoDesde)bargeAltoDesde=agora;
-          if(agora-bargeAltoDesde>=120){
+          if(agora-bargeAltoDesde>=60){
             bargeAltoDesde=0;bargeEcoAte=0;
             calarTudo(); status('ouvindo você… pode falar'); mostrarInterim('…');
             try{if(navigator.audioSession)navigator.audioSession.type='play-and-record';}catch(e){}
@@ -923,7 +965,7 @@
       /* v31 BARGE-IN igual Muse: interim (nao so o final) com palavra
          que nao e eco cala o Zeus NA HORA e transcreve embaixo ao vivo.
          Antes interim era suprimido falando() e ele so calava no final. */
-      if(interim&&falando()&&semAcento(interim).length>=3&&!ehEco(interim)){
+      if(interim&&falando()&&semAcento(interim).length>=2&&!ehEco(interim)){
         calarTudo(); status('ouvindo você… pode falar');
       }
       if(interim&&!falando())mostrarInterim(interim+' …');
@@ -1139,7 +1181,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=33;
+  var ZEUS_FIX_VERSAO=34;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1252,7 +1294,16 @@
     'Alexa':'https://alexa.amazon.com.br/','Strava':'https://www.strava.com/login',
     'Trello':'https://trello.com/login','GitLab':'https://gitlab.com/users/sign_in',
     'Slack':'https://api.slack.com/apps','GitHub':'https://github.com/login',
-    'Spotify':'https://accounts.spotify.com/login'
+    'Spotify':'https://accounts.spotify.com/login',
+    'Outlook':'https://login.live.com/','OneDrive':'https://login.live.com/',
+    'iCloud':'https://www.icloud.com/','Apple Music':'https://music.apple.com/login',
+    'Prime Video':'https://www.primevideo.com/','Kindle':'https://www.amazon.com.br/ap/signin',
+    'TradingView':'https://www.tradingview.com/accounts/signin/',
+    'CoinGecko':'https://www.coingecko.com/account/sign_in',
+    'Wise':'https://wise.com/login/','99':'https://99app.com/',
+    'Google Home':'https://home.google.com/','Apple Saúde':'https://www.icloud.com/health/',
+    'Streamlit Cloud':'https://share.streamlit.io/','Ulife (faculdade)':'https://ulife.com.br/',
+    'MikroTik / roteador':'https://mikrotik.com/','Câmeras (CFTV)':'https://www.intelbras.com.br/'
   };
   /* Passo apos abrir, em pt-BR, na folha. Senha so na pagina oficial
      do servico, nunca dentro do Zeus. OAuth onde o servico permite
@@ -1454,25 +1505,72 @@
       arrancar(document.getElementById(id));});
   });
 
+  /* v34 PLUGIN VISIVEL (teste Danilo v33: nao funcionou): causas:
+     (1) sem app registrado, OAuth caia em folha "Entendido" = beco;
+     (2) clique esperava fetch /conectores ate 6s sem feedback;
+     (3) location.href programatico pode ser cancelado pelo WKWebView.
+     Agora: feedback NA HORA no botao + folha instantanea com ANCORA
+     real pra pagina oficial (toque do Danilo navega), e OAuth sem
+     registro mostra a verdade E o botao de abrir a pagina oficial. */
+  function feedbackConector(nome,txt){
+    seguro('conector-feedback',function(){
+      var el=document.getElementById('zeusConnFeedback');
+      if(!el){el=document.createElement('div');el.id='zeusConnFeedback';
+        el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:99999;'
+          +'background:#fff;color:#000;font:700 15px -apple-system,sans-serif;padding:12px 18px;'
+          +'border-radius:999px;box-shadow:0 8px 28px rgba(0,0,0,.5);max-width:88vw;text-align:center';
+        document.body.appendChild(el);}
+      el.textContent=txt; el.style.display='block';
+      clearTimeout(el._t); el._t=setTimeout(function(){el.style.display='none';},2600);
+    });
+  }
+  window.__zeusFixFeedbackConector=feedbackConector;
+  function folhaComLinkOficial(nome,notaExtra){
+    abrirFolhaConector(nome);
+    seguro('conector-link-oficial',function(){
+      var btn=document.getElementById('loginConfirmBtn');
+      var urlOficial=CONN_OFICIAL[nome];
+      if(notaExtra){var nota=document.getElementById('loginPreviewNote');
+        if(nota)nota.textContent=notaExtra;}
+      if(btn&&urlOficial){
+        var a=document.createElement('a');
+        a.id='loginConfirmBtn'; a.href=urlOficial; a.textContent='Abrir página oficial do '+nome+' ↗';
+        a.setAttribute('style','display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;'
+          +'font-size:16px;margin-top:16px;background:#fff;color:#000;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
+        btn.parentNode.replaceChild(a,btn);
+        a.addEventListener('click',function(){feedbackConector(nome,'Abrindo a página oficial do '+nome+'…');});
+      }else if(btn){btn.textContent='Entendido';}
+    });
+  }
+  window.__zeusFixFolhaLink=folhaComLinkOficial;
   function navegarConector(nome){
+    feedbackConector(nome,'Abrindo '+nome+'…');
     if(CONN_OAUTH[nome]){
       var prov=CONN_OAUTH[nome];
+      /* folha JA, sem esperar rede: clique sempre age visivel */
+      folhaComLinkOficial(nome,'Conferindo no meu servidor se a autorização automática do '+nome+' já está pronta…');
       fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
         .then(function(r){return r.ok?r.json():null;})
         .then(function(d){
-          if(d&&d.ok&&d.url){window.location.href=d.url;return;} /* v33 navega de verdade */
-          /* falta registro: passo VISIVEL na folha, nao bolha escondida */
-          abrirFolhaConector(nome);
-          seguro('conector-passo-visivel',function(){
-            var nota=document.getElementById('loginPreviewNote');
-            if(nota&&d&&d.passo)nota.textContent=d.passo;
-            var btn=document.getElementById('loginConfirmBtn');
-            if(btn)btn.textContent='Entendido';
-          });
-        }).catch(function(){abrirFolhaConector(nome);});
+          if(d&&d.ok&&d.url){
+            seguro('conector-oauth-link',function(){
+              var btn=document.getElementById('loginConfirmBtn');
+              if(btn){btn.href=d.url;btn.textContent='Autorizar no '+nome+' ↗';}
+              var nota=document.getElementById('loginPreviewNote');
+              if(nota)nota.textContent='Toca em Autorizar: abre a página oficial do '+nome+', você loga lá (nunca aqui), autoriza e volta sozinho conectado.';
+            });
+            feedbackConector(nome,nome+' pronto: toca em Autorizar');
+            return;
+          }
+          folhaComLinkOficial(nome,(d&&d.passo)?d.passo
+            :'A autorização automática do '+nome+' ainda não está registrada no meu servidor. Toca abaixo pra abrir a página oficial e logar lá; eu não finjo conectado.');
+        }).catch(function(){
+          folhaComLinkOficial(nome,'Não consegui falar com meu servidor agora, Danilo. Toca abaixo pra abrir a página oficial do '+nome+' e logar lá.');
+        });
       return;
     }
-    if(CONN_OFICIAL[nome])window.location.href=CONN_OFICIAL[nome]; /* v33 direto, sem ponte/timeout */
+    if(CONN_OFICIAL[nome]){folhaComLinkOficial(nome);return;}
+    abrirFolhaConector(nome);
   }
   window.__zeusFixNavegarConector=navegarConector;
   seguro('conectores-cliques',function(){
@@ -1490,15 +1588,19 @@
              funcionava = folha + bolha escondida atras dela).
              Nao conectado OAuth/oficial: navega direto location.href.
              Conectado/sem destino: folha. */
-          var agir=function(){
-            var on=connConectado(nome);
-            if(on===false&&(CONN_OAUTH[nome]||CONN_OFICIAL[nome])){navegarConector(nome);return;}
-            abrirFolhaConector(nome);
-          };
-          if(connEstado===null)atualizarConectores().then(agir); else agir();
+          /* v34 age NA HORA: nao espera /conectores (espera = "nao
+             funciona"). Estado desconhecido: botao pintado manda. */
+          feedbackConector(nome,'Abrindo '+nome+'…');
+          var on=connConectado(nome);
+          if(on===null)on=/conectado/i.test(b.textContent||'')&&!/não|nao/i.test(b.textContent||'');
+          if(on===false&&(CONN_OAUTH[nome]||CONN_OFICIAL[nome]))navegarConector(nome);
+          else abrirFolhaConector(nome);
+          if(connEstado===null)atualizarConectores();
           return;
         }
         if(alvo.closest('#loginConfirmBtn')){
+          var lc=alvo.closest('#loginConfirmBtn');
+          if(lc.tagName==='A'&&lc.getAttribute('href'))return; /* v34 ancora oficial navega */
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           var p=connPendente||{nome:'',on:null};
           if(p.on===true){fecharFolhaConector();usarConector(p.nome);}

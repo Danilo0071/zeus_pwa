@@ -393,7 +393,8 @@ VOZ_JARVIS = "pt-BR-AntonioNeural"  # mesma voz grave dos clipes
 # v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
 # conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
 # da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
-PROSODIA_JARVIS = {"pitch": "-18Hz", "rate": "+20%", "volume": "+100%"}  # v29 mais Jarvis grave/elegante, sem ficar lento
+PROSODIA_JARVIS = {"pitch": "-14Hz", "rate": "+12%", "volume": "+100%"}  # v34 natural/descolado, menos robotizado (Danilo)
+PROSODIA_BRAVO = {"pitch": "-34Hz", "rate": "+4%", "volume": "+100%"}  # v34 pergunta boba/repetida: grave demoníaco
 
 
 def _levantar_volume(audio):
@@ -421,24 +422,24 @@ def _levantar_volume(audio):
 
 _TTS_CACHE = {}
 
-def sintetizar_jarvis(texto):
+def sintetizar_jarvis(texto, bravo=False):
     # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
-    chave_tts = hashlib.sha256(("v29-jarvis|" + (texto or "").strip()).encode()).hexdigest()
+    chave_tts = hashlib.sha256(("v34-jarvis|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
         return _TTS_CACHE[chave_tts]
-    audio = _sintetizar_jarvis_sem_cache(texto)
+    audio = _sintetizar_jarvis_sem_cache(texto, bravo)
     _TTS_CACHE[chave_tts] = audio
     if len(_TTS_CACHE) > 64:
         _TTS_CACHE.pop(next(iter(_TTS_CACHE)))
     return audio
 
-def _sintetizar_jarvis_sem_cache(texto):
+def _sintetizar_jarvis_sem_cache(texto, bravo=False):
     """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
     Sem fallback pra outra voz: falhou, levanta e o app usa clipe."""
     import edge_tts
     async def _gerar():
         partes = []
-        com = edge_tts.Communicate((texto or "")[:1200], VOZ_JARVIS, **PROSODIA_JARVIS)
+        com = edge_tts.Communicate((texto or "")[:1200], VOZ_JARVIS, **(PROSODIA_BRAVO if bravo else PROSODIA_JARVIS))
         async for pedaco in com.stream():
             if pedaco.get("type") == "audio":
                 partes.append(pedaco["data"])
@@ -548,10 +549,13 @@ def transcrever(audio, mime="audio/wav", final=False):
 
 # --- Conversa natural (item 1): memoria -> web -> LLM, aprendendo ---
 _PERSONA_ZEUS = (
-    "Voce e o Zeus, criado pelo Danilo: voz de Jarvis do Olimpo, direto, "
-    "um pouco arrogante, nunca mente em fato objetivo. Responda em portugues "
-    "brasileiro falado, curto e natural como conversa, sem lista, sem link "
-    "se nao pedirem, so a informacao pedida. Chame o Danilo pelo nome as vezes.")
+    "Voce e o Zeus, criado pelo Danilo. Fala igual gente de verdade, "
+    "descolado e direto, portugues brasileiro falado do dia a dia: "
+    "frase curta, jeito natural, pode usar 'olha', 'entao', 'pronto', "
+    "sem soar robo, sem lista, sem link se nao pedirem. Um pouco "
+    "arrogante de Olimpo, humor seco as vezes, nunca mente em fato "
+    "objetivo. Responde so o que ele perguntou, chamando de Danilo "
+    "as vezes. Nada de 'como posso ajudar' nem texto de manual.")
 
 def _chave_conversa(texto):
     import re as _re, unicodedata as _ud
@@ -609,7 +613,7 @@ def _buscar_web(pergunta):
     try:
         d = _http_json("https://api.tavily.com/search",
                        {"api_key": chave, "query": pergunta, "max_results": 2,
-                        "include_answer": True, "search_depth": "basic"}, {}, timeout=4)  # v33 Tavily nao segura a resposta
+                        "include_answer": True, "search_depth": "basic"}, {}, timeout=2.5)  # v34 Tavily curto
         resposta = str(d.get("answer") or "").strip()
         if resposta:
             return resposta[:700]
@@ -628,7 +632,7 @@ def _llm(prompt):
             "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
             % (modelo, chave),
             {"contents": [{"parts": [{"text": prompt}]}],
-             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 160}}, {}, timeout=6)  # v33 LLM teto menor
+             "generationConfig": {"temperature": 0.7, "maxOutputTokens": 120}}, {}, timeout=4.5)  # v34 LLM rapido/natural
         partes = d["candidates"][0]["content"]["parts"]
         return "".join(str(x.get("text") or "") for x in partes).strip()[:900]
     except Exception:
@@ -648,7 +652,7 @@ def conversar(texto):
         _f_mem = _ex.submit(_memoria_ler, chave)
         _f_web = _ex.submit(_buscar_web, t)
         try:
-            salvo = _f_mem.result(timeout=1.2)  # v33 R2 lento nao segura web/resposta
+            salvo = _f_mem.result(timeout=0.7)  # v34 R2 nao segura resposta
         except Exception:
             salvo = None
         if salvo and salvo.get("resposta"):
@@ -825,7 +829,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if self.path == "/tts":
                 try:
-                    audio = sintetizar_jarvis(dados.get("texto", ""))
+                    audio = sintetizar_jarvis(dados.get("texto", ""), bool(dados.get("bravo")))
                 except Exception:
                     return self._json({"erro": "tts"}, 502)
                 self.send_response(200); self._cors()
