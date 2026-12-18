@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-185650-CD0D",
+  "criado_em": "2026-12-18T18:56:50-03:00",
+  "criado_ts": 1797631010.5580206,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida BRUSDT #5 1797631010",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, BRUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.38 USDT líquidos (pnl líquido +0.5060, pico +1.8024, buffer entrega 0.1396)",
+  "dados": {
+    "simbolo": "BRUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.38 USDT líquidos (pnl líquido +0.5060, pico +1.8024, buffer entrega 0.1396)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.50600514291,
+    "preco_saida": 0.34481227,
+    "qtd": 810.0,
+    "evento": "saida",
+    "ts": 1797631010,
+    "seq": 5
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
