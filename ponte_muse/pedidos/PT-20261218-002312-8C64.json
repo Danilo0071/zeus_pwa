@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261218-002312-8C64",
+  "criado_em": "2026-12-18T00:23:12-03:00",
+  "criado_ts": 1797564192.7219777,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven KITEUSDT #298 1797564192",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, KITEUSDT): ",
+  "dados": {
+    "simbolo": "KITEUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.7804280604999999,
+    "stop_usdt": 0.36683590000000005,
+    "r_usdt": 3.668359,
+    "pico_pnl": 0.780428,
+    "evento": "breakeven",
+    "ts": 1797564192,
+    "seq": 298
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
