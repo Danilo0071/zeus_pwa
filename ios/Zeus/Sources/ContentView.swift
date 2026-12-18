@@ -40,9 +40,18 @@ struct PreviaZeus: UIViewRepresentable {
             web?.evaluateJavaScript(
                 "window.zeusNativo && zeusNativo('zeus', \(Self.js(texto)))")
         }
-        if let url = Bundle.main.url(forResource: "preview",
-                                     withExtension: "html") {
-            web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        web.navigationDelegate = context.coordinator
+        // Interface remota (GitHub Pages): ajustes sem cabo/reinstalar.
+        // Cache do WKWebView + fallback para a cópia local se falhar.
+        if let remoto = URL(string:
+            "https://danilo0071.github.io/zeus_pwa/zeus-previa.html") {
+            var req = URLRequest(url: remoto,
+                                 cachePolicy: .reloadRevalidatingCacheData,
+                                 timeoutInterval: 8)
+            req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+            web.load(req)
+        } else {
+            context.coordinator.carregarLocal(web)
         }
         return web
     }
@@ -86,7 +95,20 @@ struct PreviaZeus: UIViewRepresentable {
     })();
     """
 
-    final class Coordinator: NSObject, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKScriptMessageHandler,
+                             WKNavigationDelegate {
+        func carregarLocal(_ web: WKWebView) {
+            if let url = Bundle.main.url(forResource: "preview",
+                                         withExtension: "html") {
+                web.loadFileURL(url, allowingReadAccessTo:
+                                url.deletingLastPathComponent())
+            }
+        }
+        func webView(_ webView: WKWebView,
+                     didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) { carregarLocal(webView) }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,
+                     withError error: Error) { carregarLocal(webView) }
         let voz: VozZeus
         weak var web: WKWebView?
         init(voz: VozZeus) { self.voz = voz }

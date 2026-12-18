@@ -7,7 +7,7 @@ targets:
   Zeus:
     type: application
     platform: iOS
-    sources: [Zeus/Sources]
+    sources: [Zeus/Sources, Zeus/Assets.xcassets]
     info:
       path: Zeus/Info.plist
       properties:
@@ -27,3 +27,4 @@ targets:
         CURRENT_PROJECT_VERSION: "2"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGNING_ALLOWED: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
