@@ -1,4 +1,4 @@
-/* Zeus app fix v11 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v12 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV11)return; window.__zeusFixV11=true;
+  if(window.__zeusFixV12)return; window.__zeusFixV12=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -98,12 +98,20 @@
   /* 2) Uma voz so: speechSynthesis da previa vira TTS Jarvis do
      servidor. Sem parear, silencio + texto na tela (nunca a voz
      feminina/desconhecida do aparelho). */
-  var filaTts=[], tocandoTts=false;
+  var filaTts=[], tocandoTts=false, ultimoTts='', ultimoTtsTs=0;
   function tocarTts(u){
+    /* v12: mesma frase repetida (previa + falarJarvis) fala UMA vez */
+    var agora=Date.now(), txt=String(u&&u.text||'').trim();
+    if(txt&&txt===ultimoTts&&agora-ultimoTtsTs<10000){
+      setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
+    }
+    ultimoTts=txt; ultimoTtsTs=agora;
     filaTts.push(u); if(tocandoTts)return; tocandoTts=true;
     (function proximo(){
       var atual=filaTts.shift();
       if(!atual){tocandoTts=false;return;}
+      var avancou=false;
+      function avancar(){if(avancou)return;avancou=true;proximo();}
       fetch(url()+'/tts',{method:'POST',
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({texto:atual.text})})
@@ -112,11 +120,11 @@
         var a=document.getElementById('vozPlayer')||new Audio();
         a.src=URL.createObjectURL(b); a.volume=1; a.muted=false; a.playbackRate=0.98;
         a.onplaying=function(){if(atual.onstart)atual.onstart({});};
-        a.onended=function(){if(atual.onend)atual.onend({});proximo();};
-        a.onerror=function(){if(atual.onerror)atual.onerror({error:'tts'});proximo();};
-        var p=a.play(); if(p&&p.catch)p.catch(function(){if(atual.onerror)atual.onerror({error:'play'});proximo();});
+        a.onended=function(){if(atual.onend)atual.onend({});avancar();};
+        a.onerror=function(){if(atual.onerror)atual.onerror({error:'tts'});avancar();};
+        var p=a.play(); if(p&&p.catch)p.catch(function(){if(atual.onerror)atual.onerror({error:'play'});avancar();});
       })
-      .catch(function(){if(atual.onerror)atual.onerror({error:'tts'});proximo();});
+      .catch(function(){if(atual.onerror)atual.onerror({error:'tts'});avancar();});
     })();
   }
   seguro('voz-unica',function(){
@@ -532,9 +540,12 @@
     if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');interimOuvindo();return;}
     calarTudo();
     if(auto){pararEscuta();return;}
-    /* Mic da pagina barrado no WKWebView (provado no iPhone): escuta e
-       pela ponte nativa, wake 'Zeus'. Sem pedir codigo so pra ouvir. */
-    if(temPonteNativa()){auto=true;marcarBotoes();emergenciaNativa();return;}
+    /* v12: pareado tenta mic da pagina primeiro (palavras aparecem
+       embaixo via /stt, como antes); se o WKWebView barrar, o catch
+       da sessao cai pra escuta nativa wake 'Zeus'. Sem parear, nativo
+       direto, sem pedir codigo so pra ouvir. */
+    if(temPonteNativa()&&!pareado()){auto=true;marcarBotoes();emergenciaNativa();return;}
+    if(temPonteNativa()&&pareado()){auto=true;marcarBotoes();sessaoEscuta();return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=true;marcarBotoes();sessaoEscuta();return;}
@@ -545,7 +556,8 @@
   function tocarMic(){
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
-    if(temPonteNativa()){auto=false;emergenciaNativa();return;}
+    if(temPonteNativa()&&!pareado()){auto=false;emergenciaNativa();return;}
+    if(temPonteNativa()&&pareado()){auto=false;sessaoEscuta();return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=false;sessaoEscuta();return;}
