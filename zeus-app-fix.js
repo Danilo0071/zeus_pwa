@@ -1,4 +1,4 @@
-/* Zeus app fix v6 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v7 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV6)return; window.__zeusFixV6=true;
+  if(window.__zeusFixV7)return; window.__zeusFixV7=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -475,39 +475,74 @@
       }
       pedaco();
     })
-    .catch(function(){gravando=false;marcarBotoes();limparInterim();emergenciaNativa();});
+    .catch(function(){gravando=false;auto=false;marcarBotoes();limparInterim();emergenciaNativa();pedirPareamento();});
   }
   function pararEscuta(){
     auto=false; utteranceAtiva=false; parcial='';
     if(rec&&rec.state!=='inactive')try{rec.stop();}catch(e){}
     gravando=false; limparInterim(); marcarBotoes(); status('te esperando');
   }
+  /* Token velho no aparelho nao pode pular a caixinha: valida no
+     servidor antes de escutar; invalido limpa e pede codigo novo. */
+  function validarToken(){
+    if(!pareado())return Promise.resolve(false);
+    return fetch(url()+'/saude',{headers:{'X-Zeus-Token':token()}})
+      .then(function(r){
+        if(r.ok)return true;
+        try{localStorage.removeItem('zeusAppToken');}catch(e){}
+        return false;
+      })
+      .catch(function(){return false;});
+  }
+  window.__zeusFixValidarToken=validarToken;
   function tocarTelefone(){
     if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');
       if(!gravando)sessaoEscuta();return;} /* barge-in pelo toque */
     calarTudo();
     if(auto){pararEscuta();return;}
-    if(!pareado()){pedirPareamento().then(function(ok){
-      if(ok){auto=true;marcarBotoes();sessaoEscuta();}});return;}
-    auto=true; marcarBotoes(); sessaoEscuta();
+    status('abrindo o pareamento…');
+    validarToken().then(function(ok){
+      if(ok){auto=true;marcarBotoes();sessaoEscuta();return;}
+      pedirPareamento().then(function(p){
+        if(p){auto=true;marcarBotoes();sessaoEscuta();}});
+    });
   }
   function tocarMic(){
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
-    if(!pareado()){pedirPareamento().then(function(ok){if(ok)sessaoEscuta();});return;}
-    auto=false; sessaoEscuta();
+    status('abrindo o pareamento…');
+    validarToken().then(function(ok){
+      if(ok){auto=false;sessaoEscuta();return;}
+      pedirPareamento().then(function(p){if(p){auto=false;sessaoEscuta();}});
+    });
   }
   seguro('toques',function(){
+    var ultimoToque=0;
+    function dono(ev){
+      var agora=Date.now();
+      if(agora-ultimoToque<700)return true; /* click+touchend = um toque */
+      ultimoToque=agora; return false;
+    }
+    [['phoneBtn',tocarTelefone],['pipPhoneBtn',tocarTelefone],['micBtn',tocarMic]]
+    .forEach(function(par){
+      var b=document.getElementById(par[0]); if(!b)return;
+      ['click','touchend'].forEach(function(tipo){
+        b.addEventListener(tipo,function(ev){
+          ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+          if(!dono(ev))par[1]();
+        },true);
+      });
+    });
     window.addEventListener('click',function(ev){
       seguro('clique',function(){
         var alvo=ev.target;
         if(!alvo||!alvo.closest)return;
         if(alvo.closest('#phoneBtn,#pipPhoneBtn')){
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-          tocarTelefone();
+          if(!dono(ev))tocarTelefone();
         }else if(alvo.closest('#micBtn')){
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-          tocarMic();
+          if(!dono(ev))tocarMic();
         }
         else if(alvo.closest('#spConnPlay,[data-spotify-play]')){
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
