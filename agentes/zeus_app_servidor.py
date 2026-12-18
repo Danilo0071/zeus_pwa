@@ -117,7 +117,34 @@ def executar_comando(texto, spotify_comando=None):
     return {"resposta": None, "acao": "previa"}
 
 VOZ_JARVIS = "pt-BR-AntonioNeural"  # mesma voz grave dos clipes
-PROSODIA_JARVIS = {"pitch": "-8Hz", "rate": "+8%", "volume": "+60%"}  # v24 Jarvis rapido/claro; volume maximo seguro (Danilo 18/12: voz baixa)
+# v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
+# conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
+# da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
+PROSODIA_JARVIS = {"pitch": "-12Hz", "rate": "+16%", "volume": "+100%"}
+
+
+def _levantar_volume(audio):
+    """Ganho + limitador via ffmpeg (se existir no host) pra chegar
+    perto da altura do clipe altissimo aprovado, sem estourar.
+    Sem ffmpeg/falha: devolve o audio original (volume +100% do
+    edge-tts ja vai no teto). Nunca inventa outra voz."""
+    import shutil, subprocess
+    exe = shutil.which("ffmpeg")
+    if not exe or not audio:
+        print("[zeus-app] tts sem ffmpeg no host; volume so do edge-tts", flush=True)
+        return audio
+    try:
+        p = subprocess.run(
+            [exe, "-v", "error", "-i", "pipe:0",
+             "-af", "volume=7dB,alimiter=limit=0.95:level=false",
+             "-ar", "24000", "-b:a", "64k", "-f", "mp3", "pipe:1"],
+            input=audio, capture_output=True, timeout=10)
+        if p.returncode == 0 and len(p.stdout) > 1000:
+            return p.stdout
+        print("[zeus-app] tts ffmpeg falhou rc=%s" % p.returncode, flush=True)
+    except Exception as e:
+        print("[zeus-app] tts ffmpeg erro: %s" % e, flush=True)
+    return audio
 
 def sintetizar_jarvis(texto):
     """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
@@ -133,7 +160,7 @@ def sintetizar_jarvis(texto):
     audio = asyncio.run(_gerar())
     if not audio:
         raise RuntimeError("tts vazio")
-    return audio
+    return _levantar_volume(audio)
 
 
 def _formato_audio(audio, mime=""):

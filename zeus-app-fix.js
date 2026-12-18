@@ -168,7 +168,7 @@
     var frases=txt.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[txt];
     var pedacos=[], atual='';
     frases.forEach(function(f){f=f.trim();if(!f)return;
-      if(atual&&(atual+' '+f).length>(pedacos.length?170:90)){pedacos.push(atual);atual=f;}
+      if(atual&&(atual+' '+f).length>(pedacos.length?170:60)){pedacos.push(atual);atual=f;}
       else atual=atual?atual+' '+f:f;});
     if(atual)pedacos.push(atual);
     if(pedacos.length>1){
@@ -185,15 +185,24 @@
       var avancou=false;
       function avancar(){if(avancou)return;avancou=true;proximo();}
       var chaveCache=String(atual.text||'');
-      (cacheTts[chaveCache]?Promise.resolve(cacheTts[chaveCache])
-        :fetch(url()+'/tts',{method:'POST',
+      function baixarTts(txt){
+        if(cacheTts[txt])return Promise.resolve(cacheTts[txt]);
+        return fetch(url()+'/tts',{method:'POST',
           headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
-          body:JSON.stringify({texto:atual.text})})
+          body:JSON.stringify({texto:txt})})
         .then(function(r){if(!r.ok)throw new Error(r.status);return r.blob();})
-        .then(function(b){cacheTts[chaveCache]=b;return b;}))
+        .then(function(b){cacheTts[txt]=b;return b;});
+      }
+      /* v27: pre-busca o proximo pedaco ENQUANTO este toca: sem buraco
+         de rede entre frases (era a voz lenta/agarrada). */
+      if(filaTts.length)baixarTts(String(filaTts[0].text||'')).catch(function(){});
+      baixarTts(chaveCache)
       .then(function(b){
         var a=document.getElementById('vozPlayer')||new Audio();
-        a.src=URL.createObjectURL(b); a.volume=1; a.muted=false; a.playbackRate=1.0;
+        try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+        a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
+        try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
+        a.playbackRate=1.06; /* v27 ritmo de conversa, sem robo */
         a.onplaying=function(){if(atual.onstart)atual.onstart({});};
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
@@ -203,6 +212,17 @@
       .catch(function(){if(atual.onerror)atual.onerror({error:'tts'});avancar();});
     })();
   }
+  /* v27 UMA VOZ SO: clipe gravado da previa (assets/voz-*.mp3, nem
+     existe no Pages) nunca toca no vozPlayer; quem fala e so o TTS
+     grave do servidor. Vigia leve 200ms, sem MutationObserver. */
+  seguro('barrar-clipes-previa',function(){
+    setInterval(function(){
+      var a=document.getElementById('vozPlayer');
+      if(a&&a.src&&a.src.indexOf('assets/voz-')>=0){
+        try{a.pause();a.removeAttribute('src');a.load();}catch(e){}
+      }
+    },200);
+  });
   seguro('voz-unica',function(){
     if(!('speechSynthesis' in window))return;
     var cancelOrig=window.speechSynthesis.cancel.bind(window.speechSynthesis);
@@ -546,12 +566,13 @@
     v.setUint32(24,taxa,true);v.setUint32(28,taxa*2,true);
     v.setUint16(32,2,true);v.setUint16(34,16,true);txt(36,'data');
     v.setUint32(40,n*2,true);
-    var pico=0; for(var k=0;k<amostras.length;k++){var a=Math.abs(amostras[k]);if(a>pico)pico=a;}
-    var ganho=(pico>0.02&&pico<0.85)?Math.min(6,0.85/pico):1; /* v23 normaliza voz baixa */
+    /* v27 1 passagem so (antes: scan de pico + downsample = 2 voltas
+       no buffer inteiro na thread principal, agarrando a tela).
+       Ganho fixo seguro com teto: voz baixa sobe, voz alta nao estoura. */
     for(var i=0;i<n;i++){
       var ini=Math.floor(i*razao), fim=Math.max(ini+1,Math.floor((i+1)*razao));
       var soma=0,c=0;for(var j=ini;j<fim&&j<amostras.length;j++){soma+=amostras[j];c++;}
-      var x=(c?soma/c:0)*ganho; x=Math.max(-1,Math.min(1,x));
+      var x=(c?soma/c:0)*2.2; x=Math.max(-0.92,Math.min(0.92,x));
       v.setInt16(44+i*2,x<0?x*32768:x*32767,true);
     }
     return new Blob([buf],{type:'audio/wav'});
@@ -597,7 +618,9 @@
   function sessaoEscuta(){
     if(gravando)return;
     if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){
-      emergenciaNativa(); return;
+      gravando=false; marcarBotoes();
+      bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');
+      return;
     }
     gravando=true; marcarBotoes(); status('ouvindo você… pode falar');
     mostrarInterim('…');
@@ -608,7 +631,9 @@
       try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}
       if(!ctx||!ctx.createMediaStreamSource||!ctx.createScriptProcessor){
         seguro('pcm-sem-ctx',function(){stream.getTracks().forEach(function(t){t.stop();});});
-        gravando=false; streamAtual=null; marcarBotoes(); emergenciaNativa(); return;
+        gravando=false; streamAtual=null; marcarBotoes();
+        bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');
+        return;
       }
       if(ctx.resume)ctx.resume();
       var taxa=ctx.sampleRate||48000;
@@ -658,9 +683,15 @@
       function transcreverBuffer(final){
         if(!bufferAmostras||bufferAmostras===amostrasEnviadas)return fila;
         if(sttEmVoo&&!final)return fila; /* v26 uma por vez, sem martelar Groq */
-        var total=bufferAmostras, amostras=new Float32Array(total), off=0;
-        buffer.forEach(function(p){amostras.set(p,off);off+=p.length;});
-        amostrasEnviadas=total; ultimoEnvio=Date.now();
+        /* v27 encode leve: interim manda no maximo os ultimos 8s
+           (encode/upload menores = menos travamento na thread). */
+        var teto=final?bufferAmostras:Math.min(bufferAmostras,taxa*8);
+        var total=teto, amostras=new Float32Array(total), off=0, pular=bufferAmostras-teto;
+        buffer.forEach(function(p){
+          if(pular>=p.length){pular-=p.length;return;}
+          var parte=pular?p.subarray(pular):p; pular=0;
+          amostras.set(parte,off);off+=parte.length;});
+        amostrasEnviadas=bufferAmostras; ultimoEnvio=Date.now();
         var blob=codificarWav(amostras,taxa);
         var minhaSeq=++seqStt;
         sttEmVoo=true;
@@ -701,9 +732,15 @@
           return;
         }
         if(nivel>limiarSilencio)ultimoSom=agora;
-        if(agora-ultimoEnvio>1200&&bufferAmostras>taxa*1.1)transcreverBuffer(false); /* v26 interim <=1/1,2s */
-        var silencio=ultimoSom&&agora-ultimoSom>650;
-        var estavel=parcial&&ultimaMudancaTexto&&agora-ultimaMudancaTexto>1600
+        /* v27 palavras quase em tempo real: 1o interim com 0,7s de fala,
+           depois a cada 800ms SO se entrou fala nova (>=0,4s) e sem
+           chamada em voo; 429 recente = respiro de 2,5s (anti-429 v26). */
+        var respiro429=(window.__zeusFixSttErro==='429 limite (silencioso)')?2500:800;
+        if(!sttEmVoo&&agora-ultimoEnvio>respiro429
+           &&bufferAmostras>taxa*0.7
+           &&bufferAmostras-amostrasEnviadas>taxa*0.4)transcreverBuffer(false);
+        var silencio=ultimoSom&&agora-ultimoSom>600;
+        var estavel=parcial&&ultimaMudancaTexto&&agora-ultimaMudancaTexto>1200
           &&agora-inicioFala>2500;
         var longa=inicioFala&&agora-inicioFala>18000;
         if((silencio||estavel||longa)&&!fechando){
@@ -718,9 +755,22 @@
       },80);
     })
     .catch(function(e){
-      gravando=false; marcarBotoes();
-      window.__zeusFixSttErro='microfone '+String((e&&e.name)||(e&&e.message)||e); mostrarInterim('…');
-      emergenciaNativa();
+      /* v27: 1 retry com pedido simples; NUNCA cai pro nativo sozinho
+         (nativo fala com a voz do iOS = segunda voz + wake lento). */
+      window.__zeusFixSttErro='microfone '+String((e&&e.name)||(e&&e.message)||e);
+      if(!sessaoEscuta._retrySimples){
+        sessaoEscuta._retrySimples=true; gravando=false;
+        navigator.mediaDevices.getUserMedia({audio:true})
+          .then(function(s){seguro('retry-mic',function(){s.getTracks().forEach(function(t){t.stop();});});
+            sessaoEscuta._retrySimples=false; sessaoEscuta();})
+          .catch(function(){sessaoEscuta._retrySimples=false;gravando=false;marcarBotoes();
+            limparInterim();
+            bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');});
+        return;
+      }
+      sessaoEscuta._retrySimples=false;
+      gravando=false; marcarBotoes(); limparInterim();
+      bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');
     });
   }
   function pararEscuta(){
@@ -962,8 +1012,14 @@
     'Booking.com':'https://www.booking.com/','Airbnb':'https://www.airbnb.com.br/',
     'Tailscale':'https://tailscale.com/','Alexa':'https://alexa.amazon.com.br/',
     'Strava':'https://www.strava.com/','Trello':'https://trello.com/',
-    'GitLab':'https://gitlab.com/','Slack':'https://slack.com/',
+    'GitLab':'https://gitlab.com/','Slack':'https://api.slack.com/apps',
     'GitHub':'https://github.com/','Spotify':'https://open.spotify.com/'
+  };
+  /* v27 fluxo honesto: logar no navegador NAO da acesso ao Zeus.
+     Acesso real = chave/token no servidor do bot (Danilo cola la,
+     nunca senha/token neste app nem no chat). Passo exato por servico. */
+  var CONN_PASSO={
+    'Slack':'Logar no Slack no navegador nao me da acesso, Danilo. Pra eu entrar de verdade: abre a pagina oficial (api.slack.com/apps), cria um app, instala no seu workspace, copia o Bot User OAuth Token e cola ele SO no ambiente do bot-hosting como SLACK_BOT_TOKEN. Nunca cola token aqui no app nem no chat. Depois disso eu apareco Conectado aqui sozinho e falo no canal #zeus.'
   };
   var connEstado=null; /* null=sem conexao; {id:bool} real */
   var connPendente=null, connExtrasCriados=false;
@@ -1079,7 +1135,7 @@
         nota.textContent=on===null
           ?'Status real vem do meu servidor. Sem ele responder, eu mostro isso — nunca um conectado falso.'
           :(on?'Conectado de verdade, conferido no servidor agora. Toque em Usar agora que eu executo aqui dentro.'
-              :'Pra ligar, é na página oficial do serviço ou com a chave no meu servidor — nunca digitando senha nesta tela. Depois que ligar, aparece Conectado aqui sozinho.');
+              :(CONN_PASSO[nome]||'Logar no navegador nao me da acesso sozinho, Danilo. Pra ligar de verdade e com a chave/token do servico colada SO no ambiente do meu servidor (bot-hosting) — nunca senha nem token digitado nesta tela nem no chat. Depois que a chave entrar no servidor, aparece Conectado aqui sozinho.'));
       }
       if(btn)btn.textContent=on===null?'Entendido'
         :(on?'Usar agora':(CONN_OFICIAL[nome]?'Abrir página oficial':'Entendido'));
@@ -1134,8 +1190,19 @@
           var p=connPendente||{nome:'',on:null};
           if(p.on===true){fecharFolhaConector();usarConector(p.nome);}
           else if(p.on===false&&CONN_OFICIAL[p.nome]){
-            try{window.open(CONN_OFICIAL[p.nome],'_blank','noopener');}catch(e){}
-            fecharFolhaConector();
+            /* v27: window.open('_blank') no WKWebView instalado nao
+               abre nada (sem delegate de nova janela). Ponte nativa se
+               aceitar 'abrir'; senao navega a propria webview pra
+               pagina oficial (fechar/abrir o Zeus volta pra ca). */
+            var destino=CONN_OFICIAL[p.nome];
+            bolha('zeus','Abrindo a pagina oficial do '+p.nome+', Danilo. Pra voltar, fecha e abre o Zeus.');
+            seguro('abrir-oficial-nativo',function(){
+              var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus;
+              if(h)h.postMessage({acao:'abrir',url:destino});
+            });
+            setTimeout(function(){
+              if(document.visibilityState!=='hidden')window.location.href=destino;
+            },450);
           }else fecharFolhaConector();
           return;
         }
