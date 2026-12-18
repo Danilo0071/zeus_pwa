@@ -1,4 +1,4 @@
-/* Zeus app fix v15 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v16 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV15)return; window.__zeusFixV15=true;
+  if(window.__zeusFixV16)return; window.__zeusFixV16=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -19,6 +19,63 @@
       '.phone.expanded .avatar-wrap{width:262px!important;height:262px!important;margin-top:18px!important}'+
       '.avatar img{object-position:50% 50%!important}';
     (document.head||document.documentElement).appendChild(st);
+  });
+
+
+  /* v16: abrir o Zeus nao pode pausar o Spotify. Nenhum mic, TTS,
+     play() ou AudioContext da previa antes do toque no
+     telefoninho/mic; a previa destravava audio em qualquer toque
+     (primeVoice/spEnsureAudio) e mudava a sessao pra playback. */
+  var audioLiberado=false;
+  function liberarAudio(){audioLiberado=true;}
+  window.__zeusFixAudioLiberado=function(){return audioLiberado;};
+  seguro('gate-audio',function(){
+    if(window.HTMLMediaElement&&HTMLMediaElement.prototype.play){
+      var playOrig=HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play=function(){
+        if(!audioLiberado||Date.now()<(window.__zeusSpotifySilencioAte||0))
+          return Promise.reject(new Error('audio-barrado-ate-telefoninho'));
+        return playOrig.apply(this,arguments);
+      };
+    }
+    if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+      var gumOrig=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia=function(c){
+        if(!audioLiberado)return Promise.reject(new Error('mic-barrado-ate-telefoninho'));
+        return gumOrig(c);
+      };
+    }
+    ['AudioContext','webkitAudioContext'].forEach(function(nome){
+      var Orig=window[nome]; if(!Orig)return;
+      function CtxGate(){
+        if(audioLiberado)return new Orig();
+        var no={connect:function(){return no;},disconnect:function(){},
+          gain:{value:1},threshold:{value:0},ratio:{value:1},
+          attack:{value:0},release:{value:0},fftSize:512,
+          frequencyBinCount:256,getByteTimeDomainData:function(){}};
+        return {state:'suspended',destination:no,
+          createMediaStreamSource:function(){return no;},
+          createMediaElementSource:function(){return no;},
+          createAnalyser:function(){return no;},
+          createGain:function(){return no;},
+          createDynamicsCompressor:function(){return no;},
+          resume:function(){return Promise.resolve();},
+          suspend:function(){return Promise.resolve();},
+          close:function(){return Promise.resolve();}};
+      }
+      CtxGate.prototype=Orig.prototype; window[nome]=CtxGate;
+    });
+    try{
+      if(navigator.audioSession){
+        var sessao=navigator.audioSession;
+        Object.defineProperty(navigator,'audioSession',{configurable:true,
+          get:function(){return new Proxy(sessao,{
+            set:function(alvo,prop,valor){
+              if(prop==='type'&&!audioLiberado)return true;
+              alvo[prop]=valor;return true;},
+            get:function(alvo,prop){return alvo[prop];}});}});
+      }
+    }catch(e){}
   });
 
   var URL_PADRAO='https://15mbxx2vv0.apps.bot-hosting.cloud';
@@ -139,7 +196,8 @@
       try{cancelOrig();}catch(e){}
     };
     window.speechSynthesis.speak=function(u){
-      if(typeof spotifySilencioAte!=='undefined'&&Date.now()<spotifySilencioAte){setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30);return;}
+      if(!audioLiberado){setTimeout(function(){try{if(u.onerror)u.onerror({error:'audio-barrado-ate-telefoninho'});}catch(e){}},30);return;}
+      if(Date.now()<(window.__zeusSpotifySilencioAte||0)){setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30);return;}
       if(pareado()){tocarTts(u);return;}
       setTimeout(function(){try{if(u.onerror)u.onerror({error:'sem-voz-jarvis'});}catch(e){}},50);
     };
@@ -191,7 +249,7 @@
     if(/^curtidas?\b/.test(n))t='toca minhas curtidas no Spotify';
     if(/^playlist\b/.test(n))t='toca a '+t+' no Spotify';
     if(!/spotify/.test(semAcento(t)))t=t+' no Spotify';
-    spotifySilencioAte=Date.now()+6000; calarTudo(); status('te esperando');
+    spotifySilencioAte=Date.now()+15000;window.__zeusSpotifySilencioAte=spotifySilencioAte; calarTudo(); status('te esperando');
     var enviar=function(){
       return fetch(url()+'/comando',{method:'POST',
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
@@ -532,7 +590,7 @@
     try{return !!(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus);}catch(e){return false;}
   }
   window.__zeusFixTemPonteNativa=temPonteNativa;
-  function tocarTelefone(){
+  function tocarTelefone(){liberarAudio();
     if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');interimOuvindo();return;}
     calarTudo();
     if(auto){pararEscuta();return;}
@@ -550,7 +608,7 @@
         if(p){auto=true;marcarBotoes();sessaoEscuta();}});
     });
   }
-  function tocarMic(){
+  function tocarMic(){liberarAudio();
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
     if(temPonteNativa()&&!pareado()){pedirPareamento().then(function(p){if(p){auto=false;sessaoEscuta();}});return;}
