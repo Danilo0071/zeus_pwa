@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261217-233809-FF4C",
+  "criado_em": "2026-12-17T23:38:09-03:00",
+  "criado_ts": 1797561489.3810563,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada STXUSDT #278 1797561489",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, STXUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1822 vol 2.11x funding +0.0037% RRliq 2.14x (vaga trocada de KITEUSDT)",
+  "dados": {
+    "simbolo": "STXUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.1822,
+    "qtd": 1144.0,
+    "margem_usdt": 104.2184,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.74,
+    "tp_pct": 4.05,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1822 vol 2.11x funding +0.0037% RRliq 2.14x (vaga trocada de KITEUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797561489,
+    "seq": 278
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
