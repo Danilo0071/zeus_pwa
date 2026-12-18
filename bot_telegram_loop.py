@@ -3566,7 +3566,7 @@ def _vetos_sinal(lado, sinal):
     # O volume vira fator p/ a analista pesar no veredito, não um muro fixo: um +4 com volume
     # fraco vai p/ a ponte e a analista decide (pode ser WAIT pelo contexto — pump já andado,
     # R:R, funding — mas a decisão é dela, não do piso).
-    if vr is not None and vr < VOL_RATIO_MIN and abs(int(sinal.get("score", 0))) != 4:
+    if vr is not None and vr < VOL_RATIO_MIN and abs(int(sinal.get("score", 0))) != 4 and sinal.get("catalisador") is not True:
         return f"volume fraco (x{vr:.2f} da média < x{VOL_RATIO_MIN:.2f}): movimento sem confirmação"
     # Gate nao-esticar (Buffy 15/12): antes do job de entrada, nao
     # perseguir preco esticado. BUY com RSI>70 ou preco >5% acima da
@@ -4236,7 +4236,7 @@ def _spread_pct(simbolo):
         return None
 
 
-def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False):
+def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False, fator_tamanho=1.0):
     """Tamanho por ORCAMENTO DE RISCO R (escada §3.1): notional = R / stop_pct, margem = notional / LEVERAGE.
     R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct >= 40,
     so com alta conviccao da ponte) = 0,30% do saldo (14,05). Teto DURO de margem por trade: 5%
@@ -4273,8 +4273,12 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
         risco_piso_margem = saldo_usdt * MARGEM_MANUAL_NORMAL_PCT * alav * (stop_pct / 100.0)
         risco_usdt = min(max(risco_usdt, risco_piso_margem), saldo_usdt * RISCO_MANUAL_NORMAL_MAX_PCT)
     risco_usdt = min(risco_usdt, saldo_usdt * 0.004)  # teto 0,40%: limita, nao rejeita
+    # Danilo 18/12: volume <0,85 com catalisador entra com metade do
+    # tamanho (fator 0,5 sobre risco E teto de margem).
+    _ft = min(1.0, max(0.0, float(fator_tamanho or 1.0)))
+    risco_usdt *= _ft
     teto_margem_pct = MARGEM_GRANDE_MAX_PCT if grande else MAX_CAPITAL_PCT
-    teto_notional = saldo_usdt * teto_margem_pct * alav * fator_risco
+    teto_notional = saldo_usdt * teto_margem_pct * alav * fator_risco * _ft
     if stop_pct and stop_pct > 0:
         notional_alvo = risco_usdt / (stop_pct / 100.0)
     else:
@@ -8514,7 +8518,12 @@ def _trade_executar_entrada_aprovada(ctx):
     if fechando:
         qtd_final = abs(pos_atual)
     else:
-        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")))
+        _vr = (sinal or {}).get("vol_ratio")
+        _fator_tam = ctx.get("fator_tamanho")
+        if _fator_tam is None:
+            _cat = (sinal or {}).get("catalisador") is True or bool(ctx.get("catalisador"))
+            _fator_tam = 0.5 if (_vr is not None and float(_vr) < VOL_RATIO_MIN and _cat) else 1.0
+        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")), fator_tamanho=_fator_tam)
     if qtd_final <= 0:
         decisao.update({"acao": "WAIT", "motivo": f"Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem ({LEVERAGE}x).", "tamanho": 0})
         _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "quantidade", decisao["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
@@ -9282,6 +9291,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                    "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
                                   "origem": "plano_armado"},
                    "margem_max_pct": plano["margem_max_pct"],
+                   "catalisador": sinal.get("catalisador") is True or plano.get("catalisador") is True,
                    "plano_manual": _manual,
                    "stop_tp_origem": "plano_armado"}
             _dec = _trade_executar_entrada_aprovada(ctx)

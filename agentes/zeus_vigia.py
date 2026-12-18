@@ -1403,7 +1403,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 and (variacao >= VARREDURA_MOV_24H_MIN_PCT or cat_forte)
                 and not adverso
                 and vol_ratio is not None
-                and vol_ratio >= VARREDURA_VOL_RATIO_MIN
+                and (vol_ratio >= VARREDURA_VOL_RATIO_MIN or cat_forte)
                 and not esticado
                 and rr_liq is not None and rr_liq >= VARREDURA_RR_LIQ_MIN):
             candidatos.append({
@@ -1424,8 +1424,8 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                     # margem_max_pct = nome que o executor exige
                     # (margem_pct legado descartava o plano inteiro);
                     # expira/vol_min p/ nao nascer vencido/sem gate.
-                    "margem_max_pct": 25 if cat_forte else 20,
-                    "margem_pct": 25 if cat_forte else 20,
+                    "margem_max_pct": (12.5 if vol_ratio < VARREDURA_VOL_RATIO_MIN else 25) if cat_forte else 20,
+                    "margem_pct": (12.5 if vol_ratio < VARREDURA_VOL_RATIO_MIN else 25) if cat_forte else 20,
                     "vol_min": VARREDURA_VOL_RATIO_MIN,
                     "catalisador": bool(cat_forte),
                     "expira_em": _ts_iso(agora_ts

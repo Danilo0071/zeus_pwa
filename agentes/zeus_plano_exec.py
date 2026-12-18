@@ -25,6 +25,16 @@ from datetime import datetime, timezone
 PLANOS_MAX = 8  # = vigia; 4 truncava ARB/LTC dos 6 planos (mira sem execucao)
 RR_LIQUIDO_MIN = 1.8
 VOL_MIN_PADRAO = 0.85
+VOL_FATOR_TAMANHO_BAIXO = 0.5  # Danilo 18/12: vol<0,85 c/ catalisador = metade do tamanho, nao veto
+
+
+def fator_tamanho_volume(vol_ratio, vol_min, catalisador):
+    """0,5 se volume abaixo do piso COM catalisador fresco; 1,0 caso
+    contrario (vol ok, ou sem catalisador = barrado em avaliar_plano)."""
+    vol, vmin = _num(vol_ratio), _num(vol_min)
+    if vol is not None and vmin is not None and vol < vmin and catalisador is True:
+        return VOL_FATOR_TAMANHO_BAIXO
+    return 1.0
 FUNDING_ADVERSO_MAX_PCT = 0.05  # mesmo veto do bot (por 8h)
 FUNDING_EXTREMO_ABS_PCT = 0.10  # EUL 15/12: -0,2557% pagando long = squeeze lotado, nao vantagem
 SCORE_CONTRA_FORTE = 3  # INJ 15/12: plano BUY executou com score -4, sem catalisador
@@ -214,8 +224,13 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
     if not (plano["zona_min"] <= preco <= plano["zona_max"]):
         return False, "fora da zona %.6g-%.6g (preco %.6g)" % (
             plano["zona_min"], plano["zona_max"], preco), None
-    if vol is None or vol < plano["vol_min"]:
-        return False, "volume %s < %.2fx" % (vol, plano["vol_min"]), None
+    tem_catalisador = catalisador is True or plano.get("catalisador") is True
+    if vol is None:
+        return False, "sem volume fresco", None
+    if vol < plano["vol_min"] and not tem_catalisador:
+        return False, ("volume %s < %.2fx sem catalisador fresco "
+                       "(vol baixo so entra c/ catalisador, metade do "
+                       "tamanho)" % (vol, plano["vol_min"])), None
     funding = _num(funding_pct)
     if funding is None:
         return False, "sem funding fresco p/ plano armado", None
@@ -225,7 +240,6 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
     if adverso > FUNDING_ADVERSO_MAX_PCT:
         return False, "funding adverso %+.4f%%/8h" % funding, None
     sc = _num(score)
-    tem_catalisador = catalisador is True or plano.get("catalisador") is True
     manual = not str(plano.get("origem") or "").startswith("auto")
     # Playbook 15/12 (auditoria 16/12): vencedores XMR score-2 e
     # INJ score-4 entraram por plano MANUAL na zona c/ vol/funding/
@@ -257,11 +271,13 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
     if rr is None or rr < RR_LIQUIDO_MIN - 1e-9:
         return False, "RR liquido %s < 1,8x" % (
             round(rr, 3) if rr is not None else None), rr
+    _fator = fator_tamanho_volume(vol, plano["vol_min"], tem_catalisador)
     return True, ("plano pre-aprovado na zona: preco %.6g vol %.2fx "
-                  "funding %s RRliq %.2fx" % (
+                  "funding %s RRliq %.2fx%s" % (
                       preco, vol,
                       ("%+.4f%%" % funding) if funding is not None else "n/d",
-                      rr)), rr
+                      rr, " vol baixo c/ catalisador: metade do tamanho"
+                      if _fator < 1.0 else "")), rr
 
 
 def escolher_vaga_troca(leque, abertos, travados, scores, pares_com_plano):
@@ -382,8 +398,8 @@ def candidato_para_plano(candidato, agora_ts=None,
     if _seg:
         return None, _seg
     vol_min = max(VOL_MIN_PADRAO, _num(sug.get("vol_min")) or VOL_MIN_PADRAO)
-    if vol is None or vol < vol_min:
-        return None, "volume %s < %.2fx" % (vol, vol_min)
+    if vol is None or (vol < vol_min and not _tem_cat):
+        return None, "volume %s < %.2fx sem catalisador" % (vol, vol_min)
     if funding is None:
         return None, "sem funding fresco p/ auto-plano"
     adverso = funding if lado == "BUY" else -funding
@@ -411,6 +427,7 @@ def candidato_para_plano(candidato, agora_ts=None,
     if margem is None:
         margem = _num(c.get("margem_max_pct")) or 20.0
     margem = min(MARGEM_MAX, max(MARGEM_MIN, margem))
+    margem *= fator_tamanho_volume(vol, vol_min, _tem_cat)
     meia = PLANO_AUTO_ZONA_MEIA_PCT / 100.0
     agora = agora_ts if agora_ts is not None else datetime.now(
         timezone.utc).timestamp()
