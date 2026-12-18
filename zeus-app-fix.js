@@ -1,4 +1,4 @@
-/* Zeus app fix v9 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v10 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV9)return; window.__zeusFixV9=true;
+  if(window.__zeusFixV10)return; window.__zeusFixV10=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -365,10 +365,10 @@
       .then(function(d){return (d&&d.texto||'').trim();})
       .catch(function(){return '';});
   }
-  var emergenciaAvisada=false;
   function emergenciaNativa(){
-    status('fala comecando com Zeus…');
-    if(!emergenciaAvisada){emergenciaAvisada=true;bolha('zeus','O microfone da pagina foi barrado aqui dentro, Danilo. Fala comecando com Zeus que eu ouco pelo app e respondo na minha voz.');}
+    /* v10: sem bolha de erro. Escuta nativa e o caminho normal aqui:
+       so status ouvindo e postMessage ouvir (wake 'Zeus'). */
+    status('ouvindo você… pode falar');
     seguro('emergencia',function(){
       var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus;
       if(h)h.postMessage({acao:'ouvir',texto:''});
