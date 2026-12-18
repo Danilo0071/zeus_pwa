@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-211818-E750",
+  "criado_em": "2026-12-17T21:18:18-03:00",
+  "criado_ts": 1797553098.2985914,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao MORPHOUSDT #193 1797553098",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, MORPHOUSDT): Spread de MORPHOUSDT em 0.193% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 20.0,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "preco": 1.4482,
+    "spread_pct": 0.1931833862287937,
+    "simbolo": "MORPHOUSDT",
+    "lado": "SELL",
+    "gate": "spread",
+    "motivo": "Spread de MORPHOUSDT em 0.193% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-MORPHOUSDT-1797553069",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797553098,
+    "seq": 193
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
