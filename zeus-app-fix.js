@@ -157,9 +157,143 @@
       if(h){h.postMessage({acao:'ouvir',texto:''});h.postMessage({acao:'ouvir',texto:''});}
     });
   }
+
+  /* Spotify real via servidor pareado + calculadora cientifica.
+     Roteia ANTES da previa (que tocava demo iTunes): artista/CD,
+     musica, curtidas, playlist, pausar/pular/voltar e volume da
+     conta/Alexa. Volume sem dizer "sua voz" e do Spotify. */
+  function semAcento(t){return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+  function ehSpotify(t){
+    var n=semAcento(t);
+    if(/sua voz|volume da (sua )?voz/.test(n))return false;
+    return /spotify|curtida|playlist|pasta de musica|toca\s|pausa|continua a musica|pula|proxima musica|troca a musica|musica anterior|volta a musica|volume/.test(n);
+  }
+  window.__zeusFixEhSpotify=ehSpotify;
+  function falarJarvis(texto){
+    seguro('falar-jarvis',function(){
+      if(texto&&'speechSynthesis' in window&&window.SpeechSynthesisUtterance)
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(texto));
+    });
+  }
+  function comandoSpotify(texto){
+    var t=String(texto||'').trim(), n=semAcento(t);
+    if(/volume/.test(n)&&!/spotify/.test(n))t=t+' do Spotify';
+    if(/^curtidas?\b/.test(n))t='toca minhas curtidas no Spotify';
+    if(/^playlist\b/.test(n))t='toca a '+t+' no Spotify';
+    status('comandando o Spotify…');
+    var enviar=function(){
+      return fetch(url()+'/comando',{method:'POST',
+        headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+        body:JSON.stringify({texto:t})})
+        .then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});
+    };
+    var promessa=pareado()?enviar():pedirPareamento().then(function(ok){return ok?enviar():null;});
+    promessa.then(function(r){
+      var resp=(r&&r.resposta)||'Spotify nao respondeu agora, Danilo. Confere se ele ta aberto na conta e pede de novo.';
+      bolha('zeus',resp); falarJarvis(resp); status('te esperando');
+    });
+  }
+  window.__zeusFixSpotify=comandoSpotify;
+
+  /* Calculadora cientifica interna, inclusive numero por extenso
+     composto ("cento e vinte e tres mais quarenta e cinco",
+     "raiz quadrada de cento e quarenta e quatro",
+     "quinze por cento de duzentos"). Parser proprio, sem eval. */
+  var NUM_EXT={zero:0,um:1,uma:1,dois:2,duas:2,tres:3,quatro:4,cinco:5,seis:6,sete:7,oito:8,nove:9,dez:10,onze:11,doze:12,treze:13,catorze:14,quatorze:14,quinze:15,dezesseis:16,dezessete:17,dezoito:18,dezenove:19,vinte:20,trinta:30,quarenta:40,cinquenta:50,sessenta:60,setenta:70,oitenta:80,noventa:90,cem:100,cento:100,duzentos:200,duzentas:200,trezentos:300,trezentas:300,quatrocentos:400,quatrocentas:400,quinhentos:500,quinhentas:500,seiscentos:600,seiscentas:600,setecentos:700,setecentas:700,oitocentos:800,oitocentas:800,novecentos:900,novecentas:900};
+  function numerosPorExtenso(t){
+    var palavras=t.split(/\s+/), out=[], i=0;
+    while(i<palavras.length){
+      var w=palavras[i];
+      if(!(w in NUM_EXT)&&w!=='mil'){out.push(w);i++;continue;}
+      var total=0, atual=0, consumiu=false;
+      while(i<palavras.length){
+        var p=palavras[i];
+        if(p==='e'&&consumiu&&i+1<palavras.length&&((palavras[i+1] in NUM_EXT)||palavras[i+1]==='mil')){i++;continue;}
+        if(p==='mil'){atual=(atual||1)*1000;total+=atual;atual=0;consumiu=true;i++;continue;}
+        if(p in NUM_EXT){atual+=NUM_EXT[p];consumiu=true;i++;continue;}
+        break;
+      }
+      out.push(String(total+atual));
+    }
+    return out.join(' ');
+  }
+  function calcular(raw){
+    var t=' '+semAcento(raw)+' ';
+    if(!/calcul|conta|quanto (e|da|fica)|raiz|elevado|potencia|fatorial|seno|cosseno|tangente|logaritmo|\blog\b|\bln\b|por ?cento|%|\d\s*(dividido por|vezes|mais|menos)\s*\d|[\d)]\s*[-+*/x^÷]\s*[(]?\s*\d/.test(t)
+       &&!/^(um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil)\b.*\b(mais|menos|vezes|dividido)\b/.test(t.trim()))
+      return null;
+    t=numerosPorExtenso(t.replace(/por ?cento de/g,' pctde ').replace(/por ?cento/g,' % '))
+       .replace(/(\d),(\d)/g,'$1.$2')
+       .replace(/raiz quadrada de/g,' sqrt ').replace(/raiz de/g,' sqrt ')
+       .replace(/elevado a/g,' ^ ').replace(/a potencia de/g,' ^ ')
+       .replace(/cosseno de/g,' cos ').replace(/seno de/g,' sin ').replace(/tangente de/g,' tan ')
+       .replace(/logaritmo de/g,' log ').replace(/fatorial de/g,' fact ')
+       .replace(/por ?cento de/g,' pctde ').replace(/%\s*de\b/g,' pctde ')
+       .replace(/dividido por/g,' / ').replace(/vezes/g,' * ')
+       .replace(/\bmais\b/g,' + ').replace(/\bmenos\b/g,' - ')
+       .replace(/graus/g,' ').replace(/÷/g,' / ').replace(/×/g,' * ')
+       .replace(/\bpi\b/g,' 3.141592653589793 ')
+       .replace(/([()+\-*/^%])/g,' $1 ')
+       .replace(/[^0-9.+\-*/^() %a-z]/g,' ');
+    var toks=t.split(/\s+/).filter(function(w){
+      return w&&(/^[0-9.]+$/.test(w)||/^[+\-*/^()]$/.test(w)||w==='pctde'||w==='%'||
+        ['sqrt','sin','cos','tan','log','ln','fact'].indexOf(w)>=0);
+    });
+    var expr=[];
+    toks.forEach(function(w){
+      if(w==='pctde')expr.push('/','100','*');
+      else if(w==='%')expr.push('/','100');
+      else expr.push(w);
+    });
+    if(expr.length<2)return null;
+    var pos=0;
+    function fatorial(n){if(n<0||Math.floor(n)!==n||n>170)return NaN;
+      var r=1;for(var k=2;k<=n;k++)r*=k;return r;}
+    function primario(){
+      var tk=expr[pos++];
+      if(tk===undefined)return NaN;
+      if(tk==='('){var v=soma();if(expr[pos]===')')pos++;return v;}
+      if(tk==='-')return -primario();
+      if(tk==='+')return primario();
+      if(['sqrt','sin','cos','tan','log','ln','fact'].indexOf(tk)>=0){
+        var a=primario();
+        if(tk==='sqrt')return Math.sqrt(a);
+        if(tk==='sin')return Math.sin(a*Math.PI/180);
+        if(tk==='cos')return Math.cos(a*Math.PI/180);
+        if(tk==='tan')return Math.tan(a*Math.PI/180);
+        if(tk==='log')return Math.log10(a);
+        if(tk==='ln')return Math.log(a);
+        return fatorial(a);
+      }
+      var n=parseFloat(tk);return isNaN(n)?NaN:n;
+    }
+    function potencia(){var v=primario();
+      while(expr[pos]==='^'){pos++;v=Math.pow(v,primario());}return v;}
+    function produto(){var v=potencia();
+      while(expr[pos]==='*'||expr[pos]==='/'){
+        var op=expr[pos++],b=potencia();v=op==='*'?v*b:v/b;}return v;}
+    function soma(){var v=produto();
+      while(expr[pos]==='+'||expr[pos]==='-'){
+        var op=expr[pos++],b=produto();v=op==='+'?v+b:v-b;}return v;}
+    var r=soma();
+    if(pos<expr.length||!isFinite(r))return null;
+    return Math.round(r*1e10)/1e10;
+  }
+  window.__zeusFixCalcular=calcular;
+  function fmtCalc(v){
+    try{return v.toLocaleString('pt-BR',{maximumFractionDigits:6});}
+    catch(e){return String(v).replace('.',',');}
+  }
   var ultimoMe='', ultimoMeTs=0;
   function rotear(texto){
     bolha('me',texto);
+    var calc=null;
+    seguro('calc',function(){calc=calcular(texto);});
+    if(calc!==null){
+      var resp='Isso ai da '+fmtCalc(calc)+', Danilo. Conta feita aqui dentro, na minha calculadora cientifica.';
+      bolha('zeus',resp); falarJarvis(resp); status('te esperando'); return;
+    }
+    if(ehSpotify(texto)){comandoSpotify(texto);return;}
     seguro('respondTo',function(){
       if(window.__zeusTest&&window.__zeusTest.respondTo)
         window.__zeusTest.respondTo(texto);
@@ -375,7 +509,26 @@
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           tocarMic();
         }
+        else if(alvo.closest('#spConnPlay,[data-spotify-play]')){
+          ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+          comandoSpotify('toca minhas curtidas no Spotify');
+        }
         /* qualquer outro botao: nao toca, e da previa */
+      });
+    },true);
+  });
+  seguro('composer-calc-spotify',function(){
+    window.addEventListener('submit',function(ev){
+      seguro('submit',function(){
+        if(!ev.target||ev.target.id!=='composer')return;
+        var input=document.getElementById('input');
+        var v=input?input.value.trim():'';
+        if(!v)return;
+        var calc=null; seguro('calc-typed',function(){calc=calcular(v);});
+        if(calc===null&&!ehSpotify(v))return; /* resto e da previa */
+        ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+        input.value='';
+        rotear(v);
       });
     },true);
   });
