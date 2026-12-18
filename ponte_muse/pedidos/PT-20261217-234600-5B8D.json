@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-234600-5B8D",
+  "criado_em": "2026-12-17T23:46:00-03:00",
+  "criado_ts": 1797561960.0294552,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida UNIUSDT #281 1797561960",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, UNIUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.37 USDT líquidos (pnl líquido +0.3832, pico +1.0345, buffer entrega 0.1550)",
+  "dados": {
+    "simbolo": "UNIUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.37 USDT líquidos (pnl líquido +0.3832, pico +1.0345, buffer entrega 0.1550)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.38319263913799995,
+    "preco_saida": 3.97371247,
+    "qtd": 78.0,
+    "evento": "saida",
+    "ts": 1797561960,
+    "seq": 281
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
