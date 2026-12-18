@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-031734-71A6",
+  "criado_em": "2026-12-18T03:17:34-03:00",
+  "criado_ts": 1797574654.8885536,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop DOGEUSDT #429 1797574654",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, DOGEUSDT): STOP_LOSS — pnl líquido -1.9184 <= stop -1.8765 USDT",
+  "dados": {
+    "simbolo": "DOGEUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.9184 <= stop -1.8765 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.9184075660000002,
+    "preco_saida": 0.04589,
+    "qtd": 6842.0,
+    "evento": "stop",
+    "ts": 1797574654,
+    "seq": 429
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
