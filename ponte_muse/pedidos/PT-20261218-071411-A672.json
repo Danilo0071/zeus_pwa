@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261218-071411-A672",
+  "criado_em": "2026-12-18T07:14:11-03:00",
+  "criado_ts": 1797588851.2366385,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada XRPUSDT #480 1797588851",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, XRPUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.7547 vol 2.12x funding +0.0052% RRliq 3.38x (vaga trocada de SOLUSDT)",
+  "dados": {
+    "simbolo": "XRPUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.7547,
+    "qtd": 401.6,
+    "margem_usdt": 151.5438,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.7547 vol 2.12x funding +0.0052% RRliq 3.38x (vaga trocada de SOLUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 25.0,
+    "evento": "entrada",
+    "ts": 1797588851,
+    "seq": 480
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
