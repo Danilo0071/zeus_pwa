@@ -651,6 +651,11 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
           <button class="conn-btn on" data-conn="Clima" aria-pressed="true">Conectado ✓</button>
         </div>
         <div class="menu-row">
+          <div class="conn-icon" style="background:#374151" aria-hidden="true">◷</div>
+          <div class="meta"><b>Relógio / data</b><span>Hora e data do aparelho, sem chave</span></div>
+          <button class="conn-btn on" data-conn="Relógio / data" data-locked="1" aria-pressed="true">Conectado ✓</button>
+        </div>
+        <div class="menu-row">
           <div class="conn-icon" style="background:#5b3a8a" aria-hidden="true">M</div>
           <div class="meta"><b>Memória B2 / R2</b><span>O que o Zeus aprende e guarda</span></div>
           <button class="conn-btn on" data-conn="Memória B2 / R2" aria-pressed="true">Conectado ✓</button>
@@ -4487,7 +4492,7 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
   function atualizarStatus(){
     window.__zeusServidor.conectores().then(function(d){
       if(!d||!d.conectores)return;
-      var mapa={spotify:'Spotify',github:'GitHub',tavily:'Busca na web',clima:'Clima',telegram:'Telegram'};
+      var mapa={spotify:'Spotify',github:'GitHub',tavily:'Busca na web',clima:'Clima',telegram:'Telegram',relogio:'Relógio / data',slack:'Slack'};
       d.conectores.forEach(function(c){
         if(!c.conectado)return;
         document.querySelectorAll('button.conn-btn').forEach(function(b){

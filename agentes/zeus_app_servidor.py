@@ -6,6 +6,7 @@ so no aparelho (localStorage), nunca na pagina publica/GitHub.
 Sem token/porta: fail-closed.
 """
 import json, os, threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # id, nome, grupos de chaves (alternativas por grupo); () = publico
@@ -14,6 +15,8 @@ CATALOGO = (
     ("github", "GitHub", (("GITHUB_TOKEN", "GITHUB_API_KEY"),)),
     ("tavily", "Busca na web", (("TAVILY_API_KEY",),)),
     ("clima", "Clima", ()),
+    ("relogio", "Relogio/data", ()),
+    ("slack", "Slack", (("SLACK_BOT_TOKEN",),)),
     ("memoria_b2", "Memoria B2", (("B2_KEY_ID",), ("B2_APP_KEY", "B2_APPLICATION_KEY"), ("B2_BUCKET", "B2_BUCKET_NAME"))),
     ("r2", "Memoria R2", (("R2_ACCOUNT_ID",), ("R2_ACCESS_KEY_ID",), ("R2_SECRET_ACCESS_KEY",), ("R2_BUCKET",))),
     ("telegram", "Telegram", (("TELEGRAM_BOT_TOKEN",), ("TELEGRAM_CHAT_ID",))),
@@ -38,6 +41,9 @@ def executar_comando(texto, spotify_comando=None):
         ligados = [i["nome"] for i in status_conectores() if i["conectado"]]
         return {"resposta": "Conectados no servidor: " + ", ".join(ligados) + ".",
                 "acao": "conectores", "conectores": status_conectores()}
+    if "hora" in low or "data" in low or "relogio" in low or "rel\u00f3gio" in low:
+        agora = datetime.now().astimezone()
+        return {"resposta": agora.strftime("Agora sao %H:%M de %d/%m/%Y."), "acao": "relogio"}
     if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula")):
         if spotify_comando is None:
             return {"resposta": "Spotify ainda nao ligado no servidor.", "acao": "spotify_sem_cliente"}

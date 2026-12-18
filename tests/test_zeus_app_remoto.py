@@ -37,3 +37,9 @@ def test_spotify_sem_redirect_toca_dentro_zeus():
     assert 'href="https://open.spotify.com/"' not in PREVIA
     assert "__zeusServidor" in PREVIA and "spConnPlay" in PREVIA
     assert "ZEUS_APP_TOKEN" not in PREVIA  # segredo nunca na pagina publica
+
+def test_relogio_data_conectado_e_responde():
+    st={i["id"]:i["conectado"] for i in status_conectores({})}
+    assert st["relogio"] and st["clima"]
+    assert executar_comando("que horas sao")["acao"]=="relogio"
+    assert "Relógio / data" in PREVIA
