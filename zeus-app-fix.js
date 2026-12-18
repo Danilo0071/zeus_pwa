@@ -1,4 +1,4 @@
-/* Zeus app fix v12 (remoto, sem IPA): correcao minima pos-copia literal.
+/* Zeus app fix v13 (remoto, sem IPA): correcao minima pos-copia literal.
    So tres coisas: avatar centralizado, telefoninho/microfone donos da
    escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
    Jarvis (/tts do servidor; voz do aparelho nunca).
@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV12)return; window.__zeusFixV12=true;
+  if(window.__zeusFixV13)return; window.__zeusFixV13=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -198,7 +198,7 @@
     var promessa=pareado()?enviar():pedirPareamento().then(function(ok){return ok?enviar():null;});
     promessa.then(function(r){
       var resp=(r&&r.resposta)||'Spotify nao respondeu agora, Danilo. Confere se ele ta aberto na conta e pede de novo.';
-      bolha('zeus',resp); falarJarvis(resp); status('te esperando');
+      bolha('zeus',resp); if(!(r&&r.falar===false))falarJarvis(resp); status('te esperando');
     });
   }
   window.__zeusFixSpotify=comandoSpotify;
@@ -372,7 +372,7 @@
     return fetch(url()+'/stt',{method:'POST',
       headers:{'Content-Type':blob.type||'audio/mp4','X-Zeus-Token':token()},
       body:blob})
-      .then(function(r){return r.ok?r.json():null;})
+      .then(function(r){if(r.status===403){try{localStorage.removeItem('zeusAppToken');}catch(e){}return null;}return r.ok?r.json():null;})
       .then(function(d){return (d&&d.texto||'').trim();})
       .catch(function(){return '';});
   }
@@ -495,7 +495,7 @@
                 status('ouvindo você… pode falar');}}
             else altoDesde=0;
           }
-          if(nivel>0.045&&!falando()){
+          if(nivel>0.02&&!falando()){
             if(!ouviu){ouviu=true;utteranceAtiva=true;inicioFala=agora;}
             silencioDesde=0;
           }else if(ouviu&&!silencioDesde&&!falando()){
@@ -505,13 +505,13 @@
             var bars='▂▄▆█'.slice(0,Math.max(1,Math.min(4,Math.round(nivel*22))));
             mostrarInterim('ouvindo você '+bars+' …');
           }
-          if(agora-t0>3000){try{rec.stop();}catch(e){}return;}
+          if(agora-t0>1800){try{rec.stop();}catch(e){}return;}
           setTimeout(watch,180);
         })();
       }
       pedaco();
     })
-    .catch(function(){gravando=false;auto=false;marcarBotoes();limparInterim();emergenciaNativa();}); /* mic negado NAO e pareamento: nao pedir codigo de novo */
+    .catch(function(){gravando=false;marcarBotoes();emergenciaNativa();}); /* v13: mantem auto, nativo assume */ /* mic negado NAO e pareamento: nao pedir codigo de novo */
   }
   function pararEscuta(){
     auto=false; utteranceAtiva=false; parcial='';
@@ -545,7 +545,8 @@
        da sessao cai pra escuta nativa wake 'Zeus'. Sem parear, nativo
        direto, sem pedir codigo so pra ouvir. */
     if(temPonteNativa()&&!pareado()){auto=true;marcarBotoes();emergenciaNativa();return;}
-    if(temPonteNativa()&&pareado()){auto=true;marcarBotoes();sessaoEscuta();return;}
+    if(temPonteNativa()&&pareado()){auto=true;marcarBotoes();status('ouvindo você… pode falar');mostrarInterim('ouvindo você… pode falar');
+      validarToken().then(function(ok){if(!auto)return;if(ok)sessaoEscuta();else emergenciaNativa();});return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=true;marcarBotoes();sessaoEscuta();return;}
@@ -557,7 +558,8 @@
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
     if(temPonteNativa()&&!pareado()){auto=false;emergenciaNativa();return;}
-    if(temPonteNativa()&&pareado()){auto=false;sessaoEscuta();return;}
+    if(temPonteNativa()&&pareado()){auto=false;status('ouvindo você… pode falar');mostrarInterim('ouvindo você… pode falar');
+      validarToken().then(function(ok){if(ok)sessaoEscuta();else emergenciaNativa();});return;}
     status('abrindo o pareamento…');
     validarToken().then(function(ok){
       if(ok){auto=false;sessaoEscuta();return;}
