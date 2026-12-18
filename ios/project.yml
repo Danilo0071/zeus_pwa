@@ -8,6 +8,12 @@ targets:
     type: application
     platform: iOS
     sources: [Zeus/Sources, Zeus/Assets.xcassets]
+    preBuildScripts:
+      - name: Gerar icone Zeus
+        script: |
+          python3 -c "import base64,re;h=open('$SRCROOT/Zeus/Sources/preview.html').read();m=re.search(r'\"assets/zeus-base\.webp\":\"data:image/webp;base64,([^\"]+)\"',h);open('/tmp/zeus-base.webp','wb').write(base64.b64decode(m.group(1)))"
+          sips -s format png -z 1024 1024 /tmp/zeus-base.webp --out "$SRCROOT/Zeus/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+          ls -lh "$SRCROOT/Zeus/Assets.xcassets/AppIcon.appiconset/"
     info:
       path: Zeus/Info.plist
       properties:
