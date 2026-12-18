@@ -8,7 +8,7 @@
    roda isolado em try/catch: se um falhar, o resto da previa vive. */
 (function(){
   'use strict';
-  if(window.__zeusFixV26)return; window.__zeusFixV26=true;
+  if(window.__zeusFixV28)return; window.__zeusFixV28=true;
   function seguro(nome,fn){try{fn();}catch(e){try{console.warn('zeus-fix',nome,e);}catch(_){}}}
 
   /* 1) Avatar centralizado igual ao ajuste aprovado (168px, 58px do topo) */
@@ -168,7 +168,7 @@
     var frases=txt.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[txt];
     var pedacos=[], atual='';
     frases.forEach(function(f){f=f.trim();if(!f)return;
-      if(atual&&(atual+' '+f).length>(pedacos.length?170:60)){pedacos.push(atual);atual=f;}
+      if(atual&&(atual+' '+f).length>(pedacos.length?170:42)){pedacos.push(atual);atual=f;}
       else atual=atual?atual+' '+f:f;});
     if(atual)pedacos.push(atual);
     if(pedacos.length>1){
@@ -202,7 +202,7 @@
         try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
         a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
         try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
-        a.playbackRate=1.06; /* v27 ritmo de conversa, sem robo */
+        a.playbackRate=1.12; /* v27 ritmo de conversa, sem robo */
         a.onplaying=function(){if(atual.onstart)atual.onstart({});};
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
@@ -404,14 +404,16 @@
      Falhou/sem parear: cai no respondTo da previa, nada quebra. */
   function intentLocal(texto){
     var n=semAcento(texto);
-    return /que horas|horas sao|que dia|data de hoje|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia/.test(n);
+    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|tempo|temperatura|previsao|vai chover/.test(n); /* v28 aceitacao Danilo: joalheria/clima/calendario/calc locais rapidos igual previa */
   }
   function conversaServidor(texto){
-    return fetch(url()+'/conversa',{method:'POST',
+    var busca=fetch(url()+'/conversa',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
       body:JSON.stringify({texto:texto})})
       .then(function(r){return r.ok?r.json():null;})
       .catch(function(){return null;});
+    var teto=new Promise(function(res){setTimeout(function(){res(null);},9000);});
+    return Promise.race([busca,teto]); /* v28 nunca pendura a conversa */
   }
   window.__zeusFixConversa=conversaServidor;
   var ultimoMe='', ultimoMeTs=0;
@@ -615,7 +617,7 @@
      Diagnostico temporario na bolha: erro do /stt ou nivel do som
      quando a transcricao volta vazia (som 0% = mic mudo; som alto +
      vazia = servidor/Groq). */
-  function sessaoEscuta(){
+  function sessaoEscutaPcm(){
     if(gravando)return;
     if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){
       gravando=false; marcarBotoes();
@@ -685,7 +687,7 @@
         if(sttEmVoo&&!final)return fila; /* v26 uma por vez, sem martelar Groq */
         /* v27 encode leve: interim manda no maximo os ultimos 8s
            (encode/upload menores = menos travamento na thread). */
-        var teto=final?bufferAmostras:Math.min(bufferAmostras,taxa*8);
+        var teto=final?bufferAmostras:Math.min(bufferAmostras,taxa*4); /* v28 interim 125KB, nao 250KB */
         var total=teto, amostras=new Float32Array(total), off=0, pular=bufferAmostras-teto;
         buffer.forEach(function(p){
           if(pular>=p.length){pular-=p.length;return;}
@@ -735,12 +737,12 @@
         /* v27 palavras quase em tempo real: 1o interim com 0,7s de fala,
            depois a cada 800ms SO se entrou fala nova (>=0,4s) e sem
            chamada em voo; 429 recente = respiro de 2,5s (anti-429 v26). */
-        var respiro429=(window.__zeusFixSttErro==='429 limite (silencioso)')?2500:800;
+        var respiro429=(window.__zeusFixSttErro==='429 limite (silencioso)')?2500:600;
         if(!sttEmVoo&&agora-ultimoEnvio>respiro429
-           &&bufferAmostras>taxa*0.7
-           &&bufferAmostras-amostrasEnviadas>taxa*0.4)transcreverBuffer(false);
-        var silencio=ultimoSom&&agora-ultimoSom>600;
-        var estavel=parcial&&ultimaMudancaTexto&&agora-ultimaMudancaTexto>1200
+           &&bufferAmostras>taxa*0.5
+           &&bufferAmostras-amostrasEnviadas>taxa*0.3)transcreverBuffer(false);
+        var silencio=ultimoSom&&agora-ultimoSom>450;
+        var estavel=parcial&&ultimaMudancaTexto&&agora-ultimaMudancaTexto>900
           &&agora-inicioFala>2500;
         var longa=inicioFala&&agora-inicioFala>18000;
         if((silencio||estavel||longa)&&!fechando){
@@ -773,7 +775,72 @@
       bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');
     });
   }
+  /* v28 IGUAL A PREVIA APROVADA (space zeus-novo-previa, teste item 1):
+     ela ouvia com SpeechRecognition do aparelho, interimResults=true,
+     continuous=true, lang pt-BR: palavra aparece embaixo NA HORA, sem
+     upload nenhum. O caminho PCM->Groq (upload 125-250KB por interim)
+     era o agarrado. Agora: SR primeiro; se o WKWebView barrar
+     (service-not-allowed/audio-capture/not-allowed sem nunca ouvir),
+     cai pro PCM/Groq que ja funciona. Uma voz so continua: SR so ouve. */
+  var srRec=null, srFuncionou=false;
+  function sessaoEscuta(){
+    var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR||window.__zeusFixSemSR){sessaoEscutaPcm();return;}
+    if(gravando)return;
+    gravando=true; marcarBotoes(); status('ouvindo você… pode falar');
+    mostrarInterim('…');
+    var rec;
+    try{rec=new SR();}catch(e){gravando=false;window.__zeusFixSemSR=true;sessaoEscutaPcm();return;}
+    srRec=rec;
+    rec.lang='pt-BR'; rec.interimResults=true;
+    rec.maxAlternatives=3; rec.continuous=true;
+    var ultimoFinal='', ultimoFinalTs=0;
+    rec.onresult=function(ev){
+      srFuncionou=true;
+      var interim='';
+      for(var i=ev.resultIndex;i<ev.results.length;i++){
+        var res=ev.results[i];
+        if(!res.isFinal){interim+=res[0].transcript;continue;}
+        var txt=(res[0].transcript||'').trim();
+        if(!txt)continue;
+        if(falando()){ /* eco da voz dele ou Danilo por cima */
+          if(semAcento(txt).length>3)calarTudo(); else continue;
+        }
+        var agora=Date.now();
+        if(txt===ultimoFinal&&agora-ultimoFinalTs<4000)continue;
+        ultimoFinal=txt; ultimoFinalTs=agora;
+        limparInterim(); status('entendendo…'); rotear(txt);
+        if(auto)mostrarInterim('…');
+        else{pararEscutaSR();}
+      }
+      interim=interim.trim();
+      if(interim&&!falando())mostrarInterim(interim+' …');
+    };
+    rec.onerror=function(ev){
+      window.__zeusFixSttErro='sr '+(ev&&ev.error||'');
+      if(!srFuncionou&&ev&&/service-not-allowed|audio-capture|not-allowed|language-not-supported/.test(ev.error||'')){
+        window.__zeusFixSemSR=true; gravando=false; srRec=null;
+        sessaoEscutaPcm(); return;
+      }
+      /* no-speech/aborted: sessao continua ou onend religa se auto */
+    };
+    rec.onend=function(){
+      if(srRec===rec)srRec=null;
+      if(gravando&&auto&&!window.__zeusFixSemSR){
+        gravando=false; setTimeout(function(){if(auto)sessaoEscuta();},250);
+      }else if(gravando&&!auto){gravando=false;marcarBotoes();}
+    };
+    try{rec.start();}catch(e){
+      gravando=false; srRec=null;
+      if(!srFuncionou){window.__zeusFixSemSR=true;sessaoEscutaPcm();}
+    }
+  }
+  function pararEscutaSR(){
+    if(srRec){var r=srRec;srRec=null;try{r.onend=null;r.stop();}catch(e){}}
+  }
+  window.__zeusFixSR=function(){return {funcionou:srFuncionou,semSR:!!window.__zeusFixSemSR};};
   function pararEscuta(){
+    pararEscutaSR();
     auto=false; utteranceAtiva=false; parcial='';
     pararNativo();
     if(pararSessaoAtual)pararSessaoAtual();
@@ -956,7 +1023,41 @@
       .catch(function(){return false;});
   }
   window.__zeusFixAtualizarTrade=atualizarTrade;
+  /* v28 quebra de cache: versao VISIVEL na tela + se o HTML no
+     servidor ja referencia versao maior que esta, recarrega uma vez
+     com cache-bust. Danilo nunca testa versao velha achando que e nova
+     (print 18:46: trade da previa ATOM em pagina cacheada). */
+  var ZEUS_FIX_VERSAO=28;
+  window.__zeusFixVersao=ZEUS_FIX_VERSAO;
+  seguro('versao-cache',function(){
+    var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
+    selo.textContent='Zeus v'+ZEUS_FIX_VERSAO;
+    selo.style.cssText='position:fixed;right:10px;bottom:8px;z-index:99998;'
+      +'font:600 11px -apple-system,sans-serif;color:#fff;opacity:.55;'
+      +'background:rgba(0,0,0,.35);padding:2px 8px;border-radius:999px;pointer-events:none';
+    (document.body||document.documentElement).appendChild(selo);
+    fetch('zeus-previa.html?cb='+Date.now(),{cache:'no-store'})
+      .then(function(r){return r.ok?r.text():'';})
+      .then(function(html){
+        var m=html.match(/zeus-app-fix\.js\?v=(\d+)/);
+        if(m&&parseInt(m[1],10)>ZEUS_FIX_VERSAO){
+          var chave='zeusReloadV'+m[1];
+          try{if(sessionStorage.getItem(chave))return;
+              sessionStorage.setItem(chave,'1');}catch(e){}
+          location.replace(location.pathname+'?cb='+Date.now());
+        }
+      }).catch(function(){});
+  });
   seguro('trade-real',function(){
+    /* v28 nunca mostrar numero da previa: apaga ate o painel real chegar */
+    seguro('trade-apagar-previa',function(){
+      var card=document.querySelector('.trade'); if(!card)return;
+      card.querySelectorAll('.trade-grid .v').forEach(function(v){v.textContent='--';});
+      var live=card.querySelector('.live');
+      if(live)live.innerHTML='<span class="dot-live"></span> atualizando painel real…';
+      var posEl=card.querySelector('.pos b');
+      if(posEl)posEl.textContent='conferindo posições reais…';
+    });
     atualizarTrade();
     setInterval(function(){seguro('trade-30s',atualizarTrade);},30000);
   });
@@ -1045,7 +1146,7 @@
         b.textContent=on?'Conectado ✓':'Não conectado';
         b.classList.toggle('on',!!on);
         b.setAttribute('aria-pressed',on?'true':'false');
-        if(on)b.setAttribute('data-locked','1');else b.removeAttribute('data-locked');
+        b.setAttribute('data-locked','1'); /* v28 demo nunca destrava */
       });
       /* Spotify da lista e link "Abrir ↗" demo: vira status real */
       var spA=null;
@@ -1172,12 +1273,40 @@
       bolha('zeus',nome+' conectado de verdade no meu servidor, Danilo. '+(CONN_USO[nome]||'Já está funcionando, sem logar de novo.'));
     });
   }
+  /* v28 RAIZ do conector mentiroso (teste 18:44): o HTML da previa ja
+     nasce com 6 botoes 'Conectado' hardcoded e o handler demo dela
+     (openConnLogin + loginConfirmBtn) alterna conectado sem validar
+     nada. Neutralizar na fonte: (1) pintar 'Verificando' e tirar o
+     'on' ANTES de qualquer fetch; (2) data-locked em todos (demo so
+     mostra toast); (3) clonar botoes/folha pra ARRANCAR os listeners
+     demo, mantendo elemento/id/classe (openSheet nao quebra). Status
+     so muda com prova do servidor em pintarConectores. */
+  seguro('conectores-neutralizar-demo',function(){
+    connBotoes().forEach(function(b){
+      b.classList.remove('on'); b.textContent='Verificando…';
+      b.setAttribute('data-locked','1'); b.setAttribute('aria-pressed','false');
+    });
+    var spA=null;
+    try{spA=document.querySelector?document.querySelector('#viewConectores a.conn-btn'):null;}catch(e){}
+    if(spA){spA.classList.remove('on');spA.textContent='Verificando…';
+      spA.removeAttribute('href');spA.setAttribute('data-conn','Spotify');}
+    function arrancar(el){
+      if(el&&el.cloneNode&&el.parentNode&&el.parentNode.replaceChild){
+        var novo=el.cloneNode(true); el.parentNode.replaceChild(novo,el); return novo;}
+      return el;
+    }
+    connBotoes().forEach(arrancar);
+    ['loginConfirmBtn','loginBackBtn','loginCancelBtn'].forEach(function(id){
+      arrancar(document.getElementById(id));});
+  });
   seguro('conectores-cliques',function(){
     window.addEventListener('click',function(ev){
       seguro('conector-clique',function(){
         var alvo=ev.target; if(!alvo||!alvo.closest)return;
         if(alvo.closest('#connectorsBtn')){atualizarConectores();return;}
         var b=alvo.closest('button.conn-btn, a.conn-btn');
+        if(!b){var linha=alvo.closest('#viewConectores .menu-row');
+          if(linha&&linha.querySelector)b=linha.querySelector('button.conn-btn, a.conn-btn');}
         if(b){
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           var nome=b.getAttribute('data-conn')||'Spotify';
@@ -1202,7 +1331,7 @@
             });
             setTimeout(function(){
               if(document.visibilityState!=='hidden')window.location.href=destino;
-            },450);
+            },300);
           }else fecharFolhaConector();
           return;
         }

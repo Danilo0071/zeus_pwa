@@ -120,7 +120,7 @@ VOZ_JARVIS = "pt-BR-AntonioNeural"  # mesma voz grave dos clipes
 # v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
 # conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
 # da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
-PROSODIA_JARVIS = {"pitch": "-12Hz", "rate": "+16%", "volume": "+100%"}
+PROSODIA_JARVIS = {"pitch": "-12Hz", "rate": "+24%", "volume": "+100%"}  # v28 ritmo conversa
 
 
 def _levantar_volume(audio):
@@ -146,7 +146,20 @@ def _levantar_volume(audio):
         print("[zeus-app] tts ffmpeg erro: %s" % e, flush=True)
     return audio
 
+_TTS_CACHE = {}
+
 def sintetizar_jarvis(texto):
+    # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
+    chave_tts = hashlib.sha256((texto or "").strip().encode()).hexdigest()
+    if chave_tts in _TTS_CACHE:
+        return _TTS_CACHE[chave_tts]
+    audio = _sintetizar_jarvis_sem_cache(texto)
+    _TTS_CACHE[chave_tts] = audio
+    if len(_TTS_CACHE) > 64:
+        _TTS_CACHE.pop(next(iter(_TTS_CACHE)))
+    return audio
+
+def _sintetizar_jarvis_sem_cache(texto):
     """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
     Sem fallback pra outra voz: falhou, levanta e o app usa clipe."""
     import edge_tts
@@ -323,7 +336,7 @@ def _buscar_web(pergunta):
     try:
         d = _http_json("https://api.tavily.com/search",
                        {"api_key": chave, "query": pergunta, "max_results": 2,
-                        "include_answer": True, "search_depth": "basic"}, {})
+                        "include_answer": True, "search_depth": "basic"}, {}, timeout=6)
         resposta = str(d.get("answer") or "").strip()
         if resposta:
             return resposta[:700]
@@ -342,7 +355,7 @@ def _llm(prompt):
             "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
             % (modelo, chave),
             {"contents": [{"parts": [{"text": prompt}]}],
-             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 220}}, {})
+             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 220}}, {}, timeout=8)
         partes = d["candidates"][0]["content"]["parts"]
         return "".join(str(x.get("text") or "") for x in partes).strip()[:900]
     except Exception:
@@ -355,10 +368,16 @@ def conversar(texto):
     if not t:
         return {"resposta": None, "fonte": None}
     chave, norm = _chave_conversa(t)
-    salvo = _memoria_ler(chave)
-    if salvo and salvo.get("resposta"):
-        return {"resposta": salvo["resposta"], "fonte": "memoria", "aprendeu": False}
-    web = _buscar_web(t)
+    # v28 latencia: memoria e web EM PARALELO (antes: R2 -> Tavily ->
+    # LLM em fila, somando segundos). Memoria continua vencendo.
+    import concurrent.futures as _cf
+    with _cf.ThreadPoolExecutor(max_workers=2) as _ex:
+        _f_mem = _ex.submit(_memoria_ler, chave)
+        _f_web = _ex.submit(_buscar_web, t)
+        salvo = _f_mem.result()
+        if salvo and salvo.get("resposta"):
+            return {"resposta": salvo["resposta"], "fonte": "memoria", "aprendeu": False}
+        web = _f_web.result()
     if web:
         # v25 latencia: resposta da web direto (reescrita LLM custava
         # segundos); persona fica no LLM quando web nao resolve.
@@ -369,10 +388,11 @@ def conversar(texto):
         fonte = "llm"
     if not resposta:
         return {"resposta": None, "fonte": None}
-    aprendeu = _memoria_salvar(chave, {"pergunta": t, "norm": norm,
-                                       "resposta": resposta, "fonte": fonte,
-                                       "ts": int(time.time())})
-    return {"resposta": resposta, "fonte": fonte, "aprendeu": bool(aprendeu)}
+    # v28 salvar em segundo plano: resposta nao espera o R2 gravar
+    threading.Thread(target=_memoria_salvar, args=(chave,
+        {"pergunta": t, "norm": norm, "resposta": resposta,
+         "fonte": fonte, "ts": int(time.time())}), daemon=True).start()
+    return {"resposta": resposta, "fonte": fonte, "aprendeu": True}
 
 # --- Pareamento seguro (codigo temporario -> token do aparelho) ---
 _PAREAR = {"hash": "", "expira": 0.0, "tentativas": 0}
