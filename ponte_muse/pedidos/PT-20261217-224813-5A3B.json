@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-224813-5A3B",
+  "criado_em": "2026-12-17T22:48:13-03:00",
+  "criado_ts": 1797558493.1805363,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao KITEUSDT #249 1797558493",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, KITEUSDT): Spread de KITEUSDT em 0.162% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 20.0,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "preco": 0.06163,
+    "spread_pct": 0.16215339711366292,
+    "simbolo": "KITEUSDT",
+    "lado": "BUY",
+    "gate": "spread",
+    "motivo": "Spread de KITEUSDT em 0.162% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-KITEUSDT-1797558468",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797558493,
+    "seq": 249
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
