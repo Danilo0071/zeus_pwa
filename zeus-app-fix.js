@@ -29,6 +29,10 @@
   var audioLiberado=false;
   function liberarAudio(){audioLiberado=true;}
   window.__zeusFixAudioLiberado=function(){return audioLiberado;};
+  seguro('liberar-no-toque',function(){
+    ['pointerdown','keydown','touchstart'].forEach(function(ev){
+      window.addEventListener(ev,function(){liberarAudio();},{capture:true,passive:true});});
+  });
   seguro('gate-audio',function(){
     if(window.HTMLMediaElement&&HTMLMediaElement.prototype.play){
       var playOrig=HTMLMediaElement.prototype.play;
@@ -185,7 +189,7 @@
   var textoFalando='', geracaoTts=0; /* v31 barge-in: texto atual p/ separar eco da voz do Danilo */
   function tocarTts(u){
     /* v12: mesma frase repetida (previa + falarJarvis) fala UMA vez */
-    var agora=Date.now(), txt=String(u&&u.text||'').trim();
+    var agora=Date.now(), txt=String(u&&u.text||'').replace(/[😡⚡🍺💻]/g,'').trim();
     if(txt&&txt===ultimoTts&&agora-ultimoTtsTs<10000){
       setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
     }
@@ -260,7 +264,9 @@
     if(!('speechSynthesis' in window))return;
     var cancelOrig=window.speechSynthesis.cancel.bind(window.speechSynthesis);
     window.speechSynthesis.cancel=function(){
-      filaTts=[];
+      /* v35 RAIZ mudo: cancel limpava fila mas tocandoTts ficava true
+         pra sempre -> toda resposta seguinte enfileirava e nunca falava */
+      geracaoTts++; filaTts=[]; tocandoTts=false; textoFalando='';
       seguro('cancel',function(){
         var a=document.getElementById('vozPlayer');
         if(a&&a.src&&a.src.indexOf('blob:')===0)a.pause();
@@ -503,16 +509,16 @@
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
     if(repetida&&calc===null){
       estadoBravo();
-      var respR='😡 ⚡ Já te respondi isso, Danilo! Presta atenção e me pergunta outra coisa.';
+      var respR='😡 ⚡ Isso de novo, Danilo? Já respondi. Presta atenção e manda outra.';
       bolha('zeus',respR); falarJarvis(respR,true); return;
     }
     if(calc!==null){
       if(perguntaBoba(texto,calc)||repetida){
         estadoBravo();
-        var respB='😡 ⚡ '+fmtCalc(calc)+', Danilo. Pergunta boba dessa eu respondo bravo. Me pergunta uma de verdade!';
+        var respB='😡 ⚡ '+fmtCalc(calc)+'. Sério, Danilo? Um deus do Olimpo pra isso. Manda uma de verdade.';
         bolha('zeus',respB); falarJarvis(respB,true); return;
       }
-      var resp='Dá '+fmtCalc(calc)+', Danilo. Fiz a conta aqui, rapidinho.';
+      var resp='Dá '+fmtCalc(calc)+', Danilo. Conta fechada, sem drama.';
       bolha('zeus',resp); falarJarvis(resp); status('te esperando'); return;
     }
     if(ehSpotify(texto)){comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
