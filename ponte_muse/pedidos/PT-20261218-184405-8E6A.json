@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-184405-8E6A",
+  "criado_em": "2026-12-18T18:44:05-03:00",
+  "criado_ts": 1797630245.1182687,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo BRUSDT #1 1797630245",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, BRUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "BRUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -1.3959741112500001,
+    "stop_usdt": -1.877145,
+    "r_usdt": 3.75429,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.013399,
+    "evento": "cerca_prejuizo",
+    "ts": 1797630245,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
