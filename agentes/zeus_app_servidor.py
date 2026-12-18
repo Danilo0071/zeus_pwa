@@ -389,12 +389,12 @@ def executar_comando(texto, spotify_comando=None):
                 "acao": "spotify_" + acao, "falar": False}
     return {"resposta": None, "acao": "previa"}
 
-VOZ_JARVIS = "pt-BR-AntonioNeural"  # mesma voz grave dos clipes
+VOZ_JARVIS = "pt-BR-DonatoNeural"  # v35 Danilo autorizou: mais grave/Zeus que Antonio, uma voz so
 # v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
 # conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
 # da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
-PROSODIA_JARVIS = {"pitch": "-14Hz", "rate": "+12%", "volume": "+100%"}  # v34 natural/descolado, menos robotizado (Danilo)
-PROSODIA_BRAVO = {"pitch": "-34Hz", "rate": "+4%", "volume": "+100%"}  # v34 pergunta boba/repetida: grave demoníaco
+PROSODIA_JARVIS = {"pitch": "-20Hz", "rate": "+8%", "volume": "+100%"}  # v34 natural/descolado, menos robotizado (Danilo)
+PROSODIA_BRAVO = {"pitch": "-42Hz", "rate": "+0%", "volume": "+100%"}  # v34 pergunta boba/repetida: grave demoníaco
 
 
 def _levantar_volume(audio):
@@ -424,7 +424,7 @@ _TTS_CACHE = {}
 
 def sintetizar_jarvis(texto, bravo=False):
     # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
-    chave_tts = hashlib.sha256(("v34-jarvis|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
+    chave_tts = hashlib.sha256(("v35-donato|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
         return _TTS_CACHE[chave_tts]
     audio = _sintetizar_jarvis_sem_cache(texto, bravo)
@@ -549,13 +549,13 @@ def transcrever(audio, mime="audio/wav", final=False):
 
 # --- Conversa natural (item 1): memoria -> web -> LLM, aprendendo ---
 _PERSONA_ZEUS = (
-    "Voce e o Zeus, criado pelo Danilo. Fala igual gente de verdade, "
-    "descolado e direto, portugues brasileiro falado do dia a dia: "
-    "frase curta, jeito natural, pode usar 'olha', 'entao', 'pronto', "
-    "sem soar robo, sem lista, sem link se nao pedirem. Um pouco "
-    "arrogante de Olimpo, humor seco as vezes, nunca mente em fato "
-    "objetivo. Responde so o que ele perguntou, chamando de Danilo "
-    "as vezes. Nada de 'como posso ajudar' nem texto de manual.")
+    "Voce e o Zeus, deus do Olimpo criado pelo Danilo. Autoridade "
+    "calma, ponderado, descolado: fala igual gente, frase curta, "
+    "portugues falado do dia a dia, humor seco de vez em quando, "
+    "sem formalidade de robo, sem lista, sem link se nao pedirem. "
+    "Nunca mente em fato objetivo, nunca enrola: responde o que ele "
+    "perguntou e para. Chama de Danilo as vezes. Nada de 'como "
+    "posso ajudar', 'certamente' nem texto de manual.")
 
 def _chave_conversa(texto):
     import re as _re, unicodedata as _ud
