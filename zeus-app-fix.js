@@ -183,7 +183,7 @@
     var frases=txt.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[txt];
     var pedacos=[], atual='';
     frases.forEach(function(f){f=f.trim();if(!f)return;
-      if(atual&&(atual+' '+f).length>(pedacos.length?170:42)){pedacos.push(atual);atual=f;}
+      if(atual&&(atual+' '+f).length>(pedacos.length?170:32)){pedacos.push(atual);atual=f;}
       else atual=atual?atual+' '+f:f;});
     if(atual)pedacos.push(atual);
     if(pedacos.length>1){
@@ -217,7 +217,7 @@
       baixarTts(chaveCache)
       .then(function(b){
         var a=document.getElementById('vozPlayer')||new Audio();
-        try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+        try{if(navigator.audioSession)navigator.audioSession.type=auto?'play-and-record':'playback';}catch(e){} /* v33 playback matava o mic/SR durante TTS: sem interim, sem barge-in */
         a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
         try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
         a.playbackRate=1.08; /* v29 grave Jarvis sem ficar lento */
@@ -489,13 +489,13 @@
             (function(t,final){
               setTimeout(function(){
                 if(Date.now()>spotifySilencioAte)falarJarvis(t);
-              },final?150:250);
+              },final?0:250); /* v33 fala final sem espera */
             })(txt,!buscando);
             if(!buscando){clearInterval(iv);return;}
           }
         }
-        if(tentativas>450)clearInterval(iv); /* 45s teto da busca */
-      },100);
+        if(tentativas>900)clearInterval(iv); /* 45s teto da busca */
+      },50); /* v33 vigia 50ms */
     });
     var viaPrevia=function(){
       seguro('respondTo',function(){
@@ -836,13 +836,64 @@
      era o agarrado. Agora: SR primeiro; se o WKWebView barrar
      (service-not-allowed/audio-capture/not-allowed sem nunca ouvir),
      cai pro PCM/Groq que ja funciona. Uma voz so continua: SR so ouve. */
+
+  /* v33 BARGE-IN PCM PARALELO (teste Danilo v32: nao parava igual
+     Muse): no WKWebView o SpeechRecognition NAO entrega interim
+     enquanto o TTS toca (sessao playback/eco suprimido), entao o
+     barge-in por interim da v31 nunca disparava. Mic PCM de nivel
+     fica aberto em paralelo durante toda a escuta auto; falando()
+     + nivel acima do eco sustentado 120ms = cala <300ms, sem
+     depender de transcricao. Eco: limiar adaptativo sobre o nivel
+     do proprio TTS nos primeiros 800ms (max 0.040, eco*2.2). */
+  var bargeStream=null, bargeCtx=null, bargeProc=null, bargeAltoDesde=0, bargeEco=0, bargeEcoAte=0;
+  function pararBargePcm(){
+    if(bargeProc)seguro('barge-parar',function(){bargeProc.onaudioprocess=null;bargeProc.disconnect();});
+    if(bargeStream)seguro('barge-stream',function(){bargeStream.getTracks().forEach(function(t){t.stop();});});
+    if(bargeCtx&&bargeCtx.close)try{bargeCtx.close();}catch(e){}
+    bargeStream=null;bargeCtx=null;bargeProc=null;bargeAltoDesde=0;
+  }
+  function iniciarBargePcm(){
+    if(bargeStream||!auto)return;
+    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia))return;
+    navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
+    .then(function(stream){
+      if(!auto){seguro('barge-descartar',function(){stream.getTracks().forEach(function(t){t.stop();});});return;}
+      bargeStream=stream;
+      var ctx=null; try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}
+      if(!ctx||!ctx.createMediaStreamSource||!ctx.createScriptProcessor){pararBargePcm();return;}
+      bargeCtx=ctx; if(ctx.resume)ctx.resume();
+      var src=ctx.createMediaStreamSource(stream);
+      var proc=ctx.createScriptProcessor(2048,1,1); bargeProc=proc;
+      var mudo=ctx.createGain(); mudo.gain.value=0;
+      proc.onaudioprocess=function(ev){
+        if(!auto)return;
+        var d=ev.inputBuffer.getChannelData(0), soma=0;
+        for(var i=0;i<d.length;i++)soma+=d[i]*d[i];
+        var nivel=Math.sqrt(soma/d.length), agora=Date.now();
+        if(!falando()){bargeAltoDesde=0;bargeEco=0;bargeEcoAte=0;return;}
+        if(!bargeEcoAte){bargeEcoAte=agora+800;bargeEco=nivel;}
+        else if(agora<bargeEcoAte){bargeEco=Math.max(bargeEco,nivel);return;}
+        var limiar=Math.max(0.040,bargeEco*2.2);
+        if(nivel>limiar){
+          if(!bargeAltoDesde)bargeAltoDesde=agora;
+          if(agora-bargeAltoDesde>=120){
+            bargeAltoDesde=0;bargeEcoAte=0;
+            calarTudo(); status('ouvindo você… pode falar'); mostrarInterim('…');
+            try{if(navigator.audioSession)navigator.audioSession.type='play-and-record';}catch(e){}
+          }
+        }else bargeAltoDesde=0;
+      };
+      src.connect(proc); proc.connect(mudo); mudo.connect(ctx.destination);
+    }).catch(function(){});
+  }
+  window.__zeusFixBargePcm=function(){return !!bargeStream;};
   var srRec=null, srFuncionou=false;
   function sessaoEscuta(){
     var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR||window.__zeusFixSemSR){sessaoEscutaPcm();return;}
     if(gravando)return;
     gravando=true; marcarBotoes(); status('ouvindo você… pode falar');
-    mostrarInterim('…');
+    mostrarInterim('…'); iniciarBargePcm(); /* v33 nivel paralelo */
     var rec;
     try{rec=new SR();}catch(e){gravando=false;window.__zeusFixSemSR=true;sessaoEscutaPcm();return;}
     srRec=rec;
@@ -901,7 +952,7 @@
   }
   window.__zeusFixSR=function(){return {funcionou:srFuncionou,semSR:!!window.__zeusFixSemSR};};
   function pararEscuta(){
-    pararEscutaSR();
+    pararBargePcm(); pararEscutaSR();
     auto=false; utteranceAtiva=false; parcial='';
     pararNativo();
     if(pararSessaoAtual)pararSessaoAtual();
@@ -1088,7 +1139,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=32;
+  var ZEUS_FIX_VERSAO=33;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1402,6 +1453,28 @@
     ['loginConfirmBtn','loginBackBtn','loginCancelBtn'].forEach(function(id){
       arrancar(document.getElementById(id));});
   });
+
+  function navegarConector(nome){
+    if(CONN_OAUTH[nome]){
+      var prov=CONN_OAUTH[nome];
+      fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
+        .then(function(r){return r.ok?r.json():null;})
+        .then(function(d){
+          if(d&&d.ok&&d.url){window.location.href=d.url;return;} /* v33 navega de verdade */
+          /* falta registro: passo VISIVEL na folha, nao bolha escondida */
+          abrirFolhaConector(nome);
+          seguro('conector-passo-visivel',function(){
+            var nota=document.getElementById('loginPreviewNote');
+            if(nota&&d&&d.passo)nota.textContent=d.passo;
+            var btn=document.getElementById('loginConfirmBtn');
+            if(btn)btn.textContent='Entendido';
+          });
+        }).catch(function(){abrirFolhaConector(nome);});
+      return;
+    }
+    if(CONN_OFICIAL[nome])window.location.href=CONN_OFICIAL[nome]; /* v33 direto, sem ponte/timeout */
+  }
+  window.__zeusFixNavegarConector=navegarConector;
   seguro('conectores-cliques',function(){
     window.addEventListener('click',function(ev){
       seguro('conector-clique',function(){
@@ -1413,45 +1486,24 @@
         if(b){
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           var nome=b.getAttribute('data-conn')||'Spotify';
-          if(connEstado===null)atualizarConectores().then(function(){abrirFolhaConector(nome);});
-          else abrirFolhaConector(nome);
+          /* v33 clique no botao AGE na hora (Danilo: botao nao
+             funcionava = folha + bolha escondida atras dela).
+             Nao conectado OAuth/oficial: navega direto location.href.
+             Conectado/sem destino: folha. */
+          var agir=function(){
+            var on=connConectado(nome);
+            if(on===false&&(CONN_OAUTH[nome]||CONN_OFICIAL[nome])){navegarConector(nome);return;}
+            abrirFolhaConector(nome);
+          };
+          if(connEstado===null)atualizarConectores().then(agir); else agir();
           return;
         }
         if(alvo.closest('#loginConfirmBtn')){
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           var p=connPendente||{nome:'',on:null};
           if(p.on===true){fecharFolhaConector();usarConector(p.nome);}
-          else if(p.on===false&&CONN_OAUTH[p.nome]){
-            /* v29 Slack + v32 TODOS: servidor devolve URL oficial de
-               autorizacao (state HMAC); Danilo loga LA, autoriza,
-               callback guarda token so no servidor, status com prova. */
-            var prov=CONN_OAUTH[p.nome], nomeConn=p.nome;
-            bolha('zeus','Abrindo o '+nomeConn+' pra voce autorizar, Danilo. Login e senha so la na pagina oficial, nunca aqui.');
-            fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
-              .then(function(r){return r.ok?r.json():null;})
-              .then(function(d){
-                if(d&&d.ok&&d.url){window.location.href=d.url;return;}
-                bolha('zeus',(d&&d.passo)||('Ainda falta registrar o app Zeus no '+nomeConn+' pra autorizacao voltar automatica. Nao vou te mandar pra pagina de documentacao nem fingir conectado.'));
-                fecharFolhaConector();
-              }).catch(function(){
-                bolha('zeus','Nao consegui falar com meu servidor agora pra abrir o '+nomeConn+'. Tenta de novo daqui a pouco.');
-              });
-          }
-          else if(p.on===false&&CONN_OFICIAL[p.nome]){
-            /* v27: window.open('_blank') no WKWebView instalado nao
-               abre nada (sem delegate de nova janela). Ponte nativa se
-               aceitar 'abrir'; senao navega a propria webview pra
-               pagina oficial (fechar/abrir o Zeus volta pra ca). */
-            var destino=CONN_OFICIAL[p.nome];
-            bolha('zeus','Abrindo a pagina oficial do '+p.nome+', Danilo. Pra voltar, fecha e abre o Zeus.');
-            seguro('abrir-oficial-nativo',function(){
-              var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus;
-              if(h)h.postMessage({acao:'abrir',url:destino});
-            });
-            setTimeout(function(){
-              if(document.visibilityState!=='hidden')window.location.href=destino;
-            },300);
-          }else fecharFolhaConector();
+          else if(p.on===false&&(CONN_OAUTH[p.nome]||CONN_OFICIAL[p.nome]))navegarConector(p.nome);
+          else fecharFolhaConector();
           return;
         }
         if(alvo.closest('#loginBackBtn,#loginCancelBtn')){

@@ -609,7 +609,7 @@ def _buscar_web(pergunta):
     try:
         d = _http_json("https://api.tavily.com/search",
                        {"api_key": chave, "query": pergunta, "max_results": 2,
-                        "include_answer": True, "search_depth": "basic"}, {}, timeout=6)
+                        "include_answer": True, "search_depth": "basic"}, {}, timeout=4)  # v33 Tavily nao segura a resposta
         resposta = str(d.get("answer") or "").strip()
         if resposta:
             return resposta[:700]
@@ -628,7 +628,7 @@ def _llm(prompt):
             "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
             % (modelo, chave),
             {"contents": [{"parts": [{"text": prompt}]}],
-             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 220}}, {}, timeout=8)
+             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 160}}, {}, timeout=6)  # v33 LLM teto menor
         partes = d["candidates"][0]["content"]["parts"]
         return "".join(str(x.get("text") or "") for x in partes).strip()[:900]
     except Exception:
@@ -647,7 +647,10 @@ def conversar(texto):
     with _cf.ThreadPoolExecutor(max_workers=2) as _ex:
         _f_mem = _ex.submit(_memoria_ler, chave)
         _f_web = _ex.submit(_buscar_web, t)
-        salvo = _f_mem.result()
+        try:
+            salvo = _f_mem.result(timeout=1.2)  # v33 R2 lento nao segura web/resposta
+        except Exception:
+            salvo = None
         if salvo and salvo.get("resposta"):
             return {"resposta": salvo["resposta"], "fonte": "memoria", "aprendeu": False}
         web = _f_web.result()
