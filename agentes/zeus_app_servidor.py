@@ -67,15 +67,41 @@ def executar_comando(texto, spotify_comando=None):
                 acao, arg = "volume", _num.group(1)
             else:
                 acao, arg = "volume_mais", ""
-        elif "pausa" in low: acao, arg = "pausar", ""
-        elif "continua" in low: acao, arg = "continuar", ""
-        elif "pula" in low or "proxima" in low or "pr\u00f3xima" in low or "troca" in low: acao, arg = "proxima", ""
-        elif "anterior" in low or "volta" in low: acao, arg = "anterior", ""
+        elif "album" in low or "\u00e1lbum" in low or " cd" in low or low.startswith("cd ") or "disco" in low:
+            # Album/CD ANTES de troca/volta/pula: "troca o CD do X" e
+            # trocar de CD, nao proxima faixa. E o arg vai LIMPO: o bot
+            # busca pelo nome; frase inteira ("toca o cd do amado
+            # batista") nao casava album nenhum e o CD nao trocava.
+            import re as _re2
+            _m = _re2.search(r"(?i)\b(?:cd|album|\u00e1lbum|disco)\b\s*(?:do|da|de|dos|das)?\s*(.*)$", t)
+            arg = (_m.group(1) if _m else t)
+            arg = _re2.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", arg).strip(" .,!?")
+            acao = "album"
         elif "curtida" in low: acao, arg = "curtidas", ""
-        elif "playlist" in low or "pasta" in low: acao, arg = "playlist", t
-        elif "album" in low or "\u00e1lbum" in low or " cd" in low or low.startswith("cd ") or "disco" in low: acao, arg = "album", t
-        else: acao, arg = "tocar", t
-        return {"resposta": str(spotify_comando(acao, arg)), "acao": "spotify_" + acao}
+        elif "playlist" in low or "pasta" in low:
+            import re as _re3
+            _m = _re3.search(r"(?i)\b(?:playlist|pasta)\b\s*(?:do|da|de|dos|das)?\s*(.*)$", t)
+            arg = (_m.group(1) if _m else t)
+            arg = _re3.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", arg).strip(" .,!?")
+            acao = "playlist"
+        elif "pausa" in low and "nao pausa" not in low and "n\u00e3o pausa" not in low:
+            # Pausar SO quando ele pede pausa. Nenhum outro comando
+            # pode cair aqui (era o Spotify "fechando"/pausando sozinho).
+            acao, arg = "pausar", ""
+        elif "continua" in low: acao, arg = "continuar", ""
+        elif "pula" in low or "proxima" in low or "pr\u00f3xima" in low or "troca a musica" in low or "troca a m\u00fasica" in low or "troca de musica" in low: acao, arg = "proxima", ""
+        elif "anterior" in low or "volta a musica" in low or "volta a m\u00fasica" in low or low.startswith("volta"): acao, arg = "anterior", ""
+        else:
+            # Tocar com termo limpo: sem verbo, sem "no Spotify".
+            import re as _re4
+            arg = _re4.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", t).strip()
+            arg = _re4.sub(r"(?i)^(toca|coloca|poe|p\u00f5e|bota|quero ouvir|ouvir)\s+", "", arg).strip(" .,!?")
+            acao = "tocar"
+        # falar=False: resposta falada no mesmo iPhone interrompe/pausa
+        # o Spotify (sessao de audio). Comando de Spotify responde so
+        # em texto/status; a voz do Zeus nao pode pausar a musica.
+        return {"resposta": str(spotify_comando(acao, arg)),
+                "acao": "spotify_" + acao, "falar": False}
     return {"resposta": None, "acao": "previa"}
 
 VOZ_JARVIS = "pt-BR-AntonioNeural"  # mesma voz grave dos clipes
