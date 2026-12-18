@@ -45,96 +45,6 @@
     }
   }
 
-  /* --- Anteninha Wi-Fi (item 32): funções puras testáveis --- */
-  function classificarLatencia(ms) {
-    if (ms == null || !isFinite(ms)) return "sem resposta";
-    if (ms < 150) return "boa";
-    if (ms < 400) return "ok";
-    return "lenta";
-  }
-  function validarAlvo(url) {
-    try {
-      var u = new URL(String(url || "").trim());
-      if (u.protocol !== "https:") return null;
-      return u.href;
-    } catch (e) { return null; }
-  }
-  function resumoRede() {
-    var linhas = ["Rede: " + (navigator.onLine ? "online" : "offline")];
-    var c = navigator.connection || navigator.mozConnection ||
-      navigator.webkitConnection;
-    if (c) {
-      if (c.effectiveType) linhas.push("Tipo estimado: " + c.effectiveType);
-      if (c.downlink) linhas.push("Download estimado: " + c.downlink + " Mb/s");
-      if (c.rtt != null) linhas.push("RTT estimado: " + c.rtt + " ms");
-      if (c.saveData) linhas.push("Economia de dados: ligada");
-    } else {
-      linhas.push("Tipo/velocidade: o iPhone não informa ao PWA.");
-    }
-    return linhas.join("\n");
-  }
-  function medirUmaVez() {
-    var t0 = performance.now();
-    return fetch("./zeus-app.webmanifest?wifi=" + Date.now(),
-      { cache: "no-store" }).then(function () {
-        return performance.now() - t0;
-      });
-  }
-  function varrerRede(saida) {
-    if (!navigator.onLine) {
-      saida.textContent = "Offline agora. Confira o Wi-Fi do iPhone.";
-      return Promise.resolve(null);
-    }
-    saida.textContent = "Varrendo a conexão deste aparelho…";
-    var tempos = [];
-    var cadeia = Promise.resolve();
-    [1, 2, 3].forEach(function () {
-      cadeia = cadeia.then(medirUmaVez).then(function (ms) {
-        tempos.push(ms);
-      }).catch(function () {});
-    });
-    return cadeia.then(function () {
-      if (!tempos.length) {
-        saida.textContent = resumoRede() +
-          "\nSonda: sem resposta (rede caiu ou bloqueou).";
-        return null;
-      }
-      tempos.sort(function (a, b) { return a - b; });
-      var med = Math.round(tempos[Math.floor(tempos.length / 2)]);
-      saida.textContent = resumoRede() + "\nLatência mediana: " + med +
-        " ms (" + classificarLatencia(med) + ", " + tempos.length +
-        " sondas)." +
-        "\nLimite honesto iPhone/PWA: não lista SSIDs nem aparelhos " +
-        "da rede local.";
-      return med;
-    });
-  }
-  function testarAlvo(url, saida) {
-    var alvo = validarAlvo(url);
-    if (!alvo) {
-      saida.textContent = "Alvo inválido: use https:// do seu aparelho/" +
-        "roteador (http é bloqueado pelo iPhone numa página https).";
-      return Promise.resolve(false);
-    }
-    var ctrl = ("AbortController" in window) ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 4000) : null;
-    var t0 = performance.now();
-    return fetch(alvo, { mode: "no-cors", cache: "no-store",
-      signal: ctrl ? ctrl.signal : undefined }).then(function () {
-        if (timer) clearTimeout(timer);
-        saida.textContent = "Alvo respondeu em " +
-          Math.round(performance.now() - t0) + " ms: " + alvo;
-        return true;
-      }).catch(function () {
-        if (timer) clearTimeout(timer);
-        saida.textContent = "Alvo sem resposta em 4s (fora do ar, " +
-          "bloqueado ou certificado): " + alvo;
-        return false;
-      });
-  }
-  window.ZeusWifi = { classificarLatencia: classificarLatencia,
-    validarAlvo: validarAlvo, resumoRede: resumoRede,
-    varrerRede: varrerRede, testarAlvo: testarAlvo };
   function build() {
     var style = el("style"); style.textContent = css; document.head.appendChild(style);
 
@@ -161,8 +71,9 @@
     chave.addEventListener("click", function () {
       fechar(); dispatch("teste de chave");
     });
-    /* Item 31/32 (Danilo 17/12): Conectores e Wi-Fi dentro do menu (=),
-       nunca soltos na interface. Sem segredo: só nomes/status de rede. */
+    /* Item 31 (Danilo 17/12): Conectores dentro do menu (=), nunca
+       soltos na interface. Item 32/Wi-Fi removido por decisão do Danilo
+       (20:11): iOS bloqueia varredura de rede no PWA. Sem segredo. */
     var conectores = el("button", "zi-conectores", "🔌 Conectores", "Conectores");
     conectores.className = "zi-item"; conectores.type = "button";
     var painelCon = el("div", "zi-painel-conectores");
@@ -175,37 +86,8 @@
     conectores.addEventListener("click", function () {
       painelCon.classList.toggle("open"); dispatch("conectores");
     });
-    var wifi = el("button", "zi-wifi", "📶 Wi-Fi", "Wi-Fi");
-    wifi.className = "zi-item"; wifi.type = "button";
-    var painelWifi = el("div", "zi-painel-wifi");
-    painelWifi.className = "zi-painel";
-    var wifiStatus = el("div", "zi-wifi-status", "Anteninha pronta. Toque em Varrer rede.");
-    var wifiBtn = el("button", "zi-wifi-varrer", "Varrer rede", "Varrer rede");
-    wifiBtn.type = "button";
-    var wifiAlvo = el("input", "zi-wifi-alvo", null, "Alvo na sua rede (https)");
-    wifiAlvo.placeholder = "Alvo seu (opcional): https://192.168.0.1";
-    var wifiAlvoBtn = el("button", "zi-wifi-testar", "Testar alvo", "Testar alvo");
-    wifiAlvoBtn.type = "button";
-    painelWifi.appendChild(wifiStatus); painelWifi.appendChild(wifiBtn);
-    painelWifi.appendChild(wifiAlvo); painelWifi.appendChild(wifiAlvoBtn);
-    wifi.addEventListener("click", function () {
-      painelWifi.classList.toggle("open"); atualizarWifi();
-    });
-    wifiBtn.addEventListener("click", function () { varrerRede(wifiStatus); });
-    wifiAlvoBtn.addEventListener("click", function () {
-      testarAlvo(wifiAlvo.value, wifiStatus);
-    });
-    window.addEventListener("online", atualizarWifi);
-    window.addEventListener("offline", atualizarWifi);
-    function atualizarWifi() {
-      wifiStatus.textContent = resumoRede() +
-        "\nLimite honesto iPhone/PWA: não lista SSIDs nem aparelhos da " +
-        "rede local — isso o iOS só libera p/ app nativo/roteador/Tailscale. " +
-        "Aqui varre a conexão deste aparelho e testa alvo seu em https.";
-    }
     menu.appendChild(spotify); menu.appendChild(conectores);
-    menu.appendChild(painelCon); menu.appendChild(wifi);
-    menu.appendChild(painelWifi); menu.appendChild(chave);
+    menu.appendChild(painelCon); menu.appendChild(chave);
     drawer.appendChild(avatar); drawer.appendChild(titulo);
     drawer.appendChild(estado); drawer.appendChild(menu);
     document.body.appendChild(scrim); document.body.appendChild(drawer);
