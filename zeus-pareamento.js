@@ -10,6 +10,7 @@
   function pareado(){
     return !!(localStorage.getItem('zeusAppUrl')&&localStorage.getItem('zeusAppToken'));
   }
+  window.__zeusPareado=pareado;
   window.__zeusParearCodigo=function(url,codigo){
     url=(url||URL_PADRAO).trim().replace(/\/$/,'');
     return fetch(url+'/parear',{method:'POST',
@@ -36,10 +37,29 @@
     });
   }
   window.__zeusPedirPareamento=pedirPareamento;
-  document.addEventListener('DOMContentLoaded',function(){
-    var play=document.getElementById('spConnPlay');
-    if(play)play.addEventListener('click',function(){
-      if(!pareado())pedirPareamento();
-    },true);
-  });
+  function ehBotaoTocarSpotify(alvo){
+    if(!alvo||!alvo.closest)return false;
+    if(alvo.closest('#spConnPlay,[data-spotify-play]'))return true;
+    var botao=alvo.closest('button,[role="button"]');
+    if(!botao)return false;
+    var texto=(botao.textContent||'').trim().toLowerCase();
+    if(texto!=='tocar')return false;
+    var linha=botao.closest('li,section,article,div');
+    for(var i=0;linha&&i<5;i++){
+      if(/spotify/i.test(linha.textContent||''))return true;
+      linha=linha.parentElement;
+    }
+    return false;
+  }
+  /* Delegacao em captura no document: pega o botao mesmo se o menu
+     for criado depois, e barra o handler demo ("pausado faixa 1")
+     antes dele rodar enquanto nao houver pareamento. */
+  document.addEventListener('click',function(ev){
+    if(pareado())return;
+    if(!ehBotaoTocarSpotify(ev.target))return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if(ev.stopImmediatePropagation)ev.stopImmediatePropagation();
+    pedirPareamento();
+  },true);
 })();
