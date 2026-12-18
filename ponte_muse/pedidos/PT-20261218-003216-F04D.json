@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-003216-F04D",
+  "criado_em": "2026-12-18T00:32:16-03:00",
+  "criado_ts": 1797564736.8997016,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao KITEUSDT #304 1797564736",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, KITEUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: KITEUSDT (armar plano na zona atual): SELL JELLYJELLYUSDT preco_demo 0.07189 zona 0.0669648-0.0674352 dist +6.61%",
+  "dados": {
+    "preco": null,
+    "simbolo": "KITEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: KITEUSDT (armar plano na zona atual): SELL JELLYJELLYUSDT preco_demo 0.07189 zona 0.0669648-0.0674352 dist +6.61%",
+    "job_id": "PLANO-KITEUSDT-1797564710",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797564736,
+    "seq": 304
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
