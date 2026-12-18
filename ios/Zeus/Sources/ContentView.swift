@@ -40,10 +40,8 @@ struct PreviaZeus: UIViewRepresentable {
             web?.evaluateJavaScript(
                 "window.zeusNativo && zeusNativo('zeus', \(Self.js(texto)))")
         }
-        if let url = Bundle.main.url(forResource: "index",
-                                     withExtension: "html",
-                                     subdirectory: "preview")
-            ?? Bundle.main.url(forResource: "index", withExtension: "html") {
+        if let url = Bundle.main.url(forResource: "preview",
+                                     withExtension: "html") {
             web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         }
         return web
