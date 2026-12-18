@@ -1,15 +1,17 @@
 /* Pareamento seguro do app Zeus (sem novo IPA, sem token na pagina).
-   Fluxo: Danilo pede "parear app" no Telegram autorizado, recebe codigo
-   de 6 digitos (5 min, uso unico), toca no Spotify conectado aqui e
-   digita endereco + codigo. O servidor troca por token proprio, guardado
-   so neste aparelho (localStorage zeusAppUrl/zeusAppToken). */
+   Endereco publico pre-preenchido (nao e segredo): Danilo so digita o
+   codigo de 6 digitos que pede com "parear app" no Telegram autorizado.
+   O servidor troca por token proprio, guardado so neste aparelho
+   (localStorage zeusAppUrl/zeusAppToken). */
 (function(){
   if(window.__zeusPareamento)return; window.__zeusPareamento=true;
+  var URL_PADRAO='https://15mbxx2vv0.apps.bot-hosting.cloud';
+  window.__zeusAppUrlPadrao=URL_PADRAO;
   function pareado(){
     return !!(localStorage.getItem('zeusAppUrl')&&localStorage.getItem('zeusAppToken'));
   }
   window.__zeusParearCodigo=function(url,codigo){
-    url=(url||'').trim().replace(/\/$/,'');
+    url=(url||URL_PADRAO).trim().replace(/\/$/,'');
     return fetch(url+'/parear',{method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({codigo:(codigo||'').trim()})})
@@ -22,11 +24,7 @@
       }).catch(function(){return false;});
   };
   function pedirPareamento(){
-    var url=localStorage.getItem('zeusAppUrl')||'';
-    if(!url){
-      url=window.prompt('Endereco do servidor Zeus (o que o Zeus te mandou no Telegram):','')||'';
-      if(!url.trim())return Promise.resolve(false);
-    }
+    var url=localStorage.getItem('zeusAppUrl')||URL_PADRAO;
     var codigo=window.prompt('Codigo de pareamento de 6 digitos (pede "parear app" no Telegram do Zeus):','')||'';
     if(!codigo.trim())return Promise.resolve(false);
     return window.__zeusParearCodigo(url,codigo).then(function(ok){
