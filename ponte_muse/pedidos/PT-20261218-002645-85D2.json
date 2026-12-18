@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-002645-85D2",
+  "criado_em": "2026-12-18T00:26:45-03:00",
+  "criado_ts": 1797564405.3696747,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao KITEUSDT #302 1797564405",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, KITEUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: KITEUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "KITEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: KITEUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-KITEUSDT-1797564385",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797564405,
+    "seq": 302
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
