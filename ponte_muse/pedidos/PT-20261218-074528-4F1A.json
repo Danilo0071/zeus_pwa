@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-074528-4F1A",
+  "criado_em": "2026-12-18T07:45:28-03:00",
+  "criado_ts": 1797590728.1749449,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida BTCUSDT #487 1797590728",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, BTCUSDT): STEP_TRAILING_TP — degrau 0 travado em +1.01 USDT líquidos (pnl líquido +0.7206, pico +2.3619, buffer entrega 0.1491)",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +1.01 USDT líquidos (pnl líquido +0.7206, pico +2.3619, buffer entrega 0.1491)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.7205604185848862,
+    "preco_saida": 44495.00030173,
+    "qtd": 0.0067,
+    "evento": "saida",
+    "ts": 1797590728,
+    "seq": 487
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
