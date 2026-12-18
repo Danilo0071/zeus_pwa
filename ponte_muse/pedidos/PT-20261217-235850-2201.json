@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261217-235850-2201",
+  "criado_em": "2026-12-17T23:58:50-03:00",
+  "criado_ts": 1797562730.7215238,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao STXUSDT #291 1797562730",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, STXUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: STXUSDT (armar plano na zona atual): SELL USELESSUSDT preco_demo 0.0932 zona 0.0922759-0.0929241 dist +0.30%",
+  "dados": {
+    "preco": null,
+    "simbolo": "STXUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: STXUSDT (armar plano na zona atual): SELL USELESSUSDT preco_demo 0.0932 zona 0.0922759-0.0929241 dist +0.30%",
+    "job_id": "PLANO-STXUSDT-1797562710",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797562730,
+    "seq": 291
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
