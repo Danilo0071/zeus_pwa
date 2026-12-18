@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-235226-C622",
+  "criado_em": "2026-12-17T23:52:26-03:00",
+  "criado_ts": 1797562346.0408473,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida STXUSDT #287 1797562346",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, STXUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.4563, pico +1.2846, buffer entrega 0.1047)",
+  "dados": {
+    "simbolo": "STXUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.4563, pico +1.2846, buffer entrega 0.1047)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.45626152,
+    "preco_saida": 0.1831,
+    "qtd": 1144.0,
+    "evento": "saida",
+    "ts": 1797562346,
+    "seq": 287
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
