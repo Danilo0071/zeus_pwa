@@ -20450,6 +20450,53 @@ def _tg_conectores_comando(texto, chat_id):
         url_google=url_google, erro_google=erro_google)
 
 
+# --- App Zeus: servidor + pareamento (sem tocar trader) ---
+_APP_ZEUS = {"mod": None, "srv": None}
+
+def _app_zeus_modulo():
+    if _APP_ZEUS["mod"] is None:
+        try:
+            from agentes import zeus_app_servidor as _mod
+        except Exception:
+            import zeus_app_servidor as _mod  # agentes/ ja esta no sys.path
+        _APP_ZEUS["mod"] = _mod
+    return _APP_ZEUS["mod"]
+
+def _ligar_app_zeus():
+    """Hook do servidor do app: thread separada, fail-closed sem
+    SERVER_PORT. Pareamento dispensa ZEUS_APP_TOKEN no env."""
+    try:
+        _mod = _app_zeus_modulo()
+        _APP_ZEUS["srv"] = _mod.iniciar(_tg_spotify_comando)
+        log("[AppZeus] servidor do app " + (
+            "ligado (pareamento por codigo do Telegram)"
+            if _APP_ZEUS["srv"] else "desligado (sem SERVER_PORT)"))
+    except Exception as _e_app:
+        log(f"[AppZeus] FALHOU ao ligar servidor do app: {_e_app!r}")
+    return _APP_ZEUS["srv"]
+
+def _tg_parear_app(texto, chat_id):
+    """'parear app' -> codigo temporario, so no chat autorizado.
+    Fail-closed: sem TELEGRAM_CHAT_ID configurado, ninguem pareia.
+    O codigo vai so nesta conversa; token nunca aparece aqui."""
+    if (texto or "").strip().lower().strip(" .!") not in (
+            "parear app", "/parear", "parear", "codigo app",
+            "código app", "parear o app"):
+        return None
+    if not TG_CHAT_ID or str(chat_id) != str(TG_CHAT_ID):
+        return None
+    if _APP_ZEUS["srv"] is None:
+        return ("Servidor do app desligado neste processo "
+                "(sem SERVER_PORT). Nada pareado.")
+    codigo = _app_zeus_modulo().gerar_codigo_pareamento()
+    url = os.getenv("ZEUS_APP_PUBLIC_URL", "").strip().rstrip("/")
+    linhas = ["🔐 Código de pareamento do app Zeus: %s" % codigo,
+              "Vale 5 minutos, uso único. Abre o Zeus no iPhone, "
+              "toca no Spotify conectado e digita o código."]
+    if url:
+        linhas.append("Endereço do servidor: %s" % url)
+    return "\n".join(linhas)
+
 def tratar_update(att):
     global _pausa_manual
     if isinstance(att, dict) and "callback_query" in att:
@@ -20525,6 +20572,13 @@ def tratar_update(att):
             "mandar com a legenda do pedido (ex.: “troca o fundo "
             "para uma praia”) ou mandar a foto e depois o pedido.",
             chat_id)
+        return
+
+    # Pareamento do app: codigo temporario so no chat autorizado,
+    # resposta em texto puro (sem voz, sem token no chat).
+    _resp_parear = _tg_parear_app(texto, chat_id)
+    if _resp_parear is not None:
+        enviar_telegram(_resp_parear, chat_id)
         return
 
     # ITEM 31 (fatia 2): comando "plugin"/"conectores" e escolha pendente
@@ -20870,14 +20924,10 @@ def main():
         pass
 
     carregar_estado()
-    # App Zeus (Spotify/conectores via servidor): thread separada,
-    # fail-closed sem ZEUS_APP_TOKEN/SERVER_PORT; trader intocado.
-    try:
-        from agentes.zeus_app_servidor import iniciar as _iniciar_app_zeus
-        _srv_app = _iniciar_app_zeus(_tg_spotify_comando)
-        log("[AppZeus] servidor do app " + ("ligado" if _srv_app else "desligado (sem ZEUS_APP_TOKEN/SERVER_PORT)"))
-    except Exception as _e_app:
-        log(f"[AppZeus] FALHOU ao ligar servidor do app: {_e_app!r}")
+    # App Zeus (Spotify/conectores/voz via servidor): thread separada,
+    # fail-closed sem SERVER_PORT; pareamento por codigo do Telegram
+    # dispensa ZEUS_APP_TOKEN. Trader intocado.
+    _ligar_app_zeus()
     threading.Thread(target=rotina_estudo, daemon=True).start()
     time.sleep(3)
     threading.Thread(target=rotina_trade, daemon=True).start()
