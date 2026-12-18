@@ -4401,5 +4401,66 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
   },20000);
 })();
 </script>
+
+<style id="zeus-fix-app-1218">
+  /* Avatar igual Muse (print Danilo): circulo menor, centralizado,
+     abaixo da barra de status, figura inteira sem cortar. */
+  .top{padding-top:0 !important;min-height:258px !important}
+  .avatar-wrap{width:168px !important;height:168px !important;margin:58px auto 0 !important}
+  .phone.expanded .avatar-wrap{width:228px !important;height:228px !important;margin-top:50px !important}
+  .phone.expanded .top{min-height:318px !important}
+  .avatar{background:#fff !important}
+  .avatar img{object-fit:contain !important;object-position:50% 50% !important}
+  .pip-img img{object-fit:contain !important;object-position:50% 50% !important;background:#fff}
+  /* Wi-Fi removido por Danilo: fora do menu da previa */
+  #wifiRow,.menu-row:has(#wifiOpenBtn){display:none !important}
+</style>
+<script id="zeus-fix-app-1218-js">
+(function(){
+  /* App = previa aprovada, sem reinventar. A ponte nativa intercepta
+     telefone/microfone e mandava a fala pra um endpoint vazio: a previa
+     nunca respondia (chaveiro incluso). Aqui a fala transcrita pelo
+     nativo cai no MESMO respondTo validado na previa, com barge-in:
+     respondTo para a fala atual na hora e responde a nova. */
+  var ultimoMe='', ultimoMeTs=0;
+  function bolha(quem,texto){
+    var chat=document.getElementById('chat'); if(!chat||!texto)return;
+    var d=document.createElement('div'); d.className='msg '+quem;
+    d.textContent=texto; chat.appendChild(d); chat.scrollTop=chat.scrollHeight;
+  }
+  function nativo(quem,texto){
+    texto=(texto||'').trim(); if(!texto)return;
+    if(quem==='me'){
+      var agora=Date.now();
+      if(texto===ultimoMe&&agora-ultimoMeTs<4000)return; /* sem duplicar */
+      ultimoMe=texto; ultimoMeTs=agora;
+      bolha('me',texto);
+      if(window.__zeusTest&&window.__zeusTest.respondTo)
+        window.__zeusTest.respondTo(texto); /* barge-in + resposta da previa */
+      return;
+    }
+    /* Fallback do nativo sem endpoint: nao polui a conversa; quem
+       responde e a previa, igual ao testado. */
+    if(/configure o endere|n[aã]o respondeu agora|estou ouvindo, danilo/i.test(texto))return;
+    bolha('zeus',texto);
+  }
+  /* A ponte nativa redefine zeusNativo no fim do documento; reafirma a
+     nossa por cima, sem brigar: so troca se nao for a nossa. */
+  function reafirmar(){ if(window.zeusNativo!==nativo)window.zeusNativo=nativo; }
+  reafirmar(); setInterval(reafirmar,400);
+  window.__zeusNativoFix=nativo;
+  /* Spotify: se o servidor Zeus estiver ligado, comando real na conta;
+     sem servidor, abre o Spotify real (logado no aparelho) na busca,
+     sem fingir que comandou. Preview interno continua como na previa. */
+  window.__zeusSpotifyServidor=function(comando){
+    var url=window.ZEUS_SERVIDOR_URL||'';
+    if(!url)return Promise.resolve(null);
+    return fetch(url.replace(/\/$/,'')+'/comando',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({texto:comando,origem:'ios-app'})})
+      .then(function(r){return r.json();}).catch(function(){return null;});
+  };
+})();
+</script>
 </body>
 </html>
