@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261217-221848-9D6D",
+  "criado_em": "2026-12-17T22:18:48-03:00",
+  "criado_ts": 1797556728.5608423,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop INJUSDT #230 1797556728",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, INJUSDT): STOP_LOSS — pnl líquido -1.8388 <= stop -1.8167 USDT",
+  "dados": {
+    "simbolo": "INJUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.8388 <= stop -1.8167 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.83875861046,
+    "preco_saida": 4.82135263,
+    "qtd": 60.0,
+    "evento": "stop",
+    "ts": 1797556728,
+    "seq": 230
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
