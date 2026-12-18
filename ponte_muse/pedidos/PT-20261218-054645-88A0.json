@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-054645-88A0",
+  "criado_em": "2026-12-18T05:46:45-03:00",
+  "criado_ts": 1797583605.7449217,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega BTCUSDT #472 1797583605",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, BTCUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 0.734809,
+    "trava_stop_usdt": 0.359391,
+    "pnl_marcado_liquido_posicao_usdt": 0.41870299599999994,
+    "buffer_entrega_usdt": 0.149583,
+    "devolucao_pico_usdt": 0.316106,
+    "divergencia_trava_usdt": 0.059312,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797583605,
+    "seq": 472
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
