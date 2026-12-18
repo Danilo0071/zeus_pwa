@@ -97,6 +97,35 @@ def sintetizar_jarvis(texto):
         raise RuntimeError("tts vazio")
     return audio
 
+
+def transcrever(audio, mime="audio/mp4"):
+    """Audio do telefoninho -> texto pt-BR (Groq Whisper, chave so no env).
+    Sem chave/erro: levanta; o app avisa e pede pra repetir. Nenhuma
+    outra voz entra: transcricao e texto, resposta e Jarvis."""
+    import urllib.request, uuid
+    chave = os.getenv("GROQ_API_KEY", "").strip()
+    if not chave:
+        raise RuntimeError("sem GROQ_API_KEY")
+    ext = "mp4" if "mp4" in (mime or "") else "webm"
+    fronteira = uuid.uuid4().hex
+    partes = []
+    def campo(nome, valor):
+        partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"" + nome + "\"\r\n\r\n" + valor + "\r\n").encode())
+    campo("model", "whisper-large-v3-turbo")
+    campo("language", "pt")
+    campo("response_format", "json")
+    partes.append(("--" + fronteira + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala." + ext + "\"\r\nContent-Type: " + (mime or "audio/mp4") + "\r\n\r\n").encode())
+    partes.append(audio)
+    partes.append(("\r\n--" + fronteira + "--\r\n").encode())
+    req = urllib.request.Request(
+        "https://api.groq.com/openai/v1/audio/transcriptions",
+        data=b"".join(partes), method="POST",
+        headers={"Authorization": "Bearer " + chave,
+                 "Content-Type": "multipart/form-data; boundary=" + fronteira})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        dados = json.loads(resp.read() or b"{}")
+    return str(dados.get("text") or "").strip()
+
 # --- Pareamento seguro (codigo temporario -> token do aparelho) ---
 _PAREAR = {"hash": "", "expira": 0.0, "tentativas": 0}
 _TOKENS_HASH = set()
@@ -199,10 +228,19 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"ok": True, "conectores": status_conectores()})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
-            if self.path not in ("/comando", "/tts", "/parear"):
+            if self.path not in ("/comando", "/tts", "/parear", "/stt"):
                 return self._json({"erro": "rota"}, 404)
             n = int(self.headers.get("Content-Length") or 0)
-            try: dados = json.loads(self.rfile.read(n) or b"{}")
+            bruto = self.rfile.read(n) if n else b""
+            if self.path == "/stt":
+                if not self._auth():
+                    return self._json({"erro": "nao autorizado"}, 403)
+                try:
+                    texto = transcrever(bruto, self.headers.get("Content-Type", "audio/mp4"))
+                except Exception:
+                    return self._json({"erro": "stt"}, 502)
+                return self._json({"texto": texto})
+            try: dados = json.loads(bruto or b"{}")
             except Exception: dados = {}
             if self.path == "/parear":
                 novo = parear(dados.get("codigo", ""))
