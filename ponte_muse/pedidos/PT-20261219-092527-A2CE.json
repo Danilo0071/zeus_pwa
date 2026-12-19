@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261219-092527-A2CE",
+  "criado_em": "2026-12-19T09:25:27-03:00",
+  "criado_ts": 1797683127.823328,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada FILUSDT #45 1797683127",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, FILUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.464 vol 0.36x funding +0.0100% RRliq 2.29x vol baixo c/ catalisador: metade do tamanho (vaga trocada de ZECUSDT)",
+  "dados": {
+    "simbolo": "FILUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.464,
+    "qtd": 252.7,
+    "margem_usdt": 58.6264,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 3.2,
+    "tp_pct": 7.7,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.464 vol 0.36x funding +0.0100% RRliq 2.29x vol baixo c/ catalisador: metade do tamanho (vaga trocada de ZECUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797683127,
+    "seq": 45
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
