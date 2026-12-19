@@ -1,0 +1,10 @@
+{
+  "job_id": "PT-20261219-162856-85CA",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "gate",
+    "destravar": false
+  }
+}
