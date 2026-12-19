@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-230225-82FC",
+  "criado_em": "2026-12-18T23:02:25-03:00",
+  "criado_ts": 1797645745.4852347,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XLMUSDT #71 1797645745",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XLMUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: XLMUSDT,BANKUSDT (armar plano na zona atual): SELL FIGHTUSDT preco_demo 0.035829 zona 0.035874-0.036126 dist +0.13% | BUY HEMIUSDT preco_de",
+  "dados": {
+    "preco": null,
+    "simbolo": "XLMUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: XLMUSDT,BANKUSDT (armar plano na zona atual): SELL FIGHTUSDT preco_demo 0.035829 zona 0.035874-0.036126 dist +0.13% | BUY HEMIUSDT preco_demo 0.00219 zona 0.0021923-0.0022077 dist +0.11%",
+    "job_id": "PLANO-XLMUSDT-1797645730",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797645745,
+    "seq": 71
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
