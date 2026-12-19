@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261218-223021-4983",
+  "criado_em": "2026-12-18T22:30:21-03:00",
+  "criado_ts": 1797643821.1612055,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada BANKUSDT #47 1797643821",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, BANKUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0117 vol 1.73x funding +0.0050% RRliq 3.38x (vaga trocada de BCHUSDT)",
+  "dados": {
+    "simbolo": "BANKUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.0117,
+    "qtd": 25870.0,
+    "margem_usdt": 151.3395,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0117 vol 1.73x funding +0.0050% RRliq 3.38x (vaga trocada de BCHUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797643821,
+    "seq": 47
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
