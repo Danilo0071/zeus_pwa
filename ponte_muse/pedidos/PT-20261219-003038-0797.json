@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-003038-0797",
+  "criado_em": "2026-12-19T00:30:38-03:00",
+  "criado_ts": 1797651038.6899116,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo BANUSDT #119 1797651038",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, BANUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "BANUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -2.630110010732,
+    "stop_usdt": -1.880858,
+    "r_usdt": 3.761715,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797651038,
+    "seq": 119
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
