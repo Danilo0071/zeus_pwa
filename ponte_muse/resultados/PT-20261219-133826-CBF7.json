@@ -1,0 +1,10 @@
+{
+  "job_id": "PT-20261219-133826-CBF7",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "fora zona",
+    "destravar": false
+  }
+}
