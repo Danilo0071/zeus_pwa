@@ -13,46 +13,57 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # id, nome, grupos de chaves (alternativas por grupo); () = publico
+# acao: "app" = tem acao real dentro do app (inclusive OAuth); "interno" =
+# chave usada pelo bot/servidor, sem acao na tela; "nenhuma" = so status.
 CATALOGO = (
-    ("spotify", "Spotify", (("SPOTIFY_CLIENT_ID",), ("SPOTIFY_CLIENT_SECRET",), ("SPOTIFY_REFRESH_TOKEN",))),
-    ("github", "GitHub", (("GITHUB_TOKEN", "GITHUB_API_KEY"),)),
-    ("tavily", "Busca na web", (("TAVILY_API_KEY",),)),
-    ("clima", "Clima", ()),
-    ("relogio", "Relogio/data", ()),
-    ("slack", "Slack", (("SLACK_BOT_TOKEN",),)),
-    ("memoria_b2", "Memoria B2", (("B2_KEY_ID",), ("B2_APP_KEY", "B2_APPLICATION_KEY"), ("B2_BUCKET", "B2_BUCKET_NAME"))),
-    ("r2", "Memoria R2", (("R2_ACCOUNT_ID",), ("R2_ACCESS_KEY_ID",), ("R2_SECRET_ACCESS_KEY",), ("R2_BUCKET",))),
-    ("telegram", "Telegram", (("TELEGRAM_BOT_TOKEN",), ("TELEGRAM_CHAT_ID",))),
-    ("binance_demo", "Binance demo", (("BINANCE_API_KEY", "BINANCE_KEY"), ("BINANCE_API_SECRET", "BINANCE_SECRET"))),
-    ("gemini", "Gemini", (("GEMINI_API_KEY",),)),
-    ("groq", "Groq", (("GROQ_API_KEY",),)),
+    ("spotify", "Spotify", (("SPOTIFY_CLIENT_ID",), ("SPOTIFY_CLIENT_SECRET",), ("SPOTIFY_REFRESH_TOKEN",)), "app"),
+    ("github", "GitHub", (("GITHUB_TOKEN", "GITHUB_API_KEY"),), "interno"),
+    ("tavily", "Busca na web", (("TAVILY_API_KEY",),), "app"),
+    ("clima", "Clima", (), "app"),
+    ("relogio", "Relogio/data", (), "app"),
+    ("slack", "Slack", (("SLACK_BOT_TOKEN",),), "app"),
+    ("memoria_b2", "Memoria B2", (("B2_KEY_ID",), ("B2_APP_KEY", "B2_APPLICATION_KEY"), ("B2_BUCKET", "B2_BUCKET_NAME")), "interno"),
+    ("r2", "Memoria R2", (("R2_ACCOUNT_ID",), ("R2_ACCESS_KEY_ID",), ("R2_SECRET_ACCESS_KEY",), ("R2_BUCKET",)), "interno"),
+    ("telegram", "Telegram", (("TELEGRAM_BOT_TOKEN",), ("TELEGRAM_CHAT_ID",)), "app"),
+    ("binance_demo", "Binance demo", (("BINANCE_API_KEY", "BINANCE_KEY"), ("BINANCE_API_SECRET", "BINANCE_SECRET")), "app"),
+    ("gemini", "Gemini", (("GEMINI_API_KEY",),), "interno"),
+    ("groq", "Groq", (("GROQ_API_KEY",),), "interno"),
     # v26: faltantes que a previa listava sem o servidor conhecer.
     # Sem chave no env = nao conectado, sem fingir.
-    ("whatsapp", "WhatsApp", (("WHATSAPP_TOKEN",),)),
-    ("tiktok", "TikTok", (("TIKTOK_ACCESS_TOKEN",),)),
-    ("linkedin", "LinkedIn", (("LINKEDIN_ACCESS_TOKEN",),)),
-    ("ze_delivery", "Ze Delivery", (("ZE_DELIVERY_TOKEN",),)),
+    ("whatsapp", "WhatsApp", (("WHATSAPP_TOKEN",),), "nenhuma"),
+    ("tiktok", "TikTok", (("TIKTOK_ACCESS_TOKEN",),), "nenhuma"),
+    ("linkedin", "LinkedIn", (("LINKEDIN_ACCESS_TOKEN",),), "nenhuma"),
+    ("ze_delivery", "Ze Delivery", (("ZE_DELIVERY_TOKEN",),), "nenhuma"),
     # v32 OAuth generico: status so com token provado no callback
-    ("google", "Google", (("GOOGLE_ACCESS_TOKEN",),)),
-    ("discord", "Discord", (("DISCORD_ACCESS_TOKEN",),)),
-    ("facebook", "Facebook", (("FACEBOOK_ACCESS_TOKEN",),)),
-    ("notion", "Notion", (("NOTION_ACCESS_TOKEN",),)),
-    ("gitlab", "GitLab", (("GITLAB_ACCESS_TOKEN",),)),
-    ("strava", "Strava", (("STRAVA_ACCESS_TOKEN",),)),
-    ("x", "X (Twitter)", (("X_ACCESS_TOKEN",),)),
-    ("mercado_livre", "Mercado Livre", (("MERCADO_LIVRE_ACCESS_TOKEN",),)),
+    ("google", "Google", (("GOOGLE_ACCESS_TOKEN",),), "app"),
+    ("discord", "Discord", (("DISCORD_ACCESS_TOKEN",),), "app"),
+    ("facebook", "Facebook", (("FACEBOOK_ACCESS_TOKEN",),), "app"),
+    ("notion", "Notion", (("NOTION_ACCESS_TOKEN",),), "app"),
+    ("gitlab", "GitLab", (("GITLAB_ACCESS_TOKEN",),), "app"),
+    ("strava", "Strava", (("STRAVA_ACCESS_TOKEN",),), "app"),
+    ("x", "X (Twitter)", (("X_ACCESS_TOKEN",),), "app"),
+    ("mercado_livre", "Mercado Livre", (("MERCADO_LIVRE_ACCESS_TOKEN",),), "app"),
 )
 
 def status_conectores(env=None):
     env = os.environ if env is None else env
     itens = []
-    for cid, nome, grupos in CATALOGO:
+    for cid, nome, grupos, acao in CATALOGO:
         conectado = all(any(str(env.get(k, "")).strip() for k in g) for g in grupos)
         if not conectado and cid in OAUTH_PROVEDORES:
             # v29/v32 OAuth: conectado so apos callback + prova viva
             reg = _oauth_ler().get(cid) or {}
             conectado = bool(reg.get("access_token") and reg.get("provado"))
-        itens.append({"id": cid, "nome": nome, "conectado": bool(conectado)})
+        if not conectado:
+            rotulo = "nao_configurado"
+        elif acao == "app":
+            rotulo = "conectado_app"
+        elif acao == "interno":
+            rotulo = "uso_interno"
+        else:
+            rotulo = "sem_acao"
+        itens.append({"id": cid, "nome": nome, "conectado": bool(conectado),
+                      "acao": acao, "rotulo": rotulo})
     return itens
 
 # --- v29 OAuth Slack igual Muse: clicar no app -> pagina oficial do
