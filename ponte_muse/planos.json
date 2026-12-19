@@ -1,100 +1,34 @@
 {
   "planos": [
     {
-      "par": "LINKUSDT",
+      "par": "LDOUSDT",
       "lado": "BUY",
-      "zona_min": 6.8,
-      "zona_max": 6.9,
+      "zona_min": 0.218,
+      "zona_max": 0.221,
       "stop_pct": 3.4,
-      "tp_pct": 8.8,
+      "tp_pct": 7.7,
       "margem_max_pct": 20,
       "vol_min": 0.85,
-      "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "LINK LONG correcao suporte; catalisador NYSE dados tempo real DataLink 15/12; preco 6,76 abaixo zona, esperar reclaim sem perseguir; vol>=0,85 funding ok RR>=1,8"
+      "expira_em": "2026-12-19T12:00:00-03:00",
+      "origem": "manual",
+      "validado_muse": true,
+      "catalisador": true,
+      "motivo": "LDO LONG pullback zona 0,218-0,221; vol 3,32x funding +0,01% catalisador ETF ETH +US$43M 18/12 RR~2,1 no repique; a mercado 0,2248 RR0,95 nao perseguir; entrada forte escolhida Muse ordem Danilo 08:05"
     },
     {
-      "par": "BNBUSDT",
+      "par": "UNIUSDT",
       "lado": "BUY",
-      "zona_min": 433.32,
-      "zona_max": 436.36,
-      "stop_pct": 1.2,
-      "tp_pct": 3.69,
+      "zona_min": 4.30,
+      "zona_max": 4.36,
+      "stop_pct": 2.2,
+      "tp_pct": 4.8,
       "margem_max_pct": 20,
       "vol_min": 0.85,
-      "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "BNB LONG zona 433,32-436,36 vol>=0,85 funding neutro RRliq2,76; entrada so na zona gates frescos sem perseguir"
-    },
-    {
-      "par": "LTCUSDT",
-      "lado": "SELL",
-      "zona_min": 41.4,
-      "zona_max": 42.2,
-      "stop_pct": 1.31,
-      "tp_pct": 4.5,
-      "margem_max_pct": 20,
-      "vol_min": 0.85,
-      "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "LTC SELL so repique alto rejeitado perto topo 42,84; EMA200+5,87 vol1,46 funding+0,007 RRliq3,12; catalisador cLTC contra short, margem normal e nao perseguir 40,37"
-    },
-    {
-      "par": "NEARUSDT",
-      "lado": "BUY",
-      "zona_min": 2.269,
-      "zona_max": 2.285,
-      "stop_pct": 1.20,
-      "tp_pct": 4.50,
-      "margem_max_pct": 20,
-      "vol_min": 0.85,
-      "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "NEAR LONG zona 2.269-2.285; entrada so na zona sem perseguir"
-    },
-    {
-      "par": "FILUSDT",
-      "lado": "BUY",
-      "zona_min": 0.38953185,
-      "zona_max": 0.39226815,
-      "stop_pct": 1.43,
-      "tp_pct": 4.5,
-      "margem_max_pct": 20,
-      "vol_min": 0.85,
-      "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "FIL LONG correcao suporte zona baixa; preco0,3796 acima, esperar zona"
-    },
-    {
-      "par": "1000PEPEUSDT",
-      "lado": "BUY",
-      "zona_min": 0.00345,
-      "zona_max": 0.00348,
-      "stop_pct": 1.5,
-      "tp_pct": 4.5,
-      "margem_max_pct": 20,
-      "vol_min": 0.85,
-      "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "PEPE LONG correcao zona baixa sem perseguir"
-    },
-    {
-      "par": "ALGOUSDT",
-      "lado": "BUY",
-      "zona_min": 0.0968,
-      "zona_max": 0.0982,
-      "stop_pct": 1.2,
-      "tp_pct": 4.5,
-      "margem_max_pct": 20,
-      "vol_min": 0.85,
-      "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "ALGO LONG zona 0,0968-0,0982; entrada so na zona sem perseguir"
-    },
-    {
-      "par": "WLDUSDT",
-      "lado": "BUY",
-      "zona_min": 0.19412,
-      "zona_max": 0.19548,
-      "stop_pct": 1.44,
-      "tp_pct": 4.5,
-      "margem_max_pct": 20,
-      "vol_min": 0.85,
-      "expira_em": "2026-12-17T18:00:00-03:00",
-      "motivo": "WLD LONG fresco melhor segunda zona 0.19412-0.19548 entrada so zona"
+      "expira_em": "2026-12-19T12:00:00-03:00",
+      "origem": "manual",
+      "validado_muse": true,
+      "catalisador": false,
+      "motivo": "UNI LONG pullback zona 4,30-4,36; varredura 08:26 UNI no topo sem RR>=1,8 a mercado, so repique na zona; stop 2,2 tp 4,8 RRliq~2,0 na zona; nao perseguir topo"
     }
   ]
 }
