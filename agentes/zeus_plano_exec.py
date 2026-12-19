@@ -137,6 +137,7 @@ def carregar_planos_exec(bruto, agora_ts=None):
                        "motivo": str(item.get("motivo") or "")[:200],
                        "expira_em": exp or None,
                        "origem": str(item.get("origem") or "")[:40] or None,
+                       "validado_muse": item.get("validado_muse") is True,
                        "catalisador": item.get("catalisador") is True})
     return planos
 

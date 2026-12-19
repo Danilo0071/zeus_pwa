@@ -239,6 +239,10 @@ except Exception:
     _PLANO_EXEC_MOD = None
 ZEUS_PLANO_EXEC_OK = _PLANO_EXEC_MOD is not None
 try:
+    import zeus_plano_validacao as _PLANO_VALIDACAO_MOD
+except Exception:
+    _PLANO_VALIDACAO_MOD = None
+try:
     import zeus_hold as _HOLD_MOD  # P1: HOLD 20% (fora do trade)
 except Exception:
     _HOLD_MOD = None
@@ -8781,6 +8785,28 @@ _PLANO_AVISO_TS = {}  # par -> ts do ultimo aviso visivel (throttle)
 _PLANO_VAZIO_LOG_TS = [0.0]
 _PLANO_REAL_CACHE = {}  # par -> (ts, vol/funding reais) cache 60s
 _PLANO_REPLANO_TS = [0.0]  # aviso visivel: nenhum plano na zona
+_VEREDITOS_PLANO = []  # ACEITAR/IGNORAR aplicados da ponte (validade 90min)
+
+
+def _registrar_veredito_plano(par, lado, acao):
+    """Registra veredito ACEITAR/IGNORAR aplicado p/ a trava do plano
+    automatico (Danilo 19/12). Restart zera = fail-closed ate novo
+    ACEITAR. Nunca levanta."""
+    try:
+        par = str(par or "").upper().strip()
+        lado = str(lado or "").upper().strip()
+        acao = str(acao or "").upper().strip()
+        if not par or lado not in ("BUY", "SELL") \
+                or acao not in ("ACEITAR", "IGNORAR"):
+            return
+        agora = time.time()
+        _VEREDITOS_PLANO[:] = [
+            v for v in _VEREDITOS_PLANO
+            if agora - float(v.get("ts") or 0) <= 90 * 60][-49:]
+        _VEREDITOS_PLANO.append(
+            {"par": par, "lado": lado, "acao": acao, "ts": agora})
+    except Exception:
+        pass
 
 
 def _stops_hoje(simbolo):
@@ -9070,6 +9096,34 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                             _plano_valores(plano, preco,
                                            {"preco_real": _pr}), agora)
                 continue
+            # FURO FECHADO (Danilo 19/12): plano auto-armado ou sem
+            # origem validada NAO executa sozinho; so com ACEITAR
+            # arquivado da ponte p/ mesmo par/direcao (IGNORAR recente
+            # bloqueia). Manual validado pela Muse segue rapido.
+            # Modulo ausente = fail-closed p/ nao-manual.
+            _motivo_val = None
+            if _PLANO_VALIDACAO_MOD is not None:
+                _motivo_val = _seguro(
+                    _PLANO_VALIDACAO_MOD.motivo_validacao_plano,
+                    plano, list(_VEREDITOS_PLANO), agora)
+                if _motivo_val is None and not _seguro(
+                        _PLANO_VALIDACAO_MOD.plano_manual_validado, plano) \
+                        and not any(
+                            v.get("par") == par and v.get("lado") == lado
+                            and v.get("acao") == "ACEITAR"
+                            for v in _VEREDITOS_PLANO):
+                    _motivo_val = ("validacao_ponte: sem ACEITAR "
+                                   "arquivado (fail-closed)")
+            elif str(plano.get("origem") or "").strip().lower() not in (
+                    "manual", "manual_muse", "muse", "ponte_muse") \
+                    and plano.get("validado_muse") is not True:
+                _motivo_val = ("validacao_ponte: modulo de validacao "
+                               "ausente; plano nao-manual bloqueado")
+            if _motivo_val:
+                _plano_aviso_visivel(
+                    par, lado, "validacao_ponte", _motivo_val,
+                    _plano_valores(plano, preco), agora)
+                continue
             # NA ZONA: anti-spam/bloqueio sao VISIVEIS (antes anti-spam
             # era continue mudo e bloqueio fora da zona mascarava).
             _tent = _PLANO_EXEC_TENTATIVA.get(par, 0)
@@ -9084,7 +9138,8 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
             # Danilo 16/12: pausa por perdas NAO barra plano MANUAL
             # playbook na zona (LINK); auto e demais caminhos seguem
             # pausados. Pausa manual/cooldown/perda diaria intactos.
-            _manual = not str(plano.get("origem") or "").startswith("auto")
+            _manual = bool(_PLANO_VALIDACAO_MOD is not None and _seguro(
+                _PLANO_VALIDACAO_MOD.plano_manual_validado, plano))
             bloqueio = _seguro(_bloqueio_entrada, saldo_usdt,
                                 res_detalhado, par,
                                 ignorar_pausa_perdas=_manual)
@@ -17426,11 +17481,25 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
     if not ok:
         log("[Vigia20] veredito vigia_sugestao invalido: %s" % erro)
         return True
+    _cands = (entrega.get("dados") or {}).get("candidatos") or []
     if norm.get("acao") != "ACEITAR":
+        # IGNORAR bloqueia plano automatico do par/direcao (19/12).
+        for _c in _cands:
+            if isinstance(_c, dict):
+                _registrar_veredito_plano(
+                    _c.get("par"), _c.get("lado"), "IGNORAR")
         log("[Vigia20] sugestao ignorada pela Muse (%s)."
             % (norm.get("motivo") or "sem motivo"))
         return True
     vaga = norm.get("vaga")
+    if vaga:
+        # ACEITAR libera plano automatico do mesmo par/direcao.
+        for _c in _cands:
+            if isinstance(_c, dict) and str(
+                    _c.get("par") or "").upper() == str(
+                    vaga.get("par") or "").upper():
+                _registrar_veredito_plano(
+                    _c.get("par"), _c.get("lado"), "ACEITAR")
     if not vaga:
         log("[Vigia20] achado aceito sem vaga (%s)."
             % (norm.get("motivo") or "sem motivo"))
