@@ -57,20 +57,67 @@ HOLD_ESPERA_LISTAGEM_DIAS = 7        # sem listar em 7 dias: cancela
 HOLD_SPOT_MIN_NOTIONAL_USDT = 10.0   # minimo da Binance p/ ordem spot
 HOLD_CHAVE_B2 = "memoria/hold.json"
 HOLD_TAXA_SPOT_PCT = 0.001           # taker 0,1% por lado (compra e venda)
+HOLD_PCT_MAX = 0.50                  # teto duro da escolha (Danilo: 30%)
+HOLD_PRAZO_MAX_DIAS = 90             # holder: 30 dias planejado, max. 90
+HOLD_LIMITE_DESCONTO_PCT = 0.2       # limite colado no bid/mercado
+HOLD_LIMITE_JANELA_SEG = 300         # janela curta; depois acompanha
+HOLD_LIMITE_CHASE_SEG = 300          # +5 min: posiciona a mercado paper
 
-HOLD_STATUS = ("sem_hold", "aguardando_listagem", "aberto", "vendido")
+HOLD_STATUS = ("sem_hold", "aguardando_listagem", "aguardando_limite", "aberto", "vendido")
 
 # --- funcoes puras ---------------------------------------------------------
 
-def hold_valor_alocado(saldo_usdt):
-    """20% do saldo, em USDT (0 se o saldo for invalido)."""
+def _pct_fracao(pct_capital=None):
+    try:
+        pct = float(pct_capital) if pct_capital is not None else HOLD_PCT
+    except (TypeError, ValueError):
+        pct = HOLD_PCT
+    if pct > 1.0:
+        pct /= 100.0
+    return min(HOLD_PCT_MAX, max(0.01, pct))
+
+
+def hold_valor_alocado(saldo_usdt, pct_capital=None):
+    """Percentual escolhido do saldo (padrao 20%; ordem Danilo: 30%)."""
     try:
         saldo = float(saldo_usdt or 0.0)
     except (TypeError, ValueError):
         return 0.0
     if saldo <= 0:
         return 0.0
-    return round(saldo * HOLD_PCT, 2)
+    return round(saldo * _pct_fracao(pct_capital), 2)
+
+
+def hold_limite_preco(mercado, bid=None, desconto_pct=None):
+    """Limite colado: min(bid, mercado - desconto pequeno realista)."""
+    try:
+        m = float(mercado or 0.0)
+        d = float(desconto_pct) if desconto_pct is not None else HOLD_LIMITE_DESCONTO_PCT
+    except (TypeError, ValueError):
+        return 0.0
+    d = min(0.3, max(0.0, d))
+    limite = m * (1.0 - d / 100.0)
+    try:
+        b = float(bid or 0.0)
+    except (TypeError, ValueError):
+        b = 0.0
+    if b > 0:
+        limite = min(limite, b)
+    return limite
+
+
+def hold_stake_acumulado(estado, agora_ts=None):
+    """Stake simulado acumulado (ETH), separado do PnL de preco."""
+    if not isinstance(estado, dict) or not estado.get("comprado_ts"):
+        return 0.0
+    stake = estado.get("stake") or {}
+    try:
+        apy = float(stake.get("apy_pct") or 0.0)
+        qtd = float(estado.get("qtd") or 0.0)
+        dias = max(0.0, (float(agora_ts or time.time()) - float(estado["comprado_ts"])) / 86400.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return qtd * apy / 100.0 * dias / 365.0
 
 
 def hold_alvo_preco(preco_compra, alvo_pct=None):
@@ -95,14 +142,31 @@ def hold_idade_dias(comprado_ts, agora_ts):
         return -1.0
 
 
-def hold_novo_estado(par, motivo, alvo_pct=None, agora_ts=None, valor_usdt=None):
+def hold_novo_estado(par, motivo, alvo_pct=None, agora_ts=None, valor_usdt=None,
+                     pct_capital=None, prazo_dias=None, stake=None, ordem=None):
     """Estado inicial de um hold aprovado pelo grupo: aguardando a
     listagem (a compra spot acontece no primeiro momento negociavel)."""
     agora = float(agora_ts or time.time())
+    try:
+        prazo = int(prazo_dias) if prazo_dias else HOLD_MAX_DIAS
+    except (TypeError, ValueError):
+        prazo = HOLD_MAX_DIAS
+    prazo = min(HOLD_PRAZO_MAX_DIAS, max(1, prazo))
+    ordem = dict(ordem or {})
+    if ordem.get("tipo") not in ("limite", "mercado"):
+        ordem["tipo"] = "limite"
+    ordem.setdefault("desconto_pct", HOLD_LIMITE_DESCONTO_PCT)
+    ordem.setdefault("janela_seg", HOLD_LIMITE_JANELA_SEG)
+    ordem.setdefault("chase_seg", HOLD_LIMITE_CHASE_SEG)
     return {"status": "aguardando_listagem",
             "par": par,
             "motivo": motivo or "",
             "alvo_pct": float(alvo_pct) if alvo_pct else HOLD_ALVO_PADRAO_PCT,
+            "pct_capital": round(_pct_fracao(pct_capital) * 100.0, 2),
+            "prazo_dias": prazo,
+            "revisao_ts": agora + prazo * 86400.0,
+            "stake": dict(stake or {}),
+            "ordem": ordem,
             "valor_usdt": float(valor_usdt or 0.0),
             "criado_ts": agora,
             "comprado_ts": None,
@@ -124,6 +188,11 @@ def hold_registrar_compra(estado, preco, qtd, agora_ts=None):
     estado["preco_compra"] = float(preco)
     estado["qtd"] = float(qtd)
     estado["alvo_preco"] = hold_alvo_preco(preco, estado.get("alvo_pct"))
+    ordem = estado.get("ordem") or {}
+    ref = float(ordem.get("preco_referencia_usdt") or 0.0)
+    if ref > 0:
+        ordem["economia_vs_mercado_usdt"] = round((ref - float(preco)) * float(qtd), 4)
+        estado["ordem"] = ordem
     return estado
 
 
@@ -146,10 +215,15 @@ def hold_deve_vender(estado, preco_atual, agora_ts=None):
                 "alvo de +%.1f%% atingido: %.8g >= %.8g"
                 % (alvo_pct, preco, alvo))
     idade = hold_idade_dias(estado.get("comprado_ts"), agora_ts if agora_ts is not None else time.time())
-    if idade >= HOLD_MAX_DIAS:
+    try:
+        prazo = int(estado.get("prazo_dias") or HOLD_MAX_DIAS)
+    except (TypeError, ValueError):
+        prazo = HOLD_MAX_DIAS
+    prazo = min(HOLD_PRAZO_MAX_DIAS, max(1, prazo))
+    if idade >= prazo:
         return ("prazo",
                 "prazo de %d dias esgotado (%.1f dias segurado)"
-                % (HOLD_MAX_DIAS, idade))
+                % (prazo, idade))
     return None, ""
 
 
@@ -195,7 +269,7 @@ def hold_reserva_margem(estado, demo):
         return 0.0
     if not isinstance(estado, dict):
         return 0.0
-    if estado.get("status") not in ("aguardando_listagem", "aberto"):
+    if estado.get("status") not in ("aguardando_listagem", "aguardando_limite", "aberto"):
         return 0.0
     try:
         return float(estado.get("valor_usdt") or 0.0)
@@ -311,6 +385,20 @@ def spot_preco(par, http=None):
         return float(dados.get("price") or 0.0) or None
     except Exception:
         return None
+
+
+def spot_book_ticker(par, http=None):
+    """(bid, ask) spot ou (None, None)."""
+    http = http or _http_padrao
+    try:
+        status, dados = http("GET", BINANCE_SPOT_BASE + "/api/v3/ticker/bookTicker",
+                             params={"symbol": par})
+        if status != 200 or not isinstance(dados, dict):
+            return None, None
+        return (float(dados.get("bidPrice") or 0.0) or None,
+                float(dados.get("askPrice") or 0.0) or None)
+    except Exception:
+        return None, None
 
 
 def spot_passo_qtd(par, http=None):
