@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261219-064042-8132",
+  "criado_em": "2026-12-19T06:40:42-03:00",
+  "criado_ts": 1797673242.6237156,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop HYPEUSDT #294 1797673242",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, HYPEUSDT): STOP_LOSS — pnl líquido -1.0848 <= stop -0.9380 USDT",
+  "dados": {
+    "simbolo": "HYPEUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.0848 <= stop -0.9380 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.08477427852889,
+    "preco_saida": 66.25838971,
+    "qtd": 2.37,
+    "evento": "stop",
+    "ts": 1797673242,
+    "seq": 294
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
