@@ -1270,7 +1270,7 @@
       });
     },true);
   });
-  seguro('composer-calc-spotify',function(){
+  seguro('composer-calc-spotify-slack',function(){
     window.addEventListener('submit',function(ev){
       seguro('submit',function(){
         if(!ev.target||ev.target.id!=='composer')return;
@@ -1278,7 +1278,7 @@
         var v=input?input.value.trim():'';
         if(!v)return;
         var calc=null; seguro('calc-typed',function(){calc=calcular(v);});
-        if(calc===null&&!ehSpotify(v))return; /* resto e da previa */
+        if(calc===null&&!ehSpotify(v)&&!ehSlackEnviar(v))return; /* v47: Slack digitado/ colado tambem roteia (v46 so voz; composer caia no respondTo generico da previa) */
         ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
         input.value='';
         rotear(v);
@@ -1382,7 +1382,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=46;
+  var ZEUS_FIX_VERSAO=47;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
