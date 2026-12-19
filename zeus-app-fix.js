@@ -619,7 +619,7 @@
       body:JSON.stringify({texto:texto})})
       .then(function(r){return r.ok?r.json():null;})
       .catch(function(){return null;});
-    var teto=new Promise(function(res){setTimeout(function(){res(null);},7000);});
+    var teto=new Promise(function(res){setTimeout(function(){res(null);},5000) /* v42 teto 5s, previa responde */;});
     return Promise.race([busca,teto]); /* v28 nunca pendura a conversa */
   }
   window.__zeusFixConversa=conversaServidor;
@@ -795,6 +795,7 @@
     try{localStorage.removeItem('zeusAppToken');}catch(e){}
     var eraAuto=auto; pararEscuta();
     bolha('zeus','Danilo, minha ligacao com o servidor caiu no restart do bot. Cola o codigo novo que eu te mandei no Telegram (parear app) que eu volto a te ouvir.');
+    try{emergenciaNativa();}catch(e){} /* v42 ouve pelo nativo sem token */
     pedirPareamento().then(function(ok){
       repareoTentado=false;
       if(ok){auto=eraAuto;marcarBotoes();sessaoEscuta();
@@ -1356,7 +1357,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=41;
+  var ZEUS_FIX_VERSAO=42;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';

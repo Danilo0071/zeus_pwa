@@ -831,6 +831,18 @@ def gerar_codigo_pareamento():
                        tentativas=0)
     return codigo
 
+def _token_estavel():
+    """v42: token derivado de segredo de ambiente (HMAC) — sobrevive a
+    restart/redeploy. Antes o token aleatorio vivia em arquivo do
+    container e MORRIA a cada deploy: STT/conversa/TTS 403, Zeus mudo
+    e sem responder (Danilo 19/12 13:18). Pareia 1x, nunca mais."""
+    seg = "|".join(os.getenv(k, "").strip() for k in
+                   ("ZEUS_APP_TOKEN", "SLACK_CLIENT_SECRET", "GROQ_API_KEY",
+                    "GEMINI_API_KEY", "TAVILY_API_KEY", "TELEGRAM_BOT_TOKEN"))
+    if not seg.strip("|"):
+        return ""
+    return hmac.new(seg.encode(), b"zeus-app-token-v42", hashlib.sha256).hexdigest()
+
 def parear(codigo):
     """Troca codigo valido por token do aparelho; None se invalido."""
     codigo = str(codigo or "").strip()
@@ -845,7 +857,7 @@ def parear(codigo):
         if not hmac.compare_digest(_hash(codigo), _PAREAR["hash"]):
             return None
         _PAREAR.update(hash="", tentativas=0)  # uso unico
-        token = secrets.token_urlsafe(32)
+        token = _token_estavel() or secrets.token_urlsafe(32)
         _carregar_tokens()
         _TOKENS_HASH.add(_hash(token))
         _salvar_tokens()
@@ -856,6 +868,9 @@ def token_valido(token, token_env=""):
     if not token:
         return False
     if token_env and hmac.compare_digest(token, token_env):
+        return True
+    estavel = _token_estavel()
+    if estavel and hmac.compare_digest(token, estavel):
         return True
     with _LOCK:
         _carregar_tokens()
