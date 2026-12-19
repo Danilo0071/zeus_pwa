@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261219-025500-5FF7",
+  "criado_em": "2026-12-19T02:55:00-03:00",
+  "criado_ts": 1797659700.9775133,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida POWERUSDT #202 1797659700",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, POWERUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.38 USDT líquidos (pnl líquido +0.4236, pico +1.2418, buffer entrega 0.0817)",
+  "dados": {
+    "simbolo": "POWERUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.38 USDT líquidos (pnl líquido +0.4236, pico +1.2418, buffer entrega 0.0817)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.42356840518699995,
+    "preco_saida": 0.11619637,
+    "qtd": 1407.0,
+    "evento": "saida",
+    "ts": 1797659700,
+    "seq": 202
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
