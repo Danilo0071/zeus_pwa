@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261219-070820-8FFE",
+  "criado_em": "2026-12-19T07:08:20-03:00",
+  "criado_ts": 1797674900.674732,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada GALAUSDT #311 1797674900",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, GALAUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.000998 vol 1.23x funding -0.0659% RRliq 2.13x",
+  "dados": {
+    "simbolo": "GALAUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.000998,
+    "qtd": 93896.0,
+    "margem_usdt": 46.8541,
+    "score": 2,
+    "limiar": null,
+    "stop_pct": 1.97,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.000998 vol 1.23x funding -0.0659% RRliq 2.13x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797674900,
+    "seq": 311
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
