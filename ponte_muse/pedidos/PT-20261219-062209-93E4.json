@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261219-062209-93E4",
+  "criado_em": "2026-12-19T06:22:09-03:00",
+  "criado_ts": 1797672129.1093807,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada HYPEUSDT #284 1797672129",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, HYPEUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 65.96 vol 1.30x funding +0.0050% RRliq 3.38x (vaga trocada de AAVEUSDT)",
+  "dados": {
+    "simbolo": "HYPEUSDT",
+    "lado": "SELL",
+    "preco_entrada": 65.96,
+    "qtd": 2.37,
+    "margem_usdt": 78.1626,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 65.96 vol 1.30x funding +0.0050% RRliq 3.38x (vaga trocada de AAVEUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797672129,
+    "seq": 284
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
