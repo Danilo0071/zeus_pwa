@@ -613,7 +613,7 @@
     var n=semAcento(texto);
     return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|tempo|temperatura|previsao|vai chover|dolar|euro|bitcoin|btc|cotacao|noticia/.test(n); /* v29 dolar/euro/btc/noticia locais igual previa, sem esperar /conversa */
   }
-  function conversaServidor(texto){
+  function conversaServidor(texto,tetoMs){
     var busca=fetch(url()+'/conversa',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
       body:JSON.stringify({texto:texto})})
@@ -623,7 +623,7 @@
           return {resposta:'Minha ligacao com o servidor caiu, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu volto e executo.'};}
         return r.ok?r.json():null;})
       .catch(function(){return null;});
-    var teto=new Promise(function(res){setTimeout(function(){res(null);},5000) /* v42 teto 5s, previa responde */;});
+    var teto=new Promise(function(res){setTimeout(function(){res(null);},tetoMs||5000) /* v42 teto 5s, previa responde */;});
     return Promise.race([busca,teto]); /* v28 nunca pendura a conversa */
   }
   window.__zeusFixConversa=conversaServidor;
@@ -655,8 +655,28 @@
       &&/\+|-|\*|x|mais|menos|vezes/.test(n)&&!/raiz|por ?cento|elevado|seno|cosseno/.test(n));
   }
   window.__zeusFixPerguntaBoba=perguntaBoba;
+  function ehSlackEnviar(texto){
+    var n=semAcento(texto);
+    return /\bslack\b/.test(n)&&/\b(manda|mandar|envia|enviar|posta|postar|escreve|escrever|avisa|avisar|fala|falar)\b/.test(n);
+  }
+  window.__zeusFixEhSlackEnviar=ehSlackEnviar;
   function rotear(texto){
     bolha('me',texto);
+    /* v46: slack_enviar PRIMEIRO, antes de anti-repeticao/calc/Spotify/
+       conectores/memoria da previa. Repetir o comando manda de novo.
+       Sem fallback pra previa (ela abria Conectores); falha = verdade. */
+    if(ehSlackEnviar(texto)){
+      ultimaPergunta=''; ultimaPerguntaTs=0;
+      if(!pareado()){
+        var respP='Pareia comigo primeiro, Danilo, que eu mando no Slack na hora.';
+        bolha('zeus',respP); falarJarvis(respP); status('te esperando'); return;
+      }
+      conversaServidor(texto,20000).then(function(r){
+        var resp=(r&&r.resposta)?r.resposta:'Nao consegui falar com meu servidor agora, Danilo. Nao mandei nada no Slack.';
+        bolha('zeus',resp); falarJarvis(resp); status('te esperando');
+      });
+      return;
+    }
     var calc=null;
     seguro('calc',function(){calc=calcular(texto);});
     var normP=semAcento(texto).replace(/[^a-z0-9 ]/g,'').trim();
@@ -1362,7 +1382,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=45;
+  var ZEUS_FIX_VERSAO=46;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
