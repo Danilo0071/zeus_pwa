@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-082040-2CD0",
+  "criado_em": "2026-12-19T08:20:40-03:00",
+  "criado_ts": 1797679240.0354314,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo ZECUSDT #7 1797679240",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, ZECUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "ZECUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -2.5026085149999995,
+    "stop_usdt": -1.873816,
+    "r_usdt": 3.747633,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797679240,
+    "seq": 7
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
