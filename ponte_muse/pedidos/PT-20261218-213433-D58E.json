@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-213433-D58E",
+  "criado_em": "2026-12-18T21:34:33-03:00",
+  "criado_ts": 1797640473.8382635,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega SKYAIUSDT #11 1797640473",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, SKYAIUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "SKYAIUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 2.81055,
+    "trava_stop_usdt": 1.391521,
+    "pnl_marcado_liquido_posicao_usdt": 1.44109249,
+    "buffer_entrega_usdt": 0.155741,
+    "devolucao_pico_usdt": 1.369458,
+    "divergencia_trava_usdt": 0.049571,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797640473,
+    "seq": 11
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
