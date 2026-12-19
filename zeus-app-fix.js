@@ -1252,7 +1252,7 @@
     'Spotify':['spotify'],'GitHub':['github'],'Slack':['slack'],
     'Busca na web':['tavily'],'Clima':['clima'],
     'Memória B2 / R2':['memoria_b2','r2'],'Telegram':['telegram'],
-    'Binance':['binance_demo'],'Cloudflare':['r2'],
+    'Binance':['binance_demo'],'Binance demo':['binance_demo'],'Cloudflare':['r2'],
     'bot-hosting.net':['__servidor__'],'WhatsApp':['whatsapp'],
     'TikTok':['tiktok'],'LinkedIn':['linkedin'],'Zé Delivery':['ze_delivery'],
     'Gmail':['google'],'Google Agenda':['google'],'Google Drive':['google'],
@@ -1276,18 +1276,18 @@
     'Strava':'strava','X (Twitter)':'x','Mercado Livre':'mercado_livre'};
   var CONN_USO={
     'Spotify':'Comando sua conta de verdade: tocar CD/musica/curtidas, pausar, pular e volume na caixa aqui embaixo.',
-    'GitHub':'Codigo do Zeus e da equipe: leio, proponho e publico pelo servidor.',
-    'Slack':'Sala da equipe no canal #zeus, pelo servidor.',
+    'GitHub':'Uso interno do bot: o agente GitHub usa a chave no servidor; sem ação nesta tela.',
+    'Slack':'OAuth oficial: toque em Abrir página oficial, autorize no Slack e a conexão volta sozinha.',
     'Busca na web':'Pesquisa e noticias de verdade (Tavily) quando voce pergunta.',
     'Clima':'Tempo em Ipatinga e onde voce estiver, sem chave.',
-    'Memória B2 / R2':'O que eu aprendo fica guardado ai e eu leio de volta.',
+    'Memória B2 / R2':'Uso interno do servidor: memoria do bot; sem ação nesta tela.',
     'Telegram':'Sou eu mesmo: o bot @zeus_bunker_danilo_bot ja roda no servidor. Nao precisa logar nada aqui.',
     'Binance':'Conta demo do trade, pelo bot. Nunca dinheiro real.',
     'Cloudflare':'Memoria R2 do Zeus mora ai.',
     'bot-hosting.net':'Onde meu servidor roda 24h. Se voce esta lendo isto, ele respondeu.',
     'Relógio/data':'Hora e data de verdade, aqui dentro.',
-    'Gemini':'Cerebro reserva: so entra se memoria e web nao resolverem.',
-    'Groq':'Meu ouvido: transcreve sua voz no telefoninho.'
+    'Gemini':'Uso interno do servidor: LLM reserva; sem ação nesta tela.',
+    'Groq':'Uso interno do servidor: voz/transcricao; sem ação nesta tela.'
   };
   /* v29 destinos auditados: pagina de LOGIN/AUTORIZACAO oficial,
      nunca homepage nem docs (print Danilo: Slack caiu em docs).
@@ -1350,6 +1350,7 @@
       +'entao logar la nao me conecta aqui e eu nao marco conectado fingindo.';
   }
   var connEstado=null; /* null=sem conexao; {id:bool} real */
+  var connAcaoEstado={}; /* id -> acao vinda do servidor: app|interno|nenhuma */
   var connPendente=null, connExtrasCriados=false;
   function connBotoes(){
     try{return document.querySelectorAll?Array.prototype.slice.call(
