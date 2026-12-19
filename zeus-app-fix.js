@@ -1223,7 +1223,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=36;
+  var ZEUS_FIX_VERSAO=37;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1581,7 +1581,13 @@
           a.href='https://novoworkspace-bpv3597.slack.com/';
           a.textContent='Entrar no Slack';
           var notaS=document.getElementById('loginPreviewNote');
-          if(notaS)notaS.innerHTML='<b>Passo único, Danilo:</b> toca <b>Entrar no Slack</b>, põe login e senha <b>lá no Slack</b> (nunca aqui), workspace <b>novoworkspace-bpv3597</b>. Depois volta e toca <b>Criar o app Zeus</b> aqui embaixo.<br><br>Se aparecer em inglês, é isto: <b>“Sign into a different workspace”</b> = entrar em outra conta · <b>“Select a workspace”</b> = escolha <b>novoworkspace-bpv3597</b> · <b>“Next”</b> = continuar/criar · <b>“Your Apps”</b> = seus aplicativos. Eu não finjo conectado: só aparece Conectado depois da prova no servidor.';
+          /* v37: folha Slack legivel (print Danilo 19/12: texto gigante
+             negrito quebrando) + botao Criar UNICO: folhaComLinkOficial
+             roda 2x (imediato + pos-fetch) e appendava b2 de novo. */
+          if(notaS){notaS.style.cssText='font-size:14px;line-height:1.45;font-weight:400;text-align:left';
+            notaS.innerHTML='Toca <b>Entrar no Slack</b> e põe login e senha <b>lá no Slack</b> (nunca aqui), workspace <b>novoworkspace-bpv3597</b>. Depois volta e toca <b>Criar o app Zeus</b> aqui embaixo.<br><br>Em inglês: “Sign into a different workspace” = outra conta · “Select a workspace” = escolha novoworkspace-bpv3597 · “Next” = continuar · “Your Apps” = seus aplicativos. Só aparece Conectado depois da prova no servidor.';}
+          var b2velho=document.getElementById('zeusSlackCriar');
+          if(b2velho&&b2velho.parentNode)b2velho.parentNode.removeChild(b2velho);
           var b2=document.createElement('a');
           b2.id='zeusSlackCriar'; b2.href=urlOficial; b2.textContent='Criar o app Zeus (depois de entrar)';
           b2.setAttribute('style','display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;font-size:15px;margin-top:10px;background:transparent;color:#fff;border:1px solid #888;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
