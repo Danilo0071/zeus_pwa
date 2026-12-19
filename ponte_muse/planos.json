@@ -16,19 +16,19 @@
       "motivo": "LDO LONG pullback zona 0,218-0,221; vol 3,32x funding +0,01% catalisador ETF ETH +US$43M 18/12 RR~2,1 no repique; a mercado 0,2248 RR0,95 nao perseguir; entrada forte escolhida Muse ordem Danilo 08:05"
     },
     {
-      "par": "UNIUSDT",
+      "par": "FILUSDT",
       "lado": "BUY",
-      "zona_min": 4.30,
-      "zona_max": 4.36,
-      "stop_pct": 2.2,
-      "tp_pct": 4.8,
+      "zona_min": 0.455,
+      "zona_max": 0.466,
+      "stop_pct": 3.2,
+      "tp_pct": 7.7,
       "margem_max_pct": 20,
       "vol_min": 0.85,
       "expira_em": "2026-12-19T12:00:00-03:00",
       "origem": "manual",
       "validado_muse": true,
-      "catalisador": false,
-      "motivo": "UNI LONG pullback zona 4,30-4,36; varredura 08:26 UNI no topo sem RR>=1,8 a mercado, so repique na zona; stop 2,2 tp 4,8 RRliq~2,0 na zona; nao perseguir topo"
+      "catalisador": true,
+      "motivo": "FIL LONG correcao EMA21 posicao 0.45 range RSI47 vol alto funding +0.0100% spread 0.086% RRliq~2.25 squeeze shorts liquidados; setup bom margem20 nao 30-40; troca UNI por FIL decisao Muse 09:13 ordem Danilo foco trade"
     }
   ]
 }
