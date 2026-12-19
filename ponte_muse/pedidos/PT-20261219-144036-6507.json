@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-144036-6507",
+  "criado_em": "2026-12-19T14:40:36-03:00",
+  "criado_ts": 1797702036.194444,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao FILUSDT #20 1797702036",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, FILUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: FILUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.877 zona 7.7-7.8 dist +0.99% | BUY FETUSDT preco_demo 0.0889 zona 0.09048-0.",
+  "dados": {
+    "preco": null,
+    "simbolo": "FILUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: FILUSDT (armar plano na zona atual): BUY LINKUSDT preco_demo 7.877 zona 7.7-7.8 dist +0.99% | BUY FETUSDT preco_demo 0.0889 zona 0.09048-0.09112 dist +1.78%",
+    "job_id": "PLANO-FILUSDT-1797702019",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797702036,
+    "seq": 20
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
