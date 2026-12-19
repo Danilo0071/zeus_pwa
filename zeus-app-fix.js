@@ -61,14 +61,13 @@
         try{if(a.src===silencio||a.currentSrc===silencio){
           a.pause();a.removeAttribute('src');a.load();}}catch(e){}};
       var pr=a.play();
+      setTimeout(function(){if(desbloqueandoPlayer&&!playerDesbloqueado)limpar();},1500); /* v49 play() pendurado nao trava o destrave pra sempre */
       if(pr&&pr.then)pr.then(function(){playerDesbloqueado=true;limpar();})
         .catch(function(){limpar();});
       else{playerDesbloqueado=true;limpar();}
-      /* destrava tambem a voz do aparelho (fallback) dentro do gesto */
-      seguro('prime-synth',function(){
-        if(window.__zeusFixSpeakOrig&&window.SpeechSynthesisUtterance){
-          var u=new SpeechSynthesisUtterance(' '); u.volume=0; u.rate=10;
-          window.__zeusFixSpeakOrig(u);}});
+      /* v49: nada de utterance muda aqui: sintetizador do aparelho
+         disputa a sessao de audio e a previa ja documenta que isso
+         mata a fala seguinte. Quem destrava e o vozPlayer. */
     });
   }
   window.__zeusFixDesbloquearPlayer=desbloquearPlayer;
@@ -229,13 +228,13 @@
   /* 2) Uma voz so: speechSynthesis da previa vira TTS Jarvis do
      servidor. Sem parear, silencio + texto na tela (nunca a voz
      feminina/desconhecida do aparelho). */
-  var filaTts=[], tocandoTts=false, ultimoTts='', ultimoTtsTs=0, cacheTts={};
+  var filaTts=[], tocandoTts=false, ultimoTts='', ultimoTtsTs=0, ultimoTtsTocouTs=0, cacheTts={};
   var textoPendenteFala=''; /* v38 refala apos reparear */
   var textoFalando='', geracaoTts=0; /* v31 barge-in: texto atual p/ separar eco da voz do Danilo */
   function tocarTts(u){
     /* v12: mesma frase repetida (previa + falarJarvis) fala UMA vez */
     var agora=Date.now(), txt=String(u&&u.text||'').replace(/[😡⚡🍺💻]/g,'').trim();
-    if(txt&&txt===ultimoTts&&agora-ultimoTtsTs<10000){
+    if(txt&&txt===ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)){ /* v49 tentativa que falhou nao bloqueia a repeticao */
       setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
     }
     ultimoTts=txt; ultimoTtsTs=agora;
@@ -267,6 +266,14 @@
         try{if(auto&&navigator.audioSession)navigator.audioSession.type='play-and-record';}catch(e){}
         return;}
       textoFalando=String(atual.text||'');
+      try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} /* v49 sessao alto-falante ja no inicio, nao so apos baixar */
+      /* v49 RAIZ mudo: a previa vigia synth.speaking e em 2,4s chama
+         cancel() se nao comecou; quem fala e o TTS do servidor, entao
+         avisa onstart JA ao aceitar a fala, senao o watchdog da
+         previa mata a fila enquanto o /tts ainda baixa. */
+      var avisouStart=false;
+      function avisarStart(){if(!avisouStart){avisouStart=true;if(atual.onstart)try{atual.onstart({});}catch(e){}}}
+      avisarStart();
       var avancou=false;
       function avancar(){if(avancou||minhaGeracao!==geracaoTts)return;avancou=true;proximo();}
       var chaveCache=String(atual.text||'');
@@ -290,7 +297,7 @@
         try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
         a.playbackRate=atual.bravo?0.92:1.0; /* v34 natural; bravo grave/lento */
         var tocou=false;
-        a.onplaying=function(){tocou=true;if(atual.onstart)atual.onstart({});};
+        a.onplaying=function(){tocou=true;ultimoTtsTocouTs=Date.now();avisarStart();};
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
         /* v39 watchdog: play() resolveu mas nunca comecou (mudo) ->
@@ -302,7 +309,7 @@
           if(falarAparelho(atual.text,atual.bravo,function(){
                if(atual.onend)atual.onend({});avancar();}))return;
           if(atual.onerror)atual.onerror({error:'nao-tocou'});avancar();
-        },900); /* v40 watchdog curto anti-lag */
+        },2600); /* v49 play() no iOS pode demorar a comecar; 900ms matava fala boa e avancava a fila */
         a.onerror=function(){
           if(falarAparelho(atual.text,atual.bravo,function(){
                if(atual.onend)atual.onend({});avancar();}))return;
@@ -321,11 +328,11 @@
         if(e&&e.status===403){
           if(!falouFallback)textoPendenteFala=String(u&&u.text||atual.text||'');
           seguro('tts-403-reparear',function(){reparearUmaVez();});}
-        if(!falouFallback&&!atual.__retry41){atual.__retry41=true;
-          /* v41 sem voz masculina no aparelho: Donato de novo apos
-             reparear, nunca Luciana. */
+        if(!falouFallback&&(atual.__retry41||0)<3){atual.__retry41=(atual.__retry41||0)+1;
+          /* v49 sem voz masculina no aparelho: Donato de novo ate 3x
+             (rede/403 repareando), nunca Luciana, nunca silencio seco. */
           setTimeout(function(){if(minhaGeracao!==geracaoTts)return;
-            filaTts.unshift(atual);proximo();},350);return;}
+            filaTts.unshift(atual);proximo();},350*atual.__retry41);return;}
         if(!falouFallback){if(atual.onerror)atual.onerror({error:'tts',status:e&&e.status});avancar();}});
     })();
   }
@@ -376,13 +383,10 @@
     window.__zeusFixSpeakOrig=speakOrig;
     var cancelOrig=window.speechSynthesis.cancel.bind(window.speechSynthesis);
     window.speechSynthesis.cancel=function(){
-      /* v35 RAIZ mudo: cancel limpava fila mas tocandoTts ficava true
-         pra sempre -> toda resposta seguinte enfileirava e nunca falava */
-      geracaoTts++; filaTts=[]; tocandoTts=false; textoFalando='';
-      seguro('cancel',function(){
-        var a=document.getElementById('vozPlayer');
-        if(a&&a.src&&a.src.indexOf('blob:')===0)a.pause();
-      });
+      /* v49 RAIZ mudo: a previa chama cancel() no watchdog dela
+         (synth nao falando em 2,4s) e na troca de fala; isso NAO pode
+         matar o TTS do servidor que esta baixando/tocando. Calar de
+         verdade e calarTudo() (barge-in), que ja limpa fila/geracao. */
       try{cancelOrig();}catch(e){}
     };
     window.speechSynthesis.speak=function(u){
@@ -1382,7 +1386,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=48;
+  var ZEUS_FIX_VERSAO=49;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
