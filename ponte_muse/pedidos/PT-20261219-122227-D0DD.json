@@ -1,0 +1,25 @@
+{
+  "job_id": "PT-20261219-122227-D0DD",
+  "criado_em": "2026-12-19T12:22:27-03:00",
+  "criado_ts": 1797693747.3241434,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade hold_compra BTCUSDT #4 1797693747",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento hold_compra, BTCUSDT): ",
+  "dados": {
+    "moeda": "ETHUSDT",
+    "preco_compra": 1564.55,
+    "qtd": 0.8994471253715126,
+    "valor_usdt": 1407.23,
+    "evento": "hold_compra",
+    "ts": 1797693747,
+    "seq": 4,
+    "simbolo": "BTCUSDT"
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
