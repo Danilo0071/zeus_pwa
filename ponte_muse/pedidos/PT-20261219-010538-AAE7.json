@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-010538-AAE7",
+  "criado_em": "2026-12-19T01:05:38-03:00",
+  "criado_ts": 1797653138.1147234,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao FIGHTUSDT #139 1797653138",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, FIGHTUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: FIGHTUSDT (armar plano na zona atual): SELL AKEUSDT preco_demo 0.0005512 zona 0.0005979-0.0006021 dist +8.47%",
+  "dados": {
+    "preco": null,
+    "simbolo": "FIGHTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: FIGHTUSDT (armar plano na zona atual): SELL AKEUSDT preco_demo 0.0005512 zona 0.0005979-0.0006021 dist +8.47%",
+    "job_id": "PLANO-FIGHTUSDT-1797653121",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797653138,
+    "seq": 139
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
