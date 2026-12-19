@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261219-082041-8529",
+  "criado_em": "2026-12-19T08:20:41-03:00",
+  "criado_ts": 1797679241.4123557,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega ZECUSDT #8 1797679241",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, ZECUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "ZECUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "pico_pnl": 0.0,
+    "trava_stop_usdt": -1.873816,
+    "pnl_marcado_liquido_posicao_usdt": -2.5026085149999995,
+    "buffer_entrega_usdt": 0.157223,
+    "devolucao_pico_usdt": 2.502609,
+    "divergencia_trava_usdt": -0.628792,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797679241,
+    "seq": 8
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
