@@ -1381,19 +1381,26 @@
       try{spA=document.querySelector?document.querySelector('#viewConectores a.conn-btn'):null;}catch(e){}
       if(spA){
         var spOn=connConectado('Spotify');
-        spA.textContent=spOn===null?'Sem conexão':(spOn?'Conectado ✓':'Não conectado');
+        spA.textContent=spOn===null?'Sem conexão':(spOn?connTextoon('Spotify'):'Não conectado');
         spA.classList.toggle('on',!!spOn);
         spA.setAttribute('data-conn','Spotify');
         if(spOn)ligados++;
       }
-      var total=btns.length+(spA?1:0);
+      var total=btns.length+(spA?1:0), comAcao=0, soChave=0;
+      btns.concat(spA?[spA]:[]).forEach(function(el){
+        var n=el.getAttribute('data-conn')||'';
+        if(el===spA)n='Spotify';
+        if(connConectado(n)===true){
+          if(connAcao(n)==='app')comAcao++; else soChave++;
+        }
+      });
       var txt=connEstado===null
         ?'Sem conexão com o servidor do Zeus — status real indisponível agora. Nada aqui é fingido: pareia no telefoninho ou tenta de novo.'
-        :ligados+' conectados de verdade no servidor (de '+total+' da lista). O resto está não conectado, sem fingir.';
+        :comAcao+' com ação no app e '+soChave+' só com chave configurada (de '+total+' da lista). Status real do servidor; o resto não está configurado.';
       var cc=document.getElementById('connCount'); if(cc)cc.textContent=txt+' ';
       var cm=document.getElementById('connMenuStatus');
       if(cm)cm.textContent=connEstado===null?'Sem conexão com o servidor'
-        :ligados+' conectados de verdade · status real do servidor';
+        :comAcao+' com ação no app · '+soChave+' só configurados';
       var sub=null;
       try{sub=document.querySelector?document.querySelector('#viewConectores .sheet-sub'):null;}catch(e){}
       if(sub&&sub.childNodes&&sub.childNodes.length>1){
@@ -1433,9 +1440,12 @@
     var teto=new Promise(function(res){setTimeout(function(){res(null);},6000);});
     return Promise.race([busca,teto]).then(function(d){
       if(d&&Array.isArray(d.conectores)){
-        connEstado={};
-        d.conectores.forEach(function(c){connEstado[c.id]=!!c.conectado;});
-      }else connEstado=null;
+        connEstado={}; connAcaoEstado={};
+        d.conectores.forEach(function(c){
+          connEstado[c.id]=!!c.conectado;
+          connAcaoEstado[c.id]=c.acao||'nenhuma';
+        });
+      }else{connEstado=null;connAcaoEstado={};}
       pintarConectores();
       return connEstado;
     });
