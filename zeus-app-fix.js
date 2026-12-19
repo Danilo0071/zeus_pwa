@@ -33,20 +33,42 @@
      assincrono do /tts era rejeitado pelo iOS (autoplay) e a falha
      era engolida calada. Desbloqueia o ELEMENTO no toque do
      telefoninho/mic com silencio mudo de 0,05s. */
-  var playerDesbloqueado=false;
+  var playerDesbloqueado=false, desbloqueandoPlayer=false;
+  /* v39 RAIZ mudo (Danilo 19/12 12:49, transcricao perfeita, voz zero):
+     1) tocarTts forcava audioSession 'play-and-record' no auto: a voz
+        saia no fone de ouvido, quase inaudivel (a propria previa
+        documenta isso e usa 'playback' falando). Agora TTS sempre
+        'playback' (alto-falante, ignora chavinha silencioso) e volta
+        pra 'play-and-record' so quando a fila acaba e segue ouvindo.
+     2) desbloquearPlayer punha muted=true no elemento COMPARTILHADO e
+        o limpar assincrono pausava/removia src sem conferir: se
+        pousasse depois do blob do TTS, matava a fala calada. Agora
+        silencio sem muted (wav vazio ja e mudo), limpar so se o src
+        ainda for o data:, e so marca desbloqueado apos play() resolver
+        (antes marcava antes e nunca retentava se o elemento faltasse).
+     3) Qualquer falha (403 token morto no restart, rede, play()
+        rejeitado, play() que nunca comeca) caia em silencio. Agora
+        cai pra voz do aparelho pt-BR grave: nunca mudo. */
   function desbloquearPlayer(){
-    if(playerDesbloqueado)return; playerDesbloqueado=true;
+    if(playerDesbloqueado||desbloqueandoPlayer)return;
     seguro('desbloquear-player',function(){
       var a=document.getElementById('vozPlayer'); if(!a)return;
-      var srcAntes=a.src;
-      a.muted=true;
-      a.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+      desbloqueandoPlayer=true;
+      var silencio='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+      try{a.setAttribute('playsinline','');}catch(e){}
+      a.src=silencio;
+      var limpar=function(){desbloqueandoPlayer=false;
+        try{if(a.src===silencio||a.currentSrc===silencio){
+          a.pause();a.removeAttribute('src');a.load();}}catch(e){}};
       var pr=a.play();
-      var limpar=function(){try{a.pause();a.muted=false;
-        if(srcAntes&&srcAntes.indexOf('blob:')===0)a.src=srcAntes;
-        else{a.removeAttribute('src');a.load();}}catch(e){}};
-      if(pr&&pr.then)pr.then(limpar).catch(function(){playerDesbloqueado=false;limpar();});
-      else limpar();
+      if(pr&&pr.then)pr.then(function(){playerDesbloqueado=true;limpar();})
+        .catch(function(){limpar();});
+      else{playerDesbloqueado=true;limpar();}
+      /* destrava tambem a voz do aparelho (fallback) dentro do gesto */
+      seguro('prime-synth',function(){
+        if(window.__zeusFixSpeakOrig&&window.SpeechSynthesisUtterance){
+          var u=new SpeechSynthesisUtterance(' '); u.volume=0; u.rate=10;
+          window.__zeusFixSpeakOrig(u);}});
     });
   }
   window.__zeusFixDesbloquearPlayer=desbloquearPlayer;
@@ -237,7 +259,9 @@
     (function proximo(){
       if(minhaGeracao!==geracaoTts)return; /* v31 calado: fila velha nao avanca */
       var atual=filaTts.shift();
-      if(!atual){tocandoTts=false;textoFalando='';return;}
+      if(!atual){tocandoTts=false;textoFalando='';
+        try{if(auto&&navigator.audioSession)navigator.audioSession.type='play-and-record';}catch(e){}
+        return;}
       textoFalando=String(atual.text||'');
       var avancou=false;
       function avancar(){if(avancou||minhaGeracao!==geracaoTts)return;avancou=true;proximo();}
@@ -248,7 +272,7 @@
           headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
           body:JSON.stringify({texto:txt,bravo:!!atual.bravo})})
         .then(function(r){if(!r.ok){var e=new Error('tts '+r.status);e.status=r.status;throw e;}return r.blob();})
-        .then(function(b){cacheTts[txt]=b;return b;});
+        .then(function(b){if(!b||!b.size)throw new Error('tts vazio');cacheTts[txt]=b;return b;});
       }
       /* v27: pre-busca o proximo pedaco ENQUANTO este toca: sem buraco
          de rede entre frases (era a voz lenta/agarrada). */
@@ -256,23 +280,44 @@
       baixarTts(chaveCache)
       .then(function(b){
         var a=document.getElementById('vozPlayer')||new Audio();
-        try{if(navigator.audioSession)navigator.audioSession.type=auto?'play-and-record':'playback';}catch(e){} /* v33 playback matava o mic/SR durante TTS: sem interim, sem barge-in */
+        try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} /* v39 alto-falante sempre: play-and-record = fone de ouvido inaudivel */
+        try{a.setAttribute('playsinline','');}catch(e){}
         a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
         try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
         a.playbackRate=atual.bravo?0.92:1.0; /* v34 natural; bravo grave/lento */
-        a.onplaying=function(){if(atual.onstart)atual.onstart({});};
+        var tocou=false;
+        a.onplaying=function(){tocou=true;if(atual.onstart)atual.onstart({});};
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
-        a.onerror=function(){if(atual.onerror)atual.onerror({error:'tts'});avancar();};
-        var p=a.play(); if(p&&p.catch)p.catch(function(){ultimoTts='';ultimoTtsTs=0;if(atual.onerror)atual.onerror({error:'play'});avancar();});
+        /* v39 watchdog: play() resolveu mas nunca comecou (mudo) ->
+           voz do aparelho neste pedaco, sem esperar o timeout da fila */
+        setTimeout(function(){
+          if(tocou||avancou||minhaGeracao!==geracaoTts)return;
+          if(a.currentTime>0&&!a.paused){tocou=true;return;}
+          ultimoTts='';ultimoTtsTs=0;
+          if(falarAparelho(atual.text,atual.bravo,function(){
+               if(atual.onend)atual.onend({});avancar();}))return;
+          if(atual.onerror)atual.onerror({error:'nao-tocou'});avancar();
+        },1600);
+        a.onerror=function(){
+          if(falarAparelho(atual.text,atual.bravo,function(){
+               if(atual.onend)atual.onend({});avancar();}))return;
+          if(atual.onerror)atual.onerror({error:'tts'});avancar();};
+        var p=a.play(); if(p&&p.catch)p.catch(function(){ultimoTts='';ultimoTtsTs=0;
+          if(falarAparelho(atual.text,atual.bravo,function(){
+               if(atual.onend)atual.onend({});avancar();}))return;
+          if(atual.onerror)atual.onerror({error:'play'});avancar();});
       })
       .catch(function(e){ultimoTts='';ultimoTtsTs=0;
-        /* v38: 403 = token morto no restart do bot. Antes: silencio
-           eterno. Agora reparea (caixinha codigo Telegram) e refala
-           o texto pendente ao parear. */
-        if(e&&e.status===403){textoPendenteFala=String(u&&u.text||atual.text||'');
+        /* v39: 403/rede/5xx nao e mais silencio: fala ja na voz do
+           aparelho e, se for 403, reparea em paralelo (sem refalar
+           dobrado depois: pendente so se o fallback tambem falhar). */
+        var falouFallback=falarAparelho(atual.text,atual.bravo,function(){
+          if(atual.onend)atual.onend({});avancar();});
+        if(e&&e.status===403){
+          if(!falouFallback)textoPendenteFala=String(u&&u.text||atual.text||'');
           seguro('tts-403-reparear',function(){reparearUmaVez();});}
-        if(atual.onerror)atual.onerror({error:'tts',status:e&&e.status});avancar();});
+        if(!falouFallback){if(atual.onerror)atual.onerror({error:'tts',status:e&&e.status});avancar();}});
     })();
   }
   /* v27 UMA VOZ SO: clipe gravado da previa (assets/voz-*.mp3, nem
@@ -289,8 +334,35 @@
       }
     },200);
   });
+  var speakOrig=null;
+  function falarAparelho(texto,bravo,aoTerminar){
+    /* v39 fallback: TTS servidor falhou/nao tocou -> voz do aparelho
+       pt-BR grave, volume cheio, alto-falante. Nunca mudo. */
+    var chamou=false;
+    function terminar(){if(!chamou){chamou=true;if(aoTerminar)aoTerminar();}}
+    try{
+      if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
+      try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+      var u=new SpeechSynthesisUtterance(String(texto||''));
+      u.lang='pt-BR'; u.volume=1; u.rate=bravo?0.92:0.98; u.pitch=bravo?0.55:0.75;
+      try{
+        var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
+        var pt=vozes.filter(function(v){return /^pt/i.test(v.lang||'');});
+        var masc=pt.filter(function(v){return /daniel|felipe|ricardo|jorge|masculin|male/i.test(v.name||'');})[0];
+        var naoFem=pt.filter(function(v){return !/maria|luciana|francisca|female|femin/i.test(v.name||'');})[0];
+        if(masc||naoFem||pt[0])u.voice=masc||naoFem||pt[0];
+      }catch(e){}
+      u.onend=terminar; u.onerror=terminar;
+      speakOrig(u);
+      setTimeout(terminar,4000+String(texto||'').length*110);
+      return true;
+    }catch(e){return false;}
+  }
+  window.__zeusFixFalarAparelho=falarAparelho;
   seguro('voz-unica',function(){
     if(!('speechSynthesis' in window))return;
+    speakOrig=window.speechSynthesis.speak.bind(window.speechSynthesis);
+    window.__zeusFixSpeakOrig=speakOrig;
     var cancelOrig=window.speechSynthesis.cancel.bind(window.speechSynthesis);
     window.speechSynthesis.cancel=function(){
       /* v35 RAIZ mudo: cancel limpava fila mas tocandoTts ficava true
@@ -308,7 +380,9 @@
       if(pareado()){tocarTts(u);return;}
       /* v38: sem parear era silencio sem aviso. Pede o codigo e
          fala a resposta assim que parear. */
-      textoPendenteFala=String(u.text||'');
+      var falouSemParear=falarAparelho(u.text,u.bravo,function(){
+        if(u.onend)u.onend({});});
+      textoPendenteFala=falouSemParear?'':String(u.text||'');
       pedirPareamento().then(function(ok){
         if(ok&&textoPendenteFala){var t=textoPendenteFala;textoPendenteFala='';
           tocarTts(Object.assign({},u,{text:t}));}
@@ -1271,7 +1345,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=38;
+  var ZEUS_FIX_VERSAO=39;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
