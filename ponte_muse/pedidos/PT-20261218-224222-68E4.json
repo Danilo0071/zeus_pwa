@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261218-224222-68E4",
+  "criado_em": "2026-12-18T22:42:22-03:00",
+  "criado_ts": 1797644542.683658,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial XLMUSDT #58 1797644542",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, XLMUSDT): ",
+  "dados": {
+    "simbolo": "XLMUSDT",
+    "qtd_executado": 1310.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.8557266500000007,
+    "fracao_restante": 0.5001907668828691,
+    "stop_usdt": 1.2184246928653184,
+    "evento": "parcial",
+    "ts": 1797644542,
+    "seq": 58
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
