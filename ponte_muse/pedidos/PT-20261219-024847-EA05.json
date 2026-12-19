@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-024847-EA05",
+  "criado_em": "2026-12-19T02:48:47-03:00",
+  "criado_ts": 1797659327.101127,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo AAVEUSDT #199 1797659327",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, AAVEUSDT): cerca prejuizo cedo -0,35R aperta stop -0,50R",
+  "dados": {
+    "simbolo": "AAVEUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -0.6542099250752,
+    "stop_usdt": -0.922752,
+    "r_usdt": 1.845504,
+    "motivo": "cerca prejuizo cedo -0,35R aperta stop -0,50R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797659327,
+    "seq": 199
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
