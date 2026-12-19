@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261218-234126-19FA",
+  "criado_em": "2026-12-18T23:41:26-03:00",
+  "criado_ts": 1797648086.388048,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial FIGHTUSDT #93 1797648086",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, FIGHTUSDT): ",
+  "dados": {
+    "simbolo": "FIGHTUSDT",
+    "qtd_executado": 2820.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.8550618203340004,
+    "fracao_restante": 0.5000886367665307,
+    "stop_usdt": 0.8983882322283283,
+    "evento": "parcial",
+    "ts": 1797648086,
+    "seq": 93
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
