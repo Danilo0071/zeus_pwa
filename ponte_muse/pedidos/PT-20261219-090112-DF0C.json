@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-090112-DF0C",
+  "criado_em": "2026-12-19T09:01:12-03:00",
+  "criado_ts": 1797681672.9803715,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XMRUSDT #36 1797681672",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XMRUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: XMRUSDT,ZECUSDT (armar plano na zona atual): SELL ONDOUSDT preco_demo 0.2219 zona 0.22202-0.22358 dist +0.05% | SELL ARBUSDT preco_demo 0.1",
+  "dados": {
+    "preco": null,
+    "simbolo": "XMRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: XMRUSDT,ZECUSDT (armar plano na zona atual): SELL ONDOUSDT preco_demo 0.2219 zona 0.22202-0.22358 dist +0.05% | SELL ARBUSDT preco_demo 0.1105 zona 0.110512-0.111288 dist +0.01%",
+    "job_id": "PLANO-XMRUSDT-1797681652",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797681672,
+    "seq": 36
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
