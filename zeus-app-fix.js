@@ -407,7 +407,16 @@
          chama tenta Donato de novo — mulher nunca, pt-PT nunca. */
       var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
       var masc=vozes.filter(function(v){return /^pt[-_]BR$/i.test(String(v.lang||'').trim())&&/felipe|ricardo|jorge|ant[oô]nio|daniel|luciano|marcos|paulo|carlos|fernando/i.test(v.name||'')&&!/luciana|maria|francisca|camila|vit[oó]ria|fernanda|juliana|aline|raquel|joana/i.test(v.name||'');})[0]; /* v50 Daniel so entra se lang pt-BR exato; pt-PT fora, feminina fora */
-      if(!masc)return false;
+      if(!masc){
+        /* v51 WKWebView: getVoices() vazio no 1o uso nao e ausencia de
+           voz; espera voiceschanged 1,2s e tenta 1x (antes: mudo seco) */
+        if(!window.__zeusVozEsperou){window.__zeusVozEsperou=true;
+          var tentou=false;
+          var retry=function(){if(tentou)return;tentou=true;
+            if(!falarAparelho(texto,bravo,aoTerminar))terminar();};
+          try{window.speechSynthesis.onvoiceschanged=retry;}catch(e){}
+          setTimeout(retry,1200); return true;}
+        return false;}
       u.voice=masc;
       u.onend=terminar; u.onerror=terminar;
       speakOrig(u);
@@ -1452,7 +1461,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=50;
+  var ZEUS_FIX_VERSAO=51;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
