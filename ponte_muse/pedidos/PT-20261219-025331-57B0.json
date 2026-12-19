@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261219-025331-57B0",
+  "criado_em": "2026-12-19T02:53:31-03:00",
+  "criado_ts": 1797659611.0162804,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven POWERUSDT #200 1797659611",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, POWERUSDT): ",
+  "dados": {
+    "simbolo": "POWERUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 1.1669985122359998,
+    "stop_usdt": 0.3755598,
+    "r_usdt": 3.755598,
+    "pico_pnl": 1.166999,
+    "evento": "breakeven",
+    "ts": 1797659611,
+    "seq": 200
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
