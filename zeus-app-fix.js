@@ -1497,18 +1497,25 @@
   }
   function usarConector(nome){
     seguro('conector-usar',function(){
-      if(nome==='Spotify'){mostrarCaixaSpotify('Spotify conectado ✓','Caixa ativa');
+      var ac=connAcao(nome), nomeCurto=(nome==='Binance demo'?'Binance':nome);
+      if(ac!=='app'){
+        bolha('zeus',(ac==='interno')
+          ?nome+' está com a chave configurada no servidor, Danilo. Uso interno do bot; sem ação nesta tela ainda.'
+          :nome+' está só com a chave configurada no servidor, Danilo. Sem ação no app ainda.');
+        return;
+      }
+      if(nomeCurto==='Spotify'){mostrarCaixaSpotify('Spotify conectado ✓','Caixa ativa');
         bolha('zeus','Spotify conectado de verdade, Danilo. Caixa aqui embaixo: fala "toca o CD do Amado Batista" ou usa volume, pular e pausar.');return;}
-      if(nome==='Relógio/data'){
+      if(nomeCurto==='Relógio/data'){
         var agora=new Date();
         bolha('zeus','Agora são '+agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})
           +' de '+agora.toLocaleDateString('pt-BR')+', Danilo. Relógio de verdade, aqui dentro.');return;}
-      if(nome==='Binance'){atualizarTrade();
+      if(nomeCurto==='Binance'){atualizarTrade();
         bolha('zeus','Binance demo conectada pelo bot, Danilo. O card do trade aqui embaixo é o painel real, atualizado sozinho.');return;}
-      if(nome==='Telegram'){bolha('zeus','Telegram conectado de verdade: sou eu, @zeus_bunker_danilo_bot, rodando no servidor. Fala comigo lá ou aqui, é o mesmo Zeus.');return;}
-      if(nome==='Busca na web'){bolha('zeus','Busca conectada de verdade. Pergunta qualquer coisa que eu pesquiso e te respondo na hora.');return;}
-      if(nome==='Clima'){bolha('zeus','Clima conectado. Pergunta "como tá o tempo em Ipatinga" que eu te falo.');return;}
-      bolha('zeus',nome+' conectado de verdade no meu servidor, Danilo. '+(CONN_USO[nome]||'Já está funcionando, sem logar de novo.'));
+      if(nomeCurto==='Telegram'){bolha('zeus','Telegram conectado de verdade: sou eu, @zeus_bunker_danilo_bot, rodando no servidor. Fala comigo lá ou aqui, é o mesmo Zeus.');return;}
+      if(nomeCurto==='Busca na web'){bolha('zeus','Busca conectada de verdade. Pergunta qualquer coisa que eu pesquiso e te respondo na hora.');return;}
+      if(nomeCurto==='Clima'){bolha('zeus','Clima conectado. Pergunta "como tá o tempo em Ipatinga" que eu te falo.');return;}
+      bolha('zeus',nome+' configurado no servidor, Danilo. Ação real disponível aqui no app.');
     });
   }
   /* v28 RAIZ do conector mentiroso (teste 18:44): o HTML da previa ja
