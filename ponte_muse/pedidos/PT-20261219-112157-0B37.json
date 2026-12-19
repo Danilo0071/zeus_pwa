@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-112157-0B37",
+  "criado_em": "2026-12-19T11:21:57-03:00",
+  "criado_ts": 1797690117.225107,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LDOUSDT #70 1797690117",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LDOUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2: BUY LDOUSDT preco_demo 0.2228 zona 0.218-0.221 dist +0.81%",
+  "dados": {
+    "preco": null,
+    "simbolo": "LDOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2: BUY LDOUSDT preco_demo 0.2228 zona 0.218-0.221 dist +0.81%",
+    "job_id": "PLANO-LDOUSDT-1797690095",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797690117,
+    "seq": 70
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
