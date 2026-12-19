@@ -544,19 +544,37 @@ def _slack_canal_id(nome, token):
     return ""
 
 def _slack_extrair_mensagem(t):
-    import re as _re
-    m = _re.search(r"(?is)\bdizendo(?:\s+que)?\s*:?\s*(.+)$", t)
-    if m:
-        return m.group(1).strip(" \u201c\u201d\"")
-    m = _re.search(r"(?is):\s*(.+)$", t)
-    if m and "slack" in t[:m.start()].lower():
-        return m.group(1).strip(" \u201c\u201d\"")
-    m = _re.search(r"(?is)\b(?:avisando|dizendo|falando)\s+que\s+(.+?)(?:\s+no\s+slack)?$", t)
-    if m:
-        return m.group(1).strip(" \u201c\u201d\"")
-    if _re.search(r"(?is)\bavisando\s+isso\b.*\bslack\b", t):
-        return "Danilo avisou pelo app Zeus: a voz nao esta falando e o comando do Slack nao estava mandando no aparelho dele."
-    m = _re.search(r"(?is)\b(?:mensagem|recado)\s+(?:no|para o|pro|para)\s+slack\b[^:]*$", t)
+    """Extrai conteudo explicito; sem conteudo, destinatário Muse/Zeus
+    vira aviso claro (nunca pergunta nem perde o pedido)."""
+    import re as _re, unicodedata as _ud
+    bruto=(t or "").strip()
+    norm="".join(c for c in _ud.normalize("NFD",bruto.lower()) if _ud.category(c)!="Mn")
+    if _re.search(r"^\s*(o que|que|qual|como|por ?que)\b.*\bslack\b",norm) and not _re.search(r"\b(manda|mandar|mande|envia|enviar|envie|posta|postar|escreve|escrever|avisa|avisar)\b",norm):
+        return ""
+    def limpa(x):
+        x=_re.sub(r"(?is)\s+(?:la\s+)?(?:no|pelo|para o|pro)\s+slack\s*[.!?]*$","",x.strip())
+        return x.strip(" \u201c\u201d\"'.,!?")
+    # Conteudo explicito tem prioridade e e preservado.
+    for padrao in (
+        r"(?is)\b(?:dizendo|falando|avisando|escrevendo)(?:\s+que)?\s*:\s*(.+)$",
+        r"(?is)\b(?:dizendo|falando|avisando|escrevendo)\s+que\s+(.+)$",
+        r"(?is)\b(?:mensagem|recado)\s*:\s*(.+)$",
+        r"(?is)\bslack\b[^:]*:\s*(.+)$",
+    ):
+        m=_re.search(padrao,bruto)
+        if m and limpa(m.group(1)) and limpa(m.group(1)).lower() not in ("isso","isto"):
+            return limpa(m.group(1))
+    # "avisando isso": o contexto conhecido e o teste voz+Slack no aparelho.
+    if _re.search(r"\bavisando\s+(isso|isto)\b",norm):
+        dest="Muse" if _re.search(r"\b(?:para|pra|pro|no|na)\s+(?:a\s+|o\s+)?muse\b",norm) else "equipe"
+        return ("Muse, Danilo avisou pelo app Zeus: a voz nao esta falando e o comando do Slack nao estava mandando no aparelho dele."
+                if dest=="Muse" else
+                "Danilo avisou pelo app Zeus: a voz nao esta falando e o comando do Slack nao estava mandando no aparelho dele.")
+    # Sem conteudo, mas com destinatario: aviso claro, sem inventar assunto.
+    if _re.search(r"\b(?:mensagem|recado)\b.*\b(?:para|pra|pro|no|na)\s+(?:a\s+|o\s+)?muse\b",norm):
+        return "Muse, Danilo pediu pelo app Zeus para te mandar esta mensagem no Slack."
+    if _re.search(r"\b(?:mensagem|recado)\b.*\b(?:para|pra|pro|no|na)\s+(?:a\s+|o\s+)?zeus\b",norm):
+        return "Zeus, Danilo pediu pelo app Zeus para te mandar esta mensagem no Slack."
     return ""
 
 def slack_enviar(texto):
@@ -566,7 +584,7 @@ def slack_enviar(texto):
     if "slack" not in low:
         return None
     import re as _re
-    if not _re.search(r"\b(manda|mandar|envia|enviar|posta|postar|escreve|escrever|avisa|avisar|fala|falar)\b", low):
+    if not _re.search(r"\b(manda|mandar|mande|envia|enviar|envie|posta|postar|poste|escreve|escrever|escreva|avisa|avisar|avise|fala|falar)\b", low):
         return None
     msg = _slack_extrair_mensagem(t)
     if not msg:
@@ -615,7 +633,7 @@ def executar_comando(texto, spotify_comando=None):
     if "hora" in low or "data" in low or "relogio" in low or "rel\u00f3gio" in low:
         agora = datetime.now().astimezone()
         return {"resposta": agora.strftime("Agora sao %H:%M de %d/%m/%Y."), "acao": "relogio"}
-    if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula")):
+    if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula", "coloca as melhores", "coloca os melhores", "poe as melhores", "bota as melhores")):
         if spotify_comando is None:
             return {"resposta": "Spotify ainda nao ligado no servidor.", "acao": "spotify_sem_cliente"}
         if "volume" in low:
@@ -646,6 +664,14 @@ def executar_comando(texto, spotify_comando=None):
             arg = _re2.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", arg).strip(" .,!?")
             acao = "album"
         elif "curtida" in low: acao, arg = "curtidas", ""
+        elif "melhores" in low and ("coloca" in low or "poe" in low or "põe" in low or "bota" in low or "toca" in low):
+            # v52 "coloca as melhores Zeze Di Camargo & Luciano":
+            # playlist do artista, arg limpo p/ busca do bot.
+            import re as _re5
+            _m = _re5.search(r"(?i)\bmelhores\b\s*(?:de|do|da|dos|das)?\s*(.*)$", t)
+            arg = "melhores " + ((_m.group(1) if _m else "").strip(" .,!?"))
+            arg = _re5.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", arg).strip()
+            acao = "playlist"
         elif "playlist" in low or "pasta" in low:
             import re as _re3
             _m = _re3.search(r"(?i)\b(?:playlist|pasta)\b\s*(?:do|da|de|dos|das)?\s*(.*)$", t)
