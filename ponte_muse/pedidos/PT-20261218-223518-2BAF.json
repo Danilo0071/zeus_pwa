@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-223518-2BAF",
+  "criado_em": "2026-12-18T22:35:18-03:00",
+  "criado_ts": 1797644118.6910293,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BANKUSDT #53 1797644118",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BANKUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2: SELL BANKUSDT preco_demo 0.01176 zona 0.0116591-0.0117409 dist +0.16%",
+  "dados": {
+    "preco": null,
+    "simbolo": "BANKUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2: SELL BANKUSDT preco_demo 0.01176 zona 0.0116591-0.0117409 dist +0.16%",
+    "job_id": "PLANO-BANKUSDT-1797644098",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797644118,
+    "seq": 53
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
