@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261218-210829-D473",
+  "criado_em": "2026-12-18T21:08:29-03:00",
+  "criado_ts": 1797638909.8004725,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven SKYAIUSDT #4 1797638909",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, SKYAIUSDT): ",
+  "dados": {
+    "simbolo": "SKYAIUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.78613434,
+    "stop_usdt": 0.375564,
+    "r_usdt": 3.75564,
+    "pico_pnl": 0.786134,
+    "evento": "breakeven",
+    "ts": 1797638909,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
