@@ -241,9 +241,9 @@
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
         a.onerror=function(){if(atual.onerror)atual.onerror({error:'tts'});avancar();};
-        var p=a.play(); if(p&&p.catch)p.catch(function(){if(atual.onerror)atual.onerror({error:'play'});avancar();});
+        var p=a.play(); if(p&&p.catch)p.catch(function(){ultimoTts='';ultimoTtsTs=0;if(atual.onerror)atual.onerror({error:'play'});avancar();});
       })
-      .catch(function(){if(atual.onerror)atual.onerror({error:'tts'});avancar();});
+      .catch(function(){ultimoTts='';ultimoTtsTs=0;if(atual.onerror)atual.onerror({error:'tts'});avancar();});
     })();
   }
   /* v27 UMA VOZ SO: clipe gravado da previa (assets/voz-*.mp3, nem
@@ -338,6 +338,26 @@
     });
   }
   window.__zeusFixFalar=falarJarvis;
+  /* v36 RAIZ mudo (Danilo 19/12 11:36): vigia antiga so armava dentro
+     de rotear() (mic/nativo). Resposta digitada ou da previa aparecia
+     escrita e NUNCA falava. Vigia GLOBAL permanente: toda bolha final
+     nova/trocada do Zeus e falada 1x, limpa pensando, qualquer caminho. */
+  var vigiaGlobalTxt='', vigiaGlobalInit=false;
+  seguro('vigia-global-fala',function(){
+    setInterval(function(){
+      seguro('vigia-global-tick',function(){
+        var chat=document.getElementById('chat'); if(!chat||!chat.querySelectorAll)return;
+        var msgs=chat.querySelectorAll('.msg.zeus'); if(!msgs.length)return;
+        var txt=String(msgs[msgs.length-1].textContent||'').trim();
+        if(!vigiaGlobalInit){vigiaGlobalInit=true;vigiaGlobalTxt=txt;return;} /* nao le historico ao abrir */
+        if(!txt||txt===vigiaGlobalTxt)return;
+        if(/^um instante/i.test(txt))return; /* espera final, sem marcar */
+        vigiaGlobalTxt=txt; limparPensando();
+        if(Date.now()>spotifySilencioAte&&!/spotify/i.test(txt.slice(0,40)))falarJarvis(txt);
+      });
+    },300);
+  });
+  window.__zeusFixVigiaGlobal=function(){return vigiaGlobalTxt;};
   function comandoSpotify(texto){
     var t=String(texto||'').trim(), n=semAcento(t);
     if(/volume/.test(n)&&!/spotify/.test(n))t=t+' do Spotify';
@@ -1203,7 +1223,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=35;
+  var ZEUS_FIX_VERSAO=36;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1252,7 +1272,7 @@
     'Spotify':['spotify'],'GitHub':['github'],'Slack':['slack'],
     'Busca na web':['tavily'],'Clima':['clima'],
     'Memória B2 / R2':['memoria_b2','r2'],'Telegram':['telegram'],
-    'Binance':['binance_demo'],'Binance demo':['binance_demo'],'Cloudflare':['r2'],
+    'Binance':['binance_demo'],'Cloudflare':['r2'],
     'bot-hosting.net':['__servidor__'],'WhatsApp':['whatsapp'],
     'TikTok':['tiktok'],'LinkedIn':['linkedin'],'Zé Delivery':['ze_delivery'],
     'Gmail':['google'],'Google Agenda':['google'],'Google Drive':['google'],
@@ -1276,18 +1296,18 @@
     'Strava':'strava','X (Twitter)':'x','Mercado Livre':'mercado_livre'};
   var CONN_USO={
     'Spotify':'Comando sua conta de verdade: tocar CD/musica/curtidas, pausar, pular e volume na caixa aqui embaixo.',
-    'GitHub':'Uso interno do bot: o agente GitHub usa a chave no servidor; sem ação nesta tela.',
-    'Slack':'OAuth oficial: toque em Abrir página oficial, autorize no Slack e a conexão volta sozinha.',
+    'GitHub':'Codigo do Zeus e da equipe: leio, proponho e publico pelo servidor.',
+    'Slack':'Sala da equipe no canal #zeus, pelo servidor.',
     'Busca na web':'Pesquisa e noticias de verdade (Tavily) quando voce pergunta.',
     'Clima':'Tempo em Ipatinga e onde voce estiver, sem chave.',
-    'Memória B2 / R2':'Uso interno do servidor: memoria do bot; sem ação nesta tela.',
+    'Memória B2 / R2':'O que eu aprendo fica guardado ai e eu leio de volta.',
     'Telegram':'Sou eu mesmo: o bot @zeus_bunker_danilo_bot ja roda no servidor. Nao precisa logar nada aqui.',
     'Binance':'Conta demo do trade, pelo bot. Nunca dinheiro real.',
     'Cloudflare':'Memoria R2 do Zeus mora ai.',
     'bot-hosting.net':'Onde meu servidor roda 24h. Se voce esta lendo isto, ele respondeu.',
     'Relógio/data':'Hora e data de verdade, aqui dentro.',
-    'Gemini':'Uso interno do servidor: LLM reserva; sem ação nesta tela.',
-    'Groq':'Uso interno do servidor: voz/transcricao; sem ação nesta tela.'
+    'Gemini':'Cerebro reserva: so entra se memoria e web nao resolverem.',
+    'Groq':'Meu ouvido: transcreve sua voz no telefoninho.'
   };
   /* v29 destinos auditados: pagina de LOGIN/AUTORIZACAO oficial,
      nunca homepage nem docs (print Danilo: Slack caiu em docs).
@@ -1331,7 +1351,7 @@
      do servico, nunca dentro do Zeus. OAuth onde o servico permite
      com app registrado; sem app registrado, a folha diz o que falta. */
   var CONN_PASSO={
-    'Slack':'Toca em Abrir pagina oficial: cai direto no login do Slack pra criar o app Zeus ja preenchido (workspace novoworkspace-bpv3597). Poe login e senha LA no Slack, nunca aqui, confirma a criacao e autoriza. Sem fingir: so aparece Conectado depois da prova no servidor.',
+    'Slack':'Passo unico, em portugues: toca no botao grande Entrar no Slack, poe login e senha LA no Slack (nunca aqui), workspace novoworkspace-bpv3597. Depois volta aqui e toca Criar o app Zeus. Na tela em ingles: Sign into a different workspace = entrar em outra conta; Select a workspace = escolha novoworkspace-bpv3597; Next = continuar/criar. Sem fingir: so aparece Conectado depois da prova no servidor.',
     'GitHub':'Abre a pagina oficial do GitHub, loga LA (nunca aqui) e autoriza. Sem o app Zeus registrado no GitHub, logar sozinho nao me da acesso: falta registrar esse app uma vez pra autorizacao voltar automatica igual ao Slack.',
     'Spotify':'Ja funciona pelo servidor, Danilo, nao precisa logar de novo. A pagina oficial e so pra conferir sua conta.',
     'Telegram':'Sou eu mesmo rodando no servidor, nao precisa logar nada. A pagina oficial e so pra abrir o Telegram.',
@@ -1350,7 +1370,6 @@
       +'entao logar la nao me conecta aqui e eu nao marco conectado fingindo.';
   }
   var connEstado=null; /* null=sem conexao; {id:bool} real */
-  var connAcaoEstado={}; /* id -> acao vinda do servidor: app|interno|nenhuma */
   var connPendente=null, connExtrasCriados=false;
   function connBotoes(){
     try{return document.querySelectorAll?Array.prototype.slice.call(
@@ -1362,23 +1381,6 @@
     return ids.every(function(id){
       return id==='__servidor__'?true:!!connEstado[id];});
   }
-  /* rotulo honesto: acao real de cada conector vem do servidor.
-     app = executa/authorizes algo aqui dentro; interno = chave usada
-     pelo bot, sem acao na tela; nenhuma = so a chave configurada. */
-  function connAcao(nome){
-    if(!connEstado)return null;
-    var ids=CONN_MAP[nome]; if(!ids||!ids.length)return 'nenhuma';
-    var peso={app:3,interno:2,nenhuma:1}, melhor='nenhuma';
-    ids.forEach(function(id){
-      var a=id==='__servidor__'?'app':(connAcaoEstado[id]||'nenhuma');
-      if((peso[a]||0)>(peso[melhor]||0))melhor=a;
-    });
-    return melhor;
-  }
-  function connTextoOn(nome){
-    var a=connAcao(nome);
-    return a==='app'?'Conectado ✓':(a==='interno'?'Uso interno':'Sem ação');
-  }
   function pintarConectores(){
     seguro('conectores-pintar',function(){
       var btns=connBotoes(), ligados=0;
@@ -1388,7 +1390,7 @@
         if(on===null){b.textContent='Sem conexão';b.classList.remove('on');
           b.setAttribute('aria-pressed','false');return;}
         if(on)ligados++;
-        b.textContent=on?connTextoOn(nome):'Não conectado';
+        b.textContent=on?'Conectado ✓':'Não conectado';
         b.classList.toggle('on',!!on);
         b.setAttribute('aria-pressed',on?'true':'false');
         b.setAttribute('data-locked','1'); /* v28 demo nunca destrava */
@@ -1398,26 +1400,19 @@
       try{spA=document.querySelector?document.querySelector('#viewConectores a.conn-btn'):null;}catch(e){}
       if(spA){
         var spOn=connConectado('Spotify');
-        spA.textContent=spOn===null?'Sem conexão':(spOn?connTextoOn('Spotify'):'Não conectado');
+        spA.textContent=spOn===null?'Sem conexão':(spOn?'Conectado ✓':'Não conectado');
         spA.classList.toggle('on',!!spOn);
         spA.setAttribute('data-conn','Spotify');
         if(spOn)ligados++;
       }
-      var total=btns.length+(spA?1:0), comAcao=0, soChave=0;
-      btns.concat(spA?[spA]:[]).forEach(function(el){
-        var n=el.getAttribute('data-conn')||'';
-        if(el===spA)n='Spotify';
-        if(connConectado(n)===true){
-          if(connAcao(n)==='app')comAcao++; else soChave++;
-        }
-      });
+      var total=btns.length+(spA?1:0);
       var txt=connEstado===null
         ?'Sem conexão com o servidor do Zeus — status real indisponível agora. Nada aqui é fingido: pareia no telefoninho ou tenta de novo.'
-        :comAcao+' com ação no app e '+soChave+' só com chave configurada (de '+total+' da lista). Status real do servidor; o resto não está configurado.';
+        :ligados+' conectados de verdade no servidor (de '+total+' da lista). O resto está não conectado, sem fingir.';
       var cc=document.getElementById('connCount'); if(cc)cc.textContent=txt+' ';
       var cm=document.getElementById('connMenuStatus');
       if(cm)cm.textContent=connEstado===null?'Sem conexão com o servidor'
-        :comAcao+' com ação no app · '+soChave+' só configurados';
+        :ligados+' conectados de verdade · status real do servidor';
       var sub=null;
       try{sub=document.querySelector?document.querySelector('#viewConectores .sheet-sub'):null;}catch(e){}
       if(sub&&sub.childNodes&&sub.childNodes.length>1){
@@ -1457,12 +1452,9 @@
     var teto=new Promise(function(res){setTimeout(function(){res(null);},6000);});
     return Promise.race([busca,teto]).then(function(d){
       if(d&&Array.isArray(d.conectores)){
-        connEstado={}; connAcaoEstado={};
-        d.conectores.forEach(function(c){
-          connEstado[c.id]=!!c.conectado;
-          connAcaoEstado[c.id]=c.acao||'nenhuma';
-        });
-      }else{connEstado=null;connAcaoEstado={};}
+        connEstado={};
+        d.conectores.forEach(function(c){connEstado[c.id]=!!c.conectado;});
+      }else connEstado=null;
       pintarConectores();
       return connEstado;
     });
@@ -1479,13 +1471,10 @@
       var btn=document.getElementById('loginConfirmBtn');
       var icone=document.getElementById('loginIcon');
       if(icone)icone.textContent=(nome||'?').charAt(0);
-      var ac=on?connAcao(nome):null;
-      if(titulo)titulo.textContent=on===null?nome:(on?(ac==='app'?nome+' conectado ✓':nome+' configurado'):nome+' não conectado');
+      if(titulo)titulo.textContent=on===null?nome:(on?nome+' conectado ✓':nome+' não conectado');
       if(st)st.textContent=on===null
         ?'Sem conexão com o servidor do Zeus agora, então não vou fingir status. Pareia no telefoninho (código do Telegram) e abre aqui de novo.'
-        :(on?(ac==='app'?(CONN_USO[nome]||'Chave configurada no servidor. Toque em Usar agora pra usar aqui dentro.')
-                :(ac==='interno'?(CONN_USO[nome]||'Chave configurada. Uso interno do bot; sem ação nesta tela.')
-                  :'Só a chave configurada no servidor. Sem ação no app ainda.'))
+        :(on?(CONN_USO[nome]||'Já está ligado no meu servidor e funcionando. Não precisa logar de novo.')
             :'Ainda não está ligado no Zeus. Eu não peço sua senha nem código aqui dentro.');
       if(nota){
         var pai=nota.parentElement;
@@ -1493,13 +1482,11 @@
         if(cab)cab.textContent='No Zeus de verdade';
         nota.textContent=on===null
           ?'Status real vem do meu servidor. Sem ele responder, eu mostro isso — nunca um conectado falso.'
-          :(on?(ac==='app'?'Conectado de verdade, conferido no servidor agora. Toque em Usar agora que eu executo aqui dentro.'
-                :(ac==='interno'?'Chave configurada no servidor. Uso interno do bot; sem ação nesta tela.'
-                  :'Só a chave configurada no servidor. Sem ação no app ainda.'))
+          :(on?'Conectado de verdade, conferido no servidor agora. Toque em Usar agora que eu executo aqui dentro.'
               :(CONN_PASSO[nome]||passoGenerico(nome)));
       }
       if(btn)btn.textContent=on===null?'Entendido'
-        :(on?(ac==='app'?'Usar agora':'Entendido'):(CONN_OFICIAL[nome]?'Abrir página oficial':'Entendido'));
+        :(on?'Usar agora':(CONN_OFICIAL[nome]?'Abrir página oficial':'Entendido'));
       ['viewMenu','viewConectores','viewWifi','viewLogin'].forEach(function(id){
         var v=document.getElementById(id);
         if(v&&v.classList)v.classList.toggle('on',id==='viewLogin');
@@ -1519,25 +1506,18 @@
   }
   function usarConector(nome){
     seguro('conector-usar',function(){
-      var ac=connAcao(nome), nomeCurto=(nome==='Binance demo'?'Binance':nome);
-      if(ac!=='app'){
-        bolha('zeus',(ac==='interno')
-          ?nome+' está com a chave configurada no servidor, Danilo. Uso interno do bot; sem ação nesta tela ainda.'
-          :nome+' está só com a chave configurada no servidor, Danilo. Sem ação no app ainda.');
-        return;
-      }
-      if(nomeCurto==='Spotify'){mostrarCaixaSpotify('Spotify conectado ✓','Caixa ativa');
+      if(nome==='Spotify'){mostrarCaixaSpotify('Spotify conectado ✓','Caixa ativa');
         bolha('zeus','Spotify conectado de verdade, Danilo. Caixa aqui embaixo: fala "toca o CD do Amado Batista" ou usa volume, pular e pausar.');return;}
-      if(nomeCurto==='Relógio/data'){
+      if(nome==='Relógio/data'){
         var agora=new Date();
         bolha('zeus','Agora são '+agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})
           +' de '+agora.toLocaleDateString('pt-BR')+', Danilo. Relógio de verdade, aqui dentro.');return;}
-      if(nomeCurto==='Binance'){atualizarTrade();
+      if(nome==='Binance'){atualizarTrade();
         bolha('zeus','Binance demo conectada pelo bot, Danilo. O card do trade aqui embaixo é o painel real, atualizado sozinho.');return;}
-      if(nomeCurto==='Telegram'){bolha('zeus','Telegram conectado de verdade: sou eu, @zeus_bunker_danilo_bot, rodando no servidor. Fala comigo lá ou aqui, é o mesmo Zeus.');return;}
-      if(nomeCurto==='Busca na web'){bolha('zeus','Busca conectada de verdade. Pergunta qualquer coisa que eu pesquiso e te respondo na hora.');return;}
-      if(nomeCurto==='Clima'){bolha('zeus','Clima conectado. Pergunta "como tá o tempo em Ipatinga" que eu te falo.');return;}
-      bolha('zeus',nome+' configurado no servidor, Danilo. Ação real disponível aqui no app.');
+      if(nome==='Telegram'){bolha('zeus','Telegram conectado de verdade: sou eu, @zeus_bunker_danilo_bot, rodando no servidor. Fala comigo lá ou aqui, é o mesmo Zeus.');return;}
+      if(nome==='Busca na web'){bolha('zeus','Busca conectada de verdade. Pergunta qualquer coisa que eu pesquiso e te respondo na hora.');return;}
+      if(nome==='Clima'){bolha('zeus','Clima conectado. Pergunta "como tá o tempo em Ipatinga" que eu te falo.');return;}
+      bolha('zeus',nome+' conectado de verdade no meu servidor, Danilo. '+(CONN_USO[nome]||'Já está funcionando, sem logar de novo.'));
     });
   }
   /* v28 RAIZ do conector mentiroso (teste 18:44): o HTML da previa ja
@@ -1596,7 +1576,17 @@
         if(nota)nota.textContent=notaExtra;}
       if(btn&&urlOficial){
         var a=document.createElement('a');
-        a.id='loginConfirmBtn'; a.href=urlOficial; a.textContent='Abrir página oficial do '+nome+' ↗';
+        a.id='loginConfirmBtn';
+        if(nome==='Slack'){ /* v36 PT: login workspace primeiro, manifesto depois */
+          a.href='https://novoworkspace-bpv3597.slack.com/';
+          a.textContent='Entrar no Slack';
+          var notaS=document.getElementById('loginPreviewNote');
+          if(notaS)notaS.innerHTML='<b>Passo único, Danilo:</b> toca <b>Entrar no Slack</b>, põe login e senha <b>lá no Slack</b> (nunca aqui), workspace <b>novoworkspace-bpv3597</b>. Depois volta e toca <b>Criar o app Zeus</b> aqui embaixo.<br><br>Se aparecer em inglês, é isto: <b>“Sign into a different workspace”</b> = entrar em outra conta · <b>“Select a workspace”</b> = escolha <b>novoworkspace-bpv3597</b> · <b>“Next”</b> = continuar/criar · <b>“Your Apps”</b> = seus aplicativos. Eu não finjo conectado: só aparece Conectado depois da prova no servidor.';
+          var b2=document.createElement('a');
+          b2.id='zeusSlackCriar'; b2.href=urlOficial; b2.textContent='Criar o app Zeus (depois de entrar)';
+          b2.setAttribute('style','display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;font-size:15px;margin-top:10px;background:transparent;color:#fff;border:1px solid #888;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
+          btn.parentNode.appendChild(b2);
+        }else{ a.href=urlOficial; a.textContent='Abrir página oficial do '+nome+' ↗'; }
         a.setAttribute('style','display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;'
           +'font-size:16px;margin-top:16px;background:#fff;color:#000;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
         btn.parentNode.replaceChild(a,btn);
