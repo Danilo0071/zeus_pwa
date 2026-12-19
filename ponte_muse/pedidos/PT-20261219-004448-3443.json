@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-004448-3443",
+  "criado_em": "2026-12-19T00:44:48-03:00",
+  "criado_ts": 1797651888.5056071,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BANUSDT #131 1797651888",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BANUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: BANUSDT,FIGHTUSDT (armar plano na zona atual): SELL POWERUSDT preco_demo 0.11952 zona 0.11958-0.12042 dist +0.05% | SELL AKEUSDT preco_demo",
+  "dados": {
+    "preco": null,
+    "simbolo": "BANUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: BANUSDT,FIGHTUSDT (armar plano na zona atual): SELL POWERUSDT preco_demo 0.11952 zona 0.11958-0.12042 dist +0.05% | SELL AKEUSDT preco_demo 0.0005544 zona 0.0005979-0.0006021 dist +7.85%",
+    "job_id": "PLANO-BANUSDT-1797651866",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797651888,
+    "seq": 131
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
