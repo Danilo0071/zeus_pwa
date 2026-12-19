@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261219-015756-A43B",
+  "criado_em": "2026-12-19T01:57:56-03:00",
+  "criado_ts": 1797656276.4200609,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop KAVAUSDT #173 1797656276",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, KAVAUSDT): STOP_LOSS — pnl líquido -2.2707 <= stop -1.8797 USDT",
+  "dados": {
+    "simbolo": "KAVAUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -2.2707 <= stop -1.8797 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -2.270659106,
+    "preco_saida": 0.02618,
+    "qtd": 12031.0,
+    "evento": "stop",
+    "ts": 1797656276,
+    "seq": 173
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
