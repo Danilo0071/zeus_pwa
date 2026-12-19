@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-220640-F38C",
+  "criado_em": "2026-12-18T22:06:40-03:00",
+  "criado_ts": 1797642400.385041,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BCHUSDT #33 1797642400",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BCHUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: BCHUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "BCHUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: BCHUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-BCHUSDT-1797642391",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797642400,
+    "seq": 33
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
