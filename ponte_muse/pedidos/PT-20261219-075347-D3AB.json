@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261219-075347-D3AB",
+  "criado_em": "2026-12-19T07:53:47-03:00",
+  "criado_ts": 1797677627.812944,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop XMRUSDT #332 1797677627",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, XMRUSDT): STOP_LOSS — pnl líquido -2.2497 <= stop -1.8761 USDT",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -2.2497 <= stop -1.8761 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -2.249652672247963,
+    "preco_saida": 360.33083333,
+    "qtd": 0.873,
+    "evento": "stop",
+    "ts": 1797677627,
+    "seq": 332
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
