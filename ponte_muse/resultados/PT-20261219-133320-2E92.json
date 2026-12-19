@@ -1,0 +1,12 @@
+{
+  "job_id": "PT-20261219-133320-2E92",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "LINKUSDT"
+    },
+    "motivo": "plano manual zona 7.7-7.8",
+    "destravar": true
+  }
+}
