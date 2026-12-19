@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261218-213339-46B7",
+  "criado_em": "2026-12-18T21:33:39-03:00",
+  "criado_ts": 1797640419.4245107,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven BCHUSDT #10 1797640419",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, BCHUSDT): ",
+  "dados": {
+    "simbolo": "BCHUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.8423757875791551,
+    "stop_usdt": 0.3634159,
+    "r_usdt": 3.634159,
+    "pico_pnl": 0.842376,
+    "evento": "breakeven",
+    "ts": 1797640419,
+    "seq": 10
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
