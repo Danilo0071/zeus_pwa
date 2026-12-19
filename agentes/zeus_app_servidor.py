@@ -1148,6 +1148,28 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             # exigindo o app pareado.
             if rota.path == "/conectores":
                 return self._json({"conectores": status_conectores()})
+            if rota.path == "/voz/status":
+                # v54 verdade Muse Realtime Voice: API oficial existe
+                # (dev.meta.ai/docs/muse-realtime-voice), modelo
+                # muse-realtime-voice-1.0, US$0.02/min, exige
+                # MODEL_API_KEY no servidor (nunca no app). Sem chave/
+                # gasto aprovado, NAO liga: equivalente atual segue
+                # (STT streaming parcial + intencao + TTS Donato
+                # pedacos + barge-in + avatar por estado). So booleano
+                # de presenca da chave, nenhum segredo sai daqui.
+                return self._json({"voz": {
+                    "muse_realtime_voice": {"modelo": "muse-realtime-voice-1.0",
+                        "endpoint": "wss://api.meta.ai/v1/voice/realtime",
+                        "preco_usd_min": 0.02,
+                        "chave_no_servidor": bool(os.getenv("MODEL_API_KEY", "").strip()),
+                        "ligado": False},
+                    "muse_voice_transcribe": {"modelo": "muse-voice-transcribe-1.0",
+                        "endpoint": "wss://api.meta.ai/v1/asr/realtime",
+                        "preco_usd_hora": 0.18, "diarizacao": "so com a chave acima"},
+                    "equivalente_ativo": {"stt": "streaming parcial PCM/SR",
+                        "intencao_antes_conversa": True,
+                        "tts": "masculino pt-BR Donato por pedacos + fallback masculino",
+                        "barge_in": True, "avatar": "estado ouvindo/pensando/falando + envelope"}}})
             if len(_partes) == 3 and _partes[0] == "oauth" and _partes[2] == "inicio" and _partes[1] in OAUTH_PROVEDORES:
                 if not _oauth_rate("inicio|" + _partes[1] + "|" + self.client_address[0]):
                     return self._json({"ok": False, "passo": "Muitas tentativas seguidas, Danilo. Espera um pouco e toca de novo."}, 429)
@@ -1172,7 +1194,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     if not eh_final:
                         return self._json({"texto": ""})
                     return self._json({"erro": "stt", "detalhe": str(e)[:200]}, 502)
-                return self._json({"texto": texto})
+                return self._json({"texto": texto, "falante": None, "diarizacao": False})
             try: dados = json.loads(bruto or b"{}")
             except Exception: dados = {}
             if self.path == "/parear":
