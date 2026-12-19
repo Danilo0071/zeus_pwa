@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261219-073544-4B24",
+  "criado_em": "2026-12-19T07:35:44-03:00",
+  "criado_ts": 1797676544.1734903,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega GALAUSDT #320 1797676544",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, GALAUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "GALAUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 0.465429,
+    "trava_stop_usdt": 0.184605,
+    "pnl_marcado_liquido_posicao_usdt": -0.002784080904000008,
+    "buffer_entrega_usdt": 0.046951,
+    "devolucao_pico_usdt": 0.468213,
+    "divergencia_trava_usdt": -0.187389,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797676544,
+    "seq": 320
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
