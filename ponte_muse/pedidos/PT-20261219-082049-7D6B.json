@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261219-082049-7D6B",
+  "criado_em": "2026-12-19T08:20:49-03:00",
+  "criado_ts": 1797679249.5568182,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop ZECUSDT #9 1797679249",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, ZECUSDT): STOP_LOSS — pnl líquido -2.5026 <= stop -1.8738 USDT",
+  "dados": {
+    "simbolo": "ZECUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -2.5026 <= stop -1.8738 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -2.5026085149999995,
+    "preco_saida": 679.15,
+    "qtd": 0.463,
+    "evento": "stop",
+    "ts": 1797679249,
+    "seq": 9
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
