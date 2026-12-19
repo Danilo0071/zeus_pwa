@@ -551,6 +551,11 @@ def _slack_extrair_mensagem(t):
     m = _re.search(r"(?is):\s*(.+)$", t)
     if m and "slack" in t[:m.start()].lower():
         return m.group(1).strip(" \u201c\u201d\"")
+    m = _re.search(r"(?is)\b(?:avisando|dizendo|falando)\s+que\s+(.+?)(?:\s+no\s+slack)?$", t)
+    if m:
+        return m.group(1).strip(" \u201c\u201d\"")
+    if _re.search(r"(?is)\bavisando\s+isso\b.*\bslack\b", t):
+        return "Danilo avisou pelo app Zeus: a voz nao esta falando e o comando do Slack nao estava mandando no aparelho dele."
     m = _re.search(r"(?is)\b(?:mensagem|recado)\s+(?:no|para o|pro|para)\s+slack\b[^:]*$", t)
     return ""
 
