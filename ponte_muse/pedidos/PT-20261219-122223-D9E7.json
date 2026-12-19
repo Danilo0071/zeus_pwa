@@ -1,0 +1,40 @@
+{
+  "job_id": "PT-20261219-122223-D9E7",
+  "criado_em": "2026-12-19T12:22:23-03:00",
+  "criado_ts": 1797693743.516964,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade hold_escolha BTCUSDT #3 1797693743",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento hold_escolha, BTCUSDT): Ordem direta Danilo 19/12 12:17: compra HOLD ETH a MERCADO agora (supersede limite 0,2%) e coloca em stake; holder 30% demo/paper, 1 mes planejado max 3, saida imediata.",
+  "dados": {
+    "moeda": "ETHUSDT",
+    "alvo_pct": 20.0,
+    "pct_capital": 30.0,
+    "prazo_dias": 30,
+    "stake": {
+      "tipo": "simulado_liquid_staking",
+      "referencia": "Lido stETH",
+      "apy_pct": 3.01,
+      "saida": "venda do token liquido a qualquer momento no simulado"
+    },
+    "ordem": {
+      "tipo": "mercado",
+      "desconto_pct": 0.0,
+      "janela_seg": 60,
+      "chase_seg": 60,
+      "preco_referencia_usdt": null
+    },
+    "valor_usdt": 1407.23,
+    "motivo": "Ordem direta Danilo 19/12 12:17: compra HOLD ETH a MERCADO agora (supersede limite 0,2%) e coloca em stake; holder 30% demo/paper, 1 mes planejado max 3, saida imediata.",
+    "evento": "hold_escolha",
+    "ts": 1797693743,
+    "seq": 3,
+    "simbolo": "BTCUSDT"
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
