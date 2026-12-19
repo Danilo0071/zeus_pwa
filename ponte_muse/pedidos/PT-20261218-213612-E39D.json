@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-213612-E39D",
+  "criado_em": "2026-12-18T21:36:12-03:00",
+  "criado_ts": 1797640572.1184661,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SKYAIUSDT #14 1797640572",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SKYAIUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: SKYAIUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "SKYAIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: SKYAIUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-SKYAIUSDT-1797640540",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797640572,
+    "seq": 14
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
