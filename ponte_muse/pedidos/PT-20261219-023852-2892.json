@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-023852-2892",
+  "criado_em": "2026-12-19T02:38:52-03:00",
+  "criado_ts": 1797658732.4103405,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao KAVAUSDT #196 1797658732",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, KAVAUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: KAVAUSDT (armar plano na zona atual): SELL AAVEUSDT preco_demo 96.07 zona 96.0825-96.7575 dist +0.01%",
+  "dados": {
+    "preco": null,
+    "simbolo": "KAVAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: KAVAUSDT (armar plano na zona atual): SELL AAVEUSDT preco_demo 96.07 zona 96.0825-96.7575 dist +0.01%",
+    "job_id": "PLANO-KAVAUSDT-1797658715",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797658732,
+    "seq": 196
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
