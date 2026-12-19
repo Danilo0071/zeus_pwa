@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261219-000650-0719",
+  "criado_em": "2026-12-19T00:06:50-03:00",
+  "criado_ts": 1797649610.5147784,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada NMRUSDT #106 1797649610",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, NMRUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 9.164 vol 0.94x funding +0.0039% RRliq 3.38x (vaga trocada de BRUSDT)",
+  "dados": {
+    "simbolo": "NMRUSDT",
+    "lado": "SELL",
+    "preco_entrada": 9.164,
+    "qtd": 34.2,
+    "margem_usdt": 156.7044,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 9.164 vol 0.94x funding +0.0039% RRliq 3.38x (vaga trocada de BRUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797649610,
+    "seq": 106
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
