@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-214705-66D8",
+  "criado_em": "2026-12-18T21:47:05-03:00",
+  "criado_ts": 1797641225.5474987,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SKYAIUSDT #20 1797641225",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SKYAIUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: SKYAIUSDT,BCHUSDT (armar plano na zona atual): BUY XRPUSDT preco_demo 0.7795 zona 0.770195-0.775605 dist +0.50% | BUY INJUSDT preco_demo 4.",
+  "dados": {
+    "preco": null,
+    "simbolo": "SKYAIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: SKYAIUSDT,BCHUSDT (armar plano na zona atual): BUY XRPUSDT preco_demo 0.7795 zona 0.770195-0.775605 dist +0.50% | BUY INJUSDT preco_demo 4.936 zona 4.86392-4.89808 dist +0.77%",
+    "job_id": "PLANO-SKYAIUSDT-1797641198",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797641225,
+    "seq": 20
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
