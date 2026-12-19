@@ -53,7 +53,7 @@ def status_conectores(env=None):
         if not conectado and cid in OAUTH_PROVEDORES:
             # v29/v32 OAuth: conectado so apos callback + prova viva
             reg = _oauth_ler().get(cid) or {}
-            conectado = bool(reg.get("access_token") and reg.get("provado"))
+            conectado = bool(oauth_token_valido(cid) and reg.get("provado"))
         if not conectado:
             rotulo = "nao_configurado"
         elif acao == "app":
@@ -294,6 +294,57 @@ def _oauth_state(pid, seg):
     base = pid + "." + ts + "." + nonce + ("." + verifier if verifier else "")
     sig = hmac.new(seg.encode(), base.encode(), hashlib.sha256).hexdigest()
     return base + "." + sig, verifier
+
+# v44 conector universal (Danilo 19/12 13:46): clicar -> pagina oficial
+# -> logar LA -> callback salva cifrado R2 -> conectado automatico.
+# Token vencido renova sozinho com refresh_token, sem Muse intervir
+# e sem chave manual. Sem refresh, status cai pra nao conectado e o
+# clique reabre a pagina oficial (nunca finge).
+def _oauth_expira(resp):
+    try:
+        return int(time.time()) + int(resp.get("expires_in") or 0) if resp.get("expires_in") else 0
+    except Exception:
+        return 0
+def oauth_token_valido(pid):
+    reg = _oauth_ler().get(pid) or {}
+    token = (reg.get("access_token") or "").strip()
+    if not token:
+        return ""
+    expira = int(reg.get("expires_at") or 0)
+    if not expira or expira - time.time() > 120:
+        return token
+    refresh = (reg.get("refresh_token") or "").strip()
+    cfg = OAUTH_PROVEDORES.get(pid) or {}
+    cid = os.getenv(cfg.get("id_env",""), "").strip()
+    seg = os.getenv(cfg.get("seg_env",""), "").strip()
+    if not (refresh and cid and seg and cfg.get("token")):
+        return ""
+    try:
+        import urllib.parse, urllib.request, base64 as _b64
+        dados = {cfg.get("id_param","client_id"): cid, "client_secret": seg,
+                 "grant_type": "refresh_token", "refresh_token": refresh}
+        headers = {"Content-Type": "application/x-www-form-urlencoded",
+                   "Accept": "application/json", "User-Agent": "Zeus/1.0"}
+        if cfg.get("basic"):
+            headers["Authorization"] = "Basic " + _b64.b64encode((cid+":"+seg).encode()).decode()
+            dados.pop("client_secret", None)
+        req = urllib.request.Request(cfg["token"], data=urllib.parse.urlencode(dados).encode(), headers=headers)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            resp = json.loads(r.read().decode())
+        novo = (resp.get("access_token") or "").strip()
+        if pid == "slack" and not resp.get("ok"):
+            return ""
+        if not novo:
+            return ""
+        todos = _oauth_ler(); atual = dict(todos.get(pid) or {})
+        atual.update(access_token=novo, provado=True, quando=int(time.time()),
+                     expires_at=_oauth_expira(resp))
+        if resp.get("refresh_token"):
+            atual["refresh_token"] = resp["refresh_token"]
+        todos[pid] = atual; _oauth_salvar(todos)
+        return novo
+    except Exception:
+        return ""
 def oauth_inicio(pid, host=""):
     cfg = OAUTH_PROVEDORES.get(pid)
     if not cfg: return {"ok": False, "passo": "Provedor sem OAuth conhecido."}
@@ -361,6 +412,7 @@ def oauth_callback(pid, code, state, host=""):
     if not cfg["prova_ok"](prova): return False
     todos = _oauth_ler()
     todos[pid] = {"access_token": token, "refresh_token": resp.get("refresh_token",""),
+                  "expires_at": _oauth_expira(resp), "scope": resp.get("scope",""),
                   "provado": True, "quando": int(time.time())}
     _oauth_salvar(todos)
     return True
@@ -420,6 +472,8 @@ def slack_oauth_callback(code, state, host=""):
     if not prova.get("ok"): return False
     todos = _oauth_ler()
     todos["slack"] = {"access_token": token, "provado": True,
+                      "refresh_token": resp.get("refresh_token",""),
+                      "expires_at": _oauth_expira(resp),
                       "team": (resp.get("team") or {}).get("name", ""),
                       "quando": int(time.time())}
     _oauth_salvar(todos)
@@ -435,7 +489,7 @@ _SLACK_CANAIS = {"zeus": "C0CSXTTNN0J"}
 
 def _slack_token():
     reg = _oauth_ler().get("slack") or {}
-    return (reg.get("access_token") or os.getenv("SLACK_BOT_TOKEN", "")).strip()
+    return (oauth_token_valido("slack") or os.getenv("SLACK_BOT_TOKEN", "")).strip()
 
 def _slack_canal_id(nome, token):
     nome = (nome or "zeus").strip().lstrip("#").lower()

@@ -1362,7 +1362,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=43;
+  var ZEUS_FIX_VERSAO=44;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1716,21 +1716,13 @@
       if(btn&&urlOficial){
         var a=document.createElement('a');
         a.id='loginConfirmBtn';
-        if(nome==='Slack'){ /* v36 PT: login workspace primeiro, manifesto depois */
-          a.href='https://novoworkspace-bpv3597.slack.com/';
-          a.textContent='Entrar no Slack';
+        if(nome==='Slack'){ /* v44 universal: app registrado, clicar=autorizar oficial */
+          a.href='#'; a.textContent='Preparando autorização no Slack…';
           var notaS=document.getElementById('loginPreviewNote');
-          /* v37: folha Slack legivel (print Danilo 19/12: texto gigante
-             negrito quebrando) + botao Criar UNICO: folhaComLinkOficial
-             roda 2x (imediato + pos-fetch) e appendava b2 de novo. */
           if(notaS){notaS.style.cssText='font-size:14px;line-height:1.45;font-weight:400;text-align:left';
-            notaS.innerHTML='Toca <b>Entrar no Slack</b> e põe login e senha <b>lá no Slack</b> (nunca aqui), workspace <b>novoworkspace-bpv3597</b>. Depois volta e toca <b>Criar o app Zeus</b> aqui embaixo.<br><br>Em inglês: “Sign into a different workspace” = outra conta · “Select a workspace” = escolha novoworkspace-bpv3597 · “Next” = continuar · “Your Apps” = seus aplicativos. Só aparece Conectado depois da prova no servidor.';}
+            notaS.innerHTML='Toca em <b>Autorizar no Slack</b>: abre a página oficial, você loga <b>lá</b> (nunca aqui), autoriza e volta sozinho conectado. Sem criar app, sem chave na mão.';}
           var b2velho=document.getElementById('zeusSlackCriar');
           if(b2velho&&b2velho.parentNode)b2velho.parentNode.removeChild(b2velho);
-          var b2=document.createElement('a');
-          b2.id='zeusSlackCriar'; b2.href=urlOficial; b2.textContent='Criar o app Zeus (depois de entrar)';
-          b2.setAttribute('style','display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;font-size:15px;margin-top:10px;background:transparent;color:#fff;border:1px solid #888;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
-          btn.parentNode.appendChild(b2);
         }else{ a.href=urlOficial; a.textContent='Abrir página oficial do '+nome+' ↗'; }
         a.setAttribute('style','display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;'
           +'font-size:16px;margin-top:16px;background:#fff;color:#000;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
@@ -1813,6 +1805,9 @@
     },true);
     atualizarConectores();
     setInterval(function(){seguro('conectores-60s',atualizarConectores);},60000);
+    /* v44: voltou da pagina oficial -> status conectado sozinho */
+    if(document.addEventListener)document.addEventListener('visibilitychange',function(){if(!document.hidden)atualizarConectores();});
+    window.addEventListener('pageshow',function(){atualizarConectores();});
   });
 
   window.__zeusFixEstado=function(){return {auto:auto,gravando:gravando,pareado:pareado()};};
