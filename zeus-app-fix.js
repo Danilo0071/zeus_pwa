@@ -1492,7 +1492,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=53;
+  var ZEUS_FIX_VERSAO=54;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1536,6 +1536,39 @@
       window.addEventListener('pageshow',verificarVersao);
       window.addEventListener('focus',verificarVersao);
     });
+  });
+
+  /* v54 avatar sincronizado (equivalente Realtime Avatar, sem API
+     paga): estado ouvindo/pensando/falando no body + envelope de
+     amplitude enquanto a voz sai (escala/brilho suaves no avatar).
+     Nao usa MediaElementSource/Analyser: no WKWebView isso pode
+     rerotear/matar o audio do TTS; envelope por relogio e seguro e
+     nao mexe no player nem no Spotify. */
+  seguro('avatar-sync',function(){
+    var st=document.createElement('style'); st.id='zeusAvatarSync';
+    st.textContent='.avatar-wrap{transition:transform .12s ease,filter .12s ease;will-change:transform,filter}'+
+      'body[data-zeus-estado="ouvindo"] .avatar-wrap{filter:drop-shadow(0 0 14px rgba(90,160,255,.55))}'+
+      'body[data-zeus-estado="pensando"] .avatar-wrap{filter:drop-shadow(0 0 14px rgba(255,190,80,.5))}'+
+      'body[data-zeus-estado="falando"] .avatar-wrap{filter:drop-shadow(0 0 18px rgba(255,120,60,.65))}';
+    (document.head||document.documentElement).appendChild(st);
+    var wrap=function(){return document.querySelector('.avatar-wrap');};
+    function estadoAtual(){
+      if(typeof falando==='function'&&falando())return 'falando';
+      if(typeof auto!=='undefined'&&auto)return 'ouvindo';
+      return 'pensando';
+    }
+    function tick(){
+      var e=estadoAtual();
+      if(document.body&&document.body.dataset.zeusEstado!==e)document.body.dataset.zeusEstado=e;
+      var w=wrap(); if(!w)return;
+      if(e==='falando'){
+        var t=Date.now()/1000;
+        var amp=0.5+0.5*Math.sin(t*9.3)*Math.sin(t*3.7+1.3);
+        w.style.transform='scale('+(1+amp*0.035).toFixed(4)+')';
+      }else if(w.style.transform){w.style.transform='';}
+    }
+    setInterval(tick,90); tick();
+    window.__zeusFixAvatarEstado=estadoAtual;
   });
   seguro('trade-real',function(){
     /* v28 nunca mostrar numero da previa: apaga ate o painel real chegar */
