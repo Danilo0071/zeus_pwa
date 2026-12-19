@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-182250-DFB8",
+  "criado_em": "2026-12-19T18:22:50-03:00",
+  "criado_ts": 1797715370.5558565,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao FETUSDT #3 1797715370",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, FETUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: FETUSDT,FILUSDT (armar plano na zona atual): BUY NEARUSDT preco_demo 2.397 zona 2.39758-2.41442 dist +0.02%",
+  "dados": {
+    "preco": null,
+    "simbolo": "FETUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: FETUSDT,FILUSDT (armar plano na zona atual): BUY NEARUSDT preco_demo 2.397 zona 2.39758-2.41442 dist +0.02%",
+    "job_id": "PLANO-FETUSDT-1797715348",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797715370,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
