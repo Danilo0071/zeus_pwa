@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-044602-2A5F",
+  "criado_em": "2026-12-19T04:46:02-03:00",
+  "criado_ts": 1797666362.5108557,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao POWERUSDT #246 1797666362",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, POWERUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: POWERUSDT (armar plano na zona atual): SELL SAPIENUSDT preco_demo 0.04445 zona 0.0440453-0.0443547 dist +0.21%",
+  "dados": {
+    "preco": null,
+    "simbolo": "POWERUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: POWERUSDT (armar plano na zona atual): SELL SAPIENUSDT preco_demo 0.04445 zona 0.0440453-0.0443547 dist +0.21%",
+    "job_id": "PLANO-POWERUSDT-1797666355",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797666362,
+    "seq": 246
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
