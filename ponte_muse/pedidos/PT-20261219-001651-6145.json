@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261219-001651-6145",
+  "criado_em": "2026-12-19T00:16:51-03:00",
+  "criado_ts": 1797650211.5799966,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven NMRUSDT #111 1797650211",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, NMRUSDT): ",
+  "dados": {
+    "simbolo": "NMRUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.8473218600000001,
+    "stop_usdt": 0.3760906,
+    "r_usdt": 3.760906,
+    "pico_pnl": 0.847322,
+    "evento": "breakeven",
+    "ts": 1797650211,
+    "seq": 111
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
