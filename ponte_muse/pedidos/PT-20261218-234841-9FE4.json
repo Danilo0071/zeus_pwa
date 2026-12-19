@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-234841-9FE4",
+  "criado_em": "2026-12-18T23:48:41-03:00",
+  "criado_ts": 1797648521.0276847,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida FIGHTUSDT #99 1797648521",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, FIGHTUSDT): STEP_TRAILING_TP — degrau 1 travado em +1.88 USDT líquidos (pnl líquido +1.8917, pico +3.1454, buffer entrega 0.0495)",
+  "dados": {
+    "simbolo": "FIGHTUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +1.88 USDT líquidos (pnl líquido +1.8917, pico +3.1454, buffer entrega 0.0495)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.891682018,
+    "preco_saida": 0.03506,
+    "qtd": 2821.0,
+    "evento": "saida",
+    "ts": 1797648521,
+    "seq": 99
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
