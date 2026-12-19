@@ -17274,19 +17274,41 @@ def _hold_aplicar_escolha(entrega):
     return True
 
 
+def _hold_deve_postar_escolha(ultimo_dia, ultimo_ts, hoje, agora):
+    """True se pode postar (ou REPOSTAR) o job hold_escolha.
+
+    O job expira em 30 min sem resultado (TIMEOUTS_TRADE) e sai da
+    lista de pendentes: um resultado tardio vira orfao e nunca e
+    aplicado. Por isso o bloqueio nao pode ser so "1x/dia": sem hold
+    ativo, expirado o job anterior (>30 min), posta de novo no mesmo
+    dia. Estado legado (dia gravado sem ts, ex. 19/12) tambem reposta.
+    A dedup por chave_decisao + hold_pode_escolher impedem duplicar."""
+    if ultimo_dia != hoje:
+        return True
+    try:
+        ts = float(ultimo_ts or 0)
+    except (TypeError, ValueError):
+        ts = 0
+    if ts <= 0:
+        return True
+    return (float(agora) - ts) > 1800
+
+
 def _hold_postar_escolha(estado):
-    """Posta o job hold_escolha 1x/dia (a Muse pesquisa pre-vendas /
+    """Posta o job hold_escolha (a Muse pesquisa pre-vendas /
     lancamentos / listagens novas e devolve a moeda + alvo). So com a
-    ponte ativa e sem hold ativo. Nunca levanta."""
+    ponte ativa e sem hold ativo. Reposta no mesmo dia se o job
+    anterior expirou sem virar hold. Nunca levanta."""
     global _HOLD_ESCOLHA_ULTIMO_DIA
     try:
         if not _ponte_trade_ativa():
             return
-        hoje = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 3 * 3600))
-        if _HOLD_ESCOLHA_ULTIMO_DIA == hoje:
-            return
+        agora = time.time()
+        hoje = time.strftime("%Y-%m-%d", time.gmtime(agora - 3 * 3600))
         estado_local = _assistente_estado_carregar()
-        if estado_local.get("hold_escolha_ultimo_dia") == hoje:
+        if not _hold_deve_postar_escolha(
+                estado_local.get("hold_escolha_ultimo_dia"),
+                estado_local.get("hold_escolha_ultimo_ts"), hoje, agora):
             _HOLD_ESCOLHA_ULTIMO_DIA = hoje
             return
         saldo_info = _seguro(consultar_saldo) or {}
@@ -17306,9 +17328,11 @@ def _hold_postar_escolha(estado):
         esc = _seguro(_ponte_trade_escrever, "hold_escolha",
                       "hold 20% — escolha da moeda do dia", "hold_escolha:%s" % hoje,
                       prompt, dados)
-        if esc and esc.get("ok"):
+        if esc and esc.get("ok") and not esc.get("duplicado"):
             _HOLD_ESCOLHA_ULTIMO_DIA = hoje
             estado_local["hold_escolha_ultimo_dia"] = hoje
+            estado_local["hold_escolha_ultimo_ts"] = agora
+            estado_local["hold_escolha_ultimo_job_id"] = esc.get("job_id")
             _assistente_estado_salvar(estado_local)
             log("[Hold] job hold_escolha postado (%s)." % esc.get("job_id"))
     except Exception as exc:
