@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261219-012519-5F1B",
+  "criado_em": "2026-12-19T01:25:19-03:00",
+  "criado_ts": 1797654319.3398967,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada KAVAUSDT #151 1797654319",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, KAVAUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02604 vol 2.05x funding +0.0050% RRliq 3.38x (vaga trocada de POWERUSDT)",
+  "dados": {
+    "simbolo": "KAVAUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.02604,
+    "qtd": 12031.0,
+    "margem_usdt": 156.6436,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02604 vol 2.05x funding +0.0050% RRliq 3.38x (vaga trocada de POWERUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797654319,
+    "seq": 151
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
