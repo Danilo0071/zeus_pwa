@@ -617,7 +617,11 @@
     var busca=fetch(url()+'/conversa',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
       body:JSON.stringify({texto:texto})})
-      .then(function(r){return r.ok?r.json():null;})
+      .then(function(r){
+        if(r.status===403){window.__zeusFixConversa403=true;
+          seguro('conversa-403',function(){reparearUmaVez();});
+          return {resposta:'Minha ligacao com o servidor caiu, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu volto e executo.'};}
+        return r.ok?r.json():null;})
       .catch(function(){return null;});
     var teto=new Promise(function(res){setTimeout(function(){res(null);},5000) /* v42 teto 5s, previa responde */;});
     return Promise.race([busca,teto]); /* v28 nunca pendura a conversa */
@@ -1190,6 +1194,7 @@
       .catch(function(){return false;});
   }
   window.__zeusFixValidarToken=validarToken;
+  seguro('validar-ao-abrir',function(){setTimeout(function(){validarToken();},800);}); /* v43 */
   function temPonteNativa(){
     try{return !!(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus);}catch(e){return false;}
   }
@@ -1357,7 +1362,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=42;
+  var ZEUS_FIX_VERSAO=43;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';

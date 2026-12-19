@@ -76,21 +76,120 @@ def _oauth_arquivo():
     return os.getenv("ZEUS_OAUTH_FILE", "").strip() or os.path.join(
         os.path.expanduser("~"), ".zeus_oauth.json")
 
-def _oauth_ler():
+# v43: OAuth NAO pode viver so em arquivo do container — restart
+# 19/12 13:34 apagou ~/.zeus_oauth.json e o Slack morreu junto com
+# o pareamento (Danilo 13:41: nem voz, nem Slack). Agora o registro
+# OAuth vai CIFRADO pro R2 (chave derivada de segredo de ambiente,
+# HMAC-CTR + MAC, stdlib) e volta sozinho apos qualquer restart.
+# Arquivo local vira cache. Sem R2 no env, comportamento antigo.
+_OAUTH_CACHE = {"dados": None, "ts": 0}
+
+def _oauth_chave():
+    seg = "|".join(os.getenv(k, "").strip() for k in
+                   ("ZEUS_APP_TOKEN", "SLACK_CLIENT_SECRET", "GROQ_API_KEY",
+                    "GEMINI_API_KEY", "TAVILY_API_KEY", "TELEGRAM_BOT_TOKEN"))
+    if not seg.strip("|"):
+        return b""
+    return hmac.new(seg.encode(), b"zeus-oauth-r2-v43", hashlib.sha256).digest()
+
+def _cifrar(dados_bytes):
+    chave = _oauth_chave()
+    if not chave:
+        return b""
+    nonce = secrets.token_bytes(16)
+    fluxo = b""; i = 0
+    while len(fluxo) < len(dados_bytes):
+        fluxo += hmac.new(chave, nonce + i.to_bytes(4, "big"), hashlib.sha256).digest(); i += 1
+    cifrado = bytes(a ^ b for a, b in zip(dados_bytes, fluxo))
+    mac = hmac.new(chave, b"mac" + nonce + cifrado, hashlib.sha256).digest()
+    return nonce + mac + cifrado
+
+def _decifrar(blob):
+    chave = _oauth_chave()
+    if not chave or len(blob) < 48:
+        return b""
+    nonce, mac, cifrado = blob[:16], blob[16:48], blob[48:]
+    if not hmac.compare_digest(mac, hmac.new(chave, b"mac" + nonce + cifrado, hashlib.sha256).digest()):
+        return b""
+    fluxo = b""; i = 0
+    while len(fluxo) < len(cifrado):
+        fluxo += hmac.new(chave, nonce + i.to_bytes(4, "big"), hashlib.sha256).digest(); i += 1
+    return bytes(a ^ b for a, b in zip(cifrado, fluxo))
+
+def _r2_req(metodo, corpo=b""):
+    """S3 SigV4 stdlib pro R2. None sem env/erro (nunca levanta)."""
+    conta = os.getenv("R2_ACCOUNT_ID", "").strip()
+    chave_id = os.getenv("R2_ACCESS_KEY_ID", "").strip()
+    segredo = os.getenv("R2_SECRET_ACCESS_KEY", "").strip()
+    bucket = os.getenv("R2_BUCKET", "").strip()
+    if not (conta and chave_id and segredo and bucket):
+        return None
+    import urllib.request
+    from datetime import timezone
+    objeto = "zeus/oauth-v43.bin"
+    host = conta + ".r2.cloudflarestorage.com"
+    agora = datetime.now(timezone.utc)
+    amz = agora.strftime("%Y%m%dT%H%M%SZ"); dia = agora.strftime("%Y%m%d")
+    payload_hash = hashlib.sha256(corpo).hexdigest()
+    canon = "\n".join([metodo, "/" + bucket + "/" + objeto, "",
+        "host:" + host, "x-amz-content-sha256:" + payload_hash,
+        "x-amz-date:" + amz, "", "host;x-amz-content-sha256;x-amz-date",
+        payload_hash])
+    escopo = dia + "/auto/s3/aws4_request"
+    assinar = "\n".join(["AWS4-HMAC-SHA256", amz, escopo,
+                          hashlib.sha256(canon.encode()).hexdigest()])
+    def _h(k, m): return hmac.new(k, m.encode(), hashlib.sha256).digest()
+    k = _h(_h(_h(_h(("AWS4" + segredo).encode(), dia), "auto"), "s3"), "aws4_request")
+    assinatura = hmac.new(k, assinar.encode(), hashlib.sha256).hexdigest()
+    req = urllib.request.Request(
+        "https://" + host + "/" + bucket + "/" + objeto,
+        data=corpo if metodo == "PUT" else None, method=metodo,
+        headers={"Authorization": "AWS4-HMAC-SHA256 Credential=" + chave_id + "/" + escopo
+                 + ", SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=" + assinatura,
+                 "x-amz-content-sha256": payload_hash, "x-amz-date": amz,
+                 "User-Agent": "Zeus/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            return r.read()
+    except Exception:
+        return None
+
+def _oauth_ler(forcar=False):
+    if not forcar and _OAUTH_CACHE["dados"] is not None and time.time() - _OAUTH_CACHE["ts"] < 60:
+        return _OAUTH_CACHE["dados"]
+    dados = {}
     try:
         with open(_oauth_arquivo()) as f:
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
+        if isinstance(d, dict):
+            dados = d
     except Exception:
-        return {}
+        pass
+    if not dados:
+        bruto = _decifrar(_r2_req("GET") or b"")
+        try:
+            d = json.loads(bruto.decode()) if bruto else {}
+            if isinstance(d, dict):
+                dados = d
+        except Exception:
+            dados = {}
+    _OAUTH_CACHE.update(dados=dados, ts=time.time())
+    return dados
 
 def _oauth_salvar(dados):
+    _OAUTH_CACHE.update(dados=dados, ts=time.time())
     caminho = _oauth_arquivo(); tmp = caminho + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(dados, f)
-    try: os.chmod(tmp, 0o600)
-    except Exception: pass
-    os.replace(tmp, caminho)
+    try:
+        with open(tmp, "w") as f:
+            json.dump(dados, f)
+        try: os.chmod(tmp, 0o600)
+        except Exception: pass
+        os.replace(tmp, caminho)
+    except Exception:
+        pass
+    blob = _cifrar(json.dumps(dados).encode())
+    if blob:
+        _r2_req("PUT", blob)
 
 def _slack_redirect_uri(host=""):
     uri = os.getenv("SLACK_REDIRECT_URI", "").strip()
