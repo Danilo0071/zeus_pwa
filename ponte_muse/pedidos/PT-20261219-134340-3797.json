@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-134340-3797",
+  "criado_em": "2026-12-19T13:43:40-03:00",
+  "criado_ts": 1797698620.141417,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LINKUSDT #6 1797698620",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LINKUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2: BUY LINKUSDT preco_demo 7.968 zona 7.7-7.8 dist +2.15% | BUY FETUSDT preco_demo 0.0927 zona 0.09048-0.09112 dist +1.73%",
+  "dados": {
+    "preco": null,
+    "simbolo": "LINKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2: BUY LINKUSDT preco_demo 7.968 zona 7.7-7.8 dist +2.15% | BUY FETUSDT preco_demo 0.0927 zona 0.09048-0.09112 dist +1.73%",
+    "job_id": "PLANO-LINKUSDT-1797698609",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797698620,
+    "seq": 6
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
