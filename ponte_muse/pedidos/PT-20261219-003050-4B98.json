@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261219-003050-4B98",
+  "criado_em": "2026-12-19T00:30:50-03:00",
+  "criado_ts": 1797651050.414179,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop BANUSDT #121 1797651050",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, BANUSDT): STOP_LOSS — pnl líquido -2.6301 <= stop -1.8809 USDT",
+  "dados": {
+    "simbolo": "BANUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -2.6301 <= stop -1.8809 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -2.630110010732,
+    "preco_saida": 0.05068284,
+    "qtd": 5939.0,
+    "evento": "stop",
+    "ts": 1797651050,
+    "seq": 121
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
