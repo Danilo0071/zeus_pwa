@@ -1362,6 +1362,23 @@
     return ids.every(function(id){
       return id==='__servidor__'?true:!!connEstado[id];});
   }
+  /* rotulo honesto: acao real de cada conector vem do servidor.
+     app = executa/authorizes algo aqui dentro; interno = chave usada
+     pelo bot, sem acao na tela; nenhuma = so a chave configurada. */
+  function connAcao(nome){
+    if(!connEstado)return null;
+    var ids=CONN_MAP[nome]; if(!ids||!ids.length)return 'nenhuma';
+    var peso={app:3,interno:2,nenhuma:1}, melhor='nenhuma';
+    ids.forEach(function(id){
+      var a=id==='__servidor__'?'app':(connAcaoEstado[id]||'nenhuma');
+      if((peso[a]||0)>(peso[melhor]||0))melhor=a;
+    });
+    return melhor;
+  }
+  function connTextoOn(nome){
+    var a=connAcao(nome);
+    return a==='app'?'Conectado ✓':(a==='interno'?'Uso interno':'Sem ação');
+  }
   function pintarConectores(){
     seguro('conectores-pintar',function(){
       var btns=connBotoes(), ligados=0;
@@ -1371,7 +1388,7 @@
         if(on===null){b.textContent='Sem conexão';b.classList.remove('on');
           b.setAttribute('aria-pressed','false');return;}
         if(on)ligados++;
-        b.textContent=on?'Conectado ✓':'Não conectado';
+        b.textContent=on?connTextoOn(nome):'Não conectado';
         b.classList.toggle('on',!!on);
         b.setAttribute('aria-pressed',on?'true':'false');
         b.setAttribute('data-locked','1'); /* v28 demo nunca destrava */
@@ -1381,7 +1398,7 @@
       try{spA=document.querySelector?document.querySelector('#viewConectores a.conn-btn'):null;}catch(e){}
       if(spA){
         var spOn=connConectado('Spotify');
-        spA.textContent=spOn===null?'Sem conexão':(spOn?connTextoon('Spotify'):'Não conectado');
+        spA.textContent=spOn===null?'Sem conexão':(spOn?connTextoOn('Spotify'):'Não conectado');
         spA.classList.toggle('on',!!spOn);
         spA.setAttribute('data-conn','Spotify');
         if(spOn)ligados++;
@@ -1462,10 +1479,13 @@
       var btn=document.getElementById('loginConfirmBtn');
       var icone=document.getElementById('loginIcon');
       if(icone)icone.textContent=(nome||'?').charAt(0);
-      if(titulo)titulo.textContent=on===null?nome:(on?nome+' conectado ✓':nome+' não conectado');
+      var ac=on?connAcao(nome):null;
+      if(titulo)titulo.textContent=on===null?nome:(on?(ac==='app'?nome+' conectado ✓':nome+' configurado'):nome+' não conectado');
       if(st)st.textContent=on===null
         ?'Sem conexão com o servidor do Zeus agora, então não vou fingir status. Pareia no telefoninho (código do Telegram) e abre aqui de novo.'
-        :(on?(CONN_USO[nome]||'Já está ligado no meu servidor e funcionando. Não precisa logar de novo.')
+        :(on?(ac==='app'?(CONN_USO[nome]||'Chave configurada no servidor. Toque em Usar agora pra usar aqui dentro.')
+                :(ac==='interno'?(CONN_USO[nome]||'Chave configurada. Uso interno do bot; sem ação nesta tela.')
+                  :'Só a chave configurada no servidor. Sem ação no app ainda.'))
             :'Ainda não está ligado no Zeus. Eu não peço sua senha nem código aqui dentro.');
       if(nota){
         var pai=nota.parentElement;
@@ -1473,11 +1493,13 @@
         if(cab)cab.textContent='No Zeus de verdade';
         nota.textContent=on===null
           ?'Status real vem do meu servidor. Sem ele responder, eu mostro isso — nunca um conectado falso.'
-          :(on?'Conectado de verdade, conferido no servidor agora. Toque em Usar agora que eu executo aqui dentro.'
+          :(on?(ac==='app'?'Conectado de verdade, conferido no servidor agora. Toque em Usar agora que eu executo aqui dentro.'
+                :(ac==='interno'?'Chave configurada no servidor. Uso interno do bot; sem ação nesta tela.'
+                  :'Só a chave configurada no servidor. Sem ação no app ainda.'))
               :(CONN_PASSO[nome]||passoGenerico(nome)));
       }
       if(btn)btn.textContent=on===null?'Entendido'
-        :(on?'Usar agora':(CONN_OFICIAL[nome]?'Abrir página oficial':'Entendido'));
+        :(on?(ac==='app'?'Usar agora':'Entendido'):(CONN_OFICIAL[nome]?'Abrir página oficial':'Entendido'));
       ['viewMenu','viewConectores','viewWifi','viewLogin'].forEach(function(id){
         var v=document.getElementById(id);
         if(v&&v.classList)v.classList.toggle('on',id==='viewLogin');
