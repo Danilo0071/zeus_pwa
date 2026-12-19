@@ -1828,7 +1828,10 @@
       var p=vozAudio.play();
       if(p&&p.then)p.then(function(){
         voiceUnlocked=true;
-        if(seq===speakSeq&&!speaking){ vozAudio.pause(); vozAudio.muted=false; }
+        /* v49: so pausa se o src ainda for o clipe de destrave; se o
+           TTS do servidor ja assumiu o elemento, pausar aqui matava a
+           fala (resposta digitada/vigia nao marca speaking da previa) */
+        if(seq===speakSeq&&!speaking&&String(vozAudio.src||'').indexOf('assets/voz-')>=0){ vozAudio.pause(); vozAudio.muted=false; }
       }).catch(function(err){
         /* AbortError = a resposta trocou o src e já tá falando: destravou */
         if(err&&err.name==='AbortError'){ voiceUnlocked=true; return; }
@@ -4393,6 +4396,6 @@
   },20000);
 })();
 </script>
-<script src="zeus-app-fix.js?v=48"></script>
+<script src="zeus-app-fix.js?v=49"></script>
 </body>
 </html>
