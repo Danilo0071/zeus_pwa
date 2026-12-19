@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261218-211636-C093",
+  "criado_em": "2026-12-18T21:16:36-03:00",
+  "criado_ts": 1797639396.3488164,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada BCHUSDT #9 1797639396",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, BCHUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 178.46 vol 0.97x funding +0.0008% RRliq 3.38x (vaga trocada de FIGHTUSDT)",
+  "dados": {
+    "simbolo": "BCHUSDT",
+    "lado": "BUY",
+    "preco_entrada": 178.46,
+    "qtd": 1.697,
+    "margem_usdt": 151.4233,
+    "score": 2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 178.46 vol 0.97x funding +0.0008% RRliq 3.38x (vaga trocada de FIGHTUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797639396,
+    "seq": 9
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
