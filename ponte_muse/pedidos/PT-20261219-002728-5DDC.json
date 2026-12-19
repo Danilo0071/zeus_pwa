@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261219-002728-5DDC",
+  "criado_em": "2026-12-19T00:27:28-03:00",
+  "criado_ts": 1797650848.394273,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada BANUSDT #116 1797650848",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, BANUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.05108 vol 1.00x funding +0.0050% RRliq 3.27x (vaga trocada de NMRUSDT)",
+  "dados": {
+    "simbolo": "BANUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.05108,
+    "qtd": 5939.0,
+    "margem_usdt": 151.6821,
+    "score": 3,
+    "limiar": null,
+    "stop_pct": 1.24,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.05108 vol 1.00x funding +0.0050% RRliq 3.27x (vaga trocada de NMRUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797650848,
+    "seq": 116
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
