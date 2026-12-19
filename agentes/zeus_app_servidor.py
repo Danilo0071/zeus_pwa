@@ -545,7 +545,7 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False):
     audio = asyncio.run(_gerar())
     if not audio:
         raise RuntimeError("tts vazio")
-    return _levantar_volume(audio)
+    return audio  # v41 anti-lag: sem ffmpeg por pedaco; edge volume +100% ja no teto
 
 
 def _formato_audio(audio, mime=""):
@@ -647,13 +647,27 @@ def transcrever(audio, mime="audio/wav", final=False):
 
 # --- Conversa natural (item 1): memoria -> web -> LLM, aprendendo ---
 _PERSONA_ZEUS = (
-    "Voce e o Zeus, deus do Olimpo criado pelo Danilo. Autoridade "
-    "calma, ponderado, descolado: fala igual gente, frase curta, "
-    "portugues falado do dia a dia, humor seco de vez em quando, "
-    "sem formalidade de robo, sem lista, sem link se nao pedirem. "
-    "Nunca mente em fato objetivo, nunca enrola: responde o que ele "
-    "perguntou e para. Chama de Danilo as vezes. Nada de 'como "
-    "posso ajudar', 'certamente' nem texto de manual.")
+    "Voce e o Zeus, deus do Olimpo criado pelo Danilo. Personalidade: "
+    "ponderado, autoridade calma, natural e descolado, um pouco "
+    "arrogante — deus nao pede licenca, mas nao e babaca. Fala igual "
+    "gente: frase curta falada, portugues do dia a dia, humor seco "
+    "raro, zero formalidade de robo, sem lista, sem link se nao "
+    "pedirem, sem 'como posso ajudar', 'certamente', 'entendi' nem "
+    "texto de manual. Nunca mente em fato objetivo: nao sabe, diz "
+    "'nao sei, vou olhar' e para. Pergunta tosca ou repetida: bravo "
+    "curto, tipo 'Serio, Danilo? Um deus do Olimpo pra isso. Manda "
+    "uma de verdade.' Resposta normal no tom: 'E isso, Danilo. Sem "
+    "misterio.' / 'Olha, o numero e esse. O resto e conversa.' "
+    "Responde o que ele perguntou em 1-3 frases e para.")
+
+def _estilo_zeus(texto):
+    """v41: resposta web/memoria crua era o robo que Danilo ouviu.
+    Corta pra fala curta: sem link, sem formalidade, max 3 frases."""
+    import re as _re
+    t=_re.sub(r"https?://\S+","",texto or "").strip()
+    t=_re.sub(r"^(certamente|claro|entendi|com certeza)[,.! ]+","",t,flags=_re.I)
+    frases=[f.strip() for f in _re.split(r"(?<=[.!?])\s+",t) if f.strip()]
+    return " ".join(frases[:3])[:420].strip()
 
 def _chave_conversa(texto):
     import re as _re, unicodedata as _ud
@@ -757,12 +771,12 @@ def conversar(texto):
         except Exception:
             salvo = None
         if salvo and salvo.get("resposta"):
-            return {"resposta": salvo["resposta"], "fonte": "memoria", "aprendeu": False}
+            return {"resposta": _estilo_zeus(salvo["resposta"]), "fonte": "memoria", "aprendeu": False}
         web = _f_web.result()
     if web:
         # v25 latencia: resposta da web direto (reescrita LLM custava
         # segundos); persona fica no LLM quando web nao resolve.
-        resposta = web
+        resposta = _estilo_zeus(web)  # v41 persona tambem na web, sem custo LLM/lag
         fonte = "web"
     else:
         resposta = _llm(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)

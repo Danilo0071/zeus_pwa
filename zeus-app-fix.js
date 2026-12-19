@@ -241,12 +241,16 @@
     ultimoTts=txt; ultimoTtsTs=agora;
     /* v24: fala por frases: primeira sai rapido, resto enfileira e
        le o texto TODO sem esperar gerar o audio inteiro. */
-    var frases=txt.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[txt];
-    var pedacos=[], atual='';
-    frases.forEach(function(f){f=f.trim();if(!f)return;
-      if(atual&&(atual+' '+f).length>(pedacos.length?110:16)){pedacos.push(atual);atual=f;}
-      else atual=atual?atual+' '+f:f;});
-    if(atual)pedacos.push(atual);
+    /* v41 anti-lag REAL: corte duro por tamanho (antes 1a frase longa
+       inteira esperava sintetizar tudo). 1o pedaco <=42 chars em
+       fronteira de palavra, resto <=90; prefetch paralelo abaixo. */
+    var pedacos=[], resto=txt;
+    while(resto.length>(pedacos.length?90:42)){
+      var lim=pedacos.length?90:42, corte=resto.lastIndexOf(' ',lim);
+      if(corte<18)corte=lim;
+      pedacos.push(resto.slice(0,corte).trim()); resto=resto.slice(corte).trim();
+    }
+    if(resto)pedacos.push(resto);
     if(pedacos.length>1){
       pedacos.forEach(function(ped,i){
         filaTts.push({text:ped,bravo:!!u.bravo,
@@ -317,6 +321,11 @@
         if(e&&e.status===403){
           if(!falouFallback)textoPendenteFala=String(u&&u.text||atual.text||'');
           seguro('tts-403-reparear',function(){reparearUmaVez();});}
+        if(!falouFallback&&!atual.__retry41){atual.__retry41=true;
+          /* v41 sem voz masculina no aparelho: Donato de novo apos
+             reparear, nunca Luciana. */
+          setTimeout(function(){if(minhaGeracao!==geracaoTts)return;
+            filaTts.unshift(atual);proximo();},350);return;}
         if(!falouFallback){if(atual.onerror)atual.onerror({error:'tts',status:e&&e.status});avancar();}});
     })();
   }
@@ -344,18 +353,15 @@
       if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
       var u=new SpeechSynthesisUtterance(String(texto||''));
-      u.lang='pt-BR'; u.volume=1; u.rate=bravo?0.95:1.06; /* v40 sem lag */ u.pitch=bravo?0.55:0.75;
-      try{
-        /* v40: NUNCA pt-PT. iOS: Daniel/Joana=pt-PT (era a voz de
-           Portugal), Luciana/Felipe=pt-BR. So lang exato pt-BR. */
-        var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
-        var br=vozes.filter(function(v){return /^pt[-_]BR$/i.test(String(v.lang||'').trim());});
-        var masc=br.filter(function(v){return /felipe|ricardo|jorge|antonio|masculin|\bmale\b/i.test(v.name||'');})[0];
-        var naoFem=br.filter(function(v){return !/luciana|maria|francisca|female|femin/i.test(v.name||'');})[0];
-        if(masc||naoFem||br[0])u.voice=masc||naoFem||br[0];
-        /* sem voz pt-BR: nao forca pt-PT, lang pt-BR + pitch grave */
-        if(!masc&&br[0])u.pitch=bravo?0.45:0.6;
-      }catch(e){}
+      u.lang='pt-BR'; u.volume=1; u.rate=bravo?0.95:1.06; u.pitch=bravo?0.45:0.55; /* v41 grave de verdade */
+      /* v41 NUNCA feminina: v40 caia em Luciana (unica pt-BR do
+         aparelho) com pitch 0.6 e Danilo ouviu mulher. So voz
+         masculina pt-BR conhecida; sem ela, retorna false e quem
+         chama tenta Donato de novo — mulher nunca, pt-PT nunca. */
+      var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
+      var masc=vozes.filter(function(v){return /^pt[-_]BR$/i.test(String(v.lang||'').trim())&&/felipe|ricardo|jorge|ant[oô]nio/i.test(v.name||'');})[0];
+      if(!masc)return false;
+      u.voice=masc;
       u.onend=terminar; u.onerror=terminar;
       speakOrig(u);
       setTimeout(terminar,4000+String(texto||'').length*110);
@@ -1350,7 +1356,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=40;
+  var ZEUS_FIX_VERSAO=41;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
