@@ -69,9 +69,15 @@
       if(pr&&pr.then)pr.then(function(){playerDesbloqueado=true;limpar();})
         .catch(function(){limpar();});
       else{playerDesbloqueado=true;limpar();}
-      /* v49: nada de utterance muda aqui: sintetizador do aparelho
-         disputa a sessao de audio e a previa ja documenta que isso
-         mata a fala seguinte. Quem destrava e o vozPlayer. */
+      /* v52 RESTAURA caminho que funcionava (ate v48): destrava
+         tambem a voz masculina do aparelho DENTRO do gesto. A v49
+         tirou o prime-synth e o fallback passou a nascer barrado/
+         mudo no WKWebView. Utterance muda, volume 0. */
+      seguro('prime-synth',function(){
+        if(window.__zeusFixSpeakOrig&&window.SpeechSynthesisUtterance){
+          var u=new SpeechSynthesisUtterance(' '); u.volume=0; u.rate=10;
+          try{u.lang='pt-BR';}catch(e){}
+          window.__zeusFixSpeakOrig(u);}});
     });
   }
   window.__zeusFixDesbloquearPlayer=desbloquearPlayer;
@@ -400,13 +406,13 @@
       if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
       var u=new SpeechSynthesisUtterance(String(texto||''));
-      u.lang='pt-BR'; u.volume=1; u.rate=bravo?0.95:1.06; u.pitch=bravo?0.45:0.55; /* v41 grave de verdade */
+      u.lang='pt-BR'; u.volume=1; u.rate=bravo?1.0:0.98; u.pitch=bravo?0.55:0.9; /* v52 pitch da previa que funcionava: 0,55 abafava/inaudivel */
       /* v41 NUNCA feminina: v40 caia em Luciana (unica pt-BR do
          aparelho) com pitch 0.6 e Danilo ouviu mulher. So voz
          masculina pt-BR conhecida; sem ela, retorna false e quem
          chama tenta Donato de novo — mulher nunca, pt-PT nunca. */
       var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
-      var masc=vozes.filter(function(v){return /^pt[-_]BR$/i.test(String(v.lang||'').trim())&&/felipe|ricardo|jorge|ant[oô]nio|daniel|luciano|marcos|paulo|carlos|fernando/i.test(v.name||'')&&!/luciana|maria|francisca|camila|vit[oó]ria|fernanda|juliana|aline|raquel|joana/i.test(v.name||'');})[0]; /* v50 Daniel so entra se lang pt-BR exato; pt-PT fora, feminina fora */
+      var masc=vozes.filter(function(v){return /^pt[-_]BR$/i.test(String(v.lang||'').trim())&&/felipe|ant[oô]nio|daniel|ricardo|jorge|jo[aã]o|lucas|thiago|tiago|fernando|carlos|paulo|rafael|bruno|diego|andr[eé]|marcos|rodrigo|vin[ií]cius|gabriel|pedro|miguel|arthur|bernardo|heitor|davi|lorenzo|joaquim|luciano|male|homem|masculin/i.test(v.name||'')&&!/luciana|francisca|thalita|maria|ana|joana|catarina|fernanda|juliana|camila|vit[oó]ria|google portugu[eê]s|female|mulher|feminin/i.test(v.name||'');})[0]; /* v52 lista MALE da previa restaurada, lang pt-BR exato: feminina/pt-PT nunca */
       if(!masc){
         /* v51 WKWebView: getVoices() vazio no 1o uso nao e ausencia de
            voz; espera voiceschanged 1,2s e tenta 1x (antes: mudo seco) */
@@ -418,8 +424,12 @@
           setTimeout(retry,1200); return true;}
         return false;}
       u.voice=masc;
-      u.onend=terminar; u.onerror=terminar;
+      var comecou=false;
+      u.onstart=function(){comecou=true;};
+      u.onend=terminar; u.onerror=function(){if(!comecou)avisarFalhaVoz('Nao consegui falar agora, Danilo: a voz masculina pt-BR do aparelho nao comecou. A resposta esta escrita aqui em cima.');terminar();};
       speakOrig(u);
+      try{if(window.speechSynthesis.resume)window.speechSynthesis.resume();}catch(e){}
+      setTimeout(function(){if(!comecou&&!chamou){try{if(window.speechSynthesis.resume)window.speechSynthesis.resume();}catch(e){}}},1200);
       setTimeout(terminar,4000+String(texto||'').length*110);
       return true;
     }catch(e){return false;}
@@ -432,14 +442,13 @@
     window.__zeusFixSpeakOrig=speakOrig;
     var cancelOrig=window.speechSynthesis.cancel.bind(window.speechSynthesis);
     window.speechSynthesis.cancel=function(){
-      /* v49 RAIZ mudo: a previa chama cancel() no watchdog dela
-         (synth nao falando em 2,4s) e na troca de fala; isso NAO pode
-         matar o TTS do servidor que esta baixando/tocando. Calar de
-         verdade e calarTudo() (barge-in), que ja limpa fila/geracao. */
-      try{cancelOrig();}catch(e){}
+      /* v52 RAIZ mudo: cancel da previa/watchdog matava TTS baixando
+         E a utterance masculina do fallback (cancelOrig). So
+         calarTudo() (barge-in/toque) pode cancelar de verdade. */
+      if(window.__zeusFixPermitirCancel){try{cancelOrig();}catch(e){}}
     };
     window.speechSynthesis.speak=function(u){
-      if(!audioLiberado){guardarFalaPendente(String(u.text||'')); /* v50 sai no 1o gesto */
+      if(!audioLiberado){guardarFalaPendente(String(u.text||'')); avisarFalhaVoz('Minha voz esta barrada ate voce tocar no telefoninho, Danilo. Toquei, eu falo.'); /* v52 sem silencio sem aviso */
         setTimeout(function(){try{if(u.onerror)u.onerror({error:'audio-barrado-ate-telefoninho'});}catch(e){}},30);return;}
       if(Date.now()<(window.__zeusSpotifySilencioAte||0)){setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30);return;}
       if(pareado()){tocarTts(u);return;}
@@ -458,7 +467,7 @@
     /* v31 barge-in imediato: sem isto tocandoTts ficava true ate o
        timeout da fila (4s+) e o interim seguia bloqueado apos calar */
     geracaoTts++; filaTts=[]; tocandoTts=false; textoFalando='';
-    seguro('calar',function(){if(window.speechSynthesis)window.speechSynthesis.cancel();});
+    seguro('calar',function(){window.__zeusFixPermitirCancel=true;try{if(window.speechSynthesis)window.speechSynthesis.cancel();}finally{window.__zeusFixPermitirCancel=false;}});
     seguro('calar-audio',function(){
       var a=document.getElementById('vozPlayer'); if(a){a.pause();try{a.removeAttribute('src');a.load();}catch(e){}}});
   }
@@ -499,7 +508,7 @@
   function ehSpotify(t){
     var n=semAcento(t);
     if(/sua voz|volume da (sua )?voz/.test(n))return false;
-    return /spotify|curtida|playlist|pasta de musica|toca\s|pausa|continua a musica|pula|proxima musica|troca a musica|musica anterior|volta a musica|volume/.test(n);
+    return /spotify|curtida|playlist|pasta de musica|toca\s|pausa|continua a musica|pula|proxima musica|troca a musica|musica anterior|volta a musica|volume/.test(n)||/^(zeus[, ]*)?(coloca|poe|bota|toca)\s+(as\s+|os\s+)?melhores\b/.test(n); /* v52 coloca as melhores Zeze... = playlist artista */
   }
   window.__zeusFixEhSpotify=ehSpotify;
   var spotifySilencioAte=0;
@@ -725,7 +734,8 @@
     conversaServidor(cmd,20000).then(function(r){
       if(r&&r.erro403){
         guardarSlackPendente(cmd);
-        bolha('zeus','Guardei seu pedido do Slack, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu mando na hora, sem voce repetir.');
+        var aviso403='Guardei seu pedido do Slack, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu mando na hora, sem voce repetir.';
+        bolha('zeus',aviso403); falarJarvis(aviso403);
         status('te esperando'); return;
       }
       var resp=(r&&r.resposta)?r.resposta:'Nao consegui falar com meu servidor agora, Danilo. Nao mandei nada no Slack.';
@@ -734,6 +744,7 @@
   }
   window.__zeusFixExecutarSlack=executarSlack;
   function rotear(texto){
+    liberarAudio(); desbloquearPlayer(); /* v52 comando do Danilo libera voz; sem depender de pointerdown capturado */
     bolha('me',texto);
     /* v46: slack_enviar PRIMEIRO, antes de anti-repeticao/calc/Spotify/
        conectores/memoria da previa. Repetir o comando manda de novo.
@@ -1461,7 +1472,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=51;
+  var ZEUS_FIX_VERSAO=52;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
