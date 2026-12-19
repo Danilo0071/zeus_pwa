@@ -45,15 +45,44 @@ CATALOGO = (
     ("mercado_livre", "Mercado Livre", (("MERCADO_LIVRE_ACCESS_TOKEN",),), "app"),
 )
 
+_SLACK_ENV_PROVA = {"ts": 0, "ok": False}
+def _slack_env_provado():
+    """SLACK_BOT_TOKEN do env so conta conectado com auth.test vivo
+    (cache 5 min). Presenca de chave nao e prova (v45)."""
+    tok = os.getenv("SLACK_BOT_TOKEN", "").strip()
+    if not tok:
+        return False
+    if time.time() - _SLACK_ENV_PROVA["ts"] < 300:
+        return _SLACK_ENV_PROVA["ok"]
+    ok = False
+    try:
+        import urllib.request
+        req = urllib.request.Request("https://slack.com/api/auth.test", data=b"",
+            headers={"Authorization": "Bearer " + tok, "User-Agent": "Zeus/1.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            ok = bool(json.loads(r.read().decode()).get("ok"))
+    except Exception:
+        ok = False
+    _SLACK_ENV_PROVA.update(ts=time.time(), ok=ok)
+    return ok
+
 def status_conectores(env=None):
     env = os.environ if env is None else env
     itens = []
     for cid, nome, grupos, acao in CATALOGO:
-        conectado = all(any(str(env.get(k, "")).strip() for k in g) for g in grupos)
-        if not conectado and cid in OAUTH_PROVEDORES:
-            # v29/v32 OAuth: conectado so apos callback + prova viva
+        if cid in OAUTH_PROVEDORES and cid != "github":
+            # v45: provedor OAuth so conectado com callback + prova viva
+            # guardados (R2 cifrado). Token solto no env nao finge status;
+            # unica excecao Slack bot token com auth.test provado.
             reg = _oauth_ler().get(cid) or {}
             conectado = bool(oauth_token_valido(cid) and reg.get("provado"))
+            if cid == "slack" and not conectado:
+                conectado = _slack_env_provado()
+        else:
+            conectado = all(any(str(env.get(k, "")).strip() for k in g) for g in grupos)
+            if not conectado and cid in OAUTH_PROVEDORES:
+                reg = _oauth_ler().get(cid) or {}
+                conectado = bool(oauth_token_valido(cid) and reg.get("provado"))
         if not conectado:
             rotulo = "nao_configurado"
         elif acao == "app":
@@ -287,13 +316,76 @@ def _oauth_redirect(pid, host=""):
     base = os.getenv("ZEUS_APP_PUBLIC_URL", "").strip().rstrip("/")
     if not base and host: base = "https://" + host
     return (base + "/oauth/" + pid + "/callback") if base else ""
+# v45 (Danilo 19/12 13:47, cartao igual Muse): inicio/callback OAuth
+# NAO exigem pareamento previo do navegador (preview sem token levava
+# 403 em /conectores e /oauth/<id>/inicio e o Autorizar nao gerava
+# link). Seguranca sem pareamento: state assinado HMAC com segredo do
+# provedor + validade 10 min + nonce de USO UNICO registrado (R2
+# cifrado, sobrevive restart) + rate limit + identidade da conta
+# provada no callback amarrada (reautorizacao de outra conta recusa;
+# Slack exige o usuario do Danilo). Token continua so no servidor,
+# cifrado no R2. App pareado continua igual nas rotas de acao.
+_OAUTH_RL = {}
+def _oauth_rate(chave, limite=10, janela=600):
+    agora = time.time()
+    hits = [t for t in _OAUTH_RL.get(chave, []) if agora - t < janela]
+    if len(hits) >= limite:
+        _OAUTH_RL[chave] = hits
+        return False
+    hits.append(agora); _OAUTH_RL[chave] = hits
+    return True
 def _oauth_state(pid, seg):
-    import base64 as _b64
-    ts = str(int(time.time())); nonce = secrets.token_urlsafe(12)
+    ts = str(int(time.time())); nonce = secrets.token_urlsafe(18)
     verifier = secrets.token_urlsafe(48) if OAUTH_PROVEDORES[pid].get("pkce") else ""
     base = pid + "." + ts + "." + nonce + ("." + verifier if verifier else "")
-    sig = hmac.new(seg.encode(), base.encode(), hashlib.sha256).hexdigest()
+    sig = hmac.new(seg.encode(), ("v45|" + base).encode(), hashlib.sha256).hexdigest()
+    todos = _oauth_ler()
+    estados = {k: v for k, v in (todos.get("_states") or {}).items()
+               if float(v or 0) > time.time()}
+    estados[hashlib.sha256((pid + "|" + nonce).encode()).hexdigest()] = time.time() + 600
+    todos["_states"] = estados
+    _oauth_salvar(todos)
     return base + "." + sig, verifier
+def _oauth_state_consumir(pid, state, seg):
+    """Valida assinatura/validade e consome o nonce (uso unico).
+    Devolve verifier PKCE ou None."""
+    try:
+        partes = str(state or "").split(".")
+        if len(partes) < 4 or partes[0] != pid or not seg:
+            return None
+        sig = partes[-1]; base = ".".join(partes[:-1])
+        esperado = hmac.new(seg.encode(), ("v45|" + base).encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, esperado):
+            return None
+        if time.time() - int(partes[1]) > 600:
+            return None
+        chave = hashlib.sha256((pid + "|" + partes[2]).encode()).hexdigest()
+        todos = _oauth_ler()
+        estados = dict(todos.get("_states") or {})
+        if float(estados.pop(chave, 0) or 0) <= time.time():
+            return None
+        todos["_states"] = {k: v for k, v in estados.items() if float(v or 0) > time.time()}
+        _oauth_salvar(todos)
+        return partes[3] if len(partes) > 4 else ""
+    except Exception:
+        return None
+def _oauth_identidade(pid, resp, prova):
+    if pid == "slack":
+        return str(prova.get("user_id") or (resp.get("authed_user") or {}).get("id") or "")
+    dados = prova.get("data") or {}
+    usuario = dados.get("user") or {}
+    return str(prova.get("id") or prova.get("sub") or prova.get("login")
+               or usuario.get("open_id") or dados.get("id") or "")
+def _oauth_identidade_ok(pid, identidade):
+    if not identidade:
+        return False
+    if pid == "slack":
+        esperado = os.getenv("SLACK_DANILO_USER_ID", "").strip() or "U0CT1P0CTTN"
+        if not hmac.compare_digest(identidade, esperado):
+            return False
+    reg = _oauth_ler().get(pid) or {}
+    amarrada = str(reg.get("identidade") or "")
+    return not amarrada or hmac.compare_digest(identidade, amarrada)
 
 # v44 conector universal (Danilo 19/12 13:46): clicar -> pagina oficial
 # -> logar LA -> callback salva cifrado R2 -> conectado automatico.
@@ -376,14 +468,8 @@ def oauth_callback(pid, code, state, host=""):
     if not cfg: return False
     seg = os.getenv(cfg["seg_env"], "").strip()
     cid = os.getenv(cfg["id_env"], "").strip()
-    try:
-        partes = str(state or "").split(".")
-        sig = partes[-1]; base = ".".join(partes[:-1])
-        esperado = hmac.new(seg.encode(), base.encode(), hashlib.sha256).hexdigest()
-        if not seg or partes[0] != pid or not hmac.compare_digest(sig, esperado): return False
-        if time.time() - int(partes[1]) > 600: return False
-        verifier = partes[3] if len(partes) > 3 else ""
-    except Exception:
+    verifier = _oauth_state_consumir(pid, state, seg)
+    if verifier is None:
         return False
     import urllib.parse, urllib.request, base64 as _b64
     dados = {cfg.get("id_param","client_id"): cid, "client_secret": seg,
@@ -410,74 +496,21 @@ def oauth_callback(pid, code, state, host=""):
     with urllib.request.urlopen(req2, timeout=15) as r:
         prova = json.loads(r.read().decode())
     if not cfg["prova_ok"](prova): return False
+    identidade = _oauth_identidade(pid, resp, prova)
+    if not _oauth_identidade_ok(pid, identidade): return False
     todos = _oauth_ler()
     todos[pid] = {"access_token": token, "refresh_token": resp.get("refresh_token",""),
                   "expires_at": _oauth_expira(resp), "scope": resp.get("scope",""),
+                  "identidade": identidade,
                   "provado": True, "quando": int(time.time())}
     _oauth_salvar(todos)
     return True
 
 def slack_oauth_inicio(host=""):
-    cid = os.getenv("SLACK_CLIENT_ID", "").strip()
-    seg = os.getenv("SLACK_CLIENT_SECRET", "").strip()
-    redirect = _slack_redirect_uri(host)
-    if not cid or not seg:
-        return {"ok": False, "falta": "registrar o app Zeus no Slack",
-                "redirect_uri": redirect,
-                "passo": ("Falta um passo unico nosso, Danilo: registrar o app "
-                          "Zeus em api.slack.com/apps com o Redirect URL "
-                          + (redirect or "(URL publica do servidor)/oauth/slack/callback")
-                          + " e por SLACK_CLIENT_ID e SLACK_CLIENT_SECRET no "
-                          "ambiente do bot-hosting. Depois disso, clicar aqui "
-                          "abre o Slack, voce loga la, autoriza, e volta "
-                          "sozinho conectado, sem criar chave na mao.")}
-    ts = str(int(time.time())); nonce = secrets.token_urlsafe(12)
-    base = ts + "." + nonce
-    sig = hmac.new(seg.encode(), base.encode(), hashlib.sha256).hexdigest()
-    from urllib.parse import urlencode
-    url = "https://slack.com/oauth/v2/authorize?" + urlencode({
-        "client_id": cid,
-        "scope": "chat:write,channels:read,channels:history,users:read",
-        "redirect_uri": redirect, "state": base + "." + sig})
-    return {"ok": True, "url": url}
+    return oauth_inicio("slack", host)
 
 def slack_oauth_callback(code, state, host=""):
-    seg = os.getenv("SLACK_CLIENT_SECRET", "").strip()
-    cid = os.getenv("SLACK_CLIENT_ID", "").strip()
-    try:
-        ts, nonce, sig = str(state or "").split(".", 2)
-        esperado = hmac.new(seg.encode(), (ts + "." + nonce).encode(),
-                            hashlib.sha256).hexdigest()
-        if not seg or not hmac.compare_digest(sig, esperado): return False
-        if time.time() - int(ts) > 600: return False
-    except Exception:
-        return False
-    import urllib.parse, urllib.request
-    dados = urllib.parse.urlencode({
-        "client_id": cid, "client_secret": seg, "code": code or "",
-        "redirect_uri": _slack_redirect_uri(host)}).encode()
-    req = urllib.request.Request("https://slack.com/api/oauth.v2.access",
-        data=dados, headers={"Content-Type": "application/x-www-form-urlencoded",
-                             "User-Agent": "Zeus/1.0"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        resp = json.loads(r.read().decode())
-    token = resp.get("access_token") or ""
-    if not resp.get("ok") or not token: return False
-    # prova viva antes de dizer conectado
-    req2 = urllib.request.Request("https://slack.com/api/auth.test",
-        data=b"", headers={"Authorization": "Bearer " + token,
-                           "User-Agent": "Zeus/1.0"})
-    with urllib.request.urlopen(req2, timeout=15) as r:
-        prova = json.loads(r.read().decode())
-    if not prova.get("ok"): return False
-    todos = _oauth_ler()
-    todos["slack"] = {"access_token": token, "provado": True,
-                      "refresh_token": resp.get("refresh_token",""),
-                      "expires_at": _oauth_expira(resp),
-                      "team": (resp.get("team") or {}).get("name", ""),
-                      "quando": int(time.time())}
-    _oauth_salvar(todos)
-    return True
+    return oauth_callback("slack", code, state, host)
 
 
 # --- Slack acao real (Danilo 19/12 13:03): "manda uma mensagem no
@@ -1064,6 +1097,8 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             rota = urlparse(self.path)
             _partes = rota.path.strip("/").split("/")
             if len(_partes) == 3 and _partes[0] == "oauth" and _partes[2] == "callback" and _partes[1] in OAUTH_PROVEDORES:
+                if not _oauth_rate("callback|" + _partes[1] + "|" + self.client_address[0], limite=20):
+                    return self._html("Muitas tentativas seguidas. Volta pro Zeus e clica de novo daqui a pouco.", 429)
                 q = parse_qs(rota.query)
                 try:
                     ok = oauth_callback(_partes[1], (q.get("code") or [""])[0],
@@ -1075,14 +1110,20 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     "Fecha esta pagina e volta pro Zeus: la ja aparece Conectado."
                     if ok else "Nao consegui concluir a autorizacao do " + _nome + ". "
                     "Volta pro Zeus e clica de novo, sem pressa.")
+            # v45 cartao igual Muse: status (so nome/conectado, nenhum
+            # segredo) e inicio OAuth sao publicos; a seguranca esta no
+            # state assinado de uso unico + identidade no callback.
+            # Rotas de acao (comando/tts/stt/conversa/saude) seguem
+            # exigindo o app pareado.
+            if rota.path == "/conectores":
+                return self._json({"conectores": status_conectores()})
+            if len(_partes) == 3 and _partes[0] == "oauth" and _partes[2] == "inicio" and _partes[1] in OAUTH_PROVEDORES:
+                if not _oauth_rate("inicio|" + _partes[1] + "|" + self.client_address[0]):
+                    return self._json({"ok": False, "passo": "Muitas tentativas seguidas, Danilo. Espera um pouco e toca de novo."}, 429)
+                return self._json(oauth_inicio(_partes[1], self.headers.get("Host", "")))
             if not self._auth():
                 return self._json({"erro": "nao autorizado"}, 403)
-            _partes = rota.path.strip("/").split("/")
-            if len(_partes) == 3 and _partes[0] == "oauth" and _partes[2] == "inicio" and _partes[1] in OAUTH_PROVEDORES:
-                return self._json(oauth_inicio(_partes[1], self.headers.get("Host", "")))
-            if self.path == "/conectores":
-                return self._json({"conectores": status_conectores()})
-            if self.path == "/saude":
+            if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores()})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):

@@ -1362,7 +1362,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=44;
+  var ZEUS_FIX_VERSAO=45;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1585,7 +1585,7 @@
     });
   }
   function atualizarConectores(){
-    if(!pareado()){connEstado=null;pintarConectores();return Promise.resolve(null);}
+    /* v45: status publico no servidor (sem segredo); navegador sem parear tambem ve a verdade e gera o link Autorizar. Pareamento segue valendo pras acoes. */
     var busca=fetch(url()+'/conectores',{headers:{'X-Zeus-Token':token()}})
       .then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});
     var teto=new Promise(function(res){setTimeout(function(){res(null);},6000);});
