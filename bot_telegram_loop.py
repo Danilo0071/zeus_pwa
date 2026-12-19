@@ -17133,6 +17133,42 @@ def _hold_executar_compra(estado, saldo_usdt):
         preco = _HOLD_MOD.spot_preco(par, http=_hold_http)
         if not preco:
             return False, "sem preco spot p/ fill paper"
+        ordem = estado.get("ordem") or {}
+        if ordem.get("tipo") == "limite":
+            agora = time.time()
+            if not ordem.get("preco_limite"):
+                bid, _ask = _HOLD_MOD.spot_book_ticker(par, http=_hold_http)
+                ordem["preco_referencia_usdt"] = ordem.get("preco_referencia_usdt") or preco
+                ordem["bid_usdt"] = bid
+                ordem["preco_limite"] = _HOLD_MOD.hold_limite_preco(
+                    preco, bid, ordem.get("desconto_pct"))
+                ordem["criado_ts"] = agora
+                estado["ordem"] = ordem
+                estado["status"] = "aguardando_limite"
+                _hold_salvar_estado(estado)
+                return False, "aguardando_limite"
+            limite = float(ordem.get("preco_limite") or 0.0)
+            idade = agora - float(ordem.get("criado_ts") or agora)
+            janela = float(ordem.get("janela_seg") or 300)
+            chase = float(ordem.get("chase_seg") or 300)
+            if preco <= limite:
+                preco_fill = limite
+            elif idade >= janela + chase:
+                preco_fill = preco  # prioridade: posicionar, nao perder subida
+                ordem["chase_mercado"] = True
+            elif idade >= janela:
+                ordem["preco_limite"] = _HOLD_MOD.hold_limite_preco(preco, None, 0.1)
+                ordem["limite_subido_ts"] = agora
+                estado["ordem"] = ordem
+                _hold_salvar_estado(estado)
+                return False, "aguardando_limite"
+            else:
+                return False, "aguardando_limite"
+            qtd = valor / preco_fill
+            estado["ordem"] = ordem
+            _HOLD_MOD.hold_registrar_compra(estado, preco_fill, qtd)
+            _hold_salvar_estado(estado)
+            return True, "paper limite: %s @ %.8g USDT (%.2f USDT)" % (par, preco_fill, valor)
         qtd = valor / preco
         _HOLD_MOD.hold_registrar_compra(estado, preco, qtd)
         _hold_salvar_estado(estado)
@@ -17203,15 +17239,21 @@ def _hold_aplicar_escolha(entrega):
         return True
     saldo_info = _seguro(consultar_saldo)
     saldo_usdt = float((saldo_info or {}).get("saldo") or 0.0)
-    valor = _HOLD_MOD.hold_valor_alocado(saldo_usdt)
+    valor = _HOLD_MOD.hold_valor_alocado(saldo_usdt, norm.get("pct_capital"))
     if valor < _HOLD_MOD.HOLD_SPOT_MIN_NOTIONAL_USDT:
-        log("[Hold] saldo %.2f USDT: 20%% (%.2f) abaixo do minimo spot." % (saldo_usdt, valor))
+        log("[Hold] saldo %.2f USDT: %.1f%% (%.2f) abaixo do minimo spot." % (saldo_usdt, norm.get("pct_capital") or 20, valor))
         return True
     estado = _HOLD_MOD.hold_novo_estado(norm["moeda"], norm.get("motivo") or "",
-                                        norm.get("alvo_pct"), valor_usdt=valor)
+                                        norm.get("alvo_pct"), valor_usdt=valor,
+                                        pct_capital=norm.get("pct_capital"),
+                                        prazo_dias=norm.get("prazo_dias"),
+                                        stake=norm.get("stake"),
+                                        ordem=norm.get("ordem"))
     _hold_salvar_estado(estado)
     _seguro(_ponte_trade_evento, "hold_escolha", {
         "moeda": norm["moeda"], "alvo_pct": norm.get("alvo_pct"),
+        "pct_capital": norm.get("pct_capital"), "prazo_dias": norm.get("prazo_dias"),
+        "stake": norm.get("stake"), "ordem": norm.get("ordem"),
         "valor_usdt": valor, "motivo": norm.get("motivo") or ""})
     ok, msg = _hold_executar_compra(estado, saldo_usdt)
     if ok:
@@ -17219,6 +17261,11 @@ def _hold_aplicar_escolha(entrega):
         _seguro(_ponte_trade_evento, "hold_compra", {
             "moeda": norm["moeda"], "preco_compra": estado.get("preco_compra"),
             "qtd": estado.get("qtd"), "valor_usdt": valor})
+    elif msg == "aguardando_limite":
+        log("[Hold] %s ordem limite colada aguardando fill/chase: %s" % (norm["moeda"], estado.get("ordem")))
+        _seguro(_ponte_trade_evento, "hold_ordem_limite", {
+            "moeda": norm["moeda"], "ordem": estado.get("ordem"),
+            "valor_usdt": valor, "pct_capital": norm.get("pct_capital")})
     elif msg == "nao_listado":
         log("[Hold] %s ainda nao listado; aguardando listagem (ate 7 dias)." % norm["moeda"])
     else:
@@ -17279,7 +17326,8 @@ def _hold_tick():
         if _HOLD_MOD is None:
             return
         agora = time.time()
-        if agora - _HOLD_TICK_ULTIMO < 900:
+        _intervalo = 60 if isinstance(_HOLD_ESTADO_MEM, dict) and _HOLD_ESTADO_MEM.get("status") == "aguardando_limite" else 900
+        if agora - _HOLD_TICK_ULTIMO < _intervalo:
             return
         _HOLD_TICK_ULTIMO = agora
         estado, _ok_b2 = _hold_carregar_estado()
@@ -17287,8 +17335,8 @@ def _hold_tick():
         if status in ("sem_hold", "vendido"):
             _hold_postar_escolha(estado)
             return
-        if status == "aguardando_listagem":
-            if _HOLD_MOD.hold_espera_listagem_estourada(estado, agora):
+        if status in ("aguardando_listagem", "aguardando_limite"):
+            if status == "aguardando_listagem" and _HOLD_MOD.hold_espera_listagem_estourada(estado, agora):
                 par = estado.get("par")
                 estado["cancelado"] = {"par": par, "motivo": "sem listagem em 7 dias",
                                        "ts": agora}
@@ -17306,6 +17354,8 @@ def _hold_tick():
                 _seguro(_ponte_trade_evento, "hold_compra", {
                     "moeda": estado.get("par"), "preco_compra": estado.get("preco_compra"),
                     "qtd": estado.get("qtd"), "valor_usdt": estado.get("valor_usdt")})
+            elif msg == "aguardando_limite":
+                log("[Hold] %s limite aguardando fill/chase: %s" % (estado.get("par"), estado.get("ordem")))
             elif msg != "nao_listado":
                 log("[Hold] compra falhou: %s" % msg)
                 _seguro(_ponte_trade_evento, "hold_erro", {"moeda": estado.get("par"), "motivo": msg})

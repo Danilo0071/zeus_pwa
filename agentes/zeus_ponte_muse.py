@@ -515,7 +515,48 @@ def validar_veredito(tipo, veredito, contexto=None):
         alvo = _veredito_numero(veredito.get("alvo_pct"))
         if alvo is not None and not (0 < alvo <= 200):
             return False, "hold_escolha.alvo_pct fora de 0..200: %s" % alvo, None
+        pct = _veredito_numero(veredito.get("pct_capital"))
+        if pct is None:
+            pct = 20.0
+        if not (1.0 <= pct <= 50.0):
+            return False, "hold_escolha.pct_capital fora de 1..50: %s" % pct, None
+        stake_in = veredito.get("stake") if isinstance(veredito.get("stake"), dict) else {}
+        prazo = _veredito_numero(veredito.get("prazo_dias"))
+        if prazo is None:
+            prazo = _veredito_numero(stake_in.get("prazo_maximo_dias"))
+        if prazo is None:
+            prazo = 6
+        prazo = int(prazo)
+        if not (1 <= prazo <= 90):
+            return False, "hold_escolha.prazo_dias fora de 1..90: %s" % prazo, None
+        apy = _veredito_numero(stake_in.get("apy_base_pct"))
+        if apy is None:
+            apy = _veredito_numero(stake_in.get("apy_pct"))
+        referencia = str(stake_in.get("referencia") or "")[:80]
+        # Ordem Danilo 19/12: Lido pela media 30d (3,01%), nao pelo pico.
+        if "lido" in referencia.lower() and (apy is None or apy < 3.01):
+            apy = 3.01
+        if apy is not None and not (0 <= apy <= 20):
+            return False, "hold_escolha.stake.apy fora de 0..20: %s" % apy, None
+        stake = {"tipo": str(stake_in.get("tipo") or "simulado_liquid_staking")[:60],
+                 "referencia": referencia, "apy_pct": apy,
+                 "saida": str(stake_in.get("saida") or "imediata")[:160]}
+        ordem_in = veredito.get("ordem") if isinstance(veredito.get("ordem"), dict) else {}
+        desconto = _veredito_numero(ordem_in.get("desconto_pct"))
+        if desconto is None:
+            desconto = 0.2
+        if not (0 <= desconto <= 0.3):
+            return False, "hold_escolha.ordem.desconto_pct fora de 0..0.3", None
+        janela = _veredito_numero(ordem_in.get("janela_seg")) or 300
+        chase = _veredito_numero(ordem_in.get("chase_seg")) or 300
+        ordem = {"tipo": "limite" if ordem_in.get("tipo") != "mercado" else "mercado",
+                 "desconto_pct": desconto,
+                 "janela_seg": int(min(900, max(60, janela))),
+                 "chase_seg": int(min(900, max(60, chase))),
+                 "preco_referencia_usdt": _veredito_numero(veredito.get("preco_referencia_usdt"))}
         return True, None, {"moeda": par, "alvo_pct": alvo,
+                            "pct_capital": pct, "prazo_dias": prazo,
+                            "stake": stake, "ordem": ordem,
                             "motivo": _motivo(veredito.get("motivo"))}
 
     if tipo == "vigia_sugestao":
