@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-053311-5D0F",
+  "criado_em": "2026-12-19T05:33:11-03:00",
+  "criado_ts": 1797669191.6260667,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AAVEUSDT #264 1797669191",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AAVEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: AAVEUSDT,POWERUSDT (armar plano na zona atual): SELL ZILUSDT preco_demo 0.000877 zona 0.00089685-0.00090315 dist +2.26% | BUY FIGHTUSDT pre",
+  "dados": {
+    "preco": null,
+    "simbolo": "AAVEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: AAVEUSDT,POWERUSDT (armar plano na zona atual): SELL ZILUSDT preco_demo 0.000877 zona 0.00089685-0.00090315 dist +2.26% | BUY FIGHTUSDT preco_demo 0.035595 zona 0.0357744-0.0360256 dist +0.50%",
+    "job_id": "PLANO-AAVEUSDT-1797669177",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797669191,
+    "seq": 264
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
