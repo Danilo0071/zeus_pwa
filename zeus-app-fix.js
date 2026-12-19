@@ -75,7 +75,7 @@
   window.__zeusFixAudioLiberado=function(){return audioLiberado;};
   seguro('liberar-no-toque',function(){
     ['pointerdown','keydown','touchstart'].forEach(function(ev){
-      window.addEventListener(ev,function(){liberarAudio();},{capture:true,passive:true});});
+      window.addEventListener(ev,function(e){liberarAudio();try{if(e.target&&e.target.closest&&e.target.closest('#composer,#input,#phoneBtn,#micBtn,#pipPhoneBtn'))desbloquearPlayer();}catch(_){}},{capture:true,passive:true}); /* v48 gesto no composer destrava vozPlayer; Spotify intocado */});
   });
   seguro('gate-audio',function(){
     if(window.HTMLMediaElement&&HTMLMediaElement.prototype.play){
@@ -1382,7 +1382,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=47;
+  var ZEUS_FIX_VERSAO=48;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1529,6 +1529,7 @@
       +'entao logar la nao me conecta aqui e eu nao marco conectado fingindo.';
   }
   var connEstado=null; /* null=sem conexao; {id:bool} real */
+  var connOAuthUrl={}; /* v48 cartao 1 clique: URL oficial pre-buscada */
   var connPendente=null, connExtrasCriados=false;
   function connBotoes(){
     try{return document.querySelectorAll?Array.prototype.slice.call(
@@ -1752,10 +1753,23 @@
     });
   }
   window.__zeusFixFolhaLink=folhaComLinkOficial;
+  function prebuscarOAuth(){
+    Object.keys(CONN_OAUTH).forEach(function(nome){
+      var prov=CONN_OAUTH[nome];
+      if(connConectado(nome)===true)return;
+      fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
+        .then(function(r){return r.ok?r.json():null;})
+        .then(function(d){if(d&&d.ok&&d.url)connOAuthUrl[prov]={url:d.url,ts:Date.now()};})
+        .catch(function(){});
+    });
+  }
+  window.__zeusFixPrebuscarOAuth=prebuscarOAuth;
   function navegarConector(nome){
     feedbackConector(nome,'Abrindo '+nome+'…');
     if(CONN_OAUTH[nome]){
       var prov=CONN_OAUTH[nome];
+      var pronta=connOAuthUrl[prov];
+      if(pronta&&Date.now()-pronta.ts<8*60*1000){location.href=pronta.url;return;} /* v48 1 clique direto pagina oficial login/senha la */
       /* folha JA, sem esperar rede: clique sempre age visivel */
       folhaComLinkOficial(nome,'Conferindo no meu servidor se a autorização automática do '+nome+' já está pronta…');
       fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
@@ -1771,8 +1785,7 @@
             feedbackConector(nome,nome+' pronto: toca em Autorizar');
             return;
           }
-          folhaComLinkOficial(nome,(d&&d.passo)?d.passo
-            :'A autorização automática do '+nome+' ainda não está registrada no meu servidor. Toca abaixo pra abrir a página oficial e logar lá; eu não finjo conectado.');
+          abrirFolhaConector(nome);var notaF=document.getElementById('loginPreviewNote');if(notaF)notaF.textContent=(d&&d.passo)?d.passo:'Falta registrar o app Zeus no '+nome+' uma vez; só logar lá não me dá acesso e eu não finjo conectado.';var btnF=document.getElementById('loginConfirmBtn');if(btnF)btnF.textContent='Entendido';
         }).catch(function(){
           folhaComLinkOficial(nome,'Não consegui falar com meu servidor agora, Danilo. Toca abaixo pra abrir a página oficial do '+nome+' e logar lá.');
         });
@@ -1786,7 +1799,7 @@
     window.addEventListener('click',function(ev){
       seguro('conector-clique',function(){
         var alvo=ev.target; if(!alvo||!alvo.closest)return;
-        if(alvo.closest('#connectorsBtn')){atualizarConectores();return;}
+        if(alvo.closest('#connectorsBtn')){atualizarConectores().then(prebuscarOAuth);return;}
         var b=alvo.closest('button.conn-btn, a.conn-btn');
         if(!b){var linha=alvo.closest('#viewConectores .menu-row');
           if(linha&&linha.querySelector)b=linha.querySelector('button.conn-btn, a.conn-btn');}
@@ -1823,8 +1836,8 @@
         }
       });
     },true);
-    atualizarConectores();
-    setInterval(function(){seguro('conectores-60s',atualizarConectores);},60000);
+    atualizarConectores().then(prebuscarOAuth);
+    setInterval(function(){seguro('conectores-60s',function(){atualizarConectores().then(prebuscarOAuth);});},60000);
     /* v44: voltou da pagina oficial -> status conectado sozinho */
     if(document.addEventListener)document.addEventListener('visibilitychange',function(){if(!document.hidden)atualizarConectores();});
     window.addEventListener('pageshow',function(){atualizarConectores();});
