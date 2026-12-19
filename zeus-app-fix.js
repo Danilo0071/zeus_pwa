@@ -66,8 +66,8 @@
           a.pause();a.removeAttribute('src');a.load();}}catch(e){}};
       var pr=a.play();
       setTimeout(function(){if(desbloqueandoPlayer&&!playerDesbloqueado)limpar();},1500); /* v49 play() pendurado nao trava o destrave pra sempre */
-      if(pr&&pr.then)pr.then(function(){playerDesbloqueado=true;limpar();})
-        .catch(function(){limpar();});
+      if(pr&&pr.then)pr.then(function(){playerDesbloqueado=true;telemetria('unlock_ok');limpar();})
+        .catch(function(e){telemetria('unlock_falha',(e&&e.name)||'play');limpar();});
       else{playerDesbloqueado=true;limpar();}
       /* v52 RESTAURA caminho que funcionava (ate v48): destrava
          tambem a voz masculina do aparelho DENTRO do gesto. A v49
@@ -154,6 +154,17 @@
   function token(){try{return localStorage.getItem('zeusAppToken')||'';}catch(e){return '';}}
   function pareado(){return !!token();}
   window.__zeusFixPareado=pareado;
+  /* v53 telemetria de voz: codigos apenas, nunca texto/fala. Vai pro
+     log do servidor; diagnostico remoto sem pedir teste ao Danilo. */
+  function telemetria(evento,detalhe){
+    try{if(!pareado())return;
+      fetch(url()+'/telemetria',{method:'POST',keepalive:true,
+        headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+        body:JSON.stringify({evento:String(evento||'').slice(0,40),
+          detalhe:String(detalhe||'').slice(0,80),versao:53})}).catch(function(){});
+    }catch(e){}
+  }
+  window.__zeusFixTelemetria=telemetria;
   /* v50 RAIZ Slack/voz no aparelho: comando Slack sem parear ou com
      403 era DESCARTADO (so a fala ficava pendente) e o reload de
      atualizacao apagava o resto. Pendentes persistem no aparelho e
@@ -337,7 +348,7 @@
         try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
         a.playbackRate=atual.bravo?0.92:1.0; /* v34 natural; bravo grave/lento */
         var tocou=false;
-        a.onplaying=function(){tocou=true;ultimoTtsTocouTs=Date.now();avisarStart();};
+        a.onplaying=function(){tocou=true;telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();avisarStart();};
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
         /* v39 watchdog: play() resolveu mas nunca comecou (mudo) ->
@@ -354,12 +365,12 @@
           if(falarAparelho(atual.text,atual.bravo,function(){
                if(atual.onend)atual.onend({});avancar();}))return;
           avisarFalhaVoz('Nao consegui falar agora, Danilo: o audio falhou no aparelho. A resposta esta escrita aqui em cima.');if(atual.onerror)atual.onerror({error:'tts'});avancar();};
-        var p=a.play(); if(p&&p.catch)p.catch(function(){ultimoTts='';ultimoTtsTs=0;
+        var p=a.play(); if(p&&p.catch)p.catch(function(e){telemetria('tts_play_rejeitado',(e&&e.name)||'play');ultimoTts='';ultimoTtsTs=0;
           if(falarAparelho(atual.text,atual.bravo,function(){
                if(atual.onend)atual.onend({});avancar();}))return;
           avisarFalhaVoz('Nao consegui falar agora, Danilo: o aparelho barrou o audio. Aperta o telefoninho que eu tento de novo.');if(atual.onerror)atual.onerror({error:'play'});avancar();});
       })
-      .catch(function(e){ultimoTts='';ultimoTtsTs=0;
+      .catch(function(e){telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
         /* v39: 403/rede/5xx nao e mais silencio: fala ja na voz do
            aparelho e, se for 403, reparea em paralelo (sem refalar
            dobrado depois: pendente so se o fallback tambem falhar). */
@@ -413,7 +424,7 @@
          chama tenta Donato de novo — mulher nunca, pt-PT nunca. */
       var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
       var masc=vozes.filter(function(v){return /^pt[-_]BR$/i.test(String(v.lang||'').trim())&&/felipe|ant[oô]nio|daniel|ricardo|jorge|jo[aã]o|lucas|thiago|tiago|fernando|carlos|paulo|rafael|bruno|diego|andr[eé]|marcos|rodrigo|vin[ií]cius|gabriel|pedro|miguel|arthur|bernardo|heitor|davi|lorenzo|joaquim|luciano|male|homem|masculin/i.test(v.name||'')&&!/luciana|francisca|thalita|maria|ana|joana|catarina|fernanda|juliana|camila|vit[oó]ria|google portugu[eê]s|female|mulher|feminin/i.test(v.name||'');})[0]; /* v52 lista MALE da previa restaurada, lang pt-BR exato: feminina/pt-PT nunca */
-      if(!masc){
+      if(!masc){telemetria('fallback_sem_masculina',vozes.map(function(v){return v.name+'/'+v.lang;}).join(',').slice(0,80));
         /* v51 WKWebView: getVoices() vazio no 1o uso nao e ausencia de
            voz; espera voiceschanged 1,2s e tenta 1x (antes: mudo seco) */
         if(!window.__zeusVozEsperou){window.__zeusVozEsperou=true;
@@ -423,7 +434,7 @@
           try{window.speechSynthesis.onvoiceschanged=retry;}catch(e){}
           setTimeout(retry,1200); return true;}
         return false;}
-      u.voice=masc;
+      u.voice=masc; telemetria('fallback_voz',masc.name+'/'+masc.lang);
       var comecou=false;
       u.onstart=function(){comecou=true;};
       u.onend=terminar; u.onerror=function(){if(!comecou)avisarFalhaVoz('Nao consegui falar agora, Danilo: a voz masculina pt-BR do aparelho nao comecou. A resposta esta escrita aqui em cima.');terminar();};
@@ -469,7 +480,9 @@
     geracaoTts++; filaTts=[]; tocandoTts=false; textoFalando='';
     seguro('calar',function(){window.__zeusFixPermitirCancel=true;try{if(window.speechSynthesis)window.speechSynthesis.cancel();}finally{window.__zeusFixPermitirCancel=false;}});
     seguro('calar-audio',function(){
-      var a=document.getElementById('vozPlayer'); if(a){a.pause();try{a.removeAttribute('src');a.load();}catch(e){}}});
+      var a=document.getElementById('vozPlayer');
+      /* v53: calar nao pode desfazer o destrave em curso (src silencio) */
+      if(a&&!(desbloqueandoPlayer&&String(a.src||a.currentSrc||'').indexOf('data:audio')===0)){a.pause();try{a.removeAttribute('src');a.load();}catch(e){}}});
   }
   /* v31 eco x Danilo: se quase toda palavra ouvida esta no texto que
      o Zeus esta falando, e o eco dele; palavra nova = Danilo por cima */
@@ -749,7 +762,7 @@
     /* v46: slack_enviar PRIMEIRO, antes de anti-repeticao/calc/Spotify/
        conectores/memoria da previa. Repetir o comando manda de novo.
        Sem fallback pra previa (ela abria Conectores); falha = verdade. */
-    if(ehSlackEnviar(texto)){
+    if(ehSlackEnviar(texto)){telemetria('intent_slack');
       ultimaPergunta=''; ultimaPerguntaTs=0;
       var cmdSlack=normalizarSlack(texto);
       if(!pareado()){
@@ -781,7 +794,7 @@
       var resp='Dá '+fmtCalc(calc)+', Danilo. Conta fechada, sem drama.';
       bolha('zeus',resp); falarJarvis(resp); status('te esperando'); return;
     }
-    if(ehSpotify(texto)){comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
+    if(ehSpotify(texto)){telemetria('intent_spotify');comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
     /* v23: resposta em texto SEM fala (pickVoice nulo -> clipe 404 ->
        silencio). Vigia a bolha nova do Zeus e fala via Jarvis se a
        previa nao falar; dedupe do tocarTts evita voz dobrada. */
@@ -1227,8 +1240,9 @@
     rec.lang='pt-BR'; rec.interimResults=true;
     rec.maxAlternatives=3; rec.continuous=true;
     var ultimoFinal='', ultimoFinalTs=0;
+    rec.onstart=function(){srFuncionou=true;telemetria('sr_start');};
     rec.onresult=function(ev){
-      srFuncionou=true;
+      srFuncionou=true;telemetria('sr_result');
       var interim='';
       for(var i=ev.resultIndex;i<ev.results.length;i++){
         var res=ev.results[i];
@@ -1256,7 +1270,7 @@
       if(interim&&!falando())mostrarInterim(interim+' …');
     };
     rec.onerror=function(ev){
-      window.__zeusFixSttErro='sr '+(ev&&ev.error||'');
+      window.__zeusFixSttErro='sr '+(ev&&ev.error||''); telemetria('sr_erro',(ev&&ev.error)||'');
       if(!srFuncionou&&ev&&/service-not-allowed|audio-capture|not-allowed|language-not-supported/.test(ev.error||'')){
         window.__zeusFixSemSR=true; gravando=false; srRec=null;
         sessaoEscutaPcm(); return;
@@ -1269,6 +1283,11 @@
         gravando=false; setTimeout(function(){if(auto)sessaoEscuta();},250);
       }else if(gravando&&!auto){gravando=false;marcarBotoes();}
     };
+    setTimeout(function(){ /* v53 SR nasceu mudo no WKWebView: PCM provado */
+      if(auto&&gravando&&srRec===rec&&!srFuncionou){
+        telemetria('sr_sem_start_pcm'); window.__zeusFixSemSR=true;
+        gravando=false; pararEscutaSR(); sessaoEscutaPcm();}
+    },4000);
     try{rec.start();}catch(e){
       gravando=false; srRec=null;
       if(!srFuncionou){window.__zeusFixSemSR=true;sessaoEscutaPcm();}
@@ -1309,17 +1328,18 @@
     try{return !!(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus);}catch(e){return false;}
   }
   window.__zeusFixTemPonteNativa=temPonteNativa;
-  function tocarTelefone(){liberarAudio();desbloquearPlayer();
-    if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');
+  function tocarTelefone(){
+    /* v53 RAIZ v52: desbloquear e depois calarTudo desfazia o destrave
+       (pause/remove src/cancel do prime) dentro do mesmo gesto. */
+    calarTudo(); liberarAudio(); desbloquearPlayer(); telemetria('toque_telefone');
+    if(auto&&falando()){status('ouvindo você… pode falar');
       if(!gravando)sessaoEscuta();return;} /* barge-in pelo toque */
-    calarTudo();
     if(auto){pararEscuta();return;}
     if(!pareado()){pedirPareamento().then(function(ok){
       if(ok){auto=true;marcarBotoes();sessaoEscuta();}});return;}
     auto=true; marcarBotoes(); sessaoEscuta(); validarToken();
   }
-  function tocarMic(){liberarAudio();desbloquearPlayer();
-    calarTudo(); /* barge-in: cala e escuta */
+  function tocarMic(){calarTudo(); liberarAudio(); desbloquearPlayer(); telemetria('toque_mic'); /* v53 cala antes de destravar */
     if(gravando&&!auto){pararEscuta();return;}
     if(!pareado()){pedirPareamento().then(function(ok){if(ok)sessaoEscuta();});return;}
     auto=false; sessaoEscuta(); validarToken();
@@ -1472,7 +1492,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=52;
+  var ZEUS_FIX_VERSAO=53;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';

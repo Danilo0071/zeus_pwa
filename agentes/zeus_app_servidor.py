@@ -1158,7 +1158,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"ok": True, "conectores": status_conectores()})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
-            if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa"):
+            if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/telemetria"):
                 return self._json({"erro": "rota"}, 404)
             n = int(self.headers.get("Content-Length") or 0)
             bruto = self.rfile.read(n) if n else b""
@@ -1191,6 +1191,12 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 self.send_header("Content-Type", "audio/mpeg")
                 self.send_header("Content-Length", str(len(audio)))
                 self.end_headers(); self.wfile.write(audio); return
+            if self.path == "/telemetria":
+                # v53 codigos de voz apenas (sem texto/fala): log remoto
+                print("[zeus-voz] v%s %s %s" % (dados.get("versao", "?"),
+                      str(dados.get("evento", ""))[:40],
+                      str(dados.get("detalhe", ""))[:80]), flush=True)
+                return self._json({"ok": True})
             if self.path == "/conversa":
                 return self._json(conversar(dados.get("texto", "")))
             return self._json(executar_comando(dados.get("texto", ""), spotify_comando))
