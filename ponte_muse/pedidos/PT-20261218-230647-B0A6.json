@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261218-230647-B0A6",
+  "criado_em": "2026-12-18T23:06:47-03:00",
+  "criado_ts": 1797646007.162956,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada FIGHTUSDT #76 1797646007",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, FIGHTUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.035827 vol 1.09x funding +0.0088% RRliq 2.11x (vaga trocada de BANKUSDT)",
+  "dados": {
+    "simbolo": "FIGHTUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.035827,
+    "qtd": 5641.0,
+    "margem_usdt": 101.0501,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.86,
+    "tp_pct": 4.24,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.035827 vol 1.09x funding +0.0088% RRliq 2.11x (vaga trocada de BANKUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797646007,
+    "seq": 76
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
