@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261218-222938-5B6B",
+  "criado_em": "2026-12-18T22:29:38-03:00",
+  "criado_ts": 1797643778.4919505,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven XLMUSDT #46 1797643778",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, XLMUSDT): ",
+  "dados": {
+    "simbolo": "XLMUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 1.3763723937139998,
+    "stop_usdt": 0.3757256,
+    "r_usdt": 3.757256,
+    "pico_pnl": 1.376372,
+    "evento": "breakeven",
+    "ts": 1797643778,
+    "seq": 46
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
