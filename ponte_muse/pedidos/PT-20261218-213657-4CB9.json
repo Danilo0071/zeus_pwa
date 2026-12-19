@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-213657-4CB9",
+  "criado_em": "2026-12-18T21:36:57-03:00",
+  "criado_ts": 1797640617.713019,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida BCHUSDT #16 1797640617",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, BCHUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.4410, pico +1.1589, buffer entrega 0.1519)",
+  "dados": {
+    "simbolo": "BCHUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.4410, pico +1.1589, buffer entrega 0.1519)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.441018034809491,
+    "preco_saida": 179.04664971,
+    "qtd": 1.697,
+    "evento": "saida",
+    "ts": 1797640617,
+    "seq": 16
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
