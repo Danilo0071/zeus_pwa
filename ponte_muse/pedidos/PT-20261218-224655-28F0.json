@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261218-224655-28F0",
+  "criado_em": "2026-12-18T22:46:55-03:00",
+  "criado_ts": 1797644815.9994252,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida XLMUSDT #62 1797644815",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, XLMUSDT): STEP_TRAILING_TP — degrau 1 travado em +1.88 USDT líquidos (pnl líquido +1.8819, pico +3.7510, buffer entrega 0.0793)",
+  "dados": {
+    "simbolo": "XLMUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +1.88 USDT líquidos (pnl líquido +1.8819, pico +3.7510, buffer entrega 0.0793)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.8819078168280001,
+    "preco_saida": 0.12096436,
+    "qtd": 1311.0,
+    "evento": "saida",
+    "ts": 1797644815,
+    "seq": 62
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
