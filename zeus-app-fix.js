@@ -28,6 +28,28 @@
      (primeVoice/spEnsureAudio) e mudava a sessao pra playback. */
   var audioLiberado=false;
   function liberarAudio(){audioLiberado=true;}
+  /* v38 RAIZ mudo: liberarAudio so levantava a flag; o vozPlayer
+     nunca tocou dentro de um gesto, entao o play() apos o fetch
+     assincrono do /tts era rejeitado pelo iOS (autoplay) e a falha
+     era engolida calada. Desbloqueia o ELEMENTO no toque do
+     telefoninho/mic com silencio mudo de 0,05s. */
+  var playerDesbloqueado=false;
+  function desbloquearPlayer(){
+    if(playerDesbloqueado)return; playerDesbloqueado=true;
+    seguro('desbloquear-player',function(){
+      var a=document.getElementById('vozPlayer'); if(!a)return;
+      var srcAntes=a.src;
+      a.muted=true;
+      a.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+      var pr=a.play();
+      var limpar=function(){try{a.pause();a.muted=false;
+        if(srcAntes&&srcAntes.indexOf('blob:')===0)a.src=srcAntes;
+        else{a.removeAttribute('src');a.load();}}catch(e){}};
+      if(pr&&pr.then)pr.then(limpar).catch(function(){playerDesbloqueado=false;limpar();});
+      else limpar();
+    });
+  }
+  window.__zeusFixDesbloquearPlayer=desbloquearPlayer;
   window.__zeusFixAudioLiberado=function(){return audioLiberado;};
   seguro('liberar-no-toque',function(){
     ['pointerdown','keydown','touchstart'].forEach(function(ev){
@@ -186,6 +208,7 @@
      servidor. Sem parear, silencio + texto na tela (nunca a voz
      feminina/desconhecida do aparelho). */
   var filaTts=[], tocandoTts=false, ultimoTts='', ultimoTtsTs=0, cacheTts={};
+  var textoPendenteFala=''; /* v38 refala apos reparear */
   var textoFalando='', geracaoTts=0; /* v31 barge-in: texto atual p/ separar eco da voz do Danilo */
   function tocarTts(u){
     /* v12: mesma frase repetida (previa + falarJarvis) fala UMA vez */
@@ -207,7 +230,7 @@
         filaTts.push({text:ped,bravo:!!u.bravo,
           onstart:i===0?u.onstart:null,
           onend:i===pedacos.length-1?u.onend:null,
-          onerror:i===pedacos.length-1?u.onerror:null});
+          onerror:(i===0||i===pedacos.length-1)?u.onerror:null});
       });
     }else filaTts.push(u); if(tocandoTts)return; tocandoTts=true;
     var minhaGeracao=geracaoTts;
@@ -224,7 +247,7 @@
         return fetch(url()+'/tts',{method:'POST',
           headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
           body:JSON.stringify({texto:txt,bravo:!!atual.bravo})})
-        .then(function(r){if(!r.ok)throw new Error(r.status);return r.blob();})
+        .then(function(r){if(!r.ok){var e=new Error('tts '+r.status);e.status=r.status;throw e;}return r.blob();})
         .then(function(b){cacheTts[txt]=b;return b;});
       }
       /* v27: pre-busca o proximo pedaco ENQUANTO este toca: sem buraco
@@ -243,7 +266,13 @@
         a.onerror=function(){if(atual.onerror)atual.onerror({error:'tts'});avancar();};
         var p=a.play(); if(p&&p.catch)p.catch(function(){ultimoTts='';ultimoTtsTs=0;if(atual.onerror)atual.onerror({error:'play'});avancar();});
       })
-      .catch(function(){ultimoTts='';ultimoTtsTs=0;if(atual.onerror)atual.onerror({error:'tts'});avancar();});
+      .catch(function(e){ultimoTts='';ultimoTtsTs=0;
+        /* v38: 403 = token morto no restart do bot. Antes: silencio
+           eterno. Agora reparea (caixinha codigo Telegram) e refala
+           o texto pendente ao parear. */
+        if(e&&e.status===403){textoPendenteFala=String(u&&u.text||atual.text||'');
+          seguro('tts-403-reparear',function(){reparearUmaVez();});}
+        if(atual.onerror)atual.onerror({error:'tts',status:e&&e.status});avancar();});
     })();
   }
   /* v27 UMA VOZ SO: clipe gravado da previa (assets/voz-*.mp3, nem
@@ -277,7 +306,14 @@
       if(!audioLiberado){setTimeout(function(){try{if(u.onerror)u.onerror({error:'audio-barrado-ate-telefoninho'});}catch(e){}},30);return;}
       if(Date.now()<(window.__zeusSpotifySilencioAte||0)){setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30);return;}
       if(pareado()){tocarTts(u);return;}
-      setTimeout(function(){try{if(u.onerror)u.onerror({error:'sem-voz-jarvis'});}catch(e){}},50);
+      /* v38: sem parear era silencio sem aviso. Pede o codigo e
+         fala a resposta assim que parear. */
+      textoPendenteFala=String(u.text||'');
+      pedirPareamento().then(function(ok){
+        if(ok&&textoPendenteFala){var t=textoPendenteFala;textoPendenteFala='';
+          tocarTts(Object.assign({},u,{text:t}));}
+        else if(u.onerror)u.onerror({error:'sem-voz-jarvis'});
+      });
     };
   });
   function calarTudo(){
@@ -329,12 +365,14 @@
   }
   window.__zeusFixEhSpotify=ehSpotify;
   var spotifySilencioAte=0;
-  function falarJarvis(texto,bravo){
-    if(Date.now()<spotifySilencioAte)return;
+  function falarJarvis(texto,bravo,aoFalhar){
+    if(Date.now()<spotifySilencioAte){if(aoFalhar)aoFalhar();return;}
     seguro('falar-jarvis',function(){
       if(texto&&'speechSynthesis' in window&&window.SpeechSynthesisUtterance){
         var u=new SpeechSynthesisUtterance(texto); u.bravo=!!bravo;
+        if(aoFalhar){var chamou=false;u.onerror=function(){if(!chamou){chamou=true;aoFalhar();}};}
         window.speechSynthesis.speak(u);}
+      else if(aoFalhar)aoFalhar();
     });
   }
   window.__zeusFixFalar=falarJarvis;
@@ -342,7 +380,7 @@
      de rotear() (mic/nativo). Resposta digitada ou da previa aparecia
      escrita e NUNCA falava. Vigia GLOBAL permanente: toda bolha final
      nova/trocada do Zeus e falada 1x, limpa pensando, qualquer caminho. */
-  var vigiaGlobalTxt='', vigiaGlobalInit=false;
+  var vigiaGlobalTxt='', vigiaGlobalInit=false, vigiaFalhas=0, vigiaUltimoVisto='';
   seguro('vigia-global-fala',function(){
     setInterval(function(){
       seguro('vigia-global-tick',function(){
@@ -352,8 +390,16 @@
         if(!vigiaGlobalInit){vigiaGlobalInit=true;vigiaGlobalTxt=txt;return;} /* nao le historico ao abrir */
         if(!txt||txt===vigiaGlobalTxt)return;
         if(/^um instante/i.test(txt))return; /* espera final, sem marcar */
+        if(txt!==vigiaUltimoVisto){vigiaUltimoVisto=txt;vigiaFalhas=0;}
         vigiaGlobalTxt=txt; limparPensando();
-        if(Date.now()>spotifySilencioAte&&!/spotify/i.test(txt.slice(0,40)))falarJarvis(txt);
+        if(Date.now()>spotifySilencioAte&&!/spotify/i.test(txt.slice(0,40))){
+          /* v38: falha de fala NAO marca como falada pra sempre:
+             desmarca e tenta de novo (ate 3x, 2,5s entre elas) */
+          falarJarvis(txt,false,function(){
+            if(vigiaFalhas<3){vigiaFalhas++;
+              setTimeout(function(){if(vigiaGlobalTxt===txt)vigiaGlobalTxt='';},2500);}
+          });
+        }
       });
     },300);
   });
@@ -666,7 +712,9 @@
     bolha('zeus','Danilo, minha ligacao com o servidor caiu no restart do bot. Cola o codigo novo que eu te mandei no Telegram (parear app) que eu volto a te ouvir.');
     pedirPareamento().then(function(ok){
       repareoTentado=false;
-      if(ok){auto=eraAuto;marcarBotoes();sessaoEscuta();}
+      if(ok){auto=eraAuto;marcarBotoes();sessaoEscuta();
+        if(textoPendenteFala){var t=textoPendenteFala;textoPendenteFala='';
+          setTimeout(function(){falarJarvis(t);},400);}}
     });
   }
   window.__zeusFixReparear=reparearUmaVez;
@@ -1060,7 +1108,7 @@
     try{return !!(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.zeus);}catch(e){return false;}
   }
   window.__zeusFixTemPonteNativa=temPonteNativa;
-  function tocarTelefone(){liberarAudio();
+  function tocarTelefone(){liberarAudio();desbloquearPlayer();
     if(auto&&falando()){calarTudo();status('ouvindo você… pode falar');
       if(!gravando)sessaoEscuta();return;} /* barge-in pelo toque */
     calarTudo();
@@ -1069,7 +1117,7 @@
       if(ok){auto=true;marcarBotoes();sessaoEscuta();}});return;}
     auto=true; marcarBotoes(); sessaoEscuta(); validarToken();
   }
-  function tocarMic(){liberarAudio();
+  function tocarMic(){liberarAudio();desbloquearPlayer();
     calarTudo(); /* barge-in: cala e escuta */
     if(gravando&&!auto){pararEscuta();return;}
     if(!pareado()){pedirPareamento().then(function(ok){if(ok)sessaoEscuta();});return;}
@@ -1223,7 +1271,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=37;
+  var ZEUS_FIX_VERSAO=38;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
