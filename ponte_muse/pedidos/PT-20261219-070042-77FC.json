@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261219-070042-77FC",
+  "criado_em": "2026-12-19T07:00:42-03:00",
+  "criado_ts": 1797674442.0823421,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ZECUSDT #304 1797674442",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ZECUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 680.28 vol 1.10x funding +0.0100% RRliq 3.38x (vaga trocada de HYPEUSDT)",
+  "dados": {
+    "simbolo": "ZECUSDT",
+    "lado": "SELL",
+    "preco_entrada": 680.28,
+    "qtd": 0.23,
+    "margem_usdt": 78.2322,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 680.28 vol 1.10x funding +0.0100% RRliq 3.38x (vaga trocada de HYPEUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1797674442,
+    "seq": 304
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
