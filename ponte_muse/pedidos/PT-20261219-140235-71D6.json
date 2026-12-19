@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261219-140235-71D6",
+  "criado_em": "2026-12-19T14:02:35-03:00",
+  "criado_ts": 1797699755.6535387,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven FILUSDT #3 1797699755",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, FILUSDT): ",
+  "dados": {
+    "simbolo": "FILUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 1.525500046,
+    "stop_usdt": 0.7505263000000001,
+    "r_usdt": 7.505263,
+    "pico_pnl": 1.5255,
+    "evento": "breakeven",
+    "ts": 1797699755,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
