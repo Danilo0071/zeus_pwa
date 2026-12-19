@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261218-235345-F877",
+  "criado_em": "2026-12-18T23:53:45-03:00",
+  "criado_ts": 1797648825.5161545,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BRUSDT #101 1797648825",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BRUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: BRUSDT,FIGHTUSDT (armar plano na zona atual): SELL SKYUSDT preco_demo 0.04541 zona 0.04554-0.0458599 dist +0.29%",
+  "dados": {
+    "preco": null,
+    "simbolo": "BRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: BRUSDT,FIGHTUSDT (armar plano na zona atual): SELL SKYUSDT preco_demo 0.04541 zona 0.04554-0.0458599 dist +0.29%",
+    "job_id": "PLANO-BRUSDT-1797648811",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797648825,
+    "seq": 101
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
