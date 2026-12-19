@@ -326,10 +326,97 @@ def slack_oauth_callback(code, state, host=""):
     _oauth_salvar(todos)
     return True
 
+
+# --- Slack acao real (Danilo 19/12 13:03): "manda uma mensagem no
+# Slack..." caia na conversa/LLM e Zeus perguntava o que fazer.
+# Intencao de enviar executa direto: chat.postMessage com o token
+# OAuth provado no callback (ou SLACK_BOT_TOKEN), canal #zeus
+# padrao, confirma enviado. Sem perguntar, sem fingir.
+_SLACK_CANAIS = {"zeus": "C0CSXTTNN0J"}
+
+def _slack_token():
+    reg = _oauth_ler().get("slack") or {}
+    return (reg.get("access_token") or os.getenv("SLACK_BOT_TOKEN", "")).strip()
+
+def _slack_canal_id(nome, token):
+    nome = (nome or "zeus").strip().lstrip("#").lower()
+    if nome in _SLACK_CANAIS:
+        return _SLACK_CANAIS[nome]
+    try:
+        import urllib.parse, urllib.request
+        req = urllib.request.Request(
+            "https://slack.com/api/conversations.list?limit=200&types=public_channel,private_channel",
+            headers={"Authorization": "Bearer " + token, "User-Agent": "Zeus/1.0"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            d = json.loads(r.read().decode())
+        for c in d.get("channels") or []:
+            if (c.get("name") or "").lower() == nome:
+                _SLACK_CANAIS[nome] = c["id"]
+                return c["id"]
+    except Exception:
+        pass
+    return ""
+
+def _slack_extrair_mensagem(t):
+    import re as _re
+    m = _re.search(r"(?is)\bdizendo(?:\s+que)?\s*:?\s*(.+)$", t)
+    if m:
+        return m.group(1).strip(" \u201c\u201d\"")
+    m = _re.search(r"(?is):\s*(.+)$", t)
+    if m and "slack" in t[:m.start()].lower():
+        return m.group(1).strip(" \u201c\u201d\"")
+    m = _re.search(r"(?is)\b(?:mensagem|recado)\s+(?:no|para o|pro|para)\s+slack\b[^:]*$", t)
+    return ""
+
+def slack_enviar(texto):
+    """None se nao e intencao de enviar no Slack; dict se executou
+    (ou tentou e falhou com verdade)."""
+    t = (texto or "").strip(); low = t.lower()
+    if "slack" not in low:
+        return None
+    import re as _re
+    if not _re.search(r"\b(manda|mandar|envia|enviar|posta|postar|escreve|escrever|avisa|avisar|fala|falar)\b", low):
+        return None
+    msg = _slack_extrair_mensagem(t)
+    if not msg:
+        return {"resposta": "O que eu mando no Slack, Danilo? Fala a mensagem que eu envio na hora.",
+                "acao": "slack_sem_mensagem"}
+    m = _re.search(r"#([a-z0-9_-]+)", low)
+    canal_nome = m.group(1) if m else "zeus"
+    token = _slack_token()
+    if not token:
+        return {"resposta": "Slack ainda nao conectado no servidor, Danilo. Abre o plugin Slack e autoriza la que eu mando.",
+                "acao": "slack_sem_token"}
+    canal = _slack_canal_id(canal_nome, token)
+    if not canal:
+        return {"resposta": "Nao achei o canal #" + canal_nome + " no Slack, Danilo. Confere o nome que eu mando.",
+                "acao": "slack_sem_canal"}
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            "https://slack.com/api/chat.postMessage",
+            data=json.dumps({"channel": canal, "text": msg}).encode(),
+            headers={"Authorization": "Bearer " + token,
+                     "Content-Type": "application/json; charset=utf-8",
+                     "User-Agent": "Zeus/1.0"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            d = json.loads(r.read().decode())
+    except Exception as e:
+        return {"resposta": "Tentei mandar no Slack e falhou aqui: " + str(e)[:120],
+                "acao": "slack_erro"}
+    if not d.get("ok"):
+        return {"resposta": "O Slack recusou o envio: " + str(d.get("error") or "erro") + ".",
+                "acao": "slack_erro"}
+    return {"resposta": "Mandei no Slack #" + canal_nome + ": " + msg,
+            "acao": "slack_enviar", "canal": canal, "ts": d.get("ts", "")}
+
 def executar_comando(texto, spotify_comando=None):
     t = (texto or "").strip(); low = t.lower()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None}
+    _sl = slack_enviar(t)
+    if _sl is not None:
+        return _sl
     if "conector" in low or "plugin" in low:
         ligados = [i["nome"] for i in status_conectores() if i["conectado"]]
         return {"resposta": "Conectados no servidor: " + ", ".join(ligados) + ".",
@@ -655,6 +742,9 @@ def conversar(texto):
     t = (texto or "").strip()
     if not t:
         return {"resposta": None, "fonte": None}
+    _sl = slack_enviar(t)
+    if _sl is not None:
+        return {"resposta": _sl["resposta"], "fonte": "slack", "aprendeu": False}
     chave, norm = _chave_conversa(t)
     # v28 latencia: memoria e web EM PARALELO (antes: R2 -> Tavily ->
     # LLM em fila, somando segundos). Memoria continua vencendo.
