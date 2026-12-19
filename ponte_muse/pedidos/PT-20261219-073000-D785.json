@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261219-073000-D785",
+  "criado_em": "2026-12-19T07:30:00-03:00",
+  "criado_ts": 1797676200.951399,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -4.16 USDT = bruto -1.13 + taxas/funding -3.03\nAcerto 45% | ganho médio +1.41 | perda média -1.53\nPara empatar com esse payoff, o acerto precisa ser 52%\nTaxa média por trade 0.15 USDT | bruto médio por trade -0.06 USDT\nPor par/lado (pior → melhor): TRUMPUSDT LONG: 2 trades, -4.42 | POWERUSDT SHORT: 3 trades, -3.91 | KAVAUSDT SHORT: 1 trades, -2.18 | SHELLUSDT SHORT: 1 trades, -1.43 | BANKUSDT SHORT: 1 trades, -1.25 | BANUSDT LONG: 1 trades, -0.92 | AAVEUSDT SHORT: 1 trades, -0.91 | HYPEUSDT SHORT: 1 trades, -0.77 | BRUSDT SHORT: 2 trades, -0.17 | ZECUSDT SHORT: 1 trades, +0.30 | NMRUSDT SHORT: 1 trades, +0.43 | BCHUSDT LONG: 1 trades, +0.49 | SKYAIUSDT SHORT: 1 trades, +1.54 | XRPUSDT LONG: 1 trades, +1.76 | FIGHTUSDT SHORT: 1 trades, +3.56 | XLMUSDT LONG: 1 trades, +3.73\nPor tipo de saída: STEP_TRAILING_TP 24x +29.96 | STOP_LOSS 16x -27.13\nRegimes que mais perdem: ENAUSDT (6 trades, -8.24) | ETHUSDT (11 trades, -9.53)\nRegimes que mais pagam: ZECUSDT (5 trades, +4.37) | BNBUSDT (16 trades, +13.24)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=45, média +0.11; |score|>=3: n=102, média +0.10; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -4.16 USDT = bruto -1.13 + taxas/funding -3.03\nAcerto 45% | ganho médio +1.41 | perda média -1.53\nPara empatar com esse payoff, o acerto precisa ser 52%\nTaxa média por trade 0.15 USDT | bruto médio por trade -0.06 USDT\nPor par/lado (pior → melhor): TRUMPUSDT LONG: 2 trades, -4.42 | POWERUSDT SHORT: 3 trades, -3.91 | KAVAUSDT SHORT: 1 trades, -2.18 | SHELLUSDT SHORT: 1 trades, -1.43 | BANKUSDT SHORT: 1 trades, -1.25 | BANUSDT LONG: 1 trades, -0.92 | AAVEUSDT SHORT: 1 trades, -0.91 | HYPEUSDT SHORT: 1 trades, -0.77 | BRUSDT SHORT: 2 trades, -0.17 | ZECUSDT SHORT: 1 trades, +0.30 | NMRUSDT SHORT: 1 trades, +0.43 | BCHUSDT LONG: 1 trades, +0.49 | SKYAIUSDT SHORT: 1 trades, +1.54 | XRPUSDT LONG: 1 trades, +1.76 | FIGHTUSDT SHORT: 1 trades, +3.56 | XLMUSDT LONG: 1 trades, +3.73\nPor tipo de saída: STEP_TRAILING_TP 24x +29.96 | STOP_LOSS 16x -27.13\nRegimes que mais perdem: ENAUSDT (6 trades, -8.24) | ETHUSDT (11 trades, -9.53)\nRegimes que mais pagam: ZECUSDT (5 trades, +4.37) | BNBUSDT (16 trades, +13.24)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=45, média +0.11; |score|>=3: n=102, média +0.10; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:4bb551c00055",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
