@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261219-062258-9B12",
+  "criado_em": "2026-12-19T06:22:58-03:00",
+  "criado_ts": 1797672178.7004926,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao POWERUSDT #285 1797672178",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, POWERUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: POWERUSDT (armar plano na zona atual): BUY GALAUSDT preco_demo 0.00101 zona 0.0009965-0.0010035 dist +0.65%",
+  "dados": {
+    "preco": null,
+    "simbolo": "POWERUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2; leque sem plano: POWERUSDT (armar plano na zona atual): BUY GALAUSDT preco_demo 0.00101 zona 0.0009965-0.0010035 dist +0.65%",
+    "job_id": "PLANO-POWERUSDT-1797672170",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797672178,
+    "seq": 285
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
