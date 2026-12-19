@@ -244,7 +244,7 @@
     var frases=txt.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[txt];
     var pedacos=[], atual='';
     frases.forEach(function(f){f=f.trim();if(!f)return;
-      if(atual&&(atual+' '+f).length>(pedacos.length?170:24)){pedacos.push(atual);atual=f;}
+      if(atual&&(atual+' '+f).length>(pedacos.length?110:16)){pedacos.push(atual);atual=f;}
       else atual=atual?atual+' '+f:f;});
     if(atual)pedacos.push(atual);
     if(pedacos.length>1){
@@ -276,7 +276,7 @@
       }
       /* v27: pre-busca o proximo pedaco ENQUANTO este toca: sem buraco
          de rede entre frases (era a voz lenta/agarrada). */
-      if(filaTts.length)baixarTts(String(filaTts[0].text||'')).catch(function(){});
+      filaTts.slice(0,4).forEach(function(q){baixarTts(String(q.text||'')).catch(function(){});}); /* v40 prefetch paralelo */
       baixarTts(chaveCache)
       .then(function(b){
         var a=document.getElementById('vozPlayer')||new Audio();
@@ -298,7 +298,7 @@
           if(falarAparelho(atual.text,atual.bravo,function(){
                if(atual.onend)atual.onend({});avancar();}))return;
           if(atual.onerror)atual.onerror({error:'nao-tocou'});avancar();
-        },1600);
+        },900); /* v40 watchdog curto anti-lag */
         a.onerror=function(){
           if(falarAparelho(atual.text,atual.bravo,function(){
                if(atual.onend)atual.onend({});avancar();}))return;
@@ -344,13 +344,17 @@
       if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
       var u=new SpeechSynthesisUtterance(String(texto||''));
-      u.lang='pt-BR'; u.volume=1; u.rate=bravo?0.92:0.98; u.pitch=bravo?0.55:0.75;
+      u.lang='pt-BR'; u.volume=1; u.rate=bravo?0.95:1.06; /* v40 sem lag */ u.pitch=bravo?0.55:0.75;
       try{
+        /* v40: NUNCA pt-PT. iOS: Daniel/Joana=pt-PT (era a voz de
+           Portugal), Luciana/Felipe=pt-BR. So lang exato pt-BR. */
         var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
-        var pt=vozes.filter(function(v){return /^pt/i.test(v.lang||'');});
-        var masc=pt.filter(function(v){return /daniel|felipe|ricardo|jorge|masculin|male/i.test(v.name||'');})[0];
-        var naoFem=pt.filter(function(v){return !/maria|luciana|francisca|female|femin/i.test(v.name||'');})[0];
-        if(masc||naoFem||pt[0])u.voice=masc||naoFem||pt[0];
+        var br=vozes.filter(function(v){return /^pt[-_]BR$/i.test(String(v.lang||'').trim());});
+        var masc=br.filter(function(v){return /felipe|ricardo|jorge|antonio|masculin|\bmale\b/i.test(v.name||'');})[0];
+        var naoFem=br.filter(function(v){return !/luciana|maria|francisca|female|femin/i.test(v.name||'');})[0];
+        if(masc||naoFem||br[0])u.voice=masc||naoFem||br[0];
+        /* sem voz pt-BR: nao forca pt-PT, lang pt-BR + pitch grave */
+        if(!masc&&br[0])u.pitch=bravo?0.45:0.6;
       }catch(e){}
       u.onend=terminar; u.onerror=terminar;
       speakOrig(u);
@@ -359,6 +363,7 @@
     }catch(e){return false;}
   }
   window.__zeusFixFalarAparelho=falarAparelho;
+  seguro('vozes-preload',function(){if(window.speechSynthesis){window.speechSynthesis.getVoices();window.speechSynthesis.onvoiceschanged=function(){window.speechSynthesis.getVoices();};}});
   seguro('voz-unica',function(){
     if(!('speechSynthesis' in window))return;
     speakOrig=window.speechSynthesis.speak.bind(window.speechSynthesis);
@@ -1345,7 +1350,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=39;
+  var ZEUS_FIX_VERSAO=40;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
