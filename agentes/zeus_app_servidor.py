@@ -744,12 +744,41 @@ _TTS_CACHE = {}
 
 def sintetizar_jarvis(texto, bravo=False):
     # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
-    chave_tts = hashlib.sha256(("v64-antonio|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
+    chave_tts = hashlib.sha256(("v67-antonio|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
         return _TTS_CACHE[chave_tts]
-    audio = _sintetizar_jarvis_sem_cache(texto, bravo)
+    # v67 dedupe em voo: mesmo texto pedido 2x ao mesmo tempo
+    # (pre-busca + tocar, retry do cliente) sintetiza UMA vez so;
+    # o segundo espera o resultado em vez de abrir outro websocket.
+    with _TTS_GATE:
+        voo = _TTS_EM_VOO.get(chave_tts)
+        if voo is None:
+            voo = [threading.Event(), None, None]
+            _TTS_EM_VOO[chave_tts] = voo
+            dono = True
+        else:
+            dono = False
+    if not dono:
+        voo[0].wait(timeout=40)
+        if voo[1]:
+            return voo[1]
+        if voo[2] is not None:
+            raise voo[2]
+        raise RuntimeError("tts dedupe timeout")
+    try:
+        audio = _sintetizar_jarvis_sem_cache(texto, bravo)
+    except Exception as e:
+        voo[2] = e
+        with _TTS_GATE:
+            _TTS_EM_VOO.pop(chave_tts, None)
+        voo[0].set()
+        raise
+    voo[1] = audio
     _TTS_CACHE[chave_tts] = audio
-    if len(_TTS_CACHE) > 64:
+    with _TTS_GATE:
+        _TTS_EM_VOO.pop(chave_tts, None)
+    voo[0].set()
+    if len(_TTS_CACHE) > 128:
         _TTS_CACHE.pop(next(iter(_TTS_CACHE)))
     return audio
 
@@ -766,12 +795,47 @@ def sintetizar_jarvis(texto, bravo=False):
 _TTS_SEMAFORO = threading.Semaphore(2)
 VOZ_FALLBACK = "pt-BR-AntonioNeural"  # mesma voz: retry sem trocar timbre
 
+# v67 (502 no aparelho 20/12 13:11, v66): o player nem foi alcancado;
+# o /tts devolveu 502 nas duas tentativas do cliente. Causa medida:
+# latencia real do Antonio 2,58-6,37s/pedaco (prova 12:11) contra
+# timeout de 6s por tentativa = a cauda boa era cortada; retry em 0,3s
+# caia no mesmo estrangulamento do servico gratis; semaforo segurado
+# durante retry+espera travava a fila; pre-busca 2+2 do cliente com
+# retry em 3 camadas multiplicava websockets do mesmo IP (ate 8 por
+# pedaco) e o servico recusava (403/NoAudioReceived/timeout).
+# Correcao: comeco de sintese espacado, cooldown global apos falha,
+# timeout por tamanho do texto, 3 tentativas com espera crescente
+# FORA do semaforo, dedupe de texto em voo e log com latencia.
+_TTS_GATE = threading.Lock()
+_TTS_PROXIMO_INICIO = [0.0]   # espacamento entre comecos de sintese
+_TTS_COOLDOWN_ATE = [0.0]     # apos falha, ninguem comeca antes disso
+_TTS_EM_VOO = {}              # chave -> [evento, audio, erro]
+_TTS_ESPACO_S = 0.9
+_TTS_COOLDOWN_S = 3.0
+
+def _tts_esperar_vez():
+    """Reserva o proximo comeco de sintese: no minimo _TTS_ESPACO_S
+    entre comecos e nunca dentro do cooldown pos-falha. A espera
+    acontece fora do semaforo, sem travar quem ja esta sintetizando."""
+    with _TTS_GATE:
+        agora = time.monotonic()
+        inicio = max(agora, _TTS_PROXIMO_INICIO[0], _TTS_COOLDOWN_ATE[0])
+        _TTS_PROXIMO_INICIO[0] = inicio + _TTS_ESPACO_S
+    espera = inicio - time.monotonic()
+    if espera > 0:
+        time.sleep(espera)
+
+def _tts_registrar_falha():
+    with _TTS_GATE:
+        _TTS_COOLDOWN_ATE[0] = max(_TTS_COOLDOWN_ATE[0],
+                                   time.monotonic() + _TTS_COOLDOWN_S)
+
 def _sintetizar_jarvis_sem_cache(texto, bravo=False):
     """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
-    Primeira tentativa ja e a voz que funciona; retry 1x mesma voz.
-    Falhou tudo: levanta com o ultimo erro exato no log."""
-    import edge_tts
-    limpo = (texto or "").strip()[:1200]
+    3 tentativas mesma voz, espera crescente fora do semaforo,
+    timeout por tamanho. Falhou tudo: levanta com o erro exato."""
+    import edge_tts, random
+    limpo = (texto or "").strip()[:400]
     if not limpo:
         raise ValueError("tts texto vazio")
     async def _gerar(voz):
@@ -781,24 +845,36 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False):
             if pedaco.get("type") == "audio":
                 partes.append(pedaco["data"])
         return b"".join(partes)
+    # timeout por tamanho: pedaco de 110 chars sintetiza em ~3-6s no
+    # servico gratis; 6s fixo cortava a cauda. 8s + 1s/40 chars da
+    # folga real sem pendurar a fala (teto do cliente e 30s).
+    timeout_s = 8.0 + len(limpo) / 40.0
     ultimo_erro = None
-    with _TTS_SEMAFORO:
-        for tentativa, voz in enumerate((VOZ_JARVIS, VOZ_FALLBACK), 1):
-            try:
-                audio = asyncio.run(asyncio.wait_for(_gerar(voz), timeout=6))
-                if not audio:
-                    raise RuntimeError("tts vazio")
-                if tentativa > 1:
-                    print("[zeus-app] tts ok na tentativa %d voz=%s bytes=%d"
-                          % (tentativa, voz, len(audio)), flush=True)
-                return audio  # v41 anti-lag: sem ffmpeg por pedaco
-            except Exception as e:
-                ultimo_erro = e
-                print("[zeus-app] tts tentativa %d voz=%s falhou: %s: %s"
-                      % (tentativa, voz, type(e).__name__, str(e)[:200]), flush=True)
-                if tentativa < 2:
-                    time.sleep(0.3)
-    raise RuntimeError("tts falhou 2x: %s: %s"
+    for tentativa in (1, 2, 3):
+        _tts_esperar_vez()
+        t0 = time.monotonic()
+        try:
+            with _TTS_SEMAFORO:
+                audio = asyncio.run(asyncio.wait_for(_gerar(VOZ_JARVIS),
+                                                     timeout=timeout_s))
+            if not audio:
+                raise RuntimeError("tts vazio (NoAudioReceived)")
+            print("[zeus-app] tts ok tentativa %d chars=%d bytes=%d %.2fs"
+                  % (tentativa, len(limpo), len(audio),
+                     time.monotonic() - t0), flush=True)
+            return audio  # v41 anti-lag: sem ffmpeg por pedaco
+        except Exception as e:
+            ultimo_erro = e
+            _tts_registrar_falha()
+            print("[zeus-app] tts tentativa %d chars=%d falhou em %.2fs: %s: %s"
+                  % (tentativa, len(limpo), time.monotonic() - t0,
+                     type(e).__name__, str(e)[:200]), flush=True)
+            if tentativa < 3:
+                # espera crescente com jitter, fora do semaforo:
+                # retry imediato so aprofunda o estrangulamento
+                time.sleep((1.0 if tentativa == 1 else 2.5)
+                           + random.uniform(0, 0.5))
+    raise RuntimeError("tts falhou 3x: %s: %s"
                        % (type(ultimo_erro).__name__, str(ultimo_erro)[:200]))
 
 
