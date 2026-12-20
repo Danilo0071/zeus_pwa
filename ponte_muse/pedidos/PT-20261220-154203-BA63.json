@@ -1,0 +1,234 @@
+{
+  "job_id": "PT-20261220-154203-BA63",
+  "criado_em": "2026-12-20T15:42:03-03:00",
+  "criado_ts": 1797792123.414915,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere ENAUSDT BUY p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: ENAUSDT, LINKUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato ENAUSDT BUY: plano armado: preco 0.1269 na zona 0.124-0.127 BUY; Hermes 2e65c534 varredura 11:05: ENA na zona 0,124-0,127, RVOL 1,52x, funding neutro, RR 2,25x, catalisador SAFO 16/12 nao fresco, R reduzido Demeter; bot so preenche com volume/spread/funding provado; funding 0.0050%/8h.\nMudanca brusca: JELLYJELLYUSDT variou -62.05% em 24h (volume 24h US$ 182074576).\nMudanca brusca: SKYAIUSDT variou +48.46% em 24h (volume 24h US$ 528393938).\nMudanca brusca: AKEUSDT variou -32.53% em 24h (volume 24h US$ 49834413).\nMudanca brusca: RESOLVUSDT variou +28.46% em 24h (volume 24h US$ 395333953).\nMudanca brusca: USELESSUSDT variou +18.01% em 24h (volume 24h US$ 165739519).\nMudanca brusca: INITUSDT variou +17.04% em 24h (volume 24h US$ 473876619).\nNa mira SIRENUSDT BUY: falta volume.\nNa mira WLDUSDT SELL: falta volume.\nNa mira FETUSDT SELL: falta rr.\nGates que barraram: {'volume': 35, 'esticado': 13, 'funding': 1, 'rr': 22, 'sem_lado': 3, 'score': 5, 'mov24h': 9}.\nEscaneados: 434 pares demo; analisados a fundo: 42; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "ENAUSDT",
+        "lado": "BUY",
+        "score_tecnico": 1,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": -1,
+          "rsi": 0,
+          "mom2h": 1
+        },
+        "preco": 0.1269,
+        "variacao_24h_pct": 0.56,
+        "volume_24h_usdt": 296589132.22,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "vol_ratio": 0.35,
+        "rsi_15m": 51.6,
+        "rr_liq": 3.32,
+        "executavel": false,
+        "gate_faltante": "volume",
+        "origem": "plano_armado",
+        "plano": {
+          "par": "ENAUSDT",
+          "lado": "BUY",
+          "zona_min": 0.124,
+          "zona_max": 0.127,
+          "motivo": "Hermes 2e65c534 varredura 11:05: ENA na zona 0,124-0,127, RVOL 1,52x, funding neutro, RR 2,25x, catalisador SAFO 16/12 nao fresco, R reduzido Demeter; bot so preenche com volume/spread/funding provado",
+          "expira_em": "2026-12-20T19:30:00-03:00",
+          "catalisador": false,
+          "stop_pct": 1.2,
+          "tp_pct": 2.7,
+          "margem_max_pct": 5.0,
+          "vol_min": 0.85
+        },
+        "motivo": "plano armado: preco 0.1269 na zona 0.124-0.127 BUY; Hermes 2e65c534 varredura 11:05: ENA na zona 0,124-0,127, RVOL 1,52x, funding neutro, RR 2,25x, catalisador SAFO 16/12 nao fresco, R reduzido Demeter; bot so preenche com volume/spread/funding provado"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "JELLYJELLYUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -62.05,
+        "volume_24h_usdt": 182074575.7
+      },
+      {
+        "par": "SKYAIUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 48.46,
+        "volume_24h_usdt": 528393937.71
+      },
+      {
+        "par": "AKEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -32.53,
+        "volume_24h_usdt": 49834413.27
+      },
+      {
+        "par": "RESOLVUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 28.46,
+        "volume_24h_usdt": 395333952.75
+      },
+      {
+        "par": "USELESSUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 18.01,
+        "volume_24h_usdt": 165739518.99
+      },
+      {
+        "par": "INITUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 17.04,
+        "volume_24h_usdt": 473876619.14
+      }
+    ],
+    "leque": [
+      "ENAUSDT",
+      "LINKUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ENAUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 0.127 vol 1.33x funding +0.0050% RRliq 1.99x); troca vaga mais fraca HYPEUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1797750861,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "LINKUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 7.896 vol 0.69x funding +0.0100% RRliq 2.02x vol baixo c/ catalisador: metade do tamanho); troca vaga mais fraca FILUSDT e executa ",
+          "decidido_ts": 1797719164,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ENAUSDT",
+        "LINKUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 434,
+    "universo_demo_n": 562,
+    "sem_ticker_n": 128,
+    "analisados_n": 42,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "JELLYJELLYUSDT",
+        "preco": 0.02385,
+        "variacao_24h_pct": -62.05,
+        "volume_24h_usdt": 182074575.7,
+        "funding_pct": -0.2819
+      },
+      {
+        "par": "SKYAIUSDT",
+        "preco": 0.10839,
+        "variacao_24h_pct": 48.46,
+        "volume_24h_usdt": 528393937.71,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "AKEUSDT",
+        "preco": 0.0004019,
+        "variacao_24h_pct": -32.53,
+        "volume_24h_usdt": 49834413.27,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "RESOLVUSDT",
+        "preco": 0.01151,
+        "variacao_24h_pct": 28.46,
+        "volume_24h_usdt": 395333952.75,
+        "funding_pct": -0.0716
+      },
+      {
+        "par": "USELESSUSDT",
+        "preco": 0.13067,
+        "variacao_24h_pct": 18.01,
+        "volume_24h_usdt": 165739518.99,
+        "funding_pct": 0.0075
+      },
+      {
+        "par": "INITUSDT",
+        "preco": 0.32778,
+        "variacao_24h_pct": 17.04,
+        "volume_24h_usdt": 473876619.14,
+        "funding_pct": 0.005
+      }
+    ],
+    "mira": [
+      {
+        "par": "SIRENUSDT",
+        "lado": "BUY",
+        "origem": "quase_la",
+        "score_tecnico": 2,
+        "preco": 0.0097,
+        "vol_ratio": 0.74,
+        "rr_liq": 2.14,
+        "gate_faltante": "volume",
+        "catalisador": null,
+        "motivo": "falta so volume"
+      },
+      {
+        "par": "WLDUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -4,
+        "preco": 0.2448,
+        "vol_ratio": 0.47,
+        "rr_liq": 3.38,
+        "gate_faltante": "volume",
+        "catalisador": null,
+        "motivo": "falta so volume"
+      },
+      {
+        "par": "FETUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -4,
+        "preco": 0.0837,
+        "vol_ratio": 1.03,
+        "rr_liq": 0.78,
+        "gate_faltante": "rr",
+        "catalisador": null,
+        "motivo": "falta so rr"
+      }
+    ],
+    "gate_contagem": {
+      "volume": 35,
+      "esticado": 13,
+      "funding": 1,
+      "rr": 22,
+      "sem_lado": 3,
+      "score": 5,
+      "mov24h": 9
+    },
+    "catalisadores_n": 0,
+    "vagas_livres": 2,
+    "acoes_auto": [
+      {
+        "acao": "auto_desligado_rollback_1512",
+        "par": null,
+        "motivo": "auto-planos fora do codigo lucrativo de 15/12"
+      }
+    ],
+    "planos_armados": []
+  },
+  "chave_decisao": "vigia_sugestao:ENAUSDT:BUY:5992640",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
