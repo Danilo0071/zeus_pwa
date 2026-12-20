@@ -1,7 +1,8 @@
-/* Zeus app fix v26 (remoto, sem IPA): correcao minima pos-copia literal.
-   So tres coisas: avatar centralizado, telefoninho/microfone donos da
-   escuta (grava -> /stt do servidor -> respondTo da previa) e UMA voz
-   Jarvis (/tts do servidor; voz do aparelho nunca).
+/* Zeus app fix v63 (remoto, sem IPA): voz da previa Zeus novo primeiro
+   (Danilo autorizou 20/12 12:09): speechSynthesis do aparelho, voz
+   masculina pt mais grave instalada no iPhone, feminina jamais;
+   gratuita. Servidor Antonio (/tts) so reserva se o aparelho nao
+   tiver homem pt ou nao comecar a falar. Avatar/telefoninho iguais.
    Sem Spotify, sem remover elemento da previa, sem MutationObserver:
    a v5 removia #viewWifi/#wifiRow e o openSheet da previa quebrava em
    null.classList, matando os botoes de menu/folha. Aqui cada modulo
@@ -403,6 +404,89 @@
   var textoFalando='', geracaoTts=0; /* v31 barge-in: texto atual p/ separar eco da voz do Danilo */
   /* v58 persona: fala natural despojada do Olimpo, sem template
      robotico. So a FALA muda; bolha na tela fica como a previa pos. */
+
+  /* v63 voz da previa Zeus novo, copiada literal onde da
+     (ts-spaces/zeus-novo-previa/index.html maleVoices/pickVoice/
+     scoreVoice/falaFluida/deviceSpeak): a MELHOR possivel, de HOMEM,
+     mais grave, mais moderna e o mais natural possivel. Pontuacao:
+     pt-BR > neural/natural > premium/enhanced/wavenet/studio >
+     online > nome masculino conhecido de voz grave. Feminina ou
+     desconhecida NUNCA entra. Unica adaptacao: exclui o Felipe
+     sintetico __zeusFake que o fix injeta na lista (ele nao e voz
+     real do aparelho; sem homem real, quem fala e a reserva
+     Antonio do servidor). */
+  var MALE_PREVIA=/ant[oô]nio|felipe|ricardo|thiago|tiago|daniel|jo[aã]o|lucas|fernando|carlos|paulo|rafael|bruno|diego|andr[eé]|marcos|rodrigo|vin[ií]cius|gabriel|pedro|miguel|arthur|bernardo|heitor|davi|lorenzo|joaquim|f[aá]bio|humberto|donato|j[uú]lio|nicolau|val[eé]rio|duarte|male|homem|masculin/i;
+  var FEMALE_PREVIA=/luciana|francisca|thalita|maria|ana|joana|catarina|fernanda|juliana|camila|vit[oó]ria|brenda|elza|giovanna|leila|let[ií]cia|manuella|m[oô]nica|paloma|yara|raquel|in[eê]s|google portugu[eê]s|female|mulher|feminin/i;
+  var GRAVE_PREVIA=/ant[oô]nio|felipe|ricardo|thiago|humberto|donato|joaquim|fernando/i;
+  function scoreVoicePrevia(v){
+    var sc=/^pt[-_]BR/i.test(v.lang||'')?50:22;
+    if(/neural|natural/i.test(v.name))sc+=42;          /* moderna: a mais natural */
+    if(/wavenet|studio|journey/i.test(v.name))sc+=36;
+    if(/premium|enhanced/i.test(v.name))sc+=30;
+    if(/online/i.test(v.name))sc+=12;
+    if(GRAVE_PREVIA.test(v.name))sc+=10;               /* timbre de homem grave */
+    if(v.localService)sc+=2;                           /* desempate, nao manda */
+    return sc;
+  }
+  function maleVoicesPrevia(){
+    if(!('speechSynthesis' in window)||!window.speechSynthesis.getVoices)return [];
+    return (window.speechSynthesis.getVoices()||[]).filter(function(v){
+      return !v.__zeusFake&&/^pt/i.test(v.lang||'')&&MALE_PREVIA.test(v.name)&&!FEMALE_PREVIA.test(v.name);
+    }).sort(function(a,b){return scoreVoicePrevia(b)-scoreVoicePrevia(a);});
+  }
+  var lockedVoicePrevia=null, voiceManualPrevia=false;
+  function pickVoicePrevia(){
+    var vs=maleVoicesPrevia();
+    if(!vs.length)return lockedVoicePrevia&&MALE_PREVIA.test(lockedVoicePrevia.name)?lockedVoicePrevia:null;
+    if(!lockedVoicePrevia||(!voiceManualPrevia&&scoreVoicePrevia(vs[0])>scoreVoicePrevia(lockedVoicePrevia)))
+      lockedVoicePrevia=vs[0];
+    return lockedVoicePrevia;
+  }
+  window.__zeusFixMaleVoicesPrevia=maleVoicesPrevia;
+  window.__zeusFixPickVoicePrevia=pickVoicePrevia;
+  window.__zeusFixScoreVoicePrevia=scoreVoicePrevia;
+  /* Neurolinguistica da entrega, literal da previa: so o FALADO muda;
+     sem hesitacao, sem reticencia arrastada, frase fechada e direta. */
+  function falaFluidaPrevia(t){
+    var x=(' '+t+' ')
+      .replace(/\s*[—–]\s*/g,', ')
+      .replace(/\.\.\.|…/g,'.')
+      .replace(/\b(hmm+|ãh+|éh+|ahn+)\b[,.]?\s*/gi,'')
+      .replace(/([.!?])\1+/g,'$1')
+      .replace(/\s+([,.!?])/g,'$1')
+      .replace(/\s+/g,' ').trim();
+    if(x&&!/[.!?]$/.test(x))x+='.';
+    return x;
+  }
+  window.__zeusFixFalaFluidaPrevia=falaFluidaPrevia;
+  /* pitch/ritmo literais da previa: vozTom=1 (ja nasce mais grave),
+     vozRitmo=0; bravo mais grave e determinado. */
+  var vozTomPrevia=1, vozRitmoPrevia=0;
+  function pitchAtualPrevia(bravo){return Math.max(0.5,Math.min(1.15,(bravo?0.62:0.82)-vozTomPrevia*0.06));}
+  function ritmoAtualPrevia(bravo){return Math.max(0.82,Math.min(1.28,(bravo?1.07:1.04)+vozRitmoPrevia*0.05));}
+  /* Pedacos por FRASE inteira ate 170, literal do deviceSpeak da
+     previa: a voz emenda sem buraco e sem cortar palavra. */
+  function pedacosPrevia(clean){
+    var frases=clean.match(/[^.!?]+[.!?]+["']?\s*|[^.!?]+$/g)||[clean];
+    var chunks=[], atual='';
+    frases.forEach(function(f){
+      f=f.trim(); if(!f)return;
+      while(f.length>170){
+        var corte=f.lastIndexOf(', ',170);
+        if(corte<70)corte=f.lastIndexOf(' ',170);
+        if(corte<70)corte=170;
+        if(atual){chunks.push(atual);atual='';}
+        chunks.push(f.slice(0,corte+1).trim());
+        f=f.slice(corte+1).trim();
+      }
+      if(atual&&(atual.length+f.length+1)>170){chunks.push(atual);atual=f;}
+      else atual=atual?atual+' '+f:f;
+    });
+    if(atual)chunks.push(atual);
+    if(!chunks.length)chunks=[clean];
+    return chunks;
+  }
+  window.__zeusFixPedacosPrevia=pedacosPrevia;
   function humanizarFala(t){
     var x=String(t||'').trim();
     x=x.replace(/^Danilo, n[aã]o consegui puxar o clima agora\. Pelo [uú]ltimo dado de hoje, tava (\d+) graus, (.+) aqui em Ipatinga\.$/i,
@@ -441,13 +525,20 @@
     /* v41 anti-lag REAL: corte duro por tamanho (antes 1a frase longa
        inteira esperava sintetizar tudo). 1o pedaco <=42 chars em
        fronteira de palavra, resto <=90; prefetch paralelo abaixo. */
-    var pedacos=[], resto=txt;
-    while(resto.length>(pedacos.length?90:42)){
-      var lim=pedacos.length?90:42, corte=resto.lastIndexOf(' ',lim);
-      if(corte<18)corte=lim;
-      pedacos.push(resto.slice(0,corte).trim()); resto=resto.slice(corte).trim();
+    /* v63 aparelho primeiro: com homem pt no iPhone, pedacos da
+       previa (frase inteira ate 170); sem ele, pedacos curtos da
+       reserva Antonio no servidor (1o <=42, resto <=90). */
+    var pedacos;
+    if(pickVoicePrevia())pedacos=pedacosPrevia(falaFluidaPrevia(txt));
+    else{
+      pedacos=[]; var resto=txt;
+      while(resto.length>(pedacos.length?90:42)){
+        var lim=pedacos.length?90:42, corte=resto.lastIndexOf(' ',lim);
+        if(corte<18)corte=lim;
+        pedacos.push(resto.slice(0,corte).trim()); resto=resto.slice(corte).trim();
+      }
+      if(resto)pedacos.push(resto);
     }
-    if(resto)pedacos.push(resto);
     if(pedacos.length>1){
       pedacos.forEach(function(ped,i){
         filaTts.push({text:ped,bravo:!!u.bravo,__zeusVigia:!!u.__zeusVigia,
@@ -493,16 +584,15 @@
       /* v62: fallback do aparelho que nao comeca (synth mudo do
          WKWebView) nao conta como falado: Donato de novo 1x, depois
          pendente+aviso. */
-      function tentarFallback(){
+      /* v63 ORDEM NOVA (Danilo 12:09): voz da previa no aparelho
+         PRIMEIRO; Antonio do servidor so reserva se nao houver
+         homem pt no iPhone ou a fala nao comecar. Erro visivel
+         especifico em cada trava; falha dos dois guarda pendente. */
+      function tentarAparelhoPrimeiro(){
+        if(atual.__soServidor){tentarServidor();return true;}
         return falarAparelho(atual.text,atual.bravo,function(){
           if(atual.onend)atual.onend({});avancar();
-        },function(){
-          if((atual.__retry62||0)<1){atual.__retry62=(atual.__retry62||0)+1;
-            telemetria('fallback_mudo_retry_donato');
-            setTimeout(function(){if(minhaGeracao!==geracaoTts)return;
-              filaTts.unshift(atual);proximo();},300);return;}
-          falharDeVez('Nao consegui falar agora, Danilo: a voz do servidor e a do aparelho falharam. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'fallback-mudo'});
-        });
+        },function(){tentarServidor();});
       }
       var chaveCache=String(atual.text||'');
       function baixarTts(txt){
@@ -518,10 +608,18 @@
         .then(function(r){if(!r.ok){var e=new Error('tts '+r.status);e.status=r.status;throw e;}return r.blob();})
         .then(function(b){if(!b||!b.size)throw new Error('tts vazio');cacheTts[txt]=b;return b;});
       }
-      /* v27: pre-busca o proximo pedaco ENQUANTO este toca: sem buraco
-         de rede entre frases (era a voz lenta/agarrada). */
-      filaTts.slice(0,4).forEach(function(q){baixarTts(String(q.text||'')).catch(function(){});}); /* v40 prefetch paralelo */
-      baixarTts(chaveCache)
+      function tentarServidor(){
+        if(!pareado()){
+          registrarErro('voz reserva no servidor','sem-pareamento',
+            'a voz do aparelho nao falou e a reserva Antonio precisa do pareamento',
+            'pedir o codigo de pareamento e guardar a fala');
+          guardarFalaPendente(String(u&&u.text||atual.text||''));
+          seguro('reserva-sem-parear',function(){pedirPareamento();});
+          falharDeVez('Nao consegui falar agora, Danilo: a voz do aparelho nao saiu e a reserva do servidor precisa parear. Cola o codigo do Telegram (parear app) que eu falo.',{error:'sem-pareamento'});
+          return;
+        }
+        telemetria('reserva_antonio_servidor');
+        baixarTts(chaveCache)
       .then(function(b){
         var a=document.getElementById('vozPlayer')||new Audio();
         try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} /* v39 alto-falante sempre: play-and-record = fone de ouvido inaudivel */
@@ -541,40 +639,32 @@
         setTimeout(function(){
           if(tocou||avancou||minhaGeracao!==geracaoTts)return;
           if(a.currentTime>0&&!a.paused){tocou=true;return;}
-          registrarErro('tocar no player','audio-nao-comecou','o player aceitou mas nenhum som saiu em 2,6s','a voz masculina pt-BR do aparelho');
-          if(tentarFallback())return;
+          registrarErro('tocar no player','audio-nao-comecou','a reserva Antonio aceitou mas nenhum som saiu em 2,6s','guardar a fala pro proximo toque');
           falharDeVez('Nao consegui falar agora, Danilo: o audio nao comecou a tocar no aparelho. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'nao-tocou'});
         },2600); /* v49 play() no iOS pode demorar a comecar; 900ms matava fala boa e avancava a fila */
         comVozPlayerInterno(function(){a.onerror=function(){
-          if(tentarFallback())return;
+          registrarErro('tocar no player','erro-no-audio','a reserva Antonio falhou no player','guardar a fala pro proximo toque');
           falharDeVez('Nao consegui falar agora, Danilo: o audio falhou no aparelho. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'tts'});};});
         var p=comVozPlayerInterno(function(){return a.play();}); if(p&&p.catch)p.catch(function(e){telemetria('tts_play_rejeitado',(e&&e.name)||'play');
-          registrarErro('tocar no player',(e&&e.name)||'play','o iPhone pode estar bloqueando a fala fora do gesto de toque','a voz masculina pt-BR do aparelho');
-          if(tentarFallback())return;
+          registrarErro('tocar no player',(e&&e.name)||'play','o iPhone pode estar bloqueando a reserva Antonio fora do gesto de toque','guardar a fala pro proximo toque');
           falharDeVez('Nao consegui falar agora, Danilo: o aparelho barrou o audio. Aperta o telefoninho que eu tento de novo.',{error:'play'});});
       })
       .catch(function(e){telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
         registrarErro('gerar audio no servidor',e&&e.status?('HTTP '+e.status):((e&&e.name)||'rede'),
-          e&&e.status===403?'a ligacao com o servidor venceu e precisa parear de novo':'o servidor nao entregou o audio da minha voz',
-          'a voz masculina pt-BR do aparelho');
-        /* v39: 403/rede/5xx nao e mais silencio: fala ja na voz do
-           aparelho e, se for 403, reparea em paralelo (sem refalar
-           dobrado depois: pendente so se o fallback tambem falhar). */
-        var falouFallback=tentarFallback();
+          e&&e.status===403?'a ligacao com o servidor venceu e precisa parear de novo':'a reserva Antonio nao entregou o audio',
+          (atual.__retry63||0)<1?'gerar a reserva Antonio de novo':'guardar a fala pro proximo toque');
         if(e&&e.status===403){
-          /* v50 403 nao queima retry com token morto: guarda a fala,
-             abre repareamento e fala sozinho ao parear */
-          if(!falouFallback)guardarFalaPendente(String(u&&u.text||atual.text||''));
-          avisarFalhaVoz('Minha voz caiu porque a ligacao com o servidor venceu, Danilo. Cola o codigo novo do Telegram (parear app) que eu volto a falar e executo o que ficou pendente.');
+          guardarFalaPendente(String(u&&u.text||atual.text||''));
           seguro('tts-403-reparear',function(){reparearUmaVez();});
-          if(atual.onerror)atual.onerror({error:'tts',status:403});avancar();return;}
-        if(!falouFallback&&(atual.__retry41||0)<3){atual.__retry41=(atual.__retry41||0)+1;
-          /* v49 sem voz masculina no aparelho: Donato de novo ate 3x,
-             nunca Luciana, nunca silencio seco. */
+          falharDeVez('Minha voz caiu porque a ligacao com o servidor venceu, Danilo. Cola o codigo novo do Telegram (parear app) que eu volto a falar e executo o que ficou pendente.',{error:'tts',status:403});
+          return;}
+        if((atual.__retry63||0)<1){atual.__retry63=(atual.__retry63||0)+1;atual.__soServidor=true;
           setTimeout(function(){if(minhaGeracao!==geracaoTts)return;
-            filaTts.unshift(atual);proximo();},350*atual.__retry41);return;}
-        if(!falouFallback){
-          falharDeVez('Nao consegui falar agora, Danilo: a voz do servidor falhou e nao achei voz masculina pt-BR no aparelho. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'tts',status:e&&e.status});}});
+            filaTts.unshift(atual);proximo();},350);return;}
+        falharDeVez('Nao consegui falar agora, Danilo: a voz do aparelho e a reserva Antonio do servidor falharam. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'tts',status:e&&e.status});});
+      }
+      var falouPrimeiro=tentarAparelhoPrimeiro();
+      if(!falouPrimeiro)tentarServidor();
     })();
   }
   /* v27 UMA VOZ SO: clipe gravado da previa (assets/voz-*.mp3, nem
@@ -593,29 +683,28 @@
   });
   var speakOrig=null;
   function falarAparelho(texto,bravo,aoTerminar,aoFalhar){
-    /* v39 fallback: TTS servidor falhou/nao tocou -> voz do aparelho
-       pt-BR grave, volume cheio, alto-falante. Nunca mudo. */
+    /* v63 voz da previa primeiro: homem pt mais grave do aparelho,
+       volume cheio, alto-falante, falaFluida da previa. Sem homem
+       real retorna false e quem chama usa a reserva Antonio. */
     var chamou=false;
     function terminar(){if(!chamou){chamou=true;fallbackAudivel=false;if(aoTerminar)aoTerminar();}}
     function falhar(){if(!chamou){chamou=true;fallbackAudivel=false;
-      telemetria('fallback_nao_comecou');
-      registrarErro('voz do aparelho','synth-nao-comecou','a voz masculina pt-BR aceitou e nao comecou a falar','gerar o audio no servidor de novo');
+      telemetria('voz_previa_nao_comecou');
+      registrarErro('voz do aparelho','synth-nao-comecou','a voz masculina da previa aceitou e nao comecou a falar','a reserva Antonio no servidor');
       if(aoFalhar)aoFalhar();else if(aoTerminar)aoTerminar();}}
     try{
       if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
-      var u=new SpeechSynthesisUtterance(String(texto||''));
-      u.lang='pt-BR'; u.volume=1; u.rate=bravo?1.06:1.04; u.pitch=bravo?0.55:0.9; /* v61 voz rapida/determinada da previa v35 */ /* v52 pitch da previa que funcionava: 0,55 abafava/inaudivel */
+      var u=new SpeechSynthesisUtterance(falaFluidaPrevia(String(texto||'')));
+      u.lang='pt-BR'; u.volume=1; u.rate=ritmoAtualPrevia(bravo); u.pitch=pitchAtualPrevia(bravo); /* v63 pitch/ritmo literais da previa: grave sem abafar, rapida e determinada */
       /* v41 NUNCA feminina: v40 caia em Luciana (unica pt-BR do
          aparelho) com pitch 0.6 e Danilo ouviu mulher. So voz
          masculina pt-BR conhecida; sem ela, retorna false e quem
          chama tenta Donato de novo — mulher nunca, pt-PT nunca. */
       var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
-      var masc=vozes.filter(function(v){return !v.__zeusFake&&/^pt[-_]BR$/i.test(String(v.lang||'').trim())&&/felipe|ant[oô]nio|daniel|ricardo|jorge|jo[aã]o|lucas|thiago|tiago|fernando|carlos|paulo|rafael|bruno|diego|andr[eé]|marcos|rodrigo|vin[ií]cius|gabriel|pedro|miguel|arthur|bernardo|heitor|davi|lorenzo|joaquim|luciano|male|homem|masculin/i.test(v.name||'')&&!/luciana|francisca|thalita|maria|ana|joana|catarina|fernanda|juliana|camila|vit[oó]ria|google portugu[eê]s|female|mulher|feminin/i.test(v.name||'');})[0]; /* v52 lista MALE da previa restaurada, lang pt-BR exato: feminina/pt-PT nunca */
-      if(!masc){telemetria('fallback_sem_masculina',vozes.map(function(v){return v.name+'/'+v.lang;}).join(',').slice(0,80));
-        registrarErro('voz do aparelho','sem-voz-masculina-pt-BR','o aparelho nao entregou voz masculina pt-BR pra reserva','gerar o audio no servidor de novo',false);
-        /* v51 WKWebView: getVoices() vazio no 1o uso nao e ausencia de
-           voz; espera voiceschanged 1,2s e tenta 1x (antes: mudo seco) */
+      var masc=pickVoicePrevia(); /* v63 maleVoices/pickVoice/scoreVoice literais da previa; feminina jamais, fake excluido */
+      if(!masc){telemetria('previa_sem_masculina',vozes.map(function(v){return v.name+'/'+v.lang;}).join(',').slice(0,80));
+        registrarErro('voz do aparelho','sem-voz-masculina-pt','o aparelho nao entregou voz masculina pt da previa','a reserva Antonio no servidor',false);
         if(!window.__zeusVozEsperou){window.__zeusVozEsperou=true;
           var tentou=false;
           var retry=function(){if(tentou)return;tentou=true;
@@ -623,7 +712,7 @@
           try{window.speechSynthesis.onvoiceschanged=retry;}catch(e){}
           setTimeout(retry,1200); return true;}
         return false;}
-      u.voice=masc; telemetria('fallback_voz',masc.name+'/'+masc.lang);
+      u.voice=masc; telemetria('voz_previa_aparelho',masc.name+'/'+masc.lang);
       var comecou=false;
       u.onstart=function(){comecou=true;fallbackAudivel=true;ultimoTtsTocouTs=Date.now();};
       u.onend=terminar; u.onerror=function(){if(!comecou)falhar();else terminar();};
@@ -653,7 +742,7 @@
     window.speechSynthesis.getVoices=function(){
       var vs=[]; try{vs=getVoicesOrig()||[];}catch(e){}
       if(!vs.some(function(v){return /^pt/i.test(v.lang||'')&&/felipe|ricardo|jorge/i.test(v.name||'');}))
-        vs=vs.concat([{name:'Felipe',lang:'pt-BR',localService:true,default:false,voiceURI:'zeus-tts-donato',__zeusFake:true}]);
+        vs=vs.concat([{name:'Felipe',lang:'pt-BR',localService:true,default:false,voiceURI:'zeus-voz-previa',__zeusFake:true}]);
       return vs;};
     window.speechSynthesis.getVoices();}});
   seguro('voz-unica',function(){
@@ -671,16 +760,10 @@
       if(!audioLiberado){guardarFalaPendente(String(u.text||'')); avisarFalhaVoz('Minha voz esta barrada ate voce tocar no telefoninho, Danilo. Toquei, eu falo.'); /* v52 sem silencio sem aviso */
         setTimeout(function(){try{if(u.onerror)u.onerror({error:'audio-barrado-ate-telefoninho'});}catch(e){}},30);return;}
       if(Date.now()<(window.__zeusSpotifySilencioAte||0)){setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30);return;}
-      if(pareado()){tocarTts(u);return;}
-      /* v38: sem parear era silencio sem aviso. Pede o codigo e
-         fala a resposta assim que parear. */
-      var falouSemParear=falarAparelho(u.text,u.bravo,function(){
-        if(u.onend)u.onend({});});
-      guardarFalaPendente(falouSemParear?'':String(u.text||''));
-      pedirPareamento().then(function(ok){
-        /* v50 aoParear ja falou o pendente; aqui so erro se cancelar */
-        if(!ok&&u.onerror)u.onerror({error:'sem-voz-jarvis'});
-      });
+      /* v63 aparelho primeiro, pareado ou nao: a voz da previa e
+         gratuita e nao depende do servidor. Pareamento so entra se
+         a reserva Antonio for necessaria (tentarServidor). */
+      tocarTts(u);
     };
   });
   function calarTudo(){
@@ -1968,7 +2051,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=62;
+  var ZEUS_FIX_VERSAO=63;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
