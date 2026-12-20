@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261220-183805-3862",
+  "criado_em": "2026-12-20T18:38:05-03:00",
+  "criado_ts": 1797802685.056535,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro ZECUSDT #23 1797802685",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, ZECUSDT): fechar_posicao falhou: STOP_LOSS — pnl líquido -3.4297 <= stop -2.4373 USDT | ordem: {'code': -2022, 'msg': 'ReduceOnly Order is rejected.', '_pernas': [{'tipo': 'MARKET', 'order_id': None, 'client_or",
+  "dados": {
+    "simbolo": "ZECUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "fechar_posicao falhou: STOP_LOSS — pnl líquido -3.4297 <= stop -2.4373 USDT | ordem: {'code': -2022, 'msg': 'ReduceOnly Order is rejected.', '_pernas': [{'tipo': 'MARKET', 'order_id': None, 'client_order_id': None, 'status': None, 'qty_pedida': 0.464, 'qty_executada': 0.0, 'preco_medio': None, 'ts_exchange_ms': None}]}",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": -3.4296775137057764,
+    "evento": "erro",
+    "ts": 1797802685,
+    "seq": 23
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
