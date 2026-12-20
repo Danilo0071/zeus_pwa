@@ -1750,12 +1750,28 @@
     };
     registrarTroca('danilo',texto);
     var tipo65=intencaoSentido(texto).tipo;
-    if(pareado()&&(!intentLocal(texto)||tipo65==='busca'||tipo65==='foto')){
-      conversaServidor(texto).then(function(r){
+    var executavel=(tipo65==='noticia'||tipo65==='busca'||tipo65==='foto');
+    if(executavel&&!pareado()){
+      var nomeExec=tipo65==='noticia'?'buscar a noticia':(tipo65==='foto'?'mexer na foto':'buscar isso');
+      registrarErro(nomeExec,'sem pareamento','a ligacao com meu servidor ainda nao pareou','colar o codigo do Telegram e pedir de novo',false);
+      var avisoExec='Danilo, parei na etapa de '+nomeExec+': ainda nao pareei com meu servidor. Tenta em seguida: cola o codigo de 6 digitos do Telegram (parear app) e pede de novo.';
+      bolha('zeus',avisoExec); falarJarvis(avisoExec);
+      status('te esperando'); pedirPareamento(); return;
+    }
+    if(pareado()&&(!intentLocal(texto)||executavel)){
+      conversaServidor(texto,executavel?30000:12000).then(function(r){
         if(r&&r.resposta){
           var respNatural=humanizarFala(r.resposta);
           registrarTroca('zeus',respNatural);
           bolha('zeus',respNatural); falarJarvis(respNatural); status('te esperando');
+        }else if(executavel){
+          /* v71 pedido executavel/noticia NUNCA cai no generico da
+             previa: erro especifico com etapa e tentativa seguinte */
+          var nomeExec2=tipo65==='noticia'?'buscar a noticia':(tipo65==='foto'?'mexer na foto':'buscar isso');
+          registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu em 30s','pedir de novo daqui a pouco',false);
+          var erroExec='Danilo, tentei '+nomeExec2+' e meu servidor nao respondeu. Tenta em seguida: pede de novo daqui a pouco que eu confiro na hora.';
+          registrarTroca('zeus',erroExec);
+          bolha('zeus',erroExec); falarJarvis(erroExec); status('te esperando');
         }else viaPrevia();
       });
     }else viaPrevia();
@@ -2292,15 +2308,22 @@
       });
     },true);
   });
-  seguro('composer-calc-spotify-slack',function(){
+  seguro('composer-tudo-roteia',function(){
     window.addEventListener('submit',function(ev){
       seguro('submit',function(){
         if(!ev.target||ev.target.id!=='composer')return;
         var input=document.getElementById('input');
         var v=input?input.value.trim():'';
         if(!v)return;
-        var calc=null; seguro('calc-typed',function(){calc=calcular(v);});
-        if(calc===null&&!ehSpotify(v)&&!ehSlackEnviar(v))return; /* v47: Slack digitado/ colado tambem roteia (v46 so voz; composer caia no respondTo generico da previa) */
+        /* v71 CAUSA EXATA da falha no aparelho 14:16-14:17 (selo v70):
+           este interceptador so roteava calc/Spotify/Slack e devolvia
+           todo o resto pro submit da previa -> respondTo local generico
+           ("Aham, to acompanhando" / "fontes nao responderam"), mesmo
+           com servidor provado certo. Voz chamava rotear(), composer
+           nao. Agora TODO envio do composer passa por rotear(): local
+           (clima/hora) cai na previa por dentro do rotear, executavel/
+           noticia vai ao servidor, erro aparece especifico. */
+        void 0;
         ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
         input.value='';
         rotear(v);
@@ -2404,7 +2427,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=70;
+  var ZEUS_FIX_VERSAO=71;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
