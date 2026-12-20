@@ -60,11 +60,12 @@
       desbloqueandoPlayer=true;
       var silencio='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
       try{a.setAttribute('playsinline','');}catch(e){}
-      a.src=silencio;
+      instalarDonoUnicoVozPlayer();
+      comVozPlayerInterno(function(){a.src=silencio;});
       var limpar=function(){desbloqueandoPlayer=false;
         try{if(a.src===silencio||a.currentSrc===silencio){
-          a.pause();a.removeAttribute('src');a.load();}}catch(e){}};
-      var pr=a.play();
+          comVozPlayerInterno(function(){a.pause();a.removeAttribute('src');a.load();});}}catch(e){}};
+      var pr=comVozPlayerInterno(function(){return a.play();});
       setTimeout(function(){if(desbloqueandoPlayer&&!playerDesbloqueado)limpar();},1500); /* v49 play() pendurado nao trava o destrave pra sempre */
       if(pr&&pr.then)pr.then(function(){playerDesbloqueado=true;telemetria('unlock_ok');limpar();})
         .catch(function(e){telemetria('unlock_falha',(e&&e.name)||'play');limpar();});
@@ -161,10 +162,80 @@
       fetch(url()+'/telemetria',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({evento:String(evento||'').slice(0,40),
-          detalhe:String(detalhe||'').slice(0,80),versao:53})}).catch(function(){});
+          detalhe:String(detalhe||'').slice(0,80),versao:55})}).catch(function(){});
     }catch(e){}
   }
   window.__zeusFixTelemetria=telemetria;
+
+  /* v55 RAIZ clima mudo (Danilo 21:04, v54): DOIS donos do mesmo
+     #vozPlayer. A previa, ao fechar o clima, chama speak(clips) e
+     playClips poe assets/voz-clima-*.mp3 + onended/onerror no
+     elemento; a vigia do fix chama o TTS Donato no MESMO elemento.
+     O barrar-clipes de 200ms pausava/removia o asset e disparava
+     'ended', a previa avancava pro proximo clipe e sobrescrevia o
+     blob do TTS (e os handlers): a resposta ficava escrita e a voz
+     morria na corrida. Correcao: dono unico. Clipe da previa nunca
+     entra no elemento, play/pause/load/handlers externos nao roubam
+     o TTS; so o fix (destrave + Donato + calarTudo) opera o player.
+     Spotify nao usa este elemento e fica intocado. */
+  var vozPlayerInterno=false;
+  function comVozPlayerInterno(fn){var antes=vozPlayerInterno;vozPlayerInterno=true;
+    try{return fn();}finally{vozPlayerInterno=antes;}}
+  function instalarDonoUnicoVozPlayer(){
+    var a=document.getElementById('vozPlayer'); if(!a)return a;
+    var primeira=!a.__zeusDonoUnico;
+    if(primeira){try{Object.defineProperty(a,'__zeusDonoUnico',{value:true});}catch(e){a.__zeusDonoUnico=true;}}
+    var proto=(window.HTMLMediaElement&&HTMLMediaElement.prototype)||{};
+    function guardarProp(nome,barrar){
+      /* descriptor na cadeia inteira: src/muted sao do
+         HTMLMediaElement, onended/onerror sao do HTMLElement;
+         sem o setter real o browser nao chama o handler. */
+      var desc=null,nivel=a;
+      try{while(nivel&&!desc){desc=Object.getOwnPropertyDescriptor(nivel,nome);
+        nivel=Object.getPrototypeOf(nivel);}}catch(e){}
+      var valor=a[nome];
+      try{Object.defineProperty(a,nome,{configurable:true,
+        get:function(){return (desc&&desc.get)?desc.get.call(a):valor;},
+        set:function(v){
+          if(!vozPlayerInterno&&barrar&&barrar(v)){telemetria('vozplayer_externo_barrado',nome);return;}
+          valor=v; if(desc&&desc.set)desc.set.call(a,v);}});}catch(e){}
+    }
+    if(primeira){
+      guardarProp('src',function(v){return /assets\/voz-/.test(String(v||''));});
+      guardarProp('muted',function(v){return !!v&&tocandoTts;});
+      guardarProp('volume',function(v){return tocandoTts&&Number(v)<1;});
+      guardarProp('playbackRate',function(){return tocandoTts;});
+      ['onplaying','onended','onerror','onloadedmetadata'].forEach(function(nome){
+        guardarProp(nome,function(){return true;});});
+    }
+    var playOrig=(a.play&&a.play!==a.__zeusPlayGuardado)?a.play.bind(a):null;
+    if(playOrig)a.__zeusPlayGuardado=a.play=function(){
+      if(!vozPlayerInterno){telemetria('vozplayer_externo_barrado','play');
+        var e=new Error('vozplayer-dono-unico');e.name='NotAllowedError';
+        return Promise.reject(e);}
+      return playOrig();};
+    var pauseOrig=(a.pause&&a.pause!==a.__zeusPauseGuardado)?a.pause.bind(a):null;
+    if(pauseOrig)a.__zeusPauseGuardado=a.pause=function(){
+      if(!vozPlayerInterno&&tocandoTts){telemetria('vozplayer_externo_barrado','pause');return;}
+      return pauseOrig();};
+    var loadOrig=(a.load&&a.load!==a.__zeusLoadGuardado)?a.load.bind(a):null;
+    if(loadOrig)a.__zeusLoadGuardado=a.load=function(){
+      if(!vozPlayerInterno&&tocandoTts){telemetria('vozplayer_externo_barrado','load');return;}
+      return loadOrig();};
+    var setAttrOrig=(a.setAttribute&&a.setAttribute!==a.__zeusSetAttrGuardado)?a.setAttribute.bind(a):null;
+    if(setAttrOrig)a.__zeusSetAttrGuardado=a.setAttribute=function(nome,v){
+      if(!vozPlayerInterno&&nome==='src'&&/assets\/voz-/.test(String(v||''))){
+        telemetria('vozplayer_externo_barrado','setAttribute-src');return;}
+      return setAttrOrig(nome,v);};
+    var remAttrOrig=(a.removeAttribute&&a.removeAttribute!==a.__zeusRemAttrGuardado)?a.removeAttribute.bind(a):null;
+    if(remAttrOrig)a.__zeusRemAttrGuardado=a.removeAttribute=function(nome){
+      if(!vozPlayerInterno&&nome==='src'&&tocandoTts){
+        telemetria('vozplayer_externo_barrado','removeAttribute-src');return;}
+      return remAttrOrig(nome);};
+    return a;
+  }
+  window.__zeusFixDonoUnicoVozPlayer=instalarDonoUnicoVozPlayer;
+  seguro('dono-unico-vozplayer',function(){instalarDonoUnicoVozPlayer();});
   /* v50 RAIZ Slack/voz no aparelho: comando Slack sem parear ou com
      403 era DESCARTADO (so a fala ficava pendente) e o reload de
      atualizacao apagava o resto. Pendentes persistem no aparelho e
@@ -344,12 +415,15 @@
         var a=document.getElementById('vozPlayer')||new Audio();
         try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} /* v39 alto-falante sempre: play-and-record = fone de ouvido inaudivel */
         try{a.setAttribute('playsinline','');}catch(e){}
-        a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
-        try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
-        a.playbackRate=atual.bravo?0.92:1.0; /* v34 natural; bravo grave/lento */
+        instalarDonoUnicoVozPlayer();
+        comVozPlayerInterno(function(){
+          a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
+          try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
+          a.playbackRate=atual.bravo?0.92:1.0;}); /* v34 natural; bravo grave/lento */
         var tocou=false;
+        comVozPlayerInterno(function(){
         a.onplaying=function(){tocou=true;telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();avisarStart();};
-        a.onended=function(){if(atual.onend)atual.onend({});avancar();};
+        a.onended=function(){if(atual.onend)atual.onend({});avancar();};});
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
         /* v39 watchdog: play() resolveu mas nunca comecou (mudo) ->
            voz do aparelho neste pedaco, sem esperar o timeout da fila */
@@ -361,11 +435,11 @@
                if(atual.onend)atual.onend({});avancar();}))return;
           avisarFalhaVoz('Nao consegui falar agora, Danilo: o audio nao comecou a tocar no aparelho. A resposta esta escrita aqui em cima.');if(atual.onerror)atual.onerror({error:'nao-tocou'});avancar();
         },2600); /* v49 play() no iOS pode demorar a comecar; 900ms matava fala boa e avancava a fila */
-        a.onerror=function(){
+        comVozPlayerInterno(function(){a.onerror=function(){
           if(falarAparelho(atual.text,atual.bravo,function(){
                if(atual.onend)atual.onend({});avancar();}))return;
-          avisarFalhaVoz('Nao consegui falar agora, Danilo: o audio falhou no aparelho. A resposta esta escrita aqui em cima.');if(atual.onerror)atual.onerror({error:'tts'});avancar();};
-        var p=a.play(); if(p&&p.catch)p.catch(function(e){telemetria('tts_play_rejeitado',(e&&e.name)||'play');ultimoTts='';ultimoTtsTs=0;
+          avisarFalhaVoz('Nao consegui falar agora, Danilo: o audio falhou no aparelho. A resposta esta escrita aqui em cima.');if(atual.onerror)atual.onerror({error:'tts'});avancar();};});
+        var p=comVozPlayerInterno(function(){return a.play();}); if(p&&p.catch)p.catch(function(e){telemetria('tts_play_rejeitado',(e&&e.name)||'play');ultimoTts='';ultimoTtsTs=0;
           if(falarAparelho(atual.text,atual.bravo,function(){
                if(atual.onend)atual.onend({});avancar();}))return;
           avisarFalhaVoz('Nao consegui falar agora, Danilo: o aparelho barrou o audio. Aperta o telefoninho que eu tento de novo.');if(atual.onerror)atual.onerror({error:'play'});avancar();});
@@ -482,7 +556,7 @@
     seguro('calar-audio',function(){
       var a=document.getElementById('vozPlayer');
       /* v53: calar nao pode desfazer o destrave em curso (src silencio) */
-      if(a&&!(desbloqueandoPlayer&&String(a.src||a.currentSrc||'').indexOf('data:audio')===0)){a.pause();try{a.removeAttribute('src');a.load();}catch(e){}}});
+      if(a&&!(desbloqueandoPlayer&&String(a.src||a.currentSrc||'').indexOf('data:audio')===0)){comVozPlayerInterno(function(){a.pause();try{a.removeAttribute('src');a.load();}catch(e){}});}});
   }
   /* v31 eco x Danilo: se quase toda palavra ouvida esta no texto que
      o Zeus esta falando, e o eco dele; palavra nova = Danilo por cima */
@@ -1492,7 +1566,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=54;
+  var ZEUS_FIX_VERSAO=55;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
