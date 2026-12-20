@@ -672,6 +672,19 @@
       .replace(/^(Olha,?\s+)?(aqui esta|segue|vejamos)[:,.]?\s*/i,'')
       .replace(/\s*(Se precisar de (mais )?alguma coisa|E so (me )?falar|Estou a disposicao|Qualquer coisa,? (me )?chama)[^.!]*[.!]?\s*$/i,'')
       .replace(/\s+/g,' ').trim();
+    /* v76 menos robotico (Danilo 15:31): formalidade vira fala do
+       dia a dia e frase longa quebra em curta com pausa. Fato,
+       numero e fonte intactos. */
+    x=x.replace(/^\s*#{1,6}\s*/gm,'')
+      .replace(/\bportanto\b/gi,'então').replace(/\bcontudo\b/gi,'mas')
+      .replace(/\balém disso\b/gi,'e outra').replace(/\bno entanto\b/gi,'mas')
+      .replace(/\bvale ressaltar que\b/gi,'olha').replace(/\bo fato é que\s*/gi,'')
+      .replace(/\bde acordo com\b/gi,'segundo');
+    x=x.split(/(?<=[.!?])\s+/).map(function(f){
+      while(f.length>110){var m=f.slice(45,110).match(/,\s+(mas|porque|então|e)\s+/);
+        if(!m)break;var c=45+m.index;var resto=f.slice(c+2).trim();
+        f=f.slice(0,c).trim()+'. '+(resto?resto.charAt(0).toUpperCase()+resto.slice(1):'');}
+      return f;}).join(' ');
     /* v68: a fala final passa pela personalidade de amigo; texto ja
        contado pelo servidor nao e embrulhado de novo */
     return personalidadeAmigo(x);
@@ -679,7 +692,11 @@
   window.__zeusFixHumanizarFala=humanizarFala;
   function tocarTts(u){
     /* v12: mesma frase repetida (previa + falarJarvis) fala UMA vez */
-    var agora=Date.now(), txt=humanizarFala(String(u&&u.text||'').replace(/[😡⚡🍺💻]/g,'').trim());
+    var agora=Date.now(), txt=humanizarFala(String(u&&u.text||'').replace(/[😡⚡🍺💻]/g,'').trim())
+      /* v76 so o FALADO: simbolo cru soa robotico; bolha intacta */
+      .replace(/US\$\s*([\d.,]+)/g,'$1 dólares').replace(/R\$\s*([\d.,]+)/g,'$1 reais')
+      .replace(/([\d.,]+)\s*%/g,'$1 por cento').replace(/#/g,'')
+      .replace(/([A-Za-z0-9])_([A-Za-z0-9])/g,'$1 $2').replace(/\s*\/\s*/g,' barra ');
     /* v58 vigia (texto inteiro) x deviceSpeak (pedacos): contencao
        tambem e repeticao, senao fala dobrada ou dedupe mata a boa */
     var normTts=function(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bdanilo\b/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();};
@@ -711,10 +728,10 @@
          cada um sintetiza em menos tempo que o anterior toca. */
       var lim65=pedacos.length===0?28:(pedacos.length===1?60:80); /* v75 1o <=28 sai rapido, 2o <=60, resto <=80 sintetiza dentro do tempo que o anterior toca */
       while(f.length>lim65){
-        var corte=f.lastIndexOf(', ',lim65);
-        if(corte<18)corte=f.lastIndexOf(' ',lim65);
-        if(corte<18)corte=lim65;
-        pedacos.push(f.slice(0,corte+1).trim()); f=f.slice(corte+1).trim();
+        var corte=f.lastIndexOf(', ',lim65-1); /* v76 reserva 1 char pra virgula da pausa */
+        if(corte<18)corte=f.lastIndexOf(' ',lim65-1);
+        if(corte<18)corte=lim65-1;
+        var ped76=f.slice(0,corte+1).trim(); if(!/[,;:]$/.test(ped76))ped76+=','; pedacos.push(ped76); f=f.slice(corte+1).trim(); /* v76 pausa no corte: prosodia de gente, nao leitura corrida */
         lim65=pedacos.length===1?60:80;
       }
       if(f){
@@ -2598,7 +2615,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=75;
+  var ZEUS_FIX_VERSAO=76;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
