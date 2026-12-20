@@ -409,14 +409,14 @@
     if(cacheTts[chave])return Promise.resolve(cacheTts[chave]);
     function tentativa(){
       var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
-      var timerCtrl=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},20000):null;
+      var timerCtrl=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},30000):null; /* v67 servidor pode levar fila+3 tentativas; 20s abortava fala boa */
       return fetch(url()+'/tts',{method:'POST',
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         signal:ctrl?ctrl.signal:undefined,
         body:JSON.stringify({texto:txt,bravo:!!bravo})})
       .then(function(r){if(timerCtrl)clearTimeout(timerCtrl);return r;},
             function(e){if(timerCtrl)clearTimeout(timerCtrl);throw e;})
-      .then(function(r){if(!r.ok){var e=new Error('tts '+r.status);e.status=r.status;throw e;}return r.blob();})
+      .then(function(r){if(!r.ok){return r.json().catch(function(){return {};}).then(function(d){var e=new Error('tts '+r.status);e.status=r.status;e.detalhe=(d&&d.detalhe)||'';throw e;});}return r.blob();}) /* v67 detalhe exato do servidor vai pra tela, nao so o numero */
       .then(function(b){
         if(!b||!b.size)throw new Error('tts vazio');
         /* v66: blob que nao e MP3 (erro disfarcado de 200, cache
@@ -436,9 +436,14 @@
         });
       });
     }
+    /* v67 retry espacado: 350ms caia no mesmo estrangulamento do
+       servico gratis e multiplicava websocket. Agora 1,2s e 3s. */
     var prom=tentativa().catch(function(e){
       if(e&&e.status===403)throw e;
-      return new Promise(function(res){setTimeout(res,350);}).then(tentativa);
+      return new Promise(function(res){setTimeout(res,1200);}).then(tentativa);
+    }).catch(function(e){
+      if(e&&e.status===403)throw e;
+      return new Promise(function(res){setTimeout(res,3000);}).then(tentativa);
     }).then(function(b){
       var chaves=Object.keys(cacheTts);
       if(chaves.length>40)chaves.slice(0,chaves.length-40).forEach(function(k){delete cacheTts[k];});
@@ -615,17 +620,17 @@
     var pedacos=[], frases65=falaFluidaPrevia(txt).match(/[^.!?]+[.!?]+["']?\s*|[^.!?]+$/g)||[txt];
     frases65.forEach(function(f){
       f=f.trim(); if(!f)return;
-      var lim65=pedacos.length?140:70;
+      var lim65=pedacos.length?110:60; /* v67 pedaco menor sintetiza mais rapido e nao estoura timeout */
       while(f.length>lim65){
         var corte=f.lastIndexOf(', ',lim65);
         if(corte<30)corte=f.lastIndexOf(' ',lim65);
         if(corte<30)corte=lim65;
         pedacos.push(f.slice(0,corte+1).trim()); f=f.slice(corte+1).trim();
-        lim65=140;
+        lim65=110;
       }
       if(f){
         var ult=pedacos[pedacos.length-1];
-        if(ult&&pedacos.length>1&&(ult.length+f.length+1)<=140)pedacos[pedacos.length-1]=ult+' '+f;
+        if(ult&&pedacos.length>1&&(ult.length+f.length+1)<=110)pedacos[pedacos.length-1]=ult+' '+f;
         else pedacos.push(f);
       }
     });
@@ -696,10 +701,10 @@
       var chaveCache=String(atual.text||'');
       function baixarTts(txt){return baixarTtsGlobal(txt,!!atual.bravo);}
       function prebuscarProximo(){
-        /* v65 Antonio unico: sempre 2 pedacos a frente (teto do
-           semaforo do servidor), sem depender de voz do aparelho */
+        /* v67 so 1 pedaco a frente: 2 a frente + atual = 3 pedidos
+           simultaneos martelando o servico gratis (502 13:11) */
         if(!pareado())return;
-        filaTts.slice(0,2).forEach(function(prox){
+        filaTts.slice(0,1).forEach(function(prox){
           if(prox&&prox.text)seguro('tts-prefetch',function(){
             baixarTtsGlobal(String(prox.text),!!prox.bravo).catch(function(){});});});
       }
@@ -798,16 +803,16 @@
       })
       .catch(function(e){telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
         registrarErro('gerar audio no servidor',e&&e.status?('HTTP '+e.status):((e&&e.name)||'rede'),
-          (e&&e.status===403?'a ligacao com o servidor venceu e precisa parear de novo':'a voz Antonio nao entregou o audio nem no retry'),
-          (atual.__retry63||0)<1?'gerar a voz Antonio de novo':'guardar a fala pro proximo toque');
+          (e&&e.status===403?'a ligacao com o servidor venceu e precisa parear de novo':'a voz Antonio nao entregou o audio nem no retry espacado'+(e&&e.detalhe?(' ('+e.detalhe+')'):'')),
+          'guardar a fala pro proximo toque');
         if(e&&e.status===403){
           guardarFalaPendente(String(u&&u.text||atual.text||''));
           seguro('tts-403-reparear',function(){reparearUmaVez();});
           falharDeVez('Minha voz caiu porque a ligacao com o servidor venceu, Danilo. Cola o codigo novo do Telegram (parear app) que eu volto a falar e executo o que ficou pendente.',{error:'tts',status:403});
           return;}
-        if((atual.__retry63||0)<1){atual.__retry63=(atual.__retry63||0)+1;atual.__soServidor=true;
-          setTimeout(function(){if(minhaGeracao!==geracaoTts)return;
-            filaTts.unshift(atual);proximo();},350);return;}
+        /* v67 sem retry de pedaco: baixarTtsGlobal ja tentou 3x
+           espacado; reenfileirar em 350ms era a 3a camada de
+           martelada que derrubava o servico gratis */
         falharDeVez('Nao consegui falar agora, Danilo: minha voz Antonio falhou no servidor mesmo no retry. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'tts',status:e&&e.status});});
       }
       var falouPrimeiro=tentarAparelhoPrimeiro();
@@ -2269,7 +2274,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=66;
+  var ZEUS_FIX_VERSAO=67;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
