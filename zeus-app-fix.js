@@ -27,6 +27,8 @@
       '.capsule button{pointer-events:auto!important;touch-action:manipulation!important;-webkit-tap-highlight-color:transparent}'+
       '.capsule button svg{pointer-events:none!important}'+
       '.capsule .mic-btn.on{color:#f6d67c!important;background:rgba(246,214,124,.18)!important}'+
+      '.capsule button.mudo{color:#ff6b5e!important;background:rgba(255,107,94,.20)!important;position:relative}'+
+      '.capsule button.mudo::after{content:"";position:absolute;left:18%;right:18%;top:50%;height:3px;background:#ff6b5e;transform:rotate(-38deg);border-radius:2px}'+
       '.phone.minimized{background:transparent!important}'+
       '.phone.minimized>*:not(.pip){visibility:hidden!important}'+
       '.phone.minimized .pip{display:block!important;z-index:80!important;background:transparent!important;pointer-events:none!important}'+
@@ -305,9 +307,21 @@
      sem texto da fala, sem fingir sucesso. */
   var ultimoErro=null, ultimoErroBolhaTs=0, ultimoErroChave='';
   try{ultimoErro=JSON.parse(localStorage.getItem('zeusUltimoErro')||'null');}catch(e){}
+  /* v74 (print Danilo 14:46): erro cru em ingles/JSON (HTTP 432
+     Tavily) nunca vai pra bolha. Traduz pra portugues simples:
+     etapa + o que aconteceu + tentativa seguinte. */
+  function limparErroVisivel(txt){
+    var t=String(txt||'');
+    if(/432|429|exceeds your plan|quota|rate.?limit/i.test(t))
+      return 'o limite do plano gratuito da busca estourou';
+    if(/\{|\}|"detail"|"error"|HTTP \d{3}|This request|failed|timeout/i.test(t))
+      return 'a fonte nao respondeu do jeito esperado';
+    return t.slice(0,160);
+  }
+  window.__zeusFixLimparErro=limparErroVisivel;
   function registrarErro(etapa,nome,detalhe,tentou,mostrar){
-    ultimoErro={etapa:String(etapa||''),nome:String(nome||'erro'),
-      detalhe:String(detalhe||''),tentou:String(tentou||''),ts:Date.now()};
+    ultimoErro={etapa:String(etapa||''),nome:limparErroVisivel(nome||'erro'),
+      detalhe:limparErroVisivel(detalhe||''),tentou:String(tentou||''),ts:Date.now()};
     try{localStorage.setItem('zeusUltimoErro',JSON.stringify(ultimoErro));}catch(e){}
     telemetria('erro_'+ultimoErro.etapa.replace(/[^a-z0-9]+/gi,'_').slice(0,30),ultimoErro.nome);
     if(mostrar===false)return ultimoErro;
@@ -1856,6 +1870,7 @@
      hora e escuta a fala nova. So esses dois botoes sao
      interceptados; todo o resto e da previa. */
   var auto=false, gravando=false, rec=null, streamAtual=null;
+  var micMudo=false, autoAntesMudo=false; /* v74 mute dele: Zeus fala, nao escuta */
   var interimEl=null, parcial='', utteranceAtiva=false;
   function mostrarInterim(txt){
     txt=String(txt||'').trim();
@@ -1888,7 +1903,9 @@
       if(ph){ph.classList.toggle('auto',auto);
              ph.classList.toggle('listening',gravando);
         var ex=document.getElementById('expandBtn');
-        if(ex)ex.setAttribute('aria-pressed',ph.classList.contains&&ph.classList.contains('expanded')?'true':'false');
+        if(ex){ex.classList.toggle('mudo',micMudo);
+          ex.setAttribute('aria-pressed',micMudo?'true':'false');
+          ex.setAttribute('aria-label',micMudo?'Voltar a me ouvir':'Mutar meu microfone');}
         var mn=document.getElementById('minimizeBtn');
         if(mn)mn.setAttribute('aria-pressed',ph.classList.contains&&ph.classList.contains('minimized')?'true':'false');}
     });
@@ -1990,7 +2007,7 @@
      quando a transcricao volta vazia (som 0% = mic mudo; som alto +
      vazia = servidor/Groq). */
   function sessaoEscutaPcm(){
-    if(gravando)return;
+    if(micMudo||gravando)return;
     if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){
       gravando=false; marcarBotoes();
       bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');
@@ -2175,7 +2192,7 @@
     bargeStream=null;bargeCtx=null;bargeProc=null;bargeAltoDesde=0;
   }
   function iniciarBargePcm(){
-    if(bargeStream||!auto)return;
+    if(bargeStream||!auto||micMudo)return;
     if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia))return;
     navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
     .then(function(stream){
@@ -2211,6 +2228,7 @@
   window.__zeusFixBargePcm=function(){return !!bargeStream;};
   var srRec=null, srFuncionou=false;
   function sessaoEscuta(){
+    if(micMudo)return; /* v74 mudo: nao escuta nem transcreve */
     var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR||window.__zeusFixSemSR){sessaoEscutaPcm();return;}
     if(gravando)return;
@@ -2311,6 +2329,7 @@
   }
   window.__zeusFixTemPonteNativa=temPonteNativa;
   function tocarTelefone(){
+    micMudo=false; /* tocar pra conversar desmuta */
     /* v53 RAIZ v52: desbloquear e depois calarTudo desfazia o destrave
        (pause/remove src/cancel do prime) dentro do mesmo gesto. */
     calarTudo(); liberarAudio(); desbloquearPlayer(); telemetria('toque_telefone');
@@ -2321,7 +2340,7 @@
       if(ok){auto=true;marcarBotoes();sessaoEscuta();}});return;}
     auto=true; marcarBotoes(); sessaoEscuta(); validarToken();
   }
-  function tocarMic(){calarTudo(); liberarAudio(); desbloquearPlayer(); telemetria('toque_mic'); /* v53 cala antes de destravar */
+  function tocarMic(){micMudo=false;calarTudo(); liberarAudio(); desbloquearPlayer(); telemetria('toque_mic'); /* v53 cala antes de destravar */
     /* v73 mic liga E desliga com estado visivel: gravando (auto ou nao)
        tocou de novo = para na hora; antes, com auto ligado, sessaoEscuta
        retornava calada e o botao parecia morto no aparelho. */
@@ -2335,13 +2354,29 @@
      no WKWebView do aparelho o toque nao virava acao visivel, e o
      mic nao desligava. Telefoninho funcionava porque o fix e dono
      dele em captura click+touchend. Agora os quatro sao do fix. */
+  /* v74 (Danilo 14:47): botao abaixo do microfone = MUTE dele,
+     igual a Muse: Zeus continua falando, mas nao escuta nem
+     transcreve ele. Toque de novo volta a escutar. Expandir tela
+     cheia foi pro toque no avatar (funcao nao se perde). */
+  function tocarMudo(){
+    telemetria('toque_mudo');
+    micMudo=!micMudo;
+    if(micMudo){
+      autoAntesMudo=auto;
+      pararBargePcm(); pararEscutaSR(); pararNativo();
+      if(pararSessaoAtual)pararSessaoAtual();
+      if(rec&&rec.state!=='inactive')try{rec.stop();}catch(e){}
+      gravando=false; utteranceAtiva=false; parcial=''; limparInterim();
+      marcarBotoes(); status('microfone mudo — eu continuo falando, sem te ouvir');
+    }else{
+      marcarBotoes(); status(autoAntesMudo?'ouvindo você… pode falar':'te esperando');
+      if(autoAntesMudo){auto=true;sessaoEscuta();}
+    }
+  }
   function tocarExpandir(){
-    telemetria('toque_expandir');
+    telemetria('toque_avatar_expandir');
     var ph=document.getElementById('phone'); if(!ph||!ph.classList)return;
     var on=ph.classList.toggle('expanded');
-    var b=document.getElementById('expandBtn');
-    if(b){b.setAttribute('aria-pressed',on?'true':'false');
-      b.setAttribute('aria-label',on?'Diminuir o Zeus':'Expandir o Zeus');}
     status(on?'Zeus em tela cheia':'te esperando');
   }
   function tocarMinimizar(){
@@ -2355,7 +2390,7 @@
     var ph=document.getElementById('phone'); if(!ph||!ph.classList)return;
     ph.classList.remove('minimized'); marcarBotoes(); status('te esperando');
   }
-  window.__zeusFixCapsula={expandir:tocarExpandir,minimizar:tocarMinimizar,voltar:tocarPipVoltar,mic:tocarMic,telefone:tocarTelefone};
+  window.__zeusFixCapsula={expandir:tocarExpandir,mudo:tocarMudo,minimizar:tocarMinimizar,voltar:tocarPipVoltar,mic:tocarMic,telefone:tocarTelefone};
   seguro('toques',function(){
     var ultimos={};
     function dono(chave){
@@ -2364,7 +2399,7 @@
       ultimos[chave]=agora; return false;
     }
     [['phoneBtn',tocarTelefone],['pipPhoneBtn',tocarTelefone],['micBtn',tocarMic],
-     ['expandBtn',tocarExpandir],['minimizeBtn',tocarMinimizar]]
+     ['expandBtn',tocarMudo],['minimizeBtn',tocarMinimizar]]
     .forEach(function(par){
       var b=document.getElementById(par[0]); if(!b)return;
       ['click','touchend'].forEach(function(tipo){
@@ -2392,13 +2427,22 @@
         },true);
       });
     }
+    var avatar=document.querySelector('.avatar-wrap');
+    if(avatar&&avatar.addEventListener){
+      ['click','touchend'].forEach(function(tipo){
+        avatar.addEventListener(tipo,function(ev){
+          ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+          if(!dono('avatar'))tocarExpandir();
+        },true);
+      });
+    }
     window.addEventListener('click',function(ev){
       seguro('clique',function(){
         var alvo=ev.target;
         if(!alvo||!alvo.closest)return;
         var mapa=[['#phoneBtn,#pipPhoneBtn','phoneBtn',tocarTelefone],
                   ['#micBtn','micBtn',tocarMic],
-                  ['#expandBtn','expandBtn',tocarExpandir],
+                  ['#expandBtn','expandBtn',tocarMudo],
                   ['#minimizeBtn','minimizeBtn',tocarMinimizar]];
         for(var i=0;i<mapa.length;i++){
           if(alvo.closest(mapa[i][0])){
@@ -2534,7 +2578,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=73;
+  var ZEUS_FIX_VERSAO=74;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -3164,5 +3208,5 @@
     window.addEventListener('pageshow',function(){atualizarConectores();});
   });
 
-  window.__zeusFixEstado=function(){return {auto:auto,gravando:gravando,pareado:pareado()};};
+  window.__zeusFixEstado=function(){return {auto:auto,gravando:gravando,micMudo:micMudo,pareado:pareado()};};
 })();
