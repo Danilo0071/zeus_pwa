@@ -1,0 +1,10 @@
+{
+  "job_id": "PT-20261219-232023-A9A1",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "sem catalisador",
+    "destravar": false
+  }
+}
