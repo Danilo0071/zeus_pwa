@@ -194,25 +194,47 @@ def _r2_req(metodo, corpo=b""):
     except Exception:
         return None
 
+def _oauth_mesclar(*fontes):
+    # v81: local pode estar velho (so _states apos restart) e o R2
+    # ter o TikTok provado; mescla TODAS as fontes, provado mais
+    # novo vence. Antes local nao-vazio escondia o R2 pra sempre.
+    dados = {}
+    for fonte in fontes:
+        if not isinstance(fonte, dict):
+            continue
+        for k, v in fonte.items():
+            atual = dados.get(k)
+            if k == "_states":
+                dados[k] = v
+            elif atual is None:
+                dados[k] = v
+            elif isinstance(v, dict) and isinstance(atual, dict):
+                if int(v.get("quando") or 0) > int(atual.get("quando") or 0):
+                    dados[k] = v
+                elif v.get("provado") and not atual.get("provado"):
+                    dados[k] = v
+    return dados
+
 def _oauth_ler(forcar=False):
     if not forcar and _OAUTH_CACHE["dados"] is not None and time.time() - _OAUTH_CACHE["ts"] < 60:
         return _OAUTH_CACHE["dados"]
-    dados = {}
+    local = {}
     try:
         with open(_oauth_arquivo()) as f:
             d = json.load(f)
         if isinstance(d, dict):
-            dados = d
+            local = d
     except Exception:
         pass
-    if not dados:
+    remoto = {}
+    try:
         bruto = _decifrar(_r2_req("GET") or b"")
-        try:
-            d = json.loads(bruto.decode()) if bruto else {}
-            if isinstance(d, dict):
-                dados = d
-        except Exception:
-            dados = {}
+        d = json.loads(bruto.decode()) if bruto else {}
+        if isinstance(d, dict):
+            remoto = d
+    except Exception:
+        pass
+    dados = _oauth_mesclar(local, remoto)
     _OAUTH_CACHE.update(dados=dados, ts=time.time())
     return dados
 
@@ -221,26 +243,7 @@ def _oauth_salvar(dados):
     # _states/refresh de um provedor nao apaga token de outro
     # (TikTok conectado sumia de /conectores).
     with _OAUTH_LOCK:
-        atuais = {}
-        try:
-            with open(_oauth_arquivo()) as f:
-                d = json.load(f)
-            if isinstance(d, dict): atuais = d
-        except Exception:
-            pass
-        if not atuais:
-            try:
-                bruto = _decifrar(_r2_req("GET") or b"")
-                d = json.loads(bruto.decode()) if bruto else {}
-                if isinstance(d, dict): atuais = d
-            except Exception:
-                pass
-        for k, v in atuais.items():
-            if k not in dados:
-                dados[k] = v
-            elif isinstance(v, dict) and isinstance(dados.get(k), dict):
-                if int(v.get("quando") or 0) > int(dados[k].get("quando") or 0) and v.get("provado"):
-                    dados[k] = v
+        dados = _oauth_mesclar(_oauth_ler(forcar=True), dados)
     _OAUTH_CACHE.update(dados=dados, ts=time.time())
     caminho = _oauth_arquivo(); tmp = caminho + ".tmp"
     try:
@@ -569,6 +572,11 @@ def oauth_callback(pid, code, state, host=""):
                   "identidade": identidade,
                   "provado": True, "quando": int(time.time())}
     _oauth_salvar(todos)
+    relido = _oauth_ler(forcar=True).get(pid) or {}
+    if not (relido.get("provado") and (relido.get("access_token") or relido.get("refresh_token"))):
+        _OAUTH_ULTIMO_ERRO[pid] = "token nao persistiu no servidor (releitura apos salvar falhou)"
+        print("oauth callback", pid, _OAUTH_ULTIMO_ERRO[pid], flush=True); return False
+    _OAUTH_ULTIMO_ERRO.pop(pid, None)
     return True
 
 def slack_oauth_inicio(host=""):
