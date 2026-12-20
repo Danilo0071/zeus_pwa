@@ -162,7 +162,7 @@
       fetch(url()+'/telemetria',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({evento:String(evento||'').slice(0,40),
-          detalhe:String(detalhe||'').slice(0,80),versao:56})}).catch(function(){});
+          detalhe:String(detalhe||'').slice(0,80),versao:57})}).catch(function(){});
     }catch(e){}
   }
   window.__zeusFixTelemetria=telemetria;
@@ -1566,14 +1566,19 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=56;
+  var ZEUS_FIX_VERSAO=57;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
     selo.textContent='Zeus v'+ZEUS_FIX_VERSAO;
-    selo.style.cssText='position:fixed;right:10px;bottom:8px;z-index:99998;'
-      +'font:600 11px -apple-system,sans-serif;color:#fff;opacity:.55;'
-      +'background:rgba(0,0,0,.35);padding:2px 8px;border-radius:999px;pointer-events:none';
+    /* v57: selo no TOPO, visivel de verdade (Danilo 23:50 nao achou
+       o selo embaixo sobre o composer). Discreto, sem cobrir botoes:
+       centro-topo abaixo da barra, fundo solido, opacidade total. */
+    selo.style.cssText='position:fixed;left:50%;transform:translateX(-50%);'
+      +'top:calc(env(safe-area-inset-top,0px) + 6px);z-index:2147483647;'
+      +'font:700 13px -apple-system,sans-serif;color:#ffd60a;opacity:1;'
+      +'background:rgba(0,0,0,.85);border:1px solid rgba(255,214,10,.6);'
+      +'padding:3px 12px;border-radius:999px;pointer-events:none';
     (document.body||document.documentElement).appendChild(selo);
     /* v50 RAIZ versao velha no aparelho: a conferencia antiga so
        rodava ao carregar e o sessionStorage travava a 2a tentativa;
