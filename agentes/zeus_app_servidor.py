@@ -281,7 +281,7 @@ OAUTH_PROVEDORES = {
    token="https://open.tiktokapis.com/v2/oauth/token/",
    prova="https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name",
    prova_ok=lambda d: bool(((d.get("data") or {}).get("user") or {}).get("open_id")),
-   scope="user.info.basic,user.info.profile,user.info.stats,video.list,video.upload,video.publish,discovery.cml.read"),
+   scope="user.info.basic,user.info.profile,user.info.stats,video.list,video.upload,video.publish"),
  "facebook": dict(nome="Facebook/Instagram (Meta)", portal="developers.facebook.com/apps",
    id_env="FACEBOOK_APP_ID", seg_env="FACEBOOK_APP_SECRET",
    authorize="https://www.facebook.com/v21.0/dialog/oauth",
@@ -866,7 +866,7 @@ def google_acao(texto):
 # web traz link/fonte reais, rotulado como web, nunca fingindo API.
 # Escopo faltando = erro especifico pedindo reconexao unica.
 _TT_ESCOPOS = ("user.info.basic,user.info.profile,user.info.stats,"
-               "video.list,video.upload,video.publish,discovery.cml.read")
+               "video.list,video.upload,video.publish")
 _TT_CLIENT_TOKEN = {"token": "", "expira": 0}
 
 def _tt_token():
@@ -1318,7 +1318,7 @@ VOZ_JARVIS = "pt-BR-AntonioNeural"
 # v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
 # conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
 # da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
-PROSODIA_JARVIS = {"pitch": "-20Hz", "rate": "+8%", "volume": "+100%"}  # v34 natural/descolado, menos robotizado (Danilo)
+PROSODIA_JARVIS = {"pitch": "-20Hz", "rate": "+3%", "volume": "+100%"}  # v34 natural/descolado, menos robotizado (Danilo)
 PROSODIA_BRAVO = {"pitch": "-42Hz", "rate": "+0%", "volume": "+100%"}  # v34 pergunta boba/repetida: grave demoníaco
 
 
@@ -1609,7 +1609,11 @@ _PERSONA_ZEUS = (
     "olhar' e para. Pergunta tosca ou repetida: bravo curto, tipo "
     "'Serio, Danilo? Um deus do Olimpo pra isso. Manda uma de "
     "verdade.' Responde o que ele perguntou em 2-4 frases faladas "
-    "e para.")
+    "e para. Frase curta, no maximo umas doze palavras por vez, "
+    "com contracao natural (ta, pra, ne) quando couber. Nada de "
+    "'portanto', 'contudo', 'alem disso', 'vale ressaltar' nem "
+    "comecar com 'o fato e que'. Comeca direto no assunto, como "
+    "quem ta falando, nao lendo. Numero e fonte: exatos, sem arredondar.")
 
 _AMIGO_VEZ = [0]
 _AMIGO_ABERTURAS = ["Viu o que rolou?", "Olha só isso.",
@@ -1692,6 +1696,53 @@ def _recontar_llm(fato, fonte=""):
         return ""  # inventou numero: fora, cai no fallback
     return r
 
+def _humanizar_texto(texto):
+    """v76 (Danilo 20/12 15:31): menos robotico na escrita e na fala.
+    Deterministico, sem LLM: tira markdown/lista/cabecalho, troca
+    formalidade por fala do dia a dia e quebra frase longa em frases
+    curtas com pausa. Fato, numero e fonte intactos, nada inventado."""
+    import re as _re
+    t = (texto or "").strip()
+    t = _re.sub(r"https?://\S+", "", t)
+    t = _re.sub(r"(?m)^\s*#{1,6}\s*", "", t); t = _re.sub(r"#{1,6}\s+(?=[A-Z])", "", t)
+    t = _re.sub(r"\*\*([^*]+)\*\*", r"\1", t)
+    t = _re.sub(r"\*([^*]+)\*", r"\1", t)
+    t = _re.sub(r"`([^`]+)`", r"\1", t)
+    t = _re.sub(r"(?m)^\s*[-\u2022]\s+", "", t)
+    t = _re.sub(r"(?m)^\s*\d+[.)]\s+", "", t)
+    t = _re.sub(r"^(certamente|claro|entendi|com certeza|perfeitamente)[,.! ]+", "", t, flags=_re.I)
+    trocas = [(r"\bportanto\b", "entao"), (r"\bcontudo\b", "mas"),
+              (r"\balem disso\b", "e outra"), (r"\bvale ressaltar que\b", "olha"),
+              (r"\bo fato e que\b", ""), (r"\bno entanto\b", "mas"),
+              (r"\bde acordo com\b", "segundo"), (r"\besta\b(?=\s+(em|no|na|com))", "ta"),
+              (r"\bestao\b", "tao"), (r"\bpara voce\b", "pra voce"),
+              (r"\bpara mim\b", "pra mim")]
+    for a, b in trocas:
+        t = _re.sub(a, b, t, flags=_re.I)
+    t = _re.sub(r"\s*\n+\s*", " ", t)
+    t = _re.sub(r"\s+", " ", t).strip()
+    t = _re.sub(r"^(noticia|resumo|manchete)\s*[:.-]?\s+(?=[A-Z])", "", t, flags=_re.I)
+    # frase longa vira duas curtas na conjuncao: pausa de gente falando
+    frases = []
+    for f in _re.split(r"(?<=[.!?])\s+", t):
+        f = f.strip()
+        while len(f) > 110:
+            m = _re.search(r",?\s+(mas|porque|entao)\s+", f[45:])
+            if not m:
+                break
+            corte = 45 + m.start()
+            frases.append(f[:corte].strip() + ".")
+            resto = f[corte + 2:].strip()
+            f = resto[0].upper() + resto[1:] if resto else ""
+        if f:
+            frases.append(f)
+    t = " ".join(frases).strip()
+    t = _re.sub(r"\s+([,.!?])", r"\1", t)
+    if t and t[-1] not in ".!?":
+        t += "."
+    return t
+
+
 def _estilo_zeus(texto, pergunta=""):
     """v41 cortava pra fala curta; v68 (Danilo 20/12 13:30, v67
     aprovada): noticia sai contada como amigo, nao manchete lida.
@@ -1709,16 +1760,16 @@ def _estilo_zeus(texto, pergunta=""):
     norm = "".join(c for c in _ud.normalize("NFKD", t.lower())
                    if not _ud.combining(c))
     if _re.match(r"^(viu|olha so|rapaz|cara|entao|pois e|deixa eu te contar|seguinte|mano)\b", norm):
-        return t[:700]  # ja contado como amigo: nao embrulha de novo
+        return _humanizar_texto(t[:700])  # ja amigo: so humaniza, nao embrulha
     frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", t) if f.strip()]
     fato = " ".join(frases[:3])[:420].strip()
     tema = _tema_noticia(pergunta + " " + fato)
     if not tema or len(fato) < 90:
-        return fato  # clima/saldo/hora/simples: direto e natural
+        return _humanizar_texto(fato)  # simples: direto, curto, natural
     recontado = _recontar_llm(fato, fonte)
     if recontado:
-        return recontado
-    return _contar_como_amigo(fato, tema, fonte)
+        return _humanizar_texto(recontado)
+    return _humanizar_texto(_contar_como_amigo(fato, tema, fonte))
 
 def _chave_conversa(texto):
     import re as _re, unicodedata as _ud
@@ -2092,6 +2143,7 @@ def conversar(texto):
         fonte = "web"
     else:
         resposta, erro_llm = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
+        resposta = _humanizar_texto(resposta)
         fonte = "llm"
         if not resposta:
             detalhe = "; ".join(x for x in (erro_web, erro_llm) if x)
