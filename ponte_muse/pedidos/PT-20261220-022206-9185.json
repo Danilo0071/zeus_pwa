@@ -1,0 +1,495 @@
+{
+  "job_id": "PT-20261220-022206-9185",
+  "criado_em": "2026-12-20T02:22:06-03:00",
+  "criado_ts": 1797744126.0242126,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere COAIUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: HYPEUSDT, LINKUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato COAIUSDT SELL: score -4, var24h -7.44%, vol 1.56x, RRliq 2.35x stop 1.20% tp 3.16%; funding 0.0050%/8h.\nCandidato BTCUSDT SELL: score -3, var24h -1.17%, vol 1.44x, RRliq 3.38x stop 1.20% tp 4.50%; funding 0.0100%/8h.\nCandidato MONUSDT SELL: score -3, var24h -7.90%, vol 1.32x, RRliq 3.38x stop 1.20% tp 4.50%; funding -0.0047%/8h.\nCandidato ADAUSDT SELL: score -2, var24h -2.96%, vol 1.76x, RRliq 3.38x stop 1.20% tp 4.50%; funding 0.0044%/8h.\nCandidato BEATUSDT BUY: score +2, var24h -3.87%, vol 1.58x, RRliq 3.38x stop 1.20% tp 4.50%; funding 0.0223%/8h.\nCandidato XRPUSDT SELL: score -3, var24h -1.42%, vol 1.04x, RRliq 3.38x stop 1.20% tp 4.50%; funding 0.0100%/8h.\nMudanca brusca: JELLYJELLYUSDT variou -66.60% em 24h (volume 24h US$ 140683593).\nMudanca brusca: WOOUSDT variou -26.18% em 24h (volume 24h US$ 35555651).\nMudanca brusca: RESOLVUSDT variou +24.97% em 24h (volume 24h US$ 247492965).\nMudanca brusca: VETUSDT variou +16.06% em 24h (volume 24h US$ 37814254).\nMudanca brusca: LISTAUSDT variou -14.38% em 24h (volume 24h US$ 114505961).\nMudanca brusca: CYSUSDT variou +13.82% em 24h (volume 24h US$ 5171077).\nNa mira ENAUSDT BUY: falta zona distancia zona 1.55%.\nNa mira ETHUSDT SELL: falta score catalisador: regras: 2 pista(s) negativa(s) x 0 positiva(s).\nNa mira TAOUSDT SELL: falta volume catalisador: regras: 1 pista(s) positiva(s) x 0 negativa(s).\nNa mira AAVEUSDT SELL: falta volume catalisador: regras: 2 pista(s) negativa(s) x 0 positiva(s).\nGates que barraram: {'score': 8, 'esticado': 14, 'rr': 12, 'funding': 2, 'volume': 14, 'sem_lado': 5, 'mov24h': 5}.\nEscaneados: 434 pares demo; analisados a fundo: 46; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "COAIUSDT",
+        "lado": "SELL",
+        "score_tecnico": -4,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": -1
+        },
+        "preco": 0.1732,
+        "variacao_24h_pct": -7.44,
+        "volume_24h_usdt": 916218.84,
+        "vol_ratio": 1.56,
+        "rsi_15m": 38.7,
+        "ema200_dist_pct": -1.04,
+        "rr_liq": 2.35,
+        "stop_pct": 1.2,
+        "tp_pct": 3.16,
+        "funding_pct": 0.005,
+        "funding_adverso": false,
+        "catalisador": null,
+        "plano_sugerido": {
+          "par": "COAIUSDT",
+          "lado": "SELL",
+          "zona_min": 0.1728536,
+          "zona_max": 0.1735464,
+          "stop_pct": 1.2,
+          "tp_pct": 3.16,
+          "margem_max_pct": 20,
+          "margem_pct": 20,
+          "vol_min": 0.85,
+          "catalisador": false,
+          "expira_em": "2026-12-20T03:50:13-03:00"
+        },
+        "motivo": "score -4, var24h -7.44%, vol 1.56x, RRliq 2.35x stop 1.20% tp 3.16%"
+      },
+      {
+        "par": "BTCUSDT",
+        "lado": "SELL",
+        "score_tecnico": -3,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": 0
+        },
+        "preco": 46398.8,
+        "variacao_24h_pct": -1.17,
+        "volume_24h_usdt": 7014344895.3,
+        "vol_ratio": 1.44,
+        "rsi_15m": 32.7,
+        "ema200_dist_pct": -0.2,
+        "rr_liq": 3.38,
+        "stop_pct": 1.2,
+        "tp_pct": 4.5,
+        "funding_pct": 0.01,
+        "funding_adverso": false,
+        "catalisador": {
+          "par": "BTCUSDT",
+          "lado": null,
+          "sentimento": "neutro",
+          "probabilidade": 0.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: sem pista clara (0 x 0)",
+          "ts": null
+        },
+        "plano_sugerido": {
+          "par": "BTCUSDT",
+          "lado": "SELL",
+          "zona_min": 46306.0024,
+          "zona_max": 46491.5976,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 25,
+          "margem_pct": 25,
+          "vol_min": 0.85,
+          "catalisador": true,
+          "expira_em": "2026-12-20T03:50:13-03:00"
+        },
+        "motivo": "score -3, var24h -1.17%, vol 1.44x, RRliq 3.38x stop 1.20% tp 4.50%"
+      },
+      {
+        "par": "MONUSDT",
+        "lado": "SELL",
+        "score_tecnico": -3,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": 0
+        },
+        "preco": 0.0085,
+        "variacao_24h_pct": -7.9,
+        "volume_24h_usdt": 16441446.62,
+        "vol_ratio": 1.32,
+        "rsi_15m": 33.9,
+        "ema200_dist_pct": 8.67,
+        "rr_liq": 3.38,
+        "stop_pct": 1.2,
+        "tp_pct": 4.5,
+        "funding_pct": -0.0047,
+        "funding_adverso": false,
+        "catalisador": null,
+        "plano_sugerido": {
+          "par": "MONUSDT",
+          "lado": "SELL",
+          "zona_min": 0.008483,
+          "zona_max": 0.008517,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 20,
+          "margem_pct": 20,
+          "vol_min": 0.85,
+          "catalisador": false,
+          "expira_em": "2026-12-20T03:50:13-03:00"
+        },
+        "motivo": "score -3, var24h -7.90%, vol 1.32x, RRliq 3.38x stop 1.20% tp 4.50%"
+      },
+      {
+        "par": "ADAUSDT",
+        "lado": "SELL",
+        "score_tecnico": -2,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": 0,
+          "mom2h": 0
+        },
+        "preco": 0.131,
+        "variacao_24h_pct": -2.96,
+        "volume_24h_usdt": 68607511.55,
+        "vol_ratio": 1.76,
+        "rsi_15m": 31.8,
+        "ema200_dist_pct": 2.8,
+        "rr_liq": 3.38,
+        "stop_pct": 1.2,
+        "tp_pct": 4.5,
+        "funding_pct": 0.0044,
+        "funding_adverso": false,
+        "catalisador": {
+          "par": "ADAUSDT",
+          "lado": null,
+          "sentimento": "neutro",
+          "probabilidade": 0.0,
+          "tipo_evento": "lancamento_ia",
+          "forte": true,
+          "motivo": "regras: sem pista clara (0 x 0)",
+          "ts": null
+        },
+        "plano_sugerido": {
+          "par": "ADAUSDT",
+          "lado": "SELL",
+          "zona_min": 0.130738,
+          "zona_max": 0.131262,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 25,
+          "margem_pct": 25,
+          "vol_min": 0.85,
+          "catalisador": true,
+          "expira_em": "2026-12-20T03:50:13-03:00"
+        },
+        "motivo": "score -2, var24h -2.96%, vol 1.76x, RRliq 3.38x stop 1.20% tp 4.50%"
+      },
+      {
+        "par": "BEATUSDT",
+        "lado": "BUY",
+        "score_tecnico": 2,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": -1,
+          "rsi": 1,
+          "mom2h": 1
+        },
+        "preco": 0.0433,
+        "variacao_24h_pct": -3.87,
+        "volume_24h_usdt": 2052762.2,
+        "vol_ratio": 1.58,
+        "rsi_15m": 62.9,
+        "ema200_dist_pct": 3.66,
+        "rr_liq": 3.38,
+        "stop_pct": 1.2,
+        "tp_pct": 4.5,
+        "funding_pct": 0.0223,
+        "funding_adverso": false,
+        "catalisador": {
+          "par": "BEATUSDT",
+          "lado": null,
+          "sentimento": "neutro",
+          "probabilidade": 0.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: sem pista clara (0 x 0)",
+          "ts": null
+        },
+        "plano_sugerido": {
+          "par": "BEATUSDT",
+          "lado": "BUY",
+          "zona_min": 0.0432134,
+          "zona_max": 0.0433866,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 25,
+          "margem_pct": 25,
+          "vol_min": 0.85,
+          "catalisador": true,
+          "expira_em": "2026-12-20T03:50:13-03:00"
+        },
+        "motivo": "score +2, var24h -3.87%, vol 1.58x, RRliq 3.38x stop 1.20% tp 4.50%"
+      },
+      {
+        "par": "XRPUSDT",
+        "lado": "SELL",
+        "score_tecnico": -3,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": 0
+        },
+        "preco": 0.7817,
+        "variacao_24h_pct": -1.42,
+        "volume_24h_usdt": 323564296.94,
+        "vol_ratio": 1.04,
+        "rsi_15m": 34.6,
+        "ema200_dist_pct": 0.71,
+        "rr_liq": 3.38,
+        "stop_pct": 1.2,
+        "tp_pct": 4.5,
+        "funding_pct": 0.01,
+        "funding_adverso": false,
+        "catalisador": {
+          "par": "XRPUSDT",
+          "lado": "SELL",
+          "sentimento": "negativo",
+          "probabilidade": 0.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: 1 pista(s) negativa(s) x 0 positiva(s)",
+          "ts": null
+        },
+        "plano_sugerido": {
+          "par": "XRPUSDT",
+          "lado": "SELL",
+          "zona_min": 0.7801366,
+          "zona_max": 0.7832634,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 25,
+          "margem_pct": 25,
+          "vol_min": 0.85,
+          "catalisador": true,
+          "expira_em": "2026-12-20T03:50:13-03:00"
+        },
+        "motivo": "score -3, var24h -1.42%, vol 1.04x, RRliq 3.38x stop 1.20% tp 4.50%"
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "JELLYJELLYUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -66.6,
+        "volume_24h_usdt": 140683592.71
+      },
+      {
+        "par": "WOOUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -26.18,
+        "volume_24h_usdt": 35555650.88
+      },
+      {
+        "par": "RESOLVUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 24.97,
+        "volume_24h_usdt": 247492964.86
+      },
+      {
+        "par": "VETUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 16.06,
+        "volume_24h_usdt": 37814254.46
+      },
+      {
+        "par": "LISTAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -14.38,
+        "volume_24h_usdt": 114505960.66
+      },
+      {
+        "par": "CYSUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 13.82,
+        "volume_24h_usdt": 5171077.02
+      }
+    ],
+    "leque": [
+      "HYPEUSDT",
+      "LINKUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "HYPEUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 65.855 vol 6.54x funding +0.0050% RRliq 1.99x); troca vaga mais fraca NMRUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1797735811,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "LINKUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 7.896 vol 0.69x funding +0.0100% RRliq 2.02x vol baixo c/ catalisador: metade do tamanho); troca vaga mais fraca FILUSDT e executa ",
+          "decidido_ts": 1797719164,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "HYPEUSDT",
+        "LINKUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 434,
+    "universo_demo_n": 562,
+    "sem_ticker_n": 128,
+    "analisados_n": 46,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "JELLYJELLYUSDT",
+        "preco": 0.02536,
+        "variacao_24h_pct": -66.6,
+        "volume_24h_usdt": 140683592.71,
+        "funding_pct": -0.086
+      },
+      {
+        "par": "WOOUSDT",
+        "preco": 0.00894,
+        "variacao_24h_pct": -26.18,
+        "volume_24h_usdt": 35555650.88,
+        "funding_pct": -0.0797
+      },
+      {
+        "par": "RESOLVUSDT",
+        "preco": 0.01206,
+        "variacao_24h_pct": 24.97,
+        "volume_24h_usdt": 247492964.86,
+        "funding_pct": 0.0264
+      },
+      {
+        "par": "VETUSDT",
+        "preco": 0.004877,
+        "variacao_24h_pct": 16.06,
+        "volume_24h_usdt": 37814254.46,
+        "funding_pct": -0.0576
+      },
+      {
+        "par": "LISTAUSDT",
+        "preco": 0.09475,
+        "variacao_24h_pct": -14.38,
+        "volume_24h_usdt": 114505960.66,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "CYSUSDT",
+        "preco": 0.04209,
+        "variacao_24h_pct": 13.82,
+        "volume_24h_usdt": 5171077.02,
+        "funding_pct": 0.0019
+      }
+    ],
+    "mira": [
+      {
+        "par": "ENAUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 0.129,
+        "zona_min": 0.124,
+        "zona_max": 0.127,
+        "distancia_zona_pct": 1.55,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "ETHUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -1,
+        "preco": 1544.66,
+        "vol_ratio": 1.36,
+        "rr_liq": 3.38,
+        "gate_faltante": "score",
+        "catalisador": {
+          "par": "ETHUSDT",
+          "lado": "SELL",
+          "sentimento": "negativo",
+          "probabilidade": 0.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: 2 pista(s) negativa(s) x 0 positiva(s)",
+          "ts": null
+        },
+        "motivo": "falta so score"
+      },
+      {
+        "par": "TAOUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -2,
+        "preco": 174.84,
+        "vol_ratio": 0.79,
+        "rr_liq": 3.38,
+        "gate_faltante": "volume",
+        "catalisador": {
+          "par": "TAOUSDT",
+          "lado": "BUY",
+          "sentimento": "positivo",
+          "probabilidade": 0.0,
+          "tipo_evento": "upgrade",
+          "forte": true,
+          "motivo": "regras: 1 pista(s) positiva(s) x 0 negativa(s)",
+          "ts": null
+        },
+        "motivo": "falta so volume"
+      },
+      {
+        "par": "AAVEUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -3,
+        "preco": 95.28,
+        "vol_ratio": 0.64,
+        "rr_liq": 3.38,
+        "gate_faltante": "volume",
+        "catalisador": {
+          "par": "AAVEUSDT",
+          "lado": "SELL",
+          "sentimento": "negativo",
+          "probabilidade": 0.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: 2 pista(s) negativa(s) x 0 positiva(s)",
+          "ts": null
+        },
+        "motivo": "falta so volume"
+      }
+    ],
+    "gate_contagem": {
+      "score": 8,
+      "esticado": 14,
+      "rr": 12,
+      "funding": 2,
+      "volume": 14,
+      "sem_lado": 5,
+      "mov24h": 5
+    },
+    "catalisadores_n": 13,
+    "vagas_livres": 2,
+    "acoes_auto": [
+      {
+        "acao": "auto_desligado_rollback_1512",
+        "par": null,
+        "motivo": "auto-planos fora do codigo lucrativo de 15/12"
+      }
+    ],
+    "planos_armados": []
+  },
+  "chave_decisao": "vigia_sugestao:COAIUSDT:SELL:5992480",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
