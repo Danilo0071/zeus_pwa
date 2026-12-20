@@ -33,7 +33,7 @@ def fator_tamanho_volume(vol_ratio, vol_min, catalisador):
     contrario (vol ok, ou sem catalisador = barrado em avaliar_plano)."""
     vol, vmin = _num(vol_ratio), _num(vol_min)
     if vol is not None and vmin is not None and vol < vmin and catalisador is True:
-        return VOL_FATOR_TAMANHO_BAIXO
+        return 1.0  # rollback 15/12: sem lane metade
     return 1.0
 FUNDING_ADVERSO_MAX_PCT = 0.05  # mesmo veto do bot (por 8h)
 FUNDING_EXTREMO_ABS_PCT = 0.10  # EUL 15/12: -0,2557% pagando long = squeeze lotado, nao vantagem
@@ -228,10 +228,11 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
     tem_catalisador = catalisador is True or plano.get("catalisador") is True
     if vol is None:
         return False, "sem volume fresco", None
-    if vol < plano["vol_min"] and not tem_catalisador:
-        return False, ("volume %s < %.2fx sem catalisador fresco "
-                       "(vol baixo so entra c/ catalisador, metade do "
-                       "tamanho)" % (vol, plano["vol_min"])), None
+    if vol < plano["vol_min"]:
+        # ROLLBACK 15/12 (Danilo 19/12): lane vol->tamanho de 18/12
+        # revertida; vol<0,85 volta a ser veto, com ou sem catalisador.
+        return False, ("volume %s < %.2fx (rollback 15/12: veto)"
+                       % (vol, plano["vol_min"])), None
     funding = _num(funding_pct)
     if funding is None:
         return False, "sem funding fresco p/ plano armado", None
