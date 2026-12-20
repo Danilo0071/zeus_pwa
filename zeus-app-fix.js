@@ -1,4 +1,4 @@
-/* Zeus app fix v63 (remoto, sem IPA): voz da previa Zeus novo primeiro
+/* Zeus app fix v64 (remoto, sem IPA): voz da previa Zeus novo primeiro
    (Danilo autorizou 20/12 12:09): speechSynthesis do aparelho, voz
    masculina pt mais grave instalada no iPhone, feminina jamais;
    gratuita. Servidor Antonio (/tts) so reserva se o aparelho nao
@@ -431,13 +431,31 @@
   function maleVoicesPrevia(){
     if(!('speechSynthesis' in window)||!window.speechSynthesis.getVoices)return [];
     return (window.speechSynthesis.getVoices()||[]).filter(function(v){
-      return !v.__zeusFake&&/^pt/i.test(v.lang||'')&&MALE_PREVIA.test(v.name)&&!FEMALE_PREVIA.test(v.name);
+      return !v.__zeusFake&&/^pt/i.test(v.lang||'')&&MALE_PREVIA.test((v.name||'')+' '+(v.voiceURI||''))&&!FEMALE_PREVIA.test((v.name||'')+' '+(v.voiceURI||''));
     }).sort(function(a,b){return scoreVoicePrevia(b)-scoreVoicePrevia(a);});
   }
   var lockedVoicePrevia=null, voiceManualPrevia=false;
+  /* v64 causa print 12:24: sem homem pt o erro era mostrar=false e a
+     tela so mostrou o AbortError da reserva. Motivo do aparelho fica
+     guardado e entra no erro final; lista pt real vai no detalhe. */
+  var motivoAparelho='', vozesPtReais='', semHomemConhecido=false, listaVozesVazia=false, jaEsperouVozes=false;
+  function resumirVozesPt(){
+    var vs=[]; try{vs=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];}catch(e){}
+    var pt=vs.filter(function(v){return !v.__zeusFake&&/^pt/i.test(v.lang||'');});
+    listaVozesVazia=!vs.length;
+    vozesPtReais=pt.map(function(v){return v.name+' '+v.lang;}).join(', ')||(vs.length?'nenhuma voz pt':'lista de vozes vazia');
+    return vozesPtReais;}
+  window.__zeusFixVozesPtReais=function(){return resumirVozesPt();};
   function pickVoicePrevia(){
     var vs=maleVoicesPrevia();
-    if(!vs.length)return lockedVoicePrevia&&MALE_PREVIA.test(lockedVoicePrevia.name)?lockedVoicePrevia:null;
+    if(!vs.length){
+      /* v64 lista atual COM vozes e sem homem = homem nao esta no
+         aparelho agora; voz travada antiga nao conta (era ela que
+         fazia a v63 tentar synth em vez de ir pra reserva). Lista
+         vazia = carga atrasada, mantem a travada da previa. */
+      var reais=[]; try{reais=((window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[]).filter(function(v){return !v.__zeusFake;});}catch(e){}
+      if(reais.length){lockedVoicePrevia=null;return null;}
+      return lockedVoicePrevia&&MALE_PREVIA.test(lockedVoicePrevia.name)?lockedVoicePrevia:null;}
     if(!lockedVoicePrevia||(!voiceManualPrevia&&scoreVoicePrevia(vs[0])>scoreVoicePrevia(lockedVoicePrevia)))
       lockedVoicePrevia=vs[0];
     return lockedVoicePrevia;
@@ -514,7 +532,7 @@
        tambem e repeticao, senao fala dobrada ou dedupe mata a boa */
     var normTts=function(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bdanilo\b/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();};
     var nTxt=normTts(txt), nUlt=normTts(ultimoTts);
-    var filaTravada=tocandoTts&&filaTtsDesde&&agora-filaTtsDesde>9000&&ultimoTtsTocouTs<ultimoTtsTs;
+    var filaTravada=tocandoTts&&filaTtsDesde&&agora-filaTtsDesde>30000&&ultimoTtsTocouTs<ultimoTtsTs;
     if(filaTravada){telemetria('tts_fila_travada_reset');geracaoTts++;filaTts=[];tocandoTts=false;textoFalando='';ultimoTts='';ultimoTtsTs=0;}
     if(txt&&ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)&&(txt===ultimoTts||txt.indexOf(ultimoTts)>=0||ultimoTts.indexOf(txt)>=0||(nTxt&&nUlt&&(nTxt.indexOf(nUlt)>=0||nUlt.indexOf(nTxt)>=0)))){
       setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
@@ -597,9 +615,14 @@
       var chaveCache=String(atual.text||'');
       function baixarTts(txt){
         if(cacheTts[txt])return Promise.resolve(cacheTts[txt]);
+        /* v64 RAIZ AbortError print 12:24: timeout cliente era 6s e a
+           latencia provada do servidor e 2,58-6,37s (1a chamada 4,64s,
+           rajada enfileirada no semaforo 2). Cliente abortava audio
+           bom. Teto servidor: 2 tentativas x 6s + 0,3s = 12,3s + rede;
+           timeout cliente 20s nao aborta audio bom e ainda nao trava. */
         var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
-        var timerCtrl=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},6000):null;
-        return fetch(url()+'/tts',{method:'POST',
+        var timerCtrl=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},20000):null;
+        var prom=fetch(url()+'/tts',{method:'POST',
           headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
           signal:ctrl?ctrl.signal:undefined,
           body:JSON.stringify({texto:txt,bravo:!!atual.bravo})})
@@ -607,6 +630,21 @@
               function(e){if(timerCtrl)clearTimeout(timerCtrl);throw e;})
         .then(function(r){if(!r.ok){var e=new Error('tts '+r.status);e.status=r.status;throw e;}return r.blob();})
         .then(function(b){if(!b||!b.size)throw new Error('tts vazio');cacheTts[txt]=b;return b;});
+        /* cache da PROMESSA: pre-busca do proximo pedaco e o tocar
+           compartilham 1 fetch so, sem rajada no semaforo do servidor;
+           falha limpa o cache pra retry buscar de novo. */
+        cacheTts[txt]=prom;
+        prom.catch(function(){if(cacheTts[txt]===prom)delete cacheTts[txt];});
+        return prom;
+      }
+      function prebuscarProximo(){
+        /* so 1 pedaco a frente, e so quando a reserva e o caminho
+           (sem homem conhecido ou retry so-servidor): aparelho falando
+           nao gera fetch nenhum. */
+        if(!(atual.__soServidor||semHomemConhecido))return;
+        var prox=filaTts[0];
+        if(prox&&prox.text&&!cacheTts[prox.text]&&pareado())
+          seguro('tts-prefetch',function(){baixarTts(String(prox.text)).catch(function(){});});
       }
       function tentarServidor(){
         if(!pareado()){
@@ -619,6 +657,7 @@
           return;
         }
         telemetria('reserva_antonio_servidor');
+        prebuscarProximo();
         baixarTts(chaveCache)
       .then(function(b){
         var a=document.getElementById('vozPlayer')||new Audio();
@@ -651,7 +690,7 @@
       })
       .catch(function(e){telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
         registrarErro('gerar audio no servidor',e&&e.status?('HTTP '+e.status):((e&&e.name)||'rede'),
-          e&&e.status===403?'a ligacao com o servidor venceu e precisa parear de novo':'a reserva Antonio nao entregou o audio',
+          (motivoAparelho?motivoAparelho+'; ':'')+(e&&e.status===403?'a ligacao com o servidor venceu e precisa parear de novo':'a reserva Antonio nao entregou o audio'),
           (atual.__retry63||0)<1?'gerar a reserva Antonio de novo':'guardar a fala pro proximo toque');
         if(e&&e.status===403){
           guardarFalaPendente(String(u&&u.text||atual.text||''));
@@ -682,51 +721,87 @@
     },200);
   });
   var speakOrig=null;
+  var ultimoCancelSynth=0;
   function falarAparelho(texto,bravo,aoTerminar,aoFalhar){
-    /* v63 voz da previa primeiro: homem pt mais grave do aparelho,
-       volume cheio, alto-falante, falaFluida da previa. Sem homem
-       real retorna false e quem chama usa a reserva Antonio. */
+    /* v64 deviceSpeak da previa LITERAL na deteccao: onstart OU poll
+       synth.speaking a cada 180ms, resume se paused, nao comecou em
+       2,4s = cancel + retry 1x apos 180ms, espera 90ms apos cancel.
+       A v63 divergiu: so onstart em 1,8s e cancelava fala boa se o
+       WKWebView nao disparasse onstart. Sem homem pt real (campo
+       v40/v58: getVoices vazio/so Luciana no aparelho dele) retorna
+       false rapido e a reserva Antonio fala; feminina jamais. */
     var chamou=false;
     function terminar(){if(!chamou){chamou=true;fallbackAudivel=false;if(aoTerminar)aoTerminar();}}
-    function falhar(){if(!chamou){chamou=true;fallbackAudivel=false;
+    function falhar(motivo){if(!chamou){chamou=true;fallbackAudivel=false;
+      motivoAparelho=motivo||'a voz do aparelho nao comecou a falar';
       telemetria('voz_previa_nao_comecou');
-      registrarErro('voz do aparelho','synth-nao-comecou','a voz masculina da previa aceitou e nao comecou a falar','a reserva Antonio no servidor');
+      registrarErro('voz do aparelho','synth-nao-comecou',motivoAparelho,'a reserva Antonio no servidor',false);
       if(aoFalhar)aoFalhar();else if(aoTerminar)aoTerminar();}}
     try{
       if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
-      var u=new SpeechSynthesisUtterance(falaFluidaPrevia(String(texto||'')));
-      u.lang='pt-BR'; u.volume=1; u.rate=ritmoAtualPrevia(bravo); u.pitch=pitchAtualPrevia(bravo); /* v63 pitch/ritmo literais da previa: grave sem abafar, rapida e determinada */
-      /* v41 NUNCA feminina: v40 caia em Luciana (unica pt-BR do
-         aparelho) com pitch 0.6 e Danilo ouviu mulher. So voz
-         masculina pt-BR conhecida; sem ela, retorna false e quem
-         chama tenta Donato de novo — mulher nunca, pt-PT nunca. */
-      var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
-      var masc=pickVoicePrevia(); /* v63 maleVoices/pickVoice/scoreVoice literais da previa; feminina jamais, fake excluido */
-      if(!masc){telemetria('previa_sem_masculina',vozes.map(function(v){return v.name+'/'+v.lang;}).join(',').slice(0,80));
-        registrarErro('voz do aparelho','sem-voz-masculina-pt','o aparelho nao entregou voz masculina pt da previa','a reserva Antonio no servidor',false);
-        if(!window.__zeusVozEsperou){window.__zeusVozEsperou=true;
-          var tentou=false;
+      var masc=pickVoicePrevia();
+      if(!masc){
+        resumirVozesPt();
+        motivoAparelho='sem voz masculina pt no aparelho (entregou: '+vozesPtReais+')';
+        telemetria('previa_sem_masculina',vozesPtReais.slice(0,80));
+        registrarErro('voz do aparelho','sem-voz-masculina-pt',motivoAparelho,'a reserva Antonio no servidor',false);
+        if(listaVozesVazia&&!jaEsperouVozes){
+          /* lista vazia pode ser carga atrasada do iPhone: espera
+             voiceschanged ate 1,5s UMA vez, sem atropelar o handler
+             da previa; lista com vozes e sem homem nao espera nada,
+             vai direto pra reserva em toda fala. */
+          jaEsperouVozes=true; semHomemConhecido=true;
+          var tentou=false, handlerAntes=null;
+          try{handlerAntes=window.speechSynthesis.onvoiceschanged;}catch(e){}
           var retry=function(){if(tentou)return;tentou=true;
-            if(!falarAparelho(texto,bravo,aoTerminar,aoFalhar))falhar();};
-          try{window.speechSynthesis.onvoiceschanged=retry;}catch(e){}
-          setTimeout(retry,1200); return true;}
+            try{window.speechSynthesis.onvoiceschanged=handlerAntes;}catch(e){}
+            if(!falarAparelho(texto,bravo,aoTerminar,aoFalhar))falhar(motivoAparelho);};
+          try{window.speechSynthesis.onvoiceschanged=function(ev){
+            if(handlerAntes)try{handlerAntes(ev);}catch(e){} retry();};}catch(e){}
+          setTimeout(retry,1500); return true;}
+        semHomemConhecido=true;
         return false;}
-      u.voice=masc; telemetria('voz_previa_aparelho',masc.name+'/'+masc.lang);
-      var comecou=false;
-      u.onstart=function(){comecou=true;fallbackAudivel=true;ultimoTtsTocouTs=Date.now();};
-      u.onend=terminar; u.onerror=function(){if(!comecou)falhar();else terminar();};
-      (window.__zeusFixSpeakOrig||speakOrig)(u); /* v62 original exposto: diagnostico/teste trocam sem recursao */
-      try{if(window.speechSynthesis.resume)window.speechSynthesis.resume();}catch(e){}
-      /* v62 synth aceitou e ficou mudo (fila engolida do WKWebView):
-         resume 1x; nao comecou em 1,8s = falha de verdade, quem
-         chamou tenta o outro caminho automaticamente. */
-      setTimeout(function(){if(!comecou&&!chamou){try{if(window.speechSynthesis.resume)window.speechSynthesis.resume();}catch(e){}}},700);
-      setTimeout(function(){if(!comecou&&!chamou){
+      semHomemConhecido=false; motivoAparelho='';
+      telemetria('voz_previa_aparelho',masc.name+'/'+masc.lang);
+      var started=false, caiu=false, retentou=false, ignorarEnd=false;
+      function comecar(){
+        if(chamou||caiu)return; ignorarEnd=false;
+        try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+        var u=new SpeechSynthesisUtterance(falaFluidaPrevia(String(texto||'')));
+        u.lang='pt-BR'; u.volume=1; u.rate=ritmoAtualPrevia(bravo); u.pitch=pitchAtualPrevia(bravo);
+        u.voice=masc;
+        u.onstart=function(){started=true;fallbackAudivel=true;ultimoTtsTocouTs=Date.now();};
+        u.onend=function(){if(!ignorarEnd)terminar();};
+        u.onerror=function(){if(!started)falhou();else terminar();};
+        (window.__zeusFixSpeakOrig||speakOrig)(u);
+        try{if(window.speechSynthesis.resume)window.speechSynthesis.resume();}catch(e){}
+        var t0=Date.now();
+        (function poll(){
+          if(chamou||caiu)return;
+          var synth=window.speechSynthesis;
+          if(synth.paused)try{synth.resume();}catch(e){}
+          if(synth.speaking&&!started){started=true;fallbackAudivel=true;ultimoTtsTocouTs=Date.now();}
+          var elapsed=Date.now()-t0;
+          if(!started&&elapsed>2400){falhou();return;}
+          if(started&&!synth.speaking&&!synth.pending&&elapsed>800){terminar();return;}
+          setTimeout(poll,180);
+        })();
+      }
+      function falhou(){
+        if(caiu||chamou)return; ignorarEnd=true;
         seguro('fallback-mudo-cancel',function(){window.__zeusFixPermitirCancel=true;
           try{window.speechSynthesis.cancel();}finally{window.__zeusFixPermitirCancel=false;}});
-        falhar();}},1800);
-      setTimeout(terminar,4000+String(texto||'').length*110);
+        ultimoCancelSynth=Date.now();
+        if(started){caiu=true;terminar();return;}
+        if(!retentou){retentou=true;
+          setTimeout(comecar,180); return;}
+        caiu=true;
+        falhar('a voz masculina '+masc.name+' aceitou e nao comecou a falar em 2,4s, nem no retry');
+      }
+      var espera=Math.max(0,90-(Date.now()-ultimoCancelSynth));
+      if(espera)setTimeout(comecar,espera); else comecar();
+      setTimeout(terminar,6000+String(texto||'').length*140);
       return true;
     }catch(e){return false;}
   }
@@ -744,7 +819,16 @@
       if(!vs.some(function(v){return /^pt/i.test(v.lang||'')&&/felipe|ricardo|jorge/i.test(v.name||'');}))
         vs=vs.concat([{name:'Felipe',lang:'pt-BR',localService:true,default:false,voiceURI:'zeus-voz-previa',__zeusFake:true}]);
       return vs;};
-    window.speechSynthesis.getVoices();}});
+    window.speechSynthesis.getVoices();
+    /* v64 aquece a lista ja no boot e registra o que o aparelho tem;
+       voiceschanged encadeado, sem apagar o handler da previa */
+    seguro('vozes-boot',function(){resumirVozesPt();
+      var antes=window.speechSynthesis.onvoiceschanged;
+      window.speechSynthesis.onvoiceschanged=function(ev){
+        if(antes)try{antes(ev);}catch(e){}
+        resumirVozesPt();
+        if(pickVoicePrevia())semHomemConhecido=false;};});
+    }});
   seguro('voz-unica',function(){
     if(!('speechSynthesis' in window))return;
     speakOrig=window.speechSynthesis.speak.bind(window.speechSynthesis);
@@ -2051,7 +2135,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=63;
+  var ZEUS_FIX_VERSAO=64;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
