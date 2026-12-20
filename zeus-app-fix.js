@@ -2664,7 +2664,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=83;
+  var ZEUS_FIX_VERSAO=84;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -3041,6 +3041,62 @@
   }
   window.__zeusFixConectores={atualizar:atualizarConectores,pintar:pintarConectores,visiveis:CONN_VISIVEIS,limpar:limparListaConectores,
     estado:function(){return connEstado;},conectado:connConectado};
+
+  /* v84 folha TikTok escura vazia (CEO 19:10): causa raiz no HTML da
+     previa: viewLogin/viewWifi estao ANINHADAS dentro de
+     viewConectores (divs conn-group sem fechar). viewConectores
+     display:none escondia o filho mesmo com .on. Correcao no
+     cliente servido: desaninhar pra filha direta do #sheet,
+     forcar display, botao Fechar visivel, Escape/scrim/alca fecham. */
+  function desaninharFolhaV84(){
+    var folha=document.getElementById('sheet'); if(!folha||!folha.appendChild)return;
+    ['viewLogin','viewWifi','viewConectores','viewMenu'].forEach(function(id){
+      var v=document.getElementById(id);
+      if(v&&v.parentNode!==folha)folha.appendChild(v);
+    });
+  }
+  function fecharTudoFolhaV84(){
+    seguro('folha-fechar-tudo',function(){
+      ['viewMenu','viewConectores','viewWifi','viewLogin'].forEach(function(id){
+        var v=document.getElementById(id);
+        if(v){if(v.classList)v.classList.remove('on'); if(v.style)v.style.display='none';}
+      });
+      var folha=document.getElementById('sheet');
+      if(folha&&folha.style)folha.style.display='none';
+      var ph=document.getElementById('phone');
+      if(ph&&ph.classList)ph.classList.remove('sheet-open');
+    });
+  }
+  function garantirFecharFolhaV84(){
+    desaninharFolhaV84();
+    var vl=document.getElementById('viewLogin'); if(!vl)return null;
+    var velho=document.getElementById('zeusFolhaFechar');
+    if(velho)return velho;
+    var b=document.createElement('button');
+    b.id='zeusFolhaFechar'; b.textContent='Fechar ✕';
+    b.setAttribute('style','display:block;width:100%;min-height:50px;font-size:16px;'
+      +'margin:0 0 14px;background:#2c2c2f;color:#fff;border:1px solid #555;'
+      +'border-radius:999px;font-weight:700;box-sizing:border-box;cursor:pointer');
+    b.addEventListener('click',function(ev){if(ev&&ev.preventDefault)ev.preventDefault();fecharTudoFolhaV84();});
+    if(vl.firstChild&&vl.insertBefore)vl.insertBefore(b,vl.firstChild);
+    else if(vl.appendChild)vl.appendChild(b);
+    return b;
+  }
+  window.__zeusFixFolhaV84={desaninhar:desaninharFolhaV84,fecharTudo:fecharTudoFolhaV84,garantirFechar:garantirFecharFolhaV84};
+  seguro('folha-fechar-v84',function(){
+    desaninharFolhaV84(); garantirFecharFolhaV84();
+    document.addEventListener('keydown',function(ev){
+      if(ev&&(ev.key==='Escape'||ev.keyCode===27))fecharTudoFolhaV84();
+    });
+    var scrim=document.getElementById('scrim');
+    if(scrim&&scrim.addEventListener)scrim.addEventListener('click',fecharTudoFolhaV84);
+    var folha=document.getElementById('sheet');
+    if(folha&&folha.querySelector){
+      var grab=folha.querySelector('.grab');
+      if(grab&&grab.addEventListener){grab.style.cursor='pointer';
+        grab.addEventListener('click',fecharTudoFolhaV84);}
+    }
+  });
   function abrirFolhaConector(nome){
     seguro('conector-folha',function(){
       var on=connConectado(nome);
@@ -3081,10 +3137,16 @@
         var v=document.getElementById(id);
         if(v&&v.classList)v.classList.toggle('on',id==='viewLogin');
       });
+      desaninharFolhaV84(); garantirFecharFolhaV84();
       var folha=document.getElementById('sheet');
       if(folha){if(folha.classList)folha.classList.remove('screen');
+        if(folha.style){folha.style.display='block';folha.style.visibility='visible';folha.style.opacity='1';}
         folha.scrollTop=0;}
-      var vl=document.getElementById('viewLogin'); if(vl)vl.scrollTop=0;
+      ['viewMenu','viewConectores','viewWifi'].forEach(function(id){
+        var v=document.getElementById(id); if(v&&v.style)v.style.display='none';});
+      var vl=document.getElementById('viewLogin');
+      if(vl){vl.scrollTop=0; if(vl.style){vl.style.display='block';
+        vl.style.visibility='visible';vl.style.opacity='1';vl.style.color='#fff';}}
       garantirBotaoTrocarContaTikTok(nome);
       var ph=document.getElementById('phone');
       if(ph&&ph.classList)ph.classList.add('sheet-open');
@@ -3105,7 +3167,7 @@
     a.id='zeusTikTokTrocarConta'; a.href=TIKTOK_TROCAR_CONTA_URL;
     a.textContent='Trocar conta do TikTok (sair da conta errada)';
     a.setAttribute('style','display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;'
-      +'font-size:15px;margin-top:10px;background:transparent;color:inherit;border:1px solid currentColor;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
+      +'font-size:15px;margin-top:10px;background:#2c2c2f;color:#fff;border:1px solid #555;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
     btn.parentNode.insertBefore(a,btn.nextSibling||null);
     a.addEventListener('click',function(){
       feedbackConector('TikTok','Abrindo o TikTok oficial: sai da conta errada em Configuracoes, volta aqui e toca Conectar como daniloemanuel175.');
@@ -3115,10 +3177,14 @@
   window.__zeusFixTikTokTrocarConta={url:TIKTOK_TROCAR_CONTA_URL,garantir:garantirBotaoTrocarContaTikTok};
   function fecharFolhaConector(){
     seguro('conector-fechar',function(){
+      desaninharFolhaV84();
       ['viewMenu','viewConectores','viewWifi','viewLogin'].forEach(function(id){
         var v=document.getElementById(id);
         if(v&&v.classList)v.classList.toggle('on',id==='viewConectores');
+        if(v&&v.style)v.style.display=(id==='viewConectores'?'block':'none');
       });
+      var folha=document.getElementById('sheet');
+      if(folha&&folha.style)folha.style.display='block';
       atualizarConectores();
     });
   }

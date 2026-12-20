@@ -2137,6 +2137,10 @@ def _llm_diag(prompt, tokens=120):
     quota/timeout), Groq com a chave que ja existe pro STT.
     Antes: excecao engolida -> "" -> null sem causa."""
     erros = []
+    # v84 causa provavel v83 real: JSON do cerebro truncado em 900
+    # chars + temperatura 0.7 sem JSON mode = parse invalido sempre.
+    _json_mode = ("SO um JSON" in prompt) or ("SO JSON" in prompt)
+    _limite = 4000 if _json_mode else 900
     chave = os.getenv("GEMINI_API_KEY", "").strip()
     if chave:
         modelo = os.getenv("GEMINI_MODEL", "").strip() or "gemini-2.0-flash"
@@ -2148,7 +2152,7 @@ def _llm_diag(prompt, tokens=120):
                  "generationConfig": {"temperature": 0.7, "maxOutputTokens": tokens}},
                 {}, timeout=6)
             partes = d["candidates"][0]["content"]["parts"]
-            texto = "".join(str(x.get("text") or "") for x in partes).strip()[:900]
+            texto = "".join(str(x.get("text") or "") for x in partes).strip()[:_limite]
             if texto:
                 return texto, ""
             erros.append("o cerebro principal voltou vazio")
@@ -2161,11 +2165,14 @@ def _llm_diag(prompt, tokens=120):
         modelo_g = os.getenv("GROQ_MODEL", "").strip() or "llama-3.3-70b-versatile"
         try:
             d = _http_json("https://api.groq.com/openai/v1/chat/completions",
-                           {"model": modelo_g,
+                           dict({"model": modelo_g,
                             "messages": [{"role": "user", "content": prompt}],
-                            "temperature": 0.7, "max_tokens": tokens},
+                            "temperature": 0.0 if _json_mode else 0.7,
+                            "max_tokens": tokens},
+                            **({"response_format": {"type": "json_object"}}
+                               if _json_mode else {})),
                            {"Authorization": "Bearer " + chave_g}, timeout=6)
-            texto = str(d["choices"][0]["message"]["content"] or "").strip()[:900]
+            texto = str(d["choices"][0]["message"]["content"] or "").strip()[:_limite]
             if texto:
                 return texto, ""
             erros.append("o cerebro reserva voltou vazio")
@@ -2260,6 +2267,129 @@ def _data_guard_v83(texto):
         return 0
     return None
 
+# --- v84 fallback de entendimento (reprovacao CEO 19:10-19:14) ---
+# No servidor real TODA frase caiu na clarificacao generica: LLM
+# (chave/modelo/quota/timeout/parse) nao entregou JSON valido e a
+# v83 nao tinha plano B. Agora: LLM primeiro (JSON mode, sem
+# truncar em 900); falhou/invalido, entendimento local por SENTIDO
+# com varios sinais somados + contexto + data, nunca uma palavra
+# magica unica, nunca pesquisa web generica pra clima/trade/
+# identidade/TikTok. Disjuntor: LLM falhou, 10 min sem pagar a
+# espera de novo em cada frase (voz nao pode travar 12s/frase).
+_LLM_FALHA_ATE = [0.0]
+
+def _entendimento_local_v84(texto, contexto=None):
+    import re as _re
+    t = (texto or "").strip(); n = _sem_acento(t)
+    ctx = contexto if isinstance(contexto, dict) else {}
+    if not n:
+        return None
+    def _mk(intencao, conf, ent=None, plano=None, pergunta="", opcoes=None, resp=""):
+        e = {"data_offset": _data_guard_v83(t) or 0, "lugar": "",
+             "objeto": "", "acao": "", "consulta": t, "alvo": ""}
+        e.update(ent or {})
+        return {"intencao": intencao, "confianca": conf, "entidades": e,
+                "plano": plano or ([{"ferramenta": intencao, "objetivo": ""}]
+                                    if intencao != "clarificacao" else []),
+                "pergunta": pergunta, "opcoes": opcoes or [],
+                "resposta_conversa": resp, "fonte_entendimento": "local_v84"}
+    # resposta a clarificacao anterior: 1/2 ou nome do sentido
+    clar = ctx.get("clarificacao") if isinstance(ctx.get("clarificacao"), dict) else None
+    if clar and _re.fullmatch(r"(1|2|a primeira|a segunda|o video|o tiktok|a musica|o spotify|video|musica|tiktok|spotify)[.!? ]*", n):
+        opcoes = [str(x) for x in (clar.get("opcoes") or [])]
+        escolha = 1 if n.startswith(("2", "a segunda", "a musica", "o spotify", "musica", "spotify")) else 0
+        alvo = _sem_acento(opcoes[escolha]) if escolha < len(opcoes) else n
+        original = str(clar.get("original") or t)
+        for nome in ("tiktok", "spotify", "clima", "trade", "noticia"):
+            if nome in alvo or (nome == "tiktok" and "video" in alvo) or (nome == "spotify" and "musica" in alvo):
+                return _mk(nome, 0.9, {"consulta": original, "objeto": alvo})
+    # ambiguidade real: pergunta curta especifica, nunca chute
+    amb = _ambiguidade_acao(t)
+    if amb is not None:
+        op = (["video no TikTok", "musicas no Spotify"] if "Curtidas" in amb["resposta"]
+              else ["TikTok", "Instagram"] if "Seguidores" in amb["resposta"]
+              else ["minha voz", "Spotify"] if "Volume" in amb["resposta"]
+              else ["musica no Spotify", "video"])
+        return _mk("clarificacao", 0.4, pergunta=amb["resposta"], opcoes=op)
+    pontos = {k: 0 for k in _INTENCOES_V83}
+    def soma(intencao, padrao, peso):
+        if _re.search(padrao, n):
+            pontos[intencao] += peso
+    # clima: fenomeno + pergunta de sair/vestir + data
+    soma("clima", r"\b(clima|tempo|temperatura|previsao|chuva|chove|chover|esquenta|esquentar|frio|calor|quente|gelado|graus|nublado|sol|vento|umidade)\b", 3)
+    soma("clima", r"\b(vale sair|da pra sair|consigo sair|sair pra rua|levar guarda|roupa|agasalho)\b", 2)
+    if _data_guard_v83(t) is not None:
+        pontos["clima"] += 1
+    # trade: dinheiro do bot, nao mercado em geral
+    soma("trade", r"\b(saldo|meta|trade|trades|posicao|posicoes|leque|vaga|vagas)\b", 3)
+    soma("trade", r"\b(rendendo|rendendo hoje|ganhando|perdendo|lucro|prejuizo|batemos|bateu|faltam|falta pra|quanto falta)\b", 3)
+    soma("trade", r"\b(nosso dinheiro|minha grana|nosso dinheiro|como ta o dinheiro|dinheiro hoje|grana hoje)\b", 3)
+    soma("trade", r"\b(dinheiro|grana|dolares|usdt)\b", 1)
+    # identidade propria/danilo, nunca web
+    if _identidade_acao(t) is not None:
+        pontos["identidade"] += 6
+    soma("identidade", r"\b(seu nome|meu nome|quem (e|eh) (voce|vc|tu)|como (voce|tu) se chama|quem sou eu)\b", 4)
+    # tiktok: objeto video/postagem dele ou rede nomeada
+    soma("tiktok", r"\b(tiktok|tik tok|tic toc)\b", 3)
+    soma("tiktok", r"\b(meu|teu|ultimo) (video|post|postagem)\b", 3)
+    soma("tiktok", r"\b(video|postagem)\b.*\b(bombou|curtidas?|views|visualizacoes|pegou|deu quanto|foi bem)\b", 3)
+    soma("tiktok", r"\b(curtidas?|views|visualizacoes|seguidores)\b.*\b(video|post|postagem|tiktok)\b", 3)
+    # spotify musical
+    soma("spotify", r"\b(spotify|musica|musicas|cd|playlist|toca|tocar|pausa|pula|volume da musica)\b", 3)
+    # noticia: tema + movimento/pergunta de atualidade
+    if _pedido_noticia(t):
+        pontos["noticia"] += 4
+    soma("noticia", r"\b(bitcoin|btc|cripto|baleia|mercado|bolsa|dolar)\b.*\b(mexeu|subiu|caiu|hoje|agora|pegando|rolando)\b", 3)
+    soma("noticia", r"\b(noticia|noticias|manchete|novidade|aconteceu|rolou)\b", 3)
+    # conectores nomeados
+    soma("github", r"\b(github|repositorio|repositorios|issue|issues|pull request|pr)\b", 4)
+    soma("slack", r"\b(slack|canal #?zeus|manda.*equipe|avisa.*equipe)\b", 4)
+    soma("google", r"\b(gmail|google agenda|meu email|meus emails|agenda)\b", 3)
+    soma("hora", r"\b(que horas|hora agora|que dia|data de hoje|dia da semana)\b", 4)
+    soma("busca", r"\b(pesquisa|pesquisar|procura|procurar|busca na web|quanto custa|onde fica|quem foi|o que e|o que significa)\b", 2)
+    # follow-up curto de data: sentido vem do contexto; sem contexto,
+    # 'e amanha?' depois de conversa de clima/trade nao vira web
+    ultimas = " ".join(str(x.get("texto") or "") for x in (ctx.get("ultimas") or [])
+                       if isinstance(x, dict))
+    topico = _sem_acento(str(ctx.get("topico") or "") + " " + ultimas)
+    if len(n.split()) <= 5 and _data_guard_v83(t) is not None and max(pontos.values()) < 3:
+        if any(w in topico for w in ("clima", "tempo", "temperatura", "chuva", "quente", "esquenta")):
+            pontos["clima"] += 4
+        elif any(w in topico for w in ("saldo", "trade", "meta", "rendendo", "ganhando")):
+            pontos["trade"] += 4
+        elif pontos["clima"] <= 1 and pontos["trade"] == 0:
+            pontos["clima"] += 2  # 'e depois de amanha?' solto: clima
+    # conversa social clara
+    if _re.fullmatch(r"(oi|ola|e ai|fala ai|bom dia|boa tarde|boa noite|obrigado|valeu|tudo bem|como voce esta|como vc ta|beleza)[.!? ]*", n):
+        return _mk("conversa", 0.9, resp="Fala, Danilo. To aqui, de olho no trade e pronto pra executar. Manda.")
+    ordenado = sorted(pontos.items(), key=lambda kv: -kv[1])
+    melhor, nota = ordenado[0]; segundo, nota2 = ordenado[1]
+    # tarefa aberta com dois sentidos fortes: plano, nao clarificacao
+    fortes = [k for k, v in ordenado if v >= 3 and k in
+              ("clima", "trade", "noticia", "tiktok", "hora")]
+    if len(fortes) >= 2 and nota - nota2 <= 3:
+        plano = [{"ferramenta": k, "objetivo": ""} for k in fortes[:3]]
+        return _mk(fortes[0], 0.88, plano=plano)
+    if nota < 3:
+        return None
+    if nota - nota2 <= 0 and segundo not in ("busca",):
+        rotulo = {"clima": "o clima", "trade": "o trade/saldo",
+                  "noticia": "noticia do mercado", "tiktok": "teu video no TikTok",
+                  "spotify": "musica no Spotify", "identidade": "quem eu sou"}
+        return _mk("clarificacao", 0.45,
+                   pergunta=("Pra nao chutar, Danilo: isso e 1) %s ou 2) %s?"
+                             % (rotulo.get(melhor, melhor), rotulo.get(segundo, segundo))),
+                   opcoes=[melhor, segundo])
+    ent = {}
+    if melhor == "identidade":
+        ent["alvo"] = "danilo" if _re.search(r"\b(meu nome|quem sou eu|danilo)\b", n) else "zeus"
+    if melhor == "clima":
+        m = _re.search(r"\bem ([a-z][a-z ]{2,30}?)(?:\?|$| amanha| hoje)", n)
+        if m and m.group(1).strip() not in ("meu olhar",):
+            ent["lugar"] = m.group(1).strip().title()
+    return _mk(melhor, min(0.95, 0.62 + nota * 0.06), ent)
+
+
 def interpretar_sentido(texto, contexto=None):
     """LLM existente (Gemini->Groq, sem gasto novo) devolve JSON
     estruturado; validacao dura aqui. Falha = clarificacao honesta,
@@ -2294,7 +2424,13 @@ def interpretar_sentido(texto, contexto=None):
         "Ferramentas disponiveis: " + json.dumps(_FERRAMENTAS_V83, ensure_ascii=False) + "\n"
         "Contexto: " + json.dumps(ctx, ensure_ascii=False)[:900] + "\n"
         "Frase do Danilo: " + t)
-    bruto, erro = _llm_diag(prompt, tokens=300)
+    if time.time() < _LLM_FALHA_ATE[0]:
+        local = _entendimento_local_v84(t, ctx)
+        if local is not None:
+            return local
+        bruto, erro = "", "cerebro em pausa apos falha"
+    else:
+        bruto, erro = _llm_diag(prompt, tokens=500)
     dados = None
     if bruto:
         import re as _re
@@ -2305,6 +2441,14 @@ def interpretar_sentido(texto, contexto=None):
             except Exception:
                 dados = None
     if not isinstance(dados, dict) or dados.get("intencao") not in _INTENCOES_V83:
+        # v84: LLM falhou/invalido NAO vira clarificacao generica se o
+        # sentido local e claro; disjuntor poupa a espera nas proximas
+        _LLM_FALHA_ATE[0] = time.time() + 600
+        print("interpretacao LLM invalida, fallback local v84:", erro, flush=True)
+        local = _entendimento_local_v84(t, ctx)
+        if local is not None:
+            local["erro_llm"] = erro or "interpretacao invalida"
+            return local
         return {"intencao": "clarificacao", "confianca": 0.0,
                 "entidades": {}, "erro": erro or "interpretacao invalida",
                 "pergunta": ("Nao consegui interpretar isso agora, Danilo. "
@@ -2469,7 +2613,7 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
         return {"resposta": "Busquei e as fontes nao responderam agora, Danilo. Nao vou inventar.",
                 "acao": "erro_busca", "fonte": "erro_busca"}
     resp = interp.get("resposta_conversa") or ""
-    if not resp:
+    if not resp and time.time() >= _LLM_FALHA_ATE[0]:
         resp, _e = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
         resp = _humanizar_texto(resp)
     return {"resposta": resp or "Nao consegui responder isso agora, Danilo. Me fala de outro jeito?",
@@ -2485,6 +2629,8 @@ def _refletir_v83(t, interp, observacoes):
               "\nResponda SO JSON: {\"resposta_final\":\"resposta curta "
               "natural usando SO as observacoes, sem inventar numero\","
               "\"licao\":\"o que aprender pra reusar sem lembrete\"}")
+    if time.time() < _LLM_FALHA_ATE[0]:
+        return " ".join(o.get("resposta") or "" for o in observacoes).strip(), ""
     bruto, _erro = _llm_diag(prompt, tokens=300)
     if bruto:
         m = __import__("re").search(r"\{.*\}", bruto, __import__("re").S)
