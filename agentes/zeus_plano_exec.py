@@ -108,11 +108,17 @@ def carregar_planos_exec(bruto, agora_ts=None):
         par = str(item.get("par") or "").upper().strip()
         lado = str(item.get("lado") or "").upper().strip()
         zmin, zmax = _num(item.get("zona_min")), _num(item.get("zona_max"))
-        stop, tp = _num(item.get("stop_pct")), _num(item.get("tp_pct"))
+        stop = _num(item.get("stop_pct"))
+        tp = _num(item.get("tp_pct"))
+        if tp is None:  # alias legado: aceitar, nunca descartar em silencio
+            tp = _num(item.get("alvo_pct"))
         margem = _num(item.get("margem_max_pct"))
+        if margem is None:
+            margem = _num(item.get("margem_pct"))
         vol_min = _num(item.get("vol_min"))
         if vol_min is None:
             vol_min = VOL_MIN_PADRAO
+        vol_min = max(VOL_MIN_PADRAO, vol_min)  # clamp piso, nao descarte
         if (eh_tradfi_sem_acordo(par)
                 or not par.endswith("USDT") or par in vistos
                 or lado not in ("BUY", "SELL")
@@ -122,7 +128,9 @@ def carregar_planos_exec(bruto, agora_ts=None):
                 or margem is None or not (MARGEM_MIN <= margem <= MARGEM_MAX)
                 or not (VOL_MIN_PADRAO <= vol_min <= 3.0)):  # piso 0,85 nao fura
             continue
-        exp = item.get("expira_em")
+        exp = item.get("expira_em") or item.get("expira")
+        if not exp:
+            continue  # fail-closed: plano sem validade nao executa
         if exp:
             try:
                 ts = datetime.fromisoformat(str(exp).replace("Z", "+00:00")).timestamp()
@@ -211,7 +219,7 @@ def motivo_segunda_direcao(lado, abertas_lados=None, score=None,
 def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
                   score=None, catalisador=False, var_24h_pct=None,
                   rsi=None, ema200_dist_pct=None, stops_hoje=None,
-                  abertas_lados=None):
+                  abertas_lados=None, agora_ts=None):
     """(ok, motivo, rr_liq). Plano e pre-aprovacao, mas score fresco
     fortemente contra o lado veta sem catalisador fresco (INJ -4).
     Score fraco/contra nao executa sem catalisador (16/12 churn).
@@ -219,6 +227,11 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
     libera contra forte: noticia manda, tecnico atrasa."""
     if eh_tradfi_sem_acordo(str(plano.get("par") or "")):
         return False, "perp TradFi sem acordo na demo (-4411)", None
+    _exp_ts = _expira_ts(plano) if "_expira_ts" in globals() else None
+    if agora_ts is not None and _exp_ts is None:
+        return False, "plano sem expira_em valido (fail-closed)", None
+    if agora_ts is not None and _exp_ts <= agora_ts:
+        return False, "plano expirado (fail-closed, cache nao executa)", None
     preco, vol = _num(preco), _num(vol_ratio)
     if preco is None or preco <= 0:
         return False, "sem preco fresco", None

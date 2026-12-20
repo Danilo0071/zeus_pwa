@@ -17,11 +17,16 @@ _spec = importlib.util.spec_from_file_location(
     "zeus_plano_exec", ROOT / "agentes" / "zeus_plano_exec.py")
 PLANO_MOD = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(PLANO_MOD)
+_spec2 = importlib.util.spec_from_file_location(
+    "zeus_plano_validacao", ROOT / "agentes" / "zeus_plano_validacao.py")
+VALIDACAO_MOD = importlib.util.module_from_spec(_spec2)
+_spec2.loader.exec_module(VALIDACAO_MOD)
 
 PLANOS_TXT = json.dumps({"planos": [{
     "par": "ENAUSDT", "lado": "BUY", "zona_min": 0.0978, "zona_max": 0.0992,
     "stop_pct": 1.5, "tp_pct": 3.3, "margem_max_pct": 25, "vol_min": 0.85,
-    "expira_em": "2027-01-01T00:00:00-03:00"}]})
+    "expira_em": "2027-01-01T00:00:00-03:00",
+    "origem": "manual_muse", "validado_muse": True}]})
 
 
 def _seguro(fn, *a, **k):
@@ -43,6 +48,7 @@ def carregar(**over):
         "time": time, "log": lambda *a: None, "_seguro": _seguro,
         "requests": over.pop("requests", None),
         "_PLANO_EXEC_MOD": PLANO_MOD, "TESTE_AUTO_DEMO": False,
+        "_PLANO_VALIDACAO_MOD": VALIDACAO_MOD, "_VEREDITOS_PLANO": [],
         "_PLANO_EXEC_CACHE": {"ts": 0.0, "planos": []},
         "_PLANO_EXEC_TENTATIVA": {}, "_PLANO_VAGA_TROCA_TS": [0.0],
         "_PLANO_SINAL_CACHE": {}, "_PLANO_AVISO_TS": {},
@@ -52,7 +58,9 @@ def carregar(**over):
         "_leque_pares_cache": lambda: ["ENAUSDT", "STRKUSDT"],
         "MAX_POSICOES_ABERTAS": 2,
         "_preco_atual": lambda par: 0.0987,
-        "_bloqueio_entrada": lambda *a: None,
+        "_bloqueio_entrada": lambda *a, **k: None,
+        "_stops_hoje": lambda par: 0,
+        "_abertas_lados": lambda abertas: [],
         "calcular_sinal_tecnico": lambda par: {"score": -2, "preco": 0.0987},
         "_custo_total_taxas_pct": lambda lado, f: 0.13,
         "_registrar_nao_execucao": lambda job, par, lado, gate, mot, val=None:
@@ -108,7 +116,7 @@ class TestEnaZona(unittest.TestCase):
         self.assertEqual(ex, [])
         self.assertIn("preco_demo_divergente", [e[1] for e in ev])
 
-    def test_planos_fetch_falha_mantem_cache(self):
+    def test_planos_fetch_falha_limpa_cache_failclosed(self):
         g, ev, ex = carregar()
         ciclo(g)  # carrega cache (vol sem real -> condicao ou execucao)
         g["_PLANO_EXEC_CACHE"]["ts"] = 0.0
@@ -121,9 +129,12 @@ class TestEnaZona(unittest.TestCase):
         ciclo(g)
         gates = [e[1] for e in ev]
         self.assertIn("planos_indisponivel", gates)
-        self.assertIn("plano_condicao", gates)  # plano bom seguiu avaliado
+        # fail-closed 20/12: ilegivel nao mantem plano executavel
+        self.assertNotIn("plano_condicao", gates)
+        self.assertEqual(g["_PLANO_EXEC_CACHE"]["planos"], [])
+        self.assertEqual(ex, [])
 
-    def test_sinal_demo_excecao_sem_score_fail_closed(self):
+    def test_sinal_demo_excecao_plano_manual_sem_score_executa(self):
         def boom(par):
             raise RuntimeError("klines demo caiu")
         g, ev, ex = carregar(calcular_sinal_tecnico=boom)
@@ -131,12 +142,10 @@ class TestEnaZona(unittest.TestCase):
             "vol_ratio": 1.20, "vol_fonte": "real", "funding_pct": 0.005,
             "funding_fonte": "real", "preco_real": 0.0987})
         dec = ciclo(g)
-        # sem score fresco o gate barra (fail-closed), mas avisa o gate
-        # exato em vez de matar o ciclo em silencio
-        self.assertEqual(ex, [])
-        self.assertIsNone(dec)
-        self.assertIn("plano_condicao", [e[1] for e in ev])
-        self.assertIn("sem score fresco", ev[-1][2])
+        # playbook 15/12: plano MANUAL na zona+vol+funding+RR nao
+        # depende de score; excecao do sinal demo nao mata o ciclo.
+        self.assertEqual(len(ex), 1)
+        self.assertIsNotNone(dec)
 
     def test_vaga_cooldown_visivel_retry_180(self):
         g, ev, ex = carregar(

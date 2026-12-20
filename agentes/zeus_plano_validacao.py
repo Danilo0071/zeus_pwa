@@ -41,8 +41,6 @@ def motivo_validacao_plano(plano, vereditos=None, agora_ts=None):
     par/direcao dentro da validade manda."""
     if not isinstance(plano, dict):
         return "validacao_ponte: plano invalido"
-    if plano_manual_validado(plano):
-        return None
     par = str(plano.get("par") or "").upper().strip()
     lado = str(plano.get("lado") or "").upper().strip()
     agora = _num(agora_ts)
@@ -64,11 +62,13 @@ def motivo_validacao_plano(plano, vereditos=None, agora_ts=None):
             continue
         if ultimo is None or ts >= ultimo[0]:
             ultimo = (ts, acao)
-    if ultimo is not None and ultimo[1] == "ACEITAR":
-        return None
     if ultimo is not None and ultimo[1] == "IGNORAR":
         return ("validacao_ponte: IGNORAR arquivado recente p/ %s %s; "
-                "plano automatico bloqueado" % (par, lado))
+                "vence qualquer plano (manual/auto)" % (par, lado))
+    if plano_manual_validado(plano):
+        return None
+    if ultimo is not None and ultimo[1] == "ACEITAR":
+        return None
     return ("validacao_ponte: plano %s %s origem=%s sem ACEITAR "
             "arquivado da ponte; plano automatico nao executa sozinho"
             % (par, lado, plano.get("origem") or "sem_origem"))
