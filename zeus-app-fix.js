@@ -680,17 +680,20 @@
     var pedacos=[], frases65=falaFluidaPrevia(txt).match(/[^.!?]+[.!?]+["']?\s*|[^.!?]+$/g)||[txt];
     frases65.forEach(function(f){
       f=f.trim(); if(!f)return;
-      var lim65=pedacos.length?110:60; /* v67 pedaco menor sintetiza mais rapido e nao estoura timeout */
+      /* v72 atraso na fala (Danilo 14:27): 1o pedaco <=44 chars
+         sintetiza e volta rapido (era 60); resto <=90 (era 110),
+         cada um sintetiza em menos tempo que o anterior toca. */
+      var lim65=pedacos.length?90:44;
       while(f.length>lim65){
         var corte=f.lastIndexOf(', ',lim65);
-        if(corte<30)corte=f.lastIndexOf(' ',lim65);
-        if(corte<30)corte=lim65;
+        if(corte<18)corte=f.lastIndexOf(' ',lim65);
+        if(corte<18)corte=lim65;
         pedacos.push(f.slice(0,corte+1).trim()); f=f.slice(corte+1).trim();
-        lim65=110;
+        lim65=90;
       }
       if(f){
         var ult=pedacos[pedacos.length-1];
-        if(ult&&pedacos.length>1&&(ult.length+f.length+1)<=110)pedacos[pedacos.length-1]=ult+' '+f;
+        if(ult&&pedacos.length>1&&(ult.length+f.length+1)<=90)pedacos[pedacos.length-1]=ult+' '+f;
         else pedacos.push(f);
       }
     });
@@ -706,9 +709,14 @@
     /* v65 pre-busca imediata: os 2 primeiros pedacos baixam ja ao
        enfileirar (semaforo do servidor e 2, sem rajada alem disso);
        quando o 1o toca, o 2o ja esta a caminho/pronto: sem buraco. */
-    if(pareado())filaTts.slice(0,2).forEach(function(q){
-      if(q.text&&!cacheTts[q.text])seguro('tts-prebusca65',function(){
-        baixarTtsGlobal(String(q.text),!!q.bravo).catch(function(){});});});
+    /* v72: pre-busca SO o 1o pedaco novo de imediato (prioridade
+       total pro comeco da fala; o 2o competia no espacamento do
+       servidor e atrasava o 1o). Pedacos novos, nao a cabeca da
+       fila velha. Chave de cache certa: N:/B: (era q.text, miss
+       sempre). O pipeline enche depois que o 1o comeca a tocar. */
+    if(pareado()){var q0=filaTts[filaTts.length-(pedacos.length>1?pedacos.length:1)];
+      if(q0&&q0.text&&!cacheTts[(q0.bravo?'B:':'N:')+q0.text])seguro('tts-prebusca72',function(){
+        baixarTtsGlobal(String(q0.text),!!q0.bravo).catch(function(){});});}
     if(tocandoTts)return; tocandoTts=true; filaTtsDesde=Date.now();
     var minhaGeracao=geracaoTts;
     (function proximo(){
@@ -733,7 +741,11 @@
          escrito em silencio. */
       function falharDeVez(motivo,erro){
         ultimoTts='';ultimoTtsTs=0;
-        guardarFalaPendente(String(u&&u.text||atual.text||''));
+        /* v72 pendente = pedaco atual + resto da fila (o que falta
+           ler), nao a resposta inteira de novo nem pulo calado */
+        guardarFalaPendente([String(atual.text||'')].concat(
+          filaTts.map(function(q){return String(q.text||'');})).join(' ').trim()||
+          String(u&&u.text||''));
         playerDesbloqueado=false; /* proximo gesto destrava de novo */
         avisarFalhaVoz(motivo);
         /* v62 onerror na previa vira blocked()->"toca no telefoninho
@@ -742,7 +754,10 @@
            so a vigia (retry proprio) recebe onerror. */
         if(atual.__zeusVigia&&atual.onerror)atual.onerror(erro||{error:'tts'});
         else if(atual.onend)atual.onend({});
-        avancar();
+        /* v72: NAO avancar pulando o pedaco que falhou. A fila para
+           aqui; o restante ficou guardado pendente e sai inteiro no
+           proximo toque/retry da vigia. Pular era o nao-le-toda. */
+        filaTts=[]; tocandoTts=false; textoFalando='';
       }
       /* v62: fallback do aparelho que nao comeca (synth mudo do
          WKWebView) nao conta como falado: Donato de novo 1x, depois
@@ -760,11 +775,13 @@
       }
       var chaveCache=String(atual.text||'');
       function baixarTts(txt){return baixarTtsGlobal(txt,!!atual.bravo);}
-      function prebuscarProximo(){
-        /* v67 so 1 pedaco a frente: 2 a frente + atual = 3 pedidos
-           simultaneos martelando o servico gratis (502 13:11) */
+      function prebuscarProximo(n){
+        /* v72: 1 a frente enquanto baixa o atual; 2 a frente depois
+           que o atual COMECA a tocar (pipeline cheio durante a fala,
+           sem rajada no inicio que estrangula o Antonio, licao v67:
+           servidor espacado 0,9s + semaforo 2 + dedupe intactos) */
         if(!pareado())return;
-        filaTts.slice(0,1).forEach(function(prox){
+        filaTts.slice(0,n||1).forEach(function(prox){
           if(prox&&prox.text)seguro('tts-prefetch',function(){
             baixarTtsGlobal(String(prox.text),!!prox.bravo).catch(function(){});});});
       }
@@ -807,7 +824,7 @@
         function tentarTocar(src,t){
           if(!vigente(t))return;
           comVozPlayerInterno(function(){
-            a.onplaying=function(){if(!vigente(t))return;tocou=true;telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
+            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(2);telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
             a.onended=function(){if(!vigente(t))return;if(urlAtual&&urlAtual.indexOf('blob:')===0)try{URL.revokeObjectURL(urlAtual);}catch(e){} if(atual.onend)atual.onend({});avancar();};
             a.onerror=function(){
               if(!vigente(t)||tocou)return; /* evento velho ou ja soou: nao e falha desta fala */
@@ -857,11 +874,33 @@
             fr.readAsDataURL(b);
           }catch(e){viaBlob();}
         }
-        setTimeout(avancar,6000+String(atual.text||'').length*170); /* fila nunca trava, sem cortar fala boa */
+        /* v72: seguranca so avanca se NAO esta tocando; tocando,
+           reagenda. O timer seco cortava pedaco no meio quando o
+           comeco atrasava (retry/player) = nao lia a resposta toda. */
+        (function segurancaFila(vezes){
+          setTimeout(function(){
+            if(avancou||minhaGeracao!==geracaoTts)return;
+            if(tocou&&!a.paused&&!a.ended){segurancaFila(0);return;}
+            if(tocou&&(a.ended||a.currentTime>0)){avancar();return;}
+            if((vezes||0)>=3){falharDeVez('Nao consegui falar agora, Danilo: o audio travou no aparelho. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'travou'});return;}
+            segurancaFila((vezes||0)+1);
+          },6000+String(atual.text||'').length*170);
+        })(0);
         urlAtual=URL.createObjectURL(b);
         tentarTocar(urlAtual,0);
       })
-      .catch(function(e){telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
+      .catch(function(e){
+        /* v72 pedaco repete: 2 rodadas extras espacadas (2s/4s)
+           alem das 3 tentativas do baixarTtsGlobal; 403 nao repete.
+           So depois disso e falha de vez, sem pular o pedaco. */
+        atual.__retryPedaco=(atual.__retryPedaco||0)+1;
+        if((!e||e.status!==403)&&atual.__retryPedaco<=2&&minhaGeracao===geracaoTts){
+          telemetria('tts_retry_pedaco',String(atual.__retryPedaco));
+          setTimeout(function(){if(minhaGeracao===geracaoTts&&!avancou)tentarServidor();},
+            atual.__retryPedaco===1?2000:4000);
+          return;
+        }
+        telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
         registrarErro('gerar audio no servidor',e&&e.status?('HTTP '+e.status):((e&&e.name)||'rede'),
           (e&&e.status===403?'a ligacao com o servidor venceu e precisa parear de novo':'a voz Antonio nao entregou o audio nem no retry espacado'+(e&&e.detalhe?(' ('+e.detalhe+')'):'')),
           'guardar a fala pro proximo toque');
@@ -2427,7 +2466,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=71;
+  var ZEUS_FIX_VERSAO=72;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -2940,6 +2979,8 @@
     Object.keys(CONN_OAUTH).forEach(function(nome){
       var prov=CONN_OAUTH[nome];
       if(connConectado(nome)===true)return;
+      var pronta=connOAuthUrl[prov];
+      if(pronta&&Date.now()-pronta.ts<8*60*1000)return; /* v72 cache fresco nao re-busca: martelar todos a cada 60s estourava o limite do servidor e o clique caia em 429 */
       fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
         .then(function(r){return r.ok?r.json():null;})
         .then(function(d){if(d&&d.ok&&d.url)connOAuthUrl[prov]={url:d.url,ts:Date.now()};})
@@ -2965,7 +3006,7 @@
         if(btnC){btnC.removeAttribute('href');btnC.textContent='Conferindo…';}
       });
       fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
-        .then(function(r){return r.ok?r.json():null;})
+        .then(function(r){return r.json().catch(function(){return null;});}) /* v72 429 tambem tem verdade no corpo */
         .then(function(d){
           if(d&&d.ok&&d.url){
             seguro('conector-oauth-link',function(){
@@ -2977,8 +3018,15 @@
             feedbackConector(nome,nome+' pronto: toca em Autorizar');
             return;
           }
-          registrarErro('autorizacao do conector',nome,(d&&d.passo)||'falta registrar o app Zeus uma vez','mostrar a verdade na folha, sem mandar logar a toa',false);
-          abrirFolhaConector(nome);var notaF=document.getElementById('loginPreviewNote');if(notaF)notaF.textContent=(d&&d.passo)?d.passo:'Falta registrar o app Zeus no '+nome+' uma vez; só logar lá não me dá acesso e eu não finjo conectado.';var btnF=document.getElementById('loginConfirmBtn');if(btnF)btnF.textContent='Entendido';
+          /* v72 folha falta-registrar SO se o servidor disser
+             falta=registrar. TikTok/GitHub/Google/Slack ja
+             cadastrados: limite/rede vira verdade propria, nunca
+             falta registrar falso (print Danilo 14:27). */
+          var faltaRegistrar=!!(d&&d.falta);
+          registrarErro('autorizacao do conector',nome,(d&&d.passo)||'servidor nao entregou a autorizacao','mostrar a verdade na folha, sem mandar logar a toa',false);
+          abrirFolhaConector(nome);var notaF=document.getElementById('loginPreviewNote');
+          if(notaF)notaF.textContent=faltaRegistrar?d.passo:((d&&d.passo)||('Meu servidor não entregou a autorização do '+nome+' agora, Danilo. O cadastro já existe; espera um pouco e toca de novo que abre a página oficial.'));
+          var btnF=document.getElementById('loginConfirmBtn');if(btnF){btnF.removeAttribute('href');btnF.textContent='Entendido';}
         }).catch(function(){
           /* Iris e1208301 20/12: sem servidor, verdade — nunca login solto sem retorno */
           registrarErro('autorizacao do conector',nome,'nao consegui falar com meu servidor','mostrar a verdade na folha, sem mandar logar a toa',false);
@@ -3042,7 +3090,7 @@
       });
     },true);
     atualizarConectores().then(prebuscarOAuth);
-    setInterval(function(){seguro('conectores-60s',function(){atualizarConectores().then(prebuscarOAuth);});},60000);
+    setInterval(function(){seguro('conectores-60s',function(){atualizarConectores();});},60000); /* v72 sem pre-busca no relogio: so ao abrir a lista */
     /* v44: voltou da pagina oficial -> status conectado sozinho */
     if(document.addEventListener)document.addEventListener('visibilitychange',function(){if(!document.hidden)atualizarConectores();});
     window.addEventListener('pageshow',function(){atualizarConectores();});
