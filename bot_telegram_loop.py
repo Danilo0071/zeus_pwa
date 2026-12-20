@@ -3570,7 +3570,7 @@ def _vetos_sinal(lado, sinal):
     # O volume vira fator p/ a analista pesar no veredito, não um muro fixo: um +4 com volume
     # fraco vai p/ a ponte e a analista decide (pode ser WAIT pelo contexto — pump já andado,
     # R:R, funding — mas a decisão é dela, não do piso).
-    if vr is not None and vr < VOL_RATIO_MIN and abs(int(sinal.get("score", 0))) != 4 and sinal.get("catalisador") is not True:
+    if vr is not None and vr < VOL_RATIO_MIN and abs(int(sinal.get("score", 0))) != 4:  # rollback 15/12: catalisador nao fura veto de volume
         return f"volume fraco (x{vr:.2f} da média < x{VOL_RATIO_MIN:.2f}): movimento sem confirmação"
     # Gate nao-esticar (Buffy 15/12): antes do job de entrada, nao
     # perseguir preco esticado. BUY com RSI>70 ou preco >5% acima da

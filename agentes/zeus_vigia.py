@@ -1403,7 +1403,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 and (variacao >= VARREDURA_MOV_24H_MIN_PCT or cat_forte)
                 and not adverso
                 and vol_ratio is not None
-                and (vol_ratio >= VARREDURA_VOL_RATIO_MIN or cat_forte)
+                and vol_ratio >= VARREDURA_VOL_RATIO_MIN  # rollback 15/12: vol<0,85 veto, sem lane
                 and not esticado
                 and rr_liq is not None and rr_liq >= VARREDURA_RR_LIQ_MIN):
             candidatos.append({
@@ -1418,14 +1418,14 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
                 "funding_pct": funding, "funding_adverso": False,
                 "catalisador": cat,
                 "plano_sugerido": {"par": par, "lado": lado,
-                    "zona_min": round((analise.get("preco") or 0)*0.9965, 8),
-                    "zona_max": round((analise.get("preco") or 0)*1.0035, 8),
+                    "zona_min": round((analise.get("preco") or 0)*0.998, 8),
+                    "zona_max": round((analise.get("preco") or 0)*1.002, 8),
                     "stop_pct": stop_pct, "tp_pct": tp_pct,
                     # margem_max_pct = nome que o executor exige
                     # (margem_pct legado descartava o plano inteiro);
                     # expira/vol_min p/ nao nascer vencido/sem gate.
-                    "margem_max_pct": (12.5 if vol_ratio < VARREDURA_VOL_RATIO_MIN else 25) if cat_forte else 20,
-                    "margem_pct": (12.5 if vol_ratio < VARREDURA_VOL_RATIO_MIN else 25) if cat_forte else 20,
+                    "margem_max_pct": 25 if cat_forte else 20,
+                    "margem_pct": 25 if cat_forte else 20,
                     "vol_min": VARREDURA_VOL_RATIO_MIN,
                     "catalisador": bool(cat_forte),
                     "expira_em": _ts_iso(agora_ts
@@ -1484,21 +1484,11 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     if vagas_livres is None:
         vagas_livres = (max(0, LEQUE_MAX_MOEDAS - len(abertos))
                         if abertos is not None else LEQUE_MAX_MOEDAS)
-    planos_finais_auto, acoes_auto = [], []
-    try:
-        try:
-            from agentes import zeus_plano_exec as _pe
-        except Exception:
-            import zeus_plano_exec as _pe
-        planos_finais_auto, acoes_auto = _pe.reconciliar_planos(
-            planos_limpos + _planos_vencidos_brutos(planos, agora_ts),
-            candidatos[:VARREDURA_CANDIDATOS_MAX], precos=preco_por_par,
-            vagas_livres=vagas_livres, abertos=abertos,
-            agora_ts=agora_ts,
-            dist_replanejo_pct=REPLANEJO_DIST_ZONA_PCT)
-    except Exception as exc:  # fail-closed visivel, nunca silencio
-        acoes_auto = [{"acao": "erro_auto", "par": None,
-                       "motivo": "reconciliar_planos falhou: %r" % (exc,)}]
+    # ROLLBACK 15/12 (Danilo 19/12 23:33): auto-arme/auto-replanejo
+    # DESLIGADO. Plano so nasce manual/ponte validado; candidato do
+    # vigia vira sugestao p/ veredito, nunca plano executavel sozinho.
+    planos_finais_auto, acoes_auto = [], [{"acao": "auto_desligado_rollback_1512", "par": None,
+                       "motivo": "auto-planos fora do codigo lucrativo de 15/12"}]
     motivo_tipo = None
     if candidatos and origem != "grupo":
         motivo_tipo = "leque_vazio"
