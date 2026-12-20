@@ -162,7 +162,7 @@
       fetch(url()+'/telemetria',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({evento:String(evento||'').slice(0,40),
-          detalhe:String(detalhe||'').slice(0,80),versao:58})}).catch(function(){});
+          detalhe:String(detalhe||'').slice(0,80),versao:59})}).catch(function(){});
     }catch(e){}
   }
   window.__zeusFixTelemetria=telemetria;
@@ -364,6 +364,14 @@
     x=x.replace(/^Pronto, Danilo\. /,'Pronto. ');
     x=x.replace(/^Mandei no Slack #zeus: /,'Mandei lá no Slack: ');
     x=x.replace(/\bn[aã]o consegui puxar\b/gi,'não consegui atualizar');
+    /* v59 metodo linguistico (Gemini 16-17/12 + atitude Olimpo):
+       sem abertura mecanica, sem vocativo robotico, direto/curto */
+    x=x.replace(/^(Com certeza|Claro|Entendi perfeitamente|Perfeitamente)[!.]?\s*/i,'');
+    x=x.replace(/^Entendi, Danilo\. E a[ií], o que voc[eê] quer que eu fa[cç]a com isso\?$/i,'Fala o que é pra fazer com isso que eu executo.');
+    x=x.replace(/, Danilo([.!?])/g,'$1');
+    x=x.replace(/\bDanilo,\s*/g,'');
+    x=x.replace(/\b(segundo minha mem[oó]ria|de acordo com meus registros),?\s*/gi,'');
+    x=x.replace(/\bN[aã]o consegui falar agora\b/gi,'Minha voz falhou agora');
     return x;
   }
   window.__zeusFixHumanizarFala=humanizarFala;
@@ -841,6 +849,45 @@
     return /\b(slack|snapchat|slaque|slacke|slec|islaque|eslaque)\b/.test(n)&&/\b(manda|mandar|mande|envia|enviar|envie|posta|postar|poste|escreve|escrever|escreva|avisa|avisar|avise|fala|falar)\b/.test(n);
   }
   window.__zeusFixEhSlackEnviar=ehSlackEnviar;
+  /* v59 METODO LINGUISTICO (prints Grok/Gemini cobrados 20/12 00:42;
+     fonte provada Gemini 16/12 4 pilares + 17/12 intencao pelo
+     sentido): palavra isolada NAO e gatilho, e pista com peso.
+     Intencao = acao+objeto+destino+contexto (ultimo topico).
+     Composto ("toque 3 do Gustavo Lima e depois troca as melhores
+     sertanejas") = uma intencao musical com 2 etapas, sem decorar
+     frase. Follow-up curto resolve pelo topico ativo. */
+  var ultimoTopico='', ultimoTopicoTs=0;
+  function intencaoSentido(texto){
+    var n=semAcento(texto);
+    var ctx=(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'';
+    function tem(re){return re.test(n)?1:0;}
+    var esc={
+      slack: 3*tem(/\b(slack|snapchat|slaque|slacke|slec|islaque|eslaque)\b/)
+        +2*tem(/\b(equipe|canal|grupo)\b/)
+        +2*tem(/\b(manda|mandar|mande|envia|enviar|envie|posta|postar|avisa|avisar|avise|fala pra|falar pra|diz pra|dizer pra|escreve|escrever)\b/)
+        +1*tem(/\b(mensagem|recado|aviso)\b/),
+      musica: 3*tem(/\b(spotify|playlist|curtidas?)\b/)
+        +2*tem(/\b(toque|toca|tocar|poe|poem|coloca|bota|quero ouvir|ouvir|escutar)\b/)
+        +2*tem(/\b(musicas?|sertanejas?|modao|album|cd|artista)\b/)
+        +2*tem(/\b(pula|pular|proxima|anterior|volta|pausa|pausar|continua|troca|trocar)\b.*\b(musica|essa|isso)?\b/)
+        +1*tem(/\b(melhores|volume|som)\b/),
+      clima: 3*tem(/\b(clima|temperatura|previsao|chuva|chover|graus)\b/)
+        +2*tem(/\b(tempo|quente|frio|sol)\b.*\b(hoje|agora|amanha|la|aqui)?\b/)
+        +1*tem(/\b(ipatinga|patinga|patinho)\b/)
+        +2*tem(/\b(como|qual)\b.*\b(tempo|clima)\b/)
+    };
+    if(/sua voz|volume da (sua )?voz/.test(n))esc.musica=0;
+    /* contexto: follow-up curto ("e la?", "troca essa", "avisa eles")
+       herda o topico ativo em vez de cair em conversa generica */
+    if(ctx&&n.split(/\s+/).length<=6&&esc[ctx]!==undefined)esc[ctx]+=2;
+    var tipo='conversa',melhor=0;
+    ['slack','musica','clima'].forEach(function(k){if(esc[k]>melhor){melhor=esc[k];tipo=k;}});
+    if(melhor<4)tipo='conversa';
+    var etapas=(tipo==='musica'&&/\b(depois|em seguida|ai troca|e troca)\b/.test(n))?2:1;
+    if(tipo!=='conversa'){ultimoTopico=tipo;ultimoTopicoTs=Date.now();}
+    return {tipo:tipo,pontos:melhor,etapas:etapas,escores:esc};
+  }
+  window.__zeusFixIntencaoSentido=intencaoSentido;
   function normalizarSlack(texto){
     return String(texto||'').replace(/\b(snapchat|slaque|slacke|slec|islaque|eslaque)\b/gi,'Slack');
   }
@@ -865,7 +912,7 @@
     /* v46: slack_enviar PRIMEIRO, antes de anti-repeticao/calc/Spotify/
        conectores/memoria da previa. Repetir o comando manda de novo.
        Sem fallback pra previa (ela abria Conectores); falha = verdade. */
-    if(ehSlackEnviar(texto)){telemetria('intent_slack');
+    if(ehSlackEnviar(texto)||intencaoSentido(texto).tipo==='slack'){telemetria('intent_slack');
       ultimaPergunta=''; ultimaPerguntaTs=0;
       var cmdSlack=normalizarSlack(texto);
       if(!pareado()){
@@ -897,6 +944,7 @@
       var resp='Dá '+fmtCalc(calc)+', Danilo. Conta fechada, sem drama.';
       bolha('zeus',resp); falarJarvis(resp); status('te esperando'); return;
     }
+    if(intencaoSentido(texto).tipo==='musica'&&!ehSpotify(texto)){telemetria('intent_musica_sentido');comandoSpotify(texto);return;}
     if(ehSpotify(texto)){telemetria('intent_spotify');comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
     /* v23: resposta em texto SEM fala (pickVoice nulo -> clipe 404 ->
        silencio). Vigia a bolha nova do Zeus e fala via Jarvis se a
@@ -1595,7 +1643,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=58;
+  var ZEUS_FIX_VERSAO=59;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
