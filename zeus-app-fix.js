@@ -30,7 +30,8 @@
   function liberarAudio(){var ja=audioLiberado;audioLiberado=true;
     /* v50: fala que ficou pendente (audio barrado/sem parear) sai no
        primeiro gesto depois de pareado, sem Danilo repetir nada */
-    if(!ja&&textoPendenteFala&&pareado()){var t=textoPendenteFala;guardarFalaPendente('');
+    if(!ja&&textoPendenteFala){var t=textoPendenteFala;guardarFalaPendente('');
+      /* v62 ele ja tocou/falou: pendente sai agora, pareado ou nao */
       setTimeout(function(){falarJarvis(t);},60);}}
   /* v38 RAIZ mudo: liberarAudio so levantava a flag; o vozPlayer
      nunca tocou dentro de um gesto, entao o play() apos o fetch
@@ -162,7 +163,7 @@
       fetch(url()+'/telemetria',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({evento:String(evento||'').slice(0,40),
-          detalhe:String(detalhe||'').slice(0,80),versao:61})}).catch(function(){});
+          detalhe:String(detalhe||'').slice(0,80),versao:62})}).catch(function(){});
     }catch(e){}
   }
   window.__zeusFixTelemetria=telemetria;
@@ -280,6 +281,35 @@
     if(agora-ultimaFalhaVozTs<60000)return; ultimaFalhaVozTs=agora;
     bolha('zeus',motivo); status('te esperando');}
   window.__zeusFixAvisarFalhaVoz=avisarFalhaVoz;
+  /* v62 diagnostico visivel (Danilo 11:18): erro na propria tela, em
+     portugues simples, com etapa+nome exato+o que tentou em seguida.
+     Fica registrado pra ele perguntar "qual foi o erro". Sem segredo,
+     sem texto da fala, sem fingir sucesso. */
+  var ultimoErro=null, ultimoErroBolhaTs=0, ultimoErroChave='';
+  try{ultimoErro=JSON.parse(localStorage.getItem('zeusUltimoErro')||'null');}catch(e){}
+  function registrarErro(etapa,nome,detalhe,tentou,mostrar){
+    ultimoErro={etapa:String(etapa||''),nome:String(nome||'erro'),
+      detalhe:String(detalhe||''),tentou:String(tentou||''),ts:Date.now()};
+    try{localStorage.setItem('zeusUltimoErro',JSON.stringify(ultimoErro));}catch(e){}
+    telemetria('erro_'+ultimoErro.etapa.replace(/[^a-z0-9]+/gi,'_').slice(0,30),ultimoErro.nome);
+    if(mostrar===false)return ultimoErro;
+    var chave=ultimoErro.etapa+'|'+ultimoErro.nome, agora=Date.now();
+    if(chave===ultimoErroChave&&agora-ultimoErroBolhaTs<15000)return ultimoErro;
+    ultimoErroChave=chave; ultimoErroBolhaTs=agora;
+    bolha('zeus','Erro na etapa '+ultimoErro.etapa+': '+ultimoErro.nome+
+      (ultimoErro.detalhe?' — '+ultimoErro.detalhe:'')+
+      (ultimoErro.tentou?'. Tentei em seguida: '+ultimoErro.tentou+'.':''));
+    return ultimoErro;
+  }
+  window.__zeusFixRegistrarErro=registrarErro;
+  window.__zeusFixUltimoErro=function(){return ultimoErro;};
+  function textoUltimoErro(){
+    if(!ultimoErro)return 'Nenhum erro registrado aqui ainda. Se algo falhar, eu mostro na tela na hora.';
+    return 'O último erro foi na etapa '+ultimoErro.etapa+': '+ultimoErro.nome+
+      (ultimoErro.detalhe?', '+ultimoErro.detalhe:'')+
+      (ultimoErro.tentou?'. Eu tentei em seguida: '+ultimoErro.tentou+'.':'.');
+  }
+  window.__zeusFixTextoUltimoErro=textoUltimoErro;
   /* v35 (print 20:30 clima): resposta ja na bolha mas avatar preso em
      'trabalhando no computador' e sem ler. Ao entregar resposta final:
      limpar estado pensando/trabalhando na hora. */
@@ -351,6 +381,23 @@
      servidor. Sem parear, silencio + texto na tela (nunca a voz
      feminina/desconhecida do aparelho). */
   var filaTts=[], tocandoTts=false, ultimoTts='', ultimoTtsTs=0, ultimoTtsTocouTs=0, cacheTts={};
+  /* v62 RAIZ voz muda (Danilo 20/12 11:12, v61): falando() era
+     tocandoTts, ou seja "aceitei a fala e estou baixando o /tts".
+     O barge-in por NIVEL (musica do Spotify na caixa, ambiente, a
+     propria voz dele terminando) media o eco nesse janela sem som
+     nenhum, passava do limiar e calarTudo() matava a fila ANTES do
+     primeiro som; a vigia ja tinha marcado a bolha como falada e o
+     dedupe guardava o texto: resposta rapida escrita, voz zero, sem
+     aviso e sem retry. Agora nivel so cala som AUDIVEL de verdade,
+     fetch tem timeout, fallback mudo avisa falha e Donato repete, e
+     fala que nunca soou nao fica marcada como falada. */
+  var fallbackAudivel=false, filaTtsDesde=0, falaAceitaTexto='';
+  function falandoAudivel(){
+    var a=document.getElementById('vozPlayer');
+    if(a&&!a.paused&&!a.ended&&a.currentTime>0)return true;
+    return fallbackAudivel;
+  }
+  window.__zeusFixFalandoAudivel=falandoAudivel;
   /* v50 textoPendenteFala declarado no topo, persistido no aparelho */
   var textoFalando='', geracaoTts=0; /* v31 barge-in: texto atual p/ separar eco da voz do Danilo */
   /* v58 persona: fala natural despojada do Olimpo, sem template
@@ -382,10 +429,12 @@
        tambem e repeticao, senao fala dobrada ou dedupe mata a boa */
     var normTts=function(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bdanilo\b/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();};
     var nTxt=normTts(txt), nUlt=normTts(ultimoTts);
+    var filaTravada=tocandoTts&&filaTtsDesde&&agora-filaTtsDesde>9000&&ultimoTtsTocouTs<ultimoTtsTs;
+    if(filaTravada){telemetria('tts_fila_travada_reset');geracaoTts++;filaTts=[];tocandoTts=false;textoFalando='';ultimoTts='';ultimoTtsTs=0;}
     if(txt&&ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)&&(txt===ultimoTts||txt.indexOf(ultimoTts)>=0||ultimoTts.indexOf(txt)>=0||(nTxt&&nUlt&&(nTxt.indexOf(nUlt)>=0||nUlt.indexOf(nTxt)>=0)))){
       setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
     }
-    ultimoTts=txt; ultimoTtsTs=agora;
+    ultimoTts=txt; ultimoTtsTs=agora; falaAceitaTexto=txt;
     /* v24: fala por frases: primeira sai rapido, resto enfileira e
        le o texto TODO sem esperar gerar o audio inteiro. */
     /* v41 anti-lag REAL: corte duro por tamanho (antes 1a frase longa
@@ -400,12 +449,12 @@
     if(resto)pedacos.push(resto);
     if(pedacos.length>1){
       pedacos.forEach(function(ped,i){
-        filaTts.push({text:ped,bravo:!!u.bravo,
+        filaTts.push({text:ped,bravo:!!u.bravo,__zeusVigia:!!u.__zeusVigia,
           onstart:i===0?u.onstart:null,
           onend:i===pedacos.length-1?u.onend:null,
           onerror:(i===0||i===pedacos.length-1)?u.onerror:null});
       });
-    }else filaTts.push(u); if(tocandoTts)return; tocandoTts=true;
+    }else filaTts.push(u); if(tocandoTts)return; tocandoTts=true; filaTtsDesde=Date.now();
     var minhaGeracao=geracaoTts;
     (function proximo(){
       if(minhaGeracao!==geracaoTts)return; /* v31 calado: fila velha nao avanca */
@@ -424,12 +473,47 @@
       avisarStart();
       var avancou=false;
       function avancar(){if(avancou||minhaGeracao!==geracaoTts)return;avancou=true;proximo();}
+      /* v62: os dois caminhos falharam = guarda a fala pro proximo
+         toque (liberarAudio fala sozinho) e avisa; nunca termina so
+         escrito em silencio. */
+      function falharDeVez(motivo,erro){
+        ultimoTts='';ultimoTtsTs=0;
+        guardarFalaPendente(String(u&&u.text||atual.text||''));
+        playerDesbloqueado=false; /* proximo gesto destrava de novo */
+        avisarFalhaVoz(motivo);
+        /* v62 onerror na previa vira blocked()->"toca no telefoninho
+           pra eu falar" mesmo depois de ele ja ter tocado/falado.
+           Falha ja foi avisada+guardada aqui: previa recebe onend;
+           so a vigia (retry proprio) recebe onerror. */
+        if(atual.__zeusVigia&&atual.onerror)atual.onerror(erro||{error:'tts'});
+        else if(atual.onend)atual.onend({});
+        avancar();
+      }
+      /* v62: fallback do aparelho que nao comeca (synth mudo do
+         WKWebView) nao conta como falado: Donato de novo 1x, depois
+         pendente+aviso. */
+      function tentarFallback(){
+        return falarAparelho(atual.text,atual.bravo,function(){
+          if(atual.onend)atual.onend({});avancar();
+        },function(){
+          if((atual.__retry62||0)<1){atual.__retry62=(atual.__retry62||0)+1;
+            telemetria('fallback_mudo_retry_donato');
+            setTimeout(function(){if(minhaGeracao!==geracaoTts)return;
+              filaTts.unshift(atual);proximo();},300);return;}
+          falharDeVez('Nao consegui falar agora, Danilo: a voz do servidor e a do aparelho falharam. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'fallback-mudo'});
+        });
+      }
       var chaveCache=String(atual.text||'');
       function baixarTts(txt){
         if(cacheTts[txt])return Promise.resolve(cacheTts[txt]);
+        var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+        var timerCtrl=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},6000):null;
         return fetch(url()+'/tts',{method:'POST',
           headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+          signal:ctrl?ctrl.signal:undefined,
           body:JSON.stringify({texto:txt,bravo:!!atual.bravo})})
+        .then(function(r){if(timerCtrl)clearTimeout(timerCtrl);return r;},
+              function(e){if(timerCtrl)clearTimeout(timerCtrl);throw e;})
         .then(function(r){if(!r.ok){var e=new Error('tts '+r.status);e.status=r.status;throw e;}return r.blob();})
         .then(function(b){if(!b||!b.size)throw new Error('tts vazio');cacheTts[txt]=b;return b;});
       }
@@ -456,26 +540,26 @@
         setTimeout(function(){
           if(tocou||avancou||minhaGeracao!==geracaoTts)return;
           if(a.currentTime>0&&!a.paused){tocou=true;return;}
-          ultimoTts='';ultimoTtsTs=0;
-          if(falarAparelho(atual.text,atual.bravo,function(){
-               if(atual.onend)atual.onend({});avancar();}))return;
-          avisarFalhaVoz('Nao consegui falar agora, Danilo: o audio nao comecou a tocar no aparelho. A resposta esta escrita aqui em cima.');if(atual.onerror)atual.onerror({error:'nao-tocou'});avancar();
+          registrarErro('tocar no player','audio-nao-comecou','o player aceitou mas nenhum som saiu em 2,6s','a voz masculina pt-BR do aparelho');
+          if(tentarFallback())return;
+          falharDeVez('Nao consegui falar agora, Danilo: o audio nao comecou a tocar no aparelho. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'nao-tocou'});
         },2600); /* v49 play() no iOS pode demorar a comecar; 900ms matava fala boa e avancava a fila */
         comVozPlayerInterno(function(){a.onerror=function(){
-          if(falarAparelho(atual.text,atual.bravo,function(){
-               if(atual.onend)atual.onend({});avancar();}))return;
-          avisarFalhaVoz('Nao consegui falar agora, Danilo: o audio falhou no aparelho. A resposta esta escrita aqui em cima.');if(atual.onerror)atual.onerror({error:'tts'});avancar();};});
-        var p=comVozPlayerInterno(function(){return a.play();}); if(p&&p.catch)p.catch(function(e){telemetria('tts_play_rejeitado',(e&&e.name)||'play');ultimoTts='';ultimoTtsTs=0;
-          if(falarAparelho(atual.text,atual.bravo,function(){
-               if(atual.onend)atual.onend({});avancar();}))return;
-          avisarFalhaVoz('Nao consegui falar agora, Danilo: o aparelho barrou o audio. Aperta o telefoninho que eu tento de novo.');if(atual.onerror)atual.onerror({error:'play'});avancar();});
+          if(tentarFallback())return;
+          falharDeVez('Nao consegui falar agora, Danilo: o audio falhou no aparelho. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'tts'});};});
+        var p=comVozPlayerInterno(function(){return a.play();}); if(p&&p.catch)p.catch(function(e){telemetria('tts_play_rejeitado',(e&&e.name)||'play');
+          registrarErro('tocar no player',(e&&e.name)||'play','o iPhone pode estar bloqueando a fala fora do gesto de toque','a voz masculina pt-BR do aparelho');
+          if(tentarFallback())return;
+          falharDeVez('Nao consegui falar agora, Danilo: o aparelho barrou o audio. Aperta o telefoninho que eu tento de novo.',{error:'play'});});
       })
       .catch(function(e){telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
+        registrarErro('gerar audio no servidor',e&&e.status?('HTTP '+e.status):((e&&e.name)||'rede'),
+          e&&e.status===403?'a ligacao com o servidor venceu e precisa parear de novo':'o servidor nao entregou o audio da minha voz',
+          'a voz masculina pt-BR do aparelho');
         /* v39: 403/rede/5xx nao e mais silencio: fala ja na voz do
            aparelho e, se for 403, reparea em paralelo (sem refalar
            dobrado depois: pendente so se o fallback tambem falhar). */
-        var falouFallback=falarAparelho(atual.text,atual.bravo,function(){
-          if(atual.onend)atual.onend({});avancar();});
+        var falouFallback=tentarFallback();
         if(e&&e.status===403){
           /* v50 403 nao queima retry com token morto: guarda a fala,
              abre repareamento e fala sozinho ao parear */
@@ -489,8 +573,7 @@
           setTimeout(function(){if(minhaGeracao!==geracaoTts)return;
             filaTts.unshift(atual);proximo();},350*atual.__retry41);return;}
         if(!falouFallback){
-          avisarFalhaVoz('Nao consegui falar agora, Danilo: a voz do servidor falhou e nao achei voz masculina pt-BR no aparelho. A resposta esta escrita aqui em cima.');
-          if(atual.onerror)atual.onerror({error:'tts',status:e&&e.status});avancar();}});
+          falharDeVez('Nao consegui falar agora, Danilo: a voz do servidor falhou e nao achei voz masculina pt-BR no aparelho. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'tts',status:e&&e.status});}});
     })();
   }
   /* v27 UMA VOZ SO: clipe gravado da previa (assets/voz-*.mp3, nem
@@ -508,11 +591,15 @@
     },200);
   });
   var speakOrig=null;
-  function falarAparelho(texto,bravo,aoTerminar){
+  function falarAparelho(texto,bravo,aoTerminar,aoFalhar){
     /* v39 fallback: TTS servidor falhou/nao tocou -> voz do aparelho
        pt-BR grave, volume cheio, alto-falante. Nunca mudo. */
     var chamou=false;
-    function terminar(){if(!chamou){chamou=true;if(aoTerminar)aoTerminar();}}
+    function terminar(){if(!chamou){chamou=true;fallbackAudivel=false;if(aoTerminar)aoTerminar();}}
+    function falhar(){if(!chamou){chamou=true;fallbackAudivel=false;
+      telemetria('fallback_nao_comecou');
+      registrarErro('voz do aparelho','synth-nao-comecou','a voz masculina pt-BR aceitou e nao comecou a falar','gerar o audio no servidor de novo');
+      if(aoFalhar)aoFalhar();else if(aoTerminar)aoTerminar();}}
     try{
       if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
@@ -525,22 +612,30 @@
       var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
       var masc=vozes.filter(function(v){return !v.__zeusFake&&/^pt[-_]BR$/i.test(String(v.lang||'').trim())&&/felipe|ant[oô]nio|daniel|ricardo|jorge|jo[aã]o|lucas|thiago|tiago|fernando|carlos|paulo|rafael|bruno|diego|andr[eé]|marcos|rodrigo|vin[ií]cius|gabriel|pedro|miguel|arthur|bernardo|heitor|davi|lorenzo|joaquim|luciano|male|homem|masculin/i.test(v.name||'')&&!/luciana|francisca|thalita|maria|ana|joana|catarina|fernanda|juliana|camila|vit[oó]ria|google portugu[eê]s|female|mulher|feminin/i.test(v.name||'');})[0]; /* v52 lista MALE da previa restaurada, lang pt-BR exato: feminina/pt-PT nunca */
       if(!masc){telemetria('fallback_sem_masculina',vozes.map(function(v){return v.name+'/'+v.lang;}).join(',').slice(0,80));
+        registrarErro('voz do aparelho','sem-voz-masculina-pt-BR','o aparelho nao entregou voz masculina pt-BR pra reserva','gerar o audio no servidor de novo',false);
         /* v51 WKWebView: getVoices() vazio no 1o uso nao e ausencia de
            voz; espera voiceschanged 1,2s e tenta 1x (antes: mudo seco) */
         if(!window.__zeusVozEsperou){window.__zeusVozEsperou=true;
           var tentou=false;
           var retry=function(){if(tentou)return;tentou=true;
-            if(!falarAparelho(texto,bravo,aoTerminar))terminar();};
+            if(!falarAparelho(texto,bravo,aoTerminar,aoFalhar))falhar();};
           try{window.speechSynthesis.onvoiceschanged=retry;}catch(e){}
           setTimeout(retry,1200); return true;}
         return false;}
       u.voice=masc; telemetria('fallback_voz',masc.name+'/'+masc.lang);
       var comecou=false;
-      u.onstart=function(){comecou=true;};
-      u.onend=terminar; u.onerror=function(){if(!comecou)avisarFalhaVoz('Nao consegui falar agora, Danilo: a voz masculina pt-BR do aparelho nao comecou. A resposta esta escrita aqui em cima.');terminar();};
-      speakOrig(u);
+      u.onstart=function(){comecou=true;fallbackAudivel=true;ultimoTtsTocouTs=Date.now();};
+      u.onend=terminar; u.onerror=function(){if(!comecou)falhar();else terminar();};
+      (window.__zeusFixSpeakOrig||speakOrig)(u); /* v62 original exposto: diagnostico/teste trocam sem recursao */
       try{if(window.speechSynthesis.resume)window.speechSynthesis.resume();}catch(e){}
-      setTimeout(function(){if(!comecou&&!chamou){try{if(window.speechSynthesis.resume)window.speechSynthesis.resume();}catch(e){}}},1200);
+      /* v62 synth aceitou e ficou mudo (fila engolida do WKWebView):
+         resume 1x; nao comecou em 1,8s = falha de verdade, quem
+         chamou tenta o outro caminho automaticamente. */
+      setTimeout(function(){if(!comecou&&!chamou){try{if(window.speechSynthesis.resume)window.speechSynthesis.resume();}catch(e){}}},700);
+      setTimeout(function(){if(!comecou&&!chamou){
+        seguro('fallback-mudo-cancel',function(){window.__zeusFixPermitirCancel=true;
+          try{window.speechSynthesis.cancel();}finally{window.__zeusFixPermitirCancel=false;}});
+        falhar();}},1800);
       setTimeout(terminar,4000+String(texto||'').length*110);
       return true;
     }catch(e){return false;}
@@ -590,7 +685,15 @@
   function calarTudo(){
     /* v31 barge-in imediato: sem isto tocandoTts ficava true ate o
        timeout da fila (4s+) e o interim seguia bloqueado apos calar */
-    geracaoTts++; filaTts=[]; tocandoTts=false; textoFalando='';
+    /* v62: calou antes de qualquer som sair = a fala nao aconteceu;
+       desmarca dedupe/vigia pra resposta nao morrer escrita calada */
+    if((tocandoTts||filaTts.length)&&ultimoTtsTocouTs<ultimoTtsTs&&!falandoAudivel()){
+      telemetria('calar_antes_do_som');
+      ultimoTts='';ultimoTtsTs=0;
+      if(vigiaGlobalTxt&&(vigiaGlobalTxt===falaAceitaTexto||falaAceitaTexto.indexOf(vigiaGlobalTxt.slice(0,40))>=0))
+        vigiaGlobalTxt='';
+    }
+    geracaoTts++; filaTts=[]; tocandoTts=false; textoFalando=''; fallbackAudivel=false;
     seguro('calar',function(){window.__zeusFixPermitirCancel=true;try{if(window.speechSynthesis)window.speechSynthesis.cancel();}finally{window.__zeusFixPermitirCancel=false;}});
     seguro('calar-audio',function(){
       var a=document.getElementById('vozPlayer');
@@ -608,6 +711,7 @@
     var dentro=palavras.filter(function(w){return ref.indexOf(w)>=0;}).length;
     return dentro/palavras.length>=0.6;
   }
+  window.__zeusFixCalarTudo=calarTudo;
   window.__zeusFixEhEco=ehEco;
   function falando(){
     var a=document.getElementById('vozPlayer');
@@ -643,7 +747,7 @@
     seguro('falar-jarvis',function(){
       if(texto&&'speechSynthesis' in window&&window.SpeechSynthesisUtterance){
         var u=new SpeechSynthesisUtterance(texto); u.bravo=!!bravo;
-        if(aoFalhar){var chamou=false;u.onerror=function(){if(!chamou){chamou=true;aoFalhar();}};}
+        if(aoFalhar){u.__zeusVigia=true;var chamou=false;u.onerror=function(){if(!chamou){chamou=true;aoFalhar();}};}
         window.speechSynthesis.speak(u);}
       else if(aoFalhar)aoFalhar();
     });
@@ -657,13 +761,23 @@
   seguro('vigia-global-fala',function(){
     setInterval(function(){
       seguro('vigia-global-tick',function(){
+        /* v62 status preso em "toca no telefoninho pra eu falar"
+           depois do toque/fala: destrava a tela, fala segue pela fila */
+        if(audioLiberado){
+          var stEl=document.getElementById('statusText');
+          if(stEl&&/toca no telefoninho pra eu falar/i.test(stEl.textContent||'')){
+            stEl.textContent='te esperando';
+            var phEl=document.getElementById('phone');
+            if(phEl&&phEl.classList&&phEl.classList.remove)phEl.classList.remove('need-tap');
+          }
+        }
         var chat=document.getElementById('chat'); if(!chat||!chat.querySelectorAll)return;
         var msgs=chat.querySelectorAll('.msg.zeus'); if(!msgs.length)return;
         var txt=String(msgs[msgs.length-1].textContent||'').trim();
         if(!vigiaGlobalInit){vigiaGlobalInit=true;vigiaGlobalTxt=txt;return;} /* nao le historico ao abrir */
         if(!txt||txt===vigiaGlobalTxt)return;
         if(/^um instante/i.test(txt))return; /* espera final, sem marcar */
-        if(/^Nao consegui falar agora|^Minha voz caiu/.test(txt)){vigiaGlobalTxt=txt;return;} /* v50 aviso de falha nao vira loop de fala */
+        if(/^Nao consegui falar agora|^Minha voz caiu|^Erro na etapa/.test(txt)){vigiaGlobalTxt=txt;return;} /* v50/v62 aviso de falha nao vira loop de fala */
         if(txt!==vigiaUltimoVisto){vigiaUltimoVisto=txt;vigiaFalhas=0;}
         vigiaGlobalTxt=txt; limparPensando();
         if(Date.now()>spotifySilencioAte&&!/spotify/i.test(txt.slice(0,40))){
@@ -848,7 +962,13 @@
     var n=semAcento(texto);
     /* v50 ditado erra Slack -> Snapchat/slaque (Danilo 19/12 18:08):
        trata como Slack, a confirmacao na tela diz Slack #zeus */
-    return /\b(slack|snapchat|slaque|slacke|slec|islaque|eslaque)\b/.test(n)&&/\b(manda|mandar|mande|envia|enviar|envie|posta|postar|poste|escreve|escrever|escreva|avisa|avisar|avise|fala|falar)\b/.test(n);
+    if(/\b(slack|snapchat|slaque|slacke|slec|islaque|eslaque)\b/.test(n)&&/\b(manda|mandar|mande|envia|enviar|envie|posta|postar|poste|escreve|escrever|escreva|avisa|avisar|avise|fala|falar)\b/.test(n))return true;
+    /* v62 Danilo 11:14: "Manda uma msg para o Muse que sua voz nao
+       voltou" nao tem a palavra Slack e caia em conversa generica.
+       Acao+mensagem+destino da equipe = Slack, sem palavra magica. */
+    return /\b(manda|mandar|mande|envia|enviar|envie|avisa|avisar|avise)\b/.test(n)
+      &&/\b(msg|mensagem|recado|aviso)\b/.test(n)
+      &&/\b(muse|equipe|canal|grupo)\b/.test(n);
   }
   window.__zeusFixEhSlackEnviar=ehSlackEnviar;
   /* v59 METODO LINGUISTICO (prints Grok/Gemini cobrados 20/12 00:42;
@@ -865,9 +985,9 @@
     function tem(re){return re.test(n)?1:0;}
     var esc={
       slack: 3*tem(/\b(slack|snapchat|slaque|slacke|slec|islaque|eslaque)\b/)
-        +2*tem(/\b(equipe|canal|grupo)\b/)
+        +2*tem(/\b(equipe|canal|grupo|muse)\b/)
         +2*tem(/\b(manda|mandar|mande|envia|enviar|envie|posta|postar|avisa|avisar|avise|fala pra|falar pra|diz pra|dizer pra|escreve|escrever)\b/)
-        +1*tem(/\b(mensagem|recado|aviso)\b/),
+        +1*tem(/\b(msg|mensagem|recado|aviso)\b/),
       musica: 3*tem(/\b(spotify|playlist|curtidas?)\b/)
         +2*tem(/\b(toque|toca|tocar|poe|poem|coloca|bota|quero ouvir|ouvir|escutar)\b/)
         +2*tem(/\b(musicas?|sertanejas?|modao|album|cd|artista)\b/)
@@ -890,20 +1010,63 @@
     return {tipo:tipo,pontos:melhor,etapas:etapas,escores:esc};
   }
   window.__zeusFixIntencaoSentido=intencaoSentido;
+  function extrairMensagemSlack(texto){
+    var t=String(texto||'').trim();
+    var m=t.match(/\bdizendo(?:\s+que)?\s*:?\s*(.+)$/i);
+    if(m)return m[1].trim();
+    m=t.match(/:\s*(.+)$/);
+    if(m&&/slack|msg|mensagem/i.test(t.slice(0,m.index)))return m[1].trim();
+    m=t.match(/\b(?:msg|mensagem|recado|aviso)\b[^]*?\bque\s+(.+)$/i);
+    if(m)return m[1].trim();
+    m=t.match(/\b(?:avisa|avisar|avise)\b[^]*?\bque\s+(.+)$/i);
+    if(m)return m[1].trim();
+    return '';
+  }
+  window.__zeusFixExtrairMensagemSlack=extrairMensagemSlack;
   function normalizarSlack(texto){
-    return String(texto||'').replace(/\b(snapchat|slaque|slacke|slec|islaque|eslaque)\b/gi,'Slack');
+    var t=String(texto||'').replace(/\b(snapchat|slaque|slacke|slec|islaque|eslaque)\b/gi,'Slack');
+    /* v62 servidor so executa com a palavra Slack + "dizendo:"; a
+       frase natural do Danilo vira comando explicito aqui, com a
+       mensagem dele intacta depois do "que". */
+    var msg=extrairMensagemSlack(t);
+    if(msg&&!/\bdizendo\b/i.test(t))
+      return 'Manda uma mensagem no Slack #zeus dizendo: '+msg;
+    if(msg&&!/slack/i.test(t))
+      return 'Manda uma mensagem no Slack #zeus dizendo: '+msg;
+    return t;
   }
   window.__zeusFixNormalizarSlack=normalizarSlack;
   function executarSlack(texto){
     var cmd=normalizarSlack(texto);
-    conversaServidor(cmd,20000).then(function(r){
+    /* v62 /comando devolve acao+ts do Slack; /conversa apagava a
+       prova e a confirmacao virava palavra sem lastro. */
+    var busca=fetch(url()+'/comando',{method:'POST',
+      headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+      body:JSON.stringify({texto:cmd})})
+      .then(function(r){
+        if(r.status===403)return {erro403:true};
+        return r.ok?r.json():null;})
+      .catch(function(){return null;});
+    var teto=new Promise(function(res){setTimeout(function(){res(null);},20000);});
+    Promise.race([busca,teto]).then(function(r){
       if(r&&r.erro403){
         guardarSlackPendente(cmd);
+        registrarErro('mandar no Slack','HTTP 403','a ligacao com o servidor venceu','guardar o pedido e mandar sozinho ao parear',false);
         var aviso403='Guardei seu pedido do Slack, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu mando na hora, sem voce repetir.';
         bolha('zeus',aviso403); falarJarvis(aviso403);
         status('te esperando'); return;
       }
-      var resp=(r&&r.resposta)?r.resposta:'Nao consegui falar com meu servidor agora, Danilo. Nao mandei nada no Slack.';
+      if(!(r&&r.acao==='slack_enviar'&&r.ts))
+        registrarErro('mandar no Slack',(r&&r.acao)||'rede/servidor',
+          (r&&r.resposta)||'o servidor nao confirmou o envio com prova',
+          'guardar a verdade na tela, sem fingir que mandei',false);
+      var resp;
+      if(r&&r.acao==='slack_enviar'&&r.ts)
+        resp=r.resposta; /* prova: servidor confirmou com ts do Slack */
+      else if(r&&r.resposta)
+        resp=r.resposta; /* verdade do servidor: sem token/canal/erro */
+      else
+        resp='Nao consegui falar com meu servidor agora, Danilo. Nao mandei nada no Slack.';
       bolha('zeus',resp); falarJarvis(resp); status('te esperando');
     });
   }
@@ -926,6 +1089,31 @@
       }
       executarSlack(cmdSlack);
       return;
+    }
+    /* v62 metodo Gemini no caminho que Danilo testa: intencao pelo
+       sentido executa/responde curto e natural ANTES de conversa
+       generica do servidor/previa. Grok nao localizado: nao inventa. */
+    var nRoteia=semAcento(texto);
+    if(/\bqual (foi )?o erro\b|\bo que falhou\b|\bqual erro\b/.test(nRoteia)){
+      var respErro=textoUltimoErro();
+      bolha('zeus',respErro); falarJarvis(respErro); status('te esperando'); return;
+    }
+    if(/sua voz nao voltou|voce nao (ta|esta) falando|nao (to|estou) ouvindo (sua|a) voz|voz nao (sai|voltou)/.test(nRoteia)){
+      ultimoTopico='voz'; ultimoTopicoTs=Date.now();
+      var respVoz=ultimoErro?('Eu sei. '+textoUltimoErro()+' Vou tentar falar esta resposta agora.')
+        :'Eu sei, a voz nao saiu. Vou tentar falar esta resposta agora e, se falhar, mostro o erro aqui na tela.';
+      bolha('zeus',respVoz); falarJarvis(respVoz); status('te esperando'); return;
+    }
+    if(/(volume|sua voz|fala mais alto)/.test(nRoteia)&&/(sua voz|volume da (sua )?voz|fala mais alto)/.test(nRoteia)){
+      ultimoTopico='voz'; ultimoTopicoTs=Date.now();
+      seguro('volume-voz-max',function(){
+        try{localStorage.setItem('zeusVozVolume','100');}catch(e){}
+        try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+        var a=document.getElementById('vozPlayer');
+        if(a)comVozPlayerInterno(function(){a.volume=1;a.muted=false;});
+      });
+      var respVol='Pronto, minha voz tá no máximo, cem por cento.';
+      bolha('zeus',respVol); falarJarvis(respVol); status('te esperando'); return;
     }
     var calc=null;
     seguro('calc',function(){calc=calcular(texto);});
@@ -996,7 +1184,8 @@
     if(pareado()&&!intentLocal(texto)){
       conversaServidor(texto).then(function(r){
         if(r&&r.resposta){
-          bolha('zeus',r.resposta); falarJarvis(r.resposta); status('te esperando');
+          var respNatural=humanizarFala(r.resposta);
+          bolha('zeus',respNatural); falarJarvis(respNatural); status('te esperando');
         }else viaPrevia();
       });
     }else viaPrevia();
@@ -1261,7 +1450,7 @@
       timer=setInterval(function(){
         if(!gravando){clearInterval(timer);timer=null;return;}
         var agora=Date.now();
-        if(falando()&&auto){
+        if(falandoAudivel()&&auto){ /* v62 nivel so cala som real, nao fetch */
           if(nivel>0.028) /* v34 barge-in imediato */{if(!altoDesde)altoDesde=agora;
             if(agora-altoDesde>60){calarTudo();mostrarInterim('…');altoDesde=0;falandoAgora=true;utteranceAtiva=true;inicioFala=agora;ultimoSom=agora;buffer=preRoll.slice();bufferAmostras=0;buffer.forEach(function(p){bufferAmostras+=p.length;});preRoll=[];
               status('ouvindo você… pode falar');}}
@@ -1363,7 +1552,7 @@
         var d=ev.inputBuffer.getChannelData(0), soma=0;
         for(var i=0;i<d.length;i++)soma+=d[i]*d[i];
         var nivel=Math.sqrt(soma/d.length), agora=Date.now();
-        if(!falando()){bargeAltoDesde=0;bargeEco=0;bargeEcoAte=0;return;}
+        if(!falandoAudivel()){bargeAltoDesde=0;bargeEco=0;bargeEcoAte=0;return;} /* v62 musica/ambiente nao mata fala baixando */
         if(!bargeEcoAte){bargeEcoAte=agora+400;bargeEco=nivel;}
         else if(agora<bargeEcoAte){bargeEco=Math.max(bargeEco,nivel);return;}
         var limiar=Math.max(0.025,bargeEco*1.8); /* v34 cala na hora */
@@ -1645,7 +1834,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=61;
+  var ZEUS_FIX_VERSAO=62;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1779,6 +1968,7 @@
     }else{setInterval(function(){tick();},50);tick();}
     window.__zeusFixAvatarEstado=estadoAtual;
     window.__zeusFixAvatarV61={tick:tick,mouthLevel:function(){return mouthLevel;}};
+    window.__zeusFixAvatarV62=window.__zeusFixAvatarV61;
   });
   seguro('trade-real',function(){
     /* v28 nunca mostrar numero da previa: apaga ate o painel real chegar */
@@ -2147,8 +2337,17 @@
       var prov=CONN_OAUTH[nome];
       var pronta=connOAuthUrl[prov];
       if(pronta&&Date.now()-pronta.ts<8*60*1000){location.href=pronta.url;return;} /* v48 1 clique direto pagina oficial login/senha la */
-      /* folha JA, sem esperar rede: clique sempre age visivel */
-      folhaComLinkOficial(nome,'Conferindo no meu servidor se a autorização automática do '+nome+' já está pronta…');
+      /* folha JA, sem esperar rede: clique sempre age visivel.
+         Iris e1208301 20/12: durante a conferencia NENHUM link de login solto
+         (Danilo caiu no login do TikTok sem retorno + popup bloqueado).
+         Botao travado ate o servidor dizer: autoriza ou folha verdade. */
+      abrirFolhaConector(nome);
+      seguro('conector-conferindo',function(){
+        var notaC=document.getElementById('loginPreviewNote');
+        if(notaC)notaC.textContent='Conferindo no meu servidor se a autorização automática do '+nome+' já está pronta…';
+        var btnC=document.getElementById('loginConfirmBtn');
+        if(btnC){btnC.removeAttribute('href');btnC.textContent='Conferindo…';}
+      });
       fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
         .then(function(r){return r.ok?r.json():null;})
         .then(function(d){
@@ -2162,9 +2361,16 @@
             feedbackConector(nome,nome+' pronto: toca em Autorizar');
             return;
           }
+          registrarErro('autorizacao do conector',nome,(d&&d.passo)||'falta registrar o app Zeus uma vez','mostrar a verdade na folha, sem mandar logar a toa',false);
           abrirFolhaConector(nome);var notaF=document.getElementById('loginPreviewNote');if(notaF)notaF.textContent=(d&&d.passo)?d.passo:'Falta registrar o app Zeus no '+nome+' uma vez; só logar lá não me dá acesso e eu não finjo conectado.';var btnF=document.getElementById('loginConfirmBtn');if(btnF)btnF.textContent='Entendido';
         }).catch(function(){
-          folhaComLinkOficial(nome,'Não consegui falar com meu servidor agora, Danilo. Toca abaixo pra abrir a página oficial do '+nome+' e logar lá.');
+          /* Iris e1208301 20/12: sem servidor, verdade — nunca login solto sem retorno */
+          registrarErro('autorizacao do conector',nome,'nao consegui falar com meu servidor','mostrar a verdade na folha, sem mandar logar a toa',false);
+          abrirFolhaConector(nome);
+          var notaE=document.getElementById('loginPreviewNote');
+          if(notaE)notaE.textContent='Não consegui falar com meu servidor agora, Danilo. Não vou te mandar logar no '+nome+' à toa: sem a autorização voltar pro Zeus, logar lá não conecta nada. Tenta de novo daqui a pouco.';
+          var btnE=document.getElementById('loginConfirmBtn');
+          if(btnE){btnE.removeAttribute('href');btnE.textContent='Entendido';}
         });
       return;
     }
@@ -2172,6 +2378,12 @@
     abrirFolhaConector(nome);
   }
   window.__zeusFixNavegarConector=navegarConector;
+  /* Iris e1208301 20/12: voltou da pagina oficial = status atualiza sozinho */
+  seguro('conectores-volta',function(){
+    window.addEventListener('focus',function(){atualizarConectores();});
+    document.addEventListener('visibilitychange',function(){
+      if(!document.hidden)atualizarConectores();});
+  });
   seguro('conectores-cliques',function(){
     window.addEventListener('click',function(ev){
       seguro('conector-clique',function(){
