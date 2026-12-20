@@ -1191,7 +1191,7 @@
     toqi:['toqui','toquei'],hermes:['ermes','hermis'],demeter:['demete','demetria'],
     orfeu:['orfeo','orfe'],iris:['iriz'],slack:['slaque','slacke','slec','islaque','eslaque','snapchat'],
     spotify:['spotfy','espotifai','spotifai','spotifi'],ipatinga:['patinga','ipatinga'],
-    zeus:['zeuz'],claudio:['claudinho'],muse:['muzi','miuse']};
+    zeus:['zeuz'],claudio:['claudinho'],muse:['muzi','miuse'],tiktok:['tiquetogue','tictoc']};
   var PALAVRAS_COMUNS={manda:1,mandar:1,mensagem:1,equipe:1,canal:1,grupo:1,tempo:1,clima:1,volume:1,musica:1,toca:1,pula:1,hoje:1,amanha:1,ontem:1,cheguei:1,erro:1,voz:1,fala:1,quero:1,pode:1,isso:1,aquilo:1,ele:1,ela:1,eles:1};
   function chaveFonetica(w){
     return semAcento(w).replace(/ph/g,'f').replace(/y/g,'i').replace(/k/g,'c')
@@ -1273,15 +1273,26 @@
     var ambiguoPronome=/\b(isso|aquilo|ele|ela|eles|elas)\b/.test(n)
       &&!/\b(slack|muse|equipe|canal|grupo|spotify|ipatinga)\b/.test(n);
     var mandaSemDestino=/\b(manda|mandar|mande|envia|enviar|avisa|avisar|avise)\b/.test(n)&&ambiguoPronome;
-    var pergunta='';
-    if(destrutiva&&ambiguoPronome)
+    var pergunta='',ambTipo='';
+    var ctxAmb=(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'';
+    if(/\b(curtidas?|likes?)\b/.test(n)&&!/\b(tiktok|tik tok|video|post|postagem|spotify|musicas?|toca|tocar|coloca|bota|poe|ouvir|escutar)\b/.test(n)&&ctxAmb!=='tiktok'&&ctxAmb!=='musica'){
+      ambTipo='curtidas';pergunta='Curtidas de onde, Danilo: 1) do teu vídeo no TikTok ou 2) tuas músicas curtidas no Spotify?';
+    }else if(/\bseguidores\b/.test(n)&&!/\b(tiktok|tik tok|instagram|insta)\b/.test(n)){
+      ambTipo='seguidores';pergunta='Seguidores de onde, Danilo: 1) TikTok ou 2) Instagram?';
+    }else if(/\b(volume|som)\b/.test(n)&&/\b(aumenta|aumentar|sobe|subir|baixa|baixar|diminui|diminuir)\b/.test(n)&&!/\b(spotify|musica|sua voz|tua voz|voz)\b/.test(n)&&ctxAmb!=='musica'&&ctxAmb!=='voz'){
+      ambTipo='volume';pergunta='Volume de quem, Danilo: 1) da minha voz ou 2) do Spotify?';
+    }else if(/^\s*(zeus[, ]*)?(pausa|para|continua)( isso| ai| essa)?\s*$/.test(n)&&ctxAmb!=='musica'){
+      ambTipo='pausa';pergunta='Pausar o quê, Danilo: 1) a música no Spotify ou 2) um vídeo?';
+    }
+    if(pergunta){}
+    else if(destrutiva&&ambiguoPronome)
       pergunta='Entendi que e pra apagar/pagar, mas nao o que. E 1) a ultima coisa da conversa ou 2) outra coisa que voce vai me dizer o nome? Nao faco nada ate voce confirmar.';
     else if(mandaSemDestino)
       pergunta='Entendi o recado, faltou o destino. E 1) mando no Slack pra equipe ou 2) deixo anotado aqui na conversa?';
     var conf=base.tipo==='conversa'?0.55:(base.pontos>=6?0.95:base.pontos>=5?0.9:0.8);
     conf=Math.min(conf,norm.confianca);
     return {intent:pergunta?'clarificacao':base.tipo,
-      entities:{destino:/\bslack\b/.test(n)?'slack':(/\bmuse|equipe\b/.test(n)?'equipe':null),
+      entities:{ambiguidade:ambTipo,original:texto,destino:/\bslack\b/.test(n)?'slack':(/\bmuse|equipe\b/.test(n)?'equipe':null),
         mensagem:extrairMensagemSlack(texto)},
       confidence:pergunta?0.45:conf,needs_clarification:!!pergunta,
       clarification_question:pergunta,normalized_text:n,correcoes:norm.correcoes,
@@ -1292,7 +1303,10 @@
     var n=semAcento(t);
     if(/sua voz|volume da (sua )?voz/.test(n))return false;
     if(/tiktok|tik tok|\bvideo\b/.test(n))return false; /* v79 curtidas do video TikTok nao e Spotify */
-    return /spotify|curtida|playlist|pasta de musica|toca\s|pausa|continua a musica|pula|proxima musica|troca a musica|musica anterior|volta a musica|volume/.test(n)||/^(zeus[, ]*)?(coloca|poe|bota|toca)\s+(as\s+|os\s+)?melhores\b/.test(n); /* v52 coloca as melhores Zeze... = playlist artista */
+    if(/\b(quantas?|quantos?)\b.*\b(curtidas?|likes?)\b/.test(n))return false; /* v82 pergunta de curtida nao toca nada */
+    return /spotify|playlist|pasta de musica|toca\s|bota\s|coloca\s|poe\s|solta o som|quero (ouvir|escutar)|passa essa|volta uma|para a musica|pausa a musica|continua a musica|pula|proxima musica|troca a musica|musica anterior|volta a musica/.test(n)
+      ||(/\bcurtidas?\b/.test(n)&&/\b(toca|tocar|coloca|bota|poe|ouvir|escutar|musicas?)\b/.test(n))
+      ||(/\bvolume\b/.test(n)&&/\b(spotify|musica)\b/.test(n))||/^(zeus[, ]*)?(coloca|poe|bota|toca)\s+(as\s+|os\s+)?melhores\b/.test(n); /* v52 coloca as melhores Zeze... = playlist artista */
   }
   window.__zeusFixEhSpotify=ehSpotify;
   var spotifySilencioAte=0;
@@ -1469,7 +1483,7 @@
      Falhou/sem parear: cai no respondTo da previa, nada quebra. */
   function intentLocal(texto){
     var n=semAcento(texto);
-    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|tempo|temperatura|previsao|vai chover|dolar|euro|bitcoin|btc|cotacao/.test(n); /* v70 noticia fora do local: servidor busca e conta como amigo; previa crua/null nunca mais */
+    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|temperatura|previsao|vai chover|ta quente|ta frio|faz calor|faz frio|tamo ganhando|estamos ganhando|quanto falta pra meta|faltam quantos pra meta|entrou em alguma|tem alguma posicao|como ta a conta|dolar|euro|bitcoin|btc|cotacao/.test(n)||/\b(como|qual)\b.*\b(tempo|clima)\b/.test(n); /* v70 noticia fora do local: servidor busca e conta como amigo; previa crua/null nunca mais */
   }
   /* v65 Gemini pilares 1-2 no caminho vivo: janela curta (ultimas
      6 trocas) + topico ativo vao junto, so o relevante; correcao
@@ -1566,7 +1580,7 @@
         +2*tem(/\b(como|qual)\b.*\b(tempo|clima)\b/)
     };
     if(/sua voz|volume da (sua )?voz/.test(n))esc.musica=0;
-    esc.tiktok=3*tem(/\b(tiktok|tik tok)\b/)+2*tem(/\b(video|curtidas?|seguidores|postar|publicar|hypados?)\b/);
+    esc.tiktok=3*tem(/\b(tiktok|tik tok|tic toc)\b/)+2*tem(/\b(video|post|postagem)\b/)+2*tem(/\b(curtidas?|likes?|views|visualizacoes|seguidores|postar|publicar|hypados?|bombou)\b/);
     if(esc.tiktok>=3)esc.musica=0; /* v79 TikTok/video manda, Spotify so musica */
     /* v65 intencao() do classificador Gemini em JS vivo: sentido =
        acao+objeto+comparacao/lugar+contexto; palavra isolada nao
@@ -1593,14 +1607,16 @@
        baleia/mercado) + verbo de contar vai ao /conversa, nunca
        conversa fiada nem previa generica. */
     esc.noticia=3*tem(/\b(noticias?|manchete|novidades?)\b/)
-      +2*tem(/\b(baleia|usdt|tether|mercado|cripto|bitcoin|btc|etf|guerra|bolsa)\b/)
-      +2*tem(/\b(conta|contar|fala|falar|diz|dizer|rolou|aconteceu|hoje|agora)\b/);
+      +2*tem(/\b(baleia|usdt|tether|mercado|cripto|bitcoin|btc|etf|guerra|bolsa|mundo)\b/)
+      +2*tem(/\b(conta|contar|fala|falar|diz|dizer|rolou|aconteceu|pegando|rolando|atualiza|viu|mexeu|hoje|agora)\b/);
     if(esc.noticia<5)esc.noticia=0;
     /* contexto: follow-up curto ("e la?", "troca essa", "avisa eles")
        herda o topico ativo em vez de cair em conversa generica */
     if(ctx&&n.split(/\s+/).length<=6&&esc[ctx]!==undefined)esc[ctx]+=2;
     var tipo='conversa',melhor=0;
-    ['tiktok','github','google','slack','musica','clima','busca','foto','noticia'].forEach(function(k){if(esc[k]>melhor){melhor=esc[k];tipo=k;}});
+    esc.trade=3*tem(/\b(trade|saldo|posicao|meta)\b/)+2*tem(/\b(ganhando|perdendo|entrou|aberta|falta|faltam|conta|hoje|agora|como ta)\b/);
+    if(esc.trade<5)esc.trade=0;
+    ['tiktok','github','google','slack','musica','clima','busca','foto','noticia','trade'].forEach(function(k){if(esc[k]>melhor){melhor=esc[k];tipo=k;}});
     if(melhor<4)tipo='conversa';
     var etapas=(tipo==='musica'&&/\b(depois|em seguida|ai troca|e troca)\b/.test(n))?2:1;
     if(tipo!=='conversa'){ultimoTopico=tipo;ultimoTopicoTs=Date.now();}
@@ -1718,6 +1734,24 @@
     var analiseClaudio=analisarIntencao(texto);
     if(clarificacaoPendente){
       var respClar=semAcento(texto),pend=clarificacaoPendente;clarificacaoPendente=null;
+      if(pend.ambiguidade==='curtidas'){
+        if(/\b(1|primeira|tiktok|video)\b/.test(respClar)){executarConector('quantas curtidas tem meu ultimo video do TikTok?','tiktok');return;}
+        comandoSpotify('toca minhas curtidas no Spotify');return;
+      }
+      if(pend.ambiguidade==='seguidores'){
+        if(/\b(1|primeira|tiktok)\b/.test(respClar)){executarConector('quantos seguidores eu tenho no TikTok?','tiktok');return;}
+        var respInsta='Instagram eu ainda não leio seguidores por aqui, Danilo. Não vou inventar número.';
+        bolha('zeus',respInsta);falarJarvis(respInsta);status('te esperando');return;
+      }
+      if(pend.ambiguidade==='volume'){
+        if(/\b(1|primeira|voz|sua)\b/.test(respClar)){rotear('aumenta o volume da sua voz');return;}
+        comandoSpotify('aumenta o volume do Spotify');return;
+      }
+      if(pend.ambiguidade==='pausa'){
+        if(/\b(1|primeira|musica|spotify)\b/.test(respClar)){comandoSpotify('pausa a musica no Spotify');return;}
+        var respVid='Qual vídeo, Danilo? Me diz onde ele tá tocando que eu não mexo no escuro.';
+        bolha('zeus',respVid);falarJarvis(respVid);status('te esperando');return;
+      }
       if(/\b(1|primeira|slack|equipe)\b/.test(respClar)&&pend.mensagem){
         executarSlack('Manda uma mensagem no Slack #zeus dizendo: '+pend.mensagem);return;
       }
@@ -1728,7 +1762,8 @@
     }
     if(analiseClaudio.needs_clarification){
       clarificacaoPendente={mensagem:analiseClaudio.entities.mensagem
-        ||extrairMensagemSlack(texto),destrutiva:analiseClaudio.destrutiva};
+        ||extrairMensagemSlack(texto),destrutiva:analiseClaudio.destrutiva,
+        ambiguidade:analiseClaudio.entities.ambiguidade,original:texto};
       bolha('zeus',analiseClaudio.clarification_question);
       falarJarvis(analiseClaudio.clarification_question); status('te esperando'); return;
     }
@@ -2621,7 +2656,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=81;
+  var ZEUS_FIX_VERSAO=82;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -3163,8 +3198,23 @@
     return;
   }
   window.__zeusFixPrebuscarOAuth=prebuscarOAuth;
-  function navegarConector(nome){
+  function navegarConector(nome,confirmado){
     feedbackConector(nome,'Abrindo '+nome+'…');
+    /* v82 Iris: TikTok nao conectado NUNCA navega direto pro
+       authorize (conta errada na sessao = non_sandbox_target).
+       Primeiro toque abre a folha: Trocar conta + Conectar como
+       daniloemanuel175. Authorize so no toque confirmado. */
+    if(nome==='TikTok'&&!confirmado&&connConectado(nome)!==true){
+      abrirFolhaConector(nome);
+      seguro('tiktok-folha-conta',function(){
+        var notaT=document.getElementById('loginPreviewNote');
+        if(notaT)notaT.textContent='Confere a conta antes, Danilo: o Zeus só conecta como daniloemanuel175. Se o TikTok aqui dentro estiver em outra conta, toca Trocar conta, sai dela, volta e aí toca Conectar.';
+        var btnT=document.getElementById('loginConfirmBtn');
+        if(btnT){btnT.removeAttribute('href');btnT.textContent='Conectar como daniloemanuel175';}
+        garantirBotaoTrocarContaTikTok(nome);
+      });
+      return;
+    }
     if(CONN_OAUTH[nome]){
       var prov=CONN_OAUTH[nome];
       var pronta=connOAuthUrl[prov];
@@ -3253,7 +3303,7 @@
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           var p=connPendente||{nome:'',on:null};
           if(p.on===true){fecharFolhaConector();usarConector(p.nome);}
-          else if(p.on===false&&(CONN_OAUTH[p.nome]||CONN_OFICIAL[p.nome]))navegarConector(p.nome);
+          else if(p.on===false&&(CONN_OAUTH[p.nome]||CONN_OFICIAL[p.nome]))navegarConector(p.nome,true);
           else fecharFolhaConector();
           return;
         }
