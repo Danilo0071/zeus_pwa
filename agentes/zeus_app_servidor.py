@@ -344,6 +344,14 @@ def _oauth_rate(chave, limite=10, janela=600):
         return False
     hits.append(agora); _OAUTH_RL[chave] = hits
     return True
+def _oauth_inicio_permitido(pareado, chave):
+    # v75: clique do Danilo no app pareado NUNCA trava por limite
+    # (pre-busca/cliques/provas queimavam 10/600s e o TikTok dele
+    # caiu em 'Muitas tentativas' 15:22). Limite so pra abuso sem
+    # pareamento: 60 inicios/10min por provedor+IP.
+    if pareado:
+        return True
+    return _oauth_rate(chave, limite=60, janela=600)
 def _oauth_state(pid, seg):
     ts = str(int(time.time())); nonce = secrets.token_urlsafe(18)
     verifier = secrets.token_urlsafe(48) if OAUTH_PROVEDORES[pid].get("pkce") else ""
@@ -1339,7 +1347,7 @@ def _levantar_volume(audio):
 
 _TTS_CACHE = {}
 
-def sintetizar_jarvis(texto, bravo=False):
+def sintetizar_jarvis(texto, bravo=False, prioridade=False):
     # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
     chave_tts = hashlib.sha256(("v67-antonio|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
@@ -1363,7 +1371,7 @@ def sintetizar_jarvis(texto, bravo=False):
             raise voo[2]
         raise RuntimeError("tts dedupe timeout")
     try:
-        audio = _sintetizar_jarvis_sem_cache(texto, bravo)
+        audio = _sintetizar_jarvis_sem_cache(texto, bravo, prioridade)
     except Exception as e:
         voo[2] = e
         with _TTS_GATE:
@@ -1410,12 +1418,18 @@ _TTS_EM_VOO = {}              # chave -> [evento, audio, erro]
 _TTS_ESPACO_S = 0.9
 _TTS_COOLDOWN_S = 3.0
 
-def _tts_esperar_vez():
+def _tts_esperar_vez(prioridade=False):
     """Reserva o proximo comeco de sintese: no minimo _TTS_ESPACO_S
     entre comecos e nunca dentro do cooldown pos-falha. A espera
-    acontece fora do semaforo, sem travar quem ja esta sintetizando."""
+    acontece fora do semaforo, sem travar quem ja esta sintetizando.
+    v75 prioridade (1o pedaco da fala): comeca ja, empurrando os
+    demais; esperar espacamento/cooldown atrasava o 1o audio."""
     with _TTS_GATE:
         agora = time.monotonic()
+        if prioridade:
+            _TTS_PROXIMO_INICIO[0] = max(_TTS_PROXIMO_INICIO[0],
+                                         agora + _TTS_ESPACO_S)
+            return
         inicio = max(agora, _TTS_PROXIMO_INICIO[0], _TTS_COOLDOWN_ATE[0])
         _TTS_PROXIMO_INICIO[0] = inicio + _TTS_ESPACO_S
     espera = inicio - time.monotonic()
@@ -1427,7 +1441,7 @@ def _tts_registrar_falha():
         _TTS_COOLDOWN_ATE[0] = max(_TTS_COOLDOWN_ATE[0],
                                    time.monotonic() + _TTS_COOLDOWN_S)
 
-def _sintetizar_jarvis_sem_cache(texto, bravo=False):
+def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False):
     """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
     3 tentativas mesma voz, espera crescente fora do semaforo,
     timeout por tamanho. Falhou tudo: levanta com o erro exato."""
@@ -1448,7 +1462,7 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False):
     timeout_s = 8.0 + len(limpo) / 40.0
     ultimo_erro = None
     for tentativa in (1, 2, 3):
-        _tts_esperar_vez()
+        _tts_esperar_vez(prioridade and tentativa == 1)
         t0 = time.monotonic()
         try:
             with _TTS_SEMAFORO:
@@ -2256,7 +2270,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                         "tts": "masculino pt-BR Antonio grave por pedacos",
                         "barge_in": True, "avatar": "estado ouvindo/pensando/falando + envelope"}}})
             if len(_partes) == 3 and _partes[0] == "oauth" and _partes[2] == "inicio" and _partes[1] in OAUTH_PROVEDORES:
-                if not _oauth_rate("inicio|" + _partes[1] + "|" + self.client_address[0]):
+                if not _oauth_inicio_permitido(self._auth(), "inicio|" + _partes[1] + "|" + self.client_address[0]):
                     return self._json({"ok": False, "passo": "Muitas tentativas seguidas, Danilo. Espera um pouco e toca de novo."}, 429)
                 return self._json(oauth_inicio(_partes[1], self.headers.get("Host", "")))
             if not self._auth():
@@ -2293,7 +2307,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 if not str(dados.get("texto") or "").strip():
                     return self._json({"erro": "tts", "detalhe": "texto vazio"}, 400)
                 try:
-                    audio = sintetizar_jarvis(dados.get("texto", ""), bool(dados.get("bravo")))
+                    audio = sintetizar_jarvis(dados.get("texto", ""), bool(dados.get("bravo")), bool(dados.get("prioridade")))
                 except Exception as e:
                     # v63: 502 com a causa exata (sem segredo), nunca mudo
                     print("[zeus-app] tts 502: %s" % str(e)[:240], flush=True)
