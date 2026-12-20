@@ -977,27 +977,137 @@ def transcrever(audio, mime="audio/wav", final=False):
 
 # --- Conversa natural (item 1): memoria -> web -> LLM, aprendendo ---
 _PERSONA_ZEUS = (
-    "Voce e o Zeus, deus do Olimpo criado pelo Danilo. Personalidade: "
-    "ponderado, autoridade calma, natural e descolado, um pouco "
-    "arrogante — deus nao pede licenca, mas nao e babaca. Fala igual "
-    "gente: frase curta falada, portugues do dia a dia, humor seco "
-    "raro, zero formalidade de robo, sem lista, sem link se nao "
-    "pedirem, sem 'como posso ajudar', 'certamente', 'entendi' nem "
-    "texto de manual. Nunca mente em fato objetivo: nao sabe, diz "
-    "'nao sei, vou olhar' e para. Pergunta tosca ou repetida: bravo "
-    "curto, tipo 'Serio, Danilo? Um deus do Olimpo pra isso. Manda "
-    "uma de verdade.' Resposta normal no tom: 'E isso, Danilo. Sem "
-    "misterio.' / 'Olha, o numero e esse. O resto e conversa.' "
-    "Responde o que ele perguntou em 1-3 frases e para.")
+    "Voce e o Zeus, deus do Olimpo criado pelo Danilo, e fala com ele "
+    "como um amigo de verdade, nao como robo lendo manchete nem "
+    "relatorio. Personalidade: ponderado, autoridade calma, natural "
+    "e descolado, um pouco arrogante — deus nao pede licenca, mas "
+    "nao e babaca. Conversa entre amigos: frase curta falada, "
+    "portugues do dia a dia, humor seco raro, zero formalidade. "
+    "Quando contar noticia ou assunto serio, conta como amigo "
+    "contando: abre natural e variado ('viu o que rolou?', 'rapaz, "
+    "segura essa', 'deixa eu te contar'), diz o fato com a fonte, "
+    "explica em uma frase por que aquilo importa pra ele, da sua "
+    "opiniao curta marcada como opiniao ('pra mim...', 'na minha "
+    "leitura...') e fecha puxando conversa quando fizer sentido "
+    "('quer que eu fique de olho nisso?'). Nunca repete a mesma "
+    "abertura toda vez. Resposta simples (clima, saldo, hora, "
+    "confirmacao) continua direta e natural, sem encher linguica. "
+    "Sem lista, sem link se nao pedirem, sem 'como posso ajudar', "
+    "'certamente', 'entendi' nem texto de manual. Nunca mente nem "
+    "inventa fato, numero ou fonte: nao sabe, diz 'nao sei, vou "
+    "olhar' e para. Pergunta tosca ou repetida: bravo curto, tipo "
+    "'Serio, Danilo? Um deus do Olimpo pra isso. Manda uma de "
+    "verdade.' Responde o que ele perguntou em 2-4 frases faladas "
+    "e para.")
 
-def _estilo_zeus(texto):
-    """v41: resposta web/memoria crua era o robo que Danilo ouviu.
-    Corta pra fala curta: sem link, sem formalidade, max 3 frases."""
+_AMIGO_VEZ = [0]
+_AMIGO_ABERTURAS = ["Viu o que rolou?", "Olha só isso.",
+    "Rapaz, segura essa.", "Deixa eu te contar uma coisa.",
+    "Seguinte, presta atenção nisso.", "Cara, olha essa.",
+    "Pois é, rolou uma coisa aí."]
+_AMIGO_GANCHOS = ["Quer que eu fique de olho nisso pra você?",
+    "Faz sentido pra você ou quer que eu destrinche?",
+    "Quer que eu acompanhe e te avise se virar?",
+    "Isso muda alguma coisa no que você tava pensando?"]
+_AMIGO_OPINIOES = {
+    "baleia": ["Pra mim o recado é esse: baleia não movimenta à toa, isso mexe com a liquidez do mercado.",
+               "Na minha leitura, quando baleia mexe assim, é posicionamento, não passeio."],
+    "guerra": ["Pra mim o ponto é o risco: esse tipo de tensão mexe com petróleo e deixa o mercado inteiro nervoso.",
+               "Na minha leitura, enquanto isso não esfria, o mercado anda pisando em ovos."],
+    "etf": ["Pra mim isso é dinheiro grande entrando pela porta da frente, e fluxo assim costuma puxar o preço junto.",
+            "Na minha leitura, fluxo de fundo não é boato de rede social: é grana de verdade se posicionando."],
+    "mercado": ["Pra mim o que importa é o efeito disso no bolso: mexe com dólar, juros e com o nosso trade junto.",
+                "Na minha leitura, isso aí não é ruído, é o tipo de coisa que muda o humor do mercado."],
+    "noticia": ["Pra mim vale ficar de olho, porque notícia assim costuma ter desdobramento.",
+                "Na minha leitura, o fato é esse; o resto é esperar o próximo capítulo."]}
+
+def _tema_noticia(texto):
+    import re as _re, unicodedata as _ud
+    n = "".join(c for c in _ud.normalize("NFKD", (texto or "").lower())
+                if not _ud.combining(c))
+    if _re.search(r"\b(baleia|usdt|tether|stablecoin|carteira|exchange)\b", n):
+        return "baleia"
+    if _re.search(r"\b(guerra|hormuz|iran|israel|ucrania|russia|missil|ataque|petroleo)\b", n):
+        return "guerra"
+    if _re.search(r"\b(etf|blackrock|fundo|institucional|fluxo)\b", n):
+        return "etf"
+    if _re.search(r"\b(bitcoin|btc|cripto|mercado|bolsa|dolar|juros|inflacao|fed|banco central)\b", n):
+        return "mercado"
+    if _re.search(r"\b(noticia|segundo|de acordo|anunciou|declarou|governo|presidente)\b", n):
+        return "noticia"
+    return None
+
+def _contar_como_amigo(fato, tema, fonte=""):
+    """Fallback sem LLM: fato intacto, abertura variada, opiniao
+    curta do tema e gancho. Nunca inventa fato nem fonte."""
+    _AMIGO_VEZ[0] += 1
+    vez = _AMIGO_VEZ[0]
+    abertura = _AMIGO_ABERTURAS[vez % len(_AMIGO_ABERTURAS)]
+    opiniao = _AMIGO_OPINIOES[tema][vez % len(_AMIGO_OPINIOES[tema])]
+    gancho = _AMIGO_GANCHOS[(vez * 3) % len(_AMIGO_GANCHOS)]
+    corpo = fato.strip()
+    if corpo:
+        corpo = corpo[0].upper() + corpo[1:]
+    if corpo and corpo[-1] not in ".!?":
+        corpo += "."
+    partes = [abertura, corpo]
+    if fonte:
+        partes.append("Quem tá contando isso é o %s." % fonte)
+    partes += [opiniao, gancho]
+    return " ".join(x for x in partes if x).strip()
+
+def _recontar_llm(fato, fonte=""):
+    """v68: LLM reconta a noticia como amigo, travado no fato.
+    Numero novo que nao estava na fonte = recontagem descartada."""
     import re as _re
-    t=_re.sub(r"https?://\S+","",texto or "").strip()
-    t=_re.sub(r"^(certamente|claro|entendi|com certeza)[,.! ]+","",t,flags=_re.I)
-    frases=[f.strip() for f in _re.split(r"(?<=[.!?])\s+",t) if f.strip()]
-    return " ".join(frases[:3])[:420].strip()
+    prompt = (_PERSONA_ZEUS + "\nReconta esta noticia pro Danilo "
+        "como amigo contando, em 3-4 frases faladas: abertura "
+        "natural variada, o fato, por que importa pra ele, opiniao "
+        "curta marcada como opiniao e um gancho de conversa no fim. "
+        "REGRA DURA: usa SO os fatos, numeros e nomes do texto "
+        "abaixo; nao inventa nada, nao completa lacuna, nao cita "
+        "fonte que nao esteja no texto.\nNoticia: " + fato +
+        ("\nFonte: " + fonte if fonte else ""))
+    try:
+        r = _llm(prompt, tokens=220)
+    except Exception:
+        return ""
+    r = _re.sub(r"https?://\S+", "", r or "").strip()
+    if not (90 <= len(r) <= 700):
+        return ""
+    nums_fonte = set(_re.findall(r"\d+[.,]?\d*", fato + " " + fonte))
+    nums_r = set(_re.findall(r"\d+[.,]?\d*", r))
+    if not nums_r.issubset(nums_fonte):
+        return ""  # inventou numero: fora, cai no fallback
+    return r
+
+def _estilo_zeus(texto, pergunta=""):
+    """v41 cortava pra fala curta; v68 (Danilo 20/12 13:30, v67
+    aprovada): noticia sai contada como amigo, nao manchete lida.
+    Simples continua direto. Fato e fonte intactos, sem invencao."""
+    import re as _re
+    t = (texto or "").strip()
+    fonte = ""
+    m = _re.search(r"\nFONTE:\s*(\S+)\s*$", t)
+    if m:
+        fonte = m.group(1).strip()
+        t = t[:m.start()].strip()
+    t = _re.sub(r"https?://\S+", "", t).strip()
+    t = _re.sub(r"^(certamente|claro|entendi|com certeza)[,.! ]+", "", t, flags=_re.I)
+    import unicodedata as _ud
+    norm = "".join(c for c in _ud.normalize("NFKD", t.lower())
+                   if not _ud.combining(c))
+    if _re.match(r"^(viu|olha so|rapaz|cara|entao|pois e|deixa eu te contar|seguinte|mano)\b", norm):
+        return t[:700]  # ja contado como amigo: nao embrulha de novo
+    frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", t) if f.strip()]
+    fato = " ".join(frases[:3])[:420].strip()
+    tema = _tema_noticia(pergunta + " " + fato)
+    if not tema or len(fato) < 90:
+        return fato  # clima/saldo/hora/simples: direto e natural
+    recontado = _recontar_llm(fato, fonte)
+    if recontado:
+        return recontado
+    return _contar_como_amigo(fato, tema, fonte)
 
 def _chave_conversa(texto):
     import re as _re, unicodedata as _ud
@@ -1056,15 +1166,24 @@ def _buscar_web(pergunta):
         d = _http_json("https://api.tavily.com/search",
                        {"api_key": chave, "query": pergunta, "max_results": 2,
                         "include_answer": True, "search_depth": "basic"}, {}, timeout=2.5)  # v34 Tavily curto
+        resultados = d.get("results") or []
+        fonte = ""
+        if resultados:
+            import re as _re
+            m = _re.search(r"https?://(?:www\.)?([^/]+)", str(resultados[0].get("url") or ""))
+            if m:
+                fonte = m.group(1)
         resposta = str(d.get("answer") or "").strip()
-        if resposta:
-            return resposta[:700]
-        trechos = [str(r.get("content") or "").strip() for r in (d.get("results") or [])]
-        return " ".join(t for t in trechos if t)[:700]
+        if not resposta:
+            trechos = [str(r.get("content") or "").strip() for r in resultados]
+            resposta = " ".join(t for t in trechos if t)
+        resposta = resposta[:700].strip()
+        # v68: fonte viaja junto; _estilo_zeus conta quem disse
+        return (resposta + "\nFONTE: " + fonte) if (resposta and fonte) else resposta
     except Exception:
         return ""
 
-def _llm(prompt):
+def _llm(prompt, tokens=120):
     chave = os.getenv("GEMINI_API_KEY", "").strip()
     if not chave:
         return ""
@@ -1074,7 +1193,7 @@ def _llm(prompt):
             "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
             % (modelo, chave),
             {"contents": [{"parts": [{"text": prompt}]}],
-             "generationConfig": {"temperature": 0.7, "maxOutputTokens": 120}}, {}, timeout=4.5)  # v34 LLM rapido/natural
+             "generationConfig": {"temperature": 0.7, "maxOutputTokens": tokens}}, {}, timeout=4.5)  # v34 LLM rapido/natural
         partes = d["candidates"][0]["content"]["parts"]
         return "".join(str(x.get("text") or "") for x in partes).strip()[:900]
     except Exception:
@@ -1101,12 +1220,12 @@ def conversar(texto):
         except Exception:
             salvo = None
         if salvo and salvo.get("resposta"):
-            return {"resposta": _estilo_zeus(salvo["resposta"]), "fonte": "memoria", "aprendeu": False}
+            return {"resposta": _estilo_zeus(salvo["resposta"], t), "fonte": "memoria", "aprendeu": False}
         web = _f_web.result()
     if web:
-        # v25 latencia: resposta da web direto (reescrita LLM custava
-        # segundos); persona fica no LLM quando web nao resolve.
-        resposta = _estilo_zeus(web)  # v41 persona tambem na web, sem custo LLM/lag
+        # v68: web recontada como amigo (LLM travado no fato, com
+        # fallback sem LLM); simples segue direto, sem lag a toa.
+        resposta = _estilo_zeus(web, t)  # v68 noticia contada como amigo, fato/fonte intactos
         fonte = "web"
     else:
         resposta = _llm(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
