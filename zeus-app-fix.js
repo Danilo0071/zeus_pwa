@@ -429,7 +429,7 @@
      passageira nao vira erro na tela nem buraco na fala. 403 nao
      repete (pareamento vencido, verdade na tela). Cache por
      texto+bravo, teto de 40 entradas. */
-  function baixarTtsGlobal(txt,bravo){
+  function baixarTtsGlobal(txt,bravo,prioridade){
     var chave=(bravo?'B:':'N:')+txt;
     if(cacheTts[chave])return Promise.resolve(cacheTts[chave]);
     function tentativa(){
@@ -438,7 +438,7 @@
       return fetch(url()+'/tts',{method:'POST',
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         signal:ctrl?ctrl.signal:undefined,
-        body:JSON.stringify({texto:txt,bravo:!!bravo})})
+        body:JSON.stringify({texto:txt,bravo:!!bravo,prioridade:!!prioridade})})
       .then(function(r){if(timerCtrl)clearTimeout(timerCtrl);return r;},
             function(e){if(timerCtrl)clearTimeout(timerCtrl);throw e;})
       .then(function(r){if(!r.ok){return r.json().catch(function(){return {};}).then(function(d){var e=new Error('tts '+r.status);e.status=r.status;e.detalhe=(d&&d.detalhe)||'';throw e;});}return r.blob();}) /* v67 detalhe exato do servidor vai pra tela, nao so o numero */
@@ -463,12 +463,12 @@
     }
     /* v67 retry espacado: 350ms caia no mesmo estrangulamento do
        servico gratis e multiplicava websocket. Agora 1,2s e 3s. */
+    /* v75: 2 tentativas de download (era 3): 3 cliente x 3 servidor
+       x 3 rodadas de pedaco = ate 27 sinteses e minutos de espera
+       antes de parar a leitura. Quem insiste e a rodada do pedaco. */
     var prom=tentativa().catch(function(e){
       if(e&&e.status===403)throw e;
-      return new Promise(function(res){setTimeout(res,1200);}).then(tentativa);
-    }).catch(function(e){
-      if(e&&e.status===403)throw e;
-      return new Promise(function(res){setTimeout(res,3000);}).then(tentativa);
+      return new Promise(function(res){setTimeout(res,800);}).then(tentativa);
     }).then(function(b){
       var chaves=Object.keys(cacheTts);
       if(chaves.length>40)chaves.slice(0,chaves.length-40).forEach(function(k){delete cacheTts[k];});
@@ -684,9 +684,10 @@
        tambem e repeticao, senao fala dobrada ou dedupe mata a boa */
     var normTts=function(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bdanilo\b/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();};
     var nTxt=normTts(txt), nUlt=normTts(ultimoTts);
-    var filaTravada=tocandoTts&&filaTtsDesde&&agora-filaTtsDesde>30000&&ultimoTtsTocouTs<ultimoTtsTs;
-    if(filaTravada){telemetria('tts_fila_travada_reset');geracaoTts++;filaTts=[];tocandoTts=false;textoFalando='';ultimoTts='';ultimoTtsTs=0;}
-    if(txt&&ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)&&(txt===ultimoTts||txt.indexOf(ultimoTts)>=0||ultimoTts.indexOf(txt)>=0||(nTxt&&nUlt&&(nTxt.indexOf(nUlt)>=0||nUlt.indexOf(nTxt)>=0)))){
+    /* v75: reset de fila >30s apagava a leitura inteira quando a
+       sintese demorava (estrangulamento) = comecava tarde e nao
+       terminava. Fila nunca e descartada por relogio. */
+    if(txt&&ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)&&(txt===ultimoTts||(nTxt&&nTxt===nUlt))){ /* v75 contencao descartava a resposta longa inteira se ela contivesse a frase curta anterior = nao lia */
       setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
     }
     ultimoTts=txt; ultimoTtsTs=agora; falaAceitaTexto=txt;
@@ -708,24 +709,24 @@
       /* v72 atraso na fala (Danilo 14:27): 1o pedaco <=44 chars
          sintetiza e volta rapido (era 60); resto <=90 (era 110),
          cada um sintetiza em menos tempo que o anterior toca. */
-      var lim65=pedacos.length?90:44;
+      var lim65=pedacos.length===0?28:(pedacos.length===1?60:80); /* v75 1o <=28 sai rapido, 2o <=60, resto <=80 sintetiza dentro do tempo que o anterior toca */
       while(f.length>lim65){
         var corte=f.lastIndexOf(', ',lim65);
         if(corte<18)corte=f.lastIndexOf(' ',lim65);
         if(corte<18)corte=lim65;
         pedacos.push(f.slice(0,corte+1).trim()); f=f.slice(corte+1).trim();
-        lim65=90;
+        lim65=pedacos.length===1?60:80;
       }
       if(f){
         var ult=pedacos[pedacos.length-1];
-        if(ult&&pedacos.length>1&&(ult.length+f.length+1)<=90)pedacos[pedacos.length-1]=ult+' '+f;
+        if(ult&&pedacos.length>2&&(ult.length+f.length+1)<=80)pedacos[pedacos.length-1]=ult+' '+f;
         else pedacos.push(f);
       }
     });
     if(!pedacos.length)pedacos=[txt];
     if(pedacos.length>1){
       pedacos.forEach(function(ped,i){
-        filaTts.push({text:ped,bravo:!!u.bravo,__zeusVigia:!!u.__zeusVigia,
+        filaTts.push({text:ped,bravo:!!u.bravo,__primeiro:i===0,__zeusVigia:!!u.__zeusVigia,
           onstart:i===0?u.onstart:null,
           onend:i===pedacos.length-1?u.onend:null,
           onerror:(i===0||i===pedacos.length-1)?u.onerror:null});
@@ -741,7 +742,7 @@
        sempre). O pipeline enche depois que o 1o comeca a tocar. */
     if(pareado()){var q0=filaTts[filaTts.length-(pedacos.length>1?pedacos.length:1)];
       if(q0&&q0.text&&!cacheTts[(q0.bravo?'B:':'N:')+q0.text])seguro('tts-prebusca72',function(){
-        baixarTtsGlobal(String(q0.text),!!q0.bravo).catch(function(){});});}
+        baixarTtsGlobal(String(q0.text),!!q0.bravo,true).catch(function(){});});} /* v75 prioridade: 1o pedaco fura a fila de espacamento do servidor */
     if(tocandoTts)return; tocandoTts=true; filaTtsDesde=Date.now();
     var minhaGeracao=geracaoTts;
     (function proximo(){
@@ -799,7 +800,7 @@
         tentarServidor(); return true;
       }
       var chaveCache=String(atual.text||'');
-      function baixarTts(txt){return baixarTtsGlobal(txt,!!atual.bravo);}
+      function baixarTts(txt){return baixarTtsGlobal(txt,!!atual.bravo,!!atual.__primeiro);}
       function prebuscarProximo(n){
         /* v72: 1 a frente enquanto baixa o atual; 2 a frente depois
            que o atual COMECA a tocar (pipeline cheio durante a fala,
@@ -821,7 +822,9 @@
           return;
         }
         telemetria('antonio_servidor');
-        prebuscarProximo();
+        /* v75: pre-busca do proximo ANTES de baixar o atual competia
+           no espacamento de 0,9s do servidor e atrasava o 1o audio.
+           Pipeline enche no onplaying, 1 a frente. */
         baixarTts(chaveCache)
       .then(function(b){
         var a=document.getElementById('vozPlayer')||new Audio();
@@ -844,12 +847,22 @@
           try{var me=a.error;return 'codigo '+(me?me.code:'?')+
             ' rede '+a.networkState+' pronto '+a.readyState;}catch(e){return 'codigo ?';}}
         function falharPlayer(nome,detalhe){
+          /* v75: falha do player nao para a leitura: apaga o cache
+             deste pedaco, baixa de novo e toca de novo (ate 3
+             rodadas); so depois guarda pendente. Parar aqui era o
+             nao-termina-o-texto. */
+          atual.__retryPlayer=(atual.__retryPlayer||0)+1;
+          if(atual.__retryPlayer<=3&&minhaGeracao===geracaoTts&&!avancou){
+            telemetria('tts_retry_player',String(atual.__retryPlayer));
+            delete cacheTts[(atual.bravo?'B:':'N:')+chaveCache];
+            setTimeout(function(){if(minhaGeracao===geracaoTts&&!avancou)tentarServidor();},800);
+            return;}
           registrarErro('tocar no player',nome,detalhe,'guardar a fala pro proximo toque');
           falharDeVez('Nao consegui falar agora, Danilo: minha voz Antonio falhou no player do aparelho mesmo no retry. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'tts'});}
         function tentarTocar(src,t){
           if(!vigente(t))return;
           comVozPlayerInterno(function(){
-            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(2);telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
+            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(1); /* v75 so 1 a frente: 2 competiam no espacamento e atrasavam o proximo */telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
             a.onended=function(){if(!vigente(t))return;if(urlAtual&&urlAtual.indexOf('blob:')===0)try{URL.revokeObjectURL(urlAtual);}catch(e){} if(atual.onend)atual.onend({});avancar();};
             a.onerror=function(){
               if(!vigente(t)||tocou)return; /* evento velho ou ja soou: nao e falha desta fala */
@@ -882,8 +895,7 @@
               if(!vigente(t)||tocou)return;
               if(a.currentTime>0&&!a.paused){tocou=true;return;}
               if(t===0){retryDataUrl();return;}
-              registrarErro('tocar no player','audio-nao-comecou','a voz Antonio aceitou mas nenhum som saiu, nem no retry ('+codigoErroPlayer()+')','guardar a fala pro proximo toque');
-              falharDeVez('Nao consegui falar agora, Danilo: o audio nao comecou a tocar no aparelho. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'nao-tocou'});
+              falharPlayer('audio-nao-comecou','a voz Antonio aceitou mas nenhum som saiu, nem no retry ('+codigoErroPlayer()+')');
             },3400);
           },2600);
         }
@@ -905,9 +917,14 @@
         (function segurancaFila(vezes){
           setTimeout(function(){
             if(avancou||minhaGeracao!==geracaoTts)return;
-            if(tocou&&!a.paused&&!a.ended){segurancaFila(0);return;}
-            if(tocou&&(a.ended||a.currentTime>0)){avancar();return;}
-            if((vezes||0)>=3){falharDeVez('Nao consegui falar agora, Danilo: o audio travou no aparelho. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'travou'});return;}
+            if(tocou&&!a.ended&&!(a.duration&&a.currentTime>=a.duration-0.2)){
+              /* v75: currentTime>0 avancava e cortava o pedaco no
+                 meio se o onended atrasasse/pausasse. Tocando ou
+                 pausado no meio: tenta play e reagenda, nunca corta. */
+              if(a.paused)comVozPlayerInterno(function(){var pp=a.play();if(pp&&pp.catch)pp.catch(function(){});});
+              segurancaFila(0);return;}
+            if(tocou&&a.ended){avancar();return;}
+            if((vezes||0)>=6){falharPlayer('travou','o audio nao comecou nem no watchdog');return;}
             segurancaFila((vezes||0)+1);
           },6000+String(atual.text||'').length*170);
         })(0);
@@ -919,10 +936,13 @@
            alem das 3 tentativas do baixarTtsGlobal; 403 nao repete.
            So depois disso e falha de vez, sem pular o pedaco. */
         atual.__retryPedaco=(atual.__retryPedaco||0)+1;
-        if((!e||e.status!==403)&&atual.__retryPedaco<=2&&minhaGeracao===geracaoTts){
+        if((!e||e.status!==403)&&atual.__retryPedaco<=8&&minhaGeracao===geracaoTts){
+          /* v75: insiste no MESMO pedaco ate tocar (8 rodadas,
+             espera curta crescente). Desistir na 2a e parar a fila
+             era a leitura que nao termina. */
           telemetria('tts_retry_pedaco',String(atual.__retryPedaco));
           setTimeout(function(){if(minhaGeracao===geracaoTts&&!avancou)tentarServidor();},
-            atual.__retryPedaco===1?2000:4000);
+            Math.min(1200*atual.__retryPedaco,6000));
           return;
         }
         telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
@@ -2578,7 +2598,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=74;
+  var ZEUS_FIX_VERSAO=75;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -3088,16 +3108,11 @@
   }
   window.__zeusFixFolhaLink=folhaComLinkOficial;
   function prebuscarOAuth(){
-    Object.keys(CONN_OAUTH).forEach(function(nome){
-      var prov=CONN_OAUTH[nome];
-      if(connConectado(nome)===true)return;
-      var pronta=connOAuthUrl[prov];
-      if(pronta&&Date.now()-pronta.ts<8*60*1000)return; /* v72 cache fresco nao re-busca: martelar todos a cada 60s estourava o limite do servidor e o clique caia em 429 */
-      fetch(url()+'/oauth/'+prov+'/inicio',{headers:{'X-Zeus-Token':token()}})
-        .then(function(r){return r.ok?r.json():null;})
-        .then(function(d){if(d&&d.ok&&d.url)connOAuthUrl[prov]={url:d.url,ts:Date.now()};})
-        .catch(function(){});
-    });
+    /* v75: SEM pre-busca de OAuth. Buscar /inicio de todos os
+       provedores ao abrir queimava o limite do servidor e o clique
+       de verdade do Danilo caia em 'Muitas tentativas' (15:22).
+       Clique busca fresco na hora e abre a pagina oficial. */
+    return;
   }
   window.__zeusFixPrebuscarOAuth=prebuscarOAuth;
   function navegarConector(nome){
@@ -3121,13 +3136,10 @@
         .then(function(r){return r.json().catch(function(){return null;});}) /* v72 429 tambem tem verdade no corpo */
         .then(function(d){
           if(d&&d.ok&&d.url){
-            seguro('conector-oauth-link',function(){
-              var btn=document.getElementById('loginConfirmBtn');
-              if(btn){btn.href=d.url;btn.textContent='Autorizar no '+nome+' ↗';}
-              var nota=document.getElementById('loginPreviewNote');
-              if(nota)nota.textContent='Toca em Autorizar: abre a página oficial do '+nome+', você loga lá (nunca aqui), autoriza e volta sozinho conectado.';
-            });
-            feedbackConector(nome,nome+' pronto: toca em Autorizar');
+            /* v75 sem pre-busca: clique busca fresco e navega direto
+               pra pagina oficial, sem folha nem segundo toque */
+            connOAuthUrl[prov]={url:d.url,ts:Date.now()};
+            location.href=d.url;
             return;
           }
           /* v72 folha falta-registrar SO se o servidor disser
