@@ -748,21 +748,53 @@ def sintetizar_jarvis(texto, bravo=False):
         _TTS_CACHE.pop(next(iter(_TTS_CACHE)))
     return audio
 
+# v63 (502 no aparelho 20/12): o cliente pre-busca ate 4 pedacos em
+# paralelo e cada um abria um websocket proprio no servico de voz da
+# Microsoft; rajada simultanea + retry do cliente = recusa (403/429/
+# fechamento) e a excecao era engolida num 502 generico sem log.
+# Correcao: no maximo 2 sinteses simultaneas no servidor, retry com
+# espera curta, timeout por tentativa, fallback masculino Antonio
+# (mesma prosodia grave) so se o Donato recusar 2x, e log com o erro
+# exato de cada tentativa. Audio gerado entra no cache mesmo se o
+# cliente ja tiver desistido da primeira chamada: o retry dele acerta
+# o cache e fala.
+_TTS_SEMAFORO = threading.Semaphore(2)
+VOZ_FALLBACK = "pt-BR-AntonioNeural"
+
 def _sintetizar_jarvis_sem_cache(texto, bravo=False):
-    """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
-    Sem fallback pra outra voz: falhou, levanta e o app usa clipe."""
+    """Texto qualquer -> MP3 na voz unica Jarvis (Donato grave).
+    Donato recusou 2x: Antonio masculino com a mesma prosodia.
+    Falhou tudo: levanta com o ultimo erro exato no log."""
     import edge_tts
-    async def _gerar():
+    limpo = (texto or "").strip()[:1200]
+    if not limpo:
+        raise ValueError("tts texto vazio")
+    async def _gerar(voz):
         partes = []
-        com = edge_tts.Communicate((texto or "")[:1200], VOZ_JARVIS, **(PROSODIA_BRAVO if bravo else PROSODIA_JARVIS))
+        com = edge_tts.Communicate(limpo, voz, **(PROSODIA_BRAVO if bravo else PROSODIA_JARVIS))
         async for pedaco in com.stream():
             if pedaco.get("type") == "audio":
                 partes.append(pedaco["data"])
         return b"".join(partes)
-    audio = asyncio.run(_gerar())
-    if not audio:
-        raise RuntimeError("tts vazio")
-    return audio  # v41 anti-lag: sem ffmpeg por pedaco; edge volume +100% ja no teto
+    ultimo_erro = None
+    with _TTS_SEMAFORO:
+        for tentativa, voz in enumerate((VOZ_JARVIS, VOZ_JARVIS, VOZ_FALLBACK), 1):
+            try:
+                audio = asyncio.run(asyncio.wait_for(_gerar(voz), timeout=9))
+                if not audio:
+                    raise RuntimeError("tts vazio")
+                if tentativa > 1:
+                    print("[zeus-app] tts ok na tentativa %d voz=%s bytes=%d"
+                          % (tentativa, voz, len(audio)), flush=True)
+                return audio  # v41 anti-lag: sem ffmpeg por pedaco
+            except Exception as e:
+                ultimo_erro = e
+                print("[zeus-app] tts tentativa %d voz=%s falhou: %s: %s"
+                      % (tentativa, voz, type(e).__name__, str(e)[:200]), flush=True)
+                if tentativa < 3:
+                    time.sleep(0.4 * tentativa)
+    raise RuntimeError("tts falhou 3x: %s: %s"
+                       % (type(ultimo_erro).__name__, str(ultimo_erro)[:200]))
 
 
 def _formato_audio(audio, mime=""):
@@ -1205,10 +1237,14 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             if not self._auth():
                 return self._json({"erro": "nao autorizado"}, 403)
             if self.path == "/tts":
+                if not str(dados.get("texto") or "").strip():
+                    return self._json({"erro": "tts", "detalhe": "texto vazio"}, 400)
                 try:
                     audio = sintetizar_jarvis(dados.get("texto", ""), bool(dados.get("bravo")))
-                except Exception:
-                    return self._json({"erro": "tts"}, 502)
+                except Exception as e:
+                    # v63: 502 com a causa exata (sem segredo), nunca mudo
+                    print("[zeus-app] tts 502: %s" % str(e)[:240], flush=True)
+                    return self._json({"erro": "tts", "detalhe": str(e)[:240]}, 502)
                 self.send_response(200); self._cors()
                 self.send_header("Content-Type", "audio/mpeg")
                 self.send_header("Content-Length", str(len(audio)))
