@@ -482,6 +482,17 @@ def oauth_inicio(pid, host=""):
             hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         params["code_challenge_method"] = "S256"
     return {"ok": True, "url": cfg["authorize"] + "?" + urlencode(params)}
+def oauth_erro_pt(pid, erro):
+    """v78: erro OAuth em portugues simples, etapa + tentativa seguinte."""
+    e = str(erro or "")
+    if pid == "tiktok" and "non_sandbox_target" in e:
+        return ("A conta do TikTok logada aqui dentro do Zeus nao e a "
+                "daniloemanuel175 autorizada, Danilo. Volta pro Zeus, abre "
+                "Conectores, toca TikTok e depois Trocar conta: sai da conta "
+                "errada nas configuracoes oficiais do TikTok e conecta de "
+                "novo entrando como daniloemanuel175.")
+    return ""
+
 def oauth_callback(pid, code, state, host=""):
     cfg = OAUTH_PROVEDORES.get(pid)
     if not cfg: return False
@@ -2286,6 +2297,10 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 if not _oauth_rate("callback|" + _partes[1] + "|" + self.client_address[0], limite=20):
                     return self._html("Muitas tentativas seguidas. Volta pro Zeus e clica de novo daqui a pouco.", 429)
                 q = parse_qs(rota.query)
+                _erro_pt = oauth_erro_pt(_partes[1], (q.get("error") or [""])[0]
+                                         + " " + (q.get("error_description") or [""])[0])
+                if _erro_pt:
+                    return self._html(_erro_pt)
                 try:
                     ok = oauth_callback(_partes[1], (q.get("code") or [""])[0],
                         (q.get("state") or [""])[0], self.headers.get("Host", ""))
