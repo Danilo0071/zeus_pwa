@@ -728,7 +728,7 @@
       /* v72 atraso na fala (Danilo 14:27): 1o pedaco <=44 chars
          sintetiza e volta rapido (era 60); resto <=90 (era 110),
          cada um sintetiza em menos tempo que o anterior toca. */
-      var lim65=pedacos.length===0?28:(pedacos.length===1?60:80); /* v75 1o <=28 sai rapido, 2o <=60, resto <=80 sintetiza dentro do tempo que o anterior toca */
+      var lim65=pedacos.length===0?36:(pedacos.length===1?64:80); /* v83 1a frase util inteira, resto pipeline */ /* v75 1o <=28 sai rapido, 2o <=60, resto <=80 sintetiza dentro do tempo que o anterior toca */
       while(f.length>lim65){
         var corte=f.lastIndexOf(', ',lim65-1); /* v76 reserva 1 char pra virgula da pausa */
         if(corte<18)corte=f.lastIndexOf(' ',lim65-1);
@@ -759,9 +759,10 @@
        servidor e atrasava o 1o). Pedacos novos, nao a cabeca da
        fila velha. Chave de cache certa: N:/B: (era q.text, miss
        sempre). O pipeline enche depois que o 1o comeca a tocar. */
-    if(pareado()){var q0=filaTts[filaTts.length-(pedacos.length>1?pedacos.length:1)];
-      if(q0&&q0.text&&!cacheTts[(q0.bravo?'B:':'N:')+q0.text])seguro('tts-prebusca72',function(){
-        baixarTtsGlobal(String(q0.text),!!q0.bravo,true).catch(function(){});});} /* v75 prioridade: 1o pedaco fura a fila de espacamento do servidor */
+    if(pareado()){var base83=filaTts.length-(pedacos.length>1?pedacos.length:1);
+      [0,1].forEach(function(k){var q0=filaTts[base83+k];
+        if(q0&&q0.text&&!cacheTts[(q0.bravo?'B:':'N:')+q0.text])seguro('tts-prebusca83',function(){
+          baixarTtsGlobal(String(q0.text),!!q0.bravo,k===0).catch(function(){});});});} /* v83 1o+2o em paralelo: fala comeca no 1o, 2o ja vem */
     if(tocandoTts)return; tocandoTts=true; filaTtsDesde=Date.now();
     var minhaGeracao=geracaoTts;
     (function proximo(){
@@ -1500,6 +1501,7 @@
       headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
       body:JSON.stringify({texto:texto,contexto:{
         topico:(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'',
+        clarificacao:clarificacaoServidor||null,
         ultimas:historicoCurto}})})
       .then(function(r){
         if(r.status===403){window.__zeusFixConversa403=true;
@@ -1722,6 +1724,7 @@
   }
   window.__zeusFixExecutarConector=executarConector;
   var clarificacaoPendente=null;
+  var clarificacaoServidor=null; /* v83 pergunta curta do servidor; resposta volta com contexto */
   function rotear(texto){
     liberarAudio(); desbloquearPlayer(); /* v52 comando do Danilo libera voz; sem depender de pointerdown capturado */
     bolha('me',texto);
@@ -1760,7 +1763,7 @@
         :'Beleza, deixo anotado aqui na conversa. Nao mandei nada pra fora.';
       bolha('zeus',respAnotado); falarJarvis(respAnotado); status('te esperando'); return;
     }
-    if(analiseClaudio.needs_clarification){
+    if(analiseClaudio.needs_clarification&&analiseClaudio.destrutiva){ /* v83 regra so trava destrutiva */
       clarificacaoPendente={mensagem:analiseClaudio.entities.mensagem
         ||extrairMensagemSlack(texto),destrutiva:analiseClaudio.destrutiva,
         ambiguidade:analiseClaudio.entities.ambiguidade,original:texto};
@@ -1770,7 +1773,7 @@
     /* v46: slack_enviar PRIMEIRO, antes de anti-repeticao/calc/Spotify/
        conectores/memoria da previa. Repetir o comando manda de novo.
        Sem fallback pra previa (ela abria Conectores); falha = verdade. */
-    if(ehSlackEnviar(analiseClaudio.normalized_text)||ehSlackEnviar(texto)||analiseClaudio.intent==='slack'){telemetria('intent_slack');
+    if(false){ /* v83 Slack interpreta no servidor, sem palavra magica no cliente */telemetria('intent_slack');
       ultimaPergunta=''; ultimaPerguntaTs=0;
       var cmdSlack=normalizarSlack(texto);
       if(!pareado()){
@@ -1786,7 +1789,7 @@
     /* v69 GitHub/Google antes de conversa/previa: comando claro de
        conector executa ou mostra erro especifico. Backchannel so
        pra conversa fiada sem pedido executavel. */
-    var tipoConector=ehComandoConector(texto);
+    var tipoConector=''; /* v83 conector interpreta no servidor */
     if(tipoConector){telemetria('intent_'+tipoConector);
       ultimaPergunta=''; ultimaPerguntaTs=0;
       registrarTroca('danilo',texto);
@@ -1900,13 +1903,18 @@
       bolha('zeus',avisoExec); falarJarvis(avisoExec);
       status('te esperando'); pedirPareamento(); return;
     }
-    if(pareado()&&(!intentLocal(texto)||executavel)){
-      conversaServidor(texto,executavel?30000:12000).then(function(r){
+    if(pareado()){ /* v83 entendimento primeiro: clima amanha nao cai na previa */
+      conversaServidor(texto,30000).then(function(r){
         if(r&&r.resposta){
           var respNatural=humanizarFala(r.resposta);
           registrarTroca('zeus',respNatural);
-          bolha('zeus',respNatural); falarJarvis(respNatural); status('te esperando');
-        }else if(executavel){
+          if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
+          else clarificacaoServidor=null;
+          bolha('zeus',respNatural);
+          if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');}
+          else falarJarvis(respNatural);
+          status('te esperando');
+        }else if(true){ /* v83 pareado nunca cai na previa generica */
           /* v71 pedido executavel/noticia NUNCA cai no generico da
              previa: erro especifico com etapa e tentativa seguinte */
           var nomeExec2=tipo65==='noticia'?'buscar a noticia':(tipo65==='foto'?'mexer na foto':'buscar isso');
@@ -2656,7 +2664,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=82;
+  var ZEUS_FIX_VERSAO=83;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -3059,10 +3067,24 @@
       }
       if(btn)btn.textContent=on===null?'Entendido'
         :(on?'Usar agora':(CONN_OFICIAL[nome]?'Abrir página oficial':'Entendido'));
+      /* v83 folha branca (teste CEO 18:01): abrirFolha nao resetava
+         o scroll do #sheet (lista de conectores rolada) nem tirava
+         'screen'/outras views — folha abria rolada alem do conteudo
+         curto do login = branco travado sem Trocar conta visivel.
+         Agora: so viewLogin on, sem screen, scroll zerado. */
+      try{
+        var todas=document.querySelectorAll?document.querySelectorAll('.sheet-view'):[];
+        Array.prototype.forEach.call(todas,function(v){
+          if(v&&v.classList)v.classList.toggle('on',v.id==='viewLogin');});
+      }catch(e){}
       ['viewMenu','viewConectores','viewWifi','viewLogin'].forEach(function(id){
         var v=document.getElementById(id);
         if(v&&v.classList)v.classList.toggle('on',id==='viewLogin');
       });
+      var folha=document.getElementById('sheet');
+      if(folha){if(folha.classList)folha.classList.remove('screen');
+        folha.scrollTop=0;}
+      var vl=document.getElementById('viewLogin'); if(vl)vl.scrollTop=0;
       garantirBotaoTrocarContaTikTok(nome);
       var ph=document.getElementById('phone');
       if(ph&&ph.classList)ph.classList.add('sheet-open');

@@ -1299,26 +1299,29 @@ def _ambiguidade_acao(texto):
     return None
 
 
-def executar_comando(texto, spotify_comando=None):
+def executar_comando(texto, spotify_comando=None, _so_spotify=False):
     t = (texto or "").strip(); low = t.lower()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None}
-    _id = _identidade_acao(t)
+    if _so_spotify:
+        low = t.lower() if "spotify" in t.lower() else (t + " no Spotify").lower()
+        t = t if "spotify" in t.lower() else t + " no Spotify"
+    _id = None if _so_spotify else _identidade_acao(t)
     if _id is not None:
         return _id
-    _amb = _ambiguidade_acao(t)
+    _amb = None if _so_spotify else _ambiguidade_acao(t)
     if _amb is not None:
         return _amb
-    _gh = github_acao(t)
+    _gh = None if _so_spotify else github_acao(t)
     if _gh is not None:
         return _gh
-    _go = google_acao(t)
+    _go = None if _so_spotify else google_acao(t)
     if _go is not None:
         return _go
-    _tt = tiktok_acao(t)
+    _tt = None if _so_spotify else tiktok_acao(t)
     if _tt is not None:
         return _tt
-    _sl = slack_enviar(t)
+    _sl = None if _so_spotify else slack_enviar(t)
     if _sl is not None:
         return _sl
     if "conector" in low or "plugin" in low:
@@ -1408,7 +1411,7 @@ VOZ_JARVIS = "pt-BR-AntonioNeural"
 # v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
 # conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
 # da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
-PROSODIA_JARVIS = {"pitch": "-20Hz", "rate": "+3%", "volume": "+100%"}  # v34 natural/descolado, menos robotizado (Danilo)
+PROSODIA_JARVIS = {"pitch": "-16Hz", "rate": "+9%", "volume": "+100%"}  # v83 menos lerdo  # v34 natural/descolado, menos robotizado (Danilo)
 PROSODIA_BRAVO = {"pitch": "-42Hz", "rate": "+0%", "volume": "+100%"}  # v34 pergunta boba/repetida: grave demoníaco
 
 
@@ -1505,7 +1508,7 @@ _TTS_GATE = threading.Lock()
 _TTS_PROXIMO_INICIO = [0.0]   # espacamento entre comecos de sintese
 _TTS_COOLDOWN_ATE = [0.0]     # apos falha, ninguem comeca antes disso
 _TTS_EM_VOO = {}              # chave -> [evento, audio, erro]
-_TTS_ESPACO_S = 0.9
+_TTS_ESPACO_S = 0.35  # v83 pipeline: 2o pedaco nao espera 0,9s
 _TTS_COOLDOWN_S = 3.0
 
 def _tts_esperar_vez(prioridade=False):
@@ -2203,6 +2206,368 @@ def _identidade_acao(texto):
     return None
 
 
+# --- v83 ENTENDIMENTO PRIMEIRO (Danilo 20/12 17:54) ---
+# Causa v82: cliente intentLocal (regex clima/trade) mandava pra
+# previa script cego sem data; servidor conversar() era cadeia de
+# regras antes do LLM e ignorava o contexto que o cliente mandava.
+# Agora: LLM interpreta sentido -> JSON validado -> ferramenta.
+# Regra vira so trava de seguranca/validacao, nunca porta.
+
+# v83 schema de ferramentas/plugins: cerebro escolhe por sentido,
+# conector = ferramenta com login oficial uma vez (OAuth existente),
+# volta conectado, funcao util provada. Sem comando escrito por
+# plugin, sem chave manual repetida. TikTok travado = isolado.
+_FERRAMENTAS_V83 = (
+    {"nome": "clima", "descricao": "previsao na data pedida", "parametros": ["data_offset", "lugar"], "login": "nenhum"},
+    {"nome": "noticia", "descricao": "web/RSS com fonte", "parametros": ["consulta"], "login": "nenhum"},
+    {"nome": "trade", "descricao": "saldo/meta/posicoes painel demo", "parametros": [], "login": "nenhum"},
+    {"nome": "tiktok", "descricao": "curtidas/views/stats do video dele", "parametros": ["consulta"], "login": "oauth_oficial_uma_vez"},
+    {"nome": "spotify", "descricao": "musica: tocar/pausar/volume/curtidas", "parametros": ["consulta"], "login": "oauth_oficial_uma_vez"},
+    {"nome": "github", "descricao": "repos/issues/PRs", "parametros": ["consulta"], "login": "oauth_oficial_uma_vez"},
+    {"nome": "google", "descricao": "email/agenda", "parametros": ["consulta"], "login": "oauth_oficial_uma_vez"},
+    {"nome": "slack", "descricao": "mensagem equipe #zeus", "parametros": ["consulta"], "login": "oauth_oficial_uma_vez"},
+    {"nome": "busca", "descricao": "web geral com fonte", "parametros": ["consulta"], "login": "nenhum"},
+    {"nome": "identidade", "descricao": "quem e Zeus/Danilo, sem web", "parametros": ["alvo"], "login": "nenhum"},
+    {"nome": "hora", "descricao": "hora/data America/Sao_Paulo", "parametros": [], "login": "nenhum"},
+    {"nome": "conversa", "descricao": "conversa natural com contexto", "parametros": [], "login": "nenhum"},
+)
+_INTENCOES_V83 = ("clima","noticia","trade","tiktok","spotify",
+    "identidade","conversa","busca","clarificacao","github",
+    "google","slack","hora")
+
+def _agora_sp():
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("America/Sao_Paulo"))
+    except Exception:
+        return datetime.now().astimezone()
+
+def _http_get_json(url, timeout=8):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "Zeus/83"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+def _data_guard_v83(texto):
+    """Trava de validacao da data explicita: amanha NUNCA vira hoje,
+    mesmo se o LLM errar o offset. Nao decide intencao."""
+    n = _sem_acento(texto or "")
+    if "depois de amanha" in n:
+        return 2
+    if "amanha" in n:
+        return 1
+    if "hoje" in n or "agora" in n:
+        return 0
+    return None
+
+def interpretar_sentido(texto, contexto=None):
+    """LLM existente (Gemini->Groq, sem gasto novo) devolve JSON
+    estruturado; validacao dura aqui. Falha = clarificacao honesta,
+    nunca chute de ferramenta."""
+    t = (texto or "").strip()
+    ctx = contexto if isinstance(contexto, dict) else {}
+    hoje = _agora_sp().strftime("%Y-%m-%d (%A)")
+    prompt = (
+        "Voce e o interpretador de sentido do Zeus, agente do Danilo "
+        "(Ipatinga/MG). Hoje e " + hoje + " America/Sao_Paulo.\n"
+        "Entenda a frase pelo SENTIDO, como conversa, sem palavra "
+        "magica. Use o contexto (ultimas trocas/topico/clarificacao) "
+        "pra follow-up curto tipo 'e depois de amanha?'.\n"
+        "Responda SO um JSON valido, sem markdown:\n"
+        '{"intencao":"clima|noticia|trade|tiktok|spotify|identidade|'
+        'conversa|busca|clarificacao|github|google|slack|hora",'
+        '"confianca":0.0,"entidades":{"data_offset":0,"lugar":"",'
+        '"objeto":"","acao":"","consulta":"","alvo":""},'
+        '"pergunta":"","opcoes":[],"resposta_conversa":""}\n'
+        "Regras: data_offset 0=hoje 1=amanha 2=depois de amanha; "
+        "clima sem data=0. Curtida de video/postagem=tiktok; curtida "
+        "de musica/tocar=spotify; curtida sem objeto=clarificacao com "
+        "pergunta curta e 2 opcoes. Seguidor sem rede=clarificacao. "
+        "Volume/pausa sem dono=clarificacao. Identidade do Zeus ou "
+        "do Danilo=identidade (alvo zeus|danilo), nunca busca. "
+        "Terceiro com sobrenome=busca. Mercado/baleia/o que ta "
+        "pegando=noticia. Tamo ganhando/saldo/meta=trade. Se "
+        "intencao=conversa, resposta_conversa curta e natural em "
+        "portugues falado, 1-3 frases, sem inventar fato/numero. "
+        "plano: passos na ordem com ferramenta em clima|noticia|trade|tiktok|spotify|identidade|busca|github|google|slack|hora|conversa; tarefa aberta pode ter 2-3 passos (ex clima+trade). Use licoes do contexto se servirem, sem Danilo repetir. Se nao tiver certeza, intencao=clarificacao, pergunta curta "
+        "com 1) e 2), opcoes com os dois sentidos.\n"
+        "Ferramentas disponiveis: " + json.dumps(_FERRAMENTAS_V83, ensure_ascii=False) + "\n"
+        "Contexto: " + json.dumps(ctx, ensure_ascii=False)[:900] + "\n"
+        "Frase do Danilo: " + t)
+    bruto, erro = _llm_diag(prompt, tokens=300)
+    dados = None
+    if bruto:
+        import re as _re
+        m = _re.search(r"\{.*\}", bruto, _re.S)
+        if m:
+            try:
+                dados = json.loads(m.group(0))
+            except Exception:
+                dados = None
+    if not isinstance(dados, dict) or dados.get("intencao") not in _INTENCOES_V83:
+        return {"intencao": "clarificacao", "confianca": 0.0,
+                "entidades": {}, "erro": erro or "interpretacao invalida",
+                "pergunta": ("Nao consegui interpretar isso agora, Danilo. "
+                             "E sobre 1) clima/noticia/trade ou 2) musica/video?"),
+                "opcoes": ["clima/noticia/trade", "musica/video"]}
+    ent = dados.get("entidades") if isinstance(dados.get("entidades"), dict) else {}
+    try:
+        offset = int(ent.get("data_offset") or 0)
+    except Exception:
+        offset = 0
+    guard = _data_guard_v83(t)
+    if guard is not None:
+        offset = guard  # trava: data dita manda no offset
+    ent["data_offset"] = max(0, min(7, offset))
+    for k in ("lugar", "objeto", "acao", "consulta", "alvo"):
+        ent[k] = str(ent.get(k) or "")[:160]
+    try:
+        conf = float(dados.get("confianca") or 0)
+    except Exception:
+        conf = 0.0
+    intencao = dados["intencao"]
+    objeto = _sem_acento(ent["objeto"] + " " + ent["acao"])
+    # travas de seguranca de execucao (nao sao entendimento)
+    if intencao == "spotify" and any(x in objeto for x in ("video", "tiktok", "postagem")):
+        intencao = "clarificacao"
+        dados["pergunta"] = "Curtidas de onde, Danilo: 1) do teu video no TikTok ou 2) tuas musicas curtidas no Spotify?"
+        dados["opcoes"] = ["video no TikTok", "musicas no Spotify"]
+    if intencao == "tiktok" and any(x in objeto for x in ("musica", "spotify")):
+        intencao = "clarificacao"
+        dados["pergunta"] = "Isso e 1) teu video no TikTok ou 2) musica no Spotify, Danilo?"
+        dados["opcoes"] = ["video no TikTok", "musica no Spotify"]
+    if conf < 0.55 and intencao != "clarificacao":
+        intencao = "clarificacao"
+        if not dados.get("pergunta"):
+            dados["pergunta"] = "Pra nao chutar, Danilo: isso e 1) o assunto que a gente tava falando ou 2) outra coisa?"
+            dados["opcoes"] = ["assunto anterior", "outra coisa"]
+    plano = []
+    for passo in (dados.get("plano") or [])[:3]:
+        if isinstance(passo, dict) and passo.get("ferramenta") in _INTENCOES_V83:
+            plano.append({"ferramenta": passo["ferramenta"],
+                          "objetivo": str(passo.get("objetivo") or "")[:160]})
+    if not plano and intencao != "clarificacao":
+        plano = [{"ferramenta": intencao, "objetivo": ""}]
+    return {"intencao": intencao, "confianca": conf, "entidades": ent,
+            "plano": plano,
+            "pergunta": str(dados.get("pergunta") or "")[:300],
+            "opcoes": [str(x)[:80] for x in (dados.get("opcoes") or [])][:2],
+            "resposta_conversa": str(dados.get("resposta_conversa") or "")[:700]}
+
+def _clima_acao(offset=0, lugar=""):
+    """Clima COM a data pedida (Open-Meteo gratis, sem chave)."""
+    from urllib.parse import quote
+    cidade = (lugar or "").strip() or "Ipatinga"
+    geo = _http_get_json("https://geocoding-api.open-meteo.com/v1/search?name="
+                         + quote(cidade) + "&count=1&language=pt&format=json")
+    res = (geo.get("results") or [None])[0]
+    if not res:
+        return {"resposta": "Nao achei esse lugar, Danilo: " + cidade + ". Me fala a cidade de novo?",
+                "acao": "clima_sem_lugar", "fonte": "clima"}
+    nome = res.get("name") or cidade
+    url = ("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
+           "&daily=temperature_2m_max,temperature_2m_min,"
+           "precipitation_probability_max,weather_code"
+           "&timezone=America%%2FSao_Paulo&forecast_days=%d"
+           % (res["latitude"], res["longitude"], int(offset) + 1))
+    d = _http_get_json(url).get("daily") or {}
+    i = int(offset)
+    def _dia(chave):
+        v = d.get(chave) or []
+        return v[i] if i < len(v) else None
+    tmax, tmin, chuva = _dia("temperature_2m_max"), _dia("temperature_2m_min"), _dia("precipitation_probability_max")
+    rotulo = {0: "Hoje", 1: "Amanha", 2: "Depois de amanha"}.get(
+        i, "Daqui a %d dias" % i)
+    resp = "%s em %s: maxima de %s graus, minima de %s." % (
+        rotulo, nome, round(tmax) if tmax is not None else "?",
+        round(tmin) if tmin is not None else "?")
+    if chuva is not None:
+        resp += " Chance de chuva de %s por cento." % round(chuva)
+    return {"resposta": resp, "acao": "clima", "fonte": "clima",
+            "dados": {"cidade": nome, "data_offset": i,
+                      "tmax": tmax, "tmin": tmin, "chuva_pct": chuva}}
+
+def _trade_acao():
+    url = os.getenv("ZEUS_PAINEL_URL", "").strip() or \
+        "https://danilo0071.github.io/zeus_pwa/painel/snapshot.json"
+    d = _http_get_json(url, timeout=8)
+    saldo = float(d.get("saldo") or 0); liq = float(d.get("liquido_dia") or 0)
+    meta = float((d.get("meta_dia") or {}).get("meta_dia") or 15)
+    pos = d.get("posicoes") or ([d["posicao"]] if d.get("posicao") else [])
+    falta = max(0.0, meta - liq)
+    resp = ("Saldo de %.2f dolares. Hoje %s %.2f, faltam %.2f pra meta "
+            "de %.0f. %s." % (saldo, "mais" if liq >= 0 else "menos",
+            abs(liq), falta, meta,
+            ("%d de 2 posicoes abertas" % len(pos)) if pos
+            else "Sem posicao aberta, 0 de 2"))
+    return {"resposta": resp, "acao": "trade", "fonte": "trade",
+            "dados": {"saldo": saldo, "liquido_dia": liq,
+                      "falta_meta": falta, "posicoes": len(pos)}}
+
+def _aprender_v83(texto, interpretacao, resposta):
+    """Salva interpretacao confirmada+resultado e LE DE VOLTA.
+    Sem memoria disponivel: aprendeu=False, sem fingir."""
+    chave = "memoria/interpretacao/" + hashlib.sha256(
+        _sem_acento(texto).encode()).hexdigest()[:32] + ".json"
+    obj = {"texto": texto, "interpretacao": interpretacao,
+           "resposta": resposta, "ts": int(time.time())}
+    try:
+        if not _memoria_salvar(chave, obj):
+            return False
+        lido = _memoria_ler(chave)
+        return bool(lido and (lido.get("interpretacao") or {}).get(
+            "intencao") == interpretacao.get("intencao"))
+    except Exception:
+        return False
+
+def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
+    """Ferramenta executa; nao decide sentido. Erro sobe isolado."""
+    if ferramenta == "clima":
+        return _clima_acao(ent.get("data_offset", 0), ent.get("lugar", ""))
+    if ferramenta == "trade":
+        return _trade_acao()
+    if ferramenta == "hora":
+        return {"resposta": _agora_sp().strftime("Agora sao %H:%M de %d/%m/%Y."),
+                "acao": "relogio", "fonte": "relogio"}
+    if ferramenta == "identidade":
+        return _identidade_acao(t) or {
+            "resposta": ("Sou o Zeus, Danilo. Teu agente do Olimpo, "
+                         "criado por voce." if ent.get("alvo") != "danilo"
+                         else "Voce e o Danilo, meu criador, de Ipatinga."),
+            "acao": "identidade_zeus", "fonte": "identidade"}
+    if ferramenta == "noticia":
+        consulta = ent.get("consulta") or t
+        web, _e = _buscar_web_diag(consulta); fonte = "web"
+        if not web:
+            web, _e2 = _rss_noticia(consulta); fonte = "rss"
+        if web:
+            return {"resposta": _estilo_zeus(web, consulta),
+                    "acao": "noticia", "fonte": fonte}
+        return {"resposta": ("Tentei buscar noticia agora e as fontes nao "
+                             "responderam, Danilo. Nao vou inventar manchete."),
+                "acao": "erro_noticia", "fonte": "erro_noticia"}
+    if ferramenta == "spotify":
+        return executar_comando(ent.get("consulta") or t, spotify_comando,
+                                _so_spotify=True)
+    if ferramenta in ("tiktok", "github", "google", "slack"):
+        fn = {"tiktok": tiktok_acao, "github": github_acao,
+              "google": google_acao, "slack": slack_enviar}[ferramenta]
+        r = fn(ent.get("consulta") or t)
+        if r is None:
+            nome = {"tiktok": "TikTok", "github": "GitHub",
+                    "google": "Google", "slack": "Slack"}[ferramenta]
+            return {"resposta": ("Entendi que e " + nome + ", Danilo, mas nao "
+                                 "achei a acao exata. Me fala o que voce "
+                                 "quer la, direto."),
+                    "acao": ferramenta + "_sem_acao", "fonte": ferramenta}
+        return r
+    if ferramenta == "busca":
+        web, _e = _buscar_web_diag(ent.get("consulta") or t)
+        if web:
+            return {"resposta": _estilo_zeus(web, t), "acao": "busca",
+                    "fonte": "web"}
+        return {"resposta": "Busquei e as fontes nao responderam agora, Danilo. Nao vou inventar.",
+                "acao": "erro_busca", "fonte": "erro_busca"}
+    resp = interp.get("resposta_conversa") or ""
+    if not resp:
+        resp, _e = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
+        resp = _humanizar_texto(resp)
+    return {"resposta": resp or "Nao consegui responder isso agora, Danilo. Me fala de outro jeito?",
+            "acao": "conversa", "fonte": "llm"}
+
+def _refletir_v83(t, interp, observacoes):
+    """Cerebro confere o que as ferramentas devolveram e compoe a
+    resposta final + licao. Sem LLM: junta observacoes, sem inventar."""
+    prompt = (_PERSONA_ZEUS + "\nREFLETIR: pedido do Danilo: " + t +
+              "\nPlano executado: " + json.dumps(interp.get("plano"), ensure_ascii=False) +
+              "\nObservacoes das ferramentas: " +
+              json.dumps(observacoes, ensure_ascii=False)[:1600] +
+              "\nResponda SO JSON: {\"resposta_final\":\"resposta curta "
+              "natural usando SO as observacoes, sem inventar numero\","
+              "\"licao\":\"o que aprender pra reusar sem lembrete\"}")
+    bruto, _erro = _llm_diag(prompt, tokens=300)
+    if bruto:
+        m = __import__("re").search(r"\{.*\}", bruto, __import__("re").S)
+        if m:
+            try:
+                d = json.loads(m.group(0))
+                if d.get("resposta_final"):
+                    return str(d["resposta_final"])[:900], str(d.get("licao") or "")[:240]
+            except Exception:
+                pass
+    return " ".join(o.get("resposta") or "" for o in observacoes).strip(), ""
+
+def entender_e_executar(texto, contexto=None, spotify_comando=None):
+    """v83 loop agente: observar -> entender -> planejar -> ferramenta
+    -> conferir -> refletir -> salvar licao -> reusar sem lembrete.
+    Script so ferramenta/trava. Conector quebrado nao bloqueia."""
+    t = (texto or "").strip()
+    if not t:
+        return {"resposta": "Fala ai, Danilo.", "acao": None}
+    ctx = dict(contexto) if isinstance(contexto, dict) else {}
+    try:
+        indice = _memoria_ler("memoria/licoes/indice.json") or {}
+        if indice.get("licoes"):
+            ctx["licoes"] = indice["licoes"][-5:]
+    except Exception:
+        pass
+    interp = interpretar_sentido(t, ctx)
+    intencao = interp["intencao"]; ent = interp["entidades"]
+    base = {"interpretacao": interp}
+    if intencao == "clarificacao":
+        return dict(base, resposta=interp.get("pergunta") or
+                    "Me explica melhor, Danilo?", acao="clarificacao",
+                    fonte="clarificacao", opcoes=interp.get("opcoes"),
+                    aprendeu=False)
+    plano = interp.get("plano") or [{"ferramenta": intencao, "objetivo": ""}]
+    observacoes = []; ultimo = None
+    for passo in plano[:3]:
+        ferramenta = passo["ferramenta"]
+        try:
+            r = _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando)
+        except Exception as e:
+            nome = {"tiktok": "TikTok", "clima": "clima",
+                    "trade": "trade"}.get(ferramenta, ferramenta)
+            r = {"resposta": ("Parei na etapa do " + nome + ", Danilo: "
+                              + str(e)[:140] + ". O resto continua "
+                              "funcionando, pode me pedir outra coisa."),
+                 "acao": ferramenta + "_erro", "fonte": "erro_ferramenta"}
+            observacoes.append({"ferramenta": ferramenta,
+                                "resposta": r["resposta"], "ok": False})
+            ultimo = r
+            if len(plano) == 1:
+                return dict(base, **r, observacoes=observacoes, aprendeu=False)
+            continue
+        ok = bool(r and r.get("resposta")) and not str(
+            r.get("acao") or "").startswith("erro")
+        observacoes.append({"ferramenta": ferramenta,
+                            "resposta": (r or {}).get("resposta") or "",
+                            "acao": (r or {}).get("acao"), "ok": ok})
+        ultimo = r
+    if len(plano) > 1 or intencao in ("busca", "noticia"):
+        resposta_final, licao = _refletir_v83(t, interp, observacoes)
+        r = dict(ultimo or {})
+        if resposta_final:
+            r["resposta"] = resposta_final
+        r["licao"] = licao
+        r["acao"] = r.get("acao") or intencao
+    else:
+        r = dict(ultimo or {})
+    r.update(base); r["observacoes"] = observacoes
+    r["aprendeu"] = _aprender_v83(t, interp, r.get("resposta") or "")
+    if r["aprendeu"]:
+        try:
+            indice = _memoria_ler("memoria/licoes/indice.json") or {"licoes": []}
+            indice["licoes"] = (indice.get("licoes") or [])[-19:] + [{
+                "texto": t[:160], "intencao": intencao,
+                "plano": plano,
+                "licao": (r.get("licao") or r.get("resposta") or "")[:240]}]
+            _memoria_salvar("memoria/licoes/indice.json", indice)
+        except Exception:
+            pass
+    return r
+
+
 def conversar(texto):
     """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
     Aprende: salva caminho/resposta pra proxima ser rapida sem web/LLM."""
@@ -2506,8 +2871,8 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                       str(dados.get("detalhe", ""))[:80]), flush=True)
                 return self._json({"ok": True})
             if self.path == "/conversa":
-                return self._json(conversar(dados.get("texto", "")))
-            return self._json(executar_comando(dados.get("texto", ""), spotify_comando))
+                return self._json(entender_e_executar(dados.get("texto", ""), dados.get("contexto"), spotify_comando))
+            return self._json(entender_e_executar(dados.get("texto", ""), dados.get("contexto"), spotify_comando))
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
     return srv
