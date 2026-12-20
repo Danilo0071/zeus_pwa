@@ -162,7 +162,7 @@
       fetch(url()+'/telemetria',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({evento:String(evento||'').slice(0,40),
-          detalhe:String(detalhe||'').slice(0,80),versao:57})}).catch(function(){});
+          detalhe:String(detalhe||'').slice(0,80),versao:58})}).catch(function(){});
     }catch(e){}
   }
   window.__zeusFixTelemetria=telemetria;
@@ -211,7 +211,7 @@
     var playOrig=(a.play&&a.play!==a.__zeusPlayGuardado)?a.play.bind(a):null;
     if(playOrig)a.__zeusPlayGuardado=a.play=function(){
       if(!vozPlayerInterno){telemetria('vozplayer_externo_barrado','play');
-        var e=new Error('vozplayer-dono-unico');e.name='NotAllowedError';
+        var e=new Error('vozplayer-dono-unico');e.name='ZeusClipBarrado'; /* v58 RAIZ v57: NotAllowedError fazia playClips cair em blocked() (pede toque, mudo); nome generico cai em onAllFail('error')->deviceSpeak->TTS Donato. AbortError tambem nao: pendura a cadeia. */
         return Promise.reject(e);}
       return playOrig();};
     var pauseOrig=(a.pause&&a.pause!==a.__zeusPauseGuardado)?a.pause.bind(a):null;
@@ -353,10 +353,26 @@
   var filaTts=[], tocandoTts=false, ultimoTts='', ultimoTtsTs=0, ultimoTtsTocouTs=0, cacheTts={};
   /* v50 textoPendenteFala declarado no topo, persistido no aparelho */
   var textoFalando='', geracaoTts=0; /* v31 barge-in: texto atual p/ separar eco da voz do Danilo */
+  /* v58 persona: fala natural despojada do Olimpo, sem template
+     robotico. So a FALA muda; bolha na tela fica como a previa pos. */
+  function humanizarFala(t){
+    var x=String(t||'').trim();
+    x=x.replace(/^Danilo, n[aã]o consegui puxar o clima agora\. Pelo [uú]ltimo dado de hoje, tava (\d+) graus, (.+) aqui em Ipatinga\.$/i,
+      'Olha, não consegui atualizar o clima agora. O último dado de hoje era $1 graus, com $2 aqui em Ipatinga.');
+    x=x.replace(/^Danilo, aqui em Ipatinga t[aá] (\d+) graus agora, (.+)\./i,
+      'Aqui em Ipatinga tá $1 graus agora, $2.');
+    x=x.replace(/^Pronto, Danilo\. /,'Pronto. ');
+    x=x.replace(/^Mandei no Slack #zeus: /,'Mandei lá no Slack: ');
+    x=x.replace(/\bn[aã]o consegui puxar\b/gi,'não consegui atualizar');
+    return x;
+  }
+  window.__zeusFixHumanizarFala=humanizarFala;
   function tocarTts(u){
     /* v12: mesma frase repetida (previa + falarJarvis) fala UMA vez */
-    var agora=Date.now(), txt=String(u&&u.text||'').replace(/[😡⚡🍺💻]/g,'').trim();
-    if(txt&&txt===ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)){ /* v49 tentativa que falhou nao bloqueia a repeticao */
+    var agora=Date.now(), txt=humanizarFala(String(u&&u.text||'').replace(/[😡⚡🍺💻]/g,'').trim());
+    /* v58 vigia (texto inteiro) x deviceSpeak (pedacos): contencao
+       tambem e repeticao, senao fala dobrada ou dedupe mata a boa */
+    if(txt&&ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)&&(txt===ultimoTts||txt.indexOf(ultimoTts)>=0||ultimoTts.indexOf(txt)>=0)){
       setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
     }
     ultimoTts=txt; ultimoTtsTs=agora;
@@ -497,7 +513,7 @@
          masculina pt-BR conhecida; sem ela, retorna false e quem
          chama tenta Donato de novo — mulher nunca, pt-PT nunca. */
       var vozes=(window.speechSynthesis.getVoices&&window.speechSynthesis.getVoices())||[];
-      var masc=vozes.filter(function(v){return /^pt[-_]BR$/i.test(String(v.lang||'').trim())&&/felipe|ant[oô]nio|daniel|ricardo|jorge|jo[aã]o|lucas|thiago|tiago|fernando|carlos|paulo|rafael|bruno|diego|andr[eé]|marcos|rodrigo|vin[ií]cius|gabriel|pedro|miguel|arthur|bernardo|heitor|davi|lorenzo|joaquim|luciano|male|homem|masculin/i.test(v.name||'')&&!/luciana|francisca|thalita|maria|ana|joana|catarina|fernanda|juliana|camila|vit[oó]ria|google portugu[eê]s|female|mulher|feminin/i.test(v.name||'');})[0]; /* v52 lista MALE da previa restaurada, lang pt-BR exato: feminina/pt-PT nunca */
+      var masc=vozes.filter(function(v){return !v.__zeusFake&&/^pt[-_]BR$/i.test(String(v.lang||'').trim())&&/felipe|ant[oô]nio|daniel|ricardo|jorge|jo[aã]o|lucas|thiago|tiago|fernando|carlos|paulo|rafael|bruno|diego|andr[eé]|marcos|rodrigo|vin[ií]cius|gabriel|pedro|miguel|arthur|bernardo|heitor|davi|lorenzo|joaquim|luciano|male|homem|masculin/i.test(v.name||'')&&!/luciana|francisca|thalita|maria|ana|joana|catarina|fernanda|juliana|camila|vit[oó]ria|google portugu[eê]s|female|mulher|feminin/i.test(v.name||'');})[0]; /* v52 lista MALE da previa restaurada, lang pt-BR exato: feminina/pt-PT nunca */
       if(!masc){telemetria('fallback_sem_masculina',vozes.map(function(v){return v.name+'/'+v.lang;}).join(',').slice(0,80));
         /* v51 WKWebView: getVoices() vazio no 1o uso nao e ausencia de
            voz; espera voiceschanged 1,2s e tenta 1x (antes: mudo seco) */
@@ -520,7 +536,20 @@
     }catch(e){return false;}
   }
   window.__zeusFixFalarAparelho=falarAparelho;
-  seguro('vozes-preload',function(){if(window.speechSynthesis){window.speechSynthesis.getVoices();window.speechSynthesis.onvoiceschanged=function(){window.speechSynthesis.getVoices();};}});
+  seguro('vozes-preload',function(){if(window.speechSynthesis){
+    /* v58 RAIZ mudo 2: pickVoice/pickVoiceAnyPt da previa retornam
+       null sem voz masculina pt na lista (WKWebView getVoices vazio/
+       so Luciana) e deviceSpeak cai em reserva() = clipe barrado =
+       finish mudo. Lista ganha um Felipe pt-BR sintetico: quem fala
+       de verdade e o TTS Donato (speak interceptado ignora u.voice);
+       falarAparelho exclui o fake, feminina nunca entra. */
+    var getVoicesOrig=window.speechSynthesis.getVoices.bind(window.speechSynthesis);
+    window.speechSynthesis.getVoices=function(){
+      var vs=[]; try{vs=getVoicesOrig()||[];}catch(e){}
+      if(!vs.some(function(v){return /^pt/i.test(v.lang||'')&&/felipe|ricardo|jorge/i.test(v.name||'');}))
+        vs=vs.concat([{name:'Felipe',lang:'pt-BR',localService:true,default:false,voiceURI:'zeus-tts-donato',__zeusFake:true}]);
+      return vs;};
+    window.speechSynthesis.getVoices();}});
   seguro('voz-unica',function(){
     if(!('speechSynthesis' in window))return;
     speakOrig=window.speechSynthesis.speak.bind(window.speechSynthesis);
@@ -1566,7 +1595,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=57;
+  var ZEUS_FIX_VERSAO=58;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
