@@ -1392,14 +1392,52 @@ def _http_json(url, dados, headers, timeout=12):
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read() or b"{}")
 
-def _buscar_web(pergunta):
+def _erro_http(e):
+    """v70: etapa/codigo exatos sem expor chave nem corpo sensivel."""
+    import urllib.error
+    if isinstance(e, urllib.error.HTTPError):
+        try:
+            corpo = e.read()[:200].decode("utf-8", "replace")
+        except Exception:
+            corpo = ""
+        return "HTTP %s %s" % (e.code, corpo.strip()[:120])
+    if isinstance(e, TimeoutError) or "timed out" in str(e).lower():
+        return "timeout"
+    return "%s: %s" % (type(e).__name__, str(e)[:120])
+
+def _consulta_noticia(pergunta):
+    """v70: pedido falado vira consulta de noticia datada; a frase
+    crua ("me conta uma noticia...") busca mal e volta vazia."""
+    tema = _tema_noticia(pergunta)
+    base = {"baleia": "baleia cripto USDT movimentacao hoje",
+            "guerra": "guerra petroleo mercado hoje",
+            "etf": "ETF bitcoin fluxo hoje",
+            "mercado": "mercado cripto bitcoin hoje",
+            "noticia": "noticias mercado cripto hoje"}.get(tema)
+    return base or pergunta
+
+def _buscar_web_diag(pergunta):
+    """v70: (texto, erro). Antes: excecao engolida -> "" -> null
+    rapido sem causa. Timeout 2,5s era curto; agora 6s + 1 retry
+    com consulta reescrita. Chave ausente vira erro nomeado."""
     chave = os.getenv("TAVILY_API_KEY", "").strip()
     if not chave:
-        return ""
-    try:
-        d = _http_json("https://api.tavily.com/search",
-                       {"api_key": chave, "query": pergunta, "max_results": 2,
-                        "include_answer": True, "search_depth": "basic"}, {}, timeout=2.5)  # v34 Tavily curto
+        return "", "sem TAVILY_API_KEY no servidor"
+    consultas = []
+    for q in (_consulta_noticia(pergunta), pergunta):
+        if q and q not in consultas:
+            consultas.append(q)
+    erro = ""
+    for q in consultas:
+        try:
+            d = _http_json("https://api.tavily.com/search",
+                           {"api_key": chave, "query": q, "max_results": 5,
+                            "include_answer": True, "search_depth": "basic",
+                            "topic": "news", "days": 2}, {}, timeout=6)
+        except Exception as e:
+            erro = _erro_http(e)
+            print("buscar_web tavily falhou:", erro, flush=True)
+            continue
         resultados = d.get("results") or []
         fonte = ""
         if resultados:
@@ -1412,26 +1450,114 @@ def _buscar_web(pergunta):
             trechos = [str(r.get("content") or "").strip() for r in resultados]
             resposta = " ".join(t for t in trechos if t)
         resposta = resposta[:700].strip()
-        # v68: fonte viaja junto; _estilo_zeus conta quem disse
-        return (resposta + "\nFONTE: " + fonte) if (resposta and fonte) else resposta
-    except Exception:
-        return ""
+        if resposta:
+            return ((resposta + "\nFONTE: " + fonte) if fonte else resposta), ""
+        erro = "busca voltou vazia"
+    return "", erro or "busca voltou vazia"
+
+def _buscar_web(pergunta):
+    return _buscar_web_diag(pergunta)[0]
+
+# v70: fontes RSS publicas sem chave (sem gasto). Se Tavily/LLM
+# cairem, noticia ainda sai com fato+fonte reais, nunca inventada.
+_RSS_NOTICIA = (("coindesk.com", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
+                ("cointelegraph.com", "https://cointelegraph.com/rss"))
+
+def _rss_noticia(pergunta):
+    """(texto_com_fonte, erro): item RSS mais relevante pro tema."""
+    import re as _re, urllib.request, xml.etree.ElementTree as _ET
+    tema = _tema_noticia(pergunta)
+    termos = {"baleia": ("whale", "usdt", "tether", "stablecoin", "wallet", "exchange"),
+              "guerra": ("war", "oil", "iran", "israel", "ukraine", "russia"),
+              "etf": ("etf", "blackrock", "fund", "inflow", "outflow"),
+              "mercado": ("bitcoin", "crypto", "market", "fed", "dollar"),
+              "noticia": ("bitcoin", "crypto", "market")}.get(tema, ("crypto",))
+    erros = []
+    melhor = None
+    for fonte, url in _RSS_NOTICIA:
+        try:
+            req = urllib.request.Request(url, headers={
+                "User-Agent": "Mozilla/5.0 (Zeus assistente pessoal)",
+                "Accept": "application/rss+xml, application/xml, text/xml"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                raiz = _ET.fromstring(resp.read())
+        except Exception as e:
+            erros.append("%s %s" % (fonte, _erro_http(e)))
+            continue
+        for item in raiz.iter("item"):
+            titulo = _re.sub(r"<[^>]+>", "", item.findtext("title") or "").strip()
+            desc = _re.sub(r"<[^>]+>", "", item.findtext("description") or "").strip()
+            texto = (titulo + ". " + desc).strip(". ").strip()
+            if len(texto) < 60:
+                continue
+            baixo = texto.lower()
+            pontos = sum(2 for t in termos if t in baixo)
+            if melhor is None or pontos > melhor[0]:
+                melhor = (pontos, texto[:650], fonte)
+            if pontos >= 4:
+                break
+        if melhor and melhor[0] >= 2:
+            break
+    if melhor:
+        return melhor[1] + "\nFONTE: " + melhor[2], ""
+    return "", "; ".join(erros) or "RSS sem item aproveitavel"
+
+def _pedido_noticia(texto):
+    import re as _re, unicodedata as _ud
+    n = "".join(c for c in _ud.normalize("NFKD", (texto or "").lower())
+                if not _ud.combining(c))
+    if _re.search(r"\b(noticia|noticias|manchete|novidade|novidades|rolou|aconteceu)\b", n):
+        return True
+    return bool(_tema_noticia(texto)) and bool(
+        _re.search(r"\b(conta|contar|fala|falar|diz|dizer|como ta|como esta|hoje|agora)\b", n))
+
+def _llm_diag(prompt, tokens=120):
+    """v70: (texto, erro). Gemini primeiro; caiu (chave/modelo/
+    quota/timeout), Groq com a chave que ja existe pro STT.
+    Antes: excecao engolida -> "" -> null sem causa."""
+    erros = []
+    chave = os.getenv("GEMINI_API_KEY", "").strip()
+    if chave:
+        modelo = os.getenv("GEMINI_MODEL", "").strip() or "gemini-2.0-flash"
+        try:
+            d = _http_json(
+                "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
+                % (modelo, chave),
+                {"contents": [{"parts": [{"text": prompt}]}],
+                 "generationConfig": {"temperature": 0.7, "maxOutputTokens": tokens}},
+                {}, timeout=6)
+            partes = d["candidates"][0]["content"]["parts"]
+            texto = "".join(str(x.get("text") or "") for x in partes).strip()[:900]
+            if texto:
+                return texto, ""
+            erros.append("gemini voltou vazio")
+        except Exception as e:
+            erros.append("gemini " + _erro_http(e))
+    else:
+        erros.append("sem GEMINI_API_KEY no servidor")
+    chave_g = os.getenv("GROQ_API_KEY", "").strip()
+    if chave_g:
+        modelo_g = os.getenv("GROQ_MODEL", "").strip() or "llama-3.3-70b-versatile"
+        try:
+            d = _http_json("https://api.groq.com/openai/v1/chat/completions",
+                           {"model": modelo_g,
+                            "messages": [{"role": "user", "content": prompt}],
+                            "temperature": 0.7, "max_tokens": tokens},
+                           {"Authorization": "Bearer " + chave_g}, timeout=6)
+            texto = str(d["choices"][0]["message"]["content"] or "").strip()[:900]
+            if texto:
+                return texto, ""
+            erros.append("groq voltou vazio")
+        except Exception as e:
+            erros.append("groq " + _erro_http(e))
+    else:
+        erros.append("sem GROQ_API_KEY no servidor")
+    erro = "; ".join(erros)
+    print("llm falhou:", erro, flush=True)
+    return "", erro
 
 def _llm(prompt, tokens=120):
-    chave = os.getenv("GEMINI_API_KEY", "").strip()
-    if not chave:
-        return ""
-    modelo = os.getenv("GEMINI_MODEL", "").strip() or "gemini-2.0-flash"
-    try:
-        d = _http_json(
-            "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
-            % (modelo, chave),
-            {"contents": [{"parts": [{"text": prompt}]}],
-             "generationConfig": {"temperature": 0.7, "maxOutputTokens": tokens}}, {}, timeout=4.5)  # v34 LLM rapido/natural
-        partes = d["candidates"][0]["content"]["parts"]
-        return "".join(str(x.get("text") or "") for x in partes).strip()[:900]
-    except Exception:
-        return ""
+    return _llm_diag(prompt, tokens)[0]
 
 def conversar(texto):
     """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
@@ -1449,29 +1575,54 @@ def conversar(texto):
     if _sl is not None:
         return {"resposta": _sl["resposta"], "fonte": "slack", "aprendeu": False}
     chave, norm = _chave_conversa(t)
+    noticia = _pedido_noticia(t)
+    # v70: noticia e fresca por definicao: memoria nao responde
+    # noticia velha. Web (Tavily) -> RSS sem chave -> erro nomeado.
+    # Nunca null pra pedido claro (prova v68: null em ~0,8s x6).
+    if noticia:
+        web, erro_web = _buscar_web_diag(t)
+        fonte = "web"
+        if not web:
+            web, erro_rss = _rss_noticia(t)
+            fonte = "rss"
+        else:
+            erro_rss = ""
+        if web:
+            resposta = _estilo_zeus(web, t)  # amigo, fato/fonte intactos
+            if resposta:
+                return {"resposta": resposta, "fonte": fonte, "aprendeu": False}
+        detalhe = "; ".join(x for x in (erro_web, erro_rss) if x)
+        return {"resposta": ("Danilo, tentei buscar noticia agora e nao consegui: "
+                              "falhou na etapa de busca (%s). Nao vou inventar manchete. "
+                              "Me pede de novo daqui a pouco que eu tento outra vez."
+                              % (detalhe or "sem detalhe")),
+                "fonte": "erro_noticia", "erro": detalhe, "aprendeu": False}
     # v28 latencia: memoria e web EM PARALELO (antes: R2 -> Tavily ->
     # LLM em fila, somando segundos). Memoria continua vencendo.
     import concurrent.futures as _cf
     with _cf.ThreadPoolExecutor(max_workers=2) as _ex:
         _f_mem = _ex.submit(_memoria_ler, chave)
-        _f_web = _ex.submit(_buscar_web, t)
+        _f_web = _ex.submit(_buscar_web_diag, t)
         try:
             salvo = _f_mem.result(timeout=0.7)  # v34 R2 nao segura resposta
         except Exception:
             salvo = None
         if salvo and salvo.get("resposta"):
             return {"resposta": _estilo_zeus(salvo["resposta"], t), "fonte": "memoria", "aprendeu": False}
-        web = _f_web.result()
+        web, erro_web = _f_web.result()
     if web:
-        # v68: web recontada como amigo (LLM travado no fato, com
-        # fallback sem LLM); simples segue direto, sem lag a toa.
-        resposta = _estilo_zeus(web, t)  # v68 noticia contada como amigo, fato/fonte intactos
+        resposta = _estilo_zeus(web, t)
         fonte = "web"
     else:
-        resposta = _llm(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
+        resposta, erro_llm = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
         fonte = "llm"
-    if not resposta:
-        return {"resposta": None, "fonte": None}
+        if not resposta:
+            detalhe = "; ".join(x for x in (erro_web, erro_llm) if x)
+            return {"resposta": ("Danilo, nao consegui responder isso agora: falhou "
+                                  "na etapa de busca/resposta (%s). Nao vou inventar. "
+                                  "Me pede de novo daqui a pouco."
+                                  % (detalhe or "sem detalhe")),
+                    "fonte": "erro_conversa", "erro": detalhe, "aprendeu": False}
     # v28 salvar em segundo plano: resposta nao espera o R2 gravar
     threading.Thread(target=_memoria_salvar, args=(chave,
         {"pergunta": t, "norm": norm, "resposta": resposta,
