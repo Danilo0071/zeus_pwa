@@ -1291,6 +1291,7 @@
   function ehSpotify(t){
     var n=semAcento(t);
     if(/sua voz|volume da (sua )?voz/.test(n))return false;
+    if(/tiktok|tik tok|\bvideo\b/.test(n))return false; /* v79 curtidas do video TikTok nao e Spotify */
     return /spotify|curtida|playlist|pasta de musica|toca\s|pausa|continua a musica|pula|proxima musica|troca a musica|musica anterior|volta a musica|volume/.test(n)||/^(zeus[, ]*)?(coloca|poe|bota|toca)\s+(as\s+|os\s+)?melhores\b/.test(n); /* v52 coloca as melhores Zeze... = playlist artista */
   }
   window.__zeusFixEhSpotify=ehSpotify;
@@ -1564,6 +1565,8 @@
         +2*tem(/\b(como|qual)\b.*\b(tempo|clima)\b/)
     };
     if(/sua voz|volume da (sua )?voz/.test(n))esc.musica=0;
+    esc.tiktok=3*tem(/\b(tiktok|tik tok)\b/)+2*tem(/\b(video|curtidas?|seguidores|postar|publicar|hypados?)\b/);
+    if(esc.tiktok>=3)esc.musica=0; /* v79 TikTok/video manda, Spotify so musica */
     /* v65 intencao() do classificador Gemini em JS vivo: sentido =
        acao+objeto+comparacao/lugar+contexto; palavra isolada nao
        dispara. Foto so objeto+acao claros. */
@@ -1596,7 +1599,7 @@
        herda o topico ativo em vez de cair em conversa generica */
     if(ctx&&n.split(/\s+/).length<=6&&esc[ctx]!==undefined)esc[ctx]+=2;
     var tipo='conversa',melhor=0;
-    ['github','google','slack','musica','clima','busca','foto','noticia'].forEach(function(k){if(esc[k]>melhor){melhor=esc[k];tipo=k;}});
+    ['tiktok','github','google','slack','musica','clima','busca','foto','noticia'].forEach(function(k){if(esc[k]>melhor){melhor=esc[k];tipo=k;}});
     if(melhor<4)tipo='conversa';
     var etapas=(tipo==='musica'&&/\b(depois|em seguida|ai troca|e troca)\b/.test(n))?2:1;
     if(tipo!=='conversa'){ultimoTopico=tipo;ultimoTopicoTs=Date.now();}
@@ -1670,11 +1673,11 @@
      seguinte. Nunca cai na previa generica, nunca backchannel. */
   function ehComandoConector(texto){
     var tipo=intencaoSentido(texto).tipo;
-    return (tipo==='github'||tipo==='google')?tipo:'';
+    return (tipo==='github'||tipo==='google'||tipo==='tiktok')?tipo:'';
   }
   window.__zeusFixEhComandoConector=ehComandoConector;
   function executarConector(texto,tipo){
-    var nome=tipo==='github'?'GitHub':'Google';
+    var nome=tipo==='github'?'GitHub':(tipo==='tiktok'?'TikTok':'Google');
     var busca=fetch(url()+'/comando',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
       body:JSON.stringify({texto:texto})})
@@ -1752,7 +1755,7 @@
       ultimaPergunta=''; ultimaPerguntaTs=0;
       registrarTroca('danilo',texto);
       if(!pareado()){
-        var nomeCon=tipoConector==='github'?'GitHub':'Google';
+        var nomeCon=tipoConector==='github'?'GitHub':(tipoConector==='tiktok'?'TikTok':'Google');
         var avisoCon='Danilo, parei na etapa de falar com meu servidor pra executar no '+nomeCon+': ainda nao pareei. Tenta em seguida: cola o codigo de 6 digitos do Telegram (parear app) e pede de novo que eu executo.';
         bolha('zeus',avisoCon); falarJarvis(avisoCon);
         status('te esperando'); pedirPareamento(); return;
@@ -2617,7 +2620,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=78;
+  var ZEUS_FIX_VERSAO=79;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
