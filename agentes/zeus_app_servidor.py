@@ -31,7 +31,7 @@ CATALOGO = (
     # v26: faltantes que a previa listava sem o servidor conhecer.
     # Sem chave no env = nao conectado, sem fingir.
     ("whatsapp", "WhatsApp", (("WHATSAPP_TOKEN",),), "nenhuma"),
-    ("tiktok", "TikTok", (("TIKTOK_ACCESS_TOKEN",),), "nenhuma"),
+    ("tiktok", "TikTok", (("TIKTOK_ACCESS_TOKEN",),), "app"),
     ("linkedin", "LinkedIn", (("LINKEDIN_ACCESS_TOKEN",),), "nenhuma"),
     ("ze_delivery", "Ze Delivery", (("ZE_DELIVERY_TOKEN",),), "nenhuma"),
     # v32 OAuth generico: status so com token provado no callback
@@ -281,7 +281,7 @@ OAUTH_PROVEDORES = {
    token="https://open.tiktokapis.com/v2/oauth/token/",
    prova="https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name",
    prova_ok=lambda d: bool(((d.get("data") or {}).get("user") or {}).get("open_id")),
-   scope="user.info.basic"),
+   scope="user.info.basic,user.info.profile,user.info.stats,video.list,video.upload,video.publish,discovery.cml.read"),
  "facebook": dict(nome="Facebook/Instagram (Meta)", portal="developers.facebook.com/apps",
    id_env="FACEBOOK_APP_ID", seg_env="FACEBOOK_APP_SECRET",
    authorize="https://www.facebook.com/v21.0/dialog/oauth",
@@ -847,6 +847,366 @@ def google_acao(texto):
                              "abre Conectores e confere o Google autorizado." % str(e)[:140]),
                 "acao": "google_erro"}
 
+# --- TikTok util (Danilo 20/12 14:44): conectado so tem logica com
+# funcao util. Display API (video.list/user.info.stats) le videos e
+# curtidas reais; Content Posting (video.upload rascunho /
+# video.publish direto) posta; Commercial Music Library
+# (discovery.cml.read, client token) sugere musica em alta.
+# Videos hypados de terceiros e preco do TikTok Shop NAO tem API
+# publica pra app pessoal (Research API = pesquisa elegivel;
+# Shop API = vendedor/parceiro autorizado): nesses dois a busca
+# web traz link/fonte reais, rotulado como web, nunca fingindo API.
+# Escopo faltando = erro especifico pedindo reconexao unica.
+_TT_ESCOPOS = ("user.info.basic,user.info.profile,user.info.stats,"
+               "video.list,video.upload,video.publish,discovery.cml.read")
+_TT_CLIENT_TOKEN = {"token": "", "expira": 0}
+
+def _tt_token():
+    return oauth_token_valido("tiktok")
+
+def _tt_req(metodo, url, token, corpo=None):
+    """(status, dict) real na open.tiktokapis.com; erro TikTok vem
+    em error.code mesmo com HTTP 200/4xx — quem chama traduz."""
+    import urllib.request, urllib.error
+    dados = json.dumps(corpo).encode() if corpo is not None else None
+    req = urllib.request.Request(url, data=dados, method=metodo, headers={
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json; charset=UTF-8",
+        "User-Agent": "Zeus/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode() or "{}")
+        except Exception:
+            return e.code, {}
+
+def _tt_erro(d, etapa):
+    """None se ok; dict de erro especifico (nunca generico)."""
+    cod = str(((d or {}).get("error") or {}).get("code") or "")
+    if cod in ("", "ok"):
+        return None
+    if cod == "scope_not_authorized":
+        return {"resposta": ("Danilo, parei na etapa de permissao do TikTok (%s): tua "
+                             "conexao atual ainda nao tem esse escopo liberado. Tenta em "
+                             "seguida: abre Conectores, toca TikTok e autoriza de novo uma "
+                             "vez — a reconexao ja pede as permissoes novas juntas." % etapa),
+                "acao": "tiktok_sem_escopo", "erro": cod}
+    if cod == "access_token_invalid":
+        return {"resposta": ("Danilo, o TikTok recusou o acesso na etapa %s: a autorizacao "
+                             "venceu ou foi revogada. Tenta em seguida: abre Conectores, "
+                             "toca TikTok e autoriza de novo." % etapa),
+                "acao": "tiktok_token_invalido", "erro": cod}
+    if cod == "unaudited_client_can_only_post_to_private_accounts":
+        return {"resposta": ("Danilo, o TikTok barrou o post direto: o app Zeus ainda nao "
+                             "passou na auditoria do Content Posting, entao post direto so "
+                             "sai privado e pra conta privada. Tenta em seguida: pede pra eu "
+                             "mandar como rascunho, que voce publica no app do TikTok."),
+                "acao": "tiktok_sem_auditoria", "erro": cod}
+    if cod == "url_ownership_unverified":
+        return {"resposta": ("Danilo, o TikTok nao aceitou o link do video: o dominio dele "
+                             "ainda nao esta verificado pro app Zeus. Tenta em seguida: manda "
+                             "o arquivo do video aqui no chat que eu envio como rascunho."),
+                "acao": "tiktok_url_nao_verificada", "erro": cod}
+    if cod == "spam_risk_too_many_pending_share":
+        return {"resposta": ("Danilo, o TikTok barrou por rascunho pendente demais: sao no "
+                             "maximo 5 em 24h sem publicar. Publica ou descarta os pendentes "
+                             "no app do TikTok e me pede de novo."),
+                "acao": "tiktok_rascunho_limite", "erro": cod}
+    if cod == "rate_limit_exceeded":
+        return {"resposta": "Danilo, o TikTok pediu pra esperar um pouco (limite de chamadas). Me pede de novo daqui a pouco.",
+                "acao": "tiktok_limite", "erro": cod}
+    if cod == "client_not_authorized":
+        return {"resposta": ("Danilo, parei na etapa %s: o app Zeus ainda nao foi aprovado "
+                             "nesse produto do TikTok (falta review no portal). Nao vou fingir "
+                             "que executou." % etapa),
+                "acao": "tiktok_sem_review", "erro": cod}
+    return {"resposta": ("Danilo, tentei no TikTok e parei na etapa %s: o TikTok devolveu "
+                         "%s. Me pede de novo daqui a pouco; se repetir, reconecta o "
+                         "TikTok em Conectores." % (etapa, cod)),
+            "acao": "tiktok_erro", "erro": cod}
+
+def _tt_sem_token():
+    return {"resposta": ("Danilo, parei na etapa de acessar o TikTok: ele ainda nao ta "
+                         "autorizado aqui no servidor. Tenta em seguida: abre Conectores, "
+                         "toca TikTok e autoriza na pagina oficial que eu executo na hora."),
+            "acao": "tiktok_sem_token"}
+
+def _tt_videos(token, maximo=5):
+    campos = ("id,title,video_description,create_time,share_url,"
+              "view_count,like_count,comment_count,share_count")
+    st, d = _tt_req("POST",
+                    "https://open.tiktokapis.com/v2/video/list/?fields=" + campos,
+                    token, {"max_count": maximo})
+    erro = _tt_erro(d, "ler teus videos")
+    if erro:
+        return None, erro
+    return ((d.get("data") or {}).get("videos") or []), None
+
+def _tt_stats(token):
+    campos = ("open_id,display_name,username,follower_count,"
+              "following_count,likes_count,video_count")
+    st, d = _tt_req("GET",
+                    "https://open.tiktokapis.com/v2/user/info/?fields=" + campos,
+                    token)
+    erro = _tt_erro(d, "ler tuas estatisticas")
+    if erro:
+        return None, erro
+    return ((d.get("data") or {}).get("user") or {}), None
+
+def _tt_client_token():
+    """Client access token (musica CML nao usa token do usuario)."""
+    if _TT_CLIENT_TOKEN["token"] and _TT_CLIENT_TOKEN["expira"] - time.time() > 120:
+        return _TT_CLIENT_TOKEN["token"], None
+    cid = os.getenv("TIKTOK_CLIENT_KEY", "").strip()
+    seg = os.getenv("TIKTOK_CLIENT_SECRET", "").strip()
+    if not cid or not seg:
+        return "", {"resposta": ("Danilo, parei na etapa de musica do TikTok: falta a "
+                                 "credencial do app Zeus no servidor. Nao vou inventar "
+                                 "sugestao."),
+                    "acao": "tiktok_sem_credencial"}
+    import urllib.parse, urllib.request, urllib.error
+    dados = urllib.parse.urlencode({
+        "client_key": cid, "client_secret": seg,
+        "grant_type": "client_credentials"}).encode()
+    req = urllib.request.Request(
+        "https://open.tiktokapis.com/v2/oauth/token/", data=dados, headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "Zeus/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            d = json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            d = json.loads(e.read().decode() or "{}")
+        except Exception:
+            d = {}
+    token = str(d.get("access_token") or "")
+    if not token:
+        cod = str(d.get("error") or d.get("error_description") or "sem token")
+        return "", {"resposta": ("Danilo, o TikTok nao liberou a biblioteca de musica pro "
+                                 "app Zeus ainda (%s): falta aprovar o escopo "
+                                 "discovery.cml.read no portal. Nao vou fingir sugestao."
+                                 % cod[:80]),
+                    "acao": "tiktok_musica_sem_review", "erro": cod}
+    _TT_CLIENT_TOKEN.update(token=token,
+                            expira=int(time.time()) + int(d.get("expires_in") or 3600))
+    return token, None
+
+def _tt_web_resultados(consulta, maximo=5):
+    """Busca web real com link. Tavily primeiro; 432/quota/sem chave
+    cai pra reserva gratis sem chave (v74), nunca lista vazia calada
+    se a web gratis responder."""
+    chave = os.getenv("TAVILY_API_KEY", "").strip()
+    if not chave:
+        return _web_gratis_resultados(consulta, maximo)
+    try:
+        d = _http_json("https://api.tavily.com/search",
+                       {"api_key": chave, "query": consulta,
+                        "max_results": maximo, "include_answer": False,
+                        "search_depth": "basic"}, {}, timeout=8)
+    except Exception as e:
+        print("tiktok web tavily falhou:", _erro_http(e), flush=True)
+        return _web_gratis_resultados(consulta, maximo)
+    saida = []
+    for r in d.get("results") or []:
+        url = str(r.get("url") or "").strip()
+        titulo = str(r.get("title") or "").strip()
+        trecho = str(r.get("content") or "").strip()[:180]
+        if url and titulo:
+            saida.append({"titulo": titulo, "url": url, "trecho": trecho})
+    return saida
+
+def _tt_tema(texto, padroes):
+    import re as _re
+    for p in padroes:
+        m = _re.search(p, texto, _re.I)
+        if m and m.group(1).strip(" .,!?"):
+            return m.group(1).strip(" .,!?")
+    return ""
+
+def tiktok_acao(texto):
+    """None se nao e comando TikTok; dict executado/erro especifico.
+    Intencao por sentido, sem palavra magica."""
+    t = (texto or "").strip(); n = _sem_acento(t)
+    if not t:
+        return None
+    import re as _re
+    tem_tt = "tiktok" in n or "tik tok" in n
+    quer_curtidas = bool(_re.search(
+        r"\b(curtidas?|likes?|visualizacoes|views)\b.*\b(video|post)\b"
+        r"|\b(video|post)\b.*\b(curtidas?|likes?|visualizacoes|views)\b", n))
+    quer_stats = bool(_re.search(
+        r"\b(seguidores|seguindo|quantos videos|meu usuario|meu perfil|"
+        r"minha conta)\b", n)) and tem_tt
+    quer_postar = bool(_re.search(
+        r"\b(posta|postar|publica|publicar|sobe|subir|envia|mandar?)\b.*\bvideo\b"
+        r"|\bvideo\b.*\b(posta|postar|publica|publicar)\b", n)) and (tem_tt or True)
+    quer_musica = tem_tt and bool(_re.search(
+        r"\b(musicas?|sons?|trilhas?|audio)\b", n)) and bool(_re.search(
+        r"\b(sugere|sugerir|sugestao|em alta|hypad|popular|trending|pra postar|"
+        r"pro video|que musica)\b", n))
+    quer_hypados = tem_tt and not quer_musica and bool(_re.search(
+        r"\b(hypad\w*|em alta|trending|viral\w*|mais vistos|bombando)\b", n))
+    quer_shop = bool(_re.search(r"\btiktok shop\b|\bshop\b.*\btiktok\b", n)) or (
+        tem_tt and bool(_re.search(r"\b(preco|quanto custa|varredura de preco)\b", n)))
+    if not (quer_curtidas or quer_stats or quer_musica or quer_hypados
+            or quer_shop or (quer_postar and (tem_tt or "video" in n))):
+        if tem_tt and _re.search(r"\b(conectado|usuario|quem sou)\b", n):
+            quer_stats = True
+        else:
+            return None
+    # Shop e hypados: sem API publica pra app pessoal -> web com link.
+    if quer_shop:
+        produto = _tt_tema(t, (r"(?:preco|quanto custa|varredura de preco)\s+"
+                               r"(?:de|do|da|no|na)?\s*(.+?)(?:\s+no\s+tiktok.*)?$",
+                               r"tiktok shop\s*(?:de|do|da)?\s*(.+)$"))
+        consulta = ("TikTok Shop Brasil preco " + (produto or "")).strip()
+        resultados = _tt_web_resultados(consulta)
+        if not resultados:
+            return {"resposta": ("Danilo, varredura de preco no TikTok Shop nao tem API "
+                                 "publica: a API do Shop e so pra vendedor/parceiro "
+                                 "autorizado, e a busca web nao trouxe resultado agora. "
+                                 "Nao vou inventar preco. Me pede de novo daqui a pouco."),
+                    "acao": "tiktok_shop_sem_resultado"}
+        linhas = ["%s — %s" % (r["titulo"], r["url"]) for r in resultados[:5]]
+        return {"resposta": ("Fui varrer na web, Danilo (a API do TikTok Shop e so pra "
+                             "vendedor autorizado, entao preco so vale o da pagina): "
+                             + "; ".join(linhas)),
+                "acao": "tiktok_shop_web", "dados": {"resultados": resultados}}
+    if quer_hypados:
+        tema = _tt_tema(t, (r"(?:hypados?|em alta|trending|viral|bombando)"
+                            r"\s*(?:de|do|da|sobre)?\s*(.+?)(?:\s+no\s+tiktok.*)?$",
+                            r"videos?\s+(?:de|sobre)\s+(.+?)(?:\s+no\s+tiktok.*)?$"))
+        consulta = ("site:tiktok.com " + (tema or "videos em alta hoje")).strip()
+        resultados = [r for r in _tt_web_resultados(consulta, 8)
+                      if "tiktok.com" in r["url"]][:5]
+        if not resultados:
+            return {"resposta": ("Danilo, nao achei video hypado%s na busca web agora, e a "
+                                 "API oficial de busca do TikTok e so pra pesquisa "
+                                 "aprovada — nao vou inventar link. Me pede de novo daqui "
+                                 "a pouco." % ((" de " + tema) if tema else "")),
+                    "acao": "tiktok_hypados_sem_resultado"}
+        linhas = ["%s — %s" % (r["titulo"], r["url"]) for r in resultados]
+        return {"resposta": ("Achei na web, Danilo (busca oficial de hypados nao existe "
+                             "pra app pessoal): " + "; ".join(linhas)),
+                "acao": "tiktok_hypados_web", "dados": {"resultados": resultados}}
+    if quer_musica:
+        token, erro = _tt_client_token()
+        if erro:
+            return erro
+        genero = "ALL"
+        for chave, valor in (("sertanejo", "SERTANEJO"), ("funk", "BRAZILIAN_FUNK_STYLE"),
+                             ("pop", "POP"), ("rock", "ROCK"), ("rap", "HIP_HOP/RAP")):
+            if chave in n:
+                genero = valor; break
+        from urllib.parse import quote as _q
+        url = ("https://open.tiktokapis.com/v2/discovery/cml/trending_list/"
+               "?genre=" + _q(genero, safe="") + "&country_code=BR&date_range=7DAY")
+        st, d = _tt_req("GET", url, token)
+        erro = _tt_erro(d, "buscar musica em alta")
+        if erro:
+            return erro
+        faixas = ((d.get("data") or {}).get("list") or [])[:5]
+        if not faixas:
+            return {"resposta": ("Danilo, a biblioteca de musica do TikTok nao devolveu "
+                                 "faixa em alta pro Brasil agora. Nao vou inventar nome."),
+                    "acao": "tiktok_musica_vazia"}
+        linhas = []
+        for f in faixas:
+            linha = "%s. %s — %s" % (f.get("rank_position") or "?",
+                                     f.get("commercial_music_name") or "sem titulo",
+                                     f.get("artist") or "artista nao informado")
+            if f.get("preview_url"):
+                linha += " (previa: %s)" % f["preview_url"]
+            linhas.append(linha)
+        return {"resposta": ("Musica em alta no TikTok essa semana, Danilo: "
+                             + "; ".join(linhas)
+                             + ". Quer que eu use alguma no proximo post?"),
+                "acao": "tiktok_musica", "dados": {"faixas": faixas}}
+    token = _tt_token()
+    if not token:
+        return _tt_sem_token()
+    if quer_postar:
+        m = _re.search(r"https?://\S+\.(?:mp4|mov|webm)(?:\?\S*)?", t, _re.I)
+        if not m:
+            return {"resposta": ("Consigo postar, Danilo, mas preciso do video: manda o "
+                                 "arquivo aqui no chat ou cola o link direto do video "
+                                 "(.mp4). Por padrao mando como rascunho pra voce publicar "
+                                 "no TikTok; post direto publico so depois da auditoria "
+                                 "do app Zeus no TikTok."),
+                    "acao": "tiktok_postar_sem_video"}
+        direto = bool(_re.search(r"\b(direto|publica|publicar|publico)\b", n))
+        titulo = _tt_tema(t, (r"(?:titulo|legenda)\s*:\s*(.+)$",)) or "Video do Danilo"
+        if direto:
+            corpo = {"post_info": {"title": titulo[:2200],
+                                   "privacy_level": "SELF_ONLY",
+                                   "disable_comment": False,
+                                   "disable_duet": False,
+                                   "disable_stitch": False},
+                     "source_info": {"source": "PULL_FROM_URL",
+                                     "video_url": m.group(0)}}
+            url = "https://open.tiktokapis.com/v2/post/publish/video/init/"
+            etapa = "postar direto"
+        else:
+            corpo = {"source_info": {"source": "PULL_FROM_URL",
+                                     "video_url": m.group(0)}}
+            url = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
+            etapa = "enviar rascunho"
+        st, d = _tt_req("POST", url, token, corpo)
+        erro = _tt_erro(d, etapa)
+        if erro:
+            return erro
+        pid = str(((d.get("data") or {}).get("publish_id")) or "")
+        if direto:
+            return {"resposta": ("Postei direto no teu TikTok, Danilo, mas privado por "
+                                 "enquanto: sem a auditoria do app, o TikTok so deixa "
+                                 "SELF_ONLY. Abre o TikTok e muda pra publico se quiser."),
+                    "acao": "tiktok_postar_direto", "dados": {"publish_id": pid}}
+        return {"resposta": ("Mandei o video como rascunho pro teu TikTok, Danilo. Abre a "
+                             "caixa de entrada do TikTok, confere e publica por la."),
+                "acao": "tiktok_postar_rascunho", "dados": {"publish_id": pid}}
+    if quer_curtidas:
+        videos, erro = _tt_videos(token, 5)
+        if erro:
+            return erro
+        if not videos:
+            return {"resposta": ("Fui la conferir pra voce, Danilo: nao achei video "
+                                 "publico no teu TikTok ainda."),
+                    "acao": "tiktok_sem_videos"}
+        v = videos[0]
+        titulo = str(v.get("title") or v.get("video_description") or "sem titulo")
+        partes = ["teu ultimo video \"%s\" tem %s curtidas, %s visualizacoes, "
+                  "%s comentarios e %s compartilhamentos" % (
+                      titulo[:80], v.get("like_count", "?"), v.get("view_count", "?"),
+                      v.get("comment_count", "?"), v.get("share_count", "?"))]
+        if v.get("share_url"):
+            partes.append("link: " + str(v["share_url"]))
+        return {"resposta": "Fui la conferir pra voce, Danilo: " + "; ".join(partes) + ".",
+                "acao": "tiktok_curtidas", "dados": {"video": v}}
+    # stats/perfil
+    user, erro = _tt_stats(token)
+    if erro:
+        # sem escopo stats, pelo menos o basico ja conectado responde
+        st, d = _tt_req("GET", "https://open.tiktokapis.com/v2/user/info/"
+                               "?fields=open_id,display_name", token)
+        if not _tt_erro(d, "ler teu perfil"):
+            u = ((d.get("data") or {}).get("user") or {})
+            return {"resposta": ("Teu TikTok conectado e o %s, Danilo. Seguidores e "
+                                 "curtidas totais precisam da reconexao com as permissoes "
+                                 "novas: abre Conectores, toca TikTok e autoriza de novo."
+                                 % (u.get("display_name") or "usuario")),
+                    "acao": "tiktok_perfil_basico", "dados": {"user": u}}
+        return erro
+    nome = user.get("username") or user.get("display_name") or "usuario"
+    return {"resposta": ("Fui la conferir pra voce, Danilo: teu TikTok e @%s, com %s "
+                         "seguidores, %s curtidas no total e %s videos."
+                         % (nome, user.get("follower_count", "?"),
+                            user.get("likes_count", "?"), user.get("video_count", "?"))),
+            "acao": "tiktok_stats", "dados": {"user": user}}
+
+
 def executar_comando(texto, spotify_comando=None):
     t = (texto or "").strip(); low = t.lower()
     if not t:
@@ -857,6 +1217,9 @@ def executar_comando(texto, spotify_comando=None):
     _go = google_acao(t)
     if _go is not None:
         return _go
+    _tt = tiktok_acao(t)
+    if _tt is not None:
+        return _tt
     _sl = slack_enviar(t)
     if _sl is not None:
         return _sl
@@ -1393,17 +1756,108 @@ def _http_json(url, dados, headers, timeout=12):
         return json.loads(resp.read() or b"{}")
 
 def _erro_http(e):
-    """v70: etapa/codigo exatos sem expor chave nem corpo sensivel."""
+    """v74: erro em portugues simples, SEM corpo/JSON/ingles na tela
+    (print Danilo 14:46: HTTP 432 Tavily cru na bolha). O corpo fica
+    so no log do servidor; pra tela vai etapa + codigo traduzido."""
     import urllib.error
     if isinstance(e, urllib.error.HTTPError):
         try:
             corpo = e.read()[:200].decode("utf-8", "replace")
         except Exception:
             corpo = ""
-        return "HTTP %s %s" % (e.code, corpo.strip()[:120])
+        if corpo:
+            print("erro http", e.code, corpo.strip()[:120], flush=True)
+        if e.code in (429, 432):
+            return "o limite do plano gratuito estourou (codigo %s)" % e.code
+        if e.code in (401, 403):
+            return "o servico recusou o acesso (codigo %s)" % e.code
+        if e.code >= 500:
+            return "o servico caiu do lado deles (codigo %s)" % e.code
+        return "o servico respondeu com erro (codigo %s)" % e.code
     if isinstance(e, TimeoutError) or "timed out" in str(e).lower():
-        return "timeout"
-    return "%s: %s" % (type(e).__name__, str(e)[:120])
+        return "a fonte demorou demais pra responder"
+    return "falha de rede ao falar com a fonte"
+
+def _limite_plano(e):
+    """432/429/quota: nao adianta repetir a mesma busca paga/gratis
+    com chave; cai direto pra reserva sem chave."""
+    import urllib.error
+    return isinstance(e, urllib.error.HTTPError) and e.code in (429, 432)
+
+# v74: reserva web GRATIS sem chave (sem gasto). Tavily 432/quota,
+# sem chave ou vazio nunca vira erro cru nem silencio: Google News
+# RSS (consulta em pt-BR) + DuckDuckGo HTML, com fonte/link reais.
+def _web_gratis_resultados(consulta, maximo=5):
+    import re as _re, html as _html, urllib.parse, urllib.request
+    import xml.etree.ElementTree as _ET
+    q = (consulta or "").strip()
+    if not q:
+        return []
+    saida = []
+    # 1) Google News RSS: manchete + fonte + link, sem chave
+    try:
+        url = ("https://news.google.com/rss/search?q=%s&hl=pt-BR&gl=BR&ceid=BR:pt-419"
+               % urllib.parse.quote(q))
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (Zeus assistente pessoal)",
+            "Accept": "application/rss+xml, application/xml, text/xml"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            raiz = _ET.fromstring(resp.read())
+        for item in raiz.iter("item"):
+            titulo = _html.unescape(_re.sub(r"<[^>]+>", "", item.findtext("title") or "")).strip()
+            link = (item.findtext("link") or "").strip()
+            fonte_el = item.find("source")
+            fonte = (fonte_el.text or "").strip() if fonte_el is not None else ""
+            desc = _html.unescape(_re.sub(r"<[^>]+>", "", item.findtext("description") or "")).strip()
+            if titulo and link:
+                saida.append({"titulo": titulo, "url": link,
+                              "trecho": desc[:180], "fonte": fonte or "news.google.com"})
+            if len(saida) >= maximo:
+                break
+    except Exception as e:
+        print("web gratis google news falhou:", _erro_http(e), flush=True)
+    if saida:
+        return saida
+    # 2) DuckDuckGo HTML: resultado geral com link, sem chave
+    try:
+        url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(q)
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (Zeus assistente pessoal)"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            pagina = resp.read().decode("utf-8", "replace")
+        for m in _re.finditer(
+                r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', pagina, _re.S):
+            link = _html.unescape(m.group(1)).strip()
+            if "uddg=" in link:
+                link = urllib.parse.unquote(link.split("uddg=", 1)[1].split("&")[0])
+            titulo = _html.unescape(_re.sub(r"<[^>]+>", "", m.group(2))).strip()
+            if titulo and link.startswith("http"):
+                dominio = _re.sub(r"^https?://(www\.)?", "", link).split("/")[0]
+                saida.append({"titulo": titulo, "url": link, "trecho": "",
+                              "fonte": dominio})
+            if len(saida) >= maximo:
+                break
+    except Exception as e:
+        print("web gratis duckduckgo falhou:", _erro_http(e), flush=True)
+    return saida
+
+def _web_gratis(pergunta):
+    """(texto_com_fonte, erro_pt): reserva sem chave pra conversa/
+    noticia quando o Tavily estoura o plano (432) ou cai."""
+    resultados = _web_gratis_resultados(_consulta_noticia(pergunta), 5)
+    if not resultados:
+        resultados = _web_gratis_resultados(pergunta, 5)
+    if not resultados:
+        return "", "as fontes gratuitas tambem nao responderam"
+    linhas = []
+    for r in resultados[:3]:
+        linha = r["titulo"]
+        if r.get("trecho") and r["trecho"] not in linha:
+            linha += ". " + r["trecho"]
+        linhas.append(linha.strip())
+    texto = " ".join(linhas)[:700].strip()
+    fonte = resultados[0].get("fonte") or ""
+    return (texto + "\nFONTE: " + fonte) if fonte else texto, ""
 
 def _consulta_noticia(pergunta):
     """v70: pedido falado vira consulta de noticia datada; a frase
@@ -1422,7 +1876,7 @@ def _buscar_web_diag(pergunta):
     com consulta reescrita. Chave ausente vira erro nomeado."""
     chave = os.getenv("TAVILY_API_KEY", "").strip()
     if not chave:
-        return "", "sem TAVILY_API_KEY no servidor"
+        return _web_gratis(pergunta)
     consultas = []
     for q in (_consulta_noticia(pergunta), pergunta):
         if q and q not in consultas:
@@ -1437,6 +1891,8 @@ def _buscar_web_diag(pergunta):
         except Exception as e:
             erro = _erro_http(e)
             print("buscar_web tavily falhou:", erro, flush=True)
+            if _limite_plano(e):
+                break  # 432/quota: repetir nao resolve, reserva gratis ja
             continue
         resultados = d.get("results") or []
         fonte = ""
@@ -1452,8 +1908,13 @@ def _buscar_web_diag(pergunta):
         resposta = resposta[:700].strip()
         if resposta:
             return ((resposta + "\nFONTE: " + fonte) if fonte else resposta), ""
-        erro = "busca voltou vazia"
-    return "", erro or "busca voltou vazia"
+        erro = "a busca principal voltou vazia"
+    # v74: Tavily 432/quota/caiu/vazio -> web gratis sem chave com
+    # fonte. So se a reserva tambem falhar vira erro (em portugues).
+    texto, erro_gratis = _web_gratis(pergunta)
+    if texto:
+        return texto, ""
+    return "", "; ".join(x for x in (erro, erro_gratis) if x) or "as fontes nao responderam"
 
 def _buscar_web(pergunta):
     return _buscar_web_diag(pergunta)[0]
@@ -1530,11 +1991,11 @@ def _llm_diag(prompt, tokens=120):
             texto = "".join(str(x.get("text") or "") for x in partes).strip()[:900]
             if texto:
                 return texto, ""
-            erros.append("gemini voltou vazio")
+            erros.append("o cerebro principal voltou vazio")
         except Exception as e:
-            erros.append("gemini " + _erro_http(e))
+            erros.append("cerebro principal: " + _erro_http(e))
     else:
-        erros.append("sem GEMINI_API_KEY no servidor")
+        erros.append("o cerebro principal esta sem chave no servidor")
     chave_g = os.getenv("GROQ_API_KEY", "").strip()
     if chave_g:
         modelo_g = os.getenv("GROQ_MODEL", "").strip() or "llama-3.3-70b-versatile"
@@ -1547,11 +2008,11 @@ def _llm_diag(prompt, tokens=120):
             texto = str(d["choices"][0]["message"]["content"] or "").strip()[:900]
             if texto:
                 return texto, ""
-            erros.append("groq voltou vazio")
+            erros.append("o cerebro reserva voltou vazio")
         except Exception as e:
-            erros.append("groq " + _erro_http(e))
+            erros.append("cerebro reserva: " + _erro_http(e))
     else:
-        erros.append("sem GROQ_API_KEY no servidor")
+        erros.append("o cerebro reserva esta sem chave no servidor")
     erro = "; ".join(erros)
     print("llm falhou:", erro, flush=True)
     return "", erro
@@ -1571,6 +2032,9 @@ def conversar(texto):
     _go = google_acao(t)
     if _go is not None:
         return {"resposta": _go["resposta"], "fonte": "google", "aprendeu": False}
+    _tt = tiktok_acao(t)
+    if _tt is not None:
+        return {"resposta": _tt["resposta"], "fonte": "tiktok", "aprendeu": False}
     _sl = slack_enviar(t)
     if _sl is not None:
         return {"resposta": _sl["resposta"], "fonte": "slack", "aprendeu": False}
@@ -1592,10 +2056,9 @@ def conversar(texto):
             if resposta:
                 return {"resposta": resposta, "fonte": fonte, "aprendeu": False}
         detalhe = "; ".join(x for x in (erro_web, erro_rss) if x)
-        return {"resposta": ("Danilo, tentei buscar noticia agora e nao consegui: "
-                              "falhou na etapa de busca (%s). Nao vou inventar manchete. "
-                              "Me pede de novo daqui a pouco que eu tento outra vez."
-                              % (detalhe or "sem detalhe")),
+        return {"resposta": ("Danilo, tentei buscar noticia agora e as fontes "
+                              "nao responderam. Nao vou inventar manchete. "
+                              "Me pede de novo daqui a pouco que eu tento outra vez."),
                 "fonte": "erro_noticia", "erro": detalhe, "aprendeu": False}
     # v28 latencia: memoria e web EM PARALELO (antes: R2 -> Tavily ->
     # LLM em fila, somando segundos). Memoria continua vencendo.
@@ -1618,10 +2081,9 @@ def conversar(texto):
         fonte = "llm"
         if not resposta:
             detalhe = "; ".join(x for x in (erro_web, erro_llm) if x)
-            return {"resposta": ("Danilo, nao consegui responder isso agora: falhou "
-                                  "na etapa de busca/resposta (%s). Nao vou inventar. "
-                                  "Me pede de novo daqui a pouco."
-                                  % (detalhe or "sem detalhe")),
+            return {"resposta": ("Danilo, tentei buscar isso agora e as fontes "
+                                  "nao responderam. Nao vou inventar. "
+                                  "Me pede de novo daqui a pouco que eu tento outra vez."),
                     "fonte": "erro_conversa", "erro": detalhe, "aprendeu": False}
     # v28 salvar em segundo plano: resposta nao espera o R2 gravar
     threading.Thread(target=_memoria_salvar, args=(chave,
