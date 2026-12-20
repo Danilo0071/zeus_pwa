@@ -728,11 +728,11 @@
       /* v72 atraso na fala (Danilo 14:27): 1o pedaco <=44 chars
          sintetiza e volta rapido (era 60); resto <=90 (era 110),
          cada um sintetiza em menos tempo que o anterior toca. */
-      var lim65=pedacos.length===0?36:(pedacos.length===1?64:80); /* v83 1a frase util inteira, resto pipeline */ /* v75 1o <=28 sai rapido, 2o <=60, resto <=80 sintetiza dentro do tempo que o anterior toca */
+      var lim65=pedacos.length===0?28:(pedacos.length===1?60:80); /* v86 restaura v75 aprovado: 1o <=28 sai rapido */ /* v75 1o <=28 sai rapido, 2o <=60, resto <=80 sintetiza dentro do tempo que o anterior toca */
       while(f.length>lim65){
-        var corte=f.lastIndexOf(', ',lim65-1); /* v76 reserva 1 char pra virgula da pausa */
-        if(corte<18)corte=f.lastIndexOf(' ',lim65-1);
-        if(corte<18)corte=lim65-1;
+        var corte=f.lastIndexOf(', ',lim65-2); /* v86 garante pedaco <=lim65 com a virgula */
+        if(corte<18)corte=f.lastIndexOf(' ',lim65-2);
+        if(corte<18)corte=lim65-2;
         var ped76=f.slice(0,corte+1).trim(); if(!/[,;:]$/.test(ped76))ped76+=','; pedacos.push(ped76); f=f.slice(corte+1).trim(); /* v76 pausa no corte: prosodia de gente, nao leitura corrida */
         lim65=pedacos.length===1?60:80;
       }
@@ -759,10 +759,9 @@
        servidor e atrasava o 1o). Pedacos novos, nao a cabeca da
        fila velha. Chave de cache certa: N:/B: (era q.text, miss
        sempre). O pipeline enche depois que o 1o comeca a tocar. */
-    if(pareado()){var base83=filaTts.length-(pedacos.length>1?pedacos.length:1);
-      [0,1].forEach(function(k){var q0=filaTts[base83+k];
-        if(q0&&q0.text&&!cacheTts[(q0.bravo?'B:':'N:')+q0.text])seguro('tts-prebusca83',function(){
-          baixarTtsGlobal(String(q0.text),!!q0.bravo,k===0).catch(function(){});});});} /* v83 1o+2o em paralelo: fala comeca no 1o, 2o ja vem */
+    if(pareado()){var q0=filaTts[filaTts.length-(pedacos.length>1?pedacos.length:1)];
+      if(q0&&q0.text&&!cacheTts[(q0.bravo?'B:':'N:')+q0.text])seguro('tts-prebusca72',function(){
+        baixarTtsGlobal(String(q0.text),!!q0.bravo,true).catch(function(){});});} /* v86 restaura v75: so 1o pedaco prioritario, sem rajada */
     if(tocandoTts)return; tocandoTts=true; filaTtsDesde=Date.now();
     var minhaGeracao=geracaoTts;
     (function proximo(){
@@ -2664,7 +2663,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=85;
+  var ZEUS_FIX_VERSAO=86;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';

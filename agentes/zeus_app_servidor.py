@@ -1411,7 +1411,7 @@ VOZ_JARVIS = "pt-BR-AntonioNeural"
 # v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
 # conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
 # da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
-PROSODIA_JARVIS = {"pitch": "-16Hz", "rate": "+9%", "volume": "+100%"}  # v83 menos lerdo  # v34 natural/descolado, menos robotizado (Danilo)
+PROSODIA_JARVIS = {"pitch": "-20Hz", "rate": "+3%", "volume": "+100%"}  # v86 restaura fala humana aprovada v76 (Danilo 19:32)  # v34 natural/descolado, menos robotizado (Danilo)
 PROSODIA_BRAVO = {"pitch": "-42Hz", "rate": "+0%", "volume": "+100%"}  # v34 pergunta boba/repetida: grave demoníaco
 
 
@@ -1508,7 +1508,7 @@ _TTS_GATE = threading.Lock()
 _TTS_PROXIMO_INICIO = [0.0]   # espacamento entre comecos de sintese
 _TTS_COOLDOWN_ATE = [0.0]     # apos falha, ninguem comeca antes disso
 _TTS_EM_VOO = {}              # chave -> [evento, audio, erro]
-_TTS_ESPACO_S = 0.35  # v83 pipeline: 2o pedaco nao espera 0,9s
+_TTS_ESPACO_S = 0.9  # v86 restaura espacamento aprovado v67: 0,35 recria rajada/502
 _TTS_COOLDOWN_S = 3.0
 
 def _tts_esperar_vez(prioridade=False):
