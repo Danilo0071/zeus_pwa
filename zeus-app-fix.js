@@ -112,6 +112,7 @@
             if(a.echoCancellation===undefined)a.echoCancellation=true;
             if(a.autoGainControl===undefined)a.autoGainControl=true;
             if(a.channelCount===undefined)a.channelCount=1;
+            if(a.sampleRate===undefined)a.sampleRate={ideal:16000}; /* v62 Claudio: mono 16kHz ideal, sem forcar o iPhone */
             c=Object.assign({},c,{audio:a});
           }
         }catch(e){}
@@ -735,6 +736,115 @@
      musica, curtidas, playlist, pausar/pular/voltar e volume da
      conta/Alexa. Volume sem dizer "sua voz" e do Spotify. */
   function semAcento(t){return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+
+  /* v62 sugestao Claudio (Danilo 20/12 11:40), so o util provavel:
+     normalizacao pt-BR (hesitacao/abreviacao/repeticao), correcao
+     por distancia de edicao + chave fonetica contra vocabulario do
+     dominio, confianca com pergunta curta especifica em ambiguidade
+     ou acao destrutiva, e aprendizado local de "nao, eu disse X".
+     Fora, sem fingir: RNNoise/DeepFilterNet/Silero WASM, AudioWorklet
+     novo e STT pago/n-best nao estao ligados neste app. */
+  var VOCAB_DOMINIO={danilo:['danilu','danillo'],elaine:['elayne','helaine'],
+    toqi:['toqui','toquei'],hermes:['ermes','hermis'],demeter:['demete','demetria'],
+    orfeu:['orfeo','orfe'],iris:['iriz'],slack:['slaque','slacke','slec','islaque','eslaque','snapchat'],
+    spotify:['spotfy','espotifai','spotifai','spotifi'],ipatinga:['patinga','ipatinga'],
+    zeus:['zeuz'],claudio:['claudinho'],muse:['muzi','miuse']};
+  var PALAVRAS_COMUNS={manda:1,mandar:1,mensagem:1,equipe:1,canal:1,grupo:1,tempo:1,clima:1,volume:1,musica:1,toca:1,pula:1,hoje:1,amanha:1,ontem:1,cheguei:1,erro:1,voz:1,fala:1,quero:1,pode:1,isso:1,aquilo:1,ele:1,ela:1,eles:1};
+  function chaveFonetica(w){
+    return semAcento(w).replace(/ph/g,'f').replace(/y/g,'i').replace(/k/g,'c')
+      .replace(/ch/g,'x').replace(/lh/g,'li').replace(/nh/g,'ni')
+      .replace(/ss/g,'s').replace(/c(?=[ei])/g,'s').replace(/g(?=[ei])/g,'j')
+      .replace(/^h/,'').replace(/([aeiou])\1+/g,'$1').replace(/m$/,'n');
+  }
+  function distanciaEdicao(a,b){
+    var m=a.length,n=b.length,d=[],i,j;
+    for(i=0;i<=m;i++){d[i]=[i];}
+    for(j=0;j<=n;j++){d[0][j]=j;}
+    for(i=1;i<=m;i++)for(j=1;j<=n;j++){
+      var custo=a[i-1]===b[j-1]?0:1;
+      d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+custo);
+      if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])
+        d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1); /* Damerau: transposicao */
+    }
+    return d[m][n];
+  }
+  function vocabPessoal(){
+    try{var v=JSON.parse(localStorage.getItem('zeusVocabPessoal')||'[]');
+      return Array.isArray(v)?v:[];}catch(e){return [];}
+  }
+  function corrigirToken(w,correcoes){
+    if(w.length<4||PALAVRAS_COMUNS[w])return w;
+    var pessoal=vocabPessoal();
+    for(var i=0;i<pessoal.length;i++)
+      if(pessoal[i]&&pessoal[i].de===w){correcoes.push({de:w,para:pessoal[i].para,confianca:0.99});return pessoal[i].para;}
+    var melhor=null,melhorDist=99,segundo=99;
+    Object.keys(VOCAB_DOMINIO).forEach(function(canon){
+      if(w===canon){melhor=canon;melhorDist=0;return;}
+      if(VOCAB_DOMINIO[canon].indexOf(w)>=0){melhor=canon;melhorDist=0;segundo=99;return;}
+      var dist=distanciaEdicao(w,canon);
+      if(chaveFonetica(w)===chaveFonetica(canon))dist=Math.min(dist,1);
+      if(dist<melhorDist){segundo=melhorDist;melhorDist=dist;melhor=canon;}
+      else if(dist<segundo)segundo=dist;
+    });
+    var limite=w.length>=8?2:1;
+    /* baixa confianca/empate: nao corrige em silencio (Claudio) */
+    if(melhor&&melhor!==w&&melhorDist<=limite&&segundo>melhorDist){
+      correcoes.push({de:w,para:melhor,confianca:melhorDist===0?0.95:(melhorDist===1?0.85:0.7)});
+      return melhor;
+    }
+    return w;
+  }
+  function normalizarEntrada(texto){
+    var original=String(texto||'');
+    var t=' '+semAcento(original)+' ';
+    t=t.replace(/\b(e{3,}|eh+|ahn+|hum+|tipo assim|tipo)\b/g,' ')
+       .replace(/\bvc\b/g,'voce').replace(/\btbm?\b/g,'tambem')
+       .replace(/\bpq\b/g,'porque').replace(/\bblz\b/g,'beleza')
+       .replace(/\bmsg\b/g,'mensagem').replace(/\bhj\b/g,'hoje')
+       .replace(/\bq\b/g,'que').replace(/[^a-z0-9% ]/g,' ')
+       .replace(/\s+/g,' ').trim();
+    var correcoes=[],palavras=t?t.split(' '):[],out=[];
+    palavras.forEach(function(w){
+      var c=corrigirToken(w,correcoes);
+      if(out[out.length-1]!==c)out.push(c); /* repeticao de hesitacao */
+    });
+    var conf=correcoes.length?Math.min.apply(null,correcoes.map(function(c){return c.confianca;})):0.95;
+    return {original:original,texto:out.join(' '),correcoes:correcoes,confianca:conf};
+  }
+  window.__zeusFixNormalizarEntrada=normalizarEntrada;
+  function aprenderCorrecao(texto){
+    var m=String(texto||'').match(/\bn[aã]o[, ]+(?:eu disse|é|e|era)\s+([a-zA-ZÀ-ÿ][\wÀ-ÿ-]*)/i)
+      ||String(texto||'').match(/\bcorrige[: ]+([a-zA-ZÀ-ÿ][\wÀ-ÿ-]*)/i);
+    if(!m||PALAVRAS_COMUNS[semAcento(m[1])])return null;
+    var para=semAcento(m[1]),lista=vocabPessoal();
+    lista=lista.filter(function(x){return x.para!==para;});
+    lista.push({para:para,ts:Date.now()});
+    try{localStorage.setItem('zeusVocabPessoal',JSON.stringify(lista.slice(-50)));}catch(e){}
+    return para;
+  }
+  window.__zeusFixAprenderCorrecao=aprenderCorrecao;
+  function analisarIntencao(texto){
+    var norm=normalizarEntrada(texto),n=norm.texto;
+    var base=intencaoSentido(n);
+    var destrutiva=/\b(apaga|apagar|deleta|deletar|exclui|excluir|paga|pagar|transfere|transferir)\b/.test(n);
+    var ambiguoPronome=/\b(isso|aquilo|ele|ela|eles|elas)\b/.test(n)
+      &&!/\b(slack|muse|equipe|canal|grupo|spotify|ipatinga)\b/.test(n);
+    var mandaSemDestino=/\b(manda|mandar|mande|envia|enviar|avisa|avisar|avise)\b/.test(n)&&ambiguoPronome;
+    var pergunta='';
+    if(destrutiva&&ambiguoPronome)
+      pergunta='Entendi que e pra apagar/pagar, mas nao o que. E 1) a ultima coisa da conversa ou 2) outra coisa que voce vai me dizer o nome? Nao faco nada ate voce confirmar.';
+    else if(mandaSemDestino)
+      pergunta='Entendi o recado, faltou o destino. E 1) mando no Slack pra equipe ou 2) deixo anotado aqui na conversa?';
+    var conf=base.tipo==='conversa'?0.55:(base.pontos>=6?0.95:base.pontos>=5?0.9:0.8);
+    conf=Math.min(conf,norm.confianca);
+    return {intent:pergunta?'clarificacao':base.tipo,
+      entities:{destino:/\bslack\b/.test(n)?'slack':(/\bmuse|equipe\b/.test(n)?'equipe':null),
+        mensagem:extrairMensagemSlack(texto)},
+      confidence:pergunta?0.45:conf,needs_clarification:!!pergunta,
+      clarification_question:pergunta,normalized_text:n,correcoes:norm.correcoes,
+      destrutiva:destrutiva};
+  }
+  window.__zeusFixAnalisarIntencao=analisarIntencao;
   function ehSpotify(t){
     var n=semAcento(t);
     if(/sua voz|volume da (sua )?voz/.test(n))return false;
@@ -1071,13 +1181,37 @@
     });
   }
   window.__zeusFixExecutarSlack=executarSlack;
+  var clarificacaoPendente=null;
   function rotear(texto){
     liberarAudio(); desbloquearPlayer(); /* v52 comando do Danilo libera voz; sem depender de pointerdown capturado */
     bolha('me',texto);
+    /* v62 Claudio: correcao vira vocabulario pessoal, nao executa o erro */
+    var aprendido=aprenderCorrecao(texto);
+    if(aprendido&&/\bnao\b.*\b(eu disse|e|era)\b|\bcorrige\b/i.test(semAcento(texto))){
+      var respAprendi='Aprendi: '+aprendido+'. Da proxima vez entendo assim, sem voce repetir.';
+      bolha('zeus',respAprendi); falarJarvis(respAprendi); status('te esperando'); return;
+    }
+    var analiseClaudio=analisarIntencao(texto);
+    if(clarificacaoPendente){
+      var respClar=semAcento(texto),pend=clarificacaoPendente;clarificacaoPendente=null;
+      if(/\b(1|primeira|slack|equipe)\b/.test(respClar)&&pend.mensagem){
+        executarSlack('Manda uma mensagem no Slack #zeus dizendo: '+pend.mensagem);return;
+      }
+      var respAnotado=pend.destrutiva
+        ?'Nao apaguei nem paguei nada, Danilo. Me diz o nome exato do que e que eu confirmo antes.'
+        :'Beleza, deixo anotado aqui na conversa. Nao mandei nada pra fora.';
+      bolha('zeus',respAnotado); falarJarvis(respAnotado); status('te esperando'); return;
+    }
+    if(analiseClaudio.needs_clarification){
+      clarificacaoPendente={mensagem:analiseClaudio.entities.mensagem
+        ||extrairMensagemSlack(texto),destrutiva:analiseClaudio.destrutiva};
+      bolha('zeus',analiseClaudio.clarification_question);
+      falarJarvis(analiseClaudio.clarification_question); status('te esperando'); return;
+    }
     /* v46: slack_enviar PRIMEIRO, antes de anti-repeticao/calc/Spotify/
        conectores/memoria da previa. Repetir o comando manda de novo.
        Sem fallback pra previa (ela abria Conectores); falha = verdade. */
-    if(ehSlackEnviar(texto)||intencaoSentido(texto).tipo==='slack'){telemetria('intent_slack');
+    if(ehSlackEnviar(analiseClaudio.normalized_text)||ehSlackEnviar(texto)||analiseClaudio.intent==='slack'){telemetria('intent_slack');
       ultimaPergunta=''; ultimaPerguntaTs=0;
       var cmdSlack=normalizarSlack(texto);
       if(!pareado()){
