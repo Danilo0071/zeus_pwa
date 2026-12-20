@@ -1,0 +1,10 @@
+{
+  "job_id": "PT-20261220-000626-B1BA",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "manter pullback nao perseguir",
+    "destravar": false
+  }
+}
