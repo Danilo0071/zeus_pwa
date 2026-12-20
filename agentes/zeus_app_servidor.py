@@ -281,7 +281,8 @@ OAUTH_PROVEDORES = {
    token="https://open.tiktokapis.com/v2/oauth/token/",
    prova="https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name",
    prova_ok=lambda d: bool(((d.get("data") or {}).get("user") or {}).get("open_id")),
-   scope="user.info.basic,user.info.profile,user.info.stats,video.list,video.upload,video.publish"),
+   scope="user.info.basic,user.info.profile,user.info.stats,video.list",
+   extra={"disable_auto_auth": 1}),  # v77: sempre mostra pagina oficial (login/trocar conta)
  "facebook": dict(nome="Facebook/Instagram (Meta)", portal="developers.facebook.com/apps",
    id_env="FACEBOOK_APP_ID", seg_env="FACEBOOK_APP_SECRET",
    authorize="https://www.facebook.com/v21.0/dialog/oauth",
@@ -865,8 +866,10 @@ def google_acao(texto):
 # Shop API = vendedor/parceiro autorizado): nesses dois a busca
 # web traz link/fonte reais, rotulado como web, nunca fingindo API.
 # Escopo faltando = erro especifico pedindo reconexao unica.
+# v77 bissecao non_sandbox_target: inicio so leitura; postar
+# (video.upload/publish) fora ate provar conexao, erro especifico.
 _TT_ESCOPOS = ("user.info.basic,user.info.profile,user.info.stats,"
-               "video.list,video.upload,video.publish")
+               "video.list")
 _TT_CLIENT_TOKEN = {"token": "", "expira": 0}
 
 def _tt_token():
@@ -899,7 +902,8 @@ def _tt_erro(d, etapa):
         return {"resposta": ("Danilo, parei na etapa de permissao do TikTok (%s): tua "
                              "conexao atual ainda nao tem esse escopo liberado. Tenta em "
                              "seguida: abre Conectores, toca TikTok e autoriza de novo uma "
-                             "vez — a reconexao ja pede as permissoes novas juntas." % etapa),
+                             "vez. Postar video pede permissao separada, que entra numa "
+                             "reconexao depois que a conexao de leitura provar." % etapa),
                 "acao": "tiktok_sem_escopo", "erro": cod}
     if cod == "access_token_invalid":
         return {"resposta": ("Danilo, o TikTok recusou o acesso na etapa %s: a autorizacao "
