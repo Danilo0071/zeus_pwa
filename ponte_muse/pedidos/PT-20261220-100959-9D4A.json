@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261220-100959-9D4A",
+  "criado_em": "2026-12-20T10:09:59-03:00",
+  "criado_ts": 1797772199.1218116,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial ENAUSDT #4 1797772199",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, ENAUSDT): ",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "qtd_executado": 1243.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 4.873557133479999,
+    "fracao_restante": 0.5,
+    "stop_usdt": 1.174353,
+    "evento": "parcial",
+    "ts": 1797772199,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
