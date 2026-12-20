@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # chave usada pelo bot/servidor, sem acao na tela; "nenhuma" = so status.
 CATALOGO = (
     ("spotify", "Spotify", (("SPOTIFY_CLIENT_ID",), ("SPOTIFY_CLIENT_SECRET",), ("SPOTIFY_REFRESH_TOKEN",)), "app"),
-    ("github", "GitHub", (("GITHUB_TOKEN", "GITHUB_API_KEY"),), "interno"),
+    ("github", "GitHub", (("GITHUB_TOKEN", "GITHUB_API_KEY"),), "app"),
     ("tavily", "Busca na web", (("TAVILY_API_KEY",),), "app"),
     ("clima", "Clima", (), "app"),
     ("relogio", "Relogio/data", (), "app"),
@@ -43,7 +43,15 @@ CATALOGO = (
     ("strava", "Strava", (("STRAVA_ACCESS_TOKEN",),), "app"),
     ("x", "X (Twitter)", (("X_ACCESS_TOKEN",),), "app"),
     ("mercado_livre", "Mercado Livre", (("MERCADO_LIVRE_ACCESS_TOKEN",),), "app"),
+    ("shopee", "Shopee", (("SHOPEE_PARTNER_ID",), ("SHOPEE_PARTNER_KEY",)), "app"),
 )
+# v69 lista limpa (Danilo 20/12 12:03 + print 13:37): interno do
+# Zeus continua funcionando por dentro, mas NAO aparece como
+# conector. /conectores so devolve plugin real dele (+ WhatsApp
+# pareamento separado). Sem X, sem Mercado Livre.
+CONECTORES_VISIVEIS = ("spotify", "slack", "github", "google",
+                       "discord", "linkedin", "tiktok", "facebook",
+                       "notion", "gitlab", "strava", "shopee", "whatsapp")
 
 _SLACK_ENV_PROVA = {"ts": 0, "ok": False}
 def _slack_env_provado():
@@ -91,9 +99,11 @@ def status_conectores(env=None):
             rotulo = "uso_interno"
         else:
             rotulo = "sem_acao"
-        itens.append({"id": cid, "nome": nome, "conectado": bool(conectado),
-                      "acao": acao, "rotulo": rotulo})
-    return itens
+        if cid in CONECTORES_VISIVEIS:
+            itens.append({"id": cid, "nome": nome, "conectado": bool(conectado),
+                          "acao": acao, "rotulo": rotulo})
+    ordem = {cid: i for i, cid in enumerate(CONECTORES_VISIVEIS)}
+    return sorted(itens, key=lambda i: ordem[i["id"]])
 
 # --- v29 OAuth Slack igual Muse: clicar no app -> pagina oficial do
 # Slack (login/senha LA, nunca no Zeus) -> autorizacao volta sozinha
@@ -619,10 +629,234 @@ def slack_enviar(texto):
     return {"resposta": "Mandei no Slack #" + canal_nome + ": " + msg,
             "acao": "slack_enviar", "canal": canal, "ts": d.get("ts", "")}
 
+# --- v69 GitHub acao real (Danilo 20/12 13:37): "Lista meus
+# repositorios do GitHub e me diz quantas issues abertas tem no
+# zeus_pwa" caiu no generico da previa ("Aham, to acompanhando")
+# porque nao existia intencao nem acao GitHub: cliente classificava
+# conversa, servidor nao tinha rota, /conversa falhava e a previa
+# enrolava. Agora comando claro de conector executa no servidor com
+# a conexao ja provada (OAuth guardado ou chave interna do env;
+# token nunca vai pro cliente/relatorio) e responde com dado real,
+# falando como amigo. Erro vira verdade especifica com etapa e
+# tentativa seguinte, nunca backchannel pra comando claro.
+def _sem_acento(t):
+    import unicodedata as _ud
+    return "".join(c for c in _ud.normalize("NFD", (t or "").lower())
+                   if _ud.category(c) != "Mn")
+
+def _github_token():
+    return (oauth_token_valido("github")
+            or os.getenv("GITHUB_TOKEN", "")
+            or os.getenv("GITHUB_API_KEY", "")).strip()
+
+def _github_get(caminho, token):
+    """GET real na API do GitHub. Devolve (status, dados)."""
+    import urllib.request, urllib.error
+    req = urllib.request.Request(
+        "https://api.github.com" + caminho,
+        headers={"Authorization": "Bearer " + token,
+                 "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28",
+                 "User-Agent": "Zeus/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read().decode() or "null")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode() or "{}")
+        except Exception:
+            return e.code, {}
+
+def _github_repo(texto_norm, token):
+    """Repo citado (dono/nome ou nome solto); dono sai do /user."""
+    import re as _re
+    m = _re.search(r"\b([a-z0-9][a-z0-9-]*)/([a-z0-9_.-]+)\b", texto_norm)
+    if m:
+        return m.group(1), m.group(2).strip(".")
+    m = _re.search(r"\b(?:no|do|da|em|repo|repositorio)\s+([a-z0-9][a-z0-9_.-]*[a-z0-9])\b",
+                   texto_norm)
+    nome = ""
+    if m and m.group(1) not in ("github", "meus", "minhas"):
+        nome = m.group(1)
+    if not nome and "zeus_pwa" in texto_norm:
+        nome = "zeus_pwa"
+    if not nome:
+        return "", ""
+    dono = ""
+    try:
+        st, d = _github_get("/user", token)
+        if st == 200 and isinstance(d, dict):
+            dono = str(d.get("login") or "")
+    except Exception:
+        dono = ""
+    return (dono or "Danilo0071"), nome
+
+def github_acao(texto):
+    """None se nao e comando GitHub; dict executado/erro especifico."""
+    t = (texto or "").strip(); n = _sem_acento(t)
+    if not t:
+        return None
+    import re as _re
+    objeto = bool(_re.search(
+        r"\b(github|repositorios?|repos?|issues?|pull requests?|prs?|commits?)\b", n))
+    if not objeto:
+        return None
+    verbo = bool(_re.search(
+        r"\b(lista|listar|listas|mostra|mostrar|me diz|me fala|diz|fala|quantas?|quais|ve|ver|confere|conferir|checa|olha|olhar|busca|buscar|traz|traz ai)\b", n))
+    pergunta = bool(_re.search(r"\b(quantas?|quais|qual|tem|esta|estao)\b", n))
+    if not (verbo or pergunta):
+        return None
+    quer_repos = bool(_re.search(r"\b(repositorios?|repos?)\b", n)) and not _re.search(
+        r"\b(issues?|pull requests?|prs?|commits?)\b.*\b(repositorio|repo)\b", n)
+    quer_issues = bool(_re.search(r"\bissues?\b", n))
+    quer_prs = bool(_re.search(r"\b(pull requests?|prs?)\b", n))
+    quer_commit = bool(_re.search(r"\bcommits?\b", n))
+    if not (quer_repos or quer_issues or quer_prs or quer_commit):
+        quer_repos = True  # "meus projetos no GitHub" = listar repos
+    token = _github_token()
+    if not token:
+        return {"resposta": ("Danilo, parei na etapa de acessar o GitHub: ele ainda nao ta "
+                             "autorizado aqui no servidor. Tenta em seguida: abre Conectores, "
+                             "toca GitHub e autoriza na pagina oficial que eu executo na hora."),
+                "acao": "github_sem_token"}
+    dono, repo = ("", "")
+    if quer_issues or quer_prs or quer_commit:
+        dono, repo = _github_repo(n, token)
+        if not repo:
+            return {"resposta": ("Entendi o pedido do GitHub, Danilo, so faltou o nome do "
+                                 "repositorio. Me fala tipo zeus_pwa que eu confiro agora."),
+                    "acao": "github_sem_repo"}
+    partes, dados = [], {}
+    try:
+        if quer_repos:
+            st, d = _github_get("/user/repos?per_page=100&sort=updated", token)
+            if st != 200 or not isinstance(d, list):
+                raise RuntimeError("HTTP %s ao listar repositorios" % st)
+            nomes = [str(r.get("full_name") or r.get("name") or "")
+                     for r in d if isinstance(r, dict)]
+            nomes = [x for x in nomes if x]
+            dados["repositorios"] = nomes
+            amostra = ", ".join(nomes[:8])
+            partes.append("teus repositorios no GitHub sao %d: %s%s" % (
+                len(nomes), amostra,
+                (" e mais %d" % (len(nomes) - 8)) if len(nomes) > 8 else ""))
+        if quer_issues:
+            estado = "closed" if _re.search(r"\b(fechadas?|fechados?)\b", n) else "open"
+            from urllib.parse import quote as _q
+            q = _q("repo:%s/%s type:issue state:%s" % (dono, repo, estado))
+            st, d = _github_get("/search/issues?q=" + q + "&per_page=5", token)
+            if st != 200 or not isinstance(d, dict):
+                raise RuntimeError("HTTP %s ao contar issues" % st)
+            total = int(d.get("total_count") or 0)
+            dados["issues_" + estado] = total
+            rotulo = "fechadas" if estado == "closed" else "abertas"
+            partes.append("no %s tem %d issue%s %s" % (
+                repo, total, "s" if total != 1 else "", rotulo))
+            titulos = [str(i.get("title") or "") for i in (d.get("items") or [])
+                       if isinstance(i, dict) and i.get("title")]
+            if titulos and _re.search(r"\b(quais|lista|mostra)\b", n):
+                partes.append("as primeiras: " + "; ".join(titulos[:5]))
+        if quer_prs:
+            st, d = _github_get("/repos/%s/%s/pulls?state=open&per_page=10" % (dono, repo), token)
+            if st != 200 or not isinstance(d, list):
+                raise RuntimeError("HTTP %s ao listar PRs" % st)
+            dados["prs_abertos"] = len(d)
+            partes.append("no %s tem %d pull request%s aberto%s" % (
+                repo, len(d), "s" if len(d) != 1 else "", "s" if len(d) != 1 else ""))
+            titulos = ["#%s %s" % (p.get("number"), p.get("title") or "")
+                       for p in d if isinstance(p, dict)]
+            if titulos:
+                partes.append("sao eles: " + "; ".join(titulos[:5]))
+        if quer_commit:
+            st, d = _github_get("/repos/%s/%s/commits?per_page=1" % (dono, repo), token)
+            if st != 200 or not isinstance(d, list) or not d:
+                raise RuntimeError("HTTP %s ao ler ultimo commit" % st)
+            c = d[0] if isinstance(d[0], dict) else {}
+            msg = str((c.get("commit") or {}).get("message") or "").splitlines()[0:1]
+            sha = str(c.get("sha") or "")[:7]
+            dados["ultimo_commit"] = sha
+            partes.append("o ultimo commit do %s e o %s: %s" % (
+                repo, sha, msg[0] if msg else "sem mensagem"))
+    except Exception as e:
+        return {"resposta": ("Danilo, tentei executar no GitHub e parei nesta etapa: %s. "
+                             "Tenta em seguida: pede de novo daqui a pouco; se repetir, "
+                             "abre Conectores e confere o GitHub autorizado." % str(e)[:140]),
+                "acao": "github_erro"}
+    corpo = "; ".join(partes)
+    resposta = "Fui la conferir pra voce, Danilo: " + corpo + ". Quer que eu abra algum deles?"
+    return {"resposta": resposta, "acao": "github_executar", "dados": dados}
+
+def google_acao(texto):
+    """Mesmo padrao v69: comando claro de e-mail/agenda executa com
+    o OAuth provado ou diz a etapa exata. Nunca generico."""
+    t = (texto or "").strip(); n = _sem_acento(t)
+    if not t:
+        return None
+    import re as _re
+    quer_email = bool(_re.search(r"\b(e-?mails?|gmail|caixa de entrada)\b", n))
+    quer_agenda = bool(_re.search(r"\b(agenda|calendario|compromissos?|eventos? de hoje)\b", n))
+    if not (quer_email or quer_agenda):
+        return None
+    if not _re.search(r"\b(lista|listar|mostra|mostrar|me diz|me fala|quantos?|quais|ve|ver|confere|checa|olha|busca|traz|tenho)\b", n):
+        return None
+    token = oauth_token_valido("google")
+    if not token:
+        return {"resposta": ("Danilo, parei na etapa de acessar o Google: ele ainda nao ta "
+                             "autorizado aqui no servidor. Tenta em seguida: abre Conectores, "
+                             "toca Google e autoriza na pagina oficial que eu executo na hora."),
+                "acao": "google_sem_token"}
+    import urllib.request, urllib.error
+    def _get(url):
+        req = urllib.request.Request(url, headers={
+            "Authorization": "Bearer " + token, "User-Agent": "Zeus/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status, json.loads(r.read().decode() or "{}")
+        except urllib.error.HTTPError as e:
+            return e.code, {}
+    try:
+        if quer_email:
+            st, d = _get("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=5&q=is:unread")
+            if st != 200:
+                raise RuntimeError("HTTP %s ao ler e-mails" % st)
+            total = int(d.get("resultSizeEstimate") or 0)
+            return {"resposta": ("Fui la conferir pra voce, Danilo: voce tem %d e-mail%s "
+                                 "nao lido%s na caixa de entrada. Quer que eu leia os mais recentes?"
+                                 % (total, "s" if total != 1 else "", "s" if total != 1 else "")),
+                    "acao": "google_email", "dados": {"nao_lidos": total}}
+        from datetime import timezone as _tz, timedelta as _td
+        agora = datetime.now(_tz.utc)
+        ini = agora.strftime("%Y-%m-%dT00:00:00Z")
+        fim = (agora + _td(days=1)).strftime("%Y-%m-%dT00:00:00Z")
+        st, d = _get("https://www.googleapis.com/calendar/v3/calendars/primary/events"
+                     "?timeMin=" + ini + "&timeMax=" + fim + "&singleEvents=true&orderBy=startTime")
+        if st != 200:
+            raise RuntimeError("HTTP %s ao ler agenda" % st)
+        eventos = [str(e.get("summary") or "sem titulo") for e in (d.get("items") or [])
+                   if isinstance(e, dict)]
+        if not eventos:
+            return {"resposta": "Fui la conferir pra voce, Danilo: tua agenda de hoje ta livre, nenhum compromisso.",
+                    "acao": "google_agenda", "dados": {"eventos": []}}
+        return {"resposta": ("Fui la conferir pra voce, Danilo: hoje voce tem %d compromisso%s: %s."
+                             % (len(eventos), "s" if len(eventos) != 1 else "",
+                                "; ".join(eventos[:5]))),
+                "acao": "google_agenda", "dados": {"eventos": eventos}}
+    except Exception as e:
+        return {"resposta": ("Danilo, tentei executar no Google e parei nesta etapa: %s. "
+                             "Tenta em seguida: pede de novo daqui a pouco; se repetir, "
+                             "abre Conectores e confere o Google autorizado." % str(e)[:140]),
+                "acao": "google_erro"}
+
 def executar_comando(texto, spotify_comando=None):
     t = (texto or "").strip(); low = t.lower()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None}
+    _gh = github_acao(t)
+    if _gh is not None:
+        return _gh
+    _go = google_acao(t)
+    if _go is not None:
+        return _go
     _sl = slack_enviar(t)
     if _sl is not None:
         return _sl
@@ -1205,6 +1439,12 @@ def conversar(texto):
     t = (texto or "").strip()
     if not t:
         return {"resposta": None, "fonte": None}
+    _gh = github_acao(t)
+    if _gh is not None:
+        return {"resposta": _gh["resposta"], "fonte": "github", "aprendeu": False}
+    _go = google_acao(t)
+    if _go is not None:
+        return {"resposta": _go["resposta"], "fonte": "google", "aprendeu": False}
     _sl = slack_enviar(t)
     if _sl is not None:
         return {"resposta": _sl["resposta"], "fonte": "slack", "aprendeu": False}
