@@ -1364,7 +1364,7 @@
      Falhou/sem parear: cai no respondTo da previa, nada quebra. */
   function intentLocal(texto){
     var n=semAcento(texto);
-    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|tempo|temperatura|previsao|vai chover|dolar|euro|bitcoin|btc|cotacao|noticia/.test(n); /* v29 dolar/euro/btc/noticia locais igual previa, sem esperar /conversa */
+    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|tempo|temperatura|previsao|vai chover|dolar|euro|bitcoin|btc|cotacao/.test(n); /* v70 noticia fora do local: servidor busca e conta como amigo; previa crua/null nunca mais */
   }
   /* v65 Gemini pilares 1-2 no caminho vivo: janela curta (ultimas
      6 trocas) + topico ativo vao junto, so o relevante; correcao
@@ -1482,11 +1482,18 @@
     esc.google=3*tem(/\b(e-?mails?|gmail|caixa de entrada|agenda|calendario|compromissos?)\b/)
       +2*tem(/\b(lista|listar|mostra|mostrar|me diz|me fala|quantos?|quais|confere|checa|olha|busca|traz|tenho)\b/);
     if(esc.google<5)esc.google=0;
+    /* v70 noticia e pedido executavel de busca: objeto (noticia/
+       baleia/mercado) + verbo de contar vai ao /conversa, nunca
+       conversa fiada nem previa generica. */
+    esc.noticia=3*tem(/\b(noticias?|manchete|novidades?)\b/)
+      +2*tem(/\b(baleia|usdt|tether|mercado|cripto|bitcoin|btc|etf|guerra|bolsa)\b/)
+      +2*tem(/\b(conta|contar|fala|falar|diz|dizer|rolou|aconteceu|hoje|agora)\b/);
+    if(esc.noticia<5)esc.noticia=0;
     /* contexto: follow-up curto ("e la?", "troca essa", "avisa eles")
        herda o topico ativo em vez de cair em conversa generica */
     if(ctx&&n.split(/\s+/).length<=6&&esc[ctx]!==undefined)esc[ctx]+=2;
     var tipo='conversa',melhor=0;
-    ['github','google','slack','musica','clima','busca','foto'].forEach(function(k){if(esc[k]>melhor){melhor=esc[k];tipo=k;}});
+    ['github','google','slack','musica','clima','busca','foto','noticia'].forEach(function(k){if(esc[k]>melhor){melhor=esc[k];tipo=k;}});
     if(melhor<4)tipo='conversa';
     var etapas=(tipo==='musica'&&/\b(depois|em seguida|ai troca|e troca)\b/.test(n))?2:1;
     if(tipo!=='conversa'){ultimoTopico=tipo;ultimoTopicoTs=Date.now();}
@@ -2397,7 +2404,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=69;
+  var ZEUS_FIX_VERSAO=70;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
