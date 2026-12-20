@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261220-101020-A34B",
+  "criado_em": "2026-12-20T10:10:20-03:00",
+  "criado_ts": 1797772220.5888295,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida ENAUSDT #6 1797772220",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, ENAUSDT): STEP_TRAILING_TP — degrau 1 travado em +1.87 USDT líquidos (pnl líquido +1.8719, pico +3.6601, buffer entrega 0.0791)",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +1.87 USDT líquidos (pnl líquido +1.8719, pico +3.6601, buffer entrega 0.0791)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.8718946521170001,
+    "preco_saida": 0.12725783,
+    "qtd": 1243.0,
+    "evento": "saida",
+    "ts": 1797772220,
+    "seq": 6
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
