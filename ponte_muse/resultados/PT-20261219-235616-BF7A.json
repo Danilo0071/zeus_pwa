@@ -1,0 +1,10 @@
+{
+  "job_id": "PT-20261219-235616-BF7A",
+  "status": "pronto",
+  "veredito": {
+    "acao": "IGNORAR",
+    "vaga": null,
+    "motivo": "ENA fora zona",
+    "destravar": false
+  }
+}
