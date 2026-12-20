@@ -434,7 +434,7 @@ def _oauth_identidade_ok(pid, identidade):
     amarrada = str(reg.get("identidade") or "")
     if pid == "tiktok":
         # v80: Danilo trocou de conta (v78 Trocar conta); identidade
-        # antiga amarrada barrava a daniloemanuel175 pra sempre e
+        # antiga amarrada barrava a daniloemanuel1 pra sempre e
         # /conectores ficava nao_configurado. Sandbox so aceita a
         # conta alvo dele, entao reautorizar troca a amarra.
         return True
@@ -521,10 +521,10 @@ def oauth_erro_pt(pid, erro):
     e = str(erro or "")
     if pid == "tiktok" and "non_sandbox_target" in e:
         return ("A conta do TikTok logada aqui dentro do Zeus nao e a "
-                "daniloemanuel175 autorizada, Danilo. Volta pro Zeus, abre "
+                "daniloemanuel1 autorizada, Danilo. Volta pro Zeus, abre "
                 "Conectores, toca TikTok e depois Trocar conta: sai da conta "
                 "errada nas configuracoes oficiais do TikTok e conecta de "
-                "novo entrando como daniloemanuel175.")
+                "novo entrando como daniloemanuel1.")
     return ""
 
 _OAUTH_ULTIMO_ERRO = {}
