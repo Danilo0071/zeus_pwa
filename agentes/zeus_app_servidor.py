@@ -1099,15 +1099,16 @@ def tiktok_acao(texto):
     if not t:
         return None
     import re as _re
-    tem_tt = "tiktok" in n or "tik tok" in n
+    tem_tt = bool(_re.search(r"\b(tiktok|tik tok|tic toc|tique toque)\b", n))
     quer_curtidas = bool(_re.search(
-        r"\b(curtidas?|likes?|visualizacoes|views)\b.*\b(video|post)\b"
-        r"|\b(video|post)\b.*\b(curtidas?|likes?|visualizacoes|views)\b", n))
+        r"\b(curtidas?|likes?|visualizacoes|views|comentarios|compartilhamentos)\b.*\b(video|post|postagem)\b"
+        r"|\b(video|post|postagem)\b.*\b(curtidas?|likes?|visualizacoes|views|comentarios|compartilhamentos|bombou|foi bem|pegou quanto|deu quanto)\b", n)) or (
+        tem_tt and bool(_re.search(r"\b(curtidas?|likes?|visualizacoes|views)\b", n)))
     quer_stats = bool(_re.search(
         r"\b(seguidores|seguindo|quantos videos|meu usuario|meu perfil|"
         r"minha conta)\b", n)) and tem_tt
     quer_postar = bool(_re.search(
-        r"\b(posta|postar|publica|publicar|sobe|subir|envia|mandar?)\b.*\bvideo\b"
+        r"\b(posta|postar|publica|publicar|sobe|subir|joga|coloca)\b.*\bvideo\b"
         r"|\bvideo\b.*\b(posta|postar|publica|publicar)\b", n)) and (tem_tt or True)
     quer_musica = tem_tt and bool(_re.search(
         r"\b(musicas?|sons?|trilhas?|audio)\b", n)) and bool(_re.search(
@@ -1273,6 +1274,31 @@ def tiktok_acao(texto):
             "acao": "tiktok_stats", "dados": {"user": user}}
 
 
+def _ambiguidade_acao(texto):
+    """v82: sentido incompleto = pergunta curta, nunca chute.
+    Curtida sem objeto nao e Spotify; seguidor sem rede nao e
+    TikTok; volume/pausa sem dono nao executa no escuro."""
+    import re as _re
+    n = _sem_acento(texto or "")
+    if _re.search(r"\b(curtidas?|likes?)\b", n) and not _re.search(
+            r"\b(tiktok|tik tok|video|post|postagem|spotify|musicas?|toca|tocar|coloca|bota|poe|ouvir|escutar)\b", n):
+        return {"resposta": "Curtidas de onde, Danilo: 1) do teu vídeo no TikTok ou 2) tuas músicas curtidas no Spotify?",
+                "acao": "clarificacao", "fonte": "clarificacao"}
+    if _re.search(r"\bseguidores\b", n) and not _re.search(
+            r"\b(tiktok|tik tok|instagram|insta)\b", n):
+        return {"resposta": "Seguidores de onde, Danilo: 1) TikTok ou 2) Instagram?",
+                "acao": "clarificacao", "fonte": "clarificacao"}
+    if _re.search(r"\b(volume|som)\b", n) and _re.search(
+            r"\b(aumenta|aumentar|sobe|subir|baixa|baixar|diminui|diminuir)\b", n) and not _re.search(
+            r"\b(spotify|musica|sua voz|tua voz|voz)\b", n):
+        return {"resposta": "Volume de quem, Danilo: 1) da minha voz ou 2) do Spotify?",
+                "acao": "clarificacao", "fonte": "clarificacao"}
+    if _re.search(r"^\s*(zeus[, ]*)?(pausa|para|continua)( isso| ai| essa)?\s*[.!?]*$", n):
+        return {"resposta": "Pausar o quê, Danilo: 1) a música no Spotify ou 2) um vídeo?",
+                "acao": "clarificacao", "fonte": "clarificacao"}
+    return None
+
+
 def executar_comando(texto, spotify_comando=None):
     t = (texto or "").strip(); low = t.lower()
     if not t:
@@ -1280,6 +1306,9 @@ def executar_comando(texto, spotify_comando=None):
     _id = _identidade_acao(t)
     if _id is not None:
         return _id
+    _amb = _ambiguidade_acao(t)
+    if _amb is not None:
+        return _amb
     _gh = github_acao(t)
     if _gh is not None:
         return _gh
@@ -2095,8 +2124,10 @@ def _pedido_noticia(texto):
                 if not _ud.combining(c))
     if _re.search(r"\b(noticia|noticias|manchete|novidade|novidades|rolou|aconteceu)\b", n):
         return True
+    if _re.search(r"(o que (ta|esta) (pegando|rolando)|alguma novidade|viu isso|me atualiza|como (ta|esta) o mundo)", n):
+        return True
     return bool(_tema_noticia(texto)) and bool(
-        _re.search(r"\b(conta|contar|fala|falar|diz|dizer|como ta|como esta|hoje|agora)\b", n))
+        _re.search(r"\b(conta|contar|fala|falar|diz|dizer|viu|mexeu|como ta|como esta|hoje|agora)\b", n))
 
 def _llm_diag(prompt, tokens=120):
     """v70: (texto, erro). Gemini primeiro; caiu (chave/modelo/
@@ -2157,13 +2188,13 @@ def _identidade_acao(texto):
                 if not _ud.combining(c)).strip(" ?!.")
     if _re.search(r"\b(guimaraes|concurso|mitologia|grego|grega|olimpico|deus grego)\b", n):
         return None
-    if _re.search(r"(quem (e|eh) (voce|vc|o zeus|zeus)|voce e quem|qual (e )?o? ?seu nome|seu nome|se apresenta|fala de voce|quem te criou|quem criou voce)", n):
+    if _re.search(r"(quem (e|eh) (voce|vc|tu|o zeus|zeus)|voce e quem|tu e quem|quem e tu|qual (e )?o? ?seu nome|como voce se chama|como tu se chama|seu nome|se apresenta|fala de voce|fala ai quem (voce|tu) e|voce e o que|quem te criou|quem criou voce|quem foi que te (fez|criou)|quem te fez)", n):
         return {"resposta": ("Sou o Zeus, Danilo. Teu agente do Olimpo, "
                              "criado por voce. Guardo tua memoria, cuido "
                              "do trade e executo o que voce manda. "
                              "Zeus de concurso nao sou eu nao."),
                 "acao": "identidade_zeus", "fonte": "identidade"}
-    if _re.search(r"(quem sou eu|quem (e|eh) (o )?danilo|sabe quem eu sou|qual (e )?o? ?meu nome|meu nome)", n):
+    if _re.search(r"(quem sou eu|quem (e|eh) (o )?danilo|sabe quem eu sou|qual (e )?o? ?meu nome|meu nome|como eu me chamo|sabe meu nome)", n):
         return {"resposta": ("Voce e o Danilo, meu criador, de Ipatinga. "
                              "Trabalha com rede e telecom, constroi o Zeus "
                              "comigo e ta atras dos US$ 15 por dia no trade "
@@ -2181,6 +2212,9 @@ def conversar(texto):
     _id = _identidade_acao(t)
     if _id is not None:
         return {"resposta": _id["resposta"], "fonte": "identidade", "aprendeu": False}
+    _amb = _ambiguidade_acao(t)
+    if _amb is not None:
+        return {"resposta": _amb["resposta"], "fonte": "clarificacao", "aprendeu": False}
     _gh = github_acao(t)
     if _gh is not None:
         return {"resposta": _gh["resposta"], "fonte": "github", "aprendeu": False}
