@@ -312,6 +312,8 @@
      etapa + o que aconteceu + tentativa seguinte. */
   function limparErroVisivel(txt){
     var t=String(txt||'');
+    if(/non_sandbox_target/i.test(t))
+      return 'a conta do TikTok logada aqui dentro do Zeus nao e a daniloemanuel175 autorizada; toca em Trocar conta, sai dela e entra com daniloemanuel175';
     if(/432|429|exceeds your plan|quota|rate.?limit/i.test(t))
       return 'o limite do plano gratuito da busca estourou';
     if(/\{|\}|"detail"|"error"|HTTP \d{3}|This request|failed|timeout/i.test(t))
@@ -2615,7 +2617,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=77;
+  var ZEUS_FIX_VERSAO=78;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -2863,7 +2865,7 @@
     'Spotify':'Ja funciona pelo servidor, Danilo, nao precisa logar de novo. A pagina oficial e so pra conferir sua conta.',
     'Telegram':'Sou eu mesmo rodando no servidor, nao precisa logar nada. A pagina oficial e so pra abrir o Telegram.',
     'WhatsApp':'Abre o WhatsApp Web oficial e pareia com o QR do seu celular, la na pagina deles. Senha/codigo nunca aqui dentro do Zeus.',
-    'TikTok':'Abre a pagina oficial, loga LA. Pra autorizacao voltar automatica pro Zeus falta registrar o app Zeus no TikTok uma vez; sem isso eu nao finjo conectado.',
+    'TikTok':'Se der o erro de conta nao autorizada, a sessao aqui dentro do Zeus esta logada em outra conta. Toca em Trocar conta abaixo: abre as configuracoes oficiais do TikTok, sai da conta errada, volta aqui e toca Conectar entrando como daniloemanuel175.',
     'LinkedIn':'Abre a pagina oficial, loga LA. Pra autorizacao voltar automatica pro Zeus falta registrar o app Zeus no LinkedIn uma vez; sem isso eu nao finjo conectado.',
     'Zé Delivery':'Abre a pagina oficial e loga LA. O Ze nao oferece autorizacao automatica pra app de terceiro, entao aqui eu nao finjo conectado.'
   };
@@ -3022,10 +3024,34 @@
         var v=document.getElementById(id);
         if(v&&v.classList)v.classList.toggle('on',id==='viewLogin');
       });
+      garantirBotaoTrocarContaTikTok(nome);
       var ph=document.getElementById('phone');
       if(ph&&ph.classList)ph.classList.add('sheet-open');
     });
   }
+  /* v78 TikTok non_sandbox_target (Danilo 20/12 16:07): sessao
+     dentro do webview do Zeus e OUTRA conta. Botao Trocar conta
+     abre a pagina oficial de configuracoes do TikTok (Sair fica
+     la), depois voltar e Conectar logando daniloemanuel175. */
+  var TIKTOK_TROCAR_CONTA_URL='https://www.tiktok.com/setting';
+  function garantirBotaoTrocarContaTikTok(nome){
+    var velho=document.getElementById('zeusTikTokTrocarConta');
+    if(velho&&velho.parentNode)velho.parentNode.removeChild(velho);
+    if(nome!=='TikTok')return null;
+    var btn=document.getElementById('loginConfirmBtn');
+    if(!btn||!btn.parentNode)return null;
+    var a=document.createElement('a');
+    a.id='zeusTikTokTrocarConta'; a.href=TIKTOK_TROCAR_CONTA_URL;
+    a.textContent='Trocar conta do TikTok (sair da conta errada)';
+    a.setAttribute('style','display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;'
+      +'font-size:15px;margin-top:10px;background:transparent;color:inherit;border:1px solid currentColor;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
+    btn.parentNode.insertBefore(a,btn.nextSibling||null);
+    a.addEventListener('click',function(){
+      feedbackConector('TikTok','Abrindo o TikTok oficial: sai da conta errada em Configuracoes, volta aqui e toca Conectar como daniloemanuel175.');
+    });
+    return a;
+  }
+  window.__zeusFixTikTokTrocarConta={url:TIKTOK_TROCAR_CONTA_URL,garantir:garantirBotaoTrocarContaTikTok};
   function fecharFolhaConector(){
     seguro('conector-fechar',function(){
       ['viewMenu','viewConectores','viewWifi','viewLogin'].forEach(function(id){
@@ -3119,6 +3145,7 @@
         a.setAttribute('style','display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;'
           +'font-size:16px;margin-top:16px;background:#fff;color:#000;border-radius:999px;font-weight:700;text-decoration:none;box-sizing:border-box');
         btn.parentNode.replaceChild(a,btn);
+        garantirBotaoTrocarContaTikTok(nome);
         a.addEventListener('click',function(){feedbackConector(nome,'Abrindo a página oficial do '+nome+'…');});
       }else if(btn){btn.textContent='Entendido';}
     });
@@ -3166,7 +3193,9 @@
           var faltaRegistrar=!!(d&&d.falta);
           registrarErro('autorizacao do conector',nome,(d&&d.passo)||'servidor nao entregou a autorizacao','mostrar a verdade na folha, sem mandar logar a toa',false);
           abrirFolhaConector(nome);var notaF=document.getElementById('loginPreviewNote');
-          if(notaF)notaF.textContent=faltaRegistrar?d.passo:((d&&d.passo)||('Meu servidor não entregou a autorização do '+nome+' agora, Danilo. O cadastro já existe; espera um pouco e toca de novo que abre a página oficial.'));
+          if(nome==='TikTok'&&d&&/non_sandbox_target/i.test(String(d.passo||d.erro||''))){
+            if(notaF)notaF.textContent='A conta do TikTok logada aqui dentro do Zeus nao e a daniloemanuel175 autorizada, Danilo. Toca em Trocar conta abaixo, sai da conta errada nas configuracoes oficiais do TikTok, volta aqui e toca Conectar entrando como daniloemanuel175.';
+          }else if(notaF)notaF.textContent=faltaRegistrar?d.passo:((d&&d.passo)||('Meu servidor não entregou a autorização do '+nome+' agora, Danilo. O cadastro já existe; espera um pouco e toca de novo que abre a página oficial.'));
           var btnF=document.getElementById('loginConfirmBtn');if(btnF){btnF.removeAttribute('href');btnF.textContent='Entendido';}
         }).catch(function(){
           /* Iris e1208301 20/12: sem servidor, verdade — nunca login solto sem retorno */
