@@ -162,7 +162,7 @@
       fetch(url()+'/telemetria',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({evento:String(evento||'').slice(0,40),
-          detalhe:String(detalhe||'').slice(0,80),versao:59})}).catch(function(){});
+          detalhe:String(detalhe||'').slice(0,80),versao:60})}).catch(function(){});
     }catch(e){}
   }
   window.__zeusFixTelemetria=telemetria;
@@ -380,7 +380,9 @@
     var agora=Date.now(), txt=humanizarFala(String(u&&u.text||'').replace(/[😡⚡🍺💻]/g,'').trim());
     /* v58 vigia (texto inteiro) x deviceSpeak (pedacos): contencao
        tambem e repeticao, senao fala dobrada ou dedupe mata a boa */
-    if(txt&&ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)&&(txt===ultimoTts||txt.indexOf(ultimoTts)>=0||ultimoTts.indexOf(txt)>=0)){
+    var normTts=function(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bdanilo\b/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();};
+    var nTxt=normTts(txt), nUlt=normTts(ultimoTts);
+    if(txt&&ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)&&(txt===ultimoTts||txt.indexOf(ultimoTts)>=0||ultimoTts.indexOf(txt)>=0||(nTxt&&nUlt&&(nTxt.indexOf(nUlt)>=0||nUlt.indexOf(nTxt)>=0)))){
       setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
     }
     ultimoTts=txt; ultimoTtsTs=agora;
@@ -446,7 +448,7 @@
           a.playbackRate=atual.bravo?0.92:1.0;}); /* v34 natural; bravo grave/lento */
         var tocou=false;
         comVozPlayerInterno(function(){
-        a.onplaying=function(){tocou=true;telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();avisarStart();};
+        a.onplaying=function(){tocou=true;telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
         a.onended=function(){if(atual.onend)atual.onend({});avancar();};});
         setTimeout(avancar,4000+String(atual.text||'').length*110); /* v23 fila nunca trava */
         /* v39 watchdog: play() resolveu mas nunca comecou (mudo) ->
@@ -1643,7 +1645,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=59;
+  var ZEUS_FIX_VERSAO=60;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
