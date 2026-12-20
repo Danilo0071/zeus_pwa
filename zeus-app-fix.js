@@ -19,7 +19,18 @@
     var st=document.createElement('style'); st.id='zeusAvatarCentro';
     st.textContent=
       '.avatar-wrap{width:168px!important;height:168px!important;margin:40px auto 0!important}'+
-      '.phone.expanded .avatar-wrap{width:262px!important;height:262px!important;margin-top:18px!important}'+
+      '.phone.expanded .avatar-wrap{width:min(80vw,330px)!important;height:min(80vw,330px)!important;margin-top:18px!important}'+
+      '.phone.expanded .top{min-height:392px!important}'+
+      /* v73 capsula direita dona do toque: acima de avatar/status/chat,
+         svg nao rouba o alvo, toque sem delay/zoom do WKWebView */
+      '.capsule{z-index:70!important;pointer-events:auto!important}'+
+      '.capsule button{pointer-events:auto!important;touch-action:manipulation!important;-webkit-tap-highlight-color:transparent}'+
+      '.capsule button svg{pointer-events:none!important}'+
+      '.capsule .mic-btn.on{color:#f6d67c!important;background:rgba(246,214,124,.18)!important}'+
+      '.phone.minimized{background:transparent!important}'+
+      '.phone.minimized>*:not(.pip){visibility:hidden!important}'+
+      '.phone.minimized .pip{display:block!important;z-index:80!important;background:transparent!important;pointer-events:none!important}'+
+      '.phone.minimized .pip-card{pointer-events:auto!important;touch-action:none!important}'+
       '.avatar img{object-position:50% 50%!important}';
     (document.head||document.documentElement).appendChild(st);
   });
@@ -1875,7 +1886,11 @@
             m.setAttribute('aria-pressed',gravando?'true':'false');}
       var ph=document.getElementById('phone');
       if(ph){ph.classList.toggle('auto',auto);
-             ph.classList.toggle('listening',gravando);}
+             ph.classList.toggle('listening',gravando);
+        var ex=document.getElementById('expandBtn');
+        if(ex)ex.setAttribute('aria-pressed',ph.classList.contains&&ph.classList.contains('expanded')?'true':'false');
+        var mn=document.getElementById('minimizeBtn');
+        if(mn)mn.setAttribute('aria-pressed',ph.classList.contains&&ph.classList.contains('minimized')?'true':'false');}
     });
   }
   var repareoTentado=false;
@@ -2307,39 +2322,92 @@
     auto=true; marcarBotoes(); sessaoEscuta(); validarToken();
   }
   function tocarMic(){calarTudo(); liberarAudio(); desbloquearPlayer(); telemetria('toque_mic'); /* v53 cala antes de destravar */
-    if(gravando&&!auto){pararEscuta();return;}
-    if(!pareado()){pedirPareamento().then(function(ok){if(ok)sessaoEscuta();});return;}
-    auto=false; sessaoEscuta(); validarToken();
+    /* v73 mic liga E desliga com estado visivel: gravando (auto ou nao)
+       tocou de novo = para na hora; antes, com auto ligado, sessaoEscuta
+       retornava calada e o botao parecia morto no aparelho. */
+    if(gravando){pararEscuta();status('microfone desligado');return;}
+    if(!pareado()){pedirPareamento().then(function(ok){if(ok){auto=false;sessaoEscuta();marcarBotoes();}});return;}
+    auto=false; sessaoEscuta(); marcarBotoes(); validarToken();
   }
+  /* v73 expandir/minimizar: dono e o fix, igual ao telefoninho.
+     CAUSA EXATA (print 14:37 selo v72): expandBtn/minimizeBtn so
+     tinham handler 'click' da previa, sem captura/touchend do fix;
+     no WKWebView do aparelho o toque nao virava acao visivel, e o
+     mic nao desligava. Telefoninho funcionava porque o fix e dono
+     dele em captura click+touchend. Agora os quatro sao do fix. */
+  function tocarExpandir(){
+    telemetria('toque_expandir');
+    var ph=document.getElementById('phone'); if(!ph||!ph.classList)return;
+    var on=ph.classList.toggle('expanded');
+    var b=document.getElementById('expandBtn');
+    if(b){b.setAttribute('aria-pressed',on?'true':'false');
+      b.setAttribute('aria-label',on?'Diminuir o Zeus':'Expandir o Zeus');}
+    status(on?'Zeus em tela cheia':'te esperando');
+  }
+  function tocarMinimizar(){
+    telemetria('toque_minimizar');
+    var ph=document.getElementById('phone'); if(!ph||!ph.classList)return;
+    ph.classList.add('minimized'); marcarBotoes();
+    status('só o bonequinho flutuando — toca nele pra voltar');
+  }
+  function tocarPipVoltar(){
+    telemetria('toque_pip_voltar');
+    var ph=document.getElementById('phone'); if(!ph||!ph.classList)return;
+    ph.classList.remove('minimized'); marcarBotoes(); status('te esperando');
+  }
+  window.__zeusFixCapsula={expandir:tocarExpandir,minimizar:tocarMinimizar,voltar:tocarPipVoltar,mic:tocarMic,telefone:tocarTelefone};
   seguro('toques',function(){
-    var ultimoToque=0;
-    function dono(ev){
+    var ultimos={};
+    function dono(chave){
       var agora=Date.now();
-      if(agora-ultimoToque<700)return true; /* click+touchend = um toque */
-      ultimoToque=agora; return false;
+      if(agora-(ultimos[chave]||0)<450)return true; /* touchend+click = um toque, por botao */
+      ultimos[chave]=agora; return false;
     }
-    [['phoneBtn',tocarTelefone],['pipPhoneBtn',tocarTelefone],['micBtn',tocarMic]]
+    [['phoneBtn',tocarTelefone],['pipPhoneBtn',tocarTelefone],['micBtn',tocarMic],
+     ['expandBtn',tocarExpandir],['minimizeBtn',tocarMinimizar]]
     .forEach(function(par){
       var b=document.getElementById(par[0]); if(!b)return;
       ['click','touchend'].forEach(function(tipo){
         b.addEventListener(tipo,function(ev){
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-          if(!dono(ev))par[1]();
+          if(!dono(par[0]))par[1]();
         },true);
       });
     });
+    /* bonequinho flutuando: toque curto volta, arrastar move (previa) */
+    var pipInicio=null;
+    var pipCard=document.getElementById('pipCard');
+    if(pipCard){
+      pipCard.addEventListener('pointerdown',function(ev){
+        pipInicio={x:ev.clientX||0,y:ev.clientY||0};
+      },true);
+      ['click','touchend'].forEach(function(tipo){
+        pipCard.addEventListener(tipo,function(ev){
+          if(ev.target&&ev.target.closest&&ev.target.closest('#pipPhoneBtn'))return;
+          var dx=pipInicio?Math.abs((ev.clientX||0)-pipInicio.x):0;
+          var dy=pipInicio?Math.abs((ev.clientY||0)-pipInicio.y):0;
+          if(dx>12||dy>12)return; /* foi arrasto, nao toque */
+          ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+          if(!dono('pipCard'))tocarPipVoltar();
+        },true);
+      });
+    }
     window.addEventListener('click',function(ev){
       seguro('clique',function(){
         var alvo=ev.target;
         if(!alvo||!alvo.closest)return;
-        if(alvo.closest('#phoneBtn,#pipPhoneBtn')){
-          ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-          if(!dono(ev))tocarTelefone();
-        }else if(alvo.closest('#micBtn')){
-          ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-          if(!dono(ev))tocarMic();
+        var mapa=[['#phoneBtn,#pipPhoneBtn','phoneBtn',tocarTelefone],
+                  ['#micBtn','micBtn',tocarMic],
+                  ['#expandBtn','expandBtn',tocarExpandir],
+                  ['#minimizeBtn','minimizeBtn',tocarMinimizar]];
+        for(var i=0;i<mapa.length;i++){
+          if(alvo.closest(mapa[i][0])){
+            ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+            if(!dono(mapa[i][1]))mapa[i][2]();
+            return;
+          }
         }
-        else if(alvo.closest('#spBtn,#spConnPlay,[data-spotify-play]')){
+        if(alvo.closest('#spBtn,#spConnPlay,[data-spotify-play]')){
           ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
           comandoSpotify('toca minhas curtidas no Spotify');
         }
@@ -2466,7 +2534,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=72;
+  var ZEUS_FIX_VERSAO=73;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
