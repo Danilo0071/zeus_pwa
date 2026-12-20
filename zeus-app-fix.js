@@ -1472,11 +1472,21 @@
     esc.foto=2*tem(/\b(foto|imagem|print|retrato|selfie)\b/)
       +2*tem(/\b(edita|editar|melhora|melhorar|tira o fundo|remove|remover|apaga|recorta|clareia|escurece)\b/);
     if(esc.foto<4)esc.foto=0;
+    /* v69 comando de conector e acao, nao conversa: objeto conhecido
+       (repo/issue/PR/commit, e-mail/agenda) + verbo executa no
+       servidor. Sem isso a frase do print caia em conversa e a
+       previa respondia generico ("Aham, to acompanhando"). */
+    esc.github=3*tem(/\b(github|repositorios?|repos?|issues?|pull requests?|prs?|commits?)\b/)
+      +2*tem(/\b(lista|listar|mostra|mostrar|me diz|me fala|quantas?|quais|confere|checa|olha|busca|traz)\b/);
+    if(esc.github<5)esc.github=0;
+    esc.google=3*tem(/\b(e-?mails?|gmail|caixa de entrada|agenda|calendario|compromissos?)\b/)
+      +2*tem(/\b(lista|listar|mostra|mostrar|me diz|me fala|quantos?|quais|confere|checa|olha|busca|traz|tenho)\b/);
+    if(esc.google<5)esc.google=0;
     /* contexto: follow-up curto ("e la?", "troca essa", "avisa eles")
        herda o topico ativo em vez de cair em conversa generica */
     if(ctx&&n.split(/\s+/).length<=6&&esc[ctx]!==undefined)esc[ctx]+=2;
     var tipo='conversa',melhor=0;
-    ['slack','musica','clima','busca','foto'].forEach(function(k){if(esc[k]>melhor){melhor=esc[k];tipo=k;}});
+    ['github','google','slack','musica','clima','busca','foto'].forEach(function(k){if(esc[k]>melhor){melhor=esc[k];tipo=k;}});
     if(melhor<4)tipo='conversa';
     var etapas=(tipo==='musica'&&/\b(depois|em seguida|ai troca|e troca)\b/.test(n))?2:1;
     if(tipo!=='conversa'){ultimoTopico=tipo;ultimoTopicoTs=Date.now();}
@@ -1544,6 +1554,43 @@
     });
   }
   window.__zeusFixExecutarSlack=executarSlack;
+  /* v69 conector generico (GitHub/Google): comando claro vai direto
+     pro /comando do servidor e a resposta com dado real e falada e
+     escrita. Falha = erro especifico visivel com etapa e tentativa
+     seguinte. Nunca cai na previa generica, nunca backchannel. */
+  function ehComandoConector(texto){
+    var tipo=intencaoSentido(texto).tipo;
+    return (tipo==='github'||tipo==='google')?tipo:'';
+  }
+  window.__zeusFixEhComandoConector=ehComandoConector;
+  function executarConector(texto,tipo){
+    var nome=tipo==='github'?'GitHub':'Google';
+    var busca=fetch(url()+'/comando',{method:'POST',
+      headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+      body:JSON.stringify({texto:texto})})
+      .then(function(r){
+        if(r.status===403)return {erro403:true};
+        return r.ok?r.json():null;})
+      .catch(function(){return null;});
+    var teto=new Promise(function(res){setTimeout(function(){res(null);},30000);});
+    Promise.race([busca,teto]).then(function(r){
+      var resp;
+      if(r&&r.erro403){
+        registrarErro('executar no '+nome,'HTTP 403','a ligacao com o servidor venceu','colar o codigo novo do Telegram e pedir de novo',false);
+        resp='Danilo, parei na etapa de falar com meu servidor pra executar no '+nome+': a ligacao venceu. Tenta em seguida: cola o codigo novo do Telegram (parear app) e pede de novo que eu executo.';
+      }else if(r&&r.resposta){
+        resp=r.resposta; /* dado real ou verdade especifica do servidor */
+        if(/_erro|_sem_/.test(String(r.acao||'')))
+          registrarErro('executar no '+nome,String(r.acao),resp,'seguir a tentativa indicada na tela',false);
+      }else{
+        registrarErro('executar no '+nome,'rede/servidor','o servidor nao respondeu em 30s','pedir de novo daqui a pouco',false);
+        resp='Danilo, tentei executar no '+nome+' e meu servidor nao respondeu. Tenta em seguida: pede de novo daqui a pouco que eu confiro.';
+      }
+      registrarTroca('zeus',resp);
+      bolha('zeus',resp); falarJarvis(resp); status('te esperando');
+    });
+  }
+  window.__zeusFixExecutarConector=executarConector;
   var clarificacaoPendente=null;
   function rotear(texto){
     liberarAudio(); desbloquearPlayer(); /* v52 comando do Danilo libera voz; sem depender de pointerdown capturado */
@@ -1585,6 +1632,22 @@
         status('te esperando'); pedirPareamento(); return;
       }
       executarSlack(cmdSlack);
+      return;
+    }
+    /* v69 GitHub/Google antes de conversa/previa: comando claro de
+       conector executa ou mostra erro especifico. Backchannel so
+       pra conversa fiada sem pedido executavel. */
+    var tipoConector=ehComandoConector(texto);
+    if(tipoConector){telemetria('intent_'+tipoConector);
+      ultimaPergunta=''; ultimaPerguntaTs=0;
+      registrarTroca('danilo',texto);
+      if(!pareado()){
+        var nomeCon=tipoConector==='github'?'GitHub':'Google';
+        var avisoCon='Danilo, parei na etapa de falar com meu servidor pra executar no '+nomeCon+': ainda nao pareei. Tenta em seguida: cola o codigo de 6 digitos do Telegram (parear app) e pede de novo que eu executo.';
+        bolha('zeus',avisoCon); falarJarvis(avisoCon);
+        status('te esperando'); pedirPareamento(); return;
+      }
+      executarConector(texto,tipoConector);
       return;
     }
     /* v62 metodo Gemini no caminho que Danilo testa: intencao pelo
@@ -2334,7 +2397,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=68;
+  var ZEUS_FIX_VERSAO=69;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -2595,6 +2658,45 @@
       +'Verdade, Danilo: o '+nome+' nao oferece autorizacao automatica publica pra app de terceiro igual ao Slack/Google, '
       +'entao logar la nao me conecta aqui e eu nao marco conectado fingindo.';
   }
+  /* v69 lista limpa (Danilo 20/12 12:03 + print 13:37): interno do
+     Zeus (Gemini, Groq, B2/R2, busca, clima, relogio, Telegram,
+     Binance demo, bot-hosting) funciona por dentro e SOME da tela.
+     Visivel so plugin real dele; WhatsApp separado como pareamento.
+     Sem X, sem Mercado Livre. */
+  var CONN_VISIVEIS=['Spotify','Slack','GitHub','Google','Discord',
+    'LinkedIn','TikTok','Facebook','Instagram','Notion','GitLab',
+    'Strava','Shopee','WhatsApp'];
+  CONN_MAP['Google']=['google']; CONN_MAP['Shopee']=['shopee'];
+  CONN_OAUTH['Google']='google';
+  CONN_USO['Google']='Seu e-mail e sua agenda, com autorizacao na pagina oficial do Google.';
+  CONN_USO['Shopee']='Suas compras na Shopee, com autorizacao na pagina oficial.';
+  CONN_USO['WhatsApp']='Pareamento separado, nao e plugin: pareia com seu celular, revogavel.';
+  function limparListaConectores(){
+    var visiveis=[];
+    seguro('conectores-lista-limpa',function(){
+      var extras=document.getElementById('zeusConnExtras');
+      if(extras&&extras.remove)extras.remove();
+      var linhas=document.querySelectorAll
+        ?Array.prototype.slice.call(document.querySelectorAll('#viewConectores .menu-row')):[];
+      linhas.forEach(function(linha){
+        var btn=linha.querySelector?linha.querySelector('[data-conn]'):null;
+        var nome=btn?(btn.getAttribute('data-conn')||''):'';
+        if(nome==='Gmail'){ /* Google e um plugin so, nao sete linhas */
+          nome='Google'; btn.setAttribute('data-conn','Google');
+          var titulo=linha.querySelector?linha.querySelector('b'):null;
+          if(titulo)titulo.textContent='Google';
+        }
+        if(CONN_VISIVEIS.indexOf(nome)>=0){visiveis.push(nome);return;}
+        if(linha.remove)linha.remove();
+        else if(linha.style)linha.style.display='none';
+      });
+      /* Spotify da lista e link, nao linha com botao */
+      var spA=null;
+      try{spA=document.querySelector?document.querySelector('#viewConectores a.conn-btn'):null;}catch(e){}
+      if(spA&&visiveis.indexOf('Spotify')<0)visiveis.unshift('Spotify');
+    });
+    return visiveis;
+  }
   var connEstado=null; /* null=sem conexao; {id:bool} real */
   var connOAuthUrl={}; /* v48 cartao 1 clique: URL oficial pre-buscada */
   var connPendente=null, connExtrasCriados=false;
@@ -2610,7 +2712,10 @@
   }
   function pintarConectores(){
     seguro('conectores-pintar',function(){
-      var btns=connBotoes(), ligados=0;
+      limparListaConectores(); /* v69 internos fora da tela, sempre */
+      var btns=connBotoes().filter(function(b){
+        return CONN_VISIVEIS.indexOf(b.getAttribute('data-conn')||'')>=0;});
+      var ligados=0;
       btns.forEach(function(b){
         var nome=b.getAttribute('data-conn')||'';
         var on=connConectado(nome);
@@ -2650,26 +2755,7 @@
             no.textContent=' Status real, conferido no meu servidor: conectado já funciona sem logar de novo; não conectado eu te mostro a página oficial, sem pedir sua senha.';
         }
       }
-      /* extras reais que a previa nao listava: relogio/Gemini/Groq */
-      seguro('conectores-extras',function(){
-        var grupo=document.querySelector?document.querySelector('#viewConectores .conn-group'):null;
-        if(!grupo||connExtrasCriados||document.getElementById('zeusConnExtras'))return;
-        connExtrasCriados=true;
-        var extras=[['Relógio/data','relogio','R','#334155'],
-                    ['Gemini','gemini','Ge','#1d4ed8'],
-                    ['Groq','groq','Gq','#b45309']];
-        var caixa=document.createElement('div'); caixa.id='zeusConnExtras';
-        extras.forEach(function(x){
-          var linha=document.createElement('div'); linha.className='menu-row';
-          linha.innerHTML='<div class="conn-icon" style="background:'+x[3]+'" aria-hidden="true">'+x[2]+'</div>'
-            +'<div class="meta"><b>'+x[0]+'</b><span>'+(CONN_USO[x[0]]||'')+'</span></div>'
-            +'<button class="conn-btn" data-conn="'+x[0]+'" data-conn-id="'+x[1]+'" aria-pressed="false">…</button>';
-          caixa.appendChild(linha);
-        });
-        grupo.appendChild(caixa);
-        CONN_MAP['Relógio/data']=['relogio'];CONN_MAP['Gemini']=['gemini'];CONN_MAP['Groq']=['groq'];
-        pintarConectores();
-      });
+      /* v69 sem extras internos: relogio/Gemini/Groq fora da tela */
     });
   }
   function atualizarConectores(){
@@ -2686,7 +2772,7 @@
       return connEstado;
     });
   }
-  window.__zeusFixConectores={atualizar:atualizarConectores,pintar:pintarConectores,
+  window.__zeusFixConectores={atualizar:atualizarConectores,pintar:pintarConectores,visiveis:CONN_VISIVEIS,limpar:limparListaConectores,
     estado:function(){return connEstado;},conectado:connConectado};
   function abrirFolhaConector(nome){
     seguro('conector-folha',function(){
