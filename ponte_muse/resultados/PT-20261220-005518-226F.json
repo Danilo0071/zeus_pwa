@@ -1,8 +1,1 @@
-{
-  "job_id": "PT-20261220-005518-226F",
-  "status": "pronto",
-  "veredito": "IGNORAR",
-  "vaga": null,
-  "motivo": "sem catalisador",
-  "destravar": false
-}
+{"job_id":"PT-20261220-005518-226F","status":"pronto","veredito":{"acao":"IGNORAR","vaga":null,"motivo":"sem catalisador","destravar":false}}
