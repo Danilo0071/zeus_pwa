@@ -1348,6 +1348,7 @@
   window.__zeusFixVigiaGlobal=function(){return vigiaGlobalTxt;};
   function comandoSpotify(texto){
     var t=String(texto||'').trim(), n=semAcento(t);
+    if(/tiktok|tik tok|\bvideo\b/.test(n))return; /* v81 curtidas TikTok nunca Spotify, qualquer caminho */
     if(/volume/.test(n)&&!/spotify/.test(n))t=t+' do Spotify';
     if(/^curtidas?\b/.test(n))t='toca minhas curtidas no Spotify';
     if(/^playlist\b/.test(n))t='toca a '+t+' no Spotify';
@@ -2620,7 +2621,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=80;
+  var ZEUS_FIX_VERSAO=81;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';

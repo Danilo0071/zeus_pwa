@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -461,13 +462,13 @@
   </div>
 
   <section class="trade" aria-label="Trade">
-    <div class="trade-head"><span class="t">Trade</span><span class="live"><span class="dot-live"></span> ao vivo no app · valores da prévia</span></div>
+    <div class="trade-head"><span class="t">Trade</span><span class="live"><span class="dot-live"></span> aguardando servidor · sem valor fingido</span></div>
     <div class="trade-grid">
-      <div><div class="k">Saldo</div><div class="v">4.689,27 <small>USDT</small></div></div>
-      <div><div class="k">Hoje</div><div class="v up">+US$ 1,67</div></div>
-      <div><div class="k">Faltam p/ meta</div><div class="v">US$ 13,33</div></div>
+      <div><div class="k">Saldo</div><div class="v">— <small>USDT</small></div></div>
+      <div><div class="k">Hoje</div><div class="v up">—</div></div>
+      <div><div class="k">Faltam p/ meta</div><div class="v">—</div></div>
     </div>
-    <div class="pos"><span><b>ATOM LONG</b> · 1 de 2 posições</span><span class="pill">ABERTA</span></div>
+    <div class="pos"><span><b>sem posição</b> · aguardando servidor</span><span class="pill">AGUARDANDO</span></div>
   </section>
 
   <section class="spotify-video" id="spotifyVideo" aria-label="Vídeo do Spotify tocando">
@@ -620,32 +621,17 @@
         <div class="menu-row">
           <div class="conn-icon" style="background:#1db954" aria-hidden="true">S</div>
           <div class="meta"><b>Spotify</b><span>Conta conectada ✓ · caixa (Alexa) ativa · conferido 17/12 às 20:01</span></div>
-          <a class="conn-btn on" href="https://open.spotify.com/" target="_blank" rel="noopener" aria-label="Abrir o Spotify na sua conta" style="text-decoration:none;display:inline-flex;align-items:center">Abrir ↗</a>
+          <a class="conn-btn" href="https://open.spotify.com/" target="_blank" rel="noopener" aria-label="Abrir o Spotify na sua conta" style="text-decoration:none;display:inline-flex;align-items:center">Abrir ↗</a>
         </div>
         <div class="menu-row">
           <div class="conn-icon" style="background:#33383f" aria-hidden="true">G</div>
           <div class="meta"><b>GitHub</b><span>Código do Zeus e da equipe</span></div>
-          <button class="conn-btn on" data-conn="GitHub" aria-pressed="true">Conectado ✓</button>
+          <button class="conn-btn" data-conn="GitHub" aria-pressed="false">Não conectado</button>
         </div>
         <div class="menu-row">
           <div class="conn-icon" style="background:#4a154b" aria-hidden="true">#</div>
           <div class="meta"><b>Slack</b><span>Sala da equipe · canal #zeus</span></div>
-          <button class="conn-btn on" data-conn="Slack" aria-pressed="true">Conectado ✓</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#2c3a58" aria-hidden="true">B</div>
-          <div class="meta"><b>Busca na web</b><span>Pesquisa e notícias (Tavily)</span></div>
-          <button class="conn-btn on" data-conn="Busca na web" aria-pressed="true">Conectado ✓</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#14507a" aria-hidden="true">C</div>
-          <div class="meta"><b>Clima</b><span>Tempo em Ipatinga e onde você estiver</span></div>
-          <button class="conn-btn on" data-conn="Clima" aria-pressed="true">Conectado ✓</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#5b3a8a" aria-hidden="true">M</div>
-          <div class="meta"><b>Memória B2 / R2</b><span>O que o Zeus aprende e guarda</span></div>
-          <button class="conn-btn on" data-conn="Memória B2 / R2" aria-pressed="true">Conectado ✓</button>
+          <button class="conn-btn" data-conn="Slack" aria-pressed="false">Não conectado</button>
         </div>
       </div>
       <div class="conn-group">
@@ -654,11 +640,6 @@
           <div class="conn-icon" style="background:#177245" aria-hidden="true">W</div>
           <div class="meta"><b>WhatsApp</b><span>Suas conversas e grupos</span></div>
           <button class="conn-btn" data-conn="WhatsApp" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#1c6ea4" aria-hidden="true">T</div>
-          <div class="meta"><b>Telegram</b><span>Onde o Zeus já fala com você</span></div>
-          <button class="conn-btn" data-conn="Telegram" aria-pressed="false">Conectar</button>
         </div>
         <div class="menu-row">
           <div class="conn-icon" style="background:#a4135c" aria-hidden="true">Ig</div>
@@ -676,34 +657,14 @@
           <button class="conn-btn" data-conn="Facebook" aria-pressed="false">Conectar</button>
         </div>
         <div class="menu-row">
-          <div class="conn-icon" style="background:#5b3df0" aria-hidden="true">Ms</div>
-          <div class="meta"><b>Messenger</b><span>Suas conversas do Facebook</span></div>
-          <button class="conn-btn" data-conn="Messenger" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#26262b" aria-hidden="true">Th</div>
-          <div class="meta"><b>Threads</b><span>Suas publicações e conversas</span></div>
-          <button class="conn-btn" data-conn="Threads" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
           <div class="conn-icon" style="background:#4752c4" aria-hidden="true">D</div>
           <div class="meta"><b>Discord</b><span>Servidores e canais de conversa</span></div>
           <button class="conn-btn" data-conn="Discord" aria-pressed="false">Conectar</button>
         </div>
         <div class="menu-row">
-          <div class="conn-icon" style="background:#26262b" aria-hidden="true">X</div>
-          <div class="meta"><b>X (Twitter)</b><span>Publicações, notícias e tendências</span></div>
-          <button class="conn-btn" data-conn="X (Twitter)" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
           <div class="conn-icon" style="background:#0a66c2" aria-hidden="true">in</div>
           <div class="meta"><b>LinkedIn</b><span>Trabalho, contatos e vagas</span></div>
           <button class="conn-btn" data-conn="LinkedIn" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#c81e1e" aria-hidden="true">▶</div>
-          <div class="meta"><b>YouTube</b><span>Vídeos, inscrições e histórico</span></div>
-          <button class="conn-btn" data-conn="YouTube" aria-pressed="false">Conectar</button>
         </div>
       </div>
       <div class="conn-group">
@@ -714,254 +675,38 @@
           <button class="conn-btn" data-conn="Gmail" aria-pressed="false">Conectar</button>
         </div>
         <div class="menu-row">
-          <div class="conn-icon" style="background:#2456a6" aria-hidden="true">Ag</div>
-          <div class="meta"><b>Google Agenda</b><span>Seus compromissos e lembretes</span></div>
-          <button class="conn-btn" data-conn="Google Agenda" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#1e7a46" aria-hidden="true">Dr</div>
-          <div class="meta"><b>Google Drive</b><span>Seus arquivos na nuvem</span></div>
-          <button class="conn-btn" data-conn="Google Drive" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#2456a6" aria-hidden="true">Dc</div>
-          <div class="meta"><b>Google Docs</b><span>Seus documentos</span></div>
-          <button class="conn-btn" data-conn="Google Docs" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#177245" aria-hidden="true">Pl</div>
-          <div class="meta"><b>Planilhas Google</b><span>Suas planilhas e contas</span></div>
-          <button class="conn-btn" data-conn="Planilhas Google" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#7a4a12" aria-hidden="true">Ft</div>
-          <div class="meta"><b>Google Fotos</b><span>Suas fotos e álbuns</span></div>
-          <button class="conn-btn" data-conn="Google Fotos" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#14507a" aria-hidden="true">Ct</div>
-          <div class="meta"><b>Google Contatos</b><span>Telefones e e-mails de quem você conhece</span></div>
-          <button class="conn-btn" data-conn="Google Contatos" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#0f4c8c" aria-hidden="true">Ou</div>
-          <div class="meta"><b>Outlook</b><span>E-mail e agenda da Microsoft</span></div>
-          <button class="conn-btn" data-conn="Outlook" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#1450a0" aria-hidden="true">Od</div>
-          <div class="meta"><b>OneDrive</b><span>Arquivos da Microsoft na nuvem</span></div>
-          <button class="conn-btn" data-conn="OneDrive" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#2c6ea4" aria-hidden="true">iC</div>
-          <div class="meta"><b>iCloud</b><span>Fotos, arquivos e backup do iPhone</span></div>
-          <button class="conn-btn" data-conn="iCloud" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
           <div class="conn-icon" style="background:#26262b" aria-hidden="true">N</div>
           <div class="meta"><b>Notion</b><span>Notas, páginas e projetos</span></div>
           <button class="conn-btn" data-conn="Notion" aria-pressed="false">Conectar</button>
         </div>
+        <div class="menu-row">
+          <div class="conn-icon" style="background:#fc6d26" aria-hidden="true">Gl</div>
+          <div class="meta"><b>GitLab</b><span>Repositórios e projetos</span></div>
+          <button class="conn-btn" data-conn="GitLab" aria-pressed="false">Não conectado</button>
+        </div>
+        <div class="menu-row">
+          <div class="conn-icon" style="background:#fc4c02" aria-hidden="true">St</div>
+          <div class="meta"><b>Strava</b><span>Treinos e atividades</span></div>
+          <button class="conn-btn" data-conn="Strava" aria-pressed="false">Não conectado</button>
+        </div>
+        <div class="menu-row">
+          <div class="conn-icon" style="background:#ee4d2d" aria-hidden="true">Sh</div>
+          <div class="meta"><b>Shopee</b><span>Suas compras</span></div>
+          <button class="conn-btn" data-conn="Shopee" aria-pressed="false">Não conectado</button>
+        </div>
       </div>
       <div class="conn-group">
         <h3 class="conn-cat">Música, vídeo e leitura</h3>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#c81e4a" aria-hidden="true">AM</div>
-          <div class="meta"><b>Apple Music</b><span>Suas músicas e playlists</span></div>
-          <button class="conn-btn" data-conn="Apple Music" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#8a1218" aria-hidden="true">Nf</div>
-          <div class="meta"><b>Netflix</b><span>Filmes e séries que você assiste</span></div>
-          <button class="conn-btn" data-conn="Netflix" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#0f4c7a" aria-hidden="true">Pv</div>
-          <div class="meta"><b>Prime Video</b><span>Filmes e séries da Amazon</span></div>
-          <button class="conn-btn" data-conn="Prime Video" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#7a4a12" aria-hidden="true">K</div>
-          <div class="meta"><b>Kindle</b><span>Seus livros e leitura</span></div>
-          <button class="conn-btn" data-conn="Kindle" aria-pressed="false">Conectar</button>
-        </div>
-      </div>
       <div class="conn-group">
         <h3 class="conn-cat">Dinheiro e trade</h3>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#f0b90b;color:#1c1405" aria-hidden="true">Bn</div>
-          <div class="meta"><b>Binance</b><span>Trade em modo demo</span></div>
-          <button class="conn-btn" data-conn="Binance" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#1c3a5e" aria-hidden="true">TV</div>
-          <div class="meta"><b>TradingView</b><span>Gráficos e alertas de preço</span></div>
-          <button class="conn-btn" data-conn="TradingView" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#2e7a3a" aria-hidden="true">CG</div>
-          <div class="meta"><b>CoinGecko</b><span>Preços e notícias de criptomoedas</span></div>
-          <button class="conn-btn" data-conn="CoinGecko" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#0f7ab5" aria-hidden="true">MP</div>
-          <div class="meta"><b>Mercado Pago</b><span>Saldo, Pix e pagamentos</span></div>
-          <button class="conn-btn" data-conn="Mercado Pago" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#123a7a" aria-hidden="true">PP</div>
-          <div class="meta"><b>PayPal</b><span>Pagamentos e recebimentos</span></div>
-          <button class="conn-btn" data-conn="PayPal" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#14532d" aria-hidden="true">Ws</div>
-          <div class="meta"><b>Wise</b><span>Dinheiro em dólar e outras moedas</span></div>
-          <button class="conn-btn" data-conn="Wise" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#5b1e8a" aria-hidden="true">Nu</div>
-          <div class="meta"><b>Nubank</b><span>Saldo e extrato, só leitura</span></div>
-          <button class="conn-btn" data-conn="Nubank" aria-pressed="false">Conectar</button>
-        </div>
-      </div>
       <div class="conn-group">
         <h3 class="conn-cat">Compras, comida e rua</h3>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#ffe600;color:#1c1405" aria-hidden="true">ML</div>
-          <div class="meta"><b>Mercado Livre</b><span>Compras, vendas e entregas</span></div>
-          <button class="conn-btn" data-conn="Mercado Livre" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#8a5a12" aria-hidden="true">a</div>
-          <div class="meta"><b>Amazon</b><span>Compras e entregas</span></div>
-          <button class="conn-btn" data-conn="Amazon" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#c84a12" aria-hidden="true">Sh</div>
-          <div class="meta"><b>Shopee</b><span>Compras e cupons</span></div>
-          <button class="conn-btn" data-conn="Shopee" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#c81e2a" aria-hidden="true">iF</div>
-          <div class="meta"><b>iFood</b><span>Pedidos de comida</span></div>
-          <button class="conn-btn" data-conn="iFood" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#f7c948;color:#1c1405" aria-hidden="true">Zé</div>
-          <div class="meta"><b>Zé Delivery</b><span>Bebida gelada entregue em casa</span></div>
-          <button class="conn-btn" data-conn="Zé Delivery" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#26262b" aria-hidden="true">U</div>
-          <div class="meta"><b>Uber</b><span>Corridas e entregas</span></div>
-          <button class="conn-btn" data-conn="Uber" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#f5c518;color:#1c1405" aria-hidden="true">99</div>
-          <div class="meta"><b>99</b><span>Corridas pelo aplicativo</span></div>
-          <button class="conn-btn" data-conn="99" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#1e7a46" aria-hidden="true">Mp</div>
-          <div class="meta"><b>Google Maps</b><span>Lugares, rotas e trânsito</span></div>
-          <button class="conn-btn" data-conn="Google Maps" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#33ccff;color:#1c1405" aria-hidden="true">Wz</div>
-          <div class="meta"><b>Waze</b><span>Trânsito e caminho mais rápido</span></div>
-          <button class="conn-btn" data-conn="Waze" aria-pressed="false">Conectar</button>
-        </div>
-      </div>
       <div class="conn-group">
         <h3 class="conn-cat">Viagem e hospedagem</h3>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#123a7a" aria-hidden="true">Bk</div>
-          <div class="meta"><b>Booking.com</b><span>Hotéis e reservas</span></div>
-          <button class="conn-btn" data-conn="Booking.com" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#c81e4a" aria-hidden="true">Ab</div>
-          <div class="meta"><b>Airbnb</b><span>Casas e apartamentos pra ficar</span></div>
-          <button class="conn-btn" data-conn="Airbnb" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#2456a6" aria-hidden="true">Vo</div>
-          <div class="meta"><b>Google Voos</b><span>Passagens e preço de voo</span></div>
-          <button class="conn-btn" data-conn="Google Voos" aria-pressed="false">Conectar</button>
-        </div>
-      </div>
       <div class="conn-group">
         <h3 class="conn-cat">Casa, rede e saúde</h3>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#26262b" aria-hidden="true">Ts</div>
-          <div class="meta"><b>Tailscale</b><span>Sua rede privada e aparelhos ligados</span></div>
-          <button class="conn-btn" data-conn="Tailscale" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#5e1224" aria-hidden="true">Mk</div>
-          <div class="meta"><b>MikroTik / roteador</b><span>Roteador, portas e rede de casa</span></div>
-          <button class="conn-btn" data-conn="MikroTik / roteador" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#2c3a58" aria-hidden="true">Cf</div>
-          <div class="meta"><b>Câmeras (CFTV)</b><span>Câmeras da sua casa ou trabalho</span></div>
-          <button class="conn-btn" data-conn="Câmeras (CFTV)" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#0f6ea4" aria-hidden="true">Al</div>
-          <div class="meta"><b>Alexa</b><span>Casa inteligente e aparelhos de voz</span></div>
-          <button class="conn-btn" data-conn="Alexa" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#3a5a8a" aria-hidden="true">Gh</div>
-          <div class="meta"><b>Google Home</b><span>Casa inteligente do Google</span></div>
-          <button class="conn-btn" data-conn="Google Home" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#c81e4a" aria-hidden="true">♥</div>
-          <div class="meta"><b>Apple Saúde</b><span>Passos, sono e saúde do iPhone</span></div>
-          <button class="conn-btn" data-conn="Apple Saúde" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#c84a12" aria-hidden="true">St</div>
-          <div class="meta"><b>Strava</b><span>Corrida, pedal e exercícios</span></div>
-          <button class="conn-btn" data-conn="Strava" aria-pressed="false">Conectar</button>
-        </div>
-      </div>
       <div class="conn-group">
         <h3 class="conn-cat">Trabalho, código e estudo</h3>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#14507a" aria-hidden="true">bh</div>
-          <div class="meta"><b>bot-hosting.net</b><span>Onde o robô do trade fica ligado</span></div>
-          <button class="conn-btn" data-conn="bot-hosting.net" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#a4132a" aria-hidden="true">Sc</div>
-          <div class="meta"><b>Streamlit Cloud</b><span>Onde o aplicativo do Zeus roda</span></div>
-          <button class="conn-btn" data-conn="Streamlit Cloud" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#b85a12" aria-hidden="true">Cl</div>
-          <div class="meta"><b>Cloudflare</b><span>Sites, DNS e memória R2</span></div>
-          <button class="conn-btn" data-conn="Cloudflare" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#0f5a8a" aria-hidden="true">Tr</div>
-          <div class="meta"><b>Trello</b><span>Quadros, listas e tarefas</span></div>
-          <button class="conn-btn" data-conn="Trello" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#a83a12" aria-hidden="true">Gl</div>
-          <div class="meta"><b>GitLab</b><span>Outro lugar pra guardar código</span></div>
-          <button class="conn-btn" data-conn="GitLab" aria-pressed="false">Conectar</button>
-        </div>
-        <div class="menu-row">
-          <div class="conn-icon" style="background:#3a2a7a" aria-hidden="true">Ul</div>
-          <div class="meta"><b>Ulife (faculdade)</b><span>Aulas, notas e avaliações</span></div>
-          <button class="conn-btn" data-conn="Ulife (faculdade)" aria-pressed="false">Conectar</button>
-        </div>
-      </div>
       <p class="list-empty conn-empty" id="connEmpty" hidden>Nenhum conector com esse nome. Tenta outro.</p>
     </div>
 
@@ -1076,8 +821,8 @@
         <article class="post feed-card" data-cat="trade">
           <div class="post-ic" aria-hidden="true">📈</div>
           <div class="post-body">
-            <h3>Trade de hoje: +US$ 1,67, faltam US$ 13,33</h3>
-            <p>Posição 1 de 2 aberta: ATOM LONG. A meta é US$ 15 por dia — é piso, não teto: bateu, deixa o lucro correr.</p>
+            <h3>Trade: aguardando servidor</h3>
+            <p>Sem valor fingido aqui: saldo e posição reais vêm do servidor. A meta é US$ 15 por dia — piso, não teto.</p>
             <div class="post-actions">
               <button class="heart" aria-label="Curtir" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6A4.6 4.6 0 0 1 12 6.7a4.6 4.6 0 0 1 8.5 2.9c0 3.7-3.5 6.9-8.5 10.9z"/></svg></button>
               <button class="feed-talk" data-prompt="Como tá o trade hoje?"><svg class="ic" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z"/></svg>Discutir</button>
@@ -1240,7 +985,7 @@
         </div>
         <div class="goal-item">
           <button class="goal-check" aria-label="Marcar meta: Zeus 3 trading bot profitability improvement" aria-pressed="false"></button>
-          <div class="gmeta"><h3>Zeus 3 trading bot profitability improvement</h3><p>Dia ~+US$1,67, faltam ~US$13,33 para o piso; 1/2 ATOM aberta e troca de LTC por HYPE aguardando sua confirmação</p></div>
+          <div class="gmeta"><h3>Zeus 3 trading bot profitability improvement</h3><p>Saldo e posição reais vêm do servidor, sem valor de prévia</p></div>
           <button class="goal-dots feed-talk" data-prompt="Como tá o trade hoje?" aria-label="Conversar sobre: Zeus 3 trading bot profitability improvement">⋮</button>
         </div>
       </div>
@@ -3104,7 +2849,7 @@
     }
     else if(/trade|saldo|meta|posição|posicao|stop|cerca|btc|bitcoin|doge|lucro|prejuízo|prejuizo/.test(low)){
       state='working';
-      text='Danilo, o trade tá assim: hoje +US$ 1,67 por saldo. Saldo 4.689,27 USDT. Faltam US$ 13,33 pro piso de US$ 15. Posição: 1 de 2, ATOM LONG aberta, um slot livre. Stop e cerca armados — a cerca aperta o stop se andar contra, trava de perda de 0,40% por trade, demo ligado. De olho o tempo todo.';
+      text='Danilo, trade real só pelo servidor, sem número de prévia. Olha o painel aí embaixo: ele mostra saldo, hoje e posição conferidos.';
       speakClips=['trade-a'].concat(numClips(1.67),['trade-b'],numClips(4689.27),['trade-c'],numClips(13.33),['trade-d']);
     }
     else if(low.replace(/[^a-zà-ÿ ]/g,'').trim().split(/\s+/).length<=4&&!/noticia|alianca|comprar|ouro|clima|chaveiro|guincho|quanto|quantas|onde|qual|como|quando|quem|preco|barato|conta|dark|horas|dolar|passagem|valor/.test(lowN)&&/^(oi|olá|ola|e aí|e ai|opa|fala|bom dia|boa tarde|boa noite|zeus)\b/.test(low)){
@@ -3195,7 +2940,7 @@
     else if(/conector|conecta|conectar|liga o|ligar o/.test(low)){ openSheet('conectores'); text='Abri os conectores aí, Danilo. Tem de tudo pra quando você quiser usar: redes sociais, e-mail, arquivos, dinheiro, compras, viagem, casa e código. Busca pelo nome lá em cima e liga só o que você quiser. GitHub, Slack, busca, clima e memória já estão ligados; o Spotify tá conectado, com a caixa ativa.'; }
     else if(/\bfeed\b/.test(low)){ openSheet('feed'); text='Abri o Feed aí, Danilo: TikTok, Spotify e o trade de hoje. Toca em Discutir que eu entro no assunto.'; }
     else if(/\bideias\b/.test(low)){ openSheet('ideias'); text='Abri as Ideias aí, Danilo. Toca numa que eu já faço, ou anota a sua embaixo.'; }
-    else if(/\bmetas\b/.test(low)){ openSheet('metas'); text='Abri suas Metas aí, Danilo: fatura Vivo e boleto da Aliar vencem 21/12, Google AI Plus termina 29/12 e o trade tá +US$ 1,67 hoje, faltam US$ 13,33 pro piso.'; }
+    else if(/\bmetas\b/.test(low)){ openSheet('metas'); text='Abri suas Metas aí, Danilo: fatura Vivo e boleto da Aliar vencem 21/12, Google AI Plus termina 29/12 e o trade real está no painel, conferido no servidor.'; }
     else if(/\barquivos\b|\bm[ií]dias\b|\bfotos\b/.test(low)) /* \b: fotossintese nao e fotos */{ openSheet('arquivos'); text='Abri Arquivos e Mídia aí, Danilo. Aperta no + Do celular que suas fotos, vídeos e áudios entram na grade.'; }
     else if(/wifi|wi-fi|\brede\b|antena|varrer|varredura/.test(low)){ openSheet('wifi'); text='O Wi-Fi está pronto pra testar, Danilo. Abri a tela dele aí: aperta Varrer que eu meço velocidade, ping e IP da rede conectada.'; }
     else if(/^(sim|isso|aham|uhum|beleza|fechou|combinado|pode ser|tá bom|ta bom|ok|certo)[.! ]*$/.test(low)){ text=pick(['Fechado então, Danilo.','Beleza. E aí, mais alguma coisa?']); }
@@ -3236,7 +2981,7 @@
       if(!spSession){ spPlay('Spotify','Faixa 1'); }
       spPause(true); text='Pausei o Spotify. Fala “continua” que eu volto.';
     }
-    else if(/spotify|música|musica|álbum|album|\bcd\b|playlist|curtidas|troca|quero ouvir|quero escutar|^(toca|coloca|poe|põe)\b|\b(toca|coloca|poe|põe) (o|a|um|uma)\b/.test(low)){
+    else if(!/tiktok|tik tok|\bvideo\b|\bvídeo\b/.test(lowN)&&/spotify|música|musica|álbum|album|\bcd\b|playlist|curtidas|troca|quero ouvir|quero escutar|^(toca|coloca|poe|põe)\b|\b(toca|coloca|poe|põe) (o|a|um|uma)\b/.test(low)){
       var clean=v.replace(/^[🎙\s]*/,'').trim();
       var named=function(re){ var m=clean.match(re); return m&&m[1]?m[1].replace(/[.!?]+$/,'').trim():''; };
       if(/para|parar|desliga/.test(low)&&!/playlist|álbum|album|curtidas/.test(low)){ setSpotify(false); text='Parei o Spotify.'; }
@@ -4396,6 +4141,6 @@
   },20000);
 })();
 </script>
-<script src="zeus-app-fix.js?v=80"></script>
+<script src="zeus-app-fix.js?v=81"></script>
 </body>
 </html>
