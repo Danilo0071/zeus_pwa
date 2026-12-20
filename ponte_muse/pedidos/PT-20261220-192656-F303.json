@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261220-192656-F303",
+  "criado_em": "2026-12-20T19:26:56-03:00",
+  "criado_ts": 1797805616.128739,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZECUSDT #2 1797805616",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZECUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: ZECUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 66.808 zona 65.3-66 dist +1.22%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZECUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2; leque sem plano: ZECUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 66.808 zona 65.3-66 dist +1.22%",
+    "job_id": "PLANO-ZECUSDT-1797805600",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797805616,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
