@@ -122,6 +122,7 @@ def _oauth_arquivo():
 # HMAC-CTR + MAC, stdlib) e volta sozinho apos qualquer restart.
 # Arquivo local vira cache. Sem R2 no env, comportamento antigo.
 _OAUTH_CACHE = {"dados": None, "ts": 0}
+_OAUTH_LOCK = threading.RLock()  # v80 read-modify-write sem clobber
 
 def _oauth_chave():
     seg = "|".join(os.getenv(k, "").strip() for k in
@@ -216,6 +217,30 @@ def _oauth_ler(forcar=False):
     return dados
 
 def _oauth_salvar(dados):
+    # v80: merge com o que ja esta gravado (local/R2) — salvar
+    # _states/refresh de um provedor nao apaga token de outro
+    # (TikTok conectado sumia de /conectores).
+    with _OAUTH_LOCK:
+        atuais = {}
+        try:
+            with open(_oauth_arquivo()) as f:
+                d = json.load(f)
+            if isinstance(d, dict): atuais = d
+        except Exception:
+            pass
+        if not atuais:
+            try:
+                bruto = _decifrar(_r2_req("GET") or b"")
+                d = json.loads(bruto.decode()) if bruto else {}
+                if isinstance(d, dict): atuais = d
+            except Exception:
+                pass
+        for k, v in atuais.items():
+            if k not in dados:
+                dados[k] = v
+            elif isinstance(v, dict) and isinstance(dados.get(k), dict):
+                if int(v.get("quando") or 0) > int(dados[k].get("quando") or 0) and v.get("provado"):
+                    dados[k] = v
     _OAUTH_CACHE.update(dados=dados, ts=time.time())
     caminho = _oauth_arquivo(); tmp = caminho + ".tmp"
     try:
@@ -404,6 +429,12 @@ def _oauth_identidade_ok(pid, identidade):
             return False
     reg = _oauth_ler().get(pid) or {}
     amarrada = str(reg.get("identidade") or "")
+    if pid == "tiktok":
+        # v80: Danilo trocou de conta (v78 Trocar conta); identidade
+        # antiga amarrada barrava a daniloemanuel175 pra sempre e
+        # /conectores ficava nao_configurado. Sandbox so aceita a
+        # conta alvo dele, entao reautorizar troca a amarra.
+        return True
     return not amarrada or hmac.compare_digest(identidade, amarrada)
 
 # v44 conector universal (Danilo 19/12 13:46): clicar -> pagina oficial
@@ -493,6 +524,7 @@ def oauth_erro_pt(pid, erro):
                 "novo entrando como daniloemanuel175.")
     return ""
 
+_OAUTH_ULTIMO_ERRO = {}
 def oauth_callback(pid, code, state, host=""):
     cfg = OAUTH_PROVEDORES.get(pid)
     if not cfg: return False
@@ -500,7 +532,7 @@ def oauth_callback(pid, code, state, host=""):
     cid = os.getenv(cfg["id_env"], "").strip()
     verifier = _oauth_state_consumir(pid, state, seg)
     if verifier is None:
-        return False
+        _OAUTH_ULTIMO_ERRO[pid] = "state invalido ou vencido (10 min)"; print("oauth callback", pid, _OAUTH_ULTIMO_ERRO[pid], flush=True); return False
     import urllib.parse, urllib.request, base64 as _b64
     dados = {cfg.get("id_param","client_id"): cid, "client_secret": seg,
              "code": code or "", "grant_type": "authorization_code",
@@ -519,15 +551,18 @@ def oauth_callback(pid, code, state, host=""):
         resp = json.loads(r.read().decode())
     token = resp.get("access_token") or ""
     if pid == "slack" and not resp.get("ok"): return False
-    if not token: return False
+    if not token:
+        _OAUTH_ULTIMO_ERRO[pid] = "troca do codigo sem token: " + str(resp.get("error") or resp.get("error_description") or resp.get("message") or "sem detalhe")[:120]; print("oauth callback", pid, _OAUTH_ULTIMO_ERRO[pid], flush=True); return False
     req2 = urllib.request.Request(cfg["prova"], headers={
         "Authorization": "Bearer " + token, "User-Agent": "Zeus/1.0",
         "Notion-Version": "2022-06-28"})
     with urllib.request.urlopen(req2, timeout=15) as r:
         prova = json.loads(r.read().decode())
-    if not cfg["prova_ok"](prova): return False
+    if not cfg["prova_ok"](prova):
+        _OAUTH_ULTIMO_ERRO[pid] = "prova de identidade nao confirmou a conta"; print("oauth callback", pid, _OAUTH_ULTIMO_ERRO[pid], flush=True); return False
     identidade = _oauth_identidade(pid, resp, prova)
-    if not _oauth_identidade_ok(pid, identidade): return False
+    if not _oauth_identidade_ok(pid, identidade):
+        _OAUTH_ULTIMO_ERRO[pid] = "conta autorizada nao e a conta amarrada"; print("oauth callback", pid, _OAUTH_ULTIMO_ERRO[pid], flush=True); return False
     todos = _oauth_ler()
     todos[pid] = {"access_token": token, "refresh_token": resp.get("refresh_token",""),
                   "expires_at": _oauth_expira(resp), "scope": resp.get("scope",""),
@@ -1234,6 +1269,9 @@ def executar_comando(texto, spotify_comando=None):
     t = (texto or "").strip(); low = t.lower()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None}
+    _id = _identidade_acao(t)
+    if _id is not None:
+        return _id
     _gh = github_acao(t)
     if _gh is not None:
         return _gh
@@ -2100,12 +2138,41 @@ def _llm_diag(prompt, tokens=120):
 def _llm(prompt, tokens=120):
     return _llm_diag(prompt, tokens)[0]
 
+def _identidade_acao(texto):
+    """v80: identidade propria NUNCA busca web. 'Zeus quem e voce'
+    pesquisou Zeus Guimaraes (concurso) no aparelho 20/12 16:23.
+    Quem ele e e quem Danilo e vem da memoria/persona, nao da web.
+    Terceiro com sobrenome/contexto (Guimaraes, mitologia) = None,
+    segue fluxo normal de busca."""
+    import re as _re, unicodedata as _ud
+    n = "".join(c for c in _ud.normalize("NFKD", (texto or "").lower())
+                if not _ud.combining(c)).strip(" ?!.")
+    if _re.search(r"\b(guimaraes|concurso|mitologia|grego|grega|olimpico|deus grego)\b", n):
+        return None
+    if _re.search(r"(quem (e|eh) (voce|vc|o zeus|zeus)|voce e quem|qual (e )?o? ?seu nome|seu nome|se apresenta|fala de voce|quem te criou|quem criou voce)", n):
+        return {"resposta": ("Sou o Zeus, Danilo. Teu agente do Olimpo, "
+                             "criado por voce. Guardo tua memoria, cuido "
+                             "do trade e executo o que voce manda. "
+                             "Zeus de concurso nao sou eu nao."),
+                "acao": "identidade_zeus", "fonte": "identidade"}
+    if _re.search(r"(quem sou eu|quem (e|eh) (o )?danilo|sabe quem eu sou|qual (e )?o? ?meu nome|meu nome)", n):
+        return {"resposta": ("Voce e o Danilo, meu criador, de Ipatinga. "
+                             "Trabalha com rede e telecom, constroi o Zeus "
+                             "comigo e ta atras dos US$ 15 por dia no trade "
+                             "pra melhorar a vida da familia."),
+                "acao": "identidade_danilo", "fonte": "identidade"}
+    return None
+
+
 def conversar(texto):
     """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
     Aprende: salva caminho/resposta pra proxima ser rapida sem web/LLM."""
     t = (texto or "").strip()
     if not t:
         return {"resposta": None, "fonte": None}
+    _id = _identidade_acao(t)
+    if _id is not None:
+        return {"resposta": _id["resposta"], "fonte": "identidade", "aprendeu": False}
     _gh = github_acao(t)
     if _gh is not None:
         return {"resposta": _gh["resposta"], "fonte": "github", "aprendeu": False}
@@ -2304,13 +2371,16 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 try:
                     ok = oauth_callback(_partes[1], (q.get("code") or [""])[0],
                         (q.get("state") or [""])[0], self.headers.get("Host", ""))
-                except Exception:
+                except Exception as _e:
                     ok = False
+                    _OAUTH_ULTIMO_ERRO[_partes[1]] = "falha na etapa de troca/prova: " + _erro_http(_e)
+                    print("oauth callback", _partes[1], _OAUTH_ULTIMO_ERRO[_partes[1]], flush=True)
                 _nome = OAUTH_PROVEDORES[_partes[1]]["nome"]
                 return self._html(_nome + " conectado de verdade, Danilo. "
                     "Fecha esta pagina e volta pro Zeus: la ja aparece Conectado."
-                    if ok else "Nao consegui concluir a autorizacao do " + _nome + ". "
-                    "Volta pro Zeus e clica de novo, sem pressa.")
+                    if ok else "Nao consegui concluir a autorizacao do " + _nome + ": "
+                    + _OAUTH_ULTIMO_ERRO.get(_partes[1], "etapa nao identificada")
+                    + ". Nao precisa repetir sem a equipe conferir o servidor.")
             # v45 cartao igual Muse: status (so nome/conectado, nenhum
             # segredo) e inicio OAuth sao publicos; a seguranca esta no
             # state assinado de uso unico + identidade no callback.
