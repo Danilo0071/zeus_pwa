@@ -1,0 +1,26 @@
+{
+  "job_id": "PT-20261220-055908-EDAC",
+  "criado_em": "2026-12-20T05:59:08-03:00",
+  "criado_ts": 1797757148.4225943,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PLANOS #118 1797757148",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PLANOS): planos.json ilegivel/vazio neste ciclo; mantidos 1 plano(s) do cache",
+  "dados": {
+    "simbolo": "PLANOS",
+    "lado": "BUY",
+    "gate": "planos_indisponivel",
+    "motivo": "planos.json ilegivel/vazio neste ciclo; mantidos 1 plano(s) do cache",
+    "job_id": "PLANO-PLANOS-1797757142",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797757148,
+    "seq": 118
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
