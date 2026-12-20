@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261219-232644-3519",
+  "criado_em": "2026-12-19T23:26:44-03:00",
+  "criado_ts": 1797733604.5043027,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida LINKUSDT #21 1797733604",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, LINKUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido -0.8215); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "LINKUSDT",
+    "lado": "LONG",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido -0.8215); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -0.8215106567151,
+    "preco_saida": 7.84831405,
+    "qtd": 15.06,
+    "evento": "saida",
+    "ts": 1797733604,
+    "seq": 21
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
