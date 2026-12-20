@@ -9028,21 +9028,28 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
             return None
         if agora - _PLANO_EXEC_CACHE["ts"] >= 60:
             _txt = _seguro(_vigia_planos_texto)
-            _novos = (_PLANO_EXEC_MOD.carregar_planos_exec(_txt, agora)
-                      if _txt else [])
-            if _novos:
+            if _txt:
+                # Leitura ok manda: vazio/expirado/invalido LIMPA o
+                # cache executavel (ENA vencido 02:30 reentrou 07:22
+                # porque [] mantinha o cache antigo).
+                _novos = _PLANO_EXEC_MOD.carregar_planos_exec(_txt, agora)
                 _PLANO_EXEC_CACHE.update(ts=agora, planos=_novos)
+                if not _novos:
+                    _plano_aviso_visivel(
+                        "PLANOS", "BUY", "planos_indisponivel",
+                        "planos.json sem plano valido/vigente; cache "
+                        "executavel limpo (fail-closed)", {}, agora)
             else:
-                # Falha de leitura/parse NAO apaga o ultimo plano bom:
-                # antes 1 GET falho zerava o cache e ENA na zona
-                # sumia em silencio por 60s+ (so log a cada 300s).
-                _PLANO_EXEC_CACHE["ts"] = agora
+                # Ilegivel/vazio NAO mantem plano antigo executavel.
+                _PLANO_EXEC_CACHE.update(ts=agora, planos=[])
                 _plano_aviso_visivel(
                     "PLANOS", "BUY", "planos_indisponivel",
-                    "planos.json ilegivel/vazio neste ciclo; mantidos "
-                    "%d plano(s) do cache" % len(
-                        _PLANO_EXEC_CACHE["planos"]), {}, agora)
-        planos = _PLANO_EXEC_CACHE["planos"]
+                    "planos.json ilegivel/vazio neste ciclo; cache "
+                    "executavel limpo (fail-closed)", {}, agora)
+        # Expirado nunca fica executavel entre refreshes/auto-cache.
+        planos = _PLANO_EXEC_MOD.carregar_planos_exec(
+            {"planos": _PLANO_EXEC_CACHE["planos"]}, agora)
+        _PLANO_EXEC_CACHE["planos"] = planos
         if not planos:
             if agora - _PLANO_VAZIO_LOG_TS[0] >= 300:
                 _PLANO_VAZIO_LOG_TS[0] = agora
@@ -9193,7 +9200,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 var_24h_pct=sinal.get("variacao_24h_pct"),
                 rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
                 stops_hoje=_stops_hoje(par),
-                abertas_lados=_abertas_lados(abertas))
+                abertas_lados=_abertas_lados(abertas), agora_ts=agora)
             if not ok:
                 log("[PlanoExec] %s %s aguardando: %s (score fresco %s)"
                     % (lado, par, motivo, _score_fresco))
@@ -9307,7 +9314,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     var_24h_pct=sinal.get("variacao_24h_pct"),
                     rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
                     stops_hoje=_stops_hoje(par),
-                    abertas_lados=_abertas_lados(abertas))
+                    abertas_lados=_abertas_lados(abertas), agora_ts=agora)
                 if not _ok2:
                     log("[PlanoExec] %s %s pos-troca fora da condicao: %s"
                         % (lado, par, _mot2))

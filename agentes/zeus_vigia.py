@@ -1074,7 +1074,7 @@ def carregar_planos(bruto, agora=None):
                 or lado not in ("BUY", "SELL")
                 or not (0 < zmin <= zmax)):
             continue
-        expira = item.get("expira_em")
+        expira = item.get("expira_em") or item.get("expira")
         if expira:
             exp_ts = _ts_epoch(str(expira))
             if exp_ts is None or exp_ts < agora_ts:
@@ -1087,6 +1087,8 @@ def carregar_planos(bruto, agora=None):
                  "catalisador": item.get("catalisador") is True}
         # Preserva execucao (antes descartava: plano que passava pelo
         # vigia perdia stop/tp/margem e morria no carregar_planos_exec).
+        if item.get("tp_pct") is None and item.get("alvo_pct") is not None:
+            item = dict(item, tp_pct=item.get("alvo_pct"))
         for campo in ("stop_pct", "tp_pct", "margem_max_pct", "vol_min"):
             try:
                 plano[campo] = float(item.get(campo))
