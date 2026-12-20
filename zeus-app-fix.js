@@ -162,7 +162,7 @@
       fetch(url()+'/telemetria',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({evento:String(evento||'').slice(0,40),
-          detalhe:String(detalhe||'').slice(0,80),versao:55})}).catch(function(){});
+          detalhe:String(detalhe||'').slice(0,80),versao:56})}).catch(function(){});
     }catch(e){}
   }
   window.__zeusFixTelemetria=telemetria;
@@ -201,7 +201,7 @@
           valor=v; if(desc&&desc.set)desc.set.call(a,v);}});}catch(e){}
     }
     if(primeira){
-      guardarProp('src',function(v){return /assets\/voz-/.test(String(v||''));});
+      guardarProp('src',function(v){return !!String(v||'');}); /* v56: qualquer src externo derruba o TTS (clipe data:/assets); so o fix poe src */
       guardarProp('muted',function(v){return !!v&&tocandoTts;});
       guardarProp('volume',function(v){return tocandoTts&&Number(v)<1;});
       guardarProp('playbackRate',function(){return tocandoTts;});
@@ -224,7 +224,7 @@
       return loadOrig();};
     var setAttrOrig=(a.setAttribute&&a.setAttribute!==a.__zeusSetAttrGuardado)?a.setAttribute.bind(a):null;
     if(setAttrOrig)a.__zeusSetAttrGuardado=a.setAttribute=function(nome,v){
-      if(!vozPlayerInterno&&nome==='src'&&/assets\/voz-/.test(String(v||''))){
+      if(!vozPlayerInterno&&nome==='src'&&String(v||'')){ /* v56 idem setAttribute */
         telemetria('vozplayer_externo_barrado','setAttribute-src');return;}
       return setAttrOrig(nome,v);};
     var remAttrOrig=(a.removeAttribute&&a.removeAttribute!==a.__zeusRemAttrGuardado)?a.removeAttribute.bind(a):null;
@@ -1566,7 +1566,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=55;
+  var ZEUS_FIX_VERSAO=56;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
