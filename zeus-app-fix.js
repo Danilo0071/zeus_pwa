@@ -564,6 +564,64 @@
     return chunks;
   }
   window.__zeusFixPedacosPrevia=pedacosPrevia;
+  /* v68 personalidade de amigo (Danilo 20/12 13:30, v67 aprovada
+     "agora sim"): noticia e resposta longa nao saem como robo lendo
+     manchete nem relatorio. Zeus conta como amigo: abertura natural
+     variada (nunca a mesma seguida), o fato intacto com fonte quando
+     ela ja vem no texto, opiniao curta marcada como opiniao e um
+     gancho de conversa. Resposta simples (clima, saldo, hora,
+     confirmacao) continua direta, sem encher linguica. Nada de
+     palavra magica: o tema e lido do sentido do texto. */
+  var amigoUltimaAbertura=-1, amigoUltimoGancho=-1, amigoVez=0;
+  function amigoEscolher(pool,ultimo){
+    amigoVez++;
+    var i=(amigoVez+pool.length)%pool.length;
+    if(i===ultimo)i=(i+1)%pool.length;
+    return i;
+  }
+  function personalidadeAmigo(x){
+    var t=String(x||'').trim();
+    if(t.length<90)return t; /* simples e direto: nao mexe */
+    var n=t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    /* ja contado como amigo (servidor v68 ou abertura natural): nao
+       embrulha duas vezes */
+    if(/^(viu|olha so|rapaz|cara|entao|pois e|deixa eu te contar|seguinte|mano)\b/.test(n))return t;
+    /* clima/saldo/hora/confirmacao longos seguem diretos */
+    if(/\b(graus|saldo|meta do dia|posicao|mandei|pronto|tocando)\b/.test(n)&&
+       !/\b(noticia|baleia|guerra|etf|mercado|bitcoin|cripto|dolar|juros|petroleo|bolsa)\b/.test(n))return t;
+    var tema=null;
+    if(/\b(baleia|usdt|tether|stablecoin|carteira|exchange)\b/.test(n))tema='baleia';
+    else if(/\b(guerra|hormuz|iran|israel|ucrania|russia|missil|ataque|petroleo)\b/.test(n))tema='guerra';
+    else if(/\b(etf|blackrock|fundo|institucional|fluxo)\b/.test(n))tema='etf';
+    else if(/\b(bitcoin|btc|cripto|mercado|bolsa|dolar|juros|inflacao|fed|banco central)\b/.test(n))tema='mercado';
+    else if(/\b(noticia|segundo|de acordo|anunciou|declarou|governo|presidente)\b/.test(n))tema='noticia';
+    if(!tema)return t; /* sem tema de noticia, nao forca personalidade */
+    var aberturas=['Viu o que rolou?','Olha só isso.','Rapaz, segura essa.',
+      'Deixa eu te contar uma coisa.','Seguinte, presta atenção nisso.',
+      'Cara, olha essa.','Pois é, rolou uma coisa aí.'];
+    var opinioes={
+      baleia:['Pra mim o recado é esse: baleia não movimenta à toa, isso mexe com a liquidez do mercado.',
+        'Na minha leitura, quando baleia mexe assim, é posicionamento, não passeio.'],
+      guerra:['Pra mim o ponto é o risco: esse tipo de tensão mexe com petróleo e deixa o mercado inteiro nervoso.',
+        'Na minha leitura, enquanto isso não esfria, o mercado anda pisando em ovos.'],
+      etf:['Pra mim isso é dinheiro grande entrando pela porta da frente, e fluxo assim costuma puxar o preço junto.',
+        'Na minha leitura, fluxo de fundo não é boato de rede social: é grana de verdade se posicionando.'],
+      mercado:['Pra mim o que importa é o efeito disso no bolso: mexe com dólar, juros e com o nosso trade junto.',
+        'Na minha leitura, isso aí não é ruído, é o tipo de coisa que muda o humor do mercado.'],
+      noticia:['Pra mim vale ficar de olho, porque notícia assim costuma ter desdobramento.',
+        'Na minha leitura, o fato é esse; o resto é esperar o próximo capítulo.']};
+    var ganchos=['Quer que eu fique de olho nisso pra você?',
+      'Faz sentido pra você ou quer que eu destrinche?',
+      'Quer que eu acompanhe e te avise se virar?',
+      'Isso muda alguma coisa no que você tava pensando?'];
+    var ia=amigoEscolher(aberturas,amigoUltimaAbertura); amigoUltimaAbertura=ia;
+    var io=amigoEscolher(opinioes[tema],-1);
+    var ig=amigoEscolher(ganchos,amigoUltimoGancho); amigoUltimoGancho=ig;
+    var fato=t.charAt(0).toUpperCase()+t.slice(1);
+    if(!/[.!?]$/.test(fato))fato+='.';
+    return aberturas[ia]+' '+fato+' '+opinioes[tema][io]+' '+ganchos[ig];
+  }
+  window.__zeusFixPersonalidadeAmigo=personalidadeAmigo;
   function humanizarFala(t){
     var x=String(t||'').trim();
     x=x.replace(/^Danilo, n[aã]o consegui puxar o clima agora\. Pelo [uú]ltimo dado de hoje, tava (\d+) graus, (.+) aqui em Ipatinga\.$/i,
@@ -589,7 +647,9 @@
       .replace(/^(Olha,?\s+)?(aqui esta|segue|vejamos)[:,.]?\s*/i,'')
       .replace(/\s*(Se precisar de (mais )?alguma coisa|E so (me )?falar|Estou a disposicao|Qualquer coisa,? (me )?chama)[^.!]*[.!]?\s*$/i,'')
       .replace(/\s+/g,' ').trim();
-    return x;
+    /* v68: a fala final passa pela personalidade de amigo; texto ja
+       contado pelo servidor nao e embrulhado de novo */
+    return personalidadeAmigo(x);
   }
   window.__zeusFixHumanizarFala=humanizarFala;
   function tocarTts(u){
@@ -2274,7 +2334,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=67;
+  var ZEUS_FIX_VERSAO=68;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
