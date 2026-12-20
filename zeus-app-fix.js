@@ -162,7 +162,7 @@
       fetch(url()+'/telemetria',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({evento:String(evento||'').slice(0,40),
-          detalhe:String(detalhe||'').slice(0,80),versao:60})}).catch(function(){});
+          detalhe:String(detalhe||'').slice(0,80),versao:61})}).catch(function(){});
     }catch(e){}
   }
   window.__zeusFixTelemetria=telemetria;
@@ -517,7 +517,7 @@
       if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
       var u=new SpeechSynthesisUtterance(String(texto||''));
-      u.lang='pt-BR'; u.volume=1; u.rate=bravo?1.0:0.98; u.pitch=bravo?0.55:0.9; /* v52 pitch da previa que funcionava: 0,55 abafava/inaudivel */
+      u.lang='pt-BR'; u.volume=1; u.rate=bravo?1.06:1.04; u.pitch=bravo?0.55:0.9; /* v61 voz rapida/determinada da previa v35 */ /* v52 pitch da previa que funcionava: 0,55 abafava/inaudivel */
       /* v41 NUNCA feminina: v40 caia em Luciana (unica pt-BR do
          aparelho) com pitch 0.6 e Danilo ouviu mulher. So voz
          masculina pt-BR conhecida; sem ela, retorna false e quem
@@ -1645,7 +1645,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=60;
+  var ZEUS_FIX_VERSAO=61;
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
@@ -1702,31 +1702,83 @@
      Nao usa MediaElementSource/Analyser: no WKWebView isso pode
      rerotear/matar o audio do TTS; envelope por relogio e seguro e
      nao mexe no player nem no Spotify. */
+  /* v61 AVATAR FLUIDO da previa v35 dentro do fix real: o fix e o
+     dono da voz (Donato no #vozPlayer), entao e ele quem avisa o
+     avatar. Antes o mouthOn da previa nunca ligava com a voz do
+     fix (boca morta) e o avatar-sync so fazia scale/brilho (zoom).
+     Agora: boca em silabas (~4,6/s, onda continua da v35) nas
+     camadas #imgTalk/#pipTalk que a pagina ja tem, cabelo cruzando,
+     piscar com envelope, cabeca acompanhando a boca, barba/corpo/
+     braco nas camadas existentes. Sem scale, sem zoom, sem tocar
+     no player nem no Spotify. Camada ausente = pula, nunca quebra. */
   seguro('avatar-sync',function(){
     var st=document.createElement('style'); st.id='zeusAvatarSync';
-    st.textContent='.avatar-wrap{transition:transform .12s ease,filter .12s ease;will-change:transform,filter}'+
+    st.textContent='.avatar-wrap{transition:filter .12s ease;will-change:filter}'+
       'body[data-zeus-estado="ouvindo"] .avatar-wrap{filter:drop-shadow(0 0 14px rgba(90,160,255,.55))}'+
       'body[data-zeus-estado="pensando"] .avatar-wrap{filter:drop-shadow(0 0 14px rgba(255,190,80,.5))}'+
-      'body[data-zeus-estado="falando"] .avatar-wrap{filter:drop-shadow(0 0 18px rgba(255,120,60,.65))}';
+      'body[data-zeus-estado="falando"] .avatar-wrap{filter:drop-shadow(0 0 18px rgba(255,120,60,.65))}'+
+      '#imgTalk,#pipTalk,#imgBlink,#pipBlink,#imgHairA,#imgHairB,#pipHairA,#pipHairB{transition:none!important;will-change:opacity,transform}';
     (document.head||document.documentElement).appendChild(st);
-    var wrap=function(){return document.querySelector('.avatar-wrap');};
+    function porId(id){try{return document.getElementById(id);}catch(e){return null;}}
+    function todos(sel){try{return [].slice.call(document.querySelectorAll(sel));}catch(e){return [];}}
+    var mouthLevel=0,speakEnv=0,lastAt=0;
+    var nextBlinkAt=Date.now()+2600+Math.random()*2600,blinkStartAt=0;
     function estadoAtual(){
       if(typeof falando==='function'&&falando())return 'falando';
       if(typeof auto!=='undefined'&&auto)return 'ouvindo';
       return 'pensando';
     }
-    function tick(){
-      var e=estadoAtual();
-      if(document.body&&document.body.dataset.zeusEstado!==e)document.body.dataset.zeusEstado=e;
-      var w=wrap(); if(!w)return;
-      if(e==='falando'){
-        var t=Date.now()/1000;
-        var amp=0.5+0.5*Math.sin(t*9.3)*Math.sin(t*3.7+1.3);
-        w.style.transform='scale('+(1+amp*0.035).toFixed(4)+')';
-      }else if(w.style.transform){w.style.transform='';}
+    function tick(now,forcarFalando){
+      now=(typeof now==='number')?now:Date.now();
+      var dt=lastAt?Math.min(50,now-lastAt):16; lastAt=now;
+      var falandoAgora=(typeof forcarFalando==='boolean')?forcarFalando:(typeof falando==='function'&&falando());
+      var e=falandoAgora?'falando':estadoAtual();
+      if(document.body&&document.body.dataset&&document.body.dataset.zeusEstado!==e)document.body.dataset.zeusEstado=e;
+      var phone=porId('phone');
+      if(phone&&phone.classList&&phone.classList.toggle)phone.classList.toggle('speaking-now',!!falandoAgora);
+      speakEnv+=((falandoAgora?1:0)-speakEnv)*(1-Math.exp(-dt/(falandoAgora?95:240)));
+      if(!falandoAgora&&speakEnv<0.002)speakEnv=0;
+      var t=now/1000,TAU=Math.PI*2,mouthTarget=0;
+      if(falandoAgora){
+        var sil=Math.pow(0.5+0.5*Math.sin(t*TAU*4.6+Math.sin(t*TAU*1.35)*1.6),1.35);
+        var respiro=0.35+0.65*Math.pow(0.5+0.5*Math.sin(t*TAU/3.1+0.8),0.7);
+        mouthTarget=(0.12+0.88*sil)*respiro;
+      }
+      mouthLevel+=(mouthTarget-mouthLevel)*(1-Math.exp(-dt/(mouthTarget>mouthLevel?30:52)));
+      if(!falandoAgora&&mouthLevel<0.012)mouthLevel=0;
+      ['imgTalk','pipTalk'].forEach(function(id){var el=porId(id);if(el&&el.style)el.style.opacity=mouthLevel.toFixed(3);});
+      if(!blinkStartAt&&now>=nextBlinkAt)blinkStartAt=now;
+      var blinkOp=0;
+      if(blinkStartAt){var ph=(now-blinkStartAt)/195;
+        if(ph>=1){blinkStartAt=0;nextBlinkAt=now+2200+Math.random()*3200;}
+        else blinkOp=Math.sin(ph*Math.PI);}
+      ['imgBlink','pipBlink'].forEach(function(id){var el=porId(id);if(el&&el.style)el.style.opacity=blinkOp.toFixed(3);});
+      var sway=Math.sin(t*TAU/(7.4-2.6*speakEnv)+speakEnv*Math.sin(t*TAU/2.9)*0.35);
+      var hairA=0.9*(0.5+0.5*sway),hairB=0.9*(0.5-0.5*sway);
+      var hairTr='rotate('+(sway*(1.1+1.6*speakEnv)).toFixed(3)+'deg) translateX('+(sway*(0.6+0.85*speakEnv)).toFixed(3)+'%)';
+      [['imgHairA',hairA],['pipHairA',hairA],['imgHairB',hairB],['pipHairB',hairB]].forEach(function(p){
+        var el=porId(p[0]);if(el&&el.style){el.style.opacity=p[1].toFixed(3);el.style.transform=hairTr;}});
+      todos('.beard-layer').forEach(function(el){if(el.style)el.style.transform=
+        'rotate('+((Math.sin(t*TAU/7.4-0.9)*0.9+speakEnv*Math.sin(t*TAU/1.7-0.6)*0.7)).toFixed(3)+'deg) '+
+        'translate('+(sway*0.45).toFixed(3)+'%,'+((mouthLevel*0.55+speakEnv*0.1)).toFixed(3)+'%)';});
+      todos('.body-layer').forEach(function(el){if(el.style)el.style.transform=
+        'translateY('+(Math.sin(t*TAU/6.2)*0.4).toFixed(3)+'%) '+
+        'rotate('+((Math.sin(t*TAU/9.3)*0.3+speakEnv*Math.sin(t*TAU/3.7)*0.55)).toFixed(3)+'deg)';});
+      todos('.arm-layer').forEach(function(el){if(el.style)el.style.transform=
+        'rotate('+((speakEnv*Math.sin(t*TAU/2.3)*3.0)).toFixed(3)+'deg) '+
+        'translateY('+((speakEnv*Math.sin(t*TAU/2.3+0.7)*0.5)).toFixed(3)+'%)';});
+      var bobY=Math.sin(t*TAU/5.6)*0.55+speakEnv*(Math.sin(t*TAU/1.7)*0.34+mouthLevel*0.38);
+      var tilt=Math.sin(t*TAU/7.9)*0.6+speakEnv*Math.sin(t*TAU/3.1+1.2)*1.25;
+      var tr='translateY('+bobY.toFixed(3)+'%) rotate('+tilt.toFixed(3)+'deg)';
+      todos('.frames').concat(todos('.pip-img')).forEach(function(el){if(el.style)el.style.transform=tr;});
+      return {estado:e,mouthLevel:mouthLevel,speakEnv:speakEnv};
     }
-    setInterval(tick,90); tick();
+    if(typeof requestAnimationFrame==='function'){
+      var loop=function(now){tick(now);requestAnimationFrame(loop);};
+      requestAnimationFrame(loop);
+    }else{setInterval(function(){tick();},50);tick();}
     window.__zeusFixAvatarEstado=estadoAtual;
+    window.__zeusFixAvatarV61={tick:tick,mouthLevel:function(){return mouthLevel;}};
   });
   seguro('trade-real',function(){
     /* v28 nunca mostrar numero da previa: apaga ate o painel real chegar */
