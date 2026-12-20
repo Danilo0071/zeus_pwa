@@ -704,7 +704,12 @@ def executar_comando(texto, spotify_comando=None):
                 "acao": "spotify_" + acao, "falar": False}
     return {"resposta": None, "acao": "previa"}
 
-VOZ_JARVIS = "pt-BR-DonatoNeural"  # v35 Danilo autorizou: mais grave/Zeus que Antonio, uma voz so
+# v64: DonatoNeural e voz do Azure pago, NAO existe na lista gratuita
+# do Edge Read Aloud (pt-BR so Antonio e Francisca, provado 20/12:
+# 7/7 chamadas Donato NoAudioReceived, Antonio serviu na 3a com mesma
+# prosodia/texto/token/IP). Tentar Donato custava ~15s por pedaco.
+# Voz unica agora: Antonio masculino pt-BR, grave pela prosodia abaixo.
+VOZ_JARVIS = "pt-BR-AntonioNeural"
 # v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
 # conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
 # da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
@@ -739,7 +744,7 @@ _TTS_CACHE = {}
 
 def sintetizar_jarvis(texto, bravo=False):
     # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
-    chave_tts = hashlib.sha256(("v35-donato|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
+    chave_tts = hashlib.sha256(("v64-antonio|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
         return _TTS_CACHE[chave_tts]
     audio = _sintetizar_jarvis_sem_cache(texto, bravo)
@@ -759,11 +764,11 @@ def sintetizar_jarvis(texto, bravo=False):
 # cliente ja tiver desistido da primeira chamada: o retry dele acerta
 # o cache e fala.
 _TTS_SEMAFORO = threading.Semaphore(2)
-VOZ_FALLBACK = "pt-BR-AntonioNeural"
+VOZ_FALLBACK = "pt-BR-AntonioNeural"  # mesma voz: retry sem trocar timbre
 
 def _sintetizar_jarvis_sem_cache(texto, bravo=False):
-    """Texto qualquer -> MP3 na voz unica Jarvis (Donato grave).
-    Donato recusou 2x: Antonio masculino com a mesma prosodia.
+    """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
+    Primeira tentativa ja e a voz que funciona; retry 1x mesma voz.
     Falhou tudo: levanta com o ultimo erro exato no log."""
     import edge_tts
     limpo = (texto or "").strip()[:1200]
@@ -778,9 +783,9 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False):
         return b"".join(partes)
     ultimo_erro = None
     with _TTS_SEMAFORO:
-        for tentativa, voz in enumerate((VOZ_JARVIS, VOZ_JARVIS, VOZ_FALLBACK), 1):
+        for tentativa, voz in enumerate((VOZ_JARVIS, VOZ_FALLBACK), 1):
             try:
-                audio = asyncio.run(asyncio.wait_for(_gerar(voz), timeout=9))
+                audio = asyncio.run(asyncio.wait_for(_gerar(voz), timeout=6))
                 if not audio:
                     raise RuntimeError("tts vazio")
                 if tentativa > 1:
@@ -791,9 +796,9 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False):
                 ultimo_erro = e
                 print("[zeus-app] tts tentativa %d voz=%s falhou: %s: %s"
                       % (tentativa, voz, type(e).__name__, str(e)[:200]), flush=True)
-                if tentativa < 3:
-                    time.sleep(0.4 * tentativa)
-    raise RuntimeError("tts falhou 3x: %s: %s"
+                if tentativa < 2:
+                    time.sleep(0.3)
+    raise RuntimeError("tts falhou 2x: %s: %s"
                        % (type(ultimo_erro).__name__, str(ultimo_erro)[:200]))
 
 
@@ -1200,7 +1205,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                         "preco_usd_hora": 0.18, "diarizacao": "so com a chave acima"},
                     "equivalente_ativo": {"stt": "streaming parcial PCM/SR",
                         "intencao_antes_conversa": True,
-                        "tts": "masculino pt-BR Donato por pedacos + fallback masculino",
+                        "tts": "masculino pt-BR Antonio grave por pedacos",
                         "barge_in": True, "avatar": "estado ouvindo/pensando/falando + envelope"}}})
             if len(_partes) == 3 and _partes[0] == "oauth" and _partes[2] == "inicio" and _partes[1] in OAUTH_PROVEDORES:
                 if not _oauth_rate("inicio|" + _partes[1] + "|" + self.client_address[0]):
