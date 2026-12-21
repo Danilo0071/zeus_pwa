@@ -15,7 +15,7 @@ def test_simulacao_xmr_trava_antes_sumir():
     assert ns["decidir_saida_degraus"](stop-0.01,stop,R)=="STEP_TRAILING_TP"
 def test_sem_espera_maker_nem_analista():
     assert 'motivo.startswith("QUICK_TP")' in src
-    assert 'codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP")' in src
+    assert 'codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP")' in src  # Danilo 21/12 pinga tambem sem analista
     assert "pnl_liquido >= 1.00 * r_usdt" in src and "_parcial_devida(pnl, stop_novo" in src
 def test_parcial_mercado_imediato():
     trecho=src.split("def _fechar_parcial_50")[1].split("def vigiar")[0]

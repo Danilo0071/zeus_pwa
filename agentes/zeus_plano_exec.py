@@ -24,6 +24,15 @@ from datetime import datetime, timezone
 
 PLANOS_MAX = 8  # = vigia; 4 truncava ARB/LTC dos 6 planos (mira sem execucao)
 RR_LIQUIDO_MIN = 1.8
+# Danilo 21/12 (historia do vendedor): balcao pinga = peixe pequeno,
+# bateu US$2 liquidos (taxas pagas) fecha e busca a proxima; vaga
+# grande deixa correr lucro alto. Pinga aceita RR menor porque o
+# alvo e curto e a saida e rapida (PINGA_TP no bot).
+RR_LIQUIDO_MIN_PINGA = 2.50 / 1.50  # geometria CEO/Danilo 21/12
+ALVO_LIQUIDO_PINGA_USD = 2.50
+RISCO_LIQUIDO_MAX_PINGA_USD = 1.50
+STOP_MIN_PINGA_PCT = 0.5  # stop fora do ruido; sem geometria nao pinga
+BALCOES = ("pinga", "grande")
 VOL_MIN_PADRAO = 0.85
 VOL_FATOR_TAMANHO_BAIXO = 0.5  # Danilo 18/12: vol<0,85 c/ catalisador = metade do tamanho, nao veto
 
@@ -41,6 +50,7 @@ SCORE_CONTRA_FORTE = 3  # INJ 15/12: plano BUY executou com score -4, sem catali
 SCORE_PLANO_MIN = 2  # 16/12: plano score +1/-2 churnou (INJ/XMR); so executa confirmando
 STOP_MIN, STOP_MAX = 0.3, 5.0
 TP_MIN, TP_MAX = 0.6, 15.0
+TP_MIN_PINGA = 0.3  # alvo US$2 em notional grande = tp_pct curto
 MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
 # Auto-replanejo/auto-arme (16/12): plano fora da zona alem disto nao
 # espera vencer em silencio; com candidato fresco passando nos gates
@@ -119,12 +129,22 @@ def carregar_planos_exec(bruto, agora_ts=None):
         if vol_min is None:
             vol_min = VOL_MIN_PADRAO
         vol_min = max(VOL_MIN_PADRAO, vol_min)  # clamp piso, nao descarte
+        balcao = str(item.get("balcao") or "").lower().strip() or None
+        if balcao not in BALCOES:
+            balcao = None
+        alvo_liq = _num(item.get("alvo_liquido_usd"))
+        if balcao == "pinga" and (alvo_liq is None or alvo_liq <= 0):
+            alvo_liq = ALVO_LIQUIDO_PINGA_USD
+        risco_max = _num(item.get("risco_liquido_max_usd"))
+        if balcao == "pinga" and (risco_max is None or risco_max <= 0):
+            risco_max = RISCO_LIQUIDO_MAX_PINGA_USD
+        tp_min = TP_MIN_PINGA if balcao == "pinga" else TP_MIN
         if (eh_tradfi_sem_acordo(par)
                 or not par.endswith("USDT") or par in vistos
                 or lado not in ("BUY", "SELL")
                 or zmin is None or zmax is None or not (0 < zmin <= zmax)
                 or stop is None or not (STOP_MIN <= stop <= STOP_MAX)
-                or tp is None or not (TP_MIN <= tp <= TP_MAX)
+                or tp is None or not (tp_min <= tp <= TP_MAX)
                 or margem is None or not (MARGEM_MIN <= margem <= MARGEM_MAX)
                 or not (VOL_MIN_PADRAO <= vol_min <= 3.0)):  # piso 0,85 nao fura
             continue
@@ -145,6 +165,8 @@ def carregar_planos_exec(bruto, agora_ts=None):
                        "motivo": str(item.get("motivo") or "")[:200],
                        "expira_em": exp or None,
                        "origem": str(item.get("origem") or "")[:40] or None,
+                       "balcao": balcao, "alvo_liquido_usd": alvo_liq,
+                       "risco_liquido_max_usd": risco_max,
                        "validado_muse": item.get("validado_muse") is True,
                        "catalisador": item.get("catalisador") is True})
     return planos
@@ -155,6 +177,58 @@ def rr_liquido(stop_pct, tp_pct, custo_pct):
     if stop is None or tp is None or custo is None or stop + custo <= 0:
         return None
     return (tp - custo) / (stop + custo)
+
+
+def tp_pct_para_alvo_liquido(alvo_usd, notional_usd, custo_pct):
+    """tp_pct (% de preco) p/ liquido ~= alvo_usd: movimento bruto
+    precisa pagar alvo + custo ida/volta (% do notional)."""
+    alvo, notional, custo = _num(alvo_usd), _num(notional_usd), _num(custo_pct)
+    if alvo is None or notional is None or custo is None or notional <= 0:
+        return None
+    return alvo / notional * 100.0 + custo
+
+
+def pnl_liquido_estimado(notional_usd, movimento_pct, custo_pct,
+                         funding_usd=0.0):
+    """Liquido estimado: notional x (movimento - custo)% - funding pago.
+    funding_usd > 0 = pagou; < 0 = recebeu."""
+    notional, mov, custo = _num(notional_usd), _num(movimento_pct), _num(custo_pct)
+    fund = _num(funding_usd)
+    if notional is None or mov is None or custo is None or fund is None:
+        return None
+    return notional * (mov - custo) / 100.0 - fund
+
+
+def margem_para_risco(risco_usd, alavancagem, stop_pct, custo_pct=0.0):
+    """Margem (USD) p/ risco liquido = risco_usd:
+    margem = risco / (alavancagem x (stop+custo)%)."""
+    risco, lev = _num(risco_usd), _num(alavancagem)
+    stop, custo = _num(stop_pct), _num(custo_pct)
+    if None in (risco, lev, stop, custo) or lev <= 0 or stop + custo <= 0:
+        return None
+    return risco * 100.0 / (lev * (stop + custo))
+
+
+def geometria_pinga(stop_pct, custo_pct, alavancagem=2.0,
+                    alvo_usd=ALVO_LIQUIDO_PINGA_USD,
+                    risco_max_usd=RISCO_LIQUIDO_MAX_PINGA_USD):
+    """(margem_usd, tp_pct, rr_liq) da geometria pinga ou None se a
+    estrutura nao der (stop no ruido <0,5%)."""
+    stop = _num(stop_pct)
+    if stop is None or stop < STOP_MIN_PINGA_PCT:
+        return None
+    margem = margem_para_risco(risco_max_usd, alavancagem, stop, custo_pct)
+    if margem is None:
+        return None
+    tp = tp_pct_para_alvo_liquido(alvo_usd, margem * alavancagem, custo_pct)
+    return margem, tp, rr_liquido(stop, tp, custo_pct)
+
+
+def deve_fechar_pinga(pnl_liquido_usd, alvo_usd=ALVO_LIQUIDO_PINGA_USD):
+    """Gatilho pinga: liquido (ja sem taxas/funding) >= alvo fecha."""
+    pnl, alvo = _num(pnl_liquido_usd), _num(alvo_usd)
+    return bool(pnl is not None and alvo is not None and alvo > 0
+                and pnl >= alvo)
 
 
 def motivo_localizacao(lado, var_24h_pct=None, rsi=None,
@@ -282,10 +356,16 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
                                   tem_catalisador)
     if _seg:
         return False, _seg, None
+    if plano.get("balcao") == "pinga" and plano["stop_pct"] < STOP_MIN_PINGA_PCT:
+        return False, ("geometria pinga: stop %.2f%% no ruido (<0,50%%); "
+                       "sem geometria nao pinga" % plano["stop_pct"]), None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
-    if rr is None or rr < RR_LIQUIDO_MIN - 1e-9:
-        return False, "RR liquido %s < 1,8x" % (
-            round(rr, 3) if rr is not None else None), rr
+    rr_min = (RR_LIQUIDO_MIN_PINGA if plano.get("balcao") == "pinga"
+              else RR_LIQUIDO_MIN)
+    if rr is None or rr < rr_min - 1e-9:
+        return False, "RR liquido %s < %sx" % (
+            round(rr, 3) if rr is not None else None,
+            ("1,67" if rr_min == RR_LIQUIDO_MIN_PINGA else "1,8")), rr
     _fator = fator_tamanho_volume(vol, plano["vol_min"], tem_catalisador)
     return True, ("plano pre-aprovado na zona: preco %.6g vol %.2fx "
                   "funding %s RRliq %.2fx%s" % (
