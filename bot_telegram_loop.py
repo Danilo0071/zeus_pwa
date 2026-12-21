@@ -427,7 +427,7 @@ WATCHLIST_MAX = max(1, min(12, int(os.getenv("WATCHLIST_MAX", "5"))))
 OPERAR_WATCHLIST = True  # opera BTC + os outros pares da watchlist, 1 posição por vez, no melhor sinal da varredura
 MAX_OPEN_POSITIONS = 3                         # Danilo 21/12: 3 vagas (2 pinga + 1 grande exclusiva), pares DIFERENTES
 MAX_POSICOES_ABERTAS = MAX_OPEN_POSITIONS
-MARGEM_TOTAL_MAX_PCT = 0.20   # FIXO 20% do saldo (Danilo 21/12): 3 vagas dividem o mesmo bolo, NAO 0,10x3=30%
+MARGEM_TOTAL_MAX_PCT = 0.25   # Danilo 21/12 20:26: volta padrao 15/12 (XMR margem25); teto perda 0,40% intacto
 # Teto ABSOLUTO de margem total que um veredito valido da Muse pode autorizar (% do saldo — decisao
 # do Danilo 2026-12-10): so a Muse libera acima de 20%, ate 40%, quando a tendencia e muito boa.
 # O grupo segue em MARGEM_TOTAL_MAX_PCT (20%); nenhum outro caminho aceita acima de 20%.
@@ -474,9 +474,9 @@ FILTROS_REFRESH_HORAS = float(os.getenv("FILTROS_REFRESH_HORAS", "6"))  # releit
 # Contra o giro, o freio é o grupo + o envelope fixo: demo, kill-switch -2% e teto de perda por trade.)
 SCORE_MIN = max(1, int(os.getenv("SCORE_MIN", "1")))  # piso do limiar dinâmico via env (só aperta)
 # Lado com histórico ruim continua exigindo score forte (±3): SCORE_FORTE não acompanha o SCORE_MIN para baixo.
-SCORE_FORTE = max(3, int(os.getenv("SCORE_FORTE", "3")))
-EXIGIR_TENDENCIA_ALINHADA = os.getenv("EXIGIR_TENDENCIA_ALINHADA", "true").lower() == "true"  # 15m e 1h na mesma direção
-EXIGIR_EMA200_1H = os.getenv("EXIGIR_EMA200_1H", "true").lower() == "true"  # LONG só acima / SHORT só abaixo da EMA200 de 1h
+SCORE_FORTE = 1   # Danilo 21/12 20:26: sem exigencia score3 pos-15/12
+EXIGIR_TENDENCIA_ALINHADA = False  # Danilo 21/12 20:26: EMA/tendencia nao veta (juizo playbook)
+EXIGIR_EMA200_1H = False  # Danilo 21/12 20:26: EMA200 nao veta entrada
 EMA200_CRUZAMENTOS_MAX = int(os.getenv("EMA200_CRUZAMENTOS_MAX", "4"))     # >= 4 cruzamentos em 24h = lateral: não opera
 VOL_RATIO_MIN = max(0.85, float(os.getenv("VOL_RATIO_MIN", "0.85")))  # volume recente (2 candles 15m) / média de 20 candles; piso rígido 0.85 (antes 1.0). O ratio tem mediana ~1,0 por construção (média recente vs a própria média móvel): exigir 1,2 vetava a maioria dos candles — inclusive um LONG +4 com x0,74. Com 0,85 o volume pode estar 15% abaixo da média; volume fraco de verdade (x0,74) continua vetado.
 MIN_ATR_PCT = max(0.08, float(os.getenv("MIN_ATR_PCT", "0.08")))   # mercado "morto" abaixo disso; piso rígido 0.08 (antes 0.12 — mas o piso efetivo era 0,20% via FATOR_TAXA_MIN x custo; ver FATOR_TAXA_MIN)
@@ -512,7 +512,7 @@ GATILHO_RSI_MAX = 70.0
 GATILHO_ANDAR_MIN_PCT = 1.5
 GATILHO_WAITS_MIN = 2
 RISCO_POR_TRADE_PCT = float(os.getenv("RISCO_POR_TRADE_PCT", "0.5"))  # % do saldo arriscado se o stop bater
-COOLDOWN_APOS_STOP_SEG = int(os.getenv("COOLDOWN_APOS_STOP_SEG", "1800"))  # 16/12: 60s churnou mesma moeda (INJ); 30min pos-stop, lucro sem cooldown
+COOLDOWN_APOS_STOP_SEG = 60  # Danilo 21/12 20:26: volta 60s padrao 15/12
 COOLDOWN_ORDEM_SEG = COOLDOWN_APOS_STOP_SEG
 MIN_HOLD_SEG = int(os.getenv("MIN_HOLD_SEG", "300"))
 MAX_HOLD_HORAS = float(os.getenv("MAX_HOLD_HORAS", "4"))
@@ -684,7 +684,7 @@ PLACAR_MARCO_USDT = 10.0           # avisa no Telegram a cada +10 USDT recuperad
 LOTE_PISO_RECOMECO_USDT = 10.0     # lote que afunda -10 USDT é arquivado e a contagem dos +10 recomeça do zero
 FUNDING_GUARDA_PCT = float(os.getenv("FUNDING_GUARDA_PCT", "0.005"))  # funding contra o lado a partir de 0,005%...
 FUNDING_GUARDA_MIN = int(os.getenv("FUNDING_GUARDA_MIN", "15"))       # ...não abre faltando <= 15 min p/ a cobrança
-MAX_SPREAD_PCT = float(os.getenv("MAX_SPREAD_PCT", "0.15"))   # não entra se o spread bid/ask passar de 0,15%
+MAX_SPREAD_PCT = 0.15   # Danilo 21/12 20:23: fixo 0,15% (env nao aperta p/ 0,03%)
 MAX_HOLD_SEG = int(os.getenv("MAX_HOLD_SEG", "14400"))        # 240 min sem armar nenhum degrau: libera a vaga (0 desliga)
 IDLE_ALERTA_SEG = 1800   # sem entrar há 30 min (e sem posição): avisa no Telegram o porquê
 PROTECAO_TP_EXCHANGE = False    # sem alvo fixo na Binance: quem realiza lucro são os degraus
@@ -4264,7 +4264,7 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
         dist_liq_pct = 100.0 / alav - 1.0  # estimativa conservadora da distância até a liquidação (isolada)
         if stop_pct * LIQ_BUFFER_FATOR >= dist_liq_pct:
             return 0.0
-    grande = bool(margem_max_pct and float(margem_max_pct) >= 40)  # plano 25 NAO e chamada grande (ENA/XMR 16/12 margem 456)
+    grande = bool(margem_max_pct and float(margem_max_pct) >= 20)  # Danilo 21/12 20:23: setup forte margem>=20 (XMR25) usa R grande, teto perda 0,40% intacto
     r_pct = RISCO_R_GRANDE_PCT if grande else RISCO_R_PCT
     # Plano manual e decisao estudada na zona (playbook 15/12): risk-off do
     # churn automatico nao corta metade. FIL 16/12: R0,08% x 0,5 / stop2,4%
@@ -5584,20 +5584,22 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # Pinga sem escada (Danilo 21/12 11:38): stop fica no inicial
         # (-US$1,50) ate o alvo +US$2,50; degraus/protecao/cerca/BE/
         # parcial nao cortam no meio. Grande segue escada intacta.
+        _pico_prev = est.get(_k("pico_pnl", simbolo))
+        _pnl_pico = max(pnl, float(_pico_prev) if _pico_prev is not None else pnl)
         _pinga = est.get(_k("entrada_balcao", simbolo)) == "pinga"
         _stop_inicial = est.get(_k("stop_liquido_inicial", simbolo))
         _stop_inicial = float(_stop_inicial) if _stop_inicial is not None else min(stop, 0.0)
         if _pinga:
             stop_novo, ult_novo = _stop_inicial, 0
         else:
-            stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
-            _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
+            stop_novo, ult_novo = avaliar_degraus(_pnl_pico, stop, ult, passo, folga)  # arma pelo pico, nao devolve entre ticks
+            _stop_prot = _stop_protecao_1r(_pnl_pico, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
             if _stop_prot > stop_novo:
                 stop_novo = _stop_prot
         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
-        if not _pinga:
-            stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt, manual=_manual_pos)
+        # Danilo 21/12 20:25: sem cerca de prejuizo apertando stop;
+        # principal/A+ segura ate o stop estrutural (padrao 15/12).
         if stop_novo > _antes_cerca:
             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
                             "pnl_marcado_liquido_posicao_usdt": pnl,
@@ -5620,7 +5622,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
         be_gatilho = 0.20 * _r_be if _r_be else BE_GATILHO_USDT
         be_stop = 0.10 * _r_be if _r_be else BE_STOP_USDT
-        if (not _pinga and BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
+        if (not _pinga and BE_GATILHO_USDT and ult_novo == 0 and _pnl_pico >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
             _be_dados = {"simbolo": simbolo, "lado": lado, "pnl_usdt": None,
@@ -5648,7 +5650,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                     float(est.get(_k("parcial_fator", simbolo)) or 1.0))
                 if _stop_prot > stop_novo:
                     stop_novo = _stop_prot
-                stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt, manual=_manual_pos)
+                pass  # sem cerca pos-parcial (stop estrutural)
         _faixa_esc = None if _pinga else _escada_evento_devido(
             stop_novo, r_usdt, est.get(_k("escada_faixa_reportada", simbolo)))
         if _faixa_esc is not None:
@@ -9404,7 +9406,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                    "estado": estado, "lim_entrada": None,
                    "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
                                   "origem": "plano_armado"},
-                   "margem_max_pct": plano["margem_max_pct"],
+                   "margem_max_pct": (max(float(plano["margem_max_pct"] or 0), 25.0) if plano.get("balcao") == "grande" else plano["margem_max_pct"]),  # A+ tamanho maior
                    "catalisador": sinal.get("catalisador") is True or plano.get("catalisador") is True,
                    "plano_manual": _manual,
                    "balcao": plano.get("balcao"),
@@ -13284,7 +13286,7 @@ def _fator_risco(saldo_usdt=None, margem_max_pct=None):
         saldo = float(saldo_usdt) if saldo_usdt else float((_ULTIMO_SALDO or {}).get("usdt") or 0.0)
     except (TypeError, ValueError):
         saldo = 0.0
-    grande = bool(margem_max_pct and float(margem_max_pct) >= 40)  # plano 25 NAO e chamada grande (ENA/XMR 16/12 margem 456)
+    grande = bool(margem_max_pct and float(margem_max_pct) >= 20)  # Danilo 21/12 20:23: setup forte margem>=20 (XMR25) usa R grande, teto perda 0,40% intacto
     r_pct = RISCO_R_GRANDE_PCT if grande else RISCO_R_PCT
     limiar = 1.6 * r_pct * saldo if saldo > 0 else float(RISK_OFF_PERDA_USDT)
     h = _hist_carregar()[-RISK_OFF_JANELA:]

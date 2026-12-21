@@ -114,7 +114,7 @@ VARREDURA_CATALISADOR_JANELA_SEG = 6*3600  # noticia velha nao antecipa nada
 VARREDURA_TOP_ANALISE = 40             # analise funda ampla: 2 vagas livres nao esperam top12 esticado
 VARREDURA_TOP_MOVERS = 6               # quantos top movers entram no relatorio e na deteccao de mudanca brusca
 VARREDURA_MOV_24H_MAX_PCT = 12.0       # |variacao 24h| acima disso = pump/dump esticado, fora da analise funda
-VARREDURA_SCORE_MIN = 2                # candidato p/ analista (entrada segue RR/vol/funding; sem limiar fixo de entrada)
+VARREDURA_SCORE_MIN = 1                # Danilo 21/12 20:23: score>=2 pos-15/12 revertido; |score|>=1 da direcao
 VARREDURA_VOL_RATIO_MIN = 0.85         # volume confirmando (licao BARD) ja na triagem
 VARREDURA_RR_LIQ_MIN = 1.8             # RR liquido estrutural minimo, sem excecao
 VARREDURA_CUSTO_PCT = 0.10             # taxas ida/volta + funding estimado
@@ -1406,7 +1406,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
         rr_liq, stop_pct, tp_pct = _rr_estrutural(lado, analise)
         cat = cat_por_par.get(par)
         cat_forte = bool(cat and cat["forte"] and cat["lado"] in (None, lado))
-        if (abs(score) >= VARREDURA_SCORE_MIN and not adverso and not esticado
+        if (abs(score) >= 2 and not adverso and not esticado  # A+ criterio maior: score>=2 + catalisador/anomalia no plano_exec
                 and vol_ratio is not None and vol_ratio >= VARREDURA_VOL_RATIO_MIN
                 and rr_liq is not None and rr_liq >= 1.45):
             pool_caca.append({"par": par, "lado": lado, "preco": analise.get("preco"),

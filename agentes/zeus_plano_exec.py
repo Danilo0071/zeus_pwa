@@ -24,8 +24,8 @@ from datetime import datetime, timezone
 
 PLANOS_MAX = 8  # = vigia; 4 truncava ARB/LTC dos 6 planos (mira sem execucao)
 RR_LIQUIDO_MIN = 1.8  # playbook 15/12 vencedor
-RR_LIQUIDO_MIN_GRANDE = 1.6  # Danilo 21/12 16:26: A+ com exigencia menor p/ entrar
-RR_LIQUIDO_MIN_CACA_8H = 1.45  # Danilo 21/12 16:44: so 3a vaga, 8h sem entrar/armar
+RR_LIQUIDO_MIN_GRANDE = 1.45  # Danilo 21/12 20:23: A+ regua baixa direto, criterio maior = catalisador/anomalia+vol+zona+tamanho
+RR_LIQUIDO_MIN_CACA_8H = 1.45  # compat: nao espera mais 8h
 CACA_8H_HORAS = 8.0
 # Danilo 21/12 (historia do vendedor): balcao pinga = peixe pequeno,
 # bateu US$2 liquidos (taxas pagas) fecha e busca a proxima; vaga
@@ -50,8 +50,9 @@ def fator_tamanho_volume(vol_ratio, vol_min, catalisador):
 FUNDING_ADVERSO_MAX_PCT = 0.05  # mesmo veto do bot (por 8h)
 FUNDING_EXTREMO_ABS_PCT = 0.10  # EUL 15/12: -0,2557% pagando long = squeeze lotado, nao vantagem
 SCORE_CONTRA_FORTE = 3  # INJ 15/12: plano BUY executou com score -4, sem catalisador
-SCORE_PLANO_MIN = 2  # 16/12: plano score +1/-2 churnou (INJ/XMR); so executa confirmando
+SCORE_PLANO_MIN = 1  # Danilo 21/12 20:23: score>=2 pos-15/12 revertido; score e direcao, nao veto
 STOP_MIN, STOP_MAX = 0.3, 5.0
+STOP_MIN_PRINCIPAL_PCT = 1.0  # Danilo 21/12 20:25: principal/A+ sem stop de ruido 0,6% (XMR 15/12 stop1,5%)
 TP_MIN, TP_MAX = 0.6, 15.0
 TP_MIN_PINGA = 0.3  # alvo US$2 em notional grande = tp_pct curto
 MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
@@ -63,7 +64,7 @@ MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
 REPLANEJO_DIST_ZONA_PCT = 1.0
 PLANO_AUTO_VALIDADE_MIN = 90
 PLANO_AUTO_ZONA_MEIA_PCT = 0.35  # +-0,35%: +-0,2% vencia em minutos
-SCORE_AUTO_MIN = 2
+SCORE_AUTO_MIN = 1
 CUSTO_PADRAO_PCT = 0.10
 
 # Perps TradFi (acoes/ETFs/commodities/pre-IPO) que EXISTEM na demo mas
@@ -161,6 +162,16 @@ def carregar_planos_exec(bruto, agora_ts=None):
                 continue
             if ts <= agora:
                 continue
+        # Danilo 21/12 20:23: pinga legado com geometria do playbook
+        # (RRliq>=1,8) vira vaga principal e usa escada; pinga abaixo
+        # disso segue rejeitado visivel em avaliar_plano, sem silencio.
+        if balcao == "pinga":
+            _rr_legado = rr_liquido(stop, tp, CUSTO_PADRAO_PCT)
+            if _rr_legado is not None and _rr_legado >= RR_LIQUIDO_MIN - 1e-9:
+                balcao, alvo_liq, risco_max = None, None, None
+        if balcao != "pinga" and stop < STOP_MIN_PRINCIPAL_PCT:
+            _fator_stop = STOP_MIN_PRINCIPAL_PCT / stop
+            stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop)
         vistos.add(par)
         planos.append({"par": par, "lado": lado, "zona_min": zmin,
                        "zona_max": zmax, "stop_pct": stop, "tp_pct": tp,
@@ -334,55 +345,25 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
         return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
     if adverso > FUNDING_ADVERSO_MAX_PCT:
         return False, "funding adverso %+.4f%%/8h" % funding, None
-    sc = _num(score)
-    manual = not str(plano.get("origem") or "").startswith("auto")
-    # Playbook 15/12 (auditoria 16/12): vencedores XMR score-2 e
-    # INJ score-4 entraram por plano MANUAL na zona c/ vol/funding/
-    # RR fortes; gate score>=2 teria barrado +US$ 20. Plano manual
-    # = tese estudada da ponte: zona+vol+funding+RR mandam, score
-    # NAO veta. Auto-plano (maquina) exige score confirmando.
-    if not manual:
-        if sc is None:
-            return False, "sem score fresco p/ plano auto", None
-        a_favor = sc if plano["lado"] == "BUY" else -sc
-        if a_favor < SCORE_PLANO_MIN and not tem_catalisador:
-            return False, ("score fresco %+g nao confirma %s "
-                           "(auto exige min %+d ou catalisador)"
-                           % (sc, plano["lado"],
-                              SCORE_PLANO_MIN if plano["lado"] == "BUY"
-                              else -SCORE_PLANO_MIN)), None
-    _loc = motivo_localizacao(plano["lado"], var_24h_pct, rsi,
-                              ema200_dist_pct, tem_catalisador)
-    if _loc:
-        return False, _loc, None
-    _churn = motivo_anti_churn(stops_hoje, tem_catalisador)
-    if _churn:
-        return False, _churn, None
-    _seg = motivo_segunda_direcao(plano["lado"], abertas_lados, sc,
-                                  tem_catalisador)
-    if _seg:
-        return False, _seg, None
+    sc = _num(score)  # score nao veta (reversao 21/12 20:23)
     # Danilo 21/12 16:26: volta playbook 15/12, esquece pinga p/
     # ENTRADA NOVA. Posicao pinga ja aberta nao passa por aqui e
     # segue saida PINGA_TP/stop no bot (transicao segura LDO/ZIL).
     if plano.get("balcao") == "pinga":
         return False, ("pinga aposentado 21/12: entrada nova so "
                        "playbook 15/12 (RR>=1,8) ou grande A+ "
-                       "(RR>=1,6 c/ catalisador/anomalia)"), None
+                       "(RR>=1,45 c/ catalisador/anomalia)"), None
     if plano.get("balcao") == "grande" and not (
-            tem_catalisador or plano.get("anomalia") is True
-            or plano.get("fallback_caca") is True):
+            tem_catalisador or plano.get("anomalia") is True):
         return False, ("grande A+ exige catalisador datado ou "
-                       "anomalia forte (RR>=1,6)"), None
+                       "anomalia forte (RR>=1,45)"), None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
-    rr_min = (RR_LIQUIDO_MIN_CACA_8H
-              if plano.get("balcao") == "grande" and plano.get("caca_8h") is True
-              else RR_LIQUIDO_MIN_GRANDE if plano.get("balcao") == "grande"
+    rr_min = (RR_LIQUIDO_MIN_GRANDE if plano.get("balcao") == "grande"
               else RR_LIQUIDO_MIN)
     if rr is None or rr < rr_min - 1e-9:
         return False, "RR liquido %s < %sx" % (
             round(rr, 3) if rr is not None else None,
-            ("1,45" if rr_min == RR_LIQUIDO_MIN_CACA_8H else "1,6" if rr_min == RR_LIQUIDO_MIN_GRANDE else "1,8")), rr
+            ("1,45" if rr_min == RR_LIQUIDO_MIN_GRANDE else "1,8")), rr
     _fator = fator_tamanho_volume(vol, plano["vol_min"], tem_catalisador)
     return True, ("plano pre-aprovado na zona: preco %.6g vol %.2fx "
                   "funding %s RRliq %.2fx%s" % (
@@ -492,26 +473,24 @@ def candidato_para_plano(candidato, agora_ts=None,
         return None, "sem lado/preco fresco"
     if score is None or abs(score) < SCORE_AUTO_MIN or (
             (lado == "BUY") != (score > 0)):
-        return None, "score %s nao confirma %s (|score|>=%d)" % (
+        return None, "score %s sem direcao p/ %s (|score|>=%d)" % (
             score, lado, SCORE_AUTO_MIN)
     _cat_c = c.get("catalisador")
     _tem_cat = bool(isinstance(_cat_c, dict) and _cat_c.get("forte")) or _cat_c is True
-    _loc = motivo_localizacao(
-        lado, c.get("variacao_24h_pct"),
-        c.get("rsi_15m") if c.get("rsi_15m") is not None else c.get("rsi"),
-        c.get("ema200_dist_pct"), _tem_cat)
-    if _loc:
-        return None, _loc
-    _churn = motivo_anti_churn(c.get("stops_hoje"), _tem_cat)
-    if _churn:
-        return None, _churn
-    _seg = motivo_segunda_direcao(lado, c.get("abertas_lados"), score,
-                                  _tem_cat)
-    if _seg:
-        return None, _seg
+    _grande_pre = str(c.get("balcao") or sug.get("balcao") or "").lower() == "grande"
+    if _grande_pre:
+        # A+ criterio um pouco maior: localizacao segue; principal nao.
+        _loc = motivo_localizacao(
+            lado, c.get("variacao_24h_pct"),
+            c.get("rsi_15m") if c.get("rsi_15m") is not None else c.get("rsi"),
+            c.get("ema200_dist_pct"), _tem_cat)
+        if _loc:
+            return None, _loc
+        if not (_tem_cat or c.get("anomalia") is True):
+            return None, "grande A+ exige catalisador datado ou anomalia forte (RR>=1,45)"
     vol_min = max(VOL_MIN_PADRAO, _num(sug.get("vol_min")) or VOL_MIN_PADRAO)
-    if vol is None or (vol < vol_min and not _tem_cat):
-        return None, "volume %s < %.2fx sem catalisador" % (vol, vol_min)
+    if vol is None or vol < vol_min:
+        return None, "volume %s < %.2fx (playbook 15/12: veto)" % (vol, vol_min)
     if funding is None:
         return None, "sem funding fresco p/ auto-plano"
     adverso = funding if lado == "BUY" else -funding
@@ -529,20 +508,24 @@ def candidato_para_plano(candidato, agora_ts=None,
         return None, "stop_pct %s fora de %.1f-%.1f" % (stop, STOP_MIN, STOP_MAX)
     if tp is None or not (TP_MIN <= tp <= TP_MAX):
         return None, "tp_pct %s fora de %.1f-%.1f" % (tp, TP_MIN, TP_MAX)
+    if stop < STOP_MIN_PRINCIPAL_PCT:
+        _fator_stop = STOP_MIN_PRINCIPAL_PCT / stop
+        stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop)
     rr = rr_liquido(stop, tp, custo_pct)
     _grande = str(c.get("balcao") or sug.get("balcao") or "").lower() == "grande"
-    _rr_min = (RR_LIQUIDO_MIN_CACA_8H if _grande and c.get("caca_8h") is True
-               else RR_LIQUIDO_MIN_GRANDE if _grande else RR_LIQUIDO_MIN)
+    _rr_min = RR_LIQUIDO_MIN_GRANDE if _grande else RR_LIQUIDO_MIN
     if rr is None or rr < _rr_min - 1e-9:
         return None, "RR liquido %s < %sx" % (
             round(rr, 3) if rr is not None else None,
-            "1,45" if _rr_min == RR_LIQUIDO_MIN_CACA_8H else "1,6" if _grande else "1,8")
+            "1,45" if _grande else "1,8")
     margem = _num(sug.get("margem_max_pct"))
     if margem is None:
         margem = _num(sug.get("margem_pct"))
     if margem is None:
         margem = _num(c.get("margem_max_pct")) or 20.0
     margem = min(MARGEM_MAX, max(MARGEM_MIN, margem))
+    if _grande:
+        margem = max(margem, 25.0)  # A+ tamanho maior (risco/teto no bot)
     margem *= fator_tamanho_volume(vol, vol_min, _tem_cat)
     meia = PLANO_AUTO_ZONA_MEIA_PCT / 100.0
     agora = agora_ts if agora_ts is not None else datetime.now(
@@ -556,7 +539,7 @@ def candidato_para_plano(candidato, agora_ts=None,
              "stop_pct": stop, "tp_pct": tp,
              "margem_max_pct": margem, "vol_min": vol_min,
              "expira_em": expira, "origem": "auto",
-             "catalisador": bool(isinstance(cat, dict) and cat.get("forte")),
+             "catalisador": _tem_cat,
              "balcao": "grande" if _grande else None,
              "anomalia": c.get("anomalia") is True,
              "fallback_caca": c.get("fallback_caca") is True,
@@ -611,6 +594,8 @@ def _pontos_caca_a_mais(c, calendario=None, rr_min=RR_LIQUIDO_MIN_GRANDE):
         pontos += 30; gatilho = gatilho or "anomalia"
     if tem_cat:
         pontos += 25; gatilho = gatilho or "catalisador"
+    if not gatilho:
+        return None  # A+ sem catalisador datado/anomalia nao entra
     return pontos, gatilho, rr
 
 
@@ -621,8 +606,8 @@ def escolher_caca_a_mais(candidatos, calendario=None, agora_ts=None,
     Danilo 21/12 16:44: >=8h sem entrar nem armar a 3a vaga, RR
     afrouxa p/ 1,45 SO nela (vol>=0,85/localizacao/funding/score
     intactos); outras vagas playbook 15/12 nao mudam."""
-    forcar_8h = (_num(horas_sem_grande) or 0) >= CACA_8H_HORAS
-    rr_min = RR_LIQUIDO_MIN_CACA_8H if forcar_8h else RR_LIQUIDO_MIN_GRANDE
+    forcar_8h = False  # Danilo 21/12 20:23: RR1,45 direto, sem esperar 8h
+    rr_min = RR_LIQUIDO_MIN_GRANDE
     melhor = None
     for c in (candidatos or []):
         if not isinstance(c, dict):
@@ -631,7 +616,7 @@ def escolher_caca_a_mais(candidatos, calendario=None, agora_ts=None,
         if r and (melhor is None or r[0] > melhor[0][0]):
             melhor = (r, c)
     if melhor is None:
-        return None, ("caca A+ 8h: nenhum setup RR>=1,45 limpo" if forcar_8h else "caca A+: nenhum setup RR>=1,6 limpo (nao forcar lixo)")
+        return None, "caca A+: nenhum setup RR>=1,45 com catalisador/anomalia limpo (nao forcar lixo)"
     (pontos, gatilho, rr), c = melhor
     cand = dict(c)
     cand["balcao"] = "grande"
@@ -641,13 +626,12 @@ def escolher_caca_a_mais(candidatos, calendario=None, agora_ts=None,
     elif gatilho:
         cand["catalisador"] = {"forte": True, "tipo": gatilho}
     else:
-        cand["fallback_caca"] = True
+        return None, "caca A+: sem catalisador datado/anomalia"
     plano, motivo = candidato_para_plano(cand, agora_ts)
     if plano is None:
         return None, "caca A+ nao armou: " + motivo
-    plano["motivo"] = ("caca A+%s %s pontos %.0f RRliq %.2f" % (
-        " 8h RR>=1,45" if forcar_8h else "", gatilho or "fallback",
-        pontos, rr))[:200]
+    plano["motivo"] = ("caca A+ RR>=1,45 %s pontos %.0f RRliq %.2f" % (
+        gatilho, pontos, rr))[:200]
     return plano, plano["motivo"]
 
 

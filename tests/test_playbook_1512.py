@@ -53,9 +53,9 @@ def test_grande_anomalia_libera_e_rr_abaixo_barra():
     assert p["anomalia"] is True
     ok, mot, _ = z.avaliar_plano(p, 348.7, 1.0, 0.0, 0.10)
     assert ok, mot
-    p2 = _plano("grande", tp=2.5, anomalia=True)
+    p2 = _plano("grande", tp=2.3, anomalia=True)
     ok2, mot2, _ = z.avaliar_plano(p2, 348.7, 1.0, 0.0, 0.10)
-    assert not ok2 and "1,6" in mot2
+    assert not ok2 and "1,45" in mot2
 
 
 def test_vol_085_playbook_intacto():
@@ -85,12 +85,7 @@ def test_caca_anomalia_e_fallback():
     plano, mot = z.escolher_caca_a_mais([_cand(vol_5m_ratio=6.0, oi_var_1h_pct=7.0)])
     assert plano["anomalia"] is True and "anomalia" in mot
     plano2, mot2 = z.escolher_caca_a_mais([_cand()])
-    assert plano2["fallback_caca"] is True and "fallback" in mot2
-    ok, m, rr = z.avaliar_plano(
-        z.carregar_planos_exec({"planos": [dict(
-            plano2, margem_pct=plano2["margem_max_pct"]) ]})[0],
-        0.10, 1.2, 0.01, 0.10, score=-3)
-    assert ok and rr >= 1.6 - 1e-9, m
+    assert plano2 is None and "catalisador/anomalia" in mot2  # sem fallback
 
 
 def test_caca_nao_forca_lixo():
@@ -107,11 +102,9 @@ def test_reconciliar_arma_um_grande():
 
 def test_caca_8h_rr145_so_terceira_vaga():
     # stop1,5 tp2,42 custo0,10 -> RRliq 2,32/1,60=1,45
-    cand = _cand(tp_pct=2.42)
-    plano, mot = z.escolher_caca_a_mais([cand], horas_sem_grande=7.9)
-    assert plano is None and "1,6" in mot
-    plano, mot = z.escolher_caca_a_mais([cand], horas_sem_grande=8.0)
-    assert plano["balcao"] == "grande" and plano["caca_8h"] is True, mot
+    cand = _cand(tp_pct=2.42, evento_calendario="unlock")
+    plano, mot = z.escolher_caca_a_mais([cand], horas_sem_grande=0.0)
+    assert plano["balcao"] == "grande", mot  # RR1,45 direto, sem 8h
     ok, m, rr = z.avaliar_plano(
         z.carregar_planos_exec({"planos": [dict(
             plano, margem_pct=plano["margem_max_pct"]) ]})[0],
@@ -120,7 +113,7 @@ def test_caca_8h_rr145_so_terceira_vaga():
     # sem flag, grande segue 1,6; vaga comum segue 1,8
     p = _plano("grande", tp=2.42, fallback_caca=True)
     ok2, mot2, _ = z.avaliar_plano(p, 348.7, 1.0, 0.0, 0.10)
-    assert not ok2 and "1,6" in mot2
+    assert not ok2 and "1,45" in mot2
     p3 = _plano(tp=2.42, caca_8h=True)
     ok3, mot3, _ = z.avaliar_plano(p3, 348.7, 1.0, 0.0, 0.10)
     assert not ok3 and "1,8" in mot3
@@ -130,5 +123,5 @@ def test_caca_8h_gates_intactos():
     for kw in ({"vol_ratio": 0.5}, {"funding_pct": -0.09},
                {"ema200_dist_pct": -4.0}, {"score_tecnico": -1}):
         plano, _ = z.escolher_caca_a_mais(
-            [_cand(tp_pct=2.42, **kw)], horas_sem_grande=24)
+            [_cand(tp_pct=2.42, evento_calendario="unlock", **kw)], horas_sem_grande=24)
         assert plano is None, kw
