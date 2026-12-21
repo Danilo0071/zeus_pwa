@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261221-171716-3555",
+  "criado_em": "2026-12-21T17:17:16-03:00",
+  "criado_ts": 1797884236.9097605,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada TAUSDT #9 1797884236",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, TAUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.08752 vol 2.91x funding +0.0178% RRliq 1.91x",
+  "dados": {
+    "simbolo": "TAUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.08752,
+    "qtd": 4184.0,
+    "margem_usdt": 183.0918,
+    "score": 0,
+    "limiar": null,
+    "stop_pct": 1.0,
+    "tp_pct": 2.2,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.08752 vol 2.91x funding +0.0178% RRliq 1.91x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 10.0,
+    "evento": "entrada",
+    "ts": 1797884236,
+    "seq": 9
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
