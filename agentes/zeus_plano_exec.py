@@ -23,7 +23,8 @@ import math
 from datetime import datetime, timezone
 
 PLANOS_MAX = 8  # = vigia; 4 truncava ARB/LTC dos 6 planos (mira sem execucao)
-RR_LIQUIDO_MIN = 1.8
+RR_LIQUIDO_MIN = 1.8  # playbook 15/12 vencedor
+RR_LIQUIDO_MIN_GRANDE = 1.6  # Danilo 21/12 16:26: A+ com exigencia menor p/ entrar
 # Danilo 21/12 (historia do vendedor): balcao pinga = peixe pequeno,
 # bateu US$2 liquidos (taxas pagas) fecha e busca a proxima; vaga
 # grande deixa correr lucro alto. Pinga aceita RR menor porque o
@@ -168,7 +169,8 @@ def carregar_planos_exec(bruto, agora_ts=None):
                        "balcao": balcao, "alvo_liquido_usd": alvo_liq,
                        "risco_liquido_max_usd": risco_max,
                        "validado_muse": item.get("validado_muse") is True,
-                       "catalisador": item.get("catalisador") is True})
+                       "catalisador": item.get("catalisador") is True,
+                       "anomalia": item.get("anomalia") is True})
     return planos
 
 
@@ -356,16 +358,24 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
                                   tem_catalisador)
     if _seg:
         return False, _seg, None
-    if plano.get("balcao") == "pinga" and plano["stop_pct"] < STOP_MIN_PINGA_PCT:
-        return False, ("geometria pinga: stop %.2f%% no ruido (<0,50%%); "
-                       "sem geometria nao pinga" % plano["stop_pct"]), None
+    # Danilo 21/12 16:26: volta playbook 15/12, esquece pinga p/
+    # ENTRADA NOVA. Posicao pinga ja aberta nao passa por aqui e
+    # segue saida PINGA_TP/stop no bot (transicao segura LDO/ZIL).
+    if plano.get("balcao") == "pinga":
+        return False, ("pinga aposentado 21/12: entrada nova so "
+                       "playbook 15/12 (RR>=1,8) ou grande A+ "
+                       "(RR>=1,6 c/ catalisador/anomalia)"), None
+    if plano.get("balcao") == "grande" and not (
+            tem_catalisador or plano.get("anomalia") is True):
+        return False, ("grande A+ exige catalisador datado ou "
+                       "anomalia forte (RR>=1,6)"), None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
-    rr_min = (RR_LIQUIDO_MIN_PINGA if plano.get("balcao") == "pinga"
+    rr_min = (RR_LIQUIDO_MIN_GRANDE if plano.get("balcao") == "grande"
               else RR_LIQUIDO_MIN)
     if rr is None or rr < rr_min - 1e-9:
         return False, "RR liquido %s < %sx" % (
             round(rr, 3) if rr is not None else None,
-            ("1,67" if rr_min == RR_LIQUIDO_MIN_PINGA else "1,8")), rr
+            ("1,6" if rr_min == RR_LIQUIDO_MIN_GRANDE else "1,8")), rr
     _fator = fator_tamanho_volume(vol, plano["vol_min"], tem_catalisador)
     return True, ("plano pre-aprovado na zona: preco %.6g vol %.2fx "
                   "funding %s RRliq %.2fx%s" % (
