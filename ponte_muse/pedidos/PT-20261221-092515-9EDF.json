@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-092515-9EDF",
+  "criado_em": "2026-12-21T09:25:15-03:00",
+  "criado_ts": 1797855915.6897745,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo LINKUSDT #15 1797855915",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, LINKUSDT): cerca manual R cheio -0,50R aperta -0,65R",
+  "dados": {
+    "simbolo": "LINKUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -0.663758384,
+    "stop_usdt": -0.835764,
+    "r_usdt": 1.285791,
+    "motivo": "cerca manual R cheio -0,50R aperta -0,65R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797855915,
+    "seq": 15
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
