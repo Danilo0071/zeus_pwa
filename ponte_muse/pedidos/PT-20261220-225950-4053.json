@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261220-225950-4053",
+  "criado_em": "2026-12-20T22:59:50-03:00",
+  "criado_ts": 1797818390.1215818,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SOLUSDT #43 1797818390",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SOLUSDT): nenhum plano na zona, vaga(s) livre(s) 1/2: BUY HYPEUSDT preco_demo 66.619 zona 65.4-65.9 dist +1.09%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SOLUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/2: BUY HYPEUSDT preco_demo 66.619 zona 65.4-65.9 dist +1.09%",
+    "job_id": "PLANO-SOLUSDT-1797818375",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797818390,
+    "seq": 43
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
