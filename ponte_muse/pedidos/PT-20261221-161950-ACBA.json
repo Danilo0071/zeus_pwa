@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-161950-ACBA",
+  "criado_em": "2026-12-21T16:19:50-03:00",
+  "criado_ts": 1797880790.8951783,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SOLUSDT #4 1797880790",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SOLUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: SOLUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "SOLUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: SOLUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-SOLUSDT-1797880782",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797880790,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
