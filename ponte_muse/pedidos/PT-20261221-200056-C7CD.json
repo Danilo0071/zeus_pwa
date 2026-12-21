@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-200056-C7CD",
+  "criado_em": "2026-12-21T20:00:56-03:00",
+  "criado_ts": 1797894056.8107717,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TAUSDT #1 1797894056",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TAUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL ICNTUSDT preco_demo 0.4789 zona 0.4444-0.4462 dist +7.33% | SELL VVVUSDT preco_demo 29.384 zona 28.95-29.3 dist +0.29%",
+  "dados": {
+    "preco": null,
+    "simbolo": "TAUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL ICNTUSDT preco_demo 0.4789 zona 0.4444-0.4462 dist +7.33% | SELL VVVUSDT preco_demo 29.384 zona 28.95-29.3 dist +0.29%",
+    "job_id": "PLANO-TAUSDT-1797894030",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797894056,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:TAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
