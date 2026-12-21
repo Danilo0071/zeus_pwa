@@ -2664,10 +2664,14 @@
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
   var ZEUS_FIX_VERSAO=86;
+  /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
+     que e o mesmo do bot (agentes/zeus_entendimento.py). */
+  var ZEUS_ENT_VERSAO='v85-entendimento';
   window.__zeusFixVersao=ZEUS_FIX_VERSAO;
+  window.__zeusEntendimentoVersao=ZEUS_ENT_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
-    selo.textContent='Zeus v'+ZEUS_FIX_VERSAO;
+    selo.textContent='Zeus v'+ZEUS_FIX_VERSAO+' · '+ZEUS_ENT_VERSAO;
     /* v57: selo no TOPO, visivel de verdade (Danilo 23:50 nao achou
        o selo embaixo sobre o composer). Discreto, sem cobrir botoes:
        centro-topo abaixo da barra, fundo solido, opacidade total. */
