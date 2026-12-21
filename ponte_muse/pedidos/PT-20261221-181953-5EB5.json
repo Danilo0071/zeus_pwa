@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-181953-5EB5",
+  "criado_em": "2026-12-21T18:19:53-03:00",
+  "criado_ts": 1797887993.4655457,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop LDOUSDT #28 1797887993",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, LDOUSDT): STOP_LOSS — pnl líquido -1.3040 <= stop -1.2842 USDT",
+  "dados": {
+    "simbolo": "LDOUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.3040 <= stop -1.2842 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.30396554621,
+    "preco_saida": 0.2070277,
+    "qtd": 1039.0,
+    "evento": "stop",
+    "ts": 1797887993,
+    "seq": 28
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
