@@ -427,7 +427,7 @@ WATCHLIST_MAX = max(1, min(12, int(os.getenv("WATCHLIST_MAX", "5"))))
 OPERAR_WATCHLIST = True  # opera BTC + os outros pares da watchlist, 1 posição por vez, no melhor sinal da varredura
 MAX_OPEN_POSITIONS = 3                         # Danilo 21/12: 3 vagas (2 pinga + 1 grande exclusiva), pares DIFERENTES
 MAX_POSICOES_ABERTAS = MAX_OPEN_POSITIONS
-MARGEM_TOTAL_MAX_PCT = 0.20   # FIXO 20% do saldo (Danilo 21/12): 3 vagas dividem o mesmo bolo, NAO 0,10x3=30%
+MARGEM_TOTAL_MAX_PCT = 0.25   # Danilo 21/12 20:26: volta padrao 15/12 (XMR margem25); teto perda 0,40% intacto
 # Teto ABSOLUTO de margem total que um veredito valido da Muse pode autorizar (% do saldo — decisao
 # do Danilo 2026-12-10): so a Muse libera acima de 20%, ate 40%, quando a tendencia e muito boa.
 # O grupo segue em MARGEM_TOTAL_MAX_PCT (20%); nenhum outro caminho aceita acima de 20%.
@@ -474,9 +474,9 @@ FILTROS_REFRESH_HORAS = float(os.getenv("FILTROS_REFRESH_HORAS", "6"))  # releit
 # Contra o giro, o freio é o grupo + o envelope fixo: demo, kill-switch -2% e teto de perda por trade.)
 SCORE_MIN = max(1, int(os.getenv("SCORE_MIN", "1")))  # piso do limiar dinâmico via env (só aperta)
 # Lado com histórico ruim continua exigindo score forte (±3): SCORE_FORTE não acompanha o SCORE_MIN para baixo.
-SCORE_FORTE = max(3, int(os.getenv("SCORE_FORTE", "3")))
-EXIGIR_TENDENCIA_ALINHADA = os.getenv("EXIGIR_TENDENCIA_ALINHADA", "true").lower() == "true"  # 15m e 1h na mesma direção
-EXIGIR_EMA200_1H = os.getenv("EXIGIR_EMA200_1H", "true").lower() == "true"  # LONG só acima / SHORT só abaixo da EMA200 de 1h
+SCORE_FORTE = 1   # Danilo 21/12 20:26: sem exigencia score3 pos-15/12
+EXIGIR_TENDENCIA_ALINHADA = False  # Danilo 21/12 20:26: EMA/tendencia nao veta (juizo playbook)
+EXIGIR_EMA200_1H = False  # Danilo 21/12 20:26: EMA200 nao veta entrada
 EMA200_CRUZAMENTOS_MAX = int(os.getenv("EMA200_CRUZAMENTOS_MAX", "4"))     # >= 4 cruzamentos em 24h = lateral: não opera
 VOL_RATIO_MIN = max(0.85, float(os.getenv("VOL_RATIO_MIN", "0.85")))  # volume recente (2 candles 15m) / média de 20 candles; piso rígido 0.85 (antes 1.0). O ratio tem mediana ~1,0 por construção (média recente vs a própria média móvel): exigir 1,2 vetava a maioria dos candles — inclusive um LONG +4 com x0,74. Com 0,85 o volume pode estar 15% abaixo da média; volume fraco de verdade (x0,74) continua vetado.
 MIN_ATR_PCT = max(0.08, float(os.getenv("MIN_ATR_PCT", "0.08")))   # mercado "morto" abaixo disso; piso rígido 0.08 (antes 0.12 — mas o piso efetivo era 0,20% via FATOR_TAXA_MIN x custo; ver FATOR_TAXA_MIN)
@@ -512,7 +512,7 @@ GATILHO_RSI_MAX = 70.0
 GATILHO_ANDAR_MIN_PCT = 1.5
 GATILHO_WAITS_MIN = 2
 RISCO_POR_TRADE_PCT = float(os.getenv("RISCO_POR_TRADE_PCT", "0.5"))  # % do saldo arriscado se o stop bater
-COOLDOWN_APOS_STOP_SEG = int(os.getenv("COOLDOWN_APOS_STOP_SEG", "1800"))  # 16/12: 60s churnou mesma moeda (INJ); 30min pos-stop, lucro sem cooldown
+COOLDOWN_APOS_STOP_SEG = 60  # Danilo 21/12 20:26: volta 60s padrao 15/12
 COOLDOWN_ORDEM_SEG = COOLDOWN_APOS_STOP_SEG
 MIN_HOLD_SEG = int(os.getenv("MIN_HOLD_SEG", "300"))
 MAX_HOLD_HORAS = float(os.getenv("MAX_HOLD_HORAS", "4"))

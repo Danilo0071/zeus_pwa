@@ -120,3 +120,12 @@ def test_stop_principal_minimo_1pct_tp_proporcional():
     assert ok and rr >= 1.8, mot
     bot = (ROOT / "bot_telegram_loop.py").read_text()
     assert "stop_novo = _stop_cercar_prejuizo" not in bot
+
+
+def test_todos_itens_auditoria_1512():
+    bot = (ROOT / "bot_telegram_loop.py").read_text()
+    assert "MARGEM_TOTAL_MAX_PCT = 0.25" in bot
+    assert "SCORE_FORTE = 1" in bot
+    assert "EXIGIR_EMA200_1H = False" in bot
+    assert "EXIGIR_TENDENCIA_ALINHADA = False" in bot
+    assert "COOLDOWN_APOS_STOP_SEG = 60" in bot
