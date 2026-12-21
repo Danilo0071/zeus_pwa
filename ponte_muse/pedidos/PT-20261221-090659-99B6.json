@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-090659-99B6",
+  "criado_em": "2026-12-21T09:06:59-03:00",
+  "criado_ts": 1797854819.729335,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo BNBUSDT #7 1797854819",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, BNBUSDT): cerca manual R cheio -0,50R aperta -0,65R",
+  "dados": {
+    "simbolo": "BNBUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -0.68221782,
+    "stop_usdt": -0.810259,
+    "r_usdt": 1.246553,
+    "motivo": "cerca manual R cheio -0,50R aperta -0,65R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797854819,
+    "seq": 7
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
