@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-070133-1CB8",
+  "criado_em": "2026-12-21T07:01:33-03:00",
+  "criado_ts": 1797847293.4839237,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BTCUSDT #188 1797847293",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BTCUSDT): nenhum plano na zona, vaga(s) livre(s) 2/2: SELL BTCUSDT preco_demo 45315 zona 46000-46200 dist +1.51% | BUY HYPEUSDT preco_demo 66.259 zona 65.4-65.9 dist +0.54%",
+  "dados": {
+    "preco": null,
+    "simbolo": "BTCUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/2: SELL BTCUSDT preco_demo 45315 zona 46000-46200 dist +1.51% | BUY HYPEUSDT preco_demo 66.259 zona 65.4-65.9 dist +0.54%",
+    "job_id": "PLANO-BTCUSDT-1797847279",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797847293,
+    "seq": 188
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
