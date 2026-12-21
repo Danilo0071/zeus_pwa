@@ -103,3 +103,32 @@ def test_reconciliar_arma_um_grande():
         [], [_cand(evento_calendario="listing")], precos={"TAUSDT": 0.10},
         vagas_livres=1, calendario={"TAUSDT": {"tipo": "listing"}})
     assert any(p.get("balcao") == "grande" for p in finais), acoes
+
+
+def test_caca_8h_rr145_so_terceira_vaga():
+    # stop1,5 tp2,42 custo0,10 -> RRliq 2,32/1,60=1,45
+    cand = _cand(tp_pct=2.42)
+    plano, mot = z.escolher_caca_a_mais([cand], horas_sem_grande=7.9)
+    assert plano is None and "1,6" in mot
+    plano, mot = z.escolher_caca_a_mais([cand], horas_sem_grande=8.0)
+    assert plano["balcao"] == "grande" and plano["caca_8h"] is True, mot
+    ok, m, rr = z.avaliar_plano(
+        z.carregar_planos_exec({"planos": [dict(
+            plano, margem_pct=plano["margem_max_pct"]) ]})[0],
+        0.10, 1.2, 0.01, 0.10, score=-3)
+    assert ok and abs(rr - 1.45) < 1e-9, m
+    # sem flag, grande segue 1,6; vaga comum segue 1,8
+    p = _plano("grande", tp=2.42, fallback_caca=True)
+    ok2, mot2, _ = z.avaliar_plano(p, 348.7, 1.0, 0.0, 0.10)
+    assert not ok2 and "1,6" in mot2
+    p3 = _plano(tp=2.42, caca_8h=True)
+    ok3, mot3, _ = z.avaliar_plano(p3, 348.7, 1.0, 0.0, 0.10)
+    assert not ok3 and "1,8" in mot3
+
+
+def test_caca_8h_gates_intactos():
+    for kw in ({"vol_ratio": 0.5}, {"funding_pct": -0.09},
+               {"ema200_dist_pct": -4.0}, {"score_tecnico": -1}):
+        plano, _ = z.escolher_caca_a_mais(
+            [_cand(tp_pct=2.42, **kw)], horas_sem_grande=24)
+        assert plano is None, kw

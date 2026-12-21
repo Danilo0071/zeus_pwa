@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 PLANOS_MAX = 8  # = vigia; 4 truncava ARB/LTC dos 6 planos (mira sem execucao)
 RR_LIQUIDO_MIN = 1.8  # playbook 15/12 vencedor
 RR_LIQUIDO_MIN_GRANDE = 1.6  # Danilo 21/12 16:26: A+ com exigencia menor p/ entrar
+RR_LIQUIDO_MIN_CACA_8H = 1.45  # Danilo 21/12 16:44: so 3a vaga, 8h sem entrar/armar
+CACA_8H_HORAS = 8.0
 # Danilo 21/12 (historia do vendedor): balcao pinga = peixe pequeno,
 # bateu US$2 liquidos (taxas pagas) fecha e busca a proxima; vaga
 # grande deixa correr lucro alto. Pinga aceita RR menor porque o
@@ -171,7 +173,8 @@ def carregar_planos_exec(bruto, agora_ts=None):
                        "validado_muse": item.get("validado_muse") is True,
                        "catalisador": item.get("catalisador") is True,
                        "anomalia": item.get("anomalia") is True,
-                       "fallback_caca": item.get("fallback_caca") is True})
+                       "fallback_caca": item.get("fallback_caca") is True,
+                       "caca_8h": item.get("caca_8h") is True})
     return planos
 
 
@@ -372,12 +375,14 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
         return False, ("grande A+ exige catalisador datado ou "
                        "anomalia forte (RR>=1,6)"), None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
-    rr_min = (RR_LIQUIDO_MIN_GRANDE if plano.get("balcao") == "grande"
+    rr_min = (RR_LIQUIDO_MIN_CACA_8H
+              if plano.get("balcao") == "grande" and plano.get("caca_8h") is True
+              else RR_LIQUIDO_MIN_GRANDE if plano.get("balcao") == "grande"
               else RR_LIQUIDO_MIN)
     if rr is None or rr < rr_min - 1e-9:
         return False, "RR liquido %s < %sx" % (
             round(rr, 3) if rr is not None else None,
-            ("1,6" if rr_min == RR_LIQUIDO_MIN_GRANDE else "1,8")), rr
+            ("1,45" if rr_min == RR_LIQUIDO_MIN_CACA_8H else "1,6" if rr_min == RR_LIQUIDO_MIN_GRANDE else "1,8")), rr
     _fator = fator_tamanho_volume(vol, plano["vol_min"], tem_catalisador)
     return True, ("plano pre-aprovado na zona: preco %.6g vol %.2fx "
                   "funding %s RRliq %.2fx%s" % (
@@ -526,11 +531,12 @@ def candidato_para_plano(candidato, agora_ts=None,
         return None, "tp_pct %s fora de %.1f-%.1f" % (tp, TP_MIN, TP_MAX)
     rr = rr_liquido(stop, tp, custo_pct)
     _grande = str(c.get("balcao") or sug.get("balcao") or "").lower() == "grande"
-    _rr_min = RR_LIQUIDO_MIN_GRANDE if _grande else RR_LIQUIDO_MIN
+    _rr_min = (RR_LIQUIDO_MIN_CACA_8H if _grande and c.get("caca_8h") is True
+               else RR_LIQUIDO_MIN_GRANDE if _grande else RR_LIQUIDO_MIN)
     if rr is None or rr < _rr_min - 1e-9:
         return None, "RR liquido %s < %sx" % (
             round(rr, 3) if rr is not None else None,
-            "1,6" if _grande else "1,8")
+            "1,45" if _rr_min == RR_LIQUIDO_MIN_CACA_8H else "1,6" if _grande else "1,8")
     margem = _num(sug.get("margem_max_pct"))
     if margem is None:
         margem = _num(sug.get("margem_pct"))
@@ -554,6 +560,7 @@ def candidato_para_plano(candidato, agora_ts=None,
              "balcao": "grande" if _grande else None,
              "anomalia": c.get("anomalia") is True,
              "fallback_caca": c.get("fallback_caca") is True,
+             "caca_8h": c.get("caca_8h") is True,
              "motivo": ("auto score %+g vol %.2fx RRliq %.2fx funding %s"
                         % (score, vol, rr,
                            ("%+.4f%%" % funding) if funding is not None
@@ -561,7 +568,7 @@ def candidato_para_plano(candidato, agora_ts=None,
     return plano, "ok RRliq %.2fx" % rr
 
 
-def _pontos_caca_a_mais(c, calendario=None):
+def _pontos_caca_a_mais(c, calendario=None, rr_min=RR_LIQUIDO_MIN_GRANDE):
     """Pontos caca diaria A+ (Danilo 21/12): calendario unlock/listing
     datado + anomalia vol5m/OI/funding + localizacao. None = lixo."""
     par = str(c.get("par") or "").upper()
@@ -585,7 +592,7 @@ def _pontos_caca_a_mais(c, calendario=None):
     stop = _num(c.get("stop_pct")) or _num(sug.get("stop_pct"))
     tp = _num(c.get("tp_pct")) or _num(sug.get("tp_pct"))
     rr = rr_liquido(stop, tp, CUSTO_PADRAO_PCT)
-    if rr is None or rr < RR_LIQUIDO_MIN_GRANDE - 1e-9:
+    if rr is None or rr < rr_min - 1e-9:
         return None
     cat = c.get("catalisador")
     tem_cat = bool(isinstance(cat, dict) and cat.get("forte")) or cat is True
@@ -607,21 +614,28 @@ def _pontos_caca_a_mais(c, calendario=None):
     return pontos, gatilho, rr
 
 
-def escolher_caca_a_mais(candidatos, calendario=None, agora_ts=None):
+def escolher_caca_a_mais(candidatos, calendario=None, agora_ts=None,
+                         horas_sem_grande=None):
     """Melhor plano grande do dia (zona no preco) ou (None, motivo).
-    Fallback: melhor setup RR>=1,6 limpo, sem forcar lixo."""
+    Fallback: melhor setup RR>=1,6 limpo, sem forcar lixo.
+    Danilo 21/12 16:44: >=8h sem entrar nem armar a 3a vaga, RR
+    afrouxa p/ 1,45 SO nela (vol>=0,85/localizacao/funding/score
+    intactos); outras vagas playbook 15/12 nao mudam."""
+    forcar_8h = (_num(horas_sem_grande) or 0) >= CACA_8H_HORAS
+    rr_min = RR_LIQUIDO_MIN_CACA_8H if forcar_8h else RR_LIQUIDO_MIN_GRANDE
     melhor = None
     for c in (candidatos or []):
         if not isinstance(c, dict):
             continue
-        r = _pontos_caca_a_mais(c, calendario)
+        r = _pontos_caca_a_mais(c, calendario, rr_min)
         if r and (melhor is None or r[0] > melhor[0][0]):
             melhor = (r, c)
     if melhor is None:
-        return None, "caca A+: nenhum setup RR>=1,6 limpo (nao forcar lixo)"
+        return None, ("caca A+ 8h: nenhum setup RR>=1,45 limpo" if forcar_8h else "caca A+: nenhum setup RR>=1,6 limpo (nao forcar lixo)")
     (pontos, gatilho, rr), c = melhor
     cand = dict(c)
     cand["balcao"] = "grande"
+    cand["caca_8h"] = forcar_8h
     if gatilho == "anomalia":
         cand["anomalia"] = True
     elif gatilho:
@@ -631,14 +645,16 @@ def escolher_caca_a_mais(candidatos, calendario=None, agora_ts=None):
     plano, motivo = candidato_para_plano(cand, agora_ts)
     if plano is None:
         return None, "caca A+ nao armou: " + motivo
-    plano["motivo"] = ("caca A+ %s pontos %.0f RRliq %.2f" % (
-        gatilho or "fallback", pontos, rr))[:200]
+    plano["motivo"] = ("caca A+%s %s pontos %.0f RRliq %.2f" % (
+        " 8h RR>=1,45" if forcar_8h else "", gatilho or "fallback",
+        pontos, rr))[:200]
     return plano, plano["motivo"]
 
 
 
 def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
                        abertos=None, agora_ts=None, calendario=None,
+                       horas_sem_grande=None,
                        dist_replanejo_pct=REPLANEJO_DIST_ZONA_PCT):
     """(planos_finais, acoes). Uma passada por varredura:
 
@@ -761,7 +777,7 @@ def reconciliar_planos(planos, candidatos, precos=None, vagas_livres=0,
         ja = {str(p["par"]).upper() for p in finais}
         cands = [c for c in cand_por_par.values()
                  if str(c.get("par") or "").upper() not in ja | abertos]
-        plano_caca, motivo_caca = escolher_caca_a_mais(cands, calendario, agora)
+        plano_caca, motivo_caca = escolher_caca_a_mais(cands, calendario, agora, horas_sem_grande=horas_sem_grande)
         if plano_caca is not None and len(finais) < PLANOS_MAX:
             finais.append(plano_caca)
             acoes.append({"acao": "caca_a_mais_armado",
