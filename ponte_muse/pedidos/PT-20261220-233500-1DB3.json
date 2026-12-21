@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261220-233500-1DB3",
+  "criado_em": "2026-12-20T23:35:00-03:00",
+  "criado_ts": 1797820500.0824666,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven ETHUSDT #87 1797820500",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, ETHUSDT): ",
+  "dados": {
+    "simbolo": "ETHUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.7874530229464151,
+    "stop_usdt": 0.3737355,
+    "r_usdt": 3.737355,
+    "pico_pnl": 0.787453,
+    "evento": "breakeven",
+    "ts": 1797820500,
+    "seq": 87
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
