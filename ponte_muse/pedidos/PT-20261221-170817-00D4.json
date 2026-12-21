@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-170817-00D4",
+  "criado_em": "2026-12-21T17:08:17-03:00",
+  "criado_ts": 1797883697.0063233,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega ZILUSDT #4 1797883697",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, ZILUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "ZILUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "pico_pnl": 0.312766,
+    "trava_stop_usdt": -1.284182,
+    "pnl_marcado_liquido_posicao_usdt": -1.311433457292,
+    "buffer_entrega_usdt": 0.107553,
+    "devolucao_pico_usdt": 1.624199,
+    "divergencia_trava_usdt": -0.027251,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797883697,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
