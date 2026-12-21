@@ -5420,6 +5420,20 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None, buffer_e
     return None
 
 
+def _decidir_saida_pinga(pnl_liquido, stop_inicial, alvo_liquido_usd):
+    """Pinga (Danilo 21/12, autorizado 11:38): sai SO no alvo liquido
+    (PINGA_TP, +US$2,50) ou no stop inicial (-US$1,50). Sem escada/
+    breakeven/trailing degrau zero: LINK 21/12 fechou +0,56 de pico
+    +0,92, -0,1322 por saldo de pico +0,3779 e -0,2089 por saldo —
+    a escada cortava antes do alvo e as taxas comiam a trava."""
+    if alvo_liquido_usd and float(alvo_liquido_usd) > 0 \
+            and pnl_liquido >= float(alvo_liquido_usd):
+        return "PINGA_TP"
+    if stop_inicial is not None and pnl_liquido <= float(stop_inicial):
+        return "STOP_LOSS"
+    return None
+
+
 def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     """Trailing calibrado progressivo (Danilo 15/12: devolver menos pico
     sem tomar stop no ruido). XMR: pico +23,75 (1,69R, R=14,04) fechou
@@ -5567,13 +5581,23 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # Escada §3.3: degraus em R (1,00R/0,10R); o R da posicao vem da entrada (fallback: notional x sl_pct).
         r_usdt = _risco_r_posicao(est, simbolo, pos)
         passo, folga = _escala_degraus(est, simbolo, pos)
-        stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
-        _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
-        if _stop_prot > stop_novo:
-            stop_novo = _stop_prot
+        # Pinga sem escada (Danilo 21/12 11:38): stop fica no inicial
+        # (-US$1,50) ate o alvo +US$2,50; degraus/protecao/cerca/BE/
+        # parcial nao cortam no meio. Grande segue escada intacta.
+        _pinga = est.get(_k("entrada_balcao", simbolo)) == "pinga"
+        _stop_inicial = est.get(_k("stop_liquido_inicial", simbolo))
+        _stop_inicial = float(_stop_inicial) if _stop_inicial is not None else min(stop, 0.0)
+        if _pinga:
+            stop_novo, ult_novo = _stop_inicial, 0
+        else:
+            stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
+            _stop_prot = _stop_protecao_1r(pnl, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
+            if _stop_prot > stop_novo:
+                stop_novo = _stop_prot
         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
-        stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt, manual=_manual_pos)
+        if not _pinga:
+            stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt, manual=_manual_pos)
         if stop_novo > _antes_cerca:
             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
                             "pnl_marcado_liquido_posicao_usdt": pnl,
@@ -5596,7 +5620,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
         be_gatilho = 0.20 * _r_be if _r_be else BE_GATILHO_USDT
         be_stop = 0.10 * _r_be if _r_be else BE_STOP_USDT
-        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
+        if (not _pinga and BE_GATILHO_USDT and ult_novo == 0 and pnl >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
             _be_dados = {"simbolo": simbolo, "lado": lado, "pnl_usdt": None,
@@ -5609,7 +5633,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # falhar (ou restart apos degrau salvo), tenta de novo enquanto
         # pnl >= 1,10R e a parcial nao constar feita. Antes: ult salvo >=1
         # matava a parcial para sempre.
-        if _parcial_devida(pnl, stop_novo, r_usdt,
+        if not _pinga and _parcial_devida(pnl, stop_novo, r_usdt,
                            est.get(_k("parcial_50_feita", simbolo))):
             if _seguro(_fechar_parcial_50, pos, simbolo, pnl):
                 pos = _posicao_detalhe(simbolo) or pos
@@ -5625,7 +5649,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 if _stop_prot > stop_novo:
                     stop_novo = _stop_prot
                 stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt, manual=_manual_pos)
-        _faixa_esc = _escada_evento_devido(
+        _faixa_esc = None if _pinga else _escada_evento_devido(
             stop_novo, r_usdt, est.get(_k("escada_faixa_reportada", simbolo)))
         if _faixa_esc is not None:
             _escada_dados = {"simbolo": simbolo, "lado": lado,
@@ -5668,20 +5692,19 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 f"- funding {comp['funding']:+.4f}) | stop líq {stop_novo:+.2f} | degrau {ult_novo}")
 
         _buffer_entrega = _buffer_entrega_escada(pos)
-        codigo = decidir_saida_degraus(pnl, stop_novo, r_usdt, _buffer_entrega)
-        # Danilo 21/12 pinga: bateu alvo liquido (US$2,50) (pnl ja desconta taxa
-        # entrada + saida estimada + funding) fecha JA, sem forcar lucro
-        # demais nem devolver; grande segue escada deixando correr.
         _alvo_pinga = est.get(_k("alvo_liquido_usd", simbolo))
-        if (est.get(_k("entrada_balcao", simbolo)) == "pinga"
-                and _alvo_pinga and float(_alvo_pinga) > 0
-                and pnl >= float(_alvo_pinga)):
-            codigo = "PINGA_TP"
+        if _pinga:
+            # So alvo +US$2,50 liquido (pnl ja desconta taxa entrada +
+            # saida estimada + funding) ou stop inicial -US$1,50
+            # (teto de perda ja aplicado em stop_novo). Nada no meio.
+            codigo = _decidir_saida_pinga(pnl, stop_novo, _alvo_pinga)
+        else:
+            codigo = decidir_saida_degraus(pnl, stop_novo, r_usdt, _buffer_entrega)
         ent_ts = float(est.get(_k("entrada_ts", simbolo)) or 0)
-        if (not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
+        if (not _pinga and not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
                 and time.time() - ent_ts >= MAX_HOLD_SEG):
             codigo = "TIMEOUT"
-        if not codigo:
+        if not _pinga and not codigo:
             # P1: funding fortemente contra por 2 leituras seguidas -> sai cedo.
             codigo = _seguro(_funding_checar_saida_rapida, simbolo, lado, pnl, r_usdt, est, pos) or None
         saida_ctx = None
@@ -5709,7 +5732,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 motivo = f"STOP_LOSS — pnl líquido {pnl:+.4f} <= stop {stop_novo:+.4f} USDT"
             saida_ctx = {"codigo": codigo, "motivo": motivo, "pnl": pnl, "stop": stop_novo,
                          "degrau": ult_novo, "ent_ts": ent_ts, "lado": lado, "comp": comp,
-                         "pico_pnl": pico_pnl, "buffer_entrega": _buffer_entrega}
+                         "pico_pnl": pico_pnl, "buffer_entrega": _buffer_entrega,
+                         "pinga": _pinga}
         else:
             stop_pct_alvo = _pct_stop_liquido(pos, stop_novo, comp)
             if _SAIDA_MOD is not None:
@@ -5767,7 +5791,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
     lado = saida_ctx["lado"]
     # Stop da escada/breakeven tocado: sai JA, sem consulta ao analista/
     # ponte (espera devolve lucro; XMR 15/12). Consulta segue p/ TIMEOUT/QUICK_TP.
-    if _SAIDA_MOD is not None and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP"):
+    if _SAIDA_MOD is not None and not saida_ctx.get("pinga") and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP"):
         dec_saida = _seguro(_saida_consultar_analista, pos, simbolo, saida_ctx)
         if isinstance(dec_saida, dict) and dec_saida.get("acao") == "AGUARDANDO":
             return None  # ponte de trade: veredito da Muse a caminho; o poll aplica (ou o timeout sai como planejado)

@@ -80,3 +80,33 @@ def test_bot_pinga_tp_ligado():
     src = (ROOT / "bot_telegram_loop.py").read_text()
     assert '"PINGA_TP"' in src and "entrada_balcao" in src
     assert "alvo_liquido_usd" in src
+
+def _fn_bot(nome):
+    tree = ast.parse((ROOT / "bot_telegram_loop.py").read_text())
+    node = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+            and n.name == nome][0]
+    ns = {}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), nome, "exec"), ns)
+    return ns[nome]
+
+def test_pinga_sem_escada_so_alvo_ou_stop():
+    f = _fn_bot("_decidir_saida_pinga")
+    # Casos LINK 21/12: pico +0,92/+0,3779 e recuo p/ +0,56/+0,1478
+    # NAO fecham mais no meio (escada degrau zero cortava e taxa comia)
+    for pnl in (0.92, 0.56, 0.3779, 0.1478, 0.0, -1.49):
+        assert f(pnl, -1.50, 2.50) is None, pnl
+    assert f(2.50, -1.50, 2.50) == "PINGA_TP"
+    assert f(2.49, -1.50, 2.50) is None
+    assert f(-1.50, -1.50, 2.50) == "STOP_LOSS"
+    assert f(-1.51, -1.50, 2.50) == "STOP_LOSS"
+
+def test_vigilia_pinga_nao_aplica_escada_be_parcial():
+    src = (ROOT / "bot_telegram_loop.py").read_text()
+    assert '_pinga = est.get(_k("entrada_balcao", simbolo)) == "pinga"' in src
+    assert "stop_novo, ult_novo = _stop_inicial, 0" in src
+    assert "not _pinga and BE_GATILHO_USDT" in src
+    assert "if not _pinga and _parcial_devida" in src
+    assert "codigo = _decidir_saida_pinga(pnl, stop_novo, _alvo_pinga)" in src
+    # grande inalterado: escada/BE/parcial seguem no caminho nao-pinga
+    assert "avaliar_degraus(pnl, stop, ult, passo, folga)" in src
+    assert "decidir_saida_degraus(pnl, stop_novo, r_usdt, _buffer_entrega)" in src
