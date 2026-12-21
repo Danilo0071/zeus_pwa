@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261221-203224-FBAA",
+  "criado_em": "2026-12-21T20:32:24-03:00",
+  "criado_ts": 1797895944.1009107,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada VVVUSDT #1 1797895944",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, VVVUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 29.093 vol 0.88x funding +0.0050% RRliq 1.91x",
+  "dados": {
+    "simbolo": "VVVUSDT",
+    "lado": "SELL",
+    "preco_entrada": 29.093,
+    "qtd": 12.38,
+    "margem_usdt": 180.0857,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.0,
+    "tp_pct": 2.2,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 29.093 vol 0.88x funding +0.0050% RRliq 1.91x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 10.0,
+    "evento": "entrada",
+    "ts": 1797895944,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
