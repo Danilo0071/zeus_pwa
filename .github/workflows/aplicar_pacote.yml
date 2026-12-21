@@ -1,10 +1,3 @@
-# ============================================================
-# Aplicar pacote comprimido em branch de agente (v85).
-# Mesmas travas do aplicar_patch.yml: so buffy/* e
-# zeus_proposta-*, nunca main, nunca bot_telegram_loop.py/app.py.
-# O pacote vem como base64 de um xz de diff unificado, e o
-# sha256 do diff e conferido antes do git apply.
-# ============================================================
 name: Aplicar pacote em branch de agente
 
 on:
@@ -30,10 +23,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: aplicar-pacote-${{ inputs.branch }}
-  cancel-in-progress: false
-
 jobs:
   aplicar:
     runs-on: ubuntu-latest
@@ -44,40 +33,55 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Baixar e aplicar o pacote
+      - name: Aplicar o pacote (com diag)
         env:
           BRANCH: ${{ inputs.branch }}
           MSG: ${{ inputs.mensagem }}
           URL: ${{ inputs.pacote_url }}
           SHA: ${{ inputs.sha_patch }}
         run: |
-          set -euo pipefail
-          case "$BRANCH" in
-            buffy/*|zeus_proposta-*) ;;
-            *) echo "branch nao permitido: $BRANCH"; exit 1 ;;
-          esac
-          curl -fsSL "$URL" -o /tmp/p.b64
-          base64 -d /tmp/p.b64 > /tmp/p.xz
-          xz -d -c /tmp/p.xz > /tmp/mudanca.patch
-          echo "sha do diff: $(sha256sum /tmp/mudanca.patch)"
-          echo "$SHA  /tmp/mudanca.patch" | sha256sum -c -
-          if [ ! -s /tmp/mudanca.patch ]; then
-            echo "patch vazio: recusado"; exit 1
-          fi
-          if grep -Eq '^(diff --git|\+\+\+|---) .*(bot_telegram_loop\.py|app\.py)' /tmp/mudanca.patch; then
-            echo "patch toca bot/app: recusado"; exit 1
-          fi
-          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-            git checkout -B "$BRANCH" "origin/$BRANCH"
-          else
-            git checkout -B "$BRANCH"
-          fi
-          git apply --whitespace=nowarn /tmp/mudanca.patch
-          echo PATCH_APPLIED
-          git add -A
-          if git diff --cached --quiet; then
-            echo "patch sem mudanca: recusado"; exit 1
-          fi
-          git -c user.name=Danilo0071 -c user.email=daniloemanueldasilva078872@gmail.com commit -m "$MSG"
-          git push origin "HEAD:$BRANCH"
-          echo "aplicado em $BRANCH: $(git rev-parse HEAD)"
+          set -o pipefail
+          codigo=0
+          (
+            set -euo pipefail
+            echo "branch=[$BRANCH]"
+            echo "url=[$URL]"
+            echo "sha=[$SHA]"
+            case "$BRANCH" in
+              buffy/*|zeus_proposta-*) ;;
+              *) echo "branch nao permitido"; exit 11 ;;
+            esac
+            echo "etapa: baixar pacote"
+            curl -fsSL "$URL" -o /tmp/p.b64
+            echo "etapa: decodificar"
+            base64 -d /tmp/p.b64 > /tmp/p.xz
+            xz -d -c /tmp/p.xz > /tmp/mudanca.patch
+            echo "sha do diff: $(sha256sum /tmp/mudanca.patch)"
+            echo "$SHA  /tmp/mudanca.patch" | sha256sum -c -
+            if [ ! -s /tmp/mudanca.patch ]; then echo "patch vazio"; exit 12; fi
+            if grep -Eq '^(diff --git|\+\+\+|---) .*(bot_telegram_loop\.py|app\.py)' /tmp/mudanca.patch; then
+              echo "patch toca bot/app: recusado"; exit 13
+            fi
+            echo "etapa: branch"
+            if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+              git checkout -B "$BRANCH" "origin/$BRANCH"
+            else
+              git checkout -B "$BRANCH"
+            fi
+            echo "etapa: git apply"
+            git apply --whitespace=nowarn /tmp/mudanca.patch
+            echo PATCH_APPLIED
+            git add -A
+            if git diff --cached --quiet; then echo "patch sem mudanca"; exit 14; fi
+            git -c user.name=Danilo0071 -c user.email=daniloemanueldasilva078872@gmail.com commit -m "$MSG"
+            echo "etapa: push"
+            git push origin "HEAD:$BRANCH"
+            echo "aplicado em $BRANCH: $(git rev-parse HEAD)"
+          ) > /tmp/diag.txt 2>&1 || codigo=$?
+          cat /tmp/diag.txt
+          git checkout -f -B buffy/diag-v85 origin/main || true
+          cp /tmp/diag.txt diag-v85.txt || true
+          git add -f diag-v85.txt || true
+          git -c user.name=Danilo0071 -c user.email=daniloemanueldasilva078872@gmail.com commit -q -m "diag v85 (codigo $codigo)" || true
+          git push -f origin HEAD:buffy/diag-v85 || true
+          exit $codigo
