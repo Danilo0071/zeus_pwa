@@ -147,6 +147,7 @@ __all__ = [
     "ORIGENS",
     "MIMES_PERMITIDOS",
     "gerar_job_id",
+    "chave_dedupe_ponte",
     "validar_pedido",
     "validar_veredito",
     "deve_escalar",
@@ -174,6 +175,12 @@ VERSAO_PROTOCOLO = 1
 
 TIMEOUT_SEG = 1800            # 30 min: job sem resultado expira
 INTERVALO_CHECAGEM_SEG = 120  # bot: verificar resultados 1x/2 min
+# Dedupe de GERACAO (Danilo 21/12 19:53 — job repetido custa token e
+# nao cria entrada): nao_execucao mesmo simbolo+gate 15 min;
+# vigia_sugestao mesmo leque+candidato sem mudanca material 10 min.
+# Entrada/saida/fechamento/swap/hold NUNCA sao deduplicados.
+DEDUPE_NAO_EXECUCAO_SEG = 900
+DEDUPE_VIGIA_SEG = 600
 MAX_BYTES_MIDIA = 50 * 1024 * 1024   # limite do Telegram p/ envio
 MAX_BYTES_FOTO = 10 * 1024 * 1024    # foto de entrada (Telegram: <= 10 MB)
 MAX_PENDENTES_POR_CHAT = 5    # fila cheia: recusar com honestidade
@@ -250,6 +257,63 @@ def gerar_job_id(agora=None, prefixo="PM"):
 def _chave_dedup(tipo, origem, chat_id, pedido):
     base = "%s|%s|%s|%s" % (tipo, origem, chat_id, _normalizar_pedido(pedido))
     return hashlib.sha1(base.encode("utf-8")).hexdigest()[:16]
+
+
+def chave_dedupe_ponte(tipo, dados):
+    """Chave canonica de dedupe de GERACAO + janela (seg), ou None.
+
+    So dois tipos deduplicam (Danilo 21/12 19:53):
+    - ``evento_trade`` com ``dados.tipo/evento == "nao_execucao"``:
+      mesmo simbolo+gate por 15 min (seq/ts/preco fora da chave —
+      era o que fazia cada repeticao virar job novo).
+    - ``vigia_sugestao``: mesmo leque + mesmos candidatos (par, lado,
+      score, vol em degraus de 0,5x, zona em 3 algarismos) por
+      10 min; mudanca material de score/zona/vol muda a chave e o
+      job novo sai na hora.
+    Entrada, saida, fechamento, swap, hold_escolha e qualquer outro
+    evento_trade devolvem None: nunca deduplicados. Nunca levanta.
+    """
+    try:
+        if not isinstance(dados, dict):
+            return None
+        if tipo == "evento_trade":
+            evento = str(dados.get("tipo") or dados.get("evento") or "")
+            if evento != "nao_execucao":
+                return None
+            simbolo = str(dados.get("simbolo") or dados.get("par") or "")
+            gate = str(dados.get("gate") or dados.get("portao") or "")
+            if not simbolo or not gate:
+                return None
+            return ("dedupe:nao_execucao:%s:%s" % (simbolo.upper(), gate),
+                    DEDUPE_NAO_EXECUCAO_SEG)
+        if tipo == "vigia_sugestao":
+            leque = sorted(str(p).upper() for p in (dados.get("leque")
+                                                     or []))
+            partes = []
+            for cand in (dados.get("candidatos") or [])[:3]:
+                if not isinstance(cand, dict):
+                    continue
+                try:
+                    vol = round(float(cand.get("vol_ratio") or 0) * 2) / 2.0
+                except (TypeError, ValueError):
+                    vol = 0.0
+                plano = cand.get("plano_sugerido") or {}
+                try:
+                    zona = "%.3g" % float(plano.get("zona_min") or 0)
+                except (TypeError, ValueError):
+                    zona = "0"
+                partes.append("%s:%s:%s:%.1f:%s" % (
+                    str(cand.get("par") or "").upper(),
+                    str(cand.get("lado") or "").upper(),
+                    cand.get("score_tecnico"), vol, zona))
+            if not partes:
+                return None
+            return ("dedupe:vigia:%s|%s|%s" % (
+                str(dados.get("motivo_tipo") or ""), ",".join(leque),
+                ";".join(partes)), DEDUPE_VIGIA_SEG)
+    except Exception:
+        return None
+    return None
 
 
 def validar_pedido(tipo, pedido, foto_bytes=None, foto_mime=None,
@@ -777,7 +841,7 @@ def deve_escalar(res_skill):
 
 
 def buscar_duplicado_duravel(pendentes, tipo, origem, chat_id, pedido,
-                             agora=None, chave_decisao=None):
+                             agora=None, chave_decisao=None, janela=None):
     """Job pendente DURAVEL com mesmo (tipo, origem, chat_id, pedido)
     dentro de 30 min, ou None.
 
@@ -812,7 +876,8 @@ def buscar_duplicado_duravel(pendentes, tipo, origem, chat_id, pedido,
             if criado is None:
                 continue
             criado_f = float(criado)
-            if criado_f > 0 and (ts - criado_f) <= TIMEOUT_SEG:
+            limite = float(janela) if janela else TIMEOUT_SEG
+            if criado_f > 0 and (ts - criado_f) <= limite:
                 return job
         except Exception:
             continue
@@ -876,12 +941,21 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
         return {"ok": False, "job_id": None, "duplicado": False,
                 "erro": "sem acesso ao GitHub neste host"}
 
-    if chave_decisao is not None:
+    # Dedupe de geracao (21/12 19:53): chave canonica derivada dos
+    # dados vence a do chamador (que trazia seq/ts/bucket de tempo e
+    # nunca repetia). So nao_execucao e vigia_sugestao; o resto do
+    # trade segue exatamente como antes.
+    _dedupe = chave_dedupe_ponte(tipo, dados) if eh_trade else None
+    janela_dedupe = TIMEOUT_SEG
+    if _dedupe is not None:
+        chave_decisao, janela_dedupe = _dedupe
+        chave = "trade:%s" % chave_decisao
+    elif chave_decisao is not None:
         chave = chave or "trade:%s" % str(chave_decisao)
     else:
         chave = chave or _chave_dedup(tipo, origem, chat_id, pedido)
     anterior = _REGISTRO_ENVIADOS.get(chave)
-    if anterior and (ts - anterior[1]) <= TIMEOUT_SEG:
+    if anterior and (ts - anterior[1]) <= janela_dedupe:
         return {"ok": True, "job_id": anterior[0], "duplicado": True,
                 "erro": None}
     # N2: dedup duravel — a lista de pendentes sobrevive ao restart,
@@ -893,7 +967,8 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
     if pendentes is not None:
         _dup = buscar_duplicado_duravel(pendentes, tipo, origem, chat_id,
                                         pedido, ts,
-                                        chave_decisao=chave_decisao)
+                                        chave_decisao=chave_decisao,
+                                        janela=janela_dedupe)
         if _dup is not None:
             try:
                 _dup_ts = float(_dup.get("criado_ts") or 0)
