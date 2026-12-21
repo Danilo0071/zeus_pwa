@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-104757-AAF6",
+  "criado_em": "2026-12-21T10:47:57-03:00",
+  "criado_ts": 1797860877.8422215,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XRPUSDT #34 1797860877",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XRPUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: XRPUSDT (armar plano na zona atual): SELL LINKUSDT preco_demo 7.695 zona 7.74-7.8 dist +0.58% | SELL DOGEUSDT preco_demo 0.04773 zona 0.048",
+  "dados": {
+    "preco": null,
+    "simbolo": "XRPUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: XRPUSDT (armar plano na zona atual): SELL LINKUSDT preco_demo 7.695 zona 7.74-7.8 dist +0.58% | SELL DOGEUSDT preco_demo 0.04773 zona 0.0483-0.04845 dist +1.19%",
+    "job_id": "PLANO-XRPUSDT-1797860861",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797860877,
+    "seq": 34
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
