@@ -61,3 +61,45 @@ def test_grande_anomalia_libera_e_rr_abaixo_barra():
 def test_vol_085_playbook_intacto():
     ok, mot, _ = z.avaliar_plano(_plano(), 348.7, 0.59, 0.0, 0.10)
     assert not ok and "volume" in mot
+
+
+def _cand(par="TAUSDT", **kw):
+    c = {"par": par, "lado": "SELL", "preco": 0.10, "score_tecnico": -3,
+         "vol_ratio": 1.2, "funding_pct": 0.01, "stop_pct": 1.5,
+         "tp_pct": 2.66, "variacao_24h_pct": 2.0, "rsi": 60,
+         "ema200_dist_pct": 1.0}
+    c.update(kw)
+    return c
+
+
+def test_caca_calendario_unlock_vence():
+    plano, mot = z.escolher_caca_a_mais(
+        [_cand(), _cand("FILUSDT", score_tecnico=-2)],
+        calendario={"TAUSDT": {"tipo": "unlock"}})
+    assert plano["par"] == "TAUSDT" and plano["balcao"] == "grande"
+    assert plano["catalisador"] is True and "calendario:unlock" in mot
+    assert plano["zona_min"] < 0.10 < plano["zona_max"]
+
+
+def test_caca_anomalia_e_fallback():
+    plano, mot = z.escolher_caca_a_mais([_cand(vol_5m_ratio=6.0, oi_var_1h_pct=7.0)])
+    assert plano["anomalia"] is True and "anomalia" in mot
+    plano2, mot2 = z.escolher_caca_a_mais([_cand()])
+    assert plano2["fallback_caca"] is True and "fallback" in mot2
+    ok, m, rr = z.avaliar_plano(
+        z.carregar_planos_exec({"planos": [dict(
+            plano2, margem_pct=plano2["margem_max_pct"]) ]})[0],
+        0.10, 1.2, 0.01, 0.10, score=-3)
+    assert ok and rr >= 1.6 - 1e-9, m
+
+
+def test_caca_nao_forca_lixo():
+    plano, mot = z.escolher_caca_a_mais([_cand(tp_pct=2.0), _cand("XUSDT", vol_ratio=0.5)])
+    assert plano is None and "nao forcar lixo" in mot
+
+
+def test_reconciliar_arma_um_grande():
+    finais, acoes = z.reconciliar_planos(
+        [], [_cand(evento_calendario="listing")], precos={"TAUSDT": 0.10},
+        vagas_livres=1, calendario={"TAUSDT": {"tipo": "listing"}})
+    assert any(p.get("balcao") == "grande" for p in finais), acoes
