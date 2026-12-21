@@ -1,0 +1,30 @@
+{
+  "job_id": "PT-20261221-160501-249D",
+  "criado_em": "2026-12-21T16:05:01-03:00",
+  "criado_ts": 1797879901.622,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZILUSDT #29 1797879901",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZILUSDT): Grupo VETOU SELL ZILUSDT: dimensionamento: Margem total estouraria: 107.03 + 228.95 USDT > 5% do saldo (234.30).",
+  "dados": {
+    "margem_max_pct": 5.0,
+    "stop_pct": 0.6,
+    "tp_pct": 1.35,
+    "preco": 0.000837,
+    "simbolo": "ZILUSDT",
+    "lado": "SELL",
+    "gate": "grupo_veto",
+    "motivo": "Grupo VETOU SELL ZILUSDT: dimensionamento: Margem total estouraria: 107.03 + 228.95 USDT > 5% do saldo (234.30).",
+    "job_id": "PLANO-ZILUSDT-1797879875",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797879901,
+    "seq": 29
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
