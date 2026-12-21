@@ -220,5 +220,112 @@ class TestDezCasosDaToqiNaRotaReal(unittest.TestCase):
                 self.assertFalse(ze.eh_generico(resp), (frase, resp))
 
 
+# Busca web de teste: dois lojas/opcoes e a fonte. Nada de rede.
+ACHADO_LOCAL = (
+    "Joalheria Ouro Real, centro de Ipatinga: alianca de ouro 18k a partir "
+    "de R$ 1.190, em ate 10 vezes sem juros. Outra opcao: Joalheria Central, "
+    "12 vezes com juros de 1,99 por cento. FONTE: exemplo.com.br")
+
+
+class TestPesquisaLocalNaRotaReal(unittest.TestCase):
+    """Reprovacao do Danilo (21/12 09:36): pedido de pesquisa de preco
+    local tem que ser entendido e respondido com fonte, sem menu."""
+
+    # a frase exata do Danilo + 4 variantes do jeito dele
+    FRASES = (
+        ("Faz uma varredura pra mim de preço em Ipatinga de joalheria, é onde "
+         "divide mais vezes com menos juros pra comprar uma aliança de ouro"),
+        ("faz uma varredura pra mim de preco em ipatinga de joalheria onde "
+         "divide mais vezes com menos juros pra comprar uma alianca de ouro"),
+        ("me vê aí onde tem joaleria em Ipatinga que parcela em mais vezes "
+         "com juros menor pra comprar aliança de ouro"),
+        ("pesquisa onde comprar aliança de ouro em Ipatinga parcelando no "
+         "maior número de vezes"),
+        ("quanto custa aliança de ouro em Ipatinga parcelada?"),
+    )
+
+    def setUp(self):
+        self.mem = _Memoria()
+        self.chamadas = []
+        self.buscas = []
+        ze._ESTADOS.clear()
+        ze._LICOES["ts"] = 0.0
+        ze._LICOES["dados"] = {"licoes": []}
+
+        def llm(_p):
+            self.chamadas.append("llm")
+            return "Resposta de modelo para o teste."
+
+        def busca(consulta):
+            self.buscas.append(consulta)
+            return ACHADO_LOCAL
+
+        ze.instalar({
+            "b2_salvar": self.mem.salvar,
+            "b2_baixar": self.mem.ler,
+            "chamar_groq": llm,
+            "chamar_gemini": llm,
+            "chamar_claude": llm,
+            "chamar_openrouter": llm,
+            "chamar_mistral": llm,
+            "buscar_web": busca,
+            "consultar_saldo": lambda: {"saldo": 100.0, "pnl": 0.0},
+            "datetime": datetime,
+            "timezone": timezone,
+            "timedelta": timedelta,
+        })
+
+    def tearDown(self):
+        ze._G.clear()
+        ze._ESTADOS.clear()
+        ze._LICOES["ts"] = 0.0
+        ze._LICOES["dados"] = {"licoes": []}
+
+    def _responder(self, frase, chat):
+        self.chamadas.clear()
+        self.buscas.clear()
+        return ze.responder(frase, chat_id=chat)
+
+    def test_frase_exata_e_variantes_na_rota_real(self):
+        for i, frase in enumerate(self.FRASES):
+            with self.subTest(frase=frase):
+                r = ze.classificar(frase)
+                self.assertEqual(r["intencao"], "pesquisa_local", (frase, r))
+                self.assertEqual(r["entidades"]["lugar"], "Ipatinga", (frase, r))
+                self.assertIn("ipatinga", r["entidades"]["consulta_pesquisa"].lower())
+                resp = self._responder(frase, chat="local-%d" % i)
+                self.assertTrue(self.buscas, (frase, resp))
+                self.assertIn("ipatinga", self.buscas[0].lower())
+                self.assertNotIn("llm", self.chamadas, (frase, resp))
+                self.assertNotIn("Nao consegui interpretar", resp)
+                self.assertNotIn("1)", resp)
+                self.assertNotIn("2)", resp)
+                self.assertIn("fonte", resp.lower())
+                self.assertIn("exemplo.com.br", resp)
+                self.assertIn("Joalheria Ouro Real", resp)
+                self.assertLessEqual(len(resp), 400, resp)
+                self.assertFalse(ze.eh_generico(resp), resp)
+
+    def test_negacao_de_pesquisa_local_nao_busca(self):
+        frase = "Não quero pesquisar preço de aliança em Ipatinga."
+        r = ze.classificar(frase)
+        self.assertEqual(r["intencao"], "negacao")
+        self.assertEqual(r["entidades"]["negada"], "pesquisa_local")
+        resp = self._responder(frase, chat="local-neg")
+        self.assertEqual(self.buscas, [])
+        self.assertIn("Nao vou pesquisar", resp)
+
+    def test_servidor_executa_a_mesma_intencao(self):
+        src = _ler("agentes/zeus_app_servidor.py")
+        self.assertIn('"pesquisa_local"', src)
+        self.assertIn("_ze_resposta_local", src)
+        self.assertIn("consulta_pesquisa_local as _ze_consulta_local", src)
+
+    def test_painel_mostra_tres_vagas(self):
+        js = _ler("zeus-app-fix.js")
+        self.assertIn("de 3 vagas", js)
+        self.assertNotIn("de 2 posições", js)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

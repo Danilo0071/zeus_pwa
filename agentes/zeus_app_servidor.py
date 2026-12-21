@@ -2234,13 +2234,14 @@ _FERRAMENTAS_V83 = (
     {"nome": "google", "descricao": "email/agenda", "parametros": ["consulta"], "login": "oauth_oficial_uma_vez"},
     {"nome": "slack", "descricao": "mensagem equipe #zeus", "parametros": ["consulta"], "login": "oauth_oficial_uma_vez"},
     {"nome": "busca", "descricao": "web geral com fonte", "parametros": ["consulta"], "login": "nenhum"},
+    {"nome": "pesquisa_local", "descricao": "preco/loja/servico num lugar, com fonte", "parametros": ["lugar", "produto", "consulta_pesquisa"], "login": "nenhum"},
     {"nome": "identidade", "descricao": "quem e Zeus/Danilo, sem web", "parametros": ["alvo"], "login": "nenhum"},
     {"nome": "hora", "descricao": "hora/data America/Sao_Paulo", "parametros": [], "login": "nenhum"},
     {"nome": "conversa", "descricao": "conversa natural com contexto", "parametros": [], "login": "nenhum"},
 )
 _INTENCOES_V83 = ("clima","noticia","trade","tiktok","spotify",
-    "identidade","conversa","busca","clarificacao","github",
-    "google","slack","hora")
+    "identidade","conversa","busca","pesquisa_local","clarificacao",
+    "github","google","slack","hora")
 
 # v85: entendimento natural compartilhado com o bot do Telegram.
 # O servidor usa o mesmo modulo como primeira passada local (soma de
@@ -2249,11 +2250,15 @@ try:
     from zeus_entendimento import (classificar as _ze_classificar,
                                    para_v83 as _ze_para_v83,
                                    EstadoDialogo as _ZeEstado,
+                                   consulta_pesquisa_local as _ze_consulta_local,
+                                   resposta_pesquisa_local as _ze_resposta_local,
                                    VERSAO as _ZE_VERSAO)
     _ZE = True
 except Exception:
     _ZE = False
     _ZE_VERSAO = ""
+    _ze_consulta_local = None
+    _ze_resposta_local = None
 _ZE_ESTADO_SERVIDOR = {}
 
 
@@ -2667,6 +2672,19 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
                     "fonte": "web"}
         return {"resposta": "Busquei e as fontes nao responderam agora, Danilo. Nao vou inventar.",
                 "acao": "erro_busca", "fonte": "erro_busca"}
+    if ferramenta == "pesquisa_local":
+        consulta = ((_ze_consulta_local(ent, t) if _ze_consulta_local else "")
+                    or ent.get("consulta") or t)
+        web, _e = _buscar_web_diag(consulta)
+        if web:
+            resp = (_ze_resposta_local(ent, web) if _ze_resposta_local else "")
+            return {"resposta": resp or _estilo_zeus(web, consulta),
+                    "acao": "pesquisa_local", "fonte": "web"}
+        lugar = str(ent.get("lugar") or "").strip() or "ai"
+        return {"resposta": ("Procurei preco em " + lugar + ", Danilo, e as "
+                             "fontes nao responderam agora. Nao vou inventar "
+                             "valor. Me pergunta de novo em um minuto."),
+                "acao": "erro_pesquisa_local", "fonte": "erro_pesquisa_local"}
     resp = interp.get("resposta_conversa") or ""
     if not resp and time.time() >= _LLM_FALHA_ATE[0]:
         resp, _e = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
