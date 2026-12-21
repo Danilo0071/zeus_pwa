@@ -208,3 +208,42 @@ class TestControleDoTrade(unittest.TestCase):
         licoes = ze.carregar_licoes(ze._MemoriaB2()).get("licoes") or []
         self.assertEqual(len(licoes), 1)
         self.assertEqual(licoes[0]["intencao"], "memoria_salvar")
+
+
+class SessaoDoServidor(unittest.TestCase):
+    """Revisao do Toqi 21/12 05:26Z: identidade e limite do estado no
+    servidor. A chave vem do token autenticado (servidor), nunca de um
+    balde \"app\" compartilhado, e o limite descarta so a mais antiga."""
+
+    def setUp(self):
+        import zeus_app_servidor as srv
+        self.srv = srv
+        srv._ZE_ESTADO_SERVIDOR.clear()
+
+    def tearDown(self):
+        self.srv._ZE_ESTADO_SERVIDOR.clear()
+
+    def test_sem_identidade_nao_guarda_nada(self):
+        self.srv._entendimento_local_v84("como ta o tempo amanha", {})
+        self.assertEqual(dict(self.srv._ZE_ESTADO_SERVIDOR), {})
+
+    def test_identidades_diferentes_nao_se_misturam(self):
+        self.srv._entendimento_local_v84("como ta o tempo amanha", {"sessao": "a"})
+        self.srv._entendimento_local_v84("como ta o tempo amanha", {"sessao": "b"})
+        self.assertEqual(sorted(self.srv._ZE_ESTADO_SERVIDOR), ["a", "b"])
+
+    def test_limite_descarta_so_a_mais_antiga(self):
+        for i in range(25):
+            self.srv._entendimento_local_v84("como ta o tempo amanha",
+                                             {"sessao": "s%d" % i})
+        chaves = list(self.srv._ZE_ESTADO_SERVIDOR)
+        self.assertEqual(len(chaves), 20)
+        self.assertEqual(chaves[0], "s5")
+        self.assertEqual(chaves[-1], "s24")
+
+    def test_chave_da_sessao_vem_do_token(self):
+        a = self.srv._sessao_servidor("token-a")
+        self.assertEqual(a, self.srv._sessao_servidor("token-a"))
+        self.assertNotEqual(a, self.srv._sessao_servidor("token-b"))
+        self.assertEqual(self.srv._sessao_servidor(""), "")
+        self.assertNotIn("token-a", a)

@@ -2330,15 +2330,23 @@ def _entendimento_local_v84(texto, contexto=None):
     # contexto). So assume com confianca alta; o resto segue no v84.
     if _ZE:
         try:
-            # Estado por sessao (sessao/aparelho quando existir), nunca um
-            # balde global para todo mundo. Limite evita crescer sem fim.
-            chave = str(ctx.get("sessao") or ctx.get("aparelho") or "app")[:40]
-            if len(_ZE_ESTADO_SERVIDOR) > 20 and chave not in _ZE_ESTADO_SERVIDOR:
-                _ZE_ESTADO_SERVIDOR.clear()
-            est = _ZE_ESTADO_SERVIDOR.get(chave)
-            if est is None:
-                est = _ZeEstado()
+            # Estado por identidade (sessao emitida pelo servidor), nunca um
+            # balde global para todo mundo. Sem identidade: turno sem
+            # persistencia (nao guarda nada, nao le historia de ninguem).
+            # Acima do limite sai so a chave mais antiga, nunca todas.
+            chave = str(ctx.get("sessao") or "").strip()[:80]
+            if chave:
+                if chave not in _ZE_ESTADO_SERVIDOR and len(_ZE_ESTADO_SERVIDOR) >= 20:
+                    try:
+                        _ZE_ESTADO_SERVIDOR.pop(next(iter(_ZE_ESTADO_SERVIDOR)))
+                    except Exception:
+                        pass
+                est = _ZE_ESTADO_SERVIDOR.pop(chave, None)
+                if est is None:
+                    est = _ZeEstado()
                 _ZE_ESTADO_SERVIDOR[chave] = est
+            else:
+                est = _ZeEstado()
             if not est.turnos and ctx.get("topico"):
                 est.topico = _sem_acento(str(ctx.get("topico")))[:40]
             r85 = _ze_classificar(t, est)
@@ -2843,6 +2851,18 @@ CODIGO_MAX_TENTATIVAS = 5
 def _hash(valor):
     return hashlib.sha256(str(valor).encode()).hexdigest()
 
+def _sessao_servidor(token_header, dica=""):
+    """Identidade da sessao EMITIDA PELO SERVIDOR (revisao do Toqi, 21/12).
+    Deriva do token apresentado no pedido autenticado; o cliente nao
+    escolhe a chave. Sem token valido, string vazia = turno sem
+    persistencia. O token nunca aparece: so um prefixo do hash."""
+    t = str(token_header or "").strip()
+    if not t:
+        return ""
+    base = "zeus-sessao|" + _hash(t)[:12]
+    d = str(dica or "").strip()[:24]
+    return base + ("|" + d if d else "")
+
 def _arquivo_tokens():
     return os.getenv("ZEUS_APP_TOKENS_FILE", "").strip() or os.path.join(
         os.path.expanduser("~"), ".zeus_app_tokens.json")
@@ -2936,6 +2956,14 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             self.send_response(204); self._cors(); self.end_headers()
         def _auth(self):
             return token_valido(self.headers.get("X-Zeus-Token"), token)
+        def _contexto(self, dados):
+            """Contexto do pedido com a sessao que o SERVIDOR emite. O que
+            o cliente manda em "sessao" nao vale como identidade: so o
+            token autenticado forma a chave do estado."""
+            ctx = dados.get("contexto")
+            ctx = dict(ctx) if isinstance(ctx, dict) else {}
+            ctx["sessao"] = _sessao_servidor(self.headers.get("X-Zeus-Token"))
+            return ctx
         def _json(self, obj, code=200):
             out = json.dumps(obj).encode()
             self.send_response(code); self._cors()
@@ -3059,8 +3087,10 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                       str(dados.get("detalhe", ""))[:80]), flush=True)
                 return self._json({"ok": True})
             if self.path == "/conversa":
-                return self._json(entender_e_executar(dados.get("texto", ""), dados.get("contexto"), spotify_comando))
-            return self._json(entender_e_executar(dados.get("texto", ""), dados.get("contexto"), spotify_comando))
+                return self._json(entender_e_executar(dados.get("texto", ""),
+                                                      self._contexto(dados), spotify_comando))
+            return self._json(entender_e_executar(dados.get("texto", ""),
+                                                  self._contexto(dados), spotify_comando))
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
     return srv
