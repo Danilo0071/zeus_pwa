@@ -89,7 +89,7 @@ RESUMO_LLM_MAX = 600
 # dado, nao logica duplicada: 2 vagas do grupo, sem ancora fixa (P1),
 # legado sem a chave; formato antigo migra em leitura).
 LEQUE_LEGADO = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT")
-LEQUE_MAX_MOEDAS = 2
+LEQUE_MAX_MOEDAS = 3  # Danilo 21/12: 2 pinga + 1 grande exclusiva
 
 # Limiares do catalogo do monitor (monitor L156-163) — usados SO para
 # montar o snapshot / detectar swing em resolucao 15m; a decisao do

@@ -323,7 +323,7 @@ TIPOS_ALTO_IMPACTO = ("queima_token", "seguranca", "vazamento_dados",
 # mercado, escolhidas/rotacionadas pelo grupo; qualquer par pode ocupar
 # qualquer vaga, inclusive o BTC. No maximo 2 moedas.
 LEQUE_LEGADO = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT")
-LEQUE_MAX_MOEDAS = 2
+LEQUE_MAX_MOEDAS = 3  # Danilo 21/12: 2 pinga + 1 grande exclusiva
 LEQUE_HISTORICO_MAX = 50
 ALERTAS_ENVIADOS_MAX = 200
 GATILHOS_BOATO_AVALIADOS_MAX = 200
@@ -946,10 +946,11 @@ def leque_resumo(dados):
         return "vagas do grupo desconhecidas — B2 ilegível"
     pares = leque_pares(dados)
     if len(pares) > 1:
-        return "%s + %s (2 vagas do grupo)" % (pares[0], pares[1])
+        return "%s (%d vagas do grupo: 2 pinga + 1 grande exclusiva)" % (
+            " + ".join(pares), len(pares))
     if len(pares) == 1:
-        return "%s (1 vaga; outra vazia)" % pares[0]
-    return "leque vazio (o grupo ainda nao escolheu as 2 vagas)"
+        return "%s (1 vaga; outras vazias)" % pares[0]
+    return "leque vazio (o grupo ainda nao escolheu as 3 vagas)"
 
 
 def definir_vaga(dados, par, motivo, agora=None, vaga=None, travar=None,
@@ -1018,9 +1019,9 @@ def definir_vaga(dados, par, motivo, agora=None, vaga=None, travar=None,
         try:
             idx = int(vaga)
         except (TypeError, ValueError):
-            return False, "vaga invalida: %r (0 ou 1)" % (vaga,)
+            return False, "vaga invalida: %r (0, 1 ou 2)" % (vaga,)
         if idx < 0 or idx >= LEQUE_MAX_MOEDAS:
-            return False, "vaga invalida: %r (0 ou 1)" % (vaga,)
+            return False, "vaga invalida: %r (0, 1 ou 2)" % (vaga,)
     anterior = vagas[idx] if idx < len(vagas) else None
     _prot = {str(x).upper() for x in (protegidos or [])}
     if (isinstance(anterior, dict)
@@ -2758,13 +2759,13 @@ def _autoteste():
                      "historico": []}}
             self.assertEqual(leque_pares(dados), ["FETUSDT", "NEARUSDT"])
             self.assertEqual(leque_resumo(dados),
-                             "FETUSDT + NEARUSDT (2 vagas do grupo)")
+                             "FETUSDT + NEARUSDT (2 vagas do grupo: 2 pinga + 1 grande exclusiva)")
             # 1 vaga: a outra esta vazia (nao e BTC por padrao).
             dados["leque"]["vagas"] = dados["leque"]["vagas"][:1]
             self.assertEqual(leque_resumo(dados), "FETUSDT (1 vaga; outra vazia)")
             # Leque vazio: o grupo ainda nao escolheu.
             self.assertEqual(leque_resumo({"leque": {"vagas": [], "historico": []}}),
-                             "leque vazio (o grupo ainda nao escolheu as 2 vagas)")
+                             "leque vazio (o grupo ainda nao escolheu as 3 vagas)")
             # Sem chave: vagas desconhecidas (nao o legado como escolha).
             self.assertEqual(leque_resumo({}),
                              "vagas do grupo desconhecidas — B2 ilegível")
@@ -2940,7 +2941,7 @@ def _autoteste():
                                    "registrado_ts": AGORA_TS - 3600}],
                      "boatos": []}
             texto = resumo_sentimento_24h(dados, AGORA)
-            self.assertIn("BTCUSDT + FETUSDT (2 vagas do grupo)", texto)
+            self.assertIn("BTCUSDT + FETUSDT (2 vagas do grupo: 2 pinga + 1 grande exclusiva)", texto)
             self.assertIn("Lançamento de IA", texto)
 
         # -- gatilho boato >=60% -> segunda vaga (esta PR) --

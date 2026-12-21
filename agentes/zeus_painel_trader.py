@@ -158,7 +158,7 @@ def _leque_vagas(leque):
                 _add(vagas, item.get("par"), item.get("motivo"))
             elif isinstance(item, str):
                 _add(vagas, item, None)
-        return vagas[:2]
+        return vagas[:3]  # Danilo 21/12: 3 vagas
     # Formato antigo: ancora vira vaga 1, segunda_vaga vira vaga 2.
     _add(vagas, leque.get("ancora"), "âncora antiga (migrada P1)")
     seg = leque.get("segunda_vaga")
@@ -166,7 +166,7 @@ def _leque_vagas(leque):
         _add(vagas, seg.get("par"), seg.get("motivo"))
     elif isinstance(seg, str):
         _add(vagas, seg, None)
-    return vagas[:2]
+    return vagas[:3]  # Danilo 21/12: 3 vagas
 
 
 def _leque_resumo(lq):
@@ -182,10 +182,11 @@ def _leque_resumo(lq):
     pares = [v.get("par") for v in (lq.get("vagas") or [])
              if isinstance(v, dict) and v.get("par")]
     if len(pares) > 1:
-        return "%s + %s (2 vagas do grupo)" % (pares[0], pares[1])
+        return "%s (%d vagas do grupo: 2 pinga + 1 grande exclusiva)" % (
+            " + ".join(pares), len(pares))
     if len(pares) == 1:
-        return "%s (1 vaga; outra vazia)" % pares[0]
-    return "leque vazio (o grupo ainda não escolheu as 2 vagas)"
+        return "%s (1 vaga; outras vazias)" % pares[0]
+    return "leque vazio (o grupo ainda não escolheu as 3 vagas)"
 
 
 def montar_bloco(estudos, vivo, historico, estado, agora=None, leitura=None):

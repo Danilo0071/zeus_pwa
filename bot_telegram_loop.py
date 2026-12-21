@@ -425,9 +425,9 @@ WATCHLIST_SYMBOLS = list(dict.fromkeys(
 WATCHLIST_MAX = max(1, min(12, int(os.getenv("WATCHLIST_MAX", "5"))))
 # Execução multi-par: abrir e gerir posições também nos ativos da watchlist (false = só BINANCE_SYMBOL, como antes)
 OPERAR_WATCHLIST = True  # opera BTC + os outros pares da watchlist, 1 posição por vez, no melhor sinal da varredura
-MAX_OPEN_POSITIONS = 2                         # até 2 posições simultâneas, sempre em pares DIFERENTES
+MAX_OPEN_POSITIONS = 3                         # Danilo 21/12: 3 vagas (2 pinga + 1 grande exclusiva), pares DIFERENTES
 MAX_POSICOES_ABERTAS = MAX_OPEN_POSITIONS
-MARGEM_TOTAL_MAX_PCT = 0.10 * MAX_OPEN_POSITIONS   # 10% de margem por trade x 2 posições = no máx. 20% do saldo
+MARGEM_TOTAL_MAX_PCT = 0.20   # FIXO 20% do saldo (Danilo 21/12): 3 vagas dividem o mesmo bolo, NAO 0,10x3=30%
 # Teto ABSOLUTO de margem total que um veredito valido da Muse pode autorizar (% do saldo — decisao
 # do Danilo 2026-12-10): so a Muse libera acima de 20%, ate 40%, quando a tendencia e muito boa.
 # O grupo segue em MARGEM_TOTAL_MAX_PCT (20%); nenhum outro caminho aceita acima de 20%.
@@ -4918,7 +4918,7 @@ def _fechamento_urgente(motivo):
     depois, saida 16:55). Urgente = mercado direto. QUICK_TP mantem maker."""
     return str(motivo or "").startswith(
         ("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS",
-         "STEP_TRAILING_TP", "BREAKEVEN_STOP"))
+         "STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP"))
 
 
 def _parcial_devida(pnl_liquido, stop_liquido, r_usdt, parcial_feita):
@@ -5669,6 +5669,14 @@ def vigiar_posicao_rapida(pos, simbolo=None):
 
         _buffer_entrega = _buffer_entrega_escada(pos)
         codigo = decidir_saida_degraus(pnl, stop_novo, r_usdt, _buffer_entrega)
+        # Danilo 21/12 pinga: bateu alvo liquido (US$2,50) (pnl ja desconta taxa
+        # entrada + saida estimada + funding) fecha JA, sem forcar lucro
+        # demais nem devolver; grande segue escada deixando correr.
+        _alvo_pinga = est.get(_k("alvo_liquido_usd", simbolo))
+        if (est.get(_k("entrada_balcao", simbolo)) == "pinga"
+                and _alvo_pinga and float(_alvo_pinga) > 0
+                and pnl >= float(_alvo_pinga)):
+            codigo = "PINGA_TP"
         ent_ts = float(est.get(_k("entrada_ts", simbolo)) or 0)
         if (not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
                 and time.time() - ent_ts >= MAX_HOLD_SEG):
@@ -5692,6 +5700,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 motivo = (f"FUNDING_SAIDA — funding contra {lado} a {_fi.get('hora_pct', 0.0):.3f}%/h "
                           f"(~{_fi.get('hora_usdt', 0.0):.2f} USDT/h = {_fi.get('hora_r', 0.0):.2f} R/h); "
                           f"saindo cedo antes do prejuízo (pnl líquido {pnl:+.4f})")
+            elif codigo == "PINGA_TP":
+                motivo = (f"PINGA_TP — alvo liquido US${float(_alvo_pinga):.2f} atingido "
+                          f"(pnl líquido {pnl:+.4f}); fecha e busca a proxima")
             elif codigo == "QUICK_TP":
                 motivo = f"QUICK_TP — teto de {QUICK_TP_CAP_USDT:.2f} USDT atingido (pnl líquido {pnl:+.4f})"
             else:
@@ -5756,7 +5767,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
     lado = saida_ctx["lado"]
     # Stop da escada/breakeven tocado: sai JA, sem consulta ao analista/
     # ponte (espera devolve lucro; XMR 15/12). Consulta segue p/ TIMEOUT/QUICK_TP.
-    if _SAIDA_MOD is not None and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP"):
+    if _SAIDA_MOD is not None and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP"):
         dec_saida = _seguro(_saida_consultar_analista, pos, simbolo, saida_ctx)
         if isinstance(dec_saida, dict) and dec_saida.get("acao") == "AGUARDANDO":
             return None  # ponte de trade: veredito da Muse a caminho; o poll aplica (ou o timeout sai como planejado)
@@ -8528,6 +8539,16 @@ def _trade_executar_entrada_aprovada(ctx):
             _cat = (sinal or {}).get("catalisador") is True or bool(ctx.get("catalisador"))
             _fator_tam = 0.5 if (_vr is not None and float(_vr) < VOL_RATIO_MIN and _cat) else 1.0
         qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")), fator_tamanho=_fator_tam)
+        # Danilo 21/12 geometria pinga: risco liquido max US$1,50 ->
+        # notional teto = risco/(stop+custo)%; margem dimensionada pelo
+        # risco, nunca maior. Grande sem teto novo.
+        if ctx.get("balcao") == "pinga" and ctx.get("risco_liquido_max_usd"):
+            _custo_est = _custo_total_taxas_pct(
+                acao, (sinal or {}).get("funding_pct"))
+            _notional_max = (float(ctx["risco_liquido_max_usd"]) * 100.0
+                             / max(stop_pct + _custo_est, 1e-9))
+            if preco and qtd_final * preco > _notional_max:
+                qtd_final = _notional_max / preco
     if qtd_final <= 0:
         decisao.update({"acao": "WAIT", "motivo": f"Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem ({LEVERAGE}x).", "tamanho": 0})
         _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "quantidade", decisao["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco})
@@ -8683,6 +8704,8 @@ def _trade_executar_entrada_aprovada(ctx):
                 _k("sl_pct", simbolo): stop_pct,
                 _k("stop_tp_origem", simbolo): stop_tp_origem,
                 _k("entrada_plano_manual", simbolo): bool(ctx.get("plano_manual")),  # auditoria: veredito x padrao_atr
+                _k("entrada_balcao", simbolo): ctx.get("balcao"),  # Danilo 21/12: pinga fecha +US$2,50 liq; grande corre
+                _k("alvo_liquido_usd", simbolo): ctx.get("alvo_liquido_usd"),
                 _k("risco_r_usdt", simbolo): round(abs(qtd_final) * preco * stop_pct / 100.0, 6) if stop_pct else None,  # escada §3: R efetivo da posicao (orcamento de risco em USDT)
                 _k("tp_pct", simbolo): tp_pct,
                 _k("pico_pct", simbolo): 0.0,
@@ -9355,6 +9378,9 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                    "margem_max_pct": plano["margem_max_pct"],
                    "catalisador": sinal.get("catalisador") is True or plano.get("catalisador") is True,
                    "plano_manual": _manual,
+                   "balcao": plano.get("balcao"),
+                   "alvo_liquido_usd": plano.get("alvo_liquido_usd"),
+                   "risco_liquido_max_usd": plano.get("risco_liquido_max_usd"),
                    "stop_tp_origem": "plano_armado"}
             _dec = _trade_executar_entrada_aprovada(ctx)
             if not (_dec or {}).get("tamanho"):

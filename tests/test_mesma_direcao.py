@@ -15,7 +15,7 @@ def _consts():
 def _default_mesma_direcao(monkey_env=None):
     # avalia o default real do codigo sem importar o bot (nao executa loop)
     expr = _consts()["MAX_MESMA_DIRECAO"]
-    env = {"os": os, "MAX_OPEN_POSITIONS": 2}
+    env = {"os": os, "MAX_OPEN_POSITIONS": 3}
     old = os.environ.pop("MAX_MESMA_DIRECAO", None)
     try:
         if monkey_env is not None:
@@ -32,14 +32,15 @@ def _bloqueia(abertas_mesma_direcao, limite):
 
 def test_default_igual_max_posicoes():
     c = _consts()
-    assert c["MAX_OPEN_POSITIONS"] == "2"
+    assert c["MAX_OPEN_POSITIONS"] == "3"  # Danilo 21/12: 2 pinga + 1 grande
     assert c["MAX_POSICOES_ABERTAS"] == "MAX_OPEN_POSITIONS"
-    assert _default_mesma_direcao() == 2
+    assert _default_mesma_direcao() == 3
 
-def test_segundo_long_permitido_terceiro_barrado():
+def test_terceiro_long_permitido_quarto_barrado():
     limite = _default_mesma_direcao()
-    assert not _bloqueia(1, limite)   # EUL LONG aberto -> FHE BUY entra (2a vaga)
-    assert _bloqueia(2, limite)       # 3o LONG barrado
+    assert not _bloqueia(1, limite)
+    assert not _bloqueia(2, limite)   # 3a vaga (grande) mesma direcao entra
+    assert _bloqueia(3, limite)       # 4o LONG barrado
 
 def test_travas_intactas():
     assert 'BINANCE_USE_DEMO = os.getenv("BINANCE_USE_DEMO", "true")' in SRC
