@@ -547,6 +547,13 @@ _G = {}
 _ESTADOS = {}
 _LICOES = {"ts": 0.0, "dados": {"licoes": []}}
 
+# Mutacao de controle (pausar/retomar) NUNCA sai de interpretacao: sempre
+# passa por confirmacao explicita do Danilo na mensagem seguinte.
+_CONTROLE = ("pausar_trade", "retomar_trade")
+
+_SIM = r"^(sim|s|confirmo|confirmado|pode|pode sim|manda|isso|claro|ok|beleza|vai|executa)[.!? ]*$"
+_NAO = r"^(nao|n|nao quero|cancela|cancelar|deixa|para|espera|depois)[.!? ]*$"
+
 ATALHOS = {
     "status trade": "trade", "relatorio": "relatorio",
     "estudos trade": "estudos", "ver estudos": "estudos",
@@ -674,16 +681,15 @@ def acao_do_bot(intencao, ent, texto):
         s = _d("consultar_saldo")()
         return ("Saldo %.2f e PnL %.2f na Demo agora." % (s["saldo"], s["pnl"])
                 if s else "Nao consegui ler a Binance Demo agora; nada foi alterado.")
+    # Controle de entradas: so executa depois de confirmacao explicita.
+    # Nunca zera pausa_ate nem perdas_seguidas: essas travas sao da gestao
+    # do bot, nao de uma frase classificada (revisao do Toqi, 21/12).
     if intencao == "pausar_trade":
         _G["_pausa_manual"] = True
         return ("Pausado. Nenhuma entrada nova; as posicoes abertas seguem "
                 "com stop e alvo. Fala 'volta o trade' quando quiser.")
     if intencao == "retomar_trade":
         _G["_pausa_manual"] = False
-        try:
-            _d("salvar_estado")(pausa_ate=0, perdas_seguidas=0)
-        except Exception:
-            pass
         return "Voltei. Entradas liberadas, do mesmo jeito de antes."
     if intencao == "relatorio":
         return _d("montar_relatorio_de_hora_em_hora")()
@@ -698,7 +704,16 @@ def acao_do_bot(intencao, ent, texto):
         return "Diario de trades:\n" + (_d("resumo_licoes_para_prompt")()
                                        or "Ainda sem trade fechado avaliado.")
     if intencao == "memoria_salvar":
-        return "Anotado, Danilo. Vou lembrar disso sem voce repetir."
+        salvo = False
+        try:
+            salvo = licao_salvar(_MemoriaB2(), texto, "memoria_salvar", ent, "")
+        except Exception:
+            salvo = False
+        if not salvo:
+            return ("Nao consegui gravar isso agora, Danilo. Nada foi perdido: "
+                    "me fala de novo em um minuto que eu guardo.")
+        _LICOES["ts"] = 0.0
+        return "Anotado e lido de volta, Danilo. Vou lembrar sem voce repetir."
     if intencao == "memoria_listar":
         licoes = (licoes_bot(forcar=True).get("licoes") or [])[-5:]
         if not licoes:
@@ -795,9 +810,37 @@ def responder(texto, chat_id=None):
             estado.registrar("user", t, atalho)
             estado.registrar("assistant", feito, atalho)
             return feito
+    # Confirmacao pendente de controle (pausar/retomar): decide aqui.
+    pendente = estado.pendencia if estado.pendencia in _CONTROLE else ""
+    if pendente:
+        n = normalizar(t)
+        if re.search(_SIM, n):
+            estado.pendencia = ""
+            feito = acao_do_bot(pendente, {}, t) or "Feito, Danilo."
+            estado.registrar("user", t, pendente)
+            estado.registrar("assistant", feito, pendente)
+            return feito
+        if re.search(_NAO, n):
+            estado.pendencia = ""
+            estado.registrar("user", t, "conversa")
+            return "Deixei como estava, Danilo. Nada mudou."
+        estado.registrar("user", t, pendente)
+        return ("Ainda esperando seu ok, Danilo: %s. Responde sim ou nao."
+                % ("pausar as entradas" if pendente == "pausar_trade"
+                   else "voltar as entradas"))
+
     interp = classificar(t, estado)
     estado.registrar("user", t, interp.get("intencao"))
     intencao = interp.get("intencao")
+    if intencao in _CONTROLE:
+        # interpretar nao autoriza: pede confirmacao e nao toca no controle.
+        estado.pendencia = intencao
+        resp = ("Isso mexe no trade, Danilo. Confirma que eu %s? "
+                "Responde sim ou nao." % ("pauso as entradas"
+                                          if intencao == "pausar_trade"
+                                          else "volto as entradas"))
+        estado.registrar("assistant", resp, "clarificacao")
+        return resp
     if intencao == "clarificacao":
         resp = interp.get("pergunta") or "Me fala um detalhe a mais, Danilo."
     elif intencao == "conversa":

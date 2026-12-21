@@ -2330,16 +2330,24 @@ def _entendimento_local_v84(texto, contexto=None):
     # contexto). So assume com confianca alta; o resto segue no v84.
     if _ZE:
         try:
-            est = _ZE_ESTADO_SERVIDOR.get("app")
+            # Estado por sessao (sessao/aparelho quando existir), nunca um
+            # balde global para todo mundo. Limite evita crescer sem fim.
+            chave = str(ctx.get("sessao") or ctx.get("aparelho") or "app")[:40]
+            if len(_ZE_ESTADO_SERVIDOR) > 20 and chave not in _ZE_ESTADO_SERVIDOR:
+                _ZE_ESTADO_SERVIDOR.clear()
+            est = _ZE_ESTADO_SERVIDOR.get(chave)
             if est is None:
                 est = _ZeEstado()
-                _ZE_ESTADO_SERVIDOR["app"] = est
+                _ZE_ESTADO_SERVIDOR[chave] = est
             if not est.turnos and ctx.get("topico"):
                 est.topico = _sem_acento(str(ctx.get("topico")))[:40]
             r85 = _ze_classificar(t, est)
             v83 = _ze_para_v83(r85, t)
+            # v85 so cobre sentido. Pausar/retomar o trade continua na
+            # regra antiga do servidor: interpretacao nao autoriza mutacao.
             if (v83 and float(r85.get("confianca") or 0) >= 0.75
-                    and r85.get("intencao") not in ("clarificacao", "conversa")):
+                    and r85.get("intencao") not in (
+                        "clarificacao", "conversa", "pausar_trade", "retomar_trade")):
                 est.registrar("user", t, r85.get("intencao"))
                 return _mk(v83["intencao"], 0.9, v83["entidades"], v83["plano"])
         except Exception:

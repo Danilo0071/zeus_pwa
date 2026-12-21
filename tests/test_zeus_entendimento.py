@@ -159,3 +159,52 @@ class TestLicao(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestControleDoTrade(unittest.TestCase):
+    """Interpretacao nao autoriza mutacao de controle (revisao do Toqi)."""
+
+    def setUp(self):
+        self.estado_salvo = []
+        self.mem = {}
+        ze._ESTADOS.clear()
+        ze._LICOES["ts"] = 0.0
+        ze._LICOES["dados"] = {"licoes": []}
+        ze.instalar({
+            "consultar_saldo": lambda: {"saldo": 100.0, "pnl": 0.0},
+            "salvar_estado": lambda **kw: self.estado_salvo.append(kw) or True,
+            "b2_salvar": lambda chave, obj: self.mem.__setitem__(chave, obj) or True,
+            "b2_baixar": lambda chave, usar_cache=False: self.mem.get(chave),
+            "chamar_groq": lambda p: "resposta do modelo",
+        })
+
+    def test_pausar_pede_confirmacao_e_nao_mexe(self):
+        r = ze.responder("pausa o trade agora", "chat-1")
+        self.assertIn("Confirma", r)
+        self.assertNotIn("_pausa_manual", ze._G)
+        r2 = ze.responder("sim", "chat-1")
+        self.assertTrue(ze._G.get("_pausa_manual"))
+        self.assertIn("Pausado", r2)
+
+    def test_retomar_nao_zera_travas_do_bot(self):
+        ze._G["_pausa_manual"] = True
+        r = ze.responder("volta o trade", "chat-2")
+        self.assertIn("Confirma", r)
+        self.assertTrue(ze._G.get("_pausa_manual"))
+        ze.responder("sim", "chat-2")
+        self.assertFalse(ze._G.get("_pausa_manual"))
+        self.assertEqual(self.estado_salvo, [])
+
+    def test_negacao_deixa_tudo_como_estava(self):
+        ze._G["_pausa_manual"] = True
+        ze.responder("pausa o trade", "chat-3")
+        r = ze.responder("nao", "chat-3")
+        self.assertTrue(ze._G.get("_pausa_manual"))
+        self.assertIn("Nada mudou", r)
+
+    def test_memoria_salvar_grava_de_verdade(self):
+        r = ze.responder("anota que eu gosto de cafe sem acucar", "chat-4")
+        self.assertIn("Anotado", r)
+        licoes = ze.carregar_licoes(ze._MemoriaB2()).get("licoes") or []
+        self.assertEqual(len(licoes), 1)
+        self.assertEqual(licoes[0]["intencao"], "memoria_salvar")
