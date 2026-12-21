@@ -1084,7 +1084,11 @@ def carregar_planos(bruto, agora=None):
                  "zona_max": zmax,
                  "motivo": str(item.get("motivo") or "")[:200],
                  "expira_em": expira,
-                 "catalisador": item.get("catalisador") is True}
+                 "catalisador": item.get("catalisador") is True,
+                 "balcao": item.get("balcao") if item.get("balcao") in ("pinga", "grande") else None,
+                 "anomalia": item.get("anomalia") is True,
+                 "fallback_caca": item.get("fallback_caca") is True,
+                 "caca_8h": item.get("caca_8h") is True}
         # Preserva execucao (antes descartava: plano que passava pelo
         # vigia perdia stop/tp/margem e morria no carregar_planos_exec).
         if item.get("tp_pct") is None and item.get("alvo_pct") is not None:
@@ -1281,6 +1285,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             alvos.append(par)
     mov_por_par = {m["par"]: m for m in universo}
     candidatos = []
+    pool_caca = []  # 3a vaga A+: RR>=1,45, gates finais em zeus_plano_exec
     preco_por_par = {}
     mira = []
     mudancas = []
@@ -1401,6 +1406,15 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
         rr_liq, stop_pct, tp_pct = _rr_estrutural(lado, analise)
         cat = cat_por_par.get(par)
         cat_forte = bool(cat and cat["forte"] and cat["lado"] in (None, lado))
+        if (abs(score) >= VARREDURA_SCORE_MIN and not adverso and not esticado
+                and vol_ratio is not None and vol_ratio >= VARREDURA_VOL_RATIO_MIN
+                and rr_liq is not None and rr_liq >= 1.45):
+            pool_caca.append({"par": par, "lado": lado, "preco": analise.get("preco"),
+                "score_tecnico": score, "vol_ratio": vol_ratio,
+                "funding_pct": funding, "stop_pct": stop_pct, "tp_pct": tp_pct,
+                "variacao_24h_pct": mov.get("variacao_24h_pct"),
+                "rsi_15m": rsi, "ema200_dist_pct": dist200,
+                "catalisador": {"forte": True} if cat_forte else None})
         if (abs(score) >= VARREDURA_SCORE_MIN
                 and (variacao >= VARREDURA_MOV_24H_MIN_PCT or cat_forte)
                 and not adverso
@@ -1489,8 +1503,38 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     # ROLLBACK 15/12 (Danilo 19/12 23:33): auto-arme/auto-replanejo
     # DESLIGADO. Plano so nasce manual/ponte validado; candidato do
     # vigia vira sugestao p/ veredito, nunca plano executavel sozinho.
+    # Danilo 21/12 16:44: auto-plano das 2 vagas segue DESLIGADO
+    # (playbook 15/12); SO a 3a vaga caca A+ arma aqui. Relogio 8h na
+    # memoria do bot: sem plano grande armado, conta; armou, reseta.
     planos_finais_auto, acoes_auto = [], [{"acao": "auto_desligado_rollback_1512", "par": None,
                        "motivo": "auto-planos fora do codigo lucrativo de 15/12"}]
+    try:
+        from zeus_plano_exec import escolher_caca_a_mais as _caca
+    except Exception:
+        try:
+            from agentes.zeus_plano_exec import escolher_caca_a_mais as _caca
+        except Exception:
+            _caca = None
+    tem_grande = any(pl.get("balcao") == "grande" for pl in planos_limpos)
+    if tem_grande or vagas_livres <= 0:
+        mem.pop("caca_grande_desde_ts", None)
+    elif _caca is not None:
+        desde = mem.get("caca_grande_desde_ts")
+        if not isinstance(desde, (int, float)):
+            desde = agora_ts; mem["caca_grande_desde_ts"] = desde
+        horas = max(0.0, (agora_ts - desde) / 3600.0)
+        ja = {pl["par"] for pl in planos_limpos} | set(abertos or [])
+        plano_caca, motivo_caca = _caca(
+            [c for c in pool_caca if c["par"] not in ja],
+            agora_ts=agora_ts, horas_sem_grande=horas)
+        if plano_caca is not None:
+            planos_finais_auto = [plano_caca]
+            mem.pop("caca_grande_desde_ts", None)
+            acoes_auto.append({"acao": "caca_a_mais_armado",
+                               "par": plano_caca["par"], "motivo": motivo_caca})
+        else:
+            acoes_auto.append({"acao": "caca_a_mais_sem_setup", "par": None,
+                               "motivo": "%s (%.1fh sem grande)" % (motivo_caca, horas)})
     motivo_tipo = None
     if candidatos and origem != "grupo":
         motivo_tipo = "leque_vazio"
