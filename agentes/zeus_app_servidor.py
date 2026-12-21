@@ -2350,6 +2350,12 @@ def _entendimento_local_v84(texto, contexto=None):
             if not est.turnos and ctx.get("topico"):
                 est.topico = _sem_acento(str(ctx.get("topico")))[:40]
             r85 = _ze_classificar(t, est)
+            # polaridade: frase negada nao executa acao, so confirma
+            if r85.get("intencao") == "negacao":
+                est.registrar("user", t, "negacao")
+                return _mk("conversa", 0.9, r85.get("entidades"),
+                           resp=r85.get("resposta_negacao")
+                           or "Certo, Danilo. Nao fiz nada disso.")
             v83 = _ze_para_v83(r85, t)
             # v85 so cobre sentido. Pausar/retomar o trade continua na
             # regra antiga do servidor: interpretacao nao autoriza mutacao.

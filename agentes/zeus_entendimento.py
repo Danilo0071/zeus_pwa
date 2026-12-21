@@ -99,6 +99,77 @@ def corrigir_voz(texto):
 
 
 # ------------------------------------------------------------------
+# Polaridade por sentido (pedido da Muse, 21/12)
+# ------------------------------------------------------------------
+# "Nao anote isso" NAO pode virar memoria_salvar. Mas "nao esquece"
+# e afirmativo: bloquear todo "nao" quebraria o entendimento.
+_AFIRMATIVAS = (
+    r"\bnao esquec\w*",
+    r"\bnao deixa\w* (de|eu esquecer)",
+    r"\bnao deixe (de|eu esquecer)",
+    r"\bnem pensar em esquecer\b",
+)
+
+# "nao sei/nao lembro" nao nega a acao: sao duvida ou pergunta.
+_NEUTRAS = (
+    r"\bnao (sei|sabia|sabemos|lembro|lembrava|entendi|tenho certeza|consigo ver)\b",
+    r"\bnao (e|eh) que\b",
+)
+
+_NEG = r"\b(nao|nunca|jamais|nem)\b"
+
+_NEG_IMPERATIVA = (
+    r"\b(esquece|esqueca|deixa (pra la|quieto|isso)|deixa la|para com isso|deixa de lado)\b"
+)
+
+_VERBO_ACAO = (
+    r"\b(anot\w*|registr\w*|memoriz\w*|decor\w*|guard\w*|salv\w*|grav\w*"
+    r"|pesquis\w*|busc\w*|procur\w*|compr\w*|avis\w*|lembr\w*|record\w*"
+    r"|paus\w*|par\w*|deslig\w*|retom\w*|volt\w*|lig\w*|toc\w*|mex\w*"
+    r"|melhor\w*|edit\w*|mud\w*|troc\w*|apag\w*|envi\w*|mand\w*)\b"
+)
+
+
+def polaridade(texto):
+    """Sentido da frase: negacao de acao x idioma afirmativo.
+
+    Devolve {sentido, negativa, marcador, motivo}. Nunca levanta excecao.
+    Regras: idioma afirmativo ("nao esquece") ganha; "nao sei" e neutro;
+    dupla negacao afirma; so conta negacao que cai sobre verbo de acao.
+    """
+    r = {"sentido": "afirmacao", "negativa": False, "marcador": "",
+         "motivo": ""}
+    try:
+        t = corrigir_voz(texto)
+    except Exception:
+        return r
+    if not t:
+        return r
+    for padrao in _AFIRMATIVAS:
+        m = re.search(padrao, t)
+        if m:
+            r["motivo"] = "idioma afirmativo: " + m.group(0)
+            return r
+    for padrao in _NEUTRAS:
+        t = re.sub(padrao, " ", t)
+    m = re.search(_NEG_IMPERATIVA, t)
+    if m and re.search(_VERBO_ACAO, t):
+        r.update(sentido="negacao", negativa=True, marcador=m.group(0),
+                 motivo="imperativo negativo")
+        return r
+    marcas = re.findall(_NEG, t)
+    if not marcas:
+        return r
+    if len(marcas) % 2 == 0:
+        r["motivo"] = "dupla negacao: " + "+".join(marcas)
+        return r
+    if re.search(_VERBO_ACAO, t):
+        r.update(sentido="negacao", negativa=True, marcador=marcas[0],
+                 motivo="negacao de acao")
+    return r
+
+
+# ------------------------------------------------------------------
 # Estado da conversa
 # ------------------------------------------------------------------
 
@@ -118,7 +189,7 @@ class EstadoDialogo:
         self.turnos.append({"papel": papel, "texto": str(texto or "")[:400],
                             "intencao": intencao, "ts": int(time.time())})
         self.turnos = self.turnos[-self.max_turnos:]
-        if intencao and intencao not in ("conversa", "clarificacao"):
+        if intencao and intencao not in ("conversa", "clarificacao", "negacao"):
             self.topico = intencao
             self.ultima_intencao = intencao
         return self
@@ -158,8 +229,17 @@ _SINAIS = (
     ("hora", 4, r"\b(que horas|hora agora|que dia|data de hoje|dia da semana)\b"),
     ("identidade", 4, r"\b(seu nome|meu nome|quem e voce|quem sou eu|como voce se chama|quem te criou|se apresenta)\b"),
     ("memoria_listar", 4, r"\b(o que (voce )?aprendeu|suas licoes|o que sabe sobre mim|sua memoria|mostra a memoria)\b"),
-    ("memoria_salvar", 4, r"\b(anota|anote|registra|registre|memoriza|nao esquece|aprende que)\b"),
+    ("memoria_listar", 5, r"\bo que (voce )?(guardou|memorizou|anotou|registrou|lembra|gravou)\b"),
+    ("memoria_listar", 5, r"\b(o que (tem|ta|esta) (na|nessa|na sua) memoria|minhas? (memorias|licoes)|meus lembretes|lista de lembretes)\b"),
+    ("memoria_listar", 4, r"\b(lembra|recorda) (o que|do que|daquele|daquilo|daquela)\b"),
+    ("lembrete", 7, r"\b(me )?(lembra|lembre|recorda|recorde|avisa|avise)\b.{0,14}\b(de|para|pra|quando|daqui)\b"),
+    ("lembrete", 7, r"\b(nao deixa\w* eu esquecer|marca (um )?lembrete|poe um lembrete|cria um lembrete|me acorda)\b"),
+    ("memoria_salvar", 4, r"\b(anota|anote|registra|registre|memoriza|nao esquec\w*|aprende que)\b"),
+    ("memoria_salvar", 5, r"\b(pode|da pra|consegue|podia|poderia)\s+(memorizar|anotar|guardar|registrar|salvar|decorar)\b"),
+    ("memoria_salvar", 5, r"\b(memoriza|memorize|memorizar|decora|decore|decorar|grave isso|registra isso|anota isso|aponta isso)\b"),
     ("memoria_salvar", 4, r"\b(guarda|guarde|salva|salve)\s+(isso|isto|que|ai|aqui|esse|essa|pra mim)\b"),
+    ("memoria_salvar", 4, r"\b(guarda|guarde|salva|salve|poe|coloca)\b.{0,24}\b(na memoria|na cabeca|nas ideias|pra depois|para depois)\b"),
+    ("memoria_salvar", 4, r"\b(lembra|lembre) (disso|desse|dessa|deste)\b|\btenha em mente\b"),
     ("busca", 2, r"\b(pesquisa|pesquisar|procura|procurar|busca|buscar|quanto custa|quanto ta|onde fica|onde compra|o que e|o que significa|quem foi|distancia|quanto tempo leva)\b"),
     ("busca", 2, r"\b(preco|valor|mais barato|mais em conta|promocao|desconto)\b"),
     ("busca", 3, r"\b(cotacao|quanto esta|preco do|valor do|quanto saiu)\b"),
@@ -179,7 +259,39 @@ _ENTIDADES = (
 _FERRAMENTAS = ("clima", "noticia", "trade", "spotify", "tiktok",
                 "github", "google", "slack", "hora", "identidade",
                 "busca", "conversa", "clarificacao", "pausar_trade",
-                "retomar_trade", "memoria_salvar", "memoria_listar")
+                "retomar_trade", "memoria_salvar", "memoria_listar",
+                "lembrete", "negacao")
+
+# Acoes que nao podem nascer de frase negada.
+_ACOES = ("memoria_salvar", "lembrete", "busca", "pausar_trade",
+          "retomar_trade", "spotify", "trade", "github", "google",
+          "slack", "tiktok", "clima")
+
+_FOTO = (r"\b(foto|imagem|retrato|selfie)\b.{0,20}\b(melhora|edita|muda|troca|apaga|tira)\b"
+         r"|\b(melhora|edita|muda|troca|apaga|tira)\w*\b.{0,20}\b(foto|imagem|retrato)\b")
+
+# O que responder quando o Danilo nega a acao. Curto e sem fingir.
+_RESPOSTA_NEGACAO = {
+    "memoria_salvar": "Certo, Danilo. Nao anotei nada.",
+    "lembrete": "Certo, Danilo. Nao marquei lembrete.",
+    "busca": "Certo, Danilo. Nao vou pesquisar isso.",
+    "pausar_trade": "Certo, Danilo. Nao mexi no trade; ele segue como estava.",
+    "retomar_trade": "Certo, Danilo. Nao mexi no trade; ele segue como estava.",
+    "trade": "Certo, Danilo. Nao toquei no trade.",
+    "spotify": "Certo, Danilo. Nao mexi no Spotify.",
+    "foto": "Certo, Danilo. Nao mexi na foto.",
+    "clima": "Certo, Danilo. Nao vou olhar o clima agora.",
+}
+
+
+def _intencao_negada(pontos, texto):
+    """Qual acao a negacao bloqueia (ou '' se nao ha acao na frase)."""
+    if re.search(_FOTO, texto or ""):
+        return "foto"
+    for chave, nota in sorted(pontos.items(), key=lambda kv: -kv[1]):
+        if chave in _ACOES and nota >= 2:
+            return chave
+    return ""
 
 # Camada preferida por sentido: Groq = velocidade; Gemini = contexto
 # longo/arquivo/foto; Claude = raciocinio, codigo e conferencia.
@@ -192,6 +304,8 @@ _CAMADA_POR_SENTIDO = {
     "retomar_trade": ("groq", "gemini", "claude"),
     "memoria_listar": ("groq", "gemini", "claude"),
     "memoria_salvar": ("groq", "gemini", "claude"),
+    "lembrete": ("groq", "gemini", "claude"),
+    "negacao": ("groq", "gemini", "claude"),
     "identidade": ("groq", "gemini", "claude"),
     "conversa": ("groq", "gemini", "claude"),
     "noticia": ("gemini", "claude", "groq"),
@@ -270,8 +384,13 @@ def classificar(texto, estado=None):
         base["pergunta"] = "Fala comigo, Danilo. O que voce quer agora?"
         return base
 
-    # 1) licao aprendida antes (depende menos de LLM com o tempo)
-    licao = licao_reusar(n, est.licoes)
+    # 0) polaridade pelo sentido, antes de qualquer acao ou licao
+    pol = polaridade(bruto)
+    base["polaridade"] = pol["sentido"]
+
+    # 1) licao aprendida antes (depende menos de LLM com o tempo).
+    # Frase negada nao reusa licao: o pedido e o contrario.
+    licao = None if pol["negativa"] else licao_reusar(n, est.licoes)
     if licao:
         r = dict(base)
         r["intencao"] = licao.get("intencao") or "conversa"
@@ -322,6 +441,20 @@ def classificar(texto, estado=None):
     if correcao:
         ent["consulta"] = bruto.strip()
 
+    # 4) frase negada nao vira acao nem grava licao
+    if pol["negativa"]:
+        bloqueada = _intencao_negada(pontos, alvo)
+        if bloqueada:
+            r = dict(base)
+            r.update(intencao="negacao", confianca=0.93, sinais=sinais,
+                     entidades=dict(ent), correcao=correcao)
+            r["entidades"]["negada"] = bloqueada
+            r["entidades"]["polaridade"] = pol["sentido"]
+            r["entidades"]["marcador"] = pol["marcador"]
+            r["resposta_negacao"] = _RESPOSTA_NEGACAO.get(
+                bloqueada, "Certo, Danilo. Nao fiz nada disso.")
+            return r
+
     # conversa social clara responde curto, sem LLM
     if pontos.get("conversa"):
         r = dict(base)
@@ -371,6 +504,9 @@ def para_v83(interp, texto=""):
     if not isinstance(interp, dict):
         return None
     intencao = interp.get("intencao") or "conversa"
+    if intencao == "negacao":
+        # negacao nao e ferramenta: o chamador responde com resposta_negacao
+        return None
     if intencao not in _FERRAMENTAS:
         return None
     ent = dict(interp.get("entidades") or {})
@@ -478,8 +614,11 @@ def _chave_licao(texto):
 def licao_salvar(adaptador, texto, intencao, entidades=None, resposta="",
                  agora=None):
     """Salva e LE DE VOLTA. adaptador precisa de salvar(chave, obj) e
-    ler(chave). Sem adaptador ou falha: False (nunca finge)."""
+    ler(chave). Sem adaptador ou falha: False (nunca finge).
+    Frase negada nao vira licao: o pedido foi o contrario."""
     if adaptador is None or not texto:
+        return False
+    if polaridade(texto)["negativa"]:
         return False
     chave = _chave_licao(texto)
     atual = licao_ler(adaptador) or {}
@@ -610,9 +749,14 @@ def licoes_bot(forcar=False):
 
 
 def _aprender_bot(texto, interp, resposta):
-    """Guarda a licao e deixa pronta para reusar sem lembrete."""
+    """Guarda a licao e deixa pronta para reusar sem lembrete.
+    Nunca grava de frase negada ("nao anote isso" nao vira licao)."""
     intencao = (interp or {}).get("intencao")
-    if intencao in (None, "conversa", "clarificacao"):
+    if intencao in (None, "conversa", "clarificacao", "negacao"):
+        return
+    if (interp or {}).get("negada") or (interp or {}).get("entidades", {}).get("negada"):
+        return
+    if polaridade(texto)["negativa"]:
         return
     if licao_salvar(_MemoriaB2(), texto, intencao,
                     (interp or {}).get("entidades"), resposta or ""):
@@ -663,8 +807,13 @@ def _clima_bot(ent):
 
 
 def acao_do_bot(intencao, ent, texto):
-    """Executa a acao que o bot ja tem. None = deixa a camada LLM/web."""
+    """Executa a acao que o bot ja tem. None = deixa a camada LLM/web.
+
+    Trava de polaridade: entidade negada nunca executa nada.
+    """
     ent = ent or {}
+    if ent.get("negada") or intencao == "negacao":
+        return None
     if intencao == "hora":
         agora = _agora_bot()
         return "Agora sao %s de %s." % (agora.strftime("%H:%M"),
@@ -714,6 +863,14 @@ def acao_do_bot(intencao, ent, texto):
                     "me fala de novo em um minuto que eu guardo.")
         _LICOES["ts"] = 0.0
         return "Anotado e lido de volta, Danilo. Vou lembrar sem voce repetir."
+    if intencao == "lembrete":
+        texto = str(ent.get("consulta") or "").strip()
+        if licao_salvar(_MemoriaB2(), texto, "lembrete", ent, "lembrete"):
+            _LICOES["ts"] = 0.0
+            return ("Combinado, Danilo. Guardei o lembrete: %s. Te aviso quando "
+                    "chegar a hora." % texto[:160])
+        return ("Combinado, Danilo: %s. So nao consegui gravar agora, entao me "
+                "lembra de novo daqui a pouco." % texto[:160])
     if intencao == "memoria_listar":
         licoes = (licoes_bot(forcar=True).get("licoes") or [])[-5:]
         if not licoes:
@@ -841,7 +998,10 @@ def responder(texto, chat_id=None):
                                           else "volto as entradas"))
         estado.registrar("assistant", resp, "clarificacao")
         return resp
-    if intencao == "clarificacao":
+    if intencao == "negacao":
+        resp = (interp.get("resposta_negacao")
+                or "Certo, Danilo. Nao fiz nada disso.")
+    elif intencao == "clarificacao":
         resp = interp.get("pergunta") or "Me fala um detalhe a mais, Danilo."
     elif intencao == "conversa":
         r = responder_em_camadas(

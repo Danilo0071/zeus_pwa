@@ -84,6 +84,83 @@ class TestCorrecaoEReferencia(unittest.TestCase):
         self.assertEqual(r["intencao"], "trade")
 
 
+class TestPolaridadePorSentido(unittest.TestCase):
+    """Pedido da Muse (21/12): negacao nao vira acao; "nao esquece" afirma."""
+
+    def test_negacao_nao_vira_acao(self):
+        casos = (
+            ("Não anote isso.", "memoria_salvar"),
+            ("Não quero pesquisar onde comprar celular.", "busca"),
+            ("Nunca pausa o trade agora.", "pausar_trade"),
+            ("Não me avisa agora, deixa pra depois.", "lembrete"),
+            ("Não melhora essa foto, só estou descrevendo.", "foto"),
+        )
+        for frase, esperado in casos:
+            with self.subTest(frase=frase):
+                r = ze.classificar(frase)
+                self.assertTrue(ze.polaridade(frase)["negativa"], frase)
+                self.assertEqual(r["intencao"], "negacao", (frase, r))
+                self.assertEqual(r["entidades"]["negada"], esperado, (frase, r))
+                self.assertTrue(r["resposta_negacao"].strip())
+                self.assertFalse(ze.eh_generico(r["resposta_negacao"]))
+
+    def test_idioma_afirmativo_continua_afirmando(self):
+        for frase in ("Não esquece esse fato.",
+                      "Não esqueça de anotar isso.",
+                      "Não deixa eu esquecer de pagar a conta dia 5."):
+            with self.subTest(frase=frase):
+                self.assertFalse(ze.polaridade(frase)["negativa"], frase)
+        r = ze.classificar("Não esquece esse fato: a senha do wifi é 1234")
+        self.assertIn(r["intencao"], ("memoria_salvar", "lembrete"), r)
+
+    def test_duvida_nao_e_negacao_de_acao(self):
+        for frase in ("Não sei se vai chover amanhã",
+                      "Não lembro se vai chover hoje"):
+            with self.subTest(frase=frase):
+                self.assertFalse(ze.polaridade(frase)["negativa"], frase)
+                self.assertEqual(ze.classificar(frase)["intencao"], "clima", frase)
+
+    def test_dupla_negacao_afirma(self):
+        self.assertFalse(ze.polaridade("Não é para não anotar isso")["negativa"])
+
+    def test_licao_nao_grava_frase_negada(self):
+        mem = AdaptadorMemoria()
+        self.assertFalse(ze.licao_salvar(mem, "Não anote isso", "memoria_salvar"))
+        self.assertEqual(mem.dados, {})
+
+
+class TestParafrasesDeMemoria(unittest.TestCase):
+    """Parafrases de memorizar, lembrete e consulta de memoria (Toqi)."""
+
+    def test_parafrases_de_memorizar(self):
+        for frase in ("Pode memorizar esse detalhe para depois?",
+                      "Memoriza isso pra mim",
+                      "Decora esse endereço",
+                      "Tenha em mente que eu odeio fila"):
+            with self.subTest(frase=frase):
+                self.assertEqual(ze.classificar(frase)["intencao"],
+                                 "memoria_salvar", frase)
+
+    def test_parafrases_de_lembrete(self):
+        for frase in ("Me recorda de ligar amanhã",
+                      "Me lembra de pagar a conta dia 5",
+                      "Me avisa quando o trade bater a meta",
+                      "Não deixa eu esquecer de buscar o carro"):
+            with self.subTest(frase=frase):
+                r = ze.classificar(frase)
+                ferramentas = {p["ferramenta"] for p in r["plano"]}
+                ferramentas.add(r["intencao"])
+                self.assertIn("lembrete", ferramentas, (frase, r))
+
+    def test_parafrases_de_consulta_de_memoria(self):
+        for frase in ("O que você guardou sobre mim até agora?",
+                      "Lembra o que eu te falei do carro?",
+                      "O que tem na sua memória?"):
+            with self.subTest(frase=frase):
+                self.assertEqual(ze.classificar(frase)["intencao"],
+                                 "memoria_listar", frase)
+
+
 class TestPedidoComposto(unittest.TestCase):
     def test_dois_pedidos_viram_passos(self):
         r = ze.classificar("ta chovendo em ipatinga e como ta o saldo do trade?")
