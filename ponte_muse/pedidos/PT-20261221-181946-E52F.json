@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-181946-E52F",
+  "criado_em": "2026-12-21T18:19:46-03:00",
+  "criado_ts": 1797887986.5574565,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega LDOUSDT #27 1797887986",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, LDOUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "LDOUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "pico_pnl": 1.012235,
+    "trava_stop_usdt": -1.284204,
+    "pnl_marcado_liquido_posicao_usdt": -1.30396554621,
+    "buffer_entrega_usdt": 0.107551,
+    "devolucao_pico_usdt": 2.316201,
+    "divergencia_trava_usdt": -0.019762,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797887986,
+    "seq": 27
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
