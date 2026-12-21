@@ -1,0 +1,180 @@
+{
+  "job_id": "PT-20261221-203437-0B20",
+  "criado_em": "2026-12-21T20:34:37-03:00",
+  "criado_ts": 1797896077.5064723,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada SOLUSDT BUY score+2 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +2 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +0.10% | 2 cruz./24h | ATR 0.378% | vol x2.01): RSI15m=62.3, ATR15m=0.378%, momentum 2h=0.907%, tendência 1h=baixa, funding=0.01% (custo ~0.001%/h contra BUY = 0.00 USDT/h = 0.00 R/h no tamanho normal).\nPlano: stop 1.20%, alvo 2.40% (RR 1:2), custo total estimado (taxas+funding) ~0.11%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance SOLUSDT: preço=57.8200 | var24h=-2.414% | máx24h=59.4800 | mín24h=56.8000 | vol24h=8580751.72 | Mark=57.91977087 | FundingRate=+0.0100%\n📈 Vigia SOL: spike volume (SHORT) — padrão spike volume; vela estrela cadente; RSI15m 62.3; 15m alta / 1h baixa / 4h lateral; EMA200 1h acima (+0.11%, 4 cruz./24h); suporte 56.57 (+2.28%); resistência 59.49 (+2.82%). Score técnico +2/4.Leque atual: SOLUSDT + TAUSDT + VVVUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): TAUSDT SHORT (-4/4, RSI 42.1, ATR 0.278%) | VVVUSDT SHORT (-4/4, RSI 42.8, ATR 0.663%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nLições dos últimos trades neste par/lado: Acerto trade SOLUSDT (BUY): Padrão positivo (BUY @ 56.71): líquido +3.6874 USDT. Repetir critérios alinhados a esse contexto.; Acerto trade SOLUSDT (BUY): Padrão positivo (BUY @ 56.24): líquido +3.7043 USDT. Repetir critérios alinhados a esse contexto.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): BUY +0.5399 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 65.771 vol 2.28x funding +0.0050% RRliq 2.52x); BUY +0.5785 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 65.837 vol 0.92x funding +0.0050% RRliq 2.52x); SELL +0.7298 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.742 vol 1.47x funding +0.0100% RRliq 1.71x)\nAlertas NEGATIVOS (como NÃO agir): SELL -0.2089 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.742 vol 1.14x funding +0.0099% RRliq 1.71x); SELL -1.3601 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.000841 vol 0.96x funding +0.0050% RRliq 1.79x); SELL -1.1250 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.2061 vol 2.29x funding +0.0100% RRliq 1.79x)\nPreço atual do SOLUSDT: 57.79 | Saldo Demo: 4683.15 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "BUY",
+    "score": 2,
+    "score_ajustado": 2,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": -1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 0.1035,
+    "limiar_cruz_24h": 2,
+    "limiar_atr_pct": 0.378,
+    "limiar_vol_x": 2.01,
+    "rsi": 62.3,
+    "atr_pct": 0.378,
+    "mom_2h_pct": 0.907,
+    "tendencia_1h": "baixa",
+    "funding_pct": 0.01,
+    "ema200_1h": 57.8002,
+    "cruz_ema200": 2,
+    "vol_ratio": 2.01,
+    "stop_pct": 1.2,
+    "tp_alvo_pct": 2.4,
+    "custo_rt_pct": 0.11000000000000001,
+    "preco": 57.79,
+    "saldo_usdt": 4683.14996821,
+    "capital_disp": 4324.11479274,
+    "alavancagem_max": 2,
+    "abertas": [
+      {
+        "simbolo": "VVVUSDT",
+        "qtd": -12.38,
+        "entrada": 29.072,
+        "mark": 29.10149466,
+        "pnl_nr": -0.36514389,
+        "margem": 180.13825194540001
+      },
+      {
+        "simbolo": "TAUSDT",
+        "qtd": -4184.0,
+        "entrada": 0.087461873805,
+        "mark": 0.08674,
+        "pnl_nr": 3.02030408,
+        "margem": 181.46008
+      }
+    ],
+    "leque": [
+      "SOLUSDT",
+      "TAUSDT",
+      "VVVUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "SOLUSDT",
+          "motivo": "Troca vaga morta ICNT (zona 6,68% longe) por SOL BUY em pullback zona 57,30-57,60, vol ok, RRliq 1,85; nao perseguir topo atual 57,96",
+          "decidido_ts": 1797895395,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "TAUSDT",
+          "motivo": "TA A+ unlock hoje 21/12 23,47M; zona 0.0875-0.0885; spread 0,023; vol15 2,06; funding +0,107% short recebe",
+          "decidido_ts": 1797883869,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "VVVUSDT",
+          "motivo": "SELL score -4 unanime, zona no preco 29,16, vol 1,12x, RRliq 2,90, funding ok; ICNT virou +2 e perde a tese",
+          "decidido_ts": 1797892679,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "SOLUSDT",
+        "TAUSDT",
+        "VVVUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia SOL: spike volume (SHORT) — padrão spike volume; vela estrela cadente; RSI15m 62.3; 15m alta / 1h baixa / 4h lateral; EMA200 1h acima (+0.11%, 4 cruz./24h); suporte 56.57 (+2.28%); resistência 59.49 (+2.82%). Score técnico +2/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-21T20:34:32-03:00",
+      "ts_epoch": 1797896072,
+      "simbolo": "SOLUSDT",
+      "padrao": "spike_volume",
+      "vela": "estrela_cadente",
+      "direcao": "SHORT",
+      "timeframes": {
+        "15m": {
+          "rsi": 62.3,
+          "ema9": 57.7166,
+          "ema21": 57.5509,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 57.5717,
+          "ema21": 57.9914,
+          "tendencia": "baixa"
+        },
+        "4h": {
+          "ema9": 58.5153,
+          "ema21": 58.5083,
+          "tendencia": "lateral"
+        }
+      },
+      "score_tecnico": 2,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": -1,
+        "rsi": 1,
+        "mom2h": 1
+      },
+      "suporte": 56.57,
+      "resistencia": 59.49,
+      "dist_suporte_pct": 2.28,
+      "dist_resistencia_pct": 2.82,
+      "ema200_1h": 57.7962,
+      "ema200_dist_pct": 0.11,
+      "cruz_ema200_24h": 4,
+      "regime": "acima_ema200",
+      "vol_ratio": 1.73,
+      "funding_pct": 0.0089,
+      "spread_pct": 0.0173,
+      "atr_15m_pct": 0.478,
+      "resumo": "padrão spike volume; vela estrela cadente; RSI15m 62.3; 15m alta / 1h baixa / 4h lateral; EMA200 1h acima (+0.11%, 4 cruz./24h); suporte 56.57 (+2.28%); resistência 59.49 (+2.82%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": false,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): TAUSDT SHORT (-4/4, RSI 42.1, ATR 0.278%) | VVVUSDT SHORT (-4/4, RSI 42.8, ATR 0.663%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "Lições dos últimos trades neste par/lado: Acerto trade SOLUSDT (BUY): Padrão positivo (BUY @ 56.71): líquido +3.6874 USDT. Repetir critérios alinhados a esse contexto.; Acerto trade SOLUSDT (BUY): Padrão positivo (BUY @ 56.24): líquido +3.7043 USDT. Repetir critérios alinhados a esse contexto.\n",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +0.5399 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 65.771 vol 2.28x funding +0.0050% RRliq 2.52x); BUY +0.5785 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 65.837 vol 0.92x funding +0.0050% RRliq 2.52x); SELL +0.7298 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.742 vol 1.47x funding +0.0100% RRliq 1.71x)\nAlertas NEGATIVOS (como NÃO agir): SELL -0.2089 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.742 vol 1.14x funding +0.0099% RRliq 1.71x); SELL -1.3601 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.000841 vol 0.96x funding +0.0050% RRliq 1.79x); SELL -1.1250 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.2061 vol 2.29x funding +0.0100% RRliq 1.79x)",
+    "dados_mercado": "Binance SOLUSDT: preço=57.8200 | var24h=-2.414% | máx24h=59.4800 | mín24h=56.8000 | vol24h=8580751.72 | Mark=57.91977087 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "entrada:SOLUSDT:BUY:score+2:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
