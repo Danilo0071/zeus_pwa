@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-000312-6139",
+  "criado_em": "2026-12-21T00:03:12-03:00",
+  "criado_ts": 1797822192.1260183,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida ETHUSDT #94 1797822192",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, ETHUSDT): STEP_TRAILING_TP — degrau 0 travado em +2.40 USDT líquidos (pnl líquido +2.4235, pico +3.7129, buffer entrega 0.1539)",
+  "dados": {
+    "simbolo": "ETHUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +2.40 USDT líquidos (pnl líquido +2.4235, pico +3.7129, buffer entrega 0.1539)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.42354796828455,
+    "preco_saida": 1501.9402907,
+    "qtd": 0.205,
+    "evento": "saida",
+    "ts": 1797822192,
+    "seq": 94
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
