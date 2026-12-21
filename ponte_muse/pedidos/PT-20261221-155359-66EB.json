@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-155359-66EB",
+  "criado_em": "2026-12-21T15:53:59-03:00",
+  "criado_ts": 1797879239.4548066,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SOLUSDT #26 1797879239",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SOLUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: SOLUSDT (armar plano na zona atual): SELL ZILUSDT preco_demo 0.000834 zona 0.000835-0.000842 dist +0.12%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SOLUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: SOLUSDT (armar plano na zona atual): SELL ZILUSDT preco_demo 0.000834 zona 0.000835-0.000842 dist +0.12%",
+    "job_id": "PLANO-SOLUSDT-1797879217",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797879239,
+    "seq": 26
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
