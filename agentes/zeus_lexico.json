@@ -1,0 +1,55 @@
+{
+  "versao": "v87-lexico",
+  "nota": "Lexico editavel do entendimento do Zeus. So estes valores valem como entidade. Editar aqui nao exige mexer no codigo; sem este arquivo o modulo usa o lexico embutido.",
+  "intencoes": {
+    "clima": "previsao do tempo, chuva, calor, guarda-chuva",
+    "noticia": "noticia, manchete, o que aconteceu, mercado",
+    "trade": "saldo, meta, posicoes, pnl do robo",
+    "spotify": "musica, playlist, tocar, pausar",
+    "tiktok": "video, postagem, curtidas, views",
+    "github": "repositorio, issue, pull request",
+    "google": "email, agenda, compromisso",
+    "slack": "mensagem no canal da equipe",
+    "hora": "que horas, que dia, data",
+    "identidade": "quem e Zeus, quem e Danilo",
+    "busca": "pesquisa web geral com fonte",
+    "pesquisa_local": "preco, loja ou servico num lugar, com fonte",
+    "memoria_salvar": "anotar, memorizar, guardar um fato",
+    "memoria_listar": "mostrar o que ja aprendeu",
+    "lembrete": "me lembra, me avisa",
+    "conversa": "papo curto sem acao",
+    "clarificacao": "frase ambigua: uma pergunta curta resolve",
+    "pausar_trade": "parar as entradas do robo",
+    "retomar_trade": "voltar as entradas do robo"
+  },
+  "comodo": [
+    "sala", "sala de estar", "quarto", "cozinha", "banheiro", "garagem",
+    "varanda", "quintal", "escritorio", "area de servico", "corredor"
+  ],
+  "aparelho": [
+    "camera", "luz", "ventilador", "ar condicionado", "televisao", "tv",
+    "som", "roteador", "internet", "geladeira", "cafeiteira", "portao"
+  ],
+  "apelido": ["zeus", "zeusinho", "chefe", "robo", "parceiro"],
+  "nome": ["danilo", "muse", "toqi"],
+  "lugar": [
+    "ipatinga", "timoteo", "caratinga", "coronel fabriciano", "fabriciano",
+    "governador valadares", "ipaba", "santana do paraiso", "sao paulo",
+    "rio de janeiro", "belo horizonte", "uberlandia", "juiz de fora"
+  ],
+  "entidades_livres": [
+    "consulta", "consulta_pesquisa", "produto", "criterio", "objeto",
+    "acao", "alvo", "data_offset", "negada", "polaridade", "marcador",
+    "texto", "tema"
+  ],
+  "exemplos": [
+    {"frase": "faz uma varredura pra mim de preco em ipatinga de joalheria onde divide mais vezes com menos juros", "intencao": "pesquisa_local", "entidades": {"lugar": "Ipatinga", "produto": "joalheria alianca ouro", "consulta": "preco joalheria alianca ouro em Ipatinga vezes juros"}},
+    {"frase": "ta chovendo em pitinga?", "intencao": "clima", "entidades": {"lugar": "Ipatinga", "data_offset": 0}},
+    {"frase": "e amanha?", "intencao": "clima", "entidades": {"data_offset": 1}},
+    {"frase": "tamo ganhando hoje?", "intencao": "trade", "entidades": {}},
+    {"frase": "me lembra de pagar a conta dia 5", "intencao": "lembrete", "entidades": {"consulta": "pagar a conta dia 5"}},
+    {"frase": "nao anote isso", "intencao": "conversa", "entidades": {}},
+    {"frase": "aquela parada la", "intencao": "conversa", "entidades": {}, "confianca": 0.2, "ambiguidades": ["o assunto anterior", "outra coisa"]},
+    {"frase": "desliga ela", "intencao": "conversa", "entidades": {}, "confianca": 0.2, "ambiguidades": ["a luz da sala", "a televisao"]}
+  ]
+}

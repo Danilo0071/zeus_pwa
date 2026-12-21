@@ -33,7 +33,16 @@ import re
 import time
 import unicodedata
 
+# v87: interpretacao natural com LLM (NVIDIA primaria) + politica de
+# confianca + exemplo aprendido no B2. Modulo separado e testavel; se
+# faltar, o resto da v85 continua igual.
+try:
+    import zeus_interpretacao_llm as _ZI
+except Exception:
+    _ZI = None
+
 VERSAO = "v85-entendimento"
+VERSAO_INTERPRETACAO = "v87-interpretacao"
 
 # ------------------------------------------------------------------
 # Normalizacao + correcao de voz
@@ -185,6 +194,8 @@ class EstadoDialogo:
         self.correcao = ""
         self.licoes = {}
         self.ultima_intencao = ""
+        # v87: confirmacao curta pedida pela politica de confianca
+        self.confirmacao = None
 
     def registrar(self, papel, texto, intencao=""):
         self.turnos.append({"papel": papel, "texto": str(texto or "")[:400],
@@ -425,7 +436,12 @@ def resposta_pesquisa_local(ent, achados, fonte="busca web"):
     onde = produto or "o que voce pediu"
     if lugar:
         onde += " em " + lugar
-    txt = "Pesquisei %s, Danilo. %s. Fonte: %s." % (onde, resumo, fonte)
+    # v87: variar o inicio de vez em quando (amigo no WhatsApp, nao
+    # formulario). Mesma frase sempre cairia igual para o mesmo pedido.
+    aberturas = ("Pesquisei", "Cotei", "Dei uma olhada e cotei")
+    idx = int(hashlib.sha256(normalizar(onde).encode()).hexdigest(), 16) % 3
+    inicio = ("Tudo bem? " if idx == 2 else "") + aberturas[idx]
+    txt = "%s %s, Danilo. %s. Fonte: %s." % (inicio, onde, resumo, fonte)
     return re.sub(r"\s+", " ", txt).strip()
 
 # Camada preferida por sentido: Groq = velocidade; Gemini = contexto
@@ -618,8 +634,8 @@ def classificar(texto, estado=None):
     ordenado = sorted(pontos.items(), key=lambda kv: -kv[1])
     if not ordenado:
         r = dict(base)
-        r["pergunta"] = ("Nao quis chutar, Danilo. Isso e 1) uma pergunta pra "
-                         "eu buscar agora ou 2) um recado pra eu guardar?")
+        r["pergunta"] = ("Danilo, isso e uma pergunta pra eu buscar agora "
+                         "ou e um recado pra eu guardar?")
         r["opcoes"] = ["buscar agora", "guardar recado"]
         r["intencao"] = "clarificacao"
         return r
@@ -646,8 +662,8 @@ def classificar(texto, estado=None):
              plano=plano, sinais=sinais, correcao=correcao)
     if conf < 0.55 and melhor != "conversa":
         r["intencao"] = "clarificacao"
-        r["pergunta"] = ("Pra nao chutar, Danilo: isso e 1) sobre o que a "
-                         "gente tava falando (%s) ou 2) outra coisa?" % (est.topico or "o assunto"))
+        r["pergunta"] = ("Danilo, isso e sobre o que a gente tava falando "
+                         "(%s) ou e outra coisa?" % (est.topico or "o assunto"))
         r["opcoes"] = ["assunto anterior", "outra coisa"]
     return r
 
@@ -905,9 +921,10 @@ def _aprender_bot(texto, interp, resposta):
     """Guarda a licao e deixa pronta para reusar sem lembrete.
     Nunca grava de frase negada ("nao anote isso" nao vira licao)."""
     intencao = (interp or {}).get("intencao")
-    # pesquisa local nao vira licao: preco e loja de hoje, nao regra
-    if intencao in (None, "conversa", "clarificacao", "negacao",
-                    "pesquisa_local"):
+    # gate central de escrita (v87): so grava fato explicito do Danilo
+    # (memoria_salvar/lembrete). Leitura nunca grava; exemplo vindo de
+    # duvida resolvida pela LLM e gravado em zeus_interpretacao_llm.
+    if intencao not in ("memoria_salvar", "lembrete"):
         return
     if (interp or {}).get("negada") or (interp or {}).get("entidades", {}).get("negada"):
         return
@@ -1123,6 +1140,77 @@ def _pergunta_curta(interp):
     return _p
 
 
+def _reservas_interpretacao():
+    """Outros provedores como RESERVA, so se a NVIDIA falhar."""
+    reservas = []
+    if _ZI is None:
+        return reservas
+    for nome in ("chamar_gemini", "chamar_groq", "chamar_claude"):
+        fn = _d(nome)
+        if callable(fn):
+            reservas.append(_ZI.reserva_texto(fn))
+    return reservas
+
+
+def _executar_interp_llm(dados, texto, estado):
+    """Executa o que a LLM entendeu usando as acoes que ja existem."""
+    dados = dados if isinstance(dados, dict) else {}
+    intencao = str(dados.get("intencao") or "")
+    ent = dict(dados.get("entidades") or {})
+    ent.setdefault("consulta", texto)
+    if intencao in _CONTROLE:
+        estado.pendencia = intencao
+        return ("Isso mexe no trade, Danilo. Confirma que eu %s? "
+                "Responde sim ou nao." % ("pauso as entradas"
+                                          if intencao == "pausar_trade"
+                                          else "volto as entradas"))
+    if intencao == "conversa":
+        r = responder_em_camadas(
+            _prompt_bot(texto, estado),
+            camadas=camadas_do_bot("conversa", texto),
+            pergunta_fn=lambda p: (_ZI.frase_pergunta(dados) if _ZI else ""))
+        return r["resposta"]
+    feito = acao_do_bot(intencao, ent, texto)
+    if feito:
+        return feito
+    r = responder_em_camadas(
+        _prompt_bot(texto, estado), camadas=camadas_do_bot(intencao, texto),
+        busca_fn=_busca_com_fonte,
+        pergunta_fn=lambda p: (_ZI.frase_pergunta(dados) if _ZI else ""))
+    return r["resposta"]
+
+
+def _resolver_clarificacao_bot(texto, estado, interp):
+    """Sinais locais nao bastaram: pensa com a LLM em vez de dar menu.
+
+    Ordem: exemplo do B2 -> NVIDIA -> reservas -> frase honesta.
+    """
+    if _ZI is None:
+        return (interp or {}).get("pergunta") or (
+            "Me fala um detalhe a mais, Danilo.")
+    # v87b: cadeia NVIDIA -> proximas LLMs (env) -> busca na web.
+    # `chamar_nvidia_estruturado` so existe quando alguem injeta (testes/
+    # app); sem ele a cadeia usa as chaves do ambiente.
+    r = _ZI.interpretar(
+        texto, contexto=_contexto_bot(estado),
+        llm=_d("chamar_nvidia_estruturado"),
+        reservas=_reservas_interpretacao(), memoria=_MemoriaB2(),
+        canal="telegram", aprender_em=_MemoriaB2(),
+        buscar=_d("buscar_web"))
+    if not r.get("ok"):
+        return _ZI.sem_llm()
+    if r.get("resposta"):
+        return r["resposta"]
+    dados = r.get("dados") or {}
+    pol = _ZI.decidir(dados)
+    if pol["acao"] == "perguntar":
+        return pol["frase"]
+    if pol["acao"] == "confirmar":
+        estado.confirmacao = dict(dados)
+        return pol["frase"]
+    return _executar_interp_llm(dados, texto, estado)
+
+
 def responder(texto, chat_id=None):
     """Porta unica do chat do Telegram: sentido -> acao -> camadas."""
     t = (texto or "").strip()
@@ -1159,6 +1247,23 @@ def responder(texto, chat_id=None):
                 % ("pausar as entradas" if pendente == "pausar_trade"
                    else "voltar as entradas"))
 
+    # v87: confirmacao curta da politica de confianca (frase duvidosa
+    # resolvida pela LLM entre 0.5 e 0.85).
+    conf_pend = getattr(estado, "confirmacao", None)
+    if conf_pend:
+        n = normalizar(t)
+        if re.search(_SIM, n):
+            estado.confirmacao = None
+            dados = dict(conf_pend)
+            resp = _executar_interp_llm(dados, t, estado)
+            estado.registrar("user", t, dados.get("intencao"))
+            estado.registrar("assistant", resp, dados.get("intencao"))
+            return resp
+        if re.search(_NAO, n):
+            estado.confirmacao = None
+            estado.registrar("user", t, "conversa")
+            return "Deixei como estava, Danilo. Nada mudou."
+
     interp = classificar(t, estado)
     estado.registrar("user", t, interp.get("intencao"))
     intencao = interp.get("intencao")
@@ -1175,7 +1280,7 @@ def responder(texto, chat_id=None):
         resp = (interp.get("resposta_negacao")
                 or "Certo, Danilo. Nao fiz nada disso.")
     elif intencao == "clarificacao":
-        resp = interp.get("pergunta") or "Me fala um detalhe a mais, Danilo."
+        resp = _resolver_clarificacao_bot(t, estado, interp)
     elif intencao == "conversa":
         r = responder_em_camadas(
             _prompt_bot(t, estado), camadas=camadas_do_bot("conversa", t),
