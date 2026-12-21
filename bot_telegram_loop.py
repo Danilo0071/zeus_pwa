@@ -8362,8 +8362,13 @@ def _motivo_margem_total(saldo_usdt, qtd, preco, abertas, margem_max_pct=None):
     margem_nova = qtd * preco / alav
     margem_atual = sum(p["margem"] for p in (abertas or []))
     try:
+        # margem_max_pct do plano (ex. pinga 5%) e teto POR TRADE, nao
+        # teto total: so autoriza ACIMA dos 20% do bolo das 3 vagas,
+        # nunca abaixo (senao 1 pinga aberto barra o 2o, Danilo 21/12).
         pct = (MARGEM_TOTAL_MAX_PCT if margem_max_pct is None
-               else min(max(float(margem_max_pct), 0.0), MARGEM_MUSE_MAX_PCT) / 100.0)
+               else max(MARGEM_TOTAL_MAX_PCT,
+                        min(max(float(margem_max_pct), 0.0),
+                            MARGEM_MUSE_MAX_PCT) / 100.0))
     except (TypeError, ValueError):
         pct = MARGEM_TOTAL_MAX_PCT
     if pct != pct or pct in (float("inf"), float("-inf")):  # NaN/inf desliga o teto (margem > nan é sempre False) — erro vira o padrão

@@ -110,3 +110,21 @@ def test_vigilia_pinga_nao_aplica_escada_be_parcial():
     # grande inalterado: escada/BE/parcial seguem no caminho nao-pinga
     assert "avaliar_degraus(pnl, stop, ult, passo, folga)" in src
     assert "decidir_saida_degraus(pnl, stop_novo, r_usdt, _buffer_entrega)" in src
+
+def test_dois_pinga_cabem_margem_plano_nao_vira_teto_total():
+    # Danilo 21/12 15:43: plano pinga margem_pct=5 (por trade) nao pode
+    # virar teto total de 5% e barrar o 2o peixe com o 1o aberto.
+    tree = ast.parse((ROOT / "bot_telegram_loop.py").read_text())
+    node = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+            and n.name == "_motivo_margem_total"][0]
+    ns = {"MARGEM_TOTAL_MAX_PCT": 0.20, "MARGEM_MUSE_MAX_PCT": 40.0,
+          "LEVERAGE": 2}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "m", "exec"), ns)
+    f = ns["_motivo_margem_total"]
+    abertas = [{"margem": 107.0}]  # 1o pinga aberto
+    # 2o pinga margem ~125: soma 232 < 20% de 4686 = 937, cabe
+    assert f(4686.0, 250.0, 1.0, abertas, 5.0) is None
+    # teto total 20% segue barrando acima dele
+    assert f(4686.0, 2000.0, 1.0, abertas, 5.0) is not None
+    # veredito grande 40 segue autorizando acima de 20
+    assert f(4686.0, 2000.0, 1.0, abertas, 40.0) is None
