@@ -4,19 +4,18 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: "Branch alvo (buffy/* ou zeus_proposta-*)"
         required: true
         type: string
       mensagem:
-        description: "Mensagem do commit"
         required: true
         type: string
       pacote_url:
-        description: "URL do pacote (base64 do xz do diff)"
-        required: true
+        required: false
+        type: string
+      pacote_b64:
+        required: false
         type: string
       sha_patch:
-        description: "sha256 do diff descomprimido"
         required: true
         type: string
 
@@ -38,6 +37,7 @@ jobs:
           BRANCH: ${{ inputs.branch }}
           MSG: ${{ inputs.mensagem }}
           URL: ${{ inputs.pacote_url }}
+          B64: ${{ inputs.pacote_b64 }}
           SHA: ${{ inputs.sha_patch }}
         run: |
           set -o pipefail
@@ -45,14 +45,20 @@ jobs:
           (
             set -euo pipefail
             echo "branch=[$BRANCH]"
-            echo "url=[$URL]"
-            echo "sha=[$SHA]"
+            echo "url=[$URL] b64_len=[${#B64}]"
             case "$BRANCH" in
               buffy/*|zeus_proposta-*) ;;
               *) echo "branch nao permitido"; exit 11 ;;
             esac
-            echo "etapa: baixar pacote"
-            curl -fsSL "$URL" -o /tmp/p.b64
+            if [ -n "${B64:-}" ]; then
+              echo "etapa: pacote veio no input"
+              printf '%s' "$B64" > /tmp/p.b64
+            else
+              echo "etapa: baixar pacote"
+              curl -fsSL --retry 3 --retry-delay 2 -A 'Mozilla/5.0 (X11; Linux x86_64) curl/8' -H 'Accept: text/plain' "$URL" -o /tmp/p.b64
+              echo "tamanho b64: $(wc -c < /tmp/p.b64)"
+              head -c 160 /tmp/p.b64; echo
+            fi
             echo "etapa: decodificar"
             base64 -d /tmp/p.b64 > /tmp/p.xz
             xz -d -c /tmp/p.xz > /tmp/mudanca.patch
