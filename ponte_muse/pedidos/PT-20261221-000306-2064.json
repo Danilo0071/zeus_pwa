@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-000306-2064",
+  "criado_em": "2026-12-21T00:03:06-03:00",
+  "criado_ts": 1797822186.2384896,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega ETHUSDT #93 1797822186",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, ETHUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "ETHUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 3.712857,
+    "trava_stop_usdt": 2.404782,
+    "pnl_marcado_liquido_posicao_usdt": 2.42354796828455,
+    "buffer_entrega_usdt": 0.153949,
+    "devolucao_pico_usdt": 1.289309,
+    "divergencia_trava_usdt": 0.018766,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797822186,
+    "seq": 93
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
