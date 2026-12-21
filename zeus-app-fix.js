@@ -881,7 +881,9 @@
         function tentarTocar(src,t){
           if(!vigente(t))return;
           comVozPlayerInterno(function(){
-            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(1); /* v75 so 1 a frente: 2 competiam no espacamento e atrasavam o proximo */telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
+            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(1); /* v75 so 1 a frente: 2 competiam no espacamento e atrasavam o proximo */telemetria('tts_play_ok');
+            /* v88 medida real no aparelho: fim da fala -> primeiro som */
+            if(window.__zeusUltimaFalaTs){var msSom=Date.now()-window.__zeusUltimaFalaTs;window.__zeusUltimaFalaTs=0;telemetria('voz_primeiro_som_ms',String(msSom));}ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
             a.onended=function(){if(!vigente(t))return;if(urlAtual&&urlAtual.indexOf('blob:')===0)try{URL.revokeObjectURL(urlAtual);}catch(e){} if(atual.onend)atual.onend({});avancar();};
             a.onerror=function(){
               if(!vigente(t)||tocou)return; /* evento velho ou ja soou: nao e falha desta fala */
@@ -1496,21 +1498,54 @@
   }
   window.__zeusFixHistorico=function(){return historicoCurto.slice();};
   function conversaServidor(texto,tetoMs){
+    /* v88: prazo por REQUISICAO (AbortController), nao so corrida de
+       promise. O fetch pendurado segurava a sessao; agora aborta e
+       devolve null pro cliente falar algo honesto.
+       X-Zeus-Rapido=1: servidor responde no prazo da voz (atalho
+       local na hora; resto vira pedido com fala curta "Ja te
+       respondo") em vez de esperar LLM+busca inteiros antes do som. */
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var teto=tetoMs||9000;
+    var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},teto):null;
     var busca=fetch(url()+'/conversa',{method:'POST',
-      headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+      headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
+        'X-Zeus-Rapido':'1'},
+      signal:ctrl?ctrl.signal:undefined,
       body:JSON.stringify({texto:texto,contexto:{
         topico:(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'',
         clarificacao:clarificacaoServidor||null,
         ultimas:historicoCurto}})})
-      .then(function(r){
+      .then(function(r){if(timer)clearTimeout(timer);
         if(r.status===403){window.__zeusFixConversa403=true;
           seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true,resposta:'Minha ligacao com o servidor caiu, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu volto e executo.'};}
         return r.ok?r.json():null;})
-      .catch(function(){return null;});
-    var teto=new Promise(function(res){setTimeout(function(){res(null);},tetoMs||12000) /* v65 teto 12s: 5s caia na previa generica/robotica com servidor vivo */;});
-    return Promise.race([busca,teto]); /* v28 nunca pendura a conversa */
+      .catch(function(){if(timer)clearTimeout(timer);return null;});
+    var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
+    return Promise.race([busca,tetoP]); /* v28 nunca pendura a conversa */
   }
+  /* v88: resposta que chegou depois do prazo da voz (pedido). O
+     cliente fala o resultado de verdade quando ele existe, em vez de
+     ficar com a tela parada em "entendendo…". */
+  function esperarPedido(pid,texto,tentativa,entregar,desistir){
+    var n=tentativa||0;
+    if(n>28){/* ~10s de espera depois do "ja te respondo" */
+      desistir(); return;}
+    setTimeout(function(){
+      var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+      var to=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},5000):null;
+      fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{
+        headers:{'X-Zeus-Token':token()},signal:ctrl?ctrl.signal:undefined})
+      .then(function(x){if(to)clearTimeout(to);return x.ok?x.json():null;})
+      .then(function(d){
+        if(d&&d.final&&d.resposta){entregar(d);return;}
+        esperarPedido(pid,texto,n+1,entregar,desistir);
+      })
+      .catch(function(){if(to)clearTimeout(to);
+        esperarPedido(pid,texto,n+1,entregar,desistir);});
+    },350);
+  }
+  window.__zeusFixEsperarPedido=esperarPedido;
   window.__zeusFixConversa=conversaServidor;
   var ultimoMe='', ultimoMeTs=0;
   var ultimaPergunta='', ultimaPerguntaTs=0;
@@ -1726,8 +1761,7 @@
   var clarificacaoServidor=null; /* v83 pergunta curta do servidor; resposta volta com contexto */
   function rotear(texto){
     liberarAudio(); desbloquearPlayer(); /* v52 comando do Danilo libera voz; sem depender de pointerdown capturado */
-    bolha('me',texto);
-    /* v62 Claudio: correcao vira vocabulario pessoal, nao executa o erro */
+    bolha('me',texto);    /* v62 Claudio: correcao vira vocabulario pessoal, nao executa o erro */
     var aprendido=aprenderCorrecao(texto);
     if(aprendido&&/\bnao\b.*\b(eu disse|e|era)\b|\bcorrige\b/i.test(semAcento(texto))){
       var respAprendi='Aprendi: '+aprendido+'. Da proxima vez entendo assim, sem voce repetir.';
@@ -1903,25 +1937,44 @@
       status('te esperando'); pedirPareamento(); return;
     }
     if(pareado()){ /* v83 entendimento primeiro: clima amanha nao cai na previa */
-      conversaServidor(texto,30000).then(function(r){
-        if(r&&r.resposta){
-          var respNatural=humanizarFala(r.resposta);
-          registrarTroca('zeus',respNatural);
-          if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
-          else clarificacaoServidor=null;
-          bolha('zeus',respNatural);
-          if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');}
-          else falarJarvis(respNatural);
-          status('te esperando');
-        }else if(true){ /* v83 pareado nunca cai na previa generica */
+      /* v88 primeiro som rapido: pede com prazo curto. Atalho local
+         volta final=true em milissegundos e a fala ja sai com a
+         resposta certa. Cadeia longa (LLM/busca) nao segura o som:
+         servidor devolve final=false + pedido, o cliente fala
+         "Ja te respondo" e entrega a resposta completa quando ela
+         chega. Nenhuma promessa sem prazo. */
+      function entregar(r){
+        var respNatural=humanizarFala(r.resposta);
+        registrarTroca('zeus',respNatural);
+        if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
+        else clarificacaoServidor=null;
+        bolha('zeus',respNatural);
+        if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');}
+        else falarJarvis(respNatural);
+        status('te esperando');
+      }
+      function desistir(){
+        var honesto='Danilo, travei pra te responder essa agora. Nao vou inventar: pede de novo daqui a pouco.';
+        registrarErro('responder sua fala','demorou demais','a resposta nao ficou pronta no prazo','pedir de novo daqui a pouco',false);
+        registrarTroca('zeus',honesto);
+        bolha('zeus',honesto); falarJarvis(honesto); status('te esperando');
+      }
+      conversaServidor(texto,9000).then(function(r){
+        if(r&&r.resposta&&r.final!==false){
+          entregar(r);
+        }else if(r&&r.final===false&&r.pedido){
+          telemetria('voz_ack_pedido');
+          falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
+          esperarPedido(r.pedido,texto,0,entregar,desistir);
+        }else{
           /* v71 pedido executavel/noticia NUNCA cai no generico da
              previa: erro especifico com etapa e tentativa seguinte */
           var nomeExec2=tipo65==='noticia'?'buscar a noticia':(tipo65==='foto'?'mexer na foto':'buscar isso');
-          registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu em 30s','pedir de novo daqui a pouco',false);
+          registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu','pedir de novo daqui a pouco',false);
           var erroExec='Danilo, tentei '+nomeExec2+' e meu servidor nao respondeu. Tenta em seguida: pede de novo daqui a pouco que eu confiro na hora.';
           registrarTroca('zeus',erroExec);
           bolha('zeus',erroExec); falarJarvis(erroExec); status('te esperando');
-        }else viaPrevia();
+        }
       });
     }else viaPrevia();
   }
@@ -2011,11 +2064,18 @@
   }
   window.__zeusFixReparear=reparearUmaVez;
   function transcrever(blob,final){
+    /* v88 TRAVA (tela parada no iPhone): o fetch do /stt nao tinha
+       prazo. Rede pendurada = promise nunca resolve = sttEmVoo fica
+       true pra sempre e nenhuma fala nova e transcrita. Agora tem
+       prazo por etapa e a falha volta como texto vazio. */
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var to=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},final?15000:7000):null;
     return fetch(url()+'/stt',{method:'POST',
       headers:{'Content-Type':blob.type||'audio/mp4','X-Zeus-Token':token(),
         'X-Zeus-STT-Final':final?'1':'0'},
+      signal:ctrl?ctrl.signal:undefined,
       body:blob})
-      .then(function(r){
+      .then(function(r){if(to)clearTimeout(to);
         if(r.status===429){window.__zeusFixSttErro='429 limite (silencioso)';return {texto:''};}
         if(r.status===403){window.__zeusFixSttErro='403 token invalido';reparearUmaVez();return null;}
         if(!r.ok)return r.json().catch(function(){return null;}).then(function(d){
@@ -2025,7 +2085,7 @@
       })
       .then(function(d){if(d&&d.texto!==undefined)window.__zeusFixSttErro='';
         return (d&&d.texto||'').trim();})
-      .catch(function(e){window.__zeusFixSttErro='rede '+(e&&e.message||e);return '';});
+      .catch(function(e){if(to)clearTimeout(to);window.__zeusFixSttErro='rede '+(e&&e.message||e);return '';});
   }
   window.__zeusFixTranscrever=transcrever;
   /* v19: WAV PCM 16kHz mono codificado na pagina. O MediaRecorder do
@@ -2225,6 +2285,7 @@
         var longa=inicioFala&&agora-inicioFala>18000;
         if((silencio||estavel||longa)&&!fechando){
           fechando=true;
+          window.__zeusUltimaFalaTs=agora; /* v88 medida fim da fala */
           var fresco=parcial&&parcialTs&&agora-parcialTs<1500
             &&amostrasEnviadas>=bufferAmostras-taxa*0.4;
           (fresco?Promise.resolve():transcreverBuffer(true)).then(function(){
@@ -2341,6 +2402,7 @@
         var agora=Date.now();
         if(txt===ultimoFinal&&agora-ultimoFinalTs<4000)continue;
         ultimoFinal=txt; ultimoFinalTs=agora;
+        window.__zeusUltimaFalaTs=agora; /* v88 medida fim da fala */
         limparInterim(); status('entendendo…'); rotear(txt);
         if(auto)mostrarInterim('…');
         else{pararEscutaSR();}
