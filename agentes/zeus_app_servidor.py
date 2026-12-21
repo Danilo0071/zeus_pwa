@@ -2261,6 +2261,91 @@ except Exception:
     _ze_resposta_local = None
 _ZE_ESTADO_SERVIDOR = {}
 
+# v87: quando os sinais locais nao bastam, pensa com a LLM da NVIDIA
+# (JSON Schema + politica de confianca) em vez de devolver menu.
+try:
+    from zeus_interpretacao_llm import (
+        interpretar as _zi_interpretar, decidir as _zi_decidir,
+        sem_llm as _zi_sem_llm, frase_pergunta as _zi_frase_pergunta,
+        VERSAO as _ZI_VERSAO)
+    _ZI_OK = True
+except Exception:
+    _ZI_OK = False
+    _ZI_VERSAO = ""
+    _zi_interpretar = _zi_decidir = _zi_sem_llm = _zi_frase_pergunta = None
+
+
+def _interpretacao_v87(t, contexto=None):
+    """v87: LLM (NVIDIA) + B2 + politica de confianca, formato v83.
+
+    None significa "nao resolveu": quem chamou responde com a frase
+    honesta, nunca com menu generico.
+    """
+    if not _ZI_OK:
+        return None
+    ctx = contexto if isinstance(contexto, dict) else {}
+    linhas = ["%s: %s" % (x.get("papel", ""), str(x.get("texto") or "")[:160])
+              for x in (ctx.get("ultimas") or []) if isinstance(x, dict)]
+    try:
+        r = _zi_interpretar(t, contexto="\n".join(linhas),
+                            memoria=_MemoriaV87(), canal="app",
+                            principal="danilo", aprender_em=_MemoriaV87(),
+                            buscar=_buscar_web_diag)
+    except Exception:
+        return None
+    if not r.get("ok"):
+        return None
+    if r.get("resposta"):
+        return {"intencao": "busca", "confianca": 0.86,
+                "entidades": dict((r.get("dados") or {}).get("entidades") or {}),
+                "plano": [{"ferramenta": "busca", "objetivo": ""}],
+                "pergunta": "", "opcoes": [],
+                "resposta_conversa": "",
+                "resposta_pronta": r["resposta"],
+                "fonte_entendimento": "v87_busca"}
+    dados = r.get("dados") or {}
+    try:
+        pol = _zi_decidir(dados)
+    except Exception:
+        return None
+    ent = dados.get("entidades") if isinstance(dados.get("entidades"), dict) else {}
+    ent = dict(ent)
+    ent.setdefault("consulta", t)
+    try:
+        conf = float(dados.get("confianca") or 0)
+    except Exception:
+        conf = 0.0
+    if pol.get("acao") in ("confirmar", "perguntar"):
+        return {"intencao": "clarificacao", "confianca": conf,
+                "entidades": ent, "plano": [],
+                "pergunta": str(pol.get("frase") or ""),
+                "opcoes": [str(x)[:80] for x in
+                           (dados.get("ambiguidades") or [])][:3],
+                "resposta_conversa": "", "fonte_entendimento": "v87_llm"}
+    intencao = str(dados.get("intencao") or "")
+    if intencao not in _INTENCOES_V83:
+        return None
+    return {"intencao": intencao, "confianca": conf, "entidades": ent,
+            "plano": [{"ferramenta": intencao, "objetivo": ""}],
+            "pergunta": "", "opcoes": [], "resposta_conversa": "",
+            "fonte_entendimento": "v87_llm"}
+
+
+class _MemoriaV87:
+    """B2/R2 emprestado do servidor: mesmo contrato salvar/ler."""
+
+    def salvar(self, chave, obj):
+        try:
+            return bool(_memoria_salvar(chave, obj))
+        except Exception:
+            return False
+
+    def ler(self, chave, usar_cache=True):
+        try:
+            return _memoria_ler(chave)
+        except Exception:
+            return None
+
 
 def _agora_sp():
     try:
@@ -2437,7 +2522,7 @@ def _entendimento_local_v84(texto, contexto=None):
                   "noticia": "noticia do mercado", "tiktok": "teu video no TikTok",
                   "spotify": "musica no Spotify", "identidade": "quem eu sou"}
         return _mk("clarificacao", 0.45,
-                   pergunta=("Pra nao chutar, Danilo: isso e 1) %s ou 2) %s?"
+                   pergunta=("Danilo, isso e sobre %s ou sobre %s?"
                              % (rotulo.get(melhor, melhor), rotulo.get(segundo, segundo))),
                    opcoes=[melhor, segundo])
     ent = {}
@@ -2506,14 +2591,22 @@ def interpretar_sentido(texto, contexto=None):
         _LLM_FALHA_ATE[0] = time.time() + 600
         print("interpretacao LLM invalida, fallback local v84:", erro, flush=True)
         local = _entendimento_local_v84(t, ctx)
+        if local is not None and local.get("intencao") != "clarificacao":
+            local["erro_llm"] = erro or "interpretacao invalida"
+            return local
+        # v87: sinais locais nao bastaram -> pensa com a NVIDIA (B2 antes)
+        v87 = _interpretacao_v87(t, ctx)
+        if v87 is not None:
+            v87["erro_llm"] = erro or "interpretacao invalida"
+            return v87
         if local is not None:
             local["erro_llm"] = erro or "interpretacao invalida"
             return local
         return {"intencao": "clarificacao", "confianca": 0.0,
                 "entidades": {}, "erro": erro or "interpretacao invalida",
-                "pergunta": ("Nao consegui interpretar isso agora, Danilo. "
-                             "E sobre 1) clima/noticia/trade ou 2) musica/video?"),
-                "opcoes": ["clima/noticia/trade", "musica/video"]}
+                "pergunta": (_zi_sem_llm() if _ZI_OK else
+                             "Nao consegui pensar nisso agora, tenta de novo em instantes."),
+                "opcoes": []}
     ent = dados.get("entidades") if isinstance(dados.get("entidades"), dict) else {}
     try:
         offset = int(ent.get("data_offset") or 0)
@@ -2733,6 +2826,11 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None):
     interp = interpretar_sentido(t, ctx)
     intencao = interp["intencao"]; ent = interp["entidades"]
     base = {"interpretacao": interp}
+    # v87b: achado da busca ja respondido (queda quando nenhuma LLM
+    # respondeu). Nao repete a busca nem inventa ferramenta.
+    if interp.get("resposta_pronta"):
+        return dict(base, resposta=interp["resposta_pronta"], acao="busca",
+                    fonte="busca")
     if intencao == "clarificacao":
         return dict(base, resposta=interp.get("pergunta") or
                     "Me explica melhor, Danilo?", acao="clarificacao",
