@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-091206-35BA",
+  "criado_em": "2026-12-21T09:12:06-03:00",
+  "criado_ts": 1797855126.8712962,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BNBUSDT #10 1797855126",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BNBUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BNBUSDT,XRPUSDT (armar plano na zona atual): SELL BTCUSDT preco_demo 45080.2 zona 46000-46200 dist +2.04% | SELL LINKUSDT preco_demo 7.723 ",
+  "dados": {
+    "preco": null,
+    "simbolo": "BNBUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BNBUSDT,XRPUSDT (armar plano na zona atual): SELL BTCUSDT preco_demo 45080.2 zona 46000-46200 dist +2.04% | SELL LINKUSDT preco_demo 7.723 zona 7.74-7.8 dist +0.22%",
+    "job_id": "PLANO-BNBUSDT-1797855104",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797855126,
+    "seq": 10
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
