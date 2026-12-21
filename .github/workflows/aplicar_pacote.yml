@@ -1,0 +1,83 @@
+# ============================================================
+# Aplicar pacote comprimido em branch de agente (v85).
+# Mesmas travas do aplicar_patch.yml: so buffy/* e
+# zeus_proposta-*, nunca main, nunca bot_telegram_loop.py/app.py.
+# O pacote vem como base64 de um xz de diff unificado, e o
+# sha256 do diff conferido antes do git apply.
+# ============================================================
+name: Aplicar pacote em branch de agente
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch alvo (buffy/* ou zeus_proposta-*)"
+        required: true
+        type: string
+      mensagem:
+        description: "Mensagem do commit"
+        required: true
+        type: string
+      pacote_url:
+        description: "URL do pacote (base64 do xz do diff)"
+        required: true
+        type: string
+      sha_patch:
+        description: "sha256 do diff descomprimido"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aplicar-pacote-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Baixar e aplicar o pacote
+        env:
+          BRANCH: ${{ inputs.branch }}
+          MSG: ${{ inputs.mensagem }}
+          URL: ${{ inputs.pacote_url }}
+          SHA: ${{ inputs.sha_patch }}
+        run: |
+          set -euo pipefail
+          case "$BRANCH" in
+            buffy/*|zeus_proposta-*) ;;
+            *) echo "branch nao permitido: $BRANCH"; exit 1 ;;
+          esac
+          curl -fsSL "$URL" -o /tmp/p.b64
+          base64 -d /tmp/p.b64 > /tmp/p.xz
+          xz -d -c /tmp/p.xz > /tmp/mudanca.patch
+          echo "sha do diff: $(sha256sum /tmp/mudanca.patch)"
+          echo "$SHA  /tmp/mudanca.patch" | sha256sum -c -
+          if [ ! -s /tmp/mudanca.patch ]; then
+            echo "patch vazio: recusado"; exit 1
+          fi
+          if grep -Eq '^(diff --git|\+\+\+|---) .*(bot_telegram_loop\.py|app\.py)' /tmp/mudanca.patch; then
+            echo "patch toca bot/app: recusado"; exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+          else
+            git checkout -B "$BRANCH"
+          fi
+          git apply --whitespace=nowarn /tmp/mudanca.patch
+          echo PATCH_APPLIED
+          git add -A
+          if git diff --cached --quiet; then
+            echo "patch sem mudanca: recusado"; exit 1
+          fi
+          git -c user.name=Danilo0071 -c user.email=daniloemanueldasilva078872@gmail.com commit -m "$MSG"
+          git push origin "HEAD:$BRANCH"
+          echo "aplicado em $BRANCH: $(git rev-parse HEAD)"
