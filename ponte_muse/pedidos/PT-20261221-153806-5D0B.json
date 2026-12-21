@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261221-153806-5D0B",
+  "criado_em": "2026-12-21T15:38:06-03:00",
+  "criado_ts": 1797878286.407846,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada LDOUSDT #19 1797878286",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, LDOUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.2061 vol 2.29x funding +0.0100% RRliq 1.79x",
+  "dados": {
+    "simbolo": "LDOUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.2061,
+    "qtd": 1039.0,
+    "margem_usdt": 107.069,
+    "score": -1,
+    "limiar": null,
+    "stop_pct": 0.6,
+    "tp_pct": 1.35,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.2061 vol 2.29x funding +0.0100% RRliq 1.79x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1797878286,
+    "seq": 19
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
