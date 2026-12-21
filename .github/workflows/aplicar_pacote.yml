@@ -57,11 +57,12 @@ jobs:
               echo "etapa: baixar pacote"
               curl -fsSL --retry 3 --retry-delay 2 -A 'Mozilla/5.0 (X11; Linux x86_64) curl/8' -H 'Accept: text/plain' "$URL" -o /tmp/p.b64
               echo "tamanho b64: $(wc -c < /tmp/p.b64)"
-              head -c 160 /tmp/p.b64; echo
             fi
             echo "etapa: decodificar"
-            base64 -d /tmp/p.b64 > /tmp/p.xz
-            xz -d -c /tmp/p.xz > /tmp/mudanca.patch
+            base64 -d /tmp/p.b64 > /tmp/p.z
+            if ! (xz -d -c /tmp/p.z > /tmp/mudanca.patch) 2>/dev/null; then
+              gzip -dc /tmp/p.z > /tmp/mudanca.patch
+            fi
             echo "sha do diff: $(sha256sum /tmp/mudanca.patch)"
             echo "$SHA  /tmp/mudanca.patch" | sha256sum -c -
             if [ ! -s /tmp/mudanca.patch ]; then echo "patch vazio"; exit 12; fi
