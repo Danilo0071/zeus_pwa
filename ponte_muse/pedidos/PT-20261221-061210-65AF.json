@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-061210-65AF",
+  "criado_em": "2026-12-21T06:12:10-03:00",
+  "criado_ts": 1797844330.6789134,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega HYPEUSDT #173 1797844330",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, HYPEUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "HYPEUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 0.785251,
+    "trava_stop_usdt": 0.374105,
+    "pnl_marcado_liquido_posicao_usdt": 0.5247334859999999,
+    "buffer_entrega_usdt": 0.156238,
+    "devolucao_pico_usdt": 0.260518,
+    "divergencia_trava_usdt": 0.150628,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797844330,
+    "seq": 173
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
