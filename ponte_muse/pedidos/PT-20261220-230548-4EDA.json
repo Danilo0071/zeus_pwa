@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261220-230548-4EDA",
+  "criado_em": "2026-12-20T23:05:48-03:00",
+  "criado_ts": 1797818748.9562523,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo SOLUSDT #55 1797818748",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, SOLUSDT): cerca manual R cheio -0,50R aperta -0,65R",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -1.8808217999999999,
+    "stop_usdt": -2.432446,
+    "r_usdt": 3.742224,
+    "motivo": "cerca manual R cheio -0,50R aperta -0,65R",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1797818748,
+    "seq": 55
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
