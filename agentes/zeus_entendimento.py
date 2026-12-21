@@ -67,6 +67,7 @@ _VOZ = (
     (r"\bslaco\b|\beslaco\b", "slack"),
     (r"\bguit hub\b|\bgit hub\b", "github"),
     (r"\bquisa\b|\bpesquiza\b", "pesquisa"),
+    (r"\bjoaleria\b|\bjoalheria\b|\bjoelheria\b", "joalheria"),
     (r"\btemperatura de hoje\b", "temperatura hoje"),
 )
 
@@ -260,12 +261,12 @@ _FERRAMENTAS = ("clima", "noticia", "trade", "spotify", "tiktok",
                 "github", "google", "slack", "hora", "identidade",
                 "busca", "conversa", "clarificacao", "pausar_trade",
                 "retomar_trade", "memoria_salvar", "memoria_listar",
-                "lembrete", "negacao")
+                "lembrete", "pesquisa_local", "negacao")
 
 # Acoes que nao podem nascer de frase negada.
-_ACOES = ("memoria_salvar", "lembrete", "busca", "pausar_trade",
-          "retomar_trade", "spotify", "trade", "github", "google",
-          "slack", "tiktok", "clima")
+_ACOES = ("memoria_salvar", "lembrete", "busca", "pesquisa_local",
+          "pausar_trade", "retomar_trade", "spotify", "trade", "github",
+          "google", "slack", "tiktok", "clima")
 
 _FOTO = (r"\b(foto|imagem|retrato|selfie)\b.{0,20}\b(melhora|edita|muda|troca|apaga|tira)\b"
          r"|\b(melhora|edita|muda|troca|apaga|tira)\w*\b.{0,20}\b(foto|imagem|retrato)\b")
@@ -275,6 +276,7 @@ _RESPOSTA_NEGACAO = {
     "memoria_salvar": "Certo, Danilo. Nao anotei nada.",
     "lembrete": "Certo, Danilo. Nao marquei lembrete.",
     "busca": "Certo, Danilo. Nao vou pesquisar isso.",
+    "pesquisa_local": "Certo, Danilo. Nao vou pesquisar isso.",
     "pausar_trade": "Certo, Danilo. Nao mexi no trade; ele segue como estava.",
     "retomar_trade": "Certo, Danilo. Nao mexi no trade; ele segue como estava.",
     "trade": "Certo, Danilo. Nao toquei no trade.",
@@ -293,6 +295,139 @@ def _intencao_negada(pontos, texto):
             return chave
     return ""
 
+
+# ------------------------------------------------------------------
+# Pesquisa/compra local por sentido (reprovacao do Danilo, 21/12)
+# ------------------------------------------------------------------
+# "Faz uma varredura pra mim de preco em Ipatinga de joalheria, onde
+# divide mais vezes com menos juros" nao e clima, musica nem noticia:
+# e pesquisa de preco local com criterio de compra. O sentido vem da
+# COMBINACAO: acao de pesquisar + lugar + produto/servico + criterio.
+# Uma palavra so, como "preco", nunca decide.
+
+_LOCAL_ACAO = (r"\b(varredura|varrer|pesquis\w*|busc\w*|procur\w*|acha\w*"
+               r"|encontr\w*|olhad\w*|consulta\w*|ver pra mim|ve pra mim"
+               r"|me ve|me mostra|quanto custa|onde comprar|onde tem"
+               r"|onde achar|melhor lugar)\b")
+
+_LOCAL_COMPRA = r"\b(comprar|compro|compra|adquirir|sair mais em conta)\b"
+
+_LOCAL_CRITERIO = (r"\bparcel\w*|\bvezes\b|\bjuros?\b|\bsem juros\b"
+                   r"|\bmais barat\w*|\bmais em conta\b|\bmelhor preco\b"
+                   r"|\bmelhor lugar\b|\bonde comprar\b|\bpromo\w*"
+                   r"|\bdesconto\b|\bfinanciament\w*|\borcamento\b"
+                   r"|\bquanto custa\b|\bpreco\b|\bvalor\b")
+
+_LOCAL_PRODUTO = (r"\b(joalheria|alianca|ouro|prata|anel|brinco|relogio"
+                  r"|celular|telefone|loja|mercado|farmacia|oficina|mecanica"
+                  r"|restaurante|hotel|pizzaria|gas|material de construcao"
+                  r"|peca|aparelho|movel|colchao|oculos|tenis|roupa|servico"
+                  r"|pneu|bateria)\b")
+
+_CIDADES_LOCAL = ("ipatinga", "timoteo", "caratinga", "governador valadares",
+                  "valadares", "coronel fabriciano", "fabriciano", "ipaba",
+                  "santana do paraiso", "bom jesus do galho", "pocrane",
+                  "virginopolis", "sao paulo", "rio de janeiro",
+                  "belo horizonte", "contagem", "betim", "uberlandia",
+                  "juiz de fora", "montes claros")
+
+
+def _local_lugar(n):
+    """Cidade ou bairro dito na frase. Vazio quando nao ha lugar."""
+    for cidade in _CIDADES_LOCAL:
+        if re.search(r"\b" + re.escape(cidade) + r"\b", n):
+            return cidade.title()
+    m = re.search(r"\b(?:bairro|distrito)\s+([a-z][a-z ]{2,24})\b", n)
+    if m:
+        return m.group(1).strip().title()
+    return ""
+
+
+def _sentido_pesquisa_local(n):
+    """Entidades do pedido de pesquisa/compra local, ou {}.
+
+    Exige lugar + (acao de pesquisar ou compra) + (produto ou criterio).
+    Sem isso, nao e pesquisa local: segue o caminho normal.
+    """
+    if not n:
+        return {}
+    lugar = _local_lugar(n)
+    if not lugar:
+        return {}
+    if not (re.search(_LOCAL_ACAO, n) or re.search(_LOCAL_COMPRA, n)):
+        return {}
+    produtos, criterios = [], []
+    for m in re.finditer(_LOCAL_PRODUTO, n):
+        if m.group(0) not in produtos:
+            produtos.append(m.group(0))
+    for m in re.finditer(_LOCAL_CRITERIO, n):
+        if m.group(0) not in criterios:
+            criterios.append(m.group(0))
+    if not produtos and not criterios:
+        return {}
+    termo = " ".join(produtos[:3])
+    # "preco" ja vai na frente: nao repete no criterio
+    extras = [c for c in criterios[:3] if c != "preco"]
+    consulta = " ".join(x for x in ("preco", termo, "em " + lugar,
+                                    " ".join(extras)) if x)
+    return {"lugar": lugar, "produto": termo, "criterio": criterios,
+            "consulta_pesquisa": re.sub(r"\s+", " ", consulta).strip()[:140]}
+
+
+def consulta_pesquisa_local(ent, texto=""):
+    """Consulta de busca do pedido local. Sempre devolve texto."""
+    ent = ent if isinstance(ent, dict) else {}
+    q = str(ent.get("consulta_pesquisa") or "").strip()
+    if q:
+        return q
+    partes = ["preco", str(ent.get("produto") or ent.get("objeto") or "").strip(),
+              ("em " + str(ent.get("lugar").strip())) if ent.get("lugar") else ""]
+    q = " ".join(p for p in partes if p).strip()
+    if len(q) > len("preco"):
+        return q[:140]
+    return (str(texto or ent.get("consulta") or "")).strip()[:140]
+
+
+def _primeiras_frases(texto, limite=260):
+    """Resumo falavel: limpa marcacao e corta em frase inteira."""
+    t = re.sub(r"[#*`>_|]", " ", str(texto or ""))
+    t = re.sub(r"\s+", " ", t).strip()
+    if len(t) <= limite:
+        return t
+    corte = t[:limite]
+    ponto = max(corte.rfind(". "), corte.rfind("; "), corte.rfind(" - "))
+    if ponto > 80:
+        corte = corte[:ponto + 1]
+    else:
+        espaco = corte.rfind(" ")
+        corte = corte[:espaco] if espaco > 80 else corte
+    return corte.strip(" ,;.-")
+
+
+def resposta_pesquisa_local(ent, achados, fonte="busca web"):
+    """Resposta curta, falavel e com fonte para pesquisa/compra local.
+
+    Sem achado util devolve "" (quem chamou responde a verdade).
+    """
+    ent = ent if isinstance(ent, dict) else {}
+    corpo = str(achados or "")
+    m = re.search(r"FONTE\s*:\s*([^\n]+)", corpo, re.I)
+    if m:
+        nome = m.group(1).strip()[:80]
+        corpo = corpo[:m.start()]
+        if nome:
+            fonte = nome
+    resumo = _primeiras_frases(corpo, 250).rstrip(" ,;.-")
+    if len(normalizar(resumo)) < 20:
+        return ""
+    lugar = str(ent.get("lugar") or "").strip()
+    produto = str(ent.get("produto") or ent.get("objeto") or "").strip()
+    onde = produto or "o que voce pediu"
+    if lugar:
+        onde += " em " + lugar
+    txt = "Pesquisei %s, Danilo. %s. Fonte: %s." % (onde, resumo, fonte)
+    return re.sub(r"\s+", " ", txt).strip()
+
 # Camada preferida por sentido: Groq = velocidade; Gemini = contexto
 # longo/arquivo/foto; Claude = raciocinio, codigo e conferencia.
 _CAMADA_POR_SENTIDO = {
@@ -310,6 +445,7 @@ _CAMADA_POR_SENTIDO = {
     "conversa": ("groq", "gemini", "claude"),
     "noticia": ("gemini", "claude", "groq"),
     "busca": ("gemini", "claude", "groq"),
+    "pesquisa_local": ("gemini", "claude", "groq"),
     "clima_longo": ("gemini", "groq", "claude"),
     "tiktok": ("gemini", "groq", "claude"),
     "google": ("gemini", "claude", "groq"),
@@ -416,6 +552,12 @@ def classificar(texto, estado=None):
         herdou = True
 
     pontos, sinais = _pontuar(alvo)
+    # pesquisa/compra local pelo sentido: lugar + acao de pesquisar ou
+    # compra + produto ou criterio. Vence clima/musica/noticia, mas a
+    # polaridade continua barrando frase negada (abaixo).
+    local_ent = _sentido_pesquisa_local(alvo)
+    if local_ent:
+        pontos = {"pesquisa_local": 8}
     # pedido de cotacao/preco/valor e fato pontual: busca com fonte,
     # nao manchete (senao "cotacao do dolar hoje" virava noticia).
     if re.search(r"\b(cotacao|preco|valor)\b", alvo) and pontos.get("busca"):
@@ -438,6 +580,8 @@ def classificar(texto, estado=None):
 
     ent = _extrair_entidades(bruto, alvo)
     ent["consulta"] = (bruto or "").strip()
+    if local_ent:
+        ent.update(local_ent)
     if correcao:
         ent["consulta"] = bruto.strip()
 
@@ -454,6 +598,15 @@ def classificar(texto, estado=None):
             r["resposta_negacao"] = _RESPOSTA_NEGACAO.get(
                 bloqueada, "Certo, Danilo. Nao fiz nada disso.")
             return r
+
+    # pesquisa/compra local: resposta natural com fonte, nunca menu
+    if local_ent and not pol["negativa"]:
+        r = dict(base)
+        r.update(intencao="pesquisa_local", confianca=0.9, sinais=sinais,
+                 entidades=dict(ent), correcao=correcao,
+                 plano=[{"ferramenta": "pesquisa_local",
+                         "objetivo": local_ent["consulta_pesquisa"]}])
+        return r
 
     # conversa social clara responde curto, sem LLM
     if pontos.get("conversa"):
@@ -752,7 +905,9 @@ def _aprender_bot(texto, interp, resposta):
     """Guarda a licao e deixa pronta para reusar sem lembrete.
     Nunca grava de frase negada ("nao anote isso" nao vira licao)."""
     intencao = (interp or {}).get("intencao")
-    if intencao in (None, "conversa", "clarificacao", "negacao"):
+    # pesquisa local nao vira licao: preco e loja de hoje, nao regra
+    if intencao in (None, "conversa", "clarificacao", "negacao",
+                    "pesquisa_local"):
         return
     if (interp or {}).get("negada") or (interp or {}).get("entidades", {}).get("negada"):
         return
@@ -878,6 +1033,8 @@ def acao_do_bot(intencao, ent, texto):
         return "O que eu ja aprendi:\n" + "\n".join(
             "- %s -> %s" % (x.get("texto", "")[:60], x.get("intencao", ""))
             for x in licoes)
+    if intencao == "pesquisa_local":
+        return _pesquisa_local_bot(ent, texto)
     if intencao == "spotify":
         return ("No Telegram eu nao mexo no teu Spotify, Danilo. Abre o app "
                 "que la eu toco, pulo faixa e ajusto o volume.")
@@ -928,6 +1085,22 @@ def _prompt_bot(texto, estado):
         "Nao mexe em trade, kill-switch nem teto de 0,40%: isso nao muda por conversa.\n"
         "Contexto recente:\n" + (_contexto_bot(estado) or "(conversa nova)") +
         "\nFrase do Danilo: " + texto)
+
+
+def _pesquisa_local_bot(ent, texto):
+    """Busca web primeiro e responde curto, com fonte e opcoes.
+    Sem achado: fala a verdade, sem menu e sem inventar preco."""
+    consulta = consulta_pesquisa_local(ent, texto)
+    try:
+        achados = _d("buscar_web")(consulta)
+    except Exception:
+        achados = ""
+    resp = resposta_pesquisa_local(ent, achados or "")
+    if resp:
+        return resp
+    lugar = str((ent or {}).get("lugar") or "").strip() or "ai"
+    return ("Procurei preco em %s, Danilo, e a fonte nao respondeu agora. "
+            "Nao vou inventar valor. Me pergunta de novo em um minuto." % lugar)
 
 
 def _busca_com_fonte(pedido):

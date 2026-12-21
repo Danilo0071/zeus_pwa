@@ -2642,7 +2642,7 @@
     if(posEl){
       var txt=pos.length?pos.map(function(p){
         return String(p.simbolo||'').replace(/USDT$/,'')+' '+String(p.lado||'');
-      }).join(' + ')+' · '+pos.length+' de 2 posições':'sem posição · 0 de 2 posições';
+      }).join(' + ')+' · '+pos.length+' de 3 vagas':'sem posição · 0 de 3 vagas';
       var pill=pos.length?'ABERTA':'AGUARDANDO';
       posEl.innerHTML='<span><b></b></span><span class="pill"></span>';
       posEl.querySelector('b').textContent=txt;
