@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-090952-73BA",
+  "criado_em": "2026-12-21T09:09:52-03:00",
+  "criado_ts": 1797854992.158278,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop BNBUSDT #9 1797854992",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, BNBUSDT): STOP_LOSS — pnl líquido -0.8775 <= stop -0.8103 USDT",
+  "dados": {
+    "simbolo": "BNBUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -0.8775 <= stop -0.8103 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -0.8775067220138499,
+    "preco_saida": 440.85420065,
+    "qtd": 0.47,
+    "evento": "stop",
+    "ts": 1797854992,
+    "seq": 9
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
