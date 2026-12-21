@@ -2242,6 +2242,21 @@ _INTENCOES_V83 = ("clima","noticia","trade","tiktok","spotify",
     "identidade","conversa","busca","clarificacao","github",
     "google","slack","hora")
 
+# v85: entendimento natural compartilhado com o bot do Telegram.
+# O servidor usa o mesmo modulo como primeira passada local (soma de
+# sinais + contexto), antes da pontuacao antiga do v84.
+try:
+    from zeus_entendimento import (classificar as _ze_classificar,
+                                   para_v83 as _ze_para_v83,
+                                   EstadoDialogo as _ZeEstado,
+                                   VERSAO as _ZE_VERSAO)
+    _ZE = True
+except Exception:
+    _ZE = False
+    _ZE_VERSAO = ""
+_ZE_ESTADO_SERVIDOR = {}
+
+
 def _agora_sp():
     try:
         from zoneinfo import ZoneInfo
@@ -2311,6 +2326,46 @@ def _entendimento_local_v84(texto, contexto=None):
               else ["minha voz", "Spotify"] if "Volume" in amb["resposta"]
               else ["musica no Spotify", "video"])
         return _mk("clarificacao", 0.4, pergunta=amb["resposta"], opcoes=op)
+    # v85: primeira passada pelo mesmo entendimento do bot (sentido +
+    # contexto). So assume com confianca alta; o resto segue no v84.
+    if _ZE:
+        try:
+            # Estado por identidade (sessao emitida pelo servidor), nunca um
+            # balde global para todo mundo. Sem identidade: turno sem
+            # persistencia (nao guarda nada, nao le historia de ninguem).
+            # Acima do limite sai so a chave mais antiga, nunca todas.
+            chave = str(ctx.get("sessao") or "").strip()[:80]
+            if chave:
+                if chave not in _ZE_ESTADO_SERVIDOR and len(_ZE_ESTADO_SERVIDOR) >= 20:
+                    try:
+                        _ZE_ESTADO_SERVIDOR.pop(next(iter(_ZE_ESTADO_SERVIDOR)))
+                    except Exception:
+                        pass
+                est = _ZE_ESTADO_SERVIDOR.pop(chave, None)
+                if est is None:
+                    est = _ZeEstado()
+                _ZE_ESTADO_SERVIDOR[chave] = est
+            else:
+                est = _ZeEstado()
+            if not est.turnos and ctx.get("topico"):
+                est.topico = _sem_acento(str(ctx.get("topico")))[:40]
+            r85 = _ze_classificar(t, est)
+            # polaridade: frase negada nao executa acao, so confirma
+            if r85.get("intencao") == "negacao":
+                est.registrar("user", t, "negacao")
+                return _mk("conversa", 0.9, r85.get("entidades"),
+                           resp=r85.get("resposta_negacao")
+                           or "Certo, Danilo. Nao fiz nada disso.")
+            v83 = _ze_para_v83(r85, t)
+            # v85 so cobre sentido. Pausar/retomar o trade continua na
+            # regra antiga do servidor: interpretacao nao autoriza mutacao.
+            if (v83 and float(r85.get("confianca") or 0) >= 0.75
+                    and r85.get("intencao") not in (
+                        "clarificacao", "conversa", "pausar_trade", "retomar_trade")):
+                est.registrar("user", t, r85.get("intencao"))
+                return _mk(v83["intencao"], 0.9, v83["entidades"], v83["plano"])
+        except Exception:
+            pass
     pontos = {k: 0 for k in _INTENCOES_V83}
     def soma(intencao, padrao, peso):
         if _re.search(padrao, n):
@@ -2802,6 +2857,18 @@ CODIGO_MAX_TENTATIVAS = 5
 def _hash(valor):
     return hashlib.sha256(str(valor).encode()).hexdigest()
 
+def _sessao_servidor(token_header, dica=""):
+    """Identidade da sessao EMITIDA PELO SERVIDOR (revisao do Toqi, 21/12).
+    Deriva do token apresentado no pedido autenticado; o cliente nao
+    escolhe a chave. Sem token valido, string vazia = turno sem
+    persistencia. O token nunca aparece: so um prefixo do hash."""
+    t = str(token_header or "").strip()
+    if not t:
+        return ""
+    base = "zeus-sessao|" + _hash(t)[:12]
+    d = str(dica or "").strip()[:24]
+    return base + ("|" + d if d else "")
+
 def _arquivo_tokens():
     return os.getenv("ZEUS_APP_TOKENS_FILE", "").strip() or os.path.join(
         os.path.expanduser("~"), ".zeus_app_tokens.json")
@@ -2895,6 +2962,14 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             self.send_response(204); self._cors(); self.end_headers()
         def _auth(self):
             return token_valido(self.headers.get("X-Zeus-Token"), token)
+        def _contexto(self, dados):
+            """Contexto do pedido com a sessao que o SERVIDOR emite. O que
+            o cliente manda em "sessao" nao vale como identidade: so o
+            token autenticado forma a chave do estado."""
+            ctx = dados.get("contexto")
+            ctx = dict(ctx) if isinstance(ctx, dict) else {}
+            ctx["sessao"] = _sessao_servidor(self.headers.get("X-Zeus-Token"))
+            return ctx
         def _json(self, obj, code=200):
             out = json.dumps(obj).encode()
             self.send_response(code); self._cors()
@@ -2970,7 +3045,8 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             if not self._auth():
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
-                return self._json({"ok": True, "conectores": status_conectores()})
+                return self._json({"ok": True, "conectores": status_conectores(),
+                                   "versao_entendimento": _ZE_VERSAO})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
             if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/telemetria"):
@@ -3017,8 +3093,10 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                       str(dados.get("detalhe", ""))[:80]), flush=True)
                 return self._json({"ok": True})
             if self.path == "/conversa":
-                return self._json(entender_e_executar(dados.get("texto", ""), dados.get("contexto"), spotify_comando))
-            return self._json(entender_e_executar(dados.get("texto", ""), dados.get("contexto"), spotify_comando))
+                return self._json(entender_e_executar(dados.get("texto", ""),
+                                                      self._contexto(dados), spotify_comando))
+            return self._json(entender_e_executar(dados.get("texto", ""),
+                                                  self._contexto(dados), spotify_comando))
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
     return srv

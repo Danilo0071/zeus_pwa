@@ -3923,40 +3923,42 @@ def rotina_trade():
         time.sleep(espera)
 
 
-# ================= TELEGRAM LOOP (MAIN) =================
+# ================= ENTENDIMENTO NATURAL (v85) =================
+# O sentido vive em agentes/zeus_entendimento.py (o mesmo modulo do app).
+# Aqui so a ligacao: o bot empresta as funcoes que ja tem e o modulo
+# decide intencao, contexto, camada de cerebro, acao e licao.
+try:
+    import sys as _sys_ent
+    _dir_ent = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentes")
+    if _dir_ent not in _sys_ent.path:
+        _sys_ent.path.insert(0, _dir_ent)
+    import zeus_entendimento as _ze
+    ZEUS_ENT_OK = _ze.instalar(globals())
+except Exception:
+    _ze = None
+    ZEUS_ENT_OK = False
+
+
+def _zeus_responder(texto, chat_id=None):
+    """Porta unica do chat do Telegram (v85)."""
+    if not ZEUS_ENT_OK:
+        return gerar_resposta(texto)
+    return _ze.responder(texto, chat_id)
+
 def gerar_resposta(texto):
-    estudos = buscar_estudos_trade_b2(texto, limite=2, incluir_licoes=False)
-    if estudos and any(k in texto.lower() for k in ("estudo", "trade", "alavanc", "grafico", "gráfico", "suporte", "risco")):
-        top = estudos[0]
-        return f"📘 De estudo_trade/ ({top.get('topico','')}):\n\n{top.get('resumo','')}"
-
-    arquivos = b2_listar("memoria/")
-    for arq in reversed(arquivos[-5:]):
-        if arq["fileName"] in (ARQUIVO_LICOES_B2, ARQUIVO_ESTADO_B2):
-            continue
-        dados = b2_baixar(arq["fileName"], usar_cache=True)
-        if isinstance(dados, dict) and texto.lower() in dados.get("topico", "").lower():
-            return f"📚 Da minha memória:\n\n{dados.get('resumo', '')}"
-
+    """Legado: agora cai no entendimento natural, nunca em texto generico."""
+    if ZEUS_ENT_OK:
+        return _zeus_responder(texto, TG_CHAT_ID)
     contexto = buscar_web(texto)
-    prompt = (
-        "VOCÊ É O ZEUS. Responda SEMPRE em português do Brasil, de forma direta e amigável.\n"
-        f"Usuário: {texto}\n"
-    )
-    if estudos:
-        resumo_est = "\n".join(f"- {e.get('topico','')}: {e.get('resumo','')[:220]}" for e in estudos)
-        prompt += f"\nEstudos salvos em estudo_trade/:\n{resumo_est}\n"
+    prompt = ("VOCE E O ZEUS. Responda em portugues do Brasil, curto e natural.\n"
+              f"Usuario: {texto}\n")
     if contexto:
-        prompt += f"Contexto da web e fontes diretas:\n{contexto}\n"
-
+        prompt += f"Contexto da web e fontes:\n{contexto}\n"
     resp = chamar_ia(prompt, contexto)
-    if resp and any(k in texto.lower() for k in ("trade", "alavanc", "grafico", "gráfico", "suporte", "risco", "mercado", "btc", "futuros")):
-        ts = int(time.time())
-        b2_salvar(
-            f"estudo_trade/consulta_{ts}.json",
-            {"topico": texto[:120], "resumo": resp[:1500], "criado_em": ts},
-        )
-    return resp or "Poxa, meus servidores estão ocupados. Tente novamente em instantes!"
+    if resp:
+        return resp
+    return ("Nao consegui responder agora, Danilo: os modelos e a busca nao "
+            "responderam. Me pede de novo em um minuto que eu tento outra vez.")
 
 
 def tratar_update(att):
@@ -3974,36 +3976,11 @@ def tratar_update(att):
         return
 
     texto_lower = texto.lower()
-    if texto_lower == "status trade":
-        s = consultar_saldo()
-        resp = (
-            f"💰 Saldo: {s['saldo']:.2f} | 📈 PnL: {s['pnl']:.2f}"
-            if s
-            else "❌ Erro ao acessar Binance Demo."
-        )
-    elif texto_lower in ("relatorio", "relatório"):
-        resp = montar_relatorio_de_hora_em_hora()
-    elif texto_lower in ("estudos trade", "ver estudos", "estudo trade"):
-        estudos = buscar_estudos_trade_b2("", limite=5, incluir_licoes=False)
-        if estudos:
-            linhas = [f"• {e.get('topico','')} — {e.get('resumo','')[:140]}..." for e in estudos]
-            resp = "📘 Estudos salvos em estudo_trade/:\n\n" + "\n\n".join(linhas)
-        else:
-            resp = "Ainda não há arquivos em estudo_trade/ no B2. Aguarde o próximo ciclo de estudo."
-    elif texto_lower in ("licoes", "lições", "licoes trade", "lições trade"):
-        resp = "📒 Diário de trades:\n\n" + (resumo_licoes_para_prompt() or "Ainda sem trades fechados avaliados.")
-    elif texto_lower == "pausar trade":
-        _pausa_manual = True
-        resp = "⏸️ Novas entradas pausadas. Posições abertas continuam sob stop/alvo. Envie 'retomar trade' para voltar."
-    elif texto_lower == "retomar trade":
-        _pausa_manual = False
-        salvar_estado(pausa_ate=0, perdas_seguidas=0)
-        resp = "▶️ Entradas retomadas."
-    elif re.match(r"(?i)^(confirmar|cancelar)\s+\S+\s*$", texto_lower):
+    if re.match(r"(?i)^(confirmar|cancelar)\s+\S+\s*$", texto_lower):
         resp = _tg_agentes_confirmacao(texto, chat_id)
     else:
-        resp = gerar_resposta(texto)
-
+        # v85: o sentido decide; nao existe mais comando fixo como porta.
+        resp = _zeus_responder(texto, chat_id)
     resp = _tg_acess_resposta(resp)
 
     enviar_telegram(resp, chat_id=chat_id)
