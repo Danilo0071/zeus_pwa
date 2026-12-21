@@ -104,6 +104,7 @@ class TestLexicoESchema(unittest.TestCase):
         self.assertIn("pesquisa_local", texto)
         self.assertIn("exemplos", texto.lower())
         self.assertIn("aquilo la", texto)
+        self.assertIn("alternativas", texto)
         self.assertNotIn("nvapi-", texto)
 
 
@@ -296,7 +297,9 @@ class TestRotaRealV87(unittest.TestCase):
         self.proximo = {"intencao": "spotify", "confianca": 0.9,
                         "entidades": {"consulta": "spotify"},
                         "ambiguidades": [],
-                        "texto_corrigido": "aquela parada la"}
+                        "texto_corrigido": "aquela parada la",
+                        "alternativas": [{"intencao": "conversa",
+                                          "confianca": 0.2}]}
         r1 = ze.responder("aquela parada la", chat_id="v87-b-1")
         self.assertEqual(len(self.chamadas_llm), 1)
         self.assertIn("Spotify", r1)
@@ -436,6 +439,8 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
                     "groq": lambda _p: "sem json",
                     "claude": lambda _p: "sem json"}
         self.achado = ACHADO_LOCAL
+        self.busca = lambda consulta: (self.buscas.append(consulta),
+                                         self.achado)[1]
         self.nvidia_cai = True
         self.nvidia_dados = None
         ze._ESTADOS.clear()
@@ -481,7 +486,9 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         import json
         validos = {"intencao": "spotify", "confianca": 0.92,
                    "entidades": {"consulta": "spotify"},
-                   "ambiguidades": [], "texto_corrigido": "toca algo"}
+                   "ambiguidades": [], "texto_corrigido": "toca algo",
+                   "alternativas": [{"intencao": "conversa",
+                                     "confianca": 0.2}]}
         # gemini tambem falha (texto sem JSON); groq e a proxima e responde
         self.llms["groq"] = lambda _p: json.dumps(validos)
         resp = ze.responder("e aquilo de agora", chat_id="v87b-1")
@@ -569,13 +576,23 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         self.assertFalse(r2["ok"])
 
     def test_todas_llms_falham_busca_responde_e_aprende_fato(self):
-        frase = "aquela parada de ipatinga"
-        r1 = ze.responder(frase, chat_id="v87b-busca-1")
+        # Pedido factual claro (preco + onde): unico caso que busca.
+        frase = "quanto custa alianca de ouro em Ipatinga?"
+        r1 = zi.interpretar(frase, memoria=self.mem, buscar=self.busca,
+                            provedores=[("nvidia", lambda _m: {
+                                "ok": False, "dados": None,
+                                "erro": "http 503"})])
         self.assertEqual(len(self.buscas), 1)
-        self.assertIn("Pesquisei, Danilo", r1)
-        self.assertIn("Joalheria Ouro Real", r1)
-        self._sem_menu(r1)
-        self.assertLessEqual(len(r1), 400)
+        self.assertTrue(r1["ok"], r1)
+        self.assertEqual(r1["fonte"], "busca")
+        self.assertTrue(r1["answer_only"])
+        self.assertIn("Pesquisei, Danilo", r1["resposta"])
+        self.assertIn("Joalheria Ouro Real", r1["resposta"])
+        # confianca real da busca (0,0), sem 0,86 sintetico
+        self.assertEqual(r1["dados"]["confianca"], 0.0)
+        self.assertEqual(r1["dados"]["proveniencia"], "answer_only")
+        self.assertEqual(r1["dados"]["entidades"]["url"],
+                         "exemplo.com.br")
         # fato guardado no cache de busca, com horario e fonte
         cache = self.mem.dados.get(zi.CHAVE_BUSCA) or {}
         itens = cache.get("c") or []
@@ -584,14 +601,38 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         self.assertIn("u", itens[0])
         # nunca treina intencao pela busca
         self.assertNotIn(zi.CHAVE_B2, self.mem.dados)
-        # 2a vez parecida: 0 busca (cache factual, TTL curto)
-        r2 = ze.responder(frase, chat_id="v87b-busca-2")
+        # 2a vez igual: 0 busca nova (cache factual, TTL curto)
+        r2 = zi.interpretar(frase, memoria=self.mem, buscar=self.busca,
+                            provedores=[("nvidia", lambda _m: {
+                                "ok": False, "dados": None,
+                                "erro": "http 503"})])
         self.assertEqual(len(self.buscas), 1)
-        self.assertIn("Joalheria Ouro Real", r2)
-        self._sem_menu(r2)
+        self.assertEqual(r2["fonte"], "busca_cache")
+        self.assertIn("Joalheria Ouro Real", r2["resposta"])
         # TTL expirado: nao reusa
         self.assertIsNone(zi.cache_busca_ler(
             self.mem, frase, agora=__import__("time").time() + zi.TTL_BUSCA_S + 60))
+
+    def test_acao_negacao_e_duvida_nao_buscam_nem_gravam(self):
+        nada = lambda _m: {"ok": False, "dados": None, "erro": "http 503"}
+        procura = []
+
+        def busca(q):
+            procura.append(q)
+            return ACHADO_LOCAL
+
+        for frase in ("nao pesquisa isso", "liga a luz da sala",
+                      "talvez seja o clima", "e aquilo de agora"):
+            with self.subTest(frase=frase):
+                self.assertFalse(zi.pedido_factual(frase), frase)
+                r = zi.interpretar(frase, memoria=self.mem, buscar=busca,
+                                   provedores=[("nvidia", nada)])
+                self.assertFalse(r["ok"], r)
+                self.assertFalse(r.get("answer_only"))
+        self.assertEqual(procura, [])
+        self.assertNotIn(zi.CHAVE_BUSCA, self.mem.dados)
+        self.assertTrue(zi.pedido_factual("quanto custa alianca em Ipatinga"))
+        self.assertTrue(zi.pedido_factual("pesquisa preco de ouro hoje"))
 
     def test_tudo_falha_mensagem_clara_sem_menu(self):
         self.achado = ""
@@ -639,23 +680,98 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         base = {"intencao": "spotify", "confianca": 0.9,
                 "entidades": {}, "ambiguidades": [],
                 "texto_corrigido": "x"}
+        fraca = {"intencao": "conversa", "confianca": 0.8}
+        forte = {"intencao": "conversa", "confianca": 0.1}
+        # Margem real: sem alternativas nao ha top-2 e nao grava.
+        self.assertFalse(zi.aprender(mem, "toca algo", base))
+        # Duas candidatas proximas nao passam (0,9 - 0,8 < 0,15).
         self.assertFalse(zi.aprender(mem, "toca algo",
-                                     dict(base, segunda_confianca=0.8)))
+                                     dict(base, alternativas=[fraca])))
         self.assertFalse(zi.aprender(mem, "toca algo",
-                                     dict(base, ambiguidades=["a", "b"])))
-        self.assertFalse(zi.aprender(mem, "toca algo", dict(base, confianca=0.84)))
+                                     dict(base, ambiguidades=["a", "b"],
+                                          alternativas=[forte])))
+        self.assertFalse(zi.aprender(mem, "toca algo",
+                                     dict(base, confianca=0.84,
+                                          alternativas=[forte])))
         self.assertTrue(zi.aprender(mem, "toca algo",
-                                    dict(base, segunda_confianca=0.1)))
+                                    dict(base, alternativas=[forte])))
         self.assertEqual(len(mem.dados[zi.CHAVE_B2]["exemplos"]), 1)
         self.assertFalse(zi.aprender(mem, "que horas sao",
-                                     dict(base, intencao="hora")))
-        self.assertFalse(zi.aprender(mem, "nao toca nada", base))
+                                     dict(base, intencao="hora",
+                                          alternativas=[forte])))
+        self.assertFalse(zi.aprender(mem, "nao toca nada",
+                                     dict(base, alternativas=[forte])))
+
+    def test_escopo_principal_e_canal_separam_os_exemplos(self):
+        mem = _Mem()
+        dados = {"intencao": "spotify", "confianca": 0.92,
+                 "entidades": {}, "ambiguidades": [],
+                 "texto_corrigido": "x",
+                 "alternativas": [{"intencao": "conversa",
+                                   "confianca": 0.1}]}
+        self.assertTrue(zi.aprender(mem, "toca aquela la", dados,
+                                    canal="telegram", principal="danilo"))
+        self.assertIsNone(zi.reusar(mem, "toca aquela la",
+                                    canal="app", principal="danilo"))
+        self.assertIsNone(zi.reusar(mem, "toca aquela la",
+                                    canal="telegram", principal="muse"))
+        self.assertEqual(zi.reusar(mem, "toca aquela la", canal="telegram",
+                                   principal="danilo")["intencao"], "spotify")
+        # O mesmo texto aprendido no app nao apaga o do Telegram.
+        self.assertTrue(zi.aprender(mem, "toca aquela la", dados,
+                                    canal="app", principal="danilo"))
+        escopos = [zi.descompactar(x)["escopo"]
+                   for x in mem.dados[zi.CHAVE_B2]["exemplos"]]
+        self.assertIn({"principal": "danilo", "canal": "telegram"}, escopos)
+        self.assertIn({"principal": "danilo", "canal": "app"}, escopos)
+
+    def test_dois_exemplos_proximos_nao_executam_direto(self):
+        mem = _Mem()
+        base = {"confianca": 0.95, "entidades": {}, "ambiguidades": [],
+                "texto_corrigido": "x",
+                "alternativas": [{"intencao": "conversa",
+                                  "confianca": 0.1}]}
+        self.assertTrue(zi.aprender(mem, "toca musica boa agora",
+                                    dict(base, intencao="spotify")))
+        self.assertTrue(zi.aprender(mem, "toca musica boa mesmo",
+                                    dict(base, intencao="tiktok")))
+        # Duas leituras com score proximo (0,75 cada): sem margem,
+        # nao executa direto; volta ao NLU/clarificacao.
+        self.assertIsNone(zi.reusar(mem, "toca musica boa"))
+
+    def test_correcao_nao_derruba_registro_de_outro_escopo(self):
+        mem = _Mem()
+        dados = {"intencao": "spotify", "confianca": 0.92,
+                 "entidades": {}, "ambiguidades": [],
+                 "texto_corrigido": "x",
+                 "alternativas": [{"intencao": "conversa",
+                                   "confianca": 0.1}]}
+        self.assertTrue(zi.aprender(mem, "aquela parada la", dados,
+                                    canal="telegram"))
+        self.assertTrue(zi.aprender(mem, "aquela parada la", dados,
+                                    canal="app"))
+        novo = {"intencao": "hora", "confianca": 0.93, "entidades": {},
+                "ambiguidades": [], "texto_corrigido": "que horas sao",
+                "alternativas": [{"intencao": "conversa",
+                                  "confianca": 0.1}]}
+        self.assertTrue(zi.corrigir(mem, "aquela parada la", "que horas sao",
+                                    novo, canal="app"))
+        escopos = [(zi.descompactar(x)["escopo"],
+                    zi.descompactar(x)["intencao"])
+                   for x in mem.dados[zi.CHAVE_B2]["exemplos"]]
+        self.assertIn(({"principal": "danilo", "canal": "telegram"},
+                       "spotify"), escopos)
+        self.assertIn(({"principal": "danilo", "canal": "app"}, "hora"),
+                      escopos)
+        self.assertEqual(len(escopos), 2)
 
     def test_correcao_explicita_substitui_pelo_id_de_origem(self):
         mem = _Mem()
         dados = {"intencao": "spotify", "confianca": 0.9,
                  "entidades": {}, "ambiguidades": [],
-                 "texto_corrigido": "x"}
+                 "texto_corrigido": "x",
+                 "alternativas": [{"intencao": "conversa",
+                                   "confianca": 0.1}]}
         self.assertTrue(zi.aprender(mem, "aquela parada la", dados))
         h_antigo = zi._chave_exemplo("aquela parada la")[:12]
         novo = {"intencao": "hora", "confianca": 0.93, "entidades": {},
@@ -707,6 +823,26 @@ class TestServidorV87(unittest.TestCase):
             r = srv._interpretacao_v87("e aquilo", {})
             self.assertEqual(r["intencao"], "clarificacao")
             self.assertIn("o clima ou o trade", r["pergunta"])
+
+            # v87c: achado de busca = answer_only, confianca real 0,0,
+            # fonte e URL; sem 0,86 sintetico.
+            base["fonte"] = "busca"
+            base["answer_only"] = True
+            base["resposta"] = "Pesquisei, Danilo: achado. Fonte: exemplo.com."
+            base["dados"] = {"intencao": "busca", "confianca": 0.0,
+                             "entidades": {"consulta": "q",
+                                           "proveniencia": "answer_only",
+                                           "fonte": "exemplo.com",
+                                           "url": "exemplo.com/ouro"},
+                             "ambiguidades": [], "texto_corrigido": "q"}
+            r = srv._interpretacao_v87("preco do ouro hoje", {})
+            self.assertEqual(r["intencao"], "busca")
+            self.assertEqual(r["confianca"], 0.0)
+            self.assertEqual(r["proveniencia"], "answer_only")
+            self.assertEqual(r["fonte_factual"], "exemplo.com")
+            self.assertEqual(r["url"], "exemplo.com/ouro")
+            self.assertEqual(r["resposta_pronta"],
+                             "Pesquisei, Danilo: achado. Fonte: exemplo.com.")
         finally:
             srv._zi_interpretar = original
 

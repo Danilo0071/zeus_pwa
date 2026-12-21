@@ -72,6 +72,9 @@
   .frames{position:absolute;inset:0}
   .avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .45s ease;filter:contrast(1.04) saturate(1.06)}
   .avatar img.show{opacity:1}
+  /* Avatar centralizado igual Muse: circulo menor, figura inteira sem cortar cabeca */
+  .avatar-wrap{width:205px !important;height:205px !important;margin:10px auto 0 !important}
+  .avatar img{object-fit:contain !important;object-position:50% 38% !important}
   /* boca e piscar: opacidade interpolada quadro a quadro no JS (rAF),
      sem troca seca — é a costura que fazia ele "piscar" estranho */
   .avatar img.frame,.pip-img img.frame{transition:none;will-change:opacity}

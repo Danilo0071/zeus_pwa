@@ -2177,7 +2177,10 @@ def _com_prazo(fn,prazo_seg=None):
     """Roda fn() em thread daemon com prazo total. Devolve o
     resultado, ou _SEM_RESPOSTA se estourou/ ja ha busca rodando.
     Excecao de fn propaga (mesmo contrato de antes)."""
-    if not _BUSCA_SEMAFORO.acquire(timeout=2.0):
+    # v87: busca em andamento nao enfileira a proxima. Esperar aqui
+    # somava o timeout da fila ao prazo total (teste v15 via 2,8 s
+    # com prazo de 1 s).A resposta curta sai na hora.
+    if not _BUSCA_SEMAFORO.acquire(blocking=False):
         log.warning("N::FACTUAL=ocupado prazo nao esperou fila")
         return _SEM_RESPOSTA
     caixa={}

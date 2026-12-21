@@ -3,7 +3,9 @@
 # XAU-BRL + lojas OSM em paralelo, prazo total <10s; o
 # pesquisar generico lento nao e chamado no caminho do ouro.
 import os
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 
@@ -28,6 +30,21 @@ class TestOuroRapido(unittest.TestCase):
         fat._RETRY_FACTUAL.clear()
         with fat._OURO_CACHE_TRAVA:
             fat._OURO_CACHE.clear()
+        # Cache de caminhos isolado por teste: sem isso o aprendizado de
+        # um teste vazava para o outro e mudava a resposta do prazo.
+        self._tmp = tempfile.mkdtemp(prefix="zeus-v17-")
+        self._env_antes = os.environ.get("ZEUS_FACTUAL_CACHE_PATH")
+        os.environ["ZEUS_FACTUAL_CACHE_PATH"] = os.path.join(
+            self._tmp, "caminhos.json")
+        fat._CACHE_MEM.clear()
+
+    def tearDown(self):
+        if self._env_antes is None:
+            os.environ.pop("ZEUS_FACTUAL_CACHE_PATH", None)
+        else:
+            os.environ["ZEUS_FACTUAL_CACHE_PATH"] = self._env_antes
+        fat._CACHE_MEM.clear()
+        shutil.rmtree(self._tmp, ignore_errors=True)
 
     def test_frase_exata_valor_rapido_sem_pesquisar_lento(self):
         chamadas = []
@@ -72,22 +89,31 @@ class TestOuroRapido(unittest.TestCase):
         self.assertNotIn("Loja Lenta", resp)
 
     def test_direta_lenta_respeita_prazo_total(self):
+        import threading
         original = fat._prazo_ouro
-        fat._prazo_ouro = lambda: 2.5
-        try:
-            def direta_lenta():
-                time.sleep(30)
-                return _xau()
+        # v87: prazo curto real (0,1 s) e tarefa presa num sinal em vez
+        # de sleep(30). O teste mede o prazo total, nao o sleep.
+        fat._prazo_ouro = lambda: 0.1
+        solta = threading.Event()
+        terminou = threading.Event()
 
-            inicio = time.time()
+        def direta_lenta():
+            solta.wait(10)
+            terminou.set()
+            return _xau()
+
+        try:
+            inicio = time.monotonic()
             resp = fat.responder(
                 FRASE, buscar_local=lambda *a: [],
                 buscar_ouro=direta_lenta, chat_id="v17-prazo")
-            self.assertLess(time.time() - inicio, 5.0)
+            self.assertLess(time.monotonic() - inicio, 1.0)
             self.assertIn("Não conferi o valor do ouro agora", resp)
             self.assertIn("tente de novo", resp)
+            self.assertFalse(terminou.is_set())
         finally:
             fat._prazo_ouro = original
+            solta.set()
 
     def test_cache_e_parse_sanidade(self):
         chamadas = []
@@ -142,9 +168,13 @@ class TestOuroRapido(unittest.TestCase):
             "Ipatinga MG", get=get, timeout=4.0)
         self.assertEqual([x["nome"] for x in lojas],
                          ["Joalheria OSM"])
-        self.assertEqual(len(urls), 1)  # so Overpass
-        self.assertIn("overpass", urls[0][0])
-        self.assertEqual(urls[0][1], 4.0)
+        # Contrato v21: com coordenada conhecida (Ipatinga) NAO chama
+        # Nominatim; chama os 3 espelhos Overpass em paralelo. O teste
+        # antigo esperava 1 URL, de antes dos espelhos (v21).
+        self.assertFalse(any("nominatim" in u for u, _ in urls), urls)
+        self.assertEqual(len(urls), len(fat._OVERPASS_URLS), urls)
+        self.assertTrue(all("overpass" in u for u, _ in urls), urls)
+        self.assertTrue(all(t == 4.0 for _, t in urls), urls)
 
 
 if __name__ == "__main__":

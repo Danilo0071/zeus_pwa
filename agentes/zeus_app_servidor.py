@@ -2295,13 +2295,26 @@ def _interpretacao_v87(t, contexto=None):
         return None
     if not r.get("ok"):
         return None
-    if r.get("resposta"):
-        return {"intencao": "busca", "confianca": 0.86,
-                "entidades": dict((r.get("dados") or {}).get("entidades") or {}),
+    if r.get("resposta") and (r.get("answer_only")
+                              or r.get("fonte") in ("busca",
+                                                       "busca_cache")):
+        dados = r.get("dados") or {}
+        ent = dict(dados.get("entidades") or {})
+        try:
+            conf = float(dados.get("confianca") or 0)
+        except Exception:
+            conf = 0.0
+        # v87c: sem 0,86 sintetico. A confianca e a real (0 = busca nao
+        # classifica); proveniencia, fonte e URL vao no resultado.
+        return {"intencao": "busca", "confianca": conf,
+                "entidades": ent,
                 "plano": [{"ferramenta": "busca", "objetivo": ""}],
                 "pergunta": "", "opcoes": [],
                 "resposta_conversa": "",
                 "resposta_pronta": r["resposta"],
+                "proveniencia": dados.get("proveniencia") or "answer_only",
+                "fonte_factual": ent.get("fonte") or "",
+                "url": ent.get("url") or "",
                 "fonte_entendimento": "v87_busca"}
     dados = r.get("dados") or {}
     try:
@@ -2830,7 +2843,10 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None):
     # respondeu). Nao repete a busca nem inventa ferramenta.
     if interp.get("resposta_pronta"):
         return dict(base, resposta=interp["resposta_pronta"], acao="busca",
-                    fonte="busca")
+                    fonte="busca",
+                    proveniencia=interp.get("proveniencia") or "answer_only",
+                    fonte_factual=interp.get("fonte_factual") or "",
+                    url=interp.get("url") or "")
     if intencao == "clarificacao":
         return dict(base, resposta=interp.get("pergunta") or
                     "Me explica melhor, Danilo?", acao="clarificacao",

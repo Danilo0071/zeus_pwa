@@ -156,6 +156,18 @@ SCHEMA = {
         "ambiguidades": {"type": "array",
                          "items": {"type": "string"}, "maxItems": 3},
         "texto_corrigido": {"type": "string"},
+        # v87c: a LLM diz as concorrentes (top-2 real). Sem isso nao
+        # ha margem medida e o exemplo NAO e aprendido.
+        "alternativas": {
+            "type": "array", "maxItems": 3,
+            "items": {"type": "object",
+                      "required": ["intencao", "confianca"],
+                      "properties": {
+                          "intencao": {"type": "string",
+                                       "enum": list(INTENCOES)},
+                          "confianca": {"type": "number", "minimum": 0,
+                                        "maximum": 1}}},
+        },
     },
 }
 
@@ -250,8 +262,11 @@ _SISTEMA = (
 
 _REGRAS = (
     "Formato: {\"intencao\":\"<uma das intencoes>\",\"confianca\":0.0,"
-    "\"entidades\":{},\"ambiguidades\":[],\"texto_corrigido\":\"\"}. "
-    "confianca e de 0 a 1. intencao clarificacao so quando o sentido nao "
+    "\"entidades\":{},\"ambiguidades\":[],\"texto_corrigido\":\"\","
+    "\"alternativas\":[{\"intencao\":\"<outra>\",\"confianca\":0.0}]}. "
+    "confianca e de 0 a 1. alternativas traz a 2a e a 3a leitura "
+    "possivel com a confianca de cada uma (top-2 real); sem alternativa "
+    "deixe []. intencao clarificacao so quando o sentido nao "
     "da pra decidir; nesse caso ambiguidades traz 2 ou 3 leituras curtas "
     "em portugues. Entidades de comodo, aparelho, apelido, nome e lugar "
     "so podem usar os valores do lexico. Resolva referencia pelo "
@@ -539,23 +554,55 @@ def _sim(a, b):
     return len(ta & tb) / float(len(ta | tb))
 
 
-def margem_clara(dados):
-    """Confianca alta E margem clara sobre a segunda intencao."""
+def _segunda_real(dados, candidatos=None):
+    """Top-2 de verdade: a concorrente mais forte, ou None.
+
+    Fontes, nesta ordem: `alternativas` da LLM (com intencao e
+    confianca) e `candidatos` do B2 (score calibrado). Valor que nao
+    existe nao vira 0,0: sem segunda, nao ha margem medida.
+    """
+    if not isinstance(dados, dict):
+        return None
+    intencao = dados.get("intencao")
+    segundas = []
+    for alt in dados.get("alternativas") or []:
+        if not isinstance(alt, dict) or alt.get("intencao") == intencao:
+            continue
+        try:
+            segundas.append(float(alt.get("confianca")))
+        except Exception:
+            continue
+    for cand in candidatos or []:
+        if not isinstance(cand, dict) or cand.get("intencao") == intencao:
+            continue
+        try:
+            segundas.append(float(cand.get("score")))
+        except Exception:
+            continue
+    if not segundas:
+        return None
+    return max(segundas)
+
+
+def margem_clara(dados, candidatos=None):
+    """Confianca alta E margem real (>= 0,15) sobre a 2a leitura."""
     if not isinstance(dados, dict):
         return False
     try:
         conf = float(dados.get("confianca") or 0)
-        segunda = float(dados.get("segunda_confianca") or 0)
     except Exception:
         return False
     if conf < 0.85:
         return False
     if dados.get("ambiguidades"):
         return False
+    segunda = _segunda_real(dados, candidatos)
+    if segunda is None:
+        return False
     return (conf - segunda) >= 0.15
 
 
-def pode_gravar(dados, texto="", fonte=""):
+def pode_gravar(dados, texto="", fonte="", candidatos=None):
     """Gate central de escrita: nada de auto-reforco nem leitura."""
     if not isinstance(dados, dict):
         return False
@@ -570,7 +617,7 @@ def pode_gravar(dados, texto="", fonte=""):
         return False
     if intencao not in INTENCOES:
         return False
-    return margem_clara(dados)
+    return margem_clara(dados, candidatos)
 
 
 def exemplo_legivel(texto, dados, canal="telegram", principal="danilo",
@@ -639,6 +686,7 @@ def descompactar(item):
                                escopo[1] if len(escopo) > 1 else "t",
                                escopo[1] if len(escopo) > 1 else "")},
                 "validade": item.get("vd") or "",
+                "versao_registro": item.get("v"),
                 "ts": int(item.get("t") or 0),
                 "chave": item.get("h") or "",
                 "origem": item.get("o") or ""}
@@ -675,74 +723,163 @@ def _salvar_exemplos(adaptador, itens):
         return False
 
 
-def aprender(adaptador, texto, dados, canal="telegram",
-             principal="danilo", agora=None, origem=""):
-    """Valida e grava o exemplo compacto. Le de volta. Sem fingir."""
-    if adaptador is None or not texto or not pode_gravar(dados, texto):
+def _escopo(principal="danilo", canal="telegram"):
+    return (_norm(principal or "danilo")[:40], _norm(canal or "telegram")[:40])
+
+
+def _mesmo_escopo(leg, principal, canal):
+    esc = leg.get("escopo") if isinstance(leg.get("escopo"), dict) else {}
+    return (_norm(esc.get("principal") or "danilo"),
+            _norm(esc.get("canal") or "telegram")) == _escopo(principal, canal)
+
+
+def _registro_vivo(leg, principal, canal, hoje):
+    """Mesmo escopo, versao conhecida e ainda dentro da validade."""
+    if not leg.get("intencao") or not _mesmo_escopo(leg, principal, canal):
         return False
-    legivel = exemplo_legivel(texto, dados, canal, principal, agora, origem)
+    if leg.get("versao_registro") != VERSAO_REGISTRO:
+        return False
+    if str(leg.get("validade") or "9999-12-31") < hoje:
+        return False
+    return True
+
+
+def _candidatos_b2(adaptador, texto, principal="danilo", canal="telegram",
+                   agora=None):
+    """Exemplos vivos do MESMO escopo, com score calibrado.
+
+    score = semelhanca da frase x confianca guardada. E a base do
+    top-2 real: dois exemplos proximos de intencoes diferentes nao
+    passam na margem.
+    """
+    if adaptador is None or not _norm(texto):
+        return []
+    hoje = time.strftime("%Y-%m-%d", time.gmtime(float(agora or time.time())))
+    out = []
+    for item in _ler_exemplos(adaptador):
+        leg = descompactar(item)
+        if not _registro_vivo(leg, principal, canal, hoje):
+            continue
+        alvo = leg.get("texto") or ""
+        sim = 1.0 if _norm(alvo) == _norm(texto) else _sim(alvo, texto)
+        if sim < 0.75:
+            continue
+        conf = float(leg.get("confianca") or 0)
+        out.append({"intencao": leg.get("intencao"),
+                    "confianca": conf,
+                    "score": round(sim * conf, 4),
+                    "sim": sim,
+                    "entidades": dict(leg.get("entidades") or {}),
+                    "proveniencia": leg.get("proveniencia"),
+                    "chave": leg.get("chave") or "",
+                    "origem": leg.get("origem") or ""})
+    out.sort(key=lambda x: x["score"], reverse=True)
+    return out
+
+
+def aprender(adaptador, texto, dados, canal="telegram",
+             principal="danilo", agora=None, origem="", candidatos=None):
+    """Valida e grava o exemplo compacto. Le de volta. Sem fingir."""
+    if adaptador is None or not texto or not pode_gravar(
+            dados, texto, candidatos=candidatos):
+        return False
+    escopo = _escopo(principal, canal)
+    legivel = exemplo_legivel(texto, dados, canal=escopo[1],
+                              principal=escopo[0], agora=agora,
+                              origem=origem)
     legivel["chave"] = _chave_exemplo(texto)
     item = compactar(legivel)
-    itens = [x for x in _ler_exemplos(adaptador)
-             if _norm(descompactar(x).get("texto")) != item["f"]]
+    # Dedupe SO no mesmo escopo: o mesmo texto no app nao some quando o
+    # Telegram aprende, e vice-versa.
+    itens = []
+    for x in _ler_exemplos(adaptador):
+        leg = descompactar(x)
+        if (_mesmo_escopo(leg, escopo[0], escopo[1])
+                and _norm(leg.get("texto")) == item["f"]):
+            continue
+        itens.append(x)
     itens.append(item)
     if not _salvar_exemplos(adaptador, itens):
         return False
     return any(_norm(descompactar(x).get("texto")) == item["f"]
+               and _mesmo_escopo(descompactar(x), escopo[0], escopo[1])
                for x in _ler_exemplos(adaptador))
 
 
 def corrigir(adaptador, texto_antigo, texto_novo, dados,
              canal="telegram", principal="danilo", agora=None):
-    """Correcao explicita: invalida o registro de origem e grava o novo."""
+    """Correcao explicita: invalida o registro de origem e grava o novo.
+
+    So mexe no MESMO escopo (principal+canal). O id de origem derruba
+    tambem as correcoes encadeadas que apontam para ele.
+    """
     if adaptador is None or not texto_novo:
         return False
     alvo = _norm(texto_antigo)
-    itens, origem = [], ""
+    escopo = _escopo(principal, canal)
+    itens, origem, derrubar = [], "", set()
     for item in _ler_exemplos(adaptador):
         leg = descompactar(item)
+        if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+            itens.append(item)
+            continue
         if alvo and (_norm(leg.get("texto")) == alvo
                      or _sim(leg.get("texto") or "", texto_antigo) >= 0.75):
-            origem = str(leg.get("chave") or "")
+            chave = str(leg.get("chave") or "")
+            origem = chave or str(leg.get("origem") or "")
+            if chave:
+                derrubar.add(chave)
+            if leg.get("origem"):
+                derrubar.add(str(leg["origem"]))
             continue  # substituido
         itens.append(item)
-    legivel = exemplo_legivel(texto_novo, dados, canal, principal, agora,
-                              origem or _chave_exemplo(texto_antigo)[:12])
+    # Correcao encadeada: registro do mesmo escopo que aponta para o
+    # id derrubado tambem sai (invalidacao pelo id de origem).
+    if derrubar:
+        itens = [x for x in itens
+                 if not (_mesmo_escopo(descompactar(x), escopo[0], escopo[1])
+                         and (str(descompactar(x).get("chave") or "")
+                              in derrubar
+                              or str(descompactar(x).get("origem") or "")
+                              in derrubar))]
+    legivel = exemplo_legivel(texto_novo, dados, canal=escopo[1],
+                              principal=escopo[0], agora=agora,
+                              origem=origem or _chave_exemplo(
+                                  texto_antigo)[:12])
     legivel["chave"] = _chave_exemplo(texto_novo)
     itens.append(compactar(legivel))
     if not _salvar_exemplos(adaptador, itens):
         return False
-    guardados = [descompactar(x) for x in _ler_exemplos(adaptador)]
+    guardados = [descompactar(x) for x in _ler_exemplos(adaptador)
+                 if _mesmo_escopo(descompactar(x), escopo[0], escopo[1])]
     return any(_norm(x.get("texto")) == _norm(texto_novo)
                for x in guardados) and not any(
         alvo and _norm(x.get("texto")) == alvo for x in guardados)
 
 
-def reusar(adaptador, texto, agora=None):
-    """Exemplo do B2 para frase igual ou parecida (>= 0.75).
+def reusar(adaptador, texto, agora=None, principal="danilo",
+           canal="telegram"):
+    """Exemplo do B2 do MESMO escopo, com top-2 real.
 
     Segunda vez igual ou variante parecida: zero LLM e zero busca.
+    Sem margem clara sobre a 2a leitura, devolve None (volta ao NLU).
     """
-    if adaptador is None or not _norm(texto):
+    cands = _candidatos_b2(adaptador, texto, principal, canal, agora)
+    if not cands:
         return None
-    hoje = time.strftime("%Y-%m-%d", time.gmtime(float(agora or time.time())))
-    for item in _ler_exemplos(adaptador):
-        leg = descompactar(item)
-        if not leg.get("intencao"):
-            continue
-        if str(leg.get("validade") or "9999-12-31") < hoje:
-            continue
-        alvo = leg.get("texto") or ""
-        if _norm(alvo) == _norm(texto) or _sim(alvo, texto) >= 0.75:
-            return {"intencao": leg.get("intencao"),
-                    "confianca": float(leg.get("confianca") or 0.88),
-                    "entidades": dict(leg.get("entidades") or {}),
-                    "ambiguidades": [],
-                    "texto_corrigido": _norm(texto),
-                    "reusado": True,
-                    "segunda_confianca": 0.0,
-                    "proveniencia": leg.get("proveniencia")}
-    return None
+    topo = cands[0]
+    segunda = _segunda_real(topo, cands)
+    # Score calibrado (semelhanca x confianca) x score da 2a leitura.
+    if segunda is not None and (topo["score"] - segunda) < 0.15:
+        return None
+    return {"intencao": topo["intencao"],
+            "confianca": topo["confianca"],
+            "entidades": dict(topo["entidades"]),
+            "ambiguidades": [],
+            "texto_corrigido": _norm(texto),
+            "reusado": True,
+            "segunda_confianca": segunda,
+            "proveniencia": topo["proveniencia"]}
 
 
 # ------------------------------------------------------------------
@@ -809,8 +946,38 @@ def _cortar(texto, limite=240):
     return (corte[:espaco] if espaco > 70 else corte).strip(" ,;.-") + "."
 
 
-def dados_de_busca(texto, achados, lexico=None):
-    """Sentido a partir do achado web. Nunca treina intencao."""
+# v87c: busca SO para pedido factual claramente classificado.
+# Negacao, acao e duvida nao buscam e nao gravam cache.
+_ACAO_VERBO = re.compile(
+    r"\b(liga|desliga|acende|apaga|abre|fecha|toca|pausa|retoma|manda|"
+    r"envia|posta|deleta|guarda|anota|lembra|marca|coloca|tira|aumenta|"
+    r"diminui)\b")
+_DUVIDA = re.compile(
+    r"\b(acho que|talvez|nao sei|sera que|duvido|nao tenho certeza)\b")
+_FACTUAL = re.compile(
+    r"\b(quanto custa|quanto ta|quanto esta|quanto e|preco|valor|"
+    r"cotacao|onde (tem|vende|comprar|fica|encontro)|pesquis\w*|busca\w*|"
+    r"procura\w*|qual (o|a|e)|quando|quem|noticia|clima|temperatura|"
+    r"vai chover|horario|endereco|telefone)\b")
+
+
+def pedido_factual(texto, lexico=None):
+    """Frase e pedido factual claro? (sem negacao, acao nem duvida)"""
+    n = _norm(texto)
+    if len(n) < 4 or _negada(texto):
+        return False
+    if _ACAO_VERBO.search(n) or _DUVIDA.search(n):
+        return False
+    return bool(_FACTUAL.search(n))
+
+
+def _url_do_achado(achados):
+    m = re.search(r"FONTE\s*:\s*(\S+)", str(achados or ""), re.I)
+    return m.group(1).strip(" .,;") if m else ""
+
+
+def dados_de_busca(texto, achados, lexico=None, fonte="", url=""):
+    """Sentido do achado web. Confianca 0,0: busca nao classifica."""
     lex = lexico if isinstance(lexico, dict) else carregar_lexico()
     n = _norm(texto)
     lugares = [x for x in (lex.get("lugar") or [])
@@ -818,12 +985,17 @@ def dados_de_busca(texto, achados, lexico=None):
     compra = re.search(r"\b(preco|valor|quanto custa|onde compra|onde tem"
                        r"|mais barat\w*|parcel\w*|juros|loja|or\w*amento)\b", n)
     intencao = "pesquisa_local" if (compra and lugares) else "busca"
-    ent = {"consulta": str(texto or "")[:160], "fonte_factual": True}
+    ent = {"consulta": str(texto or "")[:160], "fonte_factual": True,
+           "fonte": str(fonte or "busca web")[:120],
+           "url": str(url or "")[:200],
+           "proveniencia": "answer_only"}
     if lugares:
         ent["lugar"] = lugares[0].title()
-    return {"intencao": intencao, "confianca": 0.86, "entidades": ent,
+    # Nada de 0,86 inventado: a busca nao mede intencao. Quem chama
+    # entrega a resposta pronta e nao aplica a politica de confianca.
+    return {"intencao": intencao, "confianca": 0.0, "entidades": ent,
             "ambiguidades": [], "texto_corrigido": n,
-            "segunda_confianca": 0.0}
+            "proveniencia": "answer_only"}
 
 
 def resposta_busca(dados, achados, fonte="busca web"):
@@ -846,7 +1018,8 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
     n = _norm(texto)
     if not n:
         return {"ok": False, "fonte": "", "dados": None, "erros": ["frase vazia"]}
-    achado = reusar(memoria, texto, agora)
+    achado = reusar(memoria, texto, agora, principal=principal,
+                    canal=canal)
     if achado:
         return {"ok": True, "fonte": "b2", "dados": achado, "erros": []}
     mensagens = montar_prompt(texto, contexto, lex)
@@ -873,8 +1046,11 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                                               agora)
                     legivel["chave"] = _chave_exemplo(texto)
                     antes = bytes_legivel(legivel)
+                    cands = _candidatos_b2(aprender_em, texto, principal,
+                                           canal, agora)
                     if aprender(aprender_em, texto, dados, canal=canal,
-                                principal=principal, agora=agora):
+                                principal=principal, agora=agora,
+                                candidatos=cands):
                         saiu["aprendeu"] = True
                         saiu["bytes"] = {"legivel": antes,
                                          "compacto": bytes_registro(compactar(legivel))}
@@ -882,15 +1058,18 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                     pass
             return saiu
         erros.append("%s: %s" % (nome, "; ".join(e[:2]) or "saida invalida"))
-    # c) nenhuma LLM respondeu: busca na web (mesmo mecanismo da
-    # pesquisa_local) e aprende o FATO no cache, sem treinar intencao.
-    if buscar is not None:
+    # c) nenhuma LLM respondeu: busca na web SO se o pedido for
+    # factual claro. Negacao, acao e duvida nao buscam nem gravam.
+    if buscar is not None and pedido_factual(texto, lex):
         consulta = str(texto or "").strip()[:160]
         recente = cache_busca_ler(memoria, consulta, agora)
         if recente:
-            dados = dados_de_busca(texto, recente["achados"], lex)
+            url = _url_do_achado(recente["achados"])
+            dados = dados_de_busca(texto, recente["achados"], lex,
+                                   recente.get("fonte"), url)
             return {"ok": True, "fonte": "busca_cache", "dados": dados,
                     "achados": recente["achados"], "erros": erros,
+                    "answer_only": True, "proveniencia": "answer_only",
                     "resposta": resposta_busca(dados, recente["achados"],
                                                recente.get("fonte"))}
         try:
@@ -906,9 +1085,11 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                                        agora)
                 except Exception:
                     pass
-            dados = dados_de_busca(texto, achados, lex)
+            url = _url_do_achado(achados)
+            dados = dados_de_busca(texto, achados, lex, fonte, url)
             return {"ok": True, "fonte": "busca", "dados": dados,
                     "achados": str(achados), "erros": erros,
+                    "answer_only": True, "proveniencia": "answer_only",
                     "resposta": resposta_busca(dados, achados, fonte)}
         erros.append("busca sem achado util")
     return {"ok": False, "fonte": "", "dados": None, "erros": erros}
