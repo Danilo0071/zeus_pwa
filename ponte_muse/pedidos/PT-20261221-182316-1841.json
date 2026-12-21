@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261221-182316-1841",
+  "criado_em": "2026-12-21T18:23:16-03:00",
+  "criado_ts": 1797888196.551944,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven TAUSDT #30 1797888196",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, TAUSDT): ",
+  "dados": {
+    "simbolo": "TAUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.757348296,
+    "stop_usdt": 0.3661837,
+    "r_usdt": 3.661837,
+    "pico_pnl": 0.757348,
+    "evento": "breakeven",
+    "ts": 1797888196,
+    "seq": 30
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
