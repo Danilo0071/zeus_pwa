@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-113021-15E5",
+  "criado_em": "2026-12-21T11:30:21-03:00",
+  "criado_ts": 1797863421.3866282,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida LINKUSDT #50 1797863421",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, LINKUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.13 USDT líquidos (pnl líquido +0.1478, pico +0.5032, buffer entrega 0.1069)",
+  "dados": {
+    "simbolo": "LINKUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.13 USDT líquidos (pnl líquido +0.1478, pico +0.5032, buffer entrega 0.1069)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.14782791925026995,
+    "preco_saida": 7.72615317,
+    "qtd": 27.67,
+    "evento": "saida",
+    "ts": 1797863421,
+    "seq": 50
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
