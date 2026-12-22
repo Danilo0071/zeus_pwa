@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-103741-00AF",
+  "criado_em": "2026-12-22T10:37:41-03:00",
+  "criado_ts": 1797946661.4815042,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida BCHUSDT #237 1797946661",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, BCHUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido -3.1076); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "BCHUSDT",
+    "lado": "LONG",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido -3.1076); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -3.107639036,
+    "preco_saida": 176.81,
+    "qtd": 1.708,
+    "evento": "saida",
+    "ts": 1797946661,
+    "seq": 237
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
