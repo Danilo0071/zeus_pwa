@@ -1,0 +1,14 @@
+{
+  "job_id": "PT-20261222-171707-A764",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ESTUDO",
+    "vaga": null,
+    "motivo": "Estudo - nao execucao SUIUSDT (SELL) conforme handoff Hermes, gate limite_inferior_sem_tamanho. Sem vaga e sem destravar; sem acao nova a partir deste evento."
+  },
+  "destravar": false,
+  "texto": "Estudo - nao execucao SUIUSDT (SELL) conforme handoff Hermes, gate limite_inferior_sem_tamanho. Sem vaga e sem destravar; sem acao nova a partir deste evento.",
+  "motivo": "Estudo - nao execucao SUIUSDT (SELL) conforme handoff Hermes, gate limite_inferior_sem_tamanho. Sem vaga e sem destravar; sem acao nova a partir deste evento."
+}
