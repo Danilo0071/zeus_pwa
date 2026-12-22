@@ -1,0 +1,14 @@
+{
+  "job_id": "PT-20261222-170557-E91A",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ESTUDO",
+    "vaga": null,
+    "motivo": "Estudo - leitura de graficos conforme handoff Hermes, registrada como estudo. Sem vaga e sem destravar; nenhuma acao de trade a partir deste envelope."
+  },
+  "destravar": false,
+  "texto": "Estudo - leitura de graficos conforme handoff Hermes, registrada como estudo. Sem vaga e sem destravar; nenhuma acao de trade a partir deste envelope.",
+  "motivo": "Estudo - leitura de graficos conforme handoff Hermes, registrada como estudo. Sem vaga e sem destravar; nenhuma acao de trade a partir deste envelope."
+}
