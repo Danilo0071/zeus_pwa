@@ -1,5 +1,3 @@
 {"planos":[{"par":"TAUSDT","lado":"SELL","zona_min":0.0875,"zona_max":0.0885,"stop_pct":1.0,"tp_pct":2.2,"margem_pct":10.0,"vol_min":0.85,"expira_em":"2026-12-22T17:00:00-03:00","balcao":"grande","catalisador":true,"catalisador_texto":"2026-12-21 unlock 16.7% supply (1.67M TA) via Binance announcement; token unlock = pressao vendedora, reforca SELL na zona"},
-{"par":"VVVUSDT","lado":"SELL","zona_min":29.20,"zona_max":29.45,"stop_pct":1.0,"tp_pct":2.0,"margem_pct":10.0,"vol_min":0.85,"origem":"manual_muse","expira_em":"2026-12-21T23:50:00-03:00"},
-{"par":"JCTUSDT","lado":"SELL","zona_min":0.000735,"zona_max":0.000755,"stop_pct":1.0,"tp_pct":2.3,"margem_pct":10.0,"vol_min":0.85,"origem":"manual_muse","expira_em":"2026-12-21T23:50:00-03:00"},
-{"par":"MAGMAUSDT","lado":"BUY","zona_min":0.1996,"zona_max":0.2004,"stop_pct":1.2,"tp_pct":4.5,"margem_pct":10,"vol_min":0.85,"origem":"manual_muse","expira_em":"2026-12-22T00:53:00-03:00"},
-{"par":"DODOXUSDT","lado":"SELL","zona_min":0.03932,"zona_max":0.03948,"stop_pct":1.2,"tp_pct":4.5,"margem_pct":10,"vol_min":0.85,"origem":"manual_muse","expira_em":"2026-12-22T02:31:30-03:00"}]}
+{"par":"DODOXUSDT","lado":"SELL","zona_min":0.03932,"zona_max":0.03948,"stop_pct":1.2,"tp_pct":4.5,"margem_pct":10,"vol_min":0.85,"origem":"manual_muse","expira_em":"2026-12-22T02:31:30-03:00"},
+{"par":"TAOUSDT","lado":"BUY","zona_min":168.10312,"zona_max":168.77688,"stop_pct":1.2,"tp_pct":4.5,"margem_pct":10,"vol_min":0.85,"origem":"manual_muse","expira_em":"2026-12-22T02:40:00-03:00"}]}
