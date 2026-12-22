@@ -1,0 +1,1 @@
+{"job_id":"PT-20261222-081328-64DF","status":"pronto","arquivo":null,"mime":null,"veredito":{"acao":"ACEITAR","moeda":"BTCUSDT","vaga":{"par":"BTCUSDT","lado":"BUY","zona":[86026.54,86370.66],"stop_pct":1.2,"tp_pct":4.5,"margem_pct":10,"vol_min":0.85},"destravar":false,"motivo":"BTCUSDT BUY zona 86026.54-86370.66, stop 1.2%, tp 4.5%, margem 10%."}}
