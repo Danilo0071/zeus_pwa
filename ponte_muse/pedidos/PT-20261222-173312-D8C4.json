@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-173312-D8C4",
+  "criado_em": "2026-12-22T17:33:12-03:00",
+  "criado_ts": 1797971592.706141,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SOLUSDT #361 1797971592",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SOLUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: SOLUSDT,DOTUSDT,DOGEUSDT (armar plano na zona atual): SELL BCHUSDT preco_demo 181.14 zona 176.067-176.773 dist +2.47%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SOLUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: SOLUSDT,DOTUSDT,DOGEUSDT (armar plano na zona atual): SELL BCHUSDT preco_demo 181.14 zona 176.067-176.773 dist +2.47%",
+    "job_id": "PLANO-SOLUSDT-1797971579",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797971592,
+    "seq": 361
+  },
+  "chave_decisao": "dedupe:nao_execucao:SOLUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
