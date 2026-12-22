@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-132448-4DC1",
+  "criado_em": "2026-12-22T13:24:48-03:00",
+  "criado_ts": 1797956688.8321187,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LTCUSDT #291 1797956688",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LTCUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: LTCUSDT,SOLUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08921 zona 0.0875-0.0885 dist +0.80% | BUY BTCUSDT preco_demo 45312.3",
+  "dados": {
+    "preco": null,
+    "simbolo": "LTCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: LTCUSDT,SOLUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08921 zona 0.0875-0.0885 dist +0.80% | BUY BTCUSDT preco_demo 45312.3 zona 45373-45554.8 dist +0.13%",
+    "job_id": "PLANO-LTCUSDT-1797956664",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797956688,
+    "seq": 291
+  },
+  "chave_decisao": "dedupe:nao_execucao:LTCUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
