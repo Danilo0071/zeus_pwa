@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261222-051719-F7B1",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "TAUSDT",
+      "motivo": "TAUSDT SELL score 95, volume 2,39x e rompimento de -7,86%; plano grande ja existe."
+    },
+    "destravar": false,
+    "motivo": "Aceitar TAUSDT na vaga SELL sem destravar; plano grande ja existe e nao foi alterado."
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "ACEITAR TAUSDT SELL, destravar false; plano grande ja existe e nao foi alterado.",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-22T05:23:00-03:00"
+}
