@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261222-195312-C3F8",
+  "criado_em": "2026-12-22T19:53:12-03:00",
+  "criado_ts": 1797979992.9370663,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven SIRENUSDT #401 1797979992",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, SIRENUSDT): ",
+  "dados": {
+    "simbolo": "SIRENUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 0.7762769279999999,
+    "stop_usdt": 0.3691276,
+    "r_usdt": 3.691276,
+    "pico_pnl": 0.776277,
+    "evento": "breakeven",
+    "ts": 1797979992,
+    "seq": 401
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
