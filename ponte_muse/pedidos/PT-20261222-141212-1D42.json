@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-141212-1D42",
+  "criado_em": "2026-12-22T14:12:12-03:00",
+  "criado_ts": 1797959532.034508,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BCHUSDT #300 1797959532",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BCHUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BCHUSDT,BTCUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08926 zona 0.0875-0.0885 dist +0.86%",
+  "dados": {
+    "preco": null,
+    "simbolo": "BCHUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BCHUSDT,BTCUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08926 zona 0.0875-0.0885 dist +0.86%",
+    "job_id": "PLANO-BCHUSDT-1797959515",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797959532,
+    "seq": 300
+  },
+  "chave_decisao": "dedupe:nao_execucao:BCHUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
