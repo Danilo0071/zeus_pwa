@@ -1,0 +1,1 @@
+{"job_id": "PT-20261222-011017-637E", "status": "pronto", "arquivo": null, "mime": null, "veredito": {"acao": "ACEITAR", "vaga": {"par": "TAOUSDT", "lado": "BUY", "zona_min": 168.10312, "zona_max": 168.77688, "stop_pct": 1.2, "tp_pct": 4.5, "margem_pct": 10.0, "vol_min": 0.85}, "motivo": "TAOUSDT BUY zona 168.10312-168.77688, stop 1.2%, tp 4.5%, margem 10%."}, "destravar": true}
