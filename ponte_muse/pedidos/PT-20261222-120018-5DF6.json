@@ -1,0 +1,30 @@
+{
+  "job_id": "PT-20261222-120018-5DF6",
+  "criado_em": "2026-12-22T12:00:18-03:00",
+  "criado_ts": 1797951618.209337,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BNBUSDT #260 1797951618",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BNBUSDT): Margem total estouraria: 888.39 + 377.52 USDT > 25% do saldo (1171.09).",
+  "dados": {
+    "margem_max_pct": 20.0,
+    "stop_pct": 1.2,
+    "tp_pct": 3.18,
+    "preco": 444.14,
+    "simbolo": "BNBUSDT",
+    "lado": "BUY",
+    "gate": "margem_total",
+    "motivo": "Margem total estouraria: 888.39 + 377.52 USDT > 25% do saldo (1171.09).",
+    "job_id": "PLANO-BNBUSDT-1797951596",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797951618,
+    "seq": 260
+  },
+  "chave_decisao": "dedupe:nao_execucao:BNBUSDT:margem_total",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
