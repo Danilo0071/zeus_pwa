@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261221-225409-BF9C",
+  "criado_em": "2026-12-21T22:54:09-03:00",
+  "criado_ts": 1797904449.801419,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada JCTUSDT #40 1797904449",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, JCTUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.000737 vol 1.34x funding +0.0050% RRliq 2.00x (vaga trocada de POWERUSDT)",
+  "dados": {
+    "simbolo": "JCTUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.000737,
+    "qtd": 487571.0,
+    "margem_usdt": 179.6699,
+    "score": 1,
+    "limiar": null,
+    "stop_pct": 1.0,
+    "tp_pct": 2.3,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.000737 vol 1.34x funding +0.0050% RRliq 2.00x (vaga trocada de POWERUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 10.0,
+    "evento": "entrada",
+    "ts": 1797904449,
+    "seq": 40
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
