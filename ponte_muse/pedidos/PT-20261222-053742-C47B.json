@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-053742-C47B",
+  "criado_em": "2026-12-22T05:37:42-03:00",
+  "criado_ts": 1797928662.43343,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao MAGMAUSDT #147 1797928662",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, MAGMAUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: MAGMAUSDT (armar plano na zona atual): BUY FETUSDT preco_demo 0.0821 zona 0.0816364-0.0819636 dist +0.17% | BUY WETUSDT preco_demo 0.03254 ",
+  "dados": {
+    "preco": null,
+    "simbolo": "MAGMAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: MAGMAUSDT (armar plano na zona atual): BUY FETUSDT preco_demo 0.0821 zona 0.0816364-0.0819636 dist +0.17% | BUY WETUSDT preco_demo 0.03254 zona 0.0322354-0.0323646 dist +0.54%",
+    "job_id": "PLANO-MAGMAUSDT-1797928641",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797928662,
+    "seq": 147
+  },
+  "chave_decisao": "dedupe:nao_execucao:MAGMAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
