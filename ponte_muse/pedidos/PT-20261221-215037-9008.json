@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-215037-9008",
+  "criado_em": "2026-12-21T21:50:37-03:00",
+  "criado_ts": 1797900637.3760283,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao STRKUSDT #19 1797900637",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, STRKUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: STRKUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.0869 zona 0.0875-0.0885 dist +0.69% | BUY MAGMAUSDT preco_demo 0.19884 zona ",
+  "dados": {
+    "preco": null,
+    "simbolo": "STRKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: STRKUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.0869 zona 0.0875-0.0885 dist +0.69% | BUY MAGMAUSDT preco_demo 0.19884 zona 0.1999-0.2007 dist +0.53%",
+    "job_id": "PLANO-STRKUSDT-1797900624",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797900637,
+    "seq": 19
+  },
+  "chave_decisao": "dedupe:nao_execucao:STRKUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
