@@ -1,0 +1,14 @@
+{
+  "job_id": "PT-20261222-170458-DD58",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ESTUDO",
+    "vaga": null,
+    "motivo": "Estudo - entrada SOLUSDT ja executada conforme handoff Hermes, com preco, stop e alvo registrados no pedido. Sem vaga nova e sem destravar; acompanhar a gestao vigente do trade, sem acao nova a partir deste evento."
+  },
+  "destravar": false,
+  "texto": "Estudo - entrada SOLUSDT ja executada conforme handoff Hermes, com preco, stop e alvo registrados no pedido. Sem vaga nova e sem destravar; acompanhar a gestao vigente do trade, sem acao nova a partir deste evento.",
+  "motivo": "Estudo - entrada SOLUSDT ja executada conforme handoff Hermes, com preco, stop e alvo registrados no pedido. Sem vaga nova e sem destravar; acompanhar a gestao vigente do trade, sem acao nova a partir deste evento."
+}
