@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-204536-A492",
+  "criado_em": "2026-12-22T20:45:36-03:00",
+  "criado_ts": 1797983136.686987,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AAVEUSDT #415 1797983136",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AAVEUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY AAVEUSDT preco_demo 92.4 zona 93.2332-93.6068 dist +0.90%",
+  "dados": {
+    "preco": null,
+    "simbolo": "AAVEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY AAVEUSDT preco_demo 92.4 zona 93.2332-93.6068 dist +0.90%",
+    "job_id": "PLANO-AAVEUSDT-1797983124",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797983136,
+    "seq": 415
+  },
+  "chave_decisao": "dedupe:nao_execucao:AAVEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
