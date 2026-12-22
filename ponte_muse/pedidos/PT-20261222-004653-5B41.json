@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-004653-5B41",
+  "criado_em": "2026-12-22T00:46:53-03:00",
+  "criado_ts": 1797911213.6792274,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao USELESSUSDT #68 1797911213",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, USELESSUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: USELESSUSDT,ZECUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.0866 zona 0.0875-0.0885 dist +1.04% | BUY MAGMAUSDT preco_demo 0.",
+  "dados": {
+    "preco": null,
+    "simbolo": "USELESSUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: USELESSUSDT,ZECUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.0866 zona 0.0875-0.0885 dist +1.04% | BUY MAGMAUSDT preco_demo 0.20134 zona 0.1996-0.2004 dist +0.47%",
+    "job_id": "PLANO-USELESSUSDT-1797911202",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797911213,
+    "seq": 68
+  },
+  "chave_decisao": "dedupe:nao_execucao:USELESSUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
