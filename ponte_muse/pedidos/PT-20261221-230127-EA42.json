@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-230127-EA42",
+  "criado_em": "2026-12-21T23:01:27-03:00",
+  "criado_ts": 1797904887.299121,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega VVVUSDT #43 1797904887",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, VVVUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "VVVUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "pico_pnl": 0.0,
+    "trava_stop_usdt": -3.743825,
+    "pnl_marcado_liquido_posicao_usdt": -3.81044991,
+    "buffer_entrega_usdt": 0.188871,
+    "devolucao_pico_usdt": 3.81045,
+    "divergencia_trava_usdt": -0.066625,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797904887,
+    "seq": 43
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
