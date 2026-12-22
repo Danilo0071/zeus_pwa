@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-154432-BC14",
+  "criado_em": "2026-12-22T15:44:32-03:00",
+  "criado_ts": 1797965072.1180334,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TAUSDT #323 1797965072",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TAUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: SELL TAUSDT preco_demo 0.0902 zona 0.0875-0.0885 dist +1.92% | SELL AGTUSDT preco_demo 0.030631 zona 0.031437-0.031563 dist +2.63% | BUY ALGOUSDT preco_demo",
+  "dados": {
+    "preco": null,
+    "simbolo": "TAUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: SELL TAUSDT preco_demo 0.0902 zona 0.0875-0.0885 dist +1.92% | SELL AGTUSDT preco_demo 0.030631 zona 0.031437-0.031563 dist +2.63% | BUY ALGOUSDT preco_demo 0.10527 zona 0.10469-0.10511 dist +0.15% | BUY FILUSDT preco_demo 0.4317 zona 0.428-0.431 dist +0.16%",
+    "job_id": "PLANO-TAUSDT-1797965043",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797965072,
+    "seq": 323
+  },
+  "chave_decisao": "dedupe:nao_execucao:TAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
