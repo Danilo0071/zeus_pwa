@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-091402-DE33",
+  "criado_em": "2026-12-22T09:14:02-03:00",
+  "criado_ts": 1797941642.8828652,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NEARUSDT #221 1797941642",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NEARUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: NEARUSDT,SUIUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08895 zona 0.0875-0.0885 dist +0.51%",
+  "dados": {
+    "preco": null,
+    "simbolo": "NEARUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: NEARUSDT,SUIUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08895 zona 0.0875-0.0885 dist +0.51%",
+    "job_id": "PLANO-NEARUSDT-1797941624",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797941642,
+    "seq": 221
+  },
+  "chave_decisao": "dedupe:nao_execucao:NEARUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
