@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261222-171340-DC9A",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "1000PEPEUSDT",
+      "motivo": "BUY 15/12 completo: preco 0,003902 na zona 0,0038922-0,0039078, vol 2,78x, RRliq 3,38, stop 1,20%, tp 4,50%, funding favoravel; troca DOGE sem plano."
+    },
+    "destravar": false,
+    "motivo": "ACEITAR 171340: 1000PEPEUSDT BUY 15/12 segue na zona, vol 2,78x, RRliq 3,38. destravar false conforme instrucao; confirmar leque apos gravacao (PEPE no lugar de DOGE, SOL/DOT abertas). Travas demo/kill/teto 0,40% intactas, nunca forcar."
+  }
+}
