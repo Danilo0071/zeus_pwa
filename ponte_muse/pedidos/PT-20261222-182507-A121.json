@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-182507-A121",
+  "criado_em": "2026-12-22T18:25:07-03:00",
+  "criado_ts": 1797974707.3073745,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BULLAUSDT #373 1797974707",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BULLAUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: BUY BULLAUSDT preco_demo 0.00518 zona 0.00499-0.00501 dist +3.39% | BUY ENAUSDT preco_demo 0.1211 zona 0.118463-0.118937 dist +1.82% | BUY XMRUSDT preco_dem",
+  "dados": {
+    "preco": null,
+    "simbolo": "BULLAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: BUY BULLAUSDT preco_demo 0.00518 zona 0.00499-0.00501 dist +3.39% | BUY ENAUSDT preco_demo 0.1211 zona 0.118463-0.118937 dist +1.82% | BUY XMRUSDT preco_demo 381.23 zona 377.973-379.487 dist +0.46% | BUY GRASSUSDT preco_demo 0.3173 zona 0.312374-0.313626 dist +1.17%",
+    "job_id": "PLANO-BULLAUSDT-1797974679",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797974707,
+    "seq": 373
+  },
+  "chave_decisao": "dedupe:nao_execucao:BULLAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
