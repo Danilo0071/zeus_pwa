@@ -1,0 +1,13 @@
+{
+  "job_id": "PT-20261222-050827-91F3",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "IGNORAR",
+    "moeda": null,
+    "vaga": null,
+    "destravar": false,
+    "motivo": "lote"
+  }
+}
