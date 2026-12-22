@@ -1,0 +1,14 @@
+{
+  "job_id": "PT-20261222-165350-C2C8",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ESTUDO",
+    "vaga": null,
+    "motivo": "Estudo - breakeven DOTUSDT registrado conforme handoff Hermes; sem vaga nova e sem destravar. Manter acompanhamento da posicao e da gestao vigente, sem acao nova a partir deste evento."
+  },
+  "destravar": false,
+  "texto": "Estudo - breakeven DOTUSDT registrado conforme handoff Hermes; sem vaga nova e sem destravar. Manter acompanhamento da posicao e da gestao vigente, sem acao nova a partir deste evento.",
+  "motivo": "Estudo - breakeven DOTUSDT registrado conforme handoff Hermes; sem vaga nova e sem destravar. Manter acompanhamento da posicao e da gestao vigente, sem acao nova a partir deste evento."
+}
