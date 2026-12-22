@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-235549-CCDA",
+  "criado_em": "2026-12-21T23:55:49-03:00",
+  "criado_ts": 1797908149.6278098,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega JCTUSDT #56 1797908149",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, JCTUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "JCTUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 1.521027,
+    "trava_stop_usdt": 0.35934,
+    "pnl_marcado_liquido_posicao_usdt": 0.057289720499999974,
+    "buffer_entrega_usdt": 0.179182,
+    "devolucao_pico_usdt": 1.463737,
+    "divergencia_trava_usdt": -0.30205,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797908149,
+    "seq": 56
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
