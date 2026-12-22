@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261221-224630-CB30",
+  "criado_em": "2026-12-21T22:46:30-03:00",
+  "criado_ts": 1797903990.842369,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven JCTUSDT #35 1797903990",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, JCTUSDT): ",
+  "dados": {
+    "simbolo": "JCTUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 1.1518610224999999,
+    "stop_usdt": 0.3596713,
+    "r_usdt": 3.596713,
+    "pico_pnl": 1.151861,
+    "evento": "breakeven",
+    "ts": 1797903990,
+    "seq": 35
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
