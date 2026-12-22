@@ -1,0 +1,22 @@
+{
+  "job_id": "PT-20261222-134113-905D",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "BTCUSDT",
+      "lado": "BUY",
+      "zona_entrada": [45211.99, 45393.21],
+      "stop_pct": 1.2,
+      "tp_pct": 4.5,
+      "volume_relativo": 1.26,
+      "rr_liquido": 3.38,
+      "motivo": "BTCUSDT BUY zona 45211.99-45393.21 stop 1.2 tp 4.5 vol 1.26 RRliq 3.38"
+    },
+    "motivo": "ACEITAR vaga BTCUSDT BUY zona 45211.99-45393.21 stop 1.2 tp 4.5 vol 1.26 RRliq 3.38"
+  },
+  "motivo": "ACEITAR vaga BTCUSDT BUY zona 45211.99-45393.21 stop 1.2 tp 4.5 vol 1.26 RRliq 3.38",
+  "destravar": true
+}
