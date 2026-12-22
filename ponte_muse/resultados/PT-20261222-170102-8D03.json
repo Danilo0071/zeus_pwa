@@ -1,0 +1,14 @@
+{
+  "job_id": "PT-20261222-170102-8D03",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ESTUDO",
+    "vaga": null,
+    "motivo": "Estudo - nao execucao DOGEUSDT conforme handoff Hermes: nenhum plano armado na zona atual, gate plano_fora_zona_replanejar. Sem vaga indicada neste envelope e sem destravar; replanejar plano na zona atual antes de qualquer execucao."
+  },
+  "destravar": false,
+  "texto": "Estudo - nao execucao DOGEUSDT conforme handoff Hermes: nenhum plano armado na zona atual, gate plano_fora_zona_replanejar. Sem vaga indicada neste envelope e sem destravar; replanejar plano na zona atual antes de qualquer execucao.",
+  "motivo": "Estudo - nao execucao DOGEUSDT conforme handoff Hermes: nenhum plano armado na zona atual, gate plano_fora_zona_replanejar. Sem vaga indicada neste envelope e sem destravar; replanejar plano na zona atual antes de qualquer execucao."
+}
