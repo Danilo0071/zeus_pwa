@@ -1,0 +1,14 @@
+{
+  "job_id": "PT-20261222-171423-8351",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ESTUDO",
+    "vaga": null,
+    "motivo": "Estudo - nao execucao XRPUSDT conforme handoff Hermes, evento de validacao da ponte. Sem vaga e sem destravar; registrado para estudo, sem acao nova."
+  },
+  "destravar": false,
+  "texto": "Estudo - nao execucao XRPUSDT conforme handoff Hermes, evento de validacao da ponte. Sem vaga e sem destravar; registrado para estudo, sem acao nova.",
+  "motivo": "Estudo - nao execucao XRPUSDT conforme handoff Hermes, evento de validacao da ponte. Sem vaga e sem destravar; registrado para estudo, sem acao nova."
+}
