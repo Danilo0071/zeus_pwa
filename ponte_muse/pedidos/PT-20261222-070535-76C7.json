@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-070535-76C7",
+  "criado_em": "2026-12-22T07:05:35-03:00",
+  "criado_ts": 1797933935.909731,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida WETUSDT #181 1797933935",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, WETUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.38 USDT líquidos (pnl líquido +0.2380, pico +0.9179, buffer entrega 0.1127)",
+  "dados": {
+    "simbolo": "WETUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.38 USDT líquidos (pnl líquido +0.2380, pico +0.9179, buffer entrega 0.1127)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.237963414504,
+    "preco_saida": 0.03239304,
+    "qtd": 6957.0,
+    "evento": "saida",
+    "ts": 1797933935,
+    "seq": 181
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
