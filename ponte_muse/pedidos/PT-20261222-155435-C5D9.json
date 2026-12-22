@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-155435-C5D9",
+  "criado_em": "2026-12-22T15:54:35-03:00",
+  "criado_ts": 1797965675.9528434,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AGTUSDT #326 1797965675",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AGTUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: AGTUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.09034 zona 0.0875-0.0885 dist +2.08% | BUY ALGOUSDT preco_demo 0.10537 zona 0",
+  "dados": {
+    "preco": null,
+    "simbolo": "AGTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: AGTUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.09034 zona 0.0875-0.0885 dist +2.08% | BUY ALGOUSDT preco_demo 0.10537 zona 0.10469-0.10511 dist +0.25%",
+    "job_id": "PLANO-AGTUSDT-1797965658",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797965675,
+    "seq": 326
+  },
+  "chave_decisao": "dedupe:nao_execucao:AGTUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
