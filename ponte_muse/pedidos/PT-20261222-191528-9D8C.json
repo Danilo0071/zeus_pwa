@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-191528-9D8C",
+  "criado_em": "2026-12-22T19:15:28-03:00",
+  "criado_ts": 1797977728.6161723,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ENAUSDT #389 1797977728",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ENAUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: BUY ENAUSDT preco_demo 0.1255 zona 0.20537-0.2062 dist +63.64% | BUY XMRUSDT preco_demo 385.67 zona 377.973-379.487 dist +1.63% | BUY GRASSUSDT preco_demo 0",
+  "dados": {
+    "preco": null,
+    "simbolo": "ENAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: BUY ENAUSDT preco_demo 0.1255 zona 0.20537-0.2062 dist +63.64% | BUY XMRUSDT preco_demo 385.67 zona 377.973-379.487 dist +1.63% | BUY GRASSUSDT preco_demo 0.3231 zona 0.2048-0.20562 dist +57.13% | BUY SIRENUSDT preco_demo 0.00984 zona 0.0096806-0.0097194 dist +1.24% | BUY RIVERUSDT preco_demo 1.134 zona 1.06217-1.06643 dist +6.34%",
+    "job_id": "PLANO-ENAUSDT-1797977700",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797977728,
+    "seq": 389
+  },
+  "chave_decisao": "dedupe:nao_execucao:ENAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
