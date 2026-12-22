@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-103717-7838",
+  "criado_em": "2026-12-22T10:37:17-03:00",
+  "criado_ts": 1797946637.1924734,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao KOMAUSDT #236 1797946637",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, KOMAUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: KOMAUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08912 zona 0.0875-0.0885 dist +0.70% | SELL VVVUSDT preco_demo 28.795 zona 2",
+  "dados": {
+    "preco": null,
+    "simbolo": "KOMAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: KOMAUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08912 zona 0.0875-0.0885 dist +0.70% | SELL VVVUSDT preco_demo 28.795 zona 29.1566-29.2734 dist +1.26% | BUY MEMEUSDT preco_demo 0.000368 zona 0.0002994-0.0003006 dist +22.42%",
+    "job_id": "PLANO-KOMAUSDT-1797946617",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797946637,
+    "seq": 236
+  },
+  "chave_decisao": "dedupe:nao_execucao:KOMAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
