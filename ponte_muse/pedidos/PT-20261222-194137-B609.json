@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-194137-B609",
+  "criado_em": "2026-12-22T19:41:37-03:00",
+  "criado_ts": 1797979297.4693022,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao IDOLUSDT #398 1797979297",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, IDOLUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: IDOLUSDT (armar plano na zona atual): BUY RIVERUSDT preco_demo 1.123 zona 1.06217-1.06643 dist +5.30% | BUY STOUSDT preco_demo 0.01679 zona",
+  "dados": {
+    "preco": null,
+    "simbolo": "IDOLUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: IDOLUSDT (armar plano na zona atual): BUY RIVERUSDT preco_demo 1.123 zona 1.06217-1.06643 dist +5.30% | BUY STOUSDT preco_demo 0.01679 zona 0.016467-0.016533 dist +1.55%",
+    "job_id": "PLANO-IDOLUSDT-1797979282",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797979297,
+    "seq": 398
+  },
+  "chave_decisao": "dedupe:nao_execucao:IDOLUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
