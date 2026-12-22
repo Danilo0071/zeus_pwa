@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-192604-013E",
+  "criado_em": "2026-12-22T19:26:04-03:00",
+  "criado_ts": 1797978364.4785898,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XMRUSDT #392 1797978364",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XMRUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: BUY XMRUSDT preco_demo 389.75 zona 377.973-379.487 dist +2.70% | BUY GRASSUSDT preco_demo 0.3274 zona 0.2048-0.20562 dist +59.23% | BUY SIRENUSDT preco_demo",
+  "dados": {
+    "preco": null,
+    "simbolo": "XMRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: BUY XMRUSDT preco_demo 389.75 zona 377.973-379.487 dist +2.70% | BUY GRASSUSDT preco_demo 0.3274 zona 0.2048-0.20562 dist +59.23% | BUY SIRENUSDT preco_demo 0.00987 zona 0.0097804-0.0098196 dist +0.51% | BUY RIVERUSDT preco_demo 1.145 zona 1.06217-1.06643 dist +7.37%",
+    "job_id": "PLANO-XMRUSDT-1797978337",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797978364,
+    "seq": 392
+  },
+  "chave_decisao": "dedupe:nao_execucao:XMRUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
