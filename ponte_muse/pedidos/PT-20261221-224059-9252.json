@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-224059-9252",
+  "criado_em": "2026-12-21T22:40:59-03:00",
+  "criado_ts": 1797903659.26049,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao MAGMAUSDT #33 1797903659",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, MAGMAUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: MAGMAUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08699 zona 0.0875-0.0885 dist +0.59%",
+  "dados": {
+    "preco": null,
+    "simbolo": "MAGMAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: MAGMAUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08699 zona 0.0875-0.0885 dist +0.59%",
+    "job_id": "PLANO-MAGMAUSDT-1797903637",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797903659,
+    "seq": 33
+  },
+  "chave_decisao": "dedupe:nao_execucao:MAGMAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
