@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-184029-86B2",
+  "criado_em": "2026-12-22T18:40:29-03:00",
+  "criado_ts": 1797975629.4320927,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega SIRENUSDT #380 1797975629",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, SIRENUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "SIRENUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 0.872714,
+    "trava_stop_usdt": 0.391228,
+    "pnl_marcado_liquido_posicao_usdt": 0.508305795457,
+    "buffer_entrega_usdt": 0.125798,
+    "devolucao_pico_usdt": 0.364408,
+    "divergencia_trava_usdt": 0.117078,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797975629,
+    "seq": 380
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
