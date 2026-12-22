@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-172752-7FA3",
+  "criado_em": "2026-12-22T17:27:52-03:00",
+  "criado_ts": 1797971272.7723463,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DOTUSDT #357 1797971272",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DOTUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOTUSDT,DOGEUSDT (armar plano na zona atual): SELL BCHUSDT preco_demo 178.51 zona 176.067-176.773 dist +0.98%",
+  "dados": {
+    "preco": null,
+    "simbolo": "DOTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOTUSDT,DOGEUSDT (armar plano na zona atual): SELL BCHUSDT preco_demo 178.51 zona 176.067-176.773 dist +0.98%",
+    "job_id": "PLANO-DOTUSDT-1797971253",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797971272,
+    "seq": 357
+  },
+  "chave_decisao": "dedupe:nao_execucao:DOTUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
