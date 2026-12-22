@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-195717-94E2",
+  "criado_em": "2026-12-22T19:57:17-03:00",
+  "criado_ts": 1797980237.9175699,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida SIRENUSDT #403 1797980237",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, SIRENUSDT): STEP_TRAILING_TP — degrau 0 travado em +1.21 USDT líquidos (pnl líquido +1.2688, pico +2.5062, buffer entrega 0.1228)",
+  "dados": {
+    "simbolo": "SIRENUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +1.21 USDT líquidos (pnl líquido +1.2688, pico +2.5062, buffer entrega 0.1228)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.2688297195259999,
+    "preco_saida": 0.00985978,
+    "qtd": 24919.0,
+    "evento": "saida",
+    "ts": 1797980237,
+    "seq": 403
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
