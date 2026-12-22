@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-203528-7CBC",
+  "criado_em": "2026-12-22T20:35:28-03:00",
+  "criado_ts": 1797982528.337151,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SIRENUSDT #413 1797982528",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SIRENUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: BUY SIRENUSDT preco_demo 0.00966 zona 0.0097804-0.0098196 dist +1.25% | BUY AAVEUSDT preco_demo 92.66 zona 93.2332-93.6068 dist +0.62%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SIRENUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: BUY SIRENUSDT preco_demo 0.00966 zona 0.0097804-0.0098196 dist +1.25% | BUY AAVEUSDT preco_demo 92.66 zona 93.2332-93.6068 dist +0.62%",
+    "job_id": "PLANO-SIRENUSDT-1797982504",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797982528,
+    "seq": 413
+  },
+  "chave_decisao": "dedupe:nao_execucao:SIRENUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
