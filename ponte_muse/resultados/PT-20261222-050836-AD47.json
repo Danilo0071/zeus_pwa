@@ -1,0 +1,13 @@
+{
+  "job_id": "PT-20261222-050836-AD47",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "WAIT",
+    "moeda": null,
+    "vaga": null,
+    "destravar": false,
+    "motivo": "lote"
+  }
+}
