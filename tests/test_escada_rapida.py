@@ -16,8 +16,16 @@ def test_simulacao_xmr_trava_antes_sumir():
 def test_sem_espera_maker_nem_analista():
     assert 'motivo.startswith("QUICK_TP")' in src
     assert 'codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP")' in src  # Danilo 21/12 pinga tambem sem analista
-    assert "pnl_liquido >= 1.00 * r_usdt" in src and "_parcial_devida(pnl, stop_novo" in src
+    assert "pnl_liquido >= 1.50 * r_usdt" in src and "_parcial_devida(pnl, stop_novo" in src
 def test_parcial_mercado_imediato():
     trecho=src.split("def _fechar_parcial_50")[1].split("def vigiar")[0]
     assert "enviar_ordem(lado_fecha, qtd_parcial" in trecho
     assert "enviar_ordem_limit" not in trecho
+
+def test_escada_larga_2212_lucro_corre():
+    R=4.0
+    # recuos 0,45/0,38/0,32R: pico 0,60R trava 0,15R; 1,50R trava 1,12R; 2R trava 1,68R
+    assert abs(ns["_stop_protecao_1r"](0.60*R,-R,R,1.0)-0.15*R)<1e-9
+    assert abs(ns["_stop_protecao_1r"](1.50*R,-R,R,1.0)-1.12*R)<1e-9
+    assert abs(ns["_stop_protecao_1r"](2.00*R,-R,R,1.0)-1.68*R)<1e-9
+    assert "be_gatilho = 0.60 * _r_be" in src and "be_stop = 0.25 * _r_be" in src

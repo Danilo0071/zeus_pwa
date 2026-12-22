@@ -4926,7 +4926,7 @@ def _parcial_devida(pnl_liquido, stop_liquido, r_usdt, parcial_feita):
     Se saida ja devida (pnl <= stop), parcial antes halva o stop
     (19,06->9,53 XMR) e atrasa o fechamento total: fecha tudo primeiro."""
     return bool(r_usdt and not parcial_feita
-                and pnl_liquido >= 1.00 * r_usdt
+                and pnl_liquido >= 1.50 * r_usdt  # Danilo 22/12: parcial so em 1,50R, nao halva vencedor em 1R
                 and pnl_liquido > stop_liquido)
 
 
@@ -5413,7 +5413,7 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None, buffer_e
     if pnl_liquido <= _gatilho:
         if stop_liquido_atual > 0:
             return "STEP_TRAILING_TP"
-        be_stop = 0.10 * r_usdt if r_usdt else BE_STOP_USDT
+        be_stop = 0.25 * r_usdt if r_usdt else BE_STOP_USDT
         if BE_GATILHO_USDT and abs(stop_liquido_atual - be_stop) < 1e-6:
             return "BREAKEVEN_STOP"
         return "STOP_LOSS"
@@ -5451,7 +5451,7 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     r_eff = r_usdt * (fator or 1.0)  # vencedor grande deixa correr (15/12 XMR R14); cerca mantem teto
     if pnl_liquido >= 0.60 * r_eff:
         faixa = pnl_liquido / r_eff
-        recuo = 0.35 if faixa < 1.5 else 0.28 if faixa < 2.0 else 0.22
+        recuo = 0.45 if faixa < 1.5 else 0.38 if faixa < 2.0 else 0.32  # Danilo 22/12: escada larga p/ lucro correr (ganha 2-3 x perde 4,41)
         candidato = pnl_liquido - recuo * r_eff
         if candidato >= stop_atual + 0.03 * r_eff:
             return candidato
@@ -5620,8 +5620,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # Trava de empate em R: arma em +0,20R, trava em +0,10R (cedo, Danilo 16/12). Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
         _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
-        be_gatilho = 0.20 * _r_be if _r_be else BE_GATILHO_USDT
-        be_stop = 0.10 * _r_be if _r_be else BE_STOP_USDT
+        be_gatilho = 0.60 * _r_be if _r_be else BE_GATILHO_USDT  # Danilo 22/12: BE nao corta vencedor cedo
+        be_stop = 0.25 * _r_be if _r_be else BE_STOP_USDT
         if (not _pinga and BE_GATILHO_USDT and ult_novo == 0 and _pnl_pico >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
