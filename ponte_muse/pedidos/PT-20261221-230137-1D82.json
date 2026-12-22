@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-230137-1D82",
+  "criado_em": "2026-12-21T23:01:37-03:00",
+  "criado_ts": 1797904897.3469324,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro VVVUSDT #44 1797904897",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, VVVUSDT): fechar_posicao falhou: STOP_LOSS — pnl líquido -3.8104 <= stop -3.7438 USDT | ordem: {'code': -2022, 'msg': 'ReduceOnly Order is rejected.', '_pernas': [{'tipo': 'MARKET', 'order_id': None, 'client_or",
+  "dados": {
+    "simbolo": "VVVUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "fechar_posicao falhou: STOP_LOSS — pnl líquido -3.8104 <= stop -3.7438 USDT | ordem: {'code': -2022, 'msg': 'ReduceOnly Order is rejected.', '_pernas': [{'tipo': 'MARKET', 'order_id': None, 'client_order_id': None, 'status': None, 'qty_pedida': 12.82, 'qty_executada': 0.0, 'preco_medio': None, 'ts_exchange_ms': None}]}",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": -3.81044991,
+    "evento": "erro",
+    "ts": 1797904897,
+    "seq": 44
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
