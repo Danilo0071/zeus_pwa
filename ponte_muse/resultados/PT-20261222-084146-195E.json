@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261222-084146-195E",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "LTCUSDT",
+      "motivo": "alta 1h com RSI 59,2 e volume 1,42x"
+    },
+    "motivo": "aceitar vaga LTCUSDT e destravar",
+    "destravar": true
+  }
+}
