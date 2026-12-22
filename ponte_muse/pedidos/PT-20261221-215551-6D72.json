@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261221-215551-6D72",
+  "criado_em": "2026-12-21T21:55:51-03:00",
+  "criado_ts": 1797900951.2447975,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao POWERUSDT #20 1797900951",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, POWERUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: POWERUSDT,STRKUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08692 zona 0.0875-0.0885 dist +0.67% | BUY MAGMAUSDT preco_demo 0.",
+  "dados": {
+    "preco": null,
+    "simbolo": "POWERUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: POWERUSDT,STRKUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08692 zona 0.0875-0.0885 dist +0.67% | BUY MAGMAUSDT preco_demo 0.19923 zona 0.1999-0.2007 dist +0.34%",
+    "job_id": "PLANO-POWERUSDT-1797900937",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797900951,
+    "seq": 20
+  },
+  "chave_decisao": "dedupe:nao_execucao:POWERUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
