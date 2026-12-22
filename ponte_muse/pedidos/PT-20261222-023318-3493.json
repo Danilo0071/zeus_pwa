@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-023318-3493",
+  "criado_em": "2026-12-22T02:33:18-03:00",
+  "criado_ts": 1797917598.3123856,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida VETUSDT #96 1797917598",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, VETUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.37 USDT líquidos (pnl líquido +0.5209, pico +1.8016, buffer entrega 0.1556)",
+  "dados": {
+    "simbolo": "VETUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.37 USDT líquidos (pnl líquido +0.5209, pico +1.8016, buffer entrega 0.1556)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.5209442582,
+    "preco_saida": 0.004273,
+    "qtd": 72838.0,
+    "evento": "saida",
+    "ts": 1797917598,
+    "seq": 96
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
