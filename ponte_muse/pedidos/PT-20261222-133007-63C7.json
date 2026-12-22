@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-133007-63C7",
+  "criado_em": "2026-12-22T13:30:07-03:00",
+  "criado_ts": 1797957007.4393556,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao STBLUSDT #292 1797957007",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, STBLUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: STBLUSDT,SOLUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.0895 zona 0.0875-0.0885 dist +1.13% | BUY BTCUSDT preco_demo 45318.7",
+  "dados": {
+    "preco": null,
+    "simbolo": "STBLUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: STBLUSDT,SOLUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.0895 zona 0.0875-0.0885 dist +1.13% | BUY BTCUSDT preco_demo 45318.7 zona 45373-45554.8 dist +0.12%",
+    "job_id": "PLANO-STBLUSDT-1797956984",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797957007,
+    "seq": 292
+  },
+  "chave_decisao": "dedupe:nao_execucao:STBLUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
