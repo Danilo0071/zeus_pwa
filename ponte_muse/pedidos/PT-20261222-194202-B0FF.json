@@ -1,0 +1,277 @@
+{
+  "job_id": "PT-20261222-194202-B0FF",
+  "criado_em": "2026-12-22T19:42:02-03:00",
+  "criado_ts": 1797979322.0362453,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere SIRENUSDT BUY p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: STOUSDT, SIRENUSDT, IDOLUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato SIRENUSDT BUY: plano armado: preco 0.0098 na zona 0.0097804-0.0098196 BUY; ; funding 0.0120%/8h.\nMudanca brusca: SKYAIUSDT variou +126.40% em 24h (volume 24h US$ 577796873).\nMudanca brusca: ZECUSDT variou +31.10% em 24h (volume 24h US$ 2330698775).\nMudanca brusca: BANKUSDT variou +21.85% em 24h (volume 24h US$ 78438782).\nMudanca brusca: TOWNSUSDT variou +19.91% em 24h (volume 24h US$ 14119530).\nMudanca brusca: POWERUSDT variou +17.70% em 24h (volume 24h US$ 99994727).\nMudanca brusca: MIRAUSDT variou +17.67% em 24h (volume 24h US$ 123340892).\nNa mira STOUSDT BUY: falta zona distancia zona 1.00%.\nNa mira RIVERUSDT BUY: falta zona distancia zona 6.68%.\nNa mira ALGOUSDT BUY: falta esticado.\nNa mira WLDUSDT BUY: falta esticado.\nNa mira JTOUSDT BUY: falta esticado.\nGates que barraram: {'esticado': 38, 'rr': 29, 'volume': 4, 'mov24h': 1, 'sem_lado': 1, 'funding': 1}.\nEscaneados: 434 pares demo; analisados a fundo: 45; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "SIRENUSDT",
+        "lado": "BUY",
+        "score_tecnico": 2,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": -1,
+          "rsi": 1,
+          "mom2h": 1
+        },
+        "preco": 0.0098,
+        "variacao_24h_pct": -6.15,
+        "volume_24h_usdt": 6522247.22,
+        "funding_pct": 0.012,
+        "funding_adverso": false,
+        "vol_ratio": 2.17,
+        "rsi_15m": 66.3,
+        "rr_liq": 2.62,
+        "executavel": true,
+        "gate_faltante": null,
+        "origem": "plano_armado",
+        "plano": {
+          "par": "SIRENUSDT",
+          "lado": "BUY",
+          "zona_min": 0.0097804,
+          "zona_max": 0.0098196,
+          "motivo": "",
+          "expira_em": "2026-12-22T20:39:46-03:00",
+          "catalisador": false,
+          "balcao": null,
+          "anomalia": false,
+          "fallback_caca": false,
+          "caca_8h": false,
+          "stop_pct": 1.51,
+          "tp_pct": 4.5,
+          "margem_max_pct": 10.0,
+          "vol_min": 0.85
+        },
+        "motivo": "plano armado: preco 0.0098 na zona 0.0097804-0.0098196 BUY; "
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "SKYAIUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 126.4,
+        "volume_24h_usdt": 577796872.8
+      },
+      {
+        "par": "ZECUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 31.1,
+        "volume_24h_usdt": 2330698774.95
+      },
+      {
+        "par": "BANKUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 21.85,
+        "volume_24h_usdt": 78438782.44
+      },
+      {
+        "par": "TOWNSUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 19.91,
+        "volume_24h_usdt": 14119529.99
+      },
+      {
+        "par": "POWERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 17.7,
+        "volume_24h_usdt": 99994726.82
+      },
+      {
+        "par": "MIRAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 17.67,
+        "volume_24h_usdt": 123340891.72
+      }
+    ],
+    "leque": [
+      "STOUSDT",
+      "SIRENUSDT",
+      "IDOLUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "STOUSDT",
+          "motivo": "STO BUY 15/12 completo: preco 0.0165 na zona 0.016467-0.016533, score +4, vol 0,94x, RRliq 1,87, stop 2,25% tp 4,5%, funding +0,0052% nao adverso; troca GRASSUSDT, vaga mais antiga e fora da zona (dis",
+          "decidido_ts": 1797976457,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "SIRENUSDT",
+          "motivo": "troca AGTUSDT sem plano no leque STO/AGT/RIVER",
+          "decidido_ts": 1797977589,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "IDOLUSDT",
+          "motivo": "troca RIVERUSDT morto",
+          "decidido_ts": 1797979129,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "STOUSDT",
+        "SIRENUSDT",
+        "IDOLUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 434,
+    "universo_demo_n": 562,
+    "sem_ticker_n": 128,
+    "analisados_n": 45,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "SKYAIUSDT",
+        "preco": 0.13188,
+        "variacao_24h_pct": 126.4,
+        "volume_24h_usdt": 577796872.8,
+        "funding_pct": 0.0357
+      },
+      {
+        "par": "ZECUSDT",
+        "preco": 811.27,
+        "variacao_24h_pct": 31.1,
+        "volume_24h_usdt": 2330698774.95,
+        "funding_pct": 0.01
+      },
+      {
+        "par": "BANKUSDT",
+        "preco": 0.01355,
+        "variacao_24h_pct": 21.85,
+        "volume_24h_usdt": 78438782.44,
+        "funding_pct": -0.0177
+      },
+      {
+        "par": "TOWNSUSDT",
+        "preco": 0.0006372,
+        "variacao_24h_pct": 19.91,
+        "volume_24h_usdt": 14119529.99,
+        "funding_pct": -0.0061
+      },
+      {
+        "par": "POWERUSDT",
+        "preco": 0.15036,
+        "variacao_24h_pct": 17.7,
+        "volume_24h_usdt": 99994726.82,
+        "funding_pct": 0.0201
+      },
+      {
+        "par": "MIRAUSDT",
+        "preco": 0.0275,
+        "variacao_24h_pct": 17.67,
+        "volume_24h_usdt": 123340891.72,
+        "funding_pct": -0.0866
+      }
+    ],
+    "mira": [
+      {
+        "par": "STOUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 0.0167,
+        "zona_min": 0.016467,
+        "zona_max": 0.016533,
+        "distancia_zona_pct": 1.0,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "RIVERUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 1.1428,
+        "zona_min": 1.0621714,
+        "zona_max": 1.0664286,
+        "distancia_zona_pct": 6.68,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "ALGOUSDT",
+        "lado": "BUY",
+        "origem": "quase_la",
+        "score_tecnico": 3,
+        "preco": 0.107,
+        "vol_ratio": 1.52,
+        "rr_liq": 1.95,
+        "gate_faltante": "esticado",
+        "catalisador": null,
+        "motivo": "falta so esticado"
+      },
+      {
+        "par": "WLDUSDT",
+        "lado": "BUY",
+        "origem": "quase_la",
+        "score_tecnico": 3,
+        "preco": 0.2496,
+        "vol_ratio": 2.68,
+        "rr_liq": 2.02,
+        "gate_faltante": "esticado",
+        "catalisador": null,
+        "motivo": "falta so esticado"
+      },
+      {
+        "par": "JTOUSDT",
+        "lado": "BUY",
+        "origem": "quase_la",
+        "score_tecnico": 3,
+        "preco": 0.1489,
+        "vol_ratio": 2.25,
+        "rr_liq": 2.31,
+        "gate_faltante": "esticado",
+        "catalisador": null,
+        "motivo": "falta so esticado"
+      }
+    ],
+    "gate_contagem": {
+      "esticado": 38,
+      "rr": 29,
+      "volume": 4,
+      "mov24h": 1,
+      "sem_lado": 1,
+      "funding": 1
+    },
+    "catalisadores_n": 5,
+    "vagas_livres": 2,
+    "acoes_auto": [
+      {
+        "acao": "auto_desligado_rollback_1512",
+        "par": null,
+        "motivo": "auto-planos fora do codigo lucrativo de 15/12"
+      },
+      {
+        "acao": "caca_a_mais_sem_setup",
+        "par": null,
+        "motivo": "caca A+: nenhum setup RR>=1,45 com catalisador/anomalia limpo (nao forcar lixo) (1.0h sem grande)"
+      }
+    ],
+    "planos_armados": []
+  },
+  "chave_decisao": "dedupe:vigia:candidato_forte|IDOLUSDT,SIRENUSDT,STOUSDT|SIRENUSDT:BUY:2:2.0:0",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
