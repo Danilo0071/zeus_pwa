@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261222-160434-B454",
+  "criado_em": "2026-12-22T16:04:34-03:00",
+  "criado_ts": 1797966274.6129386,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada DOTUSDT #329 1797966274",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, DOTUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.5336 vol 1.97x funding -0.0163% RRliq 1.92x (vaga trocada de DOGEUSDT)",
+  "dados": {
+    "simbolo": "DOTUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.5336,
+    "qtd": 565.8,
+    "margem_usdt": 150.9554,
+    "score": 2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 2.6,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.5336 vol 1.97x funding -0.0163% RRliq 1.92x (vaga trocada de DOGEUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 10.0,
+    "evento": "entrada",
+    "ts": 1797966274,
+    "seq": 329
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
