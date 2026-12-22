@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261222-193239-E436",
+  "criado_em": "2026-12-22T19:32:39-03:00",
+  "criado_ts": 1797978759.410062,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada SIRENUSDT #394 1797978759",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, SIRENUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00981 vol 1.34x funding +0.0154% RRliq 2.70x",
+  "dados": {
+    "simbolo": "SIRENUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.00981,
+    "qtd": 24919.0,
+    "margem_usdt": 122.2277,
+    "score": 1,
+    "limiar": null,
+    "stop_pct": 1.51,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00981 vol 1.34x funding +0.0154% RRliq 2.70x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 10.0,
+    "evento": "entrada",
+    "ts": 1797978759,
+    "seq": 394
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
