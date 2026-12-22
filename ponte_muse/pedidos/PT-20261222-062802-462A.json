@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261222-062802-462A",
+  "criado_em": "2026-12-22T06:28:02-03:00",
+  "criado_ts": 1797931682.0714455,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial TAUSDT #163 1797931682",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, TAUSDT): ",
+  "dados": {
+    "simbolo": "TAUSDT",
+    "qtd_executado": 5286.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 9.95982082814,
+    "fracao_restante": 0.5000472902676629,
+    "stop_usdt": 2.529658233803083,
+    "evento": "parcial",
+    "ts": 1797931682,
+    "seq": 163
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
