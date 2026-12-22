@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-172641-A442",
+  "criado_em": "2026-12-22T17:26:41-03:00",
+  "criado_ts": 1797971201.0960338,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida DOTUSDT #356 1797971201",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, DOTUSDT): STEP_TRAILING_TP — degrau 1 travado em +1.97 USDT líquidos (pnl líquido +1.5866, pico +2.6078, buffer entrega 0.0764)",
+  "dados": {
+    "simbolo": "DOTUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +1.97 USDT líquidos (pnl líquido +1.5866, pico +2.6078, buffer entrega 0.0764)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.586607997,
+    "preco_saida": 0.5401,
+    "qtd": 282.9,
+    "evento": "saida",
+    "ts": 1797971201,
+    "seq": 356
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
