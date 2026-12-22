@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261222-124341-2F21",
+  "criado_em": "2026-12-22T12:43:41-03:00",
+  "criado_ts": 1797954221.0162072,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +0.85 USDT = bruto +6.23 + taxas/funding -5.38\nAcerto 50% | ganho médio +1.97 | perda média -1.89\nPara empatar com esse payoff, o acerto precisa ser 49%\nTaxa média por trade 0.27 USDT | bruto médio por trade +0.31 USDT\nPor par/lado (pior → melhor): MAGMAUSDT LONG: 1 trades, -3.85 | VVVUSDT SHORT: 2 trades, -3.06 | BCHUSDT LONG: 1 trades, -3.02 | SOLUSDT SHORT: 1 trades, -2.37 | JCTUSDT SHORT: 1 trades, -2.18 | ZILUSDT SHORT: 1 trades, -1.36 | LDOUSDT SHORT: 1 trades, -1.13 | BNBUSDT LONG: 1 trades, -0.91 | WETUSDT LONG: 1 trades, +0.19 | LINKUSDT SHORT: 3 trades, +0.39 | VETUSDT SHORT: 1 trades, +0.54 | HYPEUSDT LONG: 2 trades, +1.12 | LTCUSDT LONG: 1 trades, +1.47 | ETHUSDT SHORT: 1 trades, +1.90 | TAUSDT SHORT: 2 trades, +13.11\nPor tipo de saída: STEP_TRAILING_TP 21x +19.67 | STOP_LOSS 13x -20.28 | TIMEOUT 4x -4.64 | n/d 2x -5.88\nRegimes que mais perdem: ENAUSDT (8 trades, -7.11) | volume baixo (<1.0) (20 trades, -14.10)\nRegimes que mais pagam: BNBUSDT (17 trades, +12.33) | ATR baixo (<0.35%) (20 trades, +14.26)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=52, média -0.01; |score|>=3: n=118, média +0.10; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +0.85 USDT = bruto +6.23 + taxas/funding -5.38\nAcerto 50% | ganho médio +1.97 | perda média -1.89\nPara empatar com esse payoff, o acerto precisa ser 49%\nTaxa média por trade 0.27 USDT | bruto médio por trade +0.31 USDT\nPor par/lado (pior → melhor): MAGMAUSDT LONG: 1 trades, -3.85 | VVVUSDT SHORT: 2 trades, -3.06 | BCHUSDT LONG: 1 trades, -3.02 | SOLUSDT SHORT: 1 trades, -2.37 | JCTUSDT SHORT: 1 trades, -2.18 | ZILUSDT SHORT: 1 trades, -1.36 | LDOUSDT SHORT: 1 trades, -1.13 | BNBUSDT LONG: 1 trades, -0.91 | WETUSDT LONG: 1 trades, +0.19 | LINKUSDT SHORT: 3 trades, +0.39 | VETUSDT SHORT: 1 trades, +0.54 | HYPEUSDT LONG: 2 trades, +1.12 | LTCUSDT LONG: 1 trades, +1.47 | ETHUSDT SHORT: 1 trades, +1.90 | TAUSDT SHORT: 2 trades, +13.11\nPor tipo de saída: STEP_TRAILING_TP 21x +19.67 | STOP_LOSS 13x -20.28 | TIMEOUT 4x -4.64 | n/d 2x -5.88\nRegimes que mais perdem: ENAUSDT (8 trades, -7.11) | volume baixo (<1.0) (20 trades, -14.10)\nRegimes que mais pagam: BNBUSDT (17 trades, +12.33) | ATR baixo (<0.35%) (20 trades, +14.26)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=52, média -0.01; |score|>=3: n=118, média +0.10; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:48c86a9ce179",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
