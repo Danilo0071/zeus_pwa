@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-235555-FD54",
+  "criado_em": "2026-12-21T23:55:55-03:00",
+  "criado_ts": 1797908155.5841196,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida JCTUSDT #57 1797908155",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, JCTUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.0573, pico +1.5210, buffer entrega 0.1792)",
+  "dados": {
+    "simbolo": "JCTUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.36 USDT líquidos (pnl líquido +0.0573, pico +1.5210, buffer entrega 0.1792)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.057289720499999974,
+    "preco_saida": 0.000735,
+    "qtd": 487571.0,
+    "evento": "saida",
+    "ts": 1797908155,
+    "seq": 57
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
