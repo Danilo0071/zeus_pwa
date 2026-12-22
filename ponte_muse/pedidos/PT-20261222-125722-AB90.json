@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-125722-AB90",
+  "criado_em": "2026-12-22T12:57:22-03:00",
+  "criado_ts": 1797955042.520136,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SOLUSDT #283 1797955042",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SOLUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: SOLUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.09055 zona 0.0875-0.0885 dist +2.32% | BUY BTCUSDT preco_demo 45558.4 zona 45",
+  "dados": {
+    "preco": null,
+    "simbolo": "SOLUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: SOLUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.09055 zona 0.0875-0.0885 dist +2.32% | BUY BTCUSDT preco_demo 45558.4 zona 45373-45554.8 dist +0.01%",
+    "job_id": "PLANO-SOLUSDT-1797954999",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797955042,
+    "seq": 283
+  },
+  "chave_decisao": "dedupe:nao_execucao:SOLUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
