@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-115725-9AE1",
+  "criado_em": "2026-12-22T11:57:25-03:00",
+  "criado_ts": 1797951445.6999304,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao VVVUSDT #259 1797951445",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, VVVUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: VVVUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08896 zona 0.0875-0.0885 dist +0.52%",
+  "dados": {
+    "preco": null,
+    "simbolo": "VVVUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: VVVUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08896 zona 0.0875-0.0885 dist +0.52%",
+    "job_id": "PLANO-VVVUSDT-1797951432",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797951445,
+    "seq": 259
+  },
+  "chave_decisao": "dedupe:nao_execucao:VVVUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
