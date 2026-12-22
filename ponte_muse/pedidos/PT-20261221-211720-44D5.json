@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261221-211720-44D5",
+  "criado_em": "2026-12-21T21:17:20-03:00",
+  "criado_ts": 1797898640.076291,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida TAUSDT #11 1797898640",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, TAUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido +2.8898); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "TAUSDT",
+    "lado": "SHORT",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido +2.8898); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.8898498903119996,
+    "preco_saida": 0.08678301,
+    "qtd": 4184.0,
+    "evento": "saida",
+    "ts": 1797898640,
+    "seq": 11
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
