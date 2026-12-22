@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261222-084849-BECC",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "SUIUSDT",
+      "motivo": "BUY score +2, alta 1h/4h/1d, RSI 1h 62,7 e MACD subindo"
+    },
+    "motivo": "SUIUSDT BUY score +2: 1h +0,6% RSI 62,7, 4h +1,6%, 1d +5,7%, MACD subindo e funding -0,0003; volume 0,98x e RSI 15m 62,8 pedem cautela.",
+    "destravar": false
+  }
+}
