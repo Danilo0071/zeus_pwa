@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-070529-E22B",
+  "criado_em": "2026-12-22T07:05:29-03:00",
+  "criado_ts": 1797933929.7750742,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega WETUSDT #180 1797933929",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, WETUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "WETUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 0.917882,
+    "trava_stop_usdt": 0.382245,
+    "pnl_marcado_liquido_posicao_usdt": 0.237963414504,
+    "buffer_entrega_usdt": 0.112679,
+    "devolucao_pico_usdt": 0.679919,
+    "divergencia_trava_usdt": -0.144282,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797933929,
+    "seq": 180
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
