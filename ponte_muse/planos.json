@@ -115,6 +115,6 @@
       "expira_em": "2026-12-22T17:15:00-03:00",
       "origem": "manual_muse",
       "catalisador": false
-    },{"par":"BCHUSDT","lado":"SELL","zona_min":176.06716,"zona_max":176.77284,"stop_pct":1.2,"tp_pct":2.49,"margem_pct":10,"vol_min":0.85,"expira_em":"2026-12-22T17:39:29-03:00","origem":"manual_muse","catalisador":false}
+    },{"par":"BCHUSDT","lado":"SELL","zona_min":176.06716,"zona_max":176.77284,"stop_pct":1.2,"tp_pct":2.49,"margem_pct":10,"vol_min":0.85,"expira_em":"2026-12-22T17:39:29-03:00","origem":"manual_muse","catalisador":false},{"par":"MSTRUSDT","lado":"BUY","zona_min":58,"zona_max":58.6,"stop_pct":1.2,"tp_pct":2.6,"margem_pct":10,"vol_min":0.85,"expira_em":"2026-12-22T17:30:00-03:00","origem":"manual_muse","catalisador":false}
   ]
 }
