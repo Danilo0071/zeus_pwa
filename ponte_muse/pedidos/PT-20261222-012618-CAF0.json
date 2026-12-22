@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-012618-CAF0",
+  "criado_em": "2026-12-22T01:26:18-03:00",
+  "criado_ts": 1797913578.6703727,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao USELESSUSDT #79 1797913578",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, USELESSUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: USELESSUSDT,MAGMAUSDT,SUIUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08683 zona 0.0875-0.0885 dist +0.77% | SELL DODOXUSDT p",
+  "dados": {
+    "preco": null,
+    "simbolo": "USELESSUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: USELESSUSDT,MAGMAUSDT,SUIUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08683 zona 0.0875-0.0885 dist +0.77% | SELL DODOXUSDT preco_demo 0.039301 zona 0.0391216-0.0392784 dist +0.06% | BUY TAOUSDT preco_demo 167.81 zona 168.103-168.777 dist +0.17%",
+    "job_id": "PLANO-USELESSUSDT-1797913565",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797913578,
+    "seq": 79
+  },
+  "chave_decisao": "dedupe:nao_execucao:USELESSUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
