@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-122527-96D5",
+  "criado_em": "2026-12-22T12:25:27-03:00",
+  "criado_ts": 1797953127.596011,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BTCUSDT #267 1797953127",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BTCUSDT): Spread de BTCUSDT em 0.160% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 14.0,
+    "stop_pct": 1.2,
+    "tp_pct": 4.37,
+    "preco": 45404.9,
+    "spread_pct": 0.15993761111367807,
+    "simbolo": "BTCUSDT",
+    "lado": "BUY",
+    "gate": "spread",
+    "motivo": "Spread de BTCUSDT em 0.160% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-BTCUSDT-1797953096",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797953127,
+    "seq": 267
+  },
+  "chave_decisao": "dedupe:nao_execucao:BTCUSDT:spread",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
