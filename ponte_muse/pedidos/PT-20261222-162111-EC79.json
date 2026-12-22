@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-162111-EC79",
+  "criado_em": "2026-12-22T16:21:11-03:00",
+  "criado_ts": 1797967271.674706,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DOGEUSDT #336 1797967271",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DOGEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOGEUSDT,BCHUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08988 zona 0.0875-0.0885 dist +1.56% | BUY FILUSDT preco_demo 0.4314",
+  "dados": {
+    "preco": null,
+    "simbolo": "DOGEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOGEUSDT,BCHUSDT (armar plano na zona atual): SELL TAUSDT preco_demo 0.08988 zona 0.0875-0.0885 dist +1.56% | BUY FILUSDT preco_demo 0.4314 zona 0.428-0.431 dist +0.09%",
+    "job_id": "PLANO-DOGEUSDT-1797967248",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797967271,
+    "seq": 336
+  },
+  "chave_decisao": "dedupe:nao_execucao:DOGEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
