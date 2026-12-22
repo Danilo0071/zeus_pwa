@@ -1,0 +1,13 @@
+{
+  "job_id": "PT-20261222-032909-5857",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "IGNORAR",
+    "moeda": null,
+    "vaga": null,
+    "motivo": "evento lote",
+    "destravar": false
+  }
+}
