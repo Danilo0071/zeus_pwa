@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-184746-1104",
+  "criado_em": "2026-12-22T18:47:46-03:00",
+  "criado_ts": 1797976066.78971,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AGTUSDT #384 1797976066",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AGTUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: AGTUSDT (armar plano na zona atual): BUY BULLAUSDT preco_demo 0.00518 zona 0.00499-0.00501 dist +3.39% | BUY ENAUSDT preco_demo 0.1221 zona",
+  "dados": {
+    "preco": null,
+    "simbolo": "AGTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: AGTUSDT (armar plano na zona atual): BUY BULLAUSDT preco_demo 0.00518 zona 0.00499-0.00501 dist +3.39% | BUY ENAUSDT preco_demo 0.1221 zona 0.118463-0.118937 dist +2.66% | BUY XMRUSDT preco_demo 383.95 zona 377.973-379.487 dist +1.18% | BUY GRASSUSDT preco_demo 0.3186 zona 0.312374-0.313626 dist +1.59% | BUY SIRENUSDT preco_demo 0.00979 zona 0.0096806-0.0097194 dist +0.73%",
+    "job_id": "PLANO-AGTUSDT-1797976041",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797976066,
+    "seq": 384
+  },
+  "chave_decisao": "dedupe:nao_execucao:AGTUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
