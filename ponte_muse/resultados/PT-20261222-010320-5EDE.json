@@ -1,0 +1,1 @@
+{"job_id": "PT-20261222-010320-5EDE", "status": "pronto", "arquivo": null, "mime": null, "veredito": {"acao": "ACEITAR", "vaga": {"par": "DODOXUSDT", "lado": "SELL", "zona_min": 0.03932, "zona_max": 0.03948, "stop_pct": 1.2, "tp_pct": 4.5, "margem_pct": 10, "vol_min": 0.85}, "motivo": "DODOXUSDT SELL zona 0.03932-0.03948, vol 1.01x, RRliq 3.38x, stop 1.20%.", "destravar": true}}
