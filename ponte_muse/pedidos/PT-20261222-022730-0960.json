@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261222-022730-0960",
+  "criado_em": "2026-12-22T02:27:30-03:00",
+  "criado_ts": 1797917250.5875914,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven VETUSDT #93 1797917250",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, VETUSDT): ",
+  "dados": {
+    "simbolo": "VETUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 1.1164472787220001,
+    "stop_usdt": 0.3741834,
+    "r_usdt": 3.741834,
+    "pico_pnl": 1.116447,
+    "evento": "breakeven",
+    "ts": 1797917250,
+    "seq": 93
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
