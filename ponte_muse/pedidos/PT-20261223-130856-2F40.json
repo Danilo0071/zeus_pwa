@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-130856-2F40",
+  "criado_em": "2026-12-23T13:08:56-03:00",
+  "criado_ts": 1798042136.6938767,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BEATUSDT #22 1798042136",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BEATUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BEATUSDT (armar plano na zona atual): SELL SOLUSDT preco_demo 58.61 zona 58.1535-58.3865 dist +0.38%",
+  "dados": {
+    "preco": null,
+    "simbolo": "BEATUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BEATUSDT (armar plano na zona atual): SELL SOLUSDT preco_demo 58.61 zona 58.1535-58.3865 dist +0.38%",
+    "job_id": "PLANO-BEATUSDT-1798042122",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798042136,
+    "seq": 22
+  },
+  "chave_decisao": "dedupe:nao_execucao:BEATUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
