@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-013655-B8A7",
+  "criado_em": "2026-12-23T01:36:55-03:00",
+  "criado_ts": 1798000615.693979,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida FORMUSDT #491 1798000615",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, FORMUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.38 USDT líquidos (pnl líquido +0.4524, pico +0.8409, buffer entrega 0.1568)",
+  "dados": {
+    "simbolo": "FORMUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.38 USDT líquidos (pnl líquido +0.4524, pico +0.8409, buffer entrega 0.1568)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.45243652183399996,
+    "preco_saida": 0.12134955,
+    "qtd": 2583.6,
+    "evento": "saida",
+    "ts": 1798000615,
+    "seq": 491
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
