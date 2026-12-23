@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-154056-8070",
+  "criado_em": "2026-12-23T15:40:56-03:00",
+  "criado_ts": 1798051256.716077,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida ONDOUSDT #78 1798051256",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, ONDOUSDT): STEP_TRAILING_TP — degrau 2 travado em +4.95 USDT líquidos (pnl líquido +2.7750, pico +5.5464, buffer entrega 0.0619)",
+  "dados": {
+    "simbolo": "ONDOUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 2 travado em +4.95 USDT líquidos (pnl líquido +2.7750, pico +5.5464, buffer entrega 0.0619)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.7749978700000004,
+    "preco_saida": 0.1611,
+    "qtd": 769.0,
+    "evento": "saida",
+    "ts": 1798051256,
+    "seq": 78
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
