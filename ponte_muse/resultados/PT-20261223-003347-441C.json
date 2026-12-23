@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261223-003347-441C",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "moeda": "FORM",
+    "alvo_pct": null,
+    "vaga": null,
+    "destravar": false,
+    "motivo": "aceitar plano FORM nova zona 0.1205584-0.1210416 origem manual_muse; vaga null, destravar false"
+  },
+  "texto": "ACEITAR plano FORM nova zona 0.1205584-0.1210416 (manual_muse): vaga null, destravar false."
+}
