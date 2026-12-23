@@ -1,0 +1,16 @@
+{
+  "id": "PT-20261223-044454-EC92",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "CHRUSDT",
+      "motivo": "vaga trocada de HYPEUSDT"
+    },
+    "motivo": "Plano CHR BUY valido na zona 0.0111776-0.0112224; HYPEUSDT trocado por CHRUSDT. Lote: PT-20261223-044003-C297 e PT-20261223-044052-F12E (WAIT), PT-20261223-044450-02CC (ESTUDO).",
+    "destravar": true
+  },
+  "resposta": "ACEITAR: vaga CHRUSDT (troca de HYPEUSDT), destravar=true. Plano CHR BUY valido na zona 0.0111776-0.0112224. Lote: PT-20261223-044003-C297 e PT-20261223-044052-F12E (WAIT), PT-20261223-044450-02CC (ESTUDO)."
+}
