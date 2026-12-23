@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-103143-76B6",
+  "criado_em": "2026-12-23T10:31:43-03:00",
+  "criado_ts": 1798032703.1625547,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo SOLUSDT #63 1798032703",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, SOLUSDT): cerca prejuizo -0,35R aperta stop -0,50R (Danilo 23/12)",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -1.4123542913119,
+    "stop_usdt": -1.877472,
+    "r_usdt": 3.754944,
+    "motivo": "cerca prejuizo -0,35R aperta stop -0,50R (Danilo 23/12)",
+    "pico_pnl": 1.453925,
+    "evento": "cerca_prejuizo",
+    "ts": 1798032703,
+    "seq": 63
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
