@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-125153-1060",
+  "criado_em": "2026-12-23T12:51:53-03:00",
+  "criado_ts": 1798041113.4017859,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BANKUSDT #15 1798041113",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BANKUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BANKUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 66.086 zona 25.6-25.9 dist +155.16% | BUY SOLUSDT preco_demo 58.36 zona 119-1",
+  "dados": {
+    "preco": null,
+    "simbolo": "BANKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BANKUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 66.086 zona 25.6-25.9 dist +155.16% | BUY SOLUSDT preco_demo 58.36 zona 119-120 dist +103.91% | BUY ZECUSDT preco_demo 689.75 zona 492-498 dist +38.50% | BUY PAXGUSDT preco_demo 3563.79 zona 4400-4440 dist +23.46% | BUY BEATUSDT preco_demo 0.04266 zona 0.042914-0.043086 dist +0.60%",
+    "job_id": "PLANO-BANKUSDT-1798041084",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798041113,
+    "seq": 15
+  },
+  "chave_decisao": "dedupe:nao_execucao:BANKUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
