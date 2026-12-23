@@ -1,0 +1,27 @@
+{
+  "id": "PT-20261223-190830-EB31",
+  "veredito": "ACEITAR",
+  "ativo": "BANK",
+  "destravar": true,
+  "motivo": "Plano BANK SELL aceito conforme parametros informados.",
+  "criado_em": "2026-12-23T19:13:00-03:00",
+  "plano": {
+    "par": "BANKUSDT",
+    "ativo": "BANK",
+    "lado": "SELL",
+    "direcao": "SELL",
+    "zona_min": 0.0125748,
+    "zona_max": 0.0126252,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "margem_pct": 20,
+    "margem_usdt": 20,
+    "vol_min": 1.0,
+    "vol_mult": 1,
+    "catalisador": false,
+    "criado_em": "2026-12-23T19:13:00-03:00",
+    "expira_em": "2026-12-23T20:36:28-03:00",
+    "origem": "manual_muse",
+    "pedido_id": "PT-20261223-190830-EB31"
+  }
+}
