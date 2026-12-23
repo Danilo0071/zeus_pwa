@@ -1,0 +1,133 @@
+{
+  "job_id": "PT-20261223-183020-F601",
+  "criado_em": "2026-12-23T18:30:20-03:00",
+  "criado_ts": 1798061420.7728488,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada ETHUSDT BUY score+3 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +3 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +2.43% | 0 cruz./24h | ATR 0.266% | vol x1.23): RSI15m=53.1, ATR15m=0.266%, momentum 2h=0.015%, tendência 1h=alta, funding=0.01% (custo ~0.001%/h contra BUY = 0.00 USDT/h = 0.00 R/h no tamanho normal).\nPlano: stop 1.20%, alvo 2.40% (RR 1:2), custo total estimado (taxas+funding) ~0.11%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance ETHUSDT: preço=1515.25 | var24h=-1.310% | máx24h=1579.69 | mín24h=1479.63 | vol24h=81427634.167 | Mark=1515.79000000 | FundingRate=+0.0100%\nCandidatos elegíveis neste ciclo (escolhido o de maior score): BTCUSDT +1, ETHUSDT +3\nLeque atual: BTCUSDT + ETHUSDT + XRPUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): ETHUSDT LONG (+3/4, RSI 53.1, ATR 0.266%) | XRPUSDT LONG (+3/4, RSI 54.6, ATR 0.359%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): BUY +1.7069 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0497 vol 1.23x funding -0.0095% RRliq 2.75x); SELL +2.0043 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1505.87 vol 3.68x funding +0.0060% RRliq 3.27x); BUY +5.4423 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1575 vol 1.30x funding -0.0046% RRliq 2.70x)\nAlertas NEGATIVOS (como NÃO agir): SELL -1.9894 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.04865 vol 1.01x funding +0.0100% RRliq 3.34x); SELL -1.8421 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.909 vol 1.11x funding +0.0017% RRliq 2.48x); BUY -1.6792 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1523.14 vol 1.12x funding +0.0100% RRliq 3.02x (vaga trocada de SKYUSDT))\nHistórico BUY: 33 trades, acerto 55%, média +0.1971 USDT\nPreço atual do ETHUSDT: 1515.25 | Saldo Demo: 4693.79 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "ETHUSDT",
+    "lado": "BUY",
+    "score": 3,
+    "score_ajustado": 3,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": 1,
+      "rsi": 1,
+      "mom2h": 0
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 2.4307,
+    "limiar_cruz_24h": 0,
+    "limiar_atr_pct": 0.266,
+    "limiar_vol_x": 1.23,
+    "rsi": 53.1,
+    "atr_pct": 0.266,
+    "mom_2h_pct": 0.015,
+    "tendencia_1h": "alta",
+    "funding_pct": 0.01,
+    "ema200_1h": 1479.156,
+    "cruz_ema200": 0,
+    "vol_ratio": 1.23,
+    "stop_pct": 1.2,
+    "tp_alvo_pct": 2.4,
+    "custo_rt_pct": 0.11000000000000001,
+    "preco": 1515.25,
+    "saldo_usdt": 4693.78911963,
+    "capital_disp": 4536.95626232,
+    "alavancagem_max": 2,
+    "abertas": [
+      {
+        "simbolo": "XRPUSDT",
+        "qtd": 406.2,
+        "entrada": 0.7705,
+        "mark": 0.76930077,
+        "pnl_nr": -0.48712722,
+        "margem": 156.24498638699998
+      }
+    ],
+    "leque": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "XRPUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "BTCUSDT",
+          "motivo": "BTC BUY",
+          "decidido_ts": 1798060991,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "ETHUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 1522.8 vol 1.12x funding +0.0100% RRliq 3.02x); troca vaga mais fraca SKYUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798059608,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "XRPUSDT",
+          "motivo": "XRPUSDT BUY, zona 0.7686596-0.7717404, margem 5, stop 1.2%, tp 4.09%, vol_min 1.0; substitui ARBUSDT em planos.json.",
+          "decidido_ts": 1798056678,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "XRPUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "Candidatos elegíveis neste ciclo (escolhido o de maior score): BTCUSDT +1, ETHUSDT +3\n",
+    "linha_cruzamento": "",
+    "linha_vigia": "",
+    "vigia_opiniao": {
+      "simbolo": "ETHUSDT",
+      "lado": "BUY",
+      "padrao": "nenhum",
+      "vela": null,
+      "direcao": null,
+      "tem_sinal": false,
+      "score_tecnico": 3,
+      "resumo": "RSI15m 56.1; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+2.58%, 0 cruz./24h); suporte 1481.11 (+2.45%); resistência 1531.57 (+0.94%).",
+      "origem": "vigia",
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): ETHUSDT LONG (+3/4, RSI 53.1, ATR 0.266%) | XRPUSDT LONG (+3/4, RSI 54.6, ATR 0.359%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +1.7069 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0497 vol 1.23x funding -0.0095% RRliq 2.75x); SELL +2.0043 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1505.87 vol 3.68x funding +0.0060% RRliq 3.27x); BUY +5.4423 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1575 vol 1.30x funding -0.0046% RRliq 2.70x)\nAlertas NEGATIVOS (como NÃO agir): SELL -1.9894 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.04865 vol 1.01x funding +0.0100% RRliq 3.34x); SELL -1.8421 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.909 vol 1.11x funding +0.0017% RRliq 2.48x); BUY -1.6792 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1523.14 vol 1.12x funding +0.0100% RRliq 3.02x (vaga trocada de SKYUSDT))\nHistórico BUY: 33 trades, acerto 55%, média +0.1971 USDT",
+    "dados_mercado": "Binance ETHUSDT: preço=1515.25 | var24h=-1.310% | máx24h=1579.69 | mín24h=1479.63 | vol24h=81427634.167 | Mark=1515.79000000 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "entrada:ETHUSDT:BUY:score+3:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
