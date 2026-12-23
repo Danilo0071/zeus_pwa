@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261223-024816-55D4",
+  "criado_em": "2026-12-23T02:48:16-03:00",
+  "criado_ts": 1798004896.4989755,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven JTOUSDT #516 1798004896",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, JTOUSDT): ",
+  "dados": {
+    "simbolo": "JTOUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 3.3319963199999996,
+    "stop_usdt": 1.4067756,
+    "r_usdt": 14.067756,
+    "pico_pnl": 3.331996,
+    "evento": "breakeven",
+    "ts": 1798004896,
+    "seq": 516
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
