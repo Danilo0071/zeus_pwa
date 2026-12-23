@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261222-222844-DE3F",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "moeda": null,
+    "alvo_pct": null,
+    "vaga": null,
+    "destravar": false,
+    "motivo": "JTO score+3, var24h+7,43%, vol1,12x, RRliq2,36; plano manual em planos.json sem balcão, expira 23:56.",
+    "texto": "ACEITAR JTOUSDT sem ocupar vaga (vaga null). Plano BUY zona 0,145708-0,146292, stop 1,76%, tp 4,5%, sem balcão, expira 2026-12-22T23:56:00-03:00."
+  }
+}
