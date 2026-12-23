@@ -56,16 +56,46 @@ class TestFailClosed(unittest.TestCase):
         self.assertEqual(
             pe.carregar_planos_exec({"planos": [sem]}, T0722), [])
 
-    def test_ignorar_vence_manual_e_auto(self):
+    def test_ignorar_nao_veta_manual_posterior(self):
+        # Danilo 23/12: IGNORAR antigo nao veta plano manual validado
+        # posterior (armado em planos.json = instrucao vigente).
         v = [{"par": "ENAUSDT", "lado": "BUY", "acao": "IGNORAR",
               "ts": T0722 - 60}]
-        self.assertIn("IGNORAR", motivo_validacao_plano(ENA, v, T0722))
+        self.assertIsNone(motivo_validacao_plano(ENA, v, T0722))
+        novo = dict(ENA, criado_em=T0722 - 30)
+        self.assertIsNone(motivo_validacao_plano(novo, v, T0722))
+        # Manual ANTERIOR ao IGNORAR segue bloqueado.
+        velho = dict(ENA, criado_em=T0722 - 600)
+        self.assertIn("IGNORAR", motivo_validacao_plano(velho, v, T0722))
+        # Auto segue bloqueado pelo IGNORAR (furo 19/12 intacto).
         auto = dict(ENA, origem="auto", validado_muse=False)
         self.assertIn("IGNORAR", motivo_validacao_plano(auto, v, T0722))
-        # ACEITAR mais recente libera manual de novo
+        # ACEITAR mais recente libera auto de novo.
         v2 = v + [{"par": "ENAUSDT", "lado": "BUY", "acao": "ACEITAR",
                    "ts": T0722 - 30}]
-        self.assertIsNone(motivo_validacao_plano(ENA, v2, T0722))
+        self.assertIsNone(motivo_validacao_plano(auto, v2, T0722))
+
+    def test_planos_malformado_salva_validos(self):
+        # Danilo 23/12: um plano quebrado nao derruba os outros.
+        vivo = dict(ENA, expira_em="2026-12-20T12:00:00-03:00",
+                    margem_pct=5)
+        outro = dict(vivo, par="SOLUSDT")
+        # falta ]} no fim
+        txt = json.dumps({"planos": [vivo, outro]})[:-2]
+        planos = pe.carregar_planos_exec(txt, T0722)
+        self.assertEqual([x["par"] for x in planos],
+                         ["ENAUSDT", "SOLUSDT"])
+        # aspa faltante num plano: ele cai, o valido fica
+        quebrado = ('{"par":"BTCUSDT","lado":"BUY","zona_min":1,'
+                    '"zona_max":2,"stop_pct":1.2,"tp_pct":4.5,'
+                    '"margem_pct":5,vol_min":1.0,'
+                    '"expira_em":"2026-12-20T12:00:00-03:00",'
+                    '"origem":"manual_muse"}')
+        txt = '{"planos":[%s,%s]}' % (quebrado, json.dumps(vivo))
+        planos = pe.carregar_planos_exec(txt, T0722)
+        self.assertEqual([x["par"] for x in planos], ["ENAUSDT"])
+        # lixo total segue fail-closed
+        self.assertEqual(pe.carregar_planos_exec("{{{", T0722), [])
 
     def test_bot_cache_ilegivel_limpa_executavel(self):
         bot = (ROOT / "bot_telegram_loop.py").read_text(encoding="utf-8")
