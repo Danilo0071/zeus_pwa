@@ -25,10 +25,10 @@ def test_grande_exige_balcao_e_catalisador():
 def test_cerca_grande_r_cheio():
     f = _fn("_stop_cercar_prejuizo")
     r = 14.1  # grande A+ margem20
-    assert f(-0.34 * r, -r, r) == -r
-    assert abs(f(-0.35 * r, -r, r) - (-0.50 * r)) < 1e-9  # ~-7,05
+    assert f(-0.49 * r, -r, r) == -r
+    assert abs(f(-0.50 * r, -r, r) - (-0.65 * r)) < 1e-9  # ~-9,17
     r = 3.53  # comum margem5
-    assert abs(f(-0.35 * r, -r, r) - (-0.50 * r)) < 1e-9  # ~-1,77
+    assert abs(f(-0.50 * r, -r, r) - (-0.65 * r)) < 1e-9  # ~-2,29
 
 
 def test_escada_lucro_intacta():
