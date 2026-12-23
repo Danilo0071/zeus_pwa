@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-181059-0C7B",
+  "criado_em": "2026-12-23T18:10:59-03:00",
+  "criado_ts": 1798060259.0177164,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo ETHUSDT #129 1798060259",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, ETHUSDT): cerca prejuizo -0,35R aperta stop -0,50R (Danilo 23/12)",
+  "dados": {
+    "simbolo": "ETHUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -1.4848152884453,
+    "stop_usdt": -1.80949,
+    "r_usdt": 3.618981,
+    "motivo": "cerca prejuizo -0,35R aperta stop -0,50R (Danilo 23/12)",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1798060259,
+    "seq": 129
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
