@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-195917-5F68",
+  "criado_em": "2026-12-23T19:59:17-03:00",
+  "criado_ts": 1798066757.1565747,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TAOUSDT #43 1798066757",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TAOUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: TAOUSDT,XRPUSDT (armar plano na zona atual): SELL HYPEUSDT preco_demo 68.011 zona 27.3-27.6 dist +146.42% | SELL SOLUSDT preco_demo 58.83 z",
+  "dados": {
+    "preco": null,
+    "simbolo": "TAOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: TAOUSDT,XRPUSDT (armar plano na zona atual): SELL HYPEUSDT preco_demo 68.011 zona 27.3-27.6 dist +146.42% | SELL SOLUSDT preco_demo 58.83 zona 123.5-124.5 dist +109.93% | SELL ZECUSDT preco_demo 716.8 zona 535-542 dist +32.25% | SELL PAXGUSDT preco_demo 3599.53 zona 4520-4560 dist +25.57% | BUY STABLEUSDT preco_demo 0.01205 zona 0.011976-0.012024 dist +0.22% | SELL BANKUSDT preco_demo 0.01281 zona 0.0125748-0.0126252 dist +1.46%",
+    "job_id": "PLANO-TAOUSDT-1798066720",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798066757,
+    "seq": 43
+  },
+  "chave_decisao": "dedupe:nao_execucao:TAOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
