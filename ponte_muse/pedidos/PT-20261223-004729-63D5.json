@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-004729-63D5",
+  "criado_em": "2026-12-23T00:47:29-03:00",
+  "criado_ts": 1797997649.2749732,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NMRUSDT #468 1797997649",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NMRUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NMRUSDT,STOUSDT,IDOLUSDT (armar plano na zona atual): BUY MONUSDT preco_demo 0.00808 zona 0.007984-0.008016 dist +0.80% | SELL BTCUSDT prec",
+  "dados": {
+    "preco": null,
+    "simbolo": "NMRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NMRUSDT,STOUSDT,IDOLUSDT (armar plano na zona atual): BUY MONUSDT preco_demo 0.00808 zona 0.007984-0.008016 dist +0.80% | SELL BTCUSDT preco_demo 47085.6 zona 46896.6-47084.6 dist +0.00% | SELL IDUSDT preco_demo 0.01755 zona 0.017465-0.017535 dist +0.09% | BUY FORMUSDT preco_demo 0.1205 zona 0.120558-0.121042 dist +0.05%",
+    "job_id": "PLANO-NMRUSDT-1797997620",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797997649,
+    "seq": 468
+  },
+  "chave_decisao": "dedupe:nao_execucao:NMRUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
