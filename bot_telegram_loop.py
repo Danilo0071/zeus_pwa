@@ -5470,7 +5470,10 @@ def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
         if pnl_liquido <= -0.50 * r_usdt:
             return max(stop_atual, -0.65 * r_usdt)
         return stop_atual
-    r_cerca = min(r_usdt, 4.0)
+    # Danilo 23/12 08:34: cerca em R cheio desde o nascimento —
+    # comum R~3,53: -1,24 aperta -1,77; grande A+ R~14: -4,90 aperta
+    # -7,05 (perda max ~7, nao 14). Sem teto 4 (cortava grande no ruido).
+    r_cerca = r_usdt
     if pnl_liquido <= -0.35 * r_cerca:
         return max(stop_atual, -0.50 * r_cerca)
     return stop_atual
@@ -9407,7 +9410,14 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                    "estado": estado, "lim_entrada": None,
                    "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
                                   "origem": "plano_armado"},
-                   "margem_max_pct": (max(float(plano["margem_max_pct"] or 0), 25.0) if plano.get("balcao") == "grande" else plano["margem_max_pct"]),  # A+ tamanho maior
+                   # Danilo 23/12 08:34: grande SO terceira A+ excepcional
+                   # (balcao grande + catalisador datado/anomalia); vaga comum
+                   # margem_pct 5 teto, margem 20 sem catalisador NAO dispara
+                   # R grande (DOGE -8,31 nao repete).
+                   "margem_max_pct": (max(float(plano["margem_max_pct"] or 0), 25.0)
+                                      if (plano.get("balcao") == "grande"
+                                          and plano.get("catalisador") is True)
+                                      else min(float(plano["margem_max_pct"] or 5.0), 5.0)),
                    "catalisador": sinal.get("catalisador") is True or plano.get("catalisador") is True,
                    "plano_manual": _manual,
                    "balcao": plano.get("balcao"),
