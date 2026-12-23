@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-152813-2B4B",
+  "criado_em": "2026-12-23T15:28:13-03:00",
+  "criado_ts": 1798050493.2572713,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada ONDOUSDT #71 1798050493",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, ONDOUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "ONDOUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 4.294762960909999,
+    "stop_usdt": 3.703786,
+    "r_usdt": 3.703786,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 4.294763,
+    "evento": "escada",
+    "ts": 1798050493,
+    "seq": 71
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
