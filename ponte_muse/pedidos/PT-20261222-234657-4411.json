@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-234657-4411",
+  "criado_em": "2026-12-22T23:46:57-03:00",
+  "criado_ts": 1797994017.2181973,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida IDOLUSDT #447 1797994017",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, IDOLUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido -1.5151); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "IDOLUSDT",
+    "lado": "LONG",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido -1.5151); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.5150726879999998,
+    "preco_saida": 0.02574,
+    "qtd": 11821.0,
+    "evento": "saida",
+    "ts": 1797994017,
+    "seq": 447
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
