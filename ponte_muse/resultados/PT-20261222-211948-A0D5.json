@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261222-211948-A0D5",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "WAIT",
+    "moeda": "CKB",
+    "alvo_pct": null,
+    "vaga": null,
+    "motivo": "lote WAIT: aguardar zona plano CKB 0.0012974-0.0013026 stop 2.26% tp 4.5% margem 10% vol 0.85 expira 22:47:57, sem entrega, sem balcao",
+    "margem_pct": 10,
+    "leverage": null,
+    "destravar": false
+  }
+}
