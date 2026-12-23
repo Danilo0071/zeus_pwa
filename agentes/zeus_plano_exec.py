@@ -99,6 +99,31 @@ def _num(v):
     return v if math.isfinite(v) else None
 
 
+def _salvar_objetos_json(texto):
+    """Objetos JSON validos embutidos num texto malformado, na ordem.
+    Varre cada '{' com raw_decode; o que nao parseia e pulado.
+    Nunca levanta; teto de objetos p/ texto gigante nao travar."""
+    objetos, dec, i = [], json.JSONDecoder(), 0
+    try:
+        while i < len(texto) and len(objetos) < 200:
+            i = texto.find("{", i)
+            if i < 0:
+                break
+            try:
+                obj, fim = dec.raw_decode(texto, i)
+            except Exception:
+                i += 1
+                continue
+            if isinstance(obj, dict) and obj.get("par"):
+                objetos.append(obj)
+                i = fim
+            else:
+                i += 1
+    except Exception:
+        pass
+    return objetos
+
+
 def carregar_planos_exec(bruto, agora_ts=None):
     """Texto/dict de ponte_muse/planos.json -> lista limpa fail-closed.
 
@@ -107,7 +132,15 @@ def carregar_planos_exec(bruto, agora_ts=None):
     no vigia). Nunca levanta."""
     try:
         if isinstance(bruto, str):
-            bruto = json.loads(bruto)
+            try:
+                bruto = json.loads(bruto)
+            except Exception:
+                # Danilo 23/12 (destrave tecnico): planos.json
+                # malformado (falta ]}, aspa, virgula) NAO mata todos
+                # os planos. Salva cada objeto {...} que parseia
+                # sozinho; o objeto quebrado e descartado e os
+                # validos seguem p/ os mesmos gates de sempre.
+                bruto = _salvar_objetos_json(bruto)
         if isinstance(bruto, dict):
             bruto = bruto.get("planos")
         if not isinstance(bruto, list):
@@ -185,7 +218,10 @@ def carregar_planos_exec(bruto, agora_ts=None):
                        "catalisador": item.get("catalisador") is True,
                        "anomalia": item.get("anomalia") is True,
                        "fallback_caca": item.get("fallback_caca") is True,
-                       "caca_8h": item.get("caca_8h") is True})
+                       "caca_8h": item.get("caca_8h") is True,
+                       "criado_em": (item.get("criado_em")
+                                     or item.get("registrado_em")
+                                     or item.get("ts"))})
     return planos
 
 
