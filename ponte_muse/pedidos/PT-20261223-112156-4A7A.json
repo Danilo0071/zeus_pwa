@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-112156-4A7A",
+  "criado_em": "2026-12-23T11:21:56-03:00",
+  "criado_ts": 1798035716.1493077,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ETHUSDT #5 1798035716",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ETHUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ETHUSDT,TAOUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 65.765 zona 25.6-25.9 dist +153.92% | BUY SOLUSDT preco_demo 58.68 zon",
+  "dados": {
+    "preco": null,
+    "simbolo": "ETHUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ETHUSDT,TAOUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 65.765 zona 25.6-25.9 dist +153.92% | BUY SOLUSDT preco_demo 58.68 zona 119-120 dist +102.79% | BUY ZECUSDT preco_demo 715.64 zona 492-498 dist +43.70% | BUY PAXGUSDT preco_demo 3565.81 zona 4400-4440 dist +23.39% | BUY XPLUSDT preco_demo 0.024 zona 0.0240741-0.0250741 dist +0.31% | BUY SUIUSDT preco_demo 0.5581 zona 1.46-1.475 dist +161.60% | BUY BTCUSDT preco_demo 4",
+    "job_id": "PLANO-ETHUSDT-1798035681",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798035716,
+    "seq": 5
+  },
+  "chave_decisao": "dedupe:nao_execucao:ETHUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
