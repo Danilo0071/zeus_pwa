@@ -1,0 +1,1 @@
+{"id":"PT-20261223-004312-A359","tipo":"evento_trade","resposta":"BTCUSDT SELL (manual) nao executado: preco 87663.9 tocou a zona 87084-87258, mas volume relativo 0.75 ficou abaixo do minimo 0.85. Filtro funcionou; sem exposicao. Aguardar novo toque com volume >=0.85 antes da expiracao 2026-12-23T05:44:13-03:00.","respondido_em":"2026-12-23T01:00:00-03:00","via":"claude_code"}
