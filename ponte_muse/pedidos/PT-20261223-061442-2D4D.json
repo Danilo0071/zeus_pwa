@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261223-061442-2D4D",
+  "criado_em": "2026-12-23T06:14:42-03:00",
+  "criado_ts": 1798017282.753223,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven DOGEUSDT #582 1798017282",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, DOGEUSDT): ",
+  "dados": {
+    "simbolo": "DOGEUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 3.183494829332,
+    "stop_usdt": 1.4118279,
+    "r_usdt": 14.118279,
+    "pico_pnl": 3.183495,
+    "evento": "breakeven",
+    "ts": 1798017282,
+    "seq": 582
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
