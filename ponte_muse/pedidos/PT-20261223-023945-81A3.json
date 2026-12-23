@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-023945-81A3",
+  "criado_em": "2026-12-23T02:39:45-03:00",
+  "criado_ts": 1798004385.2589111,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega IDUSDT #508 1798004385",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, IDUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "IDUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 1.220105,
+    "trava_stop_usdt": 0.362619,
+    "pnl_marcado_liquido_posicao_usdt": 0.35760216600000005,
+    "buffer_entrega_usdt": 0.150746,
+    "devolucao_pico_usdt": 0.862503,
+    "divergencia_trava_usdt": -0.005017,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798004385,
+    "seq": 508
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
