@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261222-222325-BDB4",
+  "criado_em": "2026-12-22T22:23:25-03:00",
+  "criado_ts": 1797989005.1486351,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada STOUSDT #442 1797989005",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, STOUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01648 vol 0.91x funding +0.0050% RRliq 2.42x (vaga trocada de SENTUSDT)",
+  "dados": {
+    "simbolo": "STOUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.01648,
+    "qtd": 14138.0,
+    "margem_usdt": 116.4971,
+    "score": 1,
+    "limiar": null,
+    "stop_pct": 1.71,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01648 vol 0.91x funding +0.0050% RRliq 2.42x (vaga trocada de SENTUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 10.0,
+    "evento": "entrada",
+    "ts": 1797989005,
+    "seq": 442
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
