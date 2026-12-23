@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261223-154118-BF7B",
+  "criado_em": "2026-12-23T15:41:18-03:00",
+  "criado_ts": 1798051278.6104355,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -3.94 USDT = bruto +3.02 + taxas/funding -6.96\nAcerto 45% | ganho médio +3.07 | perda média -2.87\nPara empatar com esse payoff, o acerto precisa ser 48%\nTaxa média por trade 0.35 USDT | bruto médio por trade +0.15 USDT\nPor par/lado (pior → melhor): DOGEUSDT LONG: 3 trades, -4.74 | STOUSDT LONG: 1 trades, -3.77 | IDUSDT LONG: 1 trades, -3.69 | NMRUSDT LONG: 1 trades, -3.27 | DOGEUSDT SHORT: 1 trades, -1.99 | SOLUSDT LONG: 1 trades, -1.89 | BEATUSDT LONG: 1 trades, -1.86 | INJUSDT SHORT: 1 trades, -1.84 | NEARUSDT LONG: 1 trades, -1.84 | IDOLUSDT LONG: 1 trades, -1.57 | BNBUSDT LONG: 1 trades, -1.57 | FORMUSDT LONG: 1 trades, +0.13 | IDUSDT SHORT: 1 trades, +0.45 | DOTUSDT LONG: 1 trades, +1.74 | ETHUSDT SHORT: 1 trades, +2.00 | ONDOUSDT LONG: 1 trades, +5.44 | JTOUSDT LONG: 2 trades, +14.33\nPor tipo de saída: STEP_TRAILING_TP 25x +46.76 | STOP_LOSS 11x -29.91 | TIMEOUT 3x -1.49 | n/d 1x -3.85\nRegimes que mais perdem: volume baixo (<1.0) (20 trades, -33.32) | ENAUSDT (8 trades, -7.11)\nRegimes que mais pagam: volume alto (>=1.0) (20 trades, +28.20) | score 2 (20 trades, +19.08)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=55, média +0.24; |score|>=3: n=119, média +0.10; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -3.94 USDT = bruto +3.02 + taxas/funding -6.96\nAcerto 45% | ganho médio +3.07 | perda média -2.87\nPara empatar com esse payoff, o acerto precisa ser 48%\nTaxa média por trade 0.35 USDT | bruto médio por trade +0.15 USDT\nPor par/lado (pior → melhor): DOGEUSDT LONG: 3 trades, -4.74 | STOUSDT LONG: 1 trades, -3.77 | IDUSDT LONG: 1 trades, -3.69 | NMRUSDT LONG: 1 trades, -3.27 | DOGEUSDT SHORT: 1 trades, -1.99 | SOLUSDT LONG: 1 trades, -1.89 | BEATUSDT LONG: 1 trades, -1.86 | INJUSDT SHORT: 1 trades, -1.84 | NEARUSDT LONG: 1 trades, -1.84 | IDOLUSDT LONG: 1 trades, -1.57 | BNBUSDT LONG: 1 trades, -1.57 | FORMUSDT LONG: 1 trades, +0.13 | IDUSDT SHORT: 1 trades, +0.45 | DOTUSDT LONG: 1 trades, +1.74 | ETHUSDT SHORT: 1 trades, +2.00 | ONDOUSDT LONG: 1 trades, +5.44 | JTOUSDT LONG: 2 trades, +14.33\nPor tipo de saída: STEP_TRAILING_TP 25x +46.76 | STOP_LOSS 11x -29.91 | TIMEOUT 3x -1.49 | n/d 1x -3.85\nRegimes que mais perdem: volume baixo (<1.0) (20 trades, -33.32) | ENAUSDT (8 trades, -7.11)\nRegimes que mais pagam: volume alto (>=1.0) (20 trades, +28.20) | score 2 (20 trades, +19.08)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=55, média +0.24; |score|>=3: n=119, média +0.10; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:67c36be4357e",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
