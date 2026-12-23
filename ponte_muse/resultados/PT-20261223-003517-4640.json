@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261223-003517-4640",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ESTUDO",
+    "moeda": null,
+    "alvo_pct": null,
+    "vaga": null,
+    "destravar": false,
+    "motivo": "estudo lote sem vaga livre, manter null"
+  },
+  "texto": "ESTUDO: moeda null, vaga null, destravar false."
+}
