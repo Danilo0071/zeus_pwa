@@ -381,7 +381,21 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
         return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
     if adverso > FUNDING_ADVERSO_MAX_PCT:
         return False, "funding adverso %+.4f%%/8h" % funding, None
-    sc = _num(score)  # score nao veta (reversao 21/12 20:23)
+    # Danilo 23/12 12:07: segunda etapa religada igual ontem -
+    # score/localizacao FRESCOS revalidados na execucao.
+    sc = _num(score)
+    if sc is None and not tem_catalisador:
+        return False, "sem score fresco (fail-closed 23/12)", None
+    if sc is not None and not tem_catalisador:
+        _a_favor = sc if plano["lado"] == "BUY" else -sc
+        if _a_favor < 0:
+            return False, ("score fresco contra %s: %s "
+                           "(segunda etapa 23/12)"
+                           % (plano["lado"], sc)), None
+    _loc = motivo_localizacao(plano["lado"], var_24h_pct, rsi,
+                              ema200_dist_pct, tem_catalisador)
+    if _loc:
+        return False, _loc, None
     # Danilo 21/12 16:26: volta playbook 15/12, esquece pinga p/
     # ENTRADA NOVA. Posicao pinga ja aberta nao passa por aqui e
     # segue saida PINGA_TP/stop no bot (transicao segura LDO/ZIL).
