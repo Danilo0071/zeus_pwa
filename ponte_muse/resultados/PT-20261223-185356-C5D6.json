@@ -1,0 +1,23 @@
+{
+  "job_id": "PT-20261223-185356-C5D6",
+  "acao": "ACEITAR",
+  "vaga": {
+    "par": "STABLEUSDT",
+    "motivo": "score +4, var24h +7.03%, vol 1.45x, RRliq 2.62x stop 1.20% tp 3.50%"
+  },
+  "motivo": "score +4, var24h +7.03%, vol 1.45x, RRliq 2.62x stop 1.20% tp 3.50%",
+  "destravar": true,
+  "plano": {
+    "par": "STABLEUSDT",
+    "lado": "BUY",
+    "zona_min": 0.011976,
+    "zona_max": 0.012024,
+    "stop_pct": 1.2,
+    "tp_pct": 3.5,
+    "margem_pct": 20,
+    "vol_min": 1,
+    "criado_em": "2026-12-23T18:54:00-03:00",
+    "expira_em": "2026-12-23T20:21:53-03:00",
+    "origem": "manual_muse"
+  }
+}
