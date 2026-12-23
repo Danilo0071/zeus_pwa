@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-171943-F10E",
+  "criado_em": "2026-12-23T17:19:43-03:00",
+  "criado_ts": 1798057183.3829234,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ARBUSDT #109 1798057183",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ARBUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ARBUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 68.564 zona 25.6-25.9 dist +164.73% | BUY SOLUSDT preco_demo 59.27 zona 119-12",
+  "dados": {
+    "preco": null,
+    "simbolo": "ARBUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ARBUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 68.564 zona 25.6-25.9 dist +164.73% | BUY SOLUSDT preco_demo 59.27 zona 119-120 dist +100.78% | BUY ZECUSDT preco_demo 723.2 zona 492-498 dist +45.22% | BUY PAXGUSDT preco_demo 3594.03 zona 4400-4440 dist +22.43% | BUY BNBUSDT preco_demo 453.82 zona 451.835-453.645 dist +0.04% | BUY SKYUSDT preco_demo 0.04516 zona 0.0446106-0.0447894 dist +0.83%",
+    "job_id": "PLANO-ARBUSDT-1798057151",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798057183,
+    "seq": 109
+  },
+  "chave_decisao": "dedupe:nao_execucao:ARBUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
