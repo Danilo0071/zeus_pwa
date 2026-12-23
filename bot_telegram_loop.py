@@ -5459,26 +5459,15 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
 
 
 def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
-    """Cerca de prejuízo. Auto: cedo, pnl <= -0,35R(teto 4) aperta
-    -0,50R(teto 4). MANUAL (Danilo 16/12, playbook 15/12 segurar):
-    sem teto, R cheio, gatilho -0,50R aperta -0,65R — teto R4 cortou
-    CRV/ENA grandes em 2-4min com trava -2,00 (ruído, sem tese andar);
-    ontem XMR segurou 1h48, INJ 2h19. Só aperta; stop>=0 intacto."""
-    if not r_usdt or stop_atual >= 0:
+    """Cerca de prejuizo (Danilo 23/12 18:22): configuracao de ontem
+    22/12 exata, UNICA diferenca cerca com stop maximo US$4 de
+    prejuizo. pnl <= -US$3,20 aperta stop p/ -US$4,00. So aperta
+    stop negativo; lucro/escada intactos."""
+    if stop_atual >= 0:
         return stop_atual
-    if manual:
-        if pnl_liquido <= -0.50 * r_usdt:
-            return max(stop_atual, -0.65 * r_usdt)
-        return stop_atual
-    # Danilo 23/12 12:08 correcao final: cerca 0,40 (nao 0,80),
-    # stop largo 1,5% e resto igual ontem: gatilho -0,40R aperta
-    # -0,50R (trava ~US$1,85 de ontem, so prejuizo). Comum
-    # R~3,53-3,70: gatilho -1,41/-1,48 aperta -1,77/-1,85.
-    r_cerca = r_usdt
-    if pnl_liquido <= -0.40 * r_cerca:
-        return max(stop_atual, -0.50 * r_cerca)
+    if pnl_liquido <= -3.20:
+        return max(stop_atual, -4.00)
     return stop_atual
-
 
 def _escada_evento_devido(stop_novo, r_usdt, ultimo_reportado):
     """Prova viva da escada: evento quando stop cruza faixa de 0,25R
@@ -5602,15 +5591,15 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 stop_novo = _stop_prot
         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
-        # Danilo 23/12 08:21: cerca de prejuizo religada, so perda:
-        # pnl <= -0,35R aperta stop p/ -0,50R. Escada do lucro intacta.
+        # Danilo 23/12 18:22: ontem exato + cerca stop max US$4:
+        # pnl <= -3,20 aperta stop p/ -4,00. Escada do lucro intacta.
         if not _pinga:
             stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
         if stop_novo > _antes_cerca:
             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
                             "pnl_marcado_liquido_posicao_usdt": pnl,
                             "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
-                            "motivo": "cerca prejuizo -0,35R aperta stop -0,50R (Danilo 23/12)"}
+                            "motivo": "cerca prejuizo stop max US$4 (Danilo 23/12 18:22)"}
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
@@ -9411,14 +9400,9 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                    "estado": estado, "lim_entrada": None,
                    "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
                                   "origem": "plano_armado"},
-                   # Danilo 23/12 08:34: grande SO terceira A+ excepcional
-                   # (balcao grande + catalisador datado/anomalia); vaga comum
-                   # margem_pct 5 teto, margem 20 sem catalisador NAO dispara
-                   # R grande (DOGE -8,31 nao repete).
-                   "margem_max_pct": (max(float(plano["margem_max_pct"] or 0), 25.0)
-                                      if (plano.get("balcao") == "grande"
-                                          and plano.get("catalisador") is True)
-                                      else min(float(plano["margem_max_pct"] or 5.0), 5.0)),
+                   # Ontem 22/12 exato (Danilo 23/12 18:22): sem teto
+                   # margem 5; grande A+ margem>=25, comum margem do plano.
+                   "margem_max_pct": (max(float(plano["margem_max_pct"] or 0), 25.0) if plano.get("balcao") == "grande" else plano["margem_max_pct"]),  # A+ tamanho maior
                    "catalisador": sinal.get("catalisador") is True or plano.get("catalisador") is True,
                    "plano_manual": _manual,
                    "balcao": plano.get("balcao"),
