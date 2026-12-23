@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-151224-C23B",
+  "criado_em": "2026-12-23T15:12:24-03:00",
+  "criado_ts": 1798049544.8919027,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DOGEUSDT #65 1798049544",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DOGEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOGEUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 68.254 zona 25.6-25.9 dist +163.53% | BUY SOLUSDT preco_demo 59.05 zona 119-1",
+  "dados": {
+    "preco": null,
+    "simbolo": "DOGEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOGEUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 68.254 zona 25.6-25.9 dist +163.53% | BUY SOLUSDT preco_demo 59.05 zona 119-120 dist +101.52% | BUY ZECUSDT preco_demo 700.88 zona 492-498 dist +40.74% | BUY PAXGUSDT preco_demo 3582.01 zona 4400-4440 dist +22.84% | SELL INJUSDT preco_demo 4.927 zona 4.89319-4.91281 dist +0.29%",
+    "job_id": "PLANO-DOGEUSDT-1798049516",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798049544,
+    "seq": 65
+  },
+  "chave_decisao": "dedupe:nao_execucao:DOGEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
