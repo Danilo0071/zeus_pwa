@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261223-154024-4186",
+  "criado_em": "2026-12-23T15:40:24-03:00",
+  "criado_ts": 1798051224.4305105,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial ONDOUSDT #75 1798051224",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, ONDOUSDT): ",
+  "dados": {
+    "simbolo": "ONDOUSDT",
+    "qtd_executado": 768.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 5.646637276007,
+    "fracao_restante": 0.5003253090435914,
+    "stop_usdt": 1.941104096291477,
+    "evento": "parcial",
+    "ts": 1798051224,
+    "seq": 75
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
