@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-121818-F560",
+  "criado_em": "2026-12-23T12:18:18-03:00",
+  "criado_ts": 1798039098.0540955,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop BEATUSDT #4 1798039098",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, BEATUSDT): STOP_LOSS — pnl líquido -2.0166 <= stop -1.8775 USDT",
+  "dados": {
+    "simbolo": "BEATUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -2.0166 <= stop -1.8775 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -2.016569420032,
+    "preco_saida": 0.04277359,
+    "qtd": 6464.0,
+    "evento": "stop",
+    "ts": 1798039098,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
