@@ -1,0 +1,7 @@
+{
+  "id": "PT-20261223-011827-A205",
+  "tipo": "evento_trade",
+  "resposta": "{\"acao\": \"ACEITAR\", \"vaga\": {\"par\": \"IDOLUSDT\", \"motivo\": \"troca IDOL por MON plano zona 0.007984-0.008016\"}, \"motivo\": \"ACEITAR MON troca IDOL destravar plano zona 0.007984-0.008016\", \"destravar\": true}",
+  "modelo": "muse",
+  "concluido_em": "2026-12-23T04:23:00+00:00"
+}
