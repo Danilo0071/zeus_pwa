@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-105445-D5B6",
+  "criado_em": "2026-12-23T10:54:45-03:00",
+  "criado_ts": 1798034085.7364008,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BTCUSDT #1 1798034085",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BTCUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BTCUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 65.577 zona 25.6-25.9 dist +153.19% | BUY SOLUSDT preco_demo 58.49 zona 119-12",
+  "dados": {
+    "preco": null,
+    "simbolo": "BTCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BTCUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 65.577 zona 25.6-25.9 dist +153.19% | BUY SOLUSDT preco_demo 58.49 zona 119-120 dist +103.45% | BUY ZECUSDT preco_demo 713 zona 492-498 dist +43.17% | BUY PAXGUSDT preco_demo 3567.17 zona 4400-4440 dist +23.35% | BUY NEARUSDT preco_demo 2.146 zona 1.65-1.68 dist +27.74% | BUY BNBUSDT preco_demo 449.42 zona 452-458 dist +0.57% | BUY XPLUSDT preco_demo 0.024 zona 0.0240741-0.02",
+    "job_id": "PLANO-BTCUSDT-1798034044",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798034085,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:BTCUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
