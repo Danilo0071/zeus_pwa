@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-024336-31E8",
+  "criado_em": "2026-12-23T02:43:36-03:00",
+  "criado_ts": 1798004616.1773946,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HYPEUSDT #512 1798004616",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HYPEUSDT): Spread de HYPEUSDT em 0.158% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 20.0,
+    "stop_pct": 1.2,
+    "tp_pct": 3.82,
+    "preco": 65.865,
+    "spread_pct": 0.15785559248971537,
+    "simbolo": "HYPEUSDT",
+    "lado": "SELL",
+    "gate": "spread",
+    "motivo": "Spread de HYPEUSDT em 0.158% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-HYPEUSDT-1798004597",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798004616,
+    "seq": 512
+  },
+  "chave_decisao": "dedupe:nao_execucao:HYPEUSDT:spread",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
