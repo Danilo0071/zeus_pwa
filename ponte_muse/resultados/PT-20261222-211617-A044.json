@@ -1,0 +1,16 @@
+{
+  "job_id": "PT-20261222-211617-A044",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "IGNORAR",
+    "moeda": null,
+    "alvo_pct": null,
+    "vaga": null,
+    "motivo": "lote IGNORAR: auditoria resumida no lote, sem entrega, sem balcao",
+    "margem_pct": null,
+    "leverage": null,
+    "destravar": false
+  }
+}
