@@ -1,0 +1,38 @@
+{
+  "job_id": "PT-20261222-211959-05E8",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "CKBUSDT",
+      "lado": "BUY",
+      "zona_entrada": [0.0012974, 0.0013026],
+      "zona_min": 0.0012974,
+      "zona_max": 0.0013026,
+      "stop_pct": 2.26,
+      "tp_pct": 4.5,
+      "margem_pct": 10,
+      "vol_min": 0.85,
+      "volume_relativo": 0.85,
+      "catalisador": false,
+      "expira_em": "2026-12-22T22:47:57-03:00",
+      "motivo": "troca DOT: CKB score +3, var24h +7.70%, vol 3.47x, RRliq 1.87x; plano zona 0.0012974-0.0013026 stop 2.26% tp 4.5% margem 10% vol 0.85 expira 22:47:57",
+      "plano": {
+        "par": "CKBUSDT",
+        "lado": "BUY",
+        "zona_min": 0.0012974,
+        "zona_max": 0.0013026,
+        "stop_pct": 2.26,
+        "tp_pct": 4.5,
+        "margem_pct": 10,
+        "vol_min": 0.85,
+        "catalisador": false,
+        "expira_em": "2026-12-22T22:47:57-03:00"
+      }
+    },
+    "motivo": "ACEITAR CKB troca DOT destravar; plano gravado, sem balcao",
+    "destravar": true
+  }
+}
