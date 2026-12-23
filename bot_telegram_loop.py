@@ -5598,14 +5598,15 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 stop_novo = _stop_prot
         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
-        # Danilo 21/12 20:25: sem cerca de prejuizo apertando stop;
-        # principal/A+ segura ate o stop estrutural (padrao 15/12).
+        # Danilo 23/12 08:21: cerca de prejuizo religada, so perda:
+        # pnl <= -0,35R aperta stop p/ -0,50R. Escada do lucro intacta.
+        if not _pinga:
+            stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
         if stop_novo > _antes_cerca:
             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
                             "pnl_marcado_liquido_posicao_usdt": pnl,
                             "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
-                            "motivo": ("cerca manual R cheio -0,50R aperta -0,65R" if _manual_pos
-                                       else "cerca prejuizo cedo -0,35R aperta stop -0,50R")}
+                            "motivo": "cerca prejuizo -0,35R aperta stop -0,50R (Danilo 23/12)"}
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
@@ -17615,6 +17616,22 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
     if _PONTE_MOD is None or _SENTIMENTO_MOD is None:
         return True
     veredito = entrega.get("veredito") or {}
+    # Danilo 23/12: fechamento manual seguro pela ponte. FECHAR com
+    # vaga.par fecha SO posicao existente desse par (reduce-only em
+    # fechar_posicao); sem posicao, nada faz. Nao abre nada.
+    if str(veredito.get("acao") or "").upper() == "FECHAR":
+        _vaga_f = veredito.get("vaga") or {}
+        _par_f = str(_vaga_f.get("par") or "").upper()
+        _pos_f = _seguro(_posicao_detalhe, _par_f) if _par_f else None
+        if _pos_f and _pos_f.get("qtd"):
+            _ok_f = fechar_posicao(
+                _pos_f, "FECHAR_MANUAL_PONTE: %s" % (
+                    veredito.get("motivo") or "decisao Danilo/CEO"), _par_f)
+            log("[Vigia20] FECHAR %s: %s" % (_par_f, "ok" if _ok_f else "FALHOU"))
+        else:
+            log("[Vigia20] FECHAR %s: sem posicao aberta; nada a fazer."
+                % (_par_f or "?"))
+        return True
     ok, erro, norm = _PONTE_MOD.validar_veredito("vigia_sugestao", veredito)
     if not ok:
         log("[Vigia20] veredito vigia_sugestao invalido: %s" % erro)
