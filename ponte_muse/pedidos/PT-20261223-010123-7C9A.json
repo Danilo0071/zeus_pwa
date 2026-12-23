@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261223-010123-7C9A",
+  "criado_em": "2026-12-23T01:01:23-03:00",
+  "criado_ts": 1797998483.7743137,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada FORMUSDT #477 1797998483",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, FORMUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.121 vol 1.05x funding +0.0050% RRliq 3.37x (vaga trocada de STOUSDT)",
+  "dados": {
+    "simbolo": "FORMUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.121,
+    "qtd": 2583.6000000000004,
+    "margem_usdt": 156.3078,
+    "score": 2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.121 vol 1.05x funding +0.0050% RRliq 3.37x (vaga trocada de STOUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 10.0,
+    "evento": "entrada",
+    "ts": 1797998483,
+    "seq": 477
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
