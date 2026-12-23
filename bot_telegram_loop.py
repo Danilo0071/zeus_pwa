@@ -5459,14 +5459,15 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
 
 
 def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
-    """Cerca de prejuizo (Danilo 23/12 18:22): configuracao de ontem
-    22/12 exata, UNICA diferenca cerca com stop maximo US$4 de
-    prejuizo. pnl <= -US$3,20 aperta stop p/ -US$4,00. So aperta
+    """Cerca de prejuizo (Danilo 23/12 18:35): configuracao de ontem
+    22/12 exata, UNICA diferenca cerca com stop maximo US$6 de
+    prejuizo (aumentada de US$4 p/ US$6, gatilho proporcional).
+    pnl <= -US$4,80 aperta stop p/ -US$6,00. So aperta
     stop negativo; lucro/escada intactos."""
     if stop_atual >= 0:
         return stop_atual
-    if pnl_liquido <= -3.20:
-        return max(stop_atual, -4.00)
+    if pnl_liquido <= -4.80:
+        return max(stop_atual, -6.00)
     return stop_atual
 
 def _escada_evento_devido(stop_novo, r_usdt, ultimo_reportado):
@@ -5591,15 +5592,15 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 stop_novo = _stop_prot
         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
-        # Danilo 23/12 18:22: ontem exato + cerca stop max US$4:
-        # pnl <= -3,20 aperta stop p/ -4,00. Escada do lucro intacta.
+        # Danilo 23/12 18:35: ontem exato + cerca stop max US$6:
+        # pnl <= -4,80 aperta stop p/ -6,00. Escada do lucro intacta.
         if not _pinga:
             stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
         if stop_novo > _antes_cerca:
             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
                             "pnl_marcado_liquido_posicao_usdt": pnl,
                             "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
-                            "motivo": "cerca prejuizo stop max US$4 (Danilo 23/12 18:22)"}
+                            "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)"}
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
