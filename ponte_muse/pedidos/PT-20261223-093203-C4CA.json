@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-093203-C4CA",
+  "criado_em": "2026-12-23T09:32:03-03:00",
+  "criado_ts": 1798029123.930629,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ONDOUSDT #28 1798029123",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ONDOUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ONDOUSDT (armar plano na zona atual): BUY 1000CHEEMSUSDT preco_demo 0.0002665 zona 0.0002994-0.0003006 dist +12.35% | SELL FILUSDT preco_de",
+  "dados": {
+    "preco": null,
+    "simbolo": "ONDOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ONDOUSDT (armar plano na zona atual): BUY 1000CHEEMSUSDT preco_demo 0.0002665 zona 0.0002994-0.0003006 dist +12.35% | SELL FILUSDT preco_demo 0.4437 zona 0.441914-0.443686 dist +0.00% | BUY NEARUSDT preco_demo 2.18 zona 2.16267-2.17133 dist +0.40%",
+    "job_id": "PLANO-ONDOUSDT-1798029105",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798029123,
+    "seq": 28
+  },
+  "chave_decisao": "dedupe:nao_execucao:ONDOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
