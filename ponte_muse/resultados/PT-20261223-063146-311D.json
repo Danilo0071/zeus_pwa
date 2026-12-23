@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261223-063146-311D",
+  "status": "concluido",
+  "resposta_texto": "ACEITAR vaga SUIUSDT (troca ADA): plano SUI BUY zona 0.5656664-0.5679336 valido; destravar true. Lote PT-20261223-062452-4CFA e PT-20261223-063307-5F96: ESTUDO.",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "SUIUSDT",
+      "motivo": "troca ADA; plano SUI BUY zona 0.5656664-0.5679336 valido"
+    },
+    "motivo": "ACEITAR vaga SUIUSDT em troca de ADA; plano SUI BUY zona 0.5656664-0.5679336 valido; destravar true",
+    "destravar": true
+  },
+  "concluido_em": "2026-12-23T06:37:00-03:00"
+}
