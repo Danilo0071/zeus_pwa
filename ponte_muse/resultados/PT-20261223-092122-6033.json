@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261223-092122-6033",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "ONDOUSDT",
+      "motivo": "Plano ONDO valido, margem 5, expira 10:49"
+    },
+    "motivo": "Plano ONDO valido, margem 5, expira 10:49; destravar",
+    "destravar": true
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-23T09:25:00-03:00"
+}
