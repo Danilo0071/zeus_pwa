@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-024803-C031",
+  "criado_em": "2026-12-23T02:48:03-03:00",
+  "criado_ts": 1798004883.4060643,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao USELESSUSDT #515 1798004883",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, USELESSUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL USELESSUSDT preco_demo 0.108 zona 0.110179-0.110621 dist +2.02% | BUY DOGEUSDT preco_demo 0.04942 zona 0.04955-0.04985 dist +0.26% | BUY AGTUSDT preco_",
+  "dados": {
+    "preco": null,
+    "simbolo": "USELESSUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL USELESSUSDT preco_demo 0.108 zona 0.110179-0.110621 dist +2.02% | BUY DOGEUSDT preco_demo 0.04942 zona 0.04955-0.04985 dist +0.26% | BUY AGTUSDT preco_demo 0.03081 zona 0.0317364-0.0318636 dist +3.01% | SELL CYSUSDT preco_demo 0.0395 zona 0.0400198-0.0401802 dist +1.32% | SELL HYPEUSDT preco_demo 65.936 zona 65.6694-65.9326 dist +0.01%",
+    "job_id": "PLANO-USELESSUSDT-1798004853",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798004883,
+    "seq": 515
+  },
+  "chave_decisao": "dedupe:nao_execucao:USELESSUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
