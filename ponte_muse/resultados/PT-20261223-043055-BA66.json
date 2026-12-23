@@ -1,0 +1,13 @@
+{
+  "job_id": "PT-20261223-043055-BA66",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {"par": "FORMUSDT", "motivo": "troca USELESS por FORM; plano FORM BUY zona 0.1230534-0.1235466 valido"},
+    "motivo": "ACEITAR FORMUSDT BUY score 5 var24h 12.18% vol1.60x RRliq2.48x stop2.70 tp6.70 margem10; troca USELESS; plano FORM BUY zona 0.1230534-0.1235466 valido",
+    "destravar": true,
+    "texto": "Lote PT-20261223-042837-14EF e PT-20261223-043139-39CF: ESTUDO, sem acao. Plano FORM BUY zona 0.1230534-0.1235466 valido."
+  }
+}
