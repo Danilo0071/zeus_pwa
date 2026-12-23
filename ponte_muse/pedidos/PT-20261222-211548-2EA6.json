@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261222-211548-2EA6",
+  "criado_em": "2026-12-22T21:15:48-03:00",
+  "criado_ts": 1797984948.650825,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega DOTUSDT #422 1797984948",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, DOTUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "DOTUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 3.708722,
+    "trava_stop_usdt": 1.36412,
+    "pnl_marcado_liquido_posicao_usdt": 1.6260033243068996,
+    "buffer_entrega_usdt": 0.365705,
+    "devolucao_pico_usdt": 2.082719,
+    "divergencia_trava_usdt": 0.261883,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1797984948,
+    "seq": 422
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
