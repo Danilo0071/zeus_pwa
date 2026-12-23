@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-124641-F7FC",
+  "criado_em": "2026-12-23T12:46:41-03:00",
+  "criado_ts": 1798040801.0365674,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HYPEUSDT #14 1798040801",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HYPEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: BUY HYPEUSDT preco_demo 65.887 zona 25.6-25.9 dist +154.39% | BUY SOLUSDT preco_demo 58.27 zona 119-120 dist +104.22% | BUY ZECUSDT preco_demo 687.51 zona 4",
+  "dados": {
+    "preco": null,
+    "simbolo": "HYPEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: BUY HYPEUSDT preco_demo 65.887 zona 25.6-25.9 dist +154.39% | BUY SOLUSDT preco_demo 58.27 zona 119-120 dist +104.22% | BUY ZECUSDT preco_demo 687.51 zona 492-498 dist +38.05% | BUY PAXGUSDT preco_demo 3564.33 zona 4400-4440 dist +23.45% | BUY BEATUSDT preco_demo 0.04256 zona 0.042914-0.043086 dist +0.83% | SELL BANKUSDT preco_demo 0.01254 zona 0.0123752-0.0124248 dist +0.93%",
+    "job_id": "PLANO-HYPEUSDT-1798040776",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798040801,
+    "seq": 14
+  },
+  "chave_decisao": "dedupe:nao_execucao:HYPEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
