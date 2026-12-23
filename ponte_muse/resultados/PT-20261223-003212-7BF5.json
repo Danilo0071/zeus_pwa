@@ -1,0 +1,15 @@
+{
+  "job_id": "PT-20261223-003212-7BF5",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ESTUDO",
+    "moeda": null,
+    "alvo_pct": null,
+    "vaga": null,
+    "destravar": false,
+    "motivo": "estudo hold sem moeda com conviccao, manter null"
+  },
+  "texto": "ESTUDO hold: moeda null, vaga null, destravar false."
+}
