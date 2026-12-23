@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261223-053721-9A4D",
+  "criado_em": "2026-12-23T05:37:21-03:00",
+  "criado_ts": 1798015041.306204,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada DOGEUSDT #569 1798015041",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, DOGEUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0497 vol 1.23x funding -0.0095% RRliq 2.75x",
+  "dados": {
+    "simbolo": "DOGEUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.0497,
+    "qtd": 18938.0,
+    "margem_usdt": 470.6093,
+    "score": 0,
+    "limiar": null,
+    "stop_pct": 1.5,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0497 vol 1.23x funding -0.0095% RRliq 2.75x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1798015041,
+    "seq": 569
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
