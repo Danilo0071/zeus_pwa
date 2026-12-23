@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-192300-DD57",
+  "criado_em": "2026-12-23T19:23:00-03:00",
+  "criado_ts": 1798064580.6307027,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega XRPUSDT #20 1798064580",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, XRPUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "XRPUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 2.418009,
+    "trava_stop_usdt": 0.938931,
+    "pnl_marcado_liquido_posicao_usdt": 1.026140694954,
+    "buffer_entrega_usdt": 0.157143,
+    "devolucao_pico_usdt": 1.391869,
+    "divergencia_trava_usdt": 0.08721,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798064580,
+    "seq": 20
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
