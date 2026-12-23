@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261222-221316-6444",
+  "criado_em": "2026-12-22T22:13:16-03:00",
+  "criado_ts": 1797988396.666429,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao IDUSDT #439 1797988396",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, IDUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: BUY IDUSDT preco_demo 0.01777 zona 0.017964-0.018036 dist +1.09% | BUY STOUSDT preco_demo 0.01631 zona 0.016467-0.016533 dist +0.96% | BUY SENTUSDT preco_de",
+  "dados": {
+    "preco": null,
+    "simbolo": "IDUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: BUY IDUSDT preco_demo 0.01777 zona 0.017964-0.018036 dist +1.09% | BUY STOUSDT preco_demo 0.01631 zona 0.016467-0.016533 dist +0.96% | BUY SENTUSDT preco_demo 0.02676 zona 0.0268462-0.0269538 dist +0.32%",
+    "job_id": "PLANO-IDUSDT-1797988366",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1797988396,
+    "seq": 439
+  },
+  "chave_decisao": "dedupe:nao_execucao:IDUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
