@@ -119,7 +119,8 @@ def test_stop_principal_minimo_1pct_tp_proporcional():
     ok, mot, rr = z.avaliar_plano(p, 0.4453, 1.0, 0.01, 0.10, score=-4)
     assert ok and rr >= 1.8, mot
     bot = (ROOT / "bot_telegram_loop.py").read_text()
-    assert "stop_novo = _stop_cercar_prejuizo" not in bot
+    # Danilo 23/12: cerca religada (so perda -0,35R -> -0,50R)
+    assert "stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)" in bot
 
 
 def test_todos_itens_auditoria_1512():
