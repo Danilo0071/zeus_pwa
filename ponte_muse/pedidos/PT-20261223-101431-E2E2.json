@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-101431-E2E2",
+  "criado_em": "2026-12-23T10:14:31-03:00",
+  "criado_ts": 1798031671.3489735,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop NEARUSDT #49 1798031671",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, NEARUSDT): STOP_LOSS — pnl líquido -1.9042 <= stop -1.8067 USDT",
+  "dados": {
+    "simbolo": "NEARUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -1.9042 <= stop -1.8067 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.904218122838,
+    "preco_saida": 2.16915593,
+    "qtd": 138.0,
+    "evento": "stop",
+    "ts": 1798031671,
+    "seq": 49
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
