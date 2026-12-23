@@ -1,0 +1,1 @@
+{"id": "PT-20261223-005937-6B39", "tipo": "evento_trade", "resposta": "IGNORAR — BTC nao_execucao por volume: volume_rel 0.62 < minimo 0.85 e vol_candle 0.27 confirmam veto/rollback correto, apesar de spread ok. Nao relaxar volume; reavaliar com volume_rel >=0.85.", "criado_em": "2026-12-23T01:11:00-03:00"}
