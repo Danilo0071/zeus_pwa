@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261222-211424-1DC4",
+  "criado_em": "2026-12-22T21:14:24-03:00",
+  "criado_ts": 1797984864.6635222,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven DOTUSDT #421 1797984864",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, DOTUSDT): ",
+  "dados": {
+    "simbolo": "DOTUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 3.1243881002409,
+    "stop_usdt": 1.3641196000000002,
+    "r_usdt": 13.641196,
+    "pico_pnl": 3.124388,
+    "evento": "breakeven",
+    "ts": 1797984864,
+    "seq": 421
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
