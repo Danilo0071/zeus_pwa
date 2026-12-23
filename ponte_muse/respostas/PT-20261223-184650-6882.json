@@ -1,0 +1,22 @@
+{
+  "id": "PT-20261223-184650-6882",
+  "veredito": "ACEITAR",
+  "ativo": "DOGE",
+  "destravar": true,
+  "motivo": "Plano DOGE BUY aceito conforme parametros informados.",
+  "criado_em": "2026-12-23T18:47:00-03:00",
+  "plano": {
+    "ativo": "DOGE",
+    "direcao": "BUY",
+    "zona_min": 0.0493012,
+    "zona_max": 0.0494988,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "margem_usdt": 20,
+    "vol_mult": 1,
+    "criado_em": "2026-12-23T18:47:00-03:00",
+    "expira_em": "2026-12-23T20:14:52-03:00",
+    "origem": "manual_muse",
+    "pedido_id": "PT-20261223-184650-6882"
+  }
+}
