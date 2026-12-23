@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-160514-B766",
+  "criado_em": "2026-12-23T16:05:14-03:00",
+  "criado_ts": 1798052714.2119043,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ONDOUSDT #85 1798052714",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ONDOUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ONDOUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 69.009 zona 25.6-25.9 dist +166.44% | BUY SOLUSDT preco_demo 59.54 zona 119-1",
+  "dados": {
+    "preco": null,
+    "simbolo": "ONDOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ONDOUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 69.009 zona 25.6-25.9 dist +166.44% | BUY SOLUSDT preco_demo 59.54 zona 119-120 dist +99.87% | BUY ZECUSDT preco_demo 713.92 zona 492-498 dist +43.36% | BUY PAXGUSDT preco_demo 3588.66 zona 4400-4440 dist +22.61% | BUY ZKUSDT preco_demo 0.00617 zona 0.0060878-0.0061122 dist +0.95%",
+    "job_id": "PLANO-ONDOUSDT-1798052687",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798052714,
+    "seq": 85
+  },
+  "chave_decisao": "dedupe:nao_execucao:ONDOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
