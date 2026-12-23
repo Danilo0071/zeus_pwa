@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261223-100904-3265",
+  "criado_em": "2026-12-23T10:09:04-03:00",
+  "criado_ts": 1798031344.610064,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada BNBUSDT #46 1798031344",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, BNBUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 452.87 vol 0.87x funding +0.0118% RRliq 3.24x",
+  "dados": {
+    "simbolo": "BNBUSDT",
+    "lado": "BUY",
+    "preco_entrada": 452.87,
+    "qtd": 0.64,
+    "margem_usdt": 144.9184,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.36,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 452.87 vol 0.87x funding +0.0118% RRliq 3.24x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798031344,
+    "seq": 46
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
