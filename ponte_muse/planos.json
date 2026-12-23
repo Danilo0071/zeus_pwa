@@ -1,1 +1,1 @@
-,{"par":"SOLUSDT","lado":"SELL","zona_min":58.15346,"zona_max":58.38654,"stop_pct":1.2,"tp_pct":3.22,"margem_pct":5,"vol_min":1.0,"catalisador":false,"criado_em":"2026-12-23T12:54:00-03:00","expira_em":"2026-12-23T13:54:00-03:00"}
+{"planos":[{"par":"SOLUSDT","lado":"SELL","zona_min":58.15346,"zona_max":58.38654,"stop_pct":1.2,"tp_pct":3.22,"margem_pct":5,"vol_min":1.0,"catalisador":false,"origem":"manual_muse","criado_em":"2026-12-23T12:54:00-03:00","expira_em":"2026-12-23T13:54:00-03:00"}]}
