@@ -1,0 +1,16 @@
+{
+  "id": "PT-20261223-043756-04C1",
+  "status": "pronto",
+  "arquivo": null,
+  "mime": null,
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "WLFIUSDT",
+      "motivo": "vaga trocada de USELESSUSDT"
+    },
+    "motivo": "Plano WLFI BUY valido na zona 0.0063872-0.0064128 (lote PT-20261223-043612-A68E); USELESSUSDT trocado por WLFIUSDT.",
+    "destravar": true
+  },
+  "resposta": "ACEITAR: vaga WLFIUSDT (troca de USELESSUSDT), destravar=true. Plano WLFI BUY valido na zona 0.0063872-0.0064128. Lote: PT-20261223-043612-A68E e PT-20261223-043840-5A4A (ESTUDO)."
+}
