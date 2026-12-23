@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-042135-7378",
+  "criado_em": "2026-12-23T04:21:35-03:00",
+  "criado_ts": 1798010495.5334766,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida JTOUSDT #540 1798010495",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, JTOUSDT): STEP_TRAILING_TP — degrau 1 travado em +11.54 USDT líquidos (pnl líquido +7.1060, pico +13.5081, buffer entrega 0.2385)",
+  "dados": {
+    "simbolo": "JTOUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +11.54 USDT líquidos (pnl líquido +7.1060, pico +13.5081, buffer entrega 0.2385)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 7.106008726128,
+    "preco_saida": 0.15021646,
+    "qtd": 3176.0,
+    "evento": "saida",
+    "ts": 1798010495,
+    "seq": 540
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
