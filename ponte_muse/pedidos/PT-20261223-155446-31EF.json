@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-155446-31EF",
+  "criado_em": "2026-12-23T15:54:46-03:00",
+  "criado_ts": 1798052086.6995358,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao INJUSDT #83 1798052086",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, INJUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: INJUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 69.241 zona 25.6-25.9 dist +167.34% | BUY SOLUSDT preco_demo 59.58 zona 119-12",
+  "dados": {
+    "preco": null,
+    "simbolo": "INJUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: INJUSDT (armar plano na zona atual): BUY HYPEUSDT preco_demo 69.241 zona 25.6-25.9 dist +167.34% | BUY SOLUSDT preco_demo 59.58 zona 119-120 dist +99.73% | BUY ZECUSDT preco_demo 708.82 zona 492-498 dist +42.33% | BUY PAXGUSDT preco_demo 3586.73 zona 4400-4440 dist +22.67% | BUY ONDOUSDT preco_demo 0.1624 zona 0.157185-0.157815 dist +2.91% | BUY ZKUSDT preco_demo 0.00619 zona 0.0060878-0.0061122 dist +1.27%",
+    "job_id": "PLANO-INJUSDT-1798052056",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798052086,
+    "seq": 83
+  },
+  "chave_decisao": "dedupe:nao_execucao:INJUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
