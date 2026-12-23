@@ -89,14 +89,18 @@ def motivo_validacao_plano(plano, vereditos=None, agora_ts=None):
         # Plano manual armado em planos.json e a instrucao vigente da
         # Muse; so bloqueia se o plano tiver carimbo (criado_em/ts)
         # ANTERIOR ao IGNORAR. Plano auto/sem origem segue bloqueado.
-        if plano_manual_validado(plano):
-            plano_ts = _plano_ts(plano)
-            if plano_ts is None or plano_ts > ultimo[0]:
-                return None
+        # Danilo 23/12 12:07: segunda etapa religada igual ontem.
+        # IGNORAR so e vencido por ACEITAR posterior (que seria o
+        # ultimo veredito); plano manual sozinho, com ou sem
+        # criado_em posterior, NAO executa apos IGNORAR.
         return ("validacao_ponte: IGNORAR arquivado recente p/ %s %s; "
                 "bloqueia plano auto ou manual anterior ao IGNORAR"
                 % (par, lado))
     if plano_manual_validado(plano):
+        if _plano_ts(plano) is None:
+            return ("validacao_ponte: plano manual %s %s sem "
+                    "criado_em; segunda etapa exige carimbo "
+                    "(Danilo 23/12)" % (par, lado))
         return None
     if ultimo is not None and ultimo[1] == "ACEITAR":
         return None

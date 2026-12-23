@@ -5470,13 +5470,13 @@ def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
         if pnl_liquido <= -0.50 * r_usdt:
             return max(stop_atual, -0.65 * r_usdt)
         return stop_atual
-    # Danilo 23/12 12:00: voltar ao projeto de ontem (lucro) com cerca
-    # mais larga p/ nao stopar toda hora (Danilo 12:01 cerca 0,80, stop
-    # largo 1,5% mantido): gatilho -0,80R aperta -0,95R. Comum R~3,53:
-    # -2,82 aperta -3,35; grande R~14: -11,28 aperta -13,40. Resto ontem.
+    # Danilo 23/12 12:08 correcao final: cerca 0,40 (nao 0,80),
+    # stop largo 1,5% e resto igual ontem: gatilho -0,40R aperta
+    # -0,50R (trava ~US$1,85 de ontem, so prejuizo). Comum
+    # R~3,53-3,70: gatilho -1,41/-1,48 aperta -1,77/-1,85.
     r_cerca = r_usdt
-    if pnl_liquido <= -0.80 * r_cerca:
-        return max(stop_atual, -0.95 * r_cerca)
+    if pnl_liquido <= -0.40 * r_cerca:
+        return max(stop_atual, -0.50 * r_cerca)
     return stop_atual
 
 
