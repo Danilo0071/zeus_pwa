@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-101424-9B5F",
+  "criado_em": "2026-12-23T10:14:24-03:00",
+  "criado_ts": 1798031664.8957381,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega NEARUSDT #48 1798031664",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, NEARUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "NEARUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "pico_pnl": 0.026388,
+    "trava_stop_usdt": -1.806696,
+    "pnl_marcado_liquido_posicao_usdt": -1.904218122838,
+    "buffer_entrega_usdt": 0.149672,
+    "devolucao_pico_usdt": 1.930606,
+    "divergencia_trava_usdt": -0.097522,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798031664,
+    "seq": 48
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
