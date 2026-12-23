@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-121636-BF07",
+  "criado_em": "2026-12-23T12:16:36-03:00",
+  "criado_ts": 1798038996.0476909,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo BEATUSDT #2 1798038996",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, BEATUSDT): cerca prejuizo -0,35R aperta stop -0,50R (Danilo 23/12)",
+  "dados": {
+    "simbolo": "BEATUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -1.5875956720000002,
+    "stop_usdt": -1.877485,
+    "r_usdt": 3.75497,
+    "motivo": "cerca prejuizo -0,35R aperta stop -0,50R (Danilo 23/12)",
+    "pico_pnl": 2.094305,
+    "evento": "cerca_prejuizo",
+    "ts": 1798038996,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
