@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261223-024143-AA03",
+  "criado_em": "2026-12-23T02:41:43-03:00",
+  "criado_ts": 1798004503.9152932,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada JTOUSDT #510 1798004503",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, JTOUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1476 vol 1.11x funding +0.0050% RRliq 2.74x",
+  "dados": {
+    "simbolo": "JTOUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.1476,
+    "qtd": 6354.0,
+    "margem_usdt": 468.9252,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.5,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1476 vol 1.11x funding +0.0050% RRliq 2.74x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1798004503,
+    "seq": 510
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
