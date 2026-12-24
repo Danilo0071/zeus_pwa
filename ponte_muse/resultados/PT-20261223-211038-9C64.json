@@ -1,0 +1,5 @@
+{
+  "job_id": "PT-20261223-211038-9C64",
+  "concluido_em": "2026-12-23T21:39:00-03:00",
+  "resposta": "{\"acao\": \"IGNORAR\", \"motivo\": \"Arquivar evento TAOUSDT BUY #59: preco fora da zona do plano; nao replanejar nem armar novo plano por este resultado, aguardar novo sinal do sistema com preco na zona.\"}"
+}
