@@ -1,0 +1,44 @@
+[
+  {
+    "id": "PT-20261224-034711-9043",
+    "veredito": "ESTUDO",
+    "moeda": "ONDOUSDT",
+    "lado": "BUY",
+    "motivo": "ESTUDO: ONDOUSDT BUY validacao_ponte preco 0.2525 spread 0.0408% zona 0.25124-0.25376 margem 25 stop 1.2% alvo 4.5%; registro em estudo, sem execucao."
+  },
+  {
+    "id": "PT-20261224-035706-7766",
+    "veredito": "ESTUDO",
+    "moeda": "NEARUSDT",
+    "lado": "BUY",
+    "motivo": "ESTUDO: NEARUSDT BUY nao_execucao_spread preco 1.25 spread 0.36% acima do maximo 0.15% zona 1.24375-1.25625; registro em estudo, sem execucao."
+  },
+  {
+    "id": "PT-20261224-035713-71A5",
+    "veredito": "ESTUDO",
+    "moeda": null,
+    "lado": "HOLD",
+    "motivo": "ESTUDO: HOLD escolha sem simbolo nem candidato definido; aguardar novo ciclo, sem execucao."
+  },
+  {
+    "id": "PT-20261224-040307-31E1",
+    "veredito": "ESTUDO",
+    "moeda": "BTCUSDT",
+    "lado": "BUY",
+    "motivo": "ESTUDO: BTCUSDT BUY validacao_ponte preco 87965 spread 0.023% zona 87525.175-88404.825 margem 25 stop 1.2% alvo 4.5%; registro em estudo, sem execucao."
+  },
+  {
+    "id": "PT-20261224-040404-4FEC",
+    "veredito": "ESTUDO",
+    "moeda": "ONDOUSDT",
+    "lado": "BUY",
+    "motivo": "ESTUDO: ONDOUSDT BUY validacao_ponte preco 0.2523 spread 0.0794% zona 0.25104-0.25356 margem 25 stop 1.2% alvo 4.5%; registro em estudo, sem execucao."
+  },
+  {
+    "id": "PT-20261224-040957-0018",
+    "veredito": "ESTUDO",
+    "moeda": "DOGEUSDT",
+    "lado": "BUY",
+    "motivo": "ESTUDO: DOGEUSDT BUY validacao_ponte preco 0.04998 spread 0.0200% zona 0.049825-0.050175 margem 25 stop 1.2% alvo 4.5%; registro em estudo, sem execucao."
+  }
+]
