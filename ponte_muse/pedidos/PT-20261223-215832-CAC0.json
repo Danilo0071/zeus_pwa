@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261223-215832-CAC0",
+  "criado_em": "2026-12-23T21:58:32-03:00",
+  "criado_ts": 1798073912.0163903,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada GPSUSDT #81 1798073912",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, GPSUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.007011 vol 2.03x funding +0.0050% RRliq 3.38x (vaga trocada de TAOUSDT)",
+  "dados": {
+    "simbolo": "GPSUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.007011,
+    "qtd": 120961.0,
+    "margem_usdt": 424.0288,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.007011 vol 2.03x funding +0.0050% RRliq 3.38x (vaga trocada de TAOUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1798073912,
+    "seq": 81
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
