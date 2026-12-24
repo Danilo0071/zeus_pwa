@@ -1,1 +1,1 @@
-{"id":"PT-20261224-070855-89D7","resposta":"ACEITAR","simbolo":"WLFI","usar_vaga":true,"destravar":true}
+{"pedido_id":"PT-20261224-070855-89D7","resposta":"{\"acao\":\"ACEITAR\",\"vaga\":{\"par\":\"WLFIUSDT\",\"motivo\":\"ACEITAR WLFI: plano BUY zona 0.0066866-0.0067134, stop 1.2%, tp 4.5%, margem 20, vol 1, expira 08:37.\"},\"motivo\":\"Sugestão aceita para WLFIUSDT com plano gravado em planos.json.\",\"destravar\":true}"}
