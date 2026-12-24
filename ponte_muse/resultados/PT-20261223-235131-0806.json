@@ -1,0 +1,8 @@
+{
+  "pedido_id": "PT-20261223-235131-0806",
+  "veredito": "ESTUDO",
+  "justificativa": "ESTUDO lote8: UNI plano #140 score 75.5 bom, preco 5.27 dentro da zona 5.25946-5.28054, spread 0.038%, RSI 57.9, MACD hist 0.0005 fraco. Nao executou por sem margem para nova posicao; saldo livre 5.25 USDT, posicoes 0/6, alvo 1.2%/4.24%.",
+  "risco": "medio",
+  "confianca": 0.63,
+  "sugestao": "Estudo apenas: registrar a nao execucao; aguardar margem e confirmacao de forca."
+}
