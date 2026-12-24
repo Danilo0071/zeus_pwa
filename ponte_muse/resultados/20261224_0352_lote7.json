@@ -1,0 +1,53 @@
+{
+  "respostas": [
+    {
+      "pedido_id": "PT-20261224-033048-DB33",
+      "veredito": "ESTUDO",
+      "moeda": "XRP",
+      "lado": "LONG",
+      "motivo": "ESTUDO: EVENTO saida STEP_TRAILING_TP escada LONG degrau1, lucro +10.13 USDT (+0.63%), duracao 6.5h, parcial50 nao executada, posicoes abertas 0, vagas 3/3; sem ordens."
+    },
+    {
+      "pedido_id": "PT-20261224-033110-A108",
+      "veredito": "ESTUDO",
+      "moeda": "GERAL",
+      "lado": "NEUTRO",
+      "motivo": "ESTUDO: AUDITORIA ultimos 20, liquido +21.31 USDT, acerto 50%, STEP_TRAILING_TP +75.83, STOP_LOSS -36.64, TIMEOUT -4.59; perdem volume baixo e ENA, pagam XRP e RSI quente >=65; gate L4 fechado, sem ordens."
+    },
+    {
+      "pedido_id": "PT-20261224-033226-8294",
+      "veredito": "ESTUDO",
+      "moeda": "SOL",
+      "lado": "BUY",
+      "motivo": "ESTUDO: nao_execucao validacao_ponte, sem ACEITAR, sem ordens."
+    },
+    {
+      "pedido_id": "PT-20261224-034114-316E",
+      "veredito": "ESTUDO",
+      "moeda": "NEAR",
+      "lado": "BUY",
+      "motivo": "ESTUDO: nao_execucao validacao_ponte, sem ACEITAR, sem ordens."
+    },
+    {
+      "pedido_id": "PT-20261224-034247-1919",
+      "veredito": "ESTUDO",
+      "moeda": "POWER",
+      "lado": "SELL",
+      "motivo": "ESTUDO: nao_execucao validacao_ponte, sem ACEITAR, sem ordens."
+    },
+    {
+      "pedido_id": "PT-20261224-034430-BC8C",
+      "veredito": "ESTUDO",
+      "moeda": "NEAR",
+      "lado": "BUY",
+      "motivo": "ESTUDO: nao_execucao preco_demo_divergente, sem ACEITAR, sem ordens."
+    },
+    {
+      "pedido_id": "PT-20261224-034440-ADAB",
+      "veredito": "ESTUDO",
+      "moeda": "ONDO",
+      "lado": "BUY",
+      "motivo": "ESTUDO: plano_fora_zona_replanejar, nenhum plano em zona, vagas 3/3, leque sem plano ONDO XRP AAVE; sem ordens."
+    }
+  ]
+}
