@@ -1,0 +1,44 @@
+[
+  {
+    "id": "PT-20261224-025347-B941",
+    "veredito": "ESTUDO",
+    "moeda": "ALGOUSDT",
+    "lado": "BUY",
+    "motivo": "Validacao ponte: plano_fora_zona_replanejar, preco_real null, vagas 2/3, leque de 20261223 2150 sem plano para ALGO e ONDO, demo BUY GRT 0.01416 fora da zona 0.0140506-0.0141493 (+0.08%) e SELL LAB 0.02049 acima da zona 0.0202594-0.0203406 (+0.73%); estudo, sem aprovacao, aguardar replanejamento."
+  },
+  {
+    "id": "PT-20261224-025423-A1CC",
+    "veredito": "ESTUDO",
+    "moeda": "GRTUSDT",
+    "lado": "BUY",
+    "motivo": "Validacao ponte: nao_execucao por preco_demo_divergente, preco real 0.014144 dentro da zona 0.0140506-0.0141493, demo 0.01416 fora (+0.08%), spread_real 0.353% acima de 0.15%, RR e volume null; estudo, sem aprovacao."
+  },
+  {
+    "id": "PT-20261224-025435-7D0E",
+    "veredito": "ESTUDO",
+    "moeda": "ONDOUSDT",
+    "lado": "BUY",
+    "motivo": "Validacao ponte: plano_fora_zona_replanejar, preco_real null, vagas 2/3, leque de 20261223 2150 sem plano para ONDO e AAVE, demo BUY GRT 0.01416 fora da zona 0.0140506-0.0141493 (+0.08%) e SELL LAB 0.02049 acima da zona 0.0202594-0.0203406 (+0.73%); estudo, sem aprovacao, aguardar replanejamento."
+  },
+  {
+    "id": "PT-20261224-030129-16F2",
+    "veredito": "ESTUDO",
+    "moeda": "WLFIUSDT",
+    "lado": "BUY",
+    "motivo": "Validacao ponte: nao_execucao, preco_real 0.0066 dentro da zona 0.0065769-0.0066231, spread_real 1.527% muito acima de 0.15%, RR e volume null; estudo, sem aprovacao."
+  },
+  {
+    "id": "PT-20261224-031010-3751",
+    "veredito": "ESTUDO",
+    "moeda": "ONDOUSDT",
+    "lado": "BUY",
+    "motivo": "Validacao ponte: plano_fora_zona_replanejar, preco_real null, vagas 2/3, leque de 20261223 2150 sem plano para ONDO e AAVE, demo BUY PEPE 0.0039102 fora da zona 0.0038922-0.0039078 (+0.06%) e SELL LAB 0.02049 acima da zona 0.0202594-0.0203406 (+0.73%); estudo, sem aprovacao, aguardar replanejamento."
+  },
+  {
+    "id": "PT-20261224-031642-984C",
+    "veredito": "ESTUDO",
+    "moeda": "ESTUDO",
+    "lado": "ESTUDO",
+    "motivo": "Estudo tendencia_volume_horario_btc_1h; pedido sem dados (preco_real, spread, RR, volume, leque e vagas null), sem base para concluir sobre horarios de maior volume ou tendencia do BTC 1h; estudo, sem aprovacao."
+  }
+]
