@@ -1,0 +1,18 @@
+{
+  "id": "PT-20261223-234407-0472",
+  "veredito": "ACEITAR",
+  "vaga": {
+    "simbolo": "LINKUSDT",
+    "lado": "BUY",
+    "zona": [7.767434, 7.798566],
+    "stop_pct": 1.2,
+    "tp_pct": 4.24,
+    "margem_usdt": 20,
+    "vol_min": 1,
+    "expira_em": "2026-12-24T01:12:13-03:00",
+    "origem": "ponte_muse"
+  },
+  "destravar": false,
+  "motivo": "LINKUSDT BUY aceito para a vaga.",
+  "expira_em": "2026-12-24T01:12:13-03:00"
+}
