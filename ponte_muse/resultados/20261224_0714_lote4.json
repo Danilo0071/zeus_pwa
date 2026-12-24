@@ -1,0 +1,30 @@
+[
+  {
+    "id": "PT-20261224-064047-6649",
+    "symbol": "ONDOUSDT",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "Gate plano_fora_zona_replanejar (seq 326): nenhum plano na zona, vagas 3/3; leque ONDO/XRP/AAVE sem plano; 1000PEPE a 0.0039219 (+0.36% da zona) e POWER a 0.14268 (+1.21%). Aguardar retorno as zonas, sem ordem."
+  },
+  {
+    "id": "PT-20261224-064544-BC7A",
+    "symbol": "XRPUSDT",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "Score +3 acima do limiar 1, distancia EMA200 +3.05%, RSI15 56.3, volume relativo 0.87, momentum 2h -0.063% e trend 1h de alta; noticias negativas/neutras no contexto e leque ONDO/XRP/AAVE. Apenas estudo, sem ordem."
+  },
+  {
+    "id": "PT-20261224-065711-FF66",
+    "symbol": "ONDOUSDT",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "Gate plano_fora_zona_replanejar (seq 329): nenhum plano na zona, vagas 3/3; leque ONDO/XRP/AAVE sem plano; 1000PEPE a 0.0039276 (+0.51% da zona) e WLFI a 0.0067 com distancia anomala de +1822.39% da zona indicada. Aguardar retorno as zonas, sem ordem."
+  },
+  {
+    "id": "PT-20261224-070234-7897",
+    "symbol": "HOLD",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "Hold escolha com saldo 4710.29 e valor 942.06, sem candidato confirmado nos dados fornecidos; manter em estudo, sem ordem."
+  }
+]
