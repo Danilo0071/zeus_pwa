@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261223-224151-C3A7",
+  "criado_em": "2026-12-23T22:41:51-03:00",
+  "criado_ts": 1798076511.6321015,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo GPSUSDT #102 1798076511",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, GPSUSDT): cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+  "dados": {
+    "simbolo": "GPSUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -4.87902625883,
+    "stop_usdt": -6.0,
+    "r_usdt": 10.176691,
+    "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1798076511,
+    "seq": 102
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
