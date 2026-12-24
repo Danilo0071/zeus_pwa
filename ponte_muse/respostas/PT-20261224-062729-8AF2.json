@@ -1,0 +1,22 @@
+{
+  "pedido_id": "PT-20261224-062729-8AF2",
+  "par": "POWERUSDT",
+  "decisao": "ACEITAR",
+  "vaga": {
+    "par": "POWERUSDT",
+    "motivo": "melhor candidato executavel: score 4, funding +0.0056% favorece short, EMA200 acima e EMA9<EMA21"
+  },
+  "destravar": true,
+  "plano": {
+    "par": "POWERUSDT",
+    "direcao": "SELL",
+    "zona_min": 0.1444106,
+    "zona_max": 0.1449894,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "margem_usdt": 20,
+    "vol_margem_pct": 1,
+    "expira_em": "2026-12-24T07:55:00-03:00"
+  },
+  "criado_em": "2026-12-24T06:34:00-03:00"
+}
