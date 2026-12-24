@@ -1,0 +1,44 @@
+[
+  {
+    "id": "PT-20261224-032019-4573",
+    "veredito": "ESTUDO",
+    "moeda": "AAVE",
+    "lado": "BUY",
+    "motivo": "ESTUDO: sem ACEITAR; nao_execucao plano_fora_zona_replanejar, score+4, nenhum plano dentro da zona, vagas 2/3, leque sem plano AAVE/XLM; replanejar zona."
+  },
+  {
+    "id": "PT-20261224-032619-83FE",
+    "veredito": "ESTUDO",
+    "moeda": "ONDO",
+    "lado": "BUY",
+    "motivo": "ESTUDO: sem ACEITAR; nao_execucao plano_fora_zona_replanejar, score+5, nenhum plano dentro da zona, vagas 2/3, leque sem plano ONDO/AAVE; replanejar zona."
+  },
+  {
+    "id": "PT-20261224-032630-B77D",
+    "veredito": "ESTUDO",
+    "moeda": "HOLD",
+    "lado": "HOLD",
+    "motivo": "ESTUDO: hold_escolha, plano_saiu_zona, ultima AAVE BUY fora da zona, leque ONDO/AAVE, vagas 2/3; manter HOLD."
+  },
+  {
+    "id": "PT-20261224-032906-AD2E",
+    "veredito": "ESTUDO",
+    "moeda": "WLFI",
+    "lado": "BUY",
+    "motivo": "ESTUDO: validacao_ponte, sem ACEITAR; score+4, vagas 2/3, leque WLFI/AAVE; validacao nao e trade."
+  },
+  {
+    "id": "PT-20261224-033025-9108",
+    "veredito": "ESTUDO",
+    "moeda": "XRP",
+    "lado": "LONG",
+    "motivo": "ESTUDO: EVENTO escada LONG, stop armado degrau1, pnl marcado +11.422, stop 10.1325, parcial50 false; sem ordens."
+  },
+  {
+    "id": "PT-20261224-033042-0153",
+    "veredito": "ESTUDO",
+    "moeda": "XRP",
+    "lado": "LONG",
+    "motivo": "ESTUDO: EVENTO escada LONG, stop armado degrau1, parcial50 false; sem ordens."
+  }
+]
