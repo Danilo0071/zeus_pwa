@@ -1,0 +1,8 @@
+[
+  {"id":"PT-20261224-012213-5186","veredito":"ESTUDO","moeda":"DOGEUSDT","lado":"BUY","motivo":"validacao_ponte plano_auto preco0.05006 dentro da zona 0.04992465-0.05027535 spread0.01997 stop1.2 tp4.5; ESTUDO, sem execucao"},
+  {"id":"PT-20261224-012900-1E55","veredito":"ESTUDO","moeda":"BANKUSDT","lado":"SELL","motivo":"validacao_ponte plano_auto preco0.01262 dentro da zona 0.0125748-0.0126252 spread0.0792 stop1.2 tp4.5; ESTUDO, sem execucao"},
+  {"id":"PT-20261224-013415-5062","veredito":"ESTUDO","moeda":"BROCCOLI714USDT","lado":"SELL","motivo":"validacao_ponte plano_auto preco0.00648 dentro da zona 0.0064584-0.0065016, mas spread0.6639 acima de 0.15; ESTUDO, sem execucao"},
+  {"id":"PT-20261224-013814-E569","veredito":"ESTUDO","moeda":"ONDOUSDT","lado":"BUY","motivo":"nao_execucao plano_fora_zona zona0.3737-0.3741 sem preco atual; ESTUDO, sem execucao"},
+  {"id":"PT-20261224-014002-BDA5","veredito":"ESTUDO","moeda":null,"lado":null,"motivo":"hold_escolha 20% saldo4746.11 hold949.22; sem moeda escolhida; ESTUDO, sem execucao"},
+  {"id":"PT-20261224-014120-B4B2","veredito":"ESTUDO","moeda":"DOGEUSDT","lado":"BUY","motivo":"validacao_ponte plano_auto preco0.05013 dentro da zona 0.0499995-0.0503005 spread0.01996 stop1.2 tp4.5; ESTUDO, sem execucao"}
+]
