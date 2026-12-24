@@ -1,0 +1,48 @@
+{
+  "modo": "ESTUDO",
+  "resultados": [
+    {
+      "id": "PT-20261224-045757-D78F",
+      "moeda": "WLFIUSDT",
+      "veredito": "WAIT",
+      "motivo_curso": "ESTUDO: gate de spread da validacao_ponte reprovado (spread 1.526% >> limite 0.15%) e preco 0.0835 acima da zona 0.0813-0.0823; sem execucao."
+    },
+    {
+      "id": "PT-20261224-045936-25E7",
+      "moeda": null,
+      "veredito": "WAIT",
+      "motivo_curso": "ESTUDO: hold_escolha sem candidato de conviccao indicado; aguardar candidato ou novo ciclo, sem execucao."
+    },
+    {
+      "id": "PT-20261224-050150-4C93",
+      "moeda": "AAVEUSDT",
+      "veredito": "WAIT",
+      "motivo_curso": "ESTUDO: entrada BUY score 4, mas contexto de noticias adverso (hacks Circle/Drift/Paribu e queda de tokens ligados a Trump); aguardar confirmacao, sem execucao."
+    },
+    {
+      "id": "PT-20261224-050347-F12A",
+      "moeda": "ONDOUSDT",
+      "veredito": "WAIT",
+      "motivo_curso": "ESTUDO: plano_fora_zona_replanejar, preco 0.2694 abaixo da zona 0.2709-0.2761 e vagas do leque 3/3; aguardar replanejamento, sem execucao."
+    },
+    {
+      "id": "PT-20261224-050713-9726",
+      "moeda": "SOLUSDT",
+      "veredito": "WAIT",
+      "motivo_curso": "ESTUDO: plano automatico de validacao_ponte sem ACEITAR do operador; nao executa sozinho, aguardar decisao."
+    },
+    {
+      "id": "PT-20261224-051115-363E",
+      "moeda": "SUIUSDT",
+      "veredito": "WAIT",
+      "motivo_curso": "ESTUDO: candidato_forte do vigia, mas leque 3/3 (ONDO, XRP, AAVE); aguardar vaga e confirmacao, sem execucao."
+    },
+    {
+      "id": "PT-20261224-051159-3518",
+      "moeda": "DOGEUSDT",
+      "veredito": "WAIT",
+      "motivo_curso": "ESTUDO: plano automatico de validacao_ponte sem ACEITAR do operador; nao executa sozinho, aguardar decisao."
+    }
+  ],
+  "nota_leque": "Leque 3/3 (ONDO, XRP, AAVE) segue sem troca no ESTUDO; nenhum veredito autoriza execucao real."
+}
