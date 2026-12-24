@@ -1,0 +1,5 @@
+{
+  "job_id": "PT-20261224-030049-3AF5",
+  "texto": "{\"acao\": \"ACEITAR\", \"vaga\": {\"par\": \"SOLUSDT\", \"lado\": \"BUY\", \"zona_min\": 59.36104, \"zona_max\": 59.59896, \"stop_pct\": 1.2, \"tp_pct\": 4.5, \"margem_pct\": 20, \"vol_min\": 0.85, \"catalisador\": false, \"expira_em\": \"2026-12-24T04:28:50-03:00\"}, \"motivo\": \"ACEITAR SOL BUY zona 59.36104-59.59896 stop 1.2% tp 4.5% margem 20% vol_min 0.85 expira 04:28\", \"destravar\": true}",
+  "respondido_em": "2026-12-24T03:21:00-03:00"
+}
