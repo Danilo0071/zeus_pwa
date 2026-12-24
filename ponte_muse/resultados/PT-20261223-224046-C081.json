@@ -1,0 +1,1 @@
+{"lote": 8, "ok": true, "job_id": "PT-20261223-224046-C081", "status": "pronto", "arquivo": null, "mime": null, "veredito": {"acao": "IGNORAR", "par": "GPSUSDT", "tipo_evento": "cerca_prejuizo", "motivo": "evento informativo, sem acao", "leque_agora": ["BTCUSDT", "GPSUSDT", "AAVEUSDT"], "btc_no_leque": true, "uni_no_leque": false, "uni_candidato": true, "vaga_uni_livre": true}}
