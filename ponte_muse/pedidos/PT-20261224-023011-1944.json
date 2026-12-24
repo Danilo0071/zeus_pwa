@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261224-023011-1944",
+  "criado_em": "2026-12-24T02:30:11-03:00",
+  "criado_ts": 1798090211.4641938,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ONDOUSDT #235 1798090211",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ONDOUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ONDOUSDT,AAVEUSDT (armar plano na zona atual): SELL POWERUSDT preco_demo 0.1472 zona 0.146307-0.146893 dist +0.21% | SELL BROCCOLI714USDT p",
+  "dados": {
+    "preco": null,
+    "simbolo": "ONDOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ONDOUSDT,AAVEUSDT (armar plano na zona atual): SELL POWERUSDT preco_demo 0.1472 zona 0.146307-0.146893 dist +0.21% | SELL BROCCOLI714USDT preco_demo 0.01194 zona 0.0120758-0.0121242 dist +1.14% | BUY CYBERUSDT preco_demo 0.161 zona 0.161676-0.162324 dist +0.42% | SELL IDOLUSDT preco_demo 0.02462 zona 0.024451-0.024549 dist +0.29% | BUY 1000PEPEUSDT preco_demo 0.0039254 zona 0.0038922-0.0039078 dist +0.45%",
+    "job_id": "PLANO-ONDOUSDT-1798090182",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798090211,
+    "seq": 235
+  },
+  "chave_decisao": "dedupe:nao_execucao:ONDOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
