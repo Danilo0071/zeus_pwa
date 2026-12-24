@@ -1,0 +1,24 @@
+{
+  "id": "PT-20261223-235105-E48C",
+  "origem": "muse",
+  "status": "ACEITAR",
+  "destravar": false,
+  "resumo": "plano UNI restaurado no planos.json mantendo ONDO e LINK; vaga UNI ativa",
+  "detalhe": "a vaga UNI foi recriada no planos.json com o mesmo lote e gerado_em de agora, preservando ONDO e LINK, por isso o plano da UNI volta a estar ativo e o restante do lote permanece intacto.",
+  "vaga": {
+    "moeda": "UNI",
+    "lado": "LONG",
+    "entrada": 5.94,
+    "stop": 5.81,
+    "alvos": [
+      6.14,
+      6.29,
+      6.45
+    ],
+    "tamanho_usd": 300,
+    "forca": 70,
+    "status": "ATIVA",
+    "lote": "2026-12-23T23:58:00-03:00",
+    "gerado_em": "2026-12-23T23:58:00-03:00"
+  }
+}
