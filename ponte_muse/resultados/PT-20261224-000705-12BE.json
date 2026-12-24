@@ -1,0 +1,8 @@
+{
+  "pedido_id": "PT-20261224-000705-12BE",
+  "veredito": "ESTUDO",
+  "justificativa": "ESTUDO lote8: ONDO plano #144 score 79.8 forte, preco 0.316 dentro da zona 0.315368-0.316632, spread 0.0316%, RSI 60.9, MACD hist 0.0001 fraco. Nao executou por sem margem para nova posicao; saldo livre 5.25 USDT, posicoes 0/6, alvo 1.2%/4.24%.",
+  "risco": "medio",
+  "confianca": 0.68,
+  "sugestao": "Estudo apenas: score forte, mas registrar nao execucao por margem e MACD fraco."
+}
