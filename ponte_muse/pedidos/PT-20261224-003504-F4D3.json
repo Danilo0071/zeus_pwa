@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261224-003504-F4D3",
+  "criado_em": "2026-12-24T00:35:04-03:00",
+  "criado_ts": 1798083304.6355922,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ONDOUSDT #163 1798083304",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ONDOUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1635 vol 1.32x funding -0.0018% RRliq 3.12x",
+  "dados": {
+    "simbolo": "ONDOUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.1635,
+    "qtd": 5734.0,
+    "margem_usdt": 468.7545,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.31,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1635 vol 1.32x funding -0.0018% RRliq 3.12x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1798083304,
+    "seq": 163
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
