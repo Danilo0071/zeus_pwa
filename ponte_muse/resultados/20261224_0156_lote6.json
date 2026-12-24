@@ -1,0 +1,8 @@
+[
+  {"id":"PT-20261224-014604-AD09","veredito":"ESTUDO","moeda":"DOGE","lado":"BUY","motivo":"nao_execucao plano_fora_zona: preco 0.05036 acima da zona 0.04992465-0.05027535; spread 0.01997% ok; sem ACEITAR"},
+  {"id":"PT-20261224-014729-F3A8","veredito":"ESTUDO","moeda":"BANK","lado":"SELL","motivo":"nao_execucao preco_demo_divergente: preco 0.01273 vs ref 0.01281 (-0.62%) fora da zona 0.0127852-0.0128348; spread 0.07855% ok; sem ACEITAR"},
+  {"id":"PT-20261224-015118-8024","veredito":"ESTUDO","moeda":"BANK","lado":"SELL","motivo":"validacao_ponte: preco 0.01259 dentro da zona 0.0125748-0.0126252; spread 0.07942%<0.15%; stop 1.2% tp 4.5%; sem ACEITAR"},
+  {"id":"PT-20261224-015200-A03E","veredito":"ESTUDO","moeda":"DOGE","lado":"BUY","motivo":"validacao_ponte: preco 0.05015 dentro da zona 0.0500004-0.0503516; spread 0.01994%<0.15%; stop 1.2% tp 4.5%; sem ACEITAR"},
+  {"id":"PT-20261224-015554-28E2","veredito":"ESTUDO","moeda":"ONDO","lado":"BUY","motivo":"validacao_ponte: preco 0.2535 dentro da zona 0.2522436-0.2540164; spread 0.03942%<0.15%; stop 1.2% tp 4.5%; sem ACEITAR"},
+  {"id":"PT-20261224-015634-48A5","veredito":"ESTUDO","moeda":"POWER","lado":"SELL","motivo":"nao_execucao preco_demo_divergente+spread_alto: preco 0.1168 vs ref 0.118 (-1.02%) abaixo da zona 0.117764-0.118236; spread 0.17123%>0.15%; sem ACEITAR"}
+]
