@@ -1,0 +1,22 @@
+{
+  "pedido_id": "PT-20261224-055940-2E21",
+  "par": "1000PEPEUSDT",
+  "decisao": "ACEITAR",
+  "vaga": {
+    "par": "1000PEPEUSDT",
+    "motivo": "melhor candidato executavel: score 4, funding -0.0162% favorece long, EMA200 acima e EMA9>EMA21"
+  },
+  "destravar": false,
+  "plano": {
+    "par": "1000PEPEUSDT",
+    "direcao": "BUY",
+    "zona_min": 0.0038922,
+    "zona_max": 0.0039078,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "margem_usdt": 20,
+    "vol_margem_pct": 1,
+    "expira_em": "2026-12-24T07:14:00-03:00"
+  },
+  "criado_em": "2026-12-24T06:03:00-03:00"
+}
