@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261224-011931-89E3",
+  "criado_em": "2026-12-24T01:19:31-03:00",
+  "criado_ts": 1798085971.94366,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega ONDOUSDT #194 1798085971",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, ONDOUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "ONDOUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 14.627721,
+    "trava_stop_usdt": 12.281368,
+    "pnl_marcado_liquido_posicao_usdt": 11.575586370708,
+    "buffer_entrega_usdt": 0.474682,
+    "devolucao_pico_usdt": 3.052135,
+    "divergencia_trava_usdt": -0.705782,
+    "degrau": 1,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798085971,
+    "seq": 194
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
