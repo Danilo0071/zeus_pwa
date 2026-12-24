@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261224-025435-7D0E",
+  "criado_em": "2026-12-24T02:54:35-03:00",
+  "criado_ts": 1798091675.5148904,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ONDOUSDT #249 1798091675",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ONDOUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ONDOUSDT,AAVEUSDT (armar plano na zona atual): BUY GRTUSDT preco_demo 0.01416 zona 0.0140506-0.0141493 dist +0.08%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ONDOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ONDOUSDT,AAVEUSDT (armar plano na zona atual): BUY GRTUSDT preco_demo 0.01416 zona 0.0140506-0.0141493 dist +0.08%",
+    "job_id": "PLANO-ONDOUSDT-1798091655",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798091675,
+    "seq": 249
+  },
+  "chave_decisao": "dedupe:nao_execucao:ONDOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
