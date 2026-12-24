@@ -1,0 +1,1 @@
+{"lote": 8, "ok": true, "job_id": "PT-20261223-223739-8274", "status": "pronto", "arquivo": null, "mime": null, "veredito": {"acao": "IGNORAR", "par": "AAVEUSDT", "tipo_evento": "nao_execucao", "motivo": "spread_excedido; evento informativo, sem acao"}}
