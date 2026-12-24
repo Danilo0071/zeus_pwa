@@ -59,6 +59,26 @@
       "expira_em": "2026-12-23T23:13:00-03:00",
       "expira": "2026-12-23T23:13:00-03:00",
       "origem": "manual_muse"
+    },
+    {
+      "pedido_id": "PT-20261223-223600-A4E9",
+      "par": "AAVEUSDT",
+      "ativo": "AAVE",
+      "lado": "BUY",
+      "direcao": "BUY",
+      "zona_min": 92.43476,
+      "zona_max": 92.80524,
+      "stop_pct": 1.2,
+      "tp_pct": 3.48,
+      "margem_pct": 20,
+      "margem_usdt": 20,
+      "vol_min": 1.0,
+      "vol_mult": 1,
+      "catalisador": false,
+      "criado_em": "2026-12-23T22:36:00-03:00",
+      "expira_em": "2026-12-23T23:54:00-03:00",
+      "expira": "2026-12-23T23:54:00-03:00",
+      "origem": "manual_muse"
     }
   ]
 }
