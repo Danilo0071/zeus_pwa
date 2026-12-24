@@ -1,0 +1,8 @@
+{
+  "pedido_id": "PT-20261223-235410-1F9B",
+  "veredito": "ESTUDO",
+  "justificativa": "ESTUDO lote8: SUI plano #142 score 75.2 bom, preco 1.392 dentro da zona 1.389216-1.394784, spread 0.0719%, RSI 57.9, MACD hist 0.0002 fraco. Nao executou por sem margem para nova posicao; saldo livre 5.25 USDT, posicoes 0/6, alvo 1.2%/4.24%.",
+  "risco": "medio",
+  "confianca": 0.61,
+  "sugestao": "Estudo apenas: registrar a nao execucao; spread e MACD fraco pedem cautela."
+}
