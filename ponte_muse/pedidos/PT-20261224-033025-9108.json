@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261224-033025-9108",
+  "criado_em": "2026-12-24T03:30:25-03:00",
+  "criado_ts": 1798093825.517414,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada XRPUSDT #259 1798093825",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, XRPUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "XRPUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 11.422296718,
+    "stop_usdt": 10.1325,
+    "r_usdt": 10.1325,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 11.422297,
+    "evento": "escada",
+    "ts": 1798093825,
+    "seq": 259
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
