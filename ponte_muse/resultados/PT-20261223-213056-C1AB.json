@@ -1,0 +1,5 @@
+{
+  "job_id": "PT-20261223-213056-C1AB",
+  "concluido_em": "2026-12-23T21:41:00-03:00",
+  "resposta": "{\"acao\": \"WAIT\", \"motivo\": \"Nao perseguir XRPUSDT a 0,7757: preco acima da zona 0,7687-0,7717 e colado na resistencia 0,7776 (+0,24%), com RSI 61,6; aguardar pullback para a zona ou rompimento confirmado da resistencia.\", \"vaga\": \"XRPUSDT\"}"
+}
