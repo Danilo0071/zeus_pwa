@@ -1,0 +1,8 @@
+{
+  "pedido_id": "PT-20261223-234933-23D2",
+  "veredito": "ESTUDO",
+  "justificativa": "ESTUDO lote8: AVAX plano #141 score 74.5 bom, preco 11.71 dentro da zona 11.6866-11.7334, spread 0.0171%, RSI 56.5 neutro, MACD hist 0.0003 fraco. Nao executou por sem margem para nova posicao; saldo livre 5.25 USDT, posicoes 0/6, alvo 1.2%/4.24%.",
+  "risco": "medio",
+  "confianca": 0.62,
+  "sugestao": "Estudo apenas: registrar a nao execucao e reavaliar margem e forca do MACD em novo sinal."
+}
