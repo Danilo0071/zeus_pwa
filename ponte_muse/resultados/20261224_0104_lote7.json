@@ -1,0 +1,58 @@
+[
+  {
+    "pedido_id": "PT-20261224-004652-DC2A",
+    "veredito": "ESTUDO",
+    "justificativa": "XRPUSDT BUY nao executado por validacao_ponte_sem_aceitar; preco 0.7791 dentro da zona 0.7746791-0.7801209 e spread 0.0128% abaixo do maximo 0.15%, sem ACEITAR registrado.",
+    "risco": "medio",
+    "confianca": 0.82,
+    "sugestao": "Estudar por que a validacao nao retornou ACEITAR mesmo com preco na zona e spread dentro do limite; nao reexecutar sem novo pedido."
+  },
+  {
+    "pedido_id": "PT-20261224-004923-1672",
+    "veredito": "ESTUDO",
+    "justificativa": "BANKUSDT SELL nao executado por preco_demo_divergente; preco real 0.0126085 dentro da zona 0.0125748-0.0126252, mas demo 0.01263 acima da zona, spread 0.0791% abaixo do maximo 0.15%.",
+    "risco": "medio",
+    "confianca": 0.85,
+    "sugestao": "Estudar a divergencia entre preco real e demo na validacao; manter nao execucao ate alinhar as fontes."
+  },
+  {
+    "pedido_id": "PT-20261224-005256-D2E2",
+    "veredito": "ESTUDO",
+    "justificativa": "ONDOUSDT LONG em gestao breakeven; pnl marcado 7.4728589 USDT igual ao pico, stop_usdt 3.070342 e r 12.281368, sem decisao de execucao neste pedido.",
+    "risco": "baixo",
+    "confianca": 0.8,
+    "sugestao": "Apenas registrar o breakeven para estudo; nenhuma acao sem novo pedido de gestao."
+  },
+  {
+    "pedido_id": "PT-20261224-005746-079B",
+    "veredito": "ESTUDO",
+    "justificativa": "UNIUSDT BUY nao executado por validacao_ponte_sem_aceitar; preco 4.387 dentro da zona 4.370242-4.387758, porem spread 0.2049% acima do maximo 0.15%.",
+    "risco": "medio",
+    "confianca": 0.88,
+    "sugestao": "Estudar o bloqueio por spread acima do limite; nao reexecutar sem novo pedido e spread dentro do maximo."
+  },
+  {
+    "pedido_id": "PT-20261224-005933-F2DB",
+    "veredito": "ESTUDO",
+    "justificativa": "GPSUSDT BUY nao executado por plano_fora_da_zona_replanejar; vagas 2/3, sem plano GPS na zona, leque com LINK +0.28%, UNI +0.01%, XMR +0.51%, ID +0.59% e BANK +0.04% da zona.",
+    "risco": "medio",
+    "confianca": 0.84,
+    "sugestao": "Estudar o replanejamento fora da zona e o leque de alternativas; nao executar sem novo plano dentro da zona."
+  },
+  {
+    "pedido_id": "PT-20261224-010041-104A",
+    "veredito": "ESTUDO",
+    "justificativa": "XRPUSDT BUY score +4, preco 0.7796 igual a resistencia 0.7796, RSI15m 65.7, ATR15m 0.276%, volume 1.25x, EMA200 +1.96%, 1h em alta, funding 0.01%, stop 1.2% e alvo 2.4% (RR 2).",
+    "risco": "medio",
+    "confianca": 0.78,
+    "sugestao": "Registrar para estudo a entrada na resistencia com RSI elevado; nao alterar stop ou alvo sem novo pedido."
+  },
+  {
+    "pedido_id": "PT-20261224-010117-A04E",
+    "veredito": "ESTUDO",
+    "justificativa": "DOGEUSDT BUY nao executado por validacao_ponte_sem_aceitar; preco 0.04996 dentro da zona 0.0496257-0.0499743 e spread 0.02% abaixo do maximo 0.15%, sem ACEITAR registrado.",
+    "risco": "medio",
+    "confianca": 0.82,
+    "sugestao": "Estudar por que a validacao nao retornou ACEITAR mesmo com preco na zona e spread dentro do limite; nao reexecutar sem novo pedido."
+  }
+]
