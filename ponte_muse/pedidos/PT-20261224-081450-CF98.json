@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261224-081450-CF98",
+  "criado_em": "2026-12-24T08:14:50-03:00",
+  "criado_ts": 1798110890.7047772,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ONDOUSDT #352 1798110890",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ONDOUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ONDOUSDT,XRPUSDT,AAVEUSDT (armar plano na zona atual): BUY WLFIUSDT preco_demo 0.0068 zona 0.0066866-0.0067134 dist +1.29% | BUY 1000PEPEUS",
+  "dados": {
+    "preco": null,
+    "simbolo": "ONDOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ONDOUSDT,XRPUSDT,AAVEUSDT (armar plano na zona atual): BUY WLFIUSDT preco_demo 0.0068 zona 0.0066866-0.0067134 dist +1.29% | BUY 1000PEPEUSDT preco_demo 0.0039261 zona 0.0038922-0.0039078 dist +0.47% | SELL POWERUSDT preco_demo 0.14293 zona 0.143013-0.143587 dist +0.06%",
+    "job_id": "PLANO-ONDOUSDT-1798110871",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798110890,
+    "seq": 352
+  },
+  "chave_decisao": "dedupe:nao_execucao:ONDOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
