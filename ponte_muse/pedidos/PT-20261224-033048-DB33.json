@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261224-033048-DB33",
+  "criado_em": "2026-12-24T03:30:48-03:00",
+  "criado_ts": 1798093848.4260204,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida XRPUSDT #261 1798093848",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, XRPUSDT): STEP_TRAILING_TP — degrau 1 travado em +10.13 USDT líquidos (pnl líquido +10.4472, pico +11.4223, buffer entrega 0.4279)",
+  "dados": {
+    "simbolo": "XRPUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +10.13 USDT líquidos (pnl líquido +10.4472, pico +11.4223, buffer entrega 0.4279)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 10.447199764,
+    "preco_saida": 0.7894,
+    "qtd": 1084.2,
+    "evento": "saida",
+    "ts": 1798093848,
+    "seq": 261
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
