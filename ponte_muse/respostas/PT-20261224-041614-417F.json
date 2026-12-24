@@ -1,0 +1,9 @@
+{
+  "acao": "ACEITAR",
+  "vaga": {
+    "par": "NEARUSDT",
+    "motivo": "ACEITAR NEAR BUY zona 2.218554-2.227446 stop 1.2% tp 4.32% margem 20 vol 1 expira 05:44 vaga objeto destravar true"
+  },
+  "motivo": "ACEITAR NEAR BUY zona 2.218554-2.227446 stop 1.2% tp 4.32% margem 20 vol 1 expira 05:44 vaga objeto destravar true",
+  "destravar": true
+}
