@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261224-001622-6F4E",
+  "criado_em": "2026-12-24T00:16:22-03:00",
+  "criado_ts": 1798082182.577946,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao GPSUSDT #151 1798082182",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, GPSUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: GPSUSDT,AAVEUSDT (armar plano na zona atual): BUY ONDOUSDT preco_demo 0.1636 zona 0.162874-0.163526 dist +0.05% | BUY LINKUSDT preco_demo 7",
+  "dados": {
+    "preco": null,
+    "simbolo": "GPSUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: GPSUSDT,AAVEUSDT (armar plano na zona atual): BUY ONDOUSDT preco_demo 0.1636 zona 0.162874-0.163526 dist +0.05% | BUY LINKUSDT preco_demo 7.764 zona 7.76743-7.79857 dist +0.04% | BUY UNIUSDT preco_demo 4.391 zona 4.37024-4.38776 dist +0.07%",
+    "job_id": "PLANO-GPSUSDT-1798082164",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798082182,
+    "seq": 151
+  },
+  "chave_decisao": "dedupe:nao_execucao:GPSUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
