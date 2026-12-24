@@ -1,0 +1,44 @@
+[
+  {
+    "id": "PT-20261224-053617-B1B0",
+    "symbol": "ONDOUSDT",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "Gate plano_fora_zona_replanejar (seq 312): NEAR a 2.264 (+1.60%) e SOL a 60.38 (+0.82%), ambos acima das zonas planejadas; leque ONDO/XRP/AAVE. Aguardar retorno as zonas, sem ordem."
+  },
+  {
+    "id": "PT-20261224-054653-6349",
+    "symbol": "BTCUSDT",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "Estudo de tendencia, volume e confirmacao: BTC a 47765.10, variacao +1.340%; historico BUY com 34 trades, 56% de acerto e media +0.8849. Apenas estudo, sem ordem."
+  },
+  {
+    "id": "PT-20261224-054745-E2A0",
+    "symbol": "ONDOUSDT",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "Score 4 acima do limiar 1, distancia EMA200 -9.25%, RSI15 62.3, volume relativo 0.53, momentum 2h 0.664 e trend 1h de alta; noticias negativas no contexto e leque ONDO/XRP/AAVE. Apenas estudo, sem ordem."
+  },
+  {
+    "id": "PT-20261224-055214-BA4C",
+    "symbol": "ONDOUSDT",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "Gate plano_fora_zona_replanejar (seq 315): NEAR a 2.255 (+1.20%) e SOL a 60.15 (+0.43%), ambos acima das zonas planejadas; leque ONDO/XRP/AAVE. Aguardar retorno as zonas, sem ordem."
+  },
+  {
+    "id": "PT-20261224-060029-14E7",
+    "symbol": "HOMEUSDT",
+    "side": "SELL",
+    "verdict": "ESTUDO",
+    "reason": "Validacao da ponte sem dados de mercado no prompt; registro apenas como estudo, sem ordem."
+  },
+  {
+    "id": "PT-20261224-060126-1C75",
+    "symbol": "HOLD",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "Hold escolha com saldo 4710 e valor 942, sem candidato confirmado nos dados fornecidos; manter em estudo, sem ordem."
+  }
+]
