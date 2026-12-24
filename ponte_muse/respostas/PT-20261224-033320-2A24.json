@@ -1,0 +1,19 @@
+{
+  "id": "PT-20261224-033320-2A24",
+  "par": "NEARUSDT",
+  "ativo": "NEAR",
+  "decisao": "ACEITAR",
+  "lado": "BUY",
+  "direcao": "BUY",
+  "zona_min": 2.213564,
+  "zona_max": 2.222436,
+  "stop_pct": 1.2,
+  "tp_pct": 4.5,
+  "margem_pct": 20,
+  "margem_usdt": 20,
+  "vol_min": 1,
+  "vol_mult": 1,
+  "expira_em": "2026-12-24T05:01:00-03:00",
+  "destravar": true,
+  "motivo": "ACEITAR NEAR BUY zona 2.213564-2.222436 stop 1.2% tp 4.5% margem 20 vol 1 expira 05:01 vaga objeto destravar true"
+}
