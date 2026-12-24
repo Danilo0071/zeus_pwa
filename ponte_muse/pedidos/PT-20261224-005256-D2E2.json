@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261224-005256-D2E2",
+  "criado_em": "2026-12-24T00:52:56-03:00",
+  "criado_ts": 1798084376.242502,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven ONDOUSDT #174 1798084376",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, ONDOUSDT): ",
+  "dados": {
+    "simbolo": "ONDOUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 7.472858951646001,
+    "stop_usdt": 3.070342,
+    "r_usdt": 12.281368,
+    "pico_pnl": 7.472859,
+    "evento": "breakeven",
+    "ts": 1798084376,
+    "seq": 174
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
