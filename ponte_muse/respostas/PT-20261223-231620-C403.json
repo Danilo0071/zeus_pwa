@@ -1,0 +1,9 @@
+{
+  "acao": "ACEITAR",
+  "vaga": {
+    "par": "ONDOUSDT",
+    "motivo": "ONDO aceita para a vaga; plano BUY zona 0.1628736-0.1635264, stop 1.31%, tp 4.5%, margem 20, vol 1, expira 00:44"
+  },
+  "motivo": "ONDO aceita para a vaga; plano BUY registrado em planos.json preservando ADA",
+  "destravar": false
+}
