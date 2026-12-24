@@ -1,0 +1,8 @@
+[
+  {"pedido_id": "PT-20261223-224600-4968", "simbolo": "WLDUSDT", "veredito": "ESTUDO", "motivo": "vigia: ESTUDO arquivado recente p/ WLDUSDT BUY; bloqueia plano auto ou manual anterior ao ESTUDO"},
+  {"pedido_id": "PT-20261223-225112-3172", "simbolo": "SOLUSDT", "veredito": "IGNORAR", "motivo": "validacao_ponte: IGNORAR arquivado recente p/ SOLUSDT SELL; bloqueia plano auto ou manual anterior ao IGNORAR"},
+  {"pedido_id": "PT-20261223-225710-3075", "simbolo": "LINKUSDT", "veredito": "ESTUDO", "motivo": "vigia: ESTUDO arquivado recente p/ LINKUSDT BUY; bloqueia plano auto ou manual anterior ao ESTUDO"},
+  {"pedido_id": "PT-20261223-225736-DD61", "simbolo": "IDUSDT", "veredito": "IGNORAR", "motivo": "validacao_ponte: IGNORAR arquivado recente p/ IDUSDT SELL; bloqueia plano auto ou manual anterior ao IGNORAR"},
+  {"pedido_id": "PT-20261223-225936-38FE", "simbolo": "UNIUSDT", "veredito": "ESTUDO", "motivo": "vigia: ESTUDO arquivado recente p/ UNIUSDT BUY; bloqueia plano auto ou manual anterior ao ESTUDO"},
+  {"pedido_id": "PT-20261223-230028-EABD", "simbolo": "ONDOUSDT", "veredito": "IGNORAR", "motivo": "validacao_ponte: IGNORAR arquivado recente p/ ONDOUSDT BUY; bloqueia plano auto ou manual anterior ao IGNORAR"}
+]
