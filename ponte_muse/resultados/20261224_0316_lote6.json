@@ -1,0 +1,44 @@
+[
+  {
+    "id": "PT-20261224-024535-8ED9",
+    "veredito": "ESTUDO",
+    "moeda": "AAVEUSDT",
+    "lado": "long",
+    "motivo": "ESTUDO sem ACEITAR: score 2/10, preco 92.31, RSI 55.9, tendencia alta, stop 1.2% e alvo 2.4%; apenas registro para estudo."
+  },
+  {
+    "id": "PT-20261224-024630-ACA9",
+    "veredito": "ESTUDO",
+    "moeda": "BTCUSDT",
+    "lado": "estudo",
+    "motivo": "ESTUDO sem ACEITAR: pedido de estudo sobre leitura de graficos e analise tecnica; apenas registro para estudo."
+  },
+  {
+    "id": "PT-20261224-024731-174D",
+    "veredito": "ESTUDO",
+    "moeda": "DOGEUSDT",
+    "lado": "long",
+    "motivo": "Validacao sem ACEITAR: preco 0.05006 dentro da zona 0.04992465-0.05027535; spread 0.01997% <= 0.15%; stop 1.2% e tp 4.5%; evento de nao execucao, manter ESTUDO."
+  },
+  {
+    "id": "PT-20261224-024811-0FCE",
+    "veredito": "ESTUDO",
+    "moeda": "IDOLUSDT",
+    "lado": "short",
+    "motivo": "Validacao sem ACEITAR: preco 0.02454 dentro da zona 0.024451-0.024549; spread 0.2443% > 0.15% reprova liquidez; manter ESTUDO."
+  },
+  {
+    "id": "PT-20261224-024855-49CB",
+    "veredito": "ESTUDO",
+    "moeda": "CYBERUSDT",
+    "lado": "long",
+    "motivo": "Validacao sem ACEITAR: preco 0.162 dentro da zona 0.161676-0.162324; spread 0.619% > 0.15% reprova liquidez; stop 1.58% e tp 3.46%; manter ESTUDO."
+  },
+  {
+    "id": "PT-20261224-024945-0F45",
+    "veredito": "ESTUDO",
+    "moeda": "1000PEPEUSDT",
+    "lado": "long",
+    "motivo": "Validacao sem ACEITAR: preco real 0.00390681 dentro da zona 0.0038922-0.0039078; spread 0.007676% <= 0.15%; stop 1.2% e tp 4.5%; evento de nao execucao, manter ESTUDO."
+  }
+]
