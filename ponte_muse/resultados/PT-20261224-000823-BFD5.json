@@ -1,0 +1,11 @@
+{
+  "pedido_id": "PT-20261224-000823-BFD5",
+  "veredito": "ESTUDO",
+  "moeda": null,
+  "alvo_pct": null,
+  "motivo": "ESTUDO lote8: sem candidato com conviccao para estudo; nao escolher moeda.",
+  "justificativa": "Hold em queda -1.41% 24h, regime MEDO (score 49.1), saldo livre 5.25 USDT e posicoes 0/6. Candidatos: ONDO score 81.8 forte preco 0.314 RSI 62.8, mas MACD hist 0.0002 fraco e sem margem registrada nos jobs anteriores; demais scores menores. JSON puro de estudo, sem execucao.",
+  "risco": "alto",
+  "confianca": 0.66,
+  "sugestao": "Estudo apenas: manter moeda null e reavaliar com margem, regime e confirmacao."
+}
