@@ -39,6 +39,26 @@
       "expira_em": "2026-12-23T23:06:00-03:00",
       "expira": "2026-12-23T23:06:00-03:00",
       "origem": "manual_muse"
+    },
+    {
+      "pedido_id": "PT-20261223-214501-CAB0",
+      "par": "BRUSDT",
+      "ativo": "BR",
+      "lado": "BUY",
+      "direcao": "BUY",
+      "zona_min": 0.3314358,
+      "zona_max": 0.3327642,
+      "stop_pct": 1.2,
+      "tp_pct": 3.49,
+      "margem_pct": 20,
+      "margem_usdt": 20,
+      "vol_min": 1.0,
+      "vol_mult": 1,
+      "catalisador": false,
+      "criado_em": "2026-12-23T21:45:01-03:00",
+      "expira_em": "2026-12-23T23:13:00-03:00",
+      "expira": "2026-12-23T23:13:00-03:00",
+      "origem": "manual_muse"
     }
   ]
 }
