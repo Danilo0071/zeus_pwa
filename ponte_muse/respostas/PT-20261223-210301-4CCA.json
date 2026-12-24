@@ -1,0 +1,17 @@
+{
+  "id": "PT-20261223-210301-4CCA",
+  "decisao": "ACEITAR",
+  "motivo": "VELVET BUY: RSI15 32.3, MACD hist+, ADX 29.7, vol_ratio 0.92 e catalisador Binance Futures. Invalidacao: perder a zona e o suporte em 0.0589.",
+  "plano": {
+    "par": "VELVETUSDT",
+    "lado": "BUY",
+    "zona_min": 0.0597802,
+    "zona_max": 0.0600198,
+    "stop_pct": 1.36,
+    "tp_pct": 4.5,
+    "margem_usdt": 20,
+    "vol_min": 1.0,
+    "catalisador": "VELVET LISTADO NA BINANCE FUTURES",
+    "expira_em": "2026-12-23T22:31:11-03:00"
+  }
+}
