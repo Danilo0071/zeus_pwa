@@ -1,0 +1,1 @@
+{"pedido_id":"PT-20261223-233011-D390","resposta":"ACEITAR: vaga BANKUSDT SELL zona 0.0125748-0.0126252 stop 1.2 tp 4.5 margem 20 vol_min 1 expira 00:58.","acao":"ACEITAR","vaga":{"par":"BANKUSDT","motivo":"Plano SELL na zona 0.0125748-0.0126252, stop 1.2, tp 4.5, margem 20, vol_min 1, expira 00:58."},"motivo":"Aceitar BANKUSDT conforme plano BANK do lote6.","destravar":true}
