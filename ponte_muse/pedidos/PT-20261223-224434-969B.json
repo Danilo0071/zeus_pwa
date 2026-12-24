@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261223-224434-969B",
+  "criado_em": "2026-12-23T22:44:34-03:00",
+  "criado_ts": 1798076674.0703032,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop GPSUSDT #105 1798076674",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, GPSUSDT): STOP_LOSS — pnl líquido -6.0181 <= stop -6.0000 USDT",
+  "dados": {
+    "simbolo": "GPSUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -6.0181 <= stop -6.0000 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -6.0180660389369995,
+    "preco_saida": 0.00705231,
+    "qtd": 120961.0,
+    "evento": "stop",
+    "ts": 1798076674,
+    "seq": 105
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
