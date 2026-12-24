@@ -1,0 +1,9 @@
+[
+  {"id": "PT-20261224-021254-D4E6", "veredito": "ESTUDO", "moeda": "DOGEUSDT", "lado": "BUY", "motivo": "Validacao ponte: BUY DOGEUSDT preco demo 0.05 na zona 0.049825-0.050175, spread 0.02%; estudo, sem aprovacao."},
+  {"id": "PT-20261224-021622-5068", "veredito": "ESTUDO", "moeda": "CYBERUSDT", "lado": "BUY", "motivo": "Validacao ponte: BUY CYBERUSDT preco demo 0.162 na zona 0.161676-0.162324, spread 0.619% acima de 0.15%; estudo, sem aprovacao."},
+  {"id": "PT-20261224-021626-3844", "veredito": "ESTUDO", "moeda": "ESTUDO", "lado": "ESTUDO", "motivo": "Estudo alavancagem: contexto BTCUSDT 15m, estudo teorico; estudo, sem aprovacao."},
+  {"id": "PT-20261224-021947-9C24", "veredito": "ESTUDO", "moeda": "LABUSDT", "lado": "SELL", "motivo": "Validacao ponte: SELL LABUSDT preco demo 0.02033 na zona 0.02022895-0.02037105, spread 0.0492%; estudo, sem aprovacao."},
+  {"id": "PT-20261224-022033-E915", "veredito": "ESTUDO", "moeda": "1000PEPEUSDT", "lado": "BUY", "motivo": "Validacao ponte: BUY 1000PEPEUSDT preco demo 0.0039075 na zona 0.0038922-0.0039078, spread 0.0102%; estudo, sem aprovacao."},
+  {"id": "PT-20261224-022955-B304", "veredito": "ESTUDO", "moeda": "CYBERUSDT", "lado": "BUY", "motivo": "Validacao ponte: BUY CYBERUSDT preco real 0.161826 na zona 0.161676-0.162324, demo 0.161 divergente, spread 0.619%; estudo, sem aprovacao."},
+  {"id": "PT-20261224-023011-1944", "veredito": "ESTUDO", "moeda": "ONDOUSDT", "lado": "BUY", "motivo": "Nao execucao: BUY ONDOUSDT plano_fora_zona_replanejar, sem plano/zona, vagas 2/3; estudo, sem aprovacao."}
+]
