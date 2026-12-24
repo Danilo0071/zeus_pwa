@@ -1,0 +1,55 @@
+{
+  "lote": 7,
+  "modo": "ESTUDO",
+  "resultados": [
+    {
+      "pedido_id": "PT-20261224-051651-692B",
+      "simbolo": null,
+      "decisao": "WAIT",
+      "conviccao": "media",
+      "motivo": "ESTUDO leitura_2h: mercado em alta moderada (+0.32%, 17/20 verdes), FOMO 55 e RSI medio 61.4; sem catalisador nem confirmacao adicional no pedido, aguardar proxima leitura."
+    },
+    {
+      "pedido_id": "PT-20261224-051728-6A0F",
+      "simbolo": "ONDO",
+      "decisao": "WAIT",
+      "conviccao": "media",
+      "motivo": "Score 4 acima do limiar 1, mas preco 0.1668 a 0.24% da resistencia 0.1671, EMA200 -9.41%, volume x0.48 e noticias de seguranca negativas; aguardar rompimento confirmado."
+    },
+    {
+      "pedido_id": "PT-20261224-051855-6E04",
+      "simbolo": "WLFI",
+      "decisao": "WAIT",
+      "conviccao": "media",
+      "motivo": "Pedido de nao execucao/validacao da ponte sem ACEITAR; nao acionar, manter em estudo."
+    },
+    {
+      "pedido_id": "PT-20261224-051949-4AA7",
+      "simbolo": "ONDO",
+      "decisao": "WAIT",
+      "conviccao": "media",
+      "motivo": "Pedido de nao execucao por plano fora da zona sem ACEITAR; nao acionar, manter em estudo."
+    },
+    {
+      "pedido_id": "PT-20261224-053046-04FF",
+      "simbolo": "XRP",
+      "decisao": "WAIT",
+      "conviccao": "media",
+      "motivo": "Score 2 acima do limiar 1, mas RSI 1h 68.3 e 4h 70.3 em sobrecompra, EMA200 +3.44% e noticias de seguranca negativas; aguardar alivio e confirmacao."
+    },
+    {
+      "pedido_id": "PT-20261224-053049-010C",
+      "simbolo": null,
+      "decisao": "WAIT",
+      "conviccao": "media",
+      "motivo": "ESTUDO hold_escolha: sem pesquisa confirmada nem conviccao no pedido para indicar moeda; manter WAIT."
+    },
+    {
+      "pedido_id": "PT-20261224-053228-8F36",
+      "simbolo": "WLFI",
+      "decisao": "WAIT",
+      "conviccao": "media",
+      "motivo": "Score 2 acima do limiar 1 e tendencia de baixa (EMA200 -21.31%), mas RSI 1h 38.4/4h 37.8 em sobrevenda e suporte 0.1040 a 1.54%; aguardar confirmacao, sem perseguir a queda."
+    }
+  ]
+}
