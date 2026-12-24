@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261224-034440-ADAB",
+  "criado_em": "2026-12-24T03:44:40-03:00",
+  "criado_ts": 1798094680.4137547,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ONDOUSDT #269 1798094680",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ONDOUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ONDOUSDT,XRPUSDT,AAVEUSDT (armar plano na zona atual): BUY SOLUSDT preco_demo 59.62 zona 118.524-119.001 dist +98.80% | BUY NEARUSDT preco_",
+  "dados": {
+    "preco": null,
+    "simbolo": "ONDOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ONDOUSDT,XRPUSDT,AAVEUSDT (armar plano na zona atual): BUY SOLUSDT preco_demo 59.62 zona 118.524-119.001 dist +98.80% | BUY NEARUSDT preco_demo 2.224 zona 2.21356-2.22244 dist +0.07%",
+    "job_id": "PLANO-ONDOUSDT-1798094658",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798094680,
+    "seq": 269
+  },
+  "chave_decisao": "dedupe:nao_execucao:ONDOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
