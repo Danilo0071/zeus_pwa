@@ -1,0 +1,58 @@
+[
+  {
+    "pedido_id": "PT-20261224-023105-AF64",
+    "veredito": "ESTUDO",
+    "justificativa": "AAVEUSDT BUY score +1 no limiar 1, preco 92.18, RSI15m 53.5, ATR15m 0.349%, volume 2.52x, EMA200 +0.90%, 1h em alta, 4h lateral, resistencia 93.01 (+0.94%), stop 1.2% e alvo 2.4% (RR 2).",
+    "risco": "medio",
+    "confianca": 0.72,
+    "sugestao": "Registrar para estudo; score minimo e resistencia proxima nao justificam troca no leque sem novo pedido."
+  },
+  {
+    "pedido_id": "PT-20261224-023310-6AAD",
+    "veredito": "ESTUDO",
+    "justificativa": "CYBERUSDT BUY nao executado por validacao_ponte sem ACEITAR; preco 0.162 dentro da zona 0.161676-0.162324, porem spread 0.6192% acima do maximo 0.15%.",
+    "risco": "medio",
+    "confianca": 0.9,
+    "sugestao": "Estudar o bloqueio por spread acima do limite; nao reexecutar sem novo pedido e spread dentro do maximo."
+  },
+  {
+    "pedido_id": "PT-20261224-023404-B825",
+    "veredito": "ESTUDO",
+    "justificativa": "XRPUSDT LONG em gestao breakeven; pnl marcado 6.139568 USDT igual ao pico, stop_usdt 2.533125 e r 10.1325, sem decisao de execucao neste pedido.",
+    "risco": "baixo",
+    "confianca": 0.8,
+    "sugestao": "Apenas registrar o breakeven para estudo; nenhuma acao sem novo pedido de gestao."
+  },
+  {
+    "pedido_id": "PT-20261224-023420-55E4",
+    "veredito": "ESTUDO",
+    "justificativa": "POWERUSDT SELL nao executado por validacao_ponte sem ACEITAR; preco 0.14689 dentro da zona 0.1463068-0.1468932 e spread 0.0749% abaixo do maximo 0.15%, sem ACEITAR registrado.",
+    "risco": "medio",
+    "confianca": 0.82,
+    "sugestao": "Estudar por que a validacao nao retornou ACEITAR mesmo com preco na zona e spread dentro do limite; nao reexecutar sem novo pedido."
+  },
+  {
+    "pedido_id": "PT-20261224-023950-325E",
+    "veredito": "ESTUDO",
+    "justificativa": "1000PEPEUSDT BUY nao executado por validacao_ponte sem ACEITAR; preco 0.0039071 dentro da zona 0.0038922-0.0039078 e spread 0.0128% abaixo do maximo 0.15%, sem ACEITAR registrado.",
+    "risco": "medio",
+    "confianca": 0.82,
+    "sugestao": "Estudar por que a validacao nao retornou ACEITAR mesmo com preco na zona e spread dentro do limite; nao reexecutar sem novo pedido."
+  },
+  {
+    "pedido_id": "PT-20261224-024027-CCC0",
+    "veredito": "ESTUDO",
+    "justificativa": "BTCUSDT BUY nao executado por validacao_ponte sem ACEITAR; preco 47401.9 dentro da zona 47257.11915-47589.08085 e spread 0.0194% abaixo do maximo 0.15%, sem ACEITAR registrado.",
+    "risco": "medio",
+    "confianca": 0.82,
+    "sugestao": "Estudar por que a validacao nao retornou ACEITAR mesmo com preco na zona e spread dentro do limite; nao reexecutar sem novo pedido."
+  },
+  {
+    "pedido_id": "PT-20261224-024035-D024",
+    "veredito": "ESTUDO",
+    "justificativa": "Hold de 20% sem moeda escolhida neste lote; saldo 4699.24436167 USDT e valor do hold 939.85 USDT, sem candidato com lancamento ou listagem confirmada registrado no pedido.",
+    "risco": "medio",
+    "confianca": 0.75,
+    "sugestao": "Manter moeda nula para estudo ate haver candidato com data confirmada e catalisador real; nao alocar os 20% sem nova escolha fundamentada."
+  }
+]
