@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-034903-8B41",
+  "criado_em": "2026-12-25T03:49:03-03:00",
+  "criado_ts": 1798181343.7175682,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ONUSDT #704 1798181343",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ONUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY ONUSDT preco_demo 0.07084 zona 0.0711574-0.0714426 dist +0.45%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ONUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY ONUSDT preco_demo 0.07084 zona 0.0711574-0.0714426 dist +0.45%",
+    "job_id": "PLANO-ONUSDT-1798181333",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798181343,
+    "seq": 704
+  },
+  "chave_decisao": "dedupe:nao_execucao:ONUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
