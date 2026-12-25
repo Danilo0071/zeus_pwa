@@ -1,0 +1,16 @@
+{
+  "id": "PT-20261225-051201-A5E0",
+  "tipo": "evento_trade",
+  "symbol": "VVVUSDT",
+  "side": "SELL",
+  "verdict": "ESTUDO",
+  "reason": "nao_execucao VVVUSDT SELL: gate plano_fora_zona_replanejar, nenhum plano na zona; registrado para estudo, sem acao operacional",
+  "ts": "2026-12-25T05:20:00-03:00",
+  "resposta": {
+    "id": "PT-20261225-051201-A5E0",
+    "symbol": "VVVUSDT",
+    "side": "SELL",
+    "verdict": "ESTUDO",
+    "reason": "nao_execucao VVVUSDT SELL: gate plano_fora_zona_replanejar, nenhum plano na zona; registrado para estudo, sem acao operacional"
+  }
+}
