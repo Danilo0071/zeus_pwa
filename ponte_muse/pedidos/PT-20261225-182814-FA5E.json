@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261225-182814-FA5E",
+  "criado_em": "2026-12-25T18:28:14-03:00",
+  "criado_ts": 1798234094.5330558,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop SUIUSDT #126 1798234094",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, SUIUSDT): STOP_LOSS — pnl líquido -6.0493 <= stop -6.0000 USDT",
+  "dados": {
+    "simbolo": "SUIUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -6.0493 <= stop -6.0000 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -6.0493103231923,
+    "preco_saida": 0.58247881,
+    "qtd": 1626.9,
+    "evento": "stop",
+    "ts": 1798234094,
+    "seq": 126
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
