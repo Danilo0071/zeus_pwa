@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-115940-697F",
+  "criado_em": "2026-12-25T11:59:40-03:00",
+  "criado_ts": 1798210780.227391,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao POWERUSDT #905 1798210780",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, POWERUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: POWERUSDT,VVVUSDT (armar plano na zona atual): SELL SOLUSDT preco_demo 61.06 zona 61.2572-61.5028 dist +0.32% | SELL ZECUSDT preco_demo 800",
+  "dados": {
+    "preco": null,
+    "simbolo": "POWERUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: POWERUSDT,VVVUSDT (armar plano na zona atual): SELL SOLUSDT preco_demo 61.06 zona 61.2572-61.5028 dist +0.32% | SELL ZECUSDT preco_demo 800.1 zona 806.693-809.927 dist +0.82% | SELL PUMPUSDT preco_demo 0 zona 0.00203654-0.0020447 dist +999.00% | SELL FORMUSDT preco_demo 0.1214 zona 0.123153-0.123647 dist +1.44%",
+    "job_id": "PLANO-POWERUSDT-1798210752",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798210780,
+    "seq": 905
+  },
+  "chave_decisao": "dedupe:nao_execucao:POWERUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
