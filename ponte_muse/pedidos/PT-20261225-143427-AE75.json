@@ -1,0 +1,320 @@
+{
+  "job_id": "PT-20261225-143427-AE75",
+  "criado_em": "2026-12-25T14:34:27-03:00",
+  "criado_ts": 1798220067.494774,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere AVAXUSDT SELL p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: SOLUSDT, AVAXUSDT, STRKUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato AVAXUSDT SELL: plano armado: preco 5.895 na zona 5.88421-5.90779 SELL; ; funding 0.0100%/8h.\nCandidato SOLUSDT SELL: plano armado: preco 60.82 na zona 60.8081-61.0519 SELL; ; funding 0.0094%/8h.\nMudanca brusca: CATIUSDT variou +47.48% em 24h (volume 24h US$ 222986625).\nMudanca brusca: PLAYUSDT variou +37.26% em 24h (volume 24h US$ 41605801).\nMudanca brusca: GWEIUSDT variou +32.71% em 24h (volume 24h US$ 119987259).\nMudanca brusca: ATUSDT variou +16.98% em 24h (volume 24h US$ 44439209).\nMudanca brusca: ICNTUSDT variou -14.45% em 24h (volume 24h US$ 31831446).\nMudanca brusca: AIOTUSDT variou -14.21% em 24h (volume 24h US$ 4594564).\nNa mira BTCUSDT SELL: falta volume catalisador: regras: 1 pista(s) negativa(s) x 0 positiva(s).\nNa mira DOGEUSDT SELL: falta volume catalisador: regras: sem pista clara (0 x 0).\nNa mira XRPUSDT SELL: falta volume catalisador: regras: sem pista clara (0 x 0); base 30; fonte confiavel (+15); linguagem muito vaga, fonte unica (-10).\nGates que barraram: {'funding': 4, 'volume': 27, 'esticado': 14, 'rr': 10, 'mov24h': 6, 'sem_lado': 4}.\nEscaneados: 434 pares demo; analisados a fundo: 44; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "AVAXUSDT",
+        "lado": "SELL",
+        "score_tecnico": -3,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": -1,
+          "rsi": -1,
+          "mom2h": 0
+        },
+        "preco": 5.895,
+        "variacao_24h_pct": -2.16,
+        "volume_24h_usdt": 49572534.64,
+        "funding_pct": 0.01,
+        "funding_adverso": false,
+        "vol_ratio": 0.77,
+        "rsi_15m": 35.6,
+        "rr_liq": 3.38,
+        "executavel": false,
+        "gate_faltante": "volume",
+        "origem": "plano_armado",
+        "plano": {
+          "par": "AVAXUSDT",
+          "lado": "SELL",
+          "zona_min": 5.884208,
+          "zona_max": 5.907792,
+          "motivo": "",
+          "expira_em": "2026-12-25T14:58:01-03:00",
+          "catalisador": false,
+          "balcao": null,
+          "anomalia": false,
+          "fallback_caca": false,
+          "caca_8h": false,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 20.0,
+          "vol_min": 1.0
+        },
+        "motivo": "plano armado: preco 5.895 na zona 5.88421-5.90779 SELL; "
+      },
+      {
+        "par": "SOLUSDT",
+        "lado": "SELL",
+        "score_tecnico": -1,
+        "componentes": {
+          "ema15m": -1,
+          "ema1h": 1,
+          "rsi": -1,
+          "mom2h": 0
+        },
+        "preco": 60.82,
+        "variacao_24h_pct": -0.78,
+        "volume_24h_usdt": 1162262959.2,
+        "funding_pct": 0.0094,
+        "funding_adverso": false,
+        "vol_ratio": 0.44,
+        "rsi_15m": 35.7,
+        "rr_liq": 3.38,
+        "executavel": false,
+        "gate_faltante": "volume",
+        "origem": "plano_armado",
+        "plano": {
+          "par": "SOLUSDT",
+          "lado": "SELL",
+          "zona_min": 60.80814,
+          "zona_max": 61.05186,
+          "motivo": "",
+          "expira_em": "2026-12-25T14:51:00-03:00",
+          "catalisador": false,
+          "balcao": null,
+          "anomalia": false,
+          "fallback_caca": false,
+          "caca_8h": false,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 20.0,
+          "vol_min": 1.0
+        },
+        "motivo": "plano armado: preco 60.82 na zona 60.8081-61.0519 SELL; "
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "CATIUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 47.48,
+        "volume_24h_usdt": 222986625.15
+      },
+      {
+        "par": "PLAYUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 37.26,
+        "volume_24h_usdt": 41605801.3
+      },
+      {
+        "par": "GWEIUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 32.71,
+        "volume_24h_usdt": 119987258.87
+      },
+      {
+        "par": "ATUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 16.98,
+        "volume_24h_usdt": 44439209.44
+      },
+      {
+        "par": "ICNTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -14.45,
+        "volume_24h_usdt": 31831446.5
+      },
+      {
+        "par": "AIOTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -14.21,
+        "volume_24h_usdt": 4594564.03
+      }
+    ],
+    "leque": [
+      "SOLUSDT",
+      "AVAXUSDT",
+      "STRKUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "SOLUSDT",
+          "motivo": "SOL SELL zona60.80814-61.05186 stop1.2 tp4.5 margem20 vol_min1 expira2026-12-25T14:51:00-03:00",
+          "decidido_ts": 1798215971,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "AVAXUSDT",
+          "motivo": "AVAX SELL zona5.884208-5.907792 stop1.2 tp4.5 margem20 vol_min1 expira2026-12-25T14:58:01-03:00",
+          "decidido_ts": 1798216347,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "STRKUSDT",
+          "motivo": "STRK SELL zona0.0616764-0.0619236 stop1.86 tp4.5 margem20 vol_min1 expira2026-12-25T14:43:49-03:00",
+          "decidido_ts": 1798215634,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "SOLUSDT",
+        "AVAXUSDT",
+        "STRKUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 434,
+    "universo_demo_n": 562,
+    "sem_ticker_n": 128,
+    "analisados_n": 44,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "CATIUSDT",
+        "preco": 0.06206,
+        "variacao_24h_pct": 47.48,
+        "volume_24h_usdt": 222986625.15,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "PLAYUSDT",
+        "preco": 0.008466,
+        "variacao_24h_pct": 37.26,
+        "volume_24h_usdt": 41605801.3,
+        "funding_pct": 0.0576
+      },
+      {
+        "par": "GWEIUSDT",
+        "preco": 0.01834,
+        "variacao_24h_pct": 32.71,
+        "volume_24h_usdt": 119987258.87,
+        "funding_pct": 0.0197
+      },
+      {
+        "par": "ATUSDT",
+        "preco": 0.05049,
+        "variacao_24h_pct": 16.98,
+        "volume_24h_usdt": 44439209.44,
+        "funding_pct": -0.2732
+      },
+      {
+        "par": "ICNTUSDT",
+        "preco": 0.2764,
+        "variacao_24h_pct": -14.45,
+        "volume_24h_usdt": 31831446.5,
+        "funding_pct": -0.0033
+      },
+      {
+        "par": "AIOTUSDT",
+        "preco": 0.04034,
+        "variacao_24h_pct": -14.21,
+        "volume_24h_usdt": 4594564.03,
+        "funding_pct": 0.005
+      }
+    ],
+    "mira": [
+      {
+        "par": "BTCUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -1,
+        "preco": 49405.1,
+        "vol_ratio": 0.47,
+        "rr_liq": 3.38,
+        "gate_faltante": "volume",
+        "catalisador": {
+          "par": "BTCUSDT",
+          "lado": "SELL",
+          "sentimento": "negativo",
+          "probabilidade": 0.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: 1 pista(s) negativa(s) x 0 positiva(s)",
+          "ts": null
+        },
+        "motivo": "falta so volume"
+      },
+      {
+        "par": "DOGEUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -1,
+        "preco": 0.0499,
+        "vol_ratio": 0.43,
+        "rr_liq": 3.38,
+        "gate_faltante": "volume",
+        "catalisador": {
+          "par": "DOGEUSDT",
+          "lado": null,
+          "sentimento": "neutro",
+          "probabilidade": 0.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: sem pista clara (0 x 0)",
+          "ts": null
+        },
+        "motivo": "falta so volume"
+      },
+      {
+        "par": "XRPUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -1,
+        "preco": 0.8102,
+        "vol_ratio": 0.4,
+        "rr_liq": 3.38,
+        "gate_faltante": "volume",
+        "catalisador": {
+          "par": "XRPUSDT",
+          "lado": null,
+          "sentimento": "neutro",
+          "probabilidade": 35.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: sem pista clara (0 x 0); base 30; fonte confiavel (+15); linguagem muito vaga, fonte unica (-10)",
+          "ts": null
+        },
+        "motivo": "falta so volume"
+      }
+    ],
+    "gate_contagem": {
+      "funding": 4,
+      "volume": 27,
+      "esticado": 14,
+      "rr": 10,
+      "mov24h": 6,
+      "sem_lado": 4
+    },
+    "catalisadores_n": 5,
+    "vagas_livres": 1,
+    "acoes_auto": [
+      {
+        "acao": "auto_desligado_rollback_1512",
+        "par": null,
+        "motivo": "auto-planos fora do codigo lucrativo de 15/12"
+      },
+      {
+        "acao": "caca_a_mais_sem_setup",
+        "par": null,
+        "motivo": "caca A+: nenhum setup RR>=1,45 com catalisador/anomalia limpo (nao forcar lixo) (0.7h sem grande)"
+      }
+    ],
+    "planos_armados": []
+  },
+  "chave_decisao": "dedupe:vigia:candidato_forte|AVAXUSDT,SOLUSDT,STRKUSDT|AVAXUSDT:SELL:-3:1.0:0;SOLUSDT:SELL:-1:0.5:0",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
