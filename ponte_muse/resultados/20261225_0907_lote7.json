@@ -1,0 +1,13 @@
+{
+  "lote": "20261225_0907_lote7",
+  "registrado_em": "2026-12-25T09:07:00-03:00",
+  "resultados": [
+    {"job_id": "PT-20261225-084024-6783", "simbolo": "POWERUSDT", "lado": "SELL", "decisao": "ESTUDO", "resumo": "vigia_sugestao score 60.4; sem alterar planos"},
+    {"job_id": "PT-20261225-084805-E0BD", "simbolo": "XMRUSDT", "lado": "BUY", "decisao": "ESTUDO", "resumo": "nao_execucao gate plano_fora_zona_replanejar; sem alterar planos"},
+    {"job_id": "PT-20261225-085041-F811", "simbolo": null, "lado": null, "decisao": "ESTUDO", "resumo": "estudo H9: queda de volatilidade e win rate (30 trades); sem alterar planos"},
+    {"job_id": "PT-20261225-085056-7D98", "simbolo": "VVVUSDT", "lado": "SELL", "decisao": "IGNORAR", "resumo": "validacao plano_ativo; sem alterar planos"},
+    {"job_id": "PT-20261225-085405-BAC4", "simbolo": null, "lado": null, "decisao": "IGNORAR", "resumo": "hold_escolha; sem alterar planos"},
+    {"job_id": "PT-20261225-085832-1FCD", "simbolo": "VVVUSDT", "lado": "SELL", "decisao": "ESTUDO", "resumo": "nao_execucao gate spread_acima_limite; sem alterar planos"},
+    {"job_id": "PT-20261225-085922-8CD6", "simbolo": "VVVUSDT", "lado": "SELL", "decisao": "IGNORAR", "resumo": "anti_spam plano_expirando; sem alterar planos"}
+  ]
+}
