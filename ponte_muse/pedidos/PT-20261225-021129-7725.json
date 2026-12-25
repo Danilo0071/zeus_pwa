@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-021129-7725",
+  "criado_em": "2026-12-25T02:11:29-03:00",
+  "criado_ts": 1798175489.1888871,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TAOUSDT #668 1798175489",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TAOUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: TAOUSDT (armar plano na zona atual): BUY DOGEUSDT preco_demo 0.05019 zona 0.0499-0.0501 dist +0.18%",
+  "dados": {
+    "preco": null,
+    "simbolo": "TAOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: TAOUSDT (armar plano na zona atual): BUY DOGEUSDT preco_demo 0.05019 zona 0.0499-0.0501 dist +0.18%",
+    "job_id": "PLANO-TAOUSDT-1798175480",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798175489,
+    "seq": 668
+  },
+  "chave_decisao": "dedupe:nao_execucao:TAOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
