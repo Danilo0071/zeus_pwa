@@ -1,0 +1,172 @@
+{
+  "job_id": "PT-20261225-051428-E9ED",
+  "criado_em": "2026-12-25T05:14:28-03:00",
+  "criado_ts": 1798186468.380828,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada AVAXUSDT BUY score+4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +4 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +3.02% | 0 cruz./24h | ATR 0.36% | vol x2.28): RSI15m=63.9, ATR15m=0.36%, momentum 2h=0.636%, tendência 1h=alta, funding=0.01% (custo ~0.001%/h contra BUY = 0.00 USDT/h = 0.00 R/h no tamanho normal).\nPlano: stop 1.20%, alvo 2.40% (RR 1:2), custo total estimado (taxas+funding) ~0.11%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance AVAXUSDT: preço=5.9960 | var24h=0.790% | máx24h=6.1120 | mín24h=5.8690 | vol24h=43332982 | Mark=5.99999260 | FundingRate=+0.0100%\nCandidatos elegíveis neste ciclo (escolhido o de maior score): AVAXUSDT +4, NEARUSDT +3\n📈 Vigia AVAX: spike volume (LONG) — padrão spike volume; RSI15m 62.2; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+2.87%, 0 cruz./24h); suporte 5.866 (+2.37%); resistência 6.122 (+1.95%). Score técnico +4/4.Leque atual: AVAXUSDT + NEARUSDT + VVVUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): VVVUSDT SHORT (-4/4, RSI 35.1, ATR 0.568%) | NEARUSDT LONG (+3/4, RSI 61.4, ATR 0.53%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): BUY +10.7040 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.7788 vol 3.18x funding +0.0100% RRliq 2.31x); BUY +3.4059 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 2.26 vol 1.46x funding +0.0100% RRliq 2.05x); BUY +3.0794 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.969 vol 1.21x funding +0.0100% RRliq 1.90x)\nAlertas NEGATIVOS (como NÃO agir): BUY -1.1614 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 47091 vol 1.42x funding +0.0100% RRliq 3.35x); SELL -6.3609 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 33.037 vol 1.19x funding +0.0050% RRliq 3.38x); SELL -6.8661 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.13668 vol 1.87x funding +0.0061% RRliq 3.38x)\nHistórico BUY: 35 trades, acerto 60%, média +1.0708 USDT\nPreço atual do AVAXUSDT: 5.993 | Saldo Demo: 4703.21 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "AVAXUSDT",
+    "lado": "BUY",
+    "score": 4,
+    "score_ajustado": 4,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": 1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 3.0236,
+    "limiar_cruz_24h": 0,
+    "limiar_atr_pct": 0.36,
+    "limiar_vol_x": 2.28,
+    "rsi": 63.9,
+    "atr_pct": 0.36,
+    "mom_2h_pct": 0.636,
+    "tendencia_1h": "alta",
+    "funding_pct": 0.01,
+    "ema200_1h": 5.8375,
+    "cruz_ema200": 0,
+    "vol_ratio": 2.28,
+    "stop_pct": 1.2,
+    "tp_alvo_pct": 2.4,
+    "custo_rt_pct": 0.11000000000000001,
+    "preco": 5.993,
+    "saldo_usdt": 4703.20569977,
+    "capital_disp": 4287.83718108,
+    "alavancagem_max": 2,
+    "abertas": [
+      {
+        "simbolo": "VVVUSDT",
+        "qtd": -25.94,
+        "entrada": 32.632,
+        "mark": 32.42839452,
+        "pnl_nr": 5.28152615,
+        "margem": 420.5962769244
+      }
+    ],
+    "leque": [
+      "AVAXUSDT",
+      "NEARUSDT",
+      "VVVUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "AVAXUSDT",
+          "motivo": "AVAX BUY 5.967 zona5.955066-5.978934 vol1,44 RRliq1,92 score+3 troca VVV sem plano; ON+AVAX longs POWER short",
+          "decidido_ts": 1798181075,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "NEARUSDT",
+          "motivo": "SELL score 100, var15m -0.84%, EMA9/21 1h e 4h abaixo, RSI15m 53.9, funding -0.014% e liquidez boa.",
+          "decidido_ts": 1798186040,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "VVVUSDT",
+          "motivo": "VVV SELL zona 32.615638-32.746362 stop 1.2 tp 4.5 margem 20 vol_min 1 expira 2026-12-25T05:52:37-03:00",
+          "decidido_ts": 1798183744,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "AVAXUSDT",
+        "NEARUSDT",
+        "VVVUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "Candidatos elegíveis neste ciclo (escolhido o de maior score): AVAXUSDT +4, NEARUSDT +3\n",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia AVAX: spike volume (LONG) — padrão spike volume; RSI15m 62.2; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+2.87%, 0 cruz./24h); suporte 5.866 (+2.37%); resistência 6.122 (+1.95%). Score técnico +4/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-25T05:14:22-03:00",
+      "ts_epoch": 1798186462,
+      "simbolo": "AVAXUSDT",
+      "padrao": "spike_volume",
+      "vela": null,
+      "direcao": "LONG",
+      "timeframes": {
+        "15m": {
+          "rsi": 62.2,
+          "ema9": 5.9741,
+          "ema21": 5.9668,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 5.9699,
+          "ema21": 5.948,
+          "tendencia": "alta"
+        },
+        "4h": {
+          "ema9": 5.9286,
+          "ema21": 5.8731,
+          "tendencia": "alta"
+        }
+      },
+      "score_tecnico": 4,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": 1,
+        "rsi": 1,
+        "mom2h": 1
+      },
+      "suporte": 5.866,
+      "resistencia": 6.122,
+      "dist_suporte_pct": 2.37,
+      "dist_resistencia_pct": 1.95,
+      "ema200_1h": 5.8372,
+      "ema200_dist_pct": 2.87,
+      "cruz_ema200_24h": 0,
+      "regime": "acima_ema200",
+      "vol_ratio": 6.31,
+      "funding_pct": 0.01,
+      "spread_pct": 0.0167,
+      "atr_15m_pct": 0.385,
+      "resumo": "padrão spike volume; RSI15m 62.2; 15m alta / 1h alta / 4h alta; EMA200 1h acima (+2.87%, 0 cruz./24h); suporte 5.866 (+2.37%); resistência 6.122 (+1.95%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": false,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): VVVUSDT SHORT (-4/4, RSI 35.1, ATR 0.568%) | NEARUSDT LONG (+3/4, RSI 61.4, ATR 0.53%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +10.7040 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.7788 vol 3.18x funding +0.0100% RRliq 2.31x); BUY +3.4059 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 2.26 vol 1.46x funding +0.0100% RRliq 2.05x); BUY +3.0794 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.969 vol 1.21x funding +0.0100% RRliq 1.90x)\nAlertas NEGATIVOS (como NÃO agir): BUY -1.1614 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 47091 vol 1.42x funding +0.0100% RRliq 3.35x); SELL -6.3609 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 33.037 vol 1.19x funding +0.0050% RRliq 3.38x); SELL -6.8661 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.13668 vol 1.87x funding +0.0061% RRliq 3.38x)\nHistórico BUY: 35 trades, acerto 60%, média +1.0708 USDT",
+    "dados_mercado": "Binance AVAXUSDT: preço=5.9960 | var24h=0.790% | máx24h=6.1120 | mín24h=5.8690 | vol24h=43332982 | Mark=5.99999260 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "entrada:AVAXUSDT:BUY:score+4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
