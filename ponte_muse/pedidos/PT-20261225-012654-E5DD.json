@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-012654-E5DD",
+  "criado_em": "2026-12-25T01:26:54-03:00",
+  "criado_ts": 1798172814.7695556,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ONUSDT #652 1798172814",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ONUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ONUSDT (armar plano na zona atual): SELL CYSUSDT preco_demo 0.0425 zona 0.0418162-0.0419838 dist +1.23% | SELL RVNUSDT preco_demo 0.000575 ",
+  "dados": {
+    "preco": null,
+    "simbolo": "ONUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ONUSDT (armar plano na zona atual): SELL CYSUSDT preco_demo 0.0425 zona 0.0418162-0.0419838 dist +1.23% | SELL RVNUSDT preco_demo 0.000575 zona 0.0005988-0.0006012 dist +4.14% | BUY ZROUSDT preco_demo 0.6557 zona 0.657183-0.659817 dist +0.23%",
+    "job_id": "PLANO-ONUSDT-1798172799",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798172814,
+    "seq": 652
+  },
+  "chave_decisao": "dedupe:nao_execucao:ONUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
