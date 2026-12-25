@@ -1,0 +1,9 @@
+{
+  "id": "PT-20261225-081247-A4E0",
+  "acao": "WAIT",
+  "veredito": "ESTUDO",
+  "decisao": "WAIT",
+  "texto": "ESTUDO registrado: evento_trade nao_exec RIVERUSDT SELL, validacao_ponte, plano auto sem ACEITAR arquivado; preco 1.242, zona 1.2344642-1.2431358, dist -0.0692%. Sem abertura de trade.",
+  "motivo": "IGNORAR (ESTUDO): evento_trade nao_exec RIVERUSDT SELL, validacao_ponte, plano auto sem ACEITAR arquivado; preco 1.242, zona 1.2344642-1.2431358, dist -0.0692%. Sem abertura de trade.",
+  "respondido_em": "2026-12-25T08:21:00-03:00"
+}
