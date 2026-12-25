@@ -1,0 +1,1 @@
+{"pedido_id": "PT-20261225-094038-0FCB", "resposta": "IGNORAR relato 1000PEPEUSDT nao_execucao: volume insuficiente 0.68x < 0.8x, sem entrada; nada a fazer.", "acao": "IGNORAR", "vaga": null, "motivo": "relato de nao_execucao, volume insuficiente, sem entrada", "destravar": false}
