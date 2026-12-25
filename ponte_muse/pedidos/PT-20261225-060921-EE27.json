@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261225-060921-EE27",
+  "criado_em": "2026-12-25T06:09:21-03:00",
+  "criado_ts": 1798189761.950881,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada XMRUSDT #771 1798189761",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, XMRUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 386.78 vol 1.65x funding +0.0100% RRliq 2.99x",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "lado": "SELL",
+    "preco_entrada": 386.78,
+    "qtd": 2.184,
+    "margem_usdt": 422.3638,
+    "score": -1,
+    "limiar": null,
+    "stop_pct": 1.37,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 386.78 vol 1.65x funding +0.0100% RRliq 2.99x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1798189761,
+    "seq": 771
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
