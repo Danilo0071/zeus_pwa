@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261225-174237-6932",
+  "criado_em": "2026-12-25T17:42:37-03:00",
+  "criado_ts": 1798231357.763491,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida AVAXUSDT #104 1798231357",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, AVAXUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido -0.3563); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "AVAXUSDT",
+    "lado": "SHORT",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido -0.3563); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -0.3562990000000002,
+    "preco_saida": 5.9,
+    "qtd": 143.0,
+    "evento": "saida",
+    "ts": 1798231357,
+    "seq": 104
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
