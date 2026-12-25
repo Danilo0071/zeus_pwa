@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-075322-F8A7",
+  "criado_em": "2026-12-25T07:53:22-03:00",
+  "criado_ts": 1798196002.107137,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DOGEUSDT #805 1798196002",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DOGEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOGEUSDT,ENAUSDT (armar plano na zona atual): SELL RIVERUSDT preco_demo 1.237 zona 1.24054-1.24926 dist +0.29%",
+  "dados": {
+    "preco": null,
+    "simbolo": "DOGEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOGEUSDT,ENAUSDT (armar plano na zona atual): SELL RIVERUSDT preco_demo 1.237 zona 1.24054-1.24926 dist +0.29%",
+    "job_id": "PLANO-DOGEUSDT-1798195983",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798196002,
+    "seq": 805
+  },
+  "chave_decisao": "dedupe:nao_execucao:DOGEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
