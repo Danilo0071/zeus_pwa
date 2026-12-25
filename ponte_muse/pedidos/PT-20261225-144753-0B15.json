@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-144753-0B15",
+  "criado_em": "2026-12-25T14:47:53-03:00",
+  "criado_ts": 1798220873.569314,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SOLUSDT #54 1798220873",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SOLUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY GRIFFAINUSDT preco_demo 0.00888 zona 0.0088822-0.0089178 dist +0.02%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SOLUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY GRIFFAINUSDT preco_demo 0.00888 zona 0.0088822-0.0089178 dist +0.02%",
+    "job_id": "PLANO-SOLUSDT-1798220852",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798220873,
+    "seq": 54
+  },
+  "chave_decisao": "dedupe:nao_execucao:SOLUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
