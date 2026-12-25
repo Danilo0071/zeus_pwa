@@ -1,0 +1,16 @@
+{
+  "id": "PT-20261225-051327-ACD4",
+  "tipo": "evento_trade",
+  "symbol": "AVAXUSDT",
+  "side": "LONG",
+  "verdict": "ESTUDO",
+  "reason": "escada_entrega AVAXUSDT LONG STEP_TRAILING_TP degrau 0, pico +8.07402%, trava +2.811399%, pnl marcado +3.11082708%; registrado para estudo, sem acao operacional",
+  "ts": "2026-12-25T05:21:00-03:00",
+  "resposta": {
+    "id": "PT-20261225-051327-ACD4",
+    "symbol": "AVAXUSDT",
+    "side": "LONG",
+    "verdict": "ESTUDO",
+    "reason": "escada_entrega AVAXUSDT LONG STEP_TRAILING_TP degrau 0, pico +8.07402%, trava +2.811399%, pnl marcado +3.11082708%; registrado para estudo, sem acao operacional"
+  }
+}
