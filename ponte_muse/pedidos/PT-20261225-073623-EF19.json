@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-073623-EF19",
+  "criado_em": "2026-12-25T07:36:23-03:00",
+  "criado_ts": 1798194983.7322545,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo XMRUSDT #797 1798194983",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, XMRUSDT): cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -4.850054832,
+    "stop_usdt": -6.0,
+    "r_usdt": 11.572767,
+    "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+    "pico_pnl": 4.194917,
+    "evento": "cerca_prejuizo",
+    "ts": 1798194983,
+    "seq": 797
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
