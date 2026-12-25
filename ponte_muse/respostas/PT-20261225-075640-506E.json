@@ -1,0 +1,9 @@
+{
+  "id": "PT-20261225-075640-506E",
+  "acao": "WAIT",
+  "veredito": "ESTUDO",
+  "decisao": "WAIT",
+  "texto": "ESTUDO registrado: vigia_sugestao GALAUSDT BUY score +4, var24h +7.48%, vol 1.63x, funding -0.0009%, RR 4.02 (stop 1.12%/TP 4.5%); candidato VVVUSDT SELL score -2. Sem abertura de trade.",
+  "motivo": "IGNORAR (ESTUDO): vigia_sugestao GALAUSDT BUY score +4, var24h +7.48%, vol 1.63x, funding -0.0009%, RR 4.02 (stop 1.12%/TP 4.5%); candidato VVVUSDT SELL score -2. Sem abertura de trade.",
+  "respondido_em": "2026-12-25T08:19:00-03:00"
+}
