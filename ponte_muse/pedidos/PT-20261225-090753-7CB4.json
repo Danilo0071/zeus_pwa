@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261225-090753-7CB4",
+  "criado_em": "2026-12-25T09:07:53-03:00",
+  "criado_ts": 1798200473.0535753,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada POWERUSDT #832 1798200473",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, POWERUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "POWERUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 15.788185152999999,
+    "stop_usdt": 14.087193,
+    "r_usdt": 14.087193,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 15.788185,
+    "evento": "escada",
+    "ts": 1798200473,
+    "seq": 832
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
