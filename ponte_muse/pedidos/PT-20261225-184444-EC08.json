@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-184444-EC08",
+  "criado_em": "2026-12-25T18:44:44-03:00",
+  "criado_ts": 1798235084.9563417,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao CHILLGUYUSDT #131 1798235084",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, CHILLGUYUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: BUY CHILLGUYUSDT preco_demo 0.0074 zona 0.0072854-0.0073146 dist +1.17% | SELL NEARUSDT preco_demo 2.25 zona 2.21456-2.22344 dist +1.19% | BUY ETHUSDT preco",
+  "dados": {
+    "preco": null,
+    "simbolo": "CHILLGUYUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: BUY CHILLGUYUSDT preco_demo 0.0074 zona 0.0072854-0.0073146 dist +1.17% | SELL NEARUSDT preco_demo 2.25 zona 2.21456-2.22344 dist +1.19% | BUY ETHUSDT preco_demo 1587.71 zona 1580.88-1587.22 dist +0.03%",
+    "job_id": "PLANO-CHILLGUYUSDT-1798235067",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798235084,
+    "seq": 131
+  },
+  "chave_decisao": "dedupe:nao_execucao:CHILLGUYUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
