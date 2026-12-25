@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261225-091439-3DF2",
+  "criado_em": "2026-12-25T09:14:39-03:00",
+  "criado_ts": 1798200879.6143138,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega POWERUSDT #837 1798200879",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, POWERUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "POWERUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 20.516072,
+    "trava_stop_usdt": 14.087193,
+    "pnl_marcado_liquido_posicao_usdt": 14.066076360088,
+    "buffer_entrega_usdt": 0.31883,
+    "devolucao_pico_usdt": 6.449996,
+    "divergencia_trava_usdt": -0.021117,
+    "degrau": 1,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798200879,
+    "seq": 837
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
