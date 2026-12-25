@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-043353-8349",
+  "criado_em": "2026-12-25T04:33:53-03:00",
+  "criado_ts": 1798184033.2122586,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo POWERUSDT #725 1798184033",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, POWERUSDT): cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+  "dados": {
+    "simbolo": "POWERUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -5.218995714768,
+    "stop_usdt": -6.0,
+    "r_usdt": 10.172272,
+    "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+    "pico_pnl": 1.978933,
+    "evento": "cerca_prejuizo",
+    "ts": 1798184033,
+    "seq": 725
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
