@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-201520-8867",
+  "criado_em": "2026-12-25T20:15:20-03:00",
+  "criado_ts": 1798240520.243887,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao GRIFFAINUSDT #162 1798240520",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, GRIFFAINUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: GRIFFAINUSDT (armar plano na zona atual): SELL ESPORTSUSDT preco_demo 0.00685 zona 0.0067864-0.0068136 dist +0.53% | BUY 1000PEPEUSDT preco",
+  "dados": {
+    "preco": null,
+    "simbolo": "GRIFFAINUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: GRIFFAINUSDT (armar plano na zona atual): SELL ESPORTSUSDT preco_demo 0.00685 zona 0.0067864-0.0068136 dist +0.53% | BUY 1000PEPEUSDT preco_demo 0.0039523 zona 0.0038922-0.0039078 dist +1.14% | SELL AVAXUSDT preco_demo 5.929 zona 5.8902-5.9138 dist +0.26% | BUY AAVEUSDT preco_demo 95.75 zona 95.0196-95.4004 dist +0.37%",
+    "job_id": "PLANO-GRIFFAINUSDT-1798240491",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798240520,
+    "seq": 162
+  },
+  "chave_decisao": "dedupe:nao_execucao:GRIFFAINUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
