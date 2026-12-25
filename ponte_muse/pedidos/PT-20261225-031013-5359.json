@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261225-031013-5359",
+  "criado_em": "2026-12-25T03:10:13-03:00",
+  "criado_ts": 1798179013.4432192,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida NEARUSDT #687 1798179013",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, NEARUSDT): STEP_TRAILING_TP — degrau 0 travado em +2.82 USDT líquidos (pnl líquido +3.1225, pico +7.2795, buffer entrega 0.4724)",
+  "dados": {
+    "simbolo": "NEARUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +2.82 USDT líquidos (pnl líquido +3.1225, pico +7.2795, buffer entrega 0.4724)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.1224548,
+    "preco_saida": 2.271,
+    "qtd": 416.0,
+    "evento": "saida",
+    "ts": 1798179013,
+    "seq": 687
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
