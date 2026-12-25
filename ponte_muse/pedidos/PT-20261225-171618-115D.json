@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-171618-115D",
+  "criado_em": "2026-12-25T17:16:18-03:00",
+  "criado_ts": 1798229778.4966025,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao MONUSDT #90 1798229778",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, MONUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY MONUSDT preco_demo 0.00881 zona 0.00882-0.0089 dist +0.11% | BUY BLESSUSDT preco_demo 0.00928 zona 0.0093812-0.0094188 dist +1.09%",
+  "dados": {
+    "preco": null,
+    "simbolo": "MONUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY MONUSDT preco_demo 0.00881 zona 0.00882-0.0089 dist +0.11% | BUY BLESSUSDT preco_demo 0.00928 zona 0.0093812-0.0094188 dist +1.09%",
+    "job_id": "PLANO-MONUSDT-1798229760",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798229778,
+    "seq": 90
+  },
+  "chave_decisao": "dedupe:nao_execucao:MONUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
