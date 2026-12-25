@@ -1,0 +1,16 @@
+{
+  "id": "PT-20261225-051333-7809",
+  "tipo": "evento_trade",
+  "symbol": "AVAXUSDT",
+  "side": "LONG",
+  "verdict": "ESTUDO",
+  "reason": "saida AVAXUSDT LONG STEP_TRAILING_TP degrau 0, preco_saida 5.996, pnl_liquido +3.1108%, pico +8.0740%; registrado para estudo, sem acao operacional",
+  "ts": "2026-12-25T05:22:00-03:00",
+  "resposta": {
+    "id": "PT-20261225-051333-7809",
+    "symbol": "AVAXUSDT",
+    "side": "LONG",
+    "verdict": "ESTUDO",
+    "reason": "saida AVAXUSDT LONG STEP_TRAILING_TP degrau 0, preco_saida 5.996, pnl_liquido +3.1108%, pico +8.0740%; registrado para estudo, sem acao operacional"
+  }
+}
