@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-190914-C75C",
+  "criado_em": "2026-12-25T19:09:14-03:00",
+  "criado_ts": 1798236554.1536112,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ETHUSDT #140 1798236554",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ETHUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: BUY ETHUSDT preco_demo 1600.68 zona 1580.88-1587.22 dist +0.85% | SELL ESPORTSUSDT preco_demo 0.00693 zona 0.0067864-0.0068136 dist +1.71% | BUY GRIFFAINUSD",
+  "dados": {
+    "preco": null,
+    "simbolo": "ETHUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: BUY ETHUSDT preco_demo 1600.68 zona 1580.88-1587.22 dist +0.85% | SELL ESPORTSUSDT preco_demo 0.00693 zona 0.0067864-0.0068136 dist +1.71% | BUY GRIFFAINUSDT preco_demo 0.00898 zona 0.008982-0.009018 dist +0.02%",
+    "job_id": "PLANO-ETHUSDT-1798236531",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798236554,
+    "seq": 140
+  },
+  "chave_decisao": "dedupe:nao_execucao:ETHUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
