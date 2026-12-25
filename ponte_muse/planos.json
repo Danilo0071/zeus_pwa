@@ -1,1 +1,1 @@
-{"planos":[{"par":"POWERUSDT","lado":"SELL","zona_min":0.1348298,"zona_max":0.1353702,"stop_pct":2.16,"tp_pct":4.5,"margem_pct":20,"vol_min":1,"expira_em":"2026-12-25T09:14:04-03:00"}]}
+{"planos":[{"par":"POWERUSDT","lado":"SELL","zona_min":0.1348298,"zona_max":0.1353702,"stop_pct":2.16,"tp_pct":4.5,"margem_pct":20,"vol_min":1,"expira_em":"2026-12-25T09:14:04-03:00"},{"par":"ENAUSDT","lado":"BUY","zona_min":0.1318,"zona_max":0.1324,"stop_pct":1.2,"tp_pct":2.6,"margem_pct":20,"vol_min":1,"expira_em":"2026-12-25T09:30:00-03:00"}]}
