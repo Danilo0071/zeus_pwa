@@ -1,0 +1,16 @@
+{
+  "id": "PT-20261225-051428-E9ED",
+  "tipo": "evento_trade",
+  "symbol": "AVAXUSDT",
+  "side": "BUY",
+  "verdict": "ESTUDO",
+  "reason": "entrada AVAXUSDT BUY score +4 (limiar +1), preco 5.993, stop 1.2%, tp 2.4%, RSI 63.9; registrado para estudo, sem acao operacional",
+  "ts": "2026-12-25T05:23:00-03:00",
+  "resposta": {
+    "id": "PT-20261225-051428-E9ED",
+    "symbol": "AVAXUSDT",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "entrada AVAXUSDT BUY score +4 (limiar +1), preco 5.993, stop 1.2%, tp 2.4%, RSI 63.9; registrado para estudo, sem acao operacional"
+  }
+}
