@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-042824-354B",
+  "criado_em": "2026-12-25T04:28:24-03:00",
+  "criado_ts": 1798183704.915919,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo AVAXUSDT #721 1798183704",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, AVAXUSDT): cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+  "dados": {
+    "simbolo": "AVAXUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -5.239084149884,
+    "stop_usdt": -6.0,
+    "r_usdt": 11.245596,
+    "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+    "pico_pnl": 0.381165,
+    "evento": "cerca_prejuizo",
+    "ts": 1798183704,
+    "seq": 721
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
