@@ -1,0 +1,9 @@
+{
+  "id": "PT-20261225-080552-7204",
+  "acao": "WAIT",
+  "veredito": "ESTUDO",
+  "decisao": "WAIT",
+  "texto": "ESTUDO registrado: entrada_solicitada POWERUSDT SELL preco 0.13528, var24h -10.27%, vol 5.88x, funding +0.0316%, score -2, RR 1.95 (stop 2.16%/TP 4.5%). Sem abertura de trade.",
+  "motivo": "IGNORAR (ESTUDO): entrada_solicitada POWERUSDT SELL preco 0.13528, var24h -10.27%, vol 5.88x, funding +0.0316%, score -2, RR 1.95 (stop 2.16%/TP 4.5%). Sem abertura de trade.",
+  "respondido_em": "2026-12-25T08:21:00-03:00"
+}
