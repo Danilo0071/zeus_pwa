@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-145303-C2D0",
+  "criado_em": "2026-12-25T14:53:03-03:00",
+  "criado_ts": 1798221183.8737178,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AVAXUSDT #56 1798221183",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AVAXUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY GRIFFAINUSDT preco_demo 0.00893 zona 0.0088822-0.0089178 dist +0.14%",
+  "dados": {
+    "preco": null,
+    "simbolo": "AVAXUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY GRIFFAINUSDT preco_demo 0.00893 zona 0.0088822-0.0089178 dist +0.14%",
+    "job_id": "PLANO-AVAXUSDT-1798221168",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798221183,
+    "seq": 56
+  },
+  "chave_decisao": "dedupe:nao_execucao:AVAXUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
