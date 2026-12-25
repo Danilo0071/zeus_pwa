@@ -1,0 +1,16 @@
+{
+  "id": "PT-20261225-051537-90E3",
+  "tipo": "evento_trade",
+  "symbol": "NEARUSDT",
+  "side": "BUY",
+  "verdict": "ESTUDO",
+  "reason": "entrada NEARUSDT BUY score +4 (limiar +1), preco 2.276, stop 1.2%, tp 2.4%, RSI 61.4; registrado para estudo, sem acao operacional",
+  "ts": "2026-12-25T05:23:00-03:00",
+  "resposta": {
+    "id": "PT-20261225-051537-90E3",
+    "symbol": "NEARUSDT",
+    "side": "BUY",
+    "verdict": "ESTUDO",
+    "reason": "entrada NEARUSDT BUY score +4 (limiar +1), preco 2.276, stop 1.2%, tp 2.4%, RSI 61.4; registrado para estudo, sem acao operacional"
+  }
+}
