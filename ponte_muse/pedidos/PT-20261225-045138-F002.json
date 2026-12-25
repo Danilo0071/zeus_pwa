@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261225-045138-F002",
+  "criado_em": "2026-12-25T04:51:38-03:00",
+  "criado_ts": 1798185098.1810966,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven AVAXUSDT #737 1798185098",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, AVAXUSDT): ",
+  "dados": {
+    "simbolo": "AVAXUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 6.970549,
+    "stop_usdt": 2.811399,
+    "r_usdt": 11.245596,
+    "pico_pnl": 6.970549,
+    "evento": "breakeven",
+    "ts": 1798185098,
+    "seq": 737
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
