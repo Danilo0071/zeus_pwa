@@ -1,0 +1,9 @@
+{
+  "id": "PT-20261225-075852-2A8F",
+  "acao": "WAIT",
+  "veredito": "ESTUDO",
+  "decisao": "WAIT",
+  "texto": "ESTUDO registrado: evento_trade nao_exec XMRUSDT plano #808, nenhum plano na zona, vagas 3/3, leque sem plano XMRUSDT/ENAUSDT; candidato POWERUSDT SELL 0.13624, zona 0.13483-0.13537, dist +0.64%. Sem abertura de trade.",
+  "motivo": "IGNORAR (ESTUDO): evento_trade nao_exec XMRUSDT plano #808, nenhum plano na zona, vagas 3/3, leque sem plano XMRUSDT/ENAUSDT; candidato POWERUSDT SELL 0.13624, zona 0.13483-0.13537, dist +0.64%. Sem abertura de trade.",
+  "respondido_em": "2026-12-25T08:20:00-03:00"
+}
