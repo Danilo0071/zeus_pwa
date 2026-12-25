@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-014033-BBFF",
+  "criado_em": "2026-12-25T01:40:33-03:00",
+  "criado_ts": 1798173633.7988052,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao CYSUSDT #657 1798173633",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, CYSUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL CYSUSDT preco_demo 0.0423 zona 0.0418162-0.0419838 dist +0.75% | SELL RVNUSDT preco_demo 0.000573 zona 0.0005988-0.0006012 dist +4.50% | BUY DOGEUSDT p",
+  "dados": {
+    "preco": null,
+    "simbolo": "CYSUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL CYSUSDT preco_demo 0.0423 zona 0.0418162-0.0419838 dist +0.75% | SELL RVNUSDT preco_demo 0.000573 zona 0.0005988-0.0006012 dist +4.50% | BUY DOGEUSDT preco_demo 0.05013 zona 0.0499-0.0501 dist +0.06%",
+    "job_id": "PLANO-CYSUSDT-1798173620",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798173633,
+    "seq": 657
+  },
+  "chave_decisao": "dedupe:nao_execucao:CYSUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
