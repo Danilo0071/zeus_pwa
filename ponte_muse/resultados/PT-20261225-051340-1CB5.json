@@ -1,0 +1,16 @@
+{
+  "id": "PT-20261225-051340-1CB5",
+  "tipo": "vigia_trade",
+  "symbol": "POWERUSDT",
+  "side": "SELL",
+  "verdict": "ESTUDO",
+  "reason": "vigia POWERUSDT SELL candidato_forte score -4, variacao -6.92%, vol_rel 3.26, RR 3.29; registrado para estudo, sem acao operacional",
+  "ts": "2026-12-25T05:22:00-03:00",
+  "resposta": {
+    "id": "PT-20261225-051340-1CB5",
+    "symbol": "POWERUSDT",
+    "side": "SELL",
+    "verdict": "ESTUDO",
+    "reason": "vigia POWERUSDT SELL candidato_forte score -4, variacao -6.92%, vol_rel 3.26, RR 3.29; registrado para estudo, sem acao operacional"
+  }
+}
