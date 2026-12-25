@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-190331-CEC2",
+  "criado_em": "2026-12-25T19:03:31-03:00",
+  "criado_ts": 1798236211.7365813,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NEARUSDT #138 1798236211",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NEARUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: SELL NEARUSDT preco_demo 2.246 zona 2.21456-2.22344 dist +1.01% | BUY ETHUSDT preco_demo 1588.61 zona 1580.88-1587.22 dist +0.09% | SELL ESPORTSUSDT preco_d",
+  "dados": {
+    "preco": null,
+    "simbolo": "NEARUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: SELL NEARUSDT preco_demo 2.246 zona 2.21456-2.22344 dist +1.01% | BUY ETHUSDT preco_demo 1588.61 zona 1580.88-1587.22 dist +0.09% | SELL ESPORTSUSDT preco_demo 0.00694 zona 0.0067864-0.0068136 dist +1.86%",
+    "job_id": "PLANO-NEARUSDT-1798236189",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798236211,
+    "seq": 138
+  },
+  "chave_decisao": "dedupe:nao_execucao:NEARUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
