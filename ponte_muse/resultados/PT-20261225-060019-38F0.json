@@ -1,0 +1,18 @@
+{
+  "job_id": "PT-20261225-060019-38F0",
+  "status": "pronto",
+  "veredito": {
+    "acao": "ACEITAR",
+    "vaga": {
+      "par": "XMRUSDT",
+      "motivo": "Plano SELL armado: preco 386.6 dentro da zona 385.248-386.792, com funding de 0.0100%/8h."
+    },
+    "destravar": false
+  },
+  "arquivo": null,
+  "mime": null,
+  "texto": "",
+  "erro": null,
+  "versao_protocolo": 1,
+  "concluido_em": "2026-12-25T06:05:00-03:00"
+}
