@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-004031-9FCC",
+  "criado_em": "2026-12-25T00:40:31-03:00",
+  "criado_ts": 1798170031.4451003,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZROUSDT #637 1798170031",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZROUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: BUY ZROUSDT preco_demo 0.6619 zona 0.654289-0.656911 dist +0.76% | SELL CYSUSDT preco_demo 0.0422 zona 0.0418162-0.0419838 dist +0.51% | BUY ONUSDT preco_de",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZROUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: BUY ZROUSDT preco_demo 0.6619 zona 0.654289-0.656911 dist +0.76% | SELL CYSUSDT preco_demo 0.0422 zona 0.0418162-0.0419838 dist +0.51% | BUY ONUSDT preco_demo 0.06946 zona 0.0696604-0.0699396 dist +0.29%",
+    "job_id": "PLANO-ZROUSDT-1798170012",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798170031,
+    "seq": 637
+  },
+  "chave_decisao": "dedupe:nao_execucao:ZROUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
