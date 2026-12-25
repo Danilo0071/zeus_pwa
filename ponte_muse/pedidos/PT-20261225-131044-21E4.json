@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-131044-21E4",
+  "criado_em": "2026-12-25T13:10:44-03:00",
+  "criado_ts": 1798215044.3737106,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BRUSDT #23 1798215044",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BRUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BRUSDT (armar plano na zona atual): SELL FORMUSDT preco_demo 0.1207 zona 0.121057-0.121543 dist +0.30% | BUY IDOLUSDT preco_demo 0.02573 zo",
+  "dados": {
+    "preco": null,
+    "simbolo": "BRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BRUSDT (armar plano na zona atual): SELL FORMUSDT preco_demo 0.1207 zona 0.121057-0.121543 dist +0.30% | BUY IDOLUSDT preco_demo 0.02573 zona 0.0255488-0.0256512 dist +0.31% | SELL ENAUSDT preco_demo 0.1276 zona 0.127744-0.128256 dist +0.11%",
+    "job_id": "PLANO-BRUSDT-1798215019",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798215044,
+    "seq": 23
+  },
+  "chave_decisao": "dedupe:nao_execucao:BRUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
