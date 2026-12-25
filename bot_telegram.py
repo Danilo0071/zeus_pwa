@@ -152,6 +152,8 @@ MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em
 MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # teto da perda LÍQUIDA por trade: 0,40% do notional (0 desliga)
 BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "0.60"))   # lucro líquido que arma a trava de empate (0 desliga)
 BE_STOP_USDT = float(os.getenv("BE_STOP_USDT", "-0.30"))        # stop líquido depois de armada a trava de empate
+CERCA_GATILHO_USDT = 4.80   # Danilo 25/12: cerca prejuízo — pnl líquido <= -4,80 aperta o stop
+CERCA_STOP_MAX_USDT = 6.00  # Danilo 25/12: stop líquido máximo -6,00 por posição (sem remover teto 0,40%)
 
 # ---- Agentes (supervisor + auditor) ----
 HISTORICO_ARQUIVO = os.getenv("HISTORICO_ARQUIVO", "historico_zeus.json")
@@ -2328,6 +2330,18 @@ def avaliar_degraus(pnl_liquido, stop_liquido_atual, ultimo_degrau_armado):
     return stop_liquido_atual, ultimo_degrau_armado
 
 
+def aplicar_cerca_prejuizo(pnl_liquido, stop_liquido_atual):
+    """Cerca prejuízo (Danilo 25/12): gatilho pnl líquido <= -US$4,80 aperta e o
+    stop líquido nunca fica abaixo de -US$6,00 por posição. Nunca afrouxa stop
+    já mais alto (degrau/BE). Retorna (stop_novo, apertou)."""
+    piso = -CERCA_STOP_MAX_USDT
+    if stop_liquido_atual >= piso:
+        return stop_liquido_atual, False
+    # stop máximo -6 vale desde o nascimento; o gatilho -4,80 é o ponto em
+    # que a cerca é declarada ativa no log/Telegram.
+    return piso, pnl_liquido <= -CERCA_GATILHO_USDT
+
+
 def decidir_saida_degraus(pnl_liquido, stop_liquido_atual):
     """Código do motivo de saída (ou None): QUICK_TP, STEP_TRAILING_TP (stop > 0), BREAKEVEN_STOP (trava de empate)
     ou STOP_LOSS."""
@@ -2367,6 +2381,11 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             teto = abs(pos["qtd"]) * pos["entrada"] * MAX_PERDA_NOTIONAL_PCT / 100.0
             if stop_novo < -teto:
                 stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
+        stop_cerca, cerca_ativa = aplicar_cerca_prejuizo(pnl, stop_novo)
+        if stop_cerca != stop_novo:
+            stop_novo = stop_cerca
+            titulo = ("cerca prejuízo ativa (gatilho -4,80): stop máximo -6,00"
+                      if cerca_ativa else "stop limitado à cerca prejuízo -6,00")
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= BE_GATILHO_USDT and stop_novo < BE_STOP_USDT):
             stop_novo, titulo = BE_STOP_USDT, "trava de empate armada"
         if ult_novo != ult or stop_novo != stop:
