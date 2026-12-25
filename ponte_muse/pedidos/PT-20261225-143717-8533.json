@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-143717-8533",
+  "criado_em": "2026-12-25T14:37:17-03:00",
+  "criado_ts": 1798220237.1761782,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao STRKUSDT #50 1798220237",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, STRKUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: STRKUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "STRKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: STRKUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-STRKUSDT-1798220223",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798220237,
+    "seq": 50
+  },
+  "chave_decisao": "dedupe:nao_execucao:STRKUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
