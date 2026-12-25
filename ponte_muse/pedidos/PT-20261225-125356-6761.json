@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-125356-6761",
+  "criado_em": "2026-12-25T12:53:56-03:00",
+  "criado_ts": 1798214036.9965472,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PUMPUSDT #17 1798214036",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PUMPUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: SELL PUMPUSDT preco_demo 0 zona 0.00203654-0.0020447 dist +999.00% | SELL FORMUSDT preco_demo 0.1205 zona 0.121057-0.121543 dist +0.46% | SELL BRUSDT preco_",
+  "dados": {
+    "preco": null,
+    "simbolo": "PUMPUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: SELL PUMPUSDT preco_demo 0 zona 0.00203654-0.0020447 dist +999.00% | SELL FORMUSDT preco_demo 0.1205 zona 0.121057-0.121543 dist +0.46% | SELL BRUSDT preco_demo 0.32547 zona 0.327344-0.328656 dist +0.58% | BUY IDOLUSDT preco_demo 0.02571 zona 0.0255488-0.0256512 dist +0.23%",
+    "job_id": "PLANO-PUMPUSDT-1798214006",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798214036,
+    "seq": 17
+  },
+  "chave_decisao": "dedupe:nao_execucao:PUMPUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
