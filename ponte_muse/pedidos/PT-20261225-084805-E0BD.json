@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-084805-E0BD",
+  "criado_em": "2026-12-25T08:48:05-03:00",
+  "criado_ts": 1798199285.6660903,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XMRUSDT #824 1798199285",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XMRUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: XMRUSDT,ENAUSDT (armar plano na zona atual): BUY 1000PEPEUSDT preco_demo 0.0040246 zona 0.003992-0.004008 dist +0.41% | SELL VVVUSDT preco_",
+  "dados": {
+    "preco": null,
+    "simbolo": "XMRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: XMRUSDT,ENAUSDT (armar plano na zona atual): BUY 1000PEPEUSDT preco_demo 0.0040246 zona 0.003992-0.004008 dist +0.41% | SELL VVVUSDT preco_demo 32.741 zona 32.5538-32.6842 dist +0.17%",
+    "job_id": "PLANO-XMRUSDT-1798199267",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798199285,
+    "seq": 824
+  },
+  "chave_decisao": "dedupe:nao_execucao:XMRUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
