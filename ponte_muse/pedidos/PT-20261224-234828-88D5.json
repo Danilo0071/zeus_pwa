@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261224-234828-88D5",
+  "criado_em": "2026-12-24T23:48:28-03:00",
+  "criado_ts": 1798166908.419167,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XRPUSDT #613 1798166908",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XRPUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: XRPUSDT (armar plano na zona atual): BUY ONUSDT preco_demo 0.06966 zona 0.0699598-0.0702402 dist +0.43%",
+  "dados": {
+    "preco": null,
+    "simbolo": "XRPUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: XRPUSDT (armar plano na zona atual): BUY ONUSDT preco_demo 0.06966 zona 0.0699598-0.0702402 dist +0.43%",
+    "job_id": "PLANO-XRPUSDT-1798166897",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798166908,
+    "seq": 613
+  },
+  "chave_decisao": "dedupe:nao_execucao:XRPUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
