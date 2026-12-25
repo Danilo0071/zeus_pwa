@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261225-175407-5035",
+  "criado_em": "2026-12-25T17:54:07-03:00",
+  "criado_ts": 1798232047.1855638,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada SUIUSDT #113 1798232047",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, SUIUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.5798 vol 1.58x funding -0.0033% RRliq 3.37x",
+  "dados": {
+    "simbolo": "SUIUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.5798,
+    "qtd": 1626.9,
+    "margem_usdt": 471.6383,
+    "score": -3,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.5798 vol 1.58x funding -0.0033% RRliq 3.37x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1798232047,
+    "seq": 113
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
