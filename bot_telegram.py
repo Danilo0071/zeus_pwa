@@ -146,7 +146,9 @@ MAX_CAPITAL_PCT = 0.10          # margem máxima por trade: 10% do capital dispo
 INTERVALO_VIGILIA_SEG = 3       # com posição aberta (API leve, sem LLM)
 INTERVALO_VARREDURA_SEG = 20    # sem posição (sinais locais/cache)
 STEP_SIZE_USDT = 1.00
-STEP_BUFFER_USDT = 0.10         # degrau N arma quando pnl_liquido >= N*STEP + BUFFER; o stop sobe para N*STEP
+STEP_BUFFER_USDT = 0.10         # legado (escada discreta substituida 25/12, Danilo Sim)
+TRAILING_DISTANCIA_USDT = 2.00  # Danilo 25/12: trailing continuo, stop = pico liquido - 2,00
+TRAILING_ARMA_USDT = 3.00       # Danilo 25/12: trailing so arma com pnl liquido >= +3,00
 QUICK_TP_CAP_USDT = float(os.getenv("QUICK_TP_CAP_USDT", "0"))  # 0 = SEM teto: o stop continua subindo degrau a degrau (5, 6, 7...)
 MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em USDT)
 MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # teto da perda LÍQUIDA por trade: 0,40% do notional (0 desliga)
@@ -2321,13 +2323,15 @@ def calcular_pnl_liquido(pos, simbolo, est=None):
     return pnl, {"pnl_nr": pos["pnl_nr"], "taxa_entrada": taxa_ent, "taxa_saida_est": taxa_saida, "funding": funding}
 
 
-def avaliar_degraus(pnl_liquido, stop_liquido_atual, ultimo_degrau_armado):
-    """Para o maior N >= 1 com pnl_liquido >= N*STEP + BUFFER e N > ultimo_degrau_armado: arma o degrau N e sobe o
-    stop para N*STEP (nunca recua). Retorna (stop_liquido_atual, ultimo_degrau_armado)."""
-    n = int(math.floor((pnl_liquido - STEP_BUFFER_USDT) / STEP_SIZE_USDT + 1e-9))
-    if n >= 1 and n > ultimo_degrau_armado:
-        return max(stop_liquido_atual, n * STEP_SIZE_USDT), n
-    return stop_liquido_atual, ultimo_degrau_armado
+def avaliar_degraus(pnl_liquido, stop_liquido_atual, ultimo_degrau_armado, pico_liquido=None):
+    """Trailing continuo (Danilo 25/12): arma so com pnl liquido >= +3,00;
+    depois stop = pico_liquido - 2,00, atualizado a cada tick, nunca recua.
+    ultimo_degrau_armado vira flag 1=trailing armado (TIMEOUT/BE intactos).
+    Retorna (stop, flag, pico_liquido)."""
+    pico = max(float(pico_liquido) if pico_liquido is not None else pnl_liquido, pnl_liquido)
+    if pico < TRAILING_ARMA_USDT:
+        return stop_liquido_atual, ultimo_degrau_armado, pico
+    return max(stop_liquido_atual, pico - TRAILING_DISTANCIA_USDT), 1, pico
 
 
 def aplicar_cerca_prejuizo(pnl_liquido, stop_liquido_atual):
@@ -2374,9 +2378,10 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         pnl, comp = calcular_pnl_liquido(pos, simbolo, est)
         stop = float(est.get(_k("stop_liquido_atual", simbolo)))
         ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
-        stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult)
+        pico_ant = est.get(_k("pico_liquido_usdt", simbolo))
+        stop_novo, ult_novo, pico_novo = avaliar_degraus(pnl, stop, ult, pico_ant)
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
-        titulo = f"degrau {ult_novo} armado"
+        titulo = "trailing continuo armado (pico-2,00)"
         if MAX_PERDA_NOTIONAL_PCT:  # teto de perda por trade (vale também para posição já aberta)
             teto = abs(pos["qtd"]) * pos["entrada"] * MAX_PERDA_NOTIONAL_PCT / 100.0
             if stop_novo < -teto:
@@ -2388,12 +2393,14 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                       if cerca_ativa else "stop limitado à cerca prejuízo -6,00")
         if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= BE_GATILHO_USDT and stop_novo < BE_STOP_USDT):
             stop_novo, titulo = BE_STOP_USDT, "trava de empate armada"
-        if ult_novo != ult or stop_novo != stop:
-            _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
+        if ult_novo != ult or stop_novo != stop or pico_ant is None or pico_novo != float(pico_ant):
+            _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo,
+                        pico_liquido_usdt=round(pico_novo, 6))
             msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
                    f"stop líquido em {stop_novo:+.2f} USDT")
             log(f"[Degraus] {msg}")
-            enviar_telegram(msg)
+            if ult_novo != ult or abs(stop_novo - stop) >= 0.50:
+                enviar_telegram(msg)
         _info_vigia[simbolo] = {
             "lado": lado, "qtd": abs(pos["qtd"]), "entrada": pos["entrada"], "mark": pos["mark"],
             "pnl_liquido": pnl, "stop_liquido_atual": stop_novo, "ultimo_degrau_armado": ult_novo,
@@ -2413,7 +2420,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             codigo = "TIMEOUT"
         if codigo:
             if codigo == "STEP_TRAILING_TP":
-                motivo = (f"STEP_TRAILING_TP — degrau {ult_novo} travado em {stop_novo:+.2f} USDT líquidos "
+                motivo = (f"STEP_TRAILING_TP — trailing pico {pico_novo:+.2f} -2,00 travado em {stop_novo:+.2f} USDT líquidos "
                           f"(pnl líquido {pnl:+.4f})")
             elif codigo == "BREAKEVEN_STOP":
                 motivo = (f"BREAKEVEN_STOP — trava de empate acionada (pnl líquido {pnl:+.4f}, "
@@ -2467,7 +2474,7 @@ def _processar_pos_fechamento(simbolo, decisao=None):
                                                 motivo, simbolo):
             break
 
-    mud = {"stop_liquido_atual": None, "ultimo_degrau_armado": 0, "taxa_entrada_usdt": None}
+    mud = {"stop_liquido_atual": None, "ultimo_degrau_armado": 0, "taxa_entrada_usdt": None, "pico_liquido_usdt": None}
     if str(motivo).startswith("STOP_LOSS"):
         mud["cooldown_ate"] = time.time() + COOLDOWN_APOS_STOP_SEG
         log(f"[Trade] STOP_LOSS: cooldown de {COOLDOWN_APOS_STOP_SEG}s antes de novas entradas.")
@@ -2992,6 +2999,7 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                     _k("stop_liquido_atual", simbolo): None,   # a vigília inicializa (stop inicial da estratégia)
                     _k("stop_liquido_inicial", simbolo): None,
                     _k("ultimo_degrau_armado", simbolo): 0,
+                    _k("pico_liquido_usdt", simbolo): None,
                     _k("taxa_entrada_usdt", simbolo): None,
                 })
             else:
@@ -4027,8 +4035,8 @@ def main():
     )
 
     log(
-        f"[Config] Proteção na Binance {'ligada' if PROTECAO_EXCHANGE else 'desligada'} | degraus {STEP_SIZE_USDT:.2f} USDT "
-        f"(+{STEP_BUFFER_USDT:.2f} de folga) | QUICK_TP {'sem teto' if not QUICK_TP_CAP_USDT else f'{QUICK_TP_CAP_USDT:.2f}'} | vigília {INTERVALO_VIGILIA_SEG}s / "
+        f"[Config] Proteção na Binance {'ligada' if PROTECAO_EXCHANGE else 'desligada'} | trailing pico-{TRAILING_DISTANCIA_USDT:.2f} USDT "
+        f"(arma >=+{TRAILING_ARMA_USDT:.2f}) | QUICK_TP {'sem teto' if not QUICK_TP_CAP_USDT else f'{QUICK_TP_CAP_USDT:.2f}'} | vigília {INTERVALO_VIGILIA_SEG}s / "
         f"varredura {INTERVALO_VARREDURA_SEG}s | cooldown só após STOP_LOSS ({COOLDOWN_APOS_STOP_SEG}s)"
     )
     if not TG_CHAT_ID:
