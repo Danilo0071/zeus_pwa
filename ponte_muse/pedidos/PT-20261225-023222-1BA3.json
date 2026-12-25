@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-023222-1BA3",
+  "criado_em": "2026-12-25T02:32:22-03:00",
+  "criado_ts": 1798176742.7760737,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TNSRUSDT #674 1798176742",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TNSRUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: TNSRUSDT (armar plano na zona atual): SELL TAOUSDT preco_demo 168.94 zona 167.654-168.326 dist +0.36% | BUY DOGEUSDT preco_demo 0.05041 zon",
+  "dados": {
+    "preco": null,
+    "simbolo": "TNSRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: TNSRUSDT (armar plano na zona atual): SELL TAOUSDT preco_demo 168.94 zona 167.654-168.326 dist +0.36% | BUY DOGEUSDT preco_demo 0.05041 zona 0.0500996-0.0503004 dist +0.22%",
+    "job_id": "PLANO-TNSRUSDT-1798176731",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798176742,
+    "seq": 674
+  },
+  "chave_decisao": "dedupe:nao_execucao:TNSRUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
