@@ -1,0 +1,15 @@
+{
+  "data": "2026-12-25",
+  "lote": "lote6_0640",
+  "status": "gravado",
+  "leitura_volta": "confirmada",
+  "quantidade": 6,
+  "respostas": [
+    {"pedido": "PT-20261225-062403-A808", "decisao": "ESTUDO", "simbolo": "ENAUSDT", "lado": "SELL"},
+    {"pedido": "PT-20261225-062829-B7AC", "decisao": "ESTUDO", "simbolo": "XMRUSDT", "lado": "SELL"},
+    {"pedido": "PT-20261225-063529-398C", "decisao": "ESTUDO", "simbolo": "SPKUSDT", "lado": "SELL"},
+    {"pedido": "PT-20261225-063545-80EC", "decisao": "ESTUDO", "simbolo": "HOLD 20%", "lado": "MOEDA null"},
+    {"pedido": "PT-20261225-063634-2D31", "decisao": "ESTUDO", "simbolo": "XMRUSDT", "lado": "SELL"},
+    {"pedido": "PT-20261225-063755-0B73", "decisao": "ESTUDO", "simbolo": "ENAUSDT", "lado": "SELL"}
+  ]
+}
