@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-051739-FB80",
+  "criado_em": "2026-12-25T05:17:39-03:00",
+  "criado_ts": 1798186659.4948032,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AVAXUSDT #750 1798186659",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AVAXUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: AVAXUSDT (armar plano na zona atual): SELL NEARUSDT preco_demo 2.277 zona 2.25149-2.26051 dist +0.73%",
+  "dados": {
+    "preco": null,
+    "simbolo": "AVAXUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: AVAXUSDT (armar plano na zona atual): SELL NEARUSDT preco_demo 2.277 zona 2.25149-2.26051 dist +0.73%",
+    "job_id": "PLANO-AVAXUSDT-1798186647",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798186659,
+    "seq": 750
+  },
+  "chave_decisao": "dedupe:nao_execucao:AVAXUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
