@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-182804-41F1",
+  "criado_em": "2026-12-25T18:28:04-03:00",
+  "criado_ts": 1798234084.4771461,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo SUIUSDT #124 1798234084",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, SUIUSDT): cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+  "dados": {
+    "simbolo": "SUIUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -6.0493103231923,
+    "stop_usdt": -6.0,
+    "r_usdt": 11.319319,
+    "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1798234084,
+    "seq": 124
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
