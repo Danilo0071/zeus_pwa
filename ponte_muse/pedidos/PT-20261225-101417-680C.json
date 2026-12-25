@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-101417-680C",
+  "criado_em": "2026-12-25T10:14:17-03:00",
+  "criado_ts": 1798204457.9155831,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao POWERUSDT #863 1798204457",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, POWERUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: POWERUSDT,VVVUSDT,ENAUSDT (armar plano na zona atual): SELL WLFIUSDT preco_demo 0.0068 zona 0.00687585-0.00692415 dist +1.12%",
+  "dados": {
+    "preco": null,
+    "simbolo": "POWERUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: POWERUSDT,VVVUSDT,ENAUSDT (armar plano na zona atual): SELL WLFIUSDT preco_demo 0.0068 zona 0.00687585-0.00692415 dist +1.12%",
+    "job_id": "PLANO-POWERUSDT-1798204441",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798204457,
+    "seq": 863
+  },
+  "chave_decisao": "dedupe:nao_execucao:POWERUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
