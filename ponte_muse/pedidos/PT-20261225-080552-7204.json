@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261225-080552-7204",
+  "criado_em": "2026-12-25T08:05:52-03:00",
+  "criado_ts": 1798196752.1287274,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada POWERUSDT #810 1798196752",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, POWERUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.13528 vol 5.88x funding +0.0316% RRliq 1.95x",
+  "dados": {
+    "simbolo": "POWERUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.13528,
+    "qtd": 4821.0,
+    "margem_usdt": 326.0924,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 2.16,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.13528 vol 5.88x funding +0.0316% RRliq 1.95x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 20.0,
+    "evento": "entrada",
+    "ts": 1798196752,
+    "seq": 810
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
