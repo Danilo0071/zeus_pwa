@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261224-224312-9C2E",
+  "criado_em": "2026-12-24T22:43:12-03:00",
+  "criado_ts": 1798162992.440874,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NMRUSDT #594 1798162992",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NMRUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NMRUSDT,FIGHTUSDT (armar plano na zona atual): SELL GRIFFAINUSDT preco_demo 0.00836 zona 0.00827095-0.00832905 dist +0.37%",
+  "dados": {
+    "preco": null,
+    "simbolo": "NMRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NMRUSDT,FIGHTUSDT (armar plano na zona atual): SELL GRIFFAINUSDT preco_demo 0.00836 zona 0.00827095-0.00832905 dist +0.37%",
+    "job_id": "PLANO-NMRUSDT-1798162980",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798162992,
+    "seq": 594
+  },
+  "chave_decisao": "dedupe:nao_execucao:NMRUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
