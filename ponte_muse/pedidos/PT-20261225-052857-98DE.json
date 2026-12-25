@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261225-052857-98DE",
+  "criado_em": "2026-12-25T05:28:57-03:00",
+  "criado_ts": 1798187337.1623793,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -11.00 USDT = bruto -1.55 + taxas/funding -9.45\nAcerto 35% | ganho médio +5.39 | perda média -3.75\nPara empatar com esse payoff, o acerto precisa ser 41%\nTaxa média por trade 0.47 USDT | bruto médio por trade -0.08 USDT\nPor par/lado (pior → melhor): VVVUSDT SHORT: 2 trades, -13.59 | DOGEUSDT LONG: 1 trades, -8.31 | POWERUSDT SHORT: 1 trades, -6.87 | GPSUSDT SHORT: 1 trades, -6.17 | DOGEUSDT SHORT: 1 trades, -1.99 | SOLUSDT LONG: 1 trades, -1.89 | BEATUSDT LONG: 1 trades, -1.86 | INJUSDT SHORT: 1 trades, -1.84 | ETHUSDT LONG: 1 trades, -1.68 | BNBUSDT LONG: 1 trades, -1.57 | BTCUSDT LONG: 1 trades, -1.16 | NEARUSDT LONG: 2 trades, +1.57 | ETHUSDT SHORT: 1 trades, +2.00 | AVAXUSDT LONG: 1 trades, +3.08 | XRPUSDT LONG: 2 trades, +11.88 | ONDOUSDT LONG: 2 trades, +17.39\nPor tipo de saída: Fechamento 1x -1.16 | STEP_TRAILING_TP 23x +70.10 | STOP_LOSS 15x -57.09 | TIMEOUT 1x -1.57\nRegimes que mais perdem: POWERUSDT (5 trades, -11.59) | volume baixo (<1.0) (20 trades, -33.32)\nRegimes que mais pagam: XRPUSDT (5 trades, +13.14) | SOLUSDT (8 trades, +17.19)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=57, média -0.00; |score|>=3: n=116, média +0.24; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido -11.00 USDT = bruto -1.55 + taxas/funding -9.45\nAcerto 35% | ganho médio +5.39 | perda média -3.75\nPara empatar com esse payoff, o acerto precisa ser 41%\nTaxa média por trade 0.47 USDT | bruto médio por trade -0.08 USDT\nPor par/lado (pior → melhor): VVVUSDT SHORT: 2 trades, -13.59 | DOGEUSDT LONG: 1 trades, -8.31 | POWERUSDT SHORT: 1 trades, -6.87 | GPSUSDT SHORT: 1 trades, -6.17 | DOGEUSDT SHORT: 1 trades, -1.99 | SOLUSDT LONG: 1 trades, -1.89 | BEATUSDT LONG: 1 trades, -1.86 | INJUSDT SHORT: 1 trades, -1.84 | ETHUSDT LONG: 1 trades, -1.68 | BNBUSDT LONG: 1 trades, -1.57 | BTCUSDT LONG: 1 trades, -1.16 | NEARUSDT LONG: 2 trades, +1.57 | ETHUSDT SHORT: 1 trades, +2.00 | AVAXUSDT LONG: 1 trades, +3.08 | XRPUSDT LONG: 2 trades, +11.88 | ONDOUSDT LONG: 2 trades, +17.39\nPor tipo de saída: Fechamento 1x -1.16 | STEP_TRAILING_TP 23x +70.10 | STOP_LOSS 15x -57.09 | TIMEOUT 1x -1.57\nRegimes que mais perdem: POWERUSDT (5 trades, -11.59) | volume baixo (<1.0) (20 trades, -33.32)\nRegimes que mais pagam: XRPUSDT (5 trades, +13.14) | SOLUSDT (8 trades, +17.19)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=57, média -0.00; |score|>=3: n=116, média +0.24; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:ace386400758",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
