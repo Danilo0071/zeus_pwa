@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261225-002659-6F5E",
+  "criado_em": "2026-12-25T00:26:59-03:00",
+  "criado_ts": 1798169219.454904,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop VVVUSDT #631 1798169219",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, VVVUSDT): STOP_LOSS — pnl líquido -6.1544 <= stop -6.0000 USDT",
+  "dados": {
+    "simbolo": "VVVUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -6.1544 <= stop -6.0000 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -6.15440936778372,
+    "preco_saida": 33.19212596,
+    "qtd": 28.51,
+    "evento": "stop",
+    "ts": 1798169219,
+    "seq": 631
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
