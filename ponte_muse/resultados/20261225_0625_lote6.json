@@ -1,0 +1,8 @@
+[
+  {"id":"PT-20261225-060921-EE27","symbol":"ARUSDT","side":"BUY","verdict":"ESTUDO","reason":"sinal invertido AR em regime de queda registrado para estudo; sem acao operacional"},
+  {"id":"PT-20261225-061423-638B","symbol":"INJUSDT","side":"BUY","verdict":"ESTUDO","reason":"candidato forte INJ score +4 registrado para estudo; sem acao operacional"},
+  {"id":"PT-20261225-061829-BE64","symbol":"XMRUSDT","side":"SELL","verdict":"ESTUDO","reason":"plano fora da zona XMR para replanejar registrado para estudo; sem acao operacional"},
+  {"id":"PT-20261225-062020-2D27","symbol":"ESTUDO","side":"ESTUDO","verdict":"ESTUDO","reason":"leitura de graficos suporte resistencia e rompimentos registrado para estudo; sem acao operacional"},
+  {"id":"PT-20261225-062130-B98F","symbol":"INJUSDT","side":"BUY","verdict":"ESTUDO","reason":"candidato forte INJ score +4 registrado para estudo; sem acao operacional"},
+  {"id":"PT-20261225-062139-A5FB","symbol":"ENAUSDT","side":"SELL","verdict":"ESTUDO","reason":"nao execucao ENA por volume registrado para estudo; sem acao operacional"}
+]
