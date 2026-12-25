@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-120935-F2BF",
+  "criado_em": "2026-12-25T12:09:35-03:00",
+  "criado_ts": 1798211375.3706627,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao VVVUSDT #2 1798211375",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, VVVUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: VVVUSDT (armar plano na zona atual): SELL ZECUSDT preco_demo 797.38 zona 806.693-809.927 dist +1.17% | SELL PUMPUSDT preco_demo 0 zona 0.00",
+  "dados": {
+    "preco": null,
+    "simbolo": "VVVUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: VVVUSDT (armar plano na zona atual): SELL ZECUSDT preco_demo 797.38 zona 806.693-809.927 dist +1.17% | SELL PUMPUSDT preco_demo 0 zona 0.00203654-0.0020447 dist +999.00% | SELL FORMUSDT preco_demo 0.1202 zona 0.123153-0.123647 dist +2.46% | SELL ENAUSDT preco_demo 0.1284 zona 0.128642-0.129158 dist +0.19%",
+    "job_id": "PLANO-VVVUSDT-1798211351",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798211375,
+    "seq": 2
+  },
+  "chave_decisao": "dedupe:nao_execucao:VVVUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
