@@ -1,0 +1,22 @@
+name: tmp-fix-testes
+on:
+  push:
+    branches: [patch-tp-minimo-geometria]
+    paths: ['.github/workflows/tmp-fix-testes.yml']
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: patch-tp-minimo-geometria
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Diagnostico testes auto_planos
+        run: |
+          pip install -q pytest
+          grep -n 'tp_minimo\|def candidato_para_plano\|def carregar_planos\|def reconciliar' agentes/zeus_plano_exec.py
+          python3 -m pytest tests/test_auto_planos.py -q 2>&1 | tail -n 120 || true
