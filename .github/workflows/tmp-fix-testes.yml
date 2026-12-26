@@ -12,15 +12,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: patch-tp-minimo-geometria
-          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Comparar testes branch e main
+      - name: Imprimir cenarios
         run: |
-          pip install -q pytest
-          echo '=== BRANCH ==='
-          python3 -m pytest tests/test_auto_planos.py -q --tb=no 2>&1 | tail -n 20 || true
-          git worktree add /tmp/mainwt origin/main
-          echo '=== MAIN ==='
-          cd /tmp/mainwt && python3 -m pytest tests/test_auto_planos.py -q --tb=no 2>&1 | tail -n 20 || true
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, 'tests')
+          import test_auto_planos as t
+          pe, vigia = t.pe, t.vigia
+          p = t._plano('ENAUSDT', 1.0, 0.999, 1.001)
+          print('fora', pe.reconciliar_planos([p], [t._cand('ENAUSDT', 1.10)], agora=t.AGORA))
+          p = t._plano('ENAUSDT', 1.0, 0.999, 1.001)
+          print('perto', pe.reconciliar_planos([p], [t._cand('ENAUSDT', 1.002)], agora=t.AGORA))
+          p = t._plano('ENAUSDT', 1.0, 0.999, 1.001, expira=t.AGORA - t.timedelta(minutes=1))
+          print('vencido', pe.reconciliar_planos([p], [t._cand('ENAUSDT', 1.0)], agora=t.AGORA))
+          snap = vigia.montar_snapshot([], [t._cand('AAAUSDT', 100.0)], agora=t.AGORA)
+          print('auto_arma', snap['planos'], snap['acoes'])
+          snap = vigia.montar_snapshot([t._plano('ENAUSDT', 1.0, 0.999, 1.001, expira=t.AGORA - t.timedelta(minutes=5))], [t._cand('ENAUSDT', 1.10), t._cand('AAAUSDT', 100.0)], agora=t.AGORA)
+          print('varredura', snap['planos'], snap['acoes'])
+          PY
