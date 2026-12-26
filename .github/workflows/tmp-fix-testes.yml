@@ -15,20 +15,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Imprimir cenarios
+      - name: Imprimir testes e erros
         run: |
-          python3 - <<'PY'
-          import sys
-          sys.path.insert(0, 'tests')
-          import test_auto_planos as t
-          pe, vigia = t.pe, t.vigia
-          print('fora', pe.reconciliar_planos([t.plano()], [t.cand()], t.AGORA))
-          print('perto', pe.reconciliar_planos([t.plano()], [t.cand(preco=1.004)], t.AGORA))
-          print('vencido', pe.reconciliar_planos([t.plano(expira=t.AGORA - t.timedelta(minutes=1))], [t.cand()], t.AGORA))
-          print('longe', pe.reconciliar_planos([t.plano()], [t.cand(preco=1.10)], t.AGORA))
-          print('auto_arma', pe.reconciliar_planos([], [t.cand('AAAUSDT', 100.0), t.cand('BBBUSDT', 50.0)], t.AGORA))
-          print('nao_duplica', pe.reconciliar_planos([t.plano('AAAUSDT', 100.0)], [t.cand('AAAUSDT', 100.0)], t.AGORA))
-          snap = vigia.montar_snapshot([t.plano(expira=t.AGORA - t.timedelta(minutes=5))], [t.cand(), t.cand('AAAUSDT', 100.0)], t.AGORA)
-          print('varredura_planos', snap.get('planos'))
-          print('varredura_acoes', snap.get('acoes_auto'))
-          PY
+          pip install -q pytest
+          sed -n '80,178p' tests/test_auto_planos.py
+          echo '=== ERROS ==='
+          python3 -m pytest tests/test_auto_planos.py -q --tb=line 2>&1 | grep -E 'AssertionError|FAILED|passed|failed' || true
