@@ -1,1 +1,1 @@
-{"planos":[{"par":"ETHUSDT","lado":"SELL","zona_min":1556.50076,"zona_max":1562.73924,"stop_pct":1.2,"tp_pct":4.5,"margem_pct":20,"vol_min":1,"expira_em":"2026-12-26T02:49:59-03:00"},{"par":"INITUSDT","lado":"BUY","zona_min":0.1838316,"zona_max":0.1845684,"stop_pct":1.54,"tp_pct":4.5,"margem_pct":20,"vol_min":1,"expira_em":"2026-12-26T02:49:59-03:00"},{"par":"UNIUSDT","lado":"SELL","zona_min":4.410162,"zona_max":4.427838,"stop_pct":1.2,"tp_pct":4.5,"margem_pct":20,"vol_min":1,"expira_em":"2026-12-26T01:45:14-03:00"}]}
+{"planos":[]}
