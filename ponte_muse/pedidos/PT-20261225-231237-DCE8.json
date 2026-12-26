@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-231237-DCE8",
+  "criado_em": "2026-12-25T23:12:37-03:00",
+  "criado_ts": 1798251157.7168767,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo AAVEUSDT #209 1798251157",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, AAVEUSDT): cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+  "dados": {
+    "simbolo": "AAVEUSDT",
+    "lado": "LONG",
+    "pnl_marcado_liquido_posicao_usdt": -4.821796146487201,
+    "stop_usdt": -6.0,
+    "r_usdt": 11.217864,
+    "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+    "pico_pnl": 2.852986,
+    "evento": "cerca_prejuizo",
+    "ts": 1798251157,
+    "seq": 209
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
