@@ -1169,7 +1169,7 @@ def _rr_estrutural(lado, analise):
     except Exception:
         return None, round(stop, 2), None
     tp = min(tp, 4.5)   
-      tp = max(tp, math.ceil((1.8 * (stop + 0.10) + 0.10) / 0.05) * 0.05)
+     tp = max(tp, math.ceil((1.8 * (stop + 0.10) + 0.10) / 0.05) * 0.05)
     if tp <= VARREDURA_CUSTO_PCT:
         return None, round(stop, 2), round(tp, 2)
     rr = (tp - VARREDURA_CUSTO_PCT) / (stop + VARREDURA_CUSTO_PCT)
