@@ -22,21 +22,12 @@ jobs:
           end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith('def '))
           old = [l.strip() for l in lines[start:end] if l.strip()]
           print('bloco antigo:', old)
-          canon = [
-              'def _rr_estrutural(analise):',
-              '    atr = analise.get("atr_15m_pct")',
-              '    try:',
-              '        atr = float(atr)',
-              '    except (TypeError, ValueError):',
-              '        atr = 1.2',
-              '    if atr <= 0:',
-              '        atr = 1.2',
-              '    stop = max(1.2, min(2.2, round(atr * 1.5, 2)))',
-              '    tp = min(4.5, round(stop * 2.6, 2))',
-              '    tp = max(tp, math.ceil((1.8 * (stop + 0.10) + 0.10) / 0.05) * 0.05)',
-              '    return stop, tp',
-          ]
-          assert old == [c.strip() for c in canon], 'logica diverge do esperado, abortando'
+          niveis = [0,1,1,1,1,2,1,2,1,2,1,2,1,2,1,2,1,1,1,2,1,1]
+          assert len(old) == len(niveis), (len(old), old)
+          assert old[0].startswith('def _rr_estrutural(lado, analise):')
+          assert old[-1].startswith('return round(rr, 2)')
+          assert any('math.ceil((1.8 * (stop + 0.10)' in l for l in old)
+          canon = ['    ' * n + l for n, l in zip(niveis, old)]
           lines[start:end] = canon + ['', '']
           p.write_text('\n'.join(lines) + '\n')
           q = pathlib.Path('agentes/zeus_ponte_muse.py')
@@ -52,7 +43,7 @@ jobs:
           PY
           python3 -m py_compile agentes/zeus_vigia.py agentes/zeus_ponte_muse.py agentes/zeus_plano_exec.py bot_telegram_loop.py
           grep -n 'FECHAR' agentes/zeus_ponte_muse.py bot_telegram_loop.py | head -n 20
-          sed -n '1150,1175p' agentes/zeus_vigia.py
+          sed -n '1150,1185p' agentes/zeus_vigia.py
       - name: Teste isolado validador FECHAR
         run: |
           python3 - <<'PY'
@@ -63,18 +54,17 @@ jobs:
           except Exception as e:
               print('import indisponivel no CI:', e)
               raise SystemExit(0)
-          ok, err, v = m.validar_veredito('vigia_sugestao', {'acao': 'FECHAR', 'vaga': {'par': 'ETHUSDT'}, 'destravar': True, 'motivo': 'teste'})
-          print('FECHAR com par:', ok, err, v)
-          assert ok
-          ok2, err2, v2 = m.validar_veredito('vigia_sugestao', {'acao': 'FECHAR', 'vaga': None, 'destravar': True})
-          print('FECHAR sem vaga:', ok2, err2, v2)
-          assert not ok2
-          ok3, err3, v3 = m.validar_veredito('vigia_sugestao', {'acao': 'FECHAR', 'vaga': {'par': 'eth'}, 'destravar': True})
-          print('FECHAR par invalido:', ok3, err3, v3)
-          assert not ok3
-          ok4, err4, v4 = m.validar_veredito('vigia_sugestao', {'acao': 'IGNORAR', 'vaga': None, 'destravar': False, 'motivo': 'x'})
-          print('IGNORAR:', ok4, err4, v4)
-          assert ok4
+          casos = [
+              ({'acao': 'FECHAR', 'vaga': {'par': 'ETHUSDT'}, 'destravar': True, 'motivo': 'teste'}, True),
+              ({'acao': 'FECHAR', 'vaga': None, 'destravar': True}, False),
+              ({'acao': 'FECHAR', 'vaga': {'par': 'eth'}, 'destravar': True}, False),
+              ({'acao': 'IGNORAR', 'vaga': None, 'destravar': False, 'motivo': 'x'}, True),
+              ({'acao': 'ACEITAR', 'vaga': {'par': 'ETHUSDT'}, 'destravar': True}, True),
+          ]
+          for veredito, esperado in casos:
+              ok, err, v = m.validar_veredito('vigia_sugestao', veredito)
+              print(veredito['acao'], ok, err)
+              assert ok == esperado, (veredito, ok, err)
           print('teste isolado OK')
           PY
       - name: Commit correcao e remover workflow
