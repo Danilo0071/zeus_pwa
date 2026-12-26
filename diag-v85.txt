@@ -1,0 +1,9 @@
+branch=[buffy/zeus-v88-voz-rapida]
+url=[https://paste.rs/DNbM6] b64_len=[0]
+base64: error: invalid input
+
+gzip: /tmp/p.z: unexpected end of file
+sha do diff: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  /tmp/mudanca.patch
+/tmp/mudanca.patch: FAILED
+sha256sum: WARNING: 1 computed checksum did NOT match
+patch vazio
