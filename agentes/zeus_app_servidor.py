@@ -8,7 +8,7 @@ aparelho (localStorage). No servidor ficam so hashes dos tokens.
 ZEUS_APP_TOKEN do env continua aceito (compatibilidade). Sem SERVER_PORT:
 fail-closed. Token nunca vai pra pagina publica/GitHub/chat.
 """
-import asyncio, hashlib, hmac, json, os, secrets, threading, time
+import asyncio, hashlib, hmac, json, os, secrets, sys, threading, time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -2958,9 +2958,14 @@ def _pedido_concluir(pid, resultado):
                         ts=time.time())
 
 
-def pedido_status(pid, owner=""):
+def pedido_status(pid, owner="", conversa=""):
     """(request_state, resultado). request_state: pending | completed |
-    expired | unknown. Dono diferente = unknown (nao revela nada)."""
+    expired | unknown. Dono diferente = unknown (nao revela nada).
+
+    v88c (Toqi 26/12): o id do turno (X-Zeus-Conversa) deixa de ser so
+    metadado. Quando o pedido guardou um e o poll apresenta OUTRO, a
+    resposta e unknown: o pid sozinho nao abre o resultado em outro
+    turno. Sem o header (cliente antigo) o dono continua decidindo."""
     pid = str(pid or "").strip()
     if not pid:
         return "unknown", None
@@ -2971,6 +2976,11 @@ def pedido_status(pid, owner=""):
             return "unknown", None
         if str(item.get("owner") or "") != str(owner or ""):
             return "unknown", None
+        _conv_item = str(item.get("conversa_id") or "")
+        _conv_pedido = str(conversa or "").strip()[:64]
+        if _conv_item and _conv_pedido and \
+                not hmac.compare_digest(_conv_item, _conv_pedido):
+            return "unknown", None
         if item.get("estado") == "completo":
             return "completed", (item.get("resultado") or {})
         if item.get("estado") == "expirado":
@@ -2978,9 +2988,9 @@ def pedido_status(pid, owner=""):
         return "pending", None
 
 
-def pedido_pronto(pid, owner=""):
+def pedido_pronto(pid, owner="", conversa=""):
     """Resultado do pedido ou None. Pedido expirado/apagado/outro = None."""
-    estado, resultado = pedido_status(pid, owner)
+    estado, resultado = pedido_status(pid, owner, conversa)
     return resultado if estado == "completed" else None
 
 
@@ -3217,8 +3227,17 @@ def _salvar_tokens():
         with open(tmp, "w") as f:
             json.dump(dados, f)
         os.replace(tmp, caminho)
-    except Exception:
-        pass  # token vale na memoria do processo; parear de novo se cair
+        return True
+    except Exception as e:
+        # v88c (Toqi 26/12): falha silenciosa sumia com o sid no restart
+        # e o aparelho pedia pareamento de novo sem deixar rastro. O
+        # pareamento continua valendo em memoria, mas agora avisa.
+        try:
+            print("[tokens] falha ao gravar: %s" % type(e).__name__,
+                  file=sys.stderr)
+        except Exception:
+            pass
+        return False
 
 def gerar_codigo_pareamento():
     """Codigo de 6 digitos, uso unico. Quem chama e o bot, so depois do
@@ -3438,7 +3457,8 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                                        "request_state": "unknown",
                                        "reparear": True,
                                        "erro": "sessao"}, 403)
-                _estado, _r = pedido_status((_q.get("id") or [""])[0], _dono)
+                _estado, _r = pedido_status((_q.get("id") or [""])[0], _dono,
+                                            self.headers.get("X-Zeus-Conversa", ""))
                 if _estado == "completed" and _r is not None:
                     _r = dict(_r)
                     _r["final"] = True

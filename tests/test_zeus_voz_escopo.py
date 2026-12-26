@@ -124,10 +124,13 @@ class TestPollDoPedido(unittest.TestCase):
         with self.urllib_request.urlopen(req, timeout=15) as r:
             return self.json.loads(r.read() or b"{}")
 
-    def _get(self, pid, tok):
+    def _get(self, pid, tok, conversa="conv-1"):
+        _h = {"X-Zeus-Token": tok}
+        if conversa:
+            _h["X-Zeus-Conversa"] = conversa
         req = self.urllib_request.Request(
             "http://127.0.0.1:%d/conversa/pronto?id=%s" % (self.porta, pid),
-            headers={"X-Zeus-Token": tok})
+            headers=_h)
         try:
             with self.urllib_request.urlopen(req, timeout=15) as r:
                 return self.json.loads(r.read() or b"{}")
@@ -153,6 +156,29 @@ class TestPollDoPedido(unittest.TestCase):
     def test_id_desconhecido_responde_unknown(self):
         self.assertEqual(self._get("naoexiste", "tokA").get("request_state"),
                          "unknown")
+
+    def test_poll_de_outro_turno_nao_entrega(self):
+        """v88c (Toqi 26/12): com o pid na mao, mas noutro turno, o
+        resultado nao sai; o mesmo id de turno entrega."""
+        ack = self._post("tokA")
+        pid = ack.get("pedido")
+        self.assertTrue(pid, ack)
+        self.assertEqual(self._get(pid, "tokA", "conv-2").get("request_state"),
+                         "unknown")
+        time.sleep(0.9)
+        certo = self._get(pid, "tokA", "conv-1")
+        self.assertEqual(certo.get("request_state"), "completed")
+        self.assertEqual(self._get(pid, "tokA", "conv-2").get("request_state"),
+                         "unknown")
+
+    def test_poll_sem_id_de_turno_continua_pelo_dono(self):
+        """Cliente antigo (sem X-Zeus-Conversa) segue valendo: o dono do
+        token/sessao decide."""
+        ack = self._post("tokA")
+        pid = ack.get("pedido")
+        self.assertTrue(pid, ack)
+        self.assertEqual(self._get(pid, "tokA", "").get("request_state"),
+                         "pending")
 
 
 if __name__ == "__main__":
@@ -265,6 +291,19 @@ class TestSessaoPorPareamento(unittest.TestCase):
         self.assertEqual(
             srv.owner_do_pedido("token-unico-do-aparelho", "", exigir_sid=True),
             srv._sessao_servidor("token-unico-do-aparelho"))
+
+    def test_falha_ao_gravar_tokens_nao_derruba_o_pareamento(self):
+        """Toqi 26/12: _salvar_tokens engolia a excecao em silencio. A
+        falha continua sem derrubar o pareamento, mas agora devolve
+        False e avisa no stderr (sem dado de token)."""
+        srv.os.environ["ZEUS_APP_TOKENS_FILE"] = "/proc/zeus-nao-existe/t.json"
+        codigo = srv.gerar_codigo_pareamento()
+        tok, sid = srv.parear(codigo)
+        self.assertTrue(tok and sid)
+        self.assertFalse(srv._salvar_tokens())
+        srv.os.environ["ZEUS_APP_TOKENS_FILE"] = srv.os.path.join(
+            self._dir, "tokens.json")
+        self.assertTrue(srv._salvar_tokens())
 
     def test_arquivo_antigo_em_lista_continua_legivel(self):
         caminho = srv.os.environ["ZEUS_APP_TOKENS_FILE"]

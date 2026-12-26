@@ -1503,6 +1503,9 @@
     historicoCurto=historicoCurto.slice(-6);
   }
   window.__zeusFixHistorico=function(){return historicoCurto.slice();};
+  /* v88c (Toqi 26/12): o id do turno vai igual no pedido e no poll; o
+     servidor compara e recusa resultado de outro turno do mesmo pid. */
+  var conversaTurnoAtual='';
   function conversaServidor(texto,tetoMs){
     /* v88: prazo por REQUISICAO (AbortController), nao so corrida de
        promise. O fetch pendurado segurava a sessao; agora aborta e
@@ -1516,9 +1519,9 @@
     var busca=fetch(url()+'/conversa',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
         'X-Zeus-Rapido':'1',
-        /* id opaco do turno: o servidor guarda junto do pedido, sem
-           confiar nele como identidade (dono vem do token/sessao) */
-        'X-Zeus-Conversa':String(Date.now())+'-'+Math.random().toString(36).slice(2,8),
+        /* id opaco do turno: o servidor guarda junto do pedido e confere
+           no poll (dono continua vindo do token/sessao) */
+        'X-Zeus-Conversa':(conversaTurnoAtual=String(Date.now())+'-'+Math.random().toString(36).slice(2,8)),
         'X-Zeus-Sessao':sessao()},
       signal:ctrl?ctrl.signal:undefined,
       body:JSON.stringify({texto:texto,contexto:{
@@ -1566,7 +1569,8 @@
       st.n++;
       Promise.race([
         fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{
-          headers:{'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao()},
+          headers:{'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao(),
+            'X-Zeus-Conversa':conversaTurnoAtual},
           signal:ctrl?ctrl.signal:undefined}),
         relogio])
       .then(function(x){if(to)clearTimeout(to);
