@@ -89,6 +89,19 @@ class TestPrazoDoCliente(unittest.TestCase):
         self.assertIn("Date.now()-st.inicio>=PEDIDO_PRAZO_MS", JS)
         self.assertIn("status('ainda entendendo')", JS)
 
+    def test_fala_diz_abandono_e_nao_cancelamento(self):
+        """v88g (Toqi 26/12): o descarte joga o valor fora; a cadeia que
+        ja roda nao e interrompida. A fala nao pode prometer cancelamento."""
+        self.assertNotIn("cancelei o pedido", JS)
+        self.assertIn("deixei esse pedido de lado", JS)
+        self.assertIn("a resposta nao vem mais", JS)
+
+    def test_docstring_do_servidor_declara_o_limite(self):
+        PY = (R / "agentes" / "zeus_app_servidor.py").read_text(encoding="utf-8")
+        trecho = PY[PY.index("def pedido_descartar"):PY.index("def _pedido_fechar")]
+        self.assertIn("NAO interrompe a cadeia", trecho.replace("nao interrompe", "NAO interrompe"))
+        self.assertIn("abandona o pedido", trecho)
+
 
 if __name__ == "__main__":
     unittest.main()

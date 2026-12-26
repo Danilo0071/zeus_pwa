@@ -2959,13 +2959,20 @@ def _pedido_concluir(pid, resultado):
 
 
 def pedido_descartar(pid, owner="", conversa=""):
-    """v88f (Toqi 26/12): o cliente desiste do pedido.
+    """v88f/v88g (Toqi 26/12): o cliente abandona o pedido.
 
     Antes: o cliente parava de pollar e pedia para repetir, mas o
     servidor seguia com a cadeia ate 60s e concluia uma resposta que
     ninguem ia ler. Aqui o pedido vira "descartado" e a conclusao
     tardia NAO entra mais (`_pedido_concluir` so conclui pendente).
-    Dono/turno diferente devolve "unknown" e NAO descarta nada."""
+    Dono/turno diferente devolve "unknown" e NAO descarta nada.
+
+    Limite honesto (Toqi, revisao estatica da v88f): isto descarta o
+    VALOR, nao interrompe a cadeia que ja esta rodando. Sem sinal
+    cooperativo de cancelamento, o worker segue ate terminar ou ate o
+    prazo do servidor; a chamada ao provedor pode nao ser
+    interrompivel. O nome e o texto dizem abandono/descarte, nunca
+    cancelamento do processamento."""
     return _pedido_fechar(pid, "descartado", owner, conversa)
 
 

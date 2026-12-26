@@ -2054,10 +2054,13 @@
             'o pedido venceu antes de ficar pronto':
             'a resposta nao ficou pronta no prazo');
         var honesto='Danilo, travei pra te responder essa agora. Nao vou inventar: pede de novo daqui a pouco.';
-        /* v88f: ao estourar o teto o pedido e descartado no servidor,
-           entao a fala diz a verdade: essa resposta nao vem mais. */
+        /* v88f/v88g (Toqi 26/12): ao estourar o teto o pedido e
+           DESCARTADO no servidor. O limite e de valor: a cadeia que ja
+           esta rodando nao e interrompida, mas o resultado que ela
+           produzir e jogado fora. Por isso a fala fala de abandono da
+           resposta, nunca de cancelamento do processamento. */
         if(m.poll_outcome==='deadline_exceeded')
-          honesto='Danilo, essa eu nao consegui responder a tempo e cancelei o pedido. Nao vou inventar: pede de novo que eu tento outra vez.';
+          honesto='Danilo, essa eu nao consegui responder a tempo e deixei esse pedido de lado: a resposta nao vem mais. Nao vou inventar: pede de novo que eu tento outra vez.';
         registrarErro('responder sua fala',m.poll_outcome||'demorou demais',causa,'pedir de novo daqui a pouco',false);
         registrarTroca('zeus',honesto);
         bolha('zeus',honesto); falarJarvis(honesto); status('te esperando');
