@@ -1154,26 +1154,26 @@ def _qualidade_triagem(m):
 def _rr_estrutural(lado, analise):
     """(rr_liq, stop_pct, tp_pct): stop por ATR, alvo no nivel
     estrutural (resistencia p/ BUY, suporte p/ SELL), custo incluso."""
-        atr = analise.get("atr_15m_pct")
-        try:
-            stop = min(2.5, max(1.2, 1.5 * float(atr))) if atr else 1.5
-        except Exception:
-            stop = 1.5
-        tp = (analise.get("dist_resistencia_72h_pct") if lado == "BUY"
-              else analise.get("dist_suporte_72h_pct"))
-        if tp is None:
-            tp = (analise.get("dist_resistencia_pct") if lado == "BUY"
-                  else analise.get("dist_suporte_pct"))
-        try:
-            tp = float(tp)
-        except Exception:
-            return None, round(stop, 2), None
-        tp = min(tp, 4.5)   
-       tp = max(tp, math.ceil((1.8 * (stop + 0.10) + 0.10) / 0.05) * 0.05)
-        if tp <= VARREDURA_CUSTO_PCT:
-            return None, round(stop, 2), round(tp, 2)
-        rr = (tp - VARREDURA_CUSTO_PCT) / (stop + VARREDURA_CUSTO_PCT)
-        return round(rr, 2), round(stop, 2), round(tp, 2)
+    atr = analise.get("atr_15m_pct")
+    try:
+        stop = min(2.5, max(1.2, 1.5 * float(atr))) if atr else 1.5
+    except Exception:
+        stop = 1.5
+    tp = (analise.get("dist_resistencia_72h_pct") if lado == "BUY"
+        else analise.get("dist_suporte_72h_pct"))
+    if tp is None:
+        tp = (analise.get("dist_resistencia_pct") if lado == "BUY"
+            else analise.get("dist_suporte_pct"))
+    try:
+        tp = float(tp)
+    except Exception:
+        return None, round(stop, 2), None
+    tp = min(tp, 4.5)
+    tp = max(tp, math.ceil((1.8 * (stop + 0.10) + 0.10) / 0.05) * 0.05)
+    if tp <= VARREDURA_CUSTO_PCT:
+        return None, round(stop, 2), round(tp, 2)
+    rr = (tp - VARREDURA_CUSTO_PCT) / (stop + VARREDURA_CUSTO_PCT)
+    return round(rr, 2), round(stop, 2), round(tp, 2)
 
 
 def carregar_catalisadores(bruto, agora=None):
