@@ -22,14 +22,13 @@ jobs:
           sys.path.insert(0, 'tests')
           import test_auto_planos as t
           pe, vigia = t.pe, t.vigia
-          p = t._plano('ENAUSDT', 1.0, 0.999, 1.001)
-          print('fora', pe.reconciliar_planos([p], [t._cand('ENAUSDT', 1.10)], agora=t.AGORA))
-          p = t._plano('ENAUSDT', 1.0, 0.999, 1.001)
-          print('perto', pe.reconciliar_planos([p], [t._cand('ENAUSDT', 1.002)], agora=t.AGORA))
-          p = t._plano('ENAUSDT', 1.0, 0.999, 1.001, expira=t.AGORA - t.timedelta(minutes=1))
-          print('vencido', pe.reconciliar_planos([p], [t._cand('ENAUSDT', 1.0)], agora=t.AGORA))
-          snap = vigia.montar_snapshot([], [t._cand('AAAUSDT', 100.0)], agora=t.AGORA)
-          print('auto_arma', snap['planos'], snap['acoes'])
-          snap = vigia.montar_snapshot([t._plano('ENAUSDT', 1.0, 0.999, 1.001, expira=t.AGORA - t.timedelta(minutes=5))], [t._cand('ENAUSDT', 1.10), t._cand('AAAUSDT', 100.0)], agora=t.AGORA)
-          print('varredura', snap['planos'], snap['acoes'])
+          print('fora', pe.reconciliar_planos([t.plano()], [t.cand()], t.AGORA))
+          print('perto', pe.reconciliar_planos([t.plano()], [t.cand(preco=1.004)], t.AGORA))
+          print('vencido', pe.reconciliar_planos([t.plano(expira=t.AGORA - t.timedelta(minutes=1))], [t.cand()], t.AGORA))
+          print('longe', pe.reconciliar_planos([t.plano()], [t.cand(preco=1.10)], t.AGORA))
+          print('auto_arma', pe.reconciliar_planos([], [t.cand('AAAUSDT', 100.0), t.cand('BBBUSDT', 50.0)], t.AGORA))
+          print('nao_duplica', pe.reconciliar_planos([t.plano('AAAUSDT', 100.0)], [t.cand('AAAUSDT', 100.0)], t.AGORA))
+          snap = vigia.montar_snapshot([t.plano(expira=t.AGORA - t.timedelta(minutes=5))], [t.cand(), t.cand('AAAUSDT', 100.0)], t.AGORA)
+          print('varredura_planos', snap.get('planos'))
+          print('varredura_acoes', snap.get('acoes_auto'))
           PY
