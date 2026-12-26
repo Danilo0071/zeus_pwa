@@ -222,6 +222,26 @@ class TestIdDoTurnoPorChamada(unittest.TestCase):
         self.assertIn("if(turno)h['X-Zeus-Conversa']=turno;", self.js)
 
 
+class TestAvisoDePareamentoNaTela(unittest.TestCase):
+    """v88d (Toqi 26/12 06:52): o servidor devolve `aviso` quando o
+    pareamento nao foi gravado, mas o app mostrava "Pareado" igual e o
+    Danilo so descobria no restart (403 e voz muda). O cliente agora
+    mostra o aviso na hora do pareamento."""
+
+    def setUp(self):
+        self.js = (R / "zeus-app-fix.js").read_text(encoding="utf-8")
+
+    def test_parear_le_o_aviso_do_servidor(self):
+        self.assertIn("d.aviso", self.js)
+
+    def test_aviso_aparece_na_bolha_do_pareamento(self):
+        i = self.js.find("d.aviso")
+        trecho = self.js[max(0, i - 120):i + 400]
+        self.assertIn("bolha('zeus'", trecho)
+        self.assertIn("Pareado agora, mas", trecho)
+        self.assertIn("fechar(true)", trecho)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

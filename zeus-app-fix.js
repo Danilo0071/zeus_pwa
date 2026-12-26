@@ -400,7 +400,11 @@
                      token e o mesmo HMAC estavel. Ausente = servidor
                      antigo, segue como antes. */
                   localStorage.setItem('zeusAppSessao',d.sessao||'');}catch(e){}
-              bolha('zeus','Pareado, Danilo. Agora aperta o telefoninho e fala comigo.');
+              /* v88d (Toqi 26/12 06:52): o servidor avisa quando o
+                 pareamento NAO foi gravado (vale so em memoria e cai
+                 no restart). Antes o app mostrava "Pareado" igual e
+                 o Danilo descobria no restart, com 403 e voz muda. */
+              bolha('zeus',(d.aviso)?('Pareado agora, mas '+d.aviso+'.'):'Pareado, Danilo. Agora aperta o telefoninho e fala comigo.');
               fechar(true); aoParear(); /* v50 executa Slack/fala pendentes */
             }else{
               erro.style.display='block';
