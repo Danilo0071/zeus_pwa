@@ -22,7 +22,7 @@ jobs:
           end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith('def '))
           old = [l.strip() for l in lines[start:end] if l.strip()]
           print('bloco antigo:', old)
-          niveis = [0,1,1,1,1,2,1,2,1,2,1,2,1,2,1,2,1,1,1,2,1,1]
+          niveis = [0,1,1,1,1,2,1,2,1,2,1,2,3,1,2,1,2,1,1,1,2,1,1]
           assert len(old) == len(niveis), (len(old), old)
           assert old[0].startswith('def _rr_estrutural(lado, analise):')
           assert old[-1].startswith('return round(rr, 2)')
