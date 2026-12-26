@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261226-012315-5A60",
+  "criado_em": "2026-12-26T01:23:15-03:00",
+  "criado_ts": 1798258995.3132195,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada UNIUSDT #260 1798258995",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, UNIUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "UNIUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 11.15360512,
+    "stop_usdt": 10.132932,
+    "r_usdt": 10.132932,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 11.153605,
+    "evento": "escada",
+    "ts": 1798258995,
+    "seq": 260
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
