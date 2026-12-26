@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261226-011819-DDBD",
+  "criado_em": "2026-12-26T01:18:19-03:00",
+  "criado_ts": 1798258699.23356,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +21.11 USDT = bruto +33.77 + taxas/funding -12.66\nAcerto 55% | ganho médio +6.18 | perda média -5.21\nPara empatar com esse payoff, o acerto precisa ser 46%\nTaxa média por trade 0.63 USDT | bruto médio por trade +1.69 USDT\nPor par/lado (pior → melhor): VVVUSDT SHORT: 2 trades, -13.59 | AAVEUSDT LONG: 1 trades, -6.82 | GPSUSDT SHORT: 1 trades, -6.17 | XMRUSDT SHORT: 1 trades, -5.65 | SUIUSDT SHORT: 1 trades, -4.99 | ETHUSDT LONG: 1 trades, -1.68 | BTCUSDT LONG: 1 trades, -1.16 | AVAXUSDT SHORT: 1 trades, +0.04 | AVAXUSDT LONG: 1 trades, +3.08 | NEARUSDT LONG: 1 trades, +3.41 | POWERUSDT SHORT: 2 trades, +5.48 | DOGEUSDT LONG: 1 trades, +5.54 | ZECUSDT SHORT: 1 trades, +7.75 | XRPUSDT LONG: 2 trades, +11.88 | ONDOUSDT LONG: 1 trades, +11.95 | SOLUSDT SHORT: 2 trades, +12.04\nPor tipo de saída: Fechamento 1x -1.16 | STEP_TRAILING_TP 18x +79.36 | STOP_LOSS 18x -59.67 | TIMEOUT 3x -1.36\nRegimes que mais perdem: volume baixo (<1.0) (20 trades, -25.03) | ENAUSDT (8 trades, -7.11)\nRegimes que mais pagam: SOLUSDT (10 trades, +29.22) | XRPUSDT (5 trades, +13.14)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=59, média -0.09; |score|>=3: n=114, média +0.48; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +21.11 USDT = bruto +33.77 + taxas/funding -12.66\nAcerto 55% | ganho médio +6.18 | perda média -5.21\nPara empatar com esse payoff, o acerto precisa ser 46%\nTaxa média por trade 0.63 USDT | bruto médio por trade +1.69 USDT\nPor par/lado (pior → melhor): VVVUSDT SHORT: 2 trades, -13.59 | AAVEUSDT LONG: 1 trades, -6.82 | GPSUSDT SHORT: 1 trades, -6.17 | XMRUSDT SHORT: 1 trades, -5.65 | SUIUSDT SHORT: 1 trades, -4.99 | ETHUSDT LONG: 1 trades, -1.68 | BTCUSDT LONG: 1 trades, -1.16 | AVAXUSDT SHORT: 1 trades, +0.04 | AVAXUSDT LONG: 1 trades, +3.08 | NEARUSDT LONG: 1 trades, +3.41 | POWERUSDT SHORT: 2 trades, +5.48 | DOGEUSDT LONG: 1 trades, +5.54 | ZECUSDT SHORT: 1 trades, +7.75 | XRPUSDT LONG: 2 trades, +11.88 | ONDOUSDT LONG: 1 trades, +11.95 | SOLUSDT SHORT: 2 trades, +12.04\nPor tipo de saída: Fechamento 1x -1.16 | STEP_TRAILING_TP 18x +79.36 | STOP_LOSS 18x -59.67 | TIMEOUT 3x -1.36\nRegimes que mais perdem: volume baixo (<1.0) (20 trades, -25.03) | ENAUSDT (8 trades, -7.11)\nRegimes que mais pagam: SOLUSDT (10 trades, +29.22) | XRPUSDT (5 trades, +13.14)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=59, média -0.09; |score|>=3: n=114, média +0.48; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:a0ad8d9a75e9",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
