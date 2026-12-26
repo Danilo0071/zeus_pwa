@@ -37,7 +37,7 @@ jobs:
           assert '"FECHAR"' in t
           qlines = t.splitlines()
           idx = next(i for i, l in enumerate(qlines) if '"ACEITAR", "IGNORAR", "FECHAR"' in l)
-          j = next(i for i in range(idx, len(qlines)) if qlines[i].strip() == 'vaga = v.get("vaga")')
+          j = next(i for i in range(idx, len(qlines)) if qlines[i].strip() == 'vaga = veredito.get("vaga")')
           indent = qlines[j][:len(qlines[j]) - len(qlines[j].lstrip())]
           print('linha vaga', j + 1, repr(qlines[j]), 'indent', len(indent))
           qlines[j + 1:j + 1] = [indent + 'if acao == "FECHAR" and vaga is None:', indent + '    return False, "FECHAR exige vaga.par", None']
