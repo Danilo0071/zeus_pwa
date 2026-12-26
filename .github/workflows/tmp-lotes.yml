@@ -1,0 +1,47 @@
+name: tmp-lotes
+on:
+  push:
+    branches: [patch-tp-minimo-geometria]
+    paths: ['.github/workflows/tmp-lotes.yml']
+permissions:
+  contents: write
+jobs:
+  lotes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Gravar resultados pendentes trava15
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          lotes = {
+          '064258-6E34':'IGNORAR','064954-8B7E':'IGNORAR','065333-B6B4':'WAIT','065418-CB1E':'ESTUDO','065708-984D':'ESTUDO','070102-BD19':'WAIT',
+          '070356-167D':'IGNORAR','070721-1560':'ESTUDO','071100-B3C0':'ESTUDO','071402-E3AA':'ESTUDO','071531-1159':'WAIT','071836-0B33':'ESTUDO',
+          '072515-2348':'IGNORAR','072800-9D7C':'ESTUDO','073053-EAEC':'WAIT','073723-C50F':'ESTUDO','073914-11F8':'IGNORAR','073954-7C6B':'ESTUDO',
+          '074537-2C0C':'WAIT','074445-FFF2':'ESTUDO','074453-3573':'ESTUDO','074621-EE61':'IGNORAR','075406-451A':'ESTUDO','080038-4BAA':'WAIT','080031-B8D6':'IGNORAR',
+          '080221-2C98':'ESTUDO','081436-9A1F':'IGNORAR','081552-7FA9':'ESTUDO','081921-0CD5':'ESTUDO','082139-22B2':'IGNORAR','082220-C0CD':'ESTUDO',
+          }
+          base = pathlib.Path('ponte_muse/resultados')
+          for cod, acao in lotes.items():
+              job = f'PT-20261226-{cod}'
+              arq = base / f'{job}.json'
+              assert not arq.exists(), arq
+              if acao == 'ESTUDO':
+                  veredito = {'acao':'ESTUDO','vaga':None,'destravar':False,'texto':'estudo trava15 cercar'}
+              else:
+                  veredito = {'acao':acao,'vaga':None,'destravar':False,'motivo':'trava15 cercar meta+22,50'}
+              env = {'job_id':job,'status':'pronto','arquivo':None,'mime':None,'veredito':veredito}
+              arq.write_text(json.dumps(env, ensure_ascii=False, separators=(',', ':')) + '\n')
+              print(arq, arq.read_text().strip())
+          print('total', len(lotes))
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ponte_muse/resultados
+          git status --short
+          git commit -m 'ponte: resultados lotes trava15 pendentes pos-patch'
+          git push origin HEAD:main
+          git log --oneline -2
