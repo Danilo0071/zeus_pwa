@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261225-234619-79FE",
+  "criado_em": "2026-12-25T23:46:19-03:00",
+  "criado_ts": 1798253179.8003855,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega AAVEUSDT #219 1798253179",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, AAVEUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "AAVEUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "pico_pnl": 2.852986,
+    "trava_stop_usdt": -6.0,
+    "pnl_marcado_liquido_posicao_usdt": -6.4237558291964,
+    "buffer_entrega_usdt": 0.464856,
+    "devolucao_pico_usdt": 9.276742,
+    "divergencia_trava_usdt": -0.423756,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798253179,
+    "seq": 219
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
