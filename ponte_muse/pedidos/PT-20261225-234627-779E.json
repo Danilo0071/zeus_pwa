@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261225-234627-779E",
+  "criado_em": "2026-12-25T23:46:27-03:00",
+  "criado_ts": 1798253187.19111,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop AAVEUSDT #220 1798253187",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, AAVEUSDT): STOP_LOSS — pnl líquido -6.4238 <= stop -6.0000 USDT",
+  "dados": {
+    "simbolo": "AAVEUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -6.4238 <= stop -6.0000 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -6.4237558291964,
+    "preco_saida": 94.86864274,
+    "qtd": 9.8,
+    "evento": "stop",
+    "ts": 1798253187,
+    "seq": 220
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
