@@ -2929,7 +2929,7 @@ def _podar_pedidos(agora=None):
     expirado de desconhecido no poll; expirado some depois da carencia."""
     agora = time.time() if agora is None else agora
     for pid, v in list(_PEDIDOS.items()):
-        if v.get("estado") == "expirado":
+        if v.get("estado") in ("expirado", "descartado"):
             if agora - float(v.get("expirou_ts") or 0) > _PRAZO_PEDIDO_S:
                 _PEDIDOS.pop(pid, None)
         elif agora - float(v.get("criado_ts") or 0) > _PRAZO_PEDIDO_S:
@@ -2956,6 +2956,30 @@ def _pedido_concluir(pid, resultado):
         if item and item.get("estado") == "pendente":
             item.update(estado="completo", pronto=True, resultado=resultado,
                         ts=time.time())
+
+
+def pedido_descartar(pid, owner="", conversa=""):
+    """v88f (Toqi 26/12): o cliente desiste do pedido.
+
+    Antes: o cliente parava de pollar e pedia para repetir, mas o
+    servidor seguia com a cadeia ate 60s e concluia uma resposta que
+    ninguem ia ler. Aqui o pedido vira "descartado" e a conclusao
+    tardia NAO entra mais (`_pedido_concluir` so conclui pendente).
+    Dono/turno diferente devolve "unknown" e NAO descarta nada."""
+    return _pedido_fechar(pid, "descartado", owner, conversa)
+
+
+def _pedido_fechar(pid, novo_estado, owner="", conversa=""):
+    pid = str(pid or "").strip()
+    if not pid or pedido_status(pid, owner, conversa)[0] != "pending":
+        return "unknown", None
+    with _PEDIDOS_GATE:
+        item = _PEDIDOS.get(pid)
+        if not item or item.get("estado") != "pendente":
+            return "unknown", None
+        item.update(estado=novo_estado, pronto=False,
+                    expirou_ts=time.time(), ts=time.time())
+    return novo_estado, None
 
 
 def pedido_status(pid, owner="", conversa=""):
@@ -2986,6 +3010,8 @@ def pedido_status(pid, owner="", conversa=""):
             return "completed", (item.get("resultado") or {})
         if item.get("estado") == "expirado":
             return "expired", None
+        if item.get("estado") == "descartado":
+            return "discarded", None
         return "pending", None
 
 
@@ -3473,6 +3499,21 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     _r["request_state"] = "completed"
                     return self._json(_r)
                 return self._json({"final": False, "request_state": _estado})
+            if rota.path == "/conversa/descartar":
+                # v88f (Toqi 26/12): o cliente desiste. Descartar exige o
+                # mesmo dono do poll (token + sid de pareamento).
+                _q = parse_qs(rota.query)
+                _dono = owner_do_pedido(self.headers.get("X-Zeus-Token"),
+                                        self.headers.get("X-Zeus-Sessao"),
+                                        exigir_sid=True)
+                if not _dono:
+                    return self._json({"ok": False, "request_state": "unknown",
+                                       "reparear": True}, 403)
+                _estado, _ = pedido_descartar(
+                    (_q.get("id") or [""])[0], _dono,
+                    self.headers.get("X-Zeus-Conversa", ""))
+                return self._json({"ok": _estado != "unknown",
+                                   "request_state": _estado})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
             if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/telemetria"):

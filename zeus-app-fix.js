@@ -1550,22 +1550,50 @@
   /* v88: resposta que chegou depois do prazo da voz (pedido). O
      cliente fala o resultado de verdade quando ele existe, em vez de
      ficar com a tela parada em "entendendo…". */
-  /* v88 (revisao do Toqi, 26/12): prazo ABSOLUTO de 12s na espera do
-     pedido. Antes: 29 tentativas x (350ms + 5s de teto) = ~155s no pior
-     caso. Agora cada poll usa so o orcamento que resta. O motivo da
-     saida (poll_outcome) vai separado do estado do pedido no servidor
-     (request_state: pending|completed|expired|unknown): rede ruim nao
-     vira "respondendo", e id desconhecido nao vira "expirado". */
-  var PEDIDO_PRAZO_MS=12000, PEDIDO_INTERVALO_MS=350, PEDIDO_TETO_POLL_MS=4500;
+    /* v88 (revisao do Toqi, 26/12): prazo ABSOLUTO na espera do pedido.
+     Antes: 29 tentativas x (350ms + 5s de teto) = ~155s no pior caso.
+     Agora cada poll usa so o orcamento que resta. O motivo da saida
+     (poll_outcome) vai separado do estado do pedido no servidor
+     (request_state: pending|completed|expired|discarded|unknown): rede
+     ruim nao vira "respondendo", e id desconhecido nao vira "expirado".
+     v88f (Toqi 26/12): o prazo do cliente e o do servidor tem de ser o
+     mesmo. Antes o cliente parava de pollar aos 12s e mandava repetir,
+     enquanto o servidor seguia a cadeia ate 60s e concluia uma resposta
+     que ninguem lia. Agora: aos 12s a tela avisa que ainda esta
+     entendendo e o poll CONTINUA ate o teto de 30s (cadeia documentada:
+     LLM 6s x2 + reflexao 6s + busca 6s = 24s, mais margem). No teto o
+     cliente DESCARTA o pedido no servidor antes de pedir para repetir. */
+  var PEDIDO_PRAZO_MS=12000, PEDIDO_TETO_MS=30000, PEDIDO_INTERVALO_MS=350, PEDIDO_TETO_POLL_MS=4500;
+  function descartarPedido(pid,turno){
+    /* avisa o servidor que ninguem mais espera: a conclusao tardia nao
+       entra. Falha aqui nao muda nada na tela (o pedido expira sozinho). */
+    seguro('pedido-descartar',function(){
+      try{
+        fetch(url()+'/conversa/descartar?id='+encodeURIComponent(pid),{
+          headers:(function(){var h={'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao()};
+            if(turno)h['X-Zeus-Conversa']=turno; return h;})()});
+      }catch(e){}
+    });
+  }
   function esperarPedido(pid,texto,estado,entregar,desistir,turno){
     var st=(estado&&typeof estado==='object')?estado:
       {inicio:Date.now(),n:0,request_state:'pending',ultimoErro:false};
-    function restante(){return PEDIDO_PRAZO_MS-(Date.now()-st.inicio);}
+    function restante(){return PEDIDO_TETO_MS-(Date.now()-st.inicio);}
     function sair(outcome){
+      if(outcome==='deadline_exceeded'||outcome==='transport_error'){
+        if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}
+      }
       desistir({poll_outcome:outcome,
-        request_state:st.request_state||'unknown',tentativas:st.n});}
+        request_state:st.request_state||'unknown',tentativas:st.n});
+    }
     var orc=restante();
     if(orc<=250){sair(st.ultimoErro?'transport_error':'deadline_exceeded');return;}
+    /* passou dos 12s: a tela diz que ainda esta entendendo, em vez de
+       ficar parada em "entendendo…" sem sinal nenhum */
+    if(!st.avisouLento&&Date.now()-st.inicio>=PEDIDO_PRAZO_MS){
+      st.avisouLento=true;
+      seguro('pedido-lento',function(){status('ainda entendendo');});
+    }
     setTimeout(function(){
       var orcPoll=restante();
       if(orcPoll<=250){sair(st.ultimoErro?'transport_error':'deadline_exceeded');return;}
@@ -1594,7 +1622,8 @@
         if(d&&d.request_state){st.request_state=d.request_state;}
         if(d&&d.final&&d.resposta){entregar(d);return;}
         st.ultimoErro=!d;
-        if(d&&(d.request_state==='expired'||d.request_state==='unknown')){
+        if(d&&(d.request_state==='expired'||d.request_state==='unknown'||
+          d.request_state==='discarded')){
           /* o servidor respondeu: pedido morreu, nao ha o que esperar.
              poll_outcome proprio (Toqi 26/12): nao e "completed", nem
              se confunde com prazo estourado. */
@@ -2020,10 +2049,15 @@
         if(m.poll_outcome==='reparear')return;
         var causa=(m.poll_outcome==='transport_error')?
           'a ligacao falhou no meio da espera':
-          ((m.request_state==='expired'||m.request_state==='unknown')?
+          ((m.request_state==='expired'||m.request_state==='unknown'||
+            m.request_state==='discarded')?
             'o pedido venceu antes de ficar pronto':
             'a resposta nao ficou pronta no prazo');
         var honesto='Danilo, travei pra te responder essa agora. Nao vou inventar: pede de novo daqui a pouco.';
+        /* v88f: ao estourar o teto o pedido e descartado no servidor,
+           entao a fala diz a verdade: essa resposta nao vem mais. */
+        if(m.poll_outcome==='deadline_exceeded')
+          honesto='Danilo, essa eu nao consegui responder a tempo e cancelei o pedido. Nao vou inventar: pede de novo que eu tento outra vez.';
         registrarErro('responder sua fala',m.poll_outcome||'demorou demais',causa,'pedir de novo daqui a pouco',false);
         registrarTroca('zeus',honesto);
         bolha('zeus',honesto); falarJarvis(honesto); status('te esperando');
