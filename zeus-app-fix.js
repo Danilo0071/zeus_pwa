@@ -1509,7 +1509,10 @@
     var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},teto):null;
     var busca=fetch(url()+'/conversa',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
-        'X-Zeus-Rapido':'1'},
+        'X-Zeus-Rapido':'1',
+        /* id opaco do turno: o servidor guarda junto do pedido, sem
+           confiar nele como identidade (dono vem do token) */
+        'X-Zeus-Conversa':String(Date.now())+'-'+Math.random().toString(36).slice(2,8)},
       signal:ctrl?ctrl.signal:undefined,
       body:JSON.stringify({texto:texto,contexto:{
         topico:(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'',
@@ -1527,23 +1530,50 @@
   /* v88: resposta que chegou depois do prazo da voz (pedido). O
      cliente fala o resultado de verdade quando ele existe, em vez de
      ficar com a tela parada em "entendendo…". */
-  function esperarPedido(pid,texto,tentativa,entregar,desistir){
-    var n=tentativa||0;
-    if(n>28){/* ~10s de espera depois do "ja te respondo" */
-      desistir(); return;}
+  /* v88 (revisao do Toqi, 26/12): prazo ABSOLUTO de 12s na espera do
+     pedido. Antes: 29 tentativas x (350ms + 5s de teto) = ~155s no pior
+     caso. Agora cada poll usa so o orcamento que resta. O motivo da
+     saida (poll_outcome) vai separado do estado do pedido no servidor
+     (request_state: pending|completed|expired|unknown): rede ruim nao
+     vira "respondendo", e id desconhecido nao vira "expirado". */
+  var PEDIDO_PRAZO_MS=12000, PEDIDO_INTERVALO_MS=350, PEDIDO_TETO_POLL_MS=4500;
+  function esperarPedido(pid,texto,estado,entregar,desistir){
+    var st=(estado&&typeof estado==='object')?estado:
+      {inicio:Date.now(),n:0,request_state:'pending',ultimoErro:false};
+    function restante(){return PEDIDO_PRAZO_MS-(Date.now()-st.inicio);}
+    function sair(outcome){
+      desistir({poll_outcome:outcome,
+        request_state:st.request_state||'unknown',tentativas:st.n});}
+    var orc=restante();
+    if(orc<=250){sair(st.ultimoErro?'transport_error':'deadline_exceeded');return;}
     setTimeout(function(){
+      var orcPoll=restante();
+      if(orcPoll<=250){sair(st.ultimoErro?'transport_error':'deadline_exceeded');return;}
       var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
-      var to=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},5000):null;
-      fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{
-        headers:{'X-Zeus-Token':token()},signal:ctrl?ctrl.signal:undefined})
-      .then(function(x){if(to)clearTimeout(to);return x.ok?x.json():null;})
+      var tetoPoll=Math.min(PEDIDO_TETO_POLL_MS,orcPoll);
+      var to=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},tetoPoll):null;
+      /* corrida de seguranca: mesmo sem AbortController (ou se o abort
+         nao derrubar a promise) a espera nunca passa do orcamento */
+      var relogio=new Promise(function(_,rejeitar){
+        setTimeout(function(){rejeitar(new Error('poll_timeout'));},tetoPoll+50);});
+      st.n++;
+      Promise.race([
+        fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{
+          headers:{'X-Zeus-Token':token()},signal:ctrl?ctrl.signal:undefined}),
+        relogio])
+      .then(function(x){if(to)clearTimeout(to);return x&&x.ok?x.json():null;})
       .then(function(d){
+        if(d&&d.request_state){st.request_state=d.request_state;}
         if(d&&d.final&&d.resposta){entregar(d);return;}
-        esperarPedido(pid,texto,n+1,entregar,desistir);
+        st.ultimoErro=!d;
+        if(d&&(d.request_state==='expired'||d.request_state==='unknown')){
+          /* o servidor respondeu: pedido morreu, nao ha o que esperar */
+          sair('completed');return;}
+        esperarPedido(pid,texto,st,entregar,desistir);
       })
-      .catch(function(){if(to)clearTimeout(to);
-        esperarPedido(pid,texto,n+1,entregar,desistir);});
-    },350);
+      .catch(function(){if(to)clearTimeout(to);st.ultimoErro=true;
+        esperarPedido(pid,texto,st,entregar,desistir);});
+    },Math.min(PEDIDO_INTERVALO_MS,Math.max(0,restante())));
   }
   window.__zeusFixEsperarPedido=esperarPedido;
   window.__zeusFixConversa=conversaServidor;
@@ -1953,9 +1983,15 @@
         else falarJarvis(respNatural);
         status('te esperando');
       }
-      function desistir(){
+      function desistir(motivo){
+        var m=motivo||{};
+        var causa=(m.poll_outcome==='transport_error')?
+          'a ligacao falhou no meio da espera':
+          ((m.request_state==='expired'||m.request_state==='unknown')?
+            'o pedido venceu antes de ficar pronto':
+            'a resposta nao ficou pronta no prazo');
         var honesto='Danilo, travei pra te responder essa agora. Nao vou inventar: pede de novo daqui a pouco.';
-        registrarErro('responder sua fala','demorou demais','a resposta nao ficou pronta no prazo','pedir de novo daqui a pouco',false);
+        registrarErro('responder sua fala',m.poll_outcome||'demorou demais',causa,'pedir de novo daqui a pouco',false);
         registrarTroca('zeus',honesto);
         bolha('zeus',honesto); falarJarvis(honesto); status('te esperando');
       }
@@ -1965,7 +2001,7 @@
         }else if(r&&r.final===false&&r.pedido){
           telemetria('voz_ack_pedido');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
-          esperarPedido(r.pedido,texto,0,entregar,desistir);
+          esperarPedido(r.pedido,texto,null,entregar,desistir);
         }else{
           /* v71 pedido executavel/noticia NUNCA cai no generico da
              previa: erro especifico com etapa e tentativa seguinte */

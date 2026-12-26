@@ -2916,45 +2916,72 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None):
 FRASE_ACK = "Ja te respondo."
 _PRAZO_CONVERSA_S = float(os.getenv("ZEUS_VOZ_PRAZO_S", "") or 1.2)
 _PRAZO_PEDIDO_S = 60.0
+# v88 (revisao do Toqi, 26/12): identidade do pedido e derivada do token
+# no servidor. Antes o id sozinho abria status/resultado pra qualquer
+# token pareado valido que o obtivesse. Agora cada pedido guarda o dono
+# (hash do token) e o poll de outro dono responde "unknown".
 _PEDIDOS = {}
 _PEDIDOS_GATE = threading.Lock()
 
 
 def _podar_pedidos(agora=None):
+    """Pendente velho vira "expirado" (nao some), pra distinguir
+    expirado de desconhecido no poll; expirado some depois da carencia."""
     agora = time.time() if agora is None else agora
-    for pid in [k for k, v in _PEDIDOS.items()
-                if agora - float(v.get("ts") or 0) > _PRAZO_PEDIDO_S]:
-        _PEDIDOS.pop(pid, None)
+    for pid, v in list(_PEDIDOS.items()):
+        if v.get("estado") == "expirado":
+            if agora - float(v.get("expirou_ts") or 0) > _PRAZO_PEDIDO_S:
+                _PEDIDOS.pop(pid, None)
+        elif agora - float(v.get("criado_ts") or 0) > _PRAZO_PEDIDO_S:
+            v["estado"] = "expirado"
+            v["expirou_ts"] = agora
 
 
-def _pedido_novo():
+def _pedido_novo(owner="", conversa_id=""):
     import uuid
     pid = uuid.uuid4().hex[:16]
     with _PEDIDOS_GATE:
         _podar_pedidos()
-        _PEDIDOS[pid] = {"pronto": False, "resultado": None,
-                         "ts": time.time()}
+        _PEDIDOS[pid] = {"estado": "pendente", "pronto": False,
+                         "resultado": None, "ts": time.time(),
+                         "criado_ts": time.time(),
+                         "owner": str(owner or ""),
+                         "conversa_id": str(conversa_id or "")}
     return pid
 
 
 def _pedido_concluir(pid, resultado):
     with _PEDIDOS_GATE:
-        if pid in _PEDIDOS:
-            _PEDIDOS[pid].update(pronto=True, resultado=resultado,
-                                 ts=time.time())
+        item = _PEDIDOS.get(pid)
+        if item and item.get("estado") == "pendente":
+            item.update(estado="completo", pronto=True, resultado=resultado,
+                        ts=time.time())
 
 
-def pedido_pronto(pid):
-    """Resultado do pedido ou None. Pedido expirado/apagado = None."""
+def pedido_status(pid, owner=""):
+    """(request_state, resultado). request_state: pending | completed |
+    expired | unknown. Dono diferente = unknown (nao revela nada)."""
     pid = str(pid or "").strip()
     if not pid:
-        return None
+        return "unknown", None
     with _PEDIDOS_GATE:
         _podar_pedidos()
         item = _PEDIDOS.get(pid)
-        if not item or not item.get("pronto"):
-            return None
-        return item.get("resultado") or {}
+        if not item:
+            return "unknown", None
+        if str(item.get("owner") or "") != str(owner or ""):
+            return "unknown", None
+        if item.get("estado") == "completo":
+            return "completed", (item.get("resultado") or {})
+        if item.get("estado") == "expirado":
+            return "expired", None
+        return "pending", None
+
+
+def pedido_pronto(pid, owner=""):
+    """Resultado do pedido ou None. Pedido expirado/apagado/outro = None."""
+    estado, resultado = pedido_status(pid, owner)
+    return resultado if estado == "completed" else None
 
 
 def _atalho_v88(texto, contexto=None, spotify_comando=None):
@@ -2999,7 +3026,7 @@ def _atalho_v88(texto, contexto=None, spotify_comando=None):
 
 
 def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
-                       prazo=None):
+                       prazo=None, owner="", conversa_id=""):
     """Resposta da voz com prazo total. Atalho local sai na hora; o
     resto roda em thread com prazo (padrao 1,2s). Estourou: fala curta
     (final=False) + pedido; a resposta completa sai em pedido_pronto().
@@ -3009,7 +3036,7 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     if atalho is not None:
         atalho["final"] = True
         return atalho
-    pid = _pedido_novo()
+    pid = _pedido_novo(owner=owner, conversa_id=conversa_id)
     caixa = {}
 
     def _rodar():
@@ -3221,7 +3248,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
         def log_message(self, *a): pass
         def _cors(self):
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final, X-Zeus-Rapido")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final, X-Zeus-Rapido, X-Zeus-Conversa")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         def do_OPTIONS(self):
             self.send_response(204); self._cors(); self.end_headers()
@@ -3314,14 +3341,18 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                                    "versao_entendimento": _ZE_VERSAO})
             if rota.path == "/conversa/pronto":
                 # v88: resposta que nao cabia no prazo da voz. Cliente
-                # pergunta aqui e fala quando estiver pronta.
+                # pergunta aqui e fala quando estiver pronta. O dono do
+                # pedido vem do token no servidor, nunca do cliente.
                 _q = parse_qs(rota.query)
-                _r = pedido_pronto((_q.get("id") or [""])[0])
-                if _r is None:
-                    return self._json({"final": False})
-                _r = dict(_r)
-                _r["final"] = True
-                return self._json(_r)
+                _estado, _r = pedido_status(
+                    (_q.get("id") or [""])[0],
+                    _sessao_servidor(self.headers.get("X-Zeus-Token")))
+                if _estado == "completed" and _r is not None:
+                    _r = dict(_r)
+                    _r["final"] = True
+                    _r["request_state"] = "completed"
+                    return self._json(_r)
+                return self._json({"final": False, "request_state": _estado})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
             if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/telemetria"):
@@ -3371,8 +3402,11 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 # v88 voz: prazo total; atalho local na hora, resto em
                 # pedido. Cliente antigo (sem o header) segue esperando
                 # a resposta completa, como antes.
-                return self._json(resposta_com_prazo(dados.get("texto", ""),
-                                                     self._contexto(dados), spotify_comando))
+                _ctx = self._contexto(dados)
+                return self._json(resposta_com_prazo(
+                    dados.get("texto", ""), _ctx, spotify_comando,
+                    owner=_ctx.get("sessao") or "",
+                    conversa_id=self.headers.get("X-Zeus-Conversa", "")))
             return self._json(entender_e_executar(dados.get("texto", ""),
                                                   self._contexto(dados), spotify_comando))
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
