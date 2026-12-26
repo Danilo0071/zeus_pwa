@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261225-210315-281E",
+  "criado_em": "2026-12-25T21:03:15-03:00",
+  "criado_ts": 1798243395.5314553,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao GRIFFAINUSDT #172 1798243395",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, GRIFFAINUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: GRIFFAINUSDT,ESPORTSUSDT (armar plano na zona atual): SELL AVAXUSDT preco_demo 5.927 zona 5.8902-5.9138 dist +0.22%",
+  "dados": {
+    "preco": null,
+    "simbolo": "GRIFFAINUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: GRIFFAINUSDT,ESPORTSUSDT (armar plano na zona atual): SELL AVAXUSDT preco_demo 5.927 zona 5.8902-5.9138 dist +0.22%",
+    "job_id": "PLANO-GRIFFAINUSDT-1798243379",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798243395,
+    "seq": 172
+  },
+  "chave_decisao": "dedupe:nao_execucao:GRIFFAINUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
