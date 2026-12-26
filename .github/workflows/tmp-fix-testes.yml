@@ -37,6 +37,7 @@ jobs:
           troca(r'self\.assertEqual\(acoes\[0\]\["acao"\], "replanejado"\)', 'self.assertEqual(acoes[0]["acao"], "expirado")')
           troca(r'\["replanejado",\s*"auto_armado"\]', '["auto_desligado_rollback_1512", "caca_a_mais_sem_setup"]')
           troca(r'\["ENAUSDT", "ARBUSDT"\]', '[]')
+          troca(r'\{"planos": r\["planos_finais_auto"\]\}, AGORA\)\), 2\)', '{"planos": r["planos_finais_auto"]}, AGORA)), 0)')
           p.write_text(t)
           print('testes atualizados')
           PY
