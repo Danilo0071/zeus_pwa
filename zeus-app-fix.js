@@ -174,6 +174,7 @@
   var URL_PADRAO='https://15mbxx2vv0.apps.bot-hosting.cloud';
   function url(){try{return (localStorage.getItem('zeusAppUrl')||URL_PADRAO).replace(/\/$/,'');}catch(e){return URL_PADRAO;}}
   function token(){try{return localStorage.getItem('zeusAppToken')||'';}catch(e){return '';}}
+  function sessao(){try{return localStorage.getItem('zeusAppSessao')||'';}catch(e){return '';}}
   function pareado(){return !!token();}
   window.__zeusFixPareado=pareado;
   /* v53 telemetria de voz: codigos apenas, nunca texto/fala. Vai pro
@@ -393,8 +394,17 @@
             tentando=false;
             if(d&&d.token){
               try{localStorage.setItem('zeusAppUrl',url());
-                  localStorage.setItem('zeusAppToken',d.token);}catch(e){}
-              bolha('zeus','Pareado, Danilo. Agora aperta o telefoninho e fala comigo.');
+                  localStorage.setItem('zeusAppToken',d.token);
+                  /* v88 (Toqi 26/12): sid da sessao deste pareamento,
+                     emitido pelo servidor; separa aparelhos quando o
+                     token e o mesmo HMAC estavel. Ausente = servidor
+                     antigo, segue como antes. */
+                  localStorage.setItem('zeusAppSessao',d.sessao||'');}catch(e){}
+              /* v88d (Toqi 26/12 06:52): o servidor avisa quando o
+                 pareamento NAO foi gravado (vale so em memoria e cai
+                 no restart). Antes o app mostrava "Pareado" igual e
+                 o Danilo descobria no restart, com 403 e voz muda. */
+              bolha('zeus',(d.aviso)?('Pareado agora, mas '+d.aviso+'.'):'Pareado, Danilo. Agora aperta o telefoninho e fala comigo.');
               fechar(true); aoParear(); /* v50 executa Slack/fala pendentes */
             }else{
               erro.style.display='block';
@@ -881,7 +891,9 @@
         function tentarTocar(src,t){
           if(!vigente(t))return;
           comVozPlayerInterno(function(){
-            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(1); /* v75 so 1 a frente: 2 competiam no espacamento e atrasavam o proximo */telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
+            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(1); /* v75 so 1 a frente: 2 competiam no espacamento e atrasavam o proximo */telemetria('tts_play_ok');
+            /* v88 medida real no aparelho: fim da fala -> primeiro som */
+            if(window.__zeusUltimaFalaTs){var msSom=Date.now()-window.__zeusUltimaFalaTs;window.__zeusUltimaFalaTs=0;telemetria('voz_primeiro_som_ms',String(msSom));}ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
             a.onended=function(){if(!vigente(t))return;if(urlAtual&&urlAtual.indexOf('blob:')===0)try{URL.revokeObjectURL(urlAtual);}catch(e){} if(atual.onend)atual.onend({});avancar();};
             a.onerror=function(){
               if(!vigente(t)||tocou)return; /* evento velho ou ja soou: nao e falha desta fala */
@@ -1495,22 +1507,134 @@
     historicoCurto=historicoCurto.slice(-6);
   }
   window.__zeusFixHistorico=function(){return historicoCurto.slice();};
+  /* v88c (Toqi 26/12): o id do turno vai igual no pedido e no poll; o
+     servidor compara e recusa resultado de outro turno do mesmo pid.
+     v88d: o id e imutavel POR CHAMADA e viaja junto da resposta do POST
+     ate o esperarPedido; variavel compartilhada deixava um turno novo
+     trocar o id de um poll antigo. */
+  function novoTurnoId(){return String(Date.now())+'-'+Math.random().toString(36).slice(2,8);}
   function conversaServidor(texto,tetoMs){
+    /* v88: prazo por REQUISICAO (AbortController), nao so corrida de
+       promise. O fetch pendurado segurava a sessao; agora aborta e
+       devolve null pro cliente falar algo honesto.
+       X-Zeus-Rapido=1: servidor responde no prazo da voz (atalho
+       local na hora; resto vira pedido com fala curta "Ja te
+       respondo") em vez de esperar LLM+busca inteiros antes do som. */
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var teto=tetoMs||9000;
+    var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},teto):null;
+    var turno=novoTurnoId();
     var busca=fetch(url()+'/conversa',{method:'POST',
-      headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+      headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
+        'X-Zeus-Rapido':'1',
+        /* id opaco do turno: o servidor guarda junto do pedido e confere
+           no poll (dono continua vindo do token/sessao) */
+        'X-Zeus-Conversa':turno,
+        'X-Zeus-Sessao':sessao()},
+      signal:ctrl?ctrl.signal:undefined,
       body:JSON.stringify({texto:texto,contexto:{
         topico:(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'',
         clarificacao:clarificacaoServidor||null,
         ultimas:historicoCurto}})})
-      .then(function(r){
+      .then(function(r){if(timer)clearTimeout(timer);
         if(r.status===403){window.__zeusFixConversa403=true;
           seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true,resposta:'Minha ligacao com o servidor caiu, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu volto e executo.'};}
-        return r.ok?r.json():null;})
-      .catch(function(){return null;});
-    var teto=new Promise(function(res){setTimeout(function(){res(null);},tetoMs||12000) /* v65 teto 12s: 5s caia na previa generica/robotica com servidor vivo */;});
-    return Promise.race([busca,teto]); /* v28 nunca pendura a conversa */
+        return r.ok?r.json().then(function(j){
+          if(j&&typeof j==='object'){j._turno=turno;}
+          return j;}):null;})
+      .catch(function(){if(timer)clearTimeout(timer);return null;});
+    var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
+    return Promise.race([busca,tetoP]); /* v28 nunca pendura a conversa */
   }
+  /* v88: resposta que chegou depois do prazo da voz (pedido). O
+     cliente fala o resultado de verdade quando ele existe, em vez de
+     ficar com a tela parada em "entendendo…". */
+    /* v88 (revisao do Toqi, 26/12): prazo ABSOLUTO na espera do pedido.
+     Antes: 29 tentativas x (350ms + 5s de teto) = ~155s no pior caso.
+     Agora cada poll usa so o orcamento que resta. O motivo da saida
+     (poll_outcome) vai separado do estado do pedido no servidor
+     (request_state: pending|completed|expired|discarded|unknown): rede
+     ruim nao vira "respondendo", e id desconhecido nao vira "expirado".
+     v88f (Toqi 26/12): o prazo do cliente e o do servidor tem de ser o
+     mesmo. Antes o cliente parava de pollar aos 12s e mandava repetir,
+     enquanto o servidor seguia a cadeia ate 60s e concluia uma resposta
+     que ninguem lia. Agora: aos 12s a tela avisa que ainda esta
+     entendendo e o poll CONTINUA ate o teto de 30s (cadeia documentada:
+     LLM 6s x2 + reflexao 6s + busca 6s = 24s, mais margem). No teto o
+     cliente DESCARTA o pedido no servidor antes de pedir para repetir. */
+  var PEDIDO_PRAZO_MS=12000, PEDIDO_TETO_MS=30000, PEDIDO_INTERVALO_MS=350, PEDIDO_TETO_POLL_MS=4500;
+  function descartarPedido(pid,turno){
+    /* avisa o servidor que ninguem mais espera: a conclusao tardia nao
+       entra. Falha aqui nao muda nada na tela (o pedido expira sozinho). */
+    seguro('pedido-descartar',function(){
+      try{
+        fetch(url()+'/conversa/descartar?id='+encodeURIComponent(pid),{
+          headers:(function(){var h={'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao()};
+            if(turno)h['X-Zeus-Conversa']=turno; return h;})()});
+      }catch(e){}
+    });
+  }
+  function esperarPedido(pid,texto,estado,entregar,desistir,turno){
+    var st=(estado&&typeof estado==='object')?estado:
+      {inicio:Date.now(),n:0,request_state:'pending',ultimoErro:false};
+    function restante(){return PEDIDO_TETO_MS-(Date.now()-st.inicio);}
+    function sair(outcome){
+      if(outcome==='deadline_exceeded'||outcome==='transport_error'){
+        if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}
+      }
+      desistir({poll_outcome:outcome,
+        request_state:st.request_state||'unknown',tentativas:st.n});
+    }
+    var orc=restante();
+    if(orc<=250){sair(st.ultimoErro?'transport_error':'deadline_exceeded');return;}
+    /* passou dos 12s: a tela diz que ainda esta entendendo, em vez de
+       ficar parada em "entendendo…" sem sinal nenhum */
+    if(!st.avisouLento&&Date.now()-st.inicio>=PEDIDO_PRAZO_MS){
+      st.avisouLento=true;
+      seguro('pedido-lento',function(){status('ainda entendendo');});
+    }
+    setTimeout(function(){
+      var orcPoll=restante();
+      if(orcPoll<=250){sair(st.ultimoErro?'transport_error':'deadline_exceeded');return;}
+      var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+      var tetoPoll=Math.min(PEDIDO_TETO_POLL_MS,orcPoll);
+      var to=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},tetoPoll):null;
+      /* corrida de seguranca: mesmo sem AbortController (ou se o abort
+         nao derrubar a promise) a espera nunca passa do orcamento */
+      var relogio=new Promise(function(_,rejeitar){
+        setTimeout(function(){rejeitar(new Error('poll_timeout'));},tetoPoll+50);});
+      st.n++;
+      Promise.race([
+        fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{
+          headers:(function(){var h={'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao()};
+            if(turno)h['X-Zeus-Conversa']=turno; return h;})(),
+          signal:ctrl?ctrl.signal:undefined}),
+        relogio])
+      .then(function(x){if(to)clearTimeout(to);
+        /* v88b (Toqi 26/12): 403 aqui = sessao de pareamento sem dono.
+           Nao e prazo: a sessao morreu e so o repareamento resolve. */
+        if(x&&x.status===403){return {reparear:true};}
+        return x&&x.ok?x.json():null;})
+      .then(function(d){
+        if(d&&d.reparear){sair('reparear');
+          seguro('pronto-403',function(){reparearUmaVez();});return;}
+        if(d&&d.request_state){st.request_state=d.request_state;}
+        if(d&&d.final&&d.resposta){entregar(d);return;}
+        st.ultimoErro=!d;
+        if(d&&(d.request_state==='expired'||d.request_state==='unknown'||
+          d.request_state==='discarded')){
+          /* o servidor respondeu: pedido morreu, nao ha o que esperar.
+             poll_outcome proprio (Toqi 26/12): nao e "completed", nem
+             se confunde com prazo estourado. */
+          sair('request_closed');return;}
+        esperarPedido(pid,texto,st,entregar,desistir,turno);
+      })
+      .catch(function(){if(to)clearTimeout(to);st.ultimoErro=true;
+        esperarPedido(pid,texto,st,entregar,desistir,turno);});
+    },Math.min(PEDIDO_INTERVALO_MS,Math.max(0,restante())));
+  }
+  window.__zeusFixEsperarPedido=esperarPedido;
   window.__zeusFixConversa=conversaServidor;
   var ultimoMe='', ultimoMeTs=0;
   var ultimaPergunta='', ultimaPerguntaTs=0;
@@ -1726,8 +1850,7 @@
   var clarificacaoServidor=null; /* v83 pergunta curta do servidor; resposta volta com contexto */
   function rotear(texto){
     liberarAudio(); desbloquearPlayer(); /* v52 comando do Danilo libera voz; sem depender de pointerdown capturado */
-    bolha('me',texto);
-    /* v62 Claudio: correcao vira vocabulario pessoal, nao executa o erro */
+    bolha('me',texto);    /* v62 Claudio: correcao vira vocabulario pessoal, nao executa o erro */
     var aprendido=aprenderCorrecao(texto);
     if(aprendido&&/\bnao\b.*\b(eu disse|e|era)\b|\bcorrige\b/i.test(semAcento(texto))){
       var respAprendi='Aprendi: '+aprendido+'. Da proxima vez entendo assim, sem voce repetir.';
@@ -1903,25 +2026,61 @@
       status('te esperando'); pedirPareamento(); return;
     }
     if(pareado()){ /* v83 entendimento primeiro: clima amanha nao cai na previa */
-      conversaServidor(texto,30000).then(function(r){
-        if(r&&r.resposta){
-          var respNatural=humanizarFala(r.resposta);
-          registrarTroca('zeus',respNatural);
-          if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
-          else clarificacaoServidor=null;
-          bolha('zeus',respNatural);
-          if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');}
-          else falarJarvis(respNatural);
-          status('te esperando');
-        }else if(true){ /* v83 pareado nunca cai na previa generica */
+      /* v88 primeiro som rapido: pede com prazo curto. Atalho local
+         volta final=true em milissegundos e a fala ja sai com a
+         resposta certa. Cadeia longa (LLM/busca) nao segura o som:
+         servidor devolve final=false + pedido, o cliente fala
+         "Ja te respondo" e entrega a resposta completa quando ela
+         chega. Nenhuma promessa sem prazo. */
+      function entregar(r){
+        var respNatural=humanizarFala(r.resposta);
+        registrarTroca('zeus',respNatural);
+        if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
+        else clarificacaoServidor=null;
+        bolha('zeus',respNatural);
+        if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');}
+        else falarJarvis(respNatural);
+        status('te esperando');
+      }
+      function desistir(motivo){
+        var m=motivo||{};
+        /* v88b (Toqi 26/12): sessao morta no poll nao vira "travei".
+           O repareamento ja falou com o Danilo e o token foi trocado. */
+        if(m.poll_outcome==='reparear')return;
+        var causa=(m.poll_outcome==='transport_error')?
+          'a ligacao falhou no meio da espera':
+          ((m.request_state==='expired'||m.request_state==='unknown'||
+            m.request_state==='discarded')?
+            'o pedido venceu antes de ficar pronto':
+            'a resposta nao ficou pronta no prazo');
+        var honesto='Danilo, travei pra te responder essa agora. Nao vou inventar: pede de novo daqui a pouco.';
+        /* v88f/v88g (Toqi 26/12): ao estourar o teto o pedido e
+           DESCARTADO no servidor. O limite e de valor: a cadeia que ja
+           esta rodando nao e interrompida, mas o resultado que ela
+           produzir e jogado fora. Por isso a fala fala de abandono da
+           resposta, nunca de cancelamento do processamento. */
+        if(m.poll_outcome==='deadline_exceeded')
+          honesto='Danilo, essa eu nao consegui responder a tempo e deixei esse pedido de lado: a resposta nao vem mais. Nao vou inventar: pede de novo que eu tento outra vez.';
+        registrarErro('responder sua fala',m.poll_outcome||'demorou demais',causa,'pedir de novo daqui a pouco',false);
+        registrarTroca('zeus',honesto);
+        bolha('zeus',honesto); falarJarvis(honesto); status('te esperando');
+      }
+      conversaServidor(texto,9000).then(function(r){
+        if(r&&r.resposta&&r.final!==false){
+          entregar(r);
+        }else if(r&&r.final===false&&r.pedido){
+          telemetria('voz_ack_pedido');
+          falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
+          esperarPedido(r.pedido,texto,null,entregar,desistir,r._turno);
+        }else{
           /* v71 pedido executavel/noticia NUNCA cai no generico da
              previa: erro especifico com etapa e tentativa seguinte */
           var nomeExec2=tipo65==='noticia'?'buscar a noticia':(tipo65==='foto'?'mexer na foto':'buscar isso');
-          registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu em 30s','pedir de novo daqui a pouco',false);
+          registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu','pedir de novo daqui a pouco',false);
           var erroExec='Danilo, tentei '+nomeExec2+' e meu servidor nao respondeu. Tenta em seguida: pede de novo daqui a pouco que eu confiro na hora.';
           registrarTroca('zeus',erroExec);
           bolha('zeus',erroExec); falarJarvis(erroExec); status('te esperando');
-        }else viaPrevia();
+        }
       });
     }else viaPrevia();
   }
@@ -2011,11 +2170,18 @@
   }
   window.__zeusFixReparear=reparearUmaVez;
   function transcrever(blob,final){
+    /* v88 TRAVA (tela parada no iPhone): o fetch do /stt nao tinha
+       prazo. Rede pendurada = promise nunca resolve = sttEmVoo fica
+       true pra sempre e nenhuma fala nova e transcrita. Agora tem
+       prazo por etapa e a falha volta como texto vazio. */
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var to=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},final?15000:7000):null;
     return fetch(url()+'/stt',{method:'POST',
       headers:{'Content-Type':blob.type||'audio/mp4','X-Zeus-Token':token(),
         'X-Zeus-STT-Final':final?'1':'0'},
+      signal:ctrl?ctrl.signal:undefined,
       body:blob})
-      .then(function(r){
+      .then(function(r){if(to)clearTimeout(to);
         if(r.status===429){window.__zeusFixSttErro='429 limite (silencioso)';return {texto:''};}
         if(r.status===403){window.__zeusFixSttErro='403 token invalido';reparearUmaVez();return null;}
         if(!r.ok)return r.json().catch(function(){return null;}).then(function(d){
@@ -2025,7 +2191,7 @@
       })
       .then(function(d){if(d&&d.texto!==undefined)window.__zeusFixSttErro='';
         return (d&&d.texto||'').trim();})
-      .catch(function(e){window.__zeusFixSttErro='rede '+(e&&e.message||e);return '';});
+      .catch(function(e){if(to)clearTimeout(to);window.__zeusFixSttErro='rede '+(e&&e.message||e);return '';});
   }
   window.__zeusFixTranscrever=transcrever;
   /* v19: WAV PCM 16kHz mono codificado na pagina. O MediaRecorder do
@@ -2225,6 +2391,7 @@
         var longa=inicioFala&&agora-inicioFala>18000;
         if((silencio||estavel||longa)&&!fechando){
           fechando=true;
+          window.__zeusUltimaFalaTs=agora; /* v88 medida fim da fala */
           var fresco=parcial&&parcialTs&&agora-parcialTs<1500
             &&amostrasEnviadas>=bufferAmostras-taxa*0.4;
           (fresco?Promise.resolve():transcreverBuffer(true)).then(function(){
@@ -2341,6 +2508,7 @@
         var agora=Date.now();
         if(txt===ultimoFinal&&agora-ultimoFinalTs<4000)continue;
         ultimoFinal=txt; ultimoFinalTs=agora;
+        window.__zeusUltimaFalaTs=agora; /* v88 medida fim da fala */
         limparInterim(); status('entendendo…'); rotear(txt);
         if(auto)mostrarInterim('…');
         else{pararEscutaSR();}

@@ -8,7 +8,7 @@ aparelho (localStorage). No servidor ficam so hashes dos tokens.
 ZEUS_APP_TOKEN do env continua aceito (compatibilidade). Sem SERVER_PORT:
 fail-closed. Token nunca vai pra pagina publica/GitHub/chat.
 """
-import asyncio, hashlib, hmac, json, os, secrets, threading, time
+import asyncio, hashlib, hmac, json, os, secrets, sys, threading, time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -1650,7 +1650,9 @@ def transcrever(audio, mime="audio/wav", final=False):
                                    "Mobile/15E148 Safari/604.1",
                      "Accept": "application/json, text/plain, */*",
                      "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        # v88: 30s pendurava a sessao (tela parada). 10s cobre o
+        # Whisper grande no pior caso; estourou = erro honesto/retry.
+        with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read() or b"{}")
     tentativas = [("whisper-large-v3-turbo", 0)]
     if final:
@@ -2665,11 +2667,13 @@ def interpretar_sentido(texto, contexto=None):
             "resposta_conversa": str(dados.get("resposta_conversa") or "")[:700]}
 
 def _clima_acao(offset=0, lugar=""):
-    """Clima COM a data pedida (Open-Meteo gratis, sem chave)."""
+    """Clima COM a data pedida (Open-Meteo gratis, sem chave).
+    v88: timeout curto por etapa (3s) pra voz nao esperar 8s."""
     from urllib.parse import quote
     cidade = (lugar or "").strip() or "Ipatinga"
     geo = _http_get_json("https://geocoding-api.open-meteo.com/v1/search?name="
-                         + quote(cidade) + "&count=1&language=pt&format=json")
+                         + quote(cidade) + "&count=1&language=pt&format=json",
+                         timeout=3)
     res = (geo.get("results") or [None])[0]
     if not res:
         return {"resposta": "Nao achei esse lugar, Danilo: " + cidade + ". Me fala a cidade de novo?",
@@ -2680,7 +2684,7 @@ def _clima_acao(offset=0, lugar=""):
            "precipitation_probability_max,weather_code"
            "&timezone=America%%2FSao_Paulo&forecast_days=%d"
            % (res["latitude"], res["longitude"], int(offset) + 1))
-    d = _http_get_json(url).get("daily") or {}
+    d = _http_get_json(url, timeout=3).get("daily") or {}
     i = int(offset)
     def _dia(chave):
         v = d.get(chave) or []
@@ -2700,7 +2704,7 @@ def _clima_acao(offset=0, lugar=""):
 def _trade_acao():
     url = os.getenv("ZEUS_PAINEL_URL", "").strip() or \
         "https://danilo0071.github.io/zeus_pwa/painel/snapshot.json"
-    d = _http_get_json(url, timeout=8)
+    d = _http_get_json(url, timeout=3)  # v88 voz: 8s segurava a fala
     saldo = float(d.get("saldo") or 0); liq = float(d.get("liquido_dia") or 0)
     meta = float((d.get("meta_dia") or {}).get("meta_dia") or 15)
     pos = d.get("posicoes") or ([d["posicao"]] if d.get("posicao") else [])
@@ -2901,6 +2905,206 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None):
     return r
 
 
+# --- v88 PRIMEIRO SOM RAPIDO (queixa 21/12: 10-13s de atraso na
+# voz e tela travada no iPhone). Causa medida no caminho comum:
+# /stt final -> /conversa esperando a cadeia inteira (LLM 6s x 2 +
+# reflexao 6s + busca 6s) -> /tts. Nenhuma fala antes de TUDO
+# terminar, e sem prazo total o cliente ficava em "entendendo…".
+# Regra nova: resposta que NAO depende de LLM/busca sai na hora;
+# o resto tem prazo total, e estourou = fala curta agora + resposta
+# de verdade quando chegar (pedido). Nada de rede sem timeout.
+FRASE_ACK = "Ja te respondo."
+_PRAZO_CONVERSA_S = float(os.getenv("ZEUS_VOZ_PRAZO_S", "") or 1.2)
+_PRAZO_PEDIDO_S = 60.0
+# v88 (revisao do Toqi, 26/12): identidade do pedido e derivada do token
+# no servidor. Antes o id sozinho abria status/resultado pra qualquer
+# token pareado valido que o obtivesse. Agora cada pedido guarda o dono
+# (hash do token) e o poll de outro dono responde "unknown".
+_PEDIDOS = {}
+_PEDIDOS_GATE = threading.Lock()
+
+
+def _podar_pedidos(agora=None):
+    """Pendente velho vira "expirado" (nao some), pra distinguir
+    expirado de desconhecido no poll; expirado some depois da carencia."""
+    agora = time.time() if agora is None else agora
+    for pid, v in list(_PEDIDOS.items()):
+        if v.get("estado") in ("expirado", "descartado"):
+            if agora - float(v.get("expirou_ts") or 0) > _PRAZO_PEDIDO_S:
+                _PEDIDOS.pop(pid, None)
+        elif agora - float(v.get("criado_ts") or 0) > _PRAZO_PEDIDO_S:
+            v["estado"] = "expirado"
+            v["expirou_ts"] = agora
+
+
+def _pedido_novo(owner="", conversa_id=""):
+    import uuid
+    pid = uuid.uuid4().hex[:16]
+    with _PEDIDOS_GATE:
+        _podar_pedidos()
+        _PEDIDOS[pid] = {"estado": "pendente", "pronto": False,
+                         "resultado": None, "ts": time.time(),
+                         "criado_ts": time.time(),
+                         "owner": str(owner or ""),
+                         "conversa_id": str(conversa_id or "")}
+    return pid
+
+
+def _pedido_concluir(pid, resultado):
+    with _PEDIDOS_GATE:
+        item = _PEDIDOS.get(pid)
+        if item and item.get("estado") == "pendente":
+            item.update(estado="completo", pronto=True, resultado=resultado,
+                        ts=time.time())
+
+
+def pedido_descartar(pid, owner="", conversa=""):
+    """v88f/v88g (Toqi 26/12): o cliente abandona o pedido.
+
+    Antes: o cliente parava de pollar e pedia para repetir, mas o
+    servidor seguia com a cadeia ate 60s e concluia uma resposta que
+    ninguem ia ler. Aqui o pedido vira "descartado" e a conclusao
+    tardia NAO entra mais (`_pedido_concluir` so conclui pendente).
+    Dono/turno diferente devolve "unknown" e NAO descarta nada.
+
+    Limite honesto (Toqi, revisao estatica da v88f): isto descarta o
+    VALOR, nao interrompe a cadeia que ja esta rodando. Sem sinal
+    cooperativo de cancelamento, o worker segue ate terminar ou ate o
+    prazo do servidor; a chamada ao provedor pode nao ser
+    interrompivel. O nome e o texto dizem abandono/descarte, nunca
+    cancelamento do processamento."""
+    return _pedido_fechar(pid, "descartado", owner, conversa)
+
+
+def _pedido_fechar(pid, novo_estado, owner="", conversa=""):
+    pid = str(pid or "").strip()
+    if not pid or pedido_status(pid, owner, conversa)[0] != "pending":
+        return "unknown", None
+    with _PEDIDOS_GATE:
+        item = _PEDIDOS.get(pid)
+        if not item or item.get("estado") != "pendente":
+            return "unknown", None
+        item.update(estado=novo_estado, pronto=False,
+                    expirou_ts=time.time(), ts=time.time())
+    return novo_estado, None
+
+
+def pedido_status(pid, owner="", conversa=""):
+    """(request_state, resultado). request_state: pending | completed |
+    expired | unknown. Dono diferente = unknown (nao revela nada).
+
+    v88c (Toqi 26/12): o id do turno (X-Zeus-Conversa) deixa de ser so
+    metadado. Quando o pedido guardou um, o poll TEM de apresentar o
+    mesmo: outro id OU header ausente da unknown. Compatibilidade antiga
+    so vale para pedido SEM id de turno (cliente que nunca mandou o
+    header); quem tem o pid sempre mandou o header no POST."""
+    pid = str(pid or "").strip()
+    if not pid:
+        return "unknown", None
+    with _PEDIDOS_GATE:
+        _podar_pedidos()
+        item = _PEDIDOS.get(pid)
+        if not item:
+            return "unknown", None
+        if str(item.get("owner") or "") != str(owner or ""):
+            return "unknown", None
+        _conv_item = str(item.get("conversa_id") or "")
+        _conv_pedido = str(conversa or "").strip()[:64]
+        if _conv_item and (not _conv_pedido or
+                           not hmac.compare_digest(_conv_item, _conv_pedido)):
+            return "unknown", None
+        if item.get("estado") == "completo":
+            return "completed", (item.get("resultado") or {})
+        if item.get("estado") == "expirado":
+            return "expired", None
+        if item.get("estado") == "descartado":
+            return "discarded", None
+        return "pending", None
+
+
+def pedido_pronto(pid, owner="", conversa=""):
+    """Resultado do pedido ou None. Pedido expirado/apagado/outro = None."""
+    estado, resultado = pedido_status(pid, owner, conversa)
+    return resultado if estado == "completed" else None
+
+
+def _atalho_v88(texto, contexto=None, spotify_comando=None):
+    """Resposta sem LLM e sem busca, na hora: relogio, identidade e
+    conversa social/negacao que o entendimento local ja resolveu.
+    Nao muda politica nem texto: usa a MESMA interpretacao local.
+    Nao resolveu com seguranca: None (segue a cadeia completa)."""
+    t = (texto or "").strip()
+    if not t:
+        return None
+    ident = _identidade_acao(t)
+    if ident is not None:
+        r = dict(ident)
+        r.update(resposta=ident.get("resposta") or "",
+                 interpretacao={"intencao": "identidade",
+                                "fonte_entendimento": "local_v88"},
+                 aprendeu=False)
+        return r
+    local = _entendimento_local_v84(t, contexto)
+    if not isinstance(local, dict):
+        return None
+    intencao = local.get("intencao")
+    try:
+        conf = float(local.get("confianca") or 0)
+    except Exception:
+        conf = 0.0
+    # conversa social pronta (oi/beleza/obrigado) e negacao local: a
+    # fala ja existe, nenhuma espera. Negacao continua sem executar.
+    if intencao == "conversa" and local.get("resposta_conversa") and conf >= 0.85:
+        return {"resposta": local["resposta_conversa"], "acao": "conversa",
+                "fonte": "local_v88", "interpretacao": local,
+                "aprendeu": False}
+    if intencao not in ("hora", "identidade") or conf < 0.75:
+        return None
+    r = _executar_passo_v83(intencao, t, local.get("entidades") or {},
+                            local, spotify_comando)
+    r = dict(r or {})
+    r.setdefault("resposta", "")
+    r["interpretacao"] = local
+    r["aprendeu"] = False
+    return r if r["resposta"] else None
+
+
+def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
+                       prazo=None, owner="", conversa_id=""):
+    """Resposta da voz com prazo total. Atalho local sai na hora; o
+    resto roda em thread com prazo (padrao 1,2s). Estourou: fala curta
+    (final=False) + pedido; a resposta completa sai em pedido_pronto().
+    Nenhum caminho fica pendurado esperando rede."""
+    prazo = _PRAZO_CONVERSA_S if prazo is None else max(0.0, float(prazo))
+    atalho = _atalho_v88(texto, contexto, spotify_comando)
+    if atalho is not None:
+        atalho["final"] = True
+        return atalho
+    pid = _pedido_novo(owner=owner, conversa_id=conversa_id)
+    caixa = {}
+
+    def _rodar():
+        try:
+            caixa["r"] = entender_e_executar(texto, contexto, spotify_comando)
+        except Exception as e:
+            print("[zeus-app] conversa falhou: %s" % str(e)[:200], flush=True)
+            caixa["r"] = {"resposta": ("Parei numa etapa aqui, Danilo: "
+                                        + str(e)[:120]
+                                        + " Pode pedir de novo."),
+                          "acao": "erro_conversa", "fonte": "erro"}
+        _pedido_concluir(pid, caixa.get("r"))
+
+    th = threading.Thread(target=_rodar, daemon=True, name="zeus-conversa")
+    th.start()
+    th.join(prazo)
+    if not th.is_alive() and caixa.get("r"):
+        r = dict(caixa["r"])
+        r["final"] = True
+        return r
+    return {"resposta": FRASE_ACK, "acao": "aguardando", "fonte": "ack",
+            "final": False, "pedido": pid}
+
+
 def conversar(texto):
     """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
     Aprende: salva caminho/resposta pra proxima ser rapida sem web/LLM."""
@@ -2982,6 +3186,19 @@ def conversar(texto):
 # --- Pareamento seguro (codigo temporario -> token do aparelho) ---
 _PAREAR = {"hash": "", "expira": 0.0, "tentativas": 0}
 _TOKENS_HASH = set()
+# v88 (revisao do Toqi, 26/12): sessao por PAREAMENTO, emitida pelo
+# servidor. Com `_token_estavel()` ativo todos os aparelhos apresentam
+# o mesmo token HMAC, entao o token nao separa aparelhos. Cada parear()
+# cria um sid proprio, guardado com o hash do token que o emitiu, e o
+# pedido da voz passa a ser amarrado a esse sid.
+# v88b (segunda ressalva do Toqi, 26/12): o sid sai para o arquivo de
+# tokens, senao o restart apagava o mapa e o dono caia no token
+# compartilhado. Com `_token_estavel()` ativo o fluxo assincrono da voz
+# NAO aceita mais dono derivado do token: sem sid valido responde 403 e
+# o app repareia. Token unico por aparelho (sem `_token_estavel()`) e
+# cliente antigo (sem o header rapido) seguem no caminho anterior.
+_SESSOES = {}
+_SESSOES_MAX = 200
 _LOCK = threading.Lock()
 CODIGO_TTL_SEG = 300
 CODIGO_MAX_TENTATIVAS = 5
@@ -3009,20 +3226,52 @@ def _carregar_tokens():
     try:
         with open(_arquivo_tokens()) as f:
             dados = json.load(f)
-        if isinstance(dados, list):
+        if isinstance(dados, list):  # formato antigo: so os tokens
             _TOKENS_HASH.update(str(x) for x in dados if x)
+            return
+        if not isinstance(dados, dict):
+            return
+        _TOKENS_HASH.update(str(x) for x in (dados.get("tokens") or []) if x)
+        agora = time.time()
+        for sid, item in (dados.get("sessoes") or {}).items():
+            if not isinstance(item, dict) or not item.get("token_hash"):
+                continue
+            _SESSOES.setdefault(str(sid), {
+                "token_hash": str(item["token_hash"]),
+                "ts": float(item.get("ts") or agora)})
     except Exception:
         pass
+
+def _podar_sessoes():
+    """Mantem o mapa pequeno; quem chama ja esta sob _LOCK."""
+    if len(_SESSOES) <= _SESSOES_MAX:
+        return
+    velhos = sorted(_SESSOES.items(),
+                    key=lambda kv: float((kv[1] or {}).get("ts") or 0))
+    for sid, _item in velhos[:len(_SESSOES) - _SESSOES_MAX]:
+        _SESSOES.pop(sid, None)
 
 def _salvar_tokens():
     try:
         caminho = _arquivo_tokens()
+        with _LOCK:
+            dados = {"tokens": sorted(_TOKENS_HASH),
+                     "sessoes": {k: dict(v) for k, v in _SESSOES.items()}}
         tmp = caminho + ".tmp"
         with open(tmp, "w") as f:
-            json.dump(sorted(_TOKENS_HASH), f)
+            json.dump(dados, f)
         os.replace(tmp, caminho)
-    except Exception:
-        pass  # token vale na memoria do processo; parear de novo se cair
+        return True
+    except Exception as e:
+        # v88c (Toqi 26/12): falha silenciosa sumia com o sid no restart
+        # e o aparelho pedia pareamento de novo sem deixar rastro. O
+        # pareamento continua valendo em memoria, mas agora avisa.
+        try:
+            print("[tokens] falha ao gravar: %s" % type(e).__name__,
+                  file=sys.stderr)
+        except Exception:
+            pass
+        return False
 
 def gerar_codigo_pareamento():
     """Codigo de 6 digitos, uso unico. Quem chama e o bot, so depois do
@@ -3047,6 +3296,13 @@ def _token_estavel():
 
 def parear(codigo):
     """Troca codigo valido por token do aparelho; None se invalido."""
+    r = parear_ex(codigo)
+    return (r[0], r[1]) if r else None
+
+
+def parear_ex(codigo):
+    """(token, sid, gravado): gravado=False quando o pareamento so vale
+    em memoria (falha ao gravar o arquivo). Chama o /parear ve o aviso."""
     codigo = str(codigo or "").strip()
     with _LOCK:
         if not _PAREAR["hash"] or time.time() > _PAREAR["expira"]:
@@ -3062,8 +3318,55 @@ def parear(codigo):
         token = _token_estavel() or secrets.token_urlsafe(32)
         _carregar_tokens()
         _TOKENS_HASH.add(_hash(token))
-        _salvar_tokens()
-        return token
+        sid = secrets.token_urlsafe(16)
+        # ja estamos sob _LOCK (Lock simples, nao reentrante)
+        _SESSOES[sid] = {"token_hash": _hash(token), "ts": time.time()}
+        _podar_sessoes()
+    # arquivo FORA do _LOCK: _salvar_tokens tambem pega o _LOCK
+    gravado = _salvar_tokens()
+    return token, sid, gravado
+
+
+def owner_do_pareamento(token_header, sid_header=""):
+    """Dono por PAR DE APARELHO. Vazio quando o sid nao existe aqui nem
+    no arquivo, ou nao esta ligado ao hash do token apresentado. Quem
+    chama decide entre recusar (fluxo novo) e o caminho antigo."""
+    sid = str(sid_header or "").strip()[:64]
+    token = str(token_header or "").strip()
+    if not sid or not token:
+        return ""
+    with _LOCK:
+        item = _SESSOES.get(sid)
+        if item is None:
+            # outro processo (ou restart) pode ter gravado o sid no arquivo
+            _carregar_tokens()
+            item = _SESSOES.get(sid)
+    if not item:
+        return ""
+    if not hmac.compare_digest(str(item.get("token_hash") or ""), _hash(token)):
+        return ""
+    return "pareamento|" + sid
+
+
+def owner_do_pedido(token_header, sid_header="", exigir_sid=False):
+    """Dono do pedido da voz, derivado NO SERVIDOR.
+
+    Ordem: sid de pareamento emitido por mim e ainda ligado ao token
+    apresentado; senao, a sessao derivada do token (comportamento
+    anterior). sid inventado pelo cliente nunca vale: so entra se
+    existir em `_SESSOES` com o mesmo hash de token.
+
+    exigir_sid=True (fluxo assincrono da voz): com `_token_estavel()`
+    ativo o token e igual em todos os aparelhos, entao cair nele daria
+    o mesmo dono para clientes diferentes. Sem sid valido devolve "" e
+    o chamador recusa com repareamento explicito. Sem token estavel o
+    token e unico por aparelho e o dono dele continua valendo."""
+    novo = owner_do_pareamento(token_header, sid_header)
+    if novo:
+        return novo
+    if exigir_sid and _token_estavel():
+        return ""
+    return _sessao_servidor(token_header)
 
 def token_valido(token, token_env=""):
     token = str(token or "")
@@ -3088,7 +3391,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
         def log_message(self, *a): pass
         def _cors(self):
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final, X-Zeus-Rapido, X-Zeus-Conversa, X-Zeus-Sessao")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         def do_OPTIONS(self):
             self.send_response(204); self._cors(); self.end_headers()
@@ -3179,6 +3482,45 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
                                    "versao_entendimento": _ZE_VERSAO})
+            if rota.path == "/conversa/pronto":
+                # v88: resposta que nao cabia no prazo da voz. Cliente
+                # pergunta aqui e fala quando estiver pronta. O dono do
+                # pedido vem do token no servidor, nunca do cliente.
+                _q = parse_qs(rota.query)
+                _dono = owner_do_pedido(self.headers.get("X-Zeus-Token"),
+                                        self.headers.get("X-Zeus-Sessao"),
+                                        exigir_sid=True)
+                if not _dono:
+                    # v88b (Toqi 26/12): sem sid de pareamento valido o
+                    # poll nao tem dono. Recusa explicita, com reparear,
+                    # em vez de cair no token compartilhado.
+                    return self._json({"final": False,
+                                       "request_state": "unknown",
+                                       "reparear": True,
+                                       "erro": "sessao"}, 403)
+                _estado, _r = pedido_status((_q.get("id") or [""])[0], _dono,
+                                            self.headers.get("X-Zeus-Conversa", ""))
+                if _estado == "completed" and _r is not None:
+                    _r = dict(_r)
+                    _r["final"] = True
+                    _r["request_state"] = "completed"
+                    return self._json(_r)
+                return self._json({"final": False, "request_state": _estado})
+            if rota.path == "/conversa/descartar":
+                # v88f (Toqi 26/12): o cliente desiste. Descartar exige o
+                # mesmo dono do poll (token + sid de pareamento).
+                _q = parse_qs(rota.query)
+                _dono = owner_do_pedido(self.headers.get("X-Zeus-Token"),
+                                        self.headers.get("X-Zeus-Sessao"),
+                                        exigir_sid=True)
+                if not _dono:
+                    return self._json({"ok": False, "request_state": "unknown",
+                                       "reparear": True}, 403)
+                _estado, _ = pedido_descartar(
+                    (_q.get("id") or [""])[0], _dono,
+                    self.headers.get("X-Zeus-Conversa", ""))
+                return self._json({"ok": _estado != "unknown",
+                                   "request_state": _estado})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
             if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/telemetria"):
@@ -3199,10 +3541,16 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             try: dados = json.loads(bruto or b"{}")
             except Exception: dados = {}
             if self.path == "/parear":
-                novo = parear(dados.get("codigo", ""))
+                novo = parear_ex(dados.get("codigo", ""))
                 if not novo:
                     return self._json({"erro": "codigo invalido ou expirado"}, 403)
-                return self._json({"ok": True, "token": novo})
+                _tok, _sid, _gravado = novo
+                _resp = {"ok": True, "token": _tok, "sessao": _sid}
+                if not _gravado:
+                    _resp["aviso"] = ("pareamento vale agora, mas nao foi "
+                                      "gravado; apos restart o app pede "
+                                      "codigo de novo")
+                return self._json(_resp)
             if not self._auth():
                 return self._json({"erro": "nao autorizado"}, 403)
             if self.path == "/tts":
@@ -3224,9 +3572,25 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                       str(dados.get("evento", ""))[:40],
                       str(dados.get("detalhe", ""))[:80]), flush=True)
                 return self._json({"ok": True})
-            if self.path == "/conversa":
-                return self._json(entender_e_executar(dados.get("texto", ""),
-                                                      self._contexto(dados), spotify_comando))
+            if self.path == "/conversa" and self.headers.get("X-Zeus-Rapido") == "1":
+                # v88 voz: prazo total; atalho local na hora, resto em
+                # pedido. Cliente antigo (sem o header) segue esperando
+                # a resposta completa, como antes.
+                _dono = owner_do_pedido(self.headers.get("X-Zeus-Token"),
+                                        self.headers.get("X-Zeus-Sessao"),
+                                        exigir_sid=True)
+                if not _dono:
+                    # v88b (Toqi 26/12): o pedido assincrono precisa de
+                    # dono por pareamento. Sem sid valido: 403 e o app
+                    # pareia de novo (mesmo caminho do token vencido).
+                    return self._json({"ok": False, "final": True,
+                                       "reparear": True,
+                                       "erro": "sessao"}, 403)
+                _ctx = self._contexto(dados)
+                return self._json(resposta_com_prazo(
+                    dados.get("texto", ""), _ctx, spotify_comando,
+                    owner=_dono,
+                    conversa_id=self.headers.get("X-Zeus-Conversa", "")))
             return self._json(entender_e_executar(dados.get("texto", ""),
                                                   self._contexto(dados), spotify_comando))
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
