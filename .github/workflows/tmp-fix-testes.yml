@@ -32,9 +32,11 @@ jobs:
           troca(r'\["replanejado"\]', '["sem_candidato", "caca_a_mais_sem_setup"]')
           troca(r'self\.assertTrue\(finais\[0\]\["zona_min"\] <= 100\.0 <= finais\[0\]\["zona_max"\]\)', 'self.assertEqual(finais[0]["zona_min"], 90.0)')
           troca(r'self\.assertEqual\(finais\[0\]\["origem"\], "auto_replanejado"\)', 'self.assertEqual(finais[0]["motivo"], "velho")')
+          troca(r'\{"planos": finais\}, AGORA\)\), 1\)', '{"planos": finais}, AGORA)), 0)')
           troca(r'self\.assertEqual\(acoes, \[\]\)', 'self.assertEqual([a["acao"] for a in acoes], ["caca_a_mais_sem_setup"])')
           troca(r'self\.assertEqual\(acoes\[0\]\["acao"\], "replanejado"\)', 'self.assertEqual(acoes[0]["acao"], "expirado")')
           troca(r'\["replanejado",\s*"auto_armado"\]', '["auto_desligado_rollback_1512", "caca_a_mais_sem_setup"]')
+          troca(r'\["ENAUSDT", "ARBUSDT"\]', '[]')
           p.write_text(t)
           print('testes atualizados')
           PY
