@@ -174,6 +174,7 @@
   var URL_PADRAO='https://15mbxx2vv0.apps.bot-hosting.cloud';
   function url(){try{return (localStorage.getItem('zeusAppUrl')||URL_PADRAO).replace(/\/$/,'');}catch(e){return URL_PADRAO;}}
   function token(){try{return localStorage.getItem('zeusAppToken')||'';}catch(e){return '';}}
+  function sessao(){try{return localStorage.getItem('zeusAppSessao')||'';}catch(e){return '';}}
   function pareado(){return !!token();}
   window.__zeusFixPareado=pareado;
   /* v53 telemetria de voz: codigos apenas, nunca texto/fala. Vai pro
@@ -393,7 +394,12 @@
             tentando=false;
             if(d&&d.token){
               try{localStorage.setItem('zeusAppUrl',url());
-                  localStorage.setItem('zeusAppToken',d.token);}catch(e){}
+                  localStorage.setItem('zeusAppToken',d.token);
+                  /* v88 (Toqi 26/12): sid da sessao deste pareamento,
+                     emitido pelo servidor; separa aparelhos quando o
+                     token e o mesmo HMAC estavel. Ausente = servidor
+                     antigo, segue como antes. */
+                  localStorage.setItem('zeusAppSessao',d.sessao||'');}catch(e){}
               bolha('zeus','Pareado, Danilo. Agora aperta o telefoninho e fala comigo.');
               fechar(true); aoParear(); /* v50 executa Slack/fala pendentes */
             }else{
@@ -1511,8 +1517,9 @@
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
         'X-Zeus-Rapido':'1',
         /* id opaco do turno: o servidor guarda junto do pedido, sem
-           confiar nele como identidade (dono vem do token) */
-        'X-Zeus-Conversa':String(Date.now())+'-'+Math.random().toString(36).slice(2,8)},
+           confiar nele como identidade (dono vem do token/sessao) */
+        'X-Zeus-Conversa':String(Date.now())+'-'+Math.random().toString(36).slice(2,8),
+        'X-Zeus-Sessao':sessao()},
       signal:ctrl?ctrl.signal:undefined,
       body:JSON.stringify({texto:texto,contexto:{
         topico:(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'',
@@ -1559,7 +1566,8 @@
       st.n++;
       Promise.race([
         fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{
-          headers:{'X-Zeus-Token':token()},signal:ctrl?ctrl.signal:undefined}),
+          headers:{'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao()},
+          signal:ctrl?ctrl.signal:undefined}),
         relogio])
       .then(function(x){if(to)clearTimeout(to);return x&&x.ok?x.json():null;})
       .then(function(d){
@@ -1567,8 +1575,10 @@
         if(d&&d.final&&d.resposta){entregar(d);return;}
         st.ultimoErro=!d;
         if(d&&(d.request_state==='expired'||d.request_state==='unknown')){
-          /* o servidor respondeu: pedido morreu, nao ha o que esperar */
-          sair('completed');return;}
+          /* o servidor respondeu: pedido morreu, nao ha o que esperar.
+             poll_outcome proprio (Toqi 26/12): nao e "completed", nem
+             se confunde com prazo estourado. */
+          sair('request_closed');return;}
         esperarPedido(pid,texto,st,entregar,desistir);
       })
       .catch(function(){if(to)clearTimeout(to);st.ultimoErro=true;

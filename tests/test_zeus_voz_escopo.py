@@ -157,3 +157,69 @@ class TestPollDoPedido(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestSessaoPorPareamento(unittest.TestCase):
+    """Toqi 26/12: com `_token_estavel()` ativo todos os aparelhos
+    apresentam o mesmo token HMAC; o token nao separa aparelhos. A
+    sessao do pareamento (emitida pelo servidor) passa a ser o dono."""
+
+    def setUp(self):
+        srv._PEDIDOS.clear()
+        srv._SESSOES.clear()
+        self.tok = srv._token_estavel() or "token-fixo-do-teste"
+        original = srv._token_estavel
+        srv._token_estavel = lambda: self.tok
+        self._orig = original
+
+    def tearDown(self):
+        srv._token_estavel = self._orig
+        srv._PEDIDOS.clear()
+        srv._SESSOES.clear()
+
+    def _parear(self):
+        codigo = srv.gerar_codigo_pareamento()
+        return srv.parear(codigo)
+
+    def test_pareamentos_tem_mesmo_token_e_sessoes_diferentes(self):
+        tok_a, sid_a = self._parear()
+        tok_b, sid_b = self._parear()
+        self.assertEqual(tok_a, tok_b)
+        self.assertNotEqual(sid_a, sid_b)
+
+    def test_dono_vem_da_sessao_do_pareamento(self):
+        _tok, sid_a = self._parear()
+        _tok, sid_b = self._parear()
+        dono_a = srv.owner_do_pedido(self.tok, sid_a)
+        dono_b = srv.owner_do_pedido(self.tok, sid_b)
+        self.assertEqual(dono_a, "pareamento|" + sid_a)
+        self.assertNotEqual(dono_a, dono_b)
+
+    def test_pedido_de_um_aparelho_nao_abre_para_outro(self):
+        _tok, sid_a = self._parear()
+        _tok, sid_b = self._parear()
+        pid = srv._pedido_novo(owner=srv.owner_do_pedido(self.tok, sid_a))
+        srv._pedido_concluir(pid, {"resposta": "resposta do aparelho A"})
+        self.assertEqual(
+            srv.pedido_status(pid, srv.owner_do_pedido(self.tok, sid_b)),
+            ("unknown", None))
+        self.assertEqual(
+            srv.pedido_status(pid, srv.owner_do_pedido(self.tok, sid_a))[0],
+            "completed")
+
+    def test_sessao_inventada_pelo_cliente_nao_vale(self):
+        self.assertEqual(
+            srv.owner_do_pedido(self.tok, "sid-inventado"),
+            srv._sessao_servidor(self.tok))
+
+    def test_sessao_de_outro_token_nao_vale(self):
+        _tok, sid_a = self._parear()
+        with srv._LOCK:
+            srv._SESSOES[sid_a]["token_hash"] = srv._hash("outro-token")
+        self.assertEqual(
+            srv.owner_do_pedido(self.tok, sid_a),
+            srv._sessao_servidor(self.tok))
+
+    def test_sem_sessao_continua_como_antes(self):
+        self.assertEqual(srv.owner_do_pedido(self.tok, ""),
+                         srv._sessao_servidor(self.tok))

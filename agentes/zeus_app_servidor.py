@@ -3142,6 +3142,12 @@ def conversar(texto):
 # --- Pareamento seguro (codigo temporario -> token do aparelho) ---
 _PAREAR = {"hash": "", "expira": 0.0, "tentativas": 0}
 _TOKENS_HASH = set()
+# v88 (revisao do Toqi, 26/12): sessao por PAREAMENTO, emitida pelo
+# servidor. Com `_token_estavel()` ativo todos os aparelhos apresentam
+# o mesmo token HMAC, entao o token nao separa aparelhos. Cada parear()
+# cria um sid proprio, guardado com o hash do token que o emitiu, e o
+# pedido da voz passa a ser amarrado a esse sid.
+_SESSOES = {}
 _LOCK = threading.Lock()
 CODIGO_TTL_SEG = 300
 CODIGO_MAX_TENTATIVAS = 5
@@ -3223,7 +3229,28 @@ def parear(codigo):
         _carregar_tokens()
         _TOKENS_HASH.add(_hash(token))
         _salvar_tokens()
-        return token
+        sid = secrets.token_urlsafe(16)
+        # ja estamos sob _LOCK (Lock simples, nao reentrante)
+        _SESSOES[sid] = {"token_hash": _hash(token), "ts": time.time()}
+        return token, sid
+
+
+def owner_do_pedido(token_header, sid_header=""):
+    """Dono do pedido da voz, derivado NO SERVIDOR.
+
+    Ordem: sid de pareamento emitido por mim e ainda ligado ao token
+    apresentado; senao, a sessao derivada do token (comportamento
+    anterior). sid inventado pelo cliente nunca vale: so entra se
+    existir em `_SESSOES` com o mesmo hash de token."""
+    sid = str(sid_header or "").strip()[:64]
+    token = str(token_header or "").strip()
+    if sid and token:
+        with _LOCK:
+            item = _SESSOES.get(sid)
+        if item and hmac.compare_digest(str(item.get("token_hash") or ""),
+                                        _hash(token)):
+            return "pareamento|" + sid
+    return _sessao_servidor(token)
 
 def token_valido(token, token_env=""):
     token = str(token or "")
@@ -3248,7 +3275,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
         def log_message(self, *a): pass
         def _cors(self):
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final, X-Zeus-Rapido, X-Zeus-Conversa")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final, X-Zeus-Rapido, X-Zeus-Conversa, X-Zeus-Sessao")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         def do_OPTIONS(self):
             self.send_response(204); self._cors(); self.end_headers()
@@ -3346,7 +3373,8 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 _q = parse_qs(rota.query)
                 _estado, _r = pedido_status(
                     (_q.get("id") or [""])[0],
-                    _sessao_servidor(self.headers.get("X-Zeus-Token")))
+                    owner_do_pedido(self.headers.get("X-Zeus-Token"),
+                                    self.headers.get("X-Zeus-Sessao")))
                 if _estado == "completed" and _r is not None:
                     _r = dict(_r)
                     _r["final"] = True
@@ -3376,7 +3404,8 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 novo = parear(dados.get("codigo", ""))
                 if not novo:
                     return self._json({"erro": "codigo invalido ou expirado"}, 403)
-                return self._json({"ok": True, "token": novo})
+                _tok, _sid = novo
+                return self._json({"ok": True, "token": _tok, "sessao": _sid})
             if not self._auth():
                 return self._json({"erro": "nao autorizado"}, 403)
             if self.path == "/tts":
@@ -3405,7 +3434,9 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 _ctx = self._contexto(dados)
                 return self._json(resposta_com_prazo(
                     dados.get("texto", ""), _ctx, spotify_comando,
-                    owner=_ctx.get("sessao") or "",
+                    owner=owner_do_pedido(
+                        self.headers.get("X-Zeus-Token"),
+                        self.headers.get("X-Zeus-Sessao")),
                     conversa_id=self.headers.get("X-Zeus-Conversa", "")))
             return self._json(entender_e_executar(dados.get("texto", ""),
                                                   self._contexto(dados), spotify_comando))
