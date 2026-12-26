@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261226-004217-7503",
+  "criado_em": "2026-12-26T00:42:17-03:00",
+  "criado_ts": 1798256537.9937756,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade cerca_prejuizo UNIUSDT #242 1798256537",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento cerca_prejuizo, UNIUSDT): cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+  "dados": {
+    "simbolo": "UNIUSDT",
+    "lado": "SHORT",
+    "pnl_marcado_liquido_posicao_usdt": -4.90162568,
+    "stop_usdt": -6.0,
+    "r_usdt": 10.132932,
+    "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)",
+    "pico_pnl": 0.0,
+    "evento": "cerca_prejuizo",
+    "ts": 1798256537,
+    "seq": 242
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
