@@ -1504,8 +1504,11 @@
   }
   window.__zeusFixHistorico=function(){return historicoCurto.slice();};
   /* v88c (Toqi 26/12): o id do turno vai igual no pedido e no poll; o
-     servidor compara e recusa resultado de outro turno do mesmo pid. */
-  var conversaTurnoAtual='';
+     servidor compara e recusa resultado de outro turno do mesmo pid.
+     v88d: o id e imutavel POR CHAMADA e viaja junto da resposta do POST
+     ate o esperarPedido; variavel compartilhada deixava um turno novo
+     trocar o id de um poll antigo. */
+  function novoTurnoId(){return String(Date.now())+'-'+Math.random().toString(36).slice(2,8);}
   function conversaServidor(texto,tetoMs){
     /* v88: prazo por REQUISICAO (AbortController), nao so corrida de
        promise. O fetch pendurado segurava a sessao; agora aborta e
@@ -1516,12 +1519,13 @@
     var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
     var teto=tetoMs||9000;
     var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},teto):null;
+    var turno=novoTurnoId();
     var busca=fetch(url()+'/conversa',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
         'X-Zeus-Rapido':'1',
         /* id opaco do turno: o servidor guarda junto do pedido e confere
            no poll (dono continua vindo do token/sessao) */
-        'X-Zeus-Conversa':(conversaTurnoAtual=String(Date.now())+'-'+Math.random().toString(36).slice(2,8)),
+        'X-Zeus-Conversa':turno,
         'X-Zeus-Sessao':sessao()},
       signal:ctrl?ctrl.signal:undefined,
       body:JSON.stringify({texto:texto,contexto:{
@@ -1532,7 +1536,9 @@
         if(r.status===403){window.__zeusFixConversa403=true;
           seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true,resposta:'Minha ligacao com o servidor caiu, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu volto e executo.'};}
-        return r.ok?r.json():null;})
+        return r.ok?r.json().then(function(j){
+          if(j&&typeof j==='object'){j._turno=turno;}
+          return j;}):null;})
       .catch(function(){if(timer)clearTimeout(timer);return null;});
     var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
     return Promise.race([busca,tetoP]); /* v28 nunca pendura a conversa */
@@ -1547,7 +1553,7 @@
      (request_state: pending|completed|expired|unknown): rede ruim nao
      vira "respondendo", e id desconhecido nao vira "expirado". */
   var PEDIDO_PRAZO_MS=12000, PEDIDO_INTERVALO_MS=350, PEDIDO_TETO_POLL_MS=4500;
-  function esperarPedido(pid,texto,estado,entregar,desistir){
+  function esperarPedido(pid,texto,estado,entregar,desistir,turno){
     var st=(estado&&typeof estado==='object')?estado:
       {inicio:Date.now(),n:0,request_state:'pending',ultimoErro:false};
     function restante(){return PEDIDO_PRAZO_MS-(Date.now()-st.inicio);}
@@ -1569,8 +1575,8 @@
       st.n++;
       Promise.race([
         fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{
-          headers:{'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao(),
-            'X-Zeus-Conversa':conversaTurnoAtual},
+          headers:(function(){var h={'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao()};
+            if(turno)h['X-Zeus-Conversa']=turno; return h;})(),
           signal:ctrl?ctrl.signal:undefined}),
         relogio])
       .then(function(x){if(to)clearTimeout(to);
@@ -1589,10 +1595,10 @@
              poll_outcome proprio (Toqi 26/12): nao e "completed", nem
              se confunde com prazo estourado. */
           sair('request_closed');return;}
-        esperarPedido(pid,texto,st,entregar,desistir);
+        esperarPedido(pid,texto,st,entregar,desistir,turno);
       })
       .catch(function(){if(to)clearTimeout(to);st.ultimoErro=true;
-        esperarPedido(pid,texto,st,entregar,desistir);});
+        esperarPedido(pid,texto,st,entregar,desistir,turno);});
     },Math.min(PEDIDO_INTERVALO_MS,Math.max(0,restante())));
   }
   window.__zeusFixEsperarPedido=esperarPedido;
@@ -2024,7 +2030,7 @@
         }else if(r&&r.final===false&&r.pedido){
           telemetria('voz_ack_pedido');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
-          esperarPedido(r.pedido,texto,null,entregar,desistir);
+          esperarPedido(r.pedido,texto,null,entregar,desistir,r._turno);
         }else{
           /* v71 pedido executavel/noticia NUNCA cai no generico da
              previa: erro especifico com etapa e tentativa seguinte */

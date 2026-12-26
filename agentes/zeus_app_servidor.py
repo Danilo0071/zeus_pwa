@@ -2963,9 +2963,10 @@ def pedido_status(pid, owner="", conversa=""):
     expired | unknown. Dono diferente = unknown (nao revela nada).
 
     v88c (Toqi 26/12): o id do turno (X-Zeus-Conversa) deixa de ser so
-    metadado. Quando o pedido guardou um e o poll apresenta OUTRO, a
-    resposta e unknown: o pid sozinho nao abre o resultado em outro
-    turno. Sem o header (cliente antigo) o dono continua decidindo."""
+    metadado. Quando o pedido guardou um, o poll TEM de apresentar o
+    mesmo: outro id OU header ausente da unknown. Compatibilidade antiga
+    so vale para pedido SEM id de turno (cliente que nunca mandou o
+    header); quem tem o pid sempre mandou o header no POST."""
     pid = str(pid or "").strip()
     if not pid:
         return "unknown", None
@@ -2978,8 +2979,8 @@ def pedido_status(pid, owner="", conversa=""):
             return "unknown", None
         _conv_item = str(item.get("conversa_id") or "")
         _conv_pedido = str(conversa or "").strip()[:64]
-        if _conv_item and _conv_pedido and \
-                not hmac.compare_digest(_conv_item, _conv_pedido):
+        if _conv_item and (not _conv_pedido or
+                           not hmac.compare_digest(_conv_item, _conv_pedido)):
             return "unknown", None
         if item.get("estado") == "completo":
             return "completed", (item.get("resultado") or {})
@@ -3262,6 +3263,13 @@ def _token_estavel():
 
 def parear(codigo):
     """Troca codigo valido por token do aparelho; None se invalido."""
+    r = parear_ex(codigo)
+    return (r[0], r[1]) if r else None
+
+
+def parear_ex(codigo):
+    """(token, sid, gravado): gravado=False quando o pareamento so vale
+    em memoria (falha ao gravar o arquivo). Chama o /parear ve o aviso."""
     codigo = str(codigo or "").strip()
     with _LOCK:
         if not _PAREAR["hash"] or time.time() > _PAREAR["expira"]:
@@ -3282,8 +3290,8 @@ def parear(codigo):
         _SESSOES[sid] = {"token_hash": _hash(token), "ts": time.time()}
         _podar_sessoes()
     # arquivo FORA do _LOCK: _salvar_tokens tambem pega o _LOCK
-    _salvar_tokens()
-    return token, sid
+    gravado = _salvar_tokens()
+    return token, sid, gravado
 
 
 def owner_do_pareamento(token_header, sid_header=""):
@@ -3485,11 +3493,16 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             try: dados = json.loads(bruto or b"{}")
             except Exception: dados = {}
             if self.path == "/parear":
-                novo = parear(dados.get("codigo", ""))
+                novo = parear_ex(dados.get("codigo", ""))
                 if not novo:
                     return self._json({"erro": "codigo invalido ou expirado"}, 403)
-                _tok, _sid = novo
-                return self._json({"ok": True, "token": _tok, "sessao": _sid})
+                _tok, _sid, _gravado = novo
+                _resp = {"ok": True, "token": _tok, "sessao": _sid}
+                if not _gravado:
+                    _resp["aviso"] = ("pareamento vale agora, mas nao foi "
+                                      "gravado; apos restart o app pede "
+                                      "codigo de novo")
+                return self._json(_resp)
             if not self._auth():
                 return self._json({"erro": "nao autorizado"}, 403)
             if self.path == "/tts":

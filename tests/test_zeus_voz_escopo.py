@@ -29,9 +29,14 @@ class TestEscopoDoPedido(unittest.TestCase):
 
     def test_pendente_e_completo_para_o_dono(self):
         pid = srv._pedido_novo(owner="tokA", conversa_id="conv1")
-        self.assertEqual(srv.pedido_status(pid, "tokA"), ("pending", None))
+        self.assertEqual(srv.pedido_status(pid, "tokA", "conv1"),
+                         ("pending", None))
+        # v88d: pedido com id de turno nao abre sem o id (ou com outro)
+        self.assertEqual(srv.pedido_status(pid, "tokA"), ("unknown", None))
+        self.assertEqual(srv.pedido_status(pid, "tokA", "conv2"),
+                         ("unknown", None))
         srv._pedido_concluir(pid, {"resposta": "oi"})
-        estado, resultado = srv.pedido_status(pid, "tokA")
+        estado, resultado = srv.pedido_status(pid, "tokA", "conv1")
         self.assertEqual(estado, "completed")
         self.assertEqual(resultado, {"resposta": "oi"})
 
@@ -171,14 +176,50 @@ class TestPollDoPedido(unittest.TestCase):
         self.assertEqual(self._get(pid, "tokA", "conv-2").get("request_state"),
                          "unknown")
 
-    def test_poll_sem_id_de_turno_continua_pelo_dono(self):
-        """Cliente antigo (sem X-Zeus-Conversa) segue valendo: o dono do
-        token/sessao decide."""
+    def test_poll_sem_id_de_turno_nao_abre_pedido_com_id(self):
+        """v88d (Toqi 26/12): pedido que GUARDOU id de turno nao abre
+        para poll sem header. Quem tem o pid sempre mandou o header no
+        POST; header ausente aqui e poll de outro turno/cliente."""
         ack = self._post("tokA")
         pid = ack.get("pedido")
         self.assertTrue(pid, ack)
         self.assertEqual(self._get(pid, "tokA", "").get("request_state"),
-                         "pending")
+                         "unknown")
+        time.sleep(0.9)
+        self.assertEqual(self._get(pid, "tokA", "").get("request_state"),
+                         "unknown")
+        self.assertEqual(self._get(pid, "tokA", "conv-1").get("request_state"),
+                         "completed")
+
+    def test_pedido_sem_id_de_turno_continua_pelo_dono(self):
+        """Compatibilidade declarada: pedido antigo (sem conversa_id)
+        segue decidido pelo dono do token/sessao."""
+        pid = srv._pedido_novo(owner=srv._sessao_servidor("tokA"))
+        srv._pedido_concluir(pid, {"resposta": "ok", "acao": "conversa"})
+        self.assertEqual(self._get(pid, "tokA", "").get("request_state"),
+                         "completed")
+
+
+class TestIdDoTurnoPorChamada(unittest.TestCase):
+    """v88d (Toqi 26/12): o id do turno e imutavel por chamada. Antes o
+    cliente usava uma variavel compartilhada, e um turno novo trocava o
+    id de um poll antigo (que entao recebia unknown)."""
+
+    def setUp(self):
+        self.js = (R / "zeus-app-fix.js").read_text(encoding="utf-8")
+
+    def test_sem_variavel_compartilhada_de_turno(self):
+        self.assertNotIn("conversaTurnoAtual", self.js)
+
+    def test_id_gerado_por_chamada_e_levado_ao_poll(self):
+        self.assertIn("function novoTurnoId()", self.js)
+        self.assertIn("var turno=novoTurnoId();", self.js)
+        self.assertIn("j._turno=turno;", self.js)
+        self.assertIn("esperarPedido(r.pedido,texto,null,entregar,desistir,r._turno)",
+                      self.js)
+        self.assertIn("function esperarPedido(pid,texto,estado,entregar,desistir,turno)",
+                      self.js)
+        self.assertIn("if(turno)h['X-Zeus-Conversa']=turno;", self.js)
 
 
 if __name__ == "__main__":
@@ -298,8 +339,9 @@ class TestSessaoPorPareamento(unittest.TestCase):
         False e avisa no stderr (sem dado de token)."""
         srv.os.environ["ZEUS_APP_TOKENS_FILE"] = "/proc/zeus-nao-existe/t.json"
         codigo = srv.gerar_codigo_pareamento()
-        tok, sid = srv.parear(codigo)
+        tok, sid, gravado = srv.parear_ex(codigo)
         self.assertTrue(tok and sid)
+        self.assertFalse(gravado)  # v88d: o /parear avisa que nao gravou
         self.assertFalse(srv._salvar_tokens())
         srv.os.environ["ZEUS_APP_TOKENS_FILE"] = srv.os.path.join(
             self._dir, "tokens.json")
