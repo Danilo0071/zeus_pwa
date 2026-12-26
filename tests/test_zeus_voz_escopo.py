@@ -171,11 +171,23 @@ class TestSessaoPorPareamento(unittest.TestCase):
         original = srv._token_estavel
         srv._token_estavel = lambda: self.tok
         self._orig = original
+        # arquivo de tokens isolado: o teste nao mexe no ~ real
+        import tempfile
+        self._dir = tempfile.mkdtemp()
+        self._env = srv.os.environ.get("ZEUS_APP_TOKENS_FILE")
+        srv.os.environ["ZEUS_APP_TOKENS_FILE"] = srv.os.path.join(
+            self._dir, "tokens.json")
+        srv._TOKENS_HASH.clear()
 
     def tearDown(self):
         srv._token_estavel = self._orig
         srv._PEDIDOS.clear()
         srv._SESSOES.clear()
+        srv._TOKENS_HASH.clear()
+        if self._env is None:
+            srv.os.environ.pop("ZEUS_APP_TOKENS_FILE", None)
+        else:
+            srv.os.environ["ZEUS_APP_TOKENS_FILE"] = self._env
 
     def _parear(self):
         codigo = srv.gerar_codigo_pareamento()
@@ -223,3 +235,40 @@ class TestSessaoPorPareamento(unittest.TestCase):
     def test_sem_sessao_continua_como_antes(self):
         self.assertEqual(srv.owner_do_pedido(self.tok, ""),
                          srv._sessao_servidor(self.tok))
+
+    # --- v88b: segunda ressalva do Toqi (26/12) -------------------------
+    def test_fluxo_assincrono_sem_sid_nao_usa_token_compartilhado(self):
+        """Com token estavel ativo o token e igual em todo aparelho:
+        sem sid o fluxo da voz nao pode herdar dono do token."""
+        self.assertEqual(
+            srv.owner_do_pedido(self.tok, "", exigir_sid=True), "")
+        _tok, sid_a = self._parear()
+        self.assertEqual(srv.owner_do_pedido(self.tok, sid_a, exigir_sid=True),
+                         "pareamento|" + sid_a)
+
+    def test_fluxo_assincrono_recusa_sid_inventado(self):
+        self.assertEqual(
+            srv.owner_do_pedido(self.tok, "sid-inventado", exigir_sid=True), "")
+
+    def test_sid_sobrevive_ao_restart(self):
+        """O mapa em memoria cai no restart; o sid gravado no arquivo
+        devolve o mesmo dono, sem parear de novo."""
+        _tok, sid_a = self._parear()
+        srv._SESSOES.clear()   # simula processo novo
+        self.assertEqual(srv.owner_do_pedido(self.tok, sid_a, exigir_sid=True),
+                         "pareamento|" + sid_a)
+
+    def test_sem_token_estavel_token_unico_ainda_vale(self):
+        """Token unico por aparelho (sem segredo de ambiente): o dono
+        derivado do token continua atendendo o fluxo assincrono."""
+        srv._token_estavel = lambda: ""
+        self.assertEqual(
+            srv.owner_do_pedido("token-unico-do-aparelho", "", exigir_sid=True),
+            srv._sessao_servidor("token-unico-do-aparelho"))
+
+    def test_arquivo_antigo_em_lista_continua_legivel(self):
+        caminho = srv.os.environ["ZEUS_APP_TOKENS_FILE"]
+        with open(caminho, "w") as f:
+            srv.json.dump([srv._hash(self.tok)], f)
+        srv._TOKENS_HASH.clear()
+        self.assertTrue(srv.token_valido(self.tok))

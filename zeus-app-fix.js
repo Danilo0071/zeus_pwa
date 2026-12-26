@@ -1569,8 +1569,14 @@
           headers:{'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao()},
           signal:ctrl?ctrl.signal:undefined}),
         relogio])
-      .then(function(x){if(to)clearTimeout(to);return x&&x.ok?x.json():null;})
+      .then(function(x){if(to)clearTimeout(to);
+        /* v88b (Toqi 26/12): 403 aqui = sessao de pareamento sem dono.
+           Nao e prazo: a sessao morreu e so o repareamento resolve. */
+        if(x&&x.status===403){return {reparear:true};}
+        return x&&x.ok?x.json():null;})
       .then(function(d){
+        if(d&&d.reparear){sair('reparear');
+          seguro('pronto-403',function(){reparearUmaVez();});return;}
         if(d&&d.request_state){st.request_state=d.request_state;}
         if(d&&d.final&&d.resposta){entregar(d);return;}
         st.ultimoErro=!d;
@@ -1995,6 +2001,9 @@
       }
       function desistir(motivo){
         var m=motivo||{};
+        /* v88b (Toqi 26/12): sessao morta no poll nao vira "travei".
+           O repareamento ja falou com o Danilo e o token foi trocado. */
+        if(m.poll_outcome==='reparear')return;
         var causa=(m.poll_outcome==='transport_error')?
           'a ligacao falhou no meio da espera':
           ((m.request_state==='expired'||m.request_state==='unknown')?

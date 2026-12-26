@@ -3147,7 +3147,14 @@ _TOKENS_HASH = set()
 # o mesmo token HMAC, entao o token nao separa aparelhos. Cada parear()
 # cria um sid proprio, guardado com o hash do token que o emitiu, e o
 # pedido da voz passa a ser amarrado a esse sid.
+# v88b (segunda ressalva do Toqi, 26/12): o sid sai para o arquivo de
+# tokens, senao o restart apagava o mapa e o dono caia no token
+# compartilhado. Com `_token_estavel()` ativo o fluxo assincrono da voz
+# NAO aceita mais dono derivado do token: sem sid valido responde 403 e
+# o app repareia. Token unico por aparelho (sem `_token_estavel()`) e
+# cliente antigo (sem o header rapido) seguem no caminho anterior.
 _SESSOES = {}
+_SESSOES_MAX = 200
 _LOCK = threading.Lock()
 CODIGO_TTL_SEG = 300
 CODIGO_MAX_TENTATIVAS = 5
@@ -3175,17 +3182,40 @@ def _carregar_tokens():
     try:
         with open(_arquivo_tokens()) as f:
             dados = json.load(f)
-        if isinstance(dados, list):
+        if isinstance(dados, list):  # formato antigo: so os tokens
             _TOKENS_HASH.update(str(x) for x in dados if x)
+            return
+        if not isinstance(dados, dict):
+            return
+        _TOKENS_HASH.update(str(x) for x in (dados.get("tokens") or []) if x)
+        agora = time.time()
+        for sid, item in (dados.get("sessoes") or {}).items():
+            if not isinstance(item, dict) or not item.get("token_hash"):
+                continue
+            _SESSOES.setdefault(str(sid), {
+                "token_hash": str(item["token_hash"]),
+                "ts": float(item.get("ts") or agora)})
     except Exception:
         pass
+
+def _podar_sessoes():
+    """Mantem o mapa pequeno; quem chama ja esta sob _LOCK."""
+    if len(_SESSOES) <= _SESSOES_MAX:
+        return
+    velhos = sorted(_SESSOES.items(),
+                    key=lambda kv: float((kv[1] or {}).get("ts") or 0))
+    for sid, _item in velhos[:len(_SESSOES) - _SESSOES_MAX]:
+        _SESSOES.pop(sid, None)
 
 def _salvar_tokens():
     try:
         caminho = _arquivo_tokens()
+        with _LOCK:
+            dados = {"tokens": sorted(_TOKENS_HASH),
+                     "sessoes": {k: dict(v) for k, v in _SESSOES.items()}}
         tmp = caminho + ".tmp"
         with open(tmp, "w") as f:
-            json.dump(sorted(_TOKENS_HASH), f)
+            json.dump(dados, f)
         os.replace(tmp, caminho)
     except Exception:
         pass  # token vale na memoria do processo; parear de novo se cair
@@ -3228,29 +3258,55 @@ def parear(codigo):
         token = _token_estavel() or secrets.token_urlsafe(32)
         _carregar_tokens()
         _TOKENS_HASH.add(_hash(token))
-        _salvar_tokens()
         sid = secrets.token_urlsafe(16)
         # ja estamos sob _LOCK (Lock simples, nao reentrante)
         _SESSOES[sid] = {"token_hash": _hash(token), "ts": time.time()}
-        return token, sid
+        _podar_sessoes()
+    # arquivo FORA do _LOCK: _salvar_tokens tambem pega o _LOCK
+    _salvar_tokens()
+    return token, sid
 
 
-def owner_do_pedido(token_header, sid_header=""):
+def owner_do_pareamento(token_header, sid_header=""):
+    """Dono por PAR DE APARELHO. Vazio quando o sid nao existe aqui nem
+    no arquivo, ou nao esta ligado ao hash do token apresentado. Quem
+    chama decide entre recusar (fluxo novo) e o caminho antigo."""
+    sid = str(sid_header or "").strip()[:64]
+    token = str(token_header or "").strip()
+    if not sid or not token:
+        return ""
+    with _LOCK:
+        item = _SESSOES.get(sid)
+        if item is None:
+            # outro processo (ou restart) pode ter gravado o sid no arquivo
+            _carregar_tokens()
+            item = _SESSOES.get(sid)
+    if not item:
+        return ""
+    if not hmac.compare_digest(str(item.get("token_hash") or ""), _hash(token)):
+        return ""
+    return "pareamento|" + sid
+
+
+def owner_do_pedido(token_header, sid_header="", exigir_sid=False):
     """Dono do pedido da voz, derivado NO SERVIDOR.
 
     Ordem: sid de pareamento emitido por mim e ainda ligado ao token
     apresentado; senao, a sessao derivada do token (comportamento
     anterior). sid inventado pelo cliente nunca vale: so entra se
-    existir em `_SESSOES` com o mesmo hash de token."""
-    sid = str(sid_header or "").strip()[:64]
-    token = str(token_header or "").strip()
-    if sid and token:
-        with _LOCK:
-            item = _SESSOES.get(sid)
-        if item and hmac.compare_digest(str(item.get("token_hash") or ""),
-                                        _hash(token)):
-            return "pareamento|" + sid
-    return _sessao_servidor(token)
+    existir em `_SESSOES` com o mesmo hash de token.
+
+    exigir_sid=True (fluxo assincrono da voz): com `_token_estavel()`
+    ativo o token e igual em todos os aparelhos, entao cair nele daria
+    o mesmo dono para clientes diferentes. Sem sid valido devolve "" e
+    o chamador recusa com repareamento explicito. Sem token estavel o
+    token e unico por aparelho e o dono dele continua valendo."""
+    novo = owner_do_pareamento(token_header, sid_header)
+    if novo:
+        return novo
+    if exigir_sid and _token_estavel():
+        return ""
+    return _sessao_servidor(token_header)
 
 def token_valido(token, token_env=""):
     token = str(token or "")
@@ -3371,10 +3427,18 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 # pergunta aqui e fala quando estiver pronta. O dono do
                 # pedido vem do token no servidor, nunca do cliente.
                 _q = parse_qs(rota.query)
-                _estado, _r = pedido_status(
-                    (_q.get("id") or [""])[0],
-                    owner_do_pedido(self.headers.get("X-Zeus-Token"),
-                                    self.headers.get("X-Zeus-Sessao")))
+                _dono = owner_do_pedido(self.headers.get("X-Zeus-Token"),
+                                        self.headers.get("X-Zeus-Sessao"),
+                                        exigir_sid=True)
+                if not _dono:
+                    # v88b (Toqi 26/12): sem sid de pareamento valido o
+                    # poll nao tem dono. Recusa explicita, com reparear,
+                    # em vez de cair no token compartilhado.
+                    return self._json({"final": False,
+                                       "request_state": "unknown",
+                                       "reparear": True,
+                                       "erro": "sessao"}, 403)
+                _estado, _r = pedido_status((_q.get("id") or [""])[0], _dono)
                 if _estado == "completed" and _r is not None:
                     _r = dict(_r)
                     _r["final"] = True
@@ -3431,12 +3495,20 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 # v88 voz: prazo total; atalho local na hora, resto em
                 # pedido. Cliente antigo (sem o header) segue esperando
                 # a resposta completa, como antes.
+                _dono = owner_do_pedido(self.headers.get("X-Zeus-Token"),
+                                        self.headers.get("X-Zeus-Sessao"),
+                                        exigir_sid=True)
+                if not _dono:
+                    # v88b (Toqi 26/12): o pedido assincrono precisa de
+                    # dono por pareamento. Sem sid valido: 403 e o app
+                    # pareia de novo (mesmo caminho do token vencido).
+                    return self._json({"ok": False, "final": True,
+                                       "reparear": True,
+                                       "erro": "sessao"}, 403)
                 _ctx = self._contexto(dados)
                 return self._json(resposta_com_prazo(
                     dados.get("texto", ""), _ctx, spotify_comando,
-                    owner=owner_do_pedido(
-                        self.headers.get("X-Zeus-Token"),
-                        self.headers.get("X-Zeus-Sessao")),
+                    owner=_dono,
                     conversa_id=self.headers.get("X-Zeus-Conversa", "")))
             return self._json(entender_e_executar(dados.get("texto", ""),
                                                   self._contexto(dados), spotify_comando))
