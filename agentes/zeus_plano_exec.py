@@ -62,6 +62,10 @@ MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
 # de 1% segue mira (perto, nao perseguir ruido). Validade curta: plano
 # auto nao vira tese velha; a cada varredura reconcilia de novo.
 REPLANEJO_DIST_ZONA_PCT = 1.0
+
+
+def tp_minimo_geometria(stop_pct, rr_min=1.8, custo=0.10):
+    return min(TP_MAX, math.ceil((rr_min * (stop_pct + custo) + custo) / 0.05) * 0.05)
 PLANO_AUTO_VALIDADE_MIN = 90
 PLANO_AUTO_ZONA_MEIA_PCT = 0.35  # +-0,35%: +-0,2% vencia em minutos
 SCORE_AUTO_MIN = 1
@@ -204,7 +208,7 @@ def carregar_planos_exec(bruto, agora_ts=None):
                 balcao, alvo_liq, risco_max = None, None, None
         if balcao != "pinga" and stop < STOP_MIN_PRINCIPAL_PCT:
             _fator_stop = STOP_MIN_PRINCIPAL_PCT / stop
-            stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop)
+            stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop); tp = max(tp, tp_minimo_geometria(stop, 1.45 if balcao == "grande" else 1.8))
         vistos.add(par)
         planos.append({"par": par, "lado": lado, "zona_min": zmin,
                        "zona_max": zmax, "stop_pct": stop, "tp_pct": tp,
@@ -560,7 +564,7 @@ def candidato_para_plano(candidato, agora_ts=None,
         return None, "tp_pct %s fora de %.1f-%.1f" % (tp, TP_MIN, TP_MAX)
     if stop < STOP_MIN_PRINCIPAL_PCT:
         _fator_stop = STOP_MIN_PRINCIPAL_PCT / stop
-        stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop)
+        stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop); tp = max(tp, tp_minimo_geometria(stop, 1.45 if _grande_pre else 1.8))
     rr = rr_liquido(stop, tp, custo_pct)
     _grande = str(c.get("balcao") or sug.get("balcao") or "").lower() == "grande"
     _rr_min = RR_LIQUIDO_MIN_GRANDE if _grande else RR_LIQUIDO_MIN

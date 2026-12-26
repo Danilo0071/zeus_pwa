@@ -631,9 +631,11 @@ def validar_veredito(tipo, veredito, contexto=None):
         # expira; a proxima varredura reavalia). vaga null em ACEITAR
         # = aceita o achado sem ocupar vaga (ex.: mudanca brusca).
         acao = veredito.get("acao")
-        if acao not in ("ACEITAR", "IGNORAR"):
+        if acao not in ("ACEITAR", "IGNORAR", "FECHAR"):
             return False, "acao invalida: %s" % (acao,), None
         vaga = veredito.get("vaga")
+        if acao == "FECHAR" and vaga is None:
+            return False, "FECHAR exige vaga.par", None
         if vaga is None:
             return True, None, {"acao": acao, "vaga": None,
                                 "destravar": bool(veredito.get("destravar")),

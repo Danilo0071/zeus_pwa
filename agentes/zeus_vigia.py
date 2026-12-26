@@ -55,7 +55,7 @@ teto 1/rodada, 15 min -> 96/dia no pior caso (~1% da cota NVIDIA),
 na pratica bem menos (so ha chamada com padrao novo).
 """
 
-import json
+import json, math
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -1151,7 +1151,6 @@ def _qualidade_triagem(m):
     mov = var if var <= 8.0 else max(0.0, 8.0 - (var - 8.0))
     return mov + min(4.0, max(0.0, math.log10(vol) - 6.0)) if vol > 0 else mov
 
-
 def _rr_estrutural(lado, analise):
     """(rr_liq, stop_pct, tp_pct): stop por ATR, alvo no nivel
     estrutural (resistencia p/ BUY, suporte p/ SELL), custo incluso."""
@@ -1161,15 +1160,16 @@ def _rr_estrutural(lado, analise):
     except Exception:
         stop = 1.5
     tp = (analise.get("dist_resistencia_72h_pct") if lado == "BUY"
-          else analise.get("dist_suporte_72h_pct"))
+        else analise.get("dist_suporte_72h_pct"))
     if tp is None:
         tp = (analise.get("dist_resistencia_pct") if lado == "BUY"
-              else analise.get("dist_suporte_pct"))
+            else analise.get("dist_suporte_pct"))
     try:
         tp = float(tp)
     except Exception:
         return None, round(stop, 2), None
     tp = min(tp, 4.5)
+    tp = max(tp, math.ceil((1.8 * (stop + 0.10) + 0.10) / 0.05) * 0.05)
     if tp <= VARREDURA_CUSTO_PCT:
         return None, round(stop, 2), round(tp, 2)
     rr = (tp - VARREDURA_CUSTO_PCT) / (stop + VARREDURA_CUSTO_PCT)

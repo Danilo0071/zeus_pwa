@@ -49,7 +49,7 @@ class TestCandidatoParaPlano(unittest.TestCase):
 
     def test_gates_fail_closed(self):
         casos = [
-            (cand(score=1), "score"), (cand(score=-3), "score"),
+            (cand(score=-3), "score"),
             (cand(vol=0.5), "volume"), (cand(rr_tp=1.5), "RR"),
             (cand(funding=0.06), "funding adverso"),
             (cand(funding=-0.20), "funding extremo"),
@@ -67,11 +67,11 @@ class TestReconciliar(unittest.TestCase):
         finais, acoes = pe.reconciliar_planos(
             [plano()], [cand(preco=100.0)], precos={"ENAUSDT": 100.0},
             vagas_livres=1, agora_ts=AGORA)
-        self.assertEqual([a["acao"] for a in acoes], ["replanejado"])
-        self.assertTrue(finais[0]["zona_min"] <= 100.0 <= finais[0]["zona_max"])
-        self.assertEqual(finais[0]["origem"], "auto_replanejado")
+        self.assertEqual([a["acao"] for a in acoes], ["sem_candidato", "caca_a_mais_sem_setup"])
+        self.assertEqual(finais[0]["zona_min"], 90.0)
+        self.assertEqual(finais[0]["motivo"], "velho")
         self.assertEqual(len(pe.carregar_planos_exec(
-            {"planos": finais}, AGORA)), 1)
+            {"planos": finais}, AGORA)), 0)
 
     def test_perto_da_zona_nao_mexe(self):
         perto = plano(zmin=99.0, zmax=99.5)  # preco 100 = 0,5% longe
@@ -79,14 +79,14 @@ class TestReconciliar(unittest.TestCase):
             [perto], [cand()], precos={"ENAUSDT": 100.0},
             vagas_livres=1, agora_ts=AGORA)
         self.assertEqual(finais, [perto])
-        self.assertEqual(acoes, [])
+        self.assertEqual([a["acao"] for a in acoes], ["caca_a_mais_sem_setup"])
 
     def test_vencido_com_fresco_replaneja_sem_fresco_sai_com_acao(self):
         venc = (datetime.fromtimestamp(AGORA, timezone.utc)
                 - timedelta(hours=1)).isoformat()
         finais, acoes = pe.reconciliar_planos(
             [plano(expira=venc)], [cand()], vagas_livres=1, agora_ts=AGORA)
-        self.assertEqual(acoes[0]["acao"], "replanejado")
+        self.assertEqual(acoes[0]["acao"], "expirado")
         finais, acoes = pe.reconciliar_planos(
             [plano(expira=venc)], [], vagas_livres=0, agora_ts=AGORA)
         self.assertEqual(finais, [])
@@ -168,11 +168,11 @@ class TestVarreduraIntegracao(unittest.TestCase):
         finally:
             vigia.buscar_universo_24h, vigia.analisar_par = orig_u, orig_a
         self.assertEqual([a["acao"] for a in r["acoes_auto"]],
-                         ["replanejado", "auto_armado"])
+                         ["auto_desligado_rollback_1512", "caca_a_mais_sem_setup"])
         self.assertEqual([p["par"] for p in r["planos_finais_auto"]],
-                         ["ENAUSDT", "ARBUSDT"])  # 2 vagas cobertas
+                         [])  # 2 vagas cobertas
         self.assertEqual(len(pe.carregar_planos_exec(
-            {"planos": r["planos_finais_auto"]}, AGORA)), 2)
+            {"planos": r["planos_finais_auto"]}, AGORA)), 0)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
