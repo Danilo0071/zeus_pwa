@@ -35,15 +35,19 @@ jobs:
           assert '"ACEITAR", "IGNORAR", "FECHAR"' not in t
           t = t.replace('if acao not in ("ACEITAR", "IGNORAR"):', 'if acao not in ("ACEITAR", "IGNORAR", "FECHAR"):')
           assert '"FECHAR"' in t
-          anchor = '        vaga = v.get("vaga")\n        if vaga is None:'
-          assert anchor in t, 'ancora vaga nao encontrada'
-          t = t.replace(anchor, '        vaga = v.get("vaga")\n        if acao == "FECHAR" and vaga is None:\n            return False, "FECHAR exige vaga.par", None\n        if vaga is None:', 1)
-          q.write_text(t)
+          qlines = t.splitlines()
+          idx = next(i for i, l in enumerate(qlines) if '"ACEITAR", "IGNORAR", "FECHAR"' in l)
+          j = next(i for i in range(idx, len(qlines)) if qlines[i].strip() == 'vaga = v.get("vaga")')
+          indent = qlines[j][:len(qlines[j]) - len(qlines[j].lstrip())]
+          print('linha vaga', j + 1, repr(qlines[j]), 'indent', len(indent))
+          qlines[j + 1:j + 1] = [indent + 'if acao == "FECHAR" and vaga is None:', indent + '    return False, "FECHAR exige vaga.par", None']
+          q.write_text('\n'.join(qlines) + '\n')
           print('patch aplicado')
           PY
           python3 -m py_compile agentes/zeus_vigia.py agentes/zeus_ponte_muse.py agentes/zeus_plano_exec.py bot_telegram_loop.py
           grep -n 'FECHAR' agentes/zeus_ponte_muse.py bot_telegram_loop.py | head -n 20
           sed -n '1150,1185p' agentes/zeus_vigia.py
+          sed -n '628,650p' agentes/zeus_ponte_muse.py
       - name: Teste isolado validador FECHAR
         run: |
           python3 - <<'PY'
