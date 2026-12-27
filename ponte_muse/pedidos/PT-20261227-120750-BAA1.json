@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-120750-BAA1",
+  "criado_em": "2026-12-27T12:07:50-03:00",
+  "criado_ts": 1798384070.8962855,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SYNUSDT #904 1798384070",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SYNUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: SYNUSDT (armar plano na zona atual): SELL XMRUSDT preco_demo 390.44 zona 387.853-389.407 dist +0.27%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SYNUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: SYNUSDT (armar plano na zona atual): SELL XMRUSDT preco_demo 390.44 zona 387.853-389.407 dist +0.27%",
+    "job_id": "PLANO-SYNUSDT-1798384055",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798384070,
+    "seq": 904
+  },
+  "chave_decisao": "dedupe:nao_execucao:SYNUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
