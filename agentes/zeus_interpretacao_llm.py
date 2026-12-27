@@ -38,6 +38,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import unicodedata
 import urllib.request
@@ -377,7 +378,7 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
         return {"ok": False, "dados": None, "texto": "",
                 "erro": "nvidia devolveu resposta fora do formato"}
     dados = _json_da_resposta(conteudo)
-    ok, erros = validar_saida(dados, lexico)
+    ok, erros = validar_resposta(dados, lexico, "nvidia")
     if not ok:
         return {"ok": False, "dados": None, "texto": str(conteudo or ""),
                 "erro": "saida invalida: " + "; ".join(erros[:3])}
@@ -411,16 +412,16 @@ PROVEDORES = {
                   "chave": "ANTHROPIC_API_KEY",
                   "modelo_env": "ANTHROPIC_MODEL",
                   "modelo": "claude-3-5-haiku-latest", "tipo": "anthropic"},
-    # v90: reserva SEM FILTRO (Venice Uncensored, Mistral Small 24B via API).
-    # Fica por ultimo na ordem; sem VENICE_API_KEY (ou com
-    # ZEUS_RESERVA_SEM_FILTRO=0) fica desligada e nunca e chamada.
+    # v90/v91: reserva SEM FILTRO (Venice Uncensored, Mistral Small 24B via
+    # API). FORA da ordem padrao: e opt-in explicito. So liga com
+    # ZEUS_RESERVA_SEM_FILTRO=1 E com VENICE_API_KEY no ambiente; sem os
+    # dois nunca entra na ordem e nunca e chamada.
     "venice": {"url": "https://api.venice.ai/api/v1/chat/completions",
                "chave": "VENICE_API_KEY", "modelo_env": "VENICE_MODEL",
                "modelo": "venice-uncensored", "sem_filtro": True},
 }
 
-ORDEM_PADRAO = ("nvidia", "groq", "openai", "gemini", "anthropic",
-                "venice")
+ORDEM_PADRAO = ("nvidia", "groq", "openai", "gemini", "anthropic")
 SEM_FILTRO = ("venice",)
 
 
@@ -434,24 +435,37 @@ def chave_do_provedor(nome):
     return valor
 
 
+def reserva_sem_filtro_ligada():
+    """Opt-in explicito da reserva sem filtro: SO com ZEUS_RESERVA_SEM_FILTRO=1.
+
+    Default e 0 (desligada). Ter a chave no ambiente NAO liga sozinha.
+    """
+    return os.getenv("ZEUS_RESERVA_SEM_FILTRO", "0").strip().lower() == "1"
+
+
 def ordem_provedores():
     """Ordem configurada em ZEUS_LLM_ORDEM, com default razoavel.
 
-    ZEUS_RESERVA_SEM_FILTRO=0 desliga a reserva sem filtro por completo;
-    mesmo ligada, ela so entra se a chave/modelo existirem no ambiente.
+    A reserva sem filtro fica FORA da ordem padrao. Mesmo listada em
+    ZEUS_LLM_ORDEM, so entra com opt-in explicito
+    (ZEUS_RESERVA_SEM_FILTRO=1); a chave e conferida em provedores_disponiveis.
     """
     bruto = os.getenv("ZEUS_LLM_ORDEM", "").strip()
     nomes = [x.strip().lower() for x in (bruto or ",".join(ORDEM_PADRAO)).split(",")
              if x.strip()]
     nomes = [n for n in nomes if n in PROVEDORES]
-    desligada = os.getenv("ZEUS_RESERVA_SEM_FILTRO", "1").strip().lower()
-    if desligada in ("0", "nao", "false", "off"):
+    if reserva_sem_filtro_ligada():
+        # Opt-in explicito: sem ZEUS_LLM_ORDEM, a reserva entra por ultimo.
+        if not bruto:
+            nomes = [n for n in nomes if n not in SEM_FILTRO] + [
+                n for n in SEM_FILTRO if n not in nomes]
+    else:
         nomes = [n for n in nomes if n not in SEM_FILTRO]
     return nomes or [n for n in ORDEM_PADRAO if n not in SEM_FILTRO]
 
 
 def provedores_disponiveis():
-    """Provedores da ordem que TEM chave no ambiente (reserva livre inclusa)."""
+    """Provedores da ordem que TEM chave no ambiente."""
     return [n for n in ordem_provedores() if chave_do_provedor(n)]
 
 
@@ -462,6 +476,9 @@ def chamar_provedor(nome, mensagens, transporte=None,
     cfg = PROVEDORES.get(nome)
     if not cfg:
         return {"ok": False, "dados": None, "erro": "provedor desconhecido"}
+    if cfg.get("sem_filtro") and not reserva_sem_filtro_ligada():
+        return {"ok": False, "dados": None,
+                "erro": "reserva sem filtro desligada (ZEUS_RESERVA_SEM_FILTRO=0)"}
     chave = chave_do_provedor(nome)
     if not chave:
         return {"ok": False, "dados": None,
@@ -502,7 +519,11 @@ def chamar_provedor(nome, mensagens, transporte=None,
         return {"ok": False, "dados": None,
                 "erro": "%s devolveu resposta fora do formato" % nome}
     dados = _json_da_resposta(conteudo)
-    ok, erros = validar_saida(dados, lexico)
+    # v91: guardrail pos-provedor IGUAL para todos os modelos, inclusive a
+    # reserva sem filtro. O prompt nao substitui a politica: a resposta
+    # so passa se validar_resposta() aceitar (schema, escopo, entidades,
+    # confianca e margem sobre a 2a leitura).
+    ok, erros = validar_resposta(dados, lexico, nome)
     if not ok:
         return {"ok": False, "dados": None,
                 "erro": "%s saida invalida: %s" % (nome, "; ".join(erros[:2]))}
@@ -830,7 +851,7 @@ def _aplicar_teto(itens, uso=None, proteger=None):
 def _salvar_exemplos(adaptador, itens, uso=None, proteger=None):
     try:
         if uso is None:
-            uso = _ler_uso(adaptador)
+            uso = _uso_pendente(adaptador)
         itens = _aplicar_teto(itens, uso, proteger)
         chaves = set(_chave_item(x) for x in itens)
         uso_limpo = {k: v for k, v in uso.items() if k in chaves}
@@ -921,47 +942,63 @@ def aprender(adaptador, texto, dados, canal="telegram",
         nova_conf = float(dados.get("confianca") or 0)
     except Exception:
         nova_conf = 0.0
-    uso = _ler_uso(adaptador)
-    itens, antiga_chave, substituiu = [], "", False
-    for x in _ler_exemplos(adaptador):
-        leg = descompactar(x)
-        if not _mesmo_escopo(leg, escopo[0], escopo[1]):
-            itens.append(x)
-            continue
-        mesmo_texto = _norm(leg.get("texto")) == _norm(texto)
-        parecida = (leg.get("intencao") == dados.get("intencao")
-                    and _sim(leg.get("texto") or "", texto) >= 0.90)
-        if not (mesmo_texto or parecida):
-            itens.append(x)
-            continue
-        try:
-            antiga_conf = float(leg.get("confianca") or 0)
-        except Exception:
-            antiga_conf = 0.0
-        if nova_conf <= antiga_conf:
-            return False  # a nova e pior/igual: descarta e mantem a boa
-        antiga_chave = str(leg.get("chave") or
-                           _chave_exemplo(leg.get("texto") or ""))
-        uso_antigo = (uso.get(antiga_chave)
-                      if isinstance(uso.get(antiga_chave), dict) else {})
-        uso[nova_chave] = {"n": int(uso_antigo.get("n") or 0),
-                           "t": int(float(agora or time.time()))}
-        uso.pop(antiga_chave, None)
-        substituiu = True
-    if substituiu:
-        item["o"] = antiga_chave[:12]
-    elif origem:
-        item["o"] = str(origem)[:12]
-    if not substituiu:
-        reg = uso.get(nova_chave) if isinstance(uso.get(nova_chave), dict) else {}
-        uso[nova_chave] = {"n": int(reg.get("n") or 0),
-                           "t": int(float(agora or time.time()))}
-    itens.append(item)
-    if not _salvar_exemplos(adaptador, itens, uso=uso, proteger=nova_chave):
+    # v91: sob trava, relê o container fresco a cada tentativa (CAS
+    # otimista): nunca grava em cima de um snapshot antigo que apagaria
+    # licao recem-aprendida. O uso pendente e mesclado e limpo so depois
+    # de a gravacao ser conferida.
+    with _TRAVA_B2:
+        for _tentativa in range(3):
+            uso = _uso_pendente(adaptador)
+            item = dict(item)
+            itens, antiga_chave, substituiu, descartar = [], "", False, False
+            for x in _ler_exemplos(adaptador):
+                leg = descompactar(x)
+                if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+                    itens.append(x)
+                    continue
+                mesmo_texto = _norm(leg.get("texto")) == _norm(texto)
+                parecida = (leg.get("intencao") == dados.get("intencao")
+                            and _sim(leg.get("texto") or "", texto) >= 0.90)
+                if not (mesmo_texto or parecida):
+                    itens.append(x)
+                    continue
+                try:
+                    antiga_conf = float(leg.get("confianca") or 0)
+                except Exception:
+                    antiga_conf = 0.0
+                if nova_conf <= antiga_conf:
+                    descartar = True  # nova e pior/igual: mantem a boa
+                    break
+                antiga_chave = str(leg.get("chave") or
+                                   _chave_exemplo(leg.get("texto") or ""))
+                uso_antigo = (uso.get(antiga_chave)
+                              if isinstance(uso.get(antiga_chave), dict) else {})
+                uso[nova_chave] = {"n": int(uso_antigo.get("n") or 0),
+                                   "t": int(float(agora or time.time()))}
+                uso.pop(antiga_chave, None)
+                substituiu = True
+            if descartar:
+                return False
+            if substituiu:
+                item["o"] = antiga_chave[:12]
+            elif origem:
+                item["o"] = str(origem)[:12]
+            if not substituiu:
+                reg = (uso.get(nova_chave)
+                       if isinstance(uso.get(nova_chave), dict) else {})
+                uso[nova_chave] = {"n": int(reg.get("n") or 0),
+                                   "t": int(float(agora or time.time()))}
+            itens.append(item)
+            if not _salvar_exemplos(adaptador, itens, uso=uso,
+                                    proteger=nova_chave):
+                return False
+            guardados = _ler_exemplos(adaptador)
+            if any(descompactar(x).get("texto") == item["f"]
+                   and _mesmo_escopo(descompactar(x), escopo[0], escopo[1])
+                   for x in guardados):
+                _limpar_pendente(adaptador)
+                return True
         return False
-    return any(descompactar(x).get("texto") == item["f"]
-               and _mesmo_escopo(descompactar(x), escopo[0], escopo[1])
-               for x in _ler_exemplos(adaptador))
 
 
 def corrigir(adaptador, texto_antigo, texto_novo, dados,
@@ -975,46 +1012,51 @@ def corrigir(adaptador, texto_antigo, texto_novo, dados,
         return False
     alvo = _norm(texto_antigo)
     escopo = _escopo(principal, canal)
-    itens, origem, derrubar = [], "", set()
-    for item in _ler_exemplos(adaptador):
-        leg = descompactar(item)
-        if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+    with _TRAVA_B2:
+        itens, origem, derrubar = [], "", set()
+        for item in _ler_exemplos(adaptador):
+            leg = descompactar(item)
+            if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+                itens.append(item)
+                continue
+            if alvo and (_norm(leg.get("texto")) == alvo
+                         or _sim(leg.get("texto") or "", texto_antigo) >= 0.75):
+                chave = str(leg.get("chave") or "")
+                origem = chave or str(leg.get("origem") or "")
+                if chave:
+                    derrubar.add(chave)
+                if leg.get("origem"):
+                    derrubar.add(str(leg["origem"]))
+                continue  # substituido
             itens.append(item)
-            continue
-        if alvo and (_norm(leg.get("texto")) == alvo
-                     or _sim(leg.get("texto") or "", texto_antigo) >= 0.75):
-            chave = str(leg.get("chave") or "")
-            origem = chave or str(leg.get("origem") or "")
-            if chave:
-                derrubar.add(chave)
-            if leg.get("origem"):
-                derrubar.add(str(leg["origem"]))
-            continue  # substituido
-        itens.append(item)
-    # Correcao encadeada: registro do mesmo escopo que aponta para o
-    # id derrubado tambem sai (invalidacao pelo id de origem).
-    if derrubar:
-        itens = [x for x in itens
-                 if not (_mesmo_escopo(descompactar(x), escopo[0], escopo[1])
-                         and (str(descompactar(x).get("chave") or "")
-                              in derrubar
-                              or str(descompactar(x).get("origem") or "")
-                              in derrubar))]
-    legivel = exemplo_legivel(texto_novo, dados, canal=escopo[1],
-                              principal=escopo[0], agora=agora,
-                              origem=origem or _chave_exemplo(
-                                  texto_antigo)[:12])
-    legivel["chave"] = _chave_exemplo(texto_novo)
-    novo_item = compactar(legivel)
-    itens.append(novo_item)
-    if not _salvar_exemplos(adaptador, itens,
-                            proteger=_chave_exemplo(texto_novo)):
-        return False
-    guardados = [descompactar(x) for x in _ler_exemplos(adaptador)
-                 if _mesmo_escopo(descompactar(x), escopo[0], escopo[1])]
-    return any(x.get("texto") == novo_item["f"]
-               for x in guardados) and not any(
-        alvo and _norm(x.get("texto")) == alvo for x in guardados)
+        # Correcao encadeada: registro do mesmo escopo que aponta para o
+        # id derrubado tambem sai (invalidacao pelo id de origem).
+        if derrubar:
+            itens = [x for x in itens
+                     if not (_mesmo_escopo(descompactar(x), escopo[0],
+                                           escopo[1])
+                             and (str(descompactar(x).get("chave") or "")
+                                  in derrubar
+                                  or str(descompactar(x).get("origem") or "")
+                                  in derrubar))]
+        legivel = exemplo_legivel(texto_novo, dados, canal=escopo[1],
+                                  principal=escopo[0], agora=agora,
+                                  origem=origem or _chave_exemplo(
+                                      texto_antigo)[:12])
+        legivel["chave"] = _chave_exemplo(texto_novo)
+        novo_item = compactar(legivel)
+        itens.append(novo_item)
+        if not _salvar_exemplos(adaptador, itens,
+                                proteger=_chave_exemplo(texto_novo)):
+            return False
+        guardados = [descompactar(x) for x in _ler_exemplos(adaptador)
+                     if _mesmo_escopo(descompactar(x), escopo[0], escopo[1])]
+        ok = any(x.get("texto") == novo_item["f"]
+                 for x in guardados) and not any(
+            alvo and _norm(x.get("texto")) == alvo for x in guardados)
+        if ok:
+            _limpar_pendente(adaptador)
+        return ok
 
 
 def reusar(adaptador, texto, agora=None, principal="danilo",
@@ -1047,23 +1089,99 @@ def reusar(adaptador, texto, agora=None, principal="danilo",
 # Cache factual de busca (separado; NUNCA treina intencao)
 # ------------------------------------------------------------------
 
+# v91: leitura NUNCA vira gravacao persistente a cada uso. O contador
+# de uso fica num buffer em memoria por adaptador e e gravado agrupado
+# (flush) so quando junta USO_FLUSH_A_CADA usos ou ao gravar licao. O
+# flush le o container FRESCO e altera SO a chave "uso": "exemplos"
+# nunca e tocado por gravacao de uso. Gravacao de licao roda sob a
+# mesma trava e relê o container fresco (CAS otimista com conferencia).
+USO_FLUSH_A_CADA = 20
+_TRAVA_B2 = threading.RLock()
+_USO_PENDENTE = {}
+
+
+def _estado_pendente(adaptador):
+    reg = _USO_PENDENTE.get(id(adaptador))
+    if not reg or reg.get("ref") is not adaptador:
+        reg = {"ref": adaptador, "uso": {}}
+        _USO_PENDENTE[id(adaptador)] = reg
+    return reg["uso"]
+
+
+def _uso_pendente(adaptador):
+    """Uso do container + incrementos ainda nao gravados."""
+    uso = _ler_uso(adaptador)
+    for chave, pend in list(_estado_pendente(adaptador).items()):
+        if not isinstance(pend, dict):
+            continue
+        reg = uso.get(chave) if isinstance(uso.get(chave), dict) else {}
+        uso[chave] = {"n": int(reg.get("n") or 0) + int(pend.get("n") or 0),
+                      "t": max(int(reg.get("t") or 0),
+                               int(pend.get("t") or 0))}
+    return uso
+
+
+def _limpar_pendente(adaptador, chaves=None):
+    pend = _estado_pendente(adaptador)
+    alvo = pend.keys() if chaves is None else [k for k in chaves if k in pend]
+    for chave in list(alvo):
+        pend.pop(chave, None)
+
+
 def _registrar_uso(adaptador, chave, agora=None):
-    """Marca uso da licao reusada (para o despejo escolher a menos usada)."""
+    """Marca uso da licao reusada no buffer em memoria (sem gravar)."""
     if adaptador is None or not chave:
         return
     try:
-        uso = _ler_uso(adaptador)
-        reg = uso.get(chave) if isinstance(uso.get(chave), dict) else {}
-        uso[chave] = {"n": int(reg.get("n") or 0) + 1,
-                      "t": int(float(agora or time.time()))}
-        dados = adaptador.ler(CHAVE_B2) or {}
-        if not isinstance(dados, dict):
-            return
-        novos = dict(dados)
-        novos["uso"] = uso
-        adaptador.salvar(CHAVE_B2, novos)
+        with _TRAVA_B2:
+            pend = _estado_pendente(adaptador)
+            reg = pend.get(chave) if isinstance(pend.get(chave), dict) else {}
+            pend[chave] = {"n": int(reg.get("n") or 0) + 1,
+                           "t": int(float(agora or time.time()))}
+            total = sum(int(v.get("n") or 0) for v in pend.values()
+                        if isinstance(v, dict))
+            if total >= USO_FLUSH_A_CADA:
+                _flush_uso(adaptador)
     except Exception:
         pass
+
+
+def _flush_uso(adaptador):
+    """Grava o uso agrupado sem perder exemplos (le o container fresco)."""
+    if adaptador is None:
+        return False
+    with _TRAVA_B2:
+        pend = _estado_pendente(adaptador)
+        if not pend:
+            return True
+        try:
+            dados = adaptador.ler(CHAVE_B2) or {}
+        except Exception:
+            return False
+        if not isinstance(dados, dict):
+            return False
+        uso = (dict(dados.get("uso"))
+               if isinstance(dados.get("uso"), dict) else {})
+        contados = []
+        for chave, reg_p in list(pend.items()):
+            if not isinstance(reg_p, dict):
+                continue
+            reg = uso.get(chave) if isinstance(uso.get(chave), dict) else {}
+            uso[chave] = {
+                "n": int(reg.get("n") or 0) + int(reg_p.get("n") or 0),
+                "t": max(int(reg.get("t") or 0), int(reg_p.get("t") or 0))}
+            contados.append(chave)
+        # Copia o container fresco inteiro: "exemplos" fica EXATAMENTE
+        # como esta no B2 agora; uso nunca apaga licao.
+        novos = dict(dados)
+        novos["uso"] = uso
+        try:
+            ok = bool(adaptador.salvar(CHAVE_B2, novos))
+        except Exception:
+            return False
+        if ok:
+            _limpar_pendente(adaptador, contados)
+        return ok
 
 
 def cache_busca_ler(adaptador, consulta, agora=None):

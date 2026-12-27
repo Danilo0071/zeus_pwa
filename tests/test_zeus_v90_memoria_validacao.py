@@ -317,20 +317,21 @@ class TestReservaLivre(unittest.TestCase):
             else:
                 os.environ[k] = v
 
-    def test_venice_e_ultimo_e_off_sem_chave(self):
+    def test_venice_fora_da_ordem_padrao_e_off_sem_opt_in(self):
         antes = self._env()
         try:
-            self.assertEqual(zi.ordem_provedores()[-1], "venice")
+            self.assertNotIn("venice", zi.ordem_provedores())
             self.assertNotIn("venice", zi.provedores_disponiveis())
             r = zi.chamar_provedor("venice",
                                    [{"role": "user", "content": "oi"}])
             self.assertFalse(r["ok"])
-            self.assertIn("VENICE_API_KEY ausente", r["erro"])
+            self.assertIn("desligada", r["erro"])
         finally:
             self._restaurar(antes)
 
     def test_ordem_configuravel_e_desligar_reserva(self):
-        antes = self._env(ZEUS_LLM_ORDEM="nvidia, venice, xpto")
+        antes = self._env(ZEUS_LLM_ORDEM="nvidia, venice, xpto",
+                          ZEUS_RESERVA_SEM_FILTRO="1")
         try:
             self.assertEqual(zi.ordem_provedores(), ["nvidia", "venice"])
             os.environ["ZEUS_RESERVA_SEM_FILTRO"] = "0"
@@ -339,7 +340,8 @@ class TestReservaLivre(unittest.TestCase):
             self._restaurar(antes)
 
     def test_venice_chamada_com_transporte_injetado_sem_vazar_chave(self):
-        antes = self._env(VENICE_API_KEY="vk-teste-nao-vaza")
+        antes = self._env(VENICE_API_KEY="vk-teste-nao-vaza",
+                          ZEUS_RESERVA_SEM_FILTRO="1")
         visto = {}
 
         def transporte(url, headers, corpo, timeout):
@@ -365,7 +367,8 @@ class TestReservaLivre(unittest.TestCase):
             self._restaurar(antes)
 
     def test_venice_entra_na_cadeia_so_depois_das_reservas(self):
-        antes = self._env(VENICE_API_KEY="vk-teste")
+        antes = self._env(VENICE_API_KEY="vk-teste",
+                          ZEUS_RESERVA_SEM_FILTRO="1")
 
         def transporte(url, headers, corpo, timeout):
             return (200, json.dumps({"choices": [{"message": {
