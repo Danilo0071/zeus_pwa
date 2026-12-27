@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-111502-02FF",
+  "criado_em": "2026-12-27T11:15:02-03:00",
+  "criado_ts": 1798380902.1483393,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ETHUSDT #883 1798380902",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ETHUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ETHUSDT,SYNUSDT,NEARUSDT (armar plano na zona atual): SELL BTCUSDT preco_demo 49754.4 zona 49393.8-49740.8 dist +0.03%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ETHUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ETHUSDT,SYNUSDT,NEARUSDT (armar plano na zona atual): SELL BTCUSDT preco_demo 49754.4 zona 49393.8-49740.8 dist +0.03%",
+    "job_id": "PLANO-ETHUSDT-1798380880",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798380902,
+    "seq": 883
+  },
+  "chave_decisao": "dedupe:nao_execucao:ETHUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
