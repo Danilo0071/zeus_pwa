@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261227-150145-9192",
+  "criado_em": "2026-12-27T15:01:45-03:00",
+  "criado_ts": 1798394505.3606622,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida XMRUSDT #928 1798394505",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, XMRUSDT): STEP_TRAILING_TP — degrau 2 travado em +3.96 USDT líquidos (pnl líquido +2.9545, pico +4.5206, buffer entrega 0.0752)",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 2 travado em +3.96 USDT líquidos (pnl líquido +2.9545, pico +4.5206, buffer entrega 0.0752)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.954538353999093,
+    "preco_saida": 398.80449413,
+    "qtd": 0.377,
+    "evento": "saida",
+    "ts": 1798394505,
+    "seq": 928
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
