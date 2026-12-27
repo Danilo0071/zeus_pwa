@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-104747-DBCC",
+  "criado_em": "2026-12-27T10:47:47-03:00",
+  "criado_ts": 1798379267.3413348,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao COLLECTUSDT #876 1798379267",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, COLLECTUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: COLLECTUSDT,UNIUSDT (armar plano na zona atual): BUY AVAXUSDT preco_demo 5.748 zona 5.77243-5.79557 dist +0.43% | SELL WETUSDT preco_demo 0",
+  "dados": {
+    "preco": null,
+    "simbolo": "COLLECTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: COLLECTUSDT,UNIUSDT (armar plano na zona atual): BUY AVAXUSDT preco_demo 5.748 zona 5.77243-5.79557 dist +0.43% | SELL WETUSDT preco_demo 0.03581 zona 0.0361276-0.0362724 dist +0.89% | SELL NEARUSDT preco_demo 2.184 zona 2.21855-2.22745 dist +1.58%",
+    "job_id": "PLANO-COLLECTUSDT-1798379242",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798379267,
+    "seq": 876
+  },
+  "chave_decisao": "dedupe:nao_execucao:COLLECTUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
