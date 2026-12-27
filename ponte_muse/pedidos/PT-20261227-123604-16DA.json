@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261227-123604-16DA",
+  "criado_em": "2026-12-27T12:36:04-03:00",
+  "criado_ts": 1798385764.5569174,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida AVAXUSDT #907 1798385764",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, AVAXUSDT): STEP_TRAILING_TP — degrau 0 travado em +1.76 USDT líquidos (pnl líquido -0.6777, pico +3.4469, buffer entrega 0.1562)",
+  "dados": {
+    "simbolo": "AVAXUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +1.76 USDT líquidos (pnl líquido -0.6777, pico +3.4469, buffer entrega 0.1562)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -0.677746287418,
+    "preco_saida": 5.78465681,
+    "qtd": 54.0,
+    "evento": "saida",
+    "ts": 1798385764,
+    "seq": 907
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
