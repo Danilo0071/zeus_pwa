@@ -3,6 +3,7 @@
 estruturada -> busca/recusa honesta). Tudo offline com dublês.
 """
 import json
+import os
 import sys
 import time
 import unittest
@@ -97,7 +98,19 @@ class TestRotaRapida(unittest.TestCase):
         self.assertIsNone(rn.rotar("e aquilo de agora"))
         diag = rn.diagnosticar("e aquilo de agora")
         self.assertFalse(diag["rotou"])
-        r = zi.interpretar("e aquilo de agora", llm=llm)
+        # v96: frase sem intencao classificada so vai a LLM com opt-in
+        self.assertEqual(os.environ.get(zi.LLM_CLASSIFICAR_ENV), None)
+        self.assertFalse(zi.interpretar("e aquilo de agora", llm=llm)["ok"])
+        self.assertEqual(chamadas, [])
+        antes = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+        try:
+            r = zi.interpretar("e aquilo de agora", llm=llm)
+        finally:
+            if antes is None:
+                os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+            else:
+                os.environ[zi.LLM_CLASSIFICAR_ENV] = antes
         self.assertTrue(r["ok"])
         self.assertEqual(r["fonte"], "injetado")
         self.assertEqual(len(chamadas), 1,
@@ -156,6 +169,17 @@ class TestRotaRapida(unittest.TestCase):
 
 
 class TestCadeiaEHonestidade(unittest.TestCase):
+    def setUp(self):
+        # v96: rota minima de classificacao com opt-in explicito.
+        self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+
+    def tearDown(self):
+        if self._antes_optin is None:
+            os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+        else:
+            os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
+
     def test_memoria_e_consultada_antes_de_tudo(self):
         mem = _Mem()
         dados = _dados("spotify", 0.92,
@@ -248,6 +272,17 @@ class TestCadeiaEHonestidade(unittest.TestCase):
 
 
 class TestLatenciaRotaRapida(unittest.TestCase):
+    def setUp(self):
+        # v96: rota minima de classificacao com opt-in explicito.
+        self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+
+    def tearDown(self):
+        if self._antes_optin is None:
+            os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+        else:
+            os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
+
     def test_latencia_media_do_caminho_comum_com_dubles(self):
         lex = zi.carregar_lexico()
         frases = ("que horas sao", "o que voce guardou sobre mim ate agora?",

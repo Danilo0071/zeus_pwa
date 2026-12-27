@@ -63,6 +63,7 @@ def _textos(mem):
 class _Env:
     CHAVES = ("VENICE_API_KEY", "VENICE_MODEL", "VENICE_MODEL_RESERVA",
               "ZEUS_LLM_ORDEM", "ZEUS_RESERVA_SEM_FILTRO",
+              "ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO",
               "ZEUS_LLM_MAX_TOKENS", "NVIDIA_API_KEY",
               "NVIDIA_NIM_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY",
               "GEMINI_API_KEY", "ANTHROPIC_API_KEY")
@@ -110,7 +111,8 @@ class TestReservaOptIn(unittest.TestCase):
             self.assertFalse(r2["ok"])
             self.assertIn("desligada", r2["erro"])
         # opt-in explicito 1 + chave -> reserva entra por ultimo e e chamada
-        with _Env(VENICE_API_KEY="vk-presente", ZEUS_RESERVA_SEM_FILTRO="1"):
+        with _Env(VENICE_API_KEY="vk-presente", ZEUS_RESERVA_SEM_FILTRO="1",
+                  ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             self.assertTrue(zi.reserva_sem_filtro_ligada())
             self.assertEqual(zi.ordem_provedores()[-1], "venice")
             self.assertIn("venice", zi.provedores_disponiveis())
@@ -190,7 +192,8 @@ class TestGuardrailTodosModelos(unittest.TestCase):
             self.assertIn("saida invalida", r["erro"])
 
     def test_reserva_na_cadeia_sem_validacao_nao_passa(self):
-        with _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO="1"):
+        with _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO="1",
+                  ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             r = zi.interpretar(
                 "e aquilo de agora",
                 provedores=[("venice", lambda _m: {
@@ -199,8 +202,9 @@ class TestGuardrailTodosModelos(unittest.TestCase):
             self.assertIsNone(r["dados"])
             self.assertEqual(r["proveniencia"], "nenhuma")
         # mesmo com formato valido, se o guardrail reprovar, nao passa
-        with mock.patch.object(zi, "validar_resposta",
-                               return_value=(False, ["guardrail"])):
+        with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"), \
+                mock.patch.object(zi, "validar_resposta",
+                                  return_value=(False, ["guardrail"])):
             r = zi.interpretar(
                 "e aquilo de agora",
                 provedores=[("venice", lambda _m: {
@@ -210,15 +214,17 @@ class TestGuardrailTodosModelos(unittest.TestCase):
 
     def test_entidade_fora_do_lexico_da_reserva_nao_passa(self):
         ruim = _dados("clima", 0.9, 0.1, entidades={"lugar": "marte"})
-        r = zi.interpretar(
-            "e aquilo de agora",
-            provedores=[("venice", lambda _m: {
-                "ok": True, "dados": ruim, "erro": ""})])
+        with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
+            r = zi.interpretar(
+                "e aquilo de agora",
+                provedores=[("venice", lambda _m: {
+                    "ok": True, "dados": ruim, "erro": ""})])
         self.assertFalse(r["ok"])
         self.assertFalse(r.get("validado"))
 
     def test_resposta_boa_da_reserva_passou_pelo_guardrail(self):
-        with _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO="1"):
+        with _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO="1",
+                  ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             r = zi.interpretar(
                 "e aquilo de agora",
                 provedores=[("venice", lambda _m: {

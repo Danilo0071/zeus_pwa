@@ -6,6 +6,7 @@ Tudo offline: a LLM da NVIDIA, a busca web e o B2 sao mocks. A rota e
 a real (`responder()` para o bot/Telegram e `_interpretacao_v87` para o
 servidor do app).
 """
+import os
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -220,6 +221,10 @@ class TestRotaRealV87(unittest.TestCase):
     """Prova na rota real responder(), com LLM e busca mockadas."""
 
     def setUp(self):
+        # v96: estes testes exercitam a rota minima de classificacao
+        # (opt-in explicito). O padrao que bloqueia e provado na v94.
+        self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
         self.mem = _Mem()
         self.chamadas_llm = []
         self.buscas = []
@@ -263,6 +268,10 @@ class TestRotaRealV87(unittest.TestCase):
         ze._ESTADOS.clear()
         ze._LICOES["ts"] = 0.0
         ze._LICOES["dados"] = {"licoes": []}
+        if self._antes_optin is None:
+            os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+        else:
+            os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
 
     def _sem_menu(self, resp):
         for proibido in PROIBIDOS:
@@ -433,6 +442,8 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
     aprendizado em Neuralese compacto no B2."""
 
     def setUp(self):
+        self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
         self.mem = _Mem()
         self.buscas = []
         self.llms = {"gemini": lambda _p: "sem json",
@@ -476,6 +487,10 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         ze._ESTADOS.clear()
         ze._LICOES["ts"] = 0.0
         ze._LICOES["dados"] = {"licoes": []}
+        if self._antes_optin is None:
+            os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+        else:
+            os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
 
     def _sem_menu(self, resp):
         for proibido in PROIBIDOS:

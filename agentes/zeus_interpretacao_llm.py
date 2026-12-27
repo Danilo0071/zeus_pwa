@@ -1315,6 +1315,10 @@ def _flush_uso(adaptador):
         pend = _estado_pendente(adaptador)
         if not pend:
             return True
+        # v96 (Toqi): metadados de uso tambem passam por gate de politica.
+        permitido_uso, _motivo_uso = _gate_b2_uso(dict(pend))
+        if not permitido_uso:
+            return False  # sem politica: nao grava e mantem a pendencia
         for _tentativa in range(3):
             dados, versao = _ler_b2(adaptador)
             if versao is _ERRO_LEITURA or not isinstance(dados, dict):
@@ -1505,21 +1509,40 @@ LIMIAR_ROTA = 0.62
 # estado: a mesma entrada da sempre a mesma resposta. Toda acao (B2,
 # cache, rota, LLM inclusive Venice, busca e resposta) passa por aqui
 # ANTES de acontecer. Acao ou intencao fora da tabela nunca passa.
-POLITICA_VERSAO = "v95"
+POLITICA_VERSAO = "v96"
 POLITICA_ACOES = {
     "b2_reusar": tuple(x for x in INTENCOES
                        if x not in ("busca", "pesquisa_local")),
     "b2_gravar": tuple(x for x in INTENCOES
                        if x not in LEITURA and x not in SENSIVEIS),
+    # v96 (Toqi): metadados de uso tem politica propria, separada da licao.
+    "b2_gravar_uso": ("metadados_uso",),
     "cache_ler": ("busca", "pesquisa_local", "clima", "noticia",
                   "conversa"),
     "cache_gravar": ("busca", "pesquisa_local", "clima", "noticia"),
     "rota_rapida": INTENCOES,
+    # v96 (Toqi): politica explicita de divulgacao/entrada antes da rede.
+    "llm_entrada": INTENCOES,
+    # rota minima de classificacao, SO com opt-in explicito
+    # ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO=1 (default 0 = bloqueia).
+    "llm_classificar": ("classificacao_sem_intencao",),
     "llm": INTENCOES,
     "busca": ("busca", "pesquisa_local", "clima", "noticia",
               "conversa"),
     "responder": INTENCOES,
 }
+
+# v96 (Toqi): env de opt-in para a rota minima de classificacao. Default 0:
+# sem intencao classificada, o texto NAO vai para a rede.
+LLM_CLASSIFICAR_ENV = "ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO"
+
+
+def llm_classificar_sem_intencao_ligado():
+    """Rota minima de classificacao sem intencao. Default 0 (bloqueia).
+
+    SO o valor exato "1" liga. E opt-in explicito por configuracao.
+    """
+    return os.getenv(LLM_CLASSIFICAR_ENV, "0").strip() == "1"
 
 
 def texto_presente(texto):
@@ -1532,6 +1555,57 @@ def texto_presente(texto):
     if not _norm(texto):
         return False, "texto vazio"
     return True, "ok"
+
+
+def autoriza_llm_entrada(dados_llm_pre, lexico=None):
+    """Politica explicita de divulgacao/entrada antes da rede.
+
+    v96 (Toqi): com intencao ja classificada (rota/factual), exige
+    `politica_acao("llm_entrada", dados=...)`. Sem intencao classificada,
+    o padrao e BLOQUEAR (nada vai para o provedor). So a rota minima de
+    classificacao, com opt-in explicito ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO=1
+    e a acao de politica `llm_classificar`, libera o envio; a saida ainda
+    passa por validar_resposta e politica_acao("llm").
+    """
+    if isinstance(dados_llm_pre, dict) and dados_llm_pre.get("intencao"):
+        permitido, motivo = politica_acao("llm_entrada",
+                                          dados=dados_llm_pre, lexico=lexico)
+        if not permitido:
+            return False, motivo
+        return politica_acao("llm", dados=dados_llm_pre, lexico=lexico)
+    if not llm_classificar_sem_intencao_ligado():
+        return False, ("intencao nao classificada: envio ao provedor "
+                       "bloqueado (sem opt-in)")
+    return politica_acao(
+        "llm_classificar",
+        dados={"intencao": "classificacao_sem_intencao"}, lexico=lexico)
+
+
+def _gate_b2_uso(pend):
+    """Gate unico de TODA gravacao de metadados de uso no B2.
+
+    v96 (Toqi): `_flush_uso()` nao grava sem politica. A acao de politica
+    `b2_gravar_uso` e propria de metadados (nao e o gate de licao). Cada
+    pendencia precisa ser um dict {chave: {n, t}} valido; o container de
+    exemplos nunca e tocado por este caminho.
+    """
+    if not isinstance(pend, dict):
+        return False, "uso invalido"
+    if not pend:
+        return False, "uso vazio"
+    for chave, reg in pend.items():
+        if not isinstance(chave, str) or not chave.strip() or len(chave) > 64:
+            return False, "chave de uso invalida"
+        if not isinstance(reg, dict):
+            return False, "registro de uso invalido"
+        n = reg.get("n")
+        t = reg.get("t")
+        if (not isinstance(n, int) or isinstance(n, bool) or n < 1
+                or not isinstance(t, int) or isinstance(t, bool) or t < 0):
+            return False, "metadados de uso invalidos"
+    return politica_acao(
+        "b2_gravar_uso",
+        dados={"intencao": "metadados_uso", "chaves": sorted(pend)})
 
 
 def politica_acao(acao, dados=None, texto="", lexico=None):
@@ -1752,10 +1826,13 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                     return saida
     # 4) LLM (NVIDIA primeiro; reservas; sem filtro por ultimo se ligado)
     mensagens = montar_prompt(texto, contexto, lex)
-    # Preflight deterministico: se ja houver intencao classificada (rota
-    # rapida ou pedido factual), a politica barra antes do provedor. Sem
-    # intencao ainda, so presenca de texto (nao e politica); o dado de
-    # saida e barrado no limite da acao em _resultado_validado().
+    # Preflight deterministico de divulgacao/entrada: se ja houver
+    # intencao classificada (rota rapida ou pedido factual), a politica
+    # `llm_entrada` barra antes do provedor. Sem intencao classificada,
+    # o padrao e BLOQUEAR: nada vai para a rede; so a rota minima de
+    # classificacao com opt-in explicito (ZEUS_LLM_CLASSIFICAR_SEM_
+    # INTENCAO=1) pode enviar, e a saida ainda passa por validar_resposta
+    # e politica_acao("llm") no limite da acao.
     dados_llm_pre = None
     if isinstance(diag_rota, dict) and diag_rota.get("top"):
         top_rota = str(diag_rota.get("top") or "")
@@ -1767,13 +1844,9 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
             dados_llm_pre = {"intencao": top_rota}
     if dados_llm_pre is None and dados_factual is not None:
         dados_llm_pre = dict(dados_factual)
-    llm_permitido = presente
-    motivo_llm = "" if presente else motivo_txt
-    if llm_permitido and dados_llm_pre is not None:
-        llm_permitido, motivo_llm = politica_acao(
-            "llm", dados=dados_llm_pre, lexico=lex)
+    llm_permitido, motivo_llm = autoriza_llm_entrada(dados_llm_pre, lex)
     if not llm_permitido:
-        erros.append("llm: sem politica: " + (motivo_llm or "?"))
+        erros.append("llm: entrada sem politica: " + (motivo_llm or "?"))
     for nome, fn in (cadeia(llm=llm, provedores=provedores,
                             reservas=reservas, lexico=lex)
                      if llm_permitido else []):

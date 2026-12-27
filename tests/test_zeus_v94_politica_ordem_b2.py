@@ -116,6 +116,7 @@ def _textos(mem):
 class _Env:
     CHAVES = ("VENICE_API_KEY", "VENICE_MODEL", "VENICE_MODEL_RESERVA",
               "ZEUS_LLM_ORDEM", "ZEUS_RESERVA_SEM_FILTRO",
+              "ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO",
               "ZEUS_LLM_MAX_TOKENS", "NVIDIA_API_KEY",
               "NVIDIA_NIM_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY",
               "GEMINI_API_KEY", "ANTHROPIC_API_KEY")
@@ -294,6 +295,14 @@ class TestPoliticaGate(unittest.TestCase):
             "b2_gravar", dados=_dados("pausar_trade"))[0])
         self.assertTrue(zi.politica_acao(
             "b2_gravar", dados=_dados("spotify"))[0])
+        # v96: uso tem politica propria, separada da licao
+        self.assertTrue(zi.politica_acao(
+            "b2_gravar_uso",
+            dados={"intencao": "metadados_uso"})[0])
+        self.assertFalse(zi.politica_acao(
+            "b2_gravar_uso", dados=_dados("spotify"))[0])
+        self.assertIn("b2_gravar_uso", zi.POLITICA_ACOES)
+        self.assertIn("llm_entrada", zi.POLITICA_ACOES)
 
     def test_acao_sem_politica_nao_passa_por_nenhum_caminho(self):
         # 1) B2: licao valida existe, mas o gate nega -> nao reusa
@@ -348,7 +357,7 @@ class TestPoliticaGate(unittest.TestCase):
             chamadas.append(1)
             return {"ok": True, "dados": _dados("hora")}
 
-        with _Env():
+        with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             with mock.patch.object(zi, "POLITICA_ACOES", tabela):
                 r = zi.interpretar("que horas sao", llm=llm,
                                    provedores=[], usar_roteador=False)
@@ -393,7 +402,79 @@ class TestPoliticaGate(unittest.TestCase):
                                    provedores=[], usar_roteador=False)
         self.assertFalse(r["ok"], r)
         self.assertEqual(chamadas, [])
-        self.assertTrue(any("llm: sem politica" in e for e in r["erros"]))
+        self.assertTrue(any("llm: entrada sem politica" in e
+                            for e in r["erros"]))
+
+    def test_llm_entrada_sem_intencao_bloqueia_por_padrao(self):
+        chamadas = []
+
+        def llm(mensagens):
+            chamadas.append(1)
+            return {"ok": True, "dados": _dados("hora")}
+
+        with _Env():
+            r = zi.interpretar("e aquilo de agora", llm=llm,
+                               provedores=[], usar_roteador=False)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(chamadas, [],
+                         "sem intencao classificada nao pode enviar a rede")
+        self.assertTrue(any("llm: entrada sem politica" in e
+                            for e in r["erros"]))
+        self.assertFalse(zi.llm_classificar_sem_intencao_ligado())
+        self.assertEqual(zi.autoriza_llm_entrada(None)[0], False)
+        for valor in ("0", "true", "sim", "yes", "2", ""):
+            with self.subTest(valor=valor), \
+                    _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO=valor):
+                self.assertFalse(zi.llm_classificar_sem_intencao_ligado())
+                self.assertFalse(zi.autoriza_llm_entrada(None)[0])
+
+    def test_llm_classificar_sem_intencao_opt_in_explicito(self):
+        chamadas = []
+
+        def llm(mensagens):
+            chamadas.append(1)
+            return {"ok": True, "dados": _dados("hora")}
+
+        with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
+            self.assertTrue(zi.llm_classificar_sem_intencao_ligado())
+            r = zi.interpretar("e aquilo de agora", llm=llm,
+                               provedores=[], usar_roteador=False)
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r["fonte"], "injetado")
+            self.assertEqual(len(chamadas), 1)
+            # a rota minima e explicitamente autorizada por politica
+            permitido, motivo = zi.autoriza_llm_entrada(None)
+            self.assertTrue(permitido, motivo)
+            p = dict(_dados("hora"))
+            self.assertTrue(zi.autoriza_llm_entrada(p)[0])
+        # sem a acao de politica, o opt-in nao libera nada
+        tabela = dict(zi.POLITICA_ACOES)
+        tabela.pop("llm_classificar", None)
+        chamadas.clear()
+        with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
+            with mock.patch.object(zi, "POLITICA_ACOES", tabela):
+                r = zi.interpretar("e aquilo de agora", llm=llm,
+                                   provedores=[], usar_roteador=False)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(chamadas, [])
+
+    def test_llm_entrada_classificada_exige_politica_antes_da_rede(self):
+        tabela = dict(zi.POLITICA_ACOES)
+        tabela["llm_entrada"] = tuple(
+            x for x in tabela["llm_entrada"] if x != "busca")
+        chamadas = []
+
+        def llm(mensagens):
+            chamadas.append(1)
+            return {"ok": True, "dados": _dados("busca")}
+
+        with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
+            with mock.patch.object(zi, "POLITICA_ACOES", tabela):
+                r = zi.interpretar("cotacao do dolar hoje", llm=llm,
+                                   provedores=[], usar_roteador=False)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(chamadas, [])
+        self.assertTrue(any("sem politica" in e for e in r["erros"]))
 
     def test_chamar_provedor_checa_texto_e_politica_do_dado_de_saida(self):
         payload = json.dumps({"choices": [{"message": {
@@ -517,6 +598,41 @@ class TestB2LeituraERro(unittest.TestCase):
         chave = zi._chave_exemplo("toca musica a")
         uso = (mem.dados[zi.CHAVE_B2].get("uso") or {}).get(chave) or {}
         self.assertGreaterEqual(int(uso.get("n") or 0), 1)
+
+    def test_flush_uso_exige_gate_de_metadados(self):
+        mem = _Mem()
+        self.assertTrue(zi.aprender(mem, "toca musica a",
+                                    _dados("spotify", 0.92)))
+        with mock.patch.object(zi, "USO_FLUSH_A_CADA", 100):
+            self.assertIsNotNone(zi.reusar(mem, "toca musica a"))
+        antes = copy.deepcopy(mem.dados[zi.CHAVE_B2])
+        mem.salvos[:] = []
+        # politica nega b2_gravar_uso: nao grava e mantem exemplos/pendencia
+        with mock.patch.object(zi, "_gate_b2_uso",
+                               return_value=(False, "sem politica")):
+            self.assertFalse(zi._flush_uso(mem))
+        self.assertEqual(mem.salvos, [])
+        self.assertEqual(mem.dados[zi.CHAVE_B2], antes)
+        # metadados invalidos tambem nao gravam
+        self.assertEqual(zi._gate_b2_uso({})[0], False)
+        self.assertEqual(zi._gate_b2_uso({"": {"n": 1, "t": 1}})[0], False)
+        self.assertEqual(zi._gate_b2_uso({"k": {"n": 0, "t": 1}})[0], False)
+        self.assertEqual(zi._gate_b2_uso({"k": {"n": True, "t": 1}})[0],
+                         False)
+        self.assertEqual(zi._gate_b2_uso({"k": {"n": 1, "t": -1}})[0],
+                         False)
+        self.assertEqual(zi._gate_b2_uso({"k": {"n": 1, "t": 1}}),
+                         (True, "ok"))
+        pend = zi._estado_pendente(mem)
+        pend["chave-ruim"] = {"n": "x", "t": 1}
+        self.assertFalse(zi._flush_uso(mem))
+        self.assertEqual(mem.salvos, [])
+        self.assertEqual(mem.dados[zi.CHAVE_B2], antes)
+        pend.pop("chave-ruim", None)
+        # com o gate padrao, o flush grava so o uso e preserva exemplos
+        self.assertTrue(zi._flush_uso(mem))
+        self.assertEqual(_textos(mem), ["toca musica a"])
+        self.assertIn("uso", mem.dados[zi.CHAVE_B2])
 
     def test_flush_uso_com_cas_conflito_preserva_exemplos(self):
         mem = _MemCAS()

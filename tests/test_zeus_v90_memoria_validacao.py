@@ -171,6 +171,17 @@ class TestMemoriaEconomica(unittest.TestCase):
 
 
 class TestValidacaoObrigatoria(unittest.TestCase):
+    def setUp(self):
+        # v96: estes testes usam a rota minima de classificacao (opt-in).
+        self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+
+    def tearDown(self):
+        if self._antes_optin is None:
+            os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+        else:
+            os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
+
     def test_resposta_sem_validacao_nao_passa(self):
         with mock.patch.object(zi, "validar_resposta",
                                return_value=(False, ["forcado"])):
@@ -300,7 +311,8 @@ class TestValidacaoObrigatoria(unittest.TestCase):
 class TestReservaLivre(unittest.TestCase):
     def _env(self, **valores):
         chaves = ("VENICE_API_KEY", "VENICE_MODEL", "ZEUS_LLM_ORDEM",
-                  "ZEUS_RESERVA_SEM_FILTRO", "NVIDIA_API_KEY",
+                  "ZEUS_RESERVA_SEM_FILTRO",
+                  "ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO", "NVIDIA_API_KEY",
                   "NVIDIA_NIM_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY",
                   "GEMINI_API_KEY", "ANTHROPIC_API_KEY")
         antes = {k: os.environ.get(k) for k in chaves}
@@ -372,7 +384,8 @@ class TestReservaLivre(unittest.TestCase):
 
     def test_venice_entra_na_cadeia_so_depois_das_reservas(self):
         antes = self._env(VENICE_API_KEY="vk-teste",
-                          ZEUS_RESERVA_SEM_FILTRO="1")
+                          ZEUS_RESERVA_SEM_FILTRO="1",
+                          ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1")
 
         def transporte(url, headers, corpo, timeout):
             return (200, json.dumps({"choices": [{"message": {
