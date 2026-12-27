@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-172212-40FE",
+  "criado_em": "2026-12-27T17:22:12-03:00",
+  "criado_ts": 1798402932.1838708,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao MEUSDT #972 1798402932",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, MEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: MEUSDT (armar plano na zona atual): SELL CATIUSDT preco_demo 0.0452 zona 0.0443112-0.0444888 dist +1.60% | BUY DOGEUSDT preco_demo 0.04887 ",
+  "dados": {
+    "preco": null,
+    "simbolo": "MEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: MEUSDT (armar plano na zona atual): SELL CATIUSDT preco_demo 0.0452 zona 0.0443112-0.0444888 dist +1.60% | BUY DOGEUSDT preco_demo 0.04887 zona 0.048902-0.049098 dist +0.07%",
+    "job_id": "PLANO-MEUSDT-1798402902",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798402932,
+    "seq": 972
+  },
+  "chave_decisao": "dedupe:nao_execucao:MEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
