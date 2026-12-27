@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261227-102437-4B26",
+  "criado_em": "2026-12-27T10:24:37-03:00",
+  "criado_ts": 1798377877.8463497,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven COLLECTUSDT #864 1798377877",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, COLLECTUSDT): ",
+  "dados": {
+    "simbolo": "COLLECTUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 2.5153809504869997,
+    "stop_usdt": 0.94429775,
+    "r_usdt": 3.777191,
+    "pico_pnl": 2.515381,
+    "evento": "breakeven",
+    "ts": 1798377877,
+    "seq": 864
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
