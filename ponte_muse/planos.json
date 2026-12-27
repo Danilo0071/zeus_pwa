@@ -1,1 +1,1 @@
-{"planos":[]}
+{"planos":[{"par":"BATUSDT","lado":"SELL","zona_min":0.0664668,"zona_max":0.0667332,"stop_pct":1.2,"tp_pct":4.5,"margem_pct":5,"vol_min":1.0,"expira_em":"2026-12-27T00:55:45-03:00"},{"par":"XRPUSDT","lado":"SELL","zona_min":0.7983002,"zona_max":0.8014998,"stop_pct":1.2,"tp_pct":3.39,"margem_pct":5,"vol_min":1.0,"expira_em":"2026-12-27T00:55:45-03:00"}]}
