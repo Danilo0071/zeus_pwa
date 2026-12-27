@@ -750,19 +750,21 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
                                     canal="telegram"))
         self.assertTrue(zi.aprender(mem, "aquela parada la", dados,
                                     canal="app"))
-        novo = {"intencao": "hora", "confianca": 0.93, "entidades": {},
-                "ambiguidades": [], "texto_corrigido": "que horas sao",
+        novo = {"intencao": "lembrete", "confianca": 0.93, "entidades": {},
+                "ambiguidades": [],
+                "texto_corrigido": "me lembra de ligar amanha",
                 "alternativas": [{"intencao": "conversa",
                                   "confianca": 0.1}]}
-        self.assertTrue(zi.corrigir(mem, "aquela parada la", "que horas sao",
-                                    novo, canal="app"))
+        self.assertTrue(zi.corrigir(
+            mem, "aquela parada la", "me lembra de ligar amanha",
+            novo, canal="app"))
         escopos = [(zi.descompactar(x)["escopo"],
                     zi.descompactar(x)["intencao"])
                    for x in mem.dados[zi.CHAVE_B2]["exemplos"]]
         self.assertIn(({"principal": "danilo", "canal": "telegram"},
                        "spotify"), escopos)
-        self.assertIn(({"principal": "danilo", "canal": "app"}, "hora"),
-                      escopos)
+        self.assertIn(({"principal": "danilo", "canal": "app"},
+                       "lembrete"), escopos)
         self.assertEqual(len(escopos), 2)
 
     def test_correcao_explicita_substitui_pelo_id_de_origem(self):
@@ -774,16 +776,20 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
                                    "confianca": 0.1}]}
         self.assertTrue(zi.aprender(mem, "aquela parada la", dados))
         h_antigo = zi._chave_exemplo("aquela parada la")[:12]
-        novo = {"intencao": "hora", "confianca": 0.93, "entidades": {},
-                "ambiguidades": [], "texto_corrigido": "que horas sao"}
-        self.assertTrue(zi.corrigir(mem, "aquela parada la", "que horas sao",
-                                    novo))
+        novo = {"intencao": "lembrete", "confianca": 0.93, "entidades": {},
+                "ambiguidades": [],
+                "texto_corrigido": "me lembra de ligar amanha",
+                "alternativas": [{"intencao": "conversa",
+                                  "confianca": 0.1}]}
+        self.assertTrue(zi.corrigir(
+            mem, "aquela parada la", "me lembra de ligar amanha", novo))
         exemplos = mem.dados[zi.CHAVE_B2]["exemplos"]
         self.assertEqual(len(exemplos), 1)
-        self.assertEqual(exemplos[0]["i"], "hora")
+        self.assertEqual(exemplos[0]["i"], "lembrete")
         self.assertEqual(exemplos[0]["o"], h_antigo)
         self.assertIsNone(zi.reusar(mem, "aquela parada la"))
-        self.assertEqual(zi.reusar(mem, "que horas sao")["intencao"], "hora")
+        self.assertEqual(zi.reusar(mem, "me lembra de ligar amanha")["intencao"],
+                         "lembrete")
 
 
 class TestServidorV87(unittest.TestCase):

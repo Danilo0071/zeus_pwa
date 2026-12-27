@@ -63,6 +63,43 @@ class _MemCAS(_Mem):
         return True
 
 
+class _MemFalha(_Mem):
+    """Adaptador sem CAS que falha leitura ou devolve payload invalido."""
+
+    def __init__(self):
+        super().__init__()
+        self.falhar_ler = False
+        self.falhar_payload = False
+
+    def ler(self, chave, usar_cache=True):
+        if self.falhar_ler:
+            raise RuntimeError("leitura falhou")
+        if self.falhar_payload:
+            return ["payload", "invalido"]
+        return super().ler(chave, usar_cache)
+
+
+class _MemCASFalha(_MemCAS):
+    """Adaptador CAS que falha leitura ou devolve payload invalido."""
+
+    def __init__(self):
+        super().__init__()
+        self.falhar_ler = False
+        self.falhar_payload = False
+        self.salvar_simples = 0
+
+    def salvar(self, chave, obj):
+        self.salvar_simples += 1
+        return super().salvar(chave, obj)
+
+    def ler_com_versao(self, chave):
+        if self.falhar_ler:
+            raise RuntimeError("leitura falhou")
+        if self.falhar_payload:
+            return ["payload", "invalido"], 0
+        return super().ler_com_versao(chave)
+
+
 def _dados(intencao="spotify", conf=0.92, alt=0.1, **kw):
     d = {"intencao": intencao, "confianca": conf, "entidades": {},
          "ambiguidades": [], "texto_corrigido": "x",
@@ -237,12 +274,17 @@ class TestB2ConflitoCAS(unittest.TestCase):
 
 class TestPoliticaGate(unittest.TestCase):
     def test_gate_deterministico_e_acao_sem_politica_bloqueada(self):
-        self.assertEqual(zi.politica_acao("voar", texto="oi"),
+        self.assertEqual(zi.politica_acao("voar", dados=_dados("hora")),
                          (False, "acao sem politica: voar"))
-        self.assertFalse(zi.politica_acao("llm", texto="")[0])
-        self.assertEqual(zi.politica_acao("llm", texto="oi"), (True, "ok"))
-        self.assertEqual(zi.politica_acao("llm", texto="oi"),
-                         zi.politica_acao("llm", texto="oi"))
+        self.assertFalse(zi.texto_presente("")[0])
+        self.assertEqual(zi.texto_presente("oi"), (True, "ok"))
+        # texto sozinho NAO e politica: politica_acao sem dados e fail-closed
+        self.assertFalse(zi.politica_acao("llm", texto="oi")[0])
+        self.assertFalse(zi.politica_acao("llm", dados=None)[0])
+        self.assertEqual(zi.politica_acao("llm", dados=_dados("hora")),
+                         (True, "ok"))
+        self.assertEqual(zi.politica_acao("llm", dados=_dados("hora")),
+                         zi.politica_acao("llm", dados=_dados("hora")))
         self.assertFalse(zi.politica_acao(
             "responder", dados={"intencao": "apagar_tudo"})[0])
         # b2_gravar nao aceita intencao de leitura nem sensivel
@@ -274,18 +316,20 @@ class TestPoliticaGate(unittest.TestCase):
             return False, "sem politica"
 
         with mock.patch.object(zi, "politica_acao", negar):
-            # caminho LLM + busca (texto factual: "cotacao do dolar hoje")
+            # caminho factual: preflight com intencao classificada (busca)
+            # barra LLM e busca antes da rede
             r = zi.interpretar("cotacao do dolar hoje", memoria=mem,
                                llm=llm, provedores=[], buscar=buscar)
             self.assertFalse(r["ok"], r)
             self.assertEqual(chamadas, {"llm": 0, "busca": 0})
-            # caminho B2
+            # caminho B2 sem intencao classificada: o provedor pode rodar,
+            # mas o dado de saida e barrado no limite da acao e nada e
+            # gravado (a busca nao roda).
             r_b2 = zi.interpretar("toca musica a", memoria=mem,
                                   llm=llm, provedores=[],
-                                  buscar=buscar)
+                                  buscar=buscar, usar_roteador=False)
             self.assertFalse(r_b2["ok"])
-            self.assertEqual(chamadas, {"llm": 0, "busca": 0})
-            # nenhuma gravacao nova no B2
+            self.assertEqual(chamadas["busca"], 0)
             self.assertEqual(_textos(mem), ["toca musica a"])
             # decidir_validado tambem nao manda executar
             pol = zi.decidir_validado(dados_llm)
@@ -313,14 +357,85 @@ class TestPoliticaGate(unittest.TestCase):
                              "LLM rodou, mas a resposta nao passou")
             self.assertTrue(any("sem politica" in e for e in r["erros"]))
 
-    def test_chamar_provedor_tambem_respeita_o_gate(self):
+    def test_preflight_busca_usa_intencao_classificada(self):
+        tabela = dict(zi.POLITICA_ACOES)
+        tabela["busca"] = tuple(
+            x for x in tabela["busca"] if x != "busca")
+        chamadas = []
+
+        def buscar(consulta):
+            chamadas.append(1)
+            return "achado factual com mais de vinte caracteres", "fonte"
+
+        with _Env():
+            with mock.patch.object(zi, "POLITICA_ACOES", tabela):
+                r = zi.interpretar("cotacao do dolar hoje",
+                                   provedores=[], buscar=buscar,
+                                   usar_roteador=False)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(chamadas, [])
+        self.assertTrue(any("busca: sem politica" in e
+                            for e in r["erros"]))
+
+    def test_preflight_llm_usa_intencao_classificada_quando_disponivel(self):
+        tabela = dict(zi.POLITICA_ACOES)
+        tabela["llm"] = tuple(
+            x for x in tabela["llm"] if x != "busca")
+        chamadas = []
+
+        def llm(mensagens):
+            chamadas.append(1)
+            return {"ok": True, "dados": _dados("busca")}
+
+        with _Env():
+            with mock.patch.object(zi, "POLITICA_ACOES", tabela):
+                r = zi.interpretar("cotacao do dolar hoje", llm=llm,
+                                   provedores=[], usar_roteador=False)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(chamadas, [])
+        self.assertTrue(any("llm: sem politica" in e for e in r["erros"]))
+
+    def test_chamar_provedor_checa_texto_e_politica_do_dado_de_saida(self):
+        payload = json.dumps({"choices": [{"message": {
+            "content": json.dumps(_dados("hora"))}}]})
+        chamadas = []
+
+        def transporte(*args, **kwargs):
+            chamadas.append(1)
+            return 200, payload
+
         with _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO="1"):
+            r_vazio = zi.chamar_provedor(
+                "venice", [{"role": "user", "content": ""}],
+                transporte=transporte)
+            self.assertFalse(r_vazio["ok"])
+            self.assertEqual(chamadas, [])
             with mock.patch.object(zi, "politica_acao",
                                    lambda *a, **k: (False, "sem politica")):
                 r = zi.chamar_provedor(
-                    "venice", [{"role": "user", "content": "oi"}])
+                    "venice", [{"role": "user", "content": "oi"}],
+                    transporte=transporte)
             self.assertFalse(r["ok"])
             self.assertIn("sem politica", r["erro"])
+            self.assertEqual(len(chamadas), 1)
+
+    def test_corrigir_usa_gate_central_b2_gravar(self):
+        mem = _Mem()
+        self.assertTrue(zi.aprender(mem, "toca musica a",
+                                    _dados("spotify", 0.92)))
+        self.assertFalse(zi.corrigir(
+            mem, "toca musica a", "que horas sao",
+            _dados("hora", 0.92)))
+        self.assertFalse(zi.corrigir(
+            mem, "toca musica a", "pausa as entradas",
+            _dados("pausar_trade", 0.92)))
+        self.assertEqual(_textos(mem), ["toca musica a"])
+        with mock.patch.object(zi, "politica_acao",
+                               lambda *a, **k: (False, "sem politica")):
+            self.assertFalse(zi.corrigir(
+                mem, "toca musica a", "toca musica b",
+                _dados("spotify", 0.92)))
+        self.assertEqual(_textos(mem), ["toca musica a"])
 
     def test_interpretar_continua_ok_com_politica_padrao(self):
         mem = _Mem()
@@ -331,6 +446,104 @@ class TestPoliticaGate(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "b2")
         self.assertTrue(r["validado"])
+
+
+class TestB2LeituraERro(unittest.TestCase):
+    def test_no_cas_e_read_error_sao_distintos(self):
+        self.assertIsNot(zi._SEM_VERSAO, zi._ERRO_LEITURA)
+        mem = _MemFalha()
+        dados, versao = zi._ler_b2(mem)
+        self.assertEqual(dados, {})
+        self.assertIs(versao, zi._SEM_VERSAO)
+        mem.falhar_ler = True
+        dados, versao = zi._ler_b2(mem)
+        self.assertEqual(dados, {})
+        self.assertIs(versao, zi._ERRO_LEITURA)
+        mem.falhar_ler = False
+        mem.falhar_payload = True
+        self.assertIs(zi._ler_b2(mem)[1], zi._ERRO_LEITURA)
+
+    def test_leitura_falha_ou_payload_invalido_aborta_aprender_e_corrigir(self):
+        for atributo in ("falhar_ler", "falhar_payload"):
+            with self.subTest(caso=atributo):
+                mem = _MemFalha()
+                setattr(mem, atributo, True)
+                self.assertFalse(zi.aprender(
+                    mem, "toca musica a", _dados("spotify", 0.92)))
+                self.assertFalse(zi.corrigir(
+                    mem, "toca musica a", "toca musica b",
+                    _dados("spotify", 0.92)))
+                self.assertEqual(mem.salvos, [])
+
+    def test_cas_anunciado_nunca_rebaixa_para_salvar_simples(self):
+        for atributo in ("falhar_ler", "falhar_payload"):
+            with self.subTest(caso=atributo):
+                mem = _MemCASFalha()
+                setattr(mem, atributo, True)
+                self.assertFalse(zi.aprender(
+                    mem, "toca musica a", _dados("spotify", 0.92)))
+                self.assertFalse(zi.corrigir(
+                    mem, "toca musica a", "toca musica b",
+                    _dados("spotify", 0.92)))
+                self.assertEqual(mem.salvar_simples, 0)
+                self.assertEqual(mem.versoes, {})
+        mem2 = _MemCAS()
+        self.assertFalse(zi._salvar_exemplos(
+            mem2, [], uso={}, versao=zi._SEM_VERSAO))
+        self.assertEqual(mem2.salvos, [])
+        self.assertEqual(mem2.versoes, {})
+
+    def test_flush_uso_com_leitura_falha_ou_payload_invalido_nao_grava(self):
+        mem = _MemFalha()
+        self.assertTrue(zi.aprender(mem, "toca musica a",
+                                    _dados("spotify", 0.92)))
+        with mock.patch.object(zi, "USO_FLUSH_A_CADA", 100):
+            self.assertIsNotNone(zi.reusar(mem, "toca musica a"))
+        antes = copy.deepcopy(mem.dados[zi.CHAVE_B2])
+        mem.salvos[:] = []
+        mem.falhar_ler = True
+        self.assertFalse(zi._flush_uso(mem))
+        self.assertEqual(mem.salvos, [])
+        self.assertEqual(mem.dados[zi.CHAVE_B2], antes)
+        mem.falhar_ler = False
+        mem.falhar_payload = True
+        self.assertFalse(zi._flush_uso(mem))
+        self.assertEqual(mem.salvos, [])
+        self.assertEqual(mem.dados[zi.CHAVE_B2], antes)
+        # leitura volta: a pendencia continua e o flush preserva exemplos
+        mem.falhar_payload = False
+        self.assertTrue(zi._flush_uso(mem))
+        self.assertEqual(_textos(mem), ["toca musica a"])
+        chave = zi._chave_exemplo("toca musica a")
+        uso = (mem.dados[zi.CHAVE_B2].get("uso") or {}).get(chave) or {}
+        self.assertGreaterEqual(int(uso.get("n") or 0), 1)
+
+    def test_flush_uso_com_cas_conflito_preserva_exemplos(self):
+        mem = _MemCAS()
+        self.assertTrue(zi.aprender(mem, "toca musica a",
+                                    _dados("spotify", 0.92)))
+        with mock.patch.object(zi, "USO_FLUSH_A_CADA", 100):
+            self.assertIsNotNone(zi.reusar(mem, "toca musica a"))
+        original = mem.salvar_se_versao
+        estado = {"primeira": True}
+
+        def salvar_com_conflito(chave, obj, versao):
+            if estado["primeira"]:
+                estado["primeira"] = False
+                atual = copy.deepcopy(mem.dados.get(chave) or {})
+                exemplos = list(atual.get("exemplos") or [])
+                exemplos.append(zi.compactar(zi.exemplo_legivel(
+                    "toca musica b", _dados("spotify", 0.92))))
+                atual["exemplos"] = exemplos
+                mem.dados[chave] = atual
+                mem.versoes[chave] = mem.versoes.get(chave, 0) + 1
+            return original(chave, obj, versao)
+
+        mem.salvar_se_versao = salvar_com_conflito
+        self.assertTrue(zi._flush_uso(mem))
+        self.assertEqual(sorted(_textos(mem)),
+                         ["toca musica a", "toca musica b"])
+        self.assertGreaterEqual(mem.conflitos, 1)
 
 
 if __name__ == "__main__":
