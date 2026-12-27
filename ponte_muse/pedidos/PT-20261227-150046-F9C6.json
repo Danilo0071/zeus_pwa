@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261227-150046-F9C6",
+  "criado_em": "2026-12-27T15:00:46-03:00",
+  "criado_ts": 1798394446.4155724,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial XMRUSDT #925 1798394446",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, XMRUSDT): ",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "qtd_executado": 0.376,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 6.146230145373243,
+    "fracao_restante": 0.50066401062417,
+    "stop_usdt": 1.7669839800796814,
+    "evento": "parcial",
+    "ts": 1798394446,
+    "seq": 925
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
