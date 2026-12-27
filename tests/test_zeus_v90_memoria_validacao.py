@@ -317,15 +317,15 @@ class TestReservaLivre(unittest.TestCase):
             else:
                 os.environ[k] = v
 
-    def test_venice_fora_da_ordem_padrao_e_off_sem_opt_in(self):
+    def test_venice_por_ultimo_e_off_sem_chave(self):
         antes = self._env()
         try:
-            self.assertNotIn("venice", zi.ordem_provedores())
+            self.assertEqual(zi.ordem_provedores()[-1], "venice")
             self.assertNotIn("venice", zi.provedores_disponiveis())
             r = zi.chamar_provedor("venice",
                                    [{"role": "user", "content": "oi"}])
             self.assertFalse(r["ok"])
-            self.assertIn("desligada", r["erro"])
+            self.assertIn("VENICE_API_KEY ausente", r["erro"])
         finally:
             self._restaurar(antes)
 
@@ -360,7 +360,7 @@ class TestReservaLivre(unittest.TestCase):
                              "https://api.venice.ai/api/v1/chat/completions")
             self.assertEqual(visto["headers"]["Authorization"],
                              "Bearer vk-teste-nao-vaza")
-            self.assertEqual(visto["corpo"]["model"], "venice-uncensored")
+            self.assertEqual(visto["corpo"]["model"], "venice-uncensored-1-2")
             self.assertLessEqual(visto["timeout"], 10)
             self.assertNotIn("vk-teste-nao-vaza", json.dumps(r))
         finally:

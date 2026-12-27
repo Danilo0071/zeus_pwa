@@ -60,6 +60,20 @@ CHAVE_ENV_ALT = "NVIDIA_NIM_API_KEY"
 MODELO_ENV = "NVIDIA_MODEL"
 MODELO_PADRAO = "nvidia/nemotron-3.5-lightning-30b-a3b"
 TIMEOUT_PADRAO = 20
+# v92: limite de tokens de saida por chamada (configuravel e com teto).
+MAX_TOKENS_PADRAO = 400
+MAX_TOKENS_TETO = 512
+MAX_TOKENS_ENV = "ZEUS_LLM_MAX_TOKENS"
+
+
+def max_tokens_llm():
+    """Limite de tokens de saida por chamada: default 400, teto 512."""
+    bruto = os.getenv(MAX_TOKENS_ENV, "").strip()
+    try:
+        n = int(bruto) if bruto else MAX_TOKENS_PADRAO
+    except Exception:
+        n = MAX_TOKENS_PADRAO
+    return max(32, min(n, MAX_TOKENS_TETO))
 
 # Acoes que mexem em dinheiro/controle: sempre pedem confirmacao, mesmo
 # com confianca alta.
@@ -358,7 +372,7 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
     nome_modelo = (modelo or os.getenv(MODELO_ENV, "") or MODELO_PADRAO).strip()
     url = BASE_URL + "/chat/completions"
     corpo = {"model": nome_modelo, "messages": mensagens,
-             "temperature": 0.2, "max_tokens": 400}
+             "temperature": 0.2, "max_tokens": max_tokens_llm()}
     headers = {"Authorization": "Bearer " + chave,
                "Content-Type": "application/json",
                "Accept": "application/json"}
@@ -412,13 +426,30 @@ PROVEDORES = {
                   "chave": "ANTHROPIC_API_KEY",
                   "modelo_env": "ANTHROPIC_MODEL",
                   "modelo": "claude-3-5-haiku-latest", "tipo": "anthropic"},
-    # v90/v91: reserva SEM FILTRO (Venice Uncensored, Mistral Small 24B via
-    # API). FORA da ordem padrao: e opt-in explicito. So liga com
-    # ZEUS_RESERVA_SEM_FILTRO=1 E com VENICE_API_KEY no ambiente; sem os
-    # dois nunca entra na ordem e nunca e chamada.
+    # v92: reserva SEM FILTRO (Venice Uncensored 1.2 via API), escolhida
+    # com numero na mao (dez/2026, comparativo no comentario abaixo):
+    # - venice-uncensored-1-2 (principal): US$0,10/1M entrada + US$0,45/1M
+    #   saida, contexto 128K, TTFT ~0,49 s, 122 tok/s. Em teste aberto:
+    #   93% dos pedidos sensiveis atendidos (JailbreakBench), 2% de recusa
+    #   falsa em pedido seguro, 0% em XSTest, habilidade 63%.
+    # - Hermes 4 405B (Nous): 33% atendido, 15% recusa falsa, 5% XSTest,
+    #   habilidade 67%, ~7,8 s por resposta, US$1/US$3 por 1M (OpenRouter/
+    #   Nebius) -> pior em liberdade e recusa, 5x mais caro e 2x mais lento.
+    # - DeepSeek V4.1 Flash Uncensored 552B (Venice): 81% atendido e
+    #   habilidade 90%, porem ~21,8 s por resposta e US$0,33/US$1,32 por 1M
+    #   -> estoura o timeout curto de 10 s e custa ~3,3x mais.
+    # - Modelos locais (Gemma 4 31B/Qwen 4 35B-A3B/Qwen3.8 27B/Qwen3.5 9B
+    #   Heretic, gpt-oss 120B Derestricted) precisam de GPU/RAM local; o bot
+    #   roda em cloud sem GPU confirmada, entao ficam fora da API.
+    # Custo maximo por chamada: prompt ~1,2k tokens (US$0,00012) + saida
+    # limitada a 400 tokens (US$0,00018) = ~US$0,00030 (~R$0,0017).
+    # Modelo configuravel por VENICE_MODEL; reserva opcional do mesmo
+    # provedor por VENICE_MODEL_RESERVA (ex.: venice-uncensored,
+    # US$0,20/US$0,90 por 1M).
     "venice": {"url": "https://api.venice.ai/api/v1/chat/completions",
                "chave": "VENICE_API_KEY", "modelo_env": "VENICE_MODEL",
-               "modelo": "venice-uncensored", "sem_filtro": True},
+               "modelo": "venice-uncensored-1-2", "sem_filtro": True,
+               "modelo_reserva_env": "VENICE_MODEL_RESERVA"},
 }
 
 ORDEM_PADRAO = ("nvidia", "groq", "openai", "gemini", "anthropic")
@@ -436,19 +467,22 @@ def chave_do_provedor(nome):
 
 
 def reserva_sem_filtro_ligada():
-    """Opt-in explicito da reserva sem filtro: SO com ZEUS_RESERVA_SEM_FILTRO=1.
+    """Reserva sem filtro ligada? Default 1 (opt-in do dono, v92).
 
-    Default e 0 (desligada). Ter a chave no ambiente NAO liga sozinha.
+    O dono autorizou por escrito (rodada 4): default passa a 1. Desligar
+    exige ZEUS_RESERVA_SEM_FILTRO=0 (ou nao/false/off) ou remover
+    VENICE_API_KEY. Sem a chave, venice nao entra na ordem e nada e chamado.
     """
-    return os.getenv("ZEUS_RESERVA_SEM_FILTRO", "0").strip().lower() == "1"
+    valor = os.getenv("ZEUS_RESERVA_SEM_FILTRO", "1").strip().lower()
+    return valor not in ("0", "nao", "false", "off")
 
 
 def ordem_provedores():
     """Ordem configurada em ZEUS_LLM_ORDEM, com default razoavel.
 
-    A reserva sem filtro fica FORA da ordem padrao. Mesmo listada em
-    ZEUS_LLM_ORDEM, so entra com opt-in explicito
-    (ZEUS_RESERVA_SEM_FILTRO=1); a chave e conferida em provedores_disponiveis.
+    A reserva sem filtro fica FORA de ORDEM_PADRAO e entra por ultimo
+    quando ligada (default 1, v92). A chave VENICE_API_KEY e conferida em
+    provedores_disponiveis/chamar_provedor: sem chave, nada e chamado.
     """
     bruto = os.getenv("ZEUS_LLM_ORDEM", "").strip()
     nomes = [x.strip().lower() for x in (bruto or ",".join(ORDEM_PADRAO)).split(",")
@@ -485,49 +519,58 @@ def chamar_provedor(nome, mensagens, transporte=None,
                 "erro": cfg["chave"] + " ausente"}
     modelo = (os.getenv(cfg.get("modelo_env") or "", "").strip()
               or cfg["modelo"])
-    headers = {"Content-Type": "application/json",
-               "Accept": "application/json"}
-    if cfg.get("tipo") == "anthropic":
-        sistema = " ".join(str(m.get("content") or "") for m in mensagens
-                           if m.get("role") == "system")
-        conversa = [{"role": m.get("role"), "content": m.get("content")}
-                    for m in mensagens if m.get("role") != "system"]
-        corpo = {"model": modelo, "max_tokens": 500,
-                 "system": sistema, "messages": conversa}
-        headers.update({"x-api-key": chave,
-                        "anthropic-version": "2023-06-01"})
-    else:
-        corpo = {"model": modelo, "messages": mensagens,
-                 "temperature": 0.2, "max_tokens": 400}
-        headers["Authorization"] = "Bearer " + chave
-    try:
-        envio = transporte or _http_post_json
-        status, texto = envio(cfg["url"], headers, corpo, timeout)
-    except Exception as e:
-        return {"ok": False, "dados": None,
-                "erro": "%s falhou: %s" % (nome, type(e).__name__)}
-    if int(status or 0) != 200:
-        return {"ok": False, "dados": None,
-                "erro": "%s http %s" % (nome, status)}
-    try:
-        pacote = json.loads(texto)
+    modelos = [modelo]
+    modelo_reserva = os.getenv(cfg.get("modelo_reserva_env") or "",
+                               "").strip()
+    if modelo_reserva and modelo_reserva != modelo:
+        modelos.append(modelo_reserva)
+    ultimo_erro = "%s falhou" % nome
+    for modelo in modelos:
+        headers = {"Content-Type": "application/json",
+                   "Accept": "application/json"}
         if cfg.get("tipo") == "anthropic":
-            conteudo = pacote["content"][0]["text"]
+            sistema = " ".join(str(m.get("content") or "") for m in mensagens
+                               if m.get("role") == "system")
+            conversa = [{"role": m.get("role"), "content": m.get("content")}
+                        for m in mensagens if m.get("role") != "system"]
+            corpo = {"model": modelo, "max_tokens": max_tokens_llm(),
+                     "system": sistema, "messages": conversa}
+            headers.update({"x-api-key": chave,
+                            "anthropic-version": "2023-06-01"})
         else:
-            conteudo = pacote["choices"][0]["message"]["content"]
-    except Exception:
-        return {"ok": False, "dados": None,
-                "erro": "%s devolveu resposta fora do formato" % nome}
-    dados = _json_da_resposta(conteudo)
-    # v91: guardrail pos-provedor IGUAL para todos os modelos, inclusive a
-    # reserva sem filtro. O prompt nao substitui a politica: a resposta
-    # so passa se validar_resposta() aceitar (schema, escopo, entidades,
-    # confianca e margem sobre a 2a leitura).
-    ok, erros = validar_resposta(dados, lexico, nome)
-    if not ok:
-        return {"ok": False, "dados": None,
-                "erro": "%s saida invalida: %s" % (nome, "; ".join(erros[:2]))}
-    return {"ok": True, "dados": dados, "erro": "", "modelo": modelo}
+            corpo = {"model": modelo, "messages": mensagens,
+                     "temperature": 0.2, "max_tokens": max_tokens_llm()}
+            headers["Authorization"] = "Bearer " + chave
+        try:
+            envio = transporte or _http_post_json
+            status, texto = envio(cfg["url"], headers, corpo, timeout)
+        except Exception as e:
+            ultimo_erro = "%s falhou: %s" % (nome, type(e).__name__)
+            continue
+        if int(status or 0) != 200:
+            ultimo_erro = "%s http %s" % (nome, status)
+            continue
+        try:
+            pacote = json.loads(texto)
+            if cfg.get("tipo") == "anthropic":
+                conteudo = pacote["content"][0]["text"]
+            else:
+                conteudo = pacote["choices"][0]["message"]["content"]
+        except Exception:
+            ultimo_erro = "%s devolveu resposta fora do formato" % nome
+            continue
+        dados = _json_da_resposta(conteudo)
+        # v91/v92: guardrail pos-provedor IGUAL para todos os modelos,
+        # inclusive a reserva sem filtro. O prompt nao substitui a
+        # politica: so passa se validar_resposta() aceitar (schema,
+        # escopo, entidades, confianca e margem sobre a 2a leitura).
+        ok, erros = validar_resposta(dados, lexico, nome)
+        if not ok:
+            ultimo_erro = "%s saida invalida: %s" % (
+                nome, "; ".join(erros[:2]))
+            continue
+        return {"ok": True, "dados": dados, "erro": "", "modelo": modelo}
+    return {"ok": False, "dados": None, "erro": ultimo_erro}
 
 
 def _fn_provedor(nome, lexico=None):
