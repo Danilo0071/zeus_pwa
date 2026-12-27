@@ -6,11 +6,13 @@ Tudo offline: a LLM da NVIDIA, a busca web e o B2 sao mocks. A rota e
 a real (`responder()` para o bot/Telegram e `_interpretacao_v87` para o
 servidor do app).
 """
+import json
 import os
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "agentes"))
@@ -234,6 +236,8 @@ class TestRotaRealV87(unittest.TestCase):
         # (opt-in explicito). O padrao que bloqueia e provado na v94.
         self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
         os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+        self._antes_nv = os.environ.get("NVIDIA_API_KEY")
+        os.environ["NVIDIA_API_KEY"] = "nk-teste"
         self.mem = _Mem()
         self.chamadas_llm = []
         self.buscas = []
@@ -256,6 +260,19 @@ class TestRotaRealV87(unittest.TestCase):
             self.buscas.append(consulta)
             return ACHADO_LOCAL
 
+        # v98: a rota de classificacao so usa o helper nativo do modulo;
+        # o dublê fica na borda de rede (_http_post_json).
+        def transporte(url, headers, corpo, timeout, **kwargs):
+            self.chamadas_llm.append(corpo.get("messages"))
+            if self.nvidia_cai:
+                return (503, "")
+            dados = dict(self.proximo or {})
+            return (200, json.dumps({"choices": [{"message": {
+                "content": json.dumps(dados)}}]}))
+
+        self._patch_http = mock.patch.object(zi, "_http_post_json", transporte)
+        self._patch_http.start()
+
         ze.instalar({
             "b2_salvar": self.mem.salvar,
             "b2_baixar": self.mem.ler,
@@ -277,10 +294,15 @@ class TestRotaRealV87(unittest.TestCase):
         ze._ESTADOS.clear()
         ze._LICOES["ts"] = 0.0
         ze._LICOES["dados"] = {"licoes": []}
+        self._patch_http.stop()
         if self._antes_optin is None:
             os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
         else:
             os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
+        if self._antes_nv is None:
+            os.environ.pop("NVIDIA_API_KEY", None)
+        else:
+            os.environ["NVIDIA_API_KEY"] = self._antes_nv
 
     def _sem_menu(self, resp):
         for proibido in PROIBIDOS:

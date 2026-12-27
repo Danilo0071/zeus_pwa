@@ -8,6 +8,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "agentes"))
@@ -103,18 +104,35 @@ class TestRotaRapida(unittest.TestCase):
         self.assertFalse(zi.interpretar("e aquilo de agora", llm=llm)["ok"])
         self.assertEqual(chamadas, [])
         antes = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        antes_nv = os.environ.get("NVIDIA_API_KEY")
         os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+        os.environ["NVIDIA_API_KEY"] = "nk"
+        posts = []
+        payload = json.dumps({"choices": [{"message": {
+            "content": json.dumps(_dados("conversa", 0.6))}}]})
+
+        def transporte(url, headers, corpo, timeout, **kwargs):
+            posts.append(corpo.get("messages"))
+            return (200, payload)
+
         try:
-            r = zi.interpretar("e aquilo de agora", llm=llm)
+            with mock.patch.object(zi, "_http_post_json", transporte):
+                r = zi.interpretar("e aquilo de agora", llm=llm)
         finally:
             if antes is None:
                 os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
             else:
                 os.environ[zi.LLM_CLASSIFICAR_ENV] = antes
-        self.assertTrue(r["ok"])
-        self.assertEqual(r["fonte"], "injetado")
-        self.assertEqual(len(chamadas), 1,
-                         "LLM tinha de ser chamada na duvida")
+            if antes_nv is None:
+                os.environ.pop("NVIDIA_API_KEY", None)
+            else:
+                os.environ["NVIDIA_API_KEY"] = antes_nv
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["fonte"], "nvidia")
+        self.assertEqual(len(posts), 1,
+                         "LLM nativa tinha de ser chamada na duvida")
+        self.assertEqual(chamadas, [],
+                         "callback injetado nao e usado na classificacao")
 
     def test_ambiguidade_sem_margem_nao_rota(self):
         protos = {"clima": ("como ta o tempo",),
@@ -235,9 +253,11 @@ class TestCadeiaEHonestidade(unittest.TestCase):
             self.assertTrue(r["ok"])
             self.assertLessEqual(visto.get("timeout", 0) or 10, 10)
             self.assertNotIn("gsk-teste-nao-vaza", json.dumps(r))
+            auth_t, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="groq")
             timeout_r = zi.chamar_provedor(
                 "groq", msgs, transporte=transporte_timeout,
-                autorizacao=auth)
+                autorizacao=auth_t)
             self.assertFalse(timeout_r["ok"])
             self.assertIn("TimeoutError", timeout_r["erro"])
             self.assertNotIn("gsk-teste-nao-vaza", json.dumps(timeout_r))
@@ -310,17 +330,30 @@ class TestLatenciaRotaRapida(unittest.TestCase):
                         "rota rapida lenta demais: %.4f ms" % media_ms)
 
         # Drubles tambem provam que a LLM so e chamada quando o rota falha
+        # v98: a rota de classificacao so usa o helper nativo; o dublê fica
+        # na borda de rede (_http_post_json).
         chamadas = []
+        payload = json.dumps({"choices": [{"message": {
+            "content": json.dumps(_dados("hora"))}}]})
 
-        def llm_lenta(_m):
+        def transporte(url, headers, corpo, timeout, **kwargs):
             chamadas.append(1)
             time.sleep(0.01)
-            return {"ok": True, "dados": _dados("hora"), "erro": ""}
+            return (200, payload)
 
-        t0 = time.perf_counter()
-        for i in range(20):
-            zi.interpretar("e aquilo de agora", lexico=lex, llm=llm_lenta)
-        media_llm_ms = (time.perf_counter() - t0) * 1000.0 / 20
+        antes_nv = os.environ.get("NVIDIA_API_KEY")
+        os.environ["NVIDIA_API_KEY"] = "nk"
+        try:
+            with mock.patch.object(zi, "_http_post_json", transporte):
+                t0 = time.perf_counter()
+                for i in range(20):
+                    zi.interpretar("e aquilo de agora", lexico=lex)
+                media_llm_ms = (time.perf_counter() - t0) * 1000.0 / 20
+        finally:
+            if antes_nv is None:
+                os.environ.pop("NVIDIA_API_KEY", None)
+            else:
+                os.environ["NVIDIA_API_KEY"] = antes_nv
         print("LATENCIA_CAMINHO_LLM_DUBLÊ_MS=%.2f" % media_llm_ms)
         self.assertEqual(len(chamadas), 20)
         self.assertGreater(media_llm_ms, media_ms)

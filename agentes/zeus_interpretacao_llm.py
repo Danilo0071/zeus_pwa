@@ -38,6 +38,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import threading
 import time
 import unicodedata
@@ -367,15 +368,21 @@ def montar_prompt_minimo(texto, intencao=None, lexico=None):
 # NVIDIA (isolado e testavel)
 # ------------------------------------------------------------------
 
-def _http_post_json(url, headers, corpo, timeout, autorizacao=None):
+def _http_post_json(url, headers, corpo, timeout, autorizacao=None,
+                    provedor=None):
     """Unico caminho de rede cru do modulo.
 
-    v97 (Toqi): fail-closed tambem aqui. Sem autorizacao de transporte
-    valida (emitida pelo preflight de politica), nao monta nem envia a
-    requisicao.
+    v98 (Toqi): fail-closed. A prova e um token opaco de uso unico emitido
+    por `autorizar_transporte_llm()`. A checagem e o consumo acontecem
+    DENTRO do POST (sob trava): token fabricado, desconhecido, ja usado,
+    com destino/URL errado ou mensagens diferentes e recusado antes de
+    montar a requisicao. `isinstance` nunca e a prova.
     """
-    if not isinstance(autorizacao, _AutorizacaoTransporteLLM):
-        raise PermissionError("transporte sem autorizacao de politica")
+    ok, motivo, _reg = _verificar_autorizacao_transporte(
+        autorizacao, provedor, None, consumir=True, url=url)
+    if not ok:
+        raise PermissionError("transporte sem autorizacao de politica: "
+                              + motivo)
     dados = json.dumps(corpo).encode("utf-8")
     req = urllib.request.Request(url, data=dados, headers=headers,
                                  method="POST")
@@ -411,9 +418,9 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
     de politica ANTES de qualquer requisicao (fail-closed) e aplica o
     gate `politica_acao("llm")` na saida, mesmo chamado direto.
     """
-    autorizado, motivo_auth = _validar_autorizacao_transporte(
+    ok_auth, motivo_auth, _reg_auth = _verificar_autorizacao_transporte(
         autorizacao, "nvidia", mensagens)
-    if not autorizado:
+    if not ok_auth:
         return {"ok": False, "dados": None, "texto": "",
                 "erro": "transporte sem autorizacao: " + motivo_auth}
     chave = (os.getenv(CHAVE_ENV, "") or os.getenv(CHAVE_ENV_ALT, "")).strip()
@@ -429,10 +436,17 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
                "Accept": "application/json"}
     try:
         if transporte is not None:
+            ok_consumo, motivo_consumo, _ = _verificar_autorizacao_transporte(
+                autorizacao, "nvidia", mensagens, consumir=True)
+            if not ok_consumo:
+                return {"ok": False, "dados": None, "texto": "",
+                        "erro": "transporte sem autorizacao: "
+                                + motivo_consumo}
             status, texto = transporte(url, headers, corpo, timeout)
         else:
             status, texto = _http_post_json(url, headers, corpo, timeout,
-                                            autorizacao=autorizacao)
+                                            autorizacao=autorizacao,
+                                            provedor="nvidia")
     except Exception as e:
         return {"ok": False, "dados": None, "texto": "",
                 "erro": "nvidia falhou: " + type(e).__name__}
@@ -559,9 +573,9 @@ def chamar_provedor(nome, mensagens, transporte=None,
     `politica_acao("llm")` continua na saida, mesmo chamado direto.
     """
     nome = str(nome or "").lower()
-    autorizado, motivo_auth = _validar_autorizacao_transporte(
+    ok_auth, motivo_auth, reg_auth = _verificar_autorizacao_transporte(
         autorizacao, nome, mensagens)
-    if not autorizado:
+    if not ok_auth:
         return {"ok": False, "dados": None,
                 "erro": "transporte sem autorizacao: " + motivo_auth}
     cfg = PROVEDORES.get(nome)
@@ -595,7 +609,15 @@ def chamar_provedor(nome, mensagens, transporte=None,
     if modelo_reserva and modelo_reserva != modelo:
         modelos.append(modelo_reserva)
     ultimo_erro = "%s falhou" % nome
+    token_posto = False
     for modelo in modelos:
+        # v98 (Toqi): cada POST precisa de token de uso unico. O primeiro
+        # usa o token do chamador; um retry interno de modelo (reserva)
+        # recebe token opaco novo derivado do registro ja verificado.
+        if token_posto:
+            token_atual = _emitir_token_interno(reg_auth)
+        else:
+            token_atual = autorizacao
         headers = {"Content-Type": "application/json",
                    "Accept": "application/json"}
         if cfg.get("tipo") == "anthropic":
@@ -613,14 +635,25 @@ def chamar_provedor(nome, mensagens, transporte=None,
             headers["Authorization"] = "Bearer " + chave
         try:
             if transporte is not None:
+                ok_c, motivo_c, _ = _verificar_autorizacao_transporte(
+                    token_atual, nome, mensagens, consumir=True)
+                if not ok_c:
+                    ultimo_erro = "%s sem autorizacao: %s" % (nome, motivo_c)
+                    break
                 status, texto = transporte(cfg["url"], headers, corpo,
                                            timeout)
             else:
                 status, texto = _http_post_json(cfg["url"], headers, corpo,
-                                                timeout,
-                                                autorizacao=autorizacao)
+                                                timeout, autorizacao=token_atual,
+                                                provedor=nome)
+            token_posto = True
+        except PermissionError as e:
+            # token recusado/consumido nao pode virar novo token interno
+            ultimo_erro = "%s sem autorizacao: %s" % (nome, e)
+            break
         except Exception as e:
             ultimo_erro = "%s falhou: %s" % (nome, type(e).__name__)
+            token_posto = True
             continue
         if int(status or 0) != 200:
             ultimo_erro = "%s http %s" % (nome, status)
@@ -652,18 +685,44 @@ def chamar_provedor(nome, mensagens, transporte=None,
     return {"ok": False, "dados": None, "erro": ultimo_erro}
 
 
-def _fn_provedor(nome, lexico=None, autorizacao=None):
-    return lambda mensagens: chamar_provedor(
-        nome, mensagens, lexico=lexico, autorizacao=autorizacao)
+_SEM_DADOS_LLM = object()
+
+
+def _fn_provedor(nome, lexico=None, autorizacao=None,
+                 dados_llm_pre=_SEM_DADOS_LLM):
+    """Helper NATIVO: preflight + token de uso unico + chamada de rede.
+
+    v98 (Toqi): com `dados_llm_pre` (inclusive None = classificacao), o
+    preflight `autorizar_transporte_llm()` roda a cada tentativa ja
+    amarrado ao destino `nome`. Sem preflight, so aceita um token de
+    uso unico valido; nunca chama rede sem capability.
+    """
+    def _chamar(mensagens):
+        if dados_llm_pre is not _SEM_DADOS_LLM:
+            token, motivo = autorizar_transporte_llm(
+                dados_llm_pre, mensagens, lexico, provedor=nome)
+            if token is None:
+                return {"ok": False, "dados": None,
+                        "erro": "transporte sem autorizacao: "
+                                + (motivo or "?")}
+        elif autorizacao is not None:
+            token = autorizacao
+        else:
+            return {"ok": False, "dados": None,
+                    "erro": "transporte sem autorizacao: preflight ausente"}
+        return chamar_provedor(nome, mensagens, lexico=lexico,
+                               autorizacao=token)
+    return _chamar
 
 
 def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
-           autorizacao=None):
+           autorizacao=None, dados_llm_pre=_SEM_DADOS_LLM):
     """Lista [(nome, fn)] na ordem de tentativa.
 
     `llm` injetado (=testes/app) vem primeiro; depois as reservas. Sem
     `llm`, usa a ordem do ambiente, so com chave presente. Cada helper
-    de rede recebe a `autorizacao` do preflight (v97).
+    de rede nativo recebe `dados_llm_pre` para emitir token de uso unico
+    amarrado ao proprio destino (v98).
     """
     lista = []
     if llm is not None:
@@ -675,7 +734,8 @@ def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
         return [(str(n), fn) for n, fn in provedores]
     for nome in ordem_provedores():
         if chave_do_provedor(nome):
-            lista.append((nome, _fn_provedor(nome, lexico, autorizacao)))
+            lista.append((nome, _fn_provedor(
+                nome, lexico, autorizacao, dados_llm_pre=dados_llm_pre)))
     for i, fn in enumerate(reservas or []):
         lista.append(("reserva%d" % (i + 1), fn))
     return lista
@@ -1148,6 +1208,7 @@ def aprender(adaptador, texto, dados, canal="telegram",
             if versao is _ERRO_LEITURA:
                 return False  # leitura falhou: nao grava no desconhecido
             uso = _uso_pendente(adaptador, dados_b2.get("uso"))
+            pend_commit = _snapshot_pendente(adaptador)
             item = dict(item)
             itens, antiga_chave, substituiu, descartar = [], "", False, False
             for x in (dados_b2.get("exemplos") or []):
@@ -1195,6 +1256,11 @@ def aprender(adaptador, texto, dados, canal="telegram",
                 if _tem_cas(adaptador) and versao is not _SEM_VERSAO:
                     continue  # conflito de versao: relê e tenta de novo
                 return False
+            # v98 (Toqi): o snapshot pendente foi confirmado no save.
+            # Desconta SO o que foi commitado, antes do read-back; falha
+            # de leitura/registro ausente nao devolve contagem ja gravada
+            # ao buffer (nao soma duas vezes).
+            _consumir_pendente(adaptador, pend_commit)
             dados_ok, versao_ok = _ler_b2(adaptador)
             if versao_ok is _ERRO_LEITURA:
                 return False
@@ -1203,7 +1269,6 @@ def aprender(adaptador, texto, dados, canal="telegram",
             if any(descompactar(x).get("texto") == item["f"]
                    and _mesmo_escopo(descompactar(x), escopo[0], escopo[1])
                    for x in guardados):
-                _limpar_pendente(adaptador)
                 return True
         return False
 
@@ -1228,6 +1293,7 @@ def corrigir(adaptador, texto_antigo, texto_novo, dados,
             if versao is _ERRO_LEITURA:
                 return False  # leitura falhou: nao grava no desconhecido
             uso = _uso_pendente(adaptador, dados_b2.get("uso"))
+            pend_commit = _snapshot_pendente(adaptador)
             itens, origem, derrubar = [], "", set()
             for item in (dados_b2.get("exemplos") or []):
                 if not isinstance(item, dict):
@@ -1269,6 +1335,9 @@ def corrigir(adaptador, texto_antigo, texto_novo, dados,
                 if _tem_cas(adaptador) and versao is not _SEM_VERSAO:
                     continue  # conflito de versao: relê e tenta de novo
                 return False
+            # v98 (Toqi): commit confirmado -> desconta snapshot antes do
+            # read-back; falha posterior nao re-soma uso ja persistido.
+            _consumir_pendente(adaptador, pend_commit)
             dados_ok, versao_ok = _ler_b2(adaptador)
             if versao_ok is _ERRO_LEITURA:
                 return False
@@ -1281,7 +1350,6 @@ def corrigir(adaptador, texto_antigo, texto_novo, dados,
                      for x in guardados) and not any(
                 alvo and _norm(x.get("texto")) == alvo for x in guardados)
             if ok:
-                _limpar_pendente(adaptador)
                 return True
         return False
 
@@ -1300,6 +1368,14 @@ def reusar(adaptador, texto, agora=None, principal="danilo",
     segunda = _segunda_real(topo, cands)
     # Score calibrado (semelhanca x confianca) x score da 2a leitura.
     if segunda is not None and (topo["score"] - segunda) < 0.15:
+        return None
+    # v98 (Toqi): o gate `b2_reusar` (que exclui busca/pesquisa_local) e
+    # aplicado ao dado candidato ANTES de contar uso e ANTES de devolver
+    # memoria. Sem politica, devolve None e o chamador segue para o
+    # caminho factual (cache/busca/LLM).
+    permitido, _motivo = politica_acao(
+        "b2_reusar", dados={"intencao": topo.get("intencao") or ""})
+    if not permitido:
         return None
     _registrar_uso(adaptador, topo.get("chave") or "", agora)
     return {"intencao": topo["intencao"],
@@ -1359,6 +1435,33 @@ def _limpar_pendente(adaptador, chaves=None):
     alvo = pend.keys() if chaves is None else [k for k in chaves if k in pend]
     for chave in list(alvo):
         pend.pop(chave, None)
+
+
+def _snapshot_pendente(adaptador):
+    """Copia exata das contagens pendentes que serao commitadas agora."""
+    return {k: {"n": int(v.get("n") or 0), "t": int(v.get("t") or 0)}
+            for k, v in _estado_pendente(adaptador).items()
+            if isinstance(v, dict) and int(v.get("n") or 0) > 0}
+
+
+def _consumir_pendente(adaptador, snapshot):
+    """Desconta do buffer SO o que foi confirmado no save.
+
+    Contagens novas recebidas depois do snapshot ficam (nao confirmadas
+    nao sao apagadas) e o que ja foi persistido nao e somado de novo.
+    """
+    if not isinstance(snapshot, dict) or not snapshot:
+        return
+    pend = _estado_pendente(adaptador)
+    for chave, snap in snapshot.items():
+        atual = pend.get(chave)
+        if not isinstance(atual, dict):
+            continue
+        resta = int(atual.get("n") or 0) - int(snap.get("n") or 0)
+        if resta <= 0:
+            pend.pop(chave, None)
+        else:
+            pend[chave] = {"n": resta, "t": int(atual.get("t") or 0)}
 
 
 def _registrar_uso(adaptador, chave, agora=None):
@@ -1585,7 +1688,7 @@ LIMIAR_ROTA = 0.62
 # estado: a mesma entrada da sempre a mesma resposta. Toda acao (B2,
 # cache, rota, LLM inclusive Venice, busca e resposta) passa por aqui
 # ANTES de acontecer. Acao ou intencao fora da tabela nunca passa.
-POLITICA_VERSAO = "v97"
+POLITICA_VERSAO = "v98"
 POLITICA_ACOES = {
     "b2_reusar": tuple(x for x in INTENCOES
                        if x not in ("busca", "pesquisa_local")),
@@ -1665,19 +1768,13 @@ def autoriza_llm_entrada(dados_llm_pre, lexico=None):
         dados={"intencao": "classificacao_sem_intencao"}, lexico=lexico)
 
 
-class _AutorizacaoTransporteLLM:
-    """Prova opaca de que o preflight de politica autorizou o envio.
-
-    Ligada ao modo (classificacao/intencao), ao destino e ao hash exato
-    das mensagens. Os helpers de rede recusam qualquer coisa diferente.
-    """
-
-    __slots__ = ("modo", "destino", "hash")
-
-    def __init__(self, modo, destino, hash_mensagens):
-        self.modo = modo
-        self.destino = destino
-        self.hash = hash_mensagens
+# v98 (Toqi): a autorizacao e um TOKEN OPACO de uso unico emitido SO por
+# `autorizar_transporte_llm()`. O estado fica num registro interno do
+# modulo (fora do alcancamento do chamador), sem classe instanciavel.
+# Fabricar uma instancia/objeto/dict nao passa: so existe o que foi
+# emitido aqui. O token e verificado e consumido dentro do POST.
+_AUTORIZACOES_TRANSPORTE = {}
+_TRAVA_AUTORIZACAO = threading.Lock()
 
 
 def _hash_mensagens(mensagens):
@@ -1718,23 +1815,80 @@ def autorizar_transporte_llm(dados_llm_pre, mensagens, lexico=None,
     if not h:
         return None, "mensagens invalidas"
     modo = "classificacao" if classificacao else "intencao"
-    return _AutorizacaoTransporteLLM(modo, destino, h), "ok"
+    token = "tl_" + secrets.token_urlsafe(24)
+    with _TRAVA_AUTORIZACAO:
+        _AUTORIZACOES_TRANSPORTE[token] = {
+            "modo": modo, "destino": destino, "hash": h, "usado": False}
+    return token, "ok"
+
+
+def _emitir_token_interno(reg):
+    """Token opaco novo derivado de um registro JA verificado (retry de
+    modelo reserva dentro do mesmo helper). Nunca exposto ao chamador."""
+    token = "ti_" + secrets.token_urlsafe(24)
+    with _TRAVA_AUTORIZACAO:
+        _AUTORIZACOES_TRANSPORTE[token] = {
+            "modo": reg.get("modo"), "destino": reg.get("destino"),
+            "hash": reg.get("hash"), "usado": False}
+    return token
+
+
+def _verificar_autorizacao_transporte(autorizacao, provedor, mensagens,
+                                      consumir=False, url=None):
+    """Verifica (e opcionalmente consome) o token no registro interno.
+
+    Fail-closed: so token emitido por `autorizar_transporte_llm()` e
+    ainda nao usado passa. Confere hash das mensagens (quando dado),
+    modo/destino e URL. Com `consumir=True`, marca usado na MESMA trava
+    (uso unico; reuso e recusado). Devolve (ok, motivo, copia_reg).
+    """
+    if not isinstance(autorizacao, str) or not autorizacao.strip():
+        return False, "autorizacao ausente", None
+    nome = str(provedor or "").strip().lower()
+    with _TRAVA_AUTORIZACAO:
+        reg = _AUTORIZACOES_TRANSPORTE.get(autorizacao)
+        if not isinstance(reg, dict):
+            return False, "autorizacao desconhecida", None
+        if reg.get("usado"):
+            return False, "autorizacao ja usada", None
+        if not reg.get("hash"):
+            return False, "autorizacao invalida", None
+        if mensagens is not None:
+            if reg.get("hash") != _hash_mensagens(mensagens):
+                return False, "mensagens diferentes da autorizacao", None
+        if url is not None:
+            destino_url = reg.get("destino")
+            if destino_url:
+                cfg_url = PROVEDORES.get(destino_url) or {}
+                urls = {cfg_url.get("url")} if cfg_url.get("url") else set()
+            else:
+                urls = {c.get("url") for c in PROVEDORES.values()
+                        if c.get("url")}
+            if url not in urls:
+                return False, "destino nao autorizado para a URL", None
+        if reg.get("modo") == "classificacao":
+            if (nome != LLM_DESTINO_CLASSIFICACAO
+                    or reg.get("destino") != LLM_DESTINO_CLASSIFICACAO):
+                return False, "destino nao autorizado: " + (nome or "?"), None
+        else:
+            destino_reg = reg.get("destino")
+            if destino_reg and nome != destino_reg:
+                return False, "destino nao autorizado: " + (nome or "?"), None
+            if nome and destino_reg and nome not in PROVEDORES:
+                return False, "provedor desconhecido: " + nome, None
+            if nome and not destino_reg and nome not in PROVEDORES:
+                return False, "provedor desconhecido: " + nome, None
+        copia = dict(reg)
+        if consumir:
+            reg["usado"] = True
+        return True, "ok", copia
 
 
 def _validar_autorizacao_transporte(autorizacao, provedor, mensagens):
-    """Valida a autorizacao no limite de transporte. Fail-closed."""
-    if not isinstance(autorizacao, _AutorizacaoTransporteLLM):
-        return False, "autorizacao ausente"
-    nome = str(provedor or "").strip().lower()
-    if not autorizacao.hash or autorizacao.hash != _hash_mensagens(mensagens):
-        return False, "mensagens diferentes da autorizacao"
-    if autorizacao.modo == "classificacao":
-        if (nome != LLM_DESTINO_CLASSIFICACAO
-                or autorizacao.destino != LLM_DESTINO_CLASSIFICACAO):
-            return False, "destino nao autorizado: " + (nome or "?")
-    elif autorizacao.destino and nome != autorizacao.destino:
-        return False, "destino nao autorizado: " + (nome or "?")
-    return True, "ok"
+    """Compatibilidade: valida sem consumir. Fail-closed."""
+    ok, motivo, _reg = _verificar_autorizacao_transporte(
+        autorizacao, provedor, mensagens)
+    return ok, motivo
 
 
 def _gate_b2_uso(pend):
@@ -2014,26 +2168,24 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
     cadeia_llm = []
     if llm_permitido:
         if classificando:
-            # v97 (Toqi): rota minima de classificacao: UM destino so,
-            # definido pela politica (`LLM_DESTINO_CLASSIFICACAO`). Sem
-            # fallback para reservas nem para outro provedor ativo.
-            if llm is not None:
-                cadeia_llm = [("injetado", llm)]
-            elif provedores:
+            # v98 (Toqi): rota minima de classificacao usa SO o helper
+            # NATIVO amarrado ao destino autorizado, com o token de uso
+            # unico emitido pelo preflight. Callback injetado (`llm` ou
+            # `provedores`) nao e verificavel: falha fechada, nao chama.
+            if llm is not None or provedores:
+                erros.append("classificacao: callback nao verificavel recusado")
+            if chave_do_provedor(LLM_DESTINO_CLASSIFICACAO):
                 cadeia_llm = [
-                    (str(n), fn) for n, fn in provedores
-                    if str(n).strip().lower() == LLM_DESTINO_CLASSIFICACAO
-                ][:1]
+                    (LLM_DESTINO_CLASSIFICACAO,
+                     _fn_provedor(LLM_DESTINO_CLASSIFICACAO, lex,
+                                  autorizacao))]
             else:
-                cadeia_llm = [
-                    (nome, _fn_provedor(nome, lex, autorizacao))
-                    for nome in ordem_provedores()
-                    if nome == LLM_DESTINO_CLASSIFICACAO
-                    and chave_do_provedor(nome)]
+                erros.append("classificacao: %s sem chave"
+                             % LLM_DESTINO_CLASSIFICACAO)
         else:
             cadeia_llm = cadeia(llm=llm, provedores=provedores,
                                 reservas=reservas, lexico=lex,
-                                autorizacao=autorizacao)
+                                dados_llm_pre=dados_llm_pre)
     for nome, fn in cadeia_llm:
         try:
             r = fn(mensagens)

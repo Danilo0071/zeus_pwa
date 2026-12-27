@@ -170,13 +170,17 @@ class TestReservaOptIn(unittest.TestCase):
             self.assertEqual(vistos[-1], 400)
             os.environ[zi.MAX_TOKENS_ENV] = "200"
             self.assertEqual(zi.max_tokens_llm(), 200)
+            auth2, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="venice")
             zi.chamar_provedor("venice", msgs, transporte=transporte,
-                               autorizacao=auth)
+                               autorizacao=auth2)
             self.assertEqual(vistos[-1], 200)
             os.environ[zi.MAX_TOKENS_ENV] = "99999"
             self.assertEqual(zi.max_tokens_llm(), zi.MAX_TOKENS_TETO)
+            auth3, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="venice")
             zi.chamar_provedor("venice", msgs, transporte=transporte,
-                               autorizacao=auth)
+                               autorizacao=auth3)
             self.assertEqual(vistos[-1], 512)
             os.environ[zi.MAX_TOKENS_ENV] = "abc"
             self.assertEqual(zi.max_tokens_llm(), 400)

@@ -186,7 +186,7 @@ class TestValidacaoObrigatoria(unittest.TestCase):
         with mock.patch.object(zi, "validar_resposta",
                                return_value=(False, ["forcado"])):
             r = zi.interpretar(
-                "que horas sao", llm=lambda _m: {
+                "quando comeca a copa", llm=lambda _m: {
                     "ok": True, "dados": _dados("hora"), "erro": ""})
             self.assertFalse(r["ok"])
             self.assertEqual(r["proveniencia"], "nenhuma")
@@ -202,7 +202,7 @@ class TestValidacaoObrigatoria(unittest.TestCase):
         ruim = _dados("clima", 0.9, 0.1,
                       entidades={"lugar": "marte"})
         r = zi.interpretar(
-            "e aquilo de agora",
+            "quando comeca a copa",
             provedores=[("nvidia", lambda _m: {
                 "ok": True, "dados": ruim, "erro": ""})])
         self.assertFalse(r["ok"])
@@ -265,7 +265,7 @@ class TestValidacaoObrigatoria(unittest.TestCase):
         self.assertTrue(r.get("validado"))
         # llm
         r2 = zi.interpretar(
-            "e aquilo de agora",
+            "quando comeca a copa",
             provedores=[("nvidia", lambda _m: {
                 "ok": True, "dados": _dados("hora"), "erro": ""})])
         self.assertEqual(r2["proveniencia"], "llm")
