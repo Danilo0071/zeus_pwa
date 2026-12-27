@@ -40,7 +40,7 @@
   "entidades_livres": [
     "consulta", "consulta_pesquisa", "produto", "criterio", "objeto",
     "acao", "alvo", "data_offset", "negada", "polaridade", "marcador",
-    "texto", "tema"
+    "texto", "tema", "fonte_factual", "fonte", "url", "proveniencia"
   ],
   "exemplos": [
     {"frase": "faz uma varredura pra mim de preco em ipatinga de joalheria onde divide mais vezes com menos juros", "intencao": "pesquisa_local", "entidades": {"lugar": "Ipatinga", "produto": "joalheria alianca ouro", "consulta": "preco joalheria alianca ouro em Ipatinga vezes juros"}},

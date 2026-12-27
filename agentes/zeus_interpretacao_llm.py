@@ -38,10 +38,19 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import unicodedata
 import urllib.request
 from datetime import datetime, timedelta, timezone
+
+try:
+    from zeus_roteador_natural import (
+        rotar_detalhado as _rotar_detalhado,
+        VERSAO as _ROTA_VERSAO)
+except Exception:  # pragma: no cover - arquivo ausente nao derruba a v87
+    _rotar_detalhado = None
+    _ROTA_VERSAO = ""
 
 VERSAO = "v87-interpretacao"
 
@@ -51,6 +60,20 @@ CHAVE_ENV_ALT = "NVIDIA_NIM_API_KEY"
 MODELO_ENV = "NVIDIA_MODEL"
 MODELO_PADRAO = "nvidia/nemotron-3.5-lightning-30b-a3b"
 TIMEOUT_PADRAO = 20
+# v92: limite de tokens de saida por chamada (configuravel e com teto).
+MAX_TOKENS_PADRAO = 400
+MAX_TOKENS_TETO = 512
+MAX_TOKENS_ENV = "ZEUS_LLM_MAX_TOKENS"
+
+
+def max_tokens_llm():
+    """Limite de tokens de saida por chamada: default 400, teto 512."""
+    bruto = os.getenv(MAX_TOKENS_ENV, "").strip()
+    try:
+        n = int(bruto) if bruto else MAX_TOKENS_PADRAO
+    except Exception:
+        n = MAX_TOKENS_PADRAO
+    return max(32, min(n, MAX_TOKENS_TETO))
 
 # Acoes que mexem em dinheiro/controle: sempre pedem confirmacao, mesmo
 # com confianca alta.
@@ -93,7 +116,9 @@ LEXICO_PADRAO = {
     "entidades_livres": ["consulta", "consulta_pesquisa", "produto",
                          "criterio", "objeto", "acao", "alvo",
                          "data_offset", "negada", "polaridade",
-                         "marcador", "texto", "tema"],
+                         "marcador", "texto", "tema",
+                         "fonte_factual", "fonte", "url",
+                         "proveniencia"],
     "exemplos": [],
 }
 
@@ -272,7 +297,8 @@ _REGRAS = (
     "so podem usar os valores do lexico. Resolva referencia pelo "
     "contexto recente (\"e a de fora?\", \"desliga ela\", \"de novo\"). "
     "Frase negada nao e pedido de acao. Nunca invente preco, numero ou "
-    "fonte. Use portugues do Brasil simples."
+    "fonte. Use portugues do Brasil simples. Recuse somente pedido "
+    "ilegal; nao adicione recusa moral ou de estilo."
 )
 
 
@@ -346,7 +372,7 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
     nome_modelo = (modelo or os.getenv(MODELO_ENV, "") or MODELO_PADRAO).strip()
     url = BASE_URL + "/chat/completions"
     corpo = {"model": nome_modelo, "messages": mensagens,
-             "temperature": 0.2, "max_tokens": 400}
+             "temperature": 0.2, "max_tokens": max_tokens_llm()}
     headers = {"Authorization": "Bearer " + chave,
                "Content-Type": "application/json",
                "Accept": "application/json"}
@@ -366,7 +392,7 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
         return {"ok": False, "dados": None, "texto": "",
                 "erro": "nvidia devolveu resposta fora do formato"}
     dados = _json_da_resposta(conteudo)
-    ok, erros = validar_saida(dados, lexico)
+    ok, erros = validar_resposta(dados, lexico, "nvidia")
     if not ok:
         return {"ok": False, "dados": None, "texto": str(conteudo or ""),
                 "erro": "saida invalida: " + "; ".join(erros[:3])}
@@ -400,9 +426,26 @@ PROVEDORES = {
                   "chave": "ANTHROPIC_API_KEY",
                   "modelo_env": "ANTHROPIC_MODEL",
                   "modelo": "claude-3-5-haiku-latest", "tipo": "anthropic"},
+    # v91/v93: reserva SEM FILTRO (Venice), FORA de ORDEM_PADRAO e OFF por
+    # padrao. So liga com opt-in explicito ZEUS_RESERVA_SEM_FILTRO=1 E com
+    # VENICE_API_KEY no ambiente. Sem opt-in ou sem chave, nada e chamado e
+    # nao ha gasto. O modelo e configuravel por VENICE_MODEL (default
+    # venice-uncensored, Mistral Small 24B: US$0,20/1M entrada + US$0,90/1M
+    # saida; contexto 128K) e a reserva opcional do mesmo provedor por
+    # VENICE_MODEL_RESERVA. Alternativa mais nova e mais barata, se o dono
+    # autorizar: glm-5-3-flash-uncensored (US$0,0825/US$0,275 por 1M, 1M de
+    # contexto). Custo maximo por chamada com o default: prompt ~1,2k
+    # tokens (US$0,00024) + saida limitada a 400 tokens (US$0,00036) =
+    # ~US$0,00060; com o limite de tokens configuravel (ZEUS_LLM_MAX_TOKENS,
+    # default 400, teto 512) o custo por chamada fica limitado.
+    "venice": {"url": "https://api.venice.ai/api/v1/chat/completions",
+               "chave": "VENICE_API_KEY", "modelo_env": "VENICE_MODEL",
+               "modelo": "venice-uncensored", "sem_filtro": True,
+               "modelo_reserva_env": "VENICE_MODEL_RESERVA"},
 }
 
 ORDEM_PADRAO = ("nvidia", "groq", "openai", "gemini", "anthropic")
+SEM_FILTRO = ("venice",)
 
 
 def chave_do_provedor(nome):
@@ -415,13 +458,36 @@ def chave_do_provedor(nome):
     return valor
 
 
+def reserva_sem_filtro_ligada():
+    """Reserva sem filtro ligada? Default 0 (v93: decisao da CEO).
+
+    SO ZEUS_RESERVA_SEM_FILTRO=1 liga. Ter VENICE_API_KEY no ambiente NAO
+    liga sozinha e nao gera gasto. Sem opt-in ou sem chave, venice nao
+    entra na ordem e nada e chamado.
+    """
+    return os.getenv("ZEUS_RESERVA_SEM_FILTRO", "0").strip().lower() == "1"
+
+
 def ordem_provedores():
-    """Ordem configurada em ZEUS_LLM_ORDEM, com default razoavel."""
+    """Ordem configurada em ZEUS_LLM_ORDEM, com default razoavel.
+
+    A reserva sem filtro fica FORA de ORDEM_PADRAO e so entra por ultimo
+    com opt-in explicito ZEUS_RESERVA_SEM_FILTRO=1. A chave VENICE_API_KEY
+    e conferida em provedores_disponiveis/chamar_provedor: sem chave, nada
+    e chamado.
+    """
     bruto = os.getenv("ZEUS_LLM_ORDEM", "").strip()
     nomes = [x.strip().lower() for x in (bruto or ",".join(ORDEM_PADRAO)).split(",")
              if x.strip()]
     nomes = [n for n in nomes if n in PROVEDORES]
-    return nomes or list(ORDEM_PADRAO)
+    if reserva_sem_filtro_ligada():
+        # Opt-in explicito: sem ZEUS_LLM_ORDEM, a reserva entra por ultimo.
+        if not bruto:
+            nomes = [n for n in nomes if n not in SEM_FILTRO] + [
+                n for n in SEM_FILTRO if n not in nomes]
+    else:
+        nomes = [n for n in nomes if n not in SEM_FILTRO]
+    return nomes or [n for n in ORDEM_PADRAO if n not in SEM_FILTRO]
 
 
 def provedores_disponiveis():
@@ -436,51 +502,67 @@ def chamar_provedor(nome, mensagens, transporte=None,
     cfg = PROVEDORES.get(nome)
     if not cfg:
         return {"ok": False, "dados": None, "erro": "provedor desconhecido"}
+    if cfg.get("sem_filtro") and not reserva_sem_filtro_ligada():
+        return {"ok": False, "dados": None,
+                "erro": "reserva sem filtro desligada (ZEUS_RESERVA_SEM_FILTRO=0)"}
     chave = chave_do_provedor(nome)
     if not chave:
         return {"ok": False, "dados": None,
                 "erro": cfg["chave"] + " ausente"}
     modelo = (os.getenv(cfg.get("modelo_env") or "", "").strip()
               or cfg["modelo"])
-    headers = {"Content-Type": "application/json",
-               "Accept": "application/json"}
-    if cfg.get("tipo") == "anthropic":
-        sistema = " ".join(str(m.get("content") or "") for m in mensagens
-                           if m.get("role") == "system")
-        conversa = [{"role": m.get("role"), "content": m.get("content")}
-                    for m in mensagens if m.get("role") != "system"]
-        corpo = {"model": modelo, "max_tokens": 500,
-                 "system": sistema, "messages": conversa}
-        headers.update({"x-api-key": chave,
-                        "anthropic-version": "2023-06-01"})
-    else:
-        corpo = {"model": modelo, "messages": mensagens,
-                 "temperature": 0.2, "max_tokens": 400}
-        headers["Authorization"] = "Bearer " + chave
-    try:
-        envio = transporte or _http_post_json
-        status, texto = envio(cfg["url"], headers, corpo, timeout)
-    except Exception as e:
-        return {"ok": False, "dados": None,
-                "erro": "%s falhou: %s" % (nome, type(e).__name__)}
-    if int(status or 0) != 200:
-        return {"ok": False, "dados": None,
-                "erro": "%s http %s" % (nome, status)}
-    try:
-        pacote = json.loads(texto)
+    modelos = [modelo]
+    modelo_reserva = os.getenv(cfg.get("modelo_reserva_env") or "",
+                               "").strip()
+    if modelo_reserva and modelo_reserva != modelo:
+        modelos.append(modelo_reserva)
+    ultimo_erro = "%s falhou" % nome
+    for modelo in modelos:
+        headers = {"Content-Type": "application/json",
+                   "Accept": "application/json"}
         if cfg.get("tipo") == "anthropic":
-            conteudo = pacote["content"][0]["text"]
+            sistema = " ".join(str(m.get("content") or "") for m in mensagens
+                               if m.get("role") == "system")
+            conversa = [{"role": m.get("role"), "content": m.get("content")}
+                        for m in mensagens if m.get("role") != "system"]
+            corpo = {"model": modelo, "max_tokens": max_tokens_llm(),
+                     "system": sistema, "messages": conversa}
+            headers.update({"x-api-key": chave,
+                            "anthropic-version": "2023-06-01"})
         else:
-            conteudo = pacote["choices"][0]["message"]["content"]
-    except Exception:
-        return {"ok": False, "dados": None,
-                "erro": "%s devolveu resposta fora do formato" % nome}
-    dados = _json_da_resposta(conteudo)
-    ok, erros = validar_saida(dados, lexico)
-    if not ok:
-        return {"ok": False, "dados": None,
-                "erro": "%s saida invalida: %s" % (nome, "; ".join(erros[:2]))}
-    return {"ok": True, "dados": dados, "erro": "", "modelo": modelo}
+            corpo = {"model": modelo, "messages": mensagens,
+                     "temperature": 0.2, "max_tokens": max_tokens_llm()}
+            headers["Authorization"] = "Bearer " + chave
+        try:
+            envio = transporte or _http_post_json
+            status, texto = envio(cfg["url"], headers, corpo, timeout)
+        except Exception as e:
+            ultimo_erro = "%s falhou: %s" % (nome, type(e).__name__)
+            continue
+        if int(status or 0) != 200:
+            ultimo_erro = "%s http %s" % (nome, status)
+            continue
+        try:
+            pacote = json.loads(texto)
+            if cfg.get("tipo") == "anthropic":
+                conteudo = pacote["content"][0]["text"]
+            else:
+                conteudo = pacote["choices"][0]["message"]["content"]
+        except Exception:
+            ultimo_erro = "%s devolveu resposta fora do formato" % nome
+            continue
+        dados = _json_da_resposta(conteudo)
+        # v91/v92: guardrail pos-provedor IGUAL para todos os modelos,
+        # inclusive a reserva sem filtro. O prompt nao substitui a
+        # politica: so passa se validar_resposta() aceitar (schema,
+        # escopo, entidades, confianca e margem sobre a 2a leitura).
+        ok, erros = validar_resposta(dados, lexico, nome)
+        if not ok:
+            ultimo_erro = "%s saida invalida: %s" % (
+                nome, "; ".join(erros[:2]))
+            continue
+        return {"ok": True, "dados": dados, "erro": "", "modelo": modelo}
+    return {"ok": False, "dados": None, "erro": ultimo_erro}
 
 
 def _fn_provedor(nome, lexico=None):
@@ -522,6 +604,13 @@ MAX_EXEMPLOS = 300
 PROVENIENCIA = "llm_inferred"
 VERSAO_REGISTRO = 1
 TTL_BUSCA_S = 6 * 3600
+# v90: economia de memoria. Teto por licao (Neuralese compacto), teto de
+# licoes e de bytes por escopo (principal+canal). Estourou: despeja a
+# menos usada e mais antiga. 24576 / 512 = 48 licoes cabem no teto.
+MAX_BYTES_LICAO = 512
+MAX_LICOES_ESCOPO = 64
+MAX_BYTES_ESCOPO = 24 * 1024
+LICOES_NO_TETO = MAX_BYTES_ESCOPO // MAX_BYTES_LICAO
 
 # Neuralese: valores curtos e o mapa para a leitura por extenso.
 _PROV_CURTA = "li"
@@ -665,6 +754,32 @@ def compactar(legivel):
     }
     if legivel.get("origem"):
         reg["o"] = str(legivel["origem"])[:12]
+    return _limitar_licao(reg)
+
+
+def _limitar_licao(reg):
+    """Teto de bytes por licao: encurta texto/entidades, mesmas chaves."""
+    if bytes_registro(reg) <= MAX_BYTES_LICAO:
+        return reg
+    for limite in (120, 80, 40):
+        reg["f"] = str(reg.get("f") or "")[:limite]
+        if bytes_registro(reg) <= MAX_BYTES_LICAO:
+            return reg
+    ent = dict(reg.get("e") or {})
+    for chave in list(ent):
+        if bytes_registro(dict(reg, e=ent)) <= MAX_BYTES_LICAO:
+            break
+        valor = str(ent.get(chave) or "")
+        for limite in (40, 16):
+            ent[chave] = valor[:limite]
+            if bytes_registro(dict(reg, e=ent)) <= MAX_BYTES_LICAO:
+                break
+        if bytes_registro(dict(reg, e=ent)) > MAX_BYTES_LICAO:
+            ent.pop(chave, None)
+    reg["e"] = ent
+    if bytes_registro(reg) > MAX_BYTES_LICAO:
+        reg["f"] = str(reg.get("f") or "")[:20]
+        reg["e"] = {}
     return reg
 
 
@@ -688,7 +803,8 @@ def descompactar(item):
                 "validade": item.get("vd") or "",
                 "versao_registro": item.get("v"),
                 "ts": int(item.get("t") or 0),
-                "chave": item.get("h") or "",
+                "chave": item.get("h") or _chave_exemplo(
+                    item.get("f") or ""),
                 "origem": item.get("o") or ""}
     return dict(item)
 
@@ -713,12 +829,74 @@ def _ler_exemplos(adaptador):
     return [x for x in (itens or []) if isinstance(x, dict)]
 
 
-def _salvar_exemplos(adaptador, itens):
+def _ler_uso(adaptador):
+    """Contador de uso por licao {chave: {n, t}} guardado no container."""
     try:
-        return bool(adaptador.salvar(CHAVE_B2, {
-            "exemplos": itens[-MAX_EXEMPLOS:], "proveniencia": PROVENIENCIA,
-            "versao": VERSAO, "formato": "neuralese",
-            "v": VERSAO_REGISTRO}))
+        dados = adaptador.ler(CHAVE_B2) or {}
+    except Exception:
+        return {}
+    uso = dados.get("uso") if isinstance(dados, dict) else {}
+    return dict(uso) if isinstance(uso, dict) else {}
+
+
+def _escopo_item(item):
+    leg = descompactar(item)
+    esc = leg.get("escopo") if isinstance(leg.get("escopo"), dict) else {}
+    return _escopo(esc.get("principal") or "danilo",
+                   esc.get("canal") or "telegram")
+
+
+def _chave_item(item):
+    return str(descompactar(item).get("chave") or
+               _chave_exemplo(descompactar(item).get("texto") or ""))
+
+
+def _aplicar_teto(itens, uso=None, proteger=None):
+    """Aplica teto por escopo (licoes e bytes), despejando a mais antiga
+    e menos usada primeiro. A licao recem-gravada (`proteger`) fica."""
+    uso = uso if isinstance(uso, dict) else {}
+    proteger = str(proteger or "")
+    for _ in range(len(itens) + 1):
+        grupos = {}
+        for i, it in enumerate(itens):
+            grupos.setdefault(_escopo_item(it), []).append(i)
+        remover = set()
+        for _esc, idxs in grupos.items():
+            bytes_esc = sum(bytes_registro(itens[i]) for i in idxs)
+            if (len(idxs) <= MAX_LICOES_ESCOPO
+                    and bytes_esc <= MAX_BYTES_ESCOPO):
+                continue
+            candidatos = [i for i in idxs if _chave_item(itens[i]) != proteger]
+            if not candidatos:
+                candidatos = list(idxs)
+
+            def _peso(i):
+                k = _chave_item(itens[i])
+                reg = uso.get(k) if isinstance(uso.get(k), dict) else {}
+                return (int(reg.get("n") or 0), int(reg.get("t") or 0), i)
+
+            candidatos.sort(key=_peso)
+            remover.add(candidatos[0])
+        if not remover:
+            break
+        itens = [it for i, it in enumerate(itens) if i not in remover]
+    return itens
+
+
+def _salvar_exemplos(adaptador, itens, uso=None, proteger=None):
+    try:
+        if uso is None:
+            uso = _uso_pendente(adaptador)
+        itens = _aplicar_teto(itens, uso, proteger)
+        chaves = set(_chave_item(x) for x in itens)
+        uso_limpo = {k: v for k, v in uso.items() if k in chaves}
+        container = {"exemplos": itens[-MAX_EXEMPLOS:],
+                     "proveniencia": PROVENIENCIA,
+                     "versao": VERSAO, "formato": "neuralese",
+                     "v": VERSAO_REGISTRO}
+        if uso_limpo:
+            container["uso"] = uso_limpo
+        return bool(adaptador.salvar(CHAVE_B2, container))
     except Exception:
         return False
 
@@ -779,7 +957,12 @@ def _candidatos_b2(adaptador, texto, principal="danilo", canal="telegram",
 
 def aprender(adaptador, texto, dados, canal="telegram",
              principal="danilo", agora=None, origem="", candidatos=None):
-    """Valida e grava o exemplo compacto. Le de volta. Sem fingir."""
+    """Valida, compara com a licao existente e grava so a MELHOR.
+
+    Mesmo texto/versao parecida no mesmo escopo: fica a de maior
+    confianca; a pior e descartada (ou substituida com o id de origem).
+    Teto por licao/escopo e despejo do mais antigo/menos usado.
+    """
     if adaptador is None or not texto or not pode_gravar(
             dados, texto, candidatos=candidatos):
         return False
@@ -789,21 +972,68 @@ def aprender(adaptador, texto, dados, canal="telegram",
                               origem=origem)
     legivel["chave"] = _chave_exemplo(texto)
     item = compactar(legivel)
-    # Dedupe SO no mesmo escopo: o mesmo texto no app nao some quando o
-    # Telegram aprende, e vice-versa.
-    itens = []
-    for x in _ler_exemplos(adaptador):
-        leg = descompactar(x)
-        if (_mesmo_escopo(leg, escopo[0], escopo[1])
-                and _norm(leg.get("texto")) == item["f"]):
-            continue
-        itens.append(x)
-    itens.append(item)
-    if not _salvar_exemplos(adaptador, itens):
+    nova_chave = _chave_exemplo(legivel["texto"])
+    try:
+        nova_conf = float(dados.get("confianca") or 0)
+    except Exception:
+        nova_conf = 0.0
+    # v91: sob trava, relê o container fresco a cada tentativa (CAS
+    # otimista): nunca grava em cima de um snapshot antigo que apagaria
+    # licao recem-aprendida. O uso pendente e mesclado e limpo so depois
+    # de a gravacao ser conferida.
+    with _TRAVA_B2:
+        for _tentativa in range(3):
+            uso = _uso_pendente(adaptador)
+            item = dict(item)
+            itens, antiga_chave, substituiu, descartar = [], "", False, False
+            for x in _ler_exemplos(adaptador):
+                leg = descompactar(x)
+                if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+                    itens.append(x)
+                    continue
+                mesmo_texto = _norm(leg.get("texto")) == _norm(texto)
+                parecida = (leg.get("intencao") == dados.get("intencao")
+                            and _sim(leg.get("texto") or "", texto) >= 0.90)
+                if not (mesmo_texto or parecida):
+                    itens.append(x)
+                    continue
+                try:
+                    antiga_conf = float(leg.get("confianca") or 0)
+                except Exception:
+                    antiga_conf = 0.0
+                if nova_conf <= antiga_conf:
+                    descartar = True  # nova e pior/igual: mantem a boa
+                    break
+                antiga_chave = str(leg.get("chave") or
+                                   _chave_exemplo(leg.get("texto") or ""))
+                uso_antigo = (uso.get(antiga_chave)
+                              if isinstance(uso.get(antiga_chave), dict) else {})
+                uso[nova_chave] = {"n": int(uso_antigo.get("n") or 0),
+                                   "t": int(float(agora or time.time()))}
+                uso.pop(antiga_chave, None)
+                substituiu = True
+            if descartar:
+                return False
+            if substituiu:
+                item["o"] = antiga_chave[:12]
+            elif origem:
+                item["o"] = str(origem)[:12]
+            if not substituiu:
+                reg = (uso.get(nova_chave)
+                       if isinstance(uso.get(nova_chave), dict) else {})
+                uso[nova_chave] = {"n": int(reg.get("n") or 0),
+                                   "t": int(float(agora or time.time()))}
+            itens.append(item)
+            if not _salvar_exemplos(adaptador, itens, uso=uso,
+                                    proteger=nova_chave):
+                return False
+            guardados = _ler_exemplos(adaptador)
+            if any(descompactar(x).get("texto") == item["f"]
+                   and _mesmo_escopo(descompactar(x), escopo[0], escopo[1])
+                   for x in guardados):
+                _limpar_pendente(adaptador)
+                return True
         return False
-    return any(_norm(descompactar(x).get("texto")) == item["f"]
-               and _mesmo_escopo(descompactar(x), escopo[0], escopo[1])
-               for x in _ler_exemplos(adaptador))
 
 
 def corrigir(adaptador, texto_antigo, texto_novo, dados,
@@ -817,44 +1047,51 @@ def corrigir(adaptador, texto_antigo, texto_novo, dados,
         return False
     alvo = _norm(texto_antigo)
     escopo = _escopo(principal, canal)
-    itens, origem, derrubar = [], "", set()
-    for item in _ler_exemplos(adaptador):
-        leg = descompactar(item)
-        if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+    with _TRAVA_B2:
+        itens, origem, derrubar = [], "", set()
+        for item in _ler_exemplos(adaptador):
+            leg = descompactar(item)
+            if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+                itens.append(item)
+                continue
+            if alvo and (_norm(leg.get("texto")) == alvo
+                         or _sim(leg.get("texto") or "", texto_antigo) >= 0.75):
+                chave = str(leg.get("chave") or "")
+                origem = chave or str(leg.get("origem") or "")
+                if chave:
+                    derrubar.add(chave)
+                if leg.get("origem"):
+                    derrubar.add(str(leg["origem"]))
+                continue  # substituido
             itens.append(item)
-            continue
-        if alvo and (_norm(leg.get("texto")) == alvo
-                     or _sim(leg.get("texto") or "", texto_antigo) >= 0.75):
-            chave = str(leg.get("chave") or "")
-            origem = chave or str(leg.get("origem") or "")
-            if chave:
-                derrubar.add(chave)
-            if leg.get("origem"):
-                derrubar.add(str(leg["origem"]))
-            continue  # substituido
-        itens.append(item)
-    # Correcao encadeada: registro do mesmo escopo que aponta para o
-    # id derrubado tambem sai (invalidacao pelo id de origem).
-    if derrubar:
-        itens = [x for x in itens
-                 if not (_mesmo_escopo(descompactar(x), escopo[0], escopo[1])
-                         and (str(descompactar(x).get("chave") or "")
-                              in derrubar
-                              or str(descompactar(x).get("origem") or "")
-                              in derrubar))]
-    legivel = exemplo_legivel(texto_novo, dados, canal=escopo[1],
-                              principal=escopo[0], agora=agora,
-                              origem=origem or _chave_exemplo(
-                                  texto_antigo)[:12])
-    legivel["chave"] = _chave_exemplo(texto_novo)
-    itens.append(compactar(legivel))
-    if not _salvar_exemplos(adaptador, itens):
-        return False
-    guardados = [descompactar(x) for x in _ler_exemplos(adaptador)
-                 if _mesmo_escopo(descompactar(x), escopo[0], escopo[1])]
-    return any(_norm(x.get("texto")) == _norm(texto_novo)
-               for x in guardados) and not any(
-        alvo and _norm(x.get("texto")) == alvo for x in guardados)
+        # Correcao encadeada: registro do mesmo escopo que aponta para o
+        # id derrubado tambem sai (invalidacao pelo id de origem).
+        if derrubar:
+            itens = [x for x in itens
+                     if not (_mesmo_escopo(descompactar(x), escopo[0],
+                                           escopo[1])
+                             and (str(descompactar(x).get("chave") or "")
+                                  in derrubar
+                                  or str(descompactar(x).get("origem") or "")
+                                  in derrubar))]
+        legivel = exemplo_legivel(texto_novo, dados, canal=escopo[1],
+                                  principal=escopo[0], agora=agora,
+                                  origem=origem or _chave_exemplo(
+                                      texto_antigo)[:12])
+        legivel["chave"] = _chave_exemplo(texto_novo)
+        novo_item = compactar(legivel)
+        itens.append(novo_item)
+        if not _salvar_exemplos(adaptador, itens,
+                                proteger=_chave_exemplo(texto_novo)):
+            return False
+        guardados = [descompactar(x) for x in _ler_exemplos(adaptador)
+                     if _mesmo_escopo(descompactar(x), escopo[0], escopo[1])]
+        ok = any(x.get("texto") == novo_item["f"]
+                 for x in guardados) and not any(
+            alvo and _norm(x.get("texto")) == alvo for x in guardados)
+        if ok:
+            _limpar_pendente(adaptador)
+        return ok
 
 
 def reusar(adaptador, texto, agora=None, principal="danilo",
@@ -872,6 +1109,7 @@ def reusar(adaptador, texto, agora=None, principal="danilo",
     # Score calibrado (semelhanca x confianca) x score da 2a leitura.
     if segunda is not None and (topo["score"] - segunda) < 0.15:
         return None
+    _registrar_uso(adaptador, topo.get("chave") or "", agora)
     return {"intencao": topo["intencao"],
             "confianca": topo["confianca"],
             "entidades": dict(topo["entidades"]),
@@ -885,6 +1123,101 @@ def reusar(adaptador, texto, agora=None, principal="danilo",
 # ------------------------------------------------------------------
 # Cache factual de busca (separado; NUNCA treina intencao)
 # ------------------------------------------------------------------
+
+# v91: leitura NUNCA vira gravacao persistente a cada uso. O contador
+# de uso fica num buffer em memoria por adaptador e e gravado agrupado
+# (flush) so quando junta USO_FLUSH_A_CADA usos ou ao gravar licao. O
+# flush le o container FRESCO e altera SO a chave "uso": "exemplos"
+# nunca e tocado por gravacao de uso. Gravacao de licao roda sob a
+# mesma trava e relê o container fresco (CAS otimista com conferencia).
+USO_FLUSH_A_CADA = 20
+_TRAVA_B2 = threading.RLock()
+_USO_PENDENTE = {}
+
+
+def _estado_pendente(adaptador):
+    reg = _USO_PENDENTE.get(id(adaptador))
+    if not reg or reg.get("ref") is not adaptador:
+        reg = {"ref": adaptador, "uso": {}}
+        _USO_PENDENTE[id(adaptador)] = reg
+    return reg["uso"]
+
+
+def _uso_pendente(adaptador):
+    """Uso do container + incrementos ainda nao gravados."""
+    uso = _ler_uso(adaptador)
+    for chave, pend in list(_estado_pendente(adaptador).items()):
+        if not isinstance(pend, dict):
+            continue
+        reg = uso.get(chave) if isinstance(uso.get(chave), dict) else {}
+        uso[chave] = {"n": int(reg.get("n") or 0) + int(pend.get("n") or 0),
+                      "t": max(int(reg.get("t") or 0),
+                               int(pend.get("t") or 0))}
+    return uso
+
+
+def _limpar_pendente(adaptador, chaves=None):
+    pend = _estado_pendente(adaptador)
+    alvo = pend.keys() if chaves is None else [k for k in chaves if k in pend]
+    for chave in list(alvo):
+        pend.pop(chave, None)
+
+
+def _registrar_uso(adaptador, chave, agora=None):
+    """Marca uso da licao reusada no buffer em memoria (sem gravar)."""
+    if adaptador is None or not chave:
+        return
+    try:
+        with _TRAVA_B2:
+            pend = _estado_pendente(adaptador)
+            reg = pend.get(chave) if isinstance(pend.get(chave), dict) else {}
+            pend[chave] = {"n": int(reg.get("n") or 0) + 1,
+                           "t": int(float(agora or time.time()))}
+            total = sum(int(v.get("n") or 0) for v in pend.values()
+                        if isinstance(v, dict))
+            if total >= USO_FLUSH_A_CADA:
+                _flush_uso(adaptador)
+    except Exception:
+        pass
+
+
+def _flush_uso(adaptador):
+    """Grava o uso agrupado sem perder exemplos (le o container fresco)."""
+    if adaptador is None:
+        return False
+    with _TRAVA_B2:
+        pend = _estado_pendente(adaptador)
+        if not pend:
+            return True
+        try:
+            dados = adaptador.ler(CHAVE_B2) or {}
+        except Exception:
+            return False
+        if not isinstance(dados, dict):
+            return False
+        uso = (dict(dados.get("uso"))
+               if isinstance(dados.get("uso"), dict) else {})
+        contados = []
+        for chave, reg_p in list(pend.items()):
+            if not isinstance(reg_p, dict):
+                continue
+            reg = uso.get(chave) if isinstance(uso.get(chave), dict) else {}
+            uso[chave] = {
+                "n": int(reg.get("n") or 0) + int(reg_p.get("n") or 0),
+                "t": max(int(reg.get("t") or 0), int(reg_p.get("t") or 0))}
+            contados.append(chave)
+        # Copia o container fresco inteiro: "exemplos" fica EXATAMENTE
+        # como esta no B2 agora; uso nunca apaga licao.
+        novos = dict(dados)
+        novos["uso"] = uso
+        try:
+            ok = bool(adaptador.salvar(CHAVE_B2, novos))
+        except Exception:
+            return False
+        if ok:
+            _limpar_pendente(adaptador, contados)
+        return ok
+
 
 def cache_busca_ler(adaptador, consulta, agora=None):
     """Achado recente para a mesma consulta (TTL curto)."""
@@ -999,29 +1332,182 @@ def dados_de_busca(texto, achados, lexico=None, fonte="", url=""):
 
 
 def resposta_busca(dados, achados, fonte="busca web"):
-    """Resposta curta e falavel da queda para busca. Sem inventar."""
+    """Resposta curta e falavel da queda para busca. Sem inventar.
+
+    Sempre cita a fonte: o rotulo recebido ou, se for generico, a URL
+    que veio no proprio achado (FONTE: ...).
+    """
     resumo = _cortar(achados, 240)
     if len(_norm(resumo)) < 20:
         return ""
-    return "Pesquisei, Danilo: %s Fonte: %s." % (resumo, fonte or "busca web")
+    rotulo = (fonte or "").strip()
+    if not rotulo or rotulo.lower() == "busca web":
+        rotulo = _url_do_achado(achados) or rotulo or "busca web"
+    return "Pesquisei, Danilo: %s Fonte: %s." % (resumo, rotulo)
+
+
+# v90: NENHUMA resposta sai sem validacao (schema + escopo + entidades +
+# confianca + coerencia da margem) e com proveniencia marcada.
+LIMIAR_ROTA = 0.62
+
+
+def _margem_segunda(dados):
+    segunda = _segunda_real(dados)
+    if segunda is None:
+        return None
+    try:
+        conf = float(dados.get("confianca") or 0)
+    except Exception:
+        conf = 0.0
+    return round(conf - segunda, 4)
+
+
+def validar_resposta(dados, lexico=None, fonte=""):
+    """Gate obrigatorio de toda resposta. (ok, erros)."""
+    ok, erros = validar_saida(dados, lexico)
+    if not ok:
+        return False, erros
+    intencao = dados.get("intencao")
+    if intencao not in INTENCOES:
+        return False, ["intencao fora do escopo: %s" % intencao]
+    try:
+        conf = float(dados.get("confianca") or 0)
+    except Exception:
+        conf = 0.0
+    for alt in dados.get("alternativas") or []:
+        if not isinstance(alt, dict):
+            continue
+        try:
+            c2 = float(alt.get("confianca") or 0)
+        except Exception:
+            c2 = 0.0
+        if alt.get("intencao") != intencao and c2 > conf:
+            return False, ["alternativa mais forte que a resposta"]
+    return True, []
+
+
+def decidir_validado(dados, lexico=None):
+    """Politica de confianca DEPOIS da validacao obrigatoria.
+
+    Resposta invalida, margem apertada ou confianca baixa nunca executa:
+    pergunta ou confirma (parafraseando de volta). Sensivel confirma.
+    """
+    ok, erros = validar_resposta(dados, lexico)
+    if not ok:
+        return {"acao": "perguntar",
+                "frase": frase_pergunta(dados if isinstance(dados, dict)
+                                        else {}),
+                "motivo": "resposta invalida", "erros": erros}
+    dados = dict(dados)
+    intencao = str(dados.get("intencao") or "clarificacao")
+    try:
+        conf = float(dados.get("confianca") or 0)
+    except Exception:
+        conf = 0.0
+    margem = _margem_segunda(dados)
+    if intencao in SENSIVEIS:
+        return {"acao": "confirmar", "frase": frase_confirmacao(dados),
+                "motivo": "acao sensivel"}
+    if intencao == "clarificacao" or conf < 0.5:
+        return {"acao": "perguntar", "frase": frase_pergunta(dados),
+                "motivo": "confianca baixa"}
+    if margem is not None and margem < 0.15:
+        return {"acao": "confirmar", "frase": frase_confirmacao(dados),
+                "motivo": "margem baixa"}
+    if conf >= 0.85:
+        return {"acao": "executar", "frase": "",
+                "motivo": "confianca alta"}
+    return {"acao": "confirmar", "frase": frase_confirmacao(dados),
+            "motivo": "confianca media"}
+
+
+def conferir_discordancia(diag, dados):
+    """Rota rapida e LLM apontaram intencoes diferentes: nao executa."""
+    if not isinstance(diag, dict) or not isinstance(dados, dict):
+        return False
+    top = str(diag.get("top") or "")
+    intencao = str(dados.get("intencao") or "")
+    try:
+        score = float(diag.get("score") or 0)
+    except Exception:
+        score = 0.0
+    if not top or score < LIMIAR_ROTA or not intencao:
+        return False
+    if intencao in ("clarificacao", top):
+        return False
+    return True
+
+
+def _resultado_validado(fonte, dados, lex, proveniencia, **extra):
+    """Monta a saida SO se a validacao passar. (resultado|None, erros)."""
+    erros_extra = list(extra.pop("erros", []))
+    ok, erros = validar_resposta(dados, lex, fonte=fonte)
+    if not ok:
+        return None, list(erros)
+    saida = {"ok": True, "fonte": fonte, "dados": dados,
+             "erros": erros_extra, "proveniencia": proveniencia,
+             "validado": True}
+    saida.update(extra)
+    return saida, []
 
 
 def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                 memoria=None, canal="telegram", principal="danilo",
-                aprender_em=None, agora=None, provedores=None, buscar=None):
-    """Cadeia: B2 -> NVIDIA -> proxima LLM -> busca web -> honesto.
+                aprender_em=None, agora=None, provedores=None, buscar=None,
+                usar_roteador=True):
+    """Cadeia: memoria B2 -> cache factual -> rota rapida -> NVIDIA ->
+    reservas (ultima: sem filtro) -> busca web -> honesto.
 
-    Devolve {ok, fonte, dados, achados, resposta, erros}. Nunca levanta
-    excecao. Registro aprendido vai em Neuralese compacto.
+    Toda saida passa por validar_resposta e sai com proveniencia marcada
+    (memoria, rota, llm, busca com URL). Se rota e LLM discordarem, nao
+    executa: devolve clarificacao. Nunca levanta excecao.
     """
     lex = lexico if isinstance(lexico, dict) else carregar_lexico()
     n = _norm(texto)
     if not n:
-        return {"ok": False, "fonte": "", "dados": None, "erros": ["frase vazia"]}
+        return {"ok": False, "fonte": "", "dados": None,
+                "proveniencia": "nenhuma", "erros": ["frase vazia"]}
+    # 1) memoria primeiro (sem LLM)
     achado = reusar(memoria, texto, agora, principal=principal,
                     canal=canal)
     if achado:
-        return {"ok": True, "fonte": "b2", "dados": achado, "erros": []}
+        saida, _er = _resultado_validado("b2", achado, lex, "memoria")
+        if saida:
+            return saida
+    consulta = str(texto or "").strip()[:160]
+    factual = pedido_factual(texto, lex)
+    # 2) cache factual antes de decidir (sem LLM)
+    if factual:
+        recente = cache_busca_ler(memoria, consulta, agora)
+        if recente:
+            url = _url_do_achado(recente["achados"])
+            dados = dados_de_busca(texto, recente["achados"], lex,
+                                   recente.get("fonte"), url)
+            saida, _er = _resultado_validado(
+                "busca_cache", dados, lex, "busca",
+                achados=recente["achados"], answer_only=True, url=url,
+                cache=True,
+                resposta=resposta_busca(dados, recente["achados"],
+                                        recente.get("fonte")))
+            if saida:
+                return saida
+    # 3) rota rapida local (sem LLM). Guarda diagnostico para conferir
+    #    discordancia caso a rota nao tenha decidido.
+    diag_rota = {}
+    if usar_roteador and provedores is None and _rotar_detalhado is not None:
+        try:
+            res_rota = _rotar_detalhado(texto, lex)
+        except Exception:
+            res_rota = None
+        if isinstance(res_rota, dict):
+            diag_rota = res_rota.get("diag") or {}
+            if isinstance(res_rota.get("dados"), dict):
+                saida, _er = _resultado_validado(
+                    "roteador_rapido", res_rota["dados"], lex, "rota",
+                    roteador=diag_rota, sem_llm=True)
+                if saida:
+                    return saida
+    # 4) LLM (NVIDIA primeiro; reservas; sem filtro por ultimo se ligado)
     mensagens = montar_prompt(texto, contexto, lex)
     erros = []
     for nome, fn in cadeia(llm=llm, provedores=provedores,
@@ -1037,9 +1523,32 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                 dados = r["dados"]
             elif "intencao" in r:
                 dados = r
-        ok, e = validar_saida(dados, lex)
+        ok, e = validar_resposta(dados, lex, nome)
+        if ok and conferir_discordancia(diag_rota, dados):
+            top = str(diag_rota.get("top") or "")
+            alt = [_ROTULO_INTENCAO.get(top, top),
+                   _ROTULO_INTENCAO.get(str(dados.get("intencao") or ""),
+                                        str(dados.get("intencao") or ""))]
+            alt = [x for x in alt if x]
+            if len(alt) < 2:
+                alt = ["o que eu entendi", "outra coisa"]
+            dados_disc = {"intencao": "clarificacao", "confianca": 0.4,
+                          "entidades": {}, "ambiguidades": alt[:2],
+                          "texto_corrigido": n,
+                          "proveniencia": "validacao_discordancia"}
+            saida_disc, _er = _resultado_validado(
+                "validacao", dados_disc, lex, "validacao_discordancia",
+                roteador=diag_rota, erros=erros)
+            if saida_disc:
+                return saida_disc
+            erros.append("%s: rota e LLM discordaram" % nome)
+            continue
         if ok:
-            saiu = {"ok": True, "fonte": nome, "dados": dados, "erros": erros}
+            saida, _er = _resultado_validado(nome, dados, lex, "llm",
+                                             erros=erros)
+            if not saida:
+                erros.append("%s: resposta sem validacao" % nome)
+                continue
             if aprender_em is not None:
                 try:
                     legivel = exemplo_legivel(texto, dados, canal, principal,
@@ -1051,27 +1560,16 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                     if aprender(aprender_em, texto, dados, canal=canal,
                                 principal=principal, agora=agora,
                                 candidatos=cands):
-                        saiu["aprendeu"] = True
-                        saiu["bytes"] = {"legivel": antes,
-                                         "compacto": bytes_registro(compactar(legivel))}
+                        saida["aprendeu"] = True
+                        saida["bytes"] = {
+                            "legivel": antes,
+                            "compacto": bytes_registro(compactar(legivel))}
                 except Exception:
                     pass
-            return saiu
+            return saida
         erros.append("%s: %s" % (nome, "; ".join(e[:2]) or "saida invalida"))
-    # c) nenhuma LLM respondeu: busca na web SO se o pedido for
-    # factual claro. Negacao, acao e duvida nao buscam nem gravam.
-    if buscar is not None and pedido_factual(texto, lex):
-        consulta = str(texto or "").strip()[:160]
-        recente = cache_busca_ler(memoria, consulta, agora)
-        if recente:
-            url = _url_do_achado(recente["achados"])
-            dados = dados_de_busca(texto, recente["achados"], lex,
-                                   recente.get("fonte"), url)
-            return {"ok": True, "fonte": "busca_cache", "dados": dados,
-                    "achados": recente["achados"], "erros": erros,
-                    "answer_only": True, "proveniencia": "answer_only",
-                    "resposta": resposta_busca(dados, recente["achados"],
-                                               recente.get("fonte"))}
+    # 5) nenhuma LLM respondeu: busca web SO para pedido factual claro.
+    if buscar is not None and factual:
         try:
             r = buscar(consulta)
         except Exception as e:
@@ -1079,20 +1577,23 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
             r = None
         achados, fonte = (r if isinstance(r, tuple) else (r, "busca web"))
         if achados:
-            if memoria is not None:
-                try:
-                    cache_busca_salvar(memoria, consulta, achados, fonte,
-                                       agora)
-                except Exception:
-                    pass
             url = _url_do_achado(achados)
             dados = dados_de_busca(texto, achados, lex, fonte, url)
-            return {"ok": True, "fonte": "busca", "dados": dados,
-                    "achados": str(achados), "erros": erros,
-                    "answer_only": True, "proveniencia": "answer_only",
-                    "resposta": resposta_busca(dados, achados, fonte)}
+            saida, _er = _resultado_validado(
+                "busca", dados, lex, "busca", achados=str(achados),
+                answer_only=True, url=url,
+                resposta=resposta_busca(dados, achados, fonte))
+            if saida:
+                if memoria is not None:
+                    try:
+                        cache_busca_salvar(memoria, consulta, achados,
+                                           fonte, agora)
+                    except Exception:
+                        pass
+                return saida
         erros.append("busca sem achado util")
-    return {"ok": False, "fonte": "", "dados": None, "erros": erros}
+    return {"ok": False, "fonte": "", "dados": None,
+            "proveniencia": "nenhuma", "erros": erros}
 
 
 # ------------------------------------------------------------------
