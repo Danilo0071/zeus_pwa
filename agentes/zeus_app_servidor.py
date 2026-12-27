@@ -2132,15 +2132,67 @@ def _pedido_noticia(texto):
     return bool(_tema_noticia(texto)) and bool(
         _re.search(r"\b(conta|contar|fala|falar|diz|dizer|viu|mexeu|como ta|como esta|hoje|agora)\b", n))
 
+def _llm_texto_prompt(prompt):
+    if isinstance(prompt, (list, tuple)):
+        return " ".join(str(m.get("content") or "") for m in prompt
+                        if isinstance(m, dict))
+    return str(prompt or "")
+
+
+def _mensagens_llm(prompt):
+    if isinstance(prompt, (list, tuple)):
+        return [dict(m) for m in prompt if isinstance(m, dict)]
+    return [{"role": "user", "content": str(prompt or "")}]
+
+
 def _llm_diag(prompt, tokens=120):
-    """v70: (texto, erro). Gemini primeiro; caiu (chave/modelo/
-    quota/timeout), Groq com a chave que ja existe pro STT.
-    Antes: excecao engolida -> "" -> null sem causa."""
+    """v70/v100: (texto, erro). v100 (dono, 27/12 13:05: "sem filtro" e
+    "como o musi responde"): cerebro SEM FILTRO (Venice) e NVIDIA na
+    frente; Gemini e Groq seguem como reserva. Aceita prompt solto ou
+    lista de mensagens (system/user/assistant) para conversa de verdade."""
     erros = []
+    mensagens = _mensagens_llm(prompt)
+    bruto_prompt = _llm_texto_prompt(prompt)
     # v84 causa provavel v83 real: JSON do cerebro truncado em 900
     # chars + temperatura 0.7 sem JSON mode = parse invalido sempre.
-    _json_mode = ("SO um JSON" in prompt) or ("SO JSON" in prompt)
-    _limite = 4000 if _json_mode else 900
+    _json_mode = ("SO um JSON" in bruto_prompt) or ("SO JSON" in bruto_prompt)
+    _limite = 4000 if _json_mode else 2600
+    _temp = 0.0 if _json_mode else 0.7
+    # v100: sem filtro liga por padrao (o dono pediu); so sai com
+    # ZEUS_RESERVA_SEM_FILTRO=0 explicito. Sem VENICE_API_KEY, pula.
+    if os.getenv("ZEUS_RESERVA_SEM_FILTRO", "1").strip().lower() != "0":
+        chave_v = os.getenv("VENICE_API_KEY", "").strip()
+        if chave_v:
+            modelo_v = os.getenv("VENICE_MODEL", "").strip() or "venice-uncensored"
+            try:
+                d = _http_json("https://api.venice.ai/api/v1/chat/completions",
+                               {"model": modelo_v, "messages": mensagens,
+                                "temperature": _temp, "max_tokens": max(64, int(tokens))},
+                               {"Authorization": "Bearer " + chave_v}, timeout=15)
+                texto = str(d["choices"][0]["message"]["content"] or "").strip()[:_limite]
+                if texto:
+                    return texto, ""
+                erros.append("o cerebro sem filtro voltou vazio")
+            except Exception as e:
+                erros.append("cerebro sem filtro: " + _erro_http(e))
+        else:
+            erros.append("cerebro sem filtro esta sem chave no servidor")
+    chave_n = (os.getenv("NVIDIA_API_KEY", "").strip()
+               or os.getenv("NVIDIA_NIM_API_KEY", "").strip())
+    if chave_n:
+        modelo_n = (os.getenv("NVIDIA_MODEL", "").strip()
+                    or "nvidia/nemotron-3.5-lightning-30b-a3b")
+        try:
+            d = _http_json("https://integrate.api.nvidia.com/v1/chat/completions",
+                           {"model": modelo_n, "messages": mensagens,
+                            "temperature": _temp, "max_tokens": max(64, int(tokens))},
+                           {"Authorization": "Bearer " + chave_n}, timeout=12)
+            texto = str(d["choices"][0]["message"]["content"] or "").strip()[:_limite]
+            if texto:
+                return texto, ""
+            erros.append("o cerebro NVIDIA voltou vazio")
+        except Exception as e:
+            erros.append("cerebro NVIDIA: " + _erro_http(e))
     chave = os.getenv("GEMINI_API_KEY", "").strip()
     if chave:
         modelo = os.getenv("GEMINI_MODEL", "").strip() or "gemini-2.0-flash"
@@ -2148,8 +2200,8 @@ def _llm_diag(prompt, tokens=120):
             d = _http_json(
                 "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
                 % (modelo, chave),
-                {"contents": [{"parts": [{"text": prompt}]}],
-                 "generationConfig": {"temperature": 0.7, "maxOutputTokens": tokens}},
+                {"contents": [{"parts": [{"text": bruto_prompt}]}],
+                 "generationConfig": {"temperature": _temp, "maxOutputTokens": tokens}},
                 {}, timeout=6)
             partes = d["candidates"][0]["content"]["parts"]
             texto = "".join(str(x.get("text") or "") for x in partes).strip()[:_limite]
@@ -2166,8 +2218,8 @@ def _llm_diag(prompt, tokens=120):
         try:
             d = _http_json("https://api.groq.com/openai/v1/chat/completions",
                            dict({"model": modelo_g,
-                            "messages": [{"role": "user", "content": prompt}],
-                            "temperature": 0.0 if _json_mode else 0.7,
+                            "messages": mensagens,
+                            "temperature": _temp,
                             "max_tokens": tokens},
                             **({"response_format": {"type": "json_object"}}
                                if _json_mode else {})),
@@ -2744,6 +2796,70 @@ def _aprender_v83(texto, interpretacao, resposta):
     except Exception:
         return False
 
+def _precisa_web_conversa(t):
+    import re as _re, unicodedata as _ud
+    n = "".join(c for c in _ud.normalize("NFKD", (t or "").lower())
+                if not _ud.combining(c))
+    if len(n.strip()) < 15:
+        return False
+    return bool(_re.search(r"\b(o que|que que|por que|porque|qual|quais|quem|quando|onde|como|quanto|quantos|quantas|me fala|me diz|me explica|pesquisa|busca|procura|significa|ta valendo|esta valendo|hoje|agora|noticia|preco|valor)\b", n))
+
+
+def _conversa_livre_v100(t, interp):
+    """v100: conversa livre (dono, 27/12 13:05: "como o musi responde
+    e entende e evolua e sem filtro"). Vai pro cerebro como conversa,
+    com as ultimas trocas e a busca na web no contexto; sem JSON de
+    intencao e sem frase pronta."""
+    ctx = interp.get("_ctx") if isinstance(interp.get("_ctx"), dict) else {}
+    hist = []
+    for x in (ctx.get("ultimas") or [])[-6:]:
+        if not isinstance(x, dict):
+            continue
+        txt = str(x.get("texto") or "").strip()
+        if not txt:
+            continue
+        de = str(x.get("de") or x.get("papel") or x.get("role") or "").lower()
+        hist.append({"role": ("assistant" if de in ("zeus", "assistant", "bot", "model") else "user"),
+                     "content": txt[:400]})
+    web = ""
+    if _precisa_web_conversa(t):
+        try:
+            web, _e = _buscar_web_diag(t)
+        except Exception:
+            web = ""
+    hoje = _agora_sp().strftime("%Y-%m-%d")
+    sistema = (_PERSONA_ZEUS + "\nHoje e " + hoje + " (America/Sao_Paulo). "
+               "Voce conversa pelo app com o Danilo: entende o sentido do que "
+               "ele fala e responde de verdade o que ele perguntou, sem menu e "
+               "sem JSON. Sem filtro moral; sem inventar fato, numero ou fonte. "
+               "Quando houver contexto da busca na web abaixo, usa e cita a "
+               "fonte. Responde em 1 a 5 frases, portugues falado do Brasil.")
+    usuario = t
+    if web:
+        usuario += "\n\n[Contexto da busca na web agora]\n" + web[:1800]
+    mensagens = ([{"role": "system", "content": sistema}] + hist
+                 + [{"role": "user", "content": usuario}])
+    bruto, erro = _llm_diag(mensagens, tokens=900)
+    if not bruto:
+        return "", erro
+    return (_humanizar_texto(bruto) or bruto.strip())[:1800], ""
+
+
+def _responder_com_web_v100(pergunta, web, tokens=500):
+    if not web:
+        return ""
+    hoje = _agora_sp().strftime("%Y-%m-%d")
+    mensagens = [
+        {"role": "system", "content": _PERSONA_ZEUS + "\nHoje e " + hoje +
+         ". Responda ao Danilo usando o resultado de busca abaixo, com fato, "
+         "numero exato e a fonte; nao invente nada fora dele. 1 a 4 frases, "
+         "portugues falado do Brasil."},
+        {"role": "user", "content": "Pergunta do Danilo: " + pergunta +
+         "\n\nResultado da busca:\n" + str(web)[:1800]}]
+    bruto, _erro = _llm_diag(mensagens, tokens=tokens)
+    return _humanizar_texto(bruto) if bruto else ""
+
+
 def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
     """Ferramenta executa; nao decide sentido. Erro sobe isolado."""
     if ferramenta == "clima":
@@ -2765,7 +2881,8 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
         if not web:
             web, _e2 = _rss_noticia(consulta); fonte = "rss"
         if web:
-            return {"resposta": _estilo_zeus(web, consulta),
+            resp = _responder_com_web_v100(consulta, web)
+            return {"resposta": resp or _estilo_zeus(web, consulta),
                     "acao": "noticia", "fonte": fonte}
         return {"resposta": ("Tentei buscar noticia agora e as fontes nao "
                              "responderam, Danilo. Nao vou inventar manchete."),
@@ -2788,7 +2905,8 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
     if ferramenta == "busca":
         web, _e = _buscar_web_diag(ent.get("consulta") or t)
         if web:
-            return {"resposta": _estilo_zeus(web, t), "acao": "busca",
+            resp = _responder_com_web_v100(t, web)
+            return {"resposta": resp or _estilo_zeus(web, t), "acao": "busca",
                     "fonte": "web"}
         return {"resposta": "Busquei e as fontes nao responderam agora, Danilo. Nao vou inventar.",
                 "acao": "erro_busca", "fonte": "erro_busca"}
@@ -2805,10 +2923,9 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
                              "fontes nao responderam agora. Nao vou inventar "
                              "valor. Me pergunta de novo em um minuto."),
                 "acao": "erro_pesquisa_local", "fonte": "erro_pesquisa_local"}
-    resp = interp.get("resposta_conversa") or ""
-    if not resp and time.time() >= _LLM_FALHA_ATE[0]:
-        resp, _e = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
-        resp = _humanizar_texto(resp)
+    resp, _erro_livre = _conversa_livre_v100(t, interp)
+    if not resp:
+        resp = interp.get("resposta_conversa") or ""
     return {"resposta": resp or "Nao consegui responder isso agora, Danilo. Me fala de outro jeito?",
             "acao": "conversa", "fonte": "llm"}
 
@@ -2851,6 +2968,7 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None):
     except Exception:
         pass
     interp = interpretar_sentido(t, ctx)
+    interp["_ctx"] = {"ultimas": (ctx.get("ultimas") or [])[-6:]}
     intencao = interp["intencao"]; ent = interp["entidades"]
     base = {"interpretacao": interp}
     # v87b: achado da busca ja respondido (queda quando nenhuma LLM
