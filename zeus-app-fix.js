@@ -1564,6 +1564,11 @@
      LLM 6s x2 + reflexao 6s + busca 6s = 24s, mais margem). No teto o
      cliente DESCARTA o pedido no servidor antes de pedir para repetir. */
   var PEDIDO_PRAZO_MS=12000, PEDIDO_TETO_MS=30000, PEDIDO_INTERVALO_MS=350, PEDIDO_TETO_POLL_MS=4500;
+  /* v88h (Toqi 8107258051, #157): o corpo do poll entra na MESMA corrida.
+     Antes o fetch resolvia nos headers, o timer de abort era limpo e o
+     x.json() ficava fora do prazo: corpo pendurado travava o poll e o teto
+     do pedido nao valia. Agora o abort e o relogio vivem ate o corpo
+     completar; todo caminho limpa os timers e a falha guarda o motivo. */
   function descartarPedido(pid,turno){
     /* avisa o servidor que ninguem mais espera: a conclusao tardia nao
        entra. Falha aqui nao muda nada na tela (o pedido expira sozinho). */
@@ -1577,8 +1582,13 @@
   }
   function esperarPedido(pid,texto,estado,entregar,desistir,turno){
     var st=(estado&&typeof estado==='object')?estado:
-      {inicio:Date.now(),n:0,request_state:'pending',ultimoErro:false};
+      {inicio:Date.now(),n:0,request_state:'pending',ultimoErro:false,ultimoFalha:''};
     function restante(){return PEDIDO_TETO_MS-(Date.now()-st.inicio);}
+    /* prazo estourado != erro de transporte: o motivo da ultima falha
+       decide o poll_outcome, como antes (v88h mantem a classificacao) */
+    function motivoSaida(){
+      return st.ultimoFalha==='transport_error'?'transport_error':'deadline_exceeded';
+    }
     function sair(outcome){
       if(outcome==='deadline_exceeded'||outcome==='transport_error'){
         if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}
@@ -1587,7 +1597,7 @@
         request_state:st.request_state||'unknown',tentativas:st.n});
     }
     var orc=restante();
-    if(orc<=250){sair(st.ultimoErro?'transport_error':'deadline_exceeded');return;}
+    if(orc<=250){sair(motivoSaida());return;}
     /* passou dos 12s: a tela diz que ainda esta entendendo, em vez de
        ficar parada em "entendendo…" sem sinal nenhum */
     if(!st.avisouLento&&Date.now()-st.inicio>=PEDIDO_PRAZO_MS){
@@ -1596,32 +1606,51 @@
     }
     setTimeout(function(){
       var orcPoll=restante();
-      if(orcPoll<=250){sair(st.ultimoErro?'transport_error':'deadline_exceeded');return;}
+      if(orcPoll<=250){sair(motivoSaida());return;}
       var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+      /* o teto do poll usa so o que resta do pedido, nunca reinicia */
       var tetoPoll=Math.min(PEDIDO_TETO_POLL_MS,orcPoll);
-      var to=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},tetoPoll):null;
+      st.n++;
+      var prazoEstourado=false, to=null, toRelogio=null;
+      /* equivalente ao finally em ES5: todo caminho (ok, erro, prazo,
+         abort) passa por aqui e nenhum timer fica vivo */
+      function fecharCorrida(){
+        if(to){clearTimeout(to);to=null;}
+        if(toRelogio){clearTimeout(toRelogio);toRelogio=null;}
+      }
+      if(ctrl){
+        to=setTimeout(function(){prazoEstourado=true;
+          try{ctrl.abort();}catch(e){}},tetoPoll);
+      }
       /* corrida de seguranca: mesmo sem AbortController (ou se o abort
          nao derrubar a promise) a espera nunca passa do orcamento */
       var relogio=new Promise(function(_,rejeitar){
-        setTimeout(function(){rejeitar(new Error('poll_timeout'));},tetoPoll+50);});
-      st.n++;
-      Promise.race([
-        fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{
+        toRelogio=setTimeout(function(){prazoEstourado=true;
+          rejeitar(new Error('poll_timeout'));},tetoPoll+50);});
+      var corpo=Promise.resolve().then(function(){
+        return fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{
           headers:(function(){var h={'X-Zeus-Token':token(),'X-Zeus-Sessao':sessao()};
             if(turno)h['X-Zeus-Conversa']=turno; return h;})(),
-          signal:ctrl?ctrl.signal:undefined}),
-        relogio])
-      .then(function(x){if(to)clearTimeout(to);
+          signal:ctrl?ctrl.signal:undefined});})
+      .then(function(x){
         /* v88b (Toqi 26/12): 403 aqui = sessao de pareamento sem dono.
            Nao e prazo: a sessao morreu e so o repareamento resolve. */
         if(x&&x.status===403){return {reparear:true};}
-        return x&&x.ok?x.json():null;})
+        if(!x||!x.ok){return null;}
+        /* leitura do corpo DENTRO da corrida: tambem tem prazo */
+        if(x.json){return x.json();}
+        return x.text().then(function(t){
+          try{return t?JSON.parse(t):null;}catch(e){return null;}});
+      });
+      Promise.race([corpo,relogio])
       .then(function(d){
+        fecharCorrida();
         if(d&&d.reparear){sair('reparear');
           seguro('pronto-403',function(){reparearUmaVez();});return;}
         if(d&&d.request_state){st.request_state=d.request_state;}
         if(d&&d.final&&d.resposta){entregar(d);return;}
         st.ultimoErro=!d;
+        st.ultimoFalha=d?'':'transport_error';
         if(d&&(d.request_state==='expired'||d.request_state==='unknown'||
           d.request_state==='discarded')){
           /* o servidor respondeu: pedido morreu, nao ha o que esperar.
@@ -1629,9 +1658,17 @@
              se confunde com prazo estourado. */
           sair('request_closed');return;}
         esperarPedido(pid,texto,st,entregar,desistir,turno);
-      })
-      .catch(function(){if(to)clearTimeout(to);st.ultimoErro=true;
-        esperarPedido(pid,texto,st,entregar,desistir,turno);});
+      },function(e){
+        fecharCorrida();
+        /* prazo (relogio ou abort nosso) nao e erro de transporte;
+           AbortError de fora tambem e abort, nao rede */
+        if(prazoEstourado||(e&&e.name==='AbortError')){
+          st.ultimoFalha='timeout';
+        }else{
+          st.ultimoErro=true;st.ultimoFalha='transport_error';
+        }
+        esperarPedido(pid,texto,st,entregar,desistir,turno);
+      });
     },Math.min(PEDIDO_INTERVALO_MS,Math.max(0,restante())));
   }
   window.__zeusFixEsperarPedido=esperarPedido;
