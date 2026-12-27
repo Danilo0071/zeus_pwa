@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261227-123557-69E8",
+  "criado_em": "2026-12-27T12:35:57-03:00",
+  "criado_ts": 1798385757.3695593,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega AVAXUSDT #906 1798385757",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, AVAXUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "AVAXUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 3.44692,
+    "trava_stop_usdt": 1.757973,
+    "pnl_marcado_liquido_posicao_usdt": -0.677746287418,
+    "buffer_entrega_usdt": 0.156186,
+    "devolucao_pico_usdt": 4.124667,
+    "divergencia_trava_usdt": -2.435719,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798385757,
+    "seq": 906
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
