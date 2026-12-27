@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-113622-9BE1",
+  "criado_em": "2026-12-27T11:36:22-03:00",
+  "criado_ts": 1798382182.0833952,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AVAXUSDT #891 1798382182",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AVAXUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL ETHUSDT preco_demo 1594.57 zona 1574.35-1580.65 dist +0.88% | SELL SYNUSDT preco_demo 0.07943 zona 0.078343-0.078657 dist +0.98% | BUY XMRUSDT preco_de",
+  "dados": {
+    "preco": null,
+    "simbolo": "AVAXUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL ETHUSDT preco_demo 1594.57 zona 1574.35-1580.65 dist +0.88% | SELL SYNUSDT preco_demo 0.07943 zona 0.078343-0.078657 dist +0.98% | BUY XMRUSDT preco_demo 388.24 zona 389.619-391.181 dist +0.36%",
+    "job_id": "PLANO-AVAXUSDT-1798382152",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798382182,
+    "seq": 891
+  },
+  "chave_decisao": "dedupe:nao_execucao:AVAXUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
