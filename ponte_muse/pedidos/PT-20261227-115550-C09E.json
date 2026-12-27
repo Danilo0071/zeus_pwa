@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261227-115550-C09E",
+  "criado_em": "2026-12-27T11:55:50-03:00",
+  "criado_ts": 1798383350.224179,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada WETUSDT #899 1798383350",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, WETUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03615 vol 1.45x funding -0.0017% RRliq 1.86x (vaga trocada de XMRUSDT)",
+  "dados": {
+    "simbolo": "WETUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.03615,
+    "qtd": 8424.0,
+    "margem_usdt": 152.2638,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 2.52,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03615 vol 1.45x funding -0.0017% RRliq 1.86x (vaga trocada de XMRUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798383350,
+    "seq": 899
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
