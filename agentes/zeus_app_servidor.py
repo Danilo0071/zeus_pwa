@@ -2289,10 +2289,15 @@ def _interpretacao_v87(t, contexto=None):
     linhas = ["%s: %s" % (x.get("papel", ""), str(x.get("texto") or "")[:160])
               for x in (ctx.get("ultimas") or []) if isinstance(x, dict)]
     try:
+        # v99: rota rapida local DESLIGADA na producao. Ela decidia antes
+        # da LLM e, fora do catalogo, virava confirmar/perguntar ou
+        # bloqueava a busca; o dono relatou 27/12 resposta lenta, sem
+        # fluidez e sem busca na web. Ordem de producao: B2 -> LLM
+        # (NVIDIA, reservas) -> busca com URL -> recusa honesta.
         r = _zi_interpretar(t, contexto="\n".join(linhas),
                             memoria=_MemoriaV87(), canal="app",
                             principal="danilo", aprender_em=_MemoriaV87(),
-                            buscar=_buscar_web_diag)
+                            buscar=_buscar_web_diag, usar_roteador=False)
     except Exception:
         return None
     if not r.get("ok"):
@@ -2399,8 +2404,10 @@ def _data_guard_v83(texto):
 # truncar em 900); falhou/invalido, entendimento local por SENTIDO
 # com varios sinais somados + contexto + data, nunca uma palavra
 # magica unica, nunca pesquisa web generica pra clima/trade/
-# identidade/TikTok. Disjuntor: LLM falhou, 10 min sem pagar a
-# espera de novo em cada frase (voz nao pode travar 12s/frase).
+# identidade/TikTok. Disjuntor: LLM falhou, 60 s sem pagar a espera
+# de novo em cada frase (voz nao pode travar 12s/frase); v99 baixou de
+# 600 s para 60 s: 10 min preso no caminho degradado deixava o Zeus
+# lento e sem fluidez depois de uma falha passageira do cerebro.
 _LLM_FALHA_ATE = [0.0]
 
 def _entendimento_local_v84(texto, contexto=None):
@@ -2608,7 +2615,7 @@ def interpretar_sentido(texto, contexto=None):
     if not isinstance(dados, dict) or dados.get("intencao") not in _INTENCOES_V83:
         # v84: LLM falhou/invalido NAO vira clarificacao generica se o
         # sentido local e claro; disjuntor poupa a espera nas proximas
-        _LLM_FALHA_ATE[0] = time.time() + 600
+        _LLM_FALHA_ATE[0] = time.time() + 60
         print("interpretacao LLM invalida, fallback local v84:", erro, flush=True)
         local = _entendimento_local_v84(t, ctx)
         if local is not None and local.get("intencao") != "clarificacao":
