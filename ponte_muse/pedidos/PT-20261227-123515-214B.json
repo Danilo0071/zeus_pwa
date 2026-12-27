@@ -1,0 +1,355 @@
+{
+  "job_id": "PT-20261227-123515-214B",
+  "criado_em": "2026-12-27T12:35:15-03:00",
+  "criado_ts": 1798385715.042681,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia sugere WLFIUSDT BUY p/ o leque",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: AVAXUSDT, XMRUSDT, WETUSDT (origem: grupo; B2 legivel; fonte: R2).\nCandidato WLFIUSDT BUY: score +4, var24h +1.46%, vol 1.44x, RRliq 3.38x stop 1.20% tp 4.50%; funding -0.0367%/8h.\nCandidato 1000PEPEUSDT BUY: score +1, var24h -2.06%, vol 1.09x, RRliq 3.38x stop 1.20% tp 4.50%; funding -0.0549%/8h.\nCandidato AVAXUSDT BUY: plano armado: preco 5.785 na zona 5.77243-5.79557 BUY; ; funding 0.0081%/8h.\nMudanca brusca: MAGMAUSDT variou +122.59% em 24h (volume 24h US$ 445521460).\nMudanca brusca: AIOTUSDT variou +42.28% em 24h (volume 24h US$ 63710783).\nMudanca brusca: PIPPINUSDT variou +25.31% em 24h (volume 24h US$ 25482098).\nMudanca brusca: BIGTIMEUSDT variou +19.94% em 24h (volume 24h US$ 366840728).\nMudanca brusca: BEATUSDT variou +18.56% em 24h (volume 24h US$ 26183493).\nMudanca brusca: SAHARAUSDT variou +16.95% em 24h (volume 24h US$ 84976830).\nNa mira XMRUSDT BUY: falta zona distancia zona 0.08%.\nNa mira WETUSDT SELL: falta zona distancia zona 0.08%.\nNa mira MEUSDT SELL: falta funding.\nNa mira RIVERUSDT BUY: falta esticado.\nNa mira NIGHTUSDT BUY: falta rr.\nGates que barraram: {'funding': 2, 'volume': 22, 'esticado': 10, 'rr': 21, 'sem_lado': 4, 'mov24h': 13}.\nEscaneados: 434 pares demo; analisados a fundo: 44; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "candidato_forte",
+    "candidatos": [
+      {
+        "par": "WLFIUSDT",
+        "lado": "BUY",
+        "score_tecnico": 4,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 1,
+          "mom2h": 1
+        },
+        "preco": 0.0066,
+        "variacao_24h_pct": 1.46,
+        "volume_24h_usdt": 8171338.97,
+        "vol_ratio": 1.44,
+        "rsi_15m": 64.4,
+        "ema200_dist_pct": 0.18,
+        "rr_liq": 3.38,
+        "stop_pct": 1.2,
+        "tp_pct": 4.5,
+        "funding_pct": -0.0367,
+        "funding_adverso": false,
+        "catalisador": {
+          "par": "WLFIUSDT",
+          "lado": null,
+          "sentimento": "neutro",
+          "probabilidade": 0.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: sem pista clara (0 x 0)",
+          "ts": null
+        },
+        "plano_sugerido": {
+          "par": "WLFIUSDT",
+          "lado": "BUY",
+          "zona_min": 0.0065868,
+          "zona_max": 0.0066132,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 25,
+          "margem_pct": 25,
+          "vol_min": 0.85,
+          "catalisador": true,
+          "expira_em": "2026-12-27T14:02:59-03:00"
+        },
+        "motivo": "score +4, var24h +1.46%, vol 1.44x, RRliq 3.38x stop 1.20% tp 4.50%"
+      },
+      {
+        "par": "1000PEPEUSDT",
+        "lado": "BUY",
+        "score_tecnico": 1,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": -1,
+          "rsi": 1,
+          "mom2h": 0
+        },
+        "preco": 0.0038,
+        "variacao_24h_pct": -2.06,
+        "volume_24h_usdt": 111141293.89,
+        "vol_ratio": 1.09,
+        "rsi_15m": 55.9,
+        "ema200_dist_pct": -2.36,
+        "rr_liq": 3.38,
+        "stop_pct": 1.2,
+        "tp_pct": 4.5,
+        "funding_pct": -0.0549,
+        "funding_adverso": false,
+        "catalisador": null,
+        "plano_sugerido": {
+          "par": "1000PEPEUSDT",
+          "lado": "BUY",
+          "zona_min": 0.0037924,
+          "zona_max": 0.0038076,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 20,
+          "margem_pct": 20,
+          "vol_min": 0.85,
+          "catalisador": false,
+          "expira_em": "2026-12-27T14:02:59-03:00"
+        },
+        "motivo": "score +1, var24h -2.06%, vol 1.09x, RRliq 3.38x stop 1.20% tp 4.50%"
+      },
+      {
+        "par": "AVAXUSDT",
+        "lado": "BUY",
+        "score_tecnico": 3,
+        "componentes": {
+          "ema15m": 1,
+          "ema1h": 1,
+          "rsi": 1,
+          "mom2h": 0
+        },
+        "preco": 5.785,
+        "variacao_24h_pct": 0.73,
+        "volume_24h_usdt": 36127236.48,
+        "funding_pct": 0.0081,
+        "funding_adverso": false,
+        "vol_ratio": 0.65,
+        "rsi_15m": 54.1,
+        "rr_liq": 3.38,
+        "executavel": false,
+        "gate_faltante": "volume",
+        "origem": "plano_armado",
+        "plano": {
+          "par": "AVAXUSDT",
+          "lado": "BUY",
+          "zona_min": 5.772432,
+          "zona_max": 5.795568,
+          "motivo": "",
+          "expira_em": "2026-12-27T12:56:31-03:00",
+          "catalisador": false,
+          "balcao": null,
+          "anomalia": false,
+          "fallback_caca": false,
+          "caca_8h": false,
+          "stop_pct": 1.2,
+          "tp_pct": 4.5,
+          "margem_max_pct": 5.0,
+          "vol_min": 1.0
+        },
+        "motivo": "plano armado: preco 5.785 na zona 5.77243-5.79557 BUY; "
+      }
+    ],
+    "mudancas": [
+      {
+        "par": "MAGMAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 122.59,
+        "volume_24h_usdt": 445521459.71
+      },
+      {
+        "par": "AIOTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 42.28,
+        "volume_24h_usdt": 63710782.65
+      },
+      {
+        "par": "PIPPINUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 25.31,
+        "volume_24h_usdt": 25482098.38
+      },
+      {
+        "par": "BIGTIMEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 19.94,
+        "volume_24h_usdt": 366840727.79
+      },
+      {
+        "par": "BEATUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 18.56,
+        "volume_24h_usdt": 26183493.13
+      },
+      {
+        "par": "SAHARAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 16.95,
+        "volume_24h_usdt": 84976830.21
+      }
+    ],
+    "leque": [
+      "AVAXUSDT",
+      "XMRUSDT",
+      "WETUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "AVAXUSDT",
+          "motivo": "AVAX BUY plano zona5,772432-5,795568 stop1,2 tp4,5 margem5",
+          "decidido_ts": 1798382048,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "XMRUSDT",
+          "motivo": "XMR BUY zona389,30982-390,87018 stop1,2 tp4,5 margem5",
+          "decidido_ts": 1798384150,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "WETUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 0.03615 vol 1.45x funding -0.0017% RRliq 1.86x); troca vaga mais fraca XMRUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798383322,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "AVAXUSDT",
+        "XMRUSDT",
+        "WETUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 434,
+    "universo_demo_n": 562,
+    "sem_ticker_n": 128,
+    "analisados_n": 44,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "MAGMAUSDT",
+        "preco": 0.45597,
+        "variacao_24h_pct": 122.59,
+        "volume_24h_usdt": 445521459.71,
+        "funding_pct": 0.0714
+      },
+      {
+        "par": "AIOTUSDT",
+        "preco": 0.05277,
+        "variacao_24h_pct": 42.28,
+        "volume_24h_usdt": 63710782.65,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "PIPPINUSDT",
+        "preco": 0.01218,
+        "variacao_24h_pct": 25.31,
+        "volume_24h_usdt": 25482098.38,
+        "funding_pct": 0.0189
+      },
+      {
+        "par": "BIGTIMEUSDT",
+        "preco": 0.004909,
+        "variacao_24h_pct": 19.94,
+        "volume_24h_usdt": 366840727.79,
+        "funding_pct": -0.1695
+      },
+      {
+        "par": "BEATUSDT",
+        "preco": 0.05175,
+        "variacao_24h_pct": 18.56,
+        "volume_24h_usdt": 26183493.13,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "SAHARAUSDT",
+        "preco": 0.004532,
+        "variacao_24h_pct": 16.95,
+        "volume_24h_usdt": 84976830.21,
+        "funding_pct": -1.1604
+      }
+    ],
+    "mira": [
+      {
+        "par": "XMRUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 391.18,
+        "zona_min": 389.30982,
+        "zona_max": 390.87018,
+        "distancia_zona_pct": 0.08,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "WETUSDT",
+        "lado": "SELL",
+        "origem": "plano_armado",
+        "preco": 0.0361,
+        "zona_min": 0.0361276,
+        "zona_max": 0.0362724,
+        "distancia_zona_pct": 0.08,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "MEUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -1,
+        "preco": 0.0298,
+        "vol_ratio": 1.04,
+        "rr_liq": 3.38,
+        "gate_faltante": "funding",
+        "catalisador": null,
+        "motivo": "falta so funding"
+      },
+      {
+        "par": "RIVERUSDT",
+        "lado": "BUY",
+        "origem": "quase_la",
+        "score_tecnico": 4,
+        "preco": 1.2654,
+        "vol_ratio": 2.57,
+        "rr_liq": 2.37,
+        "gate_faltante": "esticado",
+        "catalisador": null,
+        "motivo": "falta so esticado"
+      },
+      {
+        "par": "NIGHTUSDT",
+        "lado": "BUY",
+        "origem": "quase_la",
+        "score_tecnico": 4,
+        "preco": 0.0393,
+        "vol_ratio": 1.86,
+        "rr_liq": 0.71,
+        "gate_faltante": "rr",
+        "catalisador": null,
+        "motivo": "falta so rr"
+      }
+    ],
+    "gate_contagem": {
+      "funding": 2,
+      "volume": 22,
+      "esticado": 10,
+      "rr": 21,
+      "sem_lado": 4,
+      "mov24h": 13
+    },
+    "catalisadores_n": 4,
+    "vagas_livres": 0,
+    "acoes_auto": [
+      {
+        "acao": "auto_desligado_rollback_1512",
+        "par": null,
+        "motivo": "auto-planos fora do codigo lucrativo de 15/12"
+      }
+    ],
+    "planos_armados": []
+  },
+  "chave_decisao": "dedupe:vigia:candidato_forte|AVAXUSDT,WETUSDT,XMRUSDT|WLFIUSDT:BUY:4:1.5:0.00659;1000PEPEUSDT:BUY:1:1.0:0.00379;AVAXUSDT:BUY:3:0.5:0",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
