@@ -115,7 +115,10 @@ class TestNvidiaIsolada(unittest.TestCase):
         guardadas = {k: os.environ.pop(k, None)
                      for k in (zi.CHAVE_ENV, zi.CHAVE_ENV_ALT)}
         try:
-            r = zi.chamar_nvidia([{"role": "user", "content": "oi"}])
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="nvidia")
+            r = zi.chamar_nvidia(msgs, autorizacao=auth)
             self.assertFalse(r["ok"])
             self.assertIn("NVIDIA_API_KEY", r["erro"])
         finally:
@@ -138,8 +141,11 @@ class TestNvidiaIsolada(unittest.TestCase):
         antes = os.environ.get(zi.CHAVE_ENV)
         os.environ[zi.CHAVE_ENV] = "chave-de-teste-nao-vaza"
         try:
-            r = zi.chamar_nvidia([{"role": "user", "content": "q horas"}],
-                                 transporte=transporte, modelo="modelo-teste")
+            msgs = [{"role": "user", "content": "q horas"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="nvidia")
+            r = zi.chamar_nvidia(msgs, transporte=transporte,
+                                 modelo="modelo-teste", autorizacao=auth)
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["dados"]["intencao"], "hora")
             self.assertEqual(visto["url"],
@@ -164,8 +170,11 @@ class TestNvidiaIsolada(unittest.TestCase):
         antes = os.environ.get(zi.CHAVE_ENV)
         os.environ[zi.CHAVE_ENV] = "chave-teste"
         try:
-            r = zi.chamar_nvidia([{"role": "user", "content": "oi"}],
-                                 transporte=transporte)
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="nvidia")
+            r = zi.chamar_nvidia(msgs, transporte=transporte,
+                                 autorizacao=auth)
             self.assertFalse(r["ok"])
             self.assertIn("invalida", r["erro"])
         finally:
@@ -418,7 +427,9 @@ class TestRotaRealV87(unittest.TestCase):
         dados = {"intencao": "hora", "confianca": 0.9, "entidades": {},
                  "ambiguidades": [], "texto_corrigido": "que horas sao"}
         ze._G["chamar_gemini"] = lambda _p: json.dumps(dados)
-        resp = ze.responder("e aquilo de agora", chat_id="v87-e2")
+        # v97: com intencao classificada (factual/busca), a reserva entra
+        # se a NVIDIA falhar; a rota minima de classificacao nao tem reserva.
+        resp = ze.responder("quando comeca a copa", chat_id="v87-e2")
         self.assertIn("Agora sao", resp)
         self.assertEqual(len(self.chamadas_llm), 1)
 
@@ -506,7 +517,7 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
                                      "confianca": 0.2}]}
         # gemini tambem falha (texto sem JSON); groq e a proxima e responde
         self.llms["groq"] = lambda _p: json.dumps(validos)
-        resp = ze.responder("e aquilo de agora", chat_id="v87b-1")
+        resp = ze.responder("quando comeca a copa", chat_id="v87b-1")
         self.assertIn("Spotify", resp)
         self._sem_menu(resp)
         self.assertEqual(self.buscas, [])
@@ -530,7 +541,10 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
             self.assertEqual(zi.provedores_disponiveis(), ["groq"])
             self.assertEqual(zi.chave_do_provedor("groq"), "gsk-teste")
             # provedor sem chave: erro claro, sem chamada
-            r = zi.chamar_provedor("openai", [{"role": "user", "content": "oi"}])
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="openai")
+            r = zi.chamar_provedor("openai", msgs, autorizacao=auth)
             self.assertFalse(r["ok"])
             self.assertIn("OPENAI_API_KEY ausente", r["erro"])
             # provedor com chave e transporte injetado (offline)
@@ -553,9 +567,11 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
             for nome in ("groq", "openai", "gemini", "anthropic"):
                 with self.subTest(provedor=nome):
                     os.environ[zi.PROVEDORES[nome]["chave"]] = "k-teste"
-                    r = zi.chamar_provedor(nome, [{"role": "user",
-                                                   "content": "oi"}],
-                                           transporte=transporte)
+                    auth, _ = zi.autorizar_transporte_llm(
+                        {"intencao": "hora"}, msgs, provedor=nome)
+                    r = zi.chamar_provedor(
+                        nome, msgs, transporte=transporte,
+                        autorizacao=auth)
                     self.assertTrue(r["ok"], r)
                     self.assertEqual(r["dados"]["intencao"], "hora")
                     self.assertLessEqual(visto["timeout"], 10)
@@ -579,14 +595,15 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
                 "intencao": "hora", "confianca": 0.9, "entidades": {},
                 "ambiguidades": [], "texto_corrigido": "x"}}
 
-        r = zi.interpretar("que horas sao", provedores=[("nvidia", cai),
-                                                        ("groq", vazia),
-                                                        ("openai", boa)])
+        r = zi.interpretar("quando comeca a copa",
+                           provedores=[("nvidia", cai),
+                                       ("groq", vazia),
+                                       ("openai", boa)])
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "openai")
         self.assertEqual(r["dados"]["intencao"], "hora")
         self.assertEqual(len(r["erros"]), 2)
-        r2 = zi.interpretar("que horas sao",
+        r2 = zi.interpretar("quando comeca a copa",
                             provedores=[("nvidia", cai), ("groq", vazia)])
         self.assertFalse(r2["ok"])
 

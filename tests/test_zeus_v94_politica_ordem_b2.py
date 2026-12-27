@@ -486,16 +486,22 @@ class TestPoliticaGate(unittest.TestCase):
             return 200, payload
 
         with _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO="1"):
+            msgs_vazio = [{"role": "user", "content": ""}]
+            auth_vazio, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs_vazio, provedor="venice")
             r_vazio = zi.chamar_provedor(
-                "venice", [{"role": "user", "content": ""}],
-                transporte=transporte)
+                "venice", msgs_vazio, transporte=transporte,
+                autorizacao=auth_vazio)
             self.assertFalse(r_vazio["ok"])
             self.assertEqual(chamadas, [])
+            msgs_ok = [{"role": "user", "content": "oi"}]
+            auth_ok, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs_ok, provedor="venice")
             with mock.patch.object(zi, "politica_acao",
                                    lambda *a, **k: (False, "sem politica")):
                 r = zi.chamar_provedor(
-                    "venice", [{"role": "user", "content": "oi"}],
-                    transporte=transporte)
+                    "venice", msgs_ok, transporte=transporte,
+                    autorizacao=auth_ok)
             self.assertFalse(r["ok"])
             self.assertIn("sem politica", r["erro"])
             self.assertEqual(len(chamadas), 1)
@@ -527,6 +533,171 @@ class TestPoliticaGate(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "b2")
         self.assertTrue(r["validado"])
+
+
+class TestMinimizacaoEDestinoV97(unittest.TestCase):
+    """v97 (Toqi): prompts minimizados e gate no limite de transporte."""
+
+    def test_rota_classificacao_envia_so_texto_minimo(self):
+        vistas = []
+
+        def llm(mensagens):
+            vistas.append(mensagens)
+            return {"ok": True, "dados": _dados("hora"), "erro": ""}
+
+        with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
+            r = zi.interpretar(
+                "e aquilo de agora",
+                contexto="SEGREDO_CONTEXTO_RECENTE " * 40,
+                llm=llm, provedores=[], reservas=[], usar_roteador=False)
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(len(vistas), 1)
+            texto = " ".join(m["content"] for m in vistas[0]).lower()
+            self.assertIn("e aquilo de agora", texto)
+            self.assertIn("intencoes:", texto)
+            self.assertNotIn("segredo_contexto_recente", texto)
+            self.assertNotIn("exemplos", texto)
+            self.assertNotIn("contexto recente", texto)
+            self.assertNotIn("lexico", texto)
+            self.assertNotIn("sala de estar", texto)
+            self.assertLess(len(texto), 1200)
+
+    def test_rota_classificacao_so_destino_autorizado(self):
+        chamadas = []
+
+        def transporte(url, headers, corpo, timeout, **kwargs):
+            chamadas.append(url)
+            return (503, "")
+
+        with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1",
+                  NVIDIA_API_KEY="nk", GROQ_API_KEY="gk",
+                  ZEUS_LLM_ORDEM="groq,nvidia"):
+            with mock.patch.object(zi, "_http_post_json", transporte):
+                r = zi.interpretar("e aquilo de agora", usar_roteador=False)
+            self.assertFalse(r["ok"], r)
+            self.assertEqual(len(chamadas), 1,
+                             "classificacao nao pode tentar outro provedor")
+            self.assertIn("integrate.api.nvidia.com", chamadas[0])
+        chamadas.clear()
+
+        def groq(_m):
+            chamadas.append("groq")
+            return {"ok": True, "dados": _dados("hora"), "erro": ""}
+
+        def nvidia(_m):
+            chamadas.append("nvidia")
+            return {"ok": False, "dados": None, "erro": "http 503"}
+
+        with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
+            r2 = zi.interpretar("e aquilo de agora",
+                                provedores=[("groq", groq)],
+                                usar_roteador=False)
+            r3 = zi.interpretar(
+                "e aquilo de agora",
+                provedores=[("nvidia", nvidia), ("groq", groq)],
+                usar_roteador=False)
+        self.assertFalse(r2["ok"], r2)
+        self.assertFalse(r3["ok"], r3)
+        self.assertEqual(chamadas, ["nvidia"],
+                         "rota minima so pode chamar o destino autorizado")
+
+    def test_rota_classificada_usa_prompt_minimo_tambem(self):
+        vistas = []
+
+        def llm(mensagens):
+            vistas.append(mensagens)
+            return {"ok": True, "dados": _dados("hora"), "erro": ""}
+
+        with _Env():
+            r = zi.interpretar(
+                "quando comeca a copa",
+                contexto="SEGREDO_RECENTE " * 40,
+                llm=llm, provedores=[], reservas=[], usar_roteador=False)
+        self.assertTrue(r["ok"], r)
+        texto = " ".join(m["content"] for m in vistas[0]).lower()
+        self.assertIn("quando comeca a copa", texto)
+        self.assertIn("intencao: busca", texto)
+        self.assertNotIn("segredo_recente", texto)
+        self.assertNotIn("exemplos", texto)
+        self.assertNotIn("contexto recente", texto)
+        self.assertNotIn("lexico", texto)
+        self.assertNotIn("sala de estar", texto)
+
+    def test_transporte_exige_autorizacao_antes_da_rede(self):
+        chamadas = []
+
+        def transporte(url, headers, corpo, timeout, **kwargs):
+            chamadas.append(url)
+            return (200, "{}")
+
+        msgs = [{"role": "user", "content": "oi"}]
+        with self.assertRaises(PermissionError):
+            zi._http_post_json("https://exemplo.invalid", {}, {}, 1)
+        with _Env(GROQ_API_KEY="gk", NVIDIA_API_KEY="nk",
+                  ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
+            r = zi.chamar_provedor("groq", msgs, transporte=transporte)
+            self.assertFalse(r["ok"])
+            self.assertIn("autorizacao", r["erro"])
+            rn = zi.chamar_nvidia(msgs, transporte=transporte)
+            self.assertFalse(rn["ok"])
+            self.assertIn("autorizacao", rn["erro"])
+            r_f = zi.chamar_provedor(
+                "groq", msgs, transporte=transporte,
+                autorizacao={"modo": "classificacao",
+                             "destino": "nvidia",
+                             "hash": zi._hash_mensagens(msgs)})
+            self.assertFalse(r_f["ok"])
+            auth_c, motivo = zi.autorizar_transporte_llm(None, msgs)
+            self.assertIsNotNone(auth_c, motivo)
+            r_dest = zi.chamar_provedor(
+                "groq", msgs, transporte=transporte,
+                autorizacao=auth_c)
+            self.assertFalse(r_dest["ok"])
+            self.assertIn("destino nao autorizado", r_dest["erro"])
+            auth_g, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="groq")
+            self.assertIsNotNone(auth_g)
+            r_m = zi.chamar_provedor(
+                "groq", [{"role": "user", "content": "outra"}],
+                transporte=transporte, autorizacao=auth_g)
+            self.assertFalse(r_m["ok"])
+            self.assertIn("mensagens diferentes", r_m["erro"])
+        self.assertEqual(chamadas, [],
+                         "nada pode chegar a rede sem autorizacao valida")
+
+    def test_chamar_nvidia_aplica_gate_de_acao_na_saida(self):
+        msgs = [{"role": "user", "content": "que horas"}]
+        payload = json.dumps({"choices": [{"message": {
+            "content": json.dumps(_dados("hora"))}}]})
+
+        def transporte(url, headers, corpo, timeout, **kwargs):
+            return (200, payload)
+
+        with _Env(NVIDIA_API_KEY="nk"):
+            auth, motivo = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="nvidia")
+            self.assertIsNotNone(auth, motivo)
+            with mock.patch.object(zi, "politica_acao",
+                                   lambda *a, **k: (False, "sem politica")):
+                r = zi.chamar_nvidia(msgs, transporte=transporte,
+                                     autorizacao=auth)
+        self.assertFalse(r["ok"], r)
+        self.assertIn("sem politica", r["erro"])
+
+    def test_politica_v97_coerente(self):
+        import inspect
+        self.assertEqual(zi.POLITICA_VERSAO, "v97")
+        self.assertEqual(zi.LLM_DESTINO_CLASSIFICACAO, "nvidia")
+        self.assertEqual(zi.POLITICA_CLASSIFICACAO["destino_unico"],
+                         zi.LLM_DESTINO_CLASSIFICACAO)
+        self.assertIn(zi.LLM_DESTINO_CLASSIFICACAO, zi.PROVEDORES)
+        self.assertIn("llm_classificar", zi.POLITICA_ACOES)
+        self.assertEqual(zi.POLITICA_ACOES["llm_classificar"],
+                         ("classificacao_sem_intencao",))
+        self.assertIn("autorizacao",
+                      inspect.signature(zi.chamar_provedor).parameters)
+        self.assertIn("autorizacao",
+                      inspect.signature(zi.chamar_nvidia).parameters)
 
 
 class TestB2LeituraERro(unittest.TestCase):

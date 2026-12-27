@@ -212,7 +212,7 @@ class TestValidacaoObrigatoria(unittest.TestCase):
         ruim = {"intencao": "hora", "confianca": 0.9}
         bom = _dados("hora", 0.9, 0.1)
         r = zi.interpretar(
-            "e aquilo de agora",
+            "quando comeca a copa",
             provedores=[
                 ("nvidia", lambda _m: {"ok": True, "dados": ruim,
                                        "erro": ""}),
@@ -334,8 +334,10 @@ class TestReservaLivre(unittest.TestCase):
         try:
             self.assertNotIn("venice", zi.ordem_provedores())
             self.assertNotIn("venice", zi.provedores_disponiveis())
-            r = zi.chamar_provedor("venice",
-                                   [{"role": "user", "content": "oi"}])
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="venice")
+            r = zi.chamar_provedor("venice", msgs, autorizacao=auth)
             self.assertFalse(r["ok"])
             self.assertIn("desligada", r["erro"])
         finally:
@@ -367,9 +369,12 @@ class TestReservaLivre(unittest.TestCase):
             return (200, json.dumps({"choices": [{"message": {
                 "content": json.dumps(saida)}}]}))
         try:
+            msgs = [{"role": "user", "content": "que horas"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="venice")
             r = zi.chamar_provedor(
-                "venice", [{"role": "user", "content": "que horas"}],
-                transporte=transporte)
+                "venice", msgs, transporte=transporte,
+                autorizacao=auth)
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["dados"]["intencao"], "hora")
             self.assertEqual(visto["url"],
@@ -390,18 +395,22 @@ class TestReservaLivre(unittest.TestCase):
         def transporte(url, headers, corpo, timeout):
             return (200, json.dumps({"choices": [{"message": {
                 "content": json.dumps(_dados("hora", 0.91, 0.1))}}]}))
+        def chamar_venice(m):
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "busca"}, m, provedor="venice")
+            return zi.chamar_provedor("venice", m, transporte=transporte,
+                                      autorizacao=auth)
         try:
             ordens = []
             r = zi.interpretar(
-                "e aquilo de agora",
+                "quando comeca a copa",
                 provedores=[
                     ("nvidia", lambda _m: ordens.append("nvidia") or {
                         "ok": False, "dados": None, "erro": "http 503"}),
                     ("groq", lambda _m: ordens.append("groq") or {
                         "ok": False, "dados": None, "erro": "timeout"}),
                     ("venice", lambda m: ordens.append("venice") or
-                     zi.chamar_provedor("venice", m,
-                                        transporte=transporte)),
+                     chamar_venice(m)),
                 ])
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["fonte"], "venice")

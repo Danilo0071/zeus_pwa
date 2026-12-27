@@ -329,11 +329,53 @@ def montar_prompt(texto, contexto="", lexico=None):
             {"role": "user", "content": usuario}]
 
 
+# v97 (Toqi): prompts das rotas LLM sao DEDICADOS E MINIMIZADOS. Sem
+# transcricao/contexto recente, sem exemplos aprendidos, sem lexico de
+# entidades e sem data. So entra o texto estritamente necessario.
+MAX_TEXTO_PROMPT = 600
+
+
+def montar_prompt_minimo(texto, intencao=None, lexico=None):
+    """Prompt dedicado e minimizado da rota LLM (v97).
+
+    A rota minima de classificacao recebe so o texto e os nomes das
+    intencoes validas. A rota com intencao ja classificada recebe o
+    texto e a intencao fixada. Nada de contexto recente/transcricao,
+    exemplos, lexico de entidades ou data.
+    """
+    lex = lexico if isinstance(lexico, dict) else carregar_lexico()
+    nomes = sorted((lex.get("intencoes") or {}).keys()) or list(INTENCOES)
+    sistema = (
+        "Voce e o classificador de intencao do Zeus. Responda SO um JSON "
+        "valido, sem markdown e sem texto em volta, com as chaves "
+        "intencao, confianca (0 a 1), entidades, ambiguidades e "
+        "texto_corrigido. Use uma intencao da lista. Nunca invente preco, "
+        "numero ou fonte."
+    )
+    frase = re.sub(r"\s+", " ", str(texto or "")).strip()
+    frase = frase[:MAX_TEXTO_PROMPT]
+    fixa = str(intencao or "").strip()
+    if fixa:
+        usuario = "Intencao: %s\nFrase: %s" % (fixa, frase)
+    else:
+        usuario = "Intencoes: %s\nFrase: %s" % (", ".join(nomes), frase)
+    return [{"role": "system", "content": sistema},
+            {"role": "user", "content": usuario}]
+
+
 # ------------------------------------------------------------------
 # NVIDIA (isolado e testavel)
 # ------------------------------------------------------------------
 
-def _http_post_json(url, headers, corpo, timeout):
+def _http_post_json(url, headers, corpo, timeout, autorizacao=None):
+    """Unico caminho de rede cru do modulo.
+
+    v97 (Toqi): fail-closed tambem aqui. Sem autorizacao de transporte
+    valida (emitida pelo preflight de politica), nao monta nem envia a
+    requisicao.
+    """
+    if not isinstance(autorizacao, _AutorizacaoTransporteLLM):
+        raise PermissionError("transporte sem autorizacao de politica")
     dados = json.dumps(corpo).encode("utf-8")
     req = urllib.request.Request(url, data=dados, headers=headers,
                                  method="POST")
@@ -358,13 +400,22 @@ def _json_da_resposta(conteudo):
 
 
 def chamar_nvidia(mensagens, transporte=None, modelo=None,
-                  timeout=TIMEOUT_PADRAO, lexico=None):
+                  timeout=TIMEOUT_PADRAO, lexico=None, autorizacao=None):
     """Chama a LLM da NVIDIA e devolve {ok, dados, texto, erro}.
 
     Chave: `NVIDIA_API_KEY` (ou `NVIDIA_NIM_API_KEY`). Modelo:
     `NVIDIA_MODEL` ou o default. `transporte(url, headers, corpo,
     timeout)` pode ser injetado nos testes. Nunca expoe a chave.
+
+    v97 (Toqi): helper de rede exige `autorizacao` valida do preflight
+    de politica ANTES de qualquer requisicao (fail-closed) e aplica o
+    gate `politica_acao("llm")` na saida, mesmo chamado direto.
     """
+    autorizado, motivo_auth = _validar_autorizacao_transporte(
+        autorizacao, "nvidia", mensagens)
+    if not autorizado:
+        return {"ok": False, "dados": None, "texto": "",
+                "erro": "transporte sem autorizacao: " + motivo_auth}
     chave = (os.getenv(CHAVE_ENV, "") or os.getenv(CHAVE_ENV_ALT, "")).strip()
     if not chave:
         return {"ok": False, "dados": None, "texto": "",
@@ -377,8 +428,11 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
                "Content-Type": "application/json",
                "Accept": "application/json"}
     try:
-        envio = transporte or _http_post_json
-        status, texto = envio(url, headers, corpo, timeout)
+        if transporte is not None:
+            status, texto = transporte(url, headers, corpo, timeout)
+        else:
+            status, texto = _http_post_json(url, headers, corpo, timeout,
+                                            autorizacao=autorizacao)
     except Exception as e:
         return {"ok": False, "dados": None, "texto": "",
                 "erro": "nvidia falhou: " + type(e).__name__}
@@ -396,6 +450,10 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
     if not ok:
         return {"ok": False, "dados": None, "texto": str(conteudo or ""),
                 "erro": "saida invalida: " + "; ".join(erros[:3])}
+    permitido, motivo = politica_acao("llm", dados=dados, lexico=lexico)
+    if not permitido:
+        return {"ok": False, "dados": None, "texto": str(conteudo or ""),
+                "erro": "sem politica: " + motivo}
     return {"ok": True, "dados": dados, "texto": str(conteudo or ""),
             "erro": "", "modelo": nome_modelo}
 
@@ -493,9 +551,19 @@ def provedores_disponiveis():
 
 
 def chamar_provedor(nome, mensagens, transporte=None,
-                    timeout=TIMEOUT_PROVEDOR, lexico=None):
-    """Chama um provedor da lista. Devolve {ok, dados, erro}."""
+                    timeout=TIMEOUT_PROVEDOR, lexico=None, autorizacao=None):
+    """Chama um provedor da lista. Devolve {ok, dados, erro}.
+
+    v97 (Toqi): helper de rede exige `autorizacao` valida do preflight
+    de politica ANTES de qualquer requisicao (fail-closed). O gate
+    `politica_acao("llm")` continua na saida, mesmo chamado direto.
+    """
     nome = str(nome or "").lower()
+    autorizado, motivo_auth = _validar_autorizacao_transporte(
+        autorizacao, nome, mensagens)
+    if not autorizado:
+        return {"ok": False, "dados": None,
+                "erro": "transporte sem autorizacao: " + motivo_auth}
     cfg = PROVEDORES.get(nome)
     if not cfg:
         return {"ok": False, "dados": None, "erro": "provedor desconhecido"}
@@ -544,8 +612,13 @@ def chamar_provedor(nome, mensagens, transporte=None,
                      "temperature": 0.2, "max_tokens": max_tokens_llm()}
             headers["Authorization"] = "Bearer " + chave
         try:
-            envio = transporte or _http_post_json
-            status, texto = envio(cfg["url"], headers, corpo, timeout)
+            if transporte is not None:
+                status, texto = transporte(cfg["url"], headers, corpo,
+                                           timeout)
+            else:
+                status, texto = _http_post_json(cfg["url"], headers, corpo,
+                                                timeout,
+                                                autorizacao=autorizacao)
         except Exception as e:
             ultimo_erro = "%s falhou: %s" % (nome, type(e).__name__)
             continue
@@ -579,15 +652,18 @@ def chamar_provedor(nome, mensagens, transporte=None,
     return {"ok": False, "dados": None, "erro": ultimo_erro}
 
 
-def _fn_provedor(nome, lexico=None):
-    return lambda mensagens: chamar_provedor(nome, mensagens, lexico=lexico)
+def _fn_provedor(nome, lexico=None, autorizacao=None):
+    return lambda mensagens: chamar_provedor(
+        nome, mensagens, lexico=lexico, autorizacao=autorizacao)
 
 
-def cadeia(llm=None, provedores=None, reservas=None, lexico=None):
+def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
+           autorizacao=None):
     """Lista [(nome, fn)] na ordem de tentativa.
 
     `llm` injetado (=testes/app) vem primeiro; depois as reservas. Sem
-    `llm`, usa a ordem do ambiente, so com chave presente.
+    `llm`, usa a ordem do ambiente, so com chave presente. Cada helper
+    de rede recebe a `autorizacao` do preflight (v97).
     """
     lista = []
     if llm is not None:
@@ -599,7 +675,7 @@ def cadeia(llm=None, provedores=None, reservas=None, lexico=None):
         return [(str(n), fn) for n, fn in provedores]
     for nome in ordem_provedores():
         if chave_do_provedor(nome):
-            lista.append((nome, _fn_provedor(nome, lexico)))
+            lista.append((nome, _fn_provedor(nome, lexico, autorizacao)))
     for i, fn in enumerate(reservas or []):
         lista.append(("reserva%d" % (i + 1), fn))
     return lista
@@ -1509,7 +1585,7 @@ LIMIAR_ROTA = 0.62
 # estado: a mesma entrada da sempre a mesma resposta. Toda acao (B2,
 # cache, rota, LLM inclusive Venice, busca e resposta) passa por aqui
 # ANTES de acontecer. Acao ou intencao fora da tabela nunca passa.
-POLITICA_VERSAO = "v96"
+POLITICA_VERSAO = "v97"
 POLITICA_ACOES = {
     "b2_reusar": tuple(x for x in INTENCOES
                        if x not in ("busca", "pesquisa_local")),
@@ -1524,7 +1600,8 @@ POLITICA_ACOES = {
     # v96 (Toqi): politica explicita de divulgacao/entrada antes da rede.
     "llm_entrada": INTENCOES,
     # rota minima de classificacao, SO com opt-in explicito
-    # ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO=1 (default 0 = bloqueia).
+    # ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO=1 (default 0 = bloqueia) e com
+    # prompt minimizado + UM destino definido pela politica (v97).
     "llm_classificar": ("classificacao_sem_intencao",),
     "llm": INTENCOES,
     "busca": ("busca", "pesquisa_local", "clima", "noticia",
@@ -1535,6 +1612,10 @@ POLITICA_ACOES = {
 # v96 (Toqi): env de opt-in para a rota minima de classificacao. Default 0:
 # sem intencao classificada, o texto NAO vai para a rede.
 LLM_CLASSIFICAR_ENV = "ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO"
+# v97 (Toqi): a rota minima de classificacao tem UM destino so, definido
+# pela politica (nao escolhe outro provedor nem reserva).
+LLM_DESTINO_CLASSIFICACAO = "nvidia"
+POLITICA_CLASSIFICACAO = {"destino_unico": LLM_DESTINO_CLASSIFICACAO}
 
 
 def llm_classificar_sem_intencao_ligado():
@@ -1566,6 +1647,9 @@ def autoriza_llm_entrada(dados_llm_pre, lexico=None):
     classificacao, com opt-in explicito ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO=1
     e a acao de politica `llm_classificar`, libera o envio; a saida ainda
     passa por validar_resposta e politica_acao("llm").
+
+    v97 (Toqi): a autorizacao de transporte e derivada daqui e exige
+    prompt minimizado + destino unico definido pela politica.
     """
     if isinstance(dados_llm_pre, dict) and dados_llm_pre.get("intencao"):
         permitido, motivo = politica_acao("llm_entrada",
@@ -1579,6 +1663,78 @@ def autoriza_llm_entrada(dados_llm_pre, lexico=None):
     return politica_acao(
         "llm_classificar",
         dados={"intencao": "classificacao_sem_intencao"}, lexico=lexico)
+
+
+class _AutorizacaoTransporteLLM:
+    """Prova opaca de que o preflight de politica autorizou o envio.
+
+    Ligada ao modo (classificacao/intencao), ao destino e ao hash exato
+    das mensagens. Os helpers de rede recusam qualquer coisa diferente.
+    """
+
+    __slots__ = ("modo", "destino", "hash")
+
+    def __init__(self, modo, destino, hash_mensagens):
+        self.modo = modo
+        self.destino = destino
+        self.hash = hash_mensagens
+
+
+def _hash_mensagens(mensagens):
+    try:
+        bruto = json.dumps(mensagens, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"))
+    except Exception:
+        return ""
+    if not isinstance(mensagens, list) or not mensagens:
+        return ""
+    return hashlib.sha256(bruto.encode("utf-8")).hexdigest()
+
+
+def autorizar_transporte_llm(dados_llm_pre, mensagens, lexico=None,
+                             provedor=None):
+    """Preflight unico que emite a autorizacao de transporte (v97).
+
+    Devolve (autorizacao|None, motivo). Sem politica valida nao ha
+    autorizacao e o helper de rede recusa antes de qualquer requisicao.
+    Na rota minima de classificacao o destino e SO o provedor definido
+    pela politica (`LLM_DESTINO_CLASSIFICACAO`).
+    """
+    permitido, motivo = autoriza_llm_entrada(dados_llm_pre, lexico)
+    if not permitido:
+        return None, motivo
+    classificacao = not (isinstance(dados_llm_pre, dict)
+                         and dados_llm_pre.get("intencao"))
+    nome = str(provedor or "").strip().lower()
+    if classificacao:
+        destino = LLM_DESTINO_CLASSIFICACAO
+        if nome and nome != destino:
+            return None, "destino nao autorizado para classificacao: " + nome
+    else:
+        destino = nome or None
+        if destino and destino not in PROVEDORES:
+            return None, "provedor desconhecido: " + destino
+    h = _hash_mensagens(mensagens)
+    if not h:
+        return None, "mensagens invalidas"
+    modo = "classificacao" if classificacao else "intencao"
+    return _AutorizacaoTransporteLLM(modo, destino, h), "ok"
+
+
+def _validar_autorizacao_transporte(autorizacao, provedor, mensagens):
+    """Valida a autorizacao no limite de transporte. Fail-closed."""
+    if not isinstance(autorizacao, _AutorizacaoTransporteLLM):
+        return False, "autorizacao ausente"
+    nome = str(provedor or "").strip().lower()
+    if not autorizacao.hash or autorizacao.hash != _hash_mensagens(mensagens):
+        return False, "mensagens diferentes da autorizacao"
+    if autorizacao.modo == "classificacao":
+        if (nome != LLM_DESTINO_CLASSIFICACAO
+                or autorizacao.destino != LLM_DESTINO_CLASSIFICACAO):
+            return False, "destino nao autorizado: " + (nome or "?")
+    elif autorizacao.destino and nome != autorizacao.destino:
+        return False, "destino nao autorizado: " + (nome or "?")
+    return True, "ok"
 
 
 def _gate_b2_uso(pend):
@@ -1825,7 +1981,6 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                 if saida:
                     return saida
     # 4) LLM (NVIDIA primeiro; reservas; sem filtro por ultimo se ligado)
-    mensagens = montar_prompt(texto, contexto, lex)
     # Preflight deterministico de divulgacao/entrada: se ja houver
     # intencao classificada (rota rapida ou pedido factual), a politica
     # `llm_entrada` barra antes do provedor. Sem intencao classificada,
@@ -1844,12 +1999,42 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
             dados_llm_pre = {"intencao": top_rota}
     if dados_llm_pre is None and dados_factual is not None:
         dados_llm_pre = dict(dados_factual)
-    llm_permitido, motivo_llm = autoriza_llm_entrada(dados_llm_pre, lex)
+    # v97 (Toqi): prompt DEDICADO E MINIMIZADO nas duas rotas. Sem
+    # contexto recente/transcricao, sem exemplos e sem lexico de
+    # entidades; so o texto estritamente necessario.
+    classificando = dados_llm_pre is None
+    mensagens = montar_prompt_minimo(
+        texto, intencao=(None if classificando
+                         else dados_llm_pre.get("intencao")), lexico=lex)
+    autorizacao, motivo_llm = autorizar_transporte_llm(
+        dados_llm_pre, mensagens, lex)
+    llm_permitido = autorizacao is not None
     if not llm_permitido:
         erros.append("llm: entrada sem politica: " + (motivo_llm or "?"))
-    for nome, fn in (cadeia(llm=llm, provedores=provedores,
-                            reservas=reservas, lexico=lex)
-                     if llm_permitido else []):
+    cadeia_llm = []
+    if llm_permitido:
+        if classificando:
+            # v97 (Toqi): rota minima de classificacao: UM destino so,
+            # definido pela politica (`LLM_DESTINO_CLASSIFICACAO`). Sem
+            # fallback para reservas nem para outro provedor ativo.
+            if llm is not None:
+                cadeia_llm = [("injetado", llm)]
+            elif provedores:
+                cadeia_llm = [
+                    (str(n), fn) for n, fn in provedores
+                    if str(n).strip().lower() == LLM_DESTINO_CLASSIFICACAO
+                ][:1]
+            else:
+                cadeia_llm = [
+                    (nome, _fn_provedor(nome, lex, autorizacao))
+                    for nome in ordem_provedores()
+                    if nome == LLM_DESTINO_CLASSIFICACAO
+                    and chave_do_provedor(nome)]
+        else:
+            cadeia_llm = cadeia(llm=llm, provedores=provedores,
+                                reservas=reservas, lexico=lex,
+                                autorizacao=autorizacao)
+    for nome, fn in cadeia_llm:
         try:
             r = fn(mensagens)
         except Exception as e:

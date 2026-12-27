@@ -97,7 +97,7 @@ class TestReservaOptIn(unittest.TestCase):
             self.assertNotIn("venice", zi.provedores_disponiveis())
             chamadas = []
 
-            def transporte(url, headers, corpo, timeout):
+            def transporte(url, headers, corpo, timeout, **_k):
                 chamadas.append(url)
                 return (200, json.dumps({"choices": [{"message": {
                     "content": json.dumps(_dados("hora"))}}]}))
@@ -106,8 +106,10 @@ class TestReservaOptIn(unittest.TestCase):
             self.assertFalse(r["ok"])
             self.assertEqual(chamadas, [])
             self.assertEqual(zi.cadeia(), [])
-            r2 = zi.chamar_provedor("venice",
-                                    [{"role": "user", "content": "oi"}])
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="venice")
+            r2 = zi.chamar_provedor("venice", msgs, autorizacao=auth)
             self.assertFalse(r2["ok"])
             self.assertIn("desligada", r2["erro"])
         # opt-in explicito 1 + chave -> reserva entra por ultimo e e chamada
@@ -118,12 +120,15 @@ class TestReservaOptIn(unittest.TestCase):
             self.assertIn("venice", zi.provedores_disponiveis())
             chamadas = []
 
-            def transporte(url, headers, corpo, timeout):
+            def transporte(url, headers, corpo, timeout, **_k):
                 chamadas.append(url)
                 return (200, json.dumps({"choices": [{"message": {
                     "content": json.dumps(_dados("hora"))}}]}))
             with mock.patch.object(zi, "_http_post_json", transporte):
-                r = zi.interpretar("e aquilo de agora")
+                # v97: com intencao classificada (factual/busca) a cadeia
+                # segue para os provedores ativos; venice e a ultima.
+                r = zi.interpretar("quando comeca a copa",
+                                   usar_roteador=False)
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["fonte"], "venice")
             self.assertEqual(len(chamadas), 1)
@@ -132,8 +137,11 @@ class TestReservaOptIn(unittest.TestCase):
         with _Env(ZEUS_RESERVA_SEM_FILTRO="1"):
             self.assertNotIn("venice", zi.ordem_provedores())
             self.assertNotIn("venice", zi.provedores_disponiveis())
-            r2 = zi.chamar_provedor("venice",
-                                    [{"role": "user", "content": "oi"}])
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="venice")
+            r2 = zi.chamar_provedor("venice", msgs,
+                                    autorizacao=auth)
             self.assertFalse(r2["ok"])
             self.assertIn("VENICE_API_KEY ausente", r2["erro"])
 
@@ -154,21 +162,21 @@ class TestReservaOptIn(unittest.TestCase):
                 return (200, json.dumps({"choices": [{"message": {
                     "content": json.dumps(_dados("hora"))}}]}))
             self.assertEqual(zi.max_tokens_llm(), 400)
-            zi.chamar_provedor("venice", [{"role": "user",
-                                            "content": "oi"}],
-                               transporte=transporte)
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="venice")
+            zi.chamar_provedor("venice", msgs, transporte=transporte,
+                               autorizacao=auth)
             self.assertEqual(vistos[-1], 400)
             os.environ[zi.MAX_TOKENS_ENV] = "200"
             self.assertEqual(zi.max_tokens_llm(), 200)
-            zi.chamar_provedor("venice", [{"role": "user",
-                                            "content": "oi"}],
-                               transporte=transporte)
+            zi.chamar_provedor("venice", msgs, transporte=transporte,
+                               autorizacao=auth)
             self.assertEqual(vistos[-1], 200)
             os.environ[zi.MAX_TOKENS_ENV] = "99999"
             self.assertEqual(zi.max_tokens_llm(), zi.MAX_TOKENS_TETO)
-            zi.chamar_provedor("venice", [{"role": "user",
-                                            "content": "oi"}],
-                               transporte=transporte)
+            zi.chamar_provedor("venice", msgs, transporte=transporte,
+                               autorizacao=auth)
             self.assertEqual(vistos[-1], 512)
             os.environ[zi.MAX_TOKENS_ENV] = "abc"
             self.assertEqual(zi.max_tokens_llm(), 400)
@@ -184,9 +192,12 @@ class TestGuardrailTodosModelos(unittest.TestCase):
             def transporte(url, headers, corpo, timeout):
                 return (200, json.dumps({"choices": [{"message": {
                     "content": json.dumps(self._ruim())}}]}))
+            msgs = [{"role": "user", "content": "que horas"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="venice")
             r = zi.chamar_provedor(
-                "venice", [{"role": "user", "content": "que horas"}],
-                transporte=transporte)
+                "venice", msgs, transporte=transporte,
+                autorizacao=auth)
             self.assertFalse(r["ok"])
             self.assertIsNone(r["dados"])
             self.assertIn("saida invalida", r["erro"])
@@ -195,7 +206,7 @@ class TestGuardrailTodosModelos(unittest.TestCase):
         with _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO="1",
                   ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             r = zi.interpretar(
-                "e aquilo de agora",
+                "quando comeca a copa",
                 provedores=[("venice", lambda _m: {
                     "ok": True, "dados": self._ruim(), "erro": ""})])
             self.assertFalse(r["ok"])
@@ -206,7 +217,7 @@ class TestGuardrailTodosModelos(unittest.TestCase):
                 mock.patch.object(zi, "validar_resposta",
                                   return_value=(False, ["guardrail"])):
             r = zi.interpretar(
-                "e aquilo de agora",
+                "quando comeca a copa",
                 provedores=[("venice", lambda _m: {
                     "ok": True, "dados": _dados("hora"), "erro": ""})])
             self.assertFalse(r["ok"])
@@ -216,7 +227,7 @@ class TestGuardrailTodosModelos(unittest.TestCase):
         ruim = _dados("clima", 0.9, 0.1, entidades={"lugar": "marte"})
         with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             r = zi.interpretar(
-                "e aquilo de agora",
+                "quando comeca a copa",
                 provedores=[("venice", lambda _m: {
                     "ok": True, "dados": ruim, "erro": ""})])
         self.assertFalse(r["ok"])
@@ -226,7 +237,7 @@ class TestGuardrailTodosModelos(unittest.TestCase):
         with _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO="1",
                   ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             r = zi.interpretar(
-                "e aquilo de agora",
+                "quando comeca a copa",
                 provedores=[("venice", lambda _m: {
                     "ok": True, "dados": _dados("hora"), "erro": ""})])
             self.assertTrue(r["ok"], r)

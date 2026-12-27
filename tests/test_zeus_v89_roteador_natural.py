@@ -206,7 +206,7 @@ class TestCadeiaEHonestidade(unittest.TestCase):
         bom = lambda _m: {"ok": True, "dados": _dados("hora"), "erro": ""}
         for i, ruim in enumerate(invalidos):
             with self.subTest(caso=i):
-                r = zi.interpretar("e aquilo de agora",
+                r = zi.interpretar("quando comeca a copa",
                                    provedores=[("nvidia", ruim), ("groq", bom)])
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(r["fonte"], "groq")
@@ -226,14 +226,18 @@ class TestCadeiaEHonestidade(unittest.TestCase):
         antes = os.environ.get("GROQ_API_KEY")
         os.environ["GROQ_API_KEY"] = "gsk-teste-nao-vaza"
         try:
-            r = zi.chamar_provedor("groq", [{"role": "user", "content": "oi"}],
-                                   transporte=transporte_ok)
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="groq")
+            r = zi.chamar_provedor("groq", msgs,
+                                   transporte=transporte_ok,
+                                   autorizacao=auth)
             self.assertTrue(r["ok"])
             self.assertLessEqual(visto.get("timeout", 0) or 10, 10)
             self.assertNotIn("gsk-teste-nao-vaza", json.dumps(r))
             timeout_r = zi.chamar_provedor(
-                "groq", [{"role": "user", "content": "oi"}],
-                transporte=transporte_timeout)
+                "groq", msgs, transporte=transporte_timeout,
+                autorizacao=auth)
             self.assertFalse(timeout_r["ok"])
             self.assertIn("TimeoutError", timeout_r["erro"])
             self.assertNotIn("gsk-teste-nao-vaza", json.dumps(timeout_r))
