@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-105911-2A92",
+  "criado_em": "2026-12-27T10:59:11-03:00",
+  "criado_ts": 1798379951.2161784,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NEARUSDT #879 1798379951",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NEARUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NEARUSDT (armar plano na zona atual): BUY AVAXUSDT preco_demo 5.76 zona 5.77243-5.79557 dist +0.22% | SELL WETUSDT preco_demo 0.03576 zona ",
+  "dados": {
+    "preco": null,
+    "simbolo": "NEARUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NEARUSDT (armar plano na zona atual): BUY AVAXUSDT preco_demo 5.76 zona 5.77243-5.79557 dist +0.22% | SELL WETUSDT preco_demo 0.03576 zona 0.0361276-0.0362724 dist +1.03% | SELL ETHUSDT preco_demo 1585.29 zona 1574.35-1580.65 dist +0.29%",
+    "job_id": "PLANO-NEARUSDT-1798379930",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798379951,
+    "seq": 879
+  },
+  "chave_decisao": "dedupe:nao_execucao:NEARUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
