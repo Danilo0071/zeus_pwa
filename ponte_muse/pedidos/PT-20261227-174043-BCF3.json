@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-174043-BCF3",
+  "criado_em": "2026-12-27T17:40:43-03:00",
+  "criado_ts": 1798404043.8593876,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao CATIUSDT #976 1798404043",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, CATIUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL CATIUSDT preco_demo 0.04504 zona 0.0443112-0.0444888 dist +1.24% | BUY DOGEUSDT preco_demo 0.04888 zona 0.048902-0.049098 dist +0.05%",
+  "dados": {
+    "preco": null,
+    "simbolo": "CATIUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL CATIUSDT preco_demo 0.04504 zona 0.0443112-0.0444888 dist +1.24% | BUY DOGEUSDT preco_demo 0.04888 zona 0.048902-0.049098 dist +0.05%",
+    "job_id": "PLANO-CATIUSDT-1798404023",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798404043,
+    "seq": 976
+  },
+  "chave_decisao": "dedupe:nao_execucao:CATIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
