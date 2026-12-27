@@ -1191,12 +1191,14 @@ def _resolver_clarificacao_bot(texto, estado, interp):
     # v87b: cadeia NVIDIA -> proximas LLMs (env) -> busca na web.
     # `chamar_nvidia_estruturado` so existe quando alguem injeta (testes/
     # app); sem ele a cadeia usa as chaves do ambiente.
+    # v99: rota rapida local desligada na producao (mesma razao do app:
+    # decidia antes da LLM e cortava a busca na web).
     r = _ZI.interpretar(
         texto, contexto=_contexto_bot(estado),
         llm=_d("chamar_nvidia_estruturado"),
         reservas=_reservas_interpretacao(), memoria=_MemoriaB2(),
         canal="telegram", aprender_em=_MemoriaB2(),
-        buscar=_d("buscar_web"))
+        buscar=_d("buscar_web"), usar_roteador=False)
     if not r.get("ok"):
         return _ZI.sem_llm()
     if r.get("resposta"):
