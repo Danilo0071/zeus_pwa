@@ -96,3 +96,5 @@ class TestProducaoSemRotaRapida(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+# v99.1: dispara CI no head final apos isolar o legado no conftest.
