@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261227-171354-4268",
+  "criado_em": "2026-12-27T17:13:54-03:00",
+  "criado_ts": 1798402434.4593315,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida SOLUSDT #968 1798402434",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, SOLUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido -0.3242); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "LONG",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido -0.3242); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -0.3242312,
+    "preco_saida": 60.9,
+    "qtd": 4.84,
+    "evento": "saida",
+    "ts": 1798402434,
+    "seq": 968
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
