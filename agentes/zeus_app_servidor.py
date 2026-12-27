@@ -2266,13 +2266,15 @@ _ZE_ESTADO_SERVIDOR = {}
 try:
     from zeus_interpretacao_llm import (
         interpretar as _zi_interpretar, decidir as _zi_decidir,
+        decidir_validado as _zi_decidir_validado,
         sem_llm as _zi_sem_llm, frase_pergunta as _zi_frase_pergunta,
         VERSAO as _ZI_VERSAO)
     _ZI_OK = True
 except Exception:
     _ZI_OK = False
     _ZI_VERSAO = ""
-    _zi_interpretar = _zi_decidir = _zi_sem_llm = _zi_frase_pergunta = None
+    _zi_interpretar = _zi_decidir = _zi_decidir_validado = None
+    _zi_sem_llm = _zi_frase_pergunta = None
 
 
 def _interpretacao_v87(t, contexto=None):
@@ -2318,8 +2320,11 @@ def _interpretacao_v87(t, contexto=None):
                 "fonte_entendimento": "v87_busca"}
     dados = r.get("dados") or {}
     try:
-        pol = _zi_decidir(dados)
+        pol = ((_zi_decidir_validado or _zi_decidir)(dados)
+               if (_zi_decidir_validado or _zi_decidir) else None)
     except Exception:
+        return None
+    if not isinstance(pol, dict):
         return None
     ent = dados.get("entidades") if isinstance(dados.get("entidades"), dict) else {}
     ent = dict(ent)

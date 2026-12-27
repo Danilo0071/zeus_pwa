@@ -1202,7 +1202,9 @@ def _resolver_clarificacao_bot(texto, estado, interp):
     if r.get("resposta"):
         return r["resposta"]
     dados = r.get("dados") or {}
-    pol = _ZI.decidir(dados)
+    # v90: validacao obrigatoria antes de decidir (pergunta se invalida)
+    decidir = (getattr(_ZI, "decidir_validado", None) or _ZI.decidir)
+    pol = decidir(dados)
     if pol["acao"] == "perguntar":
         return pol["frase"]
     if pol["acao"] == "confirmar":
