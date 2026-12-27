@@ -471,22 +471,19 @@ def reserva_sem_filtro_ligada():
 def ordem_provedores():
     """Ordem configurada em ZEUS_LLM_ORDEM, com default razoavel.
 
-    A reserva sem filtro fica FORA de ORDEM_PADRAO e so entra por ultimo
-    com opt-in explicito ZEUS_RESERVA_SEM_FILTRO=1. A chave VENICE_API_KEY
-    e conferida em provedores_disponiveis/chamar_provedor: sem chave, nada
-    e chamado.
+    v94 (revisao do Toqi): `venice` NUNCA fica na ordem, nem quando
+    ZEUS_LLM_ORDEM custom traz `venice` no meio. Ele e retirado da lista
+    e so e anexado por ULTIMO quando ha opt-in explicito
+    ZEUS_RESERVA_SEM_FILTRO=1 E VENICE_API_KEY no ambiente. Sem os dois,
+    nada e chamado e nao ha gasto.
     """
     bruto = os.getenv("ZEUS_LLM_ORDEM", "").strip()
     nomes = [x.strip().lower() for x in (bruto or ",".join(ORDEM_PADRAO)).split(",")
              if x.strip()]
-    nomes = [n for n in nomes if n in PROVEDORES]
-    if reserva_sem_filtro_ligada():
-        # Opt-in explicito: sem ZEUS_LLM_ORDEM, a reserva entra por ultimo.
-        if not bruto:
-            nomes = [n for n in nomes if n not in SEM_FILTRO] + [
-                n for n in SEM_FILTRO if n not in nomes]
-    else:
-        nomes = [n for n in nomes if n not in SEM_FILTRO]
+    nomes = [n for n in nomes
+             if n in PROVEDORES and n not in SEM_FILTRO]
+    if reserva_sem_filtro_ligada() and chave_do_provedor("venice"):
+        nomes = nomes + ["venice"]
     return nomes or [n for n in ORDEM_PADRAO if n not in SEM_FILTRO]
 
 
@@ -505,6 +502,16 @@ def chamar_provedor(nome, mensagens, transporte=None,
     if cfg.get("sem_filtro") and not reserva_sem_filtro_ligada():
         return {"ok": False, "dados": None,
                 "erro": "reserva sem filtro desligada (ZEUS_RESERVA_SEM_FILTRO=0)"}
+    texto_acao = ""
+    if isinstance(mensagens, list):
+        for m in reversed(mensagens):
+            if isinstance(m, dict) and m.get("content"):
+                texto_acao = str(m.get("content"))
+                break
+    permitido, motivo = politica_acao("llm", texto=texto_acao,
+                                      lexico=lexico)
+    if not permitido:
+        return {"ok": False, "dados": None, "erro": "sem politica: " + motivo}
     chave = chave_do_provedor(nome)
     if not chave:
         return {"ok": False, "dados": None,
@@ -820,11 +827,38 @@ def bytes_legivel(obj):
     return len(json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
 
-def _ler_exemplos(adaptador):
+# v94 (Toqi): o contrato antigo do adaptador era so ler/salvar o
+# container inteiro. Isso NAO da CAS distribuido. Se o adaptador oferecer
+# ler_com_versao(chave) -> (dados, versao) e salvar_se_versao(chave, obj,
+# versao) -> True/False (False = conflito), usamos CAS real com retry.
+# Sem esses dois metodos, vale so a trava local de processo (RLock), que
+# NAO protege contra outro processo: dois processos ainda podem perder
+# atualizacao. Nunca chamar a trava local de CAS.
+_SEM_VERSAO = object()
+
+
+def _tem_cas(adaptador):
+    return (callable(getattr(adaptador, "ler_com_versao", None))
+            and callable(getattr(adaptador, "salvar_se_versao", None)))
+
+
+def _ler_b2(adaptador):
+    """(container, versao). versao=_SEM_VERSAO quando nao ha CAS real."""
+    if _tem_cas(adaptador):
+        try:
+            dados, versao = adaptador.ler_com_versao(CHAVE_B2)
+        except Exception:
+            return {}, _SEM_VERSAO
+        return (dict(dados) if isinstance(dados, dict) else {}), versao
     try:
         dados = adaptador.ler(CHAVE_B2) or {}
     except Exception:
-        return []
+        return {}, _SEM_VERSAO
+    return (dict(dados) if isinstance(dados, dict) else {}), _SEM_VERSAO
+
+
+def _ler_exemplos(adaptador):
+    dados, _versao = _ler_b2(adaptador)
     itens = dados.get("exemplos") if isinstance(dados, dict) else []
     return [x for x in (itens or []) if isinstance(x, dict)]
 
@@ -883,7 +917,9 @@ def _aplicar_teto(itens, uso=None, proteger=None):
     return itens
 
 
-def _salvar_exemplos(adaptador, itens, uso=None, proteger=None):
+def _salvar_exemplos(adaptador, itens, uso=None, proteger=None,
+                     versao=_SEM_VERSAO):
+    """Grava o container. Com versao de CAS real, False = conflito."""
     try:
         if uso is None:
             uso = _uso_pendente(adaptador)
@@ -896,6 +932,9 @@ def _salvar_exemplos(adaptador, itens, uso=None, proteger=None):
                      "v": VERSAO_REGISTRO}
         if uso_limpo:
             container["uso"] = uso_limpo
+        if versao is not _SEM_VERSAO and _tem_cas(adaptador):
+            return bool(adaptador.salvar_se_versao(CHAVE_B2, container,
+                                                   versao))
         return bool(adaptador.salvar(CHAVE_B2, container))
     except Exception:
         return False
@@ -966,6 +1005,9 @@ def aprender(adaptador, texto, dados, canal="telegram",
     if adaptador is None or not texto or not pode_gravar(
             dados, texto, candidatos=candidatos):
         return False
+    permitido, _motivo = politica_acao("b2_gravar", dados=dados)
+    if not permitido:
+        return False
     escopo = _escopo(principal, canal)
     legivel = exemplo_legivel(texto, dados, canal=escopo[1],
                               principal=escopo[0], agora=agora,
@@ -977,16 +1019,20 @@ def aprender(adaptador, texto, dados, canal="telegram",
         nova_conf = float(dados.get("confianca") or 0)
     except Exception:
         nova_conf = 0.0
-    # v91: sob trava, relê o container fresco a cada tentativa (CAS
-    # otimista): nunca grava em cima de um snapshot antigo que apagaria
-    # licao recem-aprendida. O uso pendente e mesclado e limpo so depois
-    # de a gravacao ser conferida.
-    with _TRAVA_B2:
-        for _tentativa in range(3):
+    # v94: trava local de processo (RLock). Com adaptador que tenha CAS
+    # real (ler_com_versao/salvar_se_versao), conflito de versao faz
+    # retry relendo o container fresco; sem CAS real, vale so a trava
+    # local e outro processo ainda pode perder atualizacao (limitacao
+    # documentada, nao chamar de CAS distribuido).
+    with _TRAVA_B2_LOCAL:
+        for _tentativa in range(5):
+            dados_b2, versao = _ler_b2(adaptador)
             uso = _uso_pendente(adaptador)
             item = dict(item)
             itens, antiga_chave, substituiu, descartar = [], "", False, False
-            for x in _ler_exemplos(adaptador):
+            for x in (dados_b2.get("exemplos") or []):
+                if not isinstance(x, dict):
+                    continue
                 leg = descompactar(x)
                 if not _mesmo_escopo(leg, escopo[0], escopo[1]):
                     itens.append(x)
@@ -1025,7 +1071,9 @@ def aprender(adaptador, texto, dados, canal="telegram",
                                    "t": int(float(agora or time.time()))}
             itens.append(item)
             if not _salvar_exemplos(adaptador, itens, uso=uso,
-                                    proteger=nova_chave):
+                                    proteger=nova_chave, versao=versao):
+                if versao is not _SEM_VERSAO:
+                    continue  # conflito de versao: relê e tenta de novo
                 return False
             guardados = _ler_exemplos(adaptador)
             if any(descompactar(x).get("texto") == item["f"]
@@ -1047,51 +1095,59 @@ def corrigir(adaptador, texto_antigo, texto_novo, dados,
         return False
     alvo = _norm(texto_antigo)
     escopo = _escopo(principal, canal)
-    with _TRAVA_B2:
-        itens, origem, derrubar = [], "", set()
-        for item in _ler_exemplos(adaptador):
-            leg = descompactar(item)
-            if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+    with _TRAVA_B2_LOCAL:
+        for _tentativa in range(5):
+            dados_b2, versao = _ler_b2(adaptador)
+            itens, origem, derrubar = [], "", set()
+            for item in (dados_b2.get("exemplos") or []):
+                if not isinstance(item, dict):
+                    continue
+                leg = descompactar(item)
+                if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+                    itens.append(item)
+                    continue
+                if alvo and (_norm(leg.get("texto")) == alvo
+                             or _sim(leg.get("texto") or "", texto_antigo) >= 0.75):
+                    chave = str(leg.get("chave") or "")
+                    origem = chave or str(leg.get("origem") or "")
+                    if chave:
+                        derrubar.add(chave)
+                    if leg.get("origem"):
+                        derrubar.add(str(leg["origem"]))
+                    continue  # substituido
                 itens.append(item)
-                continue
-            if alvo and (_norm(leg.get("texto")) == alvo
-                         or _sim(leg.get("texto") or "", texto_antigo) >= 0.75):
-                chave = str(leg.get("chave") or "")
-                origem = chave or str(leg.get("origem") or "")
-                if chave:
-                    derrubar.add(chave)
-                if leg.get("origem"):
-                    derrubar.add(str(leg["origem"]))
-                continue  # substituido
-            itens.append(item)
-        # Correcao encadeada: registro do mesmo escopo que aponta para o
-        # id derrubado tambem sai (invalidacao pelo id de origem).
-        if derrubar:
-            itens = [x for x in itens
-                     if not (_mesmo_escopo(descompactar(x), escopo[0],
-                                           escopo[1])
-                             and (str(descompactar(x).get("chave") or "")
-                                  in derrubar
-                                  or str(descompactar(x).get("origem") or "")
-                                  in derrubar))]
-        legivel = exemplo_legivel(texto_novo, dados, canal=escopo[1],
-                                  principal=escopo[0], agora=agora,
-                                  origem=origem or _chave_exemplo(
-                                      texto_antigo)[:12])
-        legivel["chave"] = _chave_exemplo(texto_novo)
-        novo_item = compactar(legivel)
-        itens.append(novo_item)
-        if not _salvar_exemplos(adaptador, itens,
-                                proteger=_chave_exemplo(texto_novo)):
-            return False
-        guardados = [descompactar(x) for x in _ler_exemplos(adaptador)
-                     if _mesmo_escopo(descompactar(x), escopo[0], escopo[1])]
-        ok = any(x.get("texto") == novo_item["f"]
-                 for x in guardados) and not any(
-            alvo and _norm(x.get("texto")) == alvo for x in guardados)
-        if ok:
-            _limpar_pendente(adaptador)
-        return ok
+            # Correcao encadeada: registro do mesmo escopo que aponta para o
+            # id derrubado tambem sai (invalidacao pelo id de origem).
+            if derrubar:
+                itens = [x for x in itens
+                         if not (_mesmo_escopo(descompactar(x), escopo[0],
+                                               escopo[1])
+                                 and (str(descompactar(x).get("chave") or "")
+                                      in derrubar
+                                      or str(descompactar(x).get("origem") or "")
+                                      in derrubar))]
+            legivel = exemplo_legivel(texto_novo, dados, canal=escopo[1],
+                                      principal=escopo[0], agora=agora,
+                                      origem=origem or _chave_exemplo(
+                                          texto_antigo)[:12])
+            legivel["chave"] = _chave_exemplo(texto_novo)
+            novo_item = compactar(legivel)
+            itens.append(novo_item)
+            if not _salvar_exemplos(adaptador, itens,
+                                    proteger=_chave_exemplo(texto_novo),
+                                    versao=versao):
+                if versao is not _SEM_VERSAO:
+                    continue  # conflito de versao: relê e tenta de novo
+                return False
+            guardados = [descompactar(x) for x in _ler_exemplos(adaptador)
+                         if _mesmo_escopo(descompactar(x), escopo[0], escopo[1])]
+            ok = any(x.get("texto") == novo_item["f"]
+                     for x in guardados) and not any(
+                alvo and _norm(x.get("texto")) == alvo for x in guardados)
+            if ok:
+                _limpar_pendente(adaptador)
+                return True
+        return False
 
 
 def reusar(adaptador, texto, agora=None, principal="danilo",
@@ -1128,10 +1184,13 @@ def reusar(adaptador, texto, agora=None, principal="danilo",
 # de uso fica num buffer em memoria por adaptador e e gravado agrupado
 # (flush) so quando junta USO_FLUSH_A_CADA usos ou ao gravar licao. O
 # flush le o container FRESCO e altera SO a chave "uso": "exemplos"
-# nunca e tocado por gravacao de uso. Gravacao de licao roda sob a
-# mesma trava e relê o container fresco (CAS otimista com conferencia).
+# nunca e tocado por gravacao de uso.
+# v94 (Toqi): _TRAVA_B2_LOCAL e uma trava LOCAL DE PROCESSO (RLock) para
+# threads deste processo. NAO e CAS distribuido. Com adaptador que tenha
+# ler_com_versao/salvar_se_versao ha CAS real com retry; sem isso, dois
+# processos ainda podem perder atualizacao.
 USO_FLUSH_A_CADA = 20
-_TRAVA_B2 = threading.RLock()
+_TRAVA_B2_LOCAL = threading.RLock()
 _USO_PENDENTE = {}
 
 
@@ -1168,7 +1227,7 @@ def _registrar_uso(adaptador, chave, agora=None):
     if adaptador is None or not chave:
         return
     try:
-        with _TRAVA_B2:
+        with _TRAVA_B2_LOCAL:
             pend = _estado_pendente(adaptador)
             reg = pend.get(chave) if isinstance(pend.get(chave), dict) else {}
             pend[chave] = {"n": int(reg.get("n") or 0) + 1,
@@ -1182,41 +1241,51 @@ def _registrar_uso(adaptador, chave, agora=None):
 
 
 def _flush_uso(adaptador):
-    """Grava o uso agrupado sem perder exemplos (le o container fresco)."""
+    """Grava o uso agrupado sem perder exemplos (le o container fresco).
+
+    Com CAS real no adaptador, conflito de versao faz retry; sem CAS,
+    usa a trava local de processo e um unico salvar.
+    """
     if adaptador is None:
         return False
-    with _TRAVA_B2:
+    with _TRAVA_B2_LOCAL:
         pend = _estado_pendente(adaptador)
         if not pend:
             return True
-        try:
-            dados = adaptador.ler(CHAVE_B2) or {}
-        except Exception:
-            return False
-        if not isinstance(dados, dict):
-            return False
-        uso = (dict(dados.get("uso"))
-               if isinstance(dados.get("uso"), dict) else {})
-        contados = []
-        for chave, reg_p in list(pend.items()):
-            if not isinstance(reg_p, dict):
-                continue
-            reg = uso.get(chave) if isinstance(uso.get(chave), dict) else {}
-            uso[chave] = {
-                "n": int(reg.get("n") or 0) + int(reg_p.get("n") or 0),
-                "t": max(int(reg.get("t") or 0), int(reg_p.get("t") or 0))}
-            contados.append(chave)
-        # Copia o container fresco inteiro: "exemplos" fica EXATAMENTE
-        # como esta no B2 agora; uso nunca apaga licao.
-        novos = dict(dados)
-        novos["uso"] = uso
-        try:
-            ok = bool(adaptador.salvar(CHAVE_B2, novos))
-        except Exception:
-            return False
-        if ok:
-            _limpar_pendente(adaptador, contados)
-        return ok
+        for _tentativa in range(3):
+            dados, versao = _ler_b2(adaptador)
+            if not isinstance(dados, dict):
+                return False
+            uso = (dict(dados.get("uso"))
+                   if isinstance(dados.get("uso"), dict) else {})
+            contados = []
+            for chave, reg_p in list(pend.items()):
+                if not isinstance(reg_p, dict):
+                    continue
+                reg = uso.get(chave) if isinstance(uso.get(chave), dict) else {}
+                uso[chave] = {
+                    "n": int(reg.get("n") or 0) + int(reg_p.get("n") or 0),
+                    "t": max(int(reg.get("t") or 0), int(reg_p.get("t") or 0))}
+                contados.append(chave)
+            # Copia o container fresco inteiro: "exemplos" fica EXATAMENTE
+            # como esta no B2 agora; uso nunca apaga licao.
+            novos = dict(dados)
+            novos["uso"] = uso
+            try:
+                if versao is not _SEM_VERSAO and _tem_cas(adaptador):
+                    ok = bool(adaptador.salvar_se_versao(CHAVE_B2, novos,
+                                                         versao))
+                else:
+                    ok = bool(adaptador.salvar(CHAVE_B2, novos))
+            except Exception:
+                return False
+            if ok:
+                _limpar_pendente(adaptador, contados)
+                return True
+            if versao is _SEM_VERSAO:
+                return False
+            # conflito de versao no CAS: relê e tenta de novo
+        return False
 
 
 def cache_busca_ler(adaptador, consulta, agora=None):
@@ -1350,6 +1419,52 @@ def resposta_busca(dados, achados, fonte="busca web"):
 # confianca + coerencia da margem) e com proveniencia marcada.
 LIMIAR_ROTA = 0.62
 
+# v94 (Toqi): gate deterministico unico de POLITICA DE ACAO, no limite de
+# execucao. E independente de validar_resposta (schema/entidades) e de
+# decidir_validado (confianca). Nao chama rede nem LLM e nao depende de
+# estado: a mesma entrada da sempre a mesma resposta. Toda acao (B2,
+# cache, rota, LLM inclusive Venice, busca e resposta) passa por aqui
+# ANTES de acontecer. Acao ou intencao fora da tabela nunca passa.
+POLITICA_VERSAO = "v94"
+POLITICA_ACOES = {
+    "b2_reusar": tuple(x for x in INTENCOES
+                       if x not in ("busca", "pesquisa_local")),
+    "b2_gravar": tuple(x for x in INTENCOES
+                       if x not in LEITURA and x not in SENSIVEIS),
+    "cache_ler": ("busca", "pesquisa_local", "clima", "noticia",
+                  "conversa"),
+    "cache_gravar": ("busca", "pesquisa_local", "clima", "noticia"),
+    "rota_rapida": INTENCOES,
+    "llm": INTENCOES,
+    "busca": ("busca", "pesquisa_local", "clima", "noticia",
+              "conversa"),
+    "responder": INTENCOES,
+}
+
+
+def politica_acao(acao, dados=None, texto="", lexico=None):
+    """Gate deterministico de politica. Devolve (permitido, motivo).
+
+    Sem entrada em POLITICA_ACOES, ou intencao fora da politica daquela
+    acao, a resposta e (False, motivo) e a acao nao acontece. Se `dados`
+    nao vier, exige texto util (chamada antes da LLM/busca/B2).
+    """
+    nome = str(acao or "").strip().lower()
+    if nome not in POLITICA_ACOES:
+        return False, "acao sem politica: %s" % (nome or "?")
+    if dados is not None:
+        if not isinstance(dados, dict):
+            return False, "dados de acao invalidos"
+        intencao = str(dados.get("intencao") or "").strip()
+        permitidas = POLITICA_ACOES[nome]
+        if not intencao or intencao not in permitidas:
+            return False, ("intencao sem politica para %s: %s"
+                           % (nome, intencao or "?"))
+        return True, "ok"
+    if not _norm(texto):
+        return False, "acao %s sem texto" % nome
+    return True, "ok"
+
 
 def _margem_segunda(dados):
     segunda = _segunda_real(dados)
@@ -1398,6 +1513,14 @@ def decidir_validado(dados, lexico=None):
                 "frase": frase_pergunta(dados if isinstance(dados, dict)
                                         else {}),
                 "motivo": "resposta invalida", "erros": erros}
+    # v94: segundo portao de politica no limite de execucao. Mesmo que
+    # algum chamador pule interpretar(), decidir_validado nunca manda
+    # executar acao sem politica.
+    permitido, motivo_pol = politica_acao("responder", dados=dados,
+                                           lexico=lexico)
+    if not permitido:
+        return {"acao": "perguntar", "frase": frase_pergunta(dados),
+                "motivo": "sem politica: " + motivo_pol, "erros": []}
     dados = dict(dados)
     intencao = str(dados.get("intencao") or "clarificacao")
     try:
@@ -1444,6 +1567,9 @@ def _resultado_validado(fonte, dados, lex, proveniencia, **extra):
     ok, erros = validar_resposta(dados, lex, fonte=fonte)
     if not ok:
         return None, list(erros)
+    permitido, motivo = politica_acao("responder", dados=dados, lexico=lex)
+    if not permitido:
+        return None, ["sem politica: " + motivo]
     saida = {"ok": True, "fonte": fonte, "dados": dados,
              "erros": erros_extra, "proveniencia": proveniencia,
              "validado": True}
@@ -1467,17 +1593,22 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
     if not n:
         return {"ok": False, "fonte": "", "dados": None,
                 "proveniencia": "nenhuma", "erros": ["frase vazia"]}
+    # 0) gate unico de politica: toda acao abaixo depende dele.
+    erros = []
     # 1) memoria primeiro (sem LLM)
-    achado = reusar(memoria, texto, agora, principal=principal,
-                    canal=canal)
-    if achado:
-        saida, _er = _resultado_validado("b2", achado, lex, "memoria")
-        if saida:
-            return saida
+    if politica_acao("b2_reusar", texto=texto, lexico=lex)[0]:
+        achado = reusar(memoria, texto, agora, principal=principal,
+                        canal=canal)
+        if achado:
+            saida, _er = _resultado_validado("b2", achado, lex, "memoria")
+            if saida:
+                return saida
+    else:
+        erros.append("b2_reusar: sem politica")
     consulta = str(texto or "").strip()[:160]
     factual = pedido_factual(texto, lex)
     # 2) cache factual antes de decidir (sem LLM)
-    if factual:
+    if factual and politica_acao("cache_ler", texto=texto, lexico=lex)[0]:
         recente = cache_busca_ler(memoria, consulta, agora)
         if recente:
             url = _url_do_achado(recente["achados"])
@@ -1491,10 +1622,13 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                                         recente.get("fonte")))
             if saida:
                 return saida
+    elif factual:
+        erros.append("cache_ler: sem politica")
     # 3) rota rapida local (sem LLM). Guarda diagnostico para conferir
     #    discordancia caso a rota nao tenha decidido.
     diag_rota = {}
-    if usar_roteador and provedores is None and _rotar_detalhado is not None:
+    if (usar_roteador and provedores is None and _rotar_detalhado is not None
+            and politica_acao("rota_rapida", texto=texto, lexico=lex)[0]):
         try:
             res_rota = _rotar_detalhado(texto, lex)
         except Exception:
@@ -1507,11 +1641,16 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                     roteador=diag_rota, sem_llm=True)
                 if saida:
                     return saida
+    elif usar_roteador and provedores is None and _rotar_detalhado is not None:
+        erros.append("rota_rapida: sem politica")
     # 4) LLM (NVIDIA primeiro; reservas; sem filtro por ultimo se ligado)
     mensagens = montar_prompt(texto, contexto, lex)
-    erros = []
-    for nome, fn in cadeia(llm=llm, provedores=provedores,
-                           reservas=reservas, lexico=lex):
+    llm_permitido = politica_acao("llm", texto=texto, lexico=lex)[0]
+    if not llm_permitido:
+        erros.append("llm: sem politica")
+    for nome, fn in (cadeia(llm=llm, provedores=provedores,
+                            reservas=reservas, lexico=lex)
+                     if llm_permitido else []):
         try:
             r = fn(mensagens)
         except Exception as e:
@@ -1547,7 +1686,10 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
             saida, _er = _resultado_validado(nome, dados, lex, "llm",
                                              erros=erros)
             if not saida:
-                erros.append("%s: resposta sem validacao" % nome)
+                if _er and any("sem politica" in str(e) for e in _er):
+                    erros.append("%s: %s" % (nome, "; ".join(_er[:2])))
+                else:
+                    erros.append("%s: resposta sem validacao" % nome)
                 continue
             if aprender_em is not None:
                 try:
@@ -1569,7 +1711,8 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
             return saida
         erros.append("%s: %s" % (nome, "; ".join(e[:2]) or "saida invalida"))
     # 5) nenhuma LLM respondeu: busca web SO para pedido factual claro.
-    if buscar is not None and factual:
+    busca_permitida = politica_acao("busca", texto=texto, lexico=lex)[0]
+    if buscar is not None and factual and busca_permitida:
         try:
             r = buscar(consulta)
         except Exception as e:
@@ -1584,7 +1727,8 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                 answer_only=True, url=url,
                 resposta=resposta_busca(dados, achados, fonte))
             if saida:
-                if memoria is not None:
+                if memoria is not None and politica_acao(
+                        "cache_gravar", dados=dados, lexico=lex)[0]:
                     try:
                         cache_busca_salvar(memoria, consulta, achados,
                                            fonte, agora)
@@ -1592,6 +1736,8 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                         pass
                 return saida
         erros.append("busca sem achado util")
+    elif buscar is not None and factual:
+        erros.append("busca: sem politica")
     return {"ok": False, "fonte": "", "dados": None,
             "proveniencia": "nenhuma", "erros": erros}
 

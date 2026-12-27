@@ -330,9 +330,13 @@ class TestReservaLivre(unittest.TestCase):
             self._restaurar(antes)
 
     def test_ordem_configuravel_e_desligar_reserva(self):
+        # v94: venice sai da ordem custom; so e anexado por ultimo com
+        # opt-in=1 E chave presente.
         antes = self._env(ZEUS_LLM_ORDEM="nvidia, venice, xpto",
                           ZEUS_RESERVA_SEM_FILTRO="1")
         try:
+            self.assertEqual(zi.ordem_provedores(), ["nvidia"])
+            os.environ["VENICE_API_KEY"] = "vk"
             self.assertEqual(zi.ordem_provedores(), ["nvidia", "venice"])
             os.environ["ZEUS_RESERVA_SEM_FILTRO"] = "0"
             self.assertEqual(zi.ordem_provedores(), ["nvidia"])

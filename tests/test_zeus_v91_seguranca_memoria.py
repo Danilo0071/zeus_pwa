@@ -125,9 +125,10 @@ class TestReservaOptIn(unittest.TestCase):
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["fonte"], "venice")
             self.assertEqual(len(chamadas), 1)
-        # opt-in 1 sem chave: nao e disponivel e nao chama
+        # v94: opt-in 1 sem chave: venice nem entra na ordem, nao e
+        # disponivel e nao chama (anexado so com opt-in E chave)
         with _Env(ZEUS_RESERVA_SEM_FILTRO="1"):
-            self.assertIn("venice", zi.ordem_provedores())
+            self.assertNotIn("venice", zi.ordem_provedores())
             self.assertNotIn("venice", zi.provedores_disponiveis())
             r2 = zi.chamar_provedor("venice",
                                     [{"role": "user", "content": "oi"}])
