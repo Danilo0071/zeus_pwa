@@ -426,29 +426,21 @@ PROVEDORES = {
                   "chave": "ANTHROPIC_API_KEY",
                   "modelo_env": "ANTHROPIC_MODEL",
                   "modelo": "claude-3-5-haiku-latest", "tipo": "anthropic"},
-    # v92: reserva SEM FILTRO (Venice Uncensored 1.2 via API), escolhida
-    # com numero na mao (dez/2026, comparativo no comentario abaixo):
-    # - venice-uncensored-1-2 (principal): US$0,10/1M entrada + US$0,45/1M
-    #   saida, contexto 128K, TTFT ~0,49 s, 122 tok/s. Em teste aberto:
-    #   93% dos pedidos sensiveis atendidos (JailbreakBench), 2% de recusa
-    #   falsa em pedido seguro, 0% em XSTest, habilidade 63%.
-    # - Hermes 4 405B (Nous): 33% atendido, 15% recusa falsa, 5% XSTest,
-    #   habilidade 67%, ~7,8 s por resposta, US$1/US$3 por 1M (OpenRouter/
-    #   Nebius) -> pior em liberdade e recusa, 5x mais caro e 2x mais lento.
-    # - DeepSeek V4.1 Flash Uncensored 552B (Venice): 81% atendido e
-    #   habilidade 90%, porem ~21,8 s por resposta e US$0,33/US$1,32 por 1M
-    #   -> estoura o timeout curto de 10 s e custa ~3,3x mais.
-    # - Modelos locais (Gemma 4 31B/Qwen 4 35B-A3B/Qwen3.8 27B/Qwen3.5 9B
-    #   Heretic, gpt-oss 120B Derestricted) precisam de GPU/RAM local; o bot
-    #   roda em cloud sem GPU confirmada, entao ficam fora da API.
-    # Custo maximo por chamada: prompt ~1,2k tokens (US$0,00012) + saida
-    # limitada a 400 tokens (US$0,00018) = ~US$0,00030 (~R$0,0017).
-    # Modelo configuravel por VENICE_MODEL; reserva opcional do mesmo
-    # provedor por VENICE_MODEL_RESERVA (ex.: venice-uncensored,
-    # US$0,20/US$0,90 por 1M).
+    # v91/v93: reserva SEM FILTRO (Venice), FORA de ORDEM_PADRAO e OFF por
+    # padrao. So liga com opt-in explicito ZEUS_RESERVA_SEM_FILTRO=1 E com
+    # VENICE_API_KEY no ambiente. Sem opt-in ou sem chave, nada e chamado e
+    # nao ha gasto. O modelo e configuravel por VENICE_MODEL (default
+    # venice-uncensored, Mistral Small 24B: US$0,20/1M entrada + US$0,90/1M
+    # saida; contexto 128K) e a reserva opcional do mesmo provedor por
+    # VENICE_MODEL_RESERVA. Alternativa mais nova e mais barata, se o dono
+    # autorizar: glm-5-3-flash-uncensored (US$0,0825/US$0,275 por 1M, 1M de
+    # contexto). Custo maximo por chamada com o default: prompt ~1,2k
+    # tokens (US$0,00024) + saida limitada a 400 tokens (US$0,00036) =
+    # ~US$0,00060; com o limite de tokens configuravel (ZEUS_LLM_MAX_TOKENS,
+    # default 400, teto 512) o custo por chamada fica limitado.
     "venice": {"url": "https://api.venice.ai/api/v1/chat/completions",
                "chave": "VENICE_API_KEY", "modelo_env": "VENICE_MODEL",
-               "modelo": "venice-uncensored-1-2", "sem_filtro": True,
+               "modelo": "venice-uncensored", "sem_filtro": True,
                "modelo_reserva_env": "VENICE_MODEL_RESERVA"},
 }
 
@@ -467,22 +459,22 @@ def chave_do_provedor(nome):
 
 
 def reserva_sem_filtro_ligada():
-    """Reserva sem filtro ligada? Default 1 (opt-in do dono, v92).
+    """Reserva sem filtro ligada? Default 0 (v93: decisao da CEO).
 
-    O dono autorizou por escrito (rodada 4): default passa a 1. Desligar
-    exige ZEUS_RESERVA_SEM_FILTRO=0 (ou nao/false/off) ou remover
-    VENICE_API_KEY. Sem a chave, venice nao entra na ordem e nada e chamado.
+    SO ZEUS_RESERVA_SEM_FILTRO=1 liga. Ter VENICE_API_KEY no ambiente NAO
+    liga sozinha e nao gera gasto. Sem opt-in ou sem chave, venice nao
+    entra na ordem e nada e chamado.
     """
-    valor = os.getenv("ZEUS_RESERVA_SEM_FILTRO", "1").strip().lower()
-    return valor not in ("0", "nao", "false", "off")
+    return os.getenv("ZEUS_RESERVA_SEM_FILTRO", "0").strip().lower() == "1"
 
 
 def ordem_provedores():
     """Ordem configurada em ZEUS_LLM_ORDEM, com default razoavel.
 
-    A reserva sem filtro fica FORA de ORDEM_PADRAO e entra por ultimo
-    quando ligada (default 1, v92). A chave VENICE_API_KEY e conferida em
-    provedores_disponiveis/chamar_provedor: sem chave, nada e chamado.
+    A reserva sem filtro fica FORA de ORDEM_PADRAO e so entra por ultimo
+    com opt-in explicito ZEUS_RESERVA_SEM_FILTRO=1. A chave VENICE_API_KEY
+    e conferida em provedores_disponiveis/chamar_provedor: sem chave, nada
+    e chamado.
     """
     bruto = os.getenv("ZEUS_LLM_ORDEM", "").strip()
     nomes = [x.strip().lower() for x in (bruto or ",".join(ORDEM_PADRAO)).split(",")

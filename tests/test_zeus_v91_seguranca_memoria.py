@@ -88,9 +88,29 @@ class _Env:
 
 
 class TestReservaOptIn(unittest.TestCase):
-    def test_default_ligado_com_chave_chama_e_sem_chave_nao_chama(self):
-        # v92: default 1 (opt-in do dono) + chave -> reserva entra e e chamada
+    def test_default_0_com_chave_nao_chama_e_opt_in_1_chama(self):
+        # v93: default 0. Chave presente SEM opt-in nao entra e nao chama.
         with _Env(VENICE_API_KEY="vk-presente"):
+            self.assertFalse(zi.reserva_sem_filtro_ligada())
+            self.assertNotIn("venice", zi.ordem_provedores())
+            self.assertNotIn("venice", zi.provedores_disponiveis())
+            chamadas = []
+
+            def transporte(url, headers, corpo, timeout):
+                chamadas.append(url)
+                return (200, json.dumps({"choices": [{"message": {
+                    "content": json.dumps(_dados("hora"))}}]}))
+            with mock.patch.object(zi, "_http_post_json", transporte):
+                r = zi.interpretar("e aquilo de agora")
+            self.assertFalse(r["ok"])
+            self.assertEqual(chamadas, [])
+            self.assertEqual(zi.cadeia(), [])
+            r2 = zi.chamar_provedor("venice",
+                                    [{"role": "user", "content": "oi"}])
+            self.assertFalse(r2["ok"])
+            self.assertIn("desligada", r2["erro"])
+        # opt-in explicito 1 + chave -> reserva entra por ultimo e e chamada
+        with _Env(VENICE_API_KEY="vk-presente", ZEUS_RESERVA_SEM_FILTRO="1"):
             self.assertTrue(zi.reserva_sem_filtro_ligada())
             self.assertEqual(zi.ordem_provedores()[-1], "venice")
             self.assertIn("venice", zi.provedores_disponiveis())
@@ -105,39 +125,25 @@ class TestReservaOptIn(unittest.TestCase):
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["fonte"], "venice")
             self.assertEqual(len(chamadas), 1)
-        # sem chave: aparece na ordem, mas nao e disponivel nem chamada
-        with _Env():
-            self.assertTrue(zi.reserva_sem_filtro_ligada())
+        # opt-in 1 sem chave: nao e disponivel e nao chama
+        with _Env(ZEUS_RESERVA_SEM_FILTRO="1"):
+            self.assertIn("venice", zi.ordem_provedores())
             self.assertNotIn("venice", zi.provedores_disponiveis())
-            chamadas = []
-
-            def transporte(url, headers, corpo, timeout):
-                chamadas.append(url)
-                return (200, "{}")
-            with mock.patch.object(zi, "_http_post_json", transporte):
-                r = zi.interpretar("e aquilo de agora")
-            self.assertFalse(r["ok"])
-            self.assertEqual(chamadas, [])
-            self.assertEqual(zi.cadeia(), [])
             r2 = zi.chamar_provedor("venice",
                                     [{"role": "user", "content": "oi"}])
             self.assertFalse(r2["ok"])
             self.assertIn("VENICE_API_KEY ausente", r2["erro"])
 
-    def test_desligar_explicitamente_com_0_ou_false(self):
-        for valor in ("0", "nao", "false", "off"):
+    def test_opt_in_aceita_so_1(self):
+        for valor in ("0", "nao", "false", "off", "", "sim", "2"):
             with self.subTest(valor=valor), \
                     _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO=valor):
                 self.assertFalse(zi.reserva_sem_filtro_ligada())
                 self.assertNotIn("venice", zi.ordem_provedores())
                 self.assertNotIn("venice", zi.provedores_disponiveis())
-                r = zi.chamar_provedor(
-                    "venice", [{"role": "user", "content": "oi"}])
-                self.assertFalse(r["ok"])
-                self.assertIn("desligada", r["erro"])
 
     def test_limite_de_tokens_respeitado_e_limitado(self):
-        with _Env(VENICE_API_KEY="vk"):
+        with _Env(VENICE_API_KEY="vk", ZEUS_RESERVA_SEM_FILTRO="1"):
             vistos = []
 
             def transporte(url, headers, corpo, timeout):
