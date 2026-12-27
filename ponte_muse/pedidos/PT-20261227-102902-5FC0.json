@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261227-102902-5FC0",
+  "criado_em": "2026-12-27T10:29:02-03:00",
+  "criado_ts": 1798378142.9626122,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada AVAXUSDT #870 1798378142",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, AVAXUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.793 vol 1.40x funding +0.0092% RRliq 3.35x",
+  "dados": {
+    "simbolo": "AVAXUSDT",
+    "lado": "BUY",
+    "preco_entrada": 5.793,
+    "qtd": 54.0,
+    "margem_usdt": 156.411,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.793 vol 1.40x funding +0.0092% RRliq 3.35x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798378142,
+    "seq": 870
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
