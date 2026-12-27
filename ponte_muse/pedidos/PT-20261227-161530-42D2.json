@@ -1,0 +1,36 @@
+{
+  "job_id": "PT-20261227-161530-42D2",
+  "criado_em": "2026-12-27T16:15:30-03:00",
+  "criado_ts": 1798398930.978901,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada_boato",
+  "pedido": "boato BTCUSDT BUY score+4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Voce e o Zeus Trader (Binance Futures Demo). Boato forte fora do leque: BTC (outro, p=65%, Google News (Bitcoin), BlackRock Bitcoin ETF Short Interest Surges To All-Time High Of 79.4 Million Shares - Crowdfund Insi). Score tecnico +4, bonus do boato +1, score ajustado +4, limiar dinamico 1. Preco atual BTCUSDT: 50116.3 | Saldo Demo: 4725.97 USDT | Alavancagem 2x. Confirme BUY SOMENTE se o boato + o grafico justificam entrar AGORA numa vaga do leque (sem ancora fixa); senao WAIT. Responda APENAS um JSON valido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em portugues\"}",
+  "dados": {
+    "par": "BTCUSDT",
+    "boato_id": "BOATO-1798398918-76",
+    "lado": "BUY",
+    "score_tec": 4,
+    "delta": 1,
+    "score_aj": 4,
+    "limiar": 1,
+    "preco": 50116.3,
+    "saldo_usdt": 4725.96697715,
+    "capital_disp": 4425.75221215,
+    "alerta": {
+      "moeda": "BTC",
+      "tipo_evento": "outro",
+      "probabilidade": 65,
+      "fonte": "Google News (Bitcoin)",
+      "titulo": "BlackRock Bitcoin ETF Short Interest Surges To All-Time High Of 79.4 Million Shares - Crowdfund Insi",
+      "registrado_ts": 1798398918
+    },
+    "motivo_boato": "boato +1 (p=65%, fator 1.00, regras: 1 pista(s) positiva(s) x 0 negativa(s); base 30; fonte confiavel (+15); )"
+  },
+  "chave_decisao": "entrada_boato:BTCUSDT:BUY:score+4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
