@@ -1,0 +1,21 @@
+{
+  "job_id": "PT-20261227-151101-7400",
+  "criado_em": "2026-12-27T15:11:01-03:00",
+  "criado_ts": 1798395061.0876927,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "estudo",
+  "pedido": "estudo Tendência, volume e confirmação de entrada em futuros",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é um trader especialista em futuros e alavancagem controlada. Crie e acumule um guia prático e direto em português do Brasil sobre: Tendência, volume e confirmação de entrada em futuros.\nFoque em leitura de gráficos, estrutura de mercado, pontos de entrada/saída, stop loss, alavancagem segura, impacto de taxas/funding no lucro líquido e prevenção de perdas excessivas.\nLições práticas extraídas dos próprios trades:\nPadrões POSITIVOS (repetir): SELL +10.6387 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.421 vol 3.86x funding +0.0100% RRliq 3.38x (vaga trocada de ESPORTSUSDT)); SELL +5.2919 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03286 vol 4.36x funding +0.0050% RRliq 3.38x (vaga trocada de ETHUSDT)); BUY +5.9048 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 390.58 vol 1.28x funding +0.0100% RRliq 3.35x)\nAlertas NEGATIVOS (como NÃO agir): BUY -2.1398 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.793 vol 1.40x funding +0.0092% RRliq 3.35x); BUY -0.7814 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.792 vol 1.28x funding +0.0089% RRliq 3.35x); SELL -3.6604 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03615 vol 1.45x funding -0.0017% RRliq 1.86x (vaga trocada de XMRUSDT))\nHistórico BUY: 30 trades, acerto 53%, média +0.9917 USDT\nContexto atual e fontes diretas:\nBinance BTCUSDT: preço=49813.10 | var24h=1.043% | máx24h=50054.20 | mín24h=49059.70 | vol24h=2233636.2036 | Mark=49832.50949275 | FundingRate=+0.0100%\n",
+  "dados": {
+    "tema": "Tendência, volume e confirmação de entrada em futuros",
+    "base_anterior": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +10.6387 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.421 vol 3.86x funding +0.0100% RRliq 3.38x (vaga trocada de ESPORTSUSDT)); SELL +5.2919 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03286 vol 4.36x funding +0.0050% RRliq 3.38x (vaga trocada de ETHUSDT)); BUY +5.9048 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 390.58 vol 1.28x funding +0.0100% RRliq 3.35x)\nAlertas NEGATIVOS (como NÃO agir): BUY -2.1398 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.793 vol 1.40x funding +0.0092% RRliq 3.35x); BUY -0.7814 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.792 vol 1.28x funding +0.0089% RRliq 3.35x); SELL -3.6604 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.03615 vol 1.45x funding -0.0017% RRliq 1.86x (vaga trocada de XMRUSDT))\nHistórico BUY: 30 trades, acerto 53%, média +0.9917 USDT",
+    "contexto": "Binance BTCUSDT: preço=49813.10 | var24h=1.043% | máx24h=50054.20 | mín24h=49059.70 | vol24h=2233636.2036 | Mark=49832.50949275 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "estudo:tendncia_volume_e_confirm",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
