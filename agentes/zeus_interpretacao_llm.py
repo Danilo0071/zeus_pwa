@@ -369,7 +369,7 @@ def montar_prompt_minimo(texto, intencao=None, lexico=None):
 # ------------------------------------------------------------------
 
 def _http_post_json(url, headers, corpo, timeout, autorizacao=None,
-                    provedor=None):
+                    provedor=None, mensagens=None):
     """Unico caminho de rede cru do modulo.
 
     v98 (Toqi): fail-closed. A prova e um token opaco de uso unico emitido
@@ -377,9 +377,13 @@ def _http_post_json(url, headers, corpo, timeout, autorizacao=None,
     DENTRO do POST (sob trava): token fabricado, desconhecido, ja usado,
     com destino/URL errado ou mensagens diferentes e recusado antes de
     montar a requisicao. `isinstance` nunca e a prova.
+
+    v98 (Toqi, rodada 11): o hash das mensagens tambem e conferido no
+    consumo (quando fornecido), fechando a brecha de troca de corpo entre
+    o preflight e o POST.
     """
     ok, motivo, _reg = _verificar_autorizacao_transporte(
-        autorizacao, provedor, None, consumir=True, url=url)
+        autorizacao, provedor, mensagens, consumir=True, url=url)
     if not ok:
         raise PermissionError("transporte sem autorizacao de politica: "
                               + motivo)
@@ -446,7 +450,8 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
         else:
             status, texto = _http_post_json(url, headers, corpo, timeout,
                                             autorizacao=autorizacao,
-                                            provedor="nvidia")
+                                            provedor="nvidia",
+                                            mensagens=mensagens)
     except Exception as e:
         return {"ok": False, "dados": None, "texto": "",
                 "erro": "nvidia falhou: " + type(e).__name__}
@@ -616,6 +621,9 @@ def chamar_provedor(nome, mensagens, transporte=None,
         # recebe token opaco novo derivado do registro ja verificado.
         if token_posto:
             token_atual = _emitir_token_interno(reg_auth)
+            if token_atual is None:
+                ultimo_erro = "%s sem autorizacao: registro invalido" % nome
+                break
         else:
             token_atual = autorizacao
         headers = {"Content-Type": "application/json",
@@ -645,7 +653,8 @@ def chamar_provedor(nome, mensagens, transporte=None,
             else:
                 status, texto = _http_post_json(cfg["url"], headers, corpo,
                                                 timeout, autorizacao=token_atual,
-                                                provedor=nome)
+                                                provedor=nome,
+                                                mensagens=mensagens)
             token_posto = True
         except PermissionError as e:
             # token recusado/consumido nao pode virar novo token interno
@@ -1825,6 +1834,8 @@ def autorizar_transporte_llm(dados_llm_pre, mensagens, lexico=None,
 def _emitir_token_interno(reg):
     """Token opaco novo derivado de um registro JA verificado (retry de
     modelo reserva dentro do mesmo helper). Nunca exposto ao chamador."""
+    if not isinstance(reg, dict) or not reg.get("hash"):
+        return None
     token = "ti_" + secrets.token_urlsafe(24)
     with _TRAVA_AUTORIZACAO:
         _AUTORIZACOES_TRANSPORTE[token] = {
