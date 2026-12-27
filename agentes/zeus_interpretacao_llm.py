@@ -43,6 +43,14 @@ import unicodedata
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+try:
+    from zeus_roteador_natural import (
+        rotar_detalhado as _rotar_detalhado,
+        VERSAO as _ROTA_VERSAO)
+except Exception:  # pragma: no cover - arquivo ausente nao derruba a v87
+    _rotar_detalhado = None
+    _ROTA_VERSAO = ""
+
 VERSAO = "v87-interpretacao"
 
 BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -999,20 +1007,30 @@ def dados_de_busca(texto, achados, lexico=None, fonte="", url=""):
 
 
 def resposta_busca(dados, achados, fonte="busca web"):
-    """Resposta curta e falavel da queda para busca. Sem inventar."""
+    """Resposta curta e falavel da queda para busca. Sem inventar.
+
+    Sempre cita a fonte: o rotulo recebido ou, se for generico, a URL
+    que veio no proprio achado (FONTE: ...).
+    """
     resumo = _cortar(achados, 240)
     if len(_norm(resumo)) < 20:
         return ""
-    return "Pesquisei, Danilo: %s Fonte: %s." % (resumo, fonte or "busca web")
+    rotulo = (fonte or "").strip()
+    if not rotulo or rotulo.lower() == "busca web":
+        rotulo = _url_do_achado(achados) or rotulo or "busca web"
+    return "Pesquisei, Danilo: %s Fonte: %s." % (resumo, rotulo)
 
 
 def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                 memoria=None, canal="telegram", principal="danilo",
-                aprender_em=None, agora=None, provedores=None, buscar=None):
-    """Cadeia: B2 -> NVIDIA -> proxima LLM -> busca web -> honesto.
+                aprender_em=None, agora=None, provedores=None, buscar=None,
+                usar_roteador=True):
+    """Cadeia: B2 -> rota rapida local -> NVIDIA -> reserva -> busca -> honesto.
 
-    Devolve {ok, fonte, dados, achados, resposta, erros}. Nunca levanta
-    excecao. Registro aprendido vai em Neuralese compacto.
+    A rota rapida (zeus_roteador_natural) resolve intencao conhecida sem
+    LLM quando o score e a margem sobre a 2a leitura sao claros. Na
+    duvida, segue para a LLM com schema validado. Devolve {ok, fonte,
+    dados, achados, resposta, erros}. Nunca levanta excecao.
     """
     lex = lexico if isinstance(lexico, dict) else carregar_lexico()
     n = _norm(texto)
@@ -1022,6 +1040,22 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                     canal=canal)
     if achado:
         return {"ok": True, "fonte": "b2", "dados": achado, "erros": []}
+    # v89: rota rapida local, sem LLM, com top-2 real (queue = margem).
+    # Provedores explicitos (provedores=[...]) sao teste/cadeia forcada:
+    # a rota fica desligada para medir a cadeia pura.
+    if usar_roteador and provedores is None and _rotar_detalhado is not None:
+        try:
+            res_rota = _rotar_detalhado(texto, lex)
+        except Exception:
+            res_rota = None
+        if isinstance(res_rota, dict) and isinstance(res_rota.get("dados"), dict):
+            rota = res_rota["dados"]
+            ok_r, _er = validar_saida(rota, lex)
+            if ok_r:
+                return {"ok": True, "fonte": "roteador_rapido",
+                        "dados": rota, "erros": [],
+                        "roteador": res_rota.get("diag") or {},
+                        "sem_llm": True}
     mensagens = montar_prompt(texto, contexto, lex)
     erros = []
     for nome, fn in cadeia(llm=llm, provedores=provedores,

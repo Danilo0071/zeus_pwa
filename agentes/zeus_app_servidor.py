@@ -2338,10 +2338,12 @@ def _interpretacao_v87(t, contexto=None):
     intencao = str(dados.get("intencao") or "")
     if intencao not in _INTENCOES_V83:
         return None
+    fonte_end = ("v87_roteador" if r.get("fonte") == "roteador_rapido"
+                 else "v87_llm")
     return {"intencao": intencao, "confianca": conf, "entidades": ent,
             "plano": [{"ferramenta": intencao, "objetivo": ""}],
             "pergunta": "", "opcoes": [], "resposta_conversa": "",
-            "fonte_entendimento": "v87_llm"}
+            "fonte_entendimento": fonte_end}
 
 
 class _MemoriaV87:
