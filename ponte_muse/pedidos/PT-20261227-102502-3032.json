@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261227-102502-3032",
+  "criado_em": "2026-12-27T10:25:02-03:00",
+  "criado_ts": 1798377902.9510121,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial COLLECTUSDT #865 1798377902",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, COLLECTUSDT): ",
+  "dados": {
+    "simbolo": "COLLECTUSDT",
+    "qtd_executado": 4789.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 7.9967748121860005,
+    "fracao_restante": 0.5000521975153983,
+    "stop_usdt": 0.47219829000939556,
+    "evento": "parcial",
+    "ts": 1798377902,
+    "seq": 865
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
