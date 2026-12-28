@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261228-100707-2157",
+  "criado_em": "2026-12-28T10:07:07-03:00",
+  "criado_ts": 1798463227.6289299,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven CCUSDT #1281 1798463227",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, CCUSDT): ",
+  "dados": {
+    "simbolo": "CCUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 2.327367483892,
+    "stop_usdt": 0.9466695,
+    "r_usdt": 3.786678,
+    "pico_pnl": 2.327367,
+    "evento": "breakeven",
+    "ts": 1798463227,
+    "seq": 1281
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
