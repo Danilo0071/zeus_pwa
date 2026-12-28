@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-190053-3713",
+  "criado_em": "2026-12-28T19:00:53-03:00",
+  "criado_ts": 1798495253.623167,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TAOUSDT #1393 1798495253",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TAOUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL TAOUSDT preco_demo 175.94 zona 174.66-175.36 dist +0.33%",
+  "dados": {
+    "preco": null,
+    "simbolo": "TAOUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL TAOUSDT preco_demo 175.94 zona 174.66-175.36 dist +0.33%",
+    "job_id": "PLANO-TAOUSDT-1798495234",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798495253,
+    "seq": 1393
+  },
+  "chave_decisao": "dedupe:nao_execucao:TAOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
