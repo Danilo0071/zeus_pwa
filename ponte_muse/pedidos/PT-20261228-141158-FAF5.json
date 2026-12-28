@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-141158-FAF5",
+  "criado_em": "2026-12-28T14:11:58-03:00",
+  "criado_ts": 1798477918.9924884,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PIXELUSDT #1325 1798477918",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PIXELUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL PIXELUSDT preco_demo 0.00243 zona 0.0023952-0.0024048 dist +1.05% | SELL MOVEUSDT preco_demo 0.00388 zona 0.0038922-0.0039078 dist +0.31%",
+  "dados": {
+    "preco": null,
+    "simbolo": "PIXELUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL PIXELUSDT preco_demo 0.00243 zona 0.0023952-0.0024048 dist +1.05% | SELL MOVEUSDT preco_demo 0.00388 zona 0.0038922-0.0039078 dist +0.31%",
+    "job_id": "PLANO-PIXELUSDT-1798477886",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798477918,
+    "seq": 1325
+  },
+  "chave_decisao": "dedupe:nao_execucao:PIXELUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
