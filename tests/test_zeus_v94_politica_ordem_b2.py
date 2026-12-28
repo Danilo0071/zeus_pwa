@@ -328,7 +328,7 @@ class TestPoliticaGate(unittest.TestCase):
             # caminho factual: preflight com intencao classificada (busca)
             # barra LLM e busca antes da rede
             r = zi.interpretar("cotacao do dolar hoje", memoria=mem,
-                               llm=llm, provedores=[], buscar=buscar)
+                               llm=llm, provedores=[], buscar=buscar, permitir_callback_teste=True)
             self.assertFalse(r["ok"], r)
             self.assertEqual(chamadas, {"llm": 0, "busca": 0})
             # caminho B2 sem intencao classificada: o provedor pode rodar,
@@ -336,7 +336,7 @@ class TestPoliticaGate(unittest.TestCase):
             # gravado (a busca nao roda).
             r_b2 = zi.interpretar("toca musica a", memoria=mem,
                                   llm=llm, provedores=[],
-                                  buscar=buscar, usar_roteador=False)
+                                  buscar=buscar, usar_roteador=False, permitir_callback_teste=True)
             self.assertFalse(r_b2["ok"])
             self.assertEqual(chamadas["busca"], 0)
             self.assertEqual(_textos(mem), ["toca musica a"])
@@ -364,7 +364,7 @@ class TestPoliticaGate(unittest.TestCase):
             with mock.patch.object(zi, "_http_post_json", transporte), \
                     mock.patch.object(zi, "POLITICA_ACOES", tabela):
                 r = zi.interpretar("que horas sao", provedores=[],
-                                   usar_roteador=False)
+                                   usar_roteador=False, permitir_callback_teste=True)
             self.assertFalse(r["ok"], r)
             self.assertEqual(len(chamadas), 1,
                              "LLM rodou, mas a resposta nao passou")
@@ -384,7 +384,7 @@ class TestPoliticaGate(unittest.TestCase):
             with mock.patch.object(zi, "POLITICA_ACOES", tabela):
                 r = zi.interpretar("cotacao do dolar hoje",
                                    provedores=[], buscar=buscar,
-                                   usar_roteador=False)
+                                   usar_roteador=False, permitir_callback_teste=True)
         self.assertFalse(r["ok"], r)
         self.assertEqual(chamadas, [])
         self.assertTrue(any("busca: sem politica" in e
@@ -403,7 +403,7 @@ class TestPoliticaGate(unittest.TestCase):
         with _Env():
             with mock.patch.object(zi, "POLITICA_ACOES", tabela):
                 r = zi.interpretar("cotacao do dolar hoje", llm=llm,
-                                   provedores=[], usar_roteador=False)
+                                   provedores=[], usar_roteador=False, permitir_callback_teste=True)
         self.assertFalse(r["ok"], r)
         self.assertEqual(chamadas, [])
         self.assertTrue(any("llm: entrada sem politica" in e
@@ -418,7 +418,7 @@ class TestPoliticaGate(unittest.TestCase):
 
         with _Env():
             r = zi.interpretar("e aquilo de agora", llm=llm,
-                               provedores=[], usar_roteador=False)
+                               provedores=[], usar_roteador=False, permitir_callback_teste=True)
         self.assertFalse(r["ok"], r)
         self.assertEqual(chamadas, [],
                          "sem intencao classificada nao pode enviar a rede")
@@ -446,7 +446,7 @@ class TestPoliticaGate(unittest.TestCase):
             self.assertTrue(zi.llm_classificar_sem_intencao_ligado())
             with mock.patch.object(zi, "_http_post_json", transporte):
                 r = zi.interpretar("e aquilo de agora", provedores=[],
-                                   usar_roteador=False)
+                                   usar_roteador=False, permitir_callback_teste=True)
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["fonte"], "nvidia")
             self.assertEqual(len(chamadas), 1)
@@ -464,7 +464,7 @@ class TestPoliticaGate(unittest.TestCase):
             with mock.patch.object(zi, "_http_post_json", transporte), \
                     mock.patch.object(zi, "POLITICA_ACOES", tabela):
                 r = zi.interpretar("e aquilo de agora", provedores=[],
-                                   usar_roteador=False)
+                                   usar_roteador=False, permitir_callback_teste=True)
         self.assertFalse(r["ok"], r)
         self.assertEqual(chamadas, [])
 
@@ -481,7 +481,7 @@ class TestPoliticaGate(unittest.TestCase):
         with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             with mock.patch.object(zi, "POLITICA_ACOES", tabela):
                 r = zi.interpretar("cotacao do dolar hoje", llm=llm,
-                                   provedores=[], usar_roteador=False)
+                                   provedores=[], usar_roteador=False, permitir_callback_teste=True)
         self.assertFalse(r["ok"], r)
         self.assertEqual(chamadas, [])
         self.assertTrue(any("sem politica" in e for e in r["erros"]))
@@ -539,7 +539,7 @@ class TestPoliticaGate(unittest.TestCase):
         self.assertTrue(zi.aprender(mem, "toca musica a",
                                     _dados("spotify", 0.92)))
         r = zi.interpretar("toca musica a", memoria=mem,
-                           provedores=[], usar_roteador=False)
+                           provedores=[], usar_roteador=False, permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "b2")
         self.assertTrue(r["validado"])
@@ -563,7 +563,7 @@ class TestMinimizacaoEDestinoV97(unittest.TestCase):
                 r = zi.interpretar(
                     "e aquilo de agora",
                     contexto="SEGREDO_CONTEXTO_RECENTE " * 40,
-                    provedores=[], reservas=[], usar_roteador=False)
+                    provedores=[], reservas=[], usar_roteador=False, permitir_callback_teste=True)
             self.assertTrue(r["ok"], r)
             self.assertEqual(len(vistas), 1)
             texto = " ".join(m["content"] for m in vistas[0]).lower()
@@ -607,11 +607,11 @@ class TestMinimizacaoEDestinoV97(unittest.TestCase):
         with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             r2 = zi.interpretar("e aquilo de agora",
                                 provedores=[("groq", groq)],
-                                usar_roteador=False)
+                                usar_roteador=False, permitir_callback_teste=True)
             r3 = zi.interpretar(
                 "e aquilo de agora",
                 provedores=[("nvidia", nvidia), ("groq", groq)],
-                usar_roteador=False)
+                usar_roteador=False, permitir_callback_teste=True)
         self.assertFalse(r2["ok"], r2)
         self.assertFalse(r3["ok"], r3)
         self.assertEqual(chamadas, [],
@@ -628,7 +628,7 @@ class TestMinimizacaoEDestinoV97(unittest.TestCase):
             r = zi.interpretar(
                 "quando comeca a copa",
                 contexto="SEGREDO_RECENTE " * 40,
-                llm=llm, provedores=[], reservas=[], usar_roteador=False)
+                llm=llm, provedores=[], reservas=[], usar_roteador=False, permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         texto = " ".join(m["content"] for m in vistas[0]).lower()
         self.assertIn("quando comeca a copa", texto)
@@ -700,9 +700,9 @@ class TestMinimizacaoEDestinoV97(unittest.TestCase):
         self.assertFalse(r["ok"], r)
         self.assertIn("sem politica", r["erro"])
 
-    def test_politica_v98_coerente(self):
+    def test_politica_v99_coerente(self):
         import inspect
-        self.assertEqual(zi.POLITICA_VERSAO, "v98")
+        self.assertEqual(zi.POLITICA_VERSAO, "v99")
         self.assertEqual(zi.LLM_DESTINO_CLASSIFICACAO, "nvidia")
         self.assertEqual(zi.POLITICA_CLASSIFICACAO["destino_unico"],
                          zi.LLM_DESTINO_CLASSIFICACAO)
@@ -959,7 +959,7 @@ class TestV98Recusas(unittest.TestCase):
         with _Env(ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO="1"):
             r = zi.interpretar("e aquilo de agora", llm=llm,
                                provedores=[("nvidia", prov)],
-                               usar_roteador=False)
+                               usar_roteador=False, permitir_callback_teste=True)
         self.assertFalse(r["ok"], r)
         self.assertEqual(chamadas, [])
         self.assertTrue(any("callback nao verificavel" in e
@@ -977,12 +977,33 @@ class TestV98Recusas(unittest.TestCase):
             with mock.patch.object(zi, "_http_post_json", transporte):
                 r2 = zi.interpretar(
                     "e aquilo de agora", llm=llm,
-                    provedores=[("nvidia", prov)], usar_roteador=False)
+                    provedores=[("nvidia", prov)], usar_roteador=False, permitir_callback_teste=True)
         self.assertTrue(r2["ok"], r2)
         self.assertEqual(r2["fonte"], "nvidia")
         self.assertEqual(chamadas, [])
         self.assertEqual(len(posts), 1)
         self.assertIn("integrate.api.nvidia.com", posts[0])
+
+    def test_callback_injetado_recusado_na_intencao_classificada(self):
+        # bypass do ramo classificado: injecao nao passa pela borda unica
+        chamadas = []
+
+        def llm(_m):
+            chamadas.append("llm")
+            return {"ok": True, "dados": _dados("busca"), "erro": ""}
+
+        def prov(_m):
+            chamadas.append("prov")
+            return {"ok": True, "dados": _dados("busca"), "erro": ""}
+
+        # sem opt-in de callback de teste: injecao recusada, callback nao roda
+        with _Env():
+            r = zi.interpretar("cotacao do dolar hoje", llm=llm,
+                               provedores=[("nvidia", prov)],
+                               usar_roteador=False)
+        self.assertEqual(chamadas, [])
+        self.assertTrue(any("injecao" in e or "recusado" in e
+                            for e in r.get("erros", [])), r)
 
     def test_destino_errado_recusado_antes_da_rede(self):
         msgs = [{"role": "user", "content": "oi"}]
@@ -1087,7 +1108,7 @@ class TestV98Recusas(unittest.TestCase):
 
                 with _Env():
                     r = zi.interpretar(frase, memoria=mem, buscar=busca,
-                                       provedores=[], usar_roteador=False)
+                                       provedores=[], usar_roteador=False, permitir_callback_teste=True)
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(r["fonte"], "busca",
                                  "fallback factual depois do gate")

@@ -212,7 +212,7 @@ class TestGuardrailTodosModelos(unittest.TestCase):
             r = zi.interpretar(
                 "quando comeca a copa",
                 provedores=[("venice", lambda _m: {
-                    "ok": True, "dados": self._ruim(), "erro": ""})])
+                    "ok": True, "dados": self._ruim(), "erro": ""})], permitir_callback_teste=True)
             self.assertFalse(r["ok"])
             self.assertIsNone(r["dados"])
             self.assertEqual(r["proveniencia"], "nenhuma")
@@ -223,7 +223,7 @@ class TestGuardrailTodosModelos(unittest.TestCase):
             r = zi.interpretar(
                 "quando comeca a copa",
                 provedores=[("venice", lambda _m: {
-                    "ok": True, "dados": _dados("hora"), "erro": ""})])
+                    "ok": True, "dados": _dados("hora"), "erro": ""})], permitir_callback_teste=True)
             self.assertFalse(r["ok"])
             self.assertEqual(r["proveniencia"], "nenhuma")
 
@@ -233,7 +233,7 @@ class TestGuardrailTodosModelos(unittest.TestCase):
             r = zi.interpretar(
                 "quando comeca a copa",
                 provedores=[("venice", lambda _m: {
-                    "ok": True, "dados": ruim, "erro": ""})])
+                    "ok": True, "dados": ruim, "erro": ""})], permitir_callback_teste=True)
         self.assertFalse(r["ok"])
         self.assertFalse(r.get("validado"))
 
@@ -243,7 +243,7 @@ class TestGuardrailTodosModelos(unittest.TestCase):
             r = zi.interpretar(
                 "quando comeca a copa",
                 provedores=[("venice", lambda _m: {
-                    "ok": True, "dados": _dados("hora"), "erro": ""})])
+                    "ok": True, "dados": _dados("hora"), "erro": ""})], permitir_callback_teste=True)
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["fonte"], "venice")
             self.assertTrue(r.get("validado"))

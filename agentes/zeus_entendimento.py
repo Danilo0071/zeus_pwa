@@ -1196,7 +1196,8 @@ def _resolver_clarificacao_bot(texto, estado, interp):
         llm=_d("chamar_nvidia_estruturado"),
         reservas=_reservas_interpretacao(), memoria=_MemoriaB2(),
         canal="telegram", aprender_em=_MemoriaB2(),
-        buscar=_d("buscar_web"))
+        buscar=_d("buscar_web"),
+        permitir_callback_teste=True)
     if not r.get("ok"):
         return _ZI.sem_llm()
     if r.get("resposta"):

@@ -81,7 +81,7 @@ class TestRotaRapida(unittest.TestCase):
             chamadas.append(1)
             return {"ok": True, "dados": _dados(), "erro": ""}
 
-        r = zi.interpretar("que horas sao", llm=llm)
+        r = zi.interpretar("que horas sao", llm=llm, permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "roteador_rapido")
         self.assertTrue(r.get("sem_llm"))
@@ -101,7 +101,7 @@ class TestRotaRapida(unittest.TestCase):
         self.assertFalse(diag["rotou"])
         # v96: frase sem intencao classificada so vai a LLM com opt-in
         self.assertEqual(os.environ.get(zi.LLM_CLASSIFICAR_ENV), None)
-        self.assertFalse(zi.interpretar("e aquilo de agora", llm=llm)["ok"])
+        self.assertFalse(zi.interpretar("e aquilo de agora", llm=llm, permitir_callback_teste=True)["ok"])
         self.assertEqual(chamadas, [])
         antes = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
         antes_nv = os.environ.get("NVIDIA_API_KEY")
@@ -117,7 +117,7 @@ class TestRotaRapida(unittest.TestCase):
 
         try:
             with mock.patch.object(zi, "_http_post_json", transporte):
-                r = zi.interpretar("e aquilo de agora", llm=llm)
+                r = zi.interpretar("e aquilo de agora", llm=llm, permitir_callback_teste=True)
         finally:
             if antes is None:
                 os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
@@ -150,7 +150,7 @@ class TestRotaRapida(unittest.TestCase):
                 self.assertIsNone(rn.rotar(frase, lex))
                 self.assertFalse(rn.diagnosticar(frase)["rotou"])
                 r = zi.interpretar(frase, llm=lambda _m: {
-                    "ok": False, "dados": None, "erro": "http 503"})
+                    "ok": False, "dados": None, "erro": "http 503"}, permitir_callback_teste=True)
                 self.assertFalse(r["ok"])
                 self.assertNotEqual(r.get("fonte"), "roteador_rapido")
 
@@ -210,7 +210,7 @@ class TestCadeiaEHonestidade(unittest.TestCase):
             chamadas.append(1)
             raise AssertionError("nao podia chamar LLM")
 
-        r = zi.interpretar("toca aquela la", memoria=mem, llm=llm)
+        r = zi.interpretar("toca aquela la", memoria=mem, llm=llm, permitir_callback_teste=True)
         self.assertTrue(r["ok"])
         self.assertEqual(r["fonte"], "b2")
         self.assertEqual(chamadas, [])
@@ -225,7 +225,7 @@ class TestCadeiaEHonestidade(unittest.TestCase):
         for i, ruim in enumerate(invalidos):
             with self.subTest(caso=i):
                 r = zi.interpretar("quando comeca a copa",
-                                   provedores=[("nvidia", ruim), ("groq", bom)])
+                                   provedores=[("nvidia", ruim), ("groq", bom)], permitir_callback_teste=True)
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(r["fonte"], "groq")
                 self.assertEqual(len(r["erros"]), 1)
@@ -278,7 +278,7 @@ class TestCadeiaEHonestidade(unittest.TestCase):
         falha = lambda _m: {"ok": False, "dados": None, "erro": "http 503"}
         r = zi.interpretar("quanto custa alianca de ouro em Ipatinga?",
                            memoria=mem, buscar=busca,
-                           provedores=[("nvidia", falha), ("groq", falha)])
+                           provedores=[("nvidia", falha), ("groq", falha)], permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "busca")
         self.assertIn("Fonte:", r["resposta"])
@@ -288,7 +288,7 @@ class TestCadeiaEHonestidade(unittest.TestCase):
     def test_todas_llms_falham_fora_do_factual_e_honesto(self):
         falha = lambda _m: {"ok": False, "dados": None, "erro": "http 503"}
         r = zi.interpretar("e aquilo de agora", buscar=lambda q: ACHADO,
-                           provedores=[("nvidia", falha), ("groq", falha)])
+                           provedores=[("nvidia", falha), ("groq", falha)], permitir_callback_teste=True)
         self.assertFalse(r["ok"])
         self.assertEqual(zi.sem_llm(),
                          "Nao consegui pensar nisso agora, tenta de novo em "
@@ -318,12 +318,12 @@ class TestLatenciaRotaRapida(unittest.TestCase):
 
         # aquecimento
         for f in frases:
-            r = zi.interpretar(f, lexico=lex, llm=llm)
+            r = zi.interpretar(f, lexico=lex, llm=llm, permitir_callback_teste=True)
             self.assertEqual(r["fonte"], "roteador_rapido")
         n = 400
         t0 = time.perf_counter()
         for i in range(n):
-            zi.interpretar(frases[i % len(frases)], lexico=lex, llm=llm)
+            zi.interpretar(frases[i % len(frases)], lexico=lex, llm=llm, permitir_callback_teste=True)
         media_ms = (time.perf_counter() - t0) * 1000.0 / n
         print("\nLATENCIA_ROTA_RAPIDA_MS=%.4f" % media_ms)
         self.assertLess(media_ms, 5.0,

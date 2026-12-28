@@ -620,13 +620,13 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         r = zi.interpretar("quando comeca a copa",
                            provedores=[("nvidia", cai),
                                        ("groq", vazia),
-                                       ("openai", boa)])
+                                       ("openai", boa)], permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "openai")
         self.assertEqual(r["dados"]["intencao"], "hora")
         self.assertEqual(len(r["erros"]), 2)
         r2 = zi.interpretar("quando comeca a copa",
-                            provedores=[("nvidia", cai), ("groq", vazia)])
+                            provedores=[("nvidia", cai), ("groq", vazia)], permitir_callback_teste=True)
         self.assertFalse(r2["ok"])
 
     def test_todas_llms_falham_busca_responde_e_aprende_fato(self):
@@ -635,7 +635,7 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         r1 = zi.interpretar(frase, memoria=self.mem, buscar=self.busca,
                             provedores=[("nvidia", lambda _m: {
                                 "ok": False, "dados": None,
-                                "erro": "http 503"})])
+                                "erro": "http 503"})], permitir_callback_teste=True)
         self.assertEqual(len(self.buscas), 1)
         self.assertTrue(r1["ok"], r1)
         self.assertEqual(r1["fonte"], "busca")
@@ -659,7 +659,7 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         r2 = zi.interpretar(frase, memoria=self.mem, buscar=self.busca,
                             provedores=[("nvidia", lambda _m: {
                                 "ok": False, "dados": None,
-                                "erro": "http 503"})])
+                                "erro": "http 503"})], permitir_callback_teste=True)
         self.assertEqual(len(self.buscas), 1)
         self.assertEqual(r2["fonte"], "busca_cache")
         self.assertIn("Joalheria Ouro Real", r2["resposta"])
@@ -680,7 +680,7 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
             with self.subTest(frase=frase):
                 self.assertFalse(zi.pedido_factual(frase), frase)
                 r = zi.interpretar(frase, memoria=self.mem, buscar=busca,
-                                   provedores=[("nvidia", nada)])
+                                   provedores=[("nvidia", nada)], permitir_callback_teste=True)
                 self.assertFalse(r["ok"], r)
                 self.assertFalse(r.get("answer_only"))
         self.assertEqual(procura, [])

@@ -159,7 +159,7 @@ class TestMemoriaEconomica(unittest.TestCase):
             chamadas.append(1)
             raise AssertionError("LLM chamada com cache valido")
 
-        r = zi.interpretar(consulta, memoria=mem, llm=llm)
+        r = zi.interpretar(consulta, memoria=mem, llm=llm, permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "busca_cache")
         self.assertEqual(r["proveniencia"], "busca")
@@ -187,14 +187,14 @@ class TestValidacaoObrigatoria(unittest.TestCase):
                                return_value=(False, ["forcado"])):
             r = zi.interpretar(
                 "quando comeca a copa", llm=lambda _m: {
-                    "ok": True, "dados": _dados("hora"), "erro": ""})
+                    "ok": True, "dados": _dados("hora"), "erro": ""}, permitir_callback_teste=True)
             self.assertFalse(r["ok"])
             self.assertEqual(r["proveniencia"], "nenhuma")
             r2 = zi.interpretar(
                 "quanto custa alianca de ouro em Ipatinga?",
                 provedores=[("nvidia", lambda _m: {
                     "ok": False, "dados": None, "erro": "http 503"})],
-                buscar=lambda _q: ACHADO)
+                buscar=lambda _q: ACHADO, permitir_callback_teste=True)
             self.assertFalse(r2["ok"])
             self.assertEqual(r2["proveniencia"], "nenhuma")
 
@@ -204,7 +204,7 @@ class TestValidacaoObrigatoria(unittest.TestCase):
         r = zi.interpretar(
             "quando comeca a copa",
             provedores=[("nvidia", lambda _m: {
-                "ok": True, "dados": ruim, "erro": ""})])
+                "ok": True, "dados": ruim, "erro": ""})], permitir_callback_teste=True)
         self.assertFalse(r["ok"])
         self.assertFalse(r.get("validado"))
 
@@ -217,7 +217,7 @@ class TestValidacaoObrigatoria(unittest.TestCase):
                 ("nvidia", lambda _m: {"ok": True, "dados": ruim,
                                        "erro": ""}),
                 ("groq", lambda _m: {"ok": True, "dados": bom, "erro": ""}),
-            ])
+            ], permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "groq")
         self.assertEqual(r["proveniencia"], "llm")
@@ -231,7 +231,7 @@ class TestValidacaoObrigatoria(unittest.TestCase):
             r = zi.interpretar(
                 "e aquilo de agora",
                 llm=lambda _m: {"ok": True, "dados": _dados("spotify", 0.92),
-                                "erro": ""})
+                                "erro": ""}, permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "validacao")
         self.assertEqual(r["proveniencia"], "validacao_discordancia")
@@ -259,7 +259,7 @@ class TestValidacaoObrigatoria(unittest.TestCase):
     def test_proveniencia_sempre_marcada(self):
         lex = zi.carregar_lexico()
         # rota
-        r = zi.interpretar("que horas sao", llm=lambda _m: 1 / 0)
+        r = zi.interpretar("que horas sao", llm=lambda _m: 1 / 0, permitir_callback_teste=True)
         self.assertEqual(r["fonte"], "roteador_rapido")
         self.assertEqual(r["proveniencia"], "rota")
         self.assertTrue(r.get("validado"))
@@ -267,14 +267,14 @@ class TestValidacaoObrigatoria(unittest.TestCase):
         r2 = zi.interpretar(
             "quando comeca a copa",
             provedores=[("nvidia", lambda _m: {
-                "ok": True, "dados": _dados("hora"), "erro": ""})])
+                "ok": True, "dados": _dados("hora"), "erro": ""})], permitir_callback_teste=True)
         self.assertEqual(r2["proveniencia"], "llm")
         # memoria
         mem = _Mem()
         self.assertTrue(zi.aprender(mem, "toca aquela la",
                                     _dados("spotify", 0.92)))
         r3 = zi.interpretar("toca aquela la", memoria=mem,
-                            lexico=lex, llm=lambda _m: 1 / 0)
+                            lexico=lex, llm=lambda _m: 1 / 0, permitir_callback_teste=True)
         self.assertEqual(r3["fonte"], "b2")
         self.assertEqual(r3["proveniencia"], "memoria")
         # busca com URL
@@ -282,7 +282,7 @@ class TestValidacaoObrigatoria(unittest.TestCase):
             "quanto custa alianca de ouro em Ipatinga?",
             provedores=[("nvidia", lambda _m: {
                 "ok": False, "dados": None, "erro": "http 503"})],
-            buscar=lambda _q: ACHADO)
+            buscar=lambda _q: ACHADO, permitir_callback_teste=True)
         self.assertEqual(r4["fonte"], "busca")
         self.assertEqual(r4["proveniencia"], "busca")
         self.assertEqual(r4["url"], "exemplo.com.br")
@@ -411,7 +411,7 @@ class TestReservaLivre(unittest.TestCase):
                         "ok": False, "dados": None, "erro": "timeout"}),
                     ("venice", lambda m: ordens.append("venice") or
                      chamar_venice(m)),
-                ])
+                ], permitir_callback_teste=True)
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["fonte"], "venice")
             self.assertEqual(r["proveniencia"], "llm")

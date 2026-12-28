@@ -725,7 +725,8 @@ def _fn_provedor(nome, lexico=None, autorizacao=None,
 
 
 def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
-           autorizacao=None, dados_llm_pre=_SEM_DADOS_LLM):
+           autorizacao=None, dados_llm_pre=_SEM_DADOS_LLM,
+           permitir_callback_teste=False):
     """Lista [(nome, fn)] na ordem de tentativa.
 
     `llm` injetado (=testes/app) vem primeiro; depois as reservas. Sem
@@ -734,12 +735,15 @@ def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
     amarrado ao proprio destino (v98).
     """
     lista = []
-    if llm is not None:
-        lista.append(("injetado", llm))
-        for i, fn in enumerate(reservas or []):
-            lista.append(("reserva%d" % (i + 1), fn))
+    if (llm is not None or provedores or reservas) and not permitir_callback_teste:
         return lista
-    if provedores:
+    if llm is not None and permitir_callback_teste:
+        lista.append(("injetado", llm))
+        if permitir_callback_teste:
+            for i, fn in enumerate(reservas or []):
+                lista.append(("reserva%d" % (i + 1), fn))
+        return lista
+    if provedores and permitir_callback_teste:
         return [(str(n), fn) for n, fn in provedores]
     for nome in ordem_provedores():
         if chave_do_provedor(nome):
@@ -1697,7 +1701,7 @@ LIMIAR_ROTA = 0.62
 # estado: a mesma entrada da sempre a mesma resposta. Toda acao (B2,
 # cache, rota, LLM inclusive Venice, busca e resposta) passa por aqui
 # ANTES de acontecer. Acao ou intencao fora da tabela nunca passa.
-POLITICA_VERSAO = "v98"
+POLITICA_VERSAO = "v99"
 POLITICA_ACOES = {
     "b2_reusar": tuple(x for x in INTENCOES
                        if x not in ("busca", "pesquisa_local")),
@@ -2078,7 +2082,7 @@ def _resultado_validado(fonte, dados, lex, proveniencia, **extra):
 def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                 memoria=None, canal="telegram", principal="danilo",
                 aprender_em=None, agora=None, provedores=None, buscar=None,
-                usar_roteador=True):
+                usar_roteador=True, permitir_callback_teste=False):
     """Cadeia: memoria B2 -> cache factual -> rota rapida -> NVIDIA ->
     reservas (ultima: sem filtro) -> busca web -> honesto.
 
@@ -2176,6 +2180,13 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
     llm_permitido = autorizacao is not None
     if not llm_permitido:
         erros.append("llm: entrada sem politica: " + (motivo_llm or "?"))
+    # v99 (Toqi): injeção de callback recusada em todos os ramos
+    # por padrao, antes de qualquer chamada de rede.
+    if not permitir_callback_teste and (llm is not None or provedores or reservas):
+        erros.append("injecao: llm/provedores/reservas injetados recusados")
+        llm = None
+        provedores = None
+        reservas = None
     cadeia_llm = []
     if llm_permitido:
         if classificando:
@@ -2196,7 +2207,8 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
         else:
             cadeia_llm = cadeia(llm=llm, provedores=provedores,
                                 reservas=reservas, lexico=lex,
-                                dados_llm_pre=dados_llm_pre)
+                                dados_llm_pre=dados_llm_pre,
+                                permitir_callback_teste=permitir_callback_teste)
     for nome, fn in cadeia_llm:
         try:
             r = fn(mensagens)
