@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-133343-5E14",
+  "criado_em": "2026-12-28T13:33:43-03:00",
+  "criado_ts": 1798475623.0110233,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BNBUSDT #1317 1798475623",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BNBUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BNBUSDT (armar plano na zona atual): BUY CYBERUSDT preco_demo 0.148 zona 0.150299-0.150901 dist +1.55% | SELL PIXELUSDT preco_demo 0.00242 ",
+  "dados": {
+    "preco": null,
+    "simbolo": "BNBUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BNBUSDT (armar plano na zona atual): BUY CYBERUSDT preco_demo 0.148 zona 0.150299-0.150901 dist +1.55% | SELL PIXELUSDT preco_demo 0.00242 zona 0.0023952-0.0024048 dist +0.63%",
+    "job_id": "PLANO-BNBUSDT-1798475599",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798475623,
+    "seq": 1317
+  },
+  "chave_decisao": "dedupe:nao_execucao:BNBUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
