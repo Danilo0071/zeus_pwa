@@ -10,17 +10,18 @@ def test_xmr_pico_cercado():
     stop=0.0
     for pnl in (14.04,18.0,21.31,23.75):
         stop=max(stop,f(pnl,stop,R,1.0))
-    assert stop>=19.5 and 23.75-stop<=0.30*R+1e-6
+    assert abs(stop-(23.75-0.5*R))<1e-6  # trailing 0,5R
 def test_arma_antes_1r_bard():
-    # BARD: protecao arma em 0,75R (antes so 1R, pico virava stop cheio)
-    assert f(0.75*R,0.0,R)>0.3*R
-    assert f(0.74*R,0.0,R)==0.0
+    # Regra 2R: nada de trava abaixo 1R; BE em 1R; lucro so 1,5R
+    assert f(0.99*R,0.0,R)==0.0
+    assert f(1.0*R,0.0,R)==0.0
+    assert f(1.49*R,0.0,R)==0.0
 def test_recuo_progressivo():
-    assert abs((R-f(R,0.0,R))-0.40*R)<1e-6
-    assert abs((2*R-f(2*R,0.0,R))-0.25*R)<1e-6
+    assert abs(f(1.5*R,0.0,R)-1.0*R)<1e-6
+    assert abs((2*R-f(2*R,0.0,R))-0.5*R)<1e-6
 def test_be_mais_cedo_no_codigo():
-    assert "be_gatilho = 0.25 * r_usdt" in src
-    assert "be_stop = 0.10 * r_usdt" in src
+    assert "be_gatilho = 1.00 * _r_be" in src
+    assert "be_stop = 0.0 if _r_be" in src
 def test_entrada_correcao_score_forte():
     # 15m contra nao barra score forte com 1h alinhada; 1h contra barra
     assert 'sinal.get("tend_1h") != dirn' in src
