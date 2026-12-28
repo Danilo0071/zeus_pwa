@@ -3046,6 +3046,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None):
     conversa, com as ultimas trocas (8 x 600 chars) e a busca na web
     delimitada como dado externo; sem JSON de intencao e sem frase
     pronta. A resposta boa fica na memoria duravel da conversa (R2/B2)."""
+    iid = interaction_id or _nova_interaction_id()
     ctx = interp.get("_ctx") if isinstance(interp.get("_ctx"), dict) else {}
     hist = []
     for x in (ctx.get("ultimas") or [])[-8:]:
@@ -3059,10 +3060,17 @@ def _conversa_livre_v100(t, interp, interaction_id=None):
                      "content": txt[:600]})
     web = ""
     if _precisa_web_conversa(t):
+        _busca_t0 = time.monotonic()
+        _busca_status = "ok"
         try:
             web, _e = _buscar_web_diag(t)
+            if not web:
+                _busca_status = "erro"
         except Exception:
             web = ""
+            _busca_status = "erro"
+        _voz_log_aliases(iid, ("conversa_busca", "conversa_web"),
+                         int((time.monotonic() - _busca_t0) * 1000), _busca_status)
     hoje = _agora_sp().strftime("%Y-%m-%d")
     sistema = (_PERSONA_ZEUS + "\nHoje e " + hoje + " (America/Sao_Paulo). "
                "Voce conversa pelo app com o Danilo: entende o sentido do que "
@@ -3077,10 +3085,38 @@ def _conversa_livre_v100(t, interp, interaction_id=None):
         usuario += "\n\n" + bloco
     mensagens = ([{"role": "system", "content": sistema}] + hist
                  + [{"role": "user", "content": usuario}])
+    _prov_t0 = time.monotonic()
     bruto, erro = _llm_diag(mensagens, tokens=900)
+    _voz_log_aliases(iid, ("conversa_provedores", "conversa_provedores_reflexao"),
+                     int((time.monotonic() - _prov_t0) * 1000),
+                     "ok" if bruto else "erro")
     if not bruto:
         return "", erro
-    texto = (_humanizar_texto(bruto) or bruto.strip())[:1800]
+    # v102 (rodada 19): evita JSON vazando na resposta falada.
+    bruto_limpo = bruto.strip()
+    if bruto_limpo.startswith("{") and bruto_limpo.endswith("}"):
+        try:
+            import json as _json
+            obj = _json.loads(bruto_limpo)
+            for chave in ("resposta", "resposta_final", "content", "answer",
+                          "texto", "mensagem"):
+                if isinstance(obj, dict) and obj.get(chave):
+                    bruto_limpo = str(obj.get(chave)).strip()
+                    break
+        except Exception:
+            pass
+    texto = (_humanizar_texto(bruto_limpo) or bruto_limpo.strip())[:1800]
+    # v102: cita fonte apenas quando houve busca web.
+    if not web:
+        import re as _re
+        texto = _re.sub(r"\s*FONTE:\s*\S+", "", texto).strip()
+    # v102: resposta em 1 a 5 frases (portugues falado).
+    import re as _re
+    frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", texto) if f.strip()]
+    if len(frases) > 5:
+        texto = " ".join(frases[:5]).strip()
+    if texto and texto[-1] not in ".!?":
+        texto += "."
     try:
         chave, norm = _chave_conversa(t)
         threading.Thread(target=_memoria_salvar, args=(chave, {
@@ -3104,11 +3140,38 @@ def _responder_com_web_v100(pergunta, web, tokens=500):
         {"role": "user", "content": "Pergunta do Danilo: " + pergunta +
          "\n\nResultado da busca:\n" + bloco}]
     bruto, _erro = _llm_diag(mensagens, tokens=tokens)
-    return _humanizar_texto(bruto) if bruto else ""
+    if not bruto:
+        return ""
+    texto = _humanizar_texto(bruto)
+    import re as _re
+    frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", texto) if f.strip()]
+    if len(frases) > 5:
+        texto = " ".join(frases[:5]).strip()
+    if texto and texto[-1] not in ".!?":
+        texto += "."
+    return texto
 
 
-def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
+def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
+                         interaction_id=None):
     """Ferramenta executa; nao decide sentido. Erro sobe isolado."""
+    iid = interaction_id or _nova_interaction_id()
+
+    def _busca_span(consulta):
+        _t0 = time.monotonic()
+        _status = "ok"
+        try:
+            _web, _err = _buscar_web_diag(consulta)
+            if not _web:
+                _status = "erro"
+            return _web, _err
+        except Exception:
+            _status = "erro"
+            raise
+        finally:
+            _voz_log_aliases(iid, ("conversa_busca", "conversa_web"),
+                             int((time.monotonic() - _t0) * 1000), _status)
+
     if ferramenta == "clima":
         return _clima_acao(ent.get("data_offset", 0), ent.get("lugar", ""))
     if ferramenta == "trade":
@@ -3124,7 +3187,7 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
             "acao": "identidade_zeus", "fonte": "identidade"}
     if ferramenta == "noticia":
         consulta = ent.get("consulta") or t
-        web, _e = _buscar_web_diag(consulta); fonte = "web"
+        web, _e = _busca_span(consulta); fonte = "web"
         if not web:
             web, _e2 = _rss_noticia(consulta); fonte = "rss"
         if web:
@@ -3150,7 +3213,7 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
                     "acao": ferramenta + "_sem_acao", "fonte": ferramenta}
         return r
     if ferramenta == "busca":
-        web, _e = _buscar_web_diag(ent.get("consulta") or t)
+        web, _e = _busca_span(ent.get("consulta") or t)
         if web:
             resp = _responder_com_web_v100(t, web)
             return {"resposta": resp or _estilo_zeus(web, t), "acao": "busca",
@@ -3160,7 +3223,7 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
     if ferramenta == "pesquisa_local":
         consulta = ((_ze_consulta_local(ent, t) if _ze_consulta_local else "")
                     or ent.get("consulta") or t)
-        web, _e = _buscar_web_diag(consulta)
+        web, _e = _busca_span(consulta)
         if web:
             resp = (_ze_resposta_local(ent, web) if _ze_resposta_local else "")
             return {"resposta": resp or _estilo_zeus(web, consulta),
@@ -3170,15 +3233,18 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
                              "fontes nao responderam agora. Nao vou inventar "
                              "valor. Me pergunta de novo em um minuto."),
                 "acao": "erro_pesquisa_local", "fonte": "erro_pesquisa_local"}
-    resp, _erro_livre = _conversa_livre_v100(t, interp)
+    resp, _erro_livre = _conversa_livre_v100(t, interp, interaction_id=iid)
     if not resp:
         resp = interp.get("resposta_conversa") or ""
     return {"resposta": resp or "Nao consegui responder isso agora, Danilo. Me fala de outro jeito?",
             "acao": "conversa", "fonte": "llm"}
 
-def _refletir_v83(t, interp, observacoes):
+def _refletir_v83(t, interp, observacoes, interaction_id=None, deadline=None):
     """Cerebro confere o que as ferramentas devolveram e compoe a
     resposta final + licao. Sem LLM: junta observacoes, sem inventar."""
+    iid = interaction_id or _nova_interaction_id()
+    if deadline is not None and time.monotonic() >= deadline:
+        return " ".join(o.get("resposta") or "" for o in observacoes).strip(), ""
     prompt = (_PERSONA_ZEUS + "\nREFLETIR: pedido do Danilo: " + t +
               "\nPlano executado: " + json.dumps(interp.get("plano"), ensure_ascii=False) +
               "\nObservacoes das ferramentas: " +
@@ -3200,21 +3266,46 @@ def _refletir_v83(t, interp, observacoes):
                 pass
     return " ".join(o.get("resposta") or "" for o in observacoes).strip(), ""
 
-def entender_e_executar(texto, contexto=None, spotify_comando=None):
+def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
+                             interaction_id=None, deadline=None):
+    iid = interaction_id or _nova_interaction_id()
     """v83 loop agente: observar -> entender -> planejar -> ferramenta
     -> conferir -> refletir -> salvar licao -> reusar sem lembrete.
     Script so ferramenta/trava. Conector quebrado nao bloqueia."""
+    if deadline is None:
+        deadline = time.monotonic() + _entendimento_timeout_s()
+    if time.monotonic() >= deadline:
+        _voz_log_aliases(iid, ("conversa_memoria", "conversa_memoria_b2",
+                               "conversa_b2"), 0, "timeout")
+        return _entendimento_timeout_resposta(iid)
     t = (texto or "").strip()
     if not t:
-        return {"resposta": "Fala ai, Danilo.", "acao": None}
+        return {"resposta": "Fala ai, Danilo.", "acao": None, "interaction_id": iid}
     ctx = dict(contexto) if isinstance(contexto, dict) else {}
+    _mem_t0 = time.monotonic()
+    _mem_status = "ok"
     try:
+        if time.monotonic() >= deadline:
+            _voz_log_aliases(iid, ("conversa_memoria", "conversa_memoria_b2",
+                                   "conversa_b2"), int((time.monotonic() - _mem_t0) * 1000),
+                             "timeout")
+            return _entendimento_timeout_resposta(iid)
         indice = _memoria_ler("memoria/licoes/indice.json") or {}
         if indice.get("licoes"):
             ctx["licoes"] = indice["licoes"][-5:]
     except Exception:
-        pass
+        _mem_status = "erro"
+    _voz_log_aliases(iid, ("conversa_memoria", "conversa_memoria_b2",
+                           "conversa_b2"), int((time.monotonic() - _mem_t0) * 1000),
+                     _mem_status)
+    if time.monotonic() >= deadline:
+        return _entendimento_timeout_resposta(iid)
+    _interp_t0 = time.monotonic()
     interp = interpretar_sentido(t, ctx)
+    _voz_log_aliases(iid, ("conversa_provedores", "conversa_provedores_reflexao"),
+                     int((time.monotonic() - _interp_t0) * 1000), "ok")
+    if time.monotonic() >= deadline:
+        return _entendimento_timeout_resposta(iid)
     interp["_ctx"] = {"ultimas": (ctx.get("ultimas") or [])[-6:]}
     intencao = interp["intencao"]; ent = interp["entidades"]
     base = {"interpretacao": interp}
@@ -3233,11 +3324,21 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None):
                     aprendeu=False)
     plano = interp.get("plano") or [{"ferramenta": intencao, "objetivo": ""}]
     observacoes = []; ultimo = None
+    _prazo_estourado = False
     for passo in plano[:3]:
+        if time.monotonic() >= deadline:
+            _voz_log_aliases(iid, ("conversa_ferramenta", "conversa_tool"),
+                             0, "timeout")
+            _prazo_estourado = True
+            break
         ferramenta = passo["ferramenta"]
+        _ferr_t0 = time.monotonic()
+        _ferr_status = "ok"
         try:
-            r = _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando)
+            r = _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando,
+                                     interaction_id=iid)
         except Exception as e:
+            _ferr_status = "erro"
             nome = {"tiktok": "TikTok", "clima": "clima",
                     "trade": "trade"}.get(ferramenta, ferramenta)
             r = {"resposta": ("Parei na etapa do " + nome + ", Danilo: "
@@ -3247,8 +3348,11 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None):
             observacoes.append({"ferramenta": ferramenta,
                                 "resposta": r["resposta"], "ok": False})
             ultimo = r
+            _voz_log_aliases(iid, ("conversa_ferramenta", "conversa_tool"),
+                             int((time.monotonic() - _ferr_t0) * 1000), "erro")
             if len(plano) == 1:
-                return dict(base, **r, observacoes=observacoes, aprendeu=False)
+                return dict(base, **r, observacoes=observacoes, aprendeu=False,
+                            interaction_id=iid)
             continue
         ok = bool(r and r.get("resposta")) and not str(
             r.get("acao") or "").startswith("erro")
@@ -3256,28 +3360,209 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None):
                             "resposta": (r or {}).get("resposta") or "",
                             "acao": (r or {}).get("acao"), "ok": ok})
         ultimo = r
+        _voz_log_aliases(iid, ("conversa_ferramenta", "conversa_tool"),
+                         int((time.monotonic() - _ferr_t0) * 1000),
+                         "ok" if ok else "erro")
+    if time.monotonic() >= deadline:
+        _prazo_estourado = True
+    if _prazo_estourado:
+        return _entendimento_timeout_resposta(iid)
+    _reflexao_status = "ok"
     if len(plano) > 1 or intencao in ("busca", "noticia"):
-        resposta_final, licao = _refletir_v83(t, interp, observacoes)
-        r = dict(ultimo or {})
-        if resposta_final:
-            r["resposta"] = resposta_final
-        r["licao"] = licao
-        r["acao"] = r.get("acao") or intencao
+        _ref_t0 = time.monotonic()
+        if time.monotonic() >= deadline:
+            _prazo_estourado = True
+        else:
+            try:
+                resposta_final, licao = _refletir_v83(
+                    t, interp, observacoes, interaction_id=iid, deadline=deadline)
+            except Exception:
+                resposta_final, licao = "", ""
+                _reflexao_status = "erro"
+            r = dict(ultimo or {})
+            if resposta_final:
+                r["resposta"] = resposta_final
+            r["licao"] = licao
+            r["acao"] = r.get("acao") or intencao
+            _voz_log_aliases(iid, ("conversa_provedores", "conversa_reflexao",
+                                   "conversa_provedores_reflexao"),
+                             int((time.monotonic() - _ref_t0) * 1000),
+                             _reflexao_status)
     else:
         r = dict(ultimo or {})
+    if time.monotonic() >= deadline:
+        _prazo_estourado = True
+    if _prazo_estourado:
+        return _entendimento_timeout_resposta(iid)
     r.update(base); r["observacoes"] = observacoes
-    r["aprendeu"] = _aprender_v83(t, interp, r.get("resposta") or "")
-    if r["aprendeu"]:
+    if time.monotonic() >= deadline:
+        r["aprendeu"] = False
+    else:
+        r["aprendeu"] = _aprender_v83(t, interp, r.get("resposta") or "")
+    if r.get("aprendeu"):
+        _mem_t0 = time.monotonic()
+        _mem_status = "ok"
         try:
-            indice = _memoria_ler("memoria/licoes/indice.json") or {"licoes": []}
-            indice["licoes"] = (indice.get("licoes") or [])[-19:] + [{
-                "texto": t[:160], "intencao": intencao,
-                "plano": plano,
-                "licao": (r.get("licao") or r.get("resposta") or "")[:240]}]
-            _memoria_salvar("memoria/licoes/indice.json", indice)
+            if time.monotonic() >= deadline:
+                _mem_status = "timeout"
+            else:
+                indice = _memoria_ler("memoria/licoes/indice.json") or {"licoes": []}
+                indice["licoes"] = (indice.get("licoes") or [])[-19:] + [{
+                    "texto": t[:160], "intencao": intencao,
+                    "plano": plano,
+                    "licao": (r.get("licao") or r.get("resposta") or "")[:240]}]
+                _memoria_salvar("memoria/licoes/indice.json", indice)
         except Exception:
-            pass
+            _mem_status = "erro"
+        _voz_log_aliases(iid, ("conversa_memoria", "conversa_memoria_b2",
+                               "conversa_b2"),
+                         int((time.monotonic() - _mem_t0) * 1000), _mem_status)
+    if "interaction_id" not in r:
+        r["interaction_id"] = iid
     return r
+
+
+# v104 (rodada 21): execucao do entendimento com deadline cooperativo,
+# estado por interacao e executor com limite/backpressure.
+_ENTENDIMENTO_EXECUTOR_MAX = 2
+try:
+    from concurrent.futures import ThreadPoolExecutor as _EntendimentoExecutorCls
+except Exception:
+    _EntendimentoExecutorCls = None
+_ENTENDIMENTO_SEMAFORO = threading.Semaphore(_ENTENDIMENTO_EXECUTOR_MAX)
+_ENTENDIMENTO_EXECUTOR = (_EntendimentoExecutorCls(
+    max_workers=_ENTENDIMENTO_EXECUTOR_MAX,
+    thread_name_prefix="zeus-entendimento")
+    if _EntendimentoExecutorCls is not None else None)
+_ENTENDIMENTO_ESTADOS = {}
+_ENTENDIMENTO_ESTADOS_LOCK = threading.RLock()
+
+
+def _entendimento_timeout_resposta(iid):
+    return {"resposta": ("Danilo, demorei demais pra pensar e cortei "
+                         "pra nao travar. Pergunta de novo?"),
+            "acao": "timeout", "interaction_id": iid}
+
+
+def _entendimento_estado_obter(iid):
+    with _ENTENDIMENTO_ESTADOS_LOCK:
+        st = _ENTENDIMENTO_ESTADOS.get(iid)
+        if st is None:
+            return None
+        if (st.get("status") in ("done", "timeout", "erro", "ocupado")
+                and time.monotonic() - st.get("criado", 0) > 60):
+            del _ENTENDIMENTO_ESTADOS[iid]
+            return None
+        return st
+
+
+def _voz_log_aliases(iid, etapas, elapsed_ms, resultado, **extra):
+    for et in etapas:
+        _voz_log_etapa(iid, et, elapsed_ms, resultado, **extra)
+
+
+def entender_e_executar(texto, contexto=None, spotify_comando=None,
+                        interaction_id=None):
+    iid = interaction_id or _nova_interaction_id()
+    t0 = time.monotonic()
+    timeout_total = _entendimento_timeout_s()
+    deadline = t0 + timeout_total
+
+    # idempotencia/estado pendente por interacao
+    st = _entendimento_estado_obter(iid)
+    if st is not None and st.get("status") in ("done", "timeout", "erro",
+                                                "ocupado"):
+        res = st.get("resultado")
+        if isinstance(res, dict):
+            res = dict(res)
+            if "interaction_id" not in res:
+                res["interaction_id"] = iid
+            return res
+    if st is not None and st.get("status") == "pending":
+        return {"resposta": "Ainda pensando nessa interacao, Danilo.",
+                "acao": "pendente", "interaction_id": iid}
+
+    with _ENTENDIMENTO_ESTADOS_LOCK:
+        st = {"iid": iid, "status": "pending", "deadline": deadline,
+              "criado": time.monotonic(), "resultado": None, "future": None}
+        _ENTENDIMENTO_ESTADOS[iid] = st
+
+    # backpressure: executor com limite
+    adquiriu = _ENTENDIMENTO_SEMAFORO.acquire(timeout=0.05)
+    if not adquiriu:
+        with _ENTENDIMENTO_ESTADOS_LOCK:
+            st["status"] = "ocupado"
+            st["resultado"] = {"resposta": ("Muita coisa ao mesmo tempo, Danilo. "
+                                           "Espera eu terminar e pergunta de novo."),
+                               "acao": "ocupado", "interaction_id": iid}
+        _voz_log_etapa(iid, "conversa_entendimento",
+                       int((time.monotonic() - t0) * 1000), "ocupado")
+        return dict(st["resultado"])
+
+    def _liberar(_future=None):
+        try:
+            _ENTENDIMENTO_SEMAFORO.release()
+        except ValueError:
+            pass
+
+    future = None
+    try:
+        if _ENTENDIMENTO_EXECUTOR is None:
+            future = None
+            resultado = _entender_e_executar_impl(texto, contexto, spotify_comando,
+                                                  iid, deadline)
+        else:
+            future = _ENTENDIMENTO_EXECUTOR.submit(
+                _entender_e_executar_impl, texto, contexto, spotify_comando, iid,
+                deadline)
+            future.add_done_callback(_liberar)
+            resultado = future.result(timeout=max(0.05, deadline - time.monotonic()))
+    except Exception as _e:
+        if future is not None:
+            try:
+                future.cancel()
+            except Exception:
+                pass
+        _is_timeout = ("timeout" in str(_e).lower()
+                       or "timed out" in str(_e).lower()
+                       or type(_e).__name__.lower().endswith("timeouterror"))
+        status = "timeout" if _is_timeout else "erro"
+        resp = _entendimento_timeout_resposta(iid) if _is_timeout else {
+            "resposta": ("Deu erro ao pensar, Danilo: " + str(_e)[:140]),
+            "acao": "erro", "interaction_id": iid}
+        with _ENTENDIMENTO_ESTADOS_LOCK:
+            st["status"] = status
+            st["resultado"] = resp
+        _voz_log_etapa(iid, "conversa_entendimento",
+                       int((time.monotonic() - t0) * 1000), status)
+        return dict(resp)
+    # liberar semaforo se execucao sincrona (sem executor)
+    if future is None:
+        _liberar()
+
+    if resultado is None:
+        status = "erro"
+        resp = {"resposta": ("Deu erro ao pensar, Danilo."),
+                "acao": "erro", "interaction_id": iid}
+        with _ENTENDIMENTO_ESTADOS_LOCK:
+            st["status"] = status
+            st["resultado"] = resp
+        _voz_log_etapa(iid, "conversa_entendimento",
+                       int((time.monotonic() - t0) * 1000), status)
+        return dict(resp)
+
+    if isinstance(resultado, dict) and "interaction_id" not in resultado:
+        resultado = dict(resultado)
+        resultado["interaction_id"] = iid
+    _acao = (resultado.get("acao") if isinstance(resultado, dict) else None)
+    status = "timeout" if _acao == "timeout" else "ok"
+    with _ENTENDIMENTO_ESTADOS_LOCK:
+        st["status"] = status
+        st["resultado"] = (dict(resultado) if isinstance(resultado, dict)
+                           else resultado)
+    _voz_log_etapa(iid, "conversa_entendimento",
+                   int((time.monotonic() - t0) * 1000), status)
+    return resultado
 
 
 def conversar(texto):
@@ -3467,7 +3752,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
         def log_message(self, *a): pass
         def _cors(self):
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final, X-Zeus-Interaction-Id")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         def do_OPTIONS(self):
             self.send_response(204); self._cors(); self.end_headers()
@@ -3481,6 +3766,13 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             ctx = dict(ctx) if isinstance(ctx, dict) else {}
             ctx["sessao"] = _sessao_servidor(self.headers.get("X-Zeus-Token"))
             return ctx
+        def _interaction_id_do_request(self, dados=None):
+            iid = (self.headers.get("X-Zeus-Interaction-Id") or "").strip()
+            if not iid and isinstance(dados, dict):
+                iid = str(dados.get("interaction_id") or dados.get("interactionId") or "").strip()
+            if not iid:
+                iid = _nova_interaction_id()
+            return iid
         def _json(self, obj, code=200):
             out = json.dumps(obj).encode()
             self.send_response(code); self._cors()
@@ -3567,14 +3859,18 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             if self.path == "/stt":
                 if not self._auth():
                     return self._json({"erro": "nao autorizado"}, 403)
+                iid = self._interaction_id_do_request(None)
                 eh_final = self.headers.get("X-Zeus-STT-Final") == "1"
                 try:
-                    texto = transcrever(bruto, self.headers.get("Content-Type", "audio/mp4"), final=eh_final)
+                    texto = transcrever(bruto, self.headers.get("Content-Type", "audio/mp4"),
+                                       final=eh_final, interaction_id=iid)
                 except Exception as e:
                     if not eh_final:
-                        return self._json({"texto": ""})
-                    return self._json({"erro": "stt", "detalhe": str(e)[:200]}, 502)
-                return self._json({"texto": texto, "falante": None, "diarizacao": False})
+                        return self._json({"texto": "", "interaction_id": iid})
+                    return self._json({"erro": "stt", "detalhe": str(e)[:200],
+                                       "interaction_id": iid}, 502)
+                return self._json({"texto": texto, "falante": None,
+                                   "diarizacao": False, "interaction_id": iid})
             try: dados = json.loads(bruto or b"{}")
             except Exception: dados = {}
             if self.path == "/parear":
@@ -3587,27 +3883,48 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             if self.path == "/tts":
                 if not str(dados.get("texto") or "").strip():
                     return self._json({"erro": "tts", "detalhe": "texto vazio"}, 400)
+                iid = self._interaction_id_do_request(dados)
+                _tts_t0 = time.monotonic()
+                _tts_status = "ok"
                 try:
-                    audio = sintetizar_jarvis(dados.get("texto", ""), bool(dados.get("bravo")), bool(dados.get("prioridade")))
+                    audio = sintetizar_jarvis(dados.get("texto", ""), bool(dados.get("bravo")),
+                                             bool(dados.get("prioridade")), interaction_id=iid)
                 except Exception as e:
-                    # v63: 502 com a causa exata (sem segredo), nunca mudo
+                    _tts_status = ("timeout" if ("timeout" in str(e).lower()
+                                                 or type(e).__name__.lower().endswith("timeouterror"))
+                                  else "erro")
                     print("[zeus-app] tts 502: %s" % str(e)[:240], flush=True)
-                    return self._json({"erro": "tts", "detalhe": str(e)[:240]}, 502)
+                    _voz_log_etapa(iid, "tts_total_post", int((time.monotonic() - _tts_t0) * 1000),
+                                   _tts_status)
+                    return self._json({"erro": "tts", "detalhe": str(e)[:240],
+                                       "interaction_id": iid}, 502)
                 self.send_response(200); self._cors()
                 self.send_header("Content-Type", "audio/mpeg")
                 self.send_header("Content-Length", str(len(audio)))
-                self.end_headers(); self.wfile.write(audio); return
+                self.send_header("X-Zeus-Interaction-Id", iid)
+                self.end_headers(); self.wfile.write(audio)
+                _voz_log_etapa(iid, "tts_total_post", int((time.monotonic() - _tts_t0) * 1000), "ok")
+                return
             if self.path == "/telemetria":
                 # v53 codigos de voz apenas (sem texto/fala): log remoto
                 print("[zeus-voz] v%s %s %s" % (dados.get("versao", "?"),
                       str(dados.get("evento", ""))[:40],
                       str(dados.get("detalhe", ""))[:80]), flush=True)
                 return self._json({"ok": True})
+            iid = self._interaction_id_do_request(dados)
             if self.path == "/conversa":
-                return self._json(entender_e_executar(dados.get("texto", ""),
-                                                      self._contexto(dados), spotify_comando))
-            return self._json(entender_e_executar(dados.get("texto", ""),
-                                                  self._contexto(dados), spotify_comando))
+                resp = entender_e_executar(dados.get("texto", ""),
+                                           self._contexto(dados), spotify_comando,
+                                           interaction_id=iid)
+                if isinstance(resp, dict) and "interaction_id" not in resp:
+                    resp = dict(resp); resp["interaction_id"] = iid
+                return self._json(resp)
+            resp = entender_e_executar(dados.get("texto", ""),
+                                       self._contexto(dados), spotify_comando,
+                                       interaction_id=iid)
+            if isinstance(resp, dict) and "interaction_id" not in resp:
+                resp = dict(resp); resp["interaction_id"] = iid
+            return self._json(resp)
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
     return srv
