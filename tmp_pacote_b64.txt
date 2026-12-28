@@ -1,0 +1,1 @@
+$(cat /tmp/pacote_b64.txt)
