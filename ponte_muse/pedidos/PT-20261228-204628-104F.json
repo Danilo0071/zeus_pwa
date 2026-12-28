@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-204628-104F",
+  "criado_em": "2026-12-28T20:46:28-03:00",
+  "criado_ts": 1798501588.0090516,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada SOLUSDT #1415 1798501588",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, SOLUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 3.9066737300000005,
+    "stop_usdt": 3.536652,
+    "r_usdt": 3.536652,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 3.906674,
+    "evento": "escada",
+    "ts": 1798501588,
+    "seq": 1415
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
