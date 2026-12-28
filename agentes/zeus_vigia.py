@@ -1085,7 +1085,7 @@ def carregar_planos(bruto, agora=None):
                  "motivo": str(item.get("motivo") or "")[:200],
                  "expira_em": expira,
                  "catalisador": item.get("catalisador") is True,
-                 "balcao": item.get("balcao") if item.get("balcao") in ("pinga", "grande") else None,
+                 "balcao": item.get("balcao") if item.get("balcao") in ("pinga", "grande", "forte") else None,
                  "anomalia": item.get("anomalia") is True,
                  "fallback_caca": item.get("fallback_caca") is True,
                  "caca_8h": item.get("caca_8h") is True}

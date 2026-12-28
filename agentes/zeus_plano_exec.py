@@ -35,7 +35,15 @@ RR_LIQUIDO_MIN_PINGA = 2.50 / 1.50  # geometria CEO/Danilo 21/12
 ALVO_LIQUIDO_PINGA_USD = 2.50
 RISCO_LIQUIDO_MAX_PINGA_USD = 1.50
 STOP_MIN_PINGA_PCT = 0.5  # stop fora do ruido; sem geometria nao pinga
-BALCOES = ("pinga", "grande")
+BALCOES = ("pinga", "grande", "forte")
+# Danilo 28/12 19:04 (Sim expresso): as 3 vagas com margem 10% so na
+# melhor oportunidade. Forte nao e 1/dia: dispara varias vezes quando
+# os gates fortes batem; candidato mediano nao arma maior.
+MARGEM_FORTE_PCT = 10.0
+VOL_MIN_FORTE = 1.20
+RR_LIQUIDO_MIN_FORTE = 2.2
+VOL_ANOMALIA_FORTE = 1.50  # catalisador OU anomalia OU vol>=1,50
+SPREAD_MAX_FORTE_PCT = 0.10  # aplicado no loop (spread demo medido)
 VOL_MIN_PADRAO = 0.85
 VOL_FATOR_TAMANHO_BAIXO = 0.5  # Danilo 18/12: vol<0,85 c/ catalisador = metade do tamanho, nao veto
 
@@ -173,6 +181,8 @@ def carregar_planos_exec(bruto, agora_ts=None):
         balcao = str(item.get("balcao") or "").lower().strip() or None
         if balcao not in BALCOES:
             balcao = None
+        if balcao == "forte":
+            vol_min = max(VOL_MIN_FORTE, vol_min)
         alvo_liq = _num(item.get("alvo_liquido_usd"))
         if balcao == "pinga" and (alvo_liq is None or alvo_liq <= 0):
             alvo_liq = ALVO_LIQUIDO_PINGA_USD
@@ -189,6 +199,9 @@ def carregar_planos_exec(bruto, agora_ts=None):
                 or margem is None or not (MARGEM_MIN <= margem <= MARGEM_MAX)
                 or not (VOL_MIN_PADRAO <= vol_min <= 3.0)):  # piso 0,85 nao fura
             continue
+        if balcao == "forte" and (abs(margem - MARGEM_FORTE_PCT) > 1e-9
+                                  or stop < STOP_MIN_PRINCIPAL_PCT):
+            continue  # forte: margem 10 exata e stop >=1,0, sem escalar
         exp = item.get("expira_em") or item.get("expira")
         if not exp:
             continue  # fail-closed: plano sem validade nao executa
@@ -411,13 +424,28 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
             tem_catalisador or plano.get("anomalia") is True):
         return False, ("grande A+ exige catalisador datado ou "
                        "anomalia forte (RR>=1,45)"), None
+    if plano.get("balcao") == "forte":
+        if vol < VOL_MIN_FORTE:
+            return False, "forte exige vol>=1,20 (vol %.2f)" % vol, None
+        if not (tem_catalisador or plano.get("anomalia") is True
+                or vol >= VOL_ANOMALIA_FORTE):
+            return False, ("forte exige catalisador datado, anomalia "
+                           "ou vol>=1,50"), None
+        _norm = {"LONG": "BUY", "SHORT": "SELL"}
+        _mesma = sum(1 for x in (abertas_lados or [])
+                     if _norm.get(str(x or "").upper(),
+                                  str(x or "").upper()) == plano["lado"])
+        if _mesma >= 2:
+            return False, ("forte: teto 2 posicoes mesma direcao "
+                           "(terceira so oposta)"), None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
     rr_min = (RR_LIQUIDO_MIN_GRANDE if plano.get("balcao") == "grande"
+              else RR_LIQUIDO_MIN_FORTE if plano.get("balcao") == "forte"
               else RR_LIQUIDO_MIN)
     if rr is None or rr < rr_min - 1e-9:
         return False, "RR liquido %s < %sx" % (
             round(rr, 3) if rr is not None else None,
-            ("1,45" if rr_min == RR_LIQUIDO_MIN_GRANDE else "1,8")), rr
+            ("1,45" if rr_min == RR_LIQUIDO_MIN_GRANDE else "2,2" if rr_min == RR_LIQUIDO_MIN_FORTE else "1,8")), rr
     _fator = fator_tamanho_volume(vol, plano["vol_min"], tem_catalisador)
     return True, ("plano pre-aprovado na zona: preco %.6g vol %.2fx "
                   "funding %s RRliq %.2fx%s" % (

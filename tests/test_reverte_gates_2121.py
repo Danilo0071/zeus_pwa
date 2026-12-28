@@ -125,7 +125,7 @@ def test_stop_principal_minimo_1pct_tp_proporcional():
 
 def test_todos_itens_auditoria_1512():
     bot = (ROOT / "bot_telegram_loop.py").read_text()
-    assert "MARGEM_TOTAL_MAX_PCT = 0.25" in bot
+    assert "MARGEM_TOTAL_MAX_PCT = 0.30" in bot  # Danilo 28/12: 3 vagas forte margem10
     assert "SCORE_FORTE = 1" in bot
     assert "EXIGIR_EMA200_1H = False" in bot
     assert "EXIGIR_TENDENCIA_ALINHADA = False" in bot
