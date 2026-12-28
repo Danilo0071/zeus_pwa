@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-041153-0BAE",
+  "criado_em": "2026-12-28T04:11:53-03:00",
+  "criado_ts": 1798441913.0481129,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada TAOUSDT #1151 1798441913",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, TAOUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "TAOUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 4.100542493502288,
+    "stop_usdt": 3.650581,
+    "r_usdt": 3.650581,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 4.100542,
+    "evento": "escada",
+    "ts": 1798441913,
+    "seq": 1151
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
