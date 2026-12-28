@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-203451-DF99",
+  "criado_em": "2026-12-28T20:34:51-03:00",
+  "criado_ts": 1798500891.8601549,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada SUPERUSDT #1408 1798500891",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, SUPERUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "SUPERUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 4.036037601084,
+    "stop_usdt": 3.661484,
+    "r_usdt": 3.661484,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 4.036038,
+    "evento": "escada",
+    "ts": 1798500891,
+    "seq": 1408
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
