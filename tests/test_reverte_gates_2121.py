@@ -93,15 +93,16 @@ def _bot_funcoes():
     return g
 
 
-def test_escada_arma_060r_e_nao_devolve_pico():
+def test_escada_regra_2r_trailing_15r():
     g = _bot_funcoes()
     r = 10.0
-    # pico 1,69R (XMR): recuo 0,28R trava >=1,41R, nao devolve 0,58R
+    # regra 2R: pico 1,69R trailing dist 0,5R trava 1,19R (>=+1R)
     stop = g["_stop_protecao_1r"](16.9, -10.0, r)
-    assert stop >= 14.1 - 1e-9
-    assert g["decidir_saida_degraus"](14.0, stop, r) == "STEP_TRAILING_TP"
-    # abaixo de 0,60R nao arma (sem sair rapido no ruido)
+    assert abs(stop - 11.9) < 1e-9
+    assert g["decidir_saida_degraus"](11.8, stop, r) == "STEP_TRAILING_TP"
+    # abaixo de +1R nao trava lucro; BE so apos +1R
     assert g["_stop_protecao_1r"](5.9, -10.0, r) == -10.0
+    assert g["_stop_protecao_1r"](10.0, -10.0, r) == 0.0
 
 
 def test_spread_e_tamanho_forte_no_codigo():
