@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-004928-8C79",
+  "criado_em": "2026-12-28T00:49:28-03:00",
+  "criado_ts": 1798429768.197495,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida PROMUSDT #1080 1798429768",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, PROMUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.89 USDT líquidos (pnl líquido +1.0158, pico +2.2167, buffer entrega 0.1473)",
+  "dados": {
+    "simbolo": "PROMUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.89 USDT líquidos (pnl líquido +1.0158, pico +2.2167, buffer entrega 0.1473)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.0157730500000002,
+    "preco_saida": 4.301,
+    "qtd": 68.5,
+    "evento": "saida",
+    "ts": 1798429768,
+    "seq": 1080
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
