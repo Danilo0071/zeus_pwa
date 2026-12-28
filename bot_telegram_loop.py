@@ -5380,7 +5380,16 @@ def _risco_r_posicao(est, simbolo, pos=None):
     except (TypeError, ValueError):
         r = 0.0
     if r > 0:
-        return r
+        # Danilo 28/12 19:21 regra 2R: R = perda maxima REAL, menor
+        # entre stop tecnico guardado, cerca US$6 e teto 0,40% do
+        # notional. Sem isto forte R=US$22,7 e escada nunca armava.
+        tetos = [r, 6.00]
+        try:
+            if pos:
+                tetos.append(abs(float(pos["qtd"])) * float(pos["entrada"]) * 0.004)
+        except (TypeError, ValueError, KeyError):
+            pass
+        return min(t for t in tetos if t > 0)
     try:
         sl = float(est.get(_k("sl_pct", simbolo)) or 0.0)
         if pos and sl > 0:
@@ -5429,7 +5438,7 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None, buffer_e
     if pnl_liquido <= _gatilho:
         if stop_liquido_atual > 0:
             return "STEP_TRAILING_TP"
-        be_stop = 0.25 * r_usdt if r_usdt else BE_STOP_USDT
+        be_stop = 0.0 if r_usdt else BE_STOP_USDT
         if BE_GATILHO_USDT and abs(stop_liquido_atual - be_stop) < 1e-6:
             return "BREAKEVEN_STOP"
         return "STOP_LOSS"
@@ -5451,27 +5460,21 @@ def _decidir_saida_pinga(pnl_liquido, stop_inicial, alvo_liquido_usd):
 
 
 def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
-    """Trailing calibrado progressivo (Danilo 15/12: devolver menos pico
-    sem tomar stop no ruido). XMR: pico +23,75 (1,69R, R=14,04) fechou
-    +15,56: devolveu 8,19=0,58R com recuo 0,50R + atraso. BARD: pico
-    +5,7 nunca armou (protecao so >=1R) e virou -8,55. Agora arma em
-    0,60R e o recuo aperta com o lucro: 0,60-1,5R -> 0,35R; 1,5-2R ->
-    0,28R; >=2R -> 0,22R (Danilo 16/12: perda > ganho, cercar cedo). Em preco (stop 1,5%): 0,40R=0,60% (~0,9x
-    ATR5m XMR 0,66%), 0,30R=0,45%: acima do ruido de tick, abaixo dos
-    0,75% antigos. Histerese 0,03R. Apos parcial, fator escala o R."""
+    """Regra 2R (Danilo 28/12 19:21): nenhuma trava de lucro abaixo
+    de +1R; BE so apos +1R (stop 0); trailing arma em +1,5R com
+    distancia 0,5R, trava minima +1R. R = perda maxima real
+    (_risco_r_posicao ja capa cerca/teto). Apos parcial, fator
+    escala o R restante."""
     if not r_usdt:
         return stop_atual
-    # 16/12 XMR grande R=14: pico +2,57 devolveu p/ +0,64 sem armar
-    # (0,60R=8,4). Cerca/BE/trailing usam R teto 4,0 (R normal):
-    # posicao grande cerca em USDT como a normal, nao 4x mais longe.
-    r_eff = r_usdt * (fator or 1.0)  # vencedor grande deixa correr (15/12 XMR R14); cerca mantem teto
-    if pnl_liquido >= 0.60 * r_eff:
-        faixa = pnl_liquido / r_eff
-        recuo = 0.45 if faixa < 1.5 else 0.38 if faixa < 2.0 else 0.32  # Danilo 22/12: escada larga p/ lucro correr (ganha 2-3 x perde 4,41)
-        candidato = pnl_liquido - recuo * r_eff
-        if candidato >= stop_atual + 0.03 * r_eff:
-            return candidato
-    return stop_atual
+    r_eff = r_usdt * (fator or 1.0)
+    if _PLANO_EXEC_MOD is not None and hasattr(_PLANO_EXEC_MOD, "stop_regra_2r"):
+        return _PLANO_EXEC_MOD.stop_regra_2r(pnl_liquido, stop_atual, r_eff)
+    if pnl_liquido < 1.0 * r_eff:
+        return min(stop_atual, 0.0) if stop_atual > 0 else stop_atual
+    if pnl_liquido < 1.5 * r_eff:
+        return max(stop_atual, 0.0) if stop_atual <= 0 else stop_atual
+    return max(stop_atual, 1.0 * r_eff, pnl_liquido - 0.5 * r_eff)
 
 
 def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
@@ -5603,14 +5606,11 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             stop_novo, ult_novo = _stop_inicial, 0
         else:
             stop_novo, ult_novo = avaliar_degraus(_pnl_pico, stop, ult, passo, folga)  # arma pelo pico, nao devolve entre ticks
-            _stop_prot = _stop_protecao_1r(_pnl_pico, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
-            if _stop_prot > stop_novo:
-                stop_novo = _stop_prot
-            # Danilo 28/12: forte (margem10) escada escalada isolada:
-            # arma com pico >= +US$6, trailing pico-US$4. Comum/grande
-            # seguem degraus em R sem esta trava adicional.
-            if est.get(_k("entrada_balcao", simbolo)) == "forte" and _pnl_pico >= 6.00:
-                stop_novo = max(stop_novo, _pnl_pico - 4.00)
+            # Regra 2R: degrau nao trava lucro abaixo de +1R nem
+            # aperta trailing antes de +1,5R (distancia 0,5R).
+            stop_novo = _stop_protecao_1r(_pnl_pico, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
+            if r_usdt and _pnl_pico < 1.5 * r_usdt and stop_novo > 0:
+                stop_novo = min(stop_novo, max(stop, 0.0))
         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
         # Danilo 23/12 18:35: ontem exato + cerca stop max US$6:
@@ -5636,8 +5636,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # Trava de empate em R: arma em +0,20R, trava em +0,10R (cedo, Danilo 16/12). Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
         _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
-        be_gatilho = 0.60 * _r_be if _r_be else BE_GATILHO_USDT  # Danilo 22/12: BE nao corta vencedor cedo
-        be_stop = 0.25 * _r_be if _r_be else BE_STOP_USDT
+        be_gatilho = 1.00 * _r_be if _r_be else BE_GATILHO_USDT  # regra 2R: BE so apos +1R
+        be_stop = 0.0 if _r_be else BE_STOP_USDT  # regra 2R: BE = empate, lucro so trava >=+1R
         if (not _pinga and BE_GATILHO_USDT and ult_novo == 0 and _pnl_pico >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
@@ -5661,11 +5661,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
                 passo, folga = _escala_degraus(est, simbolo, pos)
                 stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
-                _stop_prot = _stop_protecao_1r(
+                stop_novo = _stop_protecao_1r(
                     pnl, stop_novo, r_usdt,
                     float(est.get(_k("parcial_fator", simbolo)) or 1.0))
-                if _stop_prot > stop_novo:
-                    stop_novo = _stop_prot
                 pass  # sem cerca pos-parcial (stop estrutural)
         _faixa_esc = None if _pinga else _escada_evento_devido(
             stop_novo, r_usdt, est.get(_k("escada_faixa_reportada", simbolo)))
@@ -9270,7 +9268,8 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 var_24h_pct=sinal.get("variacao_24h_pct"),
                 rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
                 stops_hoje=_stops_hoje(par),
-                abertas_lados=_abertas_lados(abertas), agora_ts=agora)
+                abertas_lados=_abertas_lados(abertas), agora_ts=agora,
+                saldo_usdt=saldo_usdt)
             if not ok:
                 log("[PlanoExec] %s %s aguardando: %s (score fresco %s)"
                     % (lado, par, motivo, _score_fresco))
@@ -9385,7 +9384,8 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     var_24h_pct=sinal.get("variacao_24h_pct"),
                     rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
                     stops_hoje=_stops_hoje(par),
-                    abertas_lados=_abertas_lados(abertas), agora_ts=agora)
+                    abertas_lados=_abertas_lados(abertas), agora_ts=agora,
+                saldo_usdt=saldo_usdt)
                 if not _ok2:
                     log("[PlanoExec] %s %s pos-troca fora da condicao: %s"
                         % (lado, par, _mot2))
