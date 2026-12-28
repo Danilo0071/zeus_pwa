@@ -273,6 +273,11 @@ except Exception:
     _BACKTEST_MOD = None
 ZEUS_BACKTEST_OK = _BACKTEST_MOD is not None
 try:
+    import zeus_metricas_r as _METRICAS_R_MOD  # metricas em R real (28/12)
+except Exception:
+    _METRICAS_R_MOD = None
+ZEUS_METRICAS_R_OK = _METRICAS_R_MOD is not None
+try:
     import zeus_saida_analista as _SAIDA_MOD
 except Exception:
     _SAIDA_MOD = None
@@ -2455,6 +2460,13 @@ def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo
         "duracao_min": round((time.time() - entrada_ts) / 60.0, 1) if entrada_ts else None,
         "saida": estado.get(_k("ultimo_motivo_saida", simbolo)),
     }
+    # Metricas em R real (Danilo 28/12): so mede, nao muda saida/cerca.
+    if _METRICAS_R_MOD is not None:
+        _met_r = _seguro(_METRICAS_R_MOD.metricas_fechamento, liquido,
+                         estado.get(_k("risco_r_usdt", simbolo)),
+                         (ctx_fechado or {}).get("pico_pnl"))
+        if _met_r:
+            extras["metricas_r"] = _met_r
     registrar_licao_trade(
         resultado_liquido=liquido,
         lado=lado,
@@ -17624,9 +17636,12 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
                 _pos_f, "FECHAR_MANUAL_PONTE: %s" % (
                     veredito.get("motivo") or "decisao Danilo/CEO"), _par_f)
             log("[Vigia20] FECHAR %s: %s" % (_par_f, "ok" if _ok_f else "FALHOU"))
-        else:
-            log("[Vigia20] FECHAR %s: sem posicao aberta; nada a fazer."
-                % (_par_f or "?"))
+            # Danilo 28/12 (BTC -4,87 gravado, stop -6,86): falha de
+            # fechar_posicao NAO resolve o job. False repoe o job na fila
+            # (_ponte_trade_verificar_e_aplicar) p/ retry ate o timeout.
+            return bool(_ok_f)
+        log("[Vigia20] FECHAR %s: sem posicao aberta; nada a fazer."
+            % (_par_f or "?"))
         return True
     ok, erro, norm = _PONTE_MOD.validar_veredito("vigia_sugestao", veredito)
     if not ok:
