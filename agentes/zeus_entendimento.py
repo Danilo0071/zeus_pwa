@@ -1193,14 +1193,17 @@ def _resolver_clarificacao_bot(texto, estado, interp):
     # app); sem ele a cadeia usa as chaves do ambiente.
     _llm_prod = None
     _cb = _d("chamar_nvidia_estruturado")
+    # Callback injetado so existe em teste/app; em producao nao ha adapter
+    # arbitrario. Quando presente, segue o caminho explicito de teste.
     if callable(_cb):
-        _llm_prod = _ZI.adaptador_producao("nvidia", _cb)
+        _llm_prod = _cb
     r = _ZI.interpretar(
         texto, contexto=_contexto_bot(estado),
         llm=_llm_prod,
         reservas=_reservas_interpretacao(), memoria=_MemoriaB2(),
         canal="telegram", aprender_em=_MemoriaB2(),
-        buscar=_d("buscar_web"))
+        buscar=_d("buscar_web"),
+        permitir_callback_teste=(_llm_prod is not None))
     if not r.get("ok"):
         return _ZI.sem_llm()
     if r.get("resposta"):

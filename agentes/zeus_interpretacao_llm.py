@@ -768,6 +768,7 @@ def _fn_provedor(nome, lexico=None, autorizacao=None,
                     "erro": "transporte sem autorizacao: preflight ausente"}
         return chamar_provedor(nome, mensagens, lexico=lexico,
                                autorizacao=token)
+    _CALLBACKS_PRODUCAO_PERMITIDOS.add(_chamar)
     return _chamar
 
 
@@ -785,10 +786,11 @@ def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
     def _prod(obj):
         cap = getattr(obj, "_zeus_capability", None)
         destino = getattr(obj, "_zeus_destino", None)
+        callback = getattr(obj, "_zeus_callback", None)
         return (callable(obj) and getattr(obj, "_zeus_producao", False) is True
                 and bool(destino)
                 and str(destino).strip().lower() in _DESTINOS_CAPACIDADE_PRODUCAO
-                and _capability_registrada(cap, destino))
+                and _capability_registrada(cap, destino, callback))
     def _lista_prod_ok(lista_):
         if not lista_:
             return True
@@ -2442,11 +2444,12 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
     def _eh_prod(obj):
         cap = getattr(obj, "_zeus_capability", None)
         destino = getattr(obj, "_zeus_destino", None)
+        callback = getattr(obj, "_zeus_callback", None)
         return (callable(obj)
                 and getattr(obj, "_zeus_producao", False) is True
                 and bool(destino)
                 and str(destino).strip().lower() in _DESTINOS_CAPACIDADE_PRODUCAO
-                and _capability_registrada(cap, destino))
+                and _capability_registrada(cap, destino, callback))
 
     def _lista_prod_ok(lista):
         if not lista:
@@ -2683,28 +2686,36 @@ def decidir(dados):
 # ------------------------------------------------------------------
 _DESTINOS_CAPACIDADE_PRODUCAO = set(PROVEDORES.keys()) | {"reserva"}
 _CAPACIDADES_EMITIDAS = {}
+_CALLBACKS_PRODUCAO_PERMITIDOS = set()
 
 
 class _CapacidadeTransporte:
-    """Capability opaca emitida por registry privado."""
-    __slots__ = ("token", "destino", "provedor", "consumida")
+    """Capability opaca emitida por registry privado.
 
-    def __init__(self, destino, provedor=None):
+    v99 (rodada 14): carrega destino E identidade do callback permitido.
+    """
+    __slots__ = ("token", "destino", "provedor", "callback", "consumida")
+
+    def __init__(self, destino, provedor=None, callback=None):
         self.token = "cp_" + secrets.token_urlsafe(16)
         self.destino = str(destino or "").strip().lower()
         self.provedor = (str(provedor).strip().lower()
                         if provedor is not None else None)
+        self.callback = callback
         self.consumida = False
 
-    def valida(self):
+    def valida(self, callback=None):
         meta = _CAPACIDADES_EMITIDAS.get(self.token)
         if not isinstance(meta, dict):
             return False
-        if meta.get("consumida"):
+        if meta.get("consumida") or self.consumida:
             return False
         if self.destino not in _DESTINOS_CAPACIDADE_PRODUCAO:
             return False
-        return not self.consumida
+        if callback is not None and self.callback is not None:
+            if callback is not self.callback:
+                return False
+        return True
 
     def consumir(self):
         if not self.valida():
@@ -2719,18 +2730,23 @@ class _CapacidadeTransporte:
         return self.valida()
 
 
-def _emitir_capacidade(destino, provedor=None):
-    """Emite capability opaca para destino permitido (allowlist)."""
+def _emitir_capacidade(destino, provedor=None, callback=None):
+    """Emite capability opaca para destino permitido (allowlist).
+
+    v99 (rodada 14): emissor privado (sem aliases publicos). Cada
+    chamada cria uma capability nova (por requisicao).
+    """
     d = str(destino or "").strip().lower()
     if not d or d not in _DESTINOS_CAPACIDADE_PRODUCAO:
         raise ValueError("destino nao permitido")
-    cap = _CapacidadeTransporte(d, provedor)
+    cap = _CapacidadeTransporte(d, provedor, callback)
     _CAPACIDADES_EMITIDAS[cap.token] = {
-        "destino": d, "provedor": cap.provedor, "consumida": False}
+        "destino": d, "provedor": cap.provedor,
+        "callback": callback, "consumida": False}
     return cap
 
 
-def _capability_registrada(cap, destino=None):
+def _capability_registrada(cap, destino=None, callback=None):
     if not isinstance(cap, _CapacidadeTransporte):
         return False
     if cap.token not in _CAPACIDADES_EMITIDAS:
@@ -2738,22 +2754,22 @@ def _capability_registrada(cap, destino=None):
     if destino is not None:
         if str(destino).strip().lower() != cap.destino:
             return False
-    return cap.valida()
+    if callback is not None and cap.callback is not None:
+        if callback is not cap.callback:
+            return False
+    return cap.valida(callback)
 
 
-# aliases publicos/privados para compatibilidade
-emitir_capacidade = _emitir_capacidade
-emitir_capability = _emitir_capacidade
+# alias privado (compatibilidade interna); sem alias publico.
 _emitir_capability = _emitir_capacidade
-
-
 def _prod(obj):
     cap = getattr(obj, "_zeus_capability", None)
     destino = getattr(obj, "_zeus_destino", None)
+    callback = getattr(obj, "_zeus_callback", None)
     return (callable(obj) and getattr(obj, "_zeus_producao", False) is True
             and bool(destino)
             and str(destino).strip().lower() in _DESTINOS_CAPACIDADE_PRODUCAO
-            and _capability_registrada(cap, destino))
+            and _capability_registrada(cap, destino, callback))
 
 
 def _eh_prod(obj):
@@ -2773,15 +2789,19 @@ def _lista_prod_ok(lista_):
 def reserva_texto(fn):
     """Adapta uma funcao LLM(prompt)->texto como provedor de reserva.
 
-    v99 (rodada 13): adapter de producao. Capability opaca emitida por
-    registry privado (nao lambda livre).
+    v99 (rodada 14): adapter de producao. Capability opaca emitida por
+    registry privado (nao lambda livre), ligada ao destino e a identidade
+    de `fn`. O consumo ocorre na borda efetiva (imediatamente antes de
+    chamar `fn`); uma tentativa consome a capability e nova tentativa
+    exige nova capability emitida pelo fluxo interno.
     """
     if not callable(fn):
         raise ValueError("fn obrigatorio")
-    cap = _emitir_capacidade("reserva")
+    cap = _emitir_capacidade("reserva", callback=fn)
     def _chamar(mensagens):
-        if not _capability_registrada(cap, "reserva"):
+        if not _capability_registrada(cap, "reserva", fn):
             raise PermissionError("transporte sem capability valida")
+        # consumo na borda real: imediatamente antes do envio (chamada).
         if not cap.consumir():
             raise PermissionError("capability ja consumida")
         prompt = "\n\n".join(str(m.get("content") or "")
@@ -2794,38 +2814,56 @@ def reserva_texto(fn):
     _chamar._zeus_producao = True
     _chamar._zeus_destino = "reserva"
     _chamar._zeus_capability = cap
+    _chamar._zeus_callback = fn
     return _chamar
 
 
-def adaptador_producao(destino, fn, capability=None):
+def adaptador_producao(destino, fn, capability=None, callback=None):
     """Adapter de producao com destino e capability.
 
-    v99 (rodada 13): capability deve ser opaca, emitida pelo registry
-    privado. Capability livre (lambda) nao confere autorizacao.
+    v99 (rodada 14): sem auto-emissao. So aceita callbacks da allowlist
+    exata interna (por identidade). A capability carrega destino e
+    identidade do callback. O consumo ocorre na borda efetiva de
+    transporte (imediatamente antes de chamar `fn`). Uma tentativa
+    consome a capability; nova tentativa exige nova capability emitida
+    pelo fluxo interno.
     """
     d = str(destino or "").strip().lower()
     if not d:
         raise ValueError("destino obrigatorio")
     if not callable(fn):
         raise ValueError("fn obrigatorio")
-    if capability is None:
-        try:
-            capability = _emitir_capacidade(d)
-        except ValueError:
-            capability = None
+    if fn not in _CALLBACKS_PRODUCAO_PERMITIDOS:
+        raise ValueError("callback nao permitido")
+    if callback is None:
+        callback = fn
     if capability is None:
         raise ValueError("capability obrigatorio")
+    cap = capability
+    if cap.callback is None:
+        cap.callback = callback
+        meta = _CAPACIDADES_EMITIDAS.get(cap.token)
+        if isinstance(meta, dict):
+            meta["callback"] = callback
+    if not _capability_registrada(cap, d, callback):
+        raise ValueError("capability invalida")
+    if cap.callback is not callback:
+        raise ValueError("capability invalida")
     def _chamar(*a, **k):
-        cap = capability
-        if not _capability_registrada(cap, d):
+        # consumo na borda real: imediatamente antes do envio (chamada).
+        if not _capability_registrada(cap, d, callback):
             raise PermissionError("transporte sem capability valida")
         if not cap.consumir():
             raise PermissionError("capability ja consumida")
         return fn(*a, **k)
     _chamar._zeus_producao = True
     _chamar._zeus_destino = d
-    _chamar._zeus_capability = capability
+    _chamar._zeus_capability = cap
+    _chamar._zeus_callback = callback
     return _chamar
+
+
+_CALLBACKS_PRODUCAO_PERMITIDOS.update((chamar_nvidia, chamar_provedor))
 
 
 def sem_llm():
