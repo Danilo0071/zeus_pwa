@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-213206-5D24",
+  "criado_em": "2026-12-27T21:32:06-03:00",
+  "criado_ts": 1798417926.3790534,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PROMUSDT #1039 1798417926",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PROMUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: PROMUSDT,PLAYUSDT,BEATUSDT (armar plano na zona atual): SELL RIVERUSDT preco_demo 1.338 zona 1.31907-1.32833 dist +0.73%",
+  "dados": {
+    "preco": null,
+    "simbolo": "PROMUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: PROMUSDT,PLAYUSDT,BEATUSDT (armar plano na zona atual): SELL RIVERUSDT preco_demo 1.338 zona 1.31907-1.32833 dist +0.73%",
+    "job_id": "PLANO-PROMUSDT-1798417894",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798417926,
+    "seq": 1039
+  },
+  "chave_decisao": "dedupe:nao_execucao:PROMUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
