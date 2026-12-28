@@ -432,7 +432,7 @@ WATCHLIST_MAX = max(1, min(12, int(os.getenv("WATCHLIST_MAX", "5"))))
 OPERAR_WATCHLIST = True  # opera BTC + os outros pares da watchlist, 1 posição por vez, no melhor sinal da varredura
 MAX_OPEN_POSITIONS = 3                         # Danilo 21/12: 3 vagas (2 pinga + 1 grande exclusiva), pares DIFERENTES
 MAX_POSICOES_ABERTAS = MAX_OPEN_POSITIONS
-MARGEM_TOTAL_MAX_PCT = 0.25   # Danilo 21/12 20:26: volta padrao 15/12 (XMR margem25); teto perda 0,40% intacto
+MARGEM_TOTAL_MAX_PCT = 0.30   # Danilo 28/12 19:04: 3 vagas forte margem10 = 30% total; cerca -US$6 e teto perda 0,40% intactos
 # Teto ABSOLUTO de margem total que um veredito valido da Muse pode autorizar (% do saldo — decisao
 # do Danilo 2026-12-10): so a Muse libera acima de 20%, ate 40%, quando a tendencia e muito boa.
 # O grupo segue em MARGEM_TOTAL_MAX_PCT (20%); nenhum outro caminho aceita acima de 20%.
@@ -4252,7 +4252,7 @@ def _spread_pct(simbolo):
         return None
 
 
-def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False, fator_tamanho=1.0):
+def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False, fator_tamanho=1.0, balcao=None):
     """Tamanho por ORCAMENTO DE RISCO R (escada §3.1): notional = R / stop_pct, margem = notional / LEVERAGE.
     R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct >= 40,
     so com alta conviccao da ponte) = 0,30% do saldo (14,05). Teto DURO de margem por trade: 5%
@@ -4283,7 +4283,11 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
     # virou margem 38,97, fora do padrao normal ~121-125. Auto segue 50%.
     fator_risco = 1.0 if plano_manual else (_seguro(_fator_risco, saldo_usdt, margem_max_pct) or 1.0)
     risco_usdt = saldo_usdt * r_pct * fator_risco
-    if plano_manual and not grande and stop_pct and stop_pct > 0:
+    if plano_manual and balcao == "forte" and stop_pct and stop_pct > 0:
+        # Danilo 28/12: forte mira margem 10% do saldo; o teto de
+        # risco 0,40% abaixo e a cerca -US$6 continuam mandando.
+        risco_usdt = saldo_usdt * 0.10 * alav * (stop_pct / 100.0)
+    elif plano_manual and not grande and stop_pct and stop_pct > 0:
         # Piso de margem do playbook sem estourar risco: margem alvo 2,67%
         # do saldo; stop largo reduz pelo teto R manual normal 0,16%.
         risco_piso_margem = saldo_usdt * MARGEM_MANUAL_NORMAL_PCT * alav * (stop_pct / 100.0)
@@ -4293,7 +4297,7 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
     # tamanho (fator 0,5 sobre risco E teto de margem).
     _ft = min(1.0, max(0.0, float(fator_tamanho or 1.0)))
     risco_usdt *= _ft
-    teto_margem_pct = MARGEM_GRANDE_MAX_PCT if grande else MAX_CAPITAL_PCT
+    teto_margem_pct = MARGEM_GRANDE_MAX_PCT if (grande or balcao == "forte") else MAX_CAPITAL_PCT
     teto_notional = saldo_usdt * teto_margem_pct * alav * fator_risco * _ft
     if stop_pct and stop_pct > 0:
         notional_alvo = risco_usdt / (stop_pct / 100.0)
@@ -5602,6 +5606,11 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             _stop_prot = _stop_protecao_1r(_pnl_pico, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
             if _stop_prot > stop_novo:
                 stop_novo = _stop_prot
+            # Danilo 28/12: forte (margem10) escada escalada isolada:
+            # arma com pico >= +US$6, trailing pico-US$4. Comum/grande
+            # seguem degraus em R sem esta trava adicional.
+            if est.get(_k("entrada_balcao", simbolo)) == "forte" and _pnl_pico >= 6.00:
+                stop_novo = max(stop_novo, _pnl_pico - 4.00)
         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
         # Danilo 23/12 18:35: ontem exato + cerca stop max US$6:
@@ -8576,7 +8585,7 @@ def _trade_executar_entrada_aprovada(ctx):
         if _fator_tam is None:
             _cat = (sinal or {}).get("catalisador") is True or bool(ctx.get("catalisador"))
             _fator_tam = 0.5 if (_vr is not None and float(_vr) < VOL_RATIO_MIN and _cat) else 1.0
-        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")), fator_tamanho=_fator_tam)
+        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")), fator_tamanho=_fator_tam, balcao=ctx.get("balcao"))
         # Danilo 21/12 geometria pinga: risco liquido max US$1,50 ->
         # notional teto = risco/(stop+custo)%; margem dimensionada pelo
         # risco, nunca maior. Grande sem teto novo.
@@ -9286,13 +9295,14 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                         _plano_valores(plano, preco, sinal, rr), agora)
                 continue
             _sp = _seguro(_spread_pct, par) if _spread_pct else None
-            if _sp is not None and _sp > MAX_SPREAD_PCT:
+            _spread_max = 0.10 if plano.get("balcao") == "forte" else MAX_SPREAD_PCT
+            if _sp is not None and _sp > _spread_max:
                 _plano_aviso_visivel(
                     par, lado, "spread",
                     "plano pre-aprovado NA ZONA barrado: spread DEMO "
                     "%.3f%% > %.3f%% (preco_demo %.6g zona %.6g-%.6g "
                     "vol %s RRliq %.2f)" % (
-                        _sp, MAX_SPREAD_PCT, preco, plano["zona_min"],
+                        _sp, _spread_max, preco, plano["zona_min"],
                         plano["zona_max"], sinal.get("vol_ratio"), rr),
                     _plano_valores(plano, preco, sinal, rr), agora)
                 _PLANO_EXEC_TENTATIVA[par] = agora - 720  # retry 180s
