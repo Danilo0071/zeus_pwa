@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-103821-9DD8",
+  "criado_em": "2026-12-28T10:38:21-03:00",
+  "criado_ts": 1798465101.7770784,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida CCUSDT #1290 1798465101",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, CCUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.95 USDT líquidos (pnl líquido +0.7229, pico +2.4796, buffer entrega 0.1255)",
+  "dados": {
+    "simbolo": "CCUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.95 USDT líquidos (pnl líquido +0.7229, pico +2.4796, buffer entrega 0.1255)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.7229396099999998,
+    "preco_saida": 0.0856,
+    "qtd": 2932.0,
+    "evento": "saida",
+    "ts": 1798465101,
+    "seq": 1290
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
