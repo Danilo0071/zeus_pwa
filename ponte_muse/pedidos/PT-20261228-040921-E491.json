@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261228-040921-E491",
+  "criado_em": "2026-12-28T04:09:21-03:00",
+  "criado_ts": 1798441761.7645595,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven UNIUSDT #1149 1798441761",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, UNIUSDT): ",
+  "dados": {
+    "simbolo": "UNIUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 2.4276818251,
+    "stop_usdt": 0.93639,
+    "r_usdt": 3.74556,
+    "pico_pnl": 2.427682,
+    "evento": "breakeven",
+    "ts": 1798441761,
+    "seq": 1149
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
