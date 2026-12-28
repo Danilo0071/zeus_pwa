@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-132842-5396",
+  "criado_em": "2026-12-28T13:28:42-03:00",
+  "criado_ts": 1798475322.5970273,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BTCUSDT #1316 1798475322",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BTCUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BTCUSDT (armar plano na zona atual): BUY CYBERUSDT preco_demo 0.148 zona 0.150299-0.150901 dist +1.55% | SELL PIXELUSDT preco_demo 0.00241 ",
+  "dados": {
+    "preco": null,
+    "simbolo": "BTCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: BTCUSDT (armar plano na zona atual): BUY CYBERUSDT preco_demo 0.148 zona 0.150299-0.150901 dist +1.55% | SELL PIXELUSDT preco_demo 0.00241 zona 0.0023952-0.0024048 dist +0.22%",
+    "job_id": "PLANO-BTCUSDT-1798475297",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798475322,
+    "seq": 1316
+  },
+  "chave_decisao": "dedupe:nao_execucao:BTCUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
