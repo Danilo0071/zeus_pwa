@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-144132-00F9",
+  "criado_em": "2026-12-28T14:41:32-03:00",
+  "criado_ts": 1798479692.2490065,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BNBUSDT #1336 1798479692",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BNBUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL MOVEUSDT preco_demo 0.00389 zona 0.0038922-0.0039078 dist +0.06% | SELL PLAYUSDT preco_demo 0.00754 zona 0.0073852-0.0074148 dist +1.69% | BUY XMRUSDT ",
+  "dados": {
+    "preco": null,
+    "simbolo": "BNBUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL MOVEUSDT preco_demo 0.00389 zona 0.0038922-0.0039078 dist +0.06% | SELL PLAYUSDT preco_demo 0.00754 zona 0.0073852-0.0074148 dist +1.69% | BUY XMRUSDT preco_demo 391.01 zona 389.21-390.77 dist +0.06%",
+    "job_id": "PLANO-BNBUSDT-1798479646",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798479692,
+    "seq": 1336
+  },
+  "chave_decisao": "dedupe:nao_execucao:BNBUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
