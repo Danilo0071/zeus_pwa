@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-220146-C6BD",
+  "criado_em": "2026-12-27T22:01:46-03:00",
+  "criado_ts": 1798419706.608192,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ATUSDT #1050 1798419706",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ATUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL ATUSDT preco_demo 0.048 zona 0.0486026-0.0487974 dist +1.26% | SELL PROMUSDT preco_demo 4.344 zona 4.30637-4.32363 dist +0.47%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ATUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL ATUSDT preco_demo 0.048 zona 0.0486026-0.0487974 dist +1.26% | SELL PROMUSDT preco_demo 4.344 zona 4.30637-4.32363 dist +0.47%",
+    "job_id": "PLANO-ATUSDT-1798419677",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798419706,
+    "seq": 1050
+  },
+  "chave_decisao": "dedupe:nao_execucao:ATUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
