@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261228-192031-D582",
+  "criado_em": "2026-12-28T19:20:31-03:00",
+  "criado_ts": 1798496431.750076,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada UNIUSDT #1401 1798496431",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, UNIUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.453 vol 1.05x funding +0.0073% RRliq 1.93x",
+  "dados": {
+    "simbolo": "UNIUSDT",
+    "lado": "SELL",
+    "preco_entrada": 4.453,
+    "qtd": 66.0,
+    "margem_usdt": 146.949,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 2.61,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.453 vol 1.05x funding +0.0073% RRliq 1.93x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798496431,
+    "seq": 1401
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
