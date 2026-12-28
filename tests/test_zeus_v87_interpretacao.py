@@ -6,10 +6,13 @@ Tudo offline: a LLM da NVIDIA, a busca web e o B2 sao mocks. A rota e
 a real (`responder()` para o bot/Telegram e `_interpretacao_v87` para o
 servidor do app).
 """
+import json
+import os
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "agentes"))
@@ -114,7 +117,10 @@ class TestNvidiaIsolada(unittest.TestCase):
         guardadas = {k: os.environ.pop(k, None)
                      for k in (zi.CHAVE_ENV, zi.CHAVE_ENV_ALT)}
         try:
-            r = zi.chamar_nvidia([{"role": "user", "content": "oi"}])
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="nvidia")
+            r = zi.chamar_nvidia(msgs, autorizacao=auth)
             self.assertFalse(r["ok"])
             self.assertIn("NVIDIA_API_KEY", r["erro"])
         finally:
@@ -137,8 +143,11 @@ class TestNvidiaIsolada(unittest.TestCase):
         antes = os.environ.get(zi.CHAVE_ENV)
         os.environ[zi.CHAVE_ENV] = "chave-de-teste-nao-vaza"
         try:
-            r = zi.chamar_nvidia([{"role": "user", "content": "q horas"}],
-                                 transporte=transporte, modelo="modelo-teste")
+            msgs = [{"role": "user", "content": "q horas"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="nvidia")
+            r = zi.chamar_nvidia(msgs, transporte=transporte,
+                                 modelo="modelo-teste", autorizacao=auth)
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["dados"]["intencao"], "hora")
             self.assertEqual(visto["url"],
@@ -163,8 +172,11 @@ class TestNvidiaIsolada(unittest.TestCase):
         antes = os.environ.get(zi.CHAVE_ENV)
         os.environ[zi.CHAVE_ENV] = "chave-teste"
         try:
-            r = zi.chamar_nvidia([{"role": "user", "content": "oi"}],
-                                 transporte=transporte)
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="nvidia")
+            r = zi.chamar_nvidia(msgs, transporte=transporte,
+                                 autorizacao=auth)
             self.assertFalse(r["ok"])
             self.assertIn("invalida", r["erro"])
         finally:
@@ -220,6 +232,12 @@ class TestRotaRealV87(unittest.TestCase):
     """Prova na rota real responder(), com LLM e busca mockadas."""
 
     def setUp(self):
+        # v96: estes testes exercitam a rota minima de classificacao
+        # (opt-in explicito). O padrao que bloqueia e provado na v94.
+        self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+        self._antes_nv = os.environ.get("NVIDIA_API_KEY")
+        os.environ["NVIDIA_API_KEY"] = "nk-teste"
         self.mem = _Mem()
         self.chamadas_llm = []
         self.buscas = []
@@ -242,6 +260,19 @@ class TestRotaRealV87(unittest.TestCase):
             self.buscas.append(consulta)
             return ACHADO_LOCAL
 
+        # v98: a rota de classificacao so usa o helper nativo do modulo;
+        # o dublê fica na borda de rede (_http_post_json).
+        def transporte(url, headers, corpo, timeout, **kwargs):
+            self.chamadas_llm.append(corpo.get("messages"))
+            if self.nvidia_cai:
+                return (503, "")
+            dados = dict(self.proximo or {})
+            return (200, json.dumps({"choices": [{"message": {
+                "content": json.dumps(dados)}}]}))
+
+        self._patch_http = mock.patch.object(zi, "_http_post_json", transporte)
+        self._patch_http.start()
+
         ze.instalar({
             "b2_salvar": self.mem.salvar,
             "b2_baixar": self.mem.ler,
@@ -263,6 +294,15 @@ class TestRotaRealV87(unittest.TestCase):
         ze._ESTADOS.clear()
         ze._LICOES["ts"] = 0.0
         ze._LICOES["dados"] = {"licoes": []}
+        self._patch_http.stop()
+        if self._antes_optin is None:
+            os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+        else:
+            os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
+        if self._antes_nv is None:
+            os.environ.pop("NVIDIA_API_KEY", None)
+        else:
+            os.environ["NVIDIA_API_KEY"] = self._antes_nv
 
     def _sem_menu(self, resp):
         for proibido in PROIBIDOS:
@@ -409,7 +449,9 @@ class TestRotaRealV87(unittest.TestCase):
         dados = {"intencao": "hora", "confianca": 0.9, "entidades": {},
                  "ambiguidades": [], "texto_corrigido": "que horas sao"}
         ze._G["chamar_gemini"] = lambda _p: json.dumps(dados)
-        resp = ze.responder("e aquilo de agora", chat_id="v87-e2")
+        # v97: com intencao classificada (factual/busca), a reserva entra
+        # se a NVIDIA falhar; a rota minima de classificacao nao tem reserva.
+        resp = ze.responder("quando comeca a copa", chat_id="v87-e2")
         self.assertIn("Agora sao", resp)
         self.assertEqual(len(self.chamadas_llm), 1)
 
@@ -433,6 +475,8 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
     aprendizado em Neuralese compacto no B2."""
 
     def setUp(self):
+        self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
         self.mem = _Mem()
         self.buscas = []
         self.llms = {"gemini": lambda _p: "sem json",
@@ -476,6 +520,10 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         ze._ESTADOS.clear()
         ze._LICOES["ts"] = 0.0
         ze._LICOES["dados"] = {"licoes": []}
+        if self._antes_optin is None:
+            os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+        else:
+            os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
 
     def _sem_menu(self, resp):
         for proibido in PROIBIDOS:
@@ -491,7 +539,7 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
                                      "confianca": 0.2}]}
         # gemini tambem falha (texto sem JSON); groq e a proxima e responde
         self.llms["groq"] = lambda _p: json.dumps(validos)
-        resp = ze.responder("e aquilo de agora", chat_id="v87b-1")
+        resp = ze.responder("quando comeca a copa", chat_id="v87b-1")
         self.assertIn("Spotify", resp)
         self._sem_menu(resp)
         self.assertEqual(self.buscas, [])
@@ -515,7 +563,10 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
             self.assertEqual(zi.provedores_disponiveis(), ["groq"])
             self.assertEqual(zi.chave_do_provedor("groq"), "gsk-teste")
             # provedor sem chave: erro claro, sem chamada
-            r = zi.chamar_provedor("openai", [{"role": "user", "content": "oi"}])
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="openai")
+            r = zi.chamar_provedor("openai", msgs, autorizacao=auth)
             self.assertFalse(r["ok"])
             self.assertIn("OPENAI_API_KEY ausente", r["erro"])
             # provedor com chave e transporte injetado (offline)
@@ -538,9 +589,11 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
             for nome in ("groq", "openai", "gemini", "anthropic"):
                 with self.subTest(provedor=nome):
                     os.environ[zi.PROVEDORES[nome]["chave"]] = "k-teste"
-                    r = zi.chamar_provedor(nome, [{"role": "user",
-                                                   "content": "oi"}],
-                                           transporte=transporte)
+                    auth, _ = zi.autorizar_transporte_llm(
+                        {"intencao": "hora"}, msgs, provedor=nome)
+                    r = zi.chamar_provedor(
+                        nome, msgs, transporte=transporte,
+                        autorizacao=auth)
                     self.assertTrue(r["ok"], r)
                     self.assertEqual(r["dados"]["intencao"], "hora")
                     self.assertLessEqual(visto["timeout"], 10)
@@ -564,15 +617,16 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
                 "intencao": "hora", "confianca": 0.9, "entidades": {},
                 "ambiguidades": [], "texto_corrigido": "x"}}
 
-        r = zi.interpretar("que horas sao", provedores=[("nvidia", cai),
-                                                        ("groq", vazia),
-                                                        ("openai", boa)])
+        r = zi.interpretar("quando comeca a copa",
+                           provedores=[("nvidia", cai),
+                                       ("groq", vazia),
+                                       ("openai", boa)], permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "openai")
         self.assertEqual(r["dados"]["intencao"], "hora")
         self.assertEqual(len(r["erros"]), 2)
-        r2 = zi.interpretar("que horas sao",
-                            provedores=[("nvidia", cai), ("groq", vazia)])
+        r2 = zi.interpretar("quando comeca a copa",
+                            provedores=[("nvidia", cai), ("groq", vazia)], permitir_callback_teste=True)
         self.assertFalse(r2["ok"])
 
     def test_todas_llms_falham_busca_responde_e_aprende_fato(self):
@@ -581,7 +635,7 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         r1 = zi.interpretar(frase, memoria=self.mem, buscar=self.busca,
                             provedores=[("nvidia", lambda _m: {
                                 "ok": False, "dados": None,
-                                "erro": "http 503"})])
+                                "erro": "http 503"})], permitir_callback_teste=True)
         self.assertEqual(len(self.buscas), 1)
         self.assertTrue(r1["ok"], r1)
         self.assertEqual(r1["fonte"], "busca")
@@ -605,7 +659,7 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
         r2 = zi.interpretar(frase, memoria=self.mem, buscar=self.busca,
                             provedores=[("nvidia", lambda _m: {
                                 "ok": False, "dados": None,
-                                "erro": "http 503"})])
+                                "erro": "http 503"})], permitir_callback_teste=True)
         self.assertEqual(len(self.buscas), 1)
         self.assertEqual(r2["fonte"], "busca_cache")
         self.assertIn("Joalheria Ouro Real", r2["resposta"])
@@ -626,7 +680,7 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
             with self.subTest(frase=frase):
                 self.assertFalse(zi.pedido_factual(frase), frase)
                 r = zi.interpretar(frase, memoria=self.mem, buscar=busca,
-                                   provedores=[("nvidia", nada)])
+                                   provedores=[("nvidia", nada)], permitir_callback_teste=True)
                 self.assertFalse(r["ok"], r)
                 self.assertFalse(r.get("answer_only"))
         self.assertEqual(procura, [])
@@ -750,19 +804,21 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
                                     canal="telegram"))
         self.assertTrue(zi.aprender(mem, "aquela parada la", dados,
                                     canal="app"))
-        novo = {"intencao": "hora", "confianca": 0.93, "entidades": {},
-                "ambiguidades": [], "texto_corrigido": "que horas sao",
+        novo = {"intencao": "lembrete", "confianca": 0.93, "entidades": {},
+                "ambiguidades": [],
+                "texto_corrigido": "me lembra de ligar amanha",
                 "alternativas": [{"intencao": "conversa",
                                   "confianca": 0.1}]}
-        self.assertTrue(zi.corrigir(mem, "aquela parada la", "que horas sao",
-                                    novo, canal="app"))
+        self.assertTrue(zi.corrigir(
+            mem, "aquela parada la", "me lembra de ligar amanha",
+            novo, canal="app"))
         escopos = [(zi.descompactar(x)["escopo"],
                     zi.descompactar(x)["intencao"])
                    for x in mem.dados[zi.CHAVE_B2]["exemplos"]]
         self.assertIn(({"principal": "danilo", "canal": "telegram"},
                        "spotify"), escopos)
-        self.assertIn(({"principal": "danilo", "canal": "app"}, "hora"),
-                      escopos)
+        self.assertIn(({"principal": "danilo", "canal": "app"},
+                       "lembrete"), escopos)
         self.assertEqual(len(escopos), 2)
 
     def test_correcao_explicita_substitui_pelo_id_de_origem(self):
@@ -774,16 +830,20 @@ class TestCadeiaDeCerebroEBusca(unittest.TestCase):
                                    "confianca": 0.1}]}
         self.assertTrue(zi.aprender(mem, "aquela parada la", dados))
         h_antigo = zi._chave_exemplo("aquela parada la")[:12]
-        novo = {"intencao": "hora", "confianca": 0.93, "entidades": {},
-                "ambiguidades": [], "texto_corrigido": "que horas sao"}
-        self.assertTrue(zi.corrigir(mem, "aquela parada la", "que horas sao",
-                                    novo))
+        novo = {"intencao": "lembrete", "confianca": 0.93, "entidades": {},
+                "ambiguidades": [],
+                "texto_corrigido": "me lembra de ligar amanha",
+                "alternativas": [{"intencao": "conversa",
+                                  "confianca": 0.1}]}
+        self.assertTrue(zi.corrigir(
+            mem, "aquela parada la", "me lembra de ligar amanha", novo))
         exemplos = mem.dados[zi.CHAVE_B2]["exemplos"]
         self.assertEqual(len(exemplos), 1)
-        self.assertEqual(exemplos[0]["i"], "hora")
+        self.assertEqual(exemplos[0]["i"], "lembrete")
         self.assertEqual(exemplos[0]["o"], h_antigo)
         self.assertIsNone(zi.reusar(mem, "aquela parada la"))
-        self.assertEqual(zi.reusar(mem, "que horas sao")["intencao"], "hora")
+        self.assertEqual(zi.reusar(mem, "me lembra de ligar amanha")["intencao"],
+                         "lembrete")
 
 
 class TestServidorV87(unittest.TestCase):

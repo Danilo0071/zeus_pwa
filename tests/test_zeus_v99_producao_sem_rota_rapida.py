@@ -30,7 +30,11 @@ class TestProducaoSemRotaRapida(unittest.TestCase):
         trecho = trecho[:trecho.index("def responder(")]
         self.assertIn("usar_roteador=False", trecho)
 
-    def test_com_roteador_desligado_a_llm_responde(self):
+    def test_com_roteador_desligado_llm_livre_bloqueado(self):
+        # Contrato seguro (rodadas 13-15): injeção livre de callback
+        # (`llm=` arbitrário) em produção é bloqueada por padrão; a main
+        # antiga aceitava e chamava, o que permitia adapter arbitrário.
+        # Aqui verificamos que a injeção livre NÃO é executada.
         import zeus_interpretacao_llm as zi
         chamadas = []
 
@@ -43,9 +47,8 @@ class TestProducaoSemRotaRapida(unittest.TestCase):
                 "erro": ""}
 
         r = zi.interpretar("que horas sao", llm=llm, usar_roteador=False)
-        self.assertTrue(r["ok"], r)
-        self.assertEqual(r["fonte"], "injetado")
-        self.assertEqual(len(chamadas), 1)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(len(chamadas), 0)
         self.assertNotEqual(r.get("fonte"), "roteador_rapido")
 
     def test_sem_llm_busca_web_e_alcancada(self):
