@@ -38,7 +38,7 @@ def test_buffer_nao_antecipa_prejuizo():
 
 def test_calibracao_intacta():
     # cerca intacta; trailing regra 2R (28/12): pico <1R sem trava lucro
-    assert NS["_stop_cercar_prejuizo"](-1.40, -3.66, 3.66) == -1.83
+    assert NS["_stop_cercar_prejuizo"](-1.40, -3.66, 3.66) == -3.66  # cerca so <=-4,80
     assert NS["_stop_protecao_1r"](2.57, 0.40, 14.0) == 0.0
     assert NS["_stop_protecao_1r"](21.0, 0.0, 14.0) == 14.0  # 1,5R trava +1R
 
