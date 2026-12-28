@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-133922-3D11",
+  "criado_em": "2026-12-28T13:39:22-03:00",
+  "criado_ts": 1798475962.4722798,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao CYBERUSDT #1319 1798475962",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, CYBERUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY CYBERUSDT preco_demo 0.148 zona 0.150299-0.150901 dist +1.55% | SELL PIXELUSDT preco_demo 0.00242 zona 0.0023952-0.0024048 dist +0.63%",
+  "dados": {
+    "preco": null,
+    "simbolo": "CYBERUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY CYBERUSDT preco_demo 0.148 zona 0.150299-0.150901 dist +1.55% | SELL PIXELUSDT preco_demo 0.00242 zona 0.0023952-0.0024048 dist +0.63%",
+    "job_id": "PLANO-CYBERUSDT-1798475938",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798475962,
+    "seq": 1319
+  },
+  "chave_decisao": "dedupe:nao_execucao:CYBERUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
