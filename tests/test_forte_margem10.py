@@ -54,6 +54,5 @@ def test_loop_forte_spread_escada_margem_total():
     src = (Path(__file__).resolve().parents[1]/"bot_telegram_loop.py").read_text(encoding="utf-8")
     assert "MARGEM_TOTAL_MAX_PCT = 0.30" in src
     assert '_spread_max = 0.10 if plano.get("balcao") == "forte"' in src
-    assert 'entrada_balcao", simbolo)) == "forte" and _pnl_pico >= 6.00' in src
-    assert "stop_novo = max(stop_novo, _pnl_pico - 4.00)" in src
+    assert "regra 2R" in src  # escada forte $6/$4 virou trailing 1,5R/0,5R (19:21)
     assert 'balcao=ctx.get("balcao")' in src
