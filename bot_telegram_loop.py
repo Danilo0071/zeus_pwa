@@ -5468,12 +5468,10 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     if not r_usdt:
         return stop_atual
     r_eff = r_usdt * (fator or 1.0)
-    if _PLANO_EXEC_MOD is not None and hasattr(_PLANO_EXEC_MOD, "stop_regra_2r"):
-        return _PLANO_EXEC_MOD.stop_regra_2r(pnl_liquido, stop_atual, r_eff)
     if pnl_liquido < 1.0 * r_eff:
-        return min(stop_atual, 0.0) if stop_atual > 0 else stop_atual
+        return min(stop_atual, 0.0)
     if pnl_liquido < 1.5 * r_eff:
-        return max(stop_atual, 0.0) if stop_atual <= 0 else stop_atual
+        return 0.0  # BE: trava de lucro miuda (<1R) nao existe
     return max(stop_atual, 1.0 * r_eff, pnl_liquido - 0.5 * r_eff)
 
 

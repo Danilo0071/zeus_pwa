@@ -115,9 +115,9 @@ def stop_regra_2r(pico_pnl_usd, stop_atual_usd, r_usd):
     if pico is None or stop is None or r is None or r <= 0:
         return stop_atual_usd
     if pico < BE_ARMA_R * r:
-        return min(stop, 0.0) if stop > 0 else stop
+        return min(stop, 0.0)
     if pico < TRAILING_ARMA_R * r:
-        return max(stop, 0.0) if stop <= 0 else stop
+        return 0.0  # BE: trava de lucro miuda (<1R) nao existe
     return max(stop, BE_ARMA_R * r, pico - TRAILING_DISTANCIA_R * r)
 
 VOL_MIN_PADRAO = 0.85
