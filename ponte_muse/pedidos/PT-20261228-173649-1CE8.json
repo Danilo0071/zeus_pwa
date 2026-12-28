@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-173649-1CE8",
+  "criado_em": "2026-12-28T17:36:49-03:00",
+  "criado_ts": 1798490209.9967463,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BNBUSDT #1378 1798490209",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BNBUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: BNBUSDT (armar plano na zona atual): SELL TAOUSDT preco_demo 175.4 zona 173.383-174.077 dist +0.76% | BUY TRUMPUSDT preco_demo 0.741 zona 0",
+  "dados": {
+    "preco": null,
+    "simbolo": "BNBUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: BNBUSDT (armar plano na zona atual): SELL TAOUSDT preco_demo 175.4 zona 173.383-174.077 dist +0.76% | BUY TRUMPUSDT preco_demo 0.741 zona 0.735426-0.738374 dist +0.36% | SELL USELESSUSDT preco_demo 0.1074 zona 0.110079-0.110521 dist +2.49%",
+    "job_id": "PLANO-BNBUSDT-1798490181",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798490209,
+    "seq": 1378
+  },
+  "chave_decisao": "dedupe:nao_execucao:BNBUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
