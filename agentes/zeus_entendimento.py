@@ -1194,8 +1194,7 @@ def _resolver_clarificacao_bot(texto, estado, interp):
     _llm_prod = None
     _cb = _d("chamar_nvidia_estruturado")
     if callable(_cb):
-        _llm_prod = _ZI.adaptador_producao(
-            "nvidia", _cb, capability=lambda: True)
+        _llm_prod = _ZI.adaptador_producao("nvidia", _cb)
     r = _ZI.interpretar(
         texto, contexto=_contexto_bot(estado),
         llm=_llm_prod,

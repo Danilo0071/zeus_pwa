@@ -783,9 +783,12 @@ def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
     """
     lista = []
     def _prod(obj):
+        cap = getattr(obj, "_zeus_capability", None)
+        destino = getattr(obj, "_zeus_destino", None)
         return (callable(obj) and getattr(obj, "_zeus_producao", False) is True
-                and bool(getattr(obj, "_zeus_destino", None))
-                and callable(getattr(obj, "_zeus_capability", None)))
+                and bool(destino)
+                and str(destino).strip().lower() in _DESTINOS_CAPACIDADE_PRODUCAO
+                and _capability_registrada(cap, destino))
     def _lista_prod_ok(lista_):
         if not lista_:
             return True
@@ -1865,6 +1868,14 @@ _LIMIT_AUTORIZACOES_TRANSPORTE = 256
 
 
 def _ttl_autorizacao():
+    # Ambiente primeiro: valor configurado deve ter efeito (CAP-2).
+    for env in ("ZEUS_AUTORIZACAO_TTL_S", "ZEUS_AUTORIZACAO_TTL"):
+        bruto = (os.getenv(env, "") or "").strip()
+        if bruto:
+            try:
+                return float(bruto)
+            except Exception:
+                pass
     for nome in ("TTL_AUTORIZACAO_TRANSPORTE", "TTL_AUTORIZACAO",
                  "_TTL_AUTORIZACAO_TRANSPORTE",
                  "TTL_AUTORIZACOES_TRANSPORTE"):
@@ -1874,17 +1885,16 @@ def _ttl_autorizacao():
                 return float(v)
             except Exception:
                 pass
-    for env in ("ZEUS_AUTORIZACAO_TTL_S", "ZEUS_AUTORIZACAO_TTL"):
-        bruto = (os.getenv(env, "") or "").strip()
-        if bruto:
-            try:
-                return float(bruto)
-            except Exception:
-                pass
     return 60.0
 
 
 def _max_autorizacoes():
+    bruto = (os.getenv("ZEUS_AUTORIZACOES_MAX", "") or "").strip()
+    if bruto:
+        try:
+            return max(1, int(bruto))
+        except Exception:
+            pass
     for nome in ("MAX_AUTORIZACOES_TRANSPORTE", "_MAX_AUTORIZACOES_TRANSPORTE",
                  "_LIMIT_AUTORIZACOES_TRANSPORTE", "LIMIT_AUTORIZACOES_TRANSPORTE"):
         v = globals().get(nome, None)
@@ -1893,12 +1903,6 @@ def _max_autorizacoes():
                 return max(1, int(v))
             except Exception:
                 pass
-    bruto = (os.getenv("ZEUS_AUTORIZACOES_MAX", "") or "").strip()
-    if bruto:
-        try:
-            return max(1, int(bruto))
-        except Exception:
-            pass
     return 256
 
 
@@ -2436,10 +2440,13 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
     # Adapter de producao (destino + capability) pode passar sem a
     # excecao de callback de teste.
     def _eh_prod(obj):
+        cap = getattr(obj, "_zeus_capability", None)
+        destino = getattr(obj, "_zeus_destino", None)
         return (callable(obj)
                 and getattr(obj, "_zeus_producao", False) is True
-                and bool(getattr(obj, "_zeus_destino", None))
-                and callable(getattr(obj, "_zeus_capability", None)))
+                and bool(destino)
+                and str(destino).strip().lower() in _DESTINOS_CAPACIDADE_PRODUCAO
+                and _capability_registrada(cap, destino))
 
     def _lista_prod_ok(lista):
         if not lista:
@@ -2671,14 +2678,112 @@ def decidir(dados):
             "motivo": "confianca media"}
 
 
+# ------------------------------------------------------------------
+# Capability opaca de producao (rodada 13)
+# ------------------------------------------------------------------
+_DESTINOS_CAPACIDADE_PRODUCAO = set(PROVEDORES.keys()) | {"reserva"}
+_CAPACIDADES_EMITIDAS = {}
+
+
+class _CapacidadeTransporte:
+    """Capability opaca emitida por registry privado."""
+    __slots__ = ("token", "destino", "provedor", "consumida")
+
+    def __init__(self, destino, provedor=None):
+        self.token = "cp_" + secrets.token_urlsafe(16)
+        self.destino = str(destino or "").strip().lower()
+        self.provedor = (str(provedor).strip().lower()
+                        if provedor is not None else None)
+        self.consumida = False
+
+    def valida(self):
+        meta = _CAPACIDADES_EMITIDAS.get(self.token)
+        if not isinstance(meta, dict):
+            return False
+        if meta.get("consumida"):
+            return False
+        if self.destino not in _DESTINOS_CAPACIDADE_PRODUCAO:
+            return False
+        return not self.consumida
+
+    def consumir(self):
+        if not self.valida():
+            return False
+        self.consumida = True
+        meta = _CAPACIDADES_EMITIDAS.get(self.token)
+        if isinstance(meta, dict):
+            meta["consumida"] = True
+        return True
+
+    def __call__(self):
+        return self.valida()
+
+
+def _emitir_capacidade(destino, provedor=None):
+    """Emite capability opaca para destino permitido (allowlist)."""
+    d = str(destino or "").strip().lower()
+    if not d or d not in _DESTINOS_CAPACIDADE_PRODUCAO:
+        raise ValueError("destino nao permitido")
+    cap = _CapacidadeTransporte(d, provedor)
+    _CAPACIDADES_EMITIDAS[cap.token] = {
+        "destino": d, "provedor": cap.provedor, "consumida": False}
+    return cap
+
+
+def _capability_registrada(cap, destino=None):
+    if not isinstance(cap, _CapacidadeTransporte):
+        return False
+    if cap.token not in _CAPACIDADES_EMITIDAS:
+        return False
+    if destino is not None:
+        if str(destino).strip().lower() != cap.destino:
+            return False
+    return cap.valida()
+
+
+# aliases publicos/privados para compatibilidade
+emitir_capacidade = _emitir_capacidade
+emitir_capability = _emitir_capacidade
+_emitir_capability = _emitir_capacidade
+
+
+def _prod(obj):
+    cap = getattr(obj, "_zeus_capability", None)
+    destino = getattr(obj, "_zeus_destino", None)
+    return (callable(obj) and getattr(obj, "_zeus_producao", False) is True
+            and bool(destino)
+            and str(destino).strip().lower() in _DESTINOS_CAPACIDADE_PRODUCAO
+            and _capability_registrada(cap, destino))
+
+
+def _eh_prod(obj):
+    return _prod(obj)
+
+
+def _lista_prod_ok(lista_):
+    if not lista_:
+        return True
+    for item in lista_:
+        fn = item[1] if isinstance(item, (tuple, list)) and len(item) >= 2 else item
+        if not _prod(fn):
+            return False
+    return True
+
+
 def reserva_texto(fn):
     """Adapta uma funcao LLM(prompt)->texto como provedor de reserva.
 
-    v99 (rodada 12): adapter de producao. Marca destino e capability
-    para que a rota viva possa usa-lo sem abrir a excecao de callback
-    de teste.
+    v99 (rodada 13): adapter de producao. Capability opaca emitida por
+    registry privado (nao lambda livre).
     """
+    if not callable(fn):
+        raise ValueError("fn obrigatorio")
+    cap = _emitir_capacidade("reserva")
     def _chamar(mensagens):
+        if not _capability_registrada(cap, "reserva"):
+            raise PermissionError("transporte sem capability valida")
+        if not cap.consumir():
+            raise PermissionError("capability ja consumida")
         prompt = "\n\n".join(str(m.get("content") or "")
                             for m in (mensagens or []))
         bruto = fn(prompt)
@@ -2688,20 +2793,34 @@ def reserva_texto(fn):
         return {"ok": True, "dados": dados, "erro": ""}
     _chamar._zeus_producao = True
     _chamar._zeus_destino = "reserva"
-    _chamar._zeus_capability = lambda: True
+    _chamar._zeus_capability = cap
     return _chamar
 
 
 def adaptador_producao(destino, fn, capability=None):
-    """Adapter de producao com destino e capability obrigatorios."""
+    """Adapter de producao com destino e capability.
+
+    v99 (rodada 13): capability deve ser opaca, emitida pelo registry
+    privado. Capability livre (lambda) nao confere autorizacao.
+    """
     d = str(destino or "").strip().lower()
     if not d:
         raise ValueError("destino obrigatorio")
     if not callable(fn):
         raise ValueError("fn obrigatorio")
-    if not callable(capability):
+    if capability is None:
+        try:
+            capability = _emitir_capacidade(d)
+        except ValueError:
+            capability = None
+    if capability is None:
         raise ValueError("capability obrigatorio")
     def _chamar(*a, **k):
+        cap = capability
+        if not _capability_registrada(cap, d):
+            raise PermissionError("transporte sem capability valida")
+        if not cap.consumir():
+            raise PermissionError("capability ja consumida")
         return fn(*a, **k)
     _chamar._zeus_producao = True
     _chamar._zeus_destino = d
