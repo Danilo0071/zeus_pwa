@@ -1191,14 +1191,21 @@ def _resolver_clarificacao_bot(texto, estado, interp):
     # v87b: cadeia NVIDIA -> proximas LLMs (env) -> busca na web.
     # `chamar_nvidia_estruturado` so existe quando alguem injeta (testes/
     # app); sem ele a cadeia usa as chaves do ambiente.
+    _llm_prod = None
+    _cb = _d("chamar_nvidia_estruturado")
+    # Callback injetado so existe em teste/app; em producao nao ha adapter
+    # arbitrario. Quando presente, segue o caminho explicito de teste.
+    if callable(_cb):
+        _llm_prod = _cb
     # v99: rota rapida local desligada na producao (mesma razao do app:
     # decidia antes da LLM e cortava a busca na web).
     r = _ZI.interpretar(
         texto, contexto=_contexto_bot(estado),
-        llm=_d("chamar_nvidia_estruturado"),
+        llm=_llm_prod,
         reservas=_reservas_interpretacao(), memoria=_MemoriaB2(),
         canal="telegram", aprender_em=_MemoriaB2(),
-        buscar=_d("buscar_web"), usar_roteador=False)
+        buscar=_d("buscar_web"), usar_roteador=False,
+        permitir_callback_teste=(_llm_prod is not None))
     if not r.get("ok"):
         return _ZI.sem_llm()
     if r.get("resposta"):

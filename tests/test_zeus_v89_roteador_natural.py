@@ -3,10 +3,12 @@
 estruturada -> busca/recusa honesta). Tudo offline com dublês.
 """
 import json
+import os
 import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "agentes"))
@@ -79,7 +81,7 @@ class TestRotaRapida(unittest.TestCase):
             chamadas.append(1)
             return {"ok": True, "dados": _dados(), "erro": ""}
 
-        r = zi.interpretar("que horas sao", llm=llm)
+        r = zi.interpretar("que horas sao", llm=llm, permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "roteador_rapido")
         self.assertTrue(r.get("sem_llm"))
@@ -97,11 +99,40 @@ class TestRotaRapida(unittest.TestCase):
         self.assertIsNone(rn.rotar("e aquilo de agora"))
         diag = rn.diagnosticar("e aquilo de agora")
         self.assertFalse(diag["rotou"])
-        r = zi.interpretar("e aquilo de agora", llm=llm)
-        self.assertTrue(r["ok"])
-        self.assertEqual(r["fonte"], "injetado")
-        self.assertEqual(len(chamadas), 1,
-                         "LLM tinha de ser chamada na duvida")
+        # v96: frase sem intencao classificada so vai a LLM com opt-in
+        self.assertEqual(os.environ.get(zi.LLM_CLASSIFICAR_ENV), None)
+        self.assertFalse(zi.interpretar("e aquilo de agora", llm=llm, permitir_callback_teste=True)["ok"])
+        self.assertEqual(chamadas, [])
+        antes = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        antes_nv = os.environ.get("NVIDIA_API_KEY")
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+        os.environ["NVIDIA_API_KEY"] = "nk"
+        posts = []
+        payload = json.dumps({"choices": [{"message": {
+            "content": json.dumps(_dados("conversa", 0.6))}}]})
+
+        def transporte(url, headers, corpo, timeout, **kwargs):
+            posts.append(corpo.get("messages"))
+            return (200, payload)
+
+        try:
+            with mock.patch.object(zi, "_http_post_json", transporte):
+                r = zi.interpretar("e aquilo de agora", llm=llm, permitir_callback_teste=True)
+        finally:
+            if antes is None:
+                os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+            else:
+                os.environ[zi.LLM_CLASSIFICAR_ENV] = antes
+            if antes_nv is None:
+                os.environ.pop("NVIDIA_API_KEY", None)
+            else:
+                os.environ["NVIDIA_API_KEY"] = antes_nv
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["fonte"], "nvidia")
+        self.assertEqual(len(posts), 1,
+                         "LLM nativa tinha de ser chamada na duvida")
+        self.assertEqual(chamadas, [],
+                         "callback injetado nao e usado na classificacao")
 
     def test_ambiguidade_sem_margem_nao_rota(self):
         protos = {"clima": ("como ta o tempo",),
@@ -119,7 +150,7 @@ class TestRotaRapida(unittest.TestCase):
                 self.assertIsNone(rn.rotar(frase, lex))
                 self.assertFalse(rn.diagnosticar(frase)["rotou"])
                 r = zi.interpretar(frase, llm=lambda _m: {
-                    "ok": False, "dados": None, "erro": "http 503"})
+                    "ok": False, "dados": None, "erro": "http 503"}, permitir_callback_teste=True)
                 self.assertFalse(r["ok"])
                 self.assertNotEqual(r.get("fonte"), "roteador_rapido")
 
@@ -156,6 +187,17 @@ class TestRotaRapida(unittest.TestCase):
 
 
 class TestCadeiaEHonestidade(unittest.TestCase):
+    def setUp(self):
+        # v96: rota minima de classificacao com opt-in explicito.
+        self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+
+    def tearDown(self):
+        if self._antes_optin is None:
+            os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+        else:
+            os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
+
     def test_memoria_e_consultada_antes_de_tudo(self):
         mem = _Mem()
         dados = _dados("spotify", 0.92,
@@ -168,7 +210,7 @@ class TestCadeiaEHonestidade(unittest.TestCase):
             chamadas.append(1)
             raise AssertionError("nao podia chamar LLM")
 
-        r = zi.interpretar("toca aquela la", memoria=mem, llm=llm)
+        r = zi.interpretar("toca aquela la", memoria=mem, llm=llm, permitir_callback_teste=True)
         self.assertTrue(r["ok"])
         self.assertEqual(r["fonte"], "b2")
         self.assertEqual(chamadas, [])
@@ -182,8 +224,8 @@ class TestCadeiaEHonestidade(unittest.TestCase):
         bom = lambda _m: {"ok": True, "dados": _dados("hora"), "erro": ""}
         for i, ruim in enumerate(invalidos):
             with self.subTest(caso=i):
-                r = zi.interpretar("e aquilo de agora",
-                                   provedores=[("nvidia", ruim), ("groq", bom)])
+                r = zi.interpretar("quando comeca a copa",
+                                   provedores=[("nvidia", ruim), ("groq", bom)], permitir_callback_teste=True)
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(r["fonte"], "groq")
                 self.assertEqual(len(r["erros"]), 1)
@@ -202,14 +244,20 @@ class TestCadeiaEHonestidade(unittest.TestCase):
         antes = os.environ.get("GROQ_API_KEY")
         os.environ["GROQ_API_KEY"] = "gsk-teste-nao-vaza"
         try:
-            r = zi.chamar_provedor("groq", [{"role": "user", "content": "oi"}],
-                                   transporte=transporte_ok)
+            msgs = [{"role": "user", "content": "oi"}]
+            auth, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="groq")
+            r = zi.chamar_provedor("groq", msgs,
+                                   transporte=transporte_ok,
+                                   autorizacao=auth)
             self.assertTrue(r["ok"])
             self.assertLessEqual(visto.get("timeout", 0) or 10, 10)
             self.assertNotIn("gsk-teste-nao-vaza", json.dumps(r))
+            auth_t, _ = zi.autorizar_transporte_llm(
+                {"intencao": "hora"}, msgs, provedor="groq")
             timeout_r = zi.chamar_provedor(
-                "groq", [{"role": "user", "content": "oi"}],
-                transporte=transporte_timeout)
+                "groq", msgs, transporte=transporte_timeout,
+                autorizacao=auth_t)
             self.assertFalse(timeout_r["ok"])
             self.assertIn("TimeoutError", timeout_r["erro"])
             self.assertNotIn("gsk-teste-nao-vaza", json.dumps(timeout_r))
@@ -230,7 +278,7 @@ class TestCadeiaEHonestidade(unittest.TestCase):
         falha = lambda _m: {"ok": False, "dados": None, "erro": "http 503"}
         r = zi.interpretar("quanto custa alianca de ouro em Ipatinga?",
                            memoria=mem, buscar=busca,
-                           provedores=[("nvidia", falha), ("groq", falha)])
+                           provedores=[("nvidia", falha), ("groq", falha)], permitir_callback_teste=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["fonte"], "busca")
         self.assertIn("Fonte:", r["resposta"])
@@ -240,7 +288,7 @@ class TestCadeiaEHonestidade(unittest.TestCase):
     def test_todas_llms_falham_fora_do_factual_e_honesto(self):
         falha = lambda _m: {"ok": False, "dados": None, "erro": "http 503"}
         r = zi.interpretar("e aquilo de agora", buscar=lambda q: ACHADO,
-                           provedores=[("nvidia", falha), ("groq", falha)])
+                           provedores=[("nvidia", falha), ("groq", falha)], permitir_callback_teste=True)
         self.assertFalse(r["ok"])
         self.assertEqual(zi.sem_llm(),
                          "Nao consegui pensar nisso agora, tenta de novo em "
@@ -248,6 +296,17 @@ class TestCadeiaEHonestidade(unittest.TestCase):
 
 
 class TestLatenciaRotaRapida(unittest.TestCase):
+    def setUp(self):
+        # v96: rota minima de classificacao com opt-in explicito.
+        self._antes_optin = os.environ.get(zi.LLM_CLASSIFICAR_ENV)
+        os.environ[zi.LLM_CLASSIFICAR_ENV] = "1"
+
+    def tearDown(self):
+        if self._antes_optin is None:
+            os.environ.pop(zi.LLM_CLASSIFICAR_ENV, None)
+        else:
+            os.environ[zi.LLM_CLASSIFICAR_ENV] = self._antes_optin
+
     def test_latencia_media_do_caminho_comum_com_dubles(self):
         lex = zi.carregar_lexico()
         frases = ("que horas sao", "o que voce guardou sobre mim ate agora?",
@@ -259,29 +318,42 @@ class TestLatenciaRotaRapida(unittest.TestCase):
 
         # aquecimento
         for f in frases:
-            r = zi.interpretar(f, lexico=lex, llm=llm)
+            r = zi.interpretar(f, lexico=lex, llm=llm, permitir_callback_teste=True)
             self.assertEqual(r["fonte"], "roteador_rapido")
         n = 400
         t0 = time.perf_counter()
         for i in range(n):
-            zi.interpretar(frases[i % len(frases)], lexico=lex, llm=llm)
+            zi.interpretar(frases[i % len(frases)], lexico=lex, llm=llm, permitir_callback_teste=True)
         media_ms = (time.perf_counter() - t0) * 1000.0 / n
         print("\nLATENCIA_ROTA_RAPIDA_MS=%.4f" % media_ms)
         self.assertLess(media_ms, 5.0,
                         "rota rapida lenta demais: %.4f ms" % media_ms)
 
         # Drubles tambem provam que a LLM so e chamada quando o rota falha
+        # v98: a rota de classificacao so usa o helper nativo; o dublê fica
+        # na borda de rede (_http_post_json).
         chamadas = []
+        payload = json.dumps({"choices": [{"message": {
+            "content": json.dumps(_dados("hora"))}}]})
 
-        def llm_lenta(_m):
+        def transporte(url, headers, corpo, timeout, **kwargs):
             chamadas.append(1)
             time.sleep(0.01)
-            return {"ok": True, "dados": _dados("hora"), "erro": ""}
+            return (200, payload)
 
-        t0 = time.perf_counter()
-        for i in range(20):
-            zi.interpretar("e aquilo de agora", lexico=lex, llm=llm_lenta)
-        media_llm_ms = (time.perf_counter() - t0) * 1000.0 / 20
+        antes_nv = os.environ.get("NVIDIA_API_KEY")
+        os.environ["NVIDIA_API_KEY"] = "nk"
+        try:
+            with mock.patch.object(zi, "_http_post_json", transporte):
+                t0 = time.perf_counter()
+                for i in range(20):
+                    zi.interpretar("e aquilo de agora", lexico=lex)
+                media_llm_ms = (time.perf_counter() - t0) * 1000.0 / 20
+        finally:
+            if antes_nv is None:
+                os.environ.pop("NVIDIA_API_KEY", None)
+            else:
+                os.environ["NVIDIA_API_KEY"] = antes_nv
         print("LATENCIA_CAMINHO_LLM_DUBLÊ_MS=%.2f" % media_llm_ms)
         self.assertEqual(len(chamadas), 20)
         self.assertGreater(media_llm_ms, media_ms)

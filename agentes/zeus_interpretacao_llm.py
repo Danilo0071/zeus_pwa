@@ -34,10 +34,13 @@ as funcoes que ja existem. Nao toca em voz, transcricao, trader,
 kill-switch, teto de 0,40%, plano HYPE nem Spotify.
 """
 
+import collections
+import functools
 import hashlib
 import json
 import os
 import re
+import secrets
 import threading
 import time
 import unicodedata
@@ -334,11 +337,71 @@ def montar_prompt(texto, contexto="", lexico=None):
             {"role": "user", "content": usuario}]
 
 
+# v97 (Toqi): prompts das rotas LLM sao DEDICADOS E MINIMIZADOS. Sem
+# transcricao/contexto recente, sem exemplos aprendidos, sem lexico de
+# entidades e sem data. So entra o texto estritamente necessario.
+MAX_TEXTO_PROMPT = 600
+
+
+def montar_prompt_minimo(texto, intencao=None, lexico=None):
+    """Prompt dedicado e minimizado da rota LLM (v97).
+
+    A rota minima de classificacao recebe so o texto e os nomes das
+    intencoes validas. A rota com intencao ja classificada recebe o
+    texto e a intencao fixada. Nada de contexto recente/transcricao,
+    exemplos, lexico de entidades ou data.
+    """
+    lex = lexico if isinstance(lexico, dict) else carregar_lexico()
+    nomes = sorted((lex.get("intencoes") or {}).keys()) or list(INTENCOES)
+    sistema = (
+        "Voce e o classificador de intencao do Zeus. Responda SO um JSON "
+        "valido, sem markdown e sem texto em volta, com as chaves "
+        "intencao, confianca (0 a 1), entidades, ambiguidades e "
+        "texto_corrigido. Use uma intencao da lista. Nunca invente preco, "
+        "numero ou fonte."
+    )
+    frase = re.sub(r"\s+", " ", str(texto or "")).strip()
+    frase = frase[:MAX_TEXTO_PROMPT]
+    fixa = str(intencao or "").strip()
+    if fixa:
+        usuario = "Intencao: %s\nFrase: %s" % (fixa, frase)
+    else:
+        usuario = "Intencoes: %s\nFrase: %s" % (", ".join(nomes), frase)
+    return [{"role": "system", "content": sistema},
+            {"role": "user", "content": usuario}]
+
+
 # ------------------------------------------------------------------
 # NVIDIA (isolado e testavel)
 # ------------------------------------------------------------------
 
-def _http_post_json(url, headers, corpo, timeout):
+def _http_post_json(url, headers, corpo, timeout, autorizacao=None,
+                    provedor=None, mensagens=None, modelo=None,
+                    body=None, model=None, **kwargs):
+    """Unico caminho de rede cru do modulo.
+
+    v98 (Toqi): fail-closed. A prova e um token opaco de uso unico emitido
+    por `autorizar_transporte_llm()`. A checagem e o consumo acontecem
+    DENTRO do POST (sob trava): token fabricado, desconhecido, ja usado,
+    com destino/URL errado ou mensagens diferentes e recusado antes de
+    montar a requisicao. `isinstance` nunca e a prova.
+
+    v98 (Toqi, rodada 11): o hash das mensagens tambem e conferido no
+    consumo (quando fornecido), fechando a brecha de troca de corpo entre
+    o preflight e o POST.
+    """
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
+    if modelo is None and isinstance(corpo, dict):
+        modelo = corpo.get("model")
+    ok, motivo, _reg = _verificar_autorizacao_transporte(
+        autorizacao, provedor, mensagens, consumir=True, url=url,
+        corpo=corpo, modelo=modelo)
+    if not ok:
+        raise PermissionError("transporte sem autorizacao de politica: "
+                              + motivo)
     dados = json.dumps(corpo).encode("utf-8")
     req = urllib.request.Request(url, data=dados, headers=headers,
                                  method="POST")
@@ -363,13 +426,22 @@ def _json_da_resposta(conteudo):
 
 
 def chamar_nvidia(mensagens, transporte=None, modelo=None,
-                  timeout=TIMEOUT_PADRAO, lexico=None):
+                  timeout=TIMEOUT_PADRAO, lexico=None, autorizacao=None):
     """Chama a LLM da NVIDIA e devolve {ok, dados, texto, erro}.
 
     Chave: `NVIDIA_API_KEY` (ou `NVIDIA_NIM_API_KEY`). Modelo:
     `NVIDIA_MODEL` ou o default. `transporte(url, headers, corpo,
     timeout)` pode ser injetado nos testes. Nunca expoe a chave.
+
+    v97 (Toqi): helper de rede exige `autorizacao` valida do preflight
+    de politica ANTES de qualquer requisicao (fail-closed) e aplica o
+    gate `politica_acao("llm")` na saida, mesmo chamado direto.
     """
+    ok_auth, motivo_auth, _reg_auth = _verificar_autorizacao_transporte(
+        autorizacao, "nvidia", mensagens)
+    if not ok_auth:
+        return {"ok": False, "dados": None, "texto": "",
+                "erro": "transporte sem autorizacao: " + motivo_auth}
     chave = (os.getenv(CHAVE_ENV, "") or os.getenv(CHAVE_ENV_ALT, "")).strip()
     if not chave:
         return {"ok": False, "dados": None, "texto": "",
@@ -381,9 +453,28 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
     headers = {"Authorization": "Bearer " + chave,
                "Content-Type": "application/json",
                "Accept": "application/json"}
+    ok_body, motivo_body, _ = _verificar_autorizacao_transporte(
+        autorizacao, "nvidia", mensagens, corpo=corpo,
+        modelo=nome_modelo, url=url)
+    if not ok_body:
+        return {"ok": False, "dados": None, "texto": "",
+                "erro": "transporte sem autorizacao: " + motivo_body}
     try:
-        envio = transporte or _http_post_json
-        status, texto = envio(url, headers, corpo, timeout)
+        if transporte is not None:
+            ok_consumo, motivo_consumo, _ = _verificar_autorizacao_transporte(
+                autorizacao, "nvidia", mensagens, consumir=True,
+                corpo=corpo, modelo=nome_modelo, url=url)
+            if not ok_consumo:
+                return {"ok": False, "dados": None, "texto": "",
+                        "erro": "transporte sem autorizacao: "
+                                + motivo_consumo}
+            status, texto = transporte(url, headers, corpo, timeout)
+        else:
+            status, texto = _http_post_json(url, headers, corpo, timeout,
+                                            autorizacao=autorizacao,
+                                            provedor="nvidia",
+                                            mensagens=mensagens,
+                                            modelo=nome_modelo)
     except Exception as e:
         return {"ok": False, "dados": None, "texto": "",
                 "erro": "nvidia falhou: " + type(e).__name__}
@@ -401,6 +492,10 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
     if not ok:
         return {"ok": False, "dados": None, "texto": str(conteudo or ""),
                 "erro": "saida invalida: " + "; ".join(erros[:3])}
+    permitido, motivo = politica_acao("llm", dados=dados, lexico=lexico)
+    if not permitido:
+        return {"ok": False, "dados": None, "texto": str(conteudo or ""),
+                "erro": "sem politica: " + motivo}
     return {"ok": True, "dados": dados, "texto": str(conteudo or ""),
             "erro": "", "modelo": nome_modelo}
 
@@ -476,22 +571,19 @@ def reserva_sem_filtro_ligada():
 def ordem_provedores():
     """Ordem configurada em ZEUS_LLM_ORDEM, com default razoavel.
 
-    A reserva sem filtro fica FORA de ORDEM_PADRAO e so entra por ultimo
-    com opt-in explicito ZEUS_RESERVA_SEM_FILTRO=1. A chave VENICE_API_KEY
-    e conferida em provedores_disponiveis/chamar_provedor: sem chave, nada
-    e chamado.
+    v94 (revisao do Toqi): `venice` NUNCA fica na ordem, nem quando
+    ZEUS_LLM_ORDEM custom traz `venice` no meio. Ele e retirado da lista
+    e so e anexado por ULTIMO quando ha opt-in explicito
+    ZEUS_RESERVA_SEM_FILTRO=1 E VENICE_API_KEY no ambiente. Sem os dois,
+    nada e chamado e nao ha gasto.
     """
     bruto = os.getenv("ZEUS_LLM_ORDEM", "").strip()
     nomes = [x.strip().lower() for x in (bruto or ",".join(ORDEM_PADRAO)).split(",")
              if x.strip()]
-    nomes = [n for n in nomes if n in PROVEDORES]
-    if reserva_sem_filtro_ligada():
-        # Opt-in explicito: sem ZEUS_LLM_ORDEM, a reserva entra por ultimo.
-        if not bruto:
-            nomes = [n for n in nomes if n not in SEM_FILTRO] + [
-                n for n in SEM_FILTRO if n not in nomes]
-    else:
-        nomes = [n for n in nomes if n not in SEM_FILTRO]
+    nomes = [n for n in nomes
+             if n in PROVEDORES and n not in SEM_FILTRO]
+    if reserva_sem_filtro_ligada() and chave_do_provedor("venice"):
+        nomes = nomes + ["venice"]
     return nomes or [n for n in ORDEM_PADRAO if n not in SEM_FILTRO]
 
 
@@ -501,15 +593,38 @@ def provedores_disponiveis():
 
 
 def chamar_provedor(nome, mensagens, transporte=None,
-                    timeout=TIMEOUT_PROVEDOR, lexico=None):
-    """Chama um provedor da lista. Devolve {ok, dados, erro}."""
+                    timeout=TIMEOUT_PROVEDOR, lexico=None, autorizacao=None):
+    """Chama um provedor da lista. Devolve {ok, dados, erro}.
+
+    v97 (Toqi): helper de rede exige `autorizacao` valida do preflight
+    de politica ANTES de qualquer requisicao (fail-closed). O gate
+    `politica_acao("llm")` continua na saida, mesmo chamado direto.
+    """
     nome = str(nome or "").lower()
+    ok_auth, motivo_auth, reg_auth = _verificar_autorizacao_transporte(
+        autorizacao, nome, mensagens)
+    if not ok_auth:
+        return {"ok": False, "dados": None,
+                "erro": "transporte sem autorizacao: " + motivo_auth}
     cfg = PROVEDORES.get(nome)
     if not cfg:
         return {"ok": False, "dados": None, "erro": "provedor desconhecido"}
     if cfg.get("sem_filtro") and not reserva_sem_filtro_ligada():
         return {"ok": False, "dados": None,
                 "erro": "reserva sem filtro desligada (ZEUS_RESERVA_SEM_FILTRO=0)"}
+    texto_acao = ""
+    if isinstance(mensagens, list):
+        for m in reversed(mensagens):
+            if isinstance(m, dict) and m.get("content"):
+                texto_acao = str(m.get("content"))
+                break
+    # v95 (Toqi): checagem de presenca de texto antes da rede (nao e
+    # politica de acao). A politica e aplicada no limite da acao, sobre o
+    # dado de saida, depois de validar_resposta().
+    presente, motivo_txt = texto_presente(texto_acao)
+    if not presente:
+        return {"ok": False, "dados": None,
+                "erro": "texto de acao ausente: " + motivo_txt}
     chave = chave_do_provedor(nome)
     if not chave:
         return {"ok": False, "dados": None,
@@ -522,7 +637,9 @@ def chamar_provedor(nome, mensagens, transporte=None,
     if modelo_reserva and modelo_reserva != modelo:
         modelos.append(modelo_reserva)
     ultimo_erro = "%s falhou" % nome
+    token_posto = False
     for modelo in modelos:
+        # corpo efetivo deste POST (CAP-1)
         headers = {"Content-Type": "application/json",
                    "Accept": "application/json"}
         if cfg.get("tipo") == "anthropic":
@@ -538,11 +655,49 @@ def chamar_provedor(nome, mensagens, transporte=None,
             corpo = {"model": modelo, "messages": mensagens,
                      "temperature": 0.2, "max_tokens": max_tokens_llm()}
             headers["Authorization"] = "Bearer " + chave
+        # v98 (Toqi): cada POST precisa de token de uso unico. O primeiro
+        # usa o token do chamador; um retry interno de modelo (reserva)
+        # recebe token opaco novo derivado do registro ja verificado.
+        if token_posto:
+            token_atual = _emitir_token_interno(
+                reg_auth, corpo=corpo, modelo=modelo, url=cfg["url"],
+                provedor=nome)
+            if token_atual is None:
+                ultimo_erro = "%s sem autorizacao: registro invalido" % nome
+                break
+        else:
+            token_atual = autorizacao
+        # CAP-1: revalida corpo/modelo/url/provedor antes da rede
+        ok_body, motivo_body, _ = _verificar_autorizacao_transporte(
+            token_atual, nome, mensagens, corpo=corpo, modelo=modelo,
+            url=cfg["url"])
+        if not ok_body:
+            ultimo_erro = "%s sem autorizacao: %s" % (nome, motivo_body)
+            break
         try:
-            envio = transporte or _http_post_json
-            status, texto = envio(cfg["url"], headers, corpo, timeout)
+            if transporte is not None:
+                ok_c, motivo_c, _ = _verificar_autorizacao_transporte(
+                    token_atual, nome, mensagens, consumir=True,
+                    corpo=corpo, modelo=modelo, url=cfg["url"])
+                if not ok_c:
+                    ultimo_erro = "%s sem autorizacao: %s" % (nome, motivo_c)
+                    break
+                status, texto = transporte(cfg["url"], headers, corpo,
+                                           timeout)
+            else:
+                status, texto = _http_post_json(cfg["url"], headers, corpo,
+                                                timeout, autorizacao=token_atual,
+                                                provedor=nome,
+                                                mensagens=mensagens,
+                                                modelo=modelo)
+            token_posto = True
+        except PermissionError as e:
+            # token recusado/consumido nao pode virar novo token interno
+            ultimo_erro = "%s sem autorizacao: %s" % (nome, e)
+            break
         except Exception as e:
             ultimo_erro = "%s falhou: %s" % (nome, type(e).__name__)
+            token_posto = True
             continue
         if int(status or 0) != 200:
             ultimo_erro = "%s http %s" % (nome, status)
@@ -566,21 +721,110 @@ def chamar_provedor(nome, mensagens, transporte=None,
             ultimo_erro = "%s saida invalida: %s" % (
                 nome, "; ".join(erros[:2]))
             continue
+        permitido, motivo = politica_acao("llm", dados=dados, lexico=lexico)
+        if not permitido:
+            ultimo_erro = "%s sem politica: %s" % (nome, motivo)
+            continue
         return {"ok": True, "dados": dados, "erro": "", "modelo": modelo}
     return {"ok": False, "dados": None, "erro": ultimo_erro}
 
 
-def _fn_provedor(nome, lexico=None):
-    return lambda mensagens: chamar_provedor(nome, mensagens, lexico=lexico)
+_SEM_DADOS_LLM = object()
 
 
-def cadeia(llm=None, provedores=None, reservas=None, lexico=None):
+def _chamar_provedor_nomeado(nome, lexico, autorizacao, dados_llm_pre,
+                             mensagens):
+    """Wrapper nativo estavel: preflight + token de uso unico + rede.
+
+    v99 (rodada 15): funcao de modulo fixa (nao closure por
+    requisicao). Recebe o nome do provedor/destino por argumento
+    explicito. Registrada uma unica vez no import.
+    """
+    if dados_llm_pre is not _SEM_DADOS_LLM:
+        cfg_p = PROVEDORES.get(nome) or {}
+        modelo_p = (os.getenv(cfg_p.get("modelo_env") or "", "").strip()
+                    or cfg_p.get("modelo") or "")
+        if cfg_p.get("tipo") == "anthropic":
+            sistema = " ".join(str(m.get("content") or "")
+                                for m in (mensagens or [])
+                                if isinstance(m, dict) and m.get("role") == "system")
+            conversa = [{"role": m.get("role"),
+                         "content": m.get("content")}
+                        for m in (mensagens or [])
+                        if isinstance(m, dict) and m.get("role") != "system"]
+            corpo_p = {"model": modelo_p, "max_tokens": max_tokens_llm(),
+                       "system": sistema, "messages": conversa}
+        else:
+            corpo_p = {"model": modelo_p, "messages": mensagens,
+                       "temperature": 0.2,
+                       "max_tokens": max_tokens_llm()}
+        url_p = cfg_p.get("url")
+        token, motivo = autorizar_transporte_llm(
+            dados_llm_pre, mensagens, lexico, provedor=nome,
+            corpo=corpo_p, modelo=modelo_p, url=url_p)
+        if token is None:
+            return {"ok": False, "dados": None,
+                    "erro": "transporte sem autorizacao: "
+                            + (motivo or "?")}
+    elif autorizacao is not None:
+        token = autorizacao
+    else:
+        return {"ok": False, "dados": None,
+                "erro": "transporte sem autorizacao: preflight ausente"}
+    return chamar_provedor(nome, mensagens, lexico=lexico,
+                           autorizacao=token)
+
+
+def _chamar_nvidia_prod(mensagens, lexico=None, autorizacao=None,
+                        dados_llm_pre=_SEM_DADOS_LLM):
+    """Wrapper nativo estavel para o destino nvidia."""
+    return _chamar_provedor_nomeado("nvidia", lexico, autorizacao,
+                                    dados_llm_pre, mensagens)
+
+
+def _fn_provedor(nome, lexico=None, autorizacao=None,
+                 dados_llm_pre=_SEM_DADOS_LLM):
+    """Helper NATIVO: preflight + token de uso unico + chamada de rede.
+
+    v99 (rodada 15): retorna partial do wrapper estavel; sem closure nova
+    e sem registro no set global por requisicao.
+    """
+    return functools.partial(_chamar_provedor_nomeado, nome, lexico,
+                            autorizacao, dados_llm_pre)
+
+
+def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
+           autorizacao=None, dados_llm_pre=_SEM_DADOS_LLM,
+           permitir_callback_teste=False):
     """Lista [(nome, fn)] na ordem de tentativa.
 
     `llm` injetado (=testes/app) vem primeiro; depois as reservas. Sem
-    `llm`, usa a ordem do ambiente, so com chave presente.
+    `llm`, usa a ordem do ambiente, so com chave presente. Cada helper
+    de rede nativo recebe `dados_llm_pre` para emitir token de uso unico
+    amarrado ao proprio destino (v98).
     """
     lista = []
+    def _prod(obj):
+        cap = getattr(obj, "_zeus_capability", None)
+        destino = getattr(obj, "_zeus_destino", None)
+        callback = getattr(obj, "_zeus_callback", None)
+        return (callable(obj) and getattr(obj, "_zeus_producao", False) is True
+                and bool(destino)
+                and str(destino).strip().lower() in _DESTINOS_CAPACIDADE_PRODUCAO
+                and _capability_registrada(cap, destino, callback))
+    def _lista_prod_ok(lista_):
+        if not lista_:
+            return True
+        for item in lista_:
+            fn = item[1] if isinstance(item, (tuple, list)) and len(item) >= 2 else item
+            if not _prod(fn):
+                return False
+        return True
+    injecao_livre = ((llm is not None and not _prod(llm))
+                     or (provedores and not _lista_prod_ok(provedores))
+                     or (reservas and not _lista_prod_ok(reservas)))
+    if (llm is not None or provedores or reservas) and not permitir_callback_teste and injecao_livre:
+        return lista
     if llm is not None:
         lista.append(("injetado", llm))
         for i, fn in enumerate(reservas or []):
@@ -588,11 +832,16 @@ def cadeia(llm=None, provedores=None, reservas=None, lexico=None):
         return lista
     if provedores:
         return [(str(n), fn) for n, fn in provedores]
+    # Se houver reservas (adapter de producao), nao mistura provedores
+    # nativos do ambiente: usa so as reservas.
+    if reservas:
+        for i, fn in enumerate(reservas):
+            lista.append(("reserva%d" % (i + 1), fn))
+        return lista
     for nome in ordem_provedores():
         if chave_do_provedor(nome):
-            lista.append((nome, _fn_provedor(nome, lexico)))
-    for i, fn in enumerate(reservas or []):
-        lista.append(("reserva%d" % (i + 1), fn))
+            lista.append((nome, _fn_provedor(
+                nome, lexico, autorizacao, dados_llm_pre=dados_llm_pre)))
     return lista
 
 
@@ -825,10 +1074,59 @@ def bytes_legivel(obj):
     return len(json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
 
-def _ler_exemplos(adaptador):
+# v94 (Toqi): o contrato antigo do adaptador era so ler/salvar o
+# container inteiro. Isso NAO da CAS distribuido. Se o adaptador oferecer
+# ler_com_versao(chave) -> (dados, versao) e salvar_se_versao(chave, obj,
+# versao) -> True/False (False = conflito), usamos CAS real com retry.
+# Sem esses dois metodos, vale so a trava local de processo (RLock), que
+# NAO protege contra outro processo: dois processos ainda podem perder
+# atualizacao. Nunca chamar a trava local de CAS.
+_SEM_VERSAO = object()
+# v95 (Toqi): leitura com excecao ou payload invalido NAO e "sem versao".
+# E READ_ERROR: nenhuma escrita pode acontecer em cima de um container
+# que nao foi lido com seguranca (risco de apagar exemplos).
+_ERRO_LEITURA = object()
+
+
+def _tem_cas(adaptador):
+    return (callable(getattr(adaptador, "ler_com_versao", None))
+            and callable(getattr(adaptador, "salvar_se_versao", None)))
+
+
+def _ler_b2(adaptador):
+    """(container, versao).
+
+    versao=_SEM_VERSAO quando o adaptador nao anuncia CAS (leitura sem
+    versao confiavel); versao=_ERRO_LEITURA quando a leitura falhou ou o
+    payload veio invalido. READ_ERROR nunca vira escrita.
+    """
+    if _tem_cas(adaptador):
+        try:
+            dados, versao = adaptador.ler_com_versao(CHAVE_B2)
+        except Exception:
+            return {}, _ERRO_LEITURA
+        if dados is None:
+            dados = {}
+        if not isinstance(dados, dict):
+            return {}, _ERRO_LEITURA
+        if (versao is None or versao is _SEM_VERSAO
+                or versao is _ERRO_LEITURA):
+            return {}, _ERRO_LEITURA
+        return dict(dados), versao
     try:
-        dados = adaptador.ler(CHAVE_B2) or {}
+        dados = adaptador.ler(CHAVE_B2)
     except Exception:
+        return {}, _ERRO_LEITURA
+    if dados is None:
+        return {}, _SEM_VERSAO
+    if not isinstance(dados, dict):
+        return {}, _ERRO_LEITURA
+    return dict(dados), _SEM_VERSAO
+
+
+def _ler_exemplos(adaptador):
+    dados, versao = _ler_b2(adaptador)
+    if versao is _ERRO_LEITURA:
         return []
     itens = dados.get("exemplos") if isinstance(dados, dict) else []
     return [x for x in (itens or []) if isinstance(x, dict)]
@@ -836,9 +1134,8 @@ def _ler_exemplos(adaptador):
 
 def _ler_uso(adaptador):
     """Contador de uso por licao {chave: {n, t}} guardado no container."""
-    try:
-        dados = adaptador.ler(CHAVE_B2) or {}
-    except Exception:
+    dados, versao = _ler_b2(adaptador)
+    if versao is _ERRO_LEITURA:
         return {}
     uso = dados.get("uso") if isinstance(dados, dict) else {}
     return dict(uso) if isinstance(uso, dict) else {}
@@ -888,10 +1185,26 @@ def _aplicar_teto(itens, uso=None, proteger=None):
     return itens
 
 
-def _salvar_exemplos(adaptador, itens, uso=None, proteger=None):
+def _salvar_exemplos(adaptador, itens, uso=None, proteger=None,
+                     versao=_SEM_VERSAO):
+    """Grava o container. Com versao de CAS real, False = conflito.
+
+    v95 (Toqi): READ_ERROR nunca grava e adaptador que anuncia CAS
+    (_tem_cas) nunca e rebaixado para salvar() simples.
+    """
+    if versao is _ERRO_LEITURA:
+        return False
+    if _tem_cas(adaptador):
+        if versao is _SEM_VERSAO:
+            return False
+    elif versao is not _SEM_VERSAO:
+        return False
     try:
         if uso is None:
-            uso = _uso_pendente(adaptador)
+            dados_uso, versao_uso = _ler_b2(adaptador)
+            if versao_uso is _ERRO_LEITURA:
+                return False
+            uso = _uso_pendente(adaptador, dados_uso.get("uso"))
         itens = _aplicar_teto(itens, uso, proteger)
         chaves = set(_chave_item(x) for x in itens)
         uso_limpo = {k: v for k, v in uso.items() if k in chaves}
@@ -901,6 +1214,9 @@ def _salvar_exemplos(adaptador, itens, uso=None, proteger=None):
                      "v": VERSAO_REGISTRO}
         if uso_limpo:
             container["uso"] = uso_limpo
+        if _tem_cas(adaptador):
+            return bool(adaptador.salvar_se_versao(CHAVE_B2, container,
+                                                   versao))
         return bool(adaptador.salvar(CHAVE_B2, container))
     except Exception:
         return False
@@ -968,8 +1284,11 @@ def aprender(adaptador, texto, dados, canal="telegram",
     confianca; a pior e descartada (ou substituida com o id de origem).
     Teto por licao/escopo e despejo do mais antigo/menos usado.
     """
-    if adaptador is None or not texto or not pode_gravar(
-            dados, texto, candidatos=candidatos):
+    if adaptador is None or not texto:
+        return False
+    permitido, _motivo = _gate_b2_gravar(dados, texto,
+                                         candidatos=candidatos)
+    if not permitido:
         return False
     escopo = _escopo(principal, canal)
     legivel = exemplo_legivel(texto, dados, canal=escopo[1],
@@ -982,16 +1301,23 @@ def aprender(adaptador, texto, dados, canal="telegram",
         nova_conf = float(dados.get("confianca") or 0)
     except Exception:
         nova_conf = 0.0
-    # v91: sob trava, relê o container fresco a cada tentativa (CAS
-    # otimista): nunca grava em cima de um snapshot antigo que apagaria
-    # licao recem-aprendida. O uso pendente e mesclado e limpo so depois
-    # de a gravacao ser conferida.
-    with _TRAVA_B2:
-        for _tentativa in range(3):
-            uso = _uso_pendente(adaptador)
+    # v94: trava local de processo (RLock). Com adaptador que tenha CAS
+    # real (ler_com_versao/salvar_se_versao), conflito de versao faz
+    # retry relendo o container fresco; sem CAS real, vale so a trava
+    # local e outro processo ainda pode perder atualizacao (limitacao
+    # documentada, nao chamar de CAS distribuido).
+    with _TRAVA_B2_LOCAL:
+        for _tentativa in range(5):
+            dados_b2, versao = _ler_b2(adaptador)
+            if versao is _ERRO_LEITURA:
+                return False  # leitura falhou: nao grava no desconhecido
+            uso = _uso_pendente(adaptador, dados_b2.get("uso"))
+            pend_commit = _snapshot_pendente(adaptador)
             item = dict(item)
             itens, antiga_chave, substituiu, descartar = [], "", False, False
-            for x in _ler_exemplos(adaptador):
+            for x in (dados_b2.get("exemplos") or []):
+                if not isinstance(x, dict):
+                    continue
                 leg = descompactar(x)
                 if not _mesmo_escopo(leg, escopo[0], escopo[1]):
                     itens.append(x)
@@ -1030,13 +1356,23 @@ def aprender(adaptador, texto, dados, canal="telegram",
                                    "t": int(float(agora or time.time()))}
             itens.append(item)
             if not _salvar_exemplos(adaptador, itens, uso=uso,
-                                    proteger=nova_chave):
+                                    proteger=nova_chave, versao=versao):
+                if _tem_cas(adaptador) and versao is not _SEM_VERSAO:
+                    continue  # conflito de versao: relê e tenta de novo
                 return False
-            guardados = _ler_exemplos(adaptador)
+            # v98 (Toqi): o snapshot pendente foi confirmado no save.
+            # Desconta SO o que foi commitado, antes do read-back; falha
+            # de leitura/registro ausente nao devolve contagem ja gravada
+            # ao buffer (nao soma duas vezes).
+            _consumir_pendente(adaptador, pend_commit)
+            dados_ok, versao_ok = _ler_b2(adaptador)
+            if versao_ok is _ERRO_LEITURA:
+                return False
+            guardados = [x for x in (dados_ok.get("exemplos") or [])
+                         if isinstance(x, dict)]
             if any(descompactar(x).get("texto") == item["f"]
                    and _mesmo_escopo(descompactar(x), escopo[0], escopo[1])
                    for x in guardados):
-                _limpar_pendente(adaptador)
                 return True
         return False
 
@@ -1050,53 +1386,76 @@ def corrigir(adaptador, texto_antigo, texto_novo, dados,
     """
     if adaptador is None or not texto_novo:
         return False
+    permitido, _motivo = _gate_b2_gravar(dados, texto_novo)
+    if not permitido:
+        return False
     alvo = _norm(texto_antigo)
     escopo = _escopo(principal, canal)
-    with _TRAVA_B2:
-        itens, origem, derrubar = [], "", set()
-        for item in _ler_exemplos(adaptador):
-            leg = descompactar(item)
-            if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+    with _TRAVA_B2_LOCAL:
+        for _tentativa in range(5):
+            dados_b2, versao = _ler_b2(adaptador)
+            if versao is _ERRO_LEITURA:
+                return False  # leitura falhou: nao grava no desconhecido
+            uso = _uso_pendente(adaptador, dados_b2.get("uso"))
+            pend_commit = _snapshot_pendente(adaptador)
+            itens, origem, derrubar = [], "", set()
+            for item in (dados_b2.get("exemplos") or []):
+                if not isinstance(item, dict):
+                    continue
+                leg = descompactar(item)
+                if not _mesmo_escopo(leg, escopo[0], escopo[1]):
+                    itens.append(item)
+                    continue
+                if alvo and (_norm(leg.get("texto")) == alvo
+                             or _sim(leg.get("texto") or "", texto_antigo) >= 0.75):
+                    chave = str(leg.get("chave") or "")
+                    origem = chave or str(leg.get("origem") or "")
+                    if chave:
+                        derrubar.add(chave)
+                    if leg.get("origem"):
+                        derrubar.add(str(leg["origem"]))
+                    continue  # substituido
                 itens.append(item)
-                continue
-            if alvo and (_norm(leg.get("texto")) == alvo
-                         or _sim(leg.get("texto") or "", texto_antigo) >= 0.75):
-                chave = str(leg.get("chave") or "")
-                origem = chave or str(leg.get("origem") or "")
-                if chave:
-                    derrubar.add(chave)
-                if leg.get("origem"):
-                    derrubar.add(str(leg["origem"]))
-                continue  # substituido
-            itens.append(item)
-        # Correcao encadeada: registro do mesmo escopo que aponta para o
-        # id derrubado tambem sai (invalidacao pelo id de origem).
-        if derrubar:
-            itens = [x for x in itens
-                     if not (_mesmo_escopo(descompactar(x), escopo[0],
-                                           escopo[1])
-                             and (str(descompactar(x).get("chave") or "")
-                                  in derrubar
-                                  or str(descompactar(x).get("origem") or "")
-                                  in derrubar))]
-        legivel = exemplo_legivel(texto_novo, dados, canal=escopo[1],
-                                  principal=escopo[0], agora=agora,
-                                  origem=origem or _chave_exemplo(
-                                      texto_antigo)[:12])
-        legivel["chave"] = _chave_exemplo(texto_novo)
-        novo_item = compactar(legivel)
-        itens.append(novo_item)
-        if not _salvar_exemplos(adaptador, itens,
-                                proteger=_chave_exemplo(texto_novo)):
-            return False
-        guardados = [descompactar(x) for x in _ler_exemplos(adaptador)
-                     if _mesmo_escopo(descompactar(x), escopo[0], escopo[1])]
-        ok = any(x.get("texto") == novo_item["f"]
-                 for x in guardados) and not any(
-            alvo and _norm(x.get("texto")) == alvo for x in guardados)
-        if ok:
-            _limpar_pendente(adaptador)
-        return ok
+            # Correcao encadeada: registro do mesmo escopo que aponta para o
+            # id derrubado tambem sai (invalidacao pelo id de origem).
+            if derrubar:
+                itens = [x for x in itens
+                         if not (_mesmo_escopo(descompactar(x), escopo[0],
+                                               escopo[1])
+                                 and (str(descompactar(x).get("chave") or "")
+                                      in derrubar
+                                      or str(descompactar(x).get("origem") or "")
+                                      in derrubar))]
+            legivel = exemplo_legivel(texto_novo, dados, canal=escopo[1],
+                                      principal=escopo[0], agora=agora,
+                                      origem=origem or _chave_exemplo(
+                                          texto_antigo)[:12])
+            legivel["chave"] = _chave_exemplo(texto_novo)
+            novo_item = compactar(legivel)
+            itens.append(novo_item)
+            if not _salvar_exemplos(adaptador, itens, uso=uso,
+                                    proteger=_chave_exemplo(texto_novo),
+                                    versao=versao):
+                if _tem_cas(adaptador) and versao is not _SEM_VERSAO:
+                    continue  # conflito de versao: relê e tenta de novo
+                return False
+            # v98 (Toqi): commit confirmado -> desconta snapshot antes do
+            # read-back; falha posterior nao re-soma uso ja persistido.
+            _consumir_pendente(adaptador, pend_commit)
+            dados_ok, versao_ok = _ler_b2(adaptador)
+            if versao_ok is _ERRO_LEITURA:
+                return False
+            guardados = [descompactar(x)
+                         for x in (dados_ok.get("exemplos") or [])
+                         if isinstance(x, dict)
+                         and _mesmo_escopo(descompactar(x), escopo[0],
+                                           escopo[1])]
+            ok = any(x.get("texto") == novo_item["f"]
+                     for x in guardados) and not any(
+                alvo and _norm(x.get("texto")) == alvo for x in guardados)
+            if ok:
+                return True
+        return False
 
 
 def reusar(adaptador, texto, agora=None, principal="danilo",
@@ -1113,6 +1472,14 @@ def reusar(adaptador, texto, agora=None, principal="danilo",
     segunda = _segunda_real(topo, cands)
     # Score calibrado (semelhanca x confianca) x score da 2a leitura.
     if segunda is not None and (topo["score"] - segunda) < 0.15:
+        return None
+    # v98 (Toqi): o gate `b2_reusar` (que exclui busca/pesquisa_local) e
+    # aplicado ao dado candidato ANTES de contar uso e ANTES de devolver
+    # memoria. Sem politica, devolve None e o chamador segue para o
+    # caminho factual (cache/busca/LLM).
+    permitido, _motivo = politica_acao(
+        "b2_reusar", dados={"intencao": topo.get("intencao") or ""})
+    if not permitido:
         return None
     _registrar_uso(adaptador, topo.get("chave") or "", agora)
     return {"intencao": topo["intencao"],
@@ -1133,10 +1500,13 @@ def reusar(adaptador, texto, agora=None, principal="danilo",
 # de uso fica num buffer em memoria por adaptador e e gravado agrupado
 # (flush) so quando junta USO_FLUSH_A_CADA usos ou ao gravar licao. O
 # flush le o container FRESCO e altera SO a chave "uso": "exemplos"
-# nunca e tocado por gravacao de uso. Gravacao de licao roda sob a
-# mesma trava e relê o container fresco (CAS otimista com conferencia).
+# nunca e tocado por gravacao de uso.
+# v94 (Toqi): _TRAVA_B2_LOCAL e uma trava LOCAL DE PROCESSO (RLock) para
+# threads deste processo. NAO e CAS distribuido. Com adaptador que tenha
+# ler_com_versao/salvar_se_versao ha CAS real com retry; sem isso, dois
+# processos ainda podem perder atualizacao.
 USO_FLUSH_A_CADA = 20
-_TRAVA_B2 = threading.RLock()
+_TRAVA_B2_LOCAL = threading.RLock()
 _USO_PENDENTE = {}
 
 
@@ -1148,9 +1518,12 @@ def _estado_pendente(adaptador):
     return reg["uso"]
 
 
-def _uso_pendente(adaptador):
+def _uso_pendente(adaptador, uso_base=None):
     """Uso do container + incrementos ainda nao gravados."""
-    uso = _ler_uso(adaptador)
+    if uso_base is None:
+        uso = _ler_uso(adaptador)
+    else:
+        uso = dict(uso_base) if isinstance(uso_base, dict) else {}
     for chave, pend in list(_estado_pendente(adaptador).items()):
         if not isinstance(pend, dict):
             continue
@@ -1168,12 +1541,39 @@ def _limpar_pendente(adaptador, chaves=None):
         pend.pop(chave, None)
 
 
+def _snapshot_pendente(adaptador):
+    """Copia exata das contagens pendentes que serao commitadas agora."""
+    return {k: {"n": int(v.get("n") or 0), "t": int(v.get("t") or 0)}
+            for k, v in _estado_pendente(adaptador).items()
+            if isinstance(v, dict) and int(v.get("n") or 0) > 0}
+
+
+def _consumir_pendente(adaptador, snapshot):
+    """Desconta do buffer SO o que foi confirmado no save.
+
+    Contagens novas recebidas depois do snapshot ficam (nao confirmadas
+    nao sao apagadas) e o que ja foi persistido nao e somado de novo.
+    """
+    if not isinstance(snapshot, dict) or not snapshot:
+        return
+    pend = _estado_pendente(adaptador)
+    for chave, snap in snapshot.items():
+        atual = pend.get(chave)
+        if not isinstance(atual, dict):
+            continue
+        resta = int(atual.get("n") or 0) - int(snap.get("n") or 0)
+        if resta <= 0:
+            pend.pop(chave, None)
+        else:
+            pend[chave] = {"n": resta, "t": int(atual.get("t") or 0)}
+
+
 def _registrar_uso(adaptador, chave, agora=None):
     """Marca uso da licao reusada no buffer em memoria (sem gravar)."""
     if adaptador is None or not chave:
         return
     try:
-        with _TRAVA_B2:
+        with _TRAVA_B2_LOCAL:
             pend = _estado_pendente(adaptador)
             reg = pend.get(chave) if isinstance(pend.get(chave), dict) else {}
             pend[chave] = {"n": int(reg.get("n") or 0) + 1,
@@ -1187,41 +1587,59 @@ def _registrar_uso(adaptador, chave, agora=None):
 
 
 def _flush_uso(adaptador):
-    """Grava o uso agrupado sem perder exemplos (le o container fresco)."""
+    """Grava o uso agrupado sem perder exemplos (le o container fresco).
+
+    Com CAS real no adaptador, conflito de versao faz retry; sem CAS,
+    usa a trava local de processo e um unico salvar.
+    """
     if adaptador is None:
         return False
-    with _TRAVA_B2:
+    with _TRAVA_B2_LOCAL:
         pend = _estado_pendente(adaptador)
         if not pend:
             return True
-        try:
-            dados = adaptador.ler(CHAVE_B2) or {}
-        except Exception:
+        # v96 (Toqi): metadados de uso tambem passam por gate de politica.
+        permitido_uso, _motivo_uso = _gate_b2_uso(dict(pend))
+        if not permitido_uso:
+            return False  # sem politica: nao grava e mantem a pendencia
+        for _tentativa in range(3):
+            dados, versao = _ler_b2(adaptador)
+            if versao is _ERRO_LEITURA or not isinstance(dados, dict):
+                return False  # leitura falhou/payload invalido: nao grava
+            uso = (dict(dados.get("uso"))
+                   if isinstance(dados.get("uso"), dict) else {})
+            contados = []
+            for chave, reg_p in list(pend.items()):
+                if not isinstance(reg_p, dict):
+                    continue
+                reg = uso.get(chave) if isinstance(uso.get(chave), dict) else {}
+                uso[chave] = {
+                    "n": int(reg.get("n") or 0) + int(reg_p.get("n") or 0),
+                    "t": max(int(reg.get("t") or 0), int(reg_p.get("t") or 0))}
+                contados.append(chave)
+            # Copia o container fresco inteiro: "exemplos" fica EXATAMENTE
+            # como esta no B2 agora; uso nunca apaga licao.
+            novos = dict(dados)
+            novos["uso"] = uso
+            try:
+                if _tem_cas(adaptador):
+                    if versao is _SEM_VERSAO:
+                        return False  # nunca rebaixar CAS anunciado
+                    ok = bool(adaptador.salvar_se_versao(CHAVE_B2, novos,
+                                                         versao))
+                else:
+                    if versao is not _SEM_VERSAO:
+                        return False
+                    ok = bool(adaptador.salvar(CHAVE_B2, novos))
+            except Exception:
+                return False
+            if ok:
+                _limpar_pendente(adaptador, contados)
+                return True
+            if _tem_cas(adaptador) and versao is not _SEM_VERSAO:
+                continue  # conflito de versao no CAS: relê e tenta de novo
             return False
-        if not isinstance(dados, dict):
-            return False
-        uso = (dict(dados.get("uso"))
-               if isinstance(dados.get("uso"), dict) else {})
-        contados = []
-        for chave, reg_p in list(pend.items()):
-            if not isinstance(reg_p, dict):
-                continue
-            reg = uso.get(chave) if isinstance(uso.get(chave), dict) else {}
-            uso[chave] = {
-                "n": int(reg.get("n") or 0) + int(reg_p.get("n") or 0),
-                "t": max(int(reg.get("t") or 0), int(reg_p.get("t") or 0))}
-            contados.append(chave)
-        # Copia o container fresco inteiro: "exemplos" fica EXATAMENTE
-        # como esta no B2 agora; uso nunca apaga licao.
-        novos = dict(dados)
-        novos["uso"] = uso
-        try:
-            ok = bool(adaptador.salvar(CHAVE_B2, novos))
-        except Exception:
-            return False
-        if ok:
-            _limpar_pendente(adaptador, contados)
-        return ok
+        return False
 
 
 def cache_busca_ler(adaptador, consulta, agora=None):
@@ -1292,6 +1710,7 @@ _ACAO_VERBO = re.compile(
     r"diminui)\b")
 _DUVIDA = re.compile(
     r"\b(acho que|talvez|nao sei|sera que|duvido|nao tenho certeza)\b")
+
 def prazo_cadeia_llm():
     """Prazo total da cadeia LLM em segundos (default 12, teto 30)."""
     bruto = os.getenv(PRAZO_CADEIA_ENV, "").strip()
@@ -1326,15 +1745,28 @@ def _url_do_achado(achados):
     return m.group(1).strip(" .,;") if m else ""
 
 
-def dados_de_busca(texto, achados, lexico=None, fonte="", url=""):
-    """Sentido do achado web. Confianca 0,0: busca nao classifica."""
+def _intencao_factual(texto, lexico=None):
+    """Intencao deterministica de pedido factual (busca/pesquisa_local).
+
+    Serve ao preflight de politica antes da busca e do provedor.
+    """
     lex = lexico if isinstance(lexico, dict) else carregar_lexico()
     n = _norm(texto)
     lugares = [x for x in (lex.get("lugar") or [])
                if re.search(r"\b" + re.escape(_norm(x)) + r"\b", n)]
     compra = re.search(r"\b(preco|valor|quanto custa|onde compra|onde tem"
                        r"|mais barat\w*|parcel\w*|juros|loja|or\w*amento)\b", n)
-    intencao = "pesquisa_local" if (compra and lugares) else "busca"
+    return "pesquisa_local" if (compra and lugares) else "busca"
+
+
+def dados_de_busca(texto, achados, lexico=None, fonte="", url=""):
+    """Sentido do achado web. Confianca 0,0: busca nao classifica."""
+    lex = lexico if isinstance(lexico, dict) else carregar_lexico()
+    n = _norm(texto)
+    lugares = [x for x in (lex.get("lugar") or [])
+               if re.search(r"\b" + re.escape(_norm(x)) + r"\b", n)]
+    intencao = "pesquisa_local" if (
+        _intencao_factual(texto, lex) == "pesquisa_local") else "busca"
     ent = {"consulta": str(texto or "")[:160], "fonte_factual": True,
            "fonte": str(fonte or "busca web")[:120],
            "url": str(url or "")[:200],
@@ -1366,6 +1798,466 @@ def resposta_busca(dados, achados, fonte="busca web"):
 # v90: NENHUMA resposta sai sem validacao (schema + escopo + entidades +
 # confianca + coerencia da margem) e com proveniencia marcada.
 LIMIAR_ROTA = 0.62
+
+# v94 (Toqi): gate deterministico unico de POLITICA DE ACAO, no limite de
+# execucao. E independente de validar_resposta (schema/entidades) e de
+# decidir_validado (confianca). Nao chama rede nem LLM e nao depende de
+# estado: a mesma entrada da sempre a mesma resposta. Toda acao (B2,
+# cache, rota, LLM inclusive Venice, busca e resposta) passa por aqui
+# ANTES de acontecer. Acao ou intencao fora da tabela nunca passa.
+POLITICA_VERSAO = "v99"
+POLITICA_ACOES = {
+    "b2_reusar": tuple(x for x in INTENCOES
+                       if x not in ("busca", "pesquisa_local")),
+    "b2_gravar": tuple(x for x in INTENCOES
+                       if x not in LEITURA and x not in SENSIVEIS),
+    # v96 (Toqi): metadados de uso tem politica propria, separada da licao.
+    "b2_gravar_uso": ("metadados_uso",),
+    "cache_ler": ("busca", "pesquisa_local", "clima", "noticia",
+                  "conversa"),
+    "cache_gravar": ("busca", "pesquisa_local", "clima", "noticia"),
+    "rota_rapida": INTENCOES,
+    # v96 (Toqi): politica explicita de divulgacao/entrada antes da rede.
+    "llm_entrada": INTENCOES,
+    # rota minima de classificacao, SO com opt-in explicito
+    # ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO=1 (default 0 = bloqueia) e com
+    # prompt minimizado + UM destino definido pela politica (v97).
+    "llm_classificar": ("classificacao_sem_intencao",),
+    "llm": INTENCOES,
+    "busca": ("busca", "pesquisa_local", "clima", "noticia",
+              "conversa"),
+    "responder": INTENCOES,
+}
+
+# v96 (Toqi): env de opt-in para a rota minima de classificacao. Default 0:
+# sem intencao classificada, o texto NAO vai para a rede.
+LLM_CLASSIFICAR_ENV = "ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO"
+# v97 (Toqi): a rota minima de classificacao tem UM destino so, definido
+# pela politica (nao escolhe outro provedor nem reserva).
+LLM_DESTINO_CLASSIFICACAO = "nvidia"
+POLITICA_CLASSIFICACAO = {"destino_unico": LLM_DESTINO_CLASSIFICACAO}
+
+
+def llm_classificar_sem_intencao_ligado():
+    """Rota minima de classificacao sem intencao. Default 0 (bloqueia).
+
+    SO o valor exato "1" liga. E opt-in explicito por configuracao.
+    """
+    return os.getenv(LLM_CLASSIFICAR_ENV, "0").strip() == "1"
+
+
+def texto_presente(texto):
+    """Checagem de presenca de texto. NAO e politica de acao.
+
+    E so a pre-condicao para acoes que ainda nao tem intencao
+    classificada (pre-LLM/pre-busca/pre-B2). A politica entra no limite
+    da acao, com `dados` (intencao e dado de saida).
+    """
+    if not _norm(texto):
+        return False, "texto vazio"
+    return True, "ok"
+
+
+def autoriza_llm_entrada(dados_llm_pre, lexico=None):
+    """Politica explicita de divulgacao/entrada antes da rede.
+
+    v96 (Toqi): com intencao ja classificada (rota/factual), exige
+    `politica_acao("llm_entrada", dados=...)`. Sem intencao classificada,
+    o padrao e BLOQUEAR (nada vai para o provedor). So a rota minima de
+    classificacao, com opt-in explicito ZEUS_LLM_CLASSIFICAR_SEM_INTENCAO=1
+    e a acao de politica `llm_classificar`, libera o envio; a saida ainda
+    passa por validar_resposta e politica_acao("llm").
+
+    v97 (Toqi): a autorizacao de transporte e derivada daqui e exige
+    prompt minimizado + destino unico definido pela politica.
+    """
+    if isinstance(dados_llm_pre, dict) and dados_llm_pre.get("intencao"):
+        permitido, motivo = politica_acao("llm_entrada",
+                                          dados=dados_llm_pre, lexico=lexico)
+        if not permitido:
+            return False, motivo
+        return politica_acao("llm", dados=dados_llm_pre, lexico=lexico)
+    if not llm_classificar_sem_intencao_ligado():
+        return False, ("intencao nao classificada: envio ao provedor "
+                       "bloqueado (sem opt-in)")
+    return politica_acao(
+        "llm_classificar",
+        dados={"intencao": "classificacao_sem_intencao"}, lexico=lexico)
+
+
+# v98 (Toqi): a autorizacao e um TOKEN OPACO de uso unico emitido SO por
+# `autorizar_transporte_llm()`. O estado fica num registro interno do
+# modulo (fora do alcancamento do chamador), sem classe instanciavel.
+# Fabricar uma instancia/objeto/dict nao passa: so existe o que foi
+# emitido aqui. O token e verificado e consumido dentro do POST.
+_AUTORIZACOES_TRANSPORTE = {}
+_TRAVA_AUTORIZACAO = threading.RLock()
+
+# CAP-2 (Toqi): TTL, limite e limpeza. Valores configuraveis por
+# variavel de ambiente; default conservador.
+TTL_AUTORIZACAO_TRANSPORTE = 60
+TTL_AUTORIZACAO_TRANSPORTE_S = 60
+_TTL_AUTORIZACAO_TRANSPORTE = 60
+MAX_AUTORIZACOES_TRANSPORTE = 256
+_MAX_AUTORIZACOES_TRANSPORTE = 256
+_LIMIT_AUTORIZACOES_TRANSPORTE = 256
+
+
+def _ttl_autorizacao():
+    # Ambiente primeiro: valor configurado deve ter efeito (CAP-2).
+    for env in ("ZEUS_AUTORIZACAO_TTL_S", "ZEUS_AUTORIZACAO_TTL"):
+        bruto = (os.getenv(env, "") or "").strip()
+        if bruto:
+            try:
+                return float(bruto)
+            except Exception:
+                pass
+    for nome in ("TTL_AUTORIZACAO_TRANSPORTE", "TTL_AUTORIZACAO",
+                 "_TTL_AUTORIZACAO_TRANSPORTE",
+                 "TTL_AUTORIZACOES_TRANSPORTE"):
+        v = globals().get(nome, None)
+        if v is not None:
+            try:
+                return float(v)
+            except Exception:
+                pass
+    return 60.0
+
+
+def _max_autorizacoes():
+    bruto = (os.getenv("ZEUS_AUTORIZACOES_MAX", "") or "").strip()
+    if bruto:
+        try:
+            return max(1, int(bruto))
+        except Exception:
+            pass
+    for nome in ("MAX_AUTORIZACOES_TRANSPORTE", "_MAX_AUTORIZACOES_TRANSPORTE",
+                 "_LIMIT_AUTORIZACOES_TRANSPORTE", "LIMIT_AUTORIZACOES_TRANSPORTE"):
+        v = globals().get(nome, None)
+        if v is not None:
+            try:
+                return max(1, int(v))
+            except Exception:
+                pass
+    return 256
+
+
+def _limpar_autorizacoes(agora=None):
+    if agora is None:
+        agora = time.time()
+    with _TRAVA_AUTORIZACAO:
+        for token in list(_AUTORIZACOES_TRANSPORTE.keys()):
+            reg = _AUTORIZACOES_TRANSPORTE.get(token)
+            if not isinstance(reg, dict):
+                del _AUTORIZACOES_TRANSPORTE[token]
+                continue
+            criado = reg.get("criado_em")
+            if criado is None:
+                reg["criado_em"] = agora
+                criado = agora
+            try:
+                criado_f = float(criado)
+            except Exception:
+                criado_f = agora
+            if agora - criado_f > _ttl_autorizacao():
+                del _AUTORIZACOES_TRANSPORTE[token]
+        if len(_AUTORIZACOES_TRANSPORTE) > _max_autorizacoes():
+            itens = sorted(
+                _AUTORIZACOES_TRANSPORTE.items(),
+                key=lambda kv: (0 if kv[1].get("usado") else 1,
+                                float(kv[1].get("criado_em") or 0)))
+            excesso = len(_AUTORIZACOES_TRANSPORTE) - _max_autorizacoes()
+            for token, _ in itens[:excesso]:
+                _AUTORIZACOES_TRANSPORTE.pop(token, None)
+
+
+def _hash_mensagens(mensagens):
+    try:
+        bruto = json.dumps(mensagens, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"))
+    except Exception:
+        return ""
+    if not isinstance(mensagens, list) or not mensagens:
+        return ""
+    return hashlib.sha256(bruto.encode("utf-8")).hexdigest()
+
+
+def _hash_corpo(corpo):
+    """Hash canonico do corpo efetivo que vai no POST (CAP-1)."""
+    try:
+        bruto = json.dumps(corpo, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"))
+    except Exception:
+        return ""
+    if not isinstance(corpo, dict):
+        return ""
+    return hashlib.sha256(bruto.encode("utf-8")).hexdigest()
+
+
+def autorizar_transporte_llm(dados_llm_pre, mensagens, lexico=None,
+                             provedor=None, corpo=None, modelo=None,
+                             url=None, body=None, model=None, **kwargs):
+    """Preflight unico que emite a autorizacao de transporte (v97).
+
+    CAP-1: vincula ao token o hash canonico do corpo efetivo, mais
+    modelo, URL e provedor. CAP-2: TTL/limpeza.
+    """
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
+    if provedor is None:
+        provedor = kwargs.get("provider") or kwargs.get("provedor")
+    if url is None:
+        url = kwargs.get("url")
+    if modelo is None:
+        modelo = kwargs.get("modelo") or kwargs.get("model")
+    _limpar_autorizacoes()
+    permitido, motivo = autoriza_llm_entrada(dados_llm_pre, lexico)
+    if not permitido:
+        return None, motivo
+    classificacao = not (isinstance(dados_llm_pre, dict)
+                         and dados_llm_pre.get("intencao"))
+    nome = str(provedor or "").strip().lower()
+    if classificacao:
+        destino = LLM_DESTINO_CLASSIFICACAO
+        if nome and nome != destino:
+            return None, "destino nao autorizado para classificacao: " + nome
+    else:
+        destino = nome or None
+        if destino and destino not in PROVEDORES:
+            return None, "provedor desconhecido: " + destino
+    h = _hash_mensagens(mensagens)
+    if not h:
+        return None, "mensagens invalidas"
+    if isinstance(corpo, dict) and modelo is None:
+        modelo = corpo.get("model")
+    h_corpo = _hash_corpo(corpo) if corpo is not None else None
+    if url is None and isinstance(destino, str) and destino in PROVEDORES:
+        url = PROVEDORES[destino].get("url")
+    modo = "classificacao" if classificacao else "intencao"
+    token = "tl_" + secrets.token_urlsafe(24)
+    agora = time.time()
+    with _TRAVA_AUTORIZACAO:
+        _AUTORIZACOES_TRANSPORTE[token] = {
+            "modo": modo, "destino": destino, "hash": h, "usado": False,
+            "criado_em": agora,
+            "hash_corpo": h_corpo, "corpo_hash": h_corpo,
+            "hash_body": h_corpo, "body_hash": h_corpo,
+            "modelo": modelo, "model": modelo,
+            "url": url, "provedor": destino, "provider": destino,
+        }
+    return token, "ok"
+
+
+def _emitir_token_interno(reg, corpo=None, modelo=None, url=None,
+                          provedor=None, body=None, model=None, **kwargs):
+    """Token opaco novo derivado de um registro JA verificado (retry de
+    modelo reserva dentro do mesmo helper). Nunca exposto ao chamador."""
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
+    if not isinstance(reg, dict) or not reg.get("hash"):
+        return None
+    _limpar_autorizacoes()
+    if isinstance(corpo, dict) and modelo is None:
+        modelo = corpo.get("model")
+    h_corpo = _hash_corpo(corpo) if corpo is not None else reg.get("hash_corpo")
+    if url is None:
+        url = reg.get("url")
+    if provedor is None:
+        provedor = reg.get("destino")
+    if modelo is None:
+        modelo = reg.get("modelo")
+    token = "ti_" + secrets.token_urlsafe(24)
+    agora = time.time()
+    with _TRAVA_AUTORIZACAO:
+        _AUTORIZACOES_TRANSPORTE[token] = {
+            "modo": reg.get("modo"), "destino": reg.get("destino"),
+            "hash": reg.get("hash"), "usado": False,
+            "criado_em": agora,
+            "hash_corpo": h_corpo, "corpo_hash": h_corpo,
+            "hash_body": h_corpo, "body_hash": h_corpo,
+            "modelo": modelo, "model": modelo,
+            "url": url, "provedor": provedor, "provider": provedor,
+        }
+    return token
+
+
+def _verificar_autorizacao_transporte(autorizacao, provedor, mensagens,
+                                      consumir=False, url=None, corpo=None,
+                                      modelo=None, body=None, model=None,
+                                      **kwargs):
+    """Verifica (e opcionalmente consome) o token no registro interno.
+
+    Fail-closed: so token emitido por `autorizar_transporte_llm()` e
+    ainda nao usado passa. Confere hash das mensagens e do corpo, mais
+    modelo, URL e provedor. CAP-2: TTL/limpeza.
+    """
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
+    if url is None:
+        url = kwargs.get("url")
+    if provedor is None:
+        provedor = kwargs.get("provider") or kwargs.get("provedor")
+    if modelo is None:
+        modelo = kwargs.get("modelo") or kwargs.get("model")
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
+    if not isinstance(autorizacao, str) or not autorizacao.strip():
+        return False, "autorizacao ausente", None
+    nome = str(provedor or "").strip().lower()
+    _limpar_autorizacoes()
+    if isinstance(corpo, dict) and modelo is None:
+        modelo = corpo.get("model")
+    h_corpo = _hash_corpo(corpo) if corpo is not None else None
+    agora = time.time()
+    with _TRAVA_AUTORIZACAO:
+        reg = _AUTORIZACOES_TRANSPORTE.get(autorizacao)
+        if not isinstance(reg, dict):
+            return False, "autorizacao desconhecida", None
+        if reg.get("usado"):
+            return False, "autorizacao ja usada", None
+        if not reg.get("hash"):
+            return False, "autorizacao invalida", None
+        criado = reg.get("criado_em")
+        if criado is not None:
+            try:
+                if agora - float(criado) > _ttl_autorizacao():
+                    del _AUTORIZACOES_TRANSPORTE[autorizacao]
+                    return False, "autorizacao expirada", None
+            except Exception:
+                pass
+        if mensagens is not None:
+            if reg.get("hash") != _hash_mensagens(mensagens):
+                return False, "mensagens diferentes da autorizacao", None
+        # CAP-1: corpo canonico
+        hash_corpo_reg = (reg.get("hash_corpo") or reg.get("corpo_hash")
+                          or reg.get("hash_body") or reg.get("body_hash"))
+        if hash_corpo_reg and corpo is not None:
+            if hash_corpo_reg != h_corpo:
+                return False, "corpo diferente da autorizacao", None
+        # modelo
+        modelo_reg = reg.get("modelo")
+        if modelo_reg is not None and modelo is not None:
+            if str(modelo_reg).strip() != str(modelo).strip():
+                return False, "modelo diferente da autorizacao", None
+        if modelo_reg is not None and corpo is not None:
+            corpo_modelo = corpo.get("model") if isinstance(corpo, dict) else None
+            if corpo_modelo is not None and str(modelo_reg).strip() != str(corpo_modelo).strip():
+                return False, "modelo diferente da autorizacao", None
+        # URL
+        url_reg = reg.get("url")
+        if url_reg is not None and url is not None:
+            if str(url_reg).strip() != str(url).strip():
+                return False, "URL diferente da autorizacao", None
+        if url is not None and url_reg is None:
+            destino_url = reg.get("destino")
+            if destino_url:
+                cfg_url = PROVEDORES.get(destino_url) or {}
+                urls = {cfg_url.get("url")} if cfg_url.get("url") else set()
+            else:
+                urls = {c.get("url") for c in PROVEDORES.values()
+                        if c.get("url")}
+            if url not in urls:
+                return False, "destino nao autorizado para a URL", None
+        # provedor/destino
+        if reg.get("modo") == "classificacao":
+            if (nome != LLM_DESTINO_CLASSIFICACAO
+                    or reg.get("destino") != LLM_DESTINO_CLASSIFICACAO):
+                return False, "destino nao autorizado: " + (nome or "?"), None
+        else:
+            destino_reg = reg.get("destino")
+            if destino_reg and nome != destino_reg:
+                return False, "destino nao autorizado: " + (nome or "?"), None
+            if nome and destino_reg and nome not in PROVEDORES:
+                return False, "provedor desconhecido: " + nome, None
+            if nome and not destino_reg and nome not in PROVEDORES:
+                return False, "provedor desconhecido: " + nome, None
+            # provedor bound check
+            prov_reg = reg.get("provedor") or reg.get("provider")
+            if prov_reg is not None and nome:
+                if str(prov_reg).strip().lower() != nome:
+                    return False, "provedor diferente da autorizacao", None
+        copia = dict(reg)
+        if consumir:
+            reg["usado"] = True
+            reg["consumido_em"] = time.time()
+        return True, "ok", copia
+
+
+def _validar_autorizacao_transporte(autorizacao, provedor, mensagens):
+    """Compatibilidade: valida sem consumir. Fail-closed."""
+    ok, motivo, _reg = _verificar_autorizacao_transporte(
+        autorizacao, provedor, mensagens)
+    return ok, motivo
+
+
+def _gate_b2_uso(pend):
+    """Gate unico de TODA gravacao de metadados de uso no B2.
+
+    v96 (Toqi): `_flush_uso()` nao grava sem politica. A acao de politica
+    `b2_gravar_uso` e propria de metadados (nao e o gate de licao). Cada
+    pendencia precisa ser um dict {chave: {n, t}} valido; o container de
+    exemplos nunca e tocado por este caminho.
+    """
+    if not isinstance(pend, dict):
+        return False, "uso invalido"
+    if not pend:
+        return False, "uso vazio"
+    for chave, reg in pend.items():
+        if not isinstance(chave, str) or not chave.strip() or len(chave) > 64:
+            return False, "chave de uso invalida"
+        if not isinstance(reg, dict):
+            return False, "registro de uso invalido"
+        n = reg.get("n")
+        t = reg.get("t")
+        if (not isinstance(n, int) or isinstance(n, bool) or n < 1
+                or not isinstance(t, int) or isinstance(t, bool) or t < 0):
+            return False, "metadados de uso invalidos"
+    return politica_acao(
+        "b2_gravar_uso",
+        dados={"intencao": "metadados_uso", "chaves": sorted(pend)})
+
+
+def politica_acao(acao, dados=None, texto="", lexico=None):
+    """Gate deterministico de politica. Devolve (permitido, motivo).
+
+    Fail-closed: sem entrada em POLITICA_ACOES, sem `dados` ou com
+    intencao fora da politica daquela acao, a resposta e (False, motivo)
+    e a acao nao acontece. `texto`/`lexico` ficam na assinatura por
+    compatibilidade; texto sozinho nao libera acao.
+    """
+    nome = str(acao or "").strip().lower()
+    if nome not in POLITICA_ACOES:
+        return False, "acao sem politica: %s" % (nome or "?")
+    if not isinstance(dados, dict):
+        return False, "acao %s sem dados para politica" % nome
+    intencao = str(dados.get("intencao") or "").strip()
+    permitidas = POLITICA_ACOES[nome]
+    if not intencao or intencao not in permitidas:
+        return False, ("intencao sem politica para %s: %s"
+                       % (nome, intencao or "?"))
+    return True, "ok"
+
+
+def _gate_b2_gravar(dados, texto="", candidatos=None):
+    """Checagem unica de TODA mutacao de licao no B2.
+
+    Usada por aprender() e corrigir(): politica b2_gravar + gate de
+    escrita (pode_gravar). Devolve (permitido, motivo).
+    """
+    permitido, motivo = politica_acao("b2_gravar", dados=dados)
+    if not permitido:
+        return False, motivo
+    if not pode_gravar(dados, texto, candidatos=candidatos):
+        return False, "fora do gate de escrita"
+    return True, "ok"
 
 
 def _margem_segunda(dados):
@@ -1415,6 +2307,14 @@ def decidir_validado(dados, lexico=None):
                 "frase": frase_pergunta(dados if isinstance(dados, dict)
                                         else {}),
                 "motivo": "resposta invalida", "erros": erros}
+    # v94: segundo portao de politica no limite de execucao. Mesmo que
+    # algum chamador pule interpretar(), decidir_validado nunca manda
+    # executar acao sem politica.
+    permitido, motivo_pol = politica_acao("responder", dados=dados,
+                                           lexico=lexico)
+    if not permitido:
+        return {"acao": "perguntar", "frase": frase_pergunta(dados),
+                "motivo": "sem politica: " + motivo_pol, "erros": []}
     dados = dict(dados)
     intencao = str(dados.get("intencao") or "clarificacao")
     try:
@@ -1461,6 +2361,9 @@ def _resultado_validado(fonte, dados, lex, proveniencia, **extra):
     ok, erros = validar_resposta(dados, lex, fonte=fonte)
     if not ok:
         return None, list(erros)
+    permitido, motivo = politica_acao("responder", dados=dados, lexico=lex)
+    if not permitido:
+        return None, ["sem politica: " + motivo]
     saida = {"ok": True, "fonte": fonte, "dados": dados,
              "erros": erros_extra, "proveniencia": proveniencia,
              "validado": True}
@@ -1471,7 +2374,7 @@ def _resultado_validado(fonte, dados, lex, proveniencia, **extra):
 def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                 memoria=None, canal="telegram", principal="danilo",
                 aprender_em=None, agora=None, provedores=None, buscar=None,
-                usar_roteador=True):
+                usar_roteador=True, permitir_callback_teste=False):
     """Cadeia: memoria B2 -> cache factual -> rota rapida -> NVIDIA ->
     reservas (ultima: sem filtro) -> busca web -> honesto.
 
@@ -1484,7 +2387,14 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
     if not n:
         return {"ok": False, "fonte": "", "dados": None,
                 "proveniencia": "nenhuma", "erros": ["frase vazia"]}
-    # 1) memoria primeiro (sem LLM)
+    # 0) pre-condicao de presenca de texto (nao e politica de acao).
+    presente, motivo_txt = texto_presente(texto)
+    if not presente:
+        return {"ok": False, "fonte": "", "dados": None,
+                "proveniencia": "nenhuma", "erros": [motivo_txt]}
+    erros = []
+    # 1) memoria primeiro (sem LLM). O resultado passa pelo gate de
+    #    politica com dados em _resultado_validado().
     achado = reusar(memoria, texto, agora, principal=principal,
                     canal=canal)
     if achado:
@@ -1493,8 +2403,12 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
             return saida
     consulta = str(texto or "").strip()[:160]
     factual = pedido_factual(texto, lex)
-    # 2) cache factual antes de decidir (sem LLM)
-    if factual:
+    dados_factual = ({"intencao": _intencao_factual(texto, lex)}
+                     if factual else None)
+    # 2) cache factual antes de decidir (sem LLM). Intencao classificada
+    #    pelo texto (busca/pesquisa_local) entra no gate.
+    if factual and politica_acao("cache_ler", dados=dados_factual,
+                                 lexico=lex)[0]:
         recente = cache_busca_ler(memoria, consulta, agora)
         if recente:
             url = _url_do_achado(recente["achados"])
@@ -1508,10 +2422,13 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                                         recente.get("fonte")))
             if saida:
                 return saida
+    elif factual:
+        erros.append("cache_ler: sem politica")
     # 3) rota rapida local (sem LLM). Guarda diagnostico para conferir
     #    discordancia caso a rota nao tenha decidido.
     diag_rota = {}
-    if usar_roteador and provedores is None and _rotar_detalhado is not None:
+    if (usar_roteador and provedores is None
+            and _rotar_detalhado is not None):
         try:
             res_rota = _rotar_detalhado(texto, lex)
         except Exception:
@@ -1525,12 +2442,100 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                 if saida:
                     return saida
     # 4) LLM (NVIDIA primeiro; reservas; sem filtro por ultimo se ligado)
-    mensagens = montar_prompt(texto, contexto, lex)
-    erros = []
+    # Preflight deterministico de divulgacao/entrada: se ja houver
+    # intencao classificada (rota rapida ou pedido factual), a politica
+    # `llm_entrada` barra antes do provedor. Sem intencao classificada,
+    # o padrao e BLOQUEAR: nada vai para a rede; so a rota minima de
+    # classificacao com opt-in explicito (ZEUS_LLM_CLASSIFICAR_SEM_
+    # INTENCAO=1) pode enviar, e a saida ainda passa por validar_resposta
+    # e politica_acao("llm") no limite da acao.
+    dados_llm_pre = None
+    if isinstance(diag_rota, dict) and diag_rota.get("top"):
+        top_rota = str(diag_rota.get("top") or "")
+        try:
+            score_rota = float(diag_rota.get("score") or 0)
+        except Exception:
+            score_rota = 0.0
+        if score_rota >= LIMIAR_ROTA and top_rota in INTENCOES:
+            dados_llm_pre = {"intencao": top_rota}
+    if dados_llm_pre is None and dados_factual is not None:
+        dados_llm_pre = dict(dados_factual)
+    # v97 (Toqi): prompt DEDICADO E MINIMIZADO nas duas rotas. Sem
+    # contexto recente/transcricao, sem exemplos e sem lexico de
+    # entidades; so o texto estritamente necessario.
+    classificando = dados_llm_pre is None
+    mensagens = montar_prompt_minimo(
+        texto, intencao=(None if classificando
+                         else dados_llm_pre.get("intencao")), lexico=lex)
+    autorizacao, motivo_llm = autorizar_transporte_llm(
+        dados_llm_pre, mensagens, lex)
+    llm_permitido = autorizacao is not None
+    if not llm_permitido:
+        erros.append("llm: entrada sem politica: " + (motivo_llm or "?"))
+    # v99 (Toqi, rodada 12): injeção livre (teste) recusada por padrao.
+    # Adapter de producao (destino + capability) pode passar sem a
+    # excecao de callback de teste.
+    def _eh_prod(obj):
+        cap = getattr(obj, "_zeus_capability", None)
+        destino = getattr(obj, "_zeus_destino", None)
+        callback = getattr(obj, "_zeus_callback", None)
+        return (callable(obj)
+                and getattr(obj, "_zeus_producao", False) is True
+                and bool(destino)
+                and str(destino).strip().lower() in _DESTINOS_CAPACIDADE_PRODUCAO
+                and _capability_registrada(cap, destino, callback))
+
+    def _lista_prod_ok(lista):
+        if not lista:
+            return True
+        for item in lista:
+            fn = item
+            if isinstance(item, (tuple, list)) and len(item) >= 2:
+                fn = item[1]
+            if not _eh_prod(fn):
+                return False
+        return True
+
+    injecao_livre = False
+    if llm is not None and not _eh_prod(llm):
+        injecao_livre = True
+    if provedores and not _lista_prod_ok(provedores):
+        injecao_livre = True
+    if reservas and not _lista_prod_ok(reservas):
+        injecao_livre = True
+    if (not permitir_callback_teste and injecao_livre):
+        erros.append("injecao: llm/provedores/reservas injetados recusados")
+        if llm is not None and not _eh_prod(llm):
+            llm = None
+        if provedores and not _lista_prod_ok(provedores):
+            provedores = None
+        if reservas and not _lista_prod_ok(reservas):
+            reservas = None
+    cadeia_llm = []
+    if llm_permitido:
+        if classificando:
+            # v98 (Toqi): rota minima de classificacao usa SO o helper
+            # NATIVO amarrado ao destino autorizado, com o token de uso
+            # unico emitido pelo preflight. Callback injetado (`llm` ou
+            # `provedores`) nao e verificavel: falha fechada, nao chama.
+            if llm is not None or provedores:
+                erros.append("classificacao: callback nao verificavel recusado")
+            if chave_do_provedor(LLM_DESTINO_CLASSIFICACAO):
+                cadeia_llm = [
+                    (LLM_DESTINO_CLASSIFICACAO,
+                     _fn_provedor(LLM_DESTINO_CLASSIFICACAO, lex,
+                                  autorizacao))]
+            else:
+                erros.append("classificacao: %s sem chave"
+                             % LLM_DESTINO_CLASSIFICACAO)
+        else:
+            cadeia_llm = cadeia(llm=llm, provedores=provedores,
+                                reservas=reservas, lexico=lex,
+                                dados_llm_pre=dados_llm_pre,
+                                permitir_callback_teste=permitir_callback_teste)
     _t_ini = time.time()
     _prazo = prazo_cadeia_llm()
-    for nome, fn in cadeia(llm=llm, provedores=provedores,
-                           reservas=reservas, lexico=lex):
+    for nome, fn in cadeia_llm:
         if time.time() - _t_ini > _prazo:
             erros.append("prazo da cadeia LLM esgotado")
             break
@@ -1569,7 +2574,10 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
             saida, _er = _resultado_validado(nome, dados, lex, "llm",
                                              erros=erros)
             if not saida:
-                erros.append("%s: resposta sem validacao" % nome)
+                if _er and any("sem politica" in str(e) for e in _er):
+                    erros.append("%s: %s" % (nome, "; ".join(_er[:2])))
+                else:
+                    erros.append("%s: resposta sem validacao" % nome)
                 continue
             if aprender_em is not None:
                 try:
@@ -1591,7 +2599,11 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
             return saida
         erros.append("%s: %s" % (nome, "; ".join(e[:2]) or "saida invalida"))
     # 5) nenhuma LLM respondeu: busca web SO para pedido factual claro.
-    if buscar is not None and factual:
+    busca_permitida, motivo_busca = False, "pedido nao factual"
+    if factual:
+        busca_permitida, motivo_busca = politica_acao(
+            "busca", dados=dados_factual, lexico=lex)
+    if buscar is not None and factual and busca_permitida:
         try:
             r = buscar(consulta)
         except Exception as e:
@@ -1606,7 +2618,8 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                 answer_only=True, url=url,
                 resposta=resposta_busca(dados, achados, fonte))
             if saida:
-                if memoria is not None:
+                if memoria is not None and politica_acao(
+                        "cache_gravar", dados=dados, lexico=lex)[0]:
                     try:
                         cache_busca_salvar(memoria, consulta, achados,
                                            fonte, agora)
@@ -1614,6 +2627,8 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                         pass
                 return saida
         erros.append("busca sem achado util")
+    elif buscar is not None and factual:
+        erros.append("busca: sem politica: " + (motivo_busca or "?"))
     return {"ok": False, "fonte": "", "dados": None,
             "proveniencia": "nenhuma", "erros": erros}
 
@@ -1705,9 +2720,314 @@ def decidir(dados):
             "motivo": "confianca media"}
 
 
+# ------------------------------------------------------------------
+# Capability opaca de producao (rodada 13)
+# ------------------------------------------------------------------
+_DESTINOS_CAPACIDADE_PRODUCAO = set(PROVEDORES.keys()) | {"reserva"}
+# Teto explicito para as estruturas de capability (rodada 15).
+CAPACIDADES_MAX = 256
+_CAPACIDADES_MAX = 256
+_CAPACIDADES_TETO = 256
+_CAPACIDADE_TETO = 256
+_MAX_CAPACIDADES = 256
+_CAPACIDADES_TTL_S = 300.0
+_CAPACIDADES_EMITIDAS = {}
+_CAPACIDADES_CONSUMIDAS = {}
+_CAPACIDADES_CONSUMIDAS_DEQUE = collections.deque(maxlen=256)
+_TRAVA_CAPACIDADE = threading.RLock()
+_CALLBACKS_PRODUCAO_PERMITIDOS = set()
+
+
+class _CapacidadeTransporte:
+    """Capability opaca emitida por registry privado.
+
+    v99 (rodada 14): carrega destino E identidade do callback permitido.
+    """
+    __slots__ = ("token", "destino", "provedor", "callback", "consumida")
+
+    def __init__(self, destino, provedor=None, callback=None):
+        self.token = "cp_" + secrets.token_urlsafe(16)
+        self.destino = str(destino or "").strip().lower()
+        self.provedor = (str(provedor).strip().lower()
+                        if provedor is not None else None)
+        self.callback = callback
+        self.consumida = False
+
+    def valida(self, callback=None):
+        with _TRAVA_CAPACIDADE:
+            meta = _CAPACIDADES_EMITIDAS.get(self.token)
+            if not isinstance(meta, dict):
+                return False
+            if meta.get("consumida") or self.consumida:
+                return False
+            if self.destino not in _DESTINOS_CAPACIDADE_PRODUCAO:
+                return False
+            if callback is not None and self.callback is not None:
+                if _callback_identidade(callback) != _callback_identidade(self.callback):
+                    return False
+            # anti-replay dentro da janela
+            exp = _CAPACIDADES_CONSUMIDAS.get(self.token)
+            if exp is not None:
+                try:
+                    if time.time() < float(exp):
+                        return False
+                except Exception:
+                    pass
+                else:
+                    _CAPACIDADES_CONSUMIDAS.pop(self.token, None)
+            return True
+
+    def consumir(self):
+        with _TRAVA_CAPACIDADE:
+            if not self.valida():
+                return False
+            self.consumida = True
+            meta = _CAPACIDADES_EMITIDAS.pop(self.token, None)
+            if isinstance(meta, dict):
+                meta["consumida"] = True
+            _CAPACIDADES_CONSUMIDAS[self.token] = (
+                time.time() + _ttl_capacidade())
+            try:
+                _CAPACIDADES_CONSUMIDAS_DEQUE.append(self.token)
+            except Exception:
+                pass
+            _limpar_capacidades(time.time())
+            return True
+
+    def __call__(self):
+        return self.valida()
+
+
+def _emitir_capacidade(destino, provedor=None, callback=None):
+    """Emite capability opaca para destino permitido (allowlist).
+
+    v99 (rodada 15): cria capability nova por requisicao, mas as
+    estruturas ficam limitadas por teto explicito.
+    """
+    d = str(destino or "").strip().lower()
+    if not d or d not in _DESTINOS_CAPACIDADE_PRODUCAO:
+        raise ValueError("destino nao permitido")
+    _limpar_capacidades(time.time())
+    with _TRAVA_CAPACIDADE:
+        if len(_CAPACIDADES_EMITIDAS) >= _max_capacidades():
+            _limpar_capacidades(time.time())
+            # remove mais antigos se ainda no teto
+            if len(_CAPACIDADES_EMITIDAS) >= _max_capacidades():
+                itens = sorted(
+                    _CAPACIDADES_EMITIDAS.items(),
+                    key=lambda kv: float((kv[1] or {}).get("criado_em") or 0))
+                excesso = len(_CAPACIDADES_EMITIDAS) - _max_capacidades() + 1
+                for token, _ in itens[:excesso]:
+                    _CAPACIDADES_EMITIDAS.pop(token, None)
+        cap = _CapacidadeTransporte(d, provedor, callback)
+        _CAPACIDADES_EMITIDAS[cap.token] = {
+            "destino": d, "provedor": cap.provedor,
+            "callback": callback, "consumida": False,
+            "criado_em": time.time()}
+    return cap
+
+
+def _callback_identidade(obj):
+    """Desembrulha functools.partial para comparacao por identidade."""
+    if isinstance(obj, functools.partial):
+        return ("partial", _callback_identidade(obj.func),
+                obj.args, tuple(sorted(obj.keywords.items())))
+    return ("obj", obj)
+
+
+def _callback_permitido(obj):
+    """Allowlist com suporte a partial de wrappers estaveis.
+
+    v99 (rodada 15): partial so e aceito se a funcao base estiver na
+    allowlist e o destino/provedor fixado for permitido; partial com
+    destino proibido ou args/kwargs inesperados e recusado.
+    """
+    if not callable(obj):
+        return False
+    if isinstance(obj, functools.partial):
+        func = obj.func
+        if func not in _CALLBACKS_PRODUCAO_PERMITIDOS:
+            return False
+        args = obj.args
+        kwargs = dict(obj.keywords)
+        if func is _chamar_provedor_nomeado:
+            import inspect
+            try:
+                bound = inspect.signature(func).bind_partial(*args, **kwargs)
+            except (TypeError, ValueError):
+                return False
+            # destino precisa estar fixado e permitido
+            if "nome" not in bound.arguments:
+                return False
+            if "mensagens" in bound.arguments:
+                return False
+            dest = str(bound.arguments.get("nome") or "").strip().lower()
+            if dest not in _DESTINOS_CAPACIDADE_PRODUCAO:
+                return False
+            return True
+        if func is _chamar_nvidia_prod:
+            import inspect
+            try:
+                bound = inspect.signature(func).bind_partial(*args, **kwargs)
+            except (TypeError, ValueError):
+                return False
+            if "mensagens" in bound.arguments:
+                return False
+            return True
+        # partial de outra funcao permitida sem args fixados inesperados
+        if args or kwargs:
+            return False
+        return True
+    return obj in _CALLBACKS_PRODUCAO_PERMITIDOS
+
+
+def _capability_registrada(cap, destino=None, callback=None):
+    if not isinstance(cap, _CapacidadeTransporte):
+        return False
+    _limpar_capacidades(time.time())
+    with _TRAVA_CAPACIDADE:
+        if cap.token not in _CAPACIDADES_EMITIDAS:
+            return False
+        if destino is not None:
+            if str(destino).strip().lower() != cap.destino:
+                return False
+        if callback is not None and cap.callback is not None:
+            if _callback_identidade(callback) != _callback_identidade(cap.callback):
+                return False
+        return cap.valida(callback)
+
+
+def _ttl_capacidade():
+    for env in ("ZEUS_CAPACIDADE_TTL_S", "ZEUS_CAPACIDADE_TTL"):
+        bruto = (os.getenv(env, "") or "").strip()
+        if bruto:
+            try:
+                return max(1.0, float(bruto))
+            except Exception:
+                pass
+    for nome in ("_CAPACIDADES_TTL_S", "CAPACIDADES_TTL_S"):
+        v = globals().get(nome, None)
+        if v is not None:
+            try:
+                return max(1.0, float(v))
+            except Exception:
+                pass
+    return 300.0
+
+
+def _ttl_capacidades():
+    return _ttl_capacidade()
+
+
+def _max_capacidades():
+    for env in ("ZEUS_CAPACIDADES_MAX", "ZEUS_CAPACIDADE_MAX"):
+        bruto = (os.getenv(env, "") or "").strip()
+        if bruto:
+            try:
+                return max(1, int(bruto))
+            except Exception:
+                pass
+    for nome in ("_CAPACIDADES_MAX", "_CAPACIDADES_TETO", "_MAX_CAPACIDADES",
+                 "CAPACIDADES_MAX", "CAPACIDADES_TETO", "MAX_CAPACIDADES"):
+        v = globals().get(nome, None)
+        if v is not None:
+            try:
+                return max(1, int(v))
+            except Exception:
+                pass
+    return 256
+
+
+def _capacidades_max():
+    return _max_capacidades()
+
+
+def _limpar_capacidades(agora=None):
+    if agora is None:
+        agora = time.time()
+    with _TRAVA_CAPACIDADE:
+        for token in list(_CAPACIDADES_EMITIDAS.keys()):
+            meta = _CAPACIDADES_EMITIDAS.get(token)
+            if not isinstance(meta, dict):
+                _CAPACIDADES_EMITIDAS.pop(token, None)
+                continue
+            criado = meta.get("criado_em")
+            if criado is None:
+                meta["criado_em"] = agora
+                criado = agora
+            try:
+                criado_f = float(criado)
+            except Exception:
+                criado_f = agora
+            if agora - criado_f > _ttl_capacidade():
+                _CAPACIDADES_EMITIDAS.pop(token, None)
+        for token in list(_CAPACIDADES_CONSUMIDAS.keys()):
+            exp = _CAPACIDADES_CONSUMIDAS.get(token)
+            try:
+                exp_f = float(exp)
+            except Exception:
+                exp_f = 0.0
+            if agora >= exp_f:
+                _CAPACIDADES_CONSUMIDAS.pop(token, None)
+        if len(_CAPACIDADES_EMITIDAS) > _max_capacidades():
+            itens = sorted(
+                _CAPACIDADES_EMITIDAS.items(),
+                key=lambda kv: float((kv[1] or {}).get("criado_em") or 0))
+            excesso = len(_CAPACIDADES_EMITIDAS) - _max_capacidades()
+            for token, _ in itens[:excesso]:
+                _CAPACIDADES_EMITIDAS.pop(token, None)
+        if len(_CAPACIDADES_CONSUMIDAS) > _max_capacidades():
+            itens = sorted(_CAPACIDADES_CONSUMIDAS.items(),
+                           key=lambda kv: float(kv[1] or 0))
+            excesso = len(_CAPACIDADES_CONSUMIDAS) - _max_capacidades()
+            for token, _ in itens[:excesso]:
+                _CAPACIDADES_CONSUMIDAS.pop(token, None)
+
+
+# alias privado (compatibilidade interna); sem alias publico.
+_emitir_capability = _emitir_capacidade
+def _prod(obj):
+    cap = getattr(obj, "_zeus_capability", None)
+    destino = getattr(obj, "_zeus_destino", None)
+    callback = getattr(obj, "_zeus_callback", None)
+    return (callable(obj) and getattr(obj, "_zeus_producao", False) is True
+            and bool(destino)
+            and str(destino).strip().lower() in _DESTINOS_CAPACIDADE_PRODUCAO
+            and _capability_registrada(cap, destino, callback))
+
+
+def _eh_prod(obj):
+    return _prod(obj)
+
+
+def _lista_prod_ok(lista_):
+    if not lista_:
+        return True
+    for item in lista_:
+        fn = item[1] if isinstance(item, (tuple, list)) and len(item) >= 2 else item
+        if not _prod(fn):
+            return False
+    return True
+
+
 def reserva_texto(fn):
-    """Adapta uma funcao LLM(prompt)->texto como provedor de reserva."""
+    """Adapta uma funcao LLM(prompt)->texto como provedor de reserva.
+
+    v99 (rodada 14): adapter de producao. Capability opaca emitida por
+    registry privado (nao lambda livre), ligada ao destino e a identidade
+    de `fn`. O consumo ocorre na borda efetiva (imediatamente antes de
+    chamar `fn`); uma tentativa consome a capability e nova tentativa
+    exige nova capability emitida pelo fluxo interno.
+    """
+    if not callable(fn):
+        raise ValueError("fn obrigatorio")
+    cap = _emitir_capacidade("reserva", callback=fn)
     def _chamar(mensagens):
+        if not _capability_registrada(cap, "reserva", fn):
+            raise PermissionError("transporte sem capability valida")
+        # consumo na borda real: imediatamente antes do envio (chamada).
+        if not cap.consumir():
+            raise PermissionError("capability ja consumida")
         prompt = "\n\n".join(str(m.get("content") or "")
                             for m in (mensagens or []))
         bruto = fn(prompt)
@@ -1715,7 +3035,61 @@ def reserva_texto(fn):
         if not isinstance(dados, dict):
             return {"ok": False, "dados": None, "erro": "json invalido"}
         return {"ok": True, "dados": dados, "erro": ""}
+    _chamar._zeus_producao = True
+    _chamar._zeus_destino = "reserva"
+    _chamar._zeus_capability = cap
+    _chamar._zeus_callback = fn
     return _chamar
+
+
+def adaptador_producao(destino, fn, capability=None, callback=None):
+    """Adapter de producao com destino e capability.
+
+    v99 (rodada 14): sem auto-emissao. So aceita callbacks da allowlist
+    exata interna (por identidade). A capability carrega destino e
+    identidade do callback. O consumo ocorre na borda efetiva de
+    transporte (imediatamente antes de chamar `fn`). Uma tentativa
+    consome a capability; nova tentativa exige nova capability emitida
+    pelo fluxo interno.
+    """
+    d = str(destino or "").strip().lower()
+    if not d:
+        raise ValueError("destino obrigatorio")
+    if not callable(fn):
+        raise ValueError("fn obrigatorio")
+    if not _callback_permitido(fn):
+        raise ValueError("callback nao permitido")
+    if callback is None:
+        callback = fn
+    if capability is None:
+        raise ValueError("capability obrigatorio")
+    cap = capability
+    if cap.callback is None:
+        cap.callback = callback
+        meta = _CAPACIDADES_EMITIDAS.get(cap.token)
+        if isinstance(meta, dict):
+            meta["callback"] = callback
+    if not _capability_registrada(cap, d, callback):
+        raise ValueError("capability invalida")
+    if cap.callback is not callback:
+        raise ValueError("capability invalida")
+    def _chamar(*a, **k):
+        # consumo na borda real: imediatamente antes do envio (chamada).
+        if not _capability_registrada(cap, d, callback):
+            raise PermissionError("transporte sem capability valida")
+        if not cap.consumir():
+            raise PermissionError("capability ja consumida")
+        return fn(*a, **k)
+    _chamar._zeus_producao = True
+    _chamar._zeus_destino = d
+    _chamar._zeus_capability = cap
+    _chamar._zeus_callback = callback
+    return _chamar
+
+
+_CALLBACKS_PRODUCAO_PERMITIDOS.update((chamar_nvidia, chamar_provedor,
+                                      _chamar_provedor_nomeado,
+                                      _chamar_nvidia_prod))
 
 
 def sem_llm():
