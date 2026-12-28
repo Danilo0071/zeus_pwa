@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-205601-8271",
+  "criado_em": "2026-12-28T20:56:01-03:00",
+  "criado_ts": 1798502161.268056,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida SOLUSDT #1419 1798502161",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, SOLUSDT): STEP_TRAILING_TP — degrau 1 travado em +3.54 USDT líquidos (pnl líquido +3.4339, pico +4.1223, buffer entrega 0.1492)",
+  "dados": {
+    "simbolo": "SOLUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +3.54 USDT líquidos (pnl líquido +3.4339, pico +4.1223, buffer entrega 0.1492)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.4339140635747003,
+    "preco_saida": 60.0348107,
+    "qtd": 4.97,
+    "evento": "saida",
+    "ts": 1798502161,
+    "seq": 1419
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
