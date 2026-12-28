@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-034734-62BD",
+  "criado_em": "2026-12-28T03:47:34-03:00",
+  "criado_ts": 1798440454.771338,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HANAUSDT #1143 1798440454",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HANAUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: HANAUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "HANAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: HANAUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-HANAUSDT-1798440445",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798440454,
+    "seq": 1143
+  },
+  "chave_decisao": "dedupe:nao_execucao:HANAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
