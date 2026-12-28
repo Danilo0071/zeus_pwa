@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-132654-36B0",
+  "criado_em": "2026-12-28T13:26:54-03:00",
+  "criado_ts": 1798475214.5909574,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop BTCUSDT #1315 1798475214",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, BTCUSDT): STOP_LOSS — pnl líquido -6.8640 <= stop -6.0000 USDT",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -6.8640 <= stop -6.0000 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -6.863962871337652,
+    "preco_saida": 48266.0111553,
+    "qtd": 0.0181,
+    "evento": "stop",
+    "ts": 1798475214,
+    "seq": 1315
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
