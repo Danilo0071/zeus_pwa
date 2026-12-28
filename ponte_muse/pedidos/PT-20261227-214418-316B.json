@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261227-214418-316B",
+  "criado_em": "2026-12-27T21:44:18-03:00",
+  "criado_ts": 1798418658.105141,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada BEATUSDT #1044 1798418658",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, BEATUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.04712 vol 1.19x funding +0.0050% RRliq 2.19x",
+  "dados": {
+    "simbolo": "BEATUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.04712,
+    "qtd": 5351.0,
+    "margem_usdt": 126.0696,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.91,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.04712 vol 1.19x funding +0.0050% RRliq 2.19x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798418658,
+    "seq": 1044
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
