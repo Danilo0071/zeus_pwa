@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-101418-B92F",
+  "criado_em": "2026-12-28T10:14:18-03:00",
+  "criado_ts": 1798463658.9022074,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZROUSDT #1283 1798463658",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZROUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY ZROUSDT preco_demo 0.5572 zona 0.55888-0.56112 dist +0.30%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZROUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY ZROUSDT preco_demo 0.5572 zona 0.55888-0.56112 dist +0.30%",
+    "job_id": "PLANO-ZROUSDT-1798463638",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798463658,
+    "seq": 1283
+  },
+  "chave_decisao": "dedupe:nao_execucao:ZROUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
