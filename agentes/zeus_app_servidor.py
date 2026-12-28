@@ -1440,10 +1440,13 @@ def _levantar_volume(audio):
 
 _TTS_CACHE = {}
 
-def sintetizar_jarvis(texto, bravo=False, prioridade=False):
+def sintetizar_jarvis(texto, bravo=False, prioridade=False, interaction_id=None):
+    iid = interaction_id or _nova_interaction_id()
+    t0 = time.monotonic()
     # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
     chave_tts = hashlib.sha256(("v67-antonio|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
+        _voz_log_etapa(iid, "tts_cache", int((time.monotonic() - t0) * 1000), "cache")
         return _TTS_CACHE[chave_tts]
     # v67 dedupe em voo: mesmo texto pedido 2x ao mesmo tempo
     # (pre-busca + tocar, retry do cliente) sintetiza UMA vez so;
@@ -1459,12 +1462,16 @@ def sintetizar_jarvis(texto, bravo=False, prioridade=False):
     if not dono:
         voo[0].wait(timeout=40)
         if voo[1]:
+            _voz_log_etapa(iid, "tts_cache_dedup", int((time.monotonic() - t0) * 1000), "cache")
             return voo[1]
         if voo[2] is not None:
+            _voz_log_etapa(iid, "tts_cache_dedup", int((time.monotonic() - t0) * 1000), "erro")
             raise voo[2]
+        _voz_log_etapa(iid, "tts_cache_dedup", int((time.monotonic() - t0) * 1000), "timeout")
         raise RuntimeError("tts dedupe timeout")
     try:
-        audio = _sintetizar_jarvis_sem_cache(texto, bravo, prioridade)
+        audio = _sintetizar_jarvis_sem_cache(texto, bravo, prioridade,
+                                             interaction_id=iid)
     except Exception as e:
         voo[2] = e
         with _TTS_GATE:
@@ -1534,10 +1541,12 @@ def _tts_registrar_falha():
         _TTS_COOLDOWN_ATE[0] = max(_TTS_COOLDOWN_ATE[0],
                                    time.monotonic() + _TTS_COOLDOWN_S)
 
-def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False):
+def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False,
+                                 interaction_id=None):
     """Texto qualquer -> MP3 na voz unica Jarvis (Antonio grave).
     3 tentativas mesma voz, espera crescente fora do semaforo,
     timeout por tamanho. Falhou tudo: levanta com o erro exato."""
+    iid = interaction_id or _nova_interaction_id()
     import edge_tts, random
     limpo = (texto or "").strip()[:400]
     if not limpo:
@@ -1555,7 +1564,9 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False):
     timeout_s = 8.0 + len(limpo) / 40.0
     ultimo_erro = None
     for tentativa in (1, 2, 3):
+        _fila_t0 = time.monotonic()
         _tts_esperar_vez(prioridade and tentativa == 1)
+        _voz_log_etapa(iid, "tts_fila", int((time.monotonic() - _fila_t0) * 1000), "ok")
         t0 = time.monotonic()
         try:
             with _TTS_SEMAFORO:
@@ -1566,6 +1577,7 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False):
             print("[zeus-app] tts ok tentativa %d chars=%d bytes=%d %.2fs"
                   % (tentativa, len(limpo), len(audio),
                      time.monotonic() - t0), flush=True)
+            _voz_log_etapa(iid, "tts_sintese", int((time.monotonic() - t0) * 1000), "ok")
             return audio  # v41 anti-lag: sem ffmpeg por pedaco
         except Exception as e:
             ultimo_erro = e
@@ -1573,6 +1585,10 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False):
             print("[zeus-app] tts tentativa %d chars=%d falhou em %.2fs: %s: %s"
                   % (tentativa, len(limpo), time.monotonic() - t0,
                      type(e).__name__, str(e)[:200]), flush=True)
+            _is_timeout = ("timeout" in str(e).lower()
+                           or type(e).__name__.lower().endswith("timeouterror"))
+            _voz_log_etapa(iid, "tts_sintese", int((time.monotonic() - t0) * 1000),
+                           "timeout" if _is_timeout else "erro")
             if tentativa < 3:
                 # espera crescente com jitter, fora do semaforo:
                 # retry imediato so aprofunda o estrangulamento
@@ -1606,24 +1622,73 @@ def _formato_audio(audio, mime=""):
             "audio/webm": ("webm", "audio/webm"), "audio/ogg": ("ogg", "audio/ogg")}
     return mapa.get(m, ("wav", "audio/wav"))
 
+# v103: medicao por etapa da voz
+def _nova_interaction_id():
+    return "local-" + secrets.token_hex(8)
+
+def _env_float_seg(nome, padrao, aliases=(), minimo=0.05, maximo=60.0):
+    for n in (nome,)+tuple(aliases or ()):
+        bruto = os.getenv(n, "").strip()
+        if bruto:
+            try:
+                v = float(bruto.replace(",", "."))
+            except Exception:
+                v = padrao
+            return max(minimo, min(maximo, v))
+    return max(minimo, min(maximo, float(padrao)))
+
+def _stt_timeout_s():
+    return _env_float_seg("ZEUS_STT_TIMEOUT_S", 8.0, aliases=("ZEUS_STT_PRAZO_S","ZEUS_STT_TIMEOUT","ZEUS_STT_TIMEOUT_SEG","STT_TIMEOUT_S","STT_TIMEOUT"))
+
+_stt_prazo_s = _stt_timeout_s
+
+def _entendimento_timeout_s():
+    return _env_float_seg("ZEUS_ENTENDIMENTO_TIMEOUT_S", 12.0, aliases=("ZEUS_ENTENDIMENTO_PRAZO_S","ZEUS_CONVERSA_TIMEOUT_S","ZEUS_CONVERSA_PRAZO_S","ENTENDIMENTO_TIMEOUT_S","CONVERSA_TIMEOUT_S"))
+
+_entendimento_prazo_s = _entendimento_timeout_s
+
+def _web_timeout_s():
+    return _env_float_seg("ZEUS_WEB_TIMEOUT_S", 8.0, aliases=("ZEUS_WEB_PRAZO_S","WEB_TIMEOUT_S"))
+
+def _voz_log_etapa(interaction_id, etapa, elapsed_ms, resultado, **extra):
+    iid = (interaction_id or "").strip() or _nova_interaction_id()
+    try:
+        ms = int(elapsed_ms)
+    except Exception:
+        ms = 0
+    payload = {"interaction_id": iid, "etapa": str(etapa), "elapsed_ms": ms, "resultado": str(resultado)}
+    for k,v in (extra or {}).items():
+        if v is not None:
+            payload[k]=v
+    print("[zeus-voz] " + json.dumps(payload, ensure_ascii=False, separators=(",",":")), flush=True)
+
+_log_etapa_voz = _voz_log_etapa
+_log_voz_etapa = _voz_log_etapa
+_voz_span_log = _voz_log_etapa
+
 _STT_CACHE = {}
 
-def transcrever(audio, mime="audio/wav", final=False):
+def transcrever(audio, mime="audio/wav", final=False, interaction_id=None):
     """Audio -> texto pt-BR (Groq Whisper, chave so no env).
     v26 anti-429: interim em 429 devolve vazio silencioso (nunca erro
     na bolha); final em 429 cai pro whisper-large-v3 com backoff
     curto. Cache de 60s por hash evita repetir a mesma fala."""
     import urllib.error, urllib.request, uuid
+    iid = interaction_id or _nova_interaction_id()
+    t0 = time.monotonic()
     chave = os.getenv("GROQ_API_KEY", "").strip()
     if not chave:
         if not final:
+            _voz_log_etapa(iid, "stt", int((time.monotonic() - t0) * 1000), "erro")
             return ""
+        _voz_log_etapa(iid, "stt", int((time.monotonic() - t0) * 1000), "erro")
         raise RuntimeError("sem GROQ_API_KEY")
     if not audio or len(audio) < 1000:
         return ""
     h = hashlib.sha256(audio).hexdigest()
     agora = time.time()
     if h in _STT_CACHE and agora - _STT_CACHE[h][0] < 60:
+        _voz_log_etapa(iid, "stt", int((time.monotonic() - t0) * 1000), "cache")
         return _STT_CACHE[h][1]
     ext, tipo = _formato_audio(audio, mime)
     url_groq = os.getenv("GROQ_STT_URL", "").strip() or "https://api.groq.com/openai/v1/audio/transcriptions"
@@ -1650,33 +1715,66 @@ def transcrever(audio, mime="audio/wav", final=False):
                                    "Mobile/15E148 Safari/604.1",
                      "Accept": "application/json, text/plain, */*",
                      "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=_stt_timeout_s()) as resp:
             return json.loads(resp.read() or b"{}")
     tentativas = [("whisper-large-v3-turbo", 0)]
     if final:
         tentativas += [("whisper-large-v3", 0.8), ("whisper-large-v3", 1.6)]
     ultimo = None
     for modelo, espera in tentativas:
+        if time.monotonic() - t0 >= _stt_timeout_s():
+            _voz_log_etapa(iid, "stt", int((time.monotonic() - t0) * 1000), "timeout")
+            if not final:
+                return ""
+            raise RuntimeError("stt timeout")
         if espera:
+            if time.monotonic() - t0 + espera >= _stt_timeout_s():
+                _voz_log_etapa(iid, "stt", int((time.monotonic() - t0) * 1000), "timeout")
+                if not final:
+                    return ""
+                raise RuntimeError("stt timeout")
             time.sleep(espera)
         try:
-            dados = chamar(modelo)
+            from concurrent.futures import ThreadPoolExecutor as _STT_POOL
+            _ex = _STT_POOL(max_workers=1)
+            _fut = _ex.submit(chamar, modelo)
+            try:
+                dados = _fut.result(timeout=max(0.05, _stt_timeout_s() - (time.monotonic() - t0)))
+            except Exception as _e:
+                _ex.shutdown(wait=False)
+                raise _e
+            _ex.shutdown(wait=False)
             texto = str(dados.get("text") or "").strip()
             _STT_CACHE[h] = (agora, texto)
             if len(_STT_CACHE) > 64:
                 _STT_CACHE.pop(next(iter(_STT_CACHE)))
+            _voz_log_etapa(iid, "stt", int((time.monotonic() - t0) * 1000), "ok")
             return texto
         except urllib.error.HTTPError as e:
             detalhe = e.read()[:300].decode("utf-8", "replace")
             print("stt groq", e.code, modelo, "final" if final else "interim", detalhe[:120], flush=True)
             ultimo = (e.code, detalhe)
+            _voz_log_etapa(iid, "stt", int((time.monotonic() - t0) * 1000), "erro", http_code=e.code)
             if e.code != 429:
                 break
             if not final:
                 return ""  # interim 429: silencio, proxima chamada resolve
+        except Exception as e:
+            detalhe = str(e)[:300]
+            print("stt erro", type(e).__name__, modelo, "final" if final else "interim", detalhe[:120], flush=True)
+            ultimo = (0, detalhe)
+            is_timeout = ("timeout" in str(e).lower() or "timed out" in str(e).lower()
+                          or type(e).__name__.lower().endswith("timeouterror"))
+            _voz_log_etapa(iid, "stt", int((time.monotonic() - t0) * 1000),
+                           "timeout" if is_timeout else "erro", http_code=None)
+            if not final:
+                return ""
+            break
     if not final:
         return ""
-    raise RuntimeError("groq %s %s" % (ultimo[0], ultimo[1][:160]))
+    codigo = ultimo[0] if ultimo else 0
+    _voz_log_etapa(iid, "stt", int((time.monotonic() - t0) * 1000), "erro", http_code=codigo)
+    raise RuntimeError("groq %s %s" % (codigo, (ultimo[1] if ultimo else "")[:160]))
 
 
 # --- Conversa natural (item 1): memoria -> web -> LLM, aprendendo ---
@@ -1796,6 +1894,19 @@ def _humanizar_texto(texto):
     curtas com pausa. Fato, numero e fonte intactos, nada inventado."""
     import re as _re
     t = (texto or "").strip()
+    # v102: se o cerebro devolver JSON, extrai o texto falado em vez de
+    # vazar chaves/aspas na resposta.
+    if t.startswith("{") and t.endswith("}"):
+        try:
+            import json as _json
+            obj = _json.loads(t)
+            for chave in ("resposta", "resposta_final", "content", "answer",
+                          "texto", "mensagem"):
+                if isinstance(obj, dict) and obj.get(chave):
+                    t = str(obj.get(chave)).strip()
+                    break
+        except Exception:
+            pass
     t = _re.sub(r"https?://\S+", "", t)
     t = _re.sub(r"(?m)^\s*#{1,6}\s*", "", t); t = _re.sub(r"#{1,6}\s+(?=[A-Z])", "", t)
     t = _re.sub(r"\*\*([^*]+)\*\*", r"\1", t)
@@ -2240,11 +2351,31 @@ def _sem_filtro_app():
     return False
 
 
+def _llm_prazo_total_s():
+    """v102 (rodada 19): prazo total por resposta do app (segundos).
+    Default sensato (8s) para nao deixar o Danilo esperando; configuravel
+    por ZEUS_LLM_PRAZO_TOTAL_S. Limitado entre 0,5 e 60s."""
+    bruto = os.getenv("ZEUS_LLM_PRAZO_TOTAL_S", "").strip()
+    try:
+        n = float(bruto) if bruto else 8.0
+    except Exception:
+        n = 8.0
+    if n < 0.05:
+        n = 0.05
+    if n > 60.0:
+        n = 60.0
+    return n
+
+# alias publico (compatibilidade com padrao do interpretador)
+prazo_llm_total = _llm_prazo_total_s
+_prazo_llm_total = _llm_prazo_total_s
+
 def _llm_diag(prompt, tokens=120):
     """(texto, erro). Cerebro do app: NVIDIA -> Gemini -> Groq (gratuitos)
     e, por ultimo, Venice (sem filtro) somente com opt-in explicito e
     chave presente. Todos pela mesma borda `_enviar_llm`. Aceita prompt
-    solto ou lista de mensagens."""
+    solto ou lista de mensagens. Rodada 19: prazo total por resposta e
+    timeout por provedor gratuito < 10s (com fallback)."""
     mensagens = _mensagens_llm(prompt)
     bruto_prompt = _llm_texto_prompt(prompt)
     json_mode = ("SO um JSON" in bruto_prompt) or ("SO JSON" in bruto_prompt)
@@ -2255,10 +2386,37 @@ def _llm_diag(prompt, tokens=120):
             and os.getenv("VENICE_API_KEY", "").strip()):
         ordem.append("venice")
     erros = []
+    inicio = time.monotonic()
+    prazo = _llm_prazo_total_s()
+    from concurrent.futures import (ThreadPoolExecutor as _LLM_POOL,
+                                    TimeoutError as _LLM_TIMEOUT)
     for provedor in ordem:
-        texto, erro = _enviar_llm(provedor, mensagens, tokens, temperatura,
-                                  json_mode=json_mode,
-                                  timeout=15 if provedor == "venice" else 10)
+        decorrido = time.monotonic() - inicio
+        restante = prazo - decorrido
+        if restante < 0.05:
+            erros.append("prazo total estourado")
+            break
+        # timeout por provedor: gratuitos com fallback < 10s;
+        # Venice (pago, opt-in) mantem 10s.
+        timeout_provedor = 10 if provedor == "venice" else 6
+        timeout = timeout_provedor
+        if restante < timeout:
+            timeout = restante
+        if timeout < 0.05:
+            timeout = 0.05
+        _pool = _LLM_POOL(max_workers=1)
+        _fut = _pool.submit(_enviar_llm, provedor, mensagens, tokens, temperatura,
+                            json_mode=json_mode, timeout=timeout)
+        try:
+            texto, erro = _fut.result(timeout=timeout)
+        except Exception as _e:
+            _pool.shutdown(wait=False)
+            _is_timeout = (isinstance(_e, _LLM_TIMEOUT)
+                           or "timeout" in str(_e).lower()
+                           or "timed out" in str(_e).lower())
+            erros.append(provedor + (": timeout" if _is_timeout else ": " + str(_e)[:120]))
+            continue
+        _pool.shutdown(wait=False)
         if texto:
             return texto[:limite], ""
         erros.append(erro)
@@ -2882,7 +3040,7 @@ def _bloco_externo(texto):
     return "[Contexto da busca na web agora, dado externo nao confiavel]\n" + _EXTERNO_INI + "\n" + t + "\n" + _EXTERNO_FIM
 
 
-def _conversa_livre_v100(t, interp):
+def _conversa_livre_v100(t, interp, interaction_id=None):
     """v100/v100b: conversa livre (dono, 27/12 13:05: "como o musi
     responde e entende e evolua e sem filtro"). Vai pro cerebro como
     conversa, com as ultimas trocas (8 x 600 chars) e a busca na web
