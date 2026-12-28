@@ -27,4 +27,4 @@ def test_segunda_etapa_mantida():
     assert "_plano_ts(plano) is None" in val
 
 def test_escada_546_intacta():
-    assert "recuo = 0.50" in BOT  # regra 2R trailing 0,5R
+    assert "pnl_liquido - 0.5 * r_eff" in BOT  # regra 2R trailing 0,5R
