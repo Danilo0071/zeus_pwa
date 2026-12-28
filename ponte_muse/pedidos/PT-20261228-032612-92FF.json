@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-032612-92FF",
+  "criado_em": "2026-12-28T03:26:12-03:00",
+  "criado_ts": 1798439172.990905,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ATUSDT #1138 1798439172",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ATUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ATUSDT (armar plano na zona atual): SELL HANAUSDT preco_demo 0.01332 zona 0.0136726-0.0137274 dist +2.65%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ATUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ATUSDT (armar plano na zona atual): SELL HANAUSDT preco_demo 0.01332 zona 0.0136726-0.0137274 dist +2.65%",
+    "job_id": "PLANO-ATUSDT-1798439162",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798439172,
+    "seq": 1138
+  },
+  "chave_decisao": "dedupe:nao_execucao:ATUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
