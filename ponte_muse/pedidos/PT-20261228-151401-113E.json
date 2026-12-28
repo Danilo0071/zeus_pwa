@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-151401-113E",
+  "criado_em": "2026-12-28T15:14:01-03:00",
+  "criado_ts": 1798481641.1211894,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PLAYUSDT #1343 1798481641",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PLAYUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL PLAYUSDT preco_demo 0.00761 zona 0.0073852-0.0074148 dist +2.63% | BUY XMRUSDT preco_demo 392.46 zona 389.21-390.77 dist +0.43% | BUY POWERUSDT preco_d",
+  "dados": {
+    "preco": null,
+    "simbolo": "PLAYUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL PLAYUSDT preco_demo 0.00761 zona 0.0073852-0.0074148 dist +2.63% | BUY XMRUSDT preco_demo 392.46 zona 389.21-390.77 dist +0.43% | BUY POWERUSDT preco_demo 0.13685 zona 0.138423-0.138977 dist +1.15% | SELL TAOUSDT preco_demo 174.8 zona 176.45-177.15 dist +0.94%",
+    "job_id": "PLANO-PLAYUSDT-1798481616",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798481641,
+    "seq": 1343
+  },
+  "chave_decisao": "dedupe:nao_execucao:PLAYUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
