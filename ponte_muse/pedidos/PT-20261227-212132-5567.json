@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-212132-5567",
+  "criado_em": "2026-12-27T21:21:32-03:00",
+  "criado_ts": 1798417292.7409377,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XRPUSDT #1037 1798417292",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XRPUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: XRPUSDT,PLAYUSDT (armar plano na zona atual): SELL TAOUSDT preco_demo 182.46 zona 183.343-184.077 dist +0.48% | SELL ATUSDT preco_demo 0.04",
+  "dados": {
+    "preco": null,
+    "simbolo": "XRPUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: XRPUSDT,PLAYUSDT (armar plano na zona atual): SELL TAOUSDT preco_demo 182.46 zona 183.343-184.077 dist +0.48% | SELL ATUSDT preco_demo 0.048 zona 0.0486026-0.0487974 dist +1.26%",
+    "job_id": "PLANO-XRPUSDT-1798417268",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798417292,
+    "seq": 1037
+  },
+  "chave_decisao": "dedupe:nao_execucao:XRPUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
