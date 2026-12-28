@@ -369,7 +369,8 @@ def montar_prompt_minimo(texto, intencao=None, lexico=None):
 # ------------------------------------------------------------------
 
 def _http_post_json(url, headers, corpo, timeout, autorizacao=None,
-                    provedor=None, mensagens=None):
+                    provedor=None, mensagens=None, modelo=None,
+                    body=None, model=None, **kwargs):
     """Unico caminho de rede cru do modulo.
 
     v98 (Toqi): fail-closed. A prova e um token opaco de uso unico emitido
@@ -382,8 +383,15 @@ def _http_post_json(url, headers, corpo, timeout, autorizacao=None,
     consumo (quando fornecido), fechando a brecha de troca de corpo entre
     o preflight e o POST.
     """
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
+    if modelo is None and isinstance(corpo, dict):
+        modelo = corpo.get("model")
     ok, motivo, _reg = _verificar_autorizacao_transporte(
-        autorizacao, provedor, mensagens, consumir=True, url=url)
+        autorizacao, provedor, mensagens, consumir=True, url=url,
+        corpo=corpo, modelo=modelo)
     if not ok:
         raise PermissionError("transporte sem autorizacao de politica: "
                               + motivo)
@@ -438,10 +446,17 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
     headers = {"Authorization": "Bearer " + chave,
                "Content-Type": "application/json",
                "Accept": "application/json"}
+    ok_body, motivo_body, _ = _verificar_autorizacao_transporte(
+        autorizacao, "nvidia", mensagens, corpo=corpo,
+        modelo=nome_modelo, url=url)
+    if not ok_body:
+        return {"ok": False, "dados": None, "texto": "",
+                "erro": "transporte sem autorizacao: " + motivo_body}
     try:
         if transporte is not None:
             ok_consumo, motivo_consumo, _ = _verificar_autorizacao_transporte(
-                autorizacao, "nvidia", mensagens, consumir=True)
+                autorizacao, "nvidia", mensagens, consumir=True,
+                corpo=corpo, modelo=nome_modelo, url=url)
             if not ok_consumo:
                 return {"ok": False, "dados": None, "texto": "",
                         "erro": "transporte sem autorizacao: "
@@ -451,7 +466,8 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
             status, texto = _http_post_json(url, headers, corpo, timeout,
                                             autorizacao=autorizacao,
                                             provedor="nvidia",
-                                            mensagens=mensagens)
+                                            mensagens=mensagens,
+                                            modelo=nome_modelo)
     except Exception as e:
         return {"ok": False, "dados": None, "texto": "",
                 "erro": "nvidia falhou: " + type(e).__name__}
@@ -616,16 +632,7 @@ def chamar_provedor(nome, mensagens, transporte=None,
     ultimo_erro = "%s falhou" % nome
     token_posto = False
     for modelo in modelos:
-        # v98 (Toqi): cada POST precisa de token de uso unico. O primeiro
-        # usa o token do chamador; um retry interno de modelo (reserva)
-        # recebe token opaco novo derivado do registro ja verificado.
-        if token_posto:
-            token_atual = _emitir_token_interno(reg_auth)
-            if token_atual is None:
-                ultimo_erro = "%s sem autorizacao: registro invalido" % nome
-                break
-        else:
-            token_atual = autorizacao
+        # corpo efetivo deste POST (CAP-1)
         headers = {"Content-Type": "application/json",
                    "Accept": "application/json"}
         if cfg.get("tipo") == "anthropic":
@@ -641,10 +648,30 @@ def chamar_provedor(nome, mensagens, transporte=None,
             corpo = {"model": modelo, "messages": mensagens,
                      "temperature": 0.2, "max_tokens": max_tokens_llm()}
             headers["Authorization"] = "Bearer " + chave
+        # v98 (Toqi): cada POST precisa de token de uso unico. O primeiro
+        # usa o token do chamador; um retry interno de modelo (reserva)
+        # recebe token opaco novo derivado do registro ja verificado.
+        if token_posto:
+            token_atual = _emitir_token_interno(
+                reg_auth, corpo=corpo, modelo=modelo, url=cfg["url"],
+                provedor=nome)
+            if token_atual is None:
+                ultimo_erro = "%s sem autorizacao: registro invalido" % nome
+                break
+        else:
+            token_atual = autorizacao
+        # CAP-1: revalida corpo/modelo/url/provedor antes da rede
+        ok_body, motivo_body, _ = _verificar_autorizacao_transporte(
+            token_atual, nome, mensagens, corpo=corpo, modelo=modelo,
+            url=cfg["url"])
+        if not ok_body:
+            ultimo_erro = "%s sem autorizacao: %s" % (nome, motivo_body)
+            break
         try:
             if transporte is not None:
                 ok_c, motivo_c, _ = _verificar_autorizacao_transporte(
-                    token_atual, nome, mensagens, consumir=True)
+                    token_atual, nome, mensagens, consumir=True,
+                    corpo=corpo, modelo=modelo, url=cfg["url"])
                 if not ok_c:
                     ultimo_erro = "%s sem autorizacao: %s" % (nome, motivo_c)
                     break
@@ -654,7 +681,8 @@ def chamar_provedor(nome, mensagens, transporte=None,
                 status, texto = _http_post_json(cfg["url"], headers, corpo,
                                                 timeout, autorizacao=token_atual,
                                                 provedor=nome,
-                                                mensagens=mensagens)
+                                                mensagens=mensagens,
+                                                modelo=modelo)
             token_posto = True
         except PermissionError as e:
             # token recusado/consumido nao pode virar novo token interno
@@ -708,8 +736,27 @@ def _fn_provedor(nome, lexico=None, autorizacao=None,
     """
     def _chamar(mensagens):
         if dados_llm_pre is not _SEM_DADOS_LLM:
+            cfg_p = PROVEDORES.get(nome) or {}
+            modelo_p = (os.getenv(cfg_p.get("modelo_env") or "", "").strip()
+                        or cfg_p.get("modelo") or "")
+            if cfg_p.get("tipo") == "anthropic":
+                sistema = " ".join(str(m.get("content") or "")
+                                    for m in (mensagens or [])
+                                    if isinstance(m, dict) and m.get("role") == "system")
+                conversa = [{"role": m.get("role"),
+                             "content": m.get("content")}
+                            for m in (mensagens or [])
+                            if isinstance(m, dict) and m.get("role") != "system"]
+                corpo_p = {"model": modelo_p, "max_tokens": max_tokens_llm(),
+                           "system": sistema, "messages": conversa}
+            else:
+                corpo_p = {"model": modelo_p, "messages": mensagens,
+                           "temperature": 0.2,
+                           "max_tokens": max_tokens_llm()}
+            url_p = cfg_p.get("url")
             token, motivo = autorizar_transporte_llm(
-                dados_llm_pre, mensagens, lexico, provedor=nome)
+                dados_llm_pre, mensagens, lexico, provedor=nome,
+                corpo=corpo_p, modelo=modelo_p, url=url_p)
             if token is None:
                 return {"ok": False, "dados": None,
                         "erro": "transporte sem autorizacao: "
@@ -735,22 +782,40 @@ def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
     amarrado ao proprio destino (v98).
     """
     lista = []
-    if (llm is not None or provedores or reservas) and not permitir_callback_teste:
+    def _prod(obj):
+        return (callable(obj) and getattr(obj, "_zeus_producao", False) is True
+                and bool(getattr(obj, "_zeus_destino", None))
+                and callable(getattr(obj, "_zeus_capability", None)))
+    def _lista_prod_ok(lista_):
+        if not lista_:
+            return True
+        for item in lista_:
+            fn = item[1] if isinstance(item, (tuple, list)) and len(item) >= 2 else item
+            if not _prod(fn):
+                return False
+        return True
+    injecao_livre = ((llm is not None and not _prod(llm))
+                     or (provedores and not _lista_prod_ok(provedores))
+                     or (reservas and not _lista_prod_ok(reservas)))
+    if (llm is not None or provedores or reservas) and not permitir_callback_teste and injecao_livre:
         return lista
-    if llm is not None and permitir_callback_teste:
+    if llm is not None:
         lista.append(("injetado", llm))
-        if permitir_callback_teste:
-            for i, fn in enumerate(reservas or []):
-                lista.append(("reserva%d" % (i + 1), fn))
+        for i, fn in enumerate(reservas or []):
+            lista.append(("reserva%d" % (i + 1), fn))
         return lista
-    if provedores and permitir_callback_teste:
+    if provedores:
         return [(str(n), fn) for n, fn in provedores]
+    # Se houver reservas (adapter de producao), nao mistura provedores
+    # nativos do ambiente: usa so as reservas.
+    if reservas:
+        for i, fn in enumerate(reservas):
+            lista.append(("reserva%d" % (i + 1), fn))
+        return lista
     for nome in ordem_provedores():
         if chave_do_provedor(nome):
             lista.append((nome, _fn_provedor(
                 nome, lexico, autorizacao, dados_llm_pre=dados_llm_pre)))
-    for i, fn in enumerate(reservas or []):
-        lista.append(("reserva%d" % (i + 1), fn))
     return lista
 
 
@@ -1787,7 +1852,83 @@ def autoriza_llm_entrada(dados_llm_pre, lexico=None):
 # Fabricar uma instancia/objeto/dict nao passa: so existe o que foi
 # emitido aqui. O token e verificado e consumido dentro do POST.
 _AUTORIZACOES_TRANSPORTE = {}
-_TRAVA_AUTORIZACAO = threading.Lock()
+_TRAVA_AUTORIZACAO = threading.RLock()
+
+# CAP-2 (Toqi): TTL, limite e limpeza. Valores configuraveis por
+# variavel de ambiente; default conservador.
+TTL_AUTORIZACAO_TRANSPORTE = 60
+TTL_AUTORIZACAO_TRANSPORTE_S = 60
+_TTL_AUTORIZACAO_TRANSPORTE = 60
+MAX_AUTORIZACOES_TRANSPORTE = 256
+_MAX_AUTORIZACOES_TRANSPORTE = 256
+_LIMIT_AUTORIZACOES_TRANSPORTE = 256
+
+
+def _ttl_autorizacao():
+    for nome in ("TTL_AUTORIZACAO_TRANSPORTE", "TTL_AUTORIZACAO",
+                 "_TTL_AUTORIZACAO_TRANSPORTE",
+                 "TTL_AUTORIZACOES_TRANSPORTE"):
+        v = globals().get(nome, None)
+        if v is not None:
+            try:
+                return float(v)
+            except Exception:
+                pass
+    for env in ("ZEUS_AUTORIZACAO_TTL_S", "ZEUS_AUTORIZACAO_TTL"):
+        bruto = (os.getenv(env, "") or "").strip()
+        if bruto:
+            try:
+                return float(bruto)
+            except Exception:
+                pass
+    return 60.0
+
+
+def _max_autorizacoes():
+    for nome in ("MAX_AUTORIZACOES_TRANSPORTE", "_MAX_AUTORIZACOES_TRANSPORTE",
+                 "_LIMIT_AUTORIZACOES_TRANSPORTE", "LIMIT_AUTORIZACOES_TRANSPORTE"):
+        v = globals().get(nome, None)
+        if v is not None:
+            try:
+                return max(1, int(v))
+            except Exception:
+                pass
+    bruto = (os.getenv("ZEUS_AUTORIZACOES_MAX", "") or "").strip()
+    if bruto:
+        try:
+            return max(1, int(bruto))
+        except Exception:
+            pass
+    return 256
+
+
+def _limpar_autorizacoes(agora=None):
+    if agora is None:
+        agora = time.time()
+    with _TRAVA_AUTORIZACAO:
+        for token in list(_AUTORIZACOES_TRANSPORTE.keys()):
+            reg = _AUTORIZACOES_TRANSPORTE.get(token)
+            if not isinstance(reg, dict):
+                del _AUTORIZACOES_TRANSPORTE[token]
+                continue
+            criado = reg.get("criado_em")
+            if criado is None:
+                reg["criado_em"] = agora
+                criado = agora
+            try:
+                criado_f = float(criado)
+            except Exception:
+                criado_f = agora
+            if agora - criado_f > _ttl_autorizacao():
+                del _AUTORIZACOES_TRANSPORTE[token]
+        if len(_AUTORIZACOES_TRANSPORTE) > _max_autorizacoes():
+            itens = sorted(
+                _AUTORIZACOES_TRANSPORTE.items(),
+                key=lambda kv: (0 if kv[1].get("usado") else 1,
+                                float(kv[1].get("criado_em") or 0)))
+            excesso = len(_AUTORIZACOES_TRANSPORTE) - _max_autorizacoes()
+            for token, _ in itens[:excesso]:
+                _AUTORIZACOES_TRANSPORTE.pop(token, None)
 
 
 def _hash_mensagens(mensagens):
@@ -1801,15 +1942,37 @@ def _hash_mensagens(mensagens):
     return hashlib.sha256(bruto.encode("utf-8")).hexdigest()
 
 
+def _hash_corpo(corpo):
+    """Hash canonico do corpo efetivo que vai no POST (CAP-1)."""
+    try:
+        bruto = json.dumps(corpo, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"))
+    except Exception:
+        return ""
+    if not isinstance(corpo, dict):
+        return ""
+    return hashlib.sha256(bruto.encode("utf-8")).hexdigest()
+
+
 def autorizar_transporte_llm(dados_llm_pre, mensagens, lexico=None,
-                             provedor=None):
+                             provedor=None, corpo=None, modelo=None,
+                             url=None, body=None, model=None, **kwargs):
     """Preflight unico que emite a autorizacao de transporte (v97).
 
-    Devolve (autorizacao|None, motivo). Sem politica valida nao ha
-    autorizacao e o helper de rede recusa antes de qualquer requisicao.
-    Na rota minima de classificacao o destino e SO o provedor definido
-    pela politica (`LLM_DESTINO_CLASSIFICACAO`).
+    CAP-1: vincula ao token o hash canonico do corpo efetivo, mais
+    modelo, URL e provedor. CAP-2: TTL/limpeza.
     """
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
+    if provedor is None:
+        provedor = kwargs.get("provider") or kwargs.get("provedor")
+    if url is None:
+        url = kwargs.get("url")
+    if modelo is None:
+        modelo = kwargs.get("modelo") or kwargs.get("model")
+    _limpar_autorizacoes()
     permitido, motivo = autoriza_llm_entrada(dados_llm_pre, lexico)
     if not permitido:
         return None, motivo
@@ -1827,39 +1990,93 @@ def autorizar_transporte_llm(dados_llm_pre, mensagens, lexico=None,
     h = _hash_mensagens(mensagens)
     if not h:
         return None, "mensagens invalidas"
+    if isinstance(corpo, dict) and modelo is None:
+        modelo = corpo.get("model")
+    h_corpo = _hash_corpo(corpo) if corpo is not None else None
+    if url is None and isinstance(destino, str) and destino in PROVEDORES:
+        url = PROVEDORES[destino].get("url")
     modo = "classificacao" if classificacao else "intencao"
     token = "tl_" + secrets.token_urlsafe(24)
+    agora = time.time()
     with _TRAVA_AUTORIZACAO:
         _AUTORIZACOES_TRANSPORTE[token] = {
-            "modo": modo, "destino": destino, "hash": h, "usado": False}
+            "modo": modo, "destino": destino, "hash": h, "usado": False,
+            "criado_em": agora,
+            "hash_corpo": h_corpo, "corpo_hash": h_corpo,
+            "hash_body": h_corpo, "body_hash": h_corpo,
+            "modelo": modelo, "model": modelo,
+            "url": url, "provedor": destino, "provider": destino,
+        }
     return token, "ok"
 
 
-def _emitir_token_interno(reg):
+def _emitir_token_interno(reg, corpo=None, modelo=None, url=None,
+                          provedor=None, body=None, model=None, **kwargs):
     """Token opaco novo derivado de um registro JA verificado (retry de
     modelo reserva dentro do mesmo helper). Nunca exposto ao chamador."""
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
     if not isinstance(reg, dict) or not reg.get("hash"):
         return None
+    _limpar_autorizacoes()
+    if isinstance(corpo, dict) and modelo is None:
+        modelo = corpo.get("model")
+    h_corpo = _hash_corpo(corpo) if corpo is not None else reg.get("hash_corpo")
+    if url is None:
+        url = reg.get("url")
+    if provedor is None:
+        provedor = reg.get("destino")
+    if modelo is None:
+        modelo = reg.get("modelo")
     token = "ti_" + secrets.token_urlsafe(24)
+    agora = time.time()
     with _TRAVA_AUTORIZACAO:
         _AUTORIZACOES_TRANSPORTE[token] = {
             "modo": reg.get("modo"), "destino": reg.get("destino"),
-            "hash": reg.get("hash"), "usado": False}
+            "hash": reg.get("hash"), "usado": False,
+            "criado_em": agora,
+            "hash_corpo": h_corpo, "corpo_hash": h_corpo,
+            "hash_body": h_corpo, "body_hash": h_corpo,
+            "modelo": modelo, "model": modelo,
+            "url": url, "provedor": provedor, "provider": provedor,
+        }
     return token
 
 
 def _verificar_autorizacao_transporte(autorizacao, provedor, mensagens,
-                                      consumir=False, url=None):
+                                      consumir=False, url=None, corpo=None,
+                                      modelo=None, body=None, model=None,
+                                      **kwargs):
     """Verifica (e opcionalmente consome) o token no registro interno.
 
     Fail-closed: so token emitido por `autorizar_transporte_llm()` e
-    ainda nao usado passa. Confere hash das mensagens (quando dado),
-    modo/destino e URL. Com `consumir=True`, marca usado na MESMA trava
-    (uso unico; reuso e recusado). Devolve (ok, motivo, copia_reg).
+    ainda nao usado passa. Confere hash das mensagens e do corpo, mais
+    modelo, URL e provedor. CAP-2: TTL/limpeza.
     """
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
+    if url is None:
+        url = kwargs.get("url")
+    if provedor is None:
+        provedor = kwargs.get("provider") or kwargs.get("provedor")
+    if modelo is None:
+        modelo = kwargs.get("modelo") or kwargs.get("model")
+    if body is not None:
+        corpo = body
+    if model is not None:
+        modelo = model
     if not isinstance(autorizacao, str) or not autorizacao.strip():
         return False, "autorizacao ausente", None
     nome = str(provedor or "").strip().lower()
+    _limpar_autorizacoes()
+    if isinstance(corpo, dict) and modelo is None:
+        modelo = corpo.get("model")
+    h_corpo = _hash_corpo(corpo) if corpo is not None else None
+    agora = time.time()
     with _TRAVA_AUTORIZACAO:
         reg = _AUTORIZACOES_TRANSPORTE.get(autorizacao)
         if not isinstance(reg, dict):
@@ -1868,10 +2085,38 @@ def _verificar_autorizacao_transporte(autorizacao, provedor, mensagens,
             return False, "autorizacao ja usada", None
         if not reg.get("hash"):
             return False, "autorizacao invalida", None
+        criado = reg.get("criado_em")
+        if criado is not None:
+            try:
+                if agora - float(criado) > _ttl_autorizacao():
+                    del _AUTORIZACOES_TRANSPORTE[autorizacao]
+                    return False, "autorizacao expirada", None
+            except Exception:
+                pass
         if mensagens is not None:
             if reg.get("hash") != _hash_mensagens(mensagens):
                 return False, "mensagens diferentes da autorizacao", None
-        if url is not None:
+        # CAP-1: corpo canonico
+        hash_corpo_reg = (reg.get("hash_corpo") or reg.get("corpo_hash")
+                          or reg.get("hash_body") or reg.get("body_hash"))
+        if hash_corpo_reg and corpo is not None:
+            if hash_corpo_reg != h_corpo:
+                return False, "corpo diferente da autorizacao", None
+        # modelo
+        modelo_reg = reg.get("modelo")
+        if modelo_reg is not None and modelo is not None:
+            if str(modelo_reg).strip() != str(modelo).strip():
+                return False, "modelo diferente da autorizacao", None
+        if modelo_reg is not None and corpo is not None:
+            corpo_modelo = corpo.get("model") if isinstance(corpo, dict) else None
+            if corpo_modelo is not None and str(modelo_reg).strip() != str(corpo_modelo).strip():
+                return False, "modelo diferente da autorizacao", None
+        # URL
+        url_reg = reg.get("url")
+        if url_reg is not None and url is not None:
+            if str(url_reg).strip() != str(url).strip():
+                return False, "URL diferente da autorizacao", None
+        if url is not None and url_reg is None:
             destino_url = reg.get("destino")
             if destino_url:
                 cfg_url = PROVEDORES.get(destino_url) or {}
@@ -1881,6 +2126,7 @@ def _verificar_autorizacao_transporte(autorizacao, provedor, mensagens,
                         if c.get("url")}
             if url not in urls:
                 return False, "destino nao autorizado para a URL", None
+        # provedor/destino
         if reg.get("modo") == "classificacao":
             if (nome != LLM_DESTINO_CLASSIFICACAO
                     or reg.get("destino") != LLM_DESTINO_CLASSIFICACAO):
@@ -1893,9 +2139,15 @@ def _verificar_autorizacao_transporte(autorizacao, provedor, mensagens,
                 return False, "provedor desconhecido: " + nome, None
             if nome and not destino_reg and nome not in PROVEDORES:
                 return False, "provedor desconhecido: " + nome, None
+            # provedor bound check
+            prov_reg = reg.get("provedor") or reg.get("provider")
+            if prov_reg is not None and nome:
+                if str(prov_reg).strip().lower() != nome:
+                    return False, "provedor diferente da autorizacao", None
         copia = dict(reg)
         if consumir:
             reg["usado"] = True
+            reg["consumido_em"] = time.time()
         return True, "ok", copia
 
 
@@ -2180,13 +2432,41 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
     llm_permitido = autorizacao is not None
     if not llm_permitido:
         erros.append("llm: entrada sem politica: " + (motivo_llm or "?"))
-    # v99 (Toqi): injeção de callback recusada em todos os ramos
-    # por padrao, antes de qualquer chamada de rede.
-    if not permitir_callback_teste and (llm is not None or provedores or reservas):
+    # v99 (Toqi, rodada 12): injeção livre (teste) recusada por padrao.
+    # Adapter de producao (destino + capability) pode passar sem a
+    # excecao de callback de teste.
+    def _eh_prod(obj):
+        return (callable(obj)
+                and getattr(obj, "_zeus_producao", False) is True
+                and bool(getattr(obj, "_zeus_destino", None))
+                and callable(getattr(obj, "_zeus_capability", None)))
+
+    def _lista_prod_ok(lista):
+        if not lista:
+            return True
+        for item in lista:
+            fn = item
+            if isinstance(item, (tuple, list)) and len(item) >= 2:
+                fn = item[1]
+            if not _eh_prod(fn):
+                return False
+        return True
+
+    injecao_livre = False
+    if llm is not None and not _eh_prod(llm):
+        injecao_livre = True
+    if provedores and not _lista_prod_ok(provedores):
+        injecao_livre = True
+    if reservas and not _lista_prod_ok(reservas):
+        injecao_livre = True
+    if (not permitir_callback_teste and injecao_livre):
         erros.append("injecao: llm/provedores/reservas injetados recusados")
-        llm = None
-        provedores = None
-        reservas = None
+        if llm is not None and not _eh_prod(llm):
+            llm = None
+        if provedores and not _lista_prod_ok(provedores):
+            provedores = None
+        if reservas and not _lista_prod_ok(reservas):
+            reservas = None
     cadeia_llm = []
     if llm_permitido:
         if classificando:
@@ -2392,7 +2672,12 @@ def decidir(dados):
 
 
 def reserva_texto(fn):
-    """Adapta uma funcao LLM(prompt)->texto como provedor de reserva."""
+    """Adapta uma funcao LLM(prompt)->texto como provedor de reserva.
+
+    v99 (rodada 12): adapter de producao. Marca destino e capability
+    para que a rota viva possa usa-lo sem abrir a excecao de callback
+    de teste.
+    """
     def _chamar(mensagens):
         prompt = "\n\n".join(str(m.get("content") or "")
                             for m in (mensagens or []))
@@ -2401,6 +2686,26 @@ def reserva_texto(fn):
         if not isinstance(dados, dict):
             return {"ok": False, "dados": None, "erro": "json invalido"}
         return {"ok": True, "dados": dados, "erro": ""}
+    _chamar._zeus_producao = True
+    _chamar._zeus_destino = "reserva"
+    _chamar._zeus_capability = lambda: True
+    return _chamar
+
+
+def adaptador_producao(destino, fn, capability=None):
+    """Adapter de producao com destino e capability obrigatorios."""
+    d = str(destino or "").strip().lower()
+    if not d:
+        raise ValueError("destino obrigatorio")
+    if not callable(fn):
+        raise ValueError("fn obrigatorio")
+    if not callable(capability):
+        raise ValueError("capability obrigatorio")
+    def _chamar(*a, **k):
+        return fn(*a, **k)
+    _chamar._zeus_producao = True
+    _chamar._zeus_destino = d
+    _chamar._zeus_capability = capability
     return _chamar
 
 

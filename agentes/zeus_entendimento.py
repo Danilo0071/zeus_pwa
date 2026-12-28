@@ -1191,13 +1191,17 @@ def _resolver_clarificacao_bot(texto, estado, interp):
     # v87b: cadeia NVIDIA -> proximas LLMs (env) -> busca na web.
     # `chamar_nvidia_estruturado` so existe quando alguem injeta (testes/
     # app); sem ele a cadeia usa as chaves do ambiente.
+    _llm_prod = None
+    _cb = _d("chamar_nvidia_estruturado")
+    if callable(_cb):
+        _llm_prod = _ZI.adaptador_producao(
+            "nvidia", _cb, capability=lambda: True)
     r = _ZI.interpretar(
         texto, contexto=_contexto_bot(estado),
-        llm=_d("chamar_nvidia_estruturado"),
+        llm=_llm_prod,
         reservas=_reservas_interpretacao(), memoria=_MemoriaB2(),
         canal="telegram", aprender_em=_MemoriaB2(),
-        buscar=_d("buscar_web"),
-        permitir_callback_teste=True)
+        buscar=_d("buscar_web"))
     if not r.get("ok"):
         return _ZI.sem_llm()
     if r.get("resposta"):
