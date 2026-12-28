@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-203600-804F",
+  "criado_em": "2026-12-28T20:36:00-03:00",
+  "criado_ts": 1798500960.4721315,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega SUPERUSDT #1409 1798500960",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, SUPERUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "SUPERUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 4.036038,
+    "trava_stop_usdt": 3.661484,
+    "pnl_marcado_liquido_posicao_usdt": 3.68581305,
+    "buffer_entrega_usdt": 0.154589,
+    "devolucao_pico_usdt": 0.350225,
+    "divergencia_trava_usdt": 0.024329,
+    "degrau": 1,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798500960,
+    "seq": 1409
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
