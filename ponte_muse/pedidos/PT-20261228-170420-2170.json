@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-170420-2170",
+  "criado_em": "2026-12-28T17:04:20-03:00",
+  "criado_ts": 1798488260.8407757,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada XMRUSDT #1364 1798488260",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, XMRUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "XMRUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 4.028603876000001,
+    "stop_usdt": 3.661392,
+    "r_usdt": 3.661392,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 4.028604,
+    "evento": "escada",
+    "ts": 1798488260,
+    "seq": 1364
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
