@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-235515-F55A",
+  "criado_em": "2026-12-27T23:55:15-03:00",
+  "criado_ts": 1798426515.0280917,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao UNIUSDT #1065 1798426515",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, UNIUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: UNIUSDT (armar plano na zona atual): BUY INITUSDT preco_demo 0.1902 zona 0.183333-0.184067 dist +3.33%",
+  "dados": {
+    "preco": null,
+    "simbolo": "UNIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: UNIUSDT (armar plano na zona atual): BUY INITUSDT preco_demo 0.1902 zona 0.183333-0.184067 dist +3.33%",
+    "job_id": "PLANO-UNIUSDT-1798426497",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798426515,
+    "seq": 1065
+  },
+  "chave_decisao": "dedupe:nao_execucao:UNIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
