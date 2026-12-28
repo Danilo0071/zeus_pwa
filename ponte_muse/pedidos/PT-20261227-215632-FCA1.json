@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261227-215632-FCA1",
+  "criado_em": "2026-12-27T21:56:32-03:00",
+  "criado_ts": 1798419392.0887995,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NMRUSDT #1049 1798419392",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NMRUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: NMRUSDT,FIGHTUSDT (armar plano na zona atual): SELL ATUSDT preco_demo 0.0478 zona 0.0486026-0.0487974 dist +1.68% | SELL PROMUSDT preco_dem",
+  "dados": {
+    "preco": null,
+    "simbolo": "NMRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: NMRUSDT,FIGHTUSDT (armar plano na zona atual): SELL ATUSDT preco_demo 0.0478 zona 0.0486026-0.0487974 dist +1.68% | SELL PROMUSDT preco_demo 4.351 zona 4.30637-4.32363 dist +0.63%",
+    "job_id": "PLANO-NMRUSDT-1798419365",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798419392,
+    "seq": 1049
+  },
+  "chave_decisao": "dedupe:nao_execucao:NMRUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
