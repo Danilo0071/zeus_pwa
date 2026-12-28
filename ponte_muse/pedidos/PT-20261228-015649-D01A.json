@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-015649-D01A",
+  "criado_em": "2026-12-28T01:56:49-03:00",
+  "criado_ts": 1798433809.5086553,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida TAOUSDT #1108 1798433809",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, TAOUSDT): STEP_TRAILING_TP — degrau 0 travado em +1.06 USDT líquidos (pnl líquido +1.0824, pico +2.7032, buffer entrega 0.1514)",
+  "dados": {
+    "simbolo": "TAOUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +1.06 USDT líquidos (pnl líquido +1.0824, pico +2.7032, buffer entrega 0.1514)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.082365092765854,
+    "preco_saida": 178.76611337,
+    "qtd": 1.694,
+    "evento": "saida",
+    "ts": 1798433809,
+    "seq": 1108
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
