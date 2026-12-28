@@ -1197,12 +1197,13 @@ def _resolver_clarificacao_bot(texto, estado, interp):
     # arbitrario. Quando presente, segue o caminho explicito de teste.
     if callable(_cb):
         _llm_prod = _cb
+    # v99: rota rapida local desligada na producao (decidia antes da LLM).
     r = _ZI.interpretar(
         texto, contexto=_contexto_bot(estado),
         llm=_llm_prod,
         reservas=_reservas_interpretacao(), memoria=_MemoriaB2(),
         canal="telegram", aprender_em=_MemoriaB2(),
-        buscar=_d("buscar_web"),
+        buscar=_d("buscar_web"), usar_roteador=False,
         permitir_callback_teste=(_llm_prod is not None))
     if not r.get("ok"):
         return _ZI.sem_llm()

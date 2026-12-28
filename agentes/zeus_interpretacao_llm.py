@@ -63,6 +63,9 @@ CHAVE_ENV_ALT = "NVIDIA_NIM_API_KEY"
 MODELO_ENV = "NVIDIA_MODEL"
 MODELO_PADRAO = "nvidia/nemotron-3.5-lightning-30b-a3b"
 TIMEOUT_PADRAO = 20
+# v99: prazo total da cadeia LLM dentro de interpretar() (segundos).
+PRAZO_CADEIA_PADRAO = 12
+PRAZO_CADEIA_ENV = "ZEUS_LLM_PRAZO_S"
 # v92: limite de tokens de saida por chamada (configuravel e com teto).
 MAX_TOKENS_PADRAO = 400
 MAX_TOKENS_TETO = 512
@@ -1705,11 +1708,24 @@ _ACAO_VERBO = re.compile(
     r"diminui)\b")
 _DUVIDA = re.compile(
     r"\b(acho que|talvez|nao sei|sera que|duvido|nao tenho certeza)\b")
+
+def prazo_cadeia_llm():
+    """Prazo total da cadeia LLM em segundos (default 12, teto 30)."""
+    bruto = os.getenv(PRAZO_CADEIA_ENV, "").strip()
+    try:
+        n = float(bruto) if bruto else PRAZO_CADEIA_PADRAO
+    except Exception:
+        n = PRAZO_CADEIA_PADRAO
+    return max(1.0, min(30.0, n))
+
+
 _FACTUAL = re.compile(
     r"\b(quanto custa|quanto ta|quanto esta|quanto e|preco|valor|"
     r"cotacao|onde (tem|vende|comprar|fica|encontro)|pesquis\w*|busca\w*|"
-    r"procura\w*|qual (o|a|e)|quando|quem|noticia|clima|temperatura|"
-    r"vai chover|horario|endereco|telefone)\b")
+    r"procura\w*|qual (o|a|e)|quais|quando|quem|noticia|clima|"
+    r"temperatura|vai chover|horario|endereco|telefone|"
+    r"o que|por que|porque|"
+    r"como (funciona|faz|ta|esta|vai|foi|e que))\b")
 
 
 def pedido_factual(texto, lexico=None):
@@ -2515,7 +2531,12 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
                                 reservas=reservas, lexico=lex,
                                 dados_llm_pre=dados_llm_pre,
                                 permitir_callback_teste=permitir_callback_teste)
+    _t_ini = time.time()
+    _prazo = prazo_cadeia_llm()
     for nome, fn in cadeia_llm:
+        if time.time() - _t_ini > _prazo:
+            erros.append("prazo da cadeia LLM esgotado")
+            break
         try:
             r = fn(mensagens)
         except Exception as e:
