@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261228-163955-220B",
+  "criado_em": "2026-12-28T16:39:55-03:00",
+  "criado_ts": 1798486795.9646482,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada TAOUSDT #1363 1798486795",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, TAOUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 173.72 vol 2.53x funding +0.0050% RRliq 2.60x",
+  "dados": {
+    "simbolo": "TAOUSDT",
+    "lado": "SELL",
+    "preco_entrada": 173.72,
+    "qtd": 1.698,
+    "margem_usdt": 147.4883,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 3.48,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 173.72 vol 2.53x funding +0.0050% RRliq 2.60x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798486795,
+    "seq": 1363
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
