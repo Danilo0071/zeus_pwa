@@ -2200,6 +2200,9 @@ def _enviar_llm(provedor, mensagens, tokens, temperatura, json_mode=False,
     p = str(provedor or "").lower()
     if p not in _LLM_DESTINOS:
         return "", "provedor fora da lista do app"
+    # v100b rodada 17: Venice (pago) so sai com opt-in explicito.
+    if p == "venice" and not _sem_filtro_app():
+        return "", "venice desligado (sem opt-in)"
     chave = _chave_do_provedor_app(p)
     if not chave:
         return "", "chave ausente em " + p
@@ -2224,30 +2227,33 @@ def _enviar_llm(provedor, mensagens, tokens, temperatura, json_mode=False,
 
 
 def _sem_filtro_app():
-    """v100b: o dono mandou sem filtro no app (27/12 13:05). O contrato
-    global de `ZEUS_RESERVA_SEM_FILTRO` (opt-in) continua valendo quando
-    ele esta definido; sem ele, vale `ZEUS_APP_SEM_FILTRO` (default 1,
-    decisao do dono). Desligar: qualquer um dos dois em 0."""
-    explicito = os.getenv("ZEUS_RESERVA_SEM_FILTRO", "").strip().lower()
-    if explicito in ("0", "1"):
-        return explicito == "1"
-    return os.getenv("ZEUS_APP_SEM_FILTRO", "1").strip().lower() != "0"
+    """v100b (rodada 17): nenhum provedor pago por padrao. So liga com
+    opt-in explicito pelo ambiente (ZEUS_RESERVA_SEM_FILTRO=1 ou
+    ZEUS_APP_SEM_FILTRO=1); nunca assumido quando a variavel esta ausente.
+    Desligar: qualquer um dos dois em 0."""
+    reserva = os.getenv("ZEUS_RESERVA_SEM_FILTRO", "").strip().lower()
+    if reserva in ("0", "1"):
+        return reserva == "1"
+    app = os.getenv("ZEUS_APP_SEM_FILTRO", "").strip().lower()
+    if app in ("0", "1"):
+        return app == "1"
+    return False
 
 
 def _llm_diag(prompt, tokens=120):
-    """(texto, erro). Cerebro do app: Venice (sem filtro) -> NVIDIA ->
-    Gemini -> Groq, todos pela mesma borda `_enviar_llm`, entao o papel
-    system/user/assistant chega igual em todos (Toqi P2). Aceita prompt
+    """(texto, erro). Cerebro do app: NVIDIA -> Gemini -> Groq (gratuitos)
+    e, por ultimo, Venice (sem filtro) somente com opt-in explicito e
+    chave presente. Todos pela mesma borda `_enviar_llm`. Aceita prompt
     solto ou lista de mensagens."""
     mensagens = _mensagens_llm(prompt)
     bruto_prompt = _llm_texto_prompt(prompt)
     json_mode = ("SO um JSON" in bruto_prompt) or ("SO JSON" in bruto_prompt)
     limite = 4000 if json_mode else 2600
     temperatura = 0.0 if json_mode else 0.7
-    ordem = []
-    if _sem_filtro_app():
+    ordem = ["nvidia", "gemini", "groq"]
+    if (_sem_filtro_app()
+            and os.getenv("VENICE_API_KEY", "").strip()):
         ordem.append("venice")
-    ordem += ["nvidia", "gemini", "groq"]
     erros = []
     for provedor in ordem:
         texto, erro = _enviar_llm(provedor, mensagens, tokens, temperatura,
