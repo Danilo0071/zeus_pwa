@@ -64,6 +64,8 @@ MODELO_ENV = "NVIDIA_MODEL"
 MODELO_PADRAO = "nvidia/nemotron-3.5-lightning-30b-a3b"
 TIMEOUT_PADRAO = 20
 # v99: prazo total da cadeia LLM dentro de interpretar() (segundos).
+# Antes nao havia teto: cada provedor podia gastar 2 modelos x 10 s e a
+# resposta passava de 10 s. Estourou o prazo, cai na busca/recusa.
 PRAZO_CADEIA_PADRAO = 12
 PRAZO_CADEIA_ENV = "ZEUS_LLM_PRAZO_S"
 # v92: limite de tokens de saida por chamada (configuravel e com teto).

@@ -1197,7 +1197,8 @@ def _resolver_clarificacao_bot(texto, estado, interp):
     # arbitrario. Quando presente, segue o caminho explicito de teste.
     if callable(_cb):
         _llm_prod = _cb
-    # v99: rota rapida local desligada na producao (decidia antes da LLM).
+    # v99: rota rapida local desligada na producao (mesma razao do app:
+    # decidia antes da LLM e cortava a busca na web).
     r = _ZI.interpretar(
         texto, contexto=_contexto_bot(estado),
         llm=_llm_prod,
