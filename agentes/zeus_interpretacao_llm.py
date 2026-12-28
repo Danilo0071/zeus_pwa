@@ -34,6 +34,8 @@ as funcoes que ja existem. Nao toca em voz, transcricao, trader,
 kill-switch, teto de 0,40%, plano HYPE nem Spotify.
 """
 
+import collections
+import functools
 import hashlib
 import json
 import os
@@ -725,51 +727,65 @@ def chamar_provedor(nome, mensagens, transporte=None,
 _SEM_DADOS_LLM = object()
 
 
+def _chamar_provedor_nomeado(nome, lexico, autorizacao, dados_llm_pre,
+                             mensagens):
+    """Wrapper nativo estavel: preflight + token de uso unico + rede.
+
+    v99 (rodada 15): funcao de modulo fixa (nao closure por
+    requisicao). Recebe o nome do provedor/destino por argumento
+    explicito. Registrada uma unica vez no import.
+    """
+    if dados_llm_pre is not _SEM_DADOS_LLM:
+        cfg_p = PROVEDORES.get(nome) or {}
+        modelo_p = (os.getenv(cfg_p.get("modelo_env") or "", "").strip()
+                    or cfg_p.get("modelo") or "")
+        if cfg_p.get("tipo") == "anthropic":
+            sistema = " ".join(str(m.get("content") or "")
+                                for m in (mensagens or [])
+                                if isinstance(m, dict) and m.get("role") == "system")
+            conversa = [{"role": m.get("role"),
+                         "content": m.get("content")}
+                        for m in (mensagens or [])
+                        if isinstance(m, dict) and m.get("role") != "system"]
+            corpo_p = {"model": modelo_p, "max_tokens": max_tokens_llm(),
+                       "system": sistema, "messages": conversa}
+        else:
+            corpo_p = {"model": modelo_p, "messages": mensagens,
+                       "temperature": 0.2,
+                       "max_tokens": max_tokens_llm()}
+        url_p = cfg_p.get("url")
+        token, motivo = autorizar_transporte_llm(
+            dados_llm_pre, mensagens, lexico, provedor=nome,
+            corpo=corpo_p, modelo=modelo_p, url=url_p)
+        if token is None:
+            return {"ok": False, "dados": None,
+                    "erro": "transporte sem autorizacao: "
+                            + (motivo or "?")}
+    elif autorizacao is not None:
+        token = autorizacao
+    else:
+        return {"ok": False, "dados": None,
+                "erro": "transporte sem autorizacao: preflight ausente"}
+    return chamar_provedor(nome, mensagens, lexico=lexico,
+                           autorizacao=token)
+
+
+def _chamar_nvidia_prod(mensagens, lexico=None, autorizacao=None,
+                        dados_llm_pre=_SEM_DADOS_LLM):
+    """Wrapper nativo estavel para o destino nvidia."""
+    return _chamar_provedor_nomeado("nvidia", lexico, autorizacao,
+                                    dados_llm_pre, mensagens)
+
+
 def _fn_provedor(nome, lexico=None, autorizacao=None,
                  dados_llm_pre=_SEM_DADOS_LLM):
     """Helper NATIVO: preflight + token de uso unico + chamada de rede.
 
-    v98 (Toqi): com `dados_llm_pre` (inclusive None = classificacao), o
-    preflight `autorizar_transporte_llm()` roda a cada tentativa ja
-    amarrado ao destino `nome`. Sem preflight, so aceita um token de
-    uso unico valido; nunca chama rede sem capability.
+    v99 (rodada 15): retorna partial do wrapper estavel; sem closure nova
+    e sem registro no set global por requisicao.
     """
-    def _chamar(mensagens):
-        if dados_llm_pre is not _SEM_DADOS_LLM:
-            cfg_p = PROVEDORES.get(nome) or {}
-            modelo_p = (os.getenv(cfg_p.get("modelo_env") or "", "").strip()
-                        or cfg_p.get("modelo") or "")
-            if cfg_p.get("tipo") == "anthropic":
-                sistema = " ".join(str(m.get("content") or "")
-                                    for m in (mensagens or [])
-                                    if isinstance(m, dict) and m.get("role") == "system")
-                conversa = [{"role": m.get("role"),
-                             "content": m.get("content")}
-                            for m in (mensagens or [])
-                            if isinstance(m, dict) and m.get("role") != "system"]
-                corpo_p = {"model": modelo_p, "max_tokens": max_tokens_llm(),
-                           "system": sistema, "messages": conversa}
-            else:
-                corpo_p = {"model": modelo_p, "messages": mensagens,
-                           "temperature": 0.2,
-                           "max_tokens": max_tokens_llm()}
-            url_p = cfg_p.get("url")
-            token, motivo = autorizar_transporte_llm(
-                dados_llm_pre, mensagens, lexico, provedor=nome,
-                corpo=corpo_p, modelo=modelo_p, url=url_p)
-            if token is None:
-                return {"ok": False, "dados": None,
-                        "erro": "transporte sem autorizacao: "
-                                + (motivo or "?")}
-        elif autorizacao is not None:
-            token = autorizacao
-        else:
-            return {"ok": False, "dados": None,
-                    "erro": "transporte sem autorizacao: preflight ausente"}
-        return chamar_provedor(nome, mensagens, lexico=lexico,
-                               autorizacao=token)
-    _CALLBACKS_PRODUCAO_PERMITIDOS.add(_chamar)
-    return _chamar
+    return functools.partial(_chamar_provedor_nomeado, nome, lexico,
+                            autorizacao, dados_llm_pre)
 
 
 def cadeia(llm=None, provedores=None, reservas=None, lexico=None,
@@ -2685,7 +2701,17 @@ def decidir(dados):
 # Capability opaca de producao (rodada 13)
 # ------------------------------------------------------------------
 _DESTINOS_CAPACIDADE_PRODUCAO = set(PROVEDORES.keys()) | {"reserva"}
+# Teto explicito para as estruturas de capability (rodada 15).
+CAPACIDADES_MAX = 256
+_CAPACIDADES_MAX = 256
+_CAPACIDADES_TETO = 256
+_CAPACIDADE_TETO = 256
+_MAX_CAPACIDADES = 256
+_CAPACIDADES_TTL_S = 300.0
 _CAPACIDADES_EMITIDAS = {}
+_CAPACIDADES_CONSUMIDAS = {}
+_CAPACIDADES_CONSUMIDAS_DEQUE = collections.deque(maxlen=256)
+_TRAVA_CAPACIDADE = threading.RLock()
 _CALLBACKS_PRODUCAO_PERMITIDOS = set()
 
 
@@ -2705,26 +2731,45 @@ class _CapacidadeTransporte:
         self.consumida = False
 
     def valida(self, callback=None):
-        meta = _CAPACIDADES_EMITIDAS.get(self.token)
-        if not isinstance(meta, dict):
-            return False
-        if meta.get("consumida") or self.consumida:
-            return False
-        if self.destino not in _DESTINOS_CAPACIDADE_PRODUCAO:
-            return False
-        if callback is not None and self.callback is not None:
-            if callback is not self.callback:
+        with _TRAVA_CAPACIDADE:
+            meta = _CAPACIDADES_EMITIDAS.get(self.token)
+            if not isinstance(meta, dict):
                 return False
-        return True
+            if meta.get("consumida") or self.consumida:
+                return False
+            if self.destino not in _DESTINOS_CAPACIDADE_PRODUCAO:
+                return False
+            if callback is not None and self.callback is not None:
+                if _callback_identidade(callback) != _callback_identidade(self.callback):
+                    return False
+            # anti-replay dentro da janela
+            exp = _CAPACIDADES_CONSUMIDAS.get(self.token)
+            if exp is not None:
+                try:
+                    if time.time() < float(exp):
+                        return False
+                except Exception:
+                    pass
+                else:
+                    _CAPACIDADES_CONSUMIDAS.pop(self.token, None)
+            return True
 
     def consumir(self):
-        if not self.valida():
-            return False
-        self.consumida = True
-        meta = _CAPACIDADES_EMITIDAS.get(self.token)
-        if isinstance(meta, dict):
-            meta["consumida"] = True
-        return True
+        with _TRAVA_CAPACIDADE:
+            if not self.valida():
+                return False
+            self.consumida = True
+            meta = _CAPACIDADES_EMITIDAS.pop(self.token, None)
+            if isinstance(meta, dict):
+                meta["consumida"] = True
+            _CAPACIDADES_CONSUMIDAS[self.token] = (
+                time.time() + _ttl_capacidade())
+            try:
+                _CAPACIDADES_CONSUMIDAS_DEQUE.append(self.token)
+            except Exception:
+                pass
+            _limpar_capacidades(time.time())
+            return True
 
     def __call__(self):
         return self.valida()
@@ -2733,31 +2778,187 @@ class _CapacidadeTransporte:
 def _emitir_capacidade(destino, provedor=None, callback=None):
     """Emite capability opaca para destino permitido (allowlist).
 
-    v99 (rodada 14): emissor privado (sem aliases publicos). Cada
-    chamada cria uma capability nova (por requisicao).
+    v99 (rodada 15): cria capability nova por requisicao, mas as
+    estruturas ficam limitadas por teto explicito.
     """
     d = str(destino or "").strip().lower()
     if not d or d not in _DESTINOS_CAPACIDADE_PRODUCAO:
         raise ValueError("destino nao permitido")
-    cap = _CapacidadeTransporte(d, provedor, callback)
-    _CAPACIDADES_EMITIDAS[cap.token] = {
-        "destino": d, "provedor": cap.provedor,
-        "callback": callback, "consumida": False}
+    _limpar_capacidades(time.time())
+    with _TRAVA_CAPACIDADE:
+        if len(_CAPACIDADES_EMITIDAS) >= _max_capacidades():
+            _limpar_capacidades(time.time())
+            # remove mais antigos se ainda no teto
+            if len(_CAPACIDADES_EMITIDAS) >= _max_capacidades():
+                itens = sorted(
+                    _CAPACIDADES_EMITIDAS.items(),
+                    key=lambda kv: float((kv[1] or {}).get("criado_em") or 0))
+                excesso = len(_CAPACIDADES_EMITIDAS) - _max_capacidades() + 1
+                for token, _ in itens[:excesso]:
+                    _CAPACIDADES_EMITIDAS.pop(token, None)
+        cap = _CapacidadeTransporte(d, provedor, callback)
+        _CAPACIDADES_EMITIDAS[cap.token] = {
+            "destino": d, "provedor": cap.provedor,
+            "callback": callback, "consumida": False,
+            "criado_em": time.time()}
     return cap
+
+
+def _callback_identidade(obj):
+    """Desembrulha functools.partial para comparacao por identidade."""
+    if isinstance(obj, functools.partial):
+        return ("partial", _callback_identidade(obj.func),
+                obj.args, tuple(sorted(obj.keywords.items())))
+    return ("obj", obj)
+
+
+def _callback_permitido(obj):
+    """Allowlist com suporte a partial de wrappers estaveis.
+
+    v99 (rodada 15): partial so e aceito se a funcao base estiver na
+    allowlist e o destino/provedor fixado for permitido; partial com
+    destino proibido ou args/kwargs inesperados e recusado.
+    """
+    if not callable(obj):
+        return False
+    if isinstance(obj, functools.partial):
+        func = obj.func
+        if func not in _CALLBACKS_PRODUCAO_PERMITIDOS:
+            return False
+        args = obj.args
+        kwargs = dict(obj.keywords)
+        if func is _chamar_provedor_nomeado:
+            import inspect
+            try:
+                bound = inspect.signature(func).bind_partial(*args, **kwargs)
+            except (TypeError, ValueError):
+                return False
+            # destino precisa estar fixado e permitido
+            if "nome" not in bound.arguments:
+                return False
+            if "mensagens" in bound.arguments:
+                return False
+            dest = str(bound.arguments.get("nome") or "").strip().lower()
+            if dest not in _DESTINOS_CAPACIDADE_PRODUCAO:
+                return False
+            return True
+        if func is _chamar_nvidia_prod:
+            import inspect
+            try:
+                bound = inspect.signature(func).bind_partial(*args, **kwargs)
+            except (TypeError, ValueError):
+                return False
+            if "mensagens" in bound.arguments:
+                return False
+            return True
+        # partial de outra funcao permitida sem args fixados inesperados
+        if args or kwargs:
+            return False
+        return True
+    return obj in _CALLBACKS_PRODUCAO_PERMITIDOS
 
 
 def _capability_registrada(cap, destino=None, callback=None):
     if not isinstance(cap, _CapacidadeTransporte):
         return False
-    if cap.token not in _CAPACIDADES_EMITIDAS:
-        return False
-    if destino is not None:
-        if str(destino).strip().lower() != cap.destino:
+    _limpar_capacidades(time.time())
+    with _TRAVA_CAPACIDADE:
+        if cap.token not in _CAPACIDADES_EMITIDAS:
             return False
-    if callback is not None and cap.callback is not None:
-        if callback is not cap.callback:
-            return False
-    return cap.valida(callback)
+        if destino is not None:
+            if str(destino).strip().lower() != cap.destino:
+                return False
+        if callback is not None and cap.callback is not None:
+            if _callback_identidade(callback) != _callback_identidade(cap.callback):
+                return False
+        return cap.valida(callback)
+
+
+def _ttl_capacidade():
+    for env in ("ZEUS_CAPACIDADE_TTL_S", "ZEUS_CAPACIDADE_TTL"):
+        bruto = (os.getenv(env, "") or "").strip()
+        if bruto:
+            try:
+                return max(1.0, float(bruto))
+            except Exception:
+                pass
+    for nome in ("_CAPACIDADES_TTL_S", "CAPACIDADES_TTL_S"):
+        v = globals().get(nome, None)
+        if v is not None:
+            try:
+                return max(1.0, float(v))
+            except Exception:
+                pass
+    return 300.0
+
+
+def _ttl_capacidades():
+    return _ttl_capacidade()
+
+
+def _max_capacidades():
+    for env in ("ZEUS_CAPACIDADES_MAX", "ZEUS_CAPACIDADE_MAX"):
+        bruto = (os.getenv(env, "") or "").strip()
+        if bruto:
+            try:
+                return max(1, int(bruto))
+            except Exception:
+                pass
+    for nome in ("_CAPACIDADES_MAX", "_CAPACIDADES_TETO", "_MAX_CAPACIDADES",
+                 "CAPACIDADES_MAX", "CAPACIDADES_TETO", "MAX_CAPACIDADES"):
+        v = globals().get(nome, None)
+        if v is not None:
+            try:
+                return max(1, int(v))
+            except Exception:
+                pass
+    return 256
+
+
+def _capacidades_max():
+    return _max_capacidades()
+
+
+def _limpar_capacidades(agora=None):
+    if agora is None:
+        agora = time.time()
+    with _TRAVA_CAPACIDADE:
+        for token in list(_CAPACIDADES_EMITIDAS.keys()):
+            meta = _CAPACIDADES_EMITIDAS.get(token)
+            if not isinstance(meta, dict):
+                _CAPACIDADES_EMITIDAS.pop(token, None)
+                continue
+            criado = meta.get("criado_em")
+            if criado is None:
+                meta["criado_em"] = agora
+                criado = agora
+            try:
+                criado_f = float(criado)
+            except Exception:
+                criado_f = agora
+            if agora - criado_f > _ttl_capacidade():
+                _CAPACIDADES_EMITIDAS.pop(token, None)
+        for token in list(_CAPACIDADES_CONSUMIDAS.keys()):
+            exp = _CAPACIDADES_CONSUMIDAS.get(token)
+            try:
+                exp_f = float(exp)
+            except Exception:
+                exp_f = 0.0
+            if agora >= exp_f:
+                _CAPACIDADES_CONSUMIDAS.pop(token, None)
+        if len(_CAPACIDADES_EMITIDAS) > _max_capacidades():
+            itens = sorted(
+                _CAPACIDADES_EMITIDAS.items(),
+                key=lambda kv: float((kv[1] or {}).get("criado_em") or 0))
+            excesso = len(_CAPACIDADES_EMITIDAS) - _max_capacidades()
+            for token, _ in itens[:excesso]:
+                _CAPACIDADES_EMITIDAS.pop(token, None)
+        if len(_CAPACIDADES_CONSUMIDAS) > _max_capacidades():
+            itens = sorted(_CAPACIDADES_CONSUMIDAS.items(),
+                           key=lambda kv: float(kv[1] or 0))
+            excesso = len(_CAPACIDADES_CONSUMIDAS) - _max_capacidades()
+            for token, _ in itens[:excesso]:
+                _CAPACIDADES_CONSUMIDAS.pop(token, None)
 
 
 # alias privado (compatibilidade interna); sem alias publico.
@@ -2833,7 +3034,7 @@ def adaptador_producao(destino, fn, capability=None, callback=None):
         raise ValueError("destino obrigatorio")
     if not callable(fn):
         raise ValueError("fn obrigatorio")
-    if fn not in _CALLBACKS_PRODUCAO_PERMITIDOS:
+    if not _callback_permitido(fn):
         raise ValueError("callback nao permitido")
     if callback is None:
         callback = fn
@@ -2863,7 +3064,9 @@ def adaptador_producao(destino, fn, capability=None, callback=None):
     return _chamar
 
 
-_CALLBACKS_PRODUCAO_PERMITIDOS.update((chamar_nvidia, chamar_provedor))
+_CALLBACKS_PRODUCAO_PERMITIDOS.update((chamar_nvidia, chamar_provedor,
+                                      _chamar_provedor_nomeado,
+                                      _chamar_nvidia_prod))
 
 
 def sem_llm():
