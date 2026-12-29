@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261229-082314-D5AF",
+  "criado_em": "2026-12-29T08:23:14-03:00",
+  "criado_ts": 1798543394.1062653,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada AAVEUSDT #1651 1798543394",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, AAVEUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 95.15 vol 1.92x funding -0.0027% RRliq 3.38x",
+  "dados": {
+    "simbolo": "AAVEUSDT",
+    "lado": "SELL",
+    "preco_entrada": 95.15,
+    "qtd": 3.1,
+    "margem_usdt": 147.4825,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 95.15 vol 1.92x funding -0.0027% RRliq 3.38x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798543394,
+    "seq": 1651
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
