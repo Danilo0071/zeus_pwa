@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-141648-2AC2",
+  "criado_em": "2026-12-29T14:16:48-03:00",
+  "criado_ts": 1798564608.7079475,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao FILUSDT #1738 1798564608",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, FILUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: BUY FILUSDT preco_demo 0.432 zona 0.438022-0.439778 dist +1.39% | BUY DEEPUSDT preco_demo 0.01005 zona 0.0100798-0.0101202 dist +0.30% | SELL UNIUSDT preco_",
+  "dados": {
+    "preco": null,
+    "simbolo": "FILUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: BUY FILUSDT preco_demo 0.432 zona 0.438022-0.439778 dist +1.39% | BUY DEEPUSDT preco_demo 0.01005 zona 0.0100798-0.0101202 dist +0.30% | SELL UNIUSDT preco_demo 4.604 zona 4.58381-4.60219 dist +0.04%",
+    "job_id": "PLANO-FILUSDT-1798564573",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798564608,
+    "seq": 1738
+  },
+  "chave_decisao": "dedupe:nao_execucao:FILUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
