@@ -1,0 +1,16 @@
+{
+  "job_id": "ZC-20261229-184220-A438",
+  "criado_em": "2026-12-29T18:42:20-03:00",
+  "criado_ts": 1798580540.705889,
+  "origem": "zeus_chat",
+  "chat_id": "zeus_chat",
+  "tipo": "busca_codespace",
+  "pedido": "cotação do bitcoin hoje",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": null,
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
