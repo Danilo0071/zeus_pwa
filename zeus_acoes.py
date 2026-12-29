@@ -774,7 +774,7 @@ def _loop_tarefas_executar_app(prompt, loop_mod):
 # encurta-las nos testes.
 _PRAZO_BUSCA_REAL_S = 60
 _PRAZO_ENRIQUECER_S = 45
-_PRAZO_LLM_S = 150
+_PRAZO_LLM_S = 60
 _PRAZO_WEB_FALLBACK_S = 45
 
 
@@ -1022,7 +1022,7 @@ def _chat_normal(prompt: str) -> str:
                     "❌ Não consegui responder a sua pergunta — o modelo "
                     "demorou demais e eu interrompi. Tenta de novo em "
                     "instantes.")
-            ok, resp, prov, erros = False, _msg_timeout_llm, "timeout", []
+            _ok_g, _res_g = _chamar_com_prazo(lambda: g["get_llm_response"](sid, prompt_llm, "groq"), 45, "LLM groq fallback")             if _ok_g and _res_g and _res_g[0]:                 ok, resp, prov, erros = True, _res_g[1], "groq (fallback: %s demorou)" % escolhido, []                 _msg_timeout_llm = ""             else:                 ok, resp, prov, erros = False, _msg_timeout_llm, "timeout", []
     finally:
         g["SYS_PROMPT"] = base_sys
 
