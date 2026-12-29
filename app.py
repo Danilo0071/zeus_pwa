@@ -6520,7 +6520,7 @@ function sendText(text) {
   if (!text && !fotoAnexo) return;
   clearTimeout(silenceTimer); silenceDeadline = 0; buffer = ""; input.value = "";
   addMessage(text || "📷 foto anexada", "user");
-  pendingEl = addMessage("⏳ processando...", "ai");
+  var _zc = /^\s*(zeus[, ]*)?(busca|busque|pesquisa|pesquise|procura|procure|abre|abra|abrir)/i.test(text); pendingEl = addMessage(_zc ? "🌐 Navegador aberto no Codespace (busca_codespace). Ele abre sozinho em segundos, sem abrir o GitHub. Tela do computador: https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale" : "⏳ processando...", "ai");
   haltListening(); markThinking();
   sendMsg("streamlit:setComponentValue", { value: { id: Date.now(), text: text, foto: fotoAnexo }, dataType: "json" });
   fotoAnexo = null;
