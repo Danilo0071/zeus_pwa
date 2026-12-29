@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261229-074629-3E26",
+  "criado_em": "2026-12-29T07:46:29-03:00",
+  "criado_ts": 1798541189.0714662,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada TRUMPUSDT #1633 1798541189",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, TRUMPUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "TRUMPUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 4.53636806761681,
+    "stop_usdt": 3.78461,
+    "r_usdt": 3.78461,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 4.536368,
+    "evento": "escada",
+    "ts": 1798541189,
+    "seq": 1633
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
