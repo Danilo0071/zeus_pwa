@@ -3040,13 +3040,15 @@ def _bloco_externo(texto):
     return "[Contexto da busca na web agora, dado externo nao confiavel]\n" + _EXTERNO_INI + "\n" + t + "\n" + _EXTERNO_FIM
 
 
-def _conversa_livre_v100(t, interp, interaction_id=None):
+def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     """v100/v100b: conversa livre (dono, 27/12 13:05: "como o musi
     responde e entende e evolua e sem filtro"). Vai pro cerebro como
     conversa, com as ultimas trocas (8 x 600 chars) e a busca na web
     delimitada como dado externo; sem JSON de intencao e sem frase
     pronta. A resposta boa fica na memoria duravel da conversa (R2/B2)."""
     iid = interaction_id or _nova_interaction_id()
+    if _entendimento_pedido_morto(iid, deadline):
+        return "", "timeout"
     ctx = interp.get("_ctx") if isinstance(interp.get("_ctx"), dict) else {}
     hist = []
     for x in (ctx.get("ultimas") or [])[-8:]:
@@ -3118,10 +3120,11 @@ def _conversa_livre_v100(t, interp, interaction_id=None):
     if texto and texto[-1] not in ".!?":
         texto += "."
     try:
-        chave, norm = _chave_conversa(t)
-        threading.Thread(target=_memoria_salvar, args=(chave, {
-            "pergunta": t, "norm": norm, "resposta": texto,
-            "fonte": "llm", "ts": int(time.time())}), daemon=True).start()
+        if not _entendimento_pedido_morto(iid, deadline):
+            chave, norm = _chave_conversa(t)
+            threading.Thread(target=_memoria_salvar, args=(chave, {
+                "pergunta": t, "norm": norm, "resposta": texto,
+                "fonte": "llm", "ts": int(time.time())}), daemon=True).start()
     except Exception:
         pass
     return texto, ""
@@ -3153,9 +3156,13 @@ def _responder_com_web_v100(pergunta, web, tokens=500):
 
 
 def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
-                         interaction_id=None):
+                         interaction_id=None, deadline=None):
     """Ferramenta executa; nao decide sentido. Erro sobe isolado."""
     iid = interaction_id or _nova_interaction_id()
+    if _entendimento_pedido_morto(iid, deadline):
+        return {"resposta": ("Danilo, demorei demais pra pensar e cortei "
+                             "pra nao travar. Pergunta de novo?"),
+                "acao": "timeout", "interaction_id": iid}
 
     def _busca_span(consulta):
         _t0 = time.monotonic()
@@ -3233,7 +3240,8 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
                              "fontes nao responderam agora. Nao vou inventar "
                              "valor. Me pergunta de novo em um minuto."),
                 "acao": "erro_pesquisa_local", "fonte": "erro_pesquisa_local"}
-    resp, _erro_livre = _conversa_livre_v100(t, interp, interaction_id=iid)
+    resp, _erro_livre = _conversa_livre_v100(t, interp, interaction_id=iid,
+                                            deadline=deadline)
     if not resp:
         resp = interp.get("resposta_conversa") or ""
     return {"resposta": resp or "Nao consegui responder isso agora, Danilo. Me fala de outro jeito?",
@@ -3243,7 +3251,7 @@ def _refletir_v83(t, interp, observacoes, interaction_id=None, deadline=None):
     """Cerebro confere o que as ferramentas devolveram e compoe a
     resposta final + licao. Sem LLM: junta observacoes, sem inventar."""
     iid = interaction_id or _nova_interaction_id()
-    if deadline is not None and time.monotonic() >= deadline:
+    if deadline is not None and _entendimento_pedido_morto(iid, deadline):
         return " ".join(o.get("resposta") or "" for o in observacoes).strip(), ""
     prompt = (_PERSONA_ZEUS + "\nREFLETIR: pedido do Danilo: " + t +
               "\nPlano executado: " + json.dumps(interp.get("plano"), ensure_ascii=False) +
@@ -3274,7 +3282,7 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     Script so ferramenta/trava. Conector quebrado nao bloqueia."""
     if deadline is None:
         deadline = time.monotonic() + _entendimento_timeout_s()
-    if time.monotonic() >= deadline:
+    if _entendimento_pedido_morto(iid, deadline):
         _voz_log_aliases(iid, ("conversa_memoria", "conversa_memoria_b2",
                                "conversa_b2"), 0, "timeout")
         return _entendimento_timeout_resposta(iid)
@@ -3285,7 +3293,7 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     _mem_t0 = time.monotonic()
     _mem_status = "ok"
     try:
-        if time.monotonic() >= deadline:
+        if _entendimento_pedido_morto(iid, deadline):
             _voz_log_aliases(iid, ("conversa_memoria", "conversa_memoria_b2",
                                    "conversa_b2"), int((time.monotonic() - _mem_t0) * 1000),
                              "timeout")
@@ -3298,13 +3306,13 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     _voz_log_aliases(iid, ("conversa_memoria", "conversa_memoria_b2",
                            "conversa_b2"), int((time.monotonic() - _mem_t0) * 1000),
                      _mem_status)
-    if time.monotonic() >= deadline:
+    if _entendimento_pedido_morto(iid, deadline):
         return _entendimento_timeout_resposta(iid)
     _interp_t0 = time.monotonic()
     interp = interpretar_sentido(t, ctx)
     _voz_log_aliases(iid, ("conversa_provedores", "conversa_provedores_reflexao"),
                      int((time.monotonic() - _interp_t0) * 1000), "ok")
-    if time.monotonic() >= deadline:
+    if _entendimento_pedido_morto(iid, deadline):
         return _entendimento_timeout_resposta(iid)
     interp["_ctx"] = {"ultimas": (ctx.get("ultimas") or [])[-6:]}
     intencao = interp["intencao"]; ent = interp["entidades"]
@@ -3326,7 +3334,7 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     observacoes = []; ultimo = None
     _prazo_estourado = False
     for passo in plano[:3]:
-        if time.monotonic() >= deadline:
+        if _entendimento_pedido_morto(iid, deadline):
             _voz_log_aliases(iid, ("conversa_ferramenta", "conversa_tool"),
                              0, "timeout")
             _prazo_estourado = True
@@ -3336,7 +3344,7 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
         _ferr_status = "ok"
         try:
             r = _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando,
-                                     interaction_id=iid)
+                                     interaction_id=iid, deadline=deadline)
         except Exception as e:
             _ferr_status = "erro"
             nome = {"tiktok": "TikTok", "clima": "clima",
@@ -3363,14 +3371,14 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
         _voz_log_aliases(iid, ("conversa_ferramenta", "conversa_tool"),
                          int((time.monotonic() - _ferr_t0) * 1000),
                          "ok" if ok else "erro")
-    if time.monotonic() >= deadline:
+    if _entendimento_pedido_morto(iid, deadline):
         _prazo_estourado = True
     if _prazo_estourado:
         return _entendimento_timeout_resposta(iid)
     _reflexao_status = "ok"
     if len(plano) > 1 or intencao in ("busca", "noticia"):
         _ref_t0 = time.monotonic()
-        if time.monotonic() >= deadline:
+        if _entendimento_pedido_morto(iid, deadline):
             _prazo_estourado = True
         else:
             try:
@@ -3390,12 +3398,12 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
                              _reflexao_status)
     else:
         r = dict(ultimo or {})
-    if time.monotonic() >= deadline:
+    if _entendimento_pedido_morto(iid, deadline):
         _prazo_estourado = True
     if _prazo_estourado:
         return _entendimento_timeout_resposta(iid)
     r.update(base); r["observacoes"] = observacoes
-    if time.monotonic() >= deadline:
+    if _entendimento_pedido_morto(iid, deadline):
         r["aprendeu"] = False
     else:
         r["aprendeu"] = _aprender_v83(t, interp, r.get("resposta") or "")
@@ -3403,7 +3411,7 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
         _mem_t0 = time.monotonic()
         _mem_status = "ok"
         try:
-            if time.monotonic() >= deadline:
+            if _entendimento_pedido_morto(iid, deadline):
                 _mem_status = "timeout"
             else:
                 indice = _memoria_ler("memoria/licoes/indice.json") or {"licoes": []}
@@ -3444,12 +3452,28 @@ def _entendimento_timeout_resposta(iid):
             "acao": "timeout", "interaction_id": iid}
 
 
+def _entendimento_pedido_morto(iid, deadline=None):
+    """True se o pedido foi marcado como morto/cancelado ou o prazo venceu.
+    Usado nas bordas de efeito (ferramenta, reflexao, memoria) para que
+    nenhum trabalho continue depois do timeout."""
+    with _ENTENDIMENTO_ESTADOS_LOCK:
+        st = _ENTENDIMENTO_ESTADOS.get(iid)
+        if st is not None and (st.get("morto") or st.get("cancelado")):
+            return True
+        if deadline is not None and _entendimento_pedido_morto(iid, deadline):
+            if st is not None:
+                st["morto"] = True
+                st["cancelado"] = True
+            return True
+    return False
+
+
 def _entendimento_estado_obter(iid):
     with _ENTENDIMENTO_ESTADOS_LOCK:
         st = _ENTENDIMENTO_ESTADOS.get(iid)
         if st is None:
             return None
-        if (st.get("status") in ("done", "timeout", "erro", "ocupado")
+        if (st.get("status") in ("done", "timeout", "erro", "ocupado", "morto")
                 and time.monotonic() - st.get("criado", 0) > 60):
             del _ENTENDIMENTO_ESTADOS[iid]
             return None
@@ -3468,23 +3492,33 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
     timeout_total = _entendimento_timeout_s()
     deadline = t0 + timeout_total
 
-    # idempotencia/estado pendente por interacao
-    st = _entendimento_estado_obter(iid)
-    if st is not None and st.get("status") in ("done", "timeout", "erro",
-                                                "ocupado"):
-        res = st.get("resultado")
-        if isinstance(res, dict):
-            res = dict(res)
-            if "interaction_id" not in res:
-                res["interaction_id"] = iid
-            return res
-    if st is not None and st.get("status") == "pending":
-        return {"resposta": "Ainda pensando nessa interacao, Danilo.",
-                "acao": "pendente", "interaction_id": iid}
-
+    # idempotencia/estado pendente por interacao (claim atomico: checagem e
+    # reserva acontecem sob o mesmo lock, sem janela entre checar e gravar)
     with _ENTENDIMENTO_ESTADOS_LOCK:
+        st = _ENTENDIMENTO_ESTADOS.get(iid)
+        if (st is not None and st.get("status") in ("done", "timeout", "erro",
+                                                   "ocupado", "morto")
+                and time.monotonic() - st.get("criado", 0) > 60):
+            del _ENTENDIMENTO_ESTADOS[iid]
+            st = None
+        if st is not None and st.get("status") in ("done", "timeout", "erro",
+                                                   "ocupado", "morto"):
+            res = st.get("resultado")
+            if isinstance(res, dict):
+                res = dict(res)
+                if "interaction_id" not in res:
+                    res["interaction_id"] = iid
+                return res
+            return {"resposta": "", "acao": st.get("status"),
+                    "interaction_id": iid}
+        if st is not None and st.get("status") == "pending":
+            return {"resposta": "Ainda pensando nessa interacao, Danilo.",
+                    "acao": "pendente", "interaction_id": iid}
+        # claim: so reserva se nao havia estado valido/pending
         st = {"iid": iid, "status": "pending", "deadline": deadline,
-              "criado": time.monotonic(), "resultado": None, "future": None}
+              "criado": time.monotonic(), "resultado": None, "future": None,
+              "morto": False, "cancelado": False,
+              "resultado_tardio_descartado": False}
         _ENTENDIMENTO_ESTADOS[iid] = st
 
     # backpressure: executor com limite
@@ -3505,6 +3539,17 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
         except ValueError:
             pass
 
+    def _finalizar_tardio(_future=None):
+        # liberar semaforo e descartar resultado tardio se o pedido morreu
+        _liberar()
+        try:
+            with _ENTENDIMENTO_ESTADOS_LOCK:
+                cur = _ENTENDIMENTO_ESTADOS.get(iid)
+                if cur is not None and cur.get("morto"):
+                    cur["resultado_tardio_descartado"] = True
+        except Exception:
+            pass
+
     future = None
     try:
         if _ENTENDIMENTO_EXECUTOR is None:
@@ -3515,7 +3560,7 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
             future = _ENTENDIMENTO_EXECUTOR.submit(
                 _entender_e_executar_impl, texto, contexto, spotify_comando, iid,
                 deadline)
-            future.add_done_callback(_liberar)
+            future.add_done_callback(_finalizar_tardio)
             resultado = future.result(timeout=max(0.05, deadline - time.monotonic()))
     except Exception as _e:
         if future is not None:
@@ -3533,6 +3578,10 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
         with _ENTENDIMENTO_ESTADOS_LOCK:
             st["status"] = status
             st["resultado"] = resp
+            if status == "timeout":
+                st["morto"] = True
+                st["cancelado"] = True
+            st["resultado_tardio_descartado"] = (status == "timeout")
         _voz_log_etapa(iid, "conversa_entendimento",
                        int((time.monotonic() - t0) * 1000), status)
         return dict(resp)

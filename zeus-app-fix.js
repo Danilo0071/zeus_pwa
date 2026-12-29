@@ -1502,7 +1502,7 @@
   }
   window.__zeusFixHistorico=function(){return historicoCurto.slice();};
   function conversaServidor(texto,tetoMs){
-    var iid=zeusInteractionId();
+    var iid=zeusResetInteractionId();
     var busca=fetch(url()+'/conversa',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
         'X-Zeus-Interaction-Id':iid},
