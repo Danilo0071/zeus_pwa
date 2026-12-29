@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261229-003907-3D29",
+  "criado_em": "2026-12-29T00:39:07-03:00",
+  "criado_ts": 1798515547.3212721,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada RIVERUSDT #1496 1798515547",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, RIVERUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1.392 vol 1.30x funding +0.0050% RRliq 2.16x",
+  "dados": {
+    "simbolo": "RIVERUSDT",
+    "lado": "SELL",
+    "preco_entrada": 1.392,
+    "qtd": 169.7,
+    "margem_usdt": 118.1112,
+    "score": -2,
+    "limiar": null,
+    "stop_pct": 1.94,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1.392 vol 1.30x funding +0.0050% RRliq 2.16x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798515547,
+    "seq": 1496
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
