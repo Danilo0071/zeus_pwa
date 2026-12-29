@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-173154-DEC6",
+  "criado_em": "2026-12-29T17:31:54-03:00",
+  "criado_ts": 1798576314.750237,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZRXUSDT #31 1798576314",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZRXUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: BUY ZRXUSDT preco_demo 0.0644 zona 0.0650696-0.0653304 dist +1.04% | SELL SQDUSDT preco_demo 0.00973 zona 0.0097804-0.0098196 dist +0.52%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZRXUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: BUY ZRXUSDT preco_demo 0.0644 zona 0.0650696-0.0653304 dist +1.04% | SELL SQDUSDT preco_demo 0.00973 zona 0.0097804-0.0098196 dist +0.52%",
+    "job_id": "PLANO-ZRXUSDT-1798576299",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798576314,
+    "seq": 31
+  },
+  "chave_decisao": "dedupe:nao_execucao:ZRXUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
