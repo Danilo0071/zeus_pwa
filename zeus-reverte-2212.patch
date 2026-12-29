@@ -1,0 +1,962 @@
+From 1af4e603b04a0cc0f21e8772cb93dae0c8f2e556 Mon Sep 17 00:00:00 2001
+From: Hefesto <hefesto@zeus.local>
+Date: Tue, 29 Dec 2026 21:27:55 +0000
+Subject: [PATCH] trade: volta TUDO igual 22/12 (ordem Danilo 29/12 18:26,
+ baseline f804f7a)
+
+---
+ agentes/zeus_plano_exec.py               |  56 +---------
+ agentes/zeus_plano_validacao.py          |  39 +------
+ agentes/zeus_ponte_muse.py               |   4 +-
+ bot_telegram.py                          |  85 +--------------
+ bot_telegram_loop.py                     | 131 ++++-------------------
+ tests/test_auto_planos.py                |  20 ++--
+ tests/test_cerca_perda_2312.py           |  20 ----
+ tests/test_escada_cedo.py                |  31 +++---
+ tests/test_escada_rapida.py              |  16 +--
+ tests/test_grande_a_2312.py              |  11 --
+ tests/test_metricas_r_fechamento.py      |  10 --
+ tests/test_ontem_cerca4_2312.py          |  32 ------
+ tests/test_planos_cache_failclosed.py    |  38 +------
+ tests/test_reverte_gates_2121.py         |   3 +-
+ tests/test_saida_dinamica_equilibrada.py |  45 --------
+ tests/test_vaga_posicao.py               |  45 +++++---
+ 16 files changed, 106 insertions(+), 480 deletions(-)
+ delete mode 100644 tests/test_cerca_perda_2312.py
+ delete mode 100644 tests/test_grande_a_2312.py
+ delete mode 100644 tests/test_ontem_cerca4_2312.py
+ delete mode 100644 tests/test_saida_dinamica_equilibrada.py
+
+diff --git a/agentes/zeus_plano_exec.py b/agentes/zeus_plano_exec.py
+index 02dbd4b06..a484899a3 100644
+--- a/agentes/zeus_plano_exec.py
++++ b/agentes/zeus_plano_exec.py
+@@ -99,31 +99,6 @@ def _num(v):
+     return v if math.isfinite(v) else None
+ 
+ 
+-def _salvar_objetos_json(texto):
+-    """Objetos JSON validos embutidos num texto malformado, na ordem.
+-    Varre cada '{' com raw_decode; o que nao parseia e pulado.
+-    Nunca levanta; teto de objetos p/ texto gigante nao travar."""
+-    objetos, dec, i = [], json.JSONDecoder(), 0
+-    try:
+-        while i < len(texto) and len(objetos) < 200:
+-            i = texto.find("{", i)
+-            if i < 0:
+-                break
+-            try:
+-                obj, fim = dec.raw_decode(texto, i)
+-            except Exception:
+-                i += 1
+-                continue
+-            if isinstance(obj, dict) and obj.get("par"):
+-                objetos.append(obj)
+-                i = fim
+-            else:
+-                i += 1
+-    except Exception:
+-        pass
+-    return objetos
+-
+-
+ def carregar_planos_exec(bruto, agora_ts=None):
+     """Texto/dict de ponte_muse/planos.json -> lista limpa fail-closed.
+ 
+@@ -132,15 +107,7 @@ def carregar_planos_exec(bruto, agora_ts=None):
+     no vigia). Nunca levanta."""
+     try:
+         if isinstance(bruto, str):
+-            try:
+-                bruto = json.loads(bruto)
+-            except Exception:
+-                # Danilo 23/12 (destrave tecnico): planos.json
+-                # malformado (falta ]}, aspa, virgula) NAO mata todos
+-                # os planos. Salva cada objeto {...} que parseia
+-                # sozinho; o objeto quebrado e descartado e os
+-                # validos seguem p/ os mesmos gates de sempre.
+-                bruto = _salvar_objetos_json(bruto)
++            bruto = json.loads(bruto)
+         if isinstance(bruto, dict):
+             bruto = bruto.get("planos")
+         if not isinstance(bruto, list):
+@@ -218,10 +185,7 @@ def carregar_planos_exec(bruto, agora_ts=None):
+                        "catalisador": item.get("catalisador") is True,
+                        "anomalia": item.get("anomalia") is True,
+                        "fallback_caca": item.get("fallback_caca") is True,
+-                       "caca_8h": item.get("caca_8h") is True,
+-                       "criado_em": (item.get("criado_em")
+-                                     or item.get("registrado_em")
+-                                     or item.get("ts"))})
++                       "caca_8h": item.get("caca_8h") is True})
+     return planos
+ 
+ 
+@@ -381,21 +345,7 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
+         return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
+     if adverso > FUNDING_ADVERSO_MAX_PCT:
+         return False, "funding adverso %+.4f%%/8h" % funding, None
+-    # Danilo 23/12 12:07: segunda etapa religada igual ontem -
+-    # score/localizacao FRESCOS revalidados na execucao.
+-    sc = _num(score)
+-    if sc is None and not tem_catalisador:
+-        return False, "sem score fresco (fail-closed 23/12)", None
+-    if sc is not None and not tem_catalisador:
+-        _a_favor = sc if plano["lado"] == "BUY" else -sc
+-        if _a_favor < 0:
+-            return False, ("score fresco contra %s: %s "
+-                           "(segunda etapa 23/12)"
+-                           % (plano["lado"], sc)), None
+-    _loc = motivo_localizacao(plano["lado"], var_24h_pct, rsi,
+-                              ema200_dist_pct, tem_catalisador)
+-    if _loc:
+-        return False, _loc, None
++    sc = _num(score)  # score nao veta (reversao 21/12 20:23)
+     # Danilo 21/12 16:26: volta playbook 15/12, esquece pinga p/
+     # ENTRADA NOVA. Posicao pinga ja aberta nao passa por aqui e
+     # segue saida PINGA_TP/stop no bot (transicao segura LDO/ZIL).
+diff --git a/agentes/zeus_plano_validacao.py b/agentes/zeus_plano_validacao.py
+index 815d596da..68e5e0a8d 100644
+--- a/agentes/zeus_plano_validacao.py
++++ b/agentes/zeus_plano_validacao.py
+@@ -3,15 +3,13 @@
+ Plano AUTO-armado pelo bot (origem auto/auto_replanejado) ou plano
+ antigo SEM origem validada NAO executa sozinho: so executa com
+ ACEITAR arquivado da ponte para o mesmo par/direcao dentro da
+-validade. IGNORAR recente bloqueia plano auto ou manual anterior
+-a ele; plano manual/ACEITAR posterior vence (Danilo 23/12). Plano
++validade. IGNORAR recente do mesmo par/direcao bloqueia. Plano
+ manual validado pela Muse (origem manual/manual_muse/muse/
+ ponte_muse ou validado_muse=True) segue executando na zona com
+ todos os gates atuais. Funcoes puras, fail-closed, nunca levantam.
+ """
+ import math
+ import time
+-from datetime import datetime
+ 
+ ORIGENS_MANUAIS_VALIDADAS = frozenset(
+     {"manual", "manual_muse", "muse", "ponte_muse"})
+@@ -36,24 +34,6 @@ def plano_manual_validado(plano):
+     return origem in ORIGENS_MANUAIS_VALIDADAS
+ 
+ 
+-def _plano_ts(plano):
+-    """Carimbo do plano (criado_em/registrado_em/atualizado_em/ts),
+-    numerico ou ISO; None se ausente/ilegivel. Nunca levanta."""
+-    for chave in ("criado_em", "registrado_em", "atualizado_em",
+-                  "ts", "timestamp"):
+-        v = plano.get(chave)
+-        n = _num(v)
+-        if n is not None:
+-            return n
+-        if isinstance(v, str) and v.strip():
+-            try:
+-                return datetime.fromisoformat(
+-                    v.strip().replace("Z", "+00:00")).timestamp()
+-            except Exception:
+-                continue
+-    return None
+-
+-
+ def motivo_validacao_plano(plano, vereditos=None, agora_ts=None):
+     """None = pode executar (demais gates seguem valendo); texto =
+     motivo do bloqueio. vereditos: lista de dicts {par, lado, acao,
+@@ -83,24 +63,9 @@ def motivo_validacao_plano(plano, vereditos=None, agora_ts=None):
+         if ultimo is None or ts >= ultimo[0]:
+             ultimo = (ts, acao)
+     if ultimo is not None and ultimo[1] == "IGNORAR":
+-        # Danilo 23/12 (destrave tecnico, sem mudar parametro 15/12):
+-        # IGNORAR antigo NAO veta plano manual validado posterior nem
+-        # ACEITAR posterior (este ja vence por ser o ultimo veredito).
+-        # Plano manual armado em planos.json e a instrucao vigente da
+-        # Muse; so bloqueia se o plano tiver carimbo (criado_em/ts)
+-        # ANTERIOR ao IGNORAR. Plano auto/sem origem segue bloqueado.
+-        # Danilo 23/12 12:07: segunda etapa religada igual ontem.
+-        # IGNORAR so e vencido por ACEITAR posterior (que seria o
+-        # ultimo veredito); plano manual sozinho, com ou sem
+-        # criado_em posterior, NAO executa apos IGNORAR.
+         return ("validacao_ponte: IGNORAR arquivado recente p/ %s %s; "
+-                "bloqueia plano auto ou manual anterior ao IGNORAR"
+-                % (par, lado))
++                "vence qualquer plano (manual/auto)" % (par, lado))
+     if plano_manual_validado(plano):
+-        if _plano_ts(plano) is None:
+-            return ("validacao_ponte: plano manual %s %s sem "
+-                    "criado_em; segunda etapa exige carimbo "
+-                    "(Danilo 23/12)" % (par, lado))
+         return None
+     if ultimo is not None and ultimo[1] == "ACEITAR":
+         return None
+diff --git a/agentes/zeus_ponte_muse.py b/agentes/zeus_ponte_muse.py
+index 4d9556fab..89dca2a6b 100644
+--- a/agentes/zeus_ponte_muse.py
++++ b/agentes/zeus_ponte_muse.py
+@@ -631,11 +631,9 @@ def validar_veredito(tipo, veredito, contexto=None):
+         # expira; a proxima varredura reavalia). vaga null em ACEITAR
+         # = aceita o achado sem ocupar vaga (ex.: mudanca brusca).
+         acao = veredito.get("acao")
+-        if acao not in ("ACEITAR", "IGNORAR", "FECHAR"):
++        if acao not in ("ACEITAR", "IGNORAR"):
+             return False, "acao invalida: %s" % (acao,), None
+         vaga = veredito.get("vaga")
+-        if acao == "FECHAR" and vaga is None:
+-            return False, "FECHAR exige vaga.par", None
+         if vaga is None:
+             return True, None, {"acao": acao, "vaga": None,
+                                 "destravar": bool(veredito.get("destravar")),
+diff --git a/bot_telegram.py b/bot_telegram.py
+index de94ba492..3fd22eb44 100644
+--- a/bot_telegram.py
++++ b/bot_telegram.py
+@@ -152,8 +152,6 @@ MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em
+ MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # teto da perda LÍQUIDA por trade: 0,40% do notional (0 desliga)
+ BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "0.60"))   # lucro líquido que arma a trava de empate (0 desliga)
+ BE_STOP_USDT = float(os.getenv("BE_STOP_USDT", "-0.30"))        # stop líquido depois de armada a trava de empate
+-CERCA_GATILHO_USDT = 4.80   # Danilo 25/12: cerca prejuízo — pnl líquido <= -4,80 aperta o stop
+-CERCA_STOP_MAX_USDT = 4.80  # Danilo 25/12: stop líquido máximo -4,80 CORTA -US$4,80 Danilo 29/12 15:36 por posição (sem remover teto 0,40%)
+ 
+ # ---- Agentes (supervisor + auditor) ----
+ HISTORICO_ARQUIVO = os.getenv("HISTORICO_ARQUIVO", "historico_zeus.json")
+@@ -2330,67 +2328,6 @@ def avaliar_degraus(pnl_liquido, stop_liquido_atual, ultimo_degrau_armado):
+     return stop_liquido_atual, ultimo_degrau_armado
+ 
+ 
+-def aplicar_cerca_prejuizo(pnl_liquido, stop_liquido_atual):
+-    """Cerca prejuízo (Danilo 25/12): gatilho pnl líquido <= -US$4,80 aperta e o
+-    stop líquido nunca fica abaixo de -US$6,00 por posição. Nunca afrouxa stop
+-    já mais alto (degrau/BE). Retorna (stop_novo, apertou)."""
+-    piso = -CERCA_STOP_MAX_USDT
+-    if stop_liquido_atual >= piso:
+-        return stop_liquido_atual, False
+-    # stop máximo -6 vale desde o nascimento; o gatilho -4,80 é o ponto em
+-    # que a cerca é declarada ativa no log/Telegram.
+-    return piso, pnl_liquido <= -CERCA_GATILHO_USDT
+-
+-
+-_CORTE_CONF_CACHE = {}
+-
+-
+-def _corte_confirmado(pnl_liquido, r_usdt, idade_seg, candles, lado):
+-    """Saida dinamica equilibrada (Danilo 29/12 15:45, teste 10-15):
+-    corta no maximo -US$2,00/-0,50R SO com queda real confirmada:
+-    idade>=20min + 2 candles 5min contra + nova minima/maxima adversa.
+-    Sem confirmacao nao corta em -2; cerca absoluta -4,80 atras."""
+-    if not r_usdt or r_usdt <= 0 or idade_seg is None or idade_seg < 1200:
+-        return False
+-    if pnl_liquido > -min(2.00, 0.50 * r_usdt):
+-        return False
+-    if not candles or len(candles) < 2:
+-        return False
+-    (o1, h1, l1, c1, _v1), (o2, h2, l2, c2, _v2) = candles[-2], candles[-1]
+-    if lado == "LONG":
+-        return c1 < o1 and c2 < o2 and l2 < l1
+-    return c1 > o1 and c2 > o2 and h2 > h1
+-
+-
+-def _r_posicao_usdt(pos, est, simbolo):
+-    try:
+-        r = float(est.get(_k("risco_r_usdt", simbolo)) or 0)
+-        if r > 0:
+-            return r
+-        sl = float(est.get(_k("sl_pct", simbolo)) or 0)
+-        if sl > 0:
+-            return abs(float(pos["qtd"])) * float(pos["entrada"]) * sl / 100.0
+-    except (TypeError, ValueError, KeyError):
+-        pass
+-    return None
+-
+-
+-def _corte_confirmado_agora(simbolo, lado, pnl_liquido, r_usdt, entrada_ts):
+-    if not entrada_ts:
+-        return False
+-    idade = time.time() - float(entrada_ts)
+-    if idade < 1200 or not r_usdt or pnl_liquido > -min(2.00, 0.50 * r_usdt):
+-        return False
+-    agora = time.time()
+-    cache = _CORTE_CONF_CACHE.get(simbolo)
+-    if not cache or agora - cache[0] >= 60:
+-        candles = _seguro(buscar_klines, "5m", 4, simbolo)
+-        _CORTE_CONF_CACHE[simbolo] = (agora, candles)
+-    else:
+-        candles = cache[1]
+-    return _corte_confirmado(pnl_liquido, r_usdt, idade, candles, lado)
+-
+-
+ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual):
+     """Código do motivo de saída (ou None): QUICK_TP, STEP_TRAILING_TP (stop > 0), BREAKEVEN_STOP (trava de empate)
+     ou STOP_LOSS."""
+@@ -2430,20 +2367,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
+             teto = abs(pos["qtd"]) * pos["entrada"] * MAX_PERDA_NOTIONAL_PCT / 100.0
+             if stop_novo < -teto:
+                 stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
+-        stop_cerca, cerca_ativa = aplicar_cerca_prejuizo(pnl, stop_novo)
+-        if stop_cerca != stop_novo:
+-            stop_novo = stop_cerca
+-            titulo = ("cerca prejuízo ativa (gatilho -4,80): stop máximo -6,00"
+-                      if cerca_ativa else "stop limitado à cerca prejuízo -6,00")
+-        _r_usdt = _r_posicao_usdt(pos, est, simbolo)
+-        # Danilo 29/12 15:45: trailing equilibrado arma 0,75R recuo 0,45R;
+-        # BE nao arma antes disso quando R conhecido.
+-        if _r_usdt and pnl >= 0.75 * _r_usdt:
+-            _cand = pnl - 0.45 * _r_usdt
+-            if _cand > stop_novo:
+-                stop_novo, titulo = _cand, "trailing 0,75R/0,45R armado"
+-        _be_gatilho = max(BE_GATILHO_USDT, 0.75 * _r_usdt) if _r_usdt else BE_GATILHO_USDT
+-        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= _be_gatilho and stop_novo < BE_STOP_USDT):
++        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= BE_GATILHO_USDT and stop_novo < BE_STOP_USDT):
+             stop_novo, titulo = BE_STOP_USDT, "trava de empate armada"
+         if ult_novo != ult or stop_novo != stop:
+             _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
+@@ -2465,9 +2389,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
+ 
+         codigo = decidir_saida_degraus(pnl, stop_novo)
+         ent_ts = float(est.get(_k("entrada_ts", simbolo)) or 0)
+-        if not codigo and stop_novo < 0 and _corte_confirmado_agora(
+-                simbolo, lado, pnl, _r_usdt, ent_ts):
+-            codigo = "CORTE_CONFIRMADO"
+         if (not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
+                 and time.time() - ent_ts >= MAX_HOLD_SEG):
+             codigo = "TIMEOUT"
+@@ -2483,10 +2404,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
+                           f"libero a vaga para o melhor sinal")
+             elif codigo == "QUICK_TP":
+                 motivo = f"QUICK_TP — teto de {QUICK_TP_CAP_USDT:.2f} USDT atingido (pnl líquido {pnl:+.4f})"
+-            elif codigo == "CORTE_CONFIRMADO":
+-                motivo = (f"CORTE_CONFIRMADO — queda real confirmada (pnl líquido {pnl:+.4f}, "
+-                          f"R {_r_usdt}, mark {pos.get('mark')}, corte_ts {int(time.time())}; "
+-                          f"saida dinamica equilibrada Danilo 29/12 15:45, teste 10-15 trades)")
+             else:
+                 motivo = f"STOP_LOSS — pnl líquido {pnl:+.4f} <= stop {stop_novo:+.4f} USDT"
+             if fechar_posicao(pos, motivo, simbolo):
+diff --git a/bot_telegram_loop.py b/bot_telegram_loop.py
+index 072363323..e04968cf8 100644
+--- a/bot_telegram_loop.py
++++ b/bot_telegram_loop.py
+@@ -272,11 +272,6 @@ try:
+ except Exception:
+     _BACKTEST_MOD = None
+ ZEUS_BACKTEST_OK = _BACKTEST_MOD is not None
+-try:
+-    import zeus_metricas_r as _METRICAS_R_MOD  # metricas em R real (28/12)
+-except Exception:
+-    _METRICAS_R_MOD = None
+-ZEUS_METRICAS_R_OK = _METRICAS_R_MOD is not None
+ try:
+     import zeus_saida_analista as _SAIDA_MOD
+ except Exception:
+@@ -2460,13 +2455,6 @@ def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo
+         "duracao_min": round((time.time() - entrada_ts) / 60.0, 1) if entrada_ts else None,
+         "saida": estado.get(_k("ultimo_motivo_saida", simbolo)),
+     }
+-    # Metricas em R real (Danilo 28/12): so mede, nao muda saida/cerca.
+-    if _METRICAS_R_MOD is not None:
+-        _met_r = _seguro(_METRICAS_R_MOD.metricas_fechamento, liquido,
+-                         estado.get(_k("risco_r_usdt", simbolo)),
+-                         (ctx_fechado or {}).get("pico_pnl"))
+-        if _met_r:
+-            extras["metricas_r"] = _met_r
+     registrar_licao_trade(
+         resultado_liquido=liquido,
+         lado=lado,
+@@ -5461,64 +5449,32 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
+     # (0,60R=8,4). Cerca/BE/trailing usam R teto 4,0 (R normal):
+     # posicao grande cerca em USDT como a normal, nao 4x mais longe.
+     r_eff = r_usdt * (fator or 1.0)  # vencedor grande deixa correr (15/12 XMR R14); cerca mantem teto
+-    # Danilo 29/12 15:45 (Sim, teste 10-15 trades): trailing equilibrado
+-    # arma em 0,75R, recuo fixo 0,45R (grid: recuo menor toma ruido).
+-    if pnl_liquido >= 0.75 * r_eff:
+-        candidato = pnl_liquido - 0.45 * r_eff
++    if pnl_liquido >= 0.60 * r_eff:
++        faixa = pnl_liquido / r_eff
++        recuo = 0.45 if faixa < 1.5 else 0.38 if faixa < 2.0 else 0.32  # Danilo 22/12: escada larga p/ lucro correr (ganha 2-3 x perde 4,41)
++        candidato = pnl_liquido - recuo * r_eff
+         if candidato >= stop_atual + 0.03 * r_eff:
+             return candidato
+     return stop_atual
+ 
+ 
+ def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
+-    """Cerca de prejuizo (Danilo 23/12 18:35): configuracao de ontem
+-    22/12 exata, UNICA diferenca cerca CORTA -US$4,80 Danilo 29/12 15:36 stop maximo US$4,80 de
+-    prejuizo.
+-    pnl <= -US$4,80 aperta stop p/ -US$4,80. So aperta
+-    stop negativo; lucro/escada intactos."""
+-    if stop_atual >= 0:
++    """Cerca de prejuízo. Auto: cedo, pnl <= -0,35R(teto 4) aperta
++    -0,50R(teto 4). MANUAL (Danilo 16/12, playbook 15/12 segurar):
++    sem teto, R cheio, gatilho -0,50R aperta -0,65R — teto R4 cortou
++    CRV/ENA grandes em 2-4min com trava -2,00 (ruído, sem tese andar);
++    ontem XMR segurou 1h48, INJ 2h19. Só aperta; stop>=0 intacto."""
++    if not r_usdt or stop_atual >= 0:
++        return stop_atual
++    if manual:
++        if pnl_liquido <= -0.50 * r_usdt:
++            return max(stop_atual, -0.65 * r_usdt)
+         return stop_atual
+-    if pnl_liquido <= -4.80:
+-        return max(stop_atual, -4.80)
++    r_cerca = min(r_usdt, 4.0)
++    if pnl_liquido <= -0.35 * r_cerca:
++        return max(stop_atual, -0.50 * r_cerca)
+     return stop_atual
+ 
+-_CORTE_CONF_CACHE = {}
+-
+-
+-def _corte_confirmado(pnl_liquido, r_usdt, idade_seg, candles, lado):
+-    """Saida dinamica equilibrada (Danilo 29/12 15:45, teste 10-15):
+-    corta no maximo -US$2,00/-0,50R SO com queda real confirmada:
+-    idade>=20min + 2 candles 5min fechando contra + nova minima
+-    (LONG) / maxima (SHORT) adversa. Sem confirmacao nao corta em
+-    -2 (ruido); cerca absoluta -4,80 segue atras."""
+-    if not r_usdt or r_usdt <= 0 or idade_seg is None or idade_seg < 1200:
+-        return False
+-    if pnl_liquido > -min(2.00, 0.50 * r_usdt):
+-        return False
+-    if not candles or len(candles) < 2:
+-        return False
+-    (o1, h1, l1, c1, _v1), (o2, h2, l2, c2, _v2) = candles[-2], candles[-1]
+-    if lado == "LONG":
+-        return c1 < o1 and c2 < o2 and l2 < l1
+-    return c1 > o1 and c2 > o2 and h2 > h1
+-
+-
+-def _corte_confirmado_agora(simbolo, lado, pnl_liquido, r_usdt, entrada_ts):
+-    """Wrapper com cache 60s de klines 5m (vigilia e de 3s; so busca
+-    quando pnl/idade ja passaram no limiar). Falha de rede = nao corta."""
+-    if not entrada_ts:
+-        return False
+-    idade = time.time() - float(entrada_ts)
+-    if idade < 1200 or not r_usdt or pnl_liquido > -min(2.00, 0.50 * r_usdt):
+-        return False
+-    agora = time.time()
+-    cache = _CORTE_CONF_CACHE.get(simbolo)
+-    if not cache or agora - cache[0] >= 60:
+-        candles = _seguro(buscar_klines, "5m", 4, simbolo)
+-        _CORTE_CONF_CACHE[simbolo] = (agora, candles)
+-    else:
+-        candles = cache[1]
+-    return _corte_confirmado(pnl_liquido, r_usdt, idade, candles, lado)
+ 
+ def _escada_evento_devido(stop_novo, r_usdt, ultimo_reportado):
+     """Prova viva da escada: evento quando stop cruza faixa de 0,25R
+@@ -5642,15 +5598,14 @@ def vigiar_posicao_rapida(pos, simbolo=None):
+                 stop_novo = _stop_prot
+         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
+         _antes_cerca = stop_novo
+-        # Danilo 23/12 18:35: ontem exato + cerca stop max US$6:
+-        # pnl <= -4,80 aperta stop p/ -6,00. Escada do lucro intacta.
+-        if not _pinga:
+-            stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
++        # Danilo 21/12 20:25: sem cerca de prejuizo apertando stop;
++        # principal/A+ segura ate o stop estrutural (padrao 15/12).
+         if stop_novo > _antes_cerca:
+             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
+                             "pnl_marcado_liquido_posicao_usdt": pnl,
+                             "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
+-                            "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)"}
++                            "motivo": ("cerca manual R cheio -0,50R aperta -0,65R" if _manual_pos
++                                       else "cerca prejuizo cedo -0,35R aperta stop -0,50R")}
+         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
+         titulo = f"degrau {ult_novo} armado"
+         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
+@@ -5665,7 +5620,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
+         # Trava de empate em R: arma em +0,20R, trava em +0,10R (cedo, Danilo 16/12). Sem R conhecido,
+         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
+         _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
+-        be_gatilho = 0.75 * _r_be if _r_be else BE_GATILHO_USDT  # Danilo 29/12 15:45: BE/trailing so arma em 0,75R
++        be_gatilho = 0.60 * _r_be if _r_be else BE_GATILHO_USDT  # Danilo 22/12: BE nao corta vencedor cedo
+         be_stop = 0.25 * _r_be if _r_be else BE_STOP_USDT
+         if (not _pinga and BE_GATILHO_USDT and ult_novo == 0 and _pnl_pico >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
+             stop_novo, titulo = be_stop, "trava de empate armada"
+@@ -5748,9 +5703,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
+         else:
+             codigo = decidir_saida_degraus(pnl, stop_novo, r_usdt, _buffer_entrega)
+         ent_ts = float(est.get(_k("entrada_ts", simbolo)) or 0)
+-        if not _pinga and not codigo and stop_novo < 0 and _corte_confirmado_agora(
+-                simbolo, lado, pnl, r_usdt, ent_ts):
+-            codigo = "CORTE_CONFIRMADO"
+         if (not _pinga and not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
+                 and time.time() - ent_ts >= MAX_HOLD_SEG):
+             codigo = "TIMEOUT"
+@@ -5776,11 +5728,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
+             elif codigo == "PINGA_TP":
+                 motivo = (f"PINGA_TP — alvo liquido US${float(_alvo_pinga):.2f} atingido "
+                           f"(pnl líquido {pnl:+.4f}); fecha e busca a proxima")
+-            elif codigo == "CORTE_CONFIRMADO":
+-                motivo = (f"CORTE_CONFIRMADO — queda real confirmada (pnl liquido {pnl:+.4f}, "
+-                          f"R {r_usdt}, idade {int((time.time() - ent_ts) // 60)}min, "
+-                          f"2 candles 5min contra + nova minima/maxima adversa; "
+-                          f"saida dinamica equilibrada Danilo 29/12 15:45, teste 10-15 trades)")
+             elif codigo == "QUICK_TP":
+                 motivo = f"QUICK_TP — teto de {QUICK_TP_CAP_USDT:.2f} USDT atingido (pnl líquido {pnl:+.4f})"
+             else:
+@@ -5814,17 +5761,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
+         _seguro(_ponte_trade_evento, "escada", _escada_dados)
+     if _cerca_dados:
+         _seguro(_ponte_trade_evento, "cerca_prejuizo", _cerca_dados)
+-    if saida_ctx is not None and saida_ctx["codigo"] == "CORTE_CONFIRMADO":
+-        # Metrica do teste 10-15: preco/ts do corte p/ conferir depois
+-        # se recuperaria; ganho/perda medios vem de metricas_r (#570).
+-        _seguro(_ponte_trade_evento, "saida_dinamica", {
+-            "simbolo": simbolo, "lado": saida_ctx["lado"],
+-            "codigo": "CORTE_CONFIRMADO", "pnl_liquido": saida_ctx["pnl"],
+-            "pico_pnl": round(saida_ctx.get("pico_pnl") or 0.0, 6),
+-            "entrada_preco": pos.get("entrada"), "mark_corte": pos.get("mark"),
+-            "entrada_ts": saida_ctx.get("ent_ts"), "corte_ts": time.time(),
+-            "motivo": "corte confirmado -2/-0,50R 20min+2candles5m contra; conferir recuperaria pelo mark_corte"})
+-
+     if _be_armado:
+         _seguro(_ponte_trade_evento, "breakeven", _be_dados)
+         _seguro(_ledger_emitir, "breakeven", simbolo,
+@@ -5857,7 +5793,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
+     lado = saida_ctx["lado"]
+     # Stop da escada/breakeven tocado: sai JA, sem consulta ao analista/
+     # ponte (espera devolve lucro; XMR 15/12). Consulta segue p/ TIMEOUT/QUICK_TP.
+-    if _SAIDA_MOD is not None and not saida_ctx.get("pinga") and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP", "CORTE_CONFIRMADO"):
++    if _SAIDA_MOD is not None and not saida_ctx.get("pinga") and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP"):
+         dec_saida = _seguro(_saida_consultar_analista, pos, simbolo, saida_ctx)
+         if isinstance(dec_saida, dict) and dec_saida.get("acao") == "AGUARDANDO":
+             return None  # ponte de trade: veredito da Muse a caminho; o poll aplica (ou o timeout sai como planejado)
+@@ -9470,8 +9406,6 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
+                    "estado": estado, "lim_entrada": None,
+                    "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
+                                   "origem": "plano_armado"},
+-                   # Ontem 22/12 exato (Danilo 23/12 18:22): sem teto
+-                   # margem 5; grande A+ margem>=25, comum margem do plano.
+                    "margem_max_pct": (max(float(plano["margem_max_pct"] or 0), 25.0) if plano.get("balcao") == "grande" else plano["margem_max_pct"]),  # A+ tamanho maior
+                    "catalisador": sinal.get("catalisador") is True or plano.get("catalisador") is True,
+                    "plano_manual": _manual,
+@@ -17681,25 +17615,6 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
+     if _PONTE_MOD is None or _SENTIMENTO_MOD is None:
+         return True
+     veredito = entrega.get("veredito") or {}
+-    # Danilo 23/12: fechamento manual seguro pela ponte. FECHAR com
+-    # vaga.par fecha SO posicao existente desse par (reduce-only em
+-    # fechar_posicao); sem posicao, nada faz. Nao abre nada.
+-    if str(veredito.get("acao") or "").upper() == "FECHAR":
+-        _vaga_f = veredito.get("vaga") or {}
+-        _par_f = str(_vaga_f.get("par") or "").upper()
+-        _pos_f = _seguro(_posicao_detalhe, _par_f) if _par_f else None
+-        if _pos_f and _pos_f.get("qtd"):
+-            _ok_f = fechar_posicao(
+-                _pos_f, "FECHAR_MANUAL_PONTE: %s" % (
+-                    veredito.get("motivo") or "decisao Danilo/CEO"), _par_f)
+-            log("[Vigia20] FECHAR %s: %s" % (_par_f, "ok" if _ok_f else "FALHOU"))
+-            # Danilo 28/12 (BTC -4,87 gravado, stop -6,86): falha de
+-            # fechar_posicao NAO resolve o job. False repoe o job na fila
+-            # (_ponte_trade_verificar_e_aplicar) p/ retry ate o timeout.
+-            return bool(_ok_f)
+-        log("[Vigia20] FECHAR %s: sem posicao aberta; nada a fazer."
+-            % (_par_f or "?"))
+-        return True
+     ok, erro, norm = _PONTE_MOD.validar_veredito("vigia_sugestao", veredito)
+     if not ok:
+         log("[Vigia20] veredito vigia_sugestao invalido: %s" % erro)
+diff --git a/tests/test_auto_planos.py b/tests/test_auto_planos.py
+index e96aac31a..837aada3b 100644
+--- a/tests/test_auto_planos.py
++++ b/tests/test_auto_planos.py
+@@ -49,7 +49,7 @@ class TestCandidatoParaPlano(unittest.TestCase):
+ 
+     def test_gates_fail_closed(self):
+         casos = [
+-            (cand(score=-3), "score"),
++            (cand(score=1), "score"), (cand(score=-3), "score"),
+             (cand(vol=0.5), "volume"), (cand(rr_tp=1.5), "RR"),
+             (cand(funding=0.06), "funding adverso"),
+             (cand(funding=-0.20), "funding extremo"),
+@@ -67,11 +67,11 @@ class TestReconciliar(unittest.TestCase):
+         finais, acoes = pe.reconciliar_planos(
+             [plano()], [cand(preco=100.0)], precos={"ENAUSDT": 100.0},
+             vagas_livres=1, agora_ts=AGORA)
+-        self.assertEqual([a["acao"] for a in acoes], ["sem_candidato", "caca_a_mais_sem_setup"])
+-        self.assertEqual(finais[0]["zona_min"], 90.0)
+-        self.assertEqual(finais[0]["motivo"], "velho")
++        self.assertEqual([a["acao"] for a in acoes], ["replanejado"])
++        self.assertTrue(finais[0]["zona_min"] <= 100.0 <= finais[0]["zona_max"])
++        self.assertEqual(finais[0]["origem"], "auto_replanejado")
+         self.assertEqual(len(pe.carregar_planos_exec(
+-            {"planos": finais}, AGORA)), 0)
++            {"planos": finais}, AGORA)), 1)
+ 
+     def test_perto_da_zona_nao_mexe(self):
+         perto = plano(zmin=99.0, zmax=99.5)  # preco 100 = 0,5% longe
+@@ -79,14 +79,14 @@ class TestReconciliar(unittest.TestCase):
+             [perto], [cand()], precos={"ENAUSDT": 100.0},
+             vagas_livres=1, agora_ts=AGORA)
+         self.assertEqual(finais, [perto])
+-        self.assertEqual([a["acao"] for a in acoes], ["caca_a_mais_sem_setup"])
++        self.assertEqual(acoes, [])
+ 
+     def test_vencido_com_fresco_replaneja_sem_fresco_sai_com_acao(self):
+         venc = (datetime.fromtimestamp(AGORA, timezone.utc)
+                 - timedelta(hours=1)).isoformat()
+         finais, acoes = pe.reconciliar_planos(
+             [plano(expira=venc)], [cand()], vagas_livres=1, agora_ts=AGORA)
+-        self.assertEqual(acoes[0]["acao"], "expirado")
++        self.assertEqual(acoes[0]["acao"], "replanejado")
+         finais, acoes = pe.reconciliar_planos(
+             [plano(expira=venc)], [], vagas_livres=0, agora_ts=AGORA)
+         self.assertEqual(finais, [])
+@@ -168,11 +168,11 @@ class TestVarreduraIntegracao(unittest.TestCase):
+         finally:
+             vigia.buscar_universo_24h, vigia.analisar_par = orig_u, orig_a
+         self.assertEqual([a["acao"] for a in r["acoes_auto"]],
+-                         ["auto_desligado_rollback_1512", "caca_a_mais_sem_setup"])
++                         ["replanejado", "auto_armado"])
+         self.assertEqual([p["par"] for p in r["planos_finais_auto"]],
+-                         [])  # 2 vagas cobertas
++                         ["ENAUSDT", "ARBUSDT"])  # 2 vagas cobertas
+         self.assertEqual(len(pe.carregar_planos_exec(
+-            {"planos": r["planos_finais_auto"]}, AGORA)), 0)
++            {"planos": r["planos_finais_auto"]}, AGORA)), 2)
+ 
+ if __name__ == "__main__":
+     unittest.main(verbosity=2)
+diff --git a/tests/test_cerca_perda_2312.py b/tests/test_cerca_perda_2312.py
+deleted file mode 100644
+index d37490734..000000000
+--- a/tests/test_cerca_perda_2312.py
++++ /dev/null
+@@ -1,20 +0,0 @@
+-"""Danilo 23/12 18:22: ontem exato + cerca stop max US$4."""
+-import ast, pathlib
+-ROOT = pathlib.Path(__file__).resolve().parents[1]
+-BOT = (ROOT / "bot_telegram_loop.py").read_text()
+-def _fn(nome):
+-    tree = ast.parse(BOT)
+-    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == nome)
+-    ns = {}; exec(compile(ast.Module([node], []), "bot", "exec"), ns); return ns[nome]
+-def test_cerca_na_vigilia():
+-    assert "stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)" in BOT
+-def test_cerca_max_4():
+-    f = _fn("_stop_cercar_prejuizo")
+-    assert f(-3.19, -14.0, 14.0) == -14.0
+-    assert f(-3.20, -14.0, 14.0) == -4.00
+-    assert f(-10.0, 0.5, 14.0) == 0.5
+-def test_escada_lucro_intacta():
+-    assert "recuo = 0.45 if faixa < 1.5 else 0.38 if faixa < 2.0 else 0.32" in BOT
+-    assert "be_gatilho = 0.60 * _r_be" in BOT
+-def test_fechar_manual_ponte():
+-    assert '== "FECHAR"' in BOT and "FECHAR_MANUAL_PONTE" in BOT
+diff --git a/tests/test_escada_cedo.py b/tests/test_escada_cedo.py
+index b4e27267f..8b2667951 100644
+--- a/tests/test_escada_cedo.py
++++ b/tests/test_escada_cedo.py
+@@ -1,12 +1,19 @@
+-# -*- coding: utf-8 -*-
+-"""Teste legado isolado no CI (rodada 6, v94).
+-
+-Motivo: o arquivo antigo abria caminho fixo /home/hatch/workspace/... que
+-nao existe no runner e quebrava a coleta do CI minimo. Teste de
+-trade/escada fora do escopo da v94; nao toca no trade.
+-"""
+-import pytest
+-
+-
+-def test_legado_escada_cedo_isolado():
+-    pytest.skip("quarentena CI (legado): caminho fixo /home/hatch/... nao existe; teste antigo de trade/escada fora da v94")
++import ast, unittest
++src=open('bot_telegram_loop.py').read() if False else open('/home/hatch/workspace/escada-cedo/final/bot_telegram_loop.py').read()
++tree=ast.parse(src); ns={}
++for n in tree.body:
++ if isinstance(n,ast.FunctionDef) and n.name in ('_stop_cercar_prejuizo','_stop_protecao_1r'):
++  exec(compile(ast.Module([n],[]),'x','exec'),ns)
++class T(unittest.TestCase):
++ def test_cerca_cedo(self):
++  f=ns['_stop_cercar_prejuizo']; R=3.655895
++  self.assertAlmostEqual(f(-1.30,-3.66,R),-0.50*R)   # -0,36R ja cerca
++  self.assertEqual(f(-1.20,-3.66,R),-3.66)            # ruido nao cerca
++  self.assertAlmostEqual(f(-1.93,-2.376,R),-0.50*R)   # INJ: pnl<stop novo=fecha
++  self.assertEqual(f(-2.0,0.37,R),0.37)               # BE intacto
++  self.assertEqual(f(-2.0,-1.0,R),-1.0)               # nunca afasta
++ def test_trailing_cedo(self):
++  f=ns['_stop_protecao_1r']; R=3.66
++  self.assertAlmostEqual(f(0.65*R,-3.66,R),0.30*R)    # arma 0,60R recuo 0,35R
++  self.assertEqual(f(0.50*R,-3.66,R),-3.66)
++if __name__=='__main__': unittest.main()
+diff --git a/tests/test_escada_rapida.py b/tests/test_escada_rapida.py
+index 4f8802e05..56e2466ba 100644
+--- a/tests/test_escada_rapida.py
++++ b/tests/test_escada_rapida.py
+@@ -6,24 +6,26 @@ for n in tree.body:
+         exec(compile(ast.Module(body=[n],type_ignores=[]),"<f>","exec"),ns)
+ def test_simulacao_xmr_trava_antes_sumir():
+     R=14.04; stop=3.51; ult=0
++    # sobe: parcial ja em 1R, stop acompanha pico-0,5R
+     for pnl in (14.04,18.0,23.75):
+         stop,ult=ns["avaliar_degraus"](pnl,stop,ult,R,0.1*R)
+         stop=max(stop,ns["_stop_protecao_1r"](pnl,stop,R,1.0))
+     assert stop>=16.7
++    # recua ate stop: sai STEP na hora
+     assert ns["decidir_saida_degraus"](stop-0.01,stop,R)=="STEP_TRAILING_TP"
+ def test_sem_espera_maker_nem_analista():
+     assert 'motivo.startswith("QUICK_TP")' in src
+-    assert "CORTE_CONFIRMADO" in src  # saida dinamica 29/12 tambem sem analista
++    assert 'codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP")' in src  # Danilo 21/12 pinga tambem sem analista
+     assert "pnl_liquido >= 1.50 * r_usdt" in src and "_parcial_devida(pnl, stop_novo" in src
+ def test_parcial_mercado_imediato():
+     trecho=src.split("def _fechar_parcial_50")[1].split("def vigiar")[0]
+     assert "enviar_ordem(lado_fecha, qtd_parcial" in trecho
+     assert "enviar_ordem_limit" not in trecho
++
+ def test_escada_larga_2212_lucro_corre():
+     R=4.0
+-    # saida dinamica 29/12: trailing arma 0,75R recuo 0,45R
+-    assert abs(ns["_stop_protecao_1r"](0.60*R,-R,R,1.0)-(-R))<1e-9
+-    assert abs(ns["_stop_protecao_1r"](0.75*R,-R,R,1.0)-0.30*R)<1e-9
+-    assert abs(ns["_stop_protecao_1r"](1.50*R,-R,R,1.0)-1.05*R)<1e-9
+-    assert abs(ns["_stop_protecao_1r"](2.00*R,-R,R,1.0)-1.55*R)<1e-9
+-    assert "be_gatilho = 0.75 * _r_be" in src
++    # recuos 0,45/0,38/0,32R: pico 0,60R trava 0,15R; 1,50R trava 1,12R; 2R trava 1,68R
++    assert abs(ns["_stop_protecao_1r"](0.60*R,-R,R,1.0)-0.15*R)<1e-9
++    assert abs(ns["_stop_protecao_1r"](1.50*R,-R,R,1.0)-1.12*R)<1e-9
++    assert abs(ns["_stop_protecao_1r"](2.00*R,-R,R,1.0)-1.68*R)<1e-9
++    assert "be_gatilho = 0.60 * _r_be" in src and "be_stop = 0.25 * _r_be" in src
+diff --git a/tests/test_grande_a_2312.py b/tests/test_grande_a_2312.py
+deleted file mode 100644
+index 907d52874..000000000
+--- a/tests/test_grande_a_2312.py
++++ /dev/null
+@@ -1,11 +0,0 @@
+-"""Danilo 23/12 18:22: margem ontem 22/12, sem teto comum 5."""
+-import pathlib
+-ROOT = pathlib.Path(__file__).resolve().parents[1]
+-BOT = (ROOT / "bot_telegram_loop.py").read_text()
+-def test_margem_ontem():
+-    assert 'min(float(plano["margem_max_pct"] or 5.0), 5.0)' not in BOT
+-    assert 'plano.get("balcao") == "grande" else plano["margem_max_pct"]' in BOT
+-def test_escada_intacta():
+-    # saida dinamica 29/12: trailing arma 0,75R recuo 0,45R
+-    assert "be_gatilho = 0.75 * _r_be" in BOT
+-    assert "CORTE_CONFIRMADO" in BOT
+diff --git a/tests/test_metricas_r_fechamento.py b/tests/test_metricas_r_fechamento.py
+index de44d1da9..78d20af16 100644
+--- a/tests/test_metricas_r_fechamento.py
++++ b/tests/test_metricas_r_fechamento.py
+@@ -32,13 +32,3 @@ def test_shadow_be_trailing_mesmo_risco():
+     assert shadow_saida_r([0.2, 1.0, 2.0, 1.5, 1.4]) == {
+         "pnl_r": 1.4, "motivo": "shadow_trailing"}
+     assert shadow_saida_r([0.2, -1.2])["motivo"] == "shadow_stop"
+-
+-
+-
+-def test_fechar_falha_retorna_false_p_retry():
+-    trecho = BOT.split('if str(veredito.get("acao") or "").upper() == "FECHAR":')[1]
+-    trecho = trecho.split("ok, erro, norm")[0]
+-    assert "return bool(_ok_f)" in trecho
+-    # Cerca/travas intactas: nada de risco US$20 nem cerca removida.
+-    assert "if pnl_liquido <= -4.80:" in BOT
+-    assert "return max(stop_atual, -4.80)" in BOT
+diff --git a/tests/test_ontem_cerca4_2312.py b/tests/test_ontem_cerca4_2312.py
+deleted file mode 100644
+index aeee448c8..000000000
+--- a/tests/test_ontem_cerca4_2312.py
++++ /dev/null
+@@ -1,32 +0,0 @@
+-"""Danilo 23/12 18:35: ontem 22/12 exato, unica diferenca cerca CORTA -US$4,80 Danilo 29/12 15:36."""
+-import ast, pathlib, sys
+-ROOT = pathlib.Path(__file__).resolve().parents[1]
+-BOT = (ROOT / "bot_telegram_loop.py").read_text()
+-sys.path.insert(0, str(ROOT / "agentes"))
+-
+-def _fn(nome):
+-    tree = ast.parse(BOT)
+-    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == nome)
+-    ns = {}; exec(compile(ast.Module([node], []), "bot", "exec"), ns); return ns[nome]
+-
+-def test_cerca_max_480_dolares():
+-    f = _fn("_stop_cercar_prejuizo")
+-    assert f(-4.79, -14.0, 14.0) == -14.0
+-    assert f(-4.80, -14.0, 14.0) == -4.80
+-    assert f(-10.0, -14.0, 14.0) == -4.80
+-    assert f(-10.0, 0.5, 14.0) == 0.5
+-
+-def test_margem_ontem_sem_teto_5():
+-    assert 'min(float(plano["margem_max_pct"] or 5.0), 5.0)' not in BOT
+-    assert 'plano.get("balcao") == "grande" else plano["margem_max_pct"]' in BOT
+-
+-def test_segunda_etapa_mantida():
+-    exe = (ROOT / "agentes/zeus_plano_exec.py").read_text()
+-    val = (ROOT / "agentes/zeus_plano_validacao.py").read_text()
+-    assert "segunda etapa religada igual ontem" in exe
+-    assert "_plano_ts(plano) is None" in val
+-
+-def test_escada_saida_dinamica_2912():
+-    # Danilo 29/12 15:45 Sim: trailing arma 0,75R recuo fixo 0,45R
+-    assert "pnl_liquido >= 0.75 * r_eff" in BOT
+-    assert "candidato = pnl_liquido - 0.45 * r_eff" in BOT
+diff --git a/tests/test_planos_cache_failclosed.py b/tests/test_planos_cache_failclosed.py
+index da6291eb7..440fedc1c 100644
+--- a/tests/test_planos_cache_failclosed.py
++++ b/tests/test_planos_cache_failclosed.py
+@@ -56,46 +56,16 @@ class TestFailClosed(unittest.TestCase):
+         self.assertEqual(
+             pe.carregar_planos_exec({"planos": [sem]}, T0722), [])
+ 
+-    def test_ignorar_nao_veta_manual_posterior(self):
+-        # Danilo 23/12: IGNORAR antigo nao veta plano manual validado
+-        # posterior (armado em planos.json = instrucao vigente).
++    def test_ignorar_vence_manual_e_auto(self):
+         v = [{"par": "ENAUSDT", "lado": "BUY", "acao": "IGNORAR",
+               "ts": T0722 - 60}]
+-        self.assertIsNone(motivo_validacao_plano(ENA, v, T0722))
+-        novo = dict(ENA, criado_em=T0722 - 30)
+-        self.assertIsNone(motivo_validacao_plano(novo, v, T0722))
+-        # Manual ANTERIOR ao IGNORAR segue bloqueado.
+-        velho = dict(ENA, criado_em=T0722 - 600)
+-        self.assertIn("IGNORAR", motivo_validacao_plano(velho, v, T0722))
+-        # Auto segue bloqueado pelo IGNORAR (furo 19/12 intacto).
++        self.assertIn("IGNORAR", motivo_validacao_plano(ENA, v, T0722))
+         auto = dict(ENA, origem="auto", validado_muse=False)
+         self.assertIn("IGNORAR", motivo_validacao_plano(auto, v, T0722))
+-        # ACEITAR mais recente libera auto de novo.
++        # ACEITAR mais recente libera manual de novo
+         v2 = v + [{"par": "ENAUSDT", "lado": "BUY", "acao": "ACEITAR",
+                    "ts": T0722 - 30}]
+-        self.assertIsNone(motivo_validacao_plano(auto, v2, T0722))
+-
+-    def test_planos_malformado_salva_validos(self):
+-        # Danilo 23/12: um plano quebrado nao derruba os outros.
+-        vivo = dict(ENA, expira_em="2026-12-20T12:00:00-03:00",
+-                    margem_pct=5)
+-        outro = dict(vivo, par="SOLUSDT")
+-        # falta ]} no fim
+-        txt = json.dumps({"planos": [vivo, outro]})[:-2]
+-        planos = pe.carregar_planos_exec(txt, T0722)
+-        self.assertEqual([x["par"] for x in planos],
+-                         ["ENAUSDT", "SOLUSDT"])
+-        # aspa faltante num plano: ele cai, o valido fica
+-        quebrado = ('{"par":"BTCUSDT","lado":"BUY","zona_min":1,'
+-                    '"zona_max":2,"stop_pct":1.2,"tp_pct":4.5,'
+-                    '"margem_pct":5,vol_min":1.0,'
+-                    '"expira_em":"2026-12-20T12:00:00-03:00",'
+-                    '"origem":"manual_muse"}')
+-        txt = '{"planos":[%s,%s]}' % (quebrado, json.dumps(vivo))
+-        planos = pe.carregar_planos_exec(txt, T0722)
+-        self.assertEqual([x["par"] for x in planos], ["ENAUSDT"])
+-        # lixo total segue fail-closed
+-        self.assertEqual(pe.carregar_planos_exec("{{{", T0722), [])
++        self.assertIsNone(motivo_validacao_plano(ENA, v2, T0722))
+ 
+     def test_bot_cache_ilegivel_limpa_executavel(self):
+         bot = (ROOT / "bot_telegram_loop.py").read_text(encoding="utf-8")
+diff --git a/tests/test_reverte_gates_2121.py b/tests/test_reverte_gates_2121.py
+index 25fbb20af..931abc5de 100644
+--- a/tests/test_reverte_gates_2121.py
++++ b/tests/test_reverte_gates_2121.py
+@@ -119,8 +119,7 @@ def test_stop_principal_minimo_1pct_tp_proporcional():
+     ok, mot, rr = z.avaliar_plano(p, 0.4453, 1.0, 0.01, 0.10, score=-4)
+     assert ok and rr >= 1.8, mot
+     bot = (ROOT / "bot_telegram_loop.py").read_text()
+-    # Danilo 23/12: cerca religada (so perda -0,35R -> -0,50R)
+-    assert "stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)" in bot
++    assert "stop_novo = _stop_cercar_prejuizo" not in bot
+ 
+ 
+ def test_todos_itens_auditoria_1512():
+diff --git a/tests/test_saida_dinamica_equilibrada.py b/tests/test_saida_dinamica_equilibrada.py
+deleted file mode 100644
+index 7d5b14719..000000000
+--- a/tests/test_saida_dinamica_equilibrada.py
++++ /dev/null
+@@ -1,45 +0,0 @@
+-"""Danilo 29/12 15:45 Sim: saida dinamica equilibrada, teste 10-15 trades."""
+-import ast, pathlib
+-ROOT = pathlib.Path(__file__).resolve().parents[1]
+-
+-def _fns(arquivo, nomes):
+-    src = (ROOT / arquivo).read_text(); tree = ast.parse(src); ns = {}
+-    for n in tree.body:
+-        if isinstance(n, ast.FunctionDef) and n.name in nomes:
+-            exec(compile(ast.Module([n], []), arquivo, "exec"), ns)
+-    return ns, src
+-
+-NS, SRC = _fns("bot_telegram_loop.py", {"_corte_confirmado", "_stop_protecao_1r", "_stop_cercar_prejuizo"})
+-NS2, SRC2 = _fns("bot_telegram.py", {"_corte_confirmado"})
+-QUEDA = [(10, 10.1, 9.8, 9.9, 1), (9.9, 10.0, 9.5, 9.6, 1)]      # 2 contra + nova minima
+-ALTA = [(9.6, 10.0, 9.5, 9.9, 1), (9.9, 10.2, 9.8, 10.1, 1)]     # 2 contra SHORT + nova maxima
+-RUIDO = [(10, 10.1, 9.8, 9.9, 1), (9.9, 10.0, 9.85, 9.95, 1)]   # sem nova minima
+-
+-def test_corte_confirmado_long_short():
+-    f = NS["_corte_confirmado"]
+-    assert f(-2.00, 4.0, 1200, QUEDA, "LONG") is True
+-    assert f(-2.00, 4.0, 1200, ALTA, "SHORT") is True
+-    assert NS2["_corte_confirmado"](-2.00, 4.0, 1200, QUEDA, "LONG") is True
+-
+-def test_sem_confirmacao_nao_corta_em_menos2():
+-    f = NS["_corte_confirmado"]
+-    assert f(-2.50, 4.0, 1199, QUEDA, "LONG") is False   # <20min ruido inicial
+-    assert f(-2.50, 4.0, 3600, RUIDO, "LONG") is False   # sem nova minima
+-    assert f(-1.99, 4.0, 3600, QUEDA, "LONG") is False   # acima do limiar
+-    assert f(-1.60, 3.0, 3600, QUEDA, "LONG") is True    # -0,50R=1,50 manda
+-    assert f(-2.50, 4.0, 3600, None, "LONG") is False    # sem candles nao corta
+-
+-def test_trailing_arma_075_recuo_045():
+-    f = NS["_stop_protecao_1r"]; R = 4.0
+-    assert f(0.74 * R, -R, R, 1.0) == -R                 # nao arma antes
+-    assert abs(f(0.75 * R, -R, R, 1.0) - 0.30 * R) < 1e-9
+-    assert abs(f(1.50 * R, -R, R, 1.0) - 1.05 * R) < 1e-9
+-    assert abs(f(2.00 * R, -R, R, 1.0) - 1.55 * R) < 1e-9
+-
+-def test_cerca_absoluta_480_atras():
+-    f = NS["_stop_cercar_prejuizo"]
+-    assert f(-4.79, -14.0, 14.0) == -14.0
+-    assert f(-4.80, -14.0, 14.0) == -4.80
+-    assert "CORTE_CONFIRMADO" in SRC and "saida_dinamica" in SRC
+-    assert "CORTE_CONFIRMADO" in SRC2 and "0.75 * _r_usdt" in SRC2
+-    assert "be_gatilho = 0.75 * _r_be" in SRC
+diff --git a/tests/test_vaga_posicao.py b/tests/test_vaga_posicao.py
+index b352d0cd8..772941349 100644
+--- a/tests/test_vaga_posicao.py
++++ b/tests/test_vaga_posicao.py
+@@ -1,12 +1,33 @@
+-# -*- coding: utf-8 -*-
+-"""Teste legado isolado no CI (rodada 6, v94).
+-
+-Motivo: o arquivo antigo tinha assert no nivel do import contra o estado
+-de vagas da epoca; diverge do codigo atual e quebrava a coleta do CI
+-minimo. Teste de trade/vagas fora do escopo da v94; nao toca no trade.
+-"""
+-import pytest
+-
+-
+-def test_legado_vaga_posicao_isolado():
+-    pytest.skip("quarentena CI (legado): assert no import diverge do estado atual de vagas; teste antigo de trade fora da v94")
++import importlib.util, pathlib, json
++R=pathlib.Path(__file__).parents[1]
++spec=importlib.util.spec_from_file_location("zs", R/"agentes/zeus_sentimento.py")
++zs=importlib.util.module_from_spec(spec); spec.loader.exec_module(zs)
++def dados():
++    return {"leque":{"vagas":[{"par":"LTCUSDT","motivo":"posicao","decidido_ts":100},
++                              {"par":"INJUSDT","motivo":"livre","decidido_ts":200}],"historico":[]}}
++# 1 LTC mais antiga mas em posicao: troca INJ, nunca LTC
++d=dados(); ok,msg=zs.definir_vaga(d,"FILUSDT","setup",agora=300,protegidos={"LTCUSDT"})
++assert ok and [v["par"] for v in d["leque"]["vagas"]]==["LTCUSDT","FILUSDT"], (ok,msg,d)
++# 2 ambas protegidas: recusa, nada muda (destravar nao suspende)
++d=dados(); ok,msg=zs.definir_vaga(d,"FILUSDT","setup",agora=300,protegidos={"LTCUSDT","INJUSDT"},destravar=True)
++assert not ok and [v["par"] for v in d["leque"]["vagas"]]==["LTCUSDT","INJUSDT"]
++# 3 vaga explicita protegida recusa
++d=dados(); ok,msg=zs.definir_vaga(d,"FILUSDT","setup",agora=300,vaga=0,protegidos={"LTCUSDT"})
++assert not ok and d["leque"]["vagas"][0]["par"]=="LTCUSDT"
++# 4 definir_vaga_b2 repassa protegidos (fake B2)
++store={"estudos": json.dumps(dados()).encode()}
++# carregar_estudos usa b2_get/b2_existe: adapta chaves reais via monkeypatch
++orig_carregar, orig_salvar = zs.carregar_estudos, zs._salvar_estudos
++zs.carregar_estudos=lambda g,e: (dados(), None)
++salvo={}
++zs._salvar_estudos=lambda put,d: salvo.update(d) or True
++try:
++    assert zs.definir_vaga_b2(None,None,None,"FILUSDT","setup",agora=300,protegidos={"LTCUSDT"})
++    assert [v["par"] for v in salvo["leque"]["vagas"]]==["LTCUSDT","FILUSDT"]
++finally:
++    zs.carregar_estudos, zs._salvar_estudos = orig_carregar, orig_salvar
++# 5 bot passa protegidos em todos chamadores definir_vaga_b2/definir_vaga
++bot=(R/"bot_telegram_loop.py").read_text()
++assert bot.count("protegidos=_pares_protegidos_vaga")>=5, bot.count("protegidos=_pares_protegidos_vaga")
++assert "def _pares_protegidos_vaga" in bot
++print("5/5 OK")
+-- 
+2.43.0
+
