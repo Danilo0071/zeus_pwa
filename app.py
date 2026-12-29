@@ -8673,7 +8673,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                                 _voz_fala, _bravo = voz, 0
                         st.session_state["avatar_bravo"] = _bravo
                         st.session_state["avatar_audio_bravo"] = _bravo
-                        if _r.get("ok") and _bravo >= 1 and _r.get("resposta") and not _r["resposta"].startswith(("❌", "⚠️")):
+                        if _r.get("ok") and _bravo >= 1 and _r.get("resposta") and "busca_codespace" not in _r["resposta"] and not _r["resposta"].startswith(("❌", "⚠️")):
                             _pedacos = _dividir_em_frases(_limpar_para_fala(_r["resposta"]))
                             if _pedacos:
                                 _mp3_b = _sintetizar_bravo(_pedacos[0], _voz_fala, _bravo, tts_rate)
@@ -8725,7 +8725,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                 st.session_state["avatar_audio_bravo"] = _bravo
                 audio = None
                 pendentes = []
-                if texto and tts_engine == "edge" and not resposta.startswith(("❌", "⚠️")):
+                if texto and tts_engine == "edge" and "busca_codespace" not in resposta and not resposta.startswith(("❌", "⚠️")):
                     # Fala a resposta INTEIRA, sem o corte de 700 caracteres:
                     # sintetiza só o primeiro pedaço agora (primeira fala
                     # rápida) e deixa o resto para o dreno acima. Se o
@@ -8798,7 +8798,21 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                 add_message(_sid_anexo, "assistant", _resposta)
                 st.session_state.pop("chat_foto_anexo", None)
             else:
-                _resposta = processar_prompt(_texto)
+                    # BUSCA_CODESPACES: responde ja no chat, sem LLM e sem TTS.
+                try:
+                    from agentes.zeus_codespace import interceptar as _zc_i
+                    _zc_resp_chat = _zc_i(_texto) if _texto else None
+                except Exception:
+                    _zc_resp_chat = None
+                if _zc_resp_chat:
+                    _resposta = _zc_resp_chat
+                    _sid_zc = st.session_state.session_id
+                    st.session_state.messages.append({"role": "user", "content": _texto})
+                    add_message(_sid_zc, "user", _texto)
+                    st.session_state.messages.append({"role": "assistant", "content": _resposta})
+                    add_message(_sid_zc, "assistant", _resposta)
+                else:
+                    _resposta = processar_prompt(_texto)
             # C8a: voz brava pelo nivel EFETIVO (n lido DEPOIS de
             # processar_prompt, que registou a pergunta).
             _voz_fala, _bravo = voz, 0
@@ -8812,7 +8826,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
             st.session_state["avatar_bravo"] = _bravo
             st.session_state["avatar_audio_bravo"] = _bravo
             _audio, _pendentes = None, []
-            if _texto and tts_engine == "edge" and not _resposta.startswith(("❌", "⚠️")):
+            if _texto and tts_engine == "edge" and "busca_codespace" not in _resposta and not _resposta.startswith(("❌", "⚠️")):
                 _pedacos = _dividir_em_frases(_limpar_para_fala(_resposta))
                 if _pedacos:
                     if _bravo >= 1:

@@ -365,7 +365,7 @@ def executar_turno(estado, audio_bytes, mime, *, transcrever, processar,
     estado["ultimo_erro"] = None
     audio = None
     pendentes = []
-    if resposta and not resposta.startswith(("❌", "⚠️")):
+    if resposta and "busca_codespace" not in resposta and not resposta.startswith(("❌", "⚠️")):
         try:
             pedacos = dividir_em_frases(limpar_para_fala(resposta))
         except Exception:
