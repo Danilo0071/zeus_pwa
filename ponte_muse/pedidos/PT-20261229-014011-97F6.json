@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261229-014011-97F6",
+  "criado_em": "2026-12-29T01:40:11-03:00",
+  "criado_ts": 1798519211.54005,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ENAUSDT #1517 1798519211",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ENAUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1259 vol 2.44x funding +0.0015% RRliq 2.68x",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.1259,
+    "qtd": 1890.0,
+    "margem_usdt": 118.9755,
+    "score": 3,
+    "limiar": null,
+    "stop_pct": 1.54,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1259 vol 2.44x funding +0.0015% RRliq 2.68x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798519211,
+    "seq": 1517
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
