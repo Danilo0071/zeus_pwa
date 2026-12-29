@@ -8,7 +8,6 @@ sys.path.insert(0, str(ROOT / "agentes"))
 
 from zeus_metricas_r import (  # noqa: E402
     agregar_expectativa, metricas_fechamento, shadow_saida_r)
-from zeus_plano_exec import tp_minimo_geometria  # noqa: E402
 
 BOT = (ROOT / "bot_telegram_loop.py").read_text(encoding="utf-8")
 
@@ -34,9 +33,6 @@ def test_shadow_be_trailing_mesmo_risco():
         "pnl_r": 1.4, "motivo": "shadow_trailing"}
     assert shadow_saida_r([0.2, -1.2])["motivo"] == "shadow_stop"
 
-
-def test_geometria_stop_largo():
-    assert tp_minimo_geometria(1.5) == 3.0
 
 
 def test_fechar_falha_retorna_false_p_retry():

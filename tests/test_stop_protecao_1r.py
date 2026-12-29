@@ -13,23 +13,26 @@ def _carregar():
     return ns["_stop_protecao_1r"]
 
 f = _carregar()
-R = 6.0  # R real forte: cerca US$6
+R = 14.041302
 
-# Regra 2R (Danilo 28/12 19:21): sem trava de lucro abaixo de +1R,
-# BE so apos +1R, trailing arma +1,5R distancia 0,5R trava min +1R.
-def test_abaixo_1r_sem_trava_lucro():
-    assert f(0.60 * R, -R, R) == -R
-    assert f(0.60 * R, 0.15 * R, R) == 0.0  # degrau miudo cortado
+# Nova calibracao (15/12, pacote agentes letais): arma em 0,75R e o
+# recuo aperta com o lucro -- 0,75-1,5R -> 0,40R; 1,5-2R -> 0,30R;
+# >=2R -> 0,25R (antes: so >=1R com recuo fixo de 0,50R).
 
-def test_be_so_apos_1r():
-    assert f(1.00 * R, -R, R) == 0.0
-    assert f(1.49 * R, 0.25 * R, R) == 0.0
+def test_pico_xmr_sobe_stop_para_9_70():
+    # 1,09R: recuo 0,40R (antes 0,50R dava 8,29)
+    assert abs(f(15.314716583, 3.5103255, R) - 9.698195783) < 1e-6
 
-def test_trailing_15r_trava_1r():
-    assert f(1.50 * R, 0.0, R) == 1.00 * R
+def test_abaixo_de_1r_mas_acima_de_0_75r_ja_arma():
+    # 0,93R ja protege: candidato = pnl - 0,40R, acima do breakeven
+    assert abs(f(13.0, 3.5103255, R) - 7.3834792) < 1e-6
 
-def test_pico_25r_trava_2r():
-    assert f(2.50 * R, 1.00 * R, R) == 2.00 * R
+def test_abaixo_de_0_75r_mantem_stop():
+    assert f(0.74 * R, 3.5103255, R) == 3.5103255
 
-def test_stop_nunca_recua_acima_1r():
-    assert f(2.00 * R, 1.80 * R, R) == 1.80 * R
+def test_1_5r_stop_com_recuo_0_30r():
+    # 1,5R: recuo cai para 0,30R (antes 0,50R dava stop em 1R)
+    assert abs(f(21.061953, 9.698195783, R) - 16.8495624) < 1e-6
+
+def test_stop_nunca_recua():
+    assert f(16.0, 14.041302, R) == 14.041302

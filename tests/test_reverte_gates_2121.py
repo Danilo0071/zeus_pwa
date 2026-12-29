@@ -93,16 +93,15 @@ def _bot_funcoes():
     return g
 
 
-def test_escada_regra_2r_trailing_15r():
+def test_escada_arma_060r_e_nao_devolve_pico():
     g = _bot_funcoes()
     r = 10.0
-    # regra 2R: pico 1,69R trailing dist 0,5R trava 1,19R (>=+1R)
+    # pico 1,69R (XMR): recuo 0,28R trava >=1,41R, nao devolve 0,58R
     stop = g["_stop_protecao_1r"](16.9, -10.0, r)
-    assert abs(stop - 11.9) < 1e-9
-    assert g["decidir_saida_degraus"](11.8, stop, r) == "STEP_TRAILING_TP"
-    # abaixo de +1R nao trava lucro; BE so apos +1R
+    assert stop >= 14.1 - 1e-9
+    assert g["decidir_saida_degraus"](14.0, stop, r) == "STEP_TRAILING_TP"
+    # abaixo de 0,60R nao arma (sem sair rapido no ruido)
     assert g["_stop_protecao_1r"](5.9, -10.0, r) == -10.0
-    assert g["_stop_protecao_1r"](10.0, -10.0, r) == 0.0
 
 
 def test_spread_e_tamanho_forte_no_codigo():
@@ -126,7 +125,7 @@ def test_stop_principal_minimo_1pct_tp_proporcional():
 
 def test_todos_itens_auditoria_1512():
     bot = (ROOT / "bot_telegram_loop.py").read_text()
-    assert "MARGEM_TOTAL_MAX_PCT = 0.30" in bot  # Danilo 28/12: 3 vagas forte margem10
+    assert "MARGEM_TOTAL_MAX_PCT = 0.25" in bot
     assert "SCORE_FORTE = 1" in bot
     assert "EXIGIR_EMA200_1H = False" in bot
     assert "EXIGIR_TENDENCIA_ALINHADA = False" in bot

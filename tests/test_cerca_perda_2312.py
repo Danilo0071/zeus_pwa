@@ -10,11 +10,11 @@ def test_cerca_na_vigilia():
     assert "stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)" in BOT
 def test_cerca_max_4():
     f = _fn("_stop_cercar_prejuizo")
-    assert f(-4.79, -14.0, 14.0) == -14.0
-    assert f(-4.80, -14.0, 14.0) == -6.00  # cerca vigente 25/12
+    assert f(-3.19, -14.0, 14.0) == -14.0
+    assert f(-3.20, -14.0, 14.0) == -4.00
     assert f(-10.0, 0.5, 14.0) == 0.5
 def test_escada_lucro_intacta():
-    assert "pnl_liquido - 0.5 * r_eff" in BOT  # regra 2R trailing 0,5R
-    assert "be_gatilho = 1.00 * _r_be" in BOT
+    assert "recuo = 0.45 if faixa < 1.5 else 0.38 if faixa < 2.0 else 0.32" in BOT
+    assert "be_gatilho = 0.60 * _r_be" in BOT
 def test_fechar_manual_ponte():
     assert '== "FECHAR"' in BOT and "FECHAR_MANUAL_PONTE" in BOT

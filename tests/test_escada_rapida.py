@@ -22,11 +22,10 @@ def test_parcial_mercado_imediato():
     assert "enviar_ordem(lado_fecha, qtd_parcial" in trecho
     assert "enviar_ordem_limit" not in trecho
 
-def test_regra_2r_lucro_maior_que_perda():
+def test_escada_larga_2212_lucro_corre():
     R=4.0
-    # regra 2R 28/12: <1R sem trava; BE +1R; trailing +1,5R dist 0,5R
-    assert ns["_stop_protecao_1r"](0.60*R,-R,R,1.0)==-R
-    assert ns["_stop_protecao_1r"](1.00*R,-R,R,1.0)==0.0
-    assert abs(ns["_stop_protecao_1r"](1.50*R,0.0,R,1.0)-1.00*R)<1e-9
-    assert abs(ns["_stop_protecao_1r"](2.50*R,1.00*R,R,1.0)-2.00*R)<1e-9
-    assert "be_gatilho = 1.00 * _r_be" in src and "be_stop = 0.0 if _r_be" in src
+    # recuos 0,45/0,38/0,32R: pico 0,60R trava 0,15R; 1,50R trava 1,12R; 2R trava 1,68R
+    assert abs(ns["_stop_protecao_1r"](0.60*R,-R,R,1.0)-0.15*R)<1e-9
+    assert abs(ns["_stop_protecao_1r"](1.50*R,-R,R,1.0)-1.12*R)<1e-9
+    assert abs(ns["_stop_protecao_1r"](2.00*R,-R,R,1.0)-1.68*R)<1e-9
+    assert "be_gatilho = 0.60 * _r_be" in src and "be_stop = 0.25 * _r_be" in src
