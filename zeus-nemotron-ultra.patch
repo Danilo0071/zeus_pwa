@@ -1,0 +1,104 @@
+From 21898da302b069579e7ae5837837a2cb6c777057 Mon Sep 17 00:00:00 2001
+From: Senhor do Olimpio <muse@local>
+Date: Tue, 29 Dec 2026 19:13:11 +0000
+Subject: [PATCH] zeus: Nemotron 3 Ultra gratuito como cerebro padrao NVIDIA
+ (Sim Danilo 29/12 16:12)
+
+---
+ agentes/zeus_app_servidor.py      |  2 +-
+ agentes/zeus_interpretacao_llm.py |  2 +-
+ app.py                            |  8 ++++----
+ tests/test_nemotron_ultra.py      | 19 +++++++++++++++++++
+ 4 files changed, 25 insertions(+), 6 deletions(-)
+ create mode 100644 tests/test_nemotron_ultra.py
+
+diff --git a/agentes/zeus_app_servidor.py b/agentes/zeus_app_servidor.py
+index 4f548736a..fe0f651f1 100644
+--- a/agentes/zeus_app_servidor.py
++++ b/agentes/zeus_app_servidor.py
+@@ -2185,7 +2185,7 @@ def _modelo_do_provedor_app(provedor):
+     mapa = {"venice": os.getenv("VENICE_MODEL", "").strip()
+                       or "venice-uncensored",
+             "nvidia": os.getenv("NVIDIA_MODEL", "").strip()
+-                      or "nvidia/nemotron-3.5-lightning-30b-a3b",
++                      or "nvidia/nemotron-3-ultra-550b-a55b",
+             "gemini": os.getenv("GEMINI_MODEL", "").strip()
+                       or "gemini-2.0-flash",
+             "groq": os.getenv("GROQ_MODEL", "").strip()
+diff --git a/agentes/zeus_interpretacao_llm.py b/agentes/zeus_interpretacao_llm.py
+index d566d854e..123bf9d30 100644
+--- a/agentes/zeus_interpretacao_llm.py
++++ b/agentes/zeus_interpretacao_llm.py
+@@ -61,7 +61,7 @@ BASE_URL = "https://integrate.api.nvidia.com/v1"
+ CHAVE_ENV = "NVIDIA_API_KEY"
+ CHAVE_ENV_ALT = "NVIDIA_NIM_API_KEY"
+ MODELO_ENV = "NVIDIA_MODEL"
+-MODELO_PADRAO = "nvidia/nemotron-3.5-lightning-30b-a3b"
++MODELO_PADRAO = "nvidia/nemotron-3-ultra-550b-a55b"  # Nemotron 3 Ultra gratuito (Sim Danilo 29/12 16:12)
+ TIMEOUT_PADRAO = 20
+ # v99: prazo total da cadeia LLM dentro de interpretar() (segundos).
+ # Antes nao havia teto: cada provedor podia gastar 2 modelos x 10 s e a
+diff --git a/app.py b/app.py
+index 14334c382..a24a3bf6c 100644
+--- a/app.py
++++ b/app.py
+@@ -3611,11 +3611,11 @@ MODELS = {
+     # openai/gpt-oss-20b, google/diffusiongemma-26b-a4b-it e os llama-3.2-vision.
+     # Ordem: rápido primeiro (tenta o próximo em 404, via _try_models).
+     "nvidia": [
+-        "nvidia/nemotron-3.5-lightning-30b-a3b",  # rápido (padrão)
++        "nvidia/nemotron-3-ultra-550b-a55b",  # Nemotron 3 Ultra gratuito (padrão, Sim Danilo 29/12)
++        "nvidia/nemotron-3.5-lightning-30b-a3b",  # rápido (fallback)
+         "z-ai/glm-5.3-flash",  # rápido
+         "poolside/laguna-xs-2.1",  # pequeno
+         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",  # raciocínio
+-        "nvidia/nemotron-3-ultra-550b-a55b",  # forte
+     ],
+     "groq": ["openai/gpt-oss-120b", "qwen/qwen3.6-27b", "openai/gpt-oss-20b"],
+     "gemini": ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash"],
+@@ -14356,7 +14356,7 @@ def _zf_chamada_gemini_direta(prompt_texto: str) -> str:
+ 
+ 
+ def _zf_chamada_nvidia_direta(prompt_texto: str) -> str:
+-    """NVIDIA direto (nemotron-3.5-lightning-30b-a3b, rapido) — primeira rota."""
++    """NVIDIA direto (Nemotron 3 Ultra gratuito) — primeira rota."""
+     api_key = ""
+     for nome_k in ("NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"):
+         try:
+@@ -14382,7 +14382,7 @@ def _zf_chamada_nvidia_direta(prompt_texto: str) -> str:
+             modelos.append(_m)
+     except Exception:
+         pass
+-    for padrao in ("nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash"):
++    for padrao in ("nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash"):
+         if padrao not in modelos:
+             modelos.append(padrao)
+     for modelo in modelos:
+diff --git a/tests/test_nemotron_ultra.py b/tests/test_nemotron_ultra.py
+new file mode 100644
+index 000000000..cf219954b
+--- /dev/null
++++ b/tests/test_nemotron_ultra.py
+@@ -0,0 +1,19 @@
++import os, sys, unittest
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agentes"))
++import zeus_interpretacao_llm as z
++
++class TestNemotronUltra(unittest.TestCase):
++    def test_padrao_ultra_e_nvidia_primeiro(self):
++        self.assertEqual(z.MODELO_PADRAO, "nvidia/nemotron-3-ultra-550b-a55b")
++        self.assertEqual(z.PROVEDORES["nvidia"]["modelo"], z.MODELO_PADRAO)
++        self.assertEqual(z.ORDEM_PADRAO[0], "nvidia")
++        self.assertNotIn("venice", z.ORDEM_PADRAO)
++    def test_env_sobrepoe(self):
++        os.environ["NVIDIA_MODEL"] = "modelo-teste"
++        try:
++            self.assertEqual(os.getenv(z.MODELO_ENV), "modelo-teste")
++        finally:
++            del os.environ["NVIDIA_MODEL"]
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.43.0
+
