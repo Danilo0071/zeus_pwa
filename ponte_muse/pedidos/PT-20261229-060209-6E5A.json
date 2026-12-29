@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-060209-6E5A",
+  "criado_em": "2026-12-29T06:02:09-03:00",
+  "criado_ts": 1798534929.170054,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZILUSDT #1599 1798534929",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZILUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: BUY ZILUSDT preco_demo 0.000988 zona 0.000998-0.001002 dist +1.01% | BUY ZKPUSDT preco_demo 0.0229 zona 0.0225548-0.0226452 dist +1.13%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZILUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: BUY ZILUSDT preco_demo 0.000988 zona 0.000998-0.001002 dist +1.01% | BUY ZKPUSDT preco_demo 0.0229 zona 0.0225548-0.0226452 dist +1.13%",
+    "job_id": "PLANO-ZILUSDT-1798534911",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798534929,
+    "seq": 1599
+  },
+  "chave_decisao": "dedupe:nao_execucao:ZILUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
