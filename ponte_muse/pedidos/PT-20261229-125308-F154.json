@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-125308-F154",
+  "criado_em": "2026-12-29T12:53:08-03:00",
+  "criado_ts": 1798559588.8790255,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NIGHTUSDT #1714 1798559588",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NIGHTUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NIGHTUSDT,UNIUSDT (armar plano na zona atual): SELL NEARUSDT preco_demo 2.229 zona 2.21955-2.22845 dist +0.02%",
+  "dados": {
+    "preco": null,
+    "simbolo": "NIGHTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NIGHTUSDT,UNIUSDT (armar plano na zona atual): SELL NEARUSDT preco_demo 2.229 zona 2.21955-2.22845 dist +0.02%",
+    "job_id": "PLANO-NIGHTUSDT-1798559564",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798559588,
+    "seq": 1714
+  },
+  "chave_decisao": "dedupe:nao_execucao:NIGHTUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
