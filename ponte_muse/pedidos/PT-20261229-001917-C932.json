@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261229-001917-C932",
+  "criado_em": "2026-12-29T00:19:17-03:00",
+  "criado_ts": 1798514357.2622926,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven LINKUSDT #1486 1798514357",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, LINKUSDT): ",
+  "dados": {
+    "simbolo": "LINKUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 2.2814568997753097,
+    "stop_usdt": 0.91519825,
+    "r_usdt": 3.660793,
+    "pico_pnl": 2.281457,
+    "evento": "breakeven",
+    "ts": 1798514357,
+    "seq": 1486
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
