@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-002547-CFFE",
+  "criado_em": "2026-12-29T00:25:47-03:00",
+  "criado_ts": 1798514747.8424842,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LINKUSDT #1488 1798514747",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LINKUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL RIVERUSDT preco_demo 1.384 zona 1.39031-1.39589 dist +0.46%",
+  "dados": {
+    "preco": null,
+    "simbolo": "LINKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL RIVERUSDT preco_demo 1.384 zona 1.39031-1.39589 dist +0.46%",
+    "job_id": "PLANO-LINKUSDT-1798514730",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798514747,
+    "seq": 1488
+  },
+  "chave_decisao": "dedupe:nao_execucao:LINKUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
