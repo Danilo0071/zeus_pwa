@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261229-023738-5817",
+  "criado_em": "2026-12-29T02:37:38-03:00",
+  "criado_ts": 1798522658.1429024,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida BTCUSDT #1534 1798522658",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, BTCUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido +1.0267); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "BTCUSDT",
+    "lado": "LONG",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido +1.0267); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.0266800940015937,
+    "preco_saida": 49199.65758893,
+    "qtd": 0.0064,
+    "evento": "saida",
+    "ts": 1798522658,
+    "seq": 1534
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
