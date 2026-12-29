@@ -11,12 +11,20 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Aplicar patch
+      - name: Aplicar patches
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git apply --3way zeus-saida-dinamica-equilibrada.patch
-          rm zeus-saida-dinamica-equilibrada.patch .github/workflows/aplicar_saida_temp.yml
+          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-saida-dinamica-equilibrada.patch
+          rm zeus-saida-dinamica-equilibrada.patch
           git add -A
           git commit -m "saida dinamica equilibrada Sim Danilo"
+          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-nemotron-ultra.patch
+          rm zeus-nemotron-ultra.patch
+          git add -A
+          git commit -m "nemotron ultra cerebro Zeus"
+          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-autoconserto.patch
+          rm zeus-autoconserto.patch .github/workflows/aplicar_saida_temp.yml
+          git add -A
+          git commit -m "autoconserto roteador skills Heretic"
           git push origin HEAD:main
