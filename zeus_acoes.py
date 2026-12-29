@@ -601,7 +601,8 @@ def _pos(low, padrao):
 
 def _rotear(t: str):
     low = _norm(t)
-    if 'vulnerab' in low and 'rede' in low:
+    if re.search(r'(vulnerab|falha de seguranca|seguranca d[aoe]|scan|escanear|pentest|portas? abertas?|invasao|invadiram)', low) \
+            and re.search(r'\b(rede|wifi|wi-fi|roteador|lan|internet|casa)\b', low):
         return 'Entendi, Danilo: teste autorizado da sua propria rede. Eu rodo na nuvem e nao enxergo sua LAN direto, entao o scan seguro roda de um aparelho seu conectado nela. 1) No roteador, liste os dispositivos conectados e anote IPs desconhecidos. 2) Num PC da rede, rode: nmap -sn 192.168.0.0/24 (troque pela sua faixa, ex. 192.168.1.0/24). 3) Nos seus IPs, rode: nmap -sV --top-ports 100 IP e confira portas 21/23/445/3389 abertas sem necessidade. 4) Cheque firmware atualizado, senha admin trocada, WPA2/WPA3 com senha forte, WPS e UPnP desligados, acesso remoto ao roteador desligado. Me mande a saida do nmap e a lista de dispositivos (sem senhas) que eu analiso vulnerabilidade por vulnerabilidade e digo o que fechar primeiro. Nunca escaneie rede de terceiros sem autorizacao.'
     pergunta = "?" in t or bool(re.match(r"\s*(como|qual|quais|o que|por que|porque|quando|onde|quem)\b", low))
     topo_cofre = r"\b(cofre|bucket|backblaze|blaze\w*|b2|nuvem)\b"

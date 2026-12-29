@@ -3733,7 +3733,7 @@ def _call_groq(api_key, model, msgs, system=None):
             "https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json=_groq_payload(model, conversa, system),
-            timeout=60,
+            timeout=(5, 20),
         )
         if r.status_code != 200:
             return r.status_code, r.text, False
@@ -3757,7 +3757,7 @@ def _call_gemini(api_key, model, msgs, system=None, ver="v1"):
             f"https://generativelanguage.googleapis.com/{ver}/models/{model}:generateContent",
             headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
             json={"systemInstruction": {"parts": [{"text": system or SYS_PROMPT}]}, "contents": contents},
-            timeout=60,
+            timeout=(5, 20),
         )
         if r.status_code != 200:
             return r.status_code, r.text, False
@@ -3785,7 +3785,7 @@ def _call_openai_compat(url, api_key, model, msgs, system=None, extra_headers=No
             url,
             headers=headers,
             json={"model": model, "messages": [{"role": "system", "content": system or SYS_PROMPT}] + conversa, "temperature": 0.4, "max_tokens": MAX_TOKENS_RESPOSTA},
-            timeout=60,
+            timeout=(5, 20),
         )
         if r.status_code != 200:
             return r.status_code, r.text, False
@@ -3946,6 +3946,19 @@ def _historico_chat(session_id, limite=12):
     return hist
 
 
+def _com_prazo(fn, segundos):
+    """Roda fn com teto de RELOGIO. (True, resultado) ou (False, None)
+    em timeout. Thread abandonada morre no timeout HTTP curto; a tela
+    nunca espera provedor pendurado (Nemotron >17min em 29/12)."""
+    from concurrent.futures import ThreadPoolExecutor as _Pool
+    pool = _Pool(max_workers=1)
+    try:
+        return True, pool.submit(fn).result(timeout=max(0.05, segundos))
+    except Exception:
+        return False, None
+    finally:
+        pool.shutdown(wait=False)
+
 def get_llm_response(session_id, prompt, model_choice, system=None, use_history=True):
     # PERSONA OLIMPO: o gatilho de repetição só vale no caminho de
     # conversa (system=None, isto é, o chat com o Danilo via
@@ -3985,7 +3998,18 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
         order = [model_choice]
     else:
         order = [model_choice] + [p for p in PROVIDERS if p != model_choice]
+        # Nemotron primeiro = Groq logo em seguida (fallback visivel),
+        # nunca depois de varrer todos os provedores lentos.
+        if model_choice == "nvidia" and "groq" in order:
+            order.remove("groq")
+            order.insert(1, "groq")
     erros = []
+    _inicio_llm = time.monotonic()
+    try:
+        _prazo_total = float(os.getenv("ZEUS_LLM_PRAZO_TOTAL_S", "") or 40)
+    except Exception:
+        _prazo_total = 40.0
+    _prazo_total = max(5.0, min(90.0, _prazo_total))
     for prov in order:
         if prov == "local":
             # Provedor local (Ollama) não usa chave. Sem o módulo, ou
@@ -4002,11 +4026,32 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
             continue
         override = _secret(MODEL_SECRET[prov])
         candidates = [override] if override else MODELS[prov]
+        if prov == "nvidia" and not override:
+            candidates = candidates[:2]  # Ultra + Lightning, sem varrer 5
+        restante = _prazo_total - (time.monotonic() - _inicio_llm)
+        if restante <= 0.5:
+            erros.append("prazo total LLM esgotado")
+            break
+        # Fatia por provedor: Nemotron curto, Groq com tempo real.
+        if prov == "nvidia":
+            fatia = min(12.0, max(2.0, restante * 0.4))
+        elif prov == "groq":
+            fatia = min(15.0, restante)
+        else:
+            fatia = restante
+        _fn = lambda: _try_models(candidates, lambda m: CALLERS[prov](api_key, m, msgs, system))
         try:
-            ok, text = _try_models(candidates, lambda m: CALLERS[prov](api_key, m, msgs, system))
+            dentro, resultado = _com_prazo(_fn, fatia)
+            if not dentro:
+                erros.append(f"{prov}: timeout {fatia:.0f}s, fallback")
+                continue
+            ok, text = resultado
         except Exception as e:
             ok, text = False, f"erro de conexão: {e}"
         if ok:
+            if erros and prov == "groq":
+                text = ((text or "").rstrip() +
+                        "\n\n(Nemotron demorou; respondi pelo fallback Groq.)")
             return True, text or "(resposta vazia)", prov, erros
         erros.append(f"{prov}: {_resumo(text)}")
     return False, "Os provedores estão sobrecarregados agora e não consegui responder. Tenta de novo em instantes.", None, erros

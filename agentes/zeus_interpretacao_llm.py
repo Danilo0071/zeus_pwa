@@ -62,11 +62,11 @@ CHAVE_ENV = "NVIDIA_API_KEY"
 CHAVE_ENV_ALT = "NVIDIA_NIM_API_KEY"
 MODELO_ENV = "NVIDIA_MODEL"
 MODELO_PADRAO = "nvidia/nemotron-3-ultra-550b-a55b"  # Nemotron 3 Ultra gratuito (Sim Danilo 29/12 16:12)
-TIMEOUT_PADRAO = 20
+TIMEOUT_PADRAO = 8
 # v99: prazo total da cadeia LLM dentro de interpretar() (segundos).
 # Antes nao havia teto: cada provedor podia gastar 2 modelos x 10 s e a
 # resposta passava de 10 s. Estourou o prazo, cai na busca/recusa.
-PRAZO_CADEIA_PADRAO = 12
+PRAZO_CADEIA_PADRAO = 15
 PRAZO_CADEIA_ENV = "ZEUS_LLM_PRAZO_S"
 # v92: limite de tokens de saida por chamada (configuravel e com teto).
 MAX_TOKENS_PADRAO = 400
@@ -507,7 +507,7 @@ def chamar_nvidia(mensagens, transporte=None, modelo=None,
 # Cada provedor tem chave na propria variavel de ambiente; sem chave ele
 # nao entra na fila. Timeout curto e erro isolado: uma falha nao derruba
 # as outras. Nenhuma chave vai para log, resposta ou arquivo.
-TIMEOUT_PROVEDOR = 10
+TIMEOUT_PROVEDOR = 6  # Nemotron pendurado nao segura a cadeia (29/12)
 
 PROVEDORES = {
     "nvidia": {"url": BASE_URL + "/chat/completions",
@@ -2536,14 +2536,28 @@ def interpretar(texto, contexto="", lexico=None, llm=None, reservas=None,
     _t_ini = time.time()
     _prazo = prazo_cadeia_llm()
     for nome, fn in cadeia_llm:
-        if time.time() - _t_ini > _prazo:
+        restante = _prazo - (time.time() - _t_ini)
+        if restante <= 0.05:
             erros.append("prazo da cadeia LLM esgotado")
             break
+        # Teto de RELOGIO por provedor: timeout de socket do urllib
+        # renova a cada chunk e o Nemotron pendurou >17min (29/12).
+        # Nemotron tem fatia curta; o resto fica p/ Groq/fallback.
+        fatia = min(restante, 6.0) if nome == "nvidia" else restante
+        if nome == "nvidia" and restante > 8:
+            fatia = min(fatia, max(2.0, restante * 0.45))
+        from concurrent.futures import ThreadPoolExecutor as _Pool
+        _pool = _Pool(max_workers=1)
         try:
-            r = fn(mensagens)
+            r = _pool.submit(fn, mensagens).result(timeout=fatia)
         except Exception as e:
-            erros.append("%s falhou: %s" % (nome, type(e).__name__))
+            _pool.shutdown(wait=False)
+            if "timeout" in type(e).__name__.lower() or "timed out" in str(e).lower():
+                erros.append("%s: timeout %.0fs, fallback" % (nome, fatia))
+            else:
+                erros.append("%s falhou: %s" % (nome, type(e).__name__))
             continue
+        _pool.shutdown(wait=False)
         dados = None
         if isinstance(r, dict):
             if r.get("ok") and isinstance(r.get("dados"), dict):
