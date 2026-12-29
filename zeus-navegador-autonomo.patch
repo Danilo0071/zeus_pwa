@@ -1,0 +1,356 @@
+diff --git a/agentes/iniciar_codespace.sh b/agentes/iniciar_codespace.sh
+index 9fe5e3e59..f02ff4da0 100755
+--- a/agentes/iniciar_codespace.sh
++++ b/agentes/iniciar_codespace.sh
+@@ -5,6 +5,7 @@ if ! command -v chromium >/dev/null || ! command -v vncserver >/dev/null || ! co
+   sudo grep -rl yarnpkg /etc/apt/sources.list.d/ | xargs -r sudo rm -f
+   sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xfce4 tigervnc-standalone-server novnc websockify chromium dbus-x11 xterm fonts-dejavu-core
+ fi
++python3 -c "import playwright" 2>/dev/null || pip install -q playwright
+ python3 -c "from agentes.zeus_codespace import garantir_desktop; print(garantir_desktop())"
+ pgrep -f "http.server 8000" >/dev/null || nohup python3 -m http.server 8000 --bind 127.0.0.1 >/tmp/http8000.log 2>&1 &
+ pgrep -f "agentes/zeus_codespace.py" >/dev/null || nohup python3 agentes/zeus_codespace.py >/tmp/zeus-codespace-daemon.log 2>&1 &
+diff --git a/agentes/zeus_codespace.py b/agentes/zeus_codespace.py
+index 8dda6c23e..4acb92d11 100644
+--- a/agentes/zeus_codespace.py
++++ b/agentes/zeus_codespace.py
+@@ -38,8 +38,33 @@ def pedir_busca_codespace(texto, origem="zeus"):
+                 "Ele abre sozinho em segundos, sem abrir o GitHub. Tela do computador: " + NOVNC_URL + " (pedido " + str(r.get("job_id")) + ").")
+     return "⚠️ Não consegui mandar a busca para o Codespace agora: " + str(r.get("erro") or r)
+ 
++def pedir_tarefa_navegador(texto, origem="zeus_chat"):
++    """Pedido natural -> agente navegador autônomo no Codespace do Zeus."""
++    try:
++        from agentes.zeus_navegador_agente import interpretar_pedido
++        from agentes.zeus_ponte_muse import adaptador_github, escalar_para_muse
++    except Exception:
++        from zeus_navegador_agente import interpretar_pedido
++        from zeus_ponte_muse import adaptador_github, escalar_para_muse
++    plano = interpretar_pedido(texto)
++    if not plano:
++        return None
++    dados = {"destino": "codespace", "origem": origem, "novnc_url": NOVNC_URL,
++             "plano": plano, "consulta": plano.get("consulta") or texto,
++             "url": plano["url_inicial"]}
++    r = escalar_para_muse(adaptador_github(), texto[:500],
++                          tipo="tarefa_navegador", origem=origem,
++                          chat_id="zeus_chat", dados=dados, prefixo="ZC")
++    if r.get("ok"):
++        return ("🤖 Eu mesmo vou fazer no meu computador (Codespace): **"
++                + texto.strip() + "**. Navego, clico e busco sozinho; se "
++                "pedir login, paro e te mando o cartão de autorização. "
++                "Tela ao vivo: " + NOVNC_URL + " (pedido "
++                + str(r.get("job_id")) + ").")
++    return "⚠️ Não consegui acionar meu navegador agora: " + str(r.get("erro") or r)
++
+ def interceptar(texto):
+-    return pedir_busca_codespace(texto, origem="zeus_chat")
++    return pedir_tarefa_navegador(texto) or pedir_busca_codespace(texto, origem="zeus_chat")
+ 
+ def _porta_aberta(p):
+     s = socket.socket(); s.settimeout(0.5)
+@@ -68,10 +93,33 @@ def abrir_no_navegador(url):
+     garantir_desktop()
+     env = dict(os.environ, DISPLAY=":1")
+     with open("/tmp/chromium-zeus.log", "ab") as log:
+-        subprocess.Popen(["chromium", "--no-sandbox", "--disable-dev-shm-usage", "--start-maximized", "--no-first-run", "--user-data-dir=/tmp/chrome-zeus", url], env=env, stdout=log, stderr=log, start_new_session=True)
++        subprocess.Popen(["chromium", "--no-sandbox", "--disable-dev-shm-usage", "--start-maximized", "--no-first-run", "--remote-debugging-port=9222", "--user-data-dir=/tmp/chrome-zeus", url], env=env, stdout=log, stderr=log, start_new_session=True)
+     time.sleep(3)
+     return url
+ 
++def executar_tarefa(dados):
++    """Daemon: Playwright via CDP no Chromium visível (perfil persistente)."""
++    try:
++        from agentes.zeus_navegador_agente import executar_plano, interpretar_pedido
++    except Exception:
++        from zeus_navegador_agente import executar_plano, interpretar_pedido
++    plano = dados.get("plano") or interpretar_pedido(dados.get("consulta") or "")
++    if not plano:
++        return {"status": "erro", "resumo": "pedido sem plano executável"}
++    garantir_desktop()
++    if not _porta_aberta(9222):
++        abrir_no_navegador("about:blank")
++        for _ in range(20):
++            if _porta_aberta(9222):
++                break
++            time.sleep(0.5)
++    from playwright.sync_api import sync_playwright
++    with sync_playwright() as pw:
++        navegador = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
++        ctx = navegador.contexts[0] if navegador.contexts else navegador.new_context()
++        page = ctx.pages[0] if ctx.pages else ctx.new_page()
++        return executar_plano(page, plano, novnc_url=NOVNC_URL)
++
+ def _git(*args, cwd=None):
+     return subprocess.run(["git"] + list(args), cwd=cwd, capture_output=True, text=True)
+ 
+@@ -97,18 +145,23 @@ def daemon(intervalo=10):
+                 except Exception:
+                     continue
+                 pid = str(p.get("id") or arq.stem)
+-                if p.get("tipo") != "busca_codespace" or pid in feitos:
++                if p.get("tipo") not in ("busca_codespace", "tarefa_navegador") or pid in feitos:
+                     continue
+                 res = CLONE / "ponte_muse" / "resultados" / (pid + ".json")
+                 if res.exists():
+                     feitos.add(pid); continue
+                 dados = p.get("dados") or {}
+-                consulta = dados.get("consulta") or p.get("pedido") or p.get("descricao") or ""; url = dados.get("url") or (consulta if str(consulta).startswith("http") else "https://duckduckgo.com/?q=" + quote_plus(str(consulta)))
+-                abrir_no_navegador(url); feitos.add(pid)
++                consulta = dados.get("consulta") or p.get("pedido") or p.get("descricao") or ""
++                try:
++                    resultado = executar_tarefa(dados)
++                except Exception as e:
++                    resultado = {"status": "erro", "resumo": "falha no agente navegador: " + repr(e)}
++                feitos.add(pid)
+                 res.parent.mkdir(parents=True, exist_ok=True)
+-                res.write_text(json.dumps({"id": pid, "tipo": "busca_codespace", "status": "concluido", "consulta": consulta, "url_aberta": url, "novnc_url": NOVNC_URL, "concluido_em": datetime.now(timezone.utc).isoformat(), "resumo": "Navegador aberto no desktop do Codespace sem o Danilo abrir o GitHub."}, ensure_ascii=False, indent=2), encoding="utf-8")
++                res.write_text(json.dumps({"id": pid, "tipo": p.get("tipo"), "consulta": consulta, "novnc_url": NOVNC_URL, "concluido_em": datetime.now(timezone.utc).isoformat(), **resultado}, ensure_ascii=False, indent=2), encoding="utf-8")
++                url = resultado.get("url_final") or dados.get("url") or ""
+                 _git("add", str(res.relative_to(CLONE)), cwd=CLONE)
+-                _git("commit", "-m", "zeus-codespace: navegador aberto " + pid, cwd=CLONE)
++                _git("commit", "-m", "zeus-codespace: tarefa navegador " + pid, cwd=CLONE)
+                 push = _git("push", "origin", "main", cwd=CLONE)
+                 print("ABERTO", pid, url, "push=", push.returncode, flush=True)
+         except Exception as e:
+diff --git a/agentes/zeus_navegador_agente.py b/agentes/zeus_navegador_agente.py
+new file mode 100644
+index 000000000..c6d18612e
+--- /dev/null
++++ b/agentes/zeus_navegador_agente.py
+@@ -0,0 +1,162 @@
++"""Agente navegador autônomo do Zeus (roda no Codespace dele).
++
++Danilo pede em linguagem natural -> plano de passos -> daemon executa no
++Chromium visível do desktop (noVNC): navega, clica, preenche, busca,
++extrai resultado e devolve. Para em login/senha/captcha/pagamento e pede
++autorização (cartão): Danilo autoriza na tela, sessão fica no perfil
++persistente do Chromium. Nunca digita senha/cartão, nunca compra sozinho.
++"""
++import re
++from urllib.parse import quote_plus
++
++SITES = {
++    "github": "https://github.com", "gmail": "https://mail.google.com",
++    "youtube": "https://www.youtube.com", "spotify": "https://open.spotify.com",
++    "amazon": "https://www.amazon.com.br",
++    "mercado livre": "https://www.mercadolivre.com.br",
++    "n8n": "https://community.n8n.io", "google": "https://www.google.com",
++    "duckduckgo": "https://duckduckgo.com", "bing": "https://www.bing.com",
++    "facebook": "https://www.facebook.com", "instagram": "https://www.instagram.com",
++    "streamlit": "https://share.streamlit.io",
++    "bot-hosting": "https://bot-hosting.net", "bot hosting": "https://bot-hosting.net",
++    "binance": "https://www.binance.com", "wikipedia": "https://pt.wikipedia.org",
++}
++_VERBOS = (r"entra|entre|acessa|acesse|abre|abra|abrir|vai|vá|navega|navegue|"
++           r"busca|busque|pesquisa|pesquise|procura|procure|verifica|verifique|"
++           r"confere|confira|olha|olhe|preenche|preencha|clica|clique|faz|faça|"
++           r"login|loga|logue")
++_SINAIS_LOGIN = ("password", "senha", "sign in", "log in", "entrar na sua conta",
++                 "fazer login", "captcha", "não sou um robô", "verify you are human",
++                 "código de verificação", "two-factor", "autenticação")
++_SINAIS_PAGAMENTO = ("checkout", "finalizar compra", "pagar agora", "número do cartão",
++                     "card number", "cvv", "pix copia")
++
++def _norm(t):
++    return re.sub(r"\s+", " ", (t or "").strip().lower())
++
++def interpretar_pedido(texto):
++    """Pedido natural -> plano {objetivo, url_inicial, passos[]} ou None."""
++    t = (texto or "").strip()
++    baixo = _norm(t)
++    if len(baixo) < 4 or not re.search(r"\b(%s)\b" % _VERBOS, baixo):
++        return None
++    url = None
++    m = re.search(r"(https?://\S+|www\.\S+)", t)
++    if m:
++        url = m.group(1).rstrip(".,)")
++        if not url.startswith("http"):
++            url = "https://" + url
++    site = None
++    if not url:
++        for nome in sorted(SITES, key=len, reverse=True):
++            if re.search(r"\b%s\b" % re.escape(nome), baixo):
++                site, url = nome, SITES[nome]
++                break
++    # consulta: depois de busca/procura/pesquisa ... (por|de)? X (no|na site)?
++    consulta = None
++    m = re.search(r"(?:busca|busque|pesquisa|pesquise|procura|procure)\s+"
++                  r"(?:por\s+|de\s+)?(.+?)(?:\s+(?:no|na|em)\s+(?:%s)\b.*)?$"
++                  % "|".join(re.escape(s) for s in SITES), baixo)
++    if m:
++        consulta = m.group(1).strip(" .\"'")
++    quer_login = bool(re.search(r"\b(login|loga|logue|entra na minha conta|"
++                                r"acessa minha conta)\b", baixo))
++    if not url and not consulta:
++        return None
++    if not url:
++        url = "https://duckduckgo.com/?q=" + quote_plus(consulta)
++        passos = [{"acao": "abrir", "url": url}, {"acao": "extrair"}]
++    else:
++        passos = [{"acao": "abrir", "url": url}]
++        if consulta and site not in ("google", "duckduckgo", "bing"):
++            passos.append({"acao": "buscar_no_site", "consulta": consulta})
++        passos.append({"acao": "extrair"})
++    return {"objetivo": t, "site": site, "url_inicial": url,
++            "consulta": consulta, "quer_login": quer_login, "passos": passos}
++
++def detectar_parada(url, titulo, texto):
++    """Login/captcha/pagamento -> cartão de autorização, nunca força."""
++    blob = _norm(" ".join([url or "", titulo or "", (texto or "")[:4000]]))
++    if any(s in blob for s in _SINAIS_PAGAMENTO):
++        return {"tipo": "pagamento", "motivo": "tela de pagamento/checkout"}
++    if any(s in blob for s in _SINAIS_LOGIN) or "/login" in (url or "") \
++            or "signin" in (url or ""):
++        return {"tipo": "login", "motivo": "site pede login/autorização"}
++    return None
++
++def _texto_pagina(page):
++    try:
++        return page.evaluate("() => document.body ? document.body.innerText : ''") or ""
++    except Exception:
++        try:
++            return page.inner_text("body")
++        except Exception:
++            return ""
++
++def _links(page, limite=8):
++    try:
++        brutos = page.evaluate(
++            "() => Array.from(document.querySelectorAll('a[href]'))"
++            ".slice(0,60).map(a=>[a.innerText.trim().slice(0,90), a.href])")
++    except Exception:
++        return []
++    vistos, saida = set(), []
++    for titulo, href in brutos or []:
++        if titulo and href.startswith("http") and href not in vistos:
++            vistos.add(href)
++            saida.append({"titulo": titulo, "url": href})
++            if len(saida) >= limite:
++                break
++    return saida
++
++def _buscar_no_site(page, consulta):
++    seletores = ("input[type=search]", "input[name=q]", "input[name=query]",
++                 "input[placeholder*='usca' i]", "input[placeholder*='earch' i]",
++                 "input[type=text]")
++    for sel in seletores:
++        try:
++            campo = page.locator(sel).first
++            if campo.count() and campo.is_visible():
++                campo.fill(consulta)
++                campo.press("Enter")
++                page.wait_for_timeout(2500)
++                return True
++        except Exception:
++            continue
++    return False
++
++def executar_plano(page, plano, novnc_url=""):
++    """Executa no Chromium visível. Devolve resultado p/ responder ao Danilo."""
++    passos_feitos = []
++    for passo in plano.get("passos", []):
++        acao = passo.get("acao")
++        if acao == "abrir":
++            page.goto(passo["url"], wait_until="domcontentloaded", timeout=45000)
++            page.wait_for_timeout(1500)
++            passos_feitos.append("abriu " + passo["url"])
++        elif acao == "buscar_no_site":
++            ok = _buscar_no_site(page, passo["consulta"])
++            passos_feitos.append(("buscou no site: " if ok else
++                                  "campo de busca não achado p/: ")
++                                 + passo["consulta"])
++        elif acao == "clicar":
++            page.get_by_text(passo["texto"], exact=False).first.click(timeout=8000)
++            page.wait_for_timeout(1500)
++            passos_feitos.append("clicou: " + passo["texto"])
++        parada = detectar_parada(page.url, page.title(), _texto_pagina(page))
++        if parada:
++            return {"status": "aguardando_autorizacao", "parada": parada,
++                    "url_final": page.url, "titulo": page.title(),
++                    "passos_feitos": passos_feitos,
++                    "cartao": {"tipo": parada["tipo"], "tela": novnc_url,
++                               "instrucao": "Danilo: abre a tela do computador, "
++                               "autoriza/faz login aí; a sessão fica salva no "
++                               "Zeus e ele continua sozinho depois."},
++                    "resumo": "Parei em %s (%s). Preciso da sua autorização "
++                              "na tela do computador." % (parada["tipo"], page.url)}
++    texto = re.sub(r"\n{3,}", "\n\n", _texto_pagina(page)).strip()
++    return {"status": "concluido", "url_final": page.url,
++            "titulo": page.title(), "passos_feitos": passos_feitos,
++            "trecho": texto[:2500], "links": _links(page),
++            "resumo": "Tarefa feita no navegador do Zeus: " + page.title()
++                      + " (" + page.url + ")"}
+diff --git a/agentes/zeus_ponte_muse.py b/agentes/zeus_ponte_muse.py
+index 773235b03..49107348a 100644
+--- a/agentes/zeus_ponte_muse.py
++++ b/agentes/zeus_ponte_muse.py
+@@ -185,7 +185,7 @@ MAX_BYTES_MIDIA = 50 * 1024 * 1024   # limite do Telegram p/ envio
+ MAX_BYTES_FOTO = 10 * 1024 * 1024    # foto de entrada (Telegram: <= 10 MB)
+ MAX_PENDENTES_POR_CHAT = 5    # fila cheia: recusar com honestidade
+ 
+-TIPOS = ("busca_codespace", "imagem", "video", "edicao_foto", "marketing", "avatar", "outro")
++TIPOS = ("tarefa_navegador", "busca_codespace", "imagem", "video", "edicao_foto", "marketing", "avatar", "outro")
+ ORIGENS = ("zeus_chat", "telegram", "app", "trade")
+ 
+ # Tipos de trade (ponte PT-*): entrada, entrada_boato, saida,
+@@ -342,7 +342,7 @@ def validar_pedido(tipo, pedido, foto_bytes=None, foto_mime=None,
+     if tipo not in TIPOS:
+         return False, "tipo invalido: %s (esperado um de %s)" % (
+             tipo, ", ".join(TIPOS + TIPOS_TRADE))
+-    if prompt is not None or (dados is not None and tipo != "busca_codespace"):
++    if prompt is not None or (dados is not None and tipo not in ("busca_codespace", "tarefa_navegador")):
+         return False, "prompt/dados so valem para trade"
+     if not str(pedido or "").strip():
+         return False, "pedido vazio"
+diff --git a/tests/test_zeus_navegador_autonomo.py b/tests/test_zeus_navegador_autonomo.py
+new file mode 100644
+index 000000000..9ccbb1372
+--- /dev/null
++++ b/tests/test_zeus_navegador_autonomo.py
+@@ -0,0 +1,45 @@
++import sys, pathlib
++sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
++from agentes.zeus_navegador_agente import interpretar_pedido, executar_plano, detectar_parada
++
++def test_entra_site_busca():
++    p = interpretar_pedido("Zeus entra no GitHub e busca zeus_pwa")
++    assert p["url_inicial"] == "https://github.com"
++    assert p["passos"][1] == {"acao": "buscar_no_site", "consulta": "zeus_pwa"}
++
++def test_busca_geral_e_url():
++    assert "duckduckgo" in interpretar_pedido("busca preço da gasolina")["url_inicial"]
++    assert interpretar_pedido("abre https://example.com e confere")["url_inicial"] == "https://example.com"
++    assert interpretar_pedido("oi, tudo bem?") is None
++
++def test_login_para_com_cartao():
++    assert detectar_parada("https://github.com/login", "Sign in", "Password")["tipo"] == "login"
++    assert detectar_parada("https://x.com/checkout", "", "finalizar compra")["tipo"] == "pagamento"
++
++class Campo:
++    def count(self): return 1
++    def is_visible(self): return True
++    def fill(self, v): self.v = v
++    def press(self, k): pass
++class Loc:
++    @property
++    def first(self): return Campo()
++class Pagina:
++    url = "https://github.com/search?q=zeus"; _t = "Search"
++    def goto(self, url, **k): self.url = url
++    def wait_for_timeout(self, ms): pass
++    def title(self): return self._t
++    def locator(self, sel): return Loc()
++    def evaluate(self, js):
++        return "resultado zeus_pwa" if "document.body" in js else [["zeus_pwa", "https://github.com/x"]]
++
++def test_executa_e_extrai():
++    r = executar_plano(Pagina(), interpretar_pedido("entra no GitHub e busca zeus_pwa"))
++    assert r["status"] == "concluido" and r["links"][0]["titulo"] == "zeus_pwa"
++    assert any("buscou no site" in p for p in r["passos_feitos"])
++
++def test_executa_para_login():
++    pg = Pagina(); pg.url = "https://github.com/login"
++    pg.evaluate = lambda js: "Sign in Password" if "document.body" in js else []
++    r = executar_plano(pg, interpretar_pedido("entra no GitHub"), novnc_url="http://tela")
++    assert r["status"] == "aguardando_autorizacao" and r["cartao"]["tela"] == "http://tela"
