@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-213459-AF51",
+  "criado_em": "2026-12-28T21:34:59-03:00",
+  "criado_ts": 1798504499.6087399,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao MOVEUSDT #1430 1798504499",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, MOVEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL MOVEUSDT preco_demo 0.00382 zona 0.0037924-0.0038076 dist +0.33% | SELL TAOUSDT preco_demo 177.49 zona 177.9-178.4 dist +0.23% | BUY LTCUSDT preco_demo",
+  "dados": {
+    "preco": null,
+    "simbolo": "MOVEUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL MOVEUSDT preco_demo 0.00382 zona 0.0037924-0.0038076 dist +0.33% | SELL TAOUSDT preco_demo 177.49 zona 177.9-178.4 dist +0.23% | BUY LTCUSDT preco_demo 39.7 zona 39.7304-39.8896 dist +0.08%",
+    "job_id": "PLANO-MOVEUSDT-1798504473",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798504499,
+    "seq": 1430
+  },
+  "chave_decisao": "dedupe:nao_execucao:MOVEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
