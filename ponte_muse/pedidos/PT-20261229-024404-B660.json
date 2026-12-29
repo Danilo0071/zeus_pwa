@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-024404-B660",
+  "criado_em": "2026-12-29T02:44:04-03:00",
+  "criado_ts": 1798523044.4990795,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao CATIUSDT #1536 1798523044",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, CATIUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: CATIUSDT (armar plano na zona atual): SELL DIAUSDT preco_demo 0.153 zona 0.147804-0.148396 dist +3.10% | BUY BTCUSDT preco_demo 49190.8 zon",
+  "dados": {
+    "preco": null,
+    "simbolo": "CATIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: CATIUSDT (armar plano na zona atual): SELL DIAUSDT preco_demo 0.153 zona 0.147804-0.148396 dist +3.10% | BUY BTCUSDT preco_demo 49190.8 zona 48850-49050 dist +0.29%",
+    "job_id": "PLANO-CATIUSDT-1798523026",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798523044,
+    "seq": 1536
+  },
+  "chave_decisao": "dedupe:nao_execucao:CATIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
