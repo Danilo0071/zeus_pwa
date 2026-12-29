@@ -185,8 +185,8 @@ MAX_BYTES_MIDIA = 50 * 1024 * 1024   # limite do Telegram p/ envio
 MAX_BYTES_FOTO = 10 * 1024 * 1024    # foto de entrada (Telegram: <= 10 MB)
 MAX_PENDENTES_POR_CHAT = 5    # fila cheia: recusar com honestidade
 
-TIPOS = ("imagem", "video", "edicao_foto", "marketing", "avatar", "outro")
-ORIGENS = ("telegram", "app", "trade")
+TIPOS = ("busca_codespace", "imagem", "video", "edicao_foto", "marketing", "avatar", "outro")
+ORIGENS = ("zeus_chat", "telegram", "app", "trade")
 
 # Tipos de trade (ponte PT-*): entrada, entrada_boato, saida,
 # sentimento_lote, estudo, auditoria, evento_trade. Timeouts por tipo
