@@ -1407,11 +1407,33 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False):
 # 7/7 chamadas Donato NoAudioReceived, Antonio serviu na 3a com mesma
 # prosodia/texto/token/IP). Tentar Donato custava ~15s por pedaco.
 # Voz unica agora: Antonio masculino pt-BR, grave pela prosodia abaixo.
-VOZ_JARVIS = "pt-BR-AntonioNeural"
-# v27 (teste real 18:30: voz lenta e baixa): mais grave, ritmo de
-# conversa e volume no teto do edge-tts. Altura alvo = clipe aprovado
-# da previa voz-altissimo (-8,9 LUFS medidos); TTS cru sai ~-14/-16.
-PROSODIA_JARVIS = {"pitch": "-20Hz", "rate": "+3%", "volume": "+100%"}  # v86 restaura fala humana aprovada v76 (Danilo 19:32)  # v34 natural/descolado, menos robotizado (Danilo)
+def _tts_env(nome, padrao, padrao_re):
+    """Leitura de ambiente do TTS com formato validado (unidades edge-tts).
+    Valor invalido cai no padrao: nunca quebra a sintese por configuracao."""
+    import re as _re
+    bruto = str(os.getenv(nome, "") or "").strip().replace(" ", "")
+    if bruto and _re.fullmatch(padrao_re, bruto):
+        return bruto
+    if bruto:
+        print("[zeus-app] %s invalido (%s); usando %s" % (nome, bruto[:20], padrao),
+              flush=True)
+    return padrao
+
+# v104 voz Jarvis (pedido do dono 29/12): o timbre/ritmo vira configuravel
+# por ambiente, com padrao calmo e formal: masculino pt-BR, mais grave e
+# um pouco mais lento que o normal. Opcoes gratuitas testadas no edge-tts:
+#   pt-BR-AntonioNeural (unico homem pt-BR) 1o byte ~1,1-1,8s
+#   en-GB-OliverNeural  1o byte ~1,1s, mas voz en-GB feita para ingles
+#   en-US-AndrewMultilingualNeural falou pt-BR, porem 7s/14s (lag)
+#   en-AU-WilliamMultilingualNeural falou pt-BR, 1o byte ~1,7s (sotaque AU)
+# Escolha padrao: Antonio com pitch/rate de Jarvis (calmo, seco, confiante).
+# Trocar voz/ritmo e so ambiente + restart (sem chave, sem custo).
+VOZ_JARVIS = os.getenv("ZEUS_TTS_VOZ", "").strip() or "pt-BR-AntonioNeural"
+PROSODIA_JARVIS = {
+    "pitch": _tts_env("ZEUS_TTS_PITCH", "-10Hz", r"[+-]\d+Hz"),
+    "rate": _tts_env("ZEUS_TTS_RATE", "-8%", r"[+-]\d+%"),
+    "volume": _tts_env("ZEUS_TTS_VOLUME", "+0%", r"[+-]\d+%"),
+}
 PROSODIA_BRAVO = {"pitch": "-42Hz", "rate": "+0%", "volume": "+100%"}  # v34 pergunta boba/repetida: grave demoníaco
 
 
