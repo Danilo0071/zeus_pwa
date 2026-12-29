@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-075301-B7D0",
+  "criado_em": "2026-12-29T07:53:01-03:00",
+  "criado_ts": 1798541581.236038,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TRUMPUSDT #1638 1798541581",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TRUMPUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: TRUMPUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "TRUMPUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: TRUMPUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-TRUMPUSDT-1798541573",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798541581,
+    "seq": 1638
+  },
+  "chave_decisao": "dedupe:nao_execucao:TRUMPUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
