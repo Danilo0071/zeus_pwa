@@ -3010,7 +3010,7 @@ def _lista_prod_ok(lista_):
     return True
 
 
-def reserva_texto(fn):
+def reserva_texto(fn, permitir_generico=False):
     """Adapta uma funcao LLM(prompt)->texto como provedor de reserva.
 
     v99 (rodada 14): adapter de producao. Capability opaca emitida por
@@ -3018,9 +3018,17 @@ def reserva_texto(fn):
     de `fn`. O consumo ocorre na borda efetiva (imediatamente antes de
     chamar `fn`); uma tentativa consome a capability e nova tentativa
     exige nova capability emitida pelo fluxo interno.
+
+    v101 (rodada 18): capability de producao so para callback da
+    allowlist (`_callback_permitido`). Callable arbitrario so com
+    `permitir_generico=True`, e nesse caso o wrapper e adaptador de
+    teste (nao recebe marca de producao e `cadeia()` o recusa).
     """
     if not callable(fn):
         raise ValueError("fn obrigatorio")
+    producao = _callback_permitido(fn)
+    if not producao and not permitir_generico:
+        raise ValueError("callback nao permitido")
     cap = _emitir_capacidade("reserva", callback=fn)
     def _chamar(mensagens):
         if not _capability_registrada(cap, "reserva", fn):
@@ -3035,7 +3043,7 @@ def reserva_texto(fn):
         if not isinstance(dados, dict):
             return {"ok": False, "dados": None, "erro": "json invalido"}
         return {"ok": True, "dados": dados, "erro": ""}
-    _chamar._zeus_producao = True
+    _chamar._zeus_producao = bool(producao)
     _chamar._zeus_destino = "reserva"
     _chamar._zeus_capability = cap
     _chamar._zeus_callback = fn

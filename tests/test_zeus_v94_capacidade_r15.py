@@ -110,7 +110,12 @@ class TestCapabilityR15(unittest.TestCase):
         def rfn(prompt):
             return '{"intencao":"teste"}'
 
-        res = zi.reserva_texto(rfn)
+        # funcao arbitraria nao vira reserva de producao
+        with self.assertRaises(ValueError):
+            zi.reserva_texto(rfn)
+        res = zi.reserva_texto(rfn, permitir_generico=True)
+        self.assertFalse(getattr(res, "_zeus_producao", False))
+        self.assertFalse(zi._prod(res))
         out = res([{"role": "user", "content": "oi"}])
         self.assertTrue(out.get("ok"))
 
