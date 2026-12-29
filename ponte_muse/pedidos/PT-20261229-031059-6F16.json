@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-031059-6F16",
+  "criado_em": "2026-12-29T03:10:59-03:00",
+  "criado_ts": 1798524659.668149,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DIAUSDT #1543 1798524659",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DIAUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: DIAUSDT (armar plano na zona atual): BUY XANUSDT preco_demo 0.00673 zona 0.0066866-0.0067134 dist +0.25% | BUY SQDUSDT preco_demo 0.01044 z",
+  "dados": {
+    "preco": null,
+    "simbolo": "DIAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: DIAUSDT (armar plano na zona atual): BUY XANUSDT preco_demo 0.00673 zona 0.0066866-0.0067134 dist +0.25% | BUY SQDUSDT preco_demo 0.01044 zona 0.0103792-0.0104208 dist +0.18%",
+    "job_id": "PLANO-DIAUSDT-1798524637",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798524659,
+    "seq": 1543
+  },
+  "chave_decisao": "dedupe:nao_execucao:DIAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
