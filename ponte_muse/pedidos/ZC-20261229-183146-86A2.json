@@ -1,0 +1,16 @@
+{
+  "job_id": "ZC-20261229-183146-86A2",
+  "criado_em": "2026-12-29T18:31:46-03:00",
+  "criado_ts": 1798579906.008098,
+  "origem": "zeus_chat",
+  "chat_id": "zeus_chat",
+  "tipo": "busca_codespace",
+  "pedido": "cotação do dólar hoje prova codespace",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": null,
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
