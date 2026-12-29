@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261229-004023-2CF3",
+  "criado_em": "2026-12-29T00:40:23-03:00",
+  "criado_ts": 1798515623.9738612,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada LINKUSDT #1497 1798515623",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, LINKUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "LINKUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 4.19061563252078,
+    "stop_usdt": 3.660793,
+    "r_usdt": 3.660793,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 4.190616,
+    "evento": "escada",
+    "ts": 1798515623,
+    "seq": 1497
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
