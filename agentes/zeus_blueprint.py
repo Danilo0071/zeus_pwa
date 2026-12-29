@@ -515,7 +515,7 @@ NVIDIA_API_KEY=
 # Modelos (opcional — os padrões já estão no código).
 GROQ_MODEL=llama-3.3-70b-versatile
 GEMINI_MODEL=gemini-2.0-flash
-NVIDIA_MODEL=meta/llama-3.3-70b-instruct
+NVIDIA_MODEL=nvidia/nemotron-3-ultra-550b-a55b
 ''',
 
 "config/persona.md": r'''# __NOME_EXIBICAO__

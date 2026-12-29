@@ -2266,7 +2266,32 @@ _LLM_DESTINOS = {
     "gemini": ("https://generativelanguage.googleapis.com"
                "/v1beta/openai/chat/completions"),
     "groq": "https://api.groq.com/openai/v1/chat/completions",
+    # Heretic/abliterated gratis hospedado (Danilo 29/12): AI Horde,
+    # GPUs voluntarias. SO com ZEUS_HERETIC=1, ultimo fallback gratuito,
+    # prompt vai p/ voluntario: nunca segredo/dado confidencial.
+    "heretic": "https://oai.aihorde.net/v1/chat/completions",
 }
+
+
+def _heretic_ligado():
+    return os.getenv("ZEUS_HERETIC", "").strip() == "1"
+
+
+_RE_SEGREDO_HERETIC = None
+
+
+def _contem_segredo(mensagens):
+    """Trava dura: nada com cara de segredo sai p/ GPU voluntaria."""
+    global _RE_SEGREDO_HERETIC
+    if _RE_SEGREDO_HERETIC is None:
+        import re as _re
+        _RE_SEGREDO_HERETIC = _re.compile(
+            r"(ghp_|github_pat_|sk-[A-Za-z0-9]|ZEUS_GITHUB_TOKEN|"
+            r"api[_-]?key\s*[:=]|senha\s*[:=]|password\s*[:=]|"
+            r"BEGIN [A-Z ]*PRIVATE KEY)", _re.IGNORECASE)
+    texto = " ".join(str(m.get("content") or "")
+                     for m in mensagens or [] if isinstance(m, dict))
+    return bool(_RE_SEGREDO_HERETIC.search(texto))
 
 
 def _mensagens_padrao(mensagens):
@@ -2288,7 +2313,10 @@ def _chave_do_provedor_app(provedor):
             "nvidia": (os.getenv("NVIDIA_API_KEY", "")
                        or os.getenv("NVIDIA_NIM_API_KEY", "")),
             "gemini": os.getenv("GEMINI_API_KEY", ""),
-            "groq": os.getenv("GROQ_API_KEY", "")}
+            "groq": os.getenv("GROQ_API_KEY", ""),
+            # chave anonima publica do AI Horde (sem segredo novo)
+            "heretic": os.getenv("ZEUS_HERETIC_KEY", "").strip()
+                       or "0000000000"}
     return str(mapa.get(str(provedor or "").lower()) or "").strip()
 
 
@@ -2300,7 +2328,9 @@ def _modelo_do_provedor_app(provedor):
             "gemini": os.getenv("GEMINI_MODEL", "").strip()
                       or "gemini-2.0-flash",
             "groq": os.getenv("GROQ_MODEL", "").strip()
-                    or "llama-3.3-70b-versatile"}
+                    or "llama-3.3-70b-versatile",
+            "heretic": os.getenv("ZEUS_HERETIC_MODEL", "").strip()
+                       or "koboldcpp/Qwen3.5-35B-A3B-heretic-v2"}
     return mapa.get(str(provedor or "").lower(), "")
 
 
@@ -2314,6 +2344,11 @@ def _enviar_llm(provedor, mensagens, tokens, temperatura, json_mode=False,
     # v100b rodada 17: Venice (pago) so sai com opt-in explicito.
     if p == "venice" and not _sem_filtro_app():
         return "", "venice desligado (sem opt-in)"
+    if p == "heretic":
+        if not _heretic_ligado():
+            return "", "heretic desligado (ZEUS_HERETIC!=1)"
+        if _contem_segredo(mensagens):
+            return "", "heretic bloqueado: prompt com cara de segredo"
     chave = _chave_do_provedor_app(p)
     if not chave:
         return "", "chave ausente em " + p
