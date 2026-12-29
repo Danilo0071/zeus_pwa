@@ -16,13 +16,13 @@ jobs:
           git config user.name 'Danilo0071'
           git config user.email 'Danilo0071@users.noreply.github.com'
           for p in zeus-heretic-rota.patch zeus-cartao-conectores.patch; do echo "=== $p"; git apply --exclude=.github/workflows/* "$p"; rm -f "$p"; git add -A; git commit -m "publica $p"; done
-          echo '=== nemotron fuzz pulando hunk conflitante servidor'
-          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-nemotron-fallback-groq.patch || true
-          find . -name '*.rej' -print -delete; find . -name '*.orig' -delete; rm -f zeus-nemotron-fallback-groq.patch
-          git add -A; git commit -m 'publica nemotron fallback groq' || echo 'sem mudanca nemotron'
-          echo '=== agentes fuzz pulando hunk conflitante servidor'
-          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-agentes-internos.patch || true
+          echo '=== nemotron excluindo servidor conflitante'
+          git apply --exclude=agentes/zeus_app_servidor.py zeus-nemotron-fallback-groq.patch; rm -f zeus-nemotron-fallback-groq.patch
+          git add -A; git commit -m 'publica nemotron fallback groq sem servidor' || echo 'sem mudanca nemotron'
+          echo '=== agentes excluindo servidor'
+          git apply --exclude=agentes/zeus_app_servidor.py zeus-agentes-internos.patch || patch -p1 --fuzz=3 --no-backup-if-mismatch --exclude=agentes/zeus_app_servidor.py < zeus-agentes-internos.patch || true
           find . -name '*.rej' -print -delete; find . -name '*.orig' -delete
+          git checkout HEAD -- agentes/zeus_app_servidor.py || true
           rm -f zeus-agentes-internos.patch .github/workflows/aplicar4_temp.yml
           python3 -m py_compile app.py zeus_acoes.py agentes/zeus_app_servidor.py agentes/zeus_interpretacao_llm.py
           git add -A; git commit -m 'publica agentes internos unifica servidor' || echo 'sem mudanca agentes'
