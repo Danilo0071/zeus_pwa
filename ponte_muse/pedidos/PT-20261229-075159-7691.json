@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261229-075159-7691",
+  "criado_em": "2026-12-29T07:51:59-03:00",
+  "criado_ts": 1798541519.613953,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega TRUMPUSDT #1636 1798541519",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, TRUMPUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "TRUMPUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 5.593636,
+    "trava_stop_usdt": 4.988084,
+    "pnl_marcado_liquido_posicao_usdt": 2.94880957,
+    "buffer_entrega_usdt": 0.077192,
+    "devolucao_pico_usdt": 2.644827,
+    "divergencia_trava_usdt": -2.039274,
+    "degrau": 2,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798541519,
+    "seq": 1636
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
