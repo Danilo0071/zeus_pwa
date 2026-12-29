@@ -2420,6 +2420,10 @@ def _llm_diag(prompt, tokens=120):
     if (_sem_filtro_app()
             and os.getenv("VENICE_API_KEY", "").strip()):
         ordem.append("venice")
+    # Heretic (Sim Danilo 29/12): ULTIMO fallback, so ZEUS_HERETIC=1.
+    # Sem isto a rota era morta: destino existia, ordem nunca chamava.
+    if _heretic_ligado():
+        ordem.append("heretic")
     erros = []
     inicio = time.monotonic()
     prazo = _llm_prazo_total_s()
@@ -2428,17 +2432,28 @@ def _llm_diag(prompt, tokens=120):
     for provedor in ordem:
         decorrido = time.monotonic() - inicio
         restante = prazo - decorrido
-        if restante < 0.05:
-            erros.append("prazo total estourado")
-            break
-        # timeout por provedor: gratuitos com fallback < 10s;
-        # Venice (pago, opt-in) mantem 10s.
-        timeout_provedor = 10 if provedor == "venice" else 6
-        timeout = timeout_provedor
-        if restante < timeout:
-            timeout = restante
-        if timeout < 0.05:
-            timeout = 0.05
+        if provedor == "heretic":
+            # AI Horde voluntario e lento (prova 29/12: 54,6s): fora do
+            # prazo total curto, senao nunca responde. So e alcancado
+            # quando todos os rapidos falharam. Teto configuravel.
+            try:
+                timeout = float(os.getenv("ZEUS_HERETIC_TIMEOUT_S", "")
+                                or 90)
+            except Exception:
+                timeout = 90.0
+            timeout = max(5.0, min(timeout, 180.0))
+        else:
+            if restante < 0.05:
+                erros.append("prazo total estourado")
+                continue
+            # timeout por provedor: gratuitos com fallback < 10s;
+            # Venice (pago, opt-in) mantem 10s.
+            timeout_provedor = 10 if provedor == "venice" else 6
+            timeout = timeout_provedor
+            if restante < timeout:
+                timeout = restante
+            if timeout < 0.05:
+                timeout = 0.05
         _pool = _LLM_POOL(max_workers=1)
         _fut = _pool.submit(_enviar_llm, provedor, mensagens, tokens, temperatura,
                             json_mode=json_mode, timeout=timeout)
@@ -2453,6 +2468,7 @@ def _llm_diag(prompt, tokens=120):
             continue
         _pool.shutdown(wait=False)
         if texto:
+            print("llm respondeu:", provedor, flush=True)
             return texto[:limite], ""
         erros.append(erro)
     erro = "; ".join(x for x in erros if x)

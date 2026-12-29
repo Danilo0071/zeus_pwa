@@ -46,6 +46,27 @@ class TestHeretic(unittest.TestCase):
         self.assertIn("segredo", erro)
         self.assertEqual(self.chamadas, [])
 
+    def test_rota_heretic_ultimo_fallback(self):
+        # Regressao 29/12: destino existia mas _llm_diag nunca chamava.
+        os.environ["ZEUS_HERETIC"] = "1"
+        os.environ["ZEUS_HERETIC_TIMEOUT_S"] = "30"
+        orig = app._enviar_llm
+        tentados = []
+        def fake_enviar(provedor, mensagens, tokens, temperatura,
+                        json_mode=False, timeout=10):
+            tentados.append((provedor, timeout))
+            if provedor == "heretic":
+                return "resposta heretic", ""
+            return "", provedor + " fora"
+        app._enviar_llm = fake_enviar
+        try:
+            texto, erro = app._llm_diag("oi", tokens=50)
+        finally:
+            app._enviar_llm = orig
+            os.environ.pop("ZEUS_HERETIC_TIMEOUT_S", None)
+        self.assertEqual((texto, erro), ("resposta heretic", ""))
+        self.assertEqual(tentados[-1], ("heretic", 30.0))
+
     def test_nemotron_segue_padrao(self):
         self.assertEqual(app._modelo_do_provedor_app("nvidia"),
                          os.getenv("NVIDIA_MODEL", "").strip()
