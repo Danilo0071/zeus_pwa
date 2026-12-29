@@ -153,7 +153,7 @@ MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # t
 BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "0.60"))   # lucro líquido que arma a trava de empate (0 desliga)
 BE_STOP_USDT = float(os.getenv("BE_STOP_USDT", "-0.30"))        # stop líquido depois de armada a trava de empate
 CERCA_GATILHO_USDT = 4.80   # Danilo 25/12: cerca prejuízo — pnl líquido <= -4,80 aperta o stop
-CERCA_STOP_MAX_USDT = 6.00  # Danilo 25/12: stop líquido máximo -6,00 por posição (sem remover teto 0,40%)
+CERCA_STOP_MAX_USDT = 4.80  # Danilo 25/12: stop líquido máximo -4,80 CORTA -US$4,80 Danilo 29/12 15:36 por posição (sem remover teto 0,40%)
 
 # ---- Agentes (supervisor + auditor) ----
 HISTORICO_ARQUIVO = os.getenv("HISTORICO_ARQUIVO", "historico_zeus.json")
