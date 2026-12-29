@@ -11067,6 +11067,20 @@ def processar_prompt(prompt):
     # do chat (mensagem do assistente + TTS/voz) e NÃO alimenta o
     # autoaprendizado (número efêmero nunca vira fato candidato).
     # Falha -> fluxo normal.
+    # BUSCA NO CODESPACES (2026-12-29): Danilo pede busca -> Zeus manda abrir o navegador no computador, sem abrir o GitHub.
+    try:
+        from agentes.zeus_codespace import interceptar as _zc_interceptar
+        _zc_resp = _zc_interceptar(prompt)
+    except Exception:
+        _zc_resp = None
+    if _zc_resp:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": _zc_resp})
+        add_message(sid, "assistant", _zc_resp)
+        return _zc_resp
+
     _hora_det = _zeus_hora_resposta(prompt)
     if _hora_det:
         sid = st.session_state.session_id
