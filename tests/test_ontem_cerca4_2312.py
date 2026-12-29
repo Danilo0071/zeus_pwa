@@ -26,5 +26,7 @@ def test_segunda_etapa_mantida():
     assert "segunda etapa religada igual ontem" in exe
     assert "_plano_ts(plano) is None" in val
 
-def test_escada_546_intacta():
-    assert "recuo = 0.45 if faixa < 1.5 else 0.38 if faixa < 2.0 else 0.32" in BOT
+def test_escada_saida_dinamica_2912():
+    # Danilo 29/12 15:45 Sim: trailing arma 0,75R recuo fixo 0,45R
+    assert "pnl_liquido >= 0.75 * r_eff" in BOT
+    assert "candidato = pnl_liquido - 0.45 * r_eff" in BOT
