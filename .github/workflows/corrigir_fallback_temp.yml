@@ -1,0 +1,47 @@
+name: corrigir fallback temp
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  corrigir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Corrigir linha fallback e compilar
+        run: |
+          git fetch origin main && git reset --hard origin/main
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('zeus_acoes.py')
+          linhas = p.read_text(encoding='utf-8').splitlines()
+          bloco = [
+              '            _ok_g, _res_g = _chamar_com_prazo(lambda: g["get_llm_response"](sid, prompt_llm, "groq"), 45, "LLM groq fallback")',
+              '            if _ok_g and _res_g and _res_g[0]:',
+              '                ok, resp, prov, erros = True, _res_g[1], "groq (fallback: %s demorou)" % escolhido, []',
+              '                _msg_timeout_llm = ""',
+              '            else:',
+              '                ok, resp, prov, erros = False, _msg_timeout_llm, "timeout", []',
+          ]
+          achou = False
+          saida = []
+          for linha in linhas:
+              if '_ok_g, _res_g' in linha:
+                  saida.extend(bloco)
+                  achou = True
+              else:
+                  saida.append(linha)
+          assert achou, 'linha fallback nao encontrada'
+          p.write_text('\n'.join(saida) + '\n', encoding='utf-8')
+          print('linha fallback corrigida')
+          PY
+          python3 -m py_compile zeus_acoes.py app.py
+          rm -f .github/workflows/corrigir_fallback_temp.yml
+          git config user.name 'Danilo0071'
+          git config user.email 'Danilo0071@users.noreply.github.com'
+          git add zeus_acoes.py .github/workflows/corrigir_fallback_temp.yml
+          git commit -m 'chat fallback groq sintaxe corrigida compila'
+          git pull --rebase origin main
+          git push origin HEAD:main
