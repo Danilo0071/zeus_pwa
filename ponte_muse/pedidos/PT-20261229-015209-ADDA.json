@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-015209-ADDA",
+  "criado_em": "2026-12-29T01:52:09-03:00",
+  "criado_ts": 1798519929.064909,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao RIVERUSDT #1518 1798519929",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, RIVERUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: RIVERUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "RIVERUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: RIVERUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-RIVERUSDT-1798519916",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798519929,
+    "seq": 1518
+  },
+  "chave_decisao": "dedupe:nao_execucao:RIVERUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
