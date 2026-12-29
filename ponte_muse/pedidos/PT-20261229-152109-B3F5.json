@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-152109-B3F5",
+  "criado_em": "2026-12-29T15:21:09-03:00",
+  "criado_ts": 1798568469.8104718,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DEEPUSDT #1756 1798568469",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DEEPUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DEEPUSDT (armar plano na zona atual): SELL UNIUSDT preco_demo 4.517 zona 4.58381-4.60219 dist +1.48%",
+  "dados": {
+    "preco": null,
+    "simbolo": "DEEPUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DEEPUSDT (armar plano na zona atual): SELL UNIUSDT preco_demo 4.517 zona 4.58381-4.60219 dist +1.48%",
+    "job_id": "PLANO-DEEPUSDT-1798568446",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798568469,
+    "seq": 1756
+  },
+  "chave_decisao": "dedupe:nao_execucao:DEEPUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
