@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-024912-A915",
+  "criado_em": "2026-12-29T02:49:12-03:00",
+  "criado_ts": 1798523352.4075131,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XANUSDT #1537 1798523352",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XANUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: XANUSDT (armar plano na zona atual): SELL DIAUSDT preco_demo 0.1539 zona 0.147804-0.148396 dist +3.71% | BUY BTCUSDT preco_demo 49130.6 zon",
+  "dados": {
+    "preco": null,
+    "simbolo": "XANUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: XANUSDT (armar plano na zona atual): SELL DIAUSDT preco_demo 0.1539 zona 0.147804-0.148396 dist +3.71% | BUY BTCUSDT preco_demo 49130.6 zona 48850-49050 dist +0.16%",
+    "job_id": "PLANO-XANUSDT-1798523335",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798523352,
+    "seq": 1537
+  },
+  "chave_decisao": "dedupe:nao_execucao:XANUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
