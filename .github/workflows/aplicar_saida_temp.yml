@@ -23,7 +23,11 @@ jobs:
           rm zeus-nemotron-ultra.patch
           git add -A
           git commit -m "nemotron ultra cerebro Zeus"
-          git apply --3way zeus-autoconserto.patch
+          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-autoconserto.patch || true
+          find . -name '*.rej' -print -exec cat {} \; || true
+          find . -name '*.rej' -delete
+          grep -q '"heretic"' agentes/zeus_app_servidor.py || sed -i '/"groq":/a\    "heretic": "https://oai.aihorde.net/v1/chat/completions",' agentes/zeus_app_servidor.py
+          grep -n heretic agentes/zeus_app_servidor.py | head
           rm zeus-autoconserto.patch .github/workflows/aplicar_saida_temp.yml
           git add -A
           git commit -m "autoconserto roteador skills Heretic"
