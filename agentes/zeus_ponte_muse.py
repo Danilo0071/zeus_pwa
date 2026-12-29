@@ -342,7 +342,7 @@ def validar_pedido(tipo, pedido, foto_bytes=None, foto_mime=None,
     if tipo not in TIPOS:
         return False, "tipo invalido: %s (esperado um de %s)" % (
             tipo, ", ".join(TIPOS + TIPOS_TRADE))
-    if prompt is not None or dados is not None:
+    if prompt is not None or (dados is not None and tipo != "busca_codespace"):
         return False, "prompt/dados so valem para trade"
     if not str(pedido or "").strip():
         return False, "pedido vazio"
