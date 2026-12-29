@@ -29,13 +29,13 @@ def pedir_busca_codespace(texto, origem="zeus"):
         return None
     dados.update({"destino": "codespace", "origem": origem, "novnc_url": NOVNC_URL})
     try:
-        from agentes.zeus_ponte_muse import escalar_para_muse
+        from agentes.zeus_ponte_muse import adaptador_github, escalar_para_muse
     except Exception:
-        from zeus_ponte_muse import escalar_para_muse
-    r = escalar_para_muse(tipo="busca_codespace", descricao="Abrir navegador no Codespace: " + dados["consulta"], prioridade="alta", dados=dados)
+        from zeus_ponte_muse import adaptador_github, escalar_para_muse
+    r = escalar_para_muse(adaptador_github(), dados["consulta"], tipo="busca_codespace", origem=origem, chat_id="zeus_chat", dados=dados, prefixo="ZC")
     if r.get("ok"):
         return ("🌐 Mandei abrir o navegador no computador (Codespace) para: **" + dados["consulta"] + "**. "
-                "Não precisa abrir o GitHub; a tela do desktop está em " + NOVNC_URL + " (pedido " + str(r.get("id")) + ").")
+                "Não precisa abrir o GitHub; a tela do desktop está em " + NOVNC_URL + " (pedido " + str(r.get("job_id")) + ").")
     return "⚠️ Não consegui mandar a busca para o Codespace agora: " + str(r.get("erro") or r)
 
 def interceptar(texto):
