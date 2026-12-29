@@ -303,7 +303,10 @@
      60s; a vigia global nao tenta falar este aviso, sem loop) */
   var ultimaFalhaVozTs=0;
   function avisarFalhaVoz(motivo){var agora=Date.now();
-    if(agora-ultimaFalhaVozTs<60000)return; ultimaFalhaVozTs=agora;
+    /* v104: a resposta ja esta na bolha; o aviso honesto de falha da voz
+       nao pode sumir por throttle longo. Janela curta (6s) evita rajada. */
+    status('texto na tela (voz indisponivel)');
+    if(agora-ultimaFalhaVozTs<6000)return; ultimaFalhaVozTs=agora;
     bolha('zeus',motivo); status('te esperando');}
   window.__zeusFixAvisarFalhaVoz=avisarFalhaVoz;
   /* v62 diagnostico visivel (Danilo 11:18): erro na propria tela, em
@@ -887,7 +890,9 @@
         function tentarTocar(src,t){
           if(!vigente(t))return;
           comVozPlayerInterno(function(){
-            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(1); /* v75 so 1 a frente: 2 competiam no espacamento e atrasavam o proximo */telemetria('tts_play_ok');ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
+            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(1); /* v75 so 1 a frente: 2 competiam no espacamento e atrasavam o proximo */telemetria('tts_play_ok');
+            /* v104 medida real no aparelho: fim da fala -> primeiro som */
+            if(window.__zeusUltimaFalaTs){var msSom=Date.now()-window.__zeusUltimaFalaTs;window.__zeusUltimaFalaTs=0;telemetria('voz_primeiro_som_ms',String(msSom));}ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
             a.onended=function(){if(!vigente(t))return;if(urlAtual&&urlAtual.indexOf('blob:')===0)try{URL.revokeObjectURL(urlAtual);}catch(e){} if(atual.onend)atual.onend({});avancar();};
             a.onerror=function(){
               if(!vigente(t)||tocou)return; /* evento velho ou ja soou: nao e falha desta fala */
@@ -1501,23 +1506,97 @@
     historicoCurto=historicoCurto.slice(-6);
   }
   window.__zeusFixHistorico=function(){return historicoCurto.slice();};
+  /* v104: id do turno vai igual no POST e no poll; o servidor confere e
+     nao entrega resposta de outro turno do mesmo pedido. */
+  function novoTurnoId(){return String(Date.now())+'-'+Math.random().toString(36).slice(2,8);}
+  /* v104: prazo ABSOLUTO na espera do pedido (antes: corrida sem prazo
+     de fetch pendurado segurava a sessao). Aos 12s avisa que ainda esta
+     entendendo e continua ate 30s; no teto descarta o pedido e fala
+     um aviso honesto. Nenhum timer fica vivo. */
+  var PEDIDO_PRAZO_MS=12000, PEDIDO_TETO_MS=30000, PEDIDO_INTERVALO_MS=350, PEDIDO_TETO_POLL_MS=4500;
+  function descartarPedido(pid,turno){
+    seguro('pedido-descartar',function(){
+      try{var h={'X-Zeus-Token':token()};if(turno)h['X-Zeus-Conversa']=turno;
+        fetch(url()+'/conversa/descartar?id='+encodeURIComponent(pid),{headers:h,signal:(typeof AbortController!=='undefined')?AbortSignal.timeout?AbortSignal.timeout(3000):undefined:undefined});}catch(e){}
+    });
+  }
+  function esperarPedido(pid,texto,estado,entregar,desistir,turno){
+    var st=(estado&&typeof estado==='object')?estado:{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:''};
+    function restante(){return PEDIDO_TETO_MS-(Date.now()-st.inicio);}
+    function sair(outcome){
+      if(outcome==='deadline_exceeded'||outcome==='transport_error'){
+        if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}}
+      desistir({poll_outcome:outcome,request_state:st.request_state||'unknown',tentativas:st.n});
+    }
+    var orc=restante();
+    if(orc<=250){sair(st.ultimoFalha==='transport_error'?'transport_error':'deadline_exceeded');return;}
+    if(!st.avisouLento&&Date.now()-st.inicio>=PEDIDO_PRAZO_MS){
+      st.avisouLento=true; seguro('pedido-lento',function(){status('ainda entendendo');});}
+    setTimeout(function(){
+      var orcPoll=restante();
+      if(orcPoll<=250){sair(st.ultimoFalha==='transport_error'?'transport_error':'deadline_exceeded');return;}
+      var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+      var tetoPoll=Math.min(PEDIDO_TETO_POLL_MS,orcPoll);
+      st.n++;
+      var prazoEstourado=false, to=null, toRelogio=null;
+      function fecharCorrida(){if(to){clearTimeout(to);to=null;}if(toRelogio){clearTimeout(toRelogio);toRelogio=null;}}
+      if(ctrl)to=setTimeout(function(){prazoEstourado=true;try{ctrl.abort();}catch(e){}},tetoPoll);
+      var relogio=new Promise(function(_,rejeitar){
+        toRelogio=setTimeout(function(){prazoEstourado=true;rejeitar(new Error('poll_timeout'));},tetoPoll+50);});
+      var h={'X-Zeus-Token':token()};if(turno)h['X-Zeus-Conversa']=turno;
+      var corpo=Promise.resolve().then(function(){
+        return fetch(url()+'/conversa/pronto?id='+encodeURIComponent(pid),{headers:h,signal:ctrl?ctrl.signal:undefined});})
+      .then(function(x){
+        if(x&&x.status===403){return {reparear:true};}
+        if(!x||!x.ok)return null;
+        /* corpo DENTRO da corrida: x.json() pendurado nao passa do prazo */
+        return x.json();
+      });
+      Promise.race([corpo,relogio]).then(function(d){
+        fecharCorrida();
+        if(d&&d.reparear){sair('reparear');seguro('pronto-403',function(){reparearUmaVez();});return;}
+        if(d&&d.request_state)st.request_state=d.request_state;
+        if(d&&d.final&&d.resposta){entregar(d);return;}
+        st.ultimoFalha=d?'':'';
+        if(d&&(d.request_state==='expired'||d.request_state==='unknown'||d.request_state==='discarded')){sair('request_closed');return;}
+        esperarPedido(pid,texto,st,entregar,desistir,turno);
+      },function(e){
+        fecharCorrida();
+        if(prazoEstourado||(e&&e.name==='AbortError'))st.ultimoFalha='timeout';
+        else st.ultimoFalha='transport_error';
+        esperarPedido(pid,texto,st,entregar,desistir,turno);
+      });
+    },Math.min(PEDIDO_INTERVALO_MS,Math.max(0,restante())));
+  }
+  window.__zeusFixEsperarPedido=esperarPedido;
   function conversaServidor(texto,tetoMs){
+    /* v104: prazo por REQUISICAO (AbortController), nao so corrida de
+       promise. X-Zeus-Rapido=1: servidor responde no prazo da voz
+       (atalho local na hora; resto vira pedido com fala curta). */
     var iid=zeusResetInteractionId();
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var teto=tetoMs||9000;
+    var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},teto):null;
+    var turno=novoTurnoId();
     var busca=fetch(url()+'/conversa',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
-        'X-Zeus-Interaction-Id':iid},
+        'X-Zeus-Interaction-Id':iid,'X-Zeus-Rapido':'1',
+        'X-Zeus-Conversa':turno},
+      signal:ctrl?ctrl.signal:undefined,
       body:JSON.stringify({texto:texto,interaction_id:iid,contexto:{
         topico:(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'',
         clarificacao:clarificacaoServidor||null,
         ultimas:historicoCurto}})})
-      .then(function(r){
+      .then(function(r){if(timer)clearTimeout(timer);
         if(r.status===403){window.__zeusFixConversa403=true;
           seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true,resposta:'Minha ligacao com o servidor caiu, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu volto e executo.'};}
-        return r.ok?r.json():null;})
-      .catch(function(){return null;});
-    var teto=new Promise(function(res){setTimeout(function(){res(null);},tetoMs||12000) /* v65 teto 12s: 5s caia na previa generica/robotica com servidor vivo */;});
-    return Promise.race([busca,teto]); /* v28 nunca pendura a conversa */
+        return r.ok?r.json().then(function(j){
+          if(j&&typeof j==='object'){j._turno=turno;}
+          return j;}):null;})
+      .catch(function(){if(timer)clearTimeout(timer);return null;});
+    var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
+    return Promise.race([busca,tetoP]); /* nunca pendura a conversa */
   }
   window.__zeusFixConversa=conversaServidor;
   var ultimoMe='', ultimoMeTs=0;
@@ -1911,25 +1990,53 @@
       status('te esperando'); pedirPareamento(); return;
     }
     if(pareado()){ /* v83 entendimento primeiro: clima amanha nao cai na previa */
-      conversaServidor(texto,30000).then(function(r){
-        if(r&&r.resposta){
-          var respNatural=humanizarFala(r.resposta);
-          registrarTroca('zeus',respNatural);
-          if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
-          else clarificacaoServidor=null;
-          bolha('zeus',respNatural);
-          if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');}
-          else falarJarvis(respNatural);
-          status('te esperando');
-        }else if(true){ /* v83 pareado nunca cai na previa generica */
+      /* v104 primeiro som rapido: pede com prazo curto. Atalho local
+         volta final=true na hora; cadeia longa devolve final=false +
+         pedido, o cliente fala "Ja te respondo" e entrega a resposta
+         completa quando chega. Falha/timeout = texto honesto, nada mudo. */
+      function entregar(r){
+        var respNatural=humanizarFala(r.resposta);
+        registrarTroca('zeus',respNatural);
+        if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
+        else clarificacaoServidor=null;
+        bolha('zeus',respNatural);
+        if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');}
+        else falarJarvis(respNatural);
+        status('te esperando');
+      }
+      function desistir(motivo){
+        var m=motivo||{};
+        if(m.poll_outcome==='reparear')return; /* repareamento ja falou */
+        var causa=(m.poll_outcome==='transport_error')?
+          'a ligacao falhou no meio da espera':
+          ((m.request_state==='expired'||m.request_state==='unknown'||
+            m.request_state==='discarded')?
+            'o pedido venceu antes de ficar pronto':
+            'a resposta nao ficou pronta no prazo');
+        var honesto='Danilo, travei pra te responder essa agora. Nao vou inventar: pede de novo daqui a pouco.';
+        if(m.poll_outcome==='deadline_exceeded')
+          honesto='Danilo, essa eu nao consegui responder a tempo e deixei esse pedido de lado: a resposta nao vem mais. Nao vou inventar: pede de novo que eu tento outra vez.';
+        registrarErro('responder sua fala',m.poll_outcome||'demorou demais',causa,'pedir de novo daqui a pouco',false);
+        registrarTroca('zeus',honesto);
+        bolha('zeus',honesto); falarJarvis(honesto); status('te esperando');
+      }
+      conversaServidor(texto,9000).then(function(r){
+        if(r&&r.resposta&&r.final!==false){
+          entregar(r);
+        }else if(r&&r.final===false&&r.pedido){
+          telemetria('voz_ack_pedido');
+          bolha('zeus',r.resposta||'Ja te respondo.');
+          falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
+          esperarPedido(r.pedido,texto,null,entregar,desistir,r._turno);
+        }else{
           /* v71 pedido executavel/noticia NUNCA cai no generico da
              previa: erro especifico com etapa e tentativa seguinte */
           var nomeExec2=tipo65==='noticia'?'buscar a noticia':(tipo65==='foto'?'mexer na foto':'buscar isso');
-          registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu em 30s','pedir de novo daqui a pouco',false);
+          registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu em 9s','pedir de novo daqui a pouco',false);
           var erroExec='Danilo, tentei '+nomeExec2+' e meu servidor nao respondeu. Tenta em seguida: pede de novo daqui a pouco que eu confiro na hora.';
           registrarTroca('zeus',erroExec);
           bolha('zeus',erroExec); falarJarvis(erroExec); status('te esperando');
-        }else viaPrevia();
+        }
       });
     }else viaPrevia();
   }
@@ -2019,12 +2126,18 @@
   }
   window.__zeusFixReparear=reparearUmaVez;
   function transcrever(blob,final){
+    /* v104 TRAVA (tela parada): o fetch do /stt nao tinha prazo. Rede
+       pendurada = sttEmVoo true para sempre e nenhuma fala nova entra.
+       Agora tem prazo por etapa e a falha volta como texto vazio. */
     var iid=final?zeusResetInteractionId():zeusInteractionId();
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var to=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},final?15000:7000):null;
     return fetch(url()+'/stt',{method:'POST',
       headers:{'Content-Type':blob.type||'audio/mp4','X-Zeus-Token':token(),
         'X-Zeus-STT-Final':final?'1':'0','X-Zeus-Interaction-Id':iid},
+      signal:ctrl?ctrl.signal:undefined,
       body:blob})
-      .then(function(r){
+      .then(function(r){if(to)clearTimeout(to);
         if(r.status===429){window.__zeusFixSttErro='429 limite (silencioso)';return {texto:''};}
         if(r.status===403){window.__zeusFixSttErro='403 token invalido';reparearUmaVez();return null;}
         if(!r.ok)return r.json().catch(function(){return null;}).then(function(d){
@@ -2034,7 +2147,7 @@
       })
       .then(function(d){if(d&&d.texto!==undefined)window.__zeusFixSttErro='';
         return (d&&d.texto||'').trim();})
-      .catch(function(e){window.__zeusFixSttErro='rede '+(e&&e.message||e);return '';});
+      .catch(function(e){if(to)clearTimeout(to);window.__zeusFixSttErro='rede '+(e&&e.message||e);return '';});
   }
   window.__zeusFixTranscrever=transcrever;
   /* v19: WAV PCM 16kHz mono codificado na pagina. O MediaRecorder do
@@ -2164,7 +2277,7 @@
       function fecharFala(){
         var texto=parcial.trim();
         limparFala(); limparInterim();
-        if(texto){status('entendendo…');rotear(texto);}
+        if(texto){window.__zeusUltimaFalaTs=Date.now();status('entendendo…');rotear(texto);}
         else if(!auto)bolha('zeus','Nao consegui transcrever agora, Danilo. Fala de novo ou escreve aqui embaixo.');
         if(auto){status('ouvindo você… pode falar');mostrarInterim('…');}
         else{encerrarSessao();status('te esperando');}
@@ -2349,7 +2462,7 @@
         }
         var agora=Date.now();
         if(txt===ultimoFinal&&agora-ultimoFinalTs<4000)continue;
-        ultimoFinal=txt; ultimoFinalTs=agora;
+        ultimoFinal=txt; ultimoFinalTs=agora; window.__zeusUltimaFalaTs=agora;
         limparInterim(); status('entendendo…'); rotear(txt);
         if(auto)mostrarInterim('…');
         else{pararEscutaSR();}

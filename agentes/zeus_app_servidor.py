@@ -1580,19 +1580,23 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False,
             if pedaco.get("type") == "audio":
                 partes.append(pedaco["data"])
         return b"".join(partes)
-    # timeout por tamanho: pedaco de 110 chars sintetiza em ~3-6s no
-    # servico gratis; 6s fixo cortava a cauda. 8s + 1s/40 chars da
-    # folga real sem pendurar a fala (teto do cliente e 30s).
-    timeout_s = 8.0 + len(limpo) / 40.0
+    # v104: pedaco curto sintetiza em ~1-5s no servico gratis. 6s + 1s/40
+    # chars cobre a cauda SEM deixar o usuario esperando 8s por tentativa,
+    # e um prazo total de 20s impede a fila de tentativas de virar 30s+.
+    timeout_s = 6.0 + len(limpo) / 40.0
+    prazo_total = time.monotonic() + _env_float_seg("ZEUS_TTS_PRAZO_S", 20.0, minimo=1.0, maximo=30.0)
     ultimo_erro = None
     for tentativa in (1, 2, 3):
+        if time.monotonic() >= prazo_total:
+            print("[zeus-app] tts prazo total estourado chars=%d" % len(limpo), flush=True)
+            break
         _fila_t0 = time.monotonic()
         _tts_esperar_vez(prioridade and tentativa == 1)
         _voz_log_etapa(iid, "tts_fila", int((time.monotonic() - _fila_t0) * 1000), "ok")
         t0 = time.monotonic()
         try:
             with _TTS_SEMAFORO:
-                audio = asyncio.run(asyncio.wait_for(_gerar(VOZ_JARVIS),
+                audio = asyncio.run(asyncio.wait_for(_gerar(VOZ_FALLBACK if VOZ_JARVIS == "pt-BR-AntonioNeural" else VOZ_JARVIS),
                                                      timeout=timeout_s))
             if not audio:
                 raise RuntimeError("tts vazio (NoAudioReceived)")
@@ -1611,11 +1615,11 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False,
                            or type(e).__name__.lower().endswith("timeouterror"))
             _voz_log_etapa(iid, "tts_sintese", int((time.monotonic() - t0) * 1000),
                            "timeout" if _is_timeout else "erro")
-            if tentativa < 3:
-                # espera crescente com jitter, fora do semaforo:
-                # retry imediato so aprofunda o estrangulamento
-                time.sleep((1.0 if tentativa == 1 else 2.5)
-                           + random.uniform(0, 0.5))
+            if tentativa < 3 and time.monotonic() < prazo_total:
+                # espera crescente com jitter, fora do semaforo (v104: 0,6s
+                # e 1,5s para o primeiro som nao esperar tanto num 1006)
+                _espera = (0.6 if tentativa == 1 else 1.5) + random.uniform(0, 0.3)
+                time.sleep(min(_espera, max(0.0, prazo_total - time.monotonic())))
     raise RuntimeError("tts falhou 3x: %s: %s"
                        % (type(ultimo_erro).__name__, str(ultimo_erro)[:200]))
 
@@ -3692,6 +3696,179 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
     return resultado
 
 
+# --- v104 PRIMEIRO SOM RAPIDO (queixa do dono 29/12: voz demorando
+# muito e as vezes falhando). Caminho da voz: /stt final -> /conversa
+# esperando a cadeia inteira (interpretacao + busca + LLM) -> /tts.
+# Regra: resposta local sai na hora; o resto tem prazo total curto,
+# estourou = fala curta AGORA e a resposta completa chega pelo pedido
+# (GET /conversa/pronto). Nenhuma chamada externa sem prazo.
+FRASE_ACK = "Ja te respondo."
+_PRAZO_CONVERSA_S = float(os.getenv("ZEUS_VOZ_PRAZO_S", "") or 1.2)
+_PRAZO_PEDIDO_S = 60.0
+_PEDIDOS = {}
+_PEDIDOS_GATE = threading.Lock()
+
+
+def _podar_pedidos(agora=None):
+    agora = time.time() if agora is None else agora
+    for pid, v in list(_PEDIDOS.items()):
+        if agora - float(v.get("ts") or 0) > _PRAZO_PEDIDO_S:
+            if v.get("estado") == "pendente":
+                v["estado"] = "expirado"
+            _PEDIDOS.pop(pid, None)
+
+
+def _pedido_novo(owner="", conversa_id=""):
+    import uuid
+    pid = uuid.uuid4().hex[:16]
+    with _PEDIDOS_GATE:
+        _podar_pedidos()
+        _PEDIDOS[pid] = {"estado": "pendente", "resultado": None,
+                         "owner": str(owner or ""),
+                         "conversa_id": str(conversa_id or "").strip()[:64],
+                         "ts": time.time()}
+    return pid
+
+
+def _pedido_concluir(pid, resultado):
+    with _PEDIDOS_GATE:
+        item = _PEDIDOS.get(pid)
+        if item is not None and item.get("estado") == "pendente":
+            item.update(estado="completo", resultado=resultado, ts=time.time())
+
+
+def _pedido_do_dono(pid, owner="", conversa=""):
+    """(estado, resultado). Dono/turno diferente = unknown (nao vaza)."""
+    pid = str(pid or "").strip()
+    if not pid:
+        return "unknown", None
+    with _PEDIDOS_GATE:
+        _podar_pedidos()
+        item = _PEDIDOS.get(pid)
+        if not item:
+            return "unknown", None
+        if str(item.get("owner") or "") != str(owner or ""):
+            return "unknown", None
+        conv_item = str(item.get("conversa_id") or "")
+        conv_ped = str(conversa or "").strip()[:64]
+        if conv_item and (not conv_ped or not hmac.compare_digest(conv_item, conv_ped)):
+            return "unknown", None
+        estado = item.get("estado") or "unknown"
+        if estado == "completo":
+            return "completed", (dict(item.get("resultado") or {}))
+        if estado == "pendente":
+            return "pending", None
+        if estado == "expirado":
+            return "expired", None
+        if estado == "descartado":
+            return "discarded", None
+        return estado, None
+
+
+def pedido_status(pid, owner="", conversa=""):
+    return _pedido_do_dono(pid, owner, conversa)
+
+
+def pedido_pronto(pid, owner="", conversa=""):
+    """Resultado do pedido ou None (pendente/expirado/outro dono)."""
+    estado, resultado = _pedido_do_dono(pid, owner, conversa)
+    return resultado if estado == "completed" else None
+
+
+def pedido_descartar(pid, owner="", conversa=""):
+    """Cliente desistiu da espera: o resultado tardio nao sera lido."""
+    pid = str(pid or "").strip()
+    if not pid:
+        return False
+    with _PEDIDOS_GATE:
+        item = _PEDIDOS.get(pid)
+        if not item or str(item.get("owner") or "") != str(owner or ""):
+            return False
+        conv_item = str(item.get("conversa_id") or "")
+        conv_ped = str(conversa or "").strip()[:64]
+        if conv_item and (not conv_ped or not hmac.compare_digest(conv_item, conv_ped)):
+            return False
+        if item.get("estado") == "pendente":
+            item.update(estado="descartado", ts=time.time())
+        return True
+
+
+def _atalho_v104(texto, contexto=None, spotify_comando=None):
+    """Resposta sem LLM e sem busca, na hora: identidade e conversa
+    social/relogio que o entendimento local ja resolveu. Usa a MESMA
+    interpretacao local; nao inventa resposta. Nao resolveu: None."""
+    t = (texto or "").strip()
+    if not t:
+        return None
+    ident = _identidade_acao(t)
+    if ident is not None:
+        r = dict(ident)
+        r.update(resposta=ident.get("resposta") or "",
+                 interpretacao={"intencao": "identidade",
+                                "fonte_entendimento": "local_v104"},
+                 aprendeu=False)
+        return r
+    local = _entendimento_local_v84(t, contexto)
+    if not isinstance(local, dict):
+        return None
+    intencao = local.get("intencao")
+    try:
+        conf = float(local.get("confianca") or 0)
+    except Exception:
+        conf = 0.0
+    if intencao == "conversa" and local.get("resposta_conversa") and conf >= 0.85:
+        return {"resposta": local["resposta_conversa"], "acao": "conversa",
+                "fonte": "local_v104", "interpretacao": local,
+                "aprendeu": False}
+    if intencao not in ("hora", "identidade") or conf < 0.75:
+        return None
+    r = _executar_passo_v83(intencao, t, local.get("entidades") or {},
+                            local, spotify_comando)
+    r = dict(r or {})
+    r.setdefault("resposta", "")
+    r["interpretacao"] = local
+    r["aprendeu"] = False
+    return r if r["resposta"] else None
+
+
+def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
+                       prazo=None, owner="", conversa_id="",
+                       interaction_id=None):
+    """Resposta da voz com prazo total. Atalho local sai na hora; o
+    resto roda em thread com prazo (padrao 1,2s). Estourou: fala curta
+    (final=False) + pedido; a resposta completa sai em pedido_pronto().
+    Falha na thread vira texto honesto, nunca tela muda."""
+    prazo = _PRAZO_CONVERSA_S if prazo is None else max(0.0, float(prazo))
+    atalho = _atalho_v104(texto, contexto, spotify_comando)
+    if atalho is not None:
+        atalho["final"] = True
+        return atalho
+    pid = _pedido_novo(owner=owner, conversa_id=conversa_id)
+    caixa = {}
+
+    def _rodar():
+        try:
+            caixa["r"] = entender_e_executar(texto, contexto, spotify_comando,
+                                            interaction_id=interaction_id)
+        except Exception as e:
+            print("[zeus-app] conversa falhou: %s" % str(e)[:200], flush=True)
+            caixa["r"] = {"resposta": ("Parei numa etapa aqui, Danilo: "
+                                        + str(e)[:120]
+                                        + " Pode pedir de novo."),
+                          "acao": "erro_conversa", "fonte": "erro"}
+        _pedido_concluir(pid, caixa.get("r"))
+
+    th = threading.Thread(target=_rodar, daemon=True, name="zeus-conversa")
+    th.start()
+    th.join(prazo)
+    if not th.is_alive() and caixa.get("r"):
+        r = dict(caixa["r"])
+        r["final"] = True
+        return r
+    return {"resposta": FRASE_ACK, "acao": "aguardando", "fonte": "ack",
+            "final": False, "pedido": pid}
+
+
 def conversar(texto):
     """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
     Aprende: salva caminho/resposta pra proxima ser rapida sem web/LLM."""
@@ -3879,7 +4056,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
         def log_message(self, *a): pass
         def _cors(self):
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final, X-Zeus-Interaction-Id")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Zeus-Token, X-Zeus-STT-Final, X-Zeus-Interaction-Id, X-Zeus-Rapido, X-Zeus-Conversa")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         def do_OPTIONS(self):
             self.send_response(204); self._cors(); self.end_headers()
@@ -3977,6 +4154,27 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
                                    "versao_entendimento": _ZE_VERSAO})
+            if rota.path == "/conversa/pronto":
+                # v104: resposta que nao cabia no prazo da voz. Dono vem do
+                # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
+                _q = parse_qs(rota.query)
+                _pid = (_q.get("id") or [""])[0]
+                _dono = _sessao_servidor(self.headers.get("X-Zeus-Token"))
+                _estado, _r = pedido_status(
+                    _pid, _dono, self.headers.get("X-Zeus-Conversa", ""))
+                if _estado != "completed" or _r is None:
+                    return self._json({"final": False, "request_state": _estado})
+                _r = dict(_r)
+                _r["final"] = True
+                _r["request_state"] = "completed"
+                return self._json(_r)
+            if rota.path == "/conversa/descartar":
+                _q = parse_qs(rota.query)
+                _pid = (_q.get("id") or [""])[0]
+                _dono = _sessao_servidor(self.headers.get("X-Zeus-Token"))
+                _ok = pedido_descartar(
+                    _pid, _dono, self.headers.get("X-Zeus-Conversa", ""))
+                return self._json({"ok": bool(_ok)})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
             if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/telemetria"):
@@ -4039,6 +4237,25 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                       str(dados.get("detalhe", ""))[:80]), flush=True)
                 return self._json({"ok": True})
             iid = self._interaction_id_do_request(dados)
+            if self.path == "/conversa" and self.headers.get("X-Zeus-Rapido") == "1":
+                # v104 voz: prazo total. Atalho local sai na hora; o resto
+                # vira pedido (fala curta agora + resposta completa depois).
+                # Cliente antigo (sem o header) segue esperando como antes.
+                _dono = _sessao_servidor(self.headers.get("X-Zeus-Token"))
+                if not _dono:
+                    resp = entender_e_executar(dados.get("texto", ""),
+                                               self._contexto(dados), spotify_comando,
+                                               interaction_id=iid)
+                else:
+                    resp = resposta_com_prazo(
+                        dados.get("texto", ""), self._contexto(dados),
+                        spotify_comando,
+                        owner=_dono,
+                        conversa_id=self.headers.get("X-Zeus-Conversa", ""),
+                        interaction_id=iid)
+                if isinstance(resp, dict) and "interaction_id" not in resp:
+                    resp = dict(resp); resp["interaction_id"] = iid
+                return self._json(resp)
             if self.path == "/conversa":
                 resp = entender_e_executar(dados.get("texto", ""),
                                            self._contexto(dados), spotify_comando,

@@ -102,7 +102,7 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
             falar("Ouvi: \(comando). Configure o endereço do Zeus no app para eu responder completo.")
             return
         }
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, timeoutInterval: 15) // prazo: request sem prazo travava a tela
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["texto": comando, "origem": "ios-sidestore"])
