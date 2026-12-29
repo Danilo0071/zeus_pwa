@@ -1,0 +1,29 @@
+name: reverte2212 temp
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Aplicar reversao 2212 e conferir baseline
+        run: |
+          git fetch origin main && git reset --hard origin/main
+          git apply --stat zeus-reverte-2212.patch
+          git apply zeus-reverte-2212.patch
+          echo 'conferindo 5 trader byte a byte contra f804f7a'
+          git diff --exit-code f804f7a -- agentes/zeus_plano_exec.py agentes/zeus_vigia.py bot_telegram.py bot_telegram_loop.py ponte_muse/zeus_ponte.py && echo 'BASELINE f804f7a IDENTICO 5 arquivos'
+          grep -n 'CERCA_STOP_MAX_USDT' bot_telegram.py || true
+          grep -n 'CORTE_CONFIRMADO' bot_telegram_loop.py && echo 'AINDA TEM CORTE' || echo 'sem CORTE_CONFIRMADO'
+          python3 -m py_compile agentes/zeus_plano_exec.py agentes/zeus_vigia.py bot_telegram.py bot_telegram_loop.py ponte_muse/zeus_ponte.py
+          rm -f zeus-reverte-2212.patch .github/workflows/reverte2212_temp.yml
+          git config user.name 'Danilo0071'
+          git config user.email 'Danilo0071@users.noreply.github.com'
+          git add -A
+          git commit -m 'reversao exata trade 2212 Danilo baseline f804f7a'
+          git pull --rebase origin main
+          git push origin HEAD:main
