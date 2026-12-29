@@ -5472,14 +5472,14 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
 
 def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
     """Cerca de prejuizo (Danilo 23/12 18:35): configuracao de ontem
-    22/12 exata, UNICA diferenca cerca com stop maximo US$6 de
-    prejuizo (aumentada de US$4 p/ US$6, gatilho proporcional).
-    pnl <= -US$4,80 aperta stop p/ -US$6,00. So aperta
+    22/12 exata, UNICA diferenca cerca CORTA -US$4,80 Danilo 29/12 15:36 stop maximo US$4,80 de
+    prejuizo.
+    pnl <= -US$4,80 aperta stop p/ -US$4,80. So aperta
     stop negativo; lucro/escada intactos."""
     if stop_atual >= 0:
         return stop_atual
     if pnl_liquido <= -4.80:
-        return max(stop_atual, -6.00)
+        return max(stop_atual, -4.80)
     return stop_atual
 
 def _escada_evento_devido(stop_novo, r_usdt, ultimo_reportado):
