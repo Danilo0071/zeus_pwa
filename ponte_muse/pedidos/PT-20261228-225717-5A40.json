@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-225717-5A40",
+  "criado_em": "2026-12-28T22:57:17-03:00",
+  "criado_ts": 1798509437.125048,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao MOVEUSDT #1456 1798509437",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, MOVEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL MOVEUSDT preco_demo 0.00385 zona 0.0037924-0.0038076 dist +1.11% | BUY SUIUSDT preco_demo 0.5561 zona 0.552393-0.554607 dist +0.27%",
+  "dados": {
+    "preco": null,
+    "simbolo": "MOVEUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL MOVEUSDT preco_demo 0.00385 zona 0.0037924-0.0038076 dist +1.11% | BUY SUIUSDT preco_demo 0.5561 zona 0.552393-0.554607 dist +0.27%",
+    "job_id": "PLANO-MOVEUSDT-1798509409",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798509437,
+    "seq": 1456
+  },
+  "chave_decisao": "dedupe:nao_execucao:MOVEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
