@@ -23,7 +23,7 @@ jobs:
           rm zeus-nemotron-ultra.patch
           git add -A
           git commit -m "nemotron ultra cerebro Zeus"
-          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-autoconserto.patch
+          git apply --3way zeus-autoconserto.patch
           rm zeus-autoconserto.patch .github/workflows/aplicar_saida_temp.yml
           git add -A
           git commit -m "autoconserto roteador skills Heretic"
