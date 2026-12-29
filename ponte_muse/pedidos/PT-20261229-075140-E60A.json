@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261229-075140-E60A",
+  "criado_em": "2026-12-29T07:51:40-03:00",
+  "criado_ts": 1798541500.1495974,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial TRUMPUSDT #1634 1798541500",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, TRUMPUSDT): ",
+  "dados": {
+    "simbolo": "TRUMPUSDT",
+    "qtd_executado": 206.94,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 5.8672227842521,
+    "fracao_restante": 0.5000120805044819,
+    "stop_usdt": 1.8923507199980671,
+    "evento": "parcial",
+    "ts": 1798541500,
+    "seq": 1634
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
