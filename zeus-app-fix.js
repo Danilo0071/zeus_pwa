@@ -173,6 +173,11 @@
 
   var URL_PADRAO='https://15mbxx2vv0.apps.bot-hosting.cloud';
   function url(){try{return (localStorage.getItem('zeusAppUrl')||URL_PADRAO).replace(/\/$/,'');}catch(e){return URL_PADRAO;}}
+
+  function zeusNovoInteractionId(){return 'local-'+Math.random().toString(16).slice(2)+Date.now().toString(16);}
+  var interactionIdAtual=null;
+  function zeusInteractionId(){if(!interactionIdAtual)interactionIdAtual=zeusNovoInteractionId();return interactionIdAtual;}
+  function zeusResetInteractionId(){interactionIdAtual=zeusNovoInteractionId();return interactionIdAtual;}
   function token(){try{return localStorage.getItem('zeusAppToken')||'';}catch(e){return '';}}
   function pareado(){return !!token();}
   window.__zeusFixPareado=pareado;
@@ -438,9 +443,10 @@
       var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
       var timerCtrl=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},30000):null; /* v67 servidor pode levar fila+3 tentativas; 20s abortava fala boa */
       return fetch(url()+'/tts',{method:'POST',
-        headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
+        headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
+          'X-Zeus-Interaction-Id':zeusInteractionId()},
         signal:ctrl?ctrl.signal:undefined,
-        body:JSON.stringify({texto:txt,bravo:!!bravo,prioridade:!!prioridade})})
+        body:JSON.stringify({texto:txt,bravo:!!bravo,prioridade:!!prioridade,interaction_id:zeusInteractionId()})})
       .then(function(r){if(timerCtrl)clearTimeout(timerCtrl);return r;},
             function(e){if(timerCtrl)clearTimeout(timerCtrl);throw e;})
       .then(function(r){if(!r.ok){return r.json().catch(function(){return {};}).then(function(d){var e=new Error('tts '+r.status);e.status=r.status;e.detalhe=(d&&d.detalhe)||'';throw e;});}return r.blob();}) /* v67 detalhe exato do servidor vai pra tela, nao so o numero */
@@ -1496,9 +1502,11 @@
   }
   window.__zeusFixHistorico=function(){return historicoCurto.slice();};
   function conversaServidor(texto,tetoMs){
+    var iid=zeusResetInteractionId();
     var busca=fetch(url()+'/conversa',{method:'POST',
-      headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
-      body:JSON.stringify({texto:texto,contexto:{
+      headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
+        'X-Zeus-Interaction-Id':iid},
+      body:JSON.stringify({texto:texto,interaction_id:iid,contexto:{
         topico:(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'',
         clarificacao:clarificacaoServidor||null,
         ultimas:historicoCurto}})})
@@ -2011,9 +2019,10 @@
   }
   window.__zeusFixReparear=reparearUmaVez;
   function transcrever(blob,final){
+    var iid=final?zeusResetInteractionId():zeusInteractionId();
     return fetch(url()+'/stt',{method:'POST',
       headers:{'Content-Type':blob.type||'audio/mp4','X-Zeus-Token':token(),
-        'X-Zeus-STT-Final':final?'1':'0'},
+        'X-Zeus-STT-Final':final?'1':'0','X-Zeus-Interaction-Id':iid},
       body:blob})
       .then(function(r){
         if(r.status===429){window.__zeusFixSttErro='429 limite (silencioso)';return {texto:''};}
