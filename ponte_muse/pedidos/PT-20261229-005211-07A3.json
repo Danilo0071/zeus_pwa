@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-005211-07A3",
+  "criado_em": "2026-12-29T00:52:11-03:00",
+  "criado_ts": 1798516331.2249537,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LINKUSDT #1502 1798516331",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LINKUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY LINKUSDT preco_demo 7.707 zona 7.54588-7.57612 dist +1.73%",
+  "dados": {
+    "preco": null,
+    "simbolo": "LINKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY LINKUSDT preco_demo 7.707 zona 7.54588-7.57612 dist +1.73%",
+    "job_id": "PLANO-LINKUSDT-1798516315",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798516331,
+    "seq": 1502
+  },
+  "chave_decisao": "dedupe:nao_execucao:LINKUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
