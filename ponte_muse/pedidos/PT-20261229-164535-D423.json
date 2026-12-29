@@ -1,0 +1,244 @@
+{
+  "job_id": "PT-20261229-164535-D423",
+  "criado_em": "2026-12-29T16:45:35-03:00",
+  "criado_ts": 1798573535.398155,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia relata mudanca brusca em MAGMAUSDT",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: CCUSDT, LTCUSDT, ZRXUSDT (origem: grupo; B2 legivel; fonte: R2).\nMudanca brusca: MAGMAUSDT variou +186.78% em 24h (volume 24h US$ 2904700096).\nMudanca brusca: SKYAIUSDT variou -61.36% em 24h (volume 24h US$ 358515804).\nMudanca brusca: PLAYUSDT variou +57.16% em 24h (volume 24h US$ 59905518).\nMudanca brusca: FRAXUSDT variou -42.57% em 24h (volume 24h US$ 185381885).\nMudanca brusca: BANANAUSDT variou +36.10% em 24h (volume 24h US$ 85875802).\nMudanca brusca: ICNTUSDT variou +30.31% em 24h (volume 24h US$ 271788385).\nNa mira ZRXUSDT BUY: falta zona distancia zona 0.11%.\nNa mira CCUSDT SELL: falta zona distancia zona 2.26%.\nNa mira BTCUSDT SELL: falta rr catalisador: regras: sem pista clara (0 x 0).\nNa mira MEMEUSDT SELL: falta volume.\nNa mira MEGAUSDT BUY: falta rr.\nGates que barraram: {'volume': 30, 'esticado': 17, 'rr': 30, 'funding': 2, 'mov24h': 9}.\nEscaneados: 434 pares demo; analisados a fundo: 44; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "mudanca_brusca",
+    "candidatos": [],
+    "mudancas": [
+      {
+        "par": "MAGMAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 186.78,
+        "volume_24h_usdt": 2904700096.1
+      },
+      {
+        "par": "SKYAIUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -61.36,
+        "volume_24h_usdt": 358515804.27
+      },
+      {
+        "par": "PLAYUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 57.16,
+        "volume_24h_usdt": 59905518.2
+      },
+      {
+        "par": "FRAXUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -42.57,
+        "volume_24h_usdt": 185381885.2
+      },
+      {
+        "par": "BANANAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 36.1,
+        "volume_24h_usdt": 85875802.2
+      },
+      {
+        "par": "ICNTUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 30.31,
+        "volume_24h_usdt": 271788385.15
+      }
+    ],
+    "leque": [
+      "CCUSDT",
+      "LTCUSDT",
+      "ZRXUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "CCUSDT",
+          "motivo": "CC SELL qualifica preco0,0914 NA zona0,0912172-0,0915828 vol2,01>=1,00 RRliq1,88>=1,8 stop2,25 tp4,5 funding+0,0049% pequeno nunca veta; DEEP plano expira15:17:42 dist zona1,82% vaga ociosa, UNI dist1",
+          "decidido_ts": 1798568648,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "LTCUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 40.13 vol 1.91x funding +0.0100% RRliq 3.35x); troca vaga mais fraca FILUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798565983,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "ZRXUSDT",
+          "motivo": "ZRX BUY",
+          "decidido_ts": 1798572975,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "CCUSDT",
+        "LTCUSDT",
+        "ZRXUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 434,
+    "universo_demo_n": 562,
+    "sem_ticker_n": 128,
+    "analisados_n": 44,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "MAGMAUSDT",
+        "preco": 3.08873,
+        "variacao_24h_pct": 186.78,
+        "volume_24h_usdt": 2904700096.1,
+        "funding_pct": 0.7296
+      },
+      {
+        "par": "SKYAIUSDT",
+        "preco": 0.02266,
+        "variacao_24h_pct": -61.36,
+        "volume_24h_usdt": 358515804.27,
+        "funding_pct": -0.4141
+      },
+      {
+        "par": "PLAYUSDT",
+        "preco": 0.011713,
+        "variacao_24h_pct": 57.16,
+        "volume_24h_usdt": 59905518.2,
+        "funding_pct": 0.129
+      },
+      {
+        "par": "FRAXUSDT",
+        "preco": 0.3058,
+        "variacao_24h_pct": -42.57,
+        "volume_24h_usdt": 185381885.2,
+        "funding_pct": -0.9667
+      },
+      {
+        "par": "BANANAUSDT",
+        "preco": 3.702,
+        "variacao_24h_pct": 36.1,
+        "volume_24h_usdt": 85875802.2,
+        "funding_pct": -0.0011
+      },
+      {
+        "par": "ICNTUSDT",
+        "preco": 0.3508,
+        "variacao_24h_pct": 30.31,
+        "volume_24h_usdt": 271788385.15,
+        "funding_pct": -0.049
+      }
+    ],
+    "mira": [
+      {
+        "par": "ZRXUSDT",
+        "lado": "BUY",
+        "origem": "plano_armado",
+        "preco": 0.0654,
+        "zona_min": 0.0650696,
+        "zona_max": 0.0653304,
+        "distancia_zona_pct": 0.11,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "CCUSDT",
+        "lado": "SELL",
+        "origem": "plano_armado",
+        "preco": 0.0892,
+        "zona_min": 0.0912172,
+        "zona_max": 0.0915828,
+        "distancia_zona_pct": 2.26,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "BTCUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -4,
+        "preco": 47785.2,
+        "vol_ratio": 0.95,
+        "rr_liq": 0.19,
+        "gate_faltante": "rr",
+        "catalisador": {
+          "par": "BTCUSDT",
+          "lado": null,
+          "sentimento": "neutro",
+          "probabilidade": 0.0,
+          "tipo_evento": "outro",
+          "forte": true,
+          "motivo": "regras: sem pista clara (0 x 0)",
+          "ts": null
+        },
+        "motivo": "falta so rr"
+      },
+      {
+        "par": "MEMEUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -2,
+        "preco": 0.0004,
+        "vol_ratio": 0.69,
+        "rr_liq": 2.81,
+        "gate_faltante": "volume",
+        "catalisador": null,
+        "motivo": "falta so volume"
+      },
+      {
+        "par": "MEGAUSDT",
+        "lado": "BUY",
+        "origem": "quase_la",
+        "score_tecnico": 3,
+        "preco": 0.0364,
+        "vol_ratio": 0.86,
+        "rr_liq": 1.11,
+        "gate_faltante": "rr",
+        "catalisador": null,
+        "motivo": "falta so rr"
+      }
+    ],
+    "gate_contagem": {
+      "volume": 30,
+      "esticado": 17,
+      "rr": 30,
+      "funding": 2,
+      "mov24h": 9
+    },
+    "catalisadores_n": 6,
+    "vagas_livres": 3,
+    "acoes_auto": [
+      {
+        "acao": "auto_desligado_rollback_1512",
+        "par": null,
+        "motivo": "auto-planos fora do codigo lucrativo de 15/12"
+      },
+      {
+        "acao": "caca_a_mais_sem_setup",
+        "par": null,
+        "motivo": "caca A+: nenhum setup RR>=1,45 com catalisador/anomalia limpo (nao forcar lixo) (0.6h sem grande)"
+      }
+    ],
+    "planos_armados": []
+  },
+  "chave_decisao": "vigia_sugestao:mudanca:MAGMAUSDT:+:5995245",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
