@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-054039-D6A3",
+  "criado_em": "2026-12-29T05:40:39-03:00",
+  "criado_ts": 1798533639.2728665,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao THEUSDT #1592 1798533639",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, THEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: THEUSDT (armar plano na zona atual): BUY ZILUSDT preco_demo 0.000988 zona 0.000998-0.001002 dist +1.01% | SELL PIPPINUSDT preco_demo 0.0097",
+  "dados": {
+    "preco": null,
+    "simbolo": "THEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: THEUSDT (armar plano na zona atual): BUY ZILUSDT preco_demo 0.000988 zona 0.000998-0.001002 dist +1.01% | SELL PIPPINUSDT preco_demo 0.00975 zona 0.0096806-0.0097194 dist +0.31%",
+    "job_id": "PLANO-THEUSDT-1798533626",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798533639,
+    "seq": 1592
+  },
+  "chave_decisao": "dedupe:nao_execucao:THEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
