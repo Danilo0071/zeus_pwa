@@ -17,7 +17,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
           git reset --hard origin/main
-          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-b2r2-aprendizado.patch
+          git apply --exclude=.github/workflows/zeus-aprendizado.yml zeus-b2r2-aprendizado.patch
           rm zeus-b2r2-aprendizado.patch .github/workflows/aplicar_b2_temp.yml
           git add -A
           git commit -m "B2 R2 aprendizado"
