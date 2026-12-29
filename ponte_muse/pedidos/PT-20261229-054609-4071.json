@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-054609-4071",
+  "criado_em": "2026-12-29T05:46:09-03:00",
+  "criado_ts": 1798533969.5335143,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PIPPINUSDT #1593 1798533969",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PIPPINUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL PIPPINUSDT preco_demo 0.00974 zona 0.0096806-0.0097194 dist +0.21% | BUY FILUSDT preco_demo 0.4344 zona 0.42904-0.43076 dist +0.85%",
+  "dados": {
+    "preco": null,
+    "simbolo": "PIPPINUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL PIPPINUSDT preco_demo 0.00974 zona 0.0096806-0.0097194 dist +0.21% | BUY FILUSDT preco_demo 0.4344 zona 0.42904-0.43076 dist +0.85%",
+    "job_id": "PLANO-PIPPINUSDT-1798533946",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798533969,
+    "seq": 1593
+  },
+  "chave_decisao": "dedupe:nao_execucao:PIPPINUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
