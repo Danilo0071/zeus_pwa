@@ -61,7 +61,7 @@ BASE_URL = "https://integrate.api.nvidia.com/v1"
 CHAVE_ENV = "NVIDIA_API_KEY"
 CHAVE_ENV_ALT = "NVIDIA_NIM_API_KEY"
 MODELO_ENV = "NVIDIA_MODEL"
-MODELO_PADRAO = "nvidia/nemotron-3.5-lightning-30b-a3b"
+MODELO_PADRAO = "nvidia/nemotron-3-ultra-550b-a55b"  # Nemotron 3 Ultra gratuito (Sim Danilo 29/12 16:12)
 TIMEOUT_PADRAO = 20
 # v99: prazo total da cadeia LLM dentro de interpretar() (segundos).
 # Antes nao havia teto: cada provedor podia gastar 2 modelos x 10 s e a

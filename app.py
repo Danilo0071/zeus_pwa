@@ -3611,11 +3611,11 @@ MODELS = {
     # openai/gpt-oss-20b, google/diffusiongemma-26b-a4b-it e os llama-3.2-vision.
     # Ordem: rápido primeiro (tenta o próximo em 404, via _try_models).
     "nvidia": [
-        "nvidia/nemotron-3.5-lightning-30b-a3b",  # rápido (padrão)
+        "nvidia/nemotron-3-ultra-550b-a55b",  # Nemotron 3 Ultra gratuito (padrão, Sim Danilo 29/12)
+        "nvidia/nemotron-3.5-lightning-30b-a3b",  # rápido (fallback)
         "z-ai/glm-5.3-flash",  # rápido
         "poolside/laguna-xs-2.1",  # pequeno
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",  # raciocínio
-        "nvidia/nemotron-3-ultra-550b-a55b",  # forte
     ],
     "groq": ["openai/gpt-oss-120b", "qwen/qwen3.6-27b", "openai/gpt-oss-20b"],
     "gemini": ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash"],
@@ -14356,7 +14356,7 @@ def _zf_chamada_gemini_direta(prompt_texto: str) -> str:
 
 
 def _zf_chamada_nvidia_direta(prompt_texto: str) -> str:
-    """NVIDIA direto (nemotron-3.5-lightning-30b-a3b, rapido) — primeira rota."""
+    """NVIDIA direto (Nemotron 3 Ultra gratuito) — primeira rota."""
     api_key = ""
     for nome_k in ("NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"):
         try:
@@ -14382,7 +14382,7 @@ def _zf_chamada_nvidia_direta(prompt_texto: str) -> str:
             modelos.append(_m)
     except Exception:
         pass
-    for padrao in ("nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash"):
+    for padrao in ("nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash"):
         if padrao not in modelos:
             modelos.append(padrao)
     for modelo in modelos:

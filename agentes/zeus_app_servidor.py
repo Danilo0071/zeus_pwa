@@ -2296,7 +2296,7 @@ def _modelo_do_provedor_app(provedor):
     mapa = {"venice": os.getenv("VENICE_MODEL", "").strip()
                       or "venice-uncensored",
             "nvidia": os.getenv("NVIDIA_MODEL", "").strip()
-                      or "nvidia/nemotron-3.5-lightning-30b-a3b",
+                      or "nvidia/nemotron-3-ultra-550b-a55b",
             "gemini": os.getenv("GEMINI_MODEL", "").strip()
                       or "gemini-2.0-flash",
             "groq": os.getenv("GROQ_MODEL", "").strip()
