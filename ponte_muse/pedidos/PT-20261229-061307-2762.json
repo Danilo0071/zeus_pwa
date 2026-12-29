@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-061307-2762",
+  "criado_em": "2026-12-29T06:13:07-03:00",
+  "criado_ts": 1798535587.819116,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZKPUSDT #1603 1798535587",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZKPUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ZKPUSDT (armar plano na zona atual): BUY ZILUSDT preco_demo 0.000991 zona 0.000998-0.001002 dist +0.71% | SELL BEATUSDT preco_demo 0.04393 ",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZKPUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ZKPUSDT (armar plano na zona atual): BUY ZILUSDT preco_demo 0.000991 zona 0.000998-0.001002 dist +0.71% | SELL BEATUSDT preco_demo 0.04393 zona 0.0437124-0.0438876 dist +0.10%",
+    "job_id": "PLANO-ZKPUSDT-1798535573",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798535587,
+    "seq": 1603
+  },
+  "chave_decisao": "dedupe:nao_execucao:ZKPUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
