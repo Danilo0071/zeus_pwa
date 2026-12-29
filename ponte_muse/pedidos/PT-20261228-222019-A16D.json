@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-222019-A16D",
+  "criado_em": "2026-12-28T22:20:19-03:00",
+  "criado_ts": 1798507219.435801,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega ENAUSDT #1446 1798507219",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, ENAUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 4.634887,
+    "trava_stop_usdt": 3.783444,
+    "pnl_marcado_liquido_posicao_usdt": 3.4514733499999997,
+    "buffer_entrega_usdt": 0.15956,
+    "devolucao_pico_usdt": 1.183414,
+    "divergencia_trava_usdt": -0.331971,
+    "degrau": 1,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798507219,
+    "seq": 1446
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
