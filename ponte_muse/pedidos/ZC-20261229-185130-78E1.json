@@ -1,0 +1,16 @@
+{
+  "job_id": "ZC-20261229-185130-78E1",
+  "criado_em": "2026-12-29T18:51:30-03:00",
+  "criado_ts": 1798581090.8123786,
+  "origem": "zeus_chat",
+  "chat_id": "zeus_chat",
+  "tipo": "busca_codespace",
+  "pedido": "notícias de tecnologia hoje",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": null,
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
