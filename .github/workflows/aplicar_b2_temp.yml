@@ -1,0 +1,25 @@
+name: Aplicar b2 temp
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Aplicar patch B2 R2
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git reset --hard origin/main
+          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-b2r2-aprendizado.patch
+          rm zeus-b2r2-aprendizado.patch .github/workflows/aplicar_b2_temp.yml
+          git add -A
+          git commit -m "B2 R2 aprendizado"
+          git pull --rebase origin main
+          git push origin HEAD:main
