@@ -307,6 +307,82 @@ def _gravar_b2(cliente, key, conteudo, content_type):
 
 
 # ---------------------------------------------------------------------------
+# R2-PRIMEIRO (29/12, cap de download do B2 em 100%): a rotina de
+# aprendizado era a unica rota 100% B2 — baixava o banco inteiro e
+# memoria/fatos.json direto do B2 e gravava so no B2 (sem espelho).
+# Com o cap estourado, o download falhava (Zeus nao aprendia) e o
+# fato gravado so no B2 ficava invisivel p/ bot/app, que leem do R2.
+# Agora: leitura R2 primeiro, B2 so fallback (ausente/erro no R2);
+# escrita grava B2+R2, e se o B2 falhar (cap) grava so no R2 e marca
+# cura. Sem R2 configurado, comportamento identico ao antigo.
+# ---------------------------------------------------------------------------
+def _r2_baixar_bytes(key):
+    """(estado, dados|None) do R2; nunca levanta."""
+    try:
+        from zeus_r2_espelho import baixar as _r2_baixar
+        return _r2_baixar(key, getenv=lambda n: _segredo(n) or "")
+    except Exception:
+        return "erro", None
+
+
+def _r2_espelhar(key, corpo, content_type):
+    try:
+        from zeus_r2_espelho import espelhar_put as _r2_put
+        return bool(_r2_put(key, corpo, content_type,
+                            getenv=lambda n: _segredo(n) or ""))
+    except Exception:
+        return False
+
+
+def _baixar_memoria(cliente, key, destino):
+    """Baixa key p/ destino: R2 primeiro, B2 fallback. (ok, detalhe)."""
+    estado, dados = _r2_baixar_bytes(key)
+    if estado == "ok" and dados is not None:
+        try:
+            Path(destino).parent.mkdir(parents=True, exist_ok=True)
+            Path(destino).write_bytes(dados)
+            return True, "baixado do R2 (%d bytes)" % len(dados)
+        except Exception as exc:
+            return False, "não baixado: %s" % str(exc)[:200]
+    if cliente is None:
+        return False, "não baixado: R2 %s e sem credenciais B2" % estado
+    ok, det = _baixar_b2(cliente, key, destino)
+    if ok and estado == "ausente":
+        # Cura preguiçosa: B2 tinha, R2 não — copia p/ próxima leitura.
+        try:
+            _r2_espelhar(key, Path(destino).read_bytes(),
+                         "application/octet-stream")
+        except Exception:
+            pass
+    return ok, det
+
+
+def _gravar_memoria(cliente, key, conteudo, content_type):
+    """Grava B2+R2. B2 fora (cap): só R2 + fila de cura. Levanta se
+    nenhum dos dois aceitar (consolidar_memoria aborta sem regravar)."""
+    corpo = conteudo.encode("utf-8") if isinstance(conteudo, str) else conteudo
+    erro_b2 = None
+    if cliente is not None:
+        try:
+            resp = _gravar_b2(cliente, key, conteudo, content_type)
+            _r2_espelhar(key, corpo, content_type)
+            return resp
+        except RuntimeError:
+            raise  # recusa da REGRA B2 vale nos dois lados
+        except Exception as exc:
+            erro_b2 = exc
+    if _r2_espelhar(key, corpo, content_type):
+        try:
+            from zeus_r2_espelho import marcar_cura_b2 as _marcar
+            _marcar(key)
+        except Exception:
+            pass
+        return {"r2": True, "b2_pendente": True}
+    if erro_b2 is not None:
+        raise erro_b2
+    raise RuntimeError("B2 indisponível: sem credenciais e R2 não gravou")
+
+# ---------------------------------------------------------------------------
 # Memória local (espelho de memoria/fatos.json) e histórico do banco
 # ---------------------------------------------------------------------------
 def _ler_fatos_local(caminho):
@@ -868,14 +944,20 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
     # 2. Sincronizar do B2.
     cliente_b2 = _criar_cliente_b2()
     if cliente_b2 is None:
+        # Sem B2 ainda tenta o R2 (leitura R2-primeiro); se o R2
+        # tambem nao tiver, _baixar_memoria devolve ok=False.
+        ok_db, det_db = _baixar_memoria(None, DB_KEY_B2, db_local)
+        ok_mem, det_mem = _baixar_memoria(None, MEMORIA_KEY_B2, memoria_local)
         resumo["b2"] = {
-            "disponivel": False,
+            "disponivel": bool(ok_db or ok_mem),
             "motivo": "sem credenciais B2 (B2_KEY_ID/B2_APP_KEY); "
-                      "passos de memória pulados",
+                      "leitura tentada so pelo R2",
+            "banco": {"ok": ok_db, "detalhe": det_db},
+            "memoria": {"ok": ok_mem, "detalhe": det_mem},
         }
     else:
-        ok_db, det_db = _baixar_b2(cliente_b2, DB_KEY_B2, db_local)
-        ok_mem, det_mem = _baixar_b2(cliente_b2, MEMORIA_KEY_B2, memoria_local)
+        ok_db, det_db = _baixar_memoria(cliente_b2, DB_KEY_B2, db_local)
+        ok_mem, det_mem = _baixar_memoria(cliente_b2, MEMORIA_KEY_B2, memoria_local)
         resumo["b2"] = {
             "disponivel": True,
             "banco": {"ok": ok_db, "detalhe": det_db},
@@ -901,9 +983,7 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
         _salvar_fatos_local(memoria_local, fatos)
 
     def gravar_b2(key, conteudo, content_type):
-        if cliente_b2 is None:
-            raise RuntimeError("B2 indisponível: sem credenciais")
-        return _gravar_b2(cliente_b2, key, conteudo, content_type)
+        return _gravar_memoria(cliente_b2, key, conteudo, content_type)
 
     def b2_get_bytes(key):
         """b2_get para os módulos injetáveis (perfil/curiosidade).
@@ -911,14 +991,12 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
         Baixa a chave para um arquivo temporário e devolve os bytes;
         None quando o B2 está fora ou a chave não existe.
         """
-        if cliente_b2 is None:
-            return None
         import tempfile
 
         fd, tmp = tempfile.mkstemp(prefix="zeus_b2_")
         os.close(fd)
         try:
-            ok, _det = _baixar_b2(cliente_b2, key, tmp)
+            ok, _det = _baixar_memoria(cliente_b2, key, tmp)
             if not ok:
                 return None
             with open(tmp, "rb") as f:
@@ -946,14 +1024,12 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
         devolve False sem sobrescrever. Só o passo de curiosidade usa
         este getter; as leituras só-leitura mantêm o tolerante.
         """
-        if cliente_b2 is None:
-            raise RuntimeError("B2 indisponível: sem credenciais")
         import tempfile
 
         fd, tmp = tempfile.mkstemp(prefix="zeus_b2_")
         os.close(fd)
         try:
-            ok, det = _baixar_b2(cliente_b2, key, tmp)
+            ok, det = _baixar_memoria(cliente_b2, key, tmp)
             if not ok:
                 if "404" in det or "NoSuchKey" in det or "Not Found" in det:
                     raise FileNotFoundError(
