@@ -1796,6 +1796,19 @@ def _humanizar_texto(texto):
     curtas com pausa. Fato, numero e fonte intactos, nada inventado."""
     import re as _re
     t = (texto or "").strip()
+    # v102: se o cerebro devolver JSON, extrai o texto falado em vez de
+    # vazar chaves/aspas na resposta.
+    if t.startswith("{") and t.endswith("}"):
+        try:
+            import json as _json
+            obj = _json.loads(t)
+            for chave in ("resposta", "resposta_final", "content", "answer",
+                          "texto", "mensagem"):
+                if isinstance(obj, dict) and obj.get(chave):
+                    t = str(obj.get(chave)).strip()
+                    break
+        except Exception:
+            pass
     t = _re.sub(r"https?://\S+", "", t)
     t = _re.sub(r"(?m)^\s*#{1,6}\s*", "", t); t = _re.sub(r"#{1,6}\s+(?=[A-Z])", "", t)
     t = _re.sub(r"\*\*([^*]+)\*\*", r"\1", t)
@@ -2240,11 +2253,31 @@ def _sem_filtro_app():
     return False
 
 
+def _llm_prazo_total_s():
+    """v102 (rodada 19): prazo total por resposta do app (segundos).
+    Default sensato (8s) para nao deixar o Danilo esperando; configuravel
+    por ZEUS_LLM_PRAZO_TOTAL_S. Limitado entre 0,5 e 60s."""
+    bruto = os.getenv("ZEUS_LLM_PRAZO_TOTAL_S", "").strip()
+    try:
+        n = float(bruto) if bruto else 8.0
+    except Exception:
+        n = 8.0
+    if n < 0.05:
+        n = 0.05
+    if n > 60.0:
+        n = 60.0
+    return n
+
+# alias publico (compatibilidade com padrao do interpretador)
+prazo_llm_total = _llm_prazo_total_s
+_prazo_llm_total = _llm_prazo_total_s
+
 def _llm_diag(prompt, tokens=120):
     """(texto, erro). Cerebro do app: NVIDIA -> Gemini -> Groq (gratuitos)
     e, por ultimo, Venice (sem filtro) somente com opt-in explicito e
     chave presente. Todos pela mesma borda `_enviar_llm`. Aceita prompt
-    solto ou lista de mensagens."""
+    solto ou lista de mensagens. Rodada 19: prazo total por resposta e
+    timeout por provedor gratuito < 10s (com fallback)."""
     mensagens = _mensagens_llm(prompt)
     bruto_prompt = _llm_texto_prompt(prompt)
     json_mode = ("SO um JSON" in bruto_prompt) or ("SO JSON" in bruto_prompt)
@@ -2255,10 +2288,27 @@ def _llm_diag(prompt, tokens=120):
             and os.getenv("VENICE_API_KEY", "").strip()):
         ordem.append("venice")
     erros = []
+    inicio = time.time()
+    prazo = _llm_prazo_total_s()
     for provedor in ordem:
+        if time.time() - inicio >= prazo:
+            erros.append("prazo total estourado")
+            break
+        # timeout por provedor: gratuitos com fallback < 10s;
+        # Venice (pago, opt-in) mantem 10s.
+        if provedor == "venice":
+            timeout_provedor = 10
+        else:
+            timeout_provedor = 6
+        restante = prazo - (time.time() - inicio)
+        timeout = timeout_provedor
+        if restante < timeout:
+            timeout = restante
+        if timeout < 0.05:
+            timeout = 0.05
         texto, erro = _enviar_llm(provedor, mensagens, tokens, temperatura,
                                   json_mode=json_mode,
-                                  timeout=15 if provedor == "venice" else 10)
+                                  timeout=timeout)
         if texto:
             return texto[:limite], ""
         erros.append(erro)
@@ -2922,7 +2972,31 @@ def _conversa_livre_v100(t, interp):
     bruto, erro = _llm_diag(mensagens, tokens=900)
     if not bruto:
         return "", erro
-    texto = (_humanizar_texto(bruto) or bruto.strip())[:1800]
+    # v102 (rodada 19): evita JSON vazando na resposta falada.
+    bruto_limpo = bruto.strip()
+    if bruto_limpo.startswith("{") and bruto_limpo.endswith("}"):
+        try:
+            import json as _json
+            obj = _json.loads(bruto_limpo)
+            for chave in ("resposta", "resposta_final", "content", "answer",
+                          "texto", "mensagem"):
+                if isinstance(obj, dict) and obj.get(chave):
+                    bruto_limpo = str(obj.get(chave)).strip()
+                    break
+        except Exception:
+            pass
+    texto = (_humanizar_texto(bruto_limpo) or bruto_limpo.strip())[:1800]
+    # v102: cita fonte apenas quando houve busca web.
+    if not web:
+        import re as _re
+        texto = _re.sub(r"\s*FONTE:\s*\S+", "", texto).strip()
+    # v102: resposta em 1 a 5 frases (portugues falado).
+    import re as _re
+    frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", texto) if f.strip()]
+    if len(frases) > 5:
+        texto = " ".join(frases[:5]).strip()
+    if texto and texto[-1] not in ".!?":
+        texto += "."
     try:
         chave, norm = _chave_conversa(t)
         threading.Thread(target=_memoria_salvar, args=(chave, {
@@ -2946,7 +3020,16 @@ def _responder_com_web_v100(pergunta, web, tokens=500):
         {"role": "user", "content": "Pergunta do Danilo: " + pergunta +
          "\n\nResultado da busca:\n" + bloco}]
     bruto, _erro = _llm_diag(mensagens, tokens=tokens)
-    return _humanizar_texto(bruto) if bruto else ""
+    if not bruto:
+        return ""
+    texto = _humanizar_texto(bruto)
+    import re as _re
+    frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", texto) if f.strip()]
+    if len(frases) > 5:
+        texto = " ".join(frases[:5]).strip()
+    if texto and texto[-1] not in ".!?":
+        texto += "."
+    return texto
 
 
 def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None):
