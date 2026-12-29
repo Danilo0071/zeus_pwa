@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-030522-FD3A",
+  "criado_em": "2026-12-29T03:05:22-03:00",
+  "criado_ts": 1798524322.8831651,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SQDUSDT #1542 1798524322",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SQDUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: SQDUSDT,DIAUSDT,XANUSDT (armar plano na zona atual): BUY 1000PEPEUSDT preco_demo 0.0037689 zona 0.0037867-0.0038133 dist +0.47%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SQDUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: SQDUSDT,DIAUSDT,XANUSDT (armar plano na zona atual): BUY 1000PEPEUSDT preco_demo 0.0037689 zona 0.0037867-0.0038133 dist +0.47%",
+    "job_id": "PLANO-SQDUSDT-1798524310",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798524322,
+    "seq": 1542
+  },
+  "chave_decisao": "dedupe:nao_execucao:SQDUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
