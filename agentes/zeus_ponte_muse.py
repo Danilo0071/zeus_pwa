@@ -185,7 +185,7 @@ MAX_BYTES_MIDIA = 50 * 1024 * 1024   # limite do Telegram p/ envio
 MAX_BYTES_FOTO = 10 * 1024 * 1024    # foto de entrada (Telegram: <= 10 MB)
 MAX_PENDENTES_POR_CHAT = 5    # fila cheia: recusar com honestidade
 
-TIPOS = ("busca_codespace", "imagem", "video", "edicao_foto", "marketing", "avatar", "outro")
+TIPOS = ("tarefa_navegador", "busca_codespace", "imagem", "video", "edicao_foto", "marketing", "avatar", "outro")
 ORIGENS = ("zeus_chat", "telegram", "app", "trade")
 
 # Tipos de trade (ponte PT-*): entrada, entrada_boato, saida,
@@ -342,7 +342,7 @@ def validar_pedido(tipo, pedido, foto_bytes=None, foto_mime=None,
     if tipo not in TIPOS:
         return False, "tipo invalido: %s (esperado um de %s)" % (
             tipo, ", ".join(TIPOS + TIPOS_TRADE))
-    if prompt is not None or (dados is not None and tipo != "busca_codespace"):
+    if prompt is not None or (dados is not None and tipo not in ("busca_codespace", "tarefa_navegador")):
         return False, "prompt/dados so valem para trade"
     if not str(pedido or "").strip():
         return False, "pedido vazio"

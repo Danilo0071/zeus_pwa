@@ -38,8 +38,33 @@ def pedir_busca_codespace(texto, origem="zeus"):
                 "Ele abre sozinho em segundos, sem abrir o GitHub. Tela do computador: " + NOVNC_URL + " (pedido " + str(r.get("job_id")) + ").")
     return "⚠️ Não consegui mandar a busca para o Codespace agora: " + str(r.get("erro") or r)
 
+def pedir_tarefa_navegador(texto, origem="zeus_chat"):
+    """Pedido natural -> agente navegador autônomo no Codespace do Zeus."""
+    try:
+        from agentes.zeus_navegador_agente import interpretar_pedido
+        from agentes.zeus_ponte_muse import adaptador_github, escalar_para_muse
+    except Exception:
+        from zeus_navegador_agente import interpretar_pedido
+        from zeus_ponte_muse import adaptador_github, escalar_para_muse
+    plano = interpretar_pedido(texto)
+    if not plano:
+        return None
+    dados = {"destino": "codespace", "origem": origem, "novnc_url": NOVNC_URL,
+             "plano": plano, "consulta": plano.get("consulta") or texto,
+             "url": plano["url_inicial"]}
+    r = escalar_para_muse(adaptador_github(), texto[:500],
+                          tipo="tarefa_navegador", origem=origem,
+                          chat_id="zeus_chat", dados=dados, prefixo="ZC")
+    if r.get("ok"):
+        return ("🤖 Eu mesmo vou fazer no meu computador (Codespace): **"
+                + texto.strip() + "**. Navego, clico e busco sozinho; se "
+                "pedir login, paro e te mando o cartão de autorização. "
+                "Tela ao vivo: " + NOVNC_URL + " (pedido "
+                + str(r.get("job_id")) + ").")
+    return "⚠️ Não consegui acionar meu navegador agora: " + str(r.get("erro") or r)
+
 def interceptar(texto):
-    return pedir_busca_codespace(texto, origem="zeus_chat")
+    return pedir_tarefa_navegador(texto) or pedir_busca_codespace(texto, origem="zeus_chat")
 
 def _porta_aberta(p):
     s = socket.socket(); s.settimeout(0.5)
@@ -68,9 +93,32 @@ def abrir_no_navegador(url):
     garantir_desktop()
     env = dict(os.environ, DISPLAY=":1")
     with open("/tmp/chromium-zeus.log", "ab") as log:
-        subprocess.Popen(["chromium", "--no-sandbox", "--disable-dev-shm-usage", "--start-maximized", "--no-first-run", "--user-data-dir=/tmp/chrome-zeus", url], env=env, stdout=log, stderr=log, start_new_session=True)
+        subprocess.Popen(["chromium", "--no-sandbox", "--disable-dev-shm-usage", "--start-maximized", "--no-first-run", "--remote-debugging-port=9222", "--user-data-dir=/tmp/chrome-zeus", url], env=env, stdout=log, stderr=log, start_new_session=True)
     time.sleep(3)
     return url
+
+def executar_tarefa(dados):
+    """Daemon: Playwright via CDP no Chromium visível (perfil persistente)."""
+    try:
+        from agentes.zeus_navegador_agente import executar_plano, interpretar_pedido
+    except Exception:
+        from zeus_navegador_agente import executar_plano, interpretar_pedido
+    plano = dados.get("plano") or interpretar_pedido(dados.get("consulta") or "")
+    if not plano:
+        return {"status": "erro", "resumo": "pedido sem plano executável"}
+    garantir_desktop()
+    if not _porta_aberta(9222):
+        abrir_no_navegador("about:blank")
+        for _ in range(20):
+            if _porta_aberta(9222):
+                break
+            time.sleep(0.5)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        navegador = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
+        ctx = navegador.contexts[0] if navegador.contexts else navegador.new_context()
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        return executar_plano(page, plano, novnc_url=NOVNC_URL)
 
 def _git(*args, cwd=None):
     return subprocess.run(["git"] + list(args), cwd=cwd, capture_output=True, text=True)
@@ -97,18 +145,23 @@ def daemon(intervalo=10):
                 except Exception:
                     continue
                 pid = str(p.get("id") or arq.stem)
-                if p.get("tipo") != "busca_codespace" or pid in feitos:
+                if p.get("tipo") not in ("busca_codespace", "tarefa_navegador") or pid in feitos:
                     continue
                 res = CLONE / "ponte_muse" / "resultados" / (pid + ".json")
                 if res.exists():
                     feitos.add(pid); continue
                 dados = p.get("dados") or {}
-                consulta = dados.get("consulta") or p.get("pedido") or p.get("descricao") or ""; url = dados.get("url") or (consulta if str(consulta).startswith("http") else "https://duckduckgo.com/?q=" + quote_plus(str(consulta)))
-                abrir_no_navegador(url); feitos.add(pid)
+                consulta = dados.get("consulta") or p.get("pedido") or p.get("descricao") or ""
+                try:
+                    resultado = executar_tarefa(dados)
+                except Exception as e:
+                    resultado = {"status": "erro", "resumo": "falha no agente navegador: " + repr(e)}
+                feitos.add(pid)
                 res.parent.mkdir(parents=True, exist_ok=True)
-                res.write_text(json.dumps({"id": pid, "tipo": "busca_codespace", "status": "concluido", "consulta": consulta, "url_aberta": url, "novnc_url": NOVNC_URL, "concluido_em": datetime.now(timezone.utc).isoformat(), "resumo": "Navegador aberto no desktop do Codespace sem o Danilo abrir o GitHub."}, ensure_ascii=False, indent=2), encoding="utf-8")
+                res.write_text(json.dumps({"id": pid, "tipo": p.get("tipo"), "consulta": consulta, "novnc_url": NOVNC_URL, "concluido_em": datetime.now(timezone.utc).isoformat(), **resultado}, ensure_ascii=False, indent=2), encoding="utf-8")
+                url = resultado.get("url_final") or dados.get("url") or ""
                 _git("add", str(res.relative_to(CLONE)), cwd=CLONE)
-                _git("commit", "-m", "zeus-codespace: navegador aberto " + pid, cwd=CLONE)
+                _git("commit", "-m", "zeus-codespace: tarefa navegador " + pid, cwd=CLONE)
                 push = _git("push", "origin", "main", cwd=CLONE)
                 print("ABERTO", pid, url, "push=", push.returncode, flush=True)
         except Exception as e:
