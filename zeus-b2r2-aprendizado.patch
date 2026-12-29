@@ -1,0 +1,243 @@
+diff --git a/.github/workflows/zeus-aprendizado.yml b/.github/workflows/zeus-aprendizado.yml
+index aec82e4ca..5760c817e 100644
+--- a/.github/workflows/zeus-aprendizado.yml
++++ b/.github/workflows/zeus-aprendizado.yml
+@@ -61,6 +61,13 @@ jobs:
+           B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+           B2_BUCKET: ${{ secrets.B2_BUCKET }}
+           B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
++          # R2-PRIMEIRO (29/12): leitura do aprendizado pelo R2 (sem
++          # cap de download); B2 so fallback. Sem estes secrets a
++          # rotina volta a baixar tudo do B2 e o cap trava o aprendizado.
++          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
++          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
++          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
++          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+           GITHUB_API_KEY: ${{ secrets.GITHUB_API_KEY }}
+diff --git a/agentes/rotina_diaria.py b/agentes/rotina_diaria.py
+index fc319d35a..8066d989f 100644
+--- a/agentes/rotina_diaria.py
++++ b/agentes/rotina_diaria.py
+@@ -306,6 +306,82 @@ def _gravar_b2(cliente, key, conteudo, content_type):
+     )
+ 
+ 
++# ---------------------------------------------------------------------------
++# R2-PRIMEIRO (29/12, cap de download do B2 em 100%): a rotina de
++# aprendizado era a unica rota 100% B2 — baixava o banco inteiro e
++# memoria/fatos.json direto do B2 e gravava so no B2 (sem espelho).
++# Com o cap estourado, o download falhava (Zeus nao aprendia) e o
++# fato gravado so no B2 ficava invisivel p/ bot/app, que leem do R2.
++# Agora: leitura R2 primeiro, B2 so fallback (ausente/erro no R2);
++# escrita grava B2+R2, e se o B2 falhar (cap) grava so no R2 e marca
++# cura. Sem R2 configurado, comportamento identico ao antigo.
++# ---------------------------------------------------------------------------
++def _r2_baixar_bytes(key):
++    """(estado, dados|None) do R2; nunca levanta."""
++    try:
++        from zeus_r2_espelho import baixar as _r2_baixar
++        return _r2_baixar(key, getenv=lambda n: _segredo(n) or "")
++    except Exception:
++        return "erro", None
++
++
++def _r2_espelhar(key, corpo, content_type):
++    try:
++        from zeus_r2_espelho import espelhar_put as _r2_put
++        return bool(_r2_put(key, corpo, content_type,
++                            getenv=lambda n: _segredo(n) or ""))
++    except Exception:
++        return False
++
++
++def _baixar_memoria(cliente, key, destino):
++    """Baixa key p/ destino: R2 primeiro, B2 fallback. (ok, detalhe)."""
++    estado, dados = _r2_baixar_bytes(key)
++    if estado == "ok" and dados is not None:
++        try:
++            Path(destino).parent.mkdir(parents=True, exist_ok=True)
++            Path(destino).write_bytes(dados)
++            return True, "baixado do R2 (%d bytes)" % len(dados)
++        except Exception as exc:
++            return False, "não baixado: %s" % str(exc)[:200]
++    if cliente is None:
++        return False, "não baixado: R2 %s e sem credenciais B2" % estado
++    ok, det = _baixar_b2(cliente, key, destino)
++    if ok and estado == "ausente":
++        # Cura preguiçosa: B2 tinha, R2 não — copia p/ próxima leitura.
++        try:
++            _r2_espelhar(key, Path(destino).read_bytes(),
++                         "application/octet-stream")
++        except Exception:
++            pass
++    return ok, det
++
++
++def _gravar_memoria(cliente, key, conteudo, content_type):
++    """Grava B2+R2. B2 fora (cap): só R2 + fila de cura. Levanta se
++    nenhum dos dois aceitar (consolidar_memoria aborta sem regravar)."""
++    corpo = conteudo.encode("utf-8") if isinstance(conteudo, str) else conteudo
++    erro_b2 = None
++    if cliente is not None:
++        try:
++            resp = _gravar_b2(cliente, key, conteudo, content_type)
++            _r2_espelhar(key, corpo, content_type)
++            return resp
++        except RuntimeError:
++            raise  # recusa da REGRA B2 vale nos dois lados
++        except Exception as exc:
++            erro_b2 = exc
++    if _r2_espelhar(key, corpo, content_type):
++        try:
++            from zeus_r2_espelho import marcar_cura_b2 as _marcar
++            _marcar(key)
++        except Exception:
++            pass
++        return {"r2": True, "b2_pendente": True}
++    if erro_b2 is not None:
++        raise erro_b2
++    raise RuntimeError("B2 indisponível: sem credenciais e R2 não gravou")
++
+ # ---------------------------------------------------------------------------
+ # Memória local (espelho de memoria/fatos.json) e histórico do banco
+ # ---------------------------------------------------------------------------
+@@ -868,14 +944,20 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
+     # 2. Sincronizar do B2.
+     cliente_b2 = _criar_cliente_b2()
+     if cliente_b2 is None:
++        # Sem B2 ainda tenta o R2 (leitura R2-primeiro); se o R2
++        # tambem nao tiver, _baixar_memoria devolve ok=False.
++        ok_db, det_db = _baixar_memoria(None, DB_KEY_B2, db_local)
++        ok_mem, det_mem = _baixar_memoria(None, MEMORIA_KEY_B2, memoria_local)
+         resumo["b2"] = {
+-            "disponivel": False,
++            "disponivel": bool(ok_db or ok_mem),
+             "motivo": "sem credenciais B2 (B2_KEY_ID/B2_APP_KEY); "
+-                      "passos de memória pulados",
++                      "leitura tentada so pelo R2",
++            "banco": {"ok": ok_db, "detalhe": det_db},
++            "memoria": {"ok": ok_mem, "detalhe": det_mem},
+         }
+     else:
+-        ok_db, det_db = _baixar_b2(cliente_b2, DB_KEY_B2, db_local)
+-        ok_mem, det_mem = _baixar_b2(cliente_b2, MEMORIA_KEY_B2, memoria_local)
++        ok_db, det_db = _baixar_memoria(cliente_b2, DB_KEY_B2, db_local)
++        ok_mem, det_mem = _baixar_memoria(cliente_b2, MEMORIA_KEY_B2, memoria_local)
+         resumo["b2"] = {
+             "disponivel": True,
+             "banco": {"ok": ok_db, "detalhe": det_db},
+@@ -901,9 +983,7 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
+         _salvar_fatos_local(memoria_local, fatos)
+ 
+     def gravar_b2(key, conteudo, content_type):
+-        if cliente_b2 is None:
+-            raise RuntimeError("B2 indisponível: sem credenciais")
+-        return _gravar_b2(cliente_b2, key, conteudo, content_type)
++        return _gravar_memoria(cliente_b2, key, conteudo, content_type)
+ 
+     def b2_get_bytes(key):
+         """b2_get para os módulos injetáveis (perfil/curiosidade).
+@@ -911,14 +991,12 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
+         Baixa a chave para um arquivo temporário e devolve os bytes;
+         None quando o B2 está fora ou a chave não existe.
+         """
+-        if cliente_b2 is None:
+-            return None
+         import tempfile
+ 
+         fd, tmp = tempfile.mkstemp(prefix="zeus_b2_")
+         os.close(fd)
+         try:
+-            ok, _det = _baixar_b2(cliente_b2, key, tmp)
++            ok, _det = _baixar_memoria(cliente_b2, key, tmp)
+             if not ok:
+                 return None
+             with open(tmp, "rb") as f:
+@@ -946,14 +1024,12 @@ def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
+         devolve False sem sobrescrever. Só o passo de curiosidade usa
+         este getter; as leituras só-leitura mantêm o tolerante.
+         """
+-        if cliente_b2 is None:
+-            raise RuntimeError("B2 indisponível: sem credenciais")
+         import tempfile
+ 
+         fd, tmp = tempfile.mkstemp(prefix="zeus_b2_")
+         os.close(fd)
+         try:
+-            ok, det = _baixar_b2(cliente_b2, key, tmp)
++            ok, det = _baixar_memoria(cliente_b2, key, tmp)
+             if not ok:
+                 if "404" in det or "NoSuchKey" in det or "Not Found" in det:
+                     raise FileNotFoundError(
+diff --git a/tests/test_rotina_r2_primeiro.py b/tests/test_rotina_r2_primeiro.py
+new file mode 100644
+index 000000000..fb08430f6
+--- /dev/null
++++ b/tests/test_rotina_r2_primeiro.py
+@@ -0,0 +1,64 @@
++# -*- coding: utf-8 -*-
++"""Rotina de aprendizado: leitura R2-primeiro, escrita B2+R2 (29/12)."""
++import os, sys, tempfile, types, unittest
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "agentes"))
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
++import zeus_r2_espelho as r2
++import rotina_diaria as rd
++
++class ClienteFake:
++    def __init__(self, objetos=None, cap=False):
++        self.objetos = objetos or {}; self.cap = cap; self.downloads = 0; self.puts = {}
++    def download_file(self, bucket, key, destino):
++        self.downloads += 1
++        if self.cap: raise Exception("403 download_cap_exceeded")
++        if key not in self.objetos: raise Exception("404 NoSuchKey")
++        open(destino, "wb").write(self.objetos[key])
++    def put_object(self, Bucket, Key, Body, ContentType):
++        if self.cap: raise Exception("403 download_cap_exceeded")
++        self.puts[Key] = Body; return {"ETag": "x"}
++
++class TestR2Primeiro(unittest.TestCase):
++    def setUp(self):
++        self._orig = (r2.baixar, r2.espelhar_put, r2.marcar_cura_b2)
++        self.r2_obj = {}; self.cura = []
++        r2.baixar = lambda k, getenv=None, **kw: ("ok", self.r2_obj[k]) if k in self.r2_obj else ("ausente", None)
++        r2.espelhar_put = lambda k, d, c="x", getenv=None, **kw: bool(self.r2_obj.__setitem__(k, d)) or True
++        r2.marcar_cura_b2 = lambda k: self.cura.append(k) or True
++    def tearDown(self):
++        r2.baixar, r2.espelhar_put, r2.marcar_cura_b2 = self._orig
++    def _dest(self):
++        fd, p = tempfile.mkstemp(); os.close(fd); return p
++    def test_leitura_r2_nao_toca_b2(self):
++        self.r2_obj["memoria/fatos.json"] = b'[{"p":"a"}]'
++        cli = ClienteFake(cap=True); dest = self._dest()
++        ok, det = rd._baixar_memoria(cli, "memoria/fatos.json", dest)
++        self.assertTrue(ok); self.assertEqual(cli.downloads, 0)
++        self.assertEqual(open(dest, "rb").read(), b'[{"p":"a"}]')
++    def test_fallback_b2_e_cura_r2(self):
++        cli = ClienteFake({"memoria/fatos.json": b"[]"}); dest = self._dest()
++        ok, _ = rd._baixar_memoria(cli, "memoria/fatos.json", dest)
++        self.assertTrue(ok); self.assertEqual(self.r2_obj["memoria/fatos.json"], b"[]")
++    def test_cap_b2_sem_r2_falha_sem_sobrescrever(self):
++        cli = ClienteFake(cap=True); dest = self._dest()
++        ok, det = rd._baixar_memoria(cli, "banco/zeus_chat.db", dest)
++        self.assertFalse(ok)
++    def test_escrita_grava_b2_e_r2(self):
++        cli = ClienteFake()
++        rd._gravar_memoria(cli, "memoria/fatos.json", "[]", "application/json")
++        self.assertEqual(cli.puts["memoria/fatos.json"], b"[]")
++        self.assertEqual(self.r2_obj["memoria/fatos.json"], b"[]")
++    def test_escrita_cap_b2_vai_so_r2_com_cura(self):
++        cli = ClienteFake(cap=True)
++        resp = rd._gravar_memoria(cli, "memoria/fatos.json", "[]", "application/json")
++        self.assertTrue(resp["r2"]); self.assertEqual(self.r2_obj["memoria/fatos.json"], b"[]")
++        self.assertEqual(self.cura, ["memoria/fatos.json"])
++    def test_sem_cliente_b2_le_e_grava_r2(self):
++        self.r2_obj["memoria/fatos.json"] = b"[]"; dest = self._dest()
++        ok, _ = rd._baixar_memoria(None, "memoria/fatos.json", dest)
++        self.assertTrue(ok)
++        rd._gravar_memoria(None, "memoria/fatos.json", "[1]", "application/json")
++        self.assertEqual(self.r2_obj["memoria/fatos.json"], b"[1]")
++
++if __name__ == "__main__":
++    unittest.main()
