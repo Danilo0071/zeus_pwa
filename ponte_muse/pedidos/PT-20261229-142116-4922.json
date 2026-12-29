@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261229-142116-4922",
+  "criado_em": "2026-12-29T14:21:16-03:00",
+  "criado_ts": 1798564876.1431968,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada DEEPUSDT #1740 1798564876",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, DEEPUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01008 vol 1.47x funding -0.0014% RRliq 1.99x",
+  "dados": {
+    "simbolo": "DEEPUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.01008,
+    "qtd": 25093.0,
+    "margem_usdt": 126.4687,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 2.11,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01008 vol 1.47x funding -0.0014% RRliq 1.99x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798564876,
+    "seq": 1740
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
