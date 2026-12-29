@@ -35,91 +35,7 @@ RR_LIQUIDO_MIN_PINGA = 2.50 / 1.50  # geometria CEO/Danilo 21/12
 ALVO_LIQUIDO_PINGA_USD = 2.50
 RISCO_LIQUIDO_MAX_PINGA_USD = 1.50
 STOP_MIN_PINGA_PCT = 0.5  # stop fora do ruido; sem geometria nao pinga
-BALCOES = ("pinga", "grande", "forte")
-# Danilo 28/12 19:04 (Sim expresso): as 3 vagas com margem 10% so na
-# melhor oportunidade. Forte nao e 1/dia: dispara varias vezes quando
-# os gates fortes batem; candidato mediano nao arma maior.
-MARGEM_FORTE_PCT = 10.0
-VOL_MIN_FORTE = 1.20
-RR_LIQUIDO_MIN_FORTE = 2.2
-VOL_ANOMALIA_FORTE = 1.50  # catalisador OU anomalia OU vol>=1,50
-SPREAD_MAX_FORTE_PCT = 0.10  # aplicado no loop (spread demo medido)
-# Danilo 28/12 19:21 (Sim): regra 2R nas 3 vagas. Ganho sempre maior
-# que a perda: R = perda maxima real (menor entre cerca US$6, teto
-# 0,40% do notional e stop tecnico c/ custo). So arma com alvo
-# liquido >=2,5R e ganho travavel >=2R (trailing 0,5R: pico 2,5R
-# trava 2R). Saida de lucro abaixo de +1R proibida (exceto
-# invalidacao); BE so apos +1R; trailing arma +1,5R dist 0,5R.
-CERCA_PREJUIZO_MAX_USD = 6.00
-TETO_PERDA_NOTIONAL_PCT = 0.40
-ALVO_LIQUIDO_MIN_R = 2.5
-GANHO_TRAVAVEL_MIN_R = 2.0
-BE_ARMA_R = 1.0
-TRAILING_ARMA_R = 1.5
-TRAILING_DISTANCIA_R = 0.5
-
-
-def risco_maximo_real_usd(notional_usd, stop_pct, custo_pct=0.10):
-    """R real: menor cerca/teto0,40%/stop tecnico. None sem dados."""
-    notional, stop, custo = _num(notional_usd), _num(stop_pct), _num(custo_pct)
-    if notional is None or notional <= 0 or stop is None or custo is None:
-        return None
-    return min(CERCA_PREJUIZO_MAX_USD,
-               notional * TETO_PERDA_NOTIONAL_PCT / 100.0,
-               notional * (stop + custo) / 100.0)
-
-
-def validar_regra_2r(plano, custo_pct, saldo_usdt=None, alavancagem=4.0):
-    """(ok, motivo, info). Com saldo, calcula R/alvo em USD; sem
-    saldo, valida campos alvo_liquido_r/ganho_travavel_r se o plano
-    os trouxer (CEO), senao nao inventa denominador."""
-    custo = _num(custo_pct)
-    if custo is None:
-        return False, "regra 2R: sem custo fresco", {}
-    alvo_r = _num((plano or {}).get("alvo_liquido_r"))
-    travavel_r = _num((plano or {}).get("ganho_travavel_r"))
-    saldo = _num(saldo_usdt)
-    margem = _num((plano or {}).get("margem_max_pct"))
-    if margem is None:
-        margem = _num((plano or {}).get("margem_pct"))
-    info = {}
-    if saldo is not None and saldo > 0 and margem is not None:
-        notional = saldo * margem / 100.0 * float(alavancagem or 4.0)
-        r_usd = risco_maximo_real_usd(notional, plano.get("stop_pct"), custo)
-        if r_usd is None or r_usd <= 0:
-            return False, "regra 2R: R real invalido", {}
-        alvo_usd = notional * (_num(plano.get("tp_pct")) - custo) / 100.0
-        alvo_r = alvo_usd / r_usd
-        if travavel_r is None:
-            travavel_r = alvo_r - TRAILING_DISTANCIA_R
-        info = {"r_usd": round(r_usd, 6), "alvo_usd": round(alvo_usd, 6),
-                "alvo_r": round(alvo_r, 6),
-                "ganho_travavel_r": round(travavel_r, 6),
-                "notional_usd": round(notional, 6)}
-    if alvo_r is None and travavel_r is None:
-        return True, "regra 2R sem saldo/campos: RR do balcao manda", info
-    if alvo_r is not None and alvo_r < ALVO_LIQUIDO_MIN_R - 1e-9:
-        return False, ("regra 2R: alvo liquido %.2fR < 2,5R "
-                       "(ganho tem que ser maior que a perda)" % alvo_r), info
-    if travavel_r is not None and travavel_r < GANHO_TRAVAVEL_MIN_R - 1e-9:
-        return False, ("regra 2R: ganho travavel %.2fR < 2R" % travavel_r), info
-    return True, "regra 2R ok alvo %.2fR travavel %.2fR" % (
-        alvo_r or 0.0, travavel_r or 0.0), info
-
-
-def stop_regra_2r(pico_pnl_usd, stop_atual_usd, r_usd):
-    """Trava de lucro 2R: pico<1R nao trava lucro (stop<=0); BE em
-    +1R (stop 0); trailing arma +1,5R dist 0,5R trava min +1R.
-    Nunca recua trava ja salva acima do teto calculado."""
-    pico, stop, r = _num(pico_pnl_usd), _num(stop_atual_usd), _num(r_usd)
-    if pico is None or stop is None or r is None or r <= 0:
-        return stop_atual_usd
-    if pico < BE_ARMA_R * r:
-        return min(stop, 0.0)
-    if pico < TRAILING_ARMA_R * r:
-        return 0.0  # BE: trava de lucro miuda (<1R) nao existe
-    return max(stop, BE_ARMA_R * r, pico - TRAILING_DISTANCIA_R * r)
-
+BALCOES = ("pinga", "grande")
 VOL_MIN_PADRAO = 0.85
 VOL_FATOR_TAMANHO_BAIXO = 0.5  # Danilo 18/12: vol<0,85 c/ catalisador = metade do tamanho, nao veto
 
@@ -146,10 +62,6 @@ MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
 # de 1% segue mira (perto, nao perseguir ruido). Validade curta: plano
 # auto nao vira tese velha; a cada varredura reconcilia de novo.
 REPLANEJO_DIST_ZONA_PCT = 1.0
-
-
-def tp_minimo_geometria(stop_pct, rr_min=1.8, custo=0.10):
-    return min(TP_MAX, math.ceil((rr_min * (stop_pct + custo) + custo) / 0.05) * 0.05)
 PLANO_AUTO_VALIDADE_MIN = 90
 PLANO_AUTO_ZONA_MEIA_PCT = 0.35  # +-0,35%: +-0,2% vencia em minutos
 SCORE_AUTO_MIN = 1
@@ -257,8 +169,6 @@ def carregar_planos_exec(bruto, agora_ts=None):
         balcao = str(item.get("balcao") or "").lower().strip() or None
         if balcao not in BALCOES:
             balcao = None
-        if balcao == "forte":
-            vol_min = max(VOL_MIN_FORTE, vol_min)
         alvo_liq = _num(item.get("alvo_liquido_usd"))
         if balcao == "pinga" and (alvo_liq is None or alvo_liq <= 0):
             alvo_liq = ALVO_LIQUIDO_PINGA_USD
@@ -275,9 +185,6 @@ def carregar_planos_exec(bruto, agora_ts=None):
                 or margem is None or not (MARGEM_MIN <= margem <= MARGEM_MAX)
                 or not (VOL_MIN_PADRAO <= vol_min <= 3.0)):  # piso 0,85 nao fura
             continue
-        if balcao == "forte" and (abs(margem - MARGEM_FORTE_PCT) > 1e-9
-                                  or stop < STOP_MIN_PRINCIPAL_PCT):
-            continue  # forte: margem 10 exata e stop >=1,0, sem escalar
         exp = item.get("expira_em") or item.get("expira")
         if not exp:
             continue  # fail-closed: plano sem validade nao executa
@@ -297,7 +204,7 @@ def carregar_planos_exec(bruto, agora_ts=None):
                 balcao, alvo_liq, risco_max = None, None, None
         if balcao != "pinga" and stop < STOP_MIN_PRINCIPAL_PCT:
             _fator_stop = STOP_MIN_PRINCIPAL_PCT / stop
-            stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop); tp = max(tp, tp_minimo_geometria(stop, 1.45 if balcao == "grande" else 1.8))
+            stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop)
         vistos.add(par)
         planos.append({"par": par, "lado": lado, "zona_min": zmin,
                        "zona_max": zmax, "stop_pct": stop, "tp_pct": tp,
@@ -308,8 +215,6 @@ def carregar_planos_exec(bruto, agora_ts=None):
                        "balcao": balcao, "alvo_liquido_usd": alvo_liq,
                        "risco_liquido_max_usd": risco_max,
                        "validado_muse": item.get("validado_muse") is True,
-                       "alvo_liquido_r": _num(item.get("alvo_liquido_r")),
-                       "ganho_travavel_r": _num(item.get("ganho_travavel_r")),
                        "catalisador": item.get("catalisador") is True,
                        "anomalia": item.get("anomalia") is True,
                        "fallback_caca": item.get("fallback_caca") is True,
@@ -441,8 +346,7 @@ def motivo_segunda_direcao(lado, abertas_lados=None, score=None,
 def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
                   score=None, catalisador=False, var_24h_pct=None,
                   rsi=None, ema200_dist_pct=None, stops_hoje=None,
-                  abertas_lados=None, agora_ts=None, saldo_usdt=None,
-                  alavancagem=4.0):
+                  abertas_lados=None, agora_ts=None):
     """(ok, motivo, rr_liq). Plano e pre-aprovacao, mas score fresco
     fortemente contra o lado veta sem catalisador fresco (INJ -4).
     Score fraco/contra nao executa sem catalisador (16/12 churn).
@@ -503,33 +407,13 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
             tem_catalisador or plano.get("anomalia") is True):
         return False, ("grande A+ exige catalisador datado ou "
                        "anomalia forte (RR>=1,45)"), None
-    if plano.get("balcao") == "forte":
-        if vol < VOL_MIN_FORTE:
-            return False, "forte exige vol>=1,20 (vol %.2f)" % vol, None
-        if not (tem_catalisador or plano.get("anomalia") is True
-                or vol >= VOL_ANOMALIA_FORTE):
-            return False, ("forte exige catalisador datado, anomalia "
-                           "ou vol>=1,50"), None
-        pass  # teto 2 mesma direcao: gate geral abaixo (3 vagas)
-    _norm = {"LONG": "BUY", "SHORT": "SELL"}
-    _mesma = sum(1 for x in (abertas_lados or [])
-                 if _norm.get(str(x or "").upper(),
-                              str(x or "").upper()) == plano["lado"])
-    if _mesma >= 2:
-        return False, ("teto 2 posicoes mesma direcao "
-                       "(terceira so oposta)"), None
-    _ok2r, _mot2r, _info2r = validar_regra_2r(
-        plano, custo_pct, saldo_usdt=saldo_usdt, alavancagem=alavancagem)
-    if not _ok2r:
-        return False, _mot2r, None
     rr = rr_liquido(plano["stop_pct"], plano["tp_pct"], custo_pct)
     rr_min = (RR_LIQUIDO_MIN_GRANDE if plano.get("balcao") == "grande"
-              else RR_LIQUIDO_MIN_FORTE if plano.get("balcao") == "forte"
               else RR_LIQUIDO_MIN)
     if rr is None or rr < rr_min - 1e-9:
         return False, "RR liquido %s < %sx" % (
             round(rr, 3) if rr is not None else None,
-            ("1,45" if rr_min == RR_LIQUIDO_MIN_GRANDE else "2,2" if rr_min == RR_LIQUIDO_MIN_FORTE else "1,8")), rr
+            ("1,45" if rr_min == RR_LIQUIDO_MIN_GRANDE else "1,8")), rr
     _fator = fator_tamanho_volume(vol, plano["vol_min"], tem_catalisador)
     return True, ("plano pre-aprovado na zona: preco %.6g vol %.2fx "
                   "funding %s RRliq %.2fx%s" % (
@@ -616,7 +500,7 @@ def _qualidade_candidato(c):
 
 def candidato_para_plano(candidato, agora_ts=None,
                          validade_min=PLANO_AUTO_VALIDADE_MIN,
-                         custo_pct=CUSTO_PADRAO_PCT, saldo_usdt=None):
+                         custo_pct=CUSTO_PADRAO_PCT):
     """Candidato fresco -> plano executavel (formato carregar_planos_
     exec) ou (None, motivo_gate). Fail-closed em todo gate.
 
@@ -676,7 +560,7 @@ def candidato_para_plano(candidato, agora_ts=None,
         return None, "tp_pct %s fora de %.1f-%.1f" % (tp, TP_MIN, TP_MAX)
     if stop < STOP_MIN_PRINCIPAL_PCT:
         _fator_stop = STOP_MIN_PRINCIPAL_PCT / stop
-        stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop); tp = max(tp, tp_minimo_geometria(stop, 1.45 if _grande_pre else 1.8))
+        stop, tp = STOP_MIN_PRINCIPAL_PCT, min(TP_MAX, tp * _fator_stop)
     rr = rr_liquido(stop, tp, custo_pct)
     _grande = str(c.get("balcao") or sug.get("balcao") or "").lower() == "grande"
     _rr_min = RR_LIQUIDO_MIN_GRANDE if _grande else RR_LIQUIDO_MIN
@@ -693,13 +577,6 @@ def candidato_para_plano(candidato, agora_ts=None,
     if _grande:
         margem = max(margem, 25.0)  # A+ tamanho maior (risco/teto no bot)
     margem *= fator_tamanho_volume(vol, vol_min, _tem_cat)
-    _ok2r, _mot2r, _info2r = validar_regra_2r(
-        {"stop_pct": stop, "tp_pct": tp, "margem_max_pct": margem,
-         "alvo_liquido_r": _num(c.get("alvo_liquido_r")) or _num(sug.get("alvo_liquido_r")),
-         "ganho_travavel_r": _num(c.get("ganho_travavel_r")) or _num(sug.get("ganho_travavel_r"))},
-        custo_pct, saldo_usdt=saldo_usdt)
-    if not _ok2r:
-        return None, _mot2r
     meia = PLANO_AUTO_ZONA_MEIA_PCT / 100.0
     agora = agora_ts if agora_ts is not None else datetime.now(
         timezone.utc).timestamp()
