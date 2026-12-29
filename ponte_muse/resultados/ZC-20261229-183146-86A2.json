@@ -1,0 +1,10 @@
+{
+  "id": "ZC-20261229-183146-86A2",
+  "tipo": "busca_codespace",
+  "status": "concluido",
+  "consulta": null,
+  "url_aberta": "https://duckduckgo.com/?q=",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2026-12-29T21:31:54.513899+00:00",
+  "resumo": "Navegador aberto no desktop do Codespace sem o Danilo abrir o GitHub."
+}
