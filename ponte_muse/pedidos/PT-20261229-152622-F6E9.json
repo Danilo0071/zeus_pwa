@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-152622-F6E9",
+  "criado_em": "2026-12-29T15:26:22-03:00",
+  "criado_ts": 1798568782.240419,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao UNIUSDT #1757 1798568782",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, UNIUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: SELL UNIUSDT preco_demo 4.52 zona 4.58381-4.60219 dist +1.41% | BUY LTCUSDT preco_demo 39.67 zona 40.0797-40.2403 dist +1.03% | SELL CCUSDT preco_demo 0.090",
+  "dados": {
+    "preco": null,
+    "simbolo": "UNIUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: SELL UNIUSDT preco_demo 4.52 zona 4.58381-4.60219 dist +1.41% | BUY LTCUSDT preco_demo 39.67 zona 40.0797-40.2403 dist +1.03% | SELL CCUSDT preco_demo 0.0909 zona 0.0912172-0.0915828 dist +0.35%",
+    "job_id": "PLANO-UNIUSDT-1798568761",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798568782,
+    "seq": 1757
+  },
+  "chave_decisao": "dedupe:nao_execucao:UNIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
