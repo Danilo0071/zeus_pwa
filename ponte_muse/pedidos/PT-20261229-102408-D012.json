@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261229-102408-D012",
+  "criado_em": "2026-12-29T10:24:08-03:00",
+  "criado_ts": 1798550648.2768192,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +9.80 USDT = bruto +15.20 + taxas/funding -5.41\nAcerto 65% | ganho médio +2.63 | perda média -3.48\nPara empatar com esse payoff, o acerto precisa ser 57%\nTaxa média por trade 0.27 USDT | bruto médio por trade +0.76 USDT\nPor par/lado (pior → melhor): TAOUSDT SHORT: 3 trades, -5.89 | BTCUSDT LONG: 2 trades, -4.70 | RIVERUSDT SHORT: 1 trades, -4.52 | UNIUSDT SHORT: 2 trades, -1.27 | ENAUSDT LONG: 2 trades, -0.38 | LTCUSDT LONG: 1 trades, -0.10 | CCUSDT SHORT: 1 trades, +0.77 | BNBUSDT LONG: 1 trades, +0.88 | HYPEUSDT LONG: 1 trades, +1.10 | FILUSDT LONG: 1 trades, +2.01 | SUPERUSDT LONG: 1 trades, +3.41 | SOLUSDT LONG: 1 trades, +3.65 | XMRUSDT LONG: 1 trades, +3.96 | LINKUSDT LONG: 1 trades, +4.96 | TRUMPUSDT SHORT: 1 trades, +5.93\nPor tipo de saída: Fechamento 1x -3.64 | STEP_TRAILING_TP 23x +65.33 | STOP_LOSS 9x -41.57 | TIMEOUT 7x +2.27\nRegimes que mais perdem: volume baixo (<1.0) (20 trades, -25.03) | ETHUSDT (5 trades, -5.35)\nRegimes que mais pagam: SOLUSDT (12 trades, +32.59) | XRPUSDT (5 trades, +13.14)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=59, média -0.05; |score|>=3: n=115, média +0.52; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +9.80 USDT = bruto +15.20 + taxas/funding -5.41\nAcerto 65% | ganho médio +2.63 | perda média -3.48\nPara empatar com esse payoff, o acerto precisa ser 57%\nTaxa média por trade 0.27 USDT | bruto médio por trade +0.76 USDT\nPor par/lado (pior → melhor): TAOUSDT SHORT: 3 trades, -5.89 | BTCUSDT LONG: 2 trades, -4.70 | RIVERUSDT SHORT: 1 trades, -4.52 | UNIUSDT SHORT: 2 trades, -1.27 | ENAUSDT LONG: 2 trades, -0.38 | LTCUSDT LONG: 1 trades, -0.10 | CCUSDT SHORT: 1 trades, +0.77 | BNBUSDT LONG: 1 trades, +0.88 | HYPEUSDT LONG: 1 trades, +1.10 | FILUSDT LONG: 1 trades, +2.01 | SUPERUSDT LONG: 1 trades, +3.41 | SOLUSDT LONG: 1 trades, +3.65 | XMRUSDT LONG: 1 trades, +3.96 | LINKUSDT LONG: 1 trades, +4.96 | TRUMPUSDT SHORT: 1 trades, +5.93\nPor tipo de saída: Fechamento 1x -3.64 | STEP_TRAILING_TP 23x +65.33 | STOP_LOSS 9x -41.57 | TIMEOUT 7x +2.27\nRegimes que mais perdem: volume baixo (<1.0) (20 trades, -25.03) | ETHUSDT (5 trades, -5.35)\nRegimes que mais pagam: SOLUSDT (12 trades, +32.59) | XRPUSDT (5 trades, +13.14)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=59, média -0.05; |score|>=3: n=115, média +0.52; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:59b61b16846e",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
