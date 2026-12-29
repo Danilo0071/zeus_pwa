@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-135335-1A17",
+  "criado_em": "2026-12-29T13:53:35-03:00",
+  "criado_ts": 1798563215.7379527,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HAEDALUSDT #1730 1798563215",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HAEDALUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: HAEDALUSDT (armar plano na zona atual): SELL NEARUSDT preco_demo 2.263 zona 2.21955-2.22845 dist +1.55% | BUY SPACEUSDT preco_demo 0.003092",
+  "dados": {
+    "preco": null,
+    "simbolo": "HAEDALUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: HAEDALUSDT (armar plano na zona atual): SELL NEARUSDT preco_demo 2.263 zona 2.21955-2.22845 dist +1.55% | BUY SPACEUSDT preco_demo 0.003092 zona 0.0030938-0.0031062 dist +0.06%",
+    "job_id": "PLANO-HAEDALUSDT-1798563176",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798563215,
+    "seq": 1730
+  },
+  "chave_decisao": "dedupe:nao_execucao:HAEDALUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
