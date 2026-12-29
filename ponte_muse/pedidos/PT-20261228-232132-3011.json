@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-232132-3011",
+  "criado_em": "2026-12-28T23:21:32-03:00",
+  "criado_ts": 1798510892.5547152,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ARCUSDT #1463 1798510892",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ARCUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ARCUSDT,SUIUSDT (armar plano na zona atual): BUY STRKUSDT preco_demo 0.0548 zona 0.0543093-0.0546908 dist +0.20%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ARCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ARCUSDT,SUIUSDT (armar plano na zona atual): BUY STRKUSDT preco_demo 0.0548 zona 0.0543093-0.0546908 dist +0.20%",
+    "job_id": "PLANO-ARCUSDT-1798510866",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798510892,
+    "seq": 1463
+  },
+  "chave_decisao": "dedupe:nao_execucao:ARCUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
