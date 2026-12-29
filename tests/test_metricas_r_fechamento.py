@@ -41,4 +41,4 @@ def test_fechar_falha_retorna_false_p_retry():
     assert "return bool(_ok_f)" in trecho
     # Cerca/travas intactas: nada de risco US$20 nem cerca removida.
     assert "if pnl_liquido <= -4.80:" in BOT
-    assert "return max(stop_atual, -6.00)" in BOT
+    assert "return max(stop_atual, -4.80)" in BOT
