@@ -3443,6 +3443,7 @@ _ENTENDIMENTO_EXECUTOR = (_EntendimentoExecutorCls(
     thread_name_prefix="zeus-entendimento")
     if _EntendimentoExecutorCls is not None else None)
 _ENTENDIMENTO_ESTADOS = {}
+_ENTENDIMENTO_MORTOS = set()
 _ENTENDIMENTO_ESTADOS_LOCK = threading.RLock()
 
 
@@ -3457,13 +3458,17 @@ def _entendimento_pedido_morto(iid, deadline=None):
     Usado nas bordas de efeito (ferramenta, reflexao, memoria) para que
     nenhum trabalho continue depois do timeout."""
     with _ENTENDIMENTO_ESTADOS_LOCK:
+        if iid in _ENTENDIMENTO_MORTOS:
+            return True
         st = _ENTENDIMENTO_ESTADOS.get(iid)
         if st is not None and (st.get("morto") or st.get("cancelado")):
             return True
-        if deadline is not None and _entendimento_pedido_morto(iid, deadline):
+        if deadline is not None and time.monotonic() >= deadline:
             if st is not None:
                 st["morto"] = True
                 st["cancelado"] = True
+            else:
+                _ENTENDIMENTO_MORTOS.add(iid)
             return True
     return False
 
