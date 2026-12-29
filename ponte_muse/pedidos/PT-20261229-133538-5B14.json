@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-133538-5B14",
+  "criado_em": "2026-12-29T13:35:38-03:00",
+  "criado_ts": 1798562138.7010531,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NEARUSDT #1723 1798562138",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NEARUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL NEARUSDT preco_demo 2.268 zona 2.21955-2.22845 dist +1.77% | BUY HAEDALUSDT preco_demo 0.01548 zona 0.0147704-0.0148296 dist +4.39%",
+  "dados": {
+    "preco": null,
+    "simbolo": "NEARUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL NEARUSDT preco_demo 2.268 zona 2.21955-2.22845 dist +1.77% | BUY HAEDALUSDT preco_demo 0.01548 zona 0.0147704-0.0148296 dist +4.39%",
+    "job_id": "PLANO-NEARUSDT-1798562114",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798562138,
+    "seq": 1723
+  },
+  "chave_decisao": "dedupe:nao_execucao:NEARUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
