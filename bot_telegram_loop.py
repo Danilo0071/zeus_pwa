@@ -432,7 +432,7 @@ WATCHLIST_MAX = max(1, min(12, int(os.getenv("WATCHLIST_MAX", "5"))))
 OPERAR_WATCHLIST = True  # opera BTC + os outros pares da watchlist, 1 posição por vez, no melhor sinal da varredura
 MAX_OPEN_POSITIONS = 3                         # Danilo 21/12: 3 vagas (2 pinga + 1 grande exclusiva), pares DIFERENTES
 MAX_POSICOES_ABERTAS = MAX_OPEN_POSITIONS
-MARGEM_TOTAL_MAX_PCT = 0.30   # Danilo 28/12 19:04: 3 vagas forte margem10 = 30% total; cerca -US$6 e teto perda 0,40% intactos
+MARGEM_TOTAL_MAX_PCT = 0.25   # Danilo 21/12 20:26: volta padrao 15/12 (XMR margem25); teto perda 0,40% intacto
 # Teto ABSOLUTO de margem total que um veredito valido da Muse pode autorizar (% do saldo — decisao
 # do Danilo 2026-12-10): so a Muse libera acima de 20%, ate 40%, quando a tendencia e muito boa.
 # O grupo segue em MARGEM_TOTAL_MAX_PCT (20%); nenhum outro caminho aceita acima de 20%.
@@ -4252,7 +4252,7 @@ def _spread_pct(simbolo):
         return None
 
 
-def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False, fator_tamanho=1.0, balcao=None):
+def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False, fator_tamanho=1.0):
     """Tamanho por ORCAMENTO DE RISCO R (escada §3.1): notional = R / stop_pct, margem = notional / LEVERAGE.
     R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct >= 40,
     so com alta conviccao da ponte) = 0,30% do saldo (14,05). Teto DURO de margem por trade: 5%
@@ -4283,11 +4283,7 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
     # virou margem 38,97, fora do padrao normal ~121-125. Auto segue 50%.
     fator_risco = 1.0 if plano_manual else (_seguro(_fator_risco, saldo_usdt, margem_max_pct) or 1.0)
     risco_usdt = saldo_usdt * r_pct * fator_risco
-    if plano_manual and balcao == "forte" and stop_pct and stop_pct > 0:
-        # Danilo 28/12: forte mira margem 10% do saldo; o teto de
-        # risco 0,40% abaixo e a cerca -US$6 continuam mandando.
-        risco_usdt = saldo_usdt * 0.10 * alav * (stop_pct / 100.0)
-    elif plano_manual and not grande and stop_pct and stop_pct > 0:
+    if plano_manual and not grande and stop_pct and stop_pct > 0:
         # Piso de margem do playbook sem estourar risco: margem alvo 2,67%
         # do saldo; stop largo reduz pelo teto R manual normal 0,16%.
         risco_piso_margem = saldo_usdt * MARGEM_MANUAL_NORMAL_PCT * alav * (stop_pct / 100.0)
@@ -4297,7 +4293,7 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
     # tamanho (fator 0,5 sobre risco E teto de margem).
     _ft = min(1.0, max(0.0, float(fator_tamanho or 1.0)))
     risco_usdt *= _ft
-    teto_margem_pct = MARGEM_GRANDE_MAX_PCT if (grande or balcao == "forte") else MAX_CAPITAL_PCT
+    teto_margem_pct = MARGEM_GRANDE_MAX_PCT if grande else MAX_CAPITAL_PCT
     teto_notional = saldo_usdt * teto_margem_pct * alav * fator_risco * _ft
     if stop_pct and stop_pct > 0:
         notional_alvo = risco_usdt / (stop_pct / 100.0)
@@ -5380,16 +5376,7 @@ def _risco_r_posicao(est, simbolo, pos=None):
     except (TypeError, ValueError):
         r = 0.0
     if r > 0:
-        # Danilo 28/12 19:21 regra 2R: R = perda maxima REAL, menor
-        # entre stop tecnico guardado, cerca US$6 e teto 0,40% do
-        # notional. Sem isto forte R=US$22,7 e escada nunca armava.
-        tetos = [r, 6.00]
-        try:
-            if pos:
-                tetos.append(abs(float(pos["qtd"])) * float(pos["entrada"]) * 0.004)
-        except (TypeError, ValueError, KeyError):
-            pass
-        return min(t for t in tetos if t > 0)
+        return r
     try:
         sl = float(est.get(_k("sl_pct", simbolo)) or 0.0)
         if pos and sl > 0:
@@ -5438,7 +5425,7 @@ def decidir_saida_degraus(pnl_liquido, stop_liquido_atual, r_usdt=None, buffer_e
     if pnl_liquido <= _gatilho:
         if stop_liquido_atual > 0:
             return "STEP_TRAILING_TP"
-        be_stop = 0.0 if r_usdt else BE_STOP_USDT
+        be_stop = 0.25 * r_usdt if r_usdt else BE_STOP_USDT
         if BE_GATILHO_USDT and abs(stop_liquido_atual - be_stop) < 1e-6:
             return "BREAKEVEN_STOP"
         return "STOP_LOSS"
@@ -5460,19 +5447,27 @@ def _decidir_saida_pinga(pnl_liquido, stop_inicial, alvo_liquido_usd):
 
 
 def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
-    """Regra 2R (Danilo 28/12 19:21): nenhuma trava de lucro abaixo
-    de +1R; BE so apos +1R (stop 0); trailing arma em +1,5R com
-    distancia 0,5R, trava minima +1R. R = perda maxima real
-    (_risco_r_posicao ja capa cerca/teto). Apos parcial, fator
-    escala o R restante."""
+    """Trailing calibrado progressivo (Danilo 15/12: devolver menos pico
+    sem tomar stop no ruido). XMR: pico +23,75 (1,69R, R=14,04) fechou
+    +15,56: devolveu 8,19=0,58R com recuo 0,50R + atraso. BARD: pico
+    +5,7 nunca armou (protecao so >=1R) e virou -8,55. Agora arma em
+    0,60R e o recuo aperta com o lucro: 0,60-1,5R -> 0,35R; 1,5-2R ->
+    0,28R; >=2R -> 0,22R (Danilo 16/12: perda > ganho, cercar cedo). Em preco (stop 1,5%): 0,40R=0,60% (~0,9x
+    ATR5m XMR 0,66%), 0,30R=0,45%: acima do ruido de tick, abaixo dos
+    0,75% antigos. Histerese 0,03R. Apos parcial, fator escala o R."""
     if not r_usdt:
         return stop_atual
-    r_eff = r_usdt * (fator or 1.0)
-    if pnl_liquido < 1.0 * r_eff:
-        return min(stop_atual, 0.0)
-    if pnl_liquido < 1.5 * r_eff:
-        return 0.0  # BE: trava de lucro miuda (<1R) nao existe
-    return max(stop_atual, 1.0 * r_eff, pnl_liquido - 0.5 * r_eff)
+    # 16/12 XMR grande R=14: pico +2,57 devolveu p/ +0,64 sem armar
+    # (0,60R=8,4). Cerca/BE/trailing usam R teto 4,0 (R normal):
+    # posicao grande cerca em USDT como a normal, nao 4x mais longe.
+    r_eff = r_usdt * (fator or 1.0)  # vencedor grande deixa correr (15/12 XMR R14); cerca mantem teto
+    if pnl_liquido >= 0.60 * r_eff:
+        faixa = pnl_liquido / r_eff
+        recuo = 0.45 if faixa < 1.5 else 0.38 if faixa < 2.0 else 0.32  # Danilo 22/12: escada larga p/ lucro correr (ganha 2-3 x perde 4,41)
+        candidato = pnl_liquido - recuo * r_eff
+        if candidato >= stop_atual + 0.03 * r_eff:
+            return candidato
+    return stop_atual
 
 
 def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
@@ -5604,11 +5599,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             stop_novo, ult_novo = _stop_inicial, 0
         else:
             stop_novo, ult_novo = avaliar_degraus(_pnl_pico, stop, ult, passo, folga)  # arma pelo pico, nao devolve entre ticks
-            # Regra 2R: degrau nao trava lucro abaixo de +1R nem
-            # aperta trailing antes de +1,5R (distancia 0,5R).
-            stop_novo = _stop_protecao_1r(_pnl_pico, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
-            if r_usdt and _pnl_pico < 1.5 * r_usdt and stop_novo > 0:
-                stop_novo = min(stop_novo, max(stop, 0.0))
+            _stop_prot = _stop_protecao_1r(_pnl_pico, stop_novo, r_usdt, float(est.get(_k("parcial_fator", simbolo)) or 1.0))
+            if _stop_prot > stop_novo:
+                stop_novo = _stop_prot
         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
         # Danilo 23/12 18:35: ontem exato + cerca stop max US$6:
@@ -5634,8 +5627,8 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # Trava de empate em R: arma em +0,20R, trava em +0,10R (cedo, Danilo 16/12). Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
         _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
-        be_gatilho = 1.00 * _r_be if _r_be else BE_GATILHO_USDT  # regra 2R: BE so apos +1R
-        be_stop = 0.0 if _r_be else BE_STOP_USDT  # regra 2R: BE = empate, lucro so trava >=+1R
+        be_gatilho = 0.60 * _r_be if _r_be else BE_GATILHO_USDT  # Danilo 22/12: BE nao corta vencedor cedo
+        be_stop = 0.25 * _r_be if _r_be else BE_STOP_USDT
         if (not _pinga and BE_GATILHO_USDT and ult_novo == 0 and _pnl_pico >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
@@ -5659,9 +5652,11 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
                 passo, folga = _escala_degraus(est, simbolo, pos)
                 stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
-                stop_novo = _stop_protecao_1r(
+                _stop_prot = _stop_protecao_1r(
                     pnl, stop_novo, r_usdt,
                     float(est.get(_k("parcial_fator", simbolo)) or 1.0))
+                if _stop_prot > stop_novo:
+                    stop_novo = _stop_prot
                 pass  # sem cerca pos-parcial (stop estrutural)
         _faixa_esc = None if _pinga else _escada_evento_devido(
             stop_novo, r_usdt, est.get(_k("escada_faixa_reportada", simbolo)))
@@ -8581,7 +8576,7 @@ def _trade_executar_entrada_aprovada(ctx):
         if _fator_tam is None:
             _cat = (sinal or {}).get("catalisador") is True or bool(ctx.get("catalisador"))
             _fator_tam = 0.5 if (_vr is not None and float(_vr) < VOL_RATIO_MIN and _cat) else 1.0
-        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")), fator_tamanho=_fator_tam, balcao=ctx.get("balcao"))
+        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")), fator_tamanho=_fator_tam)
         # Danilo 21/12 geometria pinga: risco liquido max US$1,50 ->
         # notional teto = risco/(stop+custo)%; margem dimensionada pelo
         # risco, nunca maior. Grande sem teto novo.
@@ -9266,8 +9261,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 var_24h_pct=sinal.get("variacao_24h_pct"),
                 rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
                 stops_hoje=_stops_hoje(par),
-                abertas_lados=_abertas_lados(abertas), agora_ts=agora,
-                saldo_usdt=saldo_usdt)
+                abertas_lados=_abertas_lados(abertas), agora_ts=agora)
             if not ok:
                 log("[PlanoExec] %s %s aguardando: %s (score fresco %s)"
                     % (lado, par, motivo, _score_fresco))
@@ -9292,14 +9286,13 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                         _plano_valores(plano, preco, sinal, rr), agora)
                 continue
             _sp = _seguro(_spread_pct, par) if _spread_pct else None
-            _spread_max = 0.10 if plano.get("balcao") == "forte" else MAX_SPREAD_PCT
-            if _sp is not None and _sp > _spread_max:
+            if _sp is not None and _sp > MAX_SPREAD_PCT:
                 _plano_aviso_visivel(
                     par, lado, "spread",
                     "plano pre-aprovado NA ZONA barrado: spread DEMO "
                     "%.3f%% > %.3f%% (preco_demo %.6g zona %.6g-%.6g "
                     "vol %s RRliq %.2f)" % (
-                        _sp, _spread_max, preco, plano["zona_min"],
+                        _sp, MAX_SPREAD_PCT, preco, plano["zona_min"],
                         plano["zona_max"], sinal.get("vol_ratio"), rr),
                     _plano_valores(plano, preco, sinal, rr), agora)
                 _PLANO_EXEC_TENTATIVA[par] = agora - 720  # retry 180s
@@ -9382,8 +9375,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                     var_24h_pct=sinal.get("variacao_24h_pct"),
                     rsi=sinal.get("rsi"), ema200_dist_pct=_dist200,
                     stops_hoje=_stops_hoje(par),
-                    abertas_lados=_abertas_lados(abertas), agora_ts=agora,
-                saldo_usdt=saldo_usdt)
+                    abertas_lados=_abertas_lados(abertas), agora_ts=agora)
                 if not _ok2:
                     log("[PlanoExec] %s %s pos-troca fora da condicao: %s"
                         % (lado, par, _mot2))
