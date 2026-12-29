@@ -29,7 +29,8 @@ class TestHeretic(unittest.TestCase):
         os.environ["ZEUS_HERETIC"] = "1"
         texto, erro = app._enviar_llm("heretic", [{"role": "user",
                                       "content": "oi"}], 50, 0.7, timeout=15)
-        self.assertEqual((texto, erro), ("resposta heretic", ""))
+        self.assertEqual(texto, "resposta heretic")
+        self.assertEqual(erro, "")
         url, dados, headers, timeout = self.chamadas[0]
         self.assertEqual(url, "https://oai.aihorde.net/v1/chat/completions")
         self.assertEqual(dados["model"],
@@ -64,7 +65,8 @@ class TestHeretic(unittest.TestCase):
         finally:
             app._enviar_llm = orig
             os.environ.pop("ZEUS_HERETIC_TIMEOUT_S", None)
-        self.assertEqual((texto, erro), ("resposta heretic", ""))
+        self.assertEqual(texto, "resposta heretic")
+        self.assertIn("heretic", erro)  # fallback visivel nomeia a rota
         self.assertEqual(tentados[-1], ("heretic", 30.0))
 
     def test_nemotron_segue_padrao(self):

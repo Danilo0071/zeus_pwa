@@ -3997,12 +3997,17 @@ def get_llm_response(session_id, prompt, model_choice, system=None, use_history=
         # trader; as demais perguntas mantem o fallback completo.
         order = [model_choice]
     else:
-        order = [model_choice] + [p for p in PROVIDERS if p != model_choice]
-        # Nemotron primeiro = Groq logo em seguida (fallback visivel),
-        # nunca depois de varrer todos os provedores lentos.
-        if model_choice == "nvidia" and "groq" in order:
-            order.remove("groq")
-            order.insert(1, "groq")
+        # Agentes internos por tarefa (Danilo 29/12): conversa->Groq,
+        # codigo/pesada->Nemotron, midia->Gemini, resto reserva.
+        # Escolha manual fora do padrao e pedido explicito vencem.
+        try:
+            from agentes import zeus_roteador_llm as _rot_llm
+            _classe_llm, order = _rot_llm.ordem_para(
+                prompt, escolha_manual=model_choice,
+                disponiveis=PROVIDERS)
+        except Exception:
+            order = [model_choice] + [p for p in PROVIDERS
+                                      if p != model_choice]
     erros = []
     _inicio_llm = time.monotonic()
     try:

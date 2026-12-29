@@ -7,7 +7,7 @@ import zeus_fila_jobs as fila
 class TestRoteador(unittest.TestCase):
     def test_classificacao_e_ordem(self):
         self.assertEqual(r.classificar("oi"), "curta")
-        self.assertEqual(r.classificar("corrija este codigo"), "complexa")
+        self.assertEqual(r.classificar("corrija este codigo"), "codigo")
         self.assertEqual(r.classificar("x", json_mode=True), "estruturada")
         self.assertEqual(r.ordem_provedores("curta")[0], "groq")
         self.assertEqual(r.ordem_provedores("complexa")[0], "nvidia")
