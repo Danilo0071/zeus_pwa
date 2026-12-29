@@ -10,3 +10,4 @@ pgrep -f "http.server 8000" >/dev/null || nohup python3 -m http.server 8000 --bi
 pgrep -f "agentes/zeus_codespace.py" >/dev/null || nohup python3 agentes/zeus_codespace.py >/tmp/zeus-codespace-daemon.log 2>&1 &
 echo ZEUS_CODESPACES_PRONTO
 pgrep -f "streamlit run app.py" >/dev/null || nohup python3 -m streamlit run app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false >/tmp/zeus-app.log 2>&1 &
+mkdir -p .streamlit; touch .streamlit/secrets.toml
