@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261228-211345-2215",
+  "criado_em": "2026-12-28T21:13:45-03:00",
+  "criado_ts": 1798503225.6211572,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SOLUSDT #1427 1798503225",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SOLUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: SOLUSDT,UNIUSDT (armar plano na zona atual): SELL MOVEUSDT preco_demo 0.00382 zona 0.0037924-0.0038076 dist +0.33% | SELL TAOUSDT preco_dem",
+  "dados": {
+    "preco": null,
+    "simbolo": "SOLUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: SOLUSDT,UNIUSDT (armar plano na zona atual): SELL MOVEUSDT preco_demo 0.00382 zona 0.0037924-0.0038076 dist +0.33% | SELL TAOUSDT preco_demo 176.86 zona 177.9-178.4 dist +0.59% | BUY AVAXUSDT preco_demo 5.614 zona 5.61674-5.63926 dist +0.05%",
+    "job_id": "PLANO-SOLUSDT-1798503204",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798503225,
+    "seq": 1427
+  },
+  "chave_decisao": "dedupe:nao_execucao:SOLUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
