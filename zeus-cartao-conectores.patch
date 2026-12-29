@@ -1,0 +1,436 @@
+From dd74207b14c9ed0499b122ece8175d0cca324d3e Mon Sep 17 00:00:00 2001
+From: Muse <muse@local>
+Date: Tue, 29 Dec 2026 21:53:37 +0000
+Subject: [PATCH] conectores: cartao OAuth um clique Google+Spotify token no
+ cofre
+
+---
+ agentes/zeus_conectores.py              |  29 ++++-
+ agentes/zeus_spotify_auth.py            | 137 ++++++++++++++++++++++++
+ app.py                                  |  61 ++++++++++-
+ tests/test_zeus_cartao_oauth_spotify.py |  86 +++++++++++++++
+ tests/test_zeus_conectores_telegram.py  |   5 +-
+ 5 files changed, 310 insertions(+), 8 deletions(-)
+ create mode 100644 agentes/zeus_spotify_auth.py
+ create mode 100644 tests/test_zeus_cartao_oauth_spotify.py
+
+diff --git a/agentes/zeus_conectores.py b/agentes/zeus_conectores.py
+index 2445a2067..ae579ae69 100644
+--- a/agentes/zeus_conectores.py
++++ b/agentes/zeus_conectores.py
+@@ -20,6 +20,7 @@ import unicodedata
+ # Chave do token OAuth do Google no cofre (mesma allowlist do
+ # zeus_google_auth.CHAVE_TOKEN_B2). Só o nome, nunca o conteúdo.
+ CHAVE_TOKEN_GOOGLE = "memoria/google_token.json"
++CHAVE_TOKEN_SPOTIFY = "memoria/spotify_token.json"
+ 
+ CONECTORES = (
+     {
+@@ -31,6 +32,8 @@ CONECTORES = (
+             ("GOOGLE_OAUTH_CLIENT_SECRET",),
+         ),
+         "requer_token": True,
++        "chave_token": CHAVE_TOKEN_GOOGLE,
++        "cartao_oauth": True,
+         "link": "https://console.cloud.google.com/apis/credentials",
+         "instrucao": (
+             "Clique em Gerar link de autorização e abra o link para escolher "
+@@ -45,14 +48,19 @@ CONECTORES = (
+         "chaves": (
+             ("SPOTIFY_CLIENT_ID",),
+             ("SPOTIFY_CLIENT_SECRET",),
+-            ("SPOTIFY_REFRESH_TOKEN",),
+         ),
+         "opcionais": ("SPOTIFY_REDIRECT_URI",),
++        "requer_token": True,
++        "chave_token": CHAVE_TOKEN_SPOTIFY,
++        "token_legado": "SPOTIFY_REFRESH_TOKEN",
++        "token_estrito": True,
++        "cartao_oauth": True,
+         "link": "https://developer.spotify.com/dashboard",
+         "instrucao": (
+-            "No Spotify Developer Dashboard crie um app, copie Client ID e "
+-            "Client Secret e gere um Refresh Token com o login da sua conta."
++            "Clique em Conectar Spotify, autorize no login oficial e "
++            "pronto: fica salvo no Zeus automaticamente."
+         ),
++        "detalhe_conectado": "Conta Spotify autorizada.",
+     },
+     {
+         "id": "telegram",
+@@ -229,7 +237,13 @@ def conector_conectado(conector, tem_chave, tem_token=None):
+         if not any(_flag(tem_chave, nome) for nome in grupo):
+             return False
+     if conector.get("requer_token"):
+-        if callable(tem_token) and not _flag(tem_token, CHAVE_TOKEN_GOOGLE):
++        legado = conector.get("token_legado")
++        if legado and _flag(tem_chave, legado):
++            return True
++        if not callable(tem_token):
++            return not conector.get("token_estrito")
++        if not _flag(tem_token,
++                     conector.get("chave_token") or CHAVE_TOKEN_GOOGLE):
+             return False
+     return True
+ 
+@@ -282,6 +296,7 @@ def listar_conectores(tem_chave, tem_token=None):
+             "instrucao": conector.get("instrucao", ""),
+             "link": conector.get("link", ""),
+             "detalhe_conectado": conector.get("detalhe_conectado", ""),
++            "cartao_oauth": bool(conector.get("cartao_oauth")),
+         })
+     return itens
+ 
+@@ -389,6 +404,12 @@ def montar_passo_conector(item, tem_chave, url_google=None, erro_google=None):
+             return ("Não consegui gerar o link de autorização do Google "
+                     "agora: %s" % erro_google)
+         return "Não consegui gerar o link de autorização do Google agora."
++    if cid == "spotify":
++        return ("Para conectar o Spotify, abra o app do Zeus, menu (=), "
++                "Conectores, e clique em Conectar Spotify: login oficial, "
++                "autoriza e volta conectado, salvo automaticamente. "
++                "não envie senha nem token aqui.\n"
++                "Página do provedor: https://developer.spotify.com/dashboard")
+     linhas = []
+     instrucao = str(item.get("instrucao") or "").strip()
+     if instrucao:
+diff --git a/agentes/zeus_spotify_auth.py b/agentes/zeus_spotify_auth.py
+new file mode 100644
+index 000000000..399261975
+--- /dev/null
++++ b/agentes/zeus_spotify_auth.py
+@@ -0,0 +1,137 @@
++# -*- coding: utf-8 -*-
++"""ZEUS :: CARTÃO DE AUTORIZAÇÃO OAUTH (Spotify) — um clique, token no cofre.
++
++Fluxo igual ao cartão da Muse: Danilo clica "Conectar Spotify" no menu
++(=), cai no login oficial do Spotify, autoriza, volta para o app
++(?code=&state=spotify....) e o refresh_token fica salvo automaticamente
++no cofre B2/R2 (memoria/spotify_token.json). Nenhuma chave manual, nenhum
++token em chat/log/tela. State anti-CSRF guardado no cofre com validade
++de 10 minutos e uso único.
++"""
++import base64
++import json
++import secrets as _secrets
++import time
++import urllib.parse
++
++URL_AUTORIZAR = "https://accounts.spotify.com/authorize"
++URL_TOKEN = "https://accounts.spotify.com/api/token"
++CHAVE_TOKEN_B2 = "memoria/spotify_token.json"
++CHAVE_STATE_B2 = "memoria/spotify_oauth_state.json"
++ESCOPOS = ("user-modify-playback-state user-read-playback-state "
++           "playlist-read-private user-library-read "
++           "playlist-read-collaborative")
++PREFIXO_STATE = "spotify."
++VALIDADE_STATE_S = 600
++
++
++def _http_post_padrao(url, data=None, headers=None, timeout=30):
++    import requests
++    return requests.post(url, data=data, headers=headers, timeout=timeout)
++
++
++class ClienteSpotifyAuth:
++    """secret_get(nome)->valor|None; b2_get(chave)->bytes|None;
++    b2_put(chave, bytes)->bool; http_post injetável p/ teste."""
++
++    def __init__(self, secret_get, b2_get, b2_put, http_post=None,
++                 agora=None):
++        self._secret = secret_get
++        self._get = b2_get
++        self._put = b2_put
++        self._post = http_post or _http_post_padrao
++        self._agora = agora or time.time
++
++    def _credenciais(self):
++        cid = self._secret("SPOTIFY_CLIENT_ID")
++        csec = self._secret("SPOTIFY_CLIENT_SECRET")
++        return (str(cid) if cid else ""), (str(csec) if csec else "")
++
++    def tem_credenciais_app(self):
++        cid, csec = self._credenciais()
++        return bool(cid and csec)
++
++    def url_autorizacao_guardando_state(self, redirect_uri):
++        """(url, None) ou (None, erro). Grava o state no cofre."""
++        cid, _ = self._credenciais()
++        if not cid:
++            return None, "Falta SPOTIFY_CLIENT_ID nos Secrets."
++        state = PREFIXO_STATE + _secrets.token_urlsafe(24)
++        corpo = json.dumps({"state": state, "criado_em": self._agora()},
++                           ensure_ascii=False).encode("utf-8")
++        try:
++            if not self._put(CHAVE_STATE_B2, corpo):
++                return None, "Não consegui guardar o pedido no cofre."
++        except Exception:
++            return None, "Não consegui guardar o pedido no cofre."
++        params = {"client_id": cid, "response_type": "code",
++                  "redirect_uri": redirect_uri, "scope": ESCOPOS,
++                  "state": state, "show_dialog": "true"}
++        return URL_AUTORIZAR + "?" + urllib.parse.urlencode(params), None
++
++    def _state_valido_e_consumir(self, state):
++        try:
++            bruto = self._get(CHAVE_STATE_B2)
++            dados = json.loads(bruto.decode("utf-8")) if bruto else {}
++        except Exception:
++            return False
++        ok = (bool(state) and dados.get("state") == state and
++              self._agora() - float(dados.get("criado_em") or 0)
++              <= VALIDADE_STATE_S)
++        if ok:  # uso único: apaga antes de trocar o código
++            try:
++                self._put(CHAVE_STATE_B2, b"{}")
++            except Exception:
++                pass
++        return ok
++
++    def concluir_autorizacao(self, code, state, redirect_uri):
++        """Troca code por token e salva no cofre. Nunca devolve token."""
++        if not code or not str(state or "").startswith(PREFIXO_STATE):
++            return {"ok": False, "erro": "Pedido de autorização inválido."}
++        if not self._state_valido_e_consumir(state):
++            return {"ok": False,
++                    "erro": "Pedido expirado. Clique em Conectar de novo."}
++        cid, csec = self._credenciais()
++        if not (cid and csec):
++            return {"ok": False, "erro": "Faltam credenciais do app Spotify."}
++        basic = base64.b64encode(
++            ("%s:%s" % (cid, csec)).encode("utf-8")).decode("ascii")
++        try:
++            resp = self._post(
++                URL_TOKEN,
++                data={"grant_type": "authorization_code", "code": code,
++                      "redirect_uri": redirect_uri},
++                headers={"Authorization": "Basic " + basic,
++                         "Content-Type":
++                         "application/x-www-form-urlencoded"},
++                timeout=30)
++            dados = resp.json() if resp is not None else {}
++        except Exception:
++            return {"ok": False, "erro": "Spotify não respondeu agora."}
++        if getattr(resp, "status_code", 0) != 200 or \
++                not dados.get("refresh_token"):
++            return {"ok": False,
++                    "erro": "Spotify recusou a autorização. Tente de novo."}
++        token = {"refresh_token": dados["refresh_token"],
++                 "access_token": dados.get("access_token") or "",
++                 "scope": dados.get("scope") or ESCOPOS,
++                 "salvo_em": self._agora()}
++        try:
++            salvo = self._put(CHAVE_TOKEN_B2, json.dumps(
++                token, ensure_ascii=False).encode("utf-8"))
++        except Exception:
++            salvo = False
++        if not salvo:
++            return {"ok": False,
++                    "erro": "Autorizado, mas não consegui salvar no cofre."}
++        return {"ok": True}
++
++    def refresh_token_salvo(self):
++        """Refresh token do cofre (uso interno; nunca exibir)."""
++        try:
++            bruto = self._get(CHAVE_TOKEN_B2)
++            dados = json.loads(bruto.decode("utf-8")) if bruto else {}
++            return str(dados.get("refresh_token") or "")
++        except Exception:
++            return ""
+diff --git a/app.py b/app.py
+index 072768955..8ac6f1535 100644
+--- a/app.py
++++ b/app.py
+@@ -9415,6 +9415,26 @@ def _zf_google_callback():
+     state = _um(params.get("state"))
+     if not code or not state:
+         return
++    # Cartão Spotify: state com prefixo próprio; token salvo no cofre.
++    if str(state).startswith("spotify."):
++        try:
++            from agentes import zeus_spotify_auth as _zsa
++            _res_sp = _zsa.ClienteSpotifyAuth(
++                _secret, _zf_google_b2_get, _zf_google_b2_put
++            ).concluir_autorizacao(code, state, _GOOGLE_REDIRECT_URI)
++        except Exception:
++            _res_sp = {"ok": False, "erro": "módulo Spotify indisponível"}
++        try:
++            st.query_params.clear()
++        except Exception:
++            pass
++        st.session_state.pop("_conectores_token_cache", None)
++        if _res_sp.get("ok"):
++            st.success("Spotify conectado! Ficou salvo no Zeus.")
++        else:
++            st.error("Não consegui conectar o Spotify: %s"
++                     % _res_sp.get("erro"))
++        return
+     # D4: sem os módulos, não há o que trocar — sai sem levantar.
+     if not ZEUS_GOOGLE_OK:
+         return
+@@ -10136,6 +10156,14 @@ def _zf_spotify_cliente():
+     client_id = _zf_spotify_segredo("SPOTIFY_CLIENT_ID")
+     client_secret = _zf_spotify_segredo("SPOTIFY_CLIENT_SECRET")
+     refresh_token = _zf_spotify_segredo("SPOTIFY_REFRESH_TOKEN")
++    if not refresh_token:
++        try:
++            from agentes import zeus_spotify_auth as _zsa2
++            refresh_token = _zsa2.ClienteSpotifyAuth(
++                _secret, _zf_google_b2_get, _zf_google_b2_put
++            ).refresh_token_salvo()
++        except Exception:
++            refresh_token = ""
+     redirect_uri = _zf_spotify_segredo(
+         "SPOTIFY_REDIRECT_URI", _ZF_SPOTIFY_REDIRECT_URI_PADRAO)
+     if not (client_id and client_secret and refresh_token):
+@@ -12084,7 +12112,38 @@ with st.sidebar:
+                     st.session_state["conector_aberto_" + _c["id"]] = True
+                 if not st.session_state.get("conector_aberto_" + _c["id"]):
+                     continue
+-                if _c["id"] == "google":
++                if _c.get("cartao_oauth") and _c["id"] in ("google", "spotify"):
++                    _nome_cartao = "Google" if _c["id"] == "google" else "Spotify"
++                    _chaves_app = (("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET")
++                                   if _c["id"] == "google" else
++                                   ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET"))
++                    if not all(_tem_chave_conector(_k) for _k in _chaves_app):
++                        st.warning("Falta configurar nos Secrets: " + " e ".join(_chaves_app) + ".")
++                        st.markdown("[Abrir página do provedor](" + _c["link"] + ")")
++                    else:
++                        st.caption(_c["instrucao"])
++                        _url_key = "cartao_oauth_url_" + _c["id"]
++                        if not st.session_state.get(_url_key):
++                            try:
++                                if _c["id"] == "google":
++                                    _url_cartao, _erro_cartao = _zf_google_montar_auth(
++                                    ).url_autorizacao_guardando_state(_GOOGLE_REDIRECT_URI)
++                                else:
++                                    from agentes import zeus_spotify_auth as _zsa3
++                                    _url_cartao, _erro_cartao = _zsa3.ClienteSpotifyAuth(
++                                        _secret, _zf_google_b2_get, _zf_google_b2_put
++                                    ).url_autorizacao_guardando_state(_GOOGLE_REDIRECT_URI)
++                            except Exception:
++                                _url_cartao, _erro_cartao = None, "Não consegui gerar o cartão agora."
++                            if _url_cartao:
++                                st.session_state[_url_key] = _url_cartao
++                            else:
++                                st.warning(_erro_cartao or "Não consegui gerar o cartão agora.")
++                        if st.session_state.get(_url_key):
++                            st.link_button("Conectar " + _nome_cartao,
++                                           st.session_state[_url_key])
++                            st.caption("Um clique: login oficial, autoriza e volta conectado. Fica salvo no Zeus.")
++                elif _c["id"] == "google":
+                     _google_ok = all(_tem_chave_conector(_k) for _k in
+                                      ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"))
+                     if not _google_ok:
+diff --git a/tests/test_zeus_cartao_oauth_spotify.py b/tests/test_zeus_cartao_oauth_spotify.py
+new file mode 100644
+index 000000000..3b0556a9f
+--- /dev/null
++++ b/tests/test_zeus_cartao_oauth_spotify.py
+@@ -0,0 +1,86 @@
++# -*- coding: utf-8 -*-
++"""Cartão OAuth Spotify: clique -> login oficial -> volta -> token no cofre."""
++import json
++import os
++import sys
++
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
++
++from agentes import zeus_conectores as zc
++from agentes import zeus_spotify_auth as zsa
++
++REDIRECT = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
++
++
++class Cofre:
++    def __init__(self):
++        self.dados = {}
++
++    def get(self, chave):
++        return self.dados.get(chave)
++
++    def put(self, chave, corpo):
++        self.dados[chave] = corpo
++        return True
++
++
++class Resp:
++    status_code = 200
++
++    def json(self):
++        return {"access_token": "acc-teste", "refresh_token": "ref-teste",
++                "scope": zsa.ESCOPOS}
++
++
++def _cliente(cofre, post=None):
++    segredos = {"SPOTIFY_CLIENT_ID": "cid", "SPOTIFY_CLIENT_SECRET": "csec"}
++    return zsa.ClienteSpotifyAuth(segredos.get, cofre.get, cofre.put,
++                                  http_post=post or (lambda *a, **k: Resp()))
++
++
++def test_cartao_um_clique_url_oficial_e_state_guardado():
++    cofre = Cofre()
++    url, erro = _cliente(cofre).url_autorizacao_guardando_state(REDIRECT)
++    assert erro is None
++    assert url.startswith("https://accounts.spotify.com/authorize?")
++    assert "state=spotify." in url
++    assert "csec" not in url
++    assert zsa.CHAVE_STATE_B2 in cofre.dados
++
++
++def test_volta_salva_token_no_cofre_sem_devolver_token():
++    cofre = Cofre()
++    cli = _cliente(cofre)
++    url, _ = cli.url_autorizacao_guardando_state(REDIRECT)
++    state = json.loads(cofre.dados[zsa.CHAVE_STATE_B2])["state"]
++    res = cli.concluir_autorizacao("codigo", state, REDIRECT)
++    assert res == {"ok": True}
++    salvo = json.loads(cofre.dados[zsa.CHAVE_TOKEN_B2])
++    assert salvo["refresh_token"] == "ref-teste"
++    assert cli.refresh_token_salvo() == "ref-teste"
++    # state é uso único
++    assert cli.concluir_autorizacao("codigo", state, REDIRECT)["ok"] is False
++
++
++def test_state_errado_nao_salva_nada():
++    cofre = Cofre()
++    cli = _cliente(cofre)
++    cli.url_autorizacao_guardando_state(REDIRECT)
++    res = cli.concluir_autorizacao("codigo", "spotify.errado", REDIRECT)
++    assert res["ok"] is False
++    assert zsa.CHAVE_TOKEN_B2 not in cofre.dados
++
++
++def test_catalogo_spotify_conectado_por_token_cofre_ou_legado():
++    tem_app = lambda n: n in ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET")
++    itens = {i["id"]: i for i in zc.listar_conectores(
++        tem_app, tem_token=lambda c: c == zc.CHAVE_TOKEN_SPOTIFY)}
++    assert itens["spotify"]["conectado"] is True
++    assert itens["spotify"]["cartao_oauth"] is True
++    legado = lambda n: tem_app(n) or n == "SPOTIFY_REFRESH_TOKEN"
++    itens2 = {i["id"]: i for i in zc.listar_conectores(
++        legado, tem_token=lambda c: False)}
++    assert itens2["spotify"]["conectado"] is True
++    itens3 = {i["id"]: i for i in zc.listar_conectores(
++        tem_app, tem_token=lambda c: False)}
++    assert itens3["spotify"]["conectado"] is False
+diff --git a/tests/test_zeus_conectores_telegram.py b/tests/test_zeus_conectores_telegram.py
+index abb71f145..1a6dcacba 100644
+--- a/tests/test_zeus_conectores_telegram.py
++++ b/tests/test_zeus_conectores_telegram.py
+@@ -148,9 +148,8 @@ class TestPassoConector(unittest.TestCase):
+             return False
+ 
+         txt = zc.montar_passo_conector(item, tem_chave)
+-        for nome in ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET",
+-                     "SPOTIFY_REFRESH_TOKEN"):
+-            self.assertIn(nome, txt)
++        self.assertIn("Conectar Spotify", txt)
++        self.assertNotIn("SPOTIFY_REFRESH_TOKEN", txt)
+         self.assertIn("https://developer.spotify.com/dashboard", txt)
+         self.assertIn("não envie senha nem token", txt)
+         # Só nomes de chaves: nenhum valor entra na saída.
+-- 
+2.43.0
+
