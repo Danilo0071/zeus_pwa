@@ -103,10 +103,10 @@ def daemon(intervalo=10):
                 if res.exists():
                     feitos.add(pid); continue
                 dados = p.get("dados") or {}
-                url = dados.get("url") or ("https://duckduckgo.com/?q=" + quote_plus(str(dados.get("consulta") or p.get("descricao") or "")))
+                consulta = dados.get("consulta") or p.get("pedido") or p.get("descricao") or ""; url = dados.get("url") or (consulta if str(consulta).startswith("http") else "https://duckduckgo.com/?q=" + quote_plus(str(consulta)))
                 abrir_no_navegador(url); feitos.add(pid)
                 res.parent.mkdir(parents=True, exist_ok=True)
-                res.write_text(json.dumps({"id": pid, "tipo": "busca_codespace", "status": "concluido", "consulta": dados.get("consulta"), "url_aberta": url, "novnc_url": NOVNC_URL, "concluido_em": datetime.now(timezone.utc).isoformat(), "resumo": "Navegador aberto no desktop do Codespace sem o Danilo abrir o GitHub."}, ensure_ascii=False, indent=2), encoding="utf-8")
+                res.write_text(json.dumps({"id": pid, "tipo": "busca_codespace", "status": "concluido", "consulta": consulta, "url_aberta": url, "novnc_url": NOVNC_URL, "concluido_em": datetime.now(timezone.utc).isoformat(), "resumo": "Navegador aberto no desktop do Codespace sem o Danilo abrir o GitHub."}, ensure_ascii=False, indent=2), encoding="utf-8")
                 _git("add", str(res.relative_to(CLONE)), cwd=CLONE)
                 _git("commit", "-m", "zeus-codespace: navegador aberto " + pid, cwd=CLONE)
                 push = _git("push", "origin", "main", cwd=CLONE)
