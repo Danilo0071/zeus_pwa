@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261228-221910-F196",
+  "criado_em": "2026-12-28T22:19:10-03:00",
+  "criado_ts": 1798507150.9827588,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada ENAUSDT #1444 1798507150",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, ENAUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "ENAUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 4.46162594786,
+    "stop_usdt": 3.783444,
+    "r_usdt": 3.783444,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 4.461626,
+    "evento": "escada",
+    "ts": 1798507150,
+    "seq": 1444
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
