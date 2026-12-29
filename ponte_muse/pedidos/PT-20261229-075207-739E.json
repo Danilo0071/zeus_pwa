@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261229-075207-739E",
+  "criado_em": "2026-12-29T07:52:07-03:00",
+  "criado_ts": 1798541527.1407757,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida TRUMPUSDT #1637 1798541527",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, TRUMPUSDT): STEP_TRAILING_TP — degrau 2 travado em +4.99 USDT líquidos (pnl líquido +2.9488, pico +5.5936, buffer entrega 0.0772)",
+  "dados": {
+    "simbolo": "TRUMPUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 2 travado em +4.99 USDT líquidos (pnl líquido +2.9488, pico +5.5936, buffer entrega 0.0772)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.94880957,
+    "preco_saida": 0.746,
+    "qtd": 206.95,
+    "evento": "saida",
+    "ts": 1798541527,
+    "seq": 1637
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
