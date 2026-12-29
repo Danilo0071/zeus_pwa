@@ -148,9 +148,8 @@ class TestPassoConector(unittest.TestCase):
             return False
 
         txt = zc.montar_passo_conector(item, tem_chave)
-        for nome in ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET",
-                     "SPOTIFY_REFRESH_TOKEN"):
-            self.assertIn(nome, txt)
+        self.assertIn("Conectar Spotify", txt)
+        self.assertNotIn("SPOTIFY_REFRESH_TOKEN", txt)
         self.assertIn("https://developer.spotify.com/dashboard", txt)
         self.assertIn("não envie senha nem token", txt)
         # Só nomes de chaves: nenhum valor entra na saída.

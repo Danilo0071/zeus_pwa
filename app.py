@@ -9429,6 +9429,26 @@ def _zf_google_callback():
     state = _um(params.get("state"))
     if not code or not state:
         return
+    # Cartão Spotify: state com prefixo próprio; token salvo no cofre.
+    if str(state).startswith("spotify."):
+        try:
+            from agentes import zeus_spotify_auth as _zsa
+            _res_sp = _zsa.ClienteSpotifyAuth(
+                _secret, _zf_google_b2_get, _zf_google_b2_put
+            ).concluir_autorizacao(code, state, _GOOGLE_REDIRECT_URI)
+        except Exception:
+            _res_sp = {"ok": False, "erro": "módulo Spotify indisponível"}
+        try:
+            st.query_params.clear()
+        except Exception:
+            pass
+        st.session_state.pop("_conectores_token_cache", None)
+        if _res_sp.get("ok"):
+            st.success("Spotify conectado! Ficou salvo no Zeus.")
+        else:
+            st.error("Não consegui conectar o Spotify: %s"
+                     % _res_sp.get("erro"))
+        return
     # D4: sem os módulos, não há o que trocar — sai sem levantar.
     if not ZEUS_GOOGLE_OK:
         return
@@ -10150,6 +10170,14 @@ def _zf_spotify_cliente():
     client_id = _zf_spotify_segredo("SPOTIFY_CLIENT_ID")
     client_secret = _zf_spotify_segredo("SPOTIFY_CLIENT_SECRET")
     refresh_token = _zf_spotify_segredo("SPOTIFY_REFRESH_TOKEN")
+    if not refresh_token:
+        try:
+            from agentes import zeus_spotify_auth as _zsa2
+            refresh_token = _zsa2.ClienteSpotifyAuth(
+                _secret, _zf_google_b2_get, _zf_google_b2_put
+            ).refresh_token_salvo()
+        except Exception:
+            refresh_token = ""
     redirect_uri = _zf_spotify_segredo(
         "SPOTIFY_REDIRECT_URI", _ZF_SPOTIFY_REDIRECT_URI_PADRAO)
     if not (client_id and client_secret and refresh_token):
@@ -12098,7 +12126,38 @@ with st.sidebar:
                     st.session_state["conector_aberto_" + _c["id"]] = True
                 if not st.session_state.get("conector_aberto_" + _c["id"]):
                     continue
-                if _c["id"] == "google":
+                if _c.get("cartao_oauth") and _c["id"] in ("google", "spotify"):
+                    _nome_cartao = "Google" if _c["id"] == "google" else "Spotify"
+                    _chaves_app = (("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET")
+                                   if _c["id"] == "google" else
+                                   ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET"))
+                    if not all(_tem_chave_conector(_k) for _k in _chaves_app):
+                        st.warning("Falta configurar nos Secrets: " + " e ".join(_chaves_app) + ".")
+                        st.markdown("[Abrir página do provedor](" + _c["link"] + ")")
+                    else:
+                        st.caption(_c["instrucao"])
+                        _url_key = "cartao_oauth_url_" + _c["id"]
+                        if not st.session_state.get(_url_key):
+                            try:
+                                if _c["id"] == "google":
+                                    _url_cartao, _erro_cartao = _zf_google_montar_auth(
+                                    ).url_autorizacao_guardando_state(_GOOGLE_REDIRECT_URI)
+                                else:
+                                    from agentes import zeus_spotify_auth as _zsa3
+                                    _url_cartao, _erro_cartao = _zsa3.ClienteSpotifyAuth(
+                                        _secret, _zf_google_b2_get, _zf_google_b2_put
+                                    ).url_autorizacao_guardando_state(_GOOGLE_REDIRECT_URI)
+                            except Exception:
+                                _url_cartao, _erro_cartao = None, "Não consegui gerar o cartão agora."
+                            if _url_cartao:
+                                st.session_state[_url_key] = _url_cartao
+                            else:
+                                st.warning(_erro_cartao or "Não consegui gerar o cartão agora.")
+                        if st.session_state.get(_url_key):
+                            st.link_button("Conectar " + _nome_cartao,
+                                           st.session_state[_url_key])
+                            st.caption("Um clique: login oficial, autoriza e volta conectado. Fica salvo no Zeus.")
+                elif _c["id"] == "google":
                     _google_ok = all(_tem_chave_conector(_k) for _k in
                                      ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"))
                     if not _google_ok:

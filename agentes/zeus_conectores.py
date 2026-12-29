@@ -20,6 +20,7 @@ import unicodedata
 # Chave do token OAuth do Google no cofre (mesma allowlist do
 # zeus_google_auth.CHAVE_TOKEN_B2). Só o nome, nunca o conteúdo.
 CHAVE_TOKEN_GOOGLE = "memoria/google_token.json"
+CHAVE_TOKEN_SPOTIFY = "memoria/spotify_token.json"
 
 CONECTORES = (
     {
@@ -31,6 +32,8 @@ CONECTORES = (
             ("GOOGLE_OAUTH_CLIENT_SECRET",),
         ),
         "requer_token": True,
+        "chave_token": CHAVE_TOKEN_GOOGLE,
+        "cartao_oauth": True,
         "link": "https://console.cloud.google.com/apis/credentials",
         "instrucao": (
             "Clique em Gerar link de autorização e abra o link para escolher "
@@ -45,14 +48,19 @@ CONECTORES = (
         "chaves": (
             ("SPOTIFY_CLIENT_ID",),
             ("SPOTIFY_CLIENT_SECRET",),
-            ("SPOTIFY_REFRESH_TOKEN",),
         ),
         "opcionais": ("SPOTIFY_REDIRECT_URI",),
+        "requer_token": True,
+        "chave_token": CHAVE_TOKEN_SPOTIFY,
+        "token_legado": "SPOTIFY_REFRESH_TOKEN",
+        "token_estrito": True,
+        "cartao_oauth": True,
         "link": "https://developer.spotify.com/dashboard",
         "instrucao": (
-            "No Spotify Developer Dashboard crie um app, copie Client ID e "
-            "Client Secret e gere um Refresh Token com o login da sua conta."
+            "Clique em Conectar Spotify, autorize no login oficial e "
+            "pronto: fica salvo no Zeus automaticamente."
         ),
+        "detalhe_conectado": "Conta Spotify autorizada.",
     },
     {
         "id": "telegram",
@@ -229,7 +237,13 @@ def conector_conectado(conector, tem_chave, tem_token=None):
         if not any(_flag(tem_chave, nome) for nome in grupo):
             return False
     if conector.get("requer_token"):
-        if callable(tem_token) and not _flag(tem_token, CHAVE_TOKEN_GOOGLE):
+        legado = conector.get("token_legado")
+        if legado and _flag(tem_chave, legado):
+            return True
+        if not callable(tem_token):
+            return not conector.get("token_estrito")
+        if not _flag(tem_token,
+                     conector.get("chave_token") or CHAVE_TOKEN_GOOGLE):
             return False
     return True
 
@@ -282,6 +296,7 @@ def listar_conectores(tem_chave, tem_token=None):
             "instrucao": conector.get("instrucao", ""),
             "link": conector.get("link", ""),
             "detalhe_conectado": conector.get("detalhe_conectado", ""),
+            "cartao_oauth": bool(conector.get("cartao_oauth")),
         })
     return itens
 
@@ -389,6 +404,12 @@ def montar_passo_conector(item, tem_chave, url_google=None, erro_google=None):
             return ("Não consegui gerar o link de autorização do Google "
                     "agora: %s" % erro_google)
         return "Não consegui gerar o link de autorização do Google agora."
+    if cid == "spotify":
+        return ("Para conectar o Spotify, abra o app do Zeus, menu (=), "
+                "Conectores, e clique em Conectar Spotify: login oficial, "
+                "autoriza e volta conectado, salvo automaticamente. "
+                "não envie senha nem token aqui.\n"
+                "Página do provedor: https://developer.spotify.com/dashboard")
     linhas = []
     instrucao = str(item.get("instrucao") or "").strip()
     if instrucao:
