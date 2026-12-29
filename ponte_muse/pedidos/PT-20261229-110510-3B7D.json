@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-110510-3B7D",
+  "criado_em": "2026-12-29T11:05:10-03:00",
+  "criado_ts": 1798553110.8518844,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao 1000PEPEUSDT #1680 1798553110",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, 1000PEPEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: BUY 1000PEPEUSDT preco_demo 0.003752 zona 0.0037924-0.0038076 dist +1.08% | BUY SPACEUSDT preco_demo 0.003041 zona 0.0030938-0.0031062 dist +1.74% | SELL UN",
+  "dados": {
+    "preco": null,
+    "simbolo": "1000PEPEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: BUY 1000PEPEUSDT preco_demo 0.003752 zona 0.0037924-0.0038076 dist +1.08% | BUY SPACEUSDT preco_demo 0.003041 zona 0.0030938-0.0031062 dist +1.74% | SELL UNIUSDT preco_demo 4.629 zona 4.63771-4.65629 dist +0.19%",
+    "job_id": "PLANO-1000PEPEUSDT-1798553091",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798553110,
+    "seq": 1680
+  },
+  "chave_decisao": "dedupe:nao_execucao:1000PEPEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
