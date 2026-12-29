@@ -152,8 +152,6 @@ MAX_STOP_MULTIPLIER = 2.0       # stop inicial limitado a 2x o alvo técnico (em
 MAX_PERDA_NOTIONAL_PCT = float(os.getenv("MAX_PERDA_NOTIONAL_PCT", "0.40"))  # teto da perda LÍQUIDA por trade: 0,40% do notional (0 desliga)
 BE_GATILHO_USDT = float(os.getenv("BE_GATILHO_USDT", "0.60"))   # lucro líquido que arma a trava de empate (0 desliga)
 BE_STOP_USDT = float(os.getenv("BE_STOP_USDT", "-0.30"))        # stop líquido depois de armada a trava de empate
-CERCA_GATILHO_USDT = 4.80   # Danilo 25/12: cerca prejuízo — pnl líquido <= -4,80 aperta o stop
-CERCA_STOP_MAX_USDT = 4.80  # Danilo 25/12: stop líquido máximo -4,80 CORTA -US$4,80 Danilo 29/12 15:36 por posição (sem remover teto 0,40%)
 
 # ---- Agentes (supervisor + auditor) ----
 HISTORICO_ARQUIVO = os.getenv("HISTORICO_ARQUIVO", "historico_zeus.json")
@@ -2330,67 +2328,6 @@ def avaliar_degraus(pnl_liquido, stop_liquido_atual, ultimo_degrau_armado):
     return stop_liquido_atual, ultimo_degrau_armado
 
 
-def aplicar_cerca_prejuizo(pnl_liquido, stop_liquido_atual):
-    """Cerca prejuízo (Danilo 25/12): gatilho pnl líquido <= -US$4,80 aperta e o
-    stop líquido nunca fica abaixo de -US$6,00 por posição. Nunca afrouxa stop
-    já mais alto (degrau/BE). Retorna (stop_novo, apertou)."""
-    piso = -CERCA_STOP_MAX_USDT
-    if stop_liquido_atual >= piso:
-        return stop_liquido_atual, False
-    # stop máximo -6 vale desde o nascimento; o gatilho -4,80 é o ponto em
-    # que a cerca é declarada ativa no log/Telegram.
-    return piso, pnl_liquido <= -CERCA_GATILHO_USDT
-
-
-_CORTE_CONF_CACHE = {}
-
-
-def _corte_confirmado(pnl_liquido, r_usdt, idade_seg, candles, lado):
-    """Saida dinamica equilibrada (Danilo 29/12 15:45, teste 10-15):
-    corta no maximo -US$2,00/-0,50R SO com queda real confirmada:
-    idade>=20min + 2 candles 5min contra + nova minima/maxima adversa.
-    Sem confirmacao nao corta em -2; cerca absoluta -4,80 atras."""
-    if not r_usdt or r_usdt <= 0 or idade_seg is None or idade_seg < 1200:
-        return False
-    if pnl_liquido > -min(2.00, 0.50 * r_usdt):
-        return False
-    if not candles or len(candles) < 2:
-        return False
-    (o1, h1, l1, c1, _v1), (o2, h2, l2, c2, _v2) = candles[-2], candles[-1]
-    if lado == "LONG":
-        return c1 < o1 and c2 < o2 and l2 < l1
-    return c1 > o1 and c2 > o2 and h2 > h1
-
-
-def _r_posicao_usdt(pos, est, simbolo):
-    try:
-        r = float(est.get(_k("risco_r_usdt", simbolo)) or 0)
-        if r > 0:
-            return r
-        sl = float(est.get(_k("sl_pct", simbolo)) or 0)
-        if sl > 0:
-            return abs(float(pos["qtd"])) * float(pos["entrada"]) * sl / 100.0
-    except (TypeError, ValueError, KeyError):
-        pass
-    return None
-
-
-def _corte_confirmado_agora(simbolo, lado, pnl_liquido, r_usdt, entrada_ts):
-    if not entrada_ts:
-        return False
-    idade = time.time() - float(entrada_ts)
-    if idade < 1200 or not r_usdt or pnl_liquido > -min(2.00, 0.50 * r_usdt):
-        return False
-    agora = time.time()
-    cache = _CORTE_CONF_CACHE.get(simbolo)
-    if not cache or agora - cache[0] >= 60:
-        candles = _seguro(buscar_klines, "5m", 4, simbolo)
-        _CORTE_CONF_CACHE[simbolo] = (agora, candles)
-    else:
-        candles = cache[1]
-    return _corte_confirmado(pnl_liquido, r_usdt, idade, candles, lado)
-
-
 def decidir_saida_degraus(pnl_liquido, stop_liquido_atual):
     """Código do motivo de saída (ou None): QUICK_TP, STEP_TRAILING_TP (stop > 0), BREAKEVEN_STOP (trava de empate)
     ou STOP_LOSS."""
@@ -2430,20 +2367,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             teto = abs(pos["qtd"]) * pos["entrada"] * MAX_PERDA_NOTIONAL_PCT / 100.0
             if stop_novo < -teto:
                 stop_novo, titulo = -teto, "stop inicial limitado ao teto de perda"
-        stop_cerca, cerca_ativa = aplicar_cerca_prejuizo(pnl, stop_novo)
-        if stop_cerca != stop_novo:
-            stop_novo = stop_cerca
-            titulo = ("cerca prejuízo ativa (gatilho -4,80): stop máximo -6,00"
-                      if cerca_ativa else "stop limitado à cerca prejuízo -6,00")
-        _r_usdt = _r_posicao_usdt(pos, est, simbolo)
-        # Danilo 29/12 15:45: trailing equilibrado arma 0,75R recuo 0,45R;
-        # BE nao arma antes disso quando R conhecido.
-        if _r_usdt and pnl >= 0.75 * _r_usdt:
-            _cand = pnl - 0.45 * _r_usdt
-            if _cand > stop_novo:
-                stop_novo, titulo = _cand, "trailing 0,75R/0,45R armado"
-        _be_gatilho = max(BE_GATILHO_USDT, 0.75 * _r_usdt) if _r_usdt else BE_GATILHO_USDT
-        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= _be_gatilho and stop_novo < BE_STOP_USDT):
+        if (BE_GATILHO_USDT and ult_novo == 0 and pnl >= BE_GATILHO_USDT and stop_novo < BE_STOP_USDT):
             stop_novo, titulo = BE_STOP_USDT, "trava de empate armada"
         if ult_novo != ult or stop_novo != stop:
             _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6), ultimo_degrau_armado=ult_novo)
@@ -2465,9 +2389,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
 
         codigo = decidir_saida_degraus(pnl, stop_novo)
         ent_ts = float(est.get(_k("entrada_ts", simbolo)) or 0)
-        if not codigo and stop_novo < 0 and _corte_confirmado_agora(
-                simbolo, lado, pnl, _r_usdt, ent_ts):
-            codigo = "CORTE_CONFIRMADO"
         if (not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
                 and time.time() - ent_ts >= MAX_HOLD_SEG):
             codigo = "TIMEOUT"
@@ -2483,10 +2404,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                           f"libero a vaga para o melhor sinal")
             elif codigo == "QUICK_TP":
                 motivo = f"QUICK_TP — teto de {QUICK_TP_CAP_USDT:.2f} USDT atingido (pnl líquido {pnl:+.4f})"
-            elif codigo == "CORTE_CONFIRMADO":
-                motivo = (f"CORTE_CONFIRMADO — queda real confirmada (pnl líquido {pnl:+.4f}, "
-                          f"R {_r_usdt}, mark {pos.get('mark')}, corte_ts {int(time.time())}; "
-                          f"saida dinamica equilibrada Danilo 29/12 15:45, teste 10-15 trades)")
             else:
                 motivo = f"STOP_LOSS — pnl líquido {pnl:+.4f} <= stop {stop_novo:+.4f} USDT"
             if fechar_posicao(pos, motivo, simbolo):

@@ -99,31 +99,6 @@ def _num(v):
     return v if math.isfinite(v) else None
 
 
-def _salvar_objetos_json(texto):
-    """Objetos JSON validos embutidos num texto malformado, na ordem.
-    Varre cada '{' com raw_decode; o que nao parseia e pulado.
-    Nunca levanta; teto de objetos p/ texto gigante nao travar."""
-    objetos, dec, i = [], json.JSONDecoder(), 0
-    try:
-        while i < len(texto) and len(objetos) < 200:
-            i = texto.find("{", i)
-            if i < 0:
-                break
-            try:
-                obj, fim = dec.raw_decode(texto, i)
-            except Exception:
-                i += 1
-                continue
-            if isinstance(obj, dict) and obj.get("par"):
-                objetos.append(obj)
-                i = fim
-            else:
-                i += 1
-    except Exception:
-        pass
-    return objetos
-
-
 def carregar_planos_exec(bruto, agora_ts=None):
     """Texto/dict de ponte_muse/planos.json -> lista limpa fail-closed.
 
@@ -132,15 +107,7 @@ def carregar_planos_exec(bruto, agora_ts=None):
     no vigia). Nunca levanta."""
     try:
         if isinstance(bruto, str):
-            try:
-                bruto = json.loads(bruto)
-            except Exception:
-                # Danilo 23/12 (destrave tecnico): planos.json
-                # malformado (falta ]}, aspa, virgula) NAO mata todos
-                # os planos. Salva cada objeto {...} que parseia
-                # sozinho; o objeto quebrado e descartado e os
-                # validos seguem p/ os mesmos gates de sempre.
-                bruto = _salvar_objetos_json(bruto)
+            bruto = json.loads(bruto)
         if isinstance(bruto, dict):
             bruto = bruto.get("planos")
         if not isinstance(bruto, list):
@@ -218,10 +185,7 @@ def carregar_planos_exec(bruto, agora_ts=None):
                        "catalisador": item.get("catalisador") is True,
                        "anomalia": item.get("anomalia") is True,
                        "fallback_caca": item.get("fallback_caca") is True,
-                       "caca_8h": item.get("caca_8h") is True,
-                       "criado_em": (item.get("criado_em")
-                                     or item.get("registrado_em")
-                                     or item.get("ts"))})
+                       "caca_8h": item.get("caca_8h") is True})
     return planos
 
 
@@ -381,21 +345,7 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
         return False, "funding extremo squeeze %+.4f%%/8h" % funding, None
     if adverso > FUNDING_ADVERSO_MAX_PCT:
         return False, "funding adverso %+.4f%%/8h" % funding, None
-    # Danilo 23/12 12:07: segunda etapa religada igual ontem -
-    # score/localizacao FRESCOS revalidados na execucao.
-    sc = _num(score)
-    if sc is None and not tem_catalisador:
-        return False, "sem score fresco (fail-closed 23/12)", None
-    if sc is not None and not tem_catalisador:
-        _a_favor = sc if plano["lado"] == "BUY" else -sc
-        if _a_favor < 0:
-            return False, ("score fresco contra %s: %s "
-                           "(segunda etapa 23/12)"
-                           % (plano["lado"], sc)), None
-    _loc = motivo_localizacao(plano["lado"], var_24h_pct, rsi,
-                              ema200_dist_pct, tem_catalisador)
-    if _loc:
-        return False, _loc, None
+    sc = _num(score)  # score nao veta (reversao 21/12 20:23)
     # Danilo 21/12 16:26: volta playbook 15/12, esquece pinga p/
     # ENTRADA NOVA. Posicao pinga ja aberta nao passa por aqui e
     # segue saida PINGA_TP/stop no bot (transicao segura LDO/ZIL).

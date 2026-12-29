@@ -1,12 +1,33 @@
-# -*- coding: utf-8 -*-
-"""Teste legado isolado no CI (rodada 6, v94).
-
-Motivo: o arquivo antigo tinha assert no nivel do import contra o estado
-de vagas da epoca; diverge do codigo atual e quebrava a coleta do CI
-minimo. Teste de trade/vagas fora do escopo da v94; nao toca no trade.
-"""
-import pytest
-
-
-def test_legado_vaga_posicao_isolado():
-    pytest.skip("quarentena CI (legado): assert no import diverge do estado atual de vagas; teste antigo de trade fora da v94")
+import importlib.util, pathlib, json
+R=pathlib.Path(__file__).parents[1]
+spec=importlib.util.spec_from_file_location("zs", R/"agentes/zeus_sentimento.py")
+zs=importlib.util.module_from_spec(spec); spec.loader.exec_module(zs)
+def dados():
+    return {"leque":{"vagas":[{"par":"LTCUSDT","motivo":"posicao","decidido_ts":100},
+                              {"par":"INJUSDT","motivo":"livre","decidido_ts":200}],"historico":[]}}
+# 1 LTC mais antiga mas em posicao: troca INJ, nunca LTC
+d=dados(); ok,msg=zs.definir_vaga(d,"FILUSDT","setup",agora=300,protegidos={"LTCUSDT"})
+assert ok and [v["par"] for v in d["leque"]["vagas"]]==["LTCUSDT","FILUSDT"], (ok,msg,d)
+# 2 ambas protegidas: recusa, nada muda (destravar nao suspende)
+d=dados(); ok,msg=zs.definir_vaga(d,"FILUSDT","setup",agora=300,protegidos={"LTCUSDT","INJUSDT"},destravar=True)
+assert not ok and [v["par"] for v in d["leque"]["vagas"]]==["LTCUSDT","INJUSDT"]
+# 3 vaga explicita protegida recusa
+d=dados(); ok,msg=zs.definir_vaga(d,"FILUSDT","setup",agora=300,vaga=0,protegidos={"LTCUSDT"})
+assert not ok and d["leque"]["vagas"][0]["par"]=="LTCUSDT"
+# 4 definir_vaga_b2 repassa protegidos (fake B2)
+store={"estudos": json.dumps(dados()).encode()}
+# carregar_estudos usa b2_get/b2_existe: adapta chaves reais via monkeypatch
+orig_carregar, orig_salvar = zs.carregar_estudos, zs._salvar_estudos
+zs.carregar_estudos=lambda g,e: (dados(), None)
+salvo={}
+zs._salvar_estudos=lambda put,d: salvo.update(d) or True
+try:
+    assert zs.definir_vaga_b2(None,None,None,"FILUSDT","setup",agora=300,protegidos={"LTCUSDT"})
+    assert [v["par"] for v in salvo["leque"]["vagas"]]==["LTCUSDT","FILUSDT"]
+finally:
+    zs.carregar_estudos, zs._salvar_estudos = orig_carregar, orig_salvar
+# 5 bot passa protegidos em todos chamadores definir_vaga_b2/definir_vaga
+bot=(R/"bot_telegram_loop.py").read_text()
+assert bot.count("protegidos=_pares_protegidos_vaga")>=5, bot.count("protegidos=_pares_protegidos_vaga")
+assert "def _pares_protegidos_vaga" in bot
+print("5/5 OK")

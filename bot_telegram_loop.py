@@ -273,11 +273,6 @@ except Exception:
     _BACKTEST_MOD = None
 ZEUS_BACKTEST_OK = _BACKTEST_MOD is not None
 try:
-    import zeus_metricas_r as _METRICAS_R_MOD  # metricas em R real (28/12)
-except Exception:
-    _METRICAS_R_MOD = None
-ZEUS_METRICAS_R_OK = _METRICAS_R_MOD is not None
-try:
     import zeus_saida_analista as _SAIDA_MOD
 except Exception:
     _SAIDA_MOD = None
@@ -2460,13 +2455,6 @@ def _avaliar_mudanca_resultado_realizado(res_binance, preco, ultimo_lado, ultimo
         "duracao_min": round((time.time() - entrada_ts) / 60.0, 1) if entrada_ts else None,
         "saida": estado.get(_k("ultimo_motivo_saida", simbolo)),
     }
-    # Metricas em R real (Danilo 28/12): so mede, nao muda saida/cerca.
-    if _METRICAS_R_MOD is not None:
-        _met_r = _seguro(_METRICAS_R_MOD.metricas_fechamento, liquido,
-                         estado.get(_k("risco_r_usdt", simbolo)),
-                         (ctx_fechado or {}).get("pico_pnl"))
-        if _met_r:
-            extras["metricas_r"] = _met_r
     registrar_licao_trade(
         resultado_liquido=liquido,
         lado=lado,
@@ -5461,64 +5449,32 @@ def _stop_protecao_1r(pnl_liquido, stop_atual, r_usdt, fator=1.0):
     # (0,60R=8,4). Cerca/BE/trailing usam R teto 4,0 (R normal):
     # posicao grande cerca em USDT como a normal, nao 4x mais longe.
     r_eff = r_usdt * (fator or 1.0)  # vencedor grande deixa correr (15/12 XMR R14); cerca mantem teto
-    # Danilo 29/12 15:45 (Sim, teste 10-15 trades): trailing equilibrado
-    # arma em 0,75R, recuo fixo 0,45R (grid: recuo menor toma ruido).
-    if pnl_liquido >= 0.75 * r_eff:
-        candidato = pnl_liquido - 0.45 * r_eff
+    if pnl_liquido >= 0.60 * r_eff:
+        faixa = pnl_liquido / r_eff
+        recuo = 0.45 if faixa < 1.5 else 0.38 if faixa < 2.0 else 0.32  # Danilo 22/12: escada larga p/ lucro correr (ganha 2-3 x perde 4,41)
+        candidato = pnl_liquido - recuo * r_eff
         if candidato >= stop_atual + 0.03 * r_eff:
             return candidato
     return stop_atual
 
 
 def _stop_cercar_prejuizo(pnl_liquido, stop_atual, r_usdt, manual=False):
-    """Cerca de prejuizo (Danilo 23/12 18:35): configuracao de ontem
-    22/12 exata, UNICA diferenca cerca CORTA -US$4,80 Danilo 29/12 15:36 stop maximo US$4,80 de
-    prejuizo.
-    pnl <= -US$4,80 aperta stop p/ -US$4,80. So aperta
-    stop negativo; lucro/escada intactos."""
-    if stop_atual >= 0:
+    """Cerca de prejuízo. Auto: cedo, pnl <= -0,35R(teto 4) aperta
+    -0,50R(teto 4). MANUAL (Danilo 16/12, playbook 15/12 segurar):
+    sem teto, R cheio, gatilho -0,50R aperta -0,65R — teto R4 cortou
+    CRV/ENA grandes em 2-4min com trava -2,00 (ruído, sem tese andar);
+    ontem XMR segurou 1h48, INJ 2h19. Só aperta; stop>=0 intacto."""
+    if not r_usdt or stop_atual >= 0:
         return stop_atual
-    if pnl_liquido <= -4.80:
-        return max(stop_atual, -4.80)
+    if manual:
+        if pnl_liquido <= -0.50 * r_usdt:
+            return max(stop_atual, -0.65 * r_usdt)
+        return stop_atual
+    r_cerca = min(r_usdt, 4.0)
+    if pnl_liquido <= -0.35 * r_cerca:
+        return max(stop_atual, -0.50 * r_cerca)
     return stop_atual
 
-_CORTE_CONF_CACHE = {}
-
-
-def _corte_confirmado(pnl_liquido, r_usdt, idade_seg, candles, lado):
-    """Saida dinamica equilibrada (Danilo 29/12 15:45, teste 10-15):
-    corta no maximo -US$2,00/-0,50R SO com queda real confirmada:
-    idade>=20min + 2 candles 5min fechando contra + nova minima
-    (LONG) / maxima (SHORT) adversa. Sem confirmacao nao corta em
-    -2 (ruido); cerca absoluta -4,80 segue atras."""
-    if not r_usdt or r_usdt <= 0 or idade_seg is None or idade_seg < 1200:
-        return False
-    if pnl_liquido > -min(2.00, 0.50 * r_usdt):
-        return False
-    if not candles or len(candles) < 2:
-        return False
-    (o1, h1, l1, c1, _v1), (o2, h2, l2, c2, _v2) = candles[-2], candles[-1]
-    if lado == "LONG":
-        return c1 < o1 and c2 < o2 and l2 < l1
-    return c1 > o1 and c2 > o2 and h2 > h1
-
-
-def _corte_confirmado_agora(simbolo, lado, pnl_liquido, r_usdt, entrada_ts):
-    """Wrapper com cache 60s de klines 5m (vigilia e de 3s; so busca
-    quando pnl/idade ja passaram no limiar). Falha de rede = nao corta."""
-    if not entrada_ts:
-        return False
-    idade = time.time() - float(entrada_ts)
-    if idade < 1200 or not r_usdt or pnl_liquido > -min(2.00, 0.50 * r_usdt):
-        return False
-    agora = time.time()
-    cache = _CORTE_CONF_CACHE.get(simbolo)
-    if not cache or agora - cache[0] >= 60:
-        candles = _seguro(buscar_klines, "5m", 4, simbolo)
-        _CORTE_CONF_CACHE[simbolo] = (agora, candles)
-    else:
-        candles = cache[1]
-    return _corte_confirmado(pnl_liquido, r_usdt, idade, candles, lado)
 
 def _escada_evento_devido(stop_novo, r_usdt, ultimo_reportado):
     """Prova viva da escada: evento quando stop cruza faixa de 0,25R
@@ -5642,15 +5598,14 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 stop_novo = _stop_prot
         _manual_pos = bool(est.get(_k("entrada_plano_manual", simbolo)))
         _antes_cerca = stop_novo
-        # Danilo 23/12 18:35: ontem exato + cerca stop max US$6:
-        # pnl <= -4,80 aperta stop p/ -6,00. Escada do lucro intacta.
-        if not _pinga:
-            stop_novo = _stop_cercar_prejuizo(pnl, stop_novo, r_usdt)
+        # Danilo 21/12 20:25: sem cerca de prejuizo apertando stop;
+        # principal/A+ segura ate o stop estrutural (padrao 15/12).
         if stop_novo > _antes_cerca:
             _cerca_dados = {"simbolo": simbolo, "lado": "LONG" if pos["qtd"] > 0 else "SHORT",
                             "pnl_marcado_liquido_posicao_usdt": pnl,
                             "stop_usdt": round(stop_novo, 6), "r_usdt": r_usdt,
-                            "motivo": "cerca prejuizo stop max US$6 (Danilo 23/12 18:35)"}
+                            "motivo": ("cerca manual R cheio -0,50R aperta -0,65R" if _manual_pos
+                                       else "cerca prejuizo cedo -0,35R aperta stop -0,50R")}
         lado = "LONG" if pos["qtd"] > 0 else "SHORT"
         titulo = f"degrau {ult_novo} armado"
         # Teto de perda por trade EM USDT e R (escada §3): o maior entre o R da posicao e a regra
@@ -5665,7 +5620,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # Trava de empate em R: arma em +0,20R, trava em +0,10R (cedo, Danilo 16/12). Sem R conhecido,
         # o legado em USDT (BE_GATILHO_USDT/BE_STOP_USDT). BE_GATILHO_USDT=0 continua desligando.
         _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
-        be_gatilho = 0.75 * _r_be if _r_be else BE_GATILHO_USDT  # Danilo 29/12 15:45: BE/trailing so arma em 0,75R
+        be_gatilho = 0.60 * _r_be if _r_be else BE_GATILHO_USDT  # Danilo 22/12: BE nao corta vencedor cedo
         be_stop = 0.25 * _r_be if _r_be else BE_STOP_USDT
         if (not _pinga and BE_GATILHO_USDT and ult_novo == 0 and _pnl_pico >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
@@ -5748,9 +5703,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         else:
             codigo = decidir_saida_degraus(pnl, stop_novo, r_usdt, _buffer_entrega)
         ent_ts = float(est.get(_k("entrada_ts", simbolo)) or 0)
-        if not _pinga and not codigo and stop_novo < 0 and _corte_confirmado_agora(
-                simbolo, lado, pnl, r_usdt, ent_ts):
-            codigo = "CORTE_CONFIRMADO"
         if (not _pinga and not codigo and MAX_HOLD_SEG and ult_novo == 0 and ent_ts > 0
                 and time.time() - ent_ts >= MAX_HOLD_SEG):
             codigo = "TIMEOUT"
@@ -5776,11 +5728,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             elif codigo == "PINGA_TP":
                 motivo = (f"PINGA_TP — alvo liquido US${float(_alvo_pinga):.2f} atingido "
                           f"(pnl líquido {pnl:+.4f}); fecha e busca a proxima")
-            elif codigo == "CORTE_CONFIRMADO":
-                motivo = (f"CORTE_CONFIRMADO — queda real confirmada (pnl liquido {pnl:+.4f}, "
-                          f"R {r_usdt}, idade {int((time.time() - ent_ts) // 60)}min, "
-                          f"2 candles 5min contra + nova minima/maxima adversa; "
-                          f"saida dinamica equilibrada Danilo 29/12 15:45, teste 10-15 trades)")
             elif codigo == "QUICK_TP":
                 motivo = f"QUICK_TP — teto de {QUICK_TP_CAP_USDT:.2f} USDT atingido (pnl líquido {pnl:+.4f})"
             else:
@@ -5814,17 +5761,6 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _seguro(_ponte_trade_evento, "escada", _escada_dados)
     if _cerca_dados:
         _seguro(_ponte_trade_evento, "cerca_prejuizo", _cerca_dados)
-    if saida_ctx is not None and saida_ctx["codigo"] == "CORTE_CONFIRMADO":
-        # Metrica do teste 10-15: preco/ts do corte p/ conferir depois
-        # se recuperaria; ganho/perda medios vem de metricas_r (#570).
-        _seguro(_ponte_trade_evento, "saida_dinamica", {
-            "simbolo": simbolo, "lado": saida_ctx["lado"],
-            "codigo": "CORTE_CONFIRMADO", "pnl_liquido": saida_ctx["pnl"],
-            "pico_pnl": round(saida_ctx.get("pico_pnl") or 0.0, 6),
-            "entrada_preco": pos.get("entrada"), "mark_corte": pos.get("mark"),
-            "entrada_ts": saida_ctx.get("ent_ts"), "corte_ts": time.time(),
-            "motivo": "corte confirmado -2/-0,50R 20min+2candles5m contra; conferir recuperaria pelo mark_corte"})
-
     if _be_armado:
         _seguro(_ponte_trade_evento, "breakeven", _be_dados)
         _seguro(_ledger_emitir, "breakeven", simbolo,
@@ -5857,7 +5793,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
     lado = saida_ctx["lado"]
     # Stop da escada/breakeven tocado: sai JA, sem consulta ao analista/
     # ponte (espera devolve lucro; XMR 15/12). Consulta segue p/ TIMEOUT/QUICK_TP.
-    if _SAIDA_MOD is not None and not saida_ctx.get("pinga") and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP", "CORTE_CONFIRMADO"):
+    if _SAIDA_MOD is not None and not saida_ctx.get("pinga") and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP"):
         dec_saida = _seguro(_saida_consultar_analista, pos, simbolo, saida_ctx)
         if isinstance(dec_saida, dict) and dec_saida.get("acao") == "AGUARDANDO":
             return None  # ponte de trade: veredito da Muse a caminho; o poll aplica (ou o timeout sai como planejado)
@@ -9470,8 +9406,6 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                    "estado": estado, "lim_entrada": None,
                    "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
                                   "origem": "plano_armado"},
-                   # Ontem 22/12 exato (Danilo 23/12 18:22): sem teto
-                   # margem 5; grande A+ margem>=25, comum margem do plano.
                    "margem_max_pct": (max(float(plano["margem_max_pct"] or 0), 25.0) if plano.get("balcao") == "grande" else plano["margem_max_pct"]),  # A+ tamanho maior
                    "catalisador": sinal.get("catalisador") is True or plano.get("catalisador") is True,
                    "plano_manual": _manual,
@@ -17681,25 +17615,6 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
     if _PONTE_MOD is None or _SENTIMENTO_MOD is None:
         return True
     veredito = entrega.get("veredito") or {}
-    # Danilo 23/12: fechamento manual seguro pela ponte. FECHAR com
-    # vaga.par fecha SO posicao existente desse par (reduce-only em
-    # fechar_posicao); sem posicao, nada faz. Nao abre nada.
-    if str(veredito.get("acao") or "").upper() == "FECHAR":
-        _vaga_f = veredito.get("vaga") or {}
-        _par_f = str(_vaga_f.get("par") or "").upper()
-        _pos_f = _seguro(_posicao_detalhe, _par_f) if _par_f else None
-        if _pos_f and _pos_f.get("qtd"):
-            _ok_f = fechar_posicao(
-                _pos_f, "FECHAR_MANUAL_PONTE: %s" % (
-                    veredito.get("motivo") or "decisao Danilo/CEO"), _par_f)
-            log("[Vigia20] FECHAR %s: %s" % (_par_f, "ok" if _ok_f else "FALHOU"))
-            # Danilo 28/12 (BTC -4,87 gravado, stop -6,86): falha de
-            # fechar_posicao NAO resolve o job. False repoe o job na fila
-            # (_ponte_trade_verificar_e_aplicar) p/ retry ate o timeout.
-            return bool(_ok_f)
-        log("[Vigia20] FECHAR %s: sem posicao aberta; nada a fazer."
-            % (_par_f or "?"))
-        return True
     ok, erro, norm = _PONTE_MOD.validar_veredito("vigia_sugestao", veredito)
     if not ok:
         log("[Vigia20] veredito vigia_sugestao invalido: %s" % erro)

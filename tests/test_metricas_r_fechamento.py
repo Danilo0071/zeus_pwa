@@ -32,13 +32,3 @@ def test_shadow_be_trailing_mesmo_risco():
     assert shadow_saida_r([0.2, 1.0, 2.0, 1.5, 1.4]) == {
         "pnl_r": 1.4, "motivo": "shadow_trailing"}
     assert shadow_saida_r([0.2, -1.2])["motivo"] == "shadow_stop"
-
-
-
-def test_fechar_falha_retorna_false_p_retry():
-    trecho = BOT.split('if str(veredito.get("acao") or "").upper() == "FECHAR":')[1]
-    trecho = trecho.split("ok, erro, norm")[0]
-    assert "return bool(_ok_f)" in trecho
-    # Cerca/travas intactas: nada de risco US$20 nem cerca removida.
-    assert "if pnl_liquido <= -4.80:" in BOT
-    assert "return max(stop_atual, -4.80)" in BOT

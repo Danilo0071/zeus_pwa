@@ -3,15 +3,13 @@
 Plano AUTO-armado pelo bot (origem auto/auto_replanejado) ou plano
 antigo SEM origem validada NAO executa sozinho: so executa com
 ACEITAR arquivado da ponte para o mesmo par/direcao dentro da
-validade. IGNORAR recente bloqueia plano auto ou manual anterior
-a ele; plano manual/ACEITAR posterior vence (Danilo 23/12). Plano
+validade. IGNORAR recente do mesmo par/direcao bloqueia. Plano
 manual validado pela Muse (origem manual/manual_muse/muse/
 ponte_muse ou validado_muse=True) segue executando na zona com
 todos os gates atuais. Funcoes puras, fail-closed, nunca levantam.
 """
 import math
 import time
-from datetime import datetime
 
 ORIGENS_MANUAIS_VALIDADAS = frozenset(
     {"manual", "manual_muse", "muse", "ponte_muse"})
@@ -34,24 +32,6 @@ def plano_manual_validado(plano):
         return True
     origem = str(plano.get("origem") or "").strip().lower()
     return origem in ORIGENS_MANUAIS_VALIDADAS
-
-
-def _plano_ts(plano):
-    """Carimbo do plano (criado_em/registrado_em/atualizado_em/ts),
-    numerico ou ISO; None se ausente/ilegivel. Nunca levanta."""
-    for chave in ("criado_em", "registrado_em", "atualizado_em",
-                  "ts", "timestamp"):
-        v = plano.get(chave)
-        n = _num(v)
-        if n is not None:
-            return n
-        if isinstance(v, str) and v.strip():
-            try:
-                return datetime.fromisoformat(
-                    v.strip().replace("Z", "+00:00")).timestamp()
-            except Exception:
-                continue
-    return None
 
 
 def motivo_validacao_plano(plano, vereditos=None, agora_ts=None):
@@ -83,24 +63,9 @@ def motivo_validacao_plano(plano, vereditos=None, agora_ts=None):
         if ultimo is None or ts >= ultimo[0]:
             ultimo = (ts, acao)
     if ultimo is not None and ultimo[1] == "IGNORAR":
-        # Danilo 23/12 (destrave tecnico, sem mudar parametro 15/12):
-        # IGNORAR antigo NAO veta plano manual validado posterior nem
-        # ACEITAR posterior (este ja vence por ser o ultimo veredito).
-        # Plano manual armado em planos.json e a instrucao vigente da
-        # Muse; so bloqueia se o plano tiver carimbo (criado_em/ts)
-        # ANTERIOR ao IGNORAR. Plano auto/sem origem segue bloqueado.
-        # Danilo 23/12 12:07: segunda etapa religada igual ontem.
-        # IGNORAR so e vencido por ACEITAR posterior (que seria o
-        # ultimo veredito); plano manual sozinho, com ou sem
-        # criado_em posterior, NAO executa apos IGNORAR.
         return ("validacao_ponte: IGNORAR arquivado recente p/ %s %s; "
-                "bloqueia plano auto ou manual anterior ao IGNORAR"
-                % (par, lado))
+                "vence qualquer plano (manual/auto)" % (par, lado))
     if plano_manual_validado(plano):
-        if _plano_ts(plano) is None:
-            return ("validacao_ponte: plano manual %s %s sem "
-                    "criado_em; segunda etapa exige carimbo "
-                    "(Danilo 23/12)" % (par, lado))
         return None
     if ultimo is not None and ultimo[1] == "ACEITAR":
         return None
