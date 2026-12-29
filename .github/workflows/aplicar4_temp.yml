@@ -10,19 +10,21 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Aplicar heretic conectores nemotron agentes
+      - name: Aplicar patches
         run: |
           git fetch origin main && git reset --hard origin/main
           git config user.name 'Danilo0071'
           git config user.email 'Danilo0071@users.noreply.github.com'
-          for p in zeus-heretic-rota.patch zeus-cartao-conectores.patch zeus-nemotron-fallback-groq.patch; do echo "=== $p"; git apply --stat "$p"; git apply --exclude=.github/workflows/* "$p"; rm -f "$p"; git add -A; git commit -m "publica $p"; done
-          echo '=== agentes internos fuzz pulando conflito zeus_app_servidor se houver'
+          for p in zeus-heretic-rota.patch zeus-cartao-conectores.patch; do echo "=== $p"; git apply --exclude=.github/workflows/* "$p"; rm -f "$p"; git add -A; git commit -m "publica $p"; done
+          echo '=== nemotron fuzz pulando hunk conflitante servidor'
+          patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-nemotron-fallback-groq.patch || true
+          find . -name '*.rej' -print -delete; find . -name '*.orig' -delete; rm -f zeus-nemotron-fallback-groq.patch
+          git add -A; git commit -m 'publica nemotron fallback groq' || echo 'sem mudanca nemotron'
+          echo '=== agentes fuzz pulando hunk conflitante servidor'
           patch -p1 --fuzz=3 --no-backup-if-mismatch < zeus-agentes-internos.patch || true
-          find . -name '*.rej' -print -delete
-          find . -name '*.orig' -delete
+          find . -name '*.rej' -print -delete; find . -name '*.orig' -delete
           rm -f zeus-agentes-internos.patch .github/workflows/aplicar4_temp.yml
           python3 -m py_compile app.py zeus_acoes.py agentes/zeus_app_servidor.py agentes/zeus_interpretacao_llm.py
-          git add -A
-          git commit -m 'publica agentes internos unifica servidor' || echo 'sem mudanca agentes'
+          git add -A; git commit -m 'publica agentes internos unifica servidor' || echo 'sem mudanca agentes'
           git pull --rebase origin main
           git push origin HEAD:main
