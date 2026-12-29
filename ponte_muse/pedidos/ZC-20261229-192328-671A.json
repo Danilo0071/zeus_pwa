@@ -1,0 +1,16 @@
+{
+  "job_id": "ZC-20261229-192328-671A",
+  "criado_em": "2026-12-29T19:23:28-03:00",
+  "criado_ts": 1798583008.0213933,
+  "origem": "zeus_chat",
+  "chat_id": "zeus_chat",
+  "tipo": "busca_codespace",
+  "pedido": "preço da gasolina hoje",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": null,
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
