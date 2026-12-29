@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-155257-844E",
+  "criado_em": "2026-12-29T15:52:57-03:00",
+  "criado_ts": 1798570377.303135,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LTCUSDT #1762 1798570377",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LTCUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: LTCUSDT,UNIUSDT (armar plano na zona atual): SELL CCUSDT preco_demo 0.0899 zona 0.0912172-0.0915828 dist +1.47%",
+  "dados": {
+    "preco": null,
+    "simbolo": "LTCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: LTCUSDT,UNIUSDT (armar plano na zona atual): SELL CCUSDT preco_demo 0.0899 zona 0.0912172-0.0915828 dist +1.47%",
+    "job_id": "PLANO-LTCUSDT-1798570357",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798570377,
+    "seq": 1762
+  },
+  "chave_decisao": "dedupe:nao_execucao:LTCUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
