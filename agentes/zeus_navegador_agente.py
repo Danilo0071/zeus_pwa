@@ -34,11 +34,59 @@ _SINAIS_PAGAMENTO = ("checkout", "finalizar compra", "pagar agora", "número do 
 def _norm(t):
     return re.sub(r"\s+", " ", (t or "").strip().lower())
 
+def _sites_mencionados(baixo):
+    achados = set()
+    for nome in SITES:
+        if re.search(r"\b" + re.escape(nome) + r"\b", baixo):
+            achados.add(nome)
+    return achados
+
+
+def _destinos_explicitos(baixo):
+    """Sites ancorados em sintaxe de destino: no/na/em <site>, URL ou dominio."""
+    destinos = []
+    # preposicao no/na/em <site> (destino explicito)
+    for nome in sorted(SITES, key=len, reverse=True):
+        if re.search(r"\b(?:no|na|em)\s+" + re.escape(nome) + r"\b", baixo):
+            destinos.append(nome)
+    # unicos preservando ordem
+    vistos = set(); uniq = []
+    for d in destinos:
+        if d not in vistos:
+            vistos.add(d); uniq.append(d)
+    return uniq
+
+
+def _eh_negacao_ou_citacao(texto_original, baixo):
+    # negacao direta
+    if re.search(r"\b(n[aã]o|nao)\b", baixo):
+        # 'nao' seguido (eventualmente) de verbo de acao
+        if re.search(r"\b(n[aã]o|nao)\b.{0,20}\b(" + _VERBOS + r")\b", baixo):
+            return True
+        # negacao no inicio da frase
+        if baixo.strip().startswith(("não ", "nao ", "n ")):
+            return True
+    # citacao: comando entre aspas
+    for par in (("'", "'"), ('"', '"'), ("“", "”"), ("‘", "’")):
+        ab, fe = par
+        for m in re.finditer(re.escape(ab) + r"(.*?)" + re.escape(fe), texto_original):
+            trecho = (m.group(1) or "").lower()
+            if re.search(r"\b(" + _VERBOS + r")\b", trecho):
+                # remove o trecho citado e ve se sobra verbo fora
+                sem = texto_original[:m.start()] + " " + texto_original[m.end():]
+                sem_n = _norm(sem)
+                if not re.search(r"\b(" + _VERBOS + r")\b", sem_n):
+                    return True
+    return False
+
+
 def interpretar_pedido(texto):
     """Pedido natural -> plano {objetivo, url_inicial, passos[]} ou None."""
     t = (texto or "").strip()
     baixo = _norm(t)
-    if len(baixo) < 4 or not re.search(r"\b(%s)\b" % _VERBOS, baixo):
+    if len(baixo) < 4 or _eh_negacao_ou_citacao(t, baixo):
+        return None
+    if not re.search(r"\b(%s)\b" % _VERBOS, baixo):
         return None
     url = None
     m = re.search(r"(https?://\S+|www\.\S+)", t)
@@ -46,12 +94,21 @@ def interpretar_pedido(texto):
         url = m.group(1).rstrip(".,)")
         if not url.startswith("http"):
             url = "https://" + url
+    destinos = _destinos_explicitos(baixo)
+    mencionados = _sites_mencionados(baixo)
+    # ambiguidade: mais de um destino explicito, ou varios sites sem destino claro
+    if len(destinos) > 1:
+        return None
+    if not destinos and len(mencionados) >= 2:
+        return None
     site = None
     if not url:
-        for nome in sorted(SITES, key=len, reverse=True):
-            if re.search(r"\b%s\b" % re.escape(nome), baixo):
-                site, url = nome, SITES[nome]
-                break
+        if destinos:
+            site = destinos[0]
+        elif len(mencionados) == 1:
+            site = next(iter(mencionados))
+        if site is not None:
+            url = SITES[site]
     # consulta: depois de busca/procura/pesquisa ... (por|de)? X (no|na site)?
     consulta = None
     m = re.search(r"(?:busca|busque|pesquisa|pesquise|procura|procure)\s+"
@@ -60,6 +117,9 @@ def interpretar_pedido(texto):
     if m:
         consulta = m.group(1).strip(" .\"'")
         consulta = consulta.split(" e me traz")[0].split(" e traz")[0].strip()
+        # remove o site de destino se colou na consulta
+        if site:
+            consulta = re.sub(r"\b" + re.escape(site) + r"\b", "", consulta).strip()
     quer_login = bool(re.search(r"\b(login|loga|logue|entra na minha conta|"
                                 r"acessa minha conta)\b", baixo))
     if not url and not consulta:

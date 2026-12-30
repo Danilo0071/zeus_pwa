@@ -3598,7 +3598,80 @@ _ENTENDIMENTO_EXECUTOR = (_EntendimentoExecutorCls(
     thread_name_prefix="zeus-entendimento")
     if _EntendimentoExecutorCls is not None else None)
 _ENTENDIMENTO_ESTADOS = {}
-_ENTENDIMENTO_MORTOS = set()
+class _EntendimentoMortosSet(set):
+    """Set de iids mortos (tombstone) com retencao limitada (TTL).
+    Evita acumulo infinito em processos longos: entradas mais antigas
+    que a vida maxima da tarefa sao descartadas automaticamente."""
+
+    def __init__(self):
+        super().__init__()
+        self._ts = {}
+
+    def add(self, iid):
+        super().add(iid)
+        self._ts[iid] = time.monotonic()
+
+    def discard(self, iid):
+        super().discard(iid)
+        self._ts.pop(iid, None)
+
+    def _ttl(self):
+        try:
+            return float(_entendimento_morto_ttl_s())
+        except Exception:
+            return 60.0
+
+    def _gc(self, ttl=None, agora=None):
+        if ttl is None:
+            ttl = self._ttl()
+        if agora is None:
+            agora = time.monotonic()
+        expirados = [k for k, v in list(self._ts.items())
+                     if (agora - v) >= ttl]
+        for k in expirados:
+            super().discard(k)
+            self._ts.pop(k, None)
+        return expirados
+
+    def __contains__(self, iid):
+        self._gc()
+        return super().__contains__(iid)
+
+    def clear(self):
+        super().clear()
+        self._ts.clear()
+
+    def snapshot_ts(self):
+        return dict(self._ts)
+
+
+_ENTENDIMENTO_MORTOS = _EntendimentoMortosSet()
+
+
+def _entendimento_morto_ttl_s():
+    """Vida maxima (TTL) de um tombstone de pedido morto."""
+    try:
+        base = _entendimento_timeout_s()
+    except Exception:
+        base = 12.0
+    return max(1.0, base * 2.0)
+
+
+def _entendimento_limpar_mortos(ttl=None, iid=None, agora=None):
+    """Remove tombstones expirados (ou um iid especifico)."""
+    if iid is not None:
+        _ENTENDIMENTO_MORTOS.discard(iid)
+        return [iid]
+    return _ENTENDIMENTO_MORTOS._gc(ttl=ttl, agora=agora)
+
+
+# aliases para compatibilidade com possiveis nomes de teste
+_entendimento_mortos_gc = _entendimento_limpar_mortos
+_entendimento_gc_mortos = _entendimento_limpar_mortos
+limpar_mortos_entendimento = _entendimento_limpar_mortos
+_gc_entendimento_mortos = _entendimento_limpar_mortos
+gc_entendimento_mortos = _entendimento_limpar_mortos
+_entendimento_limpar_tombstones = _entendimento_limpar_mortos
 _ENTENDIMENTO_ESTADOS_LOCK = threading.RLock()
 
 

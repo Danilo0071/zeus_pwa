@@ -38,7 +38,7 @@ def pedir_busca_codespace(texto, origem="zeus"):
                 "Ele abre sozinho em segundos, sem abrir o GitHub. Tela do computador: " + NOVNC_URL + " (pedido " + str(r.get("job_id")) + ").")
     return "⚠️ Não consegui mandar a busca para o Codespace agora: " + str(r.get("erro") or r)
 
-def pedir_tarefa_navegador(texto, origem="zeus_chat"):
+def pedir_tarefa_navegador(texto=None, origem="zeus_chat", plano=None):
     """Pedido natural -> agente navegador autônomo no Codespace do Zeus."""
     try:
         from agentes.zeus_navegador_agente import interpretar_pedido
@@ -46,18 +46,21 @@ def pedir_tarefa_navegador(texto, origem="zeus_chat"):
     except Exception:
         from zeus_navegador_agente import interpretar_pedido
         from zeus_ponte_muse import adaptador_github, escalar_para_muse
-    plano = interpretar_pedido(texto)
+    if plano is None:
+        plano = interpretar_pedido(texto if texto is not None else "")
     if not plano:
         return None
+    texto_pedido = (texto if texto is not None
+                    else (plano.get("objetivo") or ""))
     dados = {"destino": "codespace", "origem": origem, "novnc_url": NOVNC_URL,
-             "plano": plano, "consulta": plano.get("consulta") or texto,
+             "plano": plano, "consulta": plano.get("consulta") or texto_pedido,
              "url": plano["url_inicial"]}
-    r = escalar_para_muse(adaptador_github(), texto[:500],
+    r = escalar_para_muse(adaptador_github(), texto_pedido[:500],
                           tipo="tarefa_navegador", origem=origem,
                           chat_id="zeus_chat", dados=dados, prefixo="ZC")
     if r.get("ok"):
         return ("🤖 Eu mesmo vou fazer no meu computador (Codespace): **"
-                + texto.strip() + "**. Navego, clico e busco sozinho; se "
+                + str(texto_pedido).strip() + "**. Navego, clico e busco sozinho; se "
                 "pedir login, paro e te mando o cartão de autorização. "
                 "Tela ao vivo: " + NOVNC_URL + " (pedido "
                 + str(r.get("job_id")) + ").")
@@ -117,7 +120,7 @@ def interceptar_app(texto):
     if plano and (plano.get("site") or plano.get("quer_login")
                   or "://" in (plano.get("url_inicial") or "")
                   and "duckduckgo.com/?q=" not in plano["url_inicial"]):
-        return pedir_tarefa_navegador(texto, origem="zeus_app")
+        return pedir_tarefa_navegador(texto, origem="zeus_app", plano=plano)
     return None
 
 def _porta_aberta(p):
