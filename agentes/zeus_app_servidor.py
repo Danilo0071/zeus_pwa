@@ -1583,7 +1583,7 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False,
     # v104: pedaco curto sintetiza em ~1-5s no servico gratis. 6s + 1s/40
     # chars cobre a cauda SEM deixar o usuario esperando 8s por tentativa,
     # e um prazo total de 20s impede a fila de tentativas de virar 30s+.
-    timeout_s = 6.0 + len(limpo) / 40.0
+    timeout_s = (4.0 if prioridade else 6.0) + len(limpo) / 40.0  # v105 prioritario falha rapido e repete
     prazo_total = time.monotonic() + _env_float_seg("ZEUS_TTS_PRAZO_S", 20.0, minimo=1.0, maximo=30.0)
     ultimo_erro = None
     for tentativa in (1, 2, 3):
