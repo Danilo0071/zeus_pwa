@@ -147,7 +147,7 @@ jobs:
                           conteudo = txt
               return chamadas, conteudo
           '''
-          s2, n = re.subn(r'def _extrair_chamadas\(.*?(?=\ndef |\Z)', novo.strip() + '\n\n', s, count=1, flags=re.S)
+          s2, n = re.subn(r'def _extrair_chamadas\(.*?(?=\ndef |\Z)', lambda _: novo.strip() + '\n\n', s, count=1, flags=re.S)
           assert n == 1, 'nao achou _extrair_chamadas'
           s = s2
           padrao = re.compile(r'^(?P<ind>[ ]+)if not chamadas:\s*\n[ ]+return (?P<ret>.+)$', re.M)
