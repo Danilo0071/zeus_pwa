@@ -1,0 +1,42 @@
+{
+  "job_id": "ZC-20261229-213712-941A",
+  "criado_em": "2026-12-29T21:37:12-03:00",
+  "criado_ts": 1798591032.5813317,
+  "origem": "zeus_chat",
+  "chat_id": "zeus_chat",
+  "tipo": "tarefa_navegador",
+  "pedido": "Zeus, entra no GitHub, busca zeus_pwa e me traz os links",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": {
+    "destino": "codespace",
+    "origem": "zeus_chat",
+    "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+    "plano": {
+      "objetivo": "Zeus, entra no GitHub, busca zeus_pwa e me traz os links",
+      "site": "github",
+      "url_inicial": "https://github.com",
+      "consulta": "zeus_pwa",
+      "quer_login": false,
+      "passos": [
+        {
+          "acao": "abrir",
+          "url": "https://github.com"
+        },
+        {
+          "acao": "buscar_no_site",
+          "consulta": "zeus_pwa"
+        },
+        {
+          "acao": "extrair"
+        }
+      ]
+    },
+    "consulta": "zeus_pwa",
+    "url": "https://github.com"
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
