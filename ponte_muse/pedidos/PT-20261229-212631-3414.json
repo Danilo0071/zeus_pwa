@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-212631-3414",
+  "criado_em": "2026-12-29T21:26:31-03:00",
+  "criado_ts": 1798590391.8530393,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZRXUSDT #5 1798590391",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZRXUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ZRXUSDT (armar plano na zona atual): BUY CATIUSDT preco_demo 0.04209 zona 0.041916-0.042084 dist +0.01% | BUY 1000PEPEUSDT preco_demo 0.003",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZRXUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ZRXUSDT (armar plano na zona atual): BUY CATIUSDT preco_demo 0.04209 zona 0.041916-0.042084 dist +0.01% | BUY 1000PEPEUSDT preco_demo 0.0037829 zona 0.0037924-0.0038076 dist +0.25%",
+    "job_id": "PLANO-ZRXUSDT-1798590364",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798590391,
+    "seq": 5
+  },
+  "chave_decisao": "dedupe:nao_execucao:ZRXUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
