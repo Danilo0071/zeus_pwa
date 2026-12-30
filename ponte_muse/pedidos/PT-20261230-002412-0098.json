@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261230-002412-0098",
+  "criado_em": "2026-12-30T00:24:12-03:00",
+  "criado_ts": 1798601052.3079174,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao FILUSDT #35 1798601052",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, FILUSDT): Spread de FILUSDT em 0.162% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 5.0,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "preco": 0.4323,
+    "spread_pct": 0.16183100219628574,
+    "simbolo": "FILUSDT",
+    "lado": "BUY",
+    "gate": "spread",
+    "motivo": "Spread de FILUSDT em 0.162% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-FILUSDT-1798601033",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798601052,
+    "seq": 35
+  },
+  "chave_decisao": "dedupe:nao_execucao:FILUSDT:spread",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
