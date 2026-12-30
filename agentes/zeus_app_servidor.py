@@ -3447,6 +3447,10 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     t = (texto or "").strip()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None, "interaction_id": iid}
+    _calc = _calculadora_acao(t)
+    if _calc is not None:
+        _calc["interaction_id"] = iid
+        return _calc
     # v106: "entra no GitHub e busca X" = agente navegador no notebook
     # do Zeus, igual a Muse. Antes de memoria/LLM: rapido, sem o
     # classificador devolver github_sem_acao ("nao achei acao exata").
@@ -3968,6 +3972,25 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
             "final": False, "pedido": pid}
 
 
+def _calculadora_acao(texto):
+    """Conta/relogio/data internos (sem LLM/web) no app iPhone.
+    None = nao e conta nem relogio, fluxo normal segue."""
+    try:
+        from agentes.zeus_calculadora_relogio import interceptar as _zcalc
+    except Exception:
+        try:
+            from zeus_calculadora_relogio import interceptar as _zcalc
+        except Exception:
+            return None
+    try:
+        r = _zcalc(texto)
+    except Exception:
+        return None
+    if not r:
+        return None
+    return {"resposta": r, "acao": "calculadora", "fonte": "calculadora",
+            "aprendeu": False}
+
 def conversar(texto):
     """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
     Aprende: salva caminho/resposta pra proxima ser rapida sem web/LLM."""
@@ -3980,6 +4003,9 @@ def conversar(texto):
     _amb = _ambiguidade_acao(t)
     if _amb is not None:
         return {"resposta": _amb["resposta"], "fonte": "clarificacao", "aprendeu": False}
+    _calc = _calculadora_acao(t)
+    if _calc is not None:
+        return _calc
     _gh = github_acao(t)
     if _gh is not None:
         return {"resposta": _gh["resposta"], "fonte": "github", "aprendeu": False}
