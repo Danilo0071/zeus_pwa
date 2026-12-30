@@ -1,0 +1,39 @@
+name: apply-previa
+on:
+  push:
+    branches: [hefesto/previa-padrao]
+    paths: [.github/workflows/apply-previa.yml]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: hefesto/previa-padrao
+          fetch-depth: 0
+      - name: Apply previa padrao
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge --no-edit origin/main
+          echo ===ROTEIRO===; cat PUBLICAR-PROVAR.md 2>/dev/null || echo sem-roteiro
+          if [ -f patch-previa-padrao.diff ]; then git apply --stat patch-previa-padrao.diff; if git apply --check patch-previa-padrao.diff; then git apply patch-previa-padrao.diff; else patch -p1 --fuzz=3 --no-backup-if-mismatch < patch-previa-padrao.diff; fi; fi
+          if find . -name '*.rej' | grep .; then echo REJEICOES; exit 1; fi
+          git status --short
+          if git status --short | grep -E '(^| )app\.py$'; then echo APP_PY_TOCADO; exit 1; fi
+          echo ===PREVIEW===
+          find . -name 'preview.html' -not -path './.git/*' | head -20
+          grep -rln "respondTo" --include='*.html' --include='*.js' --include='*.swift' . 2>/dev/null | head -20 || true
+          python3 -m py_compile agentes/zeus_app_servidor.py
+          pip install -q pytest
+          for f in tests/test_*voz*.py tests/test_*frase*.py tests/test_*previa*.py tests/test_*preview*.py; do [ -f "$f" ] && python3 -m pytest "$f" -q; done
+          python3 -m pytest tests/test_zeus_toolcall.py tests/test_zeus_rodadas_internas.py -q
+          rm -f patch-previa-padrao.diff PUBLICAR-PROVAR.md .github/workflows/apply-previa.yml
+          git add -A; git status --short
+          git commit -m "previa: padrao Hefesto preview respondTo"
+          git pull --rebase origin hefesto/previa-padrao || true
+          git push origin HEAD:hefesto/previa-padrao
