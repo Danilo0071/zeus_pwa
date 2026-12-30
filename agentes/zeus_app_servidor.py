@@ -2577,7 +2577,7 @@ def _ordem_provedores(classe, tokens=999):
 
 
 def _prazo_classe_s(classe):
-    padrao = {"conversa": 30.0, "interpretacao": 30.0,
+    padrao = {"conversa": 25.0, "interpretacao": 25.0,
               "midia": 20.0, "codigo": 45.0, "tarefa": 45.0}.get(classe, 8.0)
     bruto = os.getenv("ZEUS_LLM_PRAZO_" + classe.upper() + "_S", "")
     try:
@@ -2590,7 +2590,9 @@ def _timeout_provedor_s(provedor, classe):
     if provedor == "venice":
         return 10.0
     if classe in ("conversa", "interpretacao"):
-        return {"nvidia": 25.0, "groq": 5.0, "gemini": 8.0}.get(provedor, 8.0)
+        # teto curto no principal: lento/falho cai pro proximo em
+        # tempo util, em vez de comer o prazo todo (30/12 20:17)
+        return {"nvidia": 12.0, "groq": 8.0, "gemini": 8.0}.get(provedor, 8.0)
     if classe in ("codigo", "tarefa"):
         return {"nvidia": 30.0, "groq": 10.0}.get(provedor, 10.0)
     return {"gemini": 15.0, "nvidia": 20.0}.get(provedor, 8.0)  # midia
@@ -3132,6 +3134,7 @@ def interpretar_sentido(texto, contexto=None):
         "Ferramentas disponiveis: " + json.dumps(_FERRAMENTAS_V83, ensure_ascii=False) + "\n"
         "Contexto: " + json.dumps(ctx, ensure_ascii=False)[:900] + "\n"
         "Frase do Danilo: " + t)
+    _interp_t0_local = time.monotonic()
     if time.time() < _LLM_FALHA_ATE[0]:
         local = _entendimento_local_v84(t, ctx)
         if local is not None:
@@ -3159,7 +3162,11 @@ def interpretar_sentido(texto, contexto=None):
             local["erro_llm"] = erro or "interpretacao invalida"
             return local
         # v87: sinais locais nao bastaram -> pensa com a NVIDIA (B2 antes)
-        v87 = _interpretacao_v87(t, ctx)
+        # 30/12 20:17: se a 1a interpretacao ja comeu o prazo, nao
+        # empilha segunda cadeia LLM+busca (era o 1min pra falhar);
+        # erro honesto rapido pelo caminho local/clarificacao abaixo.
+        v87 = (_interpretacao_v87(t, ctx)
+               if time.monotonic() - _interp_t0_local < 15 else None)
         if v87 is not None:
             v87["erro_llm"] = erro or "interpretacao invalida"
             return v87
@@ -3678,9 +3685,16 @@ def _llm_fn_toolcall(mensagens, ferramentas):
     prompt = chr(10).join(str(m.get('role')) + ': ' + str(m.get('content')) for m in mensagens)
     prompt += chr(10) * 2 + 'Ferramentas disponiveis (descricao por situacao):' + chr(10) + chr(10).join(nomes)
     prompt += chr(10) * 2 + 'Conversa longa, opiniao ou interpretacao: desenvolva o raciocinio com profundidade, use o historico e resolva isso/aquilo/ele/ela pelo contexto. Pergunta basica estavel: responda direto, sem ferramenta. Busca so para fato atual ou incerto, executada escondido. Responda SOMENTE JSON: {"content": "resposta final"} ou {"tool": "nome", "args": {...}} se precisar de ferramenta para provar. Nunca invente.'
+    resp = ''
     try:
         _m = _maestro(); _nivel = _m['classificar'](prompt[-500:]); _cache = _m['contador'].cache_get(prompt[-200:])
-                
+        # 30/12 20:17: resp nunca era atribuido (NameError -> content
+        # vazio -> caia na interpretacao lenta de 40s+). Chama o
+        # roteador real: Nemotron principal com teto curto e fallback
+        # Groq/Gemini dentro do prazo da conversa.
+        resp, _erro_tc = _llm_diag(
+            [{'role': 'system', 'content': prompt}], tokens=900,
+            classe='conversa')
         _m['contador'].registrar('conversa', max(1, len(prompt) // 4))
         if resp:
             _m['contador'].cache_set(prompt[-200:], str(resp))
