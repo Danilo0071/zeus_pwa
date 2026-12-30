@@ -35,7 +35,7 @@ def test_nemotron_pendurado_cai_pra_groq_visivel(monkeypatch):
     calls = []
 
     def fake(provedor, mensagens, tokens, temperatura,
-             json_mode=False, timeout=10):
+             json_mode=False, timeout=10, classe=None):
         calls.append(provedor)
         if provedor == "nvidia":
             time.sleep(5)  # pendurado tipo 29/12

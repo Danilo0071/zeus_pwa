@@ -1750,7 +1750,7 @@ def _stt_timeout_s():
 _stt_prazo_s = _stt_timeout_s
 
 def _entendimento_timeout_s():
-    return _env_float_seg("ZEUS_ENTENDIMENTO_TIMEOUT_S", 12.0, aliases=("ZEUS_ENTENDIMENTO_PRAZO_S","ZEUS_CONVERSA_TIMEOUT_S","ZEUS_CONVERSA_PRAZO_S","ENTENDIMENTO_TIMEOUT_S","CONVERSA_TIMEOUT_S"))
+    return _env_float_seg("ZEUS_ENTENDIMENTO_TIMEOUT_S", 40.0, aliases=("ZEUS_ENTENDIMENTO_PRAZO_S","ZEUS_CONVERSA_TIMEOUT_S","ZEUS_CONVERSA_PRAZO_S","ENTENDIMENTO_TIMEOUT_S","CONVERSA_TIMEOUT_S"))
 
 _entendimento_prazo_s = _entendimento_timeout_s
 
@@ -2433,7 +2433,7 @@ def _modelo_do_provedor_app(provedor, classe=None):
             "nvidia": os.getenv("NVIDIA_MODEL", "").strip()
                       or "nvidia/nemotron-3-ultra-550b-a55b",
             "gemini": os.getenv("GEMINI_MODEL", "").strip()
-                      or "gemini-2.0-flash",
+                      or "gemini-2.5-flash",
             "groq": os.getenv("GROQ_MODEL", "").strip()
                     or "llama-3.3-70b-versatile",
             "heretic": os.getenv("ZEUS_HERETIC_MODEL", "").strip()
@@ -2557,11 +2557,11 @@ def _classe_llm(prompt, classe=None):
 
 
 def _ordem_provedores(classe):
-    ordem = {"conversa": ["groq", "gemini", "nvidia"],
-             "interpretacao": ["groq", "gemini", "nvidia"],
+    ordem = {"conversa": ["nvidia", "groq", "gemini"],
+             "interpretacao": ["nvidia", "groq", "gemini"],
              "codigo": ["nvidia", "groq", "gemini"],
-             "midia": ["gemini", "groq", "nvidia"]}.get(
-                 classe, ["groq", "gemini", "nvidia"])
+             "midia": ["gemini", "nvidia", "groq"]}.get(
+                 classe, ["nvidia", "groq", "gemini"])
     if (_sem_filtro_app()
             and os.getenv("VENICE_API_KEY", "").strip()):
         ordem.append("venice")
@@ -2571,8 +2571,8 @@ def _ordem_provedores(classe):
 
 
 def _prazo_classe_s(classe):
-    padrao = {"conversa": 6.0, "interpretacao": 6.0,
-              "midia": 15.0, "codigo": 45.0}.get(classe, 8.0)
+    padrao = {"conversa": 30.0, "interpretacao": 30.0,
+              "midia": 20.0, "codigo": 45.0}.get(classe, 8.0)
     bruto = os.getenv("ZEUS_LLM_PRAZO_" + classe.upper() + "_S", "")
     try:
         return max(0.5, min(120.0, float(bruto))) if bruto else padrao
@@ -2584,10 +2584,10 @@ def _timeout_provedor_s(provedor, classe):
     if provedor == "venice":
         return 10.0
     if classe in ("conversa", "interpretacao"):
-        return {"groq": 2.5, "gemini": 3.0}.get(provedor, 4.0)
+        return {"nvidia": 25.0, "groq": 5.0, "gemini": 8.0}.get(provedor, 8.0)
     if classe == "codigo":
         return {"nvidia": 30.0, "groq": 10.0}.get(provedor, 10.0)
-    return 8.0  # midia
+    return {"gemini": 15.0, "nvidia": 20.0}.get(provedor, 8.0)  # midia
 
 
 def _llm_diag(prompt, tokens=120, classe=None, meta=None):
@@ -2642,8 +2642,9 @@ def _llm_diag(prompt, tokens=120, classe=None, meta=None):
                 erros.append("prazo total estourado")
                 continue
             timeout = _timeout_provedor_s(provedor, classe)
-            if restante < timeout:
-                timeout = restante
+            # reserva tempo p/ fallback: Nemotron nao come o prazo todo
+            teto = restante if provedor == ordem[-1] else (restante * 0.75 if restante < 10 else restante - 5.0)
+            timeout = min(timeout, teto)
             if timeout < 0.05:
                 timeout = 0.05
         _pool = _LLM_POOL(max_workers=1)
@@ -2672,7 +2673,7 @@ def _llm_diag(prompt, tokens=120, classe=None, meta=None):
                             total_ms=int((time.monotonic() - inicio)
                                          * 1000),
                             erros=list(erros))
-            return texto[:limite], ""
+            return texto[:limite], (("fallback visivel: " + "; ".join(erros) + " -> " + provedor) if erros else "")
         erros.append(erro)
     erro = "; ".join(x for x in erros if x)
     print("llm falhou: classe=%s %s" % (classe, erro), flush=True)
@@ -3380,7 +3381,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     # 1-5 frases faladas nao precisam de 900 tokens: teto menor =
     # menos cauda de geracao. Meta loga provedor/modelo/ms.
     _meta = {}
-    bruto, erro = _llm_diag(mensagens, tokens=350, classe="conversa",
+    bruto, erro = _llm_diag(mensagens, tokens=600, classe="conversa",
                             meta=_meta)
     print("conversa llm: provedor=%s modelo=%s ms=%s"
           % (_meta.get("provedor"), _meta.get("modelo"),

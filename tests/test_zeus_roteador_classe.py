@@ -26,15 +26,15 @@ def test_classe_conversa_codigo_midia():
     assert srv._classe_llm("descreve a foto que te mandei") == "midia"
 
 
-def test_conversa_groq_primeiro_com_meta(monkeypatch):
-    chamadas = _mock(monkeypatch, {"groq": ("To bem, Danilo.", "")})
+def test_conversa_nemotron_primeiro_com_meta(monkeypatch):
+    chamadas = _mock(monkeypatch, {"nvidia": ("To bem, Danilo.", "")})
     meta = {}
     texto, erro = srv._llm_diag("como voce ta?", tokens=350,
                                 classe="conversa", meta=meta)
     assert texto and not erro
-    assert chamadas[0][0] == "groq" and chamadas[0][2] <= 2.5
-    assert meta["provedor"] == "groq"
-    assert meta["modelo"] == "llama-3.1-8b-instant"
+    assert chamadas[0][0] == "nvidia" and chamadas[0][2] >= 20
+    assert meta["provedor"] == "nvidia"
+    assert meta["modelo"] == "nvidia/nemotron-3-ultra-550b-a55b"
     assert meta["classe"] == "conversa" and meta["ms"] >= 0
 
 

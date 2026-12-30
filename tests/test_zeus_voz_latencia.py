@@ -71,7 +71,7 @@ class _ComServidor(unittest.TestCase):
                      "_entendimento_timeout_s"):
             self._antes[nome] = getattr(srv, nome)
 
-        def llm_lenta(_prompt, tokens=120):
+        def llm_lenta(_prompt, tokens=120, classe=None, meta=None):
             time.sleep(LLM_LENTA_S)
             return json.dumps(INTERPRETACAO_CONVERSA), ""
 
