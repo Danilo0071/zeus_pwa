@@ -1,0 +1,23 @@
+{
+  "id": "ZC-20261229-211407-A01B",
+  "tipo": "tarefa_navegador",
+  "consulta": "zeus_pwa e me traz os links",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2026-12-30T00:14:30.222909+00:00",
+  "status": "aguardando_autorizacao",
+  "parada": {
+    "tipo": "login",
+    "motivo": "site pede login/autorização"
+  },
+  "url_final": "https://github.com/",
+  "titulo": "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+  "passos_feitos": [
+    "abriu https://github.com"
+  ],
+  "cartao": {
+    "tipo": "login",
+    "tela": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+    "instrucao": "Danilo: abre a tela do computador, autoriza/faz login aí; a sessão fica salva no Zeus e ele continua sozinho depois."
+  },
+  "resumo": "Parei em login (https://github.com/). Preciso da sua autorização na tela do computador."
+}
