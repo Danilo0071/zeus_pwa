@@ -28,9 +28,12 @@ def cand(par="ENAUSDT", lado="BUY", preco=100.0, score=3, vol=1.4,
 
 
 def plano(par="ENAUSDT", zmin=90.0, zmax=91.0, expira=None):
+    # origem auto: estes testes cobrem o auto-replanejo/auto-arme; plano
+    # manual (sem origem) tem prova propria em test_plano_manual_nao_recenter.
     return {"par": par, "lado": "BUY", "zona_min": zmin, "zona_max": zmax,
             "stop_pct": 1.2, "tp_pct": 3.0, "margem_max_pct": 20,
-            "vol_min": 0.85, "expira_em": expira, "motivo": "velho"}
+            "vol_min": 0.85, "expira_em": expira, "motivo": "velho",
+            "origem": "auto"}
 
 
 class TestCandidatoParaPlano(unittest.TestCase):
@@ -48,8 +51,12 @@ class TestCandidatoParaPlano(unittest.TestCase):
         self.assertGreaterEqual(rr, 1.8)
 
     def test_gates_fail_closed(self):
+        # Danilo 21/12: score>=2 revertido; score +1 com direcao passa.
+        p1, motivo1 = pe.candidato_para_plano(cand(score=1), AGORA)
+        self.assertIsNotNone(p1, motivo1)
+        self.assertEqual(p1["lado"], "BUY")
         casos = [
-            (cand(score=1), "score"), (cand(score=-3), "score"),
+            (cand(score=-3), "score"),
             (cand(vol=0.5), "volume"), (cand(rr_tp=1.5), "RR"),
             (cand(funding=0.06), "funding adverso"),
             (cand(funding=-0.20), "funding extremo"),
@@ -67,7 +74,9 @@ class TestReconciliar(unittest.TestCase):
         finais, acoes = pe.reconciliar_planos(
             [plano()], [cand(preco=100.0)], precos={"ENAUSDT": 100.0},
             vagas_livres=1, agora_ts=AGORA)
-        self.assertEqual([a["acao"] for a in acoes], ["replanejado"])
+        self.assertEqual([a["acao"] for a in acoes
+                          if a["acao"] != "caca_a_mais_sem_setup"],
+                         ["replanejado"])
         self.assertTrue(finais[0]["zona_min"] <= 100.0 <= finais[0]["zona_max"])
         self.assertEqual(finais[0]["origem"], "auto_replanejado")
         self.assertEqual(len(pe.carregar_planos_exec(
@@ -79,7 +88,10 @@ class TestReconciliar(unittest.TestCase):
             [perto], [cand()], precos={"ENAUSDT": 100.0},
             vagas_livres=1, agora_ts=AGORA)
         self.assertEqual(finais, [perto])
-        self.assertEqual(acoes, [])
+        self.assertNotIn("replanejado", [a["acao"] for a in acoes])
+        self.assertNotIn("auto_armado", [a["acao"] for a in acoes])
+        self.assertEqual([a["acao"] for a in acoes],
+                         ["caca_a_mais_sem_setup"])
 
     def test_vencido_com_fresco_replaneja_sem_fresco_sai_com_acao(self):
         venc = (datetime.fromtimestamp(AGORA, timezone.utc)
@@ -167,12 +179,15 @@ class TestVarreduraIntegracao(unittest.TestCase):
                          "margem_max_pct": 20}], abertos=[])
         finally:
             vigia.buscar_universo_24h, vigia.analisar_par = orig_u, orig_a
-        self.assertEqual([a["acao"] for a in r["acoes_auto"]],
-                         ["replanejado", "auto_armado"])
-        self.assertEqual([p["par"] for p in r["planos_finais_auto"]],
-                         ["ENAUSDT", "ARBUSDT"])  # 2 vagas cobertas
+        # Rollback 15/12 (test_rollback_1512): auto-arme/auto-replanejo
+        # desligados no vigia; candidato vira sugestao, nunca plano sozinho.
+        acoes_tipos = [a["acao"] for a in r["acoes_auto"]]
+        self.assertEqual(acoes_tipos[0], "auto_desligado_rollback_1512")
+        self.assertNotIn("replanejado", acoes_tipos)
+        self.assertNotIn("auto_armado", acoes_tipos)
+        self.assertEqual(r["planos_finais_auto"], [])
         self.assertEqual(len(pe.carregar_planos_exec(
-            {"planos": r["planos_finais_auto"]}, AGORA)), 2)
+            {"planos": r["planos_finais_auto"]}, AGORA)), 0)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

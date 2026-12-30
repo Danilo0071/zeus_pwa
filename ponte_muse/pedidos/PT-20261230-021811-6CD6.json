@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261230-021811-6CD6",
+  "criado_em": "2026-12-30T02:18:11-03:00",
+  "criado_ts": 1798607891.719734,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial FILUSDT #78 1798607891",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, FILUSDT): ",
+  "dados": {
+    "simbolo": "FILUSDT",
+    "qtd_executado": 363.8,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 5.6883643841204,
+    "fracao_restante": 0.5000687096330906,
+    "stop_usdt": 1.88907755998351,
+    "evento": "parcial",
+    "ts": 1798607891,
+    "seq": 78
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

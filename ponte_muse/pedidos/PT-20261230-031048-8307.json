@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-031048-8307",
+  "criado_em": "2026-12-30T03:10:48-03:00",
+  "criado_ts": 1798611048.436316,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao FOGOUSDT #96 1798611048",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, FOGOUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: FOGOUSDT,COLLECTUSDT,FILUSDT (armar plano na zona atual): SELL AKEUSDT preco_demo 0.0003842 zona 0.0003992-0.0004008 dist +3.90%",
+  "dados": {
+    "preco": null,
+    "simbolo": "FOGOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: FOGOUSDT,COLLECTUSDT,FILUSDT (armar plano na zona atual): SELL AKEUSDT preco_demo 0.0003842 zona 0.0003992-0.0004008 dist +3.90%",
+    "job_id": "PLANO-FOGOUSDT-1798611040",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798611048,
+    "seq": 96
+  },
+  "chave_decisao": "dedupe:nao_execucao:FOGOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}

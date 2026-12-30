@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261230-061141-C640",
+  "criado_em": "2026-12-30T06:11:41-03:00",
+  "criado_ts": 1798621901.996568,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega MAGICUSDT #159 1798621901",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, MAGICUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "MAGICUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 5.632807,
+    "trava_stop_usdt": 4.17038,
+    "pnl_marcado_liquido_posicao_usdt": 4.167746870686,
+    "buffer_entrega_usdt": 0.12474,
+    "devolucao_pico_usdt": 1.465061,
+    "divergencia_trava_usdt": -0.002633,
+    "degrau": 1,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798621901,
+    "seq": 159
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

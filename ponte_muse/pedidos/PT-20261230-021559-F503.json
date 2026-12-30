@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261230-021559-F503",
+  "criado_em": "2026-12-30T02:15:59-03:00",
+  "criado_ts": 1798607759.3081255,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada FILUSDT #76 1798607759",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, FILUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "FILUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 5.1347687225396,
+    "stop_usdt": 3.777636,
+    "r_usdt": 3.777636,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 5.134769,
+    "evento": "escada",
+    "ts": 1798607759,
+    "seq": 76
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

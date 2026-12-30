@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-014508-3DCF",
+  "criado_em": "2026-12-30T01:45:08-03:00",
+  "criado_ts": 1798605908.5836782,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao COLLECTUSDT #70 1798605908",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, COLLECTUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL FOGOUSDT preco_demo 0.00128 zona 0.0012974-0.0013026 dist +1.36%",
+  "dados": {
+    "preco": null,
+    "simbolo": "COLLECTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL FOGOUSDT preco_demo 0.00128 zona 0.0012974-0.0013026 dist +1.36%",
+    "job_id": "PLANO-COLLECTUSDT-1798605895",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798605908,
+    "seq": 70
+  },
+  "chave_decisao": "dedupe:nao_execucao:COLLECTUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}

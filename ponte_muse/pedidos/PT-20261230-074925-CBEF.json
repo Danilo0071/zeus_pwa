@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-074925-CBEF",
+  "criado_em": "2026-12-30T07:49:25-03:00",
+  "criado_ts": 1798627765.905966,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao WLDUSDT #187 1798627765",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, WLDUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: BUY WLDUSDT preco_demo 0.2532 zona 0.251197-0.252203 dist +0.40% | SELL KMNOUSDT preco_demo 0.01769 zona 0.0175648-0.0176352 dist +0.31% | SELL FOGOUSDT pre",
+  "dados": {
+    "preco": null,
+    "simbolo": "WLDUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: BUY WLDUSDT preco_demo 0.2532 zona 0.251197-0.252203 dist +0.40% | SELL KMNOUSDT preco_demo 0.01769 zona 0.0175648-0.0176352 dist +0.31% | SELL FOGOUSDT preco_demo 0.00124 zona 0.0011976-0.0012024 dist +3.13%",
+    "job_id": "PLANO-WLDUSDT-1798627743",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798627765,
+    "seq": 187
+  },
+  "chave_decisao": "dedupe:nao_execucao:WLDUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}

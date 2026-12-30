@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-070644-7EEE",
+  "criado_em": "2026-12-30T07:06:44-03:00",
+  "criado_ts": 1798625204.065706,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DIAUSDT #175 1798625204",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DIAUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DIAUSDT (armar plano na zona atual): SELL HYPEUSDT preco_demo 64.68 zona 64.9239-65.1841 dist +0.38% | BUY WLDUSDT preco_demo 0.2525 zona 0",
+  "dados": {
+    "preco": null,
+    "simbolo": "DIAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DIAUSDT (armar plano na zona atual): SELL HYPEUSDT preco_demo 64.68 zona 64.9239-65.1841 dist +0.38% | BUY WLDUSDT preco_demo 0.2525 zona 0.251197-0.252203 dist +0.12% | SELL KMNOUSDT preco_demo 0.01726 zona 0.0175648-0.0176352 dist +1.77%",
+    "job_id": "PLANO-DIAUSDT-1798625172",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798625204,
+    "seq": 175
+  },
+  "chave_decisao": "dedupe:nao_execucao:DIAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}

@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261230-061148-AC3E",
+  "criado_em": "2026-12-30T06:11:48-03:00",
+  "criado_ts": 1798621908.9775248,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida MAGICUSDT #160 1798621908",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, MAGICUSDT): STEP_TRAILING_TP — degrau 1 travado em +4.17 USDT líquidos (pnl líquido +4.1677, pico +5.6328, buffer entrega 0.1247)",
+  "dados": {
+    "simbolo": "MAGICUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +4.17 USDT líquidos (pnl líquido +4.1677, pico +5.6328, buffer entrega 0.1247)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 4.167746870686,
+    "preco_saida": 0.07764235,
+    "qtd": 3213.2,
+    "evento": "saida",
+    "ts": 1798621908,
+    "seq": 160
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

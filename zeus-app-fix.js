@@ -444,7 +444,7 @@
     if(cacheTts[chave])return Promise.resolve(cacheTts[chave]);
     function tentativa(){
       var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
-      var timerCtrl=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},30000):null; /* v67 servidor pode levar fila+3 tentativas; 20s abortava fala boa */
+      var timerCtrl=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},prioridade?9000:30000):null; /* v107 prioritario: servidor tem prazo 6s; abortar aos 9s e repetir acerta o cache dele. Normal segue 30s (fila+3 tentativas) */
       return fetch(url()+'/tts',{method:'POST',
         headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
           'X-Zeus-Interaction-Id':zeusInteractionId()},
@@ -489,8 +489,15 @@
     return prom;
   }
   window.__zeusFixBaixarTts=baixarTtsGlobal;
-  /* v105 aquece Edge/cache ao abrir: 1a fala nao paga conexao fria */
-  setTimeout(function(){try{if(pareado())baixarTtsGlobal('Já te respondo.',false,true).catch(function(){});}catch(e){}},1200);
+  /* v107 aquece o ACK EXATO do servidor ('Ja te respondo.', sem
+     acento): a v105 aquecia 'Já te respondo.' e o cache (cliente e
+     servidor) nunca acertava a fala real -- medido 30/12: ACK frio
+     1,00s, ACK em cache 0,00s. Com o texto igual, o primeiro som da
+     cadeia longa sai do cache na hora. */
+  var FRASE_ACK_VOZ='Ja te respondo.';
+  function aquecerAckVoz(){try{if(pareado()&&!cacheTts['N:'+FRASE_ACK_VOZ])baixarTtsGlobal(FRASE_ACK_VOZ,false,true).catch(function(){});}catch(e){}}
+  setTimeout(aquecerAckVoz,300);
+  seguro('ack-reaquecer',function(){document.addEventListener('visibilitychange',function(){if(!document.hidden)aquecerAckVoz();});});
   function falandoAudivel(){
     var a=document.getElementById('vozPlayer');
     if(a&&!a.paused&&!a.ended&&a.currentTime>0)return true;
@@ -968,13 +975,16 @@
            alem das 3 tentativas do baixarTtsGlobal; 403 nao repete.
            So depois disso e falha de vez, sem pular o pedaco. */
         atual.__retryPedaco=(atual.__retryPedaco||0)+1;
-        if((!e||e.status!==403)&&atual.__retryPedaco<=8&&minhaGeracao===geracaoTts){
-          /* v75: insiste no MESMO pedaco ate tocar (8 rodadas,
-             espera curta crescente). Desistir na 2a e parar a fila
-             era a leitura que nao termina. */
+        if((!e||e.status!==403)&&atual.__retryPedaco<=(atual.__primeiro?2:8)&&minhaGeracao===geracaoTts){
+          /* v75: insiste no MESMO pedaco ate tocar. v107: no PRIMEIRO
+             pedaco a insistencia e curta (2 rodadas, espera <=1,8s):
+             8 rodadas x retry do cliente x 3 tentativas do servidor
+             era o silencio de quase 1min/>2min relatado. Falha do 1o
+             som vira aviso honesto rapido; pedacos seguintes (com o
+             anterior tocando) seguem insistindo 8x pra ler tudo. */
           telemetria('tts_retry_pedaco',String(atual.__retryPedaco));
           setTimeout(function(){if(minhaGeracao===geracaoTts&&!avancou)tentarServidor();},
-            Math.min(1200*atual.__retryPedaco,6000));
+            atual.__primeiro?Math.min(600*atual.__retryPedaco,1800):Math.min(1200*atual.__retryPedaco,6000));
           return;
         }
         telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
@@ -2022,7 +2032,19 @@
         registrarTroca('zeus',honesto);
         bolha('zeus',honesto); falarJarvis(honesto); status('te esperando');
       }
+      /* v107 primeiro som sem esperar o prazo do servidor (1,2s) +
+         RTT: se em 800ms a resposta nao voltou e o ACK ja esta em
+         cache, fala o ACK agora; a resposta completa enfileira
+         atras dele. O ACK do servidor (final=false) depois cai no
+         dedupe do tocarTts (mesmo texto) e nao repete. Sem cache,
+         nao fala nada aqui: sintetizar competiria com a conversa. */
+      var ackTimerV107=setTimeout(function(){
+        try{var ackCache=cacheTts['N:'+FRASE_ACK_VOZ];
+          if(ackCache&&ackCache.size&&audioLiberado&&!tocandoTts&&!falandoAudivel()){
+            telemetria('voz_ack_cliente_cache'); falarJarvis(FRASE_ACK_VOZ);}}catch(e){}
+      },800);
       conversaServidor(texto,9000).then(function(r){
+        clearTimeout(ackTimerV107);
         if(r&&r.resposta&&r.final!==false){
           entregar(r);
         }else if(r&&r.final===false&&r.pedido){
@@ -2787,7 +2809,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=106; /* v106 navegador natural no app */
+  var ZEUS_FIX_VERSAO=107; /* v107 primeiro som: ACK em cache + cauda de retry limitada */
   /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
      que e o mesmo do bot (agentes/zeus_entendimento.py). */
   var ZEUS_ENT_VERSAO='v85-entendimento';

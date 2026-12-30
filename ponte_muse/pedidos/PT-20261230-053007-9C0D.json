@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-053007-9C0D",
+  "criado_em": "2026-12-30T05:30:07-03:00",
+  "criado_ts": 1798619407.5030453,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HYPEUSDT #147 1798619407",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HYPEUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL HYPEUSDT preco_demo 64.643 zona 65.1265-65.3875 dist +0.75%",
+  "dados": {
+    "preco": null,
+    "simbolo": "HYPEUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL HYPEUSDT preco_demo 64.643 zona 65.1265-65.3875 dist +0.75%",
+    "job_id": "PLANO-HYPEUSDT-1798619399",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798619407,
+    "seq": 147
+  },
+  "chave_decisao": "dedupe:nao_execucao:HYPEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}

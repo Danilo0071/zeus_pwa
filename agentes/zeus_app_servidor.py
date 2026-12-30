@@ -1526,7 +1526,14 @@ def sintetizar_jarvis(texto, bravo=False, prioridade=False, interaction_id=None)
     iid = interaction_id or _nova_interaction_id()
     t0 = time.monotonic()
     # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
-    chave_tts = hashlib.sha256(("v67-antonio|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
+    # v107: chave normalizada (sem acento/caixa): o aquecimento do app
+    # ('Já te respondo.') e o ACK do servidor ('Ja te respondo.') sao a
+    # MESMA fala; antes cada um sintetizava do zero (~1,0s medido) e o
+    # primeiro som pagava a sintese inteira em vez de sair do cache.
+    import unicodedata as _ud
+    _norm = "".join(c for c in _ud.normalize("NFKD", (texto or "").strip().lower())
+                    if not _ud.combining(c))
+    chave_tts = hashlib.sha256(("v67-antonio|" + ("bravo|" if bravo else "") + _norm).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
         _voz_log_etapa(iid, "tts_cache", int((time.monotonic() - t0) * 1000), "cache")
         return _TTS_CACHE[chave_tts]
@@ -1579,7 +1586,13 @@ def sintetizar_jarvis(texto, bravo=False, prioridade=False, interaction_id=None)
 # exato de cada tentativa. Audio gerado entra no cache mesmo se o
 # cliente ja tiver desistido da primeira chamada: o retry dele acerta
 # o cache e fala.
-_TTS_SEMAFORO = threading.Semaphore(2)
+# v107: total segue 2 sinteses simultaneas (rajada derruba o servico
+# gratis, licao v67), mas 1 vaga e RESERVADA ao primeiro pedaco
+# (prioridade): antes o primeiro som esperava atras de prefetch/
+# aquecimento no mesmo semaforo (medido: 1,47s com 2 normais em voo
+# contra ~0,95s livre). Prefetch e especulativo; primeiro som nao.
+_TTS_SEMAFORO = threading.Semaphore(1)
+_TTS_SEMAFORO_PRIORIDADE = threading.Semaphore(1)
 VOZ_FALLBACK = "pt-BR-AntonioNeural"  # mesma voz: retry sem trocar timbre
 
 # v67 (502 no aparelho 20/12 13:11, v66): o player nem foi alcancado;
@@ -1643,19 +1656,27 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False,
     # v104: pedaco curto sintetiza em ~1-5s no servico gratis. 6s + 1s/40
     # chars cobre a cauda SEM deixar o usuario esperando 8s por tentativa,
     # e um prazo total de 20s impede a fila de tentativas de virar 30s+.
-    timeout_s = (4.0 if prioridade else 6.0) + len(limpo) / 40.0  # v105 prioritario falha rapido e repete
-    prazo_total = time.monotonic() + _env_float_seg("ZEUS_TTS_PRAZO_S", 20.0, minimo=1.0, maximo=30.0)
+    # v107 medido 30/12 (Antonio pitch -10Hz rate -8%): 1o byte
+    # 0,71-0,84s, MP3 inteiro de pedaco curto 0,85-1,05s. Streaming
+    # ate o player economizaria so 0,14-0,24s no 1o pedaco e o
+    # WKWebView nao toca blob parcial: nao vale o risco. O que soma
+    # segundos e a CAUDA de retry (timeout 4,4s x 3 + cooldown +
+    # retry do cliente x rodadas do pedaco = minutos de silencio).
+    # Prioritario: timeout 2,5s, 2 tentativas, prazo total 6s.
+    timeout_s = (2.5 if prioridade else 6.0) + len(limpo) / 40.0
+    prazo_total = time.monotonic() + (6.0 if prioridade else
+        _env_float_seg("ZEUS_TTS_PRAZO_S", 20.0, minimo=1.0, maximo=30.0))
     ultimo_erro = None
-    for tentativa in (1, 2, 3):
+    for tentativa in ((1, 2) if prioridade else (1, 2, 3)):
         if time.monotonic() >= prazo_total:
             print("[zeus-app] tts prazo total estourado chars=%d" % len(limpo), flush=True)
             break
         _fila_t0 = time.monotonic()
-        _tts_esperar_vez(prioridade and tentativa == 1)
+        _tts_esperar_vez(prioridade)  # v107: retry do 1o pedaco nao paga espacamento/cooldown
         _voz_log_etapa(iid, "tts_fila", int((time.monotonic() - _fila_t0) * 1000), "ok")
         t0 = time.monotonic()
         try:
-            with _TTS_SEMAFORO:
+            with (_TTS_SEMAFORO_PRIORIDADE if prioridade else _TTS_SEMAFORO):
                 audio = asyncio.run(asyncio.wait_for(_gerar(VOZ_FALLBACK if VOZ_JARVIS == "pt-BR-AntonioNeural" else VOZ_JARVIS),
                                                      timeout=timeout_s))
             if not audio:
@@ -2511,11 +2532,21 @@ def _llm_diag(prompt, tokens=120):
     if _heretic_ligado():
         ordem.append("heretic")
     erros = []
+    _ausentes = []
     inicio = time.monotonic()
     prazo = _llm_prazo_total_s()
     from concurrent.futures import (ThreadPoolExecutor as _LLM_POOL,
                                     TimeoutError as _LLM_TIMEOUT)
+    # Se ha chave configurada, pula provedor sem chave (nao gasta slot do
+    # prazo total com 'chave ausente'). Sem nenhuma chave, tenta a ordem
+    # completa como antes (adaptador/mock pode injetar a chave).
+    _tem_chave_gratuita = any(_chave_do_provedor_app(p)
+                              for p in ordem if p != "heretic")
     for provedor in ordem:
+        if (provedor != "heretic" and _tem_chave_gratuita
+                and not _chave_do_provedor_app(provedor)):
+            _ausentes.append("chave ausente em " + provedor)
+            continue
         decorrido = time.monotonic() - inicio
         restante = prazo - decorrido
         if provedor == "heretic":
@@ -2534,7 +2565,7 @@ def _llm_diag(prompt, tokens=120):
                 continue
             # timeout por provedor: gratuitos com fallback < 10s;
             # Venice (pago, opt-in) mantem 10s.
-            timeout_provedor = 10 if provedor == "venice" else 6
+            timeout_provedor = 10 if provedor == "venice" else 3
             timeout = timeout_provedor
             if restante < timeout:
                 timeout = restante
@@ -2555,9 +2586,13 @@ def _llm_diag(prompt, tokens=120):
         _pool.shutdown(wait=False)
         if texto:
             print("llm respondeu:", provedor, flush=True)
+            if erros:
+                return texto[:limite], ("fallback visivel: "
+                                        + "; ".join(x for x in erros if x)
+                                        + " -> " + provedor)
             return texto[:limite], ""
         erros.append(erro)
-    erro = "; ".join(x for x in erros if x)
+    erro = "; ".join(x for x in erros if x) or "; ".join(_ausentes)
     print("llm falhou:", erro, flush=True)
     return "", erro
 
@@ -2939,12 +2974,35 @@ def _entendimento_local_v84(texto, contexto=None):
     return _mk(melhor, min(0.95, 0.62 + nota * 0.06), ent)
 
 
+def _resposta_rede_autorizada(texto):
+    """Rota deterministica p/ teste autorizado da propria rede (nmap),
+    sem LLM. Reusa o roteador do chat do app (zeus_acoes._rotear)."""
+    try:
+        import zeus_acoes as _za
+        r = _za._rotear((texto or "").strip())
+    except Exception:
+        return ""
+    if isinstance(r, str) and "teste autorizado" in r and "nmap" in r:
+        return r
+    return ""
+
+
 def interpretar_sentido(texto, contexto=None):
     """LLM existente (Gemini->Groq, sem gasto novo) devolve JSON
     estruturado; validacao dura aqui. Falha = clarificacao honesta,
     nunca chute de ferramenta."""
     t = (texto or "").strip()
     ctx = contexto if isinstance(contexto, dict) else {}
+    _ra = _resposta_rede_autorizada(t)
+    if _ra:
+        return {"intencao": "busca", "confianca": 1.0,
+                "entidades": {"consulta": t},
+                "plano": [{"ferramenta": "busca", "objetivo": ""}],
+                "pergunta": "", "opcoes": [],
+                "resposta_conversa": "",
+                "resposta_pronta": _ra,
+                "fonte": "rede_autorizada",
+                "fonte_entendimento": "rede_autorizada"}
     hoje = _agora_sp().strftime("%Y-%m-%d (%A)")
     prompt = (
         "Voce e o interpretador de sentido do Zeus, agente do Danilo "
@@ -3426,6 +3484,10 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     t = (texto or "").strip()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None, "interaction_id": iid}
+    _calc = _calculadora_acao(t)
+    if _calc is not None:
+        _calc["interaction_id"] = iid
+        return _calc
     # v106: "entra no GitHub e busca X" = agente navegador no notebook
     # do Zeus, igual a Muse. Antes de memoria/LLM: rapido, sem o
     # classificador devolver github_sem_acao ("nao achei acao exata").
@@ -3475,8 +3537,11 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     # v87b: achado da busca ja respondido (queda quando nenhuma LLM
     # respondeu). Nao repete a busca nem inventa ferramenta.
     if interp.get("resposta_pronta"):
-        return dict(base, resposta=interp["resposta_pronta"], acao="busca",
-                    fonte="busca",
+        _fonte_pronta = interp.get("fonte") or "busca"
+        return dict(base, resposta=interp["resposta_pronta"],
+                    acao=("rede_autorizada" if _fonte_pronta == "rede_autorizada"
+                          else "busca"),
+                    fonte=_fonte_pronta,
                     proveniencia=interp.get("proveniencia") or "answer_only",
                     fonte_factual=interp.get("fonte_factual") or "",
                     url=interp.get("url") or "")
@@ -4020,6 +4085,25 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
             "final": False, "pedido": pid}
 
 
+def _calculadora_acao(texto):
+    """Conta/relogio/data internos (sem LLM/web) no app iPhone.
+    None = nao e conta nem relogio, fluxo normal segue."""
+    try:
+        from agentes.zeus_calculadora_relogio import interceptar as _zcalc
+    except Exception:
+        try:
+            from zeus_calculadora_relogio import interceptar as _zcalc
+        except Exception:
+            return None
+    try:
+        r = _zcalc(texto)
+    except Exception:
+        return None
+    if not r:
+        return None
+    return {"resposta": r, "acao": "calculadora", "fonte": "calculadora",
+            "aprendeu": False}
+
 def conversar(texto):
     """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
     Aprende: salva caminho/resposta pra proxima ser rapida sem web/LLM."""
@@ -4029,9 +4113,15 @@ def conversar(texto):
     _id = _identidade_acao(t)
     if _id is not None:
         return {"resposta": _id["resposta"], "fonte": "identidade", "aprendeu": False}
+    _ra = _resposta_rede_autorizada(t)
+    if _ra:
+        return {"resposta": _ra, "fonte": "rede_autorizada", "aprendeu": False}
     _amb = _ambiguidade_acao(t)
     if _amb is not None:
         return {"resposta": _amb["resposta"], "fonte": "clarificacao", "aprendeu": False}
+    _calc = _calculadora_acao(t)
+    if _calc is not None:
+        return _calc
     _gh = github_acao(t)
     if _gh is not None:
         return {"resposta": _gh["resposta"], "fonte": "github", "aprendeu": False}

@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261230-051012-9259",
+  "criado_em": "2026-12-30T05:10:12-03:00",
+  "criado_ts": 1798618212.445509,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven MAGICUSDT #140 1798618212",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, MAGICUSDT): ",
+  "dados": {
+    "simbolo": "MAGICUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 2.7299152278656003,
+    "stop_usdt": 1.042595,
+    "r_usdt": 4.17038,
+    "pico_pnl": 2.729915,
+    "evento": "breakeven",
+    "ts": 1798618212,
+    "seq": 140
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}

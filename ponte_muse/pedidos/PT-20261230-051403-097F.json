@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-051403-097F",
+  "criado_em": "2026-12-30T05:14:03-03:00",
+  "criado_ts": 1798618443.8777926,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HYPEUSDT #141 1798618443",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HYPEUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: HYPEUSDT (armar plano na zona atual): BUY WLFIUSDT preco_demo 0.0063 zona 0.0063776-0.0064224 dist +1.23%",
+  "dados": {
+    "preco": null,
+    "simbolo": "HYPEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: HYPEUSDT (armar plano na zona atual): BUY WLFIUSDT preco_demo 0.0063 zona 0.0063776-0.0064224 dist +1.23%",
+    "job_id": "PLANO-HYPEUSDT-1798618433",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798618443,
+    "seq": 141
+  },
+  "chave_decisao": "dedupe:nao_execucao:HYPEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
