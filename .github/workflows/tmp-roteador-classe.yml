@@ -17,10 +17,50 @@ jobs:
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git apply --stat patch-roteador-classe.diff
-          git apply patch-roteador-classe.diff
+          python3 - <<'PY'
+          import pathlib, sys
+          lines = pathlib.Path('patch-roteador-classe.diff').read_text().splitlines()
+          files = []; cur = None; hunk = None
+          for ln in lines:
+              if ln.startswith('diff --git '):
+                  cur = {'path': ln.split(' b/')[-1].strip(), 'hunks': []}
+                  files.append(cur); hunk = None
+              elif ln.startswith('@@') and cur is not None:
+                  hunk = ([], []); cur['hunks'].append(hunk)
+              elif hunk is not None:
+                  if ln.startswith('+'):
+                      hunk[1].append(ln[1:])
+                  elif ln.startswith('-'):
+                      hunk[0].append(ln[1:])
+                  elif ln.startswith(' '):
+                      hunk[0].append(ln[1:]); hunk[1].append(ln[1:])
+                  elif ln == '':
+                      hunk[0].append(''); hunk[1].append('')
+          for f in files:
+              p = pathlib.Path(f['path']); print('FILE', p)
+              if not p.exists():
+                  p.parent.mkdir(parents=True, exist_ok=True)
+                  out = []
+                  for old, new in f['hunks']:
+                      out += new
+                  p.write_text('\n'.join(out) + '\n'); continue
+              data = p.read_text().splitlines(); cursor = 0
+              for old, new in f['hunks']:
+                  found = -1
+                  for start in range(cursor, len(data) - len(old) + 1):
+                      if [x.rstrip() for x in data[start:start+len(old)]] == [x.rstrip() for x in old]:
+                          found = start; break
+                  if found < 0:
+                      print('NAO ACHOU', p, old[:3]); sys.exit(1)
+                  data[found:found+len(old)] = new
+                  cursor = found + len(new); print(' hunk ok em', found + 1)
+              p.write_text('\n'.join(data) + '\n')
+          print('PATCH OK')
+          PY
           rm patch-roteador-classe.diff .github/workflows/tmp-roteador-classe.yml
           git add -A
           git status --short
+          git diff --cached --stat
+          for f in $(git diff --cached --name-only | grep '\.py$' || true); do python3 -m py_compile "$f"; done
           git commit -m "feat: roteador por classe (conversa Groq, codigo Nemotron)"
           git push origin HEAD:buffy/roteador-classe
