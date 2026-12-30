@@ -44,7 +44,7 @@ def test_nemotron_pendurado_cai_pra_groq_visivel(monkeypatch):
 
     monkeypatch.setattr(srv, "_enviar_llm", fake)
     t0 = time.time()
-    texto, erro = srv._llm_diag("oi", tokens=100)
+    texto, erro = srv._llm_diag("oi", tokens=100, classe="tarefa")
     dt = time.time() - t0
     assert texto == "resposta groq"
     assert calls == ["nvidia", "groq"], calls
