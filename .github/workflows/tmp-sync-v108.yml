@@ -1,0 +1,26 @@
+name: tmp-sync-v108
+on:
+  push:
+    branches: [buffy/zeus-v108-destino-negacao]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: buffy/zeus-v108-destino-negacao
+          fetch-depth: 0
+      - name: Merge main mantendo a branch nos conflitos
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge -X ours --no-edit origin/main
+          git log --oneline -3
+          rm .github/workflows/tmp-sync-v108.yml
+          git add -A
+          git commit -m "tmp: remove workflow de sincronizacao"
+          git push origin HEAD:buffy/zeus-v108-destino-negacao
