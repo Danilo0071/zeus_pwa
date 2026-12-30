@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261229-234028-06F3",
+  "criado_em": "2026-12-29T23:40:28-03:00",
+  "criado_ts": 1798598428.9968681,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida UNIUSDT #15 1798598428",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, UNIUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido +1.4460); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "UNIUSDT",
+    "lado": "SHORT",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido +1.4460); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.4460150689319997,
+    "preco_saida": 4.50421772,
+    "qtd": 67.0,
+    "evento": "saida",
+    "ts": 1798598428,
+    "seq": 15
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
