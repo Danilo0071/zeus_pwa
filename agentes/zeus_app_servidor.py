@@ -10,6 +10,17 @@ fail-closed. Token nunca vai pra pagina publica/GitHub/chat.
 """
 import asyncio, hashlib, hmac, json, os, secrets, threading, time
 from datetime import datetime
+try:
+    from agentes.zeus_cerebro_guard import (executor_busca_web, log_prova, modelo_nvidia, ordem_provedores)
+except Exception:
+    from zeus_cerebro_guard import (executor_busca_web, log_prova, modelo_nvidia, ordem_provedores)
+
+
+def _busca_web_guard(args):
+    _inicio = time.monotonic()
+    _r = executor_busca_web(globals())(args)
+    print(log_prova("web", "busca_web", _inicio, "busca_web"), flush=True)
+    return _r
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # id, nome, grupos de chaves (alternativas por grupo); () = publico
@@ -2430,8 +2441,7 @@ def _chave_do_provedor_app(provedor):
 def _modelo_do_provedor_app(provedor, classe=None):
     mapa = {"venice": os.getenv("VENICE_MODEL", "").strip()
                       or "venice-uncensored",
-            "nvidia": os.getenv("NVIDIA_MODEL", "").strip()
-                      or "nvidia/nemotron-3-ultra-550b-a55b",
+            "nvidia": modelo_nvidia(),
             "gemini": os.getenv("GEMINI_MODEL", "").strip()
                       or "gemini-2.5-flash",
             "groq": os.getenv("GROQ_MODEL", "").strip()
@@ -2529,7 +2539,7 @@ _RE_CLASSE_MIDIA = None
 
 
 def _classe_llm(prompt, classe=None):
-    if classe in ("conversa", "codigo", "midia", "interpretacao"):
+    if classe in ("conversa", "codigo", "midia", "interpretacao", "tarefa"):
         return classe
     global _RE_CLASSE_CODIGO, _RE_CLASSE_MIDIA
     import re as _re, unicodedata as _ud
@@ -2556,12 +2566,8 @@ def _classe_llm(prompt, classe=None):
     return "conversa"
 
 
-def _ordem_provedores(classe):
-    ordem = {"conversa": ["nvidia", "groq", "gemini"],
-             "interpretacao": ["nvidia", "groq", "gemini"],
-             "codigo": ["nvidia", "groq", "gemini"],
-             "midia": ["gemini", "nvidia", "groq"]}.get(
-                 classe, ["nvidia", "groq", "gemini"])
+def _ordem_provedores(classe, tokens=999):
+    ordem = (["gemini", "nvidia", "groq"] if classe == "midia" else ordem_provedores("conversa" if classe == "conversa" and tokens <= 200 else "tarefa"))
     if (_sem_filtro_app()
             and os.getenv("VENICE_API_KEY", "").strip()):
         ordem.append("venice")
@@ -2572,7 +2578,7 @@ def _ordem_provedores(classe):
 
 def _prazo_classe_s(classe):
     padrao = {"conversa": 30.0, "interpretacao": 30.0,
-              "midia": 20.0, "codigo": 45.0}.get(classe, 8.0)
+              "midia": 20.0, "codigo": 45.0, "tarefa": 45.0}.get(classe, 8.0)
     bruto = os.getenv("ZEUS_LLM_PRAZO_" + classe.upper() + "_S", "")
     try:
         return max(0.5, min(120.0, float(bruto))) if bruto else padrao
@@ -2585,7 +2591,7 @@ def _timeout_provedor_s(provedor, classe):
         return 10.0
     if classe in ("conversa", "interpretacao"):
         return {"nvidia": 25.0, "groq": 5.0, "gemini": 8.0}.get(provedor, 8.0)
-    if classe == "codigo":
+    if classe in ("codigo", "tarefa"):
         return {"nvidia": 30.0, "groq": 10.0}.get(provedor, 10.0)
     return {"gemini": 15.0, "nvidia": 20.0}.get(provedor, 8.0)  # midia
 
@@ -2603,9 +2609,9 @@ def _llm_diag(prompt, tokens=120, classe=None, meta=None):
         classe = "interpretacao"
     classe = _classe_llm(prompt, classe)
     temperatura = 0.0 if json_mode else 0.7
-    if classe == "codigo":
+    if classe in ("codigo", "tarefa"):
         limite = 8000
-    ordem = _ordem_provedores(classe)
+    ordem = _ordem_provedores(classe, tokens)
     erros = []
     _ausentes = []
     inicio = time.monotonic()
@@ -2665,8 +2671,7 @@ def _llm_diag(prompt, tokens=120, classe=None, meta=None):
         if texto:
             _ms = int((time.monotonic() - _t0) * 1000)
             _modelo = _modelo_do_provedor_app(provedor, classe)
-            print("llm respondeu: classe=%s provedor=%s modelo=%s ms=%d"
-                  % (classe, provedor, _modelo, _ms), flush=True)
+            print(log_prova(provedor, _modelo, _t0, classe), flush=True)
             if isinstance(meta, dict):
                 meta.update(classe=classe, provedor=provedor,
                             modelo=_modelo, ms=_ms,
@@ -3713,7 +3718,7 @@ def _conversa_toolcall(texto):
         'github': lambda args: _exec_toolcall(_github_status_v108, str((args or {}).get('pedido') or texto)),
         'leitura_pagina': lambda args: str((args or {}).get('texto') or _exec_toolcall(_busca_link_v108, str((args or {}).get('url') or texto)))[:3000],
         'pesquisa_tor_aberta': lambda args: _exec_toolcall(_darkweb_v108, str((args or {}).get('consulta') or texto)),
-        'busca_web': lambda args: _buscar_web(str((args or {}).get('consulta') or texto)),
+        'busca_web': _busca_web_guard,
         'ler_memoria': lambda args: _exec_toolcall(_contexto_memoria_app_v100),
     }
     try:
