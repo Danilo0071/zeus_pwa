@@ -4872,13 +4872,14 @@ def token_streamlit_valido(tok):
     except Exception:
         return False
     return False
-def _streamlit_rate_ok(ip):
+def _streamlit_rate_ok(ip, limite=30, chave="conversa"):
     agora=time.time()
+    chave_rate=chave+"|"+str(ip)
     with _LOCK:
-        fila=[t for t in _STREAMLIT_RATE.get(ip,[]) if agora-t<60]
-        if len(fila)>=30:
-            _STREAMLIT_RATE[ip]=fila; return False
-        fila.append(agora); _STREAMLIT_RATE[ip]=fila; return True
+        fila=[t for t in _STREAMLIT_RATE.get(chave_rate,[]) if agora-t<60]
+        if len(fila)>=limite:
+            _STREAMLIT_RATE[chave_rate]=fila; return False
+        fila.append(agora); _STREAMLIT_RATE[chave_rate]=fila; return True
 def _somente_conversa():
     return bool(getattr(_ESCOPO,"somente_conversa",False))
 
@@ -5047,7 +5048,8 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     return self._json({"ok": False, "passo": "Muitas tentativas seguidas, Danilo. Espera um pouco e toca de novo."}, 429)
                 return self._json(oauth_inicio(_partes[1], self.headers.get("Host", "")))
             if not self._auth() and not (
-                    rota.path in ("/conversa/pronto", "/conversa/descartar")
+                    rota.path in ("/conversa/pronto", "/conversa/descartar",
+                                  "/saude")
                     and self._auth_streamlit()):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
@@ -5081,8 +5083,19 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             n = int(self.headers.get("Content-Length") or 0)
             bruto = self.rfile.read(n) if n else b""
             if self.path == "/stt":
-                if not self._auth():
+                # Escuta v35 Streamlit (Danilo 30/12 20:47): o token
+                # curto tambem transcreve. Sem isto, /stt devolvia 403,
+                # o cliente tentava reparear e desligava a escuta no
+                # aparelho. Escopo segue minimo: conversa + stt + saude,
+                # sem comando/tts/spotify. Interim pede varias vezes por
+                # minuto, limite proprio maior que o da conversa.
+                _stt_streamlit = (not self._auth()
+                                  and self._auth_streamlit())
+                if not self._auth() and not _stt_streamlit:
                     return self._json({"erro": "nao autorizado"}, 403)
+                if _stt_streamlit and not _streamlit_rate_ok(
+                        self.client_address[0], limite=240, chave="stt"):
+                    return self._json({"erro": "muitas transcricoes seguidas"}, 429)
                 iid = self._interaction_id_do_request(None)
                 eh_final = self.headers.get("X-Zeus-STT-Final") == "1"
                 try:
@@ -5102,7 +5115,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 if not novo:
                     return self._json({"erro": "codigo invalido ou expirado"}, 403)
                 return self._json({"ok": True, "token": novo})
-            _escopo_st = (self.path == "/conversa"
+            _escopo_st = (self.path in ("/conversa", "/telemetria")
                           and not self._auth() and self._auth_streamlit())
             if _escopo_st and not _streamlit_rate_ok(self.client_address[0]):
                 return self._json({"erro": "muitas perguntas seguidas"}, 429)
@@ -5208,10 +5221,10 @@ def iniciar(spotify_comando=None, porta=None, token=None):
 
 # --- aprendizado de procedimento + ferramentas internas sem LLM ---
 try:
-    from agentes.zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_llm as _proc_llm, metricas as _proc_metricas
+    from agentes.zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_conversa as _proc_registrar_conversa, registrar_llm as _proc_llm, metricas as _proc_metricas
     from agentes.zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
 except Exception:
-    from zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_llm as _proc_llm, metricas as _proc_metricas
+    from zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_conversa as _proc_registrar_conversa, registrar_llm as _proc_llm, metricas as _proc_metricas
     from zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
 _entender_original_proc = entender_e_executar
 def entender_e_executar(*args, **kwargs):
@@ -5229,14 +5242,30 @@ def entender_e_executar(*args, **kwargs):
     except Exception:
         cache = None
     if cache:
+        print("procedimento sem LLM: tempo_ms=%s metricas=%s"
+              % (cache.get("tempo_ms"), cache.get("metricas")), flush=True)
         return cache
-    _proc_llm()
+    _t0_proc = time.monotonic()
     r = _entender_original_proc(*args, **kwargs)
+    _tempo_llm_ms = int((time.monotonic() - _t0_proc) * 1000)
     try:
+        _proc_llm(_tempo_llm_ms)
         resp = r.get("resposta") if isinstance(r, dict) else str(r)
         fonte = (r.get("fonte") or r.get("acao") or "conversa") if isinstance(r, dict) else "conversa"
-        if resp and fonte in ("busca_web", "web") and not any(v in str(texto).lower() for v in ("escaneia", "varre", "apaga", "envia", "liga", "desliga")):
-            _proc_registrar(texto, resp, ferramenta=str(fonte), passos=[str(fonte)], parametros={"texto": str(texto)[:200]})
+        # Danilo 30/12 20:46: conversa longa resolvida vira ficha
+        # (causas/testes/conclusao) pra proxima parecida sair em
+        # segundos do procedimento adaptado, sem LLM. Erro/ack nao
+        # aprende; segredo/trade/acao sensivel o modulo recusa.
+        if resp and fonte not in ("erro", "erro_conversa", "ack",
+                                  "aguardando", "clarificacao"):
+            ficha = _proc_registrar_conversa(
+                texto, resp, fonte=str(fonte), tempo_ms=_tempo_llm_ms)
+            if ficha and isinstance(r, dict):
+                r = dict(r)
+                r["aprendeu"] = True
+                r["metricas_procedimento"] = _proc_metricas()
+            elif fonte in ("busca_web", "web") and not any(v in str(texto).lower() for v in ("escaneia", "varre", "apaga", "envia", "liga", "desliga")):
+                _proc_registrar(texto, resp, ferramenta=str(fonte), passos=[str(fonte)], parametros={"texto": str(texto)[:200]})
     except Exception:
         pass
     return r

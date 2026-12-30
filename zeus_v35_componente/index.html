@@ -16,10 +16,28 @@
      ferramentas, memoria/procedimentos) com as chaves dos Secrets,
      e a resposta volta pra dentro do quadradinho do chat.
      Nenhuma chave/codigo passa por esta pagina. -->
-<iframe id="v35" title="Zeus v35" allow="microphone; autoplay"
+<iframe id="v35" title="Zeus v35" allow="microphone *; autoplay *"
   src="https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1"></iframe>
 <script>
 (function(){
+  /* Permissao de microfone precisa atravessar TODOS os iframes:
+     Streamlit -> este componente -> previa. O iframe interno ja tem
+     allow=microphone; aqui tentamos delegar tambem no iframe do
+     componente (window.frameElement). Se o navegador exigir reload
+     pra valer, recarrega uma vez so. */
+  try{
+    var fe=window.frameElement;
+    if(fe){
+      var atual=String(fe.getAttribute('allow')||'');
+      if(atual.indexOf('microphone')<0){
+        fe.setAttribute('allow',(atual?atual+'; ':'')+'microphone *; autoplay *');
+        if(!sessionStorage.getItem('zeusMicAllow')){
+          sessionStorage.setItem('zeusMicAllow','1');
+          location.reload();
+        }
+      }
+    }
+  }catch(e){}
   var frame=document.getElementById('v35');
   function paraStreamlit(tipo,extra){
     var msg={isStreamlitMessage:true,type:tipo};

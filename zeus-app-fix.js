@@ -320,7 +320,17 @@
       +'.chat{flex:1 1 auto;min-height:0;overflow-y:auto}'
       +'.trade{flex:0 0 auto;position:relative;z-index:1}'
       +'.sheet .menu-row:not(#spotifyRow){display:none!important}'
-      +'#viewConectores{display:none!important}';
+      +'#viewConectores{display:none!important}'
+      /* Danilo 30/12 20:47: a escrita dele aparece EMBAIXO, ao vivo,
+         enquanto fala ou digita. Barra propria acima do composer,
+         sempre visivel quando ha transcricao; bolha interim no chat
+         tambem forcada visivel. */
+      +'#zeusTranscricaoAoVivo{display:none;flex:0 0 auto;margin:6px 12px 0;'
+      +'padding:9px 12px;border-radius:14px;background:rgba(255,214,10,.14);'
+      +'border:1px solid rgba(255,214,10,.55);color:#fff;'
+      +'font:500 15px/1.35 -apple-system,sans-serif;word-break:break-word}'
+      +'#zeusTranscricaoAoVivo.show{display:block!important}'
+      +'#zeusInterim{display:block!important;opacity:.92}';
     document.head.appendChild(st);
   });
   /* Conversa da casca entra DENTRO da caixa de chat da previa. */
@@ -357,7 +367,7 @@
       d.textContent=texto; chat.appendChild(d); chat.scrollTop=chat.scrollHeight;
     });
   }
-  function status(t){if(/ouvindo/i.test(String(t||'')))t='te esperando';seguro('status',function(){
+  function status(t){seguro('status',function(){
     var s=document.getElementById('statusText'); if(s)s.textContent=t;});}
   /* v50 verdade curta na tela quando a voz falha de vez (throttle
      60s; a vigia global nao tenta falar este aviso, sem loop) */
@@ -2156,9 +2166,28 @@
   var auto=false, gravando=false, rec=null, streamAtual=null;
   var micMudo=false, autoAntesMudo=false; /* v74 mute dele: Zeus fala, nao escuta */
   var interimEl=null, parcial='', utteranceAtiva=false;
+  function barraTranscricao(txt){
+    seguro('transcricao-ao-vivo',function(){
+      var barra=document.getElementById('zeusTranscricaoAoVivo');
+      if(!barra){
+        barra=document.createElement('div');
+        barra.id='zeusTranscricaoAoVivo';
+        barra.setAttribute('aria-live','polite');
+        var composer=document.getElementById('composer');
+        if(composer&&composer.parentNode)
+          composer.parentNode.insertBefore(barra,composer);
+        else (document.body||document.documentElement).appendChild(barra);
+      }
+      if(txt){barra.textContent='🎙 '+txt;barra.classList.add('show');}
+      else{barra.textContent='';barra.classList.remove('show');}
+    });
+  }
+  window.__zeusFixTranscricaoAoVivo=barraTranscricao;
   function mostrarInterim(txt){
-    txt=String(txt||'').trim();
-    if(!txt||/ouvindo/i.test(txt))return; /* v14 so palavras transcritas */
+    txt=limparTranscricaoFix(String(txt||'').trim());
+    if(!txt)return;
+    /* Escutando sem palavra ainda: barra embaixo mostra que ligou. */
+    barraTranscricao(txt==='…'?'ouvindo você… pode falar':txt);
     seguro('interim',function(){
       var chat=document.getElementById('chat'); if(!chat)return;
       if(!interimEl){
@@ -2171,6 +2200,7 @@
     });
   }
   function limparInterim(){
+    barraTranscricao('');
     seguro('interim-limpar',function(){
       if(interimEl){interimEl.remove();interimEl=null;}
     });
@@ -2203,6 +2233,9 @@
   }
   var repareoTentado=false;
   function reparearUmaVez(){
+    /* Streamlit: token curto sem codigo; reparear desligava a escuta
+       (403 /saude e /stt, Danilo 20:47). Nunca reparear nesse modo. */
+    if(modoStreamlit())return;
     if(repareoTentado)return; repareoTentado=true;
     try{localStorage.removeItem('zeusAppToken');}catch(e){}
     var eraAuto=auto; pararEscuta();
@@ -2532,10 +2565,10 @@
     srRec=rec;
     rec.lang='pt-BR'; rec.interimResults=true;
     rec.maxAlternatives=3; rec.continuous=true;
-    var ultimoFinal='', ultimoFinalTs=0;
-    rec.onstart=function(){srFuncionou=true;telemetria('sr_start');};
+    var ultimoFinal='', ultimoFinalTs=0, srTeveResultado=false;
+    rec.onstart=function(){telemetria('sr_start');};
     rec.onresult=function(ev){
-      srFuncionou=true;telemetria('sr_result');
+      srFuncionou=true;srTeveResultado=true;telemetria('sr_result');
       var interim='';
       for(var i=ev.resultIndex;i<ev.results.length;i++){
         var res=ev.results[i];
@@ -2564,7 +2597,7 @@
     };
     rec.onerror=function(ev){
       window.__zeusFixSttErro='sr '+(ev&&ev.error||''); telemetria('sr_erro',(ev&&ev.error)||'');
-      if(!srFuncionou&&ev&&/service-not-allowed|audio-capture|not-allowed|language-not-supported/.test(ev.error||'')){
+      if(ev&&/service-not-allowed|audio-capture|not-allowed|language-not-supported/.test(ev.error||'')){
         window.__zeusFixSemSR=true; gravando=false; srRec=null;
         sessaoEscutaPcm(); return;
       }
@@ -2576,8 +2609,9 @@
         gravando=false; setTimeout(function(){if(auto)sessaoEscuta();},250);
       }else if(gravando&&!auto){gravando=false;marcarBotoes();}
     };
-    setTimeout(function(){ /* v53 SR nasceu mudo no WKWebView: PCM provado */
-      if(auto&&gravando&&srRec===rec&&!srFuncionou){
+    setTimeout(function(){ /* SR ligou mas nao entregou texto (iframe
+       iPhone, Danilo 20:47): PCM + /stt assume e transcreve embaixo. */
+      if(gravando&&srRec===rec&&!srTeveResultado){
         telemetria('sr_sem_start_pcm'); window.__zeusFixSemSR=true;
         gravando=false; pararEscutaSR(); sessaoEscutaPcm();}
     },4000);
@@ -2601,6 +2635,7 @@
   /* Token velho no aparelho nao pode pular a caixinha: valida no
      servidor antes de escutar; invalido limpa e pede codigo novo. */
   function validarToken(){
+    if(modoStreamlit())return Promise.resolve(true);
     if(!pareado())return Promise.resolve(false);
     return fetch(url()+'/saude',{headers:{'X-Zeus-Token':token()}})
       .then(function(r){
@@ -2754,6 +2789,11 @@
     },true);
   });
   seguro('composer-tudo-roteia',function(){
+    /* Escrita digitada tambem aparece embaixo ao vivo (Danilo 20:47). */
+    window.addEventListener('input',function(ev){
+      if(ev.target&&ev.target.id==='input')
+        barraTranscricao(String(ev.target.value||'').trim());
+    },true);
     window.addEventListener('submit',function(ev){
       seguro('submit',function(){
         if(!ev.target||ev.target.id!=='composer')return;
@@ -2770,7 +2810,7 @@
            noticia vai ao servidor, erro aparece especifico. */
         void 0;
         ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-        input.value='';
+        input.value=''; barraTranscricao('');
         rotear(v);
       });
     },true);
@@ -2872,7 +2912,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=109; /* v107 primeiro som: ACK em cache + cauda de retry limitada */
+  var ZEUS_FIX_VERSAO=110; /* escuta/transcricao ao vivo + aprendizado */
   /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
      que e o mesmo do bot (agentes/zeus_entendimento.py). */
   var ZEUS_ENT_VERSAO='v85-entendimento';
