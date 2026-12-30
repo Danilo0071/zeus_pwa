@@ -262,6 +262,25 @@
   }
   window.__zeusFixDonoUnicoVozPlayer=instalarDonoUnicoVozPlayer;
   seguro('dono-unico-vozplayer',function(){instalarDonoUnicoVozPlayer();});
+  /* v107 UM SO PLAYER: antes cada pedaco fazia
+     document.getElementById('vozPlayer')||new Audio(); se o elemento
+     faltasse, cada pedaco criava um Audio novo e o anterior continuava
+     tocando (voz sobreposta). Agora existe um elemento so, criado uma
+     vez e reaproveitado. */
+  var vozPlayerFallback=null;
+  function obterVozPlayer(){
+    var a=document.getElementById('vozPlayer');
+    if(a)return a;
+    if(!vozPlayerFallback){
+      vozPlayerFallback=new Audio();
+      try{vozPlayerFallback.id='vozPlayer';}catch(e){}
+      try{vozPlayerFallback.setAttribute('playsinline','');}catch(e){}
+      try{vozPlayerFallback.preload='auto';}catch(e){}
+      try{(document.body||document.documentElement).appendChild(vozPlayerFallback);}catch(e){}
+    }
+    return vozPlayerFallback;
+  }
+  window.__zeusFixObterVozPlayer=obterVozPlayer;
   /* v50 RAIZ Slack/voz no aparelho: comando Slack sem parear ou com
      403 era DESCARTADO (so a fala ficava pendente) e o reload de
      atualizacao apagava o resto. Pendentes persistem no aparelho e
@@ -434,6 +453,33 @@
      fetch tem timeout, fallback mudo avisa falha e Donato repete, e
      fala que nunca soou nao fica marcada como falada. */
   var fallbackAudivel=false, filaTtsDesde=0, falaAceitaTexto='';
+  var playerSeqGlobal=0; /* v107: tentativa de player unica; timer velho nao toca por cima */
+  /* v107 FALA NOVA CANCELA A ANTIGA: antes tocarTts so empilhava a
+     resposta nova atras da fila velha. A resposta nova aparecia na
+     tela e a voz antiga continuava (atrasada em relacao ao texto) e o
+     pedaco antigo que falhava ainda segurava a fila em retry. Agora
+     incrementa a geracao (invalida fetch/watchdog antigos), limpa a
+     fila e para o som que estiver tocando. */
+  function interromperFalaAtual(){
+    var a=document.getElementById('vozPlayer');
+    var tocandoAgora=!!(a&&!a.paused&&!a.ended);
+    if(!tocandoTts&&!filaTts.length&&!tocandoAgora)return;
+    geracaoTts++; playerSeqGlobal++; filaTts=[]; tocandoTts=false;
+    textoFalando=''; fallbackAudivel=false;
+    try{window.__zeusFixPermitirCancel=true;
+      if(window.speechSynthesis)window.speechSynthesis.cancel();}catch(e){}
+    finally{try{window.__zeusFixPermitirCancel=false;}catch(e){}}
+    if(a&&!(desbloqueandoPlayer&&String(a.src||a.currentSrc||'').indexOf('data:audio')===0)){
+      seguro('interromper-player',function(){comVozPlayerInterno(function(){
+        /* handlers zerados DENTRO do dono unico: fora dele o guarda
+           externo barra a escrita (onended velho nao pode avancar) */
+        try{a.onplaying=null;a.onended=null;a.onerror=null;}catch(e){}
+        try{a.pause();}catch(e){}
+        try{a.removeAttribute('src');}catch(e){}
+      });});
+    }
+  }
+  window.__zeusFixInterromperFala=interromperFalaAtual;
   /* v65 baixarTts GLOBAL (pre-busca fora do proximo + tocar usam a
      mesma promessa/cache). Retry interno 1x em rede/5xx: falha
      passageira nao vira erro na tela nem buraco na fala. 403 nao
@@ -720,6 +766,10 @@
     if(txt&&ultimoTts&&(tocandoTts||agora-ultimoTtsTocouTs<10000)&&(txt===ultimoTts||(nTxt&&nTxt===nUlt))){ /* v75 contencao descartava a resposta longa inteira se ela contivesse a frase curta anterior = nao lia */
       setTimeout(function(){try{if(u.onend)u.onend({});}catch(e){}},30); return;
     }
+    /* v107: fala nova (resposta nova) interrompe a anterior antes de
+       enfileirar. Previa chamando speak em varios pedacos no mesmo
+       laco nao tem a marca e continua encadeando em ordem. */
+    if(u&&u.__zeusNovaFala)interromperFalaAtual();
     ultimoTts=txt; ultimoTtsTs=agora; falaAceitaTexto=txt;
     /* v24: fala por frases: primeira sai rapido, resto enfileira e
        le o texto TODO sem esperar gerar o audio inteiro. */
@@ -739,13 +789,13 @@
       /* v72 atraso na fala (Danilo 14:27): 1o pedaco <=44 chars
          sintetiza e volta rapido (era 60); resto <=90 (era 110),
          cada um sintetiza em menos tempo que o anterior toca. */
-      var lim65=pedacos.length===0?16: /* v105 primeiro som: 1o pedaco curto sintetiza ja */(pedacos.length===1?60:80); /* v86 restaura v75 aprovado: 1o <=28 sai rapido */ /* v75 1o <=28 sai rapido, 2o <=60, resto <=80 sintetiza dentro do tempo que o anterior toca */
+      var lim65=pedacos.length===0?16: /* v105 primeiro som: 1o pedaco curto sintetiza ja */(pedacos.length===1?36:72); /* v107 2o <=36 e resto <=72: o 2o fica pronto dentro da fala curta do 1o, sem buraco grande */
       while(f.length>lim65){
         var corte=f.lastIndexOf(', ',lim65-2); /* v86 garante pedaco <=lim65 com a virgula */
         if(corte<8)corte=f.lastIndexOf(' ',lim65-2);
         if(corte<8)corte=lim65-2;
         var ped76=f.slice(0,corte+1).trim(); if(!/[,;:]$/.test(ped76))ped76+=','; pedacos.push(ped76); f=f.slice(corte+1).trim(); /* v76 pausa no corte: prosodia de gente, nao leitura corrida */
-        lim65=pedacos.length===1?60:80;
+        lim65=pedacos.length===1?36:72;
       }
       if(f){
         var ult=pedacos[pedacos.length-1];
@@ -770,9 +820,18 @@
        servidor e atrasava o 1o). Pedacos novos, nao a cabeca da
        fila velha. Chave de cache certa: N:/B: (era q.text, miss
        sempre). O pipeline enche depois que o 1o comeca a tocar. */
-    if(pareado()){var q0=filaTts[filaTts.length-(pedacos.length>1?pedacos.length:1)];
+    if(pareado()){
+      var basePre=filaTts.length-(pedacos.length>1?pedacos.length:1);
+      var q0=filaTts[basePre];
       if(q0&&q0.text&&!cacheTts[(q0.bravo?'B:':'N:')+q0.text])seguro('tts-prebusca72',function(){
-        baixarTtsGlobal(String(q0.text),!!q0.bravo,true).catch(function(){});});} /* v86 restaura v75: so 1o pedaco prioritario, sem rajada */
+        baixarTtsGlobal(String(q0.text),!!q0.bravo,true).catch(function(){});});
+      /* v107: 2o pedaco ja comeca a sintetizar junto com o 1o. O
+         servidor continua espacando 0,9s e limitando a 2 sinteses; o
+         1o pedaco curto nao encontra buraco grande esperando o 2o. */
+      var q1=filaTts[basePre+1];
+      if(q1&&q1.text&&!cacheTts[(q1.bravo?'B:':'N:')+q1.text])seguro('tts-prebusca107',function(){
+        baixarTtsGlobal(String(q1.text),!!q1.bravo,true).catch(function(){});});
+    }
     if(tocandoTts)return; tocandoTts=true; filaTtsDesde=Date.now();
     var minhaGeracao=geracaoTts;
     (function proximo(){
@@ -796,6 +855,7 @@
          toque (liberarAudio fala sozinho) e avisa; nunca termina so
          escrito em silencio. */
       function falharDeVez(motivo,erro){
+        if(minhaGeracao!==geracaoTts)return; /* v107 fala antiga nao derruba a nova */
         ultimoTts='';ultimoTtsTs=0;
         /* v72 pendente = pedaco atual + resto da fila (o que falta
            ler), nao a resposta inteira de novo nem pulo calado */
@@ -857,7 +917,7 @@
            Pipeline enche no onplaying, 1 a frente. */
         baixarTts(chaveCache)
       .then(function(b){
-        var a=document.getElementById('vozPlayer')||new Audio();
+        var a=obterVozPlayer(); /* v107 um so player, nunca um Audio novo por pedaco */
         try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} /* alto-falante sempre: play-and-record = fone de ouvido inaudivel */
         try{a.setAttribute('playsinline','');}catch(e){}
         instalarDonoUnicoVozPlayer();
@@ -891,16 +951,21 @@
           falharDeVez('Nao consegui falar agora, Danilo: minha voz Antonio falhou no player do aparelho mesmo no retry. A resposta esta escrita aqui em cima e eu tento de novo no proximo toque.',{error:'tts'});}
         function tentarTocar(src,t){
           if(!vigente(t))return;
+          /* v107: token global por tentativa. Timer/handler de uma
+             tentativa antiga nao toca nem troca o src da nova. */
+          var estaTentativa=++playerSeqGlobal;
+          function viva(){return estaTentativa===playerSeqGlobal&&t===tentativaPlayer&&!avancou&&minhaGeracao===geracaoTts;}
           comVozPlayerInterno(function(){
-            a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(1); /* v75 so 1 a frente: 2 competiam no espacamento e atrasavam o proximo */telemetria('tts_play_ok');
+            a.onplaying=function(){if(!viva())return;tocou=true;prebuscarProximo(1);telemetria('tts_play_ok');
             /* v104 medida real no aparelho: fim da fala -> primeiro som */
             if(window.__zeusUltimaFalaTs){var msSom=Date.now()-window.__zeusUltimaFalaTs;window.__zeusUltimaFalaTs=0;telemetria('voz_primeiro_som_ms',String(msSom));}ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
-            a.onended=function(){if(!vigente(t))return;if(urlAtual&&urlAtual.indexOf('blob:')===0)try{URL.revokeObjectURL(urlAtual);}catch(e){} if(atual.onend)atual.onend({});avancar();};
+            a.onended=function(){if(!viva())return;if(urlAtual&&urlAtual.indexOf('blob:')===0)try{URL.revokeObjectURL(urlAtual);}catch(e){} if(atual.onend)atual.onend({});avancar();};
             a.onerror=function(){
-              if(!vigente(t)||tocou)return; /* evento velho ou ja soou: nao e falha desta fala */
+              if(!viva()||tocou)return; /* evento velho ou ja soou: nao e falha desta fala */
               telemetria('tts_player_erro',codigoErroPlayer());
               if(t===0){retryDataUrl();return;}
               falharPlayer('erro-no-audio','a voz Antonio falhou no player ('+codigoErroPlayer()+') mesmo no retry');};
+            try{a.pause();}catch(e){} /* v107 um som por vez: para o anterior antes do src novo */
             a.src=src; a.volume=1; a.muted=false;
             try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
             a.playbackRate=atual.bravo?0.92:1.0; /* natural; bravo grave/lento */
@@ -908,7 +973,7 @@
           });
           var p=comVozPlayerInterno(function(){return a.play();});
           if(p&&p.catch)p.catch(function(e){
-            if(!vigente(t)||tocou)return;
+            if(!viva()||tocou)return;
             if(e&&e.name==='AbortError')return; /* troca de src/pausa: a fala nova manda */
             telemetria('tts_play_rejeitado',(e&&e.name)||'play');
             if(e&&e.name==='NotAllowedError'){
@@ -920,11 +985,11 @@
           /* watchdog por tentativa: play de novo aos 2,6s; sem som
              aos 6s troca pra data URL; erro so apos a 2a tentativa */
           setTimeout(function(){
-            if(!vigente(t)||tocou)return;
+            if(!viva()||tocou)return;
             if(a.currentTime>0&&!a.paused){tocou=true;return;}
             comVozPlayerInterno(function(){var p2=a.play();if(p2&&p2.catch)p2.catch(function(){});});
             setTimeout(function(){
-              if(!vigente(t)||tocou)return;
+              if(!viva()||tocou)return;
               if(a.currentTime>0&&!a.paused){tocou=true;return;}
               if(t===0){retryDataUrl();return;}
               falharPlayer('audio-nao-comecou','a voz Antonio aceitou mas nenhum som saiu, nem no retry ('+codigoErroPlayer()+')');
@@ -964,6 +1029,7 @@
         tentarTocar(urlAtual,0);
       })
       .catch(function(e){
+        if(minhaGeracao!==geracaoTts)return; /* v107 falha da fala antiga nao para a nova */
         /* v72 pedaco repete: 2 rodadas extras espacadas (2s/4s)
            alem das 3 tentativas do baixarTtsGlobal; 403 nao repete.
            So depois disso e falha de vez, sem pular o pedaco. */
@@ -1327,7 +1393,7 @@
     if(Date.now()<spotifySilencioAte){if(aoFalhar)aoFalhar();return;}
     seguro('falar-jarvis',function(){
       if(texto&&'speechSynthesis' in window&&window.SpeechSynthesisUtterance){
-        var u=new SpeechSynthesisUtterance(texto); u.bravo=!!bravo;
+        var u=new SpeechSynthesisUtterance(texto); u.bravo=!!bravo; u.__zeusNovaFala=true; /* v107 cancela fala anterior */
         if(aoFalhar){u.__zeusVigia=true;var chamou=false;u.onerror=function(){if(!chamou){chamou=true;aoFalhar();}};}
         window.speechSynthesis.speak(u);}
       else if(aoFalhar)aoFalhar();
@@ -1516,16 +1582,19 @@
      entendendo e continua ate 30s; no teto descarta o pedido e fala
      um aviso honesto. Nenhum timer fica vivo. */
   var PEDIDO_PRAZO_MS=12000, PEDIDO_TETO_MS=30000, PEDIDO_INTERVALO_MS=350, PEDIDO_TETO_POLL_MS=4500;
+  var conversaSeqAtual=0; /* v107: cada pedido novo invalida a espera do anterior */
   function descartarPedido(pid,turno){
     seguro('pedido-descartar',function(){
       try{var h={'X-Zeus-Token':token()};if(turno)h['X-Zeus-Conversa']=turno;
         fetch(url()+'/conversa/descartar?id='+encodeURIComponent(pid),{headers:h,signal:(typeof AbortController!=='undefined')?AbortSignal.timeout?AbortSignal.timeout(3000):undefined:undefined});}catch(e){}
     });
   }
-  function esperarPedido(pid,texto,estado,entregar,desistir,turno){
+  function esperarPedido(pid,texto,estado,entregar,desistir,turno,seq){
     var st=(estado&&typeof estado==='object')?estado:{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:''};
+    function atual(){return seq===undefined||seq===conversaSeqAtual;}
     function restante(){return PEDIDO_TETO_MS-(Date.now()-st.inicio);}
     function sair(outcome){
+      if(!atual()){if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}return;}
       if(outcome==='deadline_exceeded'||outcome==='transport_error'){
         if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}}
       desistir({poll_outcome:outcome,request_state:st.request_state||'unknown',tentativas:st.n});
@@ -1535,6 +1604,7 @@
     if(!st.avisouLento&&Date.now()-st.inicio>=PEDIDO_PRAZO_MS){
       st.avisouLento=true; seguro('pedido-lento',function(){status('ainda entendendo');});}
     setTimeout(function(){
+      if(!atual()){if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}return;}
       var orcPoll=restante();
       if(orcPoll<=250){sair(st.ultimoFalha==='transport_error'?'transport_error':'deadline_exceeded');return;}
       var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
@@ -1556,17 +1626,19 @@
       });
       Promise.race([corpo,relogio]).then(function(d){
         fecharCorrida();
+        if(!atual()){if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}return;}
         if(d&&d.reparear){sair('reparear');seguro('pronto-403',function(){reparearUmaVez();});return;}
         if(d&&d.request_state)st.request_state=d.request_state;
         if(d&&d.final&&d.resposta){entregar(d);return;}
         st.ultimoFalha=d?'':'';
         if(d&&(d.request_state==='expired'||d.request_state==='unknown'||d.request_state==='discarded')){sair('request_closed');return;}
-        esperarPedido(pid,texto,st,entregar,desistir,turno);
+        esperarPedido(pid,texto,st,entregar,desistir,turno,seq);
       },function(e){
         fecharCorrida();
+        if(!atual()){if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}return;}
         if(prazoEstourado||(e&&e.name==='AbortError'))st.ultimoFalha='timeout';
         else st.ultimoFalha='transport_error';
-        esperarPedido(pid,texto,st,entregar,desistir,turno);
+        esperarPedido(pid,texto,st,entregar,desistir,turno,seq);
       });
     },Math.min(PEDIDO_INTERVALO_MS,Math.max(0,restante())));
   }
@@ -1816,6 +1888,8 @@
   function rotear(texto){
     liberarAudio(); desbloquearPlayer(); /* v52 comando do Danilo libera voz; sem depender de pointerdown capturado */
     bolha('me',texto);
+    calarTudo(); /* v107 pedido novo cala a fala antiga na hora, sem esperar a resposta nova */
+    var minhaConversaSeq=++conversaSeqAtual;
     /* v62 Claudio: correcao vira vocabulario pessoal, nao executa o erro */
     var aprendido=aprenderCorrecao(texto);
     if(aprendido&&/\bnao\b.*\b(eu disse|e|era)\b|\bcorrige\b/i.test(semAcento(texto))){
@@ -2023,13 +2097,14 @@
         bolha('zeus',honesto); falarJarvis(honesto); status('te esperando');
       }
       conversaServidor(texto,9000).then(function(r){
+        if(minhaConversaSeq!==conversaSeqAtual)return; /* v107 resposta de pedido antigo nao aparece nem fala */
         if(r&&r.resposta&&r.final!==false){
           entregar(r);
         }else if(r&&r.final===false&&r.pedido){
           telemetria('voz_ack_pedido');
           bolha('zeus',r.resposta||'Ja te respondo.');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
-          esperarPedido(r.pedido,texto,null,entregar,desistir,r._turno);
+          esperarPedido(r.pedido,texto,null,entregar,desistir,r._turno,minhaConversaSeq);
         }else{
           /* v71 pedido executavel/noticia NUNCA cai no generico da
              previa: erro especifico com etapa e tentativa seguinte */
@@ -2787,7 +2862,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=106; /* v106 navegador natural no app */
+  var ZEUS_FIX_VERSAO=107; /* v107 voz: sem sobreposicao, fala nova cancela antiga, volume
   /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
      que e o mesmo do bot (agentes/zeus_entendimento.py). */
   var ZEUS_ENT_VERSAO='v85-entendimento';
