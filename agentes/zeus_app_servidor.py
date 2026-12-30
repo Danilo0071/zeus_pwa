@@ -2511,11 +2511,21 @@ def _llm_diag(prompt, tokens=120):
     if _heretic_ligado():
         ordem.append("heretic")
     erros = []
+    _ausentes = []
     inicio = time.monotonic()
     prazo = _llm_prazo_total_s()
     from concurrent.futures import (ThreadPoolExecutor as _LLM_POOL,
                                     TimeoutError as _LLM_TIMEOUT)
+    # Se ha chave configurada, pula provedor sem chave (nao gasta slot do
+    # prazo total com 'chave ausente'). Sem nenhuma chave, tenta a ordem
+    # completa como antes (adaptador/mock pode injetar a chave).
+    _tem_chave_gratuita = any(_chave_do_provedor_app(p)
+                              for p in ordem if p != "heretic")
     for provedor in ordem:
+        if (provedor != "heretic" and _tem_chave_gratuita
+                and not _chave_do_provedor_app(provedor)):
+            _ausentes.append("chave ausente em " + provedor)
+            continue
         decorrido = time.monotonic() - inicio
         restante = prazo - decorrido
         if provedor == "heretic":
@@ -2534,7 +2544,7 @@ def _llm_diag(prompt, tokens=120):
                 continue
             # timeout por provedor: gratuitos com fallback < 10s;
             # Venice (pago, opt-in) mantem 10s.
-            timeout_provedor = 10 if provedor == "venice" else 6
+            timeout_provedor = 10 if provedor == "venice" else 3
             timeout = timeout_provedor
             if restante < timeout:
                 timeout = restante
@@ -2555,9 +2565,13 @@ def _llm_diag(prompt, tokens=120):
         _pool.shutdown(wait=False)
         if texto:
             print("llm respondeu:", provedor, flush=True)
+            if erros:
+                return texto[:limite], ("fallback visivel: "
+                                        + "; ".join(x for x in erros if x)
+                                        + " -> " + provedor)
             return texto[:limite], ""
         erros.append(erro)
-    erro = "; ".join(x for x in erros if x)
+    erro = "; ".join(x for x in erros if x) or "; ".join(_ausentes)
     print("llm falhou:", erro, flush=True)
     return "", erro
 
@@ -2939,12 +2953,35 @@ def _entendimento_local_v84(texto, contexto=None):
     return _mk(melhor, min(0.95, 0.62 + nota * 0.06), ent)
 
 
+def _resposta_rede_autorizada(texto):
+    """Rota deterministica p/ teste autorizado da propria rede (nmap),
+    sem LLM. Reusa o roteador do chat do app (zeus_acoes._rotear)."""
+    try:
+        import zeus_acoes as _za
+        r = _za._rotear((texto or "").strip())
+    except Exception:
+        return ""
+    if isinstance(r, str) and "teste autorizado" in r and "nmap" in r:
+        return r
+    return ""
+
+
 def interpretar_sentido(texto, contexto=None):
     """LLM existente (Gemini->Groq, sem gasto novo) devolve JSON
     estruturado; validacao dura aqui. Falha = clarificacao honesta,
     nunca chute de ferramenta."""
     t = (texto or "").strip()
     ctx = contexto if isinstance(contexto, dict) else {}
+    _ra = _resposta_rede_autorizada(t)
+    if _ra:
+        return {"intencao": "busca", "confianca": 1.0,
+                "entidades": {"consulta": t},
+                "plano": [{"ferramenta": "busca", "objetivo": ""}],
+                "pergunta": "", "opcoes": [],
+                "resposta_conversa": "",
+                "resposta_pronta": _ra,
+                "fonte": "rede_autorizada",
+                "fonte_entendimento": "rede_autorizada"}
     hoje = _agora_sp().strftime("%Y-%m-%d (%A)")
     prompt = (
         "Voce e o interpretador de sentido do Zeus, agente do Danilo "
@@ -3475,8 +3512,11 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     # v87b: achado da busca ja respondido (queda quando nenhuma LLM
     # respondeu). Nao repete a busca nem inventa ferramenta.
     if interp.get("resposta_pronta"):
-        return dict(base, resposta=interp["resposta_pronta"], acao="busca",
-                    fonte="busca",
+        _fonte_pronta = interp.get("fonte") or "busca"
+        return dict(base, resposta=interp["resposta_pronta"],
+                    acao=("rede_autorizada" if _fonte_pronta == "rede_autorizada"
+                          else "busca"),
+                    fonte=_fonte_pronta,
                     proveniencia=interp.get("proveniencia") or "answer_only",
                     fonte_factual=interp.get("fonte_factual") or "",
                     url=interp.get("url") or "")
@@ -3956,6 +3996,9 @@ def conversar(texto):
     _id = _identidade_acao(t)
     if _id is not None:
         return {"resposta": _id["resposta"], "fonte": "identidade", "aprendeu": False}
+    _ra = _resposta_rede_autorizada(t)
+    if _ra:
+        return {"resposta": _ra, "fonte": "rede_autorizada", "aprendeu": False}
     _amb = _ambiguidade_acao(t)
     if _amb is not None:
         return {"resposta": _amb["resposta"], "fonte": "clarificacao", "aprendeu": False}
