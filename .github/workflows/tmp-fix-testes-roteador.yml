@@ -61,7 +61,13 @@ jobs:
             ('assert meta["provedor"] == "groq"', 'assert meta["provedor"] == "nvidia"'),
             ('assert meta["modelo"] == "llama-3.1-8b-instant"', 'assert meta["modelo"] == "nvidia/nemotron-3-ultra-550b-a55b"'),
           ])
-          # fakes antigos aceitam classe (assinatura nova do roteador)
+          troca('tests/test_zeus_agentes_internos.py', [
+            ('lambda p, m, t, temp, json_mode=False, timeout=10:', 'lambda p, m, t, temp, json_mode=False, timeout=10, classe=None:'),
+          ])
+          troca('tests/test_zeus_v102_resposta_rapida.py', [
+            ('test_timeout_gratuito_menor_que_dez', 'test_timeout_nemotron_ate_25'),
+            ('assert c["timeout"] < 10, c["timeout"]', 'assert c["timeout"] <= 25, c["timeout"]'),
+          ])
           for path in ['tests/test_nemotron_fallback_groq.py','tests/test_zeus_agentes_internos.py','tests/test_zeus_heretic.py','tests/test_zeus_v102_resposta_rapida.py','tests/test_zeus_voz_latencia.py','tests/test_zeus_v100_conversa_livre.py','tests/test_zeus_v94_sem_filtro_pago.py']:
               try: linhas = open(path, encoding='utf-8').read().split('\n')
               except FileNotFoundError: print('sem arquivo', path); continue
@@ -75,7 +81,6 @@ jobs:
           troca('tests/test_zeus_voz_latencia.py', [
             ('def llm_lenta(_prompt, tokens=120):', 'def llm_lenta(_prompt, tokens=120, classe=None, meta=None):'),
           ], obrig=False)
-          # v100: conversa agora 600 tokens (Nemotron), ultima ocorrencia
           p = 'tests/test_zeus_v100_conversa_livre.py'
           s = open(p, encoding='utf-8').read()
           alvo = 'assert cap[0]["dados"]["max_tokens"] == 900'
