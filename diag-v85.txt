@@ -1,0 +1,11 @@
+branch=[buffy/zeus-v108-destino-negacao]
+url=[] b64_len=[0]
+curl: option : blank argument where content is expected
+curl: try 'curl --help' or 'curl --manual' for more information
+base64: /tmp/p.b64: No such file or directory
+
+gzip: /tmp/p.z: unexpected end of file
+sha do diff: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  /tmp/mudanca.patch
+/tmp/mudanca.patch: FAILED
+sha256sum: WARNING: 1 computed checksum did NOT match
+patch vazio
