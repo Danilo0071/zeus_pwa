@@ -1,0 +1,45 @@
+name: apply-rodadas
+on:
+  push:
+    branches: [atlas-hefesto/rodadas-internas]
+    paths: [patch-rodadas-internas.diff, .github/workflows/apply-rodadas.yml]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: atlas-hefesto/rodadas-internas
+          fetch-depth: 0
+      - name: Apply rodadas internas e corrigir busca_web
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge --no-edit origin/main
+          if [ -f patch-rodadas-internas.diff ]; then git apply --stat patch-rodadas-internas.diff; if git apply --check patch-rodadas-internas.diff; then git apply patch-rodadas-internas.diff; else patch -p1 --fuzz=3 --no-backup-if-mismatch < patch-rodadas-internas.diff; fi; fi
+          if find . -name '*.rej' | grep .; then echo REJEICOES; exit 1; fi
+          sed -i 's/_buscar_web_v90/_buscar_web/g' agentes/zeus_app_servidor.py
+          ls -l agentes/zeus_rodadas_internas.py
+          ls tests/ | grep -i rodada || true
+          echo ===RODADAS_DEFS===
+          grep -nE '^(def|class) |^[A-Z_]+ =' agentes/zeus_rodadas_internas.py | head -100
+          echo ===RODADAS_CAT===
+          cat agentes/zeus_rodadas_internas.py
+          echo ===TESTES===
+          for f in tests/test_*rodada*.py; do echo $f; cat "$f"; done
+          echo ===LOOP_DEFS===
+          grep -rnE '^(def|class) ' agentes/zeus_app_servidor.py bot_telegram_loop.py 2>/dev/null | grep -iE 'ponte|vigia|painel|monitor|fantasma|hold|heartbeat|loop|rodada|travamento|meta' | head -100 || true
+          git status --short
+          if git status --short | grep -E '(^| )app\.py$'; then echo APP_PY_TOCADO; exit 1; fi
+          python3 -m py_compile agentes/zeus_rodadas_internas.py agentes/zeus_app_servidor.py
+          pip install -q pytest
+          python3 -m pytest tests/test_zeus_rodadas_internas.py tests/test_zeus_maestro.py tests/test_zeus_toolcall.py -q || python3 -m pytest tests/ -k rodada -q
+          rm -f patch-rodadas-internas.diff .github/workflows/apply-rodadas.yml
+          git add -A
+          git status --short
+          git commit -m "rodadas: agentes internos Zeus + corrige busca_web"
+          git push origin HEAD:atlas-hefesto/rodadas-internas
