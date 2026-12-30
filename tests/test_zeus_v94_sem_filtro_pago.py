@@ -35,7 +35,7 @@ def test_ausente_com_chave_sem_filtro_false_e_sem_venice(monkeypatch):
     assert srv._sem_filtro_app() is False
     cap = []
     monkeypatch.setattr(srv, "_http_json", _dubla_http(cap, ""))
-    texto, erro = srv._llm_diag("oi zeus", tokens=100)
+    texto, erro = srv._llm_diag("oi zeus", tokens=600)
     assert all("venice" not in c["url"] and "api.venice.ai" not in c["url"]
                for c in cap)
     # _enviar_llm nunca envia para Venice sem opt-in
@@ -54,7 +54,7 @@ def test_opt_in_com_chave_venice_por_ultimo(monkeypatch):
     assert srv._sem_filtro_app() is True
     cap = []
     monkeypatch.setattr(srv, "_http_json", _dubla_http(cap, ""))
-    srv._llm_diag("oi zeus", tokens=100)
+    srv._llm_diag("oi zeus", tokens=600)
     urls = [c["url"] for c in cap]
     assert any("api.venice.ai" in u for u in urls), urls
     # venice por ultimo
@@ -72,7 +72,7 @@ def test_opt_in_sem_chave_sem_venice(monkeypatch):
     # venice nao aparece na ordem mesmo com opt-in sem chave
     cap = []
     monkeypatch.setattr(srv, "_http_json", _dubla_http(cap, ""))
-    srv._llm_diag("oi zeus", tokens=100)
+    srv._llm_diag("oi zeus", tokens=600)
     urls = [c["url"] for c in cap]
     assert not any("api.venice.ai" in u for u in urls), urls
 
@@ -84,7 +84,7 @@ def test_ordem_gratuita_nvidia_primeiro_venice_ultimo_quando_presente(monkeypatc
     assert srv._sem_filtro_app() is True
     cap = []
     monkeypatch.setattr(srv, "_http_json", _dubla_http(cap, ""))
-    srv._llm_diag("oi zeus", tokens=100)
+    srv._llm_diag("oi zeus", tokens=600)
     urls = [c["url"] for c in cap]
     # nvidia primeiro
     assert "integrate.api.nvidia.com" in urls[0], urls
