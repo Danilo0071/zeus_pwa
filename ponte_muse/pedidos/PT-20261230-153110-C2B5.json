@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-153110-C2B5",
+  "criado_em": "2026-12-30T15:31:10-03:00",
+  "criado_ts": 1798655470.565226,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ESPORTSUSDT #1 1798655470",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ESPORTSUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ESPORTSUSDT (armar plano na zona atual): SELL WLDUSDT preco_demo 0.2472 zona 0.247704-0.248696 dist +0.20% | BUY COAIUSDT preco_demo 0.1534",
+  "dados": {
+    "preco": null,
+    "simbolo": "ESPORTSUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ESPORTSUSDT (armar plano na zona atual): SELL WLDUSDT preco_demo 0.2472 zona 0.247704-0.248696 dist +0.20% | BUY COAIUSDT preco_demo 0.1534 zona 0.153892-0.154508 dist +0.32%",
+    "job_id": "PLANO-ESPORTSUSDT-1798655451",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798655470,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:ESPORTSUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
