@@ -1401,7 +1401,7 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False):
                 "acao": "conectores", "conectores": status_conectores()}
     if "hora" in low or "data" in low or "relogio" in low or "rel\u00f3gio" in low:
         agora = datetime.now().astimezone()
-        return {"resposta": agora.strftime("Agora sao %H:%M de %d/%m/%Y."), "acao": "relogio"}
+        return {"resposta": agora.strftime("Agora são %H:%M de %d/%m/%Y."), "acao": "relogio"}
     if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula", "coloca as melhores", "coloca os melhores", "poe as melhores", "bota as melhores")):
         if spotify_comando is None:
             return {"resposta": "Spotify ainda nao ligado no servidor.", "acao": "spotify_sem_cliente"}
@@ -1917,8 +1917,8 @@ _PERSONA_ZEUS = (
     "inventa fato, numero ou fonte: nao sabe, diz 'nao sei, vou "
     "olhar' e para. Pergunta tosca ou repetida: bravo curto, tipo "
     "'Serio, Danilo? Um deus do Olimpo pra isso. Manda uma de "
-    "verdade.' Responde o que ele perguntou em 2-4 frases faladas "
-    "e para. Frase curta, no maximo umas doze palavras por vez, "
+    "verdade.' Responde o que ele perguntou com a profundidade que o assunto pede: conversa maior desenvolve, interpreta e opina; simples e direto "
+    "e para. Frase natural, sem cortar o raciocinio, "
     "com contracao natural (ta, pra, ne) quando couber. Nada de "
     "'portanto', 'contudo', 'alem disso', 'vale ressaltar' nem "
     "comecar com 'o fato e que'. Comeca direto no assunto, como "
@@ -2604,7 +2604,7 @@ def _llm_diag(prompt, tokens=120, classe=None, meta=None):
     mensagens = _mensagens_llm(prompt)
     bruto_prompt = _llm_texto_prompt(prompt)
     json_mode = ("SO um JSON" in bruto_prompt) or ("SO JSON" in bruto_prompt)
-    limite = 4000 if json_mode else 2600
+    limite = 6000
     if classe is None and json_mode:
         classe = "interpretacao"
     classe = _classe_llm(prompt, classe)
@@ -3677,12 +3677,10 @@ def _llm_fn_toolcall(mensagens, ferramentas):
     nomes = [f['function']['name'] + ': ' + f['function']['description'] for f in ferramentas]
     prompt = chr(10).join(str(m.get('role')) + ': ' + str(m.get('content')) for m in mensagens)
     prompt += chr(10) * 2 + 'Ferramentas disponiveis (descricao por situacao):' + chr(10) + chr(10).join(nomes)
-    prompt += chr(10) * 2 + 'Responda SOMENTE JSON: {"content": "resposta final"} ou {"tool": "nome", "args": {...}} se precisar de ferramenta para provar. Nunca invente.'
+    prompt += chr(10) * 2 + 'Conversa longa, opiniao ou interpretacao: desenvolva o raciocinio com profundidade, use o historico e resolva isso/aquilo/ele/ela pelo contexto. Pergunta basica estavel: responda direto, sem ferramenta. Busca so para fato atual ou incerto, executada escondido. Responda SOMENTE JSON: {"content": "resposta final"} ou {"tool": "nome", "args": {...}} se precisar de ferramenta para provar. Nunca invente.'
     try:
         _m = _maestro(); _nivel = _m['classificar'](prompt[-500:]); _cache = _m['contador'].cache_get(prompt[-200:])
-        if _cache:
-            return {'content': _cache}
-        resp = _llm(prompt, 700)
+                
         _m['contador'].registrar('conversa', max(1, len(prompt) // 4))
         if resp:
             _m['contador'].cache_set(prompt[-200:], str(resp))
@@ -3702,7 +3700,32 @@ def _llm_fn_toolcall(mensagens, ferramentas):
     return {'content': str(dados.get('content') or '')}
 
 
-def _conversa_toolcall(texto):
+def _historico_conversa(contexto=None):
+    msgs = []
+    ctx = contexto if isinstance(contexto, dict) else {}
+    for chave in ("resumo_memoria", "memoria", "resumo", "licoes"):
+        v = ctx.get(chave)
+        if v:
+            msgs.append({"role": "system", "content": "Resumo de memoria relevante: " + str(v)[:1500]}); break
+    try:
+        mem = _contexto_memoria_app_v100()
+    except Exception:
+        mem = ""
+    if mem:
+        msgs.append({"role": "system", "content": "Resumo de memoria relevante: " + str(mem)[:1500]})
+    for item in (ctx.get("ultimas") or ctx.get("historico") or [])[-12:]:
+        if isinstance(item, dict):
+            papel = str(item.get("de") or item.get("papel") or item.get("role") or "user")
+            papel = "assistant" if papel in ("zeus", "assistant", "bot") else "user"
+            txt = str(item.get("texto") or item.get("content") or "")[:800]
+            if txt.strip():
+                msgs.append({"role": papel, "content": txt})
+    if len(msgs) <= 1:
+        msgs.extend(_historico_toolcall())
+    return msgs[-14:]
+
+
+def _conversa_toolcall(texto, contexto=None):
     try:
         from agentes.zeus_toolcall import executar_loop
     except Exception:
@@ -3722,10 +3745,10 @@ def _conversa_toolcall(texto):
         'ler_memoria': lambda args: _exec_toolcall(_contexto_memoria_app_v100),
     }
     try:
-        r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores, system_persona=_persona_system(texto))
+        r = executar_loop(texto, _historico_conversa(contexto), _llm_fn_toolcall, executores, system_persona=_persona_system(texto))
     except TypeError:
         try:
-            r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores)
+            r = executar_loop(texto, _historico_conversa(contexto), _llm_fn_toolcall, executores)
         except Exception:
             return None
     except Exception:
@@ -3760,7 +3783,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
             continue
         de = str(x.get("de") or x.get("papel") or x.get("role") or "").lower()
         hist.append({"role": ("assistant" if de in ("zeus", "assistant", "bot", "model") else "user"),
-                     "content": txt[:400]})
+                     "content": txt[:800]})
     web = ""
     if _precisa_web_conversa(t):
         _busca_t0 = time.monotonic()
@@ -3780,7 +3803,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
                "ele fala e responde de verdade o que ele perguntou, sem menu e "
                "sem JSON. Sem filtro moral; sem inventar fato, numero ou fonte. "
                "Quando houver contexto da busca na web abaixo, usa e cita a "
-               "fonte. Responde em 1 a 5 frases, portugues falado do Brasil.\n"
+               "fonte. Responde com profundidade quando o assunto pede, interpretando e opinando; simples continua direto. Resolve isso/aquilo/ele/ela pelo historico. Pergunta basica estavel responde direto, sem busca. Sem limite de frases, portugues falado do Brasil.\n"
                + _REGRA_EXTERNO)
     usuario = t
     bloco = _bloco_externo(web) if web else ""
@@ -3792,7 +3815,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     # 1-5 frases faladas nao precisam de 900 tokens: teto menor =
     # menos cauda de geracao. Meta loga provedor/modelo/ms.
     _meta = {}
-    bruto, erro = _llm_diag(mensagens, tokens=600, classe="conversa",
+    bruto, erro = _llm_diag(mensagens, tokens=1200, classe="conversa",
                             meta=_meta)
     print("conversa llm: provedor=%s modelo=%s ms=%s"
           % (_meta.get("provedor"), _meta.get("modelo"),
@@ -3823,8 +3846,8 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     # v102: resposta em 1 a 5 frases (portugues falado).
     import re as _re
     frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", texto) if f.strip()]
-    if len(frases) > 5:
-        texto = " ".join(frases[:5]).strip()
+    if len(frases) > 12:
+        texto = " ".join(frases[:12]).strip()
     if texto and texto[-1] not in ".!?":
         texto += "."
     try:
@@ -3856,8 +3879,8 @@ def _responder_com_web_v100(pergunta, web, tokens=500):
     texto = _humanizar_texto(bruto)
     import re as _re
     frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", texto) if f.strip()]
-    if len(frases) > 5:
-        texto = " ".join(frases[:5]).strip()
+    if len(frases) > 12:
+        texto = " ".join(frases[:12]).strip()
     if texto and texto[-1] not in ".!?":
         texto += "."
     return texto
@@ -3892,7 +3915,7 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
     if ferramenta == "trade":
         return _trade_acao()
     if ferramenta == "hora":
-        return {"resposta": _agora_sp().strftime("Agora sao %H:%M de %d/%m/%Y."),
+        return {"resposta": _agora_sp().strftime("Agora são %H:%M de %d/%m/%Y."),
                 "acao": "relogio", "fonte": "relogio"}
     if ferramenta == "identidade":
         return _identidade_acao(t) or {
@@ -4234,8 +4257,8 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
     iid = interaction_id or _nova_interaction_id()
     t0 = time.monotonic()
     _atalho_deterministico = any(k in str(texto).lower() for k in ('link', 'rede', 'seguranca', 'segurança', 'darkweb', 'porta', 'escaneia', 'scan'))
-    if len(str(texto).split()) > 6 and not _atalho_deterministico:
-        _res_toolcall = _conversa_toolcall(texto)
+    if len(str(texto).split()) > 6 or any(p in str(texto).lower() for p in ('isso', 'aquilo', 'ele ', 'ela ', 'acha', 'opiniao', 'explica', 'porque', 'por que')) and not _atalho_deterministico:
+        _res_toolcall = _conversa_toolcall(texto, contexto)
         if _res_toolcall:
             return _res_toolcall
     timeout_total = _entendimento_timeout_s()
@@ -5054,3 +5077,38 @@ def iniciar(spotify_comando=None, porta=None, token=None):
     threading.Thread(target=_rodadas_loop, daemon=True, name="zeus-rodadas-internas").start()
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
     return srv
+
+# --- aprendizado de procedimento + ferramentas internas sem LLM ---
+try:
+    from agentes.zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_llm as _proc_llm, metricas as _proc_metricas
+    from agentes.zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
+except Exception:
+    from zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_llm as _proc_llm, metricas as _proc_metricas
+    from zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
+_entender_original_proc = entender_e_executar
+def entender_e_executar(*args, **kwargs):
+    texto = args[0] if args else kwargs.get("texto", "")
+    contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
+    try:
+        interna = None if any(p in str(texto).lower() for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto))
+    except Exception:
+        interna = None
+    if interna:
+        print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
+        return interna
+    try:
+        cache = _proc_buscar(texto)
+    except Exception:
+        cache = None
+    if cache:
+        return cache
+    _proc_llm()
+    r = _entender_original_proc(*args, **kwargs)
+    try:
+        resp = r.get("resposta") if isinstance(r, dict) else str(r)
+        fonte = (r.get("fonte") or r.get("acao") or "conversa") if isinstance(r, dict) else "conversa"
+        if resp and fonte in ("busca_web", "web") and not any(v in str(texto).lower() for v in ("escaneia", "varre", "apaga", "envia", "liga", "desliga")):
+            _proc_registrar(texto, resp, ferramenta=str(fonte), passos=[str(fonte)], parametros={"texto": str(texto)[:200]})
+    except Exception:
+        pass
+    return r

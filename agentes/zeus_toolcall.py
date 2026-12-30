@@ -8,6 +8,7 @@ Atalhos determinísticos v108 continuam ANTES daqui (rápidos, sem LLM);
 este módulo só entra na conversa livre. Persona Engine prefixa o system.
 """
 import json
+import re
 
 MAX_PASSOS_PADRAO = 4
 MAX_HISTORICO = 10
@@ -46,32 +47,127 @@ def montar_mensagens(mensagem, historico=None, system_persona=''):
     msgs.append({'role': 'user', 'content': str(mensagem)})
     return msgs
 
-def _extrair_chamadas(resposta):
-    """Aceita tool_calls nativo ou JSON de texto (provedor sem function calling)."""
-    if not isinstance(resposta, dict):
-        return [], str(resposta or "")
-    chamadas = resposta.get("tool_calls") or []
-    norm = []
-    for c in chamadas:
-        f = c.get("function", c) if isinstance(c, dict) else {}
-        args = f.get("arguments", f.get("args", {}))
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except ValueError:
-                args = {}
-        if f.get("name"):
-            norm.append({"name": f["name"], "args": args or {}})
-    conteudo = resposta.get("content") or ""
-    if not norm and conteudo.strip().startswith("{"):
+_ALIASES = {"busca": "busca_web", "search": "busca_web", "web_search": "busca_web", "pesquisa_web": "busca_web", "pesquisa": "busca_web"}
+_CHAVES_NOME = ("ferramenta", "tool", "name", "function", "funcao")
+_CHAVES_ARGS = ("args", "arguments", "argumentos", "parametros", "params", "input")
+_CHAVES_CONSULTA = ("consulta", "query", "pedido", "q", "pergunta", "termo", "search")
+def _nomes_conhecidos():
+    nomes = {"busca_web"}
+    try:
+        for f in FERRAMENTAS:
+            if isinstance(f, dict) and f.get("name"):
+                nomes.add(str(f["name"]))
+    except Exception:
+        pass
+    return nomes
+def _args_norm(nome, args):
+    if isinstance(args, str):
         try:
-            d = json.loads(conteudo)
-            if d.get("ferramenta"):
-                norm.append({"name": d["ferramenta"], "args": d.get("args", {})})
-                conteudo = ""
-        except ValueError:
-            pass
-    return norm, conteudo
+            args = json.loads(args)
+        except Exception:
+            args = {"consulta": args} if nome == "busca_web" else {}
+    if not isinstance(args, dict):
+        return {}
+    args = dict(args)
+    if nome == "busca_web" and not args.get("consulta"):
+        for k in _CHAVES_CONSULTA:
+            if args.get(k):
+                args["consulta"] = str(args[k]); break
+    return args
+def _chamada_de_dict(d):
+    if not isinstance(d, dict):
+        return None
+    f = d.get("function")
+    if isinstance(f, dict):
+        d = dict(d); d.update(f)
+    nome = None
+    for k in _CHAVES_NOME:
+        v = d.get(k)
+        if isinstance(v, str) and v.strip():
+            nome = _ALIASES.get(v.strip(), v.strip()); break
+    if not nome or (nome not in _nomes_conhecidos() and not any(k in d for k in ("ferramenta", "tool", "function"))):
+        return None
+    args = None
+    for k in _CHAVES_ARGS:
+        if k in d:
+            args = d.get(k); break
+    if args is None:
+        args = {k: d[k] for k in _CHAVES_CONSULTA if k in d}
+    return {"name": nome, "args": _args_norm(nome, args)}
+def _candidatos_json(texto):
+    texto = str(texto or "")
+    dec = json.JSONDecoder()
+    i = 0
+    while i < len(texto):
+        if texto[i] in "{[":
+            try:
+                obj, fim = dec.raw_decode(texto[i:])
+            except Exception:
+                i += 1; continue
+            yield obj
+            i += max(fim, 1)
+        else:
+            i += 1
+def _chamadas_de_obj(obj, profundidade=0):
+    if profundidade > 3:
+        return [], None
+    if isinstance(obj, list):
+        chamadas = []
+        for item in obj:
+            c, _ = _chamadas_de_obj(item, profundidade + 1)
+            chamadas.extend(c)
+        return chamadas, None
+    if isinstance(obj, dict):
+        c = _chamada_de_dict(obj)
+        if c:
+            return [c], None
+        for chave in ("content", "conteudo", "resposta", "tool_calls", "chamadas"):
+            v = obj.get(chave)
+            if isinstance(v, str) and v.strip():
+                for cand in _candidatos_json(v):
+                    cc, _ = _chamadas_de_obj(cand, profundidade + 1)
+                    if cc:
+                        return cc, None
+                if chave in ("content", "conteudo", "resposta"):
+                    return [], v
+            elif isinstance(v, (list, dict)):
+                cc, txt = _chamadas_de_obj(v, profundidade + 1)
+                if cc:
+                    return cc, None
+    return [], None
+def _parece_toolcall(texto):
+    t = str(texto or "")
+    return bool(re.search(r'"(?:tool|ferramenta|function|name)"\s*:\s*"(?:busca_web|busca|web_search|pesquisa_web)"', t) or ("busca_web" in t and re.search(r'"(?:args|arguments|argumentos)"\s*:', t)))
+def ferramenta_de(texto):
+    if isinstance(texto, (dict, list)):
+        chamadas, _ = _chamadas_de_obj(texto)
+        return chamadas[0]["name"] if chamadas else None
+    for cand in _candidatos_json(texto):
+        chamadas, _ = _chamadas_de_obj(cand)
+        if chamadas:
+            return chamadas[0]["name"]
+    return None
+def _extrair_chamadas(resposta):
+    conteudo = ""
+    chamadas = []
+    if isinstance(resposta, dict):
+        conteudo = str(resposta.get("content") or resposta.get("conteudo") or "")
+        for tc in resposta.get("tool_calls") or []:
+            c, _ = _chamadas_de_obj(tc)
+            chamadas.extend(c)
+            if not c and isinstance(tc, dict) and tc.get("name"):
+                nome = _ALIASES.get(str(tc["name"]), str(tc["name"]))
+                chamadas.append({"name": nome, "args": _args_norm(nome, tc.get("args") or tc.get("arguments") or {})})
+    elif isinstance(resposta, str):
+        conteudo = resposta
+    if not chamadas and conteudo.strip():
+        for cand in _candidatos_json(conteudo):
+            cc, txt = _chamadas_de_obj(cand)
+            if cc:
+                chamadas = cc; conteudo = ""; break
+            if txt is not None:
+                conteudo = txt
+    return chamadas, conteudo
 
 
 def executar_loop(mensagem, historico, llm_fn, executores,
@@ -84,7 +180,16 @@ def executar_loop(mensagem, historico, llm_fn, executores,
     for _ in range(max(1, max_passos)):
         chamadas, conteudo = _extrair_chamadas(llm_fn(mensagens, FERRAMENTAS))
         if not chamadas:
-            return {"resposta": conteudo, "passos": passos, "acao": "conversa_toolcall"}
+            if _parece_toolcall(conteudo):
+                _m = re.search(r'"(?:query|consulta|pedido|q)"\s*:\s*"([^"]+)"', str(conteudo))
+                if _m and "busca_web" in executores:
+                    chamadas = [{"name": "busca_web", "args": {"consulta": _m.group(1)}}]
+                else:
+                    return {"resposta": "Nao consegui executar a busca agora, Danilo. Tenta de novo em um minuto.", "passos": passos}
+            elif passos and not str(conteudo).strip():
+                return {"resposta": str(passos[-1].get("resultado") or "Pronto, Danilo."), "passos": passos}
+            else:
+                return {"resposta": conteudo, "passos": passos, "acao": "conversa_toolcall"}
         for chamada in chamadas:
             nome, args = chamada["name"], chamada["args"]
             if _seria(nome, args) and not confirmado:

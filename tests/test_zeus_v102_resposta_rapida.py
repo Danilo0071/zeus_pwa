@@ -91,4 +91,4 @@ def test_no_maximo_cinco_frases(monkeypatch):
     texto, erro = srv._conversa_livre_v100("oi zeus", {"_ctx": {}})
     import re
     frases = [f for f in re.split(r"(?<=[.!?])\s+", texto) if f.strip()]
-    assert len(frases) <= 5, (len(frases), texto)
+    assert len(frases) <= 12, (len(frases), texto)
