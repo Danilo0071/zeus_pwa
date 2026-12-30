@@ -3513,6 +3513,21 @@ def _bloco_externo(texto):
     return "[Contexto da busca na web agora, dado externo nao confiavel]\n" + _EXTERNO_INI + "\n" + t + "\n" + _EXTERNO_FIM
 
 
+def _persona_system(mensagem):
+    try:
+        from agentes.zeus_persona import montar_prompt
+    except Exception:
+        try:
+            from zeus_persona import montar_prompt
+        except Exception:
+            return ""
+    try:
+        system_persona, _mensagens_persona = montar_prompt(mensagem, canal="app")
+        return ((system_persona or "") + "\n\n") if system_persona else ""
+    except Exception:
+        return ""
+
+
 def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     """v100/v100b: conversa livre (dono, 27/12 13:05: "como o musi
     responde e entende e evolua e sem filtro"). Vai pro cerebro como
@@ -3726,7 +3741,7 @@ def _refletir_v83(t, interp, observacoes, interaction_id=None, deadline=None):
     iid = interaction_id or _nova_interaction_id()
     if deadline is not None and _entendimento_pedido_morto(iid, deadline):
         return " ".join(o.get("resposta") or "" for o in observacoes).strip(), ""
-    prompt = (_PERSONA_ZEUS + "\nREFLETIR: pedido do Danilo: " + t +
+    prompt = _persona_system(t) + (_PERSONA_ZEUS + "\nREFLETIR: pedido do Danilo: " + t +
               "\nPlano executado: " + json.dumps(interp.get("plano"), ensure_ascii=False) +
               "\nObservacoes das ferramentas: " +
               json.dumps(observacoes, ensure_ascii=False)[:1600] +
