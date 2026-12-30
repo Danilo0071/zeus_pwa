@@ -2851,7 +2851,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=107; /* v107 primeiro som: ACK em cache + cauda de retry limitada */
+  var ZEUS_FIX_VERSAO=109; /* v107 primeiro som: ACK em cache + cauda de retry limitada */
   /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
      que e o mesmo do bot (agentes/zeus_entendimento.py). */
   var ZEUS_ENT_VERSAO='v85-entendimento';
