@@ -12,64 +12,6 @@ jobs:
         with:
           ref: buffy/roteador-classe
           fetch-depth: 0
-      - name: Ajustar testes ao roteador por classe
+      - name: Diagnostico roteador provedores
         run: |
-          set -e
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 - <<'PY'
-          import pathlib, re
-          trocas = {
-           'tests/test_zeus_v100_conversa_livre.py': [
-             ('assert "integrate.api.nvidia.com" in cap[0]["url"]', 'assert "api.groq.com" in cap[0]["url"]'),
-             ('Bearer k-n', 'Bearer k-g')],
-           'tests/test_zeus_v102_resposta_rapida.py': [
-             ('assert calls == ["nvidia"], calls', 'assert calls == ["groq"], calls')],
-           'tests/test_zeus_v94_sem_filtro_pago.py': [
-             ('assert nvidia_idx == 0, nvidia_idx', 'assert nvidia_idx == 2, nvidia_idx'),
-             ('assert "integrate.api.nvidia.com" in urls[0], urls', 'assert "api.groq.com" in urls[0], urls')],
-           'tests/test_nemotron_fallback_groq.py': [
-             ('srv._llm_diag("oi", tokens=100)', 'srv._llm_diag("oi", tokens=100, classe="conversa")'),
-             ('assert calls == ["nvidia", "groq"], calls', 'assert calls == ["groq"], calls'),
-             ('assert "fallback visivel" in erro and "groq" in erro', 'assert erro == ""'),
-             ('monkeypatch.setenv("ZEUS_LLM_PRAZO_TOTAL_S", "4")', 'monkeypatch.setenv("ZEUS_LLM_PRAZO_TOTAL_S", "30")')],
-           'tests/test_zeus_heretic.py': [
-             ('app._llm_diag("oi", tokens=50)', 'app._llm_diag("oi", tokens=50, classe="conversa")'),
-             ('os.environ["ZEUS_HERETIC_TIMEOUT_S"] = "30"', 'os.environ["ZEUS_HERETIC_TIMEOUT_S"] = "30"\n        os.environ["ZEUS_LLM_PRAZO_TOTAL_S"] = "120"')],
-           'tests/test_zeus_voz_latencia.py': [
-             ('def llm_lenta(_prompt, tokens=120):', 'def llm_lenta(_prompt, tokens=120, classe=None, meta=None):')],
-          }
-          for caminho, pares in trocas.items():
-              p = pathlib.Path(caminho); s = p.read_text()
-              for a, b in pares:
-                  assert a in s, (caminho, a)
-                  s = s.replace(a, b)
-              p.write_text(s); print('trocas', caminho)
-          p = pathlib.Path('tests/test_zeus_v100_conversa_livre.py'); s = p.read_text()
-          alvo = 'assert cap[0]["dados"]["max_tokens"] == 900'
-          assert s.count(alvo) >= 2
-          i = s.rfind(alvo)
-          p.write_text(s[:i] + alvo.replace('900', '350') + s[i+len(alvo):])
-          print('max_tokens conversa 350')
-          fakes = ['tests/test_nemotron_fallback_groq.py', 'tests/test_zeus_agentes_internos.py', 'tests/test_zeus_heretic.py', 'tests/test_zeus_v102_resposta_rapida.py', 'tests/test_zeus_voz_latencia.py']
-          for caminho in fakes:
-              p = pathlib.Path(caminho); linhas = p.read_text().splitlines(); mudou = 0
-              for i, ln in enumerate(linhas):
-                  if 'classe' in ln or 'timeout' not in ln or 'def test_' in ln or '()' in ln:
-                      continue
-                  if 'def ' in ln and ln.rstrip().endswith('):'):
-                      linhas[i] = ln[:ln.rfind('):')] + ', classe=None):'
-                      mudou += 1
-                  elif 'lambda' in ln:
-                      linhas[i] = re.sub(r'(timeout\s*=\s*[\d.]+)(\s*:)', r'\1, classe=None\2', ln)
-                      mudou += linhas[i] != ln
-              if mudou:
-                  p.write_text('\n'.join(linhas) + '\n'); print('fakes', p, mudou)
-          PY
-          git diff --stat
-          pip install -q pytest requests
-          python3 -m pytest -q tests/test_nemotron_fallback_groq.py tests/test_zeus_agentes_internos.py tests/test_zeus_heretic.py tests/test_zeus_v100_conversa_livre.py tests/test_zeus_v102_resposta_rapida.py tests/test_zeus_v94_sem_filtro_pago.py tests/test_zeus_voz_latencia.py tests/test_zeus_roteador_classe.py
-          rm .github/workflows/tmp-fix-testes-roteador.yml
-          git add -A
-          git commit -m "test: ajusta fakes e ordem ao roteador por classe"
-          git push origin HEAD:buffy/roteador-classe
+          grep -nE 'roteador|_ORDEM|ordem.*classe|classe.*ordem|_timeout_provedor|PRAZO_TOTAL|nemotron|NEMOTRON|integrate\.api|api\.groq|generativelanguage|gemini|GEMINI|llama|meta-llama' zeus_app_servidor.py | head -n 220
