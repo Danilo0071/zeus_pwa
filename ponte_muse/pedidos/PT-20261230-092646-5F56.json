@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-092646-5F56",
+  "criado_em": "2026-12-30T09:26:46-03:00",
+  "criado_ts": 1798633606.24243,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TRADOORUSDT #18 1798633606",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TRADOORUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: TRADOORUSDT (armar plano na zona atual): BUY COAIUSDT preco_demo 0.1509 zona 0.148502-0.149098 dist +1.21%",
+  "dados": {
+    "preco": null,
+    "simbolo": "TRADOORUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: TRADOORUSDT (armar plano na zona atual): BUY COAIUSDT preco_demo 0.1509 zona 0.148502-0.149098 dist +1.21%",
+    "job_id": "PLANO-TRADOORUSDT-1798633593",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798633606,
+    "seq": 18
+  },
+  "chave_decisao": "dedupe:nao_execucao:TRADOORUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
