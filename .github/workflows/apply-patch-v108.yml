@@ -18,12 +18,18 @@ jobs:
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git log --oneline -3 origin/main
+          git merge --no-edit origin/main
           git apply --stat patch-v108-conversa-arquitetura.diff
-          if ! git apply --check patch-v108-conversa-arquitetura.diff; then
-            echo "check falhou tentando 3way"
-            git apply --3way patch-v108-conversa-arquitetura.diff
-          else
+          if git apply --check patch-v108-conversa-arquitetura.diff; then
             git apply patch-v108-conversa-arquitetura.diff
+          elif git apply --check --ignore-whitespace patch-v108-conversa-arquitetura.diff; then
+            git apply --ignore-whitespace patch-v108-conversa-arquitetura.diff
+          else
+            echo "check falhou, contexto atual:"
+            sed -n '3470,3500p' zeus_app_servidor.py || true
+            git apply --3way patch-v108-conversa-arquitetura.diff
           fi
           rm patch-v108-conversa-arquitetura.diff .github/workflows/apply-patch-v108.yml
           rm -rf .github/workflows/apply-v108.yml
