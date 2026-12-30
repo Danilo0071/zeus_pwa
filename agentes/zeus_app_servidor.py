@@ -3426,6 +3426,24 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     t = (texto or "").strip()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None, "interaction_id": iid}
+    # v106: "entra no GitHub e busca X" = agente navegador no notebook
+    # do Zeus, igual a Muse. Antes de memoria/LLM: rapido, sem o
+    # classificador devolver github_sem_acao ("nao achei acao exata").
+    try:
+        from agentes.zeus_codespace import interceptar_app as _zc_app
+    except Exception:
+        try:
+            from zeus_codespace import interceptar_app as _zc_app
+        except Exception:
+            _zc_app = None
+    if _zc_app is not None:
+        try:
+            _zc_resp = _zc_app(t)
+        except Exception:
+            _zc_resp = None
+        if _zc_resp:
+            return {"resposta": _zc_resp, "acao": "tarefa_navegador",
+                    "fonte": "codespace", "interaction_id": iid}
     ctx = dict(contexto) if isinstance(contexto, dict) else {}
     _mem_t0 = time.monotonic()
     _mem_status = "ok"

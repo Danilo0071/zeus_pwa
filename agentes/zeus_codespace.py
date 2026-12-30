@@ -101,6 +101,25 @@ def resultado_agente(texto):
 def interceptar(texto):
     return resultado_agente(texto) or pedir_tarefa_navegador(texto) or pedir_busca_codespace(texto, origem="zeus_chat")
 
+def interceptar_app(texto):
+    """App iPhone (/conversa): pedido natural de entrar em site/pagina
+    vai DIRETO pro navegador do Zeus, antes de memoria/LLM (rapido e
+    sem cair no 'nao achei a acao exata' do classificador github).
+    Busca comum sem site continua no fluxo normal do app."""
+    r = resultado_agente(texto)
+    if r:
+        return r
+    try:
+        from agentes.zeus_navegador_agente import interpretar_pedido
+    except Exception:
+        from zeus_navegador_agente import interpretar_pedido
+    plano = interpretar_pedido(texto)
+    if plano and (plano.get("site") or plano.get("quer_login")
+                  or "://" in (plano.get("url_inicial") or "")
+                  and "duckduckgo.com/?q=" not in plano["url_inicial"]):
+        return pedir_tarefa_navegador(texto, origem="zeus_app")
+    return None
+
 def _porta_aberta(p):
     s = socket.socket(); s.settimeout(0.5)
     try:
