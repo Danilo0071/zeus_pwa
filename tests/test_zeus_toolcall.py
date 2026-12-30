@@ -76,3 +76,29 @@ def test_molde_ferramentas_e_autonomia():
     assert 'frases curtas' in tc.PROMPT_VOZ and 'markdown' in tc.PROMPT_VOZ
     msgs = tc.montar_mensagens('oi', [{'role':'user','content':'antes'}])
     assert 'antes' in str(msgs) and 'parceiro' in msgs[0]['content']
+
+def test_json_tool_busca_web_print_danilo():
+    from agentes.zeus_toolcall import _extrair_chamadas, ferramenta_de
+    bruto = '{"tool":"busca_web","args":{"query":"distancia da Terra a Lua atual","max_results":3}}'
+    chamadas, conteudo = _extrair_chamadas({"content": bruto})
+    assert chamadas == [{"name": "busca_web", "args": {"query": "distancia da Terra a Lua atual", "max_results": 3, "consulta": "distancia da Terra a Lua atual"}}]
+    assert conteudo == ""
+    assert ferramenta_de(bruto) == "busca_web"
+def test_json_tool_variantes_e_content_aninhado():
+    from agentes.zeus_toolcall import _extrair_chamadas
+    casos = ['{"name":"busca_web","arguments":{"pedido":"lua"}}', '```json\n{"function":"busca_web","args":{"q":"lua"}}\n```', '{"content":"{\"tool\":\"busca_web\",\"args\":{\"query\":\"lua\"}}"}', 'vou buscar {"tool":"busca_web","args":{"query":"lua"}} agora']
+    for bruto in casos:
+        chamadas, _ = _extrair_chamadas({"content": bruto})
+        assert chamadas and chamadas[0]["name"] == "busca_web", bruto
+        assert chamadas[0]["args"].get("consulta"), bruto
+def test_loop_executa_json_tool_e_responde_natural():
+    from agentes.zeus_toolcall import executar_loop
+    turnos = iter([{"content": '{"tool":"busca_web","args":{"query":"distancia da Terra a Lua atual","max_results":3}}'}, {"content": "A distancia media da Terra a Lua e cerca de 384.400 km. Fonte: NASA."}])
+    def llm(m, f):
+        return next(turnos)
+    def busca(args):
+        assert args.get("consulta") == "distancia da Terra a Lua atual"
+        return "384.400 km FONTE: NASA"
+    r = executar_loop("qual a distancia da Terra a Lua", [], llm, {"busca_web": busca})
+    assert "384.400" in r["resposta"]
+    assert '"tool"' not in r["resposta"] and '"args"' not in r["resposta"]
