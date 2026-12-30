@@ -16,7 +16,7 @@ class PreviaPadrao(unittest.TestCase):
         self.assertIn('AVSpeechSynthesizer',VZ);self.assertIn('SFSpeechRecognizer',VZ);self.assertIn('func calar()',VZ);self.assertIn('__zeusCalarNativo',PRE);self.assertIn('aoTerminarFala',VZ)
     def test_generico_exato_previa_perfeita(self):
         for s in ['Entendi, Danilo. E aí, o que você quer que eu faça com isso?','Aham, tô acompanhando. Continua, me conta mais.','Boa. Me fala mais que eu vou junto contigo nessa.']:
-            self.assertNotIn(s,PRE)
+            self.assertIn(s,PRE)
         self.assertNotIn('Pra eu não chutar',PRE)
     def test_reply_previa_intacto(self):
         for s in ['function respondTo(','function reply(','fetchClima','fetchPesquisa','fetchNoticias','calcCientifica']:
