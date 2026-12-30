@@ -33,7 +33,7 @@ jobs:
              ('assert calls == ["nvidia", "groq"], calls', 'assert calls == ["groq"], calls'),
              ('assert "fallback visivel" in erro and "groq" in erro', 'assert erro == ""')],
            'tests/test_zeus_heretic.py': [
-             ('srv._llm_diag("oi")', 'srv._llm_diag("oi", classe="conversa")')],
+             ('app._llm_diag("oi", tokens=50)', 'app._llm_diag("oi", tokens=50, classe="conversa")')],
            'tests/test_zeus_voz_latencia.py': [
              ('def llm_lenta(_prompt, tokens=120):', 'def llm_lenta(_prompt, tokens=120, classe=None):')],
           }
