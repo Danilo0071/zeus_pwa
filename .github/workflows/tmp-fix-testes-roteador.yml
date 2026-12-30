@@ -21,12 +21,21 @@ jobs:
           import pathlib, re
           trocas = {
            'tests/test_zeus_v100_conversa_livre.py': [
-             ('assert "integrate.api.nvidia.com" in cap[0]["url"]', 'assert "api.groq.com" in cap[0]["url"]')],
+             ('assert "integrate.api.nvidia.com" in cap[0]["url"]', 'assert "api.groq.com" in cap[0]["url"]'),
+             ('Bearer k-n', 'Bearer k-g')],
            'tests/test_zeus_v102_resposta_rapida.py': [
              ('assert calls == ["nvidia"], calls', 'assert calls == ["groq"], calls')],
            'tests/test_zeus_v94_sem_filtro_pago.py': [
              ('assert nvidia_idx == 0, nvidia_idx', 'assert nvidia_idx == 2, nvidia_idx'),
              ('assert "integrate.api.nvidia.com" in urls[0], urls', 'assert "api.groq.com" in urls[0], urls')],
+           'tests/test_nemotron_fallback_groq.py': [
+             ('srv._llm_diag("oi", tokens=100)', 'srv._llm_diag("oi", tokens=100, classe="conversa")'),
+             ('assert calls == ["nvidia", "groq"], calls', 'assert calls == ["groq"], calls'),
+             ('assert "fallback visivel" in erro and "groq" in erro', 'assert erro == ""')],
+           'tests/test_zeus_heretic.py': [
+             ('srv._llm_diag("oi")', 'srv._llm_diag("oi", classe="conversa")')],
+           'tests/test_zeus_voz_latencia.py': [
+             ('def llm_lenta(_prompt, tokens=120):', 'def llm_lenta(_prompt, tokens=120, classe=None):')],
           }
           for caminho, pares in trocas.items():
               p = pathlib.Path(caminho); s = p.read_text()
