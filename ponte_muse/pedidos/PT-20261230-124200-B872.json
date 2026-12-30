@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261230-124200-B872",
+  "criado_em": "2026-12-30T12:42:00-03:00",
+  "criado_ts": 1798645320.1840668,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada AAVEUSDT #3 1798645320",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, AAVEUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 94.27 vol 1.99x funding +0.0100% RRliq 3.33x (vaga trocada de LINKUSDT)",
+  "dados": {
+    "simbolo": "AAVEUSDT",
+    "lado": "BUY",
+    "preco_entrada": 94.27,
+    "qtd": 3.3,
+    "margem_usdt": 155.5455,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.21,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 94.27 vol 1.99x funding +0.0100% RRliq 3.33x (vaga trocada de LINKUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798645320,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
