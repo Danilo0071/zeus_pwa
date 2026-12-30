@@ -4430,6 +4430,7 @@ new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes
   }
   function nativo(quem,texto){
     texto=(texto||'').trim(); if(!texto)return;
+    if(window.__zeusVozNativa){ bolha(quem,texto); return; } /* nativo fala, previa so balao */
     if(quem==='me'){
       var agora=Date.now();
       if(texto===ultimoMe&&agora-ultimoMeTs<4000)return; /* sem duplicar */

@@ -22,6 +22,12 @@ struct PreviaZeus: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        // Voz nativa manda: flag antes de qualquer script da previa,
+        // para ela so mostrar baloes e nunca falar por cima.
+        let flag = WKUserScript(source: "window.__zeusVozNativa=true;",
+                                injectionTime: .atDocumentStart,
+                                forMainFrameOnly: true)
+        config.userContentController.addUserScript(flag)
         let ponte = WKUserScript(source: Self.scriptPonte,
                                  injectionTime: .atDocumentEnd,
                                  forMainFrameOnly: true)
@@ -80,10 +86,18 @@ struct PreviaZeus: UIViewRepresentable {
           avisar('ouvir');
         }, true);
       });
+      // Entrega servidor+token pareados ao nativo (voz unica fala la).
+      try{ window.webkit.messageHandlers.zeus.postMessage({acao:'config',
+        texto: localStorage.getItem('zeusAppUrl')||'',
+        token: localStorage.getItem('zeusAppToken')||''}); }catch(e){}
       var form = document.getElementById('composer');
-      if(form) form.addEventListener('submit', function(){
+      if(form) form.addEventListener('submit', function(e){
         var i = document.getElementById('input');
-        if(i && i.value.trim()) avisar('enviar', i.value.trim());
+        if(i && i.value.trim()){
+          avisar('enviar', i.value.trim());
+          e.preventDefault(); e.stopImmediatePropagation(); /* nativo responde/fala */
+          i.value='';
+        }
       }, true);
       window.zeusNativo = function(quem, texto){
         var chat = document.getElementById('chat');
@@ -119,8 +133,15 @@ struct PreviaZeus: UIViewRepresentable {
             Task { @MainActor in
                 switch acao {
                 case "ouvir": voz.alternar()
+                case "config":
+                    if let url = corpo["texto"] as? String, !url.isEmpty {
+                        voz.servidor = url
+                    }
+                    if let tok = corpo["token"] as? String, !tok.isEmpty {
+                        voz.token = tok
+                    }
                 case "enviar":
-                    if let texto = corpo["texto"] as? String, !voz.endpoint.isEmpty {
+                    if let texto = corpo["texto"] as? String {
                         voz.enviar(texto: texto)
                     }
                 default: break
