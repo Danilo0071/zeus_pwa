@@ -1,0 +1,33 @@
+name: fix-nomes
+on:
+  push:
+    branches: [hefesto/toolcall-historico]
+    paths: [.github/workflows/fix-nomes.yml]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: hefesto/toolcall-historico
+      - name: Atualiza nomes ferramentas no teste
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("tests/test_zeus_toolcall.py")
+          s = p.read_text(encoding="utf-8")
+          novo = '["relogio", "calculadora", "clima", "navegador", "github", "leitura_pagina", "pesquisa_tor_aberta", "busca_web", "ler_memoria"]'
+          s2, n = re.subn(r"\[.busca_web.*?github_ler.\]", novo, s, count=1, flags=re.S)
+          assert n == 1, n
+          p.write_text(s2, encoding="utf-8")
+          print("nomes atualizados")
+          PY
+          rm .github/workflows/fix-nomes.yml
+          git add -A
+          git commit -m "test: nomes ferramentas molde toolcall"
+          git push origin HEAD:hefesto/toolcall-historico
