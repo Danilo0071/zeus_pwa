@@ -23,7 +23,7 @@ struct PreviaZeus: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         // Voz nativa manda: flag antes de qualquer script da previa,
-        // para ela so mostrar baloes e nunca falar por cima.
+        // cerebro e a previa (respondTo/reply); nativo so ouve/fala.
         let flag = WKUserScript(source: "window.__zeusVozNativa=true;",
                                 injectionTime: .atDocumentStart,
                                 forMainFrameOnly: true)
@@ -45,6 +45,10 @@ struct PreviaZeus: UIViewRepresentable {
         voz.aoResponder = { [weak web] texto in
             web?.evaluateJavaScript(
                 "window.zeusNativo && zeusNativo('zeus', \(Self.js(texto)))")
+        }
+        voz.aoTerminarFala = { [weak web] in
+            web?.evaluateJavaScript(
+                "window.__zeusFimFala && __zeusFimFala()")
         }
         web.navigationDelegate = context.coordinator
         // Interface remota (GitHub Pages): ajustes sem cabo/reinstalar.
@@ -86,19 +90,17 @@ struct PreviaZeus: UIViewRepresentable {
           avisar('ouvir');
         }, true);
       });
-      // Entrega servidor+token pareados ao nativo (voz unica fala la).
-      try{ window.webkit.messageHandlers.zeus.postMessage({acao:'config',
-        texto: localStorage.getItem('zeusAppUrl')||'',
-        token: localStorage.getItem('zeusAppToken')||''}); }catch(e){}
-      var form = document.getElementById('composer');
-      if(form) form.addEventListener('submit', function(e){
-        var i = document.getElementById('input');
-        if(i && i.value.trim()){
-          avisar('enviar', i.value.trim());
-          e.preventDefault(); e.stopImmediatePropagation(); /* nativo responde/fala */
-          i.value='';
-        }
-      }, true);
+      /* Composer NAO intercepta: submit cai no respondTo da previa,
+         igual a previa perfeita. Servidor nao e o cerebro. */
+      window.__zeusFalarNativo = function(texto, volume, bravo){
+        try{ window.webkit.messageHandlers.zeus.postMessage(
+          {acao: 'falar', texto: texto || '',
+           volume: volume || 1, bravo: !!bravo}); }catch(e){}
+      };
+      window.__zeusCalarNativo = function(){
+        try{ window.webkit.messageHandlers.zeus.postMessage(
+          {acao: 'calar', texto: ''}); }catch(e){}
+      };
       window.zeusNativo = function(quem, texto){
         var chat = document.getElementById('chat');
         if(!chat || !texto) return;
@@ -133,17 +135,13 @@ struct PreviaZeus: UIViewRepresentable {
             Task { @MainActor in
                 switch acao {
                 case "ouvir": voz.alternar()
-                case "config":
-                    if let url = corpo["texto"] as? String, !url.isEmpty {
-                        voz.servidor = url
-                    }
-                    if let tok = corpo["token"] as? String, !tok.isEmpty {
-                        voz.token = tok
-                    }
-                case "enviar":
+                case "falar":
                     if let texto = corpo["texto"] as? String {
-                        voz.enviar(texto: texto)
+                        let vol = (corpo["volume"] as? NSNumber)?.floatValue ?? 1
+                        voz.falar(texto: texto, volume: vol,
+                                  bravo: corpo["bravo"] as? Bool ?? false)
                     }
+                case "calar": voz.calar()
                 default: break
                 }
             }

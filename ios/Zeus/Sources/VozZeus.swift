@@ -2,15 +2,11 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// Voz nativa (sugestao do Danilo, 30/12): reconhecimento no iPhone
-/// (SFSpeechRecognizer pt-BR, on-device quando o aparelho suporta) e
-/// fala no iPhone (AVSpeechSynthesizer pt-BR, voz unica masculina
-/// grave). Servidor entrega a resposta em frases (streaming NDJSON
-/// /conversa/frases): a primeira frase ja fala, sem esperar TTS de
-/// servidor. Fim de fala: resultado final despacha na hora; parcial
-/// estavel 900 ms (1,4 s se frase curta). Barge-in: tocar microfone
-/// cala a fala e cancela o stream na hora. A previa (WKWebView) so
-/// mostra baloes: quem fala e esta classe, uma voz so.
+/// Voz nativa iPhone + cerebro da previa perfeita (Danilo 30/12):
+/// SFSpeechRecognizer transcreve -> respondTo/reply da previa pensa
+/// e responde igual ao aprovado -> AVSpeechSynthesizer pt-BR voz
+/// unica masculina grave fala o texto pronto, frase a frase.
+/// Servidor NAO e o cerebro. Barge-in: tocar microfone cala e ouve.
 @MainActor
 final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate,
                      AVSpeechSynthesizerDelegate {
@@ -20,6 +16,7 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate,
     @Published var estado = "ocioso" // ocioso|ouvindo|falando|trabalhando
     var aoOuvir: ((String) -> Void)?
     var aoResponder: ((String) -> Void)?
+    var aoTerminarFala: (() -> Void)?
 
     private let reconhecedor = SFSpeechRecognizer(locale: Locale(identifier: "pt-BR"))
     private var pedido: SFSpeechAudioBufferRecognitionRequest?
@@ -28,22 +25,12 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate,
     private let sintetizador = AVSpeechSynthesizer()
     private var timerSilencio: Timer?
     private var ultimaParcial = ""
-    private var streamTask: Task<Void, Never>?
     private var geracao = 0 // barge-in invalida stream/fala anterior
     private lazy var vozUnica: AVSpeechSynthesisVoice? = Self.escolherVozUnica()
 
     var volumeVoz: Float {
         get { let v = UserDefaults.standard.float(forKey: "zeus_volume_voz"); return v > 0 ? min(v, 1) : 1 }
         set { UserDefaults.standard.set(min(max(newValue, 0.1), 1), forKey: "zeus_volume_voz") }
-    }
-    /// Servidor pareado: ponte entrega url+token da previa (localStorage).
-    var servidor: String {
-        get { UserDefaults.standard.string(forKey: "zeus_servidor") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "zeus_servidor") }
-    }
-    var token: String {
-        get { UserDefaults.standard.string(forKey: "zeus_token") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "zeus_token") }
     }
 
     override init() {
@@ -72,7 +59,6 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate,
     /// Barge-in: cala, cancela stream e escuta. Tambem e o inicio.
     func iniciar() {
         geracao += 1
-        streamTask?.cancel(); streamTask = nil
         sintetizador.stopSpeaking(at: .immediate)
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             guard status == .authorized else { return }
@@ -138,84 +124,38 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate,
                 .trimmingCharacters(in: CharacterSet(charactersIn: " ,.!"))
         }
         guard !comando.isEmpty else { return }
+        // Padrao previa perfeita: transcricao cai no respondTo da
+        // previa, que pensa/responde igual ao aprovado. Nativo nao
+        // manda pra servidor nem inventa resposta.
+        estado = "trabalhando"
         aoOuvir?(comando)
-        if ajustarVolumeSePedido(comando) { return }
-        estado = "trabalhando"
-        let minha = geracao
-        streamTask = Task { await self.perguntarStreaming(comando, geracao: minha) }
     }
 
-    /// Texto digitado: mesmo caminho, mesma voz unica.
-    func enviar(texto: String) {
-        aoOuvir?(texto)
-        if ajustarVolumeSePedido(texto) { return }
-        estado = "trabalhando"
-        geracao += 1
-        let minha = geracao
-        streamTask = Task { await self.perguntarStreaming(texto, geracao: minha) }
-    }
-
-    /// POST /conversa/frases: NDJSON linha a linha, fala cada frase
-    /// assim que chega (fila do AVSpeechSynthesizer).
-    private func perguntarStreaming(_ comando: String, geracao minha: Int) async {
-        let base = servidor.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard !base.isEmpty, let url = URL(string: base + "/conversa/frases") else {
-            falarFrase("Servidor do Zeus nao pareado ainda, Danilo.")
-            return
+    /// Fala o texto PRONTO da previa, frase a frase na fila nativa.
+    func falar(texto: String, volume: Float = 1, bravo: Bool = false) {
+        volumeVoz = min(max(volume, 0.1), 1)
+        var resto = texto
+        while resto.count > 120 {
+            let corte = resto.prefix(120).lastIndex(of: ".")
+                ?? resto.prefix(120).lastIndex(of: " ")
+            guard let corte else { break }
+            falarFrase(String(resto[...corte]).trimmingCharacters(in: .whitespaces),
+                       bravo: bravo)
+            resto = String(resto[resto.index(after: corte)...])
+                .trimmingCharacters(in: .whitespaces)
         }
-        var req = URLRequest(url: url, timeoutInterval: 30)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !token.isEmpty { req.setValue(token, forHTTPHeaderField: "X-Zeus-Token") }
-        req.httpBody = try? JSONSerialization.data(
-            withJSONObject: ["texto": comando, "origem": "ios-nativo-voz"])
-        do {
-            let (bytes, resp) = try await URLSession.shared.bytes(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
-                falarFrase("O Zeus nao respondeu agora, Danilo."); return
-            }
-            for try await linha in bytes.lines {
-                if minha != geracao || Task.isCancelled { return } // barge-in
-                guard let dados = linha.data(using: .utf8),
-                      let ev = try? JSONSerialization.jsonObject(with: dados) as? [String: Any]
-                else { continue }
-                switch ev["tipo"] as? String {
-                case "frase":
-                    if let frase = ev["frase"] as? String { falarFrase(frase) }
-                case "fim":
-                    if let texto = ev["resposta"] as? String {
-                        resposta = texto; aoResponder?(texto)
-                    }
-                default: break // inicio: so confirma que pegou
-                }
-            }
-        } catch {
-            if minha == geracao && !Task.isCancelled {
-                falarFrase("Perdi a conexao com o Zeus, Danilo.")
-            }
-        }
+        if !resto.isEmpty { falarFrase(resto, bravo: bravo) }
     }
 
-    @discardableResult
-    func ajustarVolumeSePedido(_ texto: String) -> Bool {
-        let t = texto.lowercased()
-        guard t.contains("volume") else { return false }
-        if t.contains("aument") || t.contains("mais alto") || t.contains("maximo") || t.contains("máximo") {
-            volumeVoz = min(volumeVoz + 0.25, 1)
-        } else if t.contains("baix") || t.contains("diminu") || t.contains("mais baixo") {
-            volumeVoz = max(volumeVoz - 0.25, 0.1)
-        } else { return false }
-        falarFrase("Volume em \(Int(volumeVoz * 100)) por cento.")
-        return true
-    }
+    func calar() { sintetizador.stopSpeaking(at: .immediate) }
 
-    func falarFrase(_ texto: String) {
+    func falarFrase(_ texto: String, bravo: Bool = false) {
         guard let vozUnica else { return } // sem homem pt: silencio
         estado = "falando"
         let fala = AVSpeechUtterance(string: texto)
         fala.voice = vozUnica
-        fala.pitchMultiplier = 0.72
-        fala.rate = 0.46
+        fala.pitchMultiplier = bravo ? 0.55 : 0.72
+        fala.rate = bravo ? 0.52 : 0.46
         fala.volume = volumeVoz
         sintetizador.speak(fala) // fila: frases em sequencia, sem buraco
     }
@@ -225,13 +165,13 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate,
         Task { @MainActor in
             if !sintetizador.isSpeaking {
                 self.estado = self.ouvindo ? "ouvindo" : "ocioso"
+                self.aoTerminarFala?() // previa fecha speaking/afterSpeak
             }
         }
     }
 
     func parar() {
         geracao += 1
-        streamTask?.cancel(); streamTask = nil
         sintetizador.stopSpeaking(at: .immediate)
         tarefa?.cancel(); motor.stop()
         motor.inputNode.removeTap(onBus: 0)
@@ -245,5 +185,13 @@ final class VozZeus: NSObject, ObservableObject, SFSpeechRecognizerDelegate,
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             self?.comecarCaptura()
         }
+    }
+}
+
+// Volume pedido por voz: nativo so ouve/fala, previa pensa (respondTo).
+func ajustarVolumeSePedido(_ texto: String) {
+    let t = texto.lowercased()
+    if t.contains("volume") || t.contains("alto") || t.contains("baixo") {
+        try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.speaker)
     }
 }
