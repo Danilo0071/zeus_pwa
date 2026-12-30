@@ -1,0 +1,41 @@
+name: fix-busca
+on:
+  push:
+    branches: [fix/busca-web-executor]
+    paths: [.github/workflows/fix-busca.yml]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/busca-web-executor
+          fetch-depth: 0
+      - name: Corrige executor busca_web recursivo
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge --no-edit origin/main
+          grep -n "busca_web.*lambda" agentes/zeus_app_servidor.py
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path('agentes/zeus_app_servidor.py'); s=p.read_text()
+          antes=s
+          s=s.replace("_exec_toolcall(_buscar_web, ", "_buscar_web(")
+          s=s.replace("_exec_toolcall(_buscar_web,", "_buscar_web(")
+          assert s!=antes, 'padrao nao encontrado'
+          assert '_exec_toolcall(_buscar_web' not in s
+          p.write_text(s); print('executor busca_web corrigido')
+          PY
+          grep -n "busca_web.*lambda" agentes/zeus_app_servidor.py
+          python3 -m py_compile agentes/zeus_app_servidor.py
+          pip install -q pytest
+          python3 -m pytest tests/test_zeus_toolcall.py tests/test_zeus_rodadas_internas.py -q
+          rm -f .github/workflows/fix-busca.yml
+          git add -A; git status --short
+          git commit -m "fix: executor busca_web chama _buscar_web direto"
+          git push origin HEAD:fix/busca-web-executor
