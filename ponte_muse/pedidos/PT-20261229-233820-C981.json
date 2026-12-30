@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-233820-C981",
+  "criado_em": "2026-12-29T23:38:20-03:00",
+  "criado_ts": 1798598300.4407685,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PENGUUSDT #14 1798598300",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PENGUUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: PENGUUSDT (armar plano na zona atual): BUY ONUSDT preco_demo 0.07994 zona 0.0724548-0.0727452 dist +9.89% | BUY TAOUSDT preco_demo 178.64 z",
+  "dados": {
+    "preco": null,
+    "simbolo": "PENGUUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: PENGUUSDT (armar plano na zona atual): BUY ONUSDT preco_demo 0.07994 zona 0.0724548-0.0727452 dist +9.89% | BUY TAOUSDT preco_demo 178.64 zona 180.967-181.693 dist +1.30% | BUY JOEUSDT preco_demo 0.01672 zona 0.0167664-0.0168336 dist +0.28%",
+    "job_id": "PLANO-PENGUUSDT-1798598268",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798598300,
+    "seq": 14
+  },
+  "chave_decisao": "dedupe:nao_execucao:PENGUUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
