@@ -1,0 +1,26 @@
+name: tmp-sync-roteador
+on:
+  push:
+    branches: [buffy/roteador-classe]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: buffy/roteador-classe
+          fetch-depth: 0
+      - name: Merge main mantendo roteador nos conflitos
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge -X ours --no-edit origin/main
+          git log --oneline -3
+          rm .github/workflows/tmp-sync-roteador.yml
+          git add -A
+          git commit -m "tmp: remove workflow de sincronizacao"
+          git push origin HEAD:buffy/roteador-classe
