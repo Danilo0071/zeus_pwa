@@ -26,10 +26,10 @@ jobs:
               p.write_text(s, encoding='utf-8')
           edit('agentes/zeus_procedimentos.py', [
               ("if not resp or '\"tool\"' in resp", "if not resp or resp.startswith('{') or '\"intencao\"' in resp or '\"tool\"' in resp"),
-              ('def buscar(texto, limiar=0.55):', 'def buscar(texto, limiar=0.75):'),
+              ('def buscar(texto, limiar=0.55):', 'def buscar(texto, limiar=0.75):'), ('zeus hoje agora', 'zeus hoje agora tem ate'),
           ])
           edit('agentes/zeus_ferramentas_internas.py', [
-              ('x', 'x'),
+              ('Agora sao', 'Agora s\u00e3o'), ('horario de Brasilia', 'hor\u00e1rio de Bras\u00edlia'),
           ])
           p = pathlib.Path('agentes/zeus_ferramentas_internas.py'); s = p.read_text(encoding='utf-8')
           s = s.replace('def _clima(texto_norm, inicio):', 'def _clima(texto_norm, inicio):\n    pass\ndef _clima_real(texto_norm, inicio):')
@@ -37,7 +37,7 @@ jobs:
           s = s.replace('m = re.search(r"(?:quanto e|calcula|calcule|resultado de)', 'mp = re.search(r"quanto e\\s+([0-9]+(?:[.,][0-9]+)?)\\s*%\\s*de\\s+([0-9]+(?:[.,][0-9]+)?)", t)\n    if mp:\n        valor = float(mp.group(1).replace(",", ".")) * float(mp.group(2).replace(",", ".")) / 100\n        valor = int(valor) if float(valor).is_integer() else round(valor, 4)\n        r = _resp("%s%% de %s = %s." % (mp.group(1), mp.group(2), valor), "calculadora_interna", inicio); r["acao"] = "calculadora"; return r\n    m = re.search(r"(?:quanto e|calcula|calcule|resultado de)')
           s = s.replace('return _resp("%s = %s." % (m.group(1).strip(), valor), "calculadora_interna", inicio)', 'r = _resp("%s = %s." % (m.group(1).strip(), valor), "calculadora_interna", inicio); r["acao"] = "calculadora"; return r')
           p.write_text(s, encoding='utf-8')
-          edit('agentes/zeus_app_servidor.py', [
+          edit('agentes/zeus_app_servidor.py', [('interna = _ferramenta_interna(texto, globals(), contexto)', 'interna = _atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto)'),
               ('if resp and fonte not in ("procedimento_cache", "ferramenta_interna"):', 'if resp and fonte in ("busca_web", "web") and not any(v in str(texto).lower() for v in ("escaneia", "varre", "apaga", "envia", "liga", "desliga")):'),
           ])
           for path in pathlib.Path('tests').glob('test_zeus_v100*.py'):
