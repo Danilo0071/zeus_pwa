@@ -59,6 +59,7 @@ def interpretar_pedido(texto):
                   % "|".join(re.escape(s) for s in SITES), baixo)
     if m:
         consulta = m.group(1).strip(" .\"'")
+        consulta = consulta.split(" e me traz")[0].split(" e traz")[0].strip()
     quer_login = bool(re.search(r"\b(login|loga|logue|entra na minha conta|"
                                 r"acessa minha conta)\b", baixo))
     if not url and not consulta:
@@ -75,13 +76,11 @@ def interpretar_pedido(texto):
             "consulta": consulta, "quer_login": quer_login, "passos": passos}
 
 def detectar_parada(url, titulo, texto):
-    """Login/captcha/pagamento -> cartão de autorização, nunca força."""
-    blob = _norm(" ".join([url or "", titulo or "", (texto or "")[:4000]]))
-    if any(s in blob for s in _SINAIS_PAGAMENTO):
-        return {"tipo": "pagamento", "motivo": "tela de pagamento/checkout"}
-    if any(s in blob for s in _SINAIS_LOGIN) or "/login" in (url or "") \
-            or "signin" in (url or ""):
-        return {"tipo": "login", "motivo": "site pede login/autorização"}
+    u=(url or "").lower(); t=((titulo or "")+" "+(texto or "")).lower()
+    if any(x in u for x in ("/checkout","/pagamento","/payment")) or any(x in t for x in ("numero do cartao","número do cartão","card number","dados do cartao","dados do cartão","cartao de credito","cartão de crédito")):
+        return {"tipo":"pagamento","motivo":"tela de pagamento/cartao detectada"}
+    if any(x in u for x in ("/login","/signin","/sign-in","/entrar")) or (("senha" in t or "password" in t) and any(x in t for x in ("entrar","sign in","login","acessar"))):
+        return {"tipo":"login","motivo":"tela de login detectada"}
     return None
 
 def _texto_pagina(page):
