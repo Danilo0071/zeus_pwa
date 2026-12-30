@@ -15,8 +15,7 @@ class TestToolcall(unittest.TestCase):
         self.assertIn("PERSONA", msgs[0]["content"])
         self.assertIn("Rex", msgs[1]["content"])  # 'dele' resolve pelo histórico
         nomes = [f["function"]["name"] for f in FERRAMENTAS]
-        self.assertEqual(nomes, ["busca_web", "memoria_ler", "calculadora_relogio",
-                                 "clima", "navegador_computador", "github_ler"])
+        self.assertEqual(nomes, ["relogio", "calculadora", "clima", "navegador", "github", "leitura_pagina", "pesquisa_tor_aberta", "busca_web", "ler_memoria"])
         for f in FERRAMENTAS:
             self.assertTrue(len(f["function"]["description"]) > 40)
 
