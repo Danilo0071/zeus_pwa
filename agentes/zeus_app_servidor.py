@@ -3570,7 +3570,7 @@ def _maestro_estado(texto='oi'):
     m = _maestro()
     nivel = m['classificar'](texto)
     m['contador'].cache_set('prova', 'cache-ok')
-    return {'nivel': nivel, 'contador': m['contador'].registrar(10), 'cache': m['contador'].cache_get('prova'), 'cartao': m['cartao_acesso']('github.com', 'ler'), 'roteador': type(m['roteador']).__name__}
+    return {'nivel': nivel, 'contador': m['contador'].registrar('conversa', 10), 'cache': m['contador'].cache_get('prova'), 'cartao': m['cartao_acesso']('github.com', 'ler'), 'roteador': type(m['roteador']).__name__}
 
 def _llm_fn_toolcall(mensagens, ferramentas):
     import json as _json
@@ -3583,11 +3583,11 @@ def _llm_fn_toolcall(mensagens, ferramentas):
         if _cache:
             return {'content': _cache}
         resp = _llm(prompt, 700)
-        _m['contador'].registrar(max(1, len(prompt) // 4))
+        _m['contador'].registrar('conversa', max(1, len(prompt) // 4))
         if resp:
             _m['contador'].cache_set(prompt[-200:], str(resp))
         else:
-            _m['roteador'].registrar_falha('llm')
+            _m['roteador'].registrar_falha('conversa', _nivel)
     except Exception:
         return {'content': ''}
     texto = str(resp or '').strip()
