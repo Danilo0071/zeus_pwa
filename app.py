@@ -12370,8 +12370,35 @@ if not _legado_v35:
         "zeus_v35",
         path=str(_pathlib_v35.Path(__file__).resolve().parent
                  / "zeus_v35_componente"))
+    # Token curto so-conversa (2h): a v35 chama /conversa DIRETO no
+    # servidor do bot, fora deste processo. Commit da ponte do trade
+    # faz o Streamlit Cloud puxar codigo/rerodar e matava a pergunta
+    # longa no meio (prova 30/12 20:35); fora daqui ela sobrevive.
+    # Assinado com segredo que ja existe nos dois lados; a chave nao
+    # vai pra pagina, so o token curto de escopo minimo.
+    _token_v35 = ""
+    try:
+        import hashlib as _hashlib_v35
+        import hmac as _hmac_v35
+        import time as _time_v35
+        _seg_v35 = ""
+        for _nome_seg in ("GROQ_API_KEY", "GEMINI_API_KEY",
+                          "TAVILY_API_KEY", "NVIDIA_API_KEY"):
+            _seg_v35 = str(_os_v35.environ.get(_nome_seg, "") or "").strip()
+            if _seg_v35:
+                break
+        if _seg_v35:
+            _exp_v35 = int(_time_v35.time()) + 2 * 3600
+            _assin_v35 = _hmac_v35.new(
+                _seg_v35.encode(),
+                ("zeus-streamlit-conversa|%d" % _exp_v35).encode(),
+                _hashlib_v35.sha256).hexdigest()
+            _token_v35 = "st1.%d.%s" % (_exp_v35, _assin_v35)
+    except Exception:
+        _token_v35 = ""
     _resposta_v35 = st.session_state.get("zeus_v35_resposta")
-    _pedido_v35 = _comp_v35(resposta=_resposta_v35, default=None,
+    _pedido_v35 = _comp_v35(resposta=_resposta_v35,
+                            conversa_token=_token_v35, default=None,
                             key="zeus_v35")
     if isinstance(_pedido_v35, dict) and _pedido_v35.get("id") \
             and _pedido_v35.get("texto") \

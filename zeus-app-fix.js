@@ -178,7 +178,17 @@
   var interactionIdAtual=null;
   function zeusInteractionId(){if(!interactionIdAtual)interactionIdAtual=zeusNovoInteractionId();return interactionIdAtual;}
   function zeusResetInteractionId(){interactionIdAtual=zeusNovoInteractionId();return interactionIdAtual;}
-  function token(){try{return localStorage.getItem('zeusAppToken')||'';}catch(e){return '';}}
+  var _tokenStreamlit='';
+  function token(){if(_tokenStreamlit)return _tokenStreamlit;
+    try{return localStorage.getItem('zeusAppToken')||'';}catch(e){return '';}}
+  /* Token curto so-conversa cunhado pelo app.py (2h, escopo minimo):
+     chega por postMessage do componente, fica so na memoria. Com ele a
+     v35 chama /conversa DIRETO no servidor do bot, fora do processo
+     Streamlit: commit da ponte/rerun nao mata a pergunta longa. */
+  try{window.addEventListener('message',function(e){
+    var d=e&&e.data;
+    if(d&&d.tipo==='zeus:token'&&d.token)_tokenStreamlit=String(d.token);
+  });}catch(e){}
   /* v35 no Streamlit (Danilo 30/12): ?streamlit=1 liga o roteador novo
      todo pelo Python do Streamlit (componente bidirecional), sem codigo
      de pareamento e sem chave na pagina. pareado() vira true so nesse
@@ -1615,7 +1625,18 @@
   });}catch(e){}
   window.__zeusFixConversaStreamlit=conversaStreamlit;
   function conversaServidor(texto,tetoMs){
-    if(modoStreamlit())return conversaStreamlit(texto,tetoMs);
+    if(modoStreamlit()&&!_tokenStreamlit){
+      /* token pode chegar logo apos a tela abrir: espera ate 2s e so
+         entao cai na ponte antiga do Streamlit (ultimo recurso). */
+      return new Promise(function(res){
+        var t0=Date.now();
+        (function checa(){
+          if(_tokenStreamlit){res(conversaServidor(texto,tetoMs));return;}
+          if(Date.now()-t0>2000){res(conversaStreamlit(texto,tetoMs));return;}
+          setTimeout(checa,120);
+        })();
+      });
+    }
     /* v104: prazo por REQUISICAO (AbortController), nao so corrida de
        promise. X-Zeus-Rapido=1: servidor responde no prazo da voz
        (atalho local na hora; resto vira pedido com fala curta). */
@@ -1635,7 +1656,7 @@
         ultimas:historicoCurto}})})
       .then(function(r){if(timer)clearTimeout(timer);
         if(r.status===403){window.__zeusFixConversa403=true;
-          seguro('conversa-403',function(){reparearUmaVez();});
+          if(!modoStreamlit())seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true,resposta:'Minha ligacao com o servidor caiu, Danilo. A resposta local segue aqui e eu tento de novo em seguida.'};}
         return r.ok?r.json().then(function(j){
           if(j&&typeof j==='object'){j._turno=turno;}

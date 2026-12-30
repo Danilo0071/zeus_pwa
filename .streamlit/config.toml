@@ -1,0 +1,6 @@
+# Zeus v35 (30/12): commit da ponte do trade no repo nao pode rerodar
+# o app no meio da conversa. A conversa ja sai direto pro servidor do
+# bot; isto reduz rerun/reload por mudanca de arquivo no processo.
+[server]
+runOnSave = false
+fileWatcherType = "none"

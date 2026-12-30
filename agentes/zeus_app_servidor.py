@@ -4008,6 +4008,11 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
     if ferramenta == "spotify":
         return executar_comando(ent.get("consulta") or t, spotify_comando,
                                 _so_spotify=True)
+    if ferramenta in ("tiktok", "github", "google", "slack") and _somente_conversa():
+        return {"resposta": ("Isso eu faco no app pareado, Danilo. "
+                             "Aqui na tela do Streamlit eu converso, "
+                             "busco e respondo."),
+                "acao": ferramenta + "_sem_acao", "fonte": ferramenta}
     if ferramenta in ("tiktok", "github", "google", "slack"):
         fn = {"tiktok": tiktok_acao, "github": github_acao,
               "google": google_acao, "slack": slack_enviar}[ferramenta]
@@ -4110,7 +4115,7 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
             from zeus_codespace import interceptar_app as _zc_app
         except Exception:
             _zc_app = None
-    if _zc_app is not None:
+    if _zc_app is not None and not _somente_conversa():
         try:
             _zc_resp = _zc_app(t)
         except Exception:
@@ -4836,6 +4841,47 @@ def token_valido(token, token_env=""):
         _carregar_tokens()
         return _hash(token) in _TOKENS_HASH
 
+# --- Token curto so-conversa p/ v35 no Streamlit (Danilo 30/12 20:35) ---
+# Causa provada: commit da ponte do trade no repo faz o Streamlit Cloud
+# "Pulling code changes / Updated app!" e mata a pergunta longa que roda
+# no processo dele. Correcao estrutural: a v35 chama /conversa DIRETO
+# neste servidor (bot-hosting), fora do rerun. O app.py cunha token
+# curto (2h) assinado com segredo que ja existe nos dois lados; nenhuma
+# chave vai pra pagina e Danilo nao digita codigo. Escopo minimo: so
+# POST /conversa (+pronto/descartar), sem Spotify/Slack/GitHub/Codespace.
+_ESCOPO = threading.local()
+_STREAMLIT_RATE = {}
+def _segredos_streamlit():
+    vals=[]
+    for k in ("GROQ_API_KEY","GEMINI_API_KEY","TAVILY_API_KEY",
+              "NVIDIA_API_KEY","NVIDIA_NIM_API_KEY","ZEUS_APP_TOKEN"):
+        v=os.getenv(k,"").strip()
+        if v and v not in vals: vals.append(v)
+    return vals
+def token_streamlit_valido(tok):
+    try:
+        partes=str(tok or "").strip().split(".")
+        if len(partes)!=3 or partes[0]!="st1": return False
+        exp=int(partes[1])
+        if exp<time.time() or exp>time.time()+3*3600: return False
+        for seg in _segredos_streamlit():
+            esperado=hmac.new(seg.encode(),
+                ("zeus-streamlit-conversa|%d"%exp).encode(),
+                hashlib.sha256).hexdigest()
+            if hmac.compare_digest(partes[2],esperado): return True
+    except Exception:
+        return False
+    return False
+def _streamlit_rate_ok(ip):
+    agora=time.time()
+    with _LOCK:
+        fila=[t for t in _STREAMLIT_RATE.get(ip,[]) if agora-t<60]
+        if len(fila)>=30:
+            _STREAMLIT_RATE[ip]=fila; return False
+        fila.append(agora); _STREAMLIT_RATE[ip]=fila; return True
+def _somente_conversa():
+    return bool(getattr(_ESCOPO,"somente_conversa",False))
+
 # --- Rodadas internas Zeus: Angelo/Argos/Talos/Cronos/Helios/Erebo/Hestia ---
 _RODADAS_ULTIMA={}
 _RODADAS_HEARTBEAT=[]
@@ -4909,13 +4955,17 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             self.send_response(204); self._cors(); self.end_headers()
         def _auth(self):
             return token_valido(self.headers.get("X-Zeus-Token"), token)
+        def _auth_streamlit(self):
+            return token_streamlit_valido(self.headers.get("X-Zeus-Token"))
         def _contexto(self, dados):
             """Contexto do pedido com a sessao que o SERVIDOR emite. O que
             o cliente manda em "sessao" nao vale como identidade: so o
             token autenticado forma a chave do estado."""
             ctx = dados.get("contexto")
             ctx = dict(ctx) if isinstance(ctx, dict) else {}
-            ctx["sessao"] = _sessao_servidor(self.headers.get("X-Zeus-Token"))
+            ctx["sessao"] = ("streamlit-v35" if _somente_conversa()
+                             else _sessao_servidor(
+                                 self.headers.get("X-Zeus-Token")))
             return ctx
         def _interaction_id_do_request(self, dados=None):
             iid = (self.headers.get("X-Zeus-Interaction-Id") or "").strip()
@@ -4996,7 +5046,9 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 if not _oauth_inicio_permitido(self._auth(), "inicio|" + _partes[1] + "|" + self.client_address[0]):
                     return self._json({"ok": False, "passo": "Muitas tentativas seguidas, Danilo. Espera um pouco e toca de novo."}, 429)
                 return self._json(oauth_inicio(_partes[1], self.headers.get("Host", "")))
-            if not self._auth():
+            if not self._auth() and not (
+                    rota.path in ("/conversa/pronto", "/conversa/descartar")
+                    and self._auth_streamlit()):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
@@ -5006,7 +5058,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
                 _q = parse_qs(rota.query)
                 _pid = (_q.get("id") or [""])[0]
-                _dono = _sessao_servidor(self.headers.get("X-Zeus-Token"))
+                _dono = ("streamlit-v35" if self._auth_streamlit() else _sessao_servidor(self.headers.get("X-Zeus-Token")))
                 _estado, _r = pedido_status(
                     _pid, _dono, self.headers.get("X-Zeus-Conversa", ""))
                 if _estado != "completed" or _r is None:
@@ -5018,7 +5070,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             if rota.path == "/conversa/descartar":
                 _q = parse_qs(rota.query)
                 _pid = (_q.get("id") or [""])[0]
-                _dono = _sessao_servidor(self.headers.get("X-Zeus-Token"))
+                _dono = ("streamlit-v35" if self._auth_streamlit() else _sessao_servidor(self.headers.get("X-Zeus-Token")))
                 _ok = pedido_descartar(
                     _pid, _dono, self.headers.get("X-Zeus-Conversa", ""))
                 return self._json({"ok": bool(_ok)})
@@ -5050,8 +5102,14 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 if not novo:
                     return self._json({"erro": "codigo invalido ou expirado"}, 403)
                 return self._json({"ok": True, "token": novo})
-            if not self._auth():
+            _escopo_st = (self.path == "/conversa"
+                          and not self._auth() and self._auth_streamlit())
+            if _escopo_st and not _streamlit_rate_ok(self.client_address[0]):
+                return self._json({"erro": "muitas perguntas seguidas"}, 429)
+            if not self._auth() and not _escopo_st:
                 return self._json({"erro": "nao autorizado"}, 403)
+            _ESCOPO.somente_conversa = bool(_escopo_st)
+            _spotify_req = None if _escopo_st else spotify_comando
             if self.path == "/tts":
                 if not str(dados.get("texto") or "").strip():
                     return self._json({"erro": "tts", "detalhe": "texto vazio"}, 400)
@@ -5101,7 +5159,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     self.wfile.flush()
                     resp = entender_e_executar(dados.get("texto", ""),
                                                self._contexto(dados),
-                                               spotify_comando,
+                                               _spotify_req,
                                                interaction_id=iid)
                     if isinstance(resp, dict) and "interaction_id" not in resp:
                         resp = dict(resp); resp["interaction_id"] = iid
@@ -5115,15 +5173,15 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 # v104 voz: prazo total. Atalho local sai na hora; o resto
                 # vira pedido (fala curta agora + resposta completa depois).
                 # Cliente antigo (sem o header) segue esperando como antes.
-                _dono = _sessao_servidor(self.headers.get("X-Zeus-Token"))
+                _dono = ("streamlit-v35" if self._auth_streamlit() else _sessao_servidor(self.headers.get("X-Zeus-Token")))
                 if not _dono:
                     resp = entender_e_executar(dados.get("texto", ""),
-                                               self._contexto(dados), spotify_comando,
+                                               self._contexto(dados), _spotify_req,
                                                interaction_id=iid)
                 else:
                     resp = resposta_com_prazo(
                         dados.get("texto", ""), self._contexto(dados),
-                        spotify_comando,
+                        _spotify_req,
                         owner=_dono,
                         conversa_id=self.headers.get("X-Zeus-Conversa", ""),
                         interaction_id=iid)
@@ -5132,13 +5190,13 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json(resp)
             if self.path == "/conversa":
                 resp = entender_e_executar(dados.get("texto", ""),
-                                           self._contexto(dados), spotify_comando,
+                                           self._contexto(dados), _spotify_req,
                                            interaction_id=iid)
                 if isinstance(resp, dict) and "interaction_id" not in resp:
                     resp = dict(resp); resp["interaction_id"] = iid
                 return self._json(resp)
             resp = entender_e_executar(dados.get("texto", ""),
-                                       self._contexto(dados), spotify_comando,
+                                       self._contexto(dados), _spotify_req,
                                        interaction_id=iid)
             if isinstance(resp, dict) and "interaction_id" not in resp:
                 resp = dict(resp); resp["interaction_id"] = iid

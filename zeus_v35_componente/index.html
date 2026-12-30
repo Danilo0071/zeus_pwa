@@ -28,7 +28,12 @@
   }
   paraStreamlit('streamlit:componentReady',{apiVersion:1});
   paraStreamlit('streamlit:setFrameHeight',{height:820});
-  var ultimaResposta='';
+  var ultimaResposta='', ultimoToken='';
+  function mandarToken(){
+    if(ultimoToken&&frame.contentWindow)frame.contentWindow.postMessage(
+      {tipo:'zeus:token',token:ultimoToken},'*');
+  }
+  frame.addEventListener('load',mandarToken);
   window.addEventListener('message',function(e){
     var d=e&&e.data; if(!d||typeof d!=='object')return;
     /* pergunta da previa -> Python do Streamlit */
@@ -39,6 +44,9 @@
       return;
     }
     /* resposta do Python (args do componente) -> previa */
+    if(d.type==='streamlit:render'&&d.args&&d.args.conversa_token){
+      ultimoToken=String(d.args.conversa_token); mandarToken();
+    }
     if(d.type==='streamlit:render'&&d.args&&d.args.resposta){
       var r=d.args.resposta;
       var chave=String(r.id||'')+'|'+String(r.texto||'');
