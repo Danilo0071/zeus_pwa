@@ -8723,7 +8723,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                                 _voz_fala, _bravo = voz, 0
                         st.session_state["avatar_bravo"] = _bravo
                         st.session_state["avatar_audio_bravo"] = _bravo
-                        if _r.get("ok") and _bravo >= 1 and _r.get("resposta") and "busca_codespace" not in _r["resposta"] and not _r["resposta"].startswith(("❌", "⚠️")):
+                        if _r.get("ok") and _bravo >= 1 and _r.get("resposta") and not any(k in _r["resposta"] for k in ("busca_codespace", "meu computador (Codespace)", "Resultado do agente")) and not _r["resposta"].startswith(("❌", "⚠️")):
                             _pedacos = _dividir_em_frases(_limpar_para_fala(_r["resposta"]))
                             if _pedacos:
                                 _mp3_b = _sintetizar_bravo(_pedacos[0], _voz_fala, _bravo, tts_rate)
@@ -8775,7 +8775,7 @@ def render_avatar_voice(avatar_key, silence_s, stt_engine, tts_engine, voz, tts_
                 st.session_state["avatar_audio_bravo"] = _bravo
                 audio = None
                 pendentes = []
-                if texto and tts_engine == "edge" and "busca_codespace" not in resposta and not resposta.startswith(("❌", "⚠️")):
+                if texto and tts_engine == "edge" and not any(k in resposta for k in ("busca_codespace", "meu computador (Codespace)", "Resultado do agente")) and not resposta.startswith(("❌", "⚠️")):
                     # Fala a resposta INTEIRA, sem o corte de 700 caracteres:
                     # sintetiza só o primeiro pedaço agora (primeira fala
                     # rápida) e deixa o resto para o dreno acima. Se o

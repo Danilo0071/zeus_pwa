@@ -63,8 +63,41 @@ def pedir_tarefa_navegador(texto, origem="zeus_chat"):
                 + str(r.get("job_id")) + ").")
     return "⚠️ Não consegui acionar meu navegador agora: " + str(r.get("erro") or r)
 
+def resultado_agente(texto):
+    """'resultado do agente' no app -> ultimo resultado ZC da ponte."""
+    t=(texto or "").lower()
+    if not re.search(r"(resultado|status|resposta).{0,30}(agente|navegador|codespace)", t):
+        return None
+    try:
+        from agentes.zeus_ponte_muse import adaptador_github
+        gh=adaptador_github()
+        if not gh: return "Resultado do agente: ponte sem token agora."
+        m=re.search(r"ZC-\d{8}-\d{6}-[A-Z0-9]+", texto or "")
+        if m:
+            nome=m.group(0)+".json"
+        else:
+            st,corpo=gh.req("GET", gh._url_conteudo("ponte_muse/resultados")+"?ref="+gh.branch)
+            nomes=sorted([x.get("name","") for x in corpo if isinstance(x,dict) and x.get("name","").startswith("ZC-")], reverse=True) if st==200 and isinstance(corpo,list) else []
+            if not nomes: return "Resultado do agente: ainda nao ha resultado gravado."
+            nome=nomes[0]
+        r=gh.ler_texto("ponte_muse/resultados/"+nome)
+        if not r.get("ok"): return "Resultado do agente: nao consegui ler "+nome
+        d=json.loads(r["texto"]); res=d.get("resultado") or {}
+        linhas=["Resultado do agente ("+nome[:-5]+"): status="+str(res.get("status") or d.get("status") or "?")]
+        if res.get("resumo"): linhas.append(str(res["resumo"]))
+        if res.get("titulo"): linhas.append("Titulo: "+str(res["titulo"]))
+        if res.get("url_final"): linhas.append("URL final: "+str(res["url_final"]))
+        for lk in (res.get("links") or [])[:8]:
+            if isinstance(lk,dict): linhas.append("- "+str(lk.get("texto") or "link")+": "+str(lk.get("href") or lk.get("url") or ""))
+        if res.get("cartao"): linhas.append("Autorizacao na tela: "+NOVNC_URL)
+        if res.get("erro"): linhas.append("Erro: "+str(res["erro"]))
+        return chr(10).join(linhas)
+    except Exception as e:
+        return "Resultado do agente: erro ao consultar: "+str(e)
+
+
 def interceptar(texto):
-    return pedir_tarefa_navegador(texto) or pedir_busca_codespace(texto, origem="zeus_chat")
+    return resultado_agente(texto) or pedir_tarefa_navegador(texto) or pedir_busca_codespace(texto, origem="zeus_chat")
 
 def _porta_aberta(p):
     s = socket.socket(); s.settimeout(0.5)
@@ -152,6 +185,7 @@ def daemon(intervalo=10):
                     feitos.add(pid); continue
                 dados = p.get("dados") or {}
                 consulta = dados.get("consulta") or p.get("pedido") or p.get("descricao") or ""
+                dados.setdefault("consulta", consulta)
                 try:
                     resultado = executar_tarefa(dados)
                 except Exception as e:

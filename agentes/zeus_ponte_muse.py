@@ -1008,7 +1008,7 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
         "foto": foto_nome,
         "foto_mime": (foto_mime or "").lower() if foto_bytes is not None else None,
         "prompt": prompt if eh_trade else None,
-        "dados": dados if eh_trade else None,
+        "dados": dados if (eh_trade or tipo in ("busca_codespace", "tarefa_navegador")) else None,
         "chave_decisao": (str(chave_decisao) if chave_decisao is not None
                           else None),
         "status": "pendente",
