@@ -39,28 +39,39 @@ jobs:
               ferramenta("ler_memoria","Quando o Danilo se refere a algo dito antes, a uma preferência ou a um fato guardado sobre ele e a família.",{"consulta":{"type":"string"}}),
           ]
           p = pathlib.Path("agentes/zeus_toolcall.py"); s = p.read_text(encoding="utf-8")
-          consts = "PERSONALIDADE_AUTONOMIA = " + repr(PROMPT_AUTONOMIA) + "\nPROMPT_SISTEMA_AGENTE = " + repr(PROMPT_AGENTE) + "\nPROMPT_VOZ = " + repr(PROMPT_VOZ) + "\nMAX_CICLO_AUTONOMIA = 20\n"
+          consts = "PERSONALIDADE_AUTONOMIA = " + repr(PROMPT_AUTONOMIA) + chr(10) + "PROMPT_SISTEMA_AGENTE = " + repr(PROMPT_AGENTE) + chr(10) + "PROMPT_VOZ = " + repr(PROMPT_VOZ) + chr(10) + "MAX_CICLO_AUTONOMIA = 20" + chr(10)
           if "PERSONALIDADE_AUTONOMIA" not in s:
-              s = re.sub(r"(ACOES_SERIAS = \([^)]*\))", r"\1\n" + consts, s, count=1)
+              s = re.sub(r"(ACOES_SERIAS = \([^)]*\))", lambda m: m.group(1) + chr(10) + consts, s, count=1)
           s = re.sub(r"ACOES_SERIAS = \([^)]*\)", 'ACOES_SERIAS = ("apagar", "deletar", "remover", "pagar", "comprar", "transferir", "sacar", "enviar", "publicar", "gastar")', s, count=1)
-          s2, n = re.subn(r"FERRAMENTAS = \[.*?\n\]\n", "FERRAMENTAS = " + repr(FERRAMENTAS_NOVAS) + "\n", s, count=1, flags=re.S)
+          s2, n = re.subn(r"FERRAMENTAS = \[.*?\n\]\n", lambda m: "FERRAMENTAS = " + repr(FERRAMENTAS_NOVAS) + chr(10), s, count=1, flags=re.S)
           assert n == 1, "FERRAMENTAS nao encontrada"
           s = s2
-          nova_montar = '''def montar_mensagens(mensagem, historico=None, system_persona=""):\n    system = "\\n\\n".join(x for x in [system_persona, PERSONALIDADE_AUTONOMIA, PROMPT_SISTEMA_AGENTE, PROMPT_VOZ] if x)\n    msgs = [{"role": "system", "content": system}]\n    for item in list(historico or [])[-10:]:\n        if isinstance(item, dict) and item.get("content"):\n            msgs.append({"role": item.get("role") or "user", "content": str(item["content"])})\n    msgs.append({"role": "user", "content": str(mensagem)})\n    return msgs\n\n\n'''
-          s2, n = re.subn(r"def montar_mensagens\(.*?\n(?=def )", nova_montar, s, count=1, flags=re.S)
+          linhas = [
+              "def montar_mensagens(mensagem, historico=None, system_persona=''):",
+              "    system = (chr(10) * 2).join(x for x in [system_persona, PERSONALIDADE_AUTONOMIA, PROMPT_SISTEMA_AGENTE, PROMPT_VOZ] if x)",
+              "    msgs = [{'role': 'system', 'content': system}]",
+              "    for item in list(historico or [])[-10:]:",
+              "        if isinstance(item, dict) and item.get('content'):",
+              "            msgs.append({'role': item.get('role') or 'user', 'content': str(item['content'])})",
+              "    msgs.append({'role': 'user', 'content': str(mensagem)})",
+              "    return msgs",
+              "", "",
+          ]
+          nova_montar = chr(10).join(linhas)
+          s2, n = re.subn(r"def montar_mensagens\(.*?\n(?=def )", lambda m: nova_montar, s, count=1, flags=re.S)
           assert n == 1, "montar_mensagens nao encontrada"
           p.write_text(s2, encoding="utf-8")
           t = pathlib.Path("tests/test_zeus_toolcall.py"); ts = t.read_text(encoding="utf-8")
           ts = ts.replace('{"busca_web", "memoria_ler", "calculadora_relogio", "clima", "navegador_computador", "github_ler"}', '{"relogio", "calculadora", "clima", "navegador", "github", "leitura_pagina", "pesquisa_tor_aberta", "busca_web", "ler_memoria"}')
           if "test_molde_ferramentas_e_autonomia" not in ts:
-              ts += "\n\ndef test_molde_ferramentas_e_autonomia():\n    nomes = {f['function']['name'] for f in tc.FERRAMENTAS}\n    assert {'relogio','calculadora','clima','navegador','github','leitura_pagina','pesquisa_tor_aberta'} <= nomes\n    assert all(len(f['function']['description']) > 40 for f in tc.FERRAMENTAS)\n    assert 'parceiro' in tc.PERSONALIDADE_AUTONOMIA and '20 passos' in tc.PERSONALIDADE_AUTONOMIA\n    assert 'frases curtas' in tc.PROMPT_VOZ and 'markdown' in tc.PROMPT_VOZ\n    msgs = tc.montar_mensagens('oi', [{'role':'user','content':'antes'}])\n    assert 'antes' in str(msgs) and 'parceiro' in msgs[0]['content']\n"
+              ts += chr(10) + chr(10) + "def test_molde_ferramentas_e_autonomia():" + chr(10) + "    nomes = {f['function']['name'] for f in tc.FERRAMENTAS}" + chr(10) + "    assert {'relogio','calculadora','clima','navegador','github','leitura_pagina','pesquisa_tor_aberta'} <= nomes" + chr(10) + "    assert all(len(f['function']['description']) > 40 for f in tc.FERRAMENTAS)" + chr(10) + "    assert 'parceiro' in tc.PERSONALIDADE_AUTONOMIA and '20 passos' in tc.PERSONALIDADE_AUTONOMIA" + chr(10) + "    assert 'frases curtas' in tc.PROMPT_VOZ and 'markdown' in tc.PROMPT_VOZ" + chr(10) + "    msgs = tc.montar_mensagens('oi', [{'role':'user','content':'antes'}])" + chr(10) + "    assert 'antes' in str(msgs) and 'parceiro' in msgs[0]['content']" + chr(10)
           t.write_text(ts, encoding="utf-8")
           card_path = pathlib.Path("persona/zeus_card.json")
           if card_path.exists():
               card = json.loads(card_path.read_text(encoding="utf-8"))
               if isinstance(card, dict):
                   card["personalidade_autonomia"] = PROMPT_AUTONOMIA
-                  card_path.write_text(json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                  card_path.write_text(json.dumps(card, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
           print("molde toolcall ok")
           PY
           python3 /tmp/molde.py
@@ -68,22 +79,105 @@ jobs:
           import pathlib, re
           p = pathlib.Path("agentes/zeus_app_servidor.py"); s = p.read_text(encoding="utf-8")
           if "_conversa_toolcall" not in s:
-              helpers = '''def _historico_toolcall():\n    try:\n        hist = _historico_app_v100()\n    except Exception:\n        return []\n    out = []\n    for item in list(hist or [])[-10:]:\n        if isinstance(item, dict) and item.get("content"):\n            out.append({"role": item.get("role") or "user", "content": str(item["content"])})\n    return out\n\n\ndef _exec_toolcall(fn, *args):\n    try:\n        r = fn(*args)\n    except TypeError:\n        try:\n            r = fn()\n        except Exception as e:\n            return f"indisponivel: {e}"\n    except Exception as e:\n        return f"indisponivel: {e}"\n    if isinstance(r, dict):\n        return str(r.get("resposta") or r.get("texto") or r.get("resultado") or r)\n    return str(r)\n\n\ndef _llm_fn_toolcall(mensagens, ferramentas):\n    import json as _json\n    nomes = [f["function"]["name"] + ": " + f["function"]["description"] for f in ferramentas]\n    prompt = "\\n".join(str(m.get("role")) + ": " + str(m.get("content")) for m in mensagens)\n    prompt += "\\n\\nFerramentas disponiveis (descricao por situacao):\\n" + "\\n".join(nomes)\n    prompt += "\\n\\nResponda SOMENTE JSON: {\\"content\\": \\"resposta final\\"} ou {\\"tool\\": \\"nome\\", \\"args\\": {...}} se precisar de ferramenta para provar. Nunca invente."\n    try:\n        resp = _llm(prompt, 700)\n    except Exception:\n        return {"content": ""}\n    texto = str(resp or "").strip()\n    try:\n        ini = texto.index("{"); fim = texto.rindex("}") + 1\n        dados = _json.loads(texto[ini:fim])\n    except Exception:\n        return {"content": texto}\n    if dados.get("tool"):\n        nome = str(dados["tool"]); args = dados.get("args") or {}\n        return {"tool_calls": [{"name": nome, "arguments": args, "function": {"name": nome, "arguments": args}}]}\n    return {"content": str(dados.get("content") or "")}\n\n\ndef _conversa_toolcall(texto):\n    try:\n        from agentes.zeus_toolcall import executar_loop\n    except Exception:\n        try:\n            from zeus_toolcall import executar_loop\n        except Exception:\n            return None\n    executores = {\n        "relogio": lambda args: _exec_toolcall(_calculadora_acao, "que horas sao"),\n        "calculadora": lambda args: _exec_toolcall(_calculadora_acao, str((args or {}).get("expressao") or texto)),\n        "clima": lambda args: _exec_toolcall(_clima_acao, "temperatura em " + str((args or {}).get("cidade") or "Ipatinga")),\n        "navegador": lambda args: _exec_toolcall(_enfileirar_computador_v108, "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: " + str((args or {}).get("tarefa") or texto)),\n        "github": lambda args: _exec_toolcall(_github_status_v108, str((args or {}).get("pedido") or texto)),\n        "leitura_pagina": lambda args: str((args or {}).get("texto") or _exec_toolcall(_busca_link_v108, str((args or {}).get("url") or texto)))[:3000],\n        "pesquisa_tor_aberta": lambda args: _exec_toolcall(_darkweb_v108, str((args or {}).get("consulta") or texto)),\n        "busca_web": lambda args: _exec_toolcall(_buscar_web_v90, str((args or {}).get("consulta") or texto)),\n        "ler_memoria": lambda args: _exec_toolcall(_contexto_memoria_app_v100),\n    }\n    try:\n        r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores, system_persona=_persona_system(texto))\n    except TypeError:\n        try:\n            r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores)\n        except Exception:\n            return None\n    except Exception:\n        return None\n    if isinstance(r, dict):\n        resposta = str(r.get("resposta") or r.get("content") or "").strip()\n        if not resposta:\n            return None\n        r.setdefault("acao", "conversa_toolcall"); r.setdefault("fonte", "toolcall_historico")\n        r["resposta"] = resposta\n        return r\n    if r:\n        return {"resposta": str(r), "acao": "conversa_toolcall", "fonte": "toolcall_historico"}\n    return None\n\n\n'''
+              helpers_linhas = [
+              "def _historico_toolcall():",
+              "    try:",
+              "        hist = _historico_app_v100()",
+              "    except Exception:",
+              "        return []",
+              "    out = []",
+              "    for item in list(hist or [])[-10:]:",
+              "        if isinstance(item, dict) and item.get('content'):",
+              "            out.append({'role': item.get('role') or 'user', 'content': str(item['content'])})",
+              "    return out", "", "",
+              "def _exec_toolcall(fn, *args):",
+              "    try:",
+              "        r = fn(*args)",
+              "    except TypeError:",
+              "        try:",
+              "            r = fn()",
+              "        except Exception as e:",
+              "            return f'indisponivel: {e}'",
+              "    except Exception as e:",
+              "        return f'indisponivel: {e}'",
+              "    if isinstance(r, dict):",
+              "        return str(r.get('resposta') or r.get('texto') or r.get('resultado') or r)",
+              "    return str(r)", "", "",
+              "def _llm_fn_toolcall(mensagens, ferramentas):",
+              "    import json as _json",
+              "    nomes = [f['function']['name'] + ': ' + f['function']['description'] for f in ferramentas]",
+              "    prompt = chr(10).join(str(m.get('role')) + ': ' + str(m.get('content')) for m in mensagens)",
+              "    prompt += chr(10) * 2 + 'Ferramentas disponiveis (descricao por situacao):' + chr(10) + chr(10).join(nomes)",
+              '    prompt += chr(10) * 2 + \'Responda SOMENTE JSON: {"content": "resposta final"} ou {"tool": "nome", "args": {...}} se precisar de ferramenta para provar. Nunca invente.\'',
+              "    try:",
+              "        resp = _llm(prompt, 700)",
+              "    except Exception:",
+              "        return {'content': ''}",
+              "    texto = str(resp or '').strip()",
+              "    try:",
+              "        ini = texto.index('{'); fim = texto.rindex('}') + 1",
+              "        dados = _json.loads(texto[ini:fim])",
+              "    except Exception:",
+              "        return {'content': texto}",
+              "    if dados.get('tool'):",
+              "        nome = str(dados['tool']); args = dados.get('args') or {}",
+              "        return {'tool_calls': [{'name': nome, 'arguments': args, 'function': {'name': nome, 'arguments': args}}]}",
+              "    return {'content': str(dados.get('content') or '')}", "", "",
+              "def _conversa_toolcall(texto):",
+              "    try:",
+              "        from agentes.zeus_toolcall import executar_loop",
+              "    except Exception:",
+              "        try:",
+              "            from zeus_toolcall import executar_loop",
+              "        except Exception:",
+              "            return None",
+              "    executores = {",
+              "        'relogio': lambda args: _exec_toolcall(_calculadora_acao, 'que horas sao'),",
+              "        'calculadora': lambda args: _exec_toolcall(_calculadora_acao, str((args or {}).get('expressao') or texto)),",
+              "        'clima': lambda args: _exec_toolcall(_clima_acao, 'temperatura em ' + str((args or {}).get('cidade') or 'Ipatinga')),",
+              "        'navegador': lambda args: _exec_toolcall(_enfileirar_computador_v108, 'SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: ' + str((args or {}).get('tarefa') or texto)),",
+              "        'github': lambda args: _exec_toolcall(_github_status_v108, str((args or {}).get('pedido') or texto)),",
+              "        'leitura_pagina': lambda args: str((args or {}).get('texto') or _exec_toolcall(_busca_link_v108, str((args or {}).get('url') or texto)))[:3000],",
+              "        'pesquisa_tor_aberta': lambda args: _exec_toolcall(_darkweb_v108, str((args or {}).get('consulta') or texto)),",
+              "        'busca_web': lambda args: _exec_toolcall(_buscar_web_v90, str((args or {}).get('consulta') or texto)),",
+              "        'ler_memoria': lambda args: _exec_toolcall(_contexto_memoria_app_v100),",
+              "    }",
+              "    try:",
+              "        r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores, system_persona=_persona_system(texto))",
+              "    except TypeError:",
+              "        try:",
+              "            r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores)",
+              "        except Exception:",
+              "            return None",
+              "    except Exception:",
+              "        return None",
+              "    if isinstance(r, dict):",
+              "        resposta = str(r.get('resposta') or r.get('content') or '').strip()",
+              "        if not resposta:",
+              "            return None",
+              "        r.setdefault('acao', 'conversa_toolcall'); r.setdefault('fonte', 'toolcall_historico')",
+              "        r['resposta'] = resposta",
+              "        return r",
+              "    if r:",
+              "        return {'resposta': str(r), 'acao': 'conversa_toolcall', 'fonte': 'toolcall_historico'}",
+              "    return None", "", "",
+              ]
+              helpers = chr(10).join(helpers_linhas)
               m = re.search(r"def _conversa_livre_v100\(", s)
               assert m, "conversa livre nao encontrada"
               s = s[:m.start()] + helpers + s[m.start():]
               m2 = re.search(r"def entender_e_executar\(", s)
               assert m2, "entender nao encontrada"
-              idx = s.find("    t0 = time.monotonic()\n", m2.start())
+              idx = s.find("    t0 = time.monotonic()" + chr(10), m2.start())
               assert idx > 0, "t0 nao encontrado"
-              gate = "    if len(str(texto).split()) > 6:\n        _res_toolcall = _conversa_toolcall(texto)\n        if _res_toolcall:\n            return _res_toolcall\n"
-              pos = idx + len("    t0 = time.monotonic()\n")
+              gate = "    if len(str(texto).split()) > 6:" + chr(10) + "        _res_toolcall = _conversa_toolcall(texto)" + chr(10) + "        if _res_toolcall:" + chr(10) + "            return _res_toolcall" + chr(10)
+              pos = idx + len("    t0 = time.monotonic()" + chr(10))
               s = s[:pos] + gate + s[pos:]
               p.write_text(s, encoding="utf-8")
           print("wiring toolcall ok")
           PY
           python3 /tmp/wiring.py
-          grep -nE '_conversa_toolcall|_llm_fn_toolcall|montar_prompt' agentes/zeus_app_servidor.py | head -20
+          grep -nE '_conversa_toolcall|_llm_fn_toolcall' agentes/zeus_app_servidor.py | head -20
           git status --short
           if git status --short | grep -E '(^| )app\.py$'; then echo APP_PY_TOCADO; exit 1; fi
           python3 -m py_compile agentes/zeus_toolcall.py agentes/zeus_app_servidor.py agentes/zeus_persona.py
