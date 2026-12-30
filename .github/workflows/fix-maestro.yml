@@ -1,0 +1,38 @@
+name: fix-maestro
+on:
+  push:
+    branches: [atlas-hefesto/maestro]
+    paths: [.github/workflows/fix-maestro.yml]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: atlas-hefesto/maestro
+          fetch-depth: 0
+      - name: Corrige assinaturas maestro
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge --no-edit origin/main
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("agentes/zeus_app_servidor.py"); s = p.read_text(encoding="utf-8")
+          s = s.replace("m['contador'].registrar(10)", "m['contador'].registrar('conversa', 10)")
+          s = s.replace("_m['contador'].registrar(max(1, len(prompt) // 4))", "_m['contador'].registrar('conversa', max(1, len(prompt) // 4))")
+          s = s.replace("_m['roteador'].registrar_falha('llm')", "_m['roteador'].registrar_falha('conversa', _nivel)")
+          p.write_text(s, encoding="utf-8")
+          print("assinaturas ok")
+          PY
+          python3 -m py_compile agentes/zeus_app_servidor.py agentes/zeus_maestro.py
+          pip install -q pytest
+          python3 -m pytest tests/test_zeus_maestro.py tests/test_zeus_toolcall.py -q
+          rm .github/workflows/fix-maestro.yml
+          git add -A
+          git commit -m "maestro: corrige assinaturas contador e roteador"
+          git push origin HEAD:atlas-hefesto/maestro
