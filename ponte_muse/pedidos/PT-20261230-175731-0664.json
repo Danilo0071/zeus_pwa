@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-175731-0664",
+  "criado_em": "2026-12-30T17:57:31-03:00",
+  "criado_ts": 1798664251.514815,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao TRIAUSDT #58 1798664251",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, TRIAUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: BUY TRIAUSDT preco_demo 0.00223 zona 0.0021956-0.0022044 dist +1.16% | SELL HYPERUSDT preco_demo 0.0324 zona 0.0325348-0.0326652 dist +0.42% | SELL VVVUSDT ",
+  "dados": {
+    "preco": null,
+    "simbolo": "TRIAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: BUY TRIAUSDT preco_demo 0.00223 zona 0.0021956-0.0022044 dist +1.16% | SELL HYPERUSDT preco_demo 0.0324 zona 0.0325348-0.0326652 dist +0.42% | SELL VVVUSDT preco_demo 35.195 zona 35.3941-35.5359 dist +0.57%",
+    "job_id": "PLANO-TRIAUSDT-1798664217",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798664251,
+    "seq": 58
+  },
+  "chave_decisao": "dedupe:nao_execucao:TRIAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
