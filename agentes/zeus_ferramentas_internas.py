@@ -12,7 +12,7 @@ def _norm(t):
 def _resp(resposta, fonte, inicio):
     return {"resposta": resposta, "acao": "ferramenta_interna", "fonte": fonte, "llm": False, "tempo_ms": int((time.monotonic() - inicio) * 1000)}
 def _get_json(url, timeout=8):
-    req = urllib.request.Request(url, headers={"User-Agent": "Zeus/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Zeus/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 def _calc(expr):
