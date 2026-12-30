@@ -49,10 +49,10 @@ def _clima_real(texto_norm, inicio):
     return _resp("%s em Ipatinga: minima de %s graus, maxima de %s graus e chance de chuva de %s%%. Fonte: Open-Meteo." % (rotulo, daily["temperature_2m_min"][i], daily["temperature_2m_max"][i], daily["precipitation_probability_max"][i]), "Open-Meteo", inicio)
 def _ouro(inicio):
     try:
-        d = _get_json("https://economia.awesomeapi.com.br/json/last/XAU-BRL")
-        v = (d.get("XAUBRL") or {}).get("bid")
+        d = _get_json("https://query1.finance.yahoo.com/v8/finance/chart/GC=F?range=1d&interval=1d")
+        v = d["chart"]["result"][0]["meta"]["regularMarketPrice"]
         if v:
-            return _resp("O ouro esta cotado a R$ %s por onca troy agora. Fonte: AwesomeAPI." % v, "AwesomeAPI", inicio)
+            return _resp("O ouro esta cotado a US$ %s por onca troy agora. Fonte: Yahoo Finance (GC=F)." % v, "Yahoo Finance", inicio)
     except Exception:
         pass
     return _resp("Nao consegui confirmar a cotacao do ouro agora nas fontes publicas, Danilo. Nao vou inventar valor; tenta de novo em um minuto.", "cotacao_indisponivel", inicio)
