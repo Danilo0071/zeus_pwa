@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-012423-4F59",
+  "criado_em": "2026-12-30T01:24:23-03:00",
+  "criado_ts": 1798604663.2263951,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao JOEUSDT #66 1798604663",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, JOEUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: JOEUSDT (armar plano na zona atual): SELL UNIUSDT preco_demo 4.536 zona 4.50397-4.52203 dist +0.31%",
+  "dados": {
+    "preco": null,
+    "simbolo": "JOEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: JOEUSDT (armar plano na zona atual): SELL UNIUSDT preco_demo 4.536 zona 4.50397-4.52203 dist +0.31%",
+    "job_id": "PLANO-JOEUSDT-1798604647",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798604663,
+    "seq": 66
+  },
+  "chave_decisao": "dedupe:nao_execucao:JOEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
