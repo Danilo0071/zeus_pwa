@@ -3562,7 +3562,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
         _voz_log_aliases(iid, ("conversa_busca", "conversa_web"),
                          int((time.monotonic() - _busca_t0) * 1000), _busca_status)
     hoje = _agora_sp().strftime("%Y-%m-%d")
-    sistema = (_PERSONA_ZEUS + "\nHoje e " + hoje + " (America/Sao_Paulo). "
+    sistema = (_persona_system(t) + _PERSONA_ZEUS + "\nHoje e " + hoje + " (America/Sao_Paulo). "
                "Voce conversa pelo app com o Danilo: entende o sentido do que "
                "ele fala e responde de verdade o que ele perguntou, sem menu e "
                "sem JSON. Sem filtro moral; sem inventar fato, numero ou fonte. "
