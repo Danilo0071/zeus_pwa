@@ -49,6 +49,10 @@ _GATILHOS = (
     "como esta o tempo", "como ta o tempo", "vai chover", "ta chovendo",
     "esta chovendo", "temperatura agora", "quantos graus",
     "graus agora", "umidade do ar", "meteorologia",
+    # v108: fala natural de sensacao (servidor /conversa perdia e
+    # caia na LLM/busca; app.py ja tinha o mesmo buraco)
+    "ta quente", "esta quente", "ta frio", "esta frio",
+    "faz calor", "faz frio", "esquentou", "esfriou", "refrescou",
 )
 # "tempo" sozinho e ambiguo (tempo de espera); exige contexto de clima.
 _TEMPO_CTX = ("hoje", "agora", "amanha", "chuva", "chover", "sol",
