@@ -11159,6 +11159,24 @@ def processar_prompt(prompt):
     # do chat (mensagem do assistente + TTS/voz) e NÃO alimenta o
     # autoaprendizado (número efêmero nunca vira fato candidato).
     # Falha -> fluxo normal.
+    # CALCULADORA + RELOGIO/DATA internos (2026-12-29): conta e
+    # hora/data respondem deterministicos, sem LLM/web/Codespace
+    # ("quanto e 15% de 200?", "que dia e hoje?"). Nao e conta nem
+    # relogio -> None e o fluxo normal segue. Falha -> fluxo normal.
+    try:
+        from agentes.zeus_calculadora_relogio import interceptar as _zcalc_interceptar
+        _zcalc_resp = _zcalc_interceptar(prompt)
+    except Exception:
+        _zcalc_resp = None
+    if _zcalc_resp:
+        sid = st.session_state.session_id
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        add_message(sid, "user", prompt)
+        st.session_state.messages.append({"role": "assistant", "content": _zcalc_resp})
+        add_message(sid, "assistant", _zcalc_resp)
+        st.session_state.last_info = "🧮 Calculadora/relógio (sem LLM)"
+        return _zcalc_resp
+
     # BUSCA NO CODESPACES (2026-12-29): Danilo pede busca -> Zeus manda abrir o navegador no computador, sem abrir o GitHub.
     try:
         from agentes.zeus_codespace import interceptar as _zc_interceptar
