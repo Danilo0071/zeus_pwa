@@ -1,0 +1,50 @@
+{
+  "id": "ZC-20261229-213253-7179",
+  "tipo": "tarefa_navegador",
+  "consulta": "zeus_pwa",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2026-12-30T00:33:11.813820+00:00",
+  "status": "concluido",
+  "url_final": "https://github.com/",
+  "titulo": "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+  "passos_feitos": [
+    "abriu https://github.com",
+    "campo de busca não achado p/: zeus_pwa"
+  ],
+  "trecho": "Skip to content\nNavigation Menu\nProducts\nDevelopers\nBusinesses\nResources\nPricing\nSearch\n/\nSign in\nSign up\nSoftware still starts\nwith you\nEnter your email\nSign up for GitHub\nDownload GitHub Copilot app\nProduct walkthrough\nGitHub activity\nrepo starred by 4ronpy\nlvssadako/tuf-frost-dotfiles\n· \n225M+\n0M+\ndevelopers building on GitHub\npull request from tehw0lf\ntehw0lf/workflows\n· \nbranch merged from jonarihen\njonarihen/TTSRoad-App\n· \npush from KaQuMiQ\nmiquido/paive\n· \nrepo forked from sivasath16\ncontainers/kubernetes-mcp-server\n· \n230+\n0+\nrepositories created every minute\nrepo starred by thund3rbreath\nmj7283324-prog/cs2-cosmetic-swapper\n· \npull request from dependabot[bot]\nforky-mcforkface/openmeter\n· \nbranch merged from novacorps629-byte\nnovacorps629-byte/Arbanis-Combat-Simulator\n· \npush from piiri2026\npiiri2026/piiri2026.github.io\n· \n43M+\n0M+\npull requests merged each month\nrepo starred by JSun950313\nkrafton-ai/DexHarness\n· \npull request from XIYO\nbunny-holes/saseon\n· \nbranch merged from RedsCo19\nRedsCo19/De-Bug\n· \nrepo starred by 4ronpy\nlvssadako/tuf-frost-dotfiles\n· \nLet Copilot handle the models\n\nCopilot Fusion selects or combines models to balance quality, speed, and cost for the task.\n\nGet started for free\nLearn more\nGitHub Platform\nGitHub\n\nRepository hosting, code review, and collaboration\n\nLearn more\nSee plans and pricing\nCopilot\n\nAI coding agent for tasks, projects, and automated work\n\nLearn more\nSee plans and pricing\nMore ways to use GitHub\nActions\n\nCI/CD and automation\n\nExplore Actions\nCode Quality\n\nQuality analysis, fixes, and enforcement\n\nExplore Code Quality\nCode Security\n\nVulnerability detection and response\n\nExplore Code Security\nSecret Protection\n\nSecret scanning and leak prevention\n\nExplore Secret Protection\nCodespaces\n\nCloud development environments\n\nExplore Codespaces\nWhatever you're building, you can build it on GitHub\nStart Enterprise free trial\nWhat our customers say\n“\nGitHub is one of the de facto tools that engineers want to use, and because of that, we don't have long, expensive onboarding periods or productivity gaps.\nRob Witoff\nCTO, Coinbase\n\n800M\n0M\n\npublic and open source repositories\n\n90%\n0%\n\nof the Fortune 100 uses GitHub\n\nCOMPANIES USING GITHUB\nCustomer stories\nFigma streamlines development and strengthens security\nRead customer story\nMercedes-Benz standardizes source code and automates onboarding\nRead customer story\nMercado Libre cuts coding time by 50%with GitHub Copilot\nRead customer story\nFeatured repositories\nBUILT WITH GI",
+  "links": [
+    {
+      "titulo": "Skip to content",
+      "url": "https://github.com/#start-of-content"
+    },
+    {
+      "titulo": "Sign in",
+      "url": "https://github.com/login"
+    },
+    {
+      "titulo": "Pricing",
+      "url": "https://github.com/pricing"
+    },
+    {
+      "titulo": "Sign up",
+      "url": "https://github.com/signup?ref_cta=Sign+up&ref_loc=header+logged+out&ref_page=%2F&source=header-home"
+    },
+    {
+      "titulo": "Reload",
+      "url": "https://github.com/"
+    },
+    {
+      "titulo": "Download GitHub Copilot app",
+      "url": "https://github.com/features/copilot"
+    },
+    {
+      "titulo": "repo starred by 4ronpy\nlvssadako/tuf-frost-dotfiles\n·",
+      "url": "https://github.com/lvssadako/tuf-frost-dotfiles"
+    },
+    {
+      "titulo": "pull request from tehw0lf\ntehw0lf/workflows\n·",
+      "url": "https://github.com/tehw0lf/workflows/pull/396"
+    }
+  ],
+  "resumo": "Tarefa feita no navegador do Zeus: GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub (https://github.com/)"
+}
