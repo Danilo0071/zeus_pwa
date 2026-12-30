@@ -3713,7 +3713,7 @@ def _conversa_toolcall(texto):
         'github': lambda args: _exec_toolcall(_github_status_v108, str((args or {}).get('pedido') or texto)),
         'leitura_pagina': lambda args: str((args or {}).get('texto') or _exec_toolcall(_busca_link_v108, str((args or {}).get('url') or texto)))[:3000],
         'pesquisa_tor_aberta': lambda args: _exec_toolcall(_darkweb_v108, str((args or {}).get('consulta') or texto)),
-        'busca_web': lambda args: _exec_toolcall(_buscar_web, str((args or {}).get('consulta') or texto)),
+        'busca_web': lambda args: _buscar_web(str((args or {}).get('consulta') or texto)),
         'ler_memoria': lambda args: _exec_toolcall(_contexto_memoria_app_v100),
     }
     try:
