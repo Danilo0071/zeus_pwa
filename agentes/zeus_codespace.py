@@ -117,7 +117,7 @@ def interceptar_app(texto):
     if plano and (plano.get("site") or plano.get("quer_login")
                   or "://" in (plano.get("url_inicial") or "")
                   and "duckduckgo.com/?q=" not in plano["url_inicial"]):
-        return pedir_tarefa_navegador(texto, origem="zeus_app")
+        return pedir_tarefa_navegador(texto, origem="app")  # v108: "zeus_app" nao esta em ORIGENS da ponte; toda tarefa do app falhava
     return None
 
 def _porta_aberta(p):
@@ -151,12 +151,83 @@ def abrir_no_navegador(url):
     time.sleep(3)
     return url
 
+
+def pedir_ferramenta_computador(texto, ferramenta, dados_extra=None, origem="app"):
+    """ARQUITETURA (Danilo 30/12): o computador e FERRAMENTA que o Zeus
+    acessa como agente; o Zeus nao existe dentro dele. Cerebro,
+    memoria e persona ficam FORA (servidor /conversa); o computador
+    so EXECUTA (navegador, dark web via Tor, varredura de rede) e
+    devolve o resultado pela fila ZC. Aqui o cerebro so valida e
+    enfileira — nada executa neste processo."""
+    try:
+        from agentes.zeus_ponte_muse import adaptador_github, escalar_para_muse
+    except Exception:
+        from zeus_ponte_muse import adaptador_github, escalar_para_muse
+    dados = {"destino": "codespace", "origem": origem,
+             "novnc_url": NOVNC_URL, "ferramenta": ferramenta,
+             "consulta": texto[:500]}
+    dados.update(dados_extra or {})
+    r = escalar_para_muse(adaptador_github(), texto[:500],
+                          tipo="tarefa_navegador", origem=origem,
+                          chat_id="zeus_chat", dados=dados, prefixo="ZC")
+    if r.get("ok"):
+        return {"ok": True, "job_id": r.get("job_id"),
+                "resposta": ("Mandei pro meu computador executar, Danilo: "
+                             "**" + texto.strip() + "**. Eu fico de fora "
+                             "comandando; ele executa e me devolve o "
+                             "resultado. Tela ao vivo: " + NOVNC_URL +
+                             " (pedido " + str(r.get("job_id")) +
+                             "). Me pergunta 'resultado do agente' que "
+                             "eu leio pra voce.")}
+    return {"ok": False, "job_id": None,
+            "resposta": ("Nao consegui acionar meu computador agora: " +
+                         str(r.get("erro") or r) +
+                         ". Ele precisa estar ligado (Codespace).")}
+
+
+def _executar_ferramenta_no_computador(dados):
+    """Lado COMPUTADOR (daemon): executa a ferramenta pedida pelo
+    cerebro e devolve resumo. Dark web = leitura via Tor
+    (zeus_darkweb, filtros/compra banida dele); rede = zeus_seguranca
+    (gates dele). Zeus nao mora aqui: isto e so a mao dele."""
+    ferramenta = dados.get("ferramenta")
+    try:
+        if ferramenta in ("darkweb_buscar", "darkweb_abrir"):
+            try:
+                from agentes import zeus_darkweb as dw
+            except Exception:
+                import zeus_darkweb as dw
+            if ferramenta == "darkweb_buscar":
+                r = dw.buscar_darkweb(dados.get("termo") or "")
+                texto = dw.formatar_resultados_busca(r)
+            else:
+                r = dw.abrir_pagina(dados.get("destino") or "")
+                texto = dw.formatar_pagina_aberta(r)
+            return {"status": "ok", "resumo": texto[:3500]}
+        if ferramenta == "seguranca_rede":
+            try:
+                from agentes import zeus_seguranca as seg
+            except Exception:
+                import zeus_seguranca as seg
+            resp = seg.responder(dados.get("consulta") or "")
+            return {"status": "ok" if resp else "erro",
+                    "resumo": (resp or "sem resultado da varredura")[:3500]}
+    except Exception as e:
+        return {"status": "erro",
+                "resumo": "falha executando %s no computador: %s"
+                          % (ferramenta, str(e)[:200])}
+    return None
+
+
 def executar_tarefa(dados):
     """Daemon: Playwright via CDP no Chromium visível (perfil persistente)."""
     try:
         from agentes.zeus_navegador_agente import executar_plano, interpretar_pedido
     except Exception:
         from zeus_navegador_agente import executar_plano, interpretar_pedido
+    _ferr = _executar_ferramenta_no_computador(dados)
+    if _ferr is not None:
+        return _ferr
     plano = dados.get("plano") or interpretar_pedido(dados.get("consulta") or "")
     if not plano:
         return {"status": "erro", "resumo": "pedido sem plano executável"}
