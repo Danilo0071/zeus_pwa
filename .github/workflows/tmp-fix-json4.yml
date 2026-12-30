@@ -63,7 +63,7 @@ jobs:
                   v = d.get(k)
                   if isinstance(v, str) and v.strip():
                       nome = _ALIASES.get(v.strip(), v.strip()); break
-              if not nome or nome not in _nomes_conhecidos():
+              if not nome or (nome not in _nomes_conhecidos() and not any(k in d for k in ("ferramenta", "tool", "function"))):
                   return None
               args = None
               for k in _CHAVES_ARGS:
