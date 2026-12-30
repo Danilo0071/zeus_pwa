@@ -32,6 +32,7 @@ struct PreviaZeus: UIViewRepresentable {
                                  injectionTime: .atDocumentEnd,
                                  forMainFrameOnly: true)
         config.userContentController.addUserScript(ponte)
+        config.userContentController.addUserScript(WKUserScript(source:StreamingVoz.script,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         config.userContentController.add(context.coordinator, name: "zeus")
         let web = WKWebView(frame: .zero, configuration: config)
         web.isOpaque = false
@@ -97,7 +98,7 @@ struct PreviaZeus: UIViewRepresentable {
           {acao: 'falar', texto: texto || '',
            volume: volume || 1, bravo: !!bravo}); }catch(e){}
       };
-      window.__zeusCalarNativox = function(){
+      window.__zeusCalaraio = function(){
         try{ window.webkit.messageHandlers.zeus.postMessage(
           {acao: 'calar', texto: ''}); }catch(e){}
       };
