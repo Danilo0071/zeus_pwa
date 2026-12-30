@@ -330,8 +330,8 @@ def avaliar_plano(plano, preco, vol_ratio, funding_pct, custo_pct,
         return False, "fora da zona %.6g-%.6g (preco %.6g)" % (
             plano["zona_min"], plano["zona_max"], preco), None
     tem_catalisador = catalisador is True or plano.get("catalisador") is True
-    if vol is None:
-        return False, "sem volume fresco", None
+    if vol is None or (motivo_localizacao(plano["lado"], var_24h_pct, rsi, ema200_dist_pct, tem_catalisador) or motivo_anti_churn(stops_hoje, tem_catalisador) or motivo_segunda_direcao(plano["lado"], abertas_lados, score, tem_catalisador)):
+        return False, (motivo_localizacao(plano["lado"], var_24h_pct, rsi, ema200_dist_pct, tem_catalisador) or motivo_anti_churn(stops_hoje, tem_catalisador) or motivo_segunda_direcao(plano["lado"], abertas_lados, score, tem_catalisador) or "sem volume fresco"), None
     if vol < plano["vol_min"]:
         # ROLLBACK 15/12 (Danilo 19/12): lane vol->tamanho de 18/12
         # revertida; vol<0,85 volta a ser veto, com ou sem catalisador.
