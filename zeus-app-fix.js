@@ -179,7 +179,13 @@
   function zeusInteractionId(){if(!interactionIdAtual)interactionIdAtual=zeusNovoInteractionId();return interactionIdAtual;}
   function zeusResetInteractionId(){interactionIdAtual=zeusNovoInteractionId();return interactionIdAtual;}
   function token(){try{return localStorage.getItem('zeusAppToken')||'';}catch(e){return '';}}
-  function pareado(){return !!token();}
+  /* v35 no Streamlit (Danilo 30/12): ?streamlit=1 liga o roteador novo
+     todo pelo Python do Streamlit (componente bidirecional), sem codigo
+     de pareamento e sem chave na pagina. pareado() vira true so nesse
+     modo: a conversa sai da resposta local e vai ao roteador. */
+  function modoStreamlit(){try{return /[?&]streamlit=1/.test(location.search);}catch(e){return false;}}
+  window.__zeusFixModoStreamlit=modoStreamlit;
+  function pareado(){return modoStreamlit()||!!token();}
   window.__zeusFixPareado=pareado;
   /* v53 telemetria de voz: codigos apenas, nunca texto/fala. Vai pro
      log do servidor; diagnostico remoto sem pedir teste ao Danilo. */
@@ -849,8 +855,9 @@
             baixarTtsGlobal(String(prox.text),!!prox.bravo).catch(function(){});});});
       }
       function tentarServidor(){
-        if(!pareado()){
-          /* Sem token: voz do aparelho, nunca codigo (Danilo 30/12). */
+        if(!pareado()||modoStreamlit()){
+          /* Sem token / Streamlit: voz do aparelho frase a frase,
+             nunca codigo (Danilo 30/12). */
           var txtAparelho=String(u&&u.text||atual.text||'');
           var falouAparelho=false;
           try{falouAparelho=falarAparelho(txtAparelho,!!atual.bravo,
@@ -1586,7 +1593,29 @@
     },Math.min(PEDIDO_INTERVALO_MS,Math.max(0,restante())));
   }
   window.__zeusFixEsperarPedido=esperarPedido;
+  var _ponteStreamlit={};
+  function conversaStreamlit(texto,tetoMs){
+    return new Promise(function(res){
+      var id=novoTurnoId();
+      var teto=Math.max(tetoMs||9000,45000);
+      var timer=setTimeout(function(){delete _ponteStreamlit[id];res(null);},teto);
+      _ponteStreamlit[id]=function(r){clearTimeout(timer);res(r);};
+      try{window.parent.postMessage({tipo:'zeus:pergunta',id:id,
+        texto:String(texto||''),historico:historicoCurto.slice(-6)},'*');}
+      catch(e){clearTimeout(timer);delete _ponteStreamlit[id];res(null);}
+    });
+  }
+  try{window.addEventListener('message',function(e){
+    var d=e&&e.data;
+    if(!d||d.tipo!=='zeus:resposta'||!d.id)return;
+    var fn=_ponteStreamlit[d.id];
+    if(fn){delete _ponteStreamlit[d.id];
+      fn({resposta:String(d.texto||''),acao:String(d.acao||'conversa'),
+          final:true,_turno:d.id});}
+  });}catch(e){}
+  window.__zeusFixConversaStreamlit=conversaStreamlit;
   function conversaServidor(texto,tetoMs){
+    if(modoStreamlit())return conversaStreamlit(texto,tetoMs);
     /* v104: prazo por REQUISICAO (AbortController), nao so corrida de
        promise. X-Zeus-Rapido=1: servidor responde no prazo da voz
        (atalho local na hora; resto vira pedido com fala curta). */

@@ -12335,9 +12335,76 @@ if not _legado_v35:
         "#MainMenu,footer{display:none!important}"
         ".block-container{padding:0!important;max-width:100%!important}"
         "</style>", unsafe_allow_html=True)
-    components.iframe(
-        "https://danilo0071.github.io/zeus_pwa/zeus-previa.html?tela=108",
-        height=820, scrolling=False)
+    # ROTEADOR NOVO TODO na v35 limpa (Danilo 30/12 19:54): a previa
+    # pergunta pelo componente bidirecional e ESTE Python roda o
+    # roteador provado do servidor (agentes.zeus_app_servidor.
+    # entender_e_executar): Nemotron 3 Ultra principal conversa
+    # longa/interpretacao, Groq so rapida curta, Gemini midia,
+    # Heretic ultimo sem dado confidencial, busca web escondida,
+    # ferramentas relogio/calculadora/clima/ouro/chaveiro/pessoa,
+    # memoria e procedimentos sem LLM quando ja resolvido, persona
+    # natural sem JSON. Chaves so dos Secrets daqui pra dentro do
+    # processo; nenhuma chave/codigo vai pra pagina. Tela limpa
+    # intacta: chat, valor, Spotify, telefone/mudo/tela secundaria.
+    import os as _os_v35
+    import pathlib as _pathlib_v35
+    for _nome_v35 in (
+            "NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY", "NVIDIA_MODEL",
+            "GROQ_API_KEY", "GROQ_MODEL", "GEMINI_API_KEY",
+            "GEMINI_MODEL", "TAVILY_API_KEY", "ZEUS_HERETIC",
+            "SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET",
+            "SPOTIFY_REFRESH_TOKEN", "B2_KEY_ID", "B2_APP_KEY",
+            "B2_APPLICATION_KEY", "B2_BUCKET", "B2_BUCKET_NAME",
+            "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID",
+            "R2_SECRET_ACCESS_KEY", "R2_BUCKET"):
+        try:
+            _valor_v35 = st.secrets.get(_nome_v35)
+        except Exception:
+            _valor_v35 = None
+        if _valor_v35 and not _os_v35.environ.get(_nome_v35):
+            _os_v35.environ[_nome_v35] = str(_valor_v35)
+    _comp_v35 = components.declare_component(
+        "zeus_v35",
+        path=str(_pathlib_v35.Path(__file__).resolve().parent
+                 / "zeus_v35_componente"))
+    _resposta_v35 = st.session_state.get("zeus_v35_resposta")
+    _pedido_v35 = _comp_v35(resposta=_resposta_v35, default=None,
+                            key="zeus_v35")
+    if isinstance(_pedido_v35, dict) and _pedido_v35.get("id") \
+            and _pedido_v35.get("texto") \
+            and _pedido_v35.get("id") != st.session_state.get(
+                "zeus_v35_ultimo_id"):
+        st.session_state["zeus_v35_ultimo_id"] = _pedido_v35["id"]
+        _texto_v35 = str(_pedido_v35["texto"])[:4000]
+        try:
+            from agentes.zeus_app_servidor import (
+                entender_e_executar as _entender_v35)
+            # Spotify segue pelo servidor/bot (refresh token la);
+            # aqui None = comando Spotify responde honesto sem fingir.
+            _spotify_v35 = None
+            _ctx_v35 = {"ultimas": _pedido_v35.get("historico") or [],
+                        "sessao": "streamlit-v35"}
+            _r_v35 = _entender_v35(_texto_v35, _ctx_v35, _spotify_v35)
+            _resp_v35 = str((_r_v35 or {}).get("resposta") or "").strip()
+            _acao_v35 = str((_r_v35 or {}).get("acao") or "conversa")
+        except Exception as _e_v35:
+            _resp_v35 = ("Travei pra te responder essa agora, Danilo. "
+                         "Nao vou inventar: pede de novo daqui a pouco.")
+            _acao_v35 = "erro"
+            print("[zeus-v35] roteador erro:", type(_e_v35).__name__,
+                  str(_e_v35)[:160], flush=True)
+        # Nunca vazar JSON de ferramenta pra tela/voz.
+        if _resp_v35.startswith("{") and (
+                '"ferramenta"' in _resp_v35 or '"tool"' in _resp_v35
+                or '"args"' in _resp_v35):
+            _resp_v35 = ("Deixa eu conferir isso direito, Danilo. "
+                         "Pede de novo que eu respondo limpo.")
+        if not _resp_v35:
+            _resp_v35 = "Estou aqui, Danilo. Repete pra mim?"
+        st.session_state["zeus_v35_resposta"] = {
+            "id": _pedido_v35["id"], "texto": _resp_v35,
+            "acao": _acao_v35}
+        st.rerun()
     st.stop()
 st.title("⚡ ZEUS // CYBER-CORE")
 # REGRA ANTI-TRAVA: nunca rodar os dois avatares 3D juntos. O

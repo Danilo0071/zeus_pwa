@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zeus v35</title>
+<style>
+  html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+  iframe{border:0;width:100%;height:820px;display:block;background:#000}
+</style>
+</head>
+<body>
+<!-- Ponte v35 <-> Streamlit (Danilo 30/12): a previa limpa pergunta,
+     o Python do Streamlit roda o roteador novo (Nemotron principal,
+     Groq curta, Gemini midia, Heretic ultimo, busca escondida,
+     ferramentas, memoria/procedimentos) com as chaves dos Secrets,
+     e a resposta volta pra dentro do quadradinho do chat.
+     Nenhuma chave/codigo passa por esta pagina. -->
+<iframe id="v35" title="Zeus v35" allow="microphone; autoplay"
+  src="https://danilo0071.github.io/zeus_pwa/zeus-previa.html?tela=108&amp;streamlit=1"></iframe>
+<script>
+(function(){
+  var frame=document.getElementById('v35');
+  function paraStreamlit(tipo,extra){
+    var msg={isStreamlitMessage:true,type:tipo};
+    if(extra)for(var k in extra)msg[k]=extra[k];
+    window.parent.postMessage(msg,'*');
+  }
+  paraStreamlit('streamlit:componentReady',{apiVersion:1});
+  paraStreamlit('streamlit:setFrameHeight',{height:820});
+  var ultimaResposta='';
+  window.addEventListener('message',function(e){
+    var d=e&&e.data; if(!d||typeof d!=='object')return;
+    /* pergunta da previa -> Python do Streamlit */
+    if(d.tipo==='zeus:pergunta'&&d.id&&d.texto){
+      paraStreamlit('streamlit:setComponentValue',{value:{
+        id:String(d.id),texto:String(d.texto).slice(0,4000),
+        historico:Array.isArray(d.historico)?d.historico.slice(-6):[]}});
+      return;
+    }
+    /* resposta do Python (args do componente) -> previa */
+    if(d.type==='streamlit:render'&&d.args&&d.args.resposta){
+      var r=d.args.resposta;
+      var chave=String(r.id||'')+'|'+String(r.texto||'');
+      if(r.id&&r.texto&&chave!==ultimaResposta){
+        ultimaResposta=chave;
+        if(frame.contentWindow)frame.contentWindow.postMessage(
+          {tipo:'zeus:resposta',id:String(r.id),texto:String(r.texto),
+           acao:String(r.acao||'')},'*');
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>
