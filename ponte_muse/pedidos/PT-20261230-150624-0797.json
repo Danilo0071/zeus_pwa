@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-150624-0797",
+  "criado_em": "2026-12-30T15:06:24-03:00",
+  "criado_ts": 1798653984.2619786,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BTCUSDT #39 1798653984",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BTCUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BTCUSDT (armar plano na zona atual): SELL DIAUSDT preco_demo 0.1465 zona 0.145409-0.145991 dist +0.35% | BUY ESPORTSUSDT preco_demo 0.00602",
+  "dados": {
+    "preco": null,
+    "simbolo": "BTCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BTCUSDT (armar plano na zona atual): SELL DIAUSDT preco_demo 0.1465 zona 0.145409-0.145991 dist +0.35% | BUY ESPORTSUSDT preco_demo 0.00602 zona 0.005988-0.006012 dist +0.13%",
+    "job_id": "PLANO-BTCUSDT-1798653957",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798653984,
+    "seq": 39
+  },
+  "chave_decisao": "dedupe:nao_execucao:BTCUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
