@@ -26,6 +26,7 @@ jobs:
           import pathlib, sys, json
           sys.path.insert(0,'.')
           from agentes.zeus_rodadas_internas import RODADAS as ORIG
+          print('RODADAS_JSON='+json.dumps(ORIG,ensure_ascii=False))
           base=[{k:v for k,v in r.items() if k!='nome'} for r in ORIG]
           modulo='''"""Rodadas internas do Zeus (sem token Muse): registro, devidas, execucao, heartbeat.
           Agentes internos do Zeus (dele, nao Muse): Angelo=ponte, Argos=vigia leque,
@@ -39,9 +40,16 @@ jobs:
                   if chave in alvo: return nome
               return rodada.get("agente","")
           for _r in RODADAS: _r["nome"]=nome_interno(_r)
+          def _intervalo_seg(r):
+              if r.get("intervalo_seg"): return r["intervalo_seg"]
+              if r.get("intervalo_min"): return r["intervalo_min"]*60
+              if r.get("cada_min"): return r["cada_min"]*60
+              if r.get("intervalo"): return r["intervalo"]
+              if r.get("cada_seg"): return r["cada_seg"]
+              return 1800
           def devidas(ultima_ts, agora):
               ultima_ts=ultima_ts or {}
-              return [r for r in RODADAS if agora-ultima_ts.get(r["cron"],0)>=r["intervalo_seg"]]
+              return [r for r in RODADAS if agora-ultima_ts.get(r["cron"],0)>=_intervalo_seg(r)]
           def rodar(executores, ultima_ts, agora):
               feitos=[]
               for r in devidas(ultima_ts, agora):
@@ -82,7 +90,6 @@ jobs:
               assert len(propor_desligar_crons({r["cron"]:True for r in RODADAS}))==8
           '''
           pathlib.Path('tests/test_zeus_rodadas_internas.py').write_text(testes)
-          # --- wiring servidor: executores + loop 24h (leitura/status, sem ordem, sem mudar parametro trade) ---
           p=pathlib.Path('agentes/zeus_app_servidor.py'); s=p.read_text()
           if '_rodadas_loop' not in s:
               helpers='''
@@ -113,7 +120,7 @@ jobs:
                       import agentes.zeus_ponte_muse as ponte
                       return "Angelo ponte: modulo presente, funcoes "+str(len([x for x in dir(ponte) if not x.startswith("_")]))
                   if nome=="Talos":
-                      return "Talos anti-travamento: servidor vivo, maestro "+str(_maestro_estado("oi").get("nivel"))
+                      return "Talos anti-travamento: servidor vivo, maestro nivel "+str(_maestro_estado("oi").get("nivel"))
                   if nome in ("Cronos","Hélios"):
                       return nome+" painel/meta/monitor: "+_rodada_trade_status()
               except Exception as e:
@@ -129,8 +136,8 @@ jobs:
               for f in feitos: print("RODADA_HEARTBEAT", f.get("nome"), f.get("cron"), f.get("ok"), f.get("detalhe"), flush=True)
               return feitos
           def _rodadas_estado():
-              from agentes.zeus_rodadas_internas import RODADAS
-              return {"rodadas":[(r.get("nome"),r.get("cron"),r.get("intervalo_seg")) for r in RODADAS],"ultima":dict(_RODADAS_ULTIMA),"heartbeat":list(_RODADAS_HEARTBEAT[-16:])}
+              from agentes.zeus_rodadas_internas import RODADAS, _intervalo_seg
+              return {"rodadas":[(r.get("nome"),r.get("cron"),_intervalo_seg(r)) for r in RODADAS],"ultima":dict(_RODADAS_ULTIMA),"heartbeat":list(_RODADAS_HEARTBEAT[-16:])}
           def _rodadas_loop():
               from agentes.zeus_rodadas_internas import rodar
               while True:
