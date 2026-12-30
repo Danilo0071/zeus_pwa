@@ -17,9 +17,13 @@ jobs:
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          ls test_zeus_v100_nvidia.py test_zeus_roteador_classe.py
           python3 - <<'PY'
           import pathlib, re
+          def achar(nome):
+              hits = [p for p in pathlib.Path('.').rglob(nome) if '.git' not in p.parts]
+              print('achar', nome, hits)
+              assert hits, nome
+              return hits[0]
           trocas = {
            'test_zeus_v100_nvidia.py': [
              ('assert "nvidia" in urls[0]', 'assert "groq" in urls[0]'),
@@ -30,15 +34,15 @@ jobs:
              ('assert nvidia_idx == 0', 'assert nvidia_idx == 2'),
              ('assert urls[0] and "nvidia" in urls[0]', 'assert urls[0] and "groq" in urls[0]')],
           }
-          for caminho, pares in trocas.items():
-              p = pathlib.Path(caminho); s = p.read_text()
+          for nome, pares in trocas.items():
+              p = achar(nome); s = p.read_text()
               for a, b in pares:
-                  assert a in s, (caminho, a)
+                  assert a in s, (nome, a)
                   s = s.replace(a, b)
-              p.write_text(s); print('trocas', caminho)
+              p.write_text(s); print('trocas', p)
           fakes = ['test_nemotron_fallback.py', 'test_zeus_agentes_internos.py', 'test_zeus_heretic.py', 'test_zeus_v102_voz_latencia.py', 'test_zeus_voz_latencia.py']
-          for caminho in fakes:
-              p = pathlib.Path(caminho); linhas = p.read_text().splitlines(); mudou = 0
+          for nome in fakes:
+              p = achar(nome); linhas = p.read_text().splitlines(); mudou = 0
               for i, ln in enumerate(linhas):
                   if 'classe' in ln or 'timeout' not in ln:
                       continue
@@ -48,11 +52,13 @@ jobs:
                   elif 'lambda' in ln:
                       linhas[i] = re.sub(r'(timeout\s*=\s*[\d.]+)(\s*:)', r'\1, classe=None\2', ln)
                       mudou += linhas[i] != ln
-              p.write_text('\n'.join(linhas) + '\n'); print('fakes', caminho, mudou)
+              p.write_text('\n'.join(linhas) + '\n'); print('fakes', p, mudou)
+          alvos = fakes + ['test_zeus_v100_nvidia.py', 'test_zeus_v94_escada.py', 'test_zeus_roteador_classe.py']
+          pathlib.Path('/tmp/alvos.txt').write_text(' '.join(str(achar(n)) for n in alvos))
           PY
           git diff --stat
           pip install -q pytest requests
-          python3 -m pytest -q test_nemotron_fallback.py test_zeus_agentes_internos.py test_zeus_heretic.py test_zeus_v100_nvidia.py test_zeus_v102_voz_latencia.py test_zeus_v94_escada.py test_zeus_voz_latencia.py test_zeus_roteador_classe.py
+          python3 -m pytest -q $(cat /tmp/alvos.txt)
           rm .github/workflows/tmp-fix-testes-roteador.yml
           git add -A
           git commit -m "test: ajusta fakes e ordem ao roteador por classe"
