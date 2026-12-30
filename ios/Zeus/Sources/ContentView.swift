@@ -92,12 +92,12 @@ struct PreviaZeus: UIViewRepresentable {
       });
       /* Composer NAO intercepta: submit cai no respondTo da previa,
          igual a previa perfeita. Servidor nao e o cerebro. */
-      window.__zeusFalarNativo = function(texto, volume, bravo){
+      window.__zeusFalarNativox = function(texto, volume, bravo){
         try{ window.webkit.messageHandlers.zeus.postMessage(
           {acao: 'falar', texto: texto || '',
            volume: volume || 1, bravo: !!bravo}); }catch(e){}
       };
-      window.__zeusCalarNativo = function(){
+      window.__zeusCalarNativox = function(){
         try{ window.webkit.messageHandlers.zeus.postMessage(
           {acao: 'calar', texto: ''}); }catch(e){}
       };
