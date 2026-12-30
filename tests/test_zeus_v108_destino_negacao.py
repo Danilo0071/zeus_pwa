@@ -43,3 +43,18 @@ def test_tombstone_ciclo_vida_entra_e_sai():
     srv._entendimento_limpar_mortos(ttl=0)
     assert iid not in srv._ENTENDIMENTO_MORTOS
     assert srv._entendimento_pedido_morto(iid) is False
+
+
+def test_procure_frase_citada_nao_vira_destino():
+    plano = interpretar_pedido("procure a frase 'entra no GitHub'")
+    assert plano is not None
+    assert plano.get("site") is None
+    assert plano.get("consulta") == "entra no github"
+    assert zc.interceptar_app("procure a frase 'entra no GitHub'") is None
+
+
+def test_procure_citado_no_google_destino_google():
+    plano = interpretar_pedido("procure 'entra no GitHub' no Google")
+    assert plano is not None
+    assert plano.get("site") == "google"
+    assert plano.get("consulta") == "entra no github"
