@@ -1526,7 +1526,14 @@ def sintetizar_jarvis(texto, bravo=False, prioridade=False, interaction_id=None)
     iid = interaction_id or _nova_interaction_id()
     t0 = time.monotonic()
     # v28 cache por texto: frase repetida volta na hora, sem gerar de novo
-    chave_tts = hashlib.sha256(("v67-antonio|" + ("bravo|" if bravo else "") + (texto or "").strip()).encode()).hexdigest()
+    # v107: chave normalizada (sem acento/caixa): o aquecimento do app
+    # ('Já te respondo.') e o ACK do servidor ('Ja te respondo.') sao a
+    # MESMA fala; antes cada um sintetizava do zero (~1,0s medido) e o
+    # primeiro som pagava a sintese inteira em vez de sair do cache.
+    import unicodedata as _ud
+    _norm = "".join(c for c in _ud.normalize("NFKD", (texto or "").strip().lower())
+                    if not _ud.combining(c))
+    chave_tts = hashlib.sha256(("v67-antonio|" + ("bravo|" if bravo else "") + _norm).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
         _voz_log_etapa(iid, "tts_cache", int((time.monotonic() - t0) * 1000), "cache")
         return _TTS_CACHE[chave_tts]
@@ -1579,7 +1586,13 @@ def sintetizar_jarvis(texto, bravo=False, prioridade=False, interaction_id=None)
 # exato de cada tentativa. Audio gerado entra no cache mesmo se o
 # cliente ja tiver desistido da primeira chamada: o retry dele acerta
 # o cache e fala.
-_TTS_SEMAFORO = threading.Semaphore(2)
+# v107: total segue 2 sinteses simultaneas (rajada derruba o servico
+# gratis, licao v67), mas 1 vaga e RESERVADA ao primeiro pedaco
+# (prioridade): antes o primeiro som esperava atras de prefetch/
+# aquecimento no mesmo semaforo (medido: 1,47s com 2 normais em voo
+# contra ~0,95s livre). Prefetch e especulativo; primeiro som nao.
+_TTS_SEMAFORO = threading.Semaphore(1)
+_TTS_SEMAFORO_PRIORIDADE = threading.Semaphore(1)
 VOZ_FALLBACK = "pt-BR-AntonioNeural"  # mesma voz: retry sem trocar timbre
 
 # v67 (502 no aparelho 20/12 13:11, v66): o player nem foi alcancado;
@@ -1643,19 +1656,27 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False,
     # v104: pedaco curto sintetiza em ~1-5s no servico gratis. 6s + 1s/40
     # chars cobre a cauda SEM deixar o usuario esperando 8s por tentativa,
     # e um prazo total de 20s impede a fila de tentativas de virar 30s+.
-    timeout_s = (4.0 if prioridade else 6.0) + len(limpo) / 40.0  # v105 prioritario falha rapido e repete
-    prazo_total = time.monotonic() + _env_float_seg("ZEUS_TTS_PRAZO_S", 20.0, minimo=1.0, maximo=30.0)
+    # v107 medido 30/12 (Antonio pitch -10Hz rate -8%): 1o byte
+    # 0,71-0,84s, MP3 inteiro de pedaco curto 0,85-1,05s. Streaming
+    # ate o player economizaria so 0,14-0,24s no 1o pedaco e o
+    # WKWebView nao toca blob parcial: nao vale o risco. O que soma
+    # segundos e a CAUDA de retry (timeout 4,4s x 3 + cooldown +
+    # retry do cliente x rodadas do pedaco = minutos de silencio).
+    # Prioritario: timeout 2,5s, 2 tentativas, prazo total 6s.
+    timeout_s = (2.5 if prioridade else 6.0) + len(limpo) / 40.0
+    prazo_total = time.monotonic() + (6.0 if prioridade else
+        _env_float_seg("ZEUS_TTS_PRAZO_S", 20.0, minimo=1.0, maximo=30.0))
     ultimo_erro = None
-    for tentativa in (1, 2, 3):
+    for tentativa in ((1, 2) if prioridade else (1, 2, 3)):
         if time.monotonic() >= prazo_total:
             print("[zeus-app] tts prazo total estourado chars=%d" % len(limpo), flush=True)
             break
         _fila_t0 = time.monotonic()
-        _tts_esperar_vez(prioridade and tentativa == 1)
+        _tts_esperar_vez(prioridade)  # v107: retry do 1o pedaco nao paga espacamento/cooldown
         _voz_log_etapa(iid, "tts_fila", int((time.monotonic() - _fila_t0) * 1000), "ok")
         t0 = time.monotonic()
         try:
-            with _TTS_SEMAFORO:
+            with (_TTS_SEMAFORO_PRIORIDADE if prioridade else _TTS_SEMAFORO):
                 audio = asyncio.run(asyncio.wait_for(_gerar(VOZ_FALLBACK if VOZ_JARVIS == "pt-BR-AntonioNeural" else VOZ_JARVIS),
                                                      timeout=timeout_s))
             if not audio:
