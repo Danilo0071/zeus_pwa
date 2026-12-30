@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261230-040406-43E8",
+  "criado_em": "2026-12-30T04:04:06-03:00",
+  "criado_ts": 1798614246.479139,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada MAGICUSDT #118 1798614246",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, MAGICUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0759 vol 1.62x funding +0.0050% RRliq 2.30x (vaga trocada de FOGOUSDT)",
+  "dados": {
+    "simbolo": "MAGICUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.0759,
+    "qtd": 3213.2,
+    "margem_usdt": 121.9409,
+    "score": 3,
+    "limiar": null,
+    "stop_pct": 1.71,
+    "tp_pct": 4.28,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0759 vol 1.62x funding +0.0050% RRliq 2.30x (vaga trocada de FOGOUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798614246,
+    "seq": 118
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
