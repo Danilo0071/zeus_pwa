@@ -1,14 +1,17 @@
 import ast, os, unittest
+import pytest
 _CAMINHO = '/home/hatch/workspace/escada-cedo/final/bot_telegram_loop.py'
-if not os.path.exists(_CAMINHO):
-    import pytest
-    pytest.skip('depende de caminho externo ausente: ' + _CAMINHO,
-                allow_module_level=True)
-src=open(_CAMINHO).read()
-tree=ast.parse(src); ns={}
-for n in tree.body:
- if isinstance(n,ast.FunctionDef) and n.name in ('_stop_cercar_prejuizo','_stop_protecao_1r'):
-  exec(compile(ast.Module([n],[]),'x','exec'),ns)
+_TEM = os.path.exists(_CAMINHO)
+ns = {}
+if _TEM:
+    src = open(_CAMINHO).read()
+    tree = ast.parse(src)
+    for n in tree.body:
+        if isinstance(n, ast.FunctionDef) and n.name in ('_stop_cercar_prejuizo', '_stop_protecao_1r'):
+            exec(compile(ast.Module([n], []), 'x', 'exec'), ns)
+
+
+@pytest.mark.skipif(not _TEM, reason='depende de caminho externo ausente: ' + _CAMINHO)
 class T(unittest.TestCase):
  def test_cerca_cedo(self):
   f=ns['_stop_cercar_prejuizo']; R=3.655895
