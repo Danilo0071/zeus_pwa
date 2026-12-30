@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-170129-66DC",
+  "criado_em": "2026-12-30T17:01:29-03:00",
+  "criado_ts": 1798660889.0349665,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HYPERUSDT #27 1798660889",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HYPERUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: HYPERUSDT,COAIUSDT (armar plano na zona atual): BUY TRIAUSDT preco_demo 0.00221 zona 0.0021956-0.0022044 dist +0.25%",
+  "dados": {
+    "preco": null,
+    "simbolo": "HYPERUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: HYPERUSDT,COAIUSDT (armar plano na zona atual): BUY TRIAUSDT preco_demo 0.00221 zona 0.0021956-0.0022044 dist +0.25%",
+    "job_id": "PLANO-HYPERUSDT-1798660852",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798660889,
+    "seq": 27
+  },
+  "chave_decisao": "dedupe:nao_execucao:HYPERUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
