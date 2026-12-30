@@ -4931,7 +4931,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"ok": bool(_ok)})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
-            if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/telemetria"):
+            if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/conversa/frases", "/telemetria"):
                 return self._json({"erro": "rota"}, 404)
             n = int(self.headers.get("Content-Length") or 0)
             bruto = self.rfile.read(n) if n else b""
@@ -4991,6 +4991,33 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                       str(dados.get("detalhe", ""))[:80]), flush=True)
                 return self._json({"ok": True})
             iid = self._interaction_id_do_request(dados)
+            if self.path == "/conversa/frases":
+                # Voz nativa iOS (sugestao Danilo): streaming NDJSON
+                # frase a frase; iPhone fala com AVSpeechSynthesizer
+                # pt-BR na primeira frase, sem esperar TTS servidor.
+                # "inicio" sai antes do calculo; barge-in no cliente
+                # cancela a leitura (BrokenPipe aqui = ele interrompeu).
+                from agentes.zeus_voz_nativa import eventos_frases, linha_ndjson
+                self.send_response(200); self._cors()
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.send_header("X-Zeus-Interaction-Id", iid)
+                self.end_headers()
+                try:
+                    self.wfile.write(linha_ndjson({"tipo": "inicio",
+                                                   "interaction_id": iid}))
+                    self.wfile.flush()
+                    resp = entender_e_executar(dados.get("texto", ""),
+                                               self._contexto(dados),
+                                               spotify_comando,
+                                               interaction_id=iid)
+                    if isinstance(resp, dict) and "interaction_id" not in resp:
+                        resp = dict(resp); resp["interaction_id"] = iid
+                    for evento in eventos_frases(resp):
+                        self.wfile.write(linha_ndjson(evento))
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # barge-in: Danilo interrompeu, nao e erro
+                return
             if self.path == "/conversa" and self.headers.get("X-Zeus-Rapido") == "1":
                 # v104 voz: prazo total. Atalho local sai na hora; o resto
                 # vira pedido (fala curta agora + resposta completa depois).
