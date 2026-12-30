@@ -4,7 +4,7 @@ import json, os, re, time, unicodedata
 _ARQ = os.path.join(os.path.dirname(__file__), "dados_procedimentos.json")
 _FICHAS = []
 _METRICAS = {"procedimento_cache": 0, "llm": 0, "tokens_economizados": 0}
-_STOP = set("qual quais quanto quantos quanta o a os as de da do das dos em no na nos nas e ou para pra por com sem que me diz fala ai zeus hoje agora".split())
+_STOP = set("qual quais quanto quantos quanta o a os as de da do das dos em no na nos nas e ou para pra por com sem que me diz fala ai zeus hoje agora tem ate".split())
 _SIN = {"quilometros": "distancia", "quilometro": "distancia", "km": "distancia", "longe": "distancia", "distante": "distancia", "telefone": "numero", "contato": "numero", "celular": "numero", "preco": "cotacao", "valor": "cotacao", "clima": "tempo", "previsao": "tempo", "chuva": "tempo", "temperatura": "tempo"}
 def _norm(texto):
     t = unicodedata.normalize("NFKD", str(texto or "").lower())
@@ -30,14 +30,14 @@ def _salvar():
 def registrar(intencao, resposta, ferramenta="conversa", passos=None, parametros=None, criterio="resposta natural sem JSON", erros=None):
     _carregar()
     resp = str(resposta or "").strip()
-    if not resp or '"tool"' in resp or '"args"' in resp or len(resp) < 3:
+    if not resp or resp.startswith('{') or '"intencao"' in resp or '"tool"' in resp or '"args"' in resp or len(resp) < 3:
         return None
     ficha = {"intencao": str(intencao)[:300], "conceitos": sorted(conceitos(intencao)), "passos": passos or [ferramenta], "parametros": parametros or {}, "criterio_sucesso": criterio, "erros_conhecidos": erros or [], "resposta": resp[:3000], "ferramenta": ferramenta, "criado_em": int(time.time()), "usos": 0}
     _FICHAS[:] = [f for f in _FICHAS if f.get("conceitos") != ficha["conceitos"]]
     _FICHAS.append(ficha); _salvar()
     print("procedimento registrado: intencao=%s ferramenta=%s" % (ficha["intencao"][:80], ferramenta), flush=True)
     return ficha
-def buscar(texto, limiar=0.55):
+def buscar(texto, limiar=0.75):
     _carregar()
     alvo = conceitos(texto)
     if len(alvo) < 2:

@@ -33,6 +33,8 @@ def _calc(expr):
         raise ValueError("expressao nao permitida")
     return ev(arvore)
 def _clima(texto_norm, inicio):
+    pass
+def _clima_real(texto_norm, inicio):
     url = "https://api.open-meteo.com/v1/forecast?latitude=-19.4682&longitude=-42.5367&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=America%2FSao_Paulo&forecast_days=3"
     d = _get_json(url)
     cur, daily = d.get("current") or {}, d.get("daily") or {}
@@ -61,13 +63,18 @@ def ferramenta_interna(texto, namespace=None, contexto=None):
     if re.search(r"\b(que horas|horas sao|hora certa|data de hoje|que dia e hoje|dia da semana)\b", t):
         agora = datetime.now(_TZ) if _TZ else datetime.now()
         dias = ["segunda-feira", "terca-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sabado", "domingo"]
-        return _resp("Agora sao %s de %s, %s, no horario de Brasilia." % (agora.strftime("%H:%M"), agora.strftime("%d/%m/%Y"), dias[agora.weekday()]), "relogio_interno", inicio)
+        return _resp("Agora são %s de %s, %s, no horário de Brasília." % (agora.strftime("%H:%M"), agora.strftime("%d/%m/%Y"), dias[agora.weekday()]), "relogio_interno", inicio)
+    mp = re.search(r"quanto e\s+([0-9]+(?:[.,][0-9]+)?)\s*%\s*de\s+([0-9]+(?:[.,][0-9]+)?)", t)
+    if mp:
+        valor = float(mp.group(1).replace(",", ".")) * float(mp.group(2).replace(",", ".")) / 100
+        valor = int(valor) if float(valor).is_integer() else round(valor, 4)
+        r = _resp("%s%% de %s = %s." % (mp.group(1), mp.group(2), valor), "calculadora_interna", inicio); r["acao"] = "calculadora"; return r
     m = re.search(r"(?:quanto e|calcula|calcule|resultado de)\s+([0-9][0-9\s\+\-\*/x\(\),\.]*[0-9\)])", t)
     if m:
         try:
             valor = _calc(m.group(1).strip())
             valor = int(valor) if float(valor).is_integer() else round(float(valor), 4)
-            return _resp("%s = %s." % (m.group(1).strip(), valor), "calculadora_interna", inicio)
+            r = _resp("%s = %s." % (m.group(1).strip(), valor), "calculadora_interna", inicio); r["acao"] = "calculadora"; return r
         except Exception:
             return _resp("Nao consegui calcular essa expressao com seguranca, Danilo. Manda so os numeros e a operacao.", "calculadora_interna", inicio)
     if "chaveiro" in t:
@@ -93,7 +100,7 @@ def ferramenta_interna(texto, namespace=None, contexto=None):
         return _ouro(inicio)
     if any(p in t for p in ("clima", "tempo", "chuva", "temperatura", "previsao")) and "ipatinga" in t:
         try:
-            return _clima(t, inicio)
+            r = _clima_real(t, inicio); r["acao"] = "clima"; return r
         except Exception:
             return _resp("Nao consegui confirmar o clima de Ipatinga agora na fonte publica, Danilo. Tenta de novo em um minuto.", "Open-Meteo", inicio)
     return None

@@ -3,7 +3,7 @@ from agentes.zeus_ferramentas_internas import ferramenta_interna
 from agentes import zeus_procedimentos as proc
 def test_relogio_e_calculadora_sem_llm():
     r = ferramenta_interna("que horas sao")
-    assert r and r["llm"] is False and "Brasilia" in r["resposta"]
+    assert r and r["llm"] is False and "Brasília" in r["resposta"]
     c = ferramenta_interna("quanto e 12 x 8 + 4")
     assert c and "100" in c["resposta"] and c["fonte"] == "calculadora_interna"
 def test_contato_sem_fonte_autorizada_bloqueia():

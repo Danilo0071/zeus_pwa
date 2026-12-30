@@ -1401,7 +1401,7 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False):
                 "acao": "conectores", "conectores": status_conectores()}
     if "hora" in low or "data" in low or "relogio" in low or "rel\u00f3gio" in low:
         agora = datetime.now().astimezone()
-        return {"resposta": agora.strftime("Agora sao %H:%M de %d/%m/%Y."), "acao": "relogio"}
+        return {"resposta": agora.strftime("Agora são %H:%M de %d/%m/%Y."), "acao": "relogio"}
     if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula", "coloca as melhores", "coloca os melhores", "poe as melhores", "bota as melhores")):
         if spotify_comando is None:
             return {"resposta": "Spotify ainda nao ligado no servidor.", "acao": "spotify_sem_cliente"}
@@ -3915,7 +3915,7 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
     if ferramenta == "trade":
         return _trade_acao()
     if ferramenta == "hora":
-        return {"resposta": _agora_sp().strftime("Agora sao %H:%M de %d/%m/%Y."),
+        return {"resposta": _agora_sp().strftime("Agora são %H:%M de %d/%m/%Y."),
                 "acao": "relogio", "fonte": "relogio"}
     if ferramenta == "identidade":
         return _identidade_acao(t) or {
@@ -5090,7 +5090,7 @@ def entender_e_executar(*args, **kwargs):
     texto = args[0] if args else kwargs.get("texto", "")
     contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
     try:
-        interna = _ferramenta_interna(texto, globals(), contexto)
+        interna = None if any(p in str(texto).lower() for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto))
     except Exception:
         interna = None
     if interna:
@@ -5107,7 +5107,7 @@ def entender_e_executar(*args, **kwargs):
     try:
         resp = r.get("resposta") if isinstance(r, dict) else str(r)
         fonte = (r.get("fonte") or r.get("acao") or "conversa") if isinstance(r, dict) else "conversa"
-        if resp and fonte not in ("procedimento_cache", "ferramenta_interna"):
+        if resp and fonte in ("busca_web", "web") and not any(v in str(texto).lower() for v in ("escaneia", "varre", "apaga", "envia", "liga", "desliga")):
             _proc_registrar(texto, resp, ferramenta=str(fonte), passos=[str(fonte)], parametros={"texto": str(texto)[:200]})
     except Exception:
         pass
