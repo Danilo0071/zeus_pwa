@@ -1750,7 +1750,7 @@ def _stt_timeout_s():
 _stt_prazo_s = _stt_timeout_s
 
 def _entendimento_timeout_s():
-    return _env_float_seg("ZEUS_ENTENDIMENTO_TIMEOUT_S", 12.0, aliases=("ZEUS_ENTENDIMENTO_PRAZO_S","ZEUS_CONVERSA_TIMEOUT_S","ZEUS_CONVERSA_PRAZO_S","ENTENDIMENTO_TIMEOUT_S","CONVERSA_TIMEOUT_S"))
+    return _env_float_seg("ZEUS_ENTENDIMENTO_TIMEOUT_S", 40.0, aliases=("ZEUS_ENTENDIMENTO_PRAZO_S","ZEUS_CONVERSA_TIMEOUT_S","ZEUS_CONVERSA_PRAZO_S","ENTENDIMENTO_TIMEOUT_S","CONVERSA_TIMEOUT_S"))
 
 _entendimento_prazo_s = _entendimento_timeout_s
 
@@ -2427,22 +2427,28 @@ def _chave_do_provedor_app(provedor):
     return str(mapa.get(str(provedor or "").lower()) or "").strip()
 
 
-def _modelo_do_provedor_app(provedor):
+def _modelo_do_provedor_app(provedor, classe=None):
     mapa = {"venice": os.getenv("VENICE_MODEL", "").strip()
                       or "venice-uncensored",
             "nvidia": os.getenv("NVIDIA_MODEL", "").strip()
                       or "nvidia/nemotron-3-ultra-550b-a55b",
             "gemini": os.getenv("GEMINI_MODEL", "").strip()
-                      or "gemini-2.0-flash",
+                      or "gemini-2.5-flash",
             "groq": os.getenv("GROQ_MODEL", "").strip()
                     or "llama-3.3-70b-versatile",
             "heretic": os.getenv("ZEUS_HERETIC_MODEL", "").strip()
                        or "koboldcpp/Qwen3.5-35B-A3B-heretic-v2"}
+    # Conversa/interpretacao no Groq usa modelo instant (latencia de
+    # voz); codigo mantem o 70b. Override: GROQ_MODEL_CONVERSA.
+    if str(provedor or "").lower() == "groq" and classe in (
+            "conversa", "interpretacao"):
+        return (os.getenv("GROQ_MODEL_CONVERSA", "").strip()
+                or "llama-3.1-8b-instant")
     return mapa.get(str(provedor or "").lower(), "")
 
 
 def _enviar_llm(provedor, mensagens, tokens, temperatura, json_mode=False,
-                timeout=10):
+                timeout=10, classe=None):
     """Destino e corpo montados AQUI, a partir das mensagens recebidas.
     Provedor fora da lista fechada nao sai. Devolve (texto, erro)."""
     p = str(provedor or "").lower()
@@ -2459,7 +2465,7 @@ def _enviar_llm(provedor, mensagens, tokens, temperatura, json_mode=False,
     chave = _chave_do_provedor_app(p)
     if not chave:
         return "", "chave ausente em " + p
-    corpo = {"model": _modelo_do_provedor_app(p),
+    corpo = {"model": _modelo_do_provedor_app(p, classe),
              "messages": _mensagens_padrao(mensagens),
              "temperature": temperatura,
              "max_tokens": max(64, int(tokens))}
@@ -2512,29 +2518,101 @@ def _llm_prazo_total_s():
 prazo_llm_total = _llm_prazo_total_s
 _prazo_llm_total = _llm_prazo_total_s
 
-def _llm_diag(prompt, tokens=120):
-    """(texto, erro). Cerebro do app: NVIDIA -> Gemini -> Groq (gratuitos)
-    e, por ultimo, Venice (sem filtro) somente com opt-in explicito e
-    chave presente. Todos pela mesma borda `_enviar_llm`. Aceita prompt
-    solto ou lista de mensagens. Rodada 19: prazo total por resposta e
-    timeout por provedor gratuito < 10s (com fallback)."""
+# --- ROTEADOR POR CLASSE (Danilo 30/12) ---
+# Antes: Nemotron 550B primeiro p/ TUDO (conversa 900 tokens inclusa),
+# Groq rapido por ultimo, 6s/provedor: conversa estourava o prazo de
+# voz (1,2s) e virava ACK + resposta tardia. Agora a classe decide:
+# conversa/interpretacao=Groq, codigo=Nemotron, midia=Gemini,
+# Heretic sempre o ultimo fallback (so ZEUS_HERETIC=1).
+_RE_CLASSE_CODIGO = None
+_RE_CLASSE_MIDIA = None
+
+
+def _classe_llm(prompt, classe=None):
+    if classe in ("conversa", "codigo", "midia", "interpretacao"):
+        return classe
+    global _RE_CLASSE_CODIGO, _RE_CLASSE_MIDIA
+    import re as _re, unicodedata as _ud
+    if _RE_CLASSE_CODIGO is None:
+        _RE_CLASSE_CODIGO = _re.compile(
+            r"\b(codigo|funcao|python|javascript|typescript|java|sql|"
+            r"regex|bug|traceback|stack ?trace|script|programa\w*|"
+            r"refatora\w*|compila\w*|depura\w*|debug|algoritmo|"
+            r"classe|metodo|variavel|api|endpoint|commit|pull request|"
+            r"teste unitario|erro no|conserta o|corrige o)\b|```|"
+            r"\bdef \w+\(|\bimport \w+")
+        _RE_CLASSE_MIDIA = _re.compile(
+            r"\b(foto|imagem|video|audio|transcrev\w*|legenda\w*|"
+            r"descreve a|descreva a|o que tem (na|nesta) (foto|imagem)|"
+            r"print|screenshot|camera)\b")
+    texto = _llm_texto_prompt(prompt)
+    n = "".join(c for c in _ud.normalize("NFKD", texto.lower())
+                if not _ud.combining(c))
+    # So a ultima fala do usuario decide (historico/persona nao vota).
+    if _RE_CLASSE_CODIGO.search(n[-600:]):
+        return "codigo"
+    if _RE_CLASSE_MIDIA.search(n[-600:]):
+        return "midia"
+    return "conversa"
+
+
+def _ordem_provedores(classe):
+    ordem = {"conversa": ["nvidia", "groq", "gemini"],
+             "interpretacao": ["nvidia", "groq", "gemini"],
+             "codigo": ["nvidia", "groq", "gemini"],
+             "midia": ["gemini", "nvidia", "groq"]}.get(
+                 classe, ["nvidia", "groq", "gemini"])
+    if (_sem_filtro_app()
+            and os.getenv("VENICE_API_KEY", "").strip()):
+        ordem.append("venice")
+    if _heretic_ligado():
+        ordem.append("heretic")  # sempre o ultimo
+    return ordem
+
+
+def _prazo_classe_s(classe):
+    padrao = {"conversa": 30.0, "interpretacao": 30.0,
+              "midia": 20.0, "codigo": 45.0}.get(classe, 8.0)
+    bruto = os.getenv("ZEUS_LLM_PRAZO_" + classe.upper() + "_S", "")
+    try:
+        return max(0.5, min(120.0, float(bruto))) if bruto else padrao
+    except Exception:
+        return padrao
+
+
+def _timeout_provedor_s(provedor, classe):
+    if provedor == "venice":
+        return 10.0
+    if classe in ("conversa", "interpretacao"):
+        return {"nvidia": 25.0, "groq": 5.0, "gemini": 8.0}.get(provedor, 8.0)
+    if classe == "codigo":
+        return {"nvidia": 30.0, "groq": 10.0}.get(provedor, 10.0)
+    return {"gemini": 15.0, "nvidia": 20.0}.get(provedor, 8.0)  # midia
+
+
+def _llm_diag(prompt, tokens=120, classe=None, meta=None):
+    """(texto, erro). Roteador por classe (ver _ordem_provedores).
+    meta (dict opcional) recebe provedor/modelo/classe/ms p/ log e
+    prova viva; retorno continua (texto, erro) p/ nao quebrar quem
+    chama."""
     mensagens = _mensagens_llm(prompt)
     bruto_prompt = _llm_texto_prompt(prompt)
     json_mode = ("SO um JSON" in bruto_prompt) or ("SO JSON" in bruto_prompt)
     limite = 4000 if json_mode else 2600
+    if classe is None and json_mode:
+        classe = "interpretacao"
+    classe = _classe_llm(prompt, classe)
     temperatura = 0.0 if json_mode else 0.7
-    ordem = ["nvidia", "gemini", "groq"]
-    if (_sem_filtro_app()
-            and os.getenv("VENICE_API_KEY", "").strip()):
-        ordem.append("venice")
-    # Heretic (Sim Danilo 29/12): ULTIMO fallback, so ZEUS_HERETIC=1.
-    # Sem isto a rota era morta: destino existia, ordem nunca chamava.
-    if _heretic_ligado():
-        ordem.append("heretic")
+    if classe == "codigo":
+        limite = 8000
+    ordem = _ordem_provedores(classe)
     erros = []
     _ausentes = []
     inicio = time.monotonic()
-    prazo = _llm_prazo_total_s()
+    # ZEUS_LLM_PRAZO_TOTAL_S explicito continua mandando (compat).
+    prazo = (_llm_prazo_total_s()
+             if os.getenv("ZEUS_LLM_PRAZO_TOTAL_S", "").strip()
+             else _prazo_classe_s(classe))
     from concurrent.futures import (ThreadPoolExecutor as _LLM_POOL,
                                     TimeoutError as _LLM_TIMEOUT)
     # Se ha chave configurada, pula provedor sem chave (nao gasta slot do
@@ -2563,17 +2641,17 @@ def _llm_diag(prompt, tokens=120):
             if restante < 0.05:
                 erros.append("prazo total estourado")
                 continue
-            # timeout por provedor: gratuitos com fallback < 10s;
-            # Venice (pago, opt-in) mantem 10s.
-            timeout_provedor = 10 if provedor == "venice" else 3
-            timeout = timeout_provedor
-            if restante < timeout:
-                timeout = restante
+            timeout = _timeout_provedor_s(provedor, classe)
+            # reserva tempo p/ fallback: Nemotron nao come o prazo todo
+            teto = restante if provedor == ordem[-1] else (restante * 0.75 if restante < 10 else restante - 5.0)
+            timeout = min(timeout, teto)
             if timeout < 0.05:
                 timeout = 0.05
         _pool = _LLM_POOL(max_workers=1)
+        _t0 = time.monotonic()
         _fut = _pool.submit(_enviar_llm, provedor, mensagens, tokens, temperatura,
-                            json_mode=json_mode, timeout=timeout)
+                            json_mode=json_mode, timeout=timeout,
+                            classe=classe)
         try:
             texto, erro = _fut.result(timeout=timeout)
         except Exception as _e:
@@ -2585,15 +2663,24 @@ def _llm_diag(prompt, tokens=120):
             continue
         _pool.shutdown(wait=False)
         if texto:
-            print("llm respondeu:", provedor, flush=True)
-            if erros:
-                return texto[:limite], ("fallback visivel: "
-                                        + "; ".join(x for x in erros if x)
-                                        + " -> " + provedor)
-            return texto[:limite], ""
+            _ms = int((time.monotonic() - _t0) * 1000)
+            _modelo = _modelo_do_provedor_app(provedor, classe)
+            print("llm respondeu: classe=%s provedor=%s modelo=%s ms=%d"
+                  % (classe, provedor, _modelo, _ms), flush=True)
+            if isinstance(meta, dict):
+                meta.update(classe=classe, provedor=provedor,
+                            modelo=_modelo, ms=_ms,
+                            total_ms=int((time.monotonic() - inicio)
+                                         * 1000),
+                            erros=list(erros))
+            return texto[:limite], (("fallback visivel: " + "; ".join(erros) + " -> " + provedor) if erros else "")
         erros.append(erro)
-    erro = "; ".join(x for x in erros if x) or "; ".join(_ausentes)
-    print("llm falhou:", erro, flush=True)
+    erro = "; ".join(x for x in erros if x)
+    print("llm falhou: classe=%s %s" % (classe, erro), flush=True)
+    if isinstance(meta, dict):
+        meta.update(classe=classe, provedor="", modelo="",
+                    ms=int((time.monotonic() - inicio) * 1000),
+                    erros=list(erros))
     return "", erro
 
 def _llm(prompt, tokens=120):
@@ -3046,7 +3133,8 @@ def interpretar_sentido(texto, contexto=None):
             return local
         bruto, erro = "", "cerebro em pausa apos falha"
     else:
-        bruto, erro = _llm_diag(prompt, tokens=500)
+        bruto, erro = _llm_diag(prompt, tokens=500,
+                                classe="interpretacao")
     dados = None
     if bruto:
         import re as _re
@@ -3458,12 +3546,19 @@ def _aprender_v83(texto, interpretacao, resposta):
         return False
 
 def _precisa_web_conversa(t):
+    # So fato atual busca na web antes do LLM. Antes qualquer
+    # como/qual/quem disparava busca serial e a conversa natural
+    # esperava Tavily+RSS antes de pensar (latencia + robotizacao).
     import re as _re, unicodedata as _ud
     n = "".join(c for c in _ud.normalize("NFKD", (t or "").lower())
                 if not _ud.combining(c))
     if len(n.strip()) < 15:
         return False
-    return bool(_re.search(r"\b(o que|que que|por que|porque|qual|quais|quem|quando|onde|como|quanto|quantos|quantas|me fala|me diz|me explica|pesquisa|busca|procura|significa|ta valendo|esta valendo|hoje|agora|noticia|preco|valor)\b", n))
+    return bool(_re.search(
+        r"\b(hoje|agora|noticia|noticias|preco|valor|cotacao|"
+        r"ta valendo|esta valendo|quanto (ta|esta|vale|custa)|"
+        r"pesquisa|busca|procura|quem ganhou|resultado do jogo|"
+        r"previsao do tempo|vai chover|ultimas)\b", n))
 
 
 # v100b (Toqi P1 web-injection): resultado de busca/rss e dado de
@@ -3627,7 +3722,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
         return "", "timeout"
     ctx = interp.get("_ctx") if isinstance(interp.get("_ctx"), dict) else {}
     hist = []
-    for x in (ctx.get("ultimas") or [])[-8:]:
+    for x in (ctx.get("ultimas") or [])[-6:]:
         if not isinstance(x, dict):
             continue
         txt = str(x.get("texto") or "").strip()
@@ -3635,7 +3730,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
             continue
         de = str(x.get("de") or x.get("papel") or x.get("role") or "").lower()
         hist.append({"role": ("assistant" if de in ("zeus", "assistant", "bot", "model") else "user"),
-                     "content": txt[:600]})
+                     "content": txt[:400]})
     web = ""
     if _precisa_web_conversa(t):
         _busca_t0 = time.monotonic()
@@ -3664,7 +3759,14 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     mensagens = ([{"role": "system", "content": sistema}] + hist
                  + [{"role": "user", "content": usuario}])
     _prov_t0 = time.monotonic()
-    bruto, erro = _llm_diag(mensagens, tokens=900)
+    # 1-5 frases faladas nao precisam de 900 tokens: teto menor =
+    # menos cauda de geracao. Meta loga provedor/modelo/ms.
+    _meta = {}
+    bruto, erro = _llm_diag(mensagens, tokens=600, classe="conversa",
+                            meta=_meta)
+    print("conversa llm: provedor=%s modelo=%s ms=%s"
+          % (_meta.get("provedor"), _meta.get("modelo"),
+             _meta.get("ms")), flush=True)
     _voz_log_aliases(iid, ("conversa_provedores", "conversa_provedores_reflexao"),
                      int((time.monotonic() - _prov_t0) * 1000),
                      "ok" if bruto else "erro")

@@ -34,7 +34,7 @@ def _limpa_env(monkeypatch, **extra):
 
 
 def _dubla_http(capturadas, resposta="resposta do cerebro"):
-    def _f(url, dados, headers, timeout=12):
+    def _f(url, dados, headers, timeout=12, classe=None):
         capturadas.append({"url": url, "dados": dados,
                            "headers": dict(headers or {}), "timeout": timeout})
         return {"choices": [{"message": {"content": resposta}}],
@@ -95,7 +95,7 @@ def test_conversa_livre_manda_historico_e_web(monkeypatch):
     assert "cotacao do bitcoin" in ultima
     assert "Contexto da busca na web" in ultima
     assert "exemplo.com" in ultima
-    assert cap[0]["dados"]["max_tokens"] == 900
+    assert cap[0]["dados"]["max_tokens"] == 600
 
 
 def test_conversa_do_app_usa_texto_livre_nao_json(monkeypatch):

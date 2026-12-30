@@ -22,7 +22,7 @@ def _limpa_env(monkeypatch, **extra):
 
 
 def _dubla_http(capturadas, resposta=""):
-    def _f(url, dados, headers, timeout=12):
+    def _f(url, dados, headers, timeout=12, classe=None):
         capturadas.append({"url": url, "dados": dados,
                            "headers": dict(headers or {}), "timeout": timeout})
         return {"choices": [{"message": {"content": resposta}}],
@@ -35,7 +35,7 @@ def test_prazo_total_corta_provedor_lento(monkeypatch):
                GROQ_API_KEY="kr", ZEUS_LLM_PRAZO_TOTAL_S="0.1")
     calls = []
 
-    def fake(provedor, mensagens, tokens, temperatura, json_mode=False, timeout=10):
+    def fake(provedor, mensagens, tokens, temperatura, json_mode=False, timeout=10, classe=None):
         calls.append(provedor)
         time.sleep(0.3)
         return "", provedor + " timeout"
@@ -49,7 +49,7 @@ def test_prazo_total_corta_provedor_lento(monkeypatch):
     assert dt < 0.5, dt
 
 
-def test_timeout_gratuito_menor_que_dez(monkeypatch):
+def test_timeout_nemotron_ate_25(monkeypatch):
     _limpa_env(monkeypatch, NVIDIA_API_KEY="kn", GEMINI_API_KEY="kg",
                GROQ_API_KEY="kr")
     cap = []
@@ -57,7 +57,7 @@ def test_timeout_gratuito_menor_que_dez(monkeypatch):
     srv._llm_diag("oi", tokens=100)
     for c in cap:
         if "integrate.api.nvidia.com" in c["url"] or "gemini" in c["url"] or "groq" in c["url"]:
-            assert c["timeout"] < 10, c["timeout"]
+            assert c["timeout"] <= 25, c["timeout"]
 
 
 def test_resposta_nao_vaza_json(monkeypatch):

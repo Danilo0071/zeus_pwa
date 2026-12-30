@@ -22,7 +22,7 @@ def _limpa_env(monkeypatch, **extra):
 
 
 def _dubla_http(capturadas, resposta=""):
-    def _f(url, dados, headers, timeout=12):
+    def _f(url, dados, headers, timeout=12, classe=None):
         capturadas.append({"url": url, "dados": dados,
                            "headers": dict(headers or {}), "timeout": timeout})
         return {"choices": [{"message": {"content": resposta}}],
