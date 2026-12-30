@@ -76,7 +76,7 @@ def resultado_agente(texto):
         if m:
             nome=m.group(0)+".json"
         else:
-            st,corpo=gh.req("GET", gh._url_conteudo("ponte_muse/resultados")+"?ref="+gh.branch)
+            st,corpo=gh._req("GET", gh._url_conteudo("ponte_muse/resultados")+"?ref="+gh.branch)
             nomes=sorted([x.get("name","") for x in corpo if isinstance(x,dict) and x.get("name","").startswith("ZC-")], reverse=True) if st==200 and isinstance(corpo,list) else []
             if not nomes: return "Resultado do agente: ainda nao ha resultado gravado."
             nome=nomes[0]
