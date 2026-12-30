@@ -1,5 +1,10 @@
-import ast, unittest
-src=open('bot_telegram_loop.py').read() if False else open('/home/hatch/workspace/escada-cedo/final/bot_telegram_loop.py').read()
+import ast, os, unittest
+_CAMINHO = '/home/hatch/workspace/escada-cedo/final/bot_telegram_loop.py'
+if not os.path.exists(_CAMINHO):
+    import pytest
+    pytest.skip('depende de caminho externo ausente: ' + _CAMINHO,
+                allow_module_level=True)
+src=open(_CAMINHO).read()
 tree=ast.parse(src); ns={}
 for n in tree.body:
  if isinstance(n,ast.FunctionDef) and n.name in ('_stop_cercar_prejuizo','_stop_protecao_1r'):
