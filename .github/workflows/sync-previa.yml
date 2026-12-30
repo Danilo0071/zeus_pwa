@@ -1,0 +1,26 @@
+name: sync-previa
+on:
+  push:
+    branches: [hefesto/previa-padrao]
+    paths: [.github/workflows/sync-previa.yml]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: hefesto/previa-padrao
+          fetch-depth: 0
+      - name: Sync main snapshot theirs
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge --no-edit -X theirs origin/main || { git checkout --theirs painel/snapshot.json 2>/dev/null || true; git add -A; git commit --no-edit; }
+          rm -f .github/workflows/sync-previa.yml
+          git add -A; git status --short
+          git commit -m "chore: sync main previa" || true
+          git push origin HEAD:hefesto/previa-padrao
