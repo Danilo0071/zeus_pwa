@@ -61,3 +61,43 @@ def registrar(job_id, simbolo, lado, gate, motivo, valores=None,
         except Exception:
             pass
     return ev
+
+
+# --- Erebo (PR599): observabilidade/aprendizado, sem mudar parametro ---
+def fantasma_erebo(par,lado,motivo,preco=None,zona=None,score=None,vol=None,rrliq=None,stop_pct=None,tp_pct=None,agora=None):
+    return {"tipo":"fantasma_erebo","par":par,"lado":lado,"motivo":motivo,"preco":preco,"zona":zona,"score":score,"vol":vol,"rrliq":rrliq,"stop_pct":stop_pct,"tp_pct":tp_pct,"ts":agora if agora is not None else time.time(),"muda_parametro":False}
+
+def classificar_fantasma(fantasma,preco_depois):
+    preco=fantasma.get("preco"); stop=fantasma.get("stop_pct") or 0; tp=fantasma.get("tp_pct") or 0
+    if not preco or preco_depois is None:
+        return {**fantasma,"resultado":"inconclusivo","pnl_hipotetico_pct":None}
+    var=(float(preco_depois)-float(preco))/float(preco)*100
+    if str(fantasma.get("lado")).upper() in ("SELL","SHORT"):
+        var=-var
+    resultado="alvo_batido" if tp and var>=tp else ("stop_batido" if stop and var<=-stop else "inconclusivo")
+    return {**fantasma,"resultado":resultado,"pnl_hipotetico_pct":round(var,4),"rotulo":"hipotetico"}
+
+def pnl_fechado_rotulado(par,lado,pnl_liquido,fechado=True):
+    return {"tipo":"pnl_fechado","par":par,"lado":lado,"pnl_liquido":pnl_liquido if fechado else None,"fechado":bool(fechado),"rotulo":"fechado" if fechado else "parcial_nao_somar"}
+
+def heartbeat_erebo(agora=None,fantasmas=0,licoes=0):
+    return {"agente":"Erebo","ts":agora if agora is not None else time.time(),"fantasmas":fantasmas,"licoes":licoes,"muda_parametro":False}
+
+def agrupar_erros_erebo(registros):
+    grupos={}
+    for r in registros or []:
+        chave=(r.get("motivo"),r.get("lado"))
+        grupos[chave]=grupos.get(chave,0)+1
+    return grupos
+
+def licao_erebo(padrao,evidencias):
+    n=len(evidencias or [])
+    return {"padrao":padrao,"amostra":n,"proposta":"revisar prioridade" if n>=3 else "coletar mais","aplica_parametro_duro":False,"precisa_sim":True}
+
+def ajuste_prioridade_erebo(prioridade,repeticoes,gates_ok=True):
+    if repeticoes>=3 and gates_ok:
+        return {"antes":prioridade,"depois":round(prioridade-0.05,4),"reversivel":True,"muda_parametro_duro":False}
+    return {"antes":prioridade,"depois":prioridade,"reversivel":True,"muda_parametro_duro":False}
+
+def rollback_se_piorar(ajuste,piorou):
+    return ajuste["antes"] if piorou else ajuste["depois"]
