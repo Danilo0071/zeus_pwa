@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-134928-7904",
+  "criado_em": "2026-12-30T13:49:28-03:00",
+  "criado_ts": 1798649368.4799893,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BTCUSDT #1 1798649368",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BTCUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY AAVEUSDT preco_demo 93.35 zona 94.1314-94.5086 dist +0.84%",
+  "dados": {
+    "preco": null,
+    "simbolo": "BTCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY AAVEUSDT preco_demo 93.35 zona 94.1314-94.5086 dist +0.84%",
+    "job_id": "PLANO-BTCUSDT-1798649339",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798649368,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:BTCUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
