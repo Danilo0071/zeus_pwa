@@ -1,0 +1,50 @@
+{
+  "id": "ZC-20261229-212031-9F91",
+  "tipo": "tarefa_navegador",
+  "consulta": "zeus_pwa",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2026-12-30T00:20:54.045148+00:00",
+  "status": "concluido",
+  "url_final": "https://github.com/",
+  "titulo": "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+  "passos_feitos": [
+    "abriu https://github.com",
+    "campo de busca não achado p/: zeus_pwa"
+  ],
+  "trecho": "Skip to content\nNavigation Menu\nProducts\nDevelopers\nBusinesses\nResources\nPricing\nSearch\n/\nSign in\nSign up\nSoftware still starts\nwith you\nEnter your email\nSign up for GitHub\nDownload GitHub Copilot app\nProduct walkthrough\nGitHub activity\npull request from mertugur44\nmertugur44/student-learning-analytics\n· \n225M+\n0M+\ndevelopers building on GitHub\npush from 762121264\n762121264/obbo256_bot\n· \nrepo starred by Sharmakrisna1793\nHalimastudio70/waves-puigtec-eqp1a\n· \nrepo forked from Aquastub\nGenesfi/yt-rust\n· \nbranch merged from JFusco\nJFusco/the-office\n· \n230+\n0+\nrepositories created every minute\npull request from heyiwei978-web\nheyiwei978-web/hajimi\n· \npush from chayan-1906\nchayan-1906/Google-Workspace-MCP\n· \nrepo starred by wcy8822\nAenvo/MuseLink\n· \nrepo forked from swaggysnippets\nDomain-Connect/Templates\n· \n43M+\n0M+\npull requests merged each month\nbranch merged from JeffResc\nJeffResc/charts\n· \npull request from J-McGurn\nJ-McGurn/freeload\n· \npush from rajslover\nrajslover/upstox-ai-trader\n· \npull request from mertugur44\nmertugur44/student-learning-analytics\n· \nLet Copilot handle the models\n\nCopilot Fusion selects or combines models to balance quality, speed, and cost for the task.\n\nGet started for free\nLearn more\nGitHub Platform\nGitHub\n\nRepository hosting, code review, and collaboration\n\nLearn more\nSee plans and pricing\nCopilot\n\nAI coding agent for tasks, projects, and automated work\n\nLearn more\nSee plans and pricing\nMore ways to use GitHub\nActions\n\nCI/CD and automation\n\nExplore Actions\nCode Quality\n\nQuality analysis, fixes, and enforcement\n\nExplore Code Quality\nCode Security\n\nVulnerability detection and response\n\nExplore Code Security\nSecret Protection\n\nSecret scanning and leak prevention\n\nExplore Secret Protection\nCodespaces\n\nCloud development environments\n\nExplore Codespaces\nWhatever you're building, you can build it on GitHub\nStart Enterprise free trial\nWhat our customers say\n“\nGitHub is one of the de facto tools that engineers want to use, and because of that, we don't have long, expensive onboarding periods or productivity gaps.\nRob Witoff\nCTO, Coinbase\n\n800M\n0M\n\npublic and open source repositories\n\n90%\n0%\n\nof the Fortune 100 uses GitHub\n\nCOMPANIES USING GITHUB\nCustomer stories\nFigma streamlines development and strengthens security\nRead customer story\nMercedes-Benz standardizes source code and automates onboarding\nRead customer story\nMercado Libre cuts coding time by 50%with GitHub Copilot\nRead customer story\nFeatured repositories\nBUILT WITH GITHUB\nBUILT+\n",
+  "links": [
+    {
+      "titulo": "Skip to content",
+      "url": "https://github.com/#start-of-content"
+    },
+    {
+      "titulo": "Sign in",
+      "url": "https://github.com/login"
+    },
+    {
+      "titulo": "Pricing",
+      "url": "https://github.com/pricing"
+    },
+    {
+      "titulo": "Sign up",
+      "url": "https://github.com/signup?ref_cta=Sign+up&ref_loc=header+logged+out&ref_page=%2F&source=header-home"
+    },
+    {
+      "titulo": "Reload",
+      "url": "https://github.com/"
+    },
+    {
+      "titulo": "Download GitHub Copilot app",
+      "url": "https://github.com/features/copilot"
+    },
+    {
+      "titulo": "pull request from mertugur44\nmertugur44/student-learning-analytics\n·",
+      "url": "https://github.com/mertugur44/student-learning-analytics/pull/1"
+    },
+    {
+      "titulo": "push from 762121264\n762121264/obbo256_bot\n·",
+      "url": "https://github.com/762121264/obbo256_bot/commit/c97930df88fa8d732e9eec302a1345cee51d719c95d24db77543b79de57e009d"
+    }
+  ],
+  "resumo": "Tarefa feita no navegador do Zeus: GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub (https://github.com/)"
+}
