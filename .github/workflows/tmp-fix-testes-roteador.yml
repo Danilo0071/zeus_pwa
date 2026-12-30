@@ -31,11 +31,13 @@ jobs:
            'tests/test_nemotron_fallback_groq.py': [
              ('srv._llm_diag("oi", tokens=100)', 'srv._llm_diag("oi", tokens=100, classe="conversa")'),
              ('assert calls == ["nvidia", "groq"], calls', 'assert calls == ["groq"], calls'),
-             ('assert "fallback visivel" in erro and "groq" in erro', 'assert erro == ""')],
+             ('assert "fallback visivel" in erro and "groq" in erro', 'assert erro == ""'),
+             ('monkeypatch.setenv("ZEUS_LLM_PRAZO_TOTAL_S", "4")', 'monkeypatch.setenv("ZEUS_LLM_PRAZO_TOTAL_S", "30")')],
            'tests/test_zeus_heretic.py': [
-             ('app._llm_diag("oi", tokens=50)', 'app._llm_diag("oi", tokens=50, classe="conversa")')],
+             ('app._llm_diag("oi", tokens=50)', 'app._llm_diag("oi", tokens=50, classe="conversa")'),
+             ('os.environ["ZEUS_HERETIC_TIMEOUT_S"] = "30"', 'os.environ["ZEUS_HERETIC_TIMEOUT_S"] = "30"\n        os.environ["ZEUS_LLM_PRAZO_TOTAL_S"] = "120"')],
            'tests/test_zeus_voz_latencia.py': [
-             ('def llm_lenta(_prompt, tokens=120):', 'def llm_lenta(_prompt, tokens=120, classe=None):')],
+             ('def llm_lenta(_prompt, tokens=120):', 'def llm_lenta(_prompt, tokens=120, classe=None, meta=None):')],
           }
           for caminho, pares in trocas.items():
               p = pathlib.Path(caminho); s = p.read_text()
