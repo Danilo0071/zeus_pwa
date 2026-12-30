@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-134650-269B",
+  "criado_em": "2026-12-30T13:46:50-03:00",
+  "criado_ts": 1798649210.3130388,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade erro AAVEUSDT #12 1798649210",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento erro, AAVEUSDT): fechar_posicao falhou: STOP_LOSS — pnl líquido -3.7708 <= stop -3.7642 USDT | ordem: {'code': -2022, 'msg': 'ReduceOnly Order is rejected.', '_pernas': [{'tipo': 'MARKET', 'order_id': None, 'client_or",
+  "dados": {
+    "simbolo": "AAVEUSDT",
+    "lado": "LONG",
+    "codigo": "STOP_LOSS",
+    "motivo": "fechar_posicao falhou: STOP_LOSS — pnl líquido -3.7708 <= stop -3.7642 USDT | ordem: {'code': -2022, 'msg': 'ReduceOnly Order is rejected.', '_pernas': [{'tipo': 'MARKET', 'order_id': None, 'client_order_id': None, 'status': None, 'qty_pedida': 3.3, 'qty_executada': 0.0, 'preco_medio': None, 'ts_exchange_ms': None}]}",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": -3.77079377,
+    "evento": "erro",
+    "ts": 1798649210,
+    "seq": 12
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
