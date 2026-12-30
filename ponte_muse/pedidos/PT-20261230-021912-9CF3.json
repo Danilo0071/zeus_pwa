@@ -1,0 +1,19 @@
+{
+  "job_id": "PT-20261230-021912-9CF3",
+  "criado_em": "2026-12-30T02:19:12-03:00",
+  "criado_ts": 1798607952.1605535,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "auditoria",
+  "pedido": "auditoria ultimos 20 trades",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o auditor de risco de um robô de trading de futuros (demo). Com base SOMENTE nestes números reais, aponte em no máximo 5 linhas curtas e completas: (1) o principal motivo do resultado, (2) 2 ajustes práticos. Não prometa lucro.\n🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +1.93 USDT = bruto +6.51 + taxas/funding -4.58\nAcerto 55% | ganho médio +2.76 | perda média -3.16\nPara empatar com esse payoff, o acerto precisa ser 53%\nTaxa média por trade 0.23 USDT | bruto médio por trade +0.33 USDT\nPor par/lado (pior → melhor): DEEPUSDT LONG: 1 trades, -5.27 | RIVERUSDT SHORT: 1 trades, -4.52 | TAOUSDT LONG: 1 trades, -3.73 | LTCUSDT LONG: 2 trades, -3.71 | JOEUSDT LONG: 1 trades, -2.13 | ENAUSDT LONG: 2 trades, -0.38 | UNIUSDT SHORT: 1 trades, +0.24 | BTCUSDT LONG: 1 trades, +1.03 | CATIUSDT LONG: 2 trades, +1.72 | AAVEUSDT SHORT: 1 trades, +2.03 | SOLUSDT LONG: 1 trades, +3.65 | FILUSDT LONG: 3 trades, +3.69 | TRUMPUSDT SHORT: 2 trades, +4.36 | LINKUSDT LONG: 1 trades, +4.96\nPor tipo de saída: Fechamento 1x -3.64 | STEP_TRAILING_TP 22x +45.62 | STOP_LOSS 8x -33.37 | TIMEOUT 9x -0.86\nRegimes que mais perdem: volume baixo (<1.0) (20 trades, -25.03) | ETHUSDT (5 trades, -5.35)\nRegimes que mais pagam: SOLUSDT (12 trades, +32.59) | XRPUSDT (5 trades, +13.14)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=64, média -0.14; |score|>=3: n=107, média +0.43; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+  "dados": {
+    "texto_estatisticas": "🔎 AUDITORIA DO ZEUS (últimos 20 trades)\nLíquido +1.93 USDT = bruto +6.51 + taxas/funding -4.58\nAcerto 55% | ganho médio +2.76 | perda média -3.16\nPara empatar com esse payoff, o acerto precisa ser 53%\nTaxa média por trade 0.23 USDT | bruto médio por trade +0.33 USDT\nPor par/lado (pior → melhor): DEEPUSDT LONG: 1 trades, -5.27 | RIVERUSDT SHORT: 1 trades, -4.52 | TAOUSDT LONG: 1 trades, -3.73 | LTCUSDT LONG: 2 trades, -3.71 | JOEUSDT LONG: 1 trades, -2.13 | ENAUSDT LONG: 2 trades, -0.38 | UNIUSDT SHORT: 1 trades, +0.24 | BTCUSDT LONG: 1 trades, +1.03 | CATIUSDT LONG: 2 trades, +1.72 | AAVEUSDT SHORT: 1 trades, +2.03 | SOLUSDT LONG: 1 trades, +3.65 | FILUSDT LONG: 3 trades, +3.69 | TRUMPUSDT SHORT: 2 trades, +4.36 | LINKUSDT LONG: 1 trades, +4.96\nPor tipo de saída: Fechamento 1x -3.64 | STEP_TRAILING_TP 22x +45.62 | STOP_LOSS 8x -33.37 | TIMEOUT 9x -0.86\nRegimes que mais perdem: volume baixo (<1.0) (20 trades, -25.03) | ETHUSDT (5 trades, -5.35)\nRegimes que mais pagam: SOLUSDT (12 trades, +32.59) | XRPUSDT (5 trades, +13.14)\nGate L4 (SCORE_MIN 2->3): FECHADO (|score|=2: n=64, média -0.14; |score|>=3: n=107, média +0.43; critério: média(2)<=-0,50 e média(3+)>=+0,50)",
+    "n_trades": 20
+  },
+  "chave_decisao": "auditoria:f816422615b8",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
