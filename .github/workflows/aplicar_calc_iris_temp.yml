@@ -21,7 +21,7 @@ jobs:
           rm zeus-calculadora-relogio.patch
           git add -A
           git commit -m "calculadora relogio Zeus"
-          git apply --exclude=.github/workflows/* iris-cartao-discord.patch
+          git apply -p2 --exclude=.github/workflows/* iris-cartao-discord.patch
           rm iris-cartao-discord.patch .github/workflows/aplicar_calc_iris_temp.yml
           python3 -m py_compile app.py zeus_acoes.py agentes/zeus_app_servidor.py agentes/zeus_interpretacao_llm.py
           git add -A
