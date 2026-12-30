@@ -1,0 +1,26 @@
+name: tmp-roteador-classe
+on:
+  push:
+    branches: [buffy/roteador-classe]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: buffy/roteador-classe
+          fetch-depth: 0
+      - name: Aplicar patch e apagar temporarios
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply --stat patch-roteador-classe.diff
+          git apply patch-roteador-classe.diff
+          rm patch-roteador-classe.diff .github/workflows/tmp-roteador-classe.yml
+          git add -A
+          git status --short
+          git commit -m "feat: roteador por classe (conversa Groq, codigo Nemotron)"
+          git push origin HEAD:buffy/roteador-classe
