@@ -28,7 +28,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FutTimeout
 
-TIMEOUTS = {"groq": 10, "gemini": 10, "nvidia": 12, "heretic": 90,
+TIMEOUTS = {"groq": 10, "gemini": 10, "nvidia": 12, "heretic": 20,
             "venice": 15}
 AGENTES = {
     "groq": ("Groq", "conversa rapida"),
@@ -196,10 +196,10 @@ def carregar_skill(nome: str, base=None) -> str:
 def _fatia(provedor, restante, faltam):
     if provedor == "heretic":
         try:
-            teto = float(os.getenv("ZEUS_HERETIC_TIMEOUT_S", "") or 90)
+            teto = float(os.getenv("ZEUS_HERETIC_TIMEOUT_S", "") or 20)
         except Exception:
-            teto = 90.0
-        return max(5.0, min(teto, 180.0))
+            teto = 20.0
+        return max(3.0, min(teto, 25.0))
     teto = TIMEOUTS.get(provedor, 10)
     if faltam > 0 and restante > 2:
         teto = min(teto, max(1.0, restante * 0.6))

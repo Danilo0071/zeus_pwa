@@ -2135,10 +2135,22 @@ def _memoria_salvar(chave, obj):
     except Exception:
         return False
 
+_UA_NAVEGADOR = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                 "AppleWebKit/537.36 (KHTML, like Gecko) "
+                 "Chrome/131.0.0.0 Safari/537.36")
+
+def _headers_http(headers=None):
+    """Headers de navegador: urllib puro leva 403/1010 do Cloudflare
+    na Groq (log Streamlit 30/12 20:27). UA/Accept sempre presentes."""
+    base = {"User-Agent": _UA_NAVEGADOR, "Accept": "application/json",
+            "Content-Type": "application/json"}
+    base.update(headers or {})
+    return base
+
 def _http_json(url, dados, headers, timeout=12):
     import urllib.request
     req = urllib.request.Request(url, data=json.dumps(dados).encode(), method="POST",
-                                 headers=dict(headers, **{"Content-Type": "application/json"}))
+                                 headers=_headers_http(headers))
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read() or b"{}")
 
@@ -2169,7 +2181,7 @@ def _limite_plano(e):
     """432/429/quota: nao adianta repetir a mesma busca paga/gratis
     com chave; cai direto pra reserva sem chave."""
     import urllib.error
-    return isinstance(e, urllib.error.HTTPError) and e.code in (429, 432)
+    return isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 429, 432)
 
 # v74: reserva web GRATIS sem chave (sem gasto). Tavily 432/quota,
 # sem chave ou vazio nunca vira erro cru nem silencio: Google News
@@ -2429,7 +2441,8 @@ def _mensagens_padrao(mensagens):
 def _chave_do_provedor_app(provedor):
     mapa = {"venice": os.getenv("VENICE_API_KEY", ""),
             "nvidia": (os.getenv("NVIDIA_API_KEY", "")
-                       or os.getenv("NVIDIA_NIM_API_KEY", "")),
+                       or os.getenv("NVIDIA_NIM_API_KEY", "")
+                       or os.getenv("NEMOTRON_API_KEY", "")),
             "gemini": os.getenv("GEMINI_API_KEY", ""),
             "groq": os.getenv("GROQ_API_KEY", ""),
             # chave anonima publica do AI Horde (sem segredo novo)
@@ -2445,7 +2458,7 @@ def _modelo_do_provedor_app(provedor, classe=None):
             "gemini": os.getenv("GEMINI_MODEL", "").strip()
                       or "gemini-2.5-flash",
             "groq": os.getenv("GROQ_MODEL", "").strip()
-                    or "llama-3.3-70b-versatile",
+                    or "openai/gpt-oss-120b",
             "heretic": os.getenv("ZEUS_HERETIC_MODEL", "").strip()
                        or "koboldcpp/Qwen3.5-35B-A3B-heretic-v2"}
     # Conversa/interpretacao no Groq usa modelo instant (latencia de
@@ -2453,9 +2466,33 @@ def _modelo_do_provedor_app(provedor, classe=None):
     if str(provedor or "").lower() == "groq" and classe in (
             "conversa", "interpretacao"):
         return (os.getenv("GROQ_MODEL_CONVERSA", "").strip()
-                or "llama-3.1-8b-instant")
+                or "openai/gpt-oss-20b")
     return mapa.get(str(provedor or "").lower(), "")
 
+
+def _corpo_gemini(mensagens, tokens, temperatura):
+    """Payload nativo generateContent. Causa do 400 'contents is not
+    specified' (30/12): conversa longa manda SO system; no endpoint
+    OpenAI-compat isso vira systemInstruction sem contents. Aqui
+    system vai p/ systemInstruction e sempre ha contents/parts;
+    sem fala user/model, o proprio system vira o conteudo."""
+    sistema, contents = [], []
+    for m in _mensagens_padrao(mensagens):
+        if m["role"] == "system":
+            sistema.append(m["content"])
+        else:
+            contents.append({"role": "user" if m["role"] == "user" else "model",
+                             "parts": [{"text": m["content"]}]})
+    if not contents:
+        contents = [{"role": "user",
+                     "parts": [{"text": "\n\n".join(sistema) or "Responda."}]}]
+        sistema = []
+    corpo = {"contents": contents,
+             "generationConfig": {"temperature": temperatura,
+                                  "maxOutputTokens": max(64, int(tokens))}}
+    if sistema:
+        corpo["systemInstruction"] = {"parts": [{"text": "\n\n".join(sistema)}]}
+    return corpo
 
 def _enviar_llm(provedor, mensagens, tokens, temperatura, json_mode=False,
                 timeout=10, classe=None):
@@ -2475,21 +2512,32 @@ def _enviar_llm(provedor, mensagens, tokens, temperatura, json_mode=False,
     chave = _chave_do_provedor_app(p)
     if not chave:
         return "", "chave ausente em " + p
-    corpo = {"model": _modelo_do_provedor_app(p, classe),
-             "messages": _mensagens_padrao(mensagens),
-             "temperature": temperatura,
-             "max_tokens": max(64, int(tokens))}
-    if json_mode and p in ("groq", "venice", "nvidia"):
-        corpo["response_format"] = {"type": "json_object"}
+    if p == "heretic":
+        tokens = min(int(tokens), 256)  # voluntario lento: resposta curta
+    modelo = _modelo_do_provedor_app(p, classe)
     try:
-        d = _http_json(_LLM_DESTINOS[p], corpo,
-                       {"Authorization": "Bearer " + chave}, timeout=timeout)
+        if p == "gemini":
+            d = _http_json(
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                + modelo + ":generateContent",
+                _corpo_gemini(mensagens, tokens, temperatura),
+                {"x-goog-api-key": chave}, timeout=timeout)
+            cand = (d.get("candidates") or [{}])[0]
+            parts = ((cand.get("content") or {}).get("parts") or [])
+            texto = "".join(str(x.get("text") or "") for x in parts).strip()
+        else:
+            corpo = {"model": modelo,
+                     "messages": _mensagens_padrao(mensagens),
+                     "temperature": temperatura,
+                     "max_tokens": max(64, int(tokens))}
+            if json_mode and p in ("groq", "venice", "nvidia"):
+                corpo["response_format"] = {"type": "json_object"}
+            d = _http_json(_LLM_DESTINOS[p], corpo,
+                           {"Authorization": "Bearer " + chave},
+                           timeout=timeout)
+            texto = str(d["choices"][0]["message"]["content"] or "").strip()
     except Exception as e:
         return "", p + ": " + _erro_http(e)
-    try:
-        texto = str(d["choices"][0]["message"]["content"] or "").strip()
-    except Exception:
-        texto = ""
     if not texto:
         return "", p + " voltou vazio"
     return texto, ""
@@ -2632,6 +2680,9 @@ def _llm_diag(prompt, tokens=120, classe=None, meta=None):
         if (provedor != "heretic" and _tem_chave_gratuita
                 and not _chave_do_provedor_app(provedor)):
             _ausentes.append("chave ausente em " + provedor)
+            print("llm pulado: provedor=%s modelo=%s ms=0 erro=chave ausente"
+                  % (provedor, _modelo_do_provedor_app(provedor, classe)),
+                  flush=True)
             continue
         decorrido = time.monotonic() - inicio
         restante = prazo - decorrido
@@ -2641,10 +2692,11 @@ def _llm_diag(prompt, tokens=120, classe=None, meta=None):
             # quando todos os rapidos falharam. Teto configuravel.
             try:
                 timeout = float(os.getenv("ZEUS_HERETIC_TIMEOUT_S", "")
-                                or 90)
+                                or 20)
             except Exception:
-                timeout = 90.0
-            timeout = max(5.0, min(timeout, 180.0))
+                timeout = 20.0
+            # Nunca segurar o chat: 78-85s (30/12) = cliente desistiu.
+            timeout = max(3.0, min(timeout, 25.0))
         else:
             if restante < 0.05:
                 erros.append("prazo total estourado")
@@ -2670,6 +2722,10 @@ def _llm_diag(prompt, tokens=120, classe=None, meta=None):
             erros.append(provedor + (": timeout" if _is_timeout else ": " + str(_e)[:120]))
             continue
         _pool.shutdown(wait=False)
+        print("llm tentativa: provedor=%s modelo=%s ms=%s ok=%s%s"
+              % (provedor, _modelo_do_provedor_app(provedor, classe),
+                 int((time.monotonic() - _t0) * 1000), bool(texto),
+                 ("" if texto else " erro=" + str(erro)[:100])), flush=True)
         if texto:
             _ms = int((time.monotonic() - _t0) * 1000)
             _modelo = _modelo_do_provedor_app(provedor, classe)

@@ -3731,7 +3731,7 @@ def _call_groq(api_key, model, msgs, system=None):
     def _uma_chamada(conversa):
         r = requests.post(
             "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"},
             json=_groq_payload(model, conversa, system),
             timeout=(5, 20),
         )
@@ -3752,7 +3752,9 @@ def _call_groq(api_key, model, msgs, system=None):
 
 def _call_gemini(api_key, model, msgs, system=None, ver="v1"):
     def _uma_chamada(conversa):
-        contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in conversa]
+        contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in conversa if str(m.get("content") or "").strip()]
+        if not contents:
+            contents = [{"role": "user", "parts": [{"text": system or SYS_PROMPT}]}]
         r = requests.post(
             f"https://generativelanguage.googleapis.com/{ver}/models/{model}:generateContent",
             headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
@@ -12349,7 +12351,8 @@ if not _legado_v35:
     import os as _os_v35
     import pathlib as _pathlib_v35
     for _nome_v35 in (
-            "NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY", "NVIDIA_MODEL",
+            "NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY", "NEMOTRON_API_KEY",
+            "NVIDIA_MODEL",
             "GROQ_API_KEY", "GROQ_MODEL", "GEMINI_API_KEY",
             "GEMINI_MODEL", "TAVILY_API_KEY", "ZEUS_HERETIC",
             "SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET",
@@ -12361,7 +12364,7 @@ if not _legado_v35:
             _valor_v35 = st.secrets.get(_nome_v35)
         except Exception:
             _valor_v35 = None
-        if _valor_v35 and not _os_v35.environ.get(_nome_v35):
+        if _valor_v35:
             _os_v35.environ[_nome_v35] = str(_valor_v35)
     _comp_v35 = components.declare_component(
         "zeus_v35",
@@ -14694,6 +14697,8 @@ def _zf_chamada_nvidia_direta(prompt_texto: str) -> str:
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
                 },
                 json={
                     "model": modelo,
@@ -14736,6 +14741,8 @@ def _zf_chamada_groq_direta(prompt_texto: str) -> str:
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
                 },
                 json={
                     "model": modelo,
