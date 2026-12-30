@@ -1,0 +1,24 @@
+name: diag-toolcall
+on:
+  push:
+    branches: [hefesto/toolcall-historico]
+    paths: [.github/workflows/diag-toolcall.yml]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: hefesto/toolcall-historico
+      - name: Mapa servidor e toolcall
+        run: |
+          echo ===TOOLCALL===
+          cat agentes/zeus_toolcall.py
+          echo ===TESTE===
+          cat tests/test_zeus_toolcall.py
+          echo ===DEFS_SERVIDOR===
+          grep -nE '^(def|class) ' agentes/zeus_app_servidor.py | grep -iE 'conversa|historico|sessao|llm|roteador|busca|web|github|tor|computador|fila|pagina|clima|calculadora|relogio|memoria|entender|persona' || true
+          echo ===ENTENDER===
+          grep -n 'def entender_e_executar' -A 60 agentes/zeus_app_servidor.py | head -80
+          echo DIAG_FIM
+          exit 1
