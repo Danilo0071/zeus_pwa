@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-124308-418B",
+  "criado_em": "2026-12-30T12:43:08-03:00",
+  "criado_ts": 1798645388.526203,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DOGEUSDT #4 1798645388",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DOGEUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOGEUSDT (armar plano na zona atual): BUY BTCUSDT preco_demo 48794.6 zona 48819-49014.6 dist +0.05% | SELL VVVUSDT preco_demo 35.805 zona 3",
+  "dados": {
+    "preco": null,
+    "simbolo": "DOGEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DOGEUSDT (armar plano na zona atual): BUY BTCUSDT preco_demo 48794.6 zona 48819-49014.6 dist +0.05% | SELL VVVUSDT preco_demo 35.805 zona 36.0577-36.2023 dist +0.71%",
+    "job_id": "PLANO-DOGEUSDT-1798645360",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798645388,
+    "seq": 4
+  },
+  "chave_decisao": "dedupe:nao_execucao:DOGEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
