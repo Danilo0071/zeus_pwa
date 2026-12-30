@@ -345,13 +345,12 @@
     var s=document.getElementById('statusText'); if(s)s.textContent=t;});}
   /* v50 verdade curta na tela quando a voz falha de vez (throttle
      60s; a vigia global nao tenta falar este aviso, sem loop) */
-  var ultimaFalhaVozTs=0;
-  function avisarFalhaVoz(motivo){var agora=Date.now();
-    /* v104: a resposta ja esta na bolha; o aviso honesto de falha da voz
-       nao pode sumir por throttle longo. Janela curta (6s) evita rajada. */
-    status('texto na tela (voz indisponivel)');
-    if(agora-ultimaFalhaVozTs<6000)return; ultimaFalhaVozTs=agora;
-    bolha('zeus',motivo); status('te esperando');}
+  /* Danilo 30/12: resposta aparece UMA vez no chat. Voz indisponivel
+     nao vira bolha nova a cada resposta ("A resposta esta escrita aqui
+     em cima" repetida): so status discreto, sem pedir codigo. A voz do
+     aparelho ja e tentada antes (falarAparelho) quando ha fala. */
+  function avisarFalhaVoz(motivo){
+    status('voz indisponível — resposta no texto');}
   window.__zeusFixAvisarFalhaVoz=avisarFalhaVoz;
   /* v62 diagnostico visivel (Danilo 11:18): erro na propria tela, em
      portugues simples, com etapa+nome exato+o que tentou em seguida.
@@ -2137,12 +2136,19 @@
       var ph=document.getElementById('phone');
       if(ph){ph.classList.toggle('auto',auto);
              ph.classList.toggle('listening',gravando);
-        var ex=document.getElementById('expandBtn');
-        if(ex){ex.classList.toggle('mudo',micMudo);
-          ex.setAttribute('aria-pressed',micMudo?'true':'false');
-          ex.setAttribute('aria-label',micMudo?'Voltar a me ouvir':'Mutar meu microfone');}
         var mn=document.getElementById('minimizeBtn');
         if(mn)mn.setAttribute('aria-pressed',ph.classList.contains&&ph.classList.contains('minimized')?'true':'false');}
+      /* Danilo 30/12: botao do meio da pilula e MUDO, nao expandir.
+         Icone de microfone (cortado quando mudo) + nome exato. */
+      var ex=document.getElementById('expandBtn');
+      if(ex){
+        var micSvg='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>'+(micMudo?'<line x1="3" y1="3" x2="21" y2="21"/>':'')+'</svg>';
+        if(ex.dataset.zeusMudoIcone!==(micMudo?'1':'0')){
+          ex.innerHTML=micSvg; ex.dataset.zeusMudoIcone=micMudo?'1':'0';}
+        ex.classList.toggle('mudo',!!micMudo);
+        ex.setAttribute('aria-pressed',micMudo?'true':'false');
+        var rotulo=micMudo?'Mudo ativo — Zeus não está escutando. Apertar para voltar a escutar':'Mudo — Zeus para de escutar';
+        ex.setAttribute('aria-label',rotulo); ex.setAttribute('title',rotulo);}
     });
   }
   var repareoTentado=false;
@@ -2604,7 +2610,7 @@
       if(pararSessaoAtual)pararSessaoAtual();
       if(rec&&rec.state!=='inactive')try{rec.stop();}catch(e){}
       gravando=false; utteranceAtiva=false; parcial=''; limparInterim();
-      marcarBotoes(); status('microfone mudo — eu continuo falando, sem te ouvir');
+      marcarBotoes(); status('mudo — Zeus não está escutando');
     }else{
       marcarBotoes(); status(autoAntesMudo?'ouvindo você… pode falar':'te esperando');
       if(autoAntesMudo){auto=true;sessaoEscuta();}
@@ -2629,6 +2635,7 @@
   }
   window.__zeusFixCapsula={expandir:tocarExpandir,mudo:tocarMudo,minimizar:tocarMinimizar,voltar:tocarPipVoltar,mic:tocarMic,telefone:tocarTelefone};
   seguro('toques',function(){
+    marcarBotoes(); /* icone/nome de mudo desde a abertura, sem expandir */
     var ultimos={};
     function dono(chave){
       var agora=Date.now();
