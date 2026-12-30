@@ -9405,6 +9405,19 @@ def _zf_gastos_b2_put(chave, dados_bytes):
 # token valer entre reruns.
 # ---------------------------------------------------------------------------
 _GOOGLE_REDIRECT_URI = "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/"
+
+def _zf_spotify_redirect_uri():
+    """Redirect do cartao Spotify: SPOTIFY_REDIRECT_URI dos Secrets
+    manda (e o que esta registrado no dashboard do Spotify); sem ele,
+    a raiz do app. Antes o cartao reusava _GOOGLE_REDIRECT_URI e
+    ignorava o secret: secret diferente = redirect_uri mismatch."""
+    try:
+        v = _secret("SPOTIFY_REDIRECT_URI")
+        if v:
+            return str(v)
+    except Exception:
+        pass
+    return _GOOGLE_REDIRECT_URI
 _ZF_GOOGLE = None  # singleton dos clientes Google (N4: o cache em
 # memória do token só vale se a instância sobreviver entre reruns)
 
@@ -9477,6 +9490,19 @@ def _zf_google_callback():
         return valor
     code = _um(params.get("code"))
     state = _um(params.get("state"))
+    erro_oauth = _um(params.get("error"))
+    if erro_oauth and not code:
+        # Danilo negou/cancelou na pagina oficial: diz a verdade e
+        # limpa a URL, em vez de voltar mudo pro app.
+        try:
+            st.query_params.clear()
+        except Exception:
+            pass
+        st.session_state.pop("cartao_oauth_url_google", None)
+        st.session_state.pop("cartao_oauth_url_spotify", None)
+        st.warning("Autorização cancelada na página oficial. "
+                   "Quando quiser, clique em Conectar de novo.")
+        return
     if not code or not state:
         return
     # Cartão Spotify: state com prefixo próprio; token salvo no cofre.
@@ -9485,7 +9511,8 @@ def _zf_google_callback():
             from agentes import zeus_spotify_auth as _zsa
             _res_sp = _zsa.ClienteSpotifyAuth(
                 _secret, _zf_google_b2_get, _zf_google_b2_put
-            ).concluir_autorizacao(code, state, _GOOGLE_REDIRECT_URI)
+            ).concluir_autorizacao(code, state,
+                                   _zf_spotify_redirect_uri())
         except Exception:
             _res_sp = {"ok": False, "erro": "módulo Spotify indisponível"}
         try:
@@ -9493,6 +9520,7 @@ def _zf_google_callback():
         except Exception:
             pass
         st.session_state.pop("_conectores_token_cache", None)
+        st.session_state.pop("cartao_oauth_url_spotify", None)
         if _res_sp.get("ok"):
             st.success("Spotify conectado! Ficou salvo no Zeus.")
         else:
@@ -9509,6 +9537,8 @@ def _zf_google_callback():
         st.query_params.clear()
     except Exception:
         pass
+    st.session_state.pop("_conectores_token_cache", None)
+    st.session_state.pop("cartao_oauth_url_google", None)
     if res.get("ok"):
         # N3: preencher o e-mail da conta no token, para o status
         # mostrar o e-mail real. O módulo já tenta por melhor esforço
@@ -10069,6 +10099,16 @@ def zf_tocar_musica(nome_musica: str) -> str:
         client_id = _ler_segredo("SPOTIFY_CLIENT_ID")
         client_secret = _ler_segredo("SPOTIFY_CLIENT_SECRET")
         refresh_token = _ler_segredo("SPOTIFY_REFRESH_TOKEN")
+        if not refresh_token:
+            # Token do cartao de autorizacao (cofre), igual ao chat:
+            # sem isto, autorizar no cartao nao ligava esta rota.
+            try:
+                from agentes import zeus_spotify_auth as _zsa_tocar
+                refresh_token = _zsa_tocar.ClienteSpotifyAuth(
+                    _secret, _zf_google_b2_get,
+                    _zf_google_b2_put).refresh_token_salvo()
+            except Exception:
+                refresh_token = ""
         redirect_uri = _ler_segredo(
             "SPOTIFY_REDIRECT_URI",
             "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/",
@@ -12205,7 +12245,14 @@ with st.sidebar:
                     else:
                         st.caption(_c["instrucao"])
                         _url_key = "cartao_oauth_url_" + _c["id"]
-                        if not st.session_state.get(_url_key):
+                        _cartao_guardado = st.session_state.get(_url_key)
+                        if _cartao_guardado and time.time() - float(
+                                _cartao_guardado[1]) > 540:
+                            # State vale 10 min: link velho na tela
+                            # so gera "expirado" no clique do Danilo.
+                            st.session_state.pop(_url_key, None)
+                            _cartao_guardado = None
+                        if not _cartao_guardado:
                             try:
                                 if _c["id"] == "google":
                                     _url_cartao, _erro_cartao = _zf_google_montar_auth(
@@ -12214,16 +12261,19 @@ with st.sidebar:
                                     from agentes import zeus_spotify_auth as _zsa3
                                     _url_cartao, _erro_cartao = _zsa3.ClienteSpotifyAuth(
                                         _secret, _zf_google_b2_get, _zf_google_b2_put
-                                    ).url_autorizacao_guardando_state(_GOOGLE_REDIRECT_URI)
+                                    ).url_autorizacao_guardando_state(
+                                        _zf_spotify_redirect_uri())
                             except Exception:
                                 _url_cartao, _erro_cartao = None, "Não consegui gerar o cartão agora."
                             if _url_cartao:
-                                st.session_state[_url_key] = _url_cartao
+                                st.session_state[_url_key] = (
+                                    _url_cartao, time.time())
                             else:
                                 st.warning(_erro_cartao or "Não consegui gerar o cartão agora.")
                         if st.session_state.get(_url_key):
-                            st.link_button("Conectar " + _nome_cartao,
-                                           st.session_state[_url_key])
+                            st.link_button(
+                                "Conectar " + _nome_cartao,
+                                st.session_state[_url_key][0])
                             st.caption("Um clique: login oficial, autoriza e volta conectado. Fica salvo no Zeus.")
                 elif _c["id"] == "google":
                     _google_ok = all(_tem_chave_conector(_k) for _k in
@@ -12891,6 +12941,14 @@ def zf_render_painel():
             cid = st.secrets.get("SPOTIFY_CLIENT_ID")
             csec = st.secrets.get("SPOTIFY_CLIENT_SECRET")
             rtok = st.secrets.get("SPOTIFY_REFRESH_TOKEN")
+            if not rtok:
+                try:
+                    from agentes import zeus_spotify_auth as _zsa_sb
+                    rtok = _zsa_sb.ClienteSpotifyAuth(
+                        _secret, _zf_google_b2_get,
+                        _zf_google_b2_put).refresh_token_salvo() or None
+                except Exception:
+                    rtok = None
             ruri = st.secrets.get("SPOTIFY_REDIRECT_URI", "https://zeuspwa-fmt3t7spxp56vcqcpomu9k.streamlit.app/")
             if not (cid and csec and rtok):
                 return None

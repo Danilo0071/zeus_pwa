@@ -37,13 +37,13 @@ CATALOGO = (
     # v32 OAuth generico: status so com token provado no callback
     ("google", "Google", (("GOOGLE_ACCESS_TOKEN",),), "app"),
     ("discord", "Discord", (("DISCORD_ACCESS_TOKEN",),), "app"),
-    ("facebook", "Facebook", (("FACEBOOK_ACCESS_TOKEN",),), "app"),
-    ("notion", "Notion", (("NOTION_ACCESS_TOKEN",),), "app"),
-    ("gitlab", "GitLab", (("GITLAB_ACCESS_TOKEN",),), "app"),
-    ("strava", "Strava", (("STRAVA_ACCESS_TOKEN",),), "app"),
-    ("x", "X (Twitter)", (("X_ACCESS_TOKEN",),), "app"),
-    ("mercado_livre", "Mercado Livre", (("MERCADO_LIVRE_ACCESS_TOKEN",),), "app"),
-    ("shopee", "Shopee", (("SHOPEE_PARTNER_ID",), ("SHOPEE_PARTNER_KEY",)), "app"),
+    ("facebook", "Facebook", (("FACEBOOK_ACCESS_TOKEN",),), "nenhuma"),
+    ("notion", "Notion", (("NOTION_ACCESS_TOKEN",),), "nenhuma"),
+    ("gitlab", "GitLab", (("GITLAB_ACCESS_TOKEN",),), "nenhuma"),
+    ("strava", "Strava", (("STRAVA_ACCESS_TOKEN",),), "nenhuma"),
+    ("x", "X (Twitter)", (("X_ACCESS_TOKEN",),), "nenhuma"),
+    ("mercado_livre", "Mercado Livre", (("MERCADO_LIVRE_ACCESS_TOKEN",),), "nenhuma"),
+    ("shopee", "Shopee", (("SHOPEE_PARTNER_ID",), ("SHOPEE_PARTNER_KEY",)), "nenhuma"),
 )
 # v69 lista limpa (Danilo 20/12 12:03 + print 13:37): interno do
 # Zeus continua funcionando por dentro, mas NAO aparece como
@@ -1299,6 +1299,63 @@ def _ambiguidade_acao(texto):
     return None
 
 
+# --- Discord util (Iris e1208301 29/12): OAuth ja existia (identify
+# guilds) mas conectar era selo sem funcao. Acao real: listar os
+# servidores do Danilo. Sem app registrado (DISCORD_CLIENT_ID/SECRET
+# no bot-hosting) o inicio devolve a falta exata; aqui, sem token
+# provado, erro especifico. Nunca inventa servidor.
+def _discord_get(caminho, token):
+    import urllib.request, urllib.error
+    req = urllib.request.Request(
+        "https://discord.com/api" + caminho,
+        headers={"Authorization": "Bearer " + token,
+                 "User-Agent": "Zeus/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read().decode() or "[]")
+    except urllib.error.HTTPError as e:
+        return e.code, []
+    except Exception:
+        return 0, []
+
+def discord_acao(texto, _get=None, _token=None):
+    """None se nao e comando Discord; dict executado/erro especifico."""
+    t = (texto or "").strip(); n = _sem_acento(t)
+    if not t or "discord" not in n:
+        return None
+    import re as _re
+    if not _re.search(r"\b(servidores?|guilds?|comunidades?|lista|listar|mostra|mostrar|quais|quantos?|me diz|me fala|ve|ver|confere|checa|olha)\b", n):
+        return None
+    token = _token() if callable(_token) else oauth_token_valido("discord")
+    if not token:
+        return {"resposta": ("Danilo, parei na etapa de acessar o Discord: ele ainda nao ta "
+                             "autorizado aqui no servidor. Tenta em seguida: abre Conectores, "
+                             "toca Discord e autoriza na pagina oficial que eu executo na hora."),
+                "acao": "discord_sem_token"}
+    get = _get or _discord_get
+    try:
+        st, d = get("/users/@me/guilds", token)
+    except Exception:
+        st, d = 0, []
+    if st != 200 or not isinstance(d, list):
+        return {"resposta": ("Danilo, tentei executar no Discord e parei nesta etapa: "
+                             "HTTP %s ao listar servidores. Tenta em seguida: pede de novo "
+                             "daqui a pouco; se repetir, abre Conectores e confere o Discord "
+                             "autorizado." % st),
+                "acao": "discord_erro"}
+    nomes = [str(g.get("name") or "") for g in d if isinstance(g, dict)]
+    nomes = [x for x in nomes if x]
+    if not nomes:
+        return {"resposta": "Fui la conferir pra voce, Danilo: voce nao esta em nenhum servidor do Discord.",
+                "acao": "discord_servidores", "dados": {"servidores": []}}
+    amostra = ", ".join(nomes[:8])
+    return {"resposta": ("Fui la conferir pra voce, Danilo: teus servidores no Discord sao %d: %s%s. "
+                         "Quer que eu abra algum deles?" % (
+                             len(nomes), amostra,
+                             (" e mais %d" % (len(nomes) - 8)) if len(nomes) > 8 else "")),
+            "acao": "discord_servidores", "dados": {"servidores": nomes}}
+
+
 def executar_comando(texto, spotify_comando=None, _so_spotify=False):
     t = (texto or "").strip(); low = t.lower()
     if not t:
@@ -1321,6 +1378,9 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False):
     _tt = None if _so_spotify else tiktok_acao(t)
     if _tt is not None:
         return _tt
+    _dc = None if _so_spotify else discord_acao(t)
+    if _dc is not None:
+        return _dc
     _sl = None if _so_spotify else slack_enviar(t)
     if _sl is not None:
         return _sl
@@ -3890,6 +3950,9 @@ def conversar(texto):
     _tt = tiktok_acao(t)
     if _tt is not None:
         return {"resposta": _tt["resposta"], "fonte": "tiktok", "aprendeu": False}
+    _dc = discord_acao(t)
+    if _dc is not None:
+        return {"resposta": _dc["resposta"], "fonte": "discord", "aprendeu": False}
     _sl = slack_enviar(t)
     if _sl is not None:
         return {"resposta": _sl["resposta"], "fonte": "slack", "aprendeu": False}

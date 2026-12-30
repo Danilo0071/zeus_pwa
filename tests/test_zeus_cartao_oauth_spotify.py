@@ -32,10 +32,19 @@ class Resp:
                 "scope": zsa.ESCOPOS}
 
 
-def _cliente(cofre, post=None):
+class RespProva:
+    status_code = 200
+
+    def json(self):
+        return {"id": "danilo-teste"}
+
+
+def _cliente(cofre, post=None, get=None):
     segredos = {"SPOTIFY_CLIENT_ID": "cid", "SPOTIFY_CLIENT_SECRET": "csec"}
-    return zsa.ClienteSpotifyAuth(segredos.get, cofre.get, cofre.put,
-                                  http_post=post or (lambda *a, **k: Resp()))
+    return zsa.ClienteSpotifyAuth(
+        segredos.get, cofre.get, cofre.put,
+        http_post=post or (lambda *a, **k: Resp()),
+        http_get=get or (lambda *a, **k: RespProva()))
 
 
 def test_cartao_um_clique_url_oficial_e_state_guardado():
@@ -84,3 +93,41 @@ def test_catalogo_spotify_conectado_por_token_cofre_ou_legado():
     itens3 = {i["id"]: i for i in zc.listar_conectores(
         tem_app, tem_token=lambda c: False)}
     assert itens3["spotify"]["conectado"] is False
+
+
+def test_escopo_menor_nao_salva_nem_conecta():
+    class RespSemEscopo(Resp):
+        def json(self):
+            return {"access_token": "a", "refresh_token": "r",
+                    "scope": "user-read-playback-state"}
+    cofre = Cofre()
+    cli = _cliente(cofre, post=lambda *a, **k: RespSemEscopo())
+    cli.url_autorizacao_guardando_state(REDIRECT)
+    state = json.loads(cofre.dados[zsa.CHAVE_STATE_B2])["state"]
+    res = cli.concluir_autorizacao("codigo", state, REDIRECT)
+    assert res["ok"] is False and "playlist-read-private" in res["erro"]
+    assert zsa.CHAVE_TOKEN_B2 not in cofre.dados
+
+
+def test_prova_identidade_falha_nao_salva():
+    class Resp401:
+        status_code = 401
+
+        def json(self):
+            return {}
+    cofre = Cofre()
+    cli = _cliente(cofre, get=lambda *a, **k: Resp401())
+    cli.url_autorizacao_guardando_state(REDIRECT)
+    state = json.loads(cofre.dados[zsa.CHAVE_STATE_B2])["state"]
+    res = cli.concluir_autorizacao("codigo", state, REDIRECT)
+    assert res["ok"] is False
+    assert zsa.CHAVE_TOKEN_B2 not in cofre.dados
+
+
+def test_token_vazio_no_cofre_nao_conta_conectado():
+    cache = {}
+    listar = lambda c: [(c, 2)]  # {} = marcador vazio
+    assert zc.token_existe_cached(cache, "memoria/x.json", listar, 1000.0) is False
+    cache2 = {}
+    listar2 = lambda c: [(c, 200)]
+    assert zc.token_existe_cached(cache2, "memoria/x.json", listar2, 1000.0) is True

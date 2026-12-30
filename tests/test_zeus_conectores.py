@@ -37,12 +37,14 @@ class TestCatalogoConectores(unittest.TestCase):
             self.assertFalse(itens[cid]["conectado"], cid)
             self.assertEqual(itens[cid]["acao"], "Conectar")
 
-    def test_google_so_com_chaves_fica_conectado(self):
+    def test_google_so_com_chaves_nao_finge_conectado(self):
+        # Iris 29/12: client_id/secret = app registrado, nao conta
+        # autorizada. Sem prova de token, nao conectado (igual Spotify).
         chaves = _checker(["GOOGLE_OAUTH_CLIENT_ID",
                            "GOOGLE_OAUTH_CLIENT_SECRET"])
         itens = {c["id"]: c for c in zc.listar_conectores(chaves)}
-        self.assertTrue(itens["google"]["conectado"])
-        self.assertEqual(itens["google"]["acao"], "conectado")
+        self.assertFalse(itens["google"]["conectado"])
+        self.assertEqual(itens["google"]["acao"], "Conectar")
 
     def test_google_com_token_ausente_nao_conecta(self):
         chaves = _checker(["GOOGLE_OAUTH_CLIENT_ID",

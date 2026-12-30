@@ -16,6 +16,7 @@ import urllib.parse
 
 URL_AUTORIZAR = "https://accounts.spotify.com/authorize"
 URL_TOKEN = "https://accounts.spotify.com/api/token"
+URL_PROVA = "https://api.spotify.com/v1/me"
 CHAVE_TOKEN_B2 = "memoria/spotify_token.json"
 CHAVE_STATE_B2 = "memoria/spotify_oauth_state.json"
 ESCOPOS = ("user-modify-playback-state user-read-playback-state "
@@ -30,16 +31,22 @@ def _http_post_padrao(url, data=None, headers=None, timeout=30):
     return requests.post(url, data=data, headers=headers, timeout=timeout)
 
 
+def _http_get_padrao(url, headers=None, timeout=30):
+    import requests
+    return requests.get(url, headers=headers, timeout=timeout)
+
+
 class ClienteSpotifyAuth:
     """secret_get(nome)->valor|None; b2_get(chave)->bytes|None;
     b2_put(chave, bytes)->bool; http_post injetável p/ teste."""
 
     def __init__(self, secret_get, b2_get, b2_put, http_post=None,
-                 agora=None):
+                 agora=None, http_get=None):
         self._secret = secret_get
         self._get = b2_get
         self._put = b2_put
         self._post = http_post or _http_post_padrao
+        self._http_get = http_get or _http_get_padrao
         self._agora = agora or time.time
 
     def _credenciais(self):
@@ -75,7 +82,9 @@ class ClienteSpotifyAuth:
             dados = json.loads(bruto.decode("utf-8")) if bruto else {}
         except Exception:
             return False
-        ok = (bool(state) and dados.get("state") == state and
+        import hmac as _hmac
+        ok = (bool(state) and _hmac.compare_digest(
+                  str(dados.get("state") or ""), str(state)) and
               self._agora() - float(dados.get("criado_em") or 0)
               <= VALIDADE_STATE_S)
         if ok:  # uso único: apaga antes de trocar o código
@@ -113,9 +122,38 @@ class ClienteSpotifyAuth:
                 not dados.get("refresh_token"):
             return {"ok": False,
                     "erro": "Spotify recusou a autorização. Tente de novo."}
+        # Escopo devolvido menor que o pedido = nao marca conectado
+        # (mesma regra do Google): sem playlist privada/curtidas o
+        # Zeus prometeria funcao que o token nao tem.
+        faltando = [e for e in ESCOPOS.split()
+                    if e not in str(dados.get("scope") or "").split()]
+        if faltando:
+            return {"ok": False,
+                    "erro": ("Spotify devolveu menos permissão do que "
+                             "pedi (faltou: %s). Autorize de novo."
+                             % ", ".join(faltando))}
+        # Prova viva de identidade antes de salvar (padrao servidor):
+        # token que nao responde /me nao vira "conectado".
+        try:
+            prova = self._http_get(
+                URL_PROVA,
+                headers={"Authorization":
+                         "Bearer " + str(dados.get("access_token") or "")},
+                timeout=15)
+            perfil = prova.json() if prova is not None else {}
+        except Exception:
+            perfil = {}
+            prova = None
+        if getattr(prova, "status_code", 0) != 200 or \
+                not (perfil or {}).get("id"):
+            return {"ok": False,
+                    "erro": ("Spotify autorizou, mas não consegui "
+                             "confirmar sua conta. Tente de novo.")}
+        identidade = str(perfil.get("id"))
         token = {"refresh_token": dados["refresh_token"],
                  "access_token": dados.get("access_token") or "",
                  "scope": dados.get("scope") or ESCOPOS,
+                 "identidade": identidade, "provado": True,
                  "salvo_em": self._agora()}
         try:
             salvo = self._put(CHAVE_TOKEN_B2, json.dumps(

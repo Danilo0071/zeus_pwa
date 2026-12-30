@@ -404,6 +404,13 @@ class ClienteGoogleAuth:
         """Callback do app: confere o state guardado no B2 e troca o
         código pelo token. Sem state válido, recusa."""
         esperado = self._ler_state_esperado()
+        if esperado is not None and state == esperado:
+            # Uso unico (igual Spotify): consome ANTES de trocar o
+            # codigo, replay do mesmo callback nao reautoriza.
+            try:
+                self._cofre._put(CHAVE_STATE_B2, b"{}")
+            except Exception:
+                pass
         if esperado is None:
             return {"ok": False,
                     "erro": ("O link de autorização expirou (10 min) ou não "

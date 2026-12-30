@@ -32,6 +32,7 @@ CONECTORES = (
             ("GOOGLE_OAUTH_CLIENT_SECRET",),
         ),
         "requer_token": True,
+        "token_estrito": True,
         "chave_token": CHAVE_TOKEN_GOOGLE,
         "cartao_oauth": True,
         "link": "https://console.cloud.google.com/apis/credentials",
@@ -265,9 +266,12 @@ def token_existe_cached(cache, chave, listar_fn, agora, ttl=300.0):
         for item in itens:
             try:
                 nome = item[0]
+                tamanho = item[1] if len(item) > 1 else 0
             except Exception:
                 continue
-            if nome == chave:
+            # {} (state consumido/marcador vazio, 2 bytes) nao e token:
+            # existencia sem conteudo nao pode virar "conectado".
+            if nome == chave and int(tamanho or 0) > 2:
                 existe = True
                 break
         cache[chave] = [agora, bool(existe)]

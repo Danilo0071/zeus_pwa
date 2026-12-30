@@ -1,69 +1,100 @@
 # -*- coding: utf-8 -*-
-"""Item 31: rotulo honesto dos conectores (rotulo x acao real), sobre v35."""
-import pathlib, sys
+"""Item 31: rotulo honesto (Iris e1208301, 29/12/2026).
+
+Reescrito sobre o codigo atual: CATALOGO 25, /conectores devolve so os
+13 visiveis, OAuth so conectado com token provado, e conector sem
+*_acao no chat e "nenhuma" (selo sem funcao nao promete acao).
+Hermetico: _oauth_ler/oauth_token_valido/_slack_env_provado mockados,
+sem ler ~/.zeus_oauth.json nem rede.
+"""
+import os
+import pathlib
+import sys
+from unittest import mock
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agentes"))
-from zeus_app_servidor import CATALOGO, status_conectores
+import zeus_app_servidor as srv
+from zeus_app_servidor import CATALOGO, CONECTORES_VISIVEIS, OAUTH_PROVEDORES
 
-JS = (ROOT / "zeus-app-fix.js").read_text(encoding="utf-8")
+APP = {"spotify", "github", "tavily", "clima", "relogio", "slack",
+       "telegram", "binance_demo", "tiktok", "google", "discord"}
+INTERNO = {"memoria_b2", "r2", "gemini", "groq"}
+NENHUMA = {"whatsapp", "linkedin", "ze_delivery", "facebook", "notion",
+           "gitlab", "strava", "x", "mercado_livre", "shopee"}
 
-APP = {"spotify", "tavily", "clima", "relogio", "telegram", "binance_demo",
-       "google", "discord", "facebook", "notion", "gitlab", "strava", "x",
-       "mercado_livre", "slack"}  # slack tem acao no app: OAuth oficial v29/v34
-INTERNO = {"github", "memoria_b2", "r2", "gemini", "groq"}
-NENHUMA = {"whatsapp", "tiktok", "linkedin", "ze_delivery"}
+
+def _status(env):
+    with mock.patch.object(srv, "_oauth_ler", return_value={}), \
+            mock.patch.object(srv, "oauth_token_valido", return_value=""), \
+            mock.patch.object(srv, "_slack_env_provado", return_value=False):
+        return {i["id"]: i for i in srv.status_conectores(env)}
 
 
 def test_catalogo_24_com_acao_classificada():
     ids = {c[0] for c in CATALOGO}
-    assert len(CATALOGO) == 24 and len(ids) == 24
+    assert len(CATALOGO) == 25 and len(ids) == 25
     mapa = {c[0]: c[3] for c in CATALOGO}
     assert {k for k, v in mapa.items() if v == "app"} == APP
     assert {k for k, v in mapa.items() if v == "interno"} == INTERNO
     assert {k for k, v in mapa.items() if v == "nenhuma"} == NENHUMA
-    assert APP | INTERNO | NENHUMA == ids
-    assert (len(APP), len(INTERNO), len(NENHUMA)) == (15, 5, 4)
+    assert (len(APP), len(INTERNO), len(NENHUMA)) == (11, 4, 10)
+    assert hasattr(srv, "discord_acao")
 
 
-def test_sem_chave_publicos_conectados_resto_nao_configurado():
-    itens = status_conectores({})
-    assert len(itens) == 24
-    on = {i["id"] for i in itens if i["conectado"]}
-    assert on == {"clima", "relogio"}  # publicos, sem chave
-    assert all(i["rotulo"] == "conectado_app" for i in itens if i["id"] in on)
-    assert all(i["rotulo"] == "nao_configurado" for i in itens if i["id"] not in on)
+def test_status_devolve_so_visiveis_13():
+    st = _status({})
+    assert list(st) == list(CONECTORES_VISIVEIS)
+    assert len(st) == 13
+    assert not any(i["conectado"] for i in st.values())
+    assert all(i["rotulo"] == "nao_configurado" for i in st.values())
 
 
-def test_com_chave_rotulo_segue_acao_real():
-    env = {
-        "SPOTIFY_CLIENT_ID": "x", "SPOTIFY_CLIENT_SECRET": "x", "SPOTIFY_REFRESH_TOKEN": "x",
-        "TAVILY_API_KEY": "x", "GITHUB_TOKEN": "x", "SLACK_BOT_TOKEN": "x",
-        "GEMINI_API_KEY": "x", "WHATSAPP_TOKEN": "x", "TIKTOK_ACCESS_TOKEN": "x",
-        "LINKEDIN_ACCESS_TOKEN": "x", "ZE_DELIVERY_TOKEN": "x",
-    }
-    st = {i["id"]: i for i in status_conectores(env)}
-    assert st["spotify"]["rotulo"] == "conectado_app" and st["spotify"]["acao"] == "app"
-    assert st["tavily"]["rotulo"] == "conectado_app"
-    assert st["clima"]["rotulo"] == "conectado_app"  # publico, sem chave
-    assert st["relogio"]["rotulo"] == "conectado_app"
-    assert st["github"]["rotulo"] == "uso_interno"
-    assert st["gemini"]["rotulo"] == "uso_interno"
-    assert st["slack"]["rotulo"] == "conectado_app" and st["slack"]["acao"] == "app"
+def test_chave_solta_nao_finge_oauth_conectado():
+    env = {"GOOGLE_ACCESS_TOKEN": "x", "DISCORD_ACCESS_TOKEN": "x",
+           "FACEBOOK_ACCESS_TOKEN": "x", "NOTION_ACCESS_TOKEN": "x",
+           "WHATSAPP_TOKEN": "x", "LINKEDIN_ACCESS_TOKEN": "x",
+           "SLACK_BOT_TOKEN": "x"}
+    st = _status(env)
+    for cid in ("google", "discord", "facebook", "notion", "slack"):
+        assert st[cid]["conectado"] is False, cid
     assert st["whatsapp"]["rotulo"] == "sem_acao"
-    contagem = {}
-    for i in st.values():
-        contagem[i["rotulo"]] = contagem.get(i["rotulo"], 0) + 1
-    assert contagem == {"conectado_app": 5, "uso_interno": 2, "sem_acao": 4, "nao_configurado": 13}
+    # LinkedIn e OAuth: chave solta nao conecta nem vira sem_acao.
+    assert st["linkedin"]["conectado"] is False
+    assert st["linkedin"]["rotulo"] == "nao_configurado"
 
 
-def test_js_usa_acao_do_servidor_e_nao_promete_acao_inexistente():
-    assert "connAcaoEstado[c.id]=c.acao||'nenhuma'" in JS
-    assert "function connAcao(nome)" in JS
-    assert "Uso interno" in JS and "Sem ação" in JS
-    assert "Já está funcionando, sem logar de novo." not in JS
-    assert "nome==='Binance'" not in JS or "nomeCurto" in JS
-    assert "'Binance demo':['binance_demo']" in JS  # match do nome que o servidor manda
-    assert "Só a chave configurada no servidor. Sem ação no app ainda." in JS
-    # v32 preservado: OAuth generico e Slack continuam no JS
-    assert "var CONN_OAUTH=" in JS and "'/oauth/'+prov+'/inicio'" in JS
-    assert "connAcao(n)==='app'" in JS
+def test_spotify_servidor_exige_refresh_env():
+    base = {"SPOTIFY_CLIENT_ID": "x", "SPOTIFY_CLIENT_SECRET": "x"}
+    assert _status(base)["spotify"]["conectado"] is False
+    com = dict(base, SPOTIFY_REFRESH_TOKEN="x")
+    assert _status(com)["spotify"]["rotulo"] == "conectado_app"
+
+
+def test_oauth_provedores_redirect_e_escopo():
+    assert set(OAUTH_PROVEDORES) == {
+        "slack", "github", "google", "discord", "linkedin", "tiktok",
+        "facebook", "notion", "gitlab", "strava", "x", "mercado_livre"}
+    assert OAUTH_PROVEDORES["discord"]["scope"] == "identify guilds"
+    assert OAUTH_PROVEDORES["discord"]["authorize"] == \
+        "https://discord.com/oauth2/authorize"
+    with mock.patch.dict(os.environ, {}, clear=True):
+        falta = srv.oauth_inicio("discord", host="exemplo.test")
+    assert falta["ok"] is False
+    assert falta["redirect_uri"] == \
+        "https://exemplo.test/oauth/discord/callback"
+    assert "DISCORD_CLIENT_ID" in falta["passo"]
+
+
+def test_oauth_inicio_discord_com_app_registrado_gera_url_oficial():
+    env = {"DISCORD_CLIENT_ID": "cid-teste",
+           "DISCORD_CLIENT_SECRET": "seg-teste"}
+    with mock.patch.dict(os.environ, env, clear=True), \
+            mock.patch.object(srv, "_oauth_ler", return_value={}), \
+            mock.patch.object(srv, "_oauth_salvar", return_value=None):
+        res = srv.oauth_inicio("discord", host="exemplo.test")
+    assert res["ok"] is True
+    assert res["url"].startswith("https://discord.com/oauth2/authorize?")
+    assert "redirect_uri=https%3A%2F%2Fexemplo.test%2Foauth%2Fdiscord%2Fcallback" in res["url"]
+    assert "scope=identify+guilds" in res["url"]
+    assert "seg-teste" not in res["url"]
