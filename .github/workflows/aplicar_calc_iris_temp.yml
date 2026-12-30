@@ -1,0 +1,30 @@
+name: aplicar calc iris temp
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Aplicar patches
+        run: |
+          set -e
+          git config user.name "Danilo0071"
+          git config user.email "Danilo0071@users.noreply.github.com"
+          git fetch origin main
+          git reset --hard origin/main
+          git apply --exclude=.github/workflows/* zeus-calculadora-relogio.patch
+          rm zeus-calculadora-relogio.patch
+          git add -A
+          git commit -m "calculadora relogio Zeus"
+          git apply --exclude=.github/workflows/* iris-cartao-discord.patch
+          rm iris-cartao-discord.patch .github/workflows/aplicar_calc_iris_temp.yml
+          python3 -m py_compile app.py zeus_acoes.py agentes/zeus_app_servidor.py agentes/zeus_interpretacao_llm.py
+          git add -A
+          git commit -m "cartao Iris Discord Zeus"
+          git pull --rebase origin main
+          git push origin HEAD:main
