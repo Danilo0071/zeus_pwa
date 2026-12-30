@@ -1,0 +1,46 @@
+name: apply-persona
+on:
+  push:
+    branches: [hefesto/persona-engine]
+    paths: [patch-persona-engine.diff, .github/workflows/apply-persona.yml]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: hefesto/persona-engine
+          fetch-depth: 0
+      - name: Apply Persona Engine d80f4271
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge --no-edit origin/main
+          git apply --stat patch-persona-engine.diff
+          if git apply --check patch-persona-engine.diff; then
+            git apply patch-persona-engine.diff
+          else
+            echo "git apply falhou; tentando patch --fuzz=3"
+            patch -p1 --fuzz=3 --no-backup-if-mismatch < patch-persona-engine.diff
+          fi
+          if find . -name '*.rej' | grep .; then echo REJEICOES; exit 1; fi
+          ls -l persona/zeus_card.json persona/lorebook.json agentes/zeus_persona.py tests/test_zeus_persona_20.py
+          echo "arquivos alterados:"
+          git status --short
+          if git status --short | grep -E '(^| )app\.py$'; then echo APP_PY_TOCADO; exit 1; fi
+          grep -n montar_prompt agentes/zeus_persona.py | head
+          if ! grep -n montar_prompt agentes/zeus_app_servidor.py; then echo MONTAR_PROMPT_NAO_LIGADO_NO_SERVIDOR; exit 1; fi
+          python3 -m json.tool persona/zeus_card.json > /dev/null
+          python3 -m json.tool persona/lorebook.json > /dev/null
+          python3 -m py_compile agentes/zeus_persona.py agentes/zeus_app_servidor.py
+          pip install -q pytest
+          python3 -m pytest tests/test_zeus_persona_20.py tests/test_zeus_v108_conversa_deterministica.py -q
+          rm patch-persona-engine.diff .github/workflows/apply-persona.yml
+          git add -A
+          git status --short
+          git commit -m "persona: Persona Engine do Hefesto d80f4271"
+          git push origin HEAD:hefesto/persona-engine
