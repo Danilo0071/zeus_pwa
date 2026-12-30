@@ -77,12 +77,14 @@ def resultado_agente(texto):
             nome=m.group(0)+".json"
         else:
             st,corpo=gh._req("GET", gh._url_conteudo("ponte_muse/resultados")+"?ref="+gh.branch)
+            try: corpo=json.loads(corpo) if isinstance(corpo,(bytes,str)) else corpo
+            except Exception: corpo=[]
             nomes=sorted([x.get("name","") for x in corpo if isinstance(x,dict) and x.get("name","").startswith("ZC-")], reverse=True) if st==200 and isinstance(corpo,list) else []
             if not nomes: return "Resultado do agente: ainda nao ha resultado gravado."
             nome=nomes[0]
         r=gh.ler_texto("ponte_muse/resultados/"+nome)
         if not r.get("ok"): return "Resultado do agente: nao consegui ler "+nome
-        d=json.loads(r["texto"]); res=d.get("resultado") or d
+        d=json.loads(r.get("texto") or r.get("conteudo") or "{}"); res=d.get("resultado") or d
         linhas=["Resultado do agente ("+nome[:-5]+"): status="+str(res.get("status") or d.get("status") or "?")]
         if res.get("resumo"): linhas.append(str(res["resumo"]))
         if res.get("titulo"): linhas.append("Titulo: "+str(res["titulo"]))
