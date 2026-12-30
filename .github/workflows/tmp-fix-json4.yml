@@ -230,7 +230,7 @@ jobs:
           troca('_conversa_toolcall(texto)', '_conversa_toolcall(texto, contexto)')
           troca('executar_loop(texto, _historico_toolcall()', 'executar_loop(texto, _historico_conversa(contexto)', True)
           sv = re.sub(r"if _cache:\s*\n\s*return \{'content': _cache\}\s*\n", '', sv)
-          troca('resp = _llm(prompt, 700)', 'resp = _cache or _llm(prompt, 1200)')
+          troca('resp = _llm(prompt, 700)', '')
           troca('Responda SOMENTE JSON:', 'Conversa longa, opiniao ou interpretacao: desenvolva o raciocinio com profundidade, use o historico e resolva isso/aquilo/ele/ela pelo contexto. Pergunta basica estavel: responda direto, sem ferramenta. Busca so para fato atual ou incerto, executada escondido. Responda SOMENTE JSON:')
           troca('limite = 4000 if json_mode else 2600', 'limite = 6000')
           troca('tokens=600, classe="conversa"', 'tokens=1200, classe="conversa"')
