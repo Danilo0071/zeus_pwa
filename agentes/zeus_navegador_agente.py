@@ -71,6 +71,8 @@ def interpretar_pedido(texto):
         passos = [{"acao": "abrir", "url": url}]
         if consulta and site not in ("google", "duckduckgo", "bing"):
             passos.append({"acao": "buscar_no_site", "consulta": consulta})
+        if quer_login:
+            passos.append({"acao": "abrir", "url": url.rstrip("/") + "/login"})
         passos.append({"acao": "extrair"})
     return {"objetivo": t, "site": site, "url_inicial": url,
             "consulta": consulta, "quer_login": quer_login, "passos": passos}
