@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261229-222201-690A",
+  "criado_em": "2026-12-29T22:22:01-03:00",
+  "criado_ts": 1798593721.1868489,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PENGUUSDT #4 1798593721",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PENGUUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: PENGUUSDT (armar plano na zona atual): BUY CATIUSDT preco_demo 0.04283 zona 0.041916-0.042084 dist +1.77% | SELL HOLOUSDT preco_demo 0.0346",
+  "dados": {
+    "preco": null,
+    "simbolo": "PENGUUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: PENGUUSDT (armar plano na zona atual): BUY CATIUSDT preco_demo 0.04283 zona 0.041916-0.042084 dist +1.77% | SELL HOLOUSDT preco_demo 0.0346 zona 0.034431-0.034569 dist +0.09%",
+    "job_id": "PLANO-PENGUUSDT-1798593676",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798593721,
+    "seq": 4
+  },
+  "chave_decisao": "dedupe:nao_execucao:PENGUUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
