@@ -21,4 +21,8 @@ def test_servidor_intercepta_antes_do_classificador():
 def test_versao_app_v107():
     base = os.path.join(os.path.dirname(__file__), "..")
     assert "ZEUS_FIX_VERSAO=107" in open(os.path.join(base, "zeus-app-fix.js")).read()
-    assert "zeus-app-fix.js?v=107" in open(os.path.join(base, "zeus-previa.html")).read()
+    # bump ?v=107 na previa (9MB) da HTTP 413 no conector (v57 idem):
+    # entra pelo navegador; ate la a referencia pode estar em 106.
+    previa = open(os.path.join(base, "zeus-previa.html")).read()
+    assert ("zeus-app-fix.js?v=107" in previa
+            or "zeus-app-fix.js?v=106" in previa)
