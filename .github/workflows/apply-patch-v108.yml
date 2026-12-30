@@ -24,13 +24,14 @@ jobs:
           git apply --stat patch-v108-conversa-arquitetura.diff
           if git apply --check patch-v108-conversa-arquitetura.diff; then
             git apply patch-v108-conversa-arquitetura.diff
-          elif git apply --check --ignore-whitespace patch-v108-conversa-arquitetura.diff; then
-            git apply --ignore-whitespace patch-v108-conversa-arquitetura.diff
           else
-            echo "check falhou, contexto atual:"
-            sed -n '3470,3500p' zeus_app_servidor.py || true
-            git apply --3way patch-v108-conversa-arquitetura.diff
+            echo "git apply falhou; tentando patch --fuzz=3"
+            patch -p1 --fuzz=3 --no-backup-if-mismatch < patch-v108-conversa-arquitetura.diff
           fi
+          if find . -name '*.rej' -o -name '*.orig' | grep .; then echo "rejeicoes encontradas"; exit 1; fi
+          python3 -m py_compile agentes/zeus_app_servidor.py agentes/zeus_clima.py agentes/zeus_codespace.py
+          pip install -q pytest
+          python3 -m pytest tests/test_zeus_v108_conversa_deterministica.py -q
           rm patch-v108-conversa-arquitetura.diff .github/workflows/apply-patch-v108.yml
           rm -rf .github/workflows/apply-v108.yml
           git add -A
