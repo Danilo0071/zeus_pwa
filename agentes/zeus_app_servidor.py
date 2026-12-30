@@ -3713,7 +3713,7 @@ def _conversa_toolcall(texto):
         'github': lambda args: _exec_toolcall(_github_status_v108, str((args or {}).get('pedido') or texto)),
         'leitura_pagina': lambda args: str((args or {}).get('texto') or _exec_toolcall(_busca_link_v108, str((args or {}).get('url') or texto)))[:3000],
         'pesquisa_tor_aberta': lambda args: _exec_toolcall(_darkweb_v108, str((args or {}).get('consulta') or texto)),
-        'busca_web': lambda args: _exec_toolcall(_buscar_web_v90, str((args or {}).get('consulta') or texto)),
+        'busca_web': lambda args: _exec_toolcall(_buscar_web, str((args or {}).get('consulta') or texto)),
         'ler_memoria': lambda args: _exec_toolcall(_contexto_memoria_app_v100),
     }
     try:
@@ -4738,6 +4738,63 @@ def token_valido(token, token_env=""):
         _carregar_tokens()
         return _hash(token) in _TOKENS_HASH
 
+# --- Rodadas internas Zeus: Angelo/Argos/Talos/Cronos/Helios/Erebo/Hestia ---
+_RODADAS_ULTIMA={}
+_RODADAS_HEARTBEAT=[]
+def _rodada_trade_status():
+    for nome in ("_trade_status","_status_trade","_resumo_trade","_painel_trade","_trade_resumo","_status_posicoes"):
+        fn=globals().get(nome)
+        if callable(fn):
+            try: return str(fn())[:250]
+            except Exception: pass
+    return "trade loop existente ativo (sem mudar parametro 22/12)"
+def _rodada_executor(rodada):
+    nome=rodada.get("nome",""); cron=rodada.get("cron","")
+    try:
+        if nome=="Argos":
+            from agentes.zeus_vigia import buscar_universo_24h, http_get_padrao
+            universo=buscar_universo_24h(http_get_padrao)
+            return "Argos vigia leque: universo "+str(len(universo))+" ativos; "+_rodada_trade_status()
+        if nome=="Héstia":
+            from agentes.zeus_hold import spot_preco
+            return "Hestia HOLD: ETHUSDT spot "+str(spot_preco("ETHUSDT"))+" (sem vender, so vigia)"
+        if nome=="Érebo":
+            from agentes.zeus_licoes import listar_licoes
+            return "Erebo fantasmas/licoes: "+str(len(listar_licoes()))+" licoes registradas"
+        if nome=="Ângelo":
+            import agentes.zeus_ponte_muse as ponte
+            return "Angelo ponte: modulo presente, funcoes "+str(len([x for x in dir(ponte) if not x.startswith("_")]))
+        if nome=="Talos":
+            return "Talos anti-travamento: servidor vivo, maestro nivel "+str(_maestro_estado("oi").get("nivel"))
+        if nome in ("Cronos","Hélios"):
+            return nome+" painel/meta/monitor: "+_rodada_trade_status()
+    except Exception as e:
+        return nome+" heartbeat ok (executor leve falhou: "+type(e).__name__+")"
+    return nome+" heartbeat ok"
+def _rodadas_executores():
+    from agentes.zeus_rodadas_internas import RODADAS
+    return {r["cron"]:(lambda r=r: _rodada_executor(r)) for r in RODADAS}
+def _executar_rodadas_agora():
+    from agentes.zeus_rodadas_internas import rodar
+    feitos=rodar(_rodadas_executores(), {}, time.time())
+    _RODADAS_HEARTBEAT.extend(feitos)
+    for f in feitos: print("RODADA_HEARTBEAT", f.get("nome"), f.get("cron"), f.get("ok"), f.get("detalhe"), flush=True)
+    return feitos
+def _rodadas_estado():
+    from agentes.zeus_rodadas_internas import RODADAS, _intervalo_seg
+    return {"rodadas":[(r.get("nome"),r.get("cron"),_intervalo_seg(r)) for r in RODADAS],"ultima":dict(_RODADAS_ULTIMA),"heartbeat":list(_RODADAS_HEARTBEAT[-16:])}
+def _rodadas_loop():
+    from agentes.zeus_rodadas_internas import rodar
+    while True:
+        try:
+            feitos=rodar(_rodadas_executores(), _RODADAS_ULTIMA, time.time())
+            if feitos:
+                _RODADAS_HEARTBEAT.extend(feitos)
+                for f in feitos: print("RODADA_HEARTBEAT", f.get("nome"), f.get("cron"), f.get("ok"), f.get("detalhe"), flush=True)
+        except Exception as e:
+            print("RODADA_HEARTBEAT erro loop", type(e).__name__, e, flush=True)
+        time.sleep(60)
+
 def iniciar(spotify_comando=None, porta=None, token=None):
     token = (token or os.getenv("ZEUS_APP_TOKEN", "")).strip()
     porta = int(porta or os.getenv("SERVER_PORT") or 0)
@@ -4962,5 +5019,6 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 resp = dict(resp); resp["interaction_id"] = iid
             return self._json(resp)
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
+    threading.Thread(target=_rodadas_loop, daemon=True, name="zeus-rodadas-internas").start()
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
     return srv
