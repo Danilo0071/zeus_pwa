@@ -94,3 +94,36 @@ def heartbeat_erebo(ts=None, ultimo_fantasma=None):
 
 def licao_erebo(padrao, repeticoes=0):
     return {"tipo":"licao_erebo","padrao":str(padrao or "")[:500],"repeticoes":int(repeticoes or 0),"proposta":"revisar com Danilo","aplica_parametro":False,"requer_sim_danilo":True}
+
+def agrupar_erros_erebo(registros):
+    grupos={}
+    for r in registros or []:
+        padrao=str((r or {}).get("padrao") or (r or {}).get("motivo") or "sem_padrao")
+        g=grupos.setdefault(padrao,{"padrao":padrao,"amostra":0,"perdas":0,"ganhos":0})
+        g["amostra"]+=1
+        pnl=(r or {}).get("pnl_liquido_usdt")
+        if pnl is None:
+            pnl=((r or {}).get("pnl_hipotetico_rotulado") or {}).get("valor_usdt")
+        try:
+            pnl=float(pnl)
+        except (TypeError,ValueError):
+            continue
+        if pnl<0:
+            g["perdas"]+=1
+        elif pnl>0:
+            g["ganhos"]+=1
+    return grupos
+
+def ajuste_prioridade_erebo(prioridade, licao, gates_ok=True):
+    antes=float(prioridade or 0)
+    if not gates_ok:
+        return {"antes":antes,"depois":antes,"aplicado":False,"motivo":"gate_22_12_bloqueia","rollback":antes}
+    repeticoes=int((licao or {}).get("repeticoes") or 0)
+    delta=-0.05 if repeticoes>=3 else 0.0
+    depois=max(0.0,min(1.0,antes+delta))
+    return {"antes":antes,"depois":round(depois,6),"aplicado":bool(delta),"delta":delta,"reversivel":True,"rollback":antes,"muda_parametro_duro":False}
+
+def rollback_se_piorar(ajuste, pnl_antes, pnl_depois):
+    if float(pnl_depois or 0)<float(pnl_antes or 0):
+        return {"rollback":True,"prioridade":(ajuste or {}).get("rollback")}
+    return {"rollback":False,"prioridade":(ajuste or {}).get("depois")}
