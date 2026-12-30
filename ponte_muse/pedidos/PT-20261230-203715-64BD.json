@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-203715-64BD",
+  "criado_em": "2026-12-30T20:37:15-03:00",
+  "criado_ts": 1798673835.572907,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AAVEUSDT #28 1798673835",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AAVEUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: AAVEUSDT (armar plano na zona atual): SELL THEUSDT preco_demo 0.02 zona 0.0197604-0.0198396 dist +0.81% | BUY AVNTUSDT preco_demo 0.0485 zo",
+  "dados": {
+    "preco": null,
+    "simbolo": "AAVEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: AAVEUSDT (armar plano na zona atual): SELL THEUSDT preco_demo 0.02 zona 0.0197604-0.0198396 dist +0.81% | BUY AVNTUSDT preco_demo 0.0485 zona 0.0488022-0.0489978 dist +0.62%",
+    "job_id": "PLANO-AAVEUSDT-1798673814",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798673835,
+    "seq": 28
+  },
+  "chave_decisao": "dedupe:nao_execucao:AAVEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
