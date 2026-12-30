@@ -1,0 +1,42 @@
+name: apply-persona-fix
+on:
+  push:
+    branches: [hefesto/persona-engine]
+    paths: [.github/workflows/apply-persona-fix.yml]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: hefesto/persona-engine
+          fetch-depth: 0
+      - name: Ligar persona no sistema da conversa livre
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge --no-edit origin/main
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('agentes/zeus_app_servidor.py')
+          s = p.read_text(encoding='utf-8')
+          old = '    sistema = (_PERSONA_ZEUS +'
+          new = '    sistema = (_persona_system(t) + _PERSONA_ZEUS +'
+          assert s.count(old) == 1, s.count(old)
+          p.write_text(s.replace(old, new), encoding='utf-8')
+          print('wiring conversa livre ok')
+          PY
+          grep -n "_persona_system" agentes/zeus_app_servidor.py
+          python3 -m py_compile agentes/zeus_persona.py agentes/zeus_app_servidor.py
+          pip install -q pytest
+          python3 -m pytest tests/test_zeus_persona_20.py tests/test_zeus_v108_conversa_deterministica.py -q
+          rm .github/workflows/apply-persona-fix.yml
+          git add -A
+          git status --short
+          if git status --short | grep -E '(^| )app\.py$'; then echo APP_PY_TOCADO; exit 1; fi
+          git commit -m "persona: liga montar_prompt no sistema da conversa livre"
+          git push origin HEAD:hefesto/persona-engine
