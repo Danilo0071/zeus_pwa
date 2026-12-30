@@ -40,10 +40,11 @@ jobs:
           i = s.rfind(alvo)
           p.write_text(s[:i] + alvo.replace('900', '350') + s[i+len(alvo):])
           print('max_tokens conversa 350')
-          for p in sorted(pathlib.Path('tests').glob('test_*.py')):
-              linhas = p.read_text().splitlines(); mudou = 0
+          fakes = ['tests/test_nemotron_fallback_groq.py', 'tests/test_zeus_agentes_internos.py', 'tests/test_zeus_heretic.py', 'tests/test_zeus_v102_resposta_rapida.py', 'tests/test_zeus_voz_latencia.py']
+          for caminho in fakes:
+              p = pathlib.Path(caminho); linhas = p.read_text().splitlines(); mudou = 0
               for i, ln in enumerate(linhas):
-                  if 'classe' in ln or 'timeout' not in ln:
+                  if 'classe' in ln or 'timeout' not in ln or 'def test_' in ln or '()' in ln:
                       continue
                   if 'def ' in ln and ln.rstrip().endswith('):'):
                       linhas[i] = ln[:ln.rfind('):')] + ', classe=None):'
