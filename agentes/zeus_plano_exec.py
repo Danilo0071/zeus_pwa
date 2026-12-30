@@ -182,6 +182,8 @@ def carregar_planos_exec(bruto, agora_ts=None):
                        "balcao": balcao, "alvo_liquido_usd": alvo_liq,
                        "risco_liquido_max_usd": risco_max,
                        "validado_muse": item.get("validado_muse") is True,
+                       "validado_interno": item.get("validado_interno") is True,
+                       "criado_em": item.get("criado_em"),
                        "catalisador": item.get("catalisador") is True,
                        "anomalia": item.get("anomalia") is True,
                        "fallback_caca": item.get("fallback_caca") is True,

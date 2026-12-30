@@ -1088,7 +1088,11 @@ def carregar_planos(bruto, agora=None):
                  "balcao": item.get("balcao") if item.get("balcao") in ("pinga", "grande") else None,
                  "anomalia": item.get("anomalia") is True,
                  "fallback_caca": item.get("fallback_caca") is True,
-                 "caca_8h": item.get("caca_8h") is True}
+                 "caca_8h": item.get("caca_8h") is True,
+                 "origem": str(item.get("origem") or "")[:40] or None,
+                 "validado_muse": item.get("validado_muse") is True,
+                 "validado_interno": item.get("validado_interno") is True,
+                 "criado_em": item.get("criado_em")}
         # Preserva execucao (antes descartava: plano que passava pelo
         # vigia perdia stop/tp/margem e morria no carregar_planos_exec).
         if item.get("tp_pct") is None and item.get("alvo_pct") is not None:
@@ -1506,8 +1510,27 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
     # Danilo 21/12 16:44: auto-plano das 2 vagas segue DESLIGADO
     # (playbook 15/12); SO a 3a vaga caca A+ arma aqui. Relogio 8h na
     # memoria do bot: sem plano grande armado, conta; armou, reseta.
-    planos_finais_auto, acoes_auto = [], [{"acao": "auto_desligado_rollback_1512", "par": None,
-                       "motivo": "auto-planos fora do codigo lucrativo de 15/12"}]
+    # AUTO-ACEITE INTERNO (Danilo 30/12 19:14): candidato qualificado
+    # nao espera rodada da Muse/lote (AAVE ficou 10min sem veredito).
+    # Argos gera ACEITAR (vaga objeto) + plano completo na varredura;
+    # bot alimenta executor no mesmo ciclo e troca vaga morta.
+    # Gates em zeus_auto_aceite; IGNORAR arquivado segue bloqueando.
+    planos_finais_auto = [dict(pl) for pl in planos_limpos]
+    acoes_auto = []
+    try:
+        try:
+            from zeus_auto_aceite import auto_aceitar_candidatos as _auto
+        except Exception:
+            from agentes.zeus_auto_aceite import auto_aceitar_candidatos as _auto
+        _acoes, _planos_auto = _auto(
+            candidatos, agora_ts, vagas_livres,
+            ja_tem_plano={pl["par"] for pl in planos_limpos},
+            abertos=set(abertos or []))
+        acoes_auto.extend(_acoes)
+        planos_finais_auto.extend(_planos_auto)
+    except Exception as _e:
+        acoes_auto.append({"acao": "auto_aceite_erro", "par": None,
+                           "motivo": str(_e)[:120]})
     try:
         from zeus_plano_exec import escolher_caca_a_mais as _caca
     except Exception:
@@ -1528,7 +1551,7 @@ def varredura_leque_20min(http_get, leque_pares, leque_origem, agora=None,
             [c for c in pool_caca if c["par"] not in ja],
             agora_ts=agora_ts, horas_sem_grande=horas)
         if plano_caca is not None:
-            planos_finais_auto = [plano_caca]
+            planos_finais_auto.append(plano_caca)
             mem.pop("caca_grande_desde_ts", None)
             acoes_auto.append({"acao": "caca_a_mais_armado",
                                "par": plano_caca["par"], "motivo": motivo_caca})

@@ -30,6 +30,12 @@ def plano_manual_validado(plano):
         return False
     if plano.get("validado_muse") is True:
         return True
+    # Auto-aceite interno (Danilo 30/12 19:14): Argos qualifica nos
+    # gates e arma sem esperar ponte; IGNORAR recente segue vencendo.
+    if (plano.get("validado_interno") is True
+            and str(plano.get("origem") or "").strip().lower()
+            == "auto_aceite_interno"):
+        return True
     origem = str(plano.get("origem") or "").strip().lower()
     return origem in ORIGENS_MANUAIS_VALIDADAS
 
