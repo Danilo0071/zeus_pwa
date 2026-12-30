@@ -12317,6 +12317,21 @@ with st.sidebar:
 _zf_google_callback()
 
 inject_theme(theme_name)
+# ZEUS v35 NO STREAMLIT (ordem Danilo 30/12/2026): a previa v35 exata
+# (mesma URL que o app iOS carregava) vira a tela principal aqui dentro.
+# O chat completo abaixo continua: conversa longa Nemotron, ferramentas,
+# microfone e voz. ?legado=1 esconde a v35 e mostra so o painel antigo.
+try:
+    _legado_v35 = str(st.query_params.get("legado", "")).strip() == "1"
+except Exception:
+    _legado_v35 = False
+if not _legado_v35:
+    st.markdown("### Zeus v35")
+    components.iframe(
+        "https://danilo0071.github.io/zeus_pwa/zeus-previa.html",
+        height=820, scrolling=True)
+    st.caption("Zeus v35 dentro do Streamlit. Conversa completa, "
+               "microfone e voz logo abaixo nesta mesma pagina.")
 st.title("⚡ ZEUS // CYBER-CORE")
 # REGRA ANTI-TRAVA: nunca rodar os dois avatares 3D juntos. O
 # painel 3D não existe mais como renderer (zf_render_painel só
