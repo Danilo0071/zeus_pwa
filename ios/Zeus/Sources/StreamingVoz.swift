@@ -19,17 +19,15 @@ enum StreamingVoz {
       function frases(t) {
         return String(t || '').match(/[^.!?\u2026\n]+[.!?\u2026]+/g) || [];
       }
-      // A previa chamando falar: quebra em frases e envia ja, deduplicado.
       window.__zeusFalarNativo = function(t, v) { frases(t).forEach(enviar); };
-      // Nunca duplicar: speechSynthesis da previa e redirecionado p/ nativa.
+      window.__zeusCalarNativo = function() {
+        faladas = {};
+        try { window.webkit.messageHandlers.zeus.postMessage({acao:'calar'}); } catch(e) {}
+      };
       if (window.speechSynthesis) {
         speechSynthesis.speak = function(u) { enviar(u && u.text); };
-        speechSynthesis.cancel = function() {
-          if (window.__zeusCalarNativo) window.__zeusCalarNativo();
-        };
+        speechSynthesis.cancel = function() { window.__zeusCalarNativo(); };
       }
-      // Texto em streaming: observa a ultima mensagem do chat e fala
-      // cada frase assim que ela se completa na tela.
       function varrer() {
         var ms = document.querySelectorAll('#chat .msg');
         if (!ms.length) return;
