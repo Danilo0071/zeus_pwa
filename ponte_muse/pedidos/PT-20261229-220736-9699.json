@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261229-220736-9699",
+  "criado_em": "2026-12-29T22:07:36-03:00",
+  "criado_ts": 1798592856.1585152,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida CATIUSDT #18 1798592856",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, CATIUSDT): STEP_TRAILING_TP — degrau 0 travado em +1.38 USDT líquidos (pnl líquido +1.4782, pico +3.1221, buffer entrega 0.1534)",
+  "dados": {
+    "simbolo": "CATIUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +1.38 USDT líquidos (pnl líquido +1.4782, pico +3.1221, buffer entrega 0.1534)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.478235420272,
+    "preco_saida": 0.04228434,
+    "qtd": 7256.0,
+    "evento": "saida",
+    "ts": 1798592856,
+    "seq": 18
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
