@@ -82,7 +82,7 @@ def resultado_agente(texto):
             nome=nomes[0]
         r=gh.ler_texto("ponte_muse/resultados/"+nome)
         if not r.get("ok"): return "Resultado do agente: nao consegui ler "+nome
-        d=json.loads(r["texto"]); res=d.get("resultado") or {}
+        d=json.loads(r["texto"]); res=d.get("resultado") or d
         linhas=["Resultado do agente ("+nome[:-5]+"): status="+str(res.get("status") or d.get("status") or "?")]
         if res.get("resumo"): linhas.append(str(res["resumo"]))
         if res.get("titulo"): linhas.append("Titulo: "+str(res["titulo"]))

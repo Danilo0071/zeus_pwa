@@ -135,6 +135,11 @@ def executar_plano(page, plano, novnc_url=""):
             passos_feitos.append("abriu " + passo["url"])
         elif acao == "buscar_no_site":
             ok = _buscar_no_site(page, passo["consulta"])
+            if not ok:
+                from urllib.parse import quote_plus, urlparse
+                host=urlparse(page.url).netloc; q=quote_plus(passo["consulta"])
+                alvo=("https://github.com/search?q="+q+"&type=repositories") if "github.com" in host else ("https://"+host+"/search?q="+q)
+                page.goto(alvo, wait_until="domcontentloaded", timeout=45000); page.wait_for_timeout(2500); ok=True
             passos_feitos.append(("buscou no site: " if ok else
                                   "campo de busca não achado p/: ")
                                  + passo["consulta"])
