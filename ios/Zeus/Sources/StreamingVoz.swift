@@ -1,11 +1,11 @@
 import WebKit
 
-// Voz nativa em streaming + selo de versao certo na tela inicial.
+// Voz nativa em streaming + selo 'Zeus v35'.
 enum StreamingVoz {
     static let script = """
     (function(){
       if (window.__zStream) return; window.__zStream = 1;
-      var SELO = 'Zeus v35 build 38 voz nativa frase por frase';
+      var SELO = 'Zeus v35';
       function selo() {
         var e = document.getElementById('zeus-selo-versao');
         if (e && e.textContent !== SELO) e.textContent = SELO;
