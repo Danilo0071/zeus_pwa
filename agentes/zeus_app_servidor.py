@@ -3650,6 +3650,23 @@ def _exec_toolcall(fn, *args):
     return str(r)
 
 
+_MAESTRO = {}
+def _maestro():
+    if not _MAESTRO:
+        try:
+            from agentes.zeus_maestro import Roteador, ContadorToken, classificar, cartao_acesso
+        except Exception:
+            from zeus_maestro import Roteador, ContadorToken, classificar, cartao_acesso
+        _MAESTRO.update(roteador=Roteador(), contador=ContadorToken(200000), classificar=classificar, cartao_acesso=cartao_acesso)
+    return _MAESTRO
+
+
+def _maestro_estado(texto='oi'):
+    m = _maestro()
+    nivel = m['classificar'](texto)
+    m['contador'].cache_set('prova', 'cache-ok')
+    return {'nivel': nivel, 'contador': m['contador'].registrar('conversa', 10), 'cache': m['contador'].cache_get('prova'), 'cartao': m['cartao_acesso']('github.com', 'ler'), 'roteador': type(m['roteador']).__name__}
+
 def _llm_fn_toolcall(mensagens, ferramentas):
     import json as _json
     nomes = [f['function']['name'] + ': ' + f['function']['description'] for f in ferramentas]
@@ -3657,7 +3674,15 @@ def _llm_fn_toolcall(mensagens, ferramentas):
     prompt += chr(10) * 2 + 'Ferramentas disponiveis (descricao por situacao):' + chr(10) + chr(10).join(nomes)
     prompt += chr(10) * 2 + 'Responda SOMENTE JSON: {"content": "resposta final"} ou {"tool": "nome", "args": {...}} se precisar de ferramenta para provar. Nunca invente.'
     try:
+        _m = _maestro(); _nivel = _m['classificar'](prompt[-500:]); _cache = _m['contador'].cache_get(prompt[-200:])
+        if _cache:
+            return {'content': _cache}
         resp = _llm(prompt, 700)
+        _m['contador'].registrar('conversa', max(1, len(prompt) // 4))
+        if resp:
+            _m['contador'].cache_set(prompt[-200:], str(resp))
+        else:
+            _m['roteador'].registrar_falha('conversa', _nivel)
     except Exception:
         return {'content': ''}
     texto = str(resp or '').strip()
