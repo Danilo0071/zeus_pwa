@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261229-235127-C27E",
+  "criado_em": "2026-12-29T23:51:27-03:00",
+  "criado_ts": 1798599087.9271429,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada JOEUSDT #24 1798599087",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, JOEUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01683 vol 1.49x funding +0.0100% RRliq 3.11x (vaga trocada de CATIUSDT)",
+  "dados": {
+    "simbolo": "JOEUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.01683,
+    "qtd": 17288.0,
+    "margem_usdt": 145.4785,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.3,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01683 vol 1.49x funding +0.0100% RRliq 3.11x (vaga trocada de CATIUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798599087,
+    "seq": 24
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
