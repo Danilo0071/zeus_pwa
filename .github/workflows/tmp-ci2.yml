@@ -49,7 +49,7 @@ jobs:
       - name: Testar regressoes
         run: |
           pip install -q pytest
-          python -m pytest tests/test_zeus_toolcall.py tests/test_zeus_conversa_longa.py tests/test_zeus_procedimentos.py tests/test_zeus_v108_clima_calculadora.py -q
+          python -m pytest tests/test_zeus_toolcall.py tests/test_zeus_conversa_longa.py tests/test_zeus_procedimentos.py tests/test_zeus_v108*.py -q
       - name: Commitar e remover workflow
         run: |
           git config user.name "github-actions[bot]"
