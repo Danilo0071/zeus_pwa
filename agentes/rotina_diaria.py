@@ -201,6 +201,16 @@ SEGREDOS = (
     "TELEGRAM_CHAT_ID",
 )
 
+# R2 (leitura R2-primeiro): sem estes 4 nomes no Actions a rotina cai
+# no B2 (cap 100%) em silencio. Checagem separada, so nomes, para o
+# resumo provar presenca/ausencia sem virar segredo obrigatorio.
+SEGREDOS_R2 = (
+    "R2_ACCOUNT_ID",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET",
+)
+
 #: Temas de estudo, um por dia da semana (segunda = 0 ... domingo = 6),
 #: ligados às áreas reais do Zeus.
 TEMAS = (
@@ -347,6 +357,8 @@ def _baixar_memoria(cliente, key, destino):
     if cliente is None:
         return False, "não baixado: R2 %s e sem credenciais B2" % estado
     ok, det = _baixar_b2(cliente, key, destino)
+    if not ok and estado != "ok":
+        det = "R2 %s; B2: %s" % (estado, det)
     if ok and estado == "ausente":
         # Cura preguiçosa: B2 tinha, R2 não — copia p/ próxima leitura.
         try:
@@ -940,6 +952,8 @@ def main(raiz=None, caminho_estado=None):
 def _executar(raiz, db_local, memoria_local, caminho_estado, resumo):
     # 1. Checagem de segredos (só nomes).
     resumo["segredos_ausentes"] = _checar_segredos()
+    resumo["r2_segredos_ausentes"] = [
+        nome for nome in SEGREDOS_R2 if not _segredo(nome)]
 
     # 2. Sincronizar do B2.
     cliente_b2 = _criar_cliente_b2()
