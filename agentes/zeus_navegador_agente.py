@@ -134,7 +134,10 @@ def executar_plano(page, plano, novnc_url=""):
             page.wait_for_timeout(1500)
             passos_feitos.append("abriu " + passo["url"])
         elif acao == "buscar_no_site":
+            _url_antes = page.url
             ok = _buscar_no_site(page, passo["consulta"])
+            if ok and page.url == _url_antes:
+                ok = False
             if not ok:
                 from urllib.parse import quote_plus, urlparse
                 host=urlparse(page.url).netloc; q=quote_plus(passo["consulta"])
