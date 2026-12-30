@@ -1,0 +1,36 @@
+name: tmp-bump-v107
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Bump v106 para v107
+        run: |
+          set -e
+          grep -o 'zeus-app-fix.js?v=106' zeus-previa.html | head -1
+          grep -n 'ZEUS_FIX_VERSAO' zeus-app-fix.js | head -3
+          sed -i 's/zeus-app-fix\.js?v=106/zeus-app-fix.js?v=107/g' zeus-previa.html
+          sed -i -E 's/(ZEUS_FIX_VERSAO[^0-9]*)106/\1107/' zeus-app-fix.js
+          if [ -f testes/test_zeus_app_fix_v106.py ]; then
+            sed -i 's/v106/v107/g; s/?v=106/?v=107/g; s/== 106/== 107/g; s/ZEUS_FIX_VERSAO = 106/ZEUS_FIX_VERSAO = 107/g' testes/test_zeus_app_fix_v106.py
+            git mv testes/test_zeus_app_fix_v106.py testes/test_zeus_app_fix_v107.py
+          fi
+          echo '--- prova previa ---'
+          grep -o 'zeus-app-fix.js?v=107' zeus-previa.html | head -1
+          ! grep -q 'zeus-app-fix.js?v=106' zeus-previa.html
+          echo '--- prova selo/versao ---'
+          grep -n 'ZEUS_FIX_VERSAO' zeus-app-fix.js | head -3
+          grep -rn 'v107' testes/test_zeus_app_fix_v107.py | head -5 || true
+          rm .github/workflows/tmp-bump-v107.yml
+          git config user.name 'Danilo0071'
+          git config user.email 'Danilo0071@users.noreply.github.com'
+          git add -A
+          git diff --cached --stat
+          git commit -m 'zeus v107: bump previa zeus-app-fix.js?v=107 e selo v107'
+          git push origin HEAD:main
