@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261230-193336-EF81",
+  "criado_em": "2026-12-30T19:33:36-03:00",
+  "criado_ts": 1798670016.0502348,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AVNTUSDT #6 1798670016",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AVNTUSDT): Spread de AVNTUSDT em 0.206% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": null,
+    "stop_pct": 1.624,
+    "tp_pct": 3.248,
+    "preco": 0.0485,
+    "spread_pct": 0.20639834881321542,
+    "simbolo": "AVNTUSDT",
+    "lado": "BUY",
+    "gate": "spread",
+    "motivo": "Spread de AVNTUSDT em 0.206% (> 0.150%): entrada adiada.",
+    "job_id": "PT-20261230-192819-CA02",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798670016,
+    "seq": 6
+  },
+  "chave_decisao": "dedupe:nao_execucao:AVNTUSDT:spread",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
