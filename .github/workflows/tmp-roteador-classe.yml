@@ -26,34 +26,57 @@ jobs:
                   cur = {'path': ln.split(' b/')[-1].strip(), 'hunks': []}
                   files.append(cur); hunk = None
               elif ln.startswith('@@') and cur is not None:
-                  hunk = ([], []); cur['hunks'].append(hunk)
+                  hunk = []; cur['hunks'].append(hunk)
               elif hunk is not None:
-                  if ln.startswith('+'):
-                      hunk[1].append(ln[1:])
-                  elif ln.startswith('-'):
-                      hunk[0].append(ln[1:])
-                  elif ln.startswith(' '):
-                      hunk[0].append(ln[1:]); hunk[1].append(ln[1:])
+                  if ln[:1] in ('+', '-', ' '):
+                      hunk.append((ln[0], ln[1:]))
                   elif ln == '':
-                      hunk[0].append(''); hunk[1].append('')
+                      hunk.append((' ', ''))
+          def seq(items, side):
+              return [t for tag, t in items if tag == ' ' or tag == side]
+          def find(data, old, start):
+              for s in range(start, len(data) - len(old) + 1):
+                  if [x.rstrip() for x in data[s:s+len(old)]] == [x.rstrip() for x in old]:
+                      return s
+              return -1
           for f in files:
               p = pathlib.Path(f['path']); print('FILE', p)
               if not p.exists():
                   p.parent.mkdir(parents=True, exist_ok=True)
                   out = []
-                  for old, new in f['hunks']:
-                      out += new
+                  for items in f['hunks']:
+                      out += seq(items, '+')
                   p.write_text('\n'.join(out) + '\n'); continue
               data = p.read_text().splitlines(); cursor = 0
-              for old, new in f['hunks']:
-                  found = -1
-                  for start in range(cursor, len(data) - len(old) + 1):
-                      if [x.rstrip() for x in data[start:start+len(old)]] == [x.rstrip() for x in old]:
-                          found = start; break
-                  if found < 0:
-                      print('NAO ACHOU', p, old[:3]); sys.exit(1)
-                  data[found:found+len(old)] = new
-                  cursor = found + len(new); print(' hunk ok em', found + 1)
+              for items in f['hunks']:
+                  done = False
+                  for fuzz in range(0, 8):
+                      it = list(items)
+                      for _ in range(fuzz):
+                          if it and it[0][0] == ' ':
+                              it = it[1:]
+                      for _ in range(fuzz):
+                          if it and it[-1][0] == ' ':
+                              it = it[:-1]
+                      old = seq(it, '-'); new = seq(it, '+')
+                      if not old:
+                          continue
+                      found = find(data, old, cursor)
+                      if found < 0:
+                          found = find(data, old, 0)
+                      if found >= 0:
+                          data[found:found+len(old)] = new
+                          cursor = found + len(new)
+                          print(' hunk ok em', found + 1, 'fuzz', fuzz)
+                          done = True; break
+                  if not done:
+                      old = seq(items, '-')
+                      print('NAO ACHOU', p, old[:4])
+                      alvo = old[0].strip() if old else ''
+                      for i, x in enumerate(data):
+                          if alvo and alvo[:40] in x:
+                              print(' candidato', i + 1, repr(x))
+                      sys.exit(1)
               p.write_text('\n'.join(data) + '\n')
           print('PATCH OK')
           PY
