@@ -1,0 +1,39 @@
+name: apply-toolcall
+on:
+  push:
+    branches: [hefesto/toolcall-historico]
+    paths: [patch-toolcall-historico.diff, .github/workflows/apply-toolcall.yml]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: hefesto/toolcall-historico
+          fetch-depth: 0
+      - name: Apply toolcall historico d80f4271
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge --no-edit origin/main
+          git apply --stat patch-toolcall-historico.diff
+          if git apply --check patch-toolcall-historico.diff; then git apply patch-toolcall-historico.diff; else patch -p1 --fuzz=3 --no-backup-if-mismatch < patch-toolcall-historico.diff; fi
+          if find . -name '*.rej' | grep .; then echo REJEICOES; exit 1; fi
+          ls -l agentes/zeus_toolcall.py tests/test_zeus_toolcall.py WIRING-zeus_app_servidor.md
+          echo arquivos alterados:
+          git status --short
+          if git status --short | grep -E '(^| )app\.py$'; then echo APP_PY_TOCADO; exit 1; fi
+          echo wiring no servidor:
+          grep -nE 'toolcall|llm_fn|executores' agentes/zeus_app_servidor.py || echo SEM_WIRING_AINDA
+          python3 -m py_compile agentes/zeus_toolcall.py agentes/zeus_app_servidor.py
+          pip install -q pytest
+          python3 -m pytest tests/test_zeus_toolcall.py tests/test_zeus_v108_conversa_deterministica.py tests/test_zeus_persona_20.py -q
+          rm patch-toolcall-historico.diff .github/workflows/apply-toolcall.yml
+          git add -A
+          git status --short
+          git commit -m "toolcall: function calling+historico Hefesto d80f4271"
+          git push origin HEAD:hefesto/toolcall-historico
