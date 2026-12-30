@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-081718-0134",
+  "criado_em": "2026-12-30T08:17:18-03:00",
+  "criado_ts": 1798629438.6389108,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ETHUSDT #198 1798629438",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ETHUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ETHUSDT (armar plano na zona atual): SELL FOGOUSDT preco_demo 0.00124 zona 0.0011976-0.0012024 dist +3.13% | SELL TRADOORUSDT preco_demo 0.",
+  "dados": {
+    "preco": null,
+    "simbolo": "ETHUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ETHUSDT (armar plano na zona atual): SELL FOGOUSDT preco_demo 0.00124 zona 0.0011976-0.0012024 dist +3.13% | SELL TRADOORUSDT preco_demo 0.654 zona 0.646305-0.648895 dist +0.79%",
+    "job_id": "PLANO-ETHUSDT-1798629419",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798629438,
+    "seq": 198
+  },
+  "chave_decisao": "dedupe:nao_execucao:ETHUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
