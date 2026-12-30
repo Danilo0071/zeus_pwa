@@ -5077,3 +5077,38 @@ def iniciar(spotify_comando=None, porta=None, token=None):
     threading.Thread(target=_rodadas_loop, daemon=True, name="zeus-rodadas-internas").start()
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
     return srv
+
+# --- aprendizado de procedimento + ferramentas internas sem LLM ---
+try:
+    from agentes.zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_llm as _proc_llm, metricas as _proc_metricas
+    from agentes.zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
+except Exception:
+    from zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_llm as _proc_llm, metricas as _proc_metricas
+    from zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
+_entender_original_proc = entender_e_executar
+def entender_e_executar(*args, **kwargs):
+    texto = args[0] if args else kwargs.get("texto", "")
+    contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
+    try:
+        interna = _ferramenta_interna(texto, globals(), contexto)
+    except Exception:
+        interna = None
+    if interna:
+        print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
+        return interna
+    try:
+        cache = _proc_buscar(texto)
+    except Exception:
+        cache = None
+    if cache:
+        return cache
+    _proc_llm()
+    r = _entender_original_proc(*args, **kwargs)
+    try:
+        resp = r.get("resposta") if isinstance(r, dict) else str(r)
+        fonte = (r.get("fonte") or r.get("acao") or "conversa") if isinstance(r, dict) else "conversa"
+        if resp and fonte not in ("procedimento_cache", "ferramenta_interna"):
+            _proc_registrar(texto, resp, ferramenta=str(fonte), passos=[str(fonte)], parametros={"texto": str(texto)[:200]})
+    except Exception:
+        pass
+    return r
