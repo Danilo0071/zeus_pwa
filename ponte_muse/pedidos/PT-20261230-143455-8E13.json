@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-143455-8E13",
+  "criado_em": "2026-12-30T14:34:55-03:00",
+  "criado_ts": 1798652095.2915819,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ESPORTSUSDT #17 1798652095",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ESPORTSUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ESPORTSUSDT (armar plano na zona atual): SELL DIAUSDT preco_demo 0.1454 zona 0.145409-0.145991 dist +0.01%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ESPORTSUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ESPORTSUSDT (armar plano na zona atual): SELL DIAUSDT preco_demo 0.1454 zona 0.145409-0.145991 dist +0.01%",
+    "job_id": "PLANO-ESPORTSUSDT-1798652074",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798652095,
+    "seq": 17
+  },
+  "chave_decisao": "dedupe:nao_execucao:ESPORTSUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
