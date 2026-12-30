@@ -479,7 +479,7 @@
        antes de parar a leitura. Quem insiste e a rodada do pedaco. */
     var prom=tentativa().catch(function(e){
       if(e&&e.status===403)throw e;
-      return new Promise(function(res){setTimeout(res,800);}).then(tentativa);
+      return new Promise(function(res){setTimeout(res,prioridade?150:800);}).then(tentativa); /* v105 retry prioritario sem espera */
     }).then(function(b){
       var chaves=Object.keys(cacheTts);
       if(chaves.length>40)chaves.slice(0,chaves.length-40).forEach(function(k){delete cacheTts[k];});
@@ -489,6 +489,8 @@
     return prom;
   }
   window.__zeusFixBaixarTts=baixarTtsGlobal;
+  /* v105 aquece Edge/cache ao abrir: 1a fala nao paga conexao fria */
+  setTimeout(function(){try{if(pareado())baixarTtsGlobal('Já te respondo.',false,true).catch(function(){});}catch(e){}},1200);
   function falandoAudivel(){
     var a=document.getElementById('vozPlayer');
     if(a&&!a.paused&&!a.ended&&a.currentTime>0)return true;
@@ -737,11 +739,11 @@
       /* v72 atraso na fala (Danilo 14:27): 1o pedaco <=44 chars
          sintetiza e volta rapido (era 60); resto <=90 (era 110),
          cada um sintetiza em menos tempo que o anterior toca. */
-      var lim65=pedacos.length===0?28:(pedacos.length===1?60:80); /* v86 restaura v75 aprovado: 1o <=28 sai rapido */ /* v75 1o <=28 sai rapido, 2o <=60, resto <=80 sintetiza dentro do tempo que o anterior toca */
+      var lim65=pedacos.length===0?16: /* v105 primeiro som: 1o pedaco curto sintetiza ja */(pedacos.length===1?60:80); /* v86 restaura v75 aprovado: 1o <=28 sai rapido */ /* v75 1o <=28 sai rapido, 2o <=60, resto <=80 sintetiza dentro do tempo que o anterior toca */
       while(f.length>lim65){
         var corte=f.lastIndexOf(', ',lim65-2); /* v86 garante pedaco <=lim65 com a virgula */
-        if(corte<18)corte=f.lastIndexOf(' ',lim65-2);
-        if(corte<18)corte=lim65-2;
+        if(corte<8)corte=f.lastIndexOf(' ',lim65-2);
+        if(corte<8)corte=lim65-2;
         var ped76=f.slice(0,corte+1).trim(); if(!/[,;:]$/.test(ped76))ped76+=','; pedacos.push(ped76); f=f.slice(corte+1).trim(); /* v76 pausa no corte: prosodia de gente, nao leitura corrida */
         lim65=pedacos.length===1?60:80;
       }
