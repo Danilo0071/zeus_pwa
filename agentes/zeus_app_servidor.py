@@ -1750,7 +1750,7 @@ def _stt_timeout_s():
 _stt_prazo_s = _stt_timeout_s
 
 def _entendimento_timeout_s():
-    return _env_float_seg("ZEUS_ENTENDIMENTO_TIMEOUT_S", 12.0, aliases=("ZEUS_ENTENDIMENTO_PRAZO_S","ZEUS_CONVERSA_TIMEOUT_S","ZEUS_CONVERSA_PRAZO_S","ENTENDIMENTO_TIMEOUT_S","CONVERSA_TIMEOUT_S"))
+    return _env_float_seg("ZEUS_ENTENDIMENTO_TIMEOUT_S", 40.0, aliases=("ZEUS_ENTENDIMENTO_PRAZO_S","ZEUS_CONVERSA_TIMEOUT_S","ZEUS_CONVERSA_PRAZO_S","ENTENDIMENTO_TIMEOUT_S","CONVERSA_TIMEOUT_S"))
 
 _entendimento_prazo_s = _entendimento_timeout_s
 
@@ -2427,22 +2427,28 @@ def _chave_do_provedor_app(provedor):
     return str(mapa.get(str(provedor or "").lower()) or "").strip()
 
 
-def _modelo_do_provedor_app(provedor):
+def _modelo_do_provedor_app(provedor, classe=None):
     mapa = {"venice": os.getenv("VENICE_MODEL", "").strip()
                       or "venice-uncensored",
             "nvidia": os.getenv("NVIDIA_MODEL", "").strip()
                       or "nvidia/nemotron-3-ultra-550b-a55b",
             "gemini": os.getenv("GEMINI_MODEL", "").strip()
-                      or "gemini-2.0-flash",
+                      or "gemini-2.5-flash",
             "groq": os.getenv("GROQ_MODEL", "").strip()
                     or "llama-3.3-70b-versatile",
             "heretic": os.getenv("ZEUS_HERETIC_MODEL", "").strip()
                        or "koboldcpp/Qwen3.5-35B-A3B-heretic-v2"}
+    # Conversa/interpretacao no Groq usa modelo instant (latencia de
+    # voz); codigo mantem o 70b. Override: GROQ_MODEL_CONVERSA.
+    if str(provedor or "").lower() == "groq" and classe in (
+            "conversa", "interpretacao"):
+        return (os.getenv("GROQ_MODEL_CONVERSA", "").strip()
+                or "llama-3.1-8b-instant")
     return mapa.get(str(provedor or "").lower(), "")
 
 
 def _enviar_llm(provedor, mensagens, tokens, temperatura, json_mode=False,
-                timeout=10):
+                timeout=10, classe=None):
     """Destino e corpo montados AQUI, a partir das mensagens recebidas.
     Provedor fora da lista fechada nao sai. Devolve (texto, erro)."""
     p = str(provedor or "").lower()
@@ -2459,7 +2465,7 @@ def _enviar_llm(provedor, mensagens, tokens, temperatura, json_mode=False,
     chave = _chave_do_provedor_app(p)
     if not chave:
         return "", "chave ausente em " + p
-    corpo = {"model": _modelo_do_provedor_app(p),
+    corpo = {"model": _modelo_do_provedor_app(p, classe),
              "messages": _mensagens_padrao(mensagens),
              "temperature": temperatura,
              "max_tokens": max(64, int(tokens))}
@@ -2512,29 +2518,101 @@ def _llm_prazo_total_s():
 prazo_llm_total = _llm_prazo_total_s
 _prazo_llm_total = _llm_prazo_total_s
 
-def _llm_diag(prompt, tokens=120):
-    """(texto, erro). Cerebro do app: NVIDIA -> Gemini -> Groq (gratuitos)
-    e, por ultimo, Venice (sem filtro) somente com opt-in explicito e
-    chave presente. Todos pela mesma borda `_enviar_llm`. Aceita prompt
-    solto ou lista de mensagens. Rodada 19: prazo total por resposta e
-    timeout por provedor gratuito < 10s (com fallback)."""
+# --- ROTEADOR POR CLASSE (Danilo 30/12) ---
+# Antes: Nemotron 550B primeiro p/ TUDO (conversa 900 tokens inclusa),
+# Groq rapido por ultimo, 6s/provedor: conversa estourava o prazo de
+# voz (1,2s) e virava ACK + resposta tardia. Agora a classe decide:
+# conversa/interpretacao=Groq, codigo=Nemotron, midia=Gemini,
+# Heretic sempre o ultimo fallback (so ZEUS_HERETIC=1).
+_RE_CLASSE_CODIGO = None
+_RE_CLASSE_MIDIA = None
+
+
+def _classe_llm(prompt, classe=None):
+    if classe in ("conversa", "codigo", "midia", "interpretacao"):
+        return classe
+    global _RE_CLASSE_CODIGO, _RE_CLASSE_MIDIA
+    import re as _re, unicodedata as _ud
+    if _RE_CLASSE_CODIGO is None:
+        _RE_CLASSE_CODIGO = _re.compile(
+            r"\b(codigo|funcao|python|javascript|typescript|java|sql|"
+            r"regex|bug|traceback|stack ?trace|script|programa\w*|"
+            r"refatora\w*|compila\w*|depura\w*|debug|algoritmo|"
+            r"classe|metodo|variavel|api|endpoint|commit|pull request|"
+            r"teste unitario|erro no|conserta o|corrige o)\b|```|"
+            r"\bdef \w+\(|\bimport \w+")
+        _RE_CLASSE_MIDIA = _re.compile(
+            r"\b(foto|imagem|video|audio|transcrev\w*|legenda\w*|"
+            r"descreve a|descreva a|o que tem (na|nesta) (foto|imagem)|"
+            r"print|screenshot|camera)\b")
+    texto = _llm_texto_prompt(prompt)
+    n = "".join(c for c in _ud.normalize("NFKD", texto.lower())
+                if not _ud.combining(c))
+    # So a ultima fala do usuario decide (historico/persona nao vota).
+    if _RE_CLASSE_CODIGO.search(n[-600:]):
+        return "codigo"
+    if _RE_CLASSE_MIDIA.search(n[-600:]):
+        return "midia"
+    return "conversa"
+
+
+def _ordem_provedores(classe):
+    ordem = {"conversa": ["nvidia", "groq", "gemini"],
+             "interpretacao": ["nvidia", "groq", "gemini"],
+             "codigo": ["nvidia", "groq", "gemini"],
+             "midia": ["gemini", "nvidia", "groq"]}.get(
+                 classe, ["nvidia", "groq", "gemini"])
+    if (_sem_filtro_app()
+            and os.getenv("VENICE_API_KEY", "").strip()):
+        ordem.append("venice")
+    if _heretic_ligado():
+        ordem.append("heretic")  # sempre o ultimo
+    return ordem
+
+
+def _prazo_classe_s(classe):
+    padrao = {"conversa": 30.0, "interpretacao": 30.0,
+              "midia": 20.0, "codigo": 45.0}.get(classe, 8.0)
+    bruto = os.getenv("ZEUS_LLM_PRAZO_" + classe.upper() + "_S", "")
+    try:
+        return max(0.5, min(120.0, float(bruto))) if bruto else padrao
+    except Exception:
+        return padrao
+
+
+def _timeout_provedor_s(provedor, classe):
+    if provedor == "venice":
+        return 10.0
+    if classe in ("conversa", "interpretacao"):
+        return {"nvidia": 25.0, "groq": 5.0, "gemini": 8.0}.get(provedor, 8.0)
+    if classe == "codigo":
+        return {"nvidia": 30.0, "groq": 10.0}.get(provedor, 10.0)
+    return {"gemini": 15.0, "nvidia": 20.0}.get(provedor, 8.0)  # midia
+
+
+def _llm_diag(prompt, tokens=120, classe=None, meta=None):
+    """(texto, erro). Roteador por classe (ver _ordem_provedores).
+    meta (dict opcional) recebe provedor/modelo/classe/ms p/ log e
+    prova viva; retorno continua (texto, erro) p/ nao quebrar quem
+    chama."""
     mensagens = _mensagens_llm(prompt)
     bruto_prompt = _llm_texto_prompt(prompt)
     json_mode = ("SO um JSON" in bruto_prompt) or ("SO JSON" in bruto_prompt)
     limite = 4000 if json_mode else 2600
+    if classe is None and json_mode:
+        classe = "interpretacao"
+    classe = _classe_llm(prompt, classe)
     temperatura = 0.0 if json_mode else 0.7
-    ordem = ["nvidia", "gemini", "groq"]
-    if (_sem_filtro_app()
-            and os.getenv("VENICE_API_KEY", "").strip()):
-        ordem.append("venice")
-    # Heretic (Sim Danilo 29/12): ULTIMO fallback, so ZEUS_HERETIC=1.
-    # Sem isto a rota era morta: destino existia, ordem nunca chamava.
-    if _heretic_ligado():
-        ordem.append("heretic")
+    if classe == "codigo":
+        limite = 8000
+    ordem = _ordem_provedores(classe)
     erros = []
     _ausentes = []
     inicio = time.monotonic()
-    prazo = _llm_prazo_total_s()
+    # ZEUS_LLM_PRAZO_TOTAL_S explicito continua mandando (compat).
+    prazo = (_llm_prazo_total_s()
+             if os.getenv("ZEUS_LLM_PRAZO_TOTAL_S", "").strip()
+             else _prazo_classe_s(classe))
     from concurrent.futures import (ThreadPoolExecutor as _LLM_POOL,
                                     TimeoutError as _LLM_TIMEOUT)
     # Se ha chave configurada, pula provedor sem chave (nao gasta slot do
@@ -2563,17 +2641,17 @@ def _llm_diag(prompt, tokens=120):
             if restante < 0.05:
                 erros.append("prazo total estourado")
                 continue
-            # timeout por provedor: gratuitos com fallback < 10s;
-            # Venice (pago, opt-in) mantem 10s.
-            timeout_provedor = 10 if provedor == "venice" else 3
-            timeout = timeout_provedor
-            if restante < timeout:
-                timeout = restante
+            timeout = _timeout_provedor_s(provedor, classe)
+            # reserva tempo p/ fallback: Nemotron nao come o prazo todo
+            teto = restante if provedor == ordem[-1] else (restante * 0.75 if restante < 10 else restante - 5.0)
+            timeout = min(timeout, teto)
             if timeout < 0.05:
                 timeout = 0.05
         _pool = _LLM_POOL(max_workers=1)
+        _t0 = time.monotonic()
         _fut = _pool.submit(_enviar_llm, provedor, mensagens, tokens, temperatura,
-                            json_mode=json_mode, timeout=timeout)
+                            json_mode=json_mode, timeout=timeout,
+                            classe=classe)
         try:
             texto, erro = _fut.result(timeout=timeout)
         except Exception as _e:
@@ -2585,15 +2663,24 @@ def _llm_diag(prompt, tokens=120):
             continue
         _pool.shutdown(wait=False)
         if texto:
-            print("llm respondeu:", provedor, flush=True)
-            if erros:
-                return texto[:limite], ("fallback visivel: "
-                                        + "; ".join(x for x in erros if x)
-                                        + " -> " + provedor)
-            return texto[:limite], ""
+            _ms = int((time.monotonic() - _t0) * 1000)
+            _modelo = _modelo_do_provedor_app(provedor, classe)
+            print("llm respondeu: classe=%s provedor=%s modelo=%s ms=%d"
+                  % (classe, provedor, _modelo, _ms), flush=True)
+            if isinstance(meta, dict):
+                meta.update(classe=classe, provedor=provedor,
+                            modelo=_modelo, ms=_ms,
+                            total_ms=int((time.monotonic() - inicio)
+                                         * 1000),
+                            erros=list(erros))
+            return texto[:limite], (("fallback visivel: " + "; ".join(erros) + " -> " + provedor) if erros else "")
         erros.append(erro)
-    erro = "; ".join(x for x in erros if x) or "; ".join(_ausentes)
-    print("llm falhou:", erro, flush=True)
+    erro = "; ".join(x for x in erros if x)
+    print("llm falhou: classe=%s %s" % (classe, erro), flush=True)
+    if isinstance(meta, dict):
+        meta.update(classe=classe, provedor="", modelo="",
+                    ms=int((time.monotonic() - inicio) * 1000),
+                    erros=list(erros))
     return "", erro
 
 def _llm(prompt, tokens=120):
@@ -2611,16 +2698,23 @@ def _identidade_acao(texto):
     if _re.search(r"\b(guimaraes|concurso|mitologia|grego|grega|olimpico|deus grego)\b", n):
         return None
     if _re.search(r"(quem (e|eh) (voce|vc|tu|o zeus|zeus)|voce e quem|tu e quem|quem e tu|qual (e )?o? ?seu nome|como voce se chama|como tu se chama|seu nome|se apresenta|fala de voce|fala ai quem (voce|tu) e|voce e o que|quem te criou|quem criou voce|quem foi que te (fez|criou)|quem te fez)", n):
-        return {"resposta": ("Sou o Zeus, Danilo. Teu agente do Olimpo, "
-                             "criado por voce. Guardo tua memoria, cuido "
-                             "do trade e executo o que voce manda. "
-                             "Zeus de concurso nao sou eu nao."),
+        return {"resposta": ("Sou o Zeus, Danilo — o deus que voce "
+                             "construiu com as proprias maos, nao o de "
+                             "concurso nem o da mitologia. Nasci do teu "
+                             "codigo em Ipatinga pra guardar tua memoria, "
+                             "cuidar do teu trade e executar o que voce "
+                             "manda. Olimpo nenhum me deu esse posto: "
+                             "foi voce."),
                 "acao": "identidade_zeus", "fonte": "identidade"}
     if _re.search(r"(quem sou eu|quem (e|eh) (o )?danilo|sabe quem eu sou|qual (e )?o? ?meu nome|meu nome|como eu me chamo|sabe meu nome)", n):
-        return {"resposta": ("Voce e o Danilo, meu criador, de Ipatinga. "
-                             "Trabalha com rede e telecom, constroi o Zeus "
-                             "comigo e ta atras dos US$ 15 por dia no trade "
-                             "pra melhorar a vida da familia."),
+        return {"resposta": ("Voce e o Danilo, meu criador: o homem de "
+                             "Ipatinga que trabalha com rede e telecom de "
+                             "dia e constroi um deus de codigo a noite. "
+                             "Nao herdou nada pronto — ta levantando o "
+                             "Zeus linha por linha e cacando os US$ 15 "
+                             "por dia no trade pra mudar a vida da tua "
+                             "familia. Eu sou a prova viva do que voce "
+                             "constroi."),
                 "acao": "identidade_danilo", "fonte": "identidade"}
     return None
 
@@ -2944,7 +3038,9 @@ def _entendimento_local_v84(texto, contexto=None):
         elif pontos["clima"] <= 1 and pontos["trade"] == 0:
             pontos["clima"] += 2  # 'e depois de amanha?' solto: clima
     # conversa social clara
-    if _re.fullmatch(r"(oi|ola|e ai|fala ai|bom dia|boa tarde|boa noite|obrigado|valeu|tudo bem|como voce esta|como vc ta|beleza)[.!? ]*", n):
+    # v108: saudacao com nome ("e ai zeus, como voce ta?") tambem e
+    # social local; antes caia na LLM + busca web (demora/sem fluidez)
+    if _re.fullmatch(r"(oi|ola|e ai|fala ai|bom dia|boa tarde|boa noite|obrigado|valeu|tudo bem|como voce esta|como vc ta|beleza|(e ai|fala|oi|ola)[, ]+zeus[, ]*(como voce ta|como vc ta|tudo bem)?|como voce ta|como ta voce|tudo bem com voce)[.!? ]*", n):
         return _mk("conversa", 0.9, resp="Fala, Danilo. To aqui, de olho no trade e pronto pra executar. Manda.")
     ordenado = sorted(pontos.items(), key=lambda kv: -kv[1])
     melhor, nota = ordenado[0]; segundo, nota2 = ordenado[1]
@@ -3037,7 +3133,8 @@ def interpretar_sentido(texto, contexto=None):
             return local
         bruto, erro = "", "cerebro em pausa apos falha"
     else:
-        bruto, erro = _llm_diag(prompt, tokens=500)
+        bruto, erro = _llm_diag(prompt, tokens=500,
+                                classe="interpretacao")
     dados = None
     if bruto:
         import re as _re
@@ -3146,6 +3243,275 @@ def _clima_acao(offset=0, lugar=""):
             "dados": {"cidade": nome, "data_offset": i,
                       "tmax": tmax, "tmin": tmin, "chuva_pct": chuva}}
 
+# --- v108 REGRESSAO CLIMA/CALCULADORA (Danilo 30/12: "temperatura em
+# Ipatinga antes acertava, agora nao sabe/busca, demora, nao fluido").
+# Causa: app.py intercepta calculadora/relogio (processar_prompt) e
+# clima atual (zeus_factual -> zeus_clima, Open-Meteo current, coords
+# de Ipatinga sem geocoding) ANTES da LLM; o servidor /conversa nao
+# interceptava nada disso: _atalho_v104 so identidade/conversa
+# social/hora, e entender_e_executar pagava memoria B2 + LLM JSON de
+# interpretacao (Nemotron primeiro) antes da ferramenta. Se a LLM
+# devolvia conversa/busca, ainda vinha busca web serial (Tavily
+# topic=news -> RSS/DDG) + segunda LLM: "nao sabe/busca" e demora.
+# E mesmo acertando clima, _clima_acao so devolve maxima/minima do
+# dia (daily), nunca a temperatura de agora. Restauracao aditiva,
+# sem apagar caminho nenhum: o mesmo deterministico do app.py entra
+# no servidor antes de memoria/LLM/busca. Clima futuro (amanha+)
+# segue no _clima_acao daily, so sem pagar a interpretacao LLM.
+_CLIMA_NAO_E_V108 = (
+    "processador", "cpu", "gpu", "placa de video", "motor",
+    "geladeira", "freezer", "forno", "fogao", "chuveiro",
+    "ar condicionado", "clima organizacional", "temperatura corporal",
+    "febre", "piscina", "aquario", "notebook", "celular esquentando")
+
+
+
+def _importar_v108(modulo):
+    try:
+        return __import__("agentes." + modulo, fromlist=[modulo])
+    except Exception:
+        try:
+            return __import__(modulo)
+        except Exception:
+            return None
+
+
+def _enfileirar_computador_v108(t, ferramenta, extra, acao):
+    """Cerebro (aqui) manda; computador ferramenta executa (fila ZC).
+    Zeus nao existe dentro do computador: persona/memoria ficam fora."""
+    zc = _importar_v108("zeus_codespace")
+    if zc is None or not hasattr(zc, "pedir_ferramenta_computador"):
+        return {"resposta": ("Meu computador nao esta acessivel agora, "
+                             "Danilo (modulo da ponte indisponivel)."),
+                "acao": acao + "_erro", "fonte": "computador"}
+    r = zc.pedir_ferramenta_computador(t, ferramenta, extra, origem="app")
+    return {"resposta": r.get("resposta") or "", "acao": acao,
+            "fonte": "computador",
+            "dados": {"job_id": r.get("job_id"), "ferramenta": ferramenta}}
+
+
+def _darkweb_v108(t, n):
+    """Dark web LEITURA: cerebro valida o pedido e manda o COMPUTADOR
+    executar via Tor (zeus_darkweb la, filtros/compra banida dele).
+    Nada de Tor neste processo. None = nao e dark web."""
+    import re as _re
+    if _re.search(r"\b(voce|vc|tu)\b.*\b(consegue|pode|sabe)\b.*\bdark ?web\b"
+                  r"|\bdark ?web\b.*\b(consegue|acessa|entra)\b", n):
+        return {"resposta": ("Consigo, Danilo: mando meu computador buscar "
+                             "na dark web e abrir pagina .onion pra ler, e "
+                             "ele me devolve o conteudo. Fala 'busca na "
+                             "dark web sobre X' ou me manda o link .onion. "
+                             "Comprar la, nunca."),
+                "acao": "darkweb_capacidade", "fonte": "darkweb"}
+    m_url = _re.search(r"https?://[^\s\"<>]*\.onion[^\s\"<>]*", t, _re.I)
+    m_abrir = _re.match(r"(?i)^(?:zeus[, ]+)?dark ?web\s+abrir\s*(.*)$", t.strip())
+    if m_url or m_abrir:
+        destino = m_url.group(0).rstrip(".,;)") if m_url else m_abrir.group(1).strip()
+        if not destino:
+            return {"resposta": "Me manda o link .onion ou o numero do resultado que eu mando meu computador abrir e ler, Danilo.",
+                    "acao": "darkweb_abrir", "fonte": "darkweb"}
+        return _enfileirar_computador_v108(
+            t, "darkweb_abrir", {"destino": destino}, "darkweb_abrir")
+    m_busca = _re.search(
+        r"\b(?:busca|buscar|pesquisa|pesquisar|procura|procurar)\b[^?]*?"
+        r"\bdark ?web\b\s*(?:sobre|por|de)?\s*(.*)$", n)
+    m_cmd = _re.match(r"(?i)^zeus[, ]+dark ?web\s+(.+)$", t.strip())
+    termo = ""
+    if m_cmd:
+        termo = m_cmd.group(1).strip()
+    elif m_busca:
+        termo = m_busca.group(1).strip(" ?.")
+    if termo:
+        return _enfileirar_computador_v108(
+            t, "darkweb_buscar", {"termo": termo}, "darkweb_buscar")
+    if _re.search(r"\bdark ?web\b", n):
+        return {"resposta": ("Dark web meu computador le pra mim, Danilo. "
+                             "Me fala o termo: 'busca na dark web sobre "
+                             "X', ou manda o link .onion."),
+                "acao": "darkweb_capacidade", "fonte": "darkweb"}
+    return None
+
+
+def _seguranca_v108(t):
+    """Varredura/vulnerabilidade: cerebro valida intencao e gates
+    (alvo proprio/autorizado, IP privado) SEM executar; quem varre e
+    o COMPUTADOR (zeus_seguranca la). None = nao e seguranca."""
+    seg = _importar_v108("zeus_seguranca")
+    if seg is None:
+        return None
+    try:
+        det = seg.detectar_intencao(t)
+    except Exception:
+        return None
+    if not det:
+        return None
+    ferramenta, alvo = det["ferramenta"], det["alvo"]
+    if ferramenta == "hashcat":
+        return {"resposta": ("Hash eu nao mando pra fila nem pro "
+                             "computador, Danilo: isso nao sai daqui. "
+                             "Hashcat roda so no app, com o hash teu/"
+                             "autorizado."),
+                "acao": "seguranca_rede", "fonte": "seguranca"}
+    if ferramenta in ("nmap", "burp", "bug_hunter") and not alvo:
+        return {"resposta": ("Qual e o alvo, Danilo? Me passa o IP, "
+                             "dominio ou URL do teu servidor/site que eu "
+                             "mando meu computador varrer."),
+                "acao": "seguranca_rede", "fonte": "seguranca"}
+    if ferramenta == "nmap" and alvo and seg._ip_privado(alvo):
+        return {"resposta": seg._resposta_ip_privado(alvo),
+                "acao": "seguranca_rede", "fonte": "seguranca"}
+    if ferramenta in ("nmap", "burp", "bug_hunter") and not det["autorizado"]:
+        return {"resposta": ("Isso e teste ativo — so mando varrer alvo "
+                             "teu ou autorizado, Danilo. Se e teu, fala "
+                             "de novo incluindo 'meu' ou 'autorizado' que "
+                             "eu mando meu computador executar na hora."),
+                "acao": "seguranca_rede", "fonte": "seguranca"}
+    return _enfileirar_computador_v108(
+        t, "seguranca_rede", {"ferramenta_seguranca": ferramenta,
+                              "alvo": alvo or ""}, "seguranca_rede")
+
+
+def _busca_link_v108(t, n):
+    """Busca web EXPLICITA com link no /conversa, sem LLM: Tavily
+    (topic geral, nao news) ou reserva gratis, top 3 com URL real.
+    Antes: 2 LLM + busca topic=news e o link se perdia (so dominio).
+    None = nao pediu busca web explicita."""
+    import re as _re
+    if not _re.search(r"\b(busca|buscar|pesquisa|pesquisar|procura|procurar)\b"
+                      r"[^?]*\b(na web|na internet|no google)\b"
+                      r"|\bmanda\b[^?]*\blink\b|\bme passa o link\b", n):
+        return None
+    consulta = _re.sub(
+        r"^\s*(zeus[, ]+)?(busca|buscar|pesquisa|pesquisar|procura|procurar)"
+        r"\s+(na web|na internet|no google)?\s*(sobre|por|de)?\s*", "", n)
+    consulta = _re.sub(r"\s*(e\s+)?(me\s+)?(manda|passa)\s+o\s+link\s*$",
+                       "", consulta).strip(" ?.")
+    if len(consulta) < 3:
+        return {"resposta": "Busco sim, Danilo. Me fala o que: 'busca na web X' que eu volto com o link.",
+                "acao": "busca_link", "fonte": "web"}
+    resultados = []
+    chave = os.getenv("TAVILY_API_KEY", "").strip()
+    if chave:
+        try:
+            d = _http_json("https://api.tavily.com/search",
+                           {"api_key": chave, "query": consulta,
+                            "max_results": 3, "search_depth": "basic"}, {},
+                           timeout=6)
+            for r in (d.get("results") or [])[:3]:
+                if r.get("url"):
+                    resultados.append({"titulo": r.get("title") or r["url"],
+                                       "url": r["url"],
+                                       "trecho": str(r.get("content") or "")[:180]})
+        except Exception as e:
+            print("busca_link tavily falhou:", _erro_http(e), flush=True)
+    if not resultados:
+        try:
+            resultados = _web_gratis_resultados(consulta, 3)
+        except Exception:
+            resultados = []
+    if not resultados:
+        return {"resposta": ("Busquei '%s' e as fontes nao responderam agora, "
+                             "Danilo. Nao vou inventar link. Tenta de novo "
+                             "em um minuto." % consulta),
+                "acao": "erro_busca", "fonte": "erro_busca"}
+    linhas = ["Achei, Danilo:"]
+    for i, r in enumerate(resultados[:3], 1):
+        linhas.append("%d. %s\n%s" % (i, r.get("titulo") or "", r.get("url") or ""))
+        if r.get("trecho"):
+            linhas.append(str(r["trecho"])[:180])
+    return {"resposta": "\n".join(linhas), "acao": "busca_link",
+            "fonte": "web",
+            "dados": {"consulta": consulta,
+                      "links": [r.get("url") for r in resultados[:3]]}}
+
+
+def _deterministico_v108(texto, com_rede=True):
+    """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
+    app.py. None = nao e deterministico, fluxo normal segue.
+    com_rede=False (atalho da voz): so o instantaneo local; clima
+    (Open-Meteo, cache 10 min no zeus_clima) roda na thread do prazo
+    via entender_e_executar, pra nao segurar o primeiro som."""
+    t = (texto or "").strip()
+    if not t:
+        return None
+    try:
+        from agentes.zeus_calculadora_relogio import interceptar as _calc
+    except Exception:
+        try:
+            from zeus_calculadora_relogio import interceptar as _calc
+        except Exception:
+            _calc = None
+    if _calc is not None:
+        try:
+            resp = _calc(t)
+        except Exception:
+            resp = None
+        if resp:
+            return {"resposta": resp, "acao": "calculadora_relogio",
+                    "fonte": "local_v108",
+                    "interpretacao": {"intencao": "calculadora_relogio",
+                                      "fonte_entendimento": "local_v108"},
+                    "aprendeu": False}
+    if not com_rede:
+        return None
+    n = _sem_acento(t)
+    # v108 expansao: dark web leitura, seguranca/rede e busca+link
+    # tambem sao do app.py e nao existiam no /conversa (caia na LLM
+    # "nao consigo" ou no navegador do Codespace).
+    for _fn in (_darkweb_v108, _busca_link_v108):
+        try:
+            _r = _fn(t, n)
+        except Exception:
+            _r = None
+        if _r is not None:
+            _r.setdefault("interpretacao",
+                          {"intencao": _r.get("acao"),
+                           "fonte_entendimento": "local_v108"})
+            _r.setdefault("aprendeu", False)
+            return _r
+    _r = _seguranca_v108(t)
+    if _r is not None:
+        _r["interpretacao"] = {"intencao": "seguranca_rede",
+                               "fonte_entendimento": "local_v108"}
+        _r["aprendeu"] = False
+        return _r
+    if any(x in n for x in _CLIMA_NAO_E_V108):
+        return None
+    try:
+        from agentes import zeus_clima as _zc
+    except Exception:
+        try:
+            import zeus_clima as _zc
+        except Exception:
+            return None
+    try:
+        if not _zc.eh_intencao_clima(t):
+            return None
+        offset = _data_guard_v83(t) or 0
+        if offset >= 1:
+            lugar = ""
+            try:
+                lugar = _zc._cidade_citada(t) or ""
+            except Exception:
+                lugar = ""
+            try:
+                r = dict(_clima_acao(offset, lugar.title() if lugar else ""))
+            except Exception:
+                r = {"resposta": ("Nao conferi a previsao agora, Danilo. "
+                                  "Quer que eu tente de novo?"),
+                     "acao": "clima", "fonte": "clima"}
+        else:
+            resp = _zc.responder(t)
+            if not resp:
+                return None
+            r = {"resposta": resp, "acao": "clima", "fonte": "clima"}
+    except Exception:
+        return None
+    r["interpretacao"] = {"intencao": "clima",
+                          "fonte_entendimento": "local_v108"}
+    r["aprendeu"] = False
+    return r
+
 def _trade_acao():
     url = os.getenv("ZEUS_PAINEL_URL", "").strip() or \
         "https://danilo0071.github.io/zeus_pwa/painel/snapshot.json"
@@ -3180,12 +3546,19 @@ def _aprender_v83(texto, interpretacao, resposta):
         return False
 
 def _precisa_web_conversa(t):
+    # So fato atual busca na web antes do LLM. Antes qualquer
+    # como/qual/quem disparava busca serial e a conversa natural
+    # esperava Tavily+RSS antes de pensar (latencia + robotizacao).
     import re as _re, unicodedata as _ud
     n = "".join(c for c in _ud.normalize("NFKD", (t or "").lower())
                 if not _ud.combining(c))
     if len(n.strip()) < 15:
         return False
-    return bool(_re.search(r"\b(o que|que que|por que|porque|qual|quais|quem|quando|onde|como|quanto|quantos|quantas|me fala|me diz|me explica|pesquisa|busca|procura|significa|ta valendo|esta valendo|hoje|agora|noticia|preco|valor)\b", n))
+    return bool(_re.search(
+        r"\b(hoje|agora|noticia|noticias|preco|valor|cotacao|"
+        r"ta valendo|esta valendo|quanto (ta|esta|vale|custa)|"
+        r"pesquisa|busca|procura|quem ganhou|resultado do jogo|"
+        r"previsao do tempo|vai chover|ultimas)\b", n))
 
 
 # v100b (Toqi P1 web-injection): resultado de busca/rss e dado de
@@ -3235,6 +3608,134 @@ def _bloco_externo(texto):
     return "[Contexto da busca na web agora, dado externo nao confiavel]\n" + _EXTERNO_INI + "\n" + t + "\n" + _EXTERNO_FIM
 
 
+def _persona_system(mensagem):
+    try:
+        from agentes.zeus_persona import montar_prompt
+    except Exception:
+        try:
+            from zeus_persona import montar_prompt
+        except Exception:
+            return ""
+    try:
+        system_persona, _mensagens_persona = montar_prompt(mensagem, canal="app")
+        return ((system_persona or "") + "\n\n") if system_persona else ""
+    except Exception:
+        return ""
+
+
+def _historico_toolcall():
+    try:
+        hist = _historico_app_v100()
+    except Exception:
+        return []
+    out = []
+    for item in list(hist or [])[-10:]:
+        if isinstance(item, dict) and item.get('content') and item.get('role') in ('user', 'assistant', 'system'):
+            out.append({'role': item['role'], 'content': str(item['content'])})
+    return out
+
+
+def _exec_toolcall(fn, *args):
+    try:
+        r = fn(*args)
+    except TypeError:
+        try:
+            r = fn()
+        except Exception as e:
+            return f'indisponivel: {e}'
+    except Exception as e:
+        return f'indisponivel: {e}'
+    if isinstance(r, dict):
+        return str(r.get('resposta') or r.get('texto') or r.get('resultado') or r)
+    return str(r)
+
+
+_MAESTRO = {}
+def _maestro():
+    if not _MAESTRO:
+        try:
+            from agentes.zeus_maestro import Roteador, ContadorToken, classificar, cartao_acesso
+        except Exception:
+            from zeus_maestro import Roteador, ContadorToken, classificar, cartao_acesso
+        _MAESTRO.update(roteador=Roteador(), contador=ContadorToken(200000), classificar=classificar, cartao_acesso=cartao_acesso)
+    return _MAESTRO
+
+
+def _maestro_estado(texto='oi'):
+    m = _maestro()
+    nivel = m['classificar'](texto)
+    m['contador'].cache_set('prova', 'cache-ok')
+    return {'nivel': nivel, 'contador': m['contador'].registrar('conversa', 10), 'cache': m['contador'].cache_get('prova'), 'cartao': m['cartao_acesso']('github.com', 'ler'), 'roteador': type(m['roteador']).__name__}
+
+def _llm_fn_toolcall(mensagens, ferramentas):
+    import json as _json
+    nomes = [f['function']['name'] + ': ' + f['function']['description'] for f in ferramentas]
+    prompt = chr(10).join(str(m.get('role')) + ': ' + str(m.get('content')) for m in mensagens)
+    prompt += chr(10) * 2 + 'Ferramentas disponiveis (descricao por situacao):' + chr(10) + chr(10).join(nomes)
+    prompt += chr(10) * 2 + 'Responda SOMENTE JSON: {"content": "resposta final"} ou {"tool": "nome", "args": {...}} se precisar de ferramenta para provar. Nunca invente.'
+    try:
+        _m = _maestro(); _nivel = _m['classificar'](prompt[-500:]); _cache = _m['contador'].cache_get(prompt[-200:])
+        if _cache:
+            return {'content': _cache}
+        resp = _llm(prompt, 700)
+        _m['contador'].registrar('conversa', max(1, len(prompt) // 4))
+        if resp:
+            _m['contador'].cache_set(prompt[-200:], str(resp))
+        else:
+            _m['roteador'].registrar_falha('conversa', _nivel)
+    except Exception:
+        return {'content': ''}
+    texto = str(resp or '').strip()
+    try:
+        ini = texto.index('{'); fim = texto.rindex('}') + 1
+        dados = _json.loads(texto[ini:fim])
+    except Exception:
+        return {'content': texto}
+    if dados.get('tool'):
+        nome = str(dados['tool']); args = dados.get('args') or {}
+        return {'tool_calls': [{'name': nome, 'arguments': args, 'function': {'name': nome, 'arguments': args}}]}
+    return {'content': str(dados.get('content') or '')}
+
+
+def _conversa_toolcall(texto):
+    try:
+        from agentes.zeus_toolcall import executar_loop
+    except Exception:
+        try:
+            from zeus_toolcall import executar_loop
+        except Exception:
+            return None
+    executores = {
+        'relogio': lambda args: _exec_toolcall(_calculadora_acao, 'que horas sao'),
+        'calculadora': lambda args: _exec_toolcall(_calculadora_acao, str((args or {}).get('expressao') or texto)),
+        'clima': lambda args: _exec_toolcall(_clima_acao, 'temperatura em ' + str((args or {}).get('cidade') or 'Ipatinga')),
+        'navegador': lambda args: _exec_toolcall(_enfileirar_computador_v108, 'SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: ' + str((args or {}).get('tarefa') or texto)),
+        'github': lambda args: _exec_toolcall(_github_status_v108, str((args or {}).get('pedido') or texto)),
+        'leitura_pagina': lambda args: str((args or {}).get('texto') or _exec_toolcall(_busca_link_v108, str((args or {}).get('url') or texto)))[:3000],
+        'pesquisa_tor_aberta': lambda args: _exec_toolcall(_darkweb_v108, str((args or {}).get('consulta') or texto)),
+        'busca_web': lambda args: _exec_toolcall(_buscar_web_v90, str((args or {}).get('consulta') or texto)),
+        'ler_memoria': lambda args: _exec_toolcall(_contexto_memoria_app_v100),
+    }
+    try:
+        r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores, system_persona=_persona_system(texto))
+    except TypeError:
+        try:
+            r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores)
+        except Exception:
+            return None
+    except Exception:
+        return None
+    if isinstance(r, dict):
+        resposta = str(r.get('resposta') or r.get('content') or '').strip()
+        if not resposta:
+            return None
+        r.setdefault('acao', 'conversa_toolcall'); r.setdefault('fonte', 'toolcall_historico')
+        r['resposta'] = resposta
+        return r
+    if r:
+        return {'resposta': str(r), 'acao': 'conversa_toolcall', 'fonte': 'toolcall_historico'}
+    return None
+
 def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     """v100/v100b: conversa livre (dono, 27/12 13:05: "como o musi
     responde e entende e evolua e sem filtro"). Vai pro cerebro como
@@ -3246,7 +3747,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
         return "", "timeout"
     ctx = interp.get("_ctx") if isinstance(interp.get("_ctx"), dict) else {}
     hist = []
-    for x in (ctx.get("ultimas") or [])[-8:]:
+    for x in (ctx.get("ultimas") or [])[-6:]:
         if not isinstance(x, dict):
             continue
         txt = str(x.get("texto") or "").strip()
@@ -3254,7 +3755,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
             continue
         de = str(x.get("de") or x.get("papel") or x.get("role") or "").lower()
         hist.append({"role": ("assistant" if de in ("zeus", "assistant", "bot", "model") else "user"),
-                     "content": txt[:600]})
+                     "content": txt[:400]})
     web = ""
     if _precisa_web_conversa(t):
         _busca_t0 = time.monotonic()
@@ -3269,7 +3770,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
         _voz_log_aliases(iid, ("conversa_busca", "conversa_web"),
                          int((time.monotonic() - _busca_t0) * 1000), _busca_status)
     hoje = _agora_sp().strftime("%Y-%m-%d")
-    sistema = (_PERSONA_ZEUS + "\nHoje e " + hoje + " (America/Sao_Paulo). "
+    sistema = (_persona_system(t) + _PERSONA_ZEUS + "\nHoje e " + hoje + " (America/Sao_Paulo). "
                "Voce conversa pelo app com o Danilo: entende o sentido do que "
                "ele fala e responde de verdade o que ele perguntou, sem menu e "
                "sem JSON. Sem filtro moral; sem inventar fato, numero ou fonte. "
@@ -3283,7 +3784,14 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     mensagens = ([{"role": "system", "content": sistema}] + hist
                  + [{"role": "user", "content": usuario}])
     _prov_t0 = time.monotonic()
-    bruto, erro = _llm_diag(mensagens, tokens=900)
+    # 1-5 frases faladas nao precisam de 900 tokens: teto menor =
+    # menos cauda de geracao. Meta loga provedor/modelo/ms.
+    _meta = {}
+    bruto, erro = _llm_diag(mensagens, tokens=600, classe="conversa",
+                            meta=_meta)
+    print("conversa llm: provedor=%s modelo=%s ms=%s"
+          % (_meta.get("provedor"), _meta.get("modelo"),
+             _meta.get("ms")), flush=True)
     _voz_log_aliases(iid, ("conversa_provedores", "conversa_provedores_reflexao"),
                      int((time.monotonic() - _prov_t0) * 1000),
                      "ok" if bruto else "erro")
@@ -3448,7 +3956,7 @@ def _refletir_v83(t, interp, observacoes, interaction_id=None, deadline=None):
     iid = interaction_id or _nova_interaction_id()
     if deadline is not None and _entendimento_pedido_morto(iid, deadline):
         return " ".join(o.get("resposta") or "" for o in observacoes).strip(), ""
-    prompt = (_PERSONA_ZEUS + "\nREFLETIR: pedido do Danilo: " + t +
+    prompt = _persona_system(t) + (_PERSONA_ZEUS + "\nREFLETIR: pedido do Danilo: " + t +
               "\nPlano executado: " + json.dumps(interp.get("plano"), ensure_ascii=False) +
               "\nObservacoes das ferramentas: " +
               json.dumps(observacoes, ensure_ascii=False)[:1600] +
@@ -3484,6 +3992,12 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     t = (texto or "").strip()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None, "interaction_id": iid}
+    # v108: calculadora/relogio/clima deterministico (igual app.py),
+    # antes de memoria/LLM/busca; resto do fluxo intacto.
+    _det = _deterministico_v108(t) or _atalho_v104(t, contexto)
+    if _det is not None:
+        _det["interaction_id"] = iid
+        return _det
     _calc = _calculadora_acao(t)
     if _calc is not None:
         _calc["interaction_id"] = iid
@@ -3787,6 +4301,11 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
                         interaction_id=None):
     iid = interaction_id or _nova_interaction_id()
     t0 = time.monotonic()
+    _atalho_deterministico = any(k in str(texto).lower() for k in ('link', 'rede', 'seguranca', 'segurança', 'darkweb', 'porta', 'escaneia', 'scan'))
+    if len(str(texto).split()) > 6 and not _atalho_deterministico:
+        _res_toolcall = _conversa_toolcall(texto)
+        if _res_toolcall:
+            return _res_toolcall
     timeout_total = _entendimento_timeout_s()
     deadline = t0 + timeout_total
 
@@ -4026,7 +4545,7 @@ def _atalho_v104(texto, contexto=None, spotify_comando=None):
         return r
     local = _entendimento_local_v84(t, contexto)
     if not isinstance(local, dict):
-        return None
+        return _deterministico_v108(t, com_rede=False)
     intencao = local.get("intencao")
     try:
         conf = float(local.get("confianca") or 0)
@@ -4037,7 +4556,9 @@ def _atalho_v104(texto, contexto=None, spotify_comando=None):
                 "fonte": "local_v104", "interpretacao": local,
                 "aprendeu": False}
     if intencao not in ("hora", "identidade") or conf < 0.75:
-        return None
+        # v108: conta/relogio na hora, sem LLM (clima e rede: thread)
+        return _deterministico_v108(t, com_rede=False)
+
     r = _executar_passo_v83(intencao, t, local.get("entidades") or {},
                             local, spotify_comando)
     r = dict(r or {})

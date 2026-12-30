@@ -27,7 +27,7 @@ class TestAgentesInternos(unittest.TestCase):
         self.assertEqual(r.ordem_para("debug no bot", escolha_manual="groq")[1][0], "nvidia")
 
     def test_pendurado_nao_trava(self):
-        def enviar(prov, timeout):
+        def enviar(prov, timeout, classe=None):
             if prov == "nvidia":
                 time.sleep(5)
             return ("ok-" + prov, "")
@@ -39,7 +39,7 @@ class TestAgentesInternos(unittest.TestCase):
 
     def test_conversa_fluida_groq_e_fallback(self):
         chamadas = []
-        def enviar(prov, timeout):
+        def enviar(prov, timeout, classe=None):
             chamadas.append(prov)
             return ("", "http 429 quota") if prov == "groq" else ("oi Danilo", "")
         texto, rota = r.rotear("oi", enviar, prazo_total_s=10)
@@ -51,13 +51,13 @@ class TestAgentesInternos(unittest.TestCase):
         from agentes import zeus_app_servidor as srv
         vistos = []
         orig = srv._enviar_llm
-        srv._enviar_llm = lambda p, m, t, temp, json_mode=False, timeout=10: (
+        srv._enviar_llm = lambda p, m, t, temp, json_mode=False, timeout=10, classe=None: (
             vistos.append(p) or (("resposta " + p, "") if p == "groq" else ("", p + " falhou")))
         try:
             texto, nota = srv._llm_diag("oi, tudo bem?")
             self.assertEqual(texto, "resposta groq")
             vistos.clear()
-            srv._enviar_llm = lambda p, m, t, temp, json_mode=False, timeout=10: (
+            srv._enviar_llm = lambda p, m, t, temp, json_mode=False, timeout=10, classe=None: (
                 vistos.append(p) or ("", p + " falhou"))
             texto, erro = srv._llm_diag("corrija o codigo do app")
             self.assertEqual(vistos[0], "nvidia")

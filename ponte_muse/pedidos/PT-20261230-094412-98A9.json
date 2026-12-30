@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-094412-98A9",
+  "criado_em": "2026-12-30T09:44:12-03:00",
+  "criado_ts": 1798634652.8346133,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao COAIUSDT #25 1798634652",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, COAIUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY COAIUSDT preco_demo 0.1516 zona 0.148502-0.149098 dist +1.68%",
+  "dados": {
+    "preco": null,
+    "simbolo": "COAIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY COAIUSDT preco_demo 0.1516 zona 0.148502-0.149098 dist +1.68%",
+    "job_id": "PLANO-COAIUSDT-1798634635",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798634652,
+    "seq": 25
+  },
+  "chave_decisao": "dedupe:nao_execucao:COAIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}

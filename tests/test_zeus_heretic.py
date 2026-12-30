@@ -9,7 +9,7 @@ class TestHeretic(unittest.TestCase):
         os.environ.pop("ZEUS_HERETIC", None)
         self.chamadas = []
         self._orig = app._http_json
-        def fake(url, dados, headers, timeout=12):
+        def fake(url, dados, headers, timeout=12, classe=None):
             self.chamadas.append((url, dados, headers, timeout))
             return {"choices": [{"message": {"content": "resposta heretic"}}]}
         app._http_json = fake
@@ -54,7 +54,7 @@ class TestHeretic(unittest.TestCase):
         orig = app._enviar_llm
         tentados = []
         def fake_enviar(provedor, mensagens, tokens, temperatura,
-                        json_mode=False, timeout=10):
+                        json_mode=False, timeout=10, classe=None):
             tentados.append((provedor, timeout))
             if provedor == "heretic":
                 return "resposta heretic", ""
