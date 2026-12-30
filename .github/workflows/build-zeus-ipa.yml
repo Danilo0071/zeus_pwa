@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   push:
     paths: ["ios/**", ".github/workflows/build-zeus-ipa.yml"]
+permissions:
+  contents: write
 jobs:
   ipa:
     runs-on: macos-26
@@ -13,7 +15,7 @@ jobs:
       - name: Gerar projeto
         working-directory: ios
         run: xcodegen generate
-      - name: Compilar sem assinatura (SideStore assina com a conta gratuita)
+      - name: Compilar sem assinatura (SideStore assina)
         working-directory: ios
         run: |
           xcodebuild -project Zeus.xcodeproj -scheme Zeus -configuration Release \
@@ -23,8 +25,14 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Zeus.app Payload/
-          zip -r Zeus.ipa Payload
+          zip -qr Zeus.ipa Payload
+          ls -lh Zeus.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: Zeus-ipa
           path: ios/Zeus.ipa
+      - name: Publicar Zeus.ipa na release v35
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v35 ios/Zeus.ipa --title "Zeus v35" --notes "Baixar Zeus.ipa e abrir no SideStore." || gh release upload v35 ios/Zeus.ipa --clobber
