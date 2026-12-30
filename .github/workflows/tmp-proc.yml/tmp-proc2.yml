@@ -1,0 +1,262 @@
+name: tmp-proc
+on:
+  push:
+    branches: [buffy/fix-json-toolcall-busca]
+    paths: [.github/workflows/tmp-proc2.yml]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: buffy/fix-json-toolcall-busca
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Procedimentos e ferramentas internas sem LLM
+        run: |
+          python - <<'PY'
+          import pathlib
+          proc = '''"""Aprendizado de procedimento: tarefa resolvida com prova vira ficha reutilizavel.
+          Proxima vez parecida responde por cache/script sem LLM. Sem segredos."""
+          import json, os, re, time, unicodedata
+          _ARQ = os.path.join(os.path.dirname(__file__), "dados_procedimentos.json")
+          _FICHAS = []
+          _METRICAS = {"procedimento_cache": 0, "llm": 0, "tokens_economizados": 0}
+          _STOP = set("qual quais quanto quantos quanta o a os as de da do das dos em no na nos nas e ou para pra por com sem que me diz fala ai zeus hoje agora".split())
+          _SIN = {"quilometros": "distancia", "quilometro": "distancia", "km": "distancia", "longe": "distancia", "distante": "distancia", "telefone": "numero", "contato": "numero", "celular": "numero", "preco": "cotacao", "valor": "cotacao", "clima": "tempo", "previsao": "tempo", "chuva": "tempo", "temperatura": "tempo"}
+          def _norm(texto):
+              t = unicodedata.normalize("NFKD", str(texto or "").lower())
+              t = "".join(c for c in t if not unicodedata.combining(c))
+              return re.findall(r"[a-z0-9]+", t)
+          def conceitos(texto):
+              return set(_SIN.get(p, p) for p in _norm(texto) if p not in _STOP and len(p) > 1)
+          def _carregar():
+              global _FICHAS
+              if _FICHAS:
+                  return
+              try:
+                  with open(_ARQ, encoding="utf-8") as f:
+                      _FICHAS = json.load(f)
+              except Exception:
+                  _FICHAS = []
+          def _salvar():
+              try:
+                  with open(_ARQ, "w", encoding="utf-8") as f:
+                      json.dump(_FICHAS[-200:], f, ensure_ascii=False)
+              except Exception:
+                  pass
+          def registrar(intencao, resposta, ferramenta="conversa", passos=None, parametros=None, criterio="resposta natural sem JSON", erros=None):
+              _carregar()
+              resp = str(resposta or "").strip()
+              if not resp or '"tool"' in resp or '"args"' in resp or len(resp) < 3:
+                  return None
+              ficha = {"intencao": str(intencao)[:300], "conceitos": sorted(conceitos(intencao)), "passos": passos or [ferramenta], "parametros": parametros or {}, "criterio_sucesso": criterio, "erros_conhecidos": erros or [], "resposta": resp[:3000], "ferramenta": ferramenta, "criado_em": int(time.time()), "usos": 0}
+              _FICHAS = [f for f in _FICHAS if f.get("conceitos") != ficha["conceitos"]]
+              _FICHAS.append(ficha); _salvar()
+              print("procedimento registrado: intencao=%s ferramenta=%s" % (ficha["intencao"][:80], ferramenta), flush=True)
+              return ficha
+          def buscar(texto, limiar=0.55):
+              _carregar()
+              alvo = conceitos(texto)
+              if len(alvo) < 2:
+                  return None
+              melhor, nota = None, 0.0
+              for f in _FICHAS:
+                  c = set(f.get("conceitos") or [])
+                  if not c:
+                      continue
+                  n = len(alvo & c) / max(len(alvo | c), 1)
+                  if n > nota:
+                      melhor, nota = f, n
+              if melhor and nota >= limiar:
+                  melhor["usos"] = int(melhor.get("usos") or 0) + 1
+                  _METRICAS["procedimento_cache"] += 1
+                  _METRICAS["tokens_economizados"] += max(len(str(melhor.get("resposta") or "")) // 4, 1)
+                  _salvar()
+                  print("procedimento reaproveitado: similaridade=%.2f metricas=%s" % (nota, _METRICAS), flush=True)
+                  return {"resposta": melhor["resposta"], "acao": "procedimento_cache", "fonte": "procedimento_cache", "llm": False, "similaridade": round(nota, 2), "metricas": dict(_METRICAS)}
+              return None
+          def registrar_llm():
+              _METRICAS["llm"] += 1
+              return dict(_METRICAS)
+          def metricas():
+              return dict(_METRICAS)
+          '''
+          pathlib.Path('agentes/zeus_procedimentos.py').write_text(proc, encoding='utf-8')
+          ferr = '''"""Ferramentas internas sem LLM: relogio, calculadora, clima, ouro, chaveiro, contato."""
+          import ast, json, re, time, unicodedata, urllib.request
+          from datetime import datetime
+          try:
+              from zoneinfo import ZoneInfo
+              _TZ = ZoneInfo("America/Sao_Paulo")
+          except Exception:
+              _TZ = None
+          def _norm(t):
+              t = unicodedata.normalize("NFKD", str(t or "").lower())
+              return "".join(c for c in t if not unicodedata.combining(c))
+          def _resp(resposta, fonte, inicio):
+              return {"resposta": resposta, "acao": "ferramenta_interna", "fonte": fonte, "llm": False, "tempo_ms": int((time.monotonic() - inicio) * 1000)}
+          def _get_json(url, timeout=8):
+              req = urllib.request.Request(url, headers={"User-Agent": "Zeus/1.0"})
+              with urllib.request.urlopen(req, timeout=timeout) as r:
+                  return json.loads(r.read().decode("utf-8"))
+          def _calc(expr):
+              expr = expr.replace(",", ".").replace("x", "*")
+              arvore = ast.parse(expr, mode="eval")
+              def ev(n):
+                  if isinstance(n, ast.Expression): return ev(n.body)
+                  if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)): return n.value
+                  if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub): return -ev(n.operand)
+                  if isinstance(n, ast.BinOp):
+                      a, b = ev(n.left), ev(n.right)
+                      if isinstance(n.op, ast.Add): return a + b
+                      if isinstance(n.op, ast.Sub): return a - b
+                      if isinstance(n.op, ast.Mult): return a * b
+                      if isinstance(n.op, ast.Div): return a / b
+                      if isinstance(n.op, ast.Pow): return a ** b
+                      if isinstance(n.op, ast.Mod): return a % b
+                  raise ValueError("expressao nao permitida")
+              return ev(arvore)
+          def _clima(texto_norm, inicio):
+              url = "https://api.open-meteo.com/v1/forecast?latitude=-19.4682&longitude=-42.5367&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=America%2FSao_Paulo&forecast_days=3"
+              d = _get_json(url)
+              cur, daily = d.get("current") or {}, d.get("daily") or {}
+              if "depois de amanha" in texto_norm:
+                  i, rotulo = 2, "Depois de amanha"
+              elif "amanha" in texto_norm:
+                  i, rotulo = 1, "Amanha"
+              else:
+                  i, rotulo = 0, "Hoje"
+              if rotulo == "Hoje" and "agora" in texto_norm:
+                  return _resp("Em Ipatinga agora faz %s graus, umidade de %s%% e vento de %s km/h. Fonte: Open-Meteo." % (cur.get("temperature_2m"), cur.get("relative_humidity_2m"), cur.get("wind_speed_10m")), "Open-Meteo", inicio)
+              return _resp("%s em Ipatinga: minima de %s graus, maxima de %s graus e chance de chuva de %s%%. Fonte: Open-Meteo." % (rotulo, daily["temperature_2m_min"][i], daily["temperature_2m_max"][i], daily["precipitation_probability_max"][i]), "Open-Meteo", inicio)
+          def _ouro(inicio):
+              try:
+                  d = _get_json("https://economia.awesomeapi.com.br/json/last/XAU-BRL")
+                  v = (d.get("XAUBRL") or {}).get("bid")
+                  if v:
+                      return _resp("O ouro esta cotado a R$ %s por onca troy agora. Fonte: AwesomeAPI." % v, "AwesomeAPI", inicio)
+              except Exception:
+                  pass
+              return _resp("Nao consegui confirmar a cotacao do ouro agora nas fontes publicas, Danilo. Nao vou inventar valor; tenta de novo em um minuto.", "cotacao_indisponivel", inicio)
+          def ferramenta_interna(texto, namespace=None, contexto=None):
+              inicio = time.monotonic()
+              t = _norm(texto)
+              ns = namespace or {}
+              if re.search(r"\\b(que horas|horas sao|hora certa|data de hoje|que dia e hoje|dia da semana)\\b", t):
+                  agora = datetime.now(_TZ) if _TZ else datetime.now()
+                  dias = ["segunda-feira", "terca-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sabado", "domingo"]
+                  return _resp("Agora sao %s de %s, %s, no horario de Brasilia." % (agora.strftime("%H:%M"), agora.strftime("%d/%m/%Y"), dias[agora.weekday()]), "relogio_interno", inicio)
+              m = re.search(r"(?:quanto e|calcula|calcule|resultado de)\\s+([0-9][0-9\\s\\+\\-\\*/x\\(\\),\\.]*[0-9\\)])", t)
+              if m:
+                  try:
+                      valor = _calc(m.group(1).strip())
+                      valor = int(valor) if float(valor).is_integer() else round(float(valor), 4)
+                      return _resp("%s = %s." % (m.group(1).strip(), valor), "calculadora_interna", inicio)
+                  except Exception:
+                      return _resp("Nao consegui calcular essa expressao com seguranca, Danilo. Manda so os numeros e a operacao.", "calculadora_interna", inicio)
+              if "chaveiro" in t:
+                  buscar = ns.get("_buscar_web")
+                  if callable(buscar):
+                      try:
+                          r = buscar({"consulta": "chaveiro Ipatinga telefone", "max_results": 5})
+                          txt = str(r.get("resposta") if isinstance(r, dict) else r)
+                          tel = re.search(r"\\(?\\d{2}\\)?\\s?9?\\d{4}[-\\s]?\\d{4}", txt)
+                          if tel:
+                              return _resp("Achei um chaveiro em Ipatinga com numero publico: %s. Fonte: busca web publica. Confirma se atende sua regiao antes de chamar." % tel.group(0), "busca_web_publica", inicio)
+                      except Exception:
+                          pass
+                  return _resp("Nao encontrei numero publico confirmado de chaveiro proximo agora, Danilo. Nao vou inventar telefone.", "busca_web_publica", inicio)
+              if re.search(r"\\b(numero|telefone|contato)\\b.*\\b(pessoa|contato|proximo|perto)\\b", t) or "contato proximo" in t:
+                  ctx = contexto if isinstance(contexto, dict) else {}
+                  contatos = ctx.get("contatos") or []
+                  if contatos:
+                      c = contatos[0]
+                      return _resp("Contato autorizado mais proximo: %s, %s." % (c.get("nome", "sem nome"), c.get("numero", "sem numero")), "contatos_autorizados", inicio)
+                  return _resp("Bloqueio exato: nao tenho acesso autorizado aos seus contatos nem a sua localizacao em tempo real, entao nao consigo dizer numero de pessoa proxima sem inventar. Se voce autorizar contatos/localizacao no app, eu consulto na hora.", "sem_fonte_autorizada", inicio)
+              if "ouro" in t and any(p in t for p in ("cotacao", "preco", "valor", "quanto")):
+                  return _ouro(inicio)
+              if any(p in t for p in ("clima", "tempo", "chuva", "temperatura", "previsao")) and "ipatinga" in t:
+                  try:
+                      return _clima(t, inicio)
+                  except Exception:
+                      return _resp("Nao consegui confirmar o clima de Ipatinga agora na fonte publica, Danilo. Tenta de novo em um minuto.", "Open-Meteo", inicio)
+              return None
+          '''
+          pathlib.Path('agentes/zeus_ferramentas_internas.py').write_text(ferr, encoding='utf-8')
+          srv = pathlib.Path('agentes/zeus_app_servidor.py')
+          sv = srv.read_text(encoding='utf-8')
+          if 'zeus_procedimentos' not in sv:
+              sv += '''
+          # --- aprendizado de procedimento + ferramentas internas sem LLM ---
+          try:
+              from agentes.zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_llm as _proc_llm, metricas as _proc_metricas
+              from agentes.zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
+          except Exception:
+              from zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_llm as _proc_llm, metricas as _proc_metricas
+              from zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
+          _entender_original_proc = entender_e_executar
+          def entender_e_executar(*args, **kwargs):
+              texto = args[0] if args else kwargs.get("texto", "")
+              contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
+              try:
+                  interna = _ferramenta_interna(texto, globals(), contexto)
+              except Exception:
+                  interna = None
+              if interna:
+                  print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
+                  return interna
+              try:
+                  cache = _proc_buscar(texto)
+              except Exception:
+                  cache = None
+              if cache:
+                  return cache
+              _proc_llm()
+              r = _entender_original_proc(*args, **kwargs)
+              try:
+                  resp = r.get("resposta") if isinstance(r, dict) else str(r)
+                  fonte = (r.get("fonte") or r.get("acao") or "conversa") if isinstance(r, dict) else "conversa"
+                  if resp and fonte not in ("procedimento_cache", "ferramenta_interna"):
+                      _proc_registrar(texto, resp, ferramenta=str(fonte), passos=[str(fonte)], parametros={"texto": str(texto)[:200]})
+              except Exception:
+                  pass
+              return r
+          '''
+              srv.write_text(sv, encoding='utf-8')
+          teste = '''
+          from agentes.zeus_ferramentas_internas import ferramenta_interna
+          from agentes import zeus_procedimentos as proc
+          def test_relogio_e_calculadora_sem_llm():
+              r = ferramenta_interna("que horas sao")
+              assert r and r["llm"] is False and "Brasilia" in r["resposta"]
+              c = ferramenta_interna("quanto e 12 x 8 + 4")
+              assert c and "100" in c["resposta"] and c["fonte"] == "calculadora_interna"
+          def test_contato_sem_fonte_autorizada_bloqueia():
+              r = ferramenta_interna("qual o numero de uma pessoa proxima")
+              assert r and "Bloqueio exato" in r["resposta"] and r["llm"] is False
+          def test_procedimento_reaproveita_parafrase():
+              proc.registrar("qual a distancia da Terra a Lua", "A distancia media da Terra a Lua e cerca de 384.400 km.", ferramenta="busca_web", passos=["busca_web"], criterio="valor com fonte")
+              r = proc.buscar("quantos quilometros tem da Terra ate a Lua")
+              assert r and "384.400" in r["resposta"] and r["llm"] is False
+              assert proc.metricas()["procedimento_cache"] >= 1
+              assert proc.metricas()["tokens_economizados"] >= 1
+          '''
+          pathlib.Path('tests/test_zeus_procedimentos.py').write_text(teste, encoding='utf-8')
+          print('procedimentos e ferramentas ok')
+          PY
+      - name: Testar
+        run: |
+          pip install -q pytest
+          python -m pytest tests/test_zeus_toolcall.py tests/test_zeus_conversa_longa.py tests/test_zeus_procedimentos.py -q
+      - name: Commitar e remover workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm .github/workflows/tmp-proc2.yml
+          git add agentes/zeus_procedimentos.py agentes/zeus_ferramentas_internas.py agentes/zeus_app_servidor.py tests/test_zeus_procedimentos.py .github/workflows/tmp-proc2.yml
+          git commit -m "feat: procedimento reutilizavel e ferramentas internas sem LLM"
+          git push origin HEAD:buffy/fix-json-toolcall-busca
