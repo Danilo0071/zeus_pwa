@@ -1497,22 +1497,45 @@ PROSODIA_JARVIS = {
 PROSODIA_BRAVO = {"pitch": "-42Hz", "rate": "+0%", "volume": "+100%"}  # v34 pergunta boba/repetida: grave demoníaco
 
 
+_TTS_FFMPEG = [None]
+
+
+def _tem_ffmpeg():
+    if _TTS_FFMPEG[0] is None:
+        import shutil
+        _TTS_FFMPEG[0] = shutil.which("ffmpeg") or ""
+    return bool(_TTS_FFMPEG[0])
+
+
+def _ganho_volume_db():
+    """Ganho em dB aplicado no audio ja sintetizado (v107). O padrao do
+    edge-tts desta voz e volume +0% (timbre Jarvis), mais baixo que o
+    +100% antigo; o ganho devolve altura de celular sem estourar."""
+    try:
+        valor = float(os.getenv("ZEUS_TTS_GANHO_DB", "9") or "9")
+    except Exception:
+        valor = 9.0
+    return max(0.0, min(15.0, valor))
+
+
 def _levantar_volume(audio):
     """Ganho + limitador via ffmpeg (se existir no host) pra chegar
     perto da altura do clipe altissimo aprovado, sem estourar.
-    Sem ffmpeg/falha: devolve o audio original (volume +100% do
-    edge-tts ja vai no teto). Nunca inventa outra voz."""
+    Sem ffmpeg/falha: devolve o audio original (a sintese sobe o volume
+    no proprio edge-tts nesse caso). Nunca inventa outra voz."""
     import shutil, subprocess
     exe = shutil.which("ffmpeg")
     if not exe or not audio:
-        print("[zeus-app] tts sem ffmpeg no host; volume so do edge-tts", flush=True)
+        return audio
+    ganho = _ganho_volume_db()
+    if ganho <= 0:
         return audio
     try:
         p = subprocess.run(
             [exe, "-v", "error", "-i", "pipe:0",
-             "-af", "volume=9dB,alimiter=limit=0.98:level=false",  # v29 loudness no teto seguro (celular baixo)
+             "-af", "volume=%.1fdB,alimiter=limit=0.98:level=false" % ganho,
              "-ar", "24000", "-b:a", "64k", "-f", "mp3", "pipe:1"],
-            input=audio, capture_output=True, timeout=10)
+            input=audio, capture_output=True, timeout=4)
         if p.returncode == 0 and len(p.stdout) > 1000:
             return p.stdout
         print("[zeus-app] tts ffmpeg falhou rc=%s" % p.returncode, flush=True)
@@ -1633,9 +1656,14 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False,
     limpo = (texto or "").strip()[:400]
     if not limpo:
         raise ValueError("tts texto vazio")
+    prosodia = dict(PROSODIA_BRAVO if bravo else PROSODIA_JARVIS)
+    # v107: sem ffmpeg no host nao ha como dar ganho depois; nesse caso
+    # sobe o volume na propria sintese (+100%) para a voz nao sair baixa.
+    if not bravo and prosodia.get("volume") == "+0%" and not _tem_ffmpeg():
+        prosodia["volume"] = "+100%"
     async def _gerar(voz):
         partes = []
-        com = edge_tts.Communicate(limpo, voz, **(PROSODIA_BRAVO if bravo else PROSODIA_JARVIS))
+        com = edge_tts.Communicate(limpo, voz, **prosodia)
         async for pedaco in com.stream():
             if pedaco.get("type") == "audio":
                 partes.append(pedaco["data"])
@@ -1660,11 +1688,16 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False,
                                                      timeout=timeout_s))
             if not audio:
                 raise RuntimeError("tts vazio (NoAudioReceived)")
+            # v107: volume de celular. O edge-tts desta voz sai em +0%
+            # (timbre Jarvis); o ganho + limitador entra aqui, uma vez,
+            # e o resultado ja fica no cache. Falha/sem ffmpeg devolve o
+            # audio original sem atrasar a fala (timeout curto).
+            audio = _levantar_volume(audio)
             print("[zeus-app] tts ok tentativa %d chars=%d bytes=%d %.2fs"
                   % (tentativa, len(limpo), len(audio),
                      time.monotonic() - t0), flush=True)
             _voz_log_etapa(iid, "tts_sintese", int((time.monotonic() - t0) * 1000), "ok")
-            return audio  # v41 anti-lag: sem ffmpeg por pedaco
+            return audio
         except Exception as e:
             ultimo_erro = e
             _tts_registrar_falha()
