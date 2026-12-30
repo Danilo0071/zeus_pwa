@@ -196,18 +196,59 @@ jobs:
               assert '"tool"' not in r["resposta"] and '"args"' not in r["resposta"]
           '''
               t.write_text(ts, encoding='utf-8')
-          print('testes ok')
+          # --- conversa longa LLM primeiro ---           ts = ts.replace("'```json
+{", "'```json\n{").replace("}
+```'", "}\n```'")           t.write_text(ts, encoding='utf-8')           srv_p = pathlib.Path('agentes/zeus_app_servidor.py')           sv = srv_p.read_text(encoding='utf-8')           def troca(a, b, obrig=False):               global sv               n = sv.count(a); print('troca', n, a[:60]); assert n or not obrig, a; sv = sv.replace(a, b)           helper = 'def _historico_conversa(contexto=None):
+    msgs = []
+    ctx = contexto if isinstance(contexto, dict) else {}
+    for chave in ("resumo_memoria", "memoria", "resumo", "licoes"):
+        v = ctx.get(chave)
+        if v:
+            msgs.append({"role": "system", "content": "Resumo de memoria relevante: " + str(v)[:1500]}); break
+    try:
+        mem = _contexto_memoria_app_v100()
+    except Exception:
+        mem = ""
+    if mem:
+        msgs.append({"role": "system", "content": "Resumo de memoria relevante: " + str(mem)[:1500]})
+    for item in (ctx.get("ultimas") or ctx.get("historico") or [])[-12:]:
+        if isinstance(item, dict):
+            papel = str(item.get("de") or item.get("papel") or item.get("role") or "user")
+            papel = "assistant" if papel in ("zeus", "assistant", "bot") else "user"
+            txt = str(item.get("texto") or item.get("content") or "")[:800]
+            if txt.strip():
+                msgs.append({"role": papel, "content": txt})
+    if len(msgs) <= 1:
+        msgs.extend(_historico_toolcall())
+    return msgs[-14:]
+
+
+'           troca('def _conversa_toolcall(texto):', helper + 'def _conversa_toolcall(texto, contexto=None):', True)           troca('_conversa_toolcall(texto)', '_conversa_toolcall(texto, contexto)')           troca('executar_loop(texto, _historico_toolcall()', 'executar_loop(texto, _historico_conversa(contexto)', True)           sv = re.sub(r"if _cache:\s*
+\s*return \{'content': _cache\}\s*
+", '', sv)           troca('resp = _llm(prompt, 700)', 'resp = _cache or _llm(prompt, 1200)')           troca('Responda SOMENTE JSON:', 'Conversa longa, opiniao ou interpretacao: desenvolva o raciocinio com profundidade, use o historico e resolva isso/aquilo/ele/ela pelo contexto. Pergunta basica estavel: responda direto, sem ferramenta. Busca so para fato atual ou incerto, executada escondido. Responda SOMENTE JSON:')           troca('limite = 4000 if json_mode else 2600', 'limite = 6000')           troca('tokens=600, classe="conversa"', 'tokens=1200, classe="conversa"')           troca('Responde em 1 a 5 frases', 'Responde com profundidade quando o assunto pede, interpretando e opinando; simples continua direto. Resolve isso/aquilo/ele/ela pelo historico. Pergunta basica estavel responde direto, sem busca. Sem limite de frases')           troca('frases[:5]', 'frases[:12]')           troca('len(frases) > 5', 'len(frases) > 12')           troca('texto[:1800]', 'texto[:4000]')           troca('ultimas[-6:]', 'ultimas[-12:]')           troca('txt[:400]', 'txt[:800]')           troca('em 2-4 frases faladas', 'com a profundidade que o assunto pede: conversa maior desenvolve, interpreta e opina; simples e direto')           troca('Frase curta, no maximo umas doze palavras por vez, ', 'Frase natural, sem cortar o raciocinio, ')           sv2, n = re.subn(r'if len\(str\(texto\)\.split\(\)\) > 6', "if len(str(texto).split()) > 6 or any(p in str(texto).lower() for p in ('isso', 'aquilo', 'ele ', 'ela ', 'acha', 'opiniao', 'explica', 'porque', 'por que'))", sv)           print('rota referencia', n); sv = sv2           srv_p.write_text(sv, encoding='utf-8')           pathlib.Path('tests/test_zeus_conversa_longa.py').write_text('import pathlib
+import agentes.zeus_app_servidor as srv
+def test_historico_conversa_com_memoria():
+    msgs = srv._historico_conversa({"ultimas": [{"de": "danilo", "texto": "assunto Lua"}, {"de": "zeus", "texto": "resposta anterior"}], "resumo_memoria": "gosta de astronomia"})
+    assert any("astronomia" in m["content"] for m in msgs)
+    assert msgs[-1] == {"role": "assistant", "content": "resposta anterior"}
+def test_nemotron_primeiro_conversa_longa():
+    assert srv._ordem_provedores("conversa", 1200)[0] == "nvidia"
+def test_sem_corte_curto():
+    src = pathlib.Path("agentes/zeus_app_servidor.py").read_text(encoding="utf-8")
+    assert "tokens=1200" in src and "_historico_conversa(contexto)" in src
+    assert "frases[:5]" not in src
+', encoding='utf-8')           print('servidor conversa longa ok')           print('testes ok')
           PY
       - name: Testar
         run: |
           pip install -q pytest
-          python -m pytest tests/test_zeus_toolcall.py -q
+          python -m pytest tests/test_zeus_toolcall.py tests/test_zeus_conversa_longa.py -q
       - name: Commitar e remover workflow
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           rm .github/workflows/tmp-fix-json2.yml
-          git add agentes/zeus_toolcall.py tests/test_zeus_toolcall.py .github/workflows/tmp-fix-json2.yml
+          git add agentes/zeus_toolcall.py agentes/zeus_app_servidor.py tests/test_zeus_toolcall.py tests/test_zeus_conversa_longa.py .github/workflows/tmp-fix-json2.yml
           git commit -m "fix: intercepta JSON tool/args e executa busca_web sem vazar para a tela"
           git push origin HEAD:buffy/fix-json-toolcall-busca
 
