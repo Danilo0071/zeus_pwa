@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-154020-337D",
+  "criado_em": "2026-12-30T15:40:20-03:00",
+  "criado_ts": 1798656020.4964802,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao WLDUSDT #1 1798656020",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, WLDUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: SELL WLDUSDT preco_demo 0.2473 zona 0.247704-0.248696 dist +0.16% | BUY COAIUSDT preco_demo 0.1523 zona 0.153892-0.154508 dist +1.05% | BUY TRIAUSDT preco_d",
+  "dados": {
+    "preco": null,
+    "simbolo": "WLDUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: SELL WLDUSDT preco_demo 0.2473 zona 0.247704-0.248696 dist +0.16% | BUY COAIUSDT preco_demo 0.1523 zona 0.153892-0.154508 dist +1.05% | BUY TRIAUSDT preco_demo 0.00223 zona 0.0021956-0.0022044 dist +1.16%",
+    "job_id": "PLANO-WLDUSDT-1798655990",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798656020,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:WLDUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
