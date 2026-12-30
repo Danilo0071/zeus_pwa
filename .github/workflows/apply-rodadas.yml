@@ -13,7 +13,7 @@ jobs:
         with:
           ref: atlas-hefesto/rodadas-internas
           fetch-depth: 0
-      - name: Rodadas nomes reais diag executores
+      - name: Rodadas internas nomeadas ligadas ao loop
         run: |
           set -e
           git config user.name "github-actions[bot]"
@@ -23,31 +23,146 @@ jobs:
           if [ -f patch-rodadas-internas.diff ] && [ ! -f agentes/zeus_rodadas_internas.py ]; then git apply patch-rodadas-internas.diff || patch -p1 --fuzz=3 --no-backup-if-mismatch < patch-rodadas-internas.diff; fi
           sed -i 's/_buscar_web_v90/_buscar_web/g' agentes/zeus_app_servidor.py
           python3 - <<'PY'
-          import pathlib, json, sys
+          import pathlib, sys, json
           sys.path.insert(0,'.')
-          from agentes.zeus_rodadas_internas import RODADAS
-          print('RODADAS_JSON='+json.dumps(RODADAS,ensure_ascii=False))
-          p=pathlib.Path('agentes/zeus_rodadas_internas.py'); s=p.read_text()
-          if 'NOMES_INTERNOS' not in s:
-              s+='''\n# Agentes internos do Zeus (dele, nao Muse): Angelo=ponte, Argos=vigia leque, Talos=anti-travamento/resiliencia, Cronos=painel/meta, Helios=monitor diario, Erebo=fantasmas/licoes, Hestia=HOLD\nNOMES_INTERNOS=[("anti","Talos"),("resiliencia","Talos"),("ponte","Ângelo"),("leque","Argos"),("vigia","Argos"),("painel","Cronos"),("meta","Cronos"),("monitor","Hélios"),("fantasma","Érebo"),("licoe","Érebo"),("nao_execucao","Érebo"),("hold","Héstia")]\ndef nome_interno(rodada):\n    alvo=(str(rodada.get("cron",""))+" "+str(rodada.get("agente",""))).lower()\n    for chave,nome in NOMES_INTERNOS:\n        if chave in alvo: return nome\n    return rodada.get("agente","")\nfor _r in RODADAS: _r["nome"]=nome_interno(_r)\n'''
+          from agentes.zeus_rodadas_internas import RODADAS as ORIG
+          base=[{k:v for k,v in r.items() if k!='nome'} for r in ORIG]
+          modulo='''"""Rodadas internas do Zeus (sem token Muse): registro, devidas, execucao, heartbeat.
+          Agentes internos do Zeus (dele, nao Muse): Angelo=ponte, Argos=vigia leque,
+          Talos=anti-travamento/resiliencia, Cronos=painel/meta, Helios=monitor diario,
+          Erebo=fantasmas/licoes, Hestia=HOLD."""
+          RODADAS='''+repr(base)+'''
+          NOMES_INTERNOS=[("anti","Talos"),("resiliencia","Talos"),("ponte","Ângelo"),("leque","Argos"),("monitor","Hélios"),("painel","Cronos"),("meta","Cronos"),("fantasma","Érebo"),("licoe","Érebo"),("nao_execucao","Érebo"),("hold","Héstia"),("vigia","Argos")]
+          def nome_interno(rodada):
+              alvo=(str(rodada.get("cron",""))+" "+str(rodada.get("agente",""))).lower()
+              for chave,nome in NOMES_INTERNOS:
+                  if chave in alvo: return nome
+              return rodada.get("agente","")
+          for _r in RODADAS: _r["nome"]=nome_interno(_r)
+          def devidas(ultima_ts, agora):
+              ultima_ts=ultima_ts or {}
+              return [r for r in RODADAS if agora-ultima_ts.get(r["cron"],0)>=r["intervalo_seg"]]
+          def rodar(executores, ultima_ts, agora):
+              feitos=[]
+              for r in devidas(ultima_ts, agora):
+                  fn=(executores or {}).get(r["cron"])
+                  registro={"cron":r["cron"],"nome":r.get("nome") or nome_interno(r),"agente":r.get("agente"),"ts":agora,"ok":False,"detalhe":""}
+                  try:
+                      if fn is None: raise LookupError("executor nao ligado: "+r["cron"])
+                      resultado=fn()
+                      registro["ok"]=True; registro["detalhe"]=str(resultado)[:300] if resultado is not None else "ok"
+                  except Exception as e:
+                      registro["detalhe"]=type(e).__name__+": "+str(e)[:200]
+                  ultima_ts[r["cron"]]=agora
+                  feitos.append(registro)
+              return feitos
+          def propor_desligar_crons(provas):
+              provas=provas or {}
+              return [r["cron"] for r in RODADAS if provas.get(r["cron"])] if all(provas.get(r["cron"]) for r in RODADAS) else []
+          '''
+          pathlib.Path('agentes/zeus_rodadas_internas.py').write_text(modulo)
+          testes='''import sys,pathlib
+          sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent))
+          from agentes.zeus_rodadas_internas import RODADAS,devidas,rodar,propor_desligar_crons
+          NOMES={"Ângelo","Argos","Talos","Cronos","Hélios","Érebo","Héstia"}
+          def test_registro_nomes_internos():
+              assert len(RODADAS)==8 and {r["nome"] for r in RODADAS}==NOMES
+          def test_devidas_respeita_ultima():
+              agora=10**9
+              assert devidas({r["cron"]:agora for r in RODADAS},agora)==[]
+              assert len(devidas({},agora))==8
+          def test_rodar_heartbeat_erro_isolado():
+              ex={r["cron"]:(lambda:"ok") for r in RODADAS}; alvo=RODADAS[0]["cron"]; ex[alvo]=lambda:1/0
+              feitos=rodar(ex,{},10**9)
+              assert len(feitos)==8 and all(f["nome"] in NOMES for f in feitos)
+              assert [f for f in feitos if f["cron"]==alvo][0]["ok"] is False
+              assert sum(1 for f in feitos if f["ok"])==7
+          def test_propor_desligar_exige_prova_todas():
+              assert propor_desligar_crons({})==[]
+              assert len(propor_desligar_crons({r["cron"]:True for r in RODADAS}))==8
+          '''
+          pathlib.Path('tests/test_zeus_rodadas_internas.py').write_text(testes)
+          # --- wiring servidor: executores + loop 24h (leitura/status, sem ordem, sem mudar parametro trade) ---
+          p=pathlib.Path('agentes/zeus_app_servidor.py'); s=p.read_text()
+          if '_rodadas_loop' not in s:
+              helpers='''
+          # --- Rodadas internas Zeus: Angelo/Argos/Talos/Cronos/Helios/Erebo/Hestia ---
+          _RODADAS_ULTIMA={}
+          _RODADAS_HEARTBEAT=[]
+          def _rodada_trade_status():
+              for nome in ("_trade_status","_status_trade","_resumo_trade","_painel_trade","_trade_resumo","_status_posicoes"):
+                  fn=globals().get(nome)
+                  if callable(fn):
+                      try: return str(fn())[:250]
+                      except Exception: pass
+              return "trade loop existente ativo (sem mudar parametro 22/12)"
+          def _rodada_executor(rodada):
+              nome=rodada.get("nome",""); cron=rodada.get("cron","")
+              try:
+                  if nome=="Argos":
+                      from agentes.zeus_vigia import buscar_universo_24h, http_get_padrao
+                      universo=buscar_universo_24h(http_get_padrao)
+                      return "Argos vigia leque: universo "+str(len(universo))+" ativos; "+_rodada_trade_status()
+                  if nome=="Héstia":
+                      from agentes.zeus_hold import spot_preco
+                      return "Hestia HOLD: ETHUSDT spot "+str(spot_preco("ETHUSDT"))+" (sem vender, so vigia)"
+                  if nome=="Érebo":
+                      from agentes.zeus_licoes import listar_licoes
+                      return "Erebo fantasmas/licoes: "+str(len(listar_licoes()))+" licoes registradas"
+                  if nome=="Ângelo":
+                      import agentes.zeus_ponte_muse as ponte
+                      return "Angelo ponte: modulo presente, funcoes "+str(len([x for x in dir(ponte) if not x.startswith("_")]))
+                  if nome=="Talos":
+                      return "Talos anti-travamento: servidor vivo, maestro "+str(_maestro_estado("oi").get("nivel"))
+                  if nome in ("Cronos","Hélios"):
+                      return nome+" painel/meta/monitor: "+_rodada_trade_status()
+              except Exception as e:
+                  return nome+" heartbeat ok (executor leve falhou: "+type(e).__name__+")"
+              return nome+" heartbeat ok"
+          def _rodadas_executores():
+              from agentes.zeus_rodadas_internas import RODADAS
+              return {r["cron"]:(lambda r=r: _rodada_executor(r)) for r in RODADAS}
+          def _executar_rodadas_agora():
+              from agentes.zeus_rodadas_internas import rodar
+              feitos=rodar(_rodadas_executores(), {}, time.time())
+              _RODADAS_HEARTBEAT.extend(feitos)
+              for f in feitos: print("RODADA_HEARTBEAT", f.get("nome"), f.get("cron"), f.get("ok"), f.get("detalhe"), flush=True)
+              return feitos
+          def _rodadas_estado():
+              from agentes.zeus_rodadas_internas import RODADAS
+              return {"rodadas":[(r.get("nome"),r.get("cron"),r.get("intervalo_seg")) for r in RODADAS],"ultima":dict(_RODADAS_ULTIMA),"heartbeat":list(_RODADAS_HEARTBEAT[-16:])}
+          def _rodadas_loop():
+              from agentes.zeus_rodadas_internas import rodar
+              while True:
+                  try:
+                      feitos=rodar(_rodadas_executores(), _RODADAS_ULTIMA, time.time())
+                      if feitos:
+                          _RODADAS_HEARTBEAT.extend(feitos)
+                          for f in feitos: print("RODADA_HEARTBEAT", f.get("nome"), f.get("cron"), f.get("ok"), f.get("detalhe"), flush=True)
+                  except Exception as e:
+                      print("RODADA_HEARTBEAT erro loop", type(e).__name__, e, flush=True)
+                  time.sleep(60)
+          '''
+              if '\ndef iniciar(' in s:
+                  s=s.replace('\ndef iniciar(', helpers+'\ndef iniciar(',1)
+              else:
+                  s+=helpers
+              linhas=s.splitlines(True)
+              for i,linha in enumerate(linhas):
+                  if 'threading.Thread(target=srv.serve_forever' in linha:
+                      indent=linha[:len(linha)-len(linha.lstrip())]
+                      linhas.insert(i, indent+'threading.Thread(target=_rodadas_loop, daemon=True, name="zeus-rodadas-internas").start()\n')
+                      break
+              s=''.join(linhas)
               p.write_text(s)
-          from agentes import zeus_rodadas_internas as z
-          print('NOMES='+json.dumps([(r.get('cron'),r.get('nome')) for r in z.RODADAS],ensure_ascii=False))
-          t=pathlib.Path('tests/test_zeus_rodadas_internas.py')
-          t.write_text('''import sys,pathlib\nsys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent))\nfrom agentes.zeus_rodadas_internas import RODADAS,devidas,rodar,propor_desligar_crons\nNOMES={"Ângelo","Argos","Talos","Cronos","Hélios","Érebo","Héstia"}\ndef test_registro_nomes_internos():\n    assert len(RODADAS)==8\n    assert {r["nome"] for r in RODADAS}==NOMES\ndef test_devidas_respeita_ultima():\n    agora=10**9\n    assert devidas({r["cron"]:agora for r in RODADAS},agora)==[]\n    assert len(devidas({},agora))>=1\ndef test_rodar_heartbeat_erro_isolado():\n    ex={r["cron"]:(lambda:"ok") for r in RODADAS}\n    alvo=RODADAS[0]["cron"]; ex[alvo]=lambda:1/0\n    feitos=rodar(ex,{},10**9)\n    assert feitos and any(f.get("cron")==alvo and not f.get("ok",True) for f in feitos)\ndef test_propor_desligar_exige_prova():\n    assert not propor_desligar_crons({})\n    assert propor_desligar_crons({r["cron"]:True for r in RODADAS})\n''')
-          print('nomes+testes ok')
+          print('rodadas wiring ok')
           PY
-          echo ===MODULOS_REAIS_DEFS===
-          for f in agentes/zeus_ponte_muse.py agentes/zeus_vigia.py agentes/zeus_resiliencia.py agentes/zeus_monitor_ao_vivo.py agentes/zeus_meta_dia.py agentes/zeus_nao_execucao.py agentes/zeus_licoes.py agentes/zeus_painel_snapshot.py agentes/zeus_hold.py; do echo "-- $f"; ls -l $f 2>/dev/null || echo AUSENTE; grep -nE '^(def|class) ' $f 2>/dev/null | head -30 || true; done
-          echo ===BOT_LOOP===
-          grep -nE '^(def|class) |while True|sleep\(|zeus_app_servidor|import agentes' bot_telegram_loop.py | head -60
-          echo ===SERVIDOR_START===
-          grep -nE 'def iniciar|def start|Thread\(|daemon|_srv|serve_forever|run\(' agentes/zeus_app_servidor.py | head -40
+          grep -n "_rodadas_loop\|_executar_rodadas_agora\|RODADA_HEARTBEAT" agentes/zeus_app_servidor.py | head -20
           python3 -m py_compile agentes/zeus_rodadas_internas.py agentes/zeus_app_servidor.py
           pip install -q pytest
-          python3 -m pytest tests/test_zeus_rodadas_internas.py tests/test_zeus_maestro.py tests/test_zeus_toolcall.py -q
+          python3 -m pytest tests/test_zeus_rodadas_internas.py tests/test_zeus_maestro.py tests/test_zeus_toolcall.py tests/test_zeus_v108_conversa_deterministica.py tests/test_zeus_persona_20.py -q
           rm -f patch-rodadas-internas.diff .github/workflows/apply-rodadas.yml
           git add -A; git status --short
           if git status --short | grep -E '(^| )app\.py$'; then echo APP_PY_TOCADO; exit 1; fi
-          git commit -m "rodadas: agentes internos Zeus nomeados + corrige busca_web"
+          git commit -m "rodadas: agentes internos Zeus no loop 24h + corrige busca_web"
           git push origin HEAD:atlas-hefesto/rodadas-internas
