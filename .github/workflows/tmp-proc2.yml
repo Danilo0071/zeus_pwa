@@ -54,7 +54,7 @@ jobs:
               if not resp or '"tool"' in resp or '"args"' in resp or len(resp) < 3:
                   return None
               ficha = {"intencao": str(intencao)[:300], "conceitos": sorted(conceitos(intencao)), "passos": passos or [ferramenta], "parametros": parametros or {}, "criterio_sucesso": criterio, "erros_conhecidos": erros or [], "resposta": resp[:3000], "ferramenta": ferramenta, "criado_em": int(time.time()), "usos": 0}
-              _FICHAS = [f for f in _FICHAS if f.get("conceitos") != ficha["conceitos"]]
+              _FICHAS[:] = [f for f in _FICHAS if f.get("conceitos") != ficha["conceitos"]]
               _FICHAS.append(ficha); _salvar()
               print("procedimento registrado: intencao=%s ferramenta=%s" % (ficha["intencao"][:80], ferramenta), flush=True)
               return ficha
