@@ -1,0 +1,30 @@
+diff --git a/agentes/zeus_rodadas_internas.py b/agentes/zeus_rodadas_internas.py
+new file mode 100644
+index 0000000..78cc048
+--- /dev/null
++++ b/agentes/zeus_rodadas_internas.py
+@@ -0,0 +1,24 @@
++"""Rodadas internas do Zeus: agentes sem nome dentro do bot 24h.
++Mapeia crons Muse -> agentes internos existentes. Nao muda parametro trade 22/12.
++Cron Muse so desliga apos prova viva (flag prova_viva=True por rodada)."""
++RODADAS=[
++ {"cron":"zeus-ponte-trade-worker","agente":"agentes/zeus_ponte_muse.py","funcao":"ponte trade vereditos","cadencia_min":3},
++ {"cron":"zeus-ponte-muse-worker","agente":"agentes/zeus_ponte_muse.py","funcao":"ponte fila geral","cadencia_min":5},
++ {"cron":"trader-varredura-leque-20min","agente":"agentes/zeus_vigia.py","funcao":"varredura leque","cadencia_min":10},
++ {"cron":"zeus-ponte-vigia-anti-travamento","agente":"agentes/zeus_resiliencia.py+zeus_monitor_ao_vivo.py","funcao":"anti-travamento heartbeat","cadencia_min":10},
++ {"cron":"painel-meta-trade-horario","agente":"agentes/zeus_painel_meta.py+zeus_painel_snapshot.py","funcao":"painel meta","cadencia_min":60},
++ {"cron":"trader-monitor-diario","agente":"agentes/zeus_monitor_ao_vivo.py+zeus_meta_dia.py","funcao":"monitor diario","cadencia_min":1440},
++ {"cron":"zeus-fantasmas-analise-3dias","agente":"agentes/zeus_nao_execucao.py+zeus_licoes.py","funcao":"fantasmas 3 dias","cadencia_min":4320},
++ {"cron":"hold-eth-analise-2-3dias","agente":"agentes/zeus_hold.py","funcao":"HOLD ETH","cadencia_min":3600},
++]
++def devidas(ultima_ts,agora):
++ return [r for r in RODADAS if agora-ultima_ts.get(r["cron"],0)>=r["cadencia_min"]*60]
++def rodar(executores,ultima_ts,agora):
++ feitos=[]
++ for r in devidas(ultima_ts,agora):
++  fn=executores.get(r["cron"])
++  if fn: fn(); ultima_ts[r["cron"]]=agora; feitos.append(r["cron"])
++ return feitos
++def propor_desligar_crons(provas):
++ """provas: dict cron->True prova viva no bot. So propoe os provados."""
++ return [r["cron"] for r in RODADAS if provas.get(r["cron"]) is True]
