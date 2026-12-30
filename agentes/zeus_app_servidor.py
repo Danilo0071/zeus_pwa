@@ -3528,6 +3528,94 @@ def _persona_system(mensagem):
         return ""
 
 
+def _historico_toolcall():
+    try:
+        hist = _historico_app_v100()
+    except Exception:
+        return []
+    out = []
+    for item in list(hist or [])[-10:]:
+        if isinstance(item, dict) and item.get('content') and item.get('role') in ('user', 'assistant', 'system'):
+            out.append({'role': item['role'], 'content': str(item['content'])})
+    return out
+
+
+def _exec_toolcall(fn, *args):
+    try:
+        r = fn(*args)
+    except TypeError:
+        try:
+            r = fn()
+        except Exception as e:
+            return f'indisponivel: {e}'
+    except Exception as e:
+        return f'indisponivel: {e}'
+    if isinstance(r, dict):
+        return str(r.get('resposta') or r.get('texto') or r.get('resultado') or r)
+    return str(r)
+
+
+def _llm_fn_toolcall(mensagens, ferramentas):
+    import json as _json
+    nomes = [f['function']['name'] + ': ' + f['function']['description'] for f in ferramentas]
+    prompt = chr(10).join(str(m.get('role')) + ': ' + str(m.get('content')) for m in mensagens)
+    prompt += chr(10) * 2 + 'Ferramentas disponiveis (descricao por situacao):' + chr(10) + chr(10).join(nomes)
+    prompt += chr(10) * 2 + 'Responda SOMENTE JSON: {"content": "resposta final"} ou {"tool": "nome", "args": {...}} se precisar de ferramenta para provar. Nunca invente.'
+    try:
+        resp = _llm(prompt, 700)
+    except Exception:
+        return {'content': ''}
+    texto = str(resp or '').strip()
+    try:
+        ini = texto.index('{'); fim = texto.rindex('}') + 1
+        dados = _json.loads(texto[ini:fim])
+    except Exception:
+        return {'content': texto}
+    if dados.get('tool'):
+        nome = str(dados['tool']); args = dados.get('args') or {}
+        return {'tool_calls': [{'name': nome, 'arguments': args, 'function': {'name': nome, 'arguments': args}}]}
+    return {'content': str(dados.get('content') or '')}
+
+
+def _conversa_toolcall(texto):
+    try:
+        from agentes.zeus_toolcall import executar_loop
+    except Exception:
+        try:
+            from zeus_toolcall import executar_loop
+        except Exception:
+            return None
+    executores = {
+        'relogio': lambda args: _exec_toolcall(_calculadora_acao, 'que horas sao'),
+        'calculadora': lambda args: _exec_toolcall(_calculadora_acao, str((args or {}).get('expressao') or texto)),
+        'clima': lambda args: _exec_toolcall(_clima_acao, 'temperatura em ' + str((args or {}).get('cidade') or 'Ipatinga')),
+        'navegador': lambda args: _exec_toolcall(_enfileirar_computador_v108, 'SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: ' + str((args or {}).get('tarefa') or texto)),
+        'github': lambda args: _exec_toolcall(_github_status_v108, str((args or {}).get('pedido') or texto)),
+        'leitura_pagina': lambda args: str((args or {}).get('texto') or _exec_toolcall(_busca_link_v108, str((args or {}).get('url') or texto)))[:3000],
+        'pesquisa_tor_aberta': lambda args: _exec_toolcall(_darkweb_v108, str((args or {}).get('consulta') or texto)),
+        'busca_web': lambda args: _exec_toolcall(_buscar_web_v90, str((args or {}).get('consulta') or texto)),
+        'ler_memoria': lambda args: _exec_toolcall(_contexto_memoria_app_v100),
+    }
+    try:
+        r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores, system_persona=_persona_system(texto))
+    except TypeError:
+        try:
+            r = executar_loop(texto, _historico_toolcall(), _llm_fn_toolcall, executores)
+        except Exception:
+            return None
+    except Exception:
+        return None
+    if isinstance(r, dict):
+        resposta = str(r.get('resposta') or r.get('content') or '').strip()
+        if not resposta:
+            return None
+        r.setdefault('acao', 'conversa_toolcall'); r.setdefault('fonte', 'toolcall_historico')
+        r['resposta'] = resposta
+        return r
+    if r:
+        return {'resposta': str(r), 'acao': 'conversa_toolcall', 'fonte': 'toolcall_historico'}
+    return None
+
 def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     """v100/v100b: conversa livre (dono, 27/12 13:05: "como o musi
     responde e entende e evolua e sem filtro"). Vai pro cerebro como
@@ -4013,6 +4101,11 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
                         interaction_id=None):
     iid = interaction_id or _nova_interaction_id()
     t0 = time.monotonic()
+    _atalho_deterministico = any(k in str(texto).lower() for k in ('link', 'rede', 'seguranca', 'segurança', 'darkweb', 'porta', 'escaneia', 'scan'))
+    if len(str(texto).split()) > 6 and not _atalho_deterministico:
+        _res_toolcall = _conversa_toolcall(texto)
+        if _res_toolcall:
+            return _res_toolcall
     timeout_total = _entendimento_timeout_s()
     deadline = t0 + timeout_total
 

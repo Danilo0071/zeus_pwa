@@ -65,3 +65,14 @@ class TestToolcall(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_molde_ferramentas_e_autonomia():
+    from agentes import zeus_toolcall as tc
+    nomes = {f['function']['name'] for f in tc.FERRAMENTAS}
+    assert {'relogio','calculadora','clima','navegador','github','leitura_pagina','pesquisa_tor_aberta'} <= nomes
+    assert all(len(f['function']['description']) > 40 for f in tc.FERRAMENTAS)
+    assert 'parceiro' in tc.PERSONALIDADE_AUTONOMIA and '20 passos' in tc.PERSONALIDADE_AUTONOMIA
+    assert 'frases curtas' in tc.PROMPT_VOZ and 'markdown' in tc.PROMPT_VOZ
+    msgs = tc.montar_mensagens('oi', [{'role':'user','content':'antes'}])
+    assert 'antes' in str(msgs) and 'parceiro' in msgs[0]['content']
