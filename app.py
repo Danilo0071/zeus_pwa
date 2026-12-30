@@ -12326,12 +12326,11 @@ try:
 except Exception:
     _legado_v35 = False
 if not _legado_v35:
-    st.markdown("### Zeus v35")
+    # Tela limpa (Danilo 30/12): so a v35; interface antiga so ?legado=1
     components.iframe(
         "https://danilo0071.github.io/zeus_pwa/zeus-previa.html",
-        height=820, scrolling=True)
-    st.caption("Zeus v35 dentro do Streamlit. Conversa completa, "
-               "microfone e voz logo abaixo nesta mesma pagina.")
+        height=820, scrolling=False)
+    st.stop()
 st.title("⚡ ZEUS // CYBER-CORE")
 # REGRA ANTI-TRAVA: nunca rodar os dois avatares 3D juntos. O
 # painel 3D não existe mais como renderer (zf_render_painel só

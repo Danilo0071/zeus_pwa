@@ -290,6 +290,50 @@
     return m?m[0]:String(txt||'').replace(/\D/g,'').slice(0,6);
   }
   window.__zeusFixExtrairCodigo=extrairCodigo;
+
+  /* Danilo 30/12 tela limpa igual app v35: chat + valor + Spotify +
+     telefone/mudo/tela secundaria. Sem tabbar, sem setinha/mais embaixo,
+     sem quarto botao lateral, menu so com Spotify. Conversa no fluxo,
+     painel de valor sempre visivel, nada sobreposto. */
+  seguro('tela-limpa-v35',function(){
+    var st=document.createElement('style');st.id='zeus-tela-limpa';
+    st.textContent='.tabbar{display:none!important}'
+      +'#minimizeBtn{display:none!important}'
+      +'.composer .plus,.composer .send{display:none!important}'
+      +'.composer{margin-bottom:calc(12px + env(safe-area-inset-bottom))}'
+      +'.chat{flex:1 1 auto;min-height:0;overflow-y:auto}'
+      +'.trade{flex:0 0 auto;position:relative;z-index:1}'
+      +'.sheet .menu-row:not(#spotifyRow){display:none!important}'
+      +'#viewConectores{display:none!important}';
+    document.head.appendChild(st);
+  });
+  /* Conversa da casca entra DENTRO da caixa de chat da previa. */
+  seguro('chat-da-casca',function(){
+    var ultima='';
+    window.addEventListener('message',function(e){
+      var d=e&&e.data; if(!d||d.type!=='zeus:chat')return;
+      var chave=(d.pergunta||'')+'|'+(d.resposta||'');
+      if(chave===ultima)return; ultima=chave;
+      if(d.pergunta)bolha('me',d.pergunta);
+      if(d.resposta)bolha('zeus',d.resposta);
+    });
+  });
+  function limparTranscricaoFix(t){
+    var s=String(t||'').replace(/\s+/g,' ').trim(); if(!s)return s;
+    var p=s.split(' ');
+    for(var i=p.length-2;i>=1;i--){
+      var suf=p.slice(i), resto=p.slice(0,i), ok=true;
+      while(resto.length&&ok){
+        var k=0;
+        while(k<resto.length&&k<suf.length&&resto[k].toLowerCase()===suf[k].toLowerCase())k++;
+        if(!k){ok=false;break;}
+        resto=resto.slice(k);
+      }
+      if(ok&&!resto.length){s=suf.join(' ');break;}
+    }
+    return s.replace(/\b(\w+)( \1\b)+/gi,'$1').trim();
+  }
+  window.__zeusFixLimparTranscricao=limparTranscricaoFix;
   function bolha(quem,texto){
     seguro('bolha',function(){
       var chat=document.getElementById('chat'); if(!chat||!texto)return;
@@ -1904,6 +1948,11 @@
        sentido executa/responde curto e natural ANTES de conversa
        generica do servidor/previa. Grok nao localizado: nao inventa. */
     var nRoteia=semAcento(texto);
+    if(/(que dia|qual dia|qual e o dia|data de hoje|que data|dia e hoje|dia da semana)/.test(nRoteia)){
+      var respData='Hoje é '+new Date().toLocaleDateString('pt-BR',
+        {weekday:'long',day:'numeric',month:'long',year:'numeric'})+', Danilo.';
+      bolha('zeus',respData); falarJarvis(respData); status('te esperando'); return;
+    }
     if(/\bqual (foi )?o erro\b|\bo que falhou\b|\bqual erro\b/.test(nRoteia)){
       var respErro=textoUltimoErro();
       bolha('zeus',respErro); falarJarvis(respErro); status('te esperando'); return;
@@ -2478,7 +2527,7 @@
       for(var i=ev.resultIndex;i<ev.results.length;i++){
         var res=ev.results[i];
         if(!res.isFinal){interim+=res[0].transcript;continue;}
-        var txt=(res[0].transcript||'').trim();
+        var txt=limparTranscricaoFix((res[0].transcript||'').trim());
         if(!txt)continue;
         if(falando()){ /* eco da voz dele ou Danilo por cima */
           if(ehEco(txt))continue; /* v31 eco nao cala nem vira comando */
@@ -2491,7 +2540,7 @@
         if(auto)mostrarInterim('…');
         else{pararEscutaSR();}
       }
-      interim=interim.trim();
+      interim=limparTranscricaoFix(interim.trim());
       /* v31 BARGE-IN igual Muse: interim (nao so o final) com palavra
          que nao e eco cala o Zeus NA HORA e transcreve embaixo ao vivo.
          Antes interim era suprimido falando() e ele so calava no final. */

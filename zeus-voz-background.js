@@ -21,6 +21,29 @@
   var armed = false, rec = null, wakeLock = null, buffer = "", silenceTimer = null;
   var restartTimer = null, backoff = 300, keepalive = null, statusEl = null, btn = null;
 
+
+  /* Danilo 30/12: interim do iPhone vinha somado (snapshot sobre
+     snapshot) e a frase repetia os pedacos. Limpa: fica so a ultima
+     versao completa da frase, sem repetir prefixo nem palavra. */
+  function limparTranscricao(t) {
+    var s = String(t || "").replace(/\s+/g, " ").trim();
+    if (!s) return s;
+    var palavras = s.split(" ");
+    /* snapshots acumulados: a frase final e o maior sufixo do qual
+       tudo antes e feito de prefixos dele */
+    for (var i = palavras.length - 2; i >= 1; i--) {
+      var sufixo = palavras.slice(i), resto = palavras.slice(0, i), ok = true;
+      while (resto.length && ok) {
+        var k = 0;
+        while (k < resto.length && k < sufixo.length &&
+               resto[k].toLowerCase() === sufixo[k].toLowerCase()) k++;
+        if (!k) { ok = false; break; }
+        resto = resto.slice(k);
+      }
+      if (ok && !resto.length) { s = sufixo.join(" "); break; }
+    }
+    return s.replace(/\b(\w+)( \1\b)+/gi, "$1").trim();
+  }
   function logStatus(t) { if (statusEl) statusEl.textContent = t; }
   function queue(item) {
     try {
@@ -40,14 +63,18 @@
     window.dispatchEvent(new CustomEvent("zeus:voice-transcript", { detail: item }));
     var resposta = respostaLocal(text);
     mostrarNoChat(text, resposta);
-    speak(resposta);
+    /* sem speak da casca: quem fala e a previa, uma voz so */
     logStatus("🟢 Zeus respondeu.");
   }
   function respostaLocal(texto) {
     var t = texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
     if (/(quem e voce|quem e vc|seu nome|como voce se chama)/.test(t))
       return "Sou o Zeus, seu agente, Danilo. Estou te ouvindo.";
-    if (/^(oi|ola|e ai)\b/.test(t)) return "Oi, Danilo! Estou aqui, pode falar.";
+    if (/(que dia|qual dia|qual e o dia|data de hoje|que data|dia e hoje|dia da semana)/.test(t))
+      return "Hoje é " + new Date().toLocaleDateString("pt-BR",
+        {weekday:"long", day:"numeric", month:"long", year:"numeric"}) + ", Danilo.";
+    if (/^(oi|ola|e ai|opa|fala zeus|oi zeus)[.! ]*$/.test(t))
+      return "Oi, Danilo! Estou aqui, pode falar.";
     if (/tudo bem|como voce esta/.test(t)) return "Tudo bem, Danilo! E você?";
     if (/que horas|horas sao/.test(t))
       return "Agora são " + new Date().toLocaleTimeString("pt-BR", {hour:"2-digit",minute:"2-digit"}) + ".";
@@ -55,19 +82,13 @@
     return "Entendi, Danilo: " + texto + ". Já coloquei no chat.";
   }
   function mostrarNoChat(pergunta, resposta) {
-    var box = document.getElementById("voz-bg-chat");
-    if (!box) {
-      box = document.createElement("div"); box.id = "voz-bg-chat";
-      box.style.cssText = "position:fixed;z-index:31;left:14px;right:14px;bottom:calc(env(safe-area-inset-bottom) + 110px);max-height:32vh;overflow:auto;display:flex;flex-direction:column;gap:6px;pointer-events:none";
-      document.body.appendChild(box);
-    }
-    [["Você: " + pergunta, "#26366b"], ["Zeus: " + resposta, "#123524"]].forEach(function (m) {
-      var d = document.createElement("div"); d.textContent = m[0];
-      d.style.cssText = "align-self:flex-start;max-width:92%;background:" + m[1] + ";color:#fff;padding:9px 12px;border-radius:14px;font-size:15px;line-height:1.35;box-shadow:0 8px 24px rgba(0,0,0,.4)";
-      box.appendChild(d);
-    });
-    while (box.children.length > 6) box.removeChild(box.firstChild);
-    box.scrollTop = box.scrollHeight;
+    /* Danilo 30/12: conversa DENTRO do quadradinho do chat dele,
+       nunca bolha flutuante por cima do painel/botoes. A casca manda
+       pra previa (iframe) e ela poe no #chat dela. */
+    var msg = { type: "zeus:chat", pergunta: pergunta, resposta: resposta };
+    var frame = document.getElementById("zeus-frame");
+    if (frame && frame.contentWindow) frame.contentWindow.postMessage(msg, "*");
+    window.dispatchEvent(new CustomEvent("zeus:chat", { detail: msg }));
   }
   function speak(t) {
     try {
@@ -133,7 +154,7 @@
   function armSilence() {
     clearTimeout(silenceTimer);
     silenceTimer = setTimeout(function () {
-      var cmd = buffer.replace(WAKE, "").trim();
+      var cmd = limparTranscricao(buffer.replace(WAKE, "").trim());
       buffer = "";
       if (cmd) dispatch(cmd);
       else logStatus("🟢 Zeus ouvindo — diga “Zeus” e o comando.");
@@ -146,12 +167,14 @@
       rec.lang = "pt-BR"; rec.continuous = true; rec.interimResults = true;
       rec.onresult = function (e) {
         backoff = 300;
-        var interim = "";
-        for (var i = e.resultIndex; i < e.results.length; i++) {
+        var finais = {}, interim = "";
+        for (var i = 0; i < e.results.length; i++) {
           var r = e.results[i], t = r[0].transcript;
-          if (r.isFinal) buffer = (buffer + " " + t).trim(); else interim += t;
+          if (r.isFinal) finais[i] = t; else interim = t; /* substitui */
         }
-        var heard = (buffer + " " + interim).trim();
+        var finalTxt = Object.keys(finais).sort().map(function (k) {
+          return finais[k]; }).join(" ");
+        var heard = limparTranscricao((finalTxt + " " + interim).trim());
         if (WAKE.test(heard)) {
           buffer = heard; // comando = tudo depois de "Zeus"
           logStatus("🎙️ Zeus acordou — pode falar…");
@@ -221,26 +244,13 @@
 
   /* ---- UI mínima (não mexe no resto da casca) ---- */
   function buildUi() {
-    btn = document.createElement("button");
-    btn.id = "voz-bg-open"; btn.type = "button";
-    btn.textContent = "📞 Voz 2º plano";
-    btn.setAttribute("aria-label", "Ligar voz em segundo plano do Zeus");
-    btn.style.cssText = "position:fixed;z-index:30;left:max(14px,env(safe-area-inset-left));" +
-      "bottom:calc(env(safe-area-inset-bottom) + 14px);border:0;border-radius:999px;" +
-      "padding:12px 16px;background:#26366b;color:#fff;font-weight:800;font-size:15px;" +
-      "box-shadow:0 10px 30px rgba(0,0,0,.45)";
-    statusEl = document.createElement("div");
-    statusEl.id = "voz-bg-status"; statusEl.setAttribute("role", "status");
-    statusEl.style.cssText = "position:fixed;z-index:30;left:14px;right:14px;" +
-      "bottom:calc(env(safe-area-inset-bottom) + 64px);color:#c3cdf5;font-size:13px;" +
-      "line-height:1.4;text-shadow:0 1px 4px #000;pointer-events:none";
-    btn.addEventListener("click", function () { armed ? disarm() : arm(); });
-    document.body.appendChild(btn);
-    document.body.appendChild(statusEl);
+    /* Tela limpa (Danilo 30/12): nenhum botao/status da casca por
+       cima. Telefone, mudo e tela secundaria sao os da previa. */
+    btn = null; statusEl = null;
   }
   if (document.body) buildUi();
   else document.addEventListener("DOMContentLoaded", buildUi);
 
   window.ZeusVozBackground = { arm: arm, disarm: disarm, dispatch: dispatch, respostaLocal: respostaLocal,
-    isArmed: function () { return armed; } };
+    isArmed: function () { return armed; }, limparTranscricao: limparTranscricao };
 })();
