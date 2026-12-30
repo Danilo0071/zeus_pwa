@@ -2,7 +2,7 @@ name: tmp-fix-json
 on:
   push:
     branches: [buffy/fix-json-toolcall-busca]
-    paths: [.github/workflows/tmp-fix-json.yml]
+    paths: [.github/workflows/tmp-fix-json2.yml]
 permissions:
   contents: write
 jobs:
@@ -206,8 +206,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          rm .github/workflows/tmp-fix-json.yml
-          git add agentes/zeus_toolcall.py tests/test_zeus_toolcall.py .github/workflows/tmp-fix-json.yml
+          rm .github/workflows/tmp-fix-json2.yml
+          git add agentes/zeus_toolcall.py tests/test_zeus_toolcall.py .github/workflows/tmp-fix-json2.yml
           git commit -m "fix: intercepta JSON tool/args e executa busca_web sem vazar para a tela"
           git push origin HEAD:buffy/fix-json-toolcall-busca
 
