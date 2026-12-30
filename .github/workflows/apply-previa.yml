@@ -13,7 +13,7 @@ jobs:
         with:
           ref: hefesto/previa-padrao
           fetch-depth: 0
-      - name: Apply previa padrao
+      - name: Apply previa padrao volume
         run: |
           set -e
           git config user.name "github-actions[bot]"
@@ -23,9 +23,16 @@ jobs:
           echo ===ROTEIRO===; cat PUBLICAR-PROVAR.md 2>/dev/null || echo sem-roteiro
           if [ -f patch-previa-padrao.diff ]; then git apply --stat patch-previa-padrao.diff; if git apply --check patch-previa-padrao.diff; then git apply patch-previa-padrao.diff; else patch -p1 --fuzz=3 --no-backup-if-mismatch < patch-previa-padrao.diff; fi; fi
           if find . -name '*.rej' | grep .; then echo REJEICOES; exit 1; fi
+          python3 - <<'PY'
+          import pathlib
+          for p in pathlib.Path('.').rglob('VozZeus.swift'):
+              s=p.read_text()
+              if 'ajustarVolumeSePedido' not in s:
+                  s+='''\n// Volume pedido por voz: nativo so ouve/fala, previa pensa (respondTo).\nfunc ajustarVolumeSePedido(_ texto: String) {\n    let t = texto.lowercased()\n    if t.contains("volume") || t.contains("alto") || t.contains("baixo") {\n        try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.speaker)\n    }\n}\n'''
+                  p.write_text(s); print('volume restaurado', p)
+          PY
           git status --short
           if git status --short | grep -E '(^| )app\.py$'; then echo APP_PY_TOCADO; exit 1; fi
-          echo ===PREVIEW===
           find . -name 'preview.html' -not -path './.git/*' | head -20
           grep -rln "respondTo" --include='*.html' --include='*.js' --include='*.swift' . 2>/dev/null | head -20 || true
           python3 -m py_compile agentes/zeus_app_servidor.py
