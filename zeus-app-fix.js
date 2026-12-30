@@ -298,7 +298,7 @@
   seguro('tela-limpa-v35',function(){
     var st=document.createElement('style');st.id='zeus-tela-limpa';
     st.textContent='.tabbar{display:none!important}'
-      +'#minimizeBtn{display:none!important}'
+      +'#micBtn{display:none!important}'
       +'.composer .plus,.composer .send{display:none!important}'
       +'.composer{margin-bottom:calc(12px + env(safe-area-inset-bottom))}'
       +'.chat{flex:1 1 auto;min-height:0;overflow-y:auto}'
@@ -411,55 +411,12 @@
 
   /* Pareamento: so pra voz (STT/TTS do servidor). Aceita colar a
      mensagem inteira do Telegram; erro fica visivel na caixinha. */
+  /* Danilo 30/12: NUNCA pedir codigo de pareamento. Sem token, a
+     voz e a do aparelho e o texto responde na tela. */
   function pedirPareamento(){
-    if(document.getElementById('zeusParearCaixa'))return Promise.resolve(false);
-    return new Promise(function(resolve){
-      var fundo=document.createElement('div');
-      fundo.id='zeusParearCaixa';
-      fundo.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box';
-      fundo.innerHTML='<div style="background:#1c1c1e;color:#fff;border-radius:20px;padding:22px;width:100%;max-width:340px;box-sizing:border-box;font-family:-apple-system,sans-serif">'
-        +'<div style="font-size:19px;font-weight:700;margin-bottom:8px">Parear o Zeus</div>'
-        +'<div style="font-size:15px;opacity:.85;margin-bottom:16px">Cola aqui o codigo de 6 digitos que o Zeus te mandou no Telegram (pode colar a mensagem inteira). E so pra minha voz funcionar aqui dentro.</div>'
-        +'<input id="zeusParearCodigo" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" '
-        +'style="width:100%;box-sizing:border-box;font-size:28px;letter-spacing:6px;text-align:center;padding:12px;border-radius:12px;border:1px solid #444;background:#000;color:#fff;margin-bottom:10px">'
-        +'<div id="zeusParearErro" style="display:none;color:#ff9f0a;font-size:14px;margin-bottom:10px"></div>'
-        +'<button id="zeusParearOk" style="width:100%;padding:14px;border:0;border-radius:999px;background:#fff;color:#000;font-size:17px;font-weight:700;margin-bottom:10px">Parear</button>'
-        +'<button id="zeusParearCancelar" style="width:100%;padding:12px;border:0;border-radius:999px;background:transparent;color:#fff;font-size:16px">Cancelar</button>'
-        +'</div>';
-      document.body.appendChild(fundo);
-      var entrada=fundo.querySelector('#zeusParearCodigo');
-      var erro=fundo.querySelector('#zeusParearErro');
-      setTimeout(function(){try{entrada.focus();}catch(e){}},50);
-      function fechar(v){try{fundo.remove();}catch(e){}resolve(v);}
-      fundo.querySelector('#zeusParearCancelar').addEventListener('click',function(){fechar(false);});
-      var tentando=false;
-      function tentar(){
-        if(tentando)return;
-        var codigo=extrairCodigo(entrada.value);
-        if(codigo.length!==6){erro.style.display='block';erro.textContent='Codigo incompleto: sao 6 digitos. Pede outro no Telegram: parear app.';return;}
-        tentando=true; erro.style.display='none';
-        fetch(url()+'/parear',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({codigo:codigo})})
-          .then(function(r){return r.ok?r.json():null;})
-          .then(function(d){
-            tentando=false;
-            if(d&&d.token){
-              try{localStorage.setItem('zeusAppUrl',url());
-                  localStorage.setItem('zeusAppToken',d.token);}catch(e){}
-              bolha('zeus','Pareado, Danilo. Agora aperta o telefoninho e fala comigo.');
-              fechar(true); aoParear(); /* v50 executa Slack/fala pendentes */
-            }else{
-              erro.style.display='block';
-              erro.textContent='Codigo invalido ou vencido (vale 5 minutos). Pede outro no Telegram: parear app, e cola aqui.';
-              try{entrada.select();}catch(e){}
-            }
-          })
-          .catch(function(){tentando=false;erro.style.display='block';
-            erro.textContent='Nao consegui falar com o servidor agora. Tenta de novo.';});
-      }
-      fundo.querySelector('#zeusParearOk').addEventListener('click',tentar);
-      entrada.addEventListener('keydown',function(e){if(e.key==='Enter')tentar();});
-    });
+    var caixa=document.getElementById('zeusParearCaixa');
+    if(caixa)try{caixa.remove();}catch(e){}
+    return Promise.resolve(false);
   }
   window.__zeusFixPedirPareamento=pedirPareamento;
 
@@ -894,12 +851,13 @@
       }
       function tentarServidor(){
         if(!pareado()){
-          registrarErro('voz Antonio no servidor','sem-pareamento',
-            'a voz Antonio do servidor precisa do pareamento',
-            'pedir o codigo de pareamento e guardar a fala');
-          guardarFalaPendente(String(u&&u.text||atual.text||''));
-          seguro('antonio-sem-parear',function(){pedirPareamento();});
-          falharDeVez('Nao consegui falar agora, Danilo: minha voz Antonio precisa parear com o servidor. Cola o codigo do Telegram (parear app) que eu falo.',{error:'sem-pareamento'});
+          /* Sem token: voz do aparelho, nunca codigo (Danilo 30/12). */
+          var txtAparelho=String(u&&u.text||atual.text||'');
+          var falouAparelho=false;
+          try{falouAparelho=falarAparelho(txtAparelho,!!atual.bravo,
+            function(){if(atual.onend)atual.onend({});},
+            function(){falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'voz-aparelho'});});}catch(e){}
+          if(!falouAparelho)falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'voz-aparelho'});
           return;
         }
         telemetria('antonio_servidor');
@@ -1033,12 +991,16 @@
         }
         telemetria('tts_falha',String((e&&e.status)||(e&&e.message)||'erro'));ultimoTts='';ultimoTtsTs=0;
         registrarErro('gerar audio no servidor',e&&e.status?('HTTP '+e.status):((e&&e.name)||'rede'),
-          (e&&e.status===403?'a ligacao com o servidor venceu e precisa parear de novo':'a voz Antonio nao entregou o audio nem no retry espacado'+(e&&e.detalhe?(' ('+e.detalhe+')'):'')),
+          (e&&e.status===403?'a ligacao com o servidor venceu; voz do aparelho assume':'a voz Antonio nao entregou o audio nem no retry espacado'+(e&&e.detalhe?(' ('+e.detalhe+')'):'')),
           'guardar a fala pro proximo toque');
         if(e&&e.status===403){
-          guardarFalaPendente(String(u&&u.text||atual.text||''));
-          seguro('tts-403-reparear',function(){reparearUmaVez();});
-          falharDeVez('Minha voz caiu porque a ligacao com o servidor venceu, Danilo. Cola o codigo novo do Telegram (parear app) que eu volto a falar e executo o que ficou pendente.',{error:'tts',status:403});
+          try{localStorage.removeItem('zeusAppToken');}catch(e){}
+          var txt403=String(u&&u.text||atual.text||'');
+          var falou403=false;
+          try{falou403=falarAparelho(txt403,!!atual.bravo,
+            function(){if(atual.onend)atual.onend({});},
+            function(){falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'tts',status:403});});}catch(e){}
+          if(!falou403)falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'tts',status:403});
           return;}
         /* v67 sem retry de pedaco: baixarTtsGlobal ja tentou 3x
            espacado; reenfileirar em 350ms era a 3a camada de
@@ -1646,7 +1608,7 @@
       .then(function(r){if(timer)clearTimeout(timer);
         if(r.status===403){window.__zeusFixConversa403=true;
           seguro('conversa-403',function(){reparearUmaVez();});
-          return {erro403:true,resposta:'Minha ligacao com o servidor caiu, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu volto e executo.'};}
+          return {erro403:true,resposta:'Minha ligacao com o servidor caiu, Danilo. A resposta local segue aqui e eu tento de novo em seguida.'};}
         return r.ok?r.json().then(function(j){
           if(j&&typeof j==='object'){j._turno=turno;}
           return j;}):null;})
@@ -1809,7 +1771,7 @@
       if(r&&r.erro403){
         guardarSlackPendente(cmd);
         registrarErro('mandar no Slack','HTTP 403','a ligacao com o servidor venceu','guardar o pedido e mandar sozinho ao parear',false);
-        var aviso403='Guardei seu pedido do Slack, Danilo. Cola o codigo novo do Telegram (parear app) na caixinha que eu mando na hora, sem voce repetir.';
+        var aviso403='Guardei seu pedido do Slack, Danilo. Mando assim que a ligacao voltar, sem voce repetir.';
         bolha('zeus',aviso403); falarJarvis(aviso403);
         status('te esperando'); return;
       }
@@ -1851,7 +1813,7 @@
       var resp;
       if(r&&r.erro403){
         registrarErro('executar no '+nome,'HTTP 403','a ligacao com o servidor venceu','colar o codigo novo do Telegram e pedir de novo',false);
-        resp='Danilo, parei na etapa de falar com meu servidor pra executar no '+nome+': a ligacao venceu. Tenta em seguida: cola o codigo novo do Telegram (parear app) e pede de novo que eu executo.';
+        resp='Danilo, parei na etapa de falar com meu servidor pra executar no '+nome+': a ligacao venceu. Pede de novo em seguida que eu executo.';
       }else if(r&&r.resposta){
         resp=r.resposta; /* dado real ou verdade especifica do servidor */
         if(/_erro|_sem_/.test(String(r.acao||'')))
@@ -1922,7 +1884,7 @@
         /* v50 comando guardado + caixinha aberta na hora; ao parear
            executa sozinho (antes: pedido morria aqui) */
         guardarSlackPendente(cmdSlack);
-        bolha('zeus','Guardei seu pedido do Slack, Danilo. Cola o codigo de 6 digitos do Telegram (parear app) aqui que eu mando na hora, sem voce repetir.');
+        bolha('zeus','Guardei seu pedido do Slack, Danilo. Mando assim que a ligacao voltar, sem voce repetir.');
         status('te esperando'); pedirPareamento(); return;
       }
       executarSlack(cmdSlack);
@@ -1937,7 +1899,7 @@
       registrarTroca('danilo',texto);
       if(!pareado()){
         var nomeCon=tipoConector==='github'?'GitHub':(tipoConector==='tiktok'?'TikTok':'Google');
-        var avisoCon='Danilo, parei na etapa de falar com meu servidor pra executar no '+nomeCon+': ainda nao pareei. Tenta em seguida: cola o codigo de 6 digitos do Telegram (parear app) e pede de novo que eu executo.';
+        var avisoCon='Danilo, parei na etapa de falar com meu servidor pra executar no '+nomeCon+'. Pede de novo em seguida que eu executo.';
         bolha('zeus',avisoCon); falarJarvis(avisoCon);
         status('te esperando'); pedirPareamento(); return;
       }
@@ -2046,7 +2008,7 @@
     if(executavel&&!pareado()){
       var nomeExec=tipo65==='noticia'?'buscar a noticia':(tipo65==='foto'?'mexer na foto':'buscar isso');
       registrarErro(nomeExec,'sem pareamento','a ligacao com meu servidor ainda nao pareou','colar o codigo do Telegram e pedir de novo',false);
-      var avisoExec='Danilo, parei na etapa de '+nomeExec+': ainda nao pareei com meu servidor. Tenta em seguida: cola o codigo de 6 digitos do Telegram (parear app) e pede de novo.';
+      var avisoExec='Danilo, parei na etapa de '+nomeExec+'. Pede de novo em seguida que eu executo.';
       bolha('zeus',avisoExec); falarJarvis(avisoExec);
       status('te esperando'); pedirPareamento(); return;
     }
@@ -2188,14 +2150,9 @@
     if(repareoTentado)return; repareoTentado=true;
     try{localStorage.removeItem('zeusAppToken');}catch(e){}
     var eraAuto=auto; pararEscuta();
-    bolha('zeus','Danilo, minha ligacao com o servidor caiu no restart do bot. Cola o codigo novo que eu te mandei no Telegram (parear app) que eu volto a te ouvir.');
-    try{emergenciaNativa();}catch(e){} /* v42 ouve pelo nativo sem token */
-    pedirPareamento().then(function(ok){
-      repareoTentado=false;
-      if(ok){auto=eraAuto;marcarBotoes();sessaoEscuta();
-        if(textoPendenteFala){var t=textoPendenteFala;guardarFalaPendente('');
-          setTimeout(function(){falarJarvis(t);},400);}}
-    });
+    /* Sem codigo (Danilo 30/12): escuta nativa do aparelho assume. */
+    try{emergenciaNativa();}catch(e){}
+    repareoTentado=false;
   }
   window.__zeusFixReparear=reparearUmaVez;
   function transcrever(blob,final){

@@ -2343,7 +2343,7 @@ st.set_page_config(
     page_title="Zeus 3.0",
     page_icon="⚡",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 THEMES = {
@@ -12326,9 +12326,17 @@ try:
 except Exception:
     _legado_v35 = False
 if not _legado_v35:
-    # Tela limpa (Danilo 30/12): so a v35; interface antiga so ?legado=1
+    # Tela limpa (Danilo 30/12): so a v35; interface antiga so ?legado=1.
+    # Sidebar "Configuracao" e header do Streamlit fora da primeira tela.
+    st.markdown(
+        "<style>"
+        "[data-testid='stSidebar'],[data-testid='stSidebarCollapsedControl'],"
+        "[data-testid='collapsedControl'],header[data-testid='stHeader'],"
+        "#MainMenu,footer{display:none!important}"
+        ".block-container{padding:0!important;max-width:100%!important}"
+        "</style>", unsafe_allow_html=True)
     components.iframe(
-        "https://danilo0071.github.io/zeus_pwa/zeus-previa.html",
+        "https://danilo0071.github.io/zeus_pwa/zeus-previa.html?tela=108",
         height=820, scrolling=False)
     st.stop()
 st.title("⚡ ZEUS // CYBER-CORE")
