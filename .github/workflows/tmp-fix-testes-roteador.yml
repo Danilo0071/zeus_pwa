@@ -17,15 +17,16 @@ jobs:
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ls test_zeus_v100_nvidia.py test_zeus_roteador_classe.py
           python3 - <<'PY'
           import pathlib, re
           trocas = {
-           'tests/test_zeus_v100_nvidia.py': [
+           'test_zeus_v100_nvidia.py': [
              ('assert "nvidia" in urls[0]', 'assert "groq" in urls[0]'),
              ('assert payload["max_tokens"] == 900', 'assert payload["max_tokens"] == 350')],
-           'tests/test_zeus_v102_voz_latencia.py': [
+           'test_zeus_v102_voz_latencia.py': [
              ('assert calls == ["nvidia"]', 'assert calls == ["groq"]')],
-           'tests/test_zeus_v94_escada.py': [
+           'test_zeus_v94_escada.py': [
              ('assert nvidia_idx == 0', 'assert nvidia_idx == 2'),
              ('assert urls[0] and "nvidia" in urls[0]', 'assert urls[0] and "groq" in urls[0]')],
           }
@@ -35,14 +36,14 @@ jobs:
                   assert a in s, (caminho, a)
                   s = s.replace(a, b)
               p.write_text(s); print('trocas', caminho)
-          fakes = ['tests/test_nemotron_fallback.py', 'tests/test_zeus_agentes_internos.py', 'tests/test_zeus_heretic.py', 'tests/test_zeus_v102_voz_latencia.py', 'tests/test_zeus_voz_latencia.py']
+          fakes = ['test_nemotron_fallback.py', 'test_zeus_agentes_internos.py', 'test_zeus_heretic.py', 'test_zeus_v102_voz_latencia.py', 'test_zeus_voz_latencia.py']
           for caminho in fakes:
               p = pathlib.Path(caminho); linhas = p.read_text().splitlines(); mudou = 0
               for i, ln in enumerate(linhas):
                   if 'classe' in ln or 'timeout' not in ln:
                       continue
                   if 'def ' in ln and ln.rstrip().endswith('):'):
-                      linhas[i] = ln.replace('):', ', classe=None):', 1) if ln.count('):') == 1 else ln[:ln.rfind('):')] + ', classe=None):'
+                      linhas[i] = ln[:ln.rfind('):')] + ', classe=None):'
                       mudou += 1
                   elif 'lambda' in ln:
                       linhas[i] = re.sub(r'(timeout\s*=\s*[\d.]+)(\s*:)', r'\1, classe=None\2', ln)
@@ -51,7 +52,7 @@ jobs:
           PY
           git diff --stat
           pip install -q pytest requests
-          python3 -m pytest -q tests/test_nemotron_fallback.py tests/test_zeus_agentes_internos.py tests/test_zeus_heretic.py tests/test_zeus_v100_nvidia.py tests/test_zeus_v102_voz_latencia.py tests/test_zeus_v94_escada.py tests/test_zeus_voz_latencia.py tests/test_zeus_roteador_classe.py
+          python3 -m pytest -q test_nemotron_fallback.py test_zeus_agentes_internos.py test_zeus_heretic.py test_zeus_v100_nvidia.py test_zeus_v102_voz_latencia.py test_zeus_v94_escada.py test_zeus_voz_latencia.py test_zeus_roteador_classe.py
           rm .github/workflows/tmp-fix-testes-roteador.yml
           git add -A
           git commit -m "test: ajusta fakes e ordem ao roteador por classe"
