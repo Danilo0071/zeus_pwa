@@ -64,6 +64,20 @@
     /* resposta do Python (args do componente) -> previa */
     if(d.type==='streamlit:render'&&d.args&&d.args.conversa_token){
       ultimoToken=String(d.args.conversa_token); mandarToken();
+      /* Mic no iPhone (Danilo 20:55): dentro do Streamlit sao dois
+         iframes aninhados e o Safari barra o microfone sem nem
+         pedir permissao. Abre a MESMA tela limpa como pagina
+         principal, token curto no fragmento (nao vai pro servidor,
+         sem codigo pra digitar). Se a navegacao top for barrada,
+         fica o componente como reserva + botao no app.py. */
+      try{
+        if(!sessionStorage.getItem('zeusDireto111')){
+          sessionStorage.setItem('zeusDireto111','1');
+          window.top.location.replace(
+            'https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1#t='
+            +encodeURIComponent(ultimoToken));
+        }
+      }catch(e){}
     }
     if(d.type==='streamlit:render'&&d.args&&d.args.resposta){
       var r=d.args.resposta;

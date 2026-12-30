@@ -189,6 +189,18 @@
     var d=e&&e.data;
     if(d&&d.tipo==='zeus:token'&&d.token)_tokenStreamlit=String(d.token);
   });}catch(e){}
+  /* Pagina direta fora do iframe (Danilo 30/12 20:55): dentro do
+     Streamlit sao DOIS iframes aninhados e o Safari nao deixa o
+     microfone atravessar (sem pedido de permissao, mic nao abre).
+     O Streamlit abre esta mesma tela limpa como pagina principal
+     (top-level) com o token curto no fragmento #t= (fragmento nao
+     vai pro servidor); aqui ele entra na memoria e some da URL. */
+  try{
+    var _mHash=String(location.hash||'').match(/[#&]t=(st1\.[0-9]+\.[0-9a-f]+)/);
+    if(_mHash){_tokenStreamlit=_mHash[1];
+      if(history&&history.replaceState)
+        history.replaceState(null,'',location.pathname+location.search);}
+  }catch(e){}
   /* v35 no Streamlit (Danilo 30/12): ?streamlit=1 liga o roteador novo
      todo pelo Python do Streamlit (componente bidirecional), sem codigo
      de pareamento e sem chave na pagina. pareado() vira true so nesse
@@ -2332,11 +2344,20 @@
      Diagnostico temporario na bolha: erro do /stt ou nivel do som
      quando a transcricao volta vazia (som 0% = mic mudo; som alto +
      vazia = servidor/Groq). */
+  var _erroMicTs=0;
+  function erroMicrofone(){
+    /* Erro de mic vira status discreto, nunca bolha repetida
+       (Danilo 20:55: bolha duplicada apos mudo/desmudo). */
+    var agora=Date.now(); if(agora-_erroMicTs<8000)return; _erroMicTs=agora;
+    limparInterim();
+    status('microfone não abriu — toca no telefoninho e permite o microfone');
+  }
+  window.__zeusFixErroMicrofone=erroMicrofone;
   function sessaoEscutaPcm(){
     if(micMudo||gravando)return;
     if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){
       gravando=false; marcarBotoes();
-      bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');
+      erroMicrofone();
       return;
     }
     gravando=true; marcarBotoes(); status('ouvindo você… pode falar');
@@ -2351,7 +2372,7 @@
       if(!ctx||!ctx.createMediaStreamSource||!ctx.createScriptProcessor){
         seguro('pcm-sem-ctx',function(){stream.getTracks().forEach(function(t){t.stop();});});
         gravando=false; streamAtual=null; marcarBotoes();
-        bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');
+        erroMicrofone();
         return;
       }
       if(ctx.resume)ctx.resume();
@@ -2486,12 +2507,12 @@
             sessaoEscuta._retrySimples=false; sessaoEscuta();})
           .catch(function(){sessaoEscuta._retrySimples=false;gravando=false;marcarBotoes();
             limparInterim();
-            bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');});
+            erroMicrofone();});
         return;
       }
       sessaoEscuta._retrySimples=false;
       gravando=false; marcarBotoes(); limparInterim();
-      bolha('zeus','Danilo, o microfone nao abriu aqui dentro agora. Fecha e abre o Zeus e aperta o telefoninho de novo.');
+      erroMicrofone();
     });
   }
   /* v28 IGUAL A PREVIA APROVADA (space zeus-novo-previa, teste item 1):

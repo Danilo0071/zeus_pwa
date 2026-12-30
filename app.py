@@ -12396,6 +12396,20 @@ if not _legado_v35:
             _token_v35 = "st1.%d.%s" % (_exp_v35, _assin_v35)
     except Exception:
         _token_v35 = ""
+    # Mic no iPhone (Danilo 30/12 20:55): dentro do Streamlit sao
+    # dois iframes aninhados e o Safari barra o microfone sem pedir
+    # permissao. Botao abre a MESMA tela limpa como pagina principal
+    # (top-level), token curto no fragmento, sem codigo pra digitar.
+    if _token_v35:
+        st.markdown(
+            "<a href='https://danilo0071.github.io/zeus_pwa/"
+            "zeus-v35.html?streamlit=1#t=" + _token_v35 + "' "
+            "target='_top' style='display:block;text-align:center;"
+            "background:#1f6feb;color:#fff;font-size:20px;"
+            "font-weight:700;padding:16px;border-radius:14px;"
+            "text-decoration:none;margin:10px'>"
+            "🎙 Abrir o Zeus falando</a>",
+            unsafe_allow_html=True)
     _resposta_v35 = st.session_state.get("zeus_v35_resposta")
     _pedido_v35 = _comp_v35(resposta=_resposta_v35,
                             conversa_token=_token_v35, default=None,
