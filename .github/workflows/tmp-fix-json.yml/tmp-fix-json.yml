@@ -1,0 +1,213 @@
+name: tmp-fix-json
+on:
+  push:
+    branches: [buffy/fix-json-toolcall-busca]
+    paths: [.github/workflows/tmp-fix-json.yml]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: buffy/fix-json-toolcall-busca
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Aplicar correcao toolcall JSON
+        run: |
+          python - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('agentes/zeus_toolcall.py')
+          s = p.read_text(encoding='utf-8')
+          if '\nimport re' not in s:
+              s = s.replace('import json', 'import json\nimport re', 1)
+          s = re.sub(r'\ndef ferramenta_de\(.*?(?=\ndef |\Z)', '\n', s, flags=re.S)
+          novo = '''
+          _ALIASES = {"busca": "busca_web", "search": "busca_web", "web_search": "busca_web", "pesquisa_web": "busca_web", "pesquisa": "busca_web"}
+          _CHAVES_NOME = ("ferramenta", "tool", "name", "function", "funcao")
+          _CHAVES_ARGS = ("args", "arguments", "argumentos", "parametros", "params", "input")
+          _CHAVES_CONSULTA = ("consulta", "query", "pedido", "q", "pergunta", "termo", "search")
+          def _nomes_conhecidos():
+              nomes = {"busca_web"}
+              try:
+                  for f in FERRAMENTAS:
+                      if isinstance(f, dict) and f.get("name"):
+                          nomes.add(str(f["name"]))
+              except Exception:
+                  pass
+              return nomes
+          def _args_norm(nome, args):
+              if isinstance(args, str):
+                  try:
+                      args = json.loads(args)
+                  except Exception:
+                      args = {"consulta": args} if nome == "busca_web" else {}
+              if not isinstance(args, dict):
+                  return {}
+              args = dict(args)
+              if nome == "busca_web" and not args.get("consulta"):
+                  for k in _CHAVES_CONSULTA:
+                      if args.get(k):
+                          args["consulta"] = str(args[k]); break
+              return args
+          def _chamada_de_dict(d):
+              if not isinstance(d, dict):
+                  return None
+              f = d.get("function")
+              if isinstance(f, dict):
+                  d = dict(d); d.update(f)
+              nome = None
+              for k in _CHAVES_NOME:
+                  v = d.get(k)
+                  if isinstance(v, str) and v.strip():
+                      nome = _ALIASES.get(v.strip(), v.strip()); break
+              if not nome or nome not in _nomes_conhecidos():
+                  return None
+              args = None
+              for k in _CHAVES_ARGS:
+                  if k in d:
+                      args = d.get(k); break
+              if args is None:
+                  args = {k: d[k] for k in _CHAVES_CONSULTA if k in d}
+              return {"name": nome, "args": _args_norm(nome, args)}
+          def _candidatos_json(texto):
+              texto = str(texto or "")
+              dec = json.JSONDecoder()
+              i = 0
+              while i < len(texto):
+                  if texto[i] in "{[":
+                      try:
+                          obj, fim = dec.raw_decode(texto[i:])
+                      except Exception:
+                          i += 1; continue
+                      yield obj
+                      i += max(fim, 1)
+                  else:
+                      i += 1
+          def _chamadas_de_obj(obj, profundidade=0):
+              if profundidade > 3:
+                  return [], None
+              if isinstance(obj, list):
+                  chamadas = []
+                  for item in obj:
+                      c, _ = _chamadas_de_obj(item, profundidade + 1)
+                      chamadas.extend(c)
+                  return chamadas, None
+              if isinstance(obj, dict):
+                  c = _chamada_de_dict(obj)
+                  if c:
+                      return [c], None
+                  for chave in ("content", "conteudo", "resposta", "tool_calls", "chamadas"):
+                      v = obj.get(chave)
+                      if isinstance(v, str) and v.strip():
+                          for cand in _candidatos_json(v):
+                              cc, _ = _chamadas_de_obj(cand, profundidade + 1)
+                              if cc:
+                                  return cc, None
+                          if chave in ("content", "conteudo", "resposta"):
+                              return [], v
+                      elif isinstance(v, (list, dict)):
+                          cc, txt = _chamadas_de_obj(v, profundidade + 1)
+                          if cc:
+                              return cc, None
+              return [], None
+          def _parece_toolcall(texto):
+              t = str(texto or "")
+              return bool(re.search(r'"(?:tool|ferramenta|function|name)"\s*:\s*"(?:busca_web|busca|web_search|pesquisa_web)"', t) or ("busca_web" in t and re.search(r'"(?:args|arguments|argumentos)"\s*:', t)))
+          def ferramenta_de(texto):
+              if isinstance(texto, (dict, list)):
+                  chamadas, _ = _chamadas_de_obj(texto)
+                  return chamadas[0]["name"] if chamadas else None
+              for cand in _candidatos_json(texto):
+                  chamadas, _ = _chamadas_de_obj(cand)
+                  if chamadas:
+                      return chamadas[0]["name"]
+              return None
+          def _extrair_chamadas(resposta):
+              conteudo = ""
+              chamadas = []
+              if isinstance(resposta, dict):
+                  conteudo = str(resposta.get("content") or resposta.get("conteudo") or "")
+                  for tc in resposta.get("tool_calls") or []:
+                      c, _ = _chamadas_de_obj(tc)
+                      chamadas.extend(c)
+                      if not c and isinstance(tc, dict) and tc.get("name"):
+                          nome = _ALIASES.get(str(tc["name"]), str(tc["name"]))
+                          chamadas.append({"name": nome, "args": _args_norm(nome, tc.get("args") or tc.get("arguments") or {})})
+              elif isinstance(resposta, str):
+                  conteudo = resposta
+              if not chamadas and conteudo.strip():
+                  for cand in _candidatos_json(conteudo):
+                      cc, txt = _chamadas_de_obj(cand)
+                      if cc:
+                          chamadas = cc; conteudo = ""; break
+                      if txt is not None:
+                          conteudo = txt
+              return chamadas, conteudo
+          '''
+          s2, n = re.subn(r'def _extrair_chamadas\(.*?(?=\ndef |\Z)', novo.strip() + '\n\n', s, count=1, flags=re.S)
+          assert n == 1, 'nao achou _extrair_chamadas'
+          s = s2
+          padrao = re.compile(r'^(?P<ind>[ ]+)if not chamadas:\s*\n[ ]+return (?P<ret>.+)$', re.M)
+          m = padrao.search(s)
+          assert m, 'nao achou return sem chamadas'
+          ind = m.group('ind'); ret = m.group('ret').strip()
+          print('return original:', ret)
+          if 'resposta' in ret:
+              r_erro = 'return {"resposta": "Nao consegui executar a busca agora, Danilo. Tenta de novo em um minuto.", "passos": passos}'
+              r_vazio = 'return {"resposta": str(passos[-1].get("resultado") or "Pronto, Danilo."), "passos": passos}'
+          else:
+              r_erro = 'return "Nao consegui executar a busca agora, Danilo. Tenta de novo em um minuto."'
+              r_vazio = 'return str(passos[-1].get("resultado") or "Pronto, Danilo.")'
+          guarda = (ind + 'if not chamadas:\n' + ind + '    if _parece_toolcall(conteudo):\n' + ind + '        _m = re.search(r\'"(?:query|consulta|pedido|q)"\\s*:\\s*"([^"]+)"\', str(conteudo))\n' + ind + '        if _m and "busca_web" in executores:\n' + ind + '            chamadas = [{"name": "busca_web", "args": {"consulta": _m.group(1)}}]\n' + ind + '        else:\n' + ind + '            ' + r_erro + '\n' + ind + '    elif passos and not str(conteudo).strip():\n' + ind + '        ' + r_vazio + '\n' + ind + '    else:\n' + ind + '        return ' + ret)
+          s = padrao.sub(lambda _: guarda, s, count=1)
+          p.write_text(s, encoding='utf-8')
+          print('toolcall ok')
+          t = pathlib.Path('tests/test_zeus_toolcall.py')
+          ts = t.read_text(encoding='utf-8')
+          if 'test_json_tool_busca_web_print_danilo' not in ts:
+              ts += '''
+          def test_json_tool_busca_web_print_danilo():
+              from agentes.zeus_toolcall import _extrair_chamadas, ferramenta_de
+              bruto = '{"tool":"busca_web","args":{"query":"distancia da Terra a Lua atual","max_results":3}}'
+              chamadas, conteudo = _extrair_chamadas({"content": bruto})
+              assert chamadas == [{"name": "busca_web", "args": {"query": "distancia da Terra a Lua atual", "max_results": 3, "consulta": "distancia da Terra a Lua atual"}}]
+              assert conteudo == ""
+              assert ferramenta_de(bruto) == "busca_web"
+          def test_json_tool_variantes_e_content_aninhado():
+              from agentes.zeus_toolcall import _extrair_chamadas
+              casos = ['{"name":"busca_web","arguments":{"pedido":"lua"}}', '```json\n{"function":"busca_web","args":{"q":"lua"}}\n```', '{"content":"{\\"tool\\":\\"busca_web\\",\\"args\\":{\\"query\\":\\"lua\\"}}"}', 'vou buscar {"tool":"busca_web","args":{"query":"lua"}} agora']
+              for bruto in casos:
+                  chamadas, _ = _extrair_chamadas({"content": bruto})
+                  assert chamadas and chamadas[0]["name"] == "busca_web", bruto
+                  assert chamadas[0]["args"].get("consulta"), bruto
+          def test_loop_executa_json_tool_e_responde_natural():
+              from agentes.zeus_toolcall import executar_loop
+              turnos = iter([{"content": '{"tool":"busca_web","args":{"query":"distancia da Terra a Lua atual","max_results":3}}'}, {"content": "A distancia media da Terra a Lua e cerca de 384.400 km. Fonte: NASA."}])
+              def llm(m, f):
+                  return next(turnos)
+              def busca(args):
+                  assert args.get("consulta") == "distancia da Terra a Lua atual"
+                  return "384.400 km FONTE: NASA"
+              r = executar_loop("qual a distancia da Terra a Lua", [], llm, {"busca_web": busca})
+              assert "384.400" in r["resposta"]
+              assert '"tool"' not in r["resposta"] and '"args"' not in r["resposta"]
+          '''
+              t.write_text(ts, encoding='utf-8')
+          print('testes ok')
+          PY
+      - name: Testar
+        run: |
+          pip install -q pytest
+          python -m pytest tests/test_zeus_toolcall.py -q
+      - name: Commitar e remover workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm .github/workflows/tmp-fix-json.yml
+          git add agentes/zeus_toolcall.py tests/test_zeus_toolcall.py .github/workflows/tmp-fix-json.yml
+          git commit -m "fix: intercepta JSON tool/args e executa busca_web sem vazar para a tela"
+          git push origin HEAD:buffy/fix-json-toolcall-busca
+
