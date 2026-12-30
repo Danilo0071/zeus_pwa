@@ -1,0 +1,9 @@
+{
+  "id": "ZC-20261229-210138-28A1",
+  "tipo": "tarefa_navegador",
+  "consulta": "Zeus, entra no GitHub, busca zeus_pwa e me traz os links",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2026-12-30T00:01:46.438363+00:00",
+  "status": "erro",
+  "resumo": "pedido sem plano executável"
+}
