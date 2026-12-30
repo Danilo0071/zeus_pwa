@@ -18,7 +18,7 @@ def test_servidor_intercepta_antes_do_classificador():
                             "agentes", "zeus_app_servidor.py")).read()
     assert src.index("interceptar_app") < src.index("interp = interpretar_sentido")
 
-def test_versao_app_v106():
+def test_versao_app_v107():
     base = os.path.join(os.path.dirname(__file__), "..")
-    assert "ZEUS_FIX_VERSAO=106" in open(os.path.join(base, "zeus-app-fix.js")).read()
-    assert "zeus-app-fix.js?v=106" in open(os.path.join(base, "zeus-previa.html")).read()
+    assert "ZEUS_FIX_VERSAO=107" in open(os.path.join(base, "zeus-app-fix.js")).read()
+    assert "zeus-app-fix.js?v=107" in open(os.path.join(base, "zeus-previa.html")).read()
