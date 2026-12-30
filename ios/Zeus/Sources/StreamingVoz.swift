@@ -1,12 +1,16 @@
 import WebKit
 
-// Voz nativa em streaming: cada frase completa que aparece no chat
-// vai na hora para a voz nativa do iPhone, sem esperar a resposta
-// inteira e sem duplicar a voz da previa. Barge-in pelo microfone.
+// Voz nativa em streaming + selo de versao certo na tela inicial.
 enum StreamingVoz {
     static let script = """
     (function(){
       if (window.__zStream) return; window.__zStream = 1;
+      var SELO = 'Zeus v35 build 38 voz nativa frase por frase';
+      function selo() {
+        var e = document.getElementById('zeus-selo-versao');
+        if (e && e.textContent !== SELO) e.textContent = SELO;
+      }
+      setInterval(selo, 500); selo();
       var faladas = {};
       function enviar(f) {
         f = String(f || '').trim();
@@ -28,6 +32,7 @@ enum StreamingVoz {
         speechSynthesis.cancel = function() { window.__zeusCalarNativo(); };
       }
       function varrer() {
+        selo();
         var ms = document.querySelectorAll('#chat .msg');
         if (!ms.length) return;
         var m = ms[ms.length - 1];
