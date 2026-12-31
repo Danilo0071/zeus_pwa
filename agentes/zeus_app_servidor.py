@@ -6483,7 +6483,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v136-codigo-antes-aprendizado"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v138-codigo36-50"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6697,15 +6697,33 @@ def _entender_proc_impl(*args, **kwargs):
     # Atlas v135: rota codigo antes de saude/busca/clima/cache/
     # confirmacao (lote21-35 caia nessas rotas, 0/5/10). Gera+roda
     # sandbox+saida real; sem trade.
+    # Atlas v137 roteador: intencao+confianca+slots+negacao (TF-IDF
+    # stdlib, sem pacote novo). Uso conservador: codigo em parafrase
+    # que a regra estrita perdeu, e veto de pesquisa negada. Rota
+    # provada nao muda.
+    _rota = {}
+    try:
+        try:
+            from agentes.zeus_roteador import classificar as _classificar
+        except Exception:
+            from zeus_roteador import classificar as _classificar
+        _rota = _classificar(texto, contexto if isinstance(contexto, dict) else None)
+        print("roteador v138 intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
+            _rota.get("intencao"), _rota.get("confianca"), _rota.get("margem"),
+            _rota.get("negacoes"), sorted((_rota.get("slots") or {}).keys())), flush=True)
+    except Exception:
+        _rota = {}
     try:
         try:
             from agentes.zeus_rota_codigo import responder_codigo as _rc
         except Exception:
             from zeus_rota_codigo import responder_codigo as _rc
         _cod = _rc(texto)
+        if not _cod and _rota.get("intencao") == "codigo" and _rota.get("confianca", 0) >= 0.30 and "codigo" not in (_rota.get("negacoes") or []):
+            _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-v136-codigo-antes-aprendizado"
+            _cod["versao_servidor"] = "2026-12-31-atlas-v138-codigo36-50"
             return _cod
     except Exception:
         pass
@@ -6734,7 +6752,7 @@ def _entender_proc_impl(*args, **kwargs):
                 pedido_localizacao_cliente as _loc_pedido,
                 texto_busca_local as _loc_texto)
         _loc = _loc_intencao(texto)
-        if _loc:
+        if _loc and "pesquisa" not in (_rota.get("negacoes") or []):
             _ctx_loc = contexto if isinstance(contexto, dict) else {}
             _coords = None
             _cl = _ctx_loc.get("localizacao")
@@ -6753,7 +6771,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-v136-codigo-antes-aprendizado",
+                        "versao_servidor": "2026-12-31-atlas-v138-codigo36-50",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -6766,11 +6784,11 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-v136-codigo-antes-aprendizado"
+                _rp["versao_servidor"] = "2026-12-31-atlas-v138-codigo36-50"
                 return _rp
     except Exception:
         pass
-    if _pedido_pesquisa_longo(texto):
+    if _pedido_pesquisa_longo(texto) and "pesquisa" not in (_rota.get("negacoes") or []):
         try:
             _rp=_pesquisa_agente(texto)
             # Reteste9 v122: conta 4/8/10 zero vivo mesmo com preco no
@@ -6792,7 +6810,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v136-codigo-antes-aprendizado"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v138-codigo36-50"
             return _rp
         except Exception:
             pass
@@ -6802,6 +6820,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-v138-codigo36-50"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -6833,7 +6852,9 @@ def _entender_proc_impl(*args, **kwargs):
         # volatil/segredo/dado pessoal/trade o modulo recusa.
         if resp and fonte not in ("erro", "erro_conversa", "ack",
                                   "aguardando", "clarificacao",
-                                  "busca_web", "web"):
+"busca_web", "web", "interna",
+                                  "ferramenta_interna", "codigo_sandbox",
+                                  "codigo_sem_gerador", "codigo_bloqueado"):
             ficha = _proc_registrar_conversa(
                 texto, resp, fonte=str(fonte), tempo_ms=_tempo_llm_ms)
             if ficha and isinstance(r, dict):
@@ -6844,7 +6865,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v136-codigo-antes-aprendizado"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v138-codigo36-50"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:

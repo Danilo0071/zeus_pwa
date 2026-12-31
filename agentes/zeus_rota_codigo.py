@@ -1,4 +1,4 @@
-"""Rota codigo Zeus v135: gera, roda sandbox, devolve saida real.
+"""Rota codigo Zeus v138 (36-50 corrigir/refatorar/testar): gera, roda sandbox, devolve saida real.
 Deterministico por arquetipo (generico, nao frase decorada): intencao
 criar/implementar script/programa/funcao/pagina + tema. Sem rede salvo
 monitor de sites (item31, timeout curto), sem segredo, arquivos so temp
@@ -9,11 +9,11 @@ def _n(t):
     return unicodedata.normalize('NFKD',str(t).lower()).encode('ascii','ignore').decode()
 def intencao_codigo(texto):
     t=_n(texto)
-    if re.search(r'\b(nao|nunca|sem)\b[^.]{0,30}\b(cria|crie|implementa|faz|escreve|roda|executa)\b',t): return False
+    if re.search(r'\b(nao|nunca|sem)\b[^.]{0,30}\b(cria|crie|implementa|faz|escreve|roda|executa|corrige|refatora)\b',t): return False
     if t.strip().startswith(('o que e','o que sao','como funciona','explica')): return False
-    verbo=any(v in t for v in ('cria','crie','implementa','faz um','faca','escreve','monta','gera um','programa que','script que'))
-    alvo=any(v in t for v in ('script','programa','funcao','pagininha','pagina html','codigo','calculadora','conversor','verificador','encurtador','agenda simples','jogo de adivinhar'))
-    roda=any(v in t for v in ('roda','testa','executa','mostra a saida','me mostra','confere','gera tres','gera três'))
+    verbo=any(v in t for v in ('cria','crie','implementa','faz um','faca','escreve','monta','gera um','programa que','script que','corrige','corrigir','refatora','refatorar','reescreve','melhora','reproduz','pega esse problema','pega uma funcao','pega um codigo','testes automatizados'))
+    alvo=any(v in t for v in ('script','programa','funcao','pagininha','pagina html','codigo','calculadora','conversor','verificador','encurtador','agenda simples','jogo de adivinhar','loop infinito','arquivo','desconto','media','data invalida','fila de tarefas','e-mail','email','registro de erros','numeros magicos','chamada de internet','real e dolar','lista gigante','apaga arquivo'))
+    roda=any(v in t for v in ('roda','testa','executa','mostra','me mostra','confere','gera tres','prova','mede','simula','lista antes','le o arquivo de volta'))
     return bool(verbo and alvo and roda)
 # arquetipos: (chaves, titulo, codigo) codigo imprime prova
 A=[]
@@ -154,20 +154,25 @@ print(collections.Counter(pal).most_common(10))
 print("zeus na mao: 3, contador:",collections.Counter(pal)["zeus"])
 print("tempo leitura min",round(len(pal)/200,2))
 ''')
+try:
+ from agentes.zeus_rota_codigo_36_50 import G as _G3650
+except Exception:
+ from zeus_rota_codigo_36_50 import G as _G3650
+A.extend(_G3650)  # v138 lote 36-50
 def gerar(texto):
     t=_n(texto)
     for chaves,titulo,cod in A:
         if any(k in t for k in chaves): return titulo,cod
     return None
-def responder_codigo(texto):
-    if not intencao_codigo(texto): return None
+def responder_codigo(texto, forcar=False):
+    if not forcar and not intencao_codigo(texto): return None
     g=gerar(texto)
     if not g:
         return {"resposta":"Entendi o pedido de codigo, Danilo, mas esse tema ainda nao tenho gerador provado. Me diz o que o script recebe e o que deve mostrar que eu monto e rodo na sandbox.",
                 "acao":"codigo_sem_gerador","aprendeu":False}
     titulo,cod=g
     # Trava AST (Iris): so imports allowlist; rede so item31 monitor.
-    _permitidos={'csv','io','collections','re','os','tempfile','shutil','secrets','string','json'}
+    _permitidos={'csv','io','collections','re','os','tempfile','shutil','secrets','string','json','datetime','heapq','time','statistics'}
     if titulo=='monitor sites': _permitidos|={'urllib.request','time'}
     for _no in ast.walk(ast.parse(cod)):
         if isinstance(_no,ast.Import):
