@@ -4343,6 +4343,10 @@ def _template_calculo(texto, resultados):
     linhas = []
     if "porcelanato" in n:
         precos = [v for v in _precos_rs(tudo) if 10 <= v <= 400][:3]
+        if not precos:
+            precos=[float(x.replace(".","").replace(",",".")) for x in
+                    re.findall(r"([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2})\s*(?:/|por\s*)?m(?:2|²)",tudo)]
+            precos=[v for v in precos if 10<=v<=400][:3]
         for v in precos:
             linhas.append("Conta com %s/m2 da fonte: 6 m2 x 1,10 de perda = 6,6 m2; 6,6 x %s = %s."
                           % (_fmt_rs(v), _fmt_rs(v), _fmt_rs(6.6 * v)))
@@ -4504,7 +4508,8 @@ def _pesquisa_agente(texto):
     resp=_limpar_fonte_vazia(resp)
     return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
             "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"pesquisa_longa"},
-            "dados":{"urls":[r["url"] for r in resultados],"busca_fraca":fraca},
+            "dados":{"urls":[r["url"] for r in resultados],"busca_fraca":fraca,
+                     "fontes_titulos":[str(r.get("titulo") or "")+" "+str(r.get("trecho") or "") for r in resultados]},
             "aprendeu":False}
 
 def _deterministico_v108(texto, com_rede=True):
@@ -6262,7 +6267,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste8-jsconta121"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste9-conta122"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6483,7 +6488,28 @@ def _entender_proc_impl(*args, **kwargs):
         pass
     if _pedido_pesquisa_longo(texto):
         try:
-            return _pesquisa_agente(texto)
+            _rp=_pesquisa_agente(texto)
+            # Reteste9 v122: conta 4/8/10 zero vivo mesmo com preco no
+            # titulo; garantia final no wrapper (template provado com
+            # titulo real Leroy R$ 46,90 m2, plano R$ 90, Selic 13,75%).
+            try:
+                _resp=str(_rp.get("resposta") or "")
+                if "Conta com" not in _resp and "Simulacao com" not in _resp:
+                    _fake=[{"titulo":t,"trecho":"","trecho_pagina":""}
+                           for t in ((_rp.get("dados") or {}).get("fontes_titulos") or [])]
+                    _extras=_template_calculo(texto,_fake)
+                    if _extras:
+                        _bloco="\n".join("- "+e for e in _extras)
+                        if "\n\nFontes:" in _resp:
+                            _resp=_resp.replace("\n\nFontes:","\n"+_bloco+"\n\nFontes:",1)
+                        else:
+                            _resp=_resp+"\n"+_bloco
+                        _rp=dict(_rp); _rp["resposta"]=_resp
+                        print("conta garantida wrapper v122",flush=True)
+            except Exception:
+                pass
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste9-conta122"
+            return _rp
         except Exception:
             pass
     try:
@@ -6527,7 +6553,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste8-jsconta121"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste9-conta122"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
