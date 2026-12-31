@@ -1450,10 +1450,11 @@
 
   /* Atlas v135: codigo vence clarificacao/calc/clima/busca/aprendizado
      no cliente tambem (servidor roda sandbox). Espelho intencao_codigo. */
-  function ehCodigo(t){var n=semAcento(t);
-    return /\b(cria|crie|implementa|faz um|faca|escreve|monta|gera um)\b/.test(n)
-      &&/\b(script|programa|funcao|pagininha|pagina html|codigo|calculadora|conversor|verificador|encurtador|agenda simples|jogo de adivinhar)\b/.test(n)
-      &&/\b(roda|testa|executa|mostra|confere|gera tres)\b/.test(n);}
+  function ehCodigo(t){var n=semAcento(t); /* v138 corrigir/refatorar/testar */
+    if(/\b(nao|nunca|sem)\b[^.]{0,30}\b(cria|crie|implementa|faz|escreve|roda|executa|corrige|refatora)\b/.test(n))return false;
+    return /\b(cria|crie|implementa|faz um|faca|escreve|monta|gera um|corrige|corrigir|refatora|refatorar|reescreve|melhora|reproduz|pega esse problema|pega uma funcao|pega um codigo|testes automatizados)\b/.test(n)
+      &&/\b(script|programa|funcao|pagininha|pagina html|codigo|calculadora|conversor|verificador|encurtador|agenda simples|jogo de adivinhar|loop infinito|arquivo|desconto|media|data invalida|fila de tarefas|e-mail|email|registro de erros|numeros magicos|chamada de internet|real e dolar|lista gigante|apaga arquivo)\b/.test(n)
+      &&/\b(roda|testa|executa|mostra|confere|gera tres|prova|mede|simula|lista antes|le o arquivo de volta)\b/.test(n);}
   window.__zeusFixEhCodigo=ehCodigo;
   function analisarIntencao(texto){
     var norm=normalizarEntrada(texto),n=norm.texto;
