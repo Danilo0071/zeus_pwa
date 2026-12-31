@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261231-131152-6462",
+  "criado_em": "2026-12-31T13:11:52-03:00",
+  "criado_ts": 1798733512.8405855,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven VVVUSDT #9 1798733512",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, VVVUSDT): ",
+  "dados": {
+    "simbolo": "VVVUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 3.26700730832727,
+    "stop_usdt": 1.2634975,
+    "r_usdt": 5.05399,
+    "pico_pnl": 3.267007,
+    "evento": "breakeven",
+    "ts": 1798733512,
+    "seq": 9
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
