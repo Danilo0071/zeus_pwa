@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-050526-CCEF",
+  "criado_em": "2026-12-31T05:05:26-03:00",
+  "criado_ts": 1798704326.6460803,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada BANKUSDT #64 1798704326",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, BANKUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "BANKUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 6.534209781084999,
+    "stop_usdt": 4.871381,
+    "r_usdt": 4.871381,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 6.53421,
+    "evento": "escada",
+    "ts": 1798704326,
+    "seq": 64
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
