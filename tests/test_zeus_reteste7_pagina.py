@@ -46,7 +46,7 @@ assert "899,90" in r13 and "Minas Gerais" in r13 and "4,7" in r13, r13
 z._texto_pagina = lambda url: ("", "login_captcha")
 r13b = z._pesquisa_agente(FRASES[4])["resposta"]
 assert "login/captcha" in r13b, r13b
-assert pathlib.Path("zeus-v35.html").read_text().count("VERSAO_FIX='121'") == 1
-assert "v=121&cb=" in pathlib.Path("app.py").read_text()
-assert "reteste8-jsconta121" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
+assert pathlib.Path("zeus-v35.html").read_text().count("VERSAO_FIX='122'") == 1
+assert "v=122&cb=" in pathlib.Path("app.py").read_text()
+assert "reteste9-conta122" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
 print("reteste7 pagina OK", len(FRASES), "frases")

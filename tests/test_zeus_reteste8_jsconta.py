@@ -36,7 +36,7 @@ r10=z._pesquisa_agente(FRASES[4])["resposta"]; assert "IR de 17,5%" in r10 and "
 # LLM responde sem conta: template anexa mesmo assim
 z._llm_diag=lambda *a,**k:("Resposta geral sem conta nenhuma aqui, Danilo, comparando as opcoes das fontes.","ok")
 assert "309,54" in z._pesquisa_agente(FRASES[3])["resposta"]
-assert "VERSAO_FIX='121'" in pathlib.Path("zeus-v35.html").read_text()
-assert "v=121&cb=" in pathlib.Path("app.py").read_text()
-assert "reteste8-jsconta121" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
+assert "VERSAO_FIX='122'" in pathlib.Path("zeus-v35.html").read_text()
+assert "v=122&cb=" in pathlib.Path("app.py").read_text()
+assert "reteste9-conta122" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
 print("reteste8 jsconta OK",len(FRASES),"frases")
