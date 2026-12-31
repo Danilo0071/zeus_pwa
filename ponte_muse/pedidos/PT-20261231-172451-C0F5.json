@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-172451-C0F5",
+  "criado_em": "2026-12-31T17:24:51-03:00",
+  "criado_ts": 1798748691.3145146,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao WLFIUSDT #2 1798748691",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, WLFIUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: WLFIUSDT,JSTUSDT,VVVUSDT (armar plano na zona atual): BUY CKBUSDT preco_demo 0.001235 zona 0.0011976-0.0012024 dist +2.71%",
+  "dados": {
+    "preco": null,
+    "simbolo": "WLFIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: WLFIUSDT,JSTUSDT,VVVUSDT (armar plano na zona atual): BUY CKBUSDT preco_demo 0.001235 zona 0.0011976-0.0012024 dist +2.71%",
+    "job_id": "PLANO-WLFIUSDT-1798748667",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798748691,
+    "seq": 2
+  },
+  "chave_decisao": "dedupe:nao_execucao:WLFIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
