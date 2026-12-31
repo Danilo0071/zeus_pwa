@@ -1,0 +1,247 @@
+{
+  "job_id": "PT-20261231-192823-8B55",
+  "criado_em": "2026-12-31T19:28:23-03:00",
+  "criado_ts": 1798756103.1339903,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "vigia_sugestao",
+  "pedido": "vigia relata mudanca brusca em TRIAUSDT",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Vigia — varredura de 20 min (mercado + leque).\nLeque agora: LTCUSDT, ETHUSDT, DASHUSDT (origem: grupo; B2 legivel; fonte: R2).\nMudanca brusca: TRIAUSDT variou +46.99% em 24h (volume 24h US$ 162991683).\nMudanca brusca: MAGMAUSDT variou -34.80% em 24h (volume 24h US$ 1939120144).\nMudanca brusca: RIVERUSDT variou -27.97% em 24h (volume 24h US$ 108564082).\nMudanca brusca: HOMEUSDT variou -23.76% em 24h (volume 24h US$ 318607833).\nMudanca brusca: KOMAUSDT variou +22.10% em 24h (volume 24h US$ 35972586).\nMudanca brusca: FLUIDUSDT variou +22.03% em 24h (volume 24h US$ 49597944).\nNa mira ETHUSDT SELL: falta zona distancia zona 0.32%.\nNa mira ENAUSDT SELL: falta zona distancia zona 0.53%.\nNa mira INITUSDT SELL: falta zona distancia zona 1.12%.\nNa mira HYPEUSDT BUY: falta rr.\nNa mira ZAMAUSDT SELL: falta volume.\nNa mira ZECUSDT BUY: falta esticado.\nGates que barraram: {'rr': 13, 'funding': 3, 'volume': 26, 'esticado': 12, 'sem_lado': 6, 'mov24h': 7}.\nEscaneados: 434 pares demo; analisados a fundo: 44; falhas: 0.\nAvalie: o candidato merece uma vaga do leque (max. 2, sem ancora fixa; a vaga vazia e preenchida primeiro, senao a mais antiga e trocada)? Se for mudanca brusca sem candidato, avalie se ela muda alguma decisao.\nResponda APENAS um JSON valido com: {\"acao\": \"ACEITAR\"|\"IGNORAR\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"texto curto em portugues\"}|null, \"motivo\": \"texto curto em portugues\", \"destravar\": true|false (opcional — so quando o grupo/Danilo decidir liberar a trava da vaga)}. ACEITAR com vaga = o bot tenta colocar o par numa vaga; ACEITAR com vaga null = aceita o achado sem ocupar vaga; IGNORAR = nada muda.",
+  "dados": {
+    "motivo_tipo": "mudanca_brusca",
+    "candidatos": [],
+    "mudancas": [
+      {
+        "par": "TRIAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 46.99,
+        "volume_24h_usdt": 162991683.31
+      },
+      {
+        "par": "MAGMAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -34.8,
+        "volume_24h_usdt": 1939120144.06
+      },
+      {
+        "par": "RIVERUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -27.97,
+        "volume_24h_usdt": 108564081.58
+      },
+      {
+        "par": "HOMEUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": -23.76,
+        "volume_24h_usdt": 318607832.69
+      },
+      {
+        "par": "KOMAUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 22.1,
+        "volume_24h_usdt": 35972585.61
+      },
+      {
+        "par": "FLUIDUSDT",
+        "tipo": "movimento_brusco_24h",
+        "variacao_24h_pct": 22.03,
+        "volume_24h_usdt": 49597943.84
+      }
+    ],
+    "leque": [
+      "LTCUSDT",
+      "THEUSDT",
+      "DASHUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "LTCUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 40.04 vol 0.92x funding +0.0100% RRliq 1.84x); troca vaga mais fraca ENAUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798753458,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "ETHUSDT",
+          "motivo": "ETH SELL score-2 zona1592,39882-1598,78118 vol0,95 RRliq3,38 stop1,2 tp4,5",
+          "decidido_ts": 1798755483,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "DASHUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 33.68 vol 1.24x funding +0.0100% RRliq 3.38x); troca vaga mais fraca INITUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798754828,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "LTCUSDT",
+        "ETHUSDT",
+        "DASHUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "escaneados_n": 434,
+    "universo_demo_n": 562,
+    "sem_ticker_n": 128,
+    "analisados_n": 44,
+    "falhas": 0,
+    "top_movers": [
+      {
+        "par": "TRIAUSDT",
+        "preco": 0.003438,
+        "variacao_24h_pct": 46.99,
+        "volume_24h_usdt": 162991683.31,
+        "funding_pct": 0.0415
+      },
+      {
+        "par": "MAGMAUSDT",
+        "preco": 2.58089,
+        "variacao_24h_pct": -34.8,
+        "volume_24h_usdt": 1939120144.06,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "RIVERUSDT",
+        "preco": 1.188,
+        "variacao_24h_pct": -27.97,
+        "volume_24h_usdt": 108564081.58,
+        "funding_pct": 0.005
+      },
+      {
+        "par": "HOMEUSDT",
+        "preco": 0.01045,
+        "variacao_24h_pct": -23.76,
+        "volume_24h_usdt": 318607832.69,
+        "funding_pct": 0.0291
+      },
+      {
+        "par": "KOMAUSDT",
+        "preco": 0.013502,
+        "variacao_24h_pct": 22.1,
+        "volume_24h_usdt": 35972585.61,
+        "funding_pct": 0.0115
+      },
+      {
+        "par": "FLUIDUSDT",
+        "preco": 1.385,
+        "variacao_24h_pct": 22.03,
+        "volume_24h_usdt": 49597943.84,
+        "funding_pct": -0.0634
+      }
+    ],
+    "mira": [
+      {
+        "par": "ETHUSDT",
+        "lado": "SELL",
+        "origem": "plano_armado",
+        "preco": 1603.85,
+        "zona_min": 1592.39882,
+        "zona_max": 1598.78118,
+        "distancia_zona_pct": 0.32,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "ENAUSDT",
+        "lado": "SELL",
+        "origem": "plano_armado",
+        "preco": 0.1228,
+        "zona_min": 0.1216562,
+        "zona_max": 0.1221438,
+        "distancia_zona_pct": 0.53,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "INITUSDT",
+        "lado": "SELL",
+        "origem": "plano_armado",
+        "preco": 0.1828,
+        "zona_min": 0.1800392,
+        "zona_max": 0.1807608,
+        "distancia_zona_pct": 1.12,
+        "gate_faltante": "zona",
+        "catalisador": null,
+        "motivo": ""
+      },
+      {
+        "par": "HYPEUSDT",
+        "lado": "BUY",
+        "origem": "quase_la",
+        "score_tecnico": 4,
+        "preco": 70.973,
+        "vol_ratio": 1.39,
+        "rr_liq": 0.91,
+        "gate_faltante": "rr",
+        "catalisador": null,
+        "motivo": "falta so rr"
+      },
+      {
+        "par": "ZAMAUSDT",
+        "lado": "SELL",
+        "origem": "quase_la",
+        "score_tecnico": -1,
+        "preco": 0.0382,
+        "vol_ratio": 0.48,
+        "rr_liq": 2.57,
+        "gate_faltante": "volume",
+        "catalisador": null,
+        "motivo": "falta so volume"
+      },
+      {
+        "par": "ZECUSDT",
+        "lado": "BUY",
+        "origem": "quase_la",
+        "score_tecnico": 2,
+        "preco": 1033.85,
+        "vol_ratio": 1.63,
+        "rr_liq": 2.24,
+        "gate_faltante": "esticado",
+        "catalisador": null,
+        "motivo": "falta so esticado"
+      }
+    ],
+    "gate_contagem": {
+      "rr": 13,
+      "funding": 3,
+      "volume": 26,
+      "esticado": 12,
+      "sem_lado": 6,
+      "mov24h": 7
+    },
+    "catalisadores_n": 0,
+    "vagas_livres": 1,
+    "acoes_auto": [
+      {
+        "acao": "caca_a_mais_sem_setup",
+        "par": null,
+        "motivo": "caca A+: nenhum setup RR>=1,45 com catalisador/anomalia limpo (nao forcar lixo) (0.0h sem grande)"
+      }
+    ],
+    "planos_armados": [
+      "INITUSDT",
+      "ENAUSDT",
+      "ETHUSDT"
+    ]
+  },
+  "chave_decisao": "vigia_sugestao:mudanca:TRIAUSDT:+:5995853",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
