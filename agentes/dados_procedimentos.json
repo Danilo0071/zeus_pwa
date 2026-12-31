@@ -1,1 +1,249 @@
-[{"conceitos": ["distancia", "lua", "terra"], "criado_em": 1798655291, "criterio_sucesso": "valor com fonte", "erros_conhecidos": [], "ferramenta": "busca_web", "intencao": "qual a distancia da Terra a Lua", "parametros": {}, "passos": ["busca_web"], "resposta": "A distancia media da Terra a Lua e cerca de 384.400 km.", "usos": 1}, {"assunto": "roteador", "conceitos": ["cai", "casa", "internet", "noite", "reinicia", "roteador"], "criado_em": 1798674000, "criterio_sucesso": "resposta adaptada ao caso, sem JSON", "erros_conhecidos": [], "estrutura": {"causas": ["fonte de alimentação fraca ou falhando", "superaquecimento do roteador", "firmware com reinício automático ou reconexão de madrugada", "rede elétrica com microcorte ou pico durante a noite"], "conclusao": "a fonte costuma ser a culpada número um; um teste por noite mostra a causa sem comprar nada", "testes": ["teste a fonte com uma emprestada de mesma tensão e corrente igual ou maior, por uma noite", "aponte um ventilador para o roteador por uma noite para descartar superaquecimento", "olhe o log do roteador no horário da queda e desligue reinício automático ou reconexão de madrugada", "teste com nobreak ou estabilizador para descartar microcorte da rede elétrica"]}, "ferramenta": "conversa", "intencao": "Meu roteador de casa está reiniciando sozinho toda noite e a internet cai. O que pode ser?", "parametros_variaveis": {"assunto": "roteador", "foco": "causas", "periodo": "noite", "sintomas": ["cai", "casa", "internet", "noite", "reinicia", "roteador"]}, "passos": ["causas provaveis", "testes na ordem", "conclusao"], "tempo_llm_ms": 60000, "tipo": "conversa_longa", "usos": 0}]
+[
+ {
+  "conceitos": [
+   "distancia",
+   "lua",
+   "terra"
+  ],
+  "criado_em": 1798655291,
+  "criterio_sucesso": "valor com fonte",
+  "erros_conhecidos": [],
+  "ferramenta": "busca_web",
+  "intencao": "qual a distancia da Terra a Lua",
+  "parametros": {},
+  "passos": [
+   "busca_web"
+  ],
+  "resposta": "A distancia media da Terra a Lua e cerca de 384.400 km.",
+  "usos": 1,
+  "versao": 2,
+  "tipo": "conhecimento_curto",
+  "id": "e69b44ddc85a",
+  "entidades_obrigatorias": [
+   "lua",
+   "terra"
+  ],
+  "estrutura": {
+   "fatos_chave": [
+    "A distancia media da Terra a Lua e cerca de 384.400 km"
+   ]
+  },
+  "rota": "busca_web",
+  "seguranca": {
+   "nivel": "publico",
+   "contem_segredo": false,
+   "dado_pessoal": false,
+   "trade": false
+  },
+  "volatilidade": {
+   "classe": "estavel",
+   "validade_dias": 365,
+   "expira_em": 1830191291
+  },
+  "exemplos": [
+   "qual a distancia da Terra a Lua"
+  ],
+  "parafrases": [],
+  "metricas": {
+   "tempo_primeira_resposta_ms": 0,
+   "tempos_reutilizacao_ms": [],
+   "usos": 1,
+   "acertos": 0,
+   "erros": 0,
+   "tokens_evitados": 0,
+   "ultima_reutilizacao_em": null
+  },
+  "status": "ativa",
+  "confianca": 1.0,
+  "atualizado_em": 1798655291
+ },
+ {
+  "assunto": "roteador",
+  "conceitos": [
+   "cai",
+   "casa",
+   "internet",
+   "noite",
+   "reinicia",
+   "roteador"
+  ],
+  "criado_em": 1798674000,
+  "criterio_sucesso": "resposta adaptada ao caso, sem JSON",
+  "erros_conhecidos": [],
+  "estrutura": {
+   "causas": [
+    "fonte de alimentação fraca ou falhando",
+    "superaquecimento do roteador",
+    "firmware com reinício automático ou reconexão de madrugada",
+    "rede elétrica com microcorte ou pico durante a noite"
+   ],
+   "conclusao": "a fonte costuma ser a culpada número um; um teste por noite mostra a causa sem comprar nada",
+   "testes": [
+    "teste a fonte com uma emprestada de mesma tensão e corrente igual ou maior, por uma noite",
+    "aponte um ventilador para o roteador por uma noite para descartar superaquecimento",
+    "olhe o log do roteador no horário da queda e desligue reinício automático ou reconexão de madrugada",
+    "teste com nobreak ou estabilizador para descartar microcorte da rede elétrica"
+   ],
+   "fatos_chave": []
+  },
+  "ferramenta": "conversa",
+  "intencao": "Meu roteador de casa está reiniciando sozinho toda noite e a internet cai. O que pode ser?",
+  "parametros_variaveis": {
+   "assunto": "roteador",
+   "foco": "causas",
+   "periodo": "noite",
+   "sintomas": [
+    "cai",
+    "casa",
+    "internet",
+    "noite",
+    "reinicia",
+    "roteador"
+   ]
+  },
+  "passos": [
+   "causas provaveis",
+   "testes na ordem",
+   "conclusao"
+  ],
+  "tempo_llm_ms": 60000,
+  "tipo": "conversa_longa",
+  "usos": 0,
+  "versao": 2,
+  "id": "f689fa252865",
+  "entidades_obrigatorias": [
+   "internet",
+   "roteador"
+  ],
+  "parametros": {
+   "assunto": "roteador",
+   "foco": "causas",
+   "periodo": "noite",
+   "sintomas": [
+    "cai",
+    "casa",
+    "internet",
+    "noite",
+    "reinicia",
+    "roteador"
+   ]
+  },
+  "rota": "conversa",
+  "seguranca": {
+   "nivel": "publico",
+   "contem_segredo": false,
+   "dado_pessoal": false,
+   "trade": false
+  },
+  "volatilidade": {
+   "classe": "estavel",
+   "validade_dias": 90,
+   "expira_em": 1806450000
+  },
+  "exemplos": [
+   "Meu roteador de casa está reiniciando sozinho toda noite e a internet cai. O que pode ser?"
+  ],
+  "parafrases": [],
+  "metricas": {
+   "tempo_primeira_resposta_ms": 60000,
+   "tempos_reutilizacao_ms": [],
+   "usos": 0,
+   "acertos": 0,
+   "erros": 0,
+   "tokens_evitados": 0,
+   "ultima_reutilizacao_em": null
+  },
+  "status": "ativa",
+  "confianca": 1.0,
+  "atualizado_em": 1798674000
+ },
+ {
+  "versao": 2,
+  "id": "6026b4e66af0",
+  "tipo": "procedimento_conceitual",
+  "intencao": "o que e o Pix",
+  "conceitos": [
+   "pix"
+  ],
+  "entidades_obrigatorias": [
+   "pix"
+  ],
+  "assunto": "pix",
+  "estrutura": {
+   "fatos_chave": [
+    "O Pix e o sistema de pagamento instantaneo do Banco Central",
+    "Funciona 24 horas, todos os dias, e o dinheiro cai na hora na conta de quem recebe",
+    "A chave pode ser CPF, e-mail, telefone ou uma chave aleatoria, e nao precisa guardar chave de ninguem para explicar o conceito"
+   ],
+   "causas": [
+    "O Pix e o sistema de pagamento instantaneo do Banco Central",
+    "Funciona 24 horas, todos os dias, e o dinheiro cai na hora na conta de quem recebe"
+   ],
+   "testes": [
+    "A chave pode ser CPF, e-mail, telefone ou uma chave aleatoria, e nao precisa guardar chave de ninguem para explicar o conceito"
+   ],
+   "conclusao": "A chave pode ser CPF, e-mail, telefone ou uma chave aleatoria, e nao precisa guardar chave de ninguem para explicar o conceito"
+  },
+  "parametros": {
+   "assunto": "pix",
+   "periodo": "",
+   "foco": "conceito",
+   "entidades": [
+    "pix"
+   ],
+   "sintomas": [
+    "pix"
+   ]
+  },
+  "parametros_variaveis": {
+   "assunto": "pix",
+   "periodo": "",
+   "foco": "conceito",
+   "entidades": [
+    "pix"
+   ],
+   "sintomas": [
+    "pix"
+   ]
+  },
+  "passos": [
+   "llm"
+  ],
+  "rota": "llm",
+  "ferramenta": "llm",
+  "criterio_sucesso": "resposta adaptada ao caso, sem JSON, entidades compativeis",
+  "seguranca": {
+   "nivel": "conceitual_sem_dado",
+   "contem_segredo": false,
+   "dado_pessoal": false,
+   "trade": false
+  },
+  "volatilidade": {
+   "classe": "conceitual",
+   "validade_dias": 180,
+   "expira_em": 1814233672
+  },
+  "exemplos": [
+   "o que e o Pix"
+  ],
+  "parafrases": [],
+  "erros_conhecidos": [],
+  "resposta": "O Pix e o sistema de pagamento instantaneo do Banco Central. Funciona 24 horas, todos os dias, e o dinheiro cai na hora na conta de quem recebe. A chave pode ser CPF, e-mail, telefone ou uma chave aleatoria, e nao precisa guardar chave de ninguem para explicar o conceito.",
+  "resposta_base": "O Pix e o sistema de pagamento instantaneo do Banco Central. Funciona 24 horas, todos os dias, e o dinheiro cai na hora na conta de quem recebe. A chave pode ser CPF, e-mail, telefone ou uma chave aleatoria, e nao precisa guardar chave de ninguem para explicar o conceito.",
+  "tempo_llm_ms": 0,
+  "metricas": {
+   "tempo_primeira_resposta_ms": 0,
+   "tempos_reutilizacao_ms": [],
+   "usos": 0,
+   "acertos": 0,
+   "erros": 0,
+   "tokens_evitados": 0,
+   "ultima_reutilizacao_em": null
+  },
+  "status": "ativa",
+  "confianca": 1.0,
+  "criado_em": 1798681672,
+  "atualizado_em": 1798681672,
+  "usos": 0
+ }
+]

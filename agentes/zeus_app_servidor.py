@@ -5547,13 +5547,13 @@ def iniciar(spotify_comando=None, porta=None, token=None):
 
 # --- aprendizado de procedimento + ferramentas internas sem LLM ---
 try:
-    from agentes.zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_conversa as _proc_registrar_conversa, registrar_llm as _proc_llm, metricas as _proc_metricas
+    from agentes.zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_conversa as _proc_registrar_conversa, registrar_llm as _proc_llm, metricas as _proc_metricas, iniciar_pedido as _proc_pedido, finalizar_pedido as _proc_finalizar, rota_da_fonte as _proc_rota
     from agentes.zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
 except Exception:
-    from zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_conversa as _proc_registrar_conversa, registrar_llm as _proc_llm, metricas as _proc_metricas
+    from zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_conversa as _proc_registrar_conversa, registrar_llm as _proc_llm, metricas as _proc_metricas, iniciar_pedido as _proc_pedido, finalizar_pedido as _proc_finalizar, rota_da_fonte as _proc_rota
     from zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
 _entender_original_proc = entender_e_executar
-def entender_e_executar(*args, **kwargs):
+def _entender_proc_impl(*args, **kwargs):
     texto = args[0] if args else kwargs.get("texto", "")
     contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
     _sp_w = args[2] if len(args) > 2 else kwargs.get("spotify_comando")
@@ -5587,20 +5587,62 @@ def entender_e_executar(*args, **kwargs):
         _proc_llm(_tempo_llm_ms)
         resp = r.get("resposta") if isinstance(r, dict) else str(r)
         fonte = (r.get("fonte") or r.get("acao") or "conversa") if isinstance(r, dict) else "conversa"
-        # Danilo 30/12 20:46: conversa longa resolvida vira ficha
-        # (causas/testes/conclusao) pra proxima parecida sair em
-        # segundos do procedimento adaptado, sem LLM. Erro/ack nao
-        # aprende; segredo/trade/acao sensivel o modulo recusa.
+        # Danilo 30/12 22:42: resposta validada vira ficha mesmo curta
+        # ou conceitual (o que e o Pix), com entidades/validade/
+        # metricas por ficha; proxima parecida sai do cache adaptada,
+        # sem LLM. Erro/ack nao aprende; snippet cru de busca
+        # ("busca_web", "web") nao aprende (web_resumida, sim);
+        # volatil/segredo/dado pessoal/trade o modulo recusa.
         if resp and fonte not in ("erro", "erro_conversa", "ack",
-                                  "aguardando", "clarificacao"):
+                                  "aguardando", "clarificacao",
+                                  "busca_web", "web"):
             ficha = _proc_registrar_conversa(
                 texto, resp, fonte=str(fonte), tempo_ms=_tempo_llm_ms)
             if ficha and isinstance(r, dict):
                 r = dict(r)
                 r["aprendeu"] = True
+                r["ficha_id"] = ficha.get("id")
                 r["metricas_procedimento"] = _proc_metricas()
-            elif fonte in ("busca_web", "web") and not any(v in str(texto).lower() for v in ("escaneia", "varre", "apaga", "envia", "liga", "desliga")):
-                _proc_registrar(texto, resp, ferramenta=str(fonte), passos=[str(fonte)], parametros={"texto": str(texto)[:200]})
+    except Exception:
+        pass
+    return r
+def entender_e_executar(*args, **kwargs):
+    # Telemetria por pedido (Danilo 30/12 22:42): envio/ack/primeira
+    # resposta util/fim + rota cache/ferramenta/llm/busca, p/ repetir
+    # as 30 perguntas medindo. Sem texto cru/segredo no log; certa/
+    # errada so quando o teste informa (contexto teste_correta).
+    texto = args[0] if args else kwargs.get("texto", "")
+    contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
+    iid = kwargs.get("interaction_id") or (args[3] if len(args) > 3 else None)
+    try:
+        pedido = _proc_pedido(texto, interaction_id=iid)
+    except Exception:
+        pedido = None
+    try:
+        r = _entender_proc_impl(*args, **kwargs)
+    except Exception:
+        if pedido:
+            try:
+                _proc_finalizar(pedido, rota="erro", resposta_util=False)
+            except Exception:
+                pass
+        raise
+    try:
+        fonte = (r.get("fonte") or r.get("acao")) if isinstance(r, dict) else None
+        correta = None
+        if isinstance(contexto, dict):
+            for chave in ("teste_correta", "correta"):
+                if chave in contexto:
+                    correta = bool(contexto[chave])
+                    break
+        telemetria = _proc_finalizar(
+            pedido, rota=_proc_rota(fonte), correta=correta,
+            ficha_id=r.get("ficha_id") if isinstance(r, dict) else None,
+            resposta_util=bool(isinstance(r, dict) and r.get("resposta")))
+        if isinstance(r, dict) and telemetria:
+            r = dict(r)
+            r["telemetria"] = telemetria
+            r["rota"] = telemetria["rota"]
     except Exception:
         pass
     return r

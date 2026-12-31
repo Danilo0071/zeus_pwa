@@ -1,11 +1,28 @@
-"""Aprendizado de procedimento do Zeus.
+"""Aprendizado de procedimento/conhecimento do Zeus (ficha v2).
 
-Tarefa/conversa resolvida com prova vira ficha reutilizavel: intencao,
-estrutura da resposta (causas, testes na ordem, conclusao), parametros
-variaveis e criterio de sucesso. Pergunta parecida, com outras palavras,
-reaproveita a ficha e responde adaptada em segundos, sem LLM. Sem
-segredos, sem dado pessoal desnecessario, sem trade/acao sensivel.
+Resposta entregue e validada vira ficha reutilizavel, curta ou longa:
+intencao/conceitos, entidades obrigatorias, parametros, estrutura/fatos
+chave, rota, criterio de sucesso, seguranca, volatilidade/validade,
+exemplos/parafrases e metricas por ficha (tempo da primeira resposta,
+tempos de reutilizacao, usos, acertos/erros, tokens evitados).
+
+Regras duras (Danilo 30/12 22:42):
+- Conhecimento curto validado e procedimento conceitual tambem salvam
+  (ex.: o que e o Pix). A palavra "pix" nao bloqueia; chave Pix, dado
+  bancario, segredo e dado pessoal nunca salvam.
+- Dado volatil (clima/preco/noticia/saldo/posicao de agora) nao vira
+  ficha permanente: continua ferramenta/dado vivo. Conceito sobre o
+  tema (diferenca entre tempo e clima) pode salvar.
+- Reuso so com intencao + entidades compativeis; entidade nova ou
+  parametro diferente nao reaproveita. Foco diferente adapta a ficha
+  (causas x o que conferir primeiro), nao repete decorado.
+- Erro informado rebaixa a ficha (para de reaproveitar) ate reteste
+  com resposta nova validada registrar de novo.
+- Telemetria por pedido (envio/ack/primeira resposta util/fim, rota
+  cache/ferramenta/llm/busca, certa/errada quando o teste informa),
+  sem texto cru nem segredo no log.
 """
+import hashlib
 import json
 import os
 import re
@@ -16,6 +33,7 @@ import unicodedata
 _ARQ = os.getenv("ZEUS_PROCEDIMENTOS_ARQ") or os.path.join(
     os.path.dirname(__file__), "dados_procedimentos.json")
 _FICHAS = []
+_TELEMETRIA = []
 _CARREGADO = False
 _LOCK = threading.Lock()
 _METRICAS = {
@@ -26,20 +44,27 @@ _METRICAS = {
     "tempo_procedimento_ultimo_ms": 0,
     "tempo_llm_ms": 0,
     "tempo_llm_ultimo_ms": 0,
+    "fichas_registradas": 0,
+    "fichas_rebaixadas": 0,
+    "pedidos_telemetria": 0,
 }
 _STOP = set(
     "qual quais quanto quantos quanta o a os as de da do das dos em no na "
     "nos nas e ou para pra por com sem que me diz fala ai zeus hoje agora "
     "tem ate meu minha meus minhas seu sua isso esse essa este esta pode "
-    "ser sao esta estao ta to voce vc eu ele ela toda todo sempre quando "
+    "ser sao estao ta to voce vc eu ele ela toda todo sempre quando "
     "como onde porque porq novo nova de novo sozinho sozinha".split())
+# Foco da pergunta, nao assunto: nao entra no nucleo nem conta como
+# entidade nova na parafrase ("como funciona o pix" == "o que e o pix").
+_FOCO = set(
+    "verificar funciona funcionar explica explicar explicacao significa "
+    "significado diferenca conceito define definicao exemplo exemplos "
+    "resumo resumir detalhe detalhes serve uso usar".split())
 _SIN = {
     "quilometros": "distancia", "quilometro": "distancia", "km": "distancia",
     "longe": "distancia", "distante": "distancia",
     "telefone": "numero", "contato": "numero", "celular": "numero",
     "preco": "cotacao", "valor": "cotacao",
-    "clima": "tempo", "previsao": "tempo", "chuva": "tempo",
-    "temperatura": "tempo",
     "reiniciando": "reinicia", "reiniciar": "reinicia",
     "reinicia": "reinicia", "reiniciou": "reinicia",
     "religando": "reinicia", "religa": "reinicia",
@@ -52,17 +77,45 @@ _SIN = {
     "verifico": "verificar", "verificar": "verificar",
     "primeiro": "verificar", "primeira": "verificar",
 }
-_BLOQUEIO = (
-    "senha", "token", "chave de api", "api key", "cartao", "cpf",
-    "codigo de pareamento", "long ", "short ", "alavancagem",
-    "compra ", "comprar", "vende ", "vender", "apaga ", "apagar",
-    "envia ", "enviar", "pix",
+# Entidades que, se mudarem, mudam a resposta: ficha so reaproveita com
+# as mesmas. Nome proprio com maiuscula no pedido tambem vira entidade.
+_ENTIDADES = set(
+    "roteador internet computador celular notebook impressora televisao "
+    "pix terra lua marte venus jupiter saturno sol brasil clima tempo "
+    "ouro dolar bitcoin ethereum chaveiro spotify telegram whatsapp "
+    "instagram youtube google banco cartao credito debito poupanca "
+    "corrente investimento imposto inss fgts".split())
+# Acao executavel/sensivel nao vira ficha (conceito sobre o tema, sim).
+_ACAO = (
+    "apaga ", "apagar ", "envia ", "enviar ", "transfere ", "transferir ",
+    "paga ", "pagar ", "compra ", "comprar ", "vende ", "vender ",
+    "long ", "short ", "alavancagem", "stop loss", "take profit",
+    "posicao aberta", "saldo da conta", "meu saldo", "meu exame",
+    "meu diagnostico", "minha doenca",
+)
+_SENSIVEL = (
+    r"senha\s*(e|:|=)", r"token\s*(e|:|=)", r"chave de api", r"api key",
+    r"minha chave", r"chave pix\s*(e|:|=)", r"chave\s*(e|:|=)\s*\S+@",
+    r"agencia\s*\d", r"conta\s*(corrente\s*)?\d{4,}",
+    r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b",          # CPF com valor
+    r"[\w.+-]+@[\w-]+\.[\w.-]+",                  # e-mail com valor
+    r"\b(?:\+?55\s?)?\(?\d{2}\)?\s?9\d{4}[- ]\d{4}\b",  # celular
+    r"\b(?:sk|ghp|gsk|xai)-[A-Za-z0-9_-]{8,}\b",
+    r"\b[A-Za-z0-9_-]{32,}\b",
+    r"\b(?:\d[ -]?){13,19}\b",                     # numero de cartao
+    r"codigo de pareamento\s*(e|:|=)",
 )
 _ERRO = (
     "servidor nao respondeu", "demorei demais", "nao consegui",
     "tenta de novo", "pede de novo", "fontes nao responderam",
-    "nao vou inventar",
+    "nao vou inventar", "ainda pensando", "muita coisa ao mesmo tempo",
+    "deu erro ao pensar",
 )
+_FONTES_VIVAS = set(
+    "clima tempo cotacao preco noticia noticias saldo posicao placar "
+    "ferramenta_interna deterministico relogio hora data".split())
+_VALIDADE_DIAS = {"conhecimento_curto": 365, "procedimento_conceitual": 180,
+                  "conversa_longa": 90, "ferramenta": 180}
 
 
 def _sem_acento(texto):
@@ -79,6 +132,56 @@ def conceitos(texto):
                if p not in _STOP and len(p) > 1)
 
 
+def _nucleo(texto):
+    return conceitos(texto) - _FOCO
+
+
+def entidades(texto):
+    """Entidades obrigatorias do pedido: conhecidas + nome proprio."""
+    achadas = set()
+    for palavra in _norm(texto):
+        canon = _SIN.get(palavra, palavra)
+        if canon in _ENTIDADES:
+            achadas.add(canon)
+    for token in re.findall(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9]*", str(texto or "")):
+        if token[:1].isupper() and len(token) > 2:
+            canon = _SIN.get(_sem_acento(token), _sem_acento(token))
+            if canon not in _STOP and canon not in _FOCO:
+                achadas.add(canon)
+    return achadas
+
+
+def _conceitual(texto):
+    n = _sem_acento(texto)
+    return any(k in n for k in (
+        "o que e", "o que sao", "como funciona", "diferenca entre",
+        "significa", "conceito de", "para que serve", "o que significa"))
+
+
+def _volatil(texto):
+    """Pedido de dado de agora: ferramenta viva, nunca ficha permanente."""
+    n = _sem_acento(texto)
+    if _conceitual(texto) and not any(k in n for k in (
+            "hoje", "agora", "amanha", "neste momento")):
+        return False
+    atual = any(k in n for k in (
+        "hoje", "agora", "amanha", "neste momento", "atual", "ultima",
+        "ultimas", "semana", "ontem"))
+    if any(k in n for k in ("clima", "previsao", "chuva", "temperatura")) \
+            and (atual or "como esta" in n or "vai chover" in n):
+        return True
+    if any(k in n for k in ("cotacao", "preco", "valor do", "valor da")) \
+            and (atual or any(k in n for k in (
+                "dolar", "bitcoin", "ethereum", "ouro", "bolsa"))):
+        return True
+    if any(k in n for k in ("noticia", "noticias", "manchete")) and atual:
+        return True
+    if any(k in n for k in ("saldo", "posicao aberta", "lucro do dia",
+                            "placar", "que horas", "data de hoje")):
+        return True
+    return False
+
+
 def _sanitizar(texto):
     s = str(texto or "")
     s = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[email]", s)
@@ -91,8 +194,73 @@ def _sanitizar(texto):
 
 
 def _seguro(texto):
-    n = _sem_acento(texto)
-    return not any(b in n for b in _BLOQUEIO)
+    """Sem segredo/dado pessoal/trade/acao executavel. Conceito de Pix,
+    cartao, CPF (tipo de chave, sem valor) e afins passa."""
+    bruto = str(texto or "")
+    n = _sem_acento(bruto)
+    if any(a in n for a in _ACAO):
+        return False
+    # Pedido/valor de senha ou token nunca salva; conceito sobre o
+    # tema ("o que e uma senha forte") pode.
+    if re.search(r"\b(senha|token)\b", n) and not _conceitual(bruto):
+        return False
+    return not any(re.search(p, bruto, re.I) for p in _SENSIVEL)
+
+
+def _ficha_id(conceitos_lista, intencao):
+    base = "|".join(sorted(conceitos_lista)) + "|" + _sem_acento(intencao)
+    return hashlib.sha1(base.encode("utf-8")).hexdigest()[:12]
+
+
+def _normalizar(ficha):
+    """Ficha antiga (v1) ganha os campos v2 sem perder o que tinha."""
+    if not isinstance(ficha, dict):
+        return ficha
+    agora = int(time.time())
+    criado = int(ficha.get("criado_em") or agora)
+    tipo = ficha.get("tipo") or (
+        "conversa_longa" if ficha.get("estrutura")
+        else "conhecimento_curto")
+    dias = _VALIDADE_DIAS.get(tipo, 180)
+    ficha.setdefault("versao", 2)
+    ficha["tipo"] = tipo
+    ficha.setdefault("id", _ficha_id(ficha.get("conceitos") or [],
+                                     ficha.get("intencao") or ""))
+    ficha.setdefault("entidades_obrigatorias",
+                     sorted(entidades(ficha.get("intencao") or "")))
+    ficha.setdefault("parametros", ficha.get("parametros_variaveis") or {})
+    estrutura = ficha.get("estrutura") or {}
+    if "fatos_chave" not in estrutura:
+        base = ficha.get("resposta") or ficha.get("resposta_base") or ""
+        estrutura = dict(estrutura)
+        estrutura["fatos_chave"] = _frases(base)[:5]
+        ficha["estrutura"] = estrutura
+    ficha.setdefault("rota", ficha.get("ferramenta") or "conversa")
+    ficha.setdefault("seguranca", {
+        "nivel": "conceitual_sem_dado" if tipo == "procedimento_conceitual"
+        else "publico",
+        "contem_segredo": False, "dado_pessoal": False, "trade": False})
+    ficha.setdefault("volatilidade", {
+        "classe": "conceitual" if tipo == "procedimento_conceitual"
+        else "estavel",
+        "validade_dias": dias, "expira_em": criado + dias * 86400})
+    ficha.setdefault("exemplos", [ficha.get("intencao") or ""])
+    ficha.setdefault("parafrases", [])
+    metricas = ficha.get("metricas") or {}
+    metricas.setdefault("tempo_primeira_resposta_ms",
+                        int(ficha.get("tempo_llm_ms") or 0))
+    metricas.setdefault("tempos_reutilizacao_ms", [])
+    metricas.setdefault("usos", int(ficha.get("usos") or 0))
+    metricas.setdefault("acertos", 0)
+    metricas.setdefault("erros", 0)
+    metricas.setdefault("tokens_evitados", 0)
+    metricas.setdefault("ultima_reutilizacao_em", None)
+    ficha["metricas"] = metricas
+    ficha["usos"] = metricas["usos"]
+    ficha.setdefault("status", "ativa")
+    ficha.setdefault("confianca", 1.0)
+    ficha.setdefault("atualizado_em", criado)
+    return ficha
 
 
 def _carregar():
@@ -102,7 +270,8 @@ def _carregar():
     try:
         with open(_ARQ, encoding="utf-8") as f:
             dados = json.load(f)
-        _FICHAS = dados if isinstance(dados, list) else []
+        _FICHAS = [_normalizar(f) for f in dados] if isinstance(
+            dados, list) else []
     except Exception:
         _FICHAS = []
     _CARREGADO = True
@@ -110,8 +279,10 @@ def _carregar():
 
 def _salvar():
     try:
-        with open(_ARQ, "w", encoding="utf-8") as f:
-            json.dump(_FICHAS[-200:], f, ensure_ascii=False)
+        tmp = _ARQ + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_FICHAS[-300:], f, ensure_ascii=False)
+        os.replace(tmp, _ARQ)
     except Exception:
         pass
 
@@ -121,13 +292,13 @@ def _frases(resposta):
     out = []
     for parte in bruto:
         p = re.sub(r"^[-*•\d.)\s]+", "", parte).strip(" .")
-        if len(p) >= 18:
+        if len(p) >= 12:
             out.append(p)
     return out
 
 
 def extrair_estrutura(resposta):
-    """Causas provaveis, testes na ordem e conclusao da resposta provada."""
+    """Fatos-chave + causas provaveis, testes na ordem e conclusao."""
     frases = _frases(resposta)
     causas, testes, conclusao = [], [], ""
     for frase in frases:
@@ -152,95 +323,147 @@ def extrair_estrutura(resposta):
         testes = frases[2:5]
     if not conclusao and frases:
         conclusao = frases[-1]
-    return {"causas": causas[:5], "testes": testes[:6],
-            "conclusao": conclusao}
+    return {"fatos_chave": frases[:5], "causas": causas[:5],
+            "testes": testes[:6], "conclusao": conclusao}
 
 
 def _parametros(texto):
     n = _sem_acento(texto)
     assunto = ""
     for nome in ("roteador", "internet", "computador", "celular",
-                 "notebook", "impressora", "televisao", "ar condicionado"):
+                 "notebook", "impressora", "televisao", "ar condicionado",
+                 "pix"):
         if nome in n:
             assunto = nome
             break
     periodo = "noite" if ("noite" in n or "madrugada" in n) else ""
     foco = ("verificar" if any(k in n for k in
             ("confiro", "conferir", "testo", "testar", "primeiro"))
-            else "causas")
+            else "conceito" if _conceitual(texto) else "causas")
     return {"assunto": assunto, "periodo": periodo, "foco": foco,
-            "sintomas": sorted(conceitos(texto))}
+            "entidades": sorted(entidades(texto)),
+            "sintomas": sorted(_nucleo(texto))}
+
+
+def _nova_ficha(texto, resp, fonte, tempo_ms, tipo):
+    agora = int(time.time())
+    dias = _VALIDADE_DIAS.get(tipo, 180)
+    core = sorted(_nucleo(texto))
+    ficha = {
+        "versao": 2,
+        "id": _ficha_id(core, texto),
+        "tipo": tipo,
+        "intencao": _sanitizar(texto)[:300],
+        "conceitos": core,
+        "entidades_obrigatorias": sorted(entidades(texto)),
+        "assunto": _parametros(texto)["assunto"],
+        "estrutura": extrair_estrutura(resp),
+        "parametros": _parametros(texto),
+        "parametros_variaveis": _parametros(texto),
+        "passos": ["fatos_chave", "causas provaveis", "testes na ordem",
+                   "conclusao"] if tipo == "conversa_longa"
+        else [str(fonte or "conversa")],
+        "rota": str(fonte or "conversa"),
+        "ferramenta": str(fonte or "conversa"),
+        "criterio_sucesso": "resposta adaptada ao caso, sem JSON, "
+                            "entidades compativeis",
+        "seguranca": {
+            "nivel": "conceitual_sem_dado"
+            if tipo == "procedimento_conceitual" else "publico",
+            "contem_segredo": False, "dado_pessoal": False,
+            "trade": False},
+        "volatilidade": {
+            "classe": "conceitual" if tipo == "procedimento_conceitual"
+            else "estavel",
+            "validade_dias": dias, "expira_em": agora + dias * 86400},
+        "exemplos": [_sanitizar(texto)[:300]],
+        "parafrases": [],
+        "erros_conhecidos": [],
+        "resposta": resp[:3000],
+        "resposta_base": resp[:3000],
+        "tempo_llm_ms": int(tempo_ms or 0),
+        "metricas": {
+            "tempo_primeira_resposta_ms": int(tempo_ms or 0),
+            "tempos_reutilizacao_ms": [], "usos": 0, "acertos": 0,
+            "erros": 0, "tokens_evitados": 0,
+            "ultima_reutilizacao_em": None},
+        "status": "ativa",
+        "confianca": 1.0,
+        "criado_em": agora,
+        "atualizado_em": agora,
+        "usos": 0,
+    }
+    return ficha
+
+
+def _guardar(ficha):
+    """Mesmo nucleo = reteste: substitui a ficha (reativa rebaixada)."""
+    with _LOCK:
+        _carregar()
+        _FICHAS[:] = [f for f in _FICHAS
+                      if set(f.get("conceitos") or [])
+                      - _FOCO != set(ficha["conceitos"])]
+        _FICHAS.append(ficha)
+        _METRICAS["fichas_registradas"] += 1
+        _salvar()
+    print("procedimento registrado: id=%s tipo=%s conceitos=%s "
+          "entidades=%s validade_dias=%s tempo_primeira_ms=%s"
+          % (ficha["id"], ficha["tipo"], ficha["conceitos"],
+             ficha["entidades_obrigatorias"],
+             ficha["volatilidade"]["validade_dias"],
+             ficha["metricas"]["tempo_primeira_resposta_ms"]), flush=True)
+    return ficha
+
+
+def _recusavel(texto, resp, fonte):
+    n = _sem_acento(resp)
+    return (not resp or len(resp) < 15 or resp.startswith("{")
+            or '"intencao"' in resp or '"tool"' in resp
+            or '"args"' in resp or any(e in n for e in _ERRO)
+            or str(fonte or "").lower() in _FONTES_VIVAS
+            or _volatil(texto) or not _seguro(texto)
+            or not _seguro(resp) or not _nucleo(texto))
 
 
 def registrar(intencao, resposta, ferramenta="conversa", passos=None,
               parametros=None, criterio="resposta natural sem JSON",
-              erros=None):
+              erros=None, tempo_ms=None):
     resp = _sanitizar(resposta)
-    if (not resp or resp.startswith("{") or '"intencao"' in resp
-            or '"tool"' in resp or '"args"' in resp or len(resp) < 3
-            or not _seguro(intencao) or not _seguro(resp)):
+    if _recusavel(intencao, resp, ferramenta):
         return None
-    with _LOCK:
-        _carregar()
-        ficha = {
-            "intencao": _sanitizar(intencao)[:300],
-            "conceitos": sorted(conceitos(intencao)),
-            "passos": passos or [ferramenta],
-            "parametros": parametros or {},
-            "criterio_sucesso": criterio,
-            "erros_conhecidos": erros or [],
-            "resposta": resp[:3000],
-            "ferramenta": ferramenta,
-            "criado_em": int(time.time()),
-            "usos": 0,
-        }
-        _FICHAS[:] = [f for f in _FICHAS
-                      if f.get("conceitos") != ficha["conceitos"]]
-        _FICHAS.append(ficha)
-        _salvar()
-    print("procedimento registrado: intencao=%s ferramenta=%s"
-          % (ficha["intencao"][:80], ferramenta), flush=True)
-    return ficha
+    tipo = ("procedimento_conceitual" if _conceitual(intencao)
+            else "ferramenta")
+    ficha = _nova_ficha(intencao, resp, ferramenta, tempo_ms, tipo)
+    if passos:
+        ficha["passos"] = passos
+    if parametros:
+        ficha["parametros"].update(parametros)
+    ficha["criterio_sucesso"] = criterio
+    ficha["erros_conhecidos"] = erros or []
+    return _guardar(ficha)
 
 
-def registrar_conversa(texto, resposta, fonte="conversa", tempo_ms=None):
-    """Conversa longa entregue vira ficha estruturada reutilizavel."""
+def registrar_conversa(texto, resposta, fonte="conversa", tempo_ms=None,
+                       validado=True, correta=None):
+    """Resposta entregue/validada vira ficha: curta, conceitual ou longa.
+
+    Sem o piso antigo de 280 caracteres/3 frases: conhecimento curto
+    certo (Terra-Lua, o que e o Pix) tambem aprende. Erro/ack, dado
+    volatil, segredo, dado pessoal e trade nao aprendem.
+    """
+    if not validado or correta is False:
+        return None
     resp = _sanitizar(resposta)
-    n = _sem_acento(resp)
-    if (len(resp) < 280 or len(_frases(resp)) < 3
-            or resp.startswith("{") or '"tool"' in resp
-            or '"args"' in resp or any(e in n for e in _ERRO)
-            or not _seguro(texto) or not _seguro(resp)):
+    if _recusavel(texto, resp, fonte):
         return None
-    estrutura = extrair_estrutura(resp)
-    if not estrutura["causas"] and not estrutura["testes"]:
-        return None
-    with _LOCK:
-        _carregar()
-        ficha = {
-            "tipo": "conversa_longa",
-            "intencao": _sanitizar(texto)[:300],
-            "assunto": _parametros(texto)["assunto"],
-            "conceitos": sorted(conceitos(texto) - {"verificar"}),
-            "estrutura": estrutura,
-            "parametros_variaveis": _parametros(texto),
-            "passos": ["causas provaveis", "testes na ordem", "conclusao"],
-            "criterio_sucesso": "resposta adaptada ao caso, sem JSON",
-            "erros_conhecidos": [],
-            "resposta_base": resp[:3000],
-            "ferramenta": str(fonte or "conversa"),
-            "tempo_llm_ms": int(tempo_ms or 0),
-            "criado_em": int(time.time()),
-            "usos": 0,
-        }
-        _FICHAS[:] = [f for f in _FICHAS
-                      if f.get("conceitos") != ficha["conceitos"]]
-        _FICHAS.append(ficha)
-        _salvar()
-    print("procedimento conversa registrado: assunto=%s conceitos=%s "
-          "tempo_llm_ms=%s" % (ficha["assunto"], ficha["conceitos"],
-                               ficha["tempo_llm_ms"]), flush=True)
-    return ficha
+    if len(resp) >= 280 and len(_frases(resp)) >= 3 \
+            and not _conceitual(texto):
+        tipo = "conversa_longa"
+    elif _conceitual(texto) or "pix" in _nucleo(texto):
+        tipo = "procedimento_conceitual"
+    else:
+        tipo = "conhecimento_curto"
+    return _guardar(_nova_ficha(texto, resp, fonte, tempo_ms, tipo))
 
 
 def _adaptar(ficha, texto):
@@ -256,6 +479,9 @@ def _adaptar(ficha, texto):
                or "isso")
     quer_teste = any(k in n for k in ("confiro", "conferir", "testo",
                                       "testar", "primeiro", "sem trocar"))
+    if ficha.get("tipo") != "conversa_longa" and not quer_teste:
+        return str(ficha.get("resposta_base")
+                   or ficha.get("resposta") or "")
     partes = []
     if quer_teste and testes:
         primeiro = testes[0]
@@ -286,58 +512,213 @@ def _adaptar(ficha, texto):
 
 def buscar(texto, limiar=0.75):
     inicio = time.monotonic()
-    alvo = conceitos(texto)
-    if len(alvo) < 2 or not _seguro(texto):
+    alvo = _nucleo(texto)
+    if not alvo or not _seguro(texto) or _volatil(texto):
         return None
+    ent_pedido = entidades(texto)
+    numeros_pedido = set(re.findall(r"\d+(?:[.,]\d+)?", str(texto or "")))
+    agora = int(time.time())
     with _LOCK:
         _carregar()
         melhor, nota = None, 0.0
         for ficha in _FICHAS:
-            core = set(ficha.get("conceitos") or [])
+            _normalizar(ficha)
+            if ficha.get("status") != "ativa":
+                continue
+            if int((ficha.get("volatilidade") or {}).get("expira_em")
+                   or 0) < agora:
+                continue
+            core = set(ficha.get("conceitos") or []) - _FOCO
             if not core:
+                continue
+            obrigatorias = set(ficha.get("entidades_obrigatorias") or [])
+            if not obrigatorias.issubset(alvo | ent_pedido):
+                continue
+            # Entidade nova no pedido (Terra-Marte x ficha Terra-Lua)
+            # muda a resposta: nao reaproveita.
+            if ent_pedido - obrigatorias - core:
+                continue
+            numeros_ficha = set(re.findall(
+                r"\d+(?:[.,]\d+)?",
+                str(ficha.get("intencao") or "") + " "
+                + str(ficha.get("resposta_base") or "")))
+            if numeros_pedido - numeros_ficha:
                 continue
             inter = len(alvo & core)
             if not inter:
                 continue
+            cobertura = inter / max(len(core), 1)
+            precisao = inter / max(len(alvo), 1)
+            extras = alvo - core
             if ficha.get("tipo") == "conversa_longa":
-                # A ficha inteira precisa estar no pedido novo: assunto e
-                # sintomas, nao uma palavra solta. "Verificar/primeiro" e
-                # foco da pergunta, nao sintoma.
-                cobertura = inter / max(len(core), 1)
                 assunto = ficha.get("assunto") or ""
                 if assunto and assunto not in alvo:
                     continue
-                if inter < 3 or cobertura < 0.62:
+                if inter < 3 or cobertura < 0.62 or len(extras) > 2:
                     continue
                 nota_ficha = cobertura
             else:
-                nota_ficha = inter / max(len(alvo | core), 1)
-                if nota_ficha < limiar:
+                if cobertura < 0.8 or precisao < 0.5 or len(extras) > 1:
                     continue
+                nota_ficha = cobertura * 0.7 + precisao * 0.3
             if nota_ficha > nota:
                 melhor, nota = ficha, nota_ficha
         if not melhor:
             return None
-        melhor["usos"] = int(melhor.get("usos") or 0) + 1
-        if melhor.get("tipo") == "conversa_longa":
-            resposta = _adaptar(melhor, texto)
-        else:
-            resposta = str(melhor.get("resposta") or "")
+        resposta = _adaptar(melhor, texto)
         if not resposta:
             return None
         tempo_ms = max(1, int((time.monotonic() - inicio) * 1000))
+        metricas_ficha = melhor["metricas"]
+        metricas_ficha["usos"] += 1
+        metricas_ficha["tempos_reutilizacao_ms"] = (
+            metricas_ficha["tempos_reutilizacao_ms"] + [tempo_ms])[-50:]
+        metricas_ficha["tokens_evitados"] += max(len(resposta) // 4, 1)
+        metricas_ficha["ultima_reutilizacao_em"] = agora
+        melhor["usos"] = metricas_ficha["usos"]
+        melhor["atualizado_em"] = agora
+        parafrase = _sanitizar(texto)[:300]
+        if parafrase not in melhor["exemplos"] \
+                and parafrase not in melhor["parafrases"]:
+            melhor["parafrases"] = (melhor["parafrases"]
+                                    + [parafrase])[-5:]
         _METRICAS["procedimento_cache"] += 1
         _METRICAS["tokens_economizados"] += max(len(resposta) // 4, 1)
         _METRICAS["tempo_procedimento_ms"] += tempo_ms
         _METRICAS["tempo_procedimento_ultimo_ms"] = tempo_ms
         _salvar()
         metricas = dict(_METRICAS)
-    print("procedimento reaproveitado: similaridade=%.2f tempo_ms=%s "
-          "metricas=%s" % (nota, tempo_ms, metricas), flush=True)
+        ficha_id = melhor["id"]
+        tempos = list(metricas_ficha["tempos_reutilizacao_ms"])
+    print("procedimento reaproveitado: id=%s similaridade=%.2f "
+          "tempo_ms=%s tempos_reutilizacao_ms=%s metricas=%s"
+          % (ficha_id, nota, tempo_ms, tempos, metricas), flush=True)
     return {"resposta": resposta, "acao": "procedimento_cache",
-            "fonte": "procedimento_cache", "llm": False,
+            "fonte": "procedimento_cache", "rota": "cache", "llm": False,
+            "ficha_id": ficha_id,
             "similaridade": round(nota, 2), "tempo_ms": tempo_ms,
             "metricas": metricas, "aprendeu": False}
+
+
+def registrar_feedback(ficha_id=None, texto=None, correta=True,
+                       reteste=False):
+    """Teste informa certa/errada: erro rebaixa ate reteste validado."""
+    with _LOCK:
+        _carregar()
+        alvo = None
+        for ficha in _FICHAS:
+            _normalizar(ficha)
+            if ficha_id and ficha.get("id") == ficha_id:
+                alvo = ficha
+                break
+            if texto and set(ficha.get("conceitos") or []) - _FOCO \
+                    == _nucleo(texto):
+                alvo = ficha
+                break
+        if not alvo:
+            return None
+        if correta:
+            alvo["metricas"]["acertos"] += 1
+            alvo["confianca"] = min(1.0, alvo["confianca"] + 0.1)
+            if reteste:
+                alvo["status"] = "ativa"
+        else:
+            alvo["metricas"]["erros"] += 1
+            alvo["confianca"] = max(0.0, alvo["confianca"] - 0.34)
+            if alvo["status"] != "rebaixada":
+                _METRICAS["fichas_rebaixadas"] += 1
+            alvo["status"] = "rebaixada"
+        alvo["atualizado_em"] = int(time.time())
+        _salvar()
+        resumo = {"ficha_id": alvo["id"], "status": alvo["status"],
+                  "confianca": round(alvo["confianca"], 2),
+                  "metricas": dict(alvo["metricas"])}
+    print("procedimento feedback: %s" % json.dumps(resumo), flush=True)
+    return resumo
+
+
+def rota_da_fonte(fonte=None, acao=None):
+    chave = str(fonte or acao or "").lower()
+    if chave in ("procedimento_cache", "cache", "memoria"):
+        return "cache"
+    if chave in ("busca_web", "web", "web_resumida", "busca"):
+        return "busca"
+    if chave in ("llm", "conversa", "conversa_livre", ""):
+        return "llm"
+    return "ferramenta"
+
+
+def iniciar_pedido(texto, interaction_id=None, envio_epoch_ms=None):
+    """Envio/ack do pedido p/ medir repeticao (sem texto cru no log)."""
+    agora_ms = int(time.time() * 1000)
+    return {"interaction_id": interaction_id,
+            "conceitos": sorted(_nucleo(texto)),
+            "envio_epoch_ms": int(envio_epoch_ms or agora_ms),
+            "ack_epoch_ms": agora_ms,
+            "_t0": time.monotonic(),
+            "_envio_mono": time.monotonic()}
+
+
+def marcar_ack(pedido):
+    if isinstance(pedido, dict):
+        pedido["ack_epoch_ms"] = int(time.time() * 1000)
+    return pedido
+
+
+def finalizar_pedido(pedido, rota, correta=None, ficha_id=None,
+                     resposta_util=True):
+    if not isinstance(pedido, dict):
+        return None
+    fim_ms = int(time.time() * 1000)
+    duracao = max(0, int((time.monotonic()
+                          - pedido.get("_t0", time.monotonic())) * 1000))
+    telemetria = {
+        "interaction_id": pedido.get("interaction_id"),
+        "conceitos": pedido.get("conceitos") or [],
+        "rota": rota,
+        "ficha_id": ficha_id,
+        "correta": correta,
+        "envio_epoch_ms": pedido.get("envio_epoch_ms"),
+        "ack_epoch_ms": pedido.get("ack_epoch_ms"),
+        "ack_ms": max(0, int(pedido.get("ack_epoch_ms") or fim_ms)
+                      - int(pedido.get("envio_epoch_ms") or fim_ms)),
+        "primeira_resposta_util_ms": duracao if resposta_util else None,
+        "fim_epoch_ms": fim_ms,
+        "duracao_ms": duracao,
+    }
+    with _LOCK:
+        _TELEMETRIA.append(telemetria)
+        del _TELEMETRIA[:-200]
+        _METRICAS["pedidos_telemetria"] += 1
+    print("telemetria_pedido %s" % json.dumps(telemetria,
+                                              ensure_ascii=False),
+          flush=True)
+    if correta is not None and ficha_id:
+        registrar_feedback(ficha_id=ficha_id, correta=bool(correta))
+    return telemetria
+
+
+def registrar_resultado_teste(interaction_id, correta, ficha_id=None):
+    """Teste marca certa/errada depois: atualiza telemetria e a ficha."""
+    achada = None
+    with _LOCK:
+        for telemetria in reversed(_TELEMETRIA):
+            if telemetria.get("interaction_id") == interaction_id:
+                telemetria["correta"] = bool(correta)
+                achada = dict(telemetria)
+                ficha_id = ficha_id or telemetria.get("ficha_id")
+                break
+    if ficha_id:
+        registrar_feedback(ficha_id=ficha_id, correta=bool(correta))
+    if achada:
+        print("telemetria_resultado_teste %s"
+              % json.dumps(achada, ensure_ascii=False), flush=True)
+    return achada
+
+
+def telemetria(ultimos=50):
+    with _LOCK:
+        return [dict(t) for t in _TELEMETRIA[-ultimos:]]
 
 
 def registrar_llm(tempo_ms=None):
@@ -349,4 +730,12 @@ def registrar_llm(tempo_ms=None):
 
 
 def metricas():
-    return dict(_METRICAS)
+    with _LOCK:
+        _carregar()
+        dados = dict(_METRICAS)
+        dados["fichas"] = len(_FICHAS)
+        dados["fichas_ativas"] = sum(
+            1 for f in _FICHAS if f.get("status") == "ativa")
+        dados["telemetria_ultima"] = dict(_TELEMETRIA[-1]) \
+            if _TELEMETRIA else None
+        return dados
