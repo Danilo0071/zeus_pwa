@@ -4094,6 +4094,11 @@ def _pedido_pesquisa_longo(texto):
     nunca troca intencao: rota propria com fonte/URL."""
     import re as _re
     n = _sem_acento(texto or "")
+    # v124: tema pesquisa conhecido (Pix/farmacia) vence clarificacao
+    # apagar/pagar mesmo em parafrase curta; assunto novo limpa a
+    # clarificacao pendente (rota pesquisa ignora contexto).
+    if _re.search(r"\b(pix|farmacia|drogaria)\b", n) and len(n.split()) >= 5:
+        return True
     if len(n.split()) < 12:
         return False
     return bool(_re.search(
@@ -4538,8 +4543,13 @@ def _pesquisa_agente(texto):
         _titulos=[_sem_acento(str(r.get("titulo") or ""))[:50] for r in resultados if r.get("titulo")]
         _linhas=[l.strip(" -") for l in resp.splitlines() if l.strip()]
         _so_titulo=sum(1 for l in _linhas if any(_sem_acento(l)[:50] in tt or tt in _sem_acento(l) for tt in _titulos if tt))
-        if len(resp)<220 or (_linhas and _so_titulo>=max(2,len(_linhas)-1)):
-            resp=""
+        # v124: portao vivo falhava (titulos parafraseados >=220
+        # passavam). Extrativa com frases de pagina substitui LLM
+        # sempre que tiver >=3 frases reais; LLM so sem extrativa.
+        _ext=_sintese_extrativa(t,resultados)
+        _frases_ext=[l for l in _ext.splitlines() if l.startswith("- ") and len(l)>40]
+        if len(_frases_ext)>=3 or len(resp)<220 or (_linhas and _so_titulo>=max(2,len(_linhas)-1)):
+            resp=_ext
     if not resp:
         if resultados:
             resp=_sintese_extrativa(t,resultados)
@@ -6331,7 +6341,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste10-sintese123"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste11-prioridade124"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6572,7 +6582,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste10-sintese123"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste11-prioridade124"
             return _rp
         except Exception:
             pass
@@ -6617,7 +6627,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste10-sintese123"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste11-prioridade124"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
