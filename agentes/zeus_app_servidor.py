@@ -8,7 +8,7 @@ aparelho (localStorage). No servidor ficam so hashes dos tokens.
 ZEUS_APP_TOKEN do env continua aceito (compatibilidade). Sem SERVER_PORT:
 fail-closed. Token nunca vai pra pagina publica/GitHub/chat.
 """
-import asyncio, hashlib, hmac, json, os, re, secrets, threading, time
+import asyncio, hashlib, pathlib, hmac, json, os, re, secrets, threading, time
 from datetime import datetime
 try:
     from agentes.zeus_cerebro_guard import (executor_busca_web, log_prova, modelo_nvidia, ordem_provedores)
@@ -6634,6 +6634,65 @@ def _rodadas_loop():
             print("RODADA_HEARTBEAT erro loop", type(e).__name__, e, flush=True)
         time.sleep(60)
 
+# v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
+# Se vivo responder sem este marcador, processo e velho (restart/deploy
+# nao pegou), nao adianta retestar frase. Sem trade/IPA.
+VERSAO_SERVIDOR_V149 = "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
+try:
+    _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
+except Exception:
+    _ARQUIVO_SERVIDOR_SHA = "sem-hash"
+_SERVIDOR_INICIADO_EM = time.time()
+def prova_servidor_v149():
+    return {"versao_servidor": VERSAO_SERVIDOR_V149,
+             "arquivo_sha256_16": _ARQUIVO_SERVIDOR_SHA,
+             "pid": os.getpid(),
+             "iniciado_em": int(_SERVIDOR_INICIADO_EM),
+             "rota_direta": "/conversa-direta"}
+def _rota_direta_v149(texto, contexto=None, spotify_comando=None, interaction_id=None):
+    """Rota direta v149: codigo/pesquisa sem cair em wrapper velho,
+    cache, ficha ou LLM generico. Log prova qual codigo respondeu."""
+    print("[zeus-app v149] rota direta marcador=%s sha=%s pid=%s chars=%d" % (
+        VERSAO_SERVIDOR_V149, _ARQUIVO_SERVIDOR_SHA, os.getpid(),
+        len(str(texto or ""))), flush=True)
+    r = None
+    try:
+        try:
+            from agentes.zeus_rota_codigo import intencao_codigo as _ic, responder_codigo as _rc
+        except Exception:
+            from zeus_rota_codigo import intencao_codigo as _ic, responder_codigo as _rc
+        if _ic(texto):
+            r = _rc(texto)
+            if not r or r.get("acao") != "codigo_sandbox":
+                r = {"resposta": "Entendi o pedido de codigo, Danilo, mas nao consegui gerar e rodar a prova aqui agora. Nao vou trocar por busca nem inventar saida.",
+                      "acao": "codigo_erro_servidor", "aprendeu": False}
+    except Exception as _e:
+        print("[zeus-app v149] rota direta codigo erro=%r" % (_e,), flush=True)
+        r = {"resposta": "Entendi o pedido de codigo, Danilo, mas a sandbox falhou no servidor agora. Nao vou inventar saida.",
+              "acao": "codigo_erro_servidor", "aprendeu": False}
+    if r is None and _pedido_pesquisa_longo(texto):
+        try:
+            r = dict(_pesquisa_agente(texto))
+            _resp = str(r.get("resposta") or "")
+            if re.search(r"roteador|wi-?fi 6", _sem_acento(texto)) and "recomend" not in _sem_acento(_resp):
+                _resp += ("\nRecomendacao: sem preco confirmado no trecho eu nao indico compra; confere o preco na fonte antes."
+                          if not re.search(r"R\$", _resp) else
+                          "\nRecomendacao: para casa terrea, vale mais o menor preco confirmado nas fontes acima.")
+                r["resposta"] = _resp
+        except Exception as _e:
+            print("[zeus-app v149] rota direta pesquisa erro=%r" % (_e,), flush=True)
+            r = None
+    if r is None:
+        r = entender_e_executar(texto, contexto, spotify_comando,
+                                interaction_id=interaction_id)
+    r = dict(r or {})
+    r.update(prova_servidor_v149())
+    r["rota"] = "direta-v149"
+    print("[zeus-app v149] rota direta respondeu acao=%s marcador=%s" % (
+        r.get("acao"), VERSAO_SERVIDOR_V149), flush=True)
+    return r
+
+
 def iniciar(spotify_comando=None, porta=None, token=None):
     token = (token or os.getenv("ZEUS_APP_TOKEN", "")).strip()
     porta = int(porta or os.getenv("SERVER_PORT") or 0)
@@ -6748,7 +6807,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"})
+                                   "versao_entendimento": _ZE_VERSAO, **prova_servidor_v149()})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6772,7 +6831,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"ok": bool(_ok)})
             return self._json({"erro": "rota"}, 404)
         def do_POST(self):
-            if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/conversa/frases", "/telemetria"):
+            if self.path not in ("/comando", "/tts", "/parear", "/stt", "/conversa", "/conversa-direta", "/conversa/frases", "/telemetria"):
                 return self._json({"erro": "rota"}, 404)
             n = int(self.headers.get("Content-Length") or 0)
             bruto = self.rfile.read(n) if n else b""
@@ -6815,7 +6874,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             # v115: /comando entra no escopo curto SO pra Spotify
             # seguro (handler forca _so_spotify abaixo); era o 403
             # que virava "Spotify nao respondeu" no aparelho.
-            _escopo_st = (self.path in ("/conversa", "/telemetria", "/tts",
+            _escopo_st = (self.path in ("/conversa", "/conversa-direta", "/telemetria", "/tts",
                                         "/comando")
                           and not self._auth() and self._auth_streamlit())
             if _escopo_st and not _streamlit_rate_ok(
@@ -6896,6 +6955,13 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 except (BrokenPipeError, ConnectionResetError):
                     pass  # barge-in: Danilo interrompeu, nao e erro
                 return
+            if self.path == "/conversa-direta":
+                resp = _rota_direta_v149(dados.get("texto", ""),
+                                         self._contexto(dados), _spotify_req,
+                                         interaction_id=iid)
+                if isinstance(resp, dict) and "interaction_id" not in resp:
+                    resp = dict(resp); resp["interaction_id"] = iid
+                return self._json(resp)
             if self.path == "/conversa" and self.headers.get("X-Zeus-Rapido") == "1":
                 print("[zeus-app] conversa rapida chegou escopo_streamlit=%s chars=%d"
                       % (bool(_escopo_st),
@@ -6945,6 +7011,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
     threading.Thread(target=_rodadas_loop, daemon=True, name="zeus-rodadas-internas").start()
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
+    print("[zeus-app v149] servidor vivo marcador=%s sha=%s pid=%s rota=/conversa-direta" % (VERSAO_SERVIDOR_V149, _ARQUIVO_SERVIDOR_SHA, os.getpid()), flush=True)
     return srv
 
 def ligar_persistencia_procedimentos(b2_baixar, b2_salvar):
@@ -6996,7 +7063,7 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
+            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
             return _cod
     except Exception as _e_cod:
         # v147: rota codigo NUNCA cai em pesquisa (49 vazava Fontes
@@ -7012,7 +7079,7 @@ def _entender_proc_impl(*args, **kwargs):
         if _ic147(texto):
             return {"resposta": "Entendi o pedido de codigo, Danilo, mas a sandbox falhou aqui no servidor agora. Nao vou trocar por busca nem inventar saida; pede de novo em seguida que eu rodo.",
                     "acao": "codigo_erro_servidor", "aprendeu": False,
-                    "versao_servidor": "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"}
+                    "versao_servidor": "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"}
     try:
         _saude_w = _saude_geral(texto)
         if _saude_w is not None:
@@ -7057,7 +7124,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado",
+                        "versao_servidor": "2026-12-31-atlas-iris-v149-rota-direta-marcador-log",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -7070,7 +7137,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
+                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
                 return _rp
     except Exception:
         pass
@@ -7103,7 +7170,7 @@ def _entender_proc_impl(*args, **kwargs):
                     _rp=dict(_rp); _rp["resposta"]=_r1
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
             return _rp
         except Exception:
             pass
@@ -7113,7 +7180,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -7158,7 +7225,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
@@ -7180,7 +7247,7 @@ def entender_e_executar(*args, **kwargs):
     except Exception:
         pedido = None
     try:
-        # v148: codigo forcado no wrapper (originais 44/45/49 vivo
+        # v149: codigo forcado no wrapper (originais 44/45/49 vivo
         # caiam em busca/computer desconhecida; local sandbox ok)
         r=None
         try:
@@ -7192,7 +7259,7 @@ def entender_e_executar(*args, **kwargs):
                 _ic148=lambda x:False; _rc148=None
         if _rc148 and _ic148(texto):
             r=_rc148(texto)
-            print('rota codigo v148 forcada acao=%s'%((r or {}).get('acao'),),flush=True)
+            print('rota codigo v149 forcada acao=%s'%((r or {}).get('acao'),),flush=True)
         if not r or r.get('acao') not in ('codigo_sandbox',):
             if r and _ic148(texto):
                 pass  # codigo sem gerador: nao cai em busca/computer
