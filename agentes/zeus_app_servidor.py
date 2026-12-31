@@ -1429,6 +1429,13 @@ def _plano_spotify_composto(texto):
         r"(?:volta|voltar|retorna|retornar)\s+"
         r"(?:pras?|para\s+as|pras|nas)\s+"
         r"(?:minhas\s+)?(?:musicas\s+)?(?:mais\s+)?curtidas\b.*$", n)
+    if not m:
+        # Danilo 21:44: "depois coloca as musicas curtidas de novo"
+        m = _re.search(
+            r"\b(?:e\s+depois|depois|e\s+em\s+seguida|em\s+seguida)"
+            r"\s*,?\s*(?:coloca|poe|toca|bota|solta)\s+"
+            r"(?:as\s+|nas\s+)?(?:minhas\s+)?(?:musicas\s+)?"
+            r"(?:mais\s+)?curtidas\b.*$", n)
     implicito = False
     if not m:
         m = _re.search(r"\b(?:e\s+)?(?:volta|voltar)\s+depois\b.*$", n)
@@ -1447,6 +1454,7 @@ def _plano_spotify_composto(texto):
     if not mv:
         return None
     pedido = mv.group(1).strip(" .,!?")
+    pedido = _re.sub(r"\balan\s+geladinho\b", "alan e aladim", pedido)
     pedido = _re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", pedido)
     if not pedido or pedido in ("curtidas", "minhas curtidas",
                                  "musicas curtidas"):

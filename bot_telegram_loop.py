@@ -11701,23 +11701,53 @@ def _tg_spotify_cliente():
             cache_path=None,
         )
         token_info = auth_manager.refresh_access_token(refresh_token)
-        return _SPOTIPY_BOT.Spotify(auth=token_info["access_token"])
+        try:
+            return _SPOTIPY_BOT.Spotify(
+                auth=token_info["access_token"], requests_timeout=15)
+        except TypeError:
+            return _SPOTIPY_BOT.Spotify(auth=token_info["access_token"])
     except Exception as e:
         log("[Spotify] cliente indisponivel: refresh do token falhou (%s)"
             % type(e).__name__)
         return None
 
 
-def _tg_spotify_dispositivo(sp):
-    """Dispositivo ativo, senao o primeiro da lista (mesmo criterio do app)."""
+def _tg_spotify_log_erro(etapa, e):
+    """Status exato do erro Spotify no log, sem segredo: etapa,
+    http_status, code e mensagem truncada (nunca token/credencial).
+    Antes o erro era mascarado em 'instavel/lento' sem rastro."""
     try:
-        devs = sp.devices().get("devices", [])
+        log("[Spotify] erro etapa=%s status=%s code=%s tipo=%s msg=%s"
+            % (etapa, getattr(e, "http_status", None),
+               getattr(e, "code", None), type(e).__name__,
+               str(e)[:200].replace("\n", " ")))
     except Exception:
+        pass
+
+
+def _tg_spotify_dispositivo(sp):
+    """Dispositivo ativo; sem ativo, TV; senao o primeiro. Com retry
+    e log (antes falha de devices() virava None silencioso e o play
+    ia sem device_id, estourando mascarado)."""
+    try:
+        devs = _tg_spotify_tentar(sp.devices, etapa="devices") \
+            .get("devices", [])
+    except Exception as e:
+        _tg_spotify_log_erro("devices", e)
         return None
     if not devs:
+        log("[Spotify] devices: nenhum aparelho na conta")
         return None
+    log("[Spotify] devices: %s" % ", ".join(
+        "%s/%s%s" % (d.get("name"), d.get("type"),
+                     " ativo" if d.get("is_active") else "")
+        for d in devs))
     ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
-    return ativo or devs[0].get("id")
+    if ativo:
+        return ativo
+    tv = next((d.get("id") for d in devs
+               if str(d.get("type") or "").upper() == "TV"), None)
+    return tv or devs[0].get("id")
 
 
 def _tg_spotify_sem_escopo(e):
@@ -11773,7 +11803,7 @@ def _tg_spotify_transitorio(e):
         "CONNECTION ERROR", "CONNECTION RESET"))
 
 
-def _tg_spotify_tentar(funcao, *args, **kwargs):
+def _tg_spotify_tentar(funcao, *args, etapa="", **kwargs):
     """Executa uma chamada ao Spotify com retry curto em erro
     transitorio: ate 2 novas tentativas (espera ~1s e ~2s; no maximo
     ~3s a mais). Erro definitivo (403/404/...) nao retenta: volta na
@@ -11787,6 +11817,9 @@ def _tg_spotify_tentar(funcao, *args, **kwargs):
             return funcao(*args, **kwargs)
         except Exception as e:
             _ultimo = e
+            _tg_spotify_log_erro(
+                "%s tentativa=%d" % (etapa or getattr(
+                    funcao, "__name__", "spotify"), _tentativa + 1), e)
             if not _tg_spotify_transitorio(e) or _tentativa >= 2:
                 raise
             time.sleep(1.0 if _tentativa == 0 else 2.0)
@@ -12153,7 +12186,8 @@ def _tg_spotify_tocar(nome):
     def _coletar(q):
         nonlocal erro_busca
         try:
-            r = sp.search(q=q, limit=5, type="track")
+            r = _tg_spotify_tentar(sp.search, q=q, limit=5,
+                                   type="track", etapa="busca_faixa")
             for it in (r.get("tracks", {}) or {}).get("items", []) or []:
                 uri = (it or {}).get("uri")
                 if uri and uri not in vistos:
@@ -12508,11 +12542,13 @@ def _tg_spotify_tocando():
 # iniciar() e _tg_spotify_comando daqui, que nao conhecia a acao e
 # caia na ajuda generica. Espelho do app.py (_zf_spotify_*): fila
 # unica pedido+curtidas, volta sozinho sem pedir de novo.
-def _tg_spotify_curtidas_uris(sp, limite=45):
+def _tg_spotify_curtidas_uris(sp, limite=20):
     uris = []
     offset = 0
     while len(uris) < limite:
-        pagina = sp.current_user_saved_tracks(limit=50, offset=offset)
+        pagina = _tg_spotify_tentar(
+            sp.current_user_saved_tracks, limit=50, offset=offset,
+            etapa="curtidas")
         itens = pagina.get("items", []) if isinstance(pagina, dict) else []
         for item in itens:
             faixa = (item or {}).get("track") or {}
@@ -12527,7 +12563,8 @@ def _tg_spotify_curtidas_uris(sp, limite=45):
 def _tg_spotify_top_artista(sp, artista, quantidade):
     """Top faixas do artista (busca artista + top tracks BR).
     Devolve (faixas, nome_artista) ou ([], '')."""
-    results = sp.search(q=artista, limit=5, type="artist")
+    results = _tg_spotify_tentar(sp.search, q=artista, limit=5,
+                                 type="artist", etapa="busca_artista")
     itens = (results.get("artists", {}) or {}).get("items", []) or []
     alvo = _tg_spotify_normalizar(artista)
     escolhido = None
@@ -12539,9 +12576,33 @@ def _tg_spotify_top_artista(sp, artista, quantidade):
             break
     if escolhido is None:
         return [], ""
-    top = sp.artist_top_tracks(escolhido["id"], country="BR")
-    faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
-    return faixas[:max(1, int(quantidade))], escolhido.get("name") or artista
+    nome = escolhido.get("name") or artista
+    faixas = []
+    try:
+        top = _tg_spotify_tentar(sp.artist_top_tracks, escolhido["id"],
+                                 country="BR", etapa="top_tracks")
+        faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
+    except Exception as e:
+        _tg_spotify_log_erro("top_tracks_reserva", e)
+    if not faixas:
+        # Reserva: busca de faixas do artista (top_tracks pode falhar
+        # 403/5xx em app novo; a busca continua valendo como melhores)
+        try:
+            r = _tg_spotify_tentar(
+                sp.search, q='artist:"%s"' % nome, limit=10,
+                type="track", etapa="busca_faixas_artista")
+            vistos = set()
+            for f in (r.get("tracks", {}) or {}).get("items", []) or []:
+                if not f.get("uri") or f["uri"] in vistos:
+                    continue
+                arts = [_tg_spotify_normalizar(a.get("name") or "")
+                        for a in (f.get("artists") or [])]
+                if _tg_spotify_normalizar(nome) in arts:
+                    vistos.add(f["uri"])
+                    faixas.append(f)
+        except Exception as e:
+            _tg_spotify_log_erro("busca_faixas_artista", e)
+    return faixas[:max(1, int(quantidade))], nome
 
 
 def _tg_spotify_buscar_candidatos(sp, termo):
@@ -12555,8 +12616,8 @@ def _tg_spotify_buscar_candidatos(sp, termo):
                 if uri and uri not in vistos:
                     vistos.add(uri)
                     itens.append(it)
-        except Exception:
-            pass
+        except Exception as e:
+            _tg_spotify_log_erro("busca_faixa", e)
     if artista:
         _coletar('track:"%s" artist:"%s"' % (titulo, artista))
     _coletar(termo)
@@ -12643,20 +12704,40 @@ def _tg_spotify_plano_curtidas(arg):
         try:
             uris_curtidas = _tg_spotify_curtidas_uris(sp)
         except Exception as e:
-            if _tg_spotify_sem_escopo(e):
-                uris_curtidas = []
-                volta_ok = False
-            else:
-                raise
+            # Curtidas falhando (escopo/transitorio) nao derruba o
+            # pedido: toca o pedido e avisa que a volta nao programou.
+            _tg_spotify_log_erro("curtidas_plano", e)
+            uris_curtidas = []
+            volta_ok = False
         if not uris_curtidas:
             volta_ok = False
         fila = list(uris_pedido)
         for u in uris_curtidas:
             if u not in fila:
                 fila.append(u)
-        _tg_spotify_tentar(sp.start_playback,
-                           device_id=_tg_spotify_dispositivo(sp),
-                           uris=fila[:50])
+        # Escada honesta do play: fila pedido+curtidas (<=30) ->
+        # device renovado + fila curta -> so o pedido. Cada falha
+        # loga status exato; sucesso em degrau menor ajusta volta_ok.
+        _device = _tg_spotify_dispositivo(sp)
+        _degraus = [fila[:30], fila[:len(uris_pedido) + 10],
+                    list(uris_pedido)]
+        _ultimo_erro = None
+        for _i, _fila in enumerate(_degraus):
+            try:
+                if _i:
+                    _device = _tg_spotify_dispositivo(sp) or _device
+                _tg_spotify_tentar(sp.start_playback,
+                                   device_id=_device, uris=_fila,
+                                   etapa="start_playback")
+                if len(_fila) <= len(uris_pedido):
+                    volta_ok = False
+                _ultimo_erro = None
+                break
+            except Exception as e:
+                _ultimo_erro = e
+                _tg_spotify_log_erro("start_playback_degrau%d" % _i, e)
+        if _ultimo_erro is not None:
+            raise _ultimo_erro
         n = len(uris_pedido)
         if tipo == "melhores":
             plano_txt = "toco as %d melhores de %s" % (n, rotulo)
@@ -12671,6 +12752,7 @@ def _tg_spotify_plano_curtidas(arg):
                 "nao programei porque nao consegui ler tuas curtidas "
                 "agora." % plano_txt)
     except Exception as e:
+        _tg_spotify_log_erro("plano_curtidas", e)
         if _tg_spotify_sem_escopo(e):
             return _TG_SPOTIFY_SEM_ESCOPO_PRIVADO
         return _tg_spotify_erro(e)

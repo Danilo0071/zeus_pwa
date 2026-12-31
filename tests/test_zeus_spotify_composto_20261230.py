@@ -236,7 +236,9 @@ def test_caminho_cliente_servidor_bot_plano():
         "_tg_spotify_cliente": lambda: FakeSp(),
         "_tg_spotify_normalizar": lambda n: (n or "").lower().strip(),
         "_tg_spotify_dispositivo": lambda sp: "tv",
-        "_tg_spotify_tentar": lambda fn, *a, **k: fn(*a, **k),
+        "_tg_spotify_log_erro": lambda etapa, e: None,
+        "_tg_spotify_tentar": lambda fn, *a, **k: fn(
+            *a, **{kk: vv for kk, vv in k.items() if kk != "etapa"}),
         "_tg_spotify_sem_escopo": lambda e: False,
         "_tg_spotify_erro": lambda e: "erro %s" % e,
         "_TG_SPOTIFY_SEM_CREDENCIAL": "sem credencial",
@@ -280,3 +282,103 @@ def test_caminho_cliente_servidor_bot_plano():
     tocadas.clear()
     r2 = despachante("buscar", "tal eduardo costa")
     assert "Achei no Spotify" in r2 and "uris" not in tocadas
+
+
+def test_alan_aladim_tres_melhores_volta_curtidas():
+    # Danilo 21:44: cauda "depois coloca as musicas curtidas de novo"
+    # e transcricao "Alan geladinho" = Alan e Aladim.
+    z = _servidor()
+    esperado = {"tipo": "melhores", "termo": "alan e aladim",
+                "quantidade": 3}
+    assert z["_plano_spotify_composto"](
+        "coloca as três melhores do Alan e Aladim depois coloca "
+        "as músicas curtidas de novo") == esperado
+    assert z["_plano_spotify_composto"](
+        "coloca as três melhores do Alan geladinho depois coloca "
+        "as músicas curtidas de novo no Spotify") == esperado
+
+
+def test_plano_sobrevive_falha_transitoria_com_log():
+    # v117: top_tracks/curtidas/start_playback falhando transitorio
+    # nao mascara tudo em "instavel": reserva de busca, pedido toca
+    # na escada curta, log com etapa+status exato, sem segredo.
+    bot_src = (RAIZ / "bot_telegram_loop.py").read_text()
+    logs = []
+
+    class ErroSpot(Exception):
+        http_status = 502
+        code = -1
+
+    tocadas = {}
+    tentativas = {"play": 0}
+
+    class FakeSp:
+        def search(self, q, limit=5, type="track"):
+            if type == "artist":
+                return {"artists": {"items": [
+                    {"id": "art1", "name": "Alan e Aladim"}]}}
+            return {"tracks": {"items": [
+                {"uri": "spotify:track:top%d" % i, "name": "Top %d" % i,
+                 "artists": [{"name": "Alan e Aladim"}]}
+                for i in range(6)]}}
+
+        def artist_top_tracks(self, aid, country="BR"):
+            raise ErroSpot("http status: 502 bad gateway")
+
+        def current_user_saved_tracks(self, limit=50, offset=0):
+            raise ErroSpot("http status: 502 bad gateway")
+
+        def devices(self):
+            return {"devices": [{"id": "tv", "is_active": True,
+                                 "name": "TV", "type": "TV"}]}
+
+        def start_playback(self, device_id=None, uris=None):
+            tentativas["play"] += 1
+            if tentativas["play"] == 1:
+                raise ErroSpot("http status: 502 bad gateway")
+            tocadas["uris"] = list(uris or [])
+            tocadas["device"] = device_id
+
+    ns = {
+        "_tg_spotify_cliente": lambda: FakeSp(),
+        "_tg_spotify_normalizar": lambda n: (n or "").lower().strip(),
+        "_tg_spotify_log_erro": lambda etapa, e: logs.append(
+            (etapa, getattr(e, "http_status", None))),
+        "_tg_spotify_tentar": lambda fn, *a, **k: fn(
+            *a, **{kk: vv for kk, vv in k.items() if kk != "etapa"}),
+        "_tg_spotify_sem_escopo": lambda e: False,
+        "_tg_spotify_erro": lambda e: "erro %s" % e,
+        "_TG_SPOTIFY_SEM_CREDENCIAL": "sem credencial",
+        "_TG_SPOTIFY_SEM_ESCOPO_PRIVADO": "sem escopo",
+        "_tg_spotify_dividir_titulo_artista": lambda t: (t, None),
+        "_tg_spotify_escolher_faixa": lambda termo, itens: (
+            itens[0], itens[:3]),
+        "_tg_spotify_pergunta_faixa": lambda termo, top: "qual?",
+        "log": lambda m: logs.append(("log", m)),
+        "re": __import__("re"),
+    }
+    bloco = _extrair(bot_src, "def _tg_spotify_log_erro",
+                     "def _tg_spotify_sem_escopo")
+    exec(bloco, ns)
+    bloco = _extrair(bot_src, "def _tg_spotify_curtidas_uris",
+                     "# -- Pedido duplo de Spotify")
+    exec(bloco, ns)
+    r = ns["_tg_spotify_comando"](
+        "plano_curtidas",
+        json.dumps({"tipo": "melhores", "termo": "alan e aladim",
+                    "quantidade": 3}))
+    assert r.startswith("🎵"), r
+    assert "3 melhores de Alan e Aladim" in r, r
+    assert "nao programei" in r, r  # curtidas falharam: aviso honesto
+    assert tocadas["uris"] == ["spotify:track:top%d" % i
+                                for i in range(3)], tocadas
+    assert tocadas["device"] == "tv"
+    etapas = [str(v) for _, v in logs]
+    assert any("top_tracks" in str(e) for e in etapas), logs
+    assert any("curtidas" in str(e) for e in etapas), logs
+    assert any("start_playback" in str(e) for e in etapas), logs
+    assert all(v in (502, None) or isinstance(v, str)
+               for _, v in logs), logs
+    # timeout maior no cliente + fila limitada no play
+    assert "requests_timeout=15" in bot_src
+    assert "fila[:50]" not in bot_src
