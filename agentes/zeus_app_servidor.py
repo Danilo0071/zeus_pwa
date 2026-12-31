@@ -4592,11 +4592,18 @@ def _qualidade_candidato(texto, resp, resultados):
         lt=set(re.findall(r"[a-z0-9]{3,}",_sem_acento(linha)))
         if lt and any(len(lt & set(re.findall(r"[a-z0-9]{3,}",tt)))/max(1,min(len(lt),len(set(re.findall(r"[a-z0-9]{3,}",tt)))))>=0.7 for tt in titulos if tt):
             so_titulo+=1
-    score=cobertura*3.0+ancorado*2.0+min(completas,8)*4.0
+    score=min(cobertura,8)*3.0+min(ancorado,8)*2.0+min(completas,8)*4.0
     score+=min(len(r),1600)/80.0
     if re.search(r"R\$|\d+[,.]\d+|\d+%",r): score+=6.0
     if "|" in r or re.search(r"(?m)^- ",r): score+=4.0
     if re.search(r"nao confirmei|nao ficou confirmado|proposta|opiniao|fato",n): score+=4.0
+    # v131: sintese que distingue proposta/oficial ou fato/opiniao e
+    # apresenta os dois lados nao perde para extrativa que so repete
+    # termos da pergunta (regressoes v130 itens 5 e 20).
+    if re.search(r"proposta",n) and re.search(r"oficial|aprovado",n): score+=10.0
+    if re.search(r"\bfato\b",n) and re.search(r"opiniao",n): score+=10.0
+    if len(re.findall(r"quem defende|por outro lado|ja quem|em contrapartida",n))>=2: score+=10.0
+    if re.search(r"portanto|em resumo|conclusao|no fim das contas",n): score+=6.0
     score-=so_titulo*12.0
     if re.search(r"cookie|newsletter|clique aqui|leia mais",n): score-=15.0
     # texto generico/meta nao e sintese, mesmo repetindo palavras-chave
@@ -4611,7 +4618,15 @@ def _escolher_candidato(texto, resp_llm, resp_extrativa, resultados):
     Nunca troca por contagem de frases nem por tema."""
     q_llm=_qualidade_candidato(texto,resp_llm,resultados)
     q_ext=_qualidade_candidato(texto,resp_extrativa,resultados)
-    if q_ext>q_llm+8.0 or q_llm<25.0:
+    # v131: vantagem do incumbente proporcional a qualidade do LLM.
+    # LLM fraco/so-titulo (<25): extrativa vence (avancos 3/6 v130).
+    # LLM sintese decente: extrativa em bullets precisa vencer por
+    # muito, nao por repetir termos ancorados (regressoes 5/20).
+    linhas_ext=[l for l in str(resp_extrativa or "").splitlines() if l.strip()]
+    if linhas_ext and all(l.lstrip().startswith("- ") for l in linhas_ext):
+        q_ext-=12.0
+    margem=25.0 if q_llm>=45.0 else 18.0 if q_llm>=35.0 else 8.0
+    if q_ext>q_llm+margem or q_llm<25.0:
         return resp_extrativa or resp_llm
     return resp_llm or resp_extrativa
 
@@ -6463,7 +6478,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v130-candidato"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v131-scorer"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6704,7 +6719,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v130-candidato"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v131-scorer"
             return _rp
         except Exception:
             pass
@@ -6749,7 +6764,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v130-candidato"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v131-scorer"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
