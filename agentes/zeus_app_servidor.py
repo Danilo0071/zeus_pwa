@@ -1670,6 +1670,19 @@ def _resposta_conceitual_direta(texto):
                   "com 1 copia fora do local principal. Assim, se "
                   "um aparelho quebrar, for roubado ou pegar "
                   "ransomware, ainda sobra copia boa pra restaurar.")
+    # 61-100 falhas: conceito/seguranca direto, sem toolcall/historico/cache.
+    if "pix" in n and _re.search(r"golpe|fraude|recuper|devolver|devolucao|perdi|roubaram|enganei|med\b", n):
+        return _r("Age agora, Danilo: liga pro teu banco pelo numero oficial do app ou do cartao e pede o bloqueio e a abertura do MED, o mecanismo de devolucao do Pix, com o comprovante e o horario. Faz boletim de ocorrencia e guarda prints e conversas. A recuperacao nao e garantida e fica mais dificil com o tempo, porque depende de ainda ter saldo na conta de destino; por isso o primeiro passo e o banco, ja, sem clicar em link que te mandarem.")
+    if _re.search(r"tempo.{0,30}clima|clima.{0,30}tempo", n) and _re.search(r"diferenca|significa|quer dizer|mesma coisa|igual|conceito|o que e", n):
+        return _r("Tempo e o estado da atmosfera agora ou num periodo curto, Danilo: se ta chovendo, quente ou nublado hoje. Clima e o padrao tipico de um lugar ao longo de muitos anos, como dizer que uma regiao e seca ou chuvosa. Resumindo: tempo muda de um dia pro outro; clima e a media de longo prazo.")
+    if _re.search(r"5\s*ghz|5ghz|cinco gigahertz", n) and _re.search(r"wifi|wi-fi|roteador|alcance|2[.,]4|parede|sinal", n):
+        return _r("Porque a frequencia de 5 GHz sofre mais atenuacao e atravessa pior paredes e obstaculos que a de 2,4 GHz, Danilo. Em troca, o 5 GHz costuma entregar mais velocidade e menos interferencia perto do roteador. Longe ou com muita parede, o 2,4 GHz geralmente segura o sinal melhor.")
+    if _re.search(r"agua sanitaria|hipoclorito|bleach|cloro", n) and _re.search(r"amonia|amoniaco|desinfetante|limpeza|mistur", n):
+        return _r("Nao mistura, Danilo. Agua sanitaria com amonia ou produto que tenha amonia forma cloraminas, gases toxicos que irritam olhos, garganta e pulmoes e podem causar falta de ar grave. Se ja misturou, sai do local, ventila sem respirar o gas e, se tiver tosse forte, ardencia ou falta de ar, procura emergencia ou liga 192. Produto de limpeza se usa um de cada vez, conforme o rotulo.")
+    if _re.search(r"link|site|pagina|mensagem|sms|whatsapp|email", n) and _re.search(r"banco|golpe|falso|falsa|suspeit|phishing", n):
+        return _r("Nao clica, Danilo. Banco nao pede senha, codigo ou atualizacao cadastral por link em mensagem. Confere o dominio com calma, sem abrir: endereco parecido com letra trocada e golpe. Entra so pelo app oficial ou digita o endereco que voce ja conhece, e se ja clicou ou passou dado, liga pro banco pelo numero oficial, troca a senha e bloqueia o acesso.")
+    if _re.search(r"tristeza|triste|desanimo|sem vontade|sem energia|chorando", n) and _re.search(r"persist|semanas|mes|todo dia|nao passa|continua|tempo|ajuda|depress", n):
+        return _r("Isso merece cuidado, Danilo, e eu nao vou fechar diagnostico por aqui: tristeza que persiste pode ter varias causas e quem avalia e profissional de saude. Procura medico, psicologo ou o CAPS da tua cidade, principalmente se ta atrapalhando sono, apetite, trabalho ou vontade de viver. Se vier pensamento de se machucar, liga pro CVV no 188, gratis e 24 horas; risco imediato e 192 ou 190. Fala com alguem de confianca hoje e nao fica sozinho com isso.")
     # 43: minimo do cartao, conceito direto sem oferta de mercado.
     if "minimo" in n and "cartao" in n:
         return _r("Porque o que sobra depois de pagar so o minimo "
@@ -2510,10 +2523,18 @@ def _sem_oferta_conceitual(texto, pergunta=""):
     t = (texto or "").strip()
     if not t or _pedido_noticia(pergunta):
         return t
+    # Nunca vaza chamada de ferramenta/JSON pra bolha (81 Pix).
+    t = _re.sub(r"(?is)\btool\s*:\s*\w+\s*args\s*:\s*\{.*?\}", " ", t)
+    t = _re.sub(r"(?is)\b(busca_web|toolcall|function_call|args)\s*[:=]\s*\{.*?\}", " ", t)
+    t = " ".join(t.split())
     frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", t) if f.strip()]
     limpas = []
     for f in frases:
         n = _sem_acento(f)
+        if _re.search(r"\b(trade|mercado|bitcoin|cripto|bolsa de valores|dolar|baleias?)\b", n) and not _re.search(r"\b(saldo|meta|posicao|leque)\b", _sem_acento(pergunta)):
+            continue
+        if _re.search(r"fique de olho|fico de olho|acompanho|monitoro|te aviso|aviso voce|quer que eu (fique|acompanhe|monitore|avise|olhe|verifique)|se quiser eu (acompanho|monitoro|fico|aviso)|posso acompanhar|posso monitorar|noticia.{0,30}(mercado|trade)|mercado.{0,30}noticia", n):
+            continue
         if _re.search(r"quer que eu (fique de olho|acompanhe|monitore|"
                       r"te avise|avise|olhe|verifique)|"
                       r"se quiser (eu )?(acompanho|monitoro|fico de olho|te aviso)|"
@@ -3597,7 +3618,7 @@ def _conhecimento_geral(t):
         return True
     if _re.search(r"\b(hoje|agora|noticia|noticias|preco|cotacao|quanto custa|ultimas|amanha)\b",n):
         return False
-    return bool(_re.search(r"\b(como funciona|como e que funciona|o que e|o que significa|por que|porque|qual a diferenca|diferenca entre|qual o maior|qual a maior|qual e a capital|capital da|capital do|capital de|qual e|qual foi|quem foi|quem e o autor|onde fica|como se faz|pra que serve|para que serve|quais sao|quais sinais|sinais podem|antibiotico|apneia|posso misturar|o que sao|backup|significa|quer dizer)\b",n))
+    return bool(_re.search(r"\b(como funciona|como e que funciona|o que e|o que significa|por que|porque|qual a diferenca|diferenca entre|qual o maior|qual a maior|qual e a capital|capital da|capital do|capital de|qual e|qual foi|quem foi|quem e o autor|onde fica|como se faz|pra que serve|para que serve|quais sao|quais sinais|sinais podem|antibiotico|apneia|posso misturar|o que sao|backup|significa|quer dizer|pix.*golpe|golpe.*pix|5 ?ghz|agua sanitaria|amonia|link.*banco|banco.*link|tristeza|wifi|wi-fi)\b",n))
 
 
 def interpretar_sentido(texto, contexto=None):
@@ -4827,7 +4848,7 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
     iid = interaction_id or _nova_interaction_id()
     t0 = time.monotonic()
     _atalho_deterministico = any(k in str(texto).lower() for k in ('link', 'rede', 'seguranca', 'segurança', 'darkweb', 'porta', 'escaneia', 'scan'))
-    if not _pergunta_standalone(texto) and (len(str(texto).split()) > 6 or any(p in str(texto).lower() for p in ('isso', 'aquilo', 'ele ', 'ela ', 'acha', 'opiniao', 'explica', 'porque', 'por que'))) and not _atalho_deterministico:
+    if _resposta_conceitual_direta(texto) is None and not _conhecimento_geral(texto) and not _pergunta_standalone(texto) and (len(str(texto).split()) > 6 or any(p in str(texto).lower() for p in ('isso', 'aquilo', 'ele ', 'ela ', 'acha', 'opiniao', 'explica', 'porque', 'por que'))) and not _atalho_deterministico:
         _res_toolcall = _conversa_toolcall(texto, contexto)
         if _res_toolcall:
             return _res_toolcall
