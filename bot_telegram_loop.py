@@ -20950,6 +20950,10 @@ def _ligar_app_zeus():
     SERVER_PORT. Pareamento dispensa ZEUS_APP_TOKEN no env."""
     try:
         _mod = _app_zeus_modulo()
+        try:
+            _mod.ligar_persistencia_procedimentos(b2_baixar, b2_salvar)
+        except Exception:
+            pass
         _APP_ZEUS["srv"] = _mod.iniciar(_tg_spotify_comando)
         log("[AppZeus] servidor do app " + (
             "ligado (pareamento por codigo do Telegram)"
