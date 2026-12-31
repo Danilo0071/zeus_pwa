@@ -32,6 +32,23 @@ import unicodedata
 
 _ARQ = os.getenv("ZEUS_PROCEDIMENTOS_ARQ") or os.path.join(
     os.path.dirname(__file__), "dados_procedimentos.json")
+# v144 Neuralese: cartao salvo em 1 linha P=(...), nao JSON verboso.
+# JSON antigo e legado de leitura (migra na primeira carga).
+_ARQ_NEURALESE = os.getenv("ZEUS_PROCEDIMENTOS_NEURALESE_ARQ") or (
+    _ARQ[:-5] + ".neuralese" if _ARQ.endswith(".json")
+    else _ARQ + ".neuralese")
+_CHAVE_B2 = "memoria/procedimentos_neuralese.json"
+_INDICE = {}
+_PERSIST = {"b2_baixar": None, "b2_salvar": None, "ok": None,
+            "fonte": None, "erro": None}
+try:
+    from agentes.zeus_ficha_neuralese import (
+        codificar as _neu_cod, decodificar as _neu_dec,
+        construir_indice as _neu_indice, candidatas as _neu_candidatas)
+except Exception:
+    from zeus_ficha_neuralese import (  # type: ignore
+        codificar as _neu_cod, decodificar as _neu_dec,
+        construir_indice as _neu_indice, candidatas as _neu_candidatas)
 _FICHAS = []
 _TELEMETRIA = []
 _CARREGADO = False
@@ -263,28 +280,124 @@ def _normalizar(ficha):
     return ficha
 
 
+def _reindexar():
+    global _INDICE
+    _INDICE = _neu_indice(_FICHAS)
+
+
+def configurar_persistencia(b2_baixar, b2_salvar):
+    """Handler B2/R2 real injetado pelo bot (b2_salvar espelha R2).
+    Sem injecao, ficha vive no arquivo Neuralese local; com injecao,
+    _salvar grava B2+R2 e rele conferindo hash. Fail-closed no ok."""
+    _PERSIST["b2_baixar"] = b2_baixar if callable(b2_baixar) else None
+    _PERSIST["b2_salvar"] = b2_salvar if callable(b2_salvar) else None
+    return bool(_PERSIST["b2_salvar"])
+
+
+def _linhas_neuralese():
+    linhas = []
+    for f in _FICHAS[-300:]:
+        try:
+            linhas.append(_neu_cod(_normalizar(f)))
+        except Exception:
+            continue
+    return linhas
+
+
+def _persistir_b2_r2(linhas):
+    salvar, baixar = _PERSIST["b2_salvar"], _PERSIST["b2_baixar"]
+    if not salvar:
+        _PERSIST.update(ok=None, fonte="local", erro=None)
+        return
+    payload = {"formato": "neuralese-p1", "linhas": linhas,
+               "sha1": hashlib.sha1(
+                   "\n".join(linhas).encode("utf-8")).hexdigest()}
+    try:
+        if not salvar(_CHAVE_B2, payload):
+            _PERSIST.update(ok=False, fonte=None,
+                            erro="b2_salvar recusou")
+            return
+        relido = baixar(_CHAVE_B2) if baixar else None
+        if baixar and (not isinstance(relido, dict)
+                       or relido.get("sha1") != payload["sha1"]):
+            _PERSIST.update(ok=False, fonte=None,
+                            erro="releitura B2/R2 divergiu")
+            return
+        _PERSIST.update(ok=True, fonte="b2+r2", erro=None)
+    except Exception as exc:
+        _PERSIST.update(ok=False, fonte=None, erro=str(exc)[:160])
+
+
 def _carregar():
     global _FICHAS, _CARREGADO
     if _CARREGADO:
         return
+    _FICHAS = []
     try:
-        with open(_ARQ, encoding="utf-8") as f:
-            dados = json.load(f)
-        _FICHAS = [_normalizar(f) for f in dados] if isinstance(
-            dados, list) else []
+        with open(_ARQ_NEURALESE, encoding="utf-8") as f:
+            for linha in f:
+                linha = linha.strip()
+                if linha:
+                    try:
+                        _FICHAS.append(_normalizar(_neu_dec(linha)))
+                    except Exception:
+                        continue
     except Exception:
         _FICHAS = []
+    if not _FICHAS and _PERSIST["b2_baixar"]:
+        try:
+            dados = _PERSIST["b2_baixar"](_CHAVE_B2)
+            for linha in (dados or {}).get("linhas") or []:
+                try:
+                    _FICHAS.append(_normalizar(_neu_dec(linha)))
+                except Exception:
+                    continue
+            if _FICHAS:
+                _PERSIST.update(ok=True, fonte="b2+r2", erro=None)
+        except Exception:
+            pass
+    if not _FICHAS:  # legado JSON: le e migra p/ Neuralese
+        try:
+            with open(_ARQ, encoding="utf-8") as f:
+                dados = json.load(f)
+            _FICHAS = [_normalizar(f) for f in dados] if isinstance(
+                dados, list) else []
+        except Exception:
+            _FICHAS = []
+        _CARREGADO = True
+        _reindexar()
+        if _FICHAS:
+            _salvar()
+        return
     _CARREGADO = True
+    _reindexar()
 
 
 def _salvar():
+    """Grava Neuralese (1 linha/ficha) local + B2/R2 se handler ligado.
+    JSON legado nao e mais escrito."""
+    _reindexar()
+    linhas = _linhas_neuralese()
     try:
-        tmp = _ARQ + ".tmp"
+        tmp = _ARQ_NEURALESE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(_FICHAS[-300:], f, ensure_ascii=False)
-        os.replace(tmp, _ARQ)
+            f.write("\n".join(linhas) + ("\n" if linhas else ""))
+        os.replace(tmp, _ARQ_NEURALESE)
     except Exception:
         pass
+    _persistir_b2_r2(linhas)
+    try:
+        from agentes.zeus_roteador_rust import indexar_fichas_rust
+    except Exception:
+        try:
+            from zeus_roteador_rust import indexar_fichas_rust  # type: ignore
+        except Exception:
+            indexar_fichas_rust = None
+    if indexar_fichas_rust:
+        try:
+            _PERSIST["indice_rust"] = indexar_fichas_rust(linhas)
+        except Exception:
+            _PERSIST["indice_rust"] = None
 
 
 def _frases(resposta):
@@ -521,7 +634,25 @@ def buscar(texto, limiar=0.75):
     with _LOCK:
         _carregar()
         melhor, nota = None, 0.0
-        for ficha in _FICHAS:
+        candidatas = None
+        try:
+            from agentes.zeus_roteador_rust import buscar_fichas_rust
+        except Exception:
+            try:
+                from zeus_roteador_rust import buscar_fichas_rust  # type: ignore
+            except Exception:
+                buscar_fichas_rust = None
+        if buscar_fichas_rust:
+            try:
+                ids = buscar_fichas_rust(alvo | ent_pedido)
+            except Exception:
+                ids = None
+            if ids:
+                por_id = {f.get("id"): f for f in _FICHAS}
+                candidatas = [por_id[i] for i in ids if i in por_id]
+        if not candidatas:
+            candidatas = _neu_candidatas(_INDICE, alvo | ent_pedido)
+        for ficha in candidatas:
             _normalizar(ficha)
             if ficha.get("status") != "ativa":
                 continue
@@ -734,6 +865,9 @@ def metricas():
         _carregar()
         dados = dict(_METRICAS)
         dados["fichas"] = len(_FICHAS)
+        dados["formato"] = "neuralese"
+        dados["persistencia"] = {k: _PERSIST[k]
+                                 for k in ("ok", "fonte", "erro")}
         dados["fichas_ativas"] = sum(
             1 for f in _FICHAS if f.get("status") == "ativa")
         dados["telemetria_ultima"] = dict(_TELEMETRIA[-1]) \

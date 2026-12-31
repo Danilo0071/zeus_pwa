@@ -6748,7 +6748,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v144-neuralese-rust-indice"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6947,6 +6947,14 @@ def iniciar(spotify_comando=None, porta=None, token=None):
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
     return srv
 
+def ligar_persistencia_procedimentos(b2_baixar, b2_salvar):
+    """v144: fichas Neuralese gravam B2+R2 pelo handler real do bot."""
+    try:
+        from agentes.zeus_procedimentos import configurar_persistencia
+    except Exception:
+        from zeus_procedimentos import configurar_persistencia
+    return configurar_persistencia(b2_baixar, b2_salvar)
+
 # --- aprendizado de procedimento + ferramentas internas sem LLM ---
 try:
     from agentes.zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_conversa as _proc_registrar_conversa, registrar_llm as _proc_llm, metricas as _proc_metricas, iniciar_pedido as _proc_pedido, finalizar_pedido as _proc_finalizar, rota_da_fonte as _proc_rota
@@ -6969,12 +6977,12 @@ def _entender_proc_impl(*args, **kwargs):
     _rota = {}
     try:
         try:
-            from agentes.zeus_roteador import classificar as _classificar
+            from agentes.zeus_roteador_rust import classificar_com_rust as _classificar
         except Exception:
-            from zeus_roteador import classificar as _classificar
+            from zeus_roteador_rust import classificar_com_rust as _classificar
         _rota = _classificar(texto, contexto if isinstance(contexto, dict) else None)
-        print("roteador v142 intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
-            _rota.get("intencao"), _rota.get("confianca"), _rota.get("margem"),
+        print("roteador v144 fonte=%s intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
+            _rota.get("fonte"), _rota.get("intencao"), _rota.get("confianca"), _rota.get("margem"),
             _rota.get("negacoes"), sorted((_rota.get("slots") or {}).keys())), flush=True)
     except Exception:
         _rota = {}
@@ -6988,7 +6996,7 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
+            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v144-neuralese-rust-indice"
             return _cod
     except Exception:
         pass
@@ -7036,7 +7044,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1",
+                        "versao_servidor": "2026-12-31-atlas-iris-v144-neuralese-rust-indice",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -7049,7 +7057,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
+                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v144-neuralese-rust-indice"
                 return _rp
     except Exception:
         pass
@@ -7075,7 +7083,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v144-neuralese-rust-indice"
             return _rp
         except Exception:
             pass
@@ -7085,7 +7093,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v144-neuralese-rust-indice"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -7130,7 +7138,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v144-neuralese-rust-indice"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:

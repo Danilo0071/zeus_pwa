@@ -151,6 +151,15 @@ ALLOWLIST_EXATA = {
         "intervalo_min_seg": 60,
         "retencao": "permanente; nunca apagar sem backup verificado",
     },
+    "memoria/procedimentos_neuralese.json": {
+        "proposito": "Fichas de procedimento aprendidas em Neuralese "
+                     "(1 linha P=(...) por ficha, v144).",
+        "leitor": "agentes/zeus_procedimentos.py: configurar_persistencia"
+                  "/_persistir_b2_r2 (b2_salvar espelha R2, rele sha1)",
+        "max_bytes": 2 * 1024 * 1024,
+        "intervalo_min_seg": 0,
+        "retencao": "permanente; teto 300 fichas",
+    },
     "memoria/fatos.json": {
         "proposito": "Fatos duráveis aprendidos (resposta direta da memória).",
         "leitor": "app.py: zf_mem_ler (L6403) / zf_mem_contexto; bot: "
