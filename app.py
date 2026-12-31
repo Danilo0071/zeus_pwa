@@ -41,6 +41,51 @@ import unicodedata as _u
 import streamlit as st
 import streamlit.components.v1 as components
 
+# v148 CAMINHO RAPIDO (Danilo 31/12: Streamlit lento/throttle, abriu
+# mas nao carregou todo): tela v35 ANTES das ~12 mil linhas pesadas.
+# ?legado=1 segue pro painel antigo abaixo. Sem trade/IPA aqui.
+try:
+    _legado_fast = str(st.query_params.get("legado","")).strip()=="1"
+except Exception:
+    _legado_fast=False
+if not _legado_fast:
+    st.markdown("<style>[data-testid='stSidebar'],[data-testid='stSidebarCollapsedControl'],[data-testid='collapsedControl'],header[data-testid='stHeader'],#MainMenu,footer{display:none!important}.block-container{padding:0!important;max-width:100%!important}</style>",unsafe_allow_html=True)
+    import pathlib as _pl_fast, hashlib as _hl_fast, hmac as _hm_fast
+    for _n_fast in ("NVIDIA_API_KEY","NVIDIA_NIM_API_KEY","NEMOTRON_API_KEY","NVIDIA_MODEL","GROQ_API_KEY","GROQ_MODEL","GEMINI_API_KEY","GEMINI_MODEL","TAVILY_API_KEY","EXA_API_KEY","ZEUS_HERETIC","SPOTIFY_CLIENT_ID","SPOTIFY_CLIENT_SECRET","SPOTIFY_REFRESH_TOKEN","B2_KEY_ID","B2_APP_KEY","B2_APPLICATION_KEY","B2_BUCKET","B2_BUCKET_NAME","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","R2_BUCKET"):
+        try:
+            _v_fast=st.secrets.get(_n_fast)
+        except Exception:
+            _v_fast=None
+        if _v_fast: os.environ[_n_fast]=str(_v_fast)
+    _comp_fast=components.declare_component("zeus_v35",path=str(_pl_fast.Path(__file__).resolve().parent/"zeus_v35_componente"))
+    _tok_fast=""
+    for _ns_fast in ("GROQ_API_KEY","GEMINI_API_KEY","TAVILY_API_KEY","NVIDIA_API_KEY"):
+        _seg_fast=str(os.environ.get(_ns_fast,"") or "").strip()
+        if _seg_fast:
+            _exp_fast=int(time.time())+2*3600
+            _tok_fast="st1.%d.%s"%(_exp_fast,_hm_fast.new(_seg_fast.encode(),("zeus-streamlit-conversa|%d"%_exp_fast).encode(),_hl_fast.sha256).hexdigest())
+            break
+    if _tok_fast:
+        st.markdown("<a href='https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=148&cb="+str(int(time.time()))+"#t="+_tok_fast+"' target='_top' style='display:block;text-align:center;background:#1f6feb;color:#fff;font-size:20px;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin:10px'>\U0001f399 Abrir o Zeus falando</a>",unsafe_allow_html=True)
+    _ped_fast=_comp_fast(resposta=st.session_state.get("zeus_v35_resposta"),conversa_token=_tok_fast,default=None,key="zeus_v35")
+    if isinstance(_ped_fast,dict) and _ped_fast.get("id") and _ped_fast.get("texto") and _ped_fast.get("id")!=st.session_state.get("zeus_v35_ultimo_id"):
+        st.session_state["zeus_v35_ultimo_id"]=_ped_fast["id"]
+        try:
+            _ag_fast=os.path.join(os.path.dirname(os.path.abspath(__file__)),"agentes")
+            if _ag_fast not in sys.path: sys.path.insert(0,_ag_fast)
+            from agentes.zeus_app_servidor import entender_e_executar as _ent_fast
+            _r_fast=_ent_fast(str(_ped_fast["texto"])[:4000],{"ultimas":_ped_fast.get("historico") or [],"sessao":"streamlit-v35"},None)
+            _resp_fast=str((_r_fast or {}).get("resposta") or "").strip()
+            _acao_fast=str((_r_fast or {}).get("acao") or "conversa")
+        except Exception as _e_fast:
+            _resp_fast="Travei pra te responder essa agora, Danilo. Nao vou inventar: pede de novo daqui a pouco."; _acao_fast="erro"
+            print("[zeus-v35 v148] roteador erro:",type(_e_fast).__name__,str(_e_fast)[:160],flush=True)
+        if "computer" in _resp_fast.lower() or "ferramenta desconhecida" in _resp_fast.lower() or ('"tool"' in _resp_fast):
+            _resp_fast="Deixa eu conferir isso direito, Danilo. Pede de novo que eu respondo limpo."
+        st.session_state["zeus_v35_resposta"]={"id":_ped_fast["id"],"texto":_resp_fast or "Estou aqui, Danilo. Repete pra mim?","acao":_acao_fast}
+        st.rerun()
+    st.stop()
+
 # Nucleo comum bot/app (Buffy 15/12): funcoes identicas em bot_telegram_loop.py
 # e app.py, agora num modulo so (agentes/zeus_nucleo_comum.py). Mesmo corpo
 # byte a byte; prova em tests/test_nucleo_comum.py.
@@ -12554,7 +12599,7 @@ if not _legado_v35:
     if _token_v35:
         st.markdown(
             "<a href='https://danilo0071.github.io/zeus_pwa/"
-            "zeus-v35.html?streamlit=1&v=147&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
+            "zeus-v35.html?streamlit=1&v=148&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
             "target='_top' style='display:block;text-align:center;"
             "background:#1f6feb;color:#fff;font-size:20px;"
             "font-weight:700;padding:16px;border-radius:14px;"
