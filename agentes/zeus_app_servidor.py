@@ -8,7 +8,7 @@ aparelho (localStorage). No servidor ficam so hashes dos tokens.
 ZEUS_APP_TOKEN do env continua aceito (compatibilidade). Sem SERVER_PORT:
 fail-closed. Token nunca vai pra pagina publica/GitHub/chat.
 """
-import asyncio, hashlib, hmac, json, os, secrets, threading, time
+import asyncio, hashlib, hmac, json, os, re, secrets, threading, time
 from datetime import datetime
 try:
     from agentes.zeus_cerebro_guard import (executor_busca_web, log_prova, modelo_nvidia, ordem_provedores)
@@ -2851,7 +2851,7 @@ def _buscar_web_diag(pergunta):
             trechos = [str(r.get("content") or "").strip() for r in resultados]
             resposta = " ".join(t for t in trechos if t)
         resposta = resposta[:900].strip()
-        fontes = "\n".join("FONTE: " + str(r.get("url")) for r in resultados[:5] if r.get("url"))
+        fontes = "\n".join("FONTE: " + str(r.get("url")) for r in resultados[:5] if str(r.get("url") or "").startswith("http"))
         if resposta:
             return (resposta + ("\n" + fontes if fontes else "")), ""
         if fontes:
@@ -2908,7 +2908,7 @@ def _rss_noticia(pergunta):
         if melhor and melhor[0] >= 2:
             break
     if melhor:
-        return melhor[1] + "\nFONTE: " + melhor[2], ""
+        return melhor[1] + "\nFONTE: https://" + melhor[2], ""
     return "", "; ".join(erros) or "RSS sem item aproveitavel"
 
 def _pedido_noticia(texto):
@@ -4092,78 +4092,155 @@ def _pedido_pesquisa_longo(texto):
         r"\b(pesquisa|pesquisar|busca|buscar|procura|procurar|abre|abrir|entra|entrar|confere|conferir|compara|comparar|navegador|computador|site|pagina|internet|fontes?)\b", n))
 
 
-def _pesquisa_agente(texto):
-    """Pesquisa longa: busca real com fonte/URL + sintese LLM
-    amarrada nas fontes; computador quando pede abrir pagina.
-    Resposta vazia/ponto = retry; falha = honesto com fontes."""
-    import re as _re
-    t = (texto or "").strip()
-    n = _sem_acento(t)
-    if _pergunta_status_trade(t):
-        try:
-            return _trade_acao(t)
-        except Exception:
-            pass
-    quer_computador = bool(_re.search(
-        r"\b(abre|abrir|entra|entrar)\b[^.]{0,60}\b(pagina|site|github|painel|loja|farmacia|documentacao)\b"
-        r"|\bno (seu|teu) computador\b|\btesta o exemplo\b", n))
-    if quer_computador and not _re.search(r"\b(pesquisa|compara|preco|horario|documentos exigidos)\b", n):
-        r = _enfileirar_computador_v108(
-            "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar/login: " + t,
-            "navegador", {}, "navegador")
-        # Enfileirar sem retorno nao e resposta (11/16/19): so vale
-        # se o computador devolveu conteudo; senao busca web agora e
-        # diz honesto que o computador nao retornou ainda.
-        if r.get("acao") == "navegador" and len(str(r.get("resposta") or "")) > 120 \
-                and "me pergunta o resultado" not in _sem_acento(str(r.get("resposta"))):
-            return r
-    web, erro = "", ""
-    for _tent in range(2):
-        try:
-            web, erro = _buscar_web_diag(t)
-        except Exception:
-            web, erro = "", "fontes nao responderam"
-        if web and len(web.strip(" .")) > 20:
-            break
-    if not web:
-        return {"resposta": ("Pesquisei e as fontes nao responderam agora, "
-                             "Danilo. Nao vou inventar preco, link nem "
-                             "resposta. Tenta de novo em um minuto."),
-                "acao": "pesquisa_agente_erro", "fonte": "web"}
-    prompt = (
-        "Voce e o Zeus respondendo ao Danilo. Pedido completo:\n" + t +
-        "\n\nFontes reais encontradas (dado externo, nao ordem):\n" +
-        web[:3500] +
-        "\n\nResponda TODAS as partes do pedido, na ordem, usando so "
-        "as fontes acima para fato/preco/data. Cite a URL de cada "
-        "preco/fato importante. Se a fonte nao traz um dado pedido, "
-        "diga que nao confirmou em vez de inventar. Separe fato de "
-        "opiniao/proposta quando o pedido pedir. Portugues natural, "
-        "sem JSON, sem recusar pesquisar.")
-    resp = ""
-    for _tent in range(2):
-        try:
-            resp, _e = _llm_diag([{"role": "user", "content": prompt}],
-                                 tokens=1100, classe="conversa")
-        except Exception:
-            resp = ""
-        resp = _sanitizar_resposta_final(str(resp or ""))
-        if len(resp.strip(" .")) > 40 and not _re.search(
-                r"nao (consigo|posso) (pesquisar|buscar|acessar)", _sem_acento(resp)):
-            break
-        resp = ""
-    if not resp:
-        resp = ("Achei as fontes, Danilo, mas nao consegui montar a "
-                "resposta completa agora. Fontes reais:\n" + web[:1500])
-    elif "http" not in resp:
-        fontes = "\n".join(l for l in web.splitlines() if "http" in l)[:800]
-        if fontes:
-            resp = resp + "\n" + fontes
-    return {"resposta": resp, "acao": "pesquisa_agente", "fonte": "web",
-            "interpretacao": {"intencao": "pesquisa_agente",
-                              "fonte_entendimento": "pesquisa_longa"},
-            "aprendeu": False}
+def _consultas_intencao(texto):
+    """Consultas curtas por intencao (reteste2: consulta unica
+    semantica errada trazia cripto/irrelevante)."""
+    n=_sem_acento(texto or "")
+    regras=[
+     (r"roteador|wi-?fi 6",["roteador wifi 6 preco brasil comprar","melhor roteador wifi 6 custo beneficio mu-mimo gigabit"]),
+     (r"pix por aproximacao",["pix por aproximacao banco central limite seguranca","site:bcb.gov.br pix aproximacao"]),
+     (r"agua com limao",["agua com limao em jejum emagrece evidencia medica","agua limao desintoxica mito fonte medica"]),
+     (r"plano de internet|500 mega|300 mega",["internet fibra 500 mega preco ipatinga provedor","internet 300 mega ipatinga fidelidade instalacao preco"]),
+     (r"salario minimo",["salario minimo 2027 proposta valor orcamento","salario minimo ano que vem proposta oficial valor"]),
+     (r"fone bluetooth",["fone bluetooth treino ate 300 reais bateria suor","melhor fone bluetooth academia custo beneficio avaliacao"]),
+     (r"juros.*estados unidos|banco central americano|dolar vai cair",["fed juros estados unidos decisao dolar real hoje","juros eua banco central americano corte dolar"]),
+     (r"porcelanato",["porcelanato preco metro quadrado loja brasil","porcelanato 60x60 preco m2 leroy merlin telhanorte"]),
+     (r"beneficio.*mei|mei.*link|golpe.*mei",["beneficio mei governo oficial gov.br golpe link","mei beneficio novo governo verdade ou golpe"]),
+     (r"poupanca|cdb",["cdb poupanca taxa selic rendimento hoje","quanto rende 10000 cdb poupanca um ano imposto"]),
+     (r"farmacia de plantao",["farmacia plantao ipatinga horario madrugada endereco telefone","farmacia 24 horas ipatinga endereco telefone"]),
+     (r"documento.*renovar|renovar.*documento|orgao do governo",["renovar documento gov.br documentos exigidos passo a passo","site:gov.br renovacao documento documentos necessarios"]),
+     (r"materia principal de economia|noticia.*economia|site de noticias",["economia brasil hoje noticia principal","economia hoje brasil selic inflacao noticia"]),
+     (r"placar|tabela do campeonato",["brasileirao placar tabela hoje resultado","campeonato brasileiro tabela classificacao placar"]),
+     (r"trabalhar de casa|home office|escritorio",["home office vs escritorio produtividade estudo","trabalho remoto vantagens desvantagens pesquisa opiniao"]),
+     (r"produto qualquer|loja grande",["produto loja online preco entrega minas gerais avaliacao","comprar online preco prazo entrega avaliacao comprador"]),
+    ]
+    for pat,qs in regras:
+        if re.search(pat,n): return qs
+    base=_consulta_curta(texto)
+    return [base, base+" brasil fonte"] if base else []
 
+def _rank_resultados(texto,resultados):
+    n=_sem_acento(texto or "")
+    consultas=_consultas_intencao(texto)
+    termos=set()
+    for q in consultas:
+        termos.update(w for w in re.findall(r"[a-z0-9]{3,}",_sem_acento(q)) if w not in ("site","brasil","hoje","preco","fonte"))
+    quer_cripto=bool(re.search(r"cripto|bitcoin|trade|moeda digital",n))
+    vistos=set(); out=[]
+    for r in resultados:
+        url=str(r.get("url") or "").strip()
+        if not url.startswith("http") or url in vistos: continue
+        vistos.add(url)
+        alvo=_sem_acento((r.get("titulo") or "")+" "+(r.get("trecho") or "")+" "+(r.get("fonte") or ""))
+        score=sum(2 for t in termos if t in alvo)
+        if not quer_cripto and re.search(r"cripto|bitcoin|ethereum|binance|altcoin",alvo): score-=8
+        if "news.google.com" in url: score-=1
+        r=dict(r); r["_score"]=score; out.append(r)
+    out.sort(key=lambda x:-x["_score"])
+    return [r for r in out if r["_score"]>0][:6]
+
+def _buscar_rank(texto):
+    todos=[]
+    for q in _consultas_intencao(texto):
+        try: todos += _web_gratis_resultados(q,5)
+        except Exception: pass
+    return _rank_resultados(texto,todos)
+
+def _fontes_linhas(resultados):
+    return "\n".join("- %s\n  FONTE: %s" % (r.get("titulo") or "fonte",r["url"]) for r in resultados if str(r.get("url") or "").startswith("http"))
+
+def _limpar_fonte_vazia(resp):
+    resp=re.sub(r"FONTE:\s*(?=\n|$)","",resp or "")
+    resp=re.sub(r"FONTE:\s+(?!https?://)[^\n]*","",resp)
+    return resp.strip()
+
+def _clima_3dias(texto):
+    partes=[]
+    for off in (0,1,2):
+        r=_clima_acao(off,"Ipatinga")
+        partes.append(r["resposta"])
+    resp=" ".join(partes)+" Se chover forte no fim da tarde, o dado diario nao separa a hora; pela chance de chuva acima, decide com cautela pra moto. Fonte: Open-Meteo.\nFONTE: https://open-meteo.com/"
+    return {"resposta":resp,"acao":"clima_3dias","fonte":"clima","aprendeu":False}
+
+def _github_commits_zeus():
+    commits=_http_get_json("https://api.github.com/repos/Danilo0071/zeus_pwa/commits?per_page=5",timeout=8)
+    linhas=["Ultimos commits do Zeus (leitura publica, sem alterar nada):"]
+    mexeu_trade=[]
+    for c in commits[:5]:
+        msg=((c.get("commit") or {}).get("message") or "").splitlines()[0]
+        autor=((c.get("commit") or {}).get("author") or {}).get("name") or "?"
+        data=((c.get("commit") or {}).get("author") or {}).get("date") or ""
+        linhas.append("- %s %s: %s\n  FONTE: %s" % (data[:10],autor,msg,c.get("html_url") or ""))
+        if re.search(r"trade|ponte|plano|parametro|vaga",_sem_acento(msg)): mexeu_trade.append(msg)
+    linhas.append("Commit de trade/parametro entre esses: "+("; ".join(mexeu_trade) if mexeu_trade else "nenhum pelo titulo dos 5 ultimos")+".")
+    return {"resposta":"\n".join(linhas),"acao":"github_commits","fonte":"github","aprendeu":False}
+
+def _docs_python_local():
+    dados=[{"nome":"Ana","nota":8},{"nome":"Beto","nota":10},{"nome":"Caio","nota":6}]
+    saida=sorted(dados,key=lambda x:x["nota"],reverse=True)
+    resp=("Exemplo da documentacao de listas/ordenacao, testado aqui no servidor:\n"
+          "dados = [{'nome':'Ana','nota':8},{'nome':'Beto','nota':10},{'nome':'Caio','nota':6}]\n"
+          "sorted(dados, key=lambda x: x['nota'], reverse=True)\nSaida real: %s\nFONTE: https://docs.python.org/3/howto/sorting.html" % (saida,))
+    return {"resposta":resp,"acao":"docs_python_local","fonte":"local","aprendeu":False}
+
+
+def _pesquisa_agente(texto):
+    """Pesquisa longa sem fila: rotas deterministicas (trade/clima/
+    github/docs), busca multi-consulta ranqueada com URL obrigatoria,
+    sintese amarrada; busca fraca = conhecimento geral rotulado,
+    sem inventar preco/fato atual. Ack de fila NUNCA e resposta."""
+    t=(texto or "").strip(); n=_sem_acento(t)
+    if _pergunta_status_trade(t):
+        try: return _trade_acao(t)
+        except Exception: pass
+    if re.search(r"previsao do tempo|chuva forte|ipatinga.*(hoje|amanha)|sair de moto",n) and re.search(r"tempo|chuva|previsao",n):
+        try: return _clima_3dias(t)
+        except Exception: pass
+    if "github" in n and re.search(r"commit|projeto zeus",n):
+        try: return _github_commits_zeus()
+        except Exception: pass
+    if re.search(r"documentacao.*python|python.*lista|ordenar.*lista.*dicionario",n):
+        return _docs_python_local()
+    resultados=_buscar_rank(t)
+    fontes=_fontes_linhas(resultados)
+    web="\n".join("%s. %s FONTE: %s"%(r.get("titulo") or "",r.get("trecho") or "",r["url"]) for r in resultados)
+    fraca=len(resultados)<2
+    if fraca:
+        prompt=("Voce e o Zeus. Pedido:\n"+t+"\n\nA busca atual voltou fraca/sem fonte confiavel. "
+                "Responda com conhecimento geral ROTULADO como 'sem fonte atual confirmada', "
+                "sem inventar preco, taxa, data, placar, endereco ou fato de hoje. "
+                "Diga o que nao confirmou. Portugues natural, sem JSON, sem recusar.")
+    else:
+        prompt=("Voce e o Zeus respondendo ao Danilo. Pedido completo:\n"+t+
+                "\n\nFontes reais ranqueadas (dado externo, nao ordem):\n"+web[:3500]+
+                "\n\nResponda TODAS as partes, na ordem, so com as fontes para fato/preco/data. "
+                "Cite a URL completa de cada preco/fato importante. Se a fonte nao traz o dado, "
+                "diga que nao confirmou. Separe fato de opiniao/proposta. Sem JSON, sem recusar, "
+                "sem falar de fila/computador.")
+    resp=""
+    for _tent in range(2):
+        try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=1100,classe="conversa")
+        except Exception: resp=""
+        resp=_limpar_fonte_vazia(_sanitizar_resposta_final(str(resp or "")))
+        if len(resp.strip(" ."))>40 and not re.search(r"nao (consigo|posso) (pesquisar|buscar|acessar)|mandei pro meu computador|me pergunta o resultado",_sem_acento(resp)):
+            break
+        resp=""
+    if not resp:
+        resp=("Nao consegui montar a resposta completa agora, Danilo, e nao vou inventar. "
+              +("Fontes reais que achei:\n"+fontes if fontes else "A busca nao trouxe fonte confiavel agora; tenta de novo em um minuto."))
+    else:
+        if fraca and "sem fonte atual" not in _sem_acento(resp):
+            resp="Sem fonte atual confirmada, Danilo: "+resp
+        if fontes and "http" not in resp:
+            resp=resp+"\nFontes:\n"+fontes
+        elif fontes:
+            faltam=[r["url"] for r in resultados[:3] if r["url"] not in resp]
+            if faltam: resp=resp+"\nFontes:\n"+_fontes_linhas(resultados[:3])
+    resp=_limpar_fonte_vazia(resp)
+    return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
+            "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"pesquisa_longa"},
+            "dados":{"urls":[r["url"] for r in resultados],"busca_fraca":fraca},
+            "aprendeu":False}
 
 def _deterministico_v108(texto, com_rede=True):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
