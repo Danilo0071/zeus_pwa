@@ -15,7 +15,7 @@ def soma(xs):
 print("depois vazia",soma([])); print("depois mista",soma([1,2,"3","abc",4]))
 print("erro era: texto no meio quebrava sum(); vazio precisa caso tratado")
 ''')
-_add(('loop infinito','digita zero'),'corrige loop zero',r'''
+_add(('loop infinito','digita zero','loop','zero recebido'),'corrige loop zero',r'''
 import time
 passos=0; n=0
 while n!=0 and passos<5: passos+=1
@@ -25,7 +25,7 @@ def corrigido(n):
 t=time.time(); print("depois zero:",corrigido(0)); print("depois cinco:",corrigido(5))
 print("terminou em %.4fs"%(time.time()-t))
 ''')
-_add(('refatora','mistura calculo'),'refatora funcao',r'''
+_add(('refatora','mistura calculo','leitura de teclado','funcoes pequenas'),'refatora funcao',r'''
 def antes(precos):
  total=sum(precos); print("total",total); return total
 def calcular_total(precos): return sum(precos)
@@ -35,7 +35,7 @@ def depois(precos):
 print("antes resultado",antes([10,20,5])); print("depois resultado",depois([10,20,5]))
 print("separado: calcular_total regra, formatar texto, depois orquestra; teclado fora da regra")
 ''')
-_add(('arquivo nao existe','le arquivo e falha'),'arquivo inexistente',r'''
+_add(('arquivo nao existe','le arquivo e falha','erro feio','criar o arquivo vazio'),'arquivo inexistente',r'''
 import os,tempfile
 arq=os.path.join(tempfile.mkdtemp(dir=os.getcwd()),"dados.txt")
 def ler(caminho,criar=False):
@@ -60,7 +60,7 @@ print("completa antes",antes([8,6,10],3),"depois",depois([8,6,10]),"na mao 24/3=
 print("com falta antes",antes([8,None,10],3),"depois",depois([8,None,10]),"na mao 18/2=9")
 print("erro era dividir por todos incluindo quem faltou")
 ''')
-_add(('funcao lenta','lista gigante','procura item'),'busca rapida',r'''
+_add(('funcao lenta','lista gigante','procura item','um por um','estrutura mais rapida'),'busca rapida',r'''
 import time
 dados=list(range(200000)); alvo=199999
 t=time.time(); a=alvo in dados; tl=time.time()-t
@@ -77,7 +77,7 @@ for d,m,a in [(31,2,2026),(29,2,2026),(29,2,2028),(31,4,2026),(30,4,2026)]:
  print("%02d/%02d/%d"%(d,m,a),valida(d,m,a))
 print("29/02 so em ano bissexto: 2028 sim, 2026 nao")
 ''')
-_add(('chamada de internet','tenta de novo','tratador de erros'),'retry internet',r'''
+_add(('chamada de internet','tenta de novo','tratador de erros','espera crescente','falha total'),'retry internet',r'''
 def chamar(falhas):
  espera=0.1
  for tentativa in (1,2,3):
@@ -87,13 +87,13 @@ def chamar(falhas):
  return "desisti depois de 3 tentativas, aviso o usuario"
 print("cenario A:",chamar(2)); print("cenario B:",chamar(99))
 ''')
-_add(('real e dolar','mistura real'),'moeda separada',r'''
+_add(('real e dolar','mistura real','dolar na mesma conta','conversao explicita'),'moeda separada',r'''
 preco_usd=100; taxa=5.0; frete_brl=50
 print("antes absurdo 100+50=",preco_usd+frete_brl,"misturou dolar com real")
 print("depois US$100 x %.2f + R$50 = R$%.2f"%(taxa,preco_usd*taxa+frete_brl))
 print("evitar: variavel leva moeda _usd/_brl, conversao explicita")
 ''')
-_add(('fila de tarefas','prioridade'),'fila prioridade',r'''
+_add(('fila de tarefas','prioridade','urgente passa na frente','nenhuma fica esquecida'),'fila prioridade',r'''
 import heapq
 fila=[]; chegada=0
 tarefas=[("normal","relatorio"),("urgente","servidor caiu"),("normal","email"),("urgente","cliente esperando"),("normal","backup"),("normal","planilha"),("urgente","pix travado"),("normal","ata"),("normal","estoque"),("normal","revisao")]
@@ -111,7 +111,7 @@ for e in ["danilo@exemplo.com","a.b@empresa.com.br","nome+tag@site.org","x@y.io"
  print(e,valida(e))
 print("formato ok nao prova que a caixa existe")
 ''')
-_add(('apaga arquivo temporario','apaga o errado'),'apaga temporario seguro',r'''
+_add(('apaga arquivo temporario','apaga o errado','temporario','pasta de teste'),'apaga temporario seguro',r'''
 import os,tempfile
 base=tempfile.mkdtemp(dir=os.getcwd()); dentro=os.path.join(base,"teste"); os.makedirs(dentro)
 for nome in ("tmp1.txt","tmp2.txt"): open(os.path.join(dentro,nome),"w").close()
@@ -123,7 +123,7 @@ for a in alvos:
  assert os.path.commonpath([a,dentro])==dentro; os.remove(a)
 print("pasta teste vazia",os.listdir(dentro)==[]); print("arquivo de fora intacto",os.path.exists(fora))
 ''')
-_add(('registro de erros','registra erros','log de erros'),'registro erros',r'''
+_add(('registro de erros','registra erros','log de erros','data, hora e mensagem','sem gravar senha'),'registro erros',r'''
 import os,tempfile,datetime,re
 arq=os.path.join(tempfile.mkdtemp(dir=os.getcwd()),"erros.log")
 def registrar(msg):

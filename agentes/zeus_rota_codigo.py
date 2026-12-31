@@ -9,11 +9,11 @@ def _n(t):
     return unicodedata.normalize('NFKD',str(t).lower()).encode('ascii','ignore').decode()
 def intencao_codigo(texto):
     t=_n(texto)
-    if re.search(r'\b(nao|nunca|sem)\b[^.]{0,30}\b(cria|crie|implementa|faz|escreve|roda|executa|corrige|refatora)\b',t): return False
+    if re.search(r'\b(nao|nunca|sem)\s+(cria|crie|implementa|faz|escreve|roda|executa|corrige|refatora)\b',t): return False  # v141 nao colado no verbo (nao existe, corrige = codigo)
     if t.strip().startswith(('o que e','o que sao','como funciona','explica')): return False
-    verbo=any(v in t for v in ('cria','crie','implementa','faz um','faca','escreve','monta','gera um','programa que','script que','corrige','corrigir','refatora','refatorar','reescreve','melhora','reproduz','pega esse problema','pega uma funcao','pega um codigo','testes automatizados'))
-    alvo=any(v in t for v in ('script','programa','funcao','pagininha','pagina html','codigo','calculadora','conversor','verificador','encurtador','agenda simples','jogo de adivinhar','loop infinito','arquivo','desconto','media','data invalida','fila de tarefas','e-mail','email','registro de erros','numeros magicos','chamada de internet','real e dolar','lista gigante','apaga arquivo'))
-    roda=any(v in t for v in ('roda','testa','executa','mostra','me mostra','confere','gera tres','prova','mede','simula','lista antes','le o arquivo de volta'))
+    verbo=any(v in t for v in ('cria','crie','implementa','faz um','faca','escreve','monta','gera um','programa que','script que','corrige','corrigir','refatora','refatorar','reescreve','melhora','reproduz','pega','testes automatizados','tratador de erros','sistema de registro'))
+    alvo=any(v in t for v in ('script','programa','funcao','pagininha','pagina html','codigo','calculadora','conversor','verificador','encurtador','agenda simples','jogo de adivinhar','loop','arquivo','desconto','media','data invalida','fila','e-mail','email','registro de erros','numeros magicos','chamada de internet','real e dolar','lista gigante','apaga','temporario','prioridade','teclado'))
+    roda=any(v in t for v in ('roda','testa','executa','mostra','me mostra','confere','gera tres','prova','mede','simula','lista antes','le o arquivo de volta','le de volta','termina','ordem de execucao','intactos','resultado final'))
     return bool(verbo and alvo and roda)
 # arquetipos: (chaves, titulo, codigo) codigo imprime prova
 A=[]

@@ -30,6 +30,7 @@ CATALOGO = (
     ("spotify", "Spotify", (("SPOTIFY_CLIENT_ID",), ("SPOTIFY_CLIENT_SECRET",), ("SPOTIFY_REFRESH_TOKEN",)), "app"),
     ("github", "GitHub", (("GITHUB_TOKEN", "GITHUB_API_KEY"),), "app"),
     ("tavily", "Busca na web", (("TAVILY_API_KEY",),), "app"),
+    ("exa", "Busca Exa", (("EXA_API_KEY",),), "interno"),
     ("clima", "Clima", (), "app"),
     ("relogio", "Relogio/data", (), "app"),
     ("slack", "Slack", (("SLACK_BOT_TOKEN",),), "app"),
@@ -4185,6 +4186,7 @@ def _rank_resultados(texto,resultados):
         if re.search(r"R\$\s*[0-9]",str(r.get("titulo") or "")+" "+str(r.get("trecho") or "")): score+=2
         if "farmacia" in n and "ipatinga" not in alvo and "ipatinga" not in url:
             score-=6  # v128: cidade errada cai, mas nao zera a busca (item14 regrediu)
+        if r.get("_provedor")=="exa": score+=3  # v140 Exa principal
         r=dict(r); r["_score"]=score; out.append(r)
     out.sort(key=lambda x:-x["_score"])
     return [r for r in out if r["_score"]>0][:6]
@@ -4206,10 +4208,37 @@ def _tavily_resultados(consulta, maximo=5, dominios=None):
             if r.get("url"):
                 out.append({"titulo":r.get("title") or r["url"],"url":r["url"],
                             "trecho":str(r.get("content") or "")[:700],
-                            "fonte":re.sub(r"^https?://(www\.)?","",r["url"]).split("/")[0]})
+                            "fonte":re.sub(r"^https?://(www\.)?","",r["url"]).split("/")[0],"_provedor":"tavily"})
         return out
     except Exception as e:
         print("pesquisa tavily falhou:",_erro_http(e),flush=True); return []
+
+def _exa_resultados(consulta, maximo=5, dominios=None):
+    """v140: Exa principal (trecho highlights+URL). Chave so env
+    EXA_API_KEY (Secrets/cofre), nunca chat/GitHub. Sem chave=[] e
+    Tavily confirma sozinho. Teto 4s na onda paralela."""
+    chave=os.getenv("EXA_API_KEY","").strip().strip('"')
+    if not chave: return []
+    try:
+        corpo={"query":consulta,"numResults":maximo,"type":"auto",
+               "contents":{"highlights":{"numSentences":3,"highlightsPerUrl":1},
+                           "text":{"maxCharacters":700}}}
+        if dominios: corpo["includeDomains"]=dominios
+        d=_http_json("https://api.exa.ai/search",corpo,
+                     {"x-api-key":chave},timeout=4)
+        out=[]
+        for r in (d.get("results") or [])[:maximo]:
+            url=str(r.get("url") or "")
+            if not url.startswith("http"): continue
+            hl=r.get("highlights") or []
+            trecho=" ".join(str(x) for x in hl)[:700] or str(r.get("text") or "")[:700]
+            out.append({"titulo":r.get("title") or url,"url":url,
+                        "trecho":trecho,
+                        "fonte":re.sub(r"^https?://(www\.)?","",url).split("/")[0],
+                        "_provedor":"exa"})
+        return out
+    except Exception as e:
+        print("pesquisa exa falhou:",_erro_http(e),flush=True); return []
 
 def _bing_resultados(consulta, maximo=5):
     """v126 reserva: Bing traz snippet real; link ck/a decodificado
@@ -4302,7 +4331,7 @@ def _buscar_rank(texto):
         _PESQUISA_TELEMETRIA_ULTIMA.update(
             cache_evidencia="hit", busca_ms=int((time.monotonic()-t0)*1000),
             provedores=[], n_resultados=len(cache))
-        print("pesquisa v139 cache=hit ms=%s n=%s" % (
+        print("pesquisa v140 cache=hit ms=%s n=%s" % (
             _PESQUISA_TELEMETRIA_ULTIMA["busca_ms"], len(cache)), flush=True)
         return cache
     todos = []
@@ -4321,9 +4350,16 @@ def _buscar_rank(texto):
                 pass
         ex.shutdown(wait=False, cancel_futures=True)
         return saida
-    # 1a onda: Tavily prioridade
-    provedores.append("tavily")
-    todos += _onda([lambda q=q: _tavily_resultados(q, 5, dominios=_dom) for q in qs], 8)
+    # v140 1a onda paralela teto 4s: Exa principal + Tavily confirma
+    provedores += ["exa", "tavily"]
+    todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom) for q in qs]
+                   + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom) for q in qs], 4)
+    _vistos=set(); _dedup=[]
+    for _r in todos:
+        _u=str(_r.get("url") or "").rstrip("/")
+        if _u and _u in _vistos: continue
+        _vistos.add(_u); _dedup.append(_r)
+    todos=_dedup
     r = _rank_resultados(texto, todos)
     # 2a onda so se evidencia fraca: Google News (sem DDG/Bing)
     if len(r) < 3:
@@ -4350,7 +4386,7 @@ def _buscar_rank(texto):
     _PESQUISA_TELEMETRIA_ULTIMA.update(
         cache_evidencia="miss", busca_ms=int((time.monotonic()-t0)*1000),
         provedores=provedores, n_resultados=len(r))
-    print("pesquisa v139 cache=miss provedores=%s ms=%s n=%s" % (
+    print("pesquisa v140 cache=miss provedores=%s ms=%s n=%s" % (
         ",".join(provedores), _PESQUISA_TELEMETRIA_ULTIMA["busca_ms"], len(r)), flush=True)
     return r
 
@@ -4715,10 +4751,51 @@ def _qualidade_candidato(texto, resp, resultados):
     return score
 
 
+def _so_titulos(resp, resultados):
+    """v141: resposta que e so lista de titulos (item1 vivo) nao e
+    sintese. True se >=60% das linhas casam titulo de fonte."""
+    linhas=[l.strip(" -*0123456789.") for l in str(resp or "").splitlines() if len(l.strip())>12]
+    if len(linhas)<2: return False
+    titulos=[set(re.findall(r"[a-z0-9]{3,}",_sem_acento(str(x.get("titulo") or "")))) for x in resultados or []]
+    titulos=[t for t in titulos if len(t)>=3]
+    if not titulos: return False
+    casou=0
+    for linha in linhas:
+        lt=set(re.findall(r"[a-z0-9]{3,}",_sem_acento(linha)))
+        if lt and any(len(lt&t)/max(1,min(len(lt),len(t)))>=0.65 for t in titulos): casou+=1
+    return casou>=2 and casou/len(linhas)>=0.6
+
+def _sintese_evidencia(texto, resultados):
+    """v141: sintese deterministica dos TRECHOS Exa/Tavily quando o
+    LLM devolve so titulos e a extrativa nao achou frase: uma linha
+    de evidencia por fonte, campo ausente nao inventa."""
+    linhas=[]; vistos=set()
+    for r in (resultados or [])[:6]:
+        bruto=_sem_js(re.sub(r"\s+"," ",str(r.get("trecho") or r.get("trecho_pagina") or "")).strip())
+        titulo=re.sub(r"\s+"," ",str(r.get("titulo") or "")).strip()
+        if len(bruto)<40: continue
+        frases=[f.strip(" -|") for f in re.split(r"(?<=[.!?])\s+",bruto) if 30<=len(f.strip())<=340]
+        frases=[f for f in frases if not re.search(r"cookie|newsletter|clique aqui|leia mais|publicidade",_sem_acento(f))]
+        if not frases: continue
+        frases.sort(key=lambda f:-(bool(re.search(r"R\$|gigabit|mu-mimo|wi-?fi 6|alcance|portas",_sem_acento(f)))))
+        f=frases[0]; chave=_sem_acento(f)[:60]
+        if chave in vistos: continue
+        vistos.add(chave)
+        nome=str(r.get("fonte") or "fonte")  # v141 sem titulo na linha (nao e lista de titulos)
+        linhas.append("- %s: %s"%(nome,f))
+        if len(linhas)>=4: break
+    if len(linhas)<2: return ""
+    return ("Comparando pelo que os trechos das fontes trazem, Danilo:\n"
+            +"\n".join(linhas)
+            +"\nPreco, alcance, portas ou recurso que nao aparece no trecho "
+              "eu nao confirmei; nao vou inventar numero alem das fontes.")
+
 def _escolher_candidato(texto, resp_llm, resp_extrativa, resultados):
     """LLM vence empate (sintese/tabela/opiniao v128 1/5/9/20);
     extrativa so vence se objetivamente muito melhor ou LLM fraco.
     Nunca troca por contagem de frases nem por tema."""
+    if _so_titulos(resp_llm,resultados):
+        return resp_extrativa or _sintese_evidencia(texto,resultados) or ""
     q_llm=_qualidade_candidato(texto,resp_llm,resultados)
     q_ext=_qualidade_candidato(texto,resp_extrativa,resultados)
     # v131: vantagem do incumbente proporcional a qualidade do LLM.
@@ -4834,7 +4911,11 @@ def _pesquisa_agente(texto):
                 "Conta pedida: mostre a conta com os numeros da fonte (ex.: mensal x 12 + "
                 "instalacao; preco m2 x area x 1,10; 10000 por 1 ano com imposto do CDB e sem "
                 "imposto na poupanca). Endereco/telefone/horario so se duas fontes concordarem; "
-                "se discordarem, diga que discordam. Sem JSON, sem recusar, sem fila/computador, "
+                "se discordarem, diga que discordam. PROIBIDO listar titulos de fonte "
+                "como resposta: compare campo a campo (preco, alcance, portas, "
+                "recurso) so com trecho; campo sem trecho = nao confirmado; "
+                "termine com recomendacao e o porque. Sem JSON, sem recusar, "
+                "sem fila/computador, "
                 "sem oferta de acompanhar mercado/trade no fim.")
     # Reteste6: UMA tentativa curta (classe pesquisa, prazo 12s,
     # 450 tokens); demorou/falhou = sintese extrativa das fontes,
@@ -4853,7 +4934,7 @@ def _pesquisa_agente(texto):
         resp=_escolher_candidato(t,resp,_sintese_extrativa(t,resultados),resultados)
     if not resp:
         if resultados:
-            resp=_sintese_extrativa(t,resultados) or "A busca trouxe so titulos sem trecho confiavel agora, Danilo; nao vou inventar sintese. Tenta de novo em um minuto."
+            resp=_sintese_extrativa(t,resultados) or _sintese_evidencia(t,resultados) or "A busca trouxe so titulos sem trecho confiavel agora, Danilo; nao vou inventar sintese. Tenta de novo em um minuto."
         else:
             resp="A busca nao trouxe fonte confiavel agora, Danilo; nao vou inventar. Tenta de novo em um minuto."
     else:
@@ -6643,7 +6724,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v139-lightning-hedge"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v141-carregando-codigo-sintese"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6868,7 +6949,7 @@ def _entender_proc_impl(*args, **kwargs):
         except Exception:
             from zeus_roteador import classificar as _classificar
         _rota = _classificar(texto, contexto if isinstance(contexto, dict) else None)
-        print("roteador v139 intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
+        print("roteador v141 intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
             _rota.get("intencao"), _rota.get("confianca"), _rota.get("margem"),
             _rota.get("negacoes"), sorted((_rota.get("slots") or {}).keys())), flush=True)
     except Exception:
@@ -6883,7 +6964,7 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v139-lightning-hedge"
+            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
             return _cod
     except Exception:
         pass
@@ -6931,7 +7012,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-iris-v139-lightning-hedge",
+                        "versao_servidor": "2026-12-31-atlas-iris-v141-carregando-codigo-sintese",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -6944,7 +7025,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v139-lightning-hedge"
+                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
                 return _rp
     except Exception:
         pass
@@ -6970,7 +7051,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v139-lightning-hedge"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
             return _rp
         except Exception:
             pass
@@ -6980,7 +7061,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v139-lightning-hedge"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -7025,7 +7106,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v139-lightning-hedge"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
