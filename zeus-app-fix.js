@@ -888,14 +888,37 @@
       }
       function tentarServidor(){
         if(!pareado()||modoStreamlit()){
-          /* Sem token / Streamlit: voz do aparelho frase a frase,
-             nunca codigo (Danilo 30/12). */
+          /* Streamlit/pagina direta (Danilo 30/12 21:01, sem voz):
+             aparelho primeiro frase a frase; se nao falar (sem voz
+             masculina pt / synth mudo), voz Antonio do servidor com
+             o token curto. Sucesso AVANCA a fila (antes travava).
+             Status voz indisponivel so se os dois falharem. */
           var txtAparelho=String(u&&u.text||atual.text||'');
+          var tentouAntonio=false;
+          function antonioReserva(){
+            if(tentouAntonio)return; tentouAntonio=true;
+            if(!pareado()){falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'voz-aparelho'});return;}
+            telemetria('antonio_reserva_streamlit');
+            baixarTtsGlobal(txtAparelho,!!atual.bravo,true).then(function(b){
+              var a=document.getElementById('vozPlayer')||new Audio();
+              try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+              try{a.setAttribute('playsinline','');}catch(e){}
+              var fim=false;
+              function acabou(){if(fim)return;fim=true;ultimoTtsTocouTs=Date.now();avancar();}
+              a.onended=acabou;
+              a.onerror=function(){if(!fim){fim=true;falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'tts-player'});}};
+              try{a.src=URL.createObjectURL(b);}catch(e){a.src='';}
+              var pr=a.play();
+              if(pr&&pr.catch)pr.catch(function(){if(!fim){fim=true;falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'play'});}});
+              setTimeout(acabou,6000+txtAparelho.length*140);
+            }).catch(function(e){
+              falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'tts',status:e&&e.status});});
+          }
           var falouAparelho=false;
           try{falouAparelho=falarAparelho(txtAparelho,!!atual.bravo,
-            function(){if(atual.onend)atual.onend({});},
-            function(){falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'voz-aparelho'});});}catch(e){}
-          if(!falouAparelho)falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'voz-aparelho'});
+            function(){avancar();},
+            function(){antonioReserva();});}catch(e){}
+          if(!falouAparelho)antonioReserva();
           return;
         }
         telemetria('antonio_servidor');
@@ -2125,7 +2148,9 @@
           if(ackCache&&ackCache.size&&audioLiberado&&!tocandoTts&&!falandoAudivel()){
             telemetria('voz_ack_cliente_cache'); falarJarvis(FRASE_ACK_VOZ);}}catch(e){}
       },800);
-      conversaServidor(texto,9000).then(function(r){
+      var _tentativaConversa=0;
+      function tentarConversa(){
+      conversaServidor(texto,_tentativaConversa?20000:9000).then(function(r){
         clearTimeout(ackTimerV107);
         if(r&&r.resposta&&r.final!==false){
           entregar(r);
@@ -2134,6 +2159,12 @@
           bolha('zeus',r.resposta||'Ja te respondo.');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
           esperarPedido(r.pedido,texto,null,entregar,desistir,r._turno);
+        }else if(!_tentativaConversa&&intentLocal(texto)){
+          /* Danilo 30/12 21:01: clima/ferramenta local nao vira bolha
+             de erro na primeira falha de rede: repete 1x com teto
+             maior (servidor responde clima direto do cache). */
+          _tentativaConversa++; telemetria('conversa_retry_local');
+          setTimeout(tentarConversa,600);
         }else{
           /* v71 pedido executavel/noticia NUNCA cai no generico da
              previa: erro especifico com etapa e tentativa seguinte */
@@ -2144,6 +2175,8 @@
           bolha('zeus',erroExec); falarJarvis(erroExec); status('te esperando');
         }
       });
+      }
+      tentarConversa();
     }else viaPrevia();
   }
   window.__zeusFixRotear=rotear;

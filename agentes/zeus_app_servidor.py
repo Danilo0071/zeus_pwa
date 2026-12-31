@@ -4606,6 +4606,25 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     (final=False) + pedido; a resposta completa sai em pedido_pronto().
     Falha na thread vira texto honesto, nunca tela muda."""
     prazo = _PRAZO_CONVERSA_S if prazo is None else max(0.0, float(prazo))
+    # Danilo 30/12 21:01: clima falado caia em "servidor nao respondeu".
+    # Clima e ferramenta deterministica (Open-Meteo, cache 10min): roda
+    # direto no atalho, final na hora, sem ack/pedido/LLM/busca.
+    _n_clima = _sem_acento(texto or "")
+    if any(w in _n_clima for w in ("clima", "temperatura", "previsao",
+                                   "vai chover", "sensacao termica")):
+        _t0_clima = time.monotonic()
+        try:
+            _det_clima = _deterministico_v108(texto)
+        except Exception as _e_clima:
+            _det_clima = None
+            print("[zeus-app] clima direto falhou: %s" % str(_e_clima)[:160],
+                  flush=True)
+        print("[zeus-app] clima direto ms=%d ok=%s"
+              % (int((time.monotonic() - _t0_clima) * 1000),
+                 bool(_det_clima)), flush=True)
+        if _det_clima is not None:
+            _det_clima["final"] = True
+            return _det_clima
     atalho = _atalho_v104(texto, contexto, spotify_comando)
     if atalho is not None:
         atalho["final"] = True
@@ -5115,9 +5134,15 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 if not novo:
                     return self._json({"erro": "codigo invalido ou expirado"}, 403)
                 return self._json({"ok": True, "token": novo})
-            _escopo_st = (self.path in ("/conversa", "/telemetria")
+            # Danilo 30/12 21:01: sem voz de saida no aparelho. Token
+            # curto tambem sintetiza (/tts Antonio reserva quando a voz
+            # do aparelho nao fala); escopo segue sem comando/spotify.
+            _escopo_st = (self.path in ("/conversa", "/telemetria", "/tts")
                           and not self._auth() and self._auth_streamlit())
-            if _escopo_st and not _streamlit_rate_ok(self.client_address[0]):
+            if _escopo_st and not _streamlit_rate_ok(
+                    self.client_address[0],
+                    limite=240 if self.path == "/tts" else 30,
+                    chave="tts" if self.path == "/tts" else "conversa"):
                 return self._json({"erro": "muitas perguntas seguidas"}, 429)
             if not self._auth() and not _escopo_st:
                 return self._json({"erro": "nao autorizado"}, 403)
@@ -5231,7 +5256,7 @@ def entender_e_executar(*args, **kwargs):
     texto = args[0] if args else kwargs.get("texto", "")
     contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
     try:
-        interna = None if any(p in str(texto).lower() for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto))
+        interna = (_deterministico_v108(texto) if any(p in str(texto).lower() for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto)))
     except Exception:
         interna = None
     if interna:
