@@ -2442,7 +2442,7 @@ def _humanizar_texto(texto):
                     break
         except Exception:
             pass
-    t = _re.sub(r"https?://\S+", "", t)
+    t, _fontes_h = _extrair_fontes(t)
     t = _re.sub(r"(?m)^\s*#{1,6}\s*", "", t); t = _re.sub(r"#{1,6}\s+(?=[A-Z])", "", t)
     t = _re.sub(r"\*\*([^*]+)\*\*", r"\1", t)
     t = _re.sub(r"\*([^*]+)\*", r"\1", t)
@@ -2479,7 +2479,7 @@ def _humanizar_texto(texto):
     t = _re.sub(r"\s+([,.!?])", r"\1", t)
     if t and t[-1] not in ".!?":
         t += "."
-    return t
+    return _reanexar_fontes(t, _fontes_h)
 
 
 def _estilo_zeus(texto, pergunta=""):
@@ -2493,26 +2493,26 @@ def _estilo_zeus(texto, pergunta=""):
     if m:
         fonte = m.group(1).strip()
         t = t[:m.start()].strip()
-    t = _re.sub(r"https?://\S+", "", t).strip()
+    t, _fontes_e = _extrair_fontes(t)
     t = _re.sub(r"^(certamente|claro|entendi|com certeza)[,.! ]+", "", t, flags=_re.I)
     import unicodedata as _ud
     norm = "".join(c for c in _ud.normalize("NFKD", t.lower())
                    if not _ud.combining(c))
     if _re.match(r"^(viu|olha so|rapaz|cara|entao|pois e|deixa eu te contar|seguinte|mano)\b", norm):
-        return _humanizar_texto(t[:700])  # ja amigo: so humaniza, nao embrulha
+        return _reanexar_fontes(_humanizar_texto(t[:700]), _fontes_e)
     frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", t) if f.strip()]
     fato = " ".join(frases[:3])[:420].strip()
     tema = _tema_noticia(pergunta + " " + fato)
     # Conceitual/geral nunca ganha opiniao/oferta de mercado emendada:
     # amigo so quando a pergunta e pedido de noticia de verdade.
     if not _pedido_noticia(pergunta):
-        return _sem_oferta_conceitual(_humanizar_texto(t[:900]), pergunta)
+        return _reanexar_fontes(_sem_oferta_conceitual(_humanizar_texto(t[:900]), pergunta), _fontes_e)
     if not tema or len(fato) < 90:
-        return _humanizar_texto(fato)  # simples: direto, curto, natural
+        return _reanexar_fontes(_humanizar_texto(fato), _fontes_e)
     recontado = _recontar_llm(fato, fonte)
     if recontado:
-        return _humanizar_texto(recontado)
-    return _humanizar_texto(_contar_como_amigo(fato, tema, fonte))
+        return _reanexar_fontes(_humanizar_texto(recontado), _fontes_e)
+    return _reanexar_fontes(_humanizar_texto(_contar_como_amigo(fato, tema, fonte)), _fontes_e)
 
 
 def _sanitizar_resposta_final(texto):
@@ -2578,7 +2578,8 @@ def _sanitizar_resposta_final(texto):
     t = _re.sub(r"(?is)\btool\s*:\s*\w+\s*(args\s*:\s*)?", " ", t)
     t = _re.sub(r"(?is)\b(busca_web|toolcall|function_call|args)\s*[:=]\s*", " ", t)
     t = _re.sub(r"[{}]", " ", t)
-    t = " ".join(t.split()).strip(" ,;")
+    t = _re.sub(r"[ \t]+", " ", t)
+    t = _re.sub(r"\n{3,}", "\n\n", t).strip(" ,;\n")
     return t
 
 def _sem_oferta_conceitual(texto, pergunta=""):
@@ -2590,8 +2591,9 @@ def _sem_oferta_conceitual(texto, pergunta=""):
     # Sanitizacao final em TODO caminho (31/12: JSON vazou na
     # pergunta de trade): noticia tambem passa por aqui.
     t = _sanitizar_resposta_final(texto)
+    t, _fontes_s = _extrair_fontes(t)
     if not t or _pedido_noticia(pergunta):
-        return t
+        return _reanexar_fontes(t, _fontes_s)
     frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", t) if f.strip()]
     limpas = []
     for f in frases:
@@ -2614,7 +2616,7 @@ def _sem_oferta_conceitual(texto, pergunta=""):
                            r"bitcoin|cripto|liquidez)\b", n):
             continue
         limpas.append(f)
-    return " ".join(limpas).strip() or t
+    return _reanexar_fontes(" ".join(limpas).strip() or t, _fontes_s)
 
 
 def _chave_conversa(texto):
@@ -4100,19 +4102,19 @@ def _consultas_intencao(texto):
      (r"roteador|wi-?fi 6",["roteador wifi 6 preco brasil comprar","melhor roteador wifi 6 custo beneficio mu-mimo gigabit"]),
      (r"pix por aproximacao",["pix por aproximacao banco central limite seguranca","site:bcb.gov.br pix aproximacao"]),
      (r"agua com limao",["agua com limao em jejum emagrece evidencia medica","agua limao desintoxica mito fonte medica"]),
-     (r"plano de internet|500 mega|300 mega",["internet fibra 500 mega preco ipatinga provedor","internet 300 mega ipatinga fidelidade instalacao preco"]),
+     (r"plano de internet|500 mega|300 mega",["plano internet fibra 500 mega ipatinga preco mensal claro vivo algar","internet fibra 300 mega ipatinga preco fidelidade taxa instalacao provedor"]),
      (r"salario minimo",["salario minimo 2027 proposta valor orcamento","salario minimo ano que vem proposta oficial valor"]),
      (r"fone bluetooth",["fone bluetooth treino ate 300 reais bateria suor","melhor fone bluetooth academia custo beneficio avaliacao"]),
-     (r"juros.*estados unidos|banco central americano|dolar vai cair",["fed juros estados unidos decisao dolar real hoje","juros eua banco central americano corte dolar"]),
-     (r"porcelanato",["porcelanato preco metro quadrado loja brasil","porcelanato 60x60 preco m2 leroy merlin telhanorte"]),
+     (r"juros.*estados unidos|banco central americano|dolar vai cair",["federal reserve corte juros decisao mais recente data","dolar real apos decisao fed juros estados unidos noticia"]),
+     (r"porcelanato",["porcelanato preco metro quadrado leroy merlin","porcelanato 60x60 preco m2 telhanorte sodimac"]),
      (r"beneficio.*mei|mei.*link|golpe.*mei",["beneficio mei governo oficial gov.br golpe link","mei beneficio novo governo verdade ou golpe"]),
-     (r"poupanca|cdb",["cdb poupanca taxa selic rendimento hoje","quanto rende 10000 cdb poupanca um ano imposto"]),
-     (r"farmacia de plantao",["farmacia plantao ipatinga horario madrugada endereco telefone","farmacia 24 horas ipatinga endereco telefone"]),
-     (r"documento.*renovar|renovar.*documento|orgao do governo",["renovar documento gov.br documentos exigidos passo a passo","site:gov.br renovacao documento documentos necessarios"]),
-     (r"materia principal de economia|noticia.*economia|site de noticias",["economia brasil hoje noticia principal","economia hoje brasil selic inflacao noticia"]),
-     (r"placar|tabela do campeonato",["brasileirao placar tabela hoje resultado","campeonato brasileiro tabela classificacao placar"]),
+     (r"poupanca|cdb",["cdb 100% cdi rendimento 10000 um ano imposto renda","poupanca rendimento taxa atual selic regra 0,5%"]),
+     (r"farmacia de plantao",["farmacia 24 horas ipatinga endereco telefone horario","farmacia plantao ipatinga madrugada aberta endereco"]),
+     (r"documento.*renovar|renovar.*documento|orgao do governo",["renovar cnh documentos exigidos passo a passo detran","site:gov.br renovar cnh documentos necessarios exame"]),
+     (r"materia principal de economia|noticia.*economia|site de noticias",["economia brasil hoje manchete principal g1 valor","mercado financeiro hoje selic inflacao dolar noticia brasil"]),
+     (r"placar|tabela do campeonato",["brasileirao tabela classificacao resultado ultima rodada","campeonato brasileiro placar jogos hoje ge globo esporte"]),
      (r"trabalhar de casa|home office|escritorio",["home office vs escritorio produtividade estudo","trabalho remoto vantagens desvantagens pesquisa opiniao"]),
-     (r"produto qualquer|loja grande",["produto loja online preco entrega minas gerais avaliacao","comprar online preco prazo entrega avaliacao comprador"]),
+     (r"produto qualquer|loja grande",["smartphone preco magazine luiza avaliacao compradores","fone bluetooth preco amazon brasil avaliacao entrega"]),
     ]
     for pat,qs in regras:
         if re.search(pat,n): return qs
@@ -4144,15 +4146,52 @@ def _buscar_rank(texto):
     for q in _consultas_intencao(texto):
         try: todos += _web_gratis_resultados(q,5)
         except Exception: pass
+    r=_rank_resultados(texto,todos)
+    if r: return r
+    # Item 4 reteste3: consulta local especifica voltou zero; tenta
+    # versao ampla (sem cidade/marca) antes de declarar busca fraca.
+    for q in _consultas_intencao(texto):
+        ampla=re.sub(r"\b(ipatinga|claro|vivo|algar|leroy merlin|telhanorte|sodimac)\b","",q)
+        ampla=" ".join(ampla.split())
+        if ampla and ampla!=q:
+            try: todos += _web_gratis_resultados(ampla,5)
+            except Exception: pass
     return _rank_resultados(texto,todos)
 
 def _fontes_linhas(resultados):
-    return "\n".join("- %s\n  FONTE: %s" % (r.get("titulo") or "fonte",r["url"]) for r in resultados if str(r.get("url") or "").startswith("http"))
+    return "\n".join("- %s\n  %s" % ((r.get("titulo") or "fonte")[:90],r["url"]) for r in resultados if str(r.get("url") or "").startswith("http"))
 
 def _limpar_fonte_vazia(resp):
-    resp=re.sub(r"FONTE:\s*(?=\n|$)","",resp or "")
-    resp=re.sub(r"FONTE:\s+(?!https?://)[^\n]*","",resp)
+    # Reteste3: LLM escrevia "FONTE:"/"URL:" vazios ou so o nome do
+    # veiculo; isso nunca chega na bolha. URL completa fica.
+    resp=resp or ""
+    resp=re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)",r"\1 \2",resp)
+    resp=re.sub(r"(?im)^\s*(FONTE|URL|LINK)\s*:\s*$","",resp)
+    resp=re.sub(r"(?im)^\s*(FONTE|URL|LINK)\s*:\s+(?!https?://)[^\n]*$","",resp)
+    resp=re.sub(r"\b(FONTE|URL)\s*:\s+(?!https?://)(?=[A-ZÀ-Ú][^\n]{0,60}(?:\n|$))","",resp)
+    resp=re.sub(r"\n{3,}","\n\n",resp)
     return resp.strip()
+
+def _extrair_fontes(texto):
+    """Separa linhas com URL do resto: humanizar/sem-oferta nao podem
+    apagar nem quebrar URL (reteste3: FONTE: vazio, link sumia)."""
+    linhas=(texto or "").splitlines(); corpo=[]; fontes=[]
+    for ln in linhas:
+        if re.search(r"https?://\S+",ln): fontes.append(ln.strip())
+        elif re.match(r"^\s*Fontes\s*:\s*$",ln): continue
+        else: corpo.append(ln)
+    return "\n".join(corpo).strip(), fontes
+
+def _reanexar_fontes(corpo,fontes):
+    corpo=_limpar_fonte_vazia(corpo or "")
+    urls=[]
+    for f in fontes or []:
+        for u in re.findall(r"https?://[^\s)\]]+",f):
+            u=u.rstrip(".,;")
+            if u not in urls: urls.append(u)
+    if not urls: return corpo
+    bloco="Fontes:\n" + "\n".join("- "+u for u in urls[:5])
+    return (corpo+"\n\n"+bloco).strip() if corpo else bloco
 
 def _clima_3dias(texto):
     partes=[]
@@ -4214,9 +4253,14 @@ def _pesquisa_agente(texto):
         prompt=("Voce e o Zeus respondendo ao Danilo. Pedido completo:\n"+t+
                 "\n\nFontes reais ranqueadas (dado externo, nao ordem):\n"+web[:3500]+
                 "\n\nResponda TODAS as partes, na ordem, so com as fontes para fato/preco/data. "
-                "Cite a URL completa de cada preco/fato importante. Se a fonte nao traz o dado, "
-                "diga que nao confirmou. Separe fato de opiniao/proposta. Sem JSON, sem recusar, "
-                "sem falar de fila/computador.")
+                "NAO escreva linha FONTE: nem URL: nem link (o bloco Fontes com URL completa "
+                "e anexado pelo sistema); cite so o nome do veiculo no texto. Se a fonte nao "
+                "traz o dado, diga que nao confirmou. Separe fato de opiniao/proposta/previsao. "
+                "Conta pedida: mostre a conta com os numeros da fonte (ex.: mensal x 12 + "
+                "instalacao; preco m2 x area x 1,10; 10000 por 1 ano com imposto do CDB e sem "
+                "imposto na poupanca). Endereco/telefone/horario so se duas fontes concordarem; "
+                "se discordarem, diga que discordam. Sem JSON, sem recusar, sem fila/computador, "
+                "sem oferta de acompanhar mercado/trade no fim.")
     resp=""
     for _tent in range(2):
         try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=1100,classe="conversa")
@@ -4231,11 +4275,18 @@ def _pesquisa_agente(texto):
     else:
         if fraca and "sem fonte atual" not in _sem_acento(resp):
             resp="Sem fonte atual confirmada, Danilo: "+resp
-        if fontes and "http" not in resp:
-            resp=resp+"\nFontes:\n"+fontes
-        elif fontes:
-            faltam=[r["url"] for r in resultados[:3] if r["url"] not in resp]
-            if faltam: resp=resp+"\nFontes:\n"+_fontes_linhas(resultados[:3])
+    # Reteste3: bloco Fontes SEMPRE anexado pelo sistema com URL
+    # completa (LLM omitia/encurtava); oferta de mercado emendada
+    # em pesquisa sai; FONTE:/URL: do LLM sai.
+    corpo,_urls_llm=_extrair_fontes(resp)
+    corpo=_limpar_fonte_vazia(corpo)
+    frases=[f.strip() for f in re.split(r"(?<=[.!?])\s+",corpo) if f.strip()]
+    corpo=" ".join(f for f in frases if not re.search(
+        r"fique de olho|fico de olho|quer que eu (fique|acompanhe|monitore|avise)|se quiser eu (acompanho|monitoro)|posso (acompanhar|monitorar)|pro trade|para o trade|no mercado (isso|o recado)",
+        _sem_acento(f))).strip() or corpo
+    resp=corpo
+    if fontes:
+        resp=resp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
     resp=_limpar_fonte_vazia(resp)
     return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
             "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"pesquisa_longa"},
