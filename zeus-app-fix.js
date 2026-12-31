@@ -192,7 +192,7 @@
     var d=e&&e.data;
     if(d&&d.tipo==='zeus:token'&&d.token)_tokenStreamlit=String(d.token);
   });}catch(e){}
-  /* v152 handshake: token enviado antes do fix carregar se perdia e
+  /* v153 handshake: token enviado antes do fix carregar se perdia e
      a conversa caia na ponte Streamlit/pre-via, nunca na rota direta
      (/prova vivo, 0/4). Cliente pede o token ao pai ate receber. */
   function pedirToken(){try{if(window.parent&&window.parent!==window)
@@ -225,7 +225,7 @@
       fetch(url()+'/telemetria',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json','X-Zeus-Token':token()},
         body:JSON.stringify({evento:String(evento||'').slice(0,40),
-          detalhe:String(detalhe||'').slice(0,80),versao:152})}).catch(function(){});
+          detalhe:String(detalhe||'').slice(0,80),versao:153})}).catch(function(){});
     }catch(e){}
   }
   window.__zeusFixTelemetria=telemetria;
@@ -1808,7 +1808,7 @@
     if(!d||d.tipo!=='zeus:resposta'||!d.id)return;
     var fn=_ponteStreamlit[d.id];
     if(fn){delete _ponteStreamlit[d.id];
-      fn({resposta:String(d.texto||''),acao:String(d.acao||'conversa'),versao_servidor:String(d.versao_servidor||''),rota:String(d.rota||'streamlit-direta-v152'),final:true,_turno:d.id});}
+      fn({resposta:String(d.texto||''),acao:String(d.acao||'conversa'),versao_servidor:String(d.versao_servidor||''),rota:String(d.rota||'streamlit-direta-v153'),final:true,_turno:d.id});}
   });}catch(e){}
   window.__zeusFixConversaStreamlit=conversaStreamlit;
   function conversaServidor(texto,tetoMs,turnoFixo,contextoExtra){
@@ -1826,8 +1826,8 @@
         (function checa(){
           if(_tokenStreamlit){res(conversaServidor(texto,tetoMs,turnoFixo,contextoExtra));return;}
           if(Date.now()-t0>6000){
-            telemetria('conversa_sem_token_v152',dentroIframe?'iframe':'direta');
-            res({erroSemToken:true});return;} /* v152 nunca ponte/pre-via */
+            telemetria('conversa_sem_token_v153',dentroIframe?'iframe':'direta');
+            res({erroSemToken:true});return;} /* v153 nunca ponte/pre-via */
           pedirToken();
           setTimeout(checa,300);
         })();
@@ -1841,7 +1841,7 @@
     var teto=tetoMs||9000;
     var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},teto):null;
     var turno=turnoFixo||novoTurnoId(); /* retry reusa o turno: servidor dedupe por turno, sem 2o pedido atrasado */
-    telemetria('rota_direta_chamada_v152',ehCodigo(texto)?'codigo':'conversa');
+    telemetria('rota_direta_chamada_v153',ehCodigo(texto)?'codigo':'conversa');
     var busca=fetch(url()+'/conversa-direta',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
         'X-Zeus-Interaction-Id':iid,'X-Zeus-Rapido':'1',
@@ -1855,12 +1855,12 @@
         if(r.status===403){window.__zeusFixConversa403=true;
           if(!modoStreamlit())seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true};}
-        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(window.__zeusVersaoServidor.indexOf('v152')<0){telemetria('servidor_velho_v152',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');return {erroServidorVelho:true,versao_servidor:window.__zeusVersaoServidor};}}return j;}):(telemetria('rota_direta_v152_ausente',String(r.status)),null);})
+        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(window.__zeusVersaoServidor.indexOf('v153')<0){telemetria('servidor_velho_v153',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');return {erroServidorVelho:true,versao_servidor:window.__zeusVersaoServidor};}}return j;}):(telemetria('rota_direta_v153_ausente',String(r.status)),null);})
       .catch(function(){if(timer)clearTimeout(timer);return null;});
     var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
     return Promise.race([busca,tetoP]); /* nunca pendura a conversa */
   }
-  window.__zeusFixConversa=conversaServidor;try{fetch(url()+'/prova').then(function(r){return r.ok?r.json():null;}).then(function(j){window.__zeusProvaServidor=j;telemetria('prova_servidor_v152',j?String(j.versao_servidor||'sem_marcador').slice(0,60):'ausente');}).catch(function(){telemetria('prova_servidor_v152','erro');});}catch(e){}
+  window.__zeusFixConversa=conversaServidor;try{fetch(url()+'/prova').then(function(r){return r.ok?r.json():null;}).then(function(j){window.__zeusProvaServidor=j;telemetria('prova_servidor_v153',j?String(j.versao_servidor||'sem_marcador').slice(0,60):'ausente');}).catch(function(){telemetria('prova_servidor_v153','erro');});}catch(e){}
   var ultimoMe='', ultimoMeTs=0;
   var _filaConversa=[], _conversaOcupada=false; /* serial: resposta nunca cai na pergunta seguinte */
   var ultimaPergunta='', ultimaPerguntaTs=0;
@@ -2267,12 +2267,14 @@
       bolha('zeus',avisoExec); falarJarvis(avisoExec);
       status('te esperando'); pedirPareamento(); return;
     }
-    if(pareado()){ /* v83 entendimento primeiro: clima amanha nao cai na previa */
+    if(true){ /* v153 cliente sem bypass: toda pergunta vai a rota direta; sem token espera/erro honesto, nunca previa */
       if(_conversaOcupada){_filaConversa.push(texto);telemetria('conversa_fila',String(_filaConversa.length));status('ainda entendendo');return;}
       _conversaOcupada=true;
       var _finalizou=false;
       function finalizarConversa(){if(_finalizou)return;_finalizou=true;_conversaOcupada=false;
+        status('te esperando');
         var prox=_filaConversa.shift();if(prox)setTimeout(function(){rotear(prox);},50);}
+      setTimeout(function(){if(!_finalizou){telemetria('conversa_watchdog_v153');finalizarConversa();}},55000); /* v153 status/fila nunca presos */
       /* v104 primeiro som rapido: pede com prazo curto. Atalho local
          volta final=true na hora; cadeia longa devolve final=false +
          pedido, o cliente fala "Ja te respondo" e entrega a resposta
@@ -2354,7 +2356,7 @@
       var _tentativaConversa=0, _turnoConversa=novoTurnoId();
       function tentarConversa(){
       var _local=intentLocal(texto);
-      var _teto=(ehCodigo(texto)||/roteador|wi-?fi 6|compar/i.test(texto))?45000:(_local?(_tentativaConversa?9000:7000):20000); /* pergunta livre falada: POST nao morre em 9s */
+      var _teto=(ehCodigo(texto)||texto.length>120||/roteador|wi-?fi 6|compar/i.test(texto))?45000:(_local?(_tentativaConversa?9000:7000):20000); /* pergunta livre falada: POST nao morre em 9s */
       conversaServidor(texto,_teto,_turnoConversa).then(function(r){
         clearTimeout(ackTimerV107);
         if(r&&r.resposta&&r.final!==false){
@@ -2364,7 +2366,7 @@
           bolha('zeus',r.resposta||'Ja te respondo.');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
           esperarPedido(r.pedido,texto,{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:'',tetoMs:_local?12000:65000},entregar,desistir,r._turno,r.texto_hash);
-        }else if(r&&r.erroServidorVelho){limparRespondidaSe(texto);var erroVelho='Danilo, o servidor que respondeu ainda nao e o novo v152. Nao vou entregar resposta velha nem inventar: reinicia o Zeus e pede de novo.';bolha('zeus',erroVelho);falarJarvis(erroVelho);status('te esperando');finalizarConversa();}else if(r&&(r.erroSemToken||r.erro403)){
+        }else if(r&&r.erroServidorVelho){limparRespondidaSe(texto);var erroVelho='Danilo, o servidor que respondeu ainda nao e o novo v153. Nao vou entregar resposta velha nem inventar: reinicia o Zeus e pede de novo.';bolha('zeus',erroVelho);falarJarvis(erroVelho);status('te esperando');finalizarConversa();}else if(r&&(r.erroSemToken||r.erro403)){
           limparRespondidaSe(texto);
           telemetria(r.erro403?'conversa_403':'conversa_sem_token_final');
           var erroTok='Danilo, minha ligacao com o servidor venceu aqui. Abre o Zeus pelo Streamlit e aperta na barra azul Abrir o Zeus falando, que eu respondo na hora. Nao precisa codigo.';
@@ -2392,11 +2394,7 @@
       });
       }
       tentarConversa();
-    }else if(ehCodigo(texto)||executavel||/roteador|wi-?fi 6|compar/i.test(texto)){
-      /* v152 sem token codigo/busca nao cai na pre-via velha (0/4) */
-      var erroSemLig='Danilo, minha ligacao com o servidor nao chegou aqui. Abre o Zeus pelo Streamlit e aperta na barra azul Abrir o Zeus falando, que eu respondo na hora. Nao precisa codigo.';
-      bolha('zeus',erroSemLig); falarJarvis(erroSemLig); status('te esperando');
-    }else viaPrevia();
+    } /* v153 sem viaPrevia */
   }
   window.__zeusFixRotear=rotear;
   seguro('ponte-nativa',function(){
