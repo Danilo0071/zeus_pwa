@@ -1,0 +1,172 @@
+{
+  "job_id": "PT-20261231-184311-799E",
+  "criado_em": "2026-12-31T18:43:11-03:00",
+  "criado_ts": 1798753391.3850994,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada INITUSDT BUY score+2 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +2 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 -2.76% | 1 cruz./24h | ATR 0.917% | vol x3.16): RSI15m=57.9, ATR15m=0.917%, momentum 2h=0.771%, tendência 1h=baixa, funding=-1.5%.\nPlano: stop 1.83%, alvo 3.67% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance INITUSDT: preço=0.1822000 | var24h=-7.136% | máx24h=0.1966000 | mín24h=0.1662000 | vol24h=11083994758 | Mark=0.18255833 | FundingRate=-1.5000%\n📈 Vigia INIT: spike volume (sem direção) — padrão spike volume; RSI15m 57.6; 15m alta / 1h lateral / 4h alta; EMA200 1h acima (+0.98%, 7 cruz./24h); suporte 0.1655 (+10.56%); resistência 0.1905 (+4.12%). Score técnico +2/4.Leque atual: ENAUSDT + BLESSUSDT + INITUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): BLESSUSDT SHORT (-4/4, RSI 43.6, ATR 0.885%) | INITUSDT LONG (+2/4, RSI 57.9, ATR 0.917%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): BUY +5.5753 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1282 vol 0.86x funding +0.0050% RRliq 3.19x (vaga trocada de SHELLUSDT)); SELL +2.0231 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02292 vol 2.12x funding +0.0050% RRliq 3.14x); SELL +2.0759 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 35.244 vol 1.51x funding +0.0050% RRliq 2.10x)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.4099 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00731 vol 1.27x funding +0.0050% RRliq 3.37x); SELL -4.4203 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02593 vol 4.73x funding +0.0050% RRliq 2.43x); BUY -3.4243 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.712 vol 1.01x funding +0.0058% RRliq 1.85x (vaga trocada de JSTUSDT))\nHistórico BUY: 33 trades, acerto 48%, média -0.1275 USDT\nPreço atual do INITUSDT: 0.1823 | Saldo Demo: 4739.27 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "INITUSDT",
+    "lado": "BUY",
+    "score": 2,
+    "score_ajustado": 2,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": -1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": -2.763,
+    "limiar_cruz_24h": 1,
+    "limiar_atr_pct": 0.917,
+    "limiar_vol_x": 3.16,
+    "rsi": 57.9,
+    "atr_pct": 0.917,
+    "mom_2h_pct": 0.771,
+    "tendencia_1h": "baixa",
+    "funding_pct": -1.5,
+    "ema200_1h": 0.1882,
+    "cruz_ema200": 1,
+    "vol_ratio": 3.16,
+    "stop_pct": 1.834,
+    "tp_alvo_pct": 3.668,
+    "custo_rt_pct": 0.1,
+    "preco": 0.1823,
+    "saldo_usdt": 4739.26857749,
+    "capital_disp": 4610.24390186,
+    "alavancagem_max": 2,
+    "abertas": [
+      {
+        "simbolo": "BLESSUSDT",
+        "qtd": -23433.0,
+        "entrada": 0.01079,
+        "mark": 0.01085061,
+        "pnl_nr": -1.42027413,
+        "margem": 127.131172065
+      }
+    ],
+    "leque": [
+      "ENAUSDT",
+      "BLESSUSDT",
+      "INITUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ENAUSDT",
+          "motivo": "ENA SELL zona0,1216562-0,1221438 stop1,2 tp4,5 margem5 vol_min0,85",
+          "decidido_ts": 1798752991,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "BLESSUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 0.0108 vol 2.03x funding +0.0050% RRliq 2.24x); troca vaga mais fraca JSTUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798750339,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "INITUSDT",
+          "motivo": "INIT SELL zona0,1800392-0,1807608 stop1,54 tp4,5 margem5 vol_min0,85",
+          "decidido_ts": 1798752072,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ENAUSDT",
+        "BLESSUSDT",
+        "INITUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia INIT: spike volume (sem direção) — padrão spike volume; RSI15m 57.6; 15m alta / 1h lateral / 4h alta; EMA200 1h acima (+0.98%, 7 cruz./24h); suporte 0.1655 (+10.56%); resistência 0.1905 (+4.12%). Score técnico +2/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-31T18:43:00-03:00",
+      "ts_epoch": 1798753380,
+      "simbolo": "INITUSDT",
+      "padrao": "spike_volume",
+      "vela": null,
+      "direcao": null,
+      "timeframes": {
+        "15m": {
+          "rsi": 57.6,
+          "ema9": 0.1808,
+          "ema21": 0.1807,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 0.1806,
+          "ema21": 0.1808,
+          "tendencia": "lateral"
+        },
+        "4h": {
+          "ema9": 0.1799,
+          "ema21": 0.1782,
+          "tendencia": "alta"
+        }
+      },
+      "score_tecnico": 2,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": -1,
+        "rsi": 1,
+        "mom2h": 1
+      },
+      "suporte": 0.1655,
+      "resistencia": 0.1905,
+      "dist_suporte_pct": 10.56,
+      "dist_resistencia_pct": 4.12,
+      "ema200_1h": 0.1812,
+      "ema200_dist_pct": 0.98,
+      "cruz_ema200_24h": 7,
+      "regime": "acima_ema200",
+      "vol_ratio": 2.31,
+      "funding_pct": 0.005,
+      "spread_pct": 0.022,
+      "atr_15m_pct": 1.225,
+      "resumo": "padrão spike volume; RSI15m 57.6; 15m alta / 1h lateral / 4h alta; EMA200 1h acima (+0.98%, 7 cruz./24h); suporte 0.1655 (+10.56%); resistência 0.1905 (+4.12%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": false,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): BLESSUSDT SHORT (-4/4, RSI 43.6, ATR 0.885%) | INITUSDT LONG (+2/4, RSI 57.9, ATR 0.917%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +5.5753 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1282 vol 0.86x funding +0.0050% RRliq 3.19x (vaga trocada de SHELLUSDT)); SELL +2.0231 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02292 vol 2.12x funding +0.0050% RRliq 3.14x); SELL +2.0759 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 35.244 vol 1.51x funding +0.0050% RRliq 2.10x)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.4099 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00731 vol 1.27x funding +0.0050% RRliq 3.37x); SELL -4.4203 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02593 vol 4.73x funding +0.0050% RRliq 2.43x); BUY -3.4243 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.712 vol 1.01x funding +0.0058% RRliq 1.85x (vaga trocada de JSTUSDT))\nHistórico BUY: 33 trades, acerto 48%, média -0.1275 USDT",
+    "dados_mercado": "Binance INITUSDT: preço=0.1822000 | var24h=-7.136% | máx24h=0.1966000 | mín24h=0.1662000 | vol24h=11083994758 | Mark=0.18255833 | FundingRate=-1.5000%"
+  },
+  "chave_decisao": "entrada:INITUSDT:BUY:score+2:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
