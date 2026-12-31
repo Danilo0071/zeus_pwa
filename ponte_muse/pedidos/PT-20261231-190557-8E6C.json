@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-190557-8E6C",
+  "criado_em": "2026-12-31T19:05:57-03:00",
+  "criado_ts": 1798754757.3616028,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao INITUSDT #1 1798754757",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, INITUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL INITUSDT preco_demo 0.1821 zona 0.180039-0.180761 dist +0.74% | SELL ENAUSDT preco_demo 0.1229 zona 0.121656-0.122144 dist +0.62%",
+  "dados": {
+    "preco": null,
+    "simbolo": "INITUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL INITUSDT preco_demo 0.1821 zona 0.180039-0.180761 dist +0.74% | SELL ENAUSDT preco_demo 0.1229 zona 0.121656-0.122144 dist +0.62%",
+    "job_id": "PLANO-INITUSDT-1798754729",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798754757,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:INITUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
