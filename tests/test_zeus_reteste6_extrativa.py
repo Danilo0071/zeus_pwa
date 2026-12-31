@@ -44,7 +44,7 @@ for frase in FRASES:
 
 assert z._prazo_classe_s("pesquisa") == 12.0
 assert z._classe_llm("x", "pesquisa") == "pesquisa"
-assert pathlib.Path("zeus-v35.html").read_text().count("VERSAO_FIX='123'") == 1
-assert "v=123&cb=" in pathlib.Path("app.py").read_text()
-assert "reteste10-sintese123" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
+assert pathlib.Path("zeus-v35.html").read_text().count("VERSAO_FIX='124'") == 1
+assert "v=124&cb=" in pathlib.Path("app.py").read_text()
+assert "reteste11-prioridade124" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
 print("reteste6 extrativa OK", len(FRASES), "frases")

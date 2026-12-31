@@ -26,9 +26,9 @@ for f,esperado in [(F4,"1.080,00"),(F8,"309,54"),(F10,"IR de 17,5%")]:
     r=z.entender_e_executar(f)
     assert esperado in r["resposta"], r
     assert r["resposta"].index(esperado) < r["resposta"].index("Fontes:"), r
-    assert r.get("versao_servidor")=="2026-12-31-reteste10-sintese123", r
+    assert r.get("versao_servidor")=="2026-12-31-reteste11-prioridade124", r
 z._pesquisa_agente=orig
-assert "VERSAO_FIX='123'" in pathlib.Path("zeus-v35.html").read_text()
-assert "v=123&cb=" in pathlib.Path("app.py").read_text()
-assert "reteste10-sintese123" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
+assert "VERSAO_FIX='124'" in pathlib.Path("zeus-v35.html").read_text()
+assert "v=124&cb=" in pathlib.Path("app.py").read_text()
+assert "reteste11-prioridade124" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
 print("reteste9 conta OK titulos vivos + wrapper")

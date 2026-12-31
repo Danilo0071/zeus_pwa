@@ -1,4 +1,4 @@
-# Reteste10 v123: sintese (titulos sem sintese 1,2,6,13,14,15,16,18,20)
+# Reteste10 v124: sintese (titulos sem sintese 1,2,6,13,14,15,16,18,20)
 import pathlib, sys
 sys.path.insert(0,'.'); sys.path.insert(0,'agentes')
 import agentes.zeus_app_servidor as z
@@ -37,7 +37,7 @@ z._llm_diag=lambda *a,**k: ("Roteador Wi-Fi 6 TP-Link\nRoteador Wi-Fi 6 Mercusys
 out=z._pesquisa_agente(F1)
 assert "Pelo que as fontes trazem" in out["resposta"] and "https://loja.exemplo/a" in out["resposta"], out
 z._buscar_rank,z._enriquecer_resultados,z._llm_diag=orig_busca,orig_enr,orig_llm
-assert "VERSAO_FIX='123'" in pathlib.Path("zeus-v35.html").read_text()
-assert "v=123&cb=" in pathlib.Path("app.py").read_text()
-assert "reteste10-sintese123" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
+assert "VERSAO_FIX='124'" in pathlib.Path("zeus-v35.html").read_text()
+assert "v=124&cb=" in pathlib.Path("app.py").read_text()
+assert "reteste11-prioridade124" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
 print("reteste10 sintese OK frases exatas + parafrases pix/farmacia")
