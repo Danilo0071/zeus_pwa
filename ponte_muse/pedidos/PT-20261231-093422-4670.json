@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-093422-4670",
+  "criado_em": "2026-12-31T09:34:22-03:00",
+  "criado_ts": 1798720462.2635121,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SAGAUSDT #5 1798720462",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SAGAUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: SAGAUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "SAGAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: SAGAUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-SAGAUSDT-1798720452",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798720462,
+    "seq": 5
+  },
+  "chave_decisao": "dedupe:nao_execucao:SAGAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
