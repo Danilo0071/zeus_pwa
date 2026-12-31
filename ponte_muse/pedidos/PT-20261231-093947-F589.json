@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-093947-F589",
+  "criado_em": "2026-12-31T09:39:47-03:00",
+  "criado_ts": 1798720787.1734467,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao JSTUSDT #6 1798720787",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, JSTUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL APRUSDT preco_demo 0.02299 zona 0.0228542-0.0229458 dist +0.19%",
+  "dados": {
+    "preco": null,
+    "simbolo": "JSTUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL APRUSDT preco_demo 0.02299 zona 0.0228542-0.0229458 dist +0.19%",
+    "job_id": "PLANO-JSTUSDT-1798720774",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798720787,
+    "seq": 6
+  },
+  "chave_decisao": "dedupe:nao_execucao:JSTUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
