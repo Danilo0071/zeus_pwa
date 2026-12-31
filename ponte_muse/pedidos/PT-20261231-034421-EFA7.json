@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-034421-EFA7",
+  "criado_em": "2026-12-31T03:44:21-03:00",
+  "criado_ts": 1798699461.4401808,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SKRUSDT #39 1798699461",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SKRUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: SKRUSDT,ACTUSDT (armar plano na zona atual): SELL BANKUSDT preco_demo 0.01585 zona 0.0157684-0.0158316 dist +0.12%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SKRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: SKRUSDT,ACTUSDT (armar plano na zona atual): SELL BANKUSDT preco_demo 0.01585 zona 0.0157684-0.0158316 dist +0.12%",
+    "job_id": "PLANO-SKRUSDT-1798699447",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798699461,
+    "seq": 39
+  },
+  "chave_decisao": "dedupe:nao_execucao:SKRUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
