@@ -2718,14 +2718,15 @@ def _limite_plano(e):
 # v74: reserva web GRATIS sem chave (sem gasto). Tavily 432/quota,
 # sem chave ou vazio nunca vira erro cru nem silencio: Google News
 # RSS (consulta em pt-BR) + DuckDuckGo HTML, com fonte/link reais.
-def _web_gratis_resultados(consulta, maximo=5):
+def _google_news_resultados(consulta, maximo=5):
+    """v139: Google News RSS isolado (base da pesquisa). DDG fica
+    fora da base: so reserva de noticia/conversa (_web_gratis)."""
     import re as _re, html as _html, urllib.parse, urllib.request
     import xml.etree.ElementTree as _ET
     q = (consulta or "").strip()
     if not q:
         return []
     saida = []
-    # 1) Google News RSS: manchete + fonte + link, sem chave
     try:
         url = ("https://news.google.com/rss/search?q=%s&hl=pt-BR&gl=BR&ceid=BR:pt-419"
                % urllib.parse.quote(q))
@@ -2747,9 +2748,15 @@ def _web_gratis_resultados(consulta, maximo=5):
                 break
     except Exception as e:
         print("web gratis google news falhou:", _erro_http(e), flush=True)
-    if saida:
-        return saida
-    # 2) DuckDuckGo HTML: resultado geral com link, sem chave
+    return saida
+
+def _ddg_resultados(consulta, maximo=5):
+    """DuckDuckGo HTML: reserva fora da base de pesquisa (v139)."""
+    import re as _re, html as _html, urllib.parse, urllib.request
+    q = (consulta or "").strip()
+    if not q:
+        return []
+    saida = []
     try:
         url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(q)
         req = urllib.request.Request(url, headers={
@@ -2776,6 +2783,10 @@ def _web_gratis_resultados(consulta, maximo=5):
     except Exception as e:
         print("web gratis duckduckgo falhou:", _erro_http(e), flush=True)
     return saida
+
+def _web_gratis_resultados(consulta, maximo=5):
+    """Reserva noticia/conversa: Google News, depois DDG."""
+    return _google_news_resultados(consulta, maximo) or _ddg_resultados(consulta, maximo)
 
 def _consulta_curta(pergunta):
     """Frase longa do Danilo (60+ palavras) como consulta volta VAZIA
@@ -3014,9 +3025,15 @@ def _chave_do_provedor_app(provedor):
 
 
 def _modelo_do_provedor_app(provedor, classe=None):
+    _lightning = os.getenv("ZEUS_LIGHTNING_MODEL", "").strip()
+    if "lightning" not in _lightning.lower():
+        _lightning = "nvidia/nemotron-3.5-lightning-30b-a3b"
     mapa = {"venice": os.getenv("VENICE_MODEL", "").strip()
                       or "venice-uncensored",
-            "nvidia": modelo_nvidia(),
+            # v139: Lightning (30B/3B ativo, mesma chave NVIDIA ja
+            # existente, sem cadastro/gasto) so na sintese de
+            # pesquisa; Ultra continua cerebro principal do resto.
+            "nvidia": _lightning if classe == "pesquisa" else modelo_nvidia(),
             "gemini": os.getenv("GEMINI_MODEL", "").strip()
                       or "gemini-2.5-flash",
             "groq": os.getenv("GROQ_MODEL", "").strip()
@@ -3026,7 +3043,7 @@ def _modelo_do_provedor_app(provedor, classe=None):
     # Conversa/interpretacao no Groq usa modelo instant (latencia de
     # voz); codigo mantem o 70b. Override: GROQ_MODEL_CONVERSA.
     if str(provedor or "").lower() == "groq" and classe in (
-            "conversa", "interpretacao"):
+            "conversa", "interpretacao", "pesquisa"):
         return (os.getenv("GROQ_MODEL_CONVERSA", "").strip()
                 or "openai/gpt-oss-20b")
     return mapa.get(str(provedor or "").lower(), "")
@@ -3177,7 +3194,12 @@ def _classe_llm(prompt, classe=None):
 
 
 def _ordem_provedores(classe, tokens=999):
-    ordem = (["gemini", "nvidia", "groq"] if classe == "midia" else ordem_provedores("conversa" if classe == "pesquisa" or (classe == "conversa" and tokens <= 200) else "tarefa"))
+    if classe == "pesquisa":
+        ordem = ["nvidia", "groq", "gemini"]  # v139 Lightning -> hedge Groq
+    elif classe == "midia":
+        ordem = ["gemini", "nvidia", "groq"]
+    else:
+        ordem = ordem_provedores("conversa" if (classe == "conversa" and tokens <= 200) else "tarefa")
     if (_sem_filtro_app()
             and os.getenv("VENICE_API_KEY", "").strip()):
         ordem.append("venice")
@@ -3203,6 +3225,8 @@ def _timeout_provedor_s(provedor, classe):
         # teto curto no principal: lento/falho cai pro proximo em
         # tempo util, em vez de comer o prazo todo (30/12 20:17)
         return {"nvidia": 12.0, "groq": 8.0, "gemini": 8.0}.get(provedor, 8.0)
+    if classe == "pesquisa":
+        return {"nvidia": 14.0, "groq": 10.0, "gemini": 8.0}.get(provedor, 8.0)
     if classe in ("codigo", "tarefa"):
         return {"nvidia": 30.0, "groq": 10.0}.get(provedor, 10.0)
     return {"gemini": 15.0, "nvidia": 20.0}.get(provedor, 8.0)  # midia
@@ -4218,43 +4242,117 @@ def _bing_resultados(consulta, maximo=5):
         if len(out)>=maximo: break
     return out
 
+# v139 Atlas+Íris: cache de evidencia (memoria, TTL curto) +
+# telemetria sem texto cru. Evidencia repetida nao repete Tavily.
+import threading as _threading_v139
+_CACHE_EVIDENCIA = {}
+_CACHE_EVIDENCIA_LOCK = _threading_v139.Lock()
+_PESQUISA_TELEMETRIA_ULTIMA = {}
+_HEDGE_PESQUISA_S = 4.0
+
+def _cache_evidencia_ttl():
+    try:
+        return max(0.0, min(3600.0, float(os.getenv("ZEUS_CACHE_EVIDENCIA_TTL_S", "") or 300)))
+    except Exception:
+        return 300.0
+
+def _cache_evidencia_get(chave):
+    ttl = _cache_evidencia_ttl()
+    if ttl <= 0:
+        return None
+    import copy
+    with _CACHE_EVIDENCIA_LOCK:
+        item = _CACHE_EVIDENCIA.get(chave)
+        if not item:
+            return None
+        quando, resultados = item
+        if time.monotonic() - quando > ttl:
+            _CACHE_EVIDENCIA.pop(chave, None)
+            return None
+        return copy.deepcopy(resultados)
+
+def _cache_evidencia_put(chave, resultados):
+    if _cache_evidencia_ttl() <= 0 or not resultados:
+        return
+    import copy
+    with _CACHE_EVIDENCIA_LOCK:
+        if len(_CACHE_EVIDENCIA) >= 64:
+            _CACHE_EVIDENCIA.pop(next(iter(_CACHE_EVIDENCIA)), None)
+        _CACHE_EVIDENCIA[chave] = (time.monotonic(), copy.deepcopy(resultados))
+
 def _buscar_rank(texto):
-    """v128: provedores+consultas todos em paralelo, prazo total 14s;
-    v127 paralelizou so consultas (provedor sequencial somava 26s)."""
+    """v139: Tavily prioridade (1a onda, trecho+URL reais); Google
+    News so 2a onda se evidencia fraca. Bing/DDG fora da base
+    (snippet instavel/locale, titulo sem trecho). Cache evidencia
+    TTL 300s. Telemetria sem texto cru em _PESQUISA_TELEMETRIA_ULTIMA."""
     from concurrent.futures import ThreadPoolExecutor, wait
-    n=_sem_acento(texto or "")
-    if re.search(r"\bpix\b|encostando|maquininha|por aproximacao",n): _dom=["bcb.gov.br"]
-    elif re.search(r"\bmei\b|documento|cnh|beneficio|salario minimo",n): _dom=["gov.br"]
-    else: _dom=None
-    qs=_consultas_intencao(texto)
-    tarefas=[]
-    for q in qs:
-        tarefas += [lambda q=q:_tavily_resultados(q,5,dominios=_dom),
-                    lambda q=q:_bing_resultados(q,5),
-                    lambda q=q:_web_gratis_resultados(q,5)]
-    todos=[]
-    ex=ThreadPoolExecutor(max_workers=max(1,len(tarefas)))
-    futs=[ex.submit(f) for f in tarefas]
-    prontos,_=wait(futs,timeout=14)
-    for f in prontos:
-        try: todos+=f.result() or []
-        except Exception: pass
-    ex.shutdown(wait=False,cancel_futures=True)
-    # BCB direto: busca nao trouxe bcb.gov.br, semeia pagina oficial
-    # verificada e deixa enriquecer abrir (nunca inventa trecho).
-    if _dom==["bcb.gov.br"] and not any("bcb.gov.br" in str(r.get("url") or "") for r in todos):
-        todos.append({"titulo":"Pix Agendado e por aproximacao - Banco Central",
-                      "url":"https://www.bcb.gov.br/estabilidadefinanceira/pix-agendado",
-                      "trecho":"Pix por aproximacao limite seguranca celular roubado banco central",
-                      "fonte":"bcb.gov.br"})
-    r=_rank_resultados(texto,todos)
-    if r: return r
-    for q in qs:
-        ampla=" ".join(re.sub(r"\b(ipatinga|claro|vivo|algar|leroy merlin|telhanorte|sodimac)\b","",q).split())
-        if ampla and ampla!=q:
-            try: todos+=_web_gratis_resultados(ampla,5)
-            except Exception: pass
-    return _rank_resultados(texto,todos)
+    t0 = time.monotonic()
+    n = _sem_acento(texto or "")
+    if re.search(r"pix|encostando|maquininha|por aproximacao", n):
+        _dom = ["bcb.gov.br"]
+    elif re.search(r"mei|documento|cnh|beneficio|salario minimo", n):
+        _dom = ["gov.br"]
+    else:
+        _dom = None
+    qs = _consultas_intencao(texto)
+    chave = ("|".join(qs), tuple(_dom or ()))
+    cache = _cache_evidencia_get(chave)
+    if cache is not None:
+        _PESQUISA_TELEMETRIA_ULTIMA.clear()
+        _PESQUISA_TELEMETRIA_ULTIMA.update(
+            cache_evidencia="hit", busca_ms=int((time.monotonic()-t0)*1000),
+            provedores=[], n_resultados=len(cache))
+        print("pesquisa v139 cache=hit ms=%s n=%s" % (
+            _PESQUISA_TELEMETRIA_ULTIMA["busca_ms"], len(cache)), flush=True)
+        return cache
+    todos = []
+    provedores = []
+    def _onda(funcoes, prazo):
+        if not funcoes:
+            return []
+        ex = ThreadPoolExecutor(max_workers=max(1, len(funcoes)))
+        futs = [ex.submit(f) for f in funcoes]
+        prontos, _ = wait(futs, timeout=prazo)
+        saida = []
+        for f in prontos:
+            try:
+                saida += f.result() or []
+            except Exception:
+                pass
+        ex.shutdown(wait=False, cancel_futures=True)
+        return saida
+    # 1a onda: Tavily prioridade
+    provedores.append("tavily")
+    todos += _onda([lambda q=q: _tavily_resultados(q, 5, dominios=_dom) for q in qs], 8)
+    r = _rank_resultados(texto, todos)
+    # 2a onda so se evidencia fraca: Google News (sem DDG/Bing)
+    if len(r) < 3:
+        provedores.append("google_news")
+        todos += _onda([lambda q=q: _google_news_resultados(q, 5) for q in qs], 6)
+        r = _rank_resultados(texto, todos)
+    if _dom == ["bcb.gov.br"] and not any("bcb.gov.br" in str(x.get("url") or "") for x in todos):
+        todos.append({"titulo": "Pix Agendado e por aproximacao - Banco Central",
+                      "url": "https://www.bcb.gov.br/estabilidadefinanceira/pix-agendado",
+                      "trecho": "Pix por aproximacao limite seguranca celular roubado banco central",
+                      "fonte": "bcb.gov.br"})
+        r = _rank_resultados(texto, todos)
+    if not r:
+        for q in qs:
+            ampla = " ".join(re.sub(r"(ipatinga|claro|vivo|algar|leroy merlin|telhanorte|sodimac)", "", q).split())
+            if ampla and ampla != q:
+                try:
+                    todos += _google_news_resultados(ampla, 5)
+                except Exception:
+                    pass
+        r = _rank_resultados(texto, todos)
+    _cache_evidencia_put(chave, r)
+    _PESQUISA_TELEMETRIA_ULTIMA.clear()
+    _PESQUISA_TELEMETRIA_ULTIMA.update(
+        cache_evidencia="miss", busca_ms=int((time.monotonic()-t0)*1000),
+        provedores=provedores, n_resultados=len(r))
+    print("pesquisa v139 cache=miss provedores=%s ms=%s n=%s" % (
+        ",".join(provedores), _PESQUISA_TELEMETRIA_ULTIMA["busca_ms"], len(r)), flush=True)
+    return r
 
 def _fontes_linhas(resultados):
     return "\n".join("- %s\n  %s" % ((r.get("titulo") or "fonte")[:90],r.get("url_final") or r["url"]) for r in resultados if str(r.get("url") or "").startswith("http"))
@@ -4636,6 +4734,66 @@ def _escolher_candidato(texto, resp_llm, resp_extrativa, resultados):
     return resp_llm or resp_extrativa
 
 
+def _sintese_pesquisa_hedge(prompt, tokens=800):
+    """v139: Lightning primeiro; se em 4s nao respondeu, Groq entra
+    em paralelo (hedge) e o primeiro texto valido vence. Sem chave
+    de nenhum = ("", telemetria) e a extrativa assume. Telemetria
+    sem texto cru: provedor/modelo/ms/hedge_disparou."""
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    mensagens = [{"role": "user", "content": prompt}]
+    t0 = time.monotonic()
+    tele = {"sintese_provedor": "", "sintese_modelo": "",
+            "sintese_ms": 0, "hedge_disparou": False, "hedge_s": _HEDGE_PESQUISA_S}
+    ordem = [p for p in ("nvidia", "groq") if _chave_do_provedor_app(p)]
+    if not ordem:
+        tele["sintese_erro"] = "sem chave nvidia/groq"
+        return "", tele
+    ex = ThreadPoolExecutor(max_workers=2)
+    futs = {}
+    def _lancar(prov):
+        futs[ex.submit(_enviar_llm, prov, mensagens, tokens, 0.2,
+                       timeout=_timeout_provedor_s(prov, "pesquisa"),
+                       classe="pesquisa")] = prov
+    _lancar(ordem[0])
+    prazo_total = 16.0
+    while futs:
+        decorrido = time.monotonic() - t0
+        restante = prazo_total - decorrido
+        if restante <= 0:
+            break
+        espera = restante
+        if len(ordem) > 1 and not tele["hedge_disparou"]:
+            espera = min(restante, max(0.0, _HEDGE_PESQUISA_S - decorrido))
+        prontos, _ = wait(list(futs), timeout=espera, return_when=FIRST_COMPLETED)
+        if not prontos:
+            if len(ordem) > 1 and not tele["hedge_disparou"]:
+                tele["hedge_disparou"] = True
+                _lancar(ordem[1])
+                continue
+            break
+        for f in prontos:
+            prov = futs.pop(f)
+            try:
+                texto_resp, erro = f.result()
+            except Exception as e:
+                texto_resp, erro = "", str(e)[:100]
+            if texto_resp:
+                tele.update(sintese_provedor=prov,
+                            sintese_modelo=_modelo_do_provedor_app(prov, "pesquisa"),
+                            sintese_ms=int((time.monotonic()-t0)*1000))
+                ex.shutdown(wait=False, cancel_futures=True)
+                print("pesquisa v139 sintese provedor=%s modelo=%s ms=%s hedge=%s" % (
+                    prov, tele["sintese_modelo"], tele["sintese_ms"],
+                    tele["hedge_disparou"]), flush=True)
+                return texto_resp, tele
+            tele["sintese_erro"] = (prov + ": " + str(erro)[:80])
+            if len(ordem) > 1 and not tele["hedge_disparou"] and not futs:
+                tele["hedge_disparou"] = True
+                _lancar(ordem[1])
+    ex.shutdown(wait=False, cancel_futures=True)
+    tele["sintese_ms"] = int((time.monotonic()-t0)*1000)
+    return "", tele
+
 def _pesquisa_agente(texto):
     """Pesquisa longa sem fila: rotas deterministicas (trade/clima/
     github/docs), busca multi-consulta ranqueada com URL obrigatoria,
@@ -4655,7 +4813,7 @@ def _pesquisa_agente(texto):
         return _docs_python_local()
     resultados=_buscar_rank(t)
     if not resultados:
-        try: resultados=_rank_resultados(t,_web_gratis_resultados(_consulta_curta(t) or t[:60],8))
+        try: resultados=_rank_resultados(t,_google_news_resultados(_consulta_curta(t) or t[:60],8))
         except Exception: resultados=[]
     resultados=_enriquecer_resultados(resultados)
     fontes=_fontes_linhas(resultados)
@@ -4682,8 +4840,9 @@ def _pesquisa_agente(texto):
     # 450 tokens); demorou/falhou = sintese extrativa das fontes,
     # nunca so lista de fontes nem timeout dobrado.
     resp=""
-    try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=800,classe="pesquisa")
-    except Exception: resp=""  # v128 volta v126: preempt extrativa matou tabela/opiniao 1/20
+    _tele_sintese={}
+    try: resp,_tele_sintese=_sintese_pesquisa_hedge(prompt,tokens=800)
+    except Exception: resp=""  # v139 Lightning+hedge4s; falhou = extrativa
     resp=_limpar_fonte_vazia(_sanitizar_resposta_final(str(resp or "")))
     if len(resp.strip(" ."))<=40 or re.search(r"nao (consigo|posso|vou) (pesquisar|buscar|acessar|abrir|entrar|navegar|consultar|fornecer|informar|ajudar|atender|confirmar)|desculpe[^.]{0,40}nao posso|nao tenho (acesso|informac|dados|como confirmar)|nao (encontrei|sei) (endereco|telefone|farmacia)|mandei pro meu computador|me pergunta o resultado|nao consegui montar",_sem_acento(resp)):
         resp=""
@@ -4725,6 +4884,7 @@ def _pesquisa_agente(texto):
     return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
             "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"pesquisa_longa"},
             "dados":{"urls":[r["url"] for r in resultados],"busca_fraca":fraca,
+                     "telemetria":dict(_PESQUISA_TELEMETRIA_ULTIMA,**_tele_sintese),
                      "fontes_titulos":[str(r.get("titulo") or "")+" "+str(r.get("trecho") or "") for r in resultados]},
             "aprendeu":False}
 
@@ -6483,7 +6643,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v138-codigo36-50"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v139-lightning-hedge"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6708,7 +6868,7 @@ def _entender_proc_impl(*args, **kwargs):
         except Exception:
             from zeus_roteador import classificar as _classificar
         _rota = _classificar(texto, contexto if isinstance(contexto, dict) else None)
-        print("roteador v138 intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
+        print("roteador v139 intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
             _rota.get("intencao"), _rota.get("confianca"), _rota.get("margem"),
             _rota.get("negacoes"), sorted((_rota.get("slots") or {}).keys())), flush=True)
     except Exception:
@@ -6723,7 +6883,7 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-v138-codigo36-50"
+            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v139-lightning-hedge"
             return _cod
     except Exception:
         pass
@@ -6771,7 +6931,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-v138-codigo36-50",
+                        "versao_servidor": "2026-12-31-atlas-iris-v139-lightning-hedge",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -6784,7 +6944,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-v138-codigo36-50"
+                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v139-lightning-hedge"
                 return _rp
     except Exception:
         pass
@@ -6810,7 +6970,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v138-codigo36-50"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v139-lightning-hedge"
             return _rp
         except Exception:
             pass
@@ -6820,7 +6980,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-v138-codigo36-50"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v139-lightning-hedge"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -6865,7 +7025,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v138-codigo36-50"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v139-lightning-hedge"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
