@@ -2242,11 +2242,12 @@
       function entregar(r){
         if(!/erro|falha/.test(String(r.acao||'')))marcarRespondida(texto);
         else limparRespondidaSe(texto);
+        var respBolha=String(r.resposta||''); /* bolha: texto do servidor intacto, URL clicavel; humanizarFala apaga URL e personalidadeAmigo emenda gancho/oferta */
         var respNatural=humanizarFala(r.resposta);
-        registrarTroca('zeus',respNatural);
+        registrarTroca('zeus',respBolha);
         if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
         else clarificacaoServidor=null;
-        bolha('zeus',respNatural);
+        bolha('zeus',respBolha);
         if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');
           if(r.falar){spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;vigiaGlobalTxt=respNatural;falarJarvis(respNatural);}}
         else falarJarvis(respNatural);
