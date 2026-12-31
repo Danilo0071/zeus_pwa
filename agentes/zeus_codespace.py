@@ -152,6 +152,43 @@ def abrir_no_navegador(url):
     return url
 
 
+def acordar_codespace():
+    """Acorda o Codespace do Zeus via API GitHub (token so em
+    segredo do servidor, nunca no chat/resposta). Sem token/nome:
+    False honesto, fila ZC continua valendo quando ele ligar."""
+    import urllib.request
+    token = (os.environ.get("ZEUS_CODESPACES_TOKEN", "")
+             or os.environ.get("GITHUB_API_KEY", "")
+             or os.environ.get("GITHUB_TOKEN", "")).strip()
+    nome = os.environ.get("ZEUS_CODESPACES_NAME", "").strip()
+    if not token:
+        return False
+    headers = {"Authorization": "Bearer " + token,
+               "Accept": "application/vnd.github+json",
+               "User-Agent": "zeus"}
+    try:
+        if not nome:
+            req = urllib.request.Request(
+                "https://api.github.com/user/codespaces", headers=headers)
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                dados = json.loads(resp.read() or b"{}")
+            lista = dados.get("codespaces") or []
+            if not lista:
+                return False
+            nome = lista[0].get("name") or ""
+            if lista[0].get("state") == "Available":
+                return True
+        if not nome:
+            return False
+        req = urllib.request.Request(
+            "https://api.github.com/user/codespaces/%s/start" % nome,
+            data=b"{}", method="POST", headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status in (200, 201, 202)
+    except Exception:
+        return False
+
+
 def pedir_ferramenta_computador(texto, ferramenta, dados_extra=None, origem="app"):
     """ARQUITETURA (Danilo 30/12): o computador e FERRAMENTA que o Zeus
     acessa como agente; o Zeus nao existe dentro dele. Cerebro,
