@@ -2592,7 +2592,8 @@ def _sem_oferta_conceitual(texto, pergunta=""):
     # pergunta de trade): noticia tambem passa por aqui.
     t = _sanitizar_resposta_final(texto)
     t, _fontes_s = _extrair_fontes(t)
-    if not t or _pedido_noticia(pergunta):
+    _pesquisa = bool(_re.search(r"\b(pesquisa|pesquisar|compara|comparar|fonte|fontes|link|preco|melhor|vale a pena)\b", _sem_acento(pergunta))) or len(pergunta or "") > 180
+    if not t or (_pedido_noticia(pergunta) and not _pesquisa):
         return _reanexar_fontes(t, _fontes_s)
     frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", t) if f.strip()]
     limpas = []
@@ -6048,7 +6049,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste4-url117"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6312,8 +6313,9 @@ def _entender_proc_impl(*args, **kwargs):
                 r["metricas_procedimento"] = _proc_metricas()
     except Exception:
         pass
+    if isinstance(r, dict):
+        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste4-url117"
     if isinstance(r, dict) and r.get("resposta"):
-        r = dict(r)
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
         r = dict(r)
