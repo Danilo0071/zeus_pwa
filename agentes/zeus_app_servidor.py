@@ -1575,6 +1575,41 @@ def _resposta_conceitual_direta(texto):
                                  ("%g" % infl).replace(".", ","),
                                  ("%.1f" % real).replace(".", ",")),
                       acao="calculadora")
+    # 49: sedativo + alcool e seguranca, nao conversa livre com
+    # historico (repetiu El Nino da 47 no caminho LLM). Direto.
+    if (_re.search(r"\b(remedio|medicamento|sedativo|calmante|"
+                   r"tarja preta|clonazepam|zolpidem|diazepam|"
+                   r"rivotril|lexotan)\b", n)
+            and _re.search(r"\b(dormir|sono|sedativo|calmante|ansiedade|"
+                           r"clonazepam|zolpidem|diazepam|rivotril|"
+                           r"lexotan|tarja preta)\b", n)
+            and _re.search(r"\b(alcool|cerveja|vinho|copo|dose|"
+                           r"bebida|whisky|vodka|cachaca)\b", n)):
+        return _r("Nao deve, Danilo, nem um copo so. Remedio pra "
+                  "dormir ou calmante somado com alcool aumenta "
+                  "muito a sedacao e pode derrubar a respiracao e "
+                  "a coordenacao, com risco de queda e acidente. "
+                  "Segue a prescricao e a bula e fala com o medico "
+                  "ou farmaceutico antes de qualquer mistura. "
+                  "Sonolencia extrema, respiracao lenta ou nao "
+                  "acordar direito e emergencia: 192.")
+    # 58: backup 3-2-1 e conceito, nunca conta 3-2-1 = 0.
+    if "backup" in n and _re.search(
+            r"\b3\s*[-/ ]\s*2\s*[-/ ]\s*1\b|tres dois um|regra", n):
+        return _r("Backup 3-2-1, Danilo: 3 copias dos dados, em "
+                  "2 midias ou tipos de armazenamento diferentes, "
+                  "com 1 copia fora do local principal. Assim, se "
+                  "um aparelho quebrar, for roubado ou pegar "
+                  "ransomware, ainda sobra copia boa pra restaurar.")
+    # 43: minimo do cartao, conceito direto sem oferta de mercado.
+    if "minimo" in n and "cartao" in n:
+        return _r("Porque o que sobra depois de pagar so o minimo "
+                  "entra no credito rotativo, Danilo, com juros "
+                  "dos mais altos que existem. No mes seguinte os "
+                  "juros incidem sobre um saldo maior, que ja "
+                  "inclui os juros anteriores, e a divida cresce "
+                  "mesmo sem gastar mais nada. E juro sobre juro: "
+                  "a bola de neve.")
     return None
 
 
@@ -2389,13 +2424,39 @@ def _estilo_zeus(texto, pergunta=""):
     # Conceitual/geral nunca ganha opiniao/oferta de mercado emendada:
     # amigo so quando a pergunta e pedido de noticia de verdade.
     if not _pedido_noticia(pergunta):
-        return _humanizar_texto(t[:900])
+        return _sem_oferta_conceitual(_humanizar_texto(t[:900]), pergunta)
     if not tema or len(fato) < 90:
         return _humanizar_texto(fato)  # simples: direto, curto, natural
     recontado = _recontar_llm(fato, fonte)
     if recontado:
         return _humanizar_texto(recontado)
     return _humanizar_texto(_contar_como_amigo(fato, tema, fonte))
+
+def _sem_oferta_conceitual(texto, pergunta=""):
+    """Conceitual/geral nunca ganha oferta/opiniao de mercado
+    emendada (38/43, 30/12 noite): o LLM, guiado pela persona de
+    noticia, fechava com 'quer que eu fique de olho... mercado/
+    trade'. Pedido de noticia de verdade mantem o gancho."""
+    import re as _re
+    t = (texto or "").strip()
+    if not t or _pedido_noticia(pergunta):
+        return t
+    frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", t) if f.strip()]
+    limpas = []
+    for f in frases:
+        n = _sem_acento(f)
+        if _re.search(r"quer que eu (fique de olho|acompanhe)|"
+                      r"fique de olho nisso|acompanhe e te avise|"
+                      r"viu o que rolou", n):
+            continue
+        if _re.search(r"\b(na minha leitura|pra mim o que importa|"
+                      r"pra mim o recado|pra mim vale)\b", n) and \
+                _re.search(r"\b(mercado|trade|dolar|juros|bolsa|"
+                           r"bitcoin|cripto|liquidez)\b", n):
+            continue
+        limpas.append(f)
+    return " ".join(limpas).strip() or t
+
 
 def _chave_conversa(texto):
     import re as _re, unicodedata as _ud
@@ -3463,7 +3524,7 @@ def _conhecimento_geral(t):
         return True
     if _re.search(r"\b(hoje|agora|noticia|noticias|preco|cotacao|quanto custa|ultimas|amanha)\b",n):
         return False
-    return bool(_re.search(r"\b(como funciona|como e que funciona|o que e|o que significa|por que|porque|qual a diferenca|diferenca entre|qual o maior|qual a maior|como se faz|pra que serve|para que serve|quais sao|quais sinais|sinais podem|antibiotico|apneia)\b",n))
+    return bool(_re.search(r"\b(como funciona|como e que funciona|o que e|o que significa|por que|porque|qual a diferenca|diferenca entre|qual o maior|qual a maior|como se faz|pra que serve|para que serve|quais sao|quais sinais|sinais podem|antibiotico|apneia|posso misturar|o que sao|backup|significa|quer dizer)\b",n))
 
 
 def interpretar_sentido(texto, contexto=None):
@@ -4184,7 +4245,10 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
         return "", "timeout"
     ctx = interp.get("_ctx") if isinstance(interp.get("_ctx"), dict) else {}
     hist = []
-    for x in (ctx.get("ultimas") or [])[-6:]:
+    # Conceitual standalone nao leva historico: a resposta anterior
+    # (El Nino da 47) vazava pra pergunta seguinte (49) no LLM.
+    _ultimas_hist = [] if _conhecimento_geral(t) else (ctx.get("ultimas") or [])
+    for x in _ultimas_hist[-6:]:
         if not isinstance(x, dict):
             continue
         txt = str(x.get("texto") or "").strip()
@@ -4247,7 +4311,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
                     break
         except Exception:
             pass
-    texto = (_humanizar_texto(bruto_limpo) or bruto_limpo.strip())[:1800]
+    texto = _sem_oferta_conceitual((_humanizar_texto(bruto_limpo) or bruto_limpo.strip())[:1800], t)
     # v102: cita fonte apenas quando houve busca web.
     if not web:
         import re as _re
@@ -4866,11 +4930,19 @@ def _pedido_novo(owner="", conversa_id="", texto=None):
     return pid
 
 
-def _pedido_concluir(pid, resultado):
+def _pedido_concluir(pid, resultado, texto=None):
+    """So conclui se o texto confere com o hash do pedido: resultado
+    de outro pedido/turno/texto e descartado, nunca entregue."""
     with _PEDIDOS_GATE:
         item = _PEDIDOS.get(pid)
-        if item is not None and item.get("estado") == "pendente":
-            item.update(estado="completo", resultado=resultado, ts=time.time())
+        if item is None or item.get("estado") != "pendente":
+            return False
+        if texto is not None and item.get("texto_hash") not in (
+                None, _chave_conversa(texto)[0]):
+            item.update(estado="descartado", ts=time.time())
+            return False
+        item.update(estado="completo", resultado=resultado, ts=time.time())
+        return True
 
 
 def _pedido_do_dono(pid, owner="", conversa=""):
@@ -4893,6 +4965,7 @@ def _pedido_do_dono(pid, owner="", conversa=""):
         if estado == "completo":
             _r = dict(item.get("resultado") or {})
             _r["pedido"] = pid; _r["turno"] = conv_item
+            _r["texto_hash"] = item.get("texto_hash")
             return "completed", _r
         if estado == "pendente":
             return "pending", None
@@ -5046,7 +5119,8 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
             r = dict(_res_ex); r["final"] = True; r["pedido"] = _pid_ex
             return r
         return {"resposta": FRASE_ACK, "acao": "aguardando",
-                "fonte": "ack", "final": False, "pedido": _pid_ex}
+                "fonte": "ack", "final": False, "pedido": _pid_ex,
+                "texto_hash": _chave_conversa(texto)[0]}
     pid = _pedido_novo(owner=owner, conversa_id=conversa_id, texto=texto)
     caixa = {}
 
@@ -5064,7 +5138,7 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
                                         + str(e)[:120]
                                         + " Pode pedir de novo."),
                           "acao": "erro_conversa", "fonte": "erro"}
-        _pedido_concluir(pid, caixa.get("r"))
+        _pedido_concluir(pid, caixa.get("r"), texto=texto)
 
     th = threading.Thread(target=_rodar, daemon=True, name="zeus-conversa")
     th.start()
@@ -5072,9 +5146,13 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     if not th.is_alive() and caixa.get("r"):
         r = dict(caixa["r"])
         r["final"] = True
+        r["pedido"] = pid
+        r["turno"] = conversa_id
+        r["texto_hash"] = _chave_conversa(texto)[0]
         return r
     return {"resposta": FRASE_ACK, "acao": "aguardando", "fonte": "ack",
-            "final": False, "pedido": pid}
+            "final": False, "pedido": pid,
+            "texto_hash": _chave_conversa(texto)[0]}
 
 
 def _calculadora_acao(texto):
@@ -5168,13 +5246,13 @@ def conversar(texto):
     if salvo and salvo.get("resposta"):
         return {"resposta": _estilo_zeus(salvo["resposta"], t), "fonte": "memoria", "aprendeu": False}
     resposta, erro_llm = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
-    resposta = _humanizar_texto(resposta)
+    resposta = _sem_oferta_conceitual(_humanizar_texto(resposta), t)
     fonte = "llm"
     if not resposta:
         web, erro_web = _buscar_web_diag(t)
         if web:
             resumo, _e2 = _llm_diag(_PERSONA_ZEUS + "\nResponda a pergunta do Danilo com suas palavras usando so estes fatos da busca, sem copiar snippet:\nPergunta: " + t + "\nFatos: " + str(web)[:1500])
-            resposta = _humanizar_texto(resumo) or ""
+            resposta = _sem_oferta_conceitual(_humanizar_texto(resumo) or "", t)
             fonte = "web_resumida"
         if not resposta:
             detalhe = "; ".join(x for x in (erro_web, erro_llm) if x)
@@ -5759,6 +5837,9 @@ def _entender_proc_impl(*args, **kwargs):
                 r["metricas_procedimento"] = _proc_metricas()
     except Exception:
         pass
+    if isinstance(r, dict) and r.get("resposta"):
+        r = dict(r)
+        r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     return r
 def entender_e_executar(*args, **kwargs):
     # Telemetria por pedido (Danilo 30/12 22:42): envio/ack/primeira

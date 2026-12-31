@@ -1562,11 +1562,38 @@
     }
     return out.join(' ');
   }
+  /* Calculadora SO em pedido de conta explicito (30/12 noite, 19/58):
+     pergunta conceitual com numero/%/3-2-1 no meio NUNCA vira conta.
+     O gate antigo aceitava qualquer % ou operador na frase: "70% de
+     chance de chuva significa chover 70% do dia?" virava 70% de 70%
+     = 0,49 aqui no cliente, antes do servidor conceitual responder;
+     "o que e backup 3-2-1?" virava 3-2-1 = 0. Conta explicita =
+     verbo de conta, funcao matematica nomeada, ou a frase inteira e
+     a expressao (digitos/operadores ou numero por extenso). */
+  function ehContaExplicita(raw){
+    var n=semAcento(raw).replace(/\?+$/,'').trim()
+      .replace(/^(zeus[, ]+|pra mim[, ]+|me (diz|diga|fala|fale)[, ]+)/,'');
+    if(!n)return false;
+    var funcao=/\b(raiz( quadrada)?|elevado a|potencia de|fatorial|seno|cosseno|tangente|logaritmo)\b/.test(n);
+    var verbo=/^(calcula|calcule|calcular|conta|faz a conta|faca a conta|resolve|resolva|resultado de|quanto (e|da|fica|seria))\b/.test(n)
+      ||/\b(calcula|calcule) (ai|pra mim|isso)\b/.test(n);
+    if(verbo||funcao)return true;
+    /* conceitual: pergunta sobre significado/conceito/seguranca com
+       numero dentro nao e conta, mesmo com % ou hifen entre numeros */
+    if(/\b(significa|quer dizer|o que e|o que sao|por que|porque|como funciona|pra que serve|para que serve|posso|pode|devo|protege|backup|chance|probabilidade|previsao|chuva|chover|remedio|alcool|dormir|colchao|cartao|salario|inflacao|apneia|gripe|antibiotico|diferenca entre|quais sao|quais sinais)\b/.test(n))
+      return false;
+    /* frase inteira = expressao: so digitos, operadores, % de, parenteses */
+    if(/^[\d\s.,+\-*/x^÷()%]+(de\s+[\d\s.,]+)?$/.test(n)&&/\d/.test(n)
+       &&/[-+*/x^÷%]/.test(n))return true;
+    /* numero por extenso: a frase inteira e a conta falada */
+    var palavrasConta=/^(um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|duzentas|trezentos|trezentas|quatrocentos|quatrocentas|quinhentos|quinhentas|seiscentos|seiscentas|setecentos|setecentas|oitocentos|oitocentas|novecentos|novecentas|mil|e|mais|menos|vezes|dividido|por|cento|de|raiz|quadrada)(\s+(um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|duzentas|trezentos|trezentas|quatrocentos|quatrocentas|quinhentos|quinhentas|seiscentos|seiscentas|setecentos|setecentas|oitocentos|oitocentas|novecentos|novecentas|mil|e|mais|menos|vezes|dividido|por|cento|de|raiz|quadrada))*$/;
+    if(palavrasConta.test(n)&&/\b(mais|menos|vezes|dividido|por cento|raiz)\b/.test(n))return true;
+    return false;
+  }
+  window.__zeusFixEhContaExplicita=ehContaExplicita;
   function calcular(raw){
+    if(!ehContaExplicita(raw))return null;
     var t=' '+semAcento(raw)+' ';
-    if(!/calcul|conta|quanto (e|da|fica)|raiz|elevado|potencia|fatorial|seno|cosseno|tangente|logaritmo|\blog\b|\bln\b|por ?cento|%|\d\s*(dividido por|vezes|mais|menos)\s*\d|[\d)]\s*[-+*/x^÷]\s*[(]?\s*\d/.test(t)
-       &&!/^(um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil)\b.*\b(mais|menos|vezes|dividido)\b/.test(t.trim()))
-      return null;
     t=numerosPorExtenso(t.replace(/por ?cento de/g,' pctde ').replace(/por ?cento/g,' % '))
        .replace(/(\d),(\d)/g,'$1.$2')
        .replace(/raiz quadrada de/g,' sqrt ').replace(/raiz de/g,' sqrt ')
@@ -1663,7 +1690,7 @@
         fetch(url()+'/conversa/descartar?id='+encodeURIComponent(pid),{headers:h,signal:(typeof AbortController!=='undefined')?AbortSignal.timeout?AbortSignal.timeout(3000):undefined:undefined});}catch(e){}
     });
   }
-  function esperarPedido(pid,texto,estado,entregar,desistir,turno){
+  function esperarPedido(pid,texto,estado,entregar,desistir,turno,textoHash){
     var st=(estado&&typeof estado==='object')?estado:{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:''};
     function restante(){return (st.tetoMs||PEDIDO_TETO_MS)-(Date.now()-st.inicio);}
     function sair(outcome){
@@ -1699,15 +1726,15 @@
         fecharCorrida();
         if(d&&d.reparear){sair('reparear');seguro('pronto-403',function(){reparearUmaVez();});return;}
         if(d&&d.request_state)st.request_state=d.request_state;
-        if(d&&d.final&&d.resposta){if(d.pedido!==pid||(d.turno&&turno&&d.turno!==turno)){telemetria('pedido_atrasado_descartado');esperarPedido(pid,texto,st,entregar,desistir,turno);return;}entregar(d);return;}
+        if(d&&d.final&&d.resposta){if(d.pedido!==pid||(d.turno&&turno&&d.turno!==turno)||(textoHash&&d.texto_hash&&d.texto_hash!==textoHash)){telemetria('pedido_atrasado_descartado');esperarPedido(pid,texto,st,entregar,desistir,turno,textoHash);return;}entregar(d);return;}
         st.ultimoFalha=d?'':'';
         if(d&&(d.request_state==='expired'||d.request_state==='unknown'||d.request_state==='discarded')){sair('request_closed');return;}
-        esperarPedido(pid,texto,st,entregar,desistir,turno);
+        esperarPedido(pid,texto,st,entregar,desistir,turno,textoHash);
       },function(e){
         fecharCorrida();
         if(prazoEstourado||(e&&e.name==='AbortError'))st.ultimoFalha='timeout';
         else st.ultimoFalha='transport_error';
-        esperarPedido(pid,texto,st,entregar,desistir,turno);
+        esperarPedido(pid,texto,st,entregar,desistir,turno,textoHash);
       });
     },Math.min(PEDIDO_INTERVALO_MS,Math.max(0,restante())));
   }
@@ -2250,7 +2277,7 @@
           telemetria('voz_ack_pedido');
           bolha('zeus',r.resposta||'Ja te respondo.');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
-          esperarPedido(r.pedido,texto,{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:'',tetoMs:_local?12000:65000},entregar,desistir,r._turno);
+          esperarPedido(r.pedido,texto,{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:'',tetoMs:_local?12000:65000},entregar,desistir,r._turno,r.texto_hash);
         }else if(r&&(r.erroSemToken||r.erro403)){
           limparRespondidaSe(texto);
           telemetria(r.erro403?'conversa_403':'conversa_sem_token_final');
