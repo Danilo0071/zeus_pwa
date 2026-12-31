@@ -6637,23 +6637,23 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V149 = "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
+VERSAO_SERVIDOR_V150 = "2026-12-31-atlas-iris-v150-rota-unica-deploy"
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
 except Exception:
     _ARQUIVO_SERVIDOR_SHA = "sem-hash"
 _SERVIDOR_INICIADO_EM = time.time()
-def prova_servidor_v149():
-    return {"versao_servidor": VERSAO_SERVIDOR_V149,
+def prova_servidor_v150():
+    return {"versao_servidor": VERSAO_SERVIDOR_V150,
              "arquivo_sha256_16": _ARQUIVO_SERVIDOR_SHA,
              "pid": os.getpid(),
              "iniciado_em": int(_SERVIDOR_INICIADO_EM),
              "rota_direta": "/conversa-direta"}
-def _rota_direta_v149(texto, contexto=None, spotify_comando=None, interaction_id=None):
+def _rota_direta_v150(texto, contexto=None, spotify_comando=None, interaction_id=None):
     """Rota direta v149: codigo/pesquisa sem cair em wrapper velho,
     cache, ficha ou LLM generico. Log prova qual codigo respondeu."""
-    print("[zeus-app v149] rota direta marcador=%s sha=%s pid=%s chars=%d" % (
-        VERSAO_SERVIDOR_V149, _ARQUIVO_SERVIDOR_SHA, os.getpid(),
+    print("[zeus-app v150] rota direta marcador=%s sha=%s pid=%s chars=%d" % (
+        VERSAO_SERVIDOR_V150, _ARQUIVO_SERVIDOR_SHA, os.getpid(),
         len(str(texto or ""))), flush=True)
     r = None
     try:
@@ -6667,7 +6667,7 @@ def _rota_direta_v149(texto, contexto=None, spotify_comando=None, interaction_id
                 r = {"resposta": "Entendi o pedido de codigo, Danilo, mas nao consegui gerar e rodar a prova aqui agora. Nao vou trocar por busca nem inventar saida.",
                       "acao": "codigo_erro_servidor", "aprendeu": False}
     except Exception as _e:
-        print("[zeus-app v149] rota direta codigo erro=%r" % (_e,), flush=True)
+        print("[zeus-app v150] rota direta codigo erro=%r" % (_e,), flush=True)
         r = {"resposta": "Entendi o pedido de codigo, Danilo, mas a sandbox falhou no servidor agora. Nao vou inventar saida.",
               "acao": "codigo_erro_servidor", "aprendeu": False}
     if r is None and _pedido_pesquisa_longo(texto):
@@ -6680,16 +6680,16 @@ def _rota_direta_v149(texto, contexto=None, spotify_comando=None, interaction_id
                           "\nRecomendacao: para casa terrea, vale mais o menor preco confirmado nas fontes acima.")
                 r["resposta"] = _resp
         except Exception as _e:
-            print("[zeus-app v149] rota direta pesquisa erro=%r" % (_e,), flush=True)
+            print("[zeus-app v150] rota direta pesquisa erro=%r" % (_e,), flush=True)
             r = None
     if r is None:
-        r = entender_e_executar(texto, contexto, spotify_comando,
+        r = _entender_proc_impl(texto, contexto, spotify_comando,
                                 interaction_id=interaction_id)
     r = dict(r or {})
-    r.update(prova_servidor_v149())
-    r["rota"] = "direta-v149"
-    print("[zeus-app v149] rota direta respondeu acao=%s marcador=%s" % (
-        r.get("acao"), VERSAO_SERVIDOR_V149), flush=True)
+    r.update(prova_servidor_v150())
+    r["rota"] = "direta-v150"
+    print("[zeus-app v150] rota direta respondeu acao=%s marcador=%s" % (
+        r.get("acao"), VERSAO_SERVIDOR_V150), flush=True)
     return r
 
 
@@ -6807,7 +6807,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, **prova_servidor_v149()})
+                                   "versao_entendimento": _ZE_VERSAO, **prova_servidor_v150()})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6956,7 +6956,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     pass  # barge-in: Danilo interrompeu, nao e erro
                 return
             if self.path == "/conversa-direta":
-                resp = _rota_direta_v149(dados.get("texto", ""),
+                resp = _rota_direta_v150(dados.get("texto", ""),
                                          self._contexto(dados), _spotify_req,
                                          interaction_id=iid)
                 if isinstance(resp, dict) and "interaction_id" not in resp:
@@ -7011,7 +7011,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
     srv = ThreadingHTTPServer(("0.0.0.0", porta), H)
     threading.Thread(target=_rodadas_loop, daemon=True, name="zeus-rodadas-internas").start()
     threading.Thread(target=srv.serve_forever, daemon=True, name="zeus-app").start()
-    print("[zeus-app v149] servidor vivo marcador=%s sha=%s pid=%s rota=/conversa-direta" % (VERSAO_SERVIDOR_V149, _ARQUIVO_SERVIDOR_SHA, os.getpid()), flush=True)
+    print("[zeus-app v150] servidor vivo marcador=%s sha=%s pid=%s rota=/conversa-direta" % (VERSAO_SERVIDOR_V150, _ARQUIVO_SERVIDOR_SHA, os.getpid()), flush=True)
     return srv
 
 def ligar_persistencia_procedimentos(b2_baixar, b2_salvar):
@@ -7063,7 +7063,7 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
+            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v150-rota-unica-deploy"
             return _cod
     except Exception as _e_cod:
         # v147: rota codigo NUNCA cai em pesquisa (49 vazava Fontes
@@ -7079,7 +7079,7 @@ def _entender_proc_impl(*args, **kwargs):
         if _ic147(texto):
             return {"resposta": "Entendi o pedido de codigo, Danilo, mas a sandbox falhou aqui no servidor agora. Nao vou trocar por busca nem inventar saida; pede de novo em seguida que eu rodo.",
                     "acao": "codigo_erro_servidor", "aprendeu": False,
-                    "versao_servidor": "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"}
+                    "versao_servidor": "2026-12-31-atlas-iris-v150-rota-unica-deploy"}
     try:
         _saude_w = _saude_geral(texto)
         if _saude_w is not None:
@@ -7124,7 +7124,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-iris-v149-rota-direta-marcador-log",
+                        "versao_servidor": "2026-12-31-atlas-iris-v150-rota-unica-deploy",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -7137,7 +7137,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
+                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v150-rota-unica-deploy"
                 return _rp
     except Exception:
         pass
@@ -7170,7 +7170,7 @@ def _entender_proc_impl(*args, **kwargs):
                     _rp=dict(_rp); _rp["resposta"]=_r1
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v150-rota-unica-deploy"
             return _rp
         except Exception:
             pass
@@ -7180,7 +7180,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v150-rota-unica-deploy"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -7225,7 +7225,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v149-rota-direta-marcador-log"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v150-rota-unica-deploy"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
@@ -7260,9 +7260,14 @@ def entender_e_executar(*args, **kwargs):
         if _rc148 and _ic148(texto):
             r=_rc148(texto)
             print('rota codigo v149 forcada acao=%s'%((r or {}).get('acao'),),flush=True)
-        if not r or r.get('acao') not in ('codigo_sandbox',):
-            if r and _ic148(texto):
-                pass  # codigo sem gerador: nao cai em busca/computer
+        if _ic148(texto) and (not r or r.get('acao')!='codigo_sandbox'):
+            r={'resposta':'Entendi o pedido de codigo, Danilo, mas nao consegui gerar e rodar a prova no servidor agora. Nao vou trocar por busca nem inventar saida.','acao':'codigo_erro_servidor','aprendeu':False}
+            print('rota codigo v150 fail-closed sem sandbox',flush=True)
+        elif not r:
+            # v150: pesquisa longa tambem no wrapper unico (Streamlit,
+            # /conversa, /frases e rapido furavam a rota direta v149)
+            if _pedido_pesquisa_longo(texto):
+                r=_rota_direta_v150(texto,contexto,kwargs.get('spotify_comando'),interaction_id=iid)
             else:
                 r = _entender_proc_impl(*args, **kwargs)
     except Exception:
@@ -7299,4 +7304,6 @@ def entender_e_executar(*args, **kwargs):
                 r=dict(r); r["resposta"]=_resp147.strip() or 'Estou aqui, Danilo. Repete pra mim?'
     except Exception:
         pass
+    if isinstance(r,dict):
+        r=dict(r); r.update(prova_servidor_v150())
     return r
