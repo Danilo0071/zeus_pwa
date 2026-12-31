@@ -1,0 +1,22 @@
+{
+  "job_id": "ZC-20261231-180554-C6E4",
+  "criado_em": "2026-12-31T18:05:54-03:00",
+  "criado_ts": 1798751154.8133345,
+  "origem": "app",
+  "chat_id": "zeus_chat",
+  "tipo": "tarefa_navegador",
+  "pedido": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: Zeus, cria um validador de email em Python que aceita endereço bem formado e rejeita sem arroba, sem domínio e com espaço; testa vários casos válidos e inválidos, roda e me mostra a saída real de cada um.",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": {
+    "destino": "codespace",
+    "origem": "app",
+    "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+    "ferramenta": "navegador",
+    "consulta": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: Zeus, cria um validador de email em Python que aceita endereço bem formado e rejeita sem arroba, sem domínio e com espaço; testa vários casos válidos e inválidos, roda e me mostra a saída real de cada um."
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
