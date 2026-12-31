@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-104825-FFD2",
+  "criado_em": "2026-12-31T10:48:25-03:00",
+  "criado_ts": 1798724905.7601917,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida APRUSDT #7 1798724905",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, APRUSDT): STEP_TRAILING_TP — degrau 0 travado em +1.79 USDT líquidos (pnl líquido +1.8769, pico +3.3878, buffer entrega 0.1353)",
+  "dados": {
+    "simbolo": "APRUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +1.79 USDT líquidos (pnl líquido +1.8769, pico +3.3878, buffer entrega 0.1353)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.8768889492699996,
+    "preco_saida": 0.0227067,
+    "qtd": 11917.0,
+    "evento": "saida",
+    "ts": 1798724905,
+    "seq": 7
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
