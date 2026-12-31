@@ -1436,6 +1436,7 @@
   }
   window.__zeusFixNormalizarEntrada=normalizarEntrada;
   function aprenderCorrecao(texto){
+    if(typeof ehCodigo==='function'&&ehCodigo(texto))return null; /* v136 codigo vence aprendizado */
     var m=String(texto||'').match(/\bn[aã]o[, ]+(?:eu disse|é|e|era)\s+([a-zA-ZÀ-ÿ][\wÀ-ÿ-]*)/i)
       ||String(texto||'').match(/\bcorrige[: ]+([a-zA-ZÀ-ÿ][\wÀ-ÿ-]*)/i);
     if(!m||PALAVRAS_COMUNS[semAcento(m[1])])return null;
@@ -2079,7 +2080,7 @@
     liberarAudio(); desbloquearPlayer(); /* v52 comando do Danilo libera voz; sem depender de pointerdown capturado */
     bolha('me',texto);
     /* v62 Claudio: correcao vira vocabulario pessoal, nao executa o erro */
-    var aprendido=aprenderCorrecao(texto);
+    var aprendido=ehCodigo(texto)?null:aprenderCorrecao(texto); /* v136 */
     if(aprendido&&/\bnao\b.*\b(eu disse|e|era)\b|\bcorrige\b/i.test(semAcento(texto))){
       var respAprendi='Aprendi: '+aprendido+'. Da proxima vez entendo assim, sem voce repetir.';
       bolha('zeus',respAprendi); falarJarvis(respAprendi); status('te esperando'); return;
