@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-050804-5A77",
+  "criado_em": "2026-12-31T05:08:04-03:00",
+  "criado_ts": 1798704484.1577601,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida BANKUSDT #70 1798704484",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, BANKUSDT): STEP_TRAILING_TP — degrau 2 travado em +6.12 USDT líquidos (pnl líquido +4.3662, pico +6.9013, buffer entrega 0.0605)",
+  "dados": {
+    "simbolo": "BANKUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 2 travado em +6.12 USDT líquidos (pnl líquido +4.3662, pico +6.9013, buffer entrega 0.0605)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 4.366243895,
+    "preco_saida": 0.01515,
+    "qtd": 7993.0,
+    "evento": "saida",
+    "ts": 1798704484,
+    "seq": 70
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
