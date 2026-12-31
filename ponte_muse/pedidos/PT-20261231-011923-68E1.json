@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-011923-68E1",
+  "criado_em": "2026-12-31T01:19:23-03:00",
+  "criado_ts": 1798690763.374035,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega RIVERUSDT #2 1798690763",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, RIVERUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "RIVERUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 6.280637,
+    "trava_stop_usdt": 5.075464,
+    "pnl_marcado_liquido_posicao_usdt": 4.928081882933,
+    "buffer_entrega_usdt": 0.119931,
+    "devolucao_pico_usdt": 1.352555,
+    "divergencia_trava_usdt": -0.147382,
+    "degrau": 1,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798690763,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
