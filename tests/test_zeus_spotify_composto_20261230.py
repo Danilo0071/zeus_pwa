@@ -191,3 +191,92 @@ def test_voz_chunk_abort_luciana_status():
     # plano confirma falando
     assert "if(r&&r.falar)" in JS and "vigiaGlobalTxt=resp" in JS
     assert "VERSAO_FIX='115'" in LOADER
+
+
+def test_caminho_cliente_servidor_bot_plano():
+    """v116: frase como o cliente manda (com ' no Spotify' no fim)
+    -> executar_comando do servidor -> _tg_spotify_comando do bot
+    (injetado em iniciar). Antes caia na ajuda generica porque o
+    despachante do bot nao conhecia plano_curtidas/buscar."""
+    bot_src = (RAIZ / "bot_telegram_loop.py").read_text() \
+        if (RAIZ / "bot_telegram_loop.py").exists() else None
+    if bot_src is None:
+        import pathlib as _pl
+        bot_src = _pl.Path(__file__).resolve().parents[1].joinpath(
+            "bot_telegram_loop.py").read_text()
+    assert 'iniciar(_tg_spotify_comando)' in bot_src
+    tocadas = {}
+
+    class FakeSp:
+        def search(self, q, limit=5, type="track"):
+            if type == "artist":
+                return {"artists": {"items": [
+                    {"id": "art1", "name": q.title()}]}}
+            return {"tracks": {"items": [
+                {"uri": "spotify:track:faixa1", "name": "Tal",
+                 "artists": [{"name": "Eduardo Costa"}]}]}}
+
+        def artist_top_tracks(self, aid, country="BR"):
+            return {"tracks": [
+                {"uri": "spotify:track:top%d" % i, "name": "Top %d" % i,
+                 "artists": [{"name": "Artista"}]} for i in range(10)]}
+
+        def current_user_saved_tracks(self, limit=50, offset=0):
+            return {"items": [
+                {"track": {"uri": "spotify:track:curtida%d" % i}}
+                for i in range(3)], "next": None}
+
+        def devices(self):
+            return {"devices": [{"id": "tv", "is_active": True}]}
+
+        def start_playback(self, device_id=None, uris=None):
+            tocadas["uris"] = list(uris or [])
+
+    ns = {
+        "_tg_spotify_cliente": lambda: FakeSp(),
+        "_tg_spotify_normalizar": lambda n: (n or "").lower().strip(),
+        "_tg_spotify_dispositivo": lambda sp: "tv",
+        "_tg_spotify_tentar": lambda fn, *a, **k: fn(*a, **k),
+        "_tg_spotify_sem_escopo": lambda e: False,
+        "_tg_spotify_erro": lambda e: "erro %s" % e,
+        "_TG_SPOTIFY_SEM_CREDENCIAL": "sem credencial",
+        "_TG_SPOTIFY_SEM_ESCOPO_PRIVADO": "sem escopo",
+        "_tg_spotify_dividir_titulo_artista": lambda t: (t, None),
+        "_tg_spotify_escolher_faixa": lambda termo, itens: (itens[0], itens[:3]),
+        "_tg_spotify_pergunta_faixa": lambda termo, top: "qual?",
+        "re": __import__("re"),
+    }
+    bloco = _extrair(bot_src, "def _tg_spotify_curtidas_uris",
+                     "# -- Pedido duplo de Spotify")
+    exec(bloco, ns)
+    despachante = ns["_tg_spotify_comando"]
+    # servidor: executar_comando inteiro com o despachante do bot
+    z = _servidor()
+    ns_srv = dict(z)
+    bloco_srv = _extrair(SERV, "def executar_comando",
+                         "# v64: DonatoNeural")
+    ns_srv.update({"json": json, "datetime": __import__("datetime").datetime,
+                   "_identidade_acao": lambda t: None,
+                   "_ambiguidade_acao": lambda t: None,
+                   "github_acao": lambda t: None,
+                   "google_acao": lambda t: None,
+                   "tiktok_acao": lambda t: None,
+                   "discord_acao": lambda t: None,
+                   "slack_enviar": lambda t: None,
+                   "status_conectores": lambda: []})
+    exec(bloco_srv, ns_srv)
+    frase_cliente = ("coloca as cinco melhores do Roberto Carlos e "
+                     "depois volta pras músicas curtidas no Spotify")
+    r = ns_srv["executar_comando"](frase_cliente, despachante,
+                                   _so_spotify=True)
+    assert r["acao"] == "spotify_plano_curtidas", r
+    assert "Não entendi" not in r["resposta"], r
+    assert r["resposta"].startswith("🎵"), r
+    assert tocadas["uris"][:5] == ["spotify:track:top%d" % i
+                                    for i in range(5)]
+    assert tocadas["uris"][5:] == ["spotify:track:curtida%d" % i
+                                    for i in range(3)]
+    # buscar tambem chega no bot sem tocar
+    tocadas.clear()
+    r2 = despachante("buscar", "tal eduardo costa")
+    assert "Achei no Spotify" in r2 and "uris" not in tocadas
