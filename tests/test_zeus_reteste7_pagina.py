@@ -22,7 +22,7 @@ PAGINA = ("O servico funciona com limite de R$ 500 por transacao e protecao em c
  "A materia principal de economia traz o numero da inflacao e a decisao sobre juros. "
  "Trabalhar de casa aumenta foco para tarefas longas, mas o escritorio ajuda na colaboracao diaria.")
 z._buscar_rank = lambda t: [{"titulo": "Manchete curta - Veiculo", "fonte": "Veiculo",
-                             "trecho": "Manchete curta", "url": "https://news.google.com/rss/articles/x"}]
+                             "trecho": "Manchete curta", "url": "https://exemplo.com/materia"}]
 z._texto_pagina = lambda url: (PAGINA, "https://exemplo.com/materia")
 z._llm_diag = lambda *a, **k: ("Nao posso abrir pagina de loja nem navegar por voce.", "recusa")
 
@@ -30,7 +30,7 @@ for frase in FRASES:
     r = z._pesquisa_agente(frase)["resposta"]
     assert "Pelo que as fontes trazem" in r, r
     assert "Manchete curta" not in r.split("Fontes:")[0].replace("Manchete curta - Veiculo", ""), r
-    assert "https://news.google.com/rss/articles/x" in r, r
+    assert "https://exemplo.com/materia" in r, r
     assert "nao posso abrir" not in z._sem_acento(r), r
     assert "quer que eu" not in z._sem_acento(r), r
 
@@ -46,7 +46,7 @@ assert "899,90" in r13 and "Minas Gerais" in r13 and "4,7" in r13, r13
 z._texto_pagina = lambda url: ("", "login_captcha")
 r13b = z._pesquisa_agente(FRASES[4])["resposta"]
 assert "login/captcha" in r13b, r13b
-assert pathlib.Path("zeus-v35.html").read_text().count("VERSAO_FIX='120'") == 1
-assert "v=120&cb=" in pathlib.Path("app.py").read_text()
-assert "reteste7-pagina120" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
+assert pathlib.Path("zeus-v35.html").read_text().count("VERSAO_FIX='121'") == 1
+assert "v=121&cb=" in pathlib.Path("app.py").read_text()
+assert "reteste8-jsconta121" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
 print("reteste7 pagina OK", len(FRASES), "frases")
