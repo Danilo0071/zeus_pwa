@@ -1,0 +1,124 @@
+{
+  "job_id": "PT-20261231-172309-7595",
+  "criado_em": "2026-12-31T17:23:09-03:00",
+  "criado_ts": 1798748589.3535104,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada JSTUSDT BUY score+2 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +2 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +1.26% | 2 cruz./24h | ATR 0.472% | vol x4.33): RSI15m=55.7, ATR15m=0.472%, momentum 2h=0.857%, tendência 1h=baixa, funding=-0.017829%.\nPlano: stop 1.20%, alvo 2.40% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance JSTUSDT: preço=0.1765300 | var24h=-5.604% | máx24h=0.1877600 | mín24h=0.1726300 | vol24h=1819401245 | Mark=0.17687673 | FundingRate=-0.0175%\nLeque atual: WLFIUSDT + JSTUSDT + VVVUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): JSTUSDT LONG (+2/4, RSI 55.7, ATR 0.472%) | VVVUSDT SHORT (-2/4, RSI 43.2, ATR 0.773%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): BUY +5.5753 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1282 vol 0.86x funding +0.0050% RRliq 3.19x (vaga trocada de SHELLUSDT)); SELL +2.0231 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02292 vol 2.12x funding +0.0050% RRliq 3.14x); SELL +2.0759 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 35.244 vol 1.51x funding +0.0050% RRliq 2.10x)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.4099 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00731 vol 1.27x funding +0.0050% RRliq 3.37x); SELL -4.4203 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02593 vol 4.73x funding +0.0050% RRliq 2.43x); BUY -3.4243 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.712 vol 1.01x funding +0.0058% RRliq 1.85x (vaga trocada de JSTUSDT))\nHistórico BUY: 33 trades, acerto 48%, média -0.1275 USDT\nPreço atual do JSTUSDT: 0.17652 | Saldo Demo: 4739.39 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "JSTUSDT",
+    "lado": "BUY",
+    "score": 2,
+    "score_ajustado": 2,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": -1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 1.2565,
+    "limiar_cruz_24h": 2,
+    "limiar_atr_pct": 0.472,
+    "limiar_vol_x": 4.33,
+    "rsi": 55.7,
+    "atr_pct": 0.472,
+    "mom_2h_pct": 0.857,
+    "tendencia_1h": "baixa",
+    "funding_pct": -0.017829,
+    "ema200_1h": 0.1743,
+    "cruz_ema200": 2,
+    "vol_ratio": 4.33,
+    "stop_pct": 1.2,
+    "tp_alvo_pct": 2.4,
+    "custo_rt_pct": 0.1,
+    "preco": 0.17652,
+    "saldo_usdt": 4739.39499843,
+    "capital_disp": 4739.39499843,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "WLFIUSDT",
+      "JSTUSDT",
+      "VVVUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "WLFIUSDT",
+          "motivo": "WLFI SELL zona0,0062874-0,0063126 stop1,55 tp3,27 margem5 vol_min0,85",
+          "decidido_ts": 1798736216,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "JSTUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 0.17413 vol 0.96x funding +0.0050% RRliq 2.75x); troca vaga mais fraca AVAXUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798729457,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "VVVUSDT",
+          "motivo": "VVV SELL score-4 zona35,230398-35,371602 vol2,01 RRliq2,10 stop2 tp4,5",
+          "decidido_ts": 1798731344,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "WLFIUSDT",
+        "JSTUSDT",
+        "VVVUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "",
+    "vigia_opiniao": {
+      "simbolo": "JSTUSDT",
+      "lado": "BUY",
+      "padrao": "nenhum",
+      "vela": null,
+      "direcao": null,
+      "tem_sinal": false,
+      "score_tecnico": 2,
+      "resumo": "RSI15m 55.8; 15m alta / 1h baixa / 4h lateral; EMA200 1h acima (+1.26%, 2 cruz./24h); suporte 0.1725 (+2.3%); resistência 0.1879 (+6.45%).",
+      "origem": "vigia",
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): JSTUSDT LONG (+2/4, RSI 55.7, ATR 0.472%) | VVVUSDT SHORT (-2/4, RSI 43.2, ATR 0.773%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +5.5753 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1282 vol 0.86x funding +0.0050% RRliq 3.19x (vaga trocada de SHELLUSDT)); SELL +2.0231 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02292 vol 2.12x funding +0.0050% RRliq 3.14x); SELL +2.0759 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 35.244 vol 1.51x funding +0.0050% RRliq 2.10x)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.4099 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00731 vol 1.27x funding +0.0050% RRliq 3.37x); SELL -4.4203 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02593 vol 4.73x funding +0.0050% RRliq 2.43x); BUY -3.4243 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 5.712 vol 1.01x funding +0.0058% RRliq 1.85x (vaga trocada de JSTUSDT))\nHistórico BUY: 33 trades, acerto 48%, média -0.1275 USDT",
+    "dados_mercado": "Binance JSTUSDT: preço=0.1765300 | var24h=-5.604% | máx24h=0.1877600 | mín24h=0.1726300 | vol24h=1819401245 | Mark=0.17687673 | FundingRate=-0.0175%"
+  },
+  "chave_decisao": "entrada:JSTUSDT:BUY:score+2:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
