@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-132241-DF32",
+  "criado_em": "2026-12-31T13:22:41-03:00",
+  "criado_ts": 1798734161.2900848,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida VVVUSDT #3 1798734161",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, VVVUSDT): STEP_TRAILING_TP — degrau 0 travado em +2.00 USDT líquidos (pnl líquido +2.0436, pico +4.2750, buffer entrega 0.1252)",
+  "dados": {
+    "simbolo": "VVVUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +2.00 USDT líquidos (pnl líquido +2.0436, pico +4.2750, buffer entrega 0.1252)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.043599632,
+    "preco_saida": 34.932,
+    "qtd": 7.17,
+    "evento": "saida",
+    "ts": 1798734161,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
