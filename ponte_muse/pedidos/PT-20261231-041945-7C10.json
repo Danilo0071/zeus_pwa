@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261231-041945-7C10",
+  "criado_em": "2026-12-31T04:19:45-03:00",
+  "criado_ts": 1798701585.2221034,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada AIOUSDT #47 1798701585",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, AIOUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02593 vol 4.73x funding +0.0050% RRliq 2.43x",
+  "dados": {
+    "simbolo": "AIOUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.02593,
+    "qtd": 9481.0,
+    "margem_usdt": 122.9212,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.71,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02593 vol 4.73x funding +0.0050% RRliq 2.43x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798701585,
+    "seq": 47
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
