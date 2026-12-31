@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261231-003932-2B99",
+  "criado_em": "2026-12-31T00:39:32-03:00",
+  "criado_ts": 1798688372.138496,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ACTUSDT #20 1798688372",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ACTUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00731 vol 1.27x funding +0.0050% RRliq 3.37x",
+  "dados": {
+    "simbolo": "ACTUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.00731,
+    "qtd": 40779.0,
+    "margem_usdt": 149.0472,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00731 vol 1.27x funding +0.0050% RRliq 3.37x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798688372,
+    "seq": 20
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
