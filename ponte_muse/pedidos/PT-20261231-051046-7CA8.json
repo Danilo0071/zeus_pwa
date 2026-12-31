@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-051046-7CA8",
+  "criado_em": "2026-12-31T05:10:46-03:00",
+  "criado_ts": 1798704646.5971024,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BANKUSDT #73 1798704646",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BANKUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BANKUSDT (armar plano na zona atual): SELL AIOUSDT preco_demo 0.02582 zona 0.0258482-0.0259518 dist +0.11% | SELL PLAYUSDT preco_demo 0.007",
+  "dados": {
+    "preco": null,
+    "simbolo": "BANKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BANKUSDT (armar plano na zona atual): SELL AIOUSDT preco_demo 0.02582 zona 0.0258482-0.0259518 dist +0.11% | SELL PLAYUSDT preco_demo 0.00766 zona 0.0075848-0.0076152 dist +0.59% | BUY SAGAUSDT preco_demo 0.0108 zona 0.0108782-0.0109218 dist +0.72%",
+    "job_id": "PLANO-BANKUSDT-1798704628",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798704646,
+    "seq": 73
+  },
+  "chave_decisao": "dedupe:nao_execucao:BANKUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
