@@ -3357,12 +3357,30 @@ def _resposta_rede_autorizada(texto):
     return ""
 
 
+def _conhecimento_geral(t):
+    """Pergunta conceitual/geral (Pix, tempo x clima, deserto): LLM
+    direto na conversa, nunca ferramenta clima nem busca/snippet.
+    Reteste 30/12 22:41: guard so no clima direto nao bastava, o
+    deterministico e a interpretacao v87 devolviam clima/snippet."""
+    import re as _re
+    n=_sem_acento(t or "")
+    if _re.search(r"\b(hoje|agora|noticia|noticias|preco|cotacao|quanto custa|ultimas|amanha)\b",n):
+        return False
+    return bool(_re.search(r"\b(como funciona|como e que funciona|o que e|o que significa|por que|porque|qual a diferenca|diferenca entre|qual o maior|qual a maior|como se faz|pra que serve|para que serve)\b",n))
+
+
 def interpretar_sentido(texto, contexto=None):
     """LLM existente (Gemini->Groq, sem gasto novo) devolve JSON
     estruturado; validacao dura aqui. Falha = clarificacao honesta,
     nunca chute de ferramenta."""
     t = (texto or "").strip()
     ctx = contexto if isinstance(contexto, dict) else {}
+    if _conhecimento_geral(t):
+        return {"intencao": "conversa", "confianca": 0.95,
+                "entidades": {"consulta": t},
+                "plano": [{"ferramenta": "conversa", "objetivo": ""}],
+                "pergunta": "", "opcoes": [], "resposta_conversa": "",
+                "fonte_entendimento": "conhecimento_geral_llm"}
     _ra = _resposta_rede_autorizada(t)
     if _ra:
         return {"intencao": "busca", "confianca": 1.0,
@@ -3756,6 +3774,8 @@ def _deterministico_v108(texto, com_rede=True):
         return _r
     if any(x in n for x in _CLIMA_NAO_E_V108):
         return None
+    if _conhecimento_geral(t):
+        return None  # conceitual nunca vira clima atual
     try:
         from agentes import zeus_clima as _zc
     except Exception:
@@ -3831,7 +3851,7 @@ def _precisa_web_conversa(t):
     import re as _re, unicodedata as _ud
     n = "".join(c for c in _ud.normalize("NFKD", (t or "").lower())
                 if not _ud.combining(c))
-    if len(n.strip()) < 15:
+    if len(n.strip()) < 15 or _conhecimento_geral(t):
         return False
     return bool(_re.search(
         r"\b(hoje|agora|noticia|noticias|preco|valor|cotacao|"
@@ -4191,7 +4211,7 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
             _voz_log_aliases(iid, ("conversa_busca", "conversa_web"),
                              int((time.monotonic() - _t0) * 1000), _status)
 
-    if ferramenta == "clima":
+    if ferramenta == "clima" and not _conhecimento_geral(t):
         return _clima_acao(ent.get("data_offset", 0), ent.get("lugar", ""))
     if ferramenta == "trade":
         return _trade_acao()
@@ -4211,8 +4231,10 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
             web, _e2 = _rss_noticia(consulta); fonte = "rss"
         if web:
             resp = _responder_com_web_v100(consulta, web)
-            return {"resposta": resp or _estilo_zeus(web, consulta),
-                    "acao": "noticia", "fonte": fonte}
+            if resp:
+                return {"resposta": resp, "acao": "noticia", "fonte": fonte}
+            return {"resposta": "Achei noticia mas nao consegui contar agora, Danilo. Pede de novo em um minuto.",
+                    "acao": "erro_noticia", "fonte": "erro_noticia"}
         return {"resposta": ("Tentei buscar noticia agora e as fontes nao "
                              "responderam, Danilo. Nao vou inventar manchete."),
                 "acao": "erro_noticia", "fonte": "erro_noticia"}
@@ -4236,12 +4258,14 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
                                  "quer la, direto."),
                     "acao": ferramenta + "_sem_acao", "fonte": ferramenta}
         return r
-    if ferramenta == "busca":
+    if ferramenta == "busca" and not _conhecimento_geral(t):
         web, _e = _busca_span(ent.get("consulta") or t)
         if web:
             resp = _responder_com_web_v100(t, web)
-            return {"resposta": resp or _estilo_zeus(web, t), "acao": "busca",
-                    "fonte": "web"}
+            if resp:
+                return {"resposta": resp, "acao": "busca", "fonte": "web"}
+            return {"resposta": "Achei fonte mas nao consegui resumir agora, Danilo. Pergunta de novo que eu respondo com minhas palavras, sem colar trecho.",
+                    "acao": "erro_busca", "fonte": "erro_busca"}
         return {"resposta": "Busquei e as fontes nao responderam agora, Danilo. Nao vou inventar.",
                 "acao": "erro_busca", "fonte": "erro_busca"}
     if ferramenta == "pesquisa_local":
@@ -4249,9 +4273,9 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
                     or ent.get("consulta") or t)
         web, _e = _busca_span(consulta)
         if web:
-            resp = (_ze_resposta_local(ent, web) if _ze_resposta_local else "")
-            return {"resposta": resp or _estilo_zeus(web, consulta),
-                    "acao": "pesquisa_local", "fonte": "web"}
+            resp = (_ze_resposta_local(ent, web) if _ze_resposta_local else "") or _responder_com_web_v100(t, web)
+            if resp:
+                return {"resposta": resp, "acao": "pesquisa_local", "fonte": "web"}
         lugar = str(ent.get("lugar") or "").strip() or "ai"
         return {"resposta": ("Procurei preco em " + lugar + ", Danilo, e as "
                              "fontes nao responderam agora. Nao vou inventar "

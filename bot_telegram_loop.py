@@ -12658,13 +12658,45 @@ def _tg_spotify_resolver_trecho(sp, trecho):
     if tipo=="curtidas":
         return _tg_spotify_curtidas_uris(sp), "tuas musicas curtidas", 0
     if tipo=="genero":
-        # Estilo animado: faixas do genero direto, sem faixa exata.
-        try:
-            r=_tg_spotify_tentar(sp.search,q=termo,limit=20,type="track",etapa="busca_genero")
-            faixas=[f for f in ((r.get("tracks",{}) or {}).get("items",[]) or []) if f.get("uri")]
-        except Exception as e:
-            _tg_spotify_log_erro("busca_genero",e); faixas=[]
+        # Estilo animado: playlist do estilo -> faixas dela; busca de
+        # faixa com "flash dance anos 80" volta vazia (reteste 22:41).
         rot=str((trecho or {}).get("rotulo") or termo)
+        faixas=[]; vistos=set()
+        def _juntar(itens):
+            for f in itens or []:
+                u=(f or {}).get("uri") or ((f or {}).get("track") or {}).get("uri")
+                if u and u not in vistos:
+                    vistos.add(u); faixas.append({"uri":u})
+        consultas=[termo,"flashback anos 80","anos 80 dance hits",
+                   "80s dance hits","disco funk anos 80"] if "flash" in termo else [termo,rot+" hits",rot]
+        for q in consultas:
+            if len(faixas)>=qtd: break
+            try:
+                r=_tg_spotify_tentar(sp.search,q=q,limit=10,type="playlist",etapa="busca_genero_playlist")
+                pls=[x for x in ((r.get("playlists",{}) or {}).get("items",[]) or []) if x and x.get("id")]
+            except Exception as e:
+                _tg_spotify_log_erro("busca_genero_playlist",e); pls=[]
+            for pl in pls[:3]:
+                if len(faixas)>=qtd: break
+                try:
+                    d=_tg_spotify_tentar(sp.playlist_items,pl["id"],limit=30,etapa="genero_playlist_faixas")
+                    _juntar([x.get("track") or x for x in (d.get("items") or [])])
+                except Exception as e:
+                    _tg_spotify_log_erro("genero_playlist_faixas",e)
+        for q in consultas:
+            if len(faixas)>=qtd: break
+            try:
+                r=_tg_spotify_tentar(sp.search,q=q,limit=20,type="track",etapa="busca_genero")
+                _juntar((r.get("tracks",{}) or {}).get("items",[]) or [])
+            except Exception as e:
+                _tg_spotify_log_erro("busca_genero",e)
+        if not faixas and "flash" in termo:
+            for q in ("Flashdance What a Feeling Irene Cara","Maniac Michael Sembello","Footloose Kenny Loggins"):
+                try:
+                    r=_tg_spotify_tentar(sp.search,q=q,limit=3,type="track",etapa="busca_genero_semente")
+                    _juntar(((r.get("tracks",{}) or {}).get("items",[]) or [])[:1])
+                except Exception as e:
+                    _tg_spotify_log_erro("busca_genero_semente",e)
         return [f["uri"] for f in faixas[:qtd]], rot, min(len(faixas),qtd)
     if tipo in ("melhores","artista"):
         faixas,nome=_tg_spotify_top_artista(sp,termo,qtd)
