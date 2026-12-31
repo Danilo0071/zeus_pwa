@@ -29,6 +29,7 @@ def llm_falha(prompt, tokens=120, classe=None, meta=None):
     chamadas.append((tokens, classe))
     return "", "timeout"
 z._llm_diag = llm_falha
+z._texto_pagina = lambda url: ("", "")  # v120: sem rede no teste
 
 for frase in FRASES:
     chamadas.clear()
@@ -43,7 +44,7 @@ for frase in FRASES:
 
 assert z._prazo_classe_s("pesquisa") == 12.0
 assert z._classe_llm("x", "pesquisa") == "pesquisa"
-assert pathlib.Path("zeus-v35.html").read_text().count("VERSAO_FIX='119'") == 1
-assert "v=119&cb=" in pathlib.Path("app.py").read_text()
-assert "reteste6-extrativa119" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
+assert pathlib.Path("zeus-v35.html").read_text().count("VERSAO_FIX='120'") == 1
+assert "v=120&cb=" in pathlib.Path("app.py").read_text()
+assert "reteste7-pagina120" in pathlib.Path("agentes/zeus_app_servidor.py").read_text()
 print("reteste6 extrativa OK", len(FRASES), "frases")
