@@ -4451,8 +4451,7 @@ def _sintese_extrativa(texto, resultados):
     for idx,r in enumerate(resultados[:6]):
         bruto=_sem_js(re.sub(r"\s+"," ",str(r.get("trecho_pagina") or r.get("trecho") or "")).strip())
         titulo=re.sub(r"\s+"," ",str(r.get("titulo") or "")).strip()
-        frases=re.split(r"(?<=[.!?])\s+",bruto)
-        if titulo: frases.append(titulo if titulo.endswith(".") else titulo+".")
+        frases=re.split(r"(?<=[.!?])\s+",bruto)  # v125 titulo nunca vira frase
         for frase in frases:
             f=frase.strip(" -|")
             if len(f)<28 or len(f)>280 or _JS_VAZA.search(f): continue
@@ -4471,8 +4470,7 @@ def _sintese_extrativa(texto, resultados):
         escolhidas.append((f,fonte))
         if len(escolhidas)>=5: break
     if not escolhidas:
-        escolhidas=[(str(r.get("titulo") or "Fonte"),str(r.get("fonte") or ""))
-                    for r in resultados[:3]]
+        return ""  # v125 sem frase real de pagina/trecho: nao inventa sintese de titulos
     linhas=["Pelo que as fontes trazem, Danilo:"]
     for f,fonte in escolhidas:
         linhas.append("- "+f+(" ("+fonte+")" if fonte else ""))
@@ -4542,7 +4540,15 @@ def _pesquisa_agente(texto):
     if resp and resultados:
         _titulos=[_sem_acento(str(r.get("titulo") or ""))[:50] for r in resultados if r.get("titulo")]
         _linhas=[l.strip(" -") for l in resp.splitlines() if l.strip()]
-        _so_titulo=sum(1 for l in _linhas if any(_sem_acento(l)[:50] in tt or tt in _sem_acento(l) for tt in _titulos if tt))
+        def _parece_titulo(l):
+            ln=_sem_acento(l); toks=set(re.findall(r"[a-z0-9]{3,}",ln))
+            if not toks: return True
+            for tt in _titulos:
+                ttoks=set(re.findall(r"[a-z0-9]{3,}",tt))
+                if ttoks and len(toks&ttoks)/max(1,min(len(toks),len(ttoks)))>=0.55:
+                    return True
+            return not re.search(r"[.!?]$",l.strip()) and len(l.split())<=14
+        _so_titulo=sum(1 for l in _linhas if _parece_titulo(l))
         # v124: portao vivo falhava (titulos parafraseados >=220
         # passavam). Extrativa com frases de pagina substitui LLM
         # sempre que tiver >=3 frases reais; LLM so sem extrativa.
@@ -4552,7 +4558,7 @@ def _pesquisa_agente(texto):
             resp=_ext
     if not resp:
         if resultados:
-            resp=_sintese_extrativa(t,resultados)
+            resp=_sintese_extrativa(t,resultados) or "A busca trouxe so titulos sem trecho confiavel agora, Danilo; nao vou inventar sintese. Tenta de novo em um minuto."
         else:
             resp="A busca nao trouxe fonte confiavel agora, Danilo; nao vou inventar. Tenta de novo em um minuto."
     else:
@@ -6341,7 +6347,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste11-prioridade124"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste12-cliente125"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6582,7 +6588,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste11-prioridade124"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste12-cliente125"
             return _rp
         except Exception:
             pass
@@ -6627,7 +6633,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste11-prioridade124"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste12-cliente125"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
