@@ -4622,26 +4622,10 @@ def _escolher_candidato(texto, resp_llm, resp_extrativa, resultados):
     # LLM fraco/so-titulo (<25): extrativa vence (avancos 3/6 v130).
     # LLM sintese decente: extrativa em bullets precisa vencer por
     # muito, nao por repetir termos ancorados (regressoes 5/20).
-    # v132: margem alta so protege sintese ESPECIFICA (avancos v131
-    # 5 proposta/oficial, 7 numero/conclusao, 14 endereco/nao
-    # confirmei, 20 fato/opiniao/dois lados). LLM generico longo que
-    # so cobre termos (regressoes 6 fone A->E, 13 produto P->E) nao
-    # ganha incumbencia: extrativa com preco/bateria/avaliacao vence.
-    def _esp(txt):
-        n=_sem_acento(txt or "")
-        return sum(bool(re.search(pat,n)) for pat in (
-        r"r\$\s*\d|\d+[,.]\d+\s*%|\d+\s*(horas|h de bateria|mega|metros)",
-        r"proposta.{0,80}(oficial|aprovado)|fato.{0,80}opiniao|opiniao.{0,80}fato",
-        r"quem defende|por outro lado|em contrapartida|recomendo|vale mais|nao compensa",
-        r"nao confirmei|nao ficou confirmado|portanto|em resumo|conclusao",
-        r"ipx\d|avaliacao \d|nota \d|entrega em|prazo de \d"))
-    esp=_esp(resp_llm); esp_ext=_esp(resp_extrativa)
-    if esp_ext>esp: q_ext+=9.0*(esp_ext-esp)
     linhas_ext=[l for l in str(resp_extrativa or "").splitlines() if l.strip()]
-    if esp>=1 and linhas_ext and all(l.lstrip().startswith("- ") for l in linhas_ext):
+    if linhas_ext and all(l.lstrip().startswith("- ") for l in linhas_ext):
         q_ext-=12.0
-    margem=(25.0 if q_llm>=45.0 and esp>=2 else
-            18.0 if q_llm>=35.0 and esp>=1 else 8.0)
+    margem=25.0 if q_llm>=45.0 else 18.0 if q_llm>=35.0 else 8.0
     if q_ext>q_llm+margem or q_llm<25.0:
         return resp_extrativa or resp_llm
     return resp_llm or resp_extrativa
@@ -6494,7 +6478,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v132-scorer"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v133-reverte-v131"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6735,7 +6719,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v132-scorer"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v133-reverte-v131"
             return _rp
         except Exception:
             pass
@@ -6780,7 +6764,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v132-scorer"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v133-reverte-v131"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
