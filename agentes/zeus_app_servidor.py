@@ -4165,7 +4165,7 @@ def _buscar_rank(texto):
     return _rank_resultados(texto,todos)
 
 def _fontes_linhas(resultados):
-    return "\n".join("- %s\n  %s" % ((r.get("titulo") or "fonte")[:90],r["url"]) for r in resultados if str(r.get("url") or "").startswith("http"))
+    return "\n".join("- %s\n  %s" % ((r.get("titulo") or "fonte")[:90],r.get("url_final") or r["url"]) for r in resultados if str(r.get("url") or "").startswith("http"))
 
 def _limpar_fonte_vazia(resp):
     # Reteste3: LLM escrevia "FONTE:"/"URL:" vazios ou so o nome do
@@ -4229,6 +4229,23 @@ def _docs_python_local():
     return {"resposta":resp,"acao":"docs_python_local","fonte":"local","aprendeu":False}
 
 
+_JS_VAZA=re.compile(r'function\s*\(|\bvar\s+\w+\s*=|window\.|document\.|addEventListener|dataLayer|gtag\(|__NEXT_DATA__|=>|</?(script|style|noscript)|\.push\(|querySelector|getElementById|innerHTML|console\.log|webpack',re.I)
+def _sem_js(texto):
+    """Reteste7 v121: JS da pagina vazava na bolha (1,6,8,15,16).
+    Remove trechos/frases com cara de script; texto humano fica."""
+    t=re.sub(r"(?is)<(script|style|noscript|svg|iframe|template)[^>]*>.*?</\1>"," ",texto or "")
+    t=re.sub(r"<!--.*?-->"," ",t,flags=re.S)
+    partes=[]
+    for frase in re.split(r"(?<=[.!?])\s+|\n+",t):
+        f=frase.strip()
+        if not f: continue
+        if _JS_VAZA.search(f): continue
+        if f.count("{")+f.count("}")+f.count(";")>=3: continue
+        if len(re.findall(r"[A-Za-z]+\(",f))>=2: continue
+        partes.append(f)
+    return " ".join(partes).strip()
+
+
 def _texto_pagina(url):
     """Reteste7 v120: Google News so traz titulo; abre a pagina da
     fonte e extrai texto limpo limitado (meta/JSON-LD/preco/corpo).
@@ -4260,12 +4277,12 @@ def _texto_pagina(url):
     for m in re.finditer(r'"ratingValue"\s*:\s*"?([0-9]+(?:[.,][0-9])?)"?', bruto):
         partes.append("Avaliacao media estruturada: " + m.group(1) + ".")
         break
-    corpo = re.sub(r"(?is)<(script|style|nav|header|footer|form)[^>]*>.*?</\1>", " ", bruto)
+    corpo = re.sub(r"(?is)<(script|style|noscript|svg|iframe|template|nav|header|footer|form)[^>]*>.*?</\1>", " ", bruto)
     corpo = re.sub(r"(?i)</(p|li|h1|h2|h3|div|tr)>", ". ", corpo)
     corpo = _html.unescape(re.sub(r"<[^>]+>", " ", corpo))
     corpo = re.sub(r"\s+", " ", corpo).strip()
     partes.append(corpo[:6000])
-    texto = re.sub(r"\s+", " ", " ".join(partes)).strip()
+    texto = _sem_js(re.sub(r"\s+", " ", " ".join(partes)).strip())
     return texto[:7000], final
 
 
@@ -4308,14 +4325,20 @@ def _precos_rs(texto):
 
 
 def _fmt_rs(v):
-    return "R$ " + ("%.2f" % v).replace(".", ",")
+    inteiro, _, cent = ("%.2f" % v).partition(".")
+    grupos=[]
+    while len(inteiro)>3:
+        grupos.insert(0,inteiro[-3:]); inteiro=inteiro[:-3]
+    grupos.insert(0,inteiro)
+    return "R$ " + ".".join(grupos) + "," + cent
 
 
 def _template_calculo(texto, resultados):
     """Conta/comparacao deterministica so com numero extraido das
     fontes (porcelanato, plano, poupanca/CDB, produto item13)."""
     n = _sem_acento(texto or "")
-    tudo = " ".join(str(r.get("trecho") or "") + " " + str(r.get("trecho_pagina") or "")
+    tudo = " ".join(str(r.get("titulo") or "") + " " + str(r.get("trecho") or "")
+                    + " " + _sem_js(str(r.get("trecho_pagina") or ""))
                     for r in resultados)
     linhas = []
     if "porcelanato" in n:
@@ -4324,13 +4347,18 @@ def _template_calculo(texto, resultados):
             linhas.append("Conta com %s/m2 da fonte: 6 m2 x 1,10 de perda = 6,6 m2; 6,6 x %s = %s."
                           % (_fmt_rs(v), _fmt_rs(v), _fmt_rs(6.6 * v)))
     elif "plano de internet" in n or "500 mega" in n:
-        precos = [v for v in _precos_rs(tudo) if 40 <= v <= 400][:4]
+        precos = [v for v in _precos_rs(tudo) if 40 <= v <= 600][:4]
         for v in precos:
             linhas.append("Conta com mensalidade %s da fonte: primeiro ano sem instalacao/fidelidade = %s x 12 = %s."
                           % (_fmt_rs(v), _fmt_rs(v), _fmt_rs(12 * v)))
     elif "poupanca" in n and "cdb" in n:
+        baixo=_sem_acento(tudo)
         taxas = [float(x.replace(",", ".")) for x in
-                 re.findall(r"(\d{1,2}(?:,\d{1,2})?)\s*%\s*(?:ao ano|a\.a\.|do cdi|cdi|selic)", _sem_acento(tudo))]
+                 re.findall(r"(\d{1,2}(?:,\d{1,2})?)\s*%\s*(?:ao ano|a\.a\.|do cdi|cdi|selic)", baixo)]
+        taxas += [float(x.replace(",", ".")) for x in
+                  re.findall(r"(?:selic|cdi|cdb)[^.]{0,40}?(\d{1,2}(?:,\d{1,2})?)\s*%", baixo)]
+        taxas += [float(x.replace(",", ".")) for x in
+                  re.findall(r"(\d{1,2}(?:,\d{1,2})?)\s*%[^.]{0,40}?(?:selic|cdi|cdb)", baixo)]
         taxas = [t for t in taxas if 1 <= t <= 30]
         if taxas:
             cdi = max(taxas)
@@ -4369,10 +4397,10 @@ def _sintese_extrativa(texto, resultados):
                       if w not in ("site","brasil","hoje","preco","fonte","comprar"))
     candidatas=[]
     for r in resultados[:4]:
-        bruto=re.sub(r"\s+"," ",str(r.get("trecho_pagina") or r.get("trecho") or "")).strip()
+        bruto=_sem_js(re.sub(r"\s+"," ",str(r.get("trecho_pagina") or r.get("trecho") or "")).strip())
         for frase in re.split(r"(?<=[.!?])\s+",bruto):
             f=frase.strip(" -")
-            if len(f)<35 or len(f)>260: continue
+            if len(f)<35 or len(f)>260 or _JS_VAZA.search(f): continue
             alvo=_sem_acento(f)
             score=sum(1 for t in termos if t in alvo)
             if re.search(r"R\$|%|\b20\d\d\b",f): score+=1
@@ -4414,7 +4442,11 @@ def _pesquisa_agente(texto):
         except Exception: pass
     if re.search(r"documentacao.*python|python.*lista|ordenar.*lista.*dicionario",n):
         return _docs_python_local()
-    resultados=_enriquecer_resultados(_buscar_rank(t))
+    resultados=_buscar_rank(t)
+    if not resultados:
+        try: resultados=_rank_resultados(t,_web_gratis_resultados(_consulta_curta(t) or t[:60],8))
+        except Exception: resultados=[]
+    resultados=_enriquecer_resultados(resultados)
     fontes=_fontes_linhas(resultados)
     web="\n".join("%s. %s %s FONTE: %s"%(r.get("titulo") or "",r.get("trecho") or "",str(r.get("trecho_pagina") or "")[:500],r["url"]) for r in resultados)
     fraca=len(resultados)<2
@@ -4442,7 +4474,7 @@ def _pesquisa_agente(texto):
     try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=450,classe="pesquisa")
     except Exception: resp=""
     resp=_limpar_fonte_vazia(_sanitizar_resposta_final(str(resp or "")))
-    if len(resp.strip(" ."))<=40 or re.search(r"nao (consigo|posso|vou) (pesquisar|buscar|acessar|abrir|entrar|navegar|consultar)|nao tenho acesso (a|ao) (internet|navegador|loja|site)|mandei pro meu computador|me pergunta o resultado|nao consegui montar",_sem_acento(resp)):
+    if len(resp.strip(" ."))<=40 or re.search(r"nao (consigo|posso|vou) (pesquisar|buscar|acessar|abrir|entrar|navegar|consultar|fornecer|informar|ajudar|atender|confirmar)|desculpe[^.]{0,40}nao posso|nao tenho (acesso|informac|dados|como confirmar)|nao (encontrei|sei) (endereco|telefone|farmacia)|mandei pro meu computador|me pergunta o resultado|nao consegui montar",_sem_acento(resp)):
         resp=""
     if not resp:
         if resultados:
@@ -4461,7 +4493,12 @@ def _pesquisa_agente(texto):
     corpo=" ".join(f for f in frases if not re.search(
         r"fique de olho|fico de olho|quer que eu|se quiser eu|posso (acompanhar|monitorar|ficar)|pro trade|para o trade|no mercado|mercado|trade|baleia|isso muda alguma coisa|quer que eu acompanhe",
         _sem_acento(f))).strip() or corpo
-    resp=corpo
+    resp=_sem_js(corpo) or corpo
+    for extra in _template_calculo(t,resultados):
+        if extra[:40] not in resp:
+            resp=resp+"\n- "+extra
+    if not fontes and resultados:
+        fontes=_fontes_linhas(resultados)
     if fontes:
         resp=resp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
     resp=_limpar_fonte_vazia(resp)
@@ -6225,7 +6262,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste7-pagina120"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste8-jsconta121"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6490,7 +6527,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste7-pagina120"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste8-jsconta121"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
