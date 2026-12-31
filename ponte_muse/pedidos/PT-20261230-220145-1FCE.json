@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261230-220145-1FCE",
+  "criado_em": "2026-12-30T22:01:45-03:00",
+  "criado_ts": 1798678905.883229,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada LTCUSDT #2 1798678905",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, LTCUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "lado": "LONG",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 3.547891834,
+    "stop_usdt": 4.713895,
+    "r_usdt": 3.766305,
+    "degrau": 2,
+    "parcial_50_feita": true,
+    "motivo": "escada stop armado",
+    "pico_pnl": 5.316581,
+    "evento": "escada",
+    "ts": 1798678905,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
