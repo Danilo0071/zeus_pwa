@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261231-090348-0B0B",
+  "criado_em": "2026-12-31T09:03:48-03:00",
+  "criado_ts": 1798718628.906217,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada JSTUSDT #3 1798718628",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, JSTUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.17832 vol 1.14x funding +0.0050% RRliq 3.10x",
+  "dados": {
+    "simbolo": "JSTUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.17832,
+    "qtd": 1608.0,
+    "margem_usdt": 143.3693,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.32,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.17832 vol 1.14x funding +0.0050% RRliq 3.10x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798718628,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
