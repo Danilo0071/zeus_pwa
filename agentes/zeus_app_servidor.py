@@ -4773,8 +4773,8 @@ def _sintese_evidencia(texto, resultados):
     for r in (resultados or [])[:6]:
         bruto=_sem_js(re.sub(r"\s+"," ",str(r.get("trecho") or r.get("trecho_pagina") or "")).strip())
         titulo=re.sub(r"\s+"," ",str(r.get("titulo") or "")).strip()
-        if len(bruto)<40: continue
-        frases=[f.strip(" -|") for f in re.split(r"(?<=[.!?])\s+",bruto) if 30<=len(f.strip())<=340]
+        if len(bruto)<40 and not re.search(r"R\$|gigabit|mu-mimo|wi-?fi 6",_sem_acento(bruto)): continue  # v145 trecho curto com campo vale
+        frases=[f.strip(" -|") for f in re.split(r"(?<=[.!?])\s+",bruto) if 15<=len(f.strip())<=340]  # v145
         frases=[f for f in frases if not re.search(r"cookie|newsletter|clique aqui|leia mais|publicidade",_sem_acento(f))]
         if not frases: continue
         frases.sort(key=lambda f:-(bool(re.search(r"R\$|gigabit|mu-mimo|wi-?fi 6|alcance|portas",_sem_acento(f)))))
@@ -4784,14 +4784,14 @@ def _sintese_evidencia(texto, resultados):
         nome=str(r.get("fonte") or "fonte")  # v141 sem titulo na linha (nao e lista de titulos)
         linhas.append("- %s: %s"%(nome,f))
         if len(linhas)>=4: break
-    if len(linhas)<2: return ""
+    if not linhas: return ""  # v145 fonte unica com trecho+preco tambem fecha
     # v142 item1: preco confirmado no trecho + recomendacao explicita
     precos=[]
     for r in (resultados or [])[:6]:
         bruto=str(r.get("trecho") or r.get("trecho_pagina") or "")
-        m=re.search(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]+(?:[.,][0-9]{2})?)",bruto)
+        m=re.search(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]+(?:[.,][0-9]{2})?)",bruto) or re.search(r"\b([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]+)\s*reais\b",_sem_acento(bruto))  # v145 preco "349 reais"
         if m:
-            try: precos.append((float(m.group(1).replace(".","").replace(",",".")),m.group(0),str(r.get("fonte") or "fonte"),bool(re.search(r"mu-mimo|wi-?fi 6",_sem_acento(bruto)))))
+            try: precos.append((float(m.group(1).replace(".","").replace(",",".")),m.group(0) if "R$" in m.group(0) else "R$ "+m.group(1),str(r.get("fonte") or "fonte"),bool(re.search(r"mu-mimo|wi-?fi 6",_sem_acento(bruto)))))
             except ValueError: pass
     extra=""
     if precos:
@@ -4817,7 +4817,7 @@ def _escolher_candidato(texto, resp_llm, resp_extrativa, resultados):
     if _so_titulos(resp_llm,resultados):
         return resp_extrativa or _sintese_evidencia(texto,resultados) or ""
     # v142 item1: comparacao sem preco nem recomendacao ganha bloco
-    if re.search(r"roteador|wi-?fi 6",_sem_acento(texto)) and not re.search(r"R\$|recomend",resp_llm or ""):
+    if re.search(r"roteador|wi-?fi 6",_sem_acento(texto)) and not (re.search(r"R\$",resp_llm or "") and re.search(r"recomend|vale mais",_sem_acento(resp_llm or ""))):  # v145 falta preco OU recomendacao
         ev=_sintese_evidencia(texto,resultados)
         if ev: return (resp_llm+"\n\n"+ev) if resp_llm else ev
     q_llm=_qualidade_candidato(texto,resp_llm,resultados)
@@ -6748,7 +6748,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v144-neuralese-rust-indice"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v145-codigo44-49-item1"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6981,7 +6981,7 @@ def _entender_proc_impl(*args, **kwargs):
         except Exception:
             from zeus_roteador_rust import classificar_com_rust as _classificar
         _rota = _classificar(texto, contexto if isinstance(contexto, dict) else None)
-        print("roteador v144 fonte=%s intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
+        print("roteador v145 fonte=%s intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
             _rota.get("fonte"), _rota.get("intencao"), _rota.get("confianca"), _rota.get("margem"),
             _rota.get("negacoes"), sorted((_rota.get("slots") or {}).keys())), flush=True)
     except Exception:
@@ -6996,7 +6996,7 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v144-neuralese-rust-indice"
+            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v145-codigo44-49-item1"
             return _cod
     except Exception:
         pass
@@ -7044,7 +7044,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-iris-v144-neuralese-rust-indice",
+                        "versao_servidor": "2026-12-31-atlas-iris-v145-codigo44-49-item1",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -7057,7 +7057,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v144-neuralese-rust-indice"
+                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v145-codigo44-49-item1"
                 return _rp
     except Exception:
         pass
@@ -7083,7 +7083,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v144-neuralese-rust-indice"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v145-codigo44-49-item1"
             return _rp
         except Exception:
             pass
@@ -7093,7 +7093,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v144-neuralese-rust-indice"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v145-codigo44-49-item1"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -7138,7 +7138,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v144-neuralese-rust-indice"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v145-codigo44-49-item1"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:

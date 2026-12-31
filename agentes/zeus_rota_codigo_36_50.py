@@ -77,7 +77,7 @@ for d,m,a in [(31,2,2026),(29,2,2026),(29,2,2028),(31,4,2026),(30,4,2026)]:
  print("%02d/%02d/%d"%(d,m,a),valida(d,m,a))
 print("29/02 so em ano bissexto: 2028 sim, 2026 nao")
 ''')
-_add(('chamada de internet','retry','tentativas com espera','tenta de novo','tratador de erros','espera crescente','falha total'),'retry internet',r'''
+_add(('chamada de internet','retry','tentativas com espera','tenta de novo','tratador de erros','espera crescente','falha total','tentar de novo','esperando cada vez mais','backoff','chamada pra internet','requisicao que falhou'),'retry internet',r'''
 def chamar(falhas):
  espera=0.1
  for tentativa in (1,2,3):
@@ -87,7 +87,7 @@ def chamar(falhas):
  return "desisti depois de 3 tentativas, aviso o usuario"
 print("cenario A:",chamar(2)); print("cenario B:",chamar(99))
 ''')
-_add(('real e dolar','moeda separada','mistura moeda','mistura real','dolar na mesma conta','conversao explicita'),'moeda separada',r'''
+_add(('real e dolar','moeda separada','mistura moeda','mistura real','dolar na mesma conta','conversao explicita','reais com dolares','brl e usd','mesma moeda','separa as moedas','separando as moedas','soma reais','mistura brl'),'moeda separada',r'''
 preco_usd=100; taxa=5.0; frete_brl=50
 print("antes absurdo 100+50=",preco_usd+frete_brl,"misturou dolar com real")
 print("depois US$100 x %.2f + R$50 = R$%.2f"%(taxa,preco_usd*taxa+frete_brl))
@@ -123,7 +123,7 @@ for a in alvos:
  assert os.path.commonpath([a,dentro])==dentro; os.remove(a)
 print("pasta teste vazia",os.listdir(dentro)==[]); print("arquivo de fora intacto",os.path.exists(fora))
 ''')
-_add(('registro de erros','erros em arquivo','sistema de log','registra erros','log de erros','data, hora e mensagem','sem gravar senha'),'registro erros',r'''
+_add(('registro de erros','erros em arquivo','sistema de log','registra erros','log de erros','data, hora e mensagem','sem gravar senha','log gravado em arquivo','erros gravado em arquivo','registro gravado em arquivo'),'registro erros',r'''
 import os,tempfile,datetime,re
 arq=os.path.join(tempfile.mkdtemp(dir=os.getcwd()),"erros.log")
 def registrar(msg):
