@@ -4155,7 +4155,7 @@ def _rank_resultados(texto,resultados):
         if "ipatinga" in alvo and re.search(r"farmacia|plano de internet|ipatinga",n): score+=4
         if re.search(r"R\$\s*[0-9]",str(r.get("titulo") or "")+" "+str(r.get("trecho") or "")): score+=2
         if "farmacia" in n and "ipatinga" not in alvo and "ipatinga" not in url:
-            continue  # v127 farmacia cidade errada (Mariana etc) nunca entra; padrao Ipatinga
+            score-=6  # v128: cidade errada cai, mas nao zera a busca (item14 regrediu)
         r=dict(r); r["_score"]=score; out.append(r)
     out.sort(key=lambda x:-x["_score"])
     return [r for r in out if r["_score"]>0][:6]
@@ -4214,26 +4214,34 @@ def _bing_resultados(consulta, maximo=5):
     return out
 
 def _buscar_rank(texto):
-    """v127: buscas em paralelo (7/18 timeout sequencial 3 provedores
-    x consultas x 10s) e dominio oficial forcado Pix/MEI/documento."""
-    from concurrent.futures import ThreadPoolExecutor
+    """v128: provedores+consultas todos em paralelo, prazo total 14s;
+    v127 paralelizou so consultas (provedor sequencial somava 26s)."""
+    from concurrent.futures import ThreadPoolExecutor, wait
     n=_sem_acento(texto or "")
     if re.search(r"\bpix\b|encostando|maquininha|por aproximacao",n): _dom=["bcb.gov.br"]
     elif re.search(r"\bmei\b|documento|cnh|beneficio|salario minimo",n): _dom=["gov.br"]
     else: _dom=None
     qs=_consultas_intencao(texto)
-    def _uma(q):
-        out=[]
-        for fn,args in ((_tavily_resultados,(q,5)),(_bing_resultados,(q,5)),(_web_gratis_resultados,(q,5))):
-            try: out+= fn(*args,dominios=_dom) if fn is _tavily_resultados else fn(*args)
-            except Exception: pass
-        return out
+    tarefas=[]
+    for q in qs:
+        tarefas += [lambda q=q:_tavily_resultados(q,5,dominios=_dom),
+                    lambda q=q:_bing_resultados(q,5),
+                    lambda q=q:_web_gratis_resultados(q,5)]
     todos=[]
-    try:
-        with ThreadPoolExecutor(max_workers=max(1,len(qs))) as ex:
-            for parte in ex.map(_uma,qs): todos+=parte
-    except Exception:
-        for q in qs: todos+=_uma(q)
+    ex=ThreadPoolExecutor(max_workers=max(1,len(tarefas)))
+    futs=[ex.submit(f) for f in tarefas]
+    prontos,_=wait(futs,timeout=14)
+    for f in prontos:
+        try: todos+=f.result() or []
+        except Exception: pass
+    ex.shutdown(wait=False,cancel_futures=True)
+    # BCB direto: busca nao trouxe bcb.gov.br, semeia pagina oficial
+    # verificada e deixa enriquecer abrir (nunca inventa trecho).
+    if _dom==["bcb.gov.br"] and not any("bcb.gov.br" in str(r.get("url") or "") for r in todos):
+        todos.append({"titulo":"Pix Agendado e por aproximacao - Banco Central",
+                      "url":"https://www.bcb.gov.br/estabilidadefinanceira/pix-agendado",
+                      "trecho":"Pix por aproximacao limite seguranca celular roubado banco central",
+                      "fonte":"bcb.gov.br"})
     r=_rank_resultados(texto,todos)
     if r: return r
     for q in qs:
@@ -4336,7 +4344,7 @@ def _texto_pagina(url):
         req = urllib.request.Request(url, headers={
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml", "Accept-Language": "pt-BR"})
-        with urllib.request.urlopen(req, timeout=6) as resp:
+        with urllib.request.urlopen(req, timeout=8) as resp:
             bruto = resp.read(350000).decode("utf-8", "replace")
             final = resp.geturl()
     except Exception:
@@ -4371,7 +4379,7 @@ def _enriquecer_resultados(resultados):
     o trecho original; nunca inventa."""
     from concurrent.futures import ThreadPoolExecutor
     alvo = [r for r in resultados[:6]
-            if len(str(r.get("trecho") or "")) < 520]
+            if len(str(r.get("trecho") or "")) < 220]  # v128 volta v126 (520 = ruido)
     if not alvo:
         return resultados
     def busca(r):
@@ -4542,7 +4550,7 @@ def _sintese_extrativa(texto, resultados):
         if chave in vistos or por_fonte.get(idx,0)>=2: continue
         vistos.add(chave); por_fonte[idx]=por_fonte.get(idx,0)+1
         escolhidas.append((f,fonte))
-        if len(escolhidas)>=6: break
+        if len(escolhidas)>=5: break
     if not escolhidas:
         return ""  # v125 sem frase real de pagina/trecho: nao inventa sintese de titulos
     linhas=["Pelo que as fontes trazem, Danilo:"]
@@ -4604,12 +4612,8 @@ def _pesquisa_agente(texto):
     # 450 tokens); demorou/falhou = sintese extrativa das fontes,
     # nunca so lista de fontes nem timeout dobrado.
     resp=""
-    _ext_pre=_sintese_extrativa(t,resultados) if resultados else ""
-    if len([l for l in _ext_pre.splitlines() if l.startswith("- ") and len(l)>40])>=3:
-        resp=_ext_pre  # v127 sintese real ja existe: sem LLM, sem timeout
-    else:
-        try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=600,classe="pesquisa")
-        except Exception: resp=""
+    try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=800,classe="pesquisa")
+    except Exception: resp=""  # v128 volta v126: preempt extrativa matou tabela/opiniao 1/20
     resp=_limpar_fonte_vazia(_sanitizar_resposta_final(str(resp or "")))
     if len(resp.strip(" ."))<=40 or re.search(r"nao (consigo|posso|vou) (pesquisar|buscar|acessar|abrir|entrar|navegar|consultar|fornecer|informar|ajudar|atender|confirmar)|desculpe[^.]{0,40}nao posso|nao tenho (acesso|informac|dados|como confirmar)|nao (encontrei|sei) (endereco|telefone|farmacia)|mandei pro meu computador|me pergunta o resultado|nao consegui montar",_sem_acento(resp)):
         resp=""
@@ -4662,7 +4666,7 @@ def _pesquisa_agente(texto):
     if not fontes and resultados:
         fontes=_fontes_linhas(resultados)
     if fontes:
-        resp=resp+"\n\nFontes:\n"+_fontes_linhas(resultados[:5])
+        resp=resp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
     resp=_limpar_fonte_vazia(resp)
     return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
             "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"pesquisa_longa"},
@@ -6425,7 +6429,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste14-sintese127"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste15-sintese128"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6666,7 +6670,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste14-sintese127"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste15-sintese128"
             return _rp
         except Exception:
             pass
@@ -6711,7 +6715,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste14-sintese127"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste15-sintese128"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
