@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261230-220114-7271",
+  "criado_em": "2026-12-30T22:01:14-03:00",
+  "criado_ts": 1798678874.6283834,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial LTCUSDT #1 1798678874",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, LTCUSDT): ",
+  "dados": {
+    "simbolo": "LTCUSDT",
+    "qtd_executado": 3.911,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 7.251226569000001,
+    "fracao_restante": 0.5000639140994504,
+    "stop_usdt": 1.8833932199923304,
+    "evento": "parcial",
+    "ts": 1798678874,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
