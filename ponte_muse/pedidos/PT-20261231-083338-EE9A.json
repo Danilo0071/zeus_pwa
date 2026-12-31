@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-083338-EE9A",
+  "criado_em": "2026-12-31T08:33:38-03:00",
+  "criado_ts": 1798716818.4053738,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SHELLUSDT #2 1798716818",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SHELLUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: SHELLUSDT,SAGAUSDT (armar plano na zona atual): SELL JSTUSDT preco_demo 0.17911 zona 0.178143-0.178857 dist +0.14%",
+  "dados": {
+    "preco": null,
+    "simbolo": "SHELLUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: SHELLUSDT,SAGAUSDT (armar plano na zona atual): SELL JSTUSDT preco_demo 0.17911 zona 0.178143-0.178857 dist +0.14%",
+    "job_id": "PLANO-SHELLUSDT-1798716805",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798716818,
+    "seq": 2
+  },
+  "chave_decisao": "dedupe:nao_execucao:SHELLUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
