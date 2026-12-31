@@ -1637,7 +1637,7 @@
      Falhou/sem parear: cai no respondTo da previa, nada quebra. */
   function intentLocal(texto){
     var n=semAcento(texto);
-    return !/diferenca entre|o que e (tempo|clima)/.test(n)&&/que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|temperatura|previsao|vai chover|ta chovendo|esta chovendo|chover hoje|sensacao termica|quantos graus|ta calor|ta quente|ta frio|faz calor|faz frio|esquentou|esfriou|refrescou|tempo hoje|como ta o tempo|como esta o tempo|tamo ganhando|estamos ganhando|quanto falta pra meta|faltam quantos pra meta|entrou em alguma|tem alguma posicao|como ta a conta|dolar|euro|bitcoin|btc|cotacao/.test(n)||/\b(como|qual)\b.*\b(tempo|clima)\b/.test(n); /* v70 noticia fora do local: servidor busca e conta como amigo; previa crua/null nunca mais */
+    return !/diferenca entre|o que e (tempo|clima)|mesma temperatura|metal.*madeira|chance de chuva.*significa|significa.*chover/.test(n)&&/que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|temperatura (em|de|agora|hoje)|previsao do tempo|vai chover|ta chovendo|esta chovendo|chover hoje|sensacao termica|quantos graus|ta calor|ta quente|ta frio|faz calor|faz frio|esquentou|esfriou|refrescou|tempo hoje|como ta o tempo|como esta o tempo|tamo ganhando|estamos ganhando|quanto falta pra meta|faltam quantos pra meta|entrou em alguma|tem alguma posicao|como ta a conta|dolar|euro|bitcoin|btc|cotacao/.test(n)||/\b(como|qual)\b.*\b(tempo|clima)\b/.test(n); /* v70 noticia fora do local: servidor busca e conta como amigo; previa crua/null nunca mais */
   }
   /* v65 Gemini pilares 1-2 no caminho vivo: janela curta (ultimas
      6 trocas) + topico ativo vao junto, so o relevante; correcao
@@ -1699,7 +1699,7 @@
         fecharCorrida();
         if(d&&d.reparear){sair('reparear');seguro('pronto-403',function(){reparearUmaVez();});return;}
         if(d&&d.request_state)st.request_state=d.request_state;
-        if(d&&d.final&&d.resposta){if(d.pedido&&d.pedido!==pid){esperarPedido(pid,texto,st,entregar,desistir,turno);return;}entregar(d);return;}
+        if(d&&d.final&&d.resposta){if(d.pedido!==pid||(d.turno&&turno&&d.turno!==turno)){telemetria('pedido_atrasado_descartado');esperarPedido(pid,texto,st,entregar,desistir,turno);return;}entregar(d);return;}
         st.ultimoFalha=d?'':'';
         if(d&&(d.request_state==='expired'||d.request_state==='unknown'||d.request_state==='discarded')){sair('request_closed');return;}
         esperarPedido(pid,texto,st,entregar,desistir,turno);
@@ -1733,7 +1733,7 @@
           final:true,_turno:d.id});}
   });}catch(e){}
   window.__zeusFixConversaStreamlit=conversaStreamlit;
-  function conversaServidor(texto,tetoMs){
+  function conversaServidor(texto,tetoMs,turnoFixo){
     if(modoStreamlit()&&!_tokenStreamlit){
       /* Token pode chegar logo apos a tela abrir (postMessage no
          componente, fragmento na pagina direta): espera ate 2s.
@@ -1762,7 +1762,7 @@
     var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
     var teto=tetoMs||9000;
     var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},teto):null;
-    var turno=novoTurnoId();
+    var turno=turnoFixo||novoTurnoId(); /* retry reusa o turno: servidor dedupe por turno, sem 2o pedido atrasado */
     var busca=fetch(url()+'/conversa',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
         'X-Zeus-Interaction-Id':iid,'X-Zeus-Rapido':'1',
@@ -2238,11 +2238,11 @@
           if(ackCache&&ackCache.size&&audioLiberado&&!tocandoTts&&!falandoAudivel()){
             telemetria('voz_ack_cliente_cache'); falarJarvis(FRASE_ACK_VOZ);}}catch(e){}
       },800);
-      var _tentativaConversa=0;
+      var _tentativaConversa=0, _turnoConversa=novoTurnoId();
       function tentarConversa(){
       var _local=intentLocal(texto);
       var _teto=_local?(_tentativaConversa?9000:7000):20000; /* pergunta livre falada: POST nao morre em 9s */
-      conversaServidor(texto,_teto).then(function(r){
+      conversaServidor(texto,_teto,_turnoConversa).then(function(r){
         clearTimeout(ackTimerV107);
         if(r&&r.resposta&&r.final!==false){
           entregar(r);

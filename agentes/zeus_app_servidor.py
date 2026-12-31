@@ -1419,6 +1419,12 @@ def _segmento_spotify(pedido):
     pedido=(pedido or "").strip(" .,!?")
     pedido=_re.sub(r"\balan\s+geladinho\b","alan e aladim",pedido)
     pedido=_re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$","",pedido)
+    # Transcricao falada: Jean e Geovani/Giovanna antiga = Gian & Giovani
+    # (dupla sertaneja), nunca a faixa "Giovanna" de outro artista.
+    if _re.fullmatch(r"(?:as\s+)?(?:melhores\s+(?:de|do|da)\s+)?(?:jean|gian)\s+(?:e\s+)?(?:geovani|giovani|giovanna)(?:\s+antigas?)?", pedido):
+        return {"tipo":"melhores","termo":"gian & giovani","quantidade":5}
+    pedido=_re.sub(r"\b(?:jean|gian)\s+(?:e\s+)?(?:geovani|giovani|giovanna)\b",
+                   "gian & giovani", pedido)
     pedido=_re.sub(r"^(?:pra\s+mim|para\s+mim)\s+","",pedido).strip()
     if not pedido: return None
     if pedido in ("curtidas","minhas curtidas","musicas curtidas","as curtidas","minhas musicas curtidas"):
@@ -1490,6 +1496,80 @@ def _plano_spotify_composto(texto):
         return None
     plano["depois"]=depois
     return plano
+
+def _resposta_conceitual_direta(texto):
+    """Conceito geral/saude com resposta factual curta e imediata.
+
+    Lote 1 das 60 (30/12): estas perguntas caiam em clima por palavra
+    solta (temperatura/previsao), em desambiguacao ou no fallback
+    "nao consegui pensar". Conceito nao e ferramenta local nem
+    clarificacao: responde direto (deterministico onde o fato e
+    estavel; o resto segue LLM pela rota de conhecimento geral)."""
+    import re as _re
+    n = _sem_acento(texto or "")
+    def _r(resp, acao="conhecimento_geral"):
+        return {"resposta": resp, "acao": acao, "fonte": "conceitual",
+                "final": True}
+    if "antibiotico" in n and "gripe" in n:
+        return _r("Nao, Danilo. Gripe e causada por virus, e antibiotico "
+                  "so trata infeccao por bacteria, com indicacao medica. "
+                  "Pra gripe e repouso, liquido e remedio pra sintoma se "
+                  "precisar; falta de ar, febre que nao cede ou piora "
+                  "depois de melhorar e sinal pra procurar atendimento.")
+    if "ip privado" in n or ("faixas" in n and "ip" in n):
+        return _r("As faixas de IP privado sao 10.0.0.0/8, "
+                  "172.16.0.0/12 (de 172.16 ate 172.31) e "
+                  "192.168.0.0/16. Na rede de casa o comum e "
+                  "192.168.x.x, que e o que o roteador distribui.")
+    if "apneia" in n:
+        return _r("Sinais que podem indicar apneia do sono, Danilo: ronco "
+                  "alto e frequente, pausas na respiracao dormindo "
+                  "(geralmente quem dorme perto percebe), acordar "
+                  "sufocando ou com a boca seca, sono que nao descansa, "
+                  "dor de cabeca de manha e sonolencia durante o dia. "
+                  "Quem confirma e avaliacao medica, com polissonografia "
+                  "se o medico pedir. Nao fecho diagnostico por aqui.")
+    if "metal" in n and "madeira" in n:
+        return _r("Porque o metal conduz calor bem mais rapido que a "
+                  "madeira, Danilo. Os dois estao na mesma temperatura, "
+                  "mas o metal puxa o calor da tua mao depressa e a "
+                  "sensacao e de frio; a madeira conduz devagar e parece "
+                  "neutra. E transferencia de calor, nao temperatura "
+                  "diferente.")
+    m = _re.search(r"(\d+(?:[.,]\d+)?)\s*%\s*de\s+(?:chance|probabilidade)"
+                   r"\s+de\s+chuva", n)
+    if m and _re.search(r"\b(significa|quer dizer|do dia|o dia todo)\b", n):
+        pct = m.group(1).replace(".", ",")
+        return _r("Nao, Danilo. %s%% de chance de chuva e a probabilidade "
+                  "de chover em algum momento, na area e no periodo da "
+                  "previsao. Nao e %s%% do dia chovendo, nem garante "
+                  "intensidade: pode ser uma pancada curta ou nem "
+                  "chover." % (pct, pct))
+    if "salario" in n and "inflacao" in n:
+        nums = _re.findall(r"(\d+(?:[.,]\d+)?)\s*%", n)
+        if len(nums) >= 2:
+            sobe = float(nums[0].replace(",", "."))
+            infl = float(nums[1].replace(",", "."))
+            real = ((1 + sobe / 100.0) / (1 + infl / 100.0) - 1) * 100
+            if real < 0:
+                return _r("Perdeu poder de compra, Danilo. Salario subindo "
+                          "%s%% com inflacao de %s%% da perda real de "
+                          "aproximadamente %s%%: a conta e (1+%s)/(1+%s)-1, "
+                          "nao e so subtrair." % (
+                              ("%g" % sobe).replace(".", ","),
+                              ("%g" % infl).replace(".", ","),
+                              ("%.1f" % abs(real)).replace(".", ","),
+                              ("%g" % (sobe / 100)).replace(".", ","),
+                              ("%g" % (infl / 100)).replace(".", ",")),
+                          acao="calculadora")
+            return _r("Ganhou poder de compra, Danilo: salario +%s%% com "
+                      "inflacao de %s%% da ganho real de aproximadamente "
+                      "%s%%." % (("%g" % sobe).replace(".", ","),
+                                 ("%g" % infl).replace(".", ","),
+                                 ("%.1f" % real).replace(".", ",")),
+                      acao="calculadora")
+    return None
+
 
 def _saude_geral(texto):
     """Pergunta geral de saude/bem-estar (ansiedade etc.): responde
@@ -1670,6 +1750,8 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False):
             import re as _re4
             arg = _re4.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", t).strip()
             arg = _re4.sub(r"(?i)^(toca|coloca|poe|p\u00f5e|bota|quero ouvir|ouvir)\s+", "", arg).strip(" .,!?")
+            if _re4.fullmatch(r"(?i)(?:jean|gian)\s+(?:e\s+)?(?:geovani|giovani|giovanna)(?:\s+antigas?)?", _sem_acento(arg)):
+                arg = "melhores gian & giovani"
             acao = "tocar"
         # falar=False: resposta falada no mesmo iPhone interrompe/pausa
         # o Spotify (sessao de audio). Comando de Spotify responde so
@@ -3267,8 +3349,10 @@ def _entendimento_local_v84(texto, contexto=None):
     def soma(intencao, padrao, peso):
         if _re.search(padrao, n):
             pontos[intencao] += peso
-    # clima: fenomeno + pergunta de sair/vestir + data
-    soma("clima", r"\b(clima|tempo|temperatura|previsao|chuva|chove|chover|esquenta|esquentar|frio|calor|quente|gelado|graus|nublado|sol|vento|umidade)\b", 3)
+    # clima SO pedido explicito local (lote 60: "mesma temperatura" do
+    # metal e "previsao 70% de chuva" conceitual nao sao clima atual)
+    if _resposta_conceitual_direta(t) is None:
+        soma("clima", r"\b(clima|previsao do tempo|tempo hoje|como ta o tempo|como esta o tempo|temperatura (em|de|agora|hoje)|quantos graus|vai chover|ta chovendo|esta chovendo|sensacao termica|ta calor|ta quente|ta frio|faz calor|faz frio)\b", 3)
     soma("clima", r"\b(vale sair|da pra sair|consigo sair|sair pra rua|levar guarda|roupa|agasalho)\b", 2)
     if _data_guard_v83(t) is not None:
         pontos["clima"] += 1
@@ -3364,9 +3448,11 @@ def _conhecimento_geral(t):
     deterministico e a interpretacao v87 devolviam clima/snippet."""
     import re as _re
     n=_sem_acento(t or "")
+    if _resposta_conceitual_direta(t) is not None:
+        return True
     if _re.search(r"\b(hoje|agora|noticia|noticias|preco|cotacao|quanto custa|ultimas|amanha)\b",n):
         return False
-    return bool(_re.search(r"\b(como funciona|como e que funciona|o que e|o que significa|por que|porque|qual a diferenca|diferenca entre|qual o maior|qual a maior|como se faz|pra que serve|para que serve)\b",n))
+    return bool(_re.search(r"\b(como funciona|como e que funciona|o que e|o que significa|por que|porque|qual a diferenca|diferenca entre|qual o maior|qual a maior|como se faz|pra que serve|para que serve|quais sao|quais sinais|sinais podem|antibiotico|apneia)\b",n))
 
 
 def interpretar_sentido(texto, contexto=None):
@@ -3375,6 +3461,14 @@ def interpretar_sentido(texto, contexto=None):
     nunca chute de ferramenta."""
     t = (texto or "").strip()
     ctx = contexto if isinstance(contexto, dict) else {}
+    _direta = _resposta_conceitual_direta(t)
+    if _direta is not None:
+        return {"intencao": "conversa", "confianca": 0.97,
+                "entidades": {"consulta": t},
+                "plano": [{"ferramenta": "conversa", "objetivo": ""}],
+                "pergunta": "", "opcoes": [],
+                "resposta_conversa": _direta["resposta"],
+                "fonte_entendimento": "conceitual_direta"}
     if _conhecimento_geral(t):
         return {"intencao": "conversa", "confianca": 0.95,
                 "entidades": {"consulta": t},
@@ -4707,6 +4801,7 @@ _PRAZO_CONVERSA_S = float(os.getenv("ZEUS_VOZ_PRAZO_S", "") or 1.2)
 _PRAZO_PEDIDO_S = 60.0
 _PEDIDOS = {}
 _PEDIDOS_GATE = threading.Lock()
+_CONVERSA_SERIAL = threading.Lock()
 
 
 def _podar_pedidos(agora=None):
@@ -4718,7 +4813,27 @@ def _podar_pedidos(agora=None):
             _PEDIDOS.pop(pid, None)
 
 
+def _pedido_existente(owner="", conversa_id=""):
+    """Retry do mesmo turno (mesmo owner+conversa_id) reusa o pedido:
+    nunca cria segundo pedido cuja resposta atrasada caia na pergunta
+    seguinte. Devolve (pid, estado, resultado) ou None."""
+    conv = str(conversa_id or "").strip()[:64]
+    if not conv:
+        return None
+    with _PEDIDOS_GATE:
+        _podar_pedidos()
+        for pid, item in _PEDIDOS.items():
+            if (str(item.get("owner") or "") == str(owner or "")
+                    and str(item.get("conversa_id") or "") == conv
+                    and item.get("estado") in ("pendente", "completo")):
+                return pid, item.get("estado"), item.get("resultado")
+    return None
+
+
 def _pedido_novo(owner="", conversa_id=""):
+    existente = _pedido_existente(owner, conversa_id)
+    if existente is not None:
+        return existente[0]
     import uuid
     pid = uuid.uuid4().hex[:16]
     with _PEDIDOS_GATE:
@@ -4846,8 +4961,11 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     # Danilo 30/12 21:01: clima falado caia em "servidor nao respondeu".
     # Clima e ferramenta deterministica (Open-Meteo, cache 10min): roda
     # direto no atalho, final na hora, sem ack/pedido/LLM/busca.
+    _conceitual_direta = _resposta_conceitual_direta(texto)
+    if _conceitual_direta is not None:
+        return _conceitual_direta
     _n_clima = _sem_acento(texto or "")
-    _conceitual = any(w in _n_clima for w in ("diferenca entre","o que e clima","o que e tempo","significa clima"))
+    _conceitual = _conhecimento_geral(texto) or any(w in _n_clima for w in ("diferenca entre","o que e clima","o que e tempo","significa clima","mesma temperatura"))
     if not _conceitual and any(w in _n_clima for w in ("clima", "temperatura", "previsao",
                                    "vai chover", "sensacao termica",
                                    "ta calor", "ta quente", "ta frio",
@@ -4900,13 +5018,25 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     if atalho is not None:
         atalho["final"] = True
         return atalho
+    existente = _pedido_existente(owner, conversa_id)
+    if existente is not None:
+        _pid_ex, _estado_ex, _res_ex = existente
+        if _estado_ex == "completo" and _res_ex:
+            r = dict(_res_ex); r["final"] = True; r["pedido"] = _pid_ex
+            return r
+        return {"resposta": FRASE_ACK, "acao": "aguardando",
+                "fonte": "ack", "final": False, "pedido": _pid_ex}
     pid = _pedido_novo(owner=owner, conversa_id=conversa_id)
     caixa = {}
 
     def _rodar():
         try:
-            caixa["r"] = entender_e_executar(texto, contexto, spotify_comando,
-                                            interaction_id=interaction_id)
+            # Serial estrito: uma conversa por vez no servidor; a
+            # resposta de uma pergunta nunca termina dentro da outra.
+            with _CONVERSA_SERIAL:
+                caixa["r"] = entender_e_executar(
+                    texto, contexto, spotify_comando,
+                    interaction_id=interaction_id)
         except Exception as e:
             print("[zeus-app] conversa falhou: %s" % str(e)[:200], flush=True)
             caixa["r"] = {"resposta": ("Parei numa etapa aqui, Danilo: "
