@@ -1450,11 +1450,11 @@
 
   /* Atlas v135: codigo vence clarificacao/calc/clima/busca/aprendizado
      no cliente tambem (servidor roda sandbox). Espelho intencao_codigo. */
-  function ehCodigo(t){var n=semAcento(t); /* v138 corrigir/refatorar/testar */
-    if(/\b(nao|nunca|sem)\b[^.]{0,30}\b(cria|crie|implementa|faz|escreve|roda|executa|corrige|refatora)\b/.test(n))return false;
-    return /\b(cria|crie|implementa|faz um|faca|escreve|monta|gera um|corrige|corrigir|refatora|refatorar|reescreve|melhora|reproduz|pega esse problema|pega uma funcao|pega um codigo|testes automatizados)\b/.test(n)
-      &&/\b(script|programa|funcao|pagininha|pagina html|codigo|calculadora|conversor|verificador|encurtador|agenda simples|jogo de adivinhar|loop infinito|arquivo|desconto|media|data invalida|fila de tarefas|e-mail|email|registro de erros|numeros magicos|chamada de internet|real e dolar|lista gigante|apaga arquivo)\b/.test(n)
-      &&/\b(roda|testa|executa|mostra|confere|gera tres|prova|mede|simula|lista antes|le o arquivo de volta)\b/.test(n);}
+  function ehCodigo(t){var n=semAcento(t); /* v141 corrigir/refatorar/testar + parafrases 37-49 */
+    if(/\b(nao|nunca|sem)\s+(cria|crie|implementa|faz|escreve|roda|executa|corrige|refatora)\b/.test(n))return false; /* v141 nao colado no verbo */
+    return /\b(cria|crie|implementa|faz um|faca|escreve|monta|gera um|corrige|corrigir|refatora|refatorar|reescreve|melhora|reproduz|pega|testes automatizados|tratador de erros|sistema de registro)\b/.test(n)
+      &&/\b(script|programa|funcao|pagininha|pagina html|codigo|calculadora|conversor|verificador|encurtador|agenda simples|jogo de adivinhar|loop|arquivo|desconto|media|data invalida|fila|e-mail|email|registro de erros|numeros magicos|chamada de internet|real e dolar|lista gigante|apaga|temporario|prioridade|teclado)\b/.test(n)
+      &&/\b(roda|testa|executa|mostra|confere|gera tres|prova|mede|simula|lista antes|le o arquivo de volta|le de volta|termina|ordem de execucao|intactos|resultado final)\b/.test(n);}
   window.__zeusFixEhCodigo=ehCodigo;
   function analisarIntencao(texto){
     var norm=normalizarEntrada(texto),n=norm.texto;
@@ -2160,22 +2160,23 @@
        sentido executa/responde curto e natural ANTES de conversa
        generica do servidor/previa. Grok nao localizado: nao inventa. */
     var nRoteia=semAcento(texto);
-    if(/(que dia|qual dia|qual e o dia|data de hoje|que data|dia e hoje|dia da semana)/.test(nRoteia)){
+    var ehCod141=ehCodigo(texto); /* v141 codigo vai direto ao servidor/sandbox */
+    if(!ehCod141&&/(que dia|qual dia|qual e o dia|data de hoje|que data|dia e hoje|dia da semana)/.test(nRoteia)){
       var respData='Hoje é '+new Date().toLocaleDateString('pt-BR',
         {weekday:'long',day:'numeric',month:'long',year:'numeric'})+', Danilo.';
       bolha('zeus',respData); falarJarvis(respData); status('te esperando'); return;
     }
-    if(/\bqual (foi )?o erro\b|\bo que falhou\b|\bqual erro\b/.test(nRoteia)){
+    if(!ehCod141&&/\bqual (foi )?o erro\b|\bo que falhou\b|\bqual erro\b/.test(nRoteia)){
       var respErro=textoUltimoErro();
       bolha('zeus',respErro); falarJarvis(respErro); status('te esperando'); return;
     }
-    if(/sua voz nao voltou|voce nao (ta|esta) falando|nao (to|estou) ouvindo (sua|a) voz|voz nao (sai|voltou)/.test(nRoteia)){
+    if(!ehCod141&&/sua voz nao voltou|voce nao (ta|esta) falando|nao (to|estou) ouvindo (sua|a) voz|voz nao (sai|voltou)/.test(nRoteia)){
       ultimoTopico='voz'; ultimoTopicoTs=Date.now();
       var respVoz=ultimoErro?('Eu sei. '+textoUltimoErro()+' Vou tentar falar esta resposta agora.')
         :'Eu sei, a voz nao saiu. Vou tentar falar esta resposta agora e, se falhar, mostro o erro aqui na tela.';
       bolha('zeus',respVoz); falarJarvis(respVoz); status('te esperando'); return;
     }
-    if(/(volume|sua voz|fala mais alto)/.test(nRoteia)&&/(sua voz|volume da (sua )?voz|fala mais alto)/.test(nRoteia)){
+    if(!ehCod141&&/(volume|sua voz|fala mais alto)/.test(nRoteia)&&/(sua voz|volume da (sua )?voz|fala mais alto)/.test(nRoteia)){
       ultimoTopico='voz'; ultimoTopicoTs=Date.now();
       seguro('volume-voz-max',function(){
         try{localStorage.setItem('zeusVozVolume','100');}catch(e){}
@@ -2187,11 +2188,11 @@
       bolha('zeus',respVol); falarJarvis(respVol); status('te esperando'); return;
     }
     var calc=null;
-    seguro('calc',function(){calc=calcular(texto);});
+    if(!ehCod141)seguro('calc',function(){calc=calcular(texto);});
     var normP=semAcento(texto).replace(/[^a-z0-9 ]/g,'').trim();
     var repetida=!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000);
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
-    if(repetida&&calc===null){
+    if(!ehCod141&&repetida&&calc===null){
       estadoBravo();
       var respR='😡 ⚡ Isso de novo, Danilo? Já respondi. Presta atenção e manda outra.';
       bolha('zeus',respR); falarJarvis(respR,true); return;
@@ -2205,8 +2206,8 @@
       var resp='Dá '+fmtCalc(calc)+', Danilo. Conta fechada, sem drama.';
       bolha('zeus',resp); falarJarvis(resp); status('te esperando'); return;
     }
-    if(intencaoSentido(texto).tipo==='musica'&&!ehSpotify(texto)){telemetria('intent_musica_sentido');comandoSpotify(texto);return;}
-    if(ehSpotify(texto)){telemetria('intent_spotify');comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
+    if(!ehCod141&&intencaoSentido(texto).tipo==='musica'&&!ehSpotify(texto)){telemetria('intent_musica_sentido');comandoSpotify(texto);return;}
+    if(!ehCod141&&ehSpotify(texto)){telemetria('intent_spotify');comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
     /* v23: resposta em texto SEM fala (pickVoice nulo -> clipe 404 ->
        silencio). Vigia a bolha nova do Zeus e fala via Jarvis se a
        previa nao falar; dedupe do tocarTts evita voz dobrada. */

@@ -4,20 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zeus v35</title>
-<style>html,body{margin:0;background:#000;color:#fff;font-family:-apple-system,sans-serif}</style>
+<style>
+html,body{margin:0;background:#0b1e3a;color:#fff;font-family:-apple-system,sans-serif}
+#carregando{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0b1e3a;text-align:center;padding:24px}
+#carregando .titulo{font-size:26px;font-weight:700}
+#carregando .sub{font-size:16px;opacity:.85}
+.barra{width:min(320px,80vw);height:10px;border-radius:99px;background:rgba(255,255,255,.18);overflow:hidden}
+.barra i{display:block;height:100%;width:40%;border-radius:99px;background:#1f6feb;animation:vai 1.1s ease-in-out infinite alternate}
+@keyframes vai{from{transform:translateX(-60%)}to{transform:translateX(210%)}}
+#carregando a{color:#9ecbff;font-size:16px}
+</style>
 </head>
 <body>
-<!-- Carregadora v35: busca a previa sem cache e troca a versao do
-     fix, sem editar o arquivo grande. v115: Spotify composto+curtidas, ansiedade, voz sem AbortError/Luciana. v114: clima sem ponte morta, erro nao conta como respondido, teto curto ferramenta local. v112: clima direto + voz Antonio reserva. v111: pagina direta fora do iframe do Streamlit (mic no
-     iPhone) + erro de mic sem bolha duplicada. -->
+<div id="carregando" role="status" aria-live="polite">
+  <div class="titulo">⚡ Zeus</div>
+  <div class="barra"><i></i></div>
+  <div class="sub" id="carregando-txt">Carregando o Zeus…</div>
+</div>
 <script>
 (function(){
-  var VERSAO_FIX='139';
+  var VERSAO_FIX='141';
   var q=location.search||'';
-  fetch('zeus-previa.html?tela=115'+(q?'&'+q.replace(/^\?/,''):''),
+  var txt=document.getElementById('carregando-txt');
+  var lento=setTimeout(function(){
+    if(txt)txt.innerHTML='Ainda carregando, Danilo… a rede tá lenta. '+
+      '<a href="zeus-previa.html'+q+'">Tocar pra abrir direto</a>';
+  },12000);
+  fetch('zeus-previa.html?tela=115'+(q?'&'+q.replace(/^\?/,'' ):''),
         {cache:'no-store'})
     .then(function(r){return r.text();})
     .then(function(html){
+      clearTimeout(lento);
       html=html.replace(/zeus-app-fix\.js\?v=\d+/g,
                         'zeus-app-fix.js?v='+VERSAO_FIX);
       document.open();
@@ -25,6 +42,7 @@
       document.close();
     })
     .catch(function(){
+      clearTimeout(lento);
       location.replace('zeus-previa.html'+q);
     });
 })();
