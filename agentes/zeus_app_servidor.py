@@ -4110,6 +4110,7 @@ def _consultas_intencao(texto):
     semantica errada trazia cripto/irrelevante)."""
     n=_sem_acento(texto or "")
     regras=[
+     (r"encostando.*(celular|maquininha)|maquininha.*(pix|aproximacao)|pagar por aproximacao",["site:bcb.gov.br pix por aproximacao limite seguranca celular roubado","bcb.gov.br pix aproximacao nfc limite roubo celular bloquear banco"]), 
      (r"roteador|wi-?fi 6",["roteador wifi 6 preco brasil tp-link mercusys comprar","roteador wifi 6 mu-mimo portas gigabit preco avaliacao alcance"]),
      (r"\bpix\b",["site:bcb.gov.br pix por aproximacao limite seguranca","pix por aproximacao banco central limite celular roubado o que fazer","bcb.gov.br pix aproximacao nfc limite por transacao"]),
      (r"agua com limao",["agua com limao em jejum emagrece evidencia medica","agua limao desintoxica mito fonte medica"]),
@@ -4149,9 +4150,12 @@ def _rank_resultados(texto,resultados):
         if not quer_cripto and re.search(r"cripto|bitcoin|ethereum|binance|altcoin",alvo): score-=8
         if "news.google.com" in url: score-=1
         # v123: fonte oficial/local sobe (Pix BCB, CNH gov, farmacia Ipatinga)
-        if re.search(r"bcb\.gov\.br|gov\.br",url) and re.search(r"pix|mei|documento|cnh|beneficio|salario",n): score+=6
+        if re.search(r"bcb\.gov\.br",url) and re.search(r"pix|encostando|maquininha|aproximacao",n): score+=25
+        elif re.search(r"gov\.br",url) and re.search(r"mei|documento|cnh|beneficio|salario",n): score+=12
         if "ipatinga" in alvo and re.search(r"farmacia|plano de internet|ipatinga",n): score+=4
         if re.search(r"R\$\s*[0-9]",str(r.get("titulo") or "")+" "+str(r.get("trecho") or "")): score+=2
+        if "farmacia" in n and "ipatinga" not in alvo and "ipatinga" not in url:
+            continue  # v127 farmacia cidade errada (Mariana etc) nunca entra; padrao Ipatinga
         r=dict(r); r["_score"]=score; out.append(r)
     out.sort(key=lambda x:-x["_score"])
     return [r for r in out if r["_score"]>0][:6]
@@ -4210,24 +4214,32 @@ def _bing_resultados(consulta, maximo=5):
     return out
 
 def _buscar_rank(texto):
+    """v127: buscas em paralelo (7/18 timeout sequencial 3 provedores
+    x consultas x 10s) e dominio oficial forcado Pix/MEI/documento."""
+    from concurrent.futures import ThreadPoolExecutor
+    n=_sem_acento(texto or "")
+    if re.search(r"\bpix\b|encostando|maquininha|por aproximacao",n): _dom=["bcb.gov.br"]
+    elif re.search(r"\bmei\b|documento|cnh|beneficio|salario minimo",n): _dom=["gov.br"]
+    else: _dom=None
+    qs=_consultas_intencao(texto)
+    def _uma(q):
+        out=[]
+        for fn,args in ((_tavily_resultados,(q,5)),(_bing_resultados,(q,5)),(_web_gratis_resultados,(q,5))):
+            try: out+= fn(*args,dominios=_dom) if fn is _tavily_resultados else fn(*args)
+            except Exception: pass
+        return out
     todos=[]
-    _dom=["bcb.gov.br"] if re.search(r"\bpix\b",_sem_acento(texto or "")) else None
-    for q in _consultas_intencao(texto):
-        try: todos += _tavily_resultados(q,5,dominios=_dom)
-        except Exception: pass
-        try: todos += _bing_resultados(q,5)
-        except Exception: pass
-        try: todos += _web_gratis_resultados(q,5)
-        except Exception: pass
+    try:
+        with ThreadPoolExecutor(max_workers=max(1,len(qs))) as ex:
+            for parte in ex.map(_uma,qs): todos+=parte
+    except Exception:
+        for q in qs: todos+=_uma(q)
     r=_rank_resultados(texto,todos)
     if r: return r
-    # Item 4 reteste3: consulta local especifica voltou zero; tenta
-    # versao ampla (sem cidade/marca) antes de declarar busca fraca.
-    for q in _consultas_intencao(texto):
-        ampla=re.sub(r"\b(ipatinga|claro|vivo|algar|leroy merlin|telhanorte|sodimac)\b","",q)
-        ampla=" ".join(ampla.split())
+    for q in qs:
+        ampla=" ".join(re.sub(r"\b(ipatinga|claro|vivo|algar|leroy merlin|telhanorte|sodimac)\b","",q).split())
         if ampla and ampla!=q:
-            try: todos += _web_gratis_resultados(ampla,5)
+            try: todos+=_web_gratis_resultados(ampla,5)
             except Exception: pass
     return _rank_resultados(texto,todos)
 
@@ -4324,7 +4336,7 @@ def _texto_pagina(url):
         req = urllib.request.Request(url, headers={
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml", "Accept-Language": "pt-BR"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with urllib.request.urlopen(req, timeout=6) as resp:
             bruto = resp.read(350000).decode("utf-8", "replace")
             final = resp.geturl()
     except Exception:
@@ -4359,7 +4371,7 @@ def _enriquecer_resultados(resultados):
     o trecho original; nunca inventa."""
     from concurrent.futures import ThreadPoolExecutor
     alvo = [r for r in resultados[:6]
-            if len(str(r.get("trecho") or "")) < 220]
+            if len(str(r.get("trecho") or "")) < 520]
     if not alvo:
         return resultados
     def busca(r):
@@ -4509,14 +4521,14 @@ def _sintese_extrativa(texto, resultados):
     for idx,r in enumerate(resultados[:6]):
         bruto=_sem_js(re.sub(r"\s+"," ",str(r.get("trecho_pagina") or r.get("trecho") or "")).strip())
         titulo=re.sub(r"\s+"," ",str(r.get("titulo") or "")).strip()
-        frases=re.split(r"(?<=[.!?])\s+",bruto)  # v125 titulo nunca vira frase
+        frases=[x for f0 in re.split(r"(?<=[.!?])\s+",bruto) for x in (re.split(r";\s+",f0) if len(f0)>300 else [f0])]
         for frase in frases:
             f=frase.strip(" -|")
-            if len(f)<28 or len(f)>280 or _JS_VAZA.search(f): continue
+            if len(f)<22 or len(f)>420 or _JS_VAZA.search(f): continue
             alvo=_sem_acento(f)
             _tt=set(re.findall(r"[a-z0-9]{3,}",_sem_acento(titulo)))
             _ft=set(re.findall(r"[a-z0-9]{3,}",alvo))
-            if _tt and _ft and len(_tt&_ft)/max(1,min(len(_tt),len(_ft)))>=0.8:
+            if len(_tt)>=4 and _ft and len(_tt&_ft)/max(1,min(len(_tt),len(_ft)))>=0.8:  # v127 titulo curto nao mata frase real (6/9/13/15/16)
                 continue  # v126 trecho=titulo+veiculo (Google News) nao e sintese
             if re.search(r"cookie|aceitar|assine|publicidade|leia mais|clique aqui|menu|entrar na conta|newsletter|todos os direitos",alvo): continue
             score=sum(2 for t in termos if t in alvo)
@@ -4530,7 +4542,7 @@ def _sintese_extrativa(texto, resultados):
         if chave in vistos or por_fonte.get(idx,0)>=2: continue
         vistos.add(chave); por_fonte[idx]=por_fonte.get(idx,0)+1
         escolhidas.append((f,fonte))
-        if len(escolhidas)>=5: break
+        if len(escolhidas)>=6: break
     if not escolhidas:
         return ""  # v125 sem frase real de pagina/trecho: nao inventa sintese de titulos
     linhas=["Pelo que as fontes trazem, Danilo:"]
@@ -4592,8 +4604,12 @@ def _pesquisa_agente(texto):
     # 450 tokens); demorou/falhou = sintese extrativa das fontes,
     # nunca so lista de fontes nem timeout dobrado.
     resp=""
-    try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=800,classe="pesquisa")
-    except Exception: resp=""
+    _ext_pre=_sintese_extrativa(t,resultados) if resultados else ""
+    if len([l for l in _ext_pre.splitlines() if l.startswith("- ") and len(l)>40])>=3:
+        resp=_ext_pre  # v127 sintese real ja existe: sem LLM, sem timeout
+    else:
+        try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=600,classe="pesquisa")
+        except Exception: resp=""
     resp=_limpar_fonte_vazia(_sanitizar_resposta_final(str(resp or "")))
     if len(resp.strip(" ."))<=40 or re.search(r"nao (consigo|posso|vou) (pesquisar|buscar|acessar|abrir|entrar|navegar|consultar|fornecer|informar|ajudar|atender|confirmar)|desculpe[^.]{0,40}nao posso|nao tenho (acesso|informac|dados|como confirmar)|nao (encontrei|sei) (endereco|telefone|farmacia)|mandei pro meu computador|me pergunta o resultado|nao consegui montar",_sem_acento(resp)):
         resp=""
@@ -4646,7 +4662,7 @@ def _pesquisa_agente(texto):
     if not fontes and resultados:
         fontes=_fontes_linhas(resultados)
     if fontes:
-        resp=resp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
+        resp=resp+"\n\nFontes:\n"+_fontes_linhas(resultados[:5])
     resp=_limpar_fonte_vazia(resp)
     return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
             "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"pesquisa_longa"},
@@ -6409,7 +6425,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste13-sintese126"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste14-sintese127"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6650,7 +6666,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste13-sintese126"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste14-sintese127"
             return _rp
         except Exception:
             pass
@@ -6695,7 +6711,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste13-sintese126"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste14-sintese127"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
