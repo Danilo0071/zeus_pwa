@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-143232-4F55",
+  "criado_em": "2026-12-31T14:32:32-03:00",
+  "criado_ts": 1798738352.9242175,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao JSTUSDT #6 1798738352",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, JSTUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: JSTUSDT,VVVUSDT (armar plano na zona atual): SELL WLFIUSDT preco_demo 0.0062 zona 0.0062874-0.0063126 dist +1.41%",
+  "dados": {
+    "preco": null,
+    "simbolo": "JSTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: JSTUSDT,VVVUSDT (armar plano na zona atual): SELL WLFIUSDT preco_demo 0.0062 zona 0.0062874-0.0063126 dist +1.41%",
+    "job_id": "PLANO-JSTUSDT-1798738336",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798738352,
+    "seq": 6
+  },
+  "chave_decisao": "dedupe:nao_execucao:JSTUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
