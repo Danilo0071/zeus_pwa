@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-050756-0815",
+  "criado_em": "2026-12-31T05:07:56-03:00",
+  "criado_ts": 1798704476.3401513,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada BANKUSDT #68 1798704476",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, BANKUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "BANKUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 4.366243895,
+    "stop_usdt": 6.121852,
+    "r_usdt": 4.871381,
+    "degrau": 2,
+    "parcial_50_feita": true,
+    "motivo": "escada stop armado",
+    "pico_pnl": 6.901322,
+    "evento": "escada",
+    "ts": 1798704476,
+    "seq": 68
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
