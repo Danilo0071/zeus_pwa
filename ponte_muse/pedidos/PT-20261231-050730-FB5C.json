@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20261231-050730-FB5C",
+  "criado_em": "2026-12-31T05:07:30-03:00",
+  "criado_ts": 1798704450.4608715,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial BANKUSDT #67 1798704450",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, BANKUSDT): ",
+  "dados": {
+    "simbolo": "BANKUSDT",
+    "qtd_executado": 7992.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 8.450873206975,
+    "fracao_restante": 0.5000312793243666,
+    "stop_usdt": 2.4358428735064126,
+    "evento": "parcial",
+    "ts": 1798704450,
+    "seq": 67
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
