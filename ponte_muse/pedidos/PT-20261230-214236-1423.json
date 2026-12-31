@@ -1,0 +1,180 @@
+{
+  "job_id": "PT-20261230-214236-1423",
+  "criado_em": "2026-12-30T21:42:36-03:00",
+  "criado_ts": 1798677756.748797,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada AVNTUSDT BUY score+4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +4 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 -2.77% | 0 cruz./24h | ATR 0.873% | vol x2.57): RSI15m=60.5, ATR15m=0.873%, momentum 2h=1.446%, tendência 1h=alta, funding=-0.044679%.\nPlano: stop 1.75%, alvo 3.49% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance AVNTUSDT: preço=0.0494000 | var24h=10.762% | máx24h=0.0523000 | mín24h=0.0437000 | vol24h=24095169981 | Mark=0.04944618 | FundingRate=-0.0441%\n📈 Vigia AVNT: spike volume (LONG) — padrão spike volume; RSI15m 60.5; 15m alta / 1h alta / 4h baixa; EMA200 1h abaixo (-2.87%, 0 cruz./24h); suporte 0.0461 (+6.42%); resistência 0.0513 (+4.63%). Score técnico +4/4.Leque atual: HYPEUSDT + AVNTUSDT + LTCUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): AVNTUSDT LONG (+4/4, RSI 60.5, ATR 0.873%) | LTCUSDT LONG (+3/4, RSI 71.0, ATR 0.613%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): BUY +5.5783 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.4326 vol 1.38x funding +0.0061% RRliq 3.36x); BUY +3.7854 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0759 vol 1.62x funding +0.0050% RRliq 2.30x (vaga trocada de FOGOUSDT)); BUY +1.1651 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1571.73 vol 1.30x funding +0.0093% RRliq 2.16x (vaga trocada de COLLECTUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.6213 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 94.27 vol 1.99x funding +0.0100% RRliq 3.33x (vaga trocada de LINKUSDT)); SELL -3.4567 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 35.393 vol 2.40x funding +0.0050% RRliq 2.88x); BUY -3.4177 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 48901.1 vol 1.81x funding +0.0100% RRliq 2.34x)\nHistórico BUY: 32 trades, acerto 47%, média -0.4053 USDT\nPreço atual do AVNTUSDT: 0.0494 | Saldo Demo: 4708.01 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "AVNTUSDT",
+    "lado": "BUY",
+    "score": 4,
+    "score_ajustado": 4,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": 1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": -2.7723,
+    "limiar_cruz_24h": 0,
+    "limiar_atr_pct": 0.873,
+    "limiar_vol_x": 2.57,
+    "rsi": 60.5,
+    "atr_pct": 0.873,
+    "mom_2h_pct": 1.446,
+    "tendencia_1h": "alta",
+    "funding_pct": -0.044679,
+    "ema200_1h": 0.0505,
+    "cruz_ema200": 0,
+    "vol_ratio": 2.57,
+    "stop_pct": 1.746,
+    "tp_alvo_pct": 3.492,
+    "custo_rt_pct": 0.1,
+    "preco": 0.0494,
+    "saldo_usdt": 4708.01252952,
+    "capital_disp": 4401.96003576,
+    "alavancagem_max": 2,
+    "abertas": [
+      {
+        "simbolo": "LTCUSDT",
+        "qtd": 7.823,
+        "entrada": 40.14264476544,
+        "mark": 40.5,
+        "pnl_nr": 2.79559004,
+        "margem": 158.41575
+      },
+      {
+        "simbolo": "HYPEUSDT",
+        "qtd": 4.57,
+        "entrada": 66.322,
+        "mark": 66.99836275,
+        "pnl_nr": 3.09097776,
+        "margem": 153.09125888375002
+      }
+    ],
+    "leque": [
+      "HYPEUSDT",
+      "AVNTUSDT",
+      "LTCUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "HYPEUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 66.265 vol 1.55x funding +0.0050% RRliq 3.37x); troca vaga mais fraca THEUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798675676,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "AVNTUSDT",
+          "motivo": "AVNT BUY score+4 todos componentes, preco 0,0489 na zona, vol0,98, RRliq3,04, stop1,35, RSI60,9, substitui vaga morta sem plano",
+          "decidido_ts": 1798669623,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "LTCUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 40.11 vol 1.37x funding +0.0100% RRliq 3.15x); troca vaga mais fraca AAVEUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798675307,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "HYPEUSDT",
+        "AVNTUSDT",
+        "LTCUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia AVNT: spike volume (LONG) — padrão spike volume; RSI15m 60.5; 15m alta / 1h alta / 4h baixa; EMA200 1h abaixo (-2.87%, 0 cruz./24h); suporte 0.0461 (+6.42%); resistência 0.0513 (+4.63%). Score técnico +4/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-30T21:33:06-03:00",
+      "ts_epoch": 1798677186,
+      "simbolo": "AVNTUSDT",
+      "padrao": "spike_volume",
+      "vela": null,
+      "direcao": "LONG",
+      "timeframes": {
+        "15m": {
+          "rsi": 60.5,
+          "ema9": 0.0485,
+          "ema21": 0.0483,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 0.0483,
+          "ema21": 0.0482,
+          "tendencia": "alta"
+        },
+        "4h": {
+          "ema9": 0.0485,
+          "ema21": 0.0494,
+          "tendencia": "baixa"
+        }
+      },
+      "score_tecnico": 4,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": 1,
+        "rsi": 1,
+        "mom2h": 1
+      },
+      "suporte": 0.0461,
+      "resistencia": 0.0513,
+      "dist_suporte_pct": 6.42,
+      "dist_resistencia_pct": 4.63,
+      "ema200_1h": 0.0505,
+      "ema200_dist_pct": -2.87,
+      "cruz_ema200_24h": 0,
+      "regime": "abaixo_ema200",
+      "vol_ratio": 2.7,
+      "funding_pct": -0.0126,
+      "spread_pct": 0.0814,
+      "atr_15m_pct": 0.943,
+      "resumo": "padrão spike volume; RSI15m 60.5; 15m alta / 1h alta / 4h baixa; EMA200 1h abaixo (-2.87%, 0 cruz./24h); suporte 0.0461 (+6.42%); resistência 0.0513 (+4.63%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": true,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): AVNTUSDT LONG (+4/4, RSI 60.5, ATR 0.873%) | LTCUSDT LONG (+3/4, RSI 71.0, ATR 0.613%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): BUY +5.5783 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.4326 vol 1.38x funding +0.0061% RRliq 3.36x); BUY +3.7854 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0759 vol 1.62x funding +0.0050% RRliq 2.30x (vaga trocada de FOGOUSDT)); BUY +1.1651 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1571.73 vol 1.30x funding +0.0093% RRliq 2.16x (vaga trocada de COLLECTUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.6213 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 94.27 vol 1.99x funding +0.0100% RRliq 3.33x (vaga trocada de LINKUSDT)); SELL -3.4567 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 35.393 vol 2.40x funding +0.0050% RRliq 2.88x); BUY -3.4177 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 48901.1 vol 1.81x funding +0.0100% RRliq 2.34x)\nHistórico BUY: 32 trades, acerto 47%, média -0.4053 USDT",
+    "dados_mercado": "Binance AVNTUSDT: preço=0.0494000 | var24h=10.762% | máx24h=0.0523000 | mín24h=0.0437000 | vol24h=24095169981 | Mark=0.04944618 | FundingRate=-0.0441%"
+  },
+  "chave_decisao": "entrada:AVNTUSDT:BUY:score+4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
