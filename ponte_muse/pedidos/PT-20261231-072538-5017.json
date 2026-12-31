@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-072538-5017",
+  "criado_em": "2026-12-31T07:25:38-03:00",
+  "criado_ts": 1798712738.3499649,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PLAYUSDT #122 1798712738",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PLAYUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: PLAYUSDT,SAGAUSDT (armar plano na zona atual): SELL SHELLUSDT preco_demo 0.02608 zona 0.0258482-0.0259518 dist +0.49%",
+  "dados": {
+    "preco": null,
+    "simbolo": "PLAYUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: PLAYUSDT,SAGAUSDT (armar plano na zona atual): SELL SHELLUSDT preco_demo 0.02608 zona 0.0258482-0.0259518 dist +0.49%",
+    "job_id": "PLANO-PLAYUSDT-1798712723",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798712738,
+    "seq": 122
+  },
+  "chave_decisao": "dedupe:nao_execucao:PLAYUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
