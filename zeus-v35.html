@@ -23,7 +23,7 @@ html,body{margin:0;background:#0b1e3a;color:#fff;font-family:-apple-system,sans-
 </div>
 <script>
 (function(){
-  var VERSAO_FIX='145';
+  var VERSAO_FIX='146';
   var q=location.search||'';
   var txt=document.getElementById('carregando-txt');
   var lento=setTimeout(function(){
@@ -36,7 +36,7 @@ html,body{margin:0;background:#0b1e3a;color:#fff;font-family:-apple-system,sans-
     .then(function(html){
       clearTimeout(lento);
       html=html.replace(/zeus-app-fix\.js\?v=\d+/g,
-                        'zeus-app-fix.js?v='+VERSAO_FIX);
+                        'zeus-app-fix.js?v='+VERSAO_FIX+'&cb='+Date.now());
       document.open();
       document.write(html);
       document.close();
