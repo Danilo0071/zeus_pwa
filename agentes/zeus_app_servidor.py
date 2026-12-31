@@ -6748,7 +6748,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v146-cache-rota-originais"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6996,10 +6996,23 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v146-cache-rota-originais"
+            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
             return _cod
-    except Exception:
-        pass
+    except Exception as _e_cod:
+        # v147: rota codigo NUNCA cai em pesquisa (49 vazava Fontes
+        # internas). Erro logado; intencao codigo = resposta codigo.
+        print("rota codigo v147 erro=%r" % (_e_cod,), flush=True)
+        try:
+            from agentes.zeus_rota_codigo import intencao_codigo as _ic147
+        except Exception:
+            try:
+                from zeus_rota_codigo import intencao_codigo as _ic147
+            except Exception:
+                _ic147 = lambda t: False
+        if _ic147(texto):
+            return {"resposta": "Entendi o pedido de codigo, Danilo, mas a sandbox falhou aqui no servidor agora. Nao vou trocar por busca nem inventar saida; pede de novo em seguida que eu rodo.",
+                    "acao": "codigo_erro_servidor", "aprendeu": False,
+                    "versao_servidor": "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"}
     try:
         _saude_w = _saude_geral(texto)
         if _saude_w is not None:
@@ -7044,7 +7057,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-iris-v146-cache-rota-originais",
+                        "versao_servidor": "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -7057,7 +7070,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v146-cache-rota-originais"
+                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
                 return _rp
     except Exception:
         pass
@@ -7083,7 +7096,14 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v146-cache-rota-originais"
+            try:
+                _r1=str(_rp.get("resposta") or "")
+                if re.search(r"roteador|wi-?fi 6",_sem_acento(texto)) and "recomend" not in _sem_acento(_r1):
+                    _r1+=("\nRecomendacao: sem preco confirmado no trecho eu nao indico compra; confere o preco na fonte antes." if not re.search(r"R\$",_r1) else "\nRecomendacao: para casa terrea, vale mais o menor preco confirmado nas fontes acima.")
+                    _rp=dict(_rp); _rp["resposta"]=_r1
+            except Exception:
+                pass
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
             return _rp
         except Exception:
             pass
@@ -7093,7 +7113,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v146-cache-rota-originais"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -7138,7 +7158,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v146-cache-rota-originais"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
@@ -7184,6 +7204,12 @@ def entender_e_executar(*args, **kwargs):
             r = dict(r)
             r["telemetria"] = telemetria
             r["rota"] = telemetria["rota"]
+        # v147: fonte interna nunca sai, em rota nenhuma (49 vivo)
+        if isinstance(r, dict) and r.get("resposta"):
+            _resp147=re.sub(r'https?://[^\s)]*(?:codespace|github\.dev|bot-hosting|vnc|novnc|localhost)[^\s)]*','[interno]',str(r["resposta"]),flags=re.I)
+            _resp147=re.sub(r'/(?:tmp|home)/[^\s:)]+','[arquivo de teste]',_resp147)
+            if _resp147!=r["resposta"]:
+                r=dict(r); r["resposta"]=_resp147
     except Exception:
         pass
     return r

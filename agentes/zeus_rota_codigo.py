@@ -199,7 +199,7 @@ def responder_codigo(texto, forcar=False):
     erro=(r.get("stderr") or "").strip()
     resp=_sem_fonte_interna("Fiz e rodei na sandbox, Danilo: %s (exit %s, modo %s).\n\nCodigo:\n```python\n%s\n```\n\nSaida real do teste:\n%s"
           %(titulo,r.get("exit_code"),r.get("modo"),cod,saida or "(sem saida)"))
-    if erro: resp+="\nErro: "+erro[:500]
+    if erro: resp=_sem_fonte_interna(resp+"\nErro: "+erro[:500])
     return {"resposta":resp,"acao":"codigo_sandbox","fonte":"sandbox",
             "dados":{"titulo":titulo,"exit_code":r.get("exit_code"),"modo":r.get("modo"),"ok":bool(r.get("ok"))},
             "aprendeu":False}
