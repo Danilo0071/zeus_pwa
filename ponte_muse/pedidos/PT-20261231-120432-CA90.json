@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-120432-CA90",
+  "criado_em": "2026-12-31T12:04:32-03:00",
+  "criado_ts": 1798729472.0549228,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao JSTUSDT #2 1798729472",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, JSTUSDT): Spread de JSTUSDT em 0.161% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 5.0,
+    "stop_pct": 1.2,
+    "tp_pct": 3.67,
+    "preco": 0.17419,
+    "spread_pct": 0.16073478760046067,
+    "simbolo": "JSTUSDT",
+    "lado": "SELL",
+    "gate": "spread",
+    "motivo": "Spread de JSTUSDT em 0.161% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-JSTUSDT-1798729449",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798729472,
+    "seq": 2
+  },
+  "chave_decisao": "dedupe:nao_execucao:JSTUSDT:spread",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
