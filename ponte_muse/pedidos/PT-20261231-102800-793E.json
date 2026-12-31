@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-102800-793E",
+  "criado_em": "2026-12-31T10:28:00-03:00",
+  "criado_ts": 1798723680.4131877,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ENAUSDT #6 1798723680",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ENAUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ENAUSDT (armar plano na zona atual): SELL ALGOUSDT preco_demo 0.11576 zona 0.116666-0.117134 dist +0.78% | BUY 1000PEPEUSDT preco_demo 0.00",
+  "dados": {
+    "preco": null,
+    "simbolo": "ENAUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ENAUSDT (armar plano na zona atual): SELL ALGOUSDT preco_demo 0.11576 zona 0.116666-0.117134 dist +0.78% | BUY 1000PEPEUSDT preco_demo 0.0039387 zona 0.0038922-0.0039078 dist +0.79%",
+    "job_id": "PLANO-ENAUSDT-1798723658",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798723680,
+    "seq": 6
+  },
+  "chave_decisao": "dedupe:nao_execucao:ENAUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
