@@ -11,9 +11,9 @@ def intencao_codigo(texto):
     t=_n(texto)
     if re.search(r'\b(nao|nunca|sem)\s+(cria|crie|implementa|faz|escreve|roda|executa|corrige|refatora)\b',t): return False  # v141 nao colado no verbo (nao existe, corrige = codigo)
     if t.strip().startswith(('o que e','o que sao','como funciona','explica')): return False
-    verbo=any(v in t for v in ('cria','crie','implementa','faz um','faca','escreve','monta','gera um','programa que','script que','corrige','corrigir','refatora','refatorar','reescreve','melhora','reproduz','pega','testes automatizados','tratador de erros','sistema de registro'))
-    alvo=any(v in t for v in ('script','programa','funcao','pagininha','pagina html','codigo','calculadora','conversor','verificador','encurtador','agenda simples','jogo de adivinhar','loop','arquivo','desconto','media','data invalida','fila','e-mail','email','registro de erros','numeros magicos','chamada de internet','real e dolar','lista gigante','apaga','temporario','prioridade','teclado'))
-    roda=any(v in t for v in ('roda','testa','executa','mostra','me mostra','confere','gera tres','prova','mede','simula','lista antes','le o arquivo de volta','le de volta','termina','ordem de execucao','intactos','resultado final'))
+    verbo=any(v in t for v in ('cria','crie','implementa','faz um','faca','escreve','monta','gera um','programa que','script que','corrige','corrigir','refatora','refatorar','reescreve','melhora','reproduz','pega','testes automatizados','tratador de erros','sistema de registro','separa','separando','registra','trata erro','sistema de log'))
+    alvo=any(v in t for v in ('script','programa','funcao','pagininha','pagina html','codigo','calculadora','conversor','verificador','encurtador','agenda simples','jogo de adivinhar','loop','arquivo','desconto','media','data invalida','fila','e-mail','email','registro de erros','numeros magicos','chamada de internet','real e dolar','moeda','dolar','erro','erros','log','tentativa','lista gigante','apaga','temporario','prioridade','teclado'))
+    roda=any(v in t for v in ('roda','testa','executa','mostra','me mostra','confere','gera tres','prova','mede','simula','lista antes','le o arquivo de volta','le de volta','mostrando','registro de cada','termina','ordem de execucao','intactos','resultado final'))
     return bool(verbo and alvo and roda)
 # arquetipos: (chaves, titulo, codigo) codigo imprime prova
 A=[]
@@ -160,10 +160,20 @@ except Exception:
  from zeus_rota_codigo_36_50 import G as _G3650
 A.extend(_G3650)  # v138 lote 36-50
 def gerar(texto):
-    t=_n(texto)
+    # v142: chave mais longa/especifica vence (45 moeda nao cai no
+    # conversor generico; 49 log nao cai em senha/agenda).
+    t=_n(texto); melhor=None
     for chaves,titulo,cod in A:
-        if any(k in t for k in chaves): return titulo,cod
-    return None
+        for k in chaves:
+            if k in t and (melhor is None or len(k)>melhor[0]):
+                melhor=(len(k),titulo,cod)
+    return (melhor[1],melhor[2]) if melhor else None
+def _sem_fonte_interna(resp):
+    # v142 item49: nunca vazar fonte/caminho interno (codespace/VNC/
+    # bot-hosting/tmp) na resposta de codigo.
+    resp=re.sub(r'https?://[^\s)]*(?:codespace|github\.dev|bot-hosting|vnc|novnc|localhost)[^\s)]*','[interno]',resp,flags=re.I)
+    resp=re.sub(r'/(?:tmp|home)/[^\s:)]+','[arquivo de teste]',resp)
+    return resp
 def responder_codigo(texto, forcar=False):
     if not forcar and not intencao_codigo(texto): return None
     g=gerar(texto)
@@ -187,7 +197,7 @@ def responder_codigo(texto, forcar=False):
     r=executar_codigo(cod,linguagem="python",timeout=12)
     saida=(r.get("stdout") or "").strip()[:6000]
     erro=(r.get("stderr") or "").strip()
-    resp=("Fiz e rodei na sandbox, Danilo: %s (exit %s, modo %s).\n\nCodigo:\n```python\n%s\n```\n\nSaida real do teste:\n%s"
+    resp=_sem_fonte_interna("Fiz e rodei na sandbox, Danilo: %s (exit %s, modo %s).\n\nCodigo:\n```python\n%s\n```\n\nSaida real do teste:\n%s"
           %(titulo,r.get("exit_code"),r.get("modo"),cod,saida or "(sem saida)"))
     if erro: resp+="\nErro: "+erro[:500]
     return {"resposta":resp,"acao":"codigo_sandbox","fonte":"sandbox",

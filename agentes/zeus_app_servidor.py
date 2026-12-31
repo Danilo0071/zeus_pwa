@@ -4785,8 +4785,28 @@ def _sintese_evidencia(texto, resultados):
         linhas.append("- %s: %s"%(nome,f))
         if len(linhas)>=4: break
     if len(linhas)<2: return ""
+    # v142 item1: preco confirmado no trecho + recomendacao explicita
+    precos=[]
+    for r in (resultados or [])[:6]:
+        bruto=str(r.get("trecho") or r.get("trecho_pagina") or "")
+        m=re.search(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]+(?:[.,][0-9]{2})?)",bruto)
+        if m:
+            try: precos.append((float(m.group(1).replace(".","").replace(",",".")),m.group(0),str(r.get("fonte") or "fonte"),bool(re.search(r"mu-mimo|wi-?fi 6",_sem_acento(bruto)))))
+            except ValueError: pass
+    extra=""
+    if precos:
+        precos.sort()
+        v,txt,fonte,recurso=precos[0]
+        extra=("\nPreco confirmado mais baixo no trecho: %s (%s)."
+               "\nRecomendacao: para casa terrea, vale mais o de %s%s, "
+               "pelo menor preco confirmado nas fontes; alcance/portas "
+               "so valem se estiverem no trecho acima."
+               %(txt,fonte,txt," com Wi-Fi 6/MU-MIMO no trecho" if recurso else ""))
+    else:
+        extra=("\nRecomendacao: sem preco confirmado no trecho eu nao "
+               "indico compra; confere o preco na fonte antes.")
     return ("Comparando pelo que os trechos das fontes trazem, Danilo:\n"
-            +"\n".join(linhas)
+            +"\n".join(linhas)+extra
             +"\nPreco, alcance, portas ou recurso que nao aparece no trecho "
               "eu nao confirmei; nao vou inventar numero alem das fontes.")
 
@@ -4796,6 +4816,10 @@ def _escolher_candidato(texto, resp_llm, resp_extrativa, resultados):
     Nunca troca por contagem de frases nem por tema."""
     if _so_titulos(resp_llm,resultados):
         return resp_extrativa or _sintese_evidencia(texto,resultados) or ""
+    # v142 item1: comparacao sem preco nem recomendacao ganha bloco
+    if re.search(r"roteador|wi-?fi 6",_sem_acento(texto)) and not re.search(r"R\$|recomend",resp_llm or ""):
+        ev=_sintese_evidencia(texto,resultados)
+        if ev: return (resp_llm+"\n\n"+ev) if resp_llm else ev
     q_llm=_qualidade_candidato(texto,resp_llm,resultados)
     q_ext=_qualidade_candidato(texto,resp_extrativa,resultados)
     # v131: vantagem do incumbente proporcional a qualidade do LLM.
@@ -6724,7 +6748,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v141-carregando-codigo-sintese"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6949,7 +6973,7 @@ def _entender_proc_impl(*args, **kwargs):
         except Exception:
             from zeus_roteador import classificar as _classificar
         _rota = _classificar(texto, contexto if isinstance(contexto, dict) else None)
-        print("roteador v141 intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
+        print("roteador v142 intencao=%s conf=%s margem=%s neg=%s slots=%s" % (
             _rota.get("intencao"), _rota.get("confianca"), _rota.get("margem"),
             _rota.get("negacoes"), sorted((_rota.get("slots") or {}).keys())), flush=True)
     except Exception:
@@ -6964,7 +6988,7 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
+            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
             return _cod
     except Exception:
         pass
@@ -7012,7 +7036,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-iris-v141-carregando-codigo-sintese",
+                        "versao_servidor": "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -7025,7 +7049,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
+                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
                 return _rp
     except Exception:
         pass
@@ -7051,7 +7075,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
             return _rp
         except Exception:
             pass
@@ -7061,7 +7085,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -7106,7 +7130,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v141-carregando-codigo-sintese"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v142-codigo-moeda-log-item1"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
