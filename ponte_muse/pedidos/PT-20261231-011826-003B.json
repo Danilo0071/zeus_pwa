@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-011826-003B",
+  "criado_em": "2026-12-31T01:18:26-03:00",
+  "criado_ts": 1798690706.5989196,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada RIVERUSDT #1 1798690706",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, RIVERUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "RIVERUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 6.280637269415,
+    "stop_usdt": 5.075464,
+    "r_usdt": 5.075464,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 6.280637,
+    "evento": "escada",
+    "ts": 1798690706,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
