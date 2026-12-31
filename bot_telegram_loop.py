@@ -12657,6 +12657,15 @@ def _tg_spotify_resolver_trecho(sp, trecho):
     except Exception: qtd=1
     if tipo=="curtidas":
         return _tg_spotify_curtidas_uris(sp), "tuas musicas curtidas", 0
+    if tipo=="genero":
+        # Estilo animado: faixas do genero direto, sem faixa exata.
+        try:
+            r=_tg_spotify_tentar(sp.search,q=termo,limit=20,type="track",etapa="busca_genero")
+            faixas=[f for f in ((r.get("tracks",{}) or {}).get("items",[]) or []) if f.get("uri")]
+        except Exception as e:
+            _tg_spotify_log_erro("busca_genero",e); faixas=[]
+        rot=str((trecho or {}).get("rotulo") or termo)
+        return [f["uri"] for f in faixas[:qtd]], rot, min(len(faixas),qtd)
     if tipo in ("melhores","artista"):
         faixas,nome=_tg_spotify_top_artista(sp,termo,qtd)
         if faixas: return [f["uri"] for f in faixas if f.get("uri")], nome or termo, len(faixas)
@@ -12708,7 +12717,8 @@ def _tg_spotify_plano_curtidas(arg):
                 ultimo=e; _tg_spotify_log_erro("start_playback_degrau%d"%i,e)
         if ultimo is not None: raise ultimo
         tipo=str(plano.get("tipo") or "")
-        if tipo=="melhores": plano_txt="toco as %d melhores de %s"%(n,rotulo)
+        if tipo=="genero": plano_txt="toco %s animado, %d faixas"%(rotulo,n)
+        elif tipo=="melhores": plano_txt="toco as %d melhores de %s"%(n,rotulo)
         elif n>1: plano_txt="toco %d de %s"%(n,rotulo)
         else: plano_txt="toco %s"%rotulo
         if depois and depois_ok:

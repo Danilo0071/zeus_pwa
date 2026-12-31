@@ -1637,7 +1637,7 @@
      Falhou/sem parear: cai no respondTo da previa, nada quebra. */
   function intentLocal(texto){
     var n=semAcento(texto);
-    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|temperatura|previsao|vai chover|ta chovendo|esta chovendo|chover hoje|sensacao termica|quantos graus|ta calor|ta quente|ta frio|faz calor|faz frio|esquentou|esfriou|refrescou|tempo hoje|como ta o tempo|como esta o tempo|tamo ganhando|estamos ganhando|quanto falta pra meta|faltam quantos pra meta|entrou em alguma|tem alguma posicao|como ta a conta|dolar|euro|bitcoin|btc|cotacao/.test(n)||/\b(como|qual)\b.*\b(tempo|clima)\b/.test(n); /* v70 noticia fora do local: servidor busca e conta como amigo; previa crua/null nunca mais */
+    return !/diferenca entre|o que e (tempo|clima)/.test(n)&&/que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|temperatura|previsao|vai chover|ta chovendo|esta chovendo|chover hoje|sensacao termica|quantos graus|ta calor|ta quente|ta frio|faz calor|faz frio|esquentou|esfriou|refrescou|tempo hoje|como ta o tempo|como esta o tempo|tamo ganhando|estamos ganhando|quanto falta pra meta|faltam quantos pra meta|entrou em alguma|tem alguma posicao|como ta a conta|dolar|euro|bitcoin|btc|cotacao/.test(n)||/\b(como|qual)\b.*\b(tempo|clima)\b/.test(n); /* v70 noticia fora do local: servidor busca e conta como amigo; previa crua/null nunca mais */
   }
   /* v65 Gemini pilares 1-2 no caminho vivo: janela curta (ultimas
      6 trocas) + topico ativo vao junto, so o relevante; correcao
@@ -1699,7 +1699,7 @@
         fecharCorrida();
         if(d&&d.reparear){sair('reparear');seguro('pronto-403',function(){reparearUmaVez();});return;}
         if(d&&d.request_state)st.request_state=d.request_state;
-        if(d&&d.final&&d.resposta){entregar(d);return;}
+        if(d&&d.final&&d.resposta){if(d.pedido&&d.pedido!==pid){esperarPedido(pid,texto,st,entregar,desistir,turno);return;}entregar(d);return;}
         st.ultimoFalha=d?'':'';
         if(d&&(d.request_state==='expired'||d.request_state==='unknown'||d.request_state==='discarded')){sair('request_closed');return;}
         esperarPedido(pid,texto,st,entregar,desistir,turno);
@@ -1785,6 +1785,7 @@
   }
   window.__zeusFixConversa=conversaServidor;
   var ultimoMe='', ultimoMeTs=0;
+  var _filaConversa=[], _conversaOcupada=false; /* serial: resposta nunca cai na pergunta seguinte */
   var ultimaPergunta='', ultimaPerguntaTs=0;
   /* Erro nunca conta como respondido (Danilo 30/12 21:09): a bronca
      de repeticao so vale se a mesma pergunta JA foi entregue com
@@ -2187,6 +2188,11 @@
       status('te esperando'); pedirPareamento(); return;
     }
     if(pareado()){ /* v83 entendimento primeiro: clima amanha nao cai na previa */
+      if(_conversaOcupada){_filaConversa.push(texto);telemetria('conversa_fila',String(_filaConversa.length));status('ainda entendendo');return;}
+      _conversaOcupada=true;
+      var _finalizou=false;
+      function finalizarConversa(){if(_finalizou)return;_finalizou=true;_conversaOcupada=false;
+        var prox=_filaConversa.shift();if(prox)setTimeout(function(){rotear(prox);},50);}
       /* v104 primeiro som rapido: pede com prazo curto. Atalho local
          volta final=true na hora; cadeia longa devolve final=false +
          pedido, o cliente fala "Ja te respondo" e entrega a resposta
@@ -2202,7 +2208,7 @@
         if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');
           if(r.falar){spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;vigiaGlobalTxt=respNatural;falarJarvis(respNatural);}}
         else falarJarvis(respNatural);
-        status('te esperando');
+        status('te esperando'); finalizarConversa();
       }
       function desistir(motivo){
         limparRespondidaSe(texto);
@@ -2219,7 +2225,7 @@
           honesto='Danilo, essa eu nao consegui responder a tempo e deixei esse pedido de lado: a resposta nao vem mais. Nao vou inventar: pede de novo que eu tento outra vez.';
         registrarErro('responder sua fala',m.poll_outcome||'demorou demais',causa,'pedir de novo daqui a pouco',false);
         registrarTroca('zeus',honesto);
-        bolha('zeus',honesto); falarJarvis(honesto); status('te esperando');
+        bolha('zeus',honesto); falarJarvis(honesto); status('te esperando'); finalizarConversa();
       }
       /* v107 primeiro som sem esperar o prazo do servidor (1,2s) +
          RTT: se em 800ms a resposta nao voltou e o ACK ja esta em
@@ -2251,7 +2257,7 @@
           var erroTok='Danilo, minha ligacao com o servidor venceu aqui. Abre o Zeus pelo Streamlit e aperta na barra azul Abrir o Zeus falando, que eu respondo na hora. Nao precisa codigo.';
           registrarErro('responder sua fala',r.erro403?'token vencido':'sem token','pagina direta sem ligacao valida','abrir pelo Streamlit barra azul',false);
           registrarTroca('zeus',erroTok);
-          bolha('zeus',erroTok); falarJarvis(erroTok); status('te esperando');
+          bolha('zeus',erroTok); falarJarvis(erroTok); status('te esperando'); finalizarConversa();
         }else if(!_tentativaConversa){
           /* Danilo 21:16: pergunta diferente falada nao pode morrer
              na primeira falha de rede/teto: repete 1x (local e livre). */
@@ -2268,7 +2274,7 @@
           registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu em '+Math.round(_teto/1000)+'s','pedir de novo daqui a pouco',false);
           var erroExec='Danilo, tentei '+nomeExec2+' e meu servidor nao respondeu. Tenta em seguida: pede de novo daqui a pouco que eu confiro na hora.';
           registrarTroca('zeus',erroExec);
-          bolha('zeus',erroExec); falarJarvis(erroExec); status('te esperando');
+          bolha('zeus',erroExec); falarJarvis(erroExec); status('te esperando'); finalizarConversa();
         }
       });
       }

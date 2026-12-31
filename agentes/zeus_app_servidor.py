@@ -1423,6 +1423,17 @@ def _segmento_spotify(pedido):
     if not pedido: return None
     if pedido in ("curtidas","minhas curtidas","musicas curtidas","as curtidas","minhas musicas curtidas"):
         return {"tipo":"curtidas","termo":"curtidas","quantidade":20}
+    # Genero/estilo (Danilo 22:27 flash dance animado): tocar playlist/
+    # faixas do estilo, nunca exigir faixa exata nem pedir sugestao.
+    _generos={"flash dance":"flash dance anos 80","flashdance":"flash dance anos 80",
+              "flash back":"flashback anos 80 90","flashback":"flashback anos 80 90",
+              "anos 80":"anos 80 hits","anos 90":"anos 90 hits",
+              "dance":"dance hits","disco":"disco hits anos 70",
+              "rock":"rock classicos","sertanejo":"sertanejo hits",
+              "pagode":"pagode hits","forro":"forro hits","mpb":"mpb classicos"}
+    for _g,_busca in _generos.items():
+        if _g in pedido:
+            return {"tipo":"genero","termo":_busca,"rotulo":_g,"quantidade":10}
     mm=_re.match(r"^(?:as\s+|os\s+)?(\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\s+melhores\s+(?:de|do|da|dos|das)?\s*(.+)$",pedido)
     if mm:
         qtd=_NUM_PALAVRA.get(mm.group(1)) or int(mm.group(1))
@@ -1475,7 +1486,7 @@ def _plano_spotify_composto(texto):
     if plano is None: return None
     # Sem segundo trecho, so plano quando N/melhores explicito;
     # artista simples segue caminho tocar normal.
-    if depois is None and plano["tipo"]!="melhores":
+    if depois is None and plano["tipo"] not in ("melhores","genero"):
         return None
     plano["depois"]=depois
     return plano
@@ -4720,7 +4731,9 @@ def _pedido_do_dono(pid, owner="", conversa=""):
             return "unknown", None
         estado = item.get("estado") or "unknown"
         if estado == "completo":
-            return "completed", (dict(item.get("resultado") or {}))
+            _r = dict(item.get("resultado") or {})
+            _r["pedido"] = pid; _r["turno"] = conv_item
+            return "completed", _r
         if estado == "pendente":
             return "pending", None
         if estado == "expirado":
@@ -4810,7 +4823,8 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     # Clima e ferramenta deterministica (Open-Meteo, cache 10min): roda
     # direto no atalho, final na hora, sem ack/pedido/LLM/busca.
     _n_clima = _sem_acento(texto or "")
-    if any(w in _n_clima for w in ("clima", "temperatura", "previsao",
+    _conceitual = any(w in _n_clima for w in ("diferenca entre","o que e clima","o que e tempo","significa clima"))
+    if not _conceitual and any(w in _n_clima for w in ("clima", "temperatura", "previsao",
                                    "vai chover", "sensacao termica",
                                    "ta calor", "ta quente", "ta frio",
                                    "faz calor", "faz frio", "quantos graus",
@@ -4962,26 +4976,28 @@ def conversar(texto):
                               "nao responderam. Nao vou inventar manchete. "
                               "Me pede de novo daqui a pouco que eu tento outra vez."),
                 "fonte": "erro_noticia", "erro": detalhe, "aprendeu": False}
-    # v28 latencia: memoria e web EM PARALELO (antes: R2 -> Tavily ->
-    # LLM em fila, somando segundos). Memoria continua vencendo.
-    import concurrent.futures as _cf
-    with _cf.ThreadPoolExecutor(max_workers=2) as _ex:
-        _f_mem = _ex.submit(_memoria_ler, chave)
-        _f_web = _ex.submit(_buscar_web_diag, t)
-        try:
-            salvo = _f_mem.result(timeout=0.7)  # v34 R2 nao segura resposta
-        except Exception:
-            salvo = None
-        if salvo and salvo.get("resposta"):
-            return {"resposta": _estilo_zeus(salvo["resposta"], t), "fonte": "memoria", "aprendeu": False}
-        web, erro_web = _f_web.result()
-    if web:
-        resposta = _estilo_zeus(web, t)
-        fonte = "web"
-    else:
-        resposta, erro_llm = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
-        resposta = _humanizar_texto(resposta)
-        fonte = "llm"
+    # Conhecimento geral: LLM direto (teste 30 perguntas: snippet cru
+    # de busca no Pix/deserto nao respondia). Web so noticia (acima),
+    # pedido explicito de busca ou se o LLM falhar; web entra resumida
+    # pelo LLM, nunca snippet cru na bolha.
+    salvo = None
+    try:
+        import concurrent.futures as _cf
+        with _cf.ThreadPoolExecutor(max_workers=1) as _ex:
+            salvo = _ex.submit(_memoria_ler, chave).result(timeout=0.7)
+    except Exception:
+        salvo = None
+    if salvo and salvo.get("resposta"):
+        return {"resposta": _estilo_zeus(salvo["resposta"], t), "fonte": "memoria", "aprendeu": False}
+    resposta, erro_llm = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
+    resposta = _humanizar_texto(resposta)
+    fonte = "llm"
+    if not resposta:
+        web, erro_web = _buscar_web_diag(t)
+        if web:
+            resumo, _e2 = _llm_diag(_PERSONA_ZEUS + "\nResponda a pergunta do Danilo com suas palavras usando so estes fatos da busca, sem copiar snippet:\nPergunta: " + t + "\nFatos: " + str(web)[:1500])
+            resposta = _humanizar_texto(resumo) or ""
+            fonte = "web_resumida"
         if not resposta:
             detalhe = "; ".join(x for x in (erro_web, erro_llm) if x)
             return {"resposta": ("Danilo, tentei buscar isso agora e as fontes "
