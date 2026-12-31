@@ -644,8 +644,8 @@
   /* pitch/ritmo literais da previa: vozTom=1 (ja nasce mais grave),
      vozRitmo=0; bravo mais grave e determinado. */
   var vozTomPrevia=1, vozRitmoPrevia=0;
-  function pitchAtualPrevia(bravo){return Math.max(0.5,Math.min(1.15,(bravo?0.62:0.82)-vozTomPrevia*0.06));}
-  function ritmoAtualPrevia(bravo){return Math.max(0.82,Math.min(1.28,(bravo?1.07:1.04)+vozRitmoPrevia*0.05));}
+  function pitchAtualPrevia(bravo){return bravo?0.9:1.0;} /* Iris v134 amostra aprovada Danilo: pitch natural 1.0, bravo 0.9 */
+  function ritmoAtualPrevia(bravo){return bravo?1.05:1.0;} /* Iris v134 ritmo natural 1.0, bravo 1.05 */
   /* Pedacos por FRASE inteira ate 170, literal do deviceSpeak da
      previa: a voz emenda sem buraco e sem cortar palavra. */
   function pedacosPrevia(clean){
@@ -837,7 +837,7 @@
        servidor e atrasava o 1o). Pedacos novos, nao a cabeca da
        fila velha. Chave de cache certa: N:/B: (era q.text, miss
        sempre). O pipeline enche depois que o 1o comeca a tocar. */
-    if(pareado()){var q0=filaTts[filaTts.length-(pedacos.length>1?pedacos.length:1)];
+    if(pareado()&&semHomemConhecido){var q0=filaTts[ /* Iris v134 sem pre-busca TTS no caminho nativo; so aquece reserva conhecida */filaTts.length-(pedacos.length>1?pedacos.length:1)];
       if(q0&&q0.text&&!cacheTts[(q0.bravo?'B:':'N:')+q0.text])seguro('tts-prebusca72',function(){
         baixarTtsGlobal(String(q0.text),!!q0.bravo,true).catch(function(){});});} /* v86 restaura v75: so 1o pedaco prioritario, sem rajada */
     if(tocandoTts)return; tocandoTts=true; filaTtsDesde=Date.now();
@@ -933,8 +933,16 @@
               function(){falharDeVez('antonio:'+String(motivoAntonio||'falhou')+' aparelho:'+String(motivoAparelho||'falhou'),{error:'voz'});});}catch(e){}
             if(!ok)falharDeVez('antonio:'+String(motivoAntonio||'falhou')+' aparelho:'+String(motivoAparelho||'sem voz masculina pt'),{error:'voz'});
           }
-          if(!pareado()){aparelhoReserva('sem token');return;}
-          telemetria('antonio_streamlit_primeiro');
+          /* Iris v134 voz nativa (Danilo aprovou amostra 31/12):
+             aparelho PRIMEIRO frase a frase, sem esperar TTS servidor;
+             Antonio so reserva se nao houver voz masculina pt-BR ou a
+             fala nativa nao comecar. Feminina nunca entra. */
+          var tentouAntonio=false;
+          function antonioReserva(motivoAparelho2){
+            if(tentouAntonio||avancou||minhaGeracao!==geracaoTts)return;
+            tentouAntonio=true;
+            if(!pareado()){falharDeVez('aparelho:'+String(motivoAparelho2||motivoAparelho||'sem voz masculina pt')+' antonio:sem token',{error:'voz'});return;}
+            telemetria('antonio_reserva',String(motivoAparelho2||'').slice(0,60));
           baixarTtsGlobal(txtAparelho,!!atual.bravo,true).then(function(b){
             var a=document.getElementById('vozPlayer')||new Audio();
             instalarDonoUnicoVozPlayer();
@@ -950,8 +958,8 @@
                 a.onended=function(){if(!vigente(t))return;acabou();};
                 a.onerror=function(){if(!vigente(t)||tocou)return;
                   if(t===0){retryDataUrl();return;}
-                  fim=true;aparelhoReserva('player erro');};
-                a.src=src; a.volume=1; a.muted=false;
+                  fim=true;falharDeVez('antonio:player erro aparelho:'+String(motivoAparelho||'falhou'),{error:'voz'});};
+                a.src=src; a.volume=1.0; a.muted=false;
               });
               var pr=comVozPlayerInterno(function(){return a.play();});
               if(pr&&pr.catch)pr.catch(function(e){
@@ -963,14 +971,14 @@
                   if(t===0){retryDataUrl();return;}
                   setTimeout(function(){if(vigente(t)&&!tocou){
                     var p2=comVozPlayerInterno(function(){return a.play();});
-                    if(p2&&p2.catch)p2.catch(function(){if(vigente(t)&&!tocou){fim=true;aparelhoReserva('play AbortError');}});}},350);
+                    if(p2&&p2.catch)p2.catch(function(){if(vigente(t)&&!tocou){fim=true;falharDeVez('antonio:play AbortError aparelho:'+String(motivoAparelho||'falhou'),{error:'voz'});}});}},350);
                   return;}
                 if(t===0){retryDataUrl();return;}
-                fim=true;aparelhoReserva('play '+((e&&e.name)||'rejeitado'));});
+                fim=true;falharDeVez('antonio:play '+((e&&e.name)||'rejeitado')+' aparelho:'+String(motivoAparelho||'falhou'),{error:'voz'});});
               setTimeout(function(){if(vigente(t)&&!tocou){
                 if(a.currentTime>0&&!a.paused){tocou=true;return;}
                 if(t===0){retryDataUrl();return;}
-                fim=true;aparelhoReserva('audio nao comecou');}},5000);
+                fim=true;falharDeVez('antonio:audio nao comecou aparelho:'+String(motivoAparelho||'falhou'),{error:'voz'});}},5000);
             }
             function retryDataUrl(){
               tentativa=1; tocou=false;
@@ -988,7 +996,14 @@
             tentarTocar(urlAtual,0);
             setTimeout(acabou,8000+txtAparelho.length*160);
           }).catch(function(e){
-            aparelhoReserva('tts '+((e&&e.status)||(e&&e.message)||'erro'));});
+            falharDeVez('antonio:tts '+((e&&e.status)||(e&&e.message)||'erro')+' aparelho:'+String(motivoAparelho||'falhou'),{error:'voz'});});
+          }
+          telemetria('voz_nativa_primeiro');
+          var okNativa=false;
+          try{okNativa=falarAparelho(txtAparelho,!!atual.bravo,
+            function(){avancar();},
+            function(){antonioReserva(motivoAparelho||'nao comecou');});}catch(e){}
+          if(!okNativa)antonioReserva(motivoAparelho||'sem voz masculina pt');
           return;
         }
         telemetria('antonio_servidor');
@@ -1034,14 +1049,14 @@
           comVozPlayerInterno(function(){
             a.onplaying=function(){if(!vigente(t))return;tocou=true;prebuscarProximo(1); /* v75 so 1 a frente: 2 competiam no espacamento e atrasavam o proximo */telemetria('tts_play_ok');
             /* v104 medida real no aparelho: fim da fala -> primeiro som */
-            if(window.__zeusUltimaFalaTs){var msSom=Date.now()-window.__zeusUltimaFalaTs;window.__zeusUltimaFalaTs=0;telemetria('voz_primeiro_som_ms',String(msSom));}ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1;a.muted=false;});avisarStart();};
+            if(window.__zeusUltimaFalaTs){var msSom=Date.now()-window.__zeusUltimaFalaTs;window.__zeusUltimaFalaTs=0;telemetria('voz_primeiro_som_ms',String(msSom));}ultimoTtsTocouTs=Date.now();try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} comVozPlayerInterno(function(){a.volume=1.0;a.muted=false;});avisarStart();};
             a.onended=function(){if(!vigente(t))return;if(urlAtual&&urlAtual.indexOf('blob:')===0)try{URL.revokeObjectURL(urlAtual);}catch(e){} if(atual.onend)atual.onend({});avancar();};
             a.onerror=function(){
               if(!vigente(t)||tocou)return; /* evento velho ou ja soou: nao e falha desta fala */
               telemetria('tts_player_erro',codigoErroPlayer());
               if(t===0){retryDataUrl();return;}
               falharPlayer('erro-no-audio','a voz Antonio falhou no player ('+codigoErroPlayer()+') mesmo no retry');};
-            a.src=src; a.volume=1; a.muted=false;
+            a.src=src; a.volume=1.0; a.muted=false;
             try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
             a.playbackRate=atual.bravo?0.92:1.0; /* natural; bravo grave/lento */
             try{if(a.load)a.load();}catch(e){}
@@ -1209,7 +1224,7 @@
         if(chamou||caiu)return; ignorarEnd=false;
         try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
         var u=new SpeechSynthesisUtterance(falaFluidaPrevia(String(texto||'')));
-        u.lang='pt-BR'; u.volume=1; u.rate=ritmoAtualPrevia(bravo); u.pitch=pitchAtualPrevia(bravo);
+        u.lang='pt-BR'; u.volume=1.0; /* Iris v134: teto da API speechSynthesis, sem clipping */ u.rate=ritmoAtualPrevia(bravo); u.pitch=pitchAtualPrevia(bravo);
         u.voice=masc;
         u.onstart=function(){started=true;fallbackAudivel=true;ultimoTtsTocouTs=Date.now();};
         u.onend=function(){if(!ignorarEnd)terminar();};
@@ -1287,6 +1302,7 @@
       /* v63 aparelho primeiro, pareado ou nao: a voz da previa e
          gratuita e nao depende do servidor. Pareamento so entra se
          a voz Antonio for necessaria (tentarServidor). */
+      try{u.volume=1.0;}catch(e){} /* Iris v134: nenhuma fala entra abaixo do teto */
       tocarTts(u);
     };
   });
@@ -1430,6 +1446,14 @@
     return para;
   }
   window.__zeusFixAprenderCorrecao=aprenderCorrecao;
+
+  /* Atlas v135: codigo vence clarificacao/calc/clima/busca/aprendizado
+     no cliente tambem (servidor roda sandbox). Espelho intencao_codigo. */
+  function ehCodigo(t){var n=semAcento(t);
+    return /\b(cria|crie|implementa|faz um|faca|escreve|monta|gera um)\b/.test(n)
+      &&/\b(script|programa|funcao|pagininha|pagina html|codigo|calculadora|conversor|verificador|encurtador|agenda simples|jogo de adivinhar)\b/.test(n)
+      &&/\b(roda|testa|executa|mostra|confere|gera tres)\b/.test(n);}
+  window.__zeusFixEhCodigo=ehCodigo;
   function analisarIntencao(texto){
     var norm=normalizarEntrada(texto),n=norm.texto;
     var base=intencaoSentido(n);
@@ -1437,7 +1461,7 @@
     /* v125: pergunta/pesquisa informativa nunca vira clarificacao
        apagar/pagar no cliente (Pix encostando ele pra pagar). */
     var informativa=n.split(' ').length>=5&&(/\b(pix|farmacia|drogaria|limite|roubarem|roubado|madrugada|plantao)\b/.test(n)||/\b(qual|onde|como|quando|porque|por que)\b/.test(n));
-    if(informativa)destrutiva=false;
+    if(informativa||ehCodigo(texto))destrutiva=false;
     var ambiguoPronome=/\b(isso|aquilo|ele|ela|eles|elas)\b/.test(n)
       &&!/\b(slack|muse|equipe|canal|grupo|spotify|ipatinga)\b/.test(n);
     var mandaSemDestino=/\b(manda|mandar|mande|envia|enviar|avisa|avisar|avise)\b/.test(n)&&ambiguoPronome;
@@ -1482,7 +1506,7 @@
     if(Date.now()<spotifySilencioAte){if(aoFalhar)aoFalhar();return;}
     seguro('falar-jarvis',function(){
       if(texto&&'speechSynthesis' in window&&window.SpeechSynthesisUtterance){
-        var u=new SpeechSynthesisUtterance(texto); u.bravo=!!bravo;
+        var u=new SpeechSynthesisUtterance(texto); u.volume=1.0; u.bravo=!!bravo; /* Iris v134 volume maximo */
         if(aoFalhar){u.__zeusVigia=true;var chamou=false;u.onerror=function(){if(!chamou){chamou=true;aoFalhar();}};}
         window.speechSynthesis.speak(u);}
       else if(aoFalhar)aoFalhar();
@@ -1590,6 +1614,7 @@
      verbo de conta, funcao matematica nomeada, ou a frase inteira e
      a expressao (digitos/operadores ou numero por extenso). */
   function ehContaExplicita(raw){
+    if(ehCodigo(raw))return false;
     var n=semAcento(raw).replace(/\?+$/,'').trim()
       .replace(/^(zeus[, ]+|pra mim[, ]+|me (diz|diga|fala|fale)[, ]+)/,'');
     if(!n)return false;
@@ -1779,7 +1804,7 @@
           final:true,_turno:d.id});}
   });}catch(e){}
   window.__zeusFixConversaStreamlit=conversaStreamlit;
-  function conversaServidor(texto,tetoMs,turnoFixo){
+  function conversaServidor(texto,tetoMs,turnoFixo,contextoExtra){
     if(modoStreamlit()&&!_tokenStreamlit){
       /* Token pode chegar logo apos a tela abrir (postMessage no
          componente, fragmento na pagina direta): espera ate 2s.
@@ -1792,7 +1817,7 @@
       return new Promise(function(res){
         var t0=Date.now();
         (function checa(){
-          if(_tokenStreamlit){res(conversaServidor(texto,tetoMs));return;}
+          if(_tokenStreamlit){res(conversaServidor(texto,tetoMs,turnoFixo,contextoExtra));return;}
           if(Date.now()-t0>2000){
             telemetria('conversa_sem_token',dentroIframe?'iframe':'direta');
             res(dentroIframe?conversaStreamlit(texto,tetoMs)
@@ -1814,10 +1839,10 @@
         'X-Zeus-Interaction-Id':iid,'X-Zeus-Rapido':'1',
         'X-Zeus-Conversa':turno},
       signal:ctrl?ctrl.signal:undefined,
-      body:JSON.stringify({texto:texto,interaction_id:iid,contexto:{
+      body:JSON.stringify({texto:texto,interaction_id:iid,contexto:Object.assign({
         topico:(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'',
         clarificacao:clarificacaoServidor||null,
-        ultimas:historicoCurto}})})
+        ultimas:historicoCurto},contextoExtra||{})})})
       .then(function(r){if(timer)clearTimeout(timer);
         if(r.status===403){window.__zeusFixConversa403=true;
           if(!modoStreamlit())seguro('conversa-403',function(){reparearUmaVez();});
@@ -2060,6 +2085,7 @@
       bolha('zeus',respAprendi); falarJarvis(respAprendi); status('te esperando'); return;
     }
     var analiseClaudio=analisarIntencao(texto);
+    if(ehCodigo(texto)){clarificacaoPendente=null;clarificacaoServidor=null;}
     if(clarificacaoPendente&&!(semAcento(texto).split(/\s+/).length>=5&&/\b(pix|farmacia|drogaria|qual|onde|como|quando|limite|madrugada)\b/.test(semAcento(texto)))){
       var respClar=semAcento(texto),pend=clarificacaoPendente;clarificacaoPendente=null;
       if(pend.ambiguidade==='curtidas'){
@@ -2153,7 +2179,7 @@
         try{localStorage.setItem('zeusVozVolume','100');}catch(e){}
         try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
         var a=document.getElementById('vozPlayer');
-        if(a)comVozPlayerInterno(function(){a.volume=1;a.muted=false;});
+        if(a)comVozPlayerInterno(function(){a.volume=1.0;a.muted=false;});
       });
       var respVol='Pronto, minha voz tá no máximo, cem por cento.';
       bolha('zeus',respVol); falarJarvis(respVol); status('te esperando'); return;
@@ -2226,7 +2252,7 @@
     };
     registrarTroca('danilo',texto);
     var tipo65=intencaoSentido(texto).tipo;
-    var executavel=(tipo65==='noticia'||tipo65==='busca'||tipo65==='foto');
+    var executavel=!ehCodigo(texto)&&(tipo65==='noticia'||tipo65==='busca'||tipo65==='foto');
     if(executavel&&!pareado()){
       var nomeExec=tipo65==='noticia'?'buscar a noticia':(tipo65==='foto'?'mexer na foto':'buscar isso');
       registrarErro(nomeExec,'sem pareamento','a ligacao com meu servidor ainda nao pareou','colar o codigo do Telegram e pedir de novo',false);
@@ -2245,6 +2271,38 @@
          pedido, o cliente fala "Ja te respondo" e entrega a resposta
          completa quando chega. Falha/timeout = texto honesto, nada mudo. */
       function entregar(r){
+        /* Iris v134 busca local: servidor pediu localizacao. Pede GPS
+           tempo real (permissao do aparelho, maximumAge:0), coords so
+           nesta requisicao; negou/indisponivel = pergunta a cidade. */
+        if(r.acao==='pedir_localizacao'){
+          bolha('zeus',String(r.resposta||'Me libera sua localizacao ai, Danilo.'));
+          falarJarvis(humanizarFala(r.resposta));
+          var reenviarLocal=function(ctxExtra){
+            conversaServidor(texto,20000,null,ctxExtra).then(function(r2){
+              if(r2&&r2.resposta&&r2.final!==false)entregar(r2);
+              else if(r2&&r2.final===false&&r2.pedido){
+                bolha('zeus',r2.resposta||'Ja te respondo.');
+                falarJarvis(r2.resposta||'Ja te respondo.');
+                esperarPedido(r2.pedido,texto,{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:'',tetoMs:65000},entregar,desistir,r2._turno,r2.texto_hash);
+              }else desistir({});
+            });};
+          var fallbackCidade=function(){
+            telemetria('localizacao_negada_fallback_cidade');
+            var cidade=null;
+            try{cidade=window.prompt('Nao consegui sua localizacao. Qual cidade eu uso na busca?');}catch(e){}
+            if(cidade&&String(cidade).trim())reenviarLocal({cidade_local:String(cidade).trim()});
+            else{bolha('zeus','Sem localizacao e sem cidade eu nao busco perto, Danilo. Me fala a cidade que eu procuro na hora.');
+              falarJarvis('Sem localizacao e sem cidade eu nao busco perto, Danilo. Me fala a cidade que eu procuro na hora.');
+              status('te esperando'); finalizarConversa();}
+          };
+          if(!navigator.geolocation){fallbackCidade();return;}
+          navigator.geolocation.getCurrentPosition(
+            function(p){telemetria('localizacao_ok');
+              reenviarLocal({localizacao:{lat:p.coords.latitude,lon:p.coords.longitude}});},
+            function(){fallbackCidade();},
+            {enableHighAccuracy:true,timeout:10000,maximumAge:0});
+          return;
+        }
         if(!/erro|falha/.test(String(r.acao||'')))marcarRespondida(texto);
         else limparRespondidaSe(texto);
         var respBolha=String(r.resposta||''); /* bolha: texto do servidor intacto, URL clicavel; humanizarFala apaga URL e personalidadeAmigo emenda gancho/oferta */
@@ -2894,6 +2952,7 @@
     telemetria('toque_mudo');
     micMudo=!micMudo;
     if(micMudo){
+      calarTudo(); /* Iris v134 mudo cala a fala na hora, nao so escuta */
       autoAntesMudo=auto;
       pararBargePcm(); pararEscutaSR(); pararNativo();
       if(pararSessaoAtual)pararSessaoAtual();
