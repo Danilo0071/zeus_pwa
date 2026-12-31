@@ -2514,19 +2514,84 @@ def _estilo_zeus(texto, pergunta=""):
         return _humanizar_texto(recontado)
     return _humanizar_texto(_contar_como_amigo(fato, tema, fonte))
 
+
+def _sanitizar_resposta_final(texto):
+    """31/12: JSON/tool/args NUNCA chega na bolha, em nenhum caminho.
+    Remove objetos JSON/dict (chaves balanceadas) de ferramenta,
+    extrai content/resposta quando e so isso, tira Tool:/args: e
+    cercas de codigo. Texto natural pt-BR passa intacto."""
+    import re as _re, json as _json
+    t = (texto or "").strip()
+    if not t:
+        return t
+    t = _re.sub(r"```(?:json)?", " ", t, flags=_re.I)
+    # objetos {...} balanceados, de tras pra frente
+    for _ in range(8):
+        ini = t.find("{")
+        if ini < 0:
+            break
+        prof = 0; fim = -1; aspas = ""
+        for i in range(ini, len(t)):
+            c = t[i]
+            if aspas:
+                if c == aspas and t[i-1] != "\\":
+                    aspas = ""
+                continue
+            if c in "\"'":
+                aspas = c
+            elif c == "{":
+                prof += 1
+            elif c == "}":
+                prof -= 1
+                if prof == 0:
+                    fim = i; break
+        if fim < 0:
+            # fragmento JSON quebrado: corta do { em diante se tem cara de tool
+            frag = t[ini:]
+            if _re.search(r"(tool|args|function_call|busca_web|content)", frag):
+                t = t[:ini].strip()
+            break
+        bloco = t[ini:fim+1]
+        troca = " "
+        try:
+            obj = _json.loads(bloco)
+        except Exception:
+            obj = None
+            try:
+                import ast as _ast
+                obj = _ast.literal_eval(bloco)
+            except Exception:
+                obj = None
+        if isinstance(obj, dict):
+            if not (obj.get("tool") or obj.get("args") or
+                    obj.get("function_call") or obj.get("tool_calls")):
+                for chave in ("resposta", "resposta_final", "content",
+                              "answer", "texto", "mensagem"):
+                    if isinstance(obj.get(chave), str) and obj[chave].strip():
+                        troca = " " + obj[chave].strip() + " "
+                        break
+            t = (t[:ini] + troca + t[fim+1:]).strip()
+        elif _re.search(r"(tool|args|function_call|busca_web)", bloco):
+            t = (t[:ini] + " " + t[fim+1:]).strip()
+        else:
+            break
+    t = _re.sub(r"(?is)\btool\s*:\s*\w+\s*(args\s*:\s*)?", " ", t)
+    t = _re.sub(r"(?is)\b(busca_web|toolcall|function_call|args)\s*[:=]\s*", " ", t)
+    t = _re.sub(r"[{}]", " ", t)
+    t = " ".join(t.split()).strip(" ,;")
+    return t
+
 def _sem_oferta_conceitual(texto, pergunta=""):
     """Conceitual/geral nunca ganha oferta/opiniao de mercado
     emendada (38/43, 30/12 noite): o LLM, guiado pela persona de
     noticia, fechava com 'quer que eu fique de olho... mercado/
     trade'. Pedido de noticia de verdade mantem o gancho."""
     import re as _re
-    t = (texto or "").strip()
+    # Sanitizacao final em TODO caminho (31/12: JSON vazou na
+    # pergunta de trade): noticia tambem passa por aqui.
+    t = _sanitizar_resposta_final(texto)
     if not t or _pedido_noticia(pergunta):
         return t
-    # Nunca vaza chamada de ferramenta/JSON pra bolha (81 Pix).
-    t = _re.sub(r"(?is)\btool\s*:\s*\w+\s*args\s*:\s*\{.*?\}", " ", t)
-    t = _re.sub(r"(?is)\b(busca_web|toolcall|function_call|args)\s*[:=]\s*\{.*?\}", " ", t)
-    t = " ".join(t.split())
     frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", t) if f.strip()]
     limpas = []
     for f in frases:
@@ -4074,22 +4139,61 @@ def _deterministico_v108(texto, com_rede=True):
     r["aprendeu"] = False
     return r
 
-def _trade_acao():
+def _pergunta_status_trade(texto):
+    """Status do trade e deterministico (snapshot), nunca LLM/toolcall:
+    saldo, posicoes, leque, vagas, por que nao entrou (31/12)."""
+    import re as _re
+    n = _sem_acento(texto or "")
+    if _re.search(r"\b(o que e|o que significa|como funciona|explica|diferenca)\b", n):
+        return False
+    return bool(_re.search(
+        r"(por ?que nao (entrou|entra|ta operando|esta operando)|"
+        r"qual (o |meu )?saldo|meu saldo|saldo (hoje|agora|atual)|"
+        r"posicoes? abertas?|tem posicao|alguma posicao|"
+        r"posicao armada|plano armado|leque|vagas?|"
+        r"quantas trades|resultado das (minhas )?trades|"
+        r"como (ta|esta) o trade|como (ta|esta) o dinheiro|"
+        r"faltam? (pra|para) meta|meta de hoje|rendendo hoje|"
+        r"ganhando ou perdendo|historico de trades)", n))
+
+
+def _trade_acao(pergunta=""):
     url = os.getenv("ZEUS_PAINEL_URL", "").strip() or \
         "https://danilo0071.github.io/zeus_pwa/painel/snapshot.json"
     d = _http_get_json(url, timeout=8)
     saldo = float(d.get("saldo") or 0); liq = float(d.get("liquido_dia") or 0)
     meta = float((d.get("meta_dia") or {}).get("meta_dia") or 15)
     pos = d.get("posicoes") or ([d["posicao"]] if d.get("posicao") else [])
+    leque = [str(x) for x in (d.get("leque") or []) if x]
     falta = max(0.0, meta - liq)
-    resp = ("Saldo de %.2f dolares. Hoje %s %.2f, faltam %.2f pra meta "
+    total_vagas = 3  # desenho vigente: 3 vagas (painel), nunca 2
+    if pos:
+        nomes = ", ".join(
+            "%s %s" % (p.get("simbolo") or p.get("par") or "?",
+                        p.get("lado") or "") for p in pos if isinstance(p, dict))
+        vagas_txt = "%d de %d vagas ocupadas (%s)" % (len(pos), total_vagas, nomes)
+    else:
+        vagas_txt = "sem posicao aberta, 0 de %d vagas" % total_vagas
+    base = ("Saldo de %.2f dolares. Hoje %s %.2f, faltam %.2f pra meta "
             "de %.0f. %s." % (saldo, "mais" if liq >= 0 else "menos",
-            abs(liq), falta, meta,
-            ("%d de 2 posicoes abertas" % len(pos)) if pos
-            else "Sem posicao aberta, 0 de 2"))
+            abs(liq), falta, meta, vagas_txt.capitalize()))
+    n = _sem_acento(pergunta or "")
+    if "por que nao" in n or "porque nao" in n:
+        leque_txt = (" O leque esta com %s." % ", ".join(
+            x.replace("USDT", "") for x in leque)) if leque else ""
+        resp = ("Nao entrou porque nenhum candidato passou nos gates "
+                "ao mesmo tempo (score alinhado, volume, retorno sobre "
+                "o risco, spread e localizacao), e eu nao forco entrada "
+                "fraca so pra ocupar vaga.%s %s" % (leque_txt, base))
+    elif leque and not pos:
+        resp = base + " Leque aguardando: %s." % ", ".join(
+            x.replace("USDT", "") for x in leque)
+    else:
+        resp = base
     return {"resposta": resp, "acao": "trade", "fonte": "trade",
             "dados": {"saldo": saldo, "liquido_dia": liq,
-                      "falta_meta": falta, "posicoes": len(pos)}}
+                      "falta_meta": falta, "posicoes": len(pos),
+                      "vagas_total": total_vagas, "leque": leque}}
 
 def _aprender_v83(texto, interpretacao, resposta):
     """Salva interpretacao confirmada+resultado e LE DE VOLTA.
@@ -4208,7 +4312,7 @@ def _exec_toolcall(fn, *args):
     except Exception as e:
         return f'indisponivel: {e}'
     if isinstance(r, dict):
-        return str(r.get('resposta') or r.get('texto') or r.get('resultado') or r)
+        return str(r.get('resposta') or r.get('texto') or r.get('resultado') or '')
     return str(r)
 
 
@@ -4257,11 +4361,13 @@ def _llm_fn_toolcall(mensagens, ferramentas):
         ini = texto.index('{'); fim = texto.rindex('}') + 1
         dados = _json.loads(texto[ini:fim])
     except Exception:
-        return {'content': texto}
+        if '{' in texto and any(k in texto for k in ('"tool"', "'tool'", 'args', 'function_call')):
+            return {'content': ''}
+        return {'content': _sanitizar_resposta_final(texto)}
     if dados.get('tool'):
         nome = str(dados['tool']); args = dados.get('args') or {}
         return {'tool_calls': [{'name': nome, 'arguments': args, 'function': {'name': nome, 'arguments': args}}]}
-    return {'content': str(dados.get('content') or '')}
+    return {'content': _sanitizar_resposta_final(str(dados.get('content') or ''))}
 
 
 def _historico_conversa(contexto=None):
@@ -4329,7 +4435,7 @@ def _conversa_toolcall(texto, contexto=None):
     except Exception:
         return None
     if isinstance(r, dict):
-        resposta = str(r.get('resposta') or r.get('content') or '').strip()
+        resposta = _sanitizar_resposta_final(str(r.get('resposta') or r.get('content') or ''))
         if not resposta:
             return None
         r.setdefault('acao', 'conversa_toolcall'); r.setdefault('fonte', 'toolcall_historico')
@@ -4491,7 +4597,7 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
     if ferramenta == "clima" and not _conhecimento_geral(t):
         return _clima_acao(ent.get("data_offset", 0), ent.get("lugar", ""))
     if ferramenta == "trade":
-        return _trade_acao()
+        return _trade_acao(t)
     if ferramenta == "hora":
         return {"resposta": _agora_sp().strftime("Agora são %H:%M de %d/%m/%Y."),
                 "acao": "relogio", "fonte": "relogio"}
@@ -4848,6 +4954,11 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
     iid = interaction_id or _nova_interaction_id()
     t0 = time.monotonic()
     _atalho_deterministico = any(k in str(texto).lower() for k in ('link', 'rede', 'seguranca', 'segurança', 'darkweb', 'porta', 'escaneia', 'scan'))
+    if _pergunta_status_trade(texto):
+        try:
+            return _trade_acao(texto)
+        except Exception:
+            pass
     if _resposta_conceitual_direta(texto) is None and not _conhecimento_geral(texto) and not _pergunta_standalone(texto) and (len(str(texto).split()) > 6 or any(p in str(texto).lower() for p in ('isso', 'aquilo', 'ele ', 'ela ', 'acha', 'opiniao', 'explica', 'porque', 'por que'))) and not _atalho_deterministico:
         _res_toolcall = _conversa_toolcall(texto, contexto)
         if _res_toolcall:
