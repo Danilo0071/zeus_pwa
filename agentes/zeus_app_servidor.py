@@ -4611,7 +4611,13 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     # direto no atalho, final na hora, sem ack/pedido/LLM/busca.
     _n_clima = _sem_acento(texto or "")
     if any(w in _n_clima for w in ("clima", "temperatura", "previsao",
-                                   "vai chover", "sensacao termica")):
+                                   "vai chover", "sensacao termica",
+                                   "ta calor", "ta quente", "ta frio",
+                                   "faz calor", "faz frio", "quantos graus",
+                                   "ta chovendo", "esta chovendo",
+                                   "tempo hoje", "como ta o tempo",
+                                   "como esta o tempo", "esquentou",
+                                   "esfriou", "refrescou")):
         _t0_clima = time.monotonic()
         print("[zeus-app] clima direto chegou owner=%s" % (owner or "?"),
               flush=True)
@@ -5171,6 +5177,9 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             _ESCOPO.somente_conversa = bool(_escopo_st)
             _spotify_req = None if _escopo_st else spotify_comando
             if self.path == "/tts":
+                print("[zeus-app] tts chegou escopo_streamlit=%s chars=%d"
+                      % (bool(_escopo_st),
+                         len(str(dados.get("texto") or ""))), flush=True)
                 if not str(dados.get("texto") or "").strip():
                     return self._json({"erro": "tts", "detalhe": "texto vazio"}, 400)
                 iid = self._interaction_id_do_request(dados)

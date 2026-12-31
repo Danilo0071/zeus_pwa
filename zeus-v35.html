@@ -8,13 +8,13 @@
 </head>
 <body>
 <!-- Carregadora v35: busca a previa sem cache e troca a versao do
-     fix, sem editar o arquivo grande. v113: clima sem ponte morta, erro nao conta como respondido, teto curto ferramenta local. v112: clima direto + voz Antonio reserva. v111: pagina direta fora do iframe do Streamlit (mic no
+     fix, sem editar o arquivo grande. v114: clima sem ponte morta, erro nao conta como respondido, teto curto ferramenta local. v112: clima direto + voz Antonio reserva. v111: pagina direta fora do iframe do Streamlit (mic no
      iPhone) + erro de mic sem bolha duplicada. -->
 <script>
 (function(){
-  var VERSAO_FIX='113';
+  var VERSAO_FIX='114';
   var q=location.search||'';
-  fetch('zeus-previa.html?tela=113'+(q?'&'+q.replace(/^\?/,''):''),
+  fetch('zeus-previa.html?tela=114'+(q?'&'+q.replace(/^\?/,''):''),
         {cache:'no-store'})
     .then(function(r){return r.text();})
     .then(function(html){

@@ -17,13 +17,13 @@ def test_tts_com_token_curto():
     assert 'chave="tts" if self.path == "/tts"' in SERV
 
 def test_voz_aparelho_avanca_e_antonio_reserva():
-    assert "antonio_reserva_streamlit" in JS
+    assert "antonio_streamlit_primeiro" in JS
     assert "function(){avancar();}" in JS
-    assert "if(!falouAparelho)antonioReserva();" in JS
+    assert "aparelhoReserva" in JS
 
 def test_clima_retry_cliente_e_loader_v112():
     assert "conversa_retry_local" in JS
-    assert "VERSAO_FIX='113'" in LOADER
+    assert "VERSAO_FIX='114'" in LOADER
 
 
 def test_erro_nao_conta_como_respondido():
@@ -35,10 +35,27 @@ def test_erro_nao_conta_como_respondido():
 def test_pagina_direta_sem_token_sem_ponte_morta():
     assert "erroSemToken:true" in JS
     assert "Math.max(tetoMs||9000,45000)" not in JS
-    assert "tetoMs:12000" in JS
+    assert "tetoMs:_local?12000:65000" in JS
 
 def test_clima_prazo_duro_e_log_chegada():
     assert "clima direto chegou" in SERV
     assert "_th_clima.join(6.0)" in SERV
     assert '"acao": "clima_erro"' in SERV
     assert "auth 403 rota=" in SERV
+
+
+def test_sensacao_termica_e_clima_por_sentido():
+    assert "sensacao termica" in JS and "ta calor" in JS
+    assert "tempo hoje" in JS
+    assert '"sensacao termica"' in SERV and '"ta calor"' in SERV
+
+def test_pergunta_livre_retry_e_poll_longo():
+    assert "tetoMs:_local?12000:65000" in JS
+    assert "pergunta livre falada: POST nao morre em 9s" in JS
+
+def test_antonio_primeiro_player_dono_unico():
+    assert "antonio_streamlit_primeiro" in JS
+    bloco = JS.split("antonio_streamlit_primeiro")[1][:2600]
+    assert "comVozPlayerInterno" in bloco and "a.src=URL.createObjectURL" in bloco
+    assert "voz_aparelho_reserva" in JS and "voz_falha_final" in JS
+    assert "tts chegou escopo_streamlit" in SERV

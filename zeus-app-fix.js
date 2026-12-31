@@ -388,7 +388,9 @@
      em cima" repetida): so status discreto, sem pedir codigo. A voz do
      aparelho ja e tentada antes (falarAparelho) quando ha fala. */
   function avisarFalhaVoz(motivo){
-    status('voz indisponível — resposta no texto');}
+    var m=String(motivo||'').replace(/\s+/g,' ').trim().slice(0,70);
+    telemetria('voz_falha_final',m||'sem motivo');
+    status('voz indisponível'+(m?' ('+m+')':'')+' — resposta no texto');}
   window.__zeusFixAvisarFalhaVoz=avisarFalhaVoz;
   /* v62 diagnostico visivel (Danilo 11:18): erro na propria tela, em
      portugues simples, com etapa+nome exato+o que tentou em seguida.
@@ -894,31 +896,41 @@
              o token curto. Sucesso AVANCA a fila (antes travava).
              Status voz indisponivel so se os dois falharem. */
           var txtAparelho=String(u&&u.text||atual.text||'');
-          var tentouAntonio=false;
-          function antonioReserva(){
-            if(tentouAntonio)return; tentouAntonio=true;
-            if(!pareado()){falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'voz-aparelho'});return;}
-            telemetria('antonio_reserva_streamlit');
-            baixarTtsGlobal(txtAparelho,!!atual.bravo,true).then(function(b){
-              var a=document.getElementById('vozPlayer')||new Audio();
-              try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
-              try{a.setAttribute('playsinline','');}catch(e){}
-              var fim=false;
-              function acabou(){if(fim)return;fim=true;ultimoTtsTocouTs=Date.now();avancar();}
-              a.onended=acabou;
-              a.onerror=function(){if(!fim){fim=true;falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'tts-player'});}};
-              try{a.src=URL.createObjectURL(b);}catch(e){a.src='';}
-              var pr=a.play();
-              if(pr&&pr.catch)pr.catch(function(){if(!fim){fim=true;falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'play'});}});
-              setTimeout(acabou,6000+txtAparelho.length*140);
-            }).catch(function(e){
-              falharDeVez('A resposta esta escrita aqui em cima, Danilo.',{error:'tts',status:e&&e.status});});
+          /* Danilo 21:16: Antonio primeiro (masculina do servidor),
+             player operado pelo dono unico (src/play fora dele eram
+             barrados = voz indisponivel sempre); aparelho qualquer
+             voz pt so como ultimo recurso, motivo logado. */
+          var tentouAparelho=false;
+          function aparelhoReserva(motivoAntonio){
+            if(tentouAparelho)return; tentouAparelho=true;
+            telemetria('voz_aparelho_reserva',String(motivoAntonio||'').slice(0,60));
+            var ok=false;
+            try{ok=falarAparelho(txtAparelho,!!atual.bravo,
+              function(){avancar();},
+              function(){falharDeVez('antonio:'+String(motivoAntonio||'falhou')+' aparelho:'+String(motivoAparelho||'falhou'),{error:'voz'});},true);}catch(e){}
+            if(!ok)falharDeVez('antonio:'+String(motivoAntonio||'falhou')+' aparelho:sem voz pt',{error:'voz'});
           }
-          var falouAparelho=false;
-          try{falouAparelho=falarAparelho(txtAparelho,!!atual.bravo,
-            function(){avancar();},
-            function(){antonioReserva();});}catch(e){}
-          if(!falouAparelho)antonioReserva();
+          if(!pareado()){aparelhoReserva('sem token');return;}
+          telemetria('antonio_streamlit_primeiro');
+          baixarTtsGlobal(txtAparelho,!!atual.bravo,true).then(function(b){
+            var a=document.getElementById('vozPlayer')||new Audio();
+            instalarDonoUnicoVozPlayer();
+            try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+            var fim=false, tocou=false;
+            function acabou(){if(fim)return;fim=true;ultimoTtsTocouTs=Date.now();avancar();}
+            comVozPlayerInterno(function(){
+              try{a.setAttribute('playsinline','');}catch(e){}
+              a.onplaying=function(){tocou=true;ultimoTtsTocouTs=Date.now();telemetria('tts_play_ok');};
+              a.onended=acabou;
+              a.onerror=function(){if(!fim&&!tocou){fim=true;aparelhoReserva('player erro');}};
+              a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
+            });
+            var pr=comVozPlayerInterno(function(){return a.play();});
+            if(pr&&pr.catch)pr.catch(function(e){if(!fim&&!tocou){fim=true;aparelhoReserva('play '+(e&&e.name||'rejeitado'));}});
+            setTimeout(function(){if(!fim&&!tocou){fim=true;aparelhoReserva('audio nao comecou');}},5000);
+            setTimeout(acabou,8000+txtAparelho.length*160);
+          }).catch(function(e){
+            aparelhoReserva('tts '+((e&&e.status)||(e&&e.message)||'erro'));});
           return;
         }
         telemetria('antonio_servidor');
@@ -1088,7 +1100,7 @@
   });
   var speakOrig=null;
   var ultimoCancelSynth=0;
-  function falarAparelho(texto,bravo,aoTerminar,aoFalhar){
+  function falarAparelho(texto,bravo,aoTerminar,aoFalhar,qualquerPt){
     /* v64 deviceSpeak da previa LITERAL na deteccao: onstart OU poll
        synth.speaking a cada 180ms, resume se paused, nao comecou em
        2,4s = cancel + retry 1x apos 180ms, espera 90ms apos cancel.
@@ -1107,6 +1119,8 @@
       if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
       var masc=pickVoicePrevia();
+      if(!masc&&qualquerPt){var _vs=[];try{_vs=(window.speechSynthesis.getVoices()||[]).filter(function(v){return !v.__zeusFake&&/^pt/i.test(v.lang||'');});}catch(e){}
+        if(_vs.length)masc=_vs[0];}
       if(!masc){
         resumirVozesPt();
         motivoAparelho='sem voz masculina pt no aparelho (entregou: '+vozesPtReais+')';
@@ -1573,7 +1587,7 @@
      Falhou/sem parear: cai no respondTo da previa, nada quebra. */
   function intentLocal(texto){
     var n=semAcento(texto);
-    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|temperatura|previsao|vai chover|ta quente|ta frio|faz calor|faz frio|tamo ganhando|estamos ganhando|quanto falta pra meta|faltam quantos pra meta|entrou em alguma|tem alguma posicao|como ta a conta|dolar|euro|bitcoin|btc|cotacao/.test(n)||/\b(como|qual)\b.*\b(tempo|clima)\b/.test(n); /* v70 noticia fora do local: servidor busca e conta como amigo; previa crua/null nunca mais */
+    return /que horas|horas sao|que dia|data de hoje|calendario|dia da semana|chaveiro|guincho|joalheria|alianca|ouro|trade|saldo|posicao|meta do dia|clima|temperatura|previsao|vai chover|ta chovendo|esta chovendo|chover hoje|sensacao termica|quantos graus|ta calor|ta quente|ta frio|faz calor|faz frio|esquentou|esfriou|refrescou|tempo hoje|como ta o tempo|como esta o tempo|tamo ganhando|estamos ganhando|quanto falta pra meta|faltam quantos pra meta|entrou em alguma|tem alguma posicao|como ta a conta|dolar|euro|bitcoin|btc|cotacao/.test(n)||/\b(como|qual)\b.*\b(tempo|clima)\b/.test(n); /* v70 noticia fora do local: servidor busca e conta como amigo; previa crua/null nunca mais */
   }
   /* v65 Gemini pilares 1-2 no caminho vivo: janela curta (ultimas
      6 trocas) + topico ativo vao junto, so o relevante; correcao
@@ -2170,7 +2184,7 @@
       var _tentativaConversa=0;
       function tentarConversa(){
       var _local=intentLocal(texto);
-      var _teto=_local?(_tentativaConversa?9000:7000):(_tentativaConversa?20000:9000);
+      var _teto=_local?(_tentativaConversa?9000:7000):20000; /* pergunta livre falada: POST nao morre em 9s */
       conversaServidor(texto,_teto).then(function(r){
         clearTimeout(ackTimerV107);
         if(r&&r.resposta&&r.final!==false){
@@ -2179,7 +2193,7 @@
           telemetria('voz_ack_pedido');
           bolha('zeus',r.resposta||'Ja te respondo.');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
-          esperarPedido(r.pedido,texto,_local?{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:'',tetoMs:12000}:null,entregar,desistir,r._turno);
+          esperarPedido(r.pedido,texto,{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:'',tetoMs:_local?12000:65000},entregar,desistir,r._turno);
         }else if(r&&(r.erroSemToken||r.erro403)){
           limparRespondidaSe(texto);
           telemetria(r.erro403?'conversa_403':'conversa_sem_token_final');
@@ -2187,7 +2201,9 @@
           registrarErro('responder sua fala',r.erro403?'token vencido':'sem token','pagina direta sem ligacao valida','abrir pelo Streamlit barra azul',false);
           registrarTroca('zeus',erroTok);
           bolha('zeus',erroTok); falarJarvis(erroTok); status('te esperando');
-        }else if(!_tentativaConversa&&intentLocal(texto)){
+        }else if(!_tentativaConversa){
+          /* Danilo 21:16: pergunta diferente falada nao pode morrer
+             na primeira falha de rede/teto: repete 1x (local e livre). */
           /* Danilo 30/12 21:01: clima/ferramenta local nao vira bolha
              de erro na primeira falha de rede: repete 1x com teto
              maior (servidor responde clima direto do cache). */
