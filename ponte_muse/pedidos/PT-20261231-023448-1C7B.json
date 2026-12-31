@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-023448-1C7B",
+  "criado_em": "2026-12-31T02:34:48-03:00",
+  "criado_ts": 1798695288.444624,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida ONUSDT #16 1798695288",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, ONUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido +4.0351); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "ONUSDT",
+    "lado": "SHORT",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido +4.0351); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 4.035076692952,
+    "preco_saida": 0.06871883,
+    "qtd": 3608.0,
+    "evento": "saida",
+    "ts": 1798695288,
+    "seq": 16
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
