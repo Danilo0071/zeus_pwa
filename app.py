@@ -128,7 +128,6 @@ import zeus_acoes
 processar_prompt = zeus_acoes.instalar(globals())
 
 import zeus_roteador
-zeus_roteador.instalar(globals())
 
 try:
     from agentes import zeus_cerebro_gate as _cerebro_gate
@@ -12506,7 +12505,7 @@ if not _legado_v35:
             "NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY", "NEMOTRON_API_KEY",
             "NVIDIA_MODEL",
             "GROQ_API_KEY", "GROQ_MODEL", "GEMINI_API_KEY",
-            "GEMINI_MODEL", "TAVILY_API_KEY", "ZEUS_HERETIC",
+            "GEMINI_MODEL", "TAVILY_API_KEY", "EXA_API_KEY", "ZEUS_HERETIC",
             "SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET",
             "SPOTIFY_REFRESH_TOKEN", "B2_KEY_ID", "B2_APP_KEY",
             "B2_APPLICATION_KEY", "B2_BUCKET", "B2_BUCKET_NAME",
@@ -12555,7 +12554,7 @@ if not _legado_v35:
     if _token_v35:
         st.markdown(
             "<a href='https://danilo0071.github.io/zeus_pwa/"
-            "zeus-v35.html?streamlit=1&v=139&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
+            "zeus-v35.html?streamlit=1&v=140&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
             "target='_top' style='display:block;text-align:center;"
             "background:#1f6feb;color:#fff;font-size:20px;"
             "font-weight:700;padding:16px;border-radius:14px;"
