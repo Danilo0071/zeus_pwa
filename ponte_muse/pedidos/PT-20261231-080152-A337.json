@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-080152-A337",
+  "criado_em": "2026-12-31T08:01:52-03:00",
+  "criado_ts": 1798714912.4120836,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao PLAYUSDT #134 1798714912",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, PLAYUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: PLAYUSDT,SHELLUSDT,SAGAUSDT (armar plano na zona atual): SELL RIVERUSDT preco_demo 1.483 zona 1.50009-1.50611 dist +1.15% | BUY TAOUSDT pre",
+  "dados": {
+    "preco": null,
+    "simbolo": "PLAYUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: PLAYUSDT,SHELLUSDT,SAGAUSDT (armar plano na zona atual): SELL RIVERUSDT preco_demo 1.483 zona 1.50009-1.50611 dist +1.15% | BUY TAOUSDT preco_demo 154.71 zona 156.431-157.529 dist +1.11%",
+    "job_id": "PLANO-PLAYUSDT-1798714887",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798714912,
+    "seq": 134
+  },
+  "chave_decisao": "dedupe:nao_execucao:PLAYUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
