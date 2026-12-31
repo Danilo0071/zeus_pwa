@@ -1802,8 +1802,7 @@
     if(!d||d.tipo!=='zeus:resposta'||!d.id)return;
     var fn=_ponteStreamlit[d.id];
     if(fn){delete _ponteStreamlit[d.id];
-      fn({resposta:String(d.texto||''),acao:String(d.acao||'conversa'),
-          final:true,_turno:d.id});}
+      fn({resposta:String(d.texto||''),acao:String(d.acao||'conversa'),versao_servidor:String(d.versao_servidor||''),rota:String(d.rota||'streamlit-direta-v149'),final:true,_turno:d.id});}
   });}catch(e){}
   window.__zeusFixConversaStreamlit=conversaStreamlit;
   function conversaServidor(texto,tetoMs,turnoFixo,contextoExtra){
@@ -1836,7 +1835,7 @@
     var teto=tetoMs||9000;
     var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},teto):null;
     var turno=turnoFixo||novoTurnoId(); /* retry reusa o turno: servidor dedupe por turno, sem 2o pedido atrasado */
-    var busca=fetch(url()+'/conversa',{method:'POST',
+    var busca=fetch(url()+'/conversa-direta',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
         'X-Zeus-Interaction-Id':iid,'X-Zeus-Rapido':'1',
         'X-Zeus-Conversa':turno},
@@ -1849,9 +1848,7 @@
         if(r.status===403){window.__zeusFixConversa403=true;
           if(!modoStreamlit())seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true};}
-        return r.ok?r.json().then(function(j){
-          if(j&&typeof j==='object'){j._turno=turno;}
-          return j;}):null;})
+        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(window.__zeusVersaoServidor.indexOf('v149')<0)telemetria('servidor_velho',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');}return j;}):(telemetria('rota_direta_v149_ausente',String(r.status)),null);})
       .catch(function(){if(timer)clearTimeout(timer);return null;});
     var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
     return Promise.race([busca,tetoP]); /* nunca pendura a conversa */
