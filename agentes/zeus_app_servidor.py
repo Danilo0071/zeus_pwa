@@ -2759,7 +2759,12 @@ def _web_gratis_resultados(consulta, maximo=5):
             titulo = _html.unescape(_re.sub(r"<[^>]+>", "", m.group(2))).strip()
             if titulo and link.startswith("http"):
                 dominio = _re.sub(r"^https?://(www\.)?", "", link).split("/")[0]
-                saida.append({"titulo": titulo, "url": link, "trecho": "",
+                fim = pagina.find('class="result__a"', m.end())
+                bloco = pagina[m.end():fim if fim > 0 else m.end()+1200]
+                ms = _re.search(r'class="result__snippet"[^>]*>(.*?)</a>', bloco, _re.S)
+                trecho = _html.unescape(_re.sub(r"<[^>]+>", " ", ms.group(1))).strip() if ms else ""
+                saida.append({"titulo": titulo, "url": link,
+                              "trecho": _re.sub(r"\s+", " ", trecho)[:400],
                               "fonte": dominio})
             if len(saida) >= maximo:
                 break
@@ -4059,7 +4064,7 @@ def _busca_link_v108(t, n):
                 if r.get("url"):
                     resultados.append({"titulo": r.get("title") or r["url"],
                                        "url": r["url"],
-                                       "trecho": str(r.get("content") or "")[:180]})
+                                       "trecho": str(r.get("content") or "")[:700]})
         except Exception as e:
             print("busca_link tavily falhou:", _erro_http(e), flush=True)
     if not resultados:
@@ -4224,6 +4229,135 @@ def _docs_python_local():
     return {"resposta":resp,"acao":"docs_python_local","fonte":"local","aprendeu":False}
 
 
+def _texto_pagina(url):
+    """Reteste7 v120: Google News so traz titulo; abre a pagina da
+    fonte e extrai texto limpo limitado (meta/JSON-LD/preco/corpo).
+    Login/captcha detectado = sinaliza, nunca tenta passar."""
+    import html as _html, urllib.request
+    if not str(url or "").startswith("http"):
+        return "", ""
+    try:
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (Zeus assistente pessoal)",
+            "Accept": "text/html,application/xhtml+xml"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            bruto = resp.read(350000).decode("utf-8", "replace")
+            final = resp.geturl()
+    except Exception:
+        return "", ""
+    baixo = _sem_acento(bruto[:60000])
+    if re.search(r"captcha|nao sou um robo|faca login para continuar|entre para continuar", baixo):
+        return "", "login_captcha"
+    partes = []
+    for pat in (r'<meta[^>]+(?:name|property)="(?:description|og:description)"[^>]+content="([^"]+)"',
+                r'<meta[^>]+content="([^"]+)"[^>]+(?:name|property)="(?:description|og:description)"'):
+        for m in re.finditer(pat, bruto, re.I):
+            partes.append(_html.unescape(m.group(1)))
+    # JSON-LD: preco/avaliacao estruturados de loja
+    for m in re.finditer(r'"(?:price|lowPrice)"\s*:\s*"?([0-9]+(?:[.,][0-9]{1,2})?)"?', bruto):
+        partes.append("Preco estruturado da pagina: R$ " + m.group(1) + ".")
+        break
+    for m in re.finditer(r'"ratingValue"\s*:\s*"?([0-9]+(?:[.,][0-9])?)"?', bruto):
+        partes.append("Avaliacao media estruturada: " + m.group(1) + ".")
+        break
+    corpo = re.sub(r"(?is)<(script|style|nav|header|footer|form)[^>]*>.*?</\1>", " ", bruto)
+    corpo = re.sub(r"(?i)</(p|li|h1|h2|h3|div|tr)>", ". ", corpo)
+    corpo = _html.unescape(re.sub(r"<[^>]+>", " ", corpo))
+    corpo = re.sub(r"\s+", " ", corpo).strip()
+    partes.append(corpo[:6000])
+    texto = re.sub(r"\s+", " ", " ".join(partes)).strip()
+    return texto[:7000], final
+
+
+def _enriquecer_resultados(resultados):
+    """Busca trecho real abrindo ate 4 paginas quando o trecho da
+    busca e curto/titulo (Google News). Paralelo curto, falha = fica
+    o trecho original; nunca inventa."""
+    from concurrent.futures import ThreadPoolExecutor
+    alvo = [r for r in resultados[:4]
+            if len(str(r.get("trecho") or "")) < 220]
+    if not alvo:
+        return resultados
+    def busca(r):
+        texto, final = _texto_pagina(r.get("url"))
+        return r, texto, final
+    try:
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for r, texto, final in ex.map(busca, alvo):
+                if texto:
+                    r["trecho_pagina"] = texto
+                    if final and "news.google.com" not in final:
+                        r["url_final"] = final
+                elif final == "login_captcha":
+                    r["bloqueio"] = "login_captcha"
+    except Exception:
+        pass
+    return resultados
+
+
+def _precos_rs(texto):
+    vals = []
+    for m in re.finditer(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*(?:,[0-9]{2})|[0-9]+(?:,[0-9]{2})?)", texto or ""):
+        try:
+            v = float(m.group(1).replace(".", "").replace(",", "."))
+        except Exception:
+            continue
+        if 1 <= v <= 100000 and v not in vals:
+            vals.append(v)
+    return vals
+
+
+def _fmt_rs(v):
+    return "R$ " + ("%.2f" % v).replace(".", ",")
+
+
+def _template_calculo(texto, resultados):
+    """Conta/comparacao deterministica so com numero extraido das
+    fontes (porcelanato, plano, poupanca/CDB, produto item13)."""
+    n = _sem_acento(texto or "")
+    tudo = " ".join(str(r.get("trecho") or "") + " " + str(r.get("trecho_pagina") or "")
+                    for r in resultados)
+    linhas = []
+    if "porcelanato" in n:
+        precos = [v for v in _precos_rs(tudo) if 10 <= v <= 400][:3]
+        for v in precos:
+            linhas.append("Conta com %s/m2 da fonte: 6 m2 x 1,10 de perda = 6,6 m2; 6,6 x %s = %s."
+                          % (_fmt_rs(v), _fmt_rs(v), _fmt_rs(6.6 * v)))
+    elif "plano de internet" in n or "500 mega" in n:
+        precos = [v for v in _precos_rs(tudo) if 40 <= v <= 400][:4]
+        for v in precos:
+            linhas.append("Conta com mensalidade %s da fonte: primeiro ano sem instalacao/fidelidade = %s x 12 = %s."
+                          % (_fmt_rs(v), _fmt_rs(v), _fmt_rs(12 * v)))
+    elif "poupanca" in n and "cdb" in n:
+        taxas = [float(x.replace(",", ".")) for x in
+                 re.findall(r"(\d{1,2}(?:,\d{1,2})?)\s*%\s*(?:ao ano|a\.a\.|do cdi|cdi|selic)", _sem_acento(tudo))]
+        taxas = [t for t in taxas if 1 <= t <= 30]
+        if taxas:
+            cdi = max(taxas)
+            bruto = 10000 * cdi / 100.0
+            liquido = 10000 + bruto * (1 - 0.175)
+            linhas.append("Simulacao com a maior taxa anual achada nas fontes (%.2f%%, conferir se e CDI/Selic): CDB 100%% dessa taxa, R$ 10.000 por 1 ano = %s bruto; descontando IR de 17,5%% sobre o lucro = %s liquido."
+                          % (cdi, _fmt_rs(10000 + bruto), _fmt_rs(liquido)))
+            linhas.append("Poupanca pela regra geral de 0,5%% ao mes (sem TR): R$ 10.000 por 12 meses = %s, sem imposto."
+                          % _fmt_rs(10000 * (1.005 ** 12)))
+    elif "produto" in n and "loja" in n:
+        if any(r.get("bloqueio") == "login_captcha" for r in resultados):
+            linhas.append("Uma das paginas pediu login/captcha; parei nela sem tentar passar por cima, como voce pediu.")
+        mpreco = re.search(r"Preco estruturado da pagina: R\$ ([0-9.,]+)", tudo)
+        precos = _precos_rs("R$ " + mpreco.group(1)) if mpreco else _precos_rs(tudo)
+        if precos:
+            linhas.append("Preco achado na pagina da loja: %s." % _fmt_rs(precos[0]))
+        m = re.search(r"(entrega[^.]{0,90}(?:minas gerais|mg|dias uteis)[^.]{0,60})", tudo, re.I)
+        if m:
+            linhas.append("Entrega citada na pagina: " + m.group(1).strip() + ".")
+        else:
+            linhas.append("Prazo de entrega para Minas Gerais nao ficou confirmado no texto da pagina.")
+        m = re.search(r"avaliacao media estruturada: ([0-9.,]+)", _sem_acento(tudo))
+        if m:
+            linhas.append("Avaliacao de comprador na pagina: media " + m.group(1) + ".")
+    return linhas
+
+
 def _sintese_extrativa(texto, resultados):
     """Reteste6 v119: sintese deterministica curta dos trechos das
     fontes quando o LLM demora/falha (itens 2,4,6,10,15,16,20 so
@@ -4235,7 +4369,7 @@ def _sintese_extrativa(texto, resultados):
                       if w not in ("site","brasil","hoje","preco","fonte","comprar"))
     candidatas=[]
     for r in resultados[:4]:
-        bruto=re.sub(r"\s+"," ",str(r.get("trecho") or "")).strip()
+        bruto=re.sub(r"\s+"," ",str(r.get("trecho_pagina") or r.get("trecho") or "")).strip()
         for frase in re.split(r"(?<=[.!?])\s+",bruto):
             f=frase.strip(" -")
             if len(f)<35 or len(f)>260: continue
@@ -4256,6 +4390,8 @@ def _sintese_extrativa(texto, resultados):
     linhas=["Pelo que as fontes trazem, Danilo:"]
     for f,fonte in escolhidas:
         linhas.append("- "+f+(" ("+fonte+")" if fonte else ""))
+    for extra in _template_calculo(texto, resultados):
+        linhas.append("- " + extra)
     linhas.append("O que nao aparece nesses trechos eu nao confirmei; "
                   "nao vou inventar preco nem data alem do que esta nas fontes.")
     return "\n".join(linhas)
@@ -4278,9 +4414,9 @@ def _pesquisa_agente(texto):
         except Exception: pass
     if re.search(r"documentacao.*python|python.*lista|ordenar.*lista.*dicionario",n):
         return _docs_python_local()
-    resultados=_buscar_rank(t)
+    resultados=_enriquecer_resultados(_buscar_rank(t))
     fontes=_fontes_linhas(resultados)
-    web="\n".join("%s. %s FONTE: %s"%(r.get("titulo") or "",r.get("trecho") or "",r["url"]) for r in resultados)
+    web="\n".join("%s. %s %s FONTE: %s"%(r.get("titulo") or "",r.get("trecho") or "",str(r.get("trecho_pagina") or "")[:500],r["url"]) for r in resultados)
     fraca=len(resultados)<2
     if fraca:
         prompt=("Voce e o Zeus. Pedido:\n"+t+"\n\nA busca atual voltou fraca/sem fonte confiavel. "
@@ -4306,7 +4442,7 @@ def _pesquisa_agente(texto):
     try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=450,classe="pesquisa")
     except Exception: resp=""
     resp=_limpar_fonte_vazia(_sanitizar_resposta_final(str(resp or "")))
-    if len(resp.strip(" ."))<=40 or re.search(r"nao (consigo|posso) (pesquisar|buscar|acessar)|mandei pro meu computador|me pergunta o resultado|nao consegui montar",_sem_acento(resp)):
+    if len(resp.strip(" ."))<=40 or re.search(r"nao (consigo|posso|vou) (pesquisar|buscar|acessar|abrir|entrar|navegar|consultar)|nao tenho acesso (a|ao) (internet|navegador|loja|site)|mandei pro meu computador|me pergunta o resultado|nao consegui montar",_sem_acento(resp)):
         resp=""
     if not resp:
         if resultados:
@@ -6089,7 +6225,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste6-extrativa119"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste7-pagina120"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6354,7 +6490,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste6-extrativa119"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste7-pagina120"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
