@@ -1,0 +1,22 @@
+{
+  "job_id": "ZC-20261231-180656-B913",
+  "criado_em": "2026-12-31T18:06:56-03:00",
+  "criado_ts": 1798751216.649928,
+  "origem": "app",
+  "chat_id": "zeus_chat",
+  "tipo": "tarefa_navegador",
+  "pedido": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: Zeus, faz um script em Python que apaga só arquivos temporários de uma pasta de teste, sem tocar nos outros arquivos; cria arquivos falsos temporários e normais, roda, lista a pasta antes e depois e me prova na saída real que só os temporários sumiram.",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": {
+    "destino": "codespace",
+    "origem": "app",
+    "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+    "ferramenta": "navegador",
+    "consulta": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: Zeus, faz um script em Python que apaga só arquivos temporários de uma pasta de teste, sem tocar nos outros arquivos; cria arquivos falsos temporários e normais, roda, lista a pasta antes e depois e me prova na saída real que só os temporários sumiram."
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
