@@ -1367,6 +1367,190 @@ def discord_acao(texto, _get=None, _token=None):
             "acao": "discord_servidores", "dados": {"servidores": nomes}}
 
 
+
+# --- v115 Spotify composto + escopo seguro + saude geral (Danilo
+# 30/12 21:25-21:26): print mostrou Spotify "nao respondeu" (cliente
+# chama /comando, token curto nao valia la e /conversa passava
+# Spotify=None), ansiedade sem resposta e ordem de raciocinio igual
+# Muse: "coloca Raça Negra e depois volta pras músicas curtidas",
+# "coloca Eduardo Costa música tal e volta depois", "coloca as cinco
+# melhores do Roberto Carlos e depois volta pras músicas curtidas".
+# Plano = fila no bot (pedido + curtidas na mesma lista de URIs):
+# termina o pedido e cai nas curtidas sozinho, sem pedir de novo.
+_ACOES_SPOTIFY_SEGURAS = frozenset((
+    "tocar", "buscar", "plano_curtidas", "album", "curtidas",
+    "playlist", "pausar", "continuar", "proxima", "anterior",
+    "volume", "volume_mais", "volume_menos", "volume_mais_pontos",
+    "volume_menos_pontos", "tocando"))
+_SPOTIFY_RATE = []
+_SPOTIFY_RATE_LOCK = threading.Lock()
+
+def _spotify_rate_ok(limite=30):
+    agora = time.time()
+    with _SPOTIFY_RATE_LOCK:
+        fila = [t for t in _SPOTIFY_RATE if agora - t < 60]
+        if len(fila) >= limite:
+            _SPOTIFY_RATE[:] = fila
+            return False
+        fila.append(agora)
+        _SPOTIFY_RATE[:] = fila
+        return True
+
+def _spotify_seguro(spotify_comando):
+    """Token curto so alcanca acoes Spotify seguras, com rate limit.
+    A chave/refresh ficam no servidor/bot; nada vai pra pagina."""
+    if spotify_comando is None:
+        return None
+    def _seguro(acao, argumento=None):
+        if str(acao or "").strip().lower() not in _ACOES_SPOTIFY_SEGURAS:
+            return "Esse comando nao e do Spotify, Danilo."
+        if not _spotify_rate_ok():
+            return "Muitos comandos de Spotify seguidos, Danilo. Espera um pouquinho e pede de novo."
+        return spotify_comando(acao, argumento)
+    return _seguro
+
+_NUM_PALAVRA = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3,
+                "quatro": 4, "cinco": 5, "seis": 6, "sete": 7,
+                "oito": 8, "nove": 9, "dez": 10}
+
+def _plano_spotify_composto(texto):
+    """Pedido composto -> {tipo, termo, quantidade} ou None.
+    tipo: melhores (N top do artista) | faixa (1 musica) |
+    artista (top do artista, padrao 5) e depois curtidas."""
+    import re as _re
+    n = _sem_acento(texto or "")
+    n = _re.sub(r"\s+", " ", n).strip(" .,!?")
+    if not n or "tiktok" in n:
+        return None
+    # cauda: volta pras curtidas / volta depois (curtidas implicitas)
+    m = _re.search(
+        r"\b(?:e\s+depois|depois|e\s+ao\s+terminar|ao\s+terminar|"
+        r"quando\s+acabar|e\s+em\s+seguida)?\s*,?\s*"
+        r"(?:volta|voltar|retorna|retornar)\s+"
+        r"(?:pras?|para\s+as|pras|nas)\s+"
+        r"(?:minhas\s+)?(?:musicas\s+)?(?:mais\s+)?curtidas\b.*$", n)
+    implicito = False
+    if not m:
+        m = _re.search(r"\b(?:e\s+)?(?:volta|voltar)\s+depois\b.*$", n)
+        implicito = bool(m)
+    if not m:
+        return None
+    cabeca = n[:m.start()].strip(" .,!?")
+    # filler de fala: ", entende" / "entendeu" no fim da cabeca
+    cabeca = _re.sub(r"\b(entende|entendeu|viu|ta|beleza)\s*$", "",
+                     cabeca).strip(" .,!?")
+    cabeca = _re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", cabeca)
+    mv = _re.match(
+        r"^(?:zeus[, ]*)?(?:coloca|toca|poe|bota|solta|quero\s+ouvir|"
+        r"quero\s+escutar)\s+(?:pra\s+mim\s+|para\s+mim\s+)?(.+)$",
+        cabeca)
+    if not mv:
+        return None
+    pedido = mv.group(1).strip(" .,!?")
+    pedido = _re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", pedido)
+    if not pedido or pedido in ("curtidas", "minhas curtidas",
+                                 "musicas curtidas"):
+        return None
+    # N melhores do artista
+    mm = _re.match(
+        r"^(?:as\s+|os\s+)?(\d{1,2}|um|uma|dois|duas|tres|quatro|"
+        r"cinco|seis|sete|oito|nove|dez)\s+melhores\s+"
+        r"(?:de|do|da|dos|das)?\s*(.+)$", pedido)
+    if mm:
+        qtd = _NUM_PALAVRA.get(mm.group(1))
+        if qtd is None:
+            qtd = int(mm.group(1))
+        artista = mm.group(2).strip(" .,!?")
+        if artista:
+            return {"tipo": "melhores", "termo": artista,
+                    "quantidade": max(1, min(20, qtd))}
+        return None
+    mm = _re.match(r"^(?:as\s+|os\s+)?melhores\s+(?:de|do|da|dos|das)?\s*(.+)$",
+                   pedido)
+    if mm and mm.group(1).strip():
+        return {"tipo": "melhores", "termo": mm.group(1).strip(" .,!?"),
+                "quantidade": 5}
+    # artista + "musica" + titulo -> faixa titulo do artista
+    mm = _re.match(r"^(.+?)\s+musica\s+(.+)$", pedido)
+    if mm:
+        return {"tipo": "faixa",
+                "termo": (mm.group(2).strip() + " " + mm.group(1).strip()),
+                "quantidade": 1}
+    # "musica X de Y" / titulo com artista: faixa unica
+    if _re.match(r"^(?:a\s+)?musica\s+", pedido):
+        termo = _re.sub(r"^(?:a\s+)?musica\s+", "", pedido).strip()
+        return {"tipo": "faixa", "termo": termo, "quantidade": 1}
+    # so artista (ou termo livre): top do artista e depois curtidas.
+    # Com cauda implicita ("volta depois") sem curtidas ditas, so
+    # vale com verbo de musica claro, que ja foi exigido acima.
+    return {"tipo": "artista", "termo": pedido, "quantidade": 5}
+
+def _saude_geral(texto):
+    """Pergunta geral de saude/bem-estar (ansiedade etc.): responde
+    direto, sem busca de noticia e sem diagnostico. None = nao e."""
+    import re as _re
+    n = _sem_acento(texto or "")
+    if not _re.search(r"\b(ansiedade|ansioso|ansiosa|estresse|estressado|"
+                      r"insonia|dormir melhor|panico|nervosismo)\b", n):
+        return None
+    if _re.search(r"\b(quero morrer|me matar|suicidio|acabar com minha vida|"
+                  r"nao quero viver)\b", n):
+        return {"resposta": ("Danilo, isso e serio e eu nao vou te deixar "
+                             "sozinho nisso. Liga agora pro CVV no 188, e "
+                             "gratis e funciona 24 horas, ou chama alguem "
+                             "de confianca pra ficar com voce. Se tiver "
+                             "risco imediato, liga 190. Eu fico aqui "
+                             "contigo, me fala o que ta acontecendo."),
+                "acao": "saude_crise", "fonte": "saude", "final": True}
+    return {"pergunta": (texto or "").strip()}
+
+_RESPOSTA_ANSIEDADE_RESERVA = (
+    "Danilo, ansiedade nao se apaga com um truque so, mas da pra baixar "
+    "bastante o volume dela. Na hora que apertar: solta o ar devagar, "
+    "inspira contando ate 4, segura 4 e solta em 6, umas cinco vezes, e "
+    "olha em volta nomeando o que voce ve e ouve pra voltar pro presente. "
+    "No dia a dia, o que mais ajuda e dormir em horario certo, cortar "
+    "cafeina depois do meio-dia, mexer o corpo todo dia nem que seja uma "
+    "caminhada, e deixar um horario fixo curto pra pensar nas preocupacoes "
+    "em vez de ruminar o dia inteiro. Eu nao faco diagnostico: se a "
+    "ansiedade ta atrapalhando teu sono, trabalho ou vem com falta de ar "
+    "e coracao disparado com frequencia, procura um medico ou psicologo, "
+    "porque tem tratamento que funciona. Quer que eu monte uma rotina "
+    "simples pra tua noite?")
+
+def _responder_saude_geral(texto, prazo_s=12.0):
+    """LLM curto com teto; falhou/estourou = reserva segura na hora,
+    nunca espera longa nem 'servidor nao respondeu'."""
+    caixa = {}
+    def _rodar():
+        try:
+            mensagens = [
+                {"role": "system", "content": (
+                    "Voce e o Zeus, agente do Danilo (Ipatinga/MG). "
+                    "Responda em portugues falado, direto e humano, 4 a 7 "
+                    "frases. Pergunta geral de saude/bem-estar: orientacao "
+                    "geral e pratica, SEM diagnostico, SEM prometer cura, "
+                    "SEM indicar remedio ou dose. Diga que nao substitui "
+                    "medico/psicologo e recomende procurar profissional se "
+                    "persistir ou atrapalhar a vida. Sem JSON.")},
+                {"role": "user", "content": (texto or "").strip()}]
+            bruto, _erro = _llm_diag(mensagens, tokens=500,
+                                     classe="conversa")
+            caixa["r"] = (bruto or "").strip()
+        except Exception as e:
+            caixa["erro"] = str(e)[:160]
+    th = threading.Thread(target=_rodar, daemon=True, name="zeus-saude")
+    th.start()
+    th.join(prazo_s)
+    resp = caixa.get("r") or ""
+    if resp and not th.is_alive():
+        return {"resposta": resp[:1600], "acao": "saude_geral",
+                "fonte": "llm", "final": True}
+    print("[zeus-app] saude geral reserva (llm nao respondeu no teto)",
+          flush=True)
+    return {"resposta": _RESPOSTA_ANSIEDADE_RESERVA,
+            "acao": "saude_geral", "fonte": "reserva", "final": True}
+
 def executar_comando(texto, spotify_comando=None, _so_spotify=False):
     t = (texto or "").strip(); low = t.lower()
     if not t:
@@ -1395,16 +1579,37 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False):
     _sl = None if _so_spotify else slack_enviar(t)
     if _sl is not None:
         return _sl
-    if "conector" in low or "plugin" in low:
+    if not _so_spotify and ("conector" in low or "plugin" in low):
         ligados = [i["nome"] for i in status_conectores() if i["conectado"]]
         return {"resposta": "Conectados no servidor: " + ", ".join(ligados) + ".",
                 "acao": "conectores", "conectores": status_conectores()}
-    if "hora" in low or "data" in low or "relogio" in low or "rel\u00f3gio" in low:
+    if not _so_spotify and ("hora" in low or "data" in low or "relogio" in low or "rel\u00f3gio" in low):
         agora = datetime.now().astimezone()
         return {"resposta": agora.strftime("Agora são %H:%M de %d/%m/%Y."), "acao": "relogio"}
     if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula", "coloca as melhores", "coloca os melhores", "poe as melhores", "bota as melhores")):
         if spotify_comando is None:
             return {"resposta": "Spotify ainda nao ligado no servidor.", "acao": "spotify_sem_cliente"}
+        _plano = _plano_spotify_composto(t)
+        if _plano is not None:
+            # Fila pedido+curtidas no bot; confirma falando o plano
+            # curto (ordem Danilo 21:26), sem ele pedir a volta.
+            resultado = spotify_comando("plano_curtidas",
+                                        json.dumps(_plano, ensure_ascii=False))
+            resp = str(resultado.get("resposta") or "") if isinstance(resultado, dict) else str(resultado)
+            return {"resposta": resp, "acao": "spotify_plano_curtidas",
+                    "falar": resp.startswith("\U0001f3b5"),
+                    "plano": _plano}
+        if low.startswith(("busca ", "buscar ", "procura ", "procurar ",
+                           "pesquisa ")) and "toca" not in low and "coloca" not in low:
+            import re as _reb
+            _argb = _reb.sub(r"^(busca|buscar|procura|procurar|pesquisa)\s+",
+                             "", t, flags=_reb.I).strip()
+            _argb = _reb.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "",
+                             _argb).strip(" .,!?")
+            resultado = spotify_comando("buscar", _argb)
+            resp = str(resultado.get("resposta") or "") if isinstance(resultado, dict) else str(resultado)
+            return {"resposta": resp, "acao": "spotify_buscar",
+                    "falar": False}
         if "volume" in low:
             # Volume do Spotify (nao da voz): aumenta/baixa, volume 50,
             # "20 por cento". Bot ja executa volume*; faltava rotear aqui.
@@ -4649,6 +4854,15 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
         return {"resposta": ("Nao conferi o clima agora, Danilo. "
                              "Pede de novo que eu tento outra vez."),
                 "acao": "clima_erro", "fonte": "clima", "final": True}
+    _saude = _saude_geral(texto)
+    if _saude is not None:
+        if _saude.get("resposta"):
+            return _saude
+        return _responder_saude_geral(texto)
+    if spotify_comando is not None and _plano_spotify_composto(texto):
+        _rp = executar_comando(texto, spotify_comando, _so_spotify=True)
+        _rp["final"] = True
+        return _rp
     atalho = _atalho_v104(texto, contexto, spotify_comando)
     if atalho is not None:
         atalho["final"] = True
@@ -5161,12 +5375,18 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             # Danilo 30/12 21:01: sem voz de saida no aparelho. Token
             # curto tambem sintetiza (/tts Antonio reserva quando a voz
             # do aparelho nao fala); escopo segue sem comando/spotify.
-            _escopo_st = (self.path in ("/conversa", "/telemetria", "/tts")
+            # v115: /comando entra no escopo curto SO pra Spotify
+            # seguro (handler forca _so_spotify abaixo); era o 403
+            # que virava "Spotify nao respondeu" no aparelho.
+            _escopo_st = (self.path in ("/conversa", "/telemetria", "/tts",
+                                        "/comando")
                           and not self._auth() and self._auth_streamlit())
             if _escopo_st and not _streamlit_rate_ok(
                     self.client_address[0],
                     limite=240 if self.path == "/tts" else 30,
-                    chave="tts" if self.path == "/tts" else "conversa"):
+                    chave=("tts" if self.path == "/tts" else
+                           "spotify" if self.path == "/comando" else
+                           "conversa")):
                 return self._json({"erro": "muitas perguntas seguidas"}, 429)
             if not self._auth() and not _escopo_st:
                 print("[zeus-app] auth 403 rota=%s token_curto=%s"
@@ -5175,7 +5395,8 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                          .startswith("st1.")), flush=True)
                 return self._json({"erro": "nao autorizado"}, 403)
             _ESCOPO.somente_conversa = bool(_escopo_st)
-            _spotify_req = None if _escopo_st else spotify_comando
+            _spotify_req = (_spotify_seguro(spotify_comando)
+                            if _escopo_st else spotify_comando)
             if self.path == "/tts":
                 print("[zeus-app] tts chegou escopo_streamlit=%s chars=%d"
                       % (bool(_escopo_st),
@@ -5267,9 +5488,20 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 if isinstance(resp, dict) and "interaction_id" not in resp:
                     resp = dict(resp); resp["interaction_id"] = iid
                 return self._json(resp)
-            resp = entender_e_executar(dados.get("texto", ""),
-                                       self._contexto(dados), _spotify_req,
-                                       interaction_id=iid)
+            if self.path == "/comando" and _escopo_st:
+                # Token curto nunca alcanca Slack/GitHub/Codespace:
+                # so comando Spotify seguro, com a chave do servidor.
+                resp = executar_comando(dados.get("texto", ""),
+                                        _spotify_req, _so_spotify=True)
+                if not resp.get("resposta"):
+                    resp = {"resposta": ("Isso nao e comando de Spotify, "
+                                         "Danilo. Pede a musica que eu "
+                                         "toco na hora."),
+                            "acao": "spotify_sem_acao", "falar": False}
+            else:
+                resp = entender_e_executar(dados.get("texto", ""),
+                                           self._contexto(dados), _spotify_req,
+                                           interaction_id=iid)
             if isinstance(resp, dict) and "interaction_id" not in resp:
                 resp = dict(resp); resp["interaction_id"] = iid
             return self._json(resp)
@@ -5289,6 +5521,15 @@ _entender_original_proc = entender_e_executar
 def entender_e_executar(*args, **kwargs):
     texto = args[0] if args else kwargs.get("texto", "")
     contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
+    _sp_w = args[2] if len(args) > 2 else kwargs.get("spotify_comando")
+    try:
+        _saude_w = _saude_geral(texto)
+        if _saude_w is not None:
+            return _saude_w if _saude_w.get("resposta") else _responder_saude_geral(texto)
+        if _sp_w is not None and _plano_spotify_composto(texto):
+            return executar_comando(texto, _sp_w, _so_spotify=True)
+    except Exception:
+        pass
     try:
         interna = (_deterministico_v108(texto) if any(p in _sem_acento(str(texto)) for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto)))
     except Exception:

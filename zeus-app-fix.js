@@ -72,6 +72,9 @@
         cai pra voz do aparelho pt-BR grave: nunca mudo. */
   function desbloquearPlayer(){
     if(playerDesbloqueado||desbloqueandoPlayer)return;
+    /* v115: destrave trocava src e abortava o play() da fala em
+       andamento (AbortError no print 21:25). Falando/baixando: nao mexe. */
+    if(typeof tocandoTts!=='undefined'&&tocandoTts)return;
     seguro('desbloquear-player',function(){
       var a=document.getElementById('vozPlayer'); if(!a)return;
       desbloqueandoPlayer=true;
@@ -390,7 +393,9 @@
   function avisarFalhaVoz(motivo){
     var m=String(motivo||'').replace(/\s+/g,' ').trim().slice(0,70);
     telemetria('voz_falha_final',m||'sem motivo');
-    status('voz indisponível'+(m?' ('+m+')':'')+' — resposta no texto');}
+    /* v115: status tecnico cru (antonio:play AbortError...) nao e
+       experiencia; detalhe fica na telemetria, tela simples/honesta. */
+    status('voz indisponível agora — resposta no texto');}
   window.__zeusFixAvisarFalhaVoz=avisarFalhaVoz;
   /* v62 diagnostico visivel (Danilo 11:18): erro na propria tela, em
      portugues simples, com etapa+nome exato+o que tentou em seguida.
@@ -895,20 +900,23 @@
              masculina pt / synth mudo), voz Antonio do servidor com
              o token curto. Sucesso AVANCA a fila (antes travava).
              Status voz indisponivel so se os dois falharem. */
-          var txtAparelho=String(u&&u.text||atual.text||'');
-          /* Danilo 21:16: Antonio primeiro (masculina do servidor),
-             player operado pelo dono unico (src/play fora dele eram
-             barrados = voz indisponivel sempre); aparelho qualquer
-             voz pt so como ultimo recurso, motivo logado. */
+          /* v115 chunk certo: so o pedaco atual da fila (antes
+             u.text inteiro em cada pedaco = repeticao/download longo/
+             corrida). Fila serializada: token por tentativa, evento
+             velho ignorado, AbortError de troca de src retenta o
+             MESMO pedaco (blob->data URL), nunca declara falha da
+             fala atual nem pula pra reserva na primeira abortada. */
+          var txtAparelho=String(atual.text||'');
           var tentouAparelho=false;
           function aparelhoReserva(motivoAntonio){
-            if(tentouAparelho)return; tentouAparelho=true;
+            if(tentouAparelho||avancou||minhaGeracao!==geracaoTts)return;
+            tentouAparelho=true;
             telemetria('voz_aparelho_reserva',String(motivoAntonio||'').slice(0,60));
             var ok=false;
             try{ok=falarAparelho(txtAparelho,!!atual.bravo,
               function(){avancar();},
-              function(){falharDeVez('antonio:'+String(motivoAntonio||'falhou')+' aparelho:'+String(motivoAparelho||'falhou'),{error:'voz'});},true);}catch(e){}
-            if(!ok)falharDeVez('antonio:'+String(motivoAntonio||'falhou')+' aparelho:sem voz pt',{error:'voz'});
+              function(){falharDeVez('antonio:'+String(motivoAntonio||'falhou')+' aparelho:'+String(motivoAparelho||'falhou'),{error:'voz'});});}catch(e){}
+            if(!ok)falharDeVez('antonio:'+String(motivoAntonio||'falhou')+' aparelho:'+String(motivoAparelho||'sem voz masculina pt'),{error:'voz'});
           }
           if(!pareado()){aparelhoReserva('sem token');return;}
           telemetria('antonio_streamlit_primeiro');
@@ -916,18 +924,53 @@
             var a=document.getElementById('vozPlayer')||new Audio();
             instalarDonoUnicoVozPlayer();
             try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
-            var fim=false, tocou=false;
+            var fim=false, tocou=false, tentativa=0, urlAtual=null;
+            function vigente(t){return t===tentativa&&!fim&&!avancou&&minhaGeracao===geracaoTts;}
             function acabou(){if(fim)return;fim=true;ultimoTtsTocouTs=Date.now();avancar();}
-            comVozPlayerInterno(function(){
-              try{a.setAttribute('playsinline','');}catch(e){}
-              a.onplaying=function(){tocou=true;ultimoTtsTocouTs=Date.now();telemetria('tts_play_ok');};
-              a.onended=acabou;
-              a.onerror=function(){if(!fim&&!tocou){fim=true;aparelhoReserva('player erro');}};
-              a.src=URL.createObjectURL(b); a.volume=1; a.muted=false;
-            });
-            var pr=comVozPlayerInterno(function(){return a.play();});
-            if(pr&&pr.catch)pr.catch(function(e){if(!fim&&!tocou){fim=true;aparelhoReserva('play '+(e&&e.name||'rejeitado'));}});
-            setTimeout(function(){if(!fim&&!tocou){fim=true;aparelhoReserva('audio nao comecou');}},5000);
+            function tentarTocar(src,t){
+              if(!vigente(t))return;
+              comVozPlayerInterno(function(){
+                try{a.setAttribute('playsinline','');}catch(e){}
+                a.onplaying=function(){if(!vigente(t))return;tocou=true;ultimoTtsTocouTs=Date.now();telemetria('tts_play_ok');};
+                a.onended=function(){if(!vigente(t))return;acabou();};
+                a.onerror=function(){if(!vigente(t)||tocou)return;
+                  if(t===0){retryDataUrl();return;}
+                  fim=true;aparelhoReserva('player erro');};
+                a.src=src; a.volume=1; a.muted=false;
+              });
+              var pr=comVozPlayerInterno(function(){return a.play();});
+              if(pr&&pr.catch)pr.catch(function(e){
+                if(!vigente(t)||tocou)return;
+                if(e&&e.name==='AbortError'){
+                  /* troca de src/pausa abortou ESTE play: retenta o
+                     mesmo pedaco uma vez, sem perder a frase. */
+                  telemetria('tts_abort_retry');
+                  if(t===0){retryDataUrl();return;}
+                  setTimeout(function(){if(vigente(t)&&!tocou){
+                    var p2=comVozPlayerInterno(function(){return a.play();});
+                    if(p2&&p2.catch)p2.catch(function(){if(vigente(t)&&!tocou){fim=true;aparelhoReserva('play AbortError');}});}},350);
+                  return;}
+                if(t===0){retryDataUrl();return;}
+                fim=true;aparelhoReserva('play '+((e&&e.name)||'rejeitado'));});
+              setTimeout(function(){if(vigente(t)&&!tocou){
+                if(a.currentTime>0&&!a.paused){tocou=true;return;}
+                if(t===0){retryDataUrl();return;}
+                fim=true;aparelhoReserva('audio nao comecou');}},5000);
+            }
+            function retryDataUrl(){
+              tentativa=1; tocou=false;
+              telemetria('tts_player_retry_dataurl');
+              function viaBlob(){urlAtual=URL.createObjectURL(b);tentarTocar(urlAtual,1);}
+              try{
+                if(typeof FileReader==='undefined'){viaBlob();return;}
+                var fr=new FileReader();
+                fr.onload=function(){urlAtual=String(fr.result||'');tentarTocar(urlAtual,1);};
+                fr.onerror=function(){viaBlob();};
+                fr.readAsDataURL(b);
+              }catch(e){viaBlob();}
+            }
+            urlAtual=URL.createObjectURL(b);
+            tentarTocar(urlAtual,0);
             setTimeout(acabou,8000+txtAparelho.length*160);
           }).catch(function(e){
             aparelhoReserva('tts '+((e&&e.status)||(e&&e.message)||'erro'));});
@@ -1068,7 +1111,7 @@
           'guardar a fala pro proximo toque');
         if(e&&e.status===403){
           try{localStorage.removeItem('zeusAppToken');}catch(e){}
-          var txt403=String(u&&u.text||atual.text||'');
+          var txt403=String(atual.text||''); /* v115 chunk, nao utterance inteira */
           var falou403=false;
           try{falou403=falarAparelho(txt403,!!atual.bravo,
             function(){if(atual.onend)atual.onend({});},
@@ -1119,8 +1162,10 @@
       if(!speakOrig||!window.SpeechSynthesisUtterance)return false;
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
       var masc=pickVoicePrevia();
-      if(!masc&&qualquerPt){var _vs=[];try{_vs=(window.speechSynthesis.getVoices()||[]).filter(function(v){return !v.__zeusFake&&/^pt/i.test(v.lang||'');});}catch(e){}
-        if(_vs.length)masc=_vs[0];}
+      /* v115: qualquerPt NAO pega a primeira pt (era a Luciana,
+         feminina, chamada de "voz masculina" no print 21:25).
+         Reserva do aparelho so com voz masculina pt real; sem ela,
+         retorna false honesto e o Antonio do servidor assume. */
       if(!masc){
         resumirVozesPt();
         motivoAparelho='sem voz masculina pt no aparelho (entregou: '+vozesPtReais+')';
@@ -1136,7 +1181,7 @@
           try{handlerAntes=window.speechSynthesis.onvoiceschanged;}catch(e){}
           var retry=function(){if(tentou)return;tentou=true;
             try{window.speechSynthesis.onvoiceschanged=handlerAntes;}catch(e){}
-            if(!falarAparelho(texto,bravo,aoTerminar,aoFalhar))falhar(motivoAparelho);};
+            if(!falarAparelho(texto,bravo,aoTerminar,aoFalhar,qualquerPt))falhar(motivoAparelho);};
           try{window.speechSynthesis.onvoiceschanged=function(ev){
             if(handlerAntes)try{handlerAntes(ev);}catch(e){} retry();};}catch(e){}
           setTimeout(retry,1500); return true;}
@@ -1177,7 +1222,7 @@
         if(!retentou){retentou=true;
           setTimeout(comecar,180); return;}
         caiu=true;
-        falhar('a voz masculina '+masc.name+' aceitou e nao comecou a falar em 2,4s, nem no retry');
+        falhar('a voz do aparelho ('+masc.name+') aceitou e nao comecou a falar em 2,4s, nem no retry');
       }
       var espera=Math.max(0,90-(Date.now()-ultimoCancelSynth));
       if(espera)setTimeout(comecar,espera); else comecar();
@@ -1485,7 +1530,12 @@
       var volResp=resp.match(/volume[^0-9]{0,12}(\d{1,3})\s*%/i);
       if(volResp)spVolumeBox=Math.max(0,Math.min(100,parseInt(volResp[1],10)));
       mostrarCaixaSpotify('Spotify',resp.replace(/https?:\/\/\S+/g,'').slice(0,60),capa);
-      bolha('zeus',resp); status('te esperando'); /* v14 nunca TTS em Spotify */
+      bolha('zeus',resp); status('te esperando');
+      /* v115 plano composto: confirma falando o plano curto (ordem
+         Danilo 21:26). So quando o servidor marca falar=true;
+         comando comum segue sem TTS pra nao pausar a musica. */
+      if(r&&r.falar){spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
+        vigiaGlobalTxt=resp; falarJarvis(resp);}
     });
   }
   window.__zeusFixSpotify=comandoSpotify;
@@ -2149,7 +2199,8 @@
         if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
         else clarificacaoServidor=null;
         bolha('zeus',respNatural);
-        if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');}
+        if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');
+          if(r.falar){spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;vigiaGlobalTxt=respNatural;falarJarvis(respNatural);}}
         else falarJarvis(respNatural);
         status('te esperando');
       }

@@ -13,8 +13,8 @@ def test_wrapper_nao_pula_clima():
     assert "interna = (_deterministico_v108(texto) if any" in SERV
 
 def test_tts_com_token_curto():
-    assert '"/conversa", "/telemetria", "/tts"' in SERV
-    assert 'chave="tts" if self.path == "/tts"' in SERV
+    assert '"/conversa", "/telemetria", "/tts",' in SERV
+    assert 'chave=("tts" if self.path == "/tts" else' in SERV
 
 def test_voz_aparelho_avanca_e_antonio_reserva():
     assert "antonio_streamlit_primeiro" in JS
@@ -23,7 +23,7 @@ def test_voz_aparelho_avanca_e_antonio_reserva():
 
 def test_clima_retry_cliente_e_loader_v112():
     assert "conversa_retry_local" in JS
-    assert "VERSAO_FIX='114'" in LOADER
+    assert "VERSAO_FIX='115'" in LOADER
 
 
 def test_erro_nao_conta_como_respondido():
@@ -55,7 +55,7 @@ def test_pergunta_livre_retry_e_poll_longo():
 
 def test_antonio_primeiro_player_dono_unico():
     assert "antonio_streamlit_primeiro" in JS
-    bloco = JS.split("antonio_streamlit_primeiro")[1][:2600]
-    assert "comVozPlayerInterno" in bloco and "a.src=URL.createObjectURL" in bloco
+    bloco = JS.split("antonio_streamlit_primeiro")[1][:5200]
+    assert "comVozPlayerInterno" in bloco and "urlAtual=URL.createObjectURL(b)" in bloco
     assert "voz_aparelho_reserva" in JS and "voz_falha_final" in JS
     assert "tts chegou escopo_streamlit" in SERV
