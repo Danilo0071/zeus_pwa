@@ -1,1 +1,1 @@
-{"planos":[{"par":"SHELLUSDT","lado":"SELL","zona_min":0.0258482,"zona_max":0.0259518,"stop_pct":1.2,"tp_pct":2.74,"margem_pct":5,"vol_min":0.85,"origem":"manual_muse","validado_muse":true,"criado_em":"2026-12-31T06:35:00-03:00","expira_em":"2026-12-31T07:57:51-03:00"}]}
+{"planos":[{"par":"JSTUSDT","lado":"SELL","zona_min":0.178143,"zona_max":0.178857,"stop_pct":1.32,"tp_pct":4.5,"margem_pct":5,"vol_min":0.85,"origem":"manual_muse","validado_muse":true,"criado_em":"2026-12-31T08:32:00-03:00","expira_em":"2026-12-31T09:50:13-03:00"}]}
