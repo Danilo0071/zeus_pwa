@@ -41,17 +41,17 @@ def test_tres_exemplos_compostos_danilo():
     z = _servidor()
     p1 = z["_plano_spotify_composto"](
         "coloca pra mim Raça Negra e depois volta pras músicas curtidas")
-    assert p1 == {"tipo": "artista", "termo": "raca negra",
-                  "quantidade": 5}
+    assert p1["tipo"] == "artista" and p1["termo"] == "raca negra"
+    assert p1["depois"]["tipo"] == "curtidas"
     p2 = z["_plano_spotify_composto"](
         "coloca Eduardo Costa música tal, entende e volta depois")
-    assert p2 == {"tipo": "faixa", "termo": "tal eduardo costa",
-                  "quantidade": 1}
+    assert p2["tipo"] == "faixa" and p2["termo"] == "tal eduardo costa"
+    assert p2["depois"]["tipo"] == "curtidas"
     p3 = z["_plano_spotify_composto"](
         "coloca as cinco melhores do Roberto Carlos e depois volta "
         "pras músicas curtidas")
-    assert p3 == {"tipo": "melhores", "termo": "roberto carlos",
-                  "quantidade": 5}
+    assert p3["tipo"] == "melhores" and p3["quantidade"] == 5
+    assert p3["depois"]["tipo"] == "curtidas"
 
 
 def test_plano_nao_dispara_sem_volta():
@@ -61,8 +61,9 @@ def test_plano_nao_dispara_sem_volta():
         "volta a musica anterior no Spotify") is None
     assert z["_plano_spotify_composto"](
         "toca minhas curtidas no Spotify") is None
-    assert z["_plano_spotify_composto"](
-        "coloca as cinco melhores do Roberto Carlos") is None
+    p = z["_plano_spotify_composto"](
+        "coloca as cinco melhores do Roberto Carlos")
+    assert p["tipo"] == "melhores" and p["depois"] is None  # nunca playlist
 
 
 def test_escopo_seguro_so_spotify_com_rate():
@@ -211,15 +212,16 @@ def test_caminho_cliente_servidor_bot_plano():
         def search(self, q, limit=5, type="track"):
             if type == "artist":
                 return {"artists": {"items": [
-                    {"id": "art1", "name": q.title()}]}}
+                    {"id": q.replace(" ", "-"), "name": q.title()}]}}
             return {"tracks": {"items": [
                 {"uri": "spotify:track:faixa1", "name": "Tal",
                  "artists": [{"name": "Eduardo Costa"}]}]}}
 
         def artist_top_tracks(self, aid, country="BR"):
             return {"tracks": [
-                {"uri": "spotify:track:top%d" % i, "name": "Top %d" % i,
-                 "artists": [{"name": "Artista"}]} for i in range(10)]}
+                {"uri": "spotify:track:%s-top%d" % (aid, i),
+                 "name": "Top %d" % i,
+                 "artists": [{"name": aid}]} for i in range(10)]}
 
         def current_user_saved_tracks(self, limit=50, offset=0):
             return {"items": [
@@ -274,10 +276,27 @@ def test_caminho_cliente_servidor_bot_plano():
     assert r["acao"] == "spotify_plano_curtidas", r
     assert "Não entendi" not in r["resposta"], r
     assert r["resposta"].startswith("🎵"), r
-    assert tocadas["uris"][:5] == ["spotify:track:top%d" % i
-                                    for i in range(5)]
+    assert tocadas["uris"][:5] == [
+        "spotify:track:roberto-carlos-top%d" % i for i in range(5)]
     assert tocadas["uris"][5:] == ["spotify:track:curtida%d" % i
                                     for i in range(3)]
+    # Danilo 21:55: N melhores X depois Y artista (nunca playlist)
+    r3 = ns_srv["executar_comando"](
+        "coloca as três melhores do Alan e Aladim e depois toca "
+        "Barreirito no Spotify", despachante, _so_spotify=True)
+    assert r3["acao"] == "spotify_plano_curtidas", r3
+    assert r3["plano"]["quantidade"] == 3, r3
+    assert r3["plano"]["depois"] == {"tipo": "artista",
+                                     "termo": "barreirito",
+                                     "quantidade": 5}, r3
+    assert "3 melhores de Alan E Aladim" in r3["resposta"], r3
+    assert "depois toco Barreirito" in r3["resposta"], r3
+    assert tocadas["uris"][:3] == [
+        "spotify:track:alan-e-aladim-top%d" % i for i in range(3)]
+    assert tocadas["uris"][3:8] == [
+        "spotify:track:barreirito-top%d" % i for i in range(5)]
+    assert not any("gusttavo" in u or "curtida" in u
+                   for u in tocadas["uris"])
     # buscar tambem chega no bot sem tocar
     tocadas.clear()
     r2 = despachante("buscar", "tal eduardo costa")
@@ -289,7 +308,9 @@ def test_alan_aladim_tres_melhores_volta_curtidas():
     # e transcricao "Alan geladinho" = Alan e Aladim.
     z = _servidor()
     esperado = {"tipo": "melhores", "termo": "alan e aladim",
-                "quantidade": 3}
+                "quantidade": 3,
+                "depois": {"tipo": "curtidas", "termo": "curtidas",
+                           "quantidade": 20}}
     assert z["_plano_spotify_composto"](
         "coloca as três melhores do Alan e Aladim depois coloca "
         "as músicas curtidas de novo") == esperado

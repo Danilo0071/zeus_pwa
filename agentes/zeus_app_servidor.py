@@ -1413,85 +1413,72 @@ _NUM_PALAVRA = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3,
                 "quatro": 4, "cinco": 5, "seis": 6, "sete": 7,
                 "oito": 8, "nove": 9, "dez": 10}
 
-def _plano_spotify_composto(texto):
-    """Pedido composto -> {tipo, termo, quantidade} ou None.
-    tipo: melhores (N top do artista) | faixa (1 musica) |
-    artista (top do artista, padrao 5) e depois curtidas."""
+def _segmento_spotify(pedido):
+    """Um trecho do plano: N melhores X | musica X | artista X."""
     import re as _re
-    n = _sem_acento(texto or "")
-    n = _re.sub(r"\s+", " ", n).strip(" .,!?")
-    if not n or "tiktok" in n:
-        return None
-    # cauda: volta pras curtidas / volta depois (curtidas implicitas)
-    m = _re.search(
-        r"\b(?:e\s+depois|depois|e\s+ao\s+terminar|ao\s+terminar|"
-        r"quando\s+acabar|e\s+em\s+seguida)?\s*,?\s*"
-        r"(?:volta|voltar|retorna|retornar)\s+"
-        r"(?:pras?|para\s+as|pras|nas)\s+"
-        r"(?:minhas\s+)?(?:musicas\s+)?(?:mais\s+)?curtidas\b.*$", n)
-    if not m:
-        # Danilo 21:44: "depois coloca as musicas curtidas de novo"
-        m = _re.search(
-            r"\b(?:e\s+depois|depois|e\s+em\s+seguida|em\s+seguida)"
-            r"\s*,?\s*(?:coloca|poe|toca|bota|solta)\s+"
-            r"(?:as\s+|nas\s+)?(?:minhas\s+)?(?:musicas\s+)?"
-            r"(?:mais\s+)?curtidas\b.*$", n)
-    implicito = False
-    if not m:
-        m = _re.search(r"\b(?:e\s+)?(?:volta|voltar)\s+depois\b.*$", n)
-        implicito = bool(m)
-    if not m:
-        return None
-    cabeca = n[:m.start()].strip(" .,!?")
-    # filler de fala: ", entende" / "entendeu" no fim da cabeca
-    cabeca = _re.sub(r"\b(entende|entendeu|viu|ta|beleza)\s*$", "",
-                     cabeca).strip(" .,!?")
-    cabeca = _re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", cabeca)
-    mv = _re.match(
-        r"^(?:zeus[, ]*)?(?:coloca|toca|poe|bota|solta|quero\s+ouvir|"
-        r"quero\s+escutar)\s+(?:pra\s+mim\s+|para\s+mim\s+)?(.+)$",
-        cabeca)
-    if not mv:
-        return None
-    pedido = mv.group(1).strip(" .,!?")
-    pedido = _re.sub(r"\balan\s+geladinho\b", "alan e aladim", pedido)
-    pedido = _re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", pedido)
-    if not pedido or pedido in ("curtidas", "minhas curtidas",
-                                 "musicas curtidas"):
-        return None
-    # N melhores do artista
-    mm = _re.match(
-        r"^(?:as\s+|os\s+)?(\d{1,2}|um|uma|dois|duas|tres|quatro|"
-        r"cinco|seis|sete|oito|nove|dez)\s+melhores\s+"
-        r"(?:de|do|da|dos|das)?\s*(.+)$", pedido)
+    pedido=(pedido or "").strip(" .,!?")
+    pedido=_re.sub(r"\balan\s+geladinho\b","alan e aladim",pedido)
+    pedido=_re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$","",pedido)
+    pedido=_re.sub(r"^(?:pra\s+mim|para\s+mim)\s+","",pedido).strip()
+    if not pedido: return None
+    if pedido in ("curtidas","minhas curtidas","musicas curtidas","as curtidas","minhas musicas curtidas"):
+        return {"tipo":"curtidas","termo":"curtidas","quantidade":20}
+    mm=_re.match(r"^(?:as\s+|os\s+)?(\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\s+melhores\s+(?:de|do|da|dos|das)?\s*(.+)$",pedido)
     if mm:
-        qtd = _NUM_PALAVRA.get(mm.group(1))
-        if qtd is None:
-            qtd = int(mm.group(1))
-        artista = mm.group(2).strip(" .,!?")
-        if artista:
-            return {"tipo": "melhores", "termo": artista,
-                    "quantidade": max(1, min(20, qtd))}
-        return None
-    mm = _re.match(r"^(?:as\s+|os\s+)?melhores\s+(?:de|do|da|dos|das)?\s*(.+)$",
-                   pedido)
+        qtd=_NUM_PALAVRA.get(mm.group(1)) or int(mm.group(1))
+        artista=mm.group(2).strip(" .,!?")
+        return {"tipo":"melhores","termo":artista,"quantidade":max(1,min(20,qtd))} if artista else None
+    mm=_re.match(r"^(?:as\s+|os\s+)?melhores\s+(?:de|do|da|dos|das)?\s*(.+)$",pedido)
     if mm and mm.group(1).strip():
-        return {"tipo": "melhores", "termo": mm.group(1).strip(" .,!?"),
-                "quantidade": 5}
-    # artista + "musica" + titulo -> faixa titulo do artista
-    mm = _re.match(r"^(.+?)\s+musica\s+(.+)$", pedido)
+        return {"tipo":"melhores","termo":mm.group(1).strip(" .,!?"),"quantidade":5}
+    mm=_re.match(r"^(.+?)\s+musica\s+(.+)$",pedido)
     if mm:
-        return {"tipo": "faixa",
-                "termo": (mm.group(2).strip() + " " + mm.group(1).strip()),
-                "quantidade": 1}
-    # "musica X de Y" / titulo com artista: faixa unica
-    if _re.match(r"^(?:a\s+)?musica\s+", pedido):
-        termo = _re.sub(r"^(?:a\s+)?musica\s+", "", pedido).strip()
-        return {"tipo": "faixa", "termo": termo, "quantidade": 1}
-    # so artista (ou termo livre): top do artista e depois curtidas.
-    # Com cauda implicita ("volta depois") sem curtidas ditas, so
-    # vale com verbo de musica claro, que ja foi exigido acima.
-    return {"tipo": "artista", "termo": pedido, "quantidade": 5}
+        return {"tipo":"faixa","termo":mm.group(2).strip()+" "+mm.group(1).strip(),"quantidade":1}
+    if _re.match(r"^(?:a\s+)?musica\s+",pedido):
+        return {"tipo":"faixa","termo":_re.sub(r"^(?:a\s+)?musica\s+","",pedido).strip(),"quantidade":1}
+    return {"tipo":"artista","termo":pedido,"quantidade":5}
+
+def _plano_spotify_composto(texto):
+    """Plano geral: trecho [e depois trecho]. Trecho = N melhores
+    de X | artista | musica | curtidas. Artista nomeado nunca vira
+    playlist generica (falha 21:55 Alan+Barreirito -> Gusttavo)."""
+    import re as _re
+    n=_sem_acento(texto or ""); n=_re.sub(r"\s+"," ",n).strip(" .,!?")
+    if not n or "tiktok" in n: return None
+    # caudas curtidas / volta depois viram segundo trecho curtidas
+    m=_re.search(r"\b(?:e\s+depois|depois|e\s+ao\s+terminar|ao\s+terminar|quando\s+acabar|e\s+em\s+seguida)?\s*,?\s*(?:volta|voltar|retorna|retornar)\s+(?:pras?|para\s+as|nas)\s+(?:minhas\s+)?(?:musicas\s+)?(?:mais\s+)?curtidas\b.*$",n)
+    if not m:
+        m=_re.search(r"\b(?:e\s+depois|depois|e\s+em\s+seguida|em\s+seguida)\s*,?\s*(?:coloca|poe|toca|bota|solta)\s+(?:as\s+|nas\s+)?(?:minhas\s+)?(?:musicas\s+)?(?:mais\s+)?curtidas\b.*$",n)
+    if not m:
+        m=_re.search(r"\b(?:e\s+)?(?:volta|voltar)\s+depois\b.*$",n)
+    depois=None
+    if m:
+        cabeca=n[:m.start()].strip(" .,!?")
+        depois={"tipo":"curtidas","termo":"curtidas","quantidade":20}
+    else:
+        # depois Y: Y artista/musica/N melhores/curtidas
+        m=_re.search(r"\b(?:e\s+depois|depois|e\s+em\s+seguida|em\s+seguida)\s*,?\s*(?:toca|coloca|poe|bota|solta)?\s*(.+)$",n)
+        if m:
+            cabeca=n[:m.start()].strip(" .,!?")
+            cauda=m.group(1).strip(" .,!?")
+            cauda=_re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$","",cauda)
+            if not cauda or _re.match(r"^(?:as\s+)?\d{1,2}(?:h|:)",cauda):
+                return None
+            depois=_segmento_spotify(cauda)
+            if depois is None: return None
+        else:
+            cabeca=n
+    cabeca=_re.sub(r"\b(entende|entendeu|viu|ta|beleza)\s*$","",cabeca).strip(" .,!?")
+    mv=_re.match(r"^(?:zeus[, ]*)?(?:coloca|toca|poe|bota|solta|quero\s+ouvir|quero\s+escutar)\s+(?:pra\s+mim\s+|para\s+mim\s+)?(.+)$",cabeca)
+    if not mv: return None
+    plano=_segmento_spotify(mv.group(1))
+    if plano is None: return None
+    # Sem segundo trecho, so plano quando N/melhores explicito;
+    # artista simples segue caminho tocar normal.
+    if depois is None and plano["tipo"]!="melhores":
+        return None
+    plano["depois"]=depois
+    return plano
 
 def _saude_geral(texto):
     """Pergunta geral de saude/bem-estar (ansiedade etc.): responde

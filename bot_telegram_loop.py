@@ -12648,115 +12648,80 @@ def _tg_spotify_buscar(termo):
         return _tg_spotify_erro(e)
 
 
-def _tg_spotify_plano_curtidas(arg):
-    """arg JSON {tipo, termo, quantidade}: fila pedido + curtidas."""
-    import json as _json_sp
-    try:
-        plano = _json_sp.loads(arg or "{}")
-    except Exception:
-        plano = {}
-    tipo = str(plano.get("tipo") or "artista")
-    termo = str(plano.get("termo") or "").strip()
-    try:
-        qtd = max(1, min(20, int(plano.get("quantidade") or 1)))
-    except Exception:
-        qtd = 1
-    if not termo:
-        return "Qual musica ou artista voce quer ouvir, Danilo?"
-    sp = _tg_spotify_cliente()
-    if sp is None:
-        return _TG_SPOTIFY_SEM_CREDENCIAL
-    try:
-        faixas = []
-        rotulo = termo
-        if tipo in ("melhores", "artista"):
-            faixas, nome_art = _tg_spotify_top_artista(sp, termo, qtd)
-            if nome_art:
-                rotulo = nome_art
-            if not faixas and tipo == "artista":
-                # termo livre nao casou artista: tenta faixa unica
-                itens = _tg_spotify_buscar_candidatos(sp, termo)
-                escolhida, _top3 = _tg_spotify_escolher_faixa(termo, itens)
-                if escolhida is not None:
-                    faixas = [escolhida]
-                    qtd = 1
-                    arts = ", ".join(a.get("name", "") for a in
-                                     (escolhida.get("artists") or []))
-                    rotulo = "%s \u2014 %s" % (escolhida.get("name") or termo,
-                                               arts or termo)
-            if not faixas:
-                return ("Nao achei %s no Spotify, Danilo. Confere o nome "
-                        "e pede de novo." % termo)
-        else:  # faixa especifica
-            itens = _tg_spotify_buscar_candidatos(sp, termo)
-            if not itens:
-                return "Nao achei \u201c%s\u201d no Spotify, Danilo." % termo
-            escolhida, top3 = _tg_spotify_escolher_faixa(termo, itens)
-            if escolhida is None:
-                return _tg_spotify_pergunta_faixa(termo, top3)
-            faixas = [escolhida]
-            arts = ", ".join(a.get("name", "") for a in
-                             (escolhida.get("artists") or []))
-            rotulo = "%s \u2014 %s" % (escolhida.get("name") or termo,
-                                       arts or termo)
-        uris_pedido = [f["uri"] for f in faixas if f.get("uri")]
-        volta_ok = True
-        try:
-            uris_curtidas = _tg_spotify_curtidas_uris(sp)
-        except Exception as e:
-            # Curtidas falhando (escopo/transitorio) nao derruba o
-            # pedido: toca o pedido e avisa que a volta nao programou.
-            _tg_spotify_log_erro("curtidas_plano", e)
-            uris_curtidas = []
-            volta_ok = False
-        if not uris_curtidas:
-            volta_ok = False
-        fila = list(uris_pedido)
-        for u in uris_curtidas:
-            if u not in fila:
-                fila.append(u)
-        # Escada honesta do play: fila pedido+curtidas (<=30) ->
-        # device renovado + fila curta -> so o pedido. Cada falha
-        # loga status exato; sucesso em degrau menor ajusta volta_ok.
-        _device = _tg_spotify_dispositivo(sp)
-        _degraus = [fila[:30], fila[:len(uris_pedido) + 10],
-                    list(uris_pedido)]
-        _ultimo_erro = None
-        for _i, _fila in enumerate(_degraus):
-            try:
-                if _i:
-                    _device = _tg_spotify_dispositivo(sp) or _device
-                _tg_spotify_tentar(sp.start_playback,
-                                   device_id=_device, uris=_fila,
-                                   etapa="start_playback")
-                if len(_fila) <= len(uris_pedido):
-                    volta_ok = False
-                _ultimo_erro = None
-                break
-            except Exception as e:
-                _ultimo_erro = e
-                _tg_spotify_log_erro("start_playback_degrau%d" % _i, e)
-        if _ultimo_erro is not None:
-            raise _ultimo_erro
-        n = len(uris_pedido)
-        if tipo == "melhores":
-            plano_txt = "toco as %d melhores de %s" % (n, rotulo)
-        elif n > 1:
-            plano_txt = "toco %d de %s" % (n, rotulo)
-        else:
-            plano_txt = "toco %s" % rotulo
-        if volta_ok:
-            return ("\U0001f3b5 Beleza, Danilo: %s e depois volto "
-                    "pras tuas musicas curtidas." % plano_txt)
-        return ("\U0001f3b5 Beleza, Danilo: %s. A volta pras curtidas "
-                "nao programei porque nao consegui ler tuas curtidas "
-                "agora." % plano_txt)
-    except Exception as e:
-        _tg_spotify_log_erro("plano_curtidas", e)
-        if _tg_spotify_sem_escopo(e):
-            return _TG_SPOTIFY_SEM_ESCOPO_PRIVADO
-        return _tg_spotify_erro(e)
 
+def _tg_spotify_resolver_trecho(sp, trecho):
+    """Trecho -> (uris, rotulo, n). Curtidas/artista/melhores/faixa."""
+    tipo=str((trecho or {}).get("tipo") or "artista")
+    termo=str((trecho or {}).get("termo") or "").strip()
+    try: qtd=max(1,min(20,int((trecho or {}).get("quantidade") or 1)))
+    except Exception: qtd=1
+    if tipo=="curtidas":
+        return _tg_spotify_curtidas_uris(sp), "tuas musicas curtidas", 0
+    if tipo in ("melhores","artista"):
+        faixas,nome=_tg_spotify_top_artista(sp,termo,qtd)
+        if faixas: return [f["uri"] for f in faixas if f.get("uri")], nome or termo, len(faixas)
+        if tipo=="melhores": return [], termo, 0
+    itens=_tg_spotify_buscar_candidatos(sp,termo)
+    if not itens: return [], termo, 0
+    escolhida,_top3=_tg_spotify_escolher_faixa(termo,itens)
+    if escolhida is None: return [], termo, 0
+    arts=", ".join(a.get("name","") for a in (escolhida.get("artists") or []))
+    return [escolhida["uri"]], "%s \u2014 %s"%(escolhida.get("name") or termo,arts or termo), 1
+
+def _tg_spotify_plano_curtidas(arg):
+    """arg JSON plano geral {tipo,termo,quantidade,depois}:
+    fila trecho1 + trecho2 (artista/musica/curtidas), confirma."""
+    import json as _json_sp
+    try: plano=_json_sp.loads(arg or "{}")
+    except Exception: plano={}
+    if not str(plano.get("termo") or "").strip():
+        return "Qual musica ou artista voce quer ouvir, Danilo?"
+    sp=_tg_spotify_cliente()
+    if sp is None: return _TG_SPOTIFY_SEM_CREDENCIAL
+    try:
+        uris_pedido,rotulo,n=_tg_spotify_resolver_trecho(sp,plano)
+        if not uris_pedido:
+            return "Nao achei %s no Spotify, Danilo. Confere o nome e pede de novo."%plano.get("termo")
+        depois=plano.get("depois",{"tipo":"curtidas","termo":"curtidas","quantidade":20})
+        uris_depois=[]; rotulo_depois=""; depois_ok=depois is None
+        if depois:
+            try:
+                uris_depois,rotulo_depois,_nd=_tg_spotify_resolver_trecho(sp,depois)
+                depois_ok=bool(uris_depois)
+            except Exception as e:
+                _tg_spotify_log_erro('curtidas_plano' if str(depois.get('tipo'))=='curtidas' else 'depois_plano',e)
+                depois_ok=False
+        fila=list(uris_pedido)
+        for u in uris_depois:
+            if u not in fila: fila.append(u)
+        
+        _device=_tg_spotify_dispositivo(sp)
+        degraus=[fila[:30],fila[:len(uris_pedido)+10],list(uris_pedido)]
+        ultimo=None
+        for i,f in enumerate(degraus):
+            try:
+                if i: _device=_tg_spotify_dispositivo(sp) or _device
+                _tg_spotify_tentar(sp.start_playback,device_id=_device,uris=f,etapa="start_playback")
+                if len(f)<=len(uris_pedido): depois_ok=False
+                ultimo=None; break
+            except Exception as e:
+                ultimo=e; _tg_spotify_log_erro("start_playback_degrau%d"%i,e)
+        if ultimo is not None: raise ultimo
+        tipo=str(plano.get("tipo") or "")
+        if tipo=="melhores": plano_txt="toco as %d melhores de %s"%(n,rotulo)
+        elif n>1: plano_txt="toco %d de %s"%(n,rotulo)
+        else: plano_txt="toco %s"%rotulo
+        if depois and depois_ok:
+            if str(depois.get("tipo"))=="curtidas":
+                return "\U0001f3b5 Beleza, Danilo: %s e depois volto pras tuas musicas curtidas."%plano_txt
+            return "\U0001f3b5 Beleza, Danilo: %s e depois toco %s."%(plano_txt,rotulo_depois)
+        if depois:
+            return "\U0001f3b5 Beleza, Danilo: %s. O trecho seguinte nao programei porque nao consegui ler agora."%plano_txt
+        return "\U0001f3b5 Beleza, Danilo: %s."%plano_txt
+    except Exception as e:
+        _tg_spotify_log_erro('plano_curtidas',e)
+        if _tg_spotify_sem_escopo(e): return _TG_SPOTIFY_SEM_ESCOPO_PRIVADO
+        return _tg_spotify_erro(e)
 
 def _tg_spotify_comando(acao, argumento=None):
     """Despachante dos comandos de Spotify no Telegram (mesma semantica
