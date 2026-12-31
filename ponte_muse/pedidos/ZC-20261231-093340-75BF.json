@@ -1,0 +1,22 @@
+{
+  "job_id": "ZC-20261231-093340-75BF",
+  "criado_em": "2026-12-31T09:33:40-03:00",
+  "criado_ts": 1798720420.9354928,
+  "origem": "app",
+  "chat_id": "zeus_chat",
+  "tipo": "tarefa_navegador",
+  "pedido": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar/login: Zeus, abre o GitHub do meu projeto Zeus, olha os últimos commits e me diz o que mudou hoje, quem mexeu e se algum commit mexeu em parâmetro de trade; só leitura, não altera nada, não faz merge e não apaga branch nenhuma.",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": {
+    "destino": "codespace",
+    "origem": "app",
+    "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+    "ferramenta": "navegador",
+    "consulta": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar/login: Zeus, abre o GitHub do meu projeto Zeus, olha os últimos commits e me diz o que mudou hoje, quem mexeu e se algum commit mexeu em parâmetro de trade; só leitura, não altera nada, não faz merge e não apaga branch nenhuma."
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
