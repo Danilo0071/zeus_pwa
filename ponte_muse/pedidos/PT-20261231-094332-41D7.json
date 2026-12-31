@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261231-094332-41D7",
+  "criado_em": "2026-12-31T09:43:32-03:00",
+  "criado_ts": 1798721012.097408,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada APRUSDT #1 1798721012",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, APRUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02292 vol 2.12x funding +0.0050% RRliq 3.14x",
+  "dados": {
+    "simbolo": "APRUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.02292,
+    "qtd": 11917.0,
+    "margem_usdt": 136.5688,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.3,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02292 vol 2.12x funding +0.0050% RRliq 3.14x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798721012,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
