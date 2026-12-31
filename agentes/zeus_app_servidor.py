@@ -6483,7 +6483,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v135-rota-codigo"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v136-codigo-antes-aprendizado"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6705,7 +6705,7 @@ def _entender_proc_impl(*args, **kwargs):
         _cod = _rc(texto)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-v135-rota-codigo"
+            _cod["versao_servidor"] = "2026-12-31-atlas-v136-codigo-antes-aprendizado"
             return _cod
     except Exception:
         pass
@@ -6753,7 +6753,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-v135-rota-codigo",
+                        "versao_servidor": "2026-12-31-atlas-v136-codigo-antes-aprendizado",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -6766,7 +6766,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-v135-rota-codigo"
+                _rp["versao_servidor"] = "2026-12-31-atlas-v136-codigo-antes-aprendizado"
                 return _rp
     except Exception:
         pass
@@ -6792,7 +6792,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v135-rota-codigo"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v136-codigo-antes-aprendizado"
             return _rp
         except Exception:
             pass
@@ -6804,7 +6804,14 @@ def _entender_proc_impl(*args, **kwargs):
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
         return interna
     try:
-        cache = _proc_buscar(texto)
+        from agentes.zeus_rota_codigo import intencao_codigo as _ic136
+    except Exception:
+        try:
+            from zeus_rota_codigo import intencao_codigo as _ic136
+        except Exception:
+            _ic136 = lambda t: False
+    try:
+        cache = None if _ic136(texto) else _proc_buscar(texto)
     except Exception:
         cache = None
     if cache:
@@ -6837,7 +6844,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v135-rota-codigo"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v136-codigo-antes-aprendizado"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
