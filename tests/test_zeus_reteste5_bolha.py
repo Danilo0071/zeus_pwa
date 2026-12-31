@@ -18,5 +18,5 @@ finally:
     z._buscar_rank,z._llm_diag=orig_busca,orig_llm
 assert "Roteador X" in out["resposta"] and "https://exemplo.com/x" in out["resposta"]
 assert "Nao consegui montar" not in out["resposta"]
-assert pathlib.Path('zeus-v35.html').read_text().count("VERSAO_FIX='122'")==1
+assert pathlib.Path('zeus-v35.html').read_text().count("VERSAO_FIX='123'")==1
 print("ok 5/5")
