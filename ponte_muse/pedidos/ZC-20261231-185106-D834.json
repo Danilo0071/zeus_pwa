@@ -1,0 +1,22 @@
+{
+  "job_id": "ZC-20261231-185106-D834",
+  "criado_em": "2026-12-31T18:51:06-03:00",
+  "criado_ts": 1798753866.966814,
+  "origem": "app",
+  "chat_id": "zeus_chat",
+  "tipo": "tarefa_navegador",
+  "pedido": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: Zeus, adiciona em Python um registro de erros em arquivo de log num programa de exemplo, provoca um erro de propósito sem derrubar o programa, roda e me mostra a saída real e o conteúdo do log gerado.",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": {
+    "destino": "codespace",
+    "origem": "app",
+    "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+    "ferramenta": "navegador",
+    "consulta": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: Zeus, adiciona em Python um registro de erros em arquivo de log num programa de exemplo, provoca um erro de propósito sem derrubar o programa, roda e me mostra a saída real e o conteúdo do log gerado."
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
