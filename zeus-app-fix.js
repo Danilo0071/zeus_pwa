@@ -1452,9 +1452,9 @@
      no cliente tambem (servidor roda sandbox). Espelho intencao_codigo. */
   function ehCodigo(t){var n=semAcento(t); /* v141 corrigir/refatorar/testar + parafrases 37-49 */
     if(/\b(nao|nunca|sem)\s+(cria|crie|implementa|faz|escreve|roda|executa|corrige|refatora)\b/.test(n))return false; /* v141 nao colado no verbo */
-    return /\b(cria|crie|implementa|faz um|faca|escreve|monta|gera um|corrige|corrigir|refatora|refatorar|reescreve|melhora|reproduz|pega|testes automatizados|tratador de erros|sistema de registro)\b/.test(n)
-      &&/\b(script|programa|funcao|pagininha|pagina html|codigo|calculadora|conversor|verificador|encurtador|agenda simples|jogo de adivinhar|loop|arquivo|desconto|media|data invalida|fila|e-mail|email|registro de erros|numeros magicos|chamada de internet|real e dolar|lista gigante|apaga|temporario|prioridade|teclado)\b/.test(n)
-      &&/\b(roda|testa|executa|mostra|confere|gera tres|prova|mede|simula|lista antes|le o arquivo de volta|le de volta|termina|ordem de execucao|intactos|resultado final)\b/.test(n);}
+    return /\b(cria|crie|implementa|faz um|faca|escreve|monta|gera um|corrige|corrigir|refatora|refatorar|reescreve|melhora|reproduz|pega|testes automatizados|tratador de erros|sistema de registro|separa|separando|registra|sistema de log)\b/.test(n)
+      &&/\b(script|programa|funcao|pagininha|pagina html|codigo|calculadora|conversor|verificador|encurtador|agenda simples|jogo de adivinhar|loop|arquivo|desconto|media|data invalida|fila|e-mail|email|registro de erros|numeros magicos|chamada de internet|real e dolar|moeda|dolar|erro|erros|log|tentativa|lista gigante|apaga|temporario|prioridade|teclado)\b/.test(n)
+      &&/\b(roda|testa|executa|mostra|confere|gera tres|prova|mede|simula|lista antes|le o arquivo de volta|le de volta|mostrando|registro de cada|termina|ordem de execucao|intactos|resultado final)\b/.test(n);}
   window.__zeusFixEhCodigo=ehCodigo;
   function analisarIntencao(texto){
     var norm=normalizarEntrada(texto),n=norm.texto;
