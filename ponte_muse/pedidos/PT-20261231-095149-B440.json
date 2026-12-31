@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-095149-B440",
+  "criado_em": "2026-12-31T09:51:49-03:00",
+  "criado_ts": 1798721509.501749,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida JSTUSDT #4 1798721509",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, JSTUSDT): STEP_TRAILING_TP — degrau 0 travado em +1.78 USDT líquidos (pnl líquido +1.7857, pico +3.5662, buffer entrega 0.1423)",
+  "dados": {
+    "simbolo": "JSTUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +1.78 USDT líquidos (pnl líquido +1.7857, pico +3.5662, buffer entrega 0.1423)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.7857041108560001,
+    "preco_saida": 0.17694649,
+    "qtd": 1608.0,
+    "evento": "saida",
+    "ts": 1798721509,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
