@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-191329-CEE4",
+  "criado_em": "2026-12-31T19:13:29-03:00",
+  "criado_ts": 1798755209.6955018,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BLESSUSDT #3 1798755209",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BLESSUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: BLESSUSDT (armar plano na zona atual): SELL INITUSDT preco_demo 0.1829 zona 0.180039-0.180761 dist +1.18% | SELL ENAUSDT preco_demo 0.1229 ",
+  "dados": {
+    "preco": null,
+    "simbolo": "BLESSUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: BLESSUSDT (armar plano na zona atual): SELL INITUSDT preco_demo 0.1829 zona 0.180039-0.180761 dist +1.18% | SELL ENAUSDT preco_demo 0.1229 zona 0.121656-0.122144 dist +0.62%",
+    "job_id": "PLANO-BLESSUSDT-1798755194",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798755209,
+    "seq": 3
+  },
+  "chave_decisao": "dedupe:nao_execucao:BLESSUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
