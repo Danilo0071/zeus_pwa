@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261231-200038-83E3",
+  "criado_em": "2026-12-31T20:00:38-03:00",
+  "criado_ts": 1798758038.1820488,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven DASHUSDT #4 1798758038",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, DASHUSDT): ",
+  "dados": {
+    "simbolo": "DASHUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 2.148548216958261,
+    "stop_usdt": 0.89052775,
+    "r_usdt": 3.562111,
+    "pico_pnl": 2.148548,
+    "evento": "breakeven",
+    "ts": 1798758038,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
