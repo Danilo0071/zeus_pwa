@@ -1,0 +1,172 @@
+{
+  "job_id": "PT-20261231-091738-ECC8",
+  "criado_em": "2026-12-31T09:17:38-03:00",
+  "criado_ts": 1798719458.5507042,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada SHELLUSDT BUY score+2 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia LONG / BUY (score +2 de 4; limiar BUY 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 -2.73% | 1 cruz./24h | ATR 0.49% | vol x1.04): RSI15m=63.0, ATR15m=0.49%, momentum 2h=1.19%, tendência 1h=baixa, funding=0.01% (custo ~0.001%/h contra BUY = 0.00 USDT/h = 0.00 R/h no tamanho normal).\nPlano: stop 1.20%, alvo 2.40% (RR 1:2), custo total estimado (taxas+funding) ~0.11%.\nConfirme BUY SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance SHELLUSDT: preço=0.0264300 | var24h=-5.337% | máx24h=0.0279600 | mín24h=0.0256500 | vol24h=24405920460 | Mark=0.02643000 | FundingRate=+0.0100%\n📈 Vigia SHELL: spike volume (SHORT) — padrão spike volume; RSI15m 61.1; 15m alta / 1h baixa / 4h baixa; EMA200 1h abaixo (-2.67%, 1 cruz./24h); suporte 0.0256 (+2.69%); resistência 0.0277 (+5.2%). Score técnico +2/4.Leque atual: JSTUSDT + SHELLUSDT + SAGAUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): SHELLUSDT LONG (+2/4, RSI 63.0, ATR 0.49%) | SAGAUSDT LONG (+2/4, RSI 53.9, ATR 0.779%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +4.5582 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1.587 vol 1.36x funding +0.0130% RRliq 2.03x); SELL +3.5921 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.06986 vol 1.13x funding +0.0050% RRliq 2.07x); SELL +8.8185 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01579 vol 1.15x funding +0.0050% RRliq 2.17x)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.4177 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 48901.1 vol 1.81x funding +0.0100% RRliq 2.34x); BUY -3.4099 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00731 vol 1.27x funding +0.0050% RRliq 3.37x); SELL -4.4203 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02593 vol 4.73x funding +0.0050% RRliq 2.43x)\nHistórico BUY: 34 trades, acerto 53%, média +0.0243 USDT\nPreço atual do SHELLUSDT: 0.02642 | Saldo Demo: 4731.14 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"BUY\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "SHELLUSDT",
+    "lado": "BUY",
+    "score": 2,
+    "score_ajustado": 2,
+    "componentes": {
+      "ema15m": 1,
+      "ema1h": -1,
+      "rsi": 1,
+      "mom2h": 1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": -2.7306,
+    "limiar_cruz_24h": 1,
+    "limiar_atr_pct": 0.49,
+    "limiar_vol_x": 1.04,
+    "rsi": 63.0,
+    "atr_pct": 0.49,
+    "mom_2h_pct": 1.19,
+    "tendencia_1h": "baixa",
+    "funding_pct": 0.01,
+    "ema200_1h": 0.0271,
+    "cruz_ema200": 1,
+    "vol_ratio": 1.04,
+    "stop_pct": 1.2,
+    "tp_alvo_pct": 2.4,
+    "custo_rt_pct": 0.11000000000000001,
+    "preco": 0.02642,
+    "saldo_usdt": 4731.13505112,
+    "capital_disp": 4592.74116432,
+    "alavancagem_max": 2,
+    "abertas": [
+      {
+        "simbolo": "JSTUSDT",
+        "qtd": -1608.0,
+        "entrada": 0.17827,
+        "mark": 0.17612,
+        "pnl_nr": 3.4572,
+        "margem": 141.60048
+      }
+    ],
+    "leque": [
+      "JSTUSDT",
+      "SHELLUSDT",
+      "SAGAUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "JSTUSDT",
+          "motivo": "JST SELL score-3 zona vol1,24 RRliq3,09 stop1,32 funding favoravel",
+          "decidido_ts": 1798716724,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "SHELLUSDT",
+          "motivo": "SHELL SELL score-4 preco0,0259 zona0,0258482-0,0259518 vol1,22 RRliq2,03 stop1,2 tp2,74 funding favoravel vaga comum margem5",
+          "decidido_ts": 1798709707,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "SAGAUSDT",
+          "motivo": "SAGA BUY score+4 preco0,0109 zona0,0108782-0,0109218 vol2,75 RRliq3,38 plano vivo expira06:08:40",
+          "decidido_ts": 1798703833,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "JSTUSDT",
+        "SHELLUSDT",
+        "SAGAUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia SHELL: spike volume (SHORT) — padrão spike volume; RSI15m 61.1; 15m alta / 1h baixa / 4h baixa; EMA200 1h abaixo (-2.67%, 1 cruz./24h); suporte 0.0256 (+2.69%); resistência 0.0277 (+5.2%). Score técnico +2/4.",
+    "vigia_opiniao": {
+      "ts": "2026-12-31T09:17:27-03:00",
+      "ts_epoch": 1798719447,
+      "simbolo": "SHELLUSDT",
+      "padrao": "spike_volume",
+      "vela": null,
+      "direcao": "SHORT",
+      "timeframes": {
+        "15m": {
+          "rsi": 61.1,
+          "ema9": 0.0261,
+          "ema21": 0.0261,
+          "tendencia": "alta"
+        },
+        "1h": {
+          "ema9": 0.0262,
+          "ema21": 0.0265,
+          "tendencia": "baixa"
+        },
+        "4h": {
+          "ema9": 0.0266,
+          "ema21": 0.0267,
+          "tendencia": "baixa"
+        }
+      },
+      "score_tecnico": 2,
+      "componentes": {
+        "ema15m": 1,
+        "ema1h": -1,
+        "rsi": 1,
+        "mom2h": 1
+      },
+      "suporte": 0.0256,
+      "resistencia": 0.0277,
+      "dist_suporte_pct": 2.69,
+      "dist_resistencia_pct": 5.2,
+      "ema200_1h": 0.0271,
+      "ema200_dist_pct": -2.67,
+      "cruz_ema200_24h": 1,
+      "regime": "abaixo_ema200",
+      "vol_ratio": 2.27,
+      "funding_pct": 0.005,
+      "spread_pct": 0.0378,
+      "atr_15m_pct": 0.708,
+      "resumo": "padrão spike volume; RSI15m 61.1; 15m alta / 1h baixa / 4h baixa; EMA200 1h abaixo (-2.67%, 1 cruz./24h); suporte 0.0256 (+2.69%); resistência 0.0277 (+5.2%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "BUY",
+      "reutilizado": false,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): SHELLUSDT LONG (+2/4, RSI 63.0, ATR 0.49%) | SAGAUSDT LONG (+2/4, RSI 53.9, ATR 0.779%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +4.5582 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1.587 vol 1.36x funding +0.0130% RRliq 2.03x); SELL +3.5921 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.06986 vol 1.13x funding +0.0050% RRliq 2.07x); SELL +8.8185 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.01579 vol 1.15x funding +0.0050% RRliq 2.17x)\nAlertas NEGATIVOS (como NÃO agir): BUY -3.4177 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 48901.1 vol 1.81x funding +0.0100% RRliq 2.34x); BUY -3.4099 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.00731 vol 1.27x funding +0.0050% RRliq 3.37x); SELL -4.4203 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.02593 vol 4.73x funding +0.0050% RRliq 2.43x)\nHistórico BUY: 34 trades, acerto 53%, média +0.0243 USDT",
+    "dados_mercado": "Binance SHELLUSDT: preço=0.0264300 | var24h=-5.337% | máx24h=0.0279600 | mín24h=0.0256500 | vol24h=24405920460 | Mark=0.02643000 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "entrada:SHELLUSDT:BUY:score+2:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
