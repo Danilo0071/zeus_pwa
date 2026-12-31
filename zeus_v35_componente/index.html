@@ -17,7 +17,7 @@
      e a resposta volta pra dentro do quadradinho do chat.
      Nenhuma chave/codigo passa por esta pagina. -->
 <iframe id="v35" title="Zeus v35" allow="microphone *; autoplay *"
-  src="https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1"></iframe>
+  src="https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=152"></iframe>
 <script>
 (function(){
   /* Permissao de microfone precisa atravessar TODOS os iframes:
@@ -54,6 +54,7 @@
   frame.addEventListener('load',mandarToken);
   window.addEventListener('message',function(e){
     var d=e&&e.data; if(!d||typeof d!=='object')return;
+    if(d.tipo==='zeus:pedir-token'){mandarToken();return;}
     /* pergunta da previa -> Python do Streamlit */
     if(d.tipo==='zeus:pergunta'&&d.id&&d.texto){
       paraStreamlit('streamlit:setComponentValue',{value:{
@@ -64,6 +65,7 @@
     /* resposta do Python (args do componente) -> previa */
     if(d.type==='streamlit:render'&&d.args&&d.args.conversa_token){
       ultimoToken=String(d.args.conversa_token); mandarToken();
+      var _reenvios=0; var _ivToken=setInterval(function(){mandarToken(); if(++_reenvios>=20)clearInterval(_ivToken);},500);
       /* Mic no iPhone (Danilo 20:55): dentro do Streamlit sao dois
          iframes aninhados e o Safari barra o microfone sem nem
          pedir permissao. Abre a MESMA tela limpa como pagina
@@ -71,10 +73,10 @@
          sem codigo pra digitar). Se a navegacao top for barrada,
          fica o componente como reserva + botao no app.py. */
       try{
-        if(!sessionStorage.getItem('zeusDireto115')){
-          sessionStorage.setItem('zeusDireto115','1');
+        if(!sessionStorage.getItem('zeusDireto152')){
+          sessionStorage.setItem('zeusDireto152','1');
           window.top.location.replace(
-            'https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=151#t='
+            'https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=152#t='
             +encodeURIComponent(ultimoToken));
         }
       }catch(e){}
