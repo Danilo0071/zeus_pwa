@@ -3200,8 +3200,6 @@ def _timeout_provedor_s(provedor, classe):
         return {"nvidia": 12.0, "groq": 8.0, "gemini": 8.0}.get(provedor, 8.0)
     if classe in ("codigo", "tarefa"):
         return {"nvidia": 30.0, "groq": 10.0}.get(provedor, 10.0)
-    if classe=="pesquisa":
-        return {"groq": 8.0, "nvidia": 12.0, "gemini": 8.0}.get(provedor, 8.0)
     return {"gemini": 15.0, "nvidia": 20.0}.get(provedor, 8.0)  # midia
 
 
@@ -4115,18 +4113,18 @@ def _consultas_intencao(texto):
      (r"encostando.*(celular|maquininha)|maquininha.*(pix|aproximacao)|pagar por aproximacao",["site:bcb.gov.br pix por aproximacao limite seguranca celular roubado","bcb.gov.br pix aproximacao nfc limite roubo celular bloquear banco"]), 
      (r"roteador|wi-?fi 6",["roteador wifi 6 preco brasil tp-link mercusys comprar","roteador wifi 6 mu-mimo portas gigabit preco avaliacao alcance"]),
      (r"\bpix\b",["site:bcb.gov.br pix por aproximacao limite seguranca","pix por aproximacao banco central limite celular roubado o que fazer","bcb.gov.br pix aproximacao nfc limite por transacao"]),
-     (r"agua com limao|limao em jejum",["agua com limao em jejum emagrece evidencia cientifica nutricionista","agua com limao desintoxica mito verdade medico fonte confiavel"]),
+     (r"agua com limao",["agua com limao em jejum emagrece evidencia medica","agua limao desintoxica mito fonte medica"]),
      (r"plano de internet|500 mega|300 mega",["plano internet fibra 500 mega ipatinga preco mensal claro vivo algar","internet fibra 300 mega ipatinga preco fidelidade taxa instalacao provedor"]),
      (r"salario minimo",["salario minimo 2027 proposta valor orcamento","salario minimo ano que vem proposta oficial valor"]),
-     (r"fone bluetooth|fone.*treinar|fone.*academia|fone.*orelha",["fone bluetooth esporte ate 300 reais bateria horas ipx5 avaliacao","melhor fone bluetooth treino nao cai orelha bateria suor preco brasil"]),
-     (r"juros.*estados unidos|banco central americano|dolar vai cair|fed.*juros",["federal reserve decisao juros hoje corte mantem taxa noticia","dolar real fed juros estados unidos impacto cambio previsao"]),
+     (r"fone bluetooth|fone.*treinar|fone.*academia",["fone bluetooth treino ate 300 reais bateria ipx5 preco","melhor fone bluetooth academia custo beneficio avaliacao bateria suor"]),
+     (r"juros.*estados unidos|banco central americano|dolar vai cair",["federal reserve corte juros decisao mais recente data","dolar real apos decisao fed juros estados unidos noticia"]),
      (r"porcelanato",["porcelanato preco metro quadrado leroy merlin","porcelanato 60x60 preco m2 telhanorte sodimac"]),
      (r"beneficio.*mei|mei.*link|golpe.*mei",["beneficio mei governo oficial gov.br golpe link","mei beneficio novo governo verdade ou golpe"]),
      (r"poupanca|cdb",["cdb 100% cdi rendimento 10000 um ano imposto renda","poupanca rendimento taxa atual selic regra 0,5%"]),
-     (r"farmacia|drogaria|remedio.*madrugada",["farmacia 24 horas ipatinga endereco telefone horario funcionamento","drogaria araujo ipatinga 24 horas endereco telefone","farmacia plantao ipatinga madrugada prefeitura disque saude"]),
-     (r"documento.*renovar|renovar.*documento|orgao do governo|renovar.*cnh",["site:gov.br renovar cnh documentos necessarios passo a passo","detran mg renovacao cnh documentos exigidos exame medico"]),
-     (r"materia principal de economia|noticia.*economia|site de noticias|economia de hoje",["economia brasil hoje g1 manchete selic inflacao","valor economico hoje mercado financeiro noticia principal numero"]),
-     (r"placar|tabela do campeonato|classificacao.*brasileirao|quem ganhou.*jogo",["brasileirao tabela classificacao pontos posicao ge globo","placar jogos brasileirao resultado gols ultima rodada ge"]),
+     (r"farmacia",["farmacia 24 horas ipatinga endereco telefone horario funcionamento","farmacia plantao ipatinga madrugada aberta endereco telefone","drogaria 24h ipatinga mg endereco telefone"]),
+     (r"documento.*renovar|renovar.*documento|orgao do governo",["renovar cnh documentos exigidos passo a passo detran","site:gov.br renovar cnh documentos necessarios exame"]),
+     (r"materia principal de economia|noticia.*economia|site de noticias",["economia brasil hoje manchete principal g1 valor","mercado financeiro hoje selic inflacao dolar noticia brasil"]),
+     (r"placar|tabela do campeonato",["brasileirao tabela classificacao resultado ultima rodada","campeonato brasileiro placar jogos hoje ge globo esporte"]),
      (r"trabalhar de casa|home office|escritorio",["home office vs escritorio produtividade estudo","trabalho remoto vantagens desvantagens pesquisa opiniao"]),
      (r"produto qualquer|loja grande",["smartphone preco magazine luiza avaliacao compradores","fone bluetooth preco amazon brasil avaliacao entrega"]),
     ]
@@ -4160,10 +4158,7 @@ def _rank_resultados(texto,resultados):
             score-=6  # v128: cidade errada cai, mas nao zera a busca (item14 regrediu)
         r=dict(r); r["_score"]=score; out.append(r)
     out.sort(key=lambda x:-x["_score"])
-    bons=[r for r in out if r["_score"]>0]
-    if not bons and re.search(r"farmacia|drogaria|placar|tabela|economia",n):
-        bons=[r for r in out if re.search(r"farmacia|drogaria|brasileirao|classificacao|economia|selic|inflacao",_sem_acento(str(r.get("titulo") or "")+" "+str(r.get("trecho") or "")))][:3]
-    return bons[:6]
+    return [r for r in out if r["_score"]>0][:6]
 
 
 def _tavily_resultados(consulta, maximo=5, dominios=None):
@@ -4235,7 +4230,7 @@ def _buscar_rank(texto):
     todos=[]
     ex=ThreadPoolExecutor(max_workers=max(1,len(tarefas)))
     futs=[ex.submit(f) for f in tarefas]
-    prontos,_=wait(futs,timeout=10)
+    prontos,_=wait(futs,timeout=14)
     for f in prontos:
         try: todos+=f.result() or []
         except Exception: pass
@@ -4349,7 +4344,7 @@ def _texto_pagina(url):
         req = urllib.request.Request(url, headers={
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml", "Accept-Language": "pt-BR"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=8) as resp:
             bruto = resp.read(350000).decode("utf-8", "replace")
             final = resp.geturl()
     except Exception:
@@ -4378,14 +4373,13 @@ def _texto_pagina(url):
     return texto[:7000], final
 
 
-def _enriquecer_resultados(resultados, texto=""):
+def _enriquecer_resultados(resultados):
     """Busca trecho real abrindo ate 4 paginas quando o trecho da
     busca e curto/titulo (Google News). Paralelo curto, falha = fica
     o trecho original; nunca inventa."""
     from concurrent.futures import ThreadPoolExecutor
-    _falho = bool(re.search(r"limao|fone|farmacia|drogaria|documento|economia|placar|tabela|juros|dolar|remedio", _sem_acento(texto or "")))
     alvo = [r for r in resultados[:6]
-            if len(str(r.get("trecho") or "")) < (700 if _falho else 220)]  # v129 so tema falho abre pagina; resto v128
+            if len(str(r.get("trecho") or "")) < 220]  # v128 volta v126 (520 = ruido)
     if not alvo:
         return resultados
     def busca(r):
@@ -4533,9 +4527,9 @@ def _sintese_extrativa(texto, resultados):
                       if w not in ("site","brasil","hoje","preco","fonte","comprar","zeus","pesquisa","buscar","busca","confere","compara","quero","para","como","mais","sem","nao","que","uma","dos","das","por","meu","minha"))
     candidatas=[]
     for idx,r in enumerate(resultados[:6]):
-        bruto=_sem_js(re.sub(r"\s+"," ",str(r.get("trecho") or "")+" "+str(r.get("trecho_pagina") or "")).strip())
+        bruto=_sem_js(re.sub(r"\s+"," ",str(r.get("trecho_pagina") or r.get("trecho") or "")).strip())
         titulo=re.sub(r"\s+"," ",str(r.get("titulo") or "")).strip()
-        frases=[x for f0 in re.split(r"(?<=[.!?])\s+",bruto) for x in (re.split(r";\s+|,\s+(?=[a-zà-ú]{3,}\s)",f0) if len(f0)>300 else [f0])]
+        frases=[x for f0 in re.split(r"(?<=[.!?])\s+",bruto) for x in (re.split(r";\s+",f0) if len(f0)>300 else [f0])]
         for frase in frases:
             f=frase.strip(" -|")
             if len(f)<22 or len(f)>420 or _JS_VAZA.search(f): continue
@@ -4572,6 +4566,56 @@ def _sintese_extrativa(texto, resultados):
     return "\n".join(linhas)
 
 
+def _qualidade_candidato(texto, resp, resultados):
+    """Atlas v130: qualidade objetiva de um candidato de sintese.
+    Loop v126-v129: portao trocava LLM bom por extrativa sempre que
+    havia >=3 frases, e cada ajuste global de threshold/timeout/
+    consulta mudava itens preservados. Aqui nenhum candidato vence
+    por regra de tema: vence quem cobre o pedido com evidencia."""
+    r=str(resp or "").strip()
+    if len(r)<40: return -100.0
+    n=_sem_acento(r); pedido=_sem_acento(texto or "")
+    if re.search(r"nao (consigo|posso) (pesquisar|buscar|acessar|abrir)|so titulos sem trecho|nao trouxe fonte confiavel",n):
+        return -50.0
+    stop={"zeus","pesquisa","buscar","busca","confere","compara","quero","para","como","mais","sem","nao","que","uma","dos","das","por","meu","minha","brasil","hoje","fonte","preco","comprar","internet","navegador"}
+    termos={w for w in re.findall(r"[a-z0-9]{3,}",pedido) if w not in stop}
+    cobertura=sum(1 for t in termos if t in n)
+    evid=set()
+    for res in resultados or []:
+        evid.update(w for w in re.findall(r"[a-z0-9]{3,}",_sem_acento(str(res.get("trecho") or "")+" "+str(res.get("trecho_pagina") or "")[:900])) if w not in stop)
+    ancorado=sum(1 for t in termos if t in evid and t in n)
+    frases=[f.strip() for f in re.split(r"(?<=[.!?])\s+|\n+",r) if len(f.strip())>25]
+    completas=sum(1 for f in frases if re.search(r"[.!?]$",f) or len(f.split())>=8)
+    titulos=[_sem_acento(str(x.get("titulo") or "")) for x in resultados or []]
+    so_titulo=0
+    for linha in [l.strip(" -") for l in r.splitlines() if l.strip()]:
+        lt=set(re.findall(r"[a-z0-9]{3,}",_sem_acento(linha)))
+        if lt and any(len(lt & set(re.findall(r"[a-z0-9]{3,}",tt)))/max(1,min(len(lt),len(set(re.findall(r"[a-z0-9]{3,}",tt)))))>=0.7 for tt in titulos if tt):
+            so_titulo+=1
+    score=cobertura*3.0+ancorado*2.0+min(completas,8)*4.0
+    score+=min(len(r),1600)/80.0
+    if re.search(r"R\$|\d+[,.]\d+|\d+%",r): score+=6.0
+    if "|" in r or re.search(r"(?m)^- ",r): score+=4.0
+    if re.search(r"nao confirmei|nao ficou confirmado|proposta|opiniao|fato",n): score+=4.0
+    score-=so_titulo*12.0
+    if re.search(r"cookie|newsletter|clique aqui|leia mais",n): score-=15.0
+    # texto generico/meta nao e sintese, mesmo repetindo palavras-chave
+    score-=10.0*len(re.findall(r"trecho real|detalhe verificavel|contexto adicional|fontes trazem|nao vou inventar|sem inventar",n))
+    if re.search(r"recomendo|comparando|vale mais|nao compensa|se roubarem|bloqueie|nao clique|liquidez|argumento forte",n): score+=8.0
+    return score
+
+
+def _escolher_candidato(texto, resp_llm, resp_extrativa, resultados):
+    """LLM vence empate (sintese/tabela/opiniao v128 1/5/9/20);
+    extrativa so vence se objetivamente muito melhor ou LLM fraco.
+    Nunca troca por contagem de frases nem por tema."""
+    q_llm=_qualidade_candidato(texto,resp_llm,resultados)
+    q_ext=_qualidade_candidato(texto,resp_extrativa,resultados)
+    if q_ext>q_llm+8.0 or q_llm<25.0:
+        return resp_extrativa or resp_llm
+    return resp_llm or resp_extrativa
+
+
 def _pesquisa_agente(texto):
     """Pesquisa longa sem fila: rotas deterministicas (trade/clima/
     github/docs), busca multi-consulta ranqueada com URL obrigatoria,
@@ -4593,7 +4637,7 @@ def _pesquisa_agente(texto):
     if not resultados:
         try: resultados=_rank_resultados(t,_web_gratis_resultados(_consulta_curta(t) or t[:60],8))
         except Exception: resultados=[]
-    resultados=_enriquecer_resultados(resultados,t)
+    resultados=_enriquecer_resultados(resultados)
     fontes=_fontes_linhas(resultados)
     web="\n".join("%s. %s %s FONTE: %s"%(r.get("titulo") or "",r.get("trecho") or "",str(r.get("trecho_pagina") or "")[:900],r["url"]) for r in resultados)
     fraca=len(resultados)<2
@@ -4618,37 +4662,16 @@ def _pesquisa_agente(texto):
     # 450 tokens); demorou/falhou = sintese extrativa das fontes,
     # nunca so lista de fontes nem timeout dobrado.
     resp=""
-    _falho129=bool(re.search(r"limao|fone|farmacia|drogaria|documento|economia|placar|tabela|juros|dolar|remedio|encostando",n))
-    _ext129=_sintese_extrativa(t,resultados) if _falho129 and resultados else ""
-    if len([l for l in _ext129.splitlines() if l.startswith("- ") and len(l)>40])>=2:
-        resp=_ext129  # v129 tema falho: extrativa real nao espera LLM (timeout7/titulos); resto v128
-    else:
-        try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=800,classe="pesquisa")
-        except Exception: resp=""  # v128 volta v126: preempt extrativa matou tabela/opiniao 1/20
+    try: resp,_e=_llm_diag([{"role":"user","content":prompt}],tokens=800,classe="pesquisa")
+    except Exception: resp=""  # v128 volta v126: preempt extrativa matou tabela/opiniao 1/20
     resp=_limpar_fonte_vazia(_sanitizar_resposta_final(str(resp or "")))
     if len(resp.strip(" ."))<=40 or re.search(r"nao (consigo|posso|vou) (pesquisar|buscar|acessar|abrir|entrar|navegar|consultar|fornecer|informar|ajudar|atender|confirmar)|desculpe[^.]{0,40}nao posso|nao tenho (acesso|informac|dados|como confirmar)|nao (encontrei|sei) (endereco|telefone|farmacia)|mandei pro meu computador|me pergunta o resultado|nao consegui montar",_sem_acento(resp)):
         resp=""
-    # v123: LLM devolvendo so titulos (1,2,6,13,15,16,18,20) nao e
-    # sintese; troca pela extrativa das paginas abertas.
-    if resp and resultados:
-        _titulos=[_sem_acento(str(r.get("titulo") or ""))[:50] for r in resultados if r.get("titulo")]
-        _linhas=[l.strip(" -") for l in resp.splitlines() if l.strip()]
-        def _parece_titulo(l):
-            ln=_sem_acento(l); toks=set(re.findall(r"[a-z0-9]{3,}",ln))
-            if not toks: return True
-            for tt in _titulos:
-                ttoks=set(re.findall(r"[a-z0-9]{3,}",tt))
-                if ttoks and len(toks&ttoks)/max(1,min(len(toks),len(ttoks)))>=0.55:
-                    return True
-            return not re.search(r"[.!?]$",l.strip()) and len(l.split())<=14
-        _so_titulo=sum(1 for l in _linhas if _parece_titulo(l))
-        # v124: portao vivo falhava (titulos parafraseados >=220
-        # passavam). Extrativa com frases de pagina substitui LLM
-        # sempre que tiver >=3 frases reais; LLM so sem extrativa.
-        _ext=_sintese_extrativa(t,resultados)
-        _frases_ext=[l for l in _ext.splitlines() if l.startswith("- ") and len(l)>40]
-        if len(_frases_ext)>=3 or len(resp)<220 or (_linhas and _so_titulo>=max(2,len(_linhas)-1)):
-            resp=_ext
+    # Atlas v130: candidatos LLM x extrativa por qualidade objetiva.
+    # Fim do portao v124 (>=3 frases extrativas substituia LLM sempre),
+    # causa estrutural do loop conserta-quebra v126-v129.
+    if resultados:
+        resp=_escolher_candidato(t,resp,_sintese_extrativa(t,resultados),resultados)
     if not resp:
         if resultados:
             resp=_sintese_extrativa(t,resultados) or "A busca trouxe so titulos sem trecho confiavel agora, Danilo; nao vou inventar sintese. Tenta de novo em um minuto."
@@ -6440,7 +6463,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-reteste16-sintese129"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v130-candidato"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6681,7 +6704,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-reteste16-sintese129"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v130-candidato"
             return _rp
         except Exception:
             pass
@@ -6726,7 +6749,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-reteste16-sintese129"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v130-candidato"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
