@@ -1434,6 +1434,10 @@
     var norm=normalizarEntrada(texto),n=norm.texto;
     var base=intencaoSentido(n);
     var destrutiva=/\b(apaga|apagar|deleta|deletar|exclui|excluir|paga|pagar|transfere|transferir)\b/.test(n);
+    /* v125: pergunta/pesquisa informativa nunca vira clarificacao
+       apagar/pagar no cliente (Pix encostando ele pra pagar). */
+    var informativa=n.split(' ').length>=5&&(/\b(pix|farmacia|drogaria|limite|roubarem|roubado|madrugada|plantao)\b/.test(n)||/\b(qual|onde|como|quando|porque|por que)\b/.test(n));
+    if(informativa)destrutiva=false;
     var ambiguoPronome=/\b(isso|aquilo|ele|ela|eles|elas)\b/.test(n)
       &&!/\b(slack|muse|equipe|canal|grupo|spotify|ipatinga)\b/.test(n);
     var mandaSemDestino=/\b(manda|mandar|mande|envia|enviar|avisa|avisar|avise)\b/.test(n)&&ambiguoPronome;
@@ -2056,7 +2060,7 @@
       bolha('zeus',respAprendi); falarJarvis(respAprendi); status('te esperando'); return;
     }
     var analiseClaudio=analisarIntencao(texto);
-    if(clarificacaoPendente){
+    if(clarificacaoPendente&&!(semAcento(texto).split(/\s+/).length>=5&&/\b(pix|farmacia|drogaria|qual|onde|como|quando|limite|madrugada)\b/.test(semAcento(texto)))){
       var respClar=semAcento(texto),pend=clarificacaoPendente;clarificacaoPendente=null;
       if(pend.ambiguidade==='curtidas'){
         if(/\b(1|primeira|tiktok|video)\b/.test(respClar)){executarConector('quantas curtidas tem meu ultimo video do TikTok?','tiktok');return;}
@@ -2084,6 +2088,7 @@
         :'Beleza, deixo anotado aqui na conversa. Nao mandei nada pra fora.';
       bolha('zeus',respAnotado); falarJarvis(respAnotado); status('te esperando'); return;
     }
+    if(clarificacaoPendente)clarificacaoPendente=null; /* v125 assunto novo nao e resposta a clarificacao */
     if(analiseClaudio.needs_clarification&&analiseClaudio.destrutiva){ /* v83 regra so trava destrutiva */
       clarificacaoPendente={mensagem:analiseClaudio.entities.mensagem
         ||extrairMensagemSlack(texto),destrutiva:analiseClaudio.destrutiva,
