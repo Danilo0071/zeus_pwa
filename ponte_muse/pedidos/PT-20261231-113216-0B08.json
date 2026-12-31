@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-113216-0B08",
+  "criado_em": "2026-12-31T11:32:16-03:00",
+  "criado_ts": 1798727536.9992573,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao APRUSDT #4 1798727536",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, APRUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: APRUSDT (armar plano na zona atual): SELL ALGOUSDT preco_demo 0.1152 zona 0.116666-0.117134 dist +1.27% | BUY 1000PEPEUSDT preco_demo 0.003",
+  "dados": {
+    "preco": null,
+    "simbolo": "APRUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: APRUSDT (armar plano na zona atual): SELL ALGOUSDT preco_demo 0.1152 zona 0.116666-0.117134 dist +1.27% | BUY 1000PEPEUSDT preco_demo 0.0039095 zona 0.0038922-0.0039078 dist +0.04% | SELL JSTUSDT preco_demo 0.17468 zona 0.173951-0.174649 dist +0.02% | SELL BNBUSDT preco_demo 474.29 zona 470.806-474.114 dist +0.04%",
+    "job_id": "PLANO-APRUSDT-1798727495",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798727536,
+    "seq": 4
+  },
+  "chave_decisao": "dedupe:nao_execucao:APRUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
