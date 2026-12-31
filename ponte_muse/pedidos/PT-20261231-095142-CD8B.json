@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-095142-CD8B",
+  "criado_em": "2026-12-31T09:51:42-03:00",
+  "criado_ts": 1798721502.6641617,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega JSTUSDT #3 1798721502",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, JSTUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "JSTUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 3.566185,
+    "trava_stop_usdt": 1.782502,
+    "pnl_marcado_liquido_posicao_usdt": 1.7857041108560001,
+    "buffer_entrega_usdt": 0.142265,
+    "devolucao_pico_usdt": 1.780481,
+    "divergencia_trava_usdt": 0.003202,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798721502,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
