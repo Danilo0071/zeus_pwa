@@ -379,7 +379,22 @@
     seguro('bolha',function(){
       var chat=document.getElementById('chat'); if(!chat||!texto)return;
       var d=document.createElement('div'); d.className='msg '+quem;
-      d.textContent=texto; chat.appendChild(d); chat.scrollTop=chat.scrollHeight;
+      /* Reteste3 31/12: URL da fonte clicavel e visivel na bolha.
+         DOM seguro (sem innerHTML): texto vira textNode, URL vira
+         <a> de verdade; quebras do bloco Fontes preservadas. */
+      d.style.whiteSpace='pre-wrap'; d.style.wordBreak='break-word';
+      var partes=String(texto).split(/(https?:\/\/[^\s)\]]+)/g);
+      partes.forEach(function(parte){
+        if(/^https?:\/\//.test(parte)){
+          var a=document.createElement('a');
+          a.href=parte.replace(/[.,;]+$/,''); a.textContent=parte;
+          a.target='_blank'; a.rel='noopener noreferrer';
+          a.style.color='inherit'; a.style.textDecoration='underline';
+          a.style.wordBreak='break-all';
+          d.appendChild(a);
+        }else if(parte){ d.appendChild(document.createTextNode(parte)); }
+      });
+      chat.appendChild(d); chat.scrollTop=chat.scrollHeight;
     });
   }
   function status(t){seguro('status',function(){
